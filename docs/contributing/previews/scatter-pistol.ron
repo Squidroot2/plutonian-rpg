@@ -1,0 +1,127 @@
+#![enable(implicit_some)]
+
+(
+    model: "scatter_pistol_worn",
+    shots: {
+        "before-drawn": (
+            mount: Socket("sword_grip_right"),
+            view: Detail,
+            hide_model: true,
+            pose: (clip: "Idle", frame: 1),
+        ),
+        "drawn": (
+            mount: Socket("sword_grip_right"),
+            view: Detail,
+            pose: (clip: "PistolIdle", frame: 0),
+        ),
+        "before-aim": (
+            mount: Socket("sword_grip_right"),
+            view: Shoulder,
+            hide_model: true,
+            pose: (clip: "Idle", frame: 1),
+        ),
+        "aim": (
+            mount: Socket("sword_grip_right"),
+            view: Shoulder,
+            pose: (clip: "PistolMainAim", frame: 0),
+        ),
+        "before-holstered": (
+            mount: Socket("pistol_holster_right"),
+            view: Hip,
+            hide_model: true,
+            pose: (clip: "Idle", frame: 1),
+        ),
+        "holstered": (
+            mount: Socket("pistol_holster_right"),
+            view: Hip,
+            pose: (clip: "Idle", frame: 1),
+        ),
+        "before-dual": (
+            mount: Socket("sword_grip_right"),
+            view: Front,
+            hide_model: true,
+            pose: (clip: "Idle", frame: 1),
+        ),
+        "dual": (
+            mount: Socket("sword_grip_right"),
+            extra_sockets: ["sword_grip_left"],
+            view: Front,
+            pose: (clip: "PistolIdle", frame: 0),
+        ),
+        "before-rack": (mount: Rack, hide_model: true),
+        "rack": (mount: Rack),
+        "before-shot": (
+            mount: Socket("sword_grip_right"),
+            view: Cone,
+            hide_model: true,
+            pose: (clip: "Idle", frame: 1),
+        ),
+        "shot": (
+            mount: Socket("sword_grip_right"),
+            view: Cone,
+            pose: (clip: "PistolMainFire", frame: 1),
+            effects: [
+                (
+                    model: "methane_muzzle_flash",
+                    socket: "PistolMuzzle",
+                    pose: (clip: "MethaneMuzzleFlash", frame: 1),
+                    scale: 0.55,
+                ),
+                // Six staging samples inside the hip-fire cone, 2.5 m from the muzzle
+                // after one frame at 60 m/s. Orient each sliver along its line of travel.
+                (
+                    model: "scatter_shard",
+                    socket: "PistolMuzzle",
+                    offset: (-0.27, 0.31, 2.466),
+                    direction: (-0.27, 0.31, 2.466),
+                ),
+                (
+                    model: "scatter_shard",
+                    socket: "PistolMuzzle",
+                    offset: (0.04, 0.41, 2.466),
+                    direction: (0.04, 0.41, 2.466),
+                ),
+                (
+                    model: "scatter_shard",
+                    socket: "PistolMuzzle",
+                    offset: (0.38, 0.17, 2.465),
+                    direction: (0.38, 0.17, 2.465),
+                ),
+                (
+                    model: "scatter_shard",
+                    socket: "PistolMuzzle",
+                    offset: (0.31, -0.22, 2.471),
+                    direction: (0.31, -0.22, 2.471),
+                ),
+                (
+                    model: "scatter_shard",
+                    socket: "PistolMuzzle",
+                    offset: (-0.06, -0.39, 2.469),
+                    direction: (-0.06, -0.39, 2.469),
+                ),
+                (
+                    model: "scatter_shard",
+                    socket: "PistolMuzzle",
+                    offset: (-0.40, -0.15, 2.463),
+                    direction: (-0.40, -0.15, 2.463),
+                ),
+            ],
+        ),
+        "smoke": (
+            mount: Socket("sword_grip_right"),
+            view: Detail,
+            pose: (clip: "PistolMainFire", frame: 1),
+            effects: [(
+                model: "methane_muzzle_flash",
+                socket: "PistolMuzzle",
+                pose: (clip: "MethaneMuzzleFlash", frame: 5),
+                scale: 0.55,
+            )],
+        ),
+        "reload": (
+            mount: Socket("sword_grip_left"),
+            view: Front,
+            pose: (clip: "PistolOffReload", frame: 20),
+        ),
+    },
+)
