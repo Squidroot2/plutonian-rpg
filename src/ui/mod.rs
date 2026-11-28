@@ -4,6 +4,7 @@ pub(crate) mod inventory_ui;
 pub(crate) mod loot_ui;
 pub(crate) mod menu_ui;
 pub(crate) mod quest_ui;
+pub(crate) mod ranged_hud;
 pub(crate) mod settings;
 pub(crate) mod sleep;
 pub(crate) mod storage_ui;
@@ -131,6 +132,7 @@ impl Plugin for GameUiPlugin {
         app.add_plugins((
             dialogue_ui::DialogueUiPlugin,
             death_screen::DeathScreenPlugin,
+            ranged_hud::RangedHudPlugin,
             sleep::SleepPlugin,
         ))
         .add_systems(Startup, setup)

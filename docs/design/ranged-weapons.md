@@ -142,6 +142,9 @@ not a variant this document absorbs.
   as any other impossible action.
 - Dodging or holstering cancels a reload in progress,
   and a cancelled reload leaves the weapon empty.
+- The gameplay HUD shows **Loaded**, **Empty**, or **Reloading** for each equipped ranged weapon.
+  It reads the chamber and current reload separately for each hand,
+  so two pistols can show different states.
 
 ## Loaded state
 
