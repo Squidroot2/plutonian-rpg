@@ -16,6 +16,7 @@ from grounding import ground_outpost
 import perimeter
 import crossing
 import musket
+import scatter_pistol
 import village
 import worm_nest
 random.seed(19)
@@ -103,6 +104,7 @@ def character():
     add_sword_animations(rig)
     add_plutonian_death(rig)
     add_musket_animations(rig)
+    add_pistol_animations(rig)
     save_export('plutonian')
 
 
@@ -370,16 +372,21 @@ def add_sword_joints(rig):
 def set_sword_pose(rig, side, pose, frame):
     width, depth, height, yaw, pitch, _ = pose
     target = Vector((side * width, depth, height))
-    arm, forearm, lower_pose = bend_arm(rig, side, target, Vector((side * .015, -.025, 0)))
+    rotation = (Matrix.Rotation(math.radians(side * yaw), 3, 'Z')
+                @ Matrix.Rotation(math.radians(pitch), 3, 'X'))
+    key_wrist_pose(rig, side, target, rotation, frame)
+
+
+def key_wrist_pose(rig, side, target, rotation, frame):
+    shoulder_offset = Vector((side * .015, -.025, 0))
+    arm, forearm, lower_pose = bend_arm(rig, side, target, shoulder_offset)
     key_arm(arm, forearm, frame)
     grip = rig.pose.bones[SWORD_GRIPS[side]]
     rest = grip.bone.matrix_local.to_3x3()
     lower_rotation = lower_pose.to_3x3().normalized()
     inherited = lower_rotation @ forearm.bone.matrix_local.to_3x3().inverted() @ rest
-    blade = (Matrix.Rotation(math.radians(side * yaw), 3, 'Z')
-             @ Matrix.Rotation(math.radians(pitch), 3, 'X'))
     grip.rotation_mode = 'XYZ'
-    grip.rotation_euler = (inherited.inverted() @ blade @ rest).to_euler('XYZ')
+    grip.rotation_euler = (inherited.inverted() @ rotation @ rest).to_euler('XYZ')
     grip.scale = (1 / lower_pose.to_scale().x,) * 3
     for channel in ['rotation_euler', 'scale']:
         grip.keyframe_insert(channel, frame=frame, group=grip.name)
@@ -562,6 +569,31 @@ def add_musket_animations(rig):
         (48, MUSKET_RELOAD, (.09, -.21, .14)),
         (54, MUSKET_READY, hand), (60, MUSKET_READY, hand),
     ])
+
+
+def pistol_action(rig, name, keyframes, sides):
+    new_action(rig, name)
+
+    def key(frame, pose):
+        for side in sides:
+            target, rotation = scatter_pistol.wrist_pose(side, pose)
+            key_wrist_pose(rig, side, target, rotation, frame)
+
+    for (first, before), (last, after) in zip(keyframes, keyframes[1:]):
+        for frame in range(first, last):
+            blend = (frame - first) / (last - first)
+            blend = blend * blend * (3 - 2 * blend)
+            key(frame, tuple(a + (b - a) * blend for a, b in zip(before, after)))
+    key(*keyframes[-1])
+    reset_character_pose(rig)
+
+
+def add_pistol_animations(rig):
+    scatter_pistol.add_holsters(rig)
+    pistol_action(rig, 'PistolIdle', scatter_pistol.IDLE, (-1, 1))
+    for side, hand in [(-1, 'Main'), (1, 'Off')]:
+        for action, keyframes in scatter_pistol.ACTIONS:
+            pistol_action(rig, f'Pistol{hand}{action}', keyframes, (side,))
 
 
 TENT_SOLID = 'Starting tent solid '
@@ -1047,7 +1079,7 @@ def large_boulder():
 SPEAR_NAMES = ['field_spear', 'trident']
 SHORTSWORD_NAME = 'shortsword'
 GEAR_NAMES = ['field_armor', 'reinforced_armor', 'field_helmet', 'reinforced_helmet',
-              *SPEAR_NAMES, SHORTSWORD_NAME, musket.NAME]
+              *SPEAR_NAMES, SHORTSWORD_NAME, musket.NAME, scatter_pistol.NAME]
 
 
 def attachment_frames(bones=('spine', 'head', 'spear_grip')):
@@ -1092,6 +1124,9 @@ def export_equipment(name):
         frame = attachment_frames()['spear_grip'].inverted()
     elif name == SHORTSWORD_NAME:
         frame = sword_attachment_rotation().inverted()
+    elif name == scatter_pistol.NAME:
+        # Set the pickup on its broad side, leaving the shared worn/rack axes intact.
+        frame = Matrix.Rotation(-math.pi / 2, 4, 'Y') @ sword_attachment_rotation().inverted()
     if frame is not None:
         for obj in roots:
             obj.matrix_world = frame @ matrices[obj]
@@ -1123,6 +1158,9 @@ def equipment():
             continue
         if name == musket.NAME:
             musket_model()
+            continue
+        if name == scatter_pistol.NAME:
+            pistol_model()
             continue
         reset()
         reinforced = name.startswith('reinforced')
@@ -2018,6 +2056,36 @@ def build_musket():
     build_musket_effects()
 
 
+def pistol_model():
+    reset()
+    scatter_pistol.model()
+    # Match the shortsword wrist frame; both wrists have the same rest basis.
+    rotation = sword_attachment_rotation()
+    bpy.context.view_layer.update()
+    for obj in bpy.context.scene.objects:
+        obj.matrix_world = rotation @ obj.matrix_world
+    bpy.context.scene['equipment_bone'] = SWORD_GRIPS[-1]
+    bpy.ops.wm.save_as_mainfile(filepath=str(ROOT / 'art' / f'{scatter_pistol.NAME}.blend'))
+    export_equipment(scatter_pistol.NAME)
+
+
+def build_pistol_shard():
+    reset()
+    scatter_pistol.shard()
+    save_export(scatter_pistol.SHARD)
+
+
+def build_pistol():
+    bpy.context.preferences.filepaths.save_version = 0
+    bpy.context.preferences.filepaths.file_preview_type = 'NONE'
+    bpy.ops.wm.open_mainfile(filepath=str(ROOT / 'art/plutonian.blend'))
+    rig = next(obj for obj in bpy.context.scene.objects if obj.type == 'ARMATURE')
+    add_pistol_animations(rig)
+    save_export('plutonian')
+    pistol_model()
+    build_pistol_shard()
+
+
 def build_locomotion():
     bpy.context.preferences.filepaths.save_version = 0
     bpy.context.preferences.filepaths.file_preview_type = 'NONE'
@@ -2121,6 +2189,9 @@ ASSET_REGISTRY = (
     AssetEntry('--musket', ('plutonian', musket.NAME, musket.SLUG, musket.FLASH), build_musket,
                export_selector=True, export_order=25, rebuild_order=15,
                rebuild_builder=build_musket_effects),
+    AssetEntry('--scatter-pistol', ('plutonian', scatter_pistol.NAME, scatter_pistol.SHARD),
+               build_pistol, export_selector=True, export_order=26, rebuild_order=16,
+               rebuild_builder=build_pistol_shard),
     AssetEntry('--locomotion', ('plutonian',), build_locomotion, export_all=False),
     AssetEntry('--pillars', ('collision',), add_pillar_collision, export_all=False),
     AssetEntry('--ground', ('outpost', 'collision'), build_grounded_sources, export_all=False),

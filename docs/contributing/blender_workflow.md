@@ -22,7 +22,7 @@ Runtime exports are checked in under `assets/models/`, so Blender is not needed 
 
 | Source / export | Purpose |
 | --- | --- |
-| `plutonian` | Shared skinned character with locomotion, melee and musket actions, and `PlutonianDeath` |
+| `plutonian` | Shared skinned character with locomotion, melee and ranged weapon actions, and `PlutonianDeath` |
 | `outpost` | Ice shelf, furnished village huts, waystones, cavern, beacon tower, perimeter cliffs and gate, distant sky details |
 | `collision` | Simplified static geometry, hidden at runtime |
 | `core` | Collectible beacon power core |
@@ -40,6 +40,7 @@ Runtime exports are checked in under `assets/models/`, so Blender is not needed 
 | `shortsword` | One-handed weapon with pickup and `_worn` GLBs for either hand |
 | `methane_musket` | Barracks two-handed weapon with pickup and `_worn` GLBs |
 | `methane_slug`, `methane_muzzle_flash` | Musket projectile and animated ignition/exhaust |
+| `scatter_pistol`, `scatter_shard` | Mirrored one-handed weapon with pickup and `_worn` GLBs, plus its instanced crystal projectile |
 
 To re-export **your edited `.blend` sources** without regenerating them:
 
@@ -92,7 +93,7 @@ An unrecognized asset flag exits with an error naming that flag instead of start
 To regenerate only equipment, pass `-- --equipment`.
 This overwrites equipment sources and exports while preserving character and map art.
 Each equipment `.blend` stores geometry in its attachment frame.
-Armor uses `spine`, helmets use `head`, polearms use `spear_grip`, and shortswords use matching wrist sockets.
+Armor uses `spine`, helmets use `head`, polearms use `spear_grip`, and one-handed weapons use matching wrist sockets.
 The generator derives these frames from the exported character rig. `--export` produces the bone-local `_worn.glb` and automatically centers a second, base-origin pickup export from the same source geometry.
 Recheck fit after changing the character rig.
 Keep worn sources in their attachment frame.
@@ -132,6 +133,38 @@ the cold exhaust expands, rises, and dissipates by frame 10 (0.417 s).
 
 See the [pose comparisons](../design/images/musket-poses.jpg)
 and [rack and shot comparisons](../design/images/musket-rack-and-shot.jpg).
+
+Pass `-- --scatter-pistol` to regenerate the pistol actions on the existing character rig,
+the pistol equipment source, and the crystal shard.
+Use `-- --export --scatter-pistol` to re-export the edited sources.
+Frame numbers are zero-based at 24 fps.
+
+| Action on `plutonian` | Frames | Art contract |
+| --- | ---: | --- |
+| `PistolIdle` | 0–48 (2 s) | Seamless low-ready hold authored on both arms; mask to equipped wrists. |
+| `PistolMainAim`, `PistolOffAim` | 0–24 (1 s) | Seamless one-handed aim hold with the bore level. |
+| `PistolMainFire`, `PistolOffFire` | 0–12 (0.5 s) | Discharge and ignition at frame 1, peak recoil at frame 3, recovered at frame 12. |
+| `PistolMainReload`, `PistolOffReload` | 0–36 (1.5 s) | Same-hand pouch contact at frame 15, seat at frame 20, latch check at frame 24, back to low-ready at frame 36. |
+
+`Main` animates the right arm and `Off` animates the left.
+Layer each hand's action on its upper arm, forearm, and wrist only,
+so the other hand can hold or animate independently.
+The reload indexes at the holster-side hip without needing the other hand.
+The design only permits the aim hold when wielding one weapon.
+
+Mount `scatter_pistol_worn` on `sword_grip_right` or `sword_grip_left` while drawn,
+and on `pistol_holster_right` or `pistol_holster_left` while holstered.
+The same worn model serves both hands and the upright rack mount without a negative scale.
+The flat pickup fits a `0.36 × 0.22 × 0.54 m` (X, Y, Z) clearance.
+Spawn each `scatter_shard` from `PistolMuzzle`
+(`0, 0.145, 0.438 m` from the wrist in glTF/Bevy coordinates)
+and orient its `+Z` along its flight direction.
+At discharge, reuse `methane_muzzle_flash` and its `MethaneMuzzleFlash` clip at uniform scale `0.55`
+for a shorter flash and smaller exhaust puff.
+
+See the [pose comparisons](../design/images/scatter-pistol-poses.jpg)
+and [dual-wield, rack, and shot comparisons](../design/images/scatter-pistol-rack-and-shot.jpg).
+The [scatter pistol preview recipe](previews/scatter-pistol.ron) recreates these views.
 
 Use `-- --export --plutonian-death` to rebuild the collapse action on the existing shared character rig.
 This mode rewrites `art/plutonian.blend` and exports only `assets/models/plutonian.glb`.
@@ -223,7 +256,11 @@ write a small RON recipe such as:
   As in the musket recipe,
   `#![enable(implicit_some)]` lets you omit the `Some(…)` wrapper.
 - The default view is `Hand` for a socket and `Rack` for the rack.
-  Override it with `view: Some(Front)`, `Shoulder`, `Back`, `Wide`, `Detail`, or `Muzzle`.
+  Override it with `view: Some(Front)`, `Shoulder`, `Back`, `Wide`, `Detail`, `Muzzle`, `Hip`, or `Cone`.
 - `hide_model: true` captures the same view without the gear for before/after comparisons.
+- For socket shots,
+  `extra_sockets` mounts more copies of the worn model on the same rig.
   Optional `effects` mount other GLBs on named nodes of the worn export,
   with a socket-local offset in Bevy coordinates and an optional sampled clip.
+  Supply `direction` to turn an effect's local `+Z` in socket space,
+  or `scale` to adjust its uniform size.

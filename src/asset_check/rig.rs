@@ -1,4 +1,5 @@
 mod musket;
+mod pistol;
 mod spear;
 use az::CheckedAs;
 
@@ -27,7 +28,10 @@ pub(super) fn check_character(
     check_clip_names(
         CHARACTER_MODEL,
         model,
-        CLIPS.into_iter().chain(musket::CLIPS.map(|(name, _)| name)),
+        CLIPS
+            .into_iter()
+            .chain(musket::CLIPS.map(|(name, _)| name))
+            .chain(pistol::clips().map(|(name, _)| name)),
         failures,
     );
     let spear = socket(
@@ -61,6 +65,7 @@ pub(super) fn check_character(
     }
     check_directional_walks(model, failures);
     musket::check(model, models, failures);
+    pistol::check(model, models, failures);
 }
 
 fn check_directional_walks(model: &Model, failures: &mut Failures) {

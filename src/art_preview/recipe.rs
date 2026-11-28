@@ -27,6 +27,8 @@ pub(super) struct Shot {
     #[serde(default)]
     pub hide_model: bool,
     #[serde(default)]
+    pub extra_sockets: Vec<String>,
+    #[serde(default)]
     pub effects: Vec<Effect>,
 }
 
@@ -49,8 +51,28 @@ pub(super) struct Effect {
     pub model: String,
     pub socket: String,
     #[serde(default)]
-    pub offset: [f32; 3],
+    offset: [f32; 3],
+    direction: Option<[f32; 3]>,
+    scale: Option<f32>,
     pub pose: Option<Pose>,
+}
+
+impl Effect {
+    pub(super) fn transform(&self) -> Result<Transform, String> {
+        let mut transform = Transform::from_translation(self.offset.into());
+        if let Some(direction) = self.direction {
+            let direction = Dir3::new(direction.into())
+                .map_err(|error| format!("Invalid effect direction for {}: {error}", self.model))?;
+            transform.rotation = Quat::from_rotation_arc(Vec3::Z, *direction);
+        }
+        if let Some(scale) = self.scale {
+            if !scale.is_finite() || scale <= 0.0 {
+                return Err(format!("Invalid effect scale for {}: {scale}", self.model));
+            }
+            transform.scale = Vec3::splat(scale);
+        }
+        Ok(transform)
+    }
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -63,6 +85,8 @@ pub(super) enum View {
     Wide,
     Detail,
     Muzzle,
+    Hip,
+    Cone,
 }
 
 impl View {
@@ -99,6 +123,16 @@ impl View {
                 Vec3::new(-3.32, 1.56, 0.59),
                 Vec3::new(-0.25, 1.37, 0.97),
                 26.5,
+            ),
+            Self::Hip => (
+                Vec3::new(-2.45, 1.33, -1.46),
+                Vec3::new(-0.35, 0.88, -0.1),
+                29.0,
+            ),
+            Self::Cone => (
+                Vec3::new(-4.63, 2.25, -0.6),
+                Vec3::new(-0.27, 1.27, 1.68),
+                30.0,
             ),
             Self::Rack => (
                 Vec3::new(-8.21, 1.34, -9.53),
@@ -150,6 +184,9 @@ pub(super) fn select(
     }
     if matches!(shot.mount, Mount::Rack) && shot.pose.is_some() {
         return Err("A rack shot has no actor to pose".into());
+    }
+    if matches!(shot.mount, Mount::Rack) && !shot.extra_sockets.is_empty() {
+        return Err("A rack shot has no actor sockets".into());
     }
     let output = match output {
         Some(path) => path,

@@ -36,11 +36,24 @@ impl LoadQueue {
             }
             Mount::Socket(socket) => {
                 let mut actor = Scene::load(server, CHARACTER_MODEL, shot.pose);
-                actor.mounts.extend(gear.map(|scene| Attachment {
-                    socket,
-                    offset: Vec3::ZERO,
-                    scene,
-                }));
+                if let Some(gear) = gear {
+                    actor
+                        .mounts
+                        .extend(shot.extra_sockets.into_iter().map(|socket| Attachment {
+                            socket,
+                            transform: Transform::IDENTITY,
+                            scene: Scene {
+                                model: gear.model.clone(),
+                                pose: None,
+                                mounts: Vec::new(),
+                            },
+                        }));
+                    actor.mounts.push(Attachment {
+                        socket,
+                        transform: Transform::IDENTITY,
+                        scene: gear,
+                    });
+                }
                 roots.push((actor, Transform::from_translation(ACTOR_ORIGIN)));
             }
         }
@@ -61,7 +74,7 @@ struct Scene {
 
 struct Attachment {
     socket: String,
-    offset: Vec3,
+    transform: Transform,
     scene: Scene,
 }
 
@@ -78,8 +91,8 @@ impl Scene {
         let mut gear = Self::load(server, model_path(model)?, None);
         for effect in effects {
             gear.mounts.push(Attachment {
+                transform: effect.transform()?,
                 socket: effect.socket,
-                offset: effect.offset.into(),
                 scene: Self::load(server, model_path(&effect.model)?, effect.pose),
             });
         }
@@ -209,12 +222,11 @@ fn attach_and_pose(
             );
             return;
         };
-        if let Err(error) = attachment.scene.spawn(
-            &mut commands,
-            &models,
-            Transform::from_translation(attachment.offset),
-            Some(socket),
-        ) {
+        if let Err(error) =
+            attachment
+                .scene
+                .spawn(&mut commands, &models, attachment.transform, Some(socket))
+        {
             fail(&mut exit, error);
             return;
         }
