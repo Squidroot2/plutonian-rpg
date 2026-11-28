@@ -272,25 +272,23 @@ fn volume_fraction(pointer_x: f32, track_center_x: f32, track_width: f32) -> f32
 fn volume_click(
     event: On<PointerClick>,
     tracks: Query<(&ComputedNode, &UiGlobalTransform), With<VolumeTrack>>,
-    window: Query<&Window, With<PrimaryWindow>>,
     mut volume: ResMut<MasterVolume>,
     config: Res<ConfigFile>,
 ) {
     if event.button != PointerButton::Primary {
         return;
     }
-    set_volume_from_pointer(event.pointer.position.x, &tracks, &window, &mut volume);
+    set_volume_from_pointer(event.pointer.position.x, &tracks, &mut volume);
     config.save_master_volume(volume.0);
 }
 
 fn volume_drag(
     event: On<PointerDrag>,
     tracks: Query<(&ComputedNode, &UiGlobalTransform), With<VolumeTrack>>,
-    window: Query<&Window, With<PrimaryWindow>>,
     mut volume: ResMut<MasterVolume>,
 ) {
     if event.button == PointerButton::Primary {
-        set_volume_from_pointer(event.pointer.position.x, &tracks, &window, &mut volume);
+        set_volume_from_pointer(event.pointer.position.x, &tracks, &mut volume);
     }
 }
 
@@ -303,21 +301,11 @@ fn volume_drag_end(event: On<PointerDragEnd>, volume: Res<MasterVolume>, config:
 fn set_volume_from_pointer(
     pointer_x: f32,
     tracks: &Query<(&ComputedNode, &UiGlobalTransform), With<VolumeTrack>>,
-    window: &Query<&Window, With<PrimaryWindow>>,
     volume: &mut MasterVolume,
 ) {
     let Ok((node, transform)) = tracks.single() else {
         return;
     };
-    let Ok(window) = window.single() else {
-        return;
-    };
-    let width = window
-        .resolution
-        .physical_width()
-        .checked_as::<f32>()
-        .expect("window width fits in f32");
-    let pointer_x = pointer_x - width / 2.0;
     let center_x = transform.to_scale_angle_translation().2.x;
     volume.0 = volume_fraction(pointer_x, center_x, node.size.x);
 }
@@ -778,6 +766,7 @@ mod tests {
         assert_eq!(volume_fraction(-20.0, 50.0, 80.0), 0.0);
         assert_eq!(volume_fraction(120.0, 50.0, 80.0), 1.0);
         assert_eq!(volume_fraction(50.0, 50.0, 80.0), 0.5);
+        assert_eq!(volume_fraction(620.0, 640.0, 100.0), 0.3);
     }
 
     #[test]
