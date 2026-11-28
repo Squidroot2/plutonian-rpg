@@ -57,6 +57,8 @@ fn game() -> App {
     app.init_asset::<Font>()
         .init_asset::<StandardMaterial>()
         .init_asset::<bevy::shader::Shader>()
+        .init_asset::<AudioSource>()
+        .init_asset_loader::<bevy::audio::AudioLoader>()
         .add_plugins(bevy::state::app::StatesPlugin)
         .insert_state(crate::GameState::Boot);
     // Audio playback needs an AudioOutput, which a headless app does not create.
@@ -76,6 +78,10 @@ fn game() -> App {
 
 #[test]
 fn game_boots_headlessly() {
+    let _app = playing_game();
+}
+
+fn playing_game() -> App {
     let mut app = game();
     step_until(&mut app, 10_000, |world| {
         *world.resource::<State<crate::GameState>>().get() == crate::GameState::Title
@@ -93,6 +99,125 @@ fn game_boots_headlessly() {
         );
         state == crate::GameState::Playing
     });
+    app
+}
+
+#[test]
+fn drawn_ranged_weapons_preserve_grips_through_directional_walks() {
+    use crate::{
+        controls::Keybinds,
+        equipment::{Equipment, EquipmentSlot},
+        ranged::Aiming,
+        weapon::WeaponStance,
+    };
+
+    let mut app = playing_game();
+    app.insert_resource(Keybinds::default());
+    step_until(&mut app, 100, |world| world.actor_data::<Player>().grounded);
+    let world = app.world_mut();
+    let player = world.player_entity();
+    let mut children = world.query::<&Children>();
+    let [leg, main_arm, off_arm] = ["leg-1", "arm-1", "arm1"].map(|name| {
+        children
+            .query(world)
+            .iter_descendants(player)
+            .find(|&entity| {
+                world
+                    .get::<Name>(entity)
+                    .is_some_and(|node| node.as_str() == name)
+            })
+            .expect("character rig has the named bone")
+    });
+    let rotations = |app: &App| {
+        [leg, main_arm, off_arm].map(|bone| {
+            app.world()
+                .get::<Transform>(bone)
+                .expect("bone has a local transform")
+                .rotation
+        })
+    };
+    let [_, free_main, free_off] = rotations(&app);
+    for (main, off, key, aiming) in [
+        (Some(ItemKind::MethaneMusket), None, KeyCode::KeyW, false),
+        (Some(ItemKind::MethaneMusket), None, KeyCode::KeyA, true),
+        (Some(ItemKind::ScatterPistol), None, KeyCode::KeyW, false),
+        (None, Some(ItemKind::ScatterPistol), KeyCode::KeyS, false),
+        (
+            Some(ItemKind::ScatterPistol),
+            Some(ItemKind::ScatterPistol),
+            KeyCode::KeyD,
+            false,
+        ),
+    ] {
+        let mut equipment = Equipment::default();
+        equipment.slots.extend(
+            [
+                (EquipmentSlot::MainHand, main),
+                (EquipmentSlot::OffHand, off),
+            ]
+            .into_iter()
+            .filter_map(|(slot, item)| item.map(|item| (slot, item))),
+        );
+        app.world_mut()
+            .set_player_data((equipment, WeaponStance::Drawn));
+        if aiming {
+            app.world_mut()
+                .resource_mut::<ButtonInput<MouseButton>>()
+                .press(MouseButton::Right);
+        }
+        for _ in 0..8 {
+            app.update();
+        }
+        assert_eq!(app.world().get::<Aiming>(player).is_some(), aiming);
+        let [idle_leg, ready_main, ready_off] = rotations(&app);
+        let main_held = main.is_some();
+        let off_held = off.is_some() || main == Some(ItemKind::MethaneMusket);
+        for (rest, ready, held) in [
+            (free_main, ready_main, main_held),
+            (free_off, ready_off, off_held),
+        ] {
+            if held {
+                assert!(
+                    rest.angle_between(ready) > 0.2,
+                    "loaded weapon pose should reach the grip"
+                );
+            }
+        }
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(key);
+        let mut leg_travel = 0.0_f32;
+        for _ in 0..32 {
+            app.update();
+            assert_eq!(
+                app.world().actor_data::<Player>().pace,
+                crate::player::Pace::Walk
+            );
+            let [step, main_pose, off_pose] = rotations(&app);
+            leg_travel = leg_travel.max(idle_leg.angle_between(step));
+            for (ready, moving, held) in [
+                (ready_main, main_pose, main_held),
+                (ready_off, off_pose, off_held),
+            ] {
+                if held {
+                    assert!(
+                        ready.angle_between(moving) < 0.15,
+                        "walking must preserve the weapon grip"
+                    );
+                }
+            }
+        }
+        assert!(
+            leg_travel > 0.15,
+            "{main:?}/{off:?} moving with {key:?}: expected a visible stride, got {leg_travel} rad"
+        );
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .release(key);
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .release(MouseButton::Right);
+    }
 }
 
 fn encounter(world: &mut World, wanted: EncounterId) -> Entity {

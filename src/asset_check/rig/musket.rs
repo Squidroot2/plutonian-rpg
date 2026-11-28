@@ -6,7 +6,7 @@ use crate::{
         expectations::{HAND_WRAP_TOLERANCE_M, POSITION_TOLERANCE_M},
         inventory::{check_equipment_pair, check_pickup_bounds},
     },
-    equipment::{LEFT_SWORD_GRIP, RIGHT_SWORD_GRIP, SPINE_BONE},
+    equipment::{LEFT_SWORD_GRIP, MUSKET_GRIP, RIGHT_SWORD_GRIP, SPINE_BONE},
     loading::CHARACTER_MODEL,
     player::WEAPON_ARM_BONES,
     weapon::ATTACK_CLIP_FPS,
@@ -18,7 +18,6 @@ const PICKUP: &str = "models/methane_musket.glb";
 const WORN: &str = "models/methane_musket_worn.glb";
 const SLUG: &str = "models/methane_slug.glb";
 const FLASH: &str = "models/methane_muzzle_flash.glb";
-const GRIP: &str = "musket_grip";
 const HOLSTER: &str = "musket_holster";
 const MUZZLE: Vec3 = Vec3::new(0.0, 0.165, 1.06);
 const PICKUP_CLEARANCE_M: Vec3 = Vec3::new(0.22, 0.38, 1.46);
@@ -125,13 +124,13 @@ fn check_worn(character: &Model, worn: &Model, failures: &mut Failures) {
 }
 
 fn check_grip(character: &Model, wraps: [Vec3; 2], failures: &mut Failures) {
-    let Some(grip) = require_node(character, CHARACTER_MODEL, GRIP, failures) else {
+    let Some(grip) = require_node(character, CHARACTER_MODEL, MUSKET_GRIP, failures) else {
         return;
     };
     let spine = require_node(character, CHARACTER_MODEL, SPINE_BONE, failures);
     let parents = parents(character, failures);
     let holster = require_node(character, CHARACTER_MODEL, HOLSTER, failures);
-    for (name, index) in [(GRIP, Some(grip)), (HOLSTER, holster)] {
+    for (name, index) in [(MUSKET_GRIP, Some(grip)), (HOLSTER, holster)] {
         if let Some(index) = index {
             failures.require(
                 spine.is_some() && parents[index] == spine,

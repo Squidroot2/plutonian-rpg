@@ -23,7 +23,7 @@ mod movement;
 use animation::Gait;
 pub(crate) use animation::{
     ACTOR_DEATH_CLIP, ActorVisual, AnimationLibrary, CLIPS, NpcGait, SPEAR_LOCOMOTION,
-    SPEAR_THRUST_CLIP, SWORD_SLASH_CLIPS, WEAPON_ARM_BONES, add_sword_animation_masks,
+    SPEAR_THRUST_CLIP, SWORD_SLASH_CLIPS, WEAPON_ARM_BONES, add_weapon_animation_masks,
     bind_actor_animation, directional_walk_clips,
 };
 use animation::{animate, freeze, resume};
@@ -610,18 +610,25 @@ mod tests {
                 .reset_all();
         }
         assert_eq!(
-            Gait::WalkForwardRight.playback_speed(Pace::Sprint),
+            Gait::WalkForwardRight.playback_speed(Pace::Sprint, false),
             SPRINT_SPEED / WALK_SPEED
         );
         assert_eq!(
-            Gait::Run.playback_speed(Pace::Sprint),
+            Gait::Run.playback_speed(Pace::Sprint, false),
             SPRINT_SPEED / RUN_SPEED
         );
         assert_eq!(
-            Gait::StrafeRight.playback_speed(Pace::Run),
+            Gait::StrafeRight.playback_speed(Pace::Run, false),
             RUN_SPEED / WALK_SPEED
         );
-        assert_eq!(Gait::WalkForwardRight.playback_speed(Pace::Walk), 1.0);
+        assert_eq!(
+            Gait::WalkForwardRight.playback_speed(Pace::Walk, false),
+            1.0
+        );
+        assert_eq!(
+            Gait::StrafeRight.playback_speed(Pace::Walk, true),
+            crate::ranged::AIM_SPEED_MPS / WALK_SPEED
+        );
     }
 
     #[test]
