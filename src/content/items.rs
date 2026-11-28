@@ -24,6 +24,7 @@ impl ItemKind {
     pub const ReinforcedHelmet: Self = Self(ContentId::new("reinforced_helmet"));
     pub const FieldSpear: Self = Self(ContentId::new("field_spear"));
     pub const Trident: Self = Self(ContentId::new("trident"));
+    pub const MethaneMusket: Self = Self(ContentId::new("methane_musket"));
     pub const LargeBoulder: Self = Self(ContentId::new("large_boulder"));
     pub const WormMeat: Self = Self(ContentId::new("worm_meat"));
     pub const RoachMeat: Self = Self(ContentId::new("roach_meat"));
@@ -31,7 +32,7 @@ impl ItemKind {
     pub const Mycelium: Self = Self(ContentId::new("mycelium"));
 
     pub const MATERIALS: [Self; 3] = [Self::Battery, Self::Scrap, Self::MethanePouch];
-    const REQUIRED: [Self; 15] = [
+    const REQUIRED: [Self; 16] = [
         Self::Battery,
         Self::Scrap,
         Self::MethanePouch,
@@ -42,6 +43,7 @@ impl ItemKind {
         Self::ReinforcedHelmet,
         Self::FieldSpear,
         Self::Trident,
+        Self::MethaneMusket,
         Self::LargeBoulder,
         Self::WormMeat,
         Self::RoachMeat,
@@ -169,6 +171,36 @@ pub(crate) struct WeaponStats {
     pub(crate) contact_radius_m: f32,
 }
 
+/// Melee gating and contact stats for a close-combat weapon form.
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MeleeDetails {
+    minimum_strength: u8,
+    stats: WeaponStats,
+}
+
+/// Catalog stats for one ranged shot: damage and pellets per trigger pull,
+/// the Agility-scaled reload, projectile flight, and spreads in degrees.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RangedStats {
+    pub(crate) damage: u16,
+    pub(crate) pellets: u8,
+    pub(crate) reload_s: f32,
+    pub(crate) speed_mps: f32,
+    pub(crate) travel_m: f32,
+    pub(crate) hip_spread_deg: f32,
+    pub(crate) aimed_spread_deg: f32,
+}
+
+/// Equip gating and firing stats for a ranged weapon form.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RangedDetails {
+    pub(crate) minimum_marksmanship: u8,
+    pub(crate) stats: RangedStats,
+}
+
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 enum ItemType {
@@ -181,9 +213,9 @@ enum ItemType {
     },
     Weapon {
         profile: WeaponKind,
-        minimum_strength: u8,
         worn_model: String,
-        stats: WeaponStats,
+        melee: Option<MeleeDetails>,
+        ranged: Option<RangedDetails>,
     },
 }
 
@@ -217,12 +249,31 @@ impl ItemDefinition {
     }
 
     pub(crate) fn weapon(&self) -> Option<WeaponKind> {
-        self.attack().map(|(profile, _)| profile)
+        match self.kind {
+            ItemType::Weapon { profile, .. } => Some(profile),
+            _ => None,
+        }
     }
 
     pub(crate) fn attack(&self) -> Option<(WeaponKind, WeaponStats)> {
         match self.kind {
-            ItemType::Weapon { profile, stats, .. } => Some((profile, stats)),
+            ItemType::Weapon {
+                profile,
+                melee: Some(ref form),
+                ..
+            } => Some((profile, form.stats)),
+            _ => None,
+        }
+    }
+
+    /// Ranged gating and firing stats when this item is a ranged weapon.
+    pub(crate) fn ranged(&self) -> Option<(WeaponKind, RangedDetails)> {
+        match self.kind {
+            ItemType::Weapon {
+                profile,
+                ranged: Some(details),
+                ..
+            } => Some((profile, details)),
             _ => None,
         }
     }
@@ -243,8 +294,12 @@ impl ItemDefinition {
                 (slot, defense, minimum_strength)
             }
             ItemType::Weapon {
-                minimum_strength, ..
-            } => (EquipmentSlot::MainHand, 0, minimum_strength),
+                melee: Some(ref form),
+                ..
+            } => (EquipmentSlot::MainHand, 0, form.minimum_strength),
+            // Ranged-only weapons carry no Strength gate; their Marksmanship
+            // gate lives beside this definition in `meets_requirements`.
+            ItemType::Weapon { .. } => (EquipmentSlot::MainHand, 0, 1),
         };
         Some(GearDefinition {
             slot,
@@ -264,6 +319,21 @@ impl ItemDefinition {
     pub(crate) fn meets_strength(&self, strength: u8) -> bool {
         self.gear()
             .is_some_and(|gear| strength >= gear.minimum_strength)
+    }
+
+    /// Minimum Marksmanship for ranged weapons; armor and melee return `None`.
+    pub(crate) fn ranged_minimum(&self) -> Option<u8> {
+        self.ranged()
+            .map(|(_, details)| details.minimum_marksmanship)
+    }
+
+    /// Equip gating across both attributes: Strength for melee and armor,
+    /// Marksmanship for ranged weapons.
+    pub(crate) fn meets_requirements(&self, strength: u8, marksmanship: u8) -> bool {
+        self.meets_strength(strength)
+            && self
+                .ranged_minimum()
+                .is_none_or(|minimum| marksmanship >= minimum)
     }
 
     fn validate(&self) -> Result<(), &'static str> {
@@ -291,8 +361,34 @@ impl ItemDefinition {
         {
             return Err("Weapon damage, reach, and contact radius must be positive");
         }
+        if let Some((profile, details)) = self.ranged() {
+            let stats = details.stats;
+            let form_matches = matches!(
+                (profile, self.attack().is_some()),
+                (WeaponKind::Musket, false)
+            );
+            if !form_matches
+                || !(1..=MAX_RANK).contains(&details.minimum_marksmanship)
+                || stats.damage == 0
+                || stats.pellets == 0
+                || !super::positive(stats.reload_s)
+                || !super::positive(stats.speed_mps)
+                || !super::positive(stats.travel_m)
+                || !stats.hip_spread_deg.is_finite()
+                || !stats.aimed_spread_deg.is_finite()
+                || stats.hip_spread_deg < 0.0
+                || stats.aimed_spread_deg < 0.0
+            {
+                return Err(
+                    "Ranged weapons need the musket profile with a valid minimum, damage, pellets, reload, flight, and spreads",
+                );
+            }
+        }
         if self.id == ItemKind::BeaconCore && self.gear().is_some() {
             return Err("The beacon core is a quest item");
+        }
+        if self.weapon().is_some() && self.attack().is_none() && self.ranged().is_none() {
+            return Err("Weapons need exactly one melee or ranged form");
         }
         Ok(())
     }

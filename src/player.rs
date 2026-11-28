@@ -12,6 +12,7 @@ use crate::{
     equipment::Equipment,
     interaction::InteractionSystems,
     inventory::Inventory,
+    ranged::RangedCycle,
     weapon::{WeaponAttack, WeaponStance},
 };
 use bevy::prelude::*;
@@ -113,6 +114,7 @@ pub(crate) struct NewPlayerName(pub(crate) String);
     Stamina,
     WeaponStance,
     WeaponAttack,
+    RangedCycle,
     FootstepCadence,
     Inventory,
     Equipment
@@ -343,6 +345,7 @@ mod tests {
                 &mut bag,
                 ItemKind::FieldSpear,
                 10,
+                5,
                 test_items()
             ),
             Ok(true)

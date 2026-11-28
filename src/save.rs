@@ -42,7 +42,7 @@ use std::{
 };
 
 // Four magic bytes followed by the little-endian save schema version.
-const HEADER: &[u8; 6] = b"PLUT\x10\x00";
+const HEADER: &[u8; 6] = b"PLUT\x11\x00";
 const SAVE_FORMAT_VERSION: u16 = u16::from_le_bytes([HEADER[4], HEADER[5]]);
 const MAX_SAVE_BYTES: usize = 1024 * 1024;
 
@@ -359,29 +359,61 @@ impl Snapshot {
     fn apply_catalogs(&mut self, items: &Items, placements: &Placements) -> Result<(), String> {
         let saved_items = self
             .inventory
-            .0
+            .stacks
             .keys()
             .copied()
-            .chain(self.equipment.0.values().copied())
+            .chain(self.equipment.slots.values().copied())
             .chain(
                 self.chests
                     .0
                     .values()
-                    .flat_map(|chest| chest.0.keys().copied()),
+                    .flat_map(|chest| chest.stacks.keys().copied()),
             )
             .chain(self.pickups.iter().map(|pickup| pickup.stack.item))
-            .chain(self.weapon_rack.0.iter().flatten().copied());
+            .chain(self.weapon_rack.slots.iter().flatten().copied());
         for item in saved_items {
             items.require(item)?;
         }
         if !self.weapon_rack.valid_weapons(items) {
             return Err("The weapon rack holds a non-weapon item".into());
         }
+        // Loaded counts travel with their stacks; an empty slot or a stack
+        // with no record is unloaded.
+        for (&item, &loaded) in &self.inventory.loaded {
+            if loaded > self.inventory.count(item) {
+                return Err(format!("{item} records more loaded weapons than owned"));
+            }
+        }
+        for slot in EquipmentSlot::ALL {
+            if self.equipment.is_loaded(slot)
+                && self
+                    .equipment
+                    .get(slot)
+                    .is_none_or(|item| items[item].ranged().is_none())
+            {
+                self.equipment.set_loaded(slot, false);
+            }
+        }
+        let unloaded_rack_slots: Vec<usize> = self
+            .weapon_rack
+            .slots
+            .iter()
+            .enumerate()
+            .filter(|(index, slot)| {
+                self.weapon_rack.loaded[*index]
+                    && slot.is_none_or(|item| items[item].ranged().is_none())
+            })
+            .map(|(index, _)| index)
+            .collect();
+        for index in unloaded_rack_slots {
+            self.weapon_rack.loaded[index] = false;
+        }
         let strength = self.progression.ranks().rank(AttributeId::Strength);
+        let marksmanship = self.progression.ranks().rank(AttributeId::Marksmanship);
         for slot in EquipmentSlot::ALL {
             if let Some(item) = self.equipment.get(slot)
                 && (!items[item].fits_slot(slot)
-                    || !items[item].meets_strength(strength)
+                    || !items[item].meets_requirements(strength, marksmanship)
                     || slot == EquipmentSlot::OffHand && self.equipment.off_hand_reserved(items))
             {
                 self.equipment
@@ -1476,7 +1508,7 @@ mod tests {
         let file = dir.path();
         let before = fs::read(&file).expect("read game-written save");
         let data = crate::save_inspector::inspect(Some(&file)).expect("inspect game save");
-        assert_eq!(data["format_version"], 16);
+        assert_eq!(data["format_version"], 17);
         assert_eq!(data["player_name"], "Test Player");
         assert!(data["journal"]["progress"].get("last_light").is_some());
         assert_eq!(data["encounters"]["relay_roach"]["actor"]["health"], 0);
@@ -1509,13 +1541,51 @@ mod tests {
 
     #[test]
     fn previous_version_inspector_fixture_is_rejected() {
-        let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/inspector-v15.save");
+        let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/inspector-v16.save");
         assert!(read_save(&file).is_err());
+    }
+
+    /// One-shot migration: decode the v16 inspector fixture through the
+    /// previous wire shapes and write the v17 fixture with empty loaded
+    /// counts. Run explicitly; normal runs ignore it.
+    #[test]
+    #[ignore = "rewrites tests/fixtures/inspector-v17.save from the v16 fixture"]
+    fn migrate_inspector_fixture_to_v17() -> io::Result<()> {
+        let source =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/inspector-v16.save");
+        let data = fs::read(&source).expect("read v16 fixture");
+        assert!(data.starts_with(b"PLUT\x10\x00"));
+        let (base, npcs): (Vec<u8>, BTreeMap<String, SavedNpc>) =
+            bitcode::decode(&data[HEADER.len()..]).expect("decode v16 payload");
+        let mut snapshot =
+            content_ids::v16_migration::migrated_snapshot(&base).expect("migrate snapshot");
+        snapshot.npcs = parse_npcs(npcs)?;
+        let target =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/inspector-v17.save");
+        let mut bytes = HEADER.to_vec();
+        bytes.extend(bitcode::encode(&(
+            content_ids::encode(&snapshot),
+            snapshot
+                .npcs
+                .iter()
+                .map(|(id, npc)| (id.key(), npc.clone()))
+                .collect::<BTreeMap<_, _>>(),
+        )));
+        fs::write(&target, bytes).expect("write v17 fixture");
+        let migrated = read_save(&target).expect("read migrated fixture");
+        assert_eq!(migrated.player_name, "Smoke");
+        assert!(migrated.journal.has_occurred(QuestAction::RecoveredCore));
+        assert!(
+            migrated
+                .encounters
+                .contains_key(&EncounterId::Added(ContentId::new("relay_roach")))
+        );
+        Ok(())
     }
 
     #[test]
     fn inspector_game_fixture_loads_with_current_catalogs_and_quest_journal() {
-        let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/inspector-v16.save");
+        let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/inspector-v17.save");
         let before = fs::read(&file).expect("read fixture");
         crate::save_inspector::inspect(Some(&file)).expect("inspect fixture");
         let mut save = read_save(&file).expect("decode inspected fixture");
@@ -1797,7 +1867,7 @@ mod tests {
         assert_eq!(
             world
                 .actor_data_mut::<Equipment>()
-                .equip(&mut bag, pickup.stack.item, 10, &items),
+                .equip(&mut bag, pickup.stack.item, 10, 5, &items),
             Ok(true)
         );
         world.resource_mut::<CollectedPickups>().0.insert(pickup.id);
@@ -1841,7 +1911,7 @@ mod tests {
                 .contains("relay_pike")
         );
         assert!(world.despawn(dropped));
-        world.actor_data_mut::<Equipment>().0.clear();
+        world.actor_data_mut::<Equipment>().slots.clear();
         interact_with(&mut world, bed);
 
         let mut saved =
@@ -1859,7 +1929,7 @@ mod tests {
         let (mut world, bed, _, _) = bed_world(dir.path());
         world
             .actor_data_mut::<Equipment>()
-            .0
+            .slots
             .insert(EquipmentSlot::Body, ItemKind::FieldArmor);
         interact_with(&mut world, bed);
         let mut saved = read_save(&dir.path()).expect("read pre-edit checkpoint");
@@ -1989,6 +2059,47 @@ mod tests {
     }
 
     #[test]
+    fn save_round_trip_preserves_loaded_counts_in_bag_chest_and_rack() {
+        let dir = TestDirectory::new();
+        let (mut world, bed, _, _) = bed_world(dir.path());
+        let mut bag = Inventory::default();
+        assert!(bag.add(ItemKind::MethanePouch, 3));
+        assert!(bag.deposit(ItemKind::MethaneMusket, 2, 1));
+        let mut equipment = Equipment::default();
+        equipment
+            .equip(&mut bag, ItemKind::MethaneMusket, 5, 5, test_items())
+            .expect("equip a loaded musket");
+        assert!(equipment.is_loaded(EquipmentSlot::MainHand));
+        world.set_player_data((bag, equipment));
+        world
+            .resource_mut::<ChestStorage>()
+            .get_mut(ChestId::Lamp)
+            .deposit(ItemKind::MethaneMusket, 1, 1);
+        assert!(
+            world
+                .resource_mut::<WeaponRackStorage>()
+                .deposit(ItemKind::MethaneMusket, true)
+        );
+        interact_with(&mut world, bed);
+        let saved = read_save(&dir.path()).expect("read loaded checkpoint");
+        assert_eq!(saved.inventory.count(ItemKind::MethaneMusket), 1);
+        assert_eq!(saved.inventory.loaded_count(ItemKind::MethaneMusket), 0);
+        assert_eq!(
+            saved.equipment.get(EquipmentSlot::MainHand),
+            Some(ItemKind::MethaneMusket)
+        );
+        assert!(saved.equipment.is_loaded(EquipmentSlot::MainHand));
+        let lamp = saved.chests.get(ChestId::Lamp);
+        assert_eq!(lamp.count(ItemKind::MethaneMusket), 1);
+        assert_eq!(lamp.loaded_count(ItemKind::MethaneMusket), 1);
+        assert_eq!(
+            saved.weapon_rack.slots,
+            [Some(ItemKind::MethaneMusket), None]
+        );
+        assert_eq!(saved.weapon_rack.loaded, [true, false]);
+    }
+
+    #[test]
     fn version_thirteen_round_trips_caravan_casualties_and_poses() {
         let dir = TestDirectory::new();
         let (mut world, bed, _, _) = bed_world(dir.path());
@@ -2068,7 +2179,7 @@ mod tests {
         assert!(inventory.add(ItemKind::FieldArmor, 1));
         world
             .actor_data_mut::<Equipment>()
-            .equip(&mut inventory, ItemKind::FieldArmor, 10, test_items())
+            .equip(&mut inventory, ItemKind::FieldArmor, 10, 5, test_items())
             .expect("equip armor");
         world.set_player_data(inventory);
         let lamp = world

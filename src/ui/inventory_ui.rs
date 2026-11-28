@@ -32,6 +32,12 @@ pub(crate) struct StrengthWarning;
 #[derive(Component)]
 pub(crate) struct StrengthWarningClose;
 
+#[derive(Component)]
+pub(crate) struct MarksmanshipWarning;
+
+#[derive(Component)]
+pub(crate) struct MarksmanshipWarningClose;
+
 #[derive(Resource, Default)]
 pub struct InventoryUiState {
     selected: Option<InventoryRow>,
@@ -229,7 +235,12 @@ impl Plugin for InventoryUiPlugin {
             )
             .add_systems(
                 Last,
-                (dismiss_prompt, close_strength_warning).after(menu_ui::close),
+                (
+                    dismiss_prompt,
+                    close_strength_warning,
+                    close_marksmanship_warning,
+                )
+                    .after(menu_ui::close),
             );
     }
 }
@@ -478,32 +489,7 @@ pub(crate) fn spawn(page: &mut ChildSpawnerCommands) {
                         action_button(quantity, InventoryAction::CancelDrop, Text::new("Cancel"));
                     });
             });
-        panel
-            .spawn((
-                StrengthWarning,
-                menu_ui::modal_overlay(),
-                Visibility::Hidden,
-            ))
-            .insert(Node {
-                position_type: PositionType::Absolute,
-                width: percent(100),
-                height: percent(100),
-                flex_direction: FlexDirection::Column,
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                row_gap: px(14),
-                ..default()
-            })
-            .with_children(|modal| {
-                modal.spawn((
-                    Text::new("You don't have enough Strength to use this item."),
-                    font(18.0),
-                ));
-                modal
-                    .spawn((StrengthWarningClose, menu_ui::button()))
-                    .observe(close_strength_warning_click)
-                    .with_child((Text::new("Close"), font(16.0), Pickable::IGNORE));
-            });
+        spawn_attribute_warnings(panel);
         panel.spawn((
             PanelText::Notice(MenuTab::Inventory),
             Text::default(),
@@ -525,6 +511,62 @@ pub(crate) fn spawn(page: &mut ChildSpawnerCommands) {
                 );
             });
     });
+}
+
+/// Attribute-gated equipment warnings, one modal per attribute.
+fn spawn_attribute_warnings(panel: &mut ChildSpawnerCommands) {
+    panel
+        .spawn((
+            StrengthWarning,
+            menu_ui::modal_overlay(),
+            Visibility::Hidden,
+        ))
+        .insert(Node {
+            position_type: PositionType::Absolute,
+            width: percent(100),
+            height: percent(100),
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            row_gap: px(14),
+            ..default()
+        })
+        .with_children(|modal| {
+            modal.spawn((
+                Text::new("You don't have enough Strength to use this item."),
+                font(18.0),
+            ));
+            modal
+                .spawn((StrengthWarningClose, menu_ui::button()))
+                .observe(close_strength_warning_click)
+                .with_child((Text::new("Close"), font(16.0), Pickable::IGNORE));
+        });
+    panel
+        .spawn((
+            MarksmanshipWarning,
+            menu_ui::modal_overlay(),
+            Visibility::Hidden,
+        ))
+        .insert(Node {
+            position_type: PositionType::Absolute,
+            width: percent(100),
+            height: percent(100),
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            row_gap: px(14),
+            ..default()
+        })
+        .with_children(|modal| {
+            modal.spawn((
+                Text::new("You don't have enough Marksmanship to use this item."),
+                font(18.0),
+            ));
+            modal
+                .spawn((MarksmanshipWarningClose, menu_ui::button()))
+                .observe(close_marksmanship_warning_click)
+                .with_child((Text::new("Close"), font(16.0), Pickable::IGNORE));
+        });
 }
 
 pub(crate) fn spawn_equipment(items: &Items, page: &mut ChildSpawnerCommands) {
@@ -585,14 +627,21 @@ pub(crate) fn spawn_equipment(items: &Items, page: &mut ChildSpawnerCommands) {
                                     action_button(
                                         picker,
                                         InventoryAction::EquipFromSlot(slot, item),
-                                        Text::new(format!(
-                                            "{} / Strength {}",
-                                            items[item].name(),
-                                            items[item]
-                                                .gear()
-                                                .expect("picker items are gear")
-                                                .minimum_strength
-                                        )),
+                                        Text::new(match items[item].ranged_minimum() {
+                                            Some(minimum) => format!(
+                                                "{} / Marksmanship {}",
+                                                items[item].name(),
+                                                minimum
+                                            ),
+                                            None => format!(
+                                                "{} / Strength {}",
+                                                items[item].name(),
+                                                items[item]
+                                                    .gear()
+                                                    .expect("picker items are gear")
+                                                    .minimum_strength
+                                            ),
+                                        }),
                                     );
                                 }
                                 action_button(
@@ -638,6 +687,33 @@ fn close_strength_warning(
     }
 }
 
+fn close_marksmanship_warning_click(
+    click: On<PointerClick>,
+    buttons: Query<(), With<MarksmanshipWarningClose>>,
+    menu: Res<PlayerMenu>,
+    mut warnings: Query<&mut Visibility, With<MarksmanshipWarning>>,
+) {
+    if click.button == PointerButton::Primary
+        && menu.is_open()
+        && buttons.contains(click.entity)
+        && let Ok(mut visibility) = warnings.single_mut()
+    {
+        visibility.set_if_neq(Visibility::Hidden);
+    }
+}
+
+fn close_marksmanship_warning(
+    keys: Res<ButtonInput<KeyCode>>,
+    menu: Res<PlayerMenu>,
+    mut warnings: Query<&mut Visibility, With<MarksmanshipWarning>>,
+) {
+    if (!menu.is_on(MenuTab::Inventory) || keys.just_pressed(KeyCode::Escape))
+        && let Ok(mut visibility) = warnings.single_mut()
+    {
+        visibility.set_if_neq(Visibility::Hidden);
+    }
+}
+
 fn dismiss_prompt(
     menu: Res<PlayerMenu>,
     mut ui: ResMut<InventoryUiState>,
@@ -661,7 +737,10 @@ fn action(
     equipment: PlayerRead<Equipment>,
     mut ui: ResMut<InventoryUiState>,
     mut notice: ResMut<InventoryNotice>,
-    mut warnings: Query<&mut Visibility, With<StrengthWarning>>,
+    mut warnings: ParamSet<(
+        Query<&mut Visibility, With<StrengthWarning>>,
+        Query<&mut Visibility, With<MarksmanshipWarning>>,
+    )>,
     mut commands: Commands,
 ) {
     let Ok(&action) = actions.get(click.entity) else {
@@ -670,9 +749,14 @@ fn action(
     if !menu.accepts(action.tab()) || click.button != PointerButton::Primary {
         return;
     }
-    let strength = ranks
+    let (strength, marksmanship) = ranks
         .single()
-        .map_or(DEFAULT_RANK, |ranks| ranks.rank(AttributeId::Strength));
+        .map_or((DEFAULT_RANK, DEFAULT_RANK), |ranks| {
+            (
+                ranks.rank(AttributeId::Strength),
+                ranks.rank(AttributeId::Marksmanship),
+            )
+        });
     match action {
         InventoryAction::Select(row) => {
             let item = row.item();
@@ -689,8 +773,15 @@ fn action(
             if click.count == 2 {
                 match row {
                     InventoryRow::BagGear(..) => {
-                        if !items[item].meets_strength(strength) {
-                            if let Ok(mut visibility) = warnings.single_mut() {
+                        if !items[item].meets_requirements(strength, marksmanship) {
+                            if items[item]
+                                .ranged_minimum()
+                                .is_some_and(|minimum| marksmanship < minimum)
+                            {
+                                if let Ok(mut visibility) = warnings.p1().single_mut() {
+                                    visibility.set_if_neq(Visibility::Inherited);
+                                }
+                            } else if let Ok(mut visibility) = warnings.p0().single_mut() {
                                 visibility.set_if_neq(Visibility::Inherited);
                             }
                         } else if equipment.count(item) == 0
@@ -716,7 +807,7 @@ fn action(
         }
         InventoryAction::EquipFromSlot(slot, item)
             if can_equip_from_bag(&items, item, slot, &inventory, &equipment)
-                && items[item].meets_strength(strength) =>
+                && items[item].meets_requirements(strength, marksmanship) =>
         {
             commands.trigger(EquipRequest::InSlot(slot, item));
             ui.equip_slot = None;
@@ -953,9 +1044,14 @@ fn refresh_controls(
         Query<(&SlotPicker, &mut Node)>,
     )>,
 ) {
-    let strength = ranks
+    let (strength, marksmanship) = ranks
         .single()
-        .map_or(DEFAULT_RANK, |ranks| ranks.rank(AttributeId::Strength));
+        .map_or((DEFAULT_RANK, DEFAULT_RANK), |ranks| {
+            (
+                ranks.rank(AttributeId::Strength),
+                ranks.rank(AttributeId::Marksmanship),
+            )
+        });
     let droppable = selection_is_droppable(&ui, &inventory);
     for mut node in &mut nodes.p0() {
         set_display(&mut node, ui.drop_is_open());
@@ -972,7 +1068,7 @@ fn refresh_controls(
             InventoryAction::EquipFromSlot(slot, item) => (
                 can_equip_from_bag(&items, item, slot, &inventory, &equipment),
                 false,
-                !items[item].meets_strength(strength),
+                !items[item].meets_requirements(strength, marksmanship),
             ),
             InventoryAction::Drop => (true, false, !droppable),
             InventoryAction::ConfirmDrop => (true, false, ui.amount(&inventory).is_none()),
@@ -1074,6 +1170,21 @@ fn refresh_labels(
 fn item_detail(items: &Items, item: ItemKind) -> String {
     let weight = items[item].weight();
     let description = items[item].description();
+    if let Some((weapon, details)) = items[item].ranged() {
+        let stats = details.stats;
+        let hands = match weapon.handedness() {
+            Handedness::OneHanded => "One-handed",
+            Handedness::TwoHanded => "Two-handed",
+        };
+        return format!(
+            "{weight} kg each / {hands} / Damage {} / Pellets {} / Reload {:.1} s / Range {:.0} m / Marksmanship {} / {description}",
+            stats.damage,
+            stats.pellets,
+            stats.reload_s,
+            stats.travel_m,
+            details.minimum_marksmanship
+        );
+    }
     if let Some((weapon, stats)) = items[item].attack() {
         let minimum = items[item]
             .gear()
@@ -1154,6 +1265,7 @@ mod tests {
                 &mut bag,
                 ItemKind::FieldArmor,
                 10,
+                5,
                 test_items()
             ),
             Ok(true)
@@ -1264,6 +1376,77 @@ mod tests {
                 .count(ItemKind::ReinforcedArmor),
             1
         );
+        assert_eq!(
+            world.get::<Visibility>(warning),
+            Some(&Visibility::Inherited)
+        );
+    }
+
+    #[test]
+    fn double_clicking_marksmanship_gated_musket_shows_notice_without_equipping() {
+        use crate::{GameState, equipment::EquipmentPlugin, interaction::pointer_click};
+        use bevy::state::app::StatesPlugin;
+
+        const HUNTER_MUSKET: &str = r#"
+    (
+        id: "hunter_musket",
+        name: "Hunter musket",
+        description: "A veteran's musket with a stiffer trigger.",
+        weight_kg: 4,
+        pickup_model: "models/methane_musket.glb",
+        pickup_size_m: (0.22, 0.38, 1.46),
+        kind: Weapon(profile: Musket, worn_model: "models/methane_musket_worn.glb",
+            melee: None,
+            ranged: Some((minimum_marksmanship: 10, stats: (damage: 30, pellets: 1, reload_s: 2.5, speed_mps: 60.0, travel_m: 45.0, hip_spread_deg: 4.0, aimed_spread_deg: 0.0)))),
+    ),
+"#;
+        let file = include_str!("../../data/items/catalog.item.ron")
+            .trim_end()
+            .strip_suffix(']')
+            .expect("fixture list ends at its closing bracket");
+        let items: crate::content::Items =
+            ron::from_str(&format!("{file}{HUNTER_MUSKET}]")).expect("variant musket parses");
+        items.validate().expect("variant musket validates");
+
+        let mut app = App::new();
+        app.insert_resource(items);
+        app.add_plugins((
+            MinimalPlugins,
+            StatesPlugin,
+            EquipmentPlugin,
+            InventoryUiPlugin,
+        ))
+        .insert_state(GameState::Playing)
+        .init_resource::<InventoryNotice>()
+        .init_resource::<InventoryUiState>();
+        let world = app.world_mut();
+        world.spawn((Player::default(), AttributeRanks::default()));
+        let warning = world.spawn((MarksmanshipWarning, Visibility::Hidden)).id();
+        let mut menu = PlayerMenu::default();
+        menu.show(MenuTab::Inventory);
+        world.insert_resource(menu);
+        let mut bag = Inventory::default();
+        let musket = ItemKind::parse("hunter_musket").expect("variant musket ID");
+        assert!(bag.add(musket, 1));
+        world.set_player_data(bag);
+        let gun = world
+            .spawn(InventoryAction::Select(InventoryRow::BagGear(musket, 0)))
+            .observe(action)
+            .id();
+        let window = world.spawn_empty().id();
+        let camera = world.spawn_empty().id();
+
+        world.trigger(PointerClick {
+            count: 2,
+            ..pointer_click(gun, window, camera)
+        });
+        world.flush();
+
+        assert_eq!(
+            world.actor_data::<Equipment>().get(EquipmentSlot::MainHand),
+            None
+        );
+        assert_eq!(world.actor_data::<Inventory>().count(musket), 1);
         assert_eq!(
             world.get::<Visibility>(warning),
             Some(&Visibility::Inherited)

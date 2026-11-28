@@ -30,7 +30,11 @@ pub(super) fn check_character(
         CLIPS.into_iter().chain(musket::CLIPS.map(|(name, _)| name)),
         failures,
     );
-    let spear = socket(EquipmentSlot::MainHand, Handedness::TwoHanded);
+    let spear = socket(
+        EquipmentSlot::MainHand,
+        Handedness::TwoHanded,
+        Some(WeaponKind::Spear),
+    );
     require_node(model, CHARACTER_MODEL, spear, failures);
     check_duration(
         CHARACTER_MODEL,
@@ -145,7 +149,7 @@ fn check_sword(model: &Model, worn: Option<(&str, &Model)>, failures: &mut Failu
         .zip(WEAPON_ARM_BONES)
     {
         let name = CLIPS[clip];
-        let grip_name = socket(slot, Handedness::OneHanded);
+        let grip_name = socket(slot, Handedness::OneHanded, None);
         let Some(grip) = require_node(model, CHARACTER_MODEL, grip_name, failures) else {
             continue;
         };
@@ -197,12 +201,18 @@ fn parents(model: &Model, failures: &mut Failures) -> Vec<Option<usize>> {
     parents
 }
 
-fn socket(slot: EquipmentSlot, handedness: Handedness) -> &'static str {
+fn socket(
+    slot: EquipmentSlot,
+    handedness: Handedness,
+    profile: Option<WeaponKind>,
+) -> &'static str {
     EQUIPMENT_SOCKETS
         .iter()
-        .find(|(_, candidate, hand)| *candidate == slot && *hand == Some(handedness))
+        .find(|socket| {
+            socket.slot == slot && socket.hands == Some(handedness) && socket.profile == profile
+        })
         .expect("checked weapon slots must have authored rig sockets")
-        .0
+        .bone
 }
 
 fn require_node(model: &Model, path: &str, name: &str, failures: &mut Failures) -> Option<usize> {

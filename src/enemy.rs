@@ -888,7 +888,7 @@ pub(crate) mod tests {
         assert!(bag.add(ItemKind::BeaconCore, 1));
         app.world_mut()
             .actor_data_mut::<Equipment>()
-            .equip(&mut bag, ItemKind::FieldArmor, 10, test_items())
+            .equip(&mut bag, ItemKind::FieldArmor, 10, 5, test_items())
             .expect("the armor fixture must be equipable");
         let mut journal = test_journal();
         journal.record(QuestAction::TalkedToNemi);

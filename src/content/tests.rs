@@ -8,8 +8,8 @@ const RELAY_PIKE: &str = r#"
         weight_kg: 5,
         pickup_model: "models/trident.glb",
         pickup_size_m: (0.58, 0.23, 2.3),
-        kind: Weapon(profile: Spear, minimum_strength: 1, worn_model: "models/trident_worn.glb",
-            stats: (damage: 27, reach_m: 3.5, contact_radius_m: 0.12)),
+        kind: Weapon(profile: Spear, worn_model: "models/trident_worn.glb",
+            melee: Some((minimum_strength: 1, stats: (damage: 27, reach_m: 3.5, contact_radius_m: 0.12))), ranged: None),
     ),
 "#;
 const BASIN_ROACH: &str = r#"

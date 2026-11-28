@@ -932,6 +932,6 @@ fn assert_worm_nest_swarm_and_reward(app: &mut App) {
     let mut bag = Inventory::default();
     assert!(bag.add(pike, 1));
     let mut gear = crate::equipment::Equipment::default();
-    assert!(gear.equip(&mut bag, pike, 5, &items).is_err());
-    assert_eq!(gear.equip(&mut bag, pike, 10, &items), Ok(true));
+    assert!(gear.equip(&mut bag, pike, 5, 5, &items).is_err());
+    assert_eq!(gear.equip(&mut bag, pike, 10, 5, &items), Ok(true));
 }

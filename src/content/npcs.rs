@@ -135,6 +135,7 @@ impl NpcDefinition {
                     slot,
                     item,
                     ranks.rank(AttributeId::Strength),
+                    ranks.rank(AttributeId::Marksmanship),
                     items,
                 )
                 .map_err(|reason| format!("{item} in {slot:?}: {reason}"))?;

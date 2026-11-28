@@ -236,7 +236,6 @@ impl RangedDamageMultiplier {
         Self(DamageSkillMultiplier::for_rank(rank))
     }
 
-    #[allow(dead_code, reason = "Used by future ranged weapons")]
     pub(crate) fn scale(self, damage: u16) -> u16 {
         self.0.scale(damage)
     }

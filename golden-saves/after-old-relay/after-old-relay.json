@@ -2,15 +2,24 @@
   "cavern_defeats": [],
   "chests": {
     "Gear": {
-      "field_helmet": 1
+      "stacks": {
+        "field_helmet": 1
+      },
+      "loaded": {}
     },
     "Lamp": {
-      "battery": 1,
-      "methane_pouch": 2
+      "stacks": {
+        "battery": 1,
+        "methane_pouch": 2
+      },
+      "loaded": {}
     },
     "Supply": {
-      "field_armor": 1,
-      "scrap": 2
+      "stacks": {
+        "field_armor": 1,
+        "scrap": 2
+      },
+      "loaded": {}
     }
   },
   "collected_pickups": [],
@@ -362,18 +371,24 @@
     }
   },
   "equipment": {
-    "MainHand": "field_spear"
+    "slots": {
+      "MainHand": "field_spear"
+    },
+    "loaded": []
   },
   "experience": {
     "encounter_contributions": [],
     "npc_contributions": [],
     "player": 70
   },
-  "format_version": 16,
+  "format_version": 17,
   "inventory": {
-    "battery": 1,
-    "mycelium": 1,
-    "roach_meat": 1
+    "stacks": {
+      "battery": 1,
+      "mycelium": 1,
+      "roach_meat": 1
+    },
+    "loaded": {}
   },
   "journal": {
     "occurred": [
@@ -717,10 +732,16 @@
       "vitality": 7
     }
   },
-  "weapon_rack": [
-    null,
-    null
-  ],
+  "weapon_rack": {
+    "slots": [
+      null,
+      null
+    ],
+    "loaded": [
+      false,
+      false
+    ]
+  },
   "world": {
     "day": 0,
     "guards_hostile": false,

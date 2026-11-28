@@ -23,6 +23,8 @@ impl Player {
     }
 
     /// Update locomotion state and return the intended horizontal velocity and gravity.
+    /// Aiming holds the dedicated aim speed: sprinting is unavailable and the
+    /// run toggle never engages while the crosshair is up.
     fn travel_velocity(
         &mut self,
         dodge: &Dodge,
@@ -30,6 +32,7 @@ impl Player {
         input: &MovementInput,
         can_move: bool,
         agile: bool,
+        aiming: bool,
         yaw: f32,
         delta: f32,
     ) -> (Vec3, f32) {
@@ -45,13 +48,14 @@ impl Player {
             Vec2::ZERO
         };
         self.movement_direction = direction;
-        self.pace = if agile && self.run_enabled && direction != Vec2::ZERO {
+        self.pace = if agile && self.run_enabled && direction != Vec2::ZERO && !aiming {
             Pace::Run
         } else {
             Pace::Walk
         };
         if agile
             && input.sprint
+            && !aiming
             && direction.y > 0.0
             && direction.x == 0.0
             && !self.sprint_exhausted
@@ -62,7 +66,12 @@ impl Player {
             }
             self.sprint_exhausted = stamina.is_empty();
         }
-        (camera_heading(direction, yaw) * self.pace.speed(), GRAVITY)
+        let speed = if aiming {
+            crate::ranged::AIM_SPEED_MPS
+        } else {
+            self.pace.speed()
+        };
+        (camera_heading(direction, yaw) * speed, GRAVITY)
     }
 }
 
@@ -387,6 +396,7 @@ pub(crate) fn movement(
         &WeaponAttack,
         &MovementCosts,
         &CarryLimits,
+        Has<crate::ranged::Aiming>,
     )>,
 ) {
     let dodge_request = input.dodge.take();
@@ -403,6 +413,7 @@ pub(crate) fn movement(
         attack,
         costs,
         limits,
+        aiming,
     ) in &mut players
     {
         let can_act = !dialogue.is_open() && !attack.active();
@@ -434,8 +445,9 @@ pub(crate) fn movement(
             player.velocity.y = -GROUND_STICK_SPEED;
         }
         if can_move && agile && player.grounded {
+            // Dodging is unavailable while aiming the musket.
             if let Some(direction) =
-                dodge_request.filter(|_| dodge.ready() && stamina.try_spend(costs.dodge))
+                dodge_request.filter(|_| !aiming && dodge.ready() && stamina.try_spend(costs.dodge))
             {
                 let heading = if direction == Vec2::ZERO {
                     camera_heading(Vec2::NEG_Y, orbit.yaw)
@@ -454,6 +466,7 @@ pub(crate) fn movement(
             &input,
             can_move,
             agile,
+            aiming,
             orbit.yaw,
             delta,
         );

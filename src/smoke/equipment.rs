@@ -224,18 +224,21 @@ fn check_worn(view: &View, equipment: &Equipment, player: Entity) -> bool {
             if *stance == WeaponStance::Holstered
                 && let Some(handedness) = handedness
             {
-                let mount = match (slot, handedness) {
-                    (_, Handedness::TwoHanded) => "polearm_holster",
-                    (EquipmentSlot::OffHand, _) => "left_hip_holster",
+                let mount = match (slot, handedness, view.items[item].weapon()) {
+                    (_, _, Some(WeaponKind::Musket)) => "musket_holster",
+                    (_, Handedness::TwoHanded, _) => "polearm_holster",
+                    (EquipmentSlot::OffHand, _, _) => "left_hip_holster",
                     _ => "right_hip_holster",
                 };
                 assert_eq!(name.as_str(), mount);
             } else {
-                assert!(crate::equipment::EQUIPMENT_SOCKETS.contains(&(
-                    name.as_str(),
-                    slot,
-                    handedness
-                )));
+                assert!(
+                    crate::equipment::EQUIPMENT_SOCKETS
+                        .into_iter()
+                        .any(|socket| socket.bone == name.as_str()
+                            && socket.slot == slot
+                            && socket.hands == handedness)
+                );
             }
             assert!(
                 view.parents

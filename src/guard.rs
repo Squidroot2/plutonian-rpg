@@ -424,6 +424,7 @@ mod tests {
                         slot,
                         crate::inventory::ItemKind::Shortsword,
                         98,
+                        5,
                         items
                     ),
                     Ok(true)

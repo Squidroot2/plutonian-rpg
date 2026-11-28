@@ -10,7 +10,7 @@ use crate::{
 };
 use bevy::prelude::*;
 use serde::Deserialize;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Asset, TypePath, Resource, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -81,7 +81,13 @@ impl Placements {
                         .stacks
                         .iter()
                         .map(|stack| (stack.item, stack.quantity));
-                    (entry.chest, Inventory(contents.collect()))
+                    (
+                        entry.chest,
+                        Inventory {
+                            stacks: contents.collect(),
+                            loaded: BTreeMap::new(),
+                        },
+                    )
                 })
                 .collect(),
         )

@@ -151,6 +151,26 @@ Press X to holster equipped weapons and press it again to draw them.
 Both hands must finish recovering before you can holster.
 Rebind this action in **Settings → Keybinds → Gameplay → Holster / Draw Weapons**.
 
+## Ranged weapons
+
+A methane musket waits in the Barracks with a stock of methane pouches nearby.
+It fires one pouch per shot for 30 damage at the default Marksmanship rank,
+and Marksmanship raises that damage the way Strength raises melee damage.
+The musket needs Marksmanship rank 1, so every character can equip it;
+if Marksmanship is ever too low, the game displays a warning like the Strength one.
+Draw the musket, then press the main-hand attack to fire while it is loaded.
+Firing empties the weapon; pressing attack while empty starts a reload,
+which consumes one pouch from your bag when it finishes.
+Reloading takes 2.5 s at base Agility and runs faster at higher Agility.
+Dodging or holstering cancels a reload and leaves the weapon empty.
+A loaded musket stays loaded in your bag, on the weapon rack, and in chests,
+so you can carry several loaded and swap mid-fight through the equipment menu.
+
+Hold the off-hand attack to aim: the camera tightens over your shoulder,
+a crosshair appears, and movement slows while sprinting and dodging lock.
+Aimed shots fly exactly where the crosshair sits;
+hip-fired shots spread a few degrees without the crosshair or camera change.
+
 ## Enemies and recovery
 
 Ice worms roam beside the trail,

@@ -874,13 +874,13 @@ fn check_weapon_rack(frame: WorldFrame) {
         }
         WorldCheck::RackSecond => {
             assert_eq!(inventory.count(ItemKind::Battery), 1);
-            assert_eq!(rack.0, [Some(ItemKind::FieldSpear), None]);
+            assert_eq!(rack.slots, [Some(ItemKind::FieldSpear), None]);
             click_storage(&mut commands.ecs, store(ItemKind::Trident));
             *phase = WorldCheck::RackFull;
         }
         WorldCheck::RackFull => {
             assert_eq!(
-                rack.0,
+                rack.slots,
                 [Some(ItemKind::FieldSpear), Some(ItemKind::Trident)]
             );
             click_storage(&mut commands.ecs, store(ItemKind::Shortsword));
@@ -905,7 +905,7 @@ fn check_weapon_rack(frame: WorldFrame) {
             *phase = WorldCheck::RackSwap;
         }
         WorldCheck::RackSwap => {
-            assert_eq!(rack.0, [None, Some(ItemKind::Trident)]);
+            assert_eq!(rack.slots, [None, Some(ItemKind::Trident)]);
             assert!(
                 !names
                     .iter()
@@ -917,7 +917,7 @@ fn check_weapon_rack(frame: WorldFrame) {
         }
         WorldCheck::RackClose => {
             assert_eq!(
-                rack.0,
+                rack.slots,
                 [Some(ItemKind::Shortsword), Some(ItemKind::Trident)]
             );
             click_storage(&mut commands.ecs, StorageAction::Close);
@@ -1672,7 +1672,7 @@ fn finish_relay_quest(frame: WorldFrame) {
                     query.single_mut(world).expect("one player with gear");
                 assert!(inventory.add(ItemKind::FieldSpear, 1));
                 assert_eq!(
-                    equipment.equip(&mut inventory, ItemKind::FieldSpear, 5, &items),
+                    equipment.equip(&mut inventory, ItemKind::FieldSpear, 5, 5, &items),
                     Ok(true)
                 );
             });
@@ -2298,17 +2298,18 @@ fn target_ready(nearby: &Nearby, target: InteractionTarget) -> bool {
 
 /// Empty one rack slot after the bed save so rollback must restore it.
 fn mutate_rack_after_save(world: &mut World) {
-    assert!(
+    assert_eq!(
         world
             .resource_mut::<WeaponRackStorage>()
-            .withdraw(ItemKind::Shortsword)
+            .withdraw(ItemKind::Shortsword),
+        Some(false)
     );
 }
 
 /// The bed save must restore the weapons racked before it.
 fn assert_saved_rack(rack: &WeaponRackStorage) {
     assert_eq!(
-        rack.0,
+        rack.slots,
         [Some(ItemKind::Shortsword), Some(ItemKind::Trident)]
     );
 }

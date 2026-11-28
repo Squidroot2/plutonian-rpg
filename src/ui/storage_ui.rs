@@ -339,19 +339,26 @@ fn transfer_rack(
             } else if rack.is_full() {
                 "The weapon rack is full.".into()
             } else {
-                debug_assert!(backpack.remove(item, 1));
-                debug_assert!(rack.deposit(item));
+                let Some(loaded) = backpack.take(item, 1) else {
+                    return "That stack is empty.".into();
+                };
+                debug_assert!(rack.deposit(item, loaded > 0));
                 String::new()
             }
         }
         StorageSide::Chest => {
             if rack.count(item) == 0 {
                 "That stack is empty.".into()
-            } else if !backpack.add(item, 1) {
-                "The backpack cannot hold this stack.".into()
             } else {
-                debug_assert!(rack.withdraw(item));
-                String::new()
+                let Some(loaded) = rack.withdraw(item) else {
+                    return "That stack is empty.".into();
+                };
+                if !backpack.deposit(item, 1, u32::from(loaded)) {
+                    debug_assert!(rack.deposit(item, loaded));
+                    "The backpack cannot hold this stack.".into()
+                } else {
+                    String::new()
+                }
             }
         }
     }

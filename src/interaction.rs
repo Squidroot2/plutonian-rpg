@@ -972,7 +972,7 @@ mod tests {
         assert!(
             app.world()
                 .resource::<WeaponRackStorage>()
-                .0
+                .slots
                 .iter()
                 .all(Option::is_none)
         );
@@ -980,7 +980,7 @@ mod tests {
         click(&mut app, store(ItemKind::FieldSpear));
         click(&mut app, store(ItemKind::Trident));
         assert_eq!(
-            app.world().resource::<WeaponRackStorage>().0,
+            app.world().resource::<WeaponRackStorage>().slots,
             [Some(ItemKind::FieldSpear), Some(ItemKind::Trident)]
         );
         click(&mut app, store(ItemKind::Shortsword));
@@ -1001,12 +1001,12 @@ mod tests {
             ),
         );
         assert_eq!(
-            app.world().resource::<WeaponRackStorage>().0,
+            app.world().resource::<WeaponRackStorage>().slots,
             [None, Some(ItemKind::Trident)]
         );
         click(&mut app, store(ItemKind::Shortsword));
         assert_eq!(
-            app.world().resource::<WeaponRackStorage>().0,
+            app.world().resource::<WeaponRackStorage>().slots,
             [Some(ItemKind::Shortsword), Some(ItemKind::Trident)]
         );
         click(&mut app, StorageAction::Close);

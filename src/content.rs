@@ -14,8 +14,8 @@ mod placements;
 pub(crate) mod tests;
 
 pub(crate) use enemies::{Enemies, EnemyArchetype, EnemyDefinition};
-pub(crate) use items::WeaponStats;
 pub use items::{ItemKind, Items};
+pub(crate) use items::{RangedDetails, WeaponStats};
 #[cfg(test)]
 pub(crate) use npcs::test_npcs;
 pub(crate) use npcs::{NpcId, Npcs};
