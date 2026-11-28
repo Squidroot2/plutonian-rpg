@@ -2100,6 +2100,47 @@ mod tests {
     }
 
     #[test]
+    fn save_round_trip_preserves_pistol_loaded_counts() {
+        let dir = TestDirectory::new();
+        let (mut world, bed, _, _) = bed_world(dir.path());
+        let mut bag = Inventory::default();
+        assert!(bag.add(ItemKind::MethanePouch, 3));
+        assert!(bag.deposit(ItemKind::ScatterPistol, 2, 1));
+        let mut equipment = Equipment::default();
+        equipment
+            .equip(&mut bag, ItemKind::ScatterPistol, 5, 5, test_items())
+            .expect("equip a loaded pistol");
+        assert!(equipment.is_loaded(EquipmentSlot::MainHand));
+        world.set_player_data((bag, equipment));
+        world
+            .resource_mut::<ChestStorage>()
+            .get_mut(ChestId::Lamp)
+            .deposit(ItemKind::ScatterPistol, 1, 1);
+        assert!(
+            world
+                .resource_mut::<WeaponRackStorage>()
+                .deposit(ItemKind::ScatterPistol, true)
+        );
+        interact_with(&mut world, bed);
+        let saved = read_save(&dir.path()).expect("read loaded checkpoint");
+        assert_eq!(saved.inventory.count(ItemKind::ScatterPistol), 1);
+        assert_eq!(saved.inventory.loaded_count(ItemKind::ScatterPistol), 0);
+        assert_eq!(
+            saved.equipment.get(EquipmentSlot::MainHand),
+            Some(ItemKind::ScatterPistol)
+        );
+        assert!(saved.equipment.is_loaded(EquipmentSlot::MainHand));
+        let lamp = saved.chests.get(ChestId::Lamp);
+        assert_eq!(lamp.count(ItemKind::ScatterPistol), 1);
+        assert_eq!(lamp.loaded_count(ItemKind::ScatterPistol), 1);
+        assert_eq!(
+            saved.weapon_rack.slots,
+            [Some(ItemKind::ScatterPistol), None]
+        );
+        assert_eq!(saved.weapon_rack.loaded, [true, false]);
+    }
+
+    #[test]
     fn version_thirteen_round_trips_caravan_casualties_and_poses() {
         let dir = TestDirectory::new();
         let (mut world, bed, _, _) = bed_world(dir.path());

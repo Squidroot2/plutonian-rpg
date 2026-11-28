@@ -65,13 +65,14 @@ pub enum WeaponKind {
     Spear,
     Shortsword,
     Musket,
+    Pistol,
 }
 
 impl WeaponKind {
     pub fn handedness(self) -> Handedness {
         match self {
             Self::Spear | Self::Musket => Handedness::TwoHanded,
-            Self::Shortsword => Handedness::OneHanded,
+            Self::Shortsword | Self::Pistol => Handedness::OneHanded,
         }
     }
 }

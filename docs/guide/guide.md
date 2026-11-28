@@ -171,6 +171,19 @@ a crosshair appears, and movement slows while sprinting and dodging lock.
 Aimed shots fly exactly where the crosshair sits;
 hip-fired shots spread a few degrees without the crosshair or camera change.
 
+A scatter pistol waits in the Supply chest by the starting tent.
+It is one-handed and fires six crystal shards per pouch,
+6 damage each at the default Marksmanship rank,
+so a full point-blank hit deals 36.
+Its reload takes 1.5 s and its pellets fly 12 m,
+spreading ±10° from the hip and ±4° while aiming.
+A lone pistol aims like the musket.
+With a weapon in each hand there is no aiming:
+each hand's attack fires its own weapon from the hip,
+so a pistol pairs with a second pistol or a melee weapon.
+A loaded pistol stays loaded like the musket,
+so you can fire one, stow it, and draw a second loaded pistol.
+
 ## Enemies and recovery
 
 Ice worms roam beside the trail,

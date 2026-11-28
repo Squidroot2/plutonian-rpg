@@ -1,12 +1,18 @@
-//! Player ranged combat: aiming, the musket firing cycle, and projectiles.
+//! Player ranged combat: aiming, the firing cycle, and projectiles.
 //!
 //! The firing cycle follows the ranged-weapons design: firing requires the
-//! weapon drawn and loaded, firing empties the weapon, and pressing Attack
-//! while empty starts a reload that consumes one methane pouch from the bag
-//! on completion. Dodging or holstering cancels a reload and leaves the
-//! weapon empty. Reload and post-fire recovery scale with the Agility
-//! weapon-speed multiplier, and every shot scales with the shooter's
-//! `RangedDamageMultiplier`.
+//! weapon drawn and loaded, firing empties the weapon, and pressing the
+//! hand's attack control while empty starts a reload that consumes one
+//! methane pouch from the bag on completion. Dodging or holstering cancels
+//! a reload and leaves the weapon empty. Reload and post-fire recovery scale
+//! with the Agility weapon-speed multiplier, and every shot scales with the
+//! shooter's `RangedDamageMultiplier`.
+//!
+//! Each hand runs its own cycle phase, so dual-wielded pistols fire and
+//! reload independently while sharing one pouch supply. Aiming is a property
+//! of the player's hands: it is available only while the off hand holds no
+//! second weapon, so the musket and a lone pistol aim but dual-wielded hands
+//! always hip-fire through their own controls.
 
 use avian3d::prelude::*;
 use az::CheckedAs;
@@ -21,17 +27,17 @@ use crate::{
     dialogue::Dialogue,
     dungeon::Area,
     enemy::no_dialogue,
-    equipment::{Equipment, EquipmentSlot},
+    equipment::{Equipment, EquipmentSlot, WeaponKind},
     interaction::InteractionSystems,
     inventory::{Inventory, InventoryNotice, ItemKind},
     player::{Dodge, Player},
     ui::menu_ui::PlayerMenu,
-    weapon::WeaponStance,
+    weapon::{Hand, WeaponStance},
     world::SessionEntity,
 };
 
 /// Post-fire recovery before another ranged action can begin, at base Agility.
-/// Matches the `MusketFire` clip length so the animation and timer agree.
+/// Matches the 12-frame fire clips so the animation and timer agree.
 pub(crate) const POST_FIRE_RECOVERY_S: f32 = 0.5;
 /// Dedicated aim speed in meters per second, slower than the walk.
 pub(crate) const AIM_SPEED_MPS: f32 = 1.5;
@@ -40,6 +46,10 @@ pub(crate) const AIM_SPEED_MPS: f32 = 1.5;
 const MUZZLE_OFFSET_M: Vec3 = Vec3::new(0.0, 0.50, 1.05);
 /// Slug collision radius in meters.
 const SLUG_RADIUS_M: f32 = 0.06;
+/// Crystal shard collision radius in meters, slimmer than the musket slug.
+const SHARD_RADIUS_M: f32 = 0.035;
+/// Crystal shard visual length in meters.
+const SHARD_LENGTH_M: f32 = 0.14;
 /// Tightened camera distance in meters while aiming.
 pub(crate) const AIM_CAMERA_DISTANCE_M: f32 = 2.6;
 /// Field-of-view squeeze in degrees while aiming.
@@ -47,14 +57,15 @@ pub(crate) const AIM_FOV_SQUEEZE_DEGREES: f32 = 15.0;
 /// Lateral shoulder offset in meters for the over-the-shoulder aim framing.
 pub(crate) const AIM_SHOULDER_OFFSET_M: f32 = 0.55;
 
-/// Marker while the player holds aim with a two-handed ranged weapon drawn.
-/// Aim speed, the aim camera, and aimed spread all read this marker.
+/// Marker while the player holds aim with a ranged weapon drawn and the off
+/// hand empty. Aim speed, the aim camera, and aimed spread all read this
+/// marker.
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub(crate) struct Aiming;
 
-/// The in-progress ranged action for an actor. Only one runs at a time:
-/// firing recovers before anything else can begin, and reloading runs until
-/// it completes or a dodge, holster, or swap cancels it.
+/// The in-progress ranged action for one hand. Firing recovers before that
+/// hand can act again, and reloading runs until it completes or a dodge,
+/// holster, or swap cancels it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) enum RangedPhase {
     #[default]
@@ -68,27 +79,33 @@ pub(crate) enum RangedPhase {
     },
 }
 
+/// The in-progress ranged action for each hand, in main-hand then off-hand
+/// order. Dual-wielded pistols fire and reload independently.
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub(crate) struct RangedCycle {
-    phase: RangedPhase,
+    phases: [RangedPhase; 2],
 }
 
 impl RangedCycle {
-    pub(crate) fn phase(self) -> RangedPhase {
-        self.phase
+    pub(crate) fn phase(self, hand: Hand) -> RangedPhase {
+        self.phases[usize::from(hand)]
     }
 
     pub(crate) fn just_fired(self) -> bool {
-        matches!(self.phase, RangedPhase::Firing { elapsed } if elapsed == 0.0)
+        self.phases
+            .iter()
+            .any(|phase| matches!(phase, RangedPhase::Firing { elapsed } if *elapsed == 0.0))
     }
 
     pub(crate) fn just_started_reload(self) -> bool {
-        matches!(self.phase, RangedPhase::Reloading { elapsed, .. } if elapsed == 0.0)
+        self.phases
+            .iter()
+            .any(|phase| matches!(phase, RangedPhase::Reloading { elapsed, .. } if *elapsed == 0.0))
     }
 
-    /// Elapsed time of the firing or reload animation for clip seeking.
-    pub(crate) fn elapsed(self) -> Option<f32> {
-        match self.phase {
+    /// Elapsed time of the hand's firing or reload animation for clip seeking.
+    pub(crate) fn elapsed(self, hand: Hand) -> Option<f32> {
+        match self.phase(hand) {
             RangedPhase::Idle => None,
             RangedPhase::Firing { elapsed } | RangedPhase::Reloading { elapsed, .. } => {
                 Some(elapsed)
@@ -97,7 +114,11 @@ impl RangedCycle {
     }
 
     fn cancel(&mut self) {
-        self.phase = RangedPhase::Idle;
+        self.phases = [RangedPhase::Idle; 2];
+    }
+
+    fn cancel_hand(&mut self, hand: Hand) {
+        self.phases[usize::from(hand)] = RangedPhase::Idle;
     }
 }
 
@@ -112,10 +133,15 @@ pub(crate) struct RangedShot {
     shape: Collider,
 }
 
+/// Shared meshes for spawned projectiles: the musket slug and the pistol's
+/// crystal shard. Both stay procedural so the headless tests can fire
+/// without the GLB asset pipeline.
 #[derive(Resource)]
 struct SlugVisuals {
-    mesh: Handle<Mesh>,
-    material: Handle<StandardMaterial>,
+    slug_mesh: Handle<Mesh>,
+    slug_material: Handle<StandardMaterial>,
+    shard_mesh: Handle<Mesh>,
+    shard_material: Handle<StandardMaterial>,
 }
 
 /// Deterministic spread seed. Tests pin `spread_direction` directly, so the
@@ -216,17 +242,25 @@ fn setup_visuals(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
+    let slug_mesh = meshes.add(
+        Sphere::new(1.0)
+            .mesh()
+            .ico(2)
+            .expect("two subdivisions fit an icosphere"),
+    );
     commands.insert_resource(SlugVisuals {
-        mesh: meshes.add(
-            Sphere::new(1.0)
-                .mesh()
-                .ico(2)
-                .expect("two subdivisions fit an icosphere"),
-        ),
-        material: materials.add(StandardMaterial {
+        slug_mesh: slug_mesh.clone(),
+        slug_material: materials.add(StandardMaterial {
             base_color: Color::srgb(0.55, 0.80, 1.0),
             emissive: LinearRgba::rgb(0.9, 2.2, 3.4),
             perceptual_roughness: 0.32,
+            ..default()
+        }),
+        shard_mesh: slug_mesh,
+        shard_material: materials.add(StandardMaterial {
+            base_color: Color::srgb(0.85, 0.98, 1.0),
+            emissive: LinearRgba::rgb(1.6, 2.4, 2.6),
+            perceptual_roughness: 0.12,
             ..default()
         }),
     });
@@ -252,23 +286,27 @@ fn maintain(
     }
 }
 
-/// Empties the equipped main-hand chamber when a shot leaves.
+/// Empties the fired hand's chamber when a shot leaves.
 #[derive(Event)]
-struct DischargeChamber;
+struct DischargeChamber {
+    slot: EquipmentSlot,
+}
 
 fn discharge_chamber(
-    _trigger: On<DischargeChamber>,
+    trigger: On<DischargeChamber>,
     mut players: Query<&mut Equipment, With<Player>>,
 ) {
     let Ok(mut equipment) = players.single_mut() else {
         return;
     };
-    equipment.set_loaded(EquipmentSlot::MainHand, false);
+    equipment.set_loaded(trigger.slot, false);
 }
 
-/// Consumes one pouch to load the equipped weapon when a reload completes.
+/// Consumes one pouch to load the reloaded hand's weapon when a reload
+/// completes. Each hand consumes its own pouch from the shared bag.
 #[derive(Event)]
 struct FinishReload {
+    slot: EquipmentSlot,
     item: ItemKind,
 }
 
@@ -277,15 +315,16 @@ fn finish_reload(
     mut players: Query<(&mut Equipment, &mut Inventory), With<Player>>,
     mut notice: ResMut<InventoryNotice>,
 ) {
+    let slot = trigger.slot;
     let item = trigger.item;
     let Ok((mut equipment, mut bag)) = players.single_mut() else {
         return;
     };
-    if equipment.get(EquipmentSlot::MainHand) != Some(item) {
+    if equipment.get(slot) != Some(item) {
         return;
     }
     if bag.remove(ItemKind::MethanePouch, 1) {
-        equipment.set_loaded(EquipmentSlot::MainHand, true);
+        equipment.set_loaded(slot, true);
     } else {
         notice.0 = "No methane pouches left. Find more to reload.".into();
     }
@@ -297,7 +336,7 @@ struct CrosshairMarker;
 fn spawn_crosshair(commands: &mut Commands) {
     commands
         .spawn((
-            Name::new("Musket crosshair"),
+            Name::new("Ranged crosshair"),
             CrosshairMarker,
             Node {
                 position_type: PositionType::Absolute,
@@ -320,9 +359,12 @@ fn spawn_crosshair(commands: &mut Commands) {
         ));
 }
 
-/// Holding the off-hand attack control aims a drawn two-handed ranged weapon,
-/// which has no off-hand attack to displace. The crosshair spawns with aim
-/// instead of toggling visibility, so no system writes shared UI state.
+/// Holding the off-hand attack control aims a drawn ranged weapon while the
+/// off hand is empty. A two-handed musket always qualifies; a pistol only
+/// while wielded alone. With a weapon in each hand the control fires the
+/// off-hand weapon instead, so aiming is unavailable while dual wielding.
+/// The crosshair spawns with aim instead of toggling visibility, so no
+/// system writes shared UI state.
 fn aim(
     buttons: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -340,7 +382,8 @@ fn aim(
             && bindings.pressed_any(Control::OffHandAttack, &keys, &buttons)
             && equipment
                 .get(EquipmentSlot::MainHand)
-                .is_some_and(|item| items[item].ranged().is_some());
+                .is_some_and(|item| items[item].ranged().is_some())
+            && equipment.get(EquipmentSlot::OffHand).is_none();
         if wants && !aiming {
             commands.entity(entity).insert(Aiming);
             spawn_crosshair(&mut commands);
@@ -353,9 +396,10 @@ fn aim(
     }
 }
 
-/// The firing cycle: fire when loaded, reload when empty. Firing empties the
-/// weapon and recovers; reloading consumes one methane pouch on completion.
-/// Dodging, holstering, or swapping away cancels a reload with an empty gun.
+/// The firing cycle, one phase per hand: fire when loaded, reload when
+/// empty. Firing empties the hand's weapon and recovers; reloading consumes
+/// one methane pouch on completion. Dodging, holstering, or swapping the
+/// hand's weapon away cancels its reload with an empty gun.
 #[allow(clippy::too_many_arguments)]
 fn cycle(
     time: Res<Time>,
@@ -405,64 +449,70 @@ fn cycle(
     };
     let speed = ranks.weapon_speed();
     let delta = time.delta_secs();
-    match cycle.phase {
-        RangedPhase::Firing { elapsed } => {
-            let elapsed = elapsed + delta;
-            if elapsed >= POST_FIRE_RECOVERY_S / speed {
-                cycle.phase = RangedPhase::Idle;
-            } else {
-                cycle.phase = RangedPhase::Firing { elapsed };
+    for hand in Hand::ALL {
+        match cycle.phase(hand) {
+            RangedPhase::Firing { elapsed } => {
+                let elapsed = elapsed + delta;
+                if elapsed >= POST_FIRE_RECOVERY_S / speed {
+                    cycle.cancel_hand(hand);
+                } else {
+                    cycle.phases[usize::from(hand)] = RangedPhase::Firing { elapsed };
+                }
             }
-        }
-        RangedPhase::Reloading { item, .. } => {
-            update_reload(
-                &items,
-                equipment,
-                &mut cycle,
-                &mut commands,
-                item,
-                *stance,
-                dodge.active(),
-                speed,
-                delta,
-            );
-        }
-        RangedPhase::Idle => {
-            try_fire(
-                &items,
-                &buttons,
-                &keys,
-                &bindings,
-                &spatial,
-                &cameras,
-                menu.as_deref(),
-                visuals.as_deref(),
-                &mut seed,
-                &mut commands,
-                entity,
-                player,
-                dodge,
-                ranged,
-                transform,
-                stance,
-                equipment,
-                bag,
-                &mut cycle,
-                &mut notice,
-                aiming,
-            );
+            RangedPhase::Reloading { item, .. } => {
+                update_reload(
+                    &items,
+                    equipment,
+                    &mut cycle,
+                    &mut commands,
+                    hand,
+                    item,
+                    *stance,
+                    dodge.active(),
+                    speed,
+                    delta,
+                );
+            }
+            RangedPhase::Idle => {
+                try_fire(
+                    &items,
+                    &buttons,
+                    &keys,
+                    &bindings,
+                    &spatial,
+                    &cameras,
+                    menu.as_deref(),
+                    visuals.as_deref(),
+                    &mut seed,
+                    &mut commands,
+                    entity,
+                    player,
+                    dodge,
+                    ranged,
+                    transform,
+                    stance,
+                    equipment,
+                    bag,
+                    &mut cycle,
+                    &mut notice,
+                    hand,
+                    aiming,
+                );
+            }
         }
     }
 }
 
-/// Advance one reload step, cancelling on dodge, holster, or weapon swap.
-/// Completion only triggers the pouch consumption; the observer applies it.
+/// Advance one hand's reload step, cancelling on dodge, holster, or weapon
+/// swap. Completion only triggers the pouch consumption; the observer
+/// applies it.
 #[allow(clippy::too_many_arguments)]
 fn update_reload(
     items: &Items,
     equipment: &Equipment,
     cycle: &mut RangedCycle,
     commands: &mut Commands,
+    hand: Hand,
     item: ItemKind,
     stance: WeaponStance,
     dodging: bool,
@@ -470,33 +520,38 @@ fn update_reload(
     delta: f32,
 ) {
     let duration = equipment
-        .get(EquipmentSlot::MainHand)
+        .get(hand.slot())
         .filter(|equipped| *equipped == item)
         .and_then(|equipped| items[equipped].ranged())
         .map(|(_, details)| details.stats.reload_s / speed);
     let Some(duration) = duration else {
-        cycle.cancel();
+        cycle.cancel_hand(hand);
         return;
     };
     if stance == WeaponStance::Holstered || dodging {
-        cycle.cancel();
+        cycle.cancel_hand(hand);
         return;
     }
-    let RangedPhase::Reloading { elapsed, .. } = cycle.phase else {
+    let RangedPhase::Reloading { elapsed, .. } = cycle.phase(hand) else {
         return;
     };
     if elapsed + delta < duration {
-        cycle.phase = RangedPhase::Reloading {
+        cycle.phases[usize::from(hand)] = RangedPhase::Reloading {
             elapsed: elapsed + delta,
             item,
         };
         return;
     }
-    commands.trigger(FinishReload { item });
-    cycle.cancel();
+    commands.trigger(FinishReload {
+        slot: hand.slot(),
+        item,
+    });
+    cycle.cancel_hand(hand);
 }
 
-/// Start a shot when loaded or a reload when empty.
+/// Start the hand's shot when loaded or its reload when empty. Each hand
+/// answers its own attack control; only an aiming main hand takes the
+/// narrowed spread, since aiming is unavailable while dual wielding.
 #[allow(clippy::too_many_arguments)]
 fn try_fire(
     items: &Items,
@@ -519,40 +574,44 @@ fn try_fire(
     bag: &Inventory,
     cycle: &mut RangedCycle,
     notice: &mut InventoryNotice,
+    hand: Hand,
     aiming: bool,
 ) {
+    let slot = hand.slot();
     if *stance == WeaponStance::Holstered
         || !player.grounded
         || dodge.active()
         || menu.is_some_and(|menu| menu.is_open())
-        || !bindings.just_pressed_any(Control::Attack, keys, buttons)
+        || !bindings.just_pressed_any(hand.control(), keys, buttons)
     {
         return;
     }
-    let Some(item) = equipment.get(EquipmentSlot::MainHand) else {
+    let Some(item) = equipment.get(slot) else {
         return;
     };
-    let Some((_, details)) = items[item].ranged() else {
+    let Some((profile, details)) = items[item].ranged() else {
         return;
     };
-    if !equipment.is_loaded(EquipmentSlot::MainHand) {
+    if !equipment.is_loaded(slot) {
         if bag.count(ItemKind::MethanePouch) == 0 {
             notice.0 = "No methane pouches left. Find more to reload.".into();
             return;
         }
-        cycle.phase = RangedPhase::Reloading { elapsed: 0.0, item };
+        cycle.phases[usize::from(hand)] = RangedPhase::Reloading { elapsed: 0.0, item };
         return;
     }
     let Some(visuals) = visuals else {
         return;
     };
     fire_shot(
-        spatial, cameras, visuals, seed, commands, entity, player, ranged, transform, cycle,
-        details, aiming,
+        spatial, cameras, visuals, seed, commands, entity, player, ranged, transform, cycle, hand,
+        profile, details, aiming,
     );
 }
 
-/// Spawn one spread pellet per shot at the muzzle, aimed through the camera.
+/// Spawn one projectile per pellet at the muzzle, each with its own spread
+/// roll inside the cone, aimed through the camera. The Marksmanship
+/// multiplier applies to every pellet's damage.
 #[allow(clippy::too_many_arguments)]
 fn fire_shot(
     spatial: &SpatialQuery,
@@ -565,23 +624,41 @@ fn fire_shot(
     ranged: &RangedDamageMultiplier,
     transform: &Transform,
     cycle: &mut RangedCycle,
+    hand: Hand,
+    profile: WeaponKind,
     details: crate::content::RangedDetails,
     aiming: bool,
 ) {
     let muzzle = transform.translation + transform.rotation * MUZZLE_OFFSET_M;
     let base = aim_direction(spatial, cameras, entity, transform, muzzle, details);
-    let spread = if aiming {
+    let spread = if hand == Hand::Main && aiming {
         details.stats.aimed_spread_deg
     } else {
         details.stats.hip_spread_deg
     };
     let damage = ranged.scale(details.stats.damage);
+    let (name, mesh, material, radius, length) = match profile {
+        WeaponKind::Pistol => (
+            "Pistol shot",
+            visuals.shard_mesh.clone(),
+            visuals.shard_material.clone(),
+            SHARD_RADIUS_M,
+            SHARD_LENGTH_M,
+        ),
+        _ => (
+            "Musket shot",
+            visuals.slug_mesh.clone(),
+            visuals.slug_material.clone(),
+            SLUG_RADIUS_M,
+            SLUG_RADIUS_M * 1.55,
+        ),
+    };
     for _ in 0..details.stats.pellets.max(1) {
         let (spin, tilt) = seed.next_unit();
         let aim = spread_direction(base, spread, spin, tilt);
         commands.spawn((
             SessionEntity,
-            Name::new("Musket shot"),
+            Name::new(name),
             RangedShot {
                 source: entity,
                 area: player.area,
@@ -589,21 +666,17 @@ fn fire_shot(
                 remaining_m: details.stats.travel_m,
                 speed_mps: details.stats.speed_mps,
                 damage,
-                shape: Collider::sphere(SLUG_RADIUS_M),
+                shape: Collider::sphere(radius),
             },
-            Mesh3d(visuals.mesh.clone()),
-            MeshMaterial3d(visuals.material.clone()),
+            Mesh3d(mesh.clone()),
+            MeshMaterial3d(material.clone()),
             Transform::from_translation(muzzle)
                 .with_rotation(Quat::from_rotation_arc(Vec3::Z, *aim))
-                .with_scale(Vec3::new(
-                    SLUG_RADIUS_M,
-                    SLUG_RADIUS_M,
-                    SLUG_RADIUS_M * 1.55,
-                )),
+                .with_scale(Vec3::new(radius, radius, length)),
         ));
     }
-    commands.trigger(DischargeChamber);
-    cycle.phase = RangedPhase::Firing { elapsed: 0.0 };
+    commands.trigger(DischargeChamber { slot: hand.slot() });
+    cycle.phases[usize::from(hand)] = RangedPhase::Firing { elapsed: 0.0 };
 }
 
 /// Aim through the camera crosshair: cast from the camera, then shoot from
@@ -749,6 +822,13 @@ mod tests {
             .1
     }
 
+    fn pistol_details() -> crate::content::RangedDetails {
+        test_items()[ItemKind::ScatterPistol]
+            .ranged()
+            .expect("shipped pistol is a ranged weapon")
+            .1
+    }
+
     #[test]
     fn musket_catalog_matches_the_design_starting_values() {
         let details = musket_details();
@@ -760,6 +840,19 @@ mod tests {
         assert_eq!(details.stats.travel_m, 45.0);
         assert_eq!(details.stats.hip_spread_deg, 4.0);
         assert_eq!(details.stats.aimed_spread_deg, 0.0);
+    }
+
+    #[test]
+    fn pistol_catalog_matches_the_design_starting_values() {
+        let details = pistol_details();
+        assert_eq!(details.minimum_marksmanship, 1);
+        assert_eq!(details.stats.damage, 6);
+        assert_eq!(details.stats.pellets, 6);
+        assert_eq!(details.stats.reload_s, 1.5);
+        assert_eq!(details.stats.speed_mps, 60.0);
+        assert_eq!(details.stats.travel_m, 12.0);
+        assert_eq!(details.stats.hip_spread_deg, 10.0);
+        assert_eq!(details.stats.aimed_spread_deg, 4.0);
     }
 
     #[test]
@@ -786,24 +879,20 @@ mod tests {
         );
     }
 
-    fn spawn_shooter(app: &mut App, ranks: AttributeRanks, loaded_muskets: u32) -> Entity {
+    fn spawn_shooter(app: &mut App, ranks: AttributeRanks, item: ItemKind, loaded: u32) -> Entity {
         let mut bag = Inventory::default();
         assert!(bag.add(ItemKind::MethanePouch, 3));
-        assert!(bag.deposit(
-            ItemKind::MethaneMusket,
-            loaded_muskets.max(1),
-            loaded_muskets
-        ));
+        assert!(bag.deposit(item, loaded.max(1), loaded));
         let mut equipment = Equipment::default();
         equipment
             .equip(
                 &mut bag,
-                ItemKind::MethaneMusket,
+                item,
                 ranks.rank(AttributeId::Strength),
                 ranks.rank(AttributeId::Marksmanship),
                 test_items(),
             )
-            .expect("test musket equips");
+            .expect("test ranged weapon equips");
         let mut player = Player::default();
         player.area = Area::Surface;
         player.grounded = true;
@@ -852,6 +941,131 @@ mod tests {
             .press(MouseButton::Right);
     }
 
+    fn clear_aim(app: &mut App) {
+        let mut buttons = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
+        buttons.release(MouseButton::Right);
+        buttons.clear_just_pressed(MouseButton::Right);
+    }
+
+    /// Spawn a shooter with an explicit main-hand weapon and an optional
+    /// off-hand weapon. Each tuple carries the item, the stack quantity, and
+    /// the loaded count drawn from it.
+    fn spawn_pair(
+        app: &mut App,
+        ranks: AttributeRanks,
+        main: Option<(ItemKind, u32, u32)>,
+        off: Option<(ItemKind, u32, u32)>,
+    ) -> Entity {
+        let mut bag = Inventory::default();
+        assert!(bag.add(ItemKind::MethanePouch, 3));
+        let ranks_of = || {
+            (
+                ranks.rank(AttributeId::Strength),
+                ranks.rank(AttributeId::Marksmanship),
+            )
+        };
+        if let Some((item, quantity, loaded)) = main {
+            assert!(bag.deposit(item, quantity, loaded));
+        }
+        if let Some((item, quantity, loaded)) = off {
+            assert!(bag.deposit(item, quantity, loaded));
+        }
+        let mut equipment = Equipment::default();
+        if let Some((item, _, _)) = main {
+            let (strength, marksmanship) = ranks_of();
+            equipment
+                .equip(&mut bag, item, strength, marksmanship, test_items())
+                .expect("test main-hand weapon equips");
+        }
+        if let Some((item, _, _)) = off {
+            let (strength, marksmanship) = ranks_of();
+            equipment
+                .equip(&mut bag, item, strength, marksmanship, test_items())
+                .expect("test off-hand weapon equips");
+        }
+        let mut player = Player::default();
+        player.area = Area::Surface;
+        player.grounded = true;
+        // The rank-derived bundle carries the Marksmanship-scaled multiplier.
+        let bundle = ranks.actor_components();
+        app.world_mut()
+            .spawn((
+                player,
+                Transform::from_xyz(0.0, 0.91, 0.0),
+                RangedCycle::default(),
+                bundle,
+                Dodge::default(),
+                WeaponStance::Drawn,
+                equipment,
+                bag,
+            ))
+            .id()
+    }
+
+    /// Spawn two pistols, one per hand. The second equip routes to the off
+    /// hand because the main hand already holds a one-handed weapon.
+    /// Loaded copies are drawn first, so a (1, 0) split loads the main hand.
+    fn spawn_dual_pistols(
+        app: &mut App,
+        ranks: AttributeRanks,
+        main_loaded: u32,
+        off_loaded: u32,
+    ) -> Entity {
+        let mut bag = Inventory::default();
+        assert!(bag.add(ItemKind::MethanePouch, 3));
+        assert!(bag.deposit(ItemKind::ScatterPistol, 2, main_loaded + off_loaded));
+        let mut equipment = Equipment::default();
+        for _ in 0..2 {
+            equipment
+                .equip(
+                    &mut bag,
+                    ItemKind::ScatterPistol,
+                    ranks.rank(AttributeId::Strength),
+                    ranks.rank(AttributeId::Marksmanship),
+                    test_items(),
+                )
+                .expect("test pistol equips");
+        }
+        assert_eq!(
+            equipment.get(EquipmentSlot::OffHand),
+            Some(ItemKind::ScatterPistol),
+            "the second pistol routes to the off hand"
+        );
+        let mut player = Player::default();
+        player.area = Area::Surface;
+        player.grounded = true;
+        // The rank-derived bundle carries the Marksmanship-scaled multiplier.
+        let bundle = ranks.actor_components();
+        app.world_mut()
+            .spawn((
+                player,
+                Transform::from_xyz(0.0, 0.91, 0.0),
+                RangedCycle::default(),
+                bundle,
+                Dodge::default(),
+                WeaponStance::Drawn,
+                equipment,
+                bag,
+            ))
+            .id()
+    }
+
+    /// Widest pellet deviation from straight ahead, in degrees.
+    fn max_deviation_deg(app: &mut App) -> f32 {
+        let mut query = app.world_mut().query::<&RangedShot>();
+        query
+            .iter(app.world())
+            .map(|shot| (*Dir3::Z).angle_between(*shot.aim).to_degrees())
+            .fold(0.0, f32::max)
+    }
+
+    fn is_loaded(app: &App, player: Entity, slot: EquipmentSlot) -> bool {
+        app.world()
+            .get::<Equipment>(player)
+            .expect("player gear")
+            .is_loaded(slot)
+    }
+
     fn health_of(app: &App, entity: Entity) -> u16 {
         app.world()
             .get::<crate::combat::Health>(entity)
@@ -883,7 +1097,12 @@ mod tests {
             .resource_mut::<NextState<GameState>>()
             .set(GameState::Playing);
         let target = spawn_target(&mut app, Vec3::new(0.0, 1.41, 10.0), 50);
-        let player = spawn_shooter(&mut app, AttributeRanks::default(), 1);
+        let player = spawn_shooter(
+            &mut app,
+            AttributeRanks::default(),
+            ItemKind::MethaneMusket,
+            1,
+        );
         for _ in 0..3 {
             app.update();
         }
@@ -921,7 +1140,7 @@ mod tests {
             .set(GameState::Playing);
         let target = spawn_target(&mut app, Vec3::new(0.0, 1.41, 10.0), 100);
         let ranks = AttributeRanks::default().with_rank(AttributeId::Marksmanship, 45);
-        spawn_shooter(&mut app, ranks, 1);
+        spawn_shooter(&mut app, ranks, ItemKind::MethaneMusket, 1);
         for _ in 0..3 {
             app.update();
         }
@@ -947,7 +1166,12 @@ mod tests {
         app.world_mut()
             .resource_mut::<NextState<GameState>>()
             .set(GameState::Playing);
-        spawn_shooter(&mut app, AttributeRanks::default(), 1);
+        spawn_shooter(
+            &mut app,
+            AttributeRanks::default(),
+            ItemKind::MethaneMusket,
+            1,
+        );
         for _ in 0..3 {
             app.update();
         }
@@ -973,7 +1197,12 @@ mod tests {
         app.world_mut()
             .resource_mut::<NextState<GameState>>()
             .set(GameState::Playing);
-        let player = spawn_shooter(&mut app, AttributeRanks::default(), 0);
+        let player = spawn_shooter(
+            &mut app,
+            AttributeRanks::default(),
+            ItemKind::MethaneMusket,
+            0,
+        );
         for _ in 0..3 {
             app.update();
         }
@@ -986,7 +1215,7 @@ mod tests {
                 app.world()
                     .get::<RangedCycle>(player)
                     .expect("ranged cycle")
-                    .phase(),
+                    .phase(Hand::Main),
                 RangedPhase::Reloading { .. }
             ),
             "attacking empty starts the reload"
@@ -1021,7 +1250,7 @@ mod tests {
             app.world()
                 .get::<RangedCycle>(player)
                 .expect("ranged cycle")
-                .phase(),
+                .phase(Hand::Main),
             RangedPhase::Idle
         );
     }
@@ -1033,7 +1262,7 @@ mod tests {
             .resource_mut::<NextState<GameState>>()
             .set(GameState::Playing);
         let ranks = AttributeRanks::default().with_rank(AttributeId::Agility, 100);
-        let player = spawn_shooter(&mut app, ranks, 0);
+        let player = spawn_shooter(&mut app, ranks, ItemKind::MethaneMusket, 0);
         for _ in 0..3 {
             app.update();
         }
@@ -1059,7 +1288,12 @@ mod tests {
         app.world_mut()
             .resource_mut::<NextState<GameState>>()
             .set(GameState::Playing);
-        let player = spawn_shooter(&mut app, AttributeRanks::default(), 0);
+        let player = spawn_shooter(
+            &mut app,
+            AttributeRanks::default(),
+            ItemKind::MethaneMusket,
+            0,
+        );
         for _ in 0..3 {
             app.update();
         }
@@ -1074,7 +1308,7 @@ mod tests {
             app.world()
                 .get::<RangedCycle>(player)
                 .expect("ranged cycle")
-                .phase(),
+                .phase(Hand::Main),
             RangedPhase::Idle,
             "no reload starts without pouches"
         );
@@ -1097,7 +1331,12 @@ mod tests {
         app.world_mut()
             .resource_mut::<NextState<GameState>>()
             .set(GameState::Playing);
-        let player = spawn_shooter(&mut app, AttributeRanks::default(), 0);
+        let player = spawn_shooter(
+            &mut app,
+            AttributeRanks::default(),
+            ItemKind::MethaneMusket,
+            0,
+        );
         for _ in 0..3 {
             app.update();
         }
@@ -1108,7 +1347,7 @@ mod tests {
             app.world()
                 .get::<RangedCycle>(player)
                 .expect("ranged cycle")
-                .phase(),
+                .phase(Hand::Main),
             RangedPhase::Reloading { .. }
         ));
         *app.world_mut()
@@ -1119,7 +1358,7 @@ mod tests {
             app.world()
                 .get::<RangedCycle>(player)
                 .expect("ranged cycle")
-                .phase(),
+                .phase(Hand::Main),
             RangedPhase::Idle,
             "holstering cancels the reload"
         );
@@ -1149,10 +1388,13 @@ mod tests {
             .slots
             .insert(EquipmentSlot::MainHand, ItemKind::MethaneMusket);
         let mut cycle = RangedCycle {
-            phase: RangedPhase::Reloading {
-                elapsed: 1.0,
-                item: ItemKind::MethaneMusket,
-            },
+            phases: [
+                RangedPhase::Reloading {
+                    elapsed: 1.0,
+                    item: ItemKind::MethaneMusket,
+                },
+                RangedPhase::Idle,
+            ],
         };
         let world = World::new();
         let mut queue = CommandQueue::default();
@@ -1163,13 +1405,14 @@ mod tests {
             &equipment,
             &mut cycle,
             &mut commands,
+            Hand::Main,
             ItemKind::MethaneMusket,
             WeaponStance::Drawn,
             true,
             1.0,
             0.02,
         );
-        assert_eq!(cycle.phase(), RangedPhase::Idle);
+        assert_eq!(cycle.phase(Hand::Main), RangedPhase::Idle);
     }
 
     #[test]
@@ -1179,10 +1422,13 @@ mod tests {
         let items = test_items().clone();
         let equipment = Equipment::default();
         let mut cycle = RangedCycle {
-            phase: RangedPhase::Reloading {
-                elapsed: 1.0,
-                item: ItemKind::MethaneMusket,
-            },
+            phases: [
+                RangedPhase::Reloading {
+                    elapsed: 1.0,
+                    item: ItemKind::MethaneMusket,
+                },
+                RangedPhase::Idle,
+            ],
         };
         let world = World::new();
         let mut queue = CommandQueue::default();
@@ -1192,13 +1438,14 @@ mod tests {
             &equipment,
             &mut cycle,
             &mut commands,
+            Hand::Main,
             ItemKind::MethaneMusket,
             WeaponStance::Drawn,
             false,
             1.0,
             0.02,
         );
-        assert_eq!(cycle.phase(), RangedPhase::Idle);
+        assert_eq!(cycle.phase(Hand::Main), RangedPhase::Idle);
     }
 
     #[test]
@@ -1207,7 +1454,12 @@ mod tests {
         app.world_mut()
             .resource_mut::<NextState<GameState>>()
             .set(GameState::Playing);
-        let player = spawn_shooter(&mut app, AttributeRanks::default(), 1);
+        let player = spawn_shooter(
+            &mut app,
+            AttributeRanks::default(),
+            ItemKind::MethaneMusket,
+            1,
+        );
         for _ in 0..3 {
             app.update();
         }
@@ -1249,5 +1501,343 @@ mod tests {
         let hip = spread_direction(base, details.stats.hip_spread_deg, 0.9, 1.0);
         assert!((*base).angle_between(*hip) > 0.0);
         assert!((*base).angle_between(*hip).to_degrees() <= details.stats.hip_spread_deg + 0.01);
+    }
+
+    #[test]
+    fn lone_pistol_aims_with_a_crosshair_and_fires_a_narrowed_cone() {
+        let mut app = test_app();
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        let player = spawn_shooter(
+            &mut app,
+            AttributeRanks::default(),
+            ItemKind::ScatterPistol,
+            1,
+        );
+        for _ in 0..3 {
+            app.update();
+        }
+        press_aim(&mut app);
+        app.update();
+        app.update();
+        assert!(
+            app.world().get::<Aiming>(player).is_some(),
+            "holding off-hand aims a lone pistol"
+        );
+        assert_eq!(crosshair_count(&mut app), 1);
+        press_attack(&mut app);
+        app.update();
+        clear_attack(&mut app);
+        assert_eq!(shots(&mut app), 6, "one shot fires every pellet");
+        assert!(
+            max_deviation_deg(&mut app) <= 4.01,
+            "every aimed pellet stays inside the narrowed cone"
+        );
+        assert!(
+            !is_loaded(&app, player, EquipmentSlot::MainHand),
+            "firing empties the pistol"
+        );
+        clear_aim(&mut app);
+        app.update();
+        assert!(app.world().get::<Aiming>(player).is_none());
+        assert_eq!(crosshair_count(&mut app), 0);
+    }
+
+    #[test]
+    fn pistol_shot_expires_at_twelve_meters_and_reload_takes_one_pouch() {
+        let mut app = test_app();
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        let player = spawn_shooter(
+            &mut app,
+            AttributeRanks::default(),
+            ItemKind::ScatterPistol,
+            1,
+        );
+        for _ in 0..3 {
+            app.update();
+        }
+        press_attack(&mut app);
+        app.update();
+        clear_attack(&mut app);
+        assert_eq!(shots(&mut app), 6);
+        // 12 m at 60 m/s needs 200 ms; the 20 ms harness covers it in 10 ticks.
+        for _ in 0..10 {
+            app.update();
+        }
+        assert_eq!(shots(&mut app), 0, "the pellets expire at maximum travel");
+        assert_eq!(pouch_count(&app, player), 3);
+        // The firing hand recovers before the next trigger pull reloads it.
+        for _ in 0..20 {
+            app.update();
+        }
+        // The empty pistol reloads on the next trigger pull.
+        press_attack(&mut app);
+        app.update();
+        clear_attack(&mut app);
+        assert!(
+            matches!(
+                app.world()
+                    .get::<RangedCycle>(player)
+                    .expect("ranged cycle")
+                    .phase(Hand::Main),
+                RangedPhase::Reloading { .. }
+            ),
+            "attacking empty starts the pistol reload"
+        );
+        // 1.5 s at base Agility needs 75 ticks; the reload must not finish early.
+        for _ in 0..74 {
+            app.update();
+        }
+        assert_eq!(pouch_count(&app, player), 3);
+        for _ in 0..10 {
+            app.update();
+        }
+        assert_eq!(
+            pouch_count(&app, player),
+            2,
+            "one shot consumes exactly one pouch"
+        );
+        assert!(is_loaded(&app, player, EquipmentSlot::MainHand));
+    }
+
+    #[test]
+    fn aimed_pistol_sums_every_pellet_at_point_blank() {
+        let mut app = test_app();
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        let target = spawn_target(&mut app, Vec3::new(0.0, 1.41, 2.0), 50);
+        let player = spawn_shooter(
+            &mut app,
+            AttributeRanks::default(),
+            ItemKind::ScatterPistol,
+            1,
+        );
+        for _ in 0..3 {
+            app.update();
+        }
+        press_aim(&mut app);
+        app.update();
+        app.update();
+        press_attack(&mut app);
+        app.update();
+        clear_attack(&mut app);
+        clear_aim(&mut app);
+        // At two meters every pellet reaches the target on the firing tick.
+        for _ in 0..30 {
+            app.update();
+        }
+        assert_eq!(shots(&mut app), 0);
+        assert_eq!(
+            health_of(&app, target),
+            14,
+            "six pellets at 6 damage each sum to the full shot"
+        );
+        assert!(!is_loaded(&app, player, EquipmentSlot::MainHand));
+    }
+
+    #[test]
+    fn dual_wielding_disables_aim_and_fires_each_hand() {
+        let mut app = test_app();
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        let player = spawn_dual_pistols(&mut app, AttributeRanks::default(), 1, 1);
+        for _ in 0..3 {
+            app.update();
+        }
+        // Both attack controls fire at once while the off-hand hold cannot aim.
+        press_aim(&mut app);
+        press_attack(&mut app);
+        app.update();
+        clear_attack(&mut app);
+        clear_aim(&mut app);
+        assert!(
+            app.world().get::<Aiming>(player).is_none(),
+            "aiming is unavailable while dual wielding"
+        );
+        assert_eq!(crosshair_count(&mut app), 0);
+        assert_eq!(shots(&mut app), 12, "each hand fires its own six pellets");
+        assert!(!is_loaded(&app, player, EquipmentSlot::MainHand));
+        assert!(!is_loaded(&app, player, EquipmentSlot::OffHand));
+        // Shots expire and both hands recover before the next trigger pull.
+        for _ in 0..30 {
+            app.update();
+        }
+        assert_eq!(shots(&mut app), 0);
+        // The empty main hand reloads while the empty off hand stays idle.
+        press_attack(&mut app);
+        app.update();
+        clear_attack(&mut app);
+        let cycle = *app
+            .world()
+            .get::<RangedCycle>(player)
+            .expect("ranged cycle");
+        assert!(
+            matches!(cycle.phase(Hand::Main), RangedPhase::Reloading { .. }),
+            "the main hand reloads on its own control"
+        );
+        assert_eq!(
+            cycle.phase(Hand::Off),
+            RangedPhase::Idle,
+            "the off hand reloads only on its own control"
+        );
+        for _ in 0..85 {
+            app.update();
+        }
+        assert_eq!(
+            pouch_count(&app, player),
+            2,
+            "the main-hand reload consumes one pouch"
+        );
+        assert!(is_loaded(&app, player, EquipmentSlot::MainHand));
+        assert!(!is_loaded(&app, player, EquipmentSlot::OffHand));
+    }
+
+    #[test]
+    fn pistol_paired_with_melee_hip_fires_without_aim() {
+        let mut app = test_app();
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        let player = spawn_pair(
+            &mut app,
+            AttributeRanks::default(),
+            Some((ItemKind::ScatterPistol, 1, 1)),
+            Some((ItemKind::Shortsword, 1, 0)),
+        );
+        for _ in 0..3 {
+            app.update();
+        }
+        press_aim(&mut app);
+        app.update();
+        app.update();
+        assert!(
+            app.world().get::<Aiming>(player).is_none(),
+            "a pistol paired with a melee weapon cannot aim"
+        );
+        assert_eq!(crosshair_count(&mut app), 0);
+        clear_aim(&mut app);
+        press_attack(&mut app);
+        app.update();
+        clear_attack(&mut app);
+        assert_eq!(
+            shots(&mut app),
+            6,
+            "the main-hand pistol hip-fires from its own control"
+        );
+        assert!(!is_loaded(&app, player, EquipmentSlot::MainHand));
+    }
+
+    #[test]
+    fn off_hand_pistol_hip_fires_from_the_off_hand_control() {
+        let mut app = test_app();
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        let player = spawn_pair(
+            &mut app,
+            AttributeRanks::default(),
+            Some((ItemKind::Shortsword, 1, 0)),
+            Some((ItemKind::ScatterPistol, 1, 1)),
+        );
+        for _ in 0..3 {
+            app.update();
+        }
+        press_aim(&mut app);
+        app.update();
+        app.update();
+        assert!(
+            app.world().get::<Aiming>(player).is_none(),
+            "a pistol paired with a melee weapon cannot aim"
+        );
+        assert_eq!(
+            shots(&mut app),
+            6,
+            "holding the off-hand control fires the off-hand pistol"
+        );
+        clear_aim(&mut app);
+        for _ in 0..30 {
+            app.update();
+        }
+        assert_eq!(shots(&mut app), 0);
+        assert!(!is_loaded(&app, player, EquipmentSlot::OffHand));
+    }
+
+    #[test]
+    fn stowed_pistol_keeps_its_load_for_an_immediate_second_shot() {
+        let mut app = test_app();
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        let mut bag = Inventory::default();
+        assert!(bag.add(ItemKind::MethanePouch, 3));
+        assert!(bag.deposit(ItemKind::ScatterPistol, 2, 2));
+        let mut equipment = Equipment::default();
+        equipment
+            .equip(
+                &mut bag,
+                ItemKind::ScatterPistol,
+                AttributeRanks::default().rank(AttributeId::Strength),
+                AttributeRanks::default().rank(AttributeId::Marksmanship),
+                test_items(),
+            )
+            .expect("first pistol equips loaded");
+        let mut player_bundle = Player::default();
+        player_bundle.area = Area::Surface;
+        player_bundle.grounded = true;
+        let player = app
+            .world_mut()
+            .spawn((
+                player_bundle,
+                Transform::from_xyz(0.0, 0.91, 0.0),
+                RangedCycle::default(),
+                AttributeRanks::default().actor_components(),
+                Dodge::default(),
+                WeaponStance::Drawn,
+                equipment,
+                bag,
+            ))
+            .id();
+        for _ in 0..3 {
+            app.update();
+        }
+        // Fire the loaded pistol, then let it recover before swapping.
+        press_attack(&mut app);
+        app.update();
+        clear_attack(&mut app);
+        assert_eq!(shots(&mut app), 6);
+        for _ in 0..30 {
+            app.update();
+        }
+        // Stow the empty pistol and draw the second, still loaded, pistol.
+        let mut gear_query = app.world_mut().query::<(&mut Equipment, &mut Inventory)>();
+        let (mut equipment, mut bag) = gear_query
+            .get_mut(app.world_mut(), player)
+            .expect("player gear and bag");
+        equipment
+            .unequip(&mut bag, EquipmentSlot::MainHand)
+            .expect("stowing succeeds");
+        equipment
+            .equip(
+                &mut bag,
+                ItemKind::ScatterPistol,
+                AttributeRanks::default().rank(AttributeId::Strength),
+                AttributeRanks::default().rank(AttributeId::Marksmanship),
+                test_items(),
+            )
+            .expect("second pistol equips loaded");
+        assert!(is_loaded(&app, player, EquipmentSlot::MainHand));
+        press_attack(&mut app);
+        app.update();
+        clear_attack(&mut app);
+        assert_eq!(
+            shots(&mut app),
+            6,
+            "the freshly drawn pistol fires immediately"
+        );
     }
 }

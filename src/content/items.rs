@@ -25,6 +25,7 @@ impl ItemKind {
     pub const FieldSpear: Self = Self(ContentId::new("field_spear"));
     pub const Trident: Self = Self(ContentId::new("trident"));
     pub const MethaneMusket: Self = Self(ContentId::new("methane_musket"));
+    pub const ScatterPistol: Self = Self(ContentId::new("scatter_pistol"));
     pub const LargeBoulder: Self = Self(ContentId::new("large_boulder"));
     pub const WormMeat: Self = Self(ContentId::new("worm_meat"));
     pub const RoachMeat: Self = Self(ContentId::new("roach_meat"));
@@ -32,7 +33,7 @@ impl ItemKind {
     pub const Mycelium: Self = Self(ContentId::new("mycelium"));
 
     pub const MATERIALS: [Self; 3] = [Self::Battery, Self::Scrap, Self::MethanePouch];
-    const REQUIRED: [Self; 16] = [
+    const REQUIRED: [Self; 17] = [
         Self::Battery,
         Self::Scrap,
         Self::MethanePouch,
@@ -44,6 +45,7 @@ impl ItemKind {
         Self::FieldSpear,
         Self::Trident,
         Self::MethaneMusket,
+        Self::ScatterPistol,
         Self::LargeBoulder,
         Self::WormMeat,
         Self::RoachMeat,
@@ -365,7 +367,7 @@ impl ItemDefinition {
             let stats = details.stats;
             let form_matches = matches!(
                 (profile, self.attack().is_some()),
-                (WeaponKind::Musket, false)
+                (WeaponKind::Musket, false) | (WeaponKind::Pistol, false)
             );
             if !form_matches
                 || !(1..=MAX_RANK).contains(&details.minimum_marksmanship)
@@ -380,7 +382,7 @@ impl ItemDefinition {
                 || stats.aimed_spread_deg < 0.0
             {
                 return Err(
-                    "Ranged weapons need the musket profile with a valid minimum, damage, pellets, reload, flight, and spreads",
+                    "Ranged weapons need a musket or pistol profile with a valid minimum, damage, pellets, reload, flight, and spreads",
                 );
             }
         }

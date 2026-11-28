@@ -32,8 +32,8 @@ impl WeaponKind {
     pub(crate) const fn timing(self) -> (f32, f32) {
         let (impact, recovery) = match self {
             // Ranged weapons never swing: `WeaponAttack::begin` only starts
-            // melee forms, so this arm is unreachable in game.
-            Self::Spear | Self::Musket => (SPEAR_IMPACT_FRAME, SPEAR_RECOVERY_FRAME),
+            // melee forms, so these arms are unreachable in game.
+            Self::Spear | Self::Musket | Self::Pistol => (SPEAR_IMPACT_FRAME, SPEAR_RECOVERY_FRAME),
             Self::Shortsword => (SWORD_IMPACT_FRAME, SWORD_RECOVERY_FRAME),
         };
         (impact / ATTACK_CLIP_FPS, recovery / ATTACK_CLIP_FPS)
@@ -65,7 +65,7 @@ impl Hand {
         }
     }
 
-    fn control(self) -> Control {
+    pub(crate) fn control(self) -> Control {
         match self {
             Self::Main => Control::Attack,
             Self::Off => Control::OffHandAttack,
@@ -311,7 +311,7 @@ pub(crate) fn weapon_heading(profile: WeaponKind, hand: Hand, delta: Vec3) -> Qu
 fn contact_geometry(weapon: WeaponKind, hand: Hand) -> (f32, Vec3) {
     match weapon {
         // Ranged weapons never take the melee contact path.
-        WeaponKind::Spear | WeaponKind::Musket => (GRIP_SIDE, Vec3::Z),
+        WeaponKind::Spear | WeaponKind::Musket | WeaponKind::Pistol => (GRIP_SIDE, Vec3::Z),
         WeaponKind::Shortsword => {
             let sign = if hand == Hand::Main { -1.0 } else { 1.0 };
             (

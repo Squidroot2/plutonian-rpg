@@ -1,7 +1,7 @@
 (
     starter_stock: [
         (chest: Lamp, stacks: [(item: "battery", quantity: 2), (item: "methane_pouch", quantity: 2)]),
-        (chest: Supply, stacks: [(item: "scrap", quantity: 2), (item: "field_armor", quantity: 1)]),
+        (chest: Supply, stacks: [(item: "scrap", quantity: 2), (item: "field_armor", quantity: 1), (item: "scatter_pistol", quantity: 1)]),
         (chest: Gear, stacks: [(item: "field_helmet", quantity: 1)]),
     ],
     pickups: [

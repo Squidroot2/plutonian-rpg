@@ -142,7 +142,14 @@ pub(crate) const MUSKET_IDLE_CLIP: usize = ACTOR_DEATH_CLIP + 1;
 pub(crate) const MUSKET_AIM_CLIP: usize = MUSKET_IDLE_CLIP + 1;
 pub(crate) const MUSKET_FIRE_CLIP: usize = MUSKET_AIM_CLIP + 1;
 pub(crate) const MUSKET_RELOAD_CLIP: usize = MUSKET_FIRE_CLIP + 1;
-pub const CLIPS: [&str; MUSKET_RELOAD_CLIP + 1] = [
+pub(crate) const PISTOL_IDLE_CLIP: usize = MUSKET_RELOAD_CLIP + 1;
+pub(crate) const PISTOL_MAIN_AIM_CLIP: usize = PISTOL_IDLE_CLIP + 1;
+pub(crate) const PISTOL_OFF_AIM_CLIP: usize = PISTOL_MAIN_AIM_CLIP + 1;
+pub(crate) const PISTOL_MAIN_FIRE_CLIP: usize = PISTOL_OFF_AIM_CLIP + 1;
+pub(crate) const PISTOL_OFF_FIRE_CLIP: usize = PISTOL_MAIN_FIRE_CLIP + 1;
+pub(crate) const PISTOL_MAIN_RELOAD_CLIP: usize = PISTOL_OFF_FIRE_CLIP + 1;
+pub(crate) const PISTOL_OFF_RELOAD_CLIP: usize = PISTOL_MAIN_RELOAD_CLIP + 1;
+pub const CLIPS: [&str; PISTOL_OFF_RELOAD_CLIP + 1] = [
     "Idle",
     "Walk",
     "Run",
@@ -184,6 +191,13 @@ pub const CLIPS: [&str; MUSKET_RELOAD_CLIP + 1] = [
     "MusketAim",
     "MusketFire",
     "MusketReload",
+    "PistolIdle",
+    "PistolMainAim",
+    "PistolOffAim",
+    "PistolMainFire",
+    "PistolOffFire",
+    "PistolMainReload",
+    "PistolOffReload",
 ];
 
 /// Directional walks are contiguous within each of the three locomotion sets.
@@ -357,26 +371,55 @@ pub(super) fn animate(
             Some(WeaponKind::Spear) => SPEAR_LOCOMOTION_START,
             Some(WeaponKind::Shortsword) => SWORD_LOCOMOTION_START,
             Some(WeaponKind::Musket) => MUSKET_IDLE_CLIP,
+            Some(WeaponKind::Pistol) => PISTOL_IDLE_CLIP,
             None => 0,
         };
-        // The musket has aim, fire, and reload poses instead of a locomotion
-        // set; fire and reload seek their one-shot clips from the cycle clock.
-        let musket_shot = match (carry, cycle.map(|cycled| cycled.phase())) {
-            (Some(WeaponKind::Musket), Some(RangedPhase::Firing { .. })) => Some(MUSKET_FIRE_CLIP),
-            (Some(WeaponKind::Musket), Some(RangedPhase::Reloading { .. })) => {
-                Some(MUSKET_RELOAD_CLIP)
+        // Ranged weapons pose full-body instead of a locomotion set; fire
+        // and reload seek their one-shot clips from that hand's cycle clock.
+        // A firing or reloading main hand wins over the off hand.
+        let main_phase = cycle.map(|cycled| cycled.phase(Hand::Main));
+        let off_phase = cycle.map(|cycled| cycled.phase(Hand::Off));
+        let ranged_shot = match (
+            equipment.weapon(EquipmentSlot::MainHand, &items),
+            main_phase,
+            equipment.weapon(EquipmentSlot::OffHand, &items),
+            off_phase,
+        ) {
+            (Some(WeaponKind::Musket), Some(RangedPhase::Firing { .. }), _, _) => {
+                Some((MUSKET_FIRE_CLIP, Hand::Main))
+            }
+            (Some(WeaponKind::Musket), Some(RangedPhase::Reloading { .. }), _, _) => {
+                Some((MUSKET_RELOAD_CLIP, Hand::Main))
+            }
+            (Some(WeaponKind::Pistol), Some(RangedPhase::Firing { .. }), _, _) => {
+                Some((PISTOL_MAIN_FIRE_CLIP, Hand::Main))
+            }
+            (Some(WeaponKind::Pistol), Some(RangedPhase::Reloading { .. }), _, _) => {
+                Some((PISTOL_MAIN_RELOAD_CLIP, Hand::Main))
+            }
+            (_, _, Some(WeaponKind::Pistol), Some(RangedPhase::Firing { .. })) => {
+                Some((PISTOL_OFF_FIRE_CLIP, Hand::Off))
+            }
+            (_, _, Some(WeaponKind::Pistol), Some(RangedPhase::Reloading { .. })) => {
+                Some((PISTOL_OFF_RELOAD_CLIP, Hand::Off))
             }
             _ => None,
         };
         let index = if thrusting {
             SPEAR_THRUST_CLIP
-        } else if let Some(clip) = musket_shot {
+        } else if let Some((clip, _)) = ranged_shot {
             clip
         } else if carry == Some(WeaponKind::Musket) {
             if aiming {
                 MUSKET_AIM_CLIP
             } else {
                 MUSKET_IDLE_CLIP
+            }
+        } else if carry == Some(WeaponKind::Pistol) {
+            if aiming {
+                PISTOL_MAIN_AIM_CLIP
+            } else {
+                PISTOL_IDLE_CLIP
             }
         } else {
             start + usize::from(gait)
@@ -407,7 +450,7 @@ pub(super) fn animate(
             if actor.current.is_none() {
                 animation.stop_all();
             }
-            if thrusting || musket_shot.is_some() {
+            if thrusting || ranged_shot.is_some() {
                 transitions
                     .play(&mut animation, library.nodes[index], Duration::ZERO)
                     .replay();
@@ -430,12 +473,13 @@ pub(super) fn animate(
         }
         // One-shot clips seek from their combat clock so the animation and
         // the timer never disagree; the reload rate follows Agility for free.
-        let musket_elapsed = musket_shot.and(cycle.and_then(|cycled| cycled.elapsed()));
+        let ranged_elapsed =
+            ranged_shot.and_then(|(_, hand)| cycle.and_then(|cycled| cycled.elapsed(hand)));
         if let Some(swing) = thrust {
             if let Some(clip) = animation.animation_mut(library.nodes[index]) {
                 clip.pause().set_seek_time(swing.elapsed);
             }
-        } else if let Some(elapsed) = musket_elapsed {
+        } else if let Some(elapsed) = ranged_elapsed {
             if let Some(clip) = animation.animation_mut(library.nodes[index]) {
                 clip.pause().set_seek_time(elapsed);
             }
