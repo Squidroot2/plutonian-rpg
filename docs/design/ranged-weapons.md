@@ -242,11 +242,16 @@ Making the methane pouch ammunition creates a supply requirement:
 pouches cannot remain finite placed loot only,
 or the musket is a sometimes-toy.
 The design requires a renewable source.
-Hushcaps are the thematic source —
+Hushcaps were the candidate source —
 they are the methane cavern's creatures —
-so hushcaps drop methane pouches as loot,
-in addition to the pouches already placed in chests.
-Drop quantities are a balance decision for the implementing change.
+but the loot tables design deferred
+the pouch supply question:
+the renewable source will come
+from crafting or from shops,
+both tracked separately and undesigned.
+Until one of them lands,
+pouches are finite placed stock,
+and the musket is a limited-use weapon.
 
 ## Acquisition
 
@@ -315,7 +320,6 @@ and added later only if the feel demands it.
   multi-pellet firing,
   the projectile implementation following the enemy spit pattern
   in `src/enemy/ranged.rs`,
-  hushcap pouch drops,
   the Barracks and Supply chest placements,
   and the player guide's ranged weapons section.
 
