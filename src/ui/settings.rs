@@ -3,7 +3,7 @@ use crate::{
     config::{self, ConfigFile},
     controls::{Binding, Control, KeybindCategory, KeybindSlot, Keybinds},
     ui,
-    ui::menu_ui::set_display,
+    ui::menu_ui::{self, set_display},
     ui::title::TitleInput,
 };
 use az::CheckedAs;
@@ -105,7 +105,7 @@ struct CapturePrompt;
 #[derive(Component)]
 struct CaptureNotice;
 
-#[derive(Component, Clone, Copy)]
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 enum Action {
     ToggleDisplay,
     CycleFps,
@@ -113,6 +113,102 @@ enum Action {
     Rebind(Control, KeybindSlot),
     ResetBindings,
     Back,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SelectionTarget {
+    Volume,
+    Action(Action),
+}
+
+impl Default for SelectionTarget {
+    fn default() -> Self {
+        Self::Action(Action::ToggleDisplay)
+    }
+}
+
+/// Keyboard selection over the visible settings screen, mirroring the
+/// pause and sleep menus. Kept separate from `SettingsMenu` so moving the
+/// highlight does not mark the menu itself as changed (opening the menu
+/// relies on change detection to swallow the key that opened it).
+#[derive(Resource, Default)]
+struct SettingsSelection(SelectionTarget);
+
+/// Remembers the last hover target so a stationary pointer does not
+/// override keyboard selection.
+#[derive(Resource, Default)]
+struct SettingsHover(Option<SelectionTarget>);
+
+fn general_targets() -> [SelectionTarget; 5] {
+    [
+        SelectionTarget::Action(Action::ToggleDisplay),
+        SelectionTarget::Action(Action::CycleFps),
+        SelectionTarget::Volume,
+        SelectionTarget::Action(Action::Keybinds),
+        SelectionTarget::Action(Action::Back),
+    ]
+}
+
+fn keybind_targets() -> Vec<SelectionTarget> {
+    let mut targets = Vec::new();
+    for category in [
+        KeybindCategory::Gameplay,
+        KeybindCategory::Menu,
+        KeybindCategory::MenuShortcuts,
+    ] {
+        for control in Control::VARIANTS
+            .iter()
+            .filter(|control| control.keybind_category() == category)
+        {
+            targets.extend([
+                SelectionTarget::Action(Action::Rebind(*control, KeybindSlot::Primary)),
+                SelectionTarget::Action(Action::Rebind(*control, KeybindSlot::Secondary)),
+            ]);
+        }
+    }
+    targets.extend([
+        SelectionTarget::Action(Action::ResetBindings),
+        SelectionTarget::Action(Action::Back),
+    ]);
+    targets
+}
+
+fn adjacent_target(
+    targets: &[SelectionTarget],
+    current: SelectionTarget,
+    direction: isize,
+) -> SelectionTarget {
+    let index = targets
+        .iter()
+        .position(|target| *target == current)
+        .expect("settings selection belongs to the visible screen");
+    let index = isize::try_from(index).expect("settings target count fits in isize");
+    let length = isize::try_from(targets.len()).expect("settings target count fits in isize");
+    let index = (index + direction).rem_euclid(length);
+    targets[usize::try_from(index).expect("remainder is non-negative")]
+}
+
+const MASTER_VOLUME_STEP: f32 = 0.05;
+const VOLUME_STEP_ALIGNMENT_EPSILON: f32 = 0.0001;
+
+fn step_master_volume(volume: f32, direction: isize) -> f32 {
+    let steps = volume / MASTER_VOLUME_STEP;
+    let nearest = steps.round();
+    let aligned = (steps - nearest).abs() < VOLUME_STEP_ALIGNMENT_EPSILON;
+    let next = if direction > 0 {
+        if aligned {
+            nearest + 1.0
+        } else {
+            steps.floor() + 1.0
+        }
+    } else {
+        if aligned {
+            nearest - 1.0
+        } else {
+            steps.ceil() - 1.0
+        }
+    };
+    (next * MASTER_VOLUME_STEP).clamp(0.0, 1.0)
 }
 
 impl Plugin for SettingsPlugin {
@@ -129,6 +225,8 @@ impl Plugin for SettingsPlugin {
             .insert_resource(master_volume)
             .insert_resource(GlobalVolume::default())
             .insert_resource(bindings)
+            .init_resource::<SettingsSelection>()
+            .init_resource::<SettingsHover>()
             .add_systems(Startup, setup)
             .add_systems(
                 PreUpdate,
@@ -147,6 +245,12 @@ impl Plugin for SettingsPlugin {
                     apply_master_volume,
                     refresh_volume,
                 ),
+            )
+            .add_systems(
+                Update,
+                (select_hovered_target, style_selected_target)
+                    .chain()
+                    .after(crate::interaction::InteractionSystems),
             );
     }
 }
@@ -197,13 +301,11 @@ fn setup(mut commands: Commands) {
             panel
                 .spawn((Section::General, section_layout()))
                 .with_children(|menu| {
+                    for action in [Action::ToggleDisplay, Action::CycleFps] {
+                        spawn_button(menu, action, percent(100));
+                    }
                     spawn_volume_row(menu);
-                    for action in [
-                        Action::ToggleDisplay,
-                        Action::CycleFps,
-                        Action::Keybinds,
-                        Action::Back,
-                    ] {
+                    for action in [Action::Keybinds, Action::Back] {
                         spawn_button(menu, action, percent(100));
                     }
                 });
@@ -272,12 +374,16 @@ fn volume_fraction(pointer_x: f32, track_center_x: f32, track_width: f32) -> f32
 fn volume_click(
     event: On<PointerClick>,
     tracks: Query<(&ComputedNode, &UiGlobalTransform), With<VolumeTrack>>,
+    mut selection: ResMut<SettingsSelection>,
+    mut hovered: ResMut<SettingsHover>,
     mut volume: ResMut<MasterVolume>,
     config: Res<ConfigFile>,
 ) {
     if event.button != PointerButton::Primary {
         return;
     }
+    selection.0 = SelectionTarget::Volume;
+    hovered.0 = Some(SelectionTarget::Volume);
     set_volume_from_pointer(event.pointer.position.x, &tracks, &mut volume);
     config.save_master_volume(volume.0);
 }
@@ -335,9 +441,11 @@ fn spawn_volume_row(parent: &mut ChildSpawnerCommands) {
             row.spawn((
                 VolumeTrack,
                 BackgroundColor(Color::srgb(0.05, 0.13, 0.17)),
+                BorderColor::all(Color::srgba(0.50, 0.65, 0.78, 0.48)),
                 Node {
                     width: px(240),
                     height: px(12),
+                    border: UiRect::all(px(1)),
                     ..default()
                 },
             ))
@@ -379,6 +487,84 @@ fn refresh_volume(
                 .checked_as::<f32>()
                 .expect("master volume percentage fits in f32"),
         );
+    }
+}
+
+const SETTINGS_SELECTED_BORDER: Color = Color::srgb(0.86, 0.94, 1.0);
+const SETTINGS_IDLE_BORDER: Color = Color::srgba(0.50, 0.65, 0.78, 0.48);
+
+fn select_hovered_target(
+    settings: Res<SettingsMenu>,
+    mut selection: ResMut<SettingsSelection>,
+    mut hovered: ResMut<SettingsHover>,
+    actions: Query<(&Action, &ComputedNode, Option<&PickingInteraction>)>,
+    tracks: Query<(&ComputedNode, Option<&PickingInteraction>), With<VolumeTrack>>,
+) {
+    if !settings.open || settings.capture.is_some() {
+        if hovered.0.is_some() {
+            hovered.0 = None;
+        }
+        return;
+    }
+    let targets = if settings.keybinds {
+        keybind_targets()
+    } else {
+        general_targets().to_vec()
+    };
+    let hovered_action = actions.iter().find_map(|(action, node, interaction)| {
+        let target = SelectionTarget::Action(*action);
+        (targets.contains(&target)
+            && node.size != Vec2::ZERO
+            && matches!(
+                interaction,
+                Some(PickingInteraction::Hovered | PickingInteraction::Pressed)
+            ))
+        .then_some(target)
+    });
+    let hovered_target = hovered_action.or_else(|| {
+        (!settings.keybinds)
+            .then(|| {
+                tracks.iter().any(|(node, interaction)| {
+                    node.size != Vec2::ZERO
+                        && matches!(
+                            interaction,
+                            Some(PickingInteraction::Hovered | PickingInteraction::Pressed)
+                        )
+                })
+            })
+            .filter(|is_hovered| *is_hovered)
+            .map(|_| SelectionTarget::Volume)
+    });
+    if hovered_target != hovered.0 {
+        if let Some(target) = hovered_target {
+            selection.0 = target;
+        }
+        hovered.0 = hovered_target;
+    }
+}
+
+fn style_selected_target(
+    selection: Res<SettingsSelection>,
+    mut actions: Query<(&Action, &mut BorderColor), Without<VolumeTrack>>,
+    mut tracks: Query<&mut BorderColor, With<VolumeTrack>>,
+) {
+    for (action, mut border) in &mut actions {
+        border.set_if_neq(BorderColor::all(
+            if selection.0 == SelectionTarget::Action(*action) {
+                SETTINGS_SELECTED_BORDER
+            } else {
+                SETTINGS_IDLE_BORDER
+            },
+        ));
+    }
+    for mut border in &mut tracks {
+        border.set_if_neq(BorderColor::all(
+            if selection.0 == SelectionTarget::Volume {
+                SETTINGS_SELECTED_BORDER
+            } else {
+                SETTINGS_IDLE_BORDER
+            },
+        ));
     }
 }
 
@@ -432,12 +618,14 @@ fn spawn_button(parent: &mut ChildSpawnerCommands, action: Action, width: Val) {
         .spawn((
             action,
             BackgroundColor(Color::srgb(0.05, 0.13, 0.17)),
+            BorderColor::all(Color::srgba(0.50, 0.65, 0.78, 0.48)),
             Node {
                 width,
                 min_height: px(36),
                 padding: UiRect::horizontal(px(4)),
                 align_items: AlignItems::Center,
                 justify_content: JustifyContent::Center,
+                border: UiRect::all(px(1)),
                 border_radius: BorderRadius::all(px(3)),
                 ..default()
             },
@@ -457,27 +645,46 @@ fn navigate(
     keys: Res<ButtonInput<KeyCode>>,
     mouse: Res<ButtonInput<MouseButton>>,
     mut settings: ResMut<SettingsMenu>,
+    mut selection: ResMut<SettingsSelection>,
+    mut hovered: ResMut<SettingsHover>,
     mut bindings: ResMut<Keybinds>,
     mut fps: ResMut<FpsPosition>,
     mut windows: Query<&mut Window, With<PrimaryWindow>>,
+    mut volume: ResMut<MasterVolume>,
     config: Res<ConfigFile>,
+    mut was_open: Local<bool>,
 ) {
     if !settings.is_open() {
+        *was_open = false;
         return;
     }
-    if keys.just_pressed(KeyCode::Escape) {
-        activate(
-            Action::Back,
-            &mut settings,
-            &mut bindings,
-            &mut fps,
-            &mut windows,
-            &config,
-        );
-    } else if let Some((control, slot)) = settings.capture {
-        if settings.is_changed() {
+    if !*was_open {
+        // The menu just opened (possibly earlier in this same frame by the
+        // title or pause menu): start on the visible screen's first row and
+        // swallow the key that opened it so it cannot also activate a row.
+        *was_open = true;
+        selection.0 = if settings.keybinds {
+            keybind_targets()[0]
+        } else {
+            general_targets()[0]
+        };
+        hovered.0 = None;
+        return;
+    }
+    if settings.capture.is_some() {
+        if keys.just_pressed(KeyCode::Escape) {
+            if let Some((control, slot)) = settings.capture.take() {
+                selection.0 = SelectionTarget::Action(Action::Rebind(control, slot));
+            }
+            settings.notice.clear();
             return;
         }
+        let Some((control, slot)) = settings.capture else {
+            unreachable!("capture was checked above");
+        };
+        // Keep the highlight on the row being rebound so navigation resumes
+        // there when the capture ends.
+        selection.0 = SelectionTarget::Action(Action::Rebind(control, slot));
         let binding = keys
             .get_just_pressed()
             .next()
@@ -507,13 +714,57 @@ fn navigate(
                 }
             }
         }
-    } else if !settings.keybinds
-        && !settings.is_changed()
-        && keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter, KeyCode::Space])
+        return;
+    }
+    if keys.just_pressed(KeyCode::Escape) {
+        activate(
+            Action::Back,
+            &mut settings,
+            &mut selection,
+            &mut hovered,
+            &mut bindings,
+            &mut fps,
+            &mut windows,
+            &config,
+        );
+        return;
+    }
+    let targets = if settings.keybinds {
+        keybind_targets()
+    } else {
+        general_targets().to_vec()
+    };
+    // A stale highlight (for example after a direct capture assignment in
+    // tests) belongs to the other screen: reset it to the first row.
+    if !targets.contains(&selection.0) {
+        selection.0 = targets[0];
+        hovered.0 = None;
+    }
+    let direction = menu_ui::menu_direction(&bindings, &keys);
+    if direction != 0 {
+        selection.0 = adjacent_target(&targets, selection.0, direction);
+    }
+    if selection.0 == SelectionTarget::Volume {
+        let direction = if bindings.just_pressed(Control::MenuLeft, &keys) {
+            -1
+        } else if bindings.just_pressed(Control::MenuRight, &keys) {
+            1
+        } else {
+            0
+        };
+        if direction != 0 {
+            volume.0 = step_master_volume(volume.0, direction);
+            config.save_master_volume(volume.0);
+        }
+    }
+    if keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter])
+        && let SelectionTarget::Action(action) = selection.0
     {
         activate(
-            Action::ToggleDisplay,
+            action,
             &mut settings,
+            &mut selection,
+            &mut hovered,
             &mut bindings,
             &mut fps,
             &mut windows,
@@ -526,6 +777,8 @@ fn click(
     event: On<PointerClick>,
     actions: Query<&Action>,
     mut settings: ResMut<SettingsMenu>,
+    mut selection: ResMut<SettingsSelection>,
+    mut hovered: ResMut<SettingsHover>,
     mut bindings: ResMut<Keybinds>,
     mut fps: ResMut<FpsPosition>,
     mut windows: Query<&mut Window, With<PrimaryWindow>>,
@@ -535,9 +788,13 @@ fn click(
         && event.button == PointerButton::Primary
         && let Ok(&action) = actions.get(event.entity)
     {
+        selection.0 = SelectionTarget::Action(action);
+        hovered.0 = Some(selection.0);
         activate(
             action,
             &mut settings,
+            &mut selection,
+            &mut hovered,
             &mut bindings,
             &mut fps,
             &mut windows,
@@ -549,6 +806,8 @@ fn click(
 fn activate(
     action: Action,
     settings: &mut SettingsMenu,
+    selection: &mut SettingsSelection,
+    hovered: &mut SettingsHover,
     bindings: &mut Keybinds,
     fps: &mut FpsPosition,
     windows: &mut Query<&mut Window, With<PrimaryWindow>>,
@@ -556,12 +815,21 @@ fn activate(
 ) {
     match action {
         Action::Back if settings.capture.take().is_some() => settings.notice.clear(),
-        Action::Back if settings.keybinds => settings.keybinds = false,
+        Action::Back if settings.keybinds => {
+            settings.keybinds = false;
+            selection.0 = general_targets()[0];
+            hovered.0 = None;
+        }
         Action::Back => settings.open = false,
         Action::CycleFps => *fps = fps.next(),
-        Action::Keybinds => settings.keybinds = true,
+        Action::Keybinds => {
+            settings.keybinds = true;
+            selection.0 = keybind_targets()[0];
+            hovered.0 = None;
+        }
         Action::Rebind(control, slot) => {
             settings.capture = Some((control, slot));
+            selection.0 = SelectionTarget::Action(Action::Rebind(control, slot));
             settings.notice.clear();
         }
         Action::ResetBindings => reset_bindings(bindings, config),
@@ -770,6 +1038,145 @@ mod tests {
     }
 
     #[test]
+    fn settings_navigation_wraps_separately_on_each_screen() {
+        let general = general_targets();
+        assert_eq!(
+            adjacent_target(&general, general[0], -1),
+            SelectionTarget::Action(Action::Back)
+        );
+        assert_eq!(
+            adjacent_target(&general, general[2], 1),
+            SelectionTarget::Action(Action::Keybinds)
+        );
+        let keybinds = keybind_targets();
+        assert_eq!(
+            adjacent_target(&keybinds, keybinds[0], -1),
+            SelectionTarget::Action(Action::Back)
+        );
+        assert_eq!(
+            adjacent_target(&keybinds, keybinds[keybinds.len() - 1], 1),
+            keybinds[0]
+        );
+        assert_eq!(
+            keybinds[0],
+            SelectionTarget::Action(Action::Rebind(Control::Forward, KeybindSlot::Primary))
+        );
+    }
+
+    #[test]
+    fn volume_steps_snap_to_five_percent_and_clamp() {
+        assert_eq!(step_master_volume(0.35, 1), 0.4);
+        assert_eq!(step_master_volume(0.35, -1), 0.3);
+        assert_eq!(step_master_volume(0.37, 1), 0.4);
+        assert_eq!(step_master_volume(0.37, -1), 0.35);
+        assert_eq!(step_master_volume(0.0, -1), 0.0);
+        assert_eq!(step_master_volume(1.0, 1), 1.0);
+    }
+
+    #[test]
+    fn settings_keyboard_navigation_uses_rebound_keys_and_capture_owns_input() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin, test_plugin()))
+            .insert_state(GameState::Paused)
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>();
+        app.update();
+        app.world_mut().resource_mut::<SettingsMenu>().open();
+        app.update();
+        assert_eq!(
+            app.world().resource::<SettingsSelection>().0,
+            SelectionTarget::Action(Action::ToggleDisplay)
+        );
+        let press = |app: &mut App, key| {
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.reset_all();
+            keys.press(key);
+            app.update();
+        };
+
+        // General navigation follows the default MenuDown binding and enters
+        // the separate keybind screen on its first row.
+        press(&mut app, KeyCode::KeyS);
+        press(&mut app, KeyCode::KeyS);
+        assert_eq!(
+            app.world().resource::<SettingsSelection>().0,
+            SelectionTarget::Volume
+        );
+        press(&mut app, KeyCode::KeyS);
+        press(&mut app, KeyCode::Enter);
+        assert!(app.world().resource::<SettingsMenu>().keybinds);
+        assert_eq!(
+            app.world().resource::<SettingsSelection>().0,
+            SelectionTarget::Action(Action::Rebind(Control::Forward, KeybindSlot::Primary))
+        );
+
+        // Rebind MenuDown from the keyboard.
+        app.world_mut().resource_mut::<SettingsSelection>().0 =
+            SelectionTarget::Action(Action::Rebind(Control::MenuDown, KeybindSlot::Primary));
+        press(&mut app, KeyCode::Enter);
+        press(&mut app, KeyCode::KeyJ);
+        assert_eq!(app.world().resource::<SettingsMenu>().capture, None);
+        assert_eq!(
+            app.world().resource::<Keybinds>().get(Control::MenuDown),
+            Some(Binding::Key(KeyCode::KeyJ))
+        );
+        assert_eq!(
+            app.world().resource::<SettingsSelection>().0,
+            SelectionTarget::Action(Action::Rebind(Control::MenuDown, KeybindSlot::Primary))
+        );
+
+        // A second capture consumes the rebound navigation key rather than
+        // moving the selection while capture is active.
+        press(&mut app, KeyCode::Enter);
+        press(&mut app, KeyCode::KeyJ);
+        assert_eq!(app.world().resource::<SettingsMenu>().capture, None);
+        assert_eq!(
+            app.world().resource::<SettingsSelection>().0,
+            SelectionTarget::Action(Action::Rebind(Control::MenuDown, KeybindSlot::Primary))
+        );
+
+        // After capture ends, the rebound MenuDown key resumes navigation.
+        press(&mut app, KeyCode::KeyJ);
+        assert_eq!(
+            app.world().resource::<SettingsSelection>().0,
+            SelectionTarget::Action(Action::Rebind(Control::MenuDown, KeybindSlot::Secondary))
+        );
+    }
+
+    #[test]
+    fn menu_right_steps_volume_when_general_slider_is_selected() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin, test_plugin()))
+            .insert_state(GameState::Paused)
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>();
+        app.update();
+        {
+            let mut settings = app.world_mut().resource_mut::<SettingsMenu>();
+            settings.open();
+        }
+        app.update();
+        app.world_mut().resource_mut::<SettingsSelection>().0 = SelectionTarget::Volume;
+        app.world_mut().resource_mut::<MasterVolume>().0 = 0.37;
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyD);
+        app.update();
+        assert_eq!(app.world().resource::<MasterVolume>().0, 0.4);
+        assert_eq!(
+            app.world().resource::<GlobalVolume>().volume.to_linear(),
+            0.4
+        );
+        let path = app
+            .world()
+            .resource::<ConfigFile>()
+            .0
+            .as_deref()
+            .expect("test config file");
+        assert_eq!(config::load_master_volume(Some(path)), 0.4);
+    }
+
+    #[test]
     fn title_settings_open_without_toggling_and_return_to_title() {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, AssetPlugin::default(), StatesPlugin))
@@ -826,6 +1233,7 @@ mod tests {
             .init_resource::<ButtonInput<MouseButton>>()
             .add_systems(PreUpdate, ui::pause);
         app.world_mut().resource_mut::<SettingsMenu>().open();
+        app.update();
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
             .press(KeyCode::Escape);
@@ -1013,6 +1421,35 @@ mod tests {
         assert_eq!(config::load_keybinds(Some(&path)), Keybinds::default());
     }
 
+    fn press_key(app: &mut App, key: KeyCode) {
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.reset_all();
+        keys.press(key);
+        app.update();
+    }
+
+    fn start_capture(app: &mut App, control: Control, slot: KeybindSlot) {
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset_all();
+        app.world_mut().resource_mut::<SettingsMenu>().capture = Some((control, slot));
+        app.update();
+        assert_eq!(
+            app.world().resource::<SettingsMenu>().capture,
+            Some((control, slot))
+        );
+    }
+
+    fn assert_notice(app: &App, fragment: &str) {
+        assert!(
+            app.world()
+                .resource::<SettingsMenu>()
+                .notice
+                .contains(fragment),
+            "notice should mention {fragment}"
+        );
+    }
+
     #[test]
     fn menu_navigation_rebinds_independently_of_gameplay_controls() {
         let mut app = App::new();
@@ -1091,13 +1528,7 @@ mod tests {
         menu.capture = Some((Control::MenuUp, KeybindSlot::Primary));
         app.update();
 
-        let press = |app: &mut App, key| {
-            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
-            keys.reset_all();
-            keys.press(key);
-            app.update();
-        };
-        press(&mut app, KeyCode::KeyZ);
+        press_key(&mut app, KeyCode::KeyZ);
         let bindings = app.world().resource::<Keybinds>();
         assert_eq!(
             bindings
@@ -1114,38 +1545,16 @@ mod tests {
             "D"
         );
 
-        app.world_mut()
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .reset_all();
-        app.world_mut().resource_mut::<SettingsMenu>().capture =
-            Some((Control::MenuDown, KeybindSlot::Primary));
-        app.update();
-        press(&mut app, KeyCode::KeyD);
-        assert!(
-            app.world()
-                .resource::<SettingsMenu>()
-                .notice
-                .contains("Menu Right")
-        );
-        press(&mut app, KeyCode::KeyQ);
-        assert!(
-            app.world()
-                .resource::<SettingsMenu>()
-                .notice
-                .contains("Drop item")
-        );
-        press(&mut app, KeyCode::ArrowDown);
-        assert!(
-            app.world()
-                .resource::<SettingsMenu>()
-                .notice
-                .contains("Menu Down")
-        );
+        start_capture(&mut app, Control::MenuDown, KeybindSlot::Primary);
+        press_key(&mut app, KeyCode::KeyD);
+        assert_notice(&app, "Menu Right");
+        press_key(&mut app, KeyCode::KeyQ);
+        assert_notice(&app, "Drop item");
+        press_key(&mut app, KeyCode::ArrowDown);
+        assert_notice(&app, "Menu Down");
 
-        app.world_mut().resource_mut::<SettingsMenu>().capture =
-            Some((Control::MenuDown, KeybindSlot::Secondary));
-        app.update();
-        press(&mut app, KeyCode::Delete);
+        start_capture(&mut app, Control::MenuDown, KeybindSlot::Secondary);
+        press_key(&mut app, KeyCode::Delete);
         assert_eq!(
             app.world()
                 .resource::<Keybinds>()
@@ -1154,10 +1563,8 @@ mod tests {
         );
         assert_eq!(app.world().resource::<SettingsMenu>().capture, None);
 
-        app.world_mut().resource_mut::<SettingsMenu>().capture =
-            Some((Control::MenuDown, KeybindSlot::Primary));
-        app.update();
-        press(&mut app, KeyCode::ArrowDown);
+        start_capture(&mut app, Control::MenuDown, KeybindSlot::Primary);
+        press_key(&mut app, KeyCode::ArrowDown);
         assert_eq!(
             app.world()
                 .resource::<Keybinds>()
