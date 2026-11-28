@@ -40,6 +40,9 @@ In each formula, `rank` is the rank of the attribute on that row.
 | **Endurance** · Carrying capacity | `55 + rank` kg | 56 kg | 60 kg | 155 kg |
 | **Strength** · Melee weapon damage | `(95 + rank)% × base damage` | 96% | 100% | 195% |
 | **Marksmanship** · Ranged weapon damage | `(95 + rank)% × base damage` | 96% | 100% | 195% |
+| **Focus** · Maximum Uumma | `80 + 4 × rank` | 84 | 100 | 480 |
+| **Focus** · Uumma recovery per second | `5% × maximum Uumma` | 4.2 | 5 | 24 |
+| **Focus** · Power strength | `(95 + rank)% × base strength` | 96% | 100% | 195% |
 
 **Vitality** sets the passive healing rate after the existing five-second wait
 following damage.
@@ -75,7 +78,10 @@ apply the target's defense.
 **Marksmanship** derives the same damage multiplier for future ranged weapons.
 It uses the same rounding and saturation as melee damage.
 
-Raising maximum health or stamina preserves the current amount.
+**Focus** governs Powers: the size of the Uumma pool, its recovery rate, and Power strength.
+  See the [Powers design](powers.md) for the casting model, the pool's reasoning, and the two example Powers.
+
+Raising maximum health, stamina, or Uumma preserves the current amount.
   The HUD uses
 the new maximum immediately, and regular recovery fills the additional capacity.
 
@@ -89,6 +95,7 @@ so their real-time durations both shrink by the same multiplier.
 This derivation applies to any actor with attribute ranks;
 actors without them use normal speed.
 Ranged weapons will share the same multiplier.
+  Casting a Power divides its cast time by the same multiplier (see `powers.md`); Uumma recovery is unaffected.
 
 Use `base cost × ln(105 / (rank + 5)) / ln(10.5)`, with base costs of **20
 stamina for a jump** and **25 for a dodge**.
@@ -187,6 +194,7 @@ Attach the following components to the player root entity, alongside
 | `Health` | Current and maximum HP |
 | `HealthRecovery` | HP per second, post-hit wait, and accumulated fractional HP |
 | `Stamina` | Current and maximum stamina and the full recovery rate |
+| `Uumma` | Current and maximum Uumma and its recovery rate |
 | `MovementCosts` | Derived jump and dodge costs |
 | `CarryLimits` | Derived carrying capacity and walk-only weight limit |
 | `MeleeDamageMultiplier` | Derived damage multiplier as a whole percentage |

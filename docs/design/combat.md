@@ -98,6 +98,10 @@ Health is reduced by that amount and saturates at zero.
 Changed health at zero marks an actor `Dead` and emits `ActorDefeated`.
   Components opt actors into collider removal and optional corpse lifetime.
   Player health recovery waits five seconds after a confirmed damaging hit, then restores fractional-rate health in whole points; any new hit restarts the delay and clears fractional progress.
+  The delay is the load-bearing part of that design.
+  While hits keep landing, recovery contributes nothing, so a fight is decided by the fight; once an actor breaks contact, the same recovery quietly erases the damage, so an expedition is not a war of attrition either.
+  Recovery owns the pauses between fights — which is why active healing (see `powers.md`) is aimed at the middle of a fight, the one window recovery leaves open.
+  A corollary for future effects: damage over time only matters if its ticks count as confirmed hits and keep restarting the wait; attrition that never touches the delay is healed as fast as it lands.
   Only the first contact at impact produces a hit.
 protection timers advance in fixed updates while playing and outside dialogue.
   Death and hit reactions, collider release, corpse expiry, and presentation are handled by their owning systems.
