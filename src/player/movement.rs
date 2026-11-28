@@ -445,7 +445,7 @@ pub(crate) fn movement(
             player.velocity.y = -GROUND_STICK_SPEED;
         }
         if can_move && agile && player.grounded {
-            // Dodging is unavailable while aiming the musket.
+            // Dodging is unavailable while aiming a ranged weapon.
             if let Some(direction) =
                 dodge_request.filter(|_| !aiming && dodge.ready() && stamina.try_spend(costs.dodge))
             {

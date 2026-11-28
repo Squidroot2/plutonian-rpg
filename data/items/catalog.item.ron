@@ -104,6 +104,17 @@
             ranged: Some((minimum_marksmanship: 1, stats: (damage: 30, pellets: 1, reload_s: 2.5, speed_mps: 60.0, travel_m: 45.0, hip_spread_deg: 4.0, aimed_spread_deg: 0.0)))),
     ),
     (
+        id: "scatter_pistol",
+        name: "Scatter pistol",
+        description: "A one-handed pistol that spends a methane pouch to throw six crystal shards. Hold the off-hand attack to aim when wielded alone.",
+        weight_kg: 2,
+        pickup_model: "models/scatter_pistol.glb",
+        pickup_size_m: (0.36, 0.22, 0.54),
+        kind: Weapon(profile: Pistol, worn_model: "models/scatter_pistol_worn.glb",
+            melee: None,
+            ranged: Some((minimum_marksmanship: 1, stats: (damage: 6, pellets: 6, reload_s: 1.5, speed_mps: 60.0, travel_m: 12.0, hip_spread_deg: 10.0, aimed_spread_deg: 4.0)))),
+    ),
+    (
         id: "beacon_core",
         name: "Beacon power core",
         description: "Quest item. This charged core can restore the Nivalis beacon.",
