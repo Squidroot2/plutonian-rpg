@@ -10,8 +10,6 @@ const FADE_OUT_SECONDS: f32 = 0.8;
 const HOLD_SECONDS: f32 = 0.4;
 const FADE_IN_SECONDS: f32 = 1.8;
 const FADE_TOTAL_SECONDS: f32 = FADE_OUT_SECONDS + HOLD_SECONDS + FADE_IN_SECONDS;
-const BUTTON_OUTLINE: Color = Color::srgb(0.86, 0.94, 1.0);
-const BUTTON_IDLE_OUTLINE: Color = Color::srgba(0.50, 0.65, 0.78, 0.48);
 
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct SleepFadeSet;
@@ -110,7 +108,7 @@ fn open(mut commands: Commands) {
                                     border: UiRect::all(px(1)),
                                     ..default()
                                 },
-                                BorderColor::all(BUTTON_IDLE_OUTLINE),
+                                BorderColor::all(menu_ui::MENU_IDLE_BORDER),
                                 BackgroundColor(menu_ui::BUTTON),
                             ))
                             .observe(click)
@@ -189,9 +187,9 @@ fn activate(action: SleepAction, chosen: &mut ChosenAction, next: &mut NextState
 fn style_buttons(selection: Res<Selection>, mut buttons: Query<(&SleepButton, &mut BorderColor)>) {
     for (button, mut border) in &mut buttons {
         border.set_if_neq(BorderColor::all(if button.0 == selection.0 {
-            BUTTON_OUTLINE
+            menu_ui::MENU_SELECTED_BORDER
         } else {
-            BUTTON_IDLE_OUTLINE
+            menu_ui::MENU_IDLE_BORDER
         }));
     }
 }

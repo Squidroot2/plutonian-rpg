@@ -441,7 +441,7 @@ fn spawn_volume_row(parent: &mut ChildSpawnerCommands) {
             row.spawn((
                 VolumeTrack,
                 BackgroundColor(Color::srgb(0.05, 0.13, 0.17)),
-                BorderColor::all(Color::srgba(0.50, 0.65, 0.78, 0.48)),
+                BorderColor::all(menu_ui::MENU_IDLE_BORDER),
                 Node {
                     width: px(240),
                     height: px(12),
@@ -489,9 +489,6 @@ fn refresh_volume(
         );
     }
 }
-
-const SETTINGS_SELECTED_BORDER: Color = Color::srgb(0.86, 0.94, 1.0);
-const SETTINGS_IDLE_BORDER: Color = Color::srgba(0.50, 0.65, 0.78, 0.48);
 
 fn select_hovered_target(
     settings: Res<SettingsMenu>,
@@ -551,18 +548,18 @@ fn style_selected_target(
     for (action, mut border) in &mut actions {
         border.set_if_neq(BorderColor::all(
             if selection.0 == SelectionTarget::Action(*action) {
-                SETTINGS_SELECTED_BORDER
+                menu_ui::MENU_SELECTED_BORDER
             } else {
-                SETTINGS_IDLE_BORDER
+                menu_ui::MENU_IDLE_BORDER
             },
         ));
     }
     for mut border in &mut tracks {
         border.set_if_neq(BorderColor::all(
             if selection.0 == SelectionTarget::Volume {
-                SETTINGS_SELECTED_BORDER
+                menu_ui::MENU_SELECTED_BORDER
             } else {
-                SETTINGS_IDLE_BORDER
+                menu_ui::MENU_IDLE_BORDER
             },
         ));
     }
@@ -618,7 +615,7 @@ fn spawn_button(parent: &mut ChildSpawnerCommands, action: Action, width: Val) {
         .spawn((
             action,
             BackgroundColor(Color::srgb(0.05, 0.13, 0.17)),
-            BorderColor::all(Color::srgba(0.50, 0.65, 0.78, 0.48)),
+            BorderColor::all(menu_ui::MENU_IDLE_BORDER),
             Node {
                 width,
                 min_height: px(36),
