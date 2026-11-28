@@ -414,6 +414,7 @@ pub(crate) struct SocketDef {
 }
 
 pub(crate) const SPINE_BONE: &str = "spine";
+pub(crate) const MUSKET_GRIP: &str = "musket_grip";
 pub(crate) const RIGHT_SWORD_GRIP: &str = "sword_grip_right";
 pub(crate) const LEFT_SWORD_GRIP: &str = "sword_grip_left";
 pub(crate) const HOLSTER_ROOT_BONE: &str = "root";
@@ -440,7 +441,7 @@ pub(crate) const EQUIPMENT_SOCKETS: [SocketDef; 6] = [
         holster_bone: None,
     },
     SocketDef {
-        bone: "musket_grip",
+        bone: MUSKET_GRIP,
         slot: EquipmentSlot::MainHand,
         hands: Some(Handedness::TwoHanded),
         profile: Some(WeaponKind::Musket),

@@ -6,16 +6,19 @@ use crate::{
     combat_feedback::DeathAnimation,
     content::Items,
     equipment::{
-        Equipment, EquipmentSlot, HOLSTER_ROOT_BONE, LEFT_SWORD_GRIP, RIGHT_SWORD_GRIP, SPINE_BONE,
+        Equipment, HOLSTER_ROOT_BONE, LEFT_SWORD_GRIP, MUSKET_GRIP, RIGHT_SWORD_GRIP, SPINE_BONE,
         WeaponKind,
     },
     player::Player,
-    ranged::{Aiming, RangedCycle, RangedPhase},
+    ranged::{AIM_SPEED_MPS, Aiming, RangedCycle},
     weapon::{Hand, WeaponAttack, WeaponStance},
 };
 use az::CheckedAs;
 use bevy::{animation::AnimationTargetId, prelude::*, world_serialization::WorldInstanceReady};
 use std::time::Duration;
+
+mod ranged_pose;
+use ranged_pose::{RangedCarry, RangedPose};
 
 #[derive(Component)]
 pub(crate) enum ActorVisual {
@@ -45,7 +48,26 @@ impl NpcGait {
 #[derive(Component)]
 pub(super) struct AnimatedActor {
     owner: Entity,
-    current: Option<usize>,
+    current: Option<BasePose>,
+    ranged_nodes: [Option<AnimationNodeIndex>; 2],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BasePose {
+    Clip(usize),
+    Ranged(RangedCarry, Gait),
+}
+
+impl BasePose {
+    fn same_locomotion_set(self, other: Self) -> bool {
+        match (self, other) {
+            (Self::Clip(a), Self::Clip(b)) => {
+                a / SPEAR_LOCOMOTION_START == b / SPEAR_LOCOMOTION_START
+            }
+            (Self::Ranged(a, _), Self::Ranged(b, _)) => a == b,
+            _ => false,
+        }
+    }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Gait {
@@ -122,9 +144,10 @@ impl Gait {
         }
     }
 
-    pub(super) fn playback_speed(self, pace: Pace) -> f32 {
+    pub(super) fn playback_speed(self, pace: Pace, aiming: bool) -> f32 {
         match self {
             Self::Idle | Self::Jump => 1.0,
+            _ if aiming => AIM_SPEED_MPS / WALK_SPEED,
             Self::Run => pace.speed() / RUN_SPEED,
             _ => pace.speed() / WALK_SPEED,
         }
@@ -219,20 +242,41 @@ pub(crate) const WEAPON_ARM_BONES: [[&str; 2]; 2] = [["arm-1", "forearm-1"], ["a
 pub struct AnimationLibrary {
     pub graph: Handle<AnimationGraph>,
     pub nodes: [AnimationNodeIndex; CLIPS.len()],
-    pub sword_guards: [AnimationNodeIndex; 2],
+    masks: WeaponAnimations,
 }
 
-impl AnimationLibrary {}
+pub(crate) struct WeaponAnimations {
+    sword_guards: [AnimationNodeIndex; 2],
+    ranged: ranged_pose::RangedAnimations,
+}
 
-pub(crate) fn add_sword_animation_masks(
+impl AnimationLibrary {
+    pub(crate) fn new(
+        graph: Handle<AnimationGraph>,
+        nodes: [AnimationNodeIndex; CLIPS.len()],
+        masks: WeaponAnimations,
+    ) -> Self {
+        Self {
+            graph,
+            nodes,
+            masks,
+        }
+    }
+}
+
+const ARM_MASKS: [u64; 2] = [1 << 0, 1 << 1];
+const BODY_GROUP: u32 = 2;
+const MUSKET_GRIP_GROUP: u32 = 3;
+
+pub(crate) fn add_weapon_animation_masks(
     graph: &mut AnimationGraph,
     nodes: &[AnimationNodeIndex; CLIPS.len()],
-    idle: Handle<AnimationClip>,
+    handles: &[Handle<AnimationClip>; CLIPS.len()],
     clips: &Assets<AnimationClip>,
-) -> Result<[AnimationNodeIndex; 2], String> {
-    const BODY: u32 = 2;
+) -> Result<WeaponAnimations, String> {
+    let idle = &handles[SWORD_LOCOMOTION_START];
     let idle_clip = clips
-        .get(&idle)
+        .get(idle)
         .ok_or("SwordIdle animation is unavailable")?;
     let arms = std::array::from_fn::<_, 2, _>(|index| {
         let [arm, forearm] = WEAPON_ARM_BONES[index];
@@ -256,24 +300,32 @@ pub(crate) fn add_sword_animation_masks(
             );
         }
     }
+    let musket_grip = ["PlutonianRig", HOLSTER_ROOT_BONE, SPINE_BONE, MUSKET_GRIP]
+        .into_iter()
+        .collect::<AnimationTargetId>();
+    if idle_clip.curves_for_target(musket_grip).is_none() {
+        return Err("SwordIdle is missing the musket grip animation target".into());
+    }
+    graph.add_target_to_mask_group(musket_grip, MUSKET_GRIP_GROUP);
     for &target in idle_clip.curves().keys() {
-        if !arms
-            .iter()
-            .flatten()
-            .any(|&arm_target| arm_target == target)
-        {
-            graph.add_target_to_mask_group(target, BODY);
+        if target != musket_grip && !arms.iter().flatten().any(|&arm| arm == target) {
+            graph.add_target_to_mask_group(target, BODY_GROUP);
         }
     }
-    Ok([0, 1].map(|side| {
-        let other_arm = 1 << (1 - side);
+    let sword_guards = [0, 1].map(|side| {
+        let other_arm = ARM_MASKS[1 - side];
         // Both slashes can contribute to the torso, but each controls only its own arm.
         graph
             .get_mut(nodes[SWORD_SLASH_CLIPS[side]])
             .expect("sword slash nodes are registered with the player clips")
             .add_mask(other_arm);
-        graph.add_clip_with_mask(idle.clone(), other_arm | (1 << BODY), 1.0, graph.root)
-    }))
+        let non_arm = (1 << BODY_GROUP) | (1 << MUSKET_GRIP_GROUP);
+        graph.add_clip_with_mask(idle.clone(), other_arm | non_arm, 1.0, graph.root)
+    });
+    Ok(WeaponAnimations {
+        sword_guards,
+        ranged: ranged_pose::RangedAnimations::add(graph, nodes, handles),
+    })
 }
 pub(crate) fn bind_actor_animation(
     event: On<WorldInstanceReady>,
@@ -302,7 +354,8 @@ pub(crate) fn bind_actor_animation(
                 .insert((AnimationGraphHandle(library.graph.clone()), transitions));
             commands.entity(child).insert(AnimatedActor {
                 owner: parent.parent(),
-                current: Some(usize::from(Gait::Idle)),
+                current: Some(BasePose::Clip(usize::from(Gait::Idle))),
+                ranged_nodes: [None; 2],
             });
             death_players.push(child);
         }
@@ -342,16 +395,20 @@ pub(super) fn animate(
         else {
             continue;
         };
-        let carry = if *stance == WeaponStance::Drawn {
-            equipment
-                .weapon(EquipmentSlot::MainHand, &items)
-                .or_else(|| equipment.weapon(EquipmentSlot::OffHand, &items))
+        let weapons = if *stance == WeaponStance::Drawn {
+            Hand::ALL.map(|hand| equipment.weapon(hand.slot(), &items))
         } else {
-            None
+            [None; 2]
         };
+        let [main, off] = weapons;
+        let carry = main.or(off);
         let (gait, speed, dodging) = if let Some((player, dodge)) = player {
             let gait = Gait::for_player(player, carry.is_none());
-            (gait, gait.playback_speed(player.pace), dodge.active())
+            (
+                gait,
+                gait.playback_speed(player.pace, aiming),
+                dodge.active(),
+            )
         } else {
             let (gait, speed) = npc_gait.copied().unwrap_or_default().playback();
             (gait, speed, false)
@@ -362,133 +419,122 @@ pub(super) fn animate(
                 .filter(|swing| swing.weapon == WeaponKind::Shortsword)
                 .map(|swing| swing.elapsed)
         });
-        let swinging_swords = sword_times.iter().any(Option::is_some);
-        let thrust = attack
-            .current(Hand::Main)
-            .filter(|swing| swing.weapon == WeaponKind::Spear);
-        let thrusting = thrust.is_some();
-        let start = match carry {
-            Some(WeaponKind::Spear) => SPEAR_LOCOMOTION_START,
-            Some(WeaponKind::Shortsword) => SWORD_LOCOMOTION_START,
-            Some(WeaponKind::Musket) => MUSKET_IDLE_CLIP,
-            Some(WeaponKind::Pistol) => PISTOL_IDLE_CLIP,
-            None => 0,
-        };
-        // Ranged weapons pose full-body instead of a locomotion set; fire
-        // and reload seek their one-shot clips from that hand's cycle clock.
-        // A firing or reloading main hand wins over the off hand.
-        let main_phase = cycle.map(|cycled| cycled.phase(Hand::Main));
-        let off_phase = cycle.map(|cycled| cycled.phase(Hand::Off));
-        let ranged_shot = match (
-            equipment.weapon(EquipmentSlot::MainHand, &items),
-            main_phase,
-            equipment.weapon(EquipmentSlot::OffHand, &items),
-            off_phase,
-        ) {
-            (Some(WeaponKind::Musket), Some(RangedPhase::Firing { .. }), _, _) => {
-                Some((MUSKET_FIRE_CLIP, Hand::Main))
-            }
-            (Some(WeaponKind::Musket), Some(RangedPhase::Reloading { .. }), _, _) => {
-                Some((MUSKET_RELOAD_CLIP, Hand::Main))
-            }
-            (Some(WeaponKind::Pistol), Some(RangedPhase::Firing { .. }), _, _) => {
-                Some((PISTOL_MAIN_FIRE_CLIP, Hand::Main))
-            }
-            (Some(WeaponKind::Pistol), Some(RangedPhase::Reloading { .. }), _, _) => {
-                Some((PISTOL_MAIN_RELOAD_CLIP, Hand::Main))
-            }
-            (_, _, Some(WeaponKind::Pistol), Some(RangedPhase::Firing { .. })) => {
-                Some((PISTOL_OFF_FIRE_CLIP, Hand::Off))
-            }
-            (_, _, Some(WeaponKind::Pistol), Some(RangedPhase::Reloading { .. })) => {
-                Some((PISTOL_OFF_RELOAD_CLIP, Hand::Off))
-            }
-            _ => None,
-        };
-        let index = if thrusting {
-            SPEAR_THRUST_CLIP
-        } else if let Some((clip, _)) = ranged_shot {
-            clip
-        } else if carry == Some(WeaponKind::Musket) {
-            if aiming {
-                MUSKET_AIM_CLIP
-            } else {
-                MUSKET_IDLE_CLIP
-            }
-        } else if carry == Some(WeaponKind::Pistol) {
-            if aiming {
-                PISTOL_MAIN_AIM_CLIP
-            } else {
-                PISTOL_IDLE_CLIP
-            }
-        } else {
-            start + usize::from(gait)
-        };
-        if swinging_swords {
+        let ranged_poses = Hand::ALL.map(|hand| {
+            RangedPose::for_hand(&library, hand, weapons[usize::from(hand)], cycle, aiming)
+        });
+        if sword_times.iter().any(Option::is_some) {
             if actor.current.take().is_some() {
-                animation.stop_all();
-                *transitions = AnimationTransitions::new();
+                clear_playback(&mut animation, &mut transitions, &mut actor);
             }
-            for (side, elapsed) in sword_times.into_iter().enumerate() {
-                let slash = library.nodes[SWORD_SLASH_CLIPS[side]];
-                let guard = library.sword_guards[side];
-                let (node, previous) = if elapsed.is_some() {
-                    (slash, guard)
-                } else {
-                    (guard, slash)
-                };
-                // Sample both arms at their own combat time, including the frame a swing starts.
-                animation
-                    .stop(previous)
-                    .play(node)
-                    .pause()
-                    .set_seek_time(elapsed.unwrap_or(0.0));
-            }
+            animate_sword_swings(&library, &mut animation, sword_times, ranged_poses);
+            RangedPose::apply(ranged_poses, &mut animation, &mut actor.ranged_nodes);
             continue;
         }
-        if actor.current != Some(index) {
-            if actor.current.is_none() {
-                animation.stop_all();
-            }
-            if thrusting || ranged_shot.is_some() {
-                transitions
-                    .play(&mut animation, library.nodes[index], Duration::ZERO)
-                    .replay();
-            } else {
-                let changes_grip = actor.current.is_none_or(|current| {
-                    current / SPEAR_LOCOMOTION_START != index / SPEAR_LOCOMOTION_START
-                });
-                let blend = if changes_grip {
-                    Duration::ZERO
-                } else if dodging {
-                    DODGE_ANIMATION_BLEND
-                } else {
-                    LOCOMOTION_ANIMATION_BLEND
-                };
-                transitions
-                    .play(&mut animation, library.nodes[index], blend)
-                    .repeat();
-            }
-            actor.current = Some(index);
-        }
-        // One-shot clips seek from their combat clock so the animation and
-        // the timer never disagree; the reload rate follows Agility for free.
-        let ranged_elapsed =
-            ranged_shot.and_then(|(_, hand)| cycle.and_then(|cycled| cycled.elapsed(hand)));
-        if let Some(swing) = thrust {
-            if let Some(clip) = animation.animation_mut(library.nodes[index]) {
-                clip.pause().set_seek_time(swing.elapsed);
-            }
-        } else if let Some(elapsed) = ranged_elapsed {
-            if let Some(clip) = animation.animation_mut(library.nodes[index]) {
-                clip.pause().set_seek_time(elapsed);
-            }
+
+        let thrust = attack
+            .current(Hand::Main)
+            .filter(|swing| swing.weapon == WeaponKind::Spear)
+            .map(|swing| swing.elapsed);
+        let pose = if thrust.is_some() {
+            BasePose::Clip(SPEAR_THRUST_CLIP)
+        } else if let Some(ranged) = RangedCarry::from_weapons(weapons) {
+            BasePose::Ranged(ranged, gait)
         } else {
-            if let Some(clip) = animation.animation_mut(library.nodes[index])
-                && clip.speed() != speed
-            {
-                clip.set_speed(speed);
+            let start = match carry {
+                Some(WeaponKind::Spear) => SPEAR_LOCOMOTION_START,
+                Some(WeaponKind::Shortsword) => SWORD_LOCOMOTION_START,
+                _ => 0,
+            };
+            BasePose::Clip(start + usize::from(gait))
+        };
+        play_base(
+            &library,
+            &mut animation,
+            &mut transitions,
+            &mut actor,
+            pose,
+            speed,
+            dodging,
+            thrust,
+        );
+        RangedPose::apply(ranged_poses, &mut animation, &mut actor.ranged_nodes);
+    }
+}
+
+fn clear_playback(
+    animation: &mut AnimationPlayer,
+    transitions: &mut AnimationTransitions,
+    actor: &mut AnimatedActor,
+) {
+    animation.stop_all();
+    *transitions = AnimationTransitions::new();
+    actor.ranged_nodes = [None; 2];
+}
+
+fn animate_sword_swings(
+    library: &AnimationLibrary,
+    animation: &mut AnimationPlayer,
+    sword_times: [Option<f32>; 2],
+    ranged_poses: [Option<RangedPose>; 2],
+) {
+    for (side, (elapsed, ranged)) in sword_times.into_iter().zip(ranged_poses).enumerate() {
+        let slash = library.nodes[SWORD_SLASH_CLIPS[side]];
+        let guard = library.masks.sword_guards[side];
+        if let Some(elapsed) = elapsed {
+            animation
+                .stop(guard)
+                .play(slash)
+                .pause()
+                .set_seek_time(elapsed);
+        } else {
+            animation.stop(slash);
+            if ranged.is_none() {
+                animation.play(guard).pause().set_seek_time(0.0);
+            } else {
+                animation.stop(guard);
             }
+        }
+    }
+}
+
+fn play_base(
+    library: &AnimationLibrary,
+    animation: &mut AnimationPlayer,
+    transitions: &mut AnimationTransitions,
+    actor: &mut AnimatedActor,
+    pose: BasePose,
+    speed: f32,
+    dodging: bool,
+    thrust: Option<f32>,
+) {
+    let node = match pose {
+        BasePose::Ranged(carry, gait) => library.masks.ranged.gait(carry, gait),
+        BasePose::Clip(clip) => library.nodes[clip],
+    };
+    if actor.current != Some(pose) {
+        let blend = if actor
+            .current
+            .is_none_or(|current| !current.same_locomotion_set(pose))
+        {
+            // Never blend sets that disagree about ownership of the arms.
+            clear_playback(animation, transitions, actor);
+            Duration::ZERO
+        } else if dodging {
+            DODGE_ANIMATION_BLEND
+        } else {
+            LOCOMOTION_ANIMATION_BLEND
+        };
+        let active = transitions.play(animation, node, blend);
+        if thrust.is_none() {
+            active.repeat();
+        }
+        actor.current = Some(pose);
+    }
+    if let Some(active) = animation.animation_mut(node) {
+        if let Some(elapsed) = thrust {
+            active.pause().set_seek_time(elapsed);
+        } else if active.speed() != speed {
+            active.set_speed(speed);
         }
     }
 }

@@ -103,16 +103,6 @@ impl RangedCycle {
             .any(|phase| matches!(phase, RangedPhase::Reloading { elapsed, .. } if *elapsed == 0.0))
     }
 
-    /// Elapsed time of the hand's firing or reload animation for clip seeking.
-    pub(crate) fn elapsed(self, hand: Hand) -> Option<f32> {
-        match self.phase(hand) {
-            RangedPhase::Idle => None,
-            RangedPhase::Firing { elapsed } | RangedPhase::Reloading { elapsed, .. } => {
-                Some(elapsed)
-            }
-        }
-    }
-
     fn cancel(&mut self) {
         self.phases = [RangedPhase::Idle; 2];
     }

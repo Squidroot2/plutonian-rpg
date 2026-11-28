@@ -1,0 +1,169 @@
+use super::*;
+use crate::ranged::RangedPhase;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum RangedCarry {
+    Musket,
+    Pistol(Hand),
+    DualPistols,
+    PistolAndSword(Hand),
+}
+
+impl RangedCarry {
+    pub(super) fn from_weapons(weapons: [Option<WeaponKind>; 2]) -> Option<Self> {
+        use WeaponKind::{Musket, Pistol, Shortsword};
+        match weapons {
+            [Some(Musket), _] => Some(Self::Musket),
+            [Some(Pistol), Some(Pistol)] => Some(Self::DualPistols),
+            [Some(Pistol), Some(Shortsword)] => Some(Self::PistolAndSword(Hand::Main)),
+            [Some(Shortsword), Some(Pistol)] => Some(Self::PistolAndSword(Hand::Off)),
+            [Some(Pistol), _] => Some(Self::Pistol(Hand::Main)),
+            [_, Some(Pistol)] => Some(Self::Pistol(Hand::Off)),
+            _ => None,
+        }
+    }
+}
+
+type GaitNodes = [AnimationNodeIndex; SPEAR_LOCOMOTION_START];
+
+pub(super) struct RangedAnimations {
+    musket_gaits: GaitNodes,
+    pistol_gaits: [GaitNodes; 2],
+    dual_pistol_gaits: GaitNodes,
+    pistol_sword_gaits: [GaitNodes; 2],
+    pistol_idle: [AnimationNodeIndex; 2],
+}
+
+const PISTOL_ACTIONS: [[usize; 3]; 2] = [
+    [
+        PISTOL_MAIN_AIM_CLIP,
+        PISTOL_MAIN_FIRE_CLIP,
+        PISTOL_MAIN_RELOAD_CLIP,
+    ],
+    [
+        PISTOL_OFF_AIM_CLIP,
+        PISTOL_OFF_FIRE_CLIP,
+        PISTOL_OFF_RELOAD_CLIP,
+    ],
+];
+
+impl RangedAnimations {
+    pub(super) fn add(
+        graph: &mut AnimationGraph,
+        nodes: &[AnimationNodeIndex; CLIPS.len()],
+        handles: &[Handle<AnimationClip>; CLIPS.len()],
+    ) -> Self {
+        // Blender exports sampled transforms even on unkeyed bones. Give each
+        // pose exclusive control of its targets so the sampled rest legs
+        // cannot dilute the gait (and the gait cannot disturb the grips).
+        let both_arms = ARM_MASKS[0] | ARM_MASKS[1];
+        let musket = both_arms | (1 << MUSKET_GRIP_GROUP);
+        let body = 1 << BODY_GROUP;
+        for &node in &nodes[MUSKET_IDLE_CLIP..=MUSKET_RELOAD_CLIP] {
+            graph
+                .get_mut(node)
+                .expect("musket pose node")
+                .add_mask(body);
+        }
+        let pistol_idle = [0, 1].map(|side| {
+            let mask = body | (1 << MUSKET_GRIP_GROUP) | ARM_MASKS[1 - side];
+            for clip in PISTOL_ACTIONS[side] {
+                graph
+                    .get_mut(nodes[clip])
+                    .expect("pistol pose node")
+                    .add_mask(mask);
+            }
+            graph.add_clip_with_mask(handles[PISTOL_IDLE_CLIP].clone(), mask, 1.0, graph.root)
+        });
+        let mut gait_nodes = |start: usize, mask| {
+            std::array::from_fn(|gait| {
+                graph.add_clip_with_mask(handles[start + gait].clone(), mask, 1.0, graph.root)
+            })
+        };
+        Self {
+            musket_gaits: gait_nodes(0, musket),
+            pistol_gaits: ARM_MASKS.map(|mask| gait_nodes(0, mask)),
+            dual_pistol_gaits: gait_nodes(0, both_arms),
+            pistol_sword_gaits: ARM_MASKS.map(|mask| gait_nodes(SWORD_LOCOMOTION_START, mask)),
+            pistol_idle,
+        }
+    }
+
+    pub(super) fn gait(&self, carry: RangedCarry, gait: Gait) -> AnimationNodeIndex {
+        let gaits = match carry {
+            RangedCarry::Musket => &self.musket_gaits,
+            RangedCarry::Pistol(hand) => &self.pistol_gaits[usize::from(hand)],
+            RangedCarry::DualPistols => &self.dual_pistol_gaits,
+            RangedCarry::PistolAndSword(hand) => &self.pistol_sword_gaits[usize::from(hand)],
+        };
+        gaits[usize::from(gait)]
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct RangedPose {
+    node: AnimationNodeIndex,
+    elapsed: Option<f32>,
+}
+
+impl RangedPose {
+    pub(super) fn for_hand(
+        library: &AnimationLibrary,
+        hand: Hand,
+        weapon: Option<WeaponKind>,
+        cycle: Option<&RangedCycle>,
+        aiming: bool,
+    ) -> Option<Self> {
+        let side = usize::from(hand);
+        let (idle, aim, fire, reload) = match weapon {
+            Some(WeaponKind::Musket) => (
+                library.nodes[MUSKET_IDLE_CLIP],
+                MUSKET_AIM_CLIP,
+                MUSKET_FIRE_CLIP,
+                MUSKET_RELOAD_CLIP,
+            ),
+            Some(WeaponKind::Pistol) => {
+                let [aim, fire, reload] = PISTOL_ACTIONS[side];
+                (library.masks.ranged.pistol_idle[side], aim, fire, reload)
+            }
+            _ => return None,
+        };
+        let (node, elapsed) = match cycle.map(|cycle| cycle.phase(hand)) {
+            Some(RangedPhase::Firing { elapsed }) => (library.nodes[fire], Some(elapsed)),
+            Some(RangedPhase::Reloading { elapsed, .. }) => (library.nodes[reload], Some(elapsed)),
+            _ if aiming && hand == Hand::Main => (library.nodes[aim], None),
+            _ => (idle, None),
+        };
+        Some(Self { node, elapsed })
+    }
+
+    pub(super) fn apply(
+        poses: [Option<Self>; 2],
+        animation: &mut AnimationPlayer,
+        active: &mut [Option<AnimationNodeIndex>; 2],
+    ) {
+        for (pose, previous) in poses.into_iter().zip(active) {
+            let node = pose.map(|pose| pose.node);
+            if *previous != node {
+                if let Some(previous) = *previous {
+                    animation.stop(previous);
+                }
+                if let Some(pose) = pose {
+                    let animation = animation.start(pose.node);
+                    if pose.elapsed.is_none() {
+                        animation.repeat();
+                    }
+                }
+                *previous = node;
+            }
+            if let Some(Self {
+                node,
+                elapsed: Some(elapsed),
+            }) = pose
+            {
+                // Combat owns the one-shot clock, independently of the gait.
+                animation.play(node).pause().set_seek_time(elapsed);
+            }
+        }
+    }
+}

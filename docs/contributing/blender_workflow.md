@@ -120,6 +120,8 @@ Frame numbers below are zero-based at 24 fps.
 
 The musket attaches to `musket_grip` when drawn and `musket_holster` when slung across the back.
 Both sockets follow `spine`.
+At runtime the musket actions control both arms and the grip socket,
+while the locomotion clip moves the rest of the rig.
 The worn export uses the trigger grip as its origin and `+Z` downrange,
 so it also fits the existing upright rack mount.
 The flat pickup fits a `0.22 × 0.38 × 1.46 m` (X, Y, Z) clearance.
@@ -147,8 +149,9 @@ Frame numbers are zero-based at 24 fps.
 | `PistolMainReload`, `PistolOffReload` | 0–36 (1.5 s) | Same-hand pouch contact at frame 15, seat at frame 20, latch check at frame 24, back to low-ready at frame 36. |
 
 `Main` animates the right arm and `Off` animates the left.
-Layer each hand's action on its upper arm, forearm, and wrist only,
-so the other hand can hold or animate independently.
+At runtime each pistol action controls that hand's upper arm, forearm, and wrist.
+The locomotion clip continues to drive the body and any free arm,
+and the other hand can hold or animate independently.
 The reload indexes at the holster-side hip without needing the other hand.
 The design only permits the aim hold when wielding one weapon.
 

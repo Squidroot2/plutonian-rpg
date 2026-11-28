@@ -5,7 +5,7 @@ use crate::{
     dialogue::{DialogueCatalog, DialogueRegistry},
     enemy::{ENEMY_MODELS, EnemyAnimations, EnemyModel, EnemyVisual},
     inventory::ItemKind,
-    player::{AnimationLibrary, CLIPS, add_sword_animation_masks},
+    player::{AnimationLibrary, CLIPS, add_weapon_animation_masks},
     quest::{QuestCatalog, QuestJournal},
     save::{self, RunSave, SaveSlot},
     world::{SessionEntity, WorldLayout},
@@ -370,12 +370,8 @@ fn prepare_animations(
         }
     }
     let (mut graph, nodes) = animation_graph(model, CLIPS, CHARACTER_MODEL)?;
-    let guards = add_sword_animation_masks(
-        &mut graph,
-        &nodes,
-        model.named_animations["SwordIdle"].clone(),
-        clips,
-    )?;
+    let handles = CLIPS.map(|name| model.named_animations[name].clone());
+    let masks = add_weapon_animation_masks(&mut graph, &nodes, &handles, clips)?;
     let enemies = ENEMY_MODELS
         .iter()
         .map(|definition| {
@@ -404,11 +400,7 @@ fn prepare_animations(
         })
         .collect::<Result<BTreeMap<_, _>, String>>()?;
 
-    let player = AnimationLibrary {
-        graph: graphs.add(graph),
-        nodes,
-        sword_guards: guards,
-    };
+    let player = AnimationLibrary::new(graphs.add(graph), nodes, masks);
     let enemies = EnemyVisuals(
         enemies
             .into_iter()
