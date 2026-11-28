@@ -114,16 +114,29 @@ fn cursor(
 pub(crate) fn follow(
     orbit: Res<Orbit>,
     spatial: SpatialQuery,
-    player: Query<(Entity, &Transform), With<Player>>,
-    mut camera: Query<&mut Transform, (With<FollowCamera>, Without<Player>)>,
+    player: Query<(Entity, &Transform, Has<crate::ranged::Aiming>), With<Player>>,
+    mut camera: Query<(&mut Transform, &mut Projection), (With<FollowCamera>, Without<Player>)>,
+    mut base_fov: Local<Option<f32>>,
 ) {
-    let Ok((entity, player)) = player.single() else {
+    let Ok((entity, player, aiming)) = player.single() else {
         return;
     };
-    let Ok(mut camera) = camera.single_mut() else {
+    let Ok((mut camera, mut projection)) = camera.single_mut() else {
         return;
     };
-    let pivot = player.translation + Vec3::Y * 0.65;
+    let right = Vec3::new(orbit.yaw.cos(), 0.0, -orbit.yaw.sin());
+    let pivot = player.translation
+        + Vec3::Y * 0.65
+        + if aiming {
+            right * crate::ranged::AIM_SHOULDER_OFFSET_M
+        } else {
+            Vec3::ZERO
+        };
+    let distance = if aiming {
+        crate::ranged::AIM_CAMERA_DISTANCE_M
+    } else {
+        orbit.distance
+    };
     let offset = Vec3::new(
         orbit.yaw.sin() * orbit.pitch.cos(),
         orbit.pitch.sin(),
@@ -136,11 +149,21 @@ pub(crate) fn follow(
         pivot,
         Quat::IDENTITY,
         direction,
-        &ShapeCastConfig::from_max_distance(orbit.distance),
+        &ShapeCastConfig::from_max_distance(distance),
         &SpatialQueryFilter::from_excluded_entities([entity]),
     );
-    let distance = hit.map_or(orbit.distance, |h| {
-        (h.distance - 0.1).clamp(0.25, orbit.distance)
-    });
+    let distance = hit.map_or(distance, |h| (h.distance - 0.1).clamp(0.25, distance));
     *camera = Transform::from_translation(pivot + offset * distance).looking_at(pivot, Vec3::Y);
+    if let Projection::Perspective(perspective) = projection.as_mut() {
+        if aiming {
+            let base = *base_fov.get_or_insert(perspective.fov);
+            let squeezed = (base - crate::ranged::AIM_FOV_SQUEEZE_DEGREES.to_radians())
+                .max(10.0f32.to_radians());
+            if perspective.fov != squeezed {
+                perspective.fov = squeezed;
+            }
+        } else if let Some(base) = base_fov.take() {
+            perspective.fov = base;
+        }
+    }
 }

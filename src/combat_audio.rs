@@ -15,6 +15,7 @@ use crate::{
     combat::{CombatSystems, ConfirmedHit, Dead},
     enemy::Enemy,
     player::Player,
+    ranged::RangedCycle,
     weapon::WeaponAttack,
 };
 
@@ -39,6 +40,8 @@ enum Effect {
     Hit,
     Death,
     Pickup,
+    Shot,
+    Reload,
 }
 
 #[derive(Resource)]
@@ -47,6 +50,8 @@ struct Sounds {
     hit: Handle<Effect>,
     death: Handle<Effect>,
     pickup: Handle<Effect>,
+    shot: Handle<Effect>,
+    reload: Handle<Effect>,
 }
 
 fn setup(mut commands: Commands, mut assets: ResMut<Assets<Effect>>) {
@@ -55,6 +60,8 @@ fn setup(mut commands: Commands, mut assets: ResMut<Assets<Effect>>) {
         hit: assets.add(Effect::Hit),
         death: assets.add(Effect::Death),
         pickup: assets.add(Effect::Pickup),
+        shot: assets.add(Effect::Shot),
+        reload: assets.add(Effect::Reload),
     });
 }
 
@@ -76,11 +83,18 @@ fn play(
     mut commands: Commands,
     sounds: Res<Sounds>,
     attacks: Query<&WeaponAttack, With<Player>>,
+    cycles: Query<&RangedCycle, With<Player>>,
     mut hits: MessageReader<ConfirmedHit>,
     deaths: Query<(), (Added<Dead>, With<Enemy>)>,
 ) {
     if attacks.iter().any(WeaponAttack::just_started) {
         spawn_sound(&mut commands, &sounds.thrust);
+    }
+    if cycles.iter().any(|cycle| cycle.just_fired()) {
+        spawn_sound(&mut commands, &sounds.shot);
+    }
+    if cycles.iter().any(|cycle| cycle.just_started_reload()) {
+        spawn_sound(&mut commands, &sounds.reload);
     }
     for _ in hits.read() {
         spawn_sound(&mut commands, &sounds.hit);
@@ -109,6 +123,8 @@ impl Decodable for Effect {
             Self::Hit => 2_880,
             Self::Death => 9_600,
             Self::Pickup => 3_840,
+            Self::Shot => 7_200,
+            Self::Reload => 9_600,
         };
         Samples {
             effect: *self,
@@ -162,6 +178,17 @@ impl Iterator for Samples {
                 (0.55 * phase.sin() + 0.15 * (phase * 2.0).sin()) * tail.powi(3)
             }
             Effect::Death => (0.55 * sweep(125.0, 95.0) + 0.45 * self.filtered) * tail.powi(2),
+            // A methane report: a sharp crack over a low boom.
+            Effect::Shot => {
+                (0.8 * sweep(220.0, 170.0) + 0.5 * (noise - self.filtered)) * tail.powi(2)
+            }
+            // Two metallic clicks, one at the transfer and one at the re-grip.
+            Effect::Reload => {
+                let click = |at: f32| (-(progress - at) * 24.0).exp();
+                let first = if progress >= 0.3 { click(0.3) } else { 0.0 };
+                let second = if progress >= 0.85 { click(0.85) } else { 0.0 };
+                (0.5 * sweep(900.0, 200.0) * (first + second) + 0.1 * noise) * tail
+            }
         };
         Some(sample * (seconds * 350.0).min(1.0))
     }

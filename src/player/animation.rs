@@ -10,6 +10,7 @@ use crate::{
         WeaponKind,
     },
     player::Player,
+    ranged::{Aiming, RangedCycle, RangedPhase},
     weapon::{Hand, WeaponAttack, WeaponStance},
 };
 use az::CheckedAs;
@@ -137,7 +138,11 @@ const SWORD_MAIN_SLASH_CLIP: usize = SPEAR_THRUST_CLIP + 1;
 const SWORD_OFF_SLASH_CLIP: usize = SWORD_MAIN_SLASH_CLIP + 1;
 pub(crate) const SWORD_SLASH_CLIPS: [usize; 2] = [SWORD_MAIN_SLASH_CLIP, SWORD_OFF_SLASH_CLIP];
 pub(crate) const ACTOR_DEATH_CLIP: usize = SWORD_OFF_SLASH_CLIP + 1;
-pub const CLIPS: [&str; ACTOR_DEATH_CLIP + 1] = [
+pub(crate) const MUSKET_IDLE_CLIP: usize = ACTOR_DEATH_CLIP + 1;
+pub(crate) const MUSKET_AIM_CLIP: usize = MUSKET_IDLE_CLIP + 1;
+pub(crate) const MUSKET_FIRE_CLIP: usize = MUSKET_AIM_CLIP + 1;
+pub(crate) const MUSKET_RELOAD_CLIP: usize = MUSKET_FIRE_CLIP + 1;
+pub const CLIPS: [&str; MUSKET_RELOAD_CLIP + 1] = [
     "Idle",
     "Walk",
     "Run",
@@ -175,6 +180,10 @@ pub const CLIPS: [&str; ACTOR_DEATH_CLIP + 1] = [
     "SwordMainSlash",
     "SwordOffSlash",
     "PlutonianDeath",
+    "MusketIdle",
+    "MusketAim",
+    "MusketFire",
+    "MusketReload",
 ];
 
 /// Directional walks are contiguous within each of the three locomotion sets.
@@ -302,6 +311,8 @@ pub(super) fn animate(
             &WeaponAttack,
             Option<(&Player, &Dodge)>,
             Option<&NpcGait>,
+            Option<&RangedCycle>,
+            Has<Aiming>,
         ),
         Without<crate::combat::Dead>,
     >,
@@ -312,7 +323,9 @@ pub(super) fn animate(
     )>,
 ) {
     for (mut animation, mut transitions, mut actor) in &mut animations {
-        let Ok((equipment, stance, attack, player, npc_gait)) = actors.get(actor.owner) else {
+        let Ok((equipment, stance, attack, player, npc_gait, cycle, aiming)) =
+            actors.get(actor.owner)
+        else {
             continue;
         };
         let carry = if *stance == WeaponStance::Drawn {
@@ -343,10 +356,28 @@ pub(super) fn animate(
         let start = match carry {
             Some(WeaponKind::Spear) => SPEAR_LOCOMOTION_START,
             Some(WeaponKind::Shortsword) => SWORD_LOCOMOTION_START,
+            Some(WeaponKind::Musket) => MUSKET_IDLE_CLIP,
             None => 0,
+        };
+        // The musket has aim, fire, and reload poses instead of a locomotion
+        // set; fire and reload seek their one-shot clips from the cycle clock.
+        let musket_shot = match (carry, cycle.map(|cycled| cycled.phase())) {
+            (Some(WeaponKind::Musket), Some(RangedPhase::Firing { .. })) => Some(MUSKET_FIRE_CLIP),
+            (Some(WeaponKind::Musket), Some(RangedPhase::Reloading { .. })) => {
+                Some(MUSKET_RELOAD_CLIP)
+            }
+            _ => None,
         };
         let index = if thrusting {
             SPEAR_THRUST_CLIP
+        } else if let Some(clip) = musket_shot {
+            clip
+        } else if carry == Some(WeaponKind::Musket) {
+            if aiming {
+                MUSKET_AIM_CLIP
+            } else {
+                MUSKET_IDLE_CLIP
+            }
         } else {
             start + usize::from(gait)
         };
@@ -376,7 +407,7 @@ pub(super) fn animate(
             if actor.current.is_none() {
                 animation.stop_all();
             }
-            if thrusting {
+            if thrusting || musket_shot.is_some() {
                 transitions
                     .play(&mut animation, library.nodes[index], Duration::ZERO)
                     .replay();
@@ -397,9 +428,16 @@ pub(super) fn animate(
             }
             actor.current = Some(index);
         }
+        // One-shot clips seek from their combat clock so the animation and
+        // the timer never disagree; the reload rate follows Agility for free.
+        let musket_elapsed = musket_shot.and(cycle.and_then(|cycled| cycled.elapsed()));
         if let Some(swing) = thrust {
             if let Some(clip) = animation.animation_mut(library.nodes[index]) {
                 clip.pause().set_seek_time(swing.elapsed);
+            }
+        } else if let Some(elapsed) = musket_elapsed {
+            if let Some(clip) = animation.animation_mut(library.nodes[index]) {
+                clip.pause().set_seek_time(elapsed);
             }
         } else {
             if let Some(clip) = animation.animation_mut(library.nodes[index])

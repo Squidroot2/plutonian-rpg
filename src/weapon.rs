@@ -31,7 +31,9 @@ const SWORD_INWARD_SWEEP: f32 = 0.40;
 impl WeaponKind {
     pub(crate) const fn timing(self) -> (f32, f32) {
         let (impact, recovery) = match self {
-            Self::Spear => (SPEAR_IMPACT_FRAME, SPEAR_RECOVERY_FRAME),
+            // Ranged weapons never swing: `WeaponAttack::begin` only starts
+            // melee forms, so this arm is unreachable in game.
+            Self::Spear | Self::Musket => (SPEAR_IMPACT_FRAME, SPEAR_RECOVERY_FRAME),
             Self::Shortsword => (SWORD_IMPACT_FRAME, SWORD_RECOVERY_FRAME),
         };
         (impact / ATTACK_CLIP_FPS, recovery / ATTACK_CLIP_FPS)
@@ -308,7 +310,8 @@ pub(crate) fn weapon_heading(profile: WeaponKind, hand: Hand, delta: Vec3) -> Qu
 
 fn contact_geometry(weapon: WeaponKind, hand: Hand) -> (f32, Vec3) {
     match weapon {
-        WeaponKind::Spear => (GRIP_SIDE, Vec3::Z),
+        // Ranged weapons never take the melee contact path.
+        WeaponKind::Spear | WeaponKind::Musket => (GRIP_SIDE, Vec3::Z),
         WeaponKind::Shortsword => {
             let sign = if hand == Hand::Main { -1.0 } else { 1.0 };
             (
@@ -637,6 +640,7 @@ mod tests {
                 &mut bag,
                 ItemKind::FieldSpear,
                 10,
+                5,
                 test_items()
             ),
             Ok(true)
@@ -740,6 +744,7 @@ mod tests {
                 &mut bag,
                 ItemKind::FieldSpear,
                 10,
+                5,
                 test_items()
             ),
             Ok(true)
@@ -824,7 +829,7 @@ mod tests {
         assert!(bag.add(ItemKind::FieldSpear, 1));
         let mut equipment = Equipment::default();
         assert_eq!(
-            equipment.equip(&mut bag, ItemKind::FieldSpear, 10, test_items()),
+            equipment.equip(&mut bag, ItemKind::FieldSpear, 10, 5, test_items()),
             Ok(true)
         );
         app.world_mut().set_player_data(equipment.clone());
@@ -836,7 +841,7 @@ mod tests {
 
         assert_eq!(equipment.unequip(&mut bag, MainHand), Ok(true));
         assert_eq!(
-            equipment.equip_in(&mut bag, OffHand, ItemKind::Shortsword, 10, test_items()),
+            equipment.equip_in(&mut bag, OffHand, ItemKind::Shortsword, 10, 5, test_items()),
             Ok(true)
         );
         app.world_mut().set_player_data(equipment.clone());
@@ -850,7 +855,14 @@ mod tests {
         assert_eq!(health(&app), 53);
 
         assert_eq!(
-            equipment.equip_in(&mut bag, MainHand, ItemKind::Shortsword, 10, test_items()),
+            equipment.equip_in(
+                &mut bag,
+                MainHand,
+                ItemKind::Shortsword,
+                10,
+                5,
+                test_items()
+            ),
             Ok(true)
         );
         app.world_mut().set_player_data(equipment);
@@ -934,7 +946,7 @@ mod tests {
         let mut bag = Inventory::default();
         assert!(bag.add(pike, 1));
         let mut equipment = Equipment::default();
-        assert_eq!(equipment.equip(&mut bag, pike, 10, &items), Ok(true));
+        assert_eq!(equipment.equip(&mut bag, pike, 10, 5, &items), Ok(true));
         let world = app.world_mut();
         world.insert_resource(items);
         world.spawn((
@@ -1029,7 +1041,7 @@ mod tests {
         let mut equipment = Equipment::default();
         for _ in 0..2 {
             assert_eq!(
-                equipment.equip(&mut bag, ItemKind::Shortsword, 100, test_items()),
+                equipment.equip(&mut bag, ItemKind::Shortsword, 100, 5, test_items()),
                 Ok(true)
             );
         }
@@ -1114,6 +1126,7 @@ mod tests {
                 &mut bag,
                 EquipmentSlot::OffHand,
                 ItemKind::Shortsword,
+                5,
                 5,
                 test_items(),
             ),

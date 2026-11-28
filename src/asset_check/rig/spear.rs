@@ -40,7 +40,11 @@ pub(super) fn check(
         }
     }
 
-    let grip_name = socket(EquipmentSlot::MainHand, Handedness::TwoHanded);
+    let grip_name = socket(
+        EquipmentSlot::MainHand,
+        Handedness::TwoHanded,
+        Some(WeaponKind::Spear),
+    );
     let Some(grip) = character.node_index(grip_name) else {
         return;
     };

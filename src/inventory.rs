@@ -28,49 +28,92 @@ pub use crate::content::ItemKind;
     serde::Deserialize,
     schemars::JsonSchema,
 )]
-pub struct Inventory<I: Ord = ItemKind>(pub(crate) BTreeMap<I, u32>);
+pub struct Inventory<I: Ord = ItemKind> {
+    pub(crate) stacks: BTreeMap<I, u32>,
+    /// Loaded ranged weapons per stack; drawing and removing take loaded first.
+    pub(crate) loaded: BTreeMap<I, u32>,
+}
 impl<I: Ord> Default for Inventory<I> {
     fn default() -> Self {
-        Self(BTreeMap::new())
+        Self {
+            stacks: BTreeMap::new(),
+            loaded: BTreeMap::new(),
+        }
     }
 }
 
 impl Inventory {
     pub(crate) fn valid_stacks(&self) -> bool {
-        self.0.values().all(|&quantity| quantity > 0) && self.count(ItemKind::BeaconCore) <= 1
+        self.stacks.values().all(|&quantity| quantity > 0)
+            && self.count(ItemKind::BeaconCore) <= 1
+            && self
+                .loaded
+                .iter()
+                .all(|(&item, &loaded)| loaded > 0 && loaded <= self.count(item))
     }
 
     pub(crate) fn carried_weight(&self, equipment: &Equipment, items: &Items) -> u64 {
-        self.0
+        self.stacks
             .iter()
             .map(|(&item, &quantity)| items[item].weight() * u64::from(quantity))
             .fold(equipment.weight(items), u64::saturating_add)
     }
 
     pub fn count(&self, item: ItemKind) -> u32 {
-        self.0.get(&item).copied().unwrap_or(0)
+        self.stacks.get(&item).copied().unwrap_or(0)
+    }
+    /// Loaded ranged weapons in this stack, always below the stack count.
+    pub fn loaded_count(&self, item: ItemKind) -> u32 {
+        self.loaded.get(&item).copied().unwrap_or(0)
     }
     pub fn add(&mut self, item: ItemKind, quantity: u32) -> bool {
+        self.deposit(item, quantity, 0)
+    }
+    /// Store `quantity` units of which `loaded` are loaded ranged weapons.
+    pub(crate) fn deposit(&mut self, item: ItemKind, quantity: u32, loaded: u32) -> bool {
+        if loaded > quantity {
+            return false;
+        }
         let Some(total) = self.count(item).checked_add(quantity) else {
+            return false;
+        };
+        let Some(loaded_total) = self.loaded_count(item).checked_add(loaded) else {
             return false;
         };
         if quantity == 0 || (item == ItemKind::BeaconCore && total > 1) {
             return false;
         }
-        self.0.insert(item, total);
+        self.stacks.insert(item, total);
+        if loaded_total == 0 {
+            self.loaded.remove(&item);
+        } else {
+            self.loaded.insert(item, loaded_total);
+        }
         true
     }
-    pub(crate) fn remove(&mut self, item: ItemKind, quantity: u32) -> bool {
+    /// Remove `quantity` units, taking loaded weapons first.
+    /// Returns the removed loaded count, or `None` when the stack is short.
+    pub(crate) fn take(&mut self, item: ItemKind, quantity: u32) -> Option<u32> {
         let count = self.count(item);
         if quantity == 0 || quantity > count {
-            return false;
+            return None;
         }
+        let loaded = self.loaded_count(item).min(quantity);
         if quantity == count {
-            self.0.remove(&item);
+            self.stacks.remove(&item);
         } else {
-            self.0.insert(item, count - quantity);
+            self.stacks.insert(item, count - quantity);
         }
-        true
+        let remaining = self.loaded_count(item) - loaded;
+        if remaining == 0 {
+            self.loaded.remove(&item);
+        } else {
+            self.loaded.insert(item, remaining);
+        }
+        Some(loaded)
+    }
+    pub(crate) fn remove(&mut self, item: ItemKind, quantity: u32) -> bool {
+        self.take(item, quantity).is_some()
     }
     pub(crate) fn transfer_to(
         &mut self,
@@ -78,13 +121,16 @@ impl Inventory {
         item: ItemKind,
         quantity: u32,
     ) -> bool {
-        if quantity > self.count(item) || !destination.add(item, quantity) {
+        let Some(loaded) = self.take(item, quantity) else {
+            return false;
+        };
+        if !destination.deposit(item, quantity, loaded) {
+            assert!(
+                self.deposit(item, quantity, loaded),
+                "the source stack was validated"
+            );
             return false;
         }
-        assert!(
-            self.remove(item, quantity),
-            "the source stack was validated"
-        );
         true
     }
     pub fn consume_core(&mut self) -> bool {
@@ -475,7 +521,7 @@ mod tests {
                 "dropping all five remaining batteries onto a valid position must return a stack",
             );
         assert_eq!(bag.count(ItemKind::Battery), 0);
-        assert!(bag.0.is_empty());
+        assert!(bag.stacks.is_empty() && bag.loaded.is_empty());
     }
     #[test]
     fn rejects_invalid_quantities_and_unsafe_placement_without_loss() {

@@ -360,7 +360,7 @@ fn prepare_animations(
     );
     for bone in crate::equipment::EQUIPMENT_SOCKETS
         .into_iter()
-        .map(|(bone, _, _)| bone)
+        .map(|socket| socket.bone)
         .chain([crate::equipment::HOLSTER_ROOT_BONE])
     {
         if !model.named_nodes.contains_key(bone) {

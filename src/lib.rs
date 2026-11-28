@@ -31,6 +31,7 @@ mod nemi;
 mod player;
 mod practice_dummy;
 mod quest;
+mod ranged;
 mod roach;
 mod save;
 /// Inspect and create current-version saves.
@@ -172,6 +173,7 @@ fn add_game_plugins(
             equipment::EquipmentPlugin,
             practice_dummy::PracticeDummyPlugin,
             weapon::WeaponPlugin,
+            ranged::RangedPlugin,
             worm::WormPlugin,
             interaction::InteractionPlugin,
         ))

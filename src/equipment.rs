@@ -1,6 +1,6 @@
 #[cfg(test)]
 use crate::player::PlayerWorldExt as _;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use bevy::{gltf::Gltf, prelude::*, world_serialization::WorldInstanceReady};
 
@@ -64,12 +64,13 @@ pub enum Handedness {
 pub enum WeaponKind {
     Spear,
     Shortsword,
+    Musket,
 }
 
 impl WeaponKind {
     pub fn handedness(self) -> Handedness {
         match self {
-            Self::Spear => Handedness::TwoHanded,
+            Self::Spear | Self::Musket => Handedness::TwoHanded,
             Self::Shortsword => Handedness::OneHanded,
         }
     }
@@ -87,10 +88,17 @@ impl WeaponKind {
     serde::Deserialize,
     schemars::JsonSchema,
 )]
-pub struct Equipment<I = ItemKind>(pub(crate) BTreeMap<EquipmentSlot, I>);
+pub struct Equipment<I = ItemKind> {
+    pub(crate) slots: BTreeMap<EquipmentSlot, I>,
+    /// Hand slots holding a loaded ranged weapon; firing empties the slot.
+    pub(crate) loaded: BTreeSet<EquipmentSlot>,
+}
 impl<I> Default for Equipment<I> {
     fn default() -> Self {
-        Self(BTreeMap::new())
+        Self {
+            slots: BTreeMap::new(),
+            loaded: BTreeSet::new(),
+        }
     }
 }
 
@@ -98,13 +106,30 @@ impl Equipment {
     pub(crate) fn valid_slots(&self, items: &Items) -> bool {
         !(self.off_hand_reserved(items) && self.get(EquipmentSlot::OffHand).is_some())
             && self
-                .0
+                .slots
                 .iter()
                 .all(|(&slot, &item)| items[item].fits_slot(slot))
+            && self.loaded.iter().all(|slot| {
+                self.get(*slot)
+                    .is_some_and(|item| items[item].ranged().is_some())
+            })
     }
 
     pub fn get(&self, slot: EquipmentSlot) -> Option<ItemKind> {
-        self.0.get(&slot).copied()
+        self.slots.get(&slot).copied()
+    }
+
+    /// Whether the equipped slot holds a loaded ranged weapon.
+    pub fn is_loaded(&self, slot: EquipmentSlot) -> bool {
+        self.loaded.contains(&slot)
+    }
+
+    pub(crate) fn set_loaded(&mut self, slot: EquipmentSlot, loaded: bool) {
+        if loaded {
+            self.loaded.insert(slot);
+        } else {
+            self.loaded.remove(&slot);
+        }
     }
     pub fn weapon(&self, hand: EquipmentSlot, items: &Items) -> Option<WeaponKind> {
         self.get(hand).and_then(|item| items[item].weapon())
@@ -116,7 +141,7 @@ impl Equipment {
     }
 
     pub fn count(&self, item: ItemKind) -> u32 {
-        self.0
+        self.slots
             .values()
             .filter(|&&equipped| equipped == item)
             .count()
@@ -124,11 +149,11 @@ impl Equipment {
             .expect("equipment slot count fits in u32")
     }
     pub(crate) fn weight(&self, items: &Items) -> u64 {
-        self.0.values().map(|item| items[*item].weight()).sum()
+        self.slots.values().map(|item| items[*item].weight()).sum()
     }
 
     pub fn total_defense(&self, items: &Items) -> u16 {
-        self.0
+        self.slots
             .values()
             .filter_map(|item| items[*item].gear())
             .map(|gear| gear.defense)
@@ -139,6 +164,7 @@ impl Equipment {
         bag: &mut Inventory,
         item: ItemKind,
         strength: u8,
+        marksmanship: u8,
         items: &Items,
     ) -> Result<bool, &'static str> {
         let gear = items[item].gear().ok_or("This item cannot be equipped.")?;
@@ -152,7 +178,7 @@ impl Equipment {
         } else {
             gear.slot
         };
-        self.equip_in(bag, slot, item, strength, items)
+        self.equip_in(bag, slot, item, strength, marksmanship, items)
     }
 
     pub fn equip_in(
@@ -161,12 +187,19 @@ impl Equipment {
         slot: EquipmentSlot,
         item: ItemKind,
         strength: u8,
+        marksmanship: u8,
         items: &Items,
     ) -> Result<bool, &'static str> {
         if !items[item].fits_slot(slot) {
             return Err("This item cannot be equipped in that slot.");
         }
-        if !items[item].meets_strength(strength) {
+        if !items[item].meets_requirements(strength, marksmanship) {
+            if items[item]
+                .ranged_minimum()
+                .is_some_and(|minimum| marksmanship < minimum)
+            {
+                return Err("Marksmanship is too low to equip this item.");
+            }
             return Err("Strength is too low to equip this item.");
         }
         if slot == EquipmentSlot::OffHand && self.off_hand_reserved(items) {
@@ -179,36 +212,46 @@ impl Equipment {
             return Err("This item is no longer in the bag.");
         }
 
-        let mut displaced = BTreeMap::new();
+        // Slots cleared by this equip and the loaded flags they carry home.
+        let mut displaced: Vec<(EquipmentSlot, ItemKind, bool)> = Vec::new();
         if let Some(previous) = self.get(slot) {
-            displaced.insert(previous, 1);
+            displaced.push((slot, previous, self.loaded.contains(&slot)));
         }
         let reserves_off_hand = items[item]
             .weapon()
             .is_some_and(|weapon| weapon.handedness() == Handedness::TwoHanded);
         if reserves_off_hand && let Some(previous) = self.get(EquipmentSlot::OffHand) {
-            *displaced.entry(previous).or_insert(0) += 1;
+            displaced.push((
+                EquipmentSlot::OffHand,
+                previous,
+                self.loaded.contains(&EquipmentSlot::OffHand),
+            ));
         }
-        if displaced
+        let mut displaced_counts: BTreeMap<ItemKind, u32> = BTreeMap::new();
+        for (_, old, _) in &displaced {
+            *displaced_counts.entry(*old).or_insert(0) += 1;
+        }
+        if displaced_counts
             .iter()
             .any(|(&old, &count)| bag.count(old).checked_add(count).is_none())
         {
             return Err("The bag cannot accept the displaced equipment.");
         }
-        assert!(
-            bag.remove(item, 1),
-            "equipment prevalidation must guarantee one owned item is available"
-        );
-        for (old, count) in displaced {
+        let Some(drawn_loaded) = bag.take(item, 1) else {
+            return Err("This item is no longer in the bag.");
+        };
+        for (old_slot, old, was_loaded) in displaced {
+            self.loaded.remove(&old_slot);
             assert!(
-                bag.add(old, count),
+                bag.deposit(old, 1, u32::from(was_loaded)),
                 "equipment prevalidation must guarantee room to return displaced equipment"
             );
         }
         if reserves_off_hand {
-            self.0.remove(&EquipmentSlot::OffHand);
+            self.slots.remove(&EquipmentSlot::OffHand);
         }
-        self.0.insert(slot, item);
+        self.slots.insert(slot, item);
+        self.set_loaded(slot, drawn_loaded > 0);
         Ok(true)
     }
     pub fn unequip(
@@ -219,10 +262,12 @@ impl Equipment {
         let Some(item) = self.get(slot) else {
             return Ok(false);
         };
-        if !bag.add(item, 1) {
+        let loaded = u32::from(self.loaded.remove(&slot));
+        if !bag.deposit(item, 1, loaded) {
+            self.loaded.insert(slot);
             return Err("The bag cannot accept the equipped item.");
         }
-        self.0.remove(&slot);
+        self.slots.remove(&slot);
         Ok(true)
     }
 }
@@ -279,11 +324,15 @@ fn equip(
         return;
     };
     let strength = ranks.rank(AttributeId::Strength);
+    let marksmanship = ranks.rank(AttributeId::Marksmanship);
     let (item, result) = match *request {
-        EquipRequest::Quick(item) => (item, equipment.equip(&mut bag, item, strength, &items)),
+        EquipRequest::Quick(item) => (
+            item,
+            equipment.equip(&mut bag, item, strength, marksmanship, &items),
+        ),
         EquipRequest::InSlot(slot, item) => (
             item,
-            equipment.equip_in(&mut bag, slot, item, strength, &items),
+            equipment.equip_in(&mut bag, slot, item, strength, marksmanship, &items),
         ),
     };
     notice.0 = match result {
@@ -345,32 +394,71 @@ struct EquipmentAttachment {
     owner: Entity,
     slot: EquipmentSlot,
     handedness: Option<Handedness>,
+    profile: Option<WeaponKind>,
     holster: Option<Entity>,
     worn: Option<Entity>,
+}
+
+/// One character-model socket that can display equipped gear. A `profile`
+/// routes one weapon profile to its authored grip; `None` accepts any gear
+/// whose handedness matches. A `holster_bone` reuses the authored node for
+/// the holstered pose instead of spawning a holster prop.
+#[derive(Clone, Copy)]
+pub(crate) struct SocketDef {
+    pub bone: &'static str,
+    pub slot: EquipmentSlot,
+    pub hands: Option<Handedness>,
+    pub profile: Option<WeaponKind>,
+    pub holster_bone: Option<&'static str>,
 }
 
 pub(crate) const SPINE_BONE: &str = "spine";
 pub(crate) const RIGHT_SWORD_GRIP: &str = "sword_grip_right";
 pub(crate) const LEFT_SWORD_GRIP: &str = "sword_grip_left";
 pub(crate) const HOLSTER_ROOT_BONE: &str = "root";
-pub(crate) const EQUIPMENT_SOCKETS: [(&str, EquipmentSlot, Option<Handedness>); 5] = [
-    (SPINE_BONE, EquipmentSlot::Body, None),
-    ("head", EquipmentSlot::Helmet, None),
-    (
-        "spear_grip",
-        EquipmentSlot::MainHand,
-        Some(Handedness::TwoHanded),
-    ),
-    (
-        RIGHT_SWORD_GRIP,
-        EquipmentSlot::MainHand,
-        Some(Handedness::OneHanded),
-    ),
-    (
-        LEFT_SWORD_GRIP,
-        EquipmentSlot::OffHand,
-        Some(Handedness::OneHanded),
-    ),
+pub(crate) const EQUIPMENT_SOCKETS: [SocketDef; 6] = [
+    SocketDef {
+        bone: SPINE_BONE,
+        slot: EquipmentSlot::Body,
+        hands: None,
+        profile: None,
+        holster_bone: None,
+    },
+    SocketDef {
+        bone: "head",
+        slot: EquipmentSlot::Helmet,
+        hands: None,
+        profile: None,
+        holster_bone: None,
+    },
+    SocketDef {
+        bone: "spear_grip",
+        slot: EquipmentSlot::MainHand,
+        hands: Some(Handedness::TwoHanded),
+        profile: Some(WeaponKind::Spear),
+        holster_bone: None,
+    },
+    SocketDef {
+        bone: "musket_grip",
+        slot: EquipmentSlot::MainHand,
+        hands: Some(Handedness::TwoHanded),
+        profile: Some(WeaponKind::Musket),
+        holster_bone: Some("musket_holster"),
+    },
+    SocketDef {
+        bone: RIGHT_SWORD_GRIP,
+        slot: EquipmentSlot::MainHand,
+        hands: Some(Handedness::OneHanded),
+        profile: None,
+        holster_bone: None,
+    },
+    SocketDef {
+        bone: LEFT_SWORD_GRIP,
+        slot: EquipmentSlot::OffHand,
+        hands: Some(Handedness::OneHanded),
+        profile: None,
+        holster_bone: None,
+    },
 ];
 
 pub(crate) fn bind_equipment_attachments(
@@ -387,16 +475,23 @@ pub(crate) fn bind_equipment_attachments(
     let (Some(&spine), Some(&root)) = (bones.get(SPINE_BONE), bones.get(HOLSTER_ROOT_BONE)) else {
         return;
     };
-    for (name, slot, handedness) in EQUIPMENT_SOCKETS {
-        let Some(&bone) = bones.get(name) else {
+    for socket in EQUIPMENT_SOCKETS {
+        let Some(&bone) = bones.get(socket.bone) else {
             continue;
         };
-        let holster =
-            handedness.map(|hands| spawn_holster(&mut commands, slot, hands, spine, root));
+        let holster = socket
+            .holster_bone
+            .and_then(|name| bones.get(name).copied())
+            .or_else(|| {
+                socket
+                    .hands
+                    .map(|hands| spawn_holster(&mut commands, socket.slot, hands, spine, root))
+            });
         commands.entity(bone).insert(EquipmentAttachment {
             owner,
-            slot,
-            handedness,
+            slot: socket.slot,
+            handedness: socket.hands,
+            profile: socket.profile,
             holster,
             worn: None,
         });
@@ -470,6 +565,9 @@ fn sync_worn(
         let slot = attachment.slot;
         let desired = equipment.get(slot).filter(|item| {
             items[*item].weapon().map(WeaponKind::handedness) == attachment.handedness
+                && attachment
+                    .profile
+                    .is_none_or(|profile| items[*item].weapon() == Some(profile))
         });
         let existing = attachment.worn.and_then(|entity| {
             worn.get(entity)
@@ -530,16 +628,16 @@ mod tests {
         assert!(bag.add(ItemKind::Trident, 1));
         let mut gear = Equipment::default();
         assert_eq!(
-            gear.equip(&mut bag, ItemKind::Shortsword, 5, test_items()),
+            gear.equip(&mut bag, ItemKind::Shortsword, 5, 5, test_items()),
             Ok(true)
         );
         assert_eq!(
-            gear.equip(&mut bag, ItemKind::Shortsword, 5, test_items()),
+            gear.equip(&mut bag, ItemKind::Shortsword, 5, 5, test_items()),
             Ok(true)
         );
         for attempt in [
-            gear.equip(&mut bag, ItemKind::Trident, 7, test_items()),
-            gear.equip_in(&mut bag, MainHand, ItemKind::Trident, 7, test_items()),
+            gear.equip(&mut bag, ItemKind::Trident, 7, 5, test_items()),
+            gear.equip_in(&mut bag, MainHand, ItemKind::Trident, 7, 5, test_items()),
         ] {
             assert!(attempt.is_err());
         }
@@ -548,12 +646,74 @@ mod tests {
         assert_eq!(bag.count(ItemKind::Trident), 1);
 
         assert_eq!(
-            gear.equip(&mut bag, ItemKind::Trident, 8, test_items()),
+            gear.equip(&mut bag, ItemKind::Trident, 8, 5, test_items()),
             Ok(true)
         );
         assert_eq!(gear.get(MainHand), Some(ItemKind::Trident));
         assert_eq!(gear.get(OffHand), None);
         assert_eq!(bag.count(ItemKind::Shortsword), 2);
+    }
+
+    #[test]
+    fn marksmanship_gates_the_musket_like_strength_gates_melee() {
+        let mut bag = Inventory::default();
+        let mut gear = Equipment::default();
+        assert!(bag.add(ItemKind::MethaneMusket, 1));
+        assert_eq!(
+            gear.equip(&mut bag, ItemKind::MethaneMusket, 5, 0, test_items()),
+            Err("Marksmanship is too low to equip this item.")
+        );
+        assert_eq!(gear.get(EquipmentSlot::MainHand), None);
+        assert_eq!(bag.count(ItemKind::MethaneMusket), 1);
+        assert_eq!(
+            gear.equip(&mut bag, ItemKind::MethaneMusket, 1, 1, test_items()),
+            Ok(true),
+            "the first musket is effectively ungated"
+        );
+        assert_eq!(
+            gear.get(EquipmentSlot::MainHand),
+            Some(ItemKind::MethaneMusket)
+        );
+        // Strength still gates melee weapons exactly as before.
+        assert!(bag.add(ItemKind::Trident, 1));
+        assert_eq!(
+            gear.equip(&mut bag, ItemKind::Trident, 1, 5, test_items()),
+            Err("Strength is too low to equip this item.")
+        );
+    }
+
+    #[test]
+    fn drawing_from_a_mixed_stack_takes_a_loaded_weapon_first() {
+        let mut bag = Inventory::default();
+        let mut gear = Equipment::default();
+        assert!(bag.deposit(ItemKind::MethaneMusket, 2, 1));
+        gear.equip(&mut bag, ItemKind::MethaneMusket, 5, 5, test_items())
+            .expect("the loaded musket equips");
+        assert!(gear.is_loaded(EquipmentSlot::MainHand));
+        assert_eq!(bag.count(ItemKind::MethaneMusket), 1);
+        assert_eq!(bag.loaded_count(ItemKind::MethaneMusket), 0);
+        gear.unequip(&mut bag, EquipmentSlot::MainHand)
+            .expect("the bag accepts the unequipped musket");
+        assert!(!gear.is_loaded(EquipmentSlot::MainHand));
+        assert_eq!(bag.loaded_count(ItemKind::MethaneMusket), 1);
+        // Re-equipping draws loaded first again, preserving the remainder.
+        assert!(bag.deposit(ItemKind::MethaneMusket, 2, 1));
+        gear.equip(&mut bag, ItemKind::MethaneMusket, 5, 5, test_items())
+            .expect("re-equip draws loaded first");
+        assert!(gear.is_loaded(EquipmentSlot::MainHand));
+        assert_eq!(bag.count(ItemKind::MethaneMusket), 3);
+        assert_eq!(bag.loaded_count(ItemKind::MethaneMusket), 1);
+        // Swapping to another weapon returns the loaded musket to the bag.
+        assert!(bag.add(ItemKind::Shortsword, 1));
+        gear.equip(&mut bag, ItemKind::Shortsword, 5, 5, test_items())
+            .expect("the shortsword displaces the musket");
+        assert_eq!(
+            gear.get(EquipmentSlot::MainHand),
+            Some(ItemKind::Shortsword)
+        );
+        assert!(!gear.is_loaded(EquipmentSlot::MainHand));
+        assert_eq!(bag.count(ItemKind::MethaneMusket), 4);
+        assert_eq!(bag.loaded_count(ItemKind::MethaneMusket), 2);
     }
 
     #[test]
@@ -564,17 +724,17 @@ mod tests {
         assert!(bag.add(ItemKind::ReinforcedArmor, 1));
         assert!(bag.add(ItemKind::FieldHelmet, 1));
         assert_eq!(
-            gear.equip(&mut bag, ItemKind::FieldArmor, 10, test_items()),
+            gear.equip(&mut bag, ItemKind::FieldArmor, 10, 5, test_items()),
             Ok(true)
         );
         assert_eq!(
-            gear.equip(&mut bag, ItemKind::FieldHelmet, 10, test_items()),
+            gear.equip(&mut bag, ItemKind::FieldHelmet, 10, 5, test_items()),
             Ok(true)
         );
         assert_eq!(gear.total_defense(test_items()), 3);
         assert_eq!(bag.count(ItemKind::FieldArmor), 1);
         assert_eq!(
-            gear.equip(&mut bag, ItemKind::ReinforcedArmor, 10, test_items()),
+            gear.equip(&mut bag, ItemKind::ReinforcedArmor, 10, 5, test_items()),
             Ok(true)
         );
         assert_eq!(gear.total_defense(test_items()), 6);
@@ -589,19 +749,19 @@ mod tests {
         let mut bag = Inventory::default();
         let mut gear = Equipment::default();
         assert!(
-            gear.equip(&mut bag, ItemKind::FieldArmor, 10, test_items())
+            gear.equip(&mut bag, ItemKind::FieldArmor, 10, 5, test_items())
                 .is_err()
         );
         bag.add(ItemKind::Battery, 1);
         assert!(
-            gear.equip(&mut bag, ItemKind::Battery, 10, test_items())
+            gear.equip(&mut bag, ItemKind::Battery, 10, 5, test_items())
                 .is_err()
         );
         bag.add(ItemKind::FieldHelmet, 2);
-        gear.equip(&mut bag, ItemKind::FieldHelmet, 10, test_items())
+        gear.equip(&mut bag, ItemKind::FieldHelmet, 10, 5, test_items())
             .expect("the owned field helmet must equip into the empty helmet slot");
         assert_eq!(
-            gear.equip(&mut bag, ItemKind::FieldHelmet, 10, test_items()),
+            gear.equip(&mut bag, ItemKind::FieldHelmet, 10, 5, test_items()),
             Ok(false)
         );
         assert_eq!(bag.count(ItemKind::FieldHelmet), 1);
@@ -616,12 +776,12 @@ mod tests {
         let mut bag = Inventory::default();
         let mut gear = Equipment::default();
         bag.add(ItemKind::FieldArmor, 1);
-        gear.equip(&mut bag, ItemKind::FieldArmor, 10, test_items())
+        gear.equip(&mut bag, ItemKind::FieldArmor, 10, 5, test_items())
             .expect("the owned field armor must equip into the empty body slot");
         bag.add(ItemKind::FieldArmor, u32::MAX);
         bag.add(ItemKind::ReinforcedArmor, 1);
         assert!(
-            gear.equip(&mut bag, ItemKind::ReinforcedArmor, 10, test_items())
+            gear.equip(&mut bag, ItemKind::ReinforcedArmor, 10, 5, test_items())
                 .is_err()
         );
         assert!(gear.unequip(&mut bag, EquipmentSlot::Body).is_err());
@@ -633,7 +793,7 @@ mod tests {
         let mut bag = Inventory::default();
         let mut gear = Equipment::default();
         bag.add(ItemKind::FieldArmor, 2);
-        gear.equip(&mut bag, ItemKind::FieldArmor, 10, test_items())
+        gear.equip(&mut bag, ItemKind::FieldArmor, 10, 5, test_items())
             .expect("one of the two owned armor pieces must equip");
         assert!(
             bag.drop_stack(ItemKind::FieldArmor, 1, Some(Vec3::ZERO))
@@ -662,11 +822,11 @@ mod tests {
         assert!(bag.add(ItemKind::FieldSpear, 1));
         let weight = bag.carried_weight(&equipment, test_items());
         assert_eq!(
-            equipment.equip(&mut bag, ItemKind::Shortsword, 10, test_items()),
+            equipment.equip(&mut bag, ItemKind::Shortsword, 10, 5, test_items()),
             Ok(true)
         );
         assert_eq!(
-            equipment.equip(&mut bag, ItemKind::Shortsword, 10, test_items()),
+            equipment.equip(&mut bag, ItemKind::Shortsword, 10, 5, test_items()),
             Ok(true)
         );
         assert_eq!(equipment.get(MainHand), Some(ItemKind::Shortsword));
@@ -679,12 +839,12 @@ mod tests {
         );
         assert!(
             equipment
-                .equip_in(&mut bag, OffHand, ItemKind::FieldSpear, 10, test_items())
+                .equip_in(&mut bag, OffHand, ItemKind::FieldSpear, 10, 5, test_items())
                 .is_err()
         );
 
         assert_eq!(
-            equipment.equip(&mut bag, ItemKind::FieldSpear, 10, test_items()),
+            equipment.equip(&mut bag, ItemKind::FieldSpear, 10, 5, test_items()),
             Ok(true)
         );
         assert_eq!(equipment.get(MainHand), Some(ItemKind::FieldSpear));
@@ -694,14 +854,14 @@ mod tests {
         assert_eq!(bag.carried_weight(&equipment, test_items()), weight);
         assert!(
             equipment
-                .equip_in(&mut bag, OffHand, ItemKind::Shortsword, 10, test_items())
+                .equip_in(&mut bag, OffHand, ItemKind::Shortsword, 10, 5, test_items())
                 .is_err()
         );
         assert!(equipment.valid_slots(test_items()));
 
         assert_eq!(equipment.unequip(&mut bag, MainHand), Ok(true));
         assert_eq!(
-            equipment.equip_in(&mut bag, OffHand, ItemKind::Shortsword, 10, test_items()),
+            equipment.equip_in(&mut bag, OffHand, ItemKind::Shortsword, 10, 5, test_items()),
             Ok(true)
         );
         assert_eq!(equipment.get(MainHand), None);
@@ -714,11 +874,11 @@ mod tests {
         let mut equipment = Equipment::default();
         assert!(bag.add(ItemKind::Shortsword, 2));
         assert_eq!(
-            equipment.equip(&mut bag, ItemKind::Shortsword, 10, test_items()),
+            equipment.equip(&mut bag, ItemKind::Shortsword, 10, 5, test_items()),
             Ok(true)
         );
         assert_eq!(
-            equipment.equip(&mut bag, ItemKind::Shortsword, 10, test_items()),
+            equipment.equip(&mut bag, ItemKind::Shortsword, 10, 5, test_items()),
             Ok(true)
         );
         assert!(bag.add(ItemKind::Shortsword, u32::MAX - 1));
@@ -727,7 +887,7 @@ mod tests {
         let before = equipment.clone();
         assert!(
             equipment
-                .equip(&mut bag, ItemKind::Trident, 10, test_items())
+                .equip(&mut bag, ItemKind::Trident, 10, 5, test_items())
                 .is_err()
         );
         assert_eq!(equipment, before);

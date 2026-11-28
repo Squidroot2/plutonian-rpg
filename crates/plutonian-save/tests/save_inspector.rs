@@ -8,7 +8,7 @@ use std::{
     time::{Duration, UNIX_EPOCH},
 };
 
-const SAVE: &[u8] = include_bytes!("../../../tests/fixtures/inspector-v16.save");
+const SAVE: &[u8] = include_bytes!("../../../tests/fixtures/inspector-v17.save");
 
 struct TestDirectory(PathBuf);
 impl TestDirectory {
@@ -117,7 +117,7 @@ fn real_game_save_reports_text_and_json_without_changing_any_files() {
     assert!(json.status.success());
     let report = String::from_utf8(text.stdout).expect("text is UTF-8");
     let data: serde_json::Value = serde_json::from_slice(&json.stdout).expect("JSON report");
-    assert_eq!(data["format_version"], 16);
+    assert_eq!(data["format_version"], 17);
     assert_eq!(data["player_name"], "Smoke");
     assert!(report.contains("Smoke") && report.contains("last_light") && report.contains("health"));
     assert!(data["journal"]["progress"].get("last_light").is_some());
@@ -247,9 +247,9 @@ fn malformed_and_invalid_fixtures_create_no_output() {
     let mut wrong_version = fixture.clone();
     wrong_version["format_version"] = json!(0);
     let mut unknown_item = fixture.clone();
-    unknown_item["inventory"]["unknown_item"] = json!(1);
+    unknown_item["inventory"]["stacks"]["unknown_item"] = json!(1);
     let mut invalid_stack = fixture.clone();
-    invalid_stack["inventory"]["battery"] = json!(0);
+    invalid_stack["inventory"]["stacks"]["battery"] = json!(0);
     let mut unknown_encounter = fixture.clone();
     unknown_encounter["encounters"]["unknown_encounter"] =
         fixture["encounters"]["relay_roach"].clone();
@@ -316,6 +316,6 @@ fn schema_subcommand_describes_the_inspection_document() {
 
     let fixture: serde_json::Value =
         serde_json::from_str(GOLDEN_JSON).expect("golden fixture is JSON");
-    assert_eq!(fixture["format_version"], 16);
+    assert_eq!(fixture["format_version"], 17);
     assert!(fixture["format_version"].is_i64());
 }
