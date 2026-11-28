@@ -160,6 +160,17 @@ is parameterized by a weapon's profile.
   and its Uumma cost is paid —
   cost on completion, as a reload
   pays its pouch on completion.
+- Cast time is divided by
+  the Agility weapon-speed
+  derivation (see `attributes.md`) —
+  the same derived value that scales
+  weapon swings and reloads.
+  Uumma recovery is not affected.
+  The division is deliberate:
+  the pool governs sustained casting,
+  so Agility buys burst speed
+  and a shorter cast exposure,
+  never sustained output.
 - Dodging cancels the cast
   with nothing spent.
   Taking damage does not interrupt.

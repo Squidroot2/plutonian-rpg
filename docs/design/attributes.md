@@ -95,6 +95,7 @@ so their real-time durations both shrink by the same multiplier.
 This derivation applies to any actor with attribute ranks;
 actors without them use normal speed.
 Ranged weapons will share the same multiplier.
+  Casting a Power divides its cast time by the same multiplier (see `powers.md`); Uumma recovery is unaffected.
 
 Use `base cost × ln(105 / (rank + 5)) / ln(10.5)`, with base costs of **20
 stamina for a jump** and **25 for a dodge**.
