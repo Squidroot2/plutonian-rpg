@@ -40,43 +40,17 @@ Run `cargo test --locked` after every change.
 Use rustfmt, four-space indentation, `snake_case` functions and modules, and `PascalCase` types.
   Follow existing Python formatting, name assets descriptively, and keep `Cargo.lock` tracked.
 
-- Keep the crate's Clippy denies in force. `clippy::too_many_lines` uses the 150-line threshold in `clippy.toml`, including for desktop smoke drivers.
+- The crate's Clippy denies live in `[workspace.lints.clippy]` in the root `Cargo.toml`, with thresholds and banned methods in `clippy.toml`; every member crate inherits them.
+  The ones that shape how code is written: no `as` casts and no `.az`/`.cast` (use `checked_as` with an `expect` justification, or a total variant), no `unwrap`, no function over 150 lines, and the `perf` group denied.
+  Write to the denies from the start — meeting them at the clippy run means rewriting finished code.
   Split long functions at a responsibility boundary.
   Give smoke assertions and state transitions a named helper for the phase they exercise.
-- Look for an existing helper, component, bundle, or system before adding a second implementation.
-  Share behavior where the rules and lifecycle match, such as scene readiness, terrain probes, and modal layout.
-  Keep feature-specific decisions with the feature that owns them.
-- Name gameplay tuning values and thresholds with constants or existing configuration fields.
-  Include units in names when they clarify a value, such as seconds, meters, or animation frames.
-  Keep related tuning values together.
-- Use `///` comments where callers need to understand a contract, invariant, or lifecycle.
-  Explain why ordering, thresholds, or relationships matter when the code alone does not make that clear.
-  Handle expected failures explicitly and use `expect` to describe a violated invariant.
 - Preserve gameplay behavior and tuning values during refactors, and preserve
   save-format behavior for the current save version only.
   Do not add save migrations or legacy save decoders without an explicit request.
   Preserve frame and schedule ordering when extracting systems or helpers.
-- Avoid Magic numbers. Numeric literals should have well-named constants with units, if applicable. 
-  There are reasonable exceptions to this like -1, 0, 1, an 2 for halving. Do not restate the value
-  (e.g. `const THOUSAND: u64 = 1000;`) for the sake of following this rule
-
-## ECS Design
-
-- Put state on the entity that owns it, including per-actor attack, movement, and playback state.
-  Use resources for session-wide state and shared configuration.
-  Query capabilities such as `Health` or `HitReaction` and keep species-specific tuning in enemy definitions.
-- Give each system a focused responsibility and query only the data it needs.
-  Split work into systems when the stages have clear data dependencies.
-  Use a helper for steps that need to run together or share a single query pass.
-- Emit `Hit` from attack systems.
-  Shared systems resolve damage, emit `ConfirmedHit`, and mark zero-health entities `Dead`.
-  Opt in to death animation, collider removal, and corpse expiry through components.
-- Separate AI decisions, `FixedUpdate` movement, and presentation.
-  Schedule frame attacks in `CombatSystems::Detect` and reaction systems after `CombatSystems::Resolve`.
-  Gate gameplay by state and make dependencies between systems explicit in the schedule.
-- Bind animation players and equipment sockets when the scene instance becomes ready.
-  Resolve playback through the owning entity.
-  Use change detection to synchronize equipment and UI, and skip component writes when the value is already current.
+- How code is written here — shared-state writes, ECS design, testable mechanics, tuning values, reuse, and comments — lives in `docs/contributing/coding-standards.md`.
+  Read it before writing code.
 
 ## Documentation
 

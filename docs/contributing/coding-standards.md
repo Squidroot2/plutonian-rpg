@@ -1,0 +1,182 @@
+# Coding Standards
+
+How code is written here.
+`AGENTS.md` holds the hard gates;
+this document holds the principles
+behind the patterns, with the
+reasoning needed to apply them
+to cases the text does not name.
+A principle graduates to a lint
+or a test when it becomes
+mechanically checkable.
+
+## Write to the lint denies from the start
+
+**The lint set is canonical in
+`[workspace.lints.clippy]`
+(root `Cargo.toml`) and
+`clippy.toml`.
+Read it before writing code
+and write code that passes
+on the first clippy run.
+This summary loses to the
+config on any disagreement.**
+
+The denies that shape code:
+no `as` casts and no
+`.az`/`.cast` — checked casts
+with an `expect` justification,
+or total variants such as
+`saturating_as`;
+no `unwrap` — `expect` names
+the violated invariant;
+no function over 150 lines;
+the `perf` group denied.
+Meeting the lints only at
+verification means rewriting
+finished code to satisfy them;
+knowing the set up front
+is cheaper than the churn.
+
+## Shared state has one writer
+
+**Systems read shared state
+(`Equipment`, `Inventory`);
+they never write it.
+Express a change as a named
+event; an observer applies it.**
+
+Bevy panics (B0001) when a
+system's queries overlap
+a component with a mutable
+access, and writes from several
+systems order badly besides.
+Observers run at trigger time
+with fresh query access,
+and every mutation point
+stays enumerable.
+In code: `DischargeChamber`
+and `FinishReload` observers
+in `src/ranged.rs`, mirroring
+the equipment observers.
+
+## Testable mechanics are pure functions
+
+**Factor a mechanic tests
+must pin — spread, cost
+curves, fractions — as
+a deterministic pure function
+of its inputs.
+Randomness lives at the
+call site, never inside it.**
+
+Tests through seeded randomness
+flaked once spread gained
+real inputs.
+`spread_direction` takes its
+samples explicitly, so a test
+asserts an exact deviation
+with no seed to manage.
+
+## State lives on its owner
+
+**Put state on the entity
+that owns it, including
+per-actor attack, movement,
+and playback state.
+Resources hold session-wide
+state and shared configuration.**
+
+Query capabilities such as
+`Health` or `HitReaction`;
+keep species-specific tuning
+in enemy definitions,
+not in systems.
+
+## Systems are focused; dependencies are explicit
+
+**Give each system one
+responsibility and only
+the data it needs.
+Split at clear data
+dependencies; use a helper
+when steps must run together
+or share one query pass.**
+
+Damage flows one way:
+attack systems emit `Hit`,
+shared systems resolve damage
+and emit `ConfirmedHit`,
+and zero-health entities
+are marked `Dead`.
+Death animation, collider
+removal, and corpse expiry
+are opt-in through components.
+Separate AI decisions,
+`FixedUpdate` movement,
+and presentation;
+schedule frame attacks
+in `CombatSystems::Detect`
+and reactions after
+`CombatSystems::Resolve`,
+with dependencies explicit
+in the schedule.
+
+## Bind at readiness; sync by change detection
+
+**Bind animation players
+and equipment sockets when
+the scene instance becomes
+ready, and resolve playback
+through the owning entity.
+Synchronize equipment and UI
+by change detection,
+and skip a component write
+when the value is already
+current.**
+
+## Reuse before adding
+
+**Look for an existing helper,
+component, bundle, or system
+before adding a second
+implementation.**
+
+Share behaviour where the rules
+and lifecycle match, such as
+scene readiness, terrain probes,
+and modal layout.
+Keep feature-specific decisions
+with the feature that owns them.
+
+## Tuning values are named data
+
+**Name tuning values and
+thresholds as constants or
+configuration/catalog fields,
+with units in the name when
+they clarify (seconds, meters,
+animation frames).
+Keep related values together.**
+
+Avoid magic numbers beyond
+trivial exceptions (-1, 0, 1,
+and 2 for halving),
+and do not restate a value
+as a constant
+(`const THOUSAND: u64 = 1000;`)
+to satisfy the rule.
+
+## Comments carry contracts
+
+**Use `///` comments where
+callers need a contract,
+invariant, or lifecycle —
+and why an ordering or
+threshold matters when the
+code alone does not show it.**
+
+Handle expected failures
+explicitly, and use `expect`
+to describe the violated
+invariant.
