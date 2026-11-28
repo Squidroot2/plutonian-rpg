@@ -4,6 +4,7 @@ use crate::{
     GameState,
     controls::{Control, Keybinds},
     save::{RunSave, SaveSlot},
+    ui::menu_ui,
     ui::settings::SettingsMenu,
 };
 use bevy::{
@@ -490,9 +491,9 @@ fn style_buttons(
             (_, false) => Color::srgba(0.07, 0.12, 0.19, 0.9),
         };
         let outline = if *action == selection.0 || pointer_over {
-            Color::srgb(0.86, 0.94, 1.0)
+            menu_ui::MENU_SELECTED_BORDER
         } else {
-            Color::srgba(0.50, 0.65, 0.78, 0.48)
+            menu_ui::MENU_IDLE_BORDER
         };
         background.set_if_neq(BackgroundColor(fill));
         border.set_if_neq(BorderColor::all(outline));

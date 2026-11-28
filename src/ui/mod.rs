@@ -100,8 +100,6 @@ struct PauseSelection(Action);
 #[derive(Resource, Default)]
 struct PauseHover(Option<Action>);
 
-const PAUSE_BUTTON_OUTLINE: Color = Color::srgb(0.86, 0.94, 1.0);
-const PAUSE_BUTTON_IDLE_OUTLINE: Color = Color::srgba(0.50, 0.65, 0.78, 0.48);
 impl Plugin for GameUiPlugin {
     fn build(&self, app: &mut App) {
         // Font constraint: neither shipped font — Exo 2 (the default font
@@ -274,7 +272,7 @@ fn setup(mut commands: Commands) {
                             border: UiRect::all(px(1)),
                             ..default()
                         },
-                        BorderColor::all(PAUSE_BUTTON_IDLE_OUTLINE),
+                        BorderColor::all(menu_ui::MENU_IDLE_BORDER),
                         BackgroundColor(Color::srgb(0.05, 0.13, 0.17)),
                     ))
                     .observe(buttons)
@@ -533,9 +531,9 @@ fn style_pause_buttons(
 ) {
     for (action, mut border) in &mut buttons {
         border.set_if_neq(BorderColor::all(if *action == selection.0 {
-            PAUSE_BUTTON_OUTLINE
+            menu_ui::MENU_SELECTED_BORDER
         } else {
-            PAUSE_BUTTON_IDLE_OUTLINE
+            menu_ui::MENU_IDLE_BORDER
         }));
     }
 }
@@ -996,13 +994,13 @@ mod tests {
             *app.world()
                 .get::<BorderColor>(load)
                 .expect("load button keeps its border"),
-            BorderColor::all(PAUSE_BUTTON_OUTLINE)
+            BorderColor::all(menu_ui::MENU_SELECTED_BORDER)
         );
         assert_eq!(
             *app.world()
                 .get::<BorderColor>(resume)
                 .expect("resume button keeps its border"),
-            BorderColor::all(PAUSE_BUTTON_IDLE_OUTLINE)
+            BorderColor::all(menu_ui::MENU_IDLE_BORDER)
         );
 
         press_pause_key(&mut app, KeyCode::KeyS);
@@ -1013,13 +1011,13 @@ mod tests {
             *app.world()
                 .get::<BorderColor>(load)
                 .expect("load button keeps its border"),
-            BorderColor::all(PAUSE_BUTTON_IDLE_OUTLINE)
+            BorderColor::all(menu_ui::MENU_IDLE_BORDER)
         );
         assert_eq!(
             *app.world()
                 .get::<BorderColor>(settings)
                 .expect("settings button keeps its border"),
-            BorderColor::all(PAUSE_BUTTON_OUTLINE)
+            BorderColor::all(menu_ui::MENU_SELECTED_BORDER)
         );
     }
 
