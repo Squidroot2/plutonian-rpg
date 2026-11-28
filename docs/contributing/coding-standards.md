@@ -10,6 +10,34 @@ A principle graduates to a lint
 or a test when it becomes
 mechanically checkable.
 
+## Write to the lint denies from the start
+
+**The lint set is canonical in
+`[workspace.lints.clippy]`
+(root `Cargo.toml`) and
+`clippy.toml`.
+Read it before writing code
+and write code that passes
+on the first clippy run.
+This summary loses to the
+config on any disagreement.**
+
+The denies that shape code:
+no `as` casts and no
+`.az`/`.cast` — checked casts
+with an `expect` justification,
+or total variants such as
+`saturating_as`;
+no `unwrap` — `expect` names
+the violated invariant;
+no function over 150 lines;
+the `perf` group denied.
+Meeting the lints only at
+verification means rewriting
+finished code to satisfy them;
+knowing the set up front
+is cheaper than the churn.
+
 ## Shared state has one writer
 
 **Systems read shared state
