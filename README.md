@@ -1,5 +1,7 @@
 # The Plutonian
 
+![The Plutonian title screen](docs/images/title.png)
+
 A third-person exploration RPG set on a fictional Pluto.
 You wake in a tent in Nivalis, a small settlement whose crossing beacon has gone dark.
 Speak to Nemi, follow the blue waystones to the cavern, and bring its power core home.

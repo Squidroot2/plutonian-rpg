@@ -1,0 +1,566 @@
+use crate::{
+    CombatAudio, GameState, add_desktop_rendering, add_game_plugins,
+    camera::{FollowCamera, Orbit},
+    cave::{CHAMBER_FLOOR_Y, surface_location},
+    dialogue::Dialogue,
+    interaction::{InteractionTarget, Nearby},
+    loading::LoadStatus,
+    player::{Dodge, PLAYER_GROUND_OFFSET, Player},
+    save::SavePlugin,
+    smoke::inventory::click,
+    terrain::walkable_height,
+    ui::{
+        menu_ui::{MenuTab, PlayerMenu},
+        title::{TitleBackdrop, TitleInput},
+    },
+    world::{SmokeRun, WorldLayout},
+};
+use avian3d::prelude::{SpatialQuery, SpatialQueryFilter};
+use bevy::{
+    app::AppExit,
+    asset::io::AssetSourceBuilder,
+    ecs::system::SystemParam,
+    input::{
+        ButtonState, InputSystems,
+        keyboard::{Key, KeyboardInput},
+    },
+    prelude::*,
+    render::{
+        RenderPlugin,
+        view::screenshot::{Screenshot, ScreenshotCaptured},
+    },
+    time::TimeUpdateStrategy,
+    window::{WindowMode, WindowResizeConstraints},
+};
+use std::{
+    ffi::OsString,
+    fmt::Display,
+    fs,
+    path::{Path, PathBuf},
+    time::{Duration, Instant},
+};
+
+const USAGE: &str = "Usage: plutonian-shots --out <dir>";
+const SHOT_WIDTH: u32 = 1280;
+const SHOT_HEIGHT: u32 = 800;
+const FRAME_STEP: Duration = Duration::from_millis(20);
+const TITLE_SETTLE_DELAY: Duration = Duration::from_millis(250);
+const SETTLE_FRAMES: u8 = 4;
+const WALL_TIMEOUT: Duration = Duration::from_mins(5);
+
+const PLAYER_NAME: &str = "Plutonian";
+const TENT_BED_POS: Vec3 = Vec3::new(9.45, -0.12, -4.40);
+const COURTYARD_SPOT: Vec3 = Vec3::new(3.8, 4.0, -4.5);
+const COURTYARD_LOOK_TARGET: Vec3 = Vec3::new(0.0, 2.5, 5.0);
+const NEMI_APPROACH_SPOT: Vec3 = Vec3::new(4.3, 4.0, -1.0);
+const CAVERN_CHAMBER_SPOT: Vec3 = Vec3::new(6.4, CHAMBER_FLOOR_Y + 3.0, 130.0);
+const CAVERN_LOOK_TARGET: Vec3 = Vec3::new(4.6, CHAMBER_FLOOR_Y + 1.5, 124.4);
+
+#[derive(Resource)]
+struct OutputDir(PathBuf);
+
+#[derive(Resource, Default, Debug, Clone, Copy, PartialEq, Eq)]
+enum ShotStep {
+    #[default]
+    TitleReady,
+    WaitTitleCapture(Entity),
+    OpenNameEntry,
+    SubmitName,
+    WaitPlaying,
+    SettleTent(u8),
+    WaitTentCapture(Entity),
+    SettleCourtyard(u8),
+    WaitCourtyardCapture(Entity),
+    ApproachNemi(u8),
+    WaitNemiDialogue,
+    SettleNemiDialogue(u8),
+    WaitNemiDialogueCapture(Entity),
+    CloseNemiDialogue,
+    OpenPlayerMenu,
+    SettleCharacterMenu(u8),
+    WaitCharacterMenuCapture(Entity),
+    CloseCharacterMenu,
+    SettleCavern(u8),
+    WaitCavernCapture(Entity),
+}
+
+/// Capture scripted desktop screenshots for documentation and README assets.
+pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> {
+    let Some(out_dir) = parse_args(args)? else {
+        println!("{USAGE}");
+        return Ok(AppExit::Success);
+    };
+    fs::create_dir_all(&out_dir)
+        .map_err(|error| format!("Could not create {}: {error}", out_dir.display()))?;
+    println!("Resolution: {SHOT_WIDTH}x{SHOT_HEIGHT}");
+
+    let mut app = App::new();
+    app.register_asset_source("data", AssetSourceBuilder::platform_default("data", None));
+    add_desktop_rendering(
+        &mut app,
+        Window {
+            title: "The Plutonian — Shots".into(),
+            resolution: (SHOT_WIDTH, SHOT_HEIGHT).into(),
+            mode: WindowMode::Windowed,
+            resizable: false,
+            resize_constraints: WindowResizeConstraints {
+                min_width: 1280.0,
+                min_height: 800.0,
+                max_width: 1280.0,
+                max_height: 800.0,
+            },
+            ..default()
+        },
+        RenderPlugin {
+            synchronous_pipeline_compilation: true,
+            ..default()
+        },
+    );
+    app.insert_state(GameState::Boot);
+    add_game_plugins(
+        &mut app,
+        SavePlugin {
+            smoke: true,
+            directory: None,
+        },
+        None,
+        CombatAudio::Enabled,
+    );
+    app.insert_resource(OutputDir(out_dir))
+        .insert_resource(SmokeRun(Instant::now()))
+        .insert_resource(TimeUpdateStrategy::ManualDuration(FRAME_STEP))
+        .init_resource::<ShotStep>()
+        .add_systems(Update, watchdog)
+        .add_systems(
+            PreUpdate,
+            drive_title
+                .after(InputSystems)
+                .before(TitleInput)
+                .run_if(in_state(GameState::Title)),
+        )
+        .add_systems(
+            PreUpdate,
+            drive_world
+                .after(InputSystems)
+                .before(crate::player::input)
+                .before(crate::ui::pause)
+                .run_if(in_state(GameState::Playing)),
+        );
+
+    Ok(app.run())
+}
+
+fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Option<PathBuf>, String> {
+    let mut out_dir: Option<PathBuf> = None;
+    let mut args = args.into_iter();
+    while let Some(arg) = args.next() {
+        if arg == "--help" || arg == "-h" {
+            return Ok(None);
+        } else if arg == "--out" {
+            let value = args
+                .next()
+                .filter(|value| !value.is_empty() && !value.to_string_lossy().starts_with("--"))
+                .ok_or("--out requires a non-empty directory path")?;
+            out_dir = Some(PathBuf::from(value));
+        } else {
+            return Err(format!(
+                "Unknown argument: {}\n{USAGE}",
+                arg.to_string_lossy()
+            ));
+        }
+    }
+    out_dir
+        .map(Some)
+        .ok_or_else(|| format!("--out is required\n{USAGE}"))
+}
+
+fn capture_to(commands: &mut Commands, out_dir: &Path, filename: &str) -> Entity {
+    let path = out_dir.join(filename);
+    commands
+        .spawn(Screenshot::primary_window())
+        .observe(
+            move |capture: On<ScreenshotCaptured>, mut exit: MessageWriter<AppExit>| {
+                let result = capture
+                    .image
+                    .clone()
+                    .try_into_dynamic()
+                    .map_err(|error| error.to_string())
+                    .and_then(|image| {
+                        image
+                            .into_rgb8()
+                            .save(&path)
+                            .map_err(|error| error.to_string())
+                    });
+                match result {
+                    Ok(()) => println!("{}", path.display()),
+                    Err(error) => fail(
+                        &mut exit,
+                        format_args!("Could not save {}: {error}", path.display()),
+                    ),
+                }
+            },
+        )
+        .id()
+}
+
+fn drive_title(
+    backdrop: Query<&ImageNode, With<TitleBackdrop>>,
+    captures: Query<(), With<Screenshot>>,
+    assets: Res<Assets<Image>>,
+    time: Res<Time>,
+    out_dir: Res<OutputDir>,
+    mut step: ResMut<ShotStep>,
+    mut ready_at: Local<Option<Duration>>,
+    mut name_ready_at: Local<Option<Duration>>,
+    mut keys: ResMut<ButtonInput<KeyCode>>,
+    mut commands: Commands,
+    windows: Query<Entity, With<Window>>,
+    mut keyboard: MessageWriter<KeyboardInput>,
+) {
+    match *step {
+        ShotStep::TitleReady => {
+            if backdrop
+                .single()
+                .is_ok_and(|node| assets.contains(&node.image))
+            {
+                let start = *ready_at.get_or_insert(time.elapsed());
+                if time.elapsed() - start >= TITLE_SETTLE_DELAY {
+                    let entity = capture_to(&mut commands, &out_dir.0, "title.png");
+                    *step = ShotStep::WaitTitleCapture(entity);
+                }
+            }
+        }
+        ShotStep::WaitTitleCapture(entity) => {
+            if captures.get(entity).is_err() {
+                keys.press(KeyCode::Enter);
+                *step = ShotStep::OpenNameEntry;
+            }
+        }
+        ShotStep::OpenNameEntry => {
+            keys.release(KeyCode::Enter);
+            let start = *name_ready_at.get_or_insert(time.elapsed());
+            if time.elapsed() - start >= TITLE_SETTLE_DELAY
+                && let Ok(window) = windows.single()
+            {
+                for state in [ButtonState::Pressed, ButtonState::Released] {
+                    keyboard.write(KeyboardInput {
+                        key_code: KeyCode::KeyP,
+                        logical_key: Key::Character(PLAYER_NAME.into()),
+                        state,
+                        text: (state == ButtonState::Pressed).then(|| PLAYER_NAME.into()),
+                        repeat: false,
+                        window,
+                    });
+                }
+                *step = ShotStep::SubmitName;
+            }
+        }
+        ShotStep::SubmitName => {
+            if let Ok(window) = windows.single() {
+                for state in [ButtonState::Pressed, ButtonState::Released] {
+                    keyboard.write(KeyboardInput {
+                        key_code: KeyCode::Enter,
+                        logical_key: Key::Enter,
+                        state,
+                        text: None,
+                        repeat: false,
+                        window,
+                    });
+                }
+                *step = ShotStep::WaitPlaying;
+            }
+        }
+        _ => {}
+    }
+}
+
+#[derive(SystemParam)]
+struct WorldDrive<'w, 's> {
+    out_dir: Res<'w, OutputDir>,
+    step: ResMut<'w, ShotStep>,
+    orbit: ResMut<'w, Orbit>,
+    keys: ResMut<'w, ButtonInput<KeyCode>>,
+    dialogue: Res<'w, Dialogue>,
+    nearby: Res<'w, Nearby>,
+    menu: Res<'w, PlayerMenu>,
+    spatial: SpatialQuery<'w, 's>,
+    tabs: Query<'w, 's, (Entity, &'static MenuTab)>,
+    windows: Query<'w, 's, Entity, With<Window>>,
+    cameras: Query<'w, 's, Entity, With<FollowCamera>>,
+    captures: Query<'w, 's, (), With<Screenshot>>,
+    player: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static mut Transform,
+            &'static mut Player,
+            &'static mut Dodge,
+        ),
+    >,
+    commands: Commands<'w, 's>,
+    exit: MessageWriter<'w, AppExit>,
+}
+
+fn drive_world(mut drive: WorldDrive) {
+    let Ok((player_entity, mut transform, mut player, mut dodge)) = drive.player.single_mut()
+    else {
+        return;
+    };
+    let filter = SpatialQueryFilter::from_excluded_entities([player_entity]);
+    match *drive.step {
+        ShotStep::WaitPlaying => {
+            let delta = TENT_BED_POS - transform.translation;
+            drive.orbit.yaw = (-delta.x).atan2(-delta.z) + 0.35;
+            drive.orbit.pitch = 0.28;
+            drive.orbit.distance = 3.2;
+            *drive.step = ShotStep::SettleTent(SETTLE_FRAMES);
+        }
+        ShotStep::SettleTent(remaining) => {
+            settle_or_capture(
+                &mut drive,
+                remaining,
+                "tent-bed.png",
+                ShotStep::SettleTent,
+                ShotStep::WaitTentCapture,
+            );
+        }
+        ShotStep::WaitTentCapture(entity) if drive.captures.get(entity).is_err() => {
+            place_player(
+                &drive.spatial,
+                &filter,
+                &mut player,
+                &mut dodge,
+                &mut transform,
+                &mut drive.orbit,
+                COURTYARD_SPOT,
+                COURTYARD_LOOK_TARGET,
+                0.14,
+                5.5,
+            );
+            *drive.step = ShotStep::SettleCourtyard(SETTLE_FRAMES);
+        }
+        ShotStep::SettleCourtyard(remaining) => {
+            settle_or_capture(
+                &mut drive,
+                remaining,
+                "nivalis-courtyard.png",
+                ShotStep::SettleCourtyard,
+                ShotStep::WaitCourtyardCapture,
+            );
+        }
+        ShotStep::WaitCourtyardCapture(entity) if drive.captures.get(entity).is_err() => {
+            let nemi = WorldLayout::Outpost.keeper();
+            place_player(
+                &drive.spatial,
+                &filter,
+                &mut player,
+                &mut dodge,
+                &mut transform,
+                &mut drive.orbit,
+                NEMI_APPROACH_SPOT,
+                nemi,
+                0.18,
+                3.8,
+            );
+            drive.orbit.yaw += 0.30;
+            *drive.step = ShotStep::ApproachNemi(SETTLE_FRAMES);
+        }
+        ShotStep::CloseCharacterMenu => {
+            drive.keys.release(KeyCode::Tab);
+            if !drive.menu.is_open() {
+                place_player(
+                    &drive.spatial,
+                    &filter,
+                    &mut player,
+                    &mut dodge,
+                    &mut transform,
+                    &mut drive.orbit,
+                    CAVERN_CHAMBER_SPOT,
+                    CAVERN_LOOK_TARGET,
+                    0.22,
+                    5.0,
+                );
+                assert_eq!(
+                    surface_location(transform.translation),
+                    Some("HUSHCAP CAVERNS")
+                );
+                *drive.step = ShotStep::SettleCavern(SETTLE_FRAMES);
+            }
+        }
+        ShotStep::SettleCavern(remaining) => {
+            settle_or_capture(
+                &mut drive,
+                remaining,
+                "hushcap-caverns.png",
+                ShotStep::SettleCavern,
+                ShotStep::WaitCavernCapture,
+            );
+        }
+        ShotStep::WaitCavernCapture(entity) if drive.captures.get(entity).is_err() => {
+            drive.exit.write(AppExit::Success);
+        }
+        _ => drive_ui_steps(&mut drive),
+    }
+}
+
+fn settle_or_capture(
+    drive: &mut WorldDrive,
+    remaining: u8,
+    filename: &str,
+    next_settle: fn(u8) -> ShotStep,
+    next_wait: fn(Entity) -> ShotStep,
+) {
+    if remaining > 0 {
+        *drive.step = next_settle(remaining - 1);
+    } else {
+        let entity = capture_to(&mut drive.commands, &drive.out_dir.0, filename);
+        *drive.step = next_wait(entity);
+    }
+}
+
+fn drive_ui_steps(drive: &mut WorldDrive) {
+    match *drive.step {
+        ShotStep::ApproachNemi(remaining) => {
+            if remaining > 0 {
+                *drive.step = ShotStep::ApproachNemi(remaining - 1);
+            } else if matches!(drive.nearby.0, Some((_, InteractionTarget::Talk))) {
+                drive.keys.press(KeyCode::KeyE);
+                *drive.step = ShotStep::WaitNemiDialogue;
+            }
+        }
+        ShotStep::WaitNemiDialogue => {
+            drive.keys.release(KeyCode::KeyE);
+            if drive.dialogue.is_open() {
+                *drive.step = ShotStep::SettleNemiDialogue(SETTLE_FRAMES);
+            }
+        }
+        ShotStep::SettleNemiDialogue(remaining) => {
+            if drive.dialogue.is_open() {
+                settle_or_capture(
+                    drive,
+                    remaining,
+                    "nemi-dialogue.png",
+                    ShotStep::SettleNemiDialogue,
+                    ShotStep::WaitNemiDialogueCapture,
+                );
+            }
+        }
+        ShotStep::WaitNemiDialogueCapture(entity) if drive.captures.get(entity).is_err() => {
+            drive.keys.press(KeyCode::Escape);
+            *drive.step = ShotStep::CloseNemiDialogue;
+        }
+        ShotStep::CloseNemiDialogue => {
+            drive.keys.release(KeyCode::Escape);
+            if !drive.dialogue.is_open() {
+                drive.keys.press(KeyCode::Tab);
+                *drive.step = ShotStep::OpenPlayerMenu;
+            }
+        }
+        ShotStep::OpenPlayerMenu => {
+            drive.keys.release(KeyCode::Tab);
+            if drive.menu.is_open()
+                && let (Ok(window), Ok(camera)) = (drive.windows.single(), drive.cameras.single())
+            {
+                click(
+                    &mut drive.commands,
+                    MenuTab::Character,
+                    &drive.tabs,
+                    window,
+                    camera,
+                );
+                *drive.step = ShotStep::SettleCharacterMenu(SETTLE_FRAMES);
+            }
+        }
+        ShotStep::SettleCharacterMenu(remaining) => {
+            if drive.menu.is_on(MenuTab::Character) {
+                settle_or_capture(
+                    drive,
+                    remaining,
+                    "character-menu.png",
+                    ShotStep::SettleCharacterMenu,
+                    ShotStep::WaitCharacterMenuCapture,
+                );
+            }
+        }
+        ShotStep::WaitCharacterMenuCapture(entity) if drive.captures.get(entity).is_err() => {
+            drive.keys.press(KeyCode::Tab);
+            *drive.step = ShotStep::CloseCharacterMenu;
+        }
+        _ => {}
+    }
+}
+
+fn place_player(
+    spatial: &SpatialQuery,
+    filter: &SpatialQueryFilter,
+    player: &mut Player,
+    dodge: &mut Dodge,
+    transform: &mut Transform,
+    orbit: &mut Orbit,
+    probe: Vec3,
+    look_target: Vec3,
+    pitch: f32,
+    distance: f32,
+) {
+    let ground = walkable_height(spatial, filter, probe, 12.0, 0.0)
+        .unwrap_or_else(|| panic!("missing walkable ground below {probe}"));
+    let pos = Vec3::new(probe.x, ground + PLAYER_GROUND_OFFSET, probe.z);
+    player.respawn(dodge, transform, pos);
+    let delta = look_target - pos;
+    let yaw = (-delta.x).atan2(-delta.z);
+    transform.rotation = Quat::from_rotation_y(yaw);
+    orbit.yaw = yaw;
+    orbit.pitch = pitch;
+    orbit.distance = distance;
+}
+
+fn watchdog(
+    run: Res<SmokeRun>,
+    state: Res<State<GameState>>,
+    status: Res<LoadStatus>,
+    step: Res<ShotStep>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    if *state.get() == GameState::Failed {
+        fail(
+            &mut exit,
+            format_args!("Shot harness asset loading failed: {:?}", status.error),
+        );
+        return;
+    }
+    if run.0.elapsed() >= WALL_TIMEOUT {
+        fail(
+            &mut exit,
+            format_args!(
+                "Shot harness timed out after {:?} in state {:?} at step {:?}",
+                WALL_TIMEOUT,
+                state.get(),
+                *step
+            ),
+        );
+    }
+}
+
+fn fail(exit: &mut MessageWriter<AppExit>, error: impl Display) {
+    error!("{error}");
+    eprintln!("{error}");
+    exit.write(AppExit::error());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_args_requires_out_and_accepts_help() {
+        assert!(parse_args([]).is_err());
+        assert_eq!(parse_args(["--help".into()]), Ok(None));
+        assert_eq!(
+            parse_args(["--out".into(), "docs/images".into()]),
+            Ok(Some(PathBuf::from("docs/images")))
+        );
+        assert!(parse_args(["--out".into()]).is_err());
+        assert!(parse_args(["--unknown".into()]).is_err());
+    }
+}
