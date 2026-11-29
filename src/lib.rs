@@ -42,6 +42,8 @@ pub mod save_inspector;
 mod smoke;
 mod storage;
 mod terrain;
+#[cfg(test)]
+pub(crate) mod test_app;
 mod ui;
 mod weapon;
 mod world;

@@ -379,16 +379,9 @@ mod tests {
     use crate::content::test_items;
     use crate::equipment::{EquipmentPlugin, UnequipRequest};
     use crate::practice_dummy::PracticeDummy;
-    use crate::{
-        camera::Orbit,
-        inventory::{InventoryNotice, ItemKind},
-        player::face_camera,
-    };
+    use crate::{camera::Orbit, inventory::ItemKind, player::face_camera};
+    use bevy::ecs::system::RunSystemOnce;
     use bevy::window::PrimaryWindow;
-    use bevy::{
-        asset::AssetPlugin, ecs::system::RunSystemOnce, mesh::MeshPlugin, state::app::StatesPlugin,
-        time::TimeUpdateStrategy, transform::TransformPlugin,
-    };
     use std::time::Duration;
 
     fn test_stats(item: ItemKind) -> WeaponStats {
@@ -494,32 +487,16 @@ mod tests {
     }
 
     fn test_app() -> App {
-        let mut app = App::new();
-        app.insert_resource(test_items().clone());
-        app.add_plugins((
-            MinimalPlugins,
-            StatesPlugin,
-            TransformPlugin,
-            AssetPlugin::default(),
-            MeshPlugin,
-            PhysicsPlugins::default(),
-        ))
-        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
-            20,
-        )))
-        .init_asset::<AudioSource>()
-        .init_state::<GameState>()
-        .init_resource::<Dialogue>()
-        .init_resource::<InventoryNotice>()
-        .init_resource::<Orbit>()
-        .init_resource::<MovementInput>()
-        .init_resource::<Keybinds>()
-        .init_resource::<ButtonInput<KeyCode>>()
-        .init_resource::<ButtonInput<MouseButton>>()
-        .add_plugins((crate::combat::CombatPlugin, EquipmentPlugin, WeaponPlugin))
-        .add_systems(Update, face_camera.before(CombatSystems::Detect));
-        app.finish();
-        app.cleanup();
+        let mut app = crate::test_app::base_app(Duration::from_millis(20));
+        app.init_resource::<Dialogue>()
+            .init_resource::<Orbit>()
+            .init_resource::<MovementInput>()
+            .init_resource::<Keybinds>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .add_plugins((crate::combat::CombatPlugin, EquipmentPlugin, WeaponPlugin))
+            .add_systems(Update, face_camera.before(CombatSystems::Detect));
+        crate::test_app::finish_app(&mut app, 0);
         app
     }
 
