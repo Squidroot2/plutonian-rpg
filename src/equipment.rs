@@ -141,6 +141,12 @@ impl Equipment {
             .is_some_and(|weapon| weapon.handedness() == Handedness::TwoHanded)
     }
 
+    /// Whether the off-hand slot holds non-weapon gear (a shield).
+    pub fn has_shield(&self, items: &Items) -> bool {
+        self.get(EquipmentSlot::OffHand)
+            .is_some_and(|item| items[item].weapon().is_none() && items[item].gear().is_some())
+    }
+
     pub fn count(&self, item: ItemKind) -> u32 {
         self.slots
             .values()
@@ -153,10 +159,12 @@ impl Equipment {
         self.slots.values().map(|item| items[*item].weight()).sum()
     }
 
-    pub fn total_defense(&self, items: &Items) -> u16 {
+    /// Total defense from worn armor, counting off-hand gear only while blocking.
+    pub fn total_defense(&self, items: &Items, blocking: bool) -> u16 {
         self.slots
-            .values()
-            .filter_map(|item| items[*item].gear())
+            .iter()
+            .filter(|&(&slot, _)| blocking || slot != EquipmentSlot::OffHand)
+            .filter_map(|(_, &item)| items[item].gear())
             .map(|gear| gear.defense)
             .fold(0, u16::saturating_add)
     }
@@ -397,6 +405,7 @@ struct EquipmentAttachment {
     handedness: Option<Handedness>,
     profile: Option<WeaponKind>,
     holster: Option<Entity>,
+    gear_holster: Option<Entity>,
     worn: Option<Entity>,
 }
 
@@ -411,12 +420,14 @@ pub(crate) struct SocketDef {
     pub hands: Option<Handedness>,
     pub profile: Option<WeaponKind>,
     pub holster_bone: Option<&'static str>,
+    pub gear_holster_bone: Option<&'static str>,
 }
 
 pub(crate) const SPINE_BONE: &str = "spine";
 pub(crate) const MUSKET_GRIP: &str = "musket_grip";
 pub(crate) const RIGHT_SWORD_GRIP: &str = "sword_grip_right";
 pub(crate) const LEFT_SWORD_GRIP: &str = "sword_grip_left";
+pub(crate) const SHIELD_HOLSTER_BONE: &str = "shield_holster";
 pub(crate) const HOLSTER_ROOT_BONE: &str = "root";
 pub(crate) const EQUIPMENT_SOCKETS: [SocketDef; 6] = [
     SocketDef {
@@ -425,6 +436,7 @@ pub(crate) const EQUIPMENT_SOCKETS: [SocketDef; 6] = [
         hands: None,
         profile: None,
         holster_bone: None,
+        gear_holster_bone: None,
     },
     SocketDef {
         bone: "head",
@@ -432,6 +444,7 @@ pub(crate) const EQUIPMENT_SOCKETS: [SocketDef; 6] = [
         hands: None,
         profile: None,
         holster_bone: None,
+        gear_holster_bone: None,
     },
     SocketDef {
         bone: "spear_grip",
@@ -439,6 +452,7 @@ pub(crate) const EQUIPMENT_SOCKETS: [SocketDef; 6] = [
         hands: Some(Handedness::TwoHanded),
         profile: Some(WeaponKind::Spear),
         holster_bone: None,
+        gear_holster_bone: None,
     },
     SocketDef {
         bone: MUSKET_GRIP,
@@ -446,6 +460,7 @@ pub(crate) const EQUIPMENT_SOCKETS: [SocketDef; 6] = [
         hands: Some(Handedness::TwoHanded),
         profile: Some(WeaponKind::Musket),
         holster_bone: Some("musket_holster"),
+        gear_holster_bone: None,
     },
     SocketDef {
         bone: RIGHT_SWORD_GRIP,
@@ -453,6 +468,7 @@ pub(crate) const EQUIPMENT_SOCKETS: [SocketDef; 6] = [
         hands: Some(Handedness::OneHanded),
         profile: None,
         holster_bone: None,
+        gear_holster_bone: None,
     },
     SocketDef {
         bone: LEFT_SWORD_GRIP,
@@ -460,6 +476,7 @@ pub(crate) const EQUIPMENT_SOCKETS: [SocketDef; 6] = [
         hands: Some(Handedness::OneHanded),
         profile: None,
         holster_bone: None,
+        gear_holster_bone: Some(SHIELD_HOLSTER_BONE),
     },
 ];
 
@@ -489,12 +506,16 @@ pub(crate) fn bind_equipment_attachments(
                     .hands
                     .map(|hands| spawn_holster(&mut commands, socket.slot, hands, spine, root))
             });
+        let gear_holster = socket
+            .gear_holster_bone
+            .and_then(|name| bones.get(name).copied());
         commands.entity(bone).insert(EquipmentAttachment {
             owner,
             slot: socket.slot,
             handedness: socket.hands,
             profile: socket.profile,
             holster,
+            gear_holster,
             worn: None,
         });
     }
@@ -563,14 +584,25 @@ fn sync_worn(
             continue;
         }
         let holstered = *stance == WeaponStance::Holstered;
-        let mount = attachment.holster.filter(|_| holstered).unwrap_or(bone);
         let slot = attachment.slot;
         let desired = equipment.get(slot).filter(|item| {
-            items[*item].weapon().map(WeaponKind::handedness) == attachment.handedness
+            let item_def = &items[*item];
+            let matches_weapon = item_def.weapon().map(WeaponKind::handedness)
+                == attachment.handedness
                 && attachment
                     .profile
-                    .is_none_or(|profile| items[*item].weapon() == Some(profile))
+                    .is_none_or(|profile| item_def.weapon() == Some(profile));
+            let matches_off_hand_gear = slot == EquipmentSlot::OffHand
+                && attachment.profile.is_none()
+                && item_def.weapon().is_none()
+                && item_def.gear().is_some();
+            matches_weapon || matches_off_hand_gear
         });
+        let holster = desired
+            .filter(|item| items[*item].weapon().is_none())
+            .and(attachment.gear_holster)
+            .or(attachment.holster);
+        let mount = holster.filter(|_| holstered).unwrap_or(bone);
         let existing = attachment.worn.and_then(|entity| {
             worn.get(entity)
                 .ok()
@@ -733,17 +765,17 @@ mod tests {
             gear.equip(&mut bag, ItemKind::FieldHelmet, 10, 5, test_items()),
             Ok(true)
         );
-        assert_eq!(gear.total_defense(test_items()), 3);
+        assert_eq!(gear.total_defense(test_items(), false), 3);
         assert_eq!(bag.count(ItemKind::FieldArmor), 1);
         assert_eq!(
             gear.equip(&mut bag, ItemKind::ReinforcedArmor, 10, 5, test_items()),
             Ok(true)
         );
-        assert_eq!(gear.total_defense(test_items()), 6);
+        assert_eq!(gear.total_defense(test_items(), false), 6);
         assert_eq!(bag.count(ItemKind::FieldArmor), 2);
         assert_eq!(bag.count(ItemKind::ReinforcedArmor), 0);
         assert_eq!(gear.unequip(&mut bag, EquipmentSlot::Body), Ok(true));
-        assert_eq!(gear.total_defense(test_items()), 1);
+        assert_eq!(gear.total_defense(test_items(), false), 1);
         assert_eq!(bag.count(ItemKind::ReinforcedArmor), 1);
     }
     #[test]
@@ -771,7 +803,7 @@ mod tests {
         gear.unequip(&mut bag, EquipmentSlot::Helmet)
             .expect("the bag must accept the unequipped helmet");
         assert_eq!(bag.count(ItemKind::FieldHelmet), 2);
-        assert_eq!(gear.total_defense(test_items()), 0);
+        assert_eq!(gear.total_defense(test_items(), false), 0);
     }
     #[test]
     fn failed_swap_or_unequip_does_not_lose_equipment() {
@@ -986,5 +1018,82 @@ mod tests {
                 .count(ItemKind::FieldArmor),
             1
         );
+    }
+
+    #[test]
+    fn carapace_shield_enforces_strength_slot_pairing_and_conditional_defense() {
+        let items = test_items();
+        let mut bag = Inventory::default();
+        assert!(bag.add(ItemKind::CarapaceShield, 1));
+        assert!(bag.add(ItemKind::FieldArmor, 1));
+        assert!(bag.add(ItemKind::FieldHelmet, 1));
+        assert!(bag.add(ItemKind::Shortsword, 2));
+        assert!(bag.add(ItemKind::FieldSpear, 1));
+
+        let mut gear = Equipment::default();
+        assert_eq!(
+            gear.equip(&mut bag, ItemKind::CarapaceShield, 2, 1, items),
+            Err("Strength is too low to equip this item.")
+        );
+        assert_eq!(gear.get(EquipmentSlot::OffHand), None);
+
+        assert_eq!(
+            gear.equip(&mut bag, ItemKind::FieldArmor, 3, 1, items),
+            Ok(true)
+        );
+        assert_eq!(
+            gear.equip(&mut bag, ItemKind::FieldHelmet, 3, 1, items),
+            Ok(true)
+        );
+        assert_eq!(
+            gear.equip(&mut bag, ItemKind::CarapaceShield, 3, 1, items),
+            Ok(true)
+        );
+        assert_eq!(
+            gear.get(EquipmentSlot::OffHand),
+            Some(ItemKind::CarapaceShield)
+        );
+        assert!(gear.has_shield(items));
+        assert_eq!(gear.total_defense(items, false), 3);
+        assert_eq!(gear.total_defense(items, true), 11);
+
+        // Equipping a two-handed weapon displaces the shield back to the bag.
+        assert_eq!(
+            gear.equip(&mut bag, ItemKind::FieldSpear, 3, 1, items),
+            Ok(true)
+        );
+        assert_eq!(gear.get(EquipmentSlot::OffHand), None);
+        assert_eq!(bag.count(ItemKind::CarapaceShield), 1);
+        assert_eq!(
+            gear.equip_in(
+                &mut bag,
+                EquipmentSlot::OffHand,
+                ItemKind::CarapaceShield,
+                3,
+                1,
+                items
+            ),
+            Err("The main-hand weapon uses both hands.")
+        );
+
+        // Equipping an off-hand weapon displaces the shield, and vice versa.
+        assert_eq!(
+            gear.equip(&mut bag, ItemKind::Shortsword, 3, 1, items),
+            Ok(true)
+        );
+        assert_eq!(
+            gear.equip(&mut bag, ItemKind::Shortsword, 3, 1, items),
+            Ok(true)
+        );
+        assert_eq!(gear.get(EquipmentSlot::OffHand), Some(ItemKind::Shortsword));
+        assert_eq!(
+            gear.equip(&mut bag, ItemKind::CarapaceShield, 3, 1, items),
+            Ok(true)
+        );
+        assert_eq!(
+            gear.get(EquipmentSlot::OffHand),
+            Some(ItemKind::CarapaceShield)
+        );
+        assert_eq!(bag.count(ItemKind::Shortsword), 1);
     }
 }

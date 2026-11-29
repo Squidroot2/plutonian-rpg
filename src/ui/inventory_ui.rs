@@ -1133,7 +1133,7 @@ fn refresh_labels(
                     "Equip".into()
                 }
             }
-            PanelText::Defense => format!("Defense {}", equipment.total_defense(&items)),
+            PanelText::Defense => format!("Defense {}", equipment.total_defense(&items, false)),
             PanelText::Load => format!("Load {weight}/{capacity} kg{load_status}"),
             PanelText::Detail => ui
                 .selected_item()

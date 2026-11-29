@@ -717,7 +717,7 @@ pub(super) fn drive(
             "EQUIPMENT SMOKE: stage {}, position {:?}, defense {}",
             smoke.stage,
             transform.translation,
-            equipment.total_defense(&view.items)
+            equipment.total_defense(&view.items, false)
         );
         *last_log = now;
     }
@@ -853,7 +853,7 @@ fn equip_field_armor(
             smoke.stage = 6;
         }
         6 if check_worn(view, &equipment, player) => {
-            assert_eq!(equipment.total_defense(&view.items), 3);
+            assert_eq!(equipment.total_defense(&view.items, false), 3);
             assert_eq!(bag.count(ItemKind::FieldArmor), 0);
             let (_, cells) = view
                 .inventory_rows
@@ -1017,7 +1017,7 @@ fn check_field_armor_changes(
                 0,
                 "unequipped armor was not dropped"
             );
-            assert_eq!(equipment.total_defense(&view.items), 1);
+            assert_eq!(equipment.total_defense(&view.items, false), 1);
             keys.press(KeyCode::KeyI);
             smoke.stage = 10;
         }
@@ -1056,7 +1056,7 @@ fn check_field_armor_changes(
             smoke.stage = 13;
         }
         13 if check_worn(view, &equipment, player) => {
-            assert_eq!(equipment.total_defense(&view.items), 3);
+            assert_eq!(equipment.total_defense(&view.items, false), 3);
             keys.press(KeyCode::Tab);
             smoke.stage = 49;
         }
@@ -1140,7 +1140,7 @@ fn equip_reinforced_armor(
         }
         104 => {
             assert_eq!(bag.count(ItemKind::FieldArmor), 1);
-            assert_eq!(equipment.total_defense(&view.items), 6);
+            assert_eq!(equipment.total_defense(&view.items, false), 6);
             click!(InventoryAction::ToggleSlot(EquipmentSlot::Helmet));
             smoke.stage = 105;
         }
@@ -1152,7 +1152,7 @@ fn equip_reinforced_armor(
             smoke.stage = 106;
         }
         106 if check_worn(view, &equipment, player) => {
-            assert_eq!(equipment.total_defense(&view.items), 8);
+            assert_eq!(equipment.total_defense(&view.items, false), 8);
             assert_eq!(bag.count(ItemKind::FieldHelmet), 1);
             photo!("reinforced-equipment-inventory");
             smoke.stage = 161;
@@ -1175,7 +1175,7 @@ fn equip_reinforced_armor(
             smoke.stage = 109;
         }
         109 if check_worn(view, &equipment, player) => {
-            assert_eq!(equipment.total_defense(&view.items), 8);
+            assert_eq!(equipment.total_defense(&view.items, false), 8);
             click!(InventoryAction::ToggleSlot(EquipmentSlot::MainHand));
             smoke.stage = 110;
         }

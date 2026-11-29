@@ -63,6 +63,15 @@
         kind: Armor(slot: Helmet, defense: 3, minimum_strength: 7, worn_model: "models/reinforced_helmet_worn.glb"),
     ),
     (
+        id: "carapace_shield",
+        name: "Carapace shield",
+        description: "A curved plate cut from a hushcap shell. Hold the off-hand attack to block.",
+        weight_kg: 4,
+        pickup_model: "models/carapace_shield.glb",
+        pickup_size_m: (0.74, 0.44, 0.86),
+        kind: Armor(slot: OffHand, defense: 8, minimum_strength: 3, worn_model: "models/carapace_shield_worn.glb"),
+    ),
+    (
         id: "field_spear",
         name: "Field spear",
         description: "Aim with the camera to thrust.",

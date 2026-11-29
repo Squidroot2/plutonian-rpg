@@ -218,6 +218,7 @@ fn attack(
         &Transform,
         &mut WeaponStance,
         &mut WeaponAttack,
+        Option<&mut crate::blocking::BlockStance>,
     )>,
     mut hits: MessageWriter<Hit>,
     log: Option<Res<PlayerMenu>>,
@@ -235,15 +236,22 @@ fn attack(
         transform,
         mut stance,
         mut swing,
+        mut block,
     )) = player.single_mut()
     else {
-        for (.., mut swing) in &mut player {
+        for (.., mut swing, mut block) in &mut player {
             swing.cancel();
+            if let Some(ref mut block) = block {
+                block.cancel();
+            }
         }
         return;
     };
     if dialogue.is_open() {
         swing.cancel();
+        if let Some(ref mut block) = block {
+            block.cancel();
+        }
         return;
     }
     let menu_open = log.is_some_and(|log| log.is_open());
@@ -253,10 +261,15 @@ fn attack(
         && !swing.active()
         && EquipmentSlot::HANDS
             .into_iter()
-            .any(|hand| equipment.weapon(hand, &items).is_some())
+            .any(|hand| equipment.get(hand).is_some())
     {
         *stance = match *stance {
-            WeaponStance::Drawn => WeaponStance::Holstered,
+            WeaponStance::Drawn => {
+                if let Some(ref mut block) = block {
+                    block.cancel();
+                }
+                WeaponStance::Holstered
+            }
             WeaponStance::Holstered => WeaponStance::Drawn,
         };
         return;
@@ -265,9 +278,11 @@ fn attack(
         return;
     }
 
+    let blocking = block.as_deref().is_some_and(|b| b.is_raising_or_blocking());
     let can_start = controller.grounded
         && !menu_open
         && !dodge.active()
+        && !blocking
         && !(inventory.carried_weight(&equipment, &items) <= limits.capacity_kg
             && movement.dodge_pending(controller.grounded, dodge, stamina, costs.dodge));
 

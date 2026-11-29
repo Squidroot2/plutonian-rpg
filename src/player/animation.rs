@@ -144,9 +144,10 @@ impl Gait {
         }
     }
 
-    pub(super) fn playback_speed(self, pace: Pace, aiming: bool) -> f32 {
+    pub(super) fn playback_speed(self, pace: Pace, aiming: bool, blocking: bool) -> f32 {
         match self {
             Self::Idle | Self::Jump => 1.0,
+            _ if blocking => crate::blocking::BLOCK_SPEED_MPS / WALK_SPEED,
             _ if aiming => AIM_SPEED_MPS / WALK_SPEED,
             Self::Run => pace.speed() / RUN_SPEED,
             _ => pace.speed() / WALK_SPEED,
@@ -172,7 +173,10 @@ pub(crate) const PISTOL_MAIN_FIRE_CLIP: usize = PISTOL_OFF_AIM_CLIP + 1;
 pub(crate) const PISTOL_OFF_FIRE_CLIP: usize = PISTOL_MAIN_FIRE_CLIP + 1;
 pub(crate) const PISTOL_MAIN_RELOAD_CLIP: usize = PISTOL_OFF_FIRE_CLIP + 1;
 pub(crate) const PISTOL_OFF_RELOAD_CLIP: usize = PISTOL_MAIN_RELOAD_CLIP + 1;
-pub const CLIPS: [&str; PISTOL_OFF_RELOAD_CLIP + 1] = [
+pub(crate) const SHIELD_RAISE_CLIP: usize = PISTOL_OFF_RELOAD_CLIP + 1;
+pub(crate) const SHIELD_LOWER_CLIP: usize = SHIELD_RAISE_CLIP + 1;
+pub(crate) const SHIELD_BLOCK_IDLE_CLIP: usize = SHIELD_LOWER_CLIP + 1;
+pub const CLIPS: [&str; SHIELD_BLOCK_IDLE_CLIP + 1] = [
     "Idle",
     "Walk",
     "Run",
@@ -221,6 +225,9 @@ pub const CLIPS: [&str; PISTOL_OFF_RELOAD_CLIP + 1] = [
     "PistolOffFire",
     "PistolMainReload",
     "PistolOffReload",
+    "ShieldRaise",
+    "ShieldLower",
+    "ShieldBlockIdle",
 ];
 
 /// Directional walks are contiguous within each of the three locomotion sets.
@@ -427,6 +434,7 @@ pub(super) fn animate(
             Option<&NpcGait>,
             Option<&RangedCycle>,
             Has<Aiming>,
+            Option<&crate::blocking::BlockStance>,
         ),
         Without<crate::combat::Dead>,
     >,
@@ -437,7 +445,7 @@ pub(super) fn animate(
     )>,
 ) {
     for (mut animation, mut transitions, mut actor) in &mut animations {
-        let Ok((equipment, stance, attack, player, npc_gait, cycle, aiming)) =
+        let Ok((equipment, stance, attack, player, npc_gait, cycle, aiming, block)) =
             actors.get(actor.owner)
         else {
             continue;
@@ -449,11 +457,13 @@ pub(super) fn animate(
         };
         let [main, off] = weapons;
         let carry = main.or(off);
+        let has_shield = *stance == WeaponStance::Drawn && equipment.has_shield(&items);
+        let blocking = block.is_some_and(|b| b.is_raising_or_blocking());
         let (gait, speed, dodging) = if let Some((player, dodge)) = player {
-            let gait = Gait::for_player(player, carry.is_none());
+            let gait = Gait::for_player(player, carry.is_none() && !has_shield);
             (
                 gait,
-                gait.playback_speed(player.pace, aiming),
+                gait.playback_speed(player.pace, aiming, blocking),
                 dodge.active(),
             )
         } else {
@@ -467,7 +477,14 @@ pub(super) fn animate(
                 .map(|swing| swing.elapsed)
         });
         let ranged_poses = Hand::ALL.map(|hand| {
-            RangedPose::for_hand(&library, hand, weapons[usize::from(hand)], cycle, aiming)
+            RangedPose::for_hand(
+                &library,
+                hand,
+                weapons[usize::from(hand)],
+                cycle,
+                aiming,
+                block.copied(),
+            )
         });
         if sword_times.iter().any(Option::is_some) {
             if actor.current.take().is_some() {

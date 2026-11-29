@@ -74,6 +74,7 @@ impl Plugin for PlayerPlugin {
             .add_systems(
                 Update,
                 sync_defense
+                    .after(CombatSystems::Detect)
                     .before(CombatSystems::Resolve)
                     .run_if(resource_exists::<Items>),
             )
@@ -124,6 +125,7 @@ pub(crate) struct NewPlayerName(pub(crate) String);
     Stamina,
     WeaponStance,
     WeaponAttack,
+    crate::blocking::BlockStance,
     RangedCycle,
     FootstepCadence,
     Inventory,
@@ -198,10 +200,19 @@ impl Player {
     }
 }
 
-fn sync_defense(items: Res<Items>, mut actors: Query<(Ref<Equipment>, &mut Defense)>) {
-    for (equipment, mut armor) in &mut actors {
-        if equipment.is_changed() || armor.is_added() {
-            armor.set_if_neq(Defense(equipment.total_defense(&items)));
+pub(crate) fn sync_defense(
+    items: Res<Items>,
+    mut actors: Query<(
+        Ref<Equipment>,
+        Option<Ref<crate::blocking::BlockStance>>,
+        &mut Defense,
+    )>,
+) {
+    for (equipment, block, mut armor) in &mut actors {
+        if equipment.is_changed() || block.as_ref().is_some_and(Ref::is_changed) || armor.is_added()
+        {
+            let blocking = block.as_ref().is_some_and(|b| b.is_blocking());
+            armor.set_if_neq(Defense(equipment.total_defense(&items, blocking)));
         }
     }
 }
@@ -620,24 +631,28 @@ mod tests {
                 .reset_all();
         }
         assert_eq!(
-            Gait::WalkForwardRight.playback_speed(Pace::Sprint, false),
+            Gait::WalkForwardRight.playback_speed(Pace::Sprint, false, false),
             SPRINT_SPEED / WALK_SPEED
         );
         assert_eq!(
-            Gait::Run.playback_speed(Pace::Sprint, false),
+            Gait::Run.playback_speed(Pace::Sprint, false, false),
             SPRINT_SPEED / RUN_SPEED
         );
         assert_eq!(
-            Gait::StrafeRight.playback_speed(Pace::Run, false),
+            Gait::StrafeRight.playback_speed(Pace::Run, false, false),
             RUN_SPEED / WALK_SPEED
         );
         assert_eq!(
-            Gait::WalkForwardRight.playback_speed(Pace::Walk, false),
+            Gait::WalkForwardRight.playback_speed(Pace::Walk, false, false),
             1.0
         );
         assert_eq!(
-            Gait::StrafeRight.playback_speed(Pace::Walk, true),
+            Gait::StrafeRight.playback_speed(Pace::Walk, true, false),
             crate::ranged::AIM_SPEED_MPS / WALK_SPEED
+        );
+        assert_eq!(
+            Gait::StrafeRight.playback_speed(Pace::Walk, false, true),
+            crate::blocking::BLOCK_SPEED_MPS / WALK_SPEED
         );
     }
 

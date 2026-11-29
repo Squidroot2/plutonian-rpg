@@ -414,7 +414,7 @@ mod tests {
         let items = test_items();
         let (ranks, mut bag, mut equipment) = test_npcs().loadout(NpcId::Sella, items);
         assert_eq!(ranks.effects().health, 140.0);
-        assert_eq!(equipment.total_defense(items), 8);
+        assert_eq!(equipment.total_defense(items, false), 8);
         if dual_wield {
             assert!(bag.add(crate::inventory::ItemKind::Shortsword, 2));
             for slot in EquipmentSlot::HANDS {
