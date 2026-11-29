@@ -114,22 +114,10 @@ fn drawn_ranged_weapons_preserve_grips_through_directional_walks() {
     let mut app = playing_game();
     app.insert_resource(Keybinds::default());
     step_until(&mut app, 100, |world| world.actor_data::<Player>().grounded);
-    let world = app.world_mut();
-    let player = world.player_entity();
-    let mut children = world.query::<&Children>();
-    let [leg, main_arm, off_arm] = ["leg-1", "arm-1", "arm1"].map(|name| {
-        children
-            .query(world)
-            .iter_descendants(player)
-            .find(|&entity| {
-                world
-                    .get::<Name>(entity)
-                    .is_some_and(|node| node.as_str() == name)
-            })
-            .expect("character rig has the named bone")
-    });
+    let player = app.world().player_entity();
+    let bones = player_bones(app.world_mut(), ["leg-1", "arm-1", "arm1"]);
     let rotations = |app: &App| {
-        [leg, main_arm, off_arm].map(|bone| {
+        bones.map(|bone| {
             app.world()
                 .get::<Transform>(bone)
                 .expect("bone has a local transform")
@@ -217,6 +205,149 @@ fn drawn_ranged_weapons_preserve_grips_through_directional_walks() {
         app.world_mut()
             .resource_mut::<ButtonInput<MouseButton>>()
             .release(MouseButton::Right);
+    }
+}
+
+fn player_bones<const N: usize>(world: &mut World, names: [&str; N]) -> [Entity; N] {
+    let player = world.player_entity();
+    let mut children = world.query::<&Children>();
+    names.map(|name| {
+        children
+            .query(world)
+            .iter_descendants(player)
+            .find(|&entity| {
+                world
+                    .get::<Name>(entity)
+                    .is_some_and(|node| node.as_str() == name)
+            })
+            .unwrap_or_else(|| panic!("character rig is missing {name}"))
+    })
+}
+
+#[test]
+fn spear_thrust_then_holster_releases_both_arms() {
+    assert_holstered_arms_after_attack(ItemKind::FieldSpear);
+}
+
+#[test]
+fn musket_shot_then_holster_releases_both_arms() {
+    assert_holstered_arms_after_attack(ItemKind::MethaneMusket);
+}
+
+fn assert_holstered_arms_after_attack(item: ItemKind) {
+    use crate::{
+        controls::Keybinds,
+        equipment::{Equipment, EquipmentSlot},
+        ranged::{RangedCycle, RangedPhase},
+        weapon::{Hand, WeaponAttack, WeaponStance},
+    };
+    use bevy::input::{ButtonState, mouse::MouseButtonInput};
+
+    let mut app = playing_game();
+    app.insert_resource(Keybinds::default());
+    step_until(&mut app, 100, |world| world.actor_data::<Player>().grounded);
+    let mut equipment = Equipment::default();
+    equipment.slots.insert(EquipmentSlot::MainHand, item);
+    let musket = item == ItemKind::MethaneMusket;
+    equipment.set_loaded(EquipmentSlot::MainHand, musket);
+    app.world_mut()
+        .set_player_data((equipment, WeaponStance::Holstered));
+    app.update();
+
+    let bones = player_bones(app.world_mut(), ["arm-1", "forearm-1", "arm1", "forearm1"]);
+    let arms = |app: &App| {
+        bones.map(|bone| {
+            *app.world()
+                .get::<Transform>(bone)
+                .expect("arm bone has a local transform")
+        })
+    };
+    let holstered = arms(&app);
+
+    toggle_holster(&mut app);
+    assert_eq!(
+        *app.world().actor_data::<WeaponStance>(),
+        WeaponStance::Drawn
+    );
+    app.world_mut().write_message(MouseButtonInput {
+        button: MouseButton::Left,
+        state: ButtonState::Pressed,
+        window: Entity::PLACEHOLDER,
+    });
+    app.update();
+    let attacking = |world: &World| {
+        if musket {
+            matches!(
+                world.actor_data::<RangedCycle>().phase(Hand::Main),
+                RangedPhase::Firing { .. }
+            )
+        } else {
+            world.actor_data::<WeaponAttack>().active()
+        }
+    };
+    assert!(attacking(app.world()), "{item:?} must attack");
+    app.world_mut().write_message(MouseButtonInput {
+        button: MouseButton::Left,
+        state: ButtonState::Released,
+        window: Entity::PLACEHOLDER,
+    });
+    step_until(&mut app, 60, |world| !attacking(world));
+    toggle_holster(&mut app);
+    assert_eq!(
+        *app.world().actor_data::<WeaponStance>(),
+        WeaponStance::Holstered
+    );
+
+    // Idle breathes slightly, so use a small angular tolerance around the
+    // holstered sample and compare the shoulder offsets and scale as well.
+    let assert_holstered = |actual: Transform, expected: Transform| {
+        assert!(
+            actual.rotation.angle_between(expected.rotation) < 0.15
+                && actual.translation.abs_diff_eq(expected.translation, 0.005)
+                && actual.scale.abs_diff_eq(expected.scale, 0.005),
+            "{item:?} left an arm in the draw pose: {actual:?}, expected {expected:?}"
+        );
+    };
+    for _ in 0..20 {
+        app.update();
+        for (actual, expected) in arms(&app).into_iter().zip(holstered) {
+            assert_holstered(actual, expected);
+        }
+    }
+    let [main, _, off, _] = arms(&app);
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::KeyW);
+    let mut arm_travel = [0.0_f32; 2];
+    for _ in 0..32 {
+        app.update();
+        let [main_arm, main_forearm, off_arm, off_forearm] = arms(&app);
+        assert_holstered(main_forearm, holstered[1]);
+        assert_holstered(off_forearm, holstered[3]);
+        arm_travel[0] = arm_travel[0].max(main_arm.rotation.angle_between(main.rotation));
+        arm_travel[1] = arm_travel[1].max(off_arm.rotation.angle_between(off.rotation));
+    }
+    assert!(
+        arm_travel.into_iter().all(|angle| angle > 0.15),
+        "both arms must swing while walking after holstering {item:?}: {arm_travel:?}"
+    );
+}
+
+fn toggle_holster(app: &mut App) {
+    use bevy::input::{
+        ButtonState,
+        keyboard::{Key, KeyboardInput},
+    };
+    for state in [ButtonState::Pressed, ButtonState::Released] {
+        app.world_mut().write_message(KeyboardInput {
+            key_code: KeyCode::KeyX,
+            logical_key: Key::Character("x".into()),
+            state,
+            text: None,
+            repeat: false,
+            window: Entity::PLACEHOLDER,
+        });
+        app.update();
     }
 }
 
