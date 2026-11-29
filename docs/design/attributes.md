@@ -8,11 +8,12 @@ Player progression continues to award attribute points to the player.
 ## Progression
 
 Each attribute has ranks **1–100**.
-  New player characters start at rank **5** in every attribute.
-  Rank 5 reproduces the current health, stamina, melee damage, movement
-costs, and carrying capacity.
-  Future character creation can set different
-starting ranks within the same bounds.
+  New player characters start at rank **10** in every attribute.
+  Rank 10 reproduces the health, stamina, melee damage, movement
+costs, and carrying capacity that rank 5 reproduced before the
+baseline rose (see [Backgrounds](backgrounds.md)).
+  A character's background sets different starting ranks
+within the same bounds.
 
 The player starts at character level 1 with zero unspent points.
   Each level
@@ -31,19 +32,19 @@ pacing.
 
 In each formula, `rank` is the rank of the attribute on that row.
 
-| Attribute effect | Formula | Rank 1 | Rank 5 | Rank 100 |
+| Attribute effect | Formula | Rank 1 | Rank 10 | Rank 100 |
 | --- | --- | ---: | ---: | ---: |
-| **Vitality** · Maximum health | `80 + 4 × rank` | 84 | 100 | 480 |
-| **Vitality** · Health recovery per second | `10% × maximum health` | 8.4 | 10 | 48 |
-| **Endurance** · Maximum stamina | `80 + 4 × rank` | 84 | 100 | 480 |
-| **Endurance** · Full stamina recovery per second | `25% × maximum stamina` | 21 | 25 | 120 |
-| **Endurance** · Carrying capacity | `55 + rank` kg | 56 kg | 60 kg | 155 kg |
-| **Strength** · Melee weapon damage | `(95 + rank)% × base damage` | 96% | 100% | 195% |
-| **Marksmanship** · Ranged weapon damage | `(95 + rank)% × base damage` | 96% | 100% | 195% |
-| **Focus** · Maximum Uumma | `80 + 4 × rank` | 84 | 100 | 480 |
-| **Focus** · Uumma recovery per second | `5% × maximum Uumma` | 4.2 | 5 | 24 |
-| **Focus** · Power strength | `(95 + rank)% × base strength` | 96% | 100% | 195% |
-| **Charm** · Price multiplier | `(95 + rank)%` | 96% | 100% | 195% |
+| **Vitality** · Maximum health | `60 + 4 × rank` | 64 | 100 | 460 |
+| **Vitality** · Health recovery per second | `10% × maximum health` | 6.4 | 10 | 46 |
+| **Endurance** · Maximum stamina | `60 + 4 × rank` | 64 | 100 | 460 |
+| **Endurance** · Full stamina recovery per second | `25% × maximum stamina` | 16 | 25 | 115 |
+| **Endurance** · Carrying capacity | `50 + rank` kg | 51 kg | 60 kg | 150 kg |
+| **Strength** · Melee weapon damage | `(90 + rank)% × base damage` | 91% | 100% | 190% |
+| **Marksmanship** · Ranged weapon damage | `(90 + rank)% × base damage` | 91% | 100% | 190% |
+| **Focus** · Maximum Uumma | `60 + 4 × rank` | 64 | 100 | 460 |
+| **Focus** · Uumma recovery per second | `5% × maximum Uumma` | 3.2 | 5 | 23 |
+| **Focus** · Power strength | `(90 + rank)% × base strength` | 91% | 100% | 190% |
+| **Charm** · Price multiplier | `(90 + rank)%` | 91% | 100% | 190% |
 
 **Vitality** sets the passive healing rate after the existing five-second wait
 following damage.
@@ -92,9 +93,9 @@ the new maximum immediately, and regular recovery fills the additional capacity.
 
 ### Agility
 
-Weapon action playback runs at `1 + (rank - 5) × 0.01` times its base speed.
-Thus rank 5 preserves existing timing,
-and rank 100 attacks at 1.95 times that speed.
+Weapon action playback runs at `1 + (rank - 10) × 0.01` times its base speed.
+Thus rank 10 preserves existing timing,
+and rank 100 attacks at 1.90 times that speed.
 Impact and recovery occur at their normal animation frames,
 so their real-time durations both shrink by the same multiplier.
 This derivation applies to any actor with attribute ranks;
@@ -102,21 +103,21 @@ actors without them use normal speed.
 Ranged weapons will share the same multiplier.
   Casting a Power divides its cast time by the same multiplier (see `powers.md`); Uumma recovery is unaffected.
 
-Use `base cost × ln(105 / (rank + 5)) / ln(10.5)`, with base costs of **20
+Use `base cost × ln(105 / (rank + 5)) / ln(7)`, with base costs of **20
 stamina for a jump** and **25 for a dodge**.
   The curve gives larger stamina
 savings per rank early on and smaller savings near the cap.
   The final rank
-removes the entire remaining cost, about 0.08 stamina for a jump and 0.10 for a
+removes the entire remaining cost, about 0.10 stamina for a jump and 0.12 for a
 dodge.
 
 | Agility rank | Jump cost | Dodge cost |
 | --- | ---: | ---: |
-| 1 | 24.34 | 30.43 |
-| 5 | 20.00 | 25.00 |
-| 25 | 10.66 | 13.32 |
-| 50 | 5.50 | 6.87 |
-| 99 | 0.08 | 0.10 |
+| 1 | 29.42 | 36.77 |
+| 10 | 20.00 | 25.00 |
+| 25 | 12.88 | 16.09 |
+| 50 | 6.65 | 8.31 |
+| 99 | 0.10 | 0.12 |
 | **100** | **0.00** | **0.00** |
 
 Keep full precision for affordability and spending, and display costs to two
