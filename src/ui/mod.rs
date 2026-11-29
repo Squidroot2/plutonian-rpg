@@ -87,11 +87,18 @@ enum Action {
     Resume,
     Load,
     Settings,
+    QuitToTitle,
     Quit,
 }
 
 impl Action {
-    const ALL: [Self; 4] = [Self::Resume, Self::Load, Self::Settings, Self::Quit];
+    const ALL: [Self; 5] = [
+        Self::Resume,
+        Self::Load,
+        Self::Settings,
+        Self::QuitToTitle,
+        Self::Quit,
+    ];
 }
 
 #[derive(Resource, Default)]
@@ -261,6 +268,7 @@ fn setup(mut commands: Commands) {
                 ("Resume", Action::Resume),
                 ("Load Game", Action::Load),
                 ("Settings", Action::Settings),
+                ("Quit to Start", Action::QuitToTitle),
                 ("Quit to desktop", Action::Quit),
             ] {
                 parent
@@ -489,6 +497,7 @@ fn activate(
             }
         }
         Action::Settings => settings.open(),
+        Action::QuitToTitle => next.set(GameState::Title),
         Action::Quit => {
             exit.write(AppExit::Success);
         }
@@ -966,6 +975,59 @@ mod tests {
 
         assert!(app.world().resource::<SavePicker>().is_open());
         assert_eq!(app.world().resource::<SaveSlot>().entries.len(), 1);
+    }
+
+    #[test]
+    fn pause_actions_list_quit_to_start_directly_above_quit_to_desktop() {
+        assert_eq!(
+            Action::ALL,
+            [
+                Action::Resume,
+                Action::Load,
+                Action::Settings,
+                Action::QuitToTitle,
+                Action::Quit,
+            ]
+        );
+    }
+
+    #[test]
+    fn enter_on_quit_to_start_returns_to_the_title_screen() {
+        let dir = SaveDirGuard::new("pause-quit-to-start");
+        let mut app = pause_input_app(&dir);
+        app.world_mut().resource_mut::<PauseSelection>().0 = Action::QuitToTitle;
+
+        press_pause_key(&mut app, KeyCode::Enter);
+        app.update();
+
+        assert_eq!(
+            *app.world().resource::<State<GameState>>().get(),
+            GameState::Title
+        );
+    }
+
+    #[test]
+    fn clicking_quit_to_start_requests_the_title_screen() {
+        let dir = SaveDirGuard::new("pause-quit-to-start-click");
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin))
+            .insert_state(GameState::Paused)
+            .init_resource::<SettingsMenu>()
+            .init_resource::<SavePicker>()
+            .insert_resource(SaveSlot::open(Some(dir.0.clone())))
+            .add_message::<AppExit>()
+            .add_observer(buttons);
+        let button = app.world_mut().spawn(Action::QuitToTitle).id();
+        let window = app.world_mut().spawn_empty().id();
+        let camera = app.world_mut().spawn_empty().id();
+
+        app.world_mut()
+            .trigger(crate::interaction::pointer_click(button, window, camera));
+
+        assert!(matches!(
+            *app.world().resource::<NextState<GameState>>(),
+            NextState::Pending(GameState::Title)
+        ));
     }
 
     #[test]
