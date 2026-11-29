@@ -1,5 +1,6 @@
 mod musket;
 mod pistol;
+mod powers;
 mod spear;
 use az::CheckedAs;
 
@@ -26,11 +27,15 @@ pub(super) fn check_character(
     gear: Option<&GearExpectations>,
     failures: &mut Failures,
 ) {
+    let expected_base = CLIPS.into_iter().chain(std::iter::once(powers::CAST_CLIP));
     match gear {
-        Some(gear) => {
-            check_clip_names(CHARACTER_MODEL, model, gear.expected_clips(CLIPS), failures)
-        }
-        None => check_clip_names(CHARACTER_MODEL, model, CLIPS, failures),
+        Some(gear) => check_clip_names(
+            CHARACTER_MODEL,
+            model,
+            gear.expected_clips(expected_base),
+            failures,
+        ),
+        None => check_clip_names(CHARACTER_MODEL, model, expected_base, failures),
     }
     let spear = socket(
         EquipmentSlot::MainHand,
@@ -67,6 +72,7 @@ pub(super) fn check_character(
         musket::check(model, models, gear, failures);
         pistol::check(model, models, gear, failures);
     }
+    powers::check(model, models, failures);
 }
 
 fn check_directional_walks(model: &Model, failures: &mut Failures) {

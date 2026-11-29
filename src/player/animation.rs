@@ -280,6 +280,8 @@ const MUSKET_GRIP_GROUP: u32 = 3;
 pub(crate) enum WeaponPoseMask {
     Musket,
     Arm(Hand),
+    #[cfg(feature = "smoke")]
+    BothArms,
 }
 
 impl WeaponPoseMask {
@@ -287,6 +289,8 @@ impl WeaponPoseMask {
         match self {
             Self::Musket => ARM_MASKS[0] | ARM_MASKS[1] | (1 << MUSKET_GRIP_GROUP),
             Self::Arm(hand) => ARM_MASKS[usize::from(hand)],
+            #[cfg(feature = "smoke")]
+            Self::BothArms => ARM_MASKS[0] | ARM_MASKS[1],
         }
     }
 
@@ -296,6 +300,8 @@ impl WeaponPoseMask {
             Self::Arm(hand) => {
                 (1 << BODY_GROUP) | (1 << MUSKET_GRIP_GROUP) | ARM_MASKS[1 - usize::from(hand)]
             }
+            #[cfg(feature = "smoke")]
+            Self::BothArms => (1 << BODY_GROUP) | (1 << MUSKET_GRIP_GROUP),
         }
     }
 }
@@ -310,6 +316,9 @@ pub(crate) fn preview_overlay_mask(clip: &str) -> Option<WeaponPoseMask> {
         "ShieldRaise" | "ShieldLower" | "ShieldBlockIdle" | "ShieldBlockedHit"
     ) {
         return Some(WeaponPoseMask::Arm(Hand::Off));
+    }
+    if clip == "PowerCast" {
+        return Some(WeaponPoseMask::BothArms);
     }
     ranged_pose::overlay_mask(clip)
 }
