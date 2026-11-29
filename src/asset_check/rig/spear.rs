@@ -1,4 +1,5 @@
-use super::{Failures, Model, PoseTracks, Property, attack_frames, require_node, socket};
+use super::super::require_node;
+use super::{Failures, Model, PoseTracks, Property, attack_frames, socket};
 use crate::{
     asset_check::{expectations::*, geometry::world_bounds},
     equipment::{EquipmentSlot, HOLSTER_ROOT_BONE, Handedness, SPINE_BONE, WeaponKind},

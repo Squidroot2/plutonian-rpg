@@ -189,6 +189,9 @@ When holstered, mount the same worn GLB on `shield_holster`,
 a spine socket that carries the shield face-out at a slight angle across the back.
 The shell-side-up pickup uses `carapace_shield`
 and fits a `0.74 × 0.44 × 0.86 m` (X, Y, Z) clearance.
+The validator's gear expectations — model paths, character clips, required nodes, and that clearance —
+live in `data/gear/catalog.gear.ron`, alongside the musket and scatter pistol entries.
+Edit the data to change them; the per-item constants are gone from `src/asset_check/`.
 
 See the [in-engine shield poses](../design/images/carapace-shield-poses.jpg)
 and the [worn preview recipe](previews/carapace-shield.ron).

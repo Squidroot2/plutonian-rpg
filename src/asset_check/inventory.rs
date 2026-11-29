@@ -1,4 +1,4 @@
-use super::{Failures, Model, expectations::*, geometry::world_bounds};
+use super::{Failures, Model, expectations::*, gear::GearExpectations, geometry::world_bounds};
 use crate::{
     content::{Catalog, Items},
     enemy::ENEMY_MODELS,
@@ -35,6 +35,7 @@ pub(super) fn load_items(root: &Path, failures: &mut Failures) -> Option<Items> 
 pub(super) fn model_paths(
     root: &Path,
     items: Option<&Items>,
+    gear: Option<&GearExpectations>,
     rust_model_paths: impl Fn(&str) -> Result<Paths, String>,
     failures: &mut Failures,
 ) -> Paths {
@@ -54,6 +55,9 @@ pub(super) fn model_paths(
             paths.insert(item.pickup_model.clone());
             paths.extend(item.worn_model().map(str::to_owned));
         }
+    }
+    if let Some(gear) = gear {
+        paths.extend(gear.model_paths().map(str::to_owned));
     }
     paths.extend(ENEMY_MODELS.iter().map(|model| model.path.to_owned()));
     let assets = root.join("assets");

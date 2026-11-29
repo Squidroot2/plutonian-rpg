@@ -15,7 +15,7 @@ pub(crate) mod tests;
 
 pub(crate) use enemies::{Enemies, EnemyArchetype, EnemyDefinition};
 pub use items::{ItemKind, Items};
-pub(crate) use items::{RangedDetails, WeaponStats};
+pub(crate) use items::{RangedDetails, WeaponStats, is_model_path};
 #[cfg(test)]
 pub(crate) use npcs::test_npcs;
 pub(crate) use npcs::{NpcId, Npcs};
