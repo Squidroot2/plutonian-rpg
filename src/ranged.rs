@@ -774,13 +774,11 @@ fn clear_shots(
 mod tests {
     use super::*;
     use crate::ui::{menu_ui::MenuTab, ranged_hud::RangedHudPlugin};
-    use crate::{attributes::AttributeId, content::test_items, dialogue::Dialogue};
-    use bevy::{
-        asset::{AssetApp, AssetPlugin},
-        mesh::MeshPlugin,
-        state::app::StatesPlugin,
-        time::TimeUpdateStrategy,
-        transform::TransformPlugin,
+    use crate::{
+        attributes::AttributeId,
+        content::test_items,
+        dialogue::Dialogue,
+        test_app::{base_app, finish_app},
     };
     use std::time::Duration;
 
@@ -789,34 +787,18 @@ mod tests {
     }
 
     fn test_app_with(configure: impl FnOnce(&mut App)) -> App {
-        let mut app = App::new();
-        app.insert_resource(test_items().clone());
-        app.add_plugins((
-            MinimalPlugins,
-            StatesPlugin,
-            TransformPlugin,
-            AssetPlugin::default(),
-            MeshPlugin,
-            PhysicsPlugins::default(),
-        ))
-        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
-            20,
-        )))
-        .init_state::<GameState>()
-        .init_resource::<Dialogue>()
-        .init_resource::<InventoryNotice>()
-        .init_resource::<Keybinds>()
-        .init_resource::<ButtonInput<KeyCode>>()
-        .init_resource::<ButtonInput<MouseButton>>()
-        .init_resource::<Assets<StandardMaterial>>()
-        .add_plugins((
-            crate::combat::CombatPlugin,
-            crate::equipment::EquipmentPlugin,
-            RangedPlugin,
-        ));
+        let mut app = base_app(Duration::from_millis(20));
+        app.init_resource::<Dialogue>()
+            .init_resource::<Keybinds>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .add_plugins((
+                crate::combat::CombatPlugin,
+                crate::equipment::EquipmentPlugin,
+                RangedPlugin,
+            ));
         configure(&mut app);
-        app.finish();
-        app.cleanup();
+        finish_app(&mut app, 0);
         app
     }
 

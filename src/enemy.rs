@@ -789,14 +789,12 @@ pub(crate) mod tests {
         player::MovementInput,
         quest::{QuestAction, QuestJournal, test_journal},
         roach::{self, Roach},
+        test_app::{base_app, finish_app},
         ui::death_screen::request_game_over,
         world::WorldLayout,
         worm::{GROUND_OFFSET, Worm},
     };
-    use bevy::{
-        asset::AssetPlugin, ecs::system::RunSystemOnce, mesh::MeshPlugin, state::app::StatesPlugin,
-        time::TimeUpdateStrategy, transform::TransformPlugin,
-    };
+    use bevy::ecs::system::RunSystemOnce;
 
     fn melee(archetype: EnemyArchetype, offset: f32) -> GroundMelee {
         test_enemies()
@@ -806,38 +804,23 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn test_app_builder() -> App {
-        let mut app = App::new();
-        app.insert_resource(test_items().clone());
-        app.add_plugins((
-            MinimalPlugins,
-            StatesPlugin,
-            TransformPlugin,
-            AssetPlugin::default(),
-            MeshPlugin,
-            PhysicsPlugins::default(),
-        ))
-        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
-            20,
-        )))
-        .init_state::<GameState>()
-        .init_resource::<WorldLayout>()
-        .init_resource::<Dialogue>()
-        .init_resource::<MovementInput>()
-        .init_resource::<Assets<StandardMaterial>>()
-        .add_plugins((CombatPlugin, EnemyPlugin))
-        .add_systems(
-            Update,
-            request_game_over
-                .after(CombatSystems::Resolve)
-                .run_if(in_state(GameState::Playing)),
-        );
+        let mut app = base_app(Duration::from_millis(20));
+        app.init_resource::<WorldLayout>()
+            .init_resource::<Dialogue>()
+            .init_resource::<MovementInput>()
+            .add_plugins((CombatPlugin, EnemyPlugin))
+            .add_systems(
+                Update,
+                request_game_over
+                    .after(CombatSystems::Resolve)
+                    .run_if(in_state(GameState::Playing)),
+            );
         app
     }
 
     pub(crate) fn test_app() -> App {
         let mut app = test_app_builder();
-        app.finish();
-        app.cleanup();
+        finish_app(&mut app, 0);
         app
     }
 

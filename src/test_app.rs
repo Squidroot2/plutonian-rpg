@@ -1,0 +1,101 @@
+//! Shared headless `App` skeleton and world-spawn helpers for `Player` + `PhysicsPlugins`
+//! unit tests.
+//!
+//! This is intentionally distinct from [`crate::headless`]: `headless` boots the full game
+//! via `add_game_plugins` for multi-system scenario chains, whereas this module supports
+//! per-module unit tests composing a few feature plugins around a single player.
+
+use std::time::Duration;
+
+use avian3d::prelude::*;
+use bevy::{
+    asset::AssetPlugin, mesh::MeshPlugin, prelude::*, state::app::StatesPlugin,
+    time::TimeUpdateStrategy, transform::TransformPlugin, window::PrimaryWindow,
+};
+
+use crate::{
+    GameState,
+    content::test_items,
+    inventory::InventoryNotice,
+    player::{PLAYER_COLLIDER_LENGTH, PLAYER_COLLIDER_RADIUS, Player},
+};
+
+/// Build the staged headless `App` skeleton shared by `Player` + `PhysicsPlugins` unit tests.
+///
+/// The caller adds its own feature plugins, resources, systems, and optional world spawns
+/// ([`spawn_primary_window`], [`spawn_static_floor`], [`spawn_player`]), then calls
+/// [`finish_app`] once composition is complete.
+///
+/// `InventoryNotice` and `Assets<StandardMaterial>` are registered up front because
+/// `RangedPlugin` and `PhysicsPlugins` systems/observers require them during `finish`/`cleanup`
+/// and updates in headless apps without `RenderPlugin` or UI plugins; omitting them causes an
+/// immediate missing-resource panic. `AudioSource` assets are likewise registered so weapon and
+/// combat audio handles resolve without `AudioPlugin`.
+pub(crate) fn base_app(step: Duration) -> App {
+    let mut app = App::new();
+    app.insert_resource(test_items().clone());
+    app.add_plugins((
+        MinimalPlugins,
+        StatesPlugin,
+        TransformPlugin,
+        AssetPlugin::default(),
+        MeshPlugin,
+        PhysicsPlugins::default(),
+    ))
+    .init_asset::<AudioSource>()
+    .init_resource::<Assets<StandardMaterial>>()
+    .init_resource::<InventoryNotice>()
+    .insert_state(GameState::Playing)
+    .insert_resource(TimeUpdateStrategy::ManualDuration(step));
+    app
+}
+
+/// Finalize plugin/schedule setup (`finish` + `cleanup`) and run `warmup_updates` ticks.
+///
+/// Call this only after all feature plugins, resources, systems, and initial entities have
+/// been added to `app`.
+pub(crate) fn finish_app(app: &mut App, warmup_updates: usize) {
+    app.finish();
+    app.cleanup();
+    for _ in 0..warmup_updates {
+        app.update();
+    }
+}
+
+/// Spawn a focused primary window for input systems that gate on window focus.
+pub(crate) fn spawn_primary_window(app: &mut App) -> Entity {
+    app.world_mut()
+        .spawn((
+            Window {
+                focused: true,
+                ..default()
+            },
+            PrimaryWindow,
+        ))
+        .id()
+}
+
+/// Spawn a static 20m x 0.2m x 20m floor slab with its top surface at `y = 0.0`.
+pub(crate) fn spawn_static_floor(app: &mut App) -> Entity {
+    app.world_mut()
+        .spawn((
+            RigidBody::Static,
+            Collider::cuboid(20.0, 0.2, 20.0),
+            Transform::from_xyz(0.0, -0.1, 0.0),
+        ))
+        .id()
+}
+
+/// Spawn a kinematic `Player` with `CustomPositionIntegration` and the standard capsule
+/// collider resting on the `y = 0.0` floor (`y = 0.905`).
+pub(crate) fn spawn_player(app: &mut App) -> Entity {
+    app.world_mut()
+        .spawn((
+            Player::default(),
+            RigidBody::Kinematic,
+            CustomPositionIntegration,
+            Collider::capsule(PLAYER_COLLIDER_RADIUS, PLAYER_COLLIDER_LENGTH),
+            Transform::from_xyz(0.0, 0.905, 0.0),
+        ))
+        .id()
+}

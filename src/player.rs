@@ -231,17 +231,11 @@ mod tests {
     use crate::{
         combat::{CombatPlugin, Hit},
         inventory::ItemKind,
+        test_app::{base_app, finish_app, spawn_player, spawn_primary_window, spawn_static_floor},
         weapon::WeaponPlugin,
     };
     use avian3d::prelude::*;
-    use bevy::{
-        asset::{AssetApp, AssetPlugin},
-        mesh::MeshPlugin,
-        state::app::StatesPlugin,
-        time::TimeUpdateStrategy,
-        transform::TransformPlugin,
-        window::PrimaryWindow,
-    };
+    use bevy::time::TimeUpdateStrategy;
     use std::time::Duration;
 
     const STEP: Duration = Duration::from_micros(15_625);
@@ -253,59 +247,24 @@ mod tests {
     }
 
     fn test_app() -> (App, Entity) {
-        let mut app = App::new();
-        app.insert_resource(test_items().clone());
-        app.add_plugins((
-            MinimalPlugins,
-            StatesPlugin,
-            TransformPlugin,
-            AssetPlugin::default(),
-            MeshPlugin,
-            PhysicsPlugins::default(),
-        ))
-        .init_asset::<AudioSource>()
-        .insert_state(GameState::Playing)
-        .insert_resource(TimeUpdateStrategy::ManualDuration(STEP))
-        .insert_resource(WorldLayout::SmokeArena)
-        .init_resource::<Dialogue>()
-        .init_resource::<Orbit>()
-        .init_resource::<MovementInput>()
-        .init_resource::<Keybinds>()
-        .init_resource::<ButtonInput<KeyCode>>()
-        .init_resource::<ButtonInput<MouseButton>>()
-        .add_plugins((CombatPlugin, WeaponPlugin))
-        .add_systems(PreUpdate, input.run_if(in_state(GameState::Playing)))
-        .add_systems(FixedUpdate, movement.run_if(in_state(GameState::Playing)))
-        .add_systems(Update, footsteps.run_if(in_state(GameState::Playing)))
-        .add_systems(Update, face_camera.before(CombatSystems::Detect))
-        .add_systems(OnEnter(GameState::Paused), freeze);
-        let world = app.world_mut();
-        world.spawn((
-            Window {
-                focused: true,
-                ..default()
-            },
-            PrimaryWindow,
-        ));
-        world.spawn((
-            RigidBody::Static,
-            Collider::cuboid(20.0, 0.2, 20.0),
-            Transform::from_xyz(0.0, -0.1, 0.0),
-        ));
-        let player = world
-            .spawn((
-                Player::default(),
-                RigidBody::Kinematic,
-                CustomPositionIntegration,
-                Collider::capsule(PLAYER_COLLIDER_RADIUS, PLAYER_COLLIDER_LENGTH),
-                Transform::from_xyz(0.0, 0.905, 0.0),
-            ))
-            .id();
-        app.finish();
-        app.cleanup();
-        for _ in 0..3 {
-            app.update();
-        }
+        let mut app = base_app(STEP);
+        app.insert_resource(WorldLayout::SmokeArena)
+            .init_resource::<Dialogue>()
+            .init_resource::<Orbit>()
+            .init_resource::<MovementInput>()
+            .init_resource::<Keybinds>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .add_plugins((CombatPlugin, WeaponPlugin))
+            .add_systems(PreUpdate, input.run_if(in_state(GameState::Playing)))
+            .add_systems(FixedUpdate, movement.run_if(in_state(GameState::Playing)))
+            .add_systems(Update, footsteps.run_if(in_state(GameState::Playing)))
+            .add_systems(Update, face_camera.before(CombatSystems::Detect))
+            .add_systems(OnEnter(GameState::Paused), freeze);
+        spawn_primary_window(&mut app);
+        spawn_static_floor(&mut app);
+        let player = spawn_player(&mut app);
+        finish_app(&mut app, 3);
         assert!(
             app.world()
                 .get::<Player>(player)

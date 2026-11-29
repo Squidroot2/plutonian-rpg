@@ -217,81 +217,36 @@ mod tests {
             sync_defense,
         },
         ranged::{Aiming, RangedCycle, RangedPhase, RangedPlugin},
+        test_app::{base_app, finish_app, spawn_player, spawn_primary_window, spawn_static_floor},
         weapon::{Hand, WeaponPlugin},
-    };
-    use avian3d::prelude::*;
-    use bevy::{
-        asset::{AssetApp, AssetPlugin},
-        mesh::MeshPlugin,
-        state::app::StatesPlugin,
-        time::TimeUpdateStrategy,
-        transform::TransformPlugin,
-        window::PrimaryWindow,
     };
     use std::time::Duration;
 
     const STEP: Duration = Duration::from_micros(15_625);
 
     fn blocking_test_app() -> (App, Entity) {
-        let mut app = App::new();
-        app.insert_resource(test_items().clone());
-        app.add_plugins((
-            MinimalPlugins,
-            StatesPlugin,
-            TransformPlugin,
-            AssetPlugin::default(),
-            MeshPlugin,
-            PhysicsPlugins::default(),
-        ))
-        .init_asset::<AudioSource>()
-        .init_resource::<Assets<StandardMaterial>>()
-        .insert_state(GameState::Playing)
-        .insert_resource(TimeUpdateStrategy::ManualDuration(STEP))
-        .insert_resource(crate::world::WorldLayout::SmokeArena)
-        .init_resource::<Dialogue>()
-        .init_resource::<crate::inventory::InventoryNotice>()
-        .init_resource::<crate::camera::Orbit>()
-        .init_resource::<MovementInput>()
-        .init_resource::<Keybinds>()
-        .init_resource::<ButtonInput<KeyCode>>()
-        .init_resource::<ButtonInput<MouseButton>>()
-        .add_plugins((CombatPlugin, WeaponPlugin, BlockingPlugin, RangedPlugin))
-        .add_systems(PreUpdate, input.run_if(in_state(GameState::Playing)))
-        .add_systems(FixedUpdate, movement.run_if(in_state(GameState::Playing)))
-        .add_systems(
-            Update,
-            sync_defense
-                .after(CombatSystems::Detect)
-                .before(CombatSystems::Resolve)
-                .run_if(resource_exists::<Items>),
-        );
-        let world = app.world_mut();
-        world.spawn((
-            Window {
-                focused: true,
-                ..default()
-            },
-            PrimaryWindow,
-        ));
-        world.spawn((
-            RigidBody::Static,
-            Collider::cuboid(20.0, 0.2, 20.0),
-            Transform::from_xyz(0.0, -0.1, 0.0),
-        ));
-        let player = world
-            .spawn((
-                Player::default(),
-                RigidBody::Kinematic,
-                CustomPositionIntegration,
-                Transform::from_xyz(0.0, 0.905, 0.0),
-                Collider::capsule(0.32, 1.15),
-            ))
-            .id();
-        app.finish();
-        app.cleanup();
-        for _ in 0..3 {
-            app.update();
-        }
+        let mut app = base_app(STEP);
+        app.insert_resource(crate::world::WorldLayout::SmokeArena)
+            .init_resource::<Dialogue>()
+            .init_resource::<crate::camera::Orbit>()
+            .init_resource::<MovementInput>()
+            .init_resource::<Keybinds>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .add_plugins((CombatPlugin, WeaponPlugin, BlockingPlugin, RangedPlugin))
+            .add_systems(PreUpdate, input.run_if(in_state(GameState::Playing)))
+            .add_systems(FixedUpdate, movement.run_if(in_state(GameState::Playing)))
+            .add_systems(
+                Update,
+                sync_defense
+                    .after(CombatSystems::Detect)
+                    .before(CombatSystems::Resolve)
+                    .run_if(resource_exists::<Items>),
+            );
+        spawn_primary_window(&mut app);
+        spawn_static_floor(&mut app);
+        let player = spawn_player(&mut app);
+        finish_app(&mut app, 3);
         (app, player)
     }
 
