@@ -49,6 +49,63 @@ pub(crate) struct HealthRecovery {
     accrued: f64,
 }
 
+/// The player's Focus-derived casting pool. Powers spend whole points and
+/// recovery accrues fractionally, mirroring health recovery but with no
+/// post-hit wait: Uumma recovers during fights by design.
+#[derive(Component)]
+pub(crate) struct Uumma {
+    current: u16,
+    maximum: u16,
+    points_per_second: f64,
+    accrued: f64,
+}
+
+impl Uumma {
+    pub(crate) fn new(maximum: u16, points_per_second: f64) -> Self {
+        Self {
+            current: maximum,
+            maximum,
+            points_per_second,
+            accrued: 0.0,
+        }
+    }
+
+    #[allow(dead_code, reason = "Read by the future Uumma HUD bar")]
+    pub(crate) fn current(&self) -> u16 {
+        self.current
+    }
+
+    #[allow(dead_code, reason = "Read by the future Uumma HUD bar")]
+    pub(crate) fn maximum(&self) -> u16 {
+        self.maximum
+    }
+
+    #[allow(dead_code, reason = "Read by future Power casting")]
+    pub(crate) fn rate(&self) -> f64 {
+        self.points_per_second
+    }
+
+    pub(crate) fn tuning(&self) -> (u16, f64) {
+        (self.maximum, self.points_per_second)
+    }
+
+    /// Raising the maximum preserves the current amount, as health and
+    /// stamina do; lowering it clamps the current amount to the new maximum.
+    pub(crate) fn set_maximum(&mut self, maximum: u16) {
+        self.maximum = maximum;
+        self.current = self.current.min(maximum);
+    }
+
+    pub(crate) fn set_rate(&mut self, points_per_second: f64) {
+        self.points_per_second = points_per_second;
+    }
+
+    #[allow(dead_code, reason = "Written by future Power casting")]
+    pub(crate) fn set_current(&mut self, current: u16) {
+        self.current = current.min(self.maximum);
+    }
+}
+
 impl HealthRecovery {
     pub(crate) fn character(points_per_second: f64) -> Self {
         Self::new(Duration::from_secs(5), points_per_second)
@@ -171,7 +228,12 @@ impl Plugin for CombatPlugin {
             )
             .add_systems(
                 FixedUpdate,
-                (tick_protection, recover_health, expire_corpses)
+                (
+                    tick_protection,
+                    recover_health,
+                    recover_uumma,
+                    expire_corpses,
+                )
                     .run_if(in_state(GameState::Playing))
                     .run_if(|dialogue: Res<Dialogue>| !dialogue.is_open()),
             )
@@ -265,6 +327,23 @@ fn recover_health(
             health.current += points
                 .saturating_as::<u16>()
                 .min(health.maximum - health.current);
+        }
+    }
+}
+
+fn recover_uumma(time: Res<Time<Fixed>>, mut actors: Query<&mut Uumma, Without<Dead>>) {
+    for mut pool in &mut actors {
+        if pool.current >= pool.maximum {
+            continue;
+        }
+        let delta = time.delta();
+        pool.accrued += delta.as_secs_f64() * pool.points_per_second;
+        let points = pool.accrued.floor();
+        pool.accrued -= points;
+        if points > 0.0 {
+            pool.current += points
+                .saturating_as::<u16>()
+                .min(pool.maximum - pool.current);
         }
     }
 }
@@ -464,5 +543,50 @@ mod tests {
             .get::<Health>(target)
             .expect("target must have health");
         assert_eq!(health.current(), 4);
+    }
+
+    #[test]
+    fn uumma_recovers_whole_points_up_to_its_maximum_during_fights() {
+        const STEP: Duration = Duration::from_micros(15_625);
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin, CombatPlugin))
+            .init_state::<GameState>()
+            .init_resource::<Dialogue>()
+            .insert_resource(TimeUpdateStrategy::ManualDuration(STEP));
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        let pool = app.world_mut().spawn(Uumma::new(100, 5.0)).id();
+        app.world_mut()
+            .get_mut::<Uumma>(pool)
+            .expect("spawned pool")
+            .set_current(90);
+        // Five points per second accrue 0.078125 per tick: twelve ticks stay
+        // fractional and the thirteenth applies the first whole point.
+        for _ in 0..12 {
+            app.update();
+        }
+        assert_eq!(app.world().get::<Uumma>(pool).expect("pool").current(), 90);
+        // Confirmed hits do not pause Uumma the way they pause health.
+        for _ in 0..13 {
+            app.world_mut().write_message(ConfirmedHit {
+                source: pool,
+                target: pool,
+                contact: None,
+            });
+            app.update();
+        }
+        assert_eq!(app.world().get::<Uumma>(pool).expect("pool").current(), 91);
+        // Recovery caps at the maximum instead of overflowing it.
+        app.world_mut()
+            .get_mut::<Uumma>(pool)
+            .expect("spawned pool")
+            .set_current(99);
+        for _ in 0..64 {
+            app.update();
+        }
+        let pool = app.world().get::<Uumma>(pool).expect("pool");
+        assert_eq!(pool.current(), 100);
+        assert!(pool.accrued < 1.0);
     }
 }

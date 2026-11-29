@@ -381,7 +381,7 @@
     "npc_contributions": [],
     "player": 70
   },
-  "format_version": 17,
+  "format_version": 18,
   "inventory": {
     "stacks": {
       "battery": 1,
@@ -727,6 +727,7 @@
     "ranks": {
       "agility": 5,
       "endurance": 5,
+      "focus": 5,
       "marksmanship": 5,
       "strength": 5,
       "vitality": 7

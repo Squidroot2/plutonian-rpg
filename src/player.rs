@@ -4,9 +4,10 @@ pub(crate) use progression::{CharacterProgress, SavedProgress};
 use crate::{
     GameState,
     attributes::{
-        AttributeRanks, CarryLimits, MeleeDamageMultiplier, MovementCosts, RangedDamageMultiplier,
+        AttributeRanks, CarryLimits, MeleeDamageMultiplier, MovementCosts, PowerStrengthMultiplier,
+        RangedDamageMultiplier,
     },
-    combat::{CombatSystems, Defense, Health, HealthRecovery},
+    combat::{CombatSystems, Defense, Health, HealthRecovery, Uumma},
     content::Items,
     dungeon::Area,
     equipment::Equipment,
@@ -102,13 +103,20 @@ pub(crate) struct NewPlayerName(pub(crate) String);
 #[require(Dodge, Health = Health::new(AttributeRanks::default().effects().health), Defense, crate::combat::HitProtection = crate::combat::HitProtection::new(PLAYER_HIT_PROTECTION_SECONDS))]
 #[require(HealthRecovery = HealthRecovery::character(AttributeRanks::default().effects().health_per_second))]
 #[require(
+    Uumma = Uumma::new(
+        AttributeRanks::default().effects().uumma,
+        AttributeRanks::default().effects().uumma_per_second
+    )
+)]
+#[require(
     AttributeRanks,
     CharacterProgress,
     crate::experience::Experience,
     CarryLimits,
     MovementCosts,
     MeleeDamageMultiplier,
-    RangedDamageMultiplier
+    RangedDamageMultiplier,
+    PowerStrengthMultiplier
 )]
 #[require(
     Stamina,
