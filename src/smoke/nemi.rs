@@ -37,6 +37,7 @@ pub(super) enum Check {
     Refusal,
     OpenLog,
     SelectFailure,
+    SelectFailedSubtab,
     CloseLog,
     FinishRecovering,
     Collapse,
@@ -172,6 +173,7 @@ pub(super) fn drive(
         | Check::Refusal
         | Check::OpenLog
         | Check::SelectFailure
+        | Check::SelectFailedSubtab
         | Check::CloseLog => check_nemi_reactions(
             &items, stage, home, nemi, quest, dialogue, &catalog, log, selection, bag, equipment,
             rows, window, camera, keys, mouse, orbit, commands, player, dodge, transform, thrust,
@@ -305,6 +307,12 @@ fn check_nemi_reactions(
                 rows.iter()
                     .any(|(_, row)| row.id == RELIGHT_BEACON && row.status == QuestStatus::Active)
             );
+            // The log opens on the Active subtab; step left to Failed.
+            keys.press(KeyCode::ArrowLeft);
+            *stage = Check::SelectFailedSubtab;
+        }
+        Check::SelectFailedSubtab => {
+            assert!(log.is_on(MenuTab::Quest));
             let (row, _) = rows
                 .iter()
                 .find(|(_, row)| row.id == LAST_LIGHT && row.status == QuestStatus::Failed)
