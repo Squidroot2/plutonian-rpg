@@ -111,7 +111,7 @@ If the local display is unreliable or software rendering takes too long,
 push your branch and dispatch the **Smoke** workflow on that branch:
 
 ```sh
-gh workflow run smoke-spike.yml --ref "$(git branch --show-current)"
+gh workflow run smoke.yml --ref "$(git branch --show-current)"
 ```
 
 You can also choose the branch under **Actions → Smoke → Run workflow**.
