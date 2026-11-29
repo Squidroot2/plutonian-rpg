@@ -31,9 +31,10 @@ impl ItemKind {
     pub const RoachMeat: Self = Self(ContentId::new("roach_meat"));
     pub const Shortsword: Self = Self(ContentId::new("shortsword"));
     pub const Mycelium: Self = Self(ContentId::new("mycelium"));
+    pub const CarapaceShield: Self = Self(ContentId::new("carapace_shield"));
 
     pub const MATERIALS: [Self; 3] = [Self::Battery, Self::Scrap, Self::MethanePouch];
-    const REQUIRED: [Self; 17] = [
+    const REQUIRED: [Self; 18] = [
         Self::Battery,
         Self::Scrap,
         Self::MethanePouch,
@@ -51,6 +52,7 @@ impl ItemKind {
         Self::RoachMeat,
         Self::Shortsword,
         Self::Mycelium,
+        Self::CarapaceShield,
     ];
 
     pub(crate) fn parse(value: &str) -> Result<Self, String> {
@@ -225,6 +227,7 @@ enum ItemType {
 enum ArmorSlot {
     Body,
     Helmet,
+    OffHand,
 }
 
 impl ItemDefinition {
@@ -292,6 +295,7 @@ impl ItemDefinition {
                 let slot = match slot {
                     ArmorSlot::Body => EquipmentSlot::Body,
                     ArmorSlot::Helmet => EquipmentSlot::Helmet,
+                    ArmorSlot::OffHand => EquipmentSlot::OffHand,
                 };
                 (slot, defense, minimum_strength)
             }

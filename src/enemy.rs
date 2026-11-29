@@ -982,7 +982,9 @@ pub(crate) mod tests {
             1
         );
         assert_eq!(
-            world.actor_data::<Equipment>().total_defense(test_items()),
+            world
+                .actor_data::<Equipment>()
+                .total_defense(test_items(), false),
             2
         );
     }

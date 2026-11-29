@@ -89,6 +89,12 @@ impl RangedAnimations {
             }
             graph.add_clip_with_mask(handles[PISTOL_IDLE_CLIP].clone(), mask, 1.0, graph.root)
         });
+        for clip in [SHIELD_RAISE_CLIP, SHIELD_LOWER_CLIP, SHIELD_BLOCK_IDLE_CLIP] {
+            graph
+                .get_mut(nodes[clip])
+                .expect("shield pose node")
+                .add_mask(arms[usize::from(Hand::Off)].overlay());
+        }
         let mut gait_nodes = |start: usize, mask| {
             std::array::from_fn(|gait| {
                 graph.add_clip_with_mask(handles[start + gait].clone(), mask, 1.0, graph.root)
@@ -127,7 +133,28 @@ impl RangedPose {
         weapon: Option<WeaponKind>,
         cycle: Option<&RangedCycle>,
         aiming: bool,
+        block: Option<crate::blocking::BlockStance>,
     ) -> Option<Self> {
+        if hand == Hand::Off
+            && weapon.is_none()
+            && let Some(stance) = block
+        {
+            return match stance {
+                crate::blocking::BlockStance::NotRaised => None,
+                crate::blocking::BlockStance::Raising { elapsed } => Some(Self {
+                    node: library.nodes[SHIELD_RAISE_CLIP],
+                    elapsed: Some(elapsed),
+                }),
+                crate::blocking::BlockStance::Blocking => Some(Self {
+                    node: library.nodes[SHIELD_BLOCK_IDLE_CLIP],
+                    elapsed: None,
+                }),
+                crate::blocking::BlockStance::Lowering { elapsed } => Some(Self {
+                    node: library.nodes[SHIELD_LOWER_CLIP],
+                    elapsed: Some(elapsed),
+                }),
+            };
+        }
         let side = usize::from(hand);
         let (idle, aim, fire, reload) = match weapon {
             Some(WeaponKind::Musket) => (

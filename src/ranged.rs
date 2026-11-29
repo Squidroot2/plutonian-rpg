@@ -415,6 +415,7 @@ fn cycle(
             &Inventory,
             &mut RangedCycle,
             Has<Aiming>,
+            Option<&crate::blocking::BlockStance>,
         ),
         Without<Dead>,
     >,
@@ -433,10 +434,12 @@ fn cycle(
         bag,
         mut cycle,
         aiming,
+        block,
     )) = players.single_mut()
     else {
         return;
     };
+    let blocking = block.is_some_and(|b| b.is_raising_or_blocking());
     let speed = ranks.weapon_speed();
     let delta = time.delta_secs();
     for hand in Hand::ALL {
@@ -458,7 +461,7 @@ fn cycle(
                     hand,
                     item,
                     *stance,
-                    dodge.active(),
+                    dodge.active() || blocking,
                     speed,
                     delta,
                 );
@@ -487,6 +490,7 @@ fn cycle(
                     &mut notice,
                     hand,
                     aiming,
+                    blocking,
                 );
             }
         }
@@ -566,11 +570,13 @@ fn try_fire(
     notice: &mut InventoryNotice,
     hand: Hand,
     aiming: bool,
+    blocking: bool,
 ) {
     let slot = hand.slot();
     if *stance == WeaponStance::Holstered
         || !player.grounded
         || dodge.active()
+        || blocking
         || menu.is_some_and(|menu| menu.is_open())
         || !bindings.just_pressed_any(hand.control(), keys, buttons)
     {

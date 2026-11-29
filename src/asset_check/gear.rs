@@ -252,15 +252,10 @@ mod tests {
             .validate()
             .expect("shipped gear expectations must validate");
         assert_eq!(expectations.ordered.len(), 3);
-        // The shield has art but no catalog entry yet; it stands alone.
         let items = crate::content::test_items();
         assert!(items.require(ItemKind::MethaneMusket).is_ok());
         assert!(items.require(ItemKind::ScatterPistol).is_ok());
-        assert!(
-            items
-                .require(ItemKind::parse("carapace_shield").expect("valid id"))
-                .is_err()
-        );
+        assert!(items.require(ItemKind::CarapaceShield).is_ok());
     }
 
     #[test]

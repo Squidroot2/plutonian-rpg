@@ -4,6 +4,7 @@ pub mod art_preview;
 /// Headless validation rules for checked-in models.
 pub mod asset_check;
 mod attributes;
+mod blocking;
 mod camera;
 mod cave;
 mod combat;
@@ -178,6 +179,7 @@ fn add_game_plugins(
             worm::WormPlugin,
             interaction::InteractionPlugin,
         ))
+        .add_plugins(blocking::BlockingPlugin)
         .add_plugins((
             ui::inventory_ui::InventoryUiPlugin,
             ui::title::TitlePlugin,

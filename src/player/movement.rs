@@ -24,8 +24,8 @@ impl Player {
     }
 
     /// Update locomotion state and return the intended horizontal velocity and gravity.
-    /// Aiming holds the dedicated aim speed: sprinting is unavailable and the
-    /// run toggle never engages while the crosshair is up.
+    /// Aiming and blocking each hold their own dedicated speed: sprinting is
+    /// unavailable and the run toggle never engages while either stance is active.
     fn travel_velocity(
         &mut self,
         dodge: &Dodge,
@@ -34,6 +34,7 @@ impl Player {
         can_move: bool,
         agile: bool,
         aiming: bool,
+        blocking: bool,
         yaw: f32,
         delta: f32,
     ) -> (Vec3, f32) {
@@ -48,15 +49,16 @@ impl Player {
         } else {
             Vec2::ZERO
         };
+        let slowed = aiming || blocking;
         self.movement_direction = direction;
-        self.pace = if agile && self.run_enabled && direction != Vec2::ZERO && !aiming {
+        self.pace = if agile && self.run_enabled && direction != Vec2::ZERO && !slowed {
             Pace::Run
         } else {
             Pace::Walk
         };
         if agile
             && input.sprint
-            && !aiming
+            && !slowed
             && direction.y > 0.0
             && direction.x == 0.0
             && !self.sprint_exhausted
@@ -67,7 +69,9 @@ impl Player {
             }
             self.sprint_exhausted = stamina.is_empty();
         }
-        let speed = if aiming {
+        let speed = if blocking {
+            crate::blocking::BLOCK_SPEED_MPS
+        } else if aiming {
             crate::ranged::AIM_SPEED_MPS
         } else {
             self.pace.speed()
@@ -359,10 +363,10 @@ pub(crate) fn face_camera(
     // no combat facing to preserve.
     let drawn_facing = Quat::from_rotation_y(orbit.yaw + std::f32::consts::PI);
     for (mut transform, stance, player, equipment) in &mut players {
-        let armed = items.as_ref().is_some_and(|items| {
+        let armed = items.as_ref().is_some_and(|_| {
             EquipmentSlot::HANDS
                 .into_iter()
-                .any(|hand| equipment.weapon(hand, items).is_some())
+                .any(|hand| equipment.get(hand).is_some())
         });
         let facing = match stance {
             WeaponStance::Drawn if armed => Some(drawn_facing),
@@ -405,6 +409,7 @@ pub(crate) fn movement(
         &MovementCosts,
         &CarryLimits,
         Has<crate::ranged::Aiming>,
+        Option<&crate::blocking::BlockStance>,
     )>,
 ) {
     let dodge_request = input.dodge.take();
@@ -422,8 +427,10 @@ pub(crate) fn movement(
         costs,
         limits,
         aiming,
+        block,
     ) in &mut players
     {
+        let blocking = block.is_some_and(|b| b.is_raising_or_blocking());
         let can_act = !dialogue.is_open() && !attack.active();
         let agile = weight <= limits.capacity_kg;
         let can_move = weight <= limits.movement_limit_kg && can_act;
@@ -453,9 +460,10 @@ pub(crate) fn movement(
             player.velocity.y = -GROUND_STICK_SPEED;
         }
         if can_move && agile && player.grounded {
-            // Dodging is unavailable while aiming a ranged weapon.
-            if let Some(direction) =
-                dodge_request.filter(|_| !aiming && dodge.ready() && stamina.try_spend(costs.dodge))
+            // Dodging is unavailable while aiming or blocking, and jumping is
+            // unavailable while blocking.
+            if let Some(direction) = dodge_request
+                .filter(|_| !aiming && !blocking && dodge.ready() && stamina.try_spend(costs.dodge))
             {
                 let heading = if direction == Vec2::ZERO {
                     camera_heading(Vec2::NEG_Y, orbit.yaw)
@@ -464,7 +472,7 @@ pub(crate) fn movement(
                 };
                 dodge.start(heading);
                 player.launch(DODGE_LAUNCH_SPEED);
-            } else if jump_requested && stamina.try_spend(costs.jump) {
+            } else if !blocking && jump_requested && stamina.try_spend(costs.jump) {
                 player.launch(JUMP_SPEED);
             }
         }
@@ -475,6 +483,7 @@ pub(crate) fn movement(
             can_move,
             agile,
             aiming,
+            blocking,
             orbit.yaw,
             delta,
         );
