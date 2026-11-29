@@ -224,8 +224,11 @@ pub fn validate_data_root(root: &std::path::Path) -> Result<(), String> {
     println!("Validated {dialogue_path}");
 
     let quest_path = "quests/catalog.quest.ron";
-    let _: crate::quest::QuestCatalog =
+    let quests: crate::quest::QuestCatalog =
         read_ron(root.join(quest_path)).map_err(|error| format!("{quest_path}: {error}"))?;
+    quests
+        .validate()
+        .map_err(|error| format!("{quest_path}: {error}"))?;
     println!("Validated {quest_path}");
     Ok(())
 }

@@ -1,6 +1,10 @@
 use crate::{
     GameState,
-    content::ContentId,
+    combat::{ActorDefeated, CombatSystems, Dead, Health},
+    content::{ContentId, NpcId},
+    dialogue::{Dialogue, DialogueCatalog, DialogueRegistry, NoticeId},
+    experience::ExperienceUpdates,
+    save::RunSave,
     world::{SessionEntity, WorldLayout},
 };
 use bevy::{
@@ -30,6 +34,9 @@ pub(crate) const CAVERN_HUSHCAP_IDS: [ContentId; 8] = [
 
 pub(crate) const CAVERN_HUSHCAP_GOAL: usize = 5;
 pub(crate) const MYCELIUM_GOAL: u32 = 5;
+// Match the notice ID in data/dialogue/catalog.dialogue.ron.
+pub(crate) const MAIN_THREAD_BROKEN: NoticeId = NoticeId("quest.main_thread_broken");
+pub(crate) const QUEST_NOTICES: &[NoticeId] = &[MAIN_THREAD_BROKEN];
 
 #[derive(
     Clone,
@@ -132,6 +139,10 @@ pub(crate) struct QuestDefinition {
     outpost_only: bool,
     #[serde(default)]
     requires_beacon: bool,
+    #[serde(default)]
+    depends_on: Vec<String>,
+    #[serde(default)]
+    critical: bool,
     starts_when: Vec<Condition>,
     first_objective: String,
     #[serde(default)]
@@ -140,6 +151,17 @@ pub(crate) struct QuestDefinition {
 }
 
 impl QuestDefinition {
+    fn depends_on_npc(&self, npc: NpcId) -> bool {
+        self.depends_on.iter().any(|id| id == npc.key())
+    }
+
+    fn has_dead_dependency(&self, dead_npcs: &BTreeSet<NpcId>) -> bool {
+        self.depends_on
+            .iter()
+            .filter_map(|id| NpcId::from_key(id))
+            .any(|npc| dead_npcs.contains(&npc))
+    }
+
     fn objective_index(&self, id: &str) -> Option<usize> {
         self.objectives
             .iter()
@@ -147,6 +169,11 @@ impl QuestDefinition {
     }
 
     fn validate(&self, ids: &BTreeSet<&str>) -> Result<(), String> {
+        for npc in &self.depends_on {
+            if NpcId::from_key(npc).is_none() {
+                return Err(format!("Quest {} depends on unknown NPC: {npc}", self.id));
+            }
+        }
         if self.completion_xp == 0 {
             return Err(format!("Quest {} needs positive completion_xp", self.id));
         }
@@ -369,6 +396,7 @@ pub(crate) struct QuestJournal {
     layout: WorldLayout,
     progress: BTreeMap<String, QuestProgress>,
     occurred: BTreeSet<QuestAction>,
+    dead_npcs: BTreeSet<NpcId>,
     pending_completion_xp: u64,
     cavern_defeats: BTreeSet<ContentId>,
 }
@@ -489,6 +517,7 @@ impl QuestJournal {
             layout,
             progress,
             occurred: snapshot.occurred.clone(),
+            dead_npcs: BTreeSet::new(),
             pending_completion_xp: 0,
             cavern_defeats: snapshot.cavern_defeats.clone(),
         };
@@ -558,6 +587,46 @@ impl QuestJournal {
         std::mem::take(&mut self.pending_completion_xp)
     }
 
+    /// Record an NPC death and fail any active quests that depend on them.
+    /// Returns `true` when a critical quest's thread was broken and the doom notice should fire.
+    pub(crate) fn record_npc_death(&mut self, npc: NpcId) -> bool {
+        if !self.dead_npcs.insert(npc) {
+            return false;
+        }
+        let reason = format!("{} died.", npc.display_name());
+        let mut doom = false;
+        let mut changed = false;
+        for quest in &self.catalog.0 {
+            if !quest.depends_on_npc(npc) {
+                continue;
+            }
+            match self.progress.get_mut(&quest.id) {
+                Some(progress) if matches!(progress.outcome, QuestOutcome::Active(_)) => {
+                    progress.outcome = QuestOutcome::Failed(reason.clone());
+                    changed = true;
+                    if quest.critical {
+                        doom = true;
+                    }
+                }
+                None => {
+                    if quest.critical {
+                        doom = true;
+                    }
+                }
+                Some(_) => {}
+            }
+        }
+        if changed {
+            self.settle(None);
+        }
+        doom
+    }
+
+    /// Record NPCs that are already dead when restoring a saved session without firing doom notices.
+    pub(crate) fn sync_dead_npcs(&mut self, dead: impl IntoIterator<Item = NpcId>) {
+        self.dead_npcs.extend(dead);
+    }
+
     pub(crate) fn record(&mut self, action: QuestAction) {
         self.occurred.insert(action);
         let condition = Condition::Action(action);
@@ -607,6 +676,7 @@ impl QuestJournal {
                 }
                 match self.progress.get(&quest.id) {
                     None if (!quest.requires_beacon || self.beacon_powered())
+                        && !quest.has_dead_dependency(&self.dead_npcs)
                         && quest.starts_when.iter().any(|rule| {
                             Some(rule) == trigger.as_ref() || self.persistent(rule)
                         }) =>
@@ -710,6 +780,10 @@ struct BeaconLens;
 pub struct SpawnBeaconLens(pub Vec3);
 impl Plugin for QuestPlugin {
     fn build(&self, app: &mut App) {
+        app.init_resource::<DialogueRegistry>();
+        app.world_mut()
+            .resource_mut::<DialogueRegistry>()
+            .require_notices(QUEST_NOTICES);
         app.init_asset::<QuestCatalog>()
             .init_asset_loader::<QuestCatalogLoader>()
             .init_resource::<QuestJournal>()
@@ -719,15 +793,58 @@ impl Plugin for QuestPlugin {
                     exited: GameState::Loading,
                     entered: GameState::Playing,
                 },
-                effects,
+                (sync_dead_npcs, effects).chain(),
             )
             .add_systems(
                 Update,
-                effects
-                    .run_if(in_state(GameState::Playing))
-                    .run_if(resource_changed::<QuestJournal>)
-                    .after(crate::interaction::InteractionSystems),
+                (
+                    react_to_npc_deaths
+                        .after(CombatSystems::Resolve)
+                        .before(ExperienceUpdates)
+                        .run_if(in_state(GameState::Playing)),
+                    effects
+                        .run_if(in_state(GameState::Playing))
+                        .run_if(resource_changed::<QuestJournal>)
+                        .after(crate::interaction::InteractionSystems),
+                ),
             );
+    }
+}
+
+fn sync_dead_npcs(
+    mut journal: ResMut<QuestJournal>,
+    npcs: Query<(&NpcId, &Health, Has<Dead>)>,
+    run: Option<Res<RunSave>>,
+) {
+    let world_dead = npcs
+        .iter()
+        .filter(|(_, health, dead)| *dead || health.is_empty())
+        .map(|(&id, _, _)| id);
+    let saved_dead = run
+        .as_deref()
+        .and_then(RunSave::checkpoint)
+        .into_iter()
+        .flat_map(crate::save::Snapshot::dead_npcs);
+    journal.sync_dead_npcs(world_dead.chain(saved_dead));
+}
+
+fn react_to_npc_deaths(
+    mut defeats: MessageReader<ActorDefeated>,
+    npcs: Query<&NpcId>,
+    mut journal: ResMut<QuestJournal>,
+    dialogue_catalog: Option<Res<DialogueCatalog>>,
+    mut dialogue: Option<ResMut<Dialogue>>,
+) {
+    let mut doom = false;
+    for &ActorDefeated(entity) in defeats.read() {
+        if let Ok(&npc) = npcs.get(entity)
+            && journal.record_npc_death(npc)
+        {
+            doom = true;
+        }
+    }
+    if doom && let (Some(catalog), Some(dialogue)) = (dialogue_catalog, dialogue.as_deref_mut()) {
+        dialogue.show_notice(&catalog, MAIN_THREAD_BROKEN);
     }
 }
 
@@ -1228,6 +1345,187 @@ mod tests {
                 .validate()
                 .expect_err("a failure transition cannot grant early credit")
                 .contains("credit_early")
+        );
+    }
+
+    fn quest_with_dependency(
+        id: &str,
+        starts_when: Vec<Condition>,
+        critical: bool,
+    ) -> QuestDefinition {
+        QuestDefinition {
+            id: id.into(),
+            title: "Sample Dependency Quest".into(),
+            summary: "Summary".into(),
+            completion: "Done".into(),
+            completion_xp: 50,
+            outpost_only: false,
+            requires_beacon: false,
+            depends_on: vec![NpcId::Tovan.key().into()],
+            critical,
+            starts_when,
+            first_objective: "step".into(),
+            interrupts: Vec::new(),
+            objectives: vec![Objective {
+                id: "step".into(),
+                title: "Step".into(),
+                directions: "Directions".into(),
+                transitions: vec![Transition {
+                    when: Condition::Action(QuestAction::ShowedTovanMycelium),
+                    to: Destination::Complete,
+                    credit: true,
+                    credit_early: false,
+                }],
+            }],
+        }
+    }
+
+    #[test]
+    fn catalog_rejects_unknown_npc_dependency() {
+        let mut catalog = test_journal().catalog;
+        catalog.0[0].depends_on.push("nonexistent_npc".into());
+        let error = catalog
+            .validate()
+            .expect_err("unknown NPC dependency must fail validation");
+        assert!(error.contains("nonexistent_npc"));
+    }
+
+    #[test]
+    fn ordinary_active_quest_fails_without_doom_when_depended_npc_dies() {
+        let mut catalog = test_journal().catalog;
+        catalog.0.push(quest_with_dependency(
+            "tovan_ordinary",
+            vec![Condition::SessionStart],
+            false,
+        ));
+        catalog.validate().expect("valid quest with dependency");
+
+        let mut journal = QuestJournal::new(catalog, WorldLayout::Outpost);
+        assert_eq!(journal.status("tovan_ordinary"), Some(QuestStatus::Active));
+
+        let doom = journal.record_npc_death(NpcId::Tovan);
+        assert!(!doom);
+        assert_eq!(journal.status("tovan_ordinary"), Some(QuestStatus::Failed));
+        assert!(matches!(
+            &journal
+                .progress
+                .get("tovan_ordinary")
+                .expect("failed entry")
+                .outcome,
+            QuestOutcome::Failed(reason) if reason.contains("Tovan")
+        ));
+    }
+
+    #[test]
+    fn ordinary_untaken_quest_is_never_offered_when_depended_npc_is_dead() {
+        let mut catalog = test_journal().catalog;
+        catalog.0.push(quest_with_dependency(
+            "tovan_ordinary",
+            vec![Condition::Action(QuestAction::TalkedToNemi)],
+            false,
+        ));
+        catalog.validate().expect("valid quest with dependency");
+
+        let mut journal = QuestJournal::new(catalog, WorldLayout::Outpost);
+        assert_eq!(journal.status("tovan_ordinary"), None);
+
+        let doom = journal.record_npc_death(NpcId::Tovan);
+        assert!(!doom);
+        assert_eq!(journal.status("tovan_ordinary"), None);
+
+        journal.record(QuestAction::TalkedToNemi);
+        assert_eq!(journal.status("tovan_ordinary"), None);
+    }
+
+    #[test]
+    fn critical_active_quest_fails_and_triggers_doom_when_depended_npc_dies() {
+        let mut catalog = test_journal().catalog;
+        catalog.0.push(quest_with_dependency(
+            "tovan_critical",
+            vec![Condition::SessionStart],
+            true,
+        ));
+        catalog.validate().expect("valid critical quest");
+
+        let mut journal = QuestJournal::new(catalog, WorldLayout::Outpost);
+        assert_eq!(journal.status("tovan_critical"), Some(QuestStatus::Active));
+
+        let doom = journal.record_npc_death(NpcId::Tovan);
+        assert!(doom);
+        assert_eq!(journal.status("tovan_critical"), Some(QuestStatus::Failed));
+    }
+
+    #[test]
+    fn critical_untaken_quest_triggers_doom_without_journal_entry_when_depended_npc_dies() {
+        let mut catalog = test_journal().catalog;
+        catalog.0.push(quest_with_dependency(
+            "tovan_critical",
+            vec![Condition::Action(QuestAction::TalkedToNemi)],
+            true,
+        ));
+        catalog.validate().expect("valid critical quest");
+
+        let mut journal = QuestJournal::new(catalog, WorldLayout::Outpost);
+        assert_eq!(journal.status("tovan_critical"), None);
+
+        let doom = journal.record_npc_death(NpcId::Tovan);
+        assert!(doom);
+        assert_eq!(journal.status("tovan_critical"), None);
+
+        // Even if the trigger action happens afterwards, the quest is never offered.
+        journal.record(QuestAction::TalkedToNemi);
+        assert_eq!(journal.status("tovan_critical"), None);
+    }
+
+    #[test]
+    fn quests_without_dependencies_behave_unchanged_when_npcs_die() {
+        let mut journal = test_journal();
+        assert_eq!(journal.status(LAST_LIGHT), Some(QuestStatus::Active));
+
+        let doom = journal.record_npc_death(NpcId::Nemi);
+        assert!(!doom);
+        assert_eq!(journal.status(LAST_LIGHT), Some(QuestStatus::Active));
+
+        journal.record(QuestAction::TalkedToNemi);
+        journal.record(QuestAction::RecoveredCore);
+        journal.record(QuestAction::ReturnedCore);
+        assert_eq!(journal.status(LAST_LIGHT), Some(QuestStatus::Completed));
+    }
+
+    #[test]
+    fn shared_death_path_fails_quest_and_shows_doom_notice() {
+        let mut catalog = test_journal().catalog;
+        catalog.0.push(quest_with_dependency(
+            "tovan_critical",
+            vec![Condition::SessionStart],
+            true,
+        ));
+        let journal = QuestJournal::new(catalog, WorldLayout::Outpost);
+        let dialogue_catalog = crate::dialogue::test_catalog();
+
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_plugins(bevy::state::app::StatesPlugin)
+            .insert_state(GameState::Playing)
+            .add_message::<ActorDefeated>()
+            .insert_resource(journal)
+            .insert_resource(dialogue_catalog.clone())
+            .init_resource::<Dialogue>()
+            .add_systems(
+                Update,
+                react_to_npc_deaths.run_if(in_state(GameState::Playing)),
+            );
+
+        let tovan = app.world_mut().spawn(NpcId::Tovan).id();
+        app.world_mut().write_message(ActorDefeated(tovan));
+        app.update();
+
+        let journal = app.world().resource::<QuestJournal>();
+        assert_eq!(journal.status("tovan_critical"), Some(QuestStatus::Failed));
+        let dialogue = app.world().resource::<Dialogue>();
+        assert_eq!(
+            dialogue.text(),
+            Some(dialogue_catalog.notice_text(MAIN_THREAD_BROKEN))
         );
     }
 }

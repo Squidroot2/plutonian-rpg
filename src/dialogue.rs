@@ -756,6 +756,7 @@ mod tests {
         crate::crossing::register_topics(&mut registry);
         registry.require_notices(crate::interaction::BEACON_NOTICES);
         registry.require_notices(crate::dungeon::RELAY_NOTICES);
+        registry.require_notices(crate::quest::QUEST_NOTICES);
         registry
     }
 

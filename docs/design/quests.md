@@ -150,7 +150,7 @@ During loading, the game requests `data://quests/catalog.quest.ron`.
 `QuestCatalogLoader` parses RON and validates the catalog before play begins.
 Validation rejects missing or duplicate quest IDs and objective IDs, blank
 IDs, empty activation/objective/transition lists, unknown objective targets,
-invalid quest references, missing or zero `completion_xp`, invalid
+invalid quest references, unknown NPC dependencies, missing or zero `completion_xp`, invalid
 `credit_early` combinations, and cycles made
 of persistent transitions.
   The shipped catalog also requires the IDs
