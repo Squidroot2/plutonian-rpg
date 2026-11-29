@@ -325,18 +325,3 @@ and added later only if the feel demands it.
   in `src/enemy/ranged.rs`,
   the Barracks and Supply chest placements,
   and the player guide's ranged weapons section.
-
-## Out of scope
-
-- Further ranged weapon variants beyond the musket and scatter pistol.
-- Multi-shot weapons,
-  magazines,
-  and fire modes.
-- Damage falloff (named above as a future tuning lever).
-- Draw and holster time (named above as the future counterweight
-  to loaded-weapon swapping).
-- Enemies operating ranged weapons;
-  guards keep their polearms.
-- A weak-point or critical-hit system.
-  The vital-areas fiction leaves the door open,
-  but nothing in this design depends on it.

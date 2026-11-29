@@ -285,13 +285,3 @@ save format, and no version bump is taken.
   are created from this document once it
   merges, the way the ranged-weapons
   sub-issues were created from #127's.
-
-## Out of scope
-
-- Enemy blocking or ranged-enemy behaviour
-  (see Enemies).
-- Any change to an existing weapon's reach.
-- A percentage block-reduction stat
-  (the named future lever above).
-- New attributes:
-  Strength and Endurance carry this design.

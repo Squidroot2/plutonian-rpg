@@ -155,14 +155,6 @@ so rolling back restores the pair as of the checkpoint.
 A renewal saved at the bed is part of that checkpoint.
 Kills and other changes after the checkpoint are undone by dying.
 
-## Out of scope
-
-- Separate timers for cleared and visited areas; six days is flat.
-- Per-encounter respawn timers.
-- Enemy stat scaling and XP bonuses for above-level kills.
-- Renewal triggered by wounding alone.
-- Respawning for consequential actors, in any form.
-
 ## Implementation notes
 
 Renewal is a rule for building the world from a snapshot,

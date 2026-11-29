@@ -181,22 +181,6 @@ every loot table:
 Invalid loot data fails validation,
 not a kill in game.
 
-## Out of scope
-
-- Weighted single-pick tables —
-  a future lever if an enemy ever
-  needs mutually exclusive drops.
-- Drops scattered on the ground —
-  presentation is corpse-only.
-- Per-individual table overrides —
-  tables belong to enemy definitions;
-  a consequential actor's special drop
-  is an entry in its definition's table.
-- The methane pouch supply
-  (crafting, shops) — separate designs.
-- Corpse lifetimes beyond the sleep
-  rule and the fade-on-empty rule.
-
 ## Implementation notes
 
 - `CorpseLoot` grows from one stack
