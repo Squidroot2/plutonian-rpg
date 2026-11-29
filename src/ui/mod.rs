@@ -1058,7 +1058,6 @@ fn refresh_prompt(
                     InteractionTarget::Corpse => "Loot corpse".into(),
                     InteractionTarget::Chest(chest) => format!("Open {}", chest.name()),
                     InteractionTarget::WeaponRack => "Open Weapon rack".into(),
-                    InteractionTarget::SampleStation => "Verify Mycelium samples".into(),
                     InteractionTarget::Bed => "Sleep".into(),
                     InteractionTarget::Dungeon(target) => match target {
                         DungeonTarget::Hatch if !quest.beacon_powered() => {

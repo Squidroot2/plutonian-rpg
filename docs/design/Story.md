@@ -32,7 +32,6 @@ After the player defeats five Hushcaps in the basin caverns,
 the gate opens and the families return to Nivalis.
 Tovan examines five Mycelium samples and finds that their threads
 grew toward the warm gate channels.
-If Tovan is dead, his workshop bench provides another way to examine them.
 
 ## Beyond the crossing
 

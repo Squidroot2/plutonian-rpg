@@ -60,7 +60,6 @@ and follow the bend behind the ridge to Hushcap Caverns.
 Defeat five distinct cavern Hushcaps after **Contain the Hushcaps** begins.
 The fifth credited defeat raises the southwest gate and lets the crossing caravan pass.
 Once the caravan returns home, bring five Mycelium to Tovan in the tall-roofed workshop southwest of the beacon.
-If Tovan is dead, use his blue-lit inspection bench.
 Tovan examines the samples and returns them.
 
 ## Character and experience
