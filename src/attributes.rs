@@ -285,7 +285,8 @@ impl RangedDamageMultiplier {
 const RESOURCE_MAXIMUM_BASE: u16 = 80;
 const RESOURCE_MAXIMUM_PER_RANK: u16 = 4;
 const HEALTH_RECOVERY_RATE: f64 = 0.10;
-const STAMINA_RECOVERY_RATE: f64 = 0.25;
+/// This should be refactored to f64 in issue 211
+const STAMINA_RECOVERY_RATE: f32 = 0.25;
 const UUMMA_RECOVERY_RATE: f64 = 0.05;
 
 pub(crate) struct AttributeEffects {
@@ -312,9 +313,9 @@ impl From<&AttributeRanks> for AttributeEffects {
         let uumma = maximum(AttributeId::Focus);
         Self {
             health,
-            health_per_second: f64::from(health) * f64::from(HEALTH_RECOVERY_RATE),
+            health_per_second: f64::from(health) * HEALTH_RECOVERY_RATE,
             stamina,
-            stamina_per_second: stamina * f32::from(STAMINA_RECOVERY_RATE),
+            stamina_per_second: f32::from(stamina) * STAMINA_RECOVERY_RATE,
             uumma,
             uumma_per_second: f64::from(uumma) * f64::from(UUMMA_RECOVERY_RATE),
             costs: MovementCosts::for_rank(ranks.rank(AttributeId::Agility)),
