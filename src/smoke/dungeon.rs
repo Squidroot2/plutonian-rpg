@@ -230,6 +230,7 @@ pub(super) enum WorldCheck {
     ReadNotice,
     OpenCompletedJournal,
     CheckCompletedJournal,
+    CheckCompletedSubtab,
     ApproachHushcap,
     FightHushcap {
         saw_spit: bool,
@@ -529,6 +530,7 @@ fn check_world_phase(frame: WorldFrame) {
         | WorldCheck::ReadNotice
         | WorldCheck::OpenCompletedJournal
         | WorldCheck::CheckCompletedJournal
+        | WorldCheck::CheckCompletedSubtab
         | WorldCheck::LeaveArchive
         | WorldCheck::LeaveJunction
         | WorldCheck::Exit => finish_relay_quest(frame),
@@ -1658,6 +1660,12 @@ fn finish_relay_quest(frame: WorldFrame) {
             *phase = WorldCheck::CheckCompletedJournal;
         }
         WorldCheck::CheckCompletedJournal => {
+            assert!(journal.is_on(MenuTab::Quest));
+            // The log opens on the Active subtab; step right to Completed.
+            keys.press(KeyCode::ArrowRight);
+            *phase = WorldCheck::CheckCompletedSubtab;
+        }
+        WorldCheck::CheckCompletedSubtab => {
             assert!(journal.is_on(MenuTab::Quest));
             assert!(
                 rows.iter()

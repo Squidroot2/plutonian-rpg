@@ -24,7 +24,7 @@ use crate::{
     ui::death_screen::request_game_over,
     ui::inventory_ui::InventoryUiState,
     ui::menu_ui::PlayerMenu,
-    ui::quest_ui::QuestSelection,
+    ui::quest_ui::{QuestSelection, QuestSubtab},
     world::SessionEntity,
 };
 use avian3d::prelude::Collider;
@@ -1205,6 +1205,7 @@ pub(crate) fn reset_session(world: &mut World) {
     world.insert_resource(PlayerMenu::default());
     world.insert_resource(InventoryUiState::default());
     world.insert_resource(QuestSelection::default());
+    world.insert_resource(QuestSubtab::default());
     world.insert_resource(MovementInput::default());
     world.insert_resource(Orbit::default());
     world.resource_mut::<Messages<Hit>>().clear();

@@ -1,10 +1,11 @@
 use crate::{
+    controls::{Control, Keybinds},
     experience::ExperienceUpdates,
     inventory::{Inventory, ItemKind},
     player::PlayerRead,
     quest::{
-        CAVERN_HUSHCAP_GOAL, CONTAIN_THE_HUSHCAPS, MYCELIUM_GOAL, QuestJournal, QuestOutcome,
-        QuestStatus,
+        CAVERN_HUSHCAP_GOAL, CONTAIN_THE_HUSHCAPS, MYCELIUM_GOAL, QuestDefinition, QuestJournal,
+        QuestOutcome, QuestProgress, QuestStatus,
     },
     ui::menu_ui::{BUTTON, MenuTab, PlayerMenu, SELECTED, button, scroll_pane},
     ui::text_style,
@@ -23,6 +24,50 @@ impl QuestSelection {
     }
 }
 
+/// Which quest-status group the quest log shows.
+/// The log always opens on [`QuestSubtab::Active`].
+#[derive(Resource, Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum QuestSubtab {
+    #[default]
+    Active,
+    Completed,
+    Failed,
+}
+
+impl QuestSubtab {
+    const ALL: [Self; 3] = [Self::Active, Self::Completed, Self::Failed];
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Active => "Active",
+            Self::Completed => "Completed",
+            Self::Failed => "Failed",
+        }
+    }
+
+    fn status(self) -> QuestStatus {
+        match self {
+            Self::Active => QuestStatus::Active,
+            Self::Completed => QuestStatus::Completed,
+            Self::Failed => QuestStatus::Failed,
+        }
+    }
+
+    /// Step between subtabs, wrapping around the ends.
+    fn step(self, direction: isize) -> Self {
+        let index = Self::ALL
+            .iter()
+            .position(|&subtab| subtab == self)
+            .expect("every subtab is listed");
+        let index = isize::try_from(index).expect("subtab count fits in an isize");
+        let len = isize::try_from(Self::ALL.len()).expect("subtab count fits in an isize");
+        let index = (index + direction).rem_euclid(len);
+        Self::ALL[usize::try_from(index).expect("remainder is non-negative")]
+    }
+}
+
+#[derive(Component)]
+struct QuestSubtabButton(QuestSubtab);
 #[derive(Component)]
 struct QuestList;
 #[derive(Component)]
@@ -38,13 +83,15 @@ pub(crate) struct QuestRow {
 }
 impl Plugin for QuestUiPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<QuestSelection>().add_systems(
-            Update,
-            (sync, refresh_cavern_counts)
-                .chain()
-                .after(ExperienceUpdates)
-                .run_if(|menu: Res<PlayerMenu>| menu.is_on(MenuTab::Quest)),
-        );
+        app.init_resource::<QuestSelection>()
+            .init_resource::<QuestSubtab>()
+            .add_systems(
+                Update,
+                (reset_on_open, cycle_subtab, sync, refresh_cavern_counts)
+                    .chain()
+                    .after(ExperienceUpdates)
+                    .run_if(|menu: Res<PlayerMenu>| menu.is_on(MenuTab::Quest)),
+            );
     }
 }
 
@@ -53,64 +100,124 @@ pub(crate) fn spawn(page: &mut ChildSpawnerCommands) {
     page.spawn((QuestDetails, scroll_pane(MenuTab::Quest, percent(68))));
 }
 
+/// The quest log always opens on the Active subtab.
+fn reset_on_open(menu: Res<PlayerMenu>, mut subtab: ResMut<QuestSubtab>) {
+    if menu.is_changed() && menu.is_on(MenuTab::Quest) {
+        subtab.set_if_neq(QuestSubtab::Active);
+    }
+}
+
+/// Step between subtabs with MenuLeft/MenuRight, wrapping around the ends.
+fn cycle_subtab(
+    menu: Res<PlayerMenu>,
+    keys: Res<ButtonInput<KeyCode>>,
+    bindings: Res<Keybinds>,
+    mut subtab: ResMut<QuestSubtab>,
+) {
+    if !menu.accepts(MenuTab::Quest) {
+        return;
+    }
+    let direction = if bindings.just_pressed(Control::MenuLeft, &keys) {
+        -1
+    } else if bindings.just_pressed(Control::MenuRight, &keys) {
+        1
+    } else {
+        return;
+    };
+    subtab.set_if_neq(subtab.step(direction));
+}
+
+/// Quests of the current subtab in catalog order.
+fn visible_entries(
+    journal: &QuestJournal,
+    subtab: QuestSubtab,
+) -> Vec<(&QuestDefinition, &QuestProgress)> {
+    let mut entries: Vec<_> = journal.entries().collect();
+    entries.sort_by_key(|(_, progress)| progress.status());
+    entries
+        .into_iter()
+        .filter(|(_, progress)| progress.status() == subtab.status())
+        .collect()
+}
+
+fn rebuild_list(
+    commands: &mut Commands,
+    entity: Entity,
+    children: Option<&Children>,
+    visible: &[(&QuestDefinition, &QuestProgress)],
+    selection: &QuestSelection,
+    current: QuestSubtab,
+) {
+    clear(commands, children);
+    commands.entity(entity).with_children(|list| {
+        list.spawn(Node {
+            flex_direction: FlexDirection::Row,
+            column_gap: px(8),
+            flex_shrink: 0.0,
+            ..default()
+        })
+        .with_children(|bar| {
+            for sub in QuestSubtab::ALL {
+                bar.spawn((QuestSubtabButton(sub), button()))
+                    .insert(BackgroundColor(if sub == current {
+                        SELECTED
+                    } else {
+                        BUTTON
+                    }))
+                    .observe(select_subtab)
+                    .with_child((Text::new(sub.label()), text_style(17.0), Pickable::IGNORE));
+            }
+        });
+        if visible.is_empty() {
+            list.spawn((Text::new("None"), text_style(15.0), Pickable::IGNORE));
+        }
+        for (quest, progress) in visible {
+            let background = row_background(selection.0.as_ref() == Some(&quest.id));
+            list.spawn((
+                button(),
+                QuestRow {
+                    id: quest.id.clone(),
+                    status: progress.status(),
+                },
+            ))
+            .insert(background)
+            .observe(select)
+            .with_child((Text::new(&quest.title), text_style(17.0), Pickable::IGNORE));
+        }
+    });
+}
+
 fn sync(
     mut commands: Commands,
     journal: Res<QuestJournal>,
+    subtab: Res<QuestSubtab>,
     mut selection: ResMut<QuestSelection>,
     list: Query<(Entity, Option<&Children>), With<QuestList>>,
     mut details: Query<(Entity, Option<&Children>, &mut ScrollPosition), With<QuestDetails>>,
     mut rows: Query<(&QuestRow, &mut BackgroundColor)>,
     mut previous: Local<Option<String>>,
 ) {
-    if !(selection.is_changed() || journal.is_changed()) {
+    if !(selection.is_changed() || journal.is_changed() || subtab.is_changed()) {
         return;
     }
-    let mut entries: Vec<_> = journal.entries().collect();
-    entries.sort_by_key(|(_, progress)| progress.status());
-    if !entries
+    let visible = visible_entries(&journal, *subtab);
+    if !visible
         .iter()
         .any(|(quest, _)| Some(&quest.id) == selection.0.as_ref())
     {
-        selection.0 = entries.first().map(|(quest, _)| quest.id.clone());
+        selection.0 = visible.first().map(|(quest, _)| quest.id.clone());
     }
-    if journal.is_changed()
+    if (journal.is_changed() || subtab.is_changed())
         && let Ok((entity, children)) = list.single()
     {
-        clear(&mut commands, children);
-        commands.entity(entity).with_children(|list| {
-            for (heading, status) in [
-                ("Active", QuestStatus::Active),
-                ("Completed", QuestStatus::Completed),
-                ("Failed", QuestStatus::Failed),
-            ] {
-                list.spawn((Text::new(heading), text_style(17.0), Pickable::IGNORE));
-                let mut any = false;
-                for (quest, progress) in &entries {
-                    if progress.status() != status {
-                        continue;
-                    }
-                    any = true;
-                    let background = row_background(selection.0.as_ref() == Some(&quest.id));
-                    list.spawn((
-                        button(),
-                        QuestRow {
-                            id: quest.id.clone(),
-                            status,
-                        },
-                    ))
-                    .insert(background)
-                    .observe(select)
-                    .with_child((
-                        Text::new(&quest.title),
-                        text_style(17.0),
-                        Pickable::IGNORE,
-                    ));
-                }
-                if !any {
-                    list.spawn((Text::new("None"), text_style(15.0), Pickable::IGNORE));
-                }
-            }
-        });
+        rebuild_list(
+            &mut commands,
+            entity,
+            children,
+            &visible,
+            &selection,
+            *subtab,
+        );
     }
     let selection_changed = *previous != selection.0;
     if selection_changed {
@@ -119,7 +226,7 @@ fn sync(
         }
         previous.clone_from(&selection.0);
     }
-    if !(selection_changed || journal.is_changed()) {
+    if !(selection_changed || journal.is_changed() || subtab.is_changed()) {
         return;
     }
     if let Ok((entity, children, mut scroll)) = details.single_mut() {
@@ -128,7 +235,7 @@ fn sync(
             scroll.0 = Vec2::ZERO;
         }
         commands.entity(entity).with_children(|details| {
-            if let Some((quest, progress)) = entries
+            if let Some((quest, progress)) = visible
                 .iter()
                 .find(|(quest, _)| Some(&quest.id) == selection.0.as_ref())
             {
@@ -221,5 +328,215 @@ fn select(
         && let Ok(row) = rows.get(click.entity)
     {
         selection.0 = Some(row.id.clone());
+    }
+}
+
+fn select_subtab(
+    click: On<PointerClick>,
+    buttons: Query<&QuestSubtabButton>,
+    menu: Res<PlayerMenu>,
+    mut subtab: ResMut<QuestSubtab>,
+) {
+    if menu.accepts(MenuTab::Quest)
+        && click.button == PointerButton::Primary
+        && let Ok(button) = buttons.get(click.entity)
+    {
+        // The selection follows the subtab in `sync`.
+        subtab.set_if_neq(button.0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        controls::{Binding, KeybindSlot},
+        interaction::pointer_click,
+        player::{Player, PlayerWorldExt as _},
+        quest::{LAST_LIGHT, OLD_RELAY, QuestAction, RELIGHT_BEACON, test_journal},
+    };
+
+    /// Old Relay stays active, Relight the Beacon completes,
+    /// and The Last Light fails: one quest per subtab.
+    fn three_status_journal() -> QuestJournal {
+        let mut journal = test_journal();
+        journal.record(QuestAction::AttackedNemi);
+        journal.record(QuestAction::RecoveredCore);
+        journal.record(QuestAction::InstalledCore);
+        journal.take_completion_xp();
+        journal
+    }
+
+    fn quest_log_app(journal: QuestJournal) -> App {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins);
+        app.init_resource::<ButtonInput<KeyCode>>();
+        app.init_resource::<Keybinds>();
+        app.add_plugins(QuestUiPlugin);
+        app.add_systems(Last, crate::ui::menu_ui::close);
+        app.insert_resource(journal);
+        app.world_mut().spawn(Player::default());
+        app.world_mut()
+            .set_player_data(Inventory::<ItemKind>::default());
+        let mut menu = PlayerMenu::default();
+        menu.show(MenuTab::Quest);
+        app.insert_resource(menu);
+        app.world_mut()
+            .spawn((QuestList, ScrollPosition::default()));
+        app.world_mut()
+            .spawn((QuestDetails, ScrollPosition::default()));
+        app.update();
+        app
+    }
+
+    fn rows(app: &mut App) -> Vec<(String, QuestStatus)> {
+        let world = app.world_mut();
+        let mut query = world.query::<&QuestRow>();
+        query
+            .iter(world)
+            .map(|row| (row.id.clone(), row.status))
+            .collect()
+    }
+
+    fn subtab(app: &App) -> QuestSubtab {
+        *app.world().resource::<QuestSubtab>()
+    }
+
+    fn selection(app: &App) -> Option<String> {
+        app.world().resource::<QuestSelection>().0.clone()
+    }
+
+    fn detail_texts(app: &mut App) -> Vec<String> {
+        let world = app.world_mut();
+        let mut query = world.query::<&Text>();
+        query.iter(world).map(|text| text.0.clone()).collect()
+    }
+
+    /// Press a key through the real input path, then clear it.
+    fn press(app: &mut App, key: KeyCode) {
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(key);
+        app.update();
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset_all();
+    }
+
+    fn click_subtab(app: &mut App, target: QuestSubtab) {
+        let entity = {
+            let world = app.world_mut();
+            let mut buttons = world.query::<(Entity, &QuestSubtabButton)>();
+            buttons
+                .iter(world)
+                .find(|(_, button)| button.0 == target)
+                .map(|(entity, _)| entity)
+                .expect("every subtab has a button")
+        };
+        let (window, camera) = {
+            let world = app.world_mut();
+            (world.spawn_empty().id(), world.spawn_empty().id())
+        };
+        app.world_mut()
+            .trigger(pointer_click(entity, window, camera));
+        app.update();
+    }
+
+    #[test]
+    fn clicking_subtabs_filters_rows_and_moves_the_selection() {
+        let mut app = quest_log_app(three_status_journal());
+        assert_eq!(subtab(&app), QuestSubtab::Active);
+        assert_eq!(rows(&mut app), [(OLD_RELAY.into(), QuestStatus::Active)]);
+        assert_eq!(selection(&app), Some(OLD_RELAY.into()));
+
+        click_subtab(&mut app, QuestSubtab::Completed);
+        assert_eq!(
+            rows(&mut app),
+            [(RELIGHT_BEACON.into(), QuestStatus::Completed)]
+        );
+        assert_eq!(selection(&app), Some(RELIGHT_BEACON.into()));
+        assert!(
+            detail_texts(&mut app)
+                .iter()
+                .any(|text| text.contains("relit Nivalis's beacon"))
+        );
+
+        click_subtab(&mut app, QuestSubtab::Failed);
+        assert_eq!(rows(&mut app), [(LAST_LIGHT.into(), QuestStatus::Failed)]);
+        assert_eq!(selection(&app), Some(LAST_LIGHT.into()));
+
+        click_subtab(&mut app, QuestSubtab::Active);
+        assert_eq!(rows(&mut app), [(OLD_RELAY.into(), QuestStatus::Active)]);
+        assert_eq!(selection(&app), Some(OLD_RELAY.into()));
+    }
+
+    #[test]
+    fn an_empty_subtab_shows_none_and_clears_the_selection() {
+        let mut app = quest_log_app(test_journal());
+        click_subtab(&mut app, QuestSubtab::Completed);
+        assert!(rows(&mut app).is_empty());
+        assert_eq!(selection(&app), None);
+        assert!(detail_texts(&mut app).iter().any(|text| text == "None"));
+    }
+
+    #[test]
+    fn menu_keys_wrap_around_subtabs_and_reopening_resets_to_active() {
+        let mut app = quest_log_app(three_status_journal());
+        press(&mut app, KeyCode::KeyD);
+        assert_eq!(subtab(&app), QuestSubtab::Completed);
+        assert_eq!(selection(&app), Some(RELIGHT_BEACON.into()));
+        press(&mut app, KeyCode::ArrowRight);
+        assert_eq!(subtab(&app), QuestSubtab::Failed);
+        press(&mut app, KeyCode::ArrowRight);
+        assert_eq!(subtab(&app), QuestSubtab::Active);
+        press(&mut app, KeyCode::KeyA);
+        assert_eq!(subtab(&app), QuestSubtab::Failed);
+
+        // A rebound MenuRight still steps through the real input path.
+        app.world_mut()
+            .resource_mut::<Keybinds>()
+            .assign(
+                Control::MenuRight,
+                KeybindSlot::Primary,
+                Binding::Key(KeyCode::KeyM),
+            )
+            .expect("KeyM is free to bind");
+        press(&mut app, KeyCode::KeyM);
+        assert_eq!(subtab(&app), QuestSubtab::Active);
+
+        // Switching to another tab and back resets to Active.
+        press(&mut app, KeyCode::ArrowRight);
+        assert_eq!(subtab(&app), QuestSubtab::Completed);
+        {
+            let world = app.world_mut();
+            world.resource_mut::<PlayerMenu>().show(MenuTab::Inventory);
+        }
+        app.update();
+        {
+            let world = app.world_mut();
+            world.resource_mut::<PlayerMenu>().show(MenuTab::Quest);
+        }
+        app.update();
+        assert_eq!(subtab(&app), QuestSubtab::Active);
+        assert_eq!(selection(&app), Some(OLD_RELAY.into()));
+
+        // Closing and reopening the menu resets to Active too.
+        press(&mut app, KeyCode::ArrowLeft);
+        assert_eq!(subtab(&app), QuestSubtab::Failed);
+        {
+            let world = app.world_mut();
+            world
+                .resource_mut::<PlayerMenu>()
+                .shortcuts(false, false, false, true);
+        }
+        app.update();
+        assert!(!app.world().resource::<PlayerMenu>().is_open());
+        {
+            let world = app.world_mut();
+            world.resource_mut::<PlayerMenu>().show(MenuTab::Quest);
+        }
+        app.update();
+        assert_eq!(subtab(&app), QuestSubtab::Active);
+        assert_eq!(selection(&app), Some(OLD_RELAY.into()));
     }
 }
