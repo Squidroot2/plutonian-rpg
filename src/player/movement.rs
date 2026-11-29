@@ -188,6 +188,17 @@ impl Stamina {
         }
     }
 
+    /// Spend `cost` if enough stamina remains; otherwise empty the pool and return `false`.
+    pub(crate) fn spend_or_empty(&mut self, cost: f64) -> bool {
+        if self.pool.current() >= cost {
+            self.pool.spend(cost);
+            true
+        } else {
+            self.pool.spend(self.pool.current());
+            false
+        }
+    }
+
     pub(super) fn is_empty(&self) -> bool {
         self.pool.is_empty()
     }
@@ -431,6 +442,7 @@ pub(crate) fn movement(
     ) in &mut players
     {
         let blocking = block.is_some_and(|b| b.is_raising_or_blocking());
+        let staggered = block.is_some_and(|b| b.is_staggered());
         let can_act = !dialogue.is_open() && !attack.active();
         let agile = weight <= limits.capacity_kg;
         let can_move = weight <= limits.movement_limit_kg && can_act;
@@ -460,11 +472,15 @@ pub(crate) fn movement(
             player.velocity.y = -GROUND_STICK_SPEED;
         }
         if can_move && agile && player.grounded {
-            // Dodging is unavailable while aiming or blocking, and jumping is
-            // unavailable while blocking.
-            if let Some(direction) = dodge_request
-                .filter(|_| !aiming && !blocking && dodge.ready() && stamina.try_spend(costs.dodge))
-            {
+            // Dodging is unavailable while aiming, blocking, or staggered, and
+            // jumping is unavailable while blocking.
+            if let Some(direction) = dodge_request.filter(|_| {
+                !aiming
+                    && !blocking
+                    && !staggered
+                    && dodge.ready()
+                    && stamina.try_spend(costs.dodge)
+            }) {
                 let heading = if direction == Vec2::ZERO {
                     camera_heading(Vec2::NEG_Y, orbit.yaw)
                 } else {
@@ -517,7 +533,7 @@ pub(crate) fn movement(
             || transform.translation.z < WORLD_MIN_Z
         {
             player.respawn(&mut dodge, &mut transform, layout.start());
-        } else if can_act && player.grounded && player.pace == Pace::Walk {
+        } else if can_act && !blocking && player.grounded && player.pace == Pace::Walk {
             let recovery_time = if player.movement_direction == Vec2::ZERO {
                 delta
             } else {

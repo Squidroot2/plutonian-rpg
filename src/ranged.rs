@@ -439,7 +439,7 @@ fn cycle(
     else {
         return;
     };
-    let blocking = block.is_some_and(|b| b.is_raising_or_blocking());
+    let blocking = block.is_some_and(|b| b.prevents_action());
     let speed = ranks.weapon_speed();
     let delta = time.delta_secs();
     for hand in Hand::ALL {

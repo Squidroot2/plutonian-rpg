@@ -1,5 +1,8 @@
 //! Shared damage and death processing. Attack detection and presentation live in their own systems.
-use crate::{GameState, dialogue::Dialogue, pool::Pool};
+use crate::{
+    GameState, attributes::BlockCostMultiplier, blocking::BlockStance, content::Items,
+    dialogue::Dialogue, equipment::Equipment, player::Stamina, pool::Pool,
+};
 use avian3d::prelude::Collider;
 use bevy::prelude::*;
 use std::time::Duration;
@@ -274,7 +277,17 @@ impl Plugin for CombatPlugin {
 fn resolve_hits(
     mut hits: MessageReader<Hit>,
     mut confirmed: MessageWriter<ConfirmedHit>,
-    mut health: Query<(&mut Health, Option<&Defense>, Option<&mut HitProtection>)>,
+    items: Option<Res<Items>>,
+    transforms: Query<&Transform>,
+    mut health: Query<(
+        &mut Health,
+        Option<&mut Defense>,
+        Option<&mut HitProtection>,
+        Option<&Equipment>,
+        Option<&mut BlockStance>,
+        Option<&mut Stamina>,
+        Option<&BlockCostMultiplier>,
+    )>,
     training: Query<(), (With<TrainingTarget>, Without<Health>)>,
 ) {
     for &hit in hits.read() {
@@ -282,11 +295,20 @@ fn resolve_hits(
         // any later attack from that actor, even before the death marker is applied.
         if health
             .get(hit.source)
-            .is_ok_and(|(source, _, _)| source.is_empty())
+            .is_ok_and(|(source, ..)| source.is_empty())
         {
             continue;
         }
-        if let Ok((mut target, defense, protection)) = health.get_mut(hit.target) {
+        if let Ok((
+            mut target,
+            mut defense,
+            protection,
+            equipment,
+            mut block,
+            mut stamina,
+            block_cost,
+        )) = health.get_mut(hit.target)
+        {
             if hit.damage == 0
                 || target.is_empty()
                 || protection
@@ -295,8 +317,19 @@ fn resolve_hits(
             {
                 continue;
             }
-            let defense = defense.map_or(0, |armor| armor.0);
-            target.spend(f64::from(hit.damage.saturating_sub(defense).max(1)));
+            let effective_defense = resolve_block_defense(
+                hit,
+                &items,
+                &transforms,
+                defense.as_deref_mut(),
+                equipment,
+                block.as_deref_mut(),
+                stamina.as_deref_mut(),
+                block_cost,
+            );
+            target.spend(f64::from(
+                hit.damage.saturating_sub(effective_defense).max(1),
+            ));
             if let Some(mut protection) = protection {
                 protection.remaining = protection.duration;
             }
@@ -309,6 +342,66 @@ fn resolve_hits(
             target: hit.target,
             contact: hit.contact,
         });
+    }
+}
+
+fn hit_from_front(
+    target_transform: Option<&Transform>,
+    source_transform: Option<&Transform>,
+    contact: Option<Contact>,
+) -> bool {
+    let Some(target) = target_transform else {
+        return false;
+    };
+    let forward = (target.rotation * Vec3::Z).xz();
+    let to_source = source_transform
+        .map(|source| (source.translation - target.translation).xz())
+        .filter(|delta| delta.length_squared() > f32::EPSILON)
+        .or_else(|| {
+            contact
+                .map(|hit| hit.normal.xz())
+                .filter(|normal| normal.length_squared() > f32::EPSILON)
+        });
+    to_source.is_some_and(|dir| forward.dot(dir) > 0.0)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn resolve_block_defense(
+    hit: Hit,
+    items: &Option<Res<Items>>,
+    transforms: &Query<&Transform>,
+    defense: Option<&mut Defense>,
+    equipment: Option<&Equipment>,
+    block: Option<&mut BlockStance>,
+    stamina: Option<&mut Stamina>,
+    block_cost: Option<&BlockCostMultiplier>,
+) -> u16 {
+    let current_defense = defense.as_ref().map_or(0, |armor| armor.0);
+    let Some(block) = block.filter(|b| b.is_blocking()) else {
+        return current_defense;
+    };
+    let unblocked = match (items.as_deref(), equipment) {
+        (Some(items), Some(equipment)) => equipment.total_defense(items, false),
+        _ => current_defense,
+    };
+    let from_front = hit_from_front(
+        transforms.get(hit.target).ok(),
+        transforms.get(hit.source).ok(),
+        hit.contact,
+    );
+    if !from_front {
+        return unblocked;
+    }
+    let cost = block_cost.copied().unwrap_or_default().cost(hit.damage);
+    let can_hold = stamina.is_none_or(|pool| pool.spend_or_empty(cost));
+    if can_hold {
+        current_defense
+    } else {
+        block.guard_break();
+        if let Some(defense) = defense {
+            defense.0 = unblocked;
+        }
+        unblocked
     }
 }
 

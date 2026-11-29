@@ -119,7 +119,8 @@ pub(crate) struct NewPlayerName(pub(crate) String);
     MovementCosts,
     MeleeDamageMultiplier,
     RangedDamageMultiplier,
-    PowerStrengthMultiplier
+    PowerStrengthMultiplier,
+    crate::attributes::BlockCostMultiplier
 )]
 #[require(
     Stamina,
