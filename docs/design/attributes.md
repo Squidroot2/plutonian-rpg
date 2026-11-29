@@ -8,12 +8,12 @@ Player progression continues to award attribute points to the player.
 ## Progression
 
 Each attribute has ranks **1–100**.
-  New player characters start at rank **10** in every attribute.
-  Rank 10 reproduces the health, stamina, melee damage, movement
-costs, and carrying capacity that rank 5 reproduced before the
-baseline rose (see [Backgrounds](backgrounds.md)).
-  A character's background sets different starting ranks
-within the same bounds.
+  New player characters baseline at rank **10** in every attribute —
+the neutral rank the derivations anchor to (100% multipliers,
+100-point pools).
+  A character's [background](backgrounds.md) sets their actual
+starting ranks within the same bounds, usually away from the
+baseline in both directions.
 
 The player starts at character level 1 with zero unspent points.
   Each level
@@ -94,7 +94,7 @@ the new maximum immediately, and regular recovery fills the additional capacity.
 ### Agility
 
 Weapon action playback runs at `1 + (rank - 10) × 0.01` times its base speed.
-Thus rank 10 preserves existing timing,
+Thus rank 10 runs at the base speed,
 and rank 100 attacks at 1.90 times that speed.
 Impact and recovery occur at their normal animation frames,
 so their real-time durations both shrink by the same multiplier.

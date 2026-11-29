@@ -4,10 +4,19 @@
 
 After the player enters their name,
 on the same black screen, the game
-asks: **"What is your profession?"**
+asks: **"What was your profession?"**
 The player picks one background.
 The choice is made once, at
 creation, and never changes.
+The question is past tense
+because a background is who the
+character *was*, not what they
+do now — it is why these are
+backgrounds and not classes:
+a background does nothing but
+decide the character's starting
+stats and gear, and has no
+ongoing effects.
 
 Backgrounds are data:
 `data/backgrounds/catalog.background.ron`
@@ -21,45 +30,38 @@ and quests.
 
 ## The baseline is 10
 
-New characters start from a
-baseline of rank **10** in every
-attribute (raised from 5).
+New characters baseline at rank
+**10** in every attribute.
 The baseline exists to be moved
 away from: backgrounds push some
 attributes well above it and
-others below it, which was the
-plan for the baseline all along.
+others below it.
 
-Every derivation re-anchors so a
-rank-10 character derives exactly
-what a rank-5 character derived
-before the change:
+The derivations anchor at the
+baseline — at rank 10 the
+multipliers are 100%, the pools
+are 100, and carrying capacity
+is 60 kg:
 
 - Damage, Power, and price
   multipliers: `(90 + rank)%`.
 - Maximum health, stamina, and
   Uumma: `60 + 4 × rank`.
-- Recovery rates are unchanged
-  (a percentage of the maximum).
+- Recovery rates are percentages
+  of the maximum (10% health,
+  25% stamina, 5% Uumma).
 - Carrying capacity: `50 + rank` kg.
 - Weapon playback speed:
   `1 + (rank − 10) × 0.01`.
-- The Agility cost curve
-  re-anchors so rank 10 yields
+- The Agility cost curve is
+  anchored so rank 10 yields
   the base jump and dodge costs
-  and rank 100 still yields zero.
-
-Away from the anchor, ranks shift
-by a small constant (multipliers
-read 5 points lower, pools 20
-lower); nothing is retuned.
-NPC ranks are absolute catalog
-data and do not change.
-Existing saves keep their written
-ranks — there is no migration,
-as always.
+  and rank 100 yields zero.
 
 ## What a background grants
+
+A background grants exactly the
+character's starting state:
 
 - **Starting ranks**, stated
   absolutely in the data — not
@@ -122,8 +124,8 @@ Vitality 9, Endurance 9,
 Agility 18, Strength 8,
 Marksmanship 12, Focus 7,
 Charm 7.
-Dagger, with a pistol in the
-off hand; common clothes
+Shortsword, with a pistol in
+the off hand; common clothes
 (light armor).
 Scrip: Medium.
 Ammo: Low.
@@ -220,7 +222,7 @@ Vitality 10, Endurance 10,
 Agility 10, Strength 10,
 Marksmanship 10, Focus 10,
 Charm 10.
-Spear; guard's helmet and
+Halberd; guard's helmet and
 guard's armor (medium armor).
 Starting Power: Heal.
 Scrip: Medium.
@@ -233,9 +235,11 @@ statistics are content work.
 New to the game: the **dagger**,
 the **staff** (the first staff;
 the wider staff family is #47),
-the **longsword**, the **heavy
-shield**, the **light shield**,
-the **pickaxe**, and armor
+the **longsword**, the
+**halberd** (a polearm in the
+spear's animation family), the
+**heavy shield**, the **light
+shield**, the **pickaxe**, and armor
 pieces across the roster's
 weight classes — heavy, medium,
 light, and very light — each a
