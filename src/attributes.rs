@@ -1,7 +1,7 @@
 //! Actor attribute ranks and the gameplay capabilities derived from them.
 use crate::{
     GameState,
-    combat::{CombatSystems, Dead, Defense, Health, HealthRecovery},
+    combat::{CombatSystems, Dead, Defense, Health, HealthRecovery, Uumma},
     experience::{Experience, ExperienceUpdates},
     player::{CharacterProgress, Player, Stamina},
     ui::menu_ui::{MenuTab, PlayerMenu},
@@ -24,6 +24,7 @@ pub(crate) enum AttributeId {
     Agility,
     Strength,
     Marksmanship,
+    Focus,
 }
 
 impl From<AttributeId> for usize {
@@ -34,6 +35,7 @@ impl From<AttributeId> for usize {
             AttributeId::Agility => 2,
             AttributeId::Strength => 3,
             AttributeId::Marksmanship => 4,
+            AttributeId::Focus => 5,
         }
     }
 }
@@ -47,6 +49,7 @@ impl AttributeId {
             Self::Agility => "agility",
             Self::Strength => "strength",
             Self::Marksmanship => "marksmanship",
+            Self::Focus => "focus",
         }
     }
 
@@ -57,6 +60,7 @@ impl AttributeId {
             Self::Agility => "Agility",
             Self::Strength => "Strength",
             Self::Marksmanship => "Marksmanship",
+            Self::Focus => "Focus",
         }
     }
 }
@@ -91,6 +95,17 @@ impl AttributeRanks {
         );
         self.0[usize::from(id)] = rank;
         self
+    }
+
+    /// The player's Focus-derived pool and strength. NPC bundles use
+    /// [`AttributeRanks::actor_components`], which stays shared; NPCs do not
+    /// gain Uumma in this pass.
+    pub(crate) fn focus_components(&self) -> (Uumma, PowerStrengthMultiplier) {
+        let effects = self.effects();
+        (
+            Uumma::new(effects.uumma, effects.uumma_per_second),
+            effects.power,
+        )
     }
 
     pub(crate) fn actor_components(self) -> impl Bundle {
@@ -223,6 +238,30 @@ impl MeleeDamageMultiplier {
 }
 
 #[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct PowerStrengthMultiplier(DamageSkillMultiplier);
+
+impl Default for PowerStrengthMultiplier {
+    fn default() -> Self {
+        Self::for_rank(DEFAULT_RANK)
+    }
+}
+
+impl PowerStrengthMultiplier {
+    fn for_rank(rank: u8) -> Self {
+        Self(DamageSkillMultiplier::for_rank(rank))
+    }
+
+    fn percent(self) -> u16 {
+        self.0.percent()
+    }
+
+    #[allow(dead_code, reason = "Used by future Powers")]
+    pub(crate) fn scale(self, damage: u16) -> u16 {
+        self.0.scale(damage)
+    }
+}
+
+#[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct RangedDamageMultiplier(DamageSkillMultiplier);
 
 impl Default for RangedDamageMultiplier {
@@ -246,10 +285,13 @@ pub(crate) struct AttributeEffects {
     pub(crate) health_per_second: f64,
     pub(crate) stamina: f32,
     pub(crate) stamina_per_second: f32,
+    pub(crate) uumma: u16,
+    pub(crate) uumma_per_second: f64,
     costs: MovementCosts,
     carry: CarryLimits,
     melee: MeleeDamageMultiplier,
     ranged: RangedDamageMultiplier,
+    power: PowerStrengthMultiplier,
     weapon_speed: f32,
 }
 
@@ -258,15 +300,19 @@ impl From<&AttributeRanks> for AttributeEffects {
         let maximum = |id| 80 + 4 * u16::from(ranks.rank(id));
         let health = maximum(AttributeId::Vitality);
         let stamina = f32::from(maximum(AttributeId::Endurance));
+        let uumma = maximum(AttributeId::Focus);
         Self {
             health,
             health_per_second: f64::from(health) / 10.0,
             stamina,
             stamina_per_second: stamina / 4.0,
+            uumma,
+            uumma_per_second: f64::from(uumma) / 20.0,
             costs: MovementCosts::for_rank(ranks.rank(AttributeId::Agility)),
             carry: CarryLimits::for_rank(ranks.rank(AttributeId::Endurance)),
             melee: MeleeDamageMultiplier::for_rank(ranks.rank(AttributeId::Strength)),
             ranged: RangedDamageMultiplier::for_rank(ranks.rank(AttributeId::Marksmanship)),
+            power: PowerStrengthMultiplier::for_rank(ranks.rank(AttributeId::Focus)),
             weapon_speed: ranks.weapon_speed(),
         }
     }
@@ -290,6 +336,12 @@ impl AttributeEffects {
             ),
             AttributeId::Strength => format!("{}% melee damage", self.melee.0.percent()),
             AttributeId::Marksmanship => format!("{}% ranged damage", self.ranged.0.percent()),
+            AttributeId::Focus => format!(
+                "{} Uumma, {:.1} Uumma/s, {}% power strength",
+                self.uumma,
+                self.uumma_per_second,
+                self.power.percent()
+            ),
         }
     }
 }
@@ -310,7 +362,7 @@ impl Plugin for AttributesPlugin {
         app.add_message::<SpendAttribute>()
             .add_systems(
                 Update,
-                (apply_spends, sync_capabilities)
+                (apply_spends, sync_capabilities, sync_focus)
                     .chain()
                     .in_set(AttributeUpdates)
                     .before(CombatSystems::Detect)
@@ -390,6 +442,25 @@ fn sync_capabilities(
         carry.set_if_neq(effect.carry);
         melee.set_if_neq(effect.melee);
         ranged.set_if_neq(effect.ranged);
+    }
+}
+
+/// Synchronize the player-only Focus capabilities. NPCs never carry the
+/// pool or the strength multiplier, so they keep using `sync_capabilities`
+/// alone.
+fn sync_focus(
+    mut players: Query<
+        (&AttributeRanks, &mut Uumma, &mut PowerStrengthMultiplier),
+        (With<Player>, Changed<AttributeRanks>),
+    >,
+) {
+    for (ranks, mut pool, mut power) in &mut players {
+        let effects = ranks.effects();
+        if pool.tuning() != (effects.uumma, effects.uumma_per_second) {
+            pool.set_maximum(effects.uumma);
+            pool.set_rate(effects.uumma_per_second);
+        }
+        power.set_if_neq(effects.power);
     }
 }
 
@@ -614,6 +685,74 @@ mod tests {
                 MeleeDamageMultiplier::for_rank(rank).scale(7)
             );
         }
+    }
+
+    #[test]
+    fn focus_derives_pool_recovery_and_strength() {
+        let ranks = AttributeRanks::default();
+        assert_eq!(ranks.rank(AttributeId::Focus), DEFAULT_RANK);
+        assert_eq!(
+            ranks.effects().describe(AttributeId::Focus),
+            "100 Uumma, 5.0 Uumma/s, 100% power strength"
+        );
+        for (rank, pool, recovery, strength) in [
+            (1, 84, "4.2", 96),
+            (5, 100, "5.0", 100),
+            (100, 480, "24.0", 195),
+        ] {
+            let effects = AttributeRanks::default()
+                .with_rank(AttributeId::Focus, rank)
+                .effects();
+            assert_eq!(effects.uumma, pool);
+            assert_eq!(format!("{:.1}", effects.uumma_per_second), recovery);
+            assert_eq!(effects.power.percent(), strength);
+        }
+    }
+
+    #[test]
+    fn focus_spends_raise_the_uumma_maximum_without_refilling_the_pool() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin, AttributesPlugin))
+            .insert_state(GameState::Playing)
+            .init_resource::<PlayerMenu>();
+        let world = app.world_mut();
+        world.resource_mut::<PlayerMenu>().show(MenuTab::Character);
+        let player = world
+            .spawn((
+                Player::default(),
+                CharacterProgress {
+                    level: Level::new(2).expect("valid test level"),
+                    unspent: 1,
+                },
+            ))
+            .id();
+        world
+            .get_mut::<Uumma>(player)
+            .expect("player pool")
+            .set_current(40);
+        world.write_message(SpendAttribute {
+            player,
+            id: AttributeId::Focus,
+        });
+        app.update();
+        let world = app.world();
+        assert_eq!(
+            world
+                .get::<AttributeRanks>(player)
+                .expect("player ranks")
+                .rank(AttributeId::Focus),
+            DEFAULT_RANK + 1
+        );
+        let pool = world.get::<Uumma>(player).expect("player pool");
+        assert_eq!((pool.current(), pool.maximum()), (40, 104));
+        assert_eq!(format!("{:.1}", pool.rate()), "5.2");
+        assert_eq!(
+            world
+                .get::<PowerStrengthMultiplier>(player)
+                .expect("player strength")
+                .percent(),
+            101
+        );
     }
 
     #[test]

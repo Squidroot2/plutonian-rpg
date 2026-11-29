@@ -107,7 +107,27 @@ impl SavedProgress {
     }
 
     /// Construct all player capabilities before the first gameplay tick.
+    /// The Focus pool and strength ride along so a loaded checkpoint starts
+    /// with a full pool at its restored ranks, as health and stamina do.
     pub(crate) fn player_components(&self) -> impl Bundle {
-        (self.ranks().actor_components(), self.progress)
+        let ranks = self.ranks();
+        let focus = ranks.focus_components();
+        (ranks.actor_components(), focus, self.progress)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn focus_rank_round_trips_and_missing_focus_uses_the_default() {
+        let ranks = AttributeRanks::default().with_rank(AttributeId::Focus, 8);
+        let saved = SavedProgress::capture(&ranks, CharacterProgress::default());
+        assert_eq!(saved.ranks().rank(AttributeId::Focus), 8);
+        let mut legacy = saved;
+        legacy.ranks.remove(AttributeId::Focus.key());
+        assert_eq!(legacy.ranks().rank(AttributeId::Focus), DEFAULT_RANK);
+        assert!(legacy.is_valid());
     }
 }

@@ -42,7 +42,7 @@ use std::{
 };
 
 // Four magic bytes followed by the little-endian save schema version.
-const HEADER: &[u8; 6] = b"PLUT\x11\x00";
+const HEADER: &[u8; 6] = b"PLUT\x12\x00";
 const SAVE_FORMAT_VERSION: u16 = u16::from_le_bytes([HEADER[4], HEADER[5]]);
 const MAX_SAVE_BYTES: usize = 1024 * 1024;
 
@@ -1509,7 +1509,7 @@ mod tests {
         let file = dir.path();
         let before = fs::read(&file).expect("read game-written save");
         let data = crate::save_inspector::inspect(Some(&file)).expect("inspect game save");
-        assert_eq!(data["format_version"], 17);
+        assert_eq!(data["format_version"], 18);
         assert_eq!(data["player_name"], "Test Player");
         assert!(data["journal"]["progress"].get("last_light").is_some());
         assert_eq!(data["encounters"]["relay_roach"]["actor"]["health"], 0);
@@ -1542,37 +1542,24 @@ mod tests {
 
     #[test]
     fn previous_version_inspector_fixture_is_rejected() {
-        let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/inspector-v16.save");
+        let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/inspector-v17.save");
         assert!(read_save(&file).is_err());
     }
 
-    /// One-shot migration: decode the v16 inspector fixture through the
-    /// previous wire shapes and write the v17 fixture with empty loaded
-    /// counts. Run explicitly; normal runs ignore it.
+    /// One-shot migration: the v18 wire format matches v17, so the v18
+    /// fixture is the v17 payload with the bumped header. Run explicitly;
+    /// normal runs ignore it.
     #[test]
-    #[ignore = "rewrites tests/fixtures/inspector-v17.save from the v16 fixture"]
-    fn migrate_inspector_fixture_to_v17() -> io::Result<()> {
+    #[ignore = "rewrites tests/fixtures/inspector-v18.save from the v17 fixture"]
+    fn migrate_inspector_fixture_to_v18() -> io::Result<()> {
         let source =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/inspector-v16.save");
-        let data = fs::read(&source).expect("read v16 fixture");
-        assert!(data.starts_with(b"PLUT\x10\x00"));
-        let (base, npcs): (Vec<u8>, BTreeMap<String, SavedNpc>) =
-            bitcode::decode(&data[HEADER.len()..]).expect("decode v16 payload");
-        let mut snapshot =
-            content_ids::v16_migration::migrated_snapshot(&base).expect("migrate snapshot");
-        snapshot.npcs = parse_npcs(npcs)?;
-        let target =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/inspector-v17.save");
-        let mut bytes = HEADER.to_vec();
-        bytes.extend(bitcode::encode(&(
-            content_ids::encode(&snapshot),
-            snapshot
-                .npcs
-                .iter()
-                .map(|(id, npc)| (id.key(), npc.clone()))
-                .collect::<BTreeMap<_, _>>(),
-        )));
-        fs::write(&target, bytes).expect("write v17 fixture");
+        let mut bytes = fs::read(&source).expect("read v17 fixture");
+        assert!(bytes.starts_with(b"PLUT\x11\x00"));
+        bytes[4..HEADER.len()].copy_from_slice(&HEADER[4..]);
+        let target =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/inspector-v18.save");
+        fs::write(&target, &bytes).expect("write v18 fixture");
         let migrated = read_save(&target).expect("read migrated fixture");
         assert_eq!(migrated.player_name, "Smoke");
         assert!(migrated.journal.has_occurred(QuestAction::RecoveredCore));
@@ -1586,7 +1573,7 @@ mod tests {
 
     #[test]
     fn inspector_game_fixture_loads_with_current_catalogs_and_quest_journal() {
-        let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/inspector-v17.save");
+        let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/inspector-v18.save");
         let before = fs::read(&file).expect("read fixture");
         crate::save_inspector::inspect(Some(&file)).expect("inspect fixture");
         let mut save = read_save(&file).expect("decode inspected fixture");
@@ -2403,14 +2390,15 @@ mod tests {
 
     #[test]
     fn bed_save_restores_ranks_points_and_full_derived_pools() {
-        use crate::player::Stamina;
+        use crate::{combat::Uumma, player::Stamina};
 
         let dir = TestDirectory::new();
         let file = dir.path();
         let (mut world, bed, player, _) = bed_world(file.clone());
         let ranks = AttributeRanks::default()
             .with_rank(AttributeId::Vitality, 12)
-            .with_rank(AttributeId::Endurance, 10);
+            .with_rank(AttributeId::Endurance, 10)
+            .with_rank(AttributeId::Focus, 8);
         let progress = CharacterProgress {
             level: crate::level::Level::new(8).expect("valid test level"),
             unspent: 9,
@@ -2443,6 +2431,16 @@ mod tests {
                 .expect("derived stamina")
                 .fraction(),
             1.0
+        );
+        let pool = restored.get::<Uumma>().expect("derived uumma");
+        assert_eq!((pool.current(), pool.maximum()), (112, 112));
+        assert_eq!(pool.rate(), 5.6);
+        assert_eq!(
+            restored
+                .get::<AttributeRanks>()
+                .expect("restored ranks")
+                .rank(AttributeId::Focus),
+            8
         );
     }
 

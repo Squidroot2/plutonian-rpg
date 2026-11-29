@@ -198,6 +198,7 @@ Attach the following components to the player root entity, alongside
 | `MovementCosts` | Derived jump and dodge costs |
 | `CarryLimits` | Derived carrying capacity and walk-only weight limit |
 | `MeleeDamageMultiplier` | Derived damage multiplier as a whole percentage |
+| `PowerStrengthMultiplier` | Derived Power strength as a whole percentage |
 
 Use `AttributeRanks` and `CharacterProgress` as the source of truth for
 progression.
@@ -265,9 +266,9 @@ data into player spawning.
 smoke arena, and checkpoint restoration.
   Select the saved values from
 `RunSave` when it holds a checkpoint and use the starting profile otherwise.
-Insert ranks and derived capabilities together, with health and stamina
-initialized to their computed maxima, before the loading state releases the
-player to gameplay.
+Insert ranks and derived capabilities together, with health, stamina,
+and Uumma initialized to their computed maxima, before the loading state
+releases the player to gameplay.
   The visual scene child continues to bind animations and
 equipment sockets when its instance becomes ready.
 
