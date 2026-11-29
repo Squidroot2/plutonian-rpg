@@ -246,27 +246,3 @@ Expect one save version bump,
 taken by the first implementation
 issue that needs it.
 
-## Out of scope
-
-- The confrontation system —
-  witnesses, guards, and
-  accusations — which is Charm's
-  future dialogue content, not
-  this design.
-- How victims fight or flee;
-  that behaviour already exists
-  and does not change.
-- The crafting system itself
-  (issue #174), including the
-  pouch recipe's quantities and
-  Tovan's teaching quest.
-- A world source for methane
-  ice; for now it exists in the
-  catalog and in Tovan's stock.
-- Additional merchants.
-- The shop screen's visual
-  design, beyond the functional
-  requirements above.
-- Named weekdays (issue #232),
-  which will make the six-day
-  rhythm visible to the player.
