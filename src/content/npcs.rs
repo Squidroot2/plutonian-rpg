@@ -21,6 +21,16 @@ pub(crate) enum NpcId {
 }
 
 impl NpcId {
+    pub(crate) const ALL: [Self; 7] = [
+        Self::Sella,
+        Self::Orren,
+        Self::Nemi,
+        Self::Isera,
+        Self::Vey,
+        Self::Tovan,
+        Self::Orla,
+    ];
+
     pub(crate) const CARAVAN: [Self; 4] = [Self::Isera, Self::Vey, Self::Tovan, Self::Orla];
 
     pub(crate) const fn key(self) -> &'static str {
@@ -33,6 +43,22 @@ impl NpcId {
             Self::Tovan => "tovan",
             Self::Orla => "orla",
         }
+    }
+
+    pub(crate) const fn display_name(self) -> &'static str {
+        match self {
+            Self::Sella => "Sella",
+            Self::Orren => "Orren",
+            Self::Nemi => "Nemi",
+            Self::Isera => "Isera",
+            Self::Vey => "Vey",
+            Self::Tovan => "Tovan",
+            Self::Orla => "Orla",
+        }
+    }
+
+    pub(crate) fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|id| id.key() == key)
     }
 
     pub(crate) fn persistent_id(key: &str) -> Option<Self> {

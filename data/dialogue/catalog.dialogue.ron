@@ -173,5 +173,9 @@
             id: "old_relay.hatch_obstructed",
             text: "The hatch landing is obstructed.",
         ),
+        (
+            id: "quest.main_thread_broken",
+            text: "THE THREAD IS BROKEN\n\nSomeone essential to Nivalis has died. The main thread has broken, though the world endures.",
+        ),
     ],
 )

@@ -294,6 +294,13 @@ impl Snapshot {
         self.npcs.get(&id)
     }
 
+    pub(crate) fn dead_npcs(&self) -> impl Iterator<Item = NpcId> + '_ {
+        self.npcs
+            .iter()
+            .filter(|(_, actor)| actor.actor.health <= 0.0)
+            .map(|(&id, _)| id)
+    }
+
     pub(crate) fn player_loadout(&self) -> (Inventory, Equipment) {
         (self.inventory.clone(), self.equipment.clone())
     }
