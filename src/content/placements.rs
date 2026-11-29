@@ -11,6 +11,7 @@ use crate::{
 use bevy::prelude::*;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
+use strum::VariantArray;
 
 #[derive(Asset, TypePath, Resource, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -132,7 +133,7 @@ impl Placements {
                 }
             }
         }
-        if chests.len() != ChestId::ALL.len() {
+        if chests.len() != ChestId::VARIANTS.len() {
             return Err(
                 "Starter stock must list Lamp, Supply, and Gear, with empty lists allowed".into(),
             );
@@ -141,8 +142,9 @@ impl Placements {
     }
 
     fn validate_placements(&self, items: &Items, enemies: &Enemies) -> Result<(), String> {
-        let mut ids: BTreeSet<_> = crate::guard::GuardPost::ALL
-            .into_iter()
+        let mut ids: BTreeSet<_> = crate::guard::GuardPost::VARIANTS
+            .iter()
+            .copied()
             .map(|post| EncounterId::Guard(post).key())
             .collect();
         for entry in &self.encounters {

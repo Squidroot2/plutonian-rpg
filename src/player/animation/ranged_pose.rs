@@ -1,5 +1,7 @@
 use super::*;
 use crate::ranged::RangedPhase;
+#[cfg(feature = "smoke")]
+use strum::VariantArray;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum RangedCarry {
@@ -52,8 +54,9 @@ pub(super) fn overlay_mask(clip: &str) -> Option<WeaponPoseMask> {
     if CLIPS[MUSKET_IDLE_CLIP..=MUSKET_RELOAD_CLIP].contains(&clip) {
         return Some(WeaponPoseMask::Musket);
     }
-    Hand::ALL
-        .into_iter()
+    Hand::VARIANTS
+        .iter()
+        .copied()
         .find(|&hand| {
             PISTOL_ACTIONS[usize::from(hand)]
                 .iter()
@@ -72,7 +75,7 @@ impl RangedAnimations {
         // pose exclusive control of its targets so the sampled rest legs
         // cannot dilute the gait (and the gait cannot disturb the grips).
         let musket = WeaponPoseMask::Musket;
-        let arms = Hand::ALL.map(WeaponPoseMask::Arm);
+        let arms = Hand::each(WeaponPoseMask::Arm);
         for &node in &nodes[MUSKET_IDLE_CLIP..=MUSKET_RELOAD_CLIP] {
             graph
                 .get_mut(node)

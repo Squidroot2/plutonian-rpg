@@ -460,7 +460,7 @@ pub(super) fn animate(
             continue;
         };
         let weapons = if *stance == WeaponStance::Drawn {
-            Hand::ALL.map(|hand| equipment.weapon(hand.slot(), &items))
+            Hand::each(|hand| equipment.weapon(hand.slot(), &items))
         } else {
             [None; 2]
         };
@@ -479,13 +479,13 @@ pub(super) fn animate(
             let (gait, speed) = npc_gait.copied().unwrap_or_default().playback();
             (gait, speed, false)
         };
-        let sword_times = Hand::ALL.map(|hand| {
+        let sword_times = Hand::each(|hand| {
             attack
                 .current(hand)
                 .filter(|swing| swing.weapon == WeaponKind::Shortsword)
                 .map(|swing| swing.elapsed)
         });
-        let ranged_poses = Hand::ALL.map(|hand| {
+        let ranged_poses = Hand::each(|hand| {
             RangedPose::for_hand(
                 &library,
                 hand,

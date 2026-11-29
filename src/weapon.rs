@@ -2,6 +2,7 @@
 use crate::player::PlayerWorldExt as _;
 use avian3d::prelude::*;
 use bevy::prelude::*;
+use strum::VariantArray;
 
 use crate::{
     GameState,
@@ -40,7 +41,7 @@ impl WeaponKind {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, VariantArray)]
 pub(crate) enum Hand {
     Main,
     Off,
@@ -56,7 +57,9 @@ impl From<Hand> for usize {
 }
 
 impl Hand {
-    pub(crate) const ALL: [Self; 2] = [Self::Main, Self::Off];
+    pub(crate) fn each<T>(mut f: impl FnMut(Self) -> T) -> [T; Self::VARIANTS.len()] {
+        std::array::from_fn(|i| f(Self::VARIANTS[i]))
+    }
 
     pub(crate) fn slot(self) -> EquipmentSlot {
         match self {
@@ -286,7 +289,7 @@ fn attack(
         && !(inventory.carried_weight(&equipment, &items) <= limits.capacity_kg
             && movement.dodge_pending(controller.grounded, dodge, stamina, costs.dodge));
 
-    for hand in Hand::ALL {
+    for &hand in Hand::VARIANTS {
         if swing.current(hand).is_some() {
             if let Some(hit) = swing.strike(
                 hand,
@@ -861,9 +864,9 @@ mod tests {
         click(&mut app, &[Right, Left]);
         let attack = player_attack(&app, player);
         assert!(
-            Hand::ALL
-                .into_iter()
-                .all(|hand| attack.current(hand).is_some())
+            Hand::VARIANTS
+                .iter()
+                .all(|&hand| attack.current(hand).is_some())
         );
         let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
         keys.press(KeyCode::KeyX);
@@ -1192,7 +1195,7 @@ mod tests {
             }
             app.world_mut()
                 .run_system_once(move |spatial: SpatialQuery| {
-                    Hand::ALL.map(|hand| {
+                    Hand::each(|hand| {
                         weapon_contact(
                             WeaponKind::Shortsword,
                             test_stats(ItemKind::Shortsword),

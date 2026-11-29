@@ -9,10 +9,11 @@ use bevy::{
     prelude::*,
     ui::{FocusPolicy, RelativeCursorPosition},
 };
+use strum::VariantArray;
 
 pub(crate) struct PlayerMenuPlugin;
 
-#[derive(Component, Default, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Component, Default, Clone, Copy, Debug, PartialEq, Eq, VariantArray)]
 pub(crate) enum MenuTab {
     #[default]
     Quest,
@@ -22,13 +23,6 @@ pub(crate) enum MenuTab {
 }
 
 impl MenuTab {
-    const ALL: [Self; 4] = [
-        Self::Quest,
-        Self::Inventory,
-        Self::Equipment,
-        Self::Character,
-    ];
-
     fn label(self) -> &'static str {
         match self {
             Self::Quest => "Quest",
@@ -267,7 +261,7 @@ fn setup(items: Res<Items>, mut commands: Commands) {
                                 ..default()
                             })
                             .with_children(|tabs| {
-                                for tab in MenuTab::ALL {
+                                for &tab in MenuTab::VARIANTS {
                                     tabs.spawn((tab, button())).observe(select).with_child((
                                         Text::new(tab.label()),
                                         text_style(17.0),
@@ -288,7 +282,7 @@ fn setup(items: Res<Items>, mut commands: Commands) {
                         ..default()
                     })
                     .with_children(|body| {
-                        for tab in MenuTab::ALL {
+                        for &tab in MenuTab::VARIANTS {
                             body.spawn((
                                 Page(tab),
                                 Visibility::Hidden,

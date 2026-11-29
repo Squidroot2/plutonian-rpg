@@ -26,6 +26,7 @@ use az::CheckedAs;
 use bevy::{
     app::AppExit, ecs::system::SystemParam, prelude::*, render::view::screenshot::Screenshot,
 };
+use strum::VariantArray;
 
 /// Frame-by-frame crossing smoke phases, from opening the gate to checkpoint recovery.
 ///
@@ -564,7 +565,7 @@ fn check_home_positions(fixtures: &Fixtures) -> bool {
             let (position, gait, homebound, speaker) = resident(fixtures, id);
             !homebound && speaker && gait == NpcGait::Idle && position.distance(home) < 0.25
         })
-        && fixtures.guards.iter().count() == GuardPost::ALL.len()
+        && fixtures.guards.iter().count() == GuardPost::VARIANTS.len()
         && fixtures.guards.iter().all(|(post, pose, gait)| {
             *gait == NpcGait::Idle && pose.translation().xz().distance(post.home().xz()) < 0.25
         })

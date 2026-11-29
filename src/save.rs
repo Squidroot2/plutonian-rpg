@@ -1,5 +1,6 @@
 #[cfg(test)]
 use crate::player::PlayerWorldExt as _;
+use strum::VariantArray;
 mod content_ids;
 
 use crate::{
@@ -81,8 +82,9 @@ impl EncounterId {
     }
 
     fn from_key(id: ContentId) -> Self {
-        GuardPost::ALL
-            .into_iter()
+        GuardPost::VARIANTS
+            .iter()
+            .copied()
             .map(Self::Guard)
             .find(|encounter| encounter.key() == id)
             .unwrap_or(Self::Added(id))
@@ -319,9 +321,9 @@ impl Snapshot {
                     && actor.actor.is_valid(f64::from(u16::MAX))
                     && actor.flee.is_valid()
             })
-            && GuardPost::ALL
-                .into_iter()
-                .all(|post| self.encounters.contains_key(&EncounterId::Guard(post)))
+            && GuardPost::VARIANTS
+                .iter()
+                .all(|&post| self.encounters.contains_key(&EncounterId::Guard(post)))
             && self
                 .encounters
                 .values()
@@ -391,7 +393,7 @@ impl Snapshot {
                 return Err(format!("{item} records more loaded weapons than owned"));
             }
         }
-        for slot in EquipmentSlot::ALL {
+        for &slot in EquipmentSlot::VARIANTS {
             if self.equipment.is_loaded(slot)
                 && self
                     .equipment
@@ -417,7 +419,7 @@ impl Snapshot {
         }
         let strength = self.progression.ranks().rank(AttributeId::Strength);
         let marksmanship = self.progression.ranks().rank(AttributeId::Marksmanship);
-        for slot in EquipmentSlot::ALL {
+        for &slot in EquipmentSlot::VARIANTS {
             if let Some(item) = self.equipment.get(slot)
                 && (!items[item].fits_slot(slot)
                     || !items[item].meets_requirements(strength, marksmanship)
@@ -1401,9 +1403,9 @@ mod tests {
                     .map_or(ItemKind::Scrap, |entry| entry.item),
             )
         });
-        let guards = GuardPost::ALL
-            .into_iter()
-            .map(|post| (Guard(post), post.home(), 140, ItemKind::Scrap));
+        let guards = GuardPost::VARIANTS
+            .iter()
+            .map(|&post| (Guard(post), post.home(), 140, ItemKind::Scrap));
         for (id, home, health, item) in authored.chain(guards) {
             let mut entity = world.spawn((
                 id,

@@ -17,6 +17,7 @@
 use avian3d::prelude::*;
 use az::CheckedAs;
 use bevy::prelude::*;
+use strum::VariantArray;
 
 use crate::{
     GameState,
@@ -442,7 +443,7 @@ fn cycle(
     let blocking = block.is_some_and(|b| b.prevents_action());
     let speed = ranks.weapon_speed();
     let delta = time.delta_secs();
-    for hand in Hand::ALL {
+    for &hand in Hand::VARIANTS {
         match cycle.phase(hand) {
             RangedPhase::Firing { elapsed } => {
                 let elapsed = elapsed + delta;

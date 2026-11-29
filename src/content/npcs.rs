@@ -7,8 +7,11 @@ use crate::{
 use bevy::prelude::*;
 use serde::Deserialize;
 use std::collections::BTreeMap;
+use strum::VariantArray;
 
-#[derive(Component, Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(
+    Component, Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, VariantArray,
+)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum NpcId {
     Sella,
@@ -21,16 +24,6 @@ pub(crate) enum NpcId {
 }
 
 impl NpcId {
-    pub(crate) const ALL: [Self; 7] = [
-        Self::Sella,
-        Self::Orren,
-        Self::Nemi,
-        Self::Isera,
-        Self::Vey,
-        Self::Tovan,
-        Self::Orla,
-    ];
-
     pub(crate) const CARAVAN: [Self; 4] = [Self::Isera, Self::Vey, Self::Tovan, Self::Orla];
 
     pub(crate) const fn key(self) -> &'static str {
@@ -58,7 +51,7 @@ impl NpcId {
     }
 
     pub(crate) fn from_key(key: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|id| id.key() == key)
+        Self::VARIANTS.iter().copied().find(|id| id.key() == key)
     }
 
     pub(crate) fn persistent_id(key: &str) -> Option<Self> {
