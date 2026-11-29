@@ -396,7 +396,7 @@ impl ItemDefinition {
     }
 }
 
-fn is_model_path(path: &str) -> bool {
+pub(crate) fn is_model_path(path: &str) -> bool {
     path.starts_with("models/")
         && path.ends_with(".glb")
         && path.split('/').all(|part| !matches!(part, "" | "." | ".."))

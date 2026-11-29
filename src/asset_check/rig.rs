@@ -5,9 +5,7 @@ use az::CheckedAs;
 
 use super::{
     Animation, Failures, Model, Property, Transform, check_clip_names, check_duration,
-    expectations::*,
-    geometry::trs,
-    inventory::{check_equipment_pair, check_pickup_bounds},
+    expectations::*, gear::GearExpectations, geometry::trs, require_node,
 };
 use crate::{
     content::{ItemKind, Items},
@@ -22,32 +20,18 @@ use crate::{
 use bevy::math::{Mat4, Vec3, Vec4};
 use std::collections::{BTreeMap, BTreeSet};
 
-// Authored for the follow-on shield integration; not yet in the item catalog.
-const SHIELD_PICKUP: &str = "models/carapace_shield.glb";
-const SHIELD_WORN: &str = "models/carapace_shield_worn.glb";
-const SHIELD_PICKUP_CLEARANCE_M: Vec3 = Vec3::new(0.74, 0.44, 0.86);
-const SHIELD_CLIPS: [(&str, u16); 4] = [
-    ("ShieldRaise", 6),
-    ("ShieldLower", 5),
-    ("ShieldBlockIdle", 24),
-    ("ShieldBlockedHit", 6),
-];
-
 pub(super) fn check_character(
     model: &Model,
     models: &BTreeMap<String, Model>,
+    gear: Option<&GearExpectations>,
     failures: &mut Failures,
 ) {
-    check_clip_names(
-        CHARACTER_MODEL,
-        model,
-        CLIPS
-            .into_iter()
-            .chain(musket::CLIPS.map(|(name, _)| name))
-            .chain(pistol::clips().map(|(name, _)| name))
-            .chain(SHIELD_CLIPS.map(|(name, _)| name)),
-        failures,
-    );
+    match gear {
+        Some(gear) => {
+            check_clip_names(CHARACTER_MODEL, model, gear.expected_clips(CLIPS), failures)
+        }
+        None => check_clip_names(CHARACTER_MODEL, model, CLIPS, failures),
+    }
     let spear = socket(
         EquipmentSlot::MainHand,
         Handedness::TwoHanded,
@@ -78,33 +62,10 @@ pub(super) fn check_character(
         );
     }
     check_directional_walks(model, failures);
-    musket::check(model, models, failures);
-    pistol::check(model, models, failures);
-    check_shield(model, models, failures);
-}
-
-fn check_shield(model: &Model, models: &BTreeMap<String, Model>, failures: &mut Failures) {
-    require_node(model, CHARACTER_MODEL, "shield_holster", failures);
-    for (name, frames) in SHIELD_CLIPS {
-        check_duration(
-            CHARACTER_MODEL,
-            model,
-            name,
-            f32::from(frames) / ATTACK_CLIP_FPS,
-            failures,
-        );
-    }
-    if let Some(pickup) = models.get(SHIELD_PICKUP) {
-        check_pickup_bounds(
-            SHIELD_PICKUP,
-            pickup,
-            SHIELD_PICKUP_CLEARANCE_M,
-            POSITION_TOLERANCE_M,
-            failures,
-        );
-        if let Some(worn) = models.get(SHIELD_WORN) {
-            check_equipment_pair((SHIELD_PICKUP, pickup), (SHIELD_WORN, worn), failures);
-        }
+    if let Some(gear) = gear {
+        gear.check_gear(model, models, failures);
+        musket::check(model, models, gear, failures);
+        pistol::check(model, models, gear, failures);
     }
 }
 
@@ -258,12 +219,6 @@ fn socket(
         })
         .expect("checked weapon slots must have authored rig sockets")
         .bone
-}
-
-fn require_node(model: &Model, path: &str, name: &str, failures: &mut Failures) -> Option<usize> {
-    let node = model.node_index(name);
-    failures.require(node.is_some(), path, format!("expected node {name:?}"));
-    node
 }
 
 fn attack_frames(kind: WeaponKind) -> (u32, u32) {

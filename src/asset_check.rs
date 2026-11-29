@@ -1,5 +1,6 @@
 mod areas;
 mod expectations;
+mod gear;
 mod geometry;
 mod inventory;
 mod rig;
@@ -106,7 +107,14 @@ pub fn check_repository(
 ) -> Vec<String> {
     let mut failures = Failures::default();
     let items = inventory::load_items(root, &mut failures);
-    let paths = inventory::model_paths(root, items.as_ref(), rust_model_paths, &mut failures);
+    let gear = gear::load(root, &mut failures);
+    let paths = inventory::model_paths(
+        root,
+        items.as_ref(),
+        gear.as_ref(),
+        rust_model_paths,
+        &mut failures,
+    );
     let models = inventory::load_models(root, &paths, decode_glb, &mut failures);
     for (path, model) in &models {
         check_structure(path, model, &mut failures);
@@ -114,15 +122,24 @@ pub fn check_repository(
     areas::check(&paths, &models, &mut failures);
     check_enemies(ENEMY_MODELS, &models, &mut failures);
     if let Some(character) = models.get(CHARACTER_MODEL) {
-        rig::check_character(character, &models, &mut failures);
+        rig::check_character(character, &models, gear.as_ref(), &mut failures);
         if let Some(items) = &items {
             rig::check_weapons(character, items, &models, &mut failures);
         }
     }
     if let Some(items) = &items {
         inventory::check_pickups(items, &models, &mut failures);
+        if let Some(gear) = &gear {
+            gear.check_consistency(items, &mut failures);
+        }
     }
     failures.0
+}
+
+fn require_node(model: &Model, path: &str, name: &str, failures: &mut Failures) -> Option<usize> {
+    let node = model.node_index(name);
+    failures.require(node.is_some(), path, format!("expected node {name:?}"));
+    node
 }
 
 fn check_structure(path: &str, model: &Model, failures: &mut Failures) {
