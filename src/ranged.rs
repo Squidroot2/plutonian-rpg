@@ -767,14 +767,22 @@ fn clear_shots(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::{menu_ui::MenuTab, ranged_hud::RangedHudPlugin};
     use crate::{attributes::AttributeId, content::test_items, dialogue::Dialogue};
     use bevy::{
-        asset::AssetPlugin, mesh::MeshPlugin, state::app::StatesPlugin, time::TimeUpdateStrategy,
+        asset::{AssetApp, AssetPlugin},
+        mesh::MeshPlugin,
+        state::app::StatesPlugin,
+        time::TimeUpdateStrategy,
         transform::TransformPlugin,
     };
     use std::time::Duration;
 
     fn test_app() -> App {
+        test_app_with(|_| {})
+    }
+
+    fn test_app_with(configure: impl FnOnce(&mut App)) -> App {
         let mut app = App::new();
         app.insert_resource(test_items().clone());
         app.add_plugins((
@@ -800,6 +808,7 @@ mod tests {
             crate::equipment::EquipmentPlugin,
             RangedPlugin,
         ));
+        configure(&mut app);
         app.finish();
         app.cleanup();
         app
@@ -1685,6 +1694,80 @@ mod tests {
         );
         assert!(is_loaded(&app, player, EquipmentSlot::MainHand));
         assert!(!is_loaded(&app, player, EquipmentSlot::OffHand));
+    }
+
+    #[test]
+    fn ranged_hud_tracks_each_hand_through_fire_reload_and_unequip() {
+        let mut app = test_app_with(|app| {
+            app.init_asset::<AudioSource>()
+                .init_resource::<PlayerMenu>()
+                .add_plugins(RangedHudPlugin);
+        });
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        let player = spawn_dual_pistols(&mut app, AttributeRanks::default(), 1, 0);
+        app.update();
+        assert_hud_status(&mut app, Hand::Main, Some("Loaded"));
+        assert_hud_status(&mut app, Hand::Off, Some("Empty"));
+
+        press_attack(&mut app);
+        app.update();
+        clear_attack(&mut app);
+        assert_hud_status(&mut app, Hand::Main, Some("Empty"));
+
+        press_aim(&mut app);
+        app.update();
+        clear_aim(&mut app);
+        assert_hud_status(&mut app, Hand::Main, Some("Empty"));
+        assert_hud_status(&mut app, Hand::Off, Some("Reloading"));
+
+        *app.world_mut()
+            .get_mut::<WeaponStance>(player)
+            .expect("player stance") = WeaponStance::Holstered;
+        app.update();
+        assert_hud_status(&mut app, Hand::Off, Some("Empty"));
+        *app.world_mut()
+            .get_mut::<WeaponStance>(player)
+            .expect("player stance") = WeaponStance::Drawn;
+        press_aim(&mut app);
+        app.update();
+        clear_aim(&mut app);
+        for _ in 0..85 {
+            app.update();
+        }
+        assert_hud_status(&mut app, Hand::Main, Some("Empty"));
+        assert_hud_status(&mut app, Hand::Off, Some("Loaded"));
+
+        app.world_mut()
+            .resource_mut::<PlayerMenu>()
+            .show(MenuTab::Equipment);
+        app.update();
+        assert_hud_status(&mut app, Hand::Main, None);
+        assert_hud_status(&mut app, Hand::Off, None);
+        app.world_mut()
+            .trigger(crate::equipment::UnequipRequest(EquipmentSlot::MainHand));
+        app.insert_resource(PlayerMenu::default());
+        app.update();
+        assert_hud_status(&mut app, Hand::Main, None);
+        assert_hud_status(&mut app, Hand::Off, Some("Loaded"));
+    }
+
+    fn assert_hud_status(app: &mut App, hand: Hand, expected: Option<&str>) {
+        let world = app.world_mut();
+        let hand_label = format!("{}: ", hand.slot().name());
+        let (_, node, children) = world
+            .query::<(&Text, &Node, &Children)>()
+            .iter(world)
+            .find(|(text, ..)| text.as_str() == hand_label)
+            .expect("the HUD must have a badge for each hand");
+        let state = (node.display != Display::None).then(|| {
+            world
+                .get::<TextSpan>(children[0])
+                .expect("the badge must have a state label")
+                .as_str()
+        });
+        assert_eq!(state, expected, "{hand:?} HUD state");
     }
 
     #[test]
