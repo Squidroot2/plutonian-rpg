@@ -1,6 +1,6 @@
 use super::{Catalog, ContentId, Items, positive};
 use crate::{
-    enemy::{Bite, EnemyBody, GroundMelee, GroundMovement, ranged::Spit},
+    enemy::{Bite, EnemyBody, GroundMelee, GroundMovement, LootEntry, ranged::Spit},
     inventory::Pickup,
     level::{Level, MAX_LEVEL},
 };
@@ -88,8 +88,8 @@ pub(crate) struct EnemyDefinition {
     #[serde(default, deserialize_with = "present")]
     health: Option<u16>,
     xp: u16,
-    #[serde(default, deserialize_with = "present")]
-    loot: Option<Pickup>,
+    #[serde(default)]
+    loot: Vec<LootEntry>,
     behavior: Behavior,
 }
 
@@ -123,8 +123,8 @@ impl EnemyDefinition {
         }
     }
 
-    pub(super) fn loot(&self) -> Pickup {
-        self.loot.expect("creature loot must be validated at boot")
+    pub(crate) fn loot_table(&self) -> &[LootEntry] {
+        &self.loot
     }
 
     pub(crate) fn body(&self) -> EnemyBody {
@@ -135,7 +135,7 @@ impl EnemyDefinition {
                 .health
                 .expect("creature health must be validated at boot"),
             experience: self.xp,
-            loot: self.loot(),
+            loot: self.loot.clone(),
         }
     }
 
@@ -175,7 +175,7 @@ impl EnemyDefinition {
             return Err("Name and positive XP are required".into());
         }
         if self.archetype() == EnemyArchetype::Guard {
-            if self.health.is_some() || self.loot.is_some() {
+            if self.health.is_some() || !self.loot.is_empty() {
                 return Err(
                     "Guard health and loot come from the NPC's attributes and loadout".into(),
                 );
@@ -184,7 +184,19 @@ impl EnemyDefinition {
             if self.health.is_none_or(|health| health == 0) {
                 return Err("Creatures need positive health".into());
             }
-            items.validate_stack(self.loot.ok_or("Creatures need a loot stack")?)?;
+            for entry in &self.loot {
+                items.validate_stack(Pickup {
+                    item: entry.item,
+                    quantity: entry.min,
+                })?;
+                if entry.max < entry.min
+                    || !entry.chance.is_finite()
+                    || entry.chance <= 0.0
+                    || entry.chance > 1.0
+                {
+                    return Err("Invalid loot entry range or chance".into());
+                }
+            }
         }
         let valid = match self.behavior {
             Behavior::Worm { speed_mps, bite } | Behavior::Roach { speed_mps, bite } => {

@@ -1522,7 +1522,7 @@ fn check_relay_encounters(frame: WorldFrame) {
             assert_eq!(inventory.count(ItemKind::RoachMeat), 0);
             click(
                 &mut commands.ecs,
-                LootAction::Take,
+                LootAction::Take(0),
                 &actions,
                 window.single().expect("smoke window"),
                 camera.single().expect("player camera"),
@@ -1894,7 +1894,7 @@ fn fight_hushcap(frame: WorldFrame) {
             assert!(!solid, "the Hushcap must release its collider on death");
             assert_eq!(*xp, LOOTED_RELAY_XP);
             assert_eq!(
-                loot.stack.expect("Hushcap corpse loot").item,
+                loot.stacks.first().expect("Hushcap corpse loot").item,
                 ItemKind::Mycelium
             );
             if nearby.0 == Some((entity, InteractionTarget::Corpse)) {
@@ -1920,7 +1920,7 @@ fn fight_hushcap(frame: WorldFrame) {
             assert_eq!(inventory.count(ItemKind::Mycelium), 0);
             click(
                 &mut commands.ecs,
-                LootAction::Take,
+                LootAction::Take(0),
                 &actions,
                 window.single().expect("smoke window"),
                 camera.single().expect("player camera"),
@@ -1929,7 +1929,7 @@ fn fight_hushcap(frame: WorldFrame) {
         }
         WorldCheck::CloseMycelium => {
             assert_eq!(inventory.count(ItemKind::Mycelium), 1);
-            assert!(loot.stack.is_none());
+            assert!(loot.is_empty());
             keys.press(KeyCode::Escape);
             *phase = WorldCheck::ClearArchiveCover;
         }
@@ -1987,7 +1987,7 @@ fn check_relay_revisit(frame: WorldFrame) {
             );
             assert_eq!(inventory.count(ItemKind::RoachMeat), 1);
             let (_, _, _, loot, dead, solid) = relay_encounter(&hushcaps, RELAY_ARCHIVE_HUSHCAP);
-            assert!(dead && !solid && loot.stack.is_none());
+            assert!(dead && !solid && loot.is_empty());
             assert_eq!(inventory.count(ItemKind::Mycelium), 1);
             assert_eq!(
                 passage_hit(&spatial, capsule, entity),
@@ -2152,7 +2152,7 @@ fn check_bed_rollback(frame: WorldFrame) {
             let (_, _, health, loot, dead, solid) =
                 relay_encounter(&hushcaps, RELAY_ARCHIVE_HUSHCAP);
             assert_eq!(health.current(), 0.0);
-            assert!(dead && !solid && loot.stack.is_none());
+            assert!(dead && !solid && loot.is_empty());
             assert_eq!(
                 passage_hit(&spatial, capsule, entity),
                 None,

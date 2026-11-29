@@ -156,7 +156,10 @@ impl Placements {
             if (crate::quest::CAVERN_HUSHCAP_IDS.contains(&id)
                 || id == ContentId::new("relay_archive_hushcap"))
                 && (enemy.archetype() != EnemyArchetype::Hushcap
-                    || enemy.loot().item != crate::inventory::ItemKind::Mycelium)
+                    || !enemy
+                        .loot_table()
+                        .iter()
+                        .any(|entry| entry.item == crate::inventory::ItemKind::Mycelium))
             {
                 return Err(format!(
                     "Quest encounter {id} must be a Hushcap that drops Mycelium"
@@ -360,8 +363,8 @@ mod tests {
             0.0
         );
         assert_eq!(
-            world.get::<CorpseLoot>(actor).expect("corpse loot").stack,
-            Some(loot)
+            world.get::<CorpseLoot>(actor).expect("corpse loot").stacks,
+            vec![loot]
         );
         assert!(
             world

@@ -2,13 +2,16 @@
 use crate::player::PlayerWorldExt as _;
 use crate::{
     GameState,
-    combat::{CombatSystems, Dead, Health, Hit, HitReaction, RemoveColliderOnDeath},
+    combat::{
+        ActorDefeated, CombatSystems, Dead, Health, Hit, HitReaction, LootedCorpseFade,
+        RemoveColliderOnDeath,
+    },
     combat_feedback::DeathAnimation,
     content::{EnemyArchetype, EnemyDefinition},
     dialogue::Dialogue,
     dungeon::Area,
     interaction::CorpseLoot,
-    inventory::Pickup,
+    inventory::{ItemKind, Pickup},
     loading::{EnemyVisuals, PendingScene, scene_ready},
     player::Player,
     save::EncounterId,
@@ -16,6 +19,7 @@ use crate::{
     world::SessionEntity,
 };
 use avian3d::prelude::*;
+use az::{CheckedAs, SaturatingAs};
 use bevy::{prelude::*, world_serialization::WorldInstanceReady};
 use std::time::Duration;
 
@@ -196,7 +200,8 @@ pub(crate) enum EnemyPose {
 pub(crate) struct EnemyPlugin;
 impl Plugin for EnemyPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(ranged::RangedPlugin)
+        app.init_resource::<LootSeed>()
+            .add_plugins(ranged::RangedPlugin)
             .add_systems(OnExit(GameState::Loading), ground_encounters)
             .add_systems(
                 Update,
@@ -215,6 +220,13 @@ impl Plugin for EnemyPlugin {
                 ((pose_melee_enemies, animate).chain(), light_hits)
                     .after(CombatSystems::Resolve)
                     .run_if(in_state(GameState::Playing)),
+            )
+            .add_systems(
+                Update,
+                roll_corpse_loot
+                    .after(CombatSystems::Resolve)
+                    .before(crate::save::BedSaveSet)
+                    .run_if(in_state(GameState::Playing)),
             );
     }
 }
@@ -229,12 +241,100 @@ pub(crate) struct GroundMelee {
     pub(crate) bite: Bite,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct LootEntry {
+    pub(crate) item: ItemKind,
+    pub(crate) min: u32,
+    pub(crate) max: u32,
+    pub(crate) chance: f32,
+}
+
+#[derive(Component, Clone, Debug, Default, PartialEq)]
+pub(crate) struct LootTable(pub(crate) Vec<LootEntry>);
+
+#[derive(Resource)]
+struct LootSeed(u64);
+
+impl Default for LootSeed {
+    fn default() -> Self {
+        let seed = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()
+            .and_then(|elapsed| u64::try_from(elapsed.as_nanos()).ok())
+            .unwrap_or(0x9E37_79B9_7F4A_7C15);
+        Self(seed.max(1))
+    }
+}
+
+impl LootSeed {
+    /// One SplitMix64 step, reduced to a unit float in `[0.0, 1.0)` from 24 random bits.
+    fn next_unit(&mut self) -> f32 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        let mixed = z ^ (z >> 31);
+        let bits = u32::try_from((mixed >> 11) & 0xFF_FFFF).expect("masked to 24 bits");
+        // CheckedAs checks range, not precision; 24 bits fit the float range.
+        bits.checked_as::<f32>().expect("24 bits fit in f32") / 16_777_216.0
+    }
+}
+
+fn roll_quantity(min: u32, max: u32, sample: f32) -> u32 {
+    if min >= max {
+        return min;
+    }
+    let span = u64::from(max - min) + 1;
+    let span_f64 = span.checked_as::<f64>().expect("u32 span fits in f64");
+    let index = (f64::from(sample.clamp(0.0, 1.0)) * span_f64)
+        .floor()
+        .saturating_as::<u64>()
+        .min(span - 1);
+    min + index.checked_as::<u32>().expect("offset fits in u32")
+}
+
+/// Roll each loot entry independently using two unit samples `(chance, quantity)` per entry.
+pub(crate) fn roll_loot_table(
+    entries: &[LootEntry],
+    mut next_sample: impl FnMut() -> f32,
+) -> Vec<Pickup> {
+    let mut stacks = Vec::new();
+    for entry in entries {
+        let chance_roll = next_sample();
+        let quantity_roll = next_sample();
+        if entry.chance >= 1.0 || chance_roll < entry.chance {
+            stacks.push(Pickup {
+                item: entry.item,
+                quantity: roll_quantity(entry.min, entry.max, quantity_roll),
+            });
+        }
+    }
+    stacks
+}
+
+fn roll_corpse_loot(
+    mut defeats: MessageReader<ActorDefeated>,
+    mut seed: ResMut<LootSeed>,
+    mut actors: Query<(&LootTable, &mut CorpseLoot)>,
+    mut commands: Commands,
+) {
+    for &ActorDefeated(entity) in defeats.read() {
+        if let Ok((table, mut loot)) = actors.get_mut(entity) {
+            loot.stacks = roll_loot_table(&table.0, || seed.next_unit());
+            if loot.is_empty() {
+                commands.entity(entity).insert(LootedCorpseFade(0.0));
+            }
+        }
+    }
+}
+
 pub(crate) struct EnemyBody {
     pub(crate) name: String,
     pub(crate) level: crate::level::Level,
     pub(crate) health: u16,
     pub(crate) experience: u16,
-    pub(crate) loot: Pickup,
+    pub(crate) loot: Vec<LootEntry>,
 }
 
 #[derive(Component)]
@@ -309,10 +409,8 @@ pub(crate) fn spawn_enemy(
             visual.animations.clone(),
             Health::new(f64::from(config.health)),
             HitReaction::new(HIT_REACTION_SECONDS),
-            CorpseLoot {
-                stack: Some(config.loot),
-                area,
-            },
+            CorpseLoot::empty(area),
+            LootTable(config.loot),
             RemoveColliderOnDeath,
             Visibility::default(),
             transform,
@@ -987,5 +1085,178 @@ pub(crate) mod tests {
                 .total_defense(test_items(), false),
             2
         );
+    }
+
+    #[test]
+    fn loot_table_rolls_entries_independently_within_quantity_ranges() {
+        let table = [
+            LootEntry {
+                item: ItemKind::WormMeat,
+                min: 1,
+                max: 3,
+                chance: 0.5,
+            },
+            LootEntry {
+                item: ItemKind::RoachMeat,
+                min: 2,
+                max: 5,
+                chance: 0.25,
+            },
+        ];
+        let roll_with = |samples: [f32; 4]| {
+            let mut iter = samples.into_iter();
+            roll_loot_table(&table, || iter.next().expect("enough samples"))
+        };
+
+        assert_eq!(roll_with([0.8, 0.0, 0.8, 0.0]), vec![]);
+        assert_eq!(
+            roll_with([0.2, 0.0, 0.8, 0.0]),
+            vec![Pickup {
+                item: ItemKind::WormMeat,
+                quantity: 1,
+            }]
+        );
+        assert_eq!(
+            roll_with([0.8, 0.0, 0.1, 0.999]),
+            vec![Pickup {
+                item: ItemKind::RoachMeat,
+                quantity: 5,
+            }]
+        );
+        assert_eq!(
+            roll_with([0.2, 0.5, 0.1, 0.0]),
+            vec![
+                Pickup {
+                    item: ItemKind::WormMeat,
+                    quantity: 2,
+                },
+                Pickup {
+                    item: ItemKind::RoachMeat,
+                    quantity: 2,
+                },
+            ]
+        );
+
+        let guaranteed = [LootEntry {
+            item: ItemKind::Mycelium,
+            min: 2,
+            max: 4,
+            chance: 1.0,
+        }];
+        for sample in [0.0, 0.4, 0.999_999, 1.0] {
+            let mut iter = [sample, sample].into_iter();
+            let rolled = roll_loot_table(&guaranteed, || iter.next().expect("two samples"));
+            assert_eq!(rolled.len(), 1);
+            assert!((2..=4).contains(&rolled[0].quantity));
+        }
+    }
+
+    #[test]
+    fn shipped_catalog_conversion_and_enemy_deaths_match_expected_drops() {
+        let enemies = test_enemies();
+        for (archetype, expected_item) in [
+            (EnemyArchetype::Worm, ItemKind::WormMeat),
+            (EnemyArchetype::Roach, ItemKind::RoachMeat),
+            (EnemyArchetype::Hushcap, ItemKind::Mycelium),
+        ] {
+            let body = enemies
+                .get(archetype.id())
+                .expect("shipped creature")
+                .body();
+            assert_eq!(
+                body.loot,
+                vec![LootEntry {
+                    item: expected_item,
+                    min: 1,
+                    max: 1,
+                    chance: 1.0,
+                }]
+            );
+
+            let mut app = test_app();
+            app.world_mut()
+                .resource_mut::<NextState<GameState>>()
+                .set(GameState::Playing);
+            let attacker = app.world_mut().spawn(Health::new(100.0)).id();
+            let visuals = EnemyVisuals::test_stub(&roach::MODEL);
+            let enemy = spawn_enemy(
+                &mut app.world_mut().commands(),
+                HitGlow,
+                visuals.get(&roach::MODEL),
+                Transform::IDENTITY,
+                Area::Surface,
+                body,
+                (),
+            );
+            app.update();
+            app.world_mut().write_message(Hit {
+                source: attacker,
+                target: enemy,
+                damage: u16::MAX,
+                contact: None,
+            });
+            app.update();
+
+            let world = app.world();
+            assert!(world.get::<Dead>(enemy).is_some());
+            assert_eq!(
+                world.get::<CorpseLoot>(enemy).expect("corpse loot").stacks,
+                vec![Pickup {
+                    item: expected_item,
+                    quantity: 1,
+                }]
+            );
+            assert!(world.get::<LootedCorpseFade>(enemy).is_none());
+        }
+        assert!(
+            enemies
+                .get(EnemyArchetype::Guard.id())
+                .expect("shipped guard")
+                .loot_table()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn zero_stack_death_produces_no_lootable_corpse_and_starts_fade() {
+        let mut app = test_app();
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        let attacker = app.world_mut().spawn(Health::new(100.0)).id();
+        let visuals = EnemyVisuals::test_stub(&roach::MODEL);
+        let enemy = spawn_enemy(
+            &mut app.world_mut().commands(),
+            HitGlow,
+            visuals.get(&roach::MODEL),
+            Transform::IDENTITY,
+            Area::Surface,
+            EnemyBody {
+                name: "Empty creature".into(),
+                level: crate::level::Level::new(1).expect("valid level"),
+                health: 10,
+                experience: 10,
+                loot: Vec::new(),
+            },
+            (),
+        );
+        app.update();
+        app.world_mut().write_message(Hit {
+            source: attacker,
+            target: enemy,
+            damage: u16::MAX,
+            contact: None,
+        });
+        app.update();
+
+        let world = app.world();
+        assert!(world.get::<Dead>(enemy).is_some());
+        assert!(
+            world
+                .get::<CorpseLoot>(enemy)
+                .expect("corpse loot")
+                .is_empty()
+        );
+        assert!(world.get::<LootedCorpseFade>(enemy).is_some());
     }
 }

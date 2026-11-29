@@ -442,11 +442,11 @@ fn sleeping_six_days_replaces_killed_and_wounded_encounters_in_only_the_due_area
         let health = world.get::<Health>(entity).expect("renewed health");
         assert_eq!(health.current(), health.maximum());
         assert!(
-            world
-                .get::<CorpseLoot>(entity)
-                .expect("renewed loot")
-                .stack
-                .is_some()
+            !world
+                .get::<crate::enemy::LootTable>(entity)
+                .expect("renewed loot table")
+                .0
+                .is_empty()
         );
     }
     assert_eq!(encounter(world, relay_id), relay);
@@ -597,7 +597,8 @@ fn prepare_saved_state(app: &mut App) {
         world
             .get_mut::<CorpseLoot>(entity)
             .expect("encounter has loot")
-            .stack = None;
+            .stacks
+            .clear();
         world.entity_mut(entity).insert(Dead).remove::<Collider>();
     }
     world.set_player_data((
@@ -712,8 +713,7 @@ fn assert_restored_state(world: &mut World, old_player: Entity) {
             world
                 .get::<CorpseLoot>(entity)
                 .expect("encounter has loot")
-                .stack
-                .is_none()
+                .is_empty()
         );
     }
     let guards: Vec<_> = world

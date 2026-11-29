@@ -159,7 +159,7 @@ struct SavedEncounter {
 
 impl SavedEncounter {
     fn is_valid(&self, max_health: f64) -> bool {
-        self.actor.is_valid(max_health) && (self.actor.health <= 0.0 || self.has_loot)
+        self.actor.is_valid(max_health)
     }
 }
 
@@ -1032,7 +1032,7 @@ pub(crate) fn save_at_bed(
                     id,
                     SavedEncounter {
                         actor: SavedActor::capture(transform, health),
-                        has_loot: loot.stack.is_some(),
+                        has_loot: !loot.is_empty(),
                     },
                 )
             })
@@ -1280,8 +1280,8 @@ fn restore_actors(
             }
             reward.player_contributed = matches!(id, EncounterId::Guard(_))
                 && save.experience.encounter_contributions.contains(id);
-            if !encounter.has_loot {
-                loot.stack = None;
+            if encounter.actor.health <= 0.0 && !encounter.has_loot {
+                loot.stacks.clear();
                 commands.entity(entity).insert(Visibility::Hidden);
             }
         }
@@ -1387,7 +1387,11 @@ mod tests {
                 Added(entry.id),
                 Vec3::from_array(entry.position),
                 definition.body().health,
-                definition.body().loot.item,
+                definition
+                    .body()
+                    .loot
+                    .first()
+                    .map_or(ItemKind::Scrap, |entry| entry.item),
             )
         });
         let guards = GuardPost::ALL
@@ -1407,7 +1411,11 @@ mod tests {
                     .get_mut::<Health>()
                     .expect("roach health")
                     .set_current(0.0);
-                entity.get_mut::<CorpseLoot>().expect("roach loot").stack = None;
+                entity
+                    .get_mut::<CorpseLoot>()
+                    .expect("roach loot")
+                    .stacks
+                    .clear();
                 corpse = entity.id();
             }
         }
@@ -1870,10 +1878,7 @@ mod tests {
             encounter,
             Transform::default(),
             Health::new(0.0),
-            CorpseLoot {
-                stack: None,
-                area: Area::Surface,
-            },
+            CorpseLoot::empty(Area::Surface),
             ExperienceReward::new(82),
         ));
         interact_with(&mut world, bed);
@@ -1947,8 +1952,7 @@ mod tests {
             rebuilt
                 .get::<CorpseLoot>(dead_roach)
                 .expect("saved corpse")
-                .stack
-                .is_none()
+                .is_empty()
         );
     }
 
@@ -2266,10 +2270,10 @@ mod tests {
         world
             .get_mut::<CorpseLoot>(corpse)
             .expect("roach loot")
-            .stack = Some(Pickup {
+            .stacks = vec![Pickup {
             item: ItemKind::RoachMeat,
             quantity: 1,
-        });
+        }];
         world
             .run_system_once(restore_actors)
             .expect("restore actors");
@@ -2280,8 +2284,7 @@ mod tests {
             world
                 .get::<CorpseLoot>(corpse)
                 .expect("roach loot")
-                .stack
-                .is_none()
+                .is_empty()
         );
     }
 
@@ -2517,7 +2520,11 @@ mod tests {
             .get_mut::<Health>(east)
             .expect("east health")
             .set_current(0.0);
-        world.get_mut::<CorpseLoot>(east).expect("east loot").stack = None;
+        world
+            .get_mut::<CorpseLoot>(east)
+            .expect("east loot")
+            .stacks
+            .clear();
         world
             .get_mut::<ExperienceReward>(west)
             .expect("west XP")
@@ -2564,8 +2571,7 @@ mod tests {
             rebuilt
                 .get::<CorpseLoot>(east)
                 .expect("east loot")
-                .stack
-                .is_none()
+                .is_empty()
         );
         assert_eq!(rebuilt.get::<Visibility>(east), Some(&Visibility::Hidden));
     }
@@ -2672,7 +2678,8 @@ mod tests {
         world
             .get_mut::<CorpseLoot>(roach)
             .expect("roach corpse loot")
-            .stack = None;
+            .stacks
+            .clear();
         interact_with(&mut world, bed);
 
         let (mut rebuilt, _, _, _) = bed_world(path.path());
@@ -2708,18 +2715,16 @@ mod tests {
             assert!(rebuilt.get::<Collider>(defeated).is_none());
         }
         assert!(
-            rebuilt
+            !rebuilt
                 .get::<CorpseLoot>(worm)
                 .expect("worm corpse")
-                .stack
-                .is_some()
+                .is_empty()
         );
         assert!(
             rebuilt
                 .get::<CorpseLoot>(roach)
                 .expect("roach corpse")
-                .stack
-                .is_none()
+                .is_empty()
         );
         assert_eq!(rebuilt.get::<Visibility>(roach), Some(&Visibility::Hidden));
     }
