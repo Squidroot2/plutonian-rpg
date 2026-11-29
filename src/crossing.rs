@@ -5,7 +5,6 @@ pub(crate) mod village;
 pub(crate) use caravan::Caravan;
 #[cfg(test)]
 pub(crate) use caravan::register_topics;
-pub(crate) use caravan::{STATION_NEEDS_SAMPLES, STATION_VERIFIED, SampleStation, verify_samples};
 pub(crate) use caravan::{VELLIK_LEGS, WAGON_WHEEL_PREFIX};
 
 use crate::{

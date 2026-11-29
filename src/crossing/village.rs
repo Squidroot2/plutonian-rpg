@@ -277,15 +277,6 @@ pub(super) fn speaker(id: NpcId) -> Speaker {
     Speaker::new(id.key(), Area::Surface, SPEAKER_HEIGHT_M)
 }
 
-pub(super) fn spawn_sample_station(commands: &mut Commands) {
-    commands.spawn((
-        SessionEntity,
-        super::SampleStation,
-        Name::new("Tovan’s inspection bench"),
-        Transform::from_xyz(-13.35, 0.02, 6.30),
-    ));
-}
-
 pub(crate) fn light_homes(commands: &mut Commands) {
     for (name, position, amber) in [
         ("Family hearth", Vec3::new(-12.79, 0.45, -1.62), true),

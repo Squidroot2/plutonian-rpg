@@ -9,11 +9,10 @@ use crate::{
     combat::{Dead, Hit},
     combat_feedback::DeathAnimation,
     content::NpcId,
-    crossing::{Caravan, CrossingGate, SampleStation, village::Homebound},
+    crossing::{Caravan, CrossingGate, village::Homebound},
     dialogue::{Dialogue, Screen, Speaker},
     guard::GuardPost,
     hushcap::Hushcap,
-    interaction::{InteractionTarget, Nearby},
     inventory::{Inventory, ItemKind},
     player::PlayerWrite,
     player::{Dodge, NpcGait, PLAYER_GROUND_OFFSET, Player},
@@ -53,13 +52,7 @@ pub(super) enum Check {
     RoomView(usize),
     /// Wait for that room's screenshot before moving to the next room.
     RoomPhoto(usize, Entity),
-    /// Interact with the sample station after defeating Tovan.
-    Bench,
-    /// Verify the station quest route and defeat the player.
-    BenchResult,
-    /// Wait for the defeated player to be replaced after loading the arrival checkpoint.
-    ReloadHomes(Entity),
-    /// Interact with the restored Tovan.
+    /// Interact with Tovan.
     Speak,
     /// Submit samples through Tovan's dialogue.
     Samples,
@@ -120,7 +113,7 @@ pub(super) fn check_death_screen(
     mut commands: SmokeCommands,
 ) {
     let defeated = match *phase {
-        Check::ReloadHomes(defeated) | Check::Restored(defeated) => defeated,
+        Check::Restored(defeated) => defeated,
         _ => panic!("crossing smoke entered GameOver from {phase:?}"),
     };
     let (entity, death) = *player;
@@ -253,8 +246,6 @@ pub(super) struct Fixtures<'w, 's> {
             &'static NpcGait,
         ),
     >,
-    bench: Query<'w, 's, Entity, With<SampleStation>>,
-    nearby: Res<'w, Nearby>,
     beds: Query<'w, 's, Entity, With<Bed>>,
     captures: Query<'w, 's, (), With<Screenshot>>,
     spatial: SpatialQuery<'w, 's>,
@@ -304,28 +295,22 @@ pub(super) fn drive(
         Check::FirstArrivalPhoto(photo) if fixtures.captures.get(photo).is_err() => {
             *check = Check::Parked
         }
-        Check::Parked
-        | Check::Settling(_)
-        | Check::RoomView(_)
-        | Check::RoomPhoto(_, _)
-        | Check::Bench
-        | Check::BenchResult
-        | Check::ReloadHomes(_) => check_homecoming(
-            &mut check,
-            &fixtures,
-            entity,
-            &mut controller,
-            &mut dodge,
-            &mut pose,
-            capsule,
-            &journal,
-            &mut inventory,
-            &mut keys,
-            &mut orbit,
-            &mut hits,
-            &mut next,
-            &mut commands,
-        ),
+        Check::Parked | Check::Settling(_) | Check::RoomView(_) | Check::RoomPhoto(_, _) => {
+            check_homecoming(
+                &mut check,
+                &fixtures,
+                entity,
+                &mut controller,
+                &mut dodge,
+                &mut pose,
+                capsule,
+                &journal,
+                &mut inventory,
+                &mut orbit,
+                &mut next,
+                &mut commands,
+            )
+        }
         Check::Speak if controller.grounded => {
             keys.press(KeyCode::KeyE);
             *check = Check::Samples;
@@ -456,9 +441,7 @@ fn check_homecoming(
     capsule: &Collider,
     journal: &QuestJournal,
     inventory: &mut Inventory,
-    keys: &mut ButtonInput<KeyCode>,
     orbit: &mut Orbit,
-    hits: &mut MessageWriter<Hit>,
     next: &mut NextState<GameState>,
     commands: &mut SmokeCommands,
 ) {
@@ -508,48 +491,6 @@ fn check_homecoming(
                 return;
             }
             orbit.distance = Orbit::default().distance;
-            let (tovan, ..) = fixtures
-                .villagers
-                .iter()
-                .find(|(_, id, ..)| **id == NpcId::Tovan)
-                .expect("Tovan has reached his workshop");
-            hits.write(Hit {
-                source: player,
-                target: tovan,
-                damage: u16::MAX,
-                contact: None,
-            });
-            at(
-                fixtures,
-                player,
-                controller,
-                dodge,
-                pose,
-                Vec2::new(-12.60, 7.48),
-            );
-            *check = Check::Bench;
-        }
-        Check::Bench
-            if controller.grounded
-                && fixtures.bench.single().is_ok_and(|bench| {
-                    fixtures.nearby.0 == Some((bench, InteractionTarget::SampleStation))
-                }) =>
-        {
-            keys.press(KeyCode::KeyE);
-            *check = Check::BenchResult;
-        }
-        Check::BenchResult => {
-            assert!(journal.is_complete(CONTAIN_THE_HUSHCAPS));
-            assert_eq!(inventory.count(ItemKind::Mycelium), 5);
-            hits.write(Hit {
-                source: player,
-                target: player,
-                damage: u16::MAX,
-                contact: None,
-            });
-            *check = Check::ReloadHomes(player);
-        }
-        Check::ReloadHomes(original) if player != original && check_home_positions(fixtures) => {
             assert!(journal.expects(QuestAction::ShowedTovanMycelium));
             assert_eq!(inventory.count(ItemKind::Mycelium), 5);
             at(
@@ -619,7 +560,6 @@ fn observe_arrival(fixtures: &Fixtures, watch: &mut ArrivalWatch, commands: &mut
 
 fn check_home_positions(fixtures: &Fixtures) -> bool {
     fixtures.caravans.single().is_ok()
-        && fixtures.bench.single().is_ok()
         && VILLAGE_HOMES.into_iter().all(|(id, home)| {
             let (position, gait, homebound, speaker) = resident(fixtures, id);
             !homebound && speaker && gait == NpcGait::Idle && position.distance(home) < 0.25
@@ -797,7 +737,7 @@ fn check_restored(
     assert_eq!(health.current(), 0.0);
     assert!(dead && !collider);
     info!(
-        "CROSSING SMOKE PASS: caravan homecoming, five walkable huts, Tovan’s two quest routes, flats loop, and two checkpoint restores"
+        "CROSSING SMOKE PASS: caravan homecoming, five walkable huts, Tovan’s quest route, flats loop, and checkpoint restore"
     );
 }
 
@@ -1042,7 +982,7 @@ pub(super) fn log_progress(
         && let Ok(pose) = player.single()
     {
         info!("CROSSING SMOKE: {:?} at {:?}", *check, pose.translation);
-        if matches!(*check, Check::Settling(_)) && fixtures.bench.single().is_ok() {
+        if matches!(*check, Check::Settling(_)) {
             let villagers = VILLAGE_HOMES.map(|(id, _)| (id, resident(&fixtures, id)));
             let guards: Vec<_> = fixtures
                 .guards
