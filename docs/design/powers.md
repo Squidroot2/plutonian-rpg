@@ -291,36 +291,6 @@ Current Uumma is not saved
 No migration, per the standing
 save rule.
 
-## Out of scope
-
-- Further Powers beyond the two
-  examples.
-  The system is designed for them;
-  each will need its own numbers
-  and minimum Focus.
-- Casting enemies.
-  The first pass is player-only,
-  but the pool, casting, and effect
-  machinery is built on the shared
-  actor components where avoidable,
-  because casting enemies are
-  the expected future.
-- Casting implements (staves, foci)
-  and any gear that interacts
-  with Powers.
-- Interrupting casts with damage —
-  a named future lever if casting
-  proves too safe.
-- Per-Power animation sets:
-  the art contract for the first
-  pass is one shared cast gesture,
-  a glow on the caster for Heal,
-  and the bolt's crystal projectile,
-  with combat-audio notes
-  (cast and release cues)
-  following the scatter pistol's
-  pattern.
-
 ## Implementation notes
 
 - Power definitions are data,
