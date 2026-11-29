@@ -72,8 +72,7 @@ pub(crate) struct HealthRecovery {
 }
 
 /// The player's Focus-derived casting pool. Powers spend whole points and
-/// recovery lands fractionally, mirroring health recovery but with no
-/// post-hit wait: Uumma recovers during fights by design.
+/// recovery lands fractionally, sharing [`HealthRecovery`]'s post-hit wait.
 #[derive(Component)]
 pub(crate) struct Uumma {
     pool: Pool,
@@ -146,6 +145,14 @@ impl HealthRecovery {
 
     pub(crate) fn set_rate(&mut self, points_per_second: f64) {
         self.points_per_second = points_per_second;
+    }
+
+    fn active_delta(&self, delta: Duration) -> Duration {
+        delta.saturating_sub(self.wait)
+    }
+
+    fn tick_wait(&mut self, delta: Duration) {
+        self.wait = self.wait.saturating_sub(delta);
     }
 }
 
@@ -250,8 +257,7 @@ impl Plugin for CombatPlugin {
                 FixedUpdate,
                 (
                     tick_protection,
-                    recover_health,
-                    recover_uumma,
+                    (recover_health, recover_uumma, tick_recovery_wait).chain(),
                     expire_corpses,
                 )
                     .run_if(in_state(GameState::Playing))
@@ -418,23 +424,37 @@ fn delay_recovery_on_hit(
 
 fn recover_health(
     time: Res<Time<Fixed>>,
-    mut actors: Query<(&mut Health, &mut HealthRecovery), Without<Dead>>,
+    mut actors: Query<(&mut Health, &HealthRecovery), Without<Dead>>,
 ) {
-    for (mut health, mut recovery) in &mut actors {
+    let delta = time.delta();
+    for (mut health, recovery) in &mut actors {
         if health.is_empty() || health.is_full() {
             continue;
         }
-        let delta = time.delta();
-        let active = delta.saturating_sub(recovery.wait);
-        recovery.wait = recovery.wait.saturating_sub(delta);
+        let active = recovery.active_delta(delta);
         health.recover(active.as_secs_f64() * recovery.points_per_second);
     }
 }
 
-fn recover_uumma(time: Res<Time<Fixed>>, mut actors: Query<&mut Uumma, Without<Dead>>) {
-    for mut pool in &mut actors {
-        let gain = time.delta_secs_f64() * pool.rate();
+fn recover_uumma(
+    time: Res<Time<Fixed>>,
+    mut actors: Query<(&mut Uumma, &HealthRecovery), Without<Dead>>,
+) {
+    let delta = time.delta();
+    for (mut pool, recovery) in &mut actors {
+        let active = recovery.active_delta(delta);
+        let gain = active.as_secs_f64() * pool.rate();
         pool.recover(gain);
+    }
+}
+
+fn tick_recovery_wait(
+    time: Res<Time<Fixed>>,
+    mut actors: Query<&mut HealthRecovery, Without<Dead>>,
+) {
+    let delta = time.delta();
+    for mut recovery in &mut actors {
+        recovery.tick_wait(delta);
     }
 }
 
@@ -640,7 +660,7 @@ mod tests {
     }
 
     #[test]
-    fn uumma_recovers_fractionally_up_to_its_maximum_during_fights() {
+    fn uumma_pauses_after_hits_and_resumes_fractionally_up_to_maximum() {
         const STEP: Duration = Duration::from_micros(15_625);
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, StatesPlugin, CombatPlugin))
@@ -653,7 +673,10 @@ mod tests {
         // The first update applies the state transition before the fixed
         // schedule sees `Playing`, so establish it before counting ticks.
         app.update();
-        let pool = app.world_mut().spawn(Uumma::new(100.0, 5.0)).id();
+        let pool = app
+            .world_mut()
+            .spawn((Uumma::new(100.0, 5.0), HealthRecovery::character(10.0)))
+            .id();
         app.world_mut()
             .get_mut::<Uumma>(pool)
             .expect("spawned pool")
@@ -667,18 +690,45 @@ mod tests {
             app.world().get::<Uumma>(pool).expect("pool").current(),
             90.9375
         );
-        // Confirmed hits do not pause Uumma the way they pause health.
-        for _ in 0..13 {
-            app.world_mut().write_message(ConfirmedHit {
-                source: pool,
-                target: pool,
-                contact: None,
-            });
+        // A confirmed hit in `Update` starts the five-second wait after that
+        // frame's `FixedUpdate` tick has run.
+        app.world_mut().write_message(ConfirmedHit {
+            source: pool,
+            target: pool,
+            contact: None,
+        });
+        app.update();
+        let paused = app.world().get::<Uumma>(pool).expect("pool").current();
+        assert_eq!(paused, 91.015625);
+        // No recovery accrues during the first half of the wait.
+        for _ in 0..160 {
             app.update();
         }
         assert_eq!(
             app.world().get::<Uumma>(pool).expect("pool").current(),
-            91.953125
+            paused
+        );
+        // A further hit restarts the five-second wait from the beginning.
+        app.world_mut().write_message(ConfirmedHit {
+            source: pool,
+            target: pool,
+            contact: None,
+        });
+        app.update();
+        for _ in 0..320 {
+            app.update();
+        }
+        assert_eq!(
+            app.world().get::<Uumma>(pool).expect("pool").current(),
+            paused
+        );
+        // Once the five-second wait expires, recovery resumes at 5.0/s.
+        for _ in 0..12 {
+            app.update();
+        }
+        assert_eq!(
+            app.world().get::<Uumma>(pool).expect("pool").current(),
+            paused + 0.9375
         );
         // Recovery caps at the maximum instead of overflowing it.
         app.world_mut()
