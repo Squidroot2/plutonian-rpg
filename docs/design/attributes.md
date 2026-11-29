@@ -43,6 +43,7 @@ In each formula, `rank` is the rank of the attribute on that row.
 | **Focus** · Maximum Uumma | `80 + 4 × rank` | 84 | 100 | 480 |
 | **Focus** · Uumma recovery per second | `5% × maximum Uumma` | 4.2 | 5 | 24 |
 | **Focus** · Power strength | `(95 + rank)% × base strength` | 96% | 100% | 195% |
+| **Charm** · Price multiplier | `(95 + rank)%` | 96% | 100% | 195% |
 
 **Vitality** sets the passive healing rate after the existing five-second wait
 following damage.
@@ -80,6 +81,10 @@ It uses the same rounding and saturation as melee damage.
 
 **Focus** governs Powers: the size of the Uumma pool, its recovery rate, and Power strength.
   See the [Powers design](powers.md) for the casting model, the pool's reasoning, and the two example Powers.
+
+**Charm** governs trade and talk: merchant prices and gated dialogue options.
+  It has no combat effect.
+  See [Shops, Scrip, and Charm](shops.md).
 
 Raising maximum health, stamina, or Uumma preserves the current amount.
   The HUD uses

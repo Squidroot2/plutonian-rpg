@@ -54,7 +54,8 @@ The archive Hushcap replaced a worm, but defeating it is not required to reach t
 Hushcap Caverns combines rooted firing positions with worms and roaches across three chambers; rocks provide cover from spit.
 The cavern is part of the surface combat area, while Old Relay is a separate area.
 
-The quest *Contain the Hushcaps* asks for five cavern Hushcap defeats and five Mycelium samples.
+The quest *Contain the Hushcaps* asks for five cavern Hushcap defeats.
+The Mycelium ask belongs to Tovan's follow-on quest; see [Shops, Scrip, and Charm](shops.md).
 Eligible early defeats count once the objective is reached; the archive Hushcap is separate from the cavern count.
 See `data/quests/catalog.quest.ron` for the objective transitions and `src/cave.rs` for encounter identities and defeat tracking.
 
