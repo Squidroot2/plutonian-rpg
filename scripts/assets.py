@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 from asset_helpers import box, cone, export, finish, ico, material, save_export
 from grounding import ground_outpost
+import carapace_shield
 import perimeter
 import crossing
 import musket
@@ -105,6 +106,7 @@ def character():
     add_plutonian_death(rig)
     add_musket_animations(rig)
     add_pistol_animations(rig)
+    add_shield_animations(rig)
     save_export('plutonian')
 
 
@@ -381,6 +383,10 @@ def key_wrist_pose(rig, side, target, rotation, frame):
     shoulder_offset = Vector((side * .015, -.025, 0))
     arm, forearm, lower_pose = bend_arm(rig, side, target, shoulder_offset)
     key_arm(arm, forearm, frame)
+    key_wrist_rotation(rig, side, forearm, lower_pose, rotation, frame)
+
+
+def key_wrist_rotation(rig, side, forearm, lower_pose, rotation, frame):
     grip = rig.pose.bones[SWORD_GRIPS[side]]
     rest = grip.bone.matrix_local.to_3x3()
     lower_rotation = lower_pose.to_3x3().normalized()
@@ -594,6 +600,34 @@ def add_pistol_animations(rig):
     for side, hand in [(-1, 'Main'), (1, 'Off')]:
         for action, keyframes in scatter_pistol.ACTIONS:
             pistol_action(rig, f'Pistol{hand}{action}', keyframes, (side,))
+
+
+def add_shield_animations(rig):
+    carapace_shield.add_holster(rig, SWORD_GRIPS[1])
+    for name, keyframes in carapace_shield.ACTIONS:
+        new_action(rig, name)
+        for (first, before), (last, after) in zip(keyframes, keyframes[1:]):
+            for frame in range(first, last):
+                blend = (frame - first) / (last - first)
+                blend = blend * blend * (3 - 2 * blend)
+                pose = tuple(a + (b - a) * blend for a, b in zip(before, after))
+                key_shield_pose(rig, frame, pose)
+        key_shield_pose(rig, *keyframes[-1])
+        reset_character_pose(rig)
+
+
+def key_shield_pose(rig, frame, pose):
+    *position, cant = pose
+    wrist = Vector(position)
+    arm, forearm, lower_pose = bend_arm(rig, 1, wrist, Vector((.015, -.025, 0)))
+    key_arm(arm, forearm, frame)
+    # The shield's X axis goes through the wrist and forearm strap.
+    across = (lower_pose.translation - wrist).normalized()
+    out = Vector((0, -1, 0))
+    out = (out - out.dot(across) * across).normalized()
+    out = Quaternion(across, math.radians(cant)) @ out
+    rotation = Matrix((across, -out, across.cross(-out))).transposed()
+    key_wrist_rotation(rig, 1, forearm, lower_pose, rotation, frame)
 
 
 TENT_SOLID = 'Starting tent solid '
@@ -1079,7 +1113,8 @@ def large_boulder():
 SPEAR_NAMES = ['field_spear', 'trident']
 SHORTSWORD_NAME = 'shortsword'
 GEAR_NAMES = ['field_armor', 'reinforced_armor', 'field_helmet', 'reinforced_helmet',
-              *SPEAR_NAMES, SHORTSWORD_NAME, musket.NAME, scatter_pistol.NAME]
+              *SPEAR_NAMES, SHORTSWORD_NAME, musket.NAME, scatter_pistol.NAME,
+              carapace_shield.NAME]
 
 
 def attachment_frames(bones=('spine', 'head', 'spear_grip')):
@@ -1106,8 +1141,8 @@ def attachment_frames(bones=('spine', 'head', 'spear_grip')):
     return result
 
 
-def sword_attachment_rotation():
-    name = SWORD_GRIPS[-1]
+def sword_attachment_rotation(side=-1):
+    name = SWORD_GRIPS[side]
     return attachment_frames((name,))[name].to_3x3().to_4x4()
 
 
@@ -1127,6 +1162,9 @@ def export_equipment(name):
     elif name == scatter_pistol.NAME:
         # Set the pickup on its broad side, leaving the shared worn/rack axes intact.
         frame = Matrix.Rotation(-math.pi / 2, 4, 'Y') @ sword_attachment_rotation().inverted()
+    elif name == carapace_shield.NAME:
+        # The pickup lies shell-side up, resting on its backing straps.
+        frame = Matrix.Rotation(-math.pi / 2, 4, 'X') @ sword_attachment_rotation(1).inverted()
     if frame is not None:
         for obj in roots:
             obj.matrix_world = frame @ matrices[obj]
@@ -1161,6 +1199,9 @@ def equipment():
             continue
         if name == scatter_pistol.NAME:
             pistol_model()
+            continue
+        if name == carapace_shield.NAME:
+            shield_model()
             continue
         reset()
         reinforced = name.startswith('reinforced')
@@ -2086,6 +2127,28 @@ def build_pistol():
     build_pistol_shard()
 
 
+def shield_model():
+    reset()
+    carapace_shield.model()
+    rotation = sword_attachment_rotation(1)
+    bpy.context.view_layer.update()
+    for obj in bpy.context.scene.objects:
+        obj.matrix_world = rotation @ obj.matrix_world
+    bpy.context.scene['equipment_bone'] = SWORD_GRIPS[1]
+    bpy.ops.wm.save_as_mainfile(filepath=str(ROOT / 'art' / f'{carapace_shield.NAME}.blend'))
+    export_equipment(carapace_shield.NAME)
+
+
+def build_shield():
+    bpy.context.preferences.filepaths.save_version = 0
+    bpy.context.preferences.filepaths.file_preview_type = 'NONE'
+    bpy.ops.wm.open_mainfile(filepath=str(ROOT / 'art/plutonian.blend'))
+    rig = next(obj for obj in bpy.context.scene.objects if obj.type == 'ARMATURE')
+    add_shield_animations(rig)
+    save_export('plutonian')
+    shield_model()
+
+
 def build_locomotion():
     bpy.context.preferences.filepaths.save_version = 0
     bpy.context.preferences.filepaths.file_preview_type = 'NONE'
@@ -2192,6 +2255,8 @@ ASSET_REGISTRY = (
     AssetEntry('--scatter-pistol', ('plutonian', scatter_pistol.NAME, scatter_pistol.SHARD),
                build_pistol, export_selector=True, export_order=26, rebuild_order=16,
                rebuild_builder=build_pistol_shard),
+    AssetEntry('--carapace-shield', ('plutonian', carapace_shield.NAME),
+               build_shield, export_selector=True, export_all=False),
     AssetEntry('--locomotion', ('plutonian',), build_locomotion, export_all=False),
     AssetEntry('--pillars', ('collision',), add_pillar_collision, export_all=False),
     AssetEntry('--ground', ('outpost', 'collision'), build_grounded_sources, export_all=False),

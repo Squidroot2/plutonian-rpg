@@ -5,7 +5,9 @@ use az::CheckedAs;
 
 use super::{
     Animation, Failures, Model, Property, Transform, check_clip_names, check_duration,
-    expectations::*, geometry::trs,
+    expectations::*,
+    geometry::trs,
+    inventory::{check_equipment_pair, check_pickup_bounds},
 };
 use crate::{
     content::{ItemKind, Items},
@@ -20,6 +22,17 @@ use crate::{
 use bevy::math::{Mat4, Vec3, Vec4};
 use std::collections::{BTreeMap, BTreeSet};
 
+// Authored for the follow-on shield integration; not yet in the item catalog.
+const SHIELD_PICKUP: &str = "models/carapace_shield.glb";
+const SHIELD_WORN: &str = "models/carapace_shield_worn.glb";
+const SHIELD_PICKUP_CLEARANCE_M: Vec3 = Vec3::new(0.74, 0.44, 0.86);
+const SHIELD_CLIPS: [(&str, u16); 4] = [
+    ("ShieldRaise", 6),
+    ("ShieldLower", 5),
+    ("ShieldBlockIdle", 24),
+    ("ShieldBlockedHit", 6),
+];
+
 pub(super) fn check_character(
     model: &Model,
     models: &BTreeMap<String, Model>,
@@ -31,7 +44,8 @@ pub(super) fn check_character(
         CLIPS
             .into_iter()
             .chain(musket::CLIPS.map(|(name, _)| name))
-            .chain(pistol::clips().map(|(name, _)| name)),
+            .chain(pistol::clips().map(|(name, _)| name))
+            .chain(SHIELD_CLIPS.map(|(name, _)| name)),
         failures,
     );
     let spear = socket(
@@ -66,6 +80,32 @@ pub(super) fn check_character(
     check_directional_walks(model, failures);
     musket::check(model, models, failures);
     pistol::check(model, models, failures);
+    check_shield(model, models, failures);
+}
+
+fn check_shield(model: &Model, models: &BTreeMap<String, Model>, failures: &mut Failures) {
+    require_node(model, CHARACTER_MODEL, "shield_holster", failures);
+    for (name, frames) in SHIELD_CLIPS {
+        check_duration(
+            CHARACTER_MODEL,
+            model,
+            name,
+            f32::from(frames) / ATTACK_CLIP_FPS,
+            failures,
+        );
+    }
+    if let Some(pickup) = models.get(SHIELD_PICKUP) {
+        check_pickup_bounds(
+            SHIELD_PICKUP,
+            pickup,
+            SHIELD_PICKUP_CLEARANCE_M,
+            POSITION_TOLERANCE_M,
+            failures,
+        );
+        if let Some(worn) = models.get(SHIELD_WORN) {
+            check_equipment_pair((SHIELD_PICKUP, pickup), (SHIELD_WORN, worn), failures);
+        }
+    }
 }
 
 fn check_directional_walks(model: &Model, failures: &mut Failures) {
