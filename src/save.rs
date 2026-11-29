@@ -1540,40 +1540,36 @@ mod tests {
             .expect("game validates inspected save against catalogs");
     }
 
-    #[test]
-    fn previous_version_inspector_fixture_is_rejected() {
-        let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/inspector-v17.save");
-        assert!(read_save(&file).is_err());
+    /// Committed inspector fixture in inspect/create JSON form.
+    ///
+    /// Tests build a current-version binary from this source, so editing
+    /// the JSON changes what the tests inspect.
+    const INSPECTOR_JSON: &str = include_str!("../tests/fixtures/inspector.json");
+
+    /// Build a current-version save from the committed JSON fixture.
+    ///
+    /// Validates the JSON into `dir` with the save tool's create-from-JSON
+    /// command, returning the generated save beside a removed staging input.
+    fn inspector_save(dir: &TestDirectory) -> PathBuf {
+        let input = dir.0.join("inspector.fixture.json");
+        let output = dir.0.join("inspector.save");
+        fs::write(&input, INSPECTOR_JSON).expect("write inspector JSON fixture");
+        crate::save_inspector::create(&input, &output).expect("create inspector save from JSON");
+        fs::remove_file(&input).expect("remove staging inspector JSON");
+        output
     }
 
-    /// One-shot migration: the v18 wire format matches v17, so the v18
-    /// fixture is the v17 payload with the bumped header. Run explicitly;
-    /// normal runs ignore it.
     #[test]
-    #[ignore = "rewrites tests/fixtures/inspector-v18.save from the v17 fixture"]
-    fn migrate_inspector_fixture_to_v18() -> io::Result<()> {
-        let source =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/inspector-v17.save");
-        let mut bytes = fs::read(&source).expect("read v17 fixture");
-        assert!(bytes.starts_with(b"PLUT\x11\x00"));
-        bytes[4..HEADER.len()].copy_from_slice(&HEADER[4..]);
-        let target =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/inspector-v18.save");
-        fs::write(&target, &bytes).expect("write v18 fixture");
-        let migrated = read_save(&target).expect("read migrated fixture");
-        assert_eq!(migrated.player_name, "Smoke");
-        assert!(migrated.journal.has_occurred(QuestAction::RecoveredCore));
-        assert!(
-            migrated
-                .encounters
-                .contains_key(&EncounterId::Added(ContentId::new("relay_roach")))
-        );
-        Ok(())
+    fn previous_version_inspector_fixture_is_rejected() {
+        let file =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/inspector-previous.save");
+        assert!(read_save(&file).is_err());
     }
 
     #[test]
     fn inspector_game_fixture_loads_with_current_catalogs_and_quest_journal() {
-        let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/inspector-v18.save");
+        let dir = TestDirectory::new();
+        let file = inspector_save(&dir);
         let before = fs::read(&file).expect("read fixture");
         crate::save_inspector::inspect(Some(&file)).expect("inspect fixture");
         let mut save = read_save(&file).expect("decode inspected fixture");
@@ -2356,12 +2352,12 @@ mod tests {
         let dir = TestDirectory::new();
         fs::write(
             dir.path(),
-            include_bytes!("../tests/fixtures/inspector-v14.save"),
+            include_bytes!("../tests/fixtures/inspector-previous.save"),
         )
         .expect("write previous version fixture");
         assert!(
             read_save(&dir.path()).is_err(),
-            "v14 saves must be rejected"
+            "previous version saves must be rejected"
         );
         fs::remove_file(dir.path()).expect("remove previous version test fixture");
         let (mut world, bed, _, _) = bed_world(dir.path());

@@ -8,7 +8,12 @@ use std::{
     time::{Duration, UNIX_EPOCH},
 };
 
-const SAVE: &[u8] = include_bytes!("../../../tests/fixtures/inspector-v18.save");
+/// Committed inspector fixture in inspect/create JSON form.
+///
+/// Tests build a current-version binary from this source with the save
+/// tool's create-from-JSON command, so editing the JSON changes what the
+/// tests inspect.
+const INSPECTOR_JSON: &str = include_str!("../../../tests/fixtures/inspector.json");
 
 struct TestDirectory(PathBuf);
 impl TestDirectory {
@@ -106,9 +111,8 @@ fn invalid_arguments_use_clap_usage_errors() {
 #[test]
 fn real_game_save_reports_text_and_json_without_changing_any_files() {
     let dir = TestDirectory::new();
-    let file = dir.0.join("game.save");
+    let file = inspector_save(&dir.0.join("game.save"));
     let neighbor = dir.0.join("neighbor.txt");
-    fs::write(&file, SAVE).expect("write saved fixture");
     fs::write(&neighbor, b"unchanged").expect("write neighbor");
     let before = checksum(&fs::read(&file).expect("read save"));
     let text = inspect(&[&file], false, None);
@@ -138,7 +142,7 @@ fn explicit_and_default_directories_select_the_newest_save() {
     let old = saves.join("old.save");
     let new = saves.join("new.save");
     fs::write(&old, b"bad header").expect("old save");
-    fs::write(&new, SAVE).expect("new save");
+    inspector_save(&new);
     for (path, seconds) in [(&old, 100), (&new, 200)] {
         fs::File::options()
             .write(true)
@@ -164,11 +168,14 @@ fn explicit_and_default_directories_select_the_newest_save() {
 fn invalid_and_missing_saves_fail_without_panicking() {
     let dir = TestDirectory::new();
     let file = dir.0.join("invalid.save");
-    let mut wrong_version = SAVE.to_vec();
+    let generated = inspector_save(&dir.0.join("valid.save"));
+    let valid = fs::read(&generated).expect("read generated save");
+    fs::remove_file(&generated).expect("remove generated save");
+    let mut wrong_version = valid.clone();
     wrong_version[4] = 12;
     for bytes in [
         wrong_version.as_slice(),
-        &SAVE[..6],
+        &valid[..6],
         &vec![0; 1024 * 1024 + 1],
     ] {
         fs::write(&file, bytes).expect("write invalid save");
@@ -209,11 +216,28 @@ fn create(input: &Path, output: &Path) -> Output {
         .expect("run save creator")
 }
 
+/// Build a current-version save from the committed JSON fixture.
+///
+/// Validates `tests/fixtures/inspector.json` into `output` with the save
+/// tool's create-from-JSON command, so the JSON stays the single source.
+/// The staging input is removed, leaving only the generated save behind.
+fn inspector_save(output: &Path) -> PathBuf {
+    let input = output.with_extension("fixture.json");
+    fs::write(&input, INSPECTOR_JSON).expect("write inspector JSON fixture");
+    let result = create(&input, output);
+    assert!(
+        result.status.success(),
+        "create inspector save from JSON: {}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    fs::remove_file(&input).expect("remove staging inspector JSON");
+    output.to_path_buf()
+}
+
 #[test]
 fn golden_fixture_and_real_bed_save_round_trip_through_create() {
     let dir = TestDirectory::new();
-    let original = dir.0.join("original.save");
-    fs::write(&original, SAVE).expect("write captured bed save");
+    let original = inspector_save(&dir.0.join("original.save"));
     let inspected = inspect(&[&original], true, None);
     assert!(inspected.status.success());
 

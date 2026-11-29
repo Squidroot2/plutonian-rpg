@@ -839,17 +839,23 @@ mod tests {
             Self(dir)
         }
 
-        /// Copy a valid current-format save into the directory.
+        /// Build a valid current-format save in the directory.
         ///
-        /// The copy lets `SaveSlot::refresh` read a real player name, so
+        /// The save is validated from the committed inspector JSON
+        /// fixture, so `SaveSlot::refresh` reads a real player name and
         /// the test exercises the same disk-to-picker path as a bed save
-        /// created during the run. Call it before `SaveSlot::open` to
-        /// model a save that exists at launch, or afterwards to model a
-        /// save created after the title snapshot.
-        fn copy_fixture_save(&self, name: &str) {
-            let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("tests/fixtures/inspector-v18.save");
-            std::fs::copy(&source, self.0.join(name)).expect("copy fixture save");
+        /// created during the run, with no second hand-maintained binary.
+        /// Call it before `SaveSlot::open` to model a save that exists at
+        /// launch, or afterwards to model a save created after the title
+        /// snapshot.
+        fn write_fixture_save(&self, name: &str) {
+            let input = self.0.join("inspector.fixture.json");
+            let output = self.0.join(name);
+            std::fs::write(&input, include_str!("../../tests/fixtures/inspector.json"))
+                .expect("write inspector JSON fixture");
+            crate::save_inspector::create(&input, &output)
+                .expect("create inspector save from JSON");
+            std::fs::remove_file(&input).expect("remove staging inspector JSON");
         }
     }
 
@@ -862,7 +868,7 @@ mod tests {
     #[test]
     fn pause_load_button_opens_the_save_picker_when_a_save_exists() {
         let dir = SaveDirGuard::new("pause-existing");
-        dir.copy_fixture_save("existing.save");
+        dir.write_fixture_save("existing.save");
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, StatesPlugin))
             .insert_state(GameState::Paused)
@@ -897,7 +903,7 @@ mod tests {
             !app.world().resource::<SaveSlot>().available(),
             "launch starts with no saves"
         );
-        dir.copy_fixture_save("bed-save.save");
+        dir.write_fixture_save("bed-save.save");
         assert!(
             app.world().resource::<SaveSlot>().entries.is_empty(),
             "the title snapshot stays stale until the pause Load click refreshes"
@@ -967,7 +973,7 @@ mod tests {
     fn enter_activates_the_selected_pause_action_through_the_shared_handler() {
         let dir = SaveDirGuard::new("pause-keyboard-load");
         let mut app = pause_input_app(&dir);
-        dir.copy_fixture_save("keyboard-save.save");
+        dir.write_fixture_save("keyboard-save.save");
         app.world_mut().resource_mut::<PauseSelection>().0 = Action::Load;
 
         press_pause_key(&mut app, KeyCode::NumpadEnter);
