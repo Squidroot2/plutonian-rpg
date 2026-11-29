@@ -38,6 +38,9 @@ mod roach;
 mod save;
 /// Inspect and create current-version saves.
 pub mod save_inspector;
+/// Desktop screenshots of scripted game scenes for documentation.
+#[cfg(feature = "smoke")]
+pub mod shots;
 #[cfg(feature = "smoke")]
 mod smoke;
 mod storage;

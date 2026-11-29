@@ -3,7 +3,7 @@ mod cave;
 mod crossing;
 mod dungeon;
 mod equipment;
-mod inventory;
+pub(crate) mod inventory;
 mod nemi;
 mod perimeter;
 mod spear;
