@@ -2,7 +2,9 @@
 
 import argparse
 import json
+import os
 import subprocess
+import tempfile
 from pathlib import Path
 
 from jsonschema.validators import validator_for
@@ -16,6 +18,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, required=True)
     args = parser.parse_args()
+
+    fixtures_dir = ROOT / "tests" / "fixtures"
+    expected = {"inspector.json", "inspector-previous.save"}
+    actual = {path.name for path in fixtures_dir.iterdir()}
+    if actual != expected:
+        raise ValueError(
+            f"tests/fixtures must hold exactly {sorted(expected)}, found {sorted(actual)}"
+        )
+    print("Inspector fixtures are inspector.json and inspector-previous.save")
 
     schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
     validator_type = validator_for(schema)
@@ -63,13 +74,31 @@ def main():
             raise ValueError("schema accepted an unknown nested progression property")
         print("Schema rejects unknown top-level and nested properties and incorrect field types")
 
-        saved_game = ROOT / "tests" / "fixtures" / "inspector-v18.save"
-        inspected = subprocess.run(
-            [args.binary, "inspect", "--json", saved_game],
-            check=True,
-            capture_output=True,
-            text=True,
-        )
+        inspector_json = ROOT / "tests" / "fixtures" / "inspector.json"
+        with tempfile.TemporaryDirectory() as tmp:
+            saved_game = Path(tmp) / "inspector.save"
+            created = subprocess.run(
+                [
+                    str(args.binary),
+                    "create",
+                    str(inspector_json),
+                    "--output",
+                    str(saved_game),
+                ],
+                capture_output=True,
+                text=True,
+                env={**os.environ, "BEVY_ASSET_ROOT": str(ROOT)},
+            )
+            if created.returncode != 0:
+                raise ValueError(
+                    f"could not create a save from inspector.json:\n{created.stderr}"
+                )
+            inspected = subprocess.run(
+                [str(args.binary), "inspect", "--json", str(saved_game)],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
         validator.validate(json.loads(inspected.stdout))
         print("Schema validation passed for inspect --json output")
     else:

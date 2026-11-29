@@ -210,6 +210,41 @@ to get completion and structural errors while editing fixtures.
 CI checks that the committed schema matches fresh output
 and validates each golden save fixture against it.
 
+### Inspector fixtures
+
+The inspector and pause-menu tests share one committed source at
+`tests/fixtures/inspector.json`:
+the `inspect --json` representation of a current-version save,
+tracked under a role-based name so a version bump changes its
+contents, not its path.
+The tests validate that JSON into a temporary binary with the
+`create` command and run their existing assertions against the
+generated save, so editing the JSON changes what they inspect.
+The directory's only other file is
+`tests/fixtures/inspector-previous.save`,
+the immediately previous version's binary,
+which the rejection tests assert the loader refuses.
+A previous-version binary cannot be regenerated from JSON —
+the version lives in the save header, not the snapshot —
+so the probe stays a binary.
+
+To roll the fixtures forward for a version bump,
+with the old JSON still committed:
+
+1. Rebuild the outgoing current-version binary from the JSON;
+   it becomes the next probe.
+   Run from the repository root with the asset root pointed at it:
+   `BEVY_ASSET_ROOT="$PWD" cargo run --locked --bin plutonian-save -- create tests/fixtures/inspector.json --output /tmp/outgoing.save`.
+2. Land the version bump,
+   capture a new-version save at the bed
+   (patching only the header bytes when the wire format is unchanged),
+   and overwrite the fixture with its inspection:
+   `cargo run --locked --bin plutonian-save -- inspect --json <new-save> > tests/fixtures/inspector.json`.
+3. Replace the probe with the rebuilt binary:
+   `mv /tmp/outgoing.save tests/fixtures/inspector-previous.save`.
+4. Run `cargo test --locked` and confirm `tests/fixtures/`
+   holds exactly the JSON fixture and the one probe binary.
+
 ## Golden saves
 
 The [golden saves developer guide](../contributing/golden_saves.md) covers capture, regeneration, and fixture checks.
