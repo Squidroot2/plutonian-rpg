@@ -53,5 +53,3 @@ The player’s own cot is the save point.
 
 The bed checkpoint preserves health, defeated poses, and active flee state.
 A peaceful survivor restores at home if the wagons had parked, including a villager still on the walk at save time.
-If Tovan dies before examining the samples, use the blue-lit inspection bench inside his workshop with five Mycelium in the bag.
-Both routes complete the same objective and preserve the samples.

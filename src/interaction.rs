@@ -3,9 +3,8 @@ use crate::player::PlayerWorldExt as _;
 use crate::{
     GameState,
     combat::Dead,
-    content::{CollectedPickups, NpcId, PlacedPickup},
+    content::{CollectedPickups, PlacedPickup},
     controls::{Control, Keybinds},
-    crossing::{STATION_NEEDS_SAMPLES, STATION_VERIFIED, SampleStation, verify_samples},
     dialogue::{
         self, Dialogue, DialogueCatalog, DialogueClick, DialogueContext, DialogueRegistry,
         NoticeId, Speaker,
@@ -46,7 +45,6 @@ pub enum InteractionTarget {
     Chest(ChestId),
     WeaponRack,
     Bed,
-    SampleStation,
 }
 #[derive(Component)]
 pub(crate) struct CorpseLoot {
@@ -174,7 +172,6 @@ struct Candidate {
     chest: Option<&'static ChestId>,
     rack: Has<WeaponRack>,
     bed: Has<Bed>,
-    sample_station: Has<SampleStation>,
 }
 
 impl CandidateItem<'_, '_> {
@@ -183,7 +180,6 @@ impl CandidateItem<'_, '_> {
         area: Area,
         quest: &QuestJournal,
         catalog: &DialogueCatalog,
-        can_use_station: bool,
     ) -> Option<(InteractionTarget, Vec3)> {
         if let Some(speaker) = self.speaker.filter(|speaker| {
             !self.dead
@@ -230,8 +226,6 @@ impl CandidateItem<'_, '_> {
             (InteractionTarget::Chest(chest), 0.0)
         } else if self.rack && area == Area::Surface {
             (InteractionTarget::WeaponRack, 0.0)
-        } else if self.sample_station && area == Area::Surface && can_use_station {
-            (InteractionTarget::SampleStation, 0.0)
         } else if self.bed && area == Area::Surface {
             (InteractionTarget::Bed, 0.0)
         } else {
@@ -254,11 +248,9 @@ fn find_target(
             With<ChestId>,
             With<WeaponRack>,
             With<Bed>,
-            With<SampleStation>,
         )>,
     >,
     quest: Res<QuestJournal>,
-    defeated_npcs: Query<&NpcId, With<Dead>>,
     catalog: Res<DialogueCatalog>,
     dialogue: Res<Dialogue>,
     spatial: SpatialQuery,
@@ -273,14 +265,11 @@ fn find_target(
         nearby.set_if_neq(Nearby::default());
         return;
     };
-    let can_use_station = quest.expects(QuestAction::ShowedTovanMycelium)
-        && defeated_npcs.iter().any(|id| *id == NpcId::Tovan);
     let mut selected = None;
     let origin = transform.translation + Vec3::Y * INTERACT_HEIGHT;
     let mut closest = INTERACT_RANGE;
     for candidate in &targets {
-        let Some((interaction, point)) =
-            candidate.interaction(player.area, &quest, &catalog, can_use_station)
+        let Some((interaction, point)) = candidate.interaction(player.area, &quest, &catalog)
         else {
             continue;
         };
@@ -389,14 +378,6 @@ fn interact(
                     }
                     finish_pickup(&mut commands, entity);
                 }
-            }
-            InteractionTarget::SampleStation => {
-                let notice = if verify_samples(&mut quest, &inventory) {
-                    STATION_VERIFIED
-                } else {
-                    STATION_NEEDS_SAMPLES
-                };
-                dialogue.show_notice(&catalog, notice);
             }
             InteractionTarget::Dungeon(target) => commands.trigger(UseDungeonTarget(target)),
             InteractionTarget::Corpse
@@ -1273,7 +1254,8 @@ mod tests {
     }
 
     #[test]
-    fn the_inspection_station_completes_the_quest_once_with_every_speaker_defeated() {
+    fn dead_tovan_leaves_no_interaction_or_station_to_examine_samples() {
+        use crate::content::NpcId;
         use crate::quest::{CONTAIN_THE_HUSHCAPS, test_relay_journal};
 
         let mut app = test_app();
@@ -1286,50 +1268,25 @@ mod tests {
         for id in NpcId::CARAVAN.into_iter().filter(|id| *id != NpcId::Tovan) {
             world.spawn((id, Dead));
         }
-        let tovan = world.spawn(NpcId::Tovan).id();
-        let station = world
-            .spawn((SampleStation, Transform::from_xyz(0.0, 0.0, -1.0)))
-            .id();
+        world.spawn((
+            NpcId::Tovan,
+            Speaker::new(NpcId::Tovan.key(), Area::Surface, 1.0),
+            Dead,
+            Transform::from_xyz(0.0, 0.0, -1.0),
+        ));
         assert!(
             world
                 .actor_data_mut::<Inventory>()
-                .add(ItemKind::Mycelium, 4)
+                .add(ItemKind::Mycelium, 5)
         );
-        press_interact(&mut app);
-        assert!(app.world().resource::<Nearby>().0.is_none());
-
-        app.world_mut().entity_mut(tovan).insert(Dead);
         app.update();
-        assert_eq!(
-            app.world().resource::<Nearby>().0,
-            Some((station, InteractionTarget::SampleStation))
-        );
+        assert!(app.world().resource::<Nearby>().0.is_none());
         press_interact(&mut app);
+        assert!(app.world().resource::<Dialogue>().text().is_none());
         assert!(
             !app.world()
                 .resource::<QuestJournal>()
                 .is_complete(CONTAIN_THE_HUSHCAPS)
-        );
-        press_interact(&mut app);
-        assert!(
-            app.world_mut()
-                .actor_data_mut::<Inventory>()
-                .add(ItemKind::Mycelium, 1)
-        );
-        press_interact(&mut app);
-
-        let world = app.world_mut();
-        assert_eq!(world.actor_data::<Inventory>().count(ItemKind::Mycelium), 5);
-        let mut journal = world.resource_mut::<QuestJournal>();
-        assert!(journal.is_complete(CONTAIN_THE_HUSHCAPS));
-        assert_eq!(journal.take_completion_xp(), 150);
-        press_interact(&mut app);
-        press_interact(&mut app);
-        assert_eq!(
-            app.world_mut()
-                .resource_mut::<QuestJournal>()
-                .take_completion_xp(),
-            0
         );
     }
 

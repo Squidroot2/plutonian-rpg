@@ -55,7 +55,8 @@ Guards use the same equipment slots, swing timing, contact casts, and Strength s
 Nemi and the caravan speakers use the same attribute formulas and equipment rules.
   Caravan speakers become damageable once parked.
   A surviving speaker flees, returns when safe, and resumes dialogue.
-  Tovan’s inspection station is available if he dies before examining the five Mycelium samples.
+  If Tovan dies before examining the five Mycelium samples,
+  the examination cannot happen and there is no alternative route.
 
 ## Enemy ranged attacks
 

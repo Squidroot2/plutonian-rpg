@@ -3,7 +3,7 @@ use super::{CrossingGate, GATE_CENTER, village};
 use crate::{
     combat::{Health, HitReaction, RemoveColliderOnDeath},
     content::{Items, NpcId, Npcs},
-    dialogue::{DialogueContextMut, DialogueRegistry, NoticeId, ReplyId},
+    dialogue::{DialogueContextMut, DialogueRegistry, ReplyId},
     dungeon::Area,
     equipment::bind_equipment_attachments,
     inventory::{Inventory, ItemKind},
@@ -34,11 +34,6 @@ const TOVAN: &str = NpcId::Tovan.key();
 const SHOW_MYCELIUM: &str = "show_mycelium";
 const SAMPLES_NEEDED: ReplyId = ReplyId("samples_needed");
 const SAMPLES_EXAMINED: ReplyId = ReplyId("samples_examined");
-pub(crate) const STATION_NEEDS_SAMPLES: NoticeId = NoticeId("crossing.station_needs_samples");
-pub(crate) const STATION_VERIFIED: NoticeId = NoticeId("crossing.station_verified");
-
-#[derive(Component)]
-pub(crate) struct SampleStation;
 
 const ARRIVAL_DISTANCE_M: f32 = 20.0;
 const CARAVAN_SPEED_MPS: f32 = 2.1;
@@ -48,7 +43,6 @@ const SUPPORT_PROBE_Y: f32 = 2.0;
 const SUPPORT_PROBE_RANGE_M: f32 = 5.0;
 
 pub(crate) fn register_topics(handlers: &mut DialogueRegistry) {
-    handlers.require_notices(&[STATION_NEEDS_SAMPLES, STATION_VERIFIED]);
     handlers.register(
         TOVAN,
         SHOW_MYCELIUM,
@@ -66,7 +60,7 @@ fn examine_samples(context: &mut DialogueContextMut<'_>) -> ReplyId {
     }
 }
 
-pub(crate) fn verify_samples(journal: &mut QuestJournal, inventory: &Inventory) -> bool {
+fn verify_samples(journal: &mut QuestJournal, inventory: &Inventory) -> bool {
     if !journal.expects(QuestAction::ShowedTovanMycelium)
         || inventory.count(ItemKind::Mycelium) < MYCELIUM_GOAL
     {
@@ -483,7 +477,6 @@ pub(super) fn settle_villagers(
         &Transform,
         &mut Health,
     )>,
-    station: Query<(), With<SampleStation>>,
     players: Query<Entity, With<Player>>,
     spatial: SpatialQuery,
     run: Res<RunSave>,
@@ -494,9 +487,6 @@ pub(super) fn settle_villagers(
         .is_ok_and(|caravan| caravan.arrival == Arrival::Parked)
     {
         return;
-    }
-    if station.is_empty() {
-        village::spawn_sample_station(&mut commands);
     }
     let checkpoint = run
         .checkpoint()
