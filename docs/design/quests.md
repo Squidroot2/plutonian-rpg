@@ -101,15 +101,29 @@ finding the survey log, which brings either route to level 3.
   The archive Hushcap makes reaching the log dangerous,
   but defeating it is optional and grants a separate combat reward.
 
+## Dependencies and failure
+
+A quest definition may declare the NPCs it depends on, and whether it is critical.
+  The trigger is death, from any cause — the system does not ask who killed them.
+
+An ordinary quest whose depended-on NPC dies while it is active moves to Failed in the journal.
+  If the NPC dies before the quest is taken, the quest is simply never offered; there is no journal entry.
+
+A critical quest carries the main thread.
+  Its depended-on NPC dying fails it like an ordinary quest if it is active, and the player is told the thread has broken — the doom notice fires even if the quest has not been taken yet.
+  The doom is narrative, not mechanical: there is no game over, and the world continues.
+  How the main thread might be rejoined after such a break is a later decision.
+
 ## Contain the Hushcaps
 
 Restoring the beacon and leaving through the Relay hatch after reading the survey log makes the Hushcap quest available.
   Nemi gives the briefing, and a warning in the log supplies it on the solo route.
   The journal credits combat defeat messages for distinct cavern Hushcaps after the quest activates.
   Defeats credited during the report step stay recorded while the report remains current.
-  The fifth credited defeat opens the southwest gate for the caravan.
-  Tovan can examine the samples at his workshop when the player carries five Mycelium.
-  Tovan leaves the samples with the player and completion awards 150 XP.
+  The fifth credited defeat opens the southwest gate for the caravan, and completion awards 150 XP.
+  The quest asks only for the defeats; it does not mention Mycelium.
+  The Mycelium ask is Tovan's own follow-on quest once the caravan arrives — see [Shops, Scrip, and Charm](shops.md).
+  Tovan is a depended-on NPC for that follow-on quest: if he dies it cannot be completed, and there is no alternative examiner.
 
 ## Reward lifecycle
 
