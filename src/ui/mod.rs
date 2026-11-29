@@ -1273,7 +1273,13 @@ mod tests {
             60.0,
             "the second hit must restart the five-second delay"
         );
-        for _ in 0..8 {
+        app.update();
+        assert_eq!(
+            health(&app),
+            61.25,
+            "recovery lands fractionally between ticks"
+        );
+        for _ in 0..7 {
             app.update();
         }
         assert_eq!(

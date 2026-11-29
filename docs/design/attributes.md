@@ -46,7 +46,7 @@ In each formula, `rank` is the rank of the attribute on that row.
 
 **Vitality** sets the passive healing rate after the existing five-second wait
 following damage.
-  The shared pool accumulates fractional healing and applies it in whole HP.
+  The shared pool recovers fractional healing straight into the HP balance.
 Taking damage restarts the wait and clears the accumulated healing.
   Recovery
 applies to living characters up to their maximum health.
@@ -216,7 +216,7 @@ The shared recovery system continues to query `Health` and
 | Schedule | Work |
 | --- | --- |
 | `Update`, before `CombatSystems::Detect` | Apply spend requests, then synchronize capabilities for changed ranks. Chain these systems so weapon detection reads the updated values. |
-| `FixedUpdate` | Movement reads `MovementCosts` and `CarryLimits` and spends or recovers `Stamina`. Keep the existing grounded, action, and walk-pace checks for stamina recovery. Health recovery uses `Time<Fixed>` and accrues through the shared pool, landing whole points on living actors; Uumma accrues the same way with no post-hit wait, while stamina recovers fractionally into its balance. A fixed tick uses the latest committed values. |
+| `FixedUpdate` | Movement reads `MovementCosts` and `CarryLimits` and spends or recovers `Stamina`. Keep the existing grounded, action, and walk-pace checks for stamina recovery. Health recovery uses `Time<Fixed>` and recovers fractionally into the shared pool on living actors; Uumma recovers the same way with no post-hit wait. A fixed tick uses the latest committed values. |
 | `Update`, `CombatSystems::Detect` | Weapon detection uses the same dodge cost and carrying limits as movement. At contact, scale that hand's base weapon damage and emit the existing `Hit` message. |
 | `Update`, `CombatSystems::Resolve` | Shared combat applies defense and hit protection, emits `ConfirmedHit`, resets the recovery wait on a damaging hit, and marks deaths. |
 | `Update`, after `CombatSystems::Resolve` | Award XP and apply level gains before saving or refreshing the Character panel. |
@@ -241,8 +241,8 @@ Use `Changed<AttributeRanks>` to trigger capability synchronization.
   Compare
 derived values before writing components, so a Strength spend marks only
 its affected capabilities.
-  Keep the remaining post-hit wait and the pool's fractional
-progress when Vitality changes.
+  Keep the remaining post-hit wait when Vitality changes.
+  Fractional balances are preserved by the pool itself.
   Reset both on the next damaging hit using the
 existing combat path.
 

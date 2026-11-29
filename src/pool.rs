@@ -1,19 +1,17 @@
 //! One fractional balance pool backing `Health`, `Stamina`, and `Uumma`.
 //!
-//! The pool owns the current and maximum balance plus the fractional
-//! recovery accrual. Health and Uumma accrue fractionally and land whole
-//! points, keeping whole-point balances between ticks; stamina recovers
-//! fractionally straight into its balance. Both modes clamp at the maximum.
-//! Whole-point spends subtract whole points and clamp at zero, so
-//! whole-number damage lands exactly and death needs no epsilon comparison.
-//! Per-resource policy (post-hit waits, recovery eligibility) stays with
-//! each resource's own systems; only the balance arithmetic is shared.
+//! The pool owns the current and maximum balance. Recovery adds fractional
+//! points straight into the balance, clamped at the maximum, so balances
+//! are fractional between ticks. Whole-point spends subtract whole points
+//! and clamp at zero, so whole-number damage lands exactly and death needs
+//! no epsilon comparison. Per-resource policy (post-hit waits, recovery
+//! eligibility) stays with each resource's own systems; only the balance
+//! arithmetic is shared.
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Pool {
     current: f64,
     maximum: f64,
-    accrued: f64,
 }
 
 impl Pool {
@@ -21,7 +19,6 @@ impl Pool {
         Self {
             current: maximum,
             maximum,
-            accrued: 0.0,
         }
     }
 
@@ -69,20 +66,6 @@ impl Pool {
         self.current = (self.current - amount).max(0.0);
     }
 
-    /// Accrue fractional recovery, landing whole points clamped at the
-    /// maximum. A full pool keeps its leftover accrual untouched.
-    pub(crate) fn accrue(&mut self, amount: f64) {
-        if self.is_full() {
-            return;
-        }
-        self.accrued += amount;
-        let whole = self.accrued.floor();
-        if whole > 0.0 {
-            self.accrued -= whole;
-            self.current = (self.current + whole).min(self.maximum);
-        }
-    }
-
     /// Recover fractionally straight into the balance, clamped at the
     /// maximum.
     pub(crate) fn recover(&mut self, amount: f64) {
@@ -90,16 +73,6 @@ impl Pool {
             return;
         }
         self.current = (self.current + amount).min(self.maximum);
-    }
-
-    #[cfg(test)]
-    pub(crate) fn accrued(&self) -> f64 {
-        self.accrued
-    }
-
-    /// Discard fractional progress, for the post-hit recovery restart.
-    pub(crate) fn clear_accrual(&mut self) {
-        self.accrued = 0.0;
     }
 }
 
@@ -132,21 +105,7 @@ mod tests {
     }
 
     #[test]
-    fn recovery_accrues_fractionally_and_clamps_at_the_maximum() {
-        let mut pool = Pool::new(100.0);
-        pool.spend(10.0);
-        pool.accrue(0.5);
-        assert_eq!(pool.current(), 90.0);
-        pool.accrue(0.75);
-        assert_eq!((pool.current(), pool.accrued()), (91.0, 0.25));
-        pool.accrue(9.5);
-        assert_eq!(pool.current(), 100.0);
-        assert!(pool.is_full());
-        assert!(pool.accrued() < 1.0);
-    }
-
-    #[test]
-    fn direct_recovery_lands_fractionally_and_clamps_at_the_maximum() {
+    fn recovery_lands_fractionally_and_clamps_at_the_maximum() {
         let mut pool = Pool::new(100.0);
         pool.spend(20.0);
         pool.recover(0.390_625);
