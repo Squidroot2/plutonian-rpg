@@ -27,6 +27,8 @@ pub(crate) use animation::{
     SPEAR_THRUST_CLIP, SWORD_SLASH_CLIPS, WEAPON_ARM_BONES, add_weapon_animation_masks,
     bind_actor_animation, directional_walk_clips,
 };
+#[cfg(feature = "smoke")]
+pub(crate) use animation::{WEAPON_MASK_REFERENCE, add_weapon_mask_groups, preview_overlay_mask};
 use animation::{animate, freeze, resume};
 use movement::PLAYER_HIT_PROTECTION_SECONDS;
 #[cfg(test)]

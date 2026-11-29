@@ -1,3 +1,5 @@
+mod ground;
+mod pose;
 mod recipe;
 mod scene;
 
@@ -40,6 +42,7 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
     let view = shot.view.unwrap_or(match shot.mount {
         Mount::Rack => View::Rack,
         Mount::Socket(_) => View::Hand,
+        Mount::Ground => View::Ground,
     });
 
     let mut app = App::new();
@@ -60,12 +63,23 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
             ..default()
         },
     );
-    let queue = LoadQueue::new(app.world().resource::<AssetServer>(), &model, shot)?;
+    let ground_anchor = matches!(shot.mount, Mount::Ground).then(|| ground::stage(&mut app));
+    let queue = LoadQueue::new(
+        app.world().resource::<AssetServer>(),
+        &model,
+        shot,
+        ground_anchor,
+    )?;
     app.insert_resource(queue)
         .insert_resource(Output(output))
         .add_systems(Startup, move |mut commands: Commands| {
             let (transform, projection) = view.camera();
-            commands.spawn((world_camera(), transform, projection));
+            let mut camera = commands.spawn((world_camera(), transform, projection));
+            if matches!(view, View::Ground) {
+                camera.insert(ChildOf(
+                    ground_anchor.expect("a Ground view has a placement anchor"),
+                ));
+            }
             spawn_outpost_lights(&mut commands);
             spawn_lights(&mut commands, WorldLayout::Outpost);
         })
@@ -80,10 +94,15 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
 fn capture_when_ready(
     queue: Res<LoadQueue>,
     pending: Query<(), With<PendingScene>>,
+    pending_ground: Query<(), With<ground::PendingGround>>,
     mut settled: Local<u8>,
     mut commands: Commands,
 ) {
-    if !queue.is_empty() || !pending.is_empty() || *settled >= SETTLE_FRAMES {
+    if !queue.is_empty()
+        || !pending.is_empty()
+        || !pending_ground.is_empty()
+        || *settled >= SETTLE_FRAMES
+    {
         return;
     }
     *settled += 1;

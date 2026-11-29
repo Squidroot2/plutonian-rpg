@@ -183,6 +183,9 @@ impl Plugin for InventoryPlugin {
             .add_systems(OnExit(GameState::Loading), ground_pickups);
     }
 }
+/// Small gap above support for base-origin pickup models.
+pub(crate) const PICKUP_GROUND_CLEARANCE_M: f32 = 0.012;
+
 #[derive(Component)]
 struct NeedsPickupGrounding;
 
@@ -364,7 +367,7 @@ fn ground_pickups(
             true,
             &SpatialQueryFilter::default(),
         ) {
-            transform.translation.y = origin.y - hit.distance + 0.012;
+            transform.translation.y = origin.y - hit.distance + PICKUP_GROUND_CLEARANCE_M;
         }
         commands.entity(entity).remove::<NeedsPickupGrounding>();
     }
@@ -395,7 +398,11 @@ pub fn find_drop_position(
         if hit.normal.y < 0.7 {
             continue;
         }
-        let base = Vec3::new(origin.x, origin.y - hit.distance + 0.012, origin.z);
+        let base = Vec3::new(
+            origin.x,
+            origin.y - hit.distance + PICKUP_GROUND_CLEARANCE_M,
+            origin.z,
+        );
         // Prevent a drop through a wall or into a solid object. Pickups have no physics collider.
         let center = base + Vec3::Y * (size.y * 0.5 + 0.02);
         if !spatial

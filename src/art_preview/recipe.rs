@@ -15,6 +15,7 @@ pub(super) const ACTOR_ORIGIN: Vec3 = Vec3::new(0.5, -0.15, -4.8);
 #[serde(deny_unknown_fields)]
 struct Recipe {
     model: String,
+    pickup_model: Option<String>,
     shots: BTreeMap<String, Shot>,
 }
 
@@ -36,6 +37,7 @@ pub(super) struct Shot {
 pub(super) enum Mount {
     Socket(String),
     Rack,
+    Ground,
 }
 
 #[derive(Deserialize)]
@@ -43,6 +45,24 @@ pub(super) enum Mount {
 pub(super) struct Pose {
     pub clip: String,
     pub frame: u16,
+    pub overlay: Option<ClipSample>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ClipSample {
+    pub clip: String,
+    pub frame: u16,
+}
+
+impl From<ClipSample> for Pose {
+    fn from(sample: ClipSample) -> Self {
+        Self {
+            clip: sample.clip,
+            frame: sample.frame,
+            overlay: None,
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -54,7 +74,7 @@ pub(super) struct Effect {
     offset: [f32; 3],
     direction: Option<[f32; 3]>,
     scale: Option<f32>,
-    pub pose: Option<Pose>,
+    pub pose: Option<ClipSample>,
 }
 
 impl Effect {
@@ -87,6 +107,7 @@ pub(super) enum View {
     Muzzle,
     Hip,
     Cone,
+    Ground,
 }
 
 impl View {
@@ -139,8 +160,9 @@ impl View {
                 Vec3::new(-6.85, 0.54, -7.22),
                 32.0,
             ),
+            Self::Ground => (Vec3::new(0.95, 1.38, 1.45), Vec3::new(0.0, 0.14, 0.0), 27.0),
         };
-        let origin = if matches!(self, Self::Rack) {
+        let origin = if matches!(self, Self::Rack | Self::Ground) {
             Vec3::ZERO
         } else {
             ACTOR_ORIGIN
@@ -182,12 +204,7 @@ pub(super) fn select(
     if shot.hide_model && !shot.effects.is_empty() {
         return Err("A shot that hides the model cannot mount effects on it".into());
     }
-    if matches!(shot.mount, Mount::Rack) && shot.pose.is_some() {
-        return Err("A rack shot has no actor to pose".into());
-    }
-    if matches!(shot.mount, Mount::Rack) && !shot.extra_sockets.is_empty() {
-        return Err("A rack shot has no actor sockets".into());
-    }
+    let model = recipe_model(recipe.model, recipe.pickup_model, &shot)?;
     let output = match output {
         Some(path) => path,
         None if !name.is_empty()
@@ -205,7 +222,28 @@ pub(super) fn select(
     {
         return Err("The screenshot path must end in .png".into());
     }
-    Ok((recipe.model, shot, output))
+    Ok((model, shot, output))
+}
+
+fn recipe_model(model: String, pickup: Option<String>, shot: &Shot) -> Result<String, String> {
+    if matches!(shot.view, Some(View::Ground)) && !matches!(shot.mount, Mount::Ground) {
+        return Err("The Ground view requires a Ground mount".into());
+    }
+    let mount_name = match shot.mount {
+        Mount::Socket(_) => return Ok(model),
+        Mount::Rack => "Rack",
+        Mount::Ground => "Ground",
+    };
+    if shot.pose.is_some() {
+        return Err(format!("A {mount_name} shot has no actor to pose"));
+    }
+    if !shot.extra_sockets.is_empty() {
+        return Err(format!("A {mount_name} shot has no actor sockets"));
+    }
+    match shot.mount {
+        Mount::Ground => pickup.ok_or_else(|| "A Ground shot requires pickup_model".into()),
+        _ => Ok(model),
+    }
 }
 
 pub(super) fn model_path(model: &str) -> Result<AssetPath<'static>, String> {
@@ -268,5 +306,17 @@ mod tests {
                 .all(|effect| effect.socket == "MusketMuzzle")
         );
         assert_eq!(output, Path::new("/tmp/plutonian-art-shot.png"));
+    }
+
+    #[test]
+    fn ground_shot_selects_the_pickup_export() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/docs/contributing/previews/carapace-shield.ron"
+        );
+        let (model, shot, _) = select([path, "pickup"].map(Into::into)).expect("ground shot");
+        assert!(matches!(shot.mount, Mount::Ground));
+        assert!(shot.pose.is_none());
+        assert_eq!(model, "carapace_shield");
     }
 }

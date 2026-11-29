@@ -194,7 +194,8 @@ live in `data/gear/catalog.gear.ron`, alongside the musket and scatter pistol en
 Edit the data to change them; the per-item constants are gone from `src/asset_check/`.
 
 See the [in-engine shield poses](../design/images/carapace-shield-poses.jpg)
-and the [worn preview recipe](previews/carapace-shield.ron).
+and the [ground and layered previews](../design/images/art-preview-ground-layered.jpg).
+The [shield preview recipe](previews/carapace-shield.ron) can reproduce these shot types.
 
 Use `-- --export --plutonian-death` to rebuild the collapse action on the existing shared character rig.
 This mode rewrites `art/plutonian.blend` and exports only `assets/models/plutonian.glb`.
@@ -231,7 +232,7 @@ blender --background -noaudio --factory-startup --python-exit-code 1 --python sc
 ## In-engine equipment previews
 
 Use `plutonian-art-preview` for an art issue's in-engine screenshots.
-It displays the worn export on the player rig or the Barracks weapon rack
+It displays the pickup on the ice or the worn export on the player rig or Barracks weapon rack
 using the shipped outpost and game lighting.
 It reads GLBs directly,
 so the art can be reviewed before the catalog entry or gameplay integration exists.
@@ -268,7 +269,9 @@ write a small RON recipe such as:
 ```ron
 (
     model: "shortsword_worn",
+    pickup_model: Some("shortsword"),
     shots: {
+        "pickup": (mount: Ground),
         "in-hand": (mount: Socket("sword_grip_right")),
         "racked": (mount: Rack),
     },
@@ -280,17 +283,25 @@ write a small RON recipe such as:
   or a local GLB path relative to the working directory or absolute.
 - `Socket("…")` looks up the named node on `plutonian.glb`.
   Use the rig's hand, body, helmet, or holster socket that matches the worn export.
-  `Rack` uses the existing first rack slot.
+- `Rack` uses the existing first rack slot.
+- `Ground` uses `pickup_model`, a base-origin export,
+  and places it on the Outpost collision floor without spawning an actor.
+  `pickup_model` can be omitted for recipes without ground shots.
 - Omit `pose` for the rig's rest pose,
   or use `pose: Some((clip: "SwordMainSlash", frame: 5))` to sample a named clip at a zero-based 24 fps frame.
   As in the musket recipe,
   `#![enable(implicit_some)]` lets you omit the `Some(…)` wrapper.
-- The default view is `Hand` for a socket and `Rack` for the rack.
+- To sample a weapon pose over a gait, add an `overlay` inside the actor pose:
+  `pose: Some((clip: "Walk", frame: 18, overlay: Some((clip: "ShieldBlockIdle", frame: 12))))`.
+  Both frame numbers are sampled independently.
+  Shield clips use the off-hand mask, and the named musket and per-hand pistol overlays use their gameplay masks.
+  A clip without an unambiguous overlay mask, such as `PistolIdle`, still works as a single pose.
+- The default view is `Hand` for a socket, `Rack` for the rack, and `Ground` for a grounded pickup.
   Override it with `view: Some(Front)`, `Shoulder`, `Back`, `Wide`, `Detail`, `Muzzle`, `Hip`, or `Cone`.
 - `hide_model: true` captures the same view without the gear for before/after comparisons.
 - For socket shots,
   `extra_sockets` mounts more copies of the worn model on the same rig.
-  Optional `effects` mount other GLBs on named nodes of the worn export,
+- Optional `effects` mount other GLBs on named nodes of the selected export,
   with a socket-local offset in Bevy coordinates and an optional sampled clip.
   Supply `direction` to turn an effect's local `+Z` in socket space,
   or `scale` to adjust its uniform size.

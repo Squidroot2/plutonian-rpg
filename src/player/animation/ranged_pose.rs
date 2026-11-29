@@ -47,6 +47,21 @@ const PISTOL_ACTIONS: [[usize; 3]; 2] = [
     ],
 ];
 
+#[cfg(feature = "smoke")]
+pub(super) fn overlay_mask(clip: &str) -> Option<WeaponPoseMask> {
+    if CLIPS[MUSKET_IDLE_CLIP..=MUSKET_RELOAD_CLIP].contains(&clip) {
+        return Some(WeaponPoseMask::Musket);
+    }
+    Hand::ALL
+        .into_iter()
+        .find(|&hand| {
+            PISTOL_ACTIONS[usize::from(hand)]
+                .iter()
+                .any(|&i| CLIPS[i] == clip)
+        })
+        .map(WeaponPoseMask::Arm)
+}
+
 impl RangedAnimations {
     pub(super) fn add(
         graph: &mut AnimationGraph,
@@ -56,17 +71,16 @@ impl RangedAnimations {
         // Blender exports sampled transforms even on unkeyed bones. Give each
         // pose exclusive control of its targets so the sampled rest legs
         // cannot dilute the gait (and the gait cannot disturb the grips).
-        let both_arms = ARM_MASKS[0] | ARM_MASKS[1];
-        let musket = both_arms | (1 << MUSKET_GRIP_GROUP);
-        let body = 1 << BODY_GROUP;
+        let musket = WeaponPoseMask::Musket;
+        let arms = Hand::ALL.map(WeaponPoseMask::Arm);
         for &node in &nodes[MUSKET_IDLE_CLIP..=MUSKET_RELOAD_CLIP] {
             graph
                 .get_mut(node)
                 .expect("musket pose node")
-                .add_mask(body);
+                .add_mask(musket.overlay());
         }
         let pistol_idle = [0, 1].map(|side| {
-            let mask = body | (1 << MUSKET_GRIP_GROUP) | ARM_MASKS[1 - side];
+            let mask = arms[side].overlay();
             for clip in PISTOL_ACTIONS[side] {
                 graph
                     .get_mut(nodes[clip])
@@ -81,10 +95,10 @@ impl RangedAnimations {
             })
         };
         Self {
-            musket_gaits: gait_nodes(0, musket),
-            pistol_gaits: ARM_MASKS.map(|mask| gait_nodes(0, mask)),
-            dual_pistol_gaits: gait_nodes(0, both_arms),
-            pistol_sword_gaits: ARM_MASKS.map(|mask| gait_nodes(SWORD_LOCOMOTION_START, mask)),
+            musket_gaits: gait_nodes(0, musket.base()),
+            pistol_gaits: arms.map(|arm| gait_nodes(0, arm.base())),
+            dual_pistol_gaits: gait_nodes(0, ARM_MASKS[0] | ARM_MASKS[1]),
+            pistol_sword_gaits: arms.map(|arm| gait_nodes(SWORD_LOCOMOTION_START, arm.base())),
             pistol_idle,
         }
     }

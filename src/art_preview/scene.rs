@@ -1,11 +1,11 @@
 use super::{
-    fail,
+    fail, ground,
+    pose::SampledPose,
     recipe::{ACTOR_ORIGIN, Effect, Mount, Pose, Shot, model_path},
 };
 use crate::{
-    loading::{CHARACTER_MODEL, OUTPOST_MODEL, PendingScene, scene_ready},
+    loading::{CHARACTER_MODEL, OUTPOST_COLLISION_MODEL, OUTPOST_MODEL, PendingScene, scene_ready},
     storage::{RACK_POSITION, rack_display_transform},
-    weapon::ATTACK_CLIP_FPS,
 };
 use bevy::{
     asset::{AssetPath, LoadState, RecursiveDependencyLoadState},
@@ -15,13 +15,24 @@ use bevy::{
 };
 
 #[derive(Resource)]
-pub(super) struct LoadQueue(Vec<(Scene, Transform)>);
+pub(super) struct LoadQueue(Vec<(Scene, Placement)>);
+
+enum Placement {
+    Fixed(Transform),
+    Under(Entity),
+    Floor,
+}
 
 impl LoadQueue {
-    pub(super) fn new(server: &AssetServer, model: &str, shot: Shot) -> Result<Self, String> {
+    pub(super) fn new(
+        server: &AssetServer,
+        model: &str,
+        shot: Shot,
+        ground_anchor: Option<Entity>,
+    ) -> Result<Self, String> {
         let mut roots = vec![(
             Scene::load(server, OUTPOST_MODEL, None),
-            Transform::IDENTITY,
+            Placement::Fixed(Transform::IDENTITY),
         )];
         let gear = (!shot.hide_model)
             .then(|| Scene::gear(server, model, shot.effects))
@@ -31,7 +42,7 @@ impl LoadQueue {
                 if let Some(gear) = gear {
                     let mount =
                         Transform::from_translation(RACK_POSITION) * rack_display_transform(0);
-                    roots.push((gear, mount));
+                    roots.push((gear, Placement::Fixed(mount)));
                 }
             }
             Mount::Socket(socket) => {
@@ -54,7 +65,20 @@ impl LoadQueue {
                         scene: gear,
                     });
                 }
-                roots.push((actor, Transform::from_translation(ACTOR_ORIGIN)));
+                roots.push((
+                    actor,
+                    Placement::Fixed(Transform::from_translation(ACTOR_ORIGIN)),
+                ));
+            }
+            Mount::Ground => {
+                roots.push((
+                    Scene::load(server, OUTPOST_COLLISION_MODEL, None),
+                    Placement::Floor,
+                ));
+                if let Some(gear) = gear {
+                    let anchor = ground_anchor.expect("a Ground shot has a placement anchor");
+                    roots.push((gear, Placement::Under(anchor)));
+                }
             }
         }
         Ok(Self(roots))
@@ -93,7 +117,11 @@ impl Scene {
             gear.mounts.push(Attachment {
                 transform: effect.transform()?,
                 socket: effect.socket,
-                scene: Self::load(server, model_path(&effect.model)?, effect.pose),
+                scene: Self::load(
+                    server,
+                    model_path(&effect.model)?,
+                    effect.pose.map(Pose::from),
+                ),
             });
         }
         Ok(gear)
@@ -131,7 +159,7 @@ impl Scene {
         models: &Assets<Gltf>,
         transform: Transform,
         parent: Option<Entity>,
-    ) -> Result<(), String> {
+    ) -> Result<Entity, String> {
         let world = models
             .get(&self.model)
             .and_then(|model| {
@@ -147,7 +175,7 @@ impl Scene {
             entity.insert(ChildOf(parent));
         }
         entity.observe(attach_and_pose).observe(scene_ready);
-        Ok(())
+        Ok(entity.id())
     }
 }
 
@@ -166,10 +194,21 @@ pub(super) fn spawn_loaded_scenes(
     });
     match ready {
         Ok(true) => {
-            for (scene, transform) in queue.0.drain(..) {
-                if let Err(error) = scene.spawn(&mut commands, &models, transform, None) {
-                    fail(&mut exit, error);
-                    return;
+            for (scene, placement) in queue.0.drain(..) {
+                let (transform, parent) = match placement {
+                    Placement::Fixed(transform) => (transform, None),
+                    Placement::Under(anchor) => (Transform::IDENTITY, Some(anchor)),
+                    Placement::Floor => (Transform::IDENTITY, None),
+                };
+                match scene.spawn(&mut commands, &models, transform, parent) {
+                    Ok(entity) if matches!(placement, Placement::Floor) => {
+                        ground::mark_floor(&mut commands, entity);
+                    }
+                    Ok(_) => (),
+                    Err(error) => {
+                        fail(&mut exit, error);
+                        return;
+                    }
                 }
             }
         }
@@ -243,27 +282,17 @@ fn pose_scene(
     players: &mut Query<&mut AnimationPlayer>,
     commands: &mut Commands,
 ) -> Result<(), String> {
-    let clip = models
+    let model = models
         .get(&scene.model)
-        .and_then(|model| model.named_animations.get(pose.clip.as_str()))
-        .ok_or_else(|| format!("{} has no animation named {:?}", scene.label(), pose.clip))?;
-    let time = f32::from(pose.frame) / ATTACK_CLIP_FPS;
-    let duration = clips
-        .get(clip)
-        .ok_or("The requested animation was not loaded")?
-        .duration();
-    if time > duration {
-        return Err(format!(
-            "Frame {} is after the end of {:?} ({duration:.3} s)",
-            pose.frame, pose.clip
-        ));
-    }
-    let (graph, node) = AnimationGraph::from_clip(clip.clone());
-    let graph = graphs.add(graph);
+        .expect("the posed scene's glTF remains loaded while it is mounted");
+    let sampled = SampledPose::new(pose, model, &scene.label(), clips)?;
+    let graph = graphs.add(sampled.graph);
     let mut posed = false;
     for entity in descendants {
         if let Ok(mut player) = players.get_mut(entity) {
-            player.play(node).pause().set_seek_time(time);
+            for (node, time) in std::iter::once(sampled.base).chain(sampled.overlay) {
+                player.play(node).pause().set_seek_time(time);
+            }
             commands
                 .entity(entity)
                 .insert(AnimationGraphHandle(graph.clone()));
@@ -277,4 +306,92 @@ fn pose_scene(
         ));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{art_preview::recipe, headless};
+
+    #[test]
+    fn shield_layer_replaces_only_the_off_arm_at_its_own_frame() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/docs/contributing/previews/carapace-shield.ron"
+        );
+        let (_, shot, _) =
+            recipe::select([path, "block-walk"].map(Into::into)).expect("checked-in layered shot");
+        let layered_pose = shot.pose.expect("layered actor pose");
+        let base_pose = Pose {
+            clip: layered_pose.clip.clone(),
+            frame: layered_pose.frame,
+            overlay: None,
+        };
+        let overlay_sample = layered_pose.overlay.as_ref().expect("shield overlay");
+        let overlay_pose = Pose {
+            clip: overlay_sample.clip.clone(),
+            frame: overlay_sample.frame,
+            overlay: None,
+        };
+
+        let mut app = headless::app();
+        app.init_asset::<StandardMaterial>();
+        app.finish();
+        app.cleanup();
+        let character: Handle<Gltf> = app.world().resource::<AssetServer>().load(CHARACTER_MODEL);
+        headless::step_until(&mut app, 10_000, |world| {
+            world
+                .resource::<AssetServer>()
+                .is_loaded_with_dependencies(&character)
+        });
+        let roots = app
+            .world_mut()
+            .resource_scope(|world, models: Mut<Assets<Gltf>>| {
+                [base_pose, overlay_pose, layered_pose].map(|pose| {
+                    Scene {
+                        model: character.clone(),
+                        pose: Some(pose),
+                        mounts: Vec::new(),
+                    }
+                    .spawn(&mut world.commands(), &models, Transform::IDENTITY, None)
+                    .expect("character scene can be spawned")
+                })
+            });
+        app.world_mut().flush();
+        headless::step_until(&mut app, 20, |world| {
+            roots
+                .iter()
+                .all(|root| world.get::<PendingScene>(*root).is_none())
+        });
+        app.update();
+
+        let mut children = app.world_mut().query::<&Children>();
+        let world = app.world();
+        let children = children.query(world);
+        let transforms = |name| {
+            roots.map(|root| {
+                let entity = children
+                    .iter_descendants(root)
+                    .find(|entity| {
+                        world
+                            .get::<Name>(*entity)
+                            .is_some_and(|n| n.as_str() == name)
+                    })
+                    .expect("the rig has the named bone");
+                world
+                    .get::<Transform>(entity)
+                    .expect("the bone has a local transform")
+                    .to_matrix()
+            })
+        };
+        for name in ["arm1", "forearm1", "sword_grip_left"] {
+            let [base, overlay, layered] = transforms(name);
+            assert!(layered.abs_diff_eq(overlay, 1e-5), "{name} follows guard");
+            assert!(!layered.abs_diff_eq(base, 1e-5), "{name} discards gait");
+        }
+        for name in ["leg-1", "leg1", "arm-1", "spine"] {
+            let [base, _, layered] = transforms(name);
+            assert!(layered.abs_diff_eq(base, 1e-5), "{name} follows gait");
+        }
+    }
 }
