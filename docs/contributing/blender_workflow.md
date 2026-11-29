@@ -41,6 +41,7 @@ Runtime exports are checked in under `assets/models/`, so Blender is not needed 
 | `methane_musket` | Barracks two-handed weapon with pickup and `_worn` GLBs |
 | `methane_slug`, `methane_muzzle_flash` | Musket projectile and animated ignition/exhaust |
 | `scatter_pistol`, `scatter_shard` | Mirrored one-handed weapon with pickup and `_worn` GLBs, plus its instanced crystal projectile |
+| `carapace_shield` | Hushcap crown offcut with a base-origin pickup and a shared hand/back `_worn` GLB |
 
 To re-export **your edited `.blend` sources** without regenerating them:
 
@@ -168,6 +169,29 @@ for a shorter flash and smaller exhaust puff.
 See the [pose comparisons](../design/images/scatter-pistol-poses.jpg)
 and [dual-wield, rack, and shot comparisons](../design/images/scatter-pistol-rack-and-shot.jpg).
 The [scatter pistol preview recipe](previews/scatter-pistol.ron) recreates these views.
+
+Pass `-- --carapace-shield` to regenerate the shield source and the blocking actions on the existing character rig.
+Use `-- --export --carapace-shield` to re-export the edited sources.
+Frame numbers below are zero-based at 24 fps.
+
+| Action on `plutonian` | Frames | Art contract |
+| --- | ---: | --- |
+| `ShieldRaise` | 0–6 (0.250 s) | Starts low in the off hand. Guard is fully raised at frame 6. |
+| `ShieldLower` | 0–5 (0.208 s) | Starts in guard. Returns to the low hold at frame 5. |
+| `ShieldBlockIdle` | 0–24 (1 s) | Seamless raised hold with a small breathing motion. |
+| `ShieldBlockedHit` | 0–6 (0.250 s) | Start on confirmed contact at frame 0. The jolt shows at frame 1, peaks at frame 2, and returns to guard at frame 6. |
+
+Mount `carapace_shield_worn` on `sword_grip_left` while drawn.
+Use frame 0 of `ShieldRaise` or frame 5 of `ShieldLower` for the drawn low hold.
+Mask the shield poses to `arm1`, `forearm1`, and `sword_grip_left`.
+Layer them over the existing locomotion so the body, legs, and main hand can animate independently.
+When holstered, mount the same worn GLB on `shield_holster`,
+a spine socket that carries the shield face-out at a slight angle across the back.
+The shell-side-up pickup uses `carapace_shield`
+and fits a `0.74 × 0.44 × 0.86 m` (X, Y, Z) clearance.
+
+See the [in-engine shield poses](../design/images/carapace-shield-poses.jpg)
+and the [worn preview recipe](previews/carapace-shield.ron).
 
 Use `-- --export --plutonian-death` to rebuild the collapse action on the existing shared character rig.
 This mode rewrites `art/plutonian.blend` and exports only `assets/models/plutonian.glb`.

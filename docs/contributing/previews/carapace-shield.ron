@@ -1,0 +1,27 @@
+#![enable(implicit_some)]
+
+(
+    model: "carapace_shield_worn",
+    shots: {
+        "rest": (
+            mount: Socket("sword_grip_left"),
+            view: Front,
+            pose: (clip: "ShieldRaise", frame: 0),
+        ),
+        "raised": (
+            mount: Socket("sword_grip_left"),
+            view: Front,
+            pose: (clip: "ShieldBlockIdle", frame: 0),
+        ),
+        "hit": (
+            mount: Socket("sword_grip_left"),
+            view: Front,
+            pose: (clip: "ShieldBlockedHit", frame: 2),
+        ),
+        "holstered": (
+            mount: Socket("shield_holster"),
+            view: Back,
+            pose: (clip: "Idle", frame: 0),
+        ),
+    },
+)
