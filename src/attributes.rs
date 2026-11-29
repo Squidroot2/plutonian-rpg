@@ -25,6 +25,7 @@ pub(crate) enum AttributeId {
     Strength,
     Marksmanship,
     Focus,
+    Charm,
 }
 
 impl From<AttributeId> for usize {
@@ -36,6 +37,7 @@ impl From<AttributeId> for usize {
             AttributeId::Strength => 3,
             AttributeId::Marksmanship => 4,
             AttributeId::Focus => 5,
+            AttributeId::Charm => 6,
         }
     }
 }
@@ -50,6 +52,7 @@ impl AttributeId {
             Self::Strength => "strength",
             Self::Marksmanship => "marksmanship",
             Self::Focus => "focus",
+            Self::Charm => "charm",
         }
     }
 
@@ -61,6 +64,7 @@ impl AttributeId {
             Self::Strength => "Strength",
             Self::Marksmanship => "Marksmanship",
             Self::Focus => "Focus",
+            Self::Charm => "Charm",
         }
     }
 }
@@ -121,6 +125,7 @@ impl AttributeRanks {
             effects.melee,
             effects.ranged,
             effects.block_cost,
+            effects.price,
         )
     }
 
@@ -308,6 +313,26 @@ impl BlockCostMultiplier {
     }
 }
 
+/// Charm-derived price multiplier for trading: `(95 + rank)%`.
+#[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct PriceMultiplier(DamageSkillMultiplier);
+
+impl Default for PriceMultiplier {
+    fn default() -> Self {
+        Self::for_rank(DEFAULT_RANK)
+    }
+}
+
+impl PriceMultiplier {
+    pub(crate) fn for_rank(rank: u8) -> Self {
+        Self(DamageSkillMultiplier::for_rank(rank))
+    }
+
+    pub(crate) fn percent(self) -> u16 {
+        self.0.percent()
+    }
+}
+
 const RESOURCE_MAXIMUM_BASE: u16 = 80;
 const RESOURCE_MAXIMUM_PER_RANK: u16 = 4;
 const HEALTH_RECOVERY_RATE: f64 = 0.10;
@@ -327,6 +352,7 @@ pub(crate) struct AttributeEffects {
     ranged: RangedDamageMultiplier,
     power: PowerStrengthMultiplier,
     block_cost: BlockCostMultiplier,
+    price: PriceMultiplier,
     weapon_speed: f32,
 }
 
@@ -351,6 +377,7 @@ impl From<&AttributeRanks> for AttributeEffects {
             ranged: RangedDamageMultiplier::for_rank(ranks.rank(AttributeId::Marksmanship)),
             power: PowerStrengthMultiplier::for_rank(ranks.rank(AttributeId::Focus)),
             block_cost: BlockCostMultiplier::for_rank(ranks.rank(AttributeId::Strength)),
+            price: PriceMultiplier::for_rank(ranks.rank(AttributeId::Charm)),
             weapon_speed: ranks.weapon_speed(),
         }
     }
@@ -380,6 +407,7 @@ impl AttributeEffects {
                 self.uumma_per_second,
                 self.power.percent()
             ),
+            AttributeId::Charm => format!("{}% price multiplier", self.price.percent()),
         }
     }
 }
@@ -452,6 +480,7 @@ fn sync_capabilities(
             &mut MeleeDamageMultiplier,
             &mut RangedDamageMultiplier,
             &mut BlockCostMultiplier,
+            &mut PriceMultiplier,
         ),
         Changed<AttributeRanks>,
     >,
@@ -466,6 +495,7 @@ fn sync_capabilities(
         mut melee,
         mut ranged,
         mut block_cost,
+        mut price,
     ) in &mut actors
     {
         let effect = ranks.effects();
@@ -483,6 +513,7 @@ fn sync_capabilities(
         melee.set_if_neq(effect.melee);
         ranged.set_if_neq(effect.ranged);
         block_cost.set_if_neq(effect.block_cost);
+        price.set_if_neq(effect.price);
     }
 }
 
@@ -791,6 +822,66 @@ mod tests {
             world
                 .get::<PowerStrengthMultiplier>(player)
                 .expect("player strength")
+                .percent(),
+            101
+        );
+    }
+
+    #[test]
+    fn charm_derives_price_multiplier_and_accepts_character_tab_spends() {
+        let ranks = AttributeRanks::default();
+        assert_eq!(ranks.rank(AttributeId::Charm), DEFAULT_RANK);
+        assert_eq!(
+            ranks.effects().describe(AttributeId::Charm),
+            "100% price multiplier"
+        );
+        for (rank, percent) in [(1, 96), (5, 100), (100, 195)] {
+            let multiplier = PriceMultiplier::for_rank(rank);
+            assert_eq!(multiplier.percent(), percent);
+            assert_eq!(
+                AttributeRanks::default()
+                    .with_rank(AttributeId::Charm, rank)
+                    .effects()
+                    .price,
+                multiplier
+            );
+        }
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin, AttributesPlugin))
+            .insert_state(GameState::Playing)
+            .init_resource::<PlayerMenu>();
+        let world = app.world_mut();
+        world.resource_mut::<PlayerMenu>().show(MenuTab::Character);
+        let player = world
+            .spawn((
+                Player::default(),
+                CharacterProgress {
+                    level: Level::new(2).expect("valid test level"),
+                    unspent: 1,
+                },
+            ))
+            .id();
+        let button = world
+            .spawn(SpendButton(AttributeId::Charm))
+            .observe(spend_click)
+            .id();
+        let window = world.spawn_empty().id();
+        let camera = world.spawn_empty().id();
+        world.trigger(pointer_click(button, window, camera));
+        app.update();
+        let world = app.world();
+        assert_eq!(
+            world
+                .get::<AttributeRanks>(player)
+                .expect("player ranks")
+                .rank(AttributeId::Charm),
+            DEFAULT_RANK + 1
+        );
+        assert_eq!(
+            world
+                .get::<PriceMultiplier>(player)
+                .expect("player price multiplier")
                 .percent(),
             101
         );

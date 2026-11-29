@@ -1,4 +1,5 @@
 use crate::{
+    attributes::{AttributeId, AttributeRanks, MAX_RANK},
     combat::Dead,
     controls::{Control, Keybinds},
     dungeon::Area,
@@ -82,6 +83,8 @@ pub(crate) struct Profile {
 pub(crate) struct Topic {
     pub(crate) id: String,
     pub(crate) label: String,
+    #[serde(default)]
+    pub(crate) min_charm: Option<u8>,
     reply: Reply,
 }
 
@@ -134,6 +137,15 @@ impl DialogueCatalog {
                 {
                     return Err(format!(
                         "Topic {}/{} needs a label and reply",
+                        profile.id, topic.id
+                    ));
+                }
+                if topic
+                    .min_charm
+                    .is_some_and(|rank| !(1..=MAX_RANK).contains(&rank))
+                {
+                    return Err(format!(
+                        "Topic {}/{} has invalid min_charm (must be 1..={MAX_RANK})",
                         profile.id, topic.id
                     ));
                 }
@@ -284,6 +296,17 @@ impl DialogueRegistry {
 }
 
 impl Topic {
+    pub(crate) fn charm_requirement_met(&self, charm: u8) -> bool {
+        self.min_charm.is_none_or(|required| charm >= required)
+    }
+
+    pub(crate) fn display_label(&self) -> String {
+        match self.min_charm {
+            Some(required) => format!("[Charm {required}] {}", self.label),
+            None => self.label.clone(),
+        }
+    }
+
     #[cfg(feature = "smoke")]
     pub(crate) fn text_reply(&self) -> Option<&str> {
         match &self.reply {
@@ -318,6 +341,16 @@ impl Profile {
                 .get(&self.id, &topic.id)
                 .is_some_and(|handler| (handler.available)(context)),
         })
+    }
+
+    pub(crate) fn first_eligible_topic<'a>(
+        &'a self,
+        handlers: &DialogueRegistry,
+        context: &DialogueContextRef<'_>,
+        charm: u8,
+    ) -> Option<&'a Topic> {
+        self.available_topics(handlers, context)
+            .find(|topic| topic.charm_requirement_met(charm))
     }
 }
 
@@ -512,7 +545,7 @@ pub(crate) fn handle_input(
     journal: ResMut<QuestJournal>,
     inventory: PlayerWrite<Inventory>,
     speakers: Query<(&Speaker, &Transform), Without<Dead>>,
-    players: Query<(Entity, &Player, &Transform), Without<Dead>>,
+    players: Query<(Entity, &Player, &Transform, &AttributeRanks), Without<Dead>>,
     spatial: SpatialQuery,
 ) {
     let clicked = click
@@ -544,11 +577,11 @@ pub(crate) fn handle_input(
         return;
     };
     let (speaker, profile) = (*speaker, *profile);
-    let Some(definition) = catalog.profile(profile).filter(|definition| {
-        let (Ok((actor, transform)), Ok((player_entity, player, player_transform))) =
+    let Some((definition, charm)) = catalog.profile(profile).and_then(|definition| {
+        let (Ok((actor, transform)), Ok((player_entity, player, player_transform, ranks))) =
             (speakers.get(speaker), players.single())
         else {
-            return false;
+            return None;
         };
         let expected = match page {
             Page::Refusal(_) => Availability::Refuses,
@@ -559,13 +592,14 @@ pub(crate) fn handle_input(
             || actor.area != player.area
             || !actor.can_interact(definition)
         {
-            return false;
+            return None;
         }
         let origin = player_transform.translation + Vec3::Y * INTERACT_HEIGHT;
         let delta = actor.point(transform) - origin;
         let distance = delta.length();
-        distance < INTERACT_RANGE
-            && unobstructed(&spatial, origin, delta, distance, player_entity, speaker)
+        (distance < INTERACT_RANGE
+            && unobstructed(&spatial, origin, delta, distance, player_entity, speaker))
+        .then(|| (definition, ranks.rank(AttributeId::Charm)))
     }) else {
         dialogue.request_close();
         return;
@@ -581,11 +615,11 @@ pub(crate) fn handle_input(
         }
         Page::Reply(_) if advance || matches!(clicked, Some(Choice::Continue)) => {
             let context = context.as_read_only();
-            let mut topics = definition.available_topics(&handlers, &context);
-            let first = topics.next();
+            let first = definition.first_eligible_topic(&handlers, &context, charm);
             if let Some(id) = dialogue.selected_topic()
-                && !first.is_some_and(|topic| topic.id == id)
-                && !topics.any(|topic| topic.id == id)
+                && !definition
+                    .available_topics(&handlers, &context)
+                    .any(|topic| topic.id == id && topic.charm_requirement_met(charm))
             {
                 dialogue.selected_topic = first.map(|topic| topic.id.clone());
             }
@@ -598,6 +632,7 @@ pub(crate) fn handle_input(
                 definition,
                 &handlers,
                 &mut context,
+                charm,
                 &keys,
                 &bindings,
                 clicked,
@@ -614,6 +649,7 @@ fn handle_topics(
     profile: &Profile,
     handlers: &DialogueRegistry,
     context: &mut DialogueContextMut<'_>,
+    charm: u8,
     keys: &ButtonInput<KeyCode>,
     bindings: &Keybinds,
     clicked: Option<Choice>,
@@ -637,7 +673,10 @@ fn handle_topics(
             }
             Choice::Continue => return,
             Choice::Topic(id) => {
-                if let Some(topic) = topics.iter().find(|topic| topic.id == id) {
+                if let Some(topic) = topics
+                    .iter()
+                    .find(|topic| topic.id == id && topic.charm_requirement_met(charm))
+                {
                     let reply = match &topic.reply {
                         Reply::Text(text) => text.clone(),
                         Reply::Quest => {
@@ -661,12 +700,28 @@ fn handle_topics(
     }
     let up = bindings.just_pressed(Control::MenuUp, keys);
     let down = bindings.just_pressed(Control::MenuDown, keys);
-    let next = match selected {
-        Some(index) if !enter && up => index.checked_sub(1).unwrap_or(topics.len()),
-        Some(index) if !enter && down => (index + 1) % (topics.len() + 1),
-        Some(_) => return,
-        None => 0,
+    let count = topics.len() + 1;
+    let is_selectable = |index: usize| {
+        index == topics.len()
+            || topics
+                .get(index)
+                .is_some_and(|topic| topic.charm_requirement_met(charm))
     };
+    let Some(start) = selected else {
+        let first = (0..count)
+            .find(|&index| is_selectable(index))
+            .unwrap_or(topics.len());
+        dialogue.selected_topic = topics.get(first).map(|topic| topic.id.clone());
+        return;
+    };
+    if enter || (!up && !down) {
+        return;
+    }
+    let step = if up { count - 1 } else { 1 };
+    let next = (1..=count)
+        .map(|offset| (start + offset * step) % count)
+        .find(|&index| is_selectable(index))
+        .unwrap_or(topics.len());
     dialogue.selected_topic = topics.get(next).map(|topic| topic.id.clone());
 }
 
@@ -770,6 +825,52 @@ mod tests {
         assert!(catalog.validate_content().is_err());
         catalog.profiles[0].topics.pop();
         catalog.profiles[0].topics[0].reply = Reply::Text(" ".into());
+        assert!(catalog.validate_content().is_err());
+    }
+
+    #[test]
+    fn charm_gated_topic_validates_and_formats_requirement() {
+        let mut catalog: DialogueCatalog = ron::from_str(
+            r#"(profiles: [
+            (id: "traveller", name: "Traveller", topics: [
+                (id: "persuade", label: "Tell me the truth", min_charm: Some(10), reply: Text("Fine, here is the truth.")),
+                (id: "route", label: "Route", reply: Text("Follow the blue lamps.")),
+            ]),
+        ])"#,
+        )
+        .expect("the traveller profile with min_charm must parse");
+        assert!(catalog.validate_content().is_ok());
+
+        let profile = &catalog.profiles[0];
+        let gated = &profile.topics[0];
+        assert_eq!(gated.display_label(), "[Charm 10] Tell me the truth");
+        assert!(!gated.charm_requirement_met(9));
+        assert!(gated.charm_requirement_met(10));
+        assert!(gated.charm_requirement_met(15));
+
+        let registry = DialogueRegistry::default();
+        let journal = QuestJournal::default();
+        let inventory = Inventory::default();
+        let context = DialogueContext {
+            journal: &journal,
+            inventory: &inventory,
+        };
+        assert_eq!(
+            profile
+                .first_eligible_topic(&registry, &context, 9)
+                .map(|topic| topic.id.as_str()),
+            Some("route")
+        );
+        assert_eq!(
+            profile
+                .first_eligible_topic(&registry, &context, 10)
+                .map(|topic| topic.id.as_str()),
+            Some("persuade")
+        );
+
+        catalog.profiles[0].topics[0].min_charm = Some(0);
+        assert!(catalog.validate_content().is_err());
+        catalog.profiles[0].topics[0].min_charm = Some(MAX_RANK + 1);
         assert!(catalog.validate_content().is_err());
     }
 }

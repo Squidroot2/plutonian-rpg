@@ -1,5 +1,6 @@
 use crate::{
     GameState,
+    attributes::{AttributeId, AttributeRanks},
     controls::{Control, Keybinds},
     dialogue::{
         Choice, Dialogue, DialogueCatalog, DialogueClick, DialogueContext, DialogueRegistry, Page,
@@ -11,7 +12,7 @@ use crate::{
     player::PlayerRead,
     quest::QuestJournal,
     ui::{
-        menu_ui::{SELECTED, button, modal_overlay, scroll_hovered, scrollable_pane},
+        menu_ui::{DISABLED, SELECTED, button, modal_overlay, scroll_hovered, scrollable_pane},
         text_style,
     },
 };
@@ -50,6 +51,7 @@ fn render(
     handlers: Res<DialogueRegistry>,
     journal: Res<QuestJournal>,
     inventory: PlayerRead<Inventory>,
+    ranks: PlayerRead<AttributeRanks>,
     bindings: Res<Keybinds>,
     panels: Query<Entity, With<Panel>>,
 ) {
@@ -57,6 +59,7 @@ fn render(
         || dialogue.is_changed()
         || journal.is_changed()
         || inventory.is_changed()
+        || ranks.is_changed()
         || bindings.is_changed())
     {
         return;
@@ -106,13 +109,17 @@ fn render(
                                     journal: &*journal,
                                     inventory: &**inventory,
                                 };
+                                let charm = ranks.rank(AttributeId::Charm);
                                 for topic in profile.available_topics(&handlers, &context) {
+                                    let eligible = topic.charm_requirement_met(charm);
                                     spawn_button(
                                         pane,
-                                        &topic.label,
+                                        &topic.display_label(),
                                         Choice::Topic(topic.id.clone()),
                                         dialogue.revision(),
-                                        dialogue.selected_topic() == Some(topic.id.as_str()),
+                                        eligible
+                                            && dialogue.selected_topic() == Some(topic.id.as_str()),
+                                        eligible,
                                     );
                                 }
                                 spawn_button(
@@ -121,6 +128,7 @@ fn render(
                                     Choice::Goodbye,
                                     dialogue.revision(),
                                     dialogue.selected_topic().is_none(),
+                                    true,
                                 );
                             }
                         });
@@ -134,6 +142,7 @@ fn render(
                             Choice::Continue,
                             dialogue.revision(),
                             false,
+                            true,
                         );
                     } else {
                         let up = bindings
@@ -159,14 +168,20 @@ fn spawn_button(
     choice: Choice,
     revision: u64,
     selected: bool,
+    enabled: bool,
 ) {
-    let mut entity = parent.spawn((ButtonChoice { revision, choice }, button()));
-    if selected {
+    let mut entity = parent.spawn(button());
+    if !enabled {
+        entity.insert(BackgroundColor(DISABLED));
+    } else if selected {
         entity.insert(BackgroundColor(SELECTED));
     }
-    entity
-        .with_child((Text::new(label), text_style(19.0), Pickable::IGNORE))
-        .observe(choose);
+    entity.with_child((Text::new(label), text_style(19.0), Pickable::IGNORE));
+    if enabled {
+        entity
+            .insert(ButtonChoice { revision, choice })
+            .observe(choose);
+    }
 }
 
 fn choose(

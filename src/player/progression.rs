@@ -130,4 +130,15 @@ mod tests {
         assert_eq!(legacy.ranks().rank(AttributeId::Focus), DEFAULT_RANK);
         assert!(legacy.is_valid());
     }
+
+    #[test]
+    fn charm_rank_round_trips_and_missing_charm_uses_the_default() {
+        let ranks = AttributeRanks::default().with_rank(AttributeId::Charm, 12);
+        let saved = SavedProgress::capture(&ranks, CharacterProgress::default());
+        assert_eq!(saved.ranks().rank(AttributeId::Charm), 12);
+        let mut legacy = saved;
+        legacy.ranks.remove(AttributeId::Charm.key());
+        assert_eq!(legacy.ranks().rank(AttributeId::Charm), DEFAULT_RANK);
+        assert!(legacy.is_valid());
+    }
 }
