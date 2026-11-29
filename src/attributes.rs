@@ -285,16 +285,15 @@ impl RangedDamageMultiplier {
 const RESOURCE_MAXIMUM_BASE: u16 = 80;
 const RESOURCE_MAXIMUM_PER_RANK: u16 = 4;
 const HEALTH_RECOVERY_RATE: f64 = 0.10;
-/// This should be refactored to f64 in issue 211
-const STAMINA_RECOVERY_RATE: f32 = 0.25;
+const STAMINA_RECOVERY_RATE: f64 = 0.25;
 const UUMMA_RECOVERY_RATE: f64 = 0.05;
 
 pub(crate) struct AttributeEffects {
-    pub(crate) health: u16,
+    pub(crate) health: f64,
     pub(crate) health_per_second: f64,
-    pub(crate) stamina: f32,
-    pub(crate) stamina_per_second: f32,
-    pub(crate) uumma: u16,
+    pub(crate) stamina: f64,
+    pub(crate) stamina_per_second: f64,
+    pub(crate) uumma: f64,
     pub(crate) uumma_per_second: f64,
     costs: MovementCosts,
     carry: CarryLimits,
@@ -306,18 +305,19 @@ pub(crate) struct AttributeEffects {
 
 impl From<&AttributeRanks> for AttributeEffects {
     fn from(ranks: &AttributeRanks) -> Self {
-        let maximum =
-            |id| RESOURCE_MAXIMUM_BASE + RESOURCE_MAXIMUM_PER_RANK * u16::from(ranks.rank(id));
+        let maximum = |id| {
+            f64::from(RESOURCE_MAXIMUM_BASE + RESOURCE_MAXIMUM_PER_RANK * u16::from(ranks.rank(id)))
+        };
         let health = maximum(AttributeId::Vitality);
-        let stamina = f32::from(maximum(AttributeId::Endurance));
+        let stamina = maximum(AttributeId::Endurance);
         let uumma = maximum(AttributeId::Focus);
         Self {
             health,
-            health_per_second: f64::from(health) * HEALTH_RECOVERY_RATE,
+            health_per_second: health * HEALTH_RECOVERY_RATE,
             stamina,
             stamina_per_second: stamina * STAMINA_RECOVERY_RATE,
             uumma,
-            uumma_per_second: f64::from(uumma) * UUMMA_RECOVERY_RATE,
+            uumma_per_second: uumma * UUMMA_RECOVERY_RATE,
             costs: MovementCosts::for_rank(ranks.rank(AttributeId::Agility)),
             carry: CarryLimits::for_rank(ranks.rank(AttributeId::Endurance)),
             melee: MeleeDamageMultiplier::for_rank(ranks.rank(AttributeId::Strength)),
@@ -706,9 +706,9 @@ mod tests {
             "100 Uumma, 5.0 Uumma/s, 100% power strength"
         );
         for (rank, pool, recovery, strength) in [
-            (1, 84, "4.2", 96),
-            (5, 100, "5.0", 100),
-            (100, 480, "24.0", 195),
+            (1, 84.0, "4.2", 96),
+            (5, 100.0, "5.0", 100),
+            (100, 480.0, "24.0", 195),
         ] {
             let effects = AttributeRanks::default()
                 .with_rank(AttributeId::Focus, rank)
@@ -739,7 +739,7 @@ mod tests {
         world
             .get_mut::<Uumma>(player)
             .expect("player pool")
-            .set_current(40);
+            .set_current(40.0);
         world.write_message(SpendAttribute {
             player,
             id: AttributeId::Focus,
@@ -754,7 +754,7 @@ mod tests {
             DEFAULT_RANK + 1
         );
         let pool = world.get::<Uumma>(player).expect("player pool");
-        assert_eq!((pool.current(), pool.maximum()), (40, 104));
+        assert_eq!((pool.current(), pool.maximum()), (40.0, 104.0));
         assert_eq!(format!("{:.1}", pool.rate()), "5.2");
         assert_eq!(
             world
@@ -768,7 +768,7 @@ mod tests {
     #[test]
     fn derived_values_match_baselines_and_caps() {
         let baseline = AttributeRanks::default().effects();
-        assert_eq!((baseline.health, baseline.health_per_second), (100, 10.0));
+        assert_eq!((baseline.health, baseline.health_per_second), (100.0, 10.0));
         assert_eq!(
             (baseline.stamina, baseline.stamina_per_second),
             (100.0, 25.0)
@@ -781,14 +781,14 @@ mod tests {
         assert_eq!(baseline.melee.scale(7), 7);
 
         let minimum = AttributeRanks([1; AttributeId::VARIANTS.len()]).effects();
-        assert_eq!((minimum.health, minimum.stamina), (84, 84.0));
+        assert_eq!((minimum.health, minimum.stamina), (84.0, 84.0));
         assert_eq!(
             (minimum.carry.capacity_kg, minimum.carry.movement_limit_kg),
             (56, 67)
         );
 
         let maximum = AttributeRanks([MAX_RANK; AttributeId::VARIANTS.len()]).effects();
-        assert_eq!((maximum.health, maximum.health_per_second), (480, 48.0));
+        assert_eq!((maximum.health, maximum.health_per_second), (480.0, 48.0));
         assert_eq!(
             (maximum.stamina, maximum.stamina_per_second),
             (480.0, 120.0)
@@ -819,7 +819,7 @@ mod tests {
         world
             .get_mut::<Health>(player)
             .expect("player has health")
-            .set_current(50);
+            .set_current(50.0);
         let button = world
             .spawn(SpendButton(AttributeId::Vitality))
             .observe(spend_click)
@@ -861,7 +861,7 @@ mod tests {
             11
         );
         let health = world.get::<Health>(player).expect("player has health");
-        assert_eq!((health.current(), health.maximum()), (50, 124));
+        assert_eq!((health.current(), health.maximum()), (50.0, 124.0));
         assert_eq!(
             world
                 .get::<HealthRecovery>(player)

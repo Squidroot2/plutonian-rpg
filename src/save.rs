@@ -42,7 +42,7 @@ use std::{
 };
 
 // Four magic bytes followed by the little-endian save schema version.
-const HEADER: &[u8; 6] = b"PLUT\x12\x00";
+const HEADER: &[u8; 6] = b"PLUT\x13\x00";
 const SAVE_FORMAT_VERSION: u16 = u16::from_le_bytes([HEADER[4], HEADER[5]]);
 const MAX_SAVE_BYTES: usize = 1024 * 1024;
 
@@ -115,7 +115,7 @@ pub(crate) struct SavedPickup<K = ItemKind> {
 struct SavedActor {
     position: [f32; 3],
     rotation: [f32; 4],
-    health: u16,
+    health: f64,
 }
 
 impl SavedActor {
@@ -127,7 +127,7 @@ impl SavedActor {
         }
     }
 
-    fn is_valid(&self, max_health: u16) -> bool {
+    fn is_valid(&self, max_health: f64) -> bool {
         Vec3::from_array(self.position).is_finite()
             && Quat::from_array(self.rotation).is_normalized()
             && self.health <= max_health
@@ -137,7 +137,7 @@ impl SavedActor {
         transform.translation = self.position.into();
         transform.rotation = Quat::from_array(self.rotation);
         health.set_current(self.health);
-        if self.health == 0 {
+        if self.health <= 0.0 {
             entity.insert(Dead).remove::<Collider>();
         }
     }
@@ -158,8 +158,8 @@ struct SavedEncounter {
 }
 
 impl SavedEncounter {
-    fn is_valid(&self, max_health: u16) -> bool {
-        self.actor.is_valid(max_health) && (self.actor.health == 0 || self.has_loot)
+    fn is_valid(&self, max_health: f64) -> bool {
+        self.actor.is_valid(max_health) && (self.actor.health <= 0.0 || self.has_loot)
     }
 }
 
@@ -309,7 +309,7 @@ impl Snapshot {
                 || self.journal.has_occurred(QuestAction::CaravanArrived))
             && self.npcs.iter().all(|(&id, actor)| {
                 (id == NpcId::Nemi || NpcId::CARAVAN.contains(&id))
-                    && actor.actor.is_valid(u16::MAX)
+                    && actor.actor.is_valid(f64::from(u16::MAX))
                     && actor.flee.is_valid()
             })
             && GuardPost::ALL
@@ -318,7 +318,7 @@ impl Snapshot {
             && self
                 .encounters
                 .values()
-                .all(|encounter| encounter.is_valid(u16::MAX))
+                .all(|encounter| encounter.is_valid(f64::from(u16::MAX)))
     }
 
     fn valid_state(&self) -> bool {
@@ -338,13 +338,13 @@ impl Snapshot {
                 .experience
                 .npc_contributions
                 .iter()
-                .all(|id| self.npcs.get(id).is_some_and(|npc| npc.actor.health > 0))
+                .all(|id| self.npcs.get(id).is_some_and(|npc| npc.actor.health > 0.0))
             && self.experience.encounter_contributions.iter().all(|id| {
                 matches!(id, EncounterId::Guard(_))
                     && self
                         .encounters
                         .get(id)
-                        .is_some_and(|encounter| encounter.actor.health > 0)
+                        .is_some_and(|encounter| encounter.actor.health > 0.0)
             })
             && self.chests.valid_stacks()
             && self.dungeons.contains_key(&OLD_RELAY)
@@ -1040,7 +1040,7 @@ pub(crate) fn save_at_bed(
         progression: SavedProgress::capture(ranks, *progress),
         experience: SavedExperience {
             player: *experience,
-            npc_contributions: (health.current() > 0 && nemi_reward.player_contributed)
+            npc_contributions: (health.current() > 0.0 && nemi_reward.player_contributed)
                 .then_some(NpcId::Nemi)
                 .into_iter()
                 .collect(),
@@ -1048,7 +1048,7 @@ pub(crate) fn save_at_bed(
                 .iter()
                 .filter(|(id, _, health, _, reward)| {
                     matches!(id, EncounterId::Guard(_))
-                        && health.current() > 0
+                        && health.current() > 0.0
                         && reward.player_contributed
                 })
                 .map(|(&id, ..)| id)
@@ -1271,7 +1271,7 @@ fn restore_actors(
         }
         if let Some(encounter) = save.encounters.get(id) {
             // Living guards regroup at their posts so the player can leave the cot.
-            if matches!(id, EncounterId::Guard(_)) && encounter.actor.health > 0 {
+            if matches!(id, EncounterId::Guard(_)) && encounter.actor.health > 0.0 {
                 health.set_current(encounter.actor.health);
             } else {
                 encounter
@@ -1370,10 +1370,10 @@ mod tests {
         world
             .get_mut::<Health>(player)
             .expect("player health")
-            .set_current(21);
+            .set_current(21.0);
         world.spawn((
             Nemi,
-            Health::new(30),
+            Health::new(30.0),
             Transform::default(),
             Collider::sphere(0.5),
         ));
@@ -1397,7 +1397,7 @@ mod tests {
             let mut entity = world.spawn((
                 id,
                 Transform::from_translation(home),
-                Health::new(health),
+                Health::new(f64::from(health)),
                 CorpseLoot::new(item, Area::Surface),
                 ExperienceReward::new(10),
                 Collider::sphere(0.5),
@@ -1406,7 +1406,7 @@ mod tests {
                 entity
                     .get_mut::<Health>()
                     .expect("roach health")
-                    .set_current(0);
+                    .set_current(0.0);
                 entity.get_mut::<CorpseLoot>().expect("roach loot").stack = None;
                 corpse = entity.id();
             }
@@ -1458,7 +1458,7 @@ mod tests {
         world
             .get_mut::<Health>(player)
             .expect("player health")
-            .set_current(1);
+            .set_current(1.0);
         let mut renewals = world.resource::<Messages<RenewArea>>().get_cursor_current();
         world.write_message(SleepWithoutSaving(bed));
         world
@@ -1509,10 +1509,10 @@ mod tests {
         let file = dir.path();
         let before = fs::read(&file).expect("read game-written save");
         let data = crate::save_inspector::inspect(Some(&file)).expect("inspect game save");
-        assert_eq!(data["format_version"], 18);
+        assert_eq!(data["format_version"], 19);
         assert_eq!(data["player_name"], "Test Player");
         assert!(data["journal"]["progress"].get("last_light").is_some());
-        assert_eq!(data["encounters"]["relay_roach"]["actor"]["health"], 0);
+        assert_eq!(data["encounters"]["relay_roach"]["actor"]["health"], 0.0);
         for field in [
             "inventory",
             "equipment",
@@ -1869,7 +1869,7 @@ mod tests {
         world.spawn((
             encounter,
             Transform::default(),
-            Health::new(0),
+            Health::new(0.0),
             CorpseLoot {
                 stack: None,
                 area: Area::Surface,
@@ -1886,7 +1886,7 @@ mod tests {
             saved.equipment.get(EquipmentSlot::MainHand),
             Some(pickup.stack.item)
         );
-        assert_eq!(saved.encounters[&encounter].actor.health, 0);
+        assert_eq!(saved.encounters[&encounter].actor.health, 0.0);
         assert!(!saved.encounters[&encounter].has_loot);
         assert!(
             saved
@@ -1933,14 +1933,14 @@ mod tests {
             &mut rebuilt,
             crate::content::ContentId::new("cave_first_worm"),
         );
-        rebuilt.entity_mut(worm).insert(Health::new(10));
+        rebuilt.entity_mut(worm).insert(Health::new(10.0));
         rebuilt.insert_resource(RunSave(Some(Arc::new(saved))));
         rebuilt
             .run_system_once(restore_actors)
             .expect("apply saved health");
         assert_eq!(
             rebuilt.get::<Health>(worm).expect("worm health").current(),
-            10
+            10.0
         );
         assert!(rebuilt.get::<Dead>(dead_roach).is_some());
         assert!(
@@ -1960,7 +1960,7 @@ mod tests {
         interact_with(&mut world, bed);
         let path = dir.path();
         let mut checkpoint = read_save(&path).expect("fixture checkpoint");
-        for expected in [30, 15, 0] {
+        for expected in [30.0, 15.0, 0.0] {
             checkpoint
                 .npcs
                 .get_mut(&NpcId::Nemi)
@@ -1974,7 +1974,7 @@ mod tests {
                 .query_filtered::<Entity, With<Nemi>>()
                 .single(&rebuilt)
                 .expect("keeper");
-            rebuilt.entity_mut(keeper).insert(Health::new(84));
+            rebuilt.entity_mut(keeper).insert(Health::new(84.0));
             rebuilt.insert_resource(RunSave(Some(Arc::new(loaded))));
             rebuilt
                 .run_system_once(restore_actors)
@@ -1986,7 +1986,7 @@ mod tests {
                     .current(),
                 expected
             );
-            assert_eq!(rebuilt.get::<Dead>(keeper).is_some(), expected == 0);
+            assert_eq!(rebuilt.get::<Dead>(keeper).is_some(), expected == 0.0);
         }
     }
 
@@ -2135,37 +2135,40 @@ mod tests {
         world.spawn((
             NpcId::Tovan,
             Transform::from_translation(position),
-            Health::new(0),
+            Health::new(0.0),
             FleeState::civilian(),
         ));
         world.spawn((
             NpcId::Isera,
             Transform::default(),
-            Health::new(64),
+            Health::new(64.0),
             FleeState::civilian(),
         ));
         interact_with(&mut world, bed);
         let checkpoint = read_save(&dir.path()).expect("read v14 checkpoint");
         let inspection =
             crate::save_inspector::inspect(Some(&dir.path())).expect("inspect caravan");
-        assert_eq!(inspection["npcs"][NpcId::Tovan.key()]["actor"]["health"], 0);
+        assert_eq!(
+            inspection["npcs"][NpcId::Tovan.key()]["actor"]["health"],
+            0.0
+        );
         assert_eq!(
             inspection["npcs"][NpcId::Isera.key()]["actor"]["health"],
-            64
+            64.0
         );
         assert_eq!(checkpoint.player_name, "Test Player");
         let tovan = checkpoint
             .caravan_speaker(NpcId::Tovan)
             .expect("Tovan checkpoint");
         assert_eq!(tovan.actor.position, position.to_array());
-        assert_eq!(tovan.actor.health, 0);
+        assert_eq!(tovan.actor.health, 0.0);
         assert_eq!(
             checkpoint
                 .caravan_speaker(NpcId::Isera)
                 .expect("Isera checkpoint")
                 .actor
                 .health,
-            64
+            64.0
         );
     }
 
@@ -2180,7 +2183,7 @@ mod tests {
                 .get::<Health>(player)
                 .expect("player health")
                 .current(),
-            21
+            21.0
         );
         interact_with(&mut world, bed);
         assert_eq!(
@@ -2297,7 +2300,7 @@ mod tests {
         world
             .get_mut::<Health>(player)
             .expect("player health")
-            .set_current(19);
+            .set_current(19.0);
         assert!(world.actor_data_mut::<Inventory>().add(ItemKind::Scrap, 2));
         interact_with(&mut world, bed);
         let active = world
@@ -2313,7 +2316,7 @@ mod tests {
                 .get::<Health>(player)
                 .expect("player health")
                 .current(),
-            19
+            19.0
         );
         assert_eq!(world.resource::<SaveNotice>().text, Some("Could not save."));
         assert_eq!(fs::read_dir(&dir.0).expect("test directory").count(), 2);
@@ -2415,7 +2418,7 @@ mod tests {
         assert_eq!(restored.get::<Experience>(), Some(&xp));
         assert_eq!(
             restored.get::<Health>().expect("derived health").current(),
-            128
+            128.0
         );
         assert_eq!(
             restored.get::<Stamina>().expect("derived stamina").tuning(),
@@ -2429,7 +2432,7 @@ mod tests {
             1.0
         );
         let pool = restored.get::<Uumma>().expect("derived uumma");
-        assert_eq!((pool.current(), pool.maximum()), (112, 112));
+        assert_eq!((pool.current(), pool.maximum()), (112.0, 112.0));
         assert!(
             (pool.rate() - 5.6).abs() < 1e-9,
             "uumma rate for Focus 8 restores to 5.6/s, got {}",
@@ -2509,11 +2512,11 @@ mod tests {
         world
             .get_mut::<Health>(west)
             .expect("west health")
-            .set_current(90);
+            .set_current(90.0);
         world
             .get_mut::<Health>(east)
             .expect("east health")
-            .set_current(0);
+            .set_current(0.0);
         world.get_mut::<CorpseLoot>(east).expect("east loot").stack = None;
         world
             .get_mut::<ExperienceReward>(west)
@@ -2533,7 +2536,7 @@ mod tests {
         assert!(rebuilt.resource::<OutpostSecurity>().hostile);
         assert_eq!(
             rebuilt.get::<Health>(west).expect("west health").current(),
-            90
+            90.0
         );
         assert_eq!(
             rebuilt
@@ -2655,7 +2658,7 @@ mod tests {
         world
             .get_mut::<Health>(hushcap)
             .expect("Hushcap health")
-            .set_current(23);
+            .set_current(23.0);
         world
             .get_mut::<ExperienceReward>(hushcap)
             .expect("Hushcap award")
@@ -2664,7 +2667,7 @@ mod tests {
             world
                 .get_mut::<Health>(defeated)
                 .expect("encounter health")
-                .set_current(0);
+                .set_current(0.0);
         }
         world
             .get_mut::<CorpseLoot>(roach)
@@ -2692,7 +2695,7 @@ mod tests {
                 .get::<Health>(hushcap)
                 .expect("restored health")
                 .current(),
-            23
+            23.0
         );
         assert!(
             !rebuilt

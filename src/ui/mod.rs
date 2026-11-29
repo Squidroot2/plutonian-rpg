@@ -636,8 +636,7 @@ fn refresh_status_bars(
     );
     for (mut bar, mut visibility) in &mut bars {
         let amount = player.and_then(|(health, stamina)| match bar.kind {
-            StatusBarKind::Health => (health.maximum() > 0)
-                .then(|| 100.0 * f32::from(health.current()) / f32::from(health.maximum())),
+            StatusBarKind::Health => (health.maximum() > 0.0).then(|| 100.0 * health.fraction()),
             StatusBarKind::Stamina => Some(100.0 * stamina.fraction()),
         });
         let Some(amount) = amount.filter(|_| show_bars) else {
@@ -658,7 +657,12 @@ fn refresh_status_bars(
             (track.get_mut(bar.track), fill.get_mut(bar.fill))
         {
             visibility.set_if_neq(Visibility::Inherited);
-            let width = percent(amount);
+            // Status percentages stay within 0..=100, so they always fit in f32.
+            let width = percent(
+                amount
+                    .checked_as::<f32>()
+                    .expect("status bar percentages fit in f32"),
+            );
             if fill.width != width {
                 fill.width = width;
             }
@@ -1162,7 +1166,7 @@ mod tests {
         avatar
             .get_mut::<Health>()
             .expect("Player must supply its Health component")
-            .set_current(80);
+            .set_current(80.0);
         assert!(
             avatar
                 .get_mut::<Stamina>()
@@ -1250,14 +1254,14 @@ mod tests {
         }
         app.world_mut().write_message(hit);
         app.update();
-        assert_eq!(health(&app), 60);
+        assert_eq!(health(&app), 60.0);
         app.world_mut()
             .resource_mut::<NextState<GameState>>()
             .set(GameState::Paused);
         for _ in 0..45 {
             app.update();
         }
-        assert_eq!(health(&app), 60, "recovery must wait while paused");
+        assert_eq!(health(&app), 60.0, "recovery must wait while paused");
         app.world_mut()
             .resource_mut::<NextState<GameState>>()
             .set(GameState::Playing);
@@ -1266,18 +1270,22 @@ mod tests {
         }
         assert_eq!(
             health(&app),
-            60,
+            60.0,
             "the second hit must restart the five-second delay"
         );
         for _ in 0..8 {
             app.update();
         }
-        assert_eq!(health(&app), 70, "one active second must recover 10 health");
+        assert_eq!(
+            health(&app),
+            70.0,
+            "one active second must recover 10 health"
+        );
         assert_eq!(fill(&mut app), (percent(70), 1.0));
         for _ in 0..24 {
             app.update();
         }
-        assert_eq!(health(&app), 100);
+        assert_eq!(health(&app), 100.0);
         assert_eq!(bar(&mut app), Visibility::Inherited);
         let (width, opacity) = fill(&mut app);
         assert_eq!(width, percent(100));

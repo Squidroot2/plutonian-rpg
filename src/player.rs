@@ -338,11 +338,11 @@ mod tests {
             .active()
     }
 
-    fn stamina(app: &App, player: Entity) -> f32 {
+    fn stamina(app: &App, player: Entity) -> f64 {
         app.world()
             .get::<Stamina>(player)
             .expect("Player must supply its Stamina component")
-            .current
+            .current()
     }
 
     fn equip_spear(app: &mut App) {
@@ -375,7 +375,7 @@ mod tests {
                 app.world_mut()
                     .get_mut::<Stamina>(player)
                     .expect("player must have stamina")
-                    .current = 0.0;
+                    .set_current(0.0);
                 press(&mut app, &[key]);
                 tick(&mut app, 1);
                 let controller = app
@@ -413,7 +413,7 @@ mod tests {
                 .get::<Player>(player)
                 .is_some_and(|p| p.grounded)
             {
-                assert_eq!(stamina(&app, player), 80.0 + 25.0 * STEP.as_secs_f32());
+                assert_eq!(stamina(&app, player), 80.0 + 25.0 * STEP.as_secs_f64());
                 return;
             }
             assert_eq!(stamina(&app, player), 80.0);
@@ -456,7 +456,7 @@ mod tests {
         app.world_mut()
             .get_mut::<Stamina>(player)
             .expect("Player must supply its Stamina component")
-            .current = 0.25;
+            .set_current(0.25);
         tick(&mut app, 2);
         assert_eq!(stamina(&app, player), 0.0);
 
@@ -478,7 +478,7 @@ mod tests {
         app.insert_resource(TimeUpdateStrategy::ManualDuration(STEP));
         press(&mut app, &[KeyCode::ShiftLeft]);
         tick(&mut app, 1);
-        assert_eq!(stamina(&app, player), 3.125 - 14.0 * STEP.as_secs_f32());
+        assert_eq!(stamina(&app, player), 3.125 - 14.0 * STEP.as_secs_f64());
         assert!(
             app.world()
                 .get::<Player>(player)
@@ -868,7 +868,7 @@ mod tests {
             .world()
             .get::<Health>(player)
             .expect("Player must supply its Health component");
-        assert_eq!(health.current(), health.maximum() - 20);
+        assert_eq!(health.current(), health.maximum() - 20.0);
     }
 
     #[test]

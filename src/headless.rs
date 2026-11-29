@@ -384,7 +384,7 @@ fn sleeping_six_days_replaces_killed_and_wounded_encounters_in_only_the_due_area
     world
         .get_mut::<Health>(wounded)
         .expect("worm health")
-        .set_current(1);
+        .set_current(1.0);
     world
         .get_mut::<Transform>(wounded)
         .expect("worm pose")
@@ -393,7 +393,7 @@ fn sleeping_six_days_replaces_killed_and_wounded_encounters_in_only_the_due_area
     world
         .get_mut::<Health>(relay)
         .expect("roach health")
-        .set_current(1);
+        .set_current(1.0);
     let player = world.player_entity();
     world.write_message(Hit {
         source: player,
@@ -420,7 +420,7 @@ fn sleeping_six_days_replaces_killed_and_wounded_encounters_in_only_the_due_area
                     .get::<Health>(wounded)
                     .expect("wounded worm")
                     .current(),
-                1
+                1.0
             );
         }
     }
@@ -452,7 +452,7 @@ fn sleeping_six_days_replaces_killed_and_wounded_encounters_in_only_the_due_area
     assert_eq!(encounter(world, relay_id), relay);
     assert_eq!(
         world.get::<Health>(relay).expect("roach health").current(),
-        1
+        1.0
     );
     world.write_message(Hit {
         source: player,
@@ -593,7 +593,7 @@ fn prepare_saved_state(app: &mut App) {
         world
             .get_mut::<Health>(entity)
             .expect("encounter has health")
-            .set_current(0);
+            .set_current(0.0);
         world
             .get_mut::<CorpseLoot>(entity)
             .expect("encounter has loot")
@@ -669,7 +669,7 @@ fn assert_restored_state(world: &mut World, old_player: Entity) {
             world.actor_data::<Health>().current(),
             world.actor_data::<Health>().maximum()
         ),
-        (108, 108)
+        (108.0, 108.0)
     );
     assert_eq!(
         world.actor_data::<Inventory>().count(ItemKind::RoachMeat),
@@ -704,7 +704,7 @@ fn assert_restored_state(world: &mut World, old_player: Entity) {
                 .get::<Health>(entity)
                 .expect("encounter has health")
                 .current(),
-            0
+            0.0
         );
         assert!(world.get::<Dead>(entity).is_some());
         assert!(world.get::<Collider>(entity).is_none());
@@ -723,7 +723,7 @@ fn assert_restored_state(world: &mut World, old_player: Entity) {
         .collect();
     assert_eq!(guards.len(), 2);
     for (_, post, pose, health) in &guards {
-        assert_eq!(*health, 140);
+        assert_eq!(*health, 140.0);
         assert!(pose.translation.xz().distance(post.home().xz()) < 0.05);
         assert!(
             pose.translation

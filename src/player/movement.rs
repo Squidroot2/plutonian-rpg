@@ -7,6 +7,7 @@ use crate::{
     dialogue::Dialogue,
     equipment::{Equipment, EquipmentSlot},
     inventory::Inventory,
+    pool::Pool,
     ui::menu_ui::PlayerMenu,
     weapon::{WeaponAttack, WeaponStance},
     world::WorldLayout,
@@ -128,9 +129,8 @@ impl Pace {
 
 #[derive(Component)]
 pub(crate) struct Stamina {
-    pub(super) current: f32,
-    maximum: f32,
-    recovery_per_second: f32,
+    pool: Pool,
+    recovery_per_second: f64,
 }
 
 impl Default for Stamina {
@@ -141,35 +141,43 @@ impl Default for Stamina {
 }
 
 impl Stamina {
-    pub(crate) fn new(maximum: f32, recovery_per_second: f32) -> Self {
+    pub(crate) fn new(maximum: f64, recovery_per_second: f64) -> Self {
         Self {
-            current: maximum,
-            maximum,
+            pool: Pool::new(maximum),
             recovery_per_second,
         }
     }
 
-    pub(crate) fn tuning(&self) -> (f32, f32) {
-        (self.maximum, self.recovery_per_second)
+    pub(crate) fn tuning(&self) -> (f64, f64) {
+        (self.pool.maximum(), self.recovery_per_second)
     }
 
-    pub(crate) fn set_tuning(&mut self, maximum: f32, recovery_per_second: f32) {
-        self.maximum = maximum;
+    pub(crate) fn set_tuning(&mut self, maximum: f64, recovery_per_second: f64) {
+        self.pool.set_maximum(maximum);
         self.recovery_per_second = recovery_per_second;
-        self.current = self.current.min(maximum);
     }
 
-    pub(crate) fn fraction(&self) -> f32 {
-        self.current / self.maximum
+    #[cfg(test)]
+    pub(crate) fn current(&self) -> f64 {
+        self.pool.current()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_current(&mut self, value: f64) {
+        self.pool.set_current(value);
+    }
+
+    pub(crate) fn fraction(&self) -> f64 {
+        self.pool.fraction()
     }
 
     fn can_spend(&self, cost: f32) -> bool {
-        self.current >= cost
+        self.pool.current() >= f64::from(cost)
     }
 
     pub(crate) fn try_spend(&mut self, cost: f32) -> bool {
         if self.can_spend(cost) {
-            self.current -= cost;
+            self.pool.spend(f64::from(cost));
             true
         } else {
             false
@@ -177,17 +185,17 @@ impl Stamina {
     }
 
     pub(super) fn is_empty(&self) -> bool {
-        self.current == 0.0
+        self.pool.is_empty()
     }
 
     pub(super) fn drain_sprint(&mut self, delta: f32) {
-        self.current = (self.current - SPRINT_STAMINA_PER_SECOND * delta).max(0.0);
+        self.pool
+            .spend(f64::from(SPRINT_STAMINA_PER_SECOND) * f64::from(delta));
     }
 
     pub(crate) fn recover(&mut self, delta: f32) {
-        if self.current < self.maximum {
-            self.current = (self.current + self.recovery_per_second * delta).min(self.maximum);
-        }
+        self.pool
+            .recover(f64::from(delta) * self.recovery_per_second);
     }
 }
 

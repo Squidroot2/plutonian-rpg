@@ -524,7 +524,7 @@ pub(super) fn settle_villagers(
                 saved.restore(&mut pose, &mut health, &mut flee, &mut entity);
             }
             let home = residence.pose(pose, &spatial, player);
-            if health.current() > 0 {
+            if health.current() > 0.0 {
                 if flee.can_talk() {
                     pose = home;
                 }

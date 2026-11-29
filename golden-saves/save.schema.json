@@ -322,10 +322,8 @@
       "type": "object",
       "properties": {
         "health": {
-          "type": "integer",
-          "format": "uint16",
-          "maximum": 65535,
-          "minimum": 0
+          "type": "number",
+          "format": "double"
         },
         "position": {
           "type": "array",

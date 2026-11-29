@@ -807,7 +807,7 @@ mod tests {
         let player = world.spawn((player, Transform::default())).id();
         let target = world
             .spawn((
-                Health::new(60),
+                Health::new(60.0),
                 RigidBody::Static,
                 Collider::cuboid(0.7, 1.5, 0.3),
                 Transform::from_xyz(0.0, 0.0, 1.1),
@@ -852,7 +852,7 @@ mod tests {
         for _ in 0..30 {
             app.update();
         }
-        assert_eq!(health(&app), 53);
+        assert_eq!(health(&app), 53.0);
 
         assert_eq!(
             equipment.equip_in(
@@ -882,12 +882,12 @@ mod tests {
         for _ in 0..11 {
             app.update();
         }
-        assert_eq!(health(&app), 39);
+        assert_eq!(health(&app), 39.0);
         click(&mut app, &[Left, Right]);
         for _ in 0..30 {
             app.update();
         }
-        assert_eq!(health(&app), 39);
+        assert_eq!(health(&app), 39.0);
         assert!(!player_attack(&app, player).active());
         assert_eq!(
             app.world().get::<WeaponStance>(player),
@@ -914,11 +914,11 @@ mod tests {
         for _ in 0..7 {
             app.update();
         }
-        assert_eq!(health(&app), 32);
+        assert_eq!(health(&app), 32.0);
         for _ in 0..14 {
             app.update();
         }
-        assert_eq!(health(&app), 25);
+        assert_eq!(health(&app), 25.0);
         let attack = player_attack(&app, player);
         assert!(attack.current(Hand::Main).is_none());
         assert!(attack.current(Hand::Off).is_some());
@@ -933,7 +933,7 @@ mod tests {
         for _ in 0..30 {
             app.update();
         }
-        assert_eq!(health(&app), 25);
+        assert_eq!(health(&app), 25.0);
     }
 
     #[test]
@@ -961,7 +961,7 @@ mod tests {
         let player = world.spawn((player, Transform::default(), equipment)).id();
         let target = world
             .spawn((
-                Health::new(60),
+                Health::new(60.0),
                 RigidBody::Static,
                 Collider::cuboid(0.3, 1.5, 0.2),
                 Transform::from_xyz(GRIP_SIDE, 0.0, 3.1),
@@ -993,7 +993,7 @@ mod tests {
                 .get::<Health>(target)
                 .expect("target health")
                 .current(),
-            33
+            33.0
         );
     }
 
@@ -1025,7 +1025,7 @@ mod tests {
         ));
         let target = world
             .spawn((
-                Health::new(60),
+                Health::new(60.0),
                 Defense(3),
                 RigidBody::Static,
                 Collider::cuboid(0.7, 1.5, 0.3),
@@ -1064,7 +1064,7 @@ mod tests {
                 .get::<Health>(target)
                 .expect("target has health")
                 .current(),
-            38
+            38.0
         );
     }
 

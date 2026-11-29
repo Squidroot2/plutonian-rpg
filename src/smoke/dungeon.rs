@@ -115,7 +115,7 @@ impl GuardSmoke<'_, '_> {
         assert_eq!(self.guards.iter().count(), 2);
         assert!(!self.security.hostile);
         for (entity, post, at, health) in &self.guards {
-            assert_eq!(health.current(), SHIPPED_GUARD_HEALTH);
+            assert_eq!(health.current(), f64::from(SHIPPED_GUARD_HEALTH));
             assert!(at.translation.xz().distance(post.home().xz()) < 0.05);
             assert!(
                 at.translation
@@ -214,7 +214,7 @@ pub(super) enum WorldCheck {
     ApproachHatch,
     Enter,
     LureWorm,
-    DodgeWorm(u16),
+    DodgeWorm(f64),
     Junction,
     ApproachRoach,
     TakeRoachMeat,
@@ -1587,7 +1587,7 @@ fn enter_archive(frame: WorldFrame) {
         assert!(position.z < ORIGIN.z + GATE_LOCAL.z);
         let (hushcap, root, health, _, dead, _) = relay_encounter(&hushcaps, RELAY_ARCHIVE_HUSHCAP);
         assert_eq!(root.translation, ARCHIVE_HUSHCAP_HOME);
-        assert_eq!(health.current(), super::SHIPPED_HUSHCAP_HEALTH);
+        assert_eq!(health.current(), f64::from(super::SHIPPED_HUSHCAP_HEALTH));
         assert!(!dead);
         check_archive_cover(
             &spatial, &names, &parents, capsule, entity, hushcap, position,
@@ -2136,7 +2136,7 @@ fn check_bed_rollback(frame: WorldFrame) {
             );
             assert_eq!(
                 (player_health.current(), player_health.maximum()),
-                (108, 108)
+                (108.0, 108.0)
             );
             assert_eq!(inventory.count(ItemKind::RoachMeat), 1);
             assert_eq!(inventory.count(ItemKind::Mycelium), 1);
@@ -2151,7 +2151,7 @@ fn check_bed_rollback(frame: WorldFrame) {
             assert!(relay_encounter(&roaches, RELAY_ROACH).2);
             let (_, _, health, loot, dead, solid) =
                 relay_encounter(&hushcaps, RELAY_ARCHIVE_HUSHCAP);
-            assert_eq!(health.current(), 0);
+            assert_eq!(health.current(), 0.0);
             assert!(dead && !solid && loot.stack.is_none());
             assert_eq!(
                 passage_hit(&spatial, capsule, entity),
@@ -2215,7 +2215,7 @@ fn check_guard_retaliation(frame: WorldFrame) {
                 );
                 capture(&mut commands, "outpost-guards");
             }
-            if player_health.current() == 0 {
+            if player_health.current() == 0.0 {
                 assert!((2..=3).contains(&(hits + landed)));
                 *phase = WorldCheck::SavedRespawn(entity);
             } else {

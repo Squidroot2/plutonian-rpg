@@ -911,7 +911,7 @@ mod tests {
             .id()
     }
 
-    fn spawn_target(app: &mut App, position: Vec3, health: u16) -> Entity {
+    fn spawn_target(app: &mut App, position: Vec3, health: f64) -> Entity {
         app.world_mut()
             .spawn((
                 Transform::from_translation(position),
@@ -1065,7 +1065,7 @@ mod tests {
             .is_loaded(slot)
     }
 
-    fn health_of(app: &App, entity: Entity) -> u16 {
+    fn health_of(app: &App, entity: Entity) -> f64 {
         app.world()
             .get::<crate::combat::Health>(entity)
             .expect("target health")
@@ -1095,7 +1095,7 @@ mod tests {
         app.world_mut()
             .resource_mut::<NextState<GameState>>()
             .set(GameState::Playing);
-        let target = spawn_target(&mut app, Vec3::new(0.0, 1.41, 10.0), 50);
+        let target = spawn_target(&mut app, Vec3::new(0.0, 1.41, 10.0), 50.0);
         let player = spawn_shooter(
             &mut app,
             AttributeRanks::default(),
@@ -1126,7 +1126,7 @@ mod tests {
         assert_eq!(shots(&mut app), 0, "the slug despawns on impact");
         assert_eq!(
             health_of(&app, target),
-            20,
+            20.0,
             "default Marksmanship deals catalog damage"
         );
     }
@@ -1137,7 +1137,7 @@ mod tests {
         app.world_mut()
             .resource_mut::<NextState<GameState>>()
             .set(GameState::Playing);
-        let target = spawn_target(&mut app, Vec3::new(0.0, 1.41, 10.0), 100);
+        let target = spawn_target(&mut app, Vec3::new(0.0, 1.41, 10.0), 100.0);
         let ranks = AttributeRanks::default().with_rank(AttributeId::Marksmanship, 45);
         spawn_shooter(&mut app, ranks, ItemKind::MethaneMusket, 1);
         for _ in 0..3 {
@@ -1154,7 +1154,7 @@ mod tests {
         }
         assert_eq!(
             health_of(&app, target),
-            58,
+            58.0,
             "rank 45 reaches the 140% multiplier: 30 damage becomes 42"
         );
     }
@@ -1608,7 +1608,7 @@ mod tests {
         app.world_mut()
             .resource_mut::<NextState<GameState>>()
             .set(GameState::Playing);
-        let target = spawn_target(&mut app, Vec3::new(0.0, 1.41, 2.0), 50);
+        let target = spawn_target(&mut app, Vec3::new(0.0, 1.41, 2.0), 50.0);
         let player = spawn_shooter(
             &mut app,
             AttributeRanks::default(),
@@ -1632,7 +1632,7 @@ mod tests {
         assert_eq!(shots(&mut app), 0);
         assert_eq!(
             health_of(&app, target),
-            14,
+            14.0,
             "six pellets at 6 damage each sum to the full shot"
         );
         assert!(!is_loaded(&app, player, EquipmentSlot::MainHand));
