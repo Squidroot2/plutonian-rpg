@@ -1,0 +1,85 @@
+#![enable(implicit_some)]
+
+(
+    shots: {
+        "before-cast-front": (
+            mount: Actor,
+            view: Front,
+            pose: (clip: "Idle", frame: 1),
+        ),
+        "cast-front": (
+            mount: Actor,
+            view: Front,
+            pose: (clip: "PowerCast", frame: 12),
+        ),
+        "before-cast-back": (
+            mount: Actor,
+            view: Back,
+            pose: (clip: "Idle", frame: 1),
+        ),
+        "cast-back": (
+            mount: Actor,
+            view: Back,
+            pose: (clip: "PowerCast", frame: 12),
+        ),
+        "cast-walk": (
+            mount: Actor,
+            view: Front,
+            pose: (
+                clip: "Walk",
+                frame: 18,
+                overlay: (clip: "PowerCast", frame: 12),
+            ),
+        ),
+        "before-heal": (
+            mount: Actor,
+            view: Front,
+            pose: (clip: "PowerCast", frame: 18),
+        ),
+        "heal": (
+            mount: Actor,
+            view: Front,
+            pose: (clip: "PowerCast", frame: 18),
+            effects: [(
+                model: "heal_glow",
+                socket: "root",
+                pose: (clip: "HealGlow", frame: 4),
+            )],
+        ),
+        "before-bolt": (
+            mount: Actor,
+            view: Cone,
+            pose: (clip: "Idle", frame: 1),
+        ),
+        "bolt": (
+            mount: Actor,
+            view: Cone,
+            pose: (clip: "PowerCast", frame: 18),
+            effects: [
+                (
+                    model: "crystal_bolt_flash",
+                    socket: "sword_grip_right",
+                    offset: (0.0, 0.0, 0.14),
+                    pose: (clip: "CrystalBoltFlash", frame: 1),
+                ),
+                (
+                    model: "crystal_bolt",
+                    socket: "sword_grip_right",
+                    // One frame of travel at 60 m/s and 24 fps.
+                    offset: (0.0, 0.0, 2.5),
+                ),
+            ],
+        ),
+        "bolt-flash": (
+            mount: Actor,
+            view: Detail,
+            pose: (clip: "PowerCast", frame: 18),
+            effects: [(
+                model: "crystal_bolt_flash",
+                socket: "sword_grip_right",
+                offset: (0.0, 0.0, 0.14),
+                pose: (clip: "CrystalBoltFlash", frame: 1),
+            )],
+        ),
+    },
+)

@@ -17,6 +17,7 @@ import carapace_shield
 import perimeter
 import crossing
 import musket
+import powers
 import scatter_pistol
 import village
 import worm_nest
@@ -107,6 +108,7 @@ def character():
     add_musket_animations(rig)
     add_pistol_animations(rig)
     add_shield_animations(rig)
+    add_power_animations(rig)
     save_export('plutonian')
 
 
@@ -628,6 +630,16 @@ def key_shield_pose(rig, frame, pose):
     out = Quaternion(across, math.radians(cant)) @ out
     rotation = Matrix((across, -out, across.cross(-out))).transposed()
     key_wrist_rotation(rig, 1, forearm, lower_pose, rotation, frame)
+
+
+def add_power_animations(rig):
+    rig.animation_data_create()
+    new_action(rig, powers.CAST_CLIP)
+    for frame in range(powers.CAST_FRAMES + 1):
+        for side, track in [(-1, powers.RIGHT_POSE), (1, powers.LEFT_POSE)]:
+            target, rotation = powers.hand_pose(side, powers.sample_track(track, frame))
+            key_wrist_pose(rig, side, target, rotation, frame)
+    reset_character_pose(rig)
 
 
 TENT_SOLID = 'Starting tent solid '
@@ -2149,6 +2161,27 @@ def build_shield():
     shield_model()
 
 
+def build_power_effects():
+    for name, builder in [
+        (powers.HEAL_GLOW, powers.heal_glow),
+        (powers.BOLT, powers.crystal_bolt),
+        (powers.BOLT_FLASH, powers.crystal_bolt_flash),
+    ]:
+        reset()
+        builder()
+        save_export(name)
+
+
+def build_powers():
+    bpy.context.preferences.filepaths.save_version = 0
+    bpy.context.preferences.filepaths.file_preview_type = 'NONE'
+    bpy.ops.wm.open_mainfile(filepath=str(ROOT / 'art/plutonian.blend'))
+    rig = next(obj for obj in bpy.context.scene.objects if obj.type == 'ARMATURE')
+    add_power_animations(rig)
+    save_export('plutonian')
+    build_power_effects()
+
+
 def build_locomotion():
     bpy.context.preferences.filepaths.save_version = 0
     bpy.context.preferences.filepaths.file_preview_type = 'NONE'
@@ -2257,6 +2290,9 @@ ASSET_REGISTRY = (
                rebuild_builder=build_pistol_shard),
     AssetEntry('--carapace-shield', ('plutonian', carapace_shield.NAME),
                build_shield, export_selector=True, export_all=False),
+    AssetEntry('--powers', ('plutonian', powers.HEAL_GLOW, powers.BOLT, powers.BOLT_FLASH),
+               build_powers, export_selector=True, export_order=27, rebuild_order=17,
+               rebuild_builder=build_power_effects),
     AssetEntry('--locomotion', ('plutonian',), build_locomotion, export_all=False),
     AssetEntry('--pillars', ('collision',), add_pillar_collision, export_all=False),
     AssetEntry('--ground', ('outpost', 'collision'), build_grounded_sources, export_all=False),

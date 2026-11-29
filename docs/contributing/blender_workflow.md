@@ -42,6 +42,8 @@ Runtime exports are checked in under `assets/models/`, so Blender is not needed 
 | `methane_slug`, `methane_muzzle_flash` | Musket projectile and animated ignition/exhaust |
 | `scatter_pistol`, `scatter_shard` | Mirrored one-handed weapon with pickup and `_worn` GLBs, plus its instanced crystal projectile |
 | `carapace_shield` | Hushcap crown offcut with a base-origin pickup and a shared hand/back `_worn` GLB |
+| `heal_glow` | Animated bio-phosphor aura for Heal completion |
+| `crystal_bolt`, `crystal_bolt_flash` | Crystal Bolt projectile and animated hand-release flash |
 
 To re-export **your edited `.blend` sources** without regenerating them:
 
@@ -197,6 +199,33 @@ See the [in-engine shield poses](../design/images/carapace-shield-poses.jpg)
 and the [ground and layered previews](../design/images/art-preview-ground-layered.jpg).
 The [shield preview recipe](previews/carapace-shield.ron) can reproduce these shot types.
 
+## Power casting
+
+Pass `-- --powers` to regenerate the shared cast gesture on the existing character rig
+and the Heal and Crystal Bolt effect sources.
+Use `-- --export --powers` to re-export the edited sources.
+Frame numbers below are zero-based at 24 fps.
+
+| Action on `plutonian` | Frames | Art contract |
+| --- | ---: | --- |
+| `PowerCast` | 0–24 (1.0 s) | Arms rise to channel stance by frame 6, reach mid-cast peak at frame 12, coil at frame 16, extend right hand level along `+Z` with left hand open in counterbalance at release frame 18, follow through at frame 20, and recover to low-ready at frame 24. |
+
+Mask `PowerCast` to both arms and wrists (`arm-1`, `forearm-1`, `sword_grip_right`, `arm1`, `forearm1`, `sword_grip_left`),
+layered over locomotion so walking continues undisturbed while casting.
+
+- **Heal glow**: mount `heal_glow` on `root` at the caster origin (`Transform::IDENTITY`) on completion
+  and play `HealGlow` once (0–18 frames, 0.750 s;
+  aura veil, tilted bands, and rising motes peak at frame 4 and dissipate by frame 18).
+- **Crystal Bolt projectile**: spawn `crystal_bolt` at `sword_grip_right` (`0, 0, 0.14 m` in socket space) on release
+  and orient its `+Z` along the flight direction.
+- **Crystal Bolt flash**: mount `crystal_bolt_flash` on `sword_grip_right` at `(0, 0, 0.14 m)` on release
+  and play `CrystalBoltFlash` once (0–8 frames, 0.333 s;
+  the core flash peaks at frame 1 and vanishes by frame 4,
+  while the crystal sparks clear by frame 8).
+
+See the [power casting comparisons](../design/images/power-casting-preview.jpg).
+The [powers preview recipe](previews/powers.ron) recreates these views.
+
 Use `-- --export --plutonian-death` to rebuild the collapse action on the existing shared character rig.
 This mode rewrites `art/plutonian.blend` and exports only `assets/models/plutonian.glb`.
 
@@ -281,6 +310,8 @@ write a small RON recipe such as:
 - Use the exported registry stem without `.glb`,
   an asset path such as `models/shortsword_worn.glb` or `assets/models/shortsword_worn.glb`,
   or a local GLB path relative to the working directory or absolute.
+- `Actor` omits `model` and stages only the character rig,
+  mounting `effects` directly on actor sockets such as `root` or `sword_grip_right`.
 - `Socket("…")` looks up the named node on `plutonian.glb`.
   Use the rig's hand, body, helmet, or holster socket that matches the worn export.
 - `Rack` uses the existing first rack slot.
@@ -291,17 +322,17 @@ write a small RON recipe such as:
   or use `pose: Some((clip: "SwordMainSlash", frame: 5))` to sample a named clip at a zero-based 24 fps frame.
   As in the musket recipe,
   `#![enable(implicit_some)]` lets you omit the `Some(…)` wrapper.
-- To sample a weapon pose over a gait, add an `overlay` inside the actor pose:
+- To sample a weapon or cast pose over a gait, add an `overlay` inside the actor pose:
   `pose: Some((clip: "Walk", frame: 18, overlay: Some((clip: "ShieldBlockIdle", frame: 12))))`.
   Both frame numbers are sampled independently.
-  Shield clips use the off-hand mask, and the named musket and per-hand pistol overlays use their gameplay masks.
+  Shield clips use the off-hand mask, `PowerCast` uses the two-arm cast mask, and the named musket and per-hand pistol overlays use their gameplay masks.
   A clip without an unambiguous overlay mask, such as `PistolIdle`, still works as a single pose.
-- The default view is `Hand` for a socket, `Rack` for the rack, and `Ground` for a grounded pickup.
+- The default view is `Front` for `Actor`, `Hand` for a socket, `Rack` for the rack, and `Ground` for a grounded pickup.
   Override it with `view: Some(Front)`, `Shoulder`, `Back`, `Wide`, `Detail`, `Muzzle`, `Hip`, or `Cone`.
 - `hide_model: true` captures the same view without the gear for before/after comparisons.
 - For socket shots,
   `extra_sockets` mounts more copies of the worn model on the same rig.
-- Optional `effects` mount other GLBs on named nodes of the selected export,
+- Optional `effects` mount other GLBs on named nodes of the selected export (or on actor sockets for `Actor`),
   with a socket-local offset in Bevy coordinates and an optional sampled clip.
   Supply `direction` to turn an effect's local `+Z` in socket space,
   or `scale` to adjust its uniform size.

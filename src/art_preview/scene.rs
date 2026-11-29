@@ -34,12 +34,22 @@ impl LoadQueue {
             Scene::load(server, OUTPOST_MODEL, None),
             Placement::Fixed(Transform::IDENTITY),
         )];
-        let gear = (!shot.hide_model)
-            .then(|| Scene::gear(server, model, shot.effects))
-            .transpose()?;
+        let gear = |effects| {
+            (!shot.hide_model)
+                .then(|| Scene::gear(server, model, effects))
+                .transpose()
+        };
         match shot.mount {
+            Mount::Actor => {
+                let mut actor = Scene::load(server, CHARACTER_MODEL, shot.pose);
+                actor.attach_effects(server, shot.effects)?;
+                roots.push((
+                    actor,
+                    Placement::Fixed(Transform::from_translation(ACTOR_ORIGIN)),
+                ));
+            }
             Mount::Rack => {
-                if let Some(gear) = gear {
+                if let Some(gear) = gear(shot.effects)? {
                     let mount =
                         Transform::from_translation(RACK_POSITION) * rack_display_transform(0);
                     roots.push((gear, Placement::Fixed(mount)));
@@ -47,7 +57,7 @@ impl LoadQueue {
             }
             Mount::Socket(socket) => {
                 let mut actor = Scene::load(server, CHARACTER_MODEL, shot.pose);
-                if let Some(gear) = gear {
+                if let Some(gear) = gear(shot.effects)? {
                     actor
                         .mounts
                         .extend(shot.extra_sockets.into_iter().map(|socket| Attachment {
@@ -75,7 +85,7 @@ impl LoadQueue {
                     Scene::load(server, OUTPOST_COLLISION_MODEL, None),
                     Placement::Floor,
                 ));
-                if let Some(gear) = gear {
+                if let Some(gear) = gear(shot.effects)? {
                     let anchor = ground_anchor.expect("a Ground shot has a placement anchor");
                     roots.push((gear, Placement::Under(anchor)));
                 }
@@ -113,8 +123,13 @@ impl Scene {
 
     fn gear(server: &AssetServer, model: &str, effects: Vec<Effect>) -> Result<Self, String> {
         let mut gear = Self::load(server, model_path(model)?, None);
+        gear.attach_effects(server, effects)?;
+        Ok(gear)
+    }
+
+    fn attach_effects(&mut self, server: &AssetServer, effects: Vec<Effect>) -> Result<(), String> {
         for effect in effects {
-            gear.mounts.push(Attachment {
+            self.mounts.push(Attachment {
                 transform: effect.transform()?,
                 socket: effect.socket,
                 scene: Self::load(
@@ -124,7 +139,7 @@ impl Scene {
                 ),
             });
         }
-        Ok(gear)
+        Ok(())
     }
 
     fn ready(&self, server: &AssetServer) -> Result<bool, String> {
@@ -315,19 +330,52 @@ mod tests {
 
     #[test]
     fn shield_layer_replaces_only_the_off_arm_at_its_own_frame() {
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/docs/contributing/previews/carapace-shield.ron"
+        assert_layered_shot(
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/docs/contributing/previews/carapace-shield.ron"
+            ),
+            "block-walk",
+            &["arm1", "forearm1", "sword_grip_left"],
+            &["leg-1", "leg1", "arm-1", "spine"],
         );
-        let (_, shot, _) =
-            recipe::select([path, "block-walk"].map(Into::into)).expect("checked-in layered shot");
+    }
+
+    #[test]
+    fn power_cast_layer_replaces_both_arms_over_walk() {
+        assert_layered_shot(
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/docs/contributing/previews/powers.ron"
+            ),
+            "cast-walk",
+            &[
+                "arm-1",
+                "forearm-1",
+                "sword_grip_right",
+                "arm1",
+                "forearm1",
+                "sword_grip_left",
+            ],
+            &["leg-1", "leg1", "spine"],
+        );
+    }
+
+    fn assert_layered_shot(
+        recipe_path: &str,
+        shot_name: &str,
+        overlay_bones: &[&str],
+        base_bones: &[&str],
+    ) {
+        let (_, shot, _) = recipe::select([recipe_path, shot_name].map(Into::into))
+            .expect("checked-in layered shot");
         let layered_pose = shot.pose.expect("layered actor pose");
         let base_pose = Pose {
             clip: layered_pose.clip.clone(),
             frame: layered_pose.frame,
             overlay: None,
         };
-        let overlay_sample = layered_pose.overlay.as_ref().expect("shield overlay");
+        let overlay_sample = layered_pose.overlay.as_ref().expect("overlay clip sample");
         let overlay_pose = Pose {
             clip: overlay_sample.clip.clone(),
             frame: overlay_sample.frame,
@@ -384,12 +432,12 @@ mod tests {
                     .to_matrix()
             })
         };
-        for name in ["arm1", "forearm1", "sword_grip_left"] {
+        for &name in overlay_bones {
             let [base, overlay, layered] = transforms(name);
-            assert!(layered.abs_diff_eq(overlay, 1e-5), "{name} follows guard");
+            assert!(layered.abs_diff_eq(overlay, 1e-5), "{name} follows overlay");
             assert!(!layered.abs_diff_eq(base, 1e-5), "{name} discards gait");
         }
-        for name in ["leg-1", "leg1", "arm-1", "spine"] {
+        for &name in base_bones {
             let [base, _, layered] = transforms(name);
             assert!(layered.abs_diff_eq(base, 1e-5), "{name} follows gait");
         }

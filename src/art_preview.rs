@@ -40,6 +40,7 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
     }
     let (model, shot, output) = recipe::select(args)?;
     let view = shot.view.unwrap_or(match shot.mount {
+        Mount::Actor => View::Front,
         Mount::Rack => View::Rack,
         Mount::Socket(_) => View::Hand,
         Mount::Ground => View::Ground,
@@ -55,6 +56,13 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
         Window {
             title: "The Plutonian — Art preview".into(),
             resolution: (1280, 736).into(),
+            resizable: false,
+            resize_constraints: WindowResizeConstraints {
+                min_width: 1280.0,
+                min_height: 736.0,
+                max_width: 1280.0,
+                max_height: 736.0,
+            },
             ..default()
         },
         RenderPlugin {

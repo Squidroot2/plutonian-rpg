@@ -14,6 +14,7 @@ pub(super) const ACTOR_ORIGIN: Vec3 = Vec3::new(0.5, -0.15, -4.8);
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Recipe {
+    #[serde(default)]
     model: String,
     pickup_model: Option<String>,
     shots: BTreeMap<String, Shot>,
@@ -35,6 +36,7 @@ pub(super) struct Shot {
 
 #[derive(Deserialize)]
 pub(super) enum Mount {
+    Actor,
     Socket(String),
     Rack,
     Ground,
@@ -230,10 +232,24 @@ fn recipe_model(model: String, pickup: Option<String>, shot: &Shot) -> Result<St
         return Err("The Ground view requires a Ground mount".into());
     }
     let mount_name = match shot.mount {
-        Mount::Socket(_) => return Ok(model),
+        Mount::Actor => {
+            if !shot.extra_sockets.is_empty() {
+                return Err("An Actor shot has no gear extra_sockets".into());
+            }
+            return Ok(String::new());
+        }
+        Mount::Socket(_) => {
+            if model.is_empty() {
+                return Err("A Socket shot requires a model".into());
+            }
+            return Ok(model);
+        }
         Mount::Rack => "Rack",
         Mount::Ground => "Ground",
     };
+    if matches!(shot.mount, Mount::Rack) && model.is_empty() {
+        return Err("A Rack shot requires a model".into());
+    }
     if shot.pose.is_some() {
         return Err(format!("A {mount_name} shot has no actor to pose"));
     }
@@ -318,5 +334,27 @@ mod tests {
         assert!(matches!(shot.mount, Mount::Ground));
         assert!(shot.pose.is_none());
         assert_eq!(model, "carapace_shield");
+    }
+
+    #[test]
+    fn powers_recipe_selects_heal_and_bolt_actor_effects() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/docs/contributing/previews/powers.ron"
+        );
+        let (model, heal, _) = select([path, "heal"].map(Into::into)).expect("heal shot");
+        assert!(model.is_empty());
+        assert!(matches!(heal.mount, Mount::Actor));
+        assert_eq!(heal.effects.len(), 1);
+        assert_eq!(heal.effects[0].socket, "root");
+
+        let (_, bolt, _) = select([path, "bolt"].map(Into::into)).expect("bolt shot");
+        assert!(matches!(bolt.mount, Mount::Actor));
+        assert_eq!(bolt.effects.len(), 2);
+        assert!(
+            bolt.effects
+                .iter()
+                .all(|effect| effect.socket == "sword_grip_right")
+        );
     }
 }
