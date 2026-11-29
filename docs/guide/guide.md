@@ -185,6 +185,29 @@ so a pistol pairs with a second pistol or a melee weapon.
 A loaded pistol stays loaded like the musket,
 so you can fire one, stow it, and draw a second loaded pistol.
 
+## Shields and blocking
+
+A carapace shield rests in the Barracks beside the guards' gear.
+It equips to your off hand and pairs with one-handed weapons such as a shortsword or scatter pistol;
+two-handed weapons and off-hand weapons cannot be used alongside it.
+The shield's 8 defense applies only while it is fully raised,
+never while holstered, lowered, or still raising.
+
+With your gear drawn, hold the off-hand attack control to raise the shield and keep blocking.
+While raising or blocking, you move at a slow blocking pace
+and cannot sprint, jump, dodge, or attack;
+release the block to lower the shield and swing or dodge.
+A raised shield blocks melee and projectile hits arriving from your front half,
+while hits from behind strike against your unblocked armor defense.
+
+Each blocked hit drains stamina based on the incoming damage before defense,
+and stamina does not recover while you hold the block up.
+If a blocked hit costs more stamina than you have left, your guard breaks:
+your stamina empties, the shield drops, the blow lands against your unblocked defense,
+and you are staggered briefly before you can block, attack, or dodge again.
+Strength lowers the stamina cost of each blocked hit,
+and Endurance grows your stamina pool and recovery rate so you can hold the line longer.
+
 ## Enemies and recovery
 
 Ice worms roam beside the trail,

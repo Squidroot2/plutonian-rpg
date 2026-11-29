@@ -278,7 +278,7 @@ fn attack(
         return;
     }
 
-    let blocking = block.as_deref().is_some_and(|b| b.is_raising_or_blocking());
+    let blocking = block.as_deref().is_some_and(|b| b.prevents_action());
     let can_start = controller.grounded
         && !menu_open
         && !dodge.active()

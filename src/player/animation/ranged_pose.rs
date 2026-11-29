@@ -140,7 +140,8 @@ impl RangedPose {
             && let Some(stance) = block
         {
             return match stance {
-                crate::blocking::BlockStance::NotRaised => None,
+                crate::blocking::BlockStance::NotRaised
+                | crate::blocking::BlockStance::Staggered { .. } => None,
                 crate::blocking::BlockStance::Raising { elapsed } => Some(Self {
                     node: library.nodes[SHIELD_RAISE_CLIP],
                     elapsed: Some(elapsed),

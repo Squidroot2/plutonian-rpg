@@ -17,6 +17,8 @@ use bevy::prelude::*;
 pub(crate) const SHIELD_RAISE_SECONDS: f32 = 0.25;
 /// Base duration in seconds to lower a shield from blocking back to rest.
 pub(crate) const SHIELD_LOWER_SECONDS: f32 = 0.2;
+/// Duration in seconds of the stagger forced by a guard break.
+pub(crate) const GUARD_BREAK_STAGGER_SECONDS: f32 = 0.8;
 /// Maximum horizontal movement speed in meters per second while raising or blocking.
 /// Set to 56% of `WALK_SPEED` (2.5 m/s).
 pub(crate) const BLOCK_SPEED_MPS: f32 = 1.4;
@@ -34,6 +36,9 @@ pub(crate) enum BlockStance {
     Lowering {
         elapsed: f32,
     },
+    Staggered {
+        remaining: f32,
+    },
 }
 
 impl BlockStance {
@@ -43,9 +48,26 @@ impl BlockStance {
     }
 
     /// Whether the actor is raising or holding the shield up, which restricts
-    /// movement speed and other combat actions.
+    /// movement speed and pauses stamina recovery.
     pub(crate) fn is_raising_or_blocking(self) -> bool {
         matches!(self, Self::Raising { .. } | Self::Blocking)
+    }
+
+    /// Whether the actor is staggered from a guard break.
+    pub(crate) fn is_staggered(self) -> bool {
+        matches!(self, Self::Staggered { .. })
+    }
+
+    /// Whether the stance currently refuses attacks and dodges.
+    pub(crate) fn prevents_action(self) -> bool {
+        self.is_raising_or_blocking() || self.is_staggered()
+    }
+
+    /// Force the stance down into guard-break stagger.
+    pub(crate) fn guard_break(&mut self) {
+        *self = Self::Staggered {
+            remaining: GUARD_BREAK_STAGGER_SECONDS,
+        };
     }
 
     /// Immediately drop the stance (e.g. when holstering or leaving play).
@@ -53,8 +75,24 @@ impl BlockStance {
         *self = Self::NotRaised;
     }
 
-    /// Advance the blocking state machine by `scaled_delta` seconds.
-    pub(crate) fn step(&mut self, wants_block: bool, can_maintain: bool, scaled_delta: f32) {
+    /// Advance the blocking state machine by `scaled_delta` (weapon-speed
+    /// scaled for raising/lowering) and `raw_delta` (unscaled for stagger).
+    pub(crate) fn step(
+        &mut self,
+        wants_block: bool,
+        can_maintain: bool,
+        scaled_delta: f32,
+        raw_delta: f32,
+    ) {
+        if let Self::Staggered { remaining } = *self {
+            let next = remaining - raw_delta;
+            *self = if next <= 0.0 {
+                Self::NotRaised
+            } else {
+                Self::Staggered { remaining: next }
+            };
+            return;
+        }
         if !can_maintain {
             *self = Self::NotRaised;
             return;
@@ -78,11 +116,11 @@ impl BlockStance {
                         Self::Raising { elapsed: next }
                     };
                 }
-                Self::Blocking => {}
+                Self::Blocking | Self::Staggered { .. } => {}
             }
         } else {
             match *self {
-                Self::NotRaised => {}
+                Self::NotRaised | Self::Staggered { .. } => {}
                 Self::Raising { .. } | Self::Blocking => {
                     *self = if scaled_delta >= SHIELD_LOWER_SECONDS {
                         Self::NotRaised
@@ -160,7 +198,7 @@ fn player_blocking(
             && bindings.pressed_any(Control::OffHandAttack, &keys, &buttons);
         let speed = ranks.map_or(1.0, AttributeRanks::weapon_speed);
         let mut next = *block;
-        next.step(wants_block, can_maintain, delta * speed);
+        next.step(wants_block, can_maintain, delta * speed, delta);
         block.set_if_neq(next);
     }
 }
@@ -300,27 +338,27 @@ mod tests {
     #[test]
     fn stance_transitions_scale_with_agility_and_holster_cancels() {
         let mut stance = BlockStance::NotRaised;
-        stance.step(true, true, 0.10);
+        stance.step(true, true, 0.10, 0.10);
         assert!(matches!(stance, BlockStance::Raising { .. }));
         assert!(!stance.is_blocking());
         assert!(stance.is_raising_or_blocking());
 
-        stance.step(true, true, 0.16);
+        stance.step(true, true, 0.16, 0.16);
         assert_eq!(stance, BlockStance::Blocking);
         assert!(stance.is_blocking());
 
-        stance.step(false, true, 0.10);
+        stance.step(false, true, 0.10, 0.10);
         assert!(matches!(stance, BlockStance::Lowering { .. }));
         assert!(!stance.is_blocking());
         assert!(!stance.is_raising_or_blocking());
 
-        stance.step(false, true, 0.11);
+        stance.step(false, true, 0.11, 0.11);
         assert_eq!(stance, BlockStance::NotRaised);
 
         // Holstering or losing the shield cancels immediately.
-        stance.step(true, true, SHIELD_RAISE_SECONDS);
+        stance.step(true, true, SHIELD_RAISE_SECONDS, SHIELD_RAISE_SECONDS);
         assert_eq!(stance, BlockStance::Blocking);
-        stance.step(true, false, 0.01);
+        stance.step(true, false, 0.01, 0.01);
         assert_eq!(stance, BlockStance::NotRaised);
     }
 
@@ -473,5 +511,249 @@ mod tests {
             (moved - expected).abs() < 0.02,
             "expected ~{expected} m at blocking speed, got {moved} m"
         );
+    }
+
+    fn raise_shield(app: &mut App) {
+        hold_off_hand(app, true);
+        for _ in 0..20 {
+            app.update();
+        }
+        assert_eq!(
+            *app.world().actor_data::<BlockStance>(),
+            BlockStance::Blocking
+        );
+    }
+
+    fn spawn_attacker(app: &mut App, position: Vec3) -> Entity {
+        app.world_mut()
+            .spawn((
+                Transform::from_translation(position),
+                crate::combat::Health::new(50.0),
+            ))
+            .id()
+    }
+
+    #[test]
+    fn block_cost_math_and_strength_endpoints() {
+        use crate::attributes::BlockCostMultiplier;
+
+        let base = BlockCostMultiplier::for_rank(5);
+        assert!((base.cost(24) - 12.0).abs() < 1e-9);
+
+        let maxed = BlockCostMultiplier::for_rank(100);
+        let expected_maxed = 24.0 * 0.5 * (100.0 / 195.0);
+        assert!((maxed.cost(24) - expected_maxed).abs() < 1e-9);
+
+        // Armor + shield defense (10 total) reduces HP damage to 14, but stamina
+        // cost is still measured on the incoming 24 damage before defense (12.0).
+        let (mut app, player) = blocking_test_app();
+        equip_gear(&mut app, None, Some(ItemKind::CarapaceShield), true);
+        app.update();
+        raise_shield(&mut app);
+
+        let attacker = spawn_attacker(&mut app, Vec3::new(0.0, 0.905, 2.0));
+        app.world_mut()
+            .get_mut::<Transform>(player)
+            .expect("player transform")
+            .rotation = Quat::IDENTITY;
+        let hp_before = app.world().actor_data::<crate::combat::Health>().current();
+        let stam_before = app.world().actor_data::<Stamina>().current();
+
+        app.world_mut().write_message(crate::combat::Hit {
+            source: attacker,
+            target: player,
+            damage: 24,
+            contact: None,
+        });
+        app.update();
+
+        let hp_after = app.world().actor_data::<crate::combat::Health>().current();
+        let stam_after = app.world().actor_data::<Stamina>().current();
+        assert!((hp_before - hp_after - 14.0).abs() < 1e-6);
+        assert!((stam_before - stam_after - 12.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn frontal_arc_blocks_front_hits_and_ignores_rear_hits() {
+        let (mut app, player) = blocking_test_app();
+        equip_gear(&mut app, None, Some(ItemKind::CarapaceShield), true);
+        app.update();
+        raise_shield(&mut app);
+
+        let rear_attacker = spawn_attacker(&mut app, Vec3::new(0.0, 0.905, -2.0));
+        app.world_mut()
+            .get_mut::<Transform>(player)
+            .expect("player transform")
+            .rotation = Quat::IDENTITY;
+
+        // Rear hit: unblocked defense (2), no stamina spent.
+        let hp_before = app.world().actor_data::<crate::combat::Health>().current();
+        let stam_before = app.world().actor_data::<Stamina>().current();
+        app.world_mut().write_message(crate::combat::Hit {
+            source: rear_attacker,
+            target: player,
+            damage: 24,
+            contact: None,
+        });
+        app.update();
+        assert!(
+            (hp_before - app.world().actor_data::<crate::combat::Health>().current() - 22.0).abs()
+                < 1e-6
+        );
+        assert!((app.world().actor_data::<Stamina>().current() - stam_before).abs() < 1e-6);
+
+        // Clear hit protection and strike from front: shield defense (10), 12 stamina spent.
+        let (mut app, player) = blocking_test_app();
+        equip_gear(&mut app, None, Some(ItemKind::CarapaceShield), true);
+        app.update();
+        raise_shield(&mut app);
+        let front_attacker = spawn_attacker(&mut app, Vec3::new(0.0, 0.905, 2.0));
+        let _ = front_attacker;
+        app.world_mut()
+            .get_mut::<Transform>(player)
+            .expect("player transform")
+            .rotation = Quat::IDENTITY;
+        let hp_before = app.world().actor_data::<crate::combat::Health>().current();
+        let stam_before = app.world().actor_data::<Stamina>().current();
+        app.world_mut().write_message(crate::combat::Hit {
+            source: front_attacker,
+            target: player,
+            damage: 24,
+            contact: None,
+        });
+        app.update();
+        assert!(
+            (hp_before - app.world().actor_data::<crate::combat::Health>().current() - 14.0).abs()
+                < 1e-6
+        );
+        assert!((stam_before - app.world().actor_data::<Stamina>().current() - 12.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn projectile_hit_from_front_is_blocked_like_melee() {
+        let (mut app, player) = blocking_test_app();
+        equip_gear(&mut app, None, Some(ItemKind::CarapaceShield), true);
+        app.update();
+        raise_shield(&mut app);
+
+        let spitter = spawn_attacker(&mut app, Vec3::new(0.0, 0.905, 6.0));
+        app.world_mut()
+            .get_mut::<Transform>(player)
+            .expect("player transform")
+            .rotation = Quat::IDENTITY;
+
+        let hp_before = app.world().actor_data::<crate::combat::Health>().current();
+        let stam_before = app.world().actor_data::<Stamina>().current();
+        app.world_mut().write_message(crate::combat::Hit {
+            source: spitter,
+            target: player,
+            damage: 16,
+            contact: Some(crate::combat::Contact {
+                position: Vec3::new(0.0, 0.905, 0.32),
+                normal: Vec3::Z,
+            }),
+        });
+        app.update();
+
+        // 16 damage - 10 defense = 6 HP damage; 16 * 0.5 = 8 stamina spent.
+        assert!(
+            (hp_before - app.world().actor_data::<crate::combat::Health>().current() - 6.0).abs()
+                < 1e-6
+        );
+        assert!((stam_before - app.world().actor_data::<Stamina>().current() - 8.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn guard_break_empties_stamina_drops_stance_uses_unblocked_defense_and_staggers() {
+        let (mut app, player) = blocking_test_app();
+        equip_gear(
+            &mut app,
+            Some(ItemKind::Shortsword),
+            Some(ItemKind::CarapaceShield),
+            true,
+        );
+        app.update();
+        raise_shield(&mut app);
+
+        // Leave only 5 stamina (< 12 cost of a 24-damage hit).
+        app.world_mut()
+            .get_mut::<Stamina>(player)
+            .expect("player stamina")
+            .set_current(5.0);
+        app.world_mut()
+            .get_mut::<Transform>(player)
+            .expect("player transform")
+            .rotation = Quat::IDENTITY;
+        let attacker = spawn_attacker(&mut app, Vec3::new(0.0, 0.905, 2.0));
+        let hp_before = app.world().actor_data::<crate::combat::Health>().current();
+
+        app.world_mut().write_message(crate::combat::Hit {
+            source: attacker,
+            target: player,
+            damage: 24,
+            contact: None,
+        });
+        app.update();
+
+        // Stamina emptied, guard broken into Staggered, unblocked defense (2) used -> 22 damage.
+        assert_eq!(app.world().actor_data::<Stamina>().current(), 0.0);
+        assert!(app.world().actor_data::<BlockStance>().is_staggered());
+        assert_eq!(app.world().actor_data::<Defense>().0, 2);
+        assert!(
+            (hp_before - app.world().actor_data::<crate::combat::Health>().current() - 22.0).abs()
+                < 1e-6
+        );
+
+        // During stagger, block, attack, and dodge are all refused.
+        {
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.press(KeyCode::ControlLeft);
+        }
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Left);
+        app.update();
+        assert!(app.world().actor_data::<BlockStance>().is_staggered());
+        assert!(!app.world().actor_data::<Dodge>().active());
+        assert!(!app.world().actor_data::<WeaponAttack>().active());
+
+        // Release inputs and advance past GUARD_BREAK_STAGGER_SECONDS (0.8s).
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset_all();
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .reset_all();
+        for _ in 0..55 {
+            app.update();
+        }
+        assert_eq!(
+            *app.world().actor_data::<BlockStance>(),
+            BlockStance::NotRaised
+        );
+    }
+
+    #[test]
+    fn stamina_does_not_recover_while_blocking_and_resumes_after() {
+        let (mut app, player) = blocking_test_app();
+        equip_gear(&mut app, None, Some(ItemKind::CarapaceShield), false);
+        app.update();
+        raise_shield(&mut app);
+
+        app.world_mut()
+            .get_mut::<Stamina>(player)
+            .expect("player stamina")
+            .set_current(40.0);
+        for _ in 0..10 {
+            app.update();
+        }
+        assert_eq!(app.world().actor_data::<Stamina>().current(), 40.0);
+
+        // Release block and advance past lowering: stamina resumes recovering.
+        hold_off_hand(&mut app, false);
+        for _ in 0..20 {
+            app.update();
+        }
+        assert!(app.world().actor_data::<Stamina>().current() > 40.0);
     }
 }

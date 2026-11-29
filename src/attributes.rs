@@ -120,6 +120,7 @@ impl AttributeRanks {
             effects.carry,
             effects.melee,
             effects.ranged,
+            effects.block_cost,
         )
     }
 
@@ -282,6 +283,31 @@ impl RangedDamageMultiplier {
     }
 }
 
+const BLOCK_STAMINA_PER_DAMAGE: f64 = 0.5;
+
+/// Strength-derived stamina cost multiplier for blocked hits:
+/// `cost = incoming_damage * 0.5 * 100 / (95 + rank)`.
+#[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct BlockCostMultiplier(DamageSkillMultiplier);
+
+impl Default for BlockCostMultiplier {
+    fn default() -> Self {
+        Self::for_rank(DEFAULT_RANK)
+    }
+}
+
+impl BlockCostMultiplier {
+    pub(crate) fn for_rank(rank: u8) -> Self {
+        Self(DamageSkillMultiplier::for_rank(rank))
+    }
+
+    pub(crate) fn cost(self, incoming_damage: u16) -> f64 {
+        f64::from(incoming_damage)
+            * BLOCK_STAMINA_PER_DAMAGE
+            * (100.0 / f64::from(self.0.percent()))
+    }
+}
+
 const RESOURCE_MAXIMUM_BASE: u16 = 80;
 const RESOURCE_MAXIMUM_PER_RANK: u16 = 4;
 const HEALTH_RECOVERY_RATE: f64 = 0.10;
@@ -300,6 +326,7 @@ pub(crate) struct AttributeEffects {
     melee: MeleeDamageMultiplier,
     ranged: RangedDamageMultiplier,
     power: PowerStrengthMultiplier,
+    block_cost: BlockCostMultiplier,
     weapon_speed: f32,
 }
 
@@ -323,6 +350,7 @@ impl From<&AttributeRanks> for AttributeEffects {
             melee: MeleeDamageMultiplier::for_rank(ranks.rank(AttributeId::Strength)),
             ranged: RangedDamageMultiplier::for_rank(ranks.rank(AttributeId::Marksmanship)),
             power: PowerStrengthMultiplier::for_rank(ranks.rank(AttributeId::Focus)),
+            block_cost: BlockCostMultiplier::for_rank(ranks.rank(AttributeId::Strength)),
             weapon_speed: ranks.weapon_speed(),
         }
     }
@@ -423,6 +451,7 @@ fn sync_capabilities(
             &mut CarryLimits,
             &mut MeleeDamageMultiplier,
             &mut RangedDamageMultiplier,
+            &mut BlockCostMultiplier,
         ),
         Changed<AttributeRanks>,
     >,
@@ -436,6 +465,7 @@ fn sync_capabilities(
         mut carry,
         mut melee,
         mut ranged,
+        mut block_cost,
     ) in &mut actors
     {
         let effect = ranks.effects();
@@ -452,6 +482,7 @@ fn sync_capabilities(
         carry.set_if_neq(effect.carry);
         melee.set_if_neq(effect.melee);
         ranged.set_if_neq(effect.ranged);
+        block_cost.set_if_neq(effect.block_cost);
     }
 }
 
