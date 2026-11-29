@@ -81,6 +81,8 @@ struct StatusText;
 struct ExperienceText;
 #[derive(Component)]
 struct PausePanel;
+#[derive(Component)]
+struct PauseConfirmPanel;
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Action {
     #[default]
@@ -101,12 +103,56 @@ impl Action {
     ];
 }
 
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum ConfirmChoice {
+    Confirm,
+    #[default]
+    Cancel,
+}
+
+impl ConfirmChoice {
+    const ALL: [Self; 2] = [Self::Confirm, Self::Cancel];
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Confirm => "Confirm",
+            Self::Cancel => "Cancel",
+        }
+    }
+}
+
 #[derive(Resource, Default)]
 struct PauseSelection(Action);
 
 /// Remembers the last hover target so a stationary pointer cannot override keyboard navigation.
 #[derive(Resource, Default)]
 struct PauseHover(Option<Action>);
+
+/// State for the pause menu's unsaved-progress confirmation modal.
+#[derive(Resource, Default)]
+pub(crate) struct PauseConfirm {
+    pending: Option<Action>,
+    selection: ConfirmChoice,
+    hover: Option<ConfirmChoice>,
+}
+
+impl PauseConfirm {
+    fn is_open(&self) -> bool {
+        self.pending.is_some()
+    }
+
+    fn open(&mut self, action: Action) {
+        self.pending = Some(action);
+        self.selection = ConfirmChoice::Cancel;
+        self.hover = None;
+    }
+
+    fn close(&mut self) {
+        self.pending = None;
+        self.selection = ConfirmChoice::Cancel;
+        self.hover = None;
+    }
+}
 
 impl Plugin for GameUiPlugin {
     fn build(&self, app: &mut App) {
@@ -145,7 +191,9 @@ impl Plugin for GameUiPlugin {
         .add_systems(Startup, setup)
         .init_resource::<PauseSelection>()
         .init_resource::<PauseHover>()
+        .init_resource::<PauseConfirm>()
         .add_systems(OnEnter(GameState::Paused), reset_pause_selection)
+        .add_systems(OnExit(GameState::Paused), close_pause_confirm)
         .add_systems(PreUpdate, pause.after(bevy::input::InputSystems))
         .add_systems(
             PreUpdate,
@@ -161,7 +209,14 @@ impl Plugin for GameUiPlugin {
                 refresh_prompt.after(crate::save::BedSaveSet),
                 refresh_experience_notice.after(ExperienceUpdates),
                 refresh_pause,
-                (select_hovered_pause_button, style_pause_buttons).chain(),
+                refresh_pause_confirm,
+                (
+                    select_hovered_pause_button,
+                    style_pause_buttons,
+                    select_hovered_confirm_button,
+                    style_confirm_buttons,
+                )
+                    .chain(),
             )
                 .after(InteractionSystems),
         );
@@ -291,6 +346,65 @@ fn setup(mut commands: Commands) {
                     });
             }
         });
+    spawn_pause_confirm(&mut commands);
+}
+
+fn spawn_pause_confirm(commands: &mut Commands) {
+    commands
+        .spawn((
+            PauseConfirmPanel,
+            menu_ui::modal_overlay(),
+            Visibility::Hidden,
+        ))
+        .with_children(|overlay| {
+            overlay
+                .spawn((
+                    Node {
+                        flex_direction: FlexDirection::Column,
+                        align_items: AlignItems::Center,
+                        row_gap: px(18),
+                        padding: UiRect::all(px(28)),
+                        border: UiRect::all(px(1)),
+                        ..default()
+                    },
+                    BorderColor::all(menu_ui::MENU_IDLE_BORDER),
+                    BackgroundColor(menu_ui::PANEL),
+                ))
+                .with_children(|panel| {
+                    panel.spawn((
+                        Text::new("Progress since the last bed save will be lost."),
+                        text_style(20.0),
+                    ));
+                    panel
+                        .spawn(Node {
+                            column_gap: px(14),
+                            ..default()
+                        })
+                        .with_children(|row| {
+                            for choice in ConfirmChoice::ALL {
+                                row.spawn((
+                                    choice,
+                                    Node {
+                                        width: px(140),
+                                        height: px(46),
+                                        justify_content: JustifyContent::Center,
+                                        align_items: AlignItems::Center,
+                                        border: UiRect::all(px(1)),
+                                        ..default()
+                                    },
+                                    BorderColor::all(menu_ui::MENU_IDLE_BORDER),
+                                    BackgroundColor(menu_ui::BUTTON),
+                                ))
+                                .observe(confirm_buttons)
+                                .with_child((
+                                    Text::new(choice.label()),
+                                    text_style(18.0),
+                                    Pickable::IGNORE,
+                                ));
+                            }
+                        });
+                });
+        });
 }
 
 fn spawn_status_bar(commands: &mut Commands, kind: StatusBarKind, bottom: u16) -> (Entity, Entity) {
@@ -347,9 +461,18 @@ fn spawn_status_bar(commands: &mut Commands, kind: StatusBarKind, bottom: u16) -
     (bar, fill)
 }
 
-fn reset_pause_selection(mut selection: ResMut<PauseSelection>, mut hover: ResMut<PauseHover>) {
+fn reset_pause_selection(
+    mut selection: ResMut<PauseSelection>,
+    mut hover: ResMut<PauseHover>,
+    mut confirm: ResMut<PauseConfirm>,
+) {
     *selection = PauseSelection::default();
     *hover = PauseHover::default();
+    confirm.close();
+}
+
+fn close_pause_confirm(mut confirm: ResMut<PauseConfirm>) {
+    confirm.close();
 }
 
 fn pause_menu_input(
@@ -358,6 +481,7 @@ fn pause_menu_input(
     state: Res<State<GameState>>,
     mut settings: ResMut<SettingsMenu>,
     mut picker: ResMut<SavePicker>,
+    mut confirm: ResMut<PauseConfirm>,
     mut selection: ResMut<PauseSelection>,
     mut slot: ResMut<SaveSlot>,
     mut next: ResMut<NextState<GameState>>,
@@ -370,6 +494,18 @@ fn pause_menu_input(
     {
         return;
     }
+    if confirm.is_open() {
+        pause_confirm_input(
+            &keys,
+            &bindings,
+            &mut confirm,
+            &mut picker,
+            &mut slot,
+            &mut next,
+            &mut exit,
+        );
+        return;
+    }
 
     let direction = menu_ui::menu_direction(&bindings, &keys);
     if direction != 0 {
@@ -380,11 +516,59 @@ fn pause_menu_input(
             selection.0,
             &mut settings,
             &mut picker,
+            &mut confirm,
             &mut slot,
             &mut next,
-            &mut exit,
         );
     }
+}
+
+fn pause_confirm_input(
+    keys: &ButtonInput<KeyCode>,
+    bindings: &Keybinds,
+    confirm: &mut PauseConfirm,
+    picker: &mut SavePicker,
+    slot: &mut SaveSlot,
+    next: &mut NextState<GameState>,
+    exit: &mut MessageWriter<AppExit>,
+) {
+    if keys.just_pressed(KeyCode::Escape) {
+        confirm.close();
+        return;
+    }
+    let direction = confirm_direction(bindings, keys);
+    if direction != 0 {
+        confirm.selection = next_confirm_choice(confirm.selection, direction);
+    }
+    if keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter]) {
+        activate_confirm(confirm.selection, confirm, picker, slot, next, exit);
+    }
+}
+
+fn confirm_direction(bindings: &Keybinds, keys: &ButtonInput<KeyCode>) -> isize {
+    let vertical = menu_ui::menu_direction(bindings, keys);
+    if vertical != 0 {
+        return vertical;
+    }
+    if bindings.just_pressed(Control::MenuLeft, keys) {
+        -1
+    } else if bindings.just_pressed(Control::MenuRight, keys) {
+        1
+    } else {
+        0
+    }
+}
+
+fn next_confirm_choice(current: ConfirmChoice, direction: isize) -> ConfirmChoice {
+    let index = ConfirmChoice::ALL
+        .iter()
+        .position(|&choice| choice == current)
+        .expect("confirm choice is listed");
+    let index = isize::try_from(index).expect("confirm choice count fits in isize");
+    let len =
+        isize::try_from(ConfirmChoice::ALL.len()).expect("confirm choice count fits in isize");
+    let index = (index + direction).rem_euclid(len);
+    ConfirmChoice::ALL[usize::try_from(index).expect("remainder is non-negative")]
 }
 
 fn next_action(current: Action, direction: isize) -> Action {
@@ -406,12 +590,14 @@ pub(crate) fn pause(
     mut dialogue: ResMut<Dialogue>,
     settings: Option<Res<SettingsMenu>>,
     picker: Option<Res<SavePicker>>,
+    confirm: Option<Res<PauseConfirm>>,
     log: Option<ResMut<PlayerMenu>>,
     drop_prompt: Option<ResMut<crate::ui::inventory_ui::InventoryUiState>>,
 ) {
     if !matches!(*next, NextState::Unchanged)
         || settings.is_some_and(|menu| menu.is_open())
         || picker.is_some_and(|picker| picker.is_open())
+        || confirm.is_some_and(|confirm| confirm.is_open())
     {
         return;
     }
@@ -456,12 +642,14 @@ fn buttons(
     state: Res<State<GameState>>,
     mut settings: ResMut<SettingsMenu>,
     mut picker: ResMut<SavePicker>,
+    mut confirm: ResMut<PauseConfirm>,
     mut slot: ResMut<SaveSlot>,
     mut next: ResMut<NextState<GameState>>,
-    mut exit: MessageWriter<AppExit>,
 ) {
     if *state.get() != GameState::Paused
         || settings.is_open()
+        || picker.is_open()
+        || confirm.is_open()
         || click.button != PointerButton::Primary
     {
         return;
@@ -470,6 +658,37 @@ fn buttons(
         activate(
             *action,
             &mut settings,
+            &mut picker,
+            &mut confirm,
+            &mut slot,
+            &mut next,
+        );
+    }
+}
+
+fn confirm_buttons(
+    click: On<PointerClick>,
+    query: Query<&ConfirmChoice>,
+    state: Res<State<GameState>>,
+    settings: Res<SettingsMenu>,
+    mut picker: ResMut<SavePicker>,
+    mut confirm: ResMut<PauseConfirm>,
+    mut slot: ResMut<SaveSlot>,
+    mut next: ResMut<NextState<GameState>>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    if *state.get() != GameState::Paused
+        || settings.is_open()
+        || picker.is_open()
+        || !confirm.is_open()
+        || click.button != PointerButton::Primary
+    {
+        return;
+    }
+    if let Ok(choice) = query.get(click.entity) {
+        activate_confirm(
+            *choice,
+            &mut confirm,
             &mut picker,
             &mut slot,
             &mut next,
@@ -481,10 +700,10 @@ fn buttons(
 fn activate(
     action: Action,
     settings: &mut SettingsMenu,
-    picker: &mut SavePicker,
+    _picker: &mut SavePicker,
+    confirm: &mut PauseConfirm,
     slot: &mut SaveSlot,
     next: &mut NextState<GameState>,
-    exit: &mut MessageWriter<AppExit>,
 ) {
     match action {
         Action::Resume => next.set(GameState::Playing),
@@ -493,14 +712,39 @@ fn activate(
             // this run are visible through either input path.
             slot.refresh();
             if slot.available() {
-                picker.open();
+                confirm.open(Action::Load);
             }
         }
         Action::Settings => settings.open(),
-        Action::QuitToTitle => next.set(GameState::Title),
-        Action::Quit => {
+        Action::QuitToTitle | Action::Quit => confirm.open(action),
+    }
+}
+
+fn activate_confirm(
+    choice: ConfirmChoice,
+    confirm: &mut PauseConfirm,
+    picker: &mut SavePicker,
+    slot: &mut SaveSlot,
+    next: &mut NextState<GameState>,
+    exit: &mut MessageWriter<AppExit>,
+) {
+    let pending = confirm.pending;
+    confirm.close();
+    if choice != ConfirmChoice::Confirm {
+        return;
+    }
+    match pending {
+        Some(Action::Load) => {
+            slot.refresh();
+            if slot.available() {
+                picker.open();
+            }
+        }
+        Some(Action::QuitToTitle) => next.set(GameState::Title),
+        Some(Action::Quit) => {
             exit.write(AppExit::Success);
         }
+        Some(Action::Resume | Action::Settings) | None => {}
     }
 }
 
@@ -510,11 +754,13 @@ fn select_hovered_pause_button(
     state: Res<State<GameState>>,
     settings: Option<Res<SettingsMenu>>,
     picker: Option<Res<SavePicker>>,
+    confirm: Option<Res<PauseConfirm>>,
     buttons: Query<(&Action, Option<&PickingInteraction>)>,
 ) {
     if *state.get() != GameState::Paused
         || settings.is_some_and(|menu| menu.is_open())
         || picker.is_some_and(|picker| picker.is_open())
+        || confirm.is_some_and(|confirm| confirm.is_open())
     {
         if last_hovered.0.is_some() {
             last_hovered.0 = None;
@@ -542,6 +788,51 @@ fn style_pause_buttons(
 ) {
     for (action, mut border) in &mut buttons {
         border.set_if_neq(BorderColor::all(if *action == selection.0 {
+            menu_ui::MENU_SELECTED_BORDER
+        } else {
+            menu_ui::MENU_IDLE_BORDER
+        }));
+    }
+}
+
+fn select_hovered_confirm_button(
+    mut confirm: ResMut<PauseConfirm>,
+    state: Res<State<GameState>>,
+    settings: Option<Res<SettingsMenu>>,
+    picker: Option<Res<SavePicker>>,
+    buttons: Query<(&ConfirmChoice, Option<&PickingInteraction>)>,
+) {
+    if *state.get() != GameState::Paused
+        || settings.is_some_and(|menu| menu.is_open())
+        || picker.is_some_and(|picker| picker.is_open())
+        || !confirm.is_open()
+    {
+        if confirm.hover.is_some() {
+            confirm.hover = None;
+        }
+        return;
+    }
+    let hovered = buttons.iter().find_map(|(choice, interaction)| {
+        matches!(
+            interaction,
+            Some(PickingInteraction::Hovered | PickingInteraction::Pressed)
+        )
+        .then_some(*choice)
+    });
+    if hovered != confirm.hover {
+        if let Some(choice) = hovered {
+            confirm.selection = choice;
+        }
+        confirm.hover = hovered;
+    }
+}
+
+fn style_confirm_buttons(
+    confirm: Res<PauseConfirm>,
+    mut buttons: Query<(&ConfirmChoice, &mut BorderColor)>,
+) {
+    for (choice, mut border) in &mut buttons {
+        border.set_if_neq(BorderColor::all(if *choice == confirm.selection {
             menu_ui::MENU_SELECTED_BORDER
         } else {
             menu_ui::MENU_IDLE_BORDER
@@ -807,6 +1098,22 @@ fn refresh_pause(
     }
 }
 
+fn refresh_pause_confirm(
+    state: Res<State<GameState>>,
+    confirm: Res<PauseConfirm>,
+    mut panel: Query<&mut Visibility, With<PauseConfirmPanel>>,
+) {
+    if (state.is_changed() || confirm.is_changed())
+        && let Ok(mut visibility) = panel.single_mut()
+    {
+        *visibility = if *state.get() == GameState::Paused && confirm.is_open() {
+            Visibility::Visible
+        } else {
+            Visibility::Hidden
+        };
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -870,24 +1177,28 @@ mod tests {
     }
 
     #[test]
-    fn pause_load_button_opens_the_save_picker_when_a_save_exists() {
+    fn pause_load_button_opens_confirmation_then_save_picker_when_a_save_exists() {
         let dir = SaveDirGuard::new("pause-existing");
         dir.write_fixture_save("existing.save");
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, StatesPlugin))
-            .insert_state(GameState::Paused)
-            .init_resource::<SettingsMenu>()
-            .init_resource::<SavePicker>()
-            .insert_resource(SaveSlot::open(Some(dir.0.clone())))
-            .add_message::<AppExit>()
-            .add_observer(buttons);
-        let button = app.world_mut().spawn(Action::Load).id();
+        let mut app = pause_click_app(&dir);
+        let load = app.world_mut().spawn(Action::Load).id();
+        let confirm = app.world_mut().spawn(ConfirmChoice::Confirm).id();
         let window = app.world_mut().spawn_empty().id();
         let camera = app.world_mut().spawn_empty().id();
 
         app.world_mut()
-            .trigger(crate::interaction::pointer_click(button, window, camera));
+            .trigger(crate::interaction::pointer_click(load, window, camera));
 
+        let prompt = app.world().resource::<PauseConfirm>();
+        assert!(prompt.is_open());
+        assert_eq!(prompt.pending, Some(Action::Load));
+        assert_eq!(prompt.selection, ConfirmChoice::Cancel);
+        assert!(!app.world().resource::<SavePicker>().is_open());
+
+        app.world_mut()
+            .trigger(crate::interaction::pointer_click(confirm, window, camera));
+
+        assert!(!app.world().resource::<PauseConfirm>().is_open());
         assert!(app.world().resource::<SavePicker>().is_open());
         assert_eq!(app.world().resource::<SaveSlot>().entries.len(), 1);
     }
@@ -895,14 +1206,7 @@ mod tests {
     #[test]
     fn pause_load_button_opens_picker_for_save_created_during_run() {
         let dir = SaveDirGuard::new("pause-regression");
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, StatesPlugin))
-            .insert_state(GameState::Paused)
-            .init_resource::<SettingsMenu>()
-            .init_resource::<SavePicker>()
-            .insert_resource(SaveSlot::open(Some(dir.0.clone())))
-            .add_message::<AppExit>()
-            .add_observer(buttons);
+        let mut app = pause_click_app(&dir);
         assert!(
             !app.world().resource::<SaveSlot>().available(),
             "launch starts with no saves"
@@ -913,11 +1217,17 @@ mod tests {
             "the title snapshot stays stale until the pause Load click refreshes"
         );
         let button = app.world_mut().spawn(Action::Load).id();
+        let confirm = app.world_mut().spawn(ConfirmChoice::Confirm).id();
         let window = app.world_mut().spawn_empty().id();
         let camera = app.world_mut().spawn_empty().id();
 
         app.world_mut()
             .trigger(crate::interaction::pointer_click(button, window, camera));
+        assert!(app.world().resource::<PauseConfirm>().is_open());
+        assert!(!app.world().resource::<SavePicker>().is_open());
+
+        app.world_mut()
+            .trigger(crate::interaction::pointer_click(confirm, window, camera));
 
         assert!(app.world().resource::<SavePicker>().is_open());
         let entries = &app.world().resource::<SaveSlot>().entries;
@@ -934,14 +1244,31 @@ mod tests {
     }
 
     #[test]
+    fn pause_load_with_no_saves_shows_no_confirmation_prompt() {
+        let dir = SaveDirGuard::new("pause-load-empty");
+        let mut app = pause_input_app(&dir);
+        app.world_mut().resource_mut::<PauseSelection>().0 = Action::Load;
+
+        press_pause_key(&mut app, KeyCode::Enter);
+        app.update();
+
+        assert!(!app.world().resource::<PauseConfirm>().is_open());
+        assert!(!app.world().resource::<SavePicker>().is_open());
+    }
+
+    #[test]
     fn pause_selection_resets_to_resume_on_entering_paused() {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, StatesPlugin))
             .insert_state(GameState::Playing)
             .init_resource::<PauseSelection>()
             .init_resource::<PauseHover>()
+            .init_resource::<PauseConfirm>()
             .add_systems(OnEnter(GameState::Paused), reset_pause_selection);
         app.world_mut().resource_mut::<PauseSelection>().0 = Action::Quit;
+        app.world_mut()
+            .resource_mut::<PauseConfirm>()
+            .open(Action::Quit);
         app.world_mut()
             .resource_mut::<NextState<GameState>>()
             .set(GameState::Paused);
@@ -949,6 +1276,7 @@ mod tests {
         app.update();
 
         assert_eq!(app.world().resource::<PauseSelection>().0, Action::Resume);
+        assert!(!app.world().resource::<PauseConfirm>().is_open());
     }
 
     #[test]
@@ -983,6 +1311,24 @@ mod tests {
         press_pause_key(&mut app, KeyCode::NumpadEnter);
         app.update();
 
+        assert!(app.world().resource::<PauseConfirm>().is_open());
+        assert_eq!(
+            app.world().resource::<PauseConfirm>().selection,
+            ConfirmChoice::Cancel
+        );
+        assert!(!app.world().resource::<SavePicker>().is_open());
+
+        press_pause_key(&mut app, KeyCode::KeyA);
+        app.update();
+        assert_eq!(
+            app.world().resource::<PauseConfirm>().selection,
+            ConfirmChoice::Confirm
+        );
+
+        press_pause_key(&mut app, KeyCode::NumpadEnter);
+        app.update();
+
+        assert!(!app.world().resource::<PauseConfirm>().is_open());
         assert!(app.world().resource::<SavePicker>().is_open());
         assert_eq!(app.world().resource::<SaveSlot>().entries.len(), 1);
     }
@@ -1002,10 +1348,26 @@ mod tests {
     }
 
     #[test]
-    fn enter_on_quit_to_start_returns_to_the_title_screen() {
+    fn enter_on_quit_to_start_opens_prompt_and_confirm_returns_to_title_screen() {
         let dir = SaveDirGuard::new("pause-quit-to-start");
         let mut app = pause_input_app(&dir);
         app.world_mut().resource_mut::<PauseSelection>().0 = Action::QuitToTitle;
+
+        press_pause_key(&mut app, KeyCode::Enter);
+        app.update();
+
+        assert!(app.world().resource::<PauseConfirm>().is_open());
+        assert_eq!(
+            *app.world().resource::<State<GameState>>().get(),
+            GameState::Paused
+        );
+
+        press_pause_key(&mut app, KeyCode::KeyW);
+        app.update();
+        assert_eq!(
+            app.world().resource::<PauseConfirm>().selection,
+            ConfirmChoice::Confirm
+        );
 
         press_pause_key(&mut app, KeyCode::Enter);
         app.update();
@@ -1014,30 +1376,227 @@ mod tests {
             *app.world().resource::<State<GameState>>().get(),
             GameState::Title
         );
+        assert!(!app.world().resource::<PauseConfirm>().is_open());
     }
 
     #[test]
-    fn clicking_quit_to_start_requests_the_title_screen() {
+    fn clicking_quit_to_start_prompts_and_confirm_requests_the_title_screen() {
         let dir = SaveDirGuard::new("pause-quit-to-start-click");
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, StatesPlugin))
-            .insert_state(GameState::Paused)
-            .init_resource::<SettingsMenu>()
-            .init_resource::<SavePicker>()
-            .insert_resource(SaveSlot::open(Some(dir.0.clone())))
-            .add_message::<AppExit>()
-            .add_observer(buttons);
+        let mut app = pause_click_app(&dir);
         let button = app.world_mut().spawn(Action::QuitToTitle).id();
+        let confirm = app.world_mut().spawn(ConfirmChoice::Confirm).id();
         let window = app.world_mut().spawn_empty().id();
         let camera = app.world_mut().spawn_empty().id();
 
         app.world_mut()
             .trigger(crate::interaction::pointer_click(button, window, camera));
 
+        assert!(app.world().resource::<PauseConfirm>().is_open());
+        assert!(matches!(
+            *app.world().resource::<NextState<GameState>>(),
+            NextState::Unchanged
+        ));
+
+        app.world_mut()
+            .trigger(crate::interaction::pointer_click(confirm, window, camera));
+
         assert!(matches!(
             *app.world().resource::<NextState<GameState>>(),
             NextState::Pending(GameState::Title)
         ));
+    }
+
+    #[test]
+    fn quit_to_desktop_prompts_and_confirm_writes_app_exit() {
+        let dir = SaveDirGuard::new("pause-quit-to-desktop");
+        let mut app = pause_input_app(&dir);
+        app.world_mut().resource_mut::<PauseSelection>().0 = Action::Quit;
+
+        press_pause_key(&mut app, KeyCode::Enter);
+        app.update();
+
+        assert!(app.world().resource::<PauseConfirm>().is_open());
+        assert_eq!(
+            app.world().resource::<PauseConfirm>().pending,
+            Some(Action::Quit)
+        );
+        assert_eq!(
+            app.world().resource::<Messages<AppExit>>().len(),
+            0,
+            "AppExit must not be written before confirmation"
+        );
+
+        press_pause_key(&mut app, KeyCode::KeyD);
+        app.update();
+        press_pause_key(&mut app, KeyCode::Enter);
+        app.update();
+
+        assert!(!app.world().resource::<PauseConfirm>().is_open());
+        assert_eq!(app.world().resource::<Messages<AppExit>>().len(), 1);
+    }
+
+    #[test]
+    fn cancel_and_escape_close_prompt_with_no_side_effects() {
+        let dir = SaveDirGuard::new("pause-confirm-cancel-escape");
+        let mut app = pause_input_app(&dir);
+        dir.write_fixture_save("existing.save");
+        app.init_resource::<Dialogue>();
+        app.add_systems(
+            PreUpdate,
+            pause
+                .after(bevy::input::InputSystems)
+                .before(pause_menu_input),
+        );
+
+        // Cancel via Enter (initial selection is Cancel) on Quit.
+        app.world_mut().resource_mut::<PauseSelection>().0 = Action::Quit;
+        press_pause_key(&mut app, KeyCode::Enter);
+        app.update();
+        assert!(app.world().resource::<PauseConfirm>().is_open());
+        assert_eq!(
+            app.world().resource::<PauseConfirm>().selection,
+            ConfirmChoice::Cancel
+        );
+
+        press_pause_key(&mut app, KeyCode::Enter);
+        app.update();
+        assert!(!app.world().resource::<PauseConfirm>().is_open());
+        assert_eq!(
+            *app.world().resource::<State<GameState>>().get(),
+            GameState::Paused
+        );
+        assert_eq!(app.world().resource::<Messages<AppExit>>().len(), 0);
+
+        // Escape cancels QuitToTitle and stays in GameState::Paused.
+        app.world_mut().resource_mut::<PauseSelection>().0 = Action::QuitToTitle;
+        press_pause_key(&mut app, KeyCode::Enter);
+        app.update();
+        assert!(app.world().resource::<PauseConfirm>().is_open());
+
+        press_pause_key(&mut app, KeyCode::Escape);
+        app.update();
+        assert!(!app.world().resource::<PauseConfirm>().is_open());
+        assert_eq!(
+            *app.world().resource::<State<GameState>>().get(),
+            GameState::Paused
+        );
+        assert!(!app.world().resource::<SavePicker>().is_open());
+
+        // Clicking Cancel on Load closes the prompt without opening the picker.
+        app.world_mut().resource_mut::<PauseSelection>().0 = Action::Load;
+        press_pause_key(&mut app, KeyCode::Enter);
+        app.update();
+        assert!(app.world().resource::<PauseConfirm>().is_open());
+
+        let cancel = app.world_mut().spawn(ConfirmChoice::Cancel).id();
+        let window = app.world_mut().spawn_empty().id();
+        let camera = app.world_mut().spawn_empty().id();
+        app.world_mut()
+            .trigger(crate::interaction::pointer_click(cancel, window, camera));
+        assert!(!app.world().resource::<PauseConfirm>().is_open());
+        assert!(!app.world().resource::<SavePicker>().is_open());
+    }
+
+    #[test]
+    fn resume_and_settings_are_never_gated_by_confirmation() {
+        let dir = SaveDirGuard::new("pause-ungated-actions");
+        let mut app = pause_click_app(&dir);
+        let settings = app.world_mut().spawn(Action::Settings).id();
+        let resume = app.world_mut().spawn(Action::Resume).id();
+        let window = app.world_mut().spawn_empty().id();
+        let camera = app.world_mut().spawn_empty().id();
+
+        let _ = resume;
+        app.world_mut()
+            .trigger(crate::interaction::pointer_click(settings, window, camera));
+        assert!(!app.world().resource::<PauseConfirm>().is_open());
+        assert!(app.world().resource::<SettingsMenu>().is_open());
+
+        let mut resume_app = pause_click_app(&dir);
+        let resume = resume_app.world_mut().spawn(Action::Resume).id();
+        let window = resume_app.world_mut().spawn_empty().id();
+        let camera = resume_app.world_mut().spawn_empty().id();
+        resume_app
+            .world_mut()
+            .trigger(crate::interaction::pointer_click(resume, window, camera));
+        assert!(!resume_app.world().resource::<PauseConfirm>().is_open());
+        assert!(matches!(
+            *resume_app.world().resource::<NextState<GameState>>(),
+            NextState::Pending(GameState::Playing)
+        ));
+    }
+
+    #[test]
+    fn confirm_hover_selects_and_suspends_pause_menu_hover() {
+        let dir = SaveDirGuard::new("pause-confirm-hover");
+        let mut app = pause_input_app(&dir);
+        app.world_mut()
+            .resource_mut::<PauseConfirm>()
+            .open(Action::Quit);
+        let pause_quit = app
+            .world_mut()
+            .spawn((
+                Action::Quit,
+                PickingInteraction::Hovered,
+                BorderColor::default(),
+            ))
+            .id();
+        let confirm = app
+            .world_mut()
+            .spawn((
+                ConfirmChoice::Confirm,
+                PickingInteraction::Hovered,
+                BorderColor::default(),
+            ))
+            .id();
+        let cancel = app
+            .world_mut()
+            .spawn((ConfirmChoice::Cancel, BorderColor::default()))
+            .id();
+
+        app.update();
+
+        // Pause menu hover is suspended while the confirmation modal is open.
+        assert_eq!(app.world().resource::<PauseSelection>().0, Action::Resume);
+        assert!(app.world().resource::<PauseHover>().0.is_none());
+        let _ = pause_quit;
+
+        // Hovering Confirm selects it, then keyboard navigation takes over.
+        assert_eq!(
+            app.world().resource::<PauseConfirm>().selection,
+            ConfirmChoice::Confirm
+        );
+        assert_eq!(
+            *app.world()
+                .get::<BorderColor>(confirm)
+                .expect("confirm button keeps its border"),
+            BorderColor::all(menu_ui::MENU_SELECTED_BORDER)
+        );
+        assert_eq!(
+            *app.world()
+                .get::<BorderColor>(cancel)
+                .expect("cancel button keeps its border"),
+            BorderColor::all(menu_ui::MENU_IDLE_BORDER)
+        );
+
+        press_pause_key(&mut app, KeyCode::KeyD);
+        app.update();
+        assert_eq!(
+            app.world().resource::<PauseConfirm>().selection,
+            ConfirmChoice::Cancel
+        );
+        assert_eq!(
+            *app.world()
+                .get::<BorderColor>(confirm)
+                .expect("confirm button keeps its border"),
+            BorderColor::all(menu_ui::MENU_IDLE_BORDER)
+        );
+        assert_eq!(
+            *app.world()
+                .get::<BorderColor>(cancel)
+                .expect("cancel button keeps its border"),
+            BorderColor::all(menu_ui::MENU_SELECTED_BORDER)
+        );
     }
 
     #[test]
@@ -1095,6 +1654,20 @@ mod tests {
         );
     }
 
+    fn pause_click_app(dir: &SaveDirGuard) -> App {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin))
+            .insert_state(GameState::Paused)
+            .init_resource::<SettingsMenu>()
+            .init_resource::<SavePicker>()
+            .init_resource::<PauseConfirm>()
+            .insert_resource(SaveSlot::open(Some(dir.0.clone())))
+            .add_message::<AppExit>()
+            .add_observer(buttons)
+            .add_observer(confirm_buttons);
+        app
+    }
+
     fn pause_input_app(dir: &SaveDirGuard) -> App {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, StatesPlugin))
@@ -1105,12 +1678,20 @@ mod tests {
             .init_resource::<SavePicker>()
             .init_resource::<PauseSelection>()
             .init_resource::<PauseHover>()
+            .init_resource::<PauseConfirm>()
             .insert_resource(SaveSlot::open(Some(dir.0.clone())))
             .add_message::<AppExit>()
+            .add_observer(confirm_buttons)
             .add_systems(PreUpdate, pause_menu_input)
             .add_systems(
                 Update,
-                (select_hovered_pause_button, style_pause_buttons).chain(),
+                (
+                    select_hovered_pause_button,
+                    style_pause_buttons,
+                    select_hovered_confirm_button,
+                    style_confirm_buttons,
+                )
+                    .chain(),
             );
         app
     }
