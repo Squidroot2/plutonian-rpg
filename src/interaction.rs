@@ -2,6 +2,7 @@
 use crate::player::PlayerWorldExt as _;
 use crate::{
     GameState,
+    attributes::{AttributeId, AttributeRanks},
     combat::Dead,
     content::{CollectedPickups, PlacedPickup},
     controls::{Control, Keybinds},
@@ -11,8 +12,7 @@ use crate::{
     },
     dungeon::{Area, DungeonTarget, UseDungeonTarget},
     inventory::{Inventory, ItemKind, Pickup},
-    player::Player,
-    player::PlayerWrite,
+    player::{Player, PlayerRead, PlayerWrite},
     quest::{QuestAction, QuestJournal},
     save::Bed,
     storage::{ChestId, WeaponRack},
@@ -315,6 +315,7 @@ fn interact(
     mut dialogue: ResMut<Dialogue>,
     mut quest: ResMut<QuestJournal>,
     (mut inventory, mut collected): (PlayerWrite<Inventory>, ResMut<CollectedPickups>),
+    ranks: PlayerRead<AttributeRanks>,
     mut commands: Commands,
     pickups: Query<(&Pickup, Option<&PlacedPickup>)>,
     speakers: Query<&Speaker, Without<Dead>>,
@@ -345,7 +346,11 @@ fn interact(
                         journal: &*quest,
                         inventory: &**inventory,
                     };
-                    let first = profile.available_topics(&handlers, &context).next();
+                    let first = profile.first_eligible_topic(
+                        &handlers,
+                        &context,
+                        ranks.rank(AttributeId::Charm),
+                    );
                     dialogue.start(entity, speaker, profile, first);
                 }
             }
@@ -738,6 +743,82 @@ mod tests {
             app.world()
                 .resource::<QuestJournal>()
                 .expects(QuestAction::ReturnedCore)
+        );
+    }
+
+    #[test]
+    fn charm_gated_topic_cannot_be_chosen_below_requirement_and_succeeds_at_or_above() {
+        let mut app = test_app();
+        let catalog: DialogueCatalog = ron::from_str(
+            r#"(profiles: [
+            (id: "traveller", name: "Traveller", topics: [
+                (id: "persuade", label: "Tell me the truth", min_charm: Some(10), reply: Text("Fine, here is the truth.")),
+                (id: "route", label: "Ask about the route", reply: Text("Follow the blue lamps.")),
+            ]),
+        ])"#,
+        )
+        .expect("the traveller profile with min_charm must parse");
+        let world = app.world_mut();
+        world.insert_resource(catalog);
+        world.spawn((
+            Speaker::new("traveller", Area::Surface, 0.35),
+            Transform::from_xyz(0.0, 0.0, -2.0),
+        ));
+        let window = world.spawn_empty().id();
+        let camera = world.spawn_empty().id();
+
+        press_interact(&mut app);
+        assert_eq!(
+            app.world().resource::<Dialogue>().selected_topic(),
+            Some("route")
+        );
+
+        let world = app.world_mut();
+        let gated_button = world
+            .query::<(&Text, &ChildOf)>()
+            .iter(world)
+            .find_map(|(text, parent)| {
+                (text.0 == "[Charm 10] Tell me the truth").then_some(parent.parent())
+            })
+            .expect("the gated topic must render with its Charm requirement");
+        world.trigger(crate::interaction::pointer_click(
+            gated_button,
+            window,
+            camera,
+        ));
+        app.update();
+        assert!(app.world().resource::<Dialogue>().is_open());
+        assert_eq!(app.world().resource::<Dialogue>().text(), None);
+
+        let revision = app.world().resource::<Dialogue>().revision();
+        app.world_mut().resource_mut::<DialogueClick>().0 =
+            Some((revision, dialogue::Choice::Topic("persuade".into())));
+        app.update();
+        assert_eq!(app.world().resource::<Dialogue>().text(), None);
+
+        press_key(&mut app, KeyCode::ArrowUp);
+        assert_eq!(app.world().resource::<Dialogue>().selected_topic(), None);
+
+        *app.world_mut().actor_data_mut::<AttributeRanks>() =
+            AttributeRanks::default().with_rank(AttributeId::Charm, 10);
+        app.update();
+        let world = app.world_mut();
+        let gated_button = world
+            .query::<(&Text, &ChildOf)>()
+            .iter(world)
+            .find_map(|(text, parent)| {
+                (text.0 == "[Charm 10] Tell me the truth").then_some(parent.parent())
+            })
+            .expect("the gated topic must still render at Charm 10");
+        world.trigger(crate::interaction::pointer_click(
+            gated_button,
+            window,
+            camera,
+        ));
+        app.update();
+        assert_eq!(
+            app.world().resource::<Dialogue>().text(),
+            Some("Fine, here is the truth.")
         );
     }
 
