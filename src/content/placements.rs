@@ -321,7 +321,7 @@ mod tests {
             .expect("the placement observer spawns the authored roach");
         assert_eq!(
             world.get::<Health>(actor).expect("roach health").maximum(),
-            51
+            51.0
         );
         let player = world
             .spawn((
@@ -344,7 +344,7 @@ mod tests {
                 .get::<Health>(player)
                 .expect("player health")
                 .current(),
-            initial - 18
+            initial - 18.0
         );
 
         app.world_mut().write_message(Hit {
@@ -355,7 +355,10 @@ mod tests {
         });
         app.update();
         let world = app.world();
-        assert_eq!(world.get::<Health>(actor).expect("dead roach").current(), 0);
+        assert_eq!(
+            world.get::<Health>(actor).expect("dead roach").current(),
+            0.0
+        );
         assert_eq!(
             world.get::<CorpseLoot>(actor).expect("corpse loot").stack,
             Some(loot)

@@ -256,16 +256,16 @@ mod tests {
         let player = world.spawn(Player::default()).id();
         let other = world.spawn_empty().id();
         let worm_a = world
-            .spawn((Health::new(30), ExperienceReward::new(35)))
+            .spawn((Health::new(30.0), ExperienceReward::new(35)))
             .id();
         let worm_b = world
-            .spawn((Health::new(30), ExperienceReward::new(35)))
+            .spawn((Health::new(30.0), ExperienceReward::new(35)))
             .id();
         let roach = world
-            .spawn((Health::new(20), ExperienceReward::new(25)))
+            .spawn((Health::new(20.0), ExperienceReward::new(25)))
             .id();
         let corpse = world
-            .spawn((Health::new(0), ExperienceReward::new(25), Dead))
+            .spawn((Health::new(0.0), ExperienceReward::new(25), Dead))
             .id();
         let dummy = world.spawn(TrainingTarget).id();
 
@@ -320,7 +320,7 @@ mod tests {
         let world = app.world_mut();
         let player = world.spawn(Player::default()).id();
         let worm = world
-            .spawn((Health::new(30), ExperienceReward::new(35)))
+            .spawn((Health::new(30.0), ExperienceReward::new(35)))
             .id();
         hit(world, player, worm, 30);
         app.update();

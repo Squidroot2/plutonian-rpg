@@ -29,6 +29,7 @@ mod level;
 mod loading;
 mod nemi;
 mod player;
+mod pool;
 mod practice_dummy;
 mod quest;
 mod ranged;

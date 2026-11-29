@@ -307,7 +307,7 @@ pub(crate) fn spawn_enemy(
             Name::new(config.name),
             EnemyPose::default(),
             visual.animations.clone(),
-            Health::new(config.health),
+            Health::new(f64::from(config.health)),
             HitReaction::new(HIT_REACTION_SECONDS),
             CorpseLoot {
                 stack: Some(config.loot),
@@ -856,7 +856,10 @@ pub(crate) mod tests {
             .get::<Health>(player)
             .expect("the player must survive the bites");
         let accepted_damage = bites.first().expect("a bite must reach combat").1;
-        assert_eq!(health.current(), health.maximum() - accepted_damage);
+        assert_eq!(
+            health.current(),
+            health.maximum() - f64::from(accepted_damage)
+        );
         bites.sort_unstable_by_key(|&(_, damage)| damage);
         assert_eq!(bites, [(roach, 12), (worm, 20)]);
         assert_eq!(pulses, 1, "protection must suppress the second pulse");
@@ -896,7 +899,7 @@ pub(crate) mod tests {
         app.world_mut().set_player_data(bag);
         app.insert_resource(journal);
         app.world_mut().entity_mut(player).insert((
-            Health::new(100),
+            Health::new(100.0),
             Defense(2),
             crate::combat::HitProtection::new(0.0),
         ));
@@ -918,7 +921,7 @@ pub(crate) mod tests {
                 .get::<Health>(player)
                 .expect("test player must have health")
                 .current(),
-            2
+            2.0
         );
 
         app.world_mut()
@@ -963,7 +966,7 @@ pub(crate) mod tests {
                 .get::<Health>(player)
                 .expect("the fixture does not install the world loader")
                 .current(),
-            0
+            0.0
         );
         assert_eq!(
             *world.resource::<State<GameState>>().get(),

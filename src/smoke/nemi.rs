@@ -28,7 +28,7 @@ pub(super) enum Check {
     Start,
     Attack(bool),
     Hit {
-        before: u16,
+        before: f64,
         first: bool,
     },
     Flee,
@@ -249,7 +249,7 @@ fn check_nemi_reactions(
             };
         }
         Check::Hit { before, first } if health.current() < before => {
-            assert_eq!(health.current(), before.saturating_sub(10));
+            assert_eq!(health.current(), (before - 10.0).max(0.0));
             assert_eq!(quest.status(LAST_LIGHT), Some(QuestStatus::Failed));
             assert!(!quest.beacon_powered());
             assert!(!nemi.can_talk());

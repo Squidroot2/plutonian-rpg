@@ -395,7 +395,7 @@ mod tests {
                 RangedAttack::new(Area::OldRelay, spit()),
                 EnemyPose::Idle,
                 Transform::IDENTITY,
-                Health::new(42),
+                Health::new(42.0),
                 RigidBody::Static,
                 Collider::cuboid(0.8, 1.2, 0.8),
             ))
@@ -418,7 +418,7 @@ mod tests {
         shots
     }
 
-    fn health(app: &App, entity: Entity) -> u16 {
+    fn health(app: &App, entity: Entity) -> f64 {
         app.world()
             .get::<Health>(entity)
             .expect("actor health")
@@ -442,7 +442,10 @@ mod tests {
         assert_eq!(tick(&mut app, 38), 0);
         assert_eq!(health(&app, player), initial_health);
         assert_eq!(tick(&mut app, 58), 1);
-        assert_eq!(health(&app, player), initial_health - spit().damage);
+        assert_eq!(
+            health(&app, player),
+            initial_health - f64::from(spit().damage)
+        );
         assert_eq!(
             app.world()
                 .get::<Transform>(enemy)

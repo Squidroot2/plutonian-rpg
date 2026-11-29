@@ -390,7 +390,7 @@ mod tests {
         let keeper = world
             .spawn((
                 Nemi,
-                Health::new(84),
+                Health::new(84.0),
                 Transform::default(),
                 Collider::sphere(0.4),
             ))
@@ -417,7 +417,7 @@ mod tests {
                 .get::<Health>(keeper)
                 .expect("Nemi health")
                 .current(),
-            83
+            83.0
         );
 
         app.world_mut().write_message(Hit {

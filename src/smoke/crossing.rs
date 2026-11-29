@@ -690,7 +690,7 @@ fn save_with_casualty(fixtures: &Fixtures, player: Entity, hits: &mut MessageWri
         .iter()
         .find(|(_, id, ..)| **id == NpcId::Isera)
         .expect("Isera is a damageable parked speaker");
-    assert_eq!(health.current(), 100);
+    assert_eq!(health.current(), 100.0);
     assert!(!dead);
     hits.write(Hit {
         source: player,
@@ -794,7 +794,7 @@ fn check_restored(
         .iter()
         .find(|(_, id, ..)| **id == NpcId::Isera)
         .expect("the parked caravan reconstructs Isera");
-    assert_eq!(health.current(), 0);
+    assert_eq!(health.current(), 0.0);
     assert!(dead && !collider);
     info!(
         "CROSSING SMOKE PASS: caravan homecoming, five walkable huts, Tovan’s two quest routes, flats loop, and two checkpoint restores"

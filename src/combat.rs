@@ -1,43 +1,67 @@
 //! Shared damage and death processing. Attack detection and presentation live in their own systems.
-use crate::{GameState, dialogue::Dialogue};
+use crate::{GameState, dialogue::Dialogue, pool::Pool};
 use avian3d::prelude::Collider;
-use az::SaturatingAs;
 use bevy::prelude::*;
 use std::time::Duration;
 
+/// Whole-point hit points on the shared fractional pool. Damage, defense,
+/// and healing stay whole numbers at the combat resolver and convert at
+/// that one boundary; only recovery makes the balance fractional, and only
+/// between ticks.
 #[derive(Component)]
 pub(crate) struct Health {
-    current: u16,
-    maximum: u16,
+    pool: Pool,
 }
 
 impl Health {
-    pub(crate) fn new(maximum: u16) -> Self {
+    pub(crate) fn new(maximum: f64) -> Self {
         Self {
-            current: maximum,
-            maximum,
+            pool: Pool::new(maximum),
         }
     }
 
-    pub(crate) fn current(&self) -> u16 {
-        self.current
+    pub(crate) fn current(&self) -> f64 {
+        self.pool.current()
     }
 
-    pub(crate) fn maximum(&self) -> u16 {
-        self.maximum
+    pub(crate) fn maximum(&self) -> f64 {
+        self.pool.maximum()
+    }
+
+    pub(crate) fn fraction(&self) -> f64 {
+        self.pool.fraction()
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.pool.is_empty()
+    }
+
+    pub(crate) fn is_full(&self) -> bool {
+        self.pool.is_full()
     }
 
     pub(crate) fn restore(&mut self) {
-        self.current = self.maximum;
+        self.pool.restore();
     }
 
-    pub(crate) fn set_maximum(&mut self, maximum: u16) {
-        self.maximum = maximum;
-        self.current = self.current.min(maximum);
+    pub(crate) fn spend(&mut self, damage: f64) {
+        self.pool.spend(damage);
     }
 
-    pub(crate) fn set_current(&mut self, health: u16) {
-        self.current = health.min(self.maximum);
+    pub(crate) fn accrue(&mut self, amount: f64) {
+        self.pool.accrue(amount);
+    }
+
+    pub(crate) fn clear_accrual(&mut self) {
+        self.pool.clear_accrual();
+    }
+
+    pub(crate) fn set_maximum(&mut self, maximum: f64) {
+        self.pool.set_maximum(maximum);
+    }
+
+    pub(crate) fn set_current(&mut self, health: f64) {
+        self.pool.set_current(health);
     }
 }
 
@@ -46,7 +70,6 @@ pub(crate) struct HealthRecovery {
     delay: Duration,
     wait: Duration,
     points_per_second: f64,
-    accrued: f64,
 }
 
 /// The player's Focus-derived casting pool. Powers spend whole points and
@@ -54,30 +77,26 @@ pub(crate) struct HealthRecovery {
 /// post-hit wait: Uumma recovers during fights by design.
 #[derive(Component)]
 pub(crate) struct Uumma {
-    current: u16,
-    maximum: u16,
+    pool: Pool,
     points_per_second: f64,
-    accrued: f64,
 }
 
 impl Uumma {
-    pub(crate) fn new(maximum: u16, points_per_second: f64) -> Self {
+    pub(crate) fn new(maximum: f64, points_per_second: f64) -> Self {
         Self {
-            current: maximum,
-            maximum,
+            pool: Pool::new(maximum),
             points_per_second,
-            accrued: 0.0,
         }
     }
 
     #[allow(dead_code, reason = "Read by the future Uumma HUD bar")]
-    pub(crate) fn current(&self) -> u16 {
-        self.current
+    pub(crate) fn current(&self) -> f64 {
+        self.pool.current()
     }
 
     #[allow(dead_code, reason = "Read by the future Uumma HUD bar")]
-    pub(crate) fn maximum(&self) -> u16 {
-        self.maximum
+    pub(crate) fn maximum(&self) -> f64 {
+        self.pool.maximum()
     }
 
     #[allow(dead_code, reason = "Read by future Power casting")]
@@ -85,15 +104,23 @@ impl Uumma {
         self.points_per_second
     }
 
-    pub(crate) fn tuning(&self) -> (u16, f64) {
-        (self.maximum, self.points_per_second)
+    pub(crate) fn tuning(&self) -> (f64, f64) {
+        (self.pool.maximum(), self.points_per_second)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn accrued(&self) -> f64 {
+        self.pool.accrued()
+    }
+
+    pub(crate) fn accrue(&mut self, amount: f64) {
+        self.pool.accrue(amount);
     }
 
     /// Raising the maximum preserves the current amount, as health and
     /// stamina do; lowering it clamps the current amount to the new maximum.
-    pub(crate) fn set_maximum(&mut self, maximum: u16) {
-        self.maximum = maximum;
-        self.current = self.current.min(maximum);
+    pub(crate) fn set_maximum(&mut self, maximum: f64) {
+        self.pool.set_maximum(maximum);
     }
 
     pub(crate) fn set_rate(&mut self, points_per_second: f64) {
@@ -101,8 +128,8 @@ impl Uumma {
     }
 
     #[allow(dead_code, reason = "Written by future Power casting")]
-    pub(crate) fn set_current(&mut self, current: u16) {
-        self.current = current.min(self.maximum);
+    pub(crate) fn set_current(&mut self, current: f64) {
+        self.pool.set_current(current);
     }
 }
 
@@ -116,7 +143,6 @@ impl HealthRecovery {
             delay,
             wait: Duration::ZERO,
             points_per_second,
-            accrued: 0.0,
         }
     }
 
@@ -265,13 +291,13 @@ fn resolve_hits(
         // any later attack from that actor, even before the death marker is applied.
         if health
             .get(hit.source)
-            .is_ok_and(|(source, _, _)| source.current == 0)
+            .is_ok_and(|(source, _, _)| source.is_empty())
         {
             continue;
         }
         if let Ok((mut target, defense, protection)) = health.get_mut(hit.target) {
             if hit.damage == 0
-                || target.current == 0
+                || target.is_empty()
                 || protection
                     .as_ref()
                     .is_some_and(|window| window.remaining > 0.0)
@@ -279,9 +305,7 @@ fn resolve_hits(
                 continue;
             }
             let defense = defense.map_or(0, |armor| armor.0);
-            target.current = target
-                .current
-                .saturating_sub(hit.damage.saturating_sub(defense).max(1));
+            target.spend(f64::from(hit.damage.saturating_sub(defense).max(1)));
             if let Some(mut protection) = protection {
                 protection.remaining = protection.duration;
             }
@@ -299,12 +323,12 @@ fn resolve_hits(
 
 fn delay_recovery_on_hit(
     mut hits: MessageReader<ConfirmedHit>,
-    mut recovery: Query<&mut HealthRecovery>,
+    mut recovery: Query<(&mut Health, &mut HealthRecovery)>,
 ) {
     for hit in hits.read() {
-        if let Ok(mut recovery) = recovery.get_mut(hit.target) {
+        if let Ok((mut health, mut recovery)) = recovery.get_mut(hit.target) {
             recovery.wait = recovery.delay;
-            recovery.accrued = 0.0;
+            health.clear_accrual();
         }
     }
 }
@@ -314,37 +338,20 @@ fn recover_health(
     mut actors: Query<(&mut Health, &mut HealthRecovery), Without<Dead>>,
 ) {
     for (mut health, mut recovery) in &mut actors {
-        if health.current == 0 || health.current >= health.maximum {
+        if health.is_empty() || health.is_full() {
             continue;
         }
         let delta = time.delta();
         let active = delta.saturating_sub(recovery.wait);
         recovery.wait = recovery.wait.saturating_sub(delta);
-        recovery.accrued += active.as_secs_f64() * recovery.points_per_second;
-        let points = recovery.accrued.floor();
-        recovery.accrued -= points;
-        if points > 0.0 {
-            health.current += points
-                .saturating_as::<u16>()
-                .min(health.maximum - health.current);
-        }
+        health.accrue(active.as_secs_f64() * recovery.points_per_second);
     }
 }
 
 fn recover_uumma(time: Res<Time<Fixed>>, mut actors: Query<&mut Uumma, Without<Dead>>) {
     for mut pool in &mut actors {
-        if pool.current >= pool.maximum {
-            continue;
-        }
-        let delta = time.delta();
-        pool.accrued += delta.as_secs_f64() * pool.points_per_second;
-        let points = pool.accrued.floor();
-        pool.accrued -= points;
-        if points > 0.0 {
-            pool.current += points
-                .saturating_as::<u16>()
-                .min(pool.maximum - pool.current);
-        }
+        let gain = time.delta_secs_f64() * pool.rate();
+        pool.accrue(gain);
     }
 }
 
@@ -362,7 +369,7 @@ fn mark_deaths(
     mut defeats: MessageWriter<ActorDefeated>,
 ) {
     for (entity, health) in &health {
-        if health.current == 0 {
+        if health.is_empty() {
             commands.entity(entity).insert(Dead);
             defeats.write(ActorDefeated(entity));
         }
@@ -449,10 +456,10 @@ mod tests {
                 20,
             )));
         let world = app.world_mut();
-        let attacker = world.spawn(Health::new(100)).id();
+        let attacker = world.spawn(Health::new(100.0)).id();
         let target = world
             .spawn((
-                Health::new(10),
+                Health::new(10.0),
                 Defense(2),
                 RemoveColliderOnDeath,
                 Collider::sphere(0.5),
@@ -486,7 +493,7 @@ mod tests {
                 .get::<Health>(target)
                 .expect("corpse still has health data")
                 .current(),
-            0
+            0.0
         );
         assert!(world.get::<Dead>(target).is_some());
         assert!(world.get::<Collider>(target).is_none());
@@ -495,7 +502,7 @@ mod tests {
                 .get::<Health>(attacker)
                 .expect("attacker survives")
                 .current(),
-            100
+            100.0
         );
         assert_eq!(
             confirmed
@@ -524,7 +531,11 @@ mod tests {
         let world = app.world_mut();
         let source = world.spawn_empty().id();
         let target = world
-            .spawn((Health::new(5), Defense(u16::MAX), HitProtection::new(0.75)))
+            .spawn((
+                Health::new(5.0),
+                Defense(u16::MAX),
+                HitProtection::new(0.75),
+            ))
             .id();
         let strike = Hit {
             source,
@@ -542,7 +553,7 @@ mod tests {
             .world()
             .get::<Health>(target)
             .expect("target must have health");
-        assert_eq!(health.current(), 4);
+        assert_eq!(health.current(), 4.0);
     }
 
     #[test]
@@ -556,17 +567,20 @@ mod tests {
         app.world_mut()
             .resource_mut::<NextState<GameState>>()
             .set(GameState::Playing);
-        let pool = app.world_mut().spawn(Uumma::new(100, 5.0)).id();
+        let pool = app.world_mut().spawn(Uumma::new(100.0, 5.0)).id();
         app.world_mut()
             .get_mut::<Uumma>(pool)
             .expect("spawned pool")
-            .set_current(90);
+            .set_current(90.0);
         // Five points per second accrue 0.078125 per tick: twelve ticks stay
         // fractional and the thirteenth applies the first whole point.
         for _ in 0..12 {
             app.update();
         }
-        assert_eq!(app.world().get::<Uumma>(pool).expect("pool").current(), 90);
+        assert_eq!(
+            app.world().get::<Uumma>(pool).expect("pool").current(),
+            90.0
+        );
         // Confirmed hits do not pause Uumma the way they pause health.
         for _ in 0..13 {
             app.world_mut().write_message(ConfirmedHit {
@@ -576,17 +590,20 @@ mod tests {
             });
             app.update();
         }
-        assert_eq!(app.world().get::<Uumma>(pool).expect("pool").current(), 91);
+        assert_eq!(
+            app.world().get::<Uumma>(pool).expect("pool").current(),
+            91.0
+        );
         // Recovery caps at the maximum instead of overflowing it.
         app.world_mut()
             .get_mut::<Uumma>(pool)
             .expect("spawned pool")
-            .set_current(99);
+            .set_current(99.0);
         for _ in 0..64 {
             app.update();
         }
         let pool = app.world().get::<Uumma>(pool).expect("pool");
-        assert_eq!(pool.current(), 100);
-        assert!(pool.accrued < 1.0);
+        assert_eq!(pool.current(), 100.0);
+        assert!(pool.accrued() < 1.0);
     }
 }

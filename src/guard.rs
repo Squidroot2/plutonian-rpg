@@ -413,7 +413,7 @@ mod tests {
         app.cleanup();
         let items = test_items();
         let (ranks, mut bag, mut equipment) = test_npcs().loadout(NpcId::Sella, items);
-        assert_eq!(ranks.effects().health, 140);
+        assert_eq!(ranks.effects().health, 140.0);
         assert_eq!(equipment.total_defense(items), 8);
         if dual_wield {
             assert!(bag.add(crate::inventory::ItemKind::Shortsword, 2));
@@ -439,7 +439,7 @@ mod tests {
         let player = world
             .spawn((
                 Player::default(),
-                Health::new(200),
+                Health::new(200.0),
                 RigidBody::Static,
                 Collider::capsule(0.32, 1.15),
                 Transform::from_xyz(
@@ -489,7 +489,7 @@ mod tests {
                 .get::<Health>(player)
                 .expect("player health")
                 .current(),
-            142
+            142.0
         );
         app.world_mut().write_message(Hit {
             source: player,
@@ -540,11 +540,11 @@ mod tests {
             let world = app.world_mut();
             let player = world.spawn(Player::default()).id();
             let stranger = world.spawn_empty().id();
-            let other_target = world.spawn(Health::new(10)).id();
+            let other_target = world.spawn(Health::new(10.0)).id();
             let protected = [
-                world.spawn((Nemi, Health::new(84))).id(),
-                world.spawn((GuardPost::West, Health::new(140))).id(),
-                world.spawn((GuardPost::East, Health::new(140))).id(),
+                world.spawn((Nemi, Health::new(84.0))).id(),
+                world.spawn((GuardPost::West, Health::new(140.0))).id(),
+                world.spawn((GuardPost::East, Health::new(140.0))).id(),
             ];
             let target = protected[target_index];
             for (source, target, damage) in [

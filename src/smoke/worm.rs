@@ -263,7 +263,11 @@ fn check_worm_combat(
                 enemy.translation.distance(home) > 1.0,
                 "worm must pursue before biting"
             );
-            assert_eq!(player_health.current(), 100, "wind-up must not deal damage");
+            assert_eq!(
+                player_health.current(),
+                100.0,
+                "wind-up must not deal damage"
+            );
             assert_eq!(bar_visibility.single().ok(), Some(&Visibility::Hidden));
             orbit.yaw = 1.1;
             orbit.pitch = 0.44;
@@ -288,7 +292,7 @@ fn check_worm_combat(
                 );
                 assert_eq!(
                     player_health.current(),
-                    100,
+                    100.0,
                     "the dodge hop must evade the bite"
                 );
                 assert_eq!(
@@ -299,10 +303,10 @@ fn check_worm_combat(
                 *phase = Encounter::TakeBite;
             }
         }
-        Encounter::TakeBite if player_health.current() < 100 => {
+        Encounter::TakeBite if player_health.current() < 100.0 => {
             assert_eq!(
                 player_health.current(),
-                80,
+                80.0,
                 "one unarmored bite must deal 20 damage"
             );
             assert_eq!(
@@ -321,7 +325,7 @@ fn check_worm_combat(
             *phase = Encounter::Fight { captured: false };
         }
         Encounter::Fight { captured: false }
-            if (1..worm_health.maximum()).contains(&worm_health.current()) =>
+            if (1.0..worm_health.maximum()).contains(&worm_health.current()) =>
         {
             assert_eq!(
                 impacts.iter().count(),
@@ -332,7 +336,7 @@ fn check_worm_combat(
             capture(&mut commands, "worm-hit");
             *phase = Encounter::Fight { captured: true };
         }
-        Encounter::Fight { .. } if worm_health.current() == 0 => {
+        Encounter::Fight { .. } if worm_health.current() == 0.0 => {
             assert!(
                 collider.is_none(),
                 "the collapsed worm must release its collider"

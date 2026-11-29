@@ -56,7 +56,7 @@ systems.
 
 The file begins with the six-byte `PLUT` header and a little-endian schema
 version, followed by a bitcode-encoded snapshot.
-The current schema is version 15, and it is the only supported format.
+The current schema is version 19, and it is the only supported format.
 It stores the player name in the snapshot and restores it when the run is loaded.
 It encodes item, encounter, dungeon, pickup, and NPC IDs as strings.
 Persistent NPC state is stored alongside the snapshot payload.

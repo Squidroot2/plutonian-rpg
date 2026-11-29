@@ -46,7 +46,7 @@ In each formula, `rank` is the rank of the attribute on that row.
 
 **Vitality** sets the passive healing rate after the existing five-second wait
 following damage.
-  Accumulate fractional healing and apply it in whole HP.
+  The shared pool accumulates fractional healing and applies it in whole HP.
 Taking damage restarts the wait and clears the accumulated healing.
   Recovery
 applies to living characters up to their maximum health.
@@ -191,10 +191,10 @@ Attach the following components to the player root entity, alongside
 | --- | --- |
 | `AttributeRanks` | Current ranks keyed by attribute ID |
 | `CharacterProgress` | Character level and unspent points |
-| `Health` | Current and maximum HP |
-| `HealthRecovery` | HP per second, post-hit wait, and accumulated fractional HP |
-| `Stamina` | Current and maximum stamina and the full recovery rate |
-| `Uumma` | Current and maximum Uumma and its recovery rate |
+| `Health` | Current and maximum HP on the shared fractional pool |
+| `HealthRecovery` | HP per second and the post-hit wait |
+| `Stamina` | Current and maximum stamina and the full recovery rate, on the shared pool |
+| `Uumma` | Current and maximum Uumma and its recovery rate, on the shared pool |
 | `MovementCosts` | Derived jump and dodge costs |
 | `CarryLimits` | Derived carrying capacity and walk-only weight limit |
 | `MeleeDamageMultiplier` | Derived damage multiplier as a whole percentage |
@@ -216,7 +216,7 @@ The shared recovery system continues to query `Health` and
 | Schedule | Work |
 | --- | --- |
 | `Update`, before `CombatSystems::Detect` | Apply spend requests, then synchronize capabilities for changed ranks. Chain these systems so weapon detection reads the updated values. |
-| `FixedUpdate` | Movement reads `MovementCosts` and `CarryLimits` and spends or recovers `Stamina`. Keep the existing grounded, action, and walk-pace checks for stamina recovery. Health recovery uses `Time<Fixed>` and `HealthRecovery` to apply whole points to living actors. A fixed tick uses the latest committed values. |
+| `FixedUpdate` | Movement reads `MovementCosts` and `CarryLimits` and spends or recovers `Stamina`. Keep the existing grounded, action, and walk-pace checks for stamina recovery. Health recovery uses `Time<Fixed>` and accrues through the shared pool, landing whole points on living actors; Uumma accrues the same way with no post-hit wait, while stamina recovers fractionally into its balance. A fixed tick uses the latest committed values. |
 | `Update`, `CombatSystems::Detect` | Weapon detection uses the same dodge cost and carrying limits as movement. At contact, scale that hand's base weapon damage and emit the existing `Hit` message. |
 | `Update`, `CombatSystems::Resolve` | Shared combat applies defense and hit protection, emits `ConfirmedHit`, resets the recovery wait on a damaging hit, and marks deaths. |
 | `Update`, after `CombatSystems::Resolve` | Award XP and apply level gains before saving or refreshing the Character panel. |
@@ -241,7 +241,7 @@ Use `Changed<AttributeRanks>` to trigger capability synchronization.
   Compare
 derived values before writing components, so a Strength spend marks only
 its affected capabilities.
-  Keep the remaining post-hit wait and fractional
+  Keep the remaining post-hit wait and the pool's fractional
 progress when Vitality changes.
   Reset both on the next damaging hit using the
 existing combat path.
