@@ -206,8 +206,10 @@ pub(crate) struct MeleeDamageMultiplier(DamageSkillMultiplier);
 struct DamageSkillMultiplier(u16);
 
 impl DamageSkillMultiplier {
+    const BASE_PERCENTS: u16 = 95;
+
     fn for_rank(rank: u8) -> Self {
-        Self(95 + u16::from(rank))
+        Self(Self::BASE_PERCENTS + u16::from(rank))
     }
 
     fn percent(self) -> u16 {
@@ -280,6 +282,13 @@ impl RangedDamageMultiplier {
     }
 }
 
+const RESOURCE_MAXIMUM_BASE: u16 = 80;
+const RESOURCE_MAXIMUM_PER_RANK: u16 = 4;
+const HEALTH_RECOVERY_PERCENTS_OF_MAXIMUM: u16 = 10;
+const STAMINA_RECOVERY_PERCENTS_OF_MAXIMUM: u16 = 25;
+const UUMMA_RECOVERY_PERCENTS_OF_MAXIMUM: u16 = 5;
+const PERCENT_WHOLE: u16 = 100;
+
 pub(crate) struct AttributeEffects {
     pub(crate) health: u16,
     pub(crate) health_per_second: f64,
@@ -297,17 +306,21 @@ pub(crate) struct AttributeEffects {
 
 impl From<&AttributeRanks> for AttributeEffects {
     fn from(ranks: &AttributeRanks) -> Self {
-        let maximum = |id| 80 + 4 * u16::from(ranks.rank(id));
+        let maximum =
+            |id| RESOURCE_MAXIMUM_BASE + RESOURCE_MAXIMUM_PER_RANK * u16::from(ranks.rank(id));
         let health = maximum(AttributeId::Vitality);
         let stamina = f32::from(maximum(AttributeId::Endurance));
         let uumma = maximum(AttributeId::Focus);
         Self {
             health,
-            health_per_second: f64::from(health) / 10.0,
+            health_per_second: f64::from(health) * f64::from(HEALTH_RECOVERY_PERCENTS_OF_MAXIMUM)
+                / f64::from(PERCENT_WHOLE),
             stamina,
-            stamina_per_second: stamina / 4.0,
+            stamina_per_second: stamina * f32::from(STAMINA_RECOVERY_PERCENTS_OF_MAXIMUM)
+                / f32::from(PERCENT_WHOLE),
             uumma,
-            uumma_per_second: f64::from(uumma) / 20.0,
+            uumma_per_second: f64::from(uumma) * f64::from(UUMMA_RECOVERY_PERCENTS_OF_MAXIMUM)
+                / f64::from(PERCENT_WHOLE),
             costs: MovementCosts::for_rank(ranks.rank(AttributeId::Agility)),
             carry: CarryLimits::for_rank(ranks.rank(AttributeId::Endurance)),
             melee: MeleeDamageMultiplier::for_rank(ranks.rank(AttributeId::Strength)),
