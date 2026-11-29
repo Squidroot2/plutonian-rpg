@@ -66,6 +66,21 @@ at the rate above.
 It is deliberately **not**
 a per-day resource.
 
+Like health,
+Uumma recovery pauses for five seconds
+after a confirmed hit on the player,
+restarting on each new hit.
+At high Focus
+an unpaused pool would refill
+roughly one Crystal Bolt per second
+while fighting,
+and since damage does not interrupt casting,
+the post-hit wait is the only economic pressure
+a hit applies to a caster:
+burst brought into a fight is unaffected,
+while refilling it requires the same disengagement
+health does.
+
 The deciding reason is what
 already heals the player.
 Natural health recovery
