@@ -48,12 +48,8 @@ impl Health {
         self.pool.spend(damage);
     }
 
-    pub(crate) fn accrue(&mut self, amount: f64) {
-        self.pool.accrue(amount);
-    }
-
-    pub(crate) fn clear_accrual(&mut self) {
-        self.pool.clear_accrual();
+    pub(crate) fn recover(&mut self, amount: f64) {
+        self.pool.recover(amount);
     }
 
     pub(crate) fn set_maximum(&mut self, maximum: f64) {
@@ -73,7 +69,7 @@ pub(crate) struct HealthRecovery {
 }
 
 /// The player's Focus-derived casting pool. Powers spend whole points and
-/// recovery accrues fractionally, mirroring health recovery but with no
+/// recovery lands fractionally, mirroring health recovery but with no
 /// post-hit wait: Uumma recovers during fights by design.
 #[derive(Component)]
 pub(crate) struct Uumma {
@@ -108,13 +104,8 @@ impl Uumma {
         (self.pool.maximum(), self.points_per_second)
     }
 
-    #[cfg(test)]
-    pub(crate) fn accrued(&self) -> f64 {
-        self.pool.accrued()
-    }
-
-    pub(crate) fn accrue(&mut self, amount: f64) {
-        self.pool.accrue(amount);
+    pub(crate) fn recover(&mut self, amount: f64) {
+        self.pool.recover(amount);
     }
 
     /// Raising the maximum preserves the current amount, as health and
@@ -323,12 +314,11 @@ fn resolve_hits(
 
 fn delay_recovery_on_hit(
     mut hits: MessageReader<ConfirmedHit>,
-    mut recovery: Query<(&mut Health, &mut HealthRecovery)>,
+    mut recovery: Query<&mut HealthRecovery>,
 ) {
     for hit in hits.read() {
-        if let Ok((mut health, mut recovery)) = recovery.get_mut(hit.target) {
+        if let Ok(mut recovery) = recovery.get_mut(hit.target) {
             recovery.wait = recovery.delay;
-            health.clear_accrual();
         }
     }
 }
@@ -344,14 +334,14 @@ fn recover_health(
         let delta = time.delta();
         let active = delta.saturating_sub(recovery.wait);
         recovery.wait = recovery.wait.saturating_sub(delta);
-        health.accrue(active.as_secs_f64() * recovery.points_per_second);
+        health.recover(active.as_secs_f64() * recovery.points_per_second);
     }
 }
 
 fn recover_uumma(time: Res<Time<Fixed>>, mut actors: Query<&mut Uumma, Without<Dead>>) {
     for mut pool in &mut actors {
         let gain = time.delta_secs_f64() * pool.rate();
-        pool.accrue(gain);
+        pool.recover(gain);
     }
 }
 
@@ -557,7 +547,7 @@ mod tests {
     }
 
     #[test]
-    fn uumma_recovers_whole_points_up_to_its_maximum_during_fights() {
+    fn uumma_recovers_fractionally_up_to_its_maximum_during_fights() {
         const STEP: Duration = Duration::from_micros(15_625);
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, StatesPlugin, CombatPlugin))
@@ -567,19 +557,22 @@ mod tests {
         app.world_mut()
             .resource_mut::<NextState<GameState>>()
             .set(GameState::Playing);
+        // The first update applies the state transition before the fixed
+        // schedule sees `Playing`, so establish it before counting ticks.
+        app.update();
         let pool = app.world_mut().spawn(Uumma::new(100.0, 5.0)).id();
         app.world_mut()
             .get_mut::<Uumma>(pool)
             .expect("spawned pool")
             .set_current(90.0);
-        // Five points per second accrue 0.078125 per tick: twelve ticks stay
-        // fractional and the thirteenth applies the first whole point.
+        // Five points per second recover 0.078125 per tick, straight into
+        // the fractional balance.
         for _ in 0..12 {
             app.update();
         }
         assert_eq!(
             app.world().get::<Uumma>(pool).expect("pool").current(),
-            90.0
+            90.9375
         );
         // Confirmed hits do not pause Uumma the way they pause health.
         for _ in 0..13 {
@@ -592,7 +585,7 @@ mod tests {
         }
         assert_eq!(
             app.world().get::<Uumma>(pool).expect("pool").current(),
-            91.0
+            91.953125
         );
         // Recovery caps at the maximum instead of overflowing it.
         app.world_mut()
@@ -604,6 +597,6 @@ mod tests {
         }
         let pool = app.world().get::<Uumma>(pool).expect("pool");
         assert_eq!(pool.current(), 100.0);
-        assert!(pool.accrued() < 1.0);
+        assert_eq!(pool.maximum(), 100.0);
     }
 }
