@@ -2,7 +2,9 @@
 
 (
     model: "carapace_shield_worn",
+    pickup_model: "carapace_shield",
     shots: {
+        "pickup": (mount: Ground),
         "rest": (
             mount: Socket("sword_grip_left"),
             view: Front,
@@ -22,6 +24,24 @@
             mount: Socket("shield_holster"),
             view: Back,
             pose: (clip: "Idle", frame: 0),
+        ),
+        "block-walk": (
+            mount: Socket("sword_grip_left"),
+            view: Front,
+            pose: (
+                clip: "Walk",
+                frame: 18,
+                overlay: (clip: "ShieldBlockIdle", frame: 12),
+            ),
+        ),
+        "block-strafe": (
+            mount: Socket("sword_grip_left"),
+            view: Front,
+            pose: (
+                clip: "StrafeLeft",
+                frame: 14,
+                overlay: (clip: "ShieldBlockIdle", frame: 6),
+            ),
         ),
     },
 )

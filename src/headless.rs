@@ -34,7 +34,7 @@ use bevy::{
 
 const STEP: Duration = Duration::from_millis(20);
 
-fn app() -> App {
+pub(crate) fn app() -> App {
     let mut app = App::new();
     app.register_asset_source("data", AssetSourceBuilder::platform_default("data", None));
     app.add_plugins((
@@ -779,7 +779,7 @@ fn assert_restored_state(world: &mut World, old_player: Entity) {
         .expect("gate probe system must run");
 }
 
-fn step_until(app: &mut App, budget: usize, condition: impl Fn(&mut World) -> bool) {
+pub(crate) fn step_until(app: &mut App, budget: usize, condition: impl Fn(&mut World) -> bool) {
     for _ in 0..budget {
         app.update();
         if condition(app.world_mut()) {

@@ -268,16 +268,49 @@ const ARM_MASKS: [u64; 2] = [1 << 0, 1 << 1];
 const BODY_GROUP: u32 = 2;
 const MUSKET_GRIP_GROUP: u32 = 3;
 
-pub(crate) fn add_weapon_animation_masks(
+/// Disjoint ownership of a weapon pose and the locomotion it is layered over.
+#[derive(Clone, Copy)]
+pub(crate) enum WeaponPoseMask {
+    Musket,
+    Arm(Hand),
+}
+
+impl WeaponPoseMask {
+    pub(crate) fn base(self) -> u64 {
+        match self {
+            Self::Musket => ARM_MASKS[0] | ARM_MASKS[1] | (1 << MUSKET_GRIP_GROUP),
+            Self::Arm(hand) => ARM_MASKS[usize::from(hand)],
+        }
+    }
+
+    pub(crate) fn overlay(self) -> u64 {
+        match self {
+            Self::Musket => 1 << BODY_GROUP,
+            Self::Arm(hand) => {
+                (1 << BODY_GROUP) | (1 << MUSKET_GRIP_GROUP) | ARM_MASKS[1 - usize::from(hand)]
+            }
+        }
+    }
+}
+
+pub(crate) const WEAPON_MASK_REFERENCE: &str = CLIPS[SWORD_LOCOMOTION_START];
+
+#[cfg(feature = "smoke")]
+pub(crate) fn preview_overlay_mask(clip: &str) -> Option<WeaponPoseMask> {
+    // The shield art contract uses the off-hand mask; stance playback is integrated separately.
+    if matches!(
+        clip,
+        "ShieldRaise" | "ShieldLower" | "ShieldBlockIdle" | "ShieldBlockedHit"
+    ) {
+        return Some(WeaponPoseMask::Arm(Hand::Off));
+    }
+    ranged_pose::overlay_mask(clip)
+}
+
+pub(crate) fn add_weapon_mask_groups(
     graph: &mut AnimationGraph,
-    nodes: &[AnimationNodeIndex; CLIPS.len()],
-    handles: &[Handle<AnimationClip>; CLIPS.len()],
-    clips: &Assets<AnimationClip>,
-) -> Result<WeaponAnimations, String> {
-    let idle = &handles[SWORD_LOCOMOTION_START];
-    let idle_clip = clips
-        .get(idle)
-        .ok_or("SwordIdle animation is unavailable")?;
+    idle_clip: &AnimationClip,
+) -> Result<(), String> {
     let arms = std::array::from_fn::<_, 2, _>(|index| {
         let [arm, forearm] = WEAPON_ARM_BONES[index];
         let grip = [RIGHT_SWORD_GRIP, LEFT_SWORD_GRIP][index];
@@ -312,6 +345,20 @@ pub(crate) fn add_weapon_animation_masks(
             graph.add_target_to_mask_group(target, BODY_GROUP);
         }
     }
+    Ok(())
+}
+
+pub(crate) fn add_weapon_animation_masks(
+    graph: &mut AnimationGraph,
+    nodes: &[AnimationNodeIndex; CLIPS.len()],
+    handles: &[Handle<AnimationClip>; CLIPS.len()],
+    clips: &Assets<AnimationClip>,
+) -> Result<WeaponAnimations, String> {
+    let idle = &handles[SWORD_LOCOMOTION_START];
+    let idle_clip = clips
+        .get(idle)
+        .ok_or_else(|| format!("{WEAPON_MASK_REFERENCE} animation is unavailable"))?;
+    add_weapon_mask_groups(graph, idle_clip)?;
     let sword_guards = [0, 1].map(|side| {
         let other_arm = ARM_MASKS[1 - side];
         // Both slashes can contribute to the torso, but each controls only its own arm.
