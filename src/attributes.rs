@@ -284,10 +284,9 @@ impl RangedDamageMultiplier {
 
 const RESOURCE_MAXIMUM_BASE: u16 = 80;
 const RESOURCE_MAXIMUM_PER_RANK: u16 = 4;
-const HEALTH_RECOVERY_PERCENTS_OF_MAXIMUM: u16 = 10;
-const STAMINA_RECOVERY_PERCENTS_OF_MAXIMUM: u16 = 25;
-const UUMMA_RECOVERY_PERCENTS_OF_MAXIMUM: u16 = 5;
-const PERCENT_WHOLE: u16 = 100;
+const HEALTH_RECOVERY_RATE: f64 = 0.10;
+const STAMINA_RECOVERY_RATE: f64 = 0.25;
+const UUMMA_RECOVERY_RATE: f64 = 0.05;
 
 pub(crate) struct AttributeEffects {
     pub(crate) health: u16,
@@ -313,14 +312,11 @@ impl From<&AttributeRanks> for AttributeEffects {
         let uumma = maximum(AttributeId::Focus);
         Self {
             health,
-            health_per_second: f64::from(health) * f64::from(HEALTH_RECOVERY_PERCENTS_OF_MAXIMUM)
-                / f64::from(PERCENT_WHOLE),
+            health_per_second: f64::from(health) * f64::from(HEALTH_RECOVERY_RATE),
             stamina,
-            stamina_per_second: stamina * f32::from(STAMINA_RECOVERY_PERCENTS_OF_MAXIMUM)
-                / f32::from(PERCENT_WHOLE),
+            stamina_per_second: stamina * f32::from(STAMINA_RECOVERY_RATE),
             uumma,
-            uumma_per_second: f64::from(uumma) * f64::from(UUMMA_RECOVERY_PERCENTS_OF_MAXIMUM)
-                / f64::from(PERCENT_WHOLE),
+            uumma_per_second: f64::from(uumma) * f64::from(UUMMA_RECOVERY_RATE),
             costs: MovementCosts::for_rank(ranks.rank(AttributeId::Agility)),
             carry: CarryLimits::for_rank(ranks.rank(AttributeId::Endurance)),
             melee: MeleeDamageMultiplier::for_rank(ranks.rank(AttributeId::Strength)),
