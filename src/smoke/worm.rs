@@ -407,7 +407,7 @@ fn check_worm_loot(
             capture(&mut commands, "worm-loot");
             click(
                 &mut commands.ecs,
-                LootAction::Take,
+                LootAction::Take(0),
                 &actions,
                 window.single().expect("smoke window"),
                 camera.single().expect("player camera"),

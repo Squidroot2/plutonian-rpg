@@ -5,7 +5,7 @@
         name: "Ice worm",
         health: 30,
         xp: 35,
-        loot: (item: "worm_meat", quantity: 1),
+        loot: [(item: "worm_meat", min: 1, max: 1, chance: 1.0)],
         behavior: Worm(
             speed_mps: 2.4,
             bite: (range_m: 1.5, windup_seconds: 0.55, recovery_seconds: 0.85, damage: 20),
@@ -17,7 +17,7 @@
         name: "Relay roach",
         health: 20,
         xp: 25,
-        loot: (item: "roach_meat", quantity: 1),
+        loot: [(item: "roach_meat", min: 1, max: 1, chance: 1.0)],
         behavior: Roach(
             speed_mps: 3.5,
             bite: (range_m: 1.5, windup_seconds: 0.4, recovery_seconds: 0.8, damage: 12),
@@ -29,7 +29,7 @@
         name: "Hushcap",
         health: 42,
         xp: 45,
-        loot: (item: "mycelium", quantity: 1),
+        loot: [(item: "mycelium", min: 1, max: 1, chance: 1.0)],
         behavior: Hushcap(
             spit: (
                 sight_m: 8.0,

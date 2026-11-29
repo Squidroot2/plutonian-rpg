@@ -3,7 +3,8 @@ use crate::{
     GameState,
     attributes::{CarryLimits, MeleeDamageMultiplier},
     combat::{
-        ActorDefeated, CombatSystems, ConfirmedHit, Dead, Hit, HitReaction, RemoveColliderOnDeath,
+        ActorDefeated, CombatSystems, ConfirmedHit, Dead, Hit, HitReaction, LootedCorpseFade,
+        RemoveColliderOnDeath,
     },
     content::{Enemies, EnemyArchetype, Items, NpcId, Npcs},
     dialogue::{Dialogue, Speaker},
@@ -192,7 +193,7 @@ fn spawn_guards(
                     RemoveColliderOnDeath,
                     ExperienceReward::new(xp),
                     CorpseLoot {
-                        stack: Some(Pickup { item, quantity: 1 }),
+                        stacks: vec![Pickup { item, quantity: 1 }],
                         area: Area::Surface,
                     },
                     Speaker::new(npc.key(), Area::Surface, post.interaction_height()),
@@ -372,12 +373,17 @@ fn sync_gait(mut guards: Query<(&GroundMovement, &mut NpcGait), With<GuardPost>>
 fn resolve_armed_loot(
     mut defeats: MessageReader<ActorDefeated>,
     mut guards: Query<(&Equipment, &mut CorpseLoot), With<GuardPost>>,
+    mut commands: Commands,
 ) {
     for ActorDefeated(entity) in defeats.read() {
         if let Ok((equipment, mut loot)) = guards.get_mut(*entity) {
-            loot.stack = equipment
+            loot.stacks = equipment
                 .get(EquipmentSlot::MainHand)
-                .map(|item| Pickup { item, quantity: 1 });
+                .map(|item| vec![Pickup { item, quantity: 1 }])
+                .unwrap_or_default();
+            if loot.is_empty() {
+                commands.entity(*entity).insert(LootedCorpseFade(0.0));
+            }
         }
     }
 }
@@ -464,10 +470,10 @@ mod tests {
                     ready: None,
                 },
                 CorpseLoot {
-                    stack: Some(Pickup {
+                    stacks: vec![Pickup {
                         item: weapon,
                         quantity: 1,
-                    }),
+                    }],
                     area: Area::Surface,
                 },
             ))
@@ -503,7 +509,9 @@ mod tests {
         let loot = world
             .get::<CorpseLoot>(guard)
             .expect("guard corpse")
-            .stack
+            .stacks
+            .first()
+            .copied()
             .expect("unlooted weapon");
         assert_eq!((loot.item.as_str(), loot.quantity), ("guard_polearm", 1));
     }

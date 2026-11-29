@@ -410,7 +410,10 @@ pub(super) fn drive(
         }
         CaveCheck::ApproachCorpse if dead => {
             assert_eq!(xp.0, super::SHIPPED_HUSHCAP_XP);
-            assert_eq!(corpse.stack.expect("Hushcap loot").item, ItemKind::Mycelium);
+            assert_eq!(
+                corpse.stacks.first().expect("Hushcap loot").item,
+                ItemKind::Mycelium
+            );
             if nearby.0 == Some((cap, InteractionTarget::Corpse)) {
                 keys.press(KeyCode::KeyE);
                 *phase = CaveCheck::TakeLoot;
@@ -422,7 +425,7 @@ pub(super) fn drive(
             assert_eq!(inventory.count(ItemKind::Mycelium), 0);
             click(
                 &mut commands.ecs,
-                LootAction::Take,
+                LootAction::Take(0),
                 &actions,
                 window.single().expect("cave smoke window"),
                 camera.single().expect("cave smoke camera"),
@@ -430,7 +433,7 @@ pub(super) fn drive(
             *phase = CaveCheck::CloseLoot;
         }
         CaveCheck::CloseLoot if inventory.count(ItemKind::Mycelium) == 1 => {
-            assert!(corpse.stack.is_none());
+            assert!(corpse.is_empty());
             keys.press(KeyCode::Escape);
             *phase = CaveCheck::Return(OUTBOUND.len() - 1);
         }

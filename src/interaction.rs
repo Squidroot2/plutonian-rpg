@@ -50,15 +50,26 @@ pub enum InteractionTarget {
 }
 #[derive(Component)]
 pub(crate) struct CorpseLoot {
-    pub(crate) stack: Option<Pickup>,
+    pub(crate) stacks: Vec<Pickup>,
     pub(crate) area: Area,
 }
 
 impl CorpseLoot {
+    pub(crate) fn empty(area: Area) -> Self {
+        Self {
+            stacks: Vec::new(),
+            area,
+        }
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.stacks.is_empty()
+    }
+
     #[cfg(test)]
     pub(crate) fn new(item: ItemKind, area: Area) -> Self {
         Self {
-            stack: Some(Pickup { item, quantity: 1 }),
+            stacks: vec![Pickup { item, quantity: 1 }],
             area,
         }
     }
@@ -212,7 +223,7 @@ impl CandidateItem<'_, '_> {
             (InteractionTarget::Dungeon(dungeon), height)
         } else if self
             .corpse
-            .is_some_and(|loot| self.dead && loot.area == area && loot.stack.is_some())
+            .is_some_and(|loot| self.dead && loot.area == area && !loot.is_empty())
         {
             (InteractionTarget::Corpse, 0.0)
         } else if let Some(&chest) = self.chest.filter(|_| area == Area::Surface) {
@@ -1122,13 +1133,12 @@ mod tests {
                     .actor_data_mut::<Inventory>()
                     .add(item, u32::MAX)
             );
-            click(&mut app, LootAction::Take);
+            click(&mut app, LootAction::Take(0));
             assert!(
-                app.world()
+                !app.world()
                     .get::<CorpseLoot>(corpse)
                     .expect("loot")
-                    .stack
-                    .is_some()
+                    .is_empty()
             );
             assert!(
                 app.world_mut()
@@ -1136,14 +1146,13 @@ mod tests {
                     .remove(item, u32::MAX)
             );
 
-            click(&mut app, LootAction::Take);
+            click(&mut app, LootAction::Take(0));
             assert_eq!(app.world().actor_data::<Inventory>().count(item), 1);
             assert!(
                 app.world()
                     .get::<CorpseLoot>(corpse)
                     .expect("corpse remains")
-                    .stack
-                    .is_none()
+                    .is_empty()
             );
             click(&mut app, LootAction::Close);
             app.update();
@@ -1151,6 +1160,116 @@ mod tests {
             assert!(app.world().resource::<Nearby>().0.is_none());
             assert_eq!(app.world().actor_data::<Inventory>().count(item), 1);
         }
+    }
+
+    #[test]
+    fn multi_stack_corpse_stays_lootable_until_last_stack_starts_fade() {
+        use crate::{
+            combat::LootedCorpseFade, interaction::pointer_click, ui::loot_ui::LootAction,
+        };
+
+        let mut app = test_app();
+        let window = app.world_mut().spawn_empty().id();
+        let camera = app.world_mut().spawn_empty().id();
+        let click = |app: &mut App, action| {
+            let world = app.world_mut();
+            let button = world
+                .query::<(Entity, &LootAction)>()
+                .iter(world)
+                .find(|(_, current)| **current == action)
+                .expect("loot action")
+                .0;
+            world.trigger(pointer_click(button, window, camera));
+        };
+
+        let empty_corpse = app
+            .world_mut()
+            .spawn((
+                Dead,
+                Name::new("Empty corpse"),
+                Transform::from_xyz(0.0, 0.0, -2.0),
+                CorpseLoot::empty(Area::Surface),
+            ))
+            .id();
+        app.update();
+        assert!(
+            app.world().resource::<Nearby>().0.is_none(),
+            "zero-stack corpse must not offer an interaction prompt"
+        );
+        app.world_mut().despawn(empty_corpse);
+
+        let corpse = app
+            .world_mut()
+            .spawn((
+                Dead,
+                Name::new("Multi-stack corpse"),
+                Transform::from_xyz(0.0, 0.0, -2.0),
+                CorpseLoot {
+                    stacks: vec![
+                        Pickup {
+                            item: ItemKind::WormMeat,
+                            quantity: 2,
+                        },
+                        Pickup {
+                            item: ItemKind::RoachMeat,
+                            quantity: 1,
+                        },
+                    ],
+                    area: Area::Surface,
+                },
+            ))
+            .id();
+
+        press_interact(&mut app);
+        assert_eq!(
+            *app.world().resource::<State<GameState>>().get(),
+            GameState::Looting
+        );
+        click(&mut app, LootAction::Take(0));
+        assert_eq!(
+            app.world()
+                .actor_data::<Inventory>()
+                .count(ItemKind::WormMeat),
+            2
+        );
+        assert!(
+            app.world().get::<LootedCorpseFade>(corpse).is_none(),
+            "corpse with remaining loot must not start fading"
+        );
+        click(&mut app, LootAction::Close);
+        app.update();
+
+        press_interact(&mut app);
+        assert_eq!(
+            app.world().resource::<Nearby>().0,
+            Some((corpse, InteractionTarget::Corpse)),
+            "closing with remaining loot must leave the corpse lootable"
+        );
+        assert_eq!(
+            *app.world().resource::<State<GameState>>().get(),
+            GameState::Looting
+        );
+        click(&mut app, LootAction::Take(0));
+        app.world_mut().flush();
+        assert_eq!(
+            app.world()
+                .actor_data::<Inventory>()
+                .count(ItemKind::RoachMeat),
+            1
+        );
+        assert!(
+            app.world()
+                .get::<CorpseLoot>(corpse)
+                .expect("corpse remains")
+                .is_empty()
+        );
+        assert!(
+            app.world().get::<LootedCorpseFade>(corpse).is_some(),
+            "taking the last stack must start the fade"
+        );
+        click(&mut app, LootAction::Close);
+        app.update();
+        assert!(app.world().resource::<Nearby>().0.is_none());
     }
 
     #[test]
