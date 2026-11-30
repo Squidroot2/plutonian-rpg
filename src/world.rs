@@ -200,6 +200,9 @@ fn spawn_world(
     let experience = run
         .checkpoint()
         .map_or_else(Experience::default, |save| save.player_experience());
+    let scrip = run
+        .checkpoint()
+        .map_or_else(crate::trading::Scrip::default, |save| save.player_scrip());
     let known_powers = run
         .checkpoint()
         .map_or_else(crate::powers::KnownPowers::default, |save| {
@@ -213,6 +216,7 @@ fn spawn_world(
         *layout,
         progress,
         experience,
+        scrip,
         crate::player::PlayerName(
             run.checkpoint()
                 .map_or_else(|| new_name.0.clone(), |save| save.player_name.clone()),
@@ -303,6 +307,7 @@ fn spawn_actors(
     layout: WorldLayout,
     progress: &SavedProgress,
     experience: Experience,
+    scrip: crate::trading::Scrip,
     player_name: crate::player::PlayerName,
     loadout: (crate::inventory::Inventory, crate::equipment::Equipment),
     known_powers: crate::powers::KnownPowers,
@@ -325,6 +330,7 @@ fn spawn_actors(
             Transform::from_translation(layout.initial_spawn()),
             progress.player_components(),
             experience,
+            scrip,
             loadout,
             known_powers,
         ))

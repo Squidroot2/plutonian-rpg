@@ -48,6 +48,7 @@ mod storage;
 mod terrain;
 #[cfg(test)]
 pub(crate) mod test_app;
+mod trading;
 mod ui;
 mod weapon;
 mod world;
@@ -212,6 +213,7 @@ fn add_game_plugins(
             enemy::EnemyPlugin,
             attributes::AttributesPlugin,
             experience::ExperiencePlugin,
+            trading::TradingPlugin,
             nemi::NemiPlugin,
             guard::GuardPlugin,
             ui::loot_ui::LootUiPlugin,

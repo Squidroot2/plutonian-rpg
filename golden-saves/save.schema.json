@@ -50,6 +50,12 @@
     "journal": {
       "$ref": "#/$defs/SavedJournal"
     },
+    "merchants": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/SavedMerchant"
+      }
+    },
     "npcs": {
       "type": "object",
       "additionalProperties": {
@@ -70,6 +76,9 @@
     },
     "progression": {
       "$ref": "#/$defs/SavedProgress"
+    },
+    "scrip": {
+      "$ref": "#/$defs/Scrip"
     },
     "weapon_rack": {
       "$ref": "#/$defs/WeaponRackStorage"
@@ -92,8 +101,10 @@
     "encounters",
     "progression",
     "experience",
+    "scrip",
     "world",
     "powers",
+    "merchants",
     "collected_pickups",
     "cavern_defeats",
     "npcs"
@@ -469,6 +480,38 @@
         "occurred"
       ]
     },
+    "SavedMerchant": {
+      "description": "Serialized merchant state preserved across bed saves.",
+      "type": "object",
+      "properties": {
+        "purse": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "restock_started_day": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "stock": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "stock",
+        "purse"
+      ]
+    },
     "SavedNpc": {
       "type": "object",
       "properties": {
@@ -615,6 +658,12 @@
         "guards_hostile",
         "day"
       ]
+    },
+    "Scrip": {
+      "description": "Player currency counter, tracked outside the inventory with zero weight or slots.",
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
     },
     "WeaponRackStorage": {
       "description": "Two rack slots, each empty or holding exactly one weapon item.",

@@ -115,6 +115,7 @@ pub(crate) struct NewPlayerName(pub(crate) String);
     AttributeRanks,
     CharacterProgress,
     crate::experience::Experience,
+    crate::trading::Scrip,
     CarryLimits,
     MovementCosts,
     MeleeDamageMultiplier,
