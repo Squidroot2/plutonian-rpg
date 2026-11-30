@@ -150,6 +150,8 @@ Equipped gear persists through defeat recovery and is included in bed saves.
 The field spear and trident thrust up to 2.5 m and use both hands.
 Equipping either returns both currently equipped weapons to your bag.
 Shortswords slash up to 1.4 m and can be equipped in either hand.
+The Hushcap Staff sweeps up to 2.0 m, uses both hands, and needs only Strength rank 1.
+It is ordinary melee and does not interact with Powers.
 The outpost courtyard has a field spear, a trident, and two shortswords.
 Double-click the shortsword row twice to equip both copies in an empty loadout.
 

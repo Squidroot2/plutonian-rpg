@@ -104,6 +104,16 @@
             melee: Some((minimum_strength: 8, stats: (damage: 10, reach_m: 2.5, contact_radius_m: 0.12))), ranged: None),
     ),
     (
+        id: "hushcap_staff",
+        name: "Hushcap Staff",
+        description: "A two-handed staff cut from a cavern stalk. Aim with the camera to sweep.",
+        weight_kg: 3,
+        pickup_model: "models/hushcap_staff.glb",
+        pickup_size_m: (0.31, 0.31, 1.94),
+        kind: Weapon(profile: Staff, worn_model: "models/hushcap_staff_worn.glb",
+            melee: Some((minimum_strength: 1, stats: (damage: 10, reach_m: 2.0, contact_radius_m: 0.15))), ranged: None),
+    ),
+    (
         id: "shortsword",
         name: "Shortsword",
         description: "A short field blade that can be wielded in either hand.",

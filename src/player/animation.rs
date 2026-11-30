@@ -62,14 +62,26 @@ enum BasePose {
 impl BasePose {
     fn same_locomotion_set(self, other: Self) -> bool {
         match (self, other) {
-            (Self::Clip(a), Self::Clip(b)) => {
-                a / SPEAR_LOCOMOTION_START == b / SPEAR_LOCOMOTION_START
-            }
+            (Self::Clip(a), Self::Clip(b)) => locomotion_set(a) == locomotion_set(b),
             (Self::Ranged(a, _), Self::Ranged(b, _)) => a == b,
             _ => false,
         }
     }
 }
+
+/// Groups clips that agree on arm ownership, so playback may blend within a
+/// group but never across groups. The staff sweep stands alone, like the
+/// spear thrust, which falls between the base, spear, and sword groups.
+fn locomotion_set(clip: usize) -> usize {
+    if clip == STAFF_SWEEP_CLIP {
+        STAFF_SWEEP_CLIP
+    } else if clip >= STAFF_LOCOMOTION_START {
+        STAFF_LOCOMOTION_START
+    } else {
+        clip / SPEAR_LOCOMOTION_START
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Gait {
     Idle,
@@ -178,8 +190,10 @@ pub(crate) const SHIELD_RAISE_CLIP: usize = PISTOL_OFF_RELOAD_CLIP + 1;
 pub(crate) const SHIELD_LOWER_CLIP: usize = SHIELD_RAISE_CLIP + 1;
 pub(crate) const SHIELD_BLOCK_IDLE_CLIP: usize = SHIELD_LOWER_CLIP + 1;
 pub(crate) const POWER_CAST_CLIP: usize = SHIELD_BLOCK_IDLE_CLIP + 1;
+const STAFF_LOCOMOTION_START: usize = POWER_CAST_CLIP + 1;
+pub(crate) const STAFF_SWEEP_CLIP: usize = STAFF_LOCOMOTION_START + SPEAR_LOCOMOTION_START;
 pub(crate) const POWER_CAST_DURATION_S: f32 = 1.0;
-pub const CLIPS: [&str; POWER_CAST_CLIP + 1] = [
+pub const CLIPS: [&str; STAFF_SWEEP_CLIP + 1] = [
     "Idle",
     "Walk",
     "Run",
@@ -232,16 +246,31 @@ pub const CLIPS: [&str; POWER_CAST_CLIP + 1] = [
     "ShieldLower",
     "ShieldBlockIdle",
     "PowerCast",
+    "StaffIdle",
+    "StaffWalk",
+    "StaffRun",
+    "StaffJump",
+    "StaffWalkBack",
+    "StaffStrafeLeft",
+    "StaffStrafeRight",
+    "StaffWalkForwardLeft",
+    "StaffWalkForwardRight",
+    "StaffWalkBackLeft",
+    "StaffWalkBackRight",
+    "StaffSweep",
 ];
 
-/// Directional walks are contiguous within each of the three locomotion sets.
+/// Directional walks are contiguous within each of the four locomotion sets.
 pub(crate) fn directional_walk_clips() -> impl Iterator<Item = &'static str> {
-    [0, SPEAR_LOCOMOTION_START, SWORD_LOCOMOTION_START]
-        .into_iter()
-        .flat_map(|start| {
-            &CLIPS[start + usize::from(Gait::WalkBack)..start + SPEAR_LOCOMOTION_START]
-        })
-        .copied()
+    [
+        0,
+        SPEAR_LOCOMOTION_START,
+        SWORD_LOCOMOTION_START,
+        STAFF_LOCOMOTION_START,
+    ]
+    .into_iter()
+    .flat_map(|start| &CLIPS[start + usize::from(Gait::WalkBack)..start + SPEAR_LOCOMOTION_START])
+    .copied()
 }
 
 pub(crate) const SPEAR_LOCOMOTION: std::ops::Range<usize> =
@@ -509,15 +538,19 @@ pub(super) fn animate(
 
         let thrust = attack
             .current(Hand::Main)
-            .filter(|swing| swing.weapon == WeaponKind::Spear)
-            .map(|swing| swing.elapsed);
-        let pose = if thrust.is_some() {
-            BasePose::Clip(SPEAR_THRUST_CLIP)
+            .filter(|swing| matches!(swing.weapon, WeaponKind::Spear | WeaponKind::Staff));
+        let pose = if let Some(swing) = thrust {
+            BasePose::Clip(if swing.weapon == WeaponKind::Staff {
+                STAFF_SWEEP_CLIP
+            } else {
+                SPEAR_THRUST_CLIP
+            })
         } else if let Some(ranged) = RangedCarry::from_weapons(weapons) {
             BasePose::Ranged(ranged, gait)
         } else {
             let start = match carry {
                 Some(WeaponKind::Spear) => SPEAR_LOCOMOTION_START,
+                Some(WeaponKind::Staff) => STAFF_LOCOMOTION_START,
                 Some(WeaponKind::Shortsword) => SWORD_LOCOMOTION_START,
                 _ => 0,
             };
@@ -531,7 +564,7 @@ pub(super) fn animate(
             pose,
             speed,
             dodging,
-            thrust,
+            thrust.map(|swing| swing.elapsed),
         );
         RangedPose::apply(ranged_poses, &mut animation, &mut actor.ranged_nodes);
     }
@@ -624,5 +657,29 @@ pub(super) fn freeze(mut players: Query<&mut AnimationPlayer>, mut input: ResMut
 pub(super) fn resume(mut players: Query<&mut AnimationPlayer>) {
     for mut player in &mut players {
         player.resume_all();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn staff_clips_follow_the_spear_layout_and_form_their_own_sets() {
+        assert_eq!(CLIPS[STAFF_LOCOMOTION_START], "StaffIdle");
+        assert_eq!(CLIPS[STAFF_SWEEP_CLIP], "StaffSweep");
+        for offset in 0..SPEAR_LOCOMOTION_START {
+            let suffix = CLIPS[SPEAR_LOCOMOTION_START + offset].trim_start_matches("Spear");
+            assert_eq!(
+                CLIPS[STAFF_LOCOMOTION_START + offset].trim_start_matches("Staff"),
+                suffix
+            );
+        }
+        let walk = BasePose::Clip(STAFF_LOCOMOTION_START + usize::from(Gait::Walk));
+        let run = BasePose::Clip(STAFF_LOCOMOTION_START + usize::from(Gait::Run));
+        assert!(walk.same_locomotion_set(run));
+        assert!(!walk.same_locomotion_set(BasePose::Clip(STAFF_SWEEP_CLIP)));
+        assert!(!walk.same_locomotion_set(BasePose::Clip(SPEAR_LOCOMOTION_START)));
+        assert!(!walk.same_locomotion_set(BasePose::Clip(SPEAR_THRUST_CLIP)));
     }
 }

@@ -24,6 +24,8 @@ pub(crate) const GRIP_SIDE: f32 = -0.40;
 pub(crate) const ATTACK_CLIP_FPS: f32 = 24.0;
 const SPEAR_IMPACT_FRAME: f32 = 6.0;
 const SPEAR_RECOVERY_FRAME: f32 = 16.0;
+const STAFF_IMPACT_FRAME: f32 = 8.0;
+const STAFF_RECOVERY_FRAME: f32 = 20.0;
 const SWORD_IMPACT_FRAME: f32 = 5.0;
 const SWORD_RECOVERY_FRAME: f32 = 12.0;
 const SWORD_GRIP_OFFSET: f32 = 0.36;
@@ -35,6 +37,7 @@ impl WeaponKind {
             // Ranged weapons never swing: `WeaponAttack::begin` only starts
             // melee forms, so these arms are unreachable in game.
             Self::Spear | Self::Musket | Self::Pistol => (SPEAR_IMPACT_FRAME, SPEAR_RECOVERY_FRAME),
+            Self::Staff => (STAFF_IMPACT_FRAME, STAFF_RECOVERY_FRAME),
             Self::Shortsword => (SWORD_IMPACT_FRAME, SWORD_RECOVERY_FRAME),
         };
         (impact / ATTACK_CLIP_FPS, recovery / ATTACK_CLIP_FPS)
@@ -333,7 +336,9 @@ pub(crate) fn weapon_heading(profile: WeaponKind, hand: Hand, delta: Vec3) -> Qu
 fn contact_geometry(weapon: WeaponKind, hand: Hand) -> (f32, Vec3) {
     match weapon {
         // Ranged weapons never take the melee contact path.
-        WeaponKind::Spear | WeaponKind::Musket | WeaponKind::Pistol => (GRIP_SIDE, Vec3::Z),
+        WeaponKind::Spear | WeaponKind::Staff | WeaponKind::Musket | WeaponKind::Pistol => {
+            (GRIP_SIDE, Vec3::Z)
+        }
         WeaponKind::Shortsword => {
             let sign = if hand == Hand::Main { -1.0 } else { 1.0 };
             (
@@ -416,10 +421,11 @@ mod tests {
     }
 
     #[test]
-    fn agility_accelerates_impact_and_recovery_for_both_weapons() {
+    fn agility_accelerates_impact_and_recovery_for_every_melee_profile() {
         use crate::attributes::{AttributeId, AttributeRanks};
         for (weapon, item) in [
             (WeaponKind::Spear, ItemKind::FieldSpear),
+            (WeaponKind::Staff, ItemKind::HushcapStaff),
             (WeaponKind::Shortsword, ItemKind::Shortsword),
         ] {
             let speed = AttributeRanks::default()
@@ -993,6 +999,87 @@ mod tests {
                 .expect("target health")
                 .current(),
             33.0
+        );
+    }
+
+    #[test]
+    fn hushcap_staff_equips_two_handed_and_sweeps_through_the_shared_resolver() {
+        use crate::combat::Health;
+        use EquipmentSlot::{MainHand, OffHand};
+
+        let mut app = test_app();
+        let world = app.world_mut();
+        world.spawn((
+            PrimaryWindow,
+            Window {
+                focused: true,
+                ..default()
+            },
+        ));
+        let mut player = Player::default();
+        player.grounded = true;
+        let player = world.spawn((player, Transform::default())).id();
+        let target = world
+            .spawn((
+                Health::new(60.0),
+                RigidBody::Static,
+                Collider::cuboid(0.3, 1.5, 0.2),
+                Transform::from_xyz(GRIP_SIDE, 0.0, 1.8),
+            ))
+            .id();
+        world.resource_mut::<Orbit>().yaw = std::f32::consts::PI;
+        world
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+
+        let mut bag = Inventory::default();
+        assert!(bag.add(ItemKind::Shortsword, 2));
+        assert!(bag.add(ItemKind::HushcapStaff, 1));
+        let mut equipment = Equipment::default();
+        for _ in 0..2 {
+            assert_eq!(
+                equipment.equip(&mut bag, ItemKind::Shortsword, 10, 5, test_items()),
+                Ok(true)
+            );
+        }
+        assert_eq!(
+            equipment.equip(&mut bag, ItemKind::HushcapStaff, 1, 1, test_items()),
+            Ok(true),
+            "the staff needs only the minimum Strength of 1"
+        );
+        assert_eq!(equipment.get(MainHand), Some(ItemKind::HushcapStaff));
+        assert_eq!(equipment.get(OffHand), None, "a staff takes both hands");
+        assert_eq!(bag.count(ItemKind::Shortsword), 2);
+        app.world_mut().set_player_data(equipment);
+        for _ in 0..3 {
+            app.update();
+        }
+
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Left);
+        app.update();
+        let swing = player_attack(&app, player)
+            .current(Hand::Main)
+            .expect("the staff swing starts");
+        assert_eq!(
+            (swing.weapon, swing.item),
+            (WeaponKind::Staff, ItemKind::HushcapStaff)
+        );
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .reset_all();
+        for _ in 0..50 {
+            app.update();
+        }
+        assert!(!player_attack(&app, player).active());
+        assert_eq!(
+            app.world()
+                .get::<Health>(target)
+                .expect("the dummy must have health")
+                .current(),
+            50.0,
+            "the staff lands its catalog damage once"
         );
     }
 
