@@ -428,7 +428,7 @@ mod tests {
         app.cleanup();
         let items = test_items();
         let (ranks, mut bag, mut equipment) = test_npcs().loadout(NpcId::Sella, items);
-        assert_eq!(ranks.effects().health, 140.0);
+        assert_eq!(ranks.effects().health, 120.0);
         assert_eq!(equipment.total_defense(items, false), 8);
         if dual_wield {
             assert!(bag.add(crate::inventory::ItemKind::Shortsword, 2));
@@ -504,7 +504,7 @@ mod tests {
                 .get::<Health>(player)
                 .expect("player health")
                 .current(),
-            142.0
+            144.0
         );
         app.world_mut().write_message(Hit {
             source: player,

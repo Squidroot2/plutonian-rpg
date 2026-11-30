@@ -2515,11 +2515,11 @@ mod tests {
         assert_eq!(restored.get::<Experience>(), Some(&xp));
         assert_eq!(
             restored.get::<Health>().expect("derived health").current(),
-            128.0
+            108.0
         );
         assert_eq!(
             restored.get::<Stamina>().expect("derived stamina").tuning(),
-            (120.0, 30.0)
+            (100.0, 25.0)
         );
         assert_eq!(
             restored
@@ -2529,10 +2529,10 @@ mod tests {
             1.0
         );
         let pool = restored.get::<Uumma>().expect("derived uumma");
-        assert_eq!((pool.current(), pool.maximum()), (112.0, 112.0));
+        assert_eq!((pool.current(), pool.maximum()), (92.0, 92.0));
         assert!(
-            (pool.rate() - 5.6).abs() < 1e-9,
-            "uumma rate for Focus 8 restores to 5.6/s, got {}",
+            (pool.rate() - 4.6).abs() < 1e-9,
+            "uumma rate for Focus 8 restores to 4.6/s, got {}",
             pool.rate()
         );
         assert_eq!(

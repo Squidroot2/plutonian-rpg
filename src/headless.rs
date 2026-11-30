@@ -670,7 +670,7 @@ fn assert_restored_state(world: &mut World, old_player: Entity) {
             world.actor_data::<Health>().current(),
             world.actor_data::<Health>().maximum()
         ),
-        (108.0, 108.0)
+        (88.0, 88.0)
     );
     assert_eq!(
         world.actor_data::<Inventory>().count(ItemKind::RoachMeat),
@@ -723,7 +723,7 @@ fn assert_restored_state(world: &mut World, old_player: Entity) {
         .collect();
     assert_eq!(guards.len(), 2);
     for (_, post, pose, health) in &guards {
-        assert_eq!(*health, 140.0);
+        assert_eq!(*health, 120.0);
         assert!(pose.translation.xz().distance(post.home().xz()) < 0.05);
         assert!(
             pose.translation

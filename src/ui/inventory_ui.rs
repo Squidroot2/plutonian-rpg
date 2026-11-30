@@ -1344,7 +1344,10 @@ mod tests {
         .init_resource::<InventoryNotice>()
         .init_resource::<InventoryUiState>();
         let world = app.world_mut();
-        world.spawn((Player::default(), AttributeRanks::default()));
+        world.spawn((
+            Player::default(),
+            AttributeRanks::default().with_rank(AttributeId::Strength, 5),
+        ));
         let warning = world.spawn((StrengthWarning, Visibility::Hidden)).id();
         let mut menu = PlayerMenu::default();
         menu.show(MenuTab::Inventory);
@@ -1422,7 +1425,10 @@ mod tests {
         .init_resource::<InventoryNotice>()
         .init_resource::<InventoryUiState>();
         let world = app.world_mut();
-        world.spawn((Player::default(), AttributeRanks::default()));
+        world.spawn((
+            Player::default(),
+            AttributeRanks::default().with_rank(AttributeId::Marksmanship, 5),
+        ));
         let warning = world.spawn((MarksmanshipWarning, Visibility::Hidden)).id();
         let mut menu = PlayerMenu::default();
         menu.show(MenuTab::Inventory);

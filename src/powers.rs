@@ -716,8 +716,8 @@ mod tests {
         let (mut app, player) = powers_test_app();
         set_active_power(&mut app, Some(HEAL));
         *app.world_mut().actor_data_mut::<AttributeRanks>() =
-            AttributeRanks::default().with_rank(AttributeId::Focus, 25);
-        // Focus 25 -> multiplier 120% -> 30 * 1.2 = 36.
+            AttributeRanks::default().with_rank(AttributeId::Focus, 30);
+        // Focus 30 -> multiplier 120% -> 30 * 1.2 = 36.
         app.update();
 
         {

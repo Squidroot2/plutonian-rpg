@@ -492,11 +492,11 @@ mod tests {
     fn block_cost_math_and_strength_endpoints() {
         use crate::attributes::BlockCostMultiplier;
 
-        let base = BlockCostMultiplier::for_rank(5);
+        let base = BlockCostMultiplier::for_rank(10);
         assert!((base.cost(24) - 12.0).abs() < 1e-9);
 
         let maxed = BlockCostMultiplier::for_rank(100);
-        let expected_maxed = 24.0 * 0.5 * (100.0 / 195.0);
+        let expected_maxed = 24.0 * 0.5 * (100.0 / 190.0);
         assert!((maxed.cost(24) - expected_maxed).abs() < 1e-9);
 
         // Armor + shield defense (10 total) reduces HP damage to 14, but stamina
