@@ -13,7 +13,7 @@ use strum::VariantArray;
 #[cfg(test)]
 use crate::level::Level;
 
-pub(crate) const DEFAULT_RANK: u8 = 5;
+pub(crate) const DEFAULT_RANK: u8 = 10;
 pub(crate) const MAX_RANK: u8 = 100;
 const WEAPON_SPEED_PER_AGILITY_RANK: f32 = 0.01;
 
@@ -142,6 +142,7 @@ pub(crate) struct MovementCosts {
 
 const BASE_JUMP_MOVEMENT_COST: f32 = 20.0;
 const BASE_DODGE_MOVEMENT_COST: f32 = 25.0;
+const AGILITY_CURVE_RANK_OFFSET: u8 = 5;
 
 impl Default for MovementCosts {
     fn default() -> Self {
@@ -152,7 +153,7 @@ impl Default for MovementCosts {
 impl MovementCosts {
     fn for_rank(rank: u8) -> Self {
         // Shift all ranks together to make the curve less steep at low ranks.
-        let rank_offset = f64::from(DEFAULT_RANK);
+        let rank_offset = f64::from(AGILITY_CURVE_RANK_OFFSET);
         let maximum_rank_with_offset = f64::from(MAX_RANK) + rank_offset;
         let baseline_rank_with_offset = f64::from(DEFAULT_RANK) + rank_offset;
         let rank_with_offset = f64::from(rank) + rank_offset;
@@ -185,6 +186,8 @@ impl Default for CarryLimits {
     }
 }
 
+const BASE_CARRY_CAPACITY_KG: u64 = 50;
+
 impl CarryLimits {
     pub(crate) fn ground_speed(self, weight_kg: u64, desired: f32) -> f32 {
         if weight_kg > self.movement_limit_kg {
@@ -197,7 +200,7 @@ impl CarryLimits {
     }
 
     fn for_rank(rank: u8) -> Self {
-        let capacity_kg = 55 + u64::from(rank);
+        let capacity_kg = BASE_CARRY_CAPACITY_KG + u64::from(rank);
         Self {
             capacity_kg,
             movement_limit_kg: capacity_kg * 6 / 5,
@@ -212,7 +215,7 @@ pub(crate) struct MeleeDamageMultiplier(DamageSkillMultiplier);
 struct DamageSkillMultiplier(u16);
 
 impl DamageSkillMultiplier {
-    const BASE_PERCENTS: u16 = 95;
+    const BASE_PERCENTS: u16 = 90;
 
     fn for_rank(rank: u8) -> Self {
         Self(Self::BASE_PERCENTS + u16::from(rank))
@@ -290,7 +293,7 @@ impl RangedDamageMultiplier {
 const BLOCK_STAMINA_PER_DAMAGE: f64 = 0.5;
 
 /// Strength-derived stamina cost multiplier for blocked hits:
-/// `cost = incoming_damage * 0.5 * 100 / (95 + rank)`.
+/// `cost = incoming_damage * 0.5 * 100 / (90 + rank)`.
 #[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct BlockCostMultiplier(DamageSkillMultiplier);
 
@@ -312,7 +315,7 @@ impl BlockCostMultiplier {
     }
 }
 
-/// Charm-derived price multiplier for trading: `(95 + rank)%`.
+/// Charm-derived price multiplier for trading: `(90 + rank)%`.
 #[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct PriceMultiplier(DamageSkillMultiplier);
 
@@ -332,7 +335,7 @@ impl PriceMultiplier {
     }
 }
 
-const RESOURCE_MAXIMUM_BASE: u16 = 80;
+const RESOURCE_MAXIMUM_BASE: u16 = 60;
 const RESOURCE_MAXIMUM_PER_RANK: u16 = 4;
 const HEALTH_RECOVERY_RATE: f64 = 0.10;
 const STAMINA_RECOVERY_RATE: f64 = 0.25;
@@ -747,7 +750,7 @@ mod tests {
             ranks.effects().describe(AttributeId::Marksmanship),
             "100% ranged damage"
         );
-        for (rank, percent) in [(1, 96), (5, 100), (45, 140), (100, 195)] {
+        for (rank, percent) in [(1, 91), (10, 100), (50, 140), (100, 190)] {
             let multiplier = RangedDamageMultiplier::for_rank(rank);
             assert_eq!(multiplier.0.percent(), percent);
             assert_eq!(multiplier.scale(100), percent);
@@ -767,9 +770,9 @@ mod tests {
             "100 Uumma, 5.0 Uumma/s, 100% power strength"
         );
         for (rank, pool, recovery, strength) in [
-            (1, 84.0, "4.2", 96),
-            (5, 100.0, "5.0", 100),
-            (100, 480.0, "24.0", 195),
+            (1, 64.0, "3.2", 91),
+            (10, 100.0, "5.0", 100),
+            (100, 460.0, "23.0", 190),
         ] {
             let effects = AttributeRanks::default()
                 .with_rank(AttributeId::Focus, rank)
@@ -834,7 +837,7 @@ mod tests {
             ranks.effects().describe(AttributeId::Charm),
             "100% price multiplier"
         );
-        for (rank, percent) in [(1, 96), (5, 100), (100, 195)] {
+        for (rank, percent) in [(1, 91), (10, 100), (100, 190)] {
             let multiplier = PriceMultiplier::for_rank(rank);
             assert_eq!(multiplier.percent(), percent);
             assert_eq!(
@@ -894,31 +897,36 @@ mod tests {
             (baseline.stamina, baseline.stamina_per_second),
             (100.0, 25.0)
         );
+        assert_eq!((baseline.uumma, baseline.uumma_per_second), (100.0, 5.0));
         assert_eq!((baseline.costs.jump, baseline.costs.dodge), (20.0, 25.0));
         assert_eq!(
             (baseline.carry.capacity_kg, baseline.carry.movement_limit_kg),
             (60, 72)
         );
         assert_eq!(baseline.melee.scale(7), 7);
+        assert!((baseline.weapon_speed - 1.0).abs() < f32::EPSILON);
 
         let minimum = AttributeRanks([1; AttributeId::VARIANTS.len()]).effects();
-        assert_eq!((minimum.health, minimum.stamina), (84.0, 84.0));
+        assert_eq!((minimum.health, minimum.stamina), (64.0, 64.0));
         assert_eq!(
             (minimum.carry.capacity_kg, minimum.carry.movement_limit_kg),
-            (56, 67)
+            (51, 61)
         );
+        assert_eq!(format!("{:.2}", minimum.costs.jump), "29.42");
+        assert_eq!(format!("{:.2}", minimum.costs.dodge), "36.77");
 
         let maximum = AttributeRanks([MAX_RANK; AttributeId::VARIANTS.len()]).effects();
-        assert_eq!((maximum.health, maximum.health_per_second), (480.0, 48.0));
+        assert_eq!((maximum.health, maximum.health_per_second), (460.0, 46.0));
         assert_eq!(
             (maximum.stamina, maximum.stamina_per_second),
-            (480.0, 120.0)
+            (460.0, 115.0)
         );
         assert_eq!(
             (maximum.carry.capacity_kg, maximum.carry.movement_limit_kg),
-            (155, 186)
+            (150, 180)
         );
-        assert_eq!((maximum.melee.scale(10), maximum.melee.scale(7)), (20, 14));
+        assert_eq!((maximum.melee.scale(10), maximum.melee.scale(7)), (19, 13));
+        assert!((maximum.weapon_speed - 1.9).abs() < 1e-6);
 
         for rank in 1..MAX_RANK {
             let current = MovementCosts::for_rank(rank);
@@ -979,7 +987,7 @@ mod tests {
                 .get::<AttributeRanks>(player)
                 .expect("player ranks")
                 .rank(AttributeId::Vitality),
-            11
+            16
         );
         let health = world.get::<Health>(player).expect("player has health");
         assert_eq!((health.current(), health.maximum()), (50.0, 124.0));

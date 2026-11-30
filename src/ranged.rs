@@ -1206,7 +1206,7 @@ mod tests {
             .resource_mut::<NextState<GameState>>()
             .set(GameState::Playing);
         let target = spawn_target(&mut app, Vec3::new(0.0, 1.41, 10.0), 100.0);
-        let ranks = AttributeRanks::default().with_rank(AttributeId::Marksmanship, 45);
+        let ranks = AttributeRanks::default().with_rank(AttributeId::Marksmanship, 50);
         spawn_shooter(&mut app, ranks, ItemKind::MethaneMusket, 1);
         for _ in 0..3 {
             app.update();
@@ -1223,7 +1223,7 @@ mod tests {
         assert_eq!(
             health_of(&app, target),
             58.0,
-            "rank 45 reaches the 140% multiplier: 30 damage becomes 42"
+            "rank 50 reaches the 140% multiplier: 30 damage becomes 42"
         );
     }
 
@@ -1336,8 +1336,8 @@ mod tests {
         press_attack(&mut app);
         app.update();
         clear_attack(&mut app);
-        // 2.5 s / 1.95 ≈ 1.28 s, or 65 ticks instead of 125.
-        for _ in 0..65 {
+        // 2.5 s / 1.90 ≈ 1.32 s, or 66 ticks instead of 125.
+        for _ in 0..66 {
             app.update();
         }
         assert!(

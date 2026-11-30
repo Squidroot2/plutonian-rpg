@@ -760,6 +760,8 @@ mod tests {
         .expect("the traveller profile with min_charm must parse");
         let world = app.world_mut();
         world.insert_resource(catalog);
+        *world.actor_data_mut::<AttributeRanks>() =
+            AttributeRanks::default().with_rank(AttributeId::Charm, 5);
         world.spawn((
             Speaker::new("traveller", Area::Surface, 0.35),
             Transform::from_xyz(0.0, 0.0, -2.0),

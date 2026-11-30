@@ -1063,7 +1063,7 @@ mod tests {
                 .get::<Health>(target)
                 .expect("target has health")
                 .current(),
-            38.0
+            40.0
         );
     }
 
