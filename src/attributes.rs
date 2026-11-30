@@ -263,7 +263,6 @@ impl PowerStrengthMultiplier {
         self.0.percent()
     }
 
-    #[allow(dead_code, reason = "Used by future Powers")]
     pub(crate) fn scale(self, damage: u16) -> u16 {
         self.0.scale(damage)
     }

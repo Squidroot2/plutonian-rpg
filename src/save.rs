@@ -8,7 +8,7 @@ use crate::{
     attributes::{AttributeId, AttributeRanks},
     camera::Orbit,
     combat::{ActorDefeated, CombatSystems, ConfirmedHit, Dead, Health, Hit},
-    content::{CollectedPickups, ContentId, Items, NpcId, PlacedPickup, Placements},
+    content::{CollectedPickups, ContentId, Items, NpcId, PlacedPickup, Placements, Powers},
     dialogue::{Dialogue, DialogueClick},
     dungeon::{Area, DungeonProgress},
     equipment::{Equipment, EquipmentSlot},
@@ -20,6 +20,7 @@ use crate::{
     inventory::{Inventory, InventoryNotice, ItemKind, Pickup},
     nemi::{self, FleeState, Nemi, SavedFleeState},
     player::{CharacterProgress, MovementInput, Player, SavedProgress},
+    powers::KnownPowers,
     quest::{QuestAction, QuestJournal, SavedJournal},
     storage::{ChestStorage, WeaponRackStorage},
     ui::death_screen::request_game_over,
@@ -43,7 +44,7 @@ use std::{
 };
 
 // Four magic bytes followed by the little-endian save schema version.
-const HEADER: &[u8; 6] = b"PLUT\x13\x00";
+const HEADER: &[u8; 6] = b"PLUT\x14\x00";
 const SAVE_FORMAT_VERSION: u16 = u16::from_le_bytes([HEADER[4], HEADER[5]]);
 const MAX_SAVE_BYTES: usize = 1024 * 1024;
 
@@ -208,6 +209,7 @@ pub(crate) struct Snapshot {
     pub(crate) progression: SavedProgress,
     experience: SavedExperience,
     world: SavedWorld,
+    pub(crate) powers: KnownPowers,
     pub(crate) collected_pickups: BTreeSet<ContentId>,
     npcs: BTreeMap<NpcId, SavedNpc>,
 }
@@ -311,6 +313,10 @@ impl Snapshot {
         self.experience.player
     }
 
+    pub(crate) fn player_powers(&self) -> KnownPowers {
+        self.powers.clone()
+    }
+
     fn is_valid(&self) -> bool {
         self.valid_state()
             && self.npcs.contains_key(&NpcId::Nemi)
@@ -363,9 +369,18 @@ impl Snapshot {
                     && pickup.stack.item != ItemKind::BeaconCore
                     && Vec3::from_array(pickup.position).is_finite()
             })
+            && self.powers.active.is_none_or(|id| self.powers.knows(id))
     }
 
-    fn apply_catalogs(&mut self, items: &Items, placements: &Placements) -> Result<(), String> {
+    fn apply_catalogs(
+        &mut self,
+        items: &Items,
+        placements: &Placements,
+        powers: &Powers,
+    ) -> Result<(), String> {
+        if !self.powers.is_valid(powers) {
+            return Err("Save references an unknown or unlearned power".into());
+        }
         let saved_items = self
             .inventory
             .stacks
@@ -531,6 +546,7 @@ impl SaveSlot {
         run: &mut RunSave,
         items: &Items,
         placements: &Placements,
+        powers: &Powers,
     ) -> bool {
         let Some(entry) = self.entries.get(index) else {
             return false;
@@ -540,7 +556,7 @@ impl SaveSlot {
         }
         let path = entry.path.clone();
         let result = read_save(&path).and_then(|mut save| {
-            save.apply_catalogs(items, placements)
+            save.apply_catalogs(items, placements, powers)
                 .map_err(invalid_save)?;
             Ok(save)
         });
@@ -741,13 +757,13 @@ pub(crate) fn create_from_json(input: &Path, output: &Path) -> io::Result<()> {
     }
 
     let data = bevy::asset::io::file::FileAssetReader::get_base_path().join("data");
-    let (items, placements) = content::read_save_catalogs(&data)?;
+    let (items, placements, powers) = content::read_save_catalogs(&data)?;
     validate_fixture_placements(&snapshot, &placements)?;
     // Loading can move gear to the bag. Validate those changes on a copy so the
     // written save still describes the state provided by the fixture.
     snapshot
         .clone()
-        .apply_catalogs(&items, &placements)
+        .apply_catalogs(&items, &placements, &powers)
         .map_err(invalid_save)?;
     let quests: QuestCatalog = content::read_ron(data.join(QuestCatalog::PATH))?;
     quests.validate().map_err(invalid_save)?;
@@ -967,6 +983,7 @@ pub(crate) fn save_at_bed(
             &Experience,
             &Inventory,
             &Equipment,
+            &KnownPowers,
         ),
         (Without<Dead>, Without<Nemi>, Without<EncounterId>),
     >,
@@ -1002,8 +1019,17 @@ pub(crate) fn save_at_bed(
     {
         return;
     }
-    let Ok((player, name, mut player_health, ranks, progress, experience, inventory, equipment)) =
-        player.single_mut()
+    let Ok((
+        player,
+        name,
+        mut player_health,
+        ranks,
+        progress,
+        experience,
+        inventory,
+        equipment,
+        known_powers,
+    )) = player.single_mut()
     else {
         return;
     };
@@ -1022,6 +1048,7 @@ pub(crate) fn save_at_bed(
         chests: chests.clone(),
         weapon_rack: weapon_rack.clone(),
         dungeons: BTreeMap::from([(OLD_RELAY, *dungeon)]),
+        powers: known_powers.clone(),
         pickups: pickups
             .iter()
             .map(|(&stack, transform)| SavedPickup {
@@ -1526,7 +1553,7 @@ mod tests {
         let file = dir.path();
         let before = fs::read(&file).expect("read game-written save");
         let data = crate::save_inspector::inspect(Some(&file)).expect("inspect game save");
-        assert_eq!(data["format_version"], 19);
+        assert_eq!(data["format_version"], 20);
         assert_eq!(data["player_name"], "Test Player");
         assert!(data["journal"]["progress"].get("last_light").is_some());
         assert_eq!(data["encounters"]["relay_roach"]["actor"]["health"], 0.0);
@@ -1553,7 +1580,11 @@ mod tests {
         assert_eq!(fs::read(&file).expect("read save after inspection"), before);
         let mut loaded = read_save(&file).expect("game reads inspected save");
         loaded
-            .apply_catalogs(test_items(), crate::content::test_placements())
+            .apply_catalogs(
+                test_items(),
+                crate::content::test_placements(),
+                crate::content::test_powers(),
+            )
             .expect("game validates inspected save against catalogs");
     }
 
@@ -1590,8 +1621,12 @@ mod tests {
         let before = fs::read(&file).expect("read fixture");
         crate::save_inspector::inspect(Some(&file)).expect("inspect fixture");
         let mut save = read_save(&file).expect("decode inspected fixture");
-        save.apply_catalogs(test_items(), crate::content::test_placements())
-            .expect("validate inspected fixture");
+        save.apply_catalogs(
+            test_items(),
+            crate::content::test_placements(),
+            crate::content::test_powers(),
+        )
+        .expect("validate inspected fixture");
         let catalog =
             ron::from_str(include_str!("../data/quests/catalog.quest.ron")).expect("quest catalog");
         QuestJournal::from_snapshot(catalog, WorldLayout::Outpost, &save.journal)
@@ -1679,6 +1714,7 @@ mod tests {
             .init_resource::<RunSave>()
             .insert_resource(test_items().clone())
             .insert_resource(crate::content::test_placements().clone())
+            .insert_resource(crate::content::test_powers().clone())
             .insert_resource(slot)
             .add_plugins(TitlePlugin);
         app.update();
@@ -1768,7 +1804,13 @@ mod tests {
         assert_eq!(slot.entries[0].name.as_deref(), Some("Other Player"));
         assert_eq!(slot.entries[1].name.as_deref(), Some("Test Player"));
         let mut run = RunSave::default();
-        assert!(slot.load_into(1, &mut run, test_items(), crate::content::test_placements()));
+        assert!(slot.load_into(
+            1,
+            &mut run,
+            test_items(),
+            crate::content::test_placements(),
+            crate::content::test_powers(),
+        ));
         assert_eq!(slot.active.as_ref(), Some(&first));
         assert_eq!(
             run.checkpoint()
@@ -1816,13 +1858,20 @@ mod tests {
             bad,
             &mut run,
             test_items(),
-            crate::content::test_placements()
+            crate::content::test_placements(),
+            crate::content::test_powers(),
         ));
         slot.delete(bad).expect("delete unreadable save");
         assert!(!garbage.exists());
         assert_eq!(fs::read(valid).expect("valid save remains"), original);
         assert!(dir.0.join("save.bin").exists());
-        assert!(slot.load_into(0, &mut run, test_items(), crate::content::test_placements()));
+        assert!(slot.load_into(
+            0,
+            &mut run,
+            test_items(),
+            crate::content::test_placements(),
+            crate::content::test_powers(),
+        ));
     }
 
     #[test]
@@ -1854,7 +1903,7 @@ mod tests {
         interact_with(&mut world, bed);
         let mut added = read_save(&dir.path()).expect("checkpoint predates the placement");
         added
-            .apply_catalogs(&items, &placements)
+            .apply_catalogs(&items, &placements, crate::content::test_powers())
             .expect("new placements permit old saves");
         assert!(
             !added.encounters.contains_key(&encounter),
@@ -1904,7 +1953,7 @@ mod tests {
         assert!(!saved.encounters[&encounter].has_loot);
         assert!(
             saved
-                .apply_catalogs(test_items(), &placements)
+                .apply_catalogs(test_items(), &placements, crate::content::test_powers())
                 .expect_err("dropped variants need their item definition")
                 .contains("relay_pike")
         );
@@ -1915,7 +1964,11 @@ mod tests {
         let mut saved =
             read_save(&dir.path()).expect("checkpoint after removing the dropped pickup");
         saved
-            .apply_catalogs(test_items(), crate::content::test_placements())
+            .apply_catalogs(
+                test_items(),
+                crate::content::test_placements(),
+                crate::content::test_powers(),
+            )
             .expect("removed placements do not invalidate the checkpoint");
         assert!(!saved.encounters.contains_key(&encounter));
         assert!(saved.collected_pickups.contains(&pickup.id));
@@ -1937,7 +1990,11 @@ mod tests {
         );
         let items: Items = ron::from_str(&text).expect("updated RON parses");
         saved
-            .apply_catalogs(&items, crate::content::test_placements())
+            .apply_catalogs(
+                &items,
+                crate::content::test_placements(),
+                crate::content::test_powers(),
+            )
             .expect("gear can go into the bag");
         assert!(saved.equipment.get(EquipmentSlot::Body).is_none());
         assert_eq!(saved.inventory.count(ItemKind::FieldArmor), 1);
@@ -2245,7 +2302,8 @@ mod tests {
             0,
             &mut restarted,
             test_items(),
-            crate::content::test_placements()
+            crate::content::test_placements(),
+            crate::content::test_powers(),
         ));
         let save = restarted.checkpoint().expect("saved run");
         assert_eq!(save.inventory.count(ItemKind::Scrap), 3);
@@ -2397,6 +2455,33 @@ mod tests {
                 .name
                 .is_none()
         );
+    }
+
+    #[test]
+    fn known_and_active_powers_survive_save_round_trip() {
+        let dir = TestDirectory::new();
+        let (mut world, bed, _, _) = bed_world(dir.path());
+        let heal = ContentId::new("heal");
+        let bolt = ContentId::new("crystal_bolt");
+        {
+            let mut powers = world.actor_data_mut::<KnownPowers>();
+            powers.learn(heal);
+            powers.learn(bolt);
+            powers.set_active(Some(bolt)).expect("learned power");
+        }
+        interact_with(&mut world, bed);
+        let mut saved = read_save(&dir.path()).expect("reload save with powers");
+        saved
+            .apply_catalogs(
+                test_items(),
+                crate::content::test_placements(),
+                crate::content::test_powers(),
+            )
+            .expect("validate saved powers");
+        let restored = saved.player_powers();
+        assert!(restored.knows(heal));
+        assert!(restored.knows(bolt));
+        assert_eq!(restored.active(), Some(bolt));
     }
 
     #[test]
@@ -2763,6 +2848,7 @@ mod tests {
             .init_resource::<RunSave>()
             .insert_resource(test_items().clone())
             .insert_resource(crate::content::test_placements().clone())
+            .insert_resource(crate::content::test_powers().clone())
             .insert_resource(SaveSlot::open(Some(dir.0.clone())))
             .add_plugins(TitlePlugin);
         app.update();
@@ -2807,6 +2893,7 @@ mod tests {
             .init_resource::<RunSave>()
             .insert_resource(test_items().clone())
             .insert_resource(crate::content::test_placements().clone())
+            .insert_resource(crate::content::test_powers().clone())
             .insert_resource(SaveSlot::open(Some(dir.0.clone())))
             .add_plugins(TitlePlugin);
         app.update();
@@ -2855,6 +2942,7 @@ mod tests {
                 .init_resource::<RunSave>()
                 .insert_resource(test_items().clone())
                 .insert_resource(crate::content::test_placements().clone())
+                .insert_resource(crate::content::test_powers().clone())
                 .insert_resource(SaveSlot::open(Some(dir.0.clone())))
                 .add_plugins(TitlePlugin);
             app.update();

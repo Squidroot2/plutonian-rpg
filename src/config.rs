@@ -415,7 +415,7 @@ mod tests {
         // attack controls and secondaries on a few others.
         let distinct = [
             KeyCode::KeyZ,
-            KeyCode::KeyQ,
+            KeyCode::KeyP,
             KeyCode::KeyU,
             KeyCode::KeyO,
             KeyCode::F1,
@@ -486,7 +486,7 @@ mod tests {
         let mut bindings = Keybinds::default();
         let distinct = [
             KeyCode::KeyZ,
-            KeyCode::KeyQ,
+            KeyCode::KeyP,
             KeyCode::KeyU,
             KeyCode::KeyO,
             KeyCode::F1,

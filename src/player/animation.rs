@@ -10,6 +10,7 @@ use crate::{
         WeaponKind,
     },
     player::Player,
+    powers::CastCycle,
     ranged::{AIM_SPEED_MPS, Aiming, RangedCycle},
     weapon::{Hand, WeaponAttack, WeaponStance},
 };
@@ -176,7 +177,9 @@ pub(crate) const PISTOL_OFF_RELOAD_CLIP: usize = PISTOL_MAIN_RELOAD_CLIP + 1;
 pub(crate) const SHIELD_RAISE_CLIP: usize = PISTOL_OFF_RELOAD_CLIP + 1;
 pub(crate) const SHIELD_LOWER_CLIP: usize = SHIELD_RAISE_CLIP + 1;
 pub(crate) const SHIELD_BLOCK_IDLE_CLIP: usize = SHIELD_LOWER_CLIP + 1;
-pub const CLIPS: [&str; SHIELD_BLOCK_IDLE_CLIP + 1] = [
+pub(crate) const POWER_CAST_CLIP: usize = SHIELD_BLOCK_IDLE_CLIP + 1;
+pub(crate) const POWER_CAST_DURATION_S: f32 = 1.0;
+pub const CLIPS: [&str; POWER_CAST_CLIP + 1] = [
     "Idle",
     "Walk",
     "Run",
@@ -228,6 +231,7 @@ pub const CLIPS: [&str; SHIELD_BLOCK_IDLE_CLIP + 1] = [
     "ShieldRaise",
     "ShieldLower",
     "ShieldBlockIdle",
+    "PowerCast",
 ];
 
 /// Directional walks are contiguous within each of the three locomotion sets.
@@ -280,7 +284,6 @@ const MUSKET_GRIP_GROUP: u32 = 3;
 pub(crate) enum WeaponPoseMask {
     Musket,
     Arm(Hand),
-    #[cfg(feature = "smoke")]
     BothArms,
 }
 
@@ -289,7 +292,6 @@ impl WeaponPoseMask {
         match self {
             Self::Musket => ARM_MASKS[0] | ARM_MASKS[1] | (1 << MUSKET_GRIP_GROUP),
             Self::Arm(hand) => ARM_MASKS[usize::from(hand)],
-            #[cfg(feature = "smoke")]
             Self::BothArms => ARM_MASKS[0] | ARM_MASKS[1],
         }
     }
@@ -300,7 +302,6 @@ impl WeaponPoseMask {
             Self::Arm(hand) => {
                 (1 << BODY_GROUP) | (1 << MUSKET_GRIP_GROUP) | ARM_MASKS[1 - usize::from(hand)]
             }
-            #[cfg(feature = "smoke")]
             Self::BothArms => (1 << BODY_GROUP) | (1 << MUSKET_GRIP_GROUP),
         }
     }
@@ -444,6 +445,7 @@ pub(super) fn animate(
             Option<&RangedCycle>,
             Has<Aiming>,
             Option<&crate::blocking::BlockStance>,
+            Option<&CastCycle>,
         ),
         Without<crate::combat::Dead>,
     >,
@@ -454,7 +456,7 @@ pub(super) fn animate(
     )>,
 ) {
     for (mut animation, mut transitions, mut actor) in &mut animations {
-        let Ok((equipment, stance, attack, player, npc_gait, cycle, aiming, block)) =
+        let Ok((equipment, stance, attack, player, npc_gait, cycle, aiming, block, cast_cycle)) =
             actors.get(actor.owner)
         else {
             continue;
@@ -493,6 +495,7 @@ pub(super) fn animate(
                 cycle,
                 aiming,
                 block.copied(),
+                cast_cycle.copied(),
             )
         });
         if sword_times.iter().any(Option::is_some) {

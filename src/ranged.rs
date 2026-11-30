@@ -92,6 +92,12 @@ impl RangedCycle {
         self.phases[usize::from(hand)]
     }
 
+    pub(crate) fn active(self) -> bool {
+        self.phases
+            .iter()
+            .any(|phase| !matches!(phase, RangedPhase::Idle))
+    }
+
     pub(crate) fn just_fired(self) -> bool {
         self.phases
             .iter()
@@ -104,7 +110,7 @@ impl RangedCycle {
             .any(|phase| matches!(phase, RangedPhase::Reloading { elapsed, .. } if *elapsed == 0.0))
     }
 
-    fn cancel(&mut self) {
+    pub(crate) fn cancel(&mut self) {
         self.phases = [RangedPhase::Idle; 2];
     }
 
@@ -128,7 +134,7 @@ pub(crate) struct RangedShot {
 /// crystal shard. Both stay procedural so the headless tests can fire
 /// without the GLB asset pipeline.
 #[derive(Resource)]
-struct SlugVisuals {
+pub(crate) struct SlugVisuals {
     slug_mesh: Handle<Mesh>,
     slug_material: Handle<StandardMaterial>,
     shard_mesh: Handle<Mesh>,
@@ -362,13 +368,24 @@ fn aim(
     bindings: Res<Keybinds>,
     items: Res<Items>,
     menu: Option<Res<PlayerMenu>>,
-    players: Query<(Entity, &WeaponStance, &Equipment, Has<Aiming>), With<Player>>,
+    players: Query<
+        (
+            Entity,
+            &WeaponStance,
+            &Equipment,
+            Has<Aiming>,
+            Option<&crate::powers::CastCycle>,
+        ),
+        With<Player>,
+    >,
     crosshairs: Query<Entity, With<CrosshairMarker>>,
     mut commands: Commands,
 ) {
     let menu_open = menu.is_some_and(|menu| menu.is_open());
-    for (entity, stance, equipment, aiming) in &players {
+    for (entity, stance, equipment, aiming, cast_cycle) in &players {
+        let casting = cast_cycle.is_some_and(crate::powers::CastCycle::is_casting);
         let wants = !menu_open
+            && !casting
             && *stance == WeaponStance::Drawn
             && bindings.pressed_any(Control::OffHandAttack, &keys, &buttons)
             && equipment
@@ -416,6 +433,7 @@ fn cycle(
             &Inventory,
             &mut RangedCycle,
             Has<Aiming>,
+            Option<&crate::powers::CastCycle>,
             Option<&crate::blocking::BlockStance>,
         ),
         Without<Dead>,
@@ -435,12 +453,14 @@ fn cycle(
         bag,
         mut cycle,
         aiming,
+        cast_cycle,
         block,
     )) = players.single_mut()
     else {
         return;
     };
     let blocking = block.is_some_and(|b| b.prevents_action());
+    let casting = cast_cycle.is_some_and(crate::powers::CastCycle::is_casting);
     let speed = ranks.weapon_speed();
     let delta = time.delta_secs();
     for &hand in Hand::VARIANTS {
@@ -491,7 +511,7 @@ fn cycle(
                     &mut notice,
                     hand,
                     aiming,
-                    blocking,
+                    blocking || casting,
                 );
             }
         }
@@ -676,6 +696,47 @@ fn fire_shot(
     cycle.phases[usize::from(hand)] = RangedPhase::Firing { elapsed: 0.0 };
 }
 
+/// Spawn a Power projectile along the shared ranged projectile path, aimed at
+/// the camera's centre with no spread.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn spawn_power_projectile(
+    commands: &mut Commands,
+    spatial: &SpatialQuery,
+    cameras: &Query<&Transform, With<crate::camera::FollowCamera>>,
+    visuals: Option<&SlugVisuals>,
+    source: Entity,
+    area: Area,
+    transform: &Transform,
+    damage: u16,
+    speed_mps: f32,
+    travel_m: f32,
+) {
+    let muzzle = transform.translation + transform.rotation * MUZZLE_OFFSET_M;
+    let aim = aim_direction_to(spatial, cameras, source, transform, muzzle, travel_m);
+    let mut entity = commands.spawn((
+        SessionEntity,
+        Name::new("Crystal bolt"),
+        RangedShot {
+            source,
+            area,
+            aim,
+            remaining_m: travel_m,
+            speed_mps,
+            damage,
+            shape: Collider::sphere(SHARD_RADIUS_M),
+        },
+        Transform::from_translation(muzzle)
+            .with_rotation(Quat::from_rotation_arc(Vec3::Z, *aim))
+            .with_scale(Vec3::new(SHARD_RADIUS_M, SHARD_RADIUS_M, SHARD_LENGTH_M)),
+    ));
+    if let Some(visuals) = visuals {
+        entity.insert((
+            Mesh3d(visuals.shard_mesh.clone()),
+            MeshMaterial3d(visuals.shard_material.clone()),
+        ));
+    }
+}
+
 /// Aim through the camera crosshair: cast from the camera, then shoot from
 /// the muzzle toward the first surface or the maximum travel. Hip fire takes
 /// the same path with no crosshair or camera change, only wider spread.
@@ -687,6 +748,24 @@ fn aim_direction(
     muzzle: Vec3,
     details: crate::content::RangedDetails,
 ) -> Dir3 {
+    aim_direction_to(
+        spatial,
+        cameras,
+        shooter,
+        transform,
+        muzzle,
+        details.stats.travel_m,
+    )
+}
+
+fn aim_direction_to(
+    spatial: &SpatialQuery,
+    cameras: &Query<&Transform, With<crate::camera::FollowCamera>>,
+    shooter: Entity,
+    transform: &Transform,
+    muzzle: Vec3,
+    travel_m: f32,
+) -> Dir3 {
     let fallback = Dir3::new(transform.rotation * Vec3::Z).expect("facing is finite");
     let Ok(camera) = cameras.single() else {
         return fallback;
@@ -696,12 +775,12 @@ fn aim_direction(
         .cast_ray(
             camera.translation,
             forward,
-            details.stats.travel_m,
+            travel_m,
             false,
             &SpatialQueryFilter::from_excluded_entities([shooter]),
         )
         .map(|hit| camera.translation + *forward * hit.distance)
-        .unwrap_or(camera.translation + *forward * details.stats.travel_m);
+        .unwrap_or(camera.translation + *forward * travel_m);
     Dir3::new(point - muzzle).unwrap_or(fallback)
 }
 

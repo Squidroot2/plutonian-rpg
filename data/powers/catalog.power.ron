@@ -1,0 +1,24 @@
+[
+    (
+        id: "heal",
+        name: "Heal",
+        targeting: SelfHeal(
+            strength: 30,
+        ),
+        cost: 40,
+        cast_s: 1.0,
+        min_focus: 1,
+    ),
+    (
+        id: "crystal_bolt",
+        name: "Crystal Bolt",
+        targeting: Projectile(
+            damage: 30,
+            speed_mps: 60.0,
+            travel_m: 45.0,
+        ),
+        cost: 25,
+        cast_s: 0.8,
+        min_focus: 1,
+    ),
+]

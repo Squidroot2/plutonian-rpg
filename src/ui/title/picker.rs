@@ -129,6 +129,7 @@ fn process(
     mut run: ResMut<RunSave>,
     items: Option<Res<Items>>,
     placements: Option<Res<Placements>>,
+    powers: Option<Res<crate::content::Powers>>,
     mut next: ResMut<NextState<GameState>>,
 ) {
     if picker.pending.is_none() {
@@ -140,8 +141,8 @@ fn process(
     match action {
         PickerAction::Select(index) => picker.selected = index,
         PickerAction::Load(index) if !picker.confirming => {
-            if let (Some(items), Some(placements)) = (items, placements) {
-                if slot.load_into(index, &mut run, &items, &placements) {
+            if let (Some(items), Some(placements), Some(powers)) = (items, placements, powers) {
+                if slot.load_into(index, &mut run, &items, &placements, &powers) {
                     picker.open = false;
                     next.set(GameState::Loading);
                 } else if let Some(error) = slot.error() {

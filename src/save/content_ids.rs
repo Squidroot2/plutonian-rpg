@@ -27,6 +27,7 @@ pub(super) struct WireSnapshot {
     progression: SavedProgress,
     experience: SavedExperience<String, String>,
     world: SavedWorld,
+    powers: KnownPowers<String>,
 }
 
 fn string_item(id: ItemKind) -> String {
@@ -141,6 +142,15 @@ pub(super) fn wire_snapshot(snapshot: &Snapshot) -> WireSnapshot {
                 .collect(),
         },
         world: snapshot.world.clone(),
+        powers: KnownPowers {
+            known: snapshot
+                .powers
+                .known
+                .iter()
+                .map(|id| id.as_str().to_owned())
+                .collect(),
+            active: snapshot.powers.active.map(|id| id.as_str().to_owned()),
+        },
     }
 }
 
@@ -254,6 +264,21 @@ pub(super) fn into_snapshot(
                 .collect::<io::Result<_>>()?,
         },
         world: wire.world,
+        powers: KnownPowers {
+            known: wire
+                .powers
+                .known
+                .into_iter()
+                .map(|id| ContentId::parse(&id).map_err(invalid_save))
+                .collect::<io::Result<_>>()?,
+            active: wire
+                .powers
+                .active
+                .as_deref()
+                .map(ContentId::parse)
+                .transpose()
+                .map_err(invalid_save)?,
+        },
         collected_pickups: collected
             .into_iter()
             .map(|id| ContentId::parse(&id).map_err(invalid_save))

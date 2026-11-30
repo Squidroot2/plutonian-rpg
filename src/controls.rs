@@ -22,6 +22,7 @@ pub(crate) enum Control {
     Attack,
     OffHandAttack,
     Holster,
+    Cast,
 }
 
 impl From<Control> for usize {
@@ -46,6 +47,7 @@ impl From<Control> for usize {
             Control::Attack => 16,
             Control::OffHandAttack => 17,
             Control::Holster => 18,
+            Control::Cast => 19,
         }
     }
 }
@@ -81,6 +83,7 @@ impl Control {
             Self::Attack => "Main-hand attack",
             Self::OffHandAttack => "Off-hand attack",
             Self::Holster => "Holster / Draw Weapons",
+            Self::Cast => "Cast power",
         }
     }
 
@@ -139,6 +142,7 @@ impl Control {
             Self::Attack => "attack",
             Self::OffHandAttack => "off_hand_attack",
             Self::Holster => "holster",
+            Self::Cast => "cast",
         }
     }
 
@@ -163,6 +167,7 @@ impl Control {
             "attack" => Some(Self::Attack),
             "off_hand_attack" => Some(Self::OffHandAttack),
             "holster" => Some(Self::Holster),
+            "cast" => Some(Self::Cast),
             _ => None,
         }
     }
@@ -517,6 +522,7 @@ impl Default for Keybinds {
             (Control::MenuLeft, KeyA),
             (Control::MenuRight, KeyD),
             (Control::Holster, KeyX),
+            (Control::Cast, KeyQ),
         ];
         for (control, key) in keys {
             bindings[usize::from(control)] = (Some(Binding::Key(key)), None);

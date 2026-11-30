@@ -35,6 +35,7 @@ impl Player {
         agile: bool,
         aiming: bool,
         blocking: bool,
+        casting: bool,
         yaw: f32,
         delta: f32,
     ) -> (Vec3, f32) {
@@ -49,7 +50,7 @@ impl Player {
         } else {
             Vec2::ZERO
         };
-        let slowed = aiming || blocking;
+        let slowed = aiming || blocking || casting;
         self.movement_direction = direction;
         self.pace = if agile && self.run_enabled && direction != Vec2::ZERO && !slowed {
             Pace::Run
@@ -421,6 +422,7 @@ pub(crate) fn movement(
         &CarryLimits,
         Has<crate::ranged::Aiming>,
         Option<&crate::blocking::BlockStance>,
+        Option<&crate::powers::CastCycle>,
     )>,
 ) {
     let dodge_request = input.dodge.take();
@@ -439,10 +441,12 @@ pub(crate) fn movement(
         limits,
         aiming,
         block,
+        cast_cycle,
     ) in &mut players
     {
         let blocking = block.is_some_and(|b| b.is_raising_or_blocking());
         let staggered = block.is_some_and(|b| b.is_staggered());
+        let casting = cast_cycle.is_some_and(crate::powers::CastCycle::is_casting);
         let can_act = !dialogue.is_open() && !attack.active();
         let agile = weight <= limits.capacity_kg;
         let can_move = weight <= limits.movement_limit_kg && can_act;
@@ -500,6 +504,7 @@ pub(crate) fn movement(
             agile,
             aiming,
             blocking,
+            casting,
             orbit.yaw,
             delta,
         );

@@ -65,6 +65,9 @@
     "player_name": {
       "type": "string"
     },
+    "powers": {
+      "$ref": "#/$defs/KnownPowers"
+    },
     "progression": {
       "$ref": "#/$defs/SavedProgress"
     },
@@ -90,6 +93,7 @@
     "progression",
     "experience",
     "world",
+    "powers",
     "collected_pickups",
     "cavern_defeats",
     "npcs"
@@ -272,6 +276,29 @@
       "required": [
         "stacks",
         "loaded"
+      ]
+    },
+    "KnownPowers": {
+      "description": "The player's learned Powers and currently selected active Power.",
+      "type": "object",
+      "properties": {
+        "active": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "known": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "uniqueItems": true
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "known"
       ]
     },
     "Level": {
