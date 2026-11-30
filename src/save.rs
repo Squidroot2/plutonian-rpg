@@ -23,6 +23,7 @@ use crate::{
     powers::KnownPowers,
     quest::{QuestAction, QuestJournal, SavedJournal},
     storage::{ChestStorage, WeaponRackStorage},
+    trading::{Merchant, RESTOCK_DAYS, SavedMerchant, Scrip},
     ui::death_screen::request_game_over,
     ui::inventory_ui::InventoryUiState,
     ui::menu_ui::PlayerMenu,
@@ -44,7 +45,7 @@ use std::{
 };
 
 // Four magic bytes followed by the little-endian save schema version.
-const HEADER: &[u8; 6] = b"PLUT\x14\x00";
+const HEADER: &[u8; 6] = b"PLUT\x15\x00";
 pub(crate) const SAVE_FORMAT_VERSION: u16 = u16::from_le_bytes([HEADER[4], HEADER[5]]);
 const MAX_SAVE_BYTES: usize = 1024 * 1024;
 
@@ -208,10 +209,12 @@ pub(crate) struct Snapshot {
     encounters: BTreeMap<EncounterId, SavedEncounter>,
     pub(crate) progression: SavedProgress,
     experience: SavedExperience,
+    scrip: Scrip,
     world: SavedWorld,
     pub(crate) powers: KnownPowers,
     pub(crate) collected_pickups: BTreeSet<ContentId>,
     npcs: BTreeMap<NpcId, SavedNpc>,
+    merchants: BTreeMap<ContentId, SavedMerchant>,
 }
 
 #[derive(
@@ -230,7 +233,7 @@ struct SavedWorld {
     relay_last_kill: Option<u32>,
 }
 
-const RESPAWN_DAYS: u32 = 6;
+const RESPAWN_DAYS: u32 = RESTOCK_DAYS;
 
 /// The active run's clock, distinct from the checkpoint until the next save.
 #[derive(Resource, Clone, Default)]
@@ -241,7 +244,6 @@ pub(crate) struct RespawnClock {
 }
 
 impl RespawnClock {
-    #[cfg(test)]
     pub(crate) fn day(&self) -> u32 {
         self.day
     }
@@ -313,6 +315,15 @@ impl Snapshot {
         self.experience.player
     }
 
+    pub(crate) fn player_scrip(&self) -> Scrip {
+        self.scrip
+    }
+
+    #[cfg(test)]
+    pub(crate) fn merchant(&self, id: ContentId) -> Option<&SavedMerchant> {
+        self.merchants.get(&id)
+    }
+
     pub(crate) fn player_powers(&self) -> KnownPowers {
         self.powers.clone()
     }
@@ -370,6 +381,10 @@ impl Snapshot {
                     && Vec3::from_array(pickup.position).is_finite()
             })
             && self.powers.active.is_none_or(|id| self.powers.knows(id))
+            && self
+                .merchants
+                .values()
+                .all(|merchant| merchant.is_valid(self.world.day))
     }
 
     fn apply_catalogs(
@@ -394,9 +409,23 @@ impl Snapshot {
                     .flat_map(|chest| chest.stacks.keys().copied()),
             )
             .chain(self.pickups.iter().map(|pickup| pickup.stack.item))
-            .chain(self.weapon_rack.slots.iter().flatten().copied());
+            .chain(self.weapon_rack.slots.iter().flatten().copied())
+            .chain(
+                self.merchants
+                    .values()
+                    .flat_map(|merchant| merchant.stock.keys().copied()),
+            );
         for item in saved_items {
             items.require(item)?;
+        }
+        for merchant in self.merchants.values() {
+            for &item in merchant.stock.keys() {
+                if items[item].base_value().is_none() {
+                    return Err(format!(
+                        "Saved merchant stock contains non-tradable item {item}"
+                    ));
+                }
+            }
         }
         if !self.weapon_rack.valid_weapons(items) {
             return Err("The weapon rack holds a non-weapon item".into());
@@ -981,6 +1010,7 @@ pub(crate) fn save_at_bed(
             &AttributeRanks,
             &CharacterProgress,
             &Experience,
+            &Scrip,
             &Inventory,
             &Equipment,
             &KnownPowers,
@@ -1012,7 +1042,11 @@ pub(crate) fn save_at_bed(
     mut slot: ResMut<SaveSlot>,
     mut run: ResMut<RunSave>,
     mut notice: ResMut<SaveNotice>,
-    (mut clock, mut renewals): (ResMut<RespawnClock>, MessageWriter<RenewArea>),
+    (mut clock, mut renewals, mut merchants): (
+        ResMut<RespawnClock>,
+        MessageWriter<RenewArea>,
+        Query<&mut Merchant>,
+    ),
 ) {
     if !requests.read().any(|request| beds.contains(request.0))
         || !matches!(*next, NextState::Unchanged)
@@ -1026,6 +1060,7 @@ pub(crate) fn save_at_bed(
         ranks,
         progress,
         experience,
+        scrip,
         inventory,
         equipment,
         known_powers,
@@ -1056,40 +1091,10 @@ pub(crate) fn save_at_bed(
                 position: transform.translation.to_array(),
             })
             .collect(),
-        encounters: encounters
-            .iter()
-            .filter(|(id, ..)| {
-                !placements
-                    .encounters()
-                    .any(|entry| EncounterId::Added(entry.id) == **id && due.contains(&entry.area))
-            })
-            .map(|(&id, transform, health, loot, _)| {
-                (
-                    id,
-                    SavedEncounter {
-                        actor: SavedActor::capture(transform, health),
-                        has_loot: !loot.is_empty(),
-                    },
-                )
-            })
-            .collect(),
+        encounters: capture_encounters(&encounters, &placements, &due),
         progression: SavedProgress::capture(ranks, *progress),
-        experience: SavedExperience {
-            player: *experience,
-            npc_contributions: (health.current() > 0.0 && nemi_reward.player_contributed)
-                .then_some(NpcId::Nemi)
-                .into_iter()
-                .collect(),
-            encounter_contributions: encounters
-                .iter()
-                .filter(|(id, _, health, _, reward)| {
-                    matches!(id, EncounterId::Guard(_))
-                        && health.current() > 0.0
-                        && reward.player_contributed
-                })
-                .map(|(&id, ..)| id)
-                .collect(),
-        },
+        experience: capture_experience(*experience, health, nemi_reward, &encounters),
+        scrip: *scrip,
         world: SavedWorld {
             guards_hostile: security.hostile,
             day: next_clock.day,
@@ -1097,24 +1102,10 @@ pub(crate) fn save_at_bed(
             relay_last_kill: next_clock.relay_last_kill,
         },
         collected_pickups: collected.0.clone(),
-        npcs: caravan
+        npcs: capture_npcs(&caravan, pose, health, nemi),
+        merchants: merchants
             .iter()
-            .map(|(&id, pose, health, flee)| {
-                (
-                    id,
-                    SavedNpc {
-                        actor: SavedActor::capture(pose, health),
-                        flee: flee.snapshot(),
-                    },
-                )
-            })
-            .chain(std::iter::once((
-                NpcId::Nemi,
-                SavedNpc {
-                    actor: SavedActor::capture(pose, health),
-                    flee: nemi.snapshot(),
-                },
-            )))
+            .map(|merchant| (merchant.id(), merchant.saved_after_sleep(next_clock.day)))
             .collect(),
     };
     let text = match slot.save(snapshot, &mut run) {
@@ -1125,6 +1116,7 @@ pub(crate) fn save_at_bed(
                 due,
                 &mut renewals,
                 &mut player_health,
+                &mut merchants,
             );
             "Game saved."
         }
@@ -1137,6 +1129,93 @@ pub(crate) fn save_at_bed(
         text: Some(text),
         remaining: 2.0,
     };
+}
+
+fn capture_encounters(
+    encounters: &Query<(
+        &EncounterId,
+        &Transform,
+        &Health,
+        &CorpseLoot,
+        &ExperienceReward,
+    )>,
+    placements: &Placements,
+    due: &[Area],
+) -> BTreeMap<EncounterId, SavedEncounter> {
+    encounters
+        .iter()
+        .filter(|(id, ..)| {
+            !placements
+                .encounters()
+                .any(|entry| EncounterId::Added(entry.id) == **id && due.contains(&entry.area))
+        })
+        .map(|(&id, transform, health, loot, _)| {
+            (
+                id,
+                SavedEncounter {
+                    actor: SavedActor::capture(transform, health),
+                    has_loot: !loot.is_empty(),
+                },
+            )
+        })
+        .collect()
+}
+
+fn capture_experience(
+    player: Experience,
+    nemi_health: &Health,
+    nemi_reward: &ExperienceReward,
+    encounters: &Query<(
+        &EncounterId,
+        &Transform,
+        &Health,
+        &CorpseLoot,
+        &ExperienceReward,
+    )>,
+) -> SavedExperience {
+    SavedExperience {
+        player,
+        npc_contributions: (nemi_health.current() > 0.0 && nemi_reward.player_contributed)
+            .then_some(NpcId::Nemi)
+            .into_iter()
+            .collect(),
+        encounter_contributions: encounters
+            .iter()
+            .filter(|(id, _, health, _, reward)| {
+                matches!(id, EncounterId::Guard(_))
+                    && health.current() > 0.0
+                    && reward.player_contributed
+            })
+            .map(|(&id, ..)| id)
+            .collect(),
+    }
+}
+
+fn capture_npcs(
+    caravan: &Query<(&NpcId, &Transform, &Health, &FleeState), (Without<Nemi>, Without<Player>)>,
+    nemi_pose: &Transform,
+    nemi_health: &Health,
+    nemi_flee: &FleeState,
+) -> BTreeMap<NpcId, SavedNpc> {
+    caravan
+        .iter()
+        .map(|(&id, pose, health, flee)| {
+            (
+                id,
+                SavedNpc {
+                    actor: SavedActor::capture(pose, health),
+                    flee: flee.snapshot(),
+                },
+            )
+        })
+        .chain(std::iter::once((
+            NpcId::Nemi,
+            SavedNpc {
+                actor: SavedActor::capture(nemi_pose, nemi_health),
+                flee: nemi_flee.snapshot(),
+            },
+        )))
+        .collect()
 }
 
 fn next_sleep_clock(clock: &RespawnClock) -> (RespawnClock, Vec<Area>) {
@@ -1158,10 +1237,14 @@ fn commit_sleep_effects(
     due: Vec<Area>,
     renewals: &mut MessageWriter<RenewArea>,
     health: &mut Health,
+    merchants: &mut Query<&mut Merchant>,
 ) {
     *clock = next;
     for area in due {
         renewals.write(RenewArea(area));
+    }
+    for mut merchant in merchants {
+        merchant.restock_if_due(clock.day);
     }
     health.restore();
 }
@@ -1172,6 +1255,7 @@ fn sleep_without_saving(
     mut player: Query<(&Player, &mut Health), (Without<Dead>, Without<Nemi>, Without<EncounterId>)>,
     mut clock: ResMut<RespawnClock>,
     mut renewals: MessageWriter<RenewArea>,
+    mut merchants: Query<&mut Merchant>,
     mut notice: ResMut<SaveNotice>,
 ) {
     let Some(_request) = requests.read().find(|request| beds.contains(request.0)) else {
@@ -1184,7 +1268,14 @@ fn sleep_without_saving(
         return;
     }
     let (next, due) = next_sleep_clock(&clock);
-    commit_sleep_effects(&mut clock, next, due, &mut renewals, &mut health);
+    commit_sleep_effects(
+        &mut clock,
+        next,
+        due,
+        &mut renewals,
+        &mut health,
+        &mut merchants,
+    );
     *notice = SaveNotice {
         text: Some("A new day dawns."),
         remaining: 2.0,
@@ -1276,6 +1367,7 @@ fn restore_actors(
         Without<Nemi>,
     >,
     quest_targets: Query<(Entity, &Target)>,
+    mut merchants: Query<&mut Merchant>,
     mut commands: Commands,
 ) {
     let Some(save) = run.checkpoint() else {
@@ -1320,6 +1412,11 @@ fn restore_actors(
                 loot.stacks.clear();
                 commands.entity(entity).insert(Visibility::Hidden);
             }
+        }
+    }
+    for mut merchant in &mut merchants {
+        if let Some(saved) = save.merchants.get(&merchant.id()) {
+            merchant.apply_saved(saved);
         }
     }
     if journal.has_occurred(QuestAction::RecoveredCore) {
@@ -1562,6 +1659,7 @@ mod tests {
             "equipment",
             "progression",
             "experience",
+            "scrip",
             "chests",
             "weapon_rack",
             "dungeons",
@@ -1570,6 +1668,7 @@ mod tests {
             "cavern_defeats",
             "world",
             "npcs",
+            "merchants",
         ] {
             assert!(data.get(field).is_some(), "missing {field}");
         }
@@ -3054,5 +3153,186 @@ mod tests {
                 "New Name"
             );
         }
+    }
+
+    #[test]
+    fn bed_save_preserves_scrip_and_merchant_state_and_restocks_after_six_sleeps() {
+        use crate::{attributes::PriceMultiplier, trading::buy_price};
+
+        let dir = TestDirectory::new();
+        let (mut world, bed, player, _) = bed_world(dir.path());
+        let items = test_items();
+        let merchant_id = ContentId::new("tovan");
+        let initial_stock = BTreeMap::from([
+            (ItemKind::MethanePouch, 4),
+            (ItemKind::Scrap, 6),
+            (ItemKind::MethaneIce, 5),
+        ]);
+        let initial_purse = 250;
+        let merchant_entity = world
+            .spawn(Merchant::new(merchant_id, initial_stock, initial_purse))
+            .id();
+        world.entity_mut(player).insert(Scrip(500));
+
+        let charm = *world
+            .get::<PriceMultiplier>(player)
+            .expect("player charm multiplier");
+        let pouch_cost = buy_price(
+            items[ItemKind::MethanePouch]
+                .base_value()
+                .expect("methane pouch is tradable"),
+            charm,
+        );
+        {
+            let mut bag = Inventory::default();
+            let mut scrip = *world.get::<Scrip>(player).expect("player scrip");
+            let mut merchant = world
+                .get_mut::<Merchant>(merchant_entity)
+                .expect("spawned merchant");
+            merchant
+                .buy(
+                    ItemKind::MethanePouch,
+                    2,
+                    items,
+                    charm,
+                    0,
+                    &mut bag,
+                    &mut scrip,
+                )
+                .expect("valid buy depletes merchant stock");
+            world.entity_mut(player).insert((bag, scrip));
+        }
+
+        // Days 1..=5 preserve the modified merchant state and player scrip without restocking.
+        for day in 1..=5 {
+            interact_with(&mut world, bed);
+            let saved = read_save(&dir.path()).expect("read save");
+            assert_eq!(saved.player_scrip(), Scrip(500 - pouch_cost * 2));
+            let saved_merchant = saved
+                .merchant(merchant_id)
+                .expect("merchant saved in snapshot");
+            assert_eq!(saved_merchant.stock.get(&ItemKind::MethanePouch), Some(&2));
+            assert_eq!(saved_merchant.purse, initial_purse + pouch_cost * 2);
+            assert_eq!(saved_merchant.restock_started_day, Some(0));
+            assert_eq!(saved.world.day, day);
+
+            let live_merchant = world
+                .get::<Merchant>(merchant_entity)
+                .expect("live merchant");
+            assert_eq!(live_merchant.stock_of(ItemKind::MethanePouch), 2);
+            assert_eq!(live_merchant.purse(), initial_purse + pouch_cost * 2);
+            assert_eq!(live_merchant.restock_started_day(), Some(0));
+        }
+
+        // Restore into a fresh merchant with baseline values to verify restore_actors reloads saved state.
+        let mut reloaded = read_save(&dir.path()).expect("reload day-5 save");
+        reloaded
+            .apply_catalogs(
+                items,
+                crate::content::test_placements(),
+                crate::content::test_powers(),
+            )
+            .expect("validate merchant save");
+        world.insert_resource(RunSave(Some(Arc::new(reloaded))));
+        {
+            let mut merchant = world
+                .get_mut::<Merchant>(merchant_entity)
+                .expect("live merchant");
+            *merchant = Merchant::new(
+                merchant_id,
+                BTreeMap::from([
+                    (ItemKind::MethanePouch, 4),
+                    (ItemKind::Scrap, 6),
+                    (ItemKind::MethaneIce, 5),
+                ]),
+                initial_purse,
+            );
+        }
+        world
+            .run_system_once(restore_actors)
+            .expect("restore actors");
+        let restored_merchant = world
+            .get::<Merchant>(merchant_entity)
+            .expect("restored merchant");
+        assert_eq!(restored_merchant.stock_of(ItemKind::MethanePouch), 2);
+        assert_eq!(restored_merchant.purse(), initial_purse + pouch_cost * 2);
+        assert_eq!(restored_merchant.restock_started_day(), Some(0));
+
+        // Sleep 6th day without saving first to verify sleep_without_saving also restocks.
+        world.write_message(SleepWithoutSaving(bed));
+        world
+            .run_system_once(sleep_without_saving)
+            .expect("sleep without saving");
+        let live_merchant = world
+            .get::<Merchant>(merchant_entity)
+            .expect("restocked merchant");
+        assert_eq!(live_merchant.stock_of(ItemKind::MethanePouch), 4);
+        assert_eq!(live_merchant.purse(), initial_purse);
+        assert_eq!(live_merchant.restock_started_day(), None);
+        // Checkpoint remains on day 5 with the pre-restock state.
+        let checkpoint = world
+            .resource::<RunSave>()
+            .checkpoint()
+            .expect("checkpoint preserved")
+            .clone();
+        assert_eq!(checkpoint.world.day, 5);
+        assert_eq!(
+            checkpoint
+                .merchant(merchant_id)
+                .expect("checkpoint merchant")
+                .stock
+                .get(&ItemKind::MethanePouch),
+            Some(&2)
+        );
+
+        // Save at bed on day 6 from the day-5 checkpoint to verify saved restock persistence.
+        world.resource_mut::<RespawnClock>().day = 5;
+        world
+            .run_system_once(restore_actors)
+            .expect("restore day-5 merchant");
+        interact_with(&mut world, bed);
+        let day_6 = read_save(&dir.path()).expect("read day-6 save");
+        let restocked = day_6.merchant(merchant_id).expect("day-6 merchant");
+        assert_eq!(restocked.stock.get(&ItemKind::MethanePouch), Some(&4));
+        assert_eq!(restocked.purse, initial_purse);
+        assert_eq!(restocked.restock_started_day, None);
+    }
+
+    #[test]
+    fn merchant_save_rejects_future_restock_day_and_non_tradable_stock() {
+        let dir = TestDirectory::new();
+        let (mut world, bed, _, _) = bed_world(dir.path());
+        let merchant_id = ContentId::new("tovan");
+        world.spawn(Merchant::new(
+            merchant_id,
+            BTreeMap::from([(ItemKind::Scrap, 3)]),
+            100,
+        ));
+        interact_with(&mut world, bed);
+        let file = dir.path();
+        let mut snapshot = read_save(&file).expect("valid checkpoint");
+
+        let mut future_restock = snapshot.clone();
+        future_restock
+            .merchants
+            .get_mut(&merchant_id)
+            .expect("saved merchant")
+            .restock_started_day = Some(snapshot.world.day + 1);
+        assert!(!future_restock.is_valid());
+
+        snapshot
+            .merchants
+            .get_mut(&merchant_id)
+            .expect("saved merchant")
+            .stock
+            .insert(ItemKind::Battery, 1);
+        let error = snapshot
+            .apply_catalogs(
+                test_items(),
+                crate::content::test_placements(),
+                crate::content::test_powers(),
+            )
+            .expect_err("non-tradable stock must be rejected");
+        assert!(error.contains("non-tradable"), "{error}");
     }
 }

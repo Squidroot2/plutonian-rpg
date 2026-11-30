@@ -381,7 +381,7 @@
     "npc_contributions": [],
     "player": 70
   },
-  "format_version": 20,
+  "format_version": 21,
   "inventory": {
     "loaded": {},
     "stacks": {
@@ -427,6 +427,17 @@
           "read_log"
         ],
         "outcome": "Completed"
+      }
+    }
+  },
+  "merchants": {
+    "tovan": {
+      "purse": 300,
+      "restock_started_day": 0,
+      "stock": {
+        "methane_ice": 6,
+        "methane_pouch": 4,
+        "scrap": 8
       }
     }
   },
@@ -736,6 +747,7 @@
       "vitality": 7
     }
   },
+  "scrip": 125,
   "weapon_rack": {
     "loaded": [
       false,

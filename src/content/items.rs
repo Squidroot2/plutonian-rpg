@@ -31,10 +31,11 @@ impl ItemKind {
     pub const RoachMeat: Self = Self(ContentId::new("roach_meat"));
     pub const Shortsword: Self = Self(ContentId::new("shortsword"));
     pub const Mycelium: Self = Self(ContentId::new("mycelium"));
+    pub const MethaneIce: Self = Self(ContentId::new("methane_ice"));
     pub const CarapaceShield: Self = Self(ContentId::new("carapace_shield"));
 
     pub const MATERIALS: [Self; 3] = [Self::Battery, Self::Scrap, Self::MethanePouch];
-    const REQUIRED: [Self; 18] = [
+    const REQUIRED: [Self; 19] = [
         Self::Battery,
         Self::Scrap,
         Self::MethanePouch,
@@ -52,6 +53,7 @@ impl ItemKind {
         Self::RoachMeat,
         Self::Shortsword,
         Self::Mycelium,
+        Self::MethaneIce,
         Self::CarapaceShield,
     ];
 
@@ -157,6 +159,8 @@ pub struct ItemDefinition {
     weight_kg: u32,
     pub(crate) pickup_model: String,
     pickup_size_m: [f32; 3],
+    #[serde(default)]
+    base_value: Option<u32>,
     kind: ItemType,
 }
 
@@ -239,6 +243,10 @@ impl ItemDefinition {
     }
     pub(crate) fn weight(&self) -> u64 {
         u64::from(self.weight_kg)
+    }
+    /// Base scrip value for tradable items, or `None` when not tradable.
+    pub(crate) fn base_value(&self) -> Option<u32> {
+        self.base_value
     }
     pub(crate) fn pickup_size(&self) -> Vec3 {
         self.pickup_size_m.into()
@@ -392,6 +400,12 @@ impl ItemDefinition {
         }
         if self.id == ItemKind::BeaconCore && self.gear().is_some() {
             return Err("The beacon core is a quest item");
+        }
+        if self.base_value == Some(0) {
+            return Err("Tradable items must have a positive base value");
+        }
+        if self.id == ItemKind::BeaconCore && self.base_value.is_some() {
+            return Err("The beacon core is a quest item and cannot have a base value");
         }
         if self.weapon().is_some() && self.attack().is_none() && self.ranged().is_none() {
             return Err("Weapons need exactly one melee or ranged form");

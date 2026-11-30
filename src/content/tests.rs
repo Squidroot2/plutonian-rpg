@@ -155,3 +155,44 @@ fn shipped_enemy_levels_are_authored_and_out_of_range_levels_fail_validation() {
         );
     }
 }
+
+#[test]
+fn initial_tradables_have_positive_base_values_and_non_positive_is_rejected() {
+    let items = test_items();
+    for id in [
+        ItemKind::WormMeat,
+        ItemKind::RoachMeat,
+        ItemKind::Mycelium,
+        ItemKind::MethanePouch,
+        ItemKind::Scrap,
+        ItemKind::MethaneIce,
+    ] {
+        assert!(
+            items[id].base_value().is_some_and(|value| value > 0),
+            "{id} must have a positive base value"
+        );
+    }
+    assert_eq!(items[ItemKind::BeaconCore].base_value(), None);
+
+    let zero_value = include_str!("../../data/items/catalog.item.ron").replacen(
+        "base_value: Some(10)",
+        "base_value: Some(0)",
+        1,
+    );
+    let invalid: Items = ron::from_str(&zero_value).expect("zero base_value parses");
+    let error = invalid
+        .validate()
+        .expect_err("non-positive base_value must fail validation");
+    assert!(error.contains(Items::PATH) && error.contains("scrap"));
+
+    let priced_core = include_str!("../../data/items/catalog.item.ron").replacen(
+        "id: \"beacon_core\",\n        name: \"Beacon power core\",",
+        "id: \"beacon_core\",\n        name: \"Beacon power core\",\n        base_value: Some(50),",
+        1,
+    );
+    let invalid: Items = ron::from_str(&priced_core).expect("priced beacon_core parses");
+    let error = invalid
+        .validate()
+        .expect_err("beacon_core cannot have a base value");
+    assert!(error.contains(Items::PATH) && error.contains("beacon_core"));
+}

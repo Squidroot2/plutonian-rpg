@@ -26,8 +26,10 @@ pub(super) struct WireSnapshot {
     encounters: BTreeMap<String, SavedEncounter>,
     progression: SavedProgress,
     experience: SavedExperience<String, String>,
+    scrip: Scrip,
     world: SavedWorld,
     powers: KnownPowers<String>,
+    merchants: BTreeMap<String, SavedMerchant<String>>,
 }
 
 fn string_item(id: ItemKind) -> String {
@@ -142,6 +144,7 @@ pub(super) fn wire_snapshot(snapshot: &Snapshot) -> WireSnapshot {
                 .collect(),
         },
         world: snapshot.world.clone(),
+        scrip: snapshot.scrip,
         powers: KnownPowers {
             known: snapshot
                 .powers
@@ -151,6 +154,24 @@ pub(super) fn wire_snapshot(snapshot: &Snapshot) -> WireSnapshot {
                 .collect(),
             active: snapshot.powers.active.map(|id| id.as_str().to_owned()),
         },
+        merchants: snapshot
+            .merchants
+            .iter()
+            .map(|(id, merchant)| {
+                (
+                    id.as_str().to_owned(),
+                    SavedMerchant {
+                        stock: merchant
+                            .stock
+                            .iter()
+                            .map(|(&item, &quantity)| (string_item(item), quantity))
+                            .collect(),
+                        purse: merchant.purse,
+                        restock_started_day: merchant.restock_started_day,
+                    },
+                )
+            })
+            .collect(),
     }
 }
 
@@ -264,6 +285,7 @@ pub(super) fn into_snapshot(
                 .collect::<io::Result<_>>()?,
         },
         world: wire.world,
+        scrip: wire.scrip,
         powers: KnownPowers {
             known: wire
                 .powers
@@ -279,6 +301,26 @@ pub(super) fn into_snapshot(
                 .transpose()
                 .map_err(invalid_save)?,
         },
+        merchants: wire
+            .merchants
+            .into_iter()
+            .map(|(id, merchant)| {
+                let id = ContentId::parse(&id).map_err(invalid_save)?;
+                let stock = merchant
+                    .stock
+                    .into_iter()
+                    .map(|(item, quantity)| Ok((parse_item(&item)?, quantity)))
+                    .collect::<io::Result<_>>()?;
+                Ok((
+                    id,
+                    SavedMerchant {
+                        stock,
+                        purse: merchant.purse,
+                        restock_started_day: merchant.restock_started_day,
+                    },
+                ))
+            })
+            .collect::<io::Result<_>>()?,
         collected_pickups: collected
             .into_iter()
             .map(|id| ContentId::parse(&id).map_err(invalid_save))

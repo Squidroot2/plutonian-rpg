@@ -24,7 +24,7 @@ attributes on the shared pool of
 attribute points (three per level,
 spent in the Character tab).
 Its derived multiplier follows
-the house grammar, `(95 + rank)%`.
+the house grammar, `(90 + rank)%`.
 
 Charm has no combat effect.
 That is deliberate: in a zero-sum
@@ -54,7 +54,7 @@ Every tradable item has a base
 value in the item catalog.
 Prices derive from the base value
 and the player's Charm multiplier
-`m = (95 + rank)%`:
+`m = (90 + rank)%`:
 
 - Buy price: `base × 1.5 / m`
 - Sell price: `base × 0.35 × m`
@@ -68,18 +68,18 @@ what he pays for the same item
 by at least 1, so a buy/sell loop
 can never profit.
 
-Rank 5 is exactly neutral
+Rank 10 is exactly neutral
 (`m = 1.00`): untrained terms are
 the merchant's standard terms.
 Per 100 base value:
 
 | Charm rank | Buy | Sell |
 | --- | ---: | ---: |
-| 5 | 150 | 35 |
-| 25 | 125 | 42 |
-| 50 | 103 | 51 |
-| 75 | 88 | 60 |
-| 100 | 77 | 68 |
+| 10 | 150 | 35 |
+| 25 | 130 | 40 |
+| 50 | 107 | 49 |
+| 75 | 91 | 58 |
+| 100 | 79 | 67 |
 
 The markup (1.5) and the sell
 fraction (0.35) are starting

@@ -15,6 +15,7 @@
         weight_kg: 2,
         pickup_model: "models/scrap.glb",
         pickup_size_m: (0.62, 0.6, 0.62),
+        base_value: Some(10),
         kind: Material,
     ),
     (
@@ -24,6 +25,17 @@
         weight_kg: 1,
         pickup_model: "models/methane_pouch.glb",
         pickup_size_m: (0.62, 0.6, 0.62),
+        base_value: Some(40),
+        kind: Material,
+    ),
+    (
+        id: "methane_ice",
+        name: "Methane ice",
+        description: "Frozen methane chipped from deep seams. Used to fill methane pouches.",
+        weight_kg: 1,
+        pickup_model: "models/scrap.glb",
+        pickup_size_m: (0.62, 0.6, 0.62),
+        base_value: Some(10),
         kind: Material,
     ),
     (
@@ -148,6 +160,7 @@
         weight_kg: 1,
         pickup_model: "models/worm_meat.glb",
         pickup_size_m: (0.62, 0.6, 0.62),
+        base_value: Some(15),
         kind: Material,
     ),
     (
@@ -157,6 +170,7 @@
         weight_kg: 1,
         pickup_model: "models/roach_meat.glb",
         pickup_size_m: (0.62, 0.6, 0.62),
+        base_value: Some(12),
         kind: Material,
     ),
     (
@@ -166,6 +180,7 @@
         weight_kg: 1,
         pickup_model: "models/mycelium.glb",
         pickup_size_m: (0.62, 0.6, 0.62),
+        base_value: Some(20),
         kind: Material,
     ),
     (
