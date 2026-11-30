@@ -651,11 +651,15 @@
           ],
           "format": "uint32",
           "minimum": 0
+        },
+        "tovan_shop_unlocked": {
+          "type": "boolean"
         }
       },
       "additionalProperties": false,
       "required": [
         "guards_hostile",
+        "tovan_shop_unlocked",
         "day"
       ]
     },

@@ -1,16 +1,18 @@
 use crate::{
     GameState,
     attributes::{AttributeId, AttributeRanks},
+    combat::Dead,
     controls::{Control, Keybinds},
     dialogue::{
-        Choice, Dialogue, DialogueCatalog, DialogueClick, DialogueContext, DialogueRegistry, Page,
-        Screen,
+        Choice, Dialogue, DialogueCatalog, DialogueClick, DialogueContextRef, DialogueRegistry,
+        Page, Screen,
     },
     interaction::InteractionSystems,
     inventory::Inventory,
     nemi::react_to_player_hit,
     player::PlayerRead,
     quest::QuestJournal,
+    trading::{Merchant, ShopUnlocks},
     ui::{
         menu_ui::{DISABLED, SELECTED, button, modal_overlay, scroll_hovered, scrollable_pane},
         text_style,
@@ -35,11 +37,12 @@ struct ButtonChoice {
 
 impl Plugin for DialogueUiPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            Update,
-            render.after(InteractionSystems).after(react_to_player_hit),
-        )
-        .add_systems(Update, scroll);
+        app.init_resource::<ShopUnlocks>()
+            .add_systems(
+                Update,
+                render.after(InteractionSystems).after(react_to_player_hit),
+            )
+            .add_systems(Update, scroll);
     }
 }
 
@@ -52,6 +55,8 @@ fn render(
     journal: Res<QuestJournal>,
     inventory: PlayerRead<Inventory>,
     ranks: PlayerRead<AttributeRanks>,
+    shop_unlocks: Res<ShopUnlocks>,
+    merchants: Query<&Merchant, Without<Dead>>,
     bindings: Res<Keybinds>,
     panels: Query<Entity, With<Panel>>,
 ) {
@@ -60,6 +65,7 @@ fn render(
         || journal.is_changed()
         || inventory.is_changed()
         || ranks.is_changed()
+        || shop_unlocks.is_changed()
         || bindings.is_changed())
     {
         return;
@@ -99,15 +105,19 @@ fn render(
                             if let Some(text) = dialogue.text() {
                                 pane.spawn((Text::new(text), text_style(20.0)));
                             } else if let Screen::Conversation {
+                                speaker,
                                 profile,
                                 page: Page::Topics,
-                                ..
                             } = screen
                                 && let Some(profile) = catalog.profile(profile)
                             {
-                                let context = DialogueContext {
-                                    journal: &*journal,
-                                    inventory: &**inventory,
+                                let can_trade = merchants
+                                    .get(*speaker)
+                                    .is_ok_and(|merchant| shop_unlocks.is_unlocked(merchant.id()));
+                                let context = DialogueContextRef {
+                                    journal: &journal,
+                                    inventory: &inventory,
+                                    can_trade,
                                 };
                                 let charm = ranks.rank(AttributeId::Charm);
                                 for topic in profile.available_topics(&handlers, &context) {

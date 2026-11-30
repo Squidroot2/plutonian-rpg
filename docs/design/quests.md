@@ -154,7 +154,7 @@ invalid quest references, unknown NPC dependencies, missing or zero `completion_
 `credit_early` combinations, and cycles made
 of persistent transitions.
   The shipped catalog also requires the IDs
-`last_light`, `old_relay`, `relight_beacon`, and `contain_the_hushcaps`; keep these definitions unless
+`last_light`, `old_relay`, `relight_beacon`, `contain_the_hushcaps`, and `tovans_mycelium`; keep these definitions unless
 the runtime's required-ID check is deliberately changed.
 
 `outpost_only: true` prevents a quest from activating or settling outside the

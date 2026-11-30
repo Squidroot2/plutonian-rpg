@@ -1805,10 +1805,11 @@ fn check_cavern_briefing(frame: WorldFrame) {
                 text.as_str()
                     .contains("Defeat five Hushcaps in the caverns")
             }));
-            assert!(texts.iter().any(|text| {
-                text.as_str()
-                    .contains("Hushcaps defeated  0/5\nMycelium in backpack  1/5")
-            }));
+            assert!(
+                texts
+                    .iter()
+                    .any(|text| { text.as_str().contains("Hushcaps defeated  0/5") })
+            );
             *phase = WorldCheck::CavernJournalPhoto(capture(&mut commands, "contain-the-hushcaps"));
         }
         WorldCheck::CavernJournalPhoto(photo) if captures.get(photo).is_err() => {

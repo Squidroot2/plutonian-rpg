@@ -1,18 +1,21 @@
 //! The two wagon parties share a route and carry their own pose and animation state.
+use std::collections::BTreeMap;
+
 use super::{CrossingGate, GATE_CENTER, village};
 use crate::{
     combat::{Health, HitReaction, RemoveColliderOnDeath},
-    content::{Items, NpcId, Npcs},
+    content::{ContentId, Items, NpcId, Npcs},
     dialogue::{DialogueContextMut, DialogueRegistry, ReplyId},
     dungeon::Area,
     equipment::bind_equipment_attachments,
-    inventory::{Inventory, ItemKind},
+    inventory::ItemKind,
     loading::GameAssets,
     nemi::FleeState,
     player::{ActorVisual, NpcGait, Player, bind_actor_animation},
     quest::{MYCELIUM_GOAL, QuestAction, QuestJournal},
     save::RunSave,
     terrain::{ground_heading, walkable_height},
+    trading::{Merchant, item_prices},
     weapon::{WeaponAttack, WeaponStance},
     world::SessionEntity,
 };
@@ -31,9 +34,23 @@ pub(crate) const VELLIK_LEGS: [[&str; 3]; 2] = [
 pub(crate) const WAGON_WHEEL_PREFIX: &str = "Wagon Wheel ";
 
 const TOVAN: &str = NpcId::Tovan.key();
+const TOVAN_PURSE: u64 = 300;
 const SHOW_MYCELIUM: &str = "show_mycelium";
 const SAMPLES_NEEDED: ReplyId = ReplyId("samples_needed");
 const SAMPLES_EXAMINED: ReplyId = ReplyId("samples_examined");
+
+/// Build Tovan's baseline workshop stock and purse (never stocking Mycelium).
+pub(crate) fn tovan_merchant() -> Merchant {
+    Merchant::new(
+        ContentId::new(TOVAN),
+        BTreeMap::from([
+            (ItemKind::MethanePouch, 4),
+            (ItemKind::Scrap, 8),
+            (ItemKind::MethaneIce, 6),
+        ]),
+        TOVAN_PURSE,
+    )
+}
 
 const ARRIVAL_DISTANCE_M: f32 = 20.0;
 const CARAVAN_SPEED_MPS: f32 = 2.1;
@@ -53,20 +70,32 @@ pub(crate) fn register_topics(handlers: &mut DialogueRegistry) {
 }
 
 fn examine_samples(context: &mut DialogueContextMut<'_>) -> ReplyId {
-    if verify_samples(&mut context.journal, &context.inventory) {
+    if verify_samples(context) {
         SAMPLES_EXAMINED
     } else {
         SAMPLES_NEEDED
     }
 }
 
-fn verify_samples(journal: &mut QuestJournal, inventory: &Inventory) -> bool {
-    if !journal.expects(QuestAction::ShowedTovanMycelium)
-        || inventory.count(ItemKind::Mycelium) < MYCELIUM_GOAL
+fn verify_samples(context: &mut DialogueContextMut<'_>) -> bool {
+    if !context.journal.expects(QuestAction::ShowedTovanMycelium)
+        || context.inventory.count(ItemKind::Mycelium) < MYCELIUM_GOAL
     {
         return false;
     }
-    journal.record(QuestAction::ShowedTovanMycelium);
+    let unit_sell = item_prices(context.items, ItemKind::Mycelium, context.charm)
+        .expect("Mycelium is tradable")
+        .sell;
+    let payout = unit_sell
+        .checked_mul(u64::from(MYCELIUM_GOAL))
+        .expect("five sell prices fit in u64");
+    assert!(
+        context.inventory.remove(ItemKind::Mycelium, MYCELIUM_GOAL),
+        "precondition checked Mycelium count >= MYCELIUM_GOAL"
+    );
+    context.scrip.0 = context.scrip.0.saturating_add(payout);
+    context.shop_unlocks.tovan = true;
+    context.journal.record(QuestAction::ShowedTovanMycelium);
     true
 }
 
@@ -524,6 +553,13 @@ pub(super) fn settle_villagers(
         } else {
             entity.insert((village::Homebound::new(residence), village::travel()));
         }
+        if id == NpcId::Tovan {
+            let mut merchant = tovan_merchant();
+            if let Some(saved) = checkpoint.and_then(|save| save.merchant(merchant.id())) {
+                merchant.apply_saved(saved);
+            }
+            entity.insert(merchant);
+        }
         entity.insert((pose, flee));
     }
 }
@@ -635,35 +671,77 @@ pub(super) fn animate(
 mod tests {
     use super::*;
     use crate::{
-        dialogue::DialogueContext,
-        quest::{CONTAIN_THE_HUSHCAPS, test_relay_journal},
+        attributes::PriceMultiplier,
+        content::test_items,
+        inventory::Inventory,
+        quest::{CONTAIN_THE_HUSHCAPS, TOVANS_MYCELIUM, test_relay_journal},
+        trading::{Scrip, ShopUnlocks},
     };
 
     #[test]
-    fn the_craftsman_examines_five_carried_samples_once_without_taking_them() {
+    fn tovan_buys_five_samples_unlocks_his_shop_and_never_stocks_mycelium() {
+        let merchant = tovan_merchant();
+        assert_eq!(merchant.stock_of(ItemKind::Mycelium), 0);
+        assert!(merchant.stock_of(ItemKind::MethanePouch) > 0);
+        assert!(merchant.stock_of(ItemKind::Scrap) > 0);
+        assert!(merchant.stock_of(ItemKind::MethaneIce) > 0);
+
         let mut journal = test_relay_journal();
         journal.offer_cavern_report();
         journal.record(QuestAction::ReportedArchiveHushcap);
         journal.record(QuestAction::DefeatedFiveCavernHushcaps);
+        assert!(journal.is_complete(CONTAIN_THE_HUSHCAPS));
+        assert_eq!(journal.take_completion_xp(), 150);
+        assert_eq!(journal.status(TOVANS_MYCELIUM), None);
+
+        journal.record(QuestAction::CaravanArrived);
+        assert!(journal.expects(QuestAction::ShowedTovanMycelium));
+
+        let items = test_items();
+        let charm = PriceMultiplier::for_rank(50);
+        let expected_payout = item_prices(items, ItemKind::Mycelium, charm)
+            .expect("Mycelium is tradable")
+            .sell
+            * u64::from(MYCELIUM_GOAL);
+
         let mut world = World::new();
         world.insert_resource(journal);
-        let player = world.spawn(Player::default()).id();
+        world.init_resource::<ShopUnlocks>();
+        world.spawn(Player::default());
         world.resource_scope(|world, journal: Mut<QuestJournal>| {
-            let inventory = world
-                .get_mut::<Inventory>(player)
-                .expect("the player must have an inventory");
-            let mut context = DialogueContext { journal, inventory };
+            world.resource_scope(|world, shop_unlocks: Mut<ShopUnlocks>| {
+                let mut query = world.query::<(&mut Inventory, &mut Scrip)>();
+                let (inventory, scrip) = query
+                    .single_mut(world)
+                    .expect("the player must have inventory and scrip");
+                let mut context = DialogueContextMut {
+                    journal,
+                    inventory,
+                    scrip,
+                    items,
+                    charm,
+                    shop_unlocks,
+                    can_trade: false,
+                };
 
-            assert!(context.inventory.add(ItemKind::Mycelium, 4));
-            assert_eq!(examine_samples(&mut context), SAMPLES_NEEDED);
-            assert!(!context.journal.is_complete(CONTAIN_THE_HUSHCAPS));
-            assert!(context.inventory.add(ItemKind::Mycelium, 1));
-            assert_eq!(examine_samples(&mut context), SAMPLES_EXAMINED);
-            assert_eq!(context.inventory.count(ItemKind::Mycelium), 5);
-            assert!(context.journal.is_complete(CONTAIN_THE_HUSHCAPS));
-            assert_eq!(context.journal.take_completion_xp(), 150);
-            assert_eq!(examine_samples(&mut context), SAMPLES_NEEDED);
-            assert_eq!(context.journal.take_completion_xp(), 0);
+                assert!(context.inventory.add(ItemKind::Mycelium, 4));
+                assert_eq!(examine_samples(&mut context), SAMPLES_NEEDED);
+                assert!(!context.journal.is_complete(TOVANS_MYCELIUM));
+                assert!(!context.shop_unlocks.tovan);
+                assert_eq!(context.scrip.get(), 0);
+
+                assert!(context.inventory.add(ItemKind::Mycelium, 1));
+                assert_eq!(examine_samples(&mut context), SAMPLES_EXAMINED);
+                assert_eq!(context.inventory.count(ItemKind::Mycelium), 0);
+                assert_eq!(context.scrip.get(), expected_payout);
+                assert!(context.shop_unlocks.tovan);
+                assert!(context.journal.is_complete(TOVANS_MYCELIUM));
+                assert_eq!(context.journal.take_completion_xp(), 60);
+
+                assert_eq!(examine_samples(&mut context), SAMPLES_NEEDED);
+                assert_eq!(context.journal.take_completion_xp(), 0);
+                assert_eq!(context.scrip.get(), expected_payout);
+            });
         });
     }
 }

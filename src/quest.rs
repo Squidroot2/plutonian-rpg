@@ -20,6 +20,7 @@ pub(crate) const LAST_LIGHT: &str = "last_light";
 pub(crate) const OLD_RELAY: &str = "old_relay";
 pub(crate) const RELIGHT_BEACON: &str = "relight_beacon";
 pub(crate) const CONTAIN_THE_HUSHCAPS: &str = "contain_the_hushcaps";
+pub(crate) const TOVANS_MYCELIUM: &str = "tovans_mycelium";
 /// Encounter IDs eligible for the cavern quest.
 pub(crate) const CAVERN_HUSHCAP_IDS: [ContentId; 8] = [
     ContentId::new("cave_first_west_hushcap"),
@@ -293,7 +294,13 @@ impl QuestCatalog {
                 return Err(format!("Missing or duplicate quest ID: {:?}", quest.id));
             }
         }
-        for required in [LAST_LIGHT, OLD_RELAY, RELIGHT_BEACON, CONTAIN_THE_HUSHCAPS] {
+        for required in [
+            LAST_LIGHT,
+            OLD_RELAY,
+            RELIGHT_BEACON,
+            CONTAIN_THE_HUSHCAPS,
+            TOVANS_MYCELIUM,
+        ] {
             if !ids.contains(required) {
                 return Err(format!("The quest catalog is missing {required}"));
             }
@@ -1002,9 +1009,41 @@ mod tests {
         }
         assert!(journal.has_occurred(QuestAction::DefeatedFiveCavernHushcaps));
         assert!(journal.expects(QuestAction::ReportedArchiveHushcap));
-        assert!(!journal.expects(QuestAction::ShowedTovanMycelium));
+        assert!(!journal.is_complete(CONTAIN_THE_HUSHCAPS));
         journal.record(QuestAction::ReportedArchiveHushcap);
+        assert!(journal.is_complete(CONTAIN_THE_HUSHCAPS));
+        assert_eq!(journal.take_completion_xp(), 150);
+    }
+
+    #[test]
+    fn tovans_mycelium_requires_caravan_arrival_and_fails_only_when_tovan_dies_active() {
+        let mut journal = test_relay_journal();
+        journal.offer_cavern_report();
+        journal.record(QuestAction::ReportedArchiveHushcap);
+        for id in [
+            ContentId::new("cave_first_west_hushcap"),
+            ContentId::new("cave_first_east_hushcap"),
+            ContentId::new("cave_split_west_hushcap"),
+            ContentId::new("cave_split_east_hushcap"),
+            ContentId::new("cave_split_far_hushcap"),
+        ] {
+            journal.credit_cavern_defeat(id);
+        }
+        assert!(journal.is_complete(CONTAIN_THE_HUSHCAPS));
+        assert_eq!(journal.status(TOVANS_MYCELIUM), None);
+
+        // If Tovan dies before the caravan arrives, the quest is never offered.
+        let mut dead_before = test_journal();
+        assert!(!dead_before.record_npc_death(NpcId::Tovan));
+        dead_before.record(QuestAction::CaravanArrived);
+        assert_eq!(dead_before.status(TOVANS_MYCELIUM), None);
+
+        // Once the caravan arrives with Tovan alive, the quest starts and fails without doom if he dies.
+        journal.record(QuestAction::CaravanArrived);
+        assert_eq!(journal.status(TOVANS_MYCELIUM), Some(QuestStatus::Active));
         assert!(journal.expects(QuestAction::ShowedTovanMycelium));
+        assert!(!journal.record_npc_death(NpcId::Tovan));
+        assert_eq!(journal.status(TOVANS_MYCELIUM), Some(QuestStatus::Failed));
     }
 
     #[test]

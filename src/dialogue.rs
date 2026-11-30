@@ -1,12 +1,15 @@
 use crate::{
-    attributes::{AttributeId, AttributeRanks, MAX_RANK},
+    GameState,
+    attributes::{AttributeId, AttributeRanks, MAX_RANK, PriceMultiplier},
     combat::Dead,
+    content::Items,
     controls::{Control, Keybinds},
     dungeon::Area,
     interaction::{INTERACT_HEIGHT, INTERACT_RANGE, unobstructed},
     inventory::Inventory,
-    player::{Player, PlayerWrite},
+    player::Player,
     quest::QuestJournal,
+    trading::{ActiveMerchant, Merchant, Scrip, ShopUnlocks},
 };
 use avian3d::prelude::SpatialQuery;
 use bevy::{
@@ -21,7 +24,9 @@ pub(crate) struct DialoguePlugin;
 impl Plugin for DialoguePlugin {
     fn build(&self, app: &mut App) {
         app.init_asset::<DialogueCatalog>()
-            .init_asset_loader::<DialogueLoader>();
+            .init_asset_loader::<DialogueLoader>()
+            .init_resource::<ShopUnlocks>()
+            .init_resource::<ActiveMerchant>();
     }
 }
 
@@ -92,6 +97,7 @@ pub(crate) struct Topic {
 enum Reply {
     Text(String),
     Quest,
+    Trade,
 }
 
 impl DialogueCatalog {
@@ -222,20 +228,30 @@ impl AssetLoader for DialogueLoader {
     }
 }
 
-/// Borrows the live game state used to show topics and resolve replies.
-pub(crate) struct DialogueContext<J, I> {
-    pub(crate) journal: J,
-    pub(crate) inventory: I,
+/// Borrows the live game state used to check topic availability.
+pub(crate) struct DialogueContextRef<'a> {
+    pub(crate) journal: &'a QuestJournal,
+    pub(crate) inventory: &'a Inventory,
+    pub(crate) can_trade: bool,
 }
 
-pub(crate) type DialogueContextRef<'a> = DialogueContext<&'a QuestJournal, &'a Inventory>;
-pub(crate) type DialogueContextMut<'a> = DialogueContext<Mut<'a, QuestJournal>, Mut<'a, Inventory>>;
+/// Borrows the live game state used to resolve quest dialogue replies.
+pub(crate) struct DialogueContextMut<'a> {
+    pub(crate) journal: Mut<'a, QuestJournal>,
+    pub(crate) inventory: Mut<'a, Inventory>,
+    pub(crate) scrip: Mut<'a, Scrip>,
+    pub(crate) items: &'a Items,
+    pub(crate) charm: PriceMultiplier,
+    pub(crate) shop_unlocks: Mut<'a, ShopUnlocks>,
+    pub(crate) can_trade: bool,
+}
 
 impl DialogueContextMut<'_> {
     fn as_read_only(&self) -> DialogueContextRef<'_> {
-        DialogueContext {
+        DialogueContextRef {
             journal: &self.journal,
             inventory: &self.inventory,
+            can_trade: self.can_trade,
         }
     }
 }
@@ -311,7 +327,7 @@ impl Topic {
     pub(crate) fn text_reply(&self) -> Option<&str> {
         match &self.reply {
             Reply::Text(text) => Some(text),
-            Reply::Quest => None,
+            Reply::Quest | Reply::Trade => None,
         }
     }
 }
@@ -340,6 +356,7 @@ impl Profile {
             Reply::Quest => handlers
                 .get(&self.id, &topic.id)
                 .is_some_and(|handler| (handler.available)(context)),
+            Reply::Trade => context.can_trade,
         })
     }
 
@@ -535,17 +552,35 @@ pub(crate) fn finish_close(mut dialogue: ResMut<Dialogue>) {
 }
 
 pub(crate) fn handle_input(
-    keys: Res<ButtonInput<KeyCode>>,
-    mouse: Res<ButtonInput<MouseButton>>,
-    bindings: Res<Keybinds>,
-    catalog: Res<DialogueCatalog>,
-    handlers: Res<DialogueRegistry>,
-    mut dialogue: ResMut<Dialogue>,
-    mut click: ResMut<DialogueClick>,
-    journal: ResMut<QuestJournal>,
-    inventory: PlayerWrite<Inventory>,
-    speakers: Query<(&Speaker, &Transform), Without<Dead>>,
-    players: Query<(Entity, &Player, &Transform, &AttributeRanks), Without<Dead>>,
+    (keys, mouse, bindings): (
+        Res<ButtonInput<KeyCode>>,
+        Res<ButtonInput<MouseButton>>,
+        Res<Keybinds>,
+    ),
+    (catalog, handlers, items): (Res<DialogueCatalog>, Res<DialogueRegistry>, Res<Items>),
+    (mut dialogue, mut click, mut next_state): (
+        ResMut<Dialogue>,
+        ResMut<DialogueClick>,
+        ResMut<NextState<GameState>>,
+    ),
+    (journal, shop_unlocks, mut active_merchant): (
+        ResMut<QuestJournal>,
+        ResMut<ShopUnlocks>,
+        ResMut<ActiveMerchant>,
+    ),
+    speakers: Query<(&Speaker, &Transform, Option<&Merchant>), Without<Dead>>,
+    mut players: Query<
+        (
+            Entity,
+            &Player,
+            &Transform,
+            &AttributeRanks,
+            &PriceMultiplier,
+            &mut Inventory,
+            &mut Scrip,
+        ),
+        Without<Dead>,
+    >,
     spatial: SpatialQuery,
 ) {
     let clicked = click
@@ -577,37 +612,55 @@ pub(crate) fn handle_input(
         return;
     };
     let (speaker, profile) = (*speaker, *profile);
-    let Some((definition, charm)) = catalog.profile(profile).and_then(|definition| {
-        let (Ok((actor, transform)), Ok((player_entity, player, player_transform, ranks))) =
-            (speakers.get(speaker), players.single())
-        else {
-            return None;
-        };
-        let expected = match page {
-            Page::Refusal(_) => Availability::Refuses,
-            Page::Reply(_) | Page::Topics => Availability::Friendly,
-        };
-        if actor.profile != profile
-            || actor.availability != expected
-            || actor.area != player.area
-            || !actor.can_interact(definition)
-        {
-            return None;
-        }
-        let origin = player_transform.translation + Vec3::Y * INTERACT_HEIGHT;
-        let delta = actor.point(transform) - origin;
-        let distance = delta.length();
-        (distance < INTERACT_RANGE
-            && unobstructed(&spatial, origin, delta, distance, player_entity, speaker))
-        .then(|| (definition, ranks.rank(AttributeId::Charm)))
-    }) else {
+    let Ok((player_entity, player, player_transform, ranks, &charm, inventory, scrip)) =
+        players.single_mut()
+    else {
+        dialogue.request_close();
+        return;
+    };
+    let Some((definition, charm_rank, merchant_id)) =
+        catalog.profile(profile).and_then(|definition| {
+            let Ok((actor, transform, merchant)) = speakers.get(speaker) else {
+                return None;
+            };
+            let expected = match page {
+                Page::Refusal(_) => Availability::Refuses,
+                Page::Reply(_) | Page::Topics => Availability::Friendly,
+            };
+            if actor.profile != profile
+                || actor.availability != expected
+                || actor.area != player.area
+                || !actor.can_interact(definition)
+            {
+                return None;
+            }
+            let origin = player_transform.translation + Vec3::Y * INTERACT_HEIGHT;
+            let delta = actor.point(transform) - origin;
+            let distance = delta.length();
+            (distance < INTERACT_RANGE
+                && unobstructed(&spatial, origin, delta, distance, player_entity, speaker))
+            .then(|| {
+                (
+                    definition,
+                    ranks.rank(AttributeId::Charm),
+                    merchant.map(Merchant::id),
+                )
+            })
+        })
+    else {
         dialogue.request_close();
         return;
     };
 
-    let mut context = DialogueContext {
+    let can_trade = merchant_id.is_some_and(|id| shop_unlocks.is_unlocked(id));
+    let mut context = DialogueContextMut {
         journal: journal.into(),
-        inventory: inventory.into_inner(),
+        inventory,
+        scrip,
+        items: &items,
+        charm,
+        shop_unlocks: shop_unlocks.into(),
+        can_trade,
     };
     match page {
         Page::Refusal(_) if advance || matches!(clicked, Some(Choice::Continue)) => {
@@ -615,11 +668,11 @@ pub(crate) fn handle_input(
         }
         Page::Reply(_) if advance || matches!(clicked, Some(Choice::Continue)) => {
             let context = context.as_read_only();
-            let first = definition.first_eligible_topic(&handlers, &context, charm);
+            let first = definition.first_eligible_topic(&handlers, &context, charm_rank);
             if let Some(id) = dialogue.selected_topic()
                 && !definition
                     .available_topics(&handlers, &context)
-                    .any(|topic| topic.id == id && topic.charm_requirement_met(charm))
+                    .any(|topic| topic.id == id && topic.charm_requirement_met(charm_rank))
             {
                 dialogue.selected_topic = first.map(|topic| topic.id.clone());
             }
@@ -632,11 +685,13 @@ pub(crate) fn handle_input(
                 definition,
                 &handlers,
                 &mut context,
-                charm,
+                charm_rank,
                 &keys,
                 &bindings,
                 clicked,
                 enter,
+                &mut active_merchant,
+                &mut next_state,
             );
         }
         _ => (),
@@ -654,6 +709,8 @@ fn handle_topics(
     bindings: &Keybinds,
     clicked: Option<Choice>,
     enter: bool,
+    active_merchant: &mut ActiveMerchant,
+    next_state: &mut NextState<GameState>,
 ) {
     let topics: Vec<_> = profile
         .available_topics(handlers, &context.as_read_only())
@@ -677,6 +734,13 @@ fn handle_topics(
                     .iter()
                     .find(|topic| topic.id == id && topic.charm_requirement_met(charm))
                 {
+                    if matches!(topic.reply, Reply::Trade) {
+                        dialogue.selected_topic = Some(id);
+                        dialogue.request_close();
+                        active_merchant.0 = Some(speaker);
+                        next_state.set(GameState::Trading);
+                        return;
+                    }
                     let reply = match &topic.reply {
                         Reply::Text(text) => text.clone(),
                         Reply::Quest => {
@@ -690,6 +754,7 @@ fn handle_topics(
                             );
                             profile.reply_text(id).to_owned()
                         }
+                        Reply::Trade => unreachable!("trade topic returns early above"),
                     };
                     dialogue.selected_topic = Some(id);
                     dialogue.set_page(speaker, profile_id, Page::Reply(reply));
@@ -852,9 +917,10 @@ mod tests {
         let registry = DialogueRegistry::default();
         let journal = QuestJournal::default();
         let inventory = Inventory::default();
-        let context = DialogueContext {
+        let context = DialogueContextRef {
             journal: &journal,
             inventory: &inventory,
+            can_trade: false,
         };
         assert_eq!(
             profile

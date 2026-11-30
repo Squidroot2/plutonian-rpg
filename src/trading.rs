@@ -40,7 +40,6 @@ const MINIMUM_PRICE: u64 = 1;
 pub(crate) struct Scrip(pub(crate) u64);
 
 impl Scrip {
-    #[cfg(test)]
     pub(crate) fn get(self) -> u64 {
         self.0
     }
@@ -138,7 +137,6 @@ pub(crate) struct Merchant {
 }
 
 impl Merchant {
-    #[cfg(test)]
     pub(crate) fn new(id: ContentId, stock: BTreeMap<ItemKind, u32>, purse: u64) -> Self {
         let mut stock = stock;
         stock.retain(|_, quantity| *quantity > 0);
@@ -165,7 +163,6 @@ impl Merchant {
         self.stock.get(&item).copied().unwrap_or(0)
     }
 
-    #[cfg(test)]
     pub(crate) fn purse(&self) -> u64 {
         self.purse
     }
@@ -180,17 +177,16 @@ impl Merchant {
         self.restock_started_day
     }
 
-    /// Sell `quantity` of `item` from this merchant to the player.
-    pub(crate) fn buy(
-        &mut self,
+    /// Validate buying `quantity` of `item` and return the total scrip cost without mutating state.
+    pub(crate) fn preview_buy(
+        &self,
         item: ItemKind,
         quantity: u32,
         items: &Items,
         charm: PriceMultiplier,
-        current_day: u32,
-        bag: &mut Inventory,
-        scrip: &mut Scrip,
-    ) -> Result<(), TradeError> {
+        bag: &Inventory,
+        scrip: Scrip,
+    ) -> Result<u64, TradeError> {
         if quantity == 0 {
             return Err(TradeError::ZeroQuantity);
         }
@@ -206,17 +202,63 @@ impl Merchant {
         if scrip.0 < total {
             return Err(TradeError::InsufficientScrip);
         }
-        let next_purse = self.purse.checked_add(total).ok_or(TradeError::Overflow)?;
+        self.purse.checked_add(total).ok_or(TradeError::Overflow)?;
         if item == ItemKind::BeaconCore || bag.count(item).checked_add(quantity).is_none() {
             return Err(TradeError::Overflow);
         }
+        Ok(total)
+    }
 
+    /// Validate selling `quantity` of `item` and return the total scrip payout without mutating state.
+    pub(crate) fn preview_sell(
+        &self,
+        item: ItemKind,
+        quantity: u32,
+        items: &Items,
+        charm: PriceMultiplier,
+        bag: &Inventory,
+        scrip: Scrip,
+    ) -> Result<u64, TradeError> {
+        if quantity == 0 {
+            return Err(TradeError::ZeroQuantity);
+        }
+        let prices = item_prices(items, item, charm).ok_or(TradeError::NotTradable)?;
+        if bag.count(item) < quantity {
+            return Err(TradeError::NotCarried);
+        }
+        let total = prices
+            .sell
+            .checked_mul(u64::from(quantity))
+            .ok_or(TradeError::Overflow)?;
+        if self.purse < total {
+            return Err(TradeError::InsufficientPurse);
+        }
+        scrip.0.checked_add(total).ok_or(TradeError::Overflow)?;
+        self.stock_of(item)
+            .checked_add(quantity)
+            .ok_or(TradeError::Overflow)?;
+        Ok(total)
+    }
+
+    /// Sell `quantity` of `item` from this merchant to the player.
+    pub(crate) fn buy(
+        &mut self,
+        item: ItemKind,
+        quantity: u32,
+        items: &Items,
+        charm: PriceMultiplier,
+        current_day: u32,
+        bag: &mut Inventory,
+        scrip: &mut Scrip,
+    ) -> Result<(), TradeError> {
+        let total = self.preview_buy(item, quantity, items, charm, bag, *scrip)?;
+        let available = self.stock_of(item);
         assert!(
             bag.add(item, quantity),
             "preconditions guarantee bag deposit succeeds"
         );
         scrip.0 -= total;
-        self.purse = next_purse;
+        self.purse += total;
         if available == quantity {
             self.stock.remove(&item);
         } else {
@@ -237,33 +279,15 @@ impl Merchant {
         bag: &mut Inventory,
         scrip: &mut Scrip,
     ) -> Result<(), TradeError> {
-        if quantity == 0 {
-            return Err(TradeError::ZeroQuantity);
-        }
-        let prices = item_prices(items, item, charm).ok_or(TradeError::NotTradable)?;
-        if bag.count(item) < quantity {
-            return Err(TradeError::NotCarried);
-        }
-        let total = prices
-            .sell
-            .checked_mul(u64::from(quantity))
-            .ok_or(TradeError::Overflow)?;
-        if self.purse < total {
-            return Err(TradeError::InsufficientPurse);
-        }
-        let next_scrip = scrip.0.checked_add(total).ok_or(TradeError::Overflow)?;
-        let next_stock = self
-            .stock_of(item)
-            .checked_add(quantity)
-            .ok_or(TradeError::Overflow)?;
-
+        let total = self.preview_sell(item, quantity, items, charm, bag, *scrip)?;
+        let next_stock = self.stock_of(item) + quantity;
         assert!(
             bag.remove(item, quantity),
             "preconditions guarantee bag removal succeeds"
         );
         self.stock.insert(item, next_stock);
         self.purse -= total;
-        scrip.0 = next_scrip;
+        scrip.0 += total;
         self.restock_started_day.get_or_insert(current_day);
         Ok(())
     }
@@ -307,6 +331,22 @@ impl Merchant {
     }
 }
 
+/// Currently active merchant entity for the trading UI.
+#[derive(Resource, Default)]
+pub(crate) struct ActiveMerchant(pub(crate) Option<Entity>);
+
+/// World flags tracking which merchant shops have been permanently unlocked.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ShopUnlocks {
+    pub(crate) tovan: bool,
+}
+
+impl ShopUnlocks {
+    pub(crate) fn is_unlocked(&self, merchant_id: ContentId) -> bool {
+        merchant_id == ContentId::new("tovan") && self.tovan
+    }
+}
+
 /// Request buying `quantity` units of `item` from `merchant`.
 #[derive(Event)]
 pub(crate) struct BuyFromMerchant {
@@ -327,7 +367,10 @@ pub(crate) struct TradingPlugin;
 
 impl Plugin for TradingPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(apply_buy).add_observer(apply_sell);
+        app.init_resource::<ActiveMerchant>()
+            .init_resource::<ShopUnlocks>()
+            .add_observer(apply_buy)
+            .add_observer(apply_sell);
     }
 }
 

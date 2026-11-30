@@ -16,9 +16,10 @@ use crate::{
     inventory::{Inventory, ItemKind},
     player::PlayerWrite,
     player::{Dodge, NpcGait, PLAYER_GROUND_OFFSET, Player},
-    quest::{CONTAIN_THE_HUSHCAPS, QuestAction, QuestJournal},
+    quest::{CONTAIN_THE_HUSHCAPS, QuestAction, QuestJournal, QuestStatus, TOVANS_MYCELIUM},
     save::{Bed, EncounterId, RunSave},
     terrain::walkable_height,
+    trading::{Merchant, Scrip, ShopUnlocks},
     ui::death_screen::ContinueAfterDeath,
 };
 use avian3d::prelude::*;
@@ -57,10 +58,16 @@ pub(super) enum Check {
     Speak,
     /// Submit samples through Tovan's dialogue.
     Samples,
-    /// Verify quest completion and dismiss the reply.
+    /// Verify quest completion and return to Tovan's topics.
     CloseReply,
-    /// Close the dialogue and begin the flats route.
-    CloseTopics,
+    /// Open Tovan's Trade screen from his newly unlocked Trade topic.
+    OpenTrade,
+    /// Select and confirm buying 1 Scrap on the Trade screen.
+    BuyFromTrade,
+    /// Confirm the purchase and close the Trade screen.
+    CloseTrade,
+    /// Begin the flats route after returning to play.
+    StartFlats,
     /// Walk toward the indexed waypoint in `FLATS_ROUTE`.
     Walk(usize),
     /// Wait for the flats screenshot.
@@ -215,6 +222,7 @@ pub(super) struct Fixtures<'w, 's> {
     gate: Query<'w, 's, (Entity, &'static CrossingGate)>,
     caravans: Query<'w, 's, &'static Caravan>,
     speakers: Query<'w, 's, (Entity, &'static Speaker, &'static GlobalTransform)>,
+    merchants: Query<'w, 's, (&'static NpcId, &'static Merchant)>,
     villagers: Query<
         'w,
         's,
@@ -257,6 +265,8 @@ pub(super) fn drive(
     mut player: Query<(Entity, &mut Player, &mut Dodge, &mut Transform, &Collider)>,
     mut journal: ResMut<QuestJournal>,
     mut inventory: PlayerWrite<Inventory>,
+    scrip: crate::player::PlayerRead<Scrip>,
+    shop_unlocks: Res<ShopUnlocks>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut orbit: ResMut<Orbit>,
     dialogue: Res<Dialogue>,
@@ -312,38 +322,21 @@ pub(super) fn drive(
                 &mut commands,
             )
         }
-        Check::Speak if controller.grounded => {
-            keys.press(KeyCode::KeyE);
-            *check = Check::Samples;
-        }
-        Check::Samples => {
-            assert!(matches!(
-                dialogue.screen(),
-                Some(Screen::Conversation {
-                    profile: "tovan",
-                    ..
-                })
-            ));
-            keys.press(KeyCode::Enter);
-            *check = Check::CloseReply;
-        }
-        Check::CloseReply => {
-            assert!(journal.is_complete(CONTAIN_THE_HUSHCAPS));
-            assert_eq!(inventory.count(ItemKind::Mycelium), 5);
-            keys.press(KeyCode::Enter);
-            *check = Check::CloseTopics;
-        }
-        Check::CloseTopics => {
-            keys.press(KeyCode::Escape);
-            at(
+        Check::Speak
+        | Check::Samples
+        | Check::CloseReply
+        | Check::OpenTrade
+        | Check::BuyFromTrade
+        | Check::CloseTrade
+        | Check::StartFlats => {
+            drive_tovan_and_trade(
+                &mut check,
                 &fixtures,
                 entity,
-                &mut controller,
-                &mut dodge,
-                &mut pose,
-                Vec2::new(-30.0, 20.0),
+                (&mut controller, &mut dodge, &mut pose),
+                (&journal, &inventory, **scrip, &shop_unlocks),
+                (&dialogue, &state, &mut keys),
             );
-            *check = Check::Walk(0);
         }
         Check::Walk(index) => {
             if let Some(next) = walk_flats(
@@ -395,8 +388,77 @@ pub(super) fn drive(
             *check = Check::Restored(entity);
         }
         Check::Restored(original) if original != entity && !fixtures.caravans.is_empty() => {
-            check_restored(&fixtures, gate, &journal, &inventory);
+            check_restored(&fixtures, gate, &journal, &inventory, &shop_unlocks);
             exit.write(AppExit::Success);
+        }
+        _ => {}
+    }
+}
+
+fn drive_tovan_and_trade(
+    check: &mut Check,
+    fixtures: &Fixtures,
+    entity: Entity,
+    (controller, dodge, pose): (&mut Player, &mut Dodge, &mut Transform),
+    (journal, inventory, scrip, shop_unlocks): (&QuestJournal, &Inventory, Scrip, &ShopUnlocks),
+    (dialogue, state, keys): (&Dialogue, &State<GameState>, &mut ButtonInput<KeyCode>),
+) {
+    match *check {
+        Check::Speak if controller.grounded => {
+            keys.press(KeyCode::KeyE);
+            *check = Check::Samples;
+        }
+        Check::Samples => {
+            assert!(matches!(
+                dialogue.screen(),
+                Some(Screen::Conversation {
+                    profile: "tovan",
+                    ..
+                })
+            ));
+            keys.press(KeyCode::Enter);
+            *check = Check::CloseReply;
+        }
+        Check::CloseReply => {
+            assert!(journal.is_complete(TOVANS_MYCELIUM));
+            assert_eq!(inventory.count(ItemKind::Mycelium), 0);
+            assert!(shop_unlocks.tovan);
+            assert!(scrip.get() > 0);
+            keys.press(KeyCode::Enter);
+            *check = Check::OpenTrade;
+        }
+        Check::OpenTrade => {
+            assert_eq!(dialogue.selected_topic(), Some("trade"));
+            keys.press(KeyCode::Enter);
+            *check = Check::BuyFromTrade;
+        }
+        Check::BuyFromTrade if *state.get() == GameState::Trading => {
+            let (_, tovan_merchant) = fixtures
+                .merchants
+                .iter()
+                .find(|(id, _)| **id == NpcId::Tovan)
+                .expect("Tovan must carry a Merchant component");
+            assert_eq!(tovan_merchant.stock_of(ItemKind::Mycelium), 0);
+            assert!(tovan_merchant.stock_of(ItemKind::Scrap) > 0);
+            keys.press(KeyCode::Enter);
+            *check = Check::CloseTrade;
+        }
+        Check::CloseTrade if *state.get() == GameState::Trading => {
+            keys.press(KeyCode::Enter);
+            *check = Check::StartFlats;
+        }
+        Check::StartFlats if *state.get() == GameState::Trading => {
+            assert_eq!(inventory.count(ItemKind::Scrap), 1);
+            keys.press(KeyCode::Escape);
+            at(
+                fixtures,
+                entity,
+                controller,
+                dodge,
+                pose,
+                Vec2::new(-30.0, 20.0),
+            );
+            *check = Check::Walk(0);
         }
         _ => {}
     }
@@ -493,6 +555,7 @@ fn check_homecoming(
             }
             orbit.distance = Orbit::default().distance;
             assert!(journal.expects(QuestAction::ShowedTovanMycelium));
+            assert_eq!(journal.status(TOVANS_MYCELIUM), Some(QuestStatus::Active));
             assert_eq!(inventory.count(ItemKind::Mycelium), 5);
             at(
                 fixtures,
@@ -723,13 +786,23 @@ fn check_restored(
     gate: &CrossingGate,
     journal: &QuestJournal,
     inventory: &Inventory,
+    shop_unlocks: &ShopUnlocks,
 ) {
     assert!(gate.open());
     assert_eq!(fixtures.caravans.iter().count(), 1);
     check_villagers(fixtures);
     assert!(journal.is_complete(CONTAIN_THE_HUSHCAPS));
+    assert!(journal.is_complete(TOVANS_MYCELIUM));
+    assert!(shop_unlocks.tovan);
+    assert!(
+        fixtures
+            .merchants
+            .iter()
+            .any(|(id, merchant)| *id == NpcId::Tovan && merchant.stock_of(ItemKind::Mycelium) == 0)
+    );
     assert_eq!(journal.cavern_defeat_count(), 5);
-    assert_eq!(inventory.count(ItemKind::Mycelium), 5);
+    assert_eq!(inventory.count(ItemKind::Mycelium), 0);
+    assert_eq!(inventory.count(ItemKind::Scrap), 1);
     let (_, _, health, dead, collider) = fixtures
         .villagers
         .iter()
@@ -833,7 +906,8 @@ fn prepare_arrival(
                     .is_ok_and(Caravan::crossed_threshold) =>
         {
             assert_eq!(journal.cavern_defeat_count(), 5);
-            assert!(journal.expects(QuestAction::ShowedTovanMycelium));
+            assert!(journal.is_complete(CONTAIN_THE_HUSHCAPS));
+            assert_eq!(journal.status(TOVANS_MYCELIUM), None);
             assert_eq!(fixtures.caravans.iter().count(), 1);
             let route: Vec<_> = std::iter::once((-30.0, 20.0))
                 .chain(FLATS_ROUTE.iter().copied())

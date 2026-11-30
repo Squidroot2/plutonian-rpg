@@ -58,9 +58,20 @@ If Nemi is unavailable, the survey log gives the warning.
 Head south from the outpost toward the lone glowing mushroom in South Basin,
 and follow the bend behind the ridge to Hushcap Caverns.
 Defeat five distinct cavern Hushcaps after **Contain the Hushcaps** begins.
-The fifth credited defeat raises the southwest gate and lets the crossing caravan pass.
-Once the caravan returns home, bring five Mycelium to Tovan in the tall-roofed workshop southwest of the beacon.
-Tovan examines the samples and returns them.
+The fifth credited defeat clears the quest, raises the southwest gate, and lets the crossing caravan pass.
+Once the caravan returns home, Tovan asks for five Mycelium in **Mycelium for the Workshop**.
+Bring five Mycelium in your backpack to Tovan in the tall-roofed workshop southwest of the beacon.
+He buys the five samples for scrip and opens his workshop supplies for trade.
+
+## Scrip and trading
+
+Scrip is the outpost currency, tracked outside your backpack with zero weight or slots.
+Once Tovan has examined your Mycelium samples, choose **Trade** in his dialogue to open his shop.
+His stock holds methane pouches, scrap, and methane ice, and his purse funds purchases from your backpack.
+Prices scale deterministically with your **Charm** rank (higher Charm lowers buy prices and raises sell values).
+Use the quantity buttons to adjust stacked amounts before buying or selling,
+and check the status line when an action is unavailable because of low scrip, stock, or merchant purse.
+Stock and purse refresh together after six days of sleep at the tent bed.
 
 ## Character and experience
 

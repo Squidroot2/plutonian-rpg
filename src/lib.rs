@@ -67,6 +67,7 @@ pub(crate) enum GameState {
     Paused,
     Looting,
     Storage,
+    Trading,
     SleepMenu,
     Sleeping,
     Failed,
@@ -196,6 +197,7 @@ fn add_game_plugins(
             ui::menu_ui::PlayerMenuPlugin,
             storage::StoragePlugin,
             ui::storage_ui::StorageUiPlugin,
+            ui::trade_ui::TradeUiPlugin,
             save_plugin,
         ))
         .add_plugins((

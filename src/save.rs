@@ -23,7 +23,7 @@ use crate::{
     powers::KnownPowers,
     quest::{QuestAction, QuestJournal, SavedJournal},
     storage::{ChestStorage, WeaponRackStorage},
-    trading::{Merchant, RESTOCK_DAYS, SavedMerchant, Scrip},
+    trading::{ActiveMerchant, Merchant, RESTOCK_DAYS, SavedMerchant, Scrip, ShopUnlocks},
     ui::death_screen::request_game_over,
     ui::inventory_ui::InventoryUiState,
     ui::menu_ui::PlayerMenu,
@@ -45,7 +45,7 @@ use std::{
 };
 
 // Four magic bytes followed by the little-endian save schema version.
-const HEADER: &[u8; 6] = b"PLUT\x15\x00";
+const HEADER: &[u8; 6] = b"PLUT\x16\x00";
 pub(crate) const SAVE_FORMAT_VERSION: u16 = u16::from_le_bytes([HEADER[4], HEADER[5]]);
 const MAX_SAVE_BYTES: usize = 1024 * 1024;
 
@@ -228,6 +228,7 @@ pub(crate) struct Snapshot {
 #[schemars(deny_unknown_fields)]
 struct SavedWorld {
     guards_hostile: bool,
+    tovan_shop_unlocked: bool,
     day: u32,
     surface_last_kill: Option<u32>,
     relay_last_kill: Option<u32>,
@@ -319,7 +320,6 @@ impl Snapshot {
         self.scrip
     }
 
-    #[cfg(test)]
     pub(crate) fn merchant(&self, id: ContentId) -> Option<&SavedMerchant> {
         self.merchants.get(&id)
     }
@@ -1032,12 +1032,13 @@ pub(crate) fn save_at_bed(
         Res<CollectedPickups>,
         Res<Placements>,
     ),
-    (journal, chests, weapon_rack, dungeon, security): (
+    (journal, chests, weapon_rack, dungeon, security, shop_unlocks): (
         Res<QuestJournal>,
         Res<ChestStorage>,
         Res<WeaponRackStorage>,
         Res<DungeonProgress>,
         Res<OutpostSecurity>,
+        Res<ShopUnlocks>,
     ),
     mut slot: ResMut<SaveSlot>,
     mut run: ResMut<RunSave>,
@@ -1097,6 +1098,7 @@ pub(crate) fn save_at_bed(
         scrip: *scrip,
         world: SavedWorld {
             guards_hostile: security.hostile,
+            tovan_shop_unlocked: shop_unlocks.tovan,
             day: next_clock.day,
             surface_last_kill: next_clock.surface_last_kill,
             relay_last_kill: next_clock.relay_last_kill,
@@ -1320,6 +1322,8 @@ pub(crate) fn reset_session(world: &mut World) {
         world.insert_resource(DungeonProgress::default());
     }
     world.insert_resource(OutpostSecurity::default());
+    world.insert_resource(ShopUnlocks::default());
+    world.insert_resource(ActiveMerchant::default());
     world.insert_resource(Dialogue::default());
     world.insert_resource(DialogueClick::default());
     world.insert_resource(Nearby::default());
@@ -1368,12 +1372,14 @@ fn restore_actors(
     >,
     quest_targets: Query<(Entity, &Target)>,
     mut merchants: Query<&mut Merchant>,
+    mut shop_unlocks: ResMut<ShopUnlocks>,
     mut commands: Commands,
 ) {
     let Some(save) = run.checkpoint() else {
         return;
     };
     security.hostile = save.world.guards_hostile;
+    shop_unlocks.tovan = save.world.tovan_shop_unlocked;
     if let Ok((entity, mut transform, mut health, mut nemi, mut reward)) = nemi.single_mut() {
         if let Some(saved) = save.npcs.get(&NpcId::Nemi) {
             saved.restore(
@@ -1480,6 +1486,7 @@ mod tests {
         world.insert_resource(test_journal());
         world.init_resource::<RunSave>();
         world.init_resource::<OutpostSecurity>();
+        world.init_resource::<ShopUnlocks>();
         world.init_resource::<SaveNotice>();
         world.init_resource::<NextState<GameState>>();
         world.init_resource::<Messages<SaveAtBed>>();
@@ -2814,18 +2821,20 @@ mod tests {
         assert!(!restored.has_occurred(QuestAction::DefeatedFiveCavernHushcaps));
         restored.credit_cavern_defeat(crate::content::ContentId::new("cave_split_far_hushcap"));
         assert_eq!(restored.cavern_defeat_count(), 5);
-        assert!(restored.expects(QuestAction::ShowedTovanMycelium));
-        assert_eq!(restored.take_completion_xp(), 0);
-        restored.record(QuestAction::CaravanArrived);
-        restored.record(QuestAction::ShowedTovanMycelium);
         assert!(restored.is_complete(CONTAIN_THE_HUSHCAPS));
         assert_eq!(restored.take_completion_xp(), 150);
+        restored.record(QuestAction::CaravanArrived);
+        assert!(restored.expects(QuestAction::ShowedTovanMycelium));
+        restored.record(QuestAction::ShowedTovanMycelium);
+        assert!(restored.is_complete(crate::quest::TOVANS_MYCELIUM));
+        assert_eq!(restored.take_completion_xp(), 60);
         world.insert_resource(restored);
         interact_with(&mut world, bed);
 
         let checkpoint = read_save(&dir.path()).expect("read the completed cave quest checkpoint");
         let mut restored = restore_test_journal(&checkpoint.journal);
         assert!(restored.is_complete(CONTAIN_THE_HUSHCAPS));
+        assert!(restored.is_complete(crate::quest::TOVANS_MYCELIUM));
         assert!(restored.has_occurred(QuestAction::CaravanArrived));
         assert_eq!(restored.cavern_defeat_count(), 5);
         assert_eq!(restored.take_completion_xp(), 0);
@@ -3334,5 +3343,25 @@ mod tests {
             )
             .expect_err("non-tradable stock must be rejected");
         assert!(error.contains("non-tradable"), "{error}");
+    }
+
+    #[test]
+    fn tovan_shop_unlock_survives_bed_save_and_restore() {
+        let dir = TestDirectory::new();
+        let (mut world, bed, _, _) = bed_world(dir.path());
+        assert!(!world.resource::<ShopUnlocks>().tovan);
+
+        world.resource_mut::<ShopUnlocks>().tovan = true;
+        interact_with(&mut world, bed);
+
+        let saved = read_save(&dir.path()).expect("read shop unlock checkpoint");
+        assert!(saved.world.tovan_shop_unlocked);
+
+        world.resource_mut::<ShopUnlocks>().tovan = false;
+        world.insert_resource(RunSave(Some(Arc::new(saved))));
+        world
+            .run_system_once(restore_actors)
+            .expect("restore shop unlock flag");
+        assert!(world.resource::<ShopUnlocks>().tovan);
     }
 }
