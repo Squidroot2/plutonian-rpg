@@ -43,6 +43,9 @@ Runtime exports are checked in under `assets/models/`, so Blender is not needed 
 | `methane_slug`, `methane_muzzle_flash` | Musket projectile and animated ignition/exhaust |
 | `scatter_pistol`, `scatter_shard` | Mirrored one-handed weapon with pickup and `_worn` GLBs, plus its instanced crystal projectile |
 | `carapace_shield` | Hushcap crown offcut with a base-origin pickup and a shared hand/back `_worn` GLB |
+| `dagger`, `longsword`, `pickaxe` | One-handed background weapons sharing the sword grip and clips, each exporting pickup and `_worn` GLBs |
+| `halberd` | Guard polearm sharing the spear grip and clips, with a flat pickup and `_worn` GLB |
+| `heavy_shield`, `light_shield` | Background shields sharing the blocking clips and `shield_holster` back mount, each exporting pickup and `_worn` GLBs |
 | `heal_glow` | Animated bio-phosphor aura for Heal completion |
 | `crystal_bolt`, `crystal_bolt_flash` | Crystal Bolt projectile and animated hand-release flash |
 
@@ -211,6 +214,20 @@ Edit the data to change them; the per-item constants are gone from `src/asset_ch
 See the [in-engine shield poses](../design/images/carapace-shield-poses.jpg)
 and the [ground and layered previews](../design/images/art-preview-ground-layered.jpg).
 The [shield preview recipe](previews/carapace-shield.ron) can reproduce these shot types.
+
+Pass `-- --background-gear` to regenerate the six background weapons and shields
+(`dagger`, `longsword`, `halberd`, `pickaxe`, `heavy_shield`, and `light_shield`),
+or `-- --export --background-gear` to re-export their edited `.blend` sources.
+None of them add new clips to `plutonian.glb`:
+the dagger, longsword, and pickaxe mount on `sword_grip_right` or `sword_grip_left` and reuse the sword clips;
+the halberd mounts on `spear_grip` and reuses the spear clips (its pickup rotates flat onto the ice during export);
+and the heavy and light shields mount on `sword_grip_left` when drawn and `shield_holster` when stowed,
+reusing the shared blocking clips.
+Their expectations live in `data/gear/catalog.gear.ron` with `clips: []`.
+See the [background weapon poses](../design/images/background-weapons-poses.jpg)
+and [background shield poses](../design/images/background-shields-poses.jpg),
+reproduced by the recipes in `docs/contributing/previews/`
+(`dagger.ron`, `longsword.ron`, `halberd.ron`, `pickaxe.ron`, `heavy-shield.ron`, and `light-shield.ron`).
 
 ## Power casting
 

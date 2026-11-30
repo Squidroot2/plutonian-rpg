@@ -4,7 +4,7 @@
 //! gear can reach the validator before it has an item catalog entry. These
 //! expectations give those checks a home that survives the follow-on
 //! integration: one entry per piece of gear, keyed by the item's catalog id,
-//! stating the pickup and worn model paths, the clips the item adds to the
+//! stating the pickup and worn model paths, any clips the item adds to the
 //! character model with their frame counts, the nodes required on the
 //! character and item models, and the pickup clearance box. The generic
 //! checks below iterate the entries instead of per-item constants. Genuinely
@@ -166,9 +166,6 @@ impl GearExpectation {
         if !self.pickup_clearance_m.into_iter().all(positive) {
             return Err("pickup clearance dimensions must be finite and positive");
         }
-        if self.clips.is_empty() {
-            return Err("gear must add at least one character clip");
-        }
         let mut clips = BTreeSet::new();
         for (name, frames) in &self.clips {
             if name.trim().is_empty() || *frames == 0 || !clips.insert(name) {
@@ -251,15 +248,38 @@ mod tests {
         expectations
             .validate()
             .expect("shipped gear expectations must validate");
-        assert!(
-            expectations
-                .entry(ItemKind::parse("hushcap_staff").expect("valid staff id"))
-                .is_some()
-        );
+        for id in [
+            "hushcap_staff",
+            "dagger",
+            "longsword",
+            "halberd",
+            "pickaxe",
+            "heavy_shield",
+            "light_shield",
+        ] {
+            assert!(
+                expectations
+                    .entry(ItemKind::parse(id).expect("valid gear id"))
+                    .is_some(),
+                "expected gear expectation for {id}"
+            );
+        }
         let items = crate::content::test_items();
         assert!(items.require(ItemKind::MethaneMusket).is_ok());
         assert!(items.require(ItemKind::ScatterPistol).is_ok());
         assert!(items.require(ItemKind::CarapaceShield).is_ok());
+    }
+
+    #[test]
+    fn gear_reusing_shared_clips_validates_without_new_clips() {
+        let mut shared = musket_entry();
+        shared.clips.clear();
+        let expectations = GearExpectations {
+            ordered: vec![shared],
+        };
+        expectations
+            .validate()
+            .expect("gear reusing shared actor clips must validate");
     }
 
     #[test]

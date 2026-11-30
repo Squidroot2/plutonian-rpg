@@ -1,0 +1,30 @@
+#![enable(implicit_some)]
+
+(
+    model: "halberd_worn",
+    pickup_model: "halberd",
+    shots: {
+        "pickup": (mount: Ground),
+        "before-drawn": (
+            mount: Socket("spear_grip"),
+            view: Wide,
+            pose: (clip: "SpearIdle", frame: 0),
+            hide_model: true,
+        ),
+        "drawn": (
+            mount: Socket("spear_grip"),
+            view: Wide,
+            pose: (clip: "SpearIdle", frame: 0),
+        ),
+        "thrust": (
+            mount: Socket("spear_grip"),
+            view: Wide,
+            pose: (clip: "SpearThrust", frame: 6),
+        ),
+        "back": (
+            mount: Socket("spear_grip"),
+            view: Back,
+            pose: (clip: "SpearIdle", frame: 0),
+        ),
+    },
+)
