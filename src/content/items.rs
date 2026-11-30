@@ -33,9 +33,10 @@ impl ItemKind {
     pub const Mycelium: Self = Self(ContentId::new("mycelium"));
     pub const MethaneIce: Self = Self(ContentId::new("methane_ice"));
     pub const CarapaceShield: Self = Self(ContentId::new("carapace_shield"));
+    pub const HushcapStaff: Self = Self(ContentId::new("hushcap_staff"));
 
     pub const MATERIALS: [Self; 3] = [Self::Battery, Self::Scrap, Self::MethanePouch];
-    const REQUIRED: [Self; 19] = [
+    const REQUIRED: [Self; 20] = [
         Self::Battery,
         Self::Scrap,
         Self::MethanePouch,
@@ -55,6 +56,7 @@ impl ItemKind {
         Self::Mycelium,
         Self::MethaneIce,
         Self::CarapaceShield,
+        Self::HushcapStaff,
     ];
 
     pub(crate) fn parse(value: &str) -> Result<Self, String> {

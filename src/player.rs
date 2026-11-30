@@ -24,8 +24,8 @@ mod movement;
 use animation::Gait;
 pub(crate) use animation::{
     ACTOR_DEATH_CLIP, ActorVisual, AnimationLibrary, CLIPS, NpcGait, SPEAR_LOCOMOTION,
-    SPEAR_THRUST_CLIP, SWORD_SLASH_CLIPS, WEAPON_ARM_BONES, add_weapon_animation_masks,
-    bind_actor_animation, directional_walk_clips,
+    SPEAR_THRUST_CLIP, STAFF_SWEEP_CLIP, SWORD_SLASH_CLIPS, WEAPON_ARM_BONES,
+    add_weapon_animation_masks, bind_actor_animation, directional_walk_clips,
 };
 #[cfg(feature = "smoke")]
 pub(crate) use animation::{WEAPON_MASK_REFERENCE, add_weapon_mask_groups, preview_overlay_mask};

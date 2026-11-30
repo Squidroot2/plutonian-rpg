@@ -64,6 +64,7 @@ pub enum Handedness {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
 pub enum WeaponKind {
     Spear,
+    Staff,
     Shortsword,
     Musket,
     Pistol,
@@ -72,8 +73,17 @@ pub enum WeaponKind {
 impl WeaponKind {
     pub fn handedness(self) -> Handedness {
         match self {
-            Self::Spear | Self::Musket => Handedness::TwoHanded,
+            Self::Spear | Self::Staff | Self::Musket => Handedness::TwoHanded,
             Self::Shortsword | Self::Pistol => Handedness::OneHanded,
+        }
+    }
+
+    /// The profile whose authored grip socket carries this weapon's worn
+    /// model. Staves are mounted on the spear's two-handed grip.
+    pub(crate) fn grip_profile(self) -> Self {
+        match self {
+            Self::Staff => Self::Spear,
+            other => other,
         }
     }
 }
@@ -590,9 +600,9 @@ fn sync_worn(
             let item_def = &items[*item];
             let matches_weapon = item_def.weapon().map(WeaponKind::handedness)
                 == attachment.handedness
-                && attachment
-                    .profile
-                    .is_none_or(|profile| item_def.weapon() == Some(profile));
+                && attachment.profile.is_none_or(|profile| {
+                    item_def.weapon().map(WeaponKind::grip_profile) == Some(profile)
+                });
             let matches_off_hand_gear = slot == EquipmentSlot::OffHand
                 && attachment.profile.is_none()
                 && item_def.weapon().is_none()
