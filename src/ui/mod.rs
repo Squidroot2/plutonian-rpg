@@ -1,3 +1,5 @@
+use strum::VariantArray;
+
 pub(crate) mod death_screen;
 pub(crate) mod dialogue_ui;
 pub(crate) mod inventory_ui;
@@ -83,7 +85,7 @@ struct ExperienceText;
 struct PausePanel;
 #[derive(Component)]
 struct PauseConfirmPanel;
-#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq, VariantArray)]
 enum Action {
     #[default]
     Resume,
@@ -93,17 +95,7 @@ enum Action {
     Quit,
 }
 
-impl Action {
-    const ALL: [Self; 5] = [
-        Self::Resume,
-        Self::Load,
-        Self::Settings,
-        Self::QuitToTitle,
-        Self::Quit,
-    ];
-}
-
-#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq, VariantArray)]
 enum ConfirmChoice {
     Confirm,
     #[default]
@@ -111,8 +103,6 @@ enum ConfirmChoice {
 }
 
 impl ConfirmChoice {
-    const ALL: [Self; 2] = [Self::Confirm, Self::Cancel];
-
     fn label(self) -> &'static str {
         match self {
             Self::Confirm => "Confirm",
@@ -381,7 +371,7 @@ fn spawn_pause_confirm(commands: &mut Commands) {
                             ..default()
                         })
                         .with_children(|row| {
-                            for choice in ConfirmChoice::ALL {
+                            for &choice in ConfirmChoice::VARIANTS {
                                 row.spawn((
                                     choice,
                                     Node {
@@ -560,26 +550,26 @@ fn confirm_direction(bindings: &Keybinds, keys: &ButtonInput<KeyCode>) -> isize 
 }
 
 fn next_confirm_choice(current: ConfirmChoice, direction: isize) -> ConfirmChoice {
-    let index = ConfirmChoice::ALL
+    let index = ConfirmChoice::VARIANTS
         .iter()
         .position(|&choice| choice == current)
         .expect("confirm choice is listed");
     let index = isize::try_from(index).expect("confirm choice count fits in isize");
     let len =
-        isize::try_from(ConfirmChoice::ALL.len()).expect("confirm choice count fits in isize");
+        isize::try_from(ConfirmChoice::VARIANTS.len()).expect("confirm choice count fits in isize");
     let index = (index + direction).rem_euclid(len);
-    ConfirmChoice::ALL[usize::try_from(index).expect("remainder is non-negative")]
+    ConfirmChoice::VARIANTS[usize::try_from(index).expect("remainder is non-negative")]
 }
 
 fn next_action(current: Action, direction: isize) -> Action {
-    let index = Action::ALL
+    let index = Action::VARIANTS
         .iter()
         .position(|&action| action == current)
         .expect("pause action is listed");
     let index = isize::try_from(index).expect("pause action count fits in isize");
-    let len = isize::try_from(Action::ALL.len()).expect("pause action count fits in isize");
+    let len = isize::try_from(Action::VARIANTS.len()).expect("pause action count fits in isize");
     let index = (index + direction).rem_euclid(len);
-    Action::ALL[usize::try_from(index).expect("remainder is non-negative")]
+    Action::VARIANTS[usize::try_from(index).expect("remainder is non-negative")]
 }
 
 pub(crate) fn pause(
@@ -1335,7 +1325,7 @@ mod tests {
     #[test]
     fn pause_actions_list_quit_to_start_directly_above_quit_to_desktop() {
         assert_eq!(
-            Action::ALL,
+            Action::VARIANTS,
             [
                 Action::Resume,
                 Action::Load,

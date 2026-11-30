@@ -5,6 +5,7 @@ use crate::{
     save::{Bed, SaveAtBed, SleepWithoutSaving},
 };
 use bevy::{picking::hover::PickingInteraction, prelude::*};
+use strum::VariantArray;
 
 const FADE_OUT_SECONDS: f32 = 0.8;
 const HOLD_SECONDS: f32 = 0.4;
@@ -14,7 +15,7 @@ const FADE_TOTAL_SECONDS: f32 = FADE_OUT_SECONDS + HOLD_SECONDS + FADE_IN_SECOND
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct SleepFadeSet;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, VariantArray)]
 enum SleepAction {
     Sleep,
     #[default]
@@ -23,8 +24,6 @@ enum SleepAction {
 }
 
 impl SleepAction {
-    const ALL: [Self; 3] = [Self::Sleep, Self::SleepAndSave, Self::Cancel];
-
     fn label(self) -> &'static str {
         match self {
             Self::Sleep => "Sleep",
@@ -96,7 +95,7 @@ fn open(mut commands: Commands) {
                 ))
                 .with_children(|panel| {
                     panel.spawn((Text::new("Rest for the night?"), text_style(26.0)));
-                    for action in SleepAction::ALL {
+                    for &action in SleepAction::VARIANTS {
                         panel
                             .spawn((
                                 SleepButton(action),
@@ -147,14 +146,15 @@ fn navigate(
 }
 
 fn adjacent(current: SleepAction, direction: isize) -> SleepAction {
-    let index = SleepAction::ALL
+    let index = SleepAction::VARIANTS
         .iter()
         .position(|&action| action == current)
         .expect("sleep action is listed");
     let index = isize::try_from(index).expect("sleep action count fits in isize");
-    let len = isize::try_from(SleepAction::ALL.len()).expect("sleep action count fits in isize");
+    let len =
+        isize::try_from(SleepAction::VARIANTS.len()).expect("sleep action count fits in isize");
     let index = (index + direction).rem_euclid(len);
-    SleepAction::ALL[usize::try_from(index).expect("remainder is non-negative")]
+    SleepAction::VARIANTS[usize::try_from(index).expect("remainder is non-negative")]
 }
 
 fn click(

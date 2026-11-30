@@ -1,6 +1,7 @@
 #[cfg(test)]
 use crate::player::PlayerWorldExt as _;
 use std::collections::BTreeMap;
+use strum::VariantArray;
 
 use crate::{
     attributes::{AttributeId, AttributeRanks, AttributeUpdates, CarryLimits, DEFAULT_RANK},
@@ -294,9 +295,10 @@ impl ItemList {
                 continue;
             }
             desired.extend(
-                EquipmentSlot::ALL
-                    .into_iter()
-                    .filter(|slot| equipment.get(*slot) == Some(item))
+                EquipmentSlot::VARIANTS
+                    .iter()
+                    .copied()
+                    .filter(|&slot| equipment.get(slot) == Some(item))
                     .map(|slot| InventoryRow::Equipped(item, slot)),
             );
             let mut bag: Vec<_> = self
@@ -574,7 +576,7 @@ pub(crate) fn spawn_equipment(items: &Items, page: &mut ChildSpawnerCommands) {
         .with_children(|details| {
             details.spawn((Text::new("Equipped"), font(19.0)));
             details.spawn((PanelText::Defense, Text::default(), font(16.0)));
-            for slot in EquipmentSlot::ALL {
+            for &slot in EquipmentSlot::VARIANTS {
                 details
                     .spawn(Node {
                         flex_direction: FlexDirection::Column,

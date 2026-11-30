@@ -11,6 +11,7 @@ use crate::{
     ui::text_style,
 };
 use bevy::prelude::*;
+use strum::VariantArray;
 
 pub(crate) struct QuestUiPlugin;
 
@@ -26,7 +27,7 @@ impl QuestSelection {
 
 /// Which quest-status group the quest log shows.
 /// The log always opens on [`QuestSubtab::Active`].
-#[derive(Resource, Default, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Resource, Default, Clone, Copy, Debug, PartialEq, Eq, VariantArray)]
 pub(crate) enum QuestSubtab {
     #[default]
     Active,
@@ -35,8 +36,6 @@ pub(crate) enum QuestSubtab {
 }
 
 impl QuestSubtab {
-    const ALL: [Self; 3] = [Self::Active, Self::Completed, Self::Failed];
-
     fn label(self) -> &'static str {
         match self {
             Self::Active => "Active",
@@ -55,14 +54,14 @@ impl QuestSubtab {
 
     /// Step between subtabs, wrapping around the ends.
     fn step(self, direction: isize) -> Self {
-        let index = Self::ALL
+        let index = Self::VARIANTS
             .iter()
             .position(|&subtab| subtab == self)
             .expect("every subtab is listed");
         let index = isize::try_from(index).expect("subtab count fits in an isize");
-        let len = isize::try_from(Self::ALL.len()).expect("subtab count fits in an isize");
+        let len = isize::try_from(Self::VARIANTS.len()).expect("subtab count fits in an isize");
         let index = (index + direction).rem_euclid(len);
-        Self::ALL[usize::try_from(index).expect("remainder is non-negative")]
+        Self::VARIANTS[usize::try_from(index).expect("remainder is non-negative")]
     }
 }
 
@@ -157,7 +156,7 @@ fn rebuild_list(
             ..default()
         })
         .with_children(|bar| {
-            for sub in QuestSubtab::ALL {
+            for &sub in QuestSubtab::VARIANTS {
                 bar.spawn((QuestSubtabButton(sub), button()))
                     .insert(BackgroundColor(if sub == current {
                         SELECTED

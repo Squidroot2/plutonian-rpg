@@ -3,6 +3,7 @@ use crate::player::PlayerWorldExt as _;
 use std::collections::{BTreeMap, BTreeSet};
 
 use bevy::{gltf::Gltf, prelude::*, world_serialization::WorldInstanceReady};
+use strum::VariantArray;
 
 use crate::{
     GameState,
@@ -24,6 +25,7 @@ use crate::{
     Eq,
     PartialOrd,
     Ord,
+    VariantArray,
     bitcode::Encode,
     bitcode::Decode,
     serde::Deserialize,
@@ -37,7 +39,6 @@ pub enum EquipmentSlot {
     OffHand,
 }
 impl EquipmentSlot {
-    pub const ALL: [Self; 4] = [Self::Body, Self::Helmet, Self::MainHand, Self::OffHand];
     pub const HANDS: [Self; 2] = [Self::MainHand, Self::OffHand];
 
     pub fn name(self) -> &'static str {

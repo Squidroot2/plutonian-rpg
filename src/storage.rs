@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use bevy::{gltf::Gltf, prelude::*};
+use strum::VariantArray;
 
 use crate::{
     content::Items,
@@ -29,6 +30,7 @@ impl Plugin for StoragePlugin {
     Eq,
     PartialOrd,
     Ord,
+    VariantArray,
     bitcode::Encode,
     bitcode::Decode,
     serde::Deserialize,
@@ -42,8 +44,6 @@ pub(crate) enum ChestId {
 }
 
 impl ChestId {
-    pub(crate) const ALL: [Self; 3] = [Self::Lamp, Self::Supply, Self::Gear];
-
     pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Lamp => "Lamp chest",
@@ -68,8 +68,9 @@ pub(crate) struct ChestStorage<I: Ord = ItemKind>(pub(crate) BTreeMap<ChestId, I
 impl Default for ChestStorage {
     fn default() -> Self {
         Self(
-            ChestId::ALL
-                .into_iter()
+            ChestId::VARIANTS
+                .iter()
+                .copied()
                 .map(|id| (id, Inventory::default()))
                 .collect(),
         )

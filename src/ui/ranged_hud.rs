@@ -12,6 +12,7 @@ use crate::{
     weapon::{Hand, WeaponStance},
 };
 use bevy::prelude::*;
+use strum::VariantArray;
 
 pub(crate) struct RangedHudPlugin;
 
@@ -45,7 +46,7 @@ fn setup(mut commands: Commands) {
             Pickable::IGNORE,
         ))
         .with_children(|hud| {
-            for hand in Hand::ALL {
+            for &hand in Hand::VARIANTS {
                 let (font, color) = text_style(18.0);
                 hud.spawn((
                     RangedStatus(hand),

@@ -17,6 +17,7 @@ use bevy::{
     picking::hover::PickingInteraction,
     prelude::*,
 };
+use strum::VariantArray;
 
 pub struct TitlePlugin;
 
@@ -30,7 +31,7 @@ pub(crate) struct TitleBackdrop;
 #[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct TitleInput;
 
-#[derive(Component, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Component, Clone, Copy, Default, PartialEq, Eq, VariantArray)]
 enum MenuAction {
     #[default]
     Start,
@@ -40,8 +41,6 @@ enum MenuAction {
 }
 
 impl MenuAction {
-    const ALL: [Self; 4] = [Self::Start, Self::Load, Self::Settings, Self::Quit];
-
     fn enabled(self, slot: &SaveSlot) -> bool {
         self != Self::Load || slot.available()
     }
@@ -394,7 +393,7 @@ fn navigate(
 }
 
 fn next_action(current: MenuAction, direction: isize, slot: &SaveSlot) -> MenuAction {
-    let actions = MenuAction::ALL;
+    let actions = MenuAction::VARIANTS;
     let index = actions
         .iter()
         .position(|&action| action == current)

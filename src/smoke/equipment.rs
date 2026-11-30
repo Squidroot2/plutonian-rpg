@@ -23,6 +23,7 @@ use crate::{
 use bevy::{
     ecs::system::SystemParam, input::InputSystems, prelude::*, render::view::screenshot::Screenshot,
 };
+use strum::VariantArray;
 
 pub struct EquipmentSmokePlugin;
 
@@ -204,7 +205,7 @@ fn check_worn(view: &View, equipment: &Equipment, player: Entity) -> bool {
         .player
         .get(player)
         .expect("equipment smoke requires the player");
-    for slot in EquipmentSlot::ALL {
+    for &slot in EquipmentSlot::VARIANTS {
         let roots = view
             .worn
             .iter()
@@ -578,9 +579,9 @@ fn check_sword_combat(
         }
         ShortswordStep::DualSwing => {
             assert!(
-                Hand::ALL
-                    .into_iter()
-                    .all(|hand| attack.current(hand).is_some())
+                Hand::VARIANTS
+                    .iter()
+                    .all(|&hand| attack.current(hand).is_some())
             );
             if dummy.remaining > 0.0 {
                 assert_eq!(impacts.iter().count(), 2, "both swords must hit the dummy");

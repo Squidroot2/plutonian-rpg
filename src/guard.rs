@@ -27,13 +27,24 @@ use crate::{
 };
 use avian3d::prelude::*;
 use bevy::{gltf::Gltf, prelude::*};
+use strum::VariantArray;
 
 const OUTPOST_CENTER_XZ: Vec2 = Vec2::ZERO;
 const OUTPOST_RADIUS_M: f32 = 12.0;
 const HOME_STOP_DISTANCE_M: f32 = 0.2;
 
 #[derive(
-    Component, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, bitcode::Encode, bitcode::Decode,
+    Component,
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    VariantArray,
+    bitcode::Encode,
+    bitcode::Decode,
 )]
 pub(crate) enum GuardPost {
     West,
@@ -41,8 +52,6 @@ pub(crate) enum GuardPost {
 }
 
 impl GuardPost {
-    pub(crate) const ALL: [Self; 2] = [Self::West, Self::East];
-
     pub(crate) const fn home(self) -> Vec3 {
         match self {
             Self::West => Vec3::new(-4.22, 0.0, -8.77),
@@ -145,7 +154,7 @@ fn spawn_guards(
         .expect("the loaded character rig must remain available")
         .scenes[0]
         .clone();
-    for post in GuardPost::ALL {
+    for &post in GuardPost::VARIANTS {
         let id = EncounterId::Guard(post);
         let npc = post.npc();
         let (station, facing) = (post.home(), post.facing());
@@ -335,7 +344,7 @@ fn strike(
             continue;
         };
         if attack.active() {
-            for hand in Hand::ALL {
+            for &hand in Hand::VARIANTS {
                 if let Some(hit) = attack.strike(
                     hand,
                     equipment,
@@ -526,7 +535,7 @@ mod tests {
                 .world()
                 .get::<WeaponAttack>(guard)
                 .expect("guard attack state");
-            for hand in Hand::ALL {
+            for &hand in Hand::VARIANTS {
                 if swing.current(hand).is_some() && seen.last() != Some(&hand) {
                     seen.push(hand);
                 }
@@ -595,7 +604,7 @@ mod tests {
         let center = Vec3::new(OUTPOST_CENTER_XZ.x, 0.0, OUTPOST_CENTER_XZ.y);
         assert!(!security.defends(Area::Surface, center));
         security.hostile = true;
-        for post in GuardPost::ALL {
+        for &post in GuardPost::VARIANTS {
             assert!(security.defends(Area::Surface, post.home()));
         }
         assert!(security.defends(Area::Surface, WorldLayout::Outpost.keeper()));

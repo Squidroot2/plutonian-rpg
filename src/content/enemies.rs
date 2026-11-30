@@ -7,8 +7,9 @@ use crate::{
 use bevy::prelude::*;
 use serde::Deserialize;
 use std::collections::BTreeMap;
+use strum::VariantArray;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, VariantArray)]
 pub(crate) enum EnemyArchetype {
     Worm,
     Roach,
@@ -17,8 +18,6 @@ pub(crate) enum EnemyArchetype {
 }
 
 impl EnemyArchetype {
-    const ALL: [Self; 4] = [Self::Worm, Self::Roach, Self::Hushcap, Self::Guard];
-
     pub(crate) const fn id(self) -> ContentId {
         ContentId::new(match self {
             Self::Worm => "ice_worm",
@@ -60,7 +59,7 @@ impl Enemies {
     }
 
     pub(crate) fn validate(&self, items: &Items) -> Result<(), String> {
-        for archetype in EnemyArchetype::ALL {
+        for &archetype in EnemyArchetype::VARIANTS {
             let id = archetype.id();
             let entry = self
                 .get(id)
