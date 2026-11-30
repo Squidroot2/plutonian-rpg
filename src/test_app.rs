@@ -15,7 +15,7 @@ use bevy::{
 
 use crate::{
     GameState,
-    content::test_items,
+    content::{test_items, test_powers},
     inventory::InventoryNotice,
     player::{PLAYER_COLLIDER_LENGTH, PLAYER_COLLIDER_RADIUS, Player},
 };
@@ -34,6 +34,7 @@ use crate::{
 pub(crate) fn base_app(step: Duration) -> App {
     let mut app = App::new();
     app.insert_resource(test_items().clone());
+    app.insert_resource(test_powers().clone());
     app.add_plugins((
         MinimalPlugins,
         StatesPlugin,

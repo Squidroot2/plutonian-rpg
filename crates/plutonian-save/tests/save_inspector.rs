@@ -121,7 +121,7 @@ fn real_game_save_reports_text_and_json_without_changing_any_files() {
     assert!(json.status.success());
     let report = String::from_utf8(text.stdout).expect("text is UTF-8");
     let data: serde_json::Value = serde_json::from_slice(&json.stdout).expect("JSON report");
-    assert_eq!(data["format_version"], 19);
+    assert_eq!(data["format_version"], 20);
     assert_eq!(data["player_name"], "Smoke");
     assert!(report.contains("Smoke") && report.contains("last_light") && report.contains("health"));
     assert!(data["journal"]["progress"].get("last_light").is_some());
@@ -340,6 +340,6 @@ fn schema_subcommand_describes_the_inspection_document() {
 
     let fixture: serde_json::Value =
         serde_json::from_str(GOLDEN_JSON).expect("golden fixture is JSON");
-    assert_eq!(fixture["format_version"], 19);
+    assert_eq!(fixture["format_version"], 20);
     assert!(fixture["format_version"].is_i64());
 }

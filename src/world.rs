@@ -200,6 +200,11 @@ fn spawn_world(
     let experience = run
         .checkpoint()
         .map_or_else(Experience::default, |save| save.player_experience());
+    let known_powers = run
+        .checkpoint()
+        .map_or_else(crate::powers::KnownPowers::default, |save| {
+            save.player_powers()
+        });
     spawn_actors(
         (&items, &npcs),
         &mut commands,
@@ -215,6 +220,7 @@ fn spawn_world(
         run.checkpoint()
             .map(|save| save.player_loadout())
             .unwrap_or_default(),
+        known_powers,
     );
     spawn_core(&mut commands, &gltfs, &assets, *layout);
     spawn_beacon(&mut commands, &mut meshes, &mut materials, *layout);
@@ -299,6 +305,7 @@ fn spawn_actors(
     experience: Experience,
     player_name: crate::player::PlayerName,
     loadout: (crate::inventory::Inventory, crate::equipment::Equipment),
+    known_powers: crate::powers::KnownPowers,
 ) {
     let character = gltfs
         .get(&assets.character)
@@ -319,6 +326,7 @@ fn spawn_actors(
             progress.player_components(),
             experience,
             loadout,
+            known_powers,
         ))
         .with_children(|parent| {
             parent

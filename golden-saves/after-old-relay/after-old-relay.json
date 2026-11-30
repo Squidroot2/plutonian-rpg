@@ -381,7 +381,7 @@
     "npc_contributions": [],
     "player": 70
   },
-  "format_version": 19,
+  "format_version": 20,
   "inventory": {
     "stacks": {
       "battery": 1,
@@ -719,6 +719,10 @@
     }
   ],
   "player_name": "Smoke",
+  "powers": {
+    "active": null,
+    "known": []
+  },
   "progression": {
     "progress": {
       "level": 3,

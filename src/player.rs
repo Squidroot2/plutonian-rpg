@@ -129,6 +129,8 @@ pub(crate) struct NewPlayerName(pub(crate) String);
     WeaponAttack,
     crate::blocking::BlockStance,
     RangedCycle,
+    crate::powers::KnownPowers,
+    crate::powers::CastCycle,
     FootstepCadence,
     Inventory,
     Equipment

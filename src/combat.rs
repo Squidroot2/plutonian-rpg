@@ -87,9 +87,12 @@ impl Uumma {
         }
     }
 
-    #[allow(dead_code, reason = "Read by the future Uumma HUD bar")]
     pub(crate) fn current(&self) -> f64 {
         self.pool.current()
+    }
+
+    pub(crate) fn spend(&mut self, cost: f64) {
+        self.pool.spend(cost);
     }
 
     #[allow(dead_code, reason = "Read by the future Uumma HUD bar")]

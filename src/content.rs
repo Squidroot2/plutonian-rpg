@@ -10,6 +10,7 @@ mod enemies;
 mod items;
 mod npcs;
 mod placements;
+mod powers;
 #[cfg(test)]
 pub(crate) mod tests;
 
@@ -21,6 +22,7 @@ pub(crate) use npcs::test_npcs;
 pub(crate) use npcs::{NpcId, Npcs};
 pub(crate) use placements::{CollectedPickups, PlacedPickup, Placements};
 pub(crate) use placements::{clear_sleep_mask, renew_encounters};
+pub(crate) use powers::{PowerTargeting, Powers};
 
 use crate::{GameState, loading::LoadStatus};
 use bevy::{
@@ -139,6 +141,7 @@ struct CatalogHandles {
     enemies: Handle<Enemies>,
     placements: Handle<Placements>,
     npcs: Handle<Npcs>,
+    powers: Handle<Powers>,
     started: Instant,
 }
 
@@ -150,6 +153,7 @@ impl Plugin for ContentPlugin {
         register::<Enemies>(app);
         register::<Placements>(app);
         register::<Npcs>(app);
+        register::<Powers>(app);
         app.add_observer(placements::spawn_encounters)
             .add_systems(OnEnter(GameState::Boot), request_catalogs)
             .add_systems(Update, prepare_catalogs.run_if(in_state(GameState::Boot)));
@@ -161,7 +165,9 @@ fn register<T: Catalog>(app: &mut App) {
         .register_asset_loader(CatalogLoader::<T>(PhantomData));
 }
 
-pub(crate) fn read_save_catalogs(root: &std::path::Path) -> io::Result<(Items, Placements)> {
+pub(crate) fn read_save_catalogs(
+    root: &std::path::Path,
+) -> io::Result<(Items, Placements, Powers)> {
     fn read<T: Catalog>(root: &std::path::Path) -> io::Result<T> {
         let relative = T::PATH
             .strip_prefix("data://")
@@ -173,8 +179,9 @@ pub(crate) fn read_save_catalogs(root: &std::path::Path) -> io::Result<(Items, P
     let enemies = read(root)?;
     let placements = read(root)?;
     let npcs = read(root)?;
-    validate_catalogs(&items, &enemies, &placements, &npcs).map_err(io::Error::other)?;
-    Ok((items, placements))
+    let powers = read(root)?;
+    validate_catalogs(&items, &enemies, &placements, &npcs, &powers).map_err(io::Error::other)?;
+    Ok((items, placements, powers))
 }
 
 /// Read and validate every authored gameplay catalog beneath `root` without booting Bevy.
@@ -214,6 +221,11 @@ pub fn validate_data_root(root: &std::path::Path) -> Result<(), String> {
     validate("npcs/catalog.npc.ron", read(root), |catalog: &Npcs| {
         catalog.validate(&items)
     })?;
+    validate(
+        "powers/catalog.power.ron",
+        read(root),
+        |catalog: &Powers| catalog.validate(),
+    )?;
 
     let dialogue_path = "dialogue/catalog.dialogue.ron";
     let dialogue: crate::dialogue::DialogueCatalog =
@@ -248,12 +260,14 @@ fn validate_catalogs(
     enemies: &Enemies,
     placements: &Placements,
     npcs: &Npcs,
+    powers: &Powers,
 ) -> Result<(), String> {
     // Keep this list in sync with `validate_data_root`, which reports each catalog separately.
     items.validate()?;
     enemies.validate(items)?;
     placements.validate(items, enemies)?;
-    npcs.validate(items)
+    npcs.validate(items)?;
+    powers.validate()
 }
 
 fn request_catalogs(mut commands: Commands, server: Res<AssetServer>) {
@@ -262,6 +276,7 @@ fn request_catalogs(mut commands: Commands, server: Res<AssetServer>) {
         enemies: server.load(Enemies::PATH),
         placements: server.load(Placements::PATH),
         npcs: server.load(Npcs::PATH),
+        powers: server.load(Powers::PATH),
         started: Instant::now(),
     });
 }
@@ -274,6 +289,7 @@ fn prepare_catalogs(
     enemies: Res<Assets<Enemies>>,
     placements: Res<Assets<Placements>>,
     npcs: Res<Assets<Npcs>>,
+    powers: Res<Assets<Powers>>,
     mut status: ResMut<LoadStatus>,
     mut next: ResMut<NextState<GameState>>,
 ) {
@@ -282,6 +298,7 @@ fn prepare_catalogs(
         (handles.enemies.id().untyped(), Enemies::PATH),
         (handles.placements.id().untyped(), Placements::PATH),
         (handles.npcs.id().untyped(), Npcs::PATH),
+        (handles.powers.id().untyped(), Powers::PATH),
     ] {
         if let Some(LoadState::Failed(error)) = server.get_load_state(id) {
             status.error = Some(format!("Could not load {path}: {error}"));
@@ -294,15 +311,16 @@ fn prepare_catalogs(
         next.set(GameState::Failed);
         return;
     }
-    let (Some(items), Some(enemies), Some(placements), Some(npcs)) = (
+    let (Some(items), Some(enemies), Some(placements), Some(npcs), Some(powers)) = (
         items.get(&handles.items),
         enemies.get(&handles.enemies),
         placements.get(&handles.placements),
         npcs.get(&handles.npcs),
+        powers.get(&handles.powers),
     ) else {
         return;
     };
-    if let Err(error) = validate_catalogs(items, enemies, placements, npcs) {
+    if let Err(error) = validate_catalogs(items, enemies, placements, npcs, powers) {
         status.error = Some(error);
         next.set(GameState::Failed);
         return;
@@ -311,6 +329,7 @@ fn prepare_catalogs(
     commands.insert_resource(enemies.clone());
     commands.insert_resource(placements.clone());
     commands.insert_resource(npcs.clone());
+    commands.insert_resource(powers.clone());
     commands.remove_resource::<CatalogHandles>();
     next.set(GameState::Title);
 }
@@ -326,3 +345,5 @@ pub(crate) use items::test_items;
 
 #[cfg(test)]
 pub(crate) use placements::test_placements;
+#[cfg(test)]
+pub(crate) use powers::test_powers;

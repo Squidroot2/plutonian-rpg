@@ -31,6 +31,7 @@ mod loading;
 mod nemi;
 mod player;
 mod pool;
+mod powers;
 mod practice_dummy;
 mod quest;
 mod ranged;
@@ -184,6 +185,7 @@ fn add_game_plugins(
             worm::WormPlugin,
             interaction::InteractionPlugin,
         ))
+        .add_plugins(powers::PowersPlugin)
         .add_plugins(blocking::BlockingPlugin)
         .add_plugins((
             ui::inventory_ui::InventoryUiPlugin,

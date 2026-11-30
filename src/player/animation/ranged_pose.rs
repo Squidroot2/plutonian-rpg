@@ -98,6 +98,10 @@ impl RangedAnimations {
                 .expect("shield pose node")
                 .add_mask(arms[usize::from(Hand::Off)].overlay());
         }
+        graph
+            .get_mut(nodes[POWER_CAST_CLIP])
+            .expect("power cast node")
+            .add_mask(WeaponPoseMask::BothArms.overlay());
         let mut gait_nodes = |start: usize, mask| {
             std::array::from_fn(|gait| {
                 graph.add_clip_with_mask(handles[start + gait].clone(), mask, 1.0, graph.root)
@@ -137,7 +141,21 @@ impl RangedPose {
         cycle: Option<&RangedCycle>,
         aiming: bool,
         block: Option<crate::blocking::BlockStance>,
+        cast: Option<CastCycle>,
     ) -> Option<Self> {
+        if let Some((elapsed, duration)) = cast.and_then(|cycle| cycle.progress()) {
+            return (hand == Hand::Main).then(|| {
+                let progress = if duration > 0.0 {
+                    (elapsed / duration).clamp(0.0, 1.0)
+                } else {
+                    1.0
+                };
+                Self {
+                    node: library.nodes[POWER_CAST_CLIP],
+                    elapsed: Some(progress * POWER_CAST_DURATION_S),
+                }
+            });
+        }
         if hand == Hand::Off
             && weapon.is_none()
             && let Some(stance) = block
