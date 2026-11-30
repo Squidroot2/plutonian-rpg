@@ -251,7 +251,11 @@ mod tests {
         expectations
             .validate()
             .expect("shipped gear expectations must validate");
-        assert_eq!(expectations.ordered.len(), 3);
+        assert!(
+            expectations
+                .entry(ItemKind::parse("hushcap_staff").expect("valid staff id"))
+                .is_some()
+        );
         let items = crate::content::test_items();
         assert!(items.require(ItemKind::MethaneMusket).is_ok());
         assert!(items.require(ItemKind::ScatterPistol).is_ok());

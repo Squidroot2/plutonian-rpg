@@ -47,4 +47,19 @@
         worn_nodes: [],
         pickup_nodes: [],
     ),
+    (
+        id: "hushcap_staff",
+        pickup_model: "models/hushcap_staff.glb",
+        worn_model: "models/hushcap_staff_worn.glb",
+        pickup_clearance_m: (0.31, 0.31, 1.94),
+        clips: [
+            ("StaffIdle", 49), ("StaffWalk", 25), ("StaffRun", 17), ("StaffJump", 25),
+            ("StaffWalkBack", 20), ("StaffStrafeLeft", 20), ("StaffStrafeRight", 20),
+            ("StaffWalkForwardLeft", 20), ("StaffWalkForwardRight", 20),
+            ("StaffWalkBackLeft", 20), ("StaffWalkBackRight", 20), ("StaffSweep", 20),
+        ],
+        character_nodes: ["spear_grip"],
+        worn_nodes: ["Fibrous stalk", "Cut heel"],
+        pickup_nodes: [],
+    ),
 ]

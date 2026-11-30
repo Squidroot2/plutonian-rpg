@@ -37,6 +37,7 @@ Runtime exports are checked in under `assets/models/`, so Blender is not needed 
 | `worm_meat`, `roach_meat`, `mycelium` | Corpse loot pickup models |
 | `field_armor`, `reinforced_armor`, `field_helmet`, `reinforced_helmet` | Equipment sources, each exporting pickup and `_worn` GLBs |
 | `field_spear`, `trident` | Weapons sharing the spear animations, each exporting pickup and `_worn` GLBs |
+| `hushcap_staff` | Cut cavern stalk with a flat pickup and a two-handed `_worn` export |
 | `shortsword` | One-handed weapon with pickup and `_worn` GLBs for either hand |
 | `methane_musket` | Barracks two-handed weapon with pickup and `_worn` GLBs |
 | `methane_slug`, `methane_muzzle_flash` | Musket projectile and animated ignition/exhaust |
@@ -108,6 +109,18 @@ Export the pickups flat on the ground using the same sources, and keep the actio
 
 Pass `-- --shortsword` to regenerate the shortsword source, wrist sockets, and sword carry and slash actions.
 The slashes contact at frame 5 and recover at frame 12 (24 fps).
+
+Pass `-- --hushcap-staff` to rebuild the staff and its actions on the existing rig,
+or `-- --export --hushcap-staff` to re-export the edited sources.
+Mount `hushcap_staff_worn` on `spear_grip`.
+The eleven `Staff` locomotion clips use the same suffixes and durations as the `Spear` family.
+`StaffSweep` starts in the drawn carry,
+winds up at frame 4,
+crosses straight ahead at contact frame 8,
+follows through at frame 11,
+and recovers at frame 20 (zero-based, 24 fps).
+The [staff preview recipe](previews/hushcap-staff.ron) reproduces the
+[drawn and swing poses](../design/images/hushcap-staff-poses.jpg) in outpost lighting.
 
 Pass `-- --musket` to regenerate the musket actions on the existing character rig,
 the musket equipment source, and the slug and flash sources.

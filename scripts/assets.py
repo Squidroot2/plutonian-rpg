@@ -103,6 +103,7 @@ def character():
     rig.animation_data.action = None
     add_directional_walks(rig)
     add_spear_animations(rig)
+    add_staff_animations(rig)
     add_sword_animations(rig)
     add_plutonian_death(rig)
     add_musket_animations(rig)
@@ -310,16 +311,20 @@ def key_arm(arm, forearm, frame):
 
 def set_spear_grip(rig, frame, advance=0.0, lift=0.0, yaw=SPEAR_CARRY_ANGLE, lean=0.0):
     rear = Vector(SPEAR_GRIP) + Vector((0, -advance, lift))
-    grip = rig.pose.bones['spear_grip']
-    rest = grip.bone.matrix_local.to_3x3()
     # Keep the shaft level while the chest pitches forward under it.
     shaft_rotation = Matrix.Rotation(-lean, 3, 'X') @ Matrix.Rotation(yaw, 3, 'Z')
+    key_shaft_pose(rig, frame, rear, shaft_rotation, SPEAR_HAND_SPACING)
+
+
+def key_shaft_pose(rig, frame, rear, shaft_rotation, hand_spacing):
+    grip = rig.pose.bones['spear_grip']
+    rest = grip.bone.matrix_local.to_3x3()
     grip.location = rest.inverted() @ (rear - Vector(SPEAR_GRIP))
     grip.rotation_mode = 'XYZ'
     grip.rotation_euler = (rest.inverted() @ shaft_rotation @ rest).to_euler('XYZ')
     for channel in ['location', 'rotation_euler']:
         grip.keyframe_insert(channel, frame=frame, group=grip.name)
-    for side, spacing in [(-1, 0.0), (1, SPEAR_HAND_SPACING)]:
+    for side, spacing in [(-1, 0.0), (1, hand_spacing)]:
         target = rear + shaft_rotation @ Vector((0, -spacing, 0))
         arm, forearm, _ = bend_arm(rig, side, target)
         key_arm(arm, forearm, frame)
@@ -351,6 +356,48 @@ def add_spear_locomotion(rig, bases):
         # Both arms hold the same shaft-relative pose as their shared spine moves.
         for frame in copy_locomotion_for_arms(rig, 'Spear', base):
             set_spear_grip(rig, frame)
+    reset_character_pose(rig)
+
+
+STAFF_NAME = 'hushcap_staff'
+STAFF_HAND_SPACING = .34
+# Rear grip in chest space, shaft yaw and upward tilt, then chest twist (degrees).
+STAFF_READY = (-.22, -.33, .91, 75, 28, 0)
+
+
+def key_staff_pose(rig, frame, pose):
+    x, y, z, yaw, tilt, twist = pose
+    rotation = Matrix.Rotation(math.radians(yaw), 3, 'Z') @ Matrix.Rotation(
+        math.radians(-tilt), 3, 'X')
+    key_shaft_pose(rig, frame, Vector((x, y, z)), rotation, STAFF_HAND_SPACING)
+
+
+def add_staff_locomotion(rig, bases):
+    for base in bases:
+        for frame in copy_locomotion_for_arms(rig, 'Staff', base):
+            key_staff_pose(rig, frame, STAFF_READY)
+    reset_character_pose(rig)
+
+
+def add_staff_animations(rig):
+    add_staff_locomotion(rig, ['Idle', 'Walk', 'Run', 'Jump', *DIRECTIONAL_WALKS])
+    new_action(rig, 'StaffSweep')
+    poses = [
+        (0, STAFF_READY),
+        (4, (-.13, -.28, 1.03, 99, 35, 16)),
+        (8, (-.06, -.52, .99, 12, 4, -12)),
+        (11, (.08, -.39, .93, -44, -9, -24)),
+        (20, STAFF_READY),
+    ]
+    for frame in range(21):
+        (start, before), (end, after) = next(
+            pair for pair in zip(poses, poses[1:]) if pair[0][0] <= frame <= pair[1][0])
+        blend = (frame - start) / (end - start)
+        blend = blend * blend * (3 - 2 * blend)
+        pose = tuple(a + (b - a) * blend for a, b in zip(before, after))
+        twist = Matrix.Rotation(math.radians(pose[-1]), 3, 'Z')
+        key_pose(rig.pose.bones['spine'], Vector((0, 0, 0)), twist, frame)
+        key_staff_pose(rig, frame, pose)
     reset_character_pose(rig)
 
 
@@ -1126,7 +1173,7 @@ SPEAR_NAMES = ['field_spear', 'trident']
 SHORTSWORD_NAME = 'shortsword'
 GEAR_NAMES = ['field_armor', 'reinforced_armor', 'field_helmet', 'reinforced_helmet',
               *SPEAR_NAMES, SHORTSWORD_NAME, musket.NAME, scatter_pistol.NAME,
-              carapace_shield.NAME]
+              carapace_shield.NAME, STAFF_NAME]
 
 
 def attachment_frames(bones=('spine', 'head', 'spear_grip')):
@@ -1167,7 +1214,7 @@ def export_equipment(name):
     matrices = {obj: obj.matrix_world.copy() for obj in roots}
     # Convert the worn mesh to character space before grounding the pickup.
     frame = None
-    if name in SPEAR_NAMES:
+    if name in SPEAR_NAMES or name == STAFF_NAME:
         frame = attachment_frames()['spear_grip'].inverted()
     elif name == SHORTSWORD_NAME:
         frame = sword_attachment_rotation().inverted()
@@ -1200,6 +1247,9 @@ def export_equipment(name):
 def equipment():
     frames = attachment_frames()
     for name in GEAR_NAMES:
+        if name == STAFF_NAME:
+            staff_model(frames['spear_grip'])
+            continue
         if name in SPEAR_NAMES:
             spear_model(frames['spear_grip'], name)
             continue
@@ -1259,6 +1309,36 @@ def equipment():
         bpy.context.view_layer.update()
         bpy.ops.wm.save_as_mainfile(filepath=str(ROOT / 'art' / f'{name}.blend'))
         export_equipment(name)
+
+
+def staff_model(frame):
+    reset()
+    stalk = material('Cut cavern stalk', (.29, .39, .38))
+    rind = material('Blue slate rind', (.12, .18, .23))
+    wrap = material('Woven grip binding', (.052, .073, .088))
+    gill = material('Exposed gill tissue', (.17, .53, .41), emission=.45)
+    x, y, z = SPEAR_GRIP
+
+    def segment(name, start, end, base, tip, mat, offset=0):
+        obj = cone(name, (x + offset, y - (start + end)/2, z), base, end-start, mat, tip)
+        obj.rotation_euler.x = math.pi/2
+
+    segment('Cut heel', -.65, -.52, .065, .043, rind)
+    segment('Fibrous stalk', -.52, 1.11, .043, .059, stalk)
+    for center in [0, STAFF_HAND_SPACING]:
+        segment('Grip binding', center-.075, center+.075, .052, .054, wrap)
+    # Shelf-like fruiting bodies stagger up the stalk towards the terminal crown.
+    for i, (offset, start, radius) in enumerate([(-.037, .91, .087), (.042, 1.01, .105),
+                                                  (0, 1.10, .145)]):
+        segment(f'Gill fan {i}', start, start+.066, .039, radius, gill, offset)
+        segment(f'Slate cap {i}', start+.066, start+.16, radius, radius*.32, rind, offset)
+    bpy.context.view_layer.update()
+    for obj in bpy.context.scene.objects:
+        obj.matrix_world = frame @ obj.matrix_world
+    bpy.context.scene['equipment_bone'] = 'spear_grip'
+    bpy.context.view_layer.update()
+    bpy.ops.wm.save_as_mainfile(filepath=str(ROOT / 'art' / f'{STAFF_NAME}.blend'))
+    export_equipment(STAFF_NAME)
 
 
 def spear_model(frame, name):
@@ -2161,6 +2241,16 @@ def build_shield():
     shield_model()
 
 
+def build_staff():
+    bpy.context.preferences.filepaths.save_version = 0
+    bpy.context.preferences.filepaths.file_preview_type = 'NONE'
+    bpy.ops.wm.open_mainfile(filepath=str(ROOT / 'art/plutonian.blend'))
+    rig = next(obj for obj in bpy.context.scene.objects if obj.type == 'ARMATURE')
+    add_staff_animations(rig)
+    save_export('plutonian')
+    staff_model(attachment_frames()['spear_grip'])
+
+
 def build_power_effects():
     for name, builder in [
         (powers.HEAL_GLOW, powers.heal_glow),
@@ -2189,6 +2279,7 @@ def build_locomotion():
     rig = next(obj for obj in bpy.context.scene.objects if obj.type == 'ARMATURE')
     add_directional_walks(rig)
     add_spear_locomotion(rig, DIRECTIONAL_WALKS)
+    add_staff_locomotion(rig, DIRECTIONAL_WALKS)
     add_sword_locomotion(rig, DIRECTIONAL_WALKS)
     save_export('plutonian')
 
@@ -2290,6 +2381,8 @@ ASSET_REGISTRY = (
                rebuild_builder=build_pistol_shard),
     AssetEntry('--carapace-shield', ('plutonian', carapace_shield.NAME),
                build_shield, export_selector=True, export_all=False),
+    AssetEntry('--hushcap-staff', ('plutonian', STAFF_NAME),
+               build_staff, export_selector=True, export_all=False),
     AssetEntry('--powers', ('plutonian', powers.HEAL_GLOW, powers.BOLT, powers.BOLT_FLASH),
                build_powers, export_selector=True, export_order=27, rebuild_order=17,
                rebuild_builder=build_power_effects),

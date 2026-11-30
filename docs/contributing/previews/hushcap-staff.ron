@@ -1,0 +1,12 @@
+#![enable(implicit_some)]
+(
+    model: "hushcap_staff_worn",
+    pickup_model: "hushcap_staff",
+    shots: {
+        "pickup": (mount: Ground),
+        "rest": (mount: Socket("spear_grip"), view: Front, pose: (clip: "StaffIdle", frame: 0)),
+        "windup": (mount: Socket("spear_grip"), view: Front, pose: (clip: "StaffSweep", frame: 4)),
+        "contact": (mount: Socket("spear_grip"), view: Front, pose: (clip: "StaffSweep", frame: 8)),
+        "follow-through": (mount: Socket("spear_grip"), view: Front, pose: (clip: "StaffSweep", frame: 11)),
+    },
+)
