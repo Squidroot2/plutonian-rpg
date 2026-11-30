@@ -62,8 +62,11 @@ It encodes item, encounter, dungeon, pickup, and NPC IDs as strings.
 Persistent NPC state is stored alongside the snapshot payload.
 
 There is no backward compatibility.
-When the schema changes, bump the version byte and update the single
-decoder; saves written by any other version are rejected as unsupported
+When the schema changes,
+bump the version byte in `src/save.rs`,
+update the single decoder,
+and follow the [Version bump](../contributing/save_version_bump.md) checklist;
+saves written by any other version are rejected as unsupported
 rather than migrated.
 Do not add migrations or legacy decoders without an explicit request from
 Hayden.
@@ -202,9 +205,8 @@ Use the values and array ordering emitted by `inspect --json`,
 including the saved precision of positions and rotations.
 
 The `schema` subcommand prints the JSON Schema for this inspection document.
-The committed schema is `golden-saves/save.schema.json`.
-Regenerate it after changing save representation types with
-`cargo run --locked --bin plutonian-save -- schema > golden-saves/save.schema.json`.
+The committed schema is `golden-saves/save.schema.json`;
+see [Version bump](../contributing/save_version_bump.md) for regenerating it when save types change.
 Point an editor's JSON Schema setting for fixtures under `golden-saves/<scenario>/` at this file
 to get completion and structural errors while editing fixtures.
 CI checks that the committed schema matches fresh output
@@ -227,23 +229,7 @@ which the rejection tests assert the loader refuses.
 A previous-version binary cannot be regenerated from JSON —
 the version lives in the save header, not the snapshot —
 so the probe stays a binary.
-
-To roll the fixtures forward for a version bump,
-with the old JSON still committed:
-
-1. Rebuild the outgoing current-version binary from the JSON;
-   it becomes the next probe.
-   Run from the repository root with the asset root pointed at it:
-   `BEVY_ASSET_ROOT="$PWD" cargo run --locked --bin plutonian-save -- create tests/fixtures/inspector.json --output /tmp/outgoing.save`.
-2. Land the version bump,
-   capture a new-version save at the bed
-   (patching only the header bytes when the wire format is unchanged),
-   and overwrite the fixture with its inspection:
-   `cargo run --locked --bin plutonian-save -- inspect --json <new-save> > tests/fixtures/inspector.json`.
-3. Replace the probe with the rebuilt binary:
-   `mv /tmp/outgoing.save tests/fixtures/inspector-previous.save`.
-4. Run `cargo test --locked` and confirm `tests/fixtures/`
-   holds exactly the JSON fixture and the one probe binary.
+Follow [Version bump](../contributing/save_version_bump.md) to roll both fixtures forward when bumping the save version.
 
 ## Golden saves
 

@@ -4,6 +4,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// Current binary save format version, exposed so save-inspector tests stay in sync.
+pub const FORMAT_VERSION: u16 = crate::save::SAVE_FORMAT_VERSION;
+
 /// Decode a save file, or the newest `.save` in a directory or the default save directory.
 /// This reads the saved state without applying catalog-dependent adjustments.
 pub fn inspect(path: Option<&Path>) -> io::Result<serde_json::Value> {
