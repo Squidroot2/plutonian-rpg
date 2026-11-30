@@ -15,15 +15,17 @@ A sphere shape cast checks contact at the weapon's impact frame.
   Only the first contact at impact produces a hit.
 
 Player weapon damage is scaled by the Strength derived multiplier before a `Hit` is emitted.
-  The multiplier is `(95 + Strength rank)%`; rank 5 gives 100%, and ranks 1 through 10 give 96% through 105%.
+  The multiplier follows the shared damage curve (see `attributes.md`):
+  mild scaling around the baseline,
+  since damage grows primarily through better equipment.
 
 ## Melee types
 
-Field spear and trident ship with a 2.5 m reach and the two-handed spear animation profile.
-The shortsword ships with a 1.4 m reach and the independent sword animations.
-Staves ship with a 2.0 m reach and their own two-handed staff animation profile — a swung sweep, both hands on the shaft.
+Field spear and trident use the two-handed spear animation profile, with a polearm's long reach.
+The shortsword uses the independent sword animations and a short reach.
+Staves use their own two-handed staff animation profile — a swung sweep, both hands on the shaft — with a reach between the sword's and the spear's.
 Staves are ordinary melee weapons: Strength sets their damage, and they have no interaction with Powers or casting.
-The first staff is the Hushcap Staff, cut from a cavern stalk: damage 10, minimum Strength 1.
+The first staff is the Hushcap Staff, cut from a cavern stalk: an entry-level weapon any character can lift.
 Further staves are item catalog entries on the same profile.
 The item catalog supplies damage, reach, and contact radius per item.
 An active swing holds the equipped item ID and attack stats for that hand.
@@ -34,7 +36,7 @@ See [Gameplay Data](gameplay-data.md) for authoring details.
 Enemies use shared pursuit and melee behavior.
 The enemy catalog supplies each variant’s movement speed, bite range, windup, recovery, and damage.
 A bite is emitted once when its windup expires. 
-For example, the roach bite deals 12 damage and the worm bite deals 20. 
+The worm's bite is the heavier of the two. 
 Enemy attacks enter the same shared resolver as player attacks.
 
 ## Outpost guards
@@ -44,16 +46,21 @@ Two Plutonian guards stand watch at separate posts in Nivalis.
   One overlooks the Old Relay hatch and the other faces the ice trail out of the settlement.
   A confirmed hit from the player on Nemi or either guard makes both surviving guards hostile.
   Hostility is shared across the outpost and follows the checkpoint.
-  A guard pursues within 12 m of the settlement center on the surface.
+  A guard pursues only within the settlement's bounds on the surface.
   Leaving that area cancels an active thrust and sends the guards back to their posts,
   where they resume watching their assigned approaches.
   Returning to the courtyard exposes the player to another attack.
 
 Guards use the same equipment slots, swing timing, contact casts, and Strength scaling as the player.
   Their AI alternates usable hands when dual wielding.
-  The shipped guard loadout uses Vitality 15 for 120 HP and reinforced gear for 8 defense.
-  Strength 98 scales the Guard Polearm’s 30 base damage to 58.
-  Each guard awards 100 XP and leaves the equipped main-hand weapon.
+  The guards are built to be overwhelming:
+  health and defense far beyond a starting player's reach,
+  and enough damage to kill a low-level player in about two hits.
+  The expected outcome of attacking them is player death and a reloaded save,
+  giving the player a chance to undo the decision.
+  Their stats live in the NPC catalog,
+  derived from the same formulas as the player's.
+  Each guard awards XP and leaves the equipped main-hand weapon.
   Guard-inflicted player death uses the normal checkpoint reload.
 
 Nemi and the caravan speakers use the same attribute formulas and equipment rules.
@@ -69,13 +76,12 @@ The enemy catalog supplies their spit and projectile tuning.
   One grows beside a cracked archive conduit in Old Relay.
   Hushcap Caverns groups several across three chambers,
   with rock cover between firing positions.
-  Each has 42 health and deals 24 base damage per spit.
-  A target within 8 m and visible from the vent starts a 0.85 s windup,
+  A target in range and visible from the vent starts a windup,
   with a contracting cap and a brightening glow.
   Aim locks at the start of the windup so a sidestep or solid cover can break the shot's path.
-The projectile sweeps its radius against colliders at 9 m/s for up to 10 m.
+The projectile sweeps its radius against colliders over a limited range.
   It stops at first contact and submits damage through the shared resolver only when it hits the player.
-  The Hushcap recovers for 1.25 s between releasing a shot and lining up the next one.
+  The Hushcap recovers between releasing a shot and lining up the next one.
   Dialogue and paused gameplay suspend attacks and flight.
   Defeating a Hushcap clears its projectiles.
   Crossing between Old Relay and the surface clears projectiles in the area the player left.
@@ -94,7 +100,8 @@ Health is reduced by that amount and saturates at zero.
   and a blocked hit spends the blocker's stamina.
   See `shields.md` for the blocking model.
   A hit-protection timer, when present, is reset to its configured duration after damage.
-  The player has a 0.75 second protection window.
+  The player has a brief protection window;
+  its duration is a named constant in the combat code.
   Targets without health accept no ordinary hit; the healthless training target is a deliberate exception that confirms contact without damage.
   Confirmed hits drive reactions, recovery delay, combat feedback, quest responses, and experience credit.
 
@@ -102,7 +109,7 @@ Health is reduced by that amount and saturates at zero.
 
 Changed health at zero marks an actor `Dead` and emits `ActorDefeated`.
   Components opt actors into collider removal and optional corpse lifetime.
-  Player health recovery waits five seconds after a confirmed damaging hit, then restores fractional-rate health in whole points; any new hit restarts the delay and clears fractional progress.
+  Player health recovery waits after a confirmed damaging hit, then restores fractional-rate health in whole points; any new hit restarts the delay and clears fractional progress.
   The delay is the load-bearing part of that design.
   While hits keep landing, recovery contributes nothing, so a fight is decided by the fight; once an actor breaks contact, the same recovery quietly erases the damage, so an expedition is not a war of attrition either.
   Recovery owns the pauses between fights — which is why active healing (see `powers.md`) is aimed at the middle of a fight, the one window recovery leaves open.

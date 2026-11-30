@@ -55,6 +55,8 @@ Use rustfmt, four-space indentation, `snake_case` functions and modules, and `Pa
 ## Documentation
 
 Design documents are stored in `./docs/design`.
+  What belongs in a design document — and what does not — is defined in `docs/contributing/design_docs.md`.
+  Read it before writing or editing a design document.
   Design documents should include the high level decisions, the reasoning behind those decisions, and how those features are implemented 
 
 Documentation for players is put in Markdown files inside of `./docs/guide`

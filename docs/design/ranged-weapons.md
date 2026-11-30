@@ -23,9 +23,8 @@ which mirrors Strength's relationship to melee weapons.
   enforced at equip the same way `minimum_strength` is enforced for gear,
   including the inventory warning flow.
 - Marksmanship derives a ranged damage multiplier from the rank
-  using the same curve as the melee multiplier:
-  `95 + rank` percent.
-  At the default rank of 5 the multiplier is 100%,
+  using the same curve as the melee multiplier
+  (see `attributes.md`), neutral at the baseline rank,
   and the character menu displays it as "% ranged damage"
   beside Strength's "% melee damage".
 - The fiction for the damage increase is shot placement:
@@ -62,24 +61,23 @@ the way a historical musket's paper cartridge held powder and ball —
 so one pouch is consumed per shot
 and no second ammunition item exists.
 
-Starting values,
-to be tuned by feel after play:
+Its exact values — damage,
+reload, projectile speed and
+range, spread — live in the item
+catalog.
+The musket's identity: the
+hardest single hit available,
+a slow and deliberate cycle,
+and a hip-fire spread that
+aiming eliminates entirely —
+the aimed shot goes where the
+crosshair sits.
 
-| Property | Value |
-| --- | --- |
-| Base damage | 30 |
-| Minimum Marksmanship | 1 |
-| Reload duration | 2.5 s at base Agility |
-| Projectile speed | 60 m/s |
-| Maximum range | 45 m |
-| Hip-fire spread | ±4° |
-| Ammunition | 1 methane pouch per shot, 1 kg each |
-
-Minimum Marksmanship 1 mirrors the field spear's minimum Strength 1:
+Its minimum Marksmanship mirrors the field spear's minimum Strength:
 the first ranged weapon is effectively ungated,
 so every player can try the system.
 Later ranged weapons are where meaningful minimums belong,
-the way the trident's minimum Strength 8 gates it above the spear.
+the way the trident's minimum Strength gates it above the spear.
 
 ## The scatter pistol
 
@@ -90,26 +88,19 @@ One ammunition type serves the whole ranged family:
 the pouch is the standard cartridge,
 and the supply and carry-weight economy stays single-track.
 
-Starting values,
-to be tuned by feel after play:
-
-| Property | Value |
-| --- | --- |
-| Pellets per shot | 6 |
-| Damage per pellet | 6 |
-| Minimum Marksmanship | 1 |
-| Reload duration | 1.5 s at base Agility |
-| Pellet speed | 60 m/s |
-| Maximum range | 12 m |
-| Hip-fire spread | ±10° |
-| Aimed spread | ±4° |
-| Ammunition | 1 methane pouch per shot |
+Its exact values live in the
+item catalog.
+Its identity: a cone of pellets,
+each light on its own —
+devastating if the whole cone
+lands at point blank, for more
+total damage than the musket
+deals — on a short range and a
+faster reload than the musket's.
 
 Each pellet is its own projectile with its own spread roll,
 and the Marksmanship multiplier applies per pellet.
-If every pellet lands at point blank the shot deals 36 —
-more than the musket's 30 —
-but the spread makes a full hit unlikely past a few meters,
+The spread makes a full hit unlikely past a few meters,
 which is the pistol's identity:
 devastating close,
 wasteful far.
@@ -237,7 +228,7 @@ For a ranged weapon it scales:
 Marksmanship decides how much a hit hurts and what may be equipped;
 Agility decides how fast the weapon cycles;
 Endurance still owns stamina and the carry capacity
-that hauling 1 kg pouches draws on.
+that hauling pouches draws on.
 
 ## Ammunition supply
 
@@ -269,31 +260,25 @@ so the one-handed system is available from the start of the game.
 
 ## Balance anchors
 
-Current melee weapons deal 7–10 damage per hit
-(shortsword 7,
-field spear and trident 10).
-Current enemy health:
-relay roach 20,
-ice worm 30,
-hushcap 42.
-
-At base damage 30 and the default Marksmanship rank:
-
-- one shot kills a relay roach or an ice worm;
-- a hushcap survives at 12 health —
-  a second shot,
-  or close in and finish it with a melee weapon
-  while the reload runs;
-- at Marksmanship rank 45 the multiplier reaches 140%
-  and one shot kills a hushcap exactly.
-
-For the scatter pistol,
-a full point-blank hit deals 36 —
-enough for a roach or a worm,
-leaving a hushcap at 6 —
-but each pellet that misses to spread is 6 damage gone,
-so its expected damage falls off with distance
-through geometry rather than a falloff rule.
+Melee weapons are light hitters
+next to the musket:
+one musket shot kills the
+weakest enemies outright —
+a roach or a worm — while a
+Hushcap survives one shot with
+enough health left to demand a
+second shot, or a melee finish
+while the reload runs.
+The scatter pistol's full
+point-blank cone also kills the
+weakest enemies; each pellet
+that spreads wide is damage
+gone, so its expected damage
+falls off with distance through
+geometry rather than a falloff
+rule.
+Enemy health and weapon damage
+live in their catalogs.
 
 There is no damage falloff in this design.
 Falloff is the first tuning lever to reach for

@@ -33,20 +33,20 @@ Its derived effects use the existing
 attributes' formulas
 (see `attributes.md`):
 
-- Maximum Uumma: `80 + 4 × rank` —
-  the pool curve health
-  and stamina use.
-- Uumma recovery: 5% of maximum
-  per second — the recovery grammar
-  of the other resources,
-  slower than health (10%)
-  and stamina (25%),
+- Maximum Uumma follows the pool
+  curve health and stamina use.
+- Uumma recovery is a percentage
+  of maximum per second —
+  the slowest of the three pools,
   because Powers are the strongest
   verb a character has.
-- Power strength: `(95 + rank)%`
-  of the Power's base strength —
-  the damage multiplier curve,
-  shared with weapons.
+- Power strength follows the damage
+  multiplier curve shared
+  with weapons.
+
+The formulas and constants live
+with the other derivations
+in `src/attributes.rs`.
 
 Each Power also has a minimum Focus,
 checked when casting,
@@ -67,13 +67,14 @@ It is deliberately **not**
 a per-day resource.
 
 Like health,
-Uumma recovery pauses for five seconds
+Uumma recovery pauses
 after a confirmed hit on the player,
+for the same post-hit wait,
 restarting on each new hit.
 At high Focus
 an unpaused pool would refill
-roughly one Crystal Bolt per second
-while fighting,
+fast enough to cast almost
+continuously while fighting,
 and since damage does not interrupt casting,
 the post-hit wait is the only economic pressure
 a hit applies to a caster:
@@ -122,7 +123,7 @@ from the attribute economy,
 not from friction:
 
 - Attribute points are scarce
-  and zero-sum — 3 per level
+  and zero-sum — points per level
   into one shared pool
   (see `attributes.md`
   and `experience.md`).
@@ -132,14 +133,15 @@ not from friction:
   of the pool, so investment raises
   casting *tempo* as well as
   pool size and strength:
-  at Focus 5 a Crystal Bolt
+  at low Focus a Crystal Bolt
   is an occasional opener;
-  at Focus 100 it is a rotation.
+  at high Focus it is a rotation.
 - Minimum Focus keeps the strongest
   Powers specialist-only.
   The two example Powers have
-  minimum 1 — they are the basics
-  any character may dabble in.
+  the lowest minimum — they are
+  the basics any character may
+  dabble in.
 
 A hybrid build — Focus split
 with Strength or Marksmanship —
@@ -230,8 +232,10 @@ its targeting and its effect.
 ## The two example Powers
 
 **Heal** (self):
-strength 30, cost 40,
-cast time 1.0 s, minimum Focus 1.
+its strength, cost, cast time,
+and minimum Focus live in its
+definition (see Implementation
+notes).
 Strength is a flat amount scaled
 by the Focus multiplier —
 not a percentage of maximum health.
@@ -239,15 +243,16 @@ A percentage would scale
 off Vitality instead,
 making Focus decorative
 for the Power that introduces it.
-At base values the pool holds
-two full heals, with a third
-after a few seconds of recovery.
+At the starting values the pool
+holds a couple of full heals,
+with another after a short
+recovery.
 
 **Crystal Bolt** (projectile):
-damage 30, cost 25,
-cast time 0.8 s, minimum Focus 1,
-projectile speed 60 m/s,
-range 45 m.
+its damage, cost, cast time,
+and minimum Focus live in its
+definition (see Implementation
+notes).
 The ballistics are the methane
 musket's on purpose:
 what differentiates the bolt

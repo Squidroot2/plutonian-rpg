@@ -6,21 +6,27 @@ The ice worm, Relay roach, and Hushcap give encounters different pressures using
 Worms and roaches close distance and bite; the rooted Hushcap makes the player read a ranged windup and use movement or cover.
 Their different speeds, durability, damage, and attack timings make the same shared rules produce distinct encounters.
 
-| Enemy | Health | XP | Loot | Movement and attack |
-| --- | ---: | ---: | --- | --- |
-| Ice worm | 30 | 35 | 1 worm meat | 2.4 m/s; 20 damage bite, 1.5 m range, 0.55 s windup, 0.85 s recovery |
-| Relay roach | 20 | 25 | 1 roach meat | 3.5 m/s; 12 damage bite, 1.5 m range, 0.4 s windup, 0.8 s recovery |
-| Hushcap | 42 | 45 | 1 Mycelium | Stationary; 24 damage spit, 0.85 s windup, 1.25 s recovery |
+The ice worm is slow and
+durable, with the heaviest bite.
+The Relay roach is fast and
+fragile, with a lighter, quicker
+bite.
+The Hushcap does not move at
+all: its spit is the damage,
+with a readable windup.
+Their exact health, XP, loot,
+speeds, and timings are the
+shipped values in
+`data/enemies/catalog.enemy.ron`.
 
-These are the shipped values in `data/enemies/catalog.enemy.ron`.
 Damage is the input to shared combat resolution, so defense and hit protection affect the result.
 
 ## Melee pursuit
 
 Worms and roaches share ground movement and melee decisions in `src/enemy.rs`.
-They see the player within 7 m when a clear line of sight exists and both are within 10 m of the enemy's home.
+They see the player at perception range when a clear line of sight exists and both are near the enemy's home.
 They pursue within the same area, turn toward the player, and begin a bite when in range.
-At the end of the windup, the bite hits only if the player is still in range, within 35 degrees of the enemy's forward direction, and visible from the bite origin.
+At the end of the windup, the bite hits only if the player is still in range, within a forward cone of the enemy's facing, and visible from the bite origin.
 It then recovers before pursuing again.
 
 When pursuit conditions fail, the enemy returns home and must arrive before reacquiring the player.
@@ -31,9 +37,9 @@ The worm's slower, stronger bite contrasts with the faster, more fragile roach.
 ## Hushcap spit
 
 Hushcaps turn in place instead of pursuing.
-A visible player within 8 m triggers a windup: the cap contracts and its glow brightens.
+A visible player in range triggers a windup: the cap contracts and its glow brightens.
 The Hushcap locks its aim at the start, giving the player time to sidestep or move behind cover.
-The projectile travels at 9 m/s for up to 10 m, sweeping a 0.14 m radius and stopping at the first collision.
+The projectile travels over a limited range, sweeping a small radius and stopping at the first collision.
 It emits a hit when it contacts the player.
 Attacks and projectiles pause outside active gameplay or during dialogue; defeating the owner or leaving its area clears its projectiles.
 The ranged implementation lives in `src/enemy/ranged.rs`, with the model and collider in `src/hushcap.rs`.
@@ -43,7 +49,7 @@ The ranged implementation lives in `src/enemy/ranged.rs`, with the model and col
 Surface worms shelter toward the ice escarpments,
 leaving the marked waystone route clear in keeping with Orren's description of a safe path.
 West of the trail's midpoint,
-ten ice worms gather around five burrow mounds and a lost scout cache.
+a dense pack of ice worms gathers around burrow mounds and a lost scout cache.
 A faceted ice ridge hides the worms' glowing mouths and the cache from Nivalis,
 including from the zoomed-out camera.
 Explorers can head west from the waystones beyond the ridge and follow the bend around the escarpment into the nest.

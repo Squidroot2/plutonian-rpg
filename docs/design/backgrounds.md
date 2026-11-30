@@ -38,25 +38,14 @@ attributes well above it and
 others below it.
 
 The derivations anchor at the
-baseline — at rank 10 the
-multipliers are 100%, the pools
-are 100, and carrying capacity
-is 60 kg:
-
-- Damage, Power, and price
-  multipliers: `(90 + rank)%`.
-- Maximum health, stamina, and
-  Uumma: `60 + 4 × rank`.
-- Recovery rates are percentages
-  of the maximum (10% health,
-  25% stamina, 5% Uumma).
-- Carrying capacity: `50 + rank` kg.
-- Weapon playback speed:
-  `1 + (rank − 10) × 0.01`.
-- The Agility cost curve is
-  anchored so rank 10 yields
-  the base jump and dodge costs
-  and rank 100 yields zero.
+baseline: at the baseline rank
+the multipliers sit at their
+unmodified value and the pools
+at their neutral size.
+The shapes of those derivations
+are described in
+`attributes.md`; their formulas
+live in `src/attributes.rs`.
 
 ## What a background grants
 
@@ -97,135 +86,121 @@ choice is a good thing to have.
 
 ## The roster
 
+The roster's exact ranks, gear,
+scrip amounts, and flavour
+descriptions are catalog data
+in the making: they are stated
+in the implementation issue
+(#260) until
+`data/backgrounds/catalog.background.ron`
+exists, and live in the catalog
+from then on.
+What follows is each
+background's shape.
+
 ### Soldier — Strength (beginner friendly)
 
-"You fought on the frontlines
-during the war.
-Most of your unit didn't make
-it home.
-You did."
-
-Vitality 17, Endurance 15,
-Agility 10, Strength 17,
-Marksmanship 4, Focus 4, Charm 3.
-Longsword and heavy shield;
-basic heavy helmet and armor.
-Scrip: Low.
+The Strength archetype, and the
+beginner-friendly choice.
+High Strength, with the
+Vitality and Endurance to last
+a long time in a fight; the
+mental and social attributes
+are its weakness.
+Starts with a longsword and
+heavy shield, and basic heavy
+helmet and armor.
+Starts with a little scrip.
 
 ### Rogue — Agility
 
-"You lived on the outskirts of
-proper society.
-You've done things you aren't
-proud to admit, but you had to
-look out for yourself."
-
-Vitality 9, Endurance 9,
-Agility 18, Strength 8,
-Marksmanship 12, Focus 7,
-Charm 7.
-Shortsword, with a pistol in
-the off hand; common clothes
-(light armor).
-Scrip: Medium.
-Ammo: Low.
+The Agility archetype: the
+highest Agility of any
+background, with useful
+Marksmanship, but frail and
+not strong.
+Starts with a shortsword and a
+pistol in the off hand, in
+common clothes (light armor).
+Starts with a moderate amount
+of scrip and a few methane
+pouches.
 
 ### Explorer — Endurance
 
-"You travelled to the far edges
-of Pluto, where few dare go.
-'Home' means nothing to you."
-
-Vitality 14, Endurance 17,
-Agility 14, Strength 10,
-Marksmanship 5, Focus 6,
-Charm 4.
-Spear; explorer's hat and
-common clothes (light armor).
-Scrip: Low.
+The Endurance archetype: high
+Endurance and Vitality and
+quick on its feet, unremarkable
+at dealing damage and poor
+socially.
+Starts with a spear, an
+explorer's hat, and common
+clothes (light armor).
+Starts with a little scrip.
 
 ### Trapper — Marksmanship
 
-"You patiently waited for your
-prey, sometimes for days on
-end, but you always came back
-with surplus to sell."
-
-Vitality 8, Endurance 12,
-Agility 5, Strength 5,
-Marksmanship 20, Focus 6,
-Charm 14.
-Musket; common clothes
-(light armor).
-Scrip: Medium.
-Ammo: High.
+The Marksmanship archetype:
+the best shot of any
+background, and a strong
+trader — it always came back
+with surplus to sell — but
+slow and physically frail.
+Starts with a musket and
+common clothes (light armor).
+Starts with a moderate amount
+of scrip and plenty of methane
+pouches.
 
 ### Mystic — Focus
 
-"You spent your time sharpening
-your mind, ignoring the
-trivialities of the world, and
-finding your inner power."
-
-Vitality 8, Endurance 10,
-Agility 14, Strength 5,
-Marksmanship 4, Focus 24,
-Charm 5.
-Staff; robes (very light armor).
-Starting Powers: Crystal Bolt
-and Heal.
-Scrip: None.
+The Focus archetype: Focus far
+beyond any other background,
+with quickness to match, but
+physically frail and a poor
+shot.
+Starts with a staff and robes
+(very light armor), and already
+knows the Crystal Bolt and
+Heal Powers.
+Starts with no scrip.
 
 ### Miner — Vitality
 
-"You survived the deep and
-dangerous methane mines.
-Few last long in your
-profession."
-
-Vitality 20, Endurance 15,
-Agility 9, Strength 12,
-Marksmanship 2, Focus 2,
-Charm 10.
-Pickaxe and light shield;
-miner's helmet and mining gear
-(medium armor).
-Scrip: Low.
-Inventory: methane ice.
+The Vitality archetype: the
+toughest background, with the
+Endurance and Strength the
+mines demanded, and barely any
+Marksmanship or Focus.
+Starts with a pickaxe and
+light shield, a miner's helmet,
+and mining gear (medium armor).
+Starts with a little scrip and
+a piece of methane ice.
 
 ### Trader — Charm
 
-"You made your living traveling
-from outpost to outpost.
-Never had to fight for
-yourself — protection was
-something you paid for."
-
-Vitality 8, Endurance 15,
-Agility 15, Strength 3,
-Marksmanship 3, Focus 6,
-Charm 20.
-Dagger; fine clothes
-(very light armor).
-Scrip: High.
+The Charm archetype: the
+strongest Charm of any
+background, quick and
+enduring, but very weak and a
+poor shot — protection was
+something it paid for.
+Starts with a dagger and fine
+clothes (very light armor).
+Starts with a lot of scrip.
 
 ### Guard — Jack of all trades
 
-"You were a guard in the city
-of Gelida.
-Every day brought something
-different, from chasing
-runaways to helping the
-destitute."
-
-Vitality 10, Endurance 10,
-Agility 10, Strength 10,
-Marksmanship 10, Focus 10,
-Charm 10.
-Halberd; guard's helmet and
-guard's armor (medium armor).
-Starting Power: Heal.
-Scrip: Medium.
+Every attribute at the
+baseline: nothing strong,
+nothing weak.
+Starts with a halberd, a
+guard's helmet, and guard's
+armor (medium armor), and
+already knows the Heal Power.
+Starts with a moderate amount
+of scrip.
 
 ## New items the roster needs
 

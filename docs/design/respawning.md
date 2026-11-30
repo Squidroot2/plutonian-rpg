@@ -8,8 +8,9 @@ and implemented in issue #84.
 ## The rule
 
 Disposable enemies respawn.
-An area's disposable enemies are fully reset once six days have passed
+An area's disposable enemies are fully reset once enough days have passed
 with no disposable kill in that area.
+The period is a named constant (see Implementation notes).
 The day counter advances by one when the player sleeps at the tent bed.
 Respawning replaces bodies; it never erases records.
 
@@ -54,8 +55,8 @@ Respawn state is tracked per area,
 using the existing area identity:
 the surface (which includes the caverns) and the Old Relay.
 Each area records the day of its most recent disposable kill.
-An area is due when the current day minus that day reaches six
-(`RESPAWN_DAYS = 6`).
+An area is due when the current day minus that day reaches the
+renewal threshold (`RESPAWN_DAYS`, a named constant).
 
 Renewal is evaluated at exactly two points:
 when the world is built from a snapshot
@@ -89,8 +90,8 @@ meat and mycelium are consumables.
 Kill XP falls off as the player outlevels the enemy,
 so the easiest loop stops paying.
 Enemy definitions carry a `level`,
-using the shared `Level` type:
-ice worm 1, relay roach 1, hushcap 2, outpost guard 3.
+using the shared `Level` type;
+the values live in the enemy definitions.
 The guard's level is never consulted
 (consequential actors are exempt from falloff),
 but the field is total,
@@ -101,16 +102,18 @@ while progression, earning XP, and advancing stay player-specific.
 With `d = player level - enemy level`:
 
 - `d <= 0`: full XP.
-- Otherwise the award scales by `1 - d / FALLOFF_LEVELS`,
-  with `FALLOFF_LEVELS = 4`:
-  75% at `d = 1`, 50% at `d = 2`, 25% at `d = 3`, and zero from `d = 4`.
+- Otherwise the award scales down linearly
+  with the difference, reaching zero a few
+  levels above the enemy's level.
+  The slope is a named constant
+  (`FALLOFF_LEVELS`) in the experience code.
 - The award is computed in integer arithmetic and floors.
 
-For example, an ice worm's 35 XP pays 35 at player level 1,
-17 at level 3, and nothing from level 5.
-Level 2 costs 70 XP and each further level costs 50 more,
-so a worm camp is a reasonable start
-and a dead end a few levels later.
+So an area pays in full inside its level band,
+decays as the player outlevels it,
+and stops paying entirely a few levels above it.
+Level costs belong to the progression economy
+(see `experience.md`).
 
 Quest XP is never reduced.
 Consequential actors are not subject to falloff either:
@@ -133,7 +136,7 @@ The falloff caps what any area can pay:
 an area only pays in full inside its level band
 and stops paying four levels above it,
 so sleeping to re-clear an area yields a bounded, decaying return.
-And renewal requires six days with no kill in the area,
+And renewal requires a period of days with no kill in the area,
 so a clear is never immediately repeatable.
 Progress, through quest XP and higher-band areas, always pays better.
 
@@ -143,11 +146,11 @@ The new state is the day counter
 and one last-kill day per area.
 Both are world-level state stored with the snapshot's world state,
 not new per-encounter fields.
-Adding them is a save format change,
-so the save version bumps from v13 to v14
-with the usual golden-fixture and schema updates.
-Issue #62 established the world-state struct in v13;
-the respawn state belongs in that struct.
+Adding them was a save format change,
+taken with the usual version bump and
+golden-fixture and schema updates (see `saves.md`).
+The respawn state belongs in the snapshot's
+world-state struct.
 
 Death rollback stays consistent by construction:
 the day counter and the encounter states live in the same snapshot,
@@ -164,11 +167,11 @@ which the next bed save persists;
 if the player dies first, rollback discards it consistently.
 
 Tests should cover the day advancing on sleep,
-the due boundary at five versus six days,
+the due boundary just below and at the renewal threshold,
 the full reset of dead and wounded enemies,
 records surviving renewal
 (cavern defeats, journal state, guard hostility),
-the falloff table including the zero floor,
+the falloff curve including the zero floor,
 and rollback consistency.
 Tuning lives in named constants (`RESPAWN_DAYS`, `FALLOFF_LEVELS`)
 and in the enemy definitions' `level` fields,
