@@ -70,7 +70,6 @@ const RELAY_PROGRESS: CharacterProgress = CharacterProgress {
     level: Level::new(3).expect("valid authored progress level"),
     unspent: 6,
 };
-const SHIPPED_GUARD_HEALTH: u16 = 140;
 // Both kills occur one level above their authored enemy level.
 const RELAY_ROACH_XP: u64 = 25 * 3 / 4;
 const LOOTED_RELAY_XP: Experience = Experience(RELAY_ROACH_XP + super::SHIPPED_HUSHCAP_XP * 3 / 4);
@@ -99,6 +98,7 @@ pub(super) struct GuardSmoke<'w, 's> {
             &'static GuardPost,
             &'static Transform,
             &'static Health,
+            &'static AttributeRanks,
         ),
         Without<Player>,
     >,
@@ -112,10 +112,12 @@ pub(super) struct GuardSmoke<'w, 's> {
 impl GuardSmoke<'_, '_> {
     fn check_posts(&self, spatial: &SpatialQuery) {
         const MIN_KEEPER_DISTANCE_M: f32 = 7.0;
+        const SHIPPED_GUARD_VITALITY: u8 = 15;
         assert_eq!(self.guards.iter().count(), 2);
         assert!(!self.security.hostile);
-        for (entity, post, at, health) in &self.guards {
-            assert_eq!(health.current(), f64::from(SHIPPED_GUARD_HEALTH));
+        for (entity, post, at, health, ranks) in &self.guards {
+            assert_eq!(ranks.rank(AttributeId::Vitality), SHIPPED_GUARD_VITALITY);
+            assert_full_rank_health(health, ranks);
             assert!(at.translation.xz().distance(post.home().xz()) < 0.05);
             assert!(
                 at.translation
@@ -145,6 +147,14 @@ impl GuardSmoke<'_, '_> {
             assert!(items.iter().any(|id| id.as_str() == "guard_polearm"));
         }
     }
+}
+
+fn assert_full_rank_health(health: &Health, ranks: &AttributeRanks) {
+    assert_eq!(health.maximum(), ranks.effects().health);
+    assert!(
+        health.is_full(),
+        "expected full health at the actor's Vitality rank"
+    );
 }
 
 fn relay_encounter<'a, 's, D: ReadOnlyQueryData, F: QueryFilter>(
@@ -2134,10 +2144,7 @@ fn check_bed_rollback(frame: WorldFrame) {
                 xp_notice.text.is_none(),
                 "restored completions must not award XP again"
             );
-            assert_eq!(
-                (player_health.current(), player_health.maximum()),
-                (108.0, 108.0)
-            );
+            assert_full_rank_health(player_health, ranks);
             assert_eq!(inventory.count(ItemKind::RoachMeat), 1);
             assert_eq!(inventory.count(ItemKind::Mycelium), 1);
             assert_saved_rack(&rack);
@@ -2208,7 +2215,7 @@ fn check_guard_retaliation(frame: WorldFrame) {
             }
             if landed > 0 && hits == 0 {
                 assert!(
-                    guard_smoke.guards.iter().all(|(_, post, at, _)| {
+                    guard_smoke.guards.iter().all(|(_, post, at, ..)| {
                         at.translation.xz().distance(post.home().xz()) > 1.0
                     }),
                     "both guards must respond from their posts"

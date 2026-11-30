@@ -51,7 +51,7 @@ Two Plutonian guards stand watch at separate posts in Nivalis.
 
 Guards use the same equipment slots, swing timing, contact casts, and Strength scaling as the player.
   Their AI alternates usable hands when dual wielding.
-  The shipped guard loadout uses Vitality 15 for 140 HP and reinforced gear for 8 defense.
+  The shipped guard loadout uses Vitality 15 for 120 HP and reinforced gear for 8 defense.
   Strength 98 scales the Guard Polearm’s 30 base damage to 58.
   Each guard awards 100 XP and leaves the equipped main-hand weapon.
   Guard-inflicted player death uses the normal checkpoint reload.
