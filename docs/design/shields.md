@@ -123,22 +123,24 @@ only blocked hits cost.
   behind the shield absorbs,
   and costing the post-defense remainder would
   let defense discount the same hit twice.
-  `cost = incoming damage × 0.5`,
-  before the Strength reduction below.
+  The cost is a fixed fraction of the
+  incoming damage — the fraction is a
+  named constant with the blocking
+  implementation — before the Strength
+  reduction below.
 - Strength reduces the cost,
   through a multiplier on the same curve the
-  damage multipliers use, inverted:
-  `100 / (95 + rank)`.
-  Rank 5 pays full price;
-  rank 100 pays about half.
+  damage multipliers use, inverted.
+  The baseline rank pays full price;
+  the highest ranks pay about half.
   Strength is the hold-the-line stat,
   and Endurance still matters alongside it —
   it sets the size of the pool being spent.
   This is deliberately not the Agility
   movement-cost curve that discounts jump and
   dodge costs: that curve reaches zero at
-  rank 100, and blocking must never become
-  free — a zero-cost block would remove the
+  the maximum rank, and blocking must
+  never become free — a zero-cost block would remove the
   guard break entirely.
   The Strength multiplier bottoms out near
   half price instead.
@@ -152,7 +154,8 @@ only blocked hits cost.
   the stamina empties,
   the block is forced down,
   and the player is staggered for a short
-  duration (a named constant, ~0.8 s)
+  duration (a named constant with the
+  blocking implementation)
   during which they cannot block, attack,
   or dodge.
   The breaking hit resolves against the
@@ -175,17 +178,15 @@ While the shield is up:
   Movement in any direction is capped at a
   dedicated blocking speed —
   its own named constant,
-  slower than walking
-  (a starting point of 55–60% of walk speed,
-  tuned by feel),
+  well slower than walking
+  (tuned by feel),
   separate from the aiming speed constant
   because the stances tune independently.
   Retreating while facing the enemy is the
   core use, so direction is free;
   only pace is capped.
 - Raising and lowering the shield are timed
-  transitions (starting points ~0.25 s up,
-  ~0.2 s down, tuned by feel),
+  transitions (brief, tuned by feel),
   scaled by the Agility weapon-speed
   multiplier from issue #49 —
   raising a shield is weapon handling.
@@ -223,17 +224,17 @@ gear in the off hand is a shield,
 mutually exclusive with an off-hand weapon
 because it is the same slot.
 
-Starting values, all balance-tunable:
+Its exact values live in the item catalog.
+Its shape:
 
-- Defense 8 while blocking —
-  double the best shipped armor,
-  against armor's 2–4.
-- Minimum Strength 3,
-  the shortsword's gate:
+- Defense while blocking well above the
+  best worn armor — blocking is the
+  strongest defense in the game while
+  it is up.
+- A low minimum Strength:
   a starting item, not an aspirational one.
-- Weight ~4 kg,
-  so carrying it is a real choice against
-  the carry limits.
+- Heavy enough that carrying it is a real
+  choice against the carry limits.
 
 It is found in the Barracks,
 with the guards' gear —

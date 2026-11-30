@@ -90,7 +90,7 @@ The NPC catalog supplies each guard’s health, combat stats, defense, and weapo
 ## Edit Plutonian NPCs
 
 Use the existing NPC’s ID to set their ranks, worn items, and starting bag.
-Omitted ranks default to 5.
+Omitted ranks default to the baseline (see `attributes.md`).
 The equipment list uses `Body`, `Helmet`, `MainHand`, and `OffHand`.
 Every item must meet the same slot, Strength, and handedness rules as the player.
 Guards require a main-hand weapon and drop it when defeated.

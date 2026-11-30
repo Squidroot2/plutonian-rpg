@@ -144,11 +144,14 @@ The first implementation converts
 every enemy to the table shape
 at exactly today's values,
 so behaviour does not change:
-
-- Ice worm: worm meat, 1–1, chance 1.
-- Relay roach: roach meat, 1–1, chance 1.
-- Hushcap: mycelium, 1–1, chance 1.
-- Outpost guard: no entries.
+each enemy's current guaranteed
+drop becomes a chance-1 entry
+with its current quantity, and
+the outpost guard keeps no
+entries.
+The values live in the enemy
+definitions in
+`data/enemies/catalog.enemy.ron`.
 
 Deliberately **not** in the first pass:
 hushcap methane pouches.

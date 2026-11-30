@@ -92,12 +92,13 @@ first objective.
 
 ## Completion rewards
 
-Set `completion_xp` to a positive whole number in every quest definition.
-The Last Light and Relight the Beacon each award 70 XP.
-  Both routes restore
-the beacon and earn level 2 from quest XP alone.
-  Old Relay awards 120 XP for
-finding the survey log, which brings either route to level 3.
+Set `completion_xp` to a positive whole number in every quest definition;
+the values live in the quest catalog.
+The two beacon routes pay the same:
+  both restore the beacon,
+  and neither is the XP route.
+  Old Relay pays more for finding the survey log,
+  so questing alone carries a character through the first few levels.
   The archive Hushcap makes reaching the log dangerous,
   but defeating it is optional and grants a separate combat reward.
 
@@ -120,7 +121,7 @@ Restoring the beacon and leaving through the Relay hatch after reading the surve
   Nemi gives the briefing, and a warning in the log supplies it on the solo route.
   The journal credits combat defeat messages for distinct cavern Hushcaps after the quest activates.
   Defeats credited during the report step stay recorded while the report remains current.
-  The fifth credited defeat opens the southwest gate for the caravan, and completion awards 150 XP.
+  The fifth credited defeat opens the southwest gate for the caravan, and completion awards the quest's catalog XP.
   The quest asks only for the defeats; it does not mention Mycelium.
   The Mycelium ask is Tovan's own follow-on quest once the caravan arrives — see [Shops, Scrip, and Charm](shops.md).
   Tovan is a depended-on NPC for that follow-on quest: if he dies it cannot be completed, and there is no alternative examiner.

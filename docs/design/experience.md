@@ -8,46 +8,39 @@ actual damage and another source can finish the kill.
   Completing a quest awards the XP defined
 in the [quest catalog](quests.md).
 
-| Source | XP |
-| --- | ---: |
-| Ice worm | 35 |
-| Relay roach | 25 |
-| Hushcap | 45 |
-| Keeper Nemi | 35 |
-| The Last Light | 70 |
-| Relight the Beacon | 70 |
-| Old Relay | 120 |
-| Contain the Hushcaps | 150 |
+Kill XP is defined per enemy in
+  the enemy definitions,
+  and quest XP per quest in the
+  [quest catalog](quests.md);
+  neither lives in this document.
+  Kill XP also falls off as the player
+  outlevels an enemy — see
+  [Enemy Respawning](respawning.md).
 
 ## Level pacing
 
-The next level costs `70 + 50 × (current level − 1)` XP.
-  Two worms on the
-early route are enough to unlock the first attribute upgrades.
-  The trail and Old Relay encounters total 210 XP,
-  reaching level 3 with 20 XP toward level 4.
-  The optional Hushcap Caverns encounters add 480 XP,
-  and the ten ice worms in the northwestern worm nest add 350 XP,
-  bringing the total from hostile encounters to 1,040 XP.
-
-The two beacon routes pay the same XP.
-  Completing one route and Old Relay
-earns 190 XP, enough to reach level 3 through questing alone.
-
-| Level reached | XP from previous level | Total XP |
-| --- | ---: | ---: |
-| 2 | 70 | 70 |
-| 3 | 120 | 190 |
-| 4 | 170 | 360 |
-| 5 | 220 | 580 |
+The cost of the next level grows
+  linearly with level.
+  The curve and its constants live in
+  `src/player/progression.rs`.
+  The pacing goals: the trail and Old
+  Relay encounters carry a new character
+  through the first few levels,
+  the two beacon routes pay the same
+  so neither is the XP route,
+  questing alone can reach the early
+  levels too,
+  and the optional caverns and the worm
+  nest are a supplement,
+  not a requirement.
 
 Carry surplus XP into the next level.
   A large award can cross multiple
-thresholds and grants three [attribute points](attributes.md) for each
+thresholds and grants [attribute points](attributes.md) for each
 level reached.
   The Character tab shows the current level, XP toward the
 next level, its threshold, and the unspent point balance.
-  A three-second
+  A brief
 gameplay notice shows the combined XP from kills and completed quests in
 the same update.
   When the award levels the player, the same notice shows
@@ -83,12 +76,8 @@ the resulting level and points gained.
   quest actions.
   Saved quest outcomes do not queue rewards on load.
 - The cot snapshots XP after combat and level changes resolve.
-  Save schema v4 and later store XP toward the next level and contribution credit for living actors,
+  The snapshot stores XP toward the next level and contribution credit for living actors,
   keyed by encounter ID and Nemi's saved identity.
-  Earlier saves start with
-  zero XP toward their restored level and no contributions.
-  V3 saves keep
-  their levels, attribute ranks, and unspent points.
 - Combat death restores XP and contribution credit along with the rest of
   the cot checkpoint.
   A player defeated before their first save starts from

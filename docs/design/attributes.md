@@ -9,15 +9,20 @@ Player progression continues to award attribute points to the player.
 
 Each attribute has ranks **1–100**.
   New player characters baseline at rank **10** in every attribute —
-the neutral rank the derivations anchor to (100% multipliers,
-100-point pools).
+the neutral rank the derivations anchor to:
+  multipliers sit at their
+unmodified value there.
   A character's [background](backgrounds.md) sets their actual
 starting ranks within the same bounds, usually away from the
 baseline in both directions.
 
 The player starts at character level 1 with zero unspent points.
   Each level
-gained grants **3 attribute points** to a shared pool.
+gained grants attribute points to a shared pool.
+  How many points a
+level grants is progression tuning;
+it lives in the progression code
+(`src/player/progression.rs`).
   One point raises one
 attribute by one rank.
   Players can bank points or spend them in the **Character**
@@ -30,23 +35,34 @@ pacing.
 
 ## Scaling
 
-In each formula, `rank` is the rank of the attribute on that row.
+Each derived effect scales with its attribute's rank.
+  The formulas and constants live in `src/attributes.rs`
+(`AttributeEffects`);
+  what follows is the shape each scaling takes
+and the goal it serves.
 
-| Attribute effect | Formula | Rank 1 | Rank 10 | Rank 100 |
-| --- | --- | ---: | ---: | ---: |
-| **Vitality** · Maximum health | `60 + 4 × rank` | 64 | 100 | 460 |
-| **Vitality** · Health recovery per second | `10% × maximum health` | 6.4 | 10 | 46 |
-| **Endurance** · Maximum stamina | `60 + 4 × rank` | 64 | 100 | 460 |
-| **Endurance** · Full stamina recovery per second | `25% × maximum stamina` | 16 | 25 | 115 |
-| **Endurance** · Carrying capacity | `50 + rank` kg | 51 kg | 60 kg | 150 kg |
-| **Strength** · Melee weapon damage | `(90 + rank)% × base damage` | 91% | 100% | 190% |
-| **Marksmanship** · Ranged weapon damage | `(90 + rank)% × base damage` | 91% | 100% | 190% |
-| **Focus** · Maximum Uumma | `60 + 4 × rank` | 64 | 100 | 460 |
-| **Focus** · Uumma recovery per second | `5% × maximum Uumma` | 3.2 | 5 | 23 |
-| **Focus** · Power strength | `(90 + rank)% × base strength` | 91% | 100% | 190% |
-| **Charm** · Price multiplier | `(90 + rank)%` | 91% | 100% | 190% |
+- **Vitality** · Maximum health grows linearly with rank,
+  so higher ranks have lower proportional change.
+  Health recovery is a fixed percentage of maximum health per second.
+- **Endurance** · Maximum stamina grows on the same linear curve.
+  Stamina recovery is a percentage of the maximum,
+  and carrying capacity grows slowly and linearly.
+- **Strength** · Melee damage is a percentage multiplier
+  on the weapon's base damage.
+  The scaling is mild,
+  since damage grows primarily by unlocking
+  higher-level equipment and Powers.
+- **Marksmanship** · Ranged damage uses the same multiplier shape.
+- **Focus** · Maximum Uumma grows on the pool curve,
+  its recovery is the slowest percentage of the three pools,
+  and Power strength uses the damage multiplier shape.
+- **Charm** · The price multiplier uses the same percentage shape.
 
-**Vitality** sets the passive healing rate after the existing five-second wait
+At the baseline rank every multiplier is at its unmodified value;
+  below it, effects are weaker than base,
+  and above it, stronger.
+
+**Vitality** sets the passive healing rate after the existing post-hit wait
 following damage.
   The shared pool recovers fractional healing straight into the HP balance.
 Taking damage restarts the wait and clears the accumulated healing.
@@ -55,13 +71,14 @@ applies to living characters up to their maximum health.
 
 **Endurance** grants full stamina recovery while eligible and stationary and
 half that rate while walking.
-  Sprinting costs 14 stamina per second.
+  Sprinting drains stamina
+continuously while it lasts.
   Carried
 weight includes equipped gear.
   The player can run, sprint, jump, and dodge at
 or below carrying capacity.
   Above capacity, the player can only walk, up
-through `floor(1.2 × capacity)` kg.
+through a second, higher threshold defined with the carry limits.
   Exceeding that second threshold prevents
 movement.
   Movement, attack input, and the inventory display use the same
@@ -93,48 +110,39 @@ the new maximum immediately, and regular recovery fills the additional capacity.
 
 ### Agility
 
-Weapon action playback runs at `1 + (rank - 10) × 0.01` times its base speed.
-Thus rank 10 runs at the base speed,
-and rank 100 attacks at 1.90 times that speed.
+Weapon action playback speeds up linearly with Agility rank:
+  at the baseline it runs at the base speed,
+  each rank above baseline adds the same small increment,
+  and the maximum rank acts at not quite twice the base speed.
 Impact and recovery occur at their normal animation frames,
 so their real-time durations both shrink by the same multiplier.
 This derivation applies to any actor with attribute ranks;
 actors without them use normal speed.
-Ranged weapons will share the same multiplier.
+Ranged weapons share the same multiplier.
   Casting a Power divides its cast time by the same multiplier (see `powers.md`); Uumma recovery is unaffected.
 
-Use `base cost × ln(105 / (rank + 5)) / ln(7)`, with base costs of **20
-stamina for a jump** and **25 for a dodge**.
-  The curve gives larger stamina
-savings per rank early on and smaller savings near the cap.
-  The final rank
-removes the entire remaining cost, about 0.10 stamina for a jump and 0.12 for a
-dodge.
-
-| Agility rank | Jump cost | Dodge cost |
-| --- | ---: | ---: |
-| 1 | 29.42 | 36.77 |
-| 10 | 20.00 | 25.00 |
-| 25 | 12.88 | 16.09 |
-| 50 | 6.65 | 8.31 |
-| 99 | 0.10 | 0.12 |
-| **100** | **0.00** | **0.00** |
+Jump and dodge stamina costs fall on a logarithmic curve:
+  larger savings per rank early on,
+  smaller savings near the cap,
+  and exactly zero only at the maximum rank.
+  The curve's constants live with the other derivations
+in `src/attributes.rs`.
 
 Keep full precision for affordability and spending, and display costs to two
 decimal places.
   Use the same derived dodge cost for attack priority and the
 actual charge.
   Charge once per successful action.
-  **Only rank 100** allows a
+  **Only the maximum rank** allows a
 jump or dodge at zero stamina, subject to the usual action requirements.
 
 ## Strength requirements
 
 Each melee weapon or armor piece has a minimum Strength rank.
-  The initial
-requirements are **7** for the Reinforced Helmet, **8** for the Trident, and
-**10** for Reinforced Armor.
-  The remaining shipped gear requires rank 1.
+  Each requirement is part of the item's gear definition
+in the item catalog.
+  Most shipped gear is effectively ungated;
+  the reinforced pieces and the trident carry the meaningful gates.
 
 Show the requirement on gear details and disable ineligible choices in the
 Equipment slot picker.
@@ -165,8 +173,6 @@ they have yet to qualify for.
   in bitcode bed saves.
   Missing ranks use their configured
   defaults.
-  Migrate v1 and v2 saves to level 1, ranks of 5, and zero unspent
-  points.
   Return newly ineligible equipped items to the backpack through
   checked transfers.
   If a transfer fails, report the load error and preserve
@@ -280,18 +286,18 @@ equipment sockets when its instance becomes ready.
 
 Capture the player's progression components with the rest of the bed
 snapshot after combat resolution.
-  Decode and migrate legacy snapshots before
-the loading path installs their inventory and equipment resources.
+  Decode the snapshot before
+the loading path installs its inventory and equipment resources.
   Apply
-legacy gear transfers to the decoded snapshot as a unit so that the session
+gear transfers to the decoded snapshot as a unit so that the session
 starts with a consistent bag and equipped set.
 
 ## Acceptance checks
 
-- Verify rank 1, 5, and 100 values, recovery timing, live HUD maxima, and
+- Verify values at the minimum, baseline, and maximum ranks, recovery timing, live HUD maxima, and
   encumbrance boundaries at multiple Endurance ranks.
-- Verify both Agility costs decrease through rank 100, stay positive at ranks
-  1–99, and allow actions at zero stamina only at rank 100.
+- Verify both Agility costs decrease toward the maximum rank, stay positive below
+  it, and allow actions at zero stamina only at the maximum rank.
 - Verify damage scaling per hand before armor, equipment gating through both
   equip paths, and inventory preservation when an equip attempt fails.
 - Verify level awards, spending, banking, save round-trips, gear

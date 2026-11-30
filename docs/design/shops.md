@@ -21,10 +21,11 @@ shop is the tutorial's third act.
 
 Charm joins the six existing
 attributes on the shared pool of
-attribute points (three per level,
-spent in the Character tab).
+attribute points (see
+`attributes.md`).
 Its derived multiplier follows
-the house grammar, `(90 + rank)%`.
+the same percentage curve as
+the damage multipliers.
 
 Charm has no combat effect.
 That is deliberate: in a zero-sum
@@ -52,38 +53,37 @@ not the lines.
 
 Every tradable item has a base
 value in the item catalog.
-Prices derive from the base value
-and the player's Charm multiplier
-`m = (90 + rank)%`:
+Buy prices sit above the base
+value; sell prices return a
+fraction of it.
+Charm moves both in the
+player's favour — the
+multiplier divides the buy
+price and multiplies the sell
+price — so a high-Charm
+character buys cheaper and
+sells dearer, and the effect
+is deliberately strong.
+At the baseline rank the terms
+are exactly the merchant's
+standard terms: untrained
+terms are neutral terms.
 
-- Buy price: `base × 1.5 / m`
-- Sell price: `base × 0.35 × m`
-
-Prices are whole scrip, rounded
-to the nearest, with a minimum
-of 1.
-After rounding, a merchant's sell
-price for an item always exceeds
-what he pays for the same item
-by at least 1, so a buy/sell loop
+Prices are whole scrip, with
+a minimum of 1.
+A merchant's sell price for an
+item always exceeds what he
+pays for the same item by at
+least 1, so a buy/sell loop
 can never profit.
 
-Rank 10 is exactly neutral
-(`m = 1.00`): untrained terms are
-the merchant's standard terms.
-Per 100 base value:
-
-| Charm rank | Buy | Sell |
-| --- | ---: | ---: |
-| 10 | 150 | 35 |
-| 25 | 130 | 40 |
-| 50 | 107 | 49 |
-| 75 | 91 | 58 |
-| 100 | 79 | 67 |
-
-The markup (1.5) and the sell
-fraction (0.35) are starting
-values, expected to be tuned.
+The markup and the sell
+fraction are starting values,
+expected to be tuned; they
+live with the trading
+implementation, and the base
+values live in the item
+catalog.
 
 ## Scrip
 
@@ -127,11 +127,13 @@ are tuning.
 ## Restock
 
 Stock and purse refresh together
-on a per-merchant six-day timer,
+on a per-merchant timer,
 advanced by sleep — the same
-shape as area respawn, which
-renews a creature population
-after six quiet days.
+shape and rhythm as area
+respawn (see `respawning.md`),
+which renews a creature
+population after a period of
+quiet days.
 One rhythm governs every
 renewable thing in the world:
 populations, loot income, and
