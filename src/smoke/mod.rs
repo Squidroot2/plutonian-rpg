@@ -620,8 +620,8 @@ fn check_pause_and_movement(
                     "D must strafe right: {travel:?}"
                 );
                 assert!(
-                    controller.pace == Pace::Walk,
-                    "shift must keep pure strafing at walking speed"
+                    controller.pace == Pace::Sprint,
+                    "Shift+D must sprint right when unarmed"
                 );
                 assert!(
                     (transform.rotation * Vec3::Z).abs_diff_eq(Vec3::X, 0.001),
@@ -647,8 +647,8 @@ fn check_pause_and_movement(
                     "S must backpedal: {travel:?}"
                 );
                 assert!(
-                    controller.pace == Pace::Walk,
-                    "shift must keep backpedaling at walking speed"
+                    controller.pace == Pace::Sprint,
+                    "Shift+S must sprint toward the camera when unarmed"
                 );
                 assert!(
                     (transform.rotation * Vec3::Z).abs_diff_eq(Vec3::Z, 0.001),
@@ -656,7 +656,7 @@ fn check_pause_and_movement(
                 );
                 capture(&mut commands, "backpedal");
                 info!(
-                    "MOVEMENT SMOKE PASS: moved right and backward at walking speed while facing the direction of travel"
+                    "MOVEMENT SMOKE PASS: sprinted right and toward the camera while facing the direction of travel"
                 );
                 keys.press(KeyCode::Tab);
                 keys.press(KeyCode::KeyE);
