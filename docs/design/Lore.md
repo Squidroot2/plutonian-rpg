@@ -41,9 +41,23 @@ Caravan wagons use alloy frames, ceramic shields, and woven basalt fibre canopie
 These materials connect everyday survival to the older structures without
 settling the wider history of either.
 
+## Beyond Nivalis
+
+Nivalis is not the whole of
+settled Pluto.
+There is a city, **Gelida**,
+with guards to keep its streets —
+the wider world the backgrounds
+come from.
+Within living memory there was
+also a war, fought on frontlines
+by soldiers in units, and many
+of them did not come home.
+
 ## Still unknown
 
 The wider history of Pluto and its people,
 the full story of the Relay,
-and the source of the ice's strange sounds remain open.
+the source of the ice's strange sounds,
+and the war and the city of Gelida remain open.
 See [Story](Story.md) for the events the player can currently follow.
