@@ -21,6 +21,10 @@ Player weapon damage is scaled by the Strength derived multiplier before a `Hit`
 
 Field spear and trident ship with a 2.5 m reach and the two-handed spear animation profile.
 The shortsword ships with a 1.4 m reach and the independent sword animations.
+Staves ship with a 2.0 m reach and their own two-handed staff animation profile — a swung sweep, both hands on the shaft.
+Staves are ordinary melee weapons: Strength sets their damage, and they have no interaction with Powers or casting.
+The first staff is the Hushcap Staff, cut from a cavern stalk: damage 10, minimum Strength 1.
+Further staves are item catalog entries on the same profile.
 The item catalog supplies damage, reach, and contact radius per item.
 An active swing holds the equipped item ID and attack stats for that hand.
 See [Gameplay Data](gameplay-data.md) for authoring details.
