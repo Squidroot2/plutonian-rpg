@@ -36,6 +36,7 @@ impl Player {
         aiming: bool,
         blocking: bool,
         casting: bool,
+        drawn_and_armed: bool,
         yaw: f32,
         delta: f32,
     ) -> (Vec3, f32) {
@@ -51,19 +52,18 @@ impl Player {
             Vec2::ZERO
         };
         let slowed = aiming || blocking || casting;
+        let can_sprint_direction = if drawn_and_armed {
+            direction.y > 0.0 && direction.x == 0.0
+        } else {
+            direction != Vec2::ZERO
+        };
         self.movement_direction = direction;
         self.pace = if agile && self.run_enabled && direction != Vec2::ZERO && !slowed {
             Pace::Run
         } else {
             Pace::Walk
         };
-        if agile
-            && input.sprint
-            && !slowed
-            && direction.y > 0.0
-            && direction.x == 0.0
-            && !self.sprint_exhausted
-        {
+        if agile && input.sprint && !slowed && can_sprint_direction && !self.sprint_exhausted {
             if !stamina.is_empty() {
                 self.pace = Pace::Sprint;
                 stamina.drain_sprint(delta);
@@ -363,6 +363,13 @@ fn camera_heading(direction: Vec2, yaw: f32) -> Vec3 {
     forward * direction.y + right * direction.x
 }
 
+fn is_drawn_and_armed(stance: WeaponStance, equipment: &Equipment) -> bool {
+    stance == WeaponStance::Drawn
+        && EquipmentSlot::HANDS
+            .into_iter()
+            .any(|hand| equipment.get(hand).is_some())
+}
+
 pub(crate) fn face_camera(
     orbit: Res<Orbit>,
     items: Option<Res<Items>>,
@@ -375,20 +382,14 @@ pub(crate) fn face_camera(
     // no combat facing to preserve.
     let drawn_facing = Quat::from_rotation_y(orbit.yaw + std::f32::consts::PI);
     for (mut transform, stance, player, equipment) in &mut players {
-        let armed = items.as_ref().is_some_and(|_| {
-            EquipmentSlot::HANDS
-                .into_iter()
-                .any(|hand| equipment.get(hand).is_some())
-        });
-        let facing = match stance {
-            WeaponStance::Drawn if armed => Some(drawn_facing),
-            WeaponStance::Drawn | WeaponStance::Holstered => {
-                let heading = camera_heading(player.movement_direction, orbit.yaw);
-                if heading.length_squared() > 0.0 {
-                    Some(Quat::from_rotation_y(heading.x.atan2(heading.z)))
-                } else {
-                    None
-                }
+        let facing = if items.is_some() && is_drawn_and_armed(*stance, equipment) {
+            Some(drawn_facing)
+        } else {
+            let heading = camera_heading(player.movement_direction, orbit.yaw);
+            if heading.length_squared() > 0.0 {
+                Some(Quat::from_rotation_y(heading.x.atan2(heading.z)))
+            } else {
+                None
             }
         };
         if let Some(facing) = facing
@@ -396,6 +397,35 @@ pub(crate) fn face_camera(
         {
             transform.rotation = facing;
         }
+    }
+}
+
+fn try_dodge_or_jump(
+    player: &mut Player,
+    dodge: &mut Dodge,
+    stamina: &mut Stamina,
+    costs: &MovementCosts,
+    dodge_request: Option<Vec2>,
+    jump_requested: bool,
+    aiming: bool,
+    blocking: bool,
+    staggered: bool,
+    yaw: f32,
+) {
+    // Dodging is unavailable while aiming, blocking, or staggered, and
+    // jumping is unavailable while blocking.
+    if let Some(direction) = dodge_request.filter(|_| {
+        !aiming && !blocking && !staggered && dodge.ready() && stamina.try_spend(costs.dodge)
+    }) {
+        let heading = if direction == Vec2::ZERO {
+            camera_heading(Vec2::NEG_Y, yaw)
+        } else {
+            camera_heading(direction, yaw)
+        };
+        dodge.start(heading);
+        player.launch(DODGE_LAUNCH_SPEED);
+    } else if !blocking && jump_requested && stamina.try_spend(costs.jump) {
+        player.launch(JUMP_SPEED);
     }
 }
 
@@ -418,6 +448,7 @@ pub(crate) fn movement(
         &mut Dodge,
         &mut Stamina,
         &WeaponAttack,
+        &WeaponStance,
         &MovementCosts,
         &CarryLimits,
         Has<crate::ranged::Aiming>,
@@ -437,6 +468,7 @@ pub(crate) fn movement(
         mut dodge,
         mut stamina,
         attack,
+        stance,
         costs,
         limits,
         aiming,
@@ -476,26 +508,20 @@ pub(crate) fn movement(
             player.velocity.y = -GROUND_STICK_SPEED;
         }
         if can_move && agile && player.grounded {
-            // Dodging is unavailable while aiming, blocking, or staggered, and
-            // jumping is unavailable while blocking.
-            if let Some(direction) = dodge_request.filter(|_| {
-                !aiming
-                    && !blocking
-                    && !staggered
-                    && dodge.ready()
-                    && stamina.try_spend(costs.dodge)
-            }) {
-                let heading = if direction == Vec2::ZERO {
-                    camera_heading(Vec2::NEG_Y, orbit.yaw)
-                } else {
-                    camera_heading(direction, orbit.yaw)
-                };
-                dodge.start(heading);
-                player.launch(DODGE_LAUNCH_SPEED);
-            } else if !blocking && jump_requested && stamina.try_spend(costs.jump) {
-                player.launch(JUMP_SPEED);
-            }
+            try_dodge_or_jump(
+                &mut player,
+                &mut dodge,
+                &mut stamina,
+                costs,
+                dodge_request,
+                jump_requested,
+                aiming,
+                blocking,
+                staggered,
+                orbit.yaw,
+            );
         }
+        let drawn_and_armed = is_drawn_and_armed(*stance, &equipment);
         let (horizontal, gravity) = player.travel_velocity(
             &dodge,
             &mut stamina,
@@ -505,6 +531,7 @@ pub(crate) fn movement(
             aiming,
             blocking,
             casting,
+            drawn_and_armed,
             orbit.yaw,
             delta,
         );
@@ -551,7 +578,47 @@ pub(crate) fn movement(
 
 #[cfg(test)]
 mod tests {
-    use super::keyboard_axis;
+    use super::{Dodge, MovementInput, Pace, Stamina, is_drawn_and_armed, keyboard_axis};
+    use crate::{
+        content::{ItemKind, test_items},
+        equipment::Equipment,
+        inventory::Inventory,
+        player::Player,
+        weapon::WeaponStance,
+    };
+    use bevy::prelude::Vec2;
+
+    fn sprint_pace(
+        direction: Vec2,
+        drawn_and_armed: bool,
+        aiming: bool,
+        blocking: bool,
+        casting: bool,
+    ) -> (Pace, f64) {
+        let mut player = Player::default();
+        let dodge = Dodge::default();
+        let mut stamina = Stamina::default();
+        let start_stamina = stamina.current();
+        let input = MovementInput {
+            direction,
+            sprint: true,
+            ..Default::default()
+        };
+        player.travel_velocity(
+            &dodge,
+            &mut stamina,
+            &input,
+            true,
+            true,
+            aiming,
+            blocking,
+            casting,
+            drawn_and_armed,
+            0.0,
+            0.25,
+        );
+        (player.pace, start_stamina - stamina.current())
+    }
 
     #[test]
     fn keyboard_axis_preserves_opposite_and_single_key_semantics() {
@@ -559,5 +626,82 @@ mod tests {
         assert_eq!(keyboard_axis(true, false), -1.0);
         assert_eq!(keyboard_axis(false, true), 1.0);
         assert_eq!(keyboard_axis(true, true), 0.0);
+    }
+
+    #[test]
+    fn is_drawn_and_armed_requires_drawn_stance_and_hand_weapon() {
+        let items = test_items();
+        let unarmed = Equipment::default();
+        assert!(!is_drawn_and_armed(WeaponStance::Holstered, &unarmed));
+        assert!(!is_drawn_and_armed(WeaponStance::Drawn, &unarmed));
+
+        let mut armed = Equipment::default();
+        let mut bag = Inventory::default();
+        assert!(bag.add(ItemKind::FieldSpear, 1));
+        assert_eq!(
+            armed.equip(&mut bag, ItemKind::FieldSpear, 10, 5, items),
+            Ok(true)
+        );
+        assert!(!is_drawn_and_armed(WeaponStance::Holstered, &armed));
+        assert!(is_drawn_and_armed(WeaponStance::Drawn, &armed));
+    }
+
+    #[test]
+    fn sprint_engages_in_any_direction_when_not_drawn_and_armed() {
+        let directions = [
+            Vec2::Y,
+            Vec2::NEG_Y,
+            Vec2::X,
+            Vec2::NEG_X,
+            Vec2::new(1.0, 1.0).normalize(),
+            Vec2::new(-1.0, 1.0).normalize(),
+            Vec2::new(1.0, -1.0).normalize(),
+            Vec2::new(-1.0, -1.0).normalize(),
+        ];
+        for direction in directions {
+            let (pace, drained) = sprint_pace(direction, false, false, false, false);
+            assert_eq!(pace, Pace::Sprint, "expected sprint for {direction:?}");
+            assert!(drained > 0.0, "expected stamina drain for {direction:?}");
+        }
+
+        let (pace, drained) = sprint_pace(Vec2::ZERO, false, false, false, false);
+        assert_eq!(pace, Pace::Walk);
+        assert_eq!(drained, 0.0);
+    }
+
+    #[test]
+    fn sprint_requires_pure_forward_when_drawn_and_armed() {
+        let (pace, drained) = sprint_pace(Vec2::Y, true, false, false, false);
+        assert_eq!(pace, Pace::Sprint);
+        assert!(drained > 0.0);
+
+        let non_forward = [
+            Vec2::NEG_Y,
+            Vec2::X,
+            Vec2::NEG_X,
+            Vec2::new(1.0, 1.0).normalize(),
+            Vec2::new(-1.0, -1.0).normalize(),
+        ];
+        for direction in non_forward {
+            let (pace, drained) = sprint_pace(direction, true, false, false, false);
+            assert_eq!(pace, Pace::Walk, "expected walk for {direction:?}");
+            assert_eq!(drained, 0.0, "expected no stamina drain for {direction:?}");
+        }
+    }
+
+    #[test]
+    fn aiming_blocking_and_casting_prevent_sprinting_in_every_stance() {
+        for drawn_and_armed in [false, true] {
+            for (aiming, blocking, casting) in [
+                (true, false, false),
+                (false, true, false),
+                (false, false, true),
+            ] {
+                let (pace, drained) =
+                    sprint_pace(Vec2::Y, drawn_and_armed, aiming, blocking, casting);
+                assert_ne!(pace, Pace::Sprint);
+                assert_eq!(drained, 0.0);
+            }
+        }
     }
 }
