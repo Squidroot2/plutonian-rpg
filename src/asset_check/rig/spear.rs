@@ -4,7 +4,7 @@ use crate::{
     asset_check::{expectations::*, geometry::world_bounds},
     equipment::{EquipmentSlot, HOLSTER_ROOT_BONE, Handedness, SPINE_BONE, WeaponKind},
     loading::CHARACTER_MODEL,
-    player::{CLIPS, SPEAR_LOCOMOTION, SPEAR_THRUST_CLIP, WEAPON_ARM_BONES},
+    player::{CLIPS, WEAPON_ARM_BONES, profile_clips},
 };
 use bevy::math::Vec3;
 use std::collections::BTreeMap;
@@ -84,12 +84,19 @@ pub(super) fn check(
         hands,
         wraps: spear_wraps,
     };
-    for index in SPEAR_LOCOMOTION.chain(std::iter::once(SPEAR_THRUST_CLIP)) {
+    let spear_clips = profile_clips(WeaponKind::Spear);
+    let thrusts = spear_clips.attack_clips();
+    for index in spear_clips
+        .locomotion()
+        .into_iter()
+        .flatten()
+        .chain(thrusts.iter().copied())
+    {
         if let Some(animation) = character.animation(CLIPS[index]) {
             let poses = PoseTracks::new(animation, failures);
             rig.check_clip(
                 &poses,
-                index == SPEAR_THRUST_CLIP,
+                thrusts.contains(&index),
                 spear.map(|(path, _)| path),
                 failures,
             );

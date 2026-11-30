@@ -26,7 +26,7 @@ impl RangedCarry {
     }
 }
 
-type GaitNodes = [AnimationNodeIndex; SPEAR_LOCOMOTION_START];
+type GaitNodes = [AnimationNodeIndex; LOCOMOTION_LEN];
 
 pub(super) struct RangedAnimations {
     musket_gaits: GaitNodes,
