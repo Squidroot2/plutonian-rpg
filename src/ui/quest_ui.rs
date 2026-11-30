@@ -5,7 +5,7 @@ use crate::{
     player::PlayerRead,
     quest::{
         CAVERN_HUSHCAP_GOAL, CONTAIN_THE_HUSHCAPS, MYCELIUM_GOAL, QuestDefinition, QuestJournal,
-        QuestOutcome, QuestProgress, QuestStatus,
+        QuestOutcome, QuestProgress, QuestStatus, TOVANS_MYCELIUM,
     },
     ui::menu_ui::{BUTTON, MenuTab, PlayerMenu, SELECTED, button, scroll_pane},
     ui::text_style,
@@ -71,8 +71,11 @@ struct QuestSubtabButton(QuestSubtab);
 struct QuestList;
 #[derive(Component)]
 struct QuestDetails;
-#[derive(Component)]
-struct CavernQuestCounts;
+#[derive(Component, Clone, Copy, PartialEq, Eq)]
+enum QuestCounter {
+    CavernDefeats,
+    TovanMycelium,
+}
 #[derive(Component)]
 pub(crate) struct QuestRow {
     pub(crate) id: String,
@@ -86,7 +89,7 @@ impl Plugin for QuestUiPlugin {
             .init_resource::<QuestSubtab>()
             .add_systems(
                 Update,
-                (reset_on_open, cycle_subtab, sync, refresh_cavern_counts)
+                (reset_on_open, cycle_subtab, sync, refresh_quest_counts)
                     .chain()
                     .after(ExperienceUpdates)
                     .run_if(|menu: Res<PlayerMenu>| menu.is_on(MenuTab::Quest)),
@@ -254,7 +257,17 @@ fn sync(
                             text_style(19.0),
                         ));
                         if quest.id == CONTAIN_THE_HUSHCAPS {
-                            details.spawn((CavernQuestCounts, Text::default(), text_style(17.0)));
+                            details.spawn((
+                                QuestCounter::CavernDefeats,
+                                Text::default(),
+                                text_style(17.0),
+                            ));
+                        } else if quest.id == TOVANS_MYCELIUM {
+                            details.spawn((
+                                QuestCounter::TovanMycelium,
+                                Text::default(),
+                                text_style(17.0),
+                            ));
                         }
                         details.spawn((Text::new(&objective.directions), text_style(17.0)));
                     }
@@ -286,23 +299,23 @@ fn sync(
     }
 }
 
-fn refresh_cavern_counts(
-    mut text: Query<&mut Text, With<CavernQuestCounts>>,
+fn refresh_quest_counts(
+    mut counters: Query<(&QuestCounter, &mut Text)>,
     journal: Res<QuestJournal>,
     inventory: PlayerRead<Inventory>,
-    mut previous: Local<Option<(usize, u32)>>,
 ) {
-    let Ok(mut text) = text.single_mut() else {
-        return;
-    };
-    let defeated = journal.cavern_defeat_count();
-    let carried = inventory.count(ItemKind::Mycelium).min(MYCELIUM_GOAL);
-    let counts = Some((defeated, carried));
-    if *previous != counts || text.is_added() {
-        text.0 = format!(
-            "Hushcaps defeated  {defeated}/{CAVERN_HUSHCAP_GOAL}\nMycelium in backpack  {carried}/{MYCELIUM_GOAL}"
-        );
-        *previous = counts;
+    for (&counter, mut text) in &mut counters {
+        let next = match counter {
+            QuestCounter::CavernDefeats => {
+                let defeated = journal.cavern_defeat_count();
+                format!("Hushcaps defeated  {defeated}/{CAVERN_HUSHCAP_GOAL}")
+            }
+            QuestCounter::TovanMycelium => {
+                let carried = inventory.count(ItemKind::Mycelium).min(MYCELIUM_GOAL);
+                format!("Mycelium in backpack  {carried}/{MYCELIUM_GOAL}")
+            }
+        };
+        text.set_if_neq(Text::new(next));
     }
 }
 

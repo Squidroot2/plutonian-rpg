@@ -279,7 +279,11 @@ mod tests {
         assert!(
             world
                 .resource::<QuestJournal>()
-                .expects(QuestAction::ShowedTovanMycelium)
+                .is_complete(crate::quest::CONTAIN_THE_HUSHCAPS)
+        );
+        assert_eq!(
+            world.resource_mut::<QuestJournal>().take_completion_xp(),
+            150
         );
     }
 }

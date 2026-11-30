@@ -197,7 +197,10 @@ impl Plugin for SmokePlugin {
                         .run_if(|state: Res<State<GameState>>| {
                             matches!(
                                 state.get(),
-                                GameState::Playing | GameState::SleepMenu | GameState::Sleeping
+                                GameState::Playing
+                                    | GameState::Trading
+                                    | GameState::SleepMenu
+                                    | GameState::Sleeping
                             )
                         }),
                 );

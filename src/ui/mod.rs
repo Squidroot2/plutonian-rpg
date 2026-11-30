@@ -11,6 +11,7 @@ pub(crate) mod settings;
 pub(crate) mod sleep;
 pub(crate) mod storage_ui;
 pub(crate) mod title;
+pub(crate) mod trade_ui;
 
 use crate::{
     GameState,
@@ -614,12 +615,15 @@ pub(crate) fn pause(
     }
     if keys.just_pressed(KeyCode::Escape)
         || (keys.just_pressed(KeyCode::Tab)
-            && matches!(state.get(), GameState::Looting | GameState::Storage))
+            && matches!(
+                state.get(),
+                GameState::Looting | GameState::Storage | GameState::Trading
+            ))
     {
         match state.get() {
             GameState::Playing if dialogue.is_open() => dialogue.request_close(),
             GameState::Playing => next.set(GameState::Paused),
-            GameState::Paused | GameState::Looting | GameState::Storage => {
+            GameState::Paused | GameState::Looting | GameState::Storage | GameState::Trading => {
                 next.set(GameState::Playing)
             }
             _ => (),
@@ -868,7 +872,11 @@ fn refresh_compass(
     };
     let visible = matches!(
         state.get(),
-        GameState::Playing | GameState::Paused | GameState::Looting | GameState::Storage
+        GameState::Playing
+            | GameState::Paused
+            | GameState::Looting
+            | GameState::Storage
+            | GameState::Trading
     );
     visibility.set_if_neq(if visible {
         Visibility::Inherited
@@ -913,7 +921,11 @@ fn refresh_status_bars(
     let player = player.single().ok();
     let show_bars = matches!(
         state.get(),
-        GameState::Playing | GameState::Paused | GameState::Looting | GameState::Storage
+        GameState::Playing
+            | GameState::Paused
+            | GameState::Looting
+            | GameState::Storage
+            | GameState::Trading
     );
     for (mut bar, mut visibility) in &mut bars {
         let amount = player.and_then(|(health, stamina)| match bar.kind {

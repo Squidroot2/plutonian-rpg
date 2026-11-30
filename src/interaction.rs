@@ -7,7 +7,7 @@ use crate::{
     content::{CollectedPickups, PlacedPickup},
     controls::{Control, Keybinds},
     dialogue::{
-        self, Dialogue, DialogueCatalog, DialogueClick, DialogueContext, DialogueRegistry,
+        self, Dialogue, DialogueCatalog, DialogueClick, DialogueContextRef, DialogueRegistry,
         NoticeId, Speaker,
     },
     dungeon::{Area, DungeonTarget, UseDungeonTarget},
@@ -16,6 +16,7 @@ use crate::{
     quest::{QuestAction, QuestJournal},
     save::Bed,
     storage::{ChestId, WeaponRack},
+    trading::{ActiveMerchant, Merchant, ShopUnlocks},
     ui::menu_ui::PlayerMenu,
 };
 use avian3d::prelude::*;
@@ -147,6 +148,8 @@ impl Plugin for InteractionPlugin {
             .init_resource::<LootTarget>()
             .init_resource::<ActiveChest>()
             .init_resource::<ActiveRack>()
+            .init_resource::<ActiveMerchant>()
+            .init_resource::<ShopUnlocks>()
             .add_systems(
                 Update,
                 (dialogue::handle_input, find_target, interact)
@@ -318,8 +321,12 @@ fn interact(
     ranks: PlayerRead<AttributeRanks>,
     mut commands: Commands,
     pickups: Query<(&Pickup, Option<&PlacedPickup>)>,
-    speakers: Query<&Speaker, Without<Dead>>,
-    (catalog, handlers): (Res<DialogueCatalog>, Res<DialogueRegistry>),
+    speakers: Query<(&Speaker, Option<&Merchant>), Without<Dead>>,
+    (catalog, handlers, shop_unlocks): (
+        Res<DialogueCatalog>,
+        Res<DialogueRegistry>,
+        Res<ShopUnlocks>,
+    ),
     mut loot: ResMut<LootTarget>,
     mut chest: ResMut<ActiveChest>,
     mut rack: ResMut<ActiveRack>,
@@ -339,12 +346,15 @@ fn interact(
     if let Some((entity, target)) = nearby.0 {
         match target {
             InteractionTarget::Talk => {
-                if let Ok(speaker) = speakers.get(entity)
+                if let Ok((speaker, merchant)) = speakers.get(entity)
                     && let Some(profile) = catalog.profile(speaker.profile)
                 {
-                    let context = DialogueContext {
-                        journal: &*quest,
-                        inventory: &**inventory,
+                    let can_trade =
+                        merchant.is_some_and(|merchant| shop_unlocks.is_unlocked(merchant.id()));
+                    let context = DialogueContextRef {
+                        journal: &quest,
+                        inventory: &inventory,
+                        can_trade,
                     };
                     let first = profile.first_eligible_topic(
                         &handlers,
@@ -566,7 +576,9 @@ mod tests {
             StorageUiPlugin,
         ));
         app.insert_resource(dialogue::test_catalog());
-        register_topics(&mut app.world_mut().resource_mut::<DialogueRegistry>());
+        let registry = &mut app.world_mut().resource_mut::<DialogueRegistry>();
+        register_topics(registry);
+        crate::crossing::register_topics(registry);
         app.world_mut()
             .resource_mut::<NextState<GameState>>()
             .set(GameState::Playing);
@@ -1337,15 +1349,16 @@ mod tests {
     }
 
     #[test]
-    fn dead_tovan_leaves_no_interaction_or_station_to_examine_samples() {
+    fn dead_tovan_leaves_no_interaction_or_trade_before_or_after_unlock() {
         use crate::content::NpcId;
-        use crate::quest::{CONTAIN_THE_HUSHCAPS, test_relay_journal};
+        use crate::quest::{TOVANS_MYCELIUM, test_relay_journal};
 
         let mut app = test_app();
         let mut journal = test_relay_journal();
         journal.offer_cavern_report();
         journal.record(QuestAction::ReportedArchiveHushcap);
         journal.record(QuestAction::DefeatedFiveCavernHushcaps);
+        journal.record(QuestAction::CaravanArrived);
         app.insert_resource(journal);
         let world = app.world_mut();
         for id in NpcId::CARAVAN.into_iter().filter(|id| *id != NpcId::Tovan) {
@@ -1354,6 +1367,7 @@ mod tests {
         world.spawn((
             NpcId::Tovan,
             Speaker::new(NpcId::Tovan.key(), Area::Surface, 1.0),
+            crate::crossing::tovan_merchant(),
             Dead,
             Transform::from_xyz(0.0, 0.0, -1.0),
         ));
@@ -1369,7 +1383,79 @@ mod tests {
         assert!(
             !app.world()
                 .resource::<QuestJournal>()
-                .is_complete(CONTAIN_THE_HUSHCAPS)
+                .is_complete(TOVANS_MYCELIUM)
+        );
+
+        app.world_mut().resource_mut::<ShopUnlocks>().tovan = true;
+        press_interact(&mut app);
+        assert!(app.world().resource::<Nearby>().0.is_none());
+        assert_eq!(
+            *app.world().resource::<State<GameState>>().get(),
+            GameState::Playing
+        );
+    }
+
+    #[test]
+    fn living_tovan_unlocks_trade_after_buying_five_samples() {
+        use crate::content::NpcId;
+        use crate::quest::{TOVANS_MYCELIUM, test_relay_journal};
+
+        let mut app = test_app();
+        let mut journal = test_relay_journal();
+        journal.offer_cavern_report();
+        journal.record(QuestAction::ReportedArchiveHushcap);
+        journal.record(QuestAction::DefeatedFiveCavernHushcaps);
+        journal.record(QuestAction::CaravanArrived);
+        app.insert_resource(journal);
+
+        let tovan = app
+            .world_mut()
+            .spawn((
+                NpcId::Tovan,
+                Speaker::new(NpcId::Tovan.key(), Area::Surface, 1.0),
+                crate::crossing::tovan_merchant(),
+                Transform::from_xyz(0.0, 0.0, -1.0),
+            ))
+            .id();
+        assert!(
+            app.world_mut()
+                .actor_data_mut::<Inventory>()
+                .add(ItemKind::Mycelium, 5)
+        );
+        app.update();
+
+        // Speak to Tovan -> first eligible topic is show_mycelium (Trade is locked).
+        press_interact(&mut app);
+        assert_eq!(
+            app.world().resource::<Dialogue>().selected_topic(),
+            Some("show_mycelium")
+        );
+        press_key(&mut app, KeyCode::Enter);
+        assert!(
+            app.world()
+                .resource::<QuestJournal>()
+                .is_complete(TOVANS_MYCELIUM)
+        );
+        assert!(app.world().resource::<ShopUnlocks>().tovan);
+        assert_eq!(
+            app.world().resource::<Dialogue>().selected_topic(),
+            Some("show_mycelium")
+        );
+
+        // Advance past the reply back to topics -> Trade is now first eligible topic.
+        press_key(&mut app, KeyCode::Enter);
+        assert_eq!(
+            app.world().resource::<Dialogue>().selected_topic(),
+            Some("trade")
+        );
+
+        // Activate Trade -> closes dialogue, sets ActiveMerchant, enters GameState::Trading.
+        press_key(&mut app, KeyCode::Enter);
+        assert!(!app.world().resource::<Dialogue>().is_open());
+        assert_eq!(app.world().resource::<ActiveMerchant>().0, Some(tovan));
+        assert_eq!(
+            *app.world().resource::<State<GameState>>().get(),
+            GameState::Trading
         );
     }
 

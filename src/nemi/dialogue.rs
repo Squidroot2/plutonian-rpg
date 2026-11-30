@@ -136,7 +136,7 @@ fn speak_about_cavern(context: &mut DialogueContextMut<'_>) -> ReplyId {
     if reported {
         quest.record(QuestAction::ReportedArchiveHushcap);
     }
-    if quest.expects(QuestAction::ShowedTovanMycelium) {
+    if quest.has_occurred(QuestAction::DefeatedFiveCavernHushcaps) {
         CARAVAN_DIRECTIONS
     } else if reported {
         CAVERN_BRIEFING

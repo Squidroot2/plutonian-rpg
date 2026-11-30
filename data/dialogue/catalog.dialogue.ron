@@ -88,7 +88,7 @@
                 ),
                 (
                     id: "cavern_briefing",
-                    text: "A Hushcap. Spores from South Basin have reached the gate approaches. The families can see our light, but the velliks won’t pull through a spore drift. Go south into the basin and follow the bend behind the ridge. Defeat five Hushcaps in the caverns. The gate will open when the drift thins. Bring five Mycelium samples for Tovan, the caravan’s craftsman.",
+                    text: "A Hushcap. Spores from South Basin have reached the gate approaches. The families can see our light, but the velliks won’t pull through a spore drift. Go south into the basin and follow the bend behind the ridge. Defeat five Hushcaps in the caverns. The gate will open when the drift thins.",
                 ),
                 (
                     id: "caravan_directions",
@@ -111,12 +111,13 @@
             id: "tovan",
             name: "Tovan",
             topics: [
-                (id: "show_mycelium", label: "I brought Mycelium samples.", reply: Quest),
+                (id: "show_mycelium", label: "I brought five Mycelium samples.", reply: Quest),
+                (id: "trade", label: "Trade", reply: Trade),
                 (id: "craft", label: "What do you make?", reply: Text("I fit fired stone over old Relay alloy. The panels ring when I tap them. I know by ear which ones will hold through the long dark.")),
             ],
             replies: [
-                (id: "samples_needed", text: "I need five together. Bring them in your pack and I can read which way the threads have grown."),
-                (id: "samples_examined", text: "See where the pale threads turn inward? They were growing toward the warm gate channels. I know which seams to watch now. Keep the samples. They’ve told me what I needed.\n\nQUEST COMPLETE / CONTAIN THE HUSHCAPS"),
+                (id: "samples_needed", text: "I need five together in your pack before I can buy the lot and inspect them."),
+                (id: "samples_examined", text: "See where the pale threads turn inward? They were growing toward the warm gate channels. I know which seams to watch now.\n\nHere is your scrip for the five samples. My workshop stock is open whenever you need pouches, scrap, or methane ice.\n\nQUEST COMPLETE / MYCELIUM FOR THE WORKSHOP"),
             ],
         ),
         (

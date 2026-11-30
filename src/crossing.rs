@@ -5,6 +5,8 @@ pub(crate) mod village;
 pub(crate) use caravan::Caravan;
 #[cfg(test)]
 pub(crate) use caravan::register_topics;
+#[cfg(test)]
+pub(crate) use caravan::tovan_merchant;
 pub(crate) use caravan::{VELLIK_LEGS, WAGON_WHEEL_PREFIX};
 
 use crate::{
