@@ -69,17 +69,109 @@ impl BasePose {
     }
 }
 
-/// Groups clips that agree on arm ownership, so playback may blend within a
-/// group but never across groups. The staff sweep stands alone, like the
-/// spear thrust, which falls between the base, spear, and sword groups.
-fn locomotion_set(clip: usize) -> usize {
-    if clip == STAFF_SWEEP_CLIP {
-        STAFF_SWEEP_CLIP
-    } else if clip >= STAFF_LOCOMOTION_START {
-        STAFF_LOCOMOTION_START
-    } else {
-        clip / SPEAR_LOCOMOTION_START
+/// The attack clips a profile plays.
+#[derive(Clone, Copy)]
+pub(crate) enum AttackClips {
+    /// Ranged profiles never swing.
+    None,
+    /// One clip drives the main-hand swing.
+    Shared(usize),
+    /// One clip per hand, main then off.
+    PerHand([usize; 2]),
+}
+
+/// Where one weapon profile's clips sit in [`CLIPS`], and which grip carries
+/// its worn model. A new profile is an entry here plus its clips.
+pub(crate) struct ProfileClips {
+    pub(crate) profile: WeaponKind,
+    /// First clip of the profile's [`LOCOMOTION_LEN`]-clip carry block, when
+    /// it has one; ranged carries are layered by `ranged_pose` instead.
+    locomotion: Option<usize>,
+    attack: AttackClips,
+    /// The profile whose authored grip socket mounts the worn model.
+    pub(crate) grip: WeaponKind,
+}
+
+impl ProfileClips {
+    pub(crate) fn locomotion_start(&self) -> Option<usize> {
+        self.locomotion
     }
+
+    pub(crate) fn locomotion(&self) -> Option<std::ops::Range<usize>> {
+        self.locomotion.map(|start| start..start + LOCOMOTION_LEN)
+    }
+
+    pub(crate) fn attack(&self) -> AttackClips {
+        self.attack
+    }
+
+    pub(crate) fn attack_clips(&self) -> &[usize] {
+        match &self.attack {
+            AttackClips::None => &[],
+            AttackClips::Shared(clip) => std::slice::from_ref(clip),
+            AttackClips::PerHand(clips) => clips,
+        }
+    }
+}
+
+pub(crate) const PROFILE_CLIPS: [ProfileClips; 5] = [
+    ProfileClips {
+        profile: WeaponKind::Spear,
+        locomotion: Some(SPEAR_LOCOMOTION_START),
+        attack: AttackClips::Shared(SPEAR_THRUST_CLIP),
+        grip: WeaponKind::Spear,
+    },
+    ProfileClips {
+        profile: WeaponKind::Staff,
+        locomotion: Some(STAFF_LOCOMOTION_START),
+        attack: AttackClips::Shared(STAFF_SWEEP_CLIP),
+        grip: WeaponKind::Spear,
+    },
+    ProfileClips {
+        profile: WeaponKind::Shortsword,
+        locomotion: Some(SWORD_LOCOMOTION_START),
+        attack: AttackClips::PerHand(SWORD_SLASH_CLIPS),
+        grip: WeaponKind::Shortsword,
+    },
+    ProfileClips {
+        profile: WeaponKind::Musket,
+        locomotion: None,
+        attack: AttackClips::None,
+        grip: WeaponKind::Musket,
+    },
+    ProfileClips {
+        profile: WeaponKind::Pistol,
+        locomotion: None,
+        attack: AttackClips::None,
+        grip: WeaponKind::Pistol,
+    },
+];
+
+pub(crate) fn profile_clips(profile: WeaponKind) -> &'static ProfileClips {
+    PROFILE_CLIPS
+        .iter()
+        .find(|clips| clips.profile == profile)
+        .expect("every weapon profile declares its clip layout")
+}
+
+/// The grip profile whose socket mounts this weapon's worn model.
+pub(crate) fn grip_profile(profile: WeaponKind) -> WeaponKind {
+    profile_clips(profile).grip
+}
+
+/// Groups clips that agree on arm ownership, so playback may blend within a
+/// group but never across groups. Derived from [`PROFILE_CLIPS`]: each
+/// carry block is a group, the unarmed block is group zero, and every other
+/// clip, including each attack clip, stands alone.
+fn locomotion_set(clip: usize) -> usize {
+    if clip < LOCOMOTION_LEN {
+        return 0;
+    }
+    PROFILE_CLIPS
+        .iter()
+        .filter_map(ProfileClips::locomotion)
+        .find(|block| block.contains(&clip))
+        .map_or(clip, |block| block.start)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -168,9 +260,11 @@ impl Gait {
     }
 }
 
-const SPEAR_LOCOMOTION_START: usize = 11;
-const SWORD_LOCOMOTION_START: usize = SPEAR_LOCOMOTION_START * 2;
-pub(crate) const SPEAR_THRUST_CLIP: usize = SPEAR_LOCOMOTION_START * 3;
+/// Clips in one locomotion block, in `Gait` order.
+const LOCOMOTION_LEN: usize = 11;
+const SPEAR_LOCOMOTION_START: usize = LOCOMOTION_LEN;
+const SWORD_LOCOMOTION_START: usize = LOCOMOTION_LEN * 2;
+const SPEAR_THRUST_CLIP: usize = LOCOMOTION_LEN * 3;
 const SWORD_MAIN_SLASH_CLIP: usize = SPEAR_THRUST_CLIP + 1;
 const SWORD_OFF_SLASH_CLIP: usize = SWORD_MAIN_SLASH_CLIP + 1;
 pub(crate) const SWORD_SLASH_CLIPS: [usize; 2] = [SWORD_MAIN_SLASH_CLIP, SWORD_OFF_SLASH_CLIP];
@@ -191,7 +285,7 @@ pub(crate) const SHIELD_LOWER_CLIP: usize = SHIELD_RAISE_CLIP + 1;
 pub(crate) const SHIELD_BLOCK_IDLE_CLIP: usize = SHIELD_LOWER_CLIP + 1;
 pub(crate) const POWER_CAST_CLIP: usize = SHIELD_BLOCK_IDLE_CLIP + 1;
 const STAFF_LOCOMOTION_START: usize = POWER_CAST_CLIP + 1;
-pub(crate) const STAFF_SWEEP_CLIP: usize = STAFF_LOCOMOTION_START + SPEAR_LOCOMOTION_START;
+const STAFF_SWEEP_CLIP: usize = STAFF_LOCOMOTION_START + LOCOMOTION_LEN;
 pub(crate) const POWER_CAST_DURATION_S: f32 = 1.0;
 pub const CLIPS: [&str; STAFF_SWEEP_CLIP + 1] = [
     "Idle",
@@ -260,21 +354,19 @@ pub const CLIPS: [&str; STAFF_SWEEP_CLIP + 1] = [
     "StaffSweep",
 ];
 
-/// Directional walks are contiguous within each of the four locomotion sets.
+/// Directional walks are contiguous within the unarmed set and each
+/// profile's locomotion set.
 pub(crate) fn directional_walk_clips() -> impl Iterator<Item = &'static str> {
-    [
-        0,
-        SPEAR_LOCOMOTION_START,
-        SWORD_LOCOMOTION_START,
-        STAFF_LOCOMOTION_START,
-    ]
-    .into_iter()
-    .flat_map(|start| &CLIPS[start + usize::from(Gait::WalkBack)..start + SPEAR_LOCOMOTION_START])
-    .copied()
+    std::iter::once(0)
+        .chain(
+            PROFILE_CLIPS
+                .iter()
+                .filter_map(ProfileClips::locomotion_start),
+        )
+        .flat_map(|start| &CLIPS[start + usize::from(Gait::WalkBack)..start + LOCOMOTION_LEN])
+        .copied()
 }
 
-pub(crate) const SPEAR_LOCOMOTION: std::ops::Range<usize> =
-    SPEAR_LOCOMOTION_START..SWORD_LOCOMOTION_START;
 /// Upper arm and forearm, in main-hand then off-hand order.
 pub(crate) const WEAPON_ARM_BONES: [[&str; 2]; 2] = [["arm-1", "forearm-1"], ["arm1", "forearm1"]];
 
@@ -513,7 +605,12 @@ pub(super) fn animate(
         let sword_times = Hand::each(|hand| {
             attack
                 .current(hand)
-                .filter(|swing| swing.weapon == WeaponKind::Shortsword)
+                .filter(|swing| {
+                    matches!(
+                        profile_clips(swing.weapon).attack(),
+                        AttackClips::PerHand(_)
+                    )
+                })
                 .map(|swing| swing.elapsed)
         });
         let ranged_poses = Hand::each(|hand| {
@@ -536,24 +633,20 @@ pub(super) fn animate(
             continue;
         }
 
-        let thrust = attack
-            .current(Hand::Main)
-            .filter(|swing| matches!(swing.weapon, WeaponKind::Spear | WeaponKind::Staff));
-        let pose = if let Some(swing) = thrust {
-            BasePose::Clip(if swing.weapon == WeaponKind::Staff {
-                STAFF_SWEEP_CLIP
-            } else {
-                SPEAR_THRUST_CLIP
-            })
+        let thrust = attack.current(Hand::Main).and_then(|swing| {
+            match profile_clips(swing.weapon).attack() {
+                AttackClips::Shared(clip) => Some((clip, swing.elapsed)),
+                AttackClips::None | AttackClips::PerHand(_) => None,
+            }
+        });
+        let pose = if let Some((clip, _)) = thrust {
+            BasePose::Clip(clip)
         } else if let Some(ranged) = RangedCarry::from_weapons(weapons) {
             BasePose::Ranged(ranged, gait)
         } else {
-            let start = match carry {
-                Some(WeaponKind::Spear) => SPEAR_LOCOMOTION_START,
-                Some(WeaponKind::Staff) => STAFF_LOCOMOTION_START,
-                Some(WeaponKind::Shortsword) => SWORD_LOCOMOTION_START,
-                _ => 0,
-            };
+            let start = carry
+                .and_then(|weapon| profile_clips(weapon).locomotion_start())
+                .unwrap_or(0);
             BasePose::Clip(start + usize::from(gait))
         };
         play_base(
@@ -564,7 +657,7 @@ pub(super) fn animate(
             pose,
             speed,
             dodging,
-            thrust.map(|swing| swing.elapsed),
+            thrust.map(|(_, elapsed)| elapsed),
         );
         RangedPose::apply(ranged_poses, &mut animation, &mut actor.ranged_nodes);
     }
@@ -665,21 +758,55 @@ mod tests {
     use super::*;
 
     #[test]
-    fn staff_clips_follow_the_spear_layout_and_form_their_own_sets() {
-        assert_eq!(CLIPS[STAFF_LOCOMOTION_START], "StaffIdle");
-        assert_eq!(CLIPS[STAFF_SWEEP_CLIP], "StaffSweep");
-        for offset in 0..SPEAR_LOCOMOTION_START {
-            let suffix = CLIPS[SPEAR_LOCOMOTION_START + offset].trim_start_matches("Spear");
+    fn profile_blocks_share_the_locomotion_layout_and_form_their_own_sets() {
+        let spear = profile_clips(WeaponKind::Spear);
+        let staff = profile_clips(WeaponKind::Staff);
+        let (spear_block, staff_block) = (
+            spear.locomotion().expect("spears have a carry block"),
+            staff.locomotion().expect("staves have a carry block"),
+        );
+        assert_eq!(CLIPS[staff_block.start], "StaffIdle");
+        for (spear_clip, staff_clip) in spear_block.zip(staff_block.clone()) {
             assert_eq!(
-                CLIPS[STAFF_LOCOMOTION_START + offset].trim_start_matches("Staff"),
-                suffix
+                CLIPS[spear_clip].trim_start_matches("Spear"),
+                CLIPS[staff_clip].trim_start_matches("Staff")
             );
         }
-        let walk = BasePose::Clip(STAFF_LOCOMOTION_START + usize::from(Gait::Walk));
-        let run = BasePose::Clip(STAFF_LOCOMOTION_START + usize::from(Gait::Run));
+        let [sweep] = staff.attack_clips() else {
+            panic!("a staff has one shared sweep clip");
+        };
+        assert_eq!(CLIPS[*sweep], "StaffSweep");
+        assert_eq!(grip_profile(WeaponKind::Staff), WeaponKind::Spear);
+
+        let walk = BasePose::Clip(staff_block.start + usize::from(Gait::Walk));
+        let run = BasePose::Clip(staff_block.start + usize::from(Gait::Run));
         assert!(walk.same_locomotion_set(run));
-        assert!(!walk.same_locomotion_set(BasePose::Clip(STAFF_SWEEP_CLIP)));
-        assert!(!walk.same_locomotion_set(BasePose::Clip(SPEAR_LOCOMOTION_START)));
-        assert!(!walk.same_locomotion_set(BasePose::Clip(SPEAR_THRUST_CLIP)));
+        assert!(!walk.same_locomotion_set(BasePose::Clip(*sweep)));
+        for other in PROFILE_CLIPS
+            .iter()
+            .filter(|clips| clips.profile != WeaponKind::Staff)
+        {
+            for clip in other.locomotion().into_iter().flatten() {
+                assert!(!walk.same_locomotion_set(BasePose::Clip(clip)));
+            }
+            for &clip in other.attack_clips() {
+                assert!(!walk.same_locomotion_set(BasePose::Clip(clip)));
+            }
+        }
+    }
+
+    #[test]
+    fn declared_clips_keep_their_art_contract_names() {
+        for clips in &PROFILE_CLIPS {
+            let name = match clips.profile {
+                WeaponKind::Shortsword => "Sword".to_owned(),
+                profile => format!("{profile:?}"),
+            };
+            if let Some(block) = clips.locomotion() {
+                assert!(CLIPS[block].iter().all(|clip| clip.starts_with(&name)));
+            }
+        }
+        assert_eq!(CLIPS[SPEAR_THRUST_CLIP], "SpearThrust");
+        assert_eq!(CLIPS[SWORD_MAIN_SLASH_CLIP], "SwordMainSlash");
     }
 }

@@ -13,8 +13,8 @@ use crate::{
     equipment::{EQUIPMENT_SOCKETS, EquipmentSlot, Handedness, WeaponKind},
     loading::CHARACTER_MODEL,
     player::{
-        ACTOR_DEATH_CLIP, CLIPS, SPEAR_THRUST_CLIP, STAFF_SWEEP_CLIP, SWORD_SLASH_CLIPS,
-        WEAPON_ARM_BONES, directional_walk_clips,
+        ACTOR_DEATH_CLIP, CLIPS, PROFILE_CLIPS, SWORD_SLASH_CLIPS, WEAPON_ARM_BONES,
+        directional_walk_clips,
     },
     weapon::ATTACK_CLIP_FPS,
 };
@@ -50,28 +50,16 @@ pub(super) fn check_character(
         ACTOR_DEATH_DURATION_S,
         failures,
     );
-    check_duration(
-        CHARACTER_MODEL,
-        model,
-        CLIPS[SPEAR_THRUST_CLIP],
-        WeaponKind::Spear.timing().1,
-        failures,
-    );
-    check_duration(
-        CHARACTER_MODEL,
-        model,
-        CLIPS[STAFF_SWEEP_CLIP],
-        WeaponKind::Staff.timing().1,
-        failures,
-    );
-    for clip in SWORD_SLASH_CLIPS {
-        check_duration(
-            CHARACTER_MODEL,
-            model,
-            CLIPS[clip],
-            WeaponKind::Shortsword.timing().1,
-            failures,
-        );
+    for profile in &PROFILE_CLIPS {
+        for &clip in profile.attack_clips() {
+            check_duration(
+                CHARACTER_MODEL,
+                model,
+                CLIPS[clip],
+                profile.profile.timing().1,
+                failures,
+            );
+        }
     }
     check_directional_walks(model, failures);
     if let Some(gear) = gear {
