@@ -13,11 +13,31 @@ pub(super) const ACTOR_ORIGIN: Vec3 = Vec3::new(0.5, -0.15, -4.8);
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Recipe {
+pub(super) struct Recipe {
     #[serde(default)]
     model: String,
     pickup_model: Option<String>,
     shots: BTreeMap<String, Shot>,
+}
+
+impl Recipe {
+    pub(super) fn read(path: &Path) -> Result<Self, String> {
+        let bytes = fs::read(path)
+            .map_err(|error| format!("Could not read {}: {error}", path.display()))?;
+        ron::de::from_bytes(&bytes)
+            .map_err(|error| format!("Invalid recipe {}: {error}", path.display()))
+    }
+
+    pub(super) fn referenced_models(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(self.model.as_str())
+            .filter(|model| !model.is_empty())
+            .chain(self.pickup_model.as_deref())
+            .chain(
+                self.shots
+                    .values()
+                    .flat_map(|shot| shot.effects.iter().map(|effect| effect.model.as_str())),
+            )
+    }
 }
 
 #[derive(Deserialize)]
@@ -110,9 +130,14 @@ pub(super) enum View {
     Hip,
     Cone,
     Ground,
+    GroundWide,
 }
 
 impl View {
+    pub(super) fn is_ground(self) -> bool {
+        matches!(self, Self::Ground | Self::GroundWide)
+    }
+
     pub(super) fn camera(self) -> (Transform, Projection) {
         // Actor views are relative to the display point in the Nivalis courtyard.
         let (eye, target, fov_degrees) = match self {
@@ -163,8 +188,9 @@ impl View {
                 32.0,
             ),
             Self::Ground => (Vec3::new(0.95, 1.38, 1.45), Vec3::new(0.0, 0.14, 0.0), 27.0),
+            Self::GroundWide => (Vec3::new(1.38, 2.01, 2.10), Vec3::new(0.0, 0.14, 0.0), 27.0),
         };
-        let origin = if matches!(self, Self::Rack | Self::Ground) {
+        let origin = if matches!(self, Self::Rack) || self.is_ground() {
             Vec3::ZERO
         } else {
             ACTOR_ORIGIN
@@ -192,10 +218,7 @@ pub(super) fn select(
     if args.next().is_some() {
         return Err(USAGE.into());
     }
-    let bytes = fs::read(&recipe_path)
-        .map_err(|error| format!("Could not read {}: {error}", recipe_path.display()))?;
-    let mut recipe: Recipe = ron::de::from_bytes(&bytes)
-        .map_err(|error| format!("Invalid recipe {}: {error}", recipe_path.display()))?;
+    let mut recipe = Recipe::read(&recipe_path)?;
     let shot = recipe.shots.remove(&name).ok_or_else(|| {
         let names = recipe.shots.keys().cloned().collect::<Vec<_>>().join(", ");
         format!(
@@ -228,8 +251,8 @@ pub(super) fn select(
 }
 
 fn recipe_model(model: String, pickup: Option<String>, shot: &Shot) -> Result<String, String> {
-    if matches!(shot.view, Some(View::Ground)) && !matches!(shot.mount, Mount::Ground) {
-        return Err("The Ground view requires a Ground mount".into());
+    if shot.view.is_some_and(View::is_ground) && !matches!(shot.mount, Mount::Ground) {
+        return Err("Ground views require a Ground mount".into());
     }
     let mount_name = match shot.mount {
         Mount::Actor => {
@@ -262,23 +285,29 @@ fn recipe_model(model: String, pickup: Option<String>, shot: &Shot) -> Result<St
     }
 }
 
-pub(super) fn model_path(model: &str) -> Result<AssetPath<'static>, String> {
+pub(super) fn repository_model_path(model: &str) -> Option<PathBuf> {
     let path = Path::new(model);
     if path.file_name() == Some(path.as_os_str()) && path.extension().is_none() {
-        return Ok(AssetPath::from_path_buf(
-            Path::new("models").join(path.with_extension("glb")),
-        ));
+        return Some(Path::new("models").join(path.with_extension("glb")));
     }
+    if path.extension()? != "glb" {
+        return None;
+    }
+    if let Ok(relative) = path.strip_prefix("assets") {
+        return Some(relative.to_owned());
+    }
+    path.starts_with("models").then(|| path.to_owned())
+}
+
+pub(super) fn model_path(model: &str) -> Result<AssetPath<'static>, String> {
+    if let Some(path) = repository_model_path(model) {
+        return Ok(AssetPath::from_path_buf(path));
+    }
+    let path = Path::new(model);
     if path.extension().is_none_or(|extension| extension != "glb") {
         return Err(format!(
             "Expected a registry name or .glb path, got {model:?}"
         ));
-    }
-    if let Ok(relative) = path.strip_prefix("assets") {
-        return Ok(AssetPath::from_path_buf(relative.to_owned()));
-    }
-    if path.starts_with("models") {
-        return Ok(AssetPath::from_path_buf(path.to_owned()));
     }
     let absolute = path
         .canonicalize()

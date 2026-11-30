@@ -43,6 +43,8 @@ Runtime exports are checked in under `assets/models/`, so Blender is not needed 
 | `methane_slug`, `methane_muzzle_flash` | Musket projectile and animated ignition/exhaust |
 | `scatter_pistol`, `scatter_shard` | Mirrored one-handed weapon with pickup and `_worn` GLBs, plus its instanced crystal projectile |
 | `carapace_shield` | Hushcap crown offcut with a base-origin pickup and a shared hand/back `_worn` GLB |
+| `dagger`, `longsword`, `halberd`, `pickaxe` | Background weapons and tools with pickup and `_worn` GLBs |
+| `heavy_shield`, `light_shield` | Background shields with pickups and shared hand/back `_worn` GLBs |
 | `heal_glow` | Animated bio-phosphor aura for Heal completion |
 | `crystal_bolt`, `crystal_bolt_flash` | Crystal Bolt projectile and animated hand-release flash |
 
@@ -212,6 +214,14 @@ See the [in-engine shield poses](../design/images/carapace-shield-poses.jpg)
 and the [ground and layered previews](../design/images/art-preview-ground-layered.jpg).
 The [shield preview recipe](previews/carapace-shield.ron) can reproduce these shot types.
 
+Pass `-- --background-gear` to rebuild the six background gear sources and their exports on the existing rig.
+Use `-- --export --background-gear` to export the edited sources.
+The [dagger](previews/dagger.ron), [longsword](previews/longsword.ron), and [pickaxe](previews/pickaxe.ron) fit the sword wrist sockets.
+The [halberd](previews/halberd.ron) fits `spear_grip` and shares the field spear's two handholds.
+The [heavy shield](previews/heavy-shield.ron) and [light shield](previews/light-shield.ron) reuse the carapace shield's hand and back mounts and its actor poses.
+See the [drawn weapon comparisons](../design/images/background-weapon-poses.jpg)
+and the [raised and stowed shield comparisons](../design/images/background-shield-poses.jpg).
+
 ## Power casting
 
 Pass `-- --powers` to regenerate the shared cast gesture on the existing character rig
@@ -323,6 +333,7 @@ write a small RON recipe such as:
 - Use the exported registry stem without `.glb`,
   an asset path such as `models/shortsword_worn.glb` or `assets/models/shortsword_worn.glb`,
   or a local GLB path relative to the working directory or absolute.
+  Recipes checked into `previews/` must use repository assets so the validator can check their references.
 - `Actor` omits `model` and stages only the character rig,
   mounting `effects` directly on actor sockets such as `root` or `sword_grip_right`.
 - `Socket("…")` looks up the named node on `plutonian.glb`.
@@ -342,6 +353,7 @@ write a small RON recipe such as:
   A clip without an unambiguous overlay mask, such as `PistolIdle`, still works as a single pose.
 - The default view is `Front` for `Actor`, `Hand` for a socket, `Rack` for the rack, and `Ground` for a grounded pickup.
   Override it with `view: Some(Front)`, `Shoulder`, `Back`, `Wide`, `Detail`, `Muzzle`, `Hip`, or `Cone`.
+  Use `GroundWide` to frame long pickups such as the halberd.
 - `hide_model: true` captures the same view without the gear for before/after comparisons.
 - For socket shots,
   `extra_sockets` mounts more copies of the worn model on the same rig.

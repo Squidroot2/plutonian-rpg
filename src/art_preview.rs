@@ -1,12 +1,12 @@
 mod ground;
 mod pose;
-mod recipe;
 mod scene;
 
 use crate::{
     add_desktop_rendering,
     camera::world_camera,
     loading::PendingScene,
+    preview_recipe as recipe,
     world::{WorldLayout, configure_sky_meshes, spawn_lights, spawn_outpost_lights},
 };
 use bevy::{
@@ -83,7 +83,7 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
         .add_systems(Startup, move |mut commands: Commands| {
             let (transform, projection) = view.camera();
             let mut camera = commands.spawn((world_camera(), transform, projection));
-            if matches!(view, View::Ground) {
+            if view.is_ground() {
                 camera.insert(ChildOf(
                     ground_anchor.expect("a Ground view has a placement anchor"),
                 ));

@@ -1,0 +1,29 @@
+#![enable(implicit_some)]
+
+(
+    model: "light_shield_worn",
+    pickup_model: "light_shield",
+    shots: {
+        "pickup": (mount: Ground),
+        "drawn": (
+            mount: Socket("sword_grip_left"), view: Front,
+            pose: (clip: "ShieldRaise", frame: 0),
+        ),
+        "before-block": (
+            mount: Socket("sword_grip_left"), view: Front, hide_model: true,
+            pose: (clip: "ShieldBlockIdle", frame: 0),
+        ),
+        "block": (
+            mount: Socket("sword_grip_left"), view: Front,
+            pose: (clip: "ShieldBlockIdle", frame: 0),
+        ),
+        "before-stowed": (
+            mount: Socket("shield_holster"), view: Back, hide_model: true,
+            pose: (clip: "Idle", frame: 0),
+        ),
+        "stowed": (
+            mount: Socket("shield_holster"), view: Back,
+            pose: (clip: "Idle", frame: 0),
+        ),
+    },
+)

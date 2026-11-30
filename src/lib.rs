@@ -33,6 +33,14 @@ mod player;
 mod pool;
 mod powers;
 mod practice_dummy;
+#[cfg_attr(
+    not(feature = "smoke"),
+    expect(
+        dead_code,
+        reason = "headless validation only uses recipe model references"
+    )
+)]
+mod preview_recipe;
 mod quest;
 mod ranged;
 mod roach;

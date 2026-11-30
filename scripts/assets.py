@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 from asset_helpers import box, cone, export, finish, ico, material, save_export
 from grounding import ground_outpost
+import background_gear
 import carapace_shield
 import perimeter
 import crossing
@@ -1216,12 +1217,15 @@ def export_equipment(name):
     frame = None
     if name in SPEAR_NAMES or name == STAFF_NAME:
         frame = attachment_frames()['spear_grip'].inverted()
-    elif name == SHORTSWORD_NAME:
+    elif name == background_gear.HALBERD:
+        frame = (Matrix.Rotation(-background_gear.HALBERD_HEAD_ROLL, 4, 'Y')
+                 @ attachment_frames()['spear_grip'].inverted())
+    elif name == SHORTSWORD_NAME or name in background_gear.HAND_MODELS:
         frame = sword_attachment_rotation().inverted()
     elif name == scatter_pistol.NAME:
         # Set the pickup on its broad side, leaving the shared worn/rack axes intact.
         frame = Matrix.Rotation(-math.pi / 2, 4, 'Y') @ sword_attachment_rotation().inverted()
-    elif name == carapace_shield.NAME:
+    elif name == carapace_shield.NAME or name in background_gear.SHIELD_MODELS:
         # The pickup lies shell-side up, resting on its backing straps.
         frame = Matrix.Rotation(-math.pi / 2, 4, 'X') @ sword_attachment_rotation(1).inverted()
     if frame is not None:
@@ -1304,6 +1308,34 @@ def equipment():
         bpy.context.view_layer.update()
         for obj in list(bpy.context.scene.objects):
             obj.matrix_world = frames[bone] @ obj.matrix_world
+        bpy.context.scene['equipment_bone'] = bone
+        bpy.context.scene['equipment_item'] = name
+        bpy.context.view_layer.update()
+        bpy.ops.wm.save_as_mainfile(filepath=str(ROOT / 'art' / f'{name}.blend'))
+        export_equipment(name)
+    build_background_gear()
+
+
+def build_background_gear():
+    for name in background_gear.NAMES:
+        reset()
+        if name == background_gear.HALBERD:
+            bone = 'spear_grip'
+            # Show the axe bit broadside when carried, but lay the pickup on its side.
+            frame = (attachment_frames((bone,))[bone] @ Matrix.Translation(Vector(SPEAR_GRIP))
+                     @ Matrix.Rotation(background_gear.HALBERD_HEAD_ROLL, 4, 'Y'))
+            background_gear.halberd(SPEAR_HAND_SPACING)
+        elif name in background_gear.SHIELD_MODELS:
+            bone = SWORD_GRIPS[1]
+            frame = sword_attachment_rotation(1)
+            background_gear.SHIELD_MODELS[name]()
+        else:
+            bone = SWORD_GRIPS[-1]
+            frame = sword_attachment_rotation()
+            background_gear.HAND_MODELS[name]()
+        bpy.context.view_layer.update()
+        for obj in bpy.context.scene.objects:
+            obj.matrix_world = frame @ obj.matrix_world
         bpy.context.scene['equipment_bone'] = bone
         bpy.context.scene['equipment_item'] = name
         bpy.context.view_layer.update()
@@ -2350,7 +2382,7 @@ ASSET_REGISTRY = (
     AssetEntry('--items', ('battery', 'scrap', 'methane_pouch'), items,
                export_order=4, rebuild_order=4),
     AssetEntry('--boulder', ('large_boulder',), large_boulder, export_order=7, rebuild_order=6),
-    AssetEntry('--equipment', tuple(GEAR_NAMES), equipment, equipment=True,
+    AssetEntry('--equipment', (*GEAR_NAMES, *background_gear.NAMES), equipment, equipment=True,
                export_order=24, rebuild_order=7),
     AssetEntry('--practice-dummy', ('practice_dummy',), practice_dummy,
                export_order=8, rebuild_order=8),
@@ -2381,6 +2413,8 @@ ASSET_REGISTRY = (
                rebuild_builder=build_pistol_shard),
     AssetEntry('--carapace-shield', ('plutonian', carapace_shield.NAME),
                build_shield, export_selector=True, export_all=False),
+    AssetEntry('--background-gear', background_gear.NAMES, build_background_gear,
+               export_selector=True, equipment=True, export_all=False),
     AssetEntry('--hushcap-staff', ('plutonian', STAFF_NAME),
                build_staff, export_selector=True, export_all=False),
     AssetEntry('--powers', ('plutonian', powers.HEAL_GLOW, powers.BOLT, powers.BOLT_FLASH),

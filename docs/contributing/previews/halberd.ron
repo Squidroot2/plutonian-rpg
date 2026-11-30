@@ -1,0 +1,21 @@
+#![enable(implicit_some)]
+
+(
+    model: "halberd_worn",
+    pickup_model: "halberd",
+    shots: {
+        "pickup": (mount: Ground, view: GroundWide),
+        "before-drawn": (
+            mount: Socket("spear_grip"), view: Cone, hide_model: true,
+            pose: (clip: "SpearIdle", frame: 0),
+        ),
+        "drawn": (
+            mount: Socket("spear_grip"), view: Cone,
+            pose: (clip: "SpearIdle", frame: 0),
+        ),
+        "contact": (
+            mount: Socket("spear_grip"), view: Cone,
+            pose: (clip: "SpearThrust", frame: 6),
+        ),
+    },
+)

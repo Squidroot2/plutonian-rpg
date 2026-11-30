@@ -2,6 +2,7 @@ use super::{Failures, Model, expectations::*, gear::GearExpectations, geometry::
 use crate::{
     content::{Catalog, Items},
     enemy::ENEMY_MODELS,
+    preview_recipe::{Recipe, repository_model_path},
 };
 use bevy::math::Vec3;
 use std::{
@@ -59,6 +60,7 @@ pub(super) fn model_paths(
     if let Some(gear) = gear {
         paths.extend(gear.model_paths().map(str::to_owned));
     }
+    paths.extend(preview_model_paths(root, failures));
     paths.extend(ENEMY_MODELS.iter().map(|model| model.path.to_owned()));
     let assets = root.join("assets");
     for file in files_with_extension(&assets, "glb", failures) {
@@ -68,8 +70,33 @@ pub(super) fn model_paths(
         if !paths.contains(relative.to_string_lossy().as_ref()) {
             failures.add(
                 relative.display(),
-                "GLB has no code or item catalog reference",
+                "GLB has no code, catalog, or preview recipe reference",
             );
+        }
+    }
+    paths
+}
+
+fn preview_model_paths(root: &Path, failures: &mut Failures) -> Paths {
+    let mut paths = Paths::new();
+    let directory = root.join("docs/contributing/previews");
+    for file in files_with_extension(&directory, "ron", failures) {
+        let recipe = match Recipe::read(&file) {
+            Ok(recipe) => recipe,
+            Err(error) => {
+                failures.add(file.display(), error);
+                continue;
+            }
+        };
+        for model in recipe.referenced_models() {
+            if let Some(path) = repository_model_path(model) {
+                paths.insert(path.to_string_lossy().into_owned());
+            } else {
+                failures.add(
+                    file.display(),
+                    format!("expected a repository GLB, got {model:?}"),
+                );
+            }
         }
     }
     paths
