@@ -45,7 +45,7 @@ use std::{
 
 // Four magic bytes followed by the little-endian save schema version.
 const HEADER: &[u8; 6] = b"PLUT\x14\x00";
-const SAVE_FORMAT_VERSION: u16 = u16::from_le_bytes([HEADER[4], HEADER[5]]);
+pub(crate) const SAVE_FORMAT_VERSION: u16 = u16::from_le_bytes([HEADER[4], HEADER[5]]);
 const MAX_SAVE_BYTES: usize = 1024 * 1024;
 
 #[derive(Component)]
@@ -1553,7 +1553,7 @@ mod tests {
         let file = dir.path();
         let before = fs::read(&file).expect("read game-written save");
         let data = crate::save_inspector::inspect(Some(&file)).expect("inspect game save");
-        assert_eq!(data["format_version"], 20);
+        assert_eq!(data["format_version"], u64::from(SAVE_FORMAT_VERSION));
         assert_eq!(data["player_name"], "Test Player");
         assert!(data["journal"]["progress"].get("last_light").is_some());
         assert_eq!(data["encounters"]["relay_roach"]["actor"]["health"], 0.0);
