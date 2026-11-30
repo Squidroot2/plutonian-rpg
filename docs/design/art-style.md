@@ -23,8 +23,6 @@ Use plates, frames, fasteners, fabric-like coverings, stone and metal-like mater
 The crossing wagon's framed cover, paneled body and heavy wheels are a useful reference for a constructed, repairable object.
 Avoid introducing ordinary wooden construction that feels out of place on Pluto.
 Draw equipment from this world's materials and construction, not from Earth's medieval past: the setting is alien, not medieval.
-Religious iconography does not appear.
-A cross or similar symbol imports lore the game has not written, and structural bracing should be arranged so that it does not read as one.
 
 ## Color, materials and light
 
