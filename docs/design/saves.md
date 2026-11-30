@@ -65,7 +65,7 @@ There is no backward compatibility.
 When the schema changes,
 bump the version byte in `src/save.rs`,
 update the single decoder,
-and follow the [Version bump](#version-bump) checklist;
+and follow the [Version bump](../contributing/save_version_bump.md) checklist;
 saves written by any other version are rejected as unsupported
 rather than migrated.
 Do not add migrations or legacy decoders without an explicit request from
@@ -206,7 +206,7 @@ including the saved precision of positions and rotations.
 
 The `schema` subcommand prints the JSON Schema for this inspection document.
 The committed schema is `golden-saves/save.schema.json`;
-see [Version bump](#version-bump) for regenerating it when save types change.
+see [Version bump](../contributing/save_version_bump.md) for regenerating it when save types change.
 Point an editor's JSON Schema setting for fixtures under `golden-saves/<scenario>/` at this file
 to get completion and structural errors while editing fixtures.
 CI checks that the committed schema matches fresh output
@@ -229,30 +229,7 @@ which the rejection tests assert the loader refuses.
 A previous-version binary cannot be regenerated from JSON —
 the version lives in the save header, not the snapshot —
 so the probe stays a binary.
-Follow [Version bump](#version-bump) to roll both fixtures forward when bumping the save version.
-
-## Version bump
-
-Run `python3 scripts/bump_save_version.py` after bumping `HEADER` in `src/save.rs` to execute the mechanical steps below in order and report any remaining manual work,
-or perform the steps directly:
-
-1. **Roll the probe forward first**,
-   while the old JSON is still committed
-   (or from `HEAD` via a temporary `git worktree` if `HEADER` in `src/save.rs` is already bumped):
-   build the outgoing `plutonian-save` binary,
-   run `BEVY_ASSET_ROOT="$PWD" cargo run --locked --bin plutonian-save -- create tests/fixtures/inspector.json --output tests/fixtures/inspector-previous.save`,
-   and replace the old probe binary.
-2. **Update `tests/fixtures/inspector.json` and `golden-saves/after-old-relay/after-old-relay.json`**:
-   set `format_version` to the new version,
-   and add or update any new or changed fields with representative content.
-   Updating fixture content for new or changed fields is the semantic step and stays manual.
-3. **Regenerate `golden-saves/save.schema.json`**:
-   run `cargo run --locked --bin plutonian-save -- schema > golden-saves/save.schema.json`.
-4. **Run the checks**:
-   run `cargo test --locked`,
-   `python3 scripts/golden_saves.py`,
-   and `python3 scripts/check_save_schema.py --binary target/debug/plutonian-save`,
-   and confirm `tests/fixtures/` holds only `inspector.json` and `inspector-previous.save`.
+Follow [Version bump](../contributing/save_version_bump.md) to roll both fixtures forward when bumping the save version.
 
 ## Golden saves
 
