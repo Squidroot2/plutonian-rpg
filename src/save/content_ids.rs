@@ -29,6 +29,7 @@ pub(super) struct WireSnapshot {
     scrip: Scrip,
     world: SavedWorld,
     powers: KnownPowers<String>,
+    discovered_locations: BTreeSet<String>,
     merchants: BTreeMap<String, SavedMerchant<String>>,
 }
 
@@ -154,6 +155,12 @@ pub(super) fn wire_snapshot(snapshot: &Snapshot) -> WireSnapshot {
                 .collect(),
             active: snapshot.powers.active.map(|id| id.as_str().to_owned()),
         },
+        discovered_locations: snapshot
+            .discovered_locations
+            .0
+            .iter()
+            .map(|id| id.as_str().to_owned())
+            .collect(),
         merchants: snapshot
             .merchants
             .iter()
@@ -301,6 +308,12 @@ pub(super) fn into_snapshot(
                 .transpose()
                 .map_err(invalid_save)?,
         },
+        discovered_locations: DiscoveredLocations(
+            wire.discovered_locations
+                .into_iter()
+                .map(|id| ContentId::parse(&id).map_err(invalid_save))
+                .collect::<io::Result<_>>()?,
+        ),
         merchants: wire
             .merchants
             .into_iter()

@@ -10,7 +10,7 @@ use crate::{
     camera::{FollowCamera, Orbit},
     combat::{ConfirmedHit, Dead, Health, Hit},
     combat_feedback::DeathAnimation,
-    content::Items,
+    content::{Items, Locations},
     dialogue::{Dialogue, DialogueCatalog, Profile},
     dungeon::{
         ARCHIVE_HUSHCAP_HOME, ARCHIVE_LOG, ArchiveGate, Area, DungeonProgress, DungeonTarget,
@@ -18,7 +18,7 @@ use crate::{
     },
     enemy::{MeleePhase, MeleePursuit, ranged::SpitProjectile},
     equipment::{Equipment, WornEquipment},
-    experience::{Experience, ExperienceNotice},
+    experience::{DiscoveredLocations, Experience, ExperienceNotice},
     guard::{GuardPost, OutpostSecurity},
     hushcap::Hushcap,
     interaction::{
@@ -62,17 +62,47 @@ const RELAY_ROACH: EncounterId = EncounterId::Added(crate::content::ContentId::n
 const RELAY_ARCHIVE_HUSHCAP: EncounterId =
     EncounterId::Added(crate::content::ContentId::new("relay_archive_hushcap"));
 
-const BEACON_PROGRESS: CharacterProgress = CharacterProgress {
-    level: Level::new(2).expect("valid authored progress level"),
-    unspent: 3,
-};
-const RELAY_PROGRESS: CharacterProgress = CharacterProgress {
-    level: Level::new(3).expect("valid authored progress level"),
-    unspent: 6,
-};
-// Both kills occur one level above their authored enemy level.
-const RELAY_ROACH_XP: u64 = 25 * 3 / 4;
-const LOOTED_RELAY_XP: Experience = Experience(RELAY_ROACH_XP + super::SHIPPED_HUSHCAP_XP * 3 / 4);
+fn level_at_total(mut total: u64) -> Level {
+    let mut level = Level::FIRST;
+    while let Some(required) = Experience::required(level) {
+        if total < required {
+            break;
+        }
+        total -= required;
+        assert!(level.advance());
+    }
+    level
+}
+
+pub(super) fn earned_total(xp: Experience, progress: CharacterProgress) -> u64 {
+    let thresholds: u64 = (1..progress.level.get())
+        .map(|value| {
+            Experience::required(Level::new(value).expect("valid prior level"))
+                .expect("prior level has a threshold")
+        })
+        .sum();
+    assert_eq!(progress.unspent, (progress.level.get() - 1) * 3);
+    thresholds + xp.0
+}
+
+fn disposable_xp(amount: u64, enemy_level: u32, total_before: u64) -> u64 {
+    let difference = level_at_total(total_before)
+        .get()
+        .saturating_sub(enemy_level);
+    amount * u64::from(4_u32.saturating_sub(difference)) / 4
+}
+
+fn relay_total(discovery_xp: u64, quest_completed: bool, hushcap_defeated: bool) -> u64 {
+    let mut total = discovery_xp + 70;
+    total += disposable_xp(25, 1, total);
+    if quest_completed {
+        total += 120;
+    }
+    if hushcap_defeated {
+        total += disposable_xp(super::SHIPPED_HUSHCAP_XP, 2, total);
+    }
+    total
+}
 
 type HushcapData = (
     Entity,
@@ -341,6 +371,7 @@ pub(super) fn drive(
             &AttributeRanks,
             &CharacterProgress,
             &Experience,
+            &DiscoveredLocations,
             &WeaponAttack,
         ),
         With<Player>,
@@ -384,7 +415,7 @@ pub(super) fn drive(
         Query<(Entity, &'static StorageAction)>,
         Res<WeaponRackStorage>,
     ),
-    (hits, guard_smoke): (MessageWriter<Hit>, GuardSmoke),
+    (hits, guard_smoke, locations): (MessageWriter<Hit>, GuardSmoke, Res<Locations>),
     spatial: SpatialQuery,
     orbit: ResMut<Orbit>,
     (mut keys, mut mouse): (
@@ -404,6 +435,7 @@ pub(super) fn drive(
         ranks,
         attributes,
         xp,
+        discovered,
         thrust,
     )) = player.single_mut()
     else {
@@ -439,6 +471,12 @@ pub(super) fn drive(
         ranks,
         attributes,
         xp,
+        discovery_xp: locations
+            .locations
+            .iter()
+            .filter(|location| discovered.0.contains(&location.id))
+            .map(|location| u64::from(location.xp))
+            .sum(),
         thrust,
         position,
         now,
@@ -592,6 +630,7 @@ struct WorldFrame<'w, 's, 'a> {
     ranks: &'a AttributeRanks,
     attributes: &'a CharacterProgress,
     xp: &'a Experience,
+    discovery_xp: u64,
     thrust: &'a WeaponAttack,
     position: Vec3,
     now: f64,
@@ -1163,6 +1202,8 @@ fn discover_relay(frame: WorldFrame) {
         rows,
         texts,
         xp,
+        attributes,
+        discovery_xp,
         window,
         camera,
         mut keys,
@@ -1187,7 +1228,7 @@ fn discover_relay(frame: WorldFrame) {
             assert_eq!(inventory.count(ItemKind::BeaconCore), 1);
             assert!(quest.expects(QuestAction::TalkedToNemi));
             assert!(!quest.beacon_powered());
-            assert_eq!(*xp, Experience(0));
+            assert_eq!(earned_total(*xp, *attributes), discovery_xp);
             assert_eq!(
                 dialogue.text(),
                 Some(catalog.notice_text(CORE_RECOVERED_BEFORE_MEETING))
@@ -1275,6 +1316,7 @@ fn unlock_relay(frame: WorldFrame) {
         xp_notice,
         attributes,
         xp,
+        discovery_xp,
         gate,
         mut orbit,
         mut keys,
@@ -1364,10 +1406,12 @@ fn unlock_relay(frame: WorldFrame) {
         WorldCheck::TurnIn => {
             assert!(quest.is_complete(LAST_LIGHT));
             assert_eq!(inventory.count(ItemKind::BeaconCore), 0);
-            assert_eq!((*attributes, *xp), (BEACON_PROGRESS, Experience(0)));
-            assert_eq!(
-                xp_notice.text.as_deref(),
-                Some("+70 XP | Level 2 (+3 attribute points)")
+            assert_eq!(earned_total(*xp, *attributes), discovery_xp + 70);
+            assert!(
+                xp_notice
+                    .text
+                    .as_deref()
+                    .is_some_and(|text| text.starts_with("+70 XP"))
             );
             assert_eq!(
                 dialogue.text(),
@@ -1468,6 +1512,8 @@ fn check_relay_encounters(frame: WorldFrame) {
         entity,
         player_health,
         xp,
+        attributes,
+        discovery_xp,
         position,
         spatial,
         capsule,
@@ -1520,7 +1566,10 @@ fn check_relay_encounters(frame: WorldFrame) {
         WorldCheck::ApproachRoach => {
             let (roach, corpse, dead) = relay_encounter(&roaches, RELAY_ROACH);
             assert!(dead);
-            assert_eq!(*xp, Experience(RELAY_ROACH_XP));
+            assert_eq!(
+                earned_total(*xp, *attributes),
+                relay_total(discovery_xp, false, false)
+            );
             if nearby.0 == Some((roach, InteractionTarget::Corpse)) {
                 keys.press(KeyCode::KeyE);
                 *phase = WorldCheck::TakeRoachMeat;
@@ -1617,6 +1666,7 @@ fn finish_relay_quest(frame: WorldFrame) {
         xp_notice,
         attributes,
         xp,
+        discovery_xp,
         mut orbit,
         mut keys,
         mut commands,
@@ -1653,12 +1703,14 @@ fn finish_relay_quest(frame: WorldFrame) {
             assert_eq!(quest.status(CONTAIN_THE_HUSHCAPS), None);
             assert!(!relay_encounter(&hushcaps, RELAY_ARCHIVE_HUSHCAP).4);
             assert_eq!(
-                (*attributes, *xp),
-                (RELAY_PROGRESS, Experience(RELAY_ROACH_XP))
+                earned_total(*xp, *attributes),
+                relay_total(discovery_xp, true, false)
             );
-            assert_eq!(
-                xp_notice.text.as_deref(),
-                Some("+120 XP | Level 3 (+3 attribute points)")
+            assert!(
+                xp_notice
+                    .text
+                    .as_deref()
+                    .is_some_and(|text| text.starts_with("+120 XP"))
             );
             assert_eq!(dialogue.text(), Some(catalog.notice_text(ARCHIVE_LOG)));
             capture(&mut commands, "relay-discovery");
@@ -1874,6 +1926,8 @@ fn fight_hushcap(frame: WorldFrame) {
         nearby,
         inventory,
         xp,
+        attributes,
+        discovery_xp,
         thrust,
         mut commands,
         mut keys,
@@ -1903,7 +1957,10 @@ fn fight_hushcap(frame: WorldFrame) {
         WorldCheck::FightHushcap { saw_spit } if dead => {
             assert!(saw_spit, "the Hushcap should spit during the fight");
             assert!(!solid, "the Hushcap must release its collider on death");
-            assert_eq!(*xp, LOOTED_RELAY_XP);
+            assert_eq!(
+                earned_total(*xp, *attributes),
+                relay_total(discovery_xp, true, true)
+            );
             assert_eq!(
                 loot.stacks.first().expect("Hushcap corpse loot").item,
                 ItemKind::Mycelium
@@ -2053,6 +2110,7 @@ fn check_bed_rollback(frame: WorldFrame) {
         ranks,
         attributes,
         xp,
+        discovery_xp,
         xp_notice,
         position,
         spatial,
@@ -2092,7 +2150,10 @@ fn check_bed_rollback(frame: WorldFrame) {
                 checkpoint.checkpoint().is_some(),
                 "the cot must write the checkpoint"
             );
-            assert_eq!((*attributes, *xp), (RELAY_PROGRESS, LOOTED_RELAY_XP));
+            assert_eq!(
+                earned_total(*xp, *attributes),
+                relay_total(discovery_xp, true, true)
+            );
             commands.ecs.entity(entity).insert((
                 AttributeRanks::default().with_rank(AttributeId::Vitality, 8),
                 CharacterProgress {
@@ -2140,7 +2201,10 @@ fn check_bed_rollback(frame: WorldFrame) {
             guard_smoke.check_posts(&spatial);
             assert!(!quest.has_occurred(QuestAction::AttackedNemi));
             assert_eq!(ranks.rank(AttributeId::Vitality), SAVED_VITALITY);
-            assert_eq!((*attributes, *xp), (RELAY_PROGRESS, LOOTED_RELAY_XP));
+            assert_eq!(
+                earned_total(*xp, *attributes),
+                relay_total(discovery_xp, true, true)
+            );
             assert!(
                 xp_notice.text.is_none(),
                 "restored completions must not award XP again"

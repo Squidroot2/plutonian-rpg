@@ -133,6 +133,7 @@ pub(crate) struct NewPlayerName(pub(crate) String);
     crate::blocking::BlockStance,
     RangedCycle,
     crate::powers::KnownPowers,
+    crate::experience::DiscoveredLocations,
     crate::powers::CastCycle,
     FootstepCadence,
     Inventory,

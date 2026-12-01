@@ -381,7 +381,7 @@
     "npc_contributions": [],
     "player": 70
   },
-  "format_version": 22,
+  "format_version": 23,
   "inventory": {
     "loaded": {},
     "stacks": {
@@ -730,6 +730,7 @@
     }
   ],
   "player_name": "Smoke",
+  "discovered_locations": ["nivalis", "old_relay"],
   "powers": {
     "active": null,
     "known": []

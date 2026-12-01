@@ -13,6 +13,7 @@ Use `--data-root <path>` to validate catalogs in another data directory.
 - `data/enemies/catalog.enemy.ron` contains each enemy's health, XP, loot stack, and archetype-specific movement and attack tuning.
 - `data/npcs/catalog.npc.ron` contains Plutonian NPC ranks, worn gear, and starting bags.
 - `data/world/catalog.placement.ron` contains starter chest stock, pickups, and non-guard encounters.
+- `data/locations/catalog.location.ron` contains discovery positions, radii, XP rewards, and map landmarks.
 
 Use stable IDs of up to 48 lowercase ASCII letters, digits, or underscores.
 Start each ID with a letter.
@@ -134,6 +135,11 @@ Positions are world coordinates in meters, including for `OldRelay`.
 Place pickups and moving enemies just above traversable ground so their grounding probes can find the floor.
 Place stationary Hushcaps at floor height.
 Yaw is optional and defaults to zero.
+
+Locations use horizontal distance from their authored position.
+Nivalis starts discovered, and discovered locations are restored from the last bed checkpoint.
+Landmark polylines follow the authored terrain and waystone trail;
+update them when that geometry changes.
 
 Edit an encounter entry to change its enemy definition or position.
 Guard posts remain scripted and reserve the `guard_west` and `guard_east` IDs.
