@@ -104,6 +104,11 @@ impl PlayerName {
 #[derive(Resource, Default)]
 pub(crate) struct NewPlayerName(pub(crate) String);
 
+/// The background chosen on the title screen for the run being created.
+/// `None` outside the creation flow; the arena keeps its fixed baseline then.
+#[derive(Resource, Default)]
+pub(crate) struct NewBackground(pub(crate) Option<crate::content::BackgroundId>);
+
 #[derive(Component, Default)]
 #[require(Dodge, Health = Health::new(AttributeRanks::default().effects().health), Defense, crate::combat::HitProtection = crate::combat::HitProtection::new(PLAYER_HIT_PROTECTION_SECONDS))]
 #[require(HealthRecovery = HealthRecovery::character(AttributeRanks::default().effects().health_per_second))]

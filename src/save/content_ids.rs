@@ -16,6 +16,7 @@ use super::*;
 #[schemars(deny_unknown_fields)]
 pub(super) struct WireSnapshot {
     player_name: String,
+    background: Option<BackgroundId>,
     journal: SavedJournal,
     inventory: Inventory<String>,
     equipment: Equipment<String>,
@@ -83,6 +84,7 @@ fn parse_inventory(inventory: Inventory<String>) -> io::Result<Inventory> {
 pub(super) fn wire_snapshot(snapshot: &Snapshot) -> WireSnapshot {
     WireSnapshot {
         player_name: snapshot.player_name.clone(),
+        background: snapshot.background,
         journal: snapshot.journal.clone(),
         inventory: string_inventory(&snapshot.inventory),
         equipment: Equipment {
@@ -218,6 +220,7 @@ pub(super) fn into_snapshot(
     set_cavern_defeats(&mut journal, defeats)?;
     Ok(Snapshot {
         player_name: wire.player_name,
+        background: wire.background,
         journal,
         inventory: parse_inventory(wire.inventory)?,
         equipment: Equipment {

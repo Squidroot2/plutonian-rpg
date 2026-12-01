@@ -3,6 +3,16 @@
   "title": "InspectorDocument",
   "type": "object",
   "properties": {
+    "background": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/BackgroundId"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "cavern_defeats": {
       "type": "array",
       "items": {
@@ -118,6 +128,20 @@
     "npcs"
   ],
   "$defs": {
+    "BackgroundId": {
+      "description": "The eight starting professions a new character picks from after name entry.\nA background only decides starting state; it has no ongoing effects.",
+      "type": "string",
+      "enum": [
+        "soldier",
+        "rogue",
+        "explorer",
+        "trapper",
+        "mystic",
+        "miner",
+        "trader",
+        "guard"
+      ]
+    },
     "Behavior": {
       "oneOf": [
         {

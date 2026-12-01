@@ -6,6 +6,7 @@
 //! This module also defines the compact IDs shared by catalog references and
 //! save data.
 
+mod backgrounds;
 mod enemies;
 mod items;
 mod locations;
@@ -15,6 +16,7 @@ mod powers;
 #[cfg(test)]
 pub(crate) mod tests;
 
+pub(crate) use backgrounds::{BackgroundId, Backgrounds};
 pub(crate) use enemies::{Enemies, EnemyArchetype, EnemyDefinition};
 pub use items::{ItemKind, Items};
 pub(crate) use items::{RangedDetails, WeaponStats, is_model_path};
@@ -145,6 +147,7 @@ struct CatalogHandles {
     npcs: Handle<Npcs>,
     powers: Handle<Powers>,
     locations: Handle<Locations>,
+    backgrounds: Handle<Backgrounds>,
     started: Instant,
 }
 
@@ -158,6 +161,7 @@ impl Plugin for ContentPlugin {
         register::<Npcs>(app);
         register::<Powers>(app);
         register::<Locations>(app);
+        register::<Backgrounds>(app);
         app.add_observer(placements::spawn_encounters)
             .add_systems(OnEnter(GameState::Boot), request_catalogs)
             .add_systems(Update, prepare_catalogs.run_if(in_state(GameState::Boot)));
@@ -184,9 +188,11 @@ pub(crate) fn read_save_catalogs(
     let placements = read(root)?;
     let npcs = read(root)?;
     let powers = read(root)?;
+    let backgrounds: Backgrounds = read(root)?;
     let locations: Locations = read(root)?;
     locations.validate().map_err(io::Error::other)?;
-    validate_catalogs(&items, &enemies, &placements, &npcs, &powers).map_err(io::Error::other)?;
+    validate_catalogs(&items, &enemies, &placements, &npcs, &powers, &backgrounds)
+        .map_err(io::Error::other)?;
     Ok((items, placements, powers))
 }
 
@@ -210,7 +216,7 @@ pub fn validate_data_root(root: &std::path::Path) -> Result<(), String> {
         Ok(catalog)
     }
 
-    // Keep these four checks in sync with `validate_catalogs`; this path adds per-file reporting.
+    // Keep these checks in sync with `validate_catalogs`; this path adds per-file reporting.
     let items: Items = validate("items/catalog.item.ron", read(root), |catalog: &Items| {
         catalog.validate()
     })?;
@@ -227,7 +233,7 @@ pub fn validate_data_root(root: &std::path::Path) -> Result<(), String> {
     validate("npcs/catalog.npc.ron", read(root), |catalog: &Npcs| {
         catalog.validate(&items)
     })?;
-    validate(
+    let powers: Powers = validate(
         "powers/catalog.power.ron",
         read(root),
         |catalog: &Powers| catalog.validate(),
@@ -236,6 +242,11 @@ pub fn validate_data_root(root: &std::path::Path) -> Result<(), String> {
         "locations/catalog.location.ron",
         read(root),
         |catalog: &Locations| catalog.validate(),
+    )?;
+    validate(
+        "backgrounds/catalog.background.ron",
+        read(root),
+        |catalog: &Backgrounds| catalog.validate(&items, &powers),
     )?;
 
     let dialogue_path = "dialogue/catalog.dialogue.ron";
@@ -272,13 +283,15 @@ fn validate_catalogs(
     placements: &Placements,
     npcs: &Npcs,
     powers: &Powers,
+    backgrounds: &Backgrounds,
 ) -> Result<(), String> {
     // Keep this list in sync with `validate_data_root`, which reports each catalog separately.
     items.validate()?;
     enemies.validate(items)?;
     placements.validate(items, enemies)?;
     npcs.validate(items)?;
-    powers.validate()
+    powers.validate()?;
+    backgrounds.validate(items, powers)
 }
 
 fn request_catalogs(mut commands: Commands, server: Res<AssetServer>) {
@@ -289,6 +302,7 @@ fn request_catalogs(mut commands: Commands, server: Res<AssetServer>) {
         npcs: server.load(Npcs::PATH),
         powers: server.load(Powers::PATH),
         locations: server.load(Locations::PATH),
+        backgrounds: server.load(Backgrounds::PATH),
         started: Instant::now(),
     });
 }
@@ -303,6 +317,7 @@ fn prepare_catalogs(
     npcs: Res<Assets<Npcs>>,
     powers: Res<Assets<Powers>>,
     locations: Res<Assets<Locations>>,
+    backgrounds: Res<Assets<Backgrounds>>,
     mut status: ResMut<LoadStatus>,
     mut next: ResMut<NextState<GameState>>,
 ) {
@@ -313,6 +328,7 @@ fn prepare_catalogs(
         (handles.npcs.id().untyped(), Npcs::PATH),
         (handles.powers.id().untyped(), Powers::PATH),
         (handles.locations.id().untyped(), Locations::PATH),
+        (handles.backgrounds.id().untyped(), Backgrounds::PATH),
     ] {
         if let Some(LoadState::Failed(error)) = server.get_load_state(id) {
             status.error = Some(format!("Could not load {path}: {error}"));
@@ -325,17 +341,27 @@ fn prepare_catalogs(
         next.set(GameState::Failed);
         return;
     }
-    let (Some(items), Some(enemies), Some(placements), Some(npcs), Some(powers), Some(locations)) = (
+    let (
+        Some(items),
+        Some(enemies),
+        Some(placements),
+        Some(npcs),
+        Some(powers),
+        Some(locations),
+        Some(backgrounds),
+    ) = (
         items.get(&handles.items),
         enemies.get(&handles.enemies),
         placements.get(&handles.placements),
         npcs.get(&handles.npcs),
         powers.get(&handles.powers),
         locations.get(&handles.locations),
-    ) else {
+        backgrounds.get(&handles.backgrounds),
+    )
+    else {
         return;
     };
-    if let Err(error) = validate_catalogs(items, enemies, placements, npcs, powers)
+    if let Err(error) = validate_catalogs(items, enemies, placements, npcs, powers, backgrounds)
         .and_then(|()| locations.validate())
     {
         status.error = Some(error);
@@ -348,6 +374,7 @@ fn prepare_catalogs(
     commands.insert_resource(npcs.clone());
     commands.insert_resource(powers.clone());
     commands.insert_resource(locations.clone());
+    commands.insert_resource(backgrounds.clone());
     commands.remove_resource::<CatalogHandles>();
     next.set(GameState::Title);
 }
@@ -356,6 +383,8 @@ pub(crate) fn positive(value: f32) -> bool {
     value.is_finite() && value > 0.0
 }
 
+#[cfg(test)]
+pub(crate) use backgrounds::test_backgrounds;
 #[cfg(test)]
 pub(crate) use enemies::test_enemies;
 #[cfg(test)]

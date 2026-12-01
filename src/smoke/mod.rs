@@ -21,7 +21,7 @@ use crate::{
     GameState,
     attributes::CarryLimits,
     camera::Orbit,
-    content::Items,
+    content::{BackgroundId, Backgrounds, Items},
     dialogue::{Dialogue, Page, Screen, Speaker},
     equipment::Equipment,
     interaction::{InteractionTarget, Nearby, Target},
@@ -34,6 +34,7 @@ use crate::{
     ui::menu_ui::{MenuTab, PlayerMenu},
     ui::quest_ui::{QuestRow, QuestSelection},
     ui::title::TitleBackdrop,
+    ui::title::profession::ProfessionPicker,
     world::{ARENA_BOULDER_SITES, ARENA_WALL, SmokeRun, WorldLayout},
 };
 use avian3d::prelude::*;
@@ -289,15 +290,23 @@ fn report_exit_timing(
     }
 }
 
+#[derive(Default)]
+struct TitleShots {
+    title: Option<Entity>,
+    name: Option<Entity>,
+    profession: Option<Entity>,
+}
+
 fn start_from_title(
     backdrop: Query<&ImageNode, With<TitleBackdrop>>,
     captures: Query<(), With<Screenshot>>,
     assets: Res<Assets<Image>>,
     game_assets: Option<Res<crate::loading::GameAssets>>,
+    profession: Res<ProfessionPicker>,
+    backgrounds: Option<Res<Backgrounds>>,
     time: Res<Time>,
     mut ready_at: Local<Option<Duration>>,
-    mut screenshot: Local<Option<Entity>>,
-    mut name_screenshot: Local<Option<Entity>>,
+    mut shots: Local<TitleShots>,
     mut name_ready_at: Local<Option<Duration>>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut commands: SmokeCommands,
@@ -309,7 +318,7 @@ fn start_from_title(
         game_assets.is_none(),
         "the title screen must defer world loading"
     );
-    if let Some(entity) = *screenshot {
+    if let Some(entity) = shots.title {
         if captures.get(entity).is_err() {
             match *phase {
                 0 => {
@@ -320,11 +329,14 @@ fn start_from_title(
                     keys.release(KeyCode::Enter);
                     let ready_at = *name_ready_at.get_or_insert(time.elapsed());
                     if time.elapsed() - ready_at >= Duration::from_millis(250) {
-                        *name_screenshot = Some(capture(&mut commands, "name-entry"));
+                        shots.name = Some(capture(&mut commands, "name-entry"));
                         *phase = 2;
                     }
                 }
-                2 if name_screenshot.is_some_and(|entity| captures.get(entity).is_err()) => {
+                2 if shots
+                    .name
+                    .is_some_and(|entity| captures.get(entity).is_err()) =>
+                {
                     if let Ok(window) = windows.single() {
                         keyboard.write(ScriptedTextInput::press(
                             window,
@@ -346,6 +358,40 @@ fn start_from_title(
                         *phase = 4;
                     }
                 }
+                4 => {
+                    if profession.is_open() {
+                        shots.profession = Some(capture(&mut commands, "profession"));
+                        *phase = 5;
+                    }
+                }
+                5 if shots
+                    .profession
+                    .is_some_and(|entity| captures.get(entity).is_err()) =>
+                {
+                    // The smoke baseline keeps every rank at 10, so the run picks
+                    // the all-baseline Guard profession before entering the world.
+                    let guard = backgrounds
+                        .as_deref()
+                        .and_then(|catalog| {
+                            catalog.ordered().position(|id| id == BackgroundId::Guard)
+                        })
+                        .unwrap_or(0);
+                    if profession.selected() == guard {
+                        keys.press(KeyCode::Enter);
+                        *phase = 6;
+                    } else {
+                        keys.press(KeyCode::KeyS);
+                        *phase = 7;
+                    }
+                }
+                6 => {
+                    keys.release(KeyCode::Enter);
+                    *phase = 8;
+                }
+                7 => {
+                    keys.release(KeyCode::KeyS);
+                    *phase = 5;
+                }
                 _ => {}
             }
         }
@@ -356,7 +402,7 @@ fn start_from_title(
         // Give the renderer time to prepare the first UI pipelines after loading the texture.
         let ready_at = *ready_at.get_or_insert(time.elapsed());
         if time.elapsed() - ready_at >= Duration::from_millis(250) {
-            *screenshot = Some(capture(&mut commands, "title"));
+            shots.title = Some(capture(&mut commands, "title"));
         }
     }
 }

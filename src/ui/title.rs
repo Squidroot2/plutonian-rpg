@@ -1,9 +1,11 @@
 pub(crate) mod picker;
+pub(crate) mod profession;
 
 use crate::{
     GameState,
+    content::Backgrounds,
     controls::{Control, Keybinds},
-    save::{RunSave, SaveSlot},
+    save::SaveSlot,
     ui::menu_ui,
     ui::settings::SettingsMenu,
 };
@@ -17,6 +19,7 @@ use bevy::{
     picking::hover::PickingInteraction,
     prelude::*,
 };
+use profession::ProfessionPicker;
 use strum::VariantArray;
 
 pub struct TitlePlugin;
@@ -57,6 +60,11 @@ impl NameEntry {
     pub(super) fn is_open(&self) -> bool {
         self.open
     }
+
+    pub(super) fn reopen(&mut self) {
+        self.open = true;
+        self.error = false;
+    }
 }
 
 #[derive(Component)]
@@ -75,9 +83,11 @@ impl Plugin for TitlePlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<KeyboardInput>()
             .add_plugins(picker::SavePickerPlugin)
+            .add_plugins(profession::ProfessionPlugin)
             .init_resource::<MenuSelection>()
             .init_resource::<NameEntry>()
             .init_resource::<crate::player::NewPlayerName>()
+            .init_resource::<crate::player::NewBackground>()
             .add_systems(OnEnter(GameState::Title), setup)
             .add_systems(
                 PreUpdate,
@@ -310,14 +320,15 @@ fn navigate(
     keys: Res<ButtonInput<KeyCode>>,
     mut selection: ResMut<MenuSelection>,
     mut settings: ResMut<SettingsMenu>,
-    mut next: ResMut<NextState<GameState>>,
+    next: Res<NextState<GameState>>,
     mut exit: MessageWriter<AppExit>,
-    mut slot: ResMut<SaveSlot>,
-    mut run: ResMut<RunSave>,
+    slot: Res<SaveSlot>,
     mut entry: ResMut<NameEntry>,
     mut name: ResMut<crate::player::NewPlayerName>,
     mut input: MessageReader<KeyboardInput>,
     mut picker: ResMut<picker::SavePicker>,
+    mut profession: ResMut<ProfessionPicker>,
+    backgrounds: Option<Res<Backgrounds>>,
 ) {
     if picker.open {
         input.clear();
@@ -341,10 +352,8 @@ fn navigate(
                     let trimmed = entry.text.trim();
                     if crate::player::PlayerName::valid(trimmed) {
                         name.0 = trimmed.to_owned();
-                        run.start_fresh();
-                        slot.start_fresh();
                         entry.open = false;
-                        next.set(GameState::Loading);
+                        profession.open();
                     } else {
                         entry.error = true;
                     }
@@ -364,6 +373,15 @@ fn navigate(
                 _ => {}
             }
         }
+        return;
+    }
+    if profession.is_open() {
+        let count = backgrounds
+            .as_deref()
+            .map(|catalog| catalog.ordered().count())
+            .unwrap_or(0);
+        profession::handle_keys(&bindings, &keys, &mut profession, count);
+        input.clear();
         return;
     }
     input.clear();
@@ -419,9 +437,11 @@ fn click(
     slot: Res<SaveSlot>,
     mut entry: ResMut<NameEntry>,
     mut picker: ResMut<picker::SavePicker>,
+    profession: Res<ProfessionPicker>,
 ) {
     if !picker.open
         && !entry.open
+        && !profession.is_open()
         && *state.get() == GameState::Title
         && !settings.is_open()
         && matches!(*next, NextState::Unchanged)

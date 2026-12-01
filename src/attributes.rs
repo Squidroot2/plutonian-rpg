@@ -542,6 +542,7 @@ fn sync_focus(
 enum CharacterText {
     Name,
     Progress,
+    Background,
     Attribute(AttributeId),
 }
 
@@ -558,6 +559,7 @@ pub(crate) fn spawn_character(page: &mut ChildSpawnerCommands) {
         .with_children(|pane| {
             pane.spawn((CharacterText::Name, Text::default(), text_style(18.0)));
             pane.spawn((CharacterText::Progress, Text::default(), text_style(18.0)));
+            pane.spawn((CharacterText::Background, Text::default(), text_style(18.0)));
             for id in AttributeId::VARIANTS {
                 pane.spawn((Node {
                     align_items: AlignItems::Center,
@@ -697,14 +699,16 @@ fn refresh_character(
             Ref<CharacterProgress>,
             Ref<Experience>,
             &crate::player::PlayerName,
+            Option<&crate::content::BackgroundId>,
         ),
         (With<Player>, Without<Dead>),
     >,
+    backgrounds: Option<Res<crate::content::Backgrounds>>,
     mut texts: Query<(&CharacterText, &mut Text)>,
     mut buttons: Query<(&SpendButton, &mut BackgroundColor)>,
 ) {
     use crate::ui::menu_ui::{BUTTON, DISABLED};
-    let Ok((ranks, progress, xp, name)) = players.single() else {
+    let Ok((ranks, progress, xp, name, background)) = players.single() else {
         return;
     };
     if !menu.is_on(MenuTab::Character)
@@ -726,6 +730,18 @@ fn refresh_character(
                     progress.unspent
                 )
             }
+            CharacterText::Background => {
+                let profession = background
+                    .copied()
+                    .map(|id| {
+                        backgrounds
+                            .as_deref()
+                            .map(|catalog| catalog.name(id))
+                            .unwrap_or(id.key())
+                    })
+                    .unwrap_or("—");
+                format!("Profession: {profession}")
+            }
             CharacterText::Attribute(id) => format!("{} {}", id.name(), ranks.rank(id)),
         };
         text.set_if_neq(Text::new(value));
@@ -739,8 +755,50 @@ fn refresh_character(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::interaction::pointer_click;
+    use crate::{content::BackgroundId, interaction::pointer_click};
     use bevy::state::app::StatesPlugin;
+
+    /// The Character tab shows the saved profession from the backgrounds catalog.
+    #[test]
+    fn character_tab_shows_the_chosen_profession() {
+        use crate::{content::test_backgrounds, player::PlayerName, ui::menu_ui::PlayerMenu};
+        use bevy::ecs::system::RunSystemOnce;
+
+        for (background, expected) in [
+            (Some(BackgroundId::Guard), "Profession: Guard"),
+            (None, "Profession: —"),
+        ] {
+            let mut app = App::new();
+            app.add_plugins((MinimalPlugins, StatesPlugin, AttributesPlugin))
+                .insert_state(GameState::Playing)
+                .insert_resource(test_backgrounds())
+                .init_resource::<PlayerMenu>();
+            let world = app.world_mut();
+            world.resource_mut::<PlayerMenu>().show(MenuTab::Character);
+            let mut player = world.spawn((
+                Player::default(),
+                PlayerName("Smoke".into()),
+                CharacterProgress::default(),
+            ));
+            if let Some(id) = background {
+                player.insert(id);
+            }
+            world
+                .run_system_once(|mut commands: Commands| {
+                    commands
+                        .spawn(Node::default())
+                        .with_children(spawn_character);
+                })
+                .expect("spawn the Character tab");
+            app.update();
+            let mut texts = app.world_mut().query::<&Text>();
+            let shown: Vec<String> = texts.iter(app.world()).map(|text| text.0.clone()).collect();
+            assert!(
+                shown.iter().any(|text| text == expected),
+                "the Character tab must show {expected}, got {shown:?}"
+            );
+        }
+    }
 
     #[test]
     fn marksmanship_uses_the_melee_damage_curve() {

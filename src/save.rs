@@ -8,7 +8,9 @@ use crate::{
     attributes::{AttributeId, AttributeRanks},
     camera::Orbit,
     combat::{ActorDefeated, CombatSystems, ConfirmedHit, Dead, Health, Hit},
-    content::{CollectedPickups, ContentId, Items, NpcId, PlacedPickup, Placements, Powers},
+    content::{
+        BackgroundId, CollectedPickups, ContentId, Items, NpcId, PlacedPickup, Placements, Powers,
+    },
     dialogue::{Dialogue, DialogueClick},
     dungeon::{Area, DungeonProgress},
     equipment::{Equipment, EquipmentSlot},
@@ -47,7 +49,7 @@ use std::{
 };
 
 // Four magic bytes followed by the little-endian save schema version.
-const HEADER: &[u8; 6] = b"PLUT\x17\x00";
+const HEADER: &[u8; 6] = b"PLUT\x18\x00";
 pub(crate) const SAVE_FORMAT_VERSION: u16 = u16::from_le_bytes([HEADER[4], HEADER[5]]);
 const MAX_SAVE_BYTES: usize = 1024 * 1024;
 
@@ -201,6 +203,8 @@ impl SavedNpc {
 #[derive(Clone)]
 pub(crate) struct Snapshot {
     pub(crate) player_name: String,
+    /// The profession chosen at creation, if the run started through it.
+    pub(crate) background: Option<BackgroundId>,
     pub(crate) journal: SavedJournal,
     inventory: Inventory,
     equipment: Equipment,
@@ -1009,6 +1013,7 @@ pub(crate) fn save_at_bed(
         (
             &Player,
             &crate::player::PlayerName,
+            Option<&BackgroundId>,
             &mut Health,
             &AttributeRanks,
             &CharacterProgress,
@@ -1061,6 +1066,7 @@ pub(crate) fn save_at_bed(
     let Ok((
         player,
         name,
+        background,
         mut player_health,
         ranks,
         progress,
@@ -1083,6 +1089,7 @@ pub(crate) fn save_at_bed(
     let (next_clock, due) = next_sleep_clock(&clock);
     let snapshot = Snapshot {
         player_name: name.0.clone(),
+        background: background.copied(),
         journal: journal.snapshot(),
         inventory: inventory.clone(),
         equipment: equipment.clone(),
@@ -2597,6 +2604,19 @@ mod tests {
     }
 
     #[test]
+    fn bed_save_preserves_the_chosen_background() {
+        let dir = TestDirectory::new();
+        let (mut world, bed, player, _) = bed_world(dir.path());
+        world.entity_mut(player).insert(BackgroundId::Guard);
+        interact_with(&mut world, bed);
+        let saved = read_save(&dir.path()).expect("read the background save");
+        assert_eq!(saved.background, Some(BackgroundId::Guard));
+        let data =
+            crate::save_inspector::inspect(Some(&dir.path())).expect("inspect background save");
+        assert_eq!(data["background"], "guard");
+    }
+
+    #[test]
     fn discovered_locations_survive_bed_save_and_reload() {
         let dir = TestDirectory::new();
         let (mut world, bed, _, _) = bed_world(dir.path());
@@ -3079,6 +3099,7 @@ mod tests {
                 .insert_resource(test_items().clone())
                 .insert_resource(crate::content::test_placements().clone())
                 .insert_resource(crate::content::test_powers().clone())
+                .insert_resource(crate::content::test_backgrounds().clone())
                 .insert_resource(SaveSlot::open(Some(dir.0.clone())))
                 .add_plugins(TitlePlugin);
             app.update();
@@ -3132,64 +3153,91 @@ mod tests {
             app.update();
             assert!(app.world().resource::<RunSave>().checkpoint().is_some());
             assert!(app.world().resource::<SaveSlot>().available());
-            let window = app.world_mut().spawn_empty().id();
-            for (logical_key, text) in [
-                (bevy::input::keyboard::Key::Enter, None),
-                (
-                    bevy::input::keyboard::Key::Character("invalid!".into()),
-                    Some("invalid!".into()),
-                ),
-                (
-                    bevy::input::keyboard::Key::Character("abcdefghijklmnopq".into()),
-                    Some("abcdefghijklmnopq".into()),
-                ),
-                (bevy::input::keyboard::Key::Enter, None),
-            ] {
-                app.world_mut()
-                    .write_message(bevy::input::keyboard::KeyboardInput {
-                        key_code: KeyCode::Enter,
-                        logical_key,
-                        state: bevy::input::ButtonState::Pressed,
-                        text,
-                        repeat: false,
-                        window,
-                    });
-                app.update();
-                assert_eq!(
-                    *app.world().resource::<State<GameState>>().get(),
-                    GameState::Title
-                );
-                assert!(
-                    app.world()
-                        .resource::<crate::player::NewPlayerName>()
-                        .0
-                        .is_empty()
-                );
-            }
-            for (logical_key, text) in [
-                (
-                    bevy::input::keyboard::Key::Character("New Name".into()),
-                    Some("New Name".into()),
-                ),
-                (bevy::input::keyboard::Key::Enter, None),
-            ] {
-                app.world_mut()
-                    .write_message(bevy::input::keyboard::KeyboardInput {
-                        key_code: KeyCode::Enter,
-                        logical_key,
-                        state: bevy::input::ButtonState::Pressed,
-                        text,
-                        repeat: false,
-                        window,
-                    });
-                app.update();
-            }
-            assert!(app.world().resource::<RunSave>().checkpoint().is_none());
+            submit_name_then_confirm_profession(&mut app);
+        }
+    }
+
+    /// Type a name on the title screen, then confirm the profession question.
+    /// The fresh run starts on confirmation, clearing any loaded checkpoint.
+    fn submit_name_then_confirm_profession(app: &mut App) {
+        let window = app.world_mut().spawn_empty().id();
+        for (logical_key, text) in [
+            (bevy::input::keyboard::Key::Enter, None),
+            (
+                bevy::input::keyboard::Key::Character("invalid!".into()),
+                Some("invalid!".into()),
+            ),
+            (
+                bevy::input::keyboard::Key::Character("abcdefghijklmnopq".into()),
+                Some("abcdefghijklmnopq".into()),
+            ),
+            (bevy::input::keyboard::Key::Enter, None),
+        ] {
+            app.world_mut()
+                .write_message(bevy::input::keyboard::KeyboardInput {
+                    key_code: KeyCode::Enter,
+                    logical_key,
+                    state: bevy::input::ButtonState::Pressed,
+                    text,
+                    repeat: false,
+                    window,
+                });
+            app.update();
             assert_eq!(
-                app.world().resource::<crate::player::NewPlayerName>().0,
-                "New Name"
+                *app.world().resource::<State<GameState>>().get(),
+                GameState::Title
+            );
+            assert!(
+                app.world()
+                    .resource::<crate::player::NewPlayerName>()
+                    .0
+                    .is_empty()
             );
         }
+        for (logical_key, text) in [
+            (
+                bevy::input::keyboard::Key::Character("New Name".into()),
+                Some("New Name".into()),
+            ),
+            (bevy::input::keyboard::Key::Enter, None),
+        ] {
+            app.world_mut()
+                .write_message(bevy::input::keyboard::KeyboardInput {
+                    key_code: KeyCode::Enter,
+                    logical_key,
+                    state: bevy::input::ButtonState::Pressed,
+                    text,
+                    repeat: false,
+                    window,
+                });
+            app.update();
+        }
+        assert!(
+            app.world()
+                .resource::<crate::ui::title::profession::ProfessionPicker>()
+                .is_open()
+        );
+        assert!(app.world().resource::<RunSave>().checkpoint().is_some());
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::Enter);
+        app.update();
+        app.update();
+        assert_eq!(
+            *app.world().resource::<State<GameState>>().get(),
+            GameState::Loading
+        );
+        assert!(app.world().resource::<RunSave>().checkpoint().is_none());
+        assert_eq!(
+            app.world().resource::<crate::player::NewPlayerName>().0,
+            "New Name"
+        );
+        assert!(
+            app.world()
+                .resource::<crate::player::NewBackground>()
+                .0
+                .is_some()
+        );
     }
 
     #[test]

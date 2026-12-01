@@ -2,7 +2,7 @@ use crate::{
     GameState,
     attributes::{AttributeId, AttributeRanks},
     camera::Orbit,
-    content::{Items, NpcId, Npcs},
+    content::{BackgroundId, Backgrounds, Items, NpcId, Npcs, Powers},
     equipment::bind_equipment_attachments,
     experience::Experience,
     interaction::Target,
@@ -176,8 +176,11 @@ fn spawn_world(
     layout: Res<WorldLayout>,
     run: Res<RunSave>,
     new_name: Res<crate::player::NewPlayerName>,
+    new_background: Res<crate::player::NewBackground>,
     items: Res<Items>,
     npcs: Res<Npcs>,
+    powers: Res<Powers>,
+    backgrounds: Res<Backgrounds>,
     mut orbit: ResMut<Orbit>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -196,18 +199,47 @@ fn spawn_world(
     } else {
         SavedProgress::default()
     };
-    let progress = run.checkpoint().map_or(&fresh, |save| &save.progression);
+    let checkpoint = run.checkpoint();
+    let background = checkpoint
+        .and_then(|save| save.background)
+        .or(new_background.0);
+    // A fresh outpost run with a chosen background spawns that background's
+    // starting state; the arena keeps its fixed baseline either way.
+    let starting = (checkpoint.is_none() && *layout == WorldLayout::Outpost)
+        .then(|| {
+            new_background
+                .0
+                .map(|id| backgrounds.starting_state(id, &items, &powers))
+        })
+        .flatten();
+    let fresh_start = starting
+        .as_ref()
+        .map(|start| SavedProgress::capture(&start.ranks, CharacterProgress::default()));
+    let progress = run.checkpoint().map_or_else(
+        || fresh_start.as_ref().unwrap_or(&fresh),
+        |save| &save.progression,
+    );
     let experience = run
         .checkpoint()
         .map_or_else(Experience::default, |save| save.player_experience());
-    let scrip = run
-        .checkpoint()
-        .map_or_else(crate::trading::Scrip::default, |save| save.player_scrip());
-    let known_powers = run
-        .checkpoint()
-        .map_or_else(crate::powers::KnownPowers::default, |save| {
-            save.player_powers()
-        });
+    let scrip = run.checkpoint().map_or_else(
+        || {
+            starting
+                .as_ref()
+                .map_or_else(crate::trading::Scrip::default, |start| start.scrip)
+        },
+        |save| save.player_scrip(),
+    );
+    let known_powers = run.checkpoint().map_or_else(
+        || {
+            starting
+                .as_ref()
+                .map_or_else(crate::powers::KnownPowers::default, |start| {
+                    start.powers.clone()
+                })
+        },
+        |save| save.player_powers(),
+    );
     let discovered_locations = run
         .checkpoint()
         .map_or_else(crate::experience::DiscoveredLocations::default, |save| {
@@ -228,9 +260,14 @@ fn spawn_world(
         ),
         run.checkpoint()
             .map(|save| save.player_loadout())
-            .unwrap_or_default(),
+            .unwrap_or_else(|| {
+                starting.as_ref().map_or_else(Default::default, |start| {
+                    (start.inventory.clone(), start.equipment.clone())
+                })
+            }),
         known_powers,
         discovered_locations,
+        background,
     );
     spawn_core(&mut commands, &gltfs, &assets, *layout);
     spawn_beacon(&mut commands, &mut meshes, &mut materials, *layout);
@@ -318,42 +355,45 @@ fn spawn_actors(
     loadout: (crate::inventory::Inventory, crate::equipment::Equipment),
     known_powers: crate::powers::KnownPowers,
     discovered_locations: crate::experience::DiscoveredLocations,
+    background: Option<BackgroundId>,
 ) {
     let character = gltfs
         .get(&assets.character)
         .expect("the validated character glTF must remain loaded when spawning the world")
         .scenes[0]
         .clone();
-    commands
-        .spawn((
-            SessionEntity,
-            Name::new("Player"),
-            Player::default(),
-            player_name,
-            Visibility::default(),
-            RigidBody::Kinematic,
-            CustomPositionIntegration,
-            Collider::capsule(PLAYER_COLLIDER_RADIUS, PLAYER_COLLIDER_LENGTH),
-            Transform::from_translation(layout.initial_spawn()),
-            progress.player_components(),
-            experience,
-            scrip,
-            loadout,
-            known_powers,
-            discovered_locations,
-        ))
-        .with_children(|parent| {
-            parent
-                .spawn((
-                    ActorVisual::Player,
-                    PendingScene,
-                    WorldAssetRoot(character.clone()),
-                    Transform::from_xyz(0.0, -0.9, 0.0),
-                ))
-                .observe(scene_ready)
-                .observe(bind_actor_animation)
-                .observe(bind_equipment_attachments);
-        });
+    let mut player = commands.spawn((
+        SessionEntity,
+        Name::new("Player"),
+        Player::default(),
+        player_name,
+        Visibility::default(),
+        RigidBody::Kinematic,
+        CustomPositionIntegration,
+        Collider::capsule(PLAYER_COLLIDER_RADIUS, PLAYER_COLLIDER_LENGTH),
+        Transform::from_translation(layout.initial_spawn()),
+        progress.player_components(),
+        experience,
+        scrip,
+        loadout,
+        known_powers,
+        discovered_locations,
+    ));
+    if let Some(id) = background {
+        player.insert(id);
+    }
+    player.with_children(|parent| {
+        parent
+            .spawn((
+                ActorVisual::Player,
+                PendingScene,
+                WorldAssetRoot(character.clone()),
+                Transform::from_xyz(0.0, -0.9, 0.0),
+            ))
+            .observe(scene_ready)
+            .observe(bind_actor_animation)
+            .observe(bind_equipment_attachments);
+    });
     let (ranks, inventory, equipment) = npcs.loadout(NpcId::Nemi, items);
     commands
         .spawn((
