@@ -22,6 +22,7 @@ Equipment and vehicles should look practical in this setting.
 Use plates, frames, fasteners, fabric-like coverings, stone and metal-like materials as appropriate to their purpose.
 The crossing wagon's framed cover, paneled body and heavy wheels are a useful reference for a constructed, repairable object.
 Avoid introducing ordinary wooden construction that feels out of place on Pluto.
+Draw equipment from this world's materials and construction, not from Earth's medieval past: the setting is alien, not medieval.
 
 ## Color, materials and light
 

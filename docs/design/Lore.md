@@ -41,6 +41,17 @@ Caravan wagons use alloy frames, ceramic shields, and woven basalt fibre canopie
 These materials connect everyday survival to the older structures without
 settling the wider history of either.
 
+## The Creator
+
+Though they have received no
+revelation, Plutonians worship
+**The Creator**, who is Eternal,
+Omnipotent, and Omniscient.
+The existence of The Creator
+was discovered by the mystics
+who spend their life pondering
+the foundations of reality.
+
 ## Beyond Nivalis
 
 Nivalis is not the whole of
