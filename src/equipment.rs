@@ -654,35 +654,47 @@ fn spawn_worn(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::content::test_items;
+    use crate::{attributes::MAX_RANK, content::test_items};
     #[test]
     fn insufficient_strength_leaves_both_hands_and_inventory_intact() {
         use EquipmentSlot::{MainHand, OffHand};
 
+        let items = test_items();
+        let strength = items[ItemKind::Trident]
+            .gear()
+            .expect("trident must be equippable")
+            .minimum_strength;
         let mut bag = Inventory::default();
         assert!(bag.add(ItemKind::Shortsword, 2));
         assert!(bag.add(ItemKind::Trident, 1));
         let mut gear = Equipment::default();
         assert_eq!(
-            gear.equip(&mut bag, ItemKind::Shortsword, 5, 5, test_items()),
+            gear.equip(&mut bag, ItemKind::Shortsword, MAX_RANK, MAX_RANK, items),
             Ok(true)
         );
         assert_eq!(
-            gear.equip(&mut bag, ItemKind::Shortsword, 5, 5, test_items()),
+            gear.equip(&mut bag, ItemKind::Shortsword, MAX_RANK, MAX_RANK, items),
             Ok(true)
         );
         for attempt in [
-            gear.equip(&mut bag, ItemKind::Trident, 7, 5, test_items()),
-            gear.equip_in(&mut bag, MainHand, ItemKind::Trident, 7, 5, test_items()),
+            gear.equip(&mut bag, ItemKind::Trident, strength - 1, MAX_RANK, items),
+            gear.equip_in(
+                &mut bag,
+                MainHand,
+                ItemKind::Trident,
+                strength - 1,
+                MAX_RANK,
+                items,
+            ),
         ] {
-            assert!(attempt.is_err());
+            assert_eq!(attempt, Err("Strength is too low to equip this item."));
         }
         assert_eq!(gear.get(MainHand), Some(ItemKind::Shortsword));
         assert_eq!(gear.get(OffHand), Some(ItemKind::Shortsword));
         assert_eq!(bag.count(ItemKind::Trident), 1);
 
         assert_eq!(
-            gear.equip(&mut bag, ItemKind::Trident, 8, 5, test_items()),
+            gear.equip(&mut bag, ItemKind::Trident, strength, MAX_RANK, items),
             Ok(true)
         );
         assert_eq!(gear.get(MainHand), Some(ItemKind::Trident));
@@ -692,38 +704,57 @@ mod tests {
 
     #[test]
     fn marksmanship_gates_the_musket_like_strength_gates_melee() {
+        let items = test_items();
+        let marksmanship = items[ItemKind::MethaneMusket]
+            .ranged_minimum()
+            .expect("musket must have a Marksmanship requirement");
+        let strength = items[ItemKind::Trident]
+            .gear()
+            .expect("trident must be equippable")
+            .minimum_strength;
         let mut bag = Inventory::default();
         let mut gear = Equipment::default();
         assert!(bag.add(ItemKind::MethaneMusket, 1));
         assert_eq!(
-            gear.equip(&mut bag, ItemKind::MethaneMusket, 5, 0, test_items()),
+            gear.equip(
+                &mut bag,
+                ItemKind::MethaneMusket,
+                MAX_RANK,
+                marksmanship - 1,
+                items
+            ),
             Err("Marksmanship is too low to equip this item.")
         );
         assert_eq!(gear.get(EquipmentSlot::MainHand), None);
         assert_eq!(bag.count(ItemKind::MethaneMusket), 1);
         assert_eq!(
-            gear.equip(&mut bag, ItemKind::MethaneMusket, 1, 1, test_items()),
-            Ok(true),
-            "the first musket is effectively ungated"
+            gear.equip(
+                &mut bag,
+                ItemKind::MethaneMusket,
+                MAX_RANK,
+                marksmanship,
+                items
+            ),
+            Ok(true)
         );
         assert_eq!(
             gear.get(EquipmentSlot::MainHand),
             Some(ItemKind::MethaneMusket)
         );
-        // Strength still gates melee weapons exactly as before.
         assert!(bag.add(ItemKind::Trident, 1));
         assert_eq!(
-            gear.equip(&mut bag, ItemKind::Trident, 1, 5, test_items()),
+            gear.equip(&mut bag, ItemKind::Trident, strength - 1, MAX_RANK, items),
             Err("Strength is too low to equip this item.")
         );
     }
 
     #[test]
     fn drawing_from_a_mixed_stack_takes_a_loaded_weapon_first() {
+        let items = test_items();
         let mut bag = Inventory::default();
         let mut gear = Equipment::default();
         assert!(bag.deposit(ItemKind::MethaneMusket, 2, 1));
-        gear.equip(&mut bag, ItemKind::MethaneMusket, 5, 5, test_items())
+        gear.equip(&mut bag, ItemKind::MethaneMusket, MAX_RANK, MAX_RANK, items)
             .expect("the loaded musket equips");
         assert!(gear.is_loaded(EquipmentSlot::MainHand));
         assert_eq!(bag.count(ItemKind::MethaneMusket), 1);
@@ -734,14 +765,14 @@ mod tests {
         assert_eq!(bag.loaded_count(ItemKind::MethaneMusket), 1);
         // Re-equipping draws loaded first again, preserving the remainder.
         assert!(bag.deposit(ItemKind::MethaneMusket, 2, 1));
-        gear.equip(&mut bag, ItemKind::MethaneMusket, 5, 5, test_items())
+        gear.equip(&mut bag, ItemKind::MethaneMusket, MAX_RANK, MAX_RANK, items)
             .expect("re-equip draws loaded first");
         assert!(gear.is_loaded(EquipmentSlot::MainHand));
         assert_eq!(bag.count(ItemKind::MethaneMusket), 3);
         assert_eq!(bag.loaded_count(ItemKind::MethaneMusket), 1);
         // Swapping to another weapon returns the loaded musket to the bag.
         assert!(bag.add(ItemKind::Shortsword, 1));
-        gear.equip(&mut bag, ItemKind::Shortsword, 5, 5, test_items())
+        gear.equip(&mut bag, ItemKind::Shortsword, MAX_RANK, MAX_RANK, items)
             .expect("the shortsword displaces the musket");
         assert_eq!(
             gear.get(EquipmentSlot::MainHand),
@@ -754,50 +785,69 @@ mod tests {
 
     #[test]
     fn equip_swap_unequip_conserve_items_and_update_defense() {
+        let items = test_items();
+        let field_armor = items[ItemKind::FieldArmor].gear().expect("field armor");
+        let reinforced_armor = items[ItemKind::ReinforcedArmor]
+            .gear()
+            .expect("reinforced armor");
+        let helmet = items[ItemKind::FieldHelmet].gear().expect("field helmet");
         let mut bag = Inventory::default();
         let mut gear = Equipment::default();
         assert!(bag.add(ItemKind::FieldArmor, 2));
         assert!(bag.add(ItemKind::ReinforcedArmor, 1));
         assert!(bag.add(ItemKind::FieldHelmet, 1));
         assert_eq!(
-            gear.equip(&mut bag, ItemKind::FieldArmor, 10, 5, test_items()),
+            gear.equip(&mut bag, ItemKind::FieldArmor, MAX_RANK, MAX_RANK, items),
             Ok(true)
         );
         assert_eq!(
-            gear.equip(&mut bag, ItemKind::FieldHelmet, 10, 5, test_items()),
+            gear.equip(&mut bag, ItemKind::FieldHelmet, MAX_RANK, MAX_RANK, items),
             Ok(true)
         );
-        assert_eq!(gear.total_defense(test_items(), false), 3);
+        assert_eq!(
+            gear.total_defense(items, false),
+            field_armor.defense.saturating_add(helmet.defense)
+        );
         assert_eq!(bag.count(ItemKind::FieldArmor), 1);
         assert_eq!(
-            gear.equip(&mut bag, ItemKind::ReinforcedArmor, 10, 5, test_items()),
+            gear.equip(
+                &mut bag,
+                ItemKind::ReinforcedArmor,
+                MAX_RANK,
+                MAX_RANK,
+                items
+            ),
             Ok(true)
         );
-        assert_eq!(gear.total_defense(test_items(), false), 6);
+        assert_eq!(
+            gear.total_defense(items, false),
+            reinforced_armor.defense.saturating_add(helmet.defense)
+        );
         assert_eq!(bag.count(ItemKind::FieldArmor), 2);
         assert_eq!(bag.count(ItemKind::ReinforcedArmor), 0);
         assert_eq!(gear.unequip(&mut bag, EquipmentSlot::Body), Ok(true));
-        assert_eq!(gear.total_defense(test_items(), false), 1);
+        assert_eq!(gear.total_defense(items, false), helmet.defense);
         assert_eq!(bag.count(ItemKind::ReinforcedArmor), 1);
     }
     #[test]
     fn invalid_and_repeated_operations_preserve_ownership() {
+        let items = test_items();
         let mut bag = Inventory::default();
         let mut gear = Equipment::default();
         assert!(
-            gear.equip(&mut bag, ItemKind::FieldArmor, 10, 5, test_items())
+            gear.equip(&mut bag, ItemKind::FieldArmor, MAX_RANK, MAX_RANK, items)
                 .is_err()
         );
         bag.add(ItemKind::Battery, 1);
         assert!(
-            gear.equip(&mut bag, ItemKind::Battery, 10, 5, test_items())
+            gear.equip(&mut bag, ItemKind::Battery, MAX_RANK, MAX_RANK, items)
                 .is_err()
         );
         bag.add(ItemKind::FieldHelmet, 2);
-        gear.equip(&mut bag, ItemKind::FieldHelmet, 10, 5, test_items())
+        gear.equip(&mut bag, ItemKind::FieldHelmet, MAX_RANK, MAX_RANK, items)
             .expect("the owned field helmet must equip into the empty helmet slot");
         assert_eq!(
-            gear.equip(&mut bag, ItemKind::FieldHelmet, 10, 5, test_items()),
+            gear.equip(&mut bag, ItemKind::FieldHelmet, MAX_RANK, MAX_RANK, items),
             Ok(false)
         );
         assert_eq!(bag.count(ItemKind::FieldHelmet), 1);
@@ -805,20 +855,27 @@ mod tests {
         gear.unequip(&mut bag, EquipmentSlot::Helmet)
             .expect("the bag must accept the unequipped helmet");
         assert_eq!(bag.count(ItemKind::FieldHelmet), 2);
-        assert_eq!(gear.total_defense(test_items(), false), 0);
+        assert_eq!(gear.total_defense(items, false), 0);
     }
     #[test]
     fn failed_swap_or_unequip_does_not_lose_equipment() {
+        let items = test_items();
         let mut bag = Inventory::default();
         let mut gear = Equipment::default();
         bag.add(ItemKind::FieldArmor, 1);
-        gear.equip(&mut bag, ItemKind::FieldArmor, 10, 5, test_items())
+        gear.equip(&mut bag, ItemKind::FieldArmor, MAX_RANK, MAX_RANK, items)
             .expect("the owned field armor must equip into the empty body slot");
         bag.add(ItemKind::FieldArmor, u32::MAX);
         bag.add(ItemKind::ReinforcedArmor, 1);
         assert!(
-            gear.equip(&mut bag, ItemKind::ReinforcedArmor, 10, 5, test_items())
-                .is_err()
+            gear.equip(
+                &mut bag,
+                ItemKind::ReinforcedArmor,
+                MAX_RANK,
+                MAX_RANK,
+                items
+            )
+            .is_err()
         );
         assert!(gear.unequip(&mut bag, EquipmentSlot::Body).is_err());
         assert_eq!(gear.get(EquipmentSlot::Body), Some(ItemKind::FieldArmor));
@@ -829,8 +886,14 @@ mod tests {
         let mut bag = Inventory::default();
         let mut gear = Equipment::default();
         bag.add(ItemKind::FieldArmor, 2);
-        gear.equip(&mut bag, ItemKind::FieldArmor, 10, 5, test_items())
-            .expect("one of the two owned armor pieces must equip");
+        gear.equip(
+            &mut bag,
+            ItemKind::FieldArmor,
+            MAX_RANK,
+            MAX_RANK,
+            test_items(),
+        )
+        .expect("one of the two owned armor pieces must equip");
         assert!(
             bag.drop_stack(ItemKind::FieldArmor, 1, Some(Vec3::ZERO))
                 .is_some()
@@ -852,52 +915,74 @@ mod tests {
     fn dual_wielding_conserves_weight_and_a_two_handed_swap_returns_both_swords() {
         use EquipmentSlot::{MainHand, OffHand};
 
+        let items = test_items();
         let mut bag = Inventory::default();
         let mut equipment = Equipment::default();
         assert!(bag.add(ItemKind::Shortsword, 2));
         assert!(bag.add(ItemKind::FieldSpear, 1));
-        let weight = bag.carried_weight(&equipment, test_items());
+        let weight = bag.carried_weight(&equipment, items);
         assert_eq!(
-            equipment.equip(&mut bag, ItemKind::Shortsword, 10, 5, test_items()),
+            equipment.equip(&mut bag, ItemKind::Shortsword, MAX_RANK, MAX_RANK, items),
             Ok(true)
         );
         assert_eq!(
-            equipment.equip(&mut bag, ItemKind::Shortsword, 10, 5, test_items()),
+            equipment.equip(&mut bag, ItemKind::Shortsword, MAX_RANK, MAX_RANK, items),
             Ok(true)
         );
         assert_eq!(equipment.get(MainHand), Some(ItemKind::Shortsword));
         assert_eq!(equipment.get(OffHand), Some(ItemKind::Shortsword));
         assert_eq!(equipment.count(ItemKind::Shortsword), 2);
-        assert_eq!(bag.carried_weight(&equipment, test_items()), weight);
+        assert_eq!(bag.carried_weight(&equipment, items), weight);
         assert!(
             bag.drop_stack(ItemKind::Shortsword, 1, Some(Vec3::ZERO))
                 .is_none()
         );
         assert!(
             equipment
-                .equip_in(&mut bag, OffHand, ItemKind::FieldSpear, 10, 5, test_items())
+                .equip_in(
+                    &mut bag,
+                    OffHand,
+                    ItemKind::FieldSpear,
+                    MAX_RANK,
+                    MAX_RANK,
+                    items
+                )
                 .is_err()
         );
 
         assert_eq!(
-            equipment.equip(&mut bag, ItemKind::FieldSpear, 10, 5, test_items()),
+            equipment.equip(&mut bag, ItemKind::FieldSpear, MAX_RANK, MAX_RANK, items),
             Ok(true)
         );
         assert_eq!(equipment.get(MainHand), Some(ItemKind::FieldSpear));
         assert_eq!(equipment.get(OffHand), None);
-        assert!(equipment.off_hand_reserved(test_items()));
+        assert!(equipment.off_hand_reserved(items));
         assert_eq!(bag.count(ItemKind::Shortsword), 2);
-        assert_eq!(bag.carried_weight(&equipment, test_items()), weight);
+        assert_eq!(bag.carried_weight(&equipment, items), weight);
         assert!(
             equipment
-                .equip_in(&mut bag, OffHand, ItemKind::Shortsword, 10, 5, test_items())
+                .equip_in(
+                    &mut bag,
+                    OffHand,
+                    ItemKind::Shortsword,
+                    MAX_RANK,
+                    MAX_RANK,
+                    items
+                )
                 .is_err()
         );
-        assert!(equipment.valid_slots(test_items()));
+        assert!(equipment.valid_slots(items));
 
         assert_eq!(equipment.unequip(&mut bag, MainHand), Ok(true));
         assert_eq!(
-            equipment.equip_in(&mut bag, OffHand, ItemKind::Shortsword, 10, 5, test_items()),
+            equipment.equip_in(
+                &mut bag,
+                OffHand,
+                ItemKind::Shortsword,
+                MAX_RANK,
+                MAX_RANK,
+                items
+            ),
             Ok(true)
         );
         assert_eq!(equipment.get(MainHand), None);
@@ -906,15 +991,16 @@ mod tests {
 
     #[test]
     fn a_swap_that_would_overflow_the_bag_preserves_both_hands() {
+        let items = test_items();
         let mut bag = Inventory::default();
         let mut equipment = Equipment::default();
         assert!(bag.add(ItemKind::Shortsword, 2));
         assert_eq!(
-            equipment.equip(&mut bag, ItemKind::Shortsword, 10, 5, test_items()),
+            equipment.equip(&mut bag, ItemKind::Shortsword, MAX_RANK, MAX_RANK, items),
             Ok(true)
         );
         assert_eq!(
-            equipment.equip(&mut bag, ItemKind::Shortsword, 10, 5, test_items()),
+            equipment.equip(&mut bag, ItemKind::Shortsword, MAX_RANK, MAX_RANK, items),
             Ok(true)
         );
         assert!(bag.add(ItemKind::Shortsword, u32::MAX - 1));
@@ -923,7 +1009,7 @@ mod tests {
         let before = equipment.clone();
         assert!(
             equipment
-                .equip(&mut bag, ItemKind::Trident, 10, 5, test_items())
+                .equip(&mut bag, ItemKind::Trident, MAX_RANK, MAX_RANK, items)
                 .is_err()
         );
         assert_eq!(equipment, before);
@@ -944,7 +1030,10 @@ mod tests {
             .add_observer(unequip);
         app.finish();
         app.cleanup();
-        app.world_mut().spawn(Player::default());
+        app.world_mut().spawn((
+            Player::default(),
+            AttributeRanks::default().with_rank(AttributeId::Strength, MAX_RANK),
+        ));
         app.world_mut()
             .actor_data_mut::<Inventory>()
             .add(ItemKind::FieldArmor, 1);
@@ -1023,8 +1112,74 @@ mod tests {
     }
 
     #[test]
+    fn background_weapons_enforce_catalog_strength_and_use_existing_combat_profiles() {
+        let items = test_items();
+        for (id, profile) in [
+            ("dagger", WeaponKind::Shortsword),
+            ("longsword", WeaponKind::Shortsword),
+            ("halberd", WeaponKind::Spear),
+            ("pickaxe", WeaponKind::Shortsword),
+        ] {
+            let item = ItemKind::parse(id).expect("valid item ID");
+            let strength = items[item]
+                .gear()
+                .expect("background weapon")
+                .minimum_strength;
+            let mut bag = Inventory::default();
+            let mut gear = Equipment::default();
+            assert!(bag.add(item, 1));
+            assert_eq!(
+                gear.equip(&mut bag, item, strength - 1, MAX_RANK, items),
+                Err("Strength is too low to equip this item."),
+                "{id}"
+            );
+            assert_eq!(bag.count(item), 1);
+            assert_eq!(
+                gear.equip(&mut bag, item, strength, MAX_RANK, items),
+                Ok(true)
+            );
+            assert_eq!(gear.get(EquipmentSlot::MainHand), Some(item));
+            let (actual_profile, _) = items[item].attack().expect("melee weapon");
+            assert_eq!(actual_profile, profile);
+            assert_eq!(gear.off_hand_reserved(items), profile == WeaponKind::Spear);
+        }
+    }
+
+    #[test]
+    fn background_shields_require_strength_and_defend_only_while_blocking() {
+        let items = test_items();
+        for id in ["heavy_shield", "light_shield"] {
+            let item = ItemKind::parse(id).expect("valid item ID");
+            let shield = items[item].gear().expect("background shield");
+            let mut bag = Inventory::default();
+            let mut gear = Equipment::default();
+            assert!(bag.add(item, 1));
+            assert_eq!(
+                gear.equip(&mut bag, item, shield.minimum_strength - 1, MAX_RANK, items),
+                Err("Strength is too low to equip this item."),
+                "{id}"
+            );
+            assert_eq!(bag.count(item), 1);
+            assert_eq!(
+                gear.equip(&mut bag, item, shield.minimum_strength, MAX_RANK, items),
+                Ok(true)
+            );
+            assert_eq!(gear.get(EquipmentSlot::OffHand), Some(item));
+            assert!(gear.has_shield(items));
+            assert_eq!(gear.total_defense(items, false), 0);
+            assert_eq!(gear.total_defense(items, true), shield.defense);
+        }
+    }
+
+    #[test]
     fn carapace_shield_enforces_strength_slot_pairing_and_conditional_defense() {
         let items = test_items();
+        let shield = items[ItemKind::CarapaceShield]
+            .gear()
+            .expect("carapace shield");
+        let armor = items[ItemKind::FieldArmor].gear().expect("field armor");
+        let helmet = items[ItemKind::FieldHelmet].gear().expect("field helmet");
+        let passive_defense = armor.defense.saturating_add(helmet.defense);
         let mut bag = Inventory::default();
         assert!(bag.add(ItemKind::CarapaceShield, 1));
         assert!(bag.add(ItemKind::FieldArmor, 1));
@@ -1034,21 +1189,33 @@ mod tests {
 
         let mut gear = Equipment::default();
         assert_eq!(
-            gear.equip(&mut bag, ItemKind::CarapaceShield, 2, 1, items),
+            gear.equip(
+                &mut bag,
+                ItemKind::CarapaceShield,
+                shield.minimum_strength - 1,
+                MAX_RANK,
+                items
+            ),
             Err("Strength is too low to equip this item.")
         );
         assert_eq!(gear.get(EquipmentSlot::OffHand), None);
 
         assert_eq!(
-            gear.equip(&mut bag, ItemKind::FieldArmor, 3, 1, items),
+            gear.equip(&mut bag, ItemKind::FieldArmor, MAX_RANK, MAX_RANK, items),
             Ok(true)
         );
         assert_eq!(
-            gear.equip(&mut bag, ItemKind::FieldHelmet, 3, 1, items),
+            gear.equip(&mut bag, ItemKind::FieldHelmet, MAX_RANK, MAX_RANK, items),
             Ok(true)
         );
         assert_eq!(
-            gear.equip(&mut bag, ItemKind::CarapaceShield, 3, 1, items),
+            gear.equip(
+                &mut bag,
+                ItemKind::CarapaceShield,
+                shield.minimum_strength,
+                MAX_RANK,
+                items
+            ),
             Ok(true)
         );
         assert_eq!(
@@ -1056,12 +1223,15 @@ mod tests {
             Some(ItemKind::CarapaceShield)
         );
         assert!(gear.has_shield(items));
-        assert_eq!(gear.total_defense(items, false), 3);
-        assert_eq!(gear.total_defense(items, true), 11);
+        assert_eq!(gear.total_defense(items, false), passive_defense);
+        assert_eq!(
+            gear.total_defense(items, true),
+            passive_defense.saturating_add(shield.defense)
+        );
 
         // Equipping a two-handed weapon displaces the shield back to the bag.
         assert_eq!(
-            gear.equip(&mut bag, ItemKind::FieldSpear, 3, 1, items),
+            gear.equip(&mut bag, ItemKind::FieldSpear, MAX_RANK, MAX_RANK, items),
             Ok(true)
         );
         assert_eq!(gear.get(EquipmentSlot::OffHand), None);
@@ -1071,8 +1241,8 @@ mod tests {
                 &mut bag,
                 EquipmentSlot::OffHand,
                 ItemKind::CarapaceShield,
-                3,
-                1,
+                MAX_RANK,
+                MAX_RANK,
                 items
             ),
             Err("The main-hand weapon uses both hands.")
@@ -1080,16 +1250,22 @@ mod tests {
 
         // Equipping an off-hand weapon displaces the shield, and vice versa.
         assert_eq!(
-            gear.equip(&mut bag, ItemKind::Shortsword, 3, 1, items),
+            gear.equip(&mut bag, ItemKind::Shortsword, MAX_RANK, MAX_RANK, items),
             Ok(true)
         );
         assert_eq!(
-            gear.equip(&mut bag, ItemKind::Shortsword, 3, 1, items),
+            gear.equip(&mut bag, ItemKind::Shortsword, MAX_RANK, MAX_RANK, items),
             Ok(true)
         );
         assert_eq!(gear.get(EquipmentSlot::OffHand), Some(ItemKind::Shortsword));
         assert_eq!(
-            gear.equip(&mut bag, ItemKind::CarapaceShield, 3, 1, items),
+            gear.equip(
+                &mut bag,
+                ItemKind::CarapaceShield,
+                MAX_RANK,
+                MAX_RANK,
+                items
+            ),
             Ok(true)
         );
         assert_eq!(
