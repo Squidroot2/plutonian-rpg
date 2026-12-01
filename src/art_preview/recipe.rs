@@ -357,4 +357,42 @@ mod tests {
                 .all(|effect| effect.socket == "sword_grip_right")
         );
     }
+
+    #[test]
+    fn background_gear_recipes_select_pickup_and_worn_shots() {
+        let cases = [
+            ("dagger.ron", "dagger", "dagger_worn", "drawn"),
+            ("longsword.ron", "longsword", "longsword_worn", "drawn"),
+            ("halberd.ron", "halberd", "halberd_worn", "drawn"),
+            ("pickaxe.ron", "pickaxe", "pickaxe_worn", "drawn"),
+            (
+                "heavy-shield.ron",
+                "heavy_shield",
+                "heavy_shield_worn",
+                "rest",
+            ),
+            (
+                "light-shield.ron",
+                "light_shield",
+                "light_shield_worn",
+                "rest",
+            ),
+        ];
+        for (file, pickup, worn, worn_shot) in cases {
+            let path = format!(
+                "{}/docs/contributing/previews/{file}",
+                env!("CARGO_MANIFEST_DIR")
+            );
+            let (model, shot, _) =
+                select([path.as_str(), "pickup"].map(OsString::from)).expect("pickup shot");
+            assert!(matches!(shot.mount, Mount::Ground));
+            assert_eq!(model, pickup);
+
+            let (model, shot, _) =
+                select([path.as_str(), worn_shot].map(OsString::from)).expect("worn shot");
+            assert!(matches!(shot.mount, Mount::Socket(_)));
+            assert!(!shot.hide_model);
+            assert_eq!(model, worn);
+        }
+    }
 }

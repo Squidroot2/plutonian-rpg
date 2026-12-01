@@ -1,0 +1,35 @@
+#![enable(implicit_some)]
+
+(
+    model: "pickaxe_worn",
+    pickup_model: "pickaxe",
+    shots: {
+        "pickup": (mount: Ground),
+        "before-drawn": (
+            mount: Socket("sword_grip_right"),
+            view: Detail,
+            pose: (clip: "SwordIdle", frame: 0),
+            hide_model: true,
+        ),
+        "drawn": (
+            mount: Socket("sword_grip_right"),
+            view: Detail,
+            pose: (clip: "SwordIdle", frame: 0),
+        ),
+        "front": (
+            mount: Socket("sword_grip_right"),
+            view: Front,
+            pose: (clip: "SwordIdle", frame: 0),
+        ),
+        "slash": (
+            mount: Socket("sword_grip_right"),
+            view: Detail,
+            pose: (clip: "SwordMainSlash", frame: 5),
+        ),
+        "back": (
+            mount: Socket("sword_grip_right"),
+            view: Back,
+            pose: (clip: "SwordIdle", frame: 0),
+        ),
+    },
+)

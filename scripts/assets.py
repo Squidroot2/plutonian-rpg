@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 from asset_helpers import box, cone, export, finish, ico, material, save_export
 from grounding import ground_outpost
+import background_gear
 import carapace_shield
 import perimeter
 import crossing
@@ -1173,7 +1174,7 @@ SPEAR_NAMES = ['field_spear', 'trident']
 SHORTSWORD_NAME = 'shortsword'
 GEAR_NAMES = ['field_armor', 'reinforced_armor', 'field_helmet', 'reinforced_helmet',
               *SPEAR_NAMES, SHORTSWORD_NAME, musket.NAME, scatter_pistol.NAME,
-              carapace_shield.NAME, STAFF_NAME]
+              carapace_shield.NAME, STAFF_NAME, *background_gear.NAMES]
 
 
 def attachment_frames(bones=('spine', 'head', 'spear_grip')):
@@ -1216,13 +1217,16 @@ def export_equipment(name):
     frame = None
     if name in SPEAR_NAMES or name == STAFF_NAME:
         frame = attachment_frames()['spear_grip'].inverted()
-    elif name == SHORTSWORD_NAME:
+    elif name == background_gear.HALBERD:
+        # Lay the vertical axe head flat on the ice for the pickup export.
+        frame = Matrix.Rotation(math.pi / 2, 4, 'Y') @ attachment_frames()['spear_grip'].inverted()
+    elif name in (SHORTSWORD_NAME, *background_gear.ONE_HAND_WEAPONS):
         frame = sword_attachment_rotation().inverted()
     elif name == scatter_pistol.NAME:
         # Set the pickup on its broad side, leaving the shared worn/rack axes intact.
         frame = Matrix.Rotation(-math.pi / 2, 4, 'Y') @ sword_attachment_rotation().inverted()
-    elif name == carapace_shield.NAME:
-        # The pickup lies shell-side up, resting on its backing straps.
+    elif name in (carapace_shield.NAME, *background_gear.SHIELDS):
+        # The pickup lies face-up, resting on its backing straps.
         frame = Matrix.Rotation(-math.pi / 2, 4, 'X') @ sword_attachment_rotation(1).inverted()
     if frame is not None:
         for obj in roots:
@@ -1264,6 +1268,9 @@ def equipment():
             continue
         if name == carapace_shield.NAME:
             shield_model()
+            continue
+        if name in background_gear.NAMES:
+            background_gear_model(name, frames['spear_grip'])
             continue
         reset()
         reinforced = name.startswith('reinforced')
@@ -2251,6 +2258,43 @@ def build_staff():
     staff_model(attachment_frames()['spear_grip'])
 
 
+def background_gear_model(name, spear_frame):
+    reset()
+    if name == background_gear.DAGGER:
+        background_gear.dagger()
+        transform, bone = sword_attachment_rotation(), SWORD_GRIPS[-1]
+    elif name == background_gear.LONGSWORD:
+        background_gear.longsword()
+        transform, bone = sword_attachment_rotation(), SWORD_GRIPS[-1]
+    elif name == background_gear.PICKAXE:
+        background_gear.pickaxe()
+        transform, bone = sword_attachment_rotation(), SWORD_GRIPS[-1]
+    elif name == background_gear.HALBERD:
+        background_gear.halberd(SPEAR_GRIP, SPEAR_HAND_SPACING)
+        transform, bone = spear_frame, 'spear_grip'
+    elif name == background_gear.HEAVY_SHIELD:
+        background_gear.heavy_shield()
+        transform, bone = sword_attachment_rotation(1), SWORD_GRIPS[1]
+    elif name == background_gear.LIGHT_SHIELD:
+        background_gear.light_shield()
+        transform, bone = sword_attachment_rotation(1), SWORD_GRIPS[1]
+    else:
+        raise ValueError(f'Unknown background gear asset: {name}')
+    bpy.context.view_layer.update()
+    for obj in bpy.context.scene.objects:
+        obj.matrix_world = transform @ obj.matrix_world
+    bpy.context.scene['equipment_bone'] = bone
+    bpy.context.view_layer.update()
+    bpy.ops.wm.save_as_mainfile(filepath=str(ROOT / 'art' / f'{name}.blend'))
+    export_equipment(name)
+
+
+def build_background_gear():
+    spear_frame = attachment_frames()['spear_grip']
+    for name in background_gear.NAMES:
+        background_gear_model(name, spear_frame)
+
+
 def build_power_effects():
     for name, builder in [
         (powers.HEAL_GLOW, powers.heal_glow),
@@ -2383,6 +2427,8 @@ ASSET_REGISTRY = (
                build_shield, export_selector=True, export_all=False),
     AssetEntry('--hushcap-staff', ('plutonian', STAFF_NAME),
                build_staff, export_selector=True, export_all=False),
+    AssetEntry('--background-gear', background_gear.NAMES,
+               build_background_gear, export_selector=True, export_all=False),
     AssetEntry('--powers', ('plutonian', powers.HEAL_GLOW, powers.BOLT, powers.BOLT_FLASH),
                build_powers, export_selector=True, export_order=27, rebuild_order=17,
                rebuild_builder=build_power_effects),
