@@ -10,8 +10,9 @@ landmarks the player can see.
 
 ## Locations are not areas
 
-The mechanical `Area` enum has two values — Surface and Old Relay — and it
-drives respawn state, interaction, and dialogue. Locations are a finer,
+Areas are the game's mechanical spaces — the surface and each dungeon
+interior — and the `Area` enum drives respawn state, interaction, and
+dialogue for them. Locations are a finer,
 player-facing grain: Nivalis, the Hushcap Caverns, and the worm nest are
 all Surface mechanically, but they are distinct places a player discovers.
 Locations live in their own catalog (`data/locations/...`, in the house
