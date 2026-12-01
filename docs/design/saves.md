@@ -26,6 +26,7 @@ saves at a bed.
 
 - Quest journal state, encoded through stable quest and objective identifiers.
 - Player inventory, equipment, attribute progression and experience.
+- The background profession chosen at creation, shown on the Character tab.
 - Storage chest contents, the weapon rack's two slots, and dungeon progress, including the Old Relay gate.
 - Loose pickup stacks and their world positions, plus IDs of collected RON pickups.
 - Nemi's position, rotation, health and quest-related state.
@@ -175,7 +176,7 @@ without applying catalog-dependent changes or modifying any file.
 
 The JSON object is the shared representation for `inspect --json` and `create`.
 Its top-level `format_version` is the binary save version.
-The remaining top-level fields are `player_name`, `journal`, `inventory`, `equipment`, `chests`,
+The remaining top-level fields are `player_name`, `background`, `journal`, `inventory`, `equipment`, `chests`,
 `weapon_rack`, `dungeons`, `pickups`, `collected_pickups`, `cavern_defeats`, `npcs`,
 `encounters`, `progression`, `experience`, and `world`.
 Item, dungeon, encounter, pickup, and NPC IDs use their stable string keys.
@@ -189,6 +190,8 @@ alongside the encounter's loot flag or the NPC's flee state.
 The journal records quest outcomes, completed objectives, and occurred actions;
 progression records attribute ranks, level, and unspent points.
 The `experience` object includes the player's XP and contribution credits.
+`background` holds the chosen profession's stable key,
+or null for runs that started without the creation flow.
 Enums use serde's externally tagged representation,
 so a unit state is a string and a state with data is an object keyed by its variant.
 The separately stored `cavern_defeats` and `npcs` fields are included alongside the wire snapshot,

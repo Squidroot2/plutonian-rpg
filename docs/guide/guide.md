@@ -4,6 +4,7 @@
 
 Choose **Start Game** on the title screen and enter a name to begin a new run in Nivalis.
 Names contain 1–16 letters, numbers, or spaces.
+Then pick a profession, which sets your starting ranks, gear, Powers, and scrip.
 Choose **Load Game** to choose a save made at the bed in the starting tent.
 You can also choose **Load Game** from the pause menu to replace the current run with a save.
 Press E near the bed to open the sleep menu.
@@ -75,7 +76,7 @@ Stock and purse refresh together after six days of sleep at the tent bed.
 
 ## Character and experience
 
-The Character tab shows your name, Vitality, Endurance, Agility, Strength,
+The Character tab shows your name, profession, Vitality, Endurance, Agility, Strength,
 your level, and progress toward the next level.
 New characters start at rank 5; attribute ranks cap at 100.
 Endurance increases stamina and carrying capacity.

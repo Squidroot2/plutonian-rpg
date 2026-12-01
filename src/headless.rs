@@ -8,16 +8,20 @@ use crate::{
     GameState,
     attributes::{AttributeId, AttributeRanks},
     combat::{Dead, Health, Hit},
+    content::{BackgroundId, Items, Powers, test_backgrounds},
     dungeon::{Area, DungeonProgress, DungeonTarget, UseDungeonTarget},
+    equipment::Equipment,
     experience::{Experience, ExperienceNotice},
     guard::{GuardPost, OutpostSecurity},
     interaction::CorpseLoot,
     inventory::{Inventory, ItemKind},
     level::Level,
-    player::{CharacterProgress, Player, PlayerWorldExt},
+    player::{CharacterProgress, NewBackground, NewPlayerName, Player, PlayerWorldExt},
+    powers::KnownPowers,
     quest::{CONTAIN_THE_HUSHCAPS, OLD_RELAY, QuestAction, QuestJournal, QuestStatus},
     save::{Bed, EncounterId, RunSave, SaveAtBed},
     storage::{ChestId, ChestStorage},
+    trading::Scrip,
     world::WorldLayout,
 };
 use avian3d::prelude::*;
@@ -100,6 +104,55 @@ fn playing_game() -> App {
         state == crate::GameState::Playing
     });
     app
+}
+
+#[test]
+fn chosen_background_spawns_its_cataloged_starting_state() {
+    let mut app = game();
+    step_until(&mut app, 10_000, |world| {
+        *world.resource::<State<crate::GameState>>().get() == crate::GameState::Title
+    });
+    {
+        let world = app.world_mut();
+        world.resource_mut::<NewPlayerName>().0 = "Smoke".into();
+        world.resource_mut::<NewBackground>().0 = Some(BackgroundId::Guard);
+        world
+            .resource_mut::<NextState<crate::GameState>>()
+            .set(crate::GameState::Loading);
+    }
+    step_until(&mut app, 20_000, |world| {
+        let state = *world.resource::<State<crate::GameState>>().get();
+        assert_ne!(
+            state,
+            crate::GameState::Failed,
+            "loading failed: {:?}",
+            world.resource::<crate::loading::LoadStatus>().error
+        );
+        state == crate::GameState::Playing
+    });
+    let world = app.world();
+    let catalog = test_backgrounds();
+    let items = world.resource::<Items>().clone();
+    let powers = world.resource::<Powers>().clone();
+    let starting = catalog.starting_state(BackgroundId::Guard, &items, &powers);
+    assert_eq!(world.actor_data::<BackgroundId>(), &BackgroundId::Guard);
+    assert_eq!(world.actor_data::<AttributeRanks>(), &starting.ranks);
+    assert_eq!(world.actor_data::<Equipment>(), &starting.equipment);
+    assert_eq!(world.actor_data::<KnownPowers>(), &starting.powers);
+    assert_eq!(world.actor_data::<Scrip>(), &starting.scrip);
+    let inventory = world.actor_data::<Inventory>();
+    for id in items.ids() {
+        assert_eq!(
+            inventory.count(id),
+            starting.inventory.count(id),
+            "{id} must spawn with its cataloged count"
+        );
+        assert_eq!(
+            inventory.loaded_count(id),
+            starting.inventory.loaded_count(id),
+            "{id} must spawn with its cataloged loaded count"
+        );
+    }
 }
 
 #[test]
