@@ -180,3 +180,26 @@ Handle expected failures
 explicitly, and use `expect`
 to describe the violated
 invariant.
+
+## Don't test exact values
+
+**Tests should not be ensuring that particular constant 
+or value from a catalog is a particular value**
+
+The purpose of putting numbers in a catalog or a tunable constant 
+is that they may change in the future. 
+Tests shouldn't break during tuning.
+Tests should only use catalog values if they read them from the catalog
+
+Bad Test: Item requires strength 5
+Good Test: Background has enough strength to equip starting weapon
+
+## Prefer Headless over Smoke Tests
+
+**Only create a smoke test if it is the only way to test a behavior.**
+
+Smoke tests either must run on a desktop with a GPU 
+or in xvfb with software rendering.
+xvfb is very slow, so normal CI does not run smoke tests.
+Smoke tests should only be a fallback 
+when behavior cannot be tested [headless](../../src/headless.rs).
