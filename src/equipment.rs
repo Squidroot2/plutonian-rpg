@@ -1023,6 +1023,57 @@ mod tests {
     }
 
     #[test]
+    fn background_gear_enforces_strength_and_uses_existing_combat_profiles() {
+        let items = test_items();
+        for (id, strength, profile, damage, reach) in [
+            ("dagger", 1, WeaponKind::Shortsword, 5, 1.2),
+            ("longsword", 5, WeaponKind::Shortsword, 9, 1.5),
+            ("halberd", 5, WeaponKind::Spear, 10, 2.5),
+            ("pickaxe", 5, WeaponKind::Shortsword, 8, 1.4),
+        ] {
+            let item = ItemKind::parse(id).expect("valid item ID");
+            let mut bag = Inventory::default();
+            let mut gear = Equipment::default();
+            assert!(bag.add(item, 1));
+            assert_eq!(
+                gear.equip(&mut bag, item, strength - 1, 1, items),
+                Err("Strength is too low to equip this item."),
+                "{id}"
+            );
+            assert_eq!(bag.count(item), 1);
+            assert_eq!(gear.equip(&mut bag, item, strength, 1, items), Ok(true));
+            assert_eq!(gear.get(EquipmentSlot::MainHand), Some(item));
+            let (actual_profile, stats) = items[item].attack().expect("melee weapon");
+            assert_eq!(actual_profile, profile);
+            assert_eq!(stats.damage, damage);
+            assert_eq!(stats.reach_m, reach);
+            assert_eq!(gear.off_hand_reserved(items), profile == WeaponKind::Spear);
+        }
+    }
+
+    #[test]
+    fn background_shields_require_strength_and_defend_only_while_blocking() {
+        let items = test_items();
+        for (id, strength, defense) in [("heavy_shield", 8, 12), ("light_shield", 1, 5)] {
+            let item = ItemKind::parse(id).expect("valid item ID");
+            let mut bag = Inventory::default();
+            let mut gear = Equipment::default();
+            assert!(bag.add(item, 1));
+            assert_eq!(
+                gear.equip(&mut bag, item, strength - 1, 1, items),
+                Err("Strength is too low to equip this item."),
+                "{id}"
+            );
+            assert_eq!(bag.count(item), 1);
+            assert_eq!(gear.equip(&mut bag, item, strength, 1, items), Ok(true));
+            assert_eq!(gear.get(EquipmentSlot::OffHand), Some(item));
+            assert!(gear.has_shield(items));
+            assert_eq!(gear.total_defense(items, false), 0);
+            assert_eq!(gear.total_defense(items, true), defense);
+        }
+    }
+
+    #[test]
     fn carapace_shield_enforces_strength_slot_pairing_and_conditional_defense() {
         let items = test_items();
         let mut bag = Inventory::default();
