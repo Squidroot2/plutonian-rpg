@@ -287,6 +287,14 @@ pub(crate) struct QuestCatalog(Vec<QuestDefinition>);
 impl QuestCatalog {
     pub(crate) const PATH: &str = "quests/catalog.quest.ron";
 
+    #[cfg(feature = "smoke")]
+    fn completion_xp(&self, id: &str) -> Option<u32> {
+        self.0
+            .iter()
+            .find(|quest| quest.id == id)
+            .map(|quest| quest.completion_xp)
+    }
+
     pub(crate) fn validate(&self) -> Result<(), String> {
         let mut ids = BTreeSet::new();
         for quest in &self.0 {
@@ -548,6 +556,12 @@ impl QuestJournal {
 
     pub(crate) fn is_complete(&self, id: &str) -> bool {
         self.status(id) == Some(QuestStatus::Completed)
+    }
+
+    /// The authored completion reward for a quest, used by smoke checks.
+    #[cfg(feature = "smoke")]
+    pub(crate) fn completion_reward(&self, id: &str) -> Option<u64> {
+        self.catalog.completion_xp(id).map(u64::from)
     }
 
     pub(crate) fn beacon_powered(&self) -> bool {

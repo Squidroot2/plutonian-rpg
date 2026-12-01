@@ -1,5 +1,9 @@
 //! Exercise the hostile quest branch with the real spear and interaction input.
-use super::{SmokeCommands, capture, inventory::pointer_click};
+use super::{
+    SmokeCommands, capture,
+    dungeon::{XpBaseline, assert_xp_award},
+    inventory::pointer_click,
+};
 use crate::{
     camera::{FollowCamera, Orbit},
     combat::{Dead, Health},
@@ -8,7 +12,7 @@ use crate::{
     dialogue::{Dialogue, DialogueCatalog},
     dungeon::{Area, DungeonTarget, HATCH},
     equipment::Equipment,
-    experience::{DiscoveredLocations, Experience},
+    experience::{DiscoveredLocations, Experience, ExperienceReward},
     interaction::{BEACON_RESTORED, CORE_RECOVERED_SOLO, InteractionTarget, Nearby, Target},
     inventory::{Inventory, ItemKind},
     nemi::{FleeState, Nemi, dialogue::PROFILE},
@@ -30,6 +34,7 @@ pub(super) enum Check {
     Hit {
         before: f64,
         first: bool,
+        baseline: XpBaseline,
     },
     Flee,
     Return,
@@ -44,7 +49,9 @@ pub(super) enum Check {
     RecoverCore,
     CoreNotice,
     InstallCore,
-    BeaconNotice,
+    BeaconNotice {
+        baseline: XpBaseline,
+    },
     EnterRelay,
     Done,
 }
@@ -85,6 +92,7 @@ pub(super) fn drive(
             Has<Dead>,
             Has<Collider>,
             &DeathAnimation,
+            &ExperienceReward,
         ),
         Without<Player>,
     >,
@@ -121,24 +129,9 @@ pub(super) fn drive(
     else {
         return;
     };
-    let (keeper, nemi, health, keeper_transform, dead, collider, death) = nemi
+    let (keeper, nemi, health, keeper_transform, dead, collider, death, reward) = nemi
         .single()
         .expect("the shipped outpost must spawn a skinned Nemi");
-    let discovery_xp: u64 = locations
-        .locations
-        .iter()
-        .filter(|location| discovered.0.contains(&location.id))
-        .map(|location| u64::from(location.xp))
-        .sum();
-    let quest_xp = if quest.is_complete(RELIGHT_BEACON) {
-        70
-    } else {
-        0
-    };
-    assert_eq!(
-        super::dungeon::earned_total(*xp, *progress),
-        discovery_xp + quest_xp + if dead { 35 } else { 0 }
-    );
     let position = keeper_transform.translation;
     keys.reset_all();
     mouse.reset_all();
@@ -186,19 +179,20 @@ pub(super) fn drive(
         | Check::CloseLog => check_nemi_reactions(
             &items, stage, home, nemi, quest, dialogue, &catalog, log, selection, bag, equipment,
             rows, window, camera, keys, mouse, orbit, commands, player, dodge, transform, thrust,
-            health, position, dead, collider, fixture, aim, near,
+            health, position, dead, collider, reward, xp, progress, discovered, &locations,
+            fixture, aim, near,
         ),
         Check::FinishRecovering
         | Check::Collapse
         | Check::RecoverCore
         | Check::CoreNotice
         | Check::InstallCore
-        | Check::BeaconNotice
+        | Check::BeaconNotice { .. }
         | Check::EnterRelay
         | Check::Done => check_solo_route(
             stage, quest, dialogue, &catalog, bag, lights, animations, keys, orbit, commands, exit,
-            player, dodge, transform, thrust, position, dead, collider, death, fixture, near,
-            place,
+            player, dodge, transform, thrust, position, dead, collider, death, xp, progress,
+            discovered, &locations, fixture, near, place,
         ),
     }
 }
@@ -230,6 +224,11 @@ fn check_nemi_reactions(
     position: Vec3,
     dead: bool,
     collider: bool,
+    reward: &ExperienceReward,
+    xp: &Experience,
+    progress: &CharacterProgress,
+    discovered: &DiscoveredLocations,
+    locations: &Locations,
     fixture: impl Fn(Vec3, &mut Player, &mut Dodge, &mut Transform),
     aim: impl Fn(&mut Orbit, Vec3, Vec3),
     near: impl Fn(InteractionTarget) -> bool,
@@ -255,13 +254,32 @@ fn check_nemi_reactions(
             *stage = Check::Hit {
                 before: health.current(),
                 first,
+                baseline: XpBaseline::capture(xp, progress, discovered, locations),
             };
         }
-        Check::Hit { before, first } if health.current() < before => {
+        Check::Hit {
+            before,
+            first,
+            baseline,
+        } if health.current() < before => {
             assert_eq!(health.current(), (before - 10.0).max(0.0));
             assert_eq!(quest.status(LAST_LIGHT), Some(QuestStatus::Failed));
             assert!(!quest.beacon_powered());
             assert!(!nemi.can_talk());
+            let reward_xp = if dead {
+                reward.amount_at(baseline.level())
+            } else {
+                0
+            };
+            assert_xp_award(
+                "hitting Nemi",
+                baseline,
+                reward_xp,
+                xp,
+                progress,
+                discovered,
+                locations,
+            );
             *stage = if dead {
                 Check::Collapse
             } else if first {
@@ -363,6 +381,10 @@ fn check_solo_route(
     dead: bool,
     collider: bool,
     death: &DeathAnimation,
+    xp: &Experience,
+    progress: &CharacterProgress,
+    discovered: &DiscoveredLocations,
+    locations: &Locations,
     fixture: impl Fn(Vec3, &mut Player, &mut Dodge, &mut Transform),
     near: impl Fn(InteractionTarget) -> bool,
     place: impl Fn(Target, Vec3, &mut Player, &mut Dodge, &mut Transform),
@@ -424,14 +446,28 @@ fn check_solo_route(
             if !dialogue.is_open() && near(InteractionTarget::Quest(Target::BeaconSocket)) =>
         {
             keys.press(KeyCode::KeyE);
-            *stage = Check::BeaconNotice;
+            *stage = Check::BeaconNotice {
+                baseline: XpBaseline::capture(xp, progress, discovered, locations),
+            };
         }
-        Check::BeaconNotice => {
+        Check::BeaconNotice { baseline } => {
+            let reward = quest
+                .completion_reward(RELIGHT_BEACON)
+                .expect("the solo beacon quest has an authored reward");
             assert_eq!(dialogue.text(), Some(catalog.notice_text(BEACON_RESTORED)));
             assert_eq!(bag.count(ItemKind::BeaconCore), 0);
             assert!(quest.is_complete(RELIGHT_BEACON));
             assert_eq!(quest.status(LAST_LIGHT), Some(QuestStatus::Failed));
             assert_eq!(quest.status(OLD_RELAY), Some(QuestStatus::Active));
+            assert_xp_award(
+                "relighting the beacon alone",
+                baseline,
+                reward,
+                xp,
+                progress,
+                discovered,
+                locations,
+            );
             assert!(lights.single().expect("the beacon light").intensity > 0.0);
             keys.press(KeyCode::KeyE);
             fixture(
