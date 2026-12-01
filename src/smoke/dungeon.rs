@@ -18,7 +18,7 @@ use crate::{
     },
     enemy::{MeleePhase, MeleePursuit, ranged::SpitProjectile},
     equipment::{Equipment, WornEquipment},
-    experience::{DiscoveredLocations, Experience, ExperienceNotice},
+    experience::{DiscoveredLocations, Experience, ExperienceNotice, ExperienceReward},
     guard::{GuardPost, OutpostSecurity},
     hushcap::Hushcap,
     interaction::{
@@ -62,46 +62,128 @@ const RELAY_ROACH: EncounterId = EncounterId::Added(crate::content::ContentId::n
 const RELAY_ARCHIVE_HUSHCAP: EncounterId =
     EncounterId::Added(crate::content::ContentId::new("relay_archive_hushcap"));
 
-fn level_at_total(mut total: u64) -> Level {
-    let mut level = Level::FIRST;
-    while let Some(required) = Experience::required(level) {
-        if total < required {
-            break;
+/// The player's earned XP at a smoke checkpoint, including completed thresholds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct XpProgress {
+    xp: Experience,
+    progress: CharacterProgress,
+}
+
+impl XpProgress {
+    pub(super) fn capture(xp: &Experience, progress: &CharacterProgress) -> Self {
+        assert_eq!(
+            progress.unspent,
+            (progress.level.get() - 1) * 3,
+            "level gains must grant three unspent attribute points each"
+        );
+        Self {
+            xp: *xp,
+            progress: *progress,
         }
-        total -= required;
-        assert!(level.advance());
     }
-    level
+
+    pub(super) fn earned(self) -> u64 {
+        let thresholds: u64 = (1..self.progress.level.get())
+            .map(|value| {
+                Experience::required(Level::new(value).expect("valid prior level"))
+                    .expect("prior level has a threshold")
+            })
+            .sum();
+        thresholds + self.xp.0
+    }
+
+    pub(super) fn level(self) -> Level {
+        self.progress.level
+    }
 }
 
-pub(super) fn earned_total(xp: Experience, progress: CharacterProgress) -> u64 {
-    let thresholds: u64 = (1..progress.level.get())
-        .map(|value| {
-            Experience::required(Level::new(value).expect("valid prior level"))
-                .expect("prior level has a threshold")
-        })
-        .sum();
-    assert_eq!(progress.unspent, (progress.level.get() - 1) * 3);
-    thresholds + xp.0
+/// Player XP and awarded discovery XP at the start of an award window.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct XpBaseline {
+    progress: XpProgress,
+    discovered_xp: u64,
 }
 
-fn disposable_xp(amount: u64, enemy_level: u32, total_before: u64) -> u64 {
-    let difference = level_at_total(total_before)
-        .get()
-        .saturating_sub(enemy_level);
-    amount * u64::from(4_u32.saturating_sub(difference)) / 4
+impl XpBaseline {
+    pub(super) fn capture(
+        xp: &Experience,
+        progress: &CharacterProgress,
+        discovered: &DiscoveredLocations,
+        locations: &Locations,
+    ) -> Self {
+        Self {
+            progress: XpProgress::capture(xp, progress),
+            discovered_xp: discovered_total(locations, discovered),
+        }
+    }
+
+    pub(super) fn level(self) -> Level {
+        self.progress.level()
+    }
 }
 
-fn relay_total(discovery_xp: u64, quest_completed: bool, hushcap_defeated: bool) -> u64 {
-    let mut total = discovery_xp + 70;
-    total += disposable_xp(25, 1, total);
-    if quest_completed {
-        total += 120;
-    }
-    if hushcap_defeated {
-        total += disposable_xp(super::SHIPPED_HUSHCAP_XP, 2, total);
-    }
-    total
+fn discovered_total(locations: &Locations, discovered: &DiscoveredLocations) -> u64 {
+    locations
+        .locations
+        .iter()
+        .filter(|location| discovered.0.contains(&location.id))
+        .map(|location| u64::from(location.xp))
+        .sum()
+}
+
+/// Verify the XP earned since `baseline` matches a catalog-derived reward plus
+/// any discoveries that happened in the same window.
+pub(super) fn assert_xp_award(
+    label: &str,
+    baseline: XpBaseline,
+    reward: u64,
+    xp: &Experience,
+    progress: &CharacterProgress,
+    discovered: &DiscoveredLocations,
+    locations: &Locations,
+) {
+    let discoveries = discovered_total(locations, discovered) - baseline.discovered_xp;
+    let earned = XpProgress::capture(xp, progress).earned();
+    assert_eq!(
+        earned,
+        baseline.progress.earned() + reward + discoveries,
+        "{label}: expected {reward} reward XP and {discoveries} discovery XP on top of {} earned XP",
+        baseline.progress.earned()
+    );
+}
+
+fn assert_no_undiscovered_rewards(
+    label: &str,
+    xp: &Experience,
+    progress: &CharacterProgress,
+    discovered: &DiscoveredLocations,
+    locations: &Locations,
+) {
+    assert_eq!(
+        XpProgress::capture(xp, progress).earned(),
+        discovered_total(locations, discovered),
+        "{label}: only catalog discovery XP should be earned yet"
+    );
+}
+
+fn assert_award_notice(
+    label: &str,
+    reward: u64,
+    baseline: XpBaseline,
+    xp: &Experience,
+    progress: &CharacterProgress,
+    discovered: &DiscoveredLocations,
+    locations: &Locations,
+    notice: &ExperienceNotice,
+) {
+    assert_xp_award(label, baseline, reward, xp, progress, discovered, locations);
+    assert!(
+        notice
+            .text
+            .as_deref()
+            .is_some_and(|text| text.contains(&format!("+{reward} XP"))),
+        "{label}: expected the notice to report +{reward} XP"
+    );
 }
 
 type HushcapData = (
@@ -111,10 +193,16 @@ type HushcapData = (
     &'static CorpseLoot,
     Has<Dead>,
     Has<Collider>,
+    &'static ExperienceReward,
 );
 type HushcapQuery<'w, 's> =
     Query<'w, 's, (HushcapData, &'static EncounterId), (With<Hushcap>, Without<Player>)>;
-type RoachData = (Entity, &'static Transform, Has<Dead>);
+type RoachData = (
+    Entity,
+    &'static Transform,
+    Has<Dead>,
+    &'static ExperienceReward,
+);
 type RoachQuery<'w, 's> =
     Query<'w, 's, (RoachData, &'static EncounterId), (With<Roach>, Without<Player>)>;
 
@@ -248,7 +336,9 @@ pub(super) enum WorldCheck {
     ChooseNivalisLore,
     ReadNivalisLore,
     SelectBeaconTopic,
-    TurnIn,
+    TurnIn {
+        baseline: XpBaseline,
+    },
     ChooseRelayTopic,
     ReadRelayAdvice,
     ApproachHatch,
@@ -256,7 +346,9 @@ pub(super) enum WorldCheck {
     LureWorm,
     DodgeWorm(f64),
     Junction,
-    ApproachRoach,
+    ApproachRoach {
+        baseline: XpBaseline,
+    },
     TakeRoachMeat,
     CloseRoachLoot,
     Switch,
@@ -267,13 +359,16 @@ pub(super) enum WorldCheck {
     CrossGate,
     ApproachLog,
     ReadLog,
-    ReadNotice,
+    ReadNotice {
+        baseline: XpBaseline,
+    },
     OpenCompletedJournal,
     CheckCompletedJournal,
     CheckCompletedSubtab,
     ApproachHushcap,
     FightHushcap {
         saw_spit: bool,
+        baseline: XpBaseline,
     },
     TakeMycelium,
     CloseMycelium,
@@ -294,11 +389,14 @@ pub(super) enum WorldCheck {
     SaveAtBed,
     ChooseBedSave,
     ChangeAfterSave,
-    ProvokeGuards,
+    ProvokeGuards {
+        saved: XpProgress,
+    },
     GuardFight {
         hits: usize,
+        saved: XpProgress,
     },
-    SavedRespawn(Entity),
+    SavedRespawn(Entity, XpProgress),
 }
 
 #[derive(Default)]
@@ -322,7 +420,7 @@ pub(super) fn check_death_screen(
 ) {
     let (defeated, fade_photo, ready_photo) = match *phase {
         WorldCheck::FreshRespawn(entity) => (entity, "fresh-death-fade", "fresh-game-over"),
-        WorldCheck::SavedRespawn(entity) => (entity, "saved-death-fade", "saved-game-over"),
+        WorldCheck::SavedRespawn(entity, _) => (entity, "saved-death-fade", "saved-game-over"),
         _ => panic!("world smoke entered GameOver from {phase:?}"),
     };
     let (entity, death) = *player;
@@ -471,12 +569,8 @@ pub(super) fn drive(
         ranks,
         attributes,
         xp,
-        discovery_xp: locations
-            .locations
-            .iter()
-            .filter(|location| discovered.0.contains(&location.id))
-            .map(|location| u64::from(location.xp))
-            .sum(),
+        discovered,
+        locations,
         thrust,
         position,
         now,
@@ -557,14 +651,14 @@ fn check_world_phase(frame: WorldFrame) {
         | WorldCheck::ChooseNivalisLore
         | WorldCheck::ReadNivalisLore
         | WorldCheck::SelectBeaconTopic
-        | WorldCheck::TurnIn
+        | WorldCheck::TurnIn { .. }
         | WorldCheck::ApproachHatch
         | WorldCheck::Enter => unlock_relay(frame),
         WorldCheck::ChooseRelayTopic | WorldCheck::ReadRelayAdvice => check_relay_advice(frame),
         WorldCheck::LureWorm
         | WorldCheck::DodgeWorm(..)
         | WorldCheck::Junction
-        | WorldCheck::ApproachRoach
+        | WorldCheck::ApproachRoach { .. }
         | WorldCheck::TakeRoachMeat
         | WorldCheck::CloseRoachLoot
         | WorldCheck::Switch
@@ -575,7 +669,7 @@ fn check_world_phase(frame: WorldFrame) {
         }
         WorldCheck::ApproachLog
         | WorldCheck::ReadLog
-        | WorldCheck::ReadNotice
+        | WorldCheck::ReadNotice { .. }
         | WorldCheck::OpenCompletedJournal
         | WorldCheck::CheckCompletedJournal
         | WorldCheck::CheckCompletedSubtab
@@ -599,7 +693,9 @@ fn check_world_phase(frame: WorldFrame) {
         WorldCheck::Recover | WorldCheck::ChangeAfterSave | WorldCheck::SavedRespawn(..) => {
             check_bed_rollback(frame)
         }
-        WorldCheck::ProvokeGuards | WorldCheck::GuardFight { .. } => check_guard_retaliation(frame),
+        WorldCheck::ProvokeGuards { .. } | WorldCheck::GuardFight { .. } => {
+            check_guard_retaliation(frame)
+        }
     }
 }
 
@@ -630,7 +726,8 @@ struct WorldFrame<'w, 's, 'a> {
     ranks: &'a AttributeRanks,
     attributes: &'a CharacterProgress,
     xp: &'a Experience,
-    discovery_xp: u64,
+    discovered: &'a DiscoveredLocations,
+    locations: Res<'w, Locations>,
     thrust: &'a WeaponAttack,
     position: Vec3,
     now: f64,
@@ -1203,7 +1300,8 @@ fn discover_relay(frame: WorldFrame) {
         texts,
         xp,
         attributes,
-        discovery_xp,
+        discovered,
+        locations,
         window,
         camera,
         mut keys,
@@ -1228,7 +1326,13 @@ fn discover_relay(frame: WorldFrame) {
             assert_eq!(inventory.count(ItemKind::BeaconCore), 1);
             assert!(quest.expects(QuestAction::TalkedToNemi));
             assert!(!quest.beacon_powered());
-            assert_eq!(earned_total(*xp, *attributes), discovery_xp);
+            assert_no_undiscovered_rewards(
+                "recovering the core before meeting Nemi",
+                xp,
+                attributes,
+                discovered,
+                &locations,
+            );
             assert_eq!(
                 dialogue.text(),
                 Some(catalog.notice_text(CORE_RECOVERED_BEFORE_MEETING))
@@ -1316,7 +1420,8 @@ fn unlock_relay(frame: WorldFrame) {
         xp_notice,
         attributes,
         xp,
-        discovery_xp,
+        discovered,
+        locations,
         gate,
         mut orbit,
         mut keys,
@@ -1398,20 +1503,28 @@ fn unlock_relay(frame: WorldFrame) {
         WorldCheck::SelectBeaconTopic => {
             if dialogue.selected_topic() == Some(RETURN_BEACON_CORE) {
                 keys.press(KeyCode::Enter);
-                *phase = WorldCheck::TurnIn;
+                *phase = WorldCheck::TurnIn {
+                    baseline: XpBaseline::capture(xp, attributes, discovered, &locations),
+                };
             } else {
                 keys.press(KeyCode::KeyW);
             }
         }
-        WorldCheck::TurnIn => {
+        WorldCheck::TurnIn { baseline } => {
+            let reward = quest
+                .completion_reward(LAST_LIGHT)
+                .expect("the beacon quest has an authored reward");
             assert!(quest.is_complete(LAST_LIGHT));
             assert_eq!(inventory.count(ItemKind::BeaconCore), 0);
-            assert_eq!(earned_total(*xp, *attributes), discovery_xp + 70);
-            assert!(
-                xp_notice
-                    .text
-                    .as_deref()
-                    .is_some_and(|text| text.starts_with("+70 XP"))
+            assert_award_notice(
+                "turning in the beacon core",
+                reward,
+                baseline,
+                xp,
+                attributes,
+                discovered,
+                &locations,
+                &xp_notice,
             );
             assert_eq!(
                 dialogue.text(),
@@ -1513,7 +1626,8 @@ fn check_relay_encounters(frame: WorldFrame) {
         player_health,
         xp,
         attributes,
-        discovery_xp,
+        discovered,
+        locations,
         position,
         spatial,
         capsule,
@@ -1553,22 +1667,28 @@ fn check_relay_encounters(frame: WorldFrame) {
         }
         WorldCheck::Junction => {
             if walk_to(&mut keys, &mut orbit, position, junction) {
-                let (roach, _, _) = relay_encounter(&roaches, RELAY_ROACH);
+                let (roach, _, _, _) = relay_encounter(&roaches, RELAY_ROACH);
+                let baseline = XpBaseline::capture(xp, attributes, discovered, &locations);
                 hits.write(Hit {
                     source: entity,
                     target: roach,
                     damage: 20,
                     contact: None,
                 });
-                *phase = WorldCheck::ApproachRoach;
+                *phase = WorldCheck::ApproachRoach { baseline };
             }
         }
-        WorldCheck::ApproachRoach => {
-            let (roach, corpse, dead) = relay_encounter(&roaches, RELAY_ROACH);
+        WorldCheck::ApproachRoach { baseline } => {
+            let (roach, corpse, dead, reward) = relay_encounter(&roaches, RELAY_ROACH);
             assert!(dead);
-            assert_eq!(
-                earned_total(*xp, *attributes),
-                relay_total(discovery_xp, false, false)
+            assert_xp_award(
+                "defeating the relay roach",
+                baseline,
+                reward.amount_at(baseline.level()),
+                xp,
+                attributes,
+                discovered,
+                &locations,
             );
             if nearby.0 == Some((roach, InteractionTarget::Corpse)) {
                 keys.press(KeyCode::KeyE);
@@ -1644,7 +1764,8 @@ fn enter_archive(frame: WorldFrame) {
     }
     if matches!(*phase, WorldCheck::CrossGate) {
         assert!(position.z < ORIGIN.z + GATE_LOCAL.z);
-        let (hushcap, root, health, _, dead, _) = relay_encounter(&hushcaps, RELAY_ARCHIVE_HUSHCAP);
+        let (hushcap, root, health, _, dead, _, _) =
+            relay_encounter(&hushcaps, RELAY_ARCHIVE_HUSHCAP);
         assert_eq!(root.translation, ARCHIVE_HUSHCAP_HOME);
         assert_eq!(health.current(), f64::from(super::SHIPPED_HUSHCAP_HEALTH));
         assert!(!dead);
@@ -1666,7 +1787,8 @@ fn finish_relay_quest(frame: WorldFrame) {
         xp_notice,
         attributes,
         xp,
-        discovery_xp,
+        discovered,
+        locations,
         mut orbit,
         mut keys,
         mut commands,
@@ -1696,21 +1818,26 @@ fn finish_relay_quest(frame: WorldFrame) {
                 InteractionTarget::Dungeon(DungeonTarget::SurveyLog)
             ));
             keys.press(KeyCode::KeyE);
-            *phase = WorldCheck::ReadNotice;
+            *phase = WorldCheck::ReadNotice {
+                baseline: XpBaseline::capture(xp, attributes, discovered, &locations),
+            };
         }
-        WorldCheck::ReadNotice => {
+        WorldCheck::ReadNotice { baseline } => {
+            let reward = quest
+                .completion_reward(OLD_RELAY)
+                .expect("the relay quest has an authored reward");
             assert!(quest.is_complete(OLD_RELAY));
             assert_eq!(quest.status(CONTAIN_THE_HUSHCAPS), None);
             assert!(!relay_encounter(&hushcaps, RELAY_ARCHIVE_HUSHCAP).4);
-            assert_eq!(
-                earned_total(*xp, *attributes),
-                relay_total(discovery_xp, true, false)
-            );
-            assert!(
-                xp_notice
-                    .text
-                    .as_deref()
-                    .is_some_and(|text| text.starts_with("+120 XP"))
+            assert_award_notice(
+                "completing the Old Relay survey",
+                reward,
+                baseline,
+                xp,
+                attributes,
+                discovered,
+                &locations,
+                &xp_notice,
             );
             assert_eq!(dialogue.text(), Some(catalog.notice_text(ARCHIVE_LOG)));
             capture(&mut commands, "relay-discovery");
@@ -1927,7 +2054,8 @@ fn fight_hushcap(frame: WorldFrame) {
         inventory,
         xp,
         attributes,
-        discovery_xp,
+        discovered,
+        locations,
         thrust,
         mut commands,
         mut keys,
@@ -1940,7 +2068,8 @@ fn fight_hushcap(frame: WorldFrame) {
         camera,
         ..
     } = frame;
-    let (entity, root, _, loot, dead, solid) = relay_encounter(&hushcaps, RELAY_ARCHIVE_HUSHCAP);
+    let (entity, root, _, loot, dead, solid, reward) =
+        relay_encounter(&hushcaps, RELAY_ARCHIVE_HUSHCAP);
     assert_eq!(
         root.translation, ARCHIVE_HUSHCAP_HOME,
         "the Hushcap must stay rooted"
@@ -1951,15 +2080,23 @@ fn fight_hushcap(frame: WorldFrame) {
             if walk_to(&mut keys, &mut orbit, position, spear_range) {
                 orbit.yaw = -0.94;
                 capture(&mut commands, "relay-hushcap");
-                *phase = WorldCheck::FightHushcap { saw_spit: false };
+                *phase = WorldCheck::FightHushcap {
+                    saw_spit: false,
+                    baseline: XpBaseline::capture(xp, attributes, discovered, &locations),
+                };
             }
         }
-        WorldCheck::FightHushcap { saw_spit } if dead => {
+        WorldCheck::FightHushcap { saw_spit, baseline } if dead => {
             assert!(saw_spit, "the Hushcap should spit during the fight");
             assert!(!solid, "the Hushcap must release its collider on death");
-            assert_eq!(
-                earned_total(*xp, *attributes),
-                relay_total(discovery_xp, true, true)
+            assert_xp_award(
+                "defeating the archive Hushcap",
+                baseline,
+                reward.amount_at(baseline.level()),
+                xp,
+                attributes,
+                discovered,
+                &locations,
             );
             assert_eq!(
                 loot.stacks.first().expect("Hushcap corpse loot").item,
@@ -1972,10 +2109,15 @@ fn fight_hushcap(frame: WorldFrame) {
                 walk_to(&mut keys, &mut orbit, position, ARCHIVE_HUSHCAP_HOME);
             }
         }
-        WorldCheck::FightHushcap { saw_spit } => {
+        WorldCheck::FightHushcap { saw_spit, .. } => {
+            // Keep the baseline on the last frame before a killing blow so the
+            // reward uses the level that was current when it was awarded.
+            *phase = WorldCheck::FightHushcap {
+                saw_spit: saw_spit || !spit.is_empty(),
+                baseline: XpBaseline::capture(xp, attributes, discovered, &locations),
+            };
             if !saw_spit && !spit.is_empty() {
                 capture(&mut commands, "relay-hushcap-spit");
-                *phase = WorldCheck::FightHushcap { saw_spit: true };
             }
             let delta = (root.translation - position).with_y(0.0);
             let offset = (-GRIP_SIDE / delta.length()).clamp(0.0, 1.0).asin();
@@ -2054,7 +2196,7 @@ fn check_relay_revisit(frame: WorldFrame) {
                 "the roach corpse persists across area changes"
             );
             assert_eq!(inventory.count(ItemKind::RoachMeat), 1);
-            let (_, _, _, loot, dead, solid) = relay_encounter(&hushcaps, RELAY_ARCHIVE_HUSHCAP);
+            let (_, _, _, loot, dead, solid, _) = relay_encounter(&hushcaps, RELAY_ARCHIVE_HUSHCAP);
             assert!(dead && !solid && loot.is_empty());
             assert_eq!(inventory.count(ItemKind::Mycelium), 1);
             assert_eq!(
@@ -2110,7 +2252,6 @@ fn check_bed_rollback(frame: WorldFrame) {
         ranks,
         attributes,
         xp,
-        discovery_xp,
         xp_notice,
         position,
         spatial,
@@ -2150,10 +2291,7 @@ fn check_bed_rollback(frame: WorldFrame) {
                 checkpoint.checkpoint().is_some(),
                 "the cot must write the checkpoint"
             );
-            assert_eq!(
-                earned_total(*xp, *attributes),
-                relay_total(discovery_xp, true, true)
-            );
+            let saved = XpProgress::capture(xp, attributes);
             commands.ecs.entity(entity).insert((
                 AttributeRanks::default().with_rank(AttributeId::Vitality, 8),
                 CharacterProgress {
@@ -2194,16 +2332,17 @@ fn check_bed_rollback(frame: WorldFrame) {
                 &mut transform,
                 keeper.translation + Vec3::Z * 1.65,
             );
-            *phase = WorldCheck::ProvokeGuards;
+            *phase = WorldCheck::ProvokeGuards { saved };
         }
-        WorldCheck::SavedRespawn(old) if entity != old && controller.grounded => {
+        WorldCheck::SavedRespawn(old, saved) if entity != old && controller.grounded => {
             assert!(position.distance(WorldLayout::Outpost.initial_spawn()) < 0.04);
             guard_smoke.check_posts(&spatial);
             assert!(!quest.has_occurred(QuestAction::AttackedNemi));
             assert_eq!(ranks.rank(AttributeId::Vitality), SAVED_VITALITY);
             assert_eq!(
-                earned_total(*xp, *attributes),
-                relay_total(discovery_xp, true, true)
+                XpProgress::capture(xp, attributes).earned(),
+                saved.earned(),
+                "the bed checkpoint must restore the XP earned before it"
             );
             assert!(
                 xp_notice.text.is_none(),
@@ -2221,7 +2360,7 @@ fn check_bed_rollback(frame: WorldFrame) {
             );
             assert!(quest.has_occurred(QuestAction::ReportedArchiveHushcap));
             assert!(relay_encounter(&roaches, RELAY_ROACH).2);
-            let (_, _, health, loot, dead, solid) =
+            let (_, _, health, loot, dead, solid, _) =
                 relay_encounter(&hushcaps, RELAY_ARCHIVE_HUSHCAP);
             assert_eq!(health.current(), 0.0);
             assert!(dead && !solid && loot.is_empty());
@@ -2256,7 +2395,7 @@ fn check_guard_retaliation(frame: WorldFrame) {
         ..
     } = frame;
     match *phase {
-        WorldCheck::ProvokeGuards if controller.grounded => {
+        WorldCheck::ProvokeGuards { saved } if controller.grounded => {
             let keeper = guard_smoke
                 .keeper
                 .single()
@@ -2266,9 +2405,9 @@ fn check_guard_retaliation(frame: WorldFrame) {
             orbit.yaw = yaw - std::f32::consts::PI;
             guard_smoke.hits.clear();
             mouse.press(MouseButton::Left);
-            *phase = WorldCheck::GuardFight { hits: 0 };
+            *phase = WorldCheck::GuardFight { hits: 0, saved };
         }
-        WorldCheck::GuardFight { hits } => {
+        WorldCheck::GuardFight { hits, saved } => {
             let landed = guard_smoke
                 .hits
                 .read()
@@ -2289,7 +2428,7 @@ fn check_guard_retaliation(frame: WorldFrame) {
             }
             if player_health.current() == 0.0 {
                 assert!((2..=3).contains(&(hits + landed)));
-                *phase = WorldCheck::SavedRespawn(entity);
+                *phase = WorldCheck::SavedRespawn(entity, saved);
             } else {
                 assert!(
                     thrust.active() || guard_smoke.security.hostile,
@@ -2297,6 +2436,7 @@ fn check_guard_retaliation(frame: WorldFrame) {
                 );
                 *phase = WorldCheck::GuardFight {
                     hits: hits + landed,
+                    saved,
                 };
             }
         }

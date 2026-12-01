@@ -104,11 +104,24 @@ impl ExperienceReward {
         reward
     }
 
+    /// The XP this reward produces for a player at `player_level`.
+    ///
+    /// This ignores `player_contributed`, so tests and smoke drivers can check
+    /// the catalog-derived reward without duplicating the falloff rule.
+    pub(crate) fn amount_at(&self, player_level: Level) -> u64 {
+        match self.disposable_level {
+            Some(level) => {
+                let difference = player_level.get().saturating_sub(level.get());
+                let remaining = FALLOFF_LEVELS.saturating_sub(difference);
+                u64::from(self.amount) * u64::from(remaining) / u64::from(FALLOFF_LEVELS)
+            }
+            None => u64::from(self.amount),
+        }
+    }
+
     fn award(&mut self, player_level: Level) -> u64 {
-        if let Some(level) = self.disposable_level {
-            let difference = player_level.get().saturating_sub(level.get());
-            let remaining = FALLOFF_LEVELS.saturating_sub(difference);
-            u64::from(self.amount) * u64::from(remaining) / u64::from(FALLOFF_LEVELS)
+        if self.disposable_level.is_some() {
+            self.amount_at(player_level)
         } else if std::mem::take(&mut self.player_contributed) {
             u64::from(self.amount)
         } else {
