@@ -208,6 +208,11 @@ fn spawn_world(
         .map_or_else(crate::powers::KnownPowers::default, |save| {
             save.player_powers()
         });
+    let discovered_locations = run
+        .checkpoint()
+        .map_or_else(crate::experience::DiscoveredLocations::default, |save| {
+            save.discovered_locations.clone()
+        });
     spawn_actors(
         (&items, &npcs),
         &mut commands,
@@ -225,6 +230,7 @@ fn spawn_world(
             .map(|save| save.player_loadout())
             .unwrap_or_default(),
         known_powers,
+        discovered_locations,
     );
     spawn_core(&mut commands, &gltfs, &assets, *layout);
     spawn_beacon(&mut commands, &mut meshes, &mut materials, *layout);
@@ -311,6 +317,7 @@ fn spawn_actors(
     player_name: crate::player::PlayerName,
     loadout: (crate::inventory::Inventory, crate::equipment::Equipment),
     known_powers: crate::powers::KnownPowers,
+    discovered_locations: crate::experience::DiscoveredLocations,
 ) {
     let character = gltfs
         .get(&assets.character)
@@ -333,6 +340,7 @@ fn spawn_actors(
             scrip,
             loadout,
             known_powers,
+            discovered_locations,
         ))
         .with_children(|parent| {
             parent

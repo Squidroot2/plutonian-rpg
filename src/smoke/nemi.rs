@@ -4,11 +4,11 @@ use crate::{
     camera::{FollowCamera, Orbit},
     combat::{Dead, Health},
     combat_feedback::DeathAnimation,
-    content::Items,
+    content::{Items, Locations},
     dialogue::{Dialogue, DialogueCatalog},
     dungeon::{Area, DungeonTarget, HATCH},
     equipment::Equipment,
-    experience::Experience,
+    experience::{DiscoveredLocations, Experience},
     interaction::{BEACON_RESTORED, CORE_RECOVERED_SOLO, InteractionTarget, Nearby, Target},
     inventory::{Inventory, ItemKind},
     nemi::{FleeState, Nemi, dialogue::PROFILE},
@@ -60,7 +60,7 @@ pub(super) fn isolate_keeper(
 }
 
 pub(super) fn drive(
-    items: Res<Items>,
+    (items, locations): (Res<Items>, Res<Locations>),
     stage: ResMut<Check>,
     home: Local<Vec3>,
     mut avatar: Query<
@@ -72,6 +72,7 @@ pub(super) fn drive(
             &WeaponAttack,
             &Experience,
             &CharacterProgress,
+            &DiscoveredLocations,
         ),
         Without<Nemi>,
     >,
@@ -115,20 +116,28 @@ pub(super) fn drive(
     commands: SmokeCommands,
     exit: MessageWriter<AppExit>,
 ) {
-    let Ok((entity, player, dodge, transform, thrust, xp, progress)) = avatar.single_mut() else {
+    let Ok((entity, player, dodge, transform, thrust, xp, progress, discovered)) =
+        avatar.single_mut()
+    else {
         return;
     };
     let (keeper, nemi, health, keeper_transform, dead, collider, death) = nemi
         .single()
         .expect("the shipped outpost must spawn a skinned Nemi");
-    assert_eq!(*xp, Experience(if dead { 35 } else { 0 }));
+    let discovery_xp: u64 = locations
+        .locations
+        .iter()
+        .filter(|location| discovered.0.contains(&location.id))
+        .map(|location| u64::from(location.xp))
+        .sum();
+    let quest_xp = if quest.is_complete(RELIGHT_BEACON) {
+        70
+    } else {
+        0
+    };
     assert_eq!(
-        (progress.level.get(), progress.unspent),
-        if quest.is_complete(RELIGHT_BEACON) {
-            (2, 3)
-        } else {
-            (1, 0)
-        },
+        super::dungeon::earned_total(*xp, *progress),
+        discovery_xp + quest_xp + if dead { 35 } else { 0 }
     );
     let position = keeper_transform.translation;
     keys.reset_all();

@@ -20,6 +20,13 @@
       },
       "uniqueItems": true
     },
+    "discovered_locations": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "uniqueItems": true
+    },
     "dungeons": {
       "type": "object",
       "additionalProperties": {
@@ -104,6 +111,7 @@
     "scrip",
     "world",
     "powers",
+    "discovered_locations",
     "merchants",
     "collected_pickups",
     "cavern_defeats",

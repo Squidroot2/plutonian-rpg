@@ -4,12 +4,24 @@ use bevy::prelude::*;
 use crate::{
     GameState,
     combat::{ActorDefeated, CombatSystems, ConfirmedHit, Dead, Health},
+    content::{LocationId, Locations},
     interaction::InteractionSystems,
     level::Level,
     nemi::react_to_player_hit,
     player::{CharacterProgress, Player},
     quest::QuestJournal,
+    world::WorldLayout,
 };
+use std::collections::BTreeSet;
+
+#[derive(Component, Clone, Debug, PartialEq, Eq)]
+pub(crate) struct DiscoveredLocations(pub(crate) BTreeSet<LocationId>);
+
+impl Default for DiscoveredLocations {
+    fn default() -> Self {
+        Self(BTreeSet::from([LocationId::new("nivalis")]))
+    }
+}
 
 const FIRST_LEVEL_XP: u64 = 70;
 const XP_INCREASE_PER_LEVEL: u64 = 50;
@@ -144,16 +156,24 @@ fn award_experience(
     mut hits: MessageReader<ConfirmedHit>,
     mut defeats: MessageReader<ActorDefeated>,
     mut players: Query<
-        (Entity, &mut Experience, &mut CharacterProgress),
+        (
+            Entity,
+            &mut Experience,
+            &mut CharacterProgress,
+            Option<&Transform>,
+            &mut DiscoveredLocations,
+        ),
         (With<Player>, Without<Dead>),
     >,
     mut rewards: Query<&mut ExperienceReward, (With<Health>, Without<Player>)>,
     mut journal: ResMut<QuestJournal>,
     mut notice: ResMut<ExperienceNotice>,
+    locations: Option<Res<Locations>>,
+    layout: Option<Res<WorldLayout>>,
 ) {
     // Draining the transient reward does not change journal progress or world effects.
     let quest_xp = journal.bypass_change_detection().take_completion_xp();
-    let Ok((player, mut xp, mut progress)) = players.single_mut() else {
+    let Ok((player, mut xp, mut progress, transform, mut discovered)) = players.single_mut() else {
         hits.clear();
         defeats.clear();
         return;
@@ -174,13 +194,49 @@ fn award_experience(
             Some(reward.award(progress.level))
         })
         .sum();
-    let earned = combat_xp + quest_xp;
-    if earned == 0 || Experience::required(progress.level).is_none() {
+    let mut discovery_xp = 0;
+    let mut discoveries = Vec::new();
+    if let (Some(locations), Some(transform)) = (locations, transform)
+        && !layout.is_some_and(|layout| *layout == WorldLayout::SmokeArena)
+    {
+        for location in &locations.locations {
+            let position = Vec3::from_array(location.position);
+            let delta = transform.translation - position;
+            if !discovered.0.contains(&location.id)
+                && delta.x * delta.x + delta.z * delta.z <= location.radius_m * location.radius_m
+            {
+                discovered.0.insert(location.id);
+                discovery_xp += u64::from(location.xp);
+                discoveries.push(location.name.clone());
+            }
+        }
+    }
+    // Like quest XP, gains stop at the level cap; discoveries still get a notice.
+    let earned = if Experience::required(progress.level).is_some() {
+        combat_xp + quest_xp + discovery_xp
+    } else {
+        0
+    };
+    if earned == 0 && discoveries.is_empty() {
         return;
     }
     let previous_level = progress.level;
-    let points = xp.gain(earned, &mut progress);
-    let text = format!("+{earned} XP");
+    let points = if earned > 0 {
+        xp.gain(earned, &mut progress)
+    } else {
+        0
+    };
+    let mut text = discoveries
+        .into_iter()
+        .map(|name| format!("Discovered: {name}"))
+        .collect::<Vec<_>>()
+        .join(" | ");
+    if earned > 0 {
+        if !text.is_empty() {
+            text.push_str(" | ");
+        }
+        text.push_str(&format!("+{earned} XP"));
+    }
     let text = if progress.level > previous_level {
         format!(
             "{text} | Level {} (+{points} attribute points)",
@@ -339,5 +395,82 @@ mod tests {
         );
         app.update();
         assert_eq!(app.world().get::<Experience>(player), Some(&Experience(35)));
+    }
+
+    #[test]
+    fn locations_award_once_at_any_level_and_do_nothing_outside() {
+        let locations: Locations =
+            ron::from_str(include_str!("../data/locations/catalog.location.ron"))
+                .expect("shipped locations parse");
+        let location = locations
+            .locations
+            .iter()
+            .find(|entry| entry.id == LocationId::new("worm_nest"))
+            .expect("worm nest exists");
+        let position = Vec3::from_array(location.position);
+        let amount = u64::from(location.xp);
+        let name = location.name.clone();
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin, CombatPlugin, ExperiencePlugin))
+            .insert_state(GameState::Playing)
+            .insert_resource(locations)
+            .init_resource::<QuestJournal>()
+            .init_resource::<Dialogue>();
+        let player = app
+            .world_mut()
+            .spawn((Player::default(), Transform::from_xyz(1000.0, 0.0, 1000.0)))
+            .id();
+        app.world_mut()
+            .get_mut::<CharacterProgress>(player)
+            .expect("player progress")
+            .level = Level::new(10).expect("valid level");
+        app.update();
+        assert_eq!(app.world().get::<Experience>(player), Some(&Experience(0)));
+        assert_eq!(
+            app.world()
+                .get::<DiscoveredLocations>(player)
+                .expect("discovered")
+                .0
+                .len(),
+            1
+        );
+        app.world_mut()
+            .get_mut::<Transform>(player)
+            .expect("player transform")
+            .translation = position;
+        app.update();
+        assert_eq!(
+            app.world().get::<Experience>(player),
+            Some(&Experience(amount))
+        );
+        assert!(
+            app.world()
+                .resource::<ExperienceNotice>()
+                .text
+                .as_ref()
+                .expect("discovery notice")
+                .contains(&format!("Discovered: {name}"))
+        );
+        assert!(
+            app.world()
+                .get::<DiscoveredLocations>(player)
+                .expect("discovered")
+                .0
+                .contains(&LocationId::new("worm_nest"))
+        );
+        app.world_mut()
+            .get_mut::<Transform>(player)
+            .expect("player transform")
+            .translation = Vec3::splat(1000.0);
+        app.update();
+        app.world_mut()
+            .get_mut::<Transform>(player)
+            .expect("player transform")
+            .translation = position;
+        app.update();
+        assert_eq!(
+            app.world().get::<Experience>(player),
+            Some(&Experience(amount))
+        );
     }
 }

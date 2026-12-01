@@ -12,7 +12,9 @@ use crate::{
     dialogue::{Dialogue, DialogueClick},
     dungeon::{Area, DungeonProgress},
     equipment::{Equipment, EquipmentSlot},
-    experience::{Experience, ExperienceNotice, ExperienceReward, ExperienceUpdates},
+    experience::{
+        DiscoveredLocations, Experience, ExperienceNotice, ExperienceReward, ExperienceUpdates,
+    },
     guard::{self, GuardPost, OutpostSecurity},
     interaction::{
         ActiveChest, ActiveRack, CorpseLoot, InteractionSystems, LootTarget, Nearby, Target,
@@ -45,7 +47,7 @@ use std::{
 };
 
 // Four magic bytes followed by the little-endian save schema version.
-const HEADER: &[u8; 6] = b"PLUT\x16\x00";
+const HEADER: &[u8; 6] = b"PLUT\x17\x00";
 pub(crate) const SAVE_FORMAT_VERSION: u16 = u16::from_le_bytes([HEADER[4], HEADER[5]]);
 const MAX_SAVE_BYTES: usize = 1024 * 1024;
 
@@ -212,6 +214,7 @@ pub(crate) struct Snapshot {
     scrip: Scrip,
     world: SavedWorld,
     pub(crate) powers: KnownPowers,
+    pub(crate) discovered_locations: DiscoveredLocations,
     pub(crate) collected_pickups: BTreeSet<ContentId>,
     npcs: BTreeMap<NpcId, SavedNpc>,
     merchants: BTreeMap<ContentId, SavedMerchant>,
@@ -1014,6 +1017,7 @@ pub(crate) fn save_at_bed(
             &Inventory,
             &Equipment,
             &KnownPowers,
+            &DiscoveredLocations,
         ),
         (Without<Dead>, Without<Nemi>, Without<EncounterId>),
     >,
@@ -1065,6 +1069,7 @@ pub(crate) fn save_at_bed(
         inventory,
         equipment,
         known_powers,
+        discovered_locations,
     )) = player.single_mut()
     else {
         return;
@@ -1085,6 +1090,7 @@ pub(crate) fn save_at_bed(
         weapon_rack: weapon_rack.clone(),
         dungeons: BTreeMap::from([(OLD_RELAY, *dungeon)]),
         powers: known_powers.clone(),
+        discovered_locations: discovered_locations.clone(),
         pickups: pickups
             .iter()
             .map(|(&stack, transform)| SavedPickup {
@@ -2588,6 +2594,28 @@ mod tests {
         assert!(restored.knows(heal));
         assert!(restored.knows(bolt));
         assert_eq!(restored.active(), Some(bolt));
+    }
+
+    #[test]
+    fn discovered_locations_survive_bed_save_and_reload() {
+        let dir = TestDirectory::new();
+        let (mut world, bed, _, _) = bed_world(dir.path());
+        let nest = ContentId::new("worm_nest");
+        assert_eq!(
+            world.actor_data::<DiscoveredLocations>().0,
+            BTreeSet::from([ContentId::new("nivalis")])
+        );
+        world.actor_data_mut::<DiscoveredLocations>().0.insert(nest);
+        interact_with(&mut world, bed);
+        world
+            .actor_data_mut::<DiscoveredLocations>()
+            .0
+            .insert(ContentId::new("crossing"));
+        let saved = read_save(&dir.path()).expect("reload saved discoveries");
+        assert_eq!(
+            saved.discovered_locations.0,
+            BTreeSet::from([ContentId::new("nivalis"), nest])
+        );
     }
 
     #[test]
