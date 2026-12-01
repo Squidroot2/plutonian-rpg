@@ -53,7 +53,6 @@ use std::{
 
 // These smoke scenarios exercise the shipped balance and geometry.
 const SHIPPED_HUSHCAP_HEALTH: u16 = 42;
-const SHIPPED_HUSHCAP_XP: u64 = 45;
 const SHIPPED_HUSHCAP_MUZZLE_HEIGHT_M: f32 = 1.01;
 const SHIPPED_HUSHCAP_SPIT_RADIUS_M: f32 = 0.14;
 

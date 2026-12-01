@@ -1,20 +1,23 @@
 //! Check the shipped basin terrain and the walk-in cave with the normal controller.
+use super::dungeon::{XpBaseline, assert_xp_award};
 use super::{
     SmokeCommands, SmokeRun, capture,
     inventory::{click, walk},
 };
+
 use crate::{
     GameState,
     camera::{FollowCamera, Orbit},
     cave::{CHAMBER_FLOOR_Y, surface_location},
     combat::{ConfirmedHit, Dead, Hit},
+    content::Locations,
     enemy::{Enemy, ranged::SpitProjectile},
-    experience::Experience,
+    experience::{DiscoveredLocations, Experience, ExperienceReward},
     hushcap::Hushcap,
     interaction::{CorpseLoot, InteractionTarget, Nearby},
     inventory::{Inventory, ItemKind},
     player::PlayerRead,
-    player::{PLAYER_GROUND_OFFSET, Player},
+    player::{CharacterProgress, PLAYER_GROUND_OFFSET, Player},
     save::EncounterId,
     terrain::walkable_height,
     ui::loot_ui::LootAction,
@@ -57,7 +60,9 @@ pub(super) enum CaveCheck {
     Reveal(Option<Entity>),
     Interior(Option<Entity>),
     WatchSpit,
-    ApproachCorpse,
+    ApproachCorpse {
+        baseline: XpBaseline,
+    },
     TakeLoot,
     CloseLoot,
     Return(usize),
@@ -317,8 +322,25 @@ pub(super) fn drive(
     run: Res<SmokeRun>,
     state: Res<State<GameState>>,
     control: (ResMut<ButtonInput<KeyCode>>, ResMut<Orbit>),
-    player: Query<(Entity, &Transform, &Player, &Experience)>,
-    caps: Query<(Entity, &EncounterId, &CorpseLoot, Has<Dead>), With<Hushcap>>,
+    player: Query<(
+        Entity,
+        &Transform,
+        &Player,
+        &Experience,
+        &CharacterProgress,
+        &DiscoveredLocations,
+    )>,
+    caps: Query<
+        (
+            Entity,
+            &EncounterId,
+            &CorpseLoot,
+            Has<Dead>,
+            &ExperienceReward,
+        ),
+        With<Hushcap>,
+    >,
+    locations: Res<Locations>,
     view: (
         Query<Entity, With<Window>>,
         Query<Entity, With<FollowCamera>>,
@@ -338,10 +360,11 @@ pub(super) fn drive(
     let (window, camera, captures) = view;
     let (mut confirmed, mut hits) = combat;
     let (inventory, nearby, actions) = loot;
-    let (player, pose, controller, xp) = player.single().expect("cave smoke player");
+    let (player, pose, controller, xp, progress, discovered) =
+        player.single().expect("cave smoke player");
     let position = pose.translation;
     let previous = *phase;
-    let (cap, _, corpse, dead) = caps
+    let (cap, _, corpse, dead, reward) = caps
         .iter()
         .find(|(_, id, ..)| **id == FIRST_HUSHCAP)
         .expect("first cave Hushcap");
@@ -400,16 +423,25 @@ pub(super) fn drive(
                     .any(|hit| hit.source == cap && hit.target == player) =>
         {
             // Resolve a deterministic finishing blow so the scenario can exercise the loot UI.
+            let baseline = XpBaseline::capture(xp, progress, discovered, &locations);
             hits.write(Hit {
                 source: player,
                 target: cap,
                 damage: super::SHIPPED_HUSHCAP_HEALTH,
                 contact: None,
             });
-            *phase = CaveCheck::ApproachCorpse;
+            *phase = CaveCheck::ApproachCorpse { baseline };
         }
-        CaveCheck::ApproachCorpse if dead => {
-            assert_eq!(xp.0, super::SHIPPED_HUSHCAP_XP);
+        CaveCheck::ApproachCorpse { baseline } if dead => {
+            assert_xp_award(
+                "defeating the cave Hushcap",
+                baseline,
+                reward.amount_at(baseline.level()),
+                xp,
+                progress,
+                discovered,
+                &locations,
+            );
             assert_eq!(
                 corpse.stacks.first().expect("Hushcap loot").item,
                 ItemKind::Mycelium

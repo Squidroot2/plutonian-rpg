@@ -98,7 +98,7 @@ impl XpProgress {
 }
 
 /// Player XP and awarded discovery XP at the start of an award window.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct XpBaseline {
     progress: XpProgress,
     discovered_xp: u64,
