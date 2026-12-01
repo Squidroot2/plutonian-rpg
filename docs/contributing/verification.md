@@ -16,7 +16,8 @@ cargo run --locked -p plutonian-assets
 Clippy enforces a 150-line function limit, including smoke drivers.
 GitHub Actions builds, tests, and runs Clippy for pushes and pull requests to `master`.
 For desktop smoke, choose one of the [setups below](#desktop-smoke-setups).
-See the [repository guidelines](../../AGENTS.md) for development and verification standards.
+See the [coding standards](coding-standards.md) for development and verification standards, 
+including how to write good tests
 
 ## Coverage
 
