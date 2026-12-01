@@ -1,0 +1,229 @@
+use crate::ui::title::TitleInput;
+use bevy::{
+    input::{
+        ButtonState, InputSystems,
+        keyboard::{Key, KeyboardFocusLost, KeyboardInput},
+        mouse::{MouseButtonInput, MouseMotion, MouseWheel},
+    },
+    picking::input::PointerInputSettings,
+    prelude::*,
+    window::PrimaryWindow,
+};
+
+#[derive(Default, Resource)]
+pub(crate) struct IgnoreDesktopInput;
+
+pub(super) struct SmokeInputPlugin;
+
+impl Plugin for SmokeInputPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<IgnoreDesktopInput>()
+            .init_resource::<PointerInputSettings>()
+            .add_message::<ScriptedTextInput>()
+            .add_systems(First, discard_desktop_input)
+            .add_systems(
+                PreUpdate,
+                forward_scripted_text
+                    .after(InputSystems)
+                    .after(ScriptText)
+                    .before(TitleInput),
+            )
+            .world_mut()
+            .resource_mut::<PointerInputSettings>()
+            .is_mouse_enabled = false;
+    }
+}
+
+/// Runs the drivers that send text before the title and inventory UI read it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, SystemSet)]
+pub(super) struct ScriptText;
+
+#[derive(Message)]
+pub(super) struct ScriptedTextInput(KeyboardInput);
+
+impl ScriptedTextInput {
+    pub(super) fn press(
+        window: Entity,
+        key_code: KeyCode,
+        logical_key: Key,
+        text: Option<&str>,
+    ) -> Self {
+        Self(KeyboardInput {
+            window,
+            key_code,
+            logical_key,
+            text: text.map(Into::into),
+            state: ButtonState::Pressed,
+            repeat: false,
+        })
+    }
+}
+
+fn discard_desktop_input(
+    mut keyboard: ResMut<Messages<KeyboardInput>>,
+    mut focus_lost: ResMut<Messages<KeyboardFocusLost>>,
+    mut buttons: ResMut<Messages<MouseButtonInput>>,
+    mut motion: ResMut<Messages<MouseMotion>>,
+    mut wheel: ResMut<Messages<MouseWheel>>,
+    mut windows: Query<&mut Window, With<PrimaryWindow>>,
+) {
+    keyboard.clear();
+    focus_lost.clear();
+    buttons.clear();
+    motion.clear();
+    wheel.clear();
+
+    // Legacy UI Interaction reads the position directly, independently of mouse picking.
+    if let Ok(mut window) = windows.single_mut()
+        && window.physical_cursor_position().is_some()
+    {
+        window.set_physical_cursor_position(None);
+    }
+}
+
+fn forward_scripted_text(
+    mut scripted: MessageReader<ScriptedTextInput>,
+    mut keyboard: MessageWriter<KeyboardInput>,
+) {
+    // Text widgets read these this frame. First removes them before they can become
+    // held gameplay keys in next frame's InputSystems.
+    keyboard.write_batch(scripted.read().map(|input| input.0.clone()));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::{
+        input::{
+            InputPlugin,
+            mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit},
+            touch::TouchPhase,
+        },
+        math::DVec2,
+        window::{WindowCloseRequested, WindowEvent},
+    };
+
+    #[derive(Default, Resource)]
+    struct ReceivedText(String);
+
+    fn read_text(mut keyboard: MessageReader<KeyboardInput>, mut text: ResMut<ReceivedText>) {
+        for event in keyboard.read() {
+            if let Some(value) = &event.text {
+                text.0.push_str(value);
+            }
+        }
+    }
+
+    fn type_name(
+        window: Single<Entity, With<PrimaryWindow>>,
+        mut keyboard: MessageWriter<ScriptedTextInput>,
+    ) {
+        keyboard.write(ScriptedTextInput::press(
+            *window,
+            KeyCode::KeyS,
+            Key::Character("Smoke".into()),
+            Some("Smoke"),
+        ));
+    }
+
+    #[test]
+    fn smoke_filters_desktop_input_and_delivers_scripted_text_once() {
+        let mut app = App::new();
+        app.add_plugins((InputPlugin, SmokeInputPlugin))
+            .add_message::<WindowEvent>()
+            .init_resource::<ReceivedText>()
+            .add_systems(
+                PreUpdate,
+                (
+                    type_name
+                        .after(InputSystems)
+                        .in_set(ScriptText)
+                        .run_if(run_once),
+                    read_text.in_set(TitleInput),
+                ),
+            );
+        let window = crate::test_app::spawn_primary_window(&mut app);
+        let world = app.world_mut();
+        world
+            .get_mut::<Window>(window)
+            .expect("primary window exists")
+            .set_physical_cursor_position(Some(DVec2::ONE));
+        world
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyW);
+        world
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Right);
+
+        let mut real_release =
+            ScriptedTextInput::press(window, KeyCode::KeyW, Key::Character("w".into()), None).0;
+        real_release.state = ButtonState::Released;
+        world.write_message(real_release);
+        world.write_message(KeyboardFocusLost);
+        world.write_message(
+            ScriptedTextInput::press(window, KeyCode::KeyA, Key::Character("a".into()), Some("a"))
+                .0,
+        );
+        world.write_message(MouseButtonInput {
+            button: MouseButton::Right,
+            state: ButtonState::Released,
+            window,
+        });
+        world.write_message(MouseButtonInput {
+            button: MouseButton::Left,
+            state: ButtonState::Pressed,
+            window,
+        });
+        world.write_message(MouseMotion { delta: Vec2::ONE });
+        world.write_message(MouseWheel {
+            unit: MouseScrollUnit::Line,
+            x: 0.0,
+            y: 1.0,
+            window,
+            phase: TouchPhase::Moved,
+        });
+        world.write_message(WindowEvent::WindowCloseRequested(WindowCloseRequested {
+            window,
+        }));
+        app.update();
+        let world = app.world();
+        assert_eq!(world.resource::<ReceivedText>().0, "Smoke");
+        assert!(
+            world
+                .resource::<ButtonInput<KeyCode>>()
+                .pressed(KeyCode::KeyW)
+        );
+        assert!(
+            !world
+                .resource::<ButtonInput<KeyCode>>()
+                .just_pressed(KeyCode::KeyW)
+        );
+        assert!(
+            !world
+                .resource::<ButtonInput<KeyCode>>()
+                .pressed(KeyCode::KeyA)
+        );
+        let buttons = world.resource::<ButtonInput<MouseButton>>();
+        assert!(buttons.pressed(MouseButton::Right));
+        assert!(!buttons.pressed(MouseButton::Left));
+        assert_eq!(world.resource::<AccumulatedMouseMotion>().delta, Vec2::ZERO);
+        assert_eq!(world.resource::<AccumulatedMouseScroll>().delta, Vec2::ZERO);
+        assert!(!world.resource::<PointerInputSettings>().is_mouse_enabled);
+        let window_state = world.get::<Window>(window).expect("primary window exists");
+        assert_eq!(window_state.physical_cursor_position(), None);
+        assert!(window_state.focused);
+        let events = world.resource::<Messages<WindowEvent>>();
+        assert!(events.get_cursor().read(events).any(
+            |event| matches!(event, WindowEvent::WindowCloseRequested(request) if request.window == window)
+        ));
+
+        app.update();
+        let world = app.world();
+        assert_eq!(world.resource::<ReceivedText>().0, "Smoke");
+        assert!(
+            !world
+                .resource::<ButtonInput<KeyCode>>()
+                .pressed(KeyCode::KeyS)
+        );
+    }
+}

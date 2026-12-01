@@ -3,14 +3,17 @@ mod cave;
 mod crossing;
 mod dungeon;
 mod equipment;
+mod input;
 pub(crate) mod inventory;
 mod nemi;
 mod perimeter;
 mod spear;
 mod worm;
 
+pub(crate) use self::input::IgnoreDesktopInput;
 use self::{
     equipment::{EquipmentSmoke, EquipmentSmokePlugin},
+    input::{ScriptText, ScriptedTextInput, SmokeInputPlugin},
     inventory::{InventorySmoke, InventorySmokePlugin, click, walk},
     spear::{SpearSmoke, SpearSmokePlugin},
 };
@@ -30,14 +33,14 @@ use crate::{
     ui::inventory_ui::{InventoryAction, InventoryRow, InventoryUiState},
     ui::menu_ui::{MenuTab, PlayerMenu},
     ui::quest_ui::{QuestRow, QuestSelection},
-    ui::title::{TitleBackdrop, TitleInput},
+    ui::title::TitleBackdrop,
     world::{ARENA_BOULDER_SITES, ARENA_WALL, SmokeRun, WorldLayout},
 };
 use avian3d::prelude::*;
 use bevy::{
     app::AppExit,
     ecs::system::SystemParam,
-    input::InputSystems,
+    input::{InputSystems, keyboard::Key},
     prelude::*,
     render::view::screenshot::{Screenshot, save_to_disk},
     time::TimeUpdateStrategy,
@@ -132,7 +135,8 @@ enum ArenaStep {
 
 impl Plugin for SmokePlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(SmokeRun(Instant::now()))
+        app.add_plugins(SmokeInputPlugin)
+            .insert_resource(SmokeRun(Instant::now()))
             .insert_resource(WallBackstop::from_env())
             .insert_resource(TimeUpdateStrategy::ManualDuration(SMOKE_FRAME_STEP))
             .insert_resource(SmokeScreenshots(!self.no_screenshots))
@@ -143,7 +147,7 @@ impl Plugin for SmokePlugin {
                 PreUpdate,
                 start_from_title
                     .after(InputSystems)
-                    .before(TitleInput)
+                    .in_set(ScriptText)
                     .run_if(in_state(GameState::Title)),
             );
         if self.arena {
@@ -299,7 +303,7 @@ fn start_from_title(
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut commands: SmokeCommands,
     windows: Query<Entity, With<Window>>,
-    mut keyboard: MessageWriter<bevy::input::keyboard::KeyboardInput>,
+    mut keyboard: MessageWriter<ScriptedTextInput>,
     mut phase: Local<u8>,
 ) {
     assert!(
@@ -308,10 +312,6 @@ fn start_from_title(
     );
     if let Some(entity) = *screenshot {
         if captures.get(entity).is_err() {
-            use bevy::input::{
-                ButtonState,
-                keyboard::{Key, KeyboardInput},
-            };
             match *phase {
                 0 => {
                     keys.press(KeyCode::Enter);
@@ -327,33 +327,23 @@ fn start_from_title(
                 }
                 2 if name_screenshot.is_some_and(|entity| captures.get(entity).is_err()) => {
                     if let Ok(window) = windows.single() {
-                        // Release synthetic keys too: InputSystems reads these messages
-                        // on the next frame and otherwise leaves backward movement held.
-                        for state in [ButtonState::Pressed, ButtonState::Released] {
-                            keyboard.write(KeyboardInput {
-                                key_code: KeyCode::KeyS,
-                                logical_key: Key::Character("Smoke".into()),
-                                state,
-                                text: (state == ButtonState::Pressed).then(|| "Smoke".into()),
-                                repeat: false,
-                                window,
-                            });
-                        }
+                        keyboard.write(ScriptedTextInput::press(
+                            window,
+                            KeyCode::KeyS,
+                            Key::Character("Smoke".into()),
+                            Some("Smoke"),
+                        ));
                         *phase = 3;
                     }
                 }
                 3 => {
                     if let Ok(window) = windows.single() {
-                        for state in [ButtonState::Pressed, ButtonState::Released] {
-                            keyboard.write(KeyboardInput {
-                                key_code: KeyCode::Enter,
-                                logical_key: Key::Enter,
-                                state,
-                                text: None,
-                                repeat: false,
-                                window,
-                            });
-                        }
+                        keyboard.write(ScriptedTextInput::press(
+                            window,
+                            KeyCode::Enter,
+                            Key::Enter,
+                            None,
+                        ));
                         *phase = 4;
                     }
                 }
