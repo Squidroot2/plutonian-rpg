@@ -30,6 +30,9 @@ impl Default for Orbit {
 pub struct FollowCamera;
 impl Plugin for FollowCameraPlugin {
     fn build(&self, app: &mut App) {
+        #[cfg(feature = "smoke")]
+        let cursor = cursor.run_if(not(resource_exists::<crate::smoke::IgnoreDesktopInput>));
+
         app.init_resource::<Orbit>()
             .add_systems(Startup, setup)
             .add_systems(

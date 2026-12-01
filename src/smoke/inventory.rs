@@ -1,5 +1,8 @@
 //! Exercises pickup, quantities, and dropping through the live inventory UI.
-use super::SmokeCommands;
+use super::{
+    SmokeCommands,
+    input::{ScriptText, ScriptedTextInput},
+};
 use crate::{
     GameState,
     camera::{FollowCamera, Orbit},
@@ -11,10 +14,7 @@ use crate::{
     ui::menu_ui::{MenuTab, PlayerMenu},
 };
 use bevy::{
-    input::{
-        ButtonState, InputSystems,
-        keyboard::{Key, KeyboardInput},
-    },
+    input::{InputSystems, keyboard::Key},
     prelude::*,
     render::view::screenshot::Screenshot,
 };
@@ -54,7 +54,10 @@ impl Plugin for InventorySmokePlugin {
         })
         .add_systems(
             PreUpdate,
-            drive.after(InputSystems).before(crate::ui::pause),
+            drive
+                .after(InputSystems)
+                .before(crate::ui::pause)
+                .in_set(ScriptText),
         );
     }
 }
@@ -84,7 +87,7 @@ pub(crate) fn walk(
     keys.press(KeyCode::KeyW);
     keys.press(KeyCode::ShiftLeft);
 }
-pub(crate) fn drive(
+pub(super) fn drive(
     mut smoke: ResMut<InventorySmoke>,
     (state, menu): (Res<State<GameState>>, Res<PlayerMenu>),
     fixed: Res<Time<Fixed>>,
@@ -99,7 +102,7 @@ pub(crate) fn drive(
     actions: Query<(Entity, &InventoryAction)>,
     windows: Query<Entity, With<Window>>,
     cameras: Query<Entity, With<FollowCamera>>,
-    keyboard: MessageWriter<KeyboardInput>,
+    keyboard: MessageWriter<ScriptedTextInput>,
     commands: SmokeCommands,
 ) {
     if smoke.done || matches!(state.get(), GameState::Title | GameState::Loading) {
@@ -296,7 +299,7 @@ fn recollect_battery(
     nearby: Res<Nearby>,
     pickups: Query<(&Pickup, &Transform)>,
     actions: Query<(Entity, &InventoryAction)>,
-    mut keyboard: MessageWriter<KeyboardInput>,
+    mut keyboard: MessageWriter<ScriptedTextInput>,
     mut commands: SmokeCommands,
     transform: &Transform,
     window: Entity,
@@ -305,14 +308,12 @@ fn recollect_battery(
     match smoke.phase {
         5 => {
             assert!(ui.drop_is_open(), "the footer button must open the prompt");
-            keyboard.write(KeyboardInput {
-                key_code: KeyCode::Digit2,
-                logical_key: Key::Character("2".into()),
-                state: ButtonState::Pressed,
-                text: Some("2".into()),
-                repeat: false,
+            keyboard.write(ScriptedTextInput::press(
                 window,
-            });
+                KeyCode::Digit2,
+                Key::Character("2".into()),
+                Some("2"),
+            ));
             smoke.phase = 6;
         }
         6 => {

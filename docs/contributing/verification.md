@@ -48,6 +48,8 @@ The harness loads shipped GLB world assets and builds Avian colliders on the CPU
 It omits audio playback and does not exercise rendering or real window input.
 Reserve desktop and CI smoke scenarios for checks that need pixels,
 such as rendered geometry, real picking, and window or focus behavior.
+For changes to the smoke harness itself,
+run its headless tests with `cargo test --locked --features smoke`.
 
 Run the asset checker from the repository root.
 It validates model references, Blender source coverage, embedded resources, collision companions,
@@ -60,9 +62,9 @@ Declare bodies that must exist in both halves of a pair in `src/asset_check/expe
 
 #### Native desktop
 
-Use this setup when an idle X11 or Wayland desktop is available,
+Use this setup when an X11 or Wayland desktop is available,
 especially when you need screenshots.
-Run one scenario at a time from the repository root without supplying mouse or keyboard input:
+Run one scenario at a time from the repository root:
 
 ```sh
 scripts/smoke.sh world
@@ -73,6 +75,12 @@ The wrapper forwards game arguments after the scenario name.
 Use `--windowed` to run in a window
 and `--no-screenshots` to skip PNG captures and their wait gates.
 Without these flags the game uses its default window mode and saves screenshots.
+
+Smoke scenarios ignore physical keyboard and mouse input
+and leave the OS cursor ungrabbed.
+The window manager can still give the smoke window focus,
+so use `--windowed` on a shared desktop.
+You can switch away from the window or close it through the window manager.
 
 Run the wrapper outside the agent sandbox.
 It checks for `/dev/dri` before launching, even for a software Vulkan run.
