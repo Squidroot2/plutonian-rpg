@@ -395,4 +395,73 @@ mod tests {
             assert_eq!(model, worn);
         }
     }
+
+    #[test]
+    fn background_armor_recipes_select_pickups_and_worn_sets() {
+        let paired_sets = [
+            (
+                "heavy-armor.ron",
+                "heavy_armor",
+                "heavy_armor_worn",
+                "heavy_helmet_worn",
+            ),
+            (
+                "mining-gear.ron",
+                "mining_gear",
+                "mining_gear_worn",
+                "miner_helmet_worn",
+            ),
+            (
+                "guard-armor.ron",
+                "guard_armor",
+                "guard_armor_worn",
+                "guard_helmet_worn",
+            ),
+            (
+                "common-clothes.ron",
+                "common_clothes",
+                "common_clothes_worn",
+                "explorer_hat_worn",
+            ),
+        ];
+        for (file, pickup, body, helmet) in paired_sets {
+            let path = format!(
+                "{}/docs/contributing/previews/{file}",
+                env!("CARGO_MANIFEST_DIR")
+            );
+            let (model, shot, _) =
+                select([path.as_str(), "pickup"].map(OsString::from)).expect("pickup shot");
+            assert!(matches!(shot.mount, Mount::Ground));
+            assert_eq!(model, pickup);
+
+            let (model, shot, _) =
+                select([path.as_str(), "front"].map(OsString::from)).expect("set front shot");
+            assert!(model.is_empty());
+            assert!(matches!(shot.mount, Mount::Actor));
+            assert_eq!(shot.effects.len(), 2);
+            assert_eq!(shot.effects[0].model, body);
+            assert_eq!(shot.effects[0].socket, "spine");
+            assert_eq!(shot.effects[1].model, helmet);
+            assert_eq!(shot.effects[1].socket, "head");
+        }
+
+        for (file, pickup, worn) in [
+            ("robes.ron", "robes", "robes_worn"),
+            ("fine-clothes.ron", "fine_clothes", "fine_clothes_worn"),
+        ] {
+            let path = format!(
+                "{}/docs/contributing/previews/{file}",
+                env!("CARGO_MANIFEST_DIR")
+            );
+            let (model, shot, _) =
+                select([path.as_str(), "pickup"].map(OsString::from)).expect("pickup shot");
+            assert!(matches!(shot.mount, Mount::Ground));
+            assert_eq!(model, pickup);
+
+            let (model, shot, _) =
+                select([path.as_str(), "front"].map(OsString::from)).expect("worn front shot");
+            assert!(matches!(shot.mount, Mount::Socket(ref socket) if socket == "spine"));
+            assert_eq!(model, worn);
+        }
+    }
 }

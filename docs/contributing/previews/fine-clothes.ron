@@ -1,0 +1,36 @@
+#![enable(implicit_some)]
+
+(
+    model: "fine_clothes_worn",
+    pickup_model: "fine_clothes",
+    shots: {
+        "pickup": (mount: Ground),
+        "before-front": (
+            mount: Socket("spine"),
+            view: Front,
+            pose: (clip: "Idle", frame: 0),
+            hide_model: true,
+        ),
+        "front": (
+            mount: Socket("spine"),
+            view: Front,
+            pose: (clip: "Idle", frame: 0),
+        ),
+        "before-back": (
+            mount: Socket("spine"),
+            view: Back,
+            pose: (clip: "Idle", frame: 0),
+            hide_model: true,
+        ),
+        "back": (
+            mount: Socket("spine"),
+            view: Back,
+            pose: (clip: "Idle", frame: 0),
+        ),
+        "walk": (
+            mount: Socket("spine"),
+            view: Front,
+            pose: (clip: "Walk", frame: 8),
+        ),
+    },
+)

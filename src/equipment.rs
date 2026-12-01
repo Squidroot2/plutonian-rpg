@@ -1098,4 +1098,67 @@ mod tests {
         );
         assert_eq!(bag.count(ItemKind::Shortsword), 1);
     }
+
+    #[test]
+    fn background_armor_sets_equip_gate_strength_and_apply_defense() {
+        let items = test_items();
+        let pieces = [
+            ("heavy_armor", EquipmentSlot::Body, 5_u16, 10_u8),
+            ("heavy_helmet", EquipmentSlot::Helmet, 3, 7),
+            ("mining_gear", EquipmentSlot::Body, 3, 5),
+            ("miner_helmet", EquipmentSlot::Helmet, 2, 4),
+            ("guard_armor", EquipmentSlot::Body, 4, 6),
+            ("guard_helmet", EquipmentSlot::Helmet, 2, 4),
+            ("common_clothes", EquipmentSlot::Body, 2, 1),
+            ("explorer_hat", EquipmentSlot::Helmet, 1, 1),
+            ("robes", EquipmentSlot::Body, 1, 1),
+            ("fine_clothes", EquipmentSlot::Body, 1, 1),
+        ];
+
+        for (id, slot, defense, min_strength) in pieces {
+            let item = ItemKind::parse(id).expect("valid roster armor id");
+            items
+                .require(item)
+                .expect("roster armor item must exist in catalog");
+            let mut bag = Inventory::default();
+            assert!(bag.add(item, 1));
+            let mut gear = Equipment::default();
+
+            if min_strength > 1 {
+                assert_eq!(
+                    gear.equip(&mut bag, item, min_strength - 1, 1, items),
+                    Err("Strength is too low to equip this item."),
+                    "{id} should reject strength below {min_strength}"
+                );
+                assert_eq!(gear.get(slot), None);
+            }
+
+            assert_eq!(
+                gear.equip(&mut bag, item, min_strength, 1, items),
+                Ok(true),
+                "{id} should equip at strength {min_strength}"
+            );
+            assert_eq!(gear.get(slot), Some(item));
+            assert_eq!(gear.total_defense(items, false), defense);
+        }
+
+        // Paired background sets stack body + helmet defense cleanly at their roster Strengths.
+        let paired_sets = [
+            ("heavy_armor", "heavy_helmet", 17_u8, 8_u16),
+            ("mining_gear", "miner_helmet", 12, 5),
+            ("guard_armor", "guard_helmet", 10, 6),
+            ("common_clothes", "explorer_hat", 10, 3),
+        ];
+        for (body_id, helmet_id, strength, total) in paired_sets {
+            let body = ItemKind::parse(body_id).expect("valid body id");
+            let helmet = ItemKind::parse(helmet_id).expect("valid helmet id");
+            let mut bag = Inventory::default();
+            assert!(bag.add(body, 1));
+            assert!(bag.add(helmet, 1));
+            let mut gear = Equipment::default();
+            assert_eq!(gear.equip(&mut bag, body, strength, 1, items), Ok(true));
+            assert_eq!(gear.equip(&mut bag, helmet, strength, 1, items), Ok(true));
+            assert_eq!(gear.total_defense(items, false), total);
+        }
+    }
 }
