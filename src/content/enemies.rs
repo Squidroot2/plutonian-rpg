@@ -183,17 +183,22 @@ impl EnemyDefinition {
             if self.health.is_none_or(|health| health == 0) {
                 return Err("Creatures need positive health".into());
             }
-            for entry in &self.loot {
-                items.validate_stack(Pickup {
-                    item: entry.item,
-                    quantity: entry.min,
-                })?;
+            for (index, entry) in self.loot.iter().enumerate() {
+                items
+                    .validate_stack(Pickup {
+                        item: entry.item,
+                        quantity: entry.min,
+                    })
+                    .map_err(|error| format!("loot entry {index} ({}): {error}", entry.item))?;
                 if entry.max < entry.min
                     || !entry.chance.is_finite()
                     || entry.chance <= 0.0
                     || entry.chance > 1.0
                 {
-                    return Err("Invalid loot entry range or chance".into());
+                    return Err(format!(
+                        "loot entry {index} ({}): invalid quantity range {}..={} or chance {}",
+                        entry.item, entry.min, entry.max, entry.chance
+                    ));
                 }
             }
         }
