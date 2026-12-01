@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 from asset_helpers import box, cone, export, finish, ico, material, save_export
 from grounding import ground_outpost
+import background_armor
 import background_gear
 import carapace_shield
 import perimeter
@@ -1174,7 +1175,8 @@ SPEAR_NAMES = ['field_spear', 'trident']
 SHORTSWORD_NAME = 'shortsword'
 GEAR_NAMES = ['field_armor', 'reinforced_armor', 'field_helmet', 'reinforced_helmet',
               *SPEAR_NAMES, SHORTSWORD_NAME, musket.NAME, scatter_pistol.NAME,
-              carapace_shield.NAME, STAFF_NAME, *background_gear.NAMES]
+              carapace_shield.NAME, STAFF_NAME, *background_gear.NAMES,
+              *background_armor.NAMES]
 
 
 def attachment_frames(bones=('spine', 'head', 'spear_grip')):
@@ -1271,6 +1273,9 @@ def equipment():
             continue
         if name in background_gear.NAMES:
             background_gear_model(name, frames['spear_grip'])
+            continue
+        if name in background_armor.NAMES:
+            background_armor_model(name, frames)
             continue
         reset()
         reinforced = name.startswith('reinforced')
@@ -2295,6 +2300,26 @@ def build_background_gear():
         background_gear_model(name, spear_frame)
 
 
+def background_armor_model(name, frames):
+    reset()
+    background_armor.BUILDERS[name]()
+    bone = background_armor.BONES[name]
+    bpy.context.view_layer.update()
+    for obj in list(bpy.context.scene.objects):
+        obj.matrix_world = frames[bone] @ obj.matrix_world
+    bpy.context.scene['equipment_bone'] = bone
+    bpy.context.scene['equipment_item'] = name
+    bpy.context.view_layer.update()
+    bpy.ops.wm.save_as_mainfile(filepath=str(ROOT / 'art' / f'{name}.blend'))
+    export_equipment(name)
+
+
+def build_background_armor():
+    frames = attachment_frames(('spine', 'head'))
+    for name in background_armor.NAMES:
+        background_armor_model(name, frames)
+
+
 def build_power_effects():
     for name, builder in [
         (powers.HEAL_GLOW, powers.heal_glow),
@@ -2429,6 +2454,8 @@ ASSET_REGISTRY = (
                build_staff, export_selector=True, export_all=False),
     AssetEntry('--background-gear', background_gear.NAMES,
                build_background_gear, export_selector=True, export_all=False),
+    AssetEntry('--background-armor', background_armor.NAMES,
+               build_background_armor, export_selector=True, export_all=False),
     AssetEntry('--powers', ('plutonian', powers.HEAL_GLOW, powers.BOLT, powers.BOLT_FLASH),
                build_powers, export_selector=True, export_order=27, rebuild_order=17,
                rebuild_builder=build_power_effects),

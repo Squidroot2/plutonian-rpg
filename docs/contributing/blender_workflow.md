@@ -46,6 +46,7 @@ Runtime exports are checked in under `assets/models/`, so Blender is not needed 
 | `dagger`, `longsword`, `pickaxe` | One-handed background weapons sharing the sword grip and clips, each exporting pickup and `_worn` GLBs |
 | `halberd` | Guard polearm sharing the spear grip and clips, with a flat pickup and `_worn` GLB |
 | `heavy_shield`, `light_shield` | Background shields sharing the blocking clips and `shield_holster` back mount, each exporting pickup and `_worn` GLBs |
+| `heavy_armor`, `heavy_helmet`, `mining_gear`, `miner_helmet`, `guard_armor`, `guard_helmet`, `common_clothes`, `explorer_hat`, `robes`, `fine_clothes` | Background weight-class armor and headgear sources mounted on `spine` or `head`, each exporting pickup and `_worn` GLBs |
 | `heal_glow` | Animated bio-phosphor aura for Heal completion |
 | `crystal_bolt`, `crystal_bolt_flash` | Crystal Bolt projectile and animated hand-release flash |
 
@@ -228,6 +229,20 @@ See the [background weapon poses](../design/images/background-weapons-poses.jpg)
 and [background shield poses](../design/images/background-shields-poses.jpg),
 reproduced by the recipes in `docs/contributing/previews/`
 (`dagger.ron`, `longsword.ron`, `halberd.ron`, `pickaxe.ron`, `heavy-shield.ron`, and `light-shield.ron`).
+
+Pass `-- --background-armor` to regenerate the ten background armor and headgear pieces
+(`heavy_armor`, `heavy_helmet`, `mining_gear`, `miner_helmet`, `guard_armor`, `guard_helmet`,
+`common_clothes`, `explorer_hat`, `robes`, and `fine_clothes`),
+or `-- --export --background-armor` to re-export their edited `.blend` sources.
+Body pieces mount on `spine` and helmets/hats mount on `head`,
+keeping the Plutonian's eyes and sensory horns clear,
+with no new clips added to `plutonian.glb`.
+Their definitions live in `data/items/catalog.item.ron`
+and their validator expectations live in `data/gear/catalog.gear.ron`.
+See the [heavy and medium armor sets](../design/images/background-armor-heavy-medium.jpg)
+and [light and very light sets](../design/images/background-armor-light-sets.jpg),
+reproduced by the recipes in `docs/contributing/previews/`
+(`heavy-armor.ron`, `mining-gear.ron`, `guard-armor.ron`, `common-clothes.ron`, `robes.ron`, and `fine-clothes.ron`).
 
 ## Power casting
 

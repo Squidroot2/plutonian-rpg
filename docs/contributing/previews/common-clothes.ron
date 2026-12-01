@@ -1,0 +1,51 @@
+#![enable(implicit_some)]
+
+(
+    model: "common_clothes_worn",
+    pickup_model: "common_clothes",
+    shots: {
+        "pickup": (mount: Ground),
+        "before-front": (
+            mount: Actor,
+            view: Front,
+            pose: (clip: "Idle", frame: 0),
+        ),
+        "front": (
+            mount: Actor,
+            view: Front,
+            pose: (clip: "Idle", frame: 0),
+            effects: [
+                (model: "common_clothes_worn", socket: "spine"),
+                (model: "explorer_hat_worn", socket: "head"),
+            ],
+        ),
+        "clothes-only": (
+            mount: Socket("spine"),
+            view: Front,
+            pose: (clip: "Idle", frame: 0),
+        ),
+        "before-back": (
+            mount: Actor,
+            view: Back,
+            pose: (clip: "Idle", frame: 0),
+        ),
+        "back": (
+            mount: Actor,
+            view: Back,
+            pose: (clip: "Idle", frame: 0),
+            effects: [
+                (model: "common_clothes_worn", socket: "spine"),
+                (model: "explorer_hat_worn", socket: "head"),
+            ],
+        ),
+        "walk": (
+            mount: Actor,
+            view: Front,
+            pose: (clip: "Walk", frame: 8),
+            effects: [
+                (model: "common_clothes_worn", socket: "spine"),
+                (model: "explorer_hat_worn", socket: "head"),
+            ],
+        ),
+    },
+)

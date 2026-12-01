@@ -1,0 +1,46 @@
+#![enable(implicit_some)]
+
+(
+    model: "guard_armor_worn",
+    pickup_model: "guard_armor",
+    shots: {
+        "pickup": (mount: Ground),
+        "before-front": (
+            mount: Actor,
+            view: Front,
+            pose: (clip: "Idle", frame: 0),
+        ),
+        "front": (
+            mount: Actor,
+            view: Front,
+            pose: (clip: "Idle", frame: 0),
+            effects: [
+                (model: "guard_armor_worn", socket: "spine"),
+                (model: "guard_helmet_worn", socket: "head"),
+            ],
+        ),
+        "before-back": (
+            mount: Actor,
+            view: Back,
+            pose: (clip: "Idle", frame: 0),
+        ),
+        "back": (
+            mount: Actor,
+            view: Back,
+            pose: (clip: "Idle", frame: 0),
+            effects: [
+                (model: "guard_armor_worn", socket: "spine"),
+                (model: "guard_helmet_worn", socket: "head"),
+            ],
+        ),
+        "walk": (
+            mount: Actor,
+            view: Front,
+            pose: (clip: "Walk", frame: 8),
+            effects: [
+                (model: "guard_armor_worn", socket: "spine"),
+                (model: "guard_helmet_worn", socket: "head"),
+            ],
+        ),
+    },
+)

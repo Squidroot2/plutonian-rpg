@@ -256,6 +256,16 @@ mod tests {
             "pickaxe",
             "heavy_shield",
             "light_shield",
+            "heavy_armor",
+            "heavy_helmet",
+            "mining_gear",
+            "miner_helmet",
+            "guard_armor",
+            "guard_helmet",
+            "common_clothes",
+            "explorer_hat",
+            "robes",
+            "fine_clothes",
         ] {
             assert!(
                 expectations
