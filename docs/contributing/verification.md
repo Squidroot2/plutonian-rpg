@@ -5,6 +5,7 @@ cargo fmt --check
 cargo check --locked
 cargo clippy --locked --all-targets
 cargo test --locked
+cargo run --locked --bin plutonian-sim > /tmp/plutonian-sim.md
 scripts/smoke.sh test
 scripts/smoke.sh world
 scripts/smoke.sh nemi

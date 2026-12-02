@@ -287,8 +287,7 @@ pub(crate) struct QuestCatalog(Vec<QuestDefinition>);
 impl QuestCatalog {
     pub(crate) const PATH: &str = "quests/catalog.quest.ron";
 
-    #[cfg(feature = "smoke")]
-    fn completion_xp(&self, id: &str) -> Option<u32> {
+    pub(crate) fn completion_xp(&self, id: &str) -> Option<u32> {
         self.0
             .iter()
             .find(|quest| quest.id == id)
