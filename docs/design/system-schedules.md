@@ -136,19 +136,38 @@ Only the quest pair is chained on that transition.
 
 ## Interactions, combat and progression
 
-```text
-nemi::sync_speaker → InteractionSystems → player::face_camera / player_blocking → Detect
-InteractionSystems → {weapon::attack, guard::strike, advance_shots, [advance_spit → plan_shots]} in Detect
-AttributeUpdates → Detect
-Detect → Resolve
-Detect → player::sync_defense → Resolve
+```mermaid
+flowchart TD
+    Speaker["nemi::sync_speaker"] --> Interaction["InteractionSystems"]
+    Interaction --> Stance["player::face_camera<br/>player_blocking"]
+    Stance --> Detect
+    Attributes["AttributeUpdates"] --> Detect
 
-Resolve → reactions, animation, audio, feedback, defeated-shot cleanup
-Resolve → react_to_npc_deaths / record_cavern_defeats ──┐
-Resolve → nemi::react_to_player_hit ────────────────────┼→ ExperienceUpdates → save processing
-InteractionSystems ────────────────────────────────────┘
-Resolve → guard reactions / roll_corpse_loot → BedSaveSet
+    subgraph Detect["CombatSystems::Detect"]
+        Melee["weapon::attack<br/>guard::strike"]
+        PlayerShots["advance_shots"]
+        Spit["advance_spit"] --> PlanSpit["plan_shots"]
+    end
+
+    Interaction --> Melee
+    Interaction --> PlayerShots
+    Interaction --> Spit
+    Interaction --> PlanSpit
+    Detect -->|Hit| Resolve["CombatSystems::Resolve"]
+    Detect --> Defense["player::sync_defense"] --> Resolve
+
+    Resolve --> Feedback["Animation, audio, feedback,<br/>and defeated-shot cleanup"]
+    Resolve --> QuestCredit["react_to_npc_deaths<br/>record_cavern_defeats"]
+    Resolve --> Nemi["nemi::react_to_player_hit"]
+    Resolve --> Experience["ExperienceUpdates"]
+    Interaction --> Experience
+    QuestCredit --> Experience
+    Nemi --> Experience
+    Experience --> SaveProcessing["SavePlugin's Playing chain"] --> BedSave["BedSaveSet"]
+    Resolve --> Loot["Guard reactions<br/>roll_corpse_loot"] --> BedSave
 ```
+
+Boxes with multiple systems group parallel branches unless an arrow orders them.
 
 `NemiPlugin` synchronizes speaker availability before `InteractionSystems` ([`src/nemi.rs`](../../src/nemi.rs)).
 `InteractionPlugin` chains dialogue input, target selection and interaction ([`src/interaction.rs`](../../src/interaction.rs)),
@@ -204,6 +223,19 @@ after interaction, Resolve, `ExperienceUpdates`, Nemi's reaction and guard provo
 `save_at_bed` follows those same producers as well as `request_game_over` and `SleepFadeSet`.
 This lets capture see the relevant quest, combat and progression results,
 and prevents a bed save while a state transition is pending.
+
+```mermaid
+flowchart TD
+    Bed["Bed interaction in Playing"] --> Menu["SleepMenu"]
+    Menu -->|Cancel| Playing["Return to Playing"]
+    Menu -->|Sleep or Sleep and Save| Sleeping["Sleeping: begin_fade"]
+    Sleeping --> Fade["SleepFadeSet: advance_fade"]
+    Fade -->|Sleep: SleepWithoutSaving| Effects["SleepEffectsSet: apply sleep effects"]
+    Fade -->|Sleep and Save: SaveAtBed| Save["BedSaveSet: commit snapshot and apply sleep effects"]
+    Effects --> Renewal["renew_encounters"]
+    Save --> Renewal
+    Fade -->|When the fade finishes| Playing
+```
 
 1. `interact` requests `SleepMenu` on bed use ([`src/interaction.rs`](../../src/interaction.rs)).
    `SleepPlugin` opens the modal on entry and chains `navigate` → `select_hovered_button` → `style_buttons` in `Update`.
