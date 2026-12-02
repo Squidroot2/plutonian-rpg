@@ -206,10 +206,16 @@ pub(crate) struct LoadedCatalogs {
     pub(crate) placements: Placements,
     pub(crate) npcs: Npcs,
     pub(crate) powers: Powers,
-    #[allow(dead_code)]
+    #[allow(
+        dead_code,
+        reason = "Loaded and validated by the shared loader; read in tests and available for future tool callers"
+    )]
     pub(crate) locations: Option<Locations>,
     pub(crate) backgrounds: Backgrounds,
-    #[allow(dead_code)]
+    #[allow(
+        dead_code,
+        reason = "Loaded and validated by the shared loader; read in tests and available for future tool callers"
+    )]
     pub(crate) dialogue: Option<crate::dialogue::DialogueCatalog>,
     pub(crate) quests: Option<crate::quest::QuestCatalog>,
 }
@@ -352,7 +358,7 @@ fn validate_catalogs(
     powers: &Powers,
     backgrounds: &Backgrounds,
 ) -> Result<(), String> {
-    // Keep this list in sync with `validate_data_root`, which reports each catalog separately.
+    // Keep this list in sync with `load_catalogs_with_report`, which loads and validates each catalog.
     items.validate()?;
     enemies.validate(items)?;
     placements.validate(items, enemies)?;
