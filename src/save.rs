@@ -16,6 +16,7 @@ use crate::{
     equipment::{Equipment, EquipmentSlot},
     experience::{
         DiscoveredLocations, Experience, ExperienceNotice, ExperienceReward, ExperienceUpdates,
+        LastDiscovery,
     },
     guard::{self, GuardPost, OutpostSecurity},
     interaction::{
@@ -1048,6 +1049,7 @@ pub(crate) fn save_at_bed(
             &Equipment,
             &KnownPowers,
             &DiscoveredLocations,
+            &mut LastDiscovery,
         ),
         (Without<Dead>, Without<Nemi>, Without<EncounterId>),
     >,
@@ -1104,6 +1106,7 @@ pub(crate) fn save_at_bed(
         equipment,
         known_powers,
         discovered_locations,
+        mut last_discovery,
     )) = player.single_mut()
     else {
         return;
@@ -1162,6 +1165,7 @@ pub(crate) fn save_at_bed(
                 due,
                 &mut renewals,
                 &mut player_health,
+                &mut last_discovery,
                 &mut merchants,
                 &mut commands,
                 &corpses,
@@ -1323,6 +1327,7 @@ fn commit_sleep_effects(
     due: Vec<Area>,
     renewals: &mut MessageWriter<RenewArea>,
     health: &mut Health,
+    last_discovery: &mut LastDiscovery,
     merchants: &mut Query<&mut Merchant>,
     commands: &mut Commands,
     corpses: &Query<(Entity, &CorpseLoot), (With<Dead>, With<crate::enemy::Disposable>)>,
@@ -1335,6 +1340,7 @@ fn commit_sleep_effects(
         merchant.restock_if_due(clock.day);
     }
     health.restore();
+    last_discovery.0 = None;
     for (corpse, loot) in corpses {
         commands
             .entity(corpse)
@@ -1346,7 +1352,10 @@ fn commit_sleep_effects(
 fn sleep_without_saving(
     mut requests: MessageReader<SleepWithoutSaving>,
     beds: Query<(), With<Bed>>,
-    mut player: Query<(&Player, &mut Health), (Without<Dead>, Without<Nemi>, Without<EncounterId>)>,
+    mut player: Query<
+        (&Player, &mut Health, &mut LastDiscovery),
+        (Without<Dead>, Without<Nemi>, Without<EncounterId>),
+    >,
     mut clock: ResMut<RespawnClock>,
     mut renewals: MessageWriter<RenewArea>,
     mut merchants: Query<&mut Merchant>,
@@ -1357,7 +1366,7 @@ fn sleep_without_saving(
     let Some(_request) = requests.read().find(|request| beds.contains(request.0)) else {
         return;
     };
-    let Ok((player, mut health)) = player.single_mut() else {
+    let Ok((player, mut health, mut last_discovery)) = player.single_mut() else {
         return;
     };
     if player.area != Area::Surface {
@@ -1370,6 +1379,7 @@ fn sleep_without_saving(
         due,
         &mut renewals,
         &mut health,
+        &mut last_discovery,
         &mut merchants,
         &mut commands,
         &corpses,
@@ -1716,6 +1726,12 @@ mod tests {
             .get_mut::<Health>(player)
             .expect("player health")
             .set_current(1.0);
+        let discovered = ContentId::new("south_basin");
+        world
+            .actor_data_mut::<DiscoveredLocations>()
+            .0
+            .insert(discovered);
+        world.actor_data_mut::<LastDiscovery>().0 = Some(discovered);
         let mut renewals = world.resource::<Messages<RenewArea>>().get_cursor_current();
         world.write_message(SleepWithoutSaving(bed));
         world
@@ -1733,6 +1749,13 @@ mod tests {
         assert_eq!(emitted, [Area::Surface]);
         let health = world.get::<Health>(player).expect("restored player health");
         assert_eq!(health.current(), health.maximum());
+        assert_eq!(world.actor_data::<LastDiscovery>().0, None);
+        assert!(
+            world
+                .actor_data::<DiscoveredLocations>()
+                .0
+                .contains(&discovered)
+        );
         assert_eq!(
             world
                 .resource::<RunSave>()
@@ -3130,7 +3153,9 @@ mod tests {
             BTreeSet::from([ContentId::new("nivalis")])
         );
         world.actor_data_mut::<DiscoveredLocations>().0.insert(nest);
+        world.actor_data_mut::<LastDiscovery>().0 = Some(nest);
         interact_with(&mut world, bed);
+        assert_eq!(world.actor_data::<LastDiscovery>().0, None);
         world
             .actor_data_mut::<DiscoveredLocations>()
             .0

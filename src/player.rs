@@ -139,6 +139,7 @@ pub(crate) struct NewBackground(pub(crate) Option<crate::content::BackgroundId>)
     RangedCycle,
     crate::powers::KnownPowers,
     crate::experience::DiscoveredLocations,
+    crate::experience::LastDiscovery,
     crate::powers::CastCycle,
     FootstepCadence,
     Inventory,

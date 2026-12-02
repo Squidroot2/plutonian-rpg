@@ -28,6 +28,13 @@ impl Default for Orbit {
 }
 #[derive(Component)]
 pub struct FollowCamera;
+
+/// Horizontal direction the orbit camera faces at this yaw.
+pub(crate) fn orbit_forward(yaw: f32) -> Vec3 {
+    let (sin, cos) = yaw.sin_cos();
+    Vec3::new(-sin, 0.0, -cos)
+}
+
 impl Plugin for FollowCameraPlugin {
     fn build(&self, app: &mut App) {
         #[cfg(feature = "smoke")]
@@ -140,11 +147,7 @@ pub(crate) fn follow(
     } else {
         orbit.distance
     };
-    let offset = Vec3::new(
-        orbit.yaw.sin() * orbit.pitch.cos(),
-        orbit.pitch.sin(),
-        orbit.yaw.cos() * orbit.pitch.cos(),
-    );
+    let offset = Vec3::Y * orbit.pitch.sin() - orbit_forward(orbit.yaw) * orbit.pitch.cos();
     let direction = Dir3::new(offset)
         .expect("finite orbit yaw and pitch must produce a nonzero camera direction");
     let hit = spatial.cast_shape(

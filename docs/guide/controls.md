@@ -38,6 +38,7 @@ Choose **Start Game** on the title screen to begin a fresh run in Nivalis, or **
 | L | Open or switch to Quest / close the player menu from Quest |
 | Q | Open the drop quantity prompt for the selected item in Inventory |
 | Tab | Open the last player-menu tab / close the menu |
+| Ctrl+Tab / Ctrl+Shift+Tab | Cycle forward / backward through the open player menu's tabs |
 | Escape | Cancel the drop prompt, close the current menu or panel, dismiss dialogue, or pause / resume |
 
 The pause menu also has Resume, Load Game, Settings, Quit to Start, and Quit to desktop buttons.

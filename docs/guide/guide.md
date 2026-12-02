@@ -33,13 +33,19 @@ and for instructions on rebinding them.
 
 Press Tab during play to open the player menu.
 It opens on Quest the first time and remembers the last selected tab for the current run.
-Choose **Quest**, **Inventory**, **Equipment**, or **Character**.
+Choose **Quest**, **Inventory**, **Equipment**, **Character**, or **Map**.
+Use Ctrl+Tab and Ctrl+Shift+Tab to move through the tabs from the keyboard.
 Tab, Escape, or **Close** returns control to the player.
 The world continues to run while the menu is open.
 
 Press I to open Inventory directly.
 The quest log records current directions, objectives, and completed steps.
 Select a quest to read its details and completion reward.
+
+The Map tab shows landmarks from the start and names places as you discover them.
+North is up, matching the HUD compass.
+Use the compass and landmarks to orient yourself in the world.
+The map names your latest discovery until you sleep.
 
 ## Nivalis and the beacon
 

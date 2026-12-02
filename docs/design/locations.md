@@ -60,9 +60,13 @@ hardcore mode that removes the player marker and stays navigable on
 compass plus landmarks. An option to hide the compass for hardcore
 players is a named later lever, not part of this design.
 
-The map tab can name the last place the player discovered, as a textual
-anchor: not a position, just the most recent known place, which is
-something the character would genuinely know.
+The map tab names the last place discovered on the current outing.
+This gives the player a known landmark to orient from while exploring,
+without reporting their position.
+Both kinds of bed sleep clear this anchor:
+the next outing starts at a known place, the bed.
+The anchor is not saved;
+the discovered places themselves remain on the map.
 
 The Old Relay is an interior space, so projecting it onto the surface
 sheet would be geometrically meaningless. There is one map tab: the
@@ -79,9 +83,11 @@ connection to note, not part of this design.
 
 ## Discovery, presentation, and saves
 
-- **Trigger:** discovery fires on entering a radius around the
-  location's catalog point, with the radius also in the catalog — a
-  settlement gets a generous one, the nest a tight one.
+- **Trigger:** discovery fires when the player enters the radius around a catalog point
+  in that location's area.
+  The catalog sets the radius:
+  a settlement gets a generous one,
+  while the nest gets a tight one.
 - **Presentation:** a "Discovered: <place>" notice, with the XP folded
   into the existing XP-notice pattern rather than a second line style.
 - **Start state:** Nivalis begins discovered — the player wakes up

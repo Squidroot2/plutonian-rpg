@@ -23,6 +23,10 @@ impl Default for DiscoveredLocations {
     }
 }
 
+/// An exploration anchor for the current outing. Bed sleeps clear it.
+#[derive(Component, Default)]
+pub(crate) struct LastDiscovery(pub(crate) Option<LocationId>);
+
 const FIRST_LEVEL_XP: u64 = 70;
 const XP_INCREASE_PER_LEVEL: u64 = 50;
 const XP_NOTICE_SECONDS: f32 = 3.0;
@@ -174,9 +178,11 @@ fn award_experience(
             &mut Experience,
             &mut CharacterProgress,
             Option<&Transform>,
+            &Player,
             &mut DiscoveredLocations,
+            &mut LastDiscovery,
         ),
-        (With<Player>, Without<Dead>),
+        Without<Dead>,
     >,
     mut rewards: Query<&mut ExperienceReward, (With<Health>, Without<Player>)>,
     mut journal: ResMut<QuestJournal>,
@@ -186,7 +192,9 @@ fn award_experience(
 ) {
     // Draining the transient reward does not change journal progress or world effects.
     let quest_xp = journal.bypass_change_detection().take_completion_xp();
-    let Ok((player, mut xp, mut progress, transform, mut discovered)) = players.single_mut() else {
+    let Ok((player, mut xp, mut progress, transform, controller, mut discovered, mut last)) =
+        players.single_mut()
+    else {
         hits.clear();
         defeats.clear();
         return;
@@ -215,10 +223,12 @@ fn award_experience(
         for location in &locations.locations {
             let position = Vec3::from_array(location.position);
             let delta = transform.translation - position;
-            if !discovered.0.contains(&location.id)
+            if controller.area == location.area
+                && !discovered.0.contains(&location.id)
                 && delta.x * delta.x + delta.z * delta.z <= location.radius_m * location.radius_m
             {
                 discovered.0.insert(location.id);
+                last.0 = Some(location.id);
                 discovery_xp += u64::from(location.xp);
                 discoveries.push(location.name.clone());
             }
@@ -484,6 +494,64 @@ mod tests {
         assert_eq!(
             app.world().get::<Experience>(player),
             Some(&Experience(amount))
+        );
+    }
+
+    #[test]
+    fn fresh_surface_has_only_nivalis_and_the_old_relay_is_discovered_on_entry() {
+        let locations: Locations =
+            ron::from_str(include_str!("../data/locations/catalog.location.ron"))
+                .expect("shipped locations parse");
+        let relay = locations
+            .locations
+            .iter()
+            .find(|location| location.area == crate::dungeon::Area::OldRelay)
+            .expect("the Relay is in the catalog");
+        let id = relay.id;
+        let point = Vec3::from_array(relay.position);
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin, CombatPlugin, ExperiencePlugin))
+            .insert_state(GameState::Playing)
+            .insert_resource(locations)
+            .init_resource::<QuestJournal>()
+            .init_resource::<Dialogue>();
+        let player = app
+            .world_mut()
+            .spawn((
+                Player::default(),
+                Transform::from_translation(WorldLayout::Outpost.initial_spawn()),
+            ))
+            .id();
+        app.update();
+        assert_eq!(
+            app.world().get::<DiscoveredLocations>(player),
+            Some(&DiscoveredLocations::default())
+        );
+        app.world_mut()
+            .entity_mut(player)
+            .insert(Transform::from_translation(point));
+        app.update();
+        assert_eq!(
+            app.world().get::<DiscoveredLocations>(player),
+            Some(&DiscoveredLocations::default()),
+            "matching the interior coordinates on the surface does not discover it"
+        );
+        app.world_mut()
+            .get_mut::<Player>(player)
+            .expect("player still exists")
+            .area = crate::dungeon::Area::OldRelay;
+        app.update();
+        let world = app.world();
+        assert!(
+            world
+                .get::<DiscoveredLocations>(player)
+                .expect("discovered set")
+                .0
+                .contains(&id)
+        );
+        assert_eq!(
+            world.get::<LastDiscovery>(player).expect("anchor").0,
+            Some(id)
         );
     }
 }
