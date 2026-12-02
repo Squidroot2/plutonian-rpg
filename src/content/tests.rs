@@ -197,6 +197,8 @@ fn initial_tradables_have_positive_base_values_and_non_positive_is_rejected() {
     assert!(error.contains(Items::PATH) && error.contains("beacon_core"));
 }
 
+/// Temporary copy of the shipped catalog files for testing loader failures and subset isolation,
+/// cleaned up automatically on drop.
 struct TempDataRoot(std::path::PathBuf);
 
 impl TempDataRoot {
