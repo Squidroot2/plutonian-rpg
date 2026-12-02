@@ -26,7 +26,7 @@ pub(crate) use npcs::test_npcs;
 pub(crate) use npcs::{NpcId, Npcs};
 pub(crate) use placements::{CollectedPickups, PlacedPickup, Placements};
 pub(crate) use placements::{clear_sleep_mask, renew_encounters};
-pub(crate) use powers::{PowerTargeting, Powers};
+pub(crate) use powers::{PowerDefinition, PowerTargeting, Powers};
 
 use crate::{GameState, loading::LoadStatus};
 use bevy::{

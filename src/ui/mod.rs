@@ -6,6 +6,7 @@ pub(crate) mod inventory_ui;
 pub(crate) mod loot_ui;
 mod map_ui;
 pub(crate) mod menu_ui;
+mod powers_ui;
 pub(crate) mod quest_ui;
 pub(crate) mod ranged_hud;
 pub(crate) mod settings;
@@ -18,8 +19,8 @@ use crate::{
     GameState,
     camera::{Orbit, orbit_forward},
     cave,
-    combat::Health,
-    content::Items,
+    combat::{Health, Uumma},
+    content::{Items, Powers},
     controls::{Control, Keybinds},
     dialogue::{Dialogue, DialogueCatalog, Speaker},
     dungeon::{Area, DungeonProgress, DungeonTarget},
@@ -27,6 +28,7 @@ use crate::{
     interaction::{InteractionSystems, InteractionTarget, Nearby, Target},
     loading::LoadStatus,
     player::{Player, Stamina},
+    powers::KnownPowers,
     quest::QuestJournal,
     save::{SaveNotice, SaveSlot},
     ui::menu_ui::PlayerMenu,
@@ -49,6 +51,8 @@ pub(crate) struct HealthBarFill;
 pub(crate) struct StaminaBar;
 #[derive(Component)]
 pub(crate) struct StaminaBarFill;
+#[derive(Component)]
+struct ActivePowerName;
 
 #[derive(Component)]
 struct StatusBar {
@@ -65,6 +69,7 @@ struct StatusBarTrack;
 enum StatusBarKind {
     Health,
     Stamina,
+    Uumma,
 }
 
 impl StatusBarKind {
@@ -72,6 +77,7 @@ impl StatusBarKind {
         match self {
             Self::Health => Color::srgb(0.94, 0.32, 0.35),
             Self::Stamina => Color::srgb(0.36, 0.78, 0.43),
+            Self::Uumma => Color::srgb(0.43, 0.68, 1.0),
         }
     }
 }
@@ -196,7 +202,8 @@ impl Plugin for GameUiPlugin {
         .add_systems(
             Update,
             (
-                (refresh_hud, refresh_status_bars).after(crate::save::BedSaveSet),
+                (refresh_hud, refresh_status_bars, refresh_active_power_name)
+                    .after(crate::save::BedSaveSet),
                 refresh_compass,
                 refresh_prompt.after(crate::save::BedSaveSet),
                 refresh_experience_notice.after(ExperienceUpdates),
@@ -265,6 +272,7 @@ fn setup(mut commands: Commands) {
     let (bar, fill) = spawn_status_bar(&mut commands, StatusBarKind::Stamina, 10);
     commands.entity(bar).insert(StaminaBar);
     commands.entity(fill).insert(StaminaBarFill);
+    spawn_status_bar(&mut commands, StatusBarKind::Uumma, 38);
     commands.spawn((
         ExperienceText,
         Text::default(),
@@ -407,6 +415,7 @@ fn spawn_status_bar(commands: &mut Commands, kind: StatusBarKind, bottom: u16) -
                 left: px(0),
                 right: px(0),
                 bottom: px(bottom),
+                height: px(10),
                 align_items: AlignItems::Center,
                 justify_content: JustifyContent::Center,
                 ..default()
@@ -415,6 +424,14 @@ fn spawn_status_bar(commands: &mut Commands, kind: StatusBarKind, bottom: u16) -
             Pickable::IGNORE,
         ))
         .id();
+    if matches!(kind, StatusBarKind::Uumma) {
+        commands.spawn((
+            ChildOf(bar),
+            Text::new("Uumma"),
+            TextLayout::justify(Justify::Right),
+            uumma_label(),
+        ));
+    }
     let track = commands
         .spawn((
             ChildOf(bar),
@@ -432,6 +449,14 @@ fn spawn_status_bar(commands: &mut Commands, kind: StatusBarKind, bottom: u16) -
             Pickable::IGNORE,
         ))
         .id();
+    if matches!(kind, StatusBarKind::Uumma) {
+        commands.spawn((
+            ChildOf(bar),
+            ActivePowerName,
+            Text::default(),
+            uumma_label(),
+        ));
+    }
     let fill = commands
         .spawn((
             ChildOf(track),
@@ -451,6 +476,20 @@ fn spawn_status_bar(commands: &mut Commands, kind: StatusBarKind, bottom: u16) -
         opacity: 0.0,
     });
     (bar, fill)
+}
+
+fn uumma_label() -> impl Bundle {
+    (
+        Node {
+            flex_basis: px(0),
+            flex_grow: 1.0,
+            min_width: px(0),
+            padding: UiRect::horizontal(px(8)),
+            ..default()
+        },
+        text_style(15.0),
+        Pickable::IGNORE,
+    )
 }
 
 fn reset_pause_selection(
@@ -922,7 +961,7 @@ fn camera_bearing(yaw: f32) -> (u16, &'static str) {
 fn refresh_status_bars(
     state: Res<State<GameState>>,
     time: Res<Time>,
-    player: Query<(&Health, &Stamina), With<Player>>,
+    player: Query<(&Health, &Stamina, Option<&Uumma>), With<Player>>,
     mut bars: Query<(&mut StatusBar, &mut Visibility)>,
     mut track: Query<(&mut BackgroundColor, &mut BorderColor), With<StatusBarTrack>>,
     mut fill: Query<(&mut Node, &mut BackgroundColor), Without<StatusBarTrack>>,
@@ -937,16 +976,19 @@ fn refresh_status_bars(
             | GameState::Trading
     );
     for (mut bar, mut visibility) in &mut bars {
-        let amount = player.and_then(|(health, stamina)| match bar.kind {
+        let amount = player.and_then(|(health, stamina, uumma)| match bar.kind {
             StatusBarKind::Health => (health.maximum() > 0.0).then(|| 100.0 * health.fraction()),
             StatusBarKind::Stamina => Some(100.0 * stamina.fraction()),
+            StatusBarKind::Uumma => uumma
+                .filter(|pool| pool.maximum() > 0.0)
+                .map(|pool| 100.0 * pool.fraction()),
         });
         let Some(amount) = amount.filter(|_| show_bars) else {
             bar.opacity = 0.0;
             visibility.set_if_neq(Visibility::Hidden);
             continue;
         };
-        if amount < 100.0 {
+        if matches!(bar.kind, StatusBarKind::Uumma) || amount < 100.0 {
             bar.opacity = 1.0;
         } else if *state.get() == GameState::Playing && bar.opacity > 0.0 {
             bar.opacity = (bar.opacity - time.delta_secs() / BAR_FADE_SECONDS).max(0.0);
@@ -974,6 +1016,22 @@ fn refresh_status_bars(
                 bar.kind.fill_color().with_alpha(bar.opacity),
             ));
         }
+    }
+}
+
+fn refresh_active_power_name(
+    powers: Option<Res<Powers>>,
+    player: Query<&KnownPowers, With<Player>>,
+    mut label: Single<&mut Text, With<ActivePowerName>>,
+) {
+    let name = player
+        .single()
+        .ok()
+        .and_then(KnownPowers::active)
+        .and_then(|id| powers.as_deref()?.get(id).ok())
+        .map_or("", |power| power.name.as_str());
+    if label.as_str() != name {
+        label.0 = name.to_owned();
     }
 }
 

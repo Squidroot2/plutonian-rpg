@@ -67,7 +67,6 @@ impl KnownPowers {
         self.active
     }
 
-    #[cfg(test)]
     pub(crate) fn set_active(&mut self, id: Option<ContentId>) -> Result<(), String> {
         if let Some(power) = id
             && !self.knows(power)
@@ -126,7 +125,22 @@ impl Plugin for PowersPlugin {
                 .run_if(no_dialogue),
         )
         .add_systems(Last, maintain.run_if(in_state(GameState::Playing)))
+        .add_observer(select_power)
         .add_observer(finish_cast);
+    }
+}
+
+#[derive(Event)]
+pub(crate) struct SelectPower(pub(crate) ContentId);
+
+fn select_power(
+    request: On<SelectPower>,
+    mut players: Query<&mut KnownPowers, (With<Player>, Without<Dead>)>,
+) {
+    if let Ok(mut known) = players.single_mut()
+        && known.active() != Some(request.0)
+    {
+        let _ = known.set_active(Some(request.0));
     }
 }
 

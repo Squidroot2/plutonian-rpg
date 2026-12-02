@@ -95,9 +95,12 @@ impl Uumma {
         self.pool.spend(cost);
     }
 
-    #[allow(dead_code, reason = "Read by the future Uumma HUD bar")]
     pub(crate) fn maximum(&self) -> f64 {
         self.pool.maximum()
+    }
+
+    pub(crate) fn fraction(&self) -> f64 {
+        self.pool.fraction()
     }
 
     #[allow(dead_code, reason = "Read by future Power casting")]
