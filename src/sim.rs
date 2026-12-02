@@ -9,8 +9,8 @@ use crate::{
     attributes::{AttributeId, AttributeRanks, DEFAULT_RANK, MAX_RANK},
     combat::mitigated_damage,
     content::{
-        Backgrounds, Catalog, ContentId, Enemies, EnemyArchetype, EnemyDefinition, Items, NpcId,
-        Npcs, Placements, Powers, read_ron,
+        Backgrounds, CatalogSelection, ContentId, Enemies, EnemyArchetype, EnemyDefinition, Items,
+        NpcId, Npcs, Placements, Powers, load_catalogs,
     },
     equipment::{Equipment, EquipmentSlot},
     experience::{Experience, ExperienceReward},
@@ -69,38 +69,19 @@ struct SimCatalogs {
 
 impl SimCatalogs {
     fn load(root: &Path) -> Result<Self, String> {
-        let items: Items = read_catalog(root)?;
-        items.validate()?;
-        let enemies: Enemies = read_catalog(root)?;
-        enemies.validate(&items)?;
-        let npcs: Npcs = read_catalog(root)?;
-        npcs.validate(&items)?;
-        let placements: Placements = read_catalog(root)?;
-        placements.validate(&items, &enemies)?;
-        let powers: Powers = read_catalog(root)?;
-        powers.validate()?;
-        let backgrounds: Backgrounds = read_catalog(root)?;
-        backgrounds.validate(&items, &powers)?;
-        let quests: QuestCatalog =
-            read_ron(root.join(QuestCatalog::PATH)).map_err(|error| error.to_string())?;
-        quests.validate()?;
+        let catalogs = load_catalogs(root, CatalogSelection::SIM)?;
         Ok(Self {
-            items,
-            enemies,
-            npcs,
-            placements,
-            backgrounds,
-            powers,
-            quests,
+            items: catalogs.items,
+            enemies: catalogs.enemies,
+            npcs: catalogs.npcs,
+            placements: catalogs.placements,
+            backgrounds: catalogs.backgrounds,
+            powers: catalogs.powers,
+            quests: catalogs
+                .quests
+                .expect("SIM catalog selection always loads quests"),
         })
     }
-}
-
-fn read_catalog<T: Catalog>(root: &Path) -> Result<T, String> {
-    let relative = T::PATH
-        .strip_prefix("data://")
-        .expect("catalog paths use the data asset source");
-    read_ron(root.join(relative)).map_err(|error| error.to_string())
 }
 
 fn report(catalogs: &SimCatalogs, rank_values: &[u8]) -> Result<String, String> {
