@@ -23,6 +23,7 @@
     }
   },
   "collected_pickups": [],
+  "corpse_loot": {},
   "dungeons": {
     "old_relay": {
       "gate": "Open"
@@ -43,8 +44,7 @@
           0.0,
           1.0
         ]
-      },
-      "loot": []
+      }
     },
     "cave_first_west_hushcap": {
       "actor": {
@@ -60,8 +60,7 @@
           0.0,
           1.0
         ]
-      },
-      "loot": []
+      }
     },
     "cave_first_worm": {
       "actor": {
@@ -77,8 +76,7 @@
           0.0,
           1.0
         ]
-      },
-      "loot": []
+      }
     },
     "cave_gallery_east_hushcap": {
       "actor": {
@@ -94,8 +92,7 @@
           0.0,
           1.0
         ]
-      },
-      "loot": []
+      }
     },
     "cave_gallery_far_hushcap": {
       "actor": {
@@ -111,8 +108,7 @@
           0.0,
           1.0
         ]
-      },
-      "loot": []
+      }
     },
     "cave_gallery_roach": {
       "actor": {
@@ -128,8 +124,7 @@
           0.0,
           1.0
         ]
-      },
-      "loot": []
+      }
     },
     "cave_gallery_west_hushcap": {
       "actor": {
@@ -145,8 +140,7 @@
           0.0,
           1.0
         ]
-      },
-      "loot": []
+      }
     },
     "cave_split_east_hushcap": {
       "actor": {
@@ -162,8 +156,7 @@
           0.0,
           1.0
         ]
-      },
-      "loot": []
+      }
     },
     "cave_split_far_hushcap": {
       "actor": {
@@ -179,8 +172,7 @@
           0.0,
           1.0
         ]
-      },
-      "loot": []
+      }
     },
     "cave_split_roach": {
       "actor": {
@@ -196,8 +188,7 @@
           0.0,
           1.0
         ]
-      },
-      "loot": []
+      }
     },
     "cave_split_west_hushcap": {
       "actor": {
@@ -213,8 +204,7 @@
           0.0,
           1.0
         ]
-      },
-      "loot": []
+      }
     },
     "cave_split_worm": {
       "actor": {
@@ -230,8 +220,7 @@
           0.0,
           1.0
         ]
-      },
-      "loot": []
+      }
     },
     "cavern_worm": {
       "actor": {
@@ -247,8 +236,7 @@
           0.0,
           1.0
         ]
-      },
-      "loot": []
+      }
     },
     "far_trail_worm": {
       "actor": {
@@ -264,8 +252,7 @@
           0.0,
           1.0
         ]
-      },
-      "loot": []
+      }
     },
     "guard_east": {
       "actor": {
@@ -281,8 +268,7 @@
           0.0,
           0.8022929430007935
         ]
-      },
-      "loot": []
+      }
     },
     "guard_west": {
       "actor": {
@@ -298,8 +284,7 @@
           0.0,
           0.8022929430007935
         ]
-      },
-      "loot": []
+      }
     },
     "near_trail_worm": {
       "actor": {
@@ -315,8 +300,7 @@
           0.0,
           1.0
         ]
-      },
-      "loot": []
+      }
     },
     "relay_archive_hushcap": {
       "actor": {
@@ -332,8 +316,7 @@
           0.0,
           0.7289524674415588
         ]
-      },
-      "loot": []
+      }
     },
     "relay_junction_worm": {
       "actor": {
@@ -349,8 +332,7 @@
           0.0,
           -0.6904175281524658
         ]
-      },
-      "loot": []
+      }
     },
     "relay_roach": {
       "actor": {
@@ -366,8 +348,7 @@
           0.0,
           0.8636821508407593
         ]
-      },
-      "loot": []
+      }
     }
   },
   "equipment": {

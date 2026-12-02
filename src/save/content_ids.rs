@@ -24,7 +24,8 @@ pub(super) struct WireSnapshot {
     weapon_rack: WeaponRackStorage<String>,
     dungeons: BTreeMap<String, DungeonProgress>,
     pickups: Vec<SavedPickup<String>>,
-    encounters: BTreeMap<String, SavedEncounter<String>>,
+    encounters: BTreeMap<String, SavedEncounter>,
+    corpse_loot: BTreeMap<String, Vec<Pickup<String>>>,
     progression: SavedProgress,
     experience: SavedExperience<String, String>,
     scrip: Scrip,
@@ -127,20 +128,21 @@ pub(super) fn wire_snapshot(snapshot: &Snapshot) -> WireSnapshot {
         encounters: snapshot
             .encounters
             .iter()
-            .map(|(&id, actor)| {
+            .map(|(&id, actor)| (string_encounter(id), actor.clone()))
+            .collect(),
+        corpse_loot: snapshot
+            .corpse_loot
+            .iter()
+            .map(|(&id, stacks)| {
                 (
                     string_encounter(id),
-                    SavedEncounter {
-                        actor: actor.actor.clone(),
-                        loot: actor
-                            .loot
-                            .iter()
-                            .map(|stack| Pickup {
-                                item: string_item(stack.item),
-                                quantity: stack.quantity,
-                            })
-                            .collect(),
-                    },
+                    stacks
+                        .iter()
+                        .map(|stack| Pickup {
+                            item: string_item(stack.item),
+                            quantity: stack.quantity,
+                        })
+                        .collect(),
                 )
             })
             .collect(),
@@ -288,22 +290,23 @@ pub(super) fn into_snapshot(
         encounters: wire
             .encounters
             .into_iter()
-            .map(|(id, actor)| {
+            .map(|(id, actor)| Ok((parse_encounter(&id)?, actor)))
+            .collect::<io::Result<_>>()?,
+        corpse_loot: wire
+            .corpse_loot
+            .into_iter()
+            .map(|(id, stacks)| {
                 Ok((
                     parse_encounter(&id)?,
-                    SavedEncounter {
-                        actor: actor.actor,
-                        loot: actor
-                            .loot
-                            .into_iter()
-                            .map(|stack| {
-                                Ok(Pickup {
-                                    item: parse_item(&stack.item)?,
-                                    quantity: stack.quantity,
-                                })
+                    stacks
+                        .into_iter()
+                        .map(|stack| {
+                            Ok(Pickup {
+                                item: parse_item(&stack.item)?,
+                                quantity: stack.quantity,
                             })
-                            .collect::<io::Result<_>>()?,
-                    },
+                        })
+                        .collect::<io::Result<_>>()?,
                 ))
             })
             .collect::<io::Result<_>>()?,

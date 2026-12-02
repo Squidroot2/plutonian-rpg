@@ -160,12 +160,8 @@ impl SavedActor {
     schemars::JsonSchema,
 )]
 #[schemars(deny_unknown_fields)]
-struct SavedEncounter<K = ItemKind> {
+struct SavedEncounter {
     actor: SavedActor,
-    /// Remaining corpse stacks. Live actors carry none; dead disposable
-    /// actors save none (sleep clears them, so their loot never enters
-    /// the format); dead consequential actors save what is left to loot.
-    loot: Vec<Pickup<K>>,
 }
 
 impl SavedEncounter {
@@ -216,6 +212,10 @@ pub(crate) struct Snapshot {
     dungeons: BTreeMap<ContentId, DungeonProgress>,
     pub(crate) pickups: Vec<SavedPickup>,
     encounters: BTreeMap<EncounterId, SavedEncounter>,
+    /// Remaining corpse stacks, keyed by encounter id. Only dead
+    /// consequential corpses with unlooted stacks are recorded here;
+    /// live actors carry no loot and dead disposables save none.
+    corpse_loot: BTreeMap<EncounterId, Vec<Pickup>>,
     pub(crate) progression: SavedProgress,
     experience: SavedExperience,
     scrip: Scrip,
@@ -419,11 +419,7 @@ impl Snapshot {
                     .flat_map(|chest| chest.stacks.keys().copied()),
             )
             .chain(self.pickups.iter().map(|pickup| pickup.stack.item))
-            .chain(
-                self.encounters
-                    .values()
-                    .flat_map(|encounter| encounter.loot.iter().map(|stack| stack.item)),
-            )
+            .chain(self.corpse_loot.values().flatten().map(|stack| stack.item))
             .chain(self.weapon_rack.slots.iter().flatten().copied())
             .chain(
                 self.merchants
@@ -1117,6 +1113,7 @@ pub(crate) fn save_at_bed(
             })
             .collect(),
         encounters: capture_encounters(&encounters, &placements, &due),
+        corpse_loot: capture_corpse_loot(&encounters),
         progression: SavedProgress::capture(ranks, *progress),
         experience: capture_experience(*experience, health, nemi_reward, &encounters),
         scrip: *scrip,
@@ -1178,19 +1175,37 @@ fn capture_encounters(
                 .encounters()
                 .any(|entry| EncounterId::Added(entry.id) == **id && due.contains(&entry.area))
         })
-        .map(|(&id, transform, health, loot, _, disposable)| {
-            let dead = health.current() <= 0.0;
+        .map(|(&id, transform, health, ..)| {
             (
                 id,
                 SavedEncounter {
                     actor: SavedActor::capture(transform, health),
-                    loot: if dead && disposable {
-                        Vec::new()
-                    } else {
-                        loot.stacks.clone()
-                    },
                 },
             )
+        })
+        .collect()
+}
+
+/// Record remaining corpse stacks for dead consequential corpses only;
+/// live actors carry no loot and dead disposables save none.
+fn capture_corpse_loot(
+    encounters: &Query<(
+        &EncounterId,
+        &Transform,
+        &Health,
+        &CorpseLoot,
+        &ExperienceReward,
+        Has<crate::enemy::Disposable>,
+    )>,
+) -> BTreeMap<EncounterId, Vec<Pickup>> {
+    encounters
+        .iter()
+        .filter_map(|(&id, _, health, loot, _, disposable)| {
+            if health.current() <= 0.0 && !disposable && !loot.is_empty() {
+                Some((id, loot.stacks.clone()))
+            } else {
+                None
+            }
         })
         .collect()
 }
@@ -1466,9 +1481,12 @@ fn restore_actors(
             reward.player_contributed = matches!(id, EncounterId::Guard(_))
                 && save.experience.encounter_contributions.contains(id);
             if encounter.actor.health <= 0.0 {
-                loot.stacks.clone_from(&encounter.loot);
-                if encounter.loot.is_empty() {
-                    commands.entity(entity).insert(Visibility::Hidden);
+                match save.corpse_loot.get(id) {
+                    Some(stacks) => loot.stacks.clone_from(stacks),
+                    None => {
+                        loot.stacks.clear();
+                        commands.entity(entity).insert(Visibility::Hidden);
+                    }
                 }
             }
         }
@@ -1807,7 +1825,7 @@ mod tests {
             .expect("sleep saved")
             .clone();
         assert_eq!(snapshot.encounters[&worm_id].actor.health, 0.0);
-        assert!(snapshot.encounters[&worm_id].loot.is_empty());
+        assert!(!snapshot.corpse_loot.contains_key(&worm_id));
         let fresh_dir = TestDirectory::new();
         let (mut fresh, _, _, _) = bed_world(fresh_dir.path());
         fresh.insert_resource(RunSave(Some(Arc::new(snapshot))));
@@ -1851,7 +1869,7 @@ mod tests {
             .expect("sleep saved")
             .clone();
         assert_eq!(
-            snapshot.encounters[&EncounterId::Guard(GuardPost::West)].loot,
+            snapshot.corpse_loot[&EncounterId::Guard(GuardPost::West)],
             vec![
                 Pickup {
                     item: ItemKind::Scrap,
@@ -1864,9 +1882,9 @@ mod tests {
             ]
         );
         assert!(
-            snapshot.encounters[&EncounterId::Added(ContentId::new("near_trail_worm"))]
-                .loot
-                .is_empty()
+            !snapshot
+                .corpse_loot
+                .contains_key(&EncounterId::Added(ContentId::new("near_trail_worm")))
         );
         // Restore into a fresh world: the guard keeps its stacks and stays
         // lootable, while the worm stays a hidden, empty husk.
@@ -1925,9 +1943,9 @@ mod tests {
             .expect("resave after looting")
             .clone();
         assert!(
-            resave.encounters[&EncounterId::Guard(GuardPost::West)]
-                .loot
-                .is_empty()
+            !resave
+                .corpse_loot
+                .contains_key(&EncounterId::Guard(GuardPost::West))
         );
         let reloaded_dir = TestDirectory::new();
         let (mut reloaded, _, _, _) = bed_world(reloaded_dir.path());
@@ -2356,7 +2374,7 @@ mod tests {
             Some(pickup.stack.item)
         );
         assert_eq!(saved.encounters[&encounter].actor.health, 0.0);
-        assert!(saved.encounters[&encounter].loot.is_empty());
+        assert!(!saved.corpse_loot.contains_key(&encounter));
         assert!(
             saved
                 .apply_catalogs(test_items(), &placements, crate::content::test_powers())
