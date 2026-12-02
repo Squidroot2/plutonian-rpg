@@ -44,10 +44,10 @@ disagreed about north, the whole orientation scheme would break.
 
 There are two kinds of marks on the sheet:
 
-- **Landmarks** are orientation furniture the player can see in the world
-  from a distance — the beacon, the Relay hatch, the waystone trail, the
-  escarpments. They are drawn on the map from the start, because hiding
-  them would be the map knowing less than the player's own eyes.
+- **Landmarks** such as the beacon, the Relay hatch, and the escarpments
+  are visible on the map from the start.
+  Waystones guide the player in the world itself
+  and do not appear on the sheet.
 - **Locations** are the named places. A location's pin and name appear
   only when it is discovered. Some places are both a landmark and a
   location (the Old Relay); some locations have no far-visible landmark

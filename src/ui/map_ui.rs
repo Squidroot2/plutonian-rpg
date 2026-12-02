@@ -15,8 +15,8 @@ const CHART: Color = Color::srgb(0.035, 0.078, 0.102);
 const RULE: Color = Color::srgb(0.21, 0.35, 0.41);
 const BEACON: Color = Color::srgb(0.99, 0.77, 0.39);
 const HATCH: Color = Color::srgb(0.87, 0.64, 0.94);
-const WAYSTONES: Color = Color::srgb(0.38, 0.80, 0.82);
 const ESCARPMENT: Color = Color::srgb(0.34, 0.53, 0.61);
+const ESCARPMENT_WIDTH_PX: f32 = 2.0;
 const PIN: Color = Color::srgb(0.88, 0.96, 1.0);
 const CHART_INSET_PX: Vec2 = Vec2::new(30.0, 22.0);
 const LABEL_WIDTH_PX: f32 = 128.0;
@@ -83,7 +83,6 @@ pub(super) fn spawn(page: &mut ChildSpawnerCommands) {
             for (glyph, label) in [
                 (Glyph::Beacon, "Beacon"),
                 (Glyph::Hatch, "Hatch"),
-                (Glyph::Waystone, "Waystones"),
                 (Glyph::Escarpment, "Escarpment"),
                 (Glyph::Pin, "Discovered"),
             ] {
@@ -160,6 +159,7 @@ impl Projection {
         let points = locations
             .landmarks
             .iter()
+            .filter(|landmark| !matches!(landmark.kind, LandmarkKind::WaystoneTrail(_)))
             .flat_map(|landmark| landmark.kind.points())
             .chain(
                 locations
@@ -195,19 +195,22 @@ impl Projection {
 enum Glyph {
     Beacon,
     Hatch,
-    Waystone,
     Escarpment,
     Pin,
 }
 
 impl Glyph {
     fn mark(self, parent: &mut ChildSpawnerCommands, center: Vec2) {
-        let (size, filled, border, rounding, rotation) = match self {
-            Self::Beacon => (Vec2::splat(13.0), Color::NONE, BEACON, 7.0, 0.0),
-            Self::Hatch => (Vec2::splat(7.0), HATCH, Color::NONE, 1.0, 0.0),
-            Self::Waystone => (Vec2::splat(4.0), WAYSTONES, Color::NONE, 0.0, 45.0),
-            Self::Escarpment => (Vec2::new(12.0, 2.0), ESCARPMENT, Color::NONE, 0.0, 0.0),
-            Self::Pin => (Vec2::splat(6.0), PIN, Color::NONE, 3.0, 0.0),
+        let (size, filled, border, rounding) = match self {
+            Self::Beacon => (Vec2::splat(13.0), Color::NONE, BEACON, 7.0),
+            Self::Hatch => (Vec2::splat(7.0), HATCH, Color::NONE, 1.0),
+            Self::Escarpment => (
+                Vec2::new(12.0, ESCARPMENT_WIDTH_PX),
+                ESCARPMENT,
+                Color::NONE,
+                0.0,
+            ),
+            Self::Pin => (Vec2::splat(6.0), PIN, Color::NONE, 3.0),
         };
         parent.spawn((
             self,
@@ -222,7 +225,6 @@ impl Glyph {
             },
             BackgroundColor(filled),
             BorderColor::all(border),
-            UiTransform::from_rotation(Rot2::degrees(rotation)),
             Pickable::IGNORE,
         ));
     }
@@ -267,35 +269,25 @@ fn spawn_surface(
 ) {
     let projection = Projection::new(locations, size);
     for landmark in &locations.landmarks {
-        let kind = &landmark.kind;
-        match kind {
+        match &landmark.kind {
             LandmarkKind::Beacon(point) => Glyph::Beacon.mark(sheet, projection.project(*point)),
             LandmarkKind::Hatch(point) => Glyph::Hatch.mark(sheet, projection.project(*point)),
-            LandmarkKind::WaystoneTrail(_) | LandmarkKind::Escarpment(_) => {
-                let (stroke, color, width) = if matches!(kind, LandmarkKind::WaystoneTrail(_)) {
-                    (Glyph::Waystone, WAYSTONES, 1.0)
-                } else {
-                    (Glyph::Escarpment, ESCARPMENT, 2.0)
-                };
-                for [start, end] in kind.points().array_windows() {
+            LandmarkKind::Escarpment(points) => {
+                for [start, end] in points.array_windows() {
                     let a = projection.project(*start);
                     let b = projection.project(*end);
                     let delta = b - a;
-                    let size = Vec2::new(delta.length(), width);
+                    let size = Vec2::new(delta.length(), ESCARPMENT_WIDTH_PX);
                     sheet.spawn((
-                        stroke,
+                        Glyph::Escarpment,
                         absolute((a + b - size) / 2.0, size),
                         UiTransform::from_rotation(Rot2::radians(delta.to_angle())),
-                        BackgroundColor(color),
+                        BackgroundColor(ESCARPMENT),
                         Pickable::IGNORE,
                     ));
                 }
-                if stroke == Glyph::Waystone {
-                    for point in kind.points() {
-                        stroke.mark(sheet, projection.project(*point));
-                    }
-                }
             }
+            LandmarkKind::WaystoneTrail(_) => {}
         }
     }
     for location in known_locations(locations, discovered).filter(|l| l.area == Area::Surface) {
@@ -370,7 +362,7 @@ mod tests {
     }
 
     #[test]
-    fn landmarks_are_present_and_discovery_puts_pins_only_on_their_own_sheet() {
+    fn the_surface_omits_waystones_and_discovery_puts_pins_on_their_own_sheet() {
         let mut locations = catalog();
         let surface = locations
             .locations
@@ -451,29 +443,28 @@ mod tests {
             .expect("starting location");
         let mut expected = vec![start.name.clone()];
         expected.extend(extra_names.iter().map(|name| (*name).to_owned()));
-        let mut marks = [0; 4];
+        let mut marks = [0; 3];
         for landmark in &locations.landmarks {
-            let points = landmark.kind.points().len();
-            match landmark.kind {
+            match &landmark.kind {
                 LandmarkKind::Beacon(_) => marks[0] += 1,
                 LandmarkKind::Hatch(_) => marks[1] += 1,
-                LandmarkKind::WaystoneTrail(_) => marks[2] += points * 2 - 1,
-                LandmarkKind::Escarpment(_) => marks[3] += points - 1,
+                LandmarkKind::Escarpment(points) => marks[2] += points.len() - 1,
+                LandmarkKind::WaystoneTrail(_) => {}
             }
         }
         assert_eq!(text_in(world, sheet), expected);
-        for (glyph, count) in [
-            Glyph::Beacon,
-            Glyph::Hatch,
-            Glyph::Waystone,
-            Glyph::Escarpment,
-        ]
-        .into_iter()
-        .zip(marks)
+        for (glyph, count) in [Glyph::Beacon, Glyph::Hatch, Glyph::Escarpment]
+            .into_iter()
+            .zip(marks)
         {
             assert_eq!(glyphs_in(world, sheet, glyph), count, "{glyph:?}");
         }
         assert_eq!(glyphs_in(world, sheet, Glyph::Pin), expected.len());
+        assert_eq!(
+            world.get::<Children>(sheet).expect("surface marks").len(),
+            marks.into_iter().sum::<usize>() + 2 * expected.len(),
+            "only the mapped landmarks, discovered pins, and their labels are drawn"
+        );
     }
 
     fn text_in(world: &mut World, root: Entity) -> Vec<String> {
