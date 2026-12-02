@@ -1,0 +1,120 @@
+# Crafting
+
+Crafting is how the player turns gathered materials
+into consumables: ammunition, food, remedies, and utility items.
+Rarely, a quest asks for something crafted.
+Weapons and armor are never crafted —
+they are found, bought, or granted —
+so that exploration and background identity
+stay the source of gear.
+
+Crafting exists because the tutorial quest line
+and the material economy already lean on it:
+Tovan teaches it, mycelium needs a use beyond its sell price,
+and ranged builds need a renewable source of ammunition.
+Its value is the loops it closes,
+not the length of its recipe list.
+
+## Stations
+
+Crafting happens at stations, never from the inventory in the field.
+Cooking pots are for food (see `food.md`).
+Crafting stations are for everything else.
+Stations stand where the player prepares —
+camps and settlements, near beds —
+so crafting is part of setting out,
+not something done mid-fight in a cavern.
+
+The friction is deliberate and is part of the balance:
+anything crafted was prepared in advance,
+in numbers limited by the ingredients the player carried home.
+
+## Recipes
+
+Recipes live in a catalog, like the game's other authored data.
+A recipe names its ingredient items and quantities
+and the item it produces.
+Crafting is deterministic:
+with the recipe known, the ingredients in hand,
+and a station in reach, crafting always succeeds.
+There are no success rolls and no failure states.
+
+Recipes are learned, not known by default.
+They are taught by quests, by manuals, and by NPCs,
+and the set of known recipes is saved,
+the way known Powers are.
+Learning a recipe is content, not progression:
+no attribute gates it and no skill raises it.
+
+## Ammunition
+
+The first recipe is the methane pouch,
+taught by Tovan's crafting quest (see below).
+Its ingredients are scrap, mycelium, and methane ice.
+Scrap and methane ice are bought from Tovan;
+mycelium comes only from hushcap corpses,
+so the recipe binds the shop, the hunt, and the station
+into one loop: buy staples, hunt hushcaps, craft ammunition.
+
+The pouch's pricing follows the shops design:
+a bought pouch costs more than its buyable ingredients
+plus mycelium's sell value,
+so crafting is the cheaper route per pouch
+without ever becoming an arbitrage loop.
+
+## Remedies and the Heal Power
+
+Crafted remedies are the mid-fight healing route:
+instant when used, finite in number,
+prepared at a station before they are needed.
+They coexist with the Heal Power by costing different things.
+Heal costs a build — Focus ranks —
+and a shared resource, Uumma, in the moment.
+A remedy costs ingredients and preparation,
+decided before the fight.
+Remedy strength is tuned so that preparation is the
+cheaper, slower answer and Heal stays the on-demand one;
+the exact values live in the item and recipe catalogs.
+
+Whether crafting efficiency — remedies above all —
+should improve with investment in a future skill tree
+is an open question, left to the skill-tree design.
+Crafting does not depend on its answer:
+efficiency is a tuning value the tree could later modify,
+not a mechanism crafting waits for.
+
+## Utility items
+
+Utility consumables follow the same rules as remedies:
+crafted at a station, carried, and spent.
+No utility items are designed yet;
+the category exists so that when content wants one,
+it arrives as recipe data rather than a new system.
+
+## Quest items
+
+Crafting appears in quests rarely, by design —
+if many quests asked for crafting, it would be a chore.
+Two uses are intended.
+The first is the tutorial (below).
+The second is assembly:
+pieces gathered from several dungeons
+combined into a single quest item.
+Ordinary quests do not ask the player to craft.
+
+## The tutorial quest
+
+Tovan's quest after his shop opens teaches crafting.
+He grants the methane pouch recipe,
+and the quest completes by the player crafting pouches —
+counted by the crafting itself,
+so buying pouches from his shelf cannot satisfy it.
+The quest is the player's supply chain made visible:
+he sells the staples, the caverns provide the mycelium,
+and the station turns them into the ammunition
+the rest of the game will keep asking for.
+
+## Saved state
+
+Known recipes are saved with the player's other learned state.
+The day's meal is also saved state; it is covered in `food.md`.
