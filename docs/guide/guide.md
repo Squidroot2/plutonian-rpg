@@ -11,6 +11,11 @@ Press E near the bed to open the sleep menu.
 **Sleep** advances the day and restores full health without saving.
 **Sleep and Save** also creates a new save for the current run.
 Both choices advance the day; the day advances only when you sleep.
+Loot your kills before you sleep:
+sleeping clears the corpses of worms, roaches, and Hushcaps,
+and anything left on them is lost.
+The corpses of tougher, one-of-a-kind foes stay until looted,
+even across sleep, so their spoils survive the night.
 After six days without killing a worm, roach, or Hushcap in an area,
 those creatures return there at full health with fresh loot.
 This replaces wounded creatures and removes any unlooted corpses in that area.

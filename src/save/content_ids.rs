@@ -24,7 +24,7 @@ pub(super) struct WireSnapshot {
     weapon_rack: WeaponRackStorage<String>,
     dungeons: BTreeMap<String, DungeonProgress>,
     pickups: Vec<SavedPickup<String>>,
-    encounters: BTreeMap<String, SavedEncounter>,
+    encounters: BTreeMap<String, SavedEncounter<String>>,
     progression: SavedProgress,
     experience: SavedExperience<String, String>,
     scrip: Scrip,
@@ -127,7 +127,22 @@ pub(super) fn wire_snapshot(snapshot: &Snapshot) -> WireSnapshot {
         encounters: snapshot
             .encounters
             .iter()
-            .map(|(&id, actor)| (string_encounter(id), actor.clone()))
+            .map(|(&id, actor)| {
+                (
+                    string_encounter(id),
+                    SavedEncounter {
+                        actor: actor.actor.clone(),
+                        loot: actor
+                            .loot
+                            .iter()
+                            .map(|stack| Pickup {
+                                item: string_item(stack.item),
+                                quantity: stack.quantity,
+                            })
+                            .collect(),
+                    },
+                )
+            })
             .collect(),
         progression: snapshot.progression.clone(),
         experience: SavedExperience {
@@ -273,7 +288,24 @@ pub(super) fn into_snapshot(
         encounters: wire
             .encounters
             .into_iter()
-            .map(|(id, actor)| Ok((parse_encounter(&id)?, actor)))
+            .map(|(id, actor)| {
+                Ok((
+                    parse_encounter(&id)?,
+                    SavedEncounter {
+                        actor: actor.actor,
+                        loot: actor
+                            .loot
+                            .into_iter()
+                            .map(|stack| {
+                                Ok(Pickup {
+                                    item: parse_item(&stack.item)?,
+                                    quantity: stack.quantity,
+                                })
+                            })
+                            .collect::<io::Result<_>>()?,
+                    },
+                ))
+            })
             .collect::<io::Result<_>>()?,
         progression: wire.progression,
         experience: SavedExperience {

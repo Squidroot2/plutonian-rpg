@@ -427,14 +427,18 @@
         "actor": {
           "$ref": "#/$defs/SavedActor"
         },
-        "has_loot": {
-          "type": "boolean"
+        "loot": {
+          "description": "Remaining corpse stacks. Live actors carry none; dead disposable\nactors save none (sleep clears them, so their loot never enters\nthe format); dead consequential actors save what is left to loot.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Pickup"
+          }
         }
       },
       "additionalProperties": false,
       "required": [
         "actor",
-        "has_loot"
+        "loot"
       ]
     },
     "SavedExperience": {
