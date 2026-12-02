@@ -1,0 +1,958 @@
+//! Deterministic, headless balance tables built from the shipped catalogs.
+//!
+//! The simulator never owns a copy of the combat or progression formulas:
+//! it calls the same mitigation, attribute, weapon, and experience functions
+//! as the game. It models direct hits only, with no AI, movement, stamina,
+//! blocking, hit protection, or projectile travel.
+
+use crate::{
+    attributes::{AttributeId, AttributeRanks, DEFAULT_RANK, MAX_RANK},
+    combat::mitigated_damage,
+    content::{
+        Backgrounds, Catalog, ContentId, Enemies, EnemyArchetype, EnemyDefinition, Items, NpcId,
+        Npcs, Placements, Powers, read_ron,
+    },
+    equipment::{Equipment, EquipmentSlot},
+    experience::{Experience, ExperienceReward},
+    inventory::ItemKind,
+    level::Level,
+    player::CharacterProgress,
+    quest::{self, QuestCatalog},
+    ranged::POST_FIRE_RECOVERY_S,
+};
+use az::CheckedAs;
+use std::path::{Path, PathBuf};
+use strum::VariantArray;
+
+const DEFAULT_RANK_PROFILES: [u8; 4] = [DEFAULT_RANK, 25, 50, 100];
+const TRAIL_AND_RELAY_STEPS: usize = 6;
+const MAIN_ROUTE_STEPS: usize = TRAIL_AND_RELAY_STEPS + quest::CAVERN_HUSHCAP_GOAL;
+
+/// Inputs for one simulator run.
+#[derive(Clone, Debug)]
+pub struct SimOptions {
+    pub data_root: PathBuf,
+    pub rank_values: Vec<u8>,
+}
+
+impl Default for SimOptions {
+    fn default() -> Self {
+        Self {
+            data_root: PathBuf::from("data"),
+            rank_values: DEFAULT_RANK_PROFILES.to_vec(),
+        }
+    }
+}
+
+/// Load the authored catalogs and render the deterministic balance report.
+pub fn run(options: &SimOptions) -> Result<String, String> {
+    if options
+        .rank_values
+        .iter()
+        .any(|&rank| !(1..=MAX_RANK).contains(&rank))
+    {
+        return Err(format!("ranks must be in 1..={MAX_RANK}"));
+    }
+    let catalogs = SimCatalogs::load(&options.data_root)?;
+    report(&catalogs, &options.rank_values)
+}
+
+struct SimCatalogs {
+    items: Items,
+    enemies: Enemies,
+    npcs: Npcs,
+    placements: Placements,
+    backgrounds: Backgrounds,
+    powers: Powers,
+    quests: QuestCatalog,
+}
+
+impl SimCatalogs {
+    fn load(root: &Path) -> Result<Self, String> {
+        let items: Items = read_catalog(root)?;
+        items.validate()?;
+        let enemies: Enemies = read_catalog(root)?;
+        enemies.validate(&items)?;
+        let npcs: Npcs = read_catalog(root)?;
+        npcs.validate(&items)?;
+        let placements: Placements = read_catalog(root)?;
+        placements.validate(&items, &enemies)?;
+        let powers: Powers = read_catalog(root)?;
+        powers.validate()?;
+        let backgrounds: Backgrounds = read_catalog(root)?;
+        backgrounds.validate(&items, &powers)?;
+        let quests: QuestCatalog =
+            read_ron(root.join(QuestCatalog::PATH)).map_err(|error| error.to_string())?;
+        quests.validate()?;
+        Ok(Self {
+            items,
+            enemies,
+            npcs,
+            placements,
+            backgrounds,
+            powers,
+            quests,
+        })
+    }
+}
+
+fn read_catalog<T: Catalog>(root: &Path) -> Result<T, String> {
+    let relative = T::PATH
+        .strip_prefix("data://")
+        .expect("catalog paths use the data asset source");
+    read_ron(root.join(relative)).map_err(|error| error.to_string())
+}
+
+fn report(catalogs: &SimCatalogs, rank_values: &[u8]) -> Result<String, String> {
+    let mut out = String::from(
+        "# Combat balance simulation\n\n\
+         Direct-hit model: no AI, movement, stamina, blocking, hit protection, or projectile travel.\n\
+         Ranged rows start loaded and count direct-hit shots with every pellet landing.\n\
+         Times are seconds from the start of the attack; cells are hits-to-kill (time-to-kill).\n\n",
+    );
+    let enemies = enemy_stats(&catalogs.items, &catalogs.enemies, &catalogs.npcs)?;
+    write_enemy_summary(&mut out, &enemies);
+
+    let mut extra_ranks = Vec::new();
+    for &rank in rank_values {
+        if rank != DEFAULT_RANK && !extra_ranks.contains(&rank) {
+            extra_ranks.push(rank);
+        }
+    }
+    let starting = AttributeRanks::default();
+    let baseline_label = format!("Baseline ranks / all-ranks {DEFAULT_RANK}");
+    out.push_str(&offense_table(
+        &catalogs.items,
+        &enemies,
+        &baseline_label,
+        &starting,
+    ));
+    out.push_str(&armor_defense_table(
+        &catalogs.items,
+        &enemies,
+        &baseline_label,
+        &starting,
+    ));
+    for rank in extra_ranks {
+        let ranks = all_ranks(rank);
+        let label = format!("All ranks {rank}");
+        out.push_str(&offense_table(&catalogs.items, &enemies, &label, &ranks));
+        out.push_str(&armor_defense_table(
+            &catalogs.items,
+            &enemies,
+            &label,
+            &ranks,
+        ));
+    }
+    out.push_str(&starting_defense_table(
+        &catalogs.backgrounds,
+        &catalogs.powers,
+        &catalogs.items,
+        &enemies,
+    ));
+    write_experience(&mut out, catalogs)?;
+    Ok(out)
+}
+
+fn all_ranks(rank: u8) -> AttributeRanks {
+    AttributeRanks::from_array([rank; AttributeId::VARIANTS.len()])
+}
+
+fn write_enemy_summary(out: &mut String, enemies: &[EnemyStats]) {
+    out.push_str("## Enemy combat stats\n\n");
+    out.push_str(
+        "| Enemy | Level | Health | Defense | Damage per hit | First hit + interval (s) | Configured XP |\n\
+         |---|---:|---:|---:|---:|---:|---:|\n",
+    );
+    for enemy in enemies {
+        out.push_str(&format!(
+            "| {} | {} | {} | {} | {} | {} | {} |\n",
+            enemy.name,
+            enemy.level.get(),
+            enemy.health,
+            enemy.defense,
+            enemy.damage,
+            enemy.cadence.label(),
+            enemy.xp,
+        ));
+    }
+    out.push('\n');
+}
+
+#[derive(Clone, Copy)]
+struct Cadence {
+    first_hit_s: f64,
+    interval_s: f64,
+}
+
+impl Cadence {
+    fn from_frames(impact_s: f32, recovery_s: f32, speed: f32) -> Self {
+        Self {
+            first_hit_s: f64::from(impact_s / speed),
+            interval_s: f64::from(recovery_s / speed),
+        }
+    }
+
+    fn label(self) -> String {
+        format!("{:.2} + {:.2}", self.first_hit_s, self.interval_s)
+    }
+
+    fn time_for(self, hits: u32) -> f64 {
+        self.first_hit_s + f64::from(hits.saturating_sub(1)) * self.interval_s
+    }
+}
+
+struct EnemyStats {
+    archetype: EnemyArchetype,
+    name: String,
+    level: Level,
+    health: u32,
+    defense: u16,
+    damage: u16,
+    cadence: Cadence,
+    xp: u16,
+}
+
+impl EnemyStats {
+    fn reward(&self) -> ExperienceReward {
+        if self.archetype == EnemyArchetype::Guard {
+            ExperienceReward::new(self.xp)
+        } else {
+            ExperienceReward::disposable(self.xp, self.level)
+        }
+    }
+}
+
+fn enemy_stats(items: &Items, enemies: &Enemies, npcs: &Npcs) -> Result<Vec<EnemyStats>, String> {
+    EnemyArchetype::VARIANTS
+        .iter()
+        .copied()
+        .map(|archetype| enemy_stats_for(archetype, items, enemies, npcs))
+        .collect()
+}
+
+fn enemy_stats_for(
+    archetype: EnemyArchetype,
+    items: &Items,
+    enemies: &Enemies,
+    npcs: &Npcs,
+) -> Result<EnemyStats, String> {
+    let definition = enemies.get(archetype.id())?;
+    match archetype {
+        EnemyArchetype::Worm | EnemyArchetype::Roach => {
+            let melee = definition.melee(0.0);
+            Ok(EnemyStats {
+                archetype,
+                name: melee.body.name,
+                level: melee.body.level,
+                health: u32::from(melee.body.health),
+                defense: 0,
+                damage: melee.bite.damage,
+                cadence: Cadence {
+                    first_hit_s: f64::from(melee.bite.windup),
+                    interval_s: f64::from(melee.bite.windup + melee.bite.recovery),
+                },
+                xp: definition.xp(),
+            })
+        }
+        EnemyArchetype::Hushcap => {
+            let body = definition.body();
+            let spit = definition.spit();
+            Ok(EnemyStats {
+                archetype,
+                name: body.name,
+                level: body.level,
+                health: u32::from(body.health),
+                defense: 0,
+                damage: spit.damage,
+                cadence: Cadence {
+                    first_hit_s: f64::from(spit.windup_seconds),
+                    interval_s: f64::from(spit.windup_seconds + spit.recovery_seconds),
+                },
+                xp: definition.xp(),
+            })
+        }
+        EnemyArchetype::Guard => guard_stats(archetype, definition, items, npcs),
+    }
+}
+
+fn guard_stats(
+    archetype: EnemyArchetype,
+    definition: &EnemyDefinition,
+    items: &Items,
+    npcs: &Npcs,
+) -> Result<EnemyStats, String> {
+    let (ranks, _, equipment) = npcs.loadout(NpcId::Sella, items);
+    let effects = ranks.effects();
+    let (weapon, stats) = equipment
+        .get(EquipmentSlot::MainHand)
+        .and_then(|item| items[item].attack())
+        .ok_or_else(|| "the guard needs a main-hand weapon".to_owned())?;
+    Ok(EnemyStats {
+        archetype,
+        name: definition.name().to_owned(),
+        level: definition.level(),
+        health: whole_health(effects.health),
+        defense: equipment.total_defense(items, false),
+        damage: effects.melee_multiplier().scale(stats.damage),
+        cadence: Cadence::from_frames(weapon.timing().0, weapon.timing().1, ranks.weapon_speed()),
+        xp: definition.xp(),
+    })
+}
+
+fn whole_health(health: f64) -> u32 {
+    health
+        .checked_as::<u32>()
+        .expect("attribute-derived health is a whole number in range")
+}
+
+fn hits_to_kill(health: u32, damage_per_hit: u32) -> u32 {
+    assert!(damage_per_hit > 0, "a valid hit always deals damage");
+    health.div_ceil(damage_per_hit)
+}
+
+struct WeaponAttack {
+    name: String,
+    form: String,
+    damage: String,
+    damage_per_hit: u16,
+    pellets: u32,
+    cadence: Cadence,
+}
+
+impl WeaponAttack {
+    fn new(items: &Items, item: ItemKind, ranks: &AttributeRanks) -> Option<Self> {
+        let definition = &items[item];
+        let effects = ranks.effects();
+        let speed = ranks.weapon_speed();
+        if let Some((weapon, stats)) = definition.attack() {
+            let damage = effects.melee_multiplier().scale(stats.damage);
+            return Some(Self {
+                name: definition.name().to_owned(),
+                form: format!("{weapon:?}"),
+                damage: damage.to_string(),
+                damage_per_hit: damage,
+                pellets: 1,
+                cadence: Cadence::from_frames(weapon.timing().0, weapon.timing().1, speed),
+            });
+        }
+        let (weapon, details) = definition.ranged()?;
+        let per_pellet = effects.ranged_multiplier().scale(details.stats.damage);
+        Some(Self {
+            name: definition.name().to_owned(),
+            form: format!("Ranged {weapon:?}"),
+            damage: format!("{} × {per_pellet}", details.stats.pellets),
+            damage_per_hit: per_pellet,
+            pellets: u32::from(details.stats.pellets),
+            cadence: Cadence {
+                first_hit_s: 0.0,
+                interval_s: f64::from(POST_FIRE_RECOVERY_S / speed)
+                    + f64::from(details.stats.reload_s / speed),
+            },
+        })
+    }
+
+    fn damage_against(&self, defense: u16) -> u32 {
+        u32::from(mitigated_damage(self.damage_per_hit, defense)).saturating_mul(self.pellets)
+    }
+
+    fn hits_against(&self, enemy: &EnemyStats) -> u32 {
+        hits_to_kill(enemy.health, self.damage_against(enemy.defense))
+    }
+}
+
+fn offense_table(
+    items: &Items,
+    enemies: &[EnemyStats],
+    label: &str,
+    ranks: &AttributeRanks,
+) -> String {
+    let mut out = format!("## Offense — {label}\n\n");
+    out.push_str(
+        "Cells are hits-to-kill (time-to-kill). Ranged cells start loaded and count direct-hit shots with every pellet landing.\n\n",
+    );
+    out.push_str("| Weapon | Form | Damage | First hit + interval (s) |");
+    for enemy in enemies {
+        out.push_str(&format!(" {} |", enemy.name));
+    }
+    out.push_str("\n|---|---|---:|---:|");
+    for _ in enemies {
+        out.push_str("---:|");
+    }
+    out.push('\n');
+    for item in items.ids() {
+        let Some(weapon) = WeaponAttack::new(items, item, ranks) else {
+            continue;
+        };
+        out.push_str(&format!(
+            "| {} | {} | {} | {} |",
+            weapon.name,
+            weapon.form,
+            weapon.damage,
+            weapon.cadence.label(),
+        ));
+        for enemy in enemies {
+            let hits = weapon.hits_against(enemy);
+            out.push_str(&format!(
+                " {} ({:.2}s) |",
+                hits,
+                weapon.cadence.time_for(hits)
+            ));
+        }
+        out.push('\n');
+    }
+    out.push('\n');
+    out
+}
+
+fn starting_defense_table(
+    backgrounds: &Backgrounds,
+    powers: &Powers,
+    items: &Items,
+    enemies: &[EnemyStats],
+) -> String {
+    let mut out = String::from(
+        "## Player survivability — starting backgrounds\n\n\
+         Each row uses that background's actual starting ranks and equipment. Shields and blocking are not counted.\n\
+         Cells are hits-to-die (time-to-die).\n\n",
+    );
+    out.push_str("| Background | Health | Defense |");
+    for enemy in enemies {
+        out.push_str(&format!(" {} |", enemy.name));
+    }
+    out.push_str("\n|---|---:|---:|");
+    for _ in enemies {
+        out.push_str("---:|");
+    }
+    out.push('\n');
+    for id in backgrounds.ordered() {
+        let state = backgrounds.starting_state(id, items, powers);
+        let health = whole_health(state.ranks.effects().health);
+        let defense = state.equipment.total_defense(items, false);
+        out.push_str(&format!(
+            "| {} | {} | {} |",
+            backgrounds.name(id),
+            health,
+            defense
+        ));
+        out.push_str(&defense_cells(enemies, health, defense));
+        out.push('\n');
+    }
+    out.push('\n');
+    out
+}
+
+fn armor_defense_table(
+    items: &Items,
+    enemies: &[EnemyStats],
+    label: &str,
+    ranks: &AttributeRanks,
+) -> String {
+    let mut out = format!("## Player survivability — {label}\n\n");
+    out.push_str(
+        "Every row is one body armor plus one helmet, including empty slots. Health comes from the rank profile; shields and blocking are not counted.\n\
+         Cells are hits-to-die (time-to-die).\n\n",
+    );
+    out.push_str("| Armor set | Health | Defense |");
+    for enemy in enemies {
+        out.push_str(&format!(" {} |", enemy.name));
+    }
+    out.push_str("\n|---|---:|---:|");
+    for _ in enemies {
+        out.push_str("---:|");
+    }
+    out.push('\n');
+
+    let bodies = armor_slots(items, EquipmentSlot::Body);
+    let helmets = armor_slots(items, EquipmentSlot::Helmet);
+    let health = whole_health(ranks.effects().health);
+    for body in &bodies {
+        for helmet in &helmets {
+            let mut equipment = Equipment::default();
+            if let Some(body) = *body {
+                equipment.slots.insert(EquipmentSlot::Body, body);
+            }
+            if let Some(helmet) = *helmet {
+                equipment.slots.insert(EquipmentSlot::Helmet, helmet);
+            }
+            let defense = equipment.total_defense(items, false);
+            let name = armor_set_name(items, *body, *helmet);
+            out.push_str(&format!("| {name} | {health} | {defense} |"));
+            out.push_str(&defense_cells(enemies, health, defense));
+            out.push('\n');
+        }
+    }
+    out.push('\n');
+    out
+}
+
+fn armor_slots(items: &Items, slot: EquipmentSlot) -> Vec<Option<ItemKind>> {
+    std::iter::once(None)
+        .chain(
+            items
+                .ids()
+                .filter(|&item| items[item].gear().is_some_and(|gear| gear.slot == slot))
+                .map(Some),
+        )
+        .collect()
+}
+
+fn armor_set_name(items: &Items, body: Option<ItemKind>, helmet: Option<ItemKind>) -> String {
+    match (body, helmet) {
+        (None, None) => "Unarmored".to_owned(),
+        (Some(body), None) => items[body].name().to_owned(),
+        (None, Some(helmet)) => items[helmet].name().to_owned(),
+        (Some(body), Some(helmet)) => {
+            format!("{} + {}", items[body].name(), items[helmet].name())
+        }
+    }
+}
+
+fn defense_cells(enemies: &[EnemyStats], health: u32, defense: u16) -> String {
+    let mut out = String::new();
+    for enemy in enemies {
+        let per_hit = u32::from(mitigated_damage(enemy.damage, defense));
+        let hits = hits_to_kill(health, per_hit);
+        out.push_str(&format!(
+            " {} ({:.2}s) |",
+            hits,
+            enemy.cadence.time_for(hits)
+        ));
+    }
+    out
+}
+
+struct RouteStep {
+    id: ContentId,
+    quest: Option<&'static str>,
+    note: String,
+}
+
+fn route_steps() -> Vec<RouteStep> {
+    let mut steps = vec![
+        RouteStep {
+            id: ContentId::new("near_trail_worm"),
+            quest: None,
+            note: "Trail".to_owned(),
+        },
+        RouteStep {
+            id: ContentId::new("far_trail_worm"),
+            quest: None,
+            note: "Trail".to_owned(),
+        },
+        RouteStep {
+            id: ContentId::new("cavern_worm"),
+            quest: Some(quest::LAST_LIGHT),
+            note: "Core cavern, then return to Nemi".to_owned(),
+        },
+        RouteStep {
+            id: ContentId::new("relay_roach"),
+            quest: None,
+            note: "Old Relay".to_owned(),
+        },
+        RouteStep {
+            id: ContentId::new("relay_junction_worm"),
+            quest: None,
+            note: "Old Relay".to_owned(),
+        },
+        RouteStep {
+            id: ContentId::new("relay_archive_hushcap"),
+            quest: Some(quest::OLD_RELAY),
+            note: "Old Relay archive (optional kill)".to_owned(),
+        },
+    ];
+    for (index, &id) in quest::CAVERN_HUSHCAP_IDS.iter().enumerate() {
+        let required = index < quest::CAVERN_HUSHCAP_GOAL;
+        steps.push(RouteStep {
+            id,
+            quest: (index + 1 == quest::CAVERN_HUSHCAP_GOAL).then_some(quest::CONTAIN_THE_HUSHCAPS),
+            note: if required {
+                format!(
+                    "Cavern Hushcap {}/{}",
+                    index + 1,
+                    quest::CAVERN_HUSHCAP_GOAL
+                )
+            } else {
+                format!("Optional cavern Hushcap {}", index + 1)
+            },
+        });
+    }
+    steps
+}
+
+struct RouteTotals {
+    configured_kill_xp: u64,
+    awarded_kill_xp: u64,
+    quest_xp: u64,
+    level: Level,
+    progress: String,
+}
+
+fn write_experience(out: &mut String, catalogs: &SimCatalogs) -> Result<(), String> {
+    out.push_str("## Experience\n\n### Configured enemy XP\n\n");
+    out.push_str("| Enemy | Level | Configured XP |\n|---|---:|---:|\n");
+    let enemies = enemy_stats(&catalogs.items, &catalogs.enemies, &catalogs.npcs)?;
+    for enemy in &enemies {
+        out.push_str(&format!(
+            "| {} | {} | {} |\n",
+            enemy.name,
+            enemy.level.get(),
+            enemy.xp
+        ));
+    }
+
+    out.push_str(
+        "\n### Main quest route XP\n\n\
+         The route covers the trail, Old Relay, and all eight cavern Hushcaps; the first five Hushcaps complete the required objective and the last three are optional.\n\
+         Kills are counted as available along the route, whether or not a player must fight them.\n\
+         Kill XP uses the level falloff at the level reached when each encounter dies, and quest completion XP is added at its route step.\n\n\
+         | Step | Encounter | Enemy | Configured kill XP | Quest XP | Awarded kill XP | Level after | XP toward next |\n\
+         |---:|---|---|---:|---:|---:|---:|---:|\n",
+    );
+    let mut progress = CharacterProgress::default();
+    let mut xp = Experience::default();
+    let mut configured_kill_xp = 0_u64;
+    let mut awarded_kill_xp = 0_u64;
+    let mut quest_xp_total = 0_u64;
+    let mut level_ups = Vec::new();
+    let mut main_totals = None;
+    let steps = route_steps();
+    for (index, step) in steps.iter().enumerate() {
+        let enemy_id = placed_enemy(&catalogs.placements, step.id)?;
+        let definition = catalogs.enemies.get(enemy_id)?;
+        let enemy = enemy_stats_for(
+            definition.archetype(),
+            &catalogs.items,
+            &catalogs.enemies,
+            &catalogs.npcs,
+        )?;
+        let kill_award = enemy.reward().amount_at(progress.level);
+        let quest_award = step
+            .quest
+            .map(|id| quest_xp(catalogs, id))
+            .transpose()?
+            .unwrap_or(0);
+        let previous_level = progress.level;
+        xp.gain(kill_award + quest_award, &mut progress);
+        configured_kill_xp += u64::from(enemy.xp);
+        awarded_kill_xp += kill_award;
+        quest_xp_total += quest_award;
+        out.push_str(&format!(
+            "| {} | {} | {} | {} | {} | {} | {} | {} |\n",
+            index + 1,
+            step.note,
+            enemy.name,
+            enemy.xp,
+            quest_award,
+            kill_award,
+            progress.level.get(),
+            xp_progress(xp, progress.level),
+        ));
+        if progress.level > previous_level {
+            for level in (previous_level.get() + 1)..=progress.level.get() {
+                level_ups.push(format!(
+                    "level {level} after step {} ({})",
+                    index + 1,
+                    step.note
+                ));
+            }
+        }
+        if index + 1 == MAIN_ROUTE_STEPS {
+            main_totals = Some(RouteTotals {
+                configured_kill_xp,
+                awarded_kill_xp,
+                quest_xp: quest_xp_total,
+                level: progress.level,
+                progress: xp_progress(xp, progress.level),
+            });
+        }
+    }
+    let all_totals = RouteTotals {
+        configured_kill_xp,
+        awarded_kill_xp,
+        quest_xp: quest_xp_total,
+        level: progress.level,
+        progress: xp_progress(xp, progress.level),
+    };
+    out.push('\n');
+    if let Some(main) = main_totals {
+        write_route_totals(out, "Main route through the five-Hushcap objective", &main);
+    }
+    write_route_totals(
+        out,
+        "All listed encounters (adds three optional cavern Hushcaps)",
+        &all_totals,
+    );
+    out.push_str("**Level-ups:** ");
+    if level_ups.is_empty() {
+        out.push_str("none on this route.");
+    } else {
+        out.push_str(&level_ups.join("; "));
+        out.push('.');
+    }
+    out.push('\n');
+    Ok(())
+}
+
+fn placed_enemy(placements: &Placements, id: ContentId) -> Result<ContentId, String> {
+    placements
+        .encounters()
+        .find(|entry| entry.id == id)
+        .map(|entry| entry.enemy)
+        .ok_or_else(|| format!("main route encounter {id} is missing from the placements catalog"))
+}
+
+fn quest_xp(catalogs: &SimCatalogs, id: &str) -> Result<u64, String> {
+    catalogs
+        .quests
+        .completion_xp(id)
+        .map(u64::from)
+        .ok_or_else(|| format!("quest {id} is missing from the quest catalog"))
+}
+
+fn xp_progress(xp: Experience, level: Level) -> String {
+    Experience::required(level).map_or_else(
+        || "max level".to_owned(),
+        |required| format!("{} / {required}", xp.0),
+    )
+}
+
+fn write_route_totals(out: &mut String, label: &str, totals: &RouteTotals) {
+    out.push_str(&format!(
+        "**{label}:** {} configured kill XP, {} awarded kill XP after falloff, {} quest XP; reaches level {} with {} toward the next level.\n\n",
+        totals.configured_kill_xp, totals.awarded_kill_xp, totals.quest_xp, totals.level.get(), totals.progress,
+    ));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        GameState,
+        combat::{CombatPlugin, Dead, Defense, Health, Hit},
+        content::{test_enemies, test_items, test_npcs},
+        dialogue::Dialogue,
+        inventory::ItemKind,
+    };
+    use bevy::{prelude::*, state::app::StatesPlugin};
+
+    fn fixture_items() -> Items {
+        ron::from_str(
+            r#"[
+                (
+                    id: "fixture_blade",
+                    name: "Fixture Blade",
+                    description: "Fixture weapon",
+                    weight_kg: 1,
+                    pickup_model: "models/shortsword.glb",
+                    pickup_size_m: (0.1, 0.1, 0.1),
+                    kind: Weapon(
+                        profile: Shortsword,
+                        worn_model: "models/shortsword_worn.glb",
+                        melee: Some((minimum_strength: 1, stats: (damage: 10, reach_m: 1.0, contact_radius_m: 0.1))),
+                        ranged: None,
+                    ),
+                ),
+            ]"#,
+        )
+        .expect("fixture item catalog parses")
+    }
+
+    fn fixture_enemies(worm_health: u16) -> Enemies {
+        let source = format!(
+            r#"[
+                (
+                    id: "ice_worm",
+                    level: 1,
+                    name: "Fixture Worm",
+                    health: {worm_health},
+                    xp: 35,
+                    loot: [],
+                    behavior: Worm(
+                        speed_mps: 1.0,
+                        bite: (range_m: 1.0, windup_seconds: 0.5, recovery_seconds: 0.5, damage: 10),
+                    ),
+                ),
+                (
+                    id: "relay_roach",
+                    level: 1,
+                    name: "Fixture Roach",
+                    health: 20,
+                    xp: 25,
+                    loot: [],
+                    behavior: Roach(
+                        speed_mps: 1.0,
+                        bite: (range_m: 1.0, windup_seconds: 0.5, recovery_seconds: 0.5, damage: 10),
+                    ),
+                ),
+                (
+                    id: "hushcap",
+                    level: 2,
+                    name: "Fixture Hushcap",
+                    health: 42,
+                    xp: 45,
+                    loot: [],
+                    behavior: Hushcap(
+                        spit: (
+                            sight_m: 8.0,
+                            windup_seconds: 0.85,
+                            recovery_seconds: 1.25,
+                            speed_mps: 9.0,
+                            travel_m: 10.0,
+                            radius_m: 0.14,
+                            damage: 24,
+                            muzzle: (0.0, 1.0, 0.5),
+                        ),
+                    ),
+                ),
+                (
+                    id: "outpost_guard",
+                    level: 3,
+                    name: "Fixture Guard",
+                    xp: 100,
+                    behavior: Guard(speed_mps: 5.0),
+                ),
+            ]"#
+        );
+        ron::from_str(&source).expect("fixture enemy catalog parses")
+    }
+
+    fn fixture_npcs() -> Npcs {
+        ron::from_str(
+            r#"[
+                (
+                    id: sella,
+                    attributes: (vitality: 10, strength: 10),
+                    equipment: [(slot: MainHand, item: "fixture_blade")],
+                ),
+                (
+                    id: orren,
+                    attributes: (vitality: 10, strength: 10),
+                    equipment: [(slot: MainHand, item: "fixture_blade")],
+                ),
+                (id: nemi),
+                (id: isera),
+                (id: vey),
+                (id: tovan),
+                (id: orla),
+            ]"#,
+        )
+        .expect("fixture NPC catalog parses")
+    }
+
+    fn weapon_row<'a>(table: &'a str, weapon: &str) -> &'a str {
+        table
+            .lines()
+            .find(|line| line.starts_with(&format!("| {weapon} |")))
+            .expect("weapon row exists")
+    }
+
+    fn first_enemy_cell(row: &str) -> &str {
+        row.split('|').nth(5).expect("enemy cell exists").trim()
+    }
+
+    #[test]
+    fn shipped_catalogs_render_the_balance_report() {
+        let report = run(&SimOptions::default()).expect("shipped catalogs produce a report");
+        assert!(report.contains("## Enemy combat stats"));
+        assert!(report.contains("## Offense"));
+        assert!(report.contains("## Player survivability"));
+        assert!(report.contains("## Experience"));
+    }
+
+    #[test]
+    fn fixture_enemy_health_changes_the_sim_output() {
+        let items = fixture_items();
+        let npcs = fixture_npcs();
+        let ranks = AttributeRanks::default();
+        let baseline_enemies = fixture_enemies(30);
+        let baseline_stats =
+            enemy_stats(&items, &baseline_enemies, &npcs).expect("fixture enemy stats build");
+        let baseline = offense_table(&items, &baseline_stats, "fixture", &ranks);
+        let tougher_enemies = fixture_enemies(45);
+        let tougher_stats =
+            enemy_stats(&items, &tougher_enemies, &npcs).expect("tougher fixture stats build");
+        let tougher = offense_table(&items, &tougher_stats, "fixture", &ranks);
+
+        let weapon = WeaponAttack::new(
+            &items,
+            ItemKind::parse("fixture_blade").expect("fixture weapon ID is valid"),
+            &ranks,
+        )
+        .expect("fixture weapon has stats");
+        let expected = |stats: &[EnemyStats]| {
+            let worm = stats
+                .iter()
+                .find(|enemy| enemy.archetype == EnemyArchetype::Worm)
+                .expect("fixture worm exists");
+            let per_hit = u32::from(mitigated_damage(weapon.damage_per_hit, worm.defense));
+            worm.health.div_ceil(per_hit)
+        };
+        let baseline_cell = first_enemy_cell(weapon_row(&baseline, "Fixture Blade"));
+        let tougher_cell = first_enemy_cell(weapon_row(&tougher, "Fixture Blade"));
+        assert!(
+            baseline_cell.starts_with(&format!("{} (", expected(&baseline_stats))),
+            "{baseline_cell}"
+        );
+        assert!(
+            tougher_cell.starts_with(&format!("{} (", expected(&tougher_stats))),
+            "{tougher_cell}"
+        );
+        assert_ne!(baseline, tougher);
+    }
+
+    fn game_hits_to_kill(weapon: &WeaponAttack, enemy: &EnemyStats) -> u32 {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin, CombatPlugin))
+            .init_state::<GameState>()
+            .init_resource::<Dialogue>();
+        let world = app.world_mut();
+        let attacker = world.spawn(Health::new(100.0)).id();
+        let target = world
+            .spawn((Health::new(f64::from(enemy.health)), Defense(enemy.defense)))
+            .id();
+        world
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        let mut hits = 0;
+        while app.world().get::<Dead>(target).is_none() {
+            assert!(
+                hits < 1_000,
+                "the game resolver must eventually kill the target"
+            );
+            app.world_mut().write_message(Hit {
+                source: attacker,
+                target,
+                damage: weapon.damage_per_hit,
+                contact: None,
+            });
+            app.update();
+            hits += 1;
+        }
+        hits
+    }
+
+    #[test]
+    fn sim_hits_to_kill_matches_the_game_damage_path() {
+        let items = test_items();
+        let enemies = test_enemies();
+        let npcs = test_npcs();
+        let stats = enemy_stats(items, enemies, &npcs).expect("shipped enemy stats build");
+        let ranks = AttributeRanks::default();
+        for (weapon_id, archetype) in [
+            (ItemKind::FieldSpear, EnemyArchetype::Worm),
+            (ItemKind::Shortsword, EnemyArchetype::Hushcap),
+            (ItemKind::FieldSpear, EnemyArchetype::Guard),
+            (ItemKind::Shortsword, EnemyArchetype::Guard),
+        ] {
+            let weapon = WeaponAttack::new(items, weapon_id, &ranks).expect("weapon has stats");
+            let enemy = stats
+                .iter()
+                .find(|enemy| enemy.archetype == archetype)
+                .expect("archetype stats exist");
+            let simulated = weapon.hits_against(enemy);
+            let resolved = game_hits_to_kill(&weapon, enemy);
+            assert_eq!(simulated, resolved, "{weapon_id:?} vs {archetype:?}");
+        }
+    }
+}

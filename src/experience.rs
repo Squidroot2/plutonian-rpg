@@ -63,7 +63,7 @@ impl Experience {
         self.0 < Self::required(level).unwrap_or(1)
     }
 
-    fn gain(&mut self, amount: u64, progress: &mut CharacterProgress) -> u32 {
+    pub(crate) fn gain(&mut self, amount: u64, progress: &mut CharacterProgress) -> u32 {
         let mut level = progress.level;
         let mut xp = self.0.saturating_add(amount);
         while let Some(required) = Self::required(level) {

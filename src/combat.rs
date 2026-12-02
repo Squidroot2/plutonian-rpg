@@ -162,6 +162,14 @@ impl HealthRecovery {
 #[derive(Component, Default, PartialEq, Eq)]
 pub(crate) struct Defense(pub u16);
 
+/// Whole-point damage after defense for a valid, unprotected hit.
+///
+/// The resolver and the headless balance simulator share this function so
+/// their hits-to-kill arithmetic cannot drift apart.
+pub(crate) fn mitigated_damage(damage: u16, defense: u16) -> u16 {
+    damage.saturating_sub(defense).max(1)
+}
+
 #[derive(Component)]
 pub(crate) struct HitProtection {
     duration: f32,
@@ -336,9 +344,7 @@ fn resolve_hits(
                 stamina.as_deref_mut(),
                 block_cost,
             );
-            target.spend(f64::from(
-                hit.damage.saturating_sub(effective_defense).max(1),
-            ));
+            target.spend(f64::from(mitigated_damage(hit.damage, effective_defense)));
             if let Some(mut protection) = protection {
                 protection.remaining = protection.duration;
             }

@@ -118,6 +118,29 @@ Changed health at zero marks an actor `Dead` and emits `ActorDefeated`.
 protection timers advance in fixed updates while playing and outside dialogue.
   Death and hit reactions, collider release, corpse expiry, and presentation are handled by their owning systems.
 
+## Headless balance simulation
+
+`cargo run --locked --bin plutonian-sim` prints deterministic Markdown balance tables without opening a window.
+`--ranks` replaces the default rank profiles, and `--data-root` selects another authored catalog directory.
+The simulator reads the same item, enemy, NPC, placement, background, and quest catalogs as the game,
+and it calls the shared combat, attribute, weapon-timing, and experience formulas rather than keeping its own copies.
+This makes it suitable for before-and-after tuning comparisons in design documents and pull requests.
+
+The model assumes direct hits.
+It does not simulate AI, movement, stamina, blocking, hit protection, or projectile travel.
+Melee time-to-kill uses the weapon's impact and recovery cadence,
+while ranged rows start loaded, count direct-hit shots with every pellet landing, and include the fire-and-reload cycle.
+Player survivability uses each background's actual starting ranks and equipment,
+and an armor matrix covers every body-and-helmet combination, including empty slots.
+Shields and blocking are excluded from the survivability tables.
+
+The XP section reports configured enemy rewards and walks the main quest route through the trail, Old Relay, and the cavern Hushcaps.
+It applies the same level falloff and level curve as play,
+adds quest completion rewards at their route steps,
+and reports when each level is reached.
+The route list and its direct-hit assumptions are modeling choices in `src/sim.rs`;
+the catalogs remain the source of every number.
+
 ## System order
 
 Player and enemy attack detection runs before shared hit resolution.

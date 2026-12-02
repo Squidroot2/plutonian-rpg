@@ -386,6 +386,14 @@ impl From<&AttributeRanks> for AttributeEffects {
 }
 
 impl AttributeEffects {
+    pub(crate) fn melee_multiplier(&self) -> MeleeDamageMultiplier {
+        self.melee
+    }
+
+    pub(crate) fn ranged_multiplier(&self) -> RangedDamageMultiplier {
+        self.ranged
+    }
+
     fn describe(&self, id: AttributeId) -> String {
         match id {
             AttributeId::Vitality => {

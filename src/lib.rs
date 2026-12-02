@@ -42,6 +42,8 @@ pub mod save_inspector;
 /// Desktop screenshots of scripted game scenes for documentation.
 #[cfg(feature = "smoke")]
 pub mod shots;
+/// Deterministic, headless combat balance tables built from the shipped catalogs.
+pub mod sim;
 #[cfg(feature = "smoke")]
 mod smoke;
 mod storage;

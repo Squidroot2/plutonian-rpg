@@ -108,9 +108,16 @@ enum Behavior {
 }
 
 impl EnemyDefinition {
-    #[cfg(test)]
-    pub(super) fn level(&self) -> Level {
+    pub(crate) fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub(crate) fn level(&self) -> Level {
         self.level
+    }
+
+    pub(crate) fn xp(&self) -> u16 {
+        self.xp
     }
 
     pub(crate) fn archetype(&self) -> EnemyArchetype {
