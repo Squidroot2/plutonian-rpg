@@ -180,7 +180,7 @@ The JSON object is the shared representation for `inspect --json` and `create`.
 Its top-level `format_version` is the binary save version.
 The remaining top-level fields are `player_name`, `background`, `journal`, `inventory`, `equipment`, `chests`,
 `weapon_rack`, `dungeons`, `pickups`, `collected_pickups`, `cavern_defeats`, `npcs`,
-`encounters`, `progression`, `experience`, and `world`.
+`encounters`, `corpse_loot`, `progression`, `experience`, and `world`.
 Item, dungeon, encounter, pickup, and NPC IDs use their stable string keys.
 Dungeon progress is keyed by dungeon ID; global flags live in `world`.
 Quest progress is keyed by quest ID and records its outcome and completed objective IDs.
