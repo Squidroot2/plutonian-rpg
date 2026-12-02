@@ -1,113 +1,307 @@
 # System interactions and schedules
 
-This document describes the current runtime architecture.
-  Plugin registration is in `src/lib.rs`; individual plugins own their systems and ordering.
-  Bevy may run systems concurrently or in either order unless a schedule, set, chain, or explicit dependency orders them.
-  The diagrams below show dependencies, not a total ordering of every system.
-  Observer callbacks run when their events are triggered; they are not independent stages of the frame.
+[`src/lib.rs`](../../src/lib.rs) registers the game plugins.
+Each plugin owns its systems and declares the dependencies its consumers need.
+Read arrows below as execution dependencies;
+unrelated systems may run concurrently or in either order.
+A shared resource conflict prevents simultaneous access but does not establish order.
+Observers run when their events are triggered,
+including when queued commands are applied,
+and do not form an independent frame stage.
 
-## Ownership and lifecycle
+## Frame schedules
 
-Components hold actor-specific state: health, movement, attacks, reactions, animation and equipment attachment points.
-  Resources hold shared session state such as the quest journal, dialogue and save slot.
-  The player and NPCs own inventory and equipment as components.
-  Messages connect combat and saving without making attackers responsible for their targets' behavior.
-  Observers handle discrete requests and scene/world construction.
-The gameplay catalogs supply item and enemy tuning.
-  The registered enemy archetypes supply visuals and colliders.
-  Shared enemy systems operate on capabilities.
-
-`Startup` creates persistent camera, UI and audio resources.
-  `OnEnter(Boot)` requests the gameplay catalogs.
-  The boot check validates references and prepares the save slot before entering `Title`.
-  Inventory and equipment menus construct their persistent views once the item catalog is available.
-  The title is constructed on `OnEnter(Title)`.
-  Title input runs in `PreUpdate` after Bevy input.
-  Loading starts on `OnEnter(Loading)`: `save::reset_session` precedes `loading::load`, so the new session begins from the selected checkpoint rather than stale world state.
-  The loading check runs in `Update`, waits for assets and instantiated scenes, and triggers world construction via `SpawnWorld` observers.
-  World, dungeon, encounters and other features own their respective spawn observers.
-  Scene readiness also binds animation and equipment sockets.
-  On exit from loading, grounding systems place spawned objects against the world.
-  On the Loading-to-Playing transition, saved actors and the gate are restored and quest effects are applied.
-  These transition systems are not a single ordered chain unless their registrations say so.
-
-## Frame and fixed-step work
-
-| Schedule | Main responsibilities | Reason |
+| Schedule | Game work | Why it runs here |
 | --- | --- | --- |
-| `PreUpdate` | Bevy input, pause, player movement input and camera look; title and settings navigation | Read current input before simulation. Pause runs after input; player input and camera look run after pause. Settings navigation follows title input and pause. |
-| `FixedUpdate` | Player movement, enemy planning and movement, Nemi movement, gate movement, health protection/recovery and corpse expiry | Fixed-rate movement and timers are independent of render rate. Gate movement precedes player movement; enemy planning then movement follows player movement. The caravan parks before villagers choose their homeward destinations. Shared ground movement runs before the homeward gait update and Nemi’s flee movement. Dialogue gates enemy and combat timer systems. |
-| `Update` | Interaction, attacks, damage, reactions, progression, saving, UI and presentation | Frame-driven input and gameplay consequences are processed here. Explicit dependencies below determine which results are visible to consumers. |
-| `PostUpdate` | Camera follow and combat feedback facing | Camera follow precedes transform propagation; feedback faces the camera after follow and before propagation, so rendered transforms use the updated view. |
-| `Last` | Player menu close, then inventory prompt dismissal | Closing and dismissing happen after the frame's other UI work; prompt dismissal is explicitly after menu close. |
+| [`Startup`](#startup-and-world-construction) | Camera, UI, combat audio and feedback, and projectile setup. | Create persistent resources before state-specific work begins. |
+| [`PreUpdate`](#input-before-simulation) | Title and save-picker input, pause and settings navigation, player movement input, camera look, casting, ranged aim and firing cycle. | Read Bevy's current input before fixed simulation and frame combat. |
+| [`FixedUpdate`](#fixed-step-movement-and-timers) | Gates, player motion, enemy and guard AI and movement, caravan arrival, homeward and fleeing NPC movement, combat timers. | Run movement, AI and gameplay timers on the fixed clock. |
+| [`Update`](#interactions-combat-and-progression) | Boot and loading checks, interaction, combat, progression, saving and renewal, modal and in-game UI, animation and feedback, scene presentation. | Process frame-based actions and let their explicit consumers see the results in the same frame. |
+| [`PostUpdate`](#postupdate-and-last) | Camera follow, combat feedback facing, worm mouth fade. | Use the updated camera before transform propagation and the current death animation before asset events. |
+| [`Last`](#postupdate-and-last) | `menu_ui::close`, inventory prompt and warning dismissal, `dialogue::finish_close`, `powers::maintain`, `ranged::maintain`. | Keep closing input captured through the frame and let action maintenance see dialogue opened in `Update`. |
 
-`Playing` gates gameplay systems.
-  Entering pause, looting or storage freezes the player; exiting those states resumes it.
-  Leaving Playing cancels attacks and clears combat effects.
-  The player menu is separate from those modal states, allowing the world to continue while the journal is open.
-  State changes requested through `NextState` take effect during Bevy's state transition processing, not immediately at the point of the request.
+## System sets
 
-## Combat and progression
+This index lists the producers in each set and the consumers that order against it.
+The linked files register the sets' members;
+the sections below identify the files that register their incoming and outgoing edges.
+
+| Set | Schedule and producers | Ordered consumers |
+| --- | --- | --- |
+| `TitleInput` | `PreUpdate`: `title::navigate` in [`src/ui/title.rs`](../../src/ui/title.rs). | `settings::navigate`; the save picker's `keyboard` feeds title navigation from before the set. |
+| `CaravanArrivalSystems` | `FixedUpdate`: `lift_gate` → `caravan::stage_caravan` → `caravan::move_caravan` → `caravan::settle_villagers` in [`src/crossing.rs`](../../src/crossing.rs). | `plan_guard_actions` follows the set; `walk_home` follows its final member. |
+| `InteractionSystems` | `Update`: `dialogue::handle_input` → `find_target` → `interact` in [`src/interaction.rs`](../../src/interaction.rs). | Player facing and blocking, individual Detect producers, experience, quest effects, save processing, cursor, dialogue UI, game HUD and prompts, ranged HUD, and settings hover styling. |
+| `AttributeUpdates` | `Update`: `apply_spends` → `sync_capabilities` → `sync_focus` in [`src/attributes.rs`](../../src/attributes.rs). | `CombatSystems::Detect`, character UI, inventory UI. |
+| `CombatSystems::Detect` | `Update`: `weapon::attack`, `guard::strike`, player `advance_shots`, and enemy `advance_spit` → `plan_shots` in [`src/weapon.rs`](../../src/weapon.rs), [`src/guard.rs`](../../src/guard.rs), [`src/ranged.rs`](../../src/ranged.rs), and [`src/enemy/ranged.rs`](../../src/enemy/ranged.rs). | `player::sync_defense`, `equipment::sync_worn`, and `CombatSystems::Resolve`; [`src/combat.rs`](../../src/combat.rs) chains the combat sets. |
+| `CombatSystems::Resolve` | `Update`: `resolve_hits` → `delay_recovery_on_hit` → `mark_deaths` → `release_dead_colliders` → `update_hit_reactions` → `fade_looted_corpses` in [`src/combat.rs`](../../src/combat.rs). | Reactions, animations, audio and visual feedback, defeated-shot cleanup, corpse loot, quest credit, experience, save processing, and ranged HUD. |
+| `ExperienceUpdates` | `Update`: `age_notice` → `award_experience` in [`src/experience.rs`](../../src/experience.rs). | Save processing, experience notice, and Character, Quest and Map tabs. |
+| `SleepFadeSet` | `Update`: `advance_fade` in [`src/ui/sleep.rs`](../../src/ui/sleep.rs). | `BedSaveSet` and `SleepEffectsSet` read its requests. |
+| `BedSaveSet` | `Update`: `save_at_bed` in [`src/save.rs`](../../src/save.rs). | `renew_encounters`, HUD, status bars, prompts, and ranged HUD. |
+| `SleepEffectsSet` | `Update`: `sleep_without_saving` in [`src/save.rs`](../../src/save.rs). | `renew_encounters`. |
+
+The game also orders against Bevy's `InputSystems` in `PreUpdate`
+and `AnimationSystems`, `TransformSystems::Propagate` and `AssetEventSystems` in `PostUpdate`.
+The registering files and direction of those edges are below.
+
+## State transitions
+
+[`GameState`](../../src/lib.rs) is set to `Boot` by the desktop entry point.
+`NextState` requests take effect during Bevy's state transition processing,
+not at the point of the request.
+Most simulation is gated on `Playing`;
+the player menu and dialogue are separate from `GameState`.
+The world can continue with the player menu open,
+while open dialogue suppresses the systems that explicitly check for it.
+
+[`PlayerPlugin`](../../src/player.rs) registers `freeze` on entry to the six modal states marked below
+and `resume` on exit.
+`freeze` clears movement input and pauses animation players;
+`resume` resumes their playback.
+Other states can stop gameplay through the `Playing` gate without calling `freeze`.
+The bed-save column describes where `save_at_bed` is scheduled to accept a valid request;
+the normal UI sends that request only from `Sleeping`.
+
+| State | Entry and gated work | Exit and cleanup | Freeze / bed-save |
+| --- | --- | --- | --- |
+| `Boot` | Desktop launch. `ContentPlugin` requests the catalogs on entry; `prepare_catalogs` validates them and prepares the save slot ([`src/content.rs`](../../src/content.rs)). | Requests `Title` on success or `Failed` on error; no exit hook. | No / No |
+| `Title` | Successful boot, pause's Quit to Title, or a rejected checkpoint during loading. `TitlePlugin` builds the screen on entry and enables title, name, profession, and save-picker UI ([`src/ui/title.rs`](../../src/ui/title.rs), [`src/ui/title/profession.rs`](../../src/ui/title/profession.rs), [`src/ui/title/picker.rs`](../../src/ui/title/picker.rs)). | Confirming a new character or loading a selected save requests `Loading`; title entities despawn on exit. | No / No |
+| `Loading` | New game, save picked in `Title` or `Paused`, or Continue from `GameOver`. `LoadingPlugin` waits for assets, scenes and collision readiness ([`src/loading.rs`](../../src/loading.rs)). | Requests `Playing` when ready, `Failed` on load error, or `Title` for a rejected checkpoint. Grounding and successful restoration are described [below](#startup-and-world-construction). | No / No |
+| `Playing` | Successful loading, closing or cancelling a modal, or finishing the sleep fade. Enables gameplay input, simulation, interactions, combat, progression and the player menu. | `cancel_attacks`, `cancel_blocking`, `clear_effects` and player-menu hiding run on exit ([`src/weapon.rs`](../../src/weapon.rs), [`src/blocking.rs`](../../src/blocking.rs), [`src/combat_feedback.rs`](../../src/combat_feedback.rs), [`src/ui/menu_ui.rs`](../../src/ui/menu_ui.rs)). | No / Yes, if a valid request exists and no transition is pending |
+| `GameOver` | `request_game_over` in `SavePlugin` observes a newly dead player; `DeathScreenPlugin` spawns and fades in the death UI ([`src/save.rs`](../../src/save.rs), [`src/ui/death_screen.rs`](../../src/ui/death_screen.rs)). | After the fade, Continue requests `Loading`; the death screen despawns on exit. | No / No |
+| `Paused` | Pause input in `Playing`. `GameUiPlugin` resets selection and enables pause UI; settings and the save picker can open here ([`src/ui/mod.rs`](../../src/ui/mod.rs), [`src/ui/settings.rs`](../../src/ui/settings.rs), [`src/ui/title/picker.rs`](../../src/ui/title/picker.rs)). | Resume requests `Playing`, loading a save requests `Loading`, and Quit to Title requests `Title`. `close_pause_confirm` and `despawn_picker_screen` clean up on exit. | Yes / No |
+| `Looting` | Corpse interaction. `LootUiPlugin` opens the modal for the active `LootTarget` ([`src/interaction.rs`](../../src/interaction.rs), [`src/ui/loot_ui.rs`](../../src/ui/loot_ui.rs)). | Closing or finding an invalid target returns to `Playing`; the modal despawns and `LootTarget` is cleared. | Yes / No |
+| `Storage` | Chest or weapon-rack interaction. `StorageUiPlugin` opens, refreshes and scrolls the panel ([`src/interaction.rs`](../../src/interaction.rs), [`src/ui/storage_ui.rs`](../../src/ui/storage_ui.rs)). | Close or an invalid target returns to `Playing`; the modal despawns and `ActiveChest` and `ActiveRack` are cleared. | Yes / No |
+| `Trading` | Dialogue selects Trade for an available merchant. `TradeUiPlugin` resets, opens and updates the trade panel ([`src/dialogue.rs`](../../src/dialogue.rs), [`src/ui/trade_ui.rs`](../../src/ui/trade_ui.rs)). | Close or an invalid merchant returns to `Playing`; the modal despawns and `ActiveMerchant` is cleared. | Yes / No |
+| `SleepMenu` | Bed interaction. `SleepPlugin` resets selection, opens the modal and handles sleep choices ([`src/interaction.rs`](../../src/interaction.rs), [`src/ui/sleep.rs`](../../src/ui/sleep.rs)). | Cancel requests `Playing`; either sleep action requests `Sleeping`. The modal despawns on exit. | Yes / No |
+| `Sleeping` | Either sleep choice from `SleepMenu`. `SleepPlugin` starts the fade; the fade gates sleep effects and the optional checkpoint ([`src/ui/sleep.rs`](../../src/ui/sleep.rs), [`src/save.rs`](../../src/save.rs)). | Fade completion requests `Playing`; the fade overlay despawns. The `SleepMenu` → `Sleeping` transition resumes on exit from the former and freezes on entry to the latter. | Yes / Yes, for Sleep and Save |
+| `Failed` | Catalog or world-loading failure. `refresh_prompt` displays the error; normal gameplay stays gated out ([`src/content.rs`](../../src/content.rs), [`src/loading.rs`](../../src/loading.rs), [`src/ui/mod.rs`](../../src/ui/mod.rs)). | No in-game exit transition or exit hook; the prompt calls for a restart. | No / No |
+
+## Startup and world construction
+
+`Startup` sets up the camera ([`src/camera.rs`](../../src/camera.rs)),
+HUD, ranged HUD and settings ([`src/ui/mod.rs`](../../src/ui/mod.rs), [`src/ui/ranged_hud.rs`](../../src/ui/ranged_hud.rs), [`src/ui/settings.rs`](../../src/ui/settings.rs)),
+`CombatAudioPlugin` and `CombatFeedbackPlugin` ([`src/combat_audio.rs`](../../src/combat_audio.rs), [`src/combat_feedback.rs`](../../src/combat_feedback.rs)),
+and the player-shot and enemy-spit resources ([`src/ranged.rs`](../../src/ranged.rs), [`src/enemy/ranged.rs`](../../src/enemy/ranged.rs)).
+
+On entering `Loading`, `loading::load` runs after `save::reset_session`,
+so world construction sees the newly selected session ([`src/loading.rs`](../../src/loading.rs), [`src/save.rs`](../../src/save.rs)).
+`loading::check` triggers `SpawnWorld` once assets and catalogs are ready.
+`WorldPlugin`, `DungeonPlugin`, `ContentPlugin`, `GuardPlugin`, `CavePlugin`, `CrossingPlugin`, `InventoryPlugin`, `StoragePlugin` and `PracticeDummyPlugin` register `SpawnWorld` observers for their parts of the world.
+`WorldPlugin` in turn triggers `SpawnBeaconLens` for `QuestPlugin`'s `spawn_lens` observer
+([`src/world.rs`](../../src/world.rs), [`src/quest.rs`](../../src/quest.rs)).
+Scene and collider readiness callbacks bind animation and equipment sockets
+and let loading wait before handing the world to gameplay.
+`WorldPlugin` also runs `configure_sky_meshes` in `Update` as sky meshes arrive ([`src/world.rs`](../../src/world.rs)).
+
+On exit from `Loading`, `ground_spawned_models`, `ground_surface_hatch`, `ground_encounters`, `ground_pickups` and `ground_dummy` place entities against the loaded world
+([`src/world.rs`](../../src/world.rs), [`src/dungeon.rs`](../../src/dungeon.rs), [`src/enemy.rs`](../../src/enemy.rs), [`src/inventory.rs`](../../src/inventory.rs), [`src/practice_dummy.rs`](../../src/practice_dummy.rs)).
+The `Loading` → `Playing` transition runs `save::restore_actors`, `dungeon::restore_gate`, and `quest::sync_dead_npcs` → `quest::effects`
+([`src/save.rs`](../../src/save.rs), [`src/dungeon.rs`](../../src/dungeon.rs), [`src/quest.rs`](../../src/quest.rs)).
+Only the quest pair is chained on that transition.
+`EnemyPlugin` grounds encounters added later with `ground_new_encounters` in `Playing` `Update` ([`src/enemy.rs`](../../src/enemy.rs)).
+
+## Input before simulation
+
+- `InputSystems` makes current input available to `ui::pause` and `ui::pause_menu_input`;
+  the latter also follows `pause` ([`src/ui/mod.rs`](../../src/ui/mod.rs)).
+  `player::input` and `camera::look` follow `pause` in `Playing` ([`src/player.rs`](../../src/player.rs), [`src/camera.rs`](../../src/camera.rs)).
+- The save picker's `keyboard` runs after `InputSystems` and before `TitleInput` in `Title` or `Paused` ([`src/ui/title/picker.rs`](../../src/ui/title/picker.rs)).
+  `TitlePlugin` puts `title::navigate` after `InputSystems` inside `TitleInput` ([`src/ui/title.rs`](../../src/ui/title.rs)).
+  `SettingsPlugin` puts its `navigate` after `InputSystems`, `TitleInput` and `ui::pause` ([`src/ui/settings.rs`](../../src/ui/settings.rs)).
+- `PowersPlugin` runs `cast` after `pause`;
+  the `finish_cast` observer applies the completed cast's effect.
+  Power projectiles enter the shared player-shot path below ([`src/powers.rs`](../../src/powers.rs)).
+  The player `RangedPlugin` chains `aim` → `cycle` after `pause`.
+  Its `discharge_chamber` and `finish_reload` observers update equipment and inventory when triggered by the cycle,
+  so those writes happen before frame combat reads the actor state ([`src/ranged.rs`](../../src/ranged.rs)).
+  Both input paths require `Playing` and no open dialogue;
+  there is no explicit order between `cast` and the ranged chain.
+
+## Fixed-step movement and timers
+
+- `dungeon::raise_gate` runs before `player::movement`,
+  so the player moves against the updated relay gate ([`src/dungeon.rs`](../../src/dungeon.rs), [`src/player.rs`](../../src/player.rs)).
+  `enemy::plan_actions` → `enemy::move_ground_enemies` follows player movement ([`src/enemy.rs`](../../src/enemy.rs)).
+  `guard::plan_guard_actions` also follows player movement and `CaravanArrivalSystems`
+  and runs before shared ground movement;
+  `guard::sync_gait` follows shared ground movement ([`src/guard.rs`](../../src/guard.rs)).
+- `CrossingPlugin` chains gate lift, staging, caravan movement and villager settlement in `CaravanArrivalSystems`,
+  so the caravan parks before villagers start heading home ([`src/crossing.rs`](../../src/crossing.rs)).
+  `walk_home` follows `caravan::settle_villagers` and precedes `enemy::move_ground_enemies`.
+  `animate_homeward` follows shared ground movement and precedes `nemi::move_fleeing_actors` ([`src/crossing/village.rs`](../../src/crossing/village.rs)),
+  which also follows `player::movement` ([`src/nemi.rs`](../../src/nemi.rs)).
+- `CombatPlugin` schedules `tick_protection`, the chain `recover_health` → `recover_uumma` → `tick_recovery_wait`, and `expire_corpses` on the fixed clock ([`src/combat.rs`](../../src/combat.rs)).
+  All the fixed-step work above is gated on `Playing`.
+  Open dialogue inhibits the enemy planning/movement chain, guard planning, homeward movement and gait, and combat timers.
+
+## Interactions, combat and progression
 
 ```text
-dialogue input -> interaction target -> interaction -> player facing -> attack detection
-attribute spending -> capability sync -------------------> detection
-                                                     Detect -> Resolve
-                                defense sync -----------------> Resolve
-Resolve -> reactions / animation / audio / feedback
-Resolve + interaction + Nemi reaction -> experience -> save -> HUD
-Resolve -> guard reaction -> save
+nemi::sync_speaker → InteractionSystems → player::face_camera / player_blocking → Detect
+InteractionSystems → {weapon::attack, guard::strike, advance_shots, [advance_spit → plan_shots]} in Detect
+AttributeUpdates → Detect
+Detect → Resolve
+Detect → player::sync_defense → Resolve
+
+Resolve → reactions, animation, audio, feedback, defeated-shot cleanup
+Resolve → react_to_npc_deaths / record_cavern_defeats ──┐
+Resolve → nemi::react_to_player_hit ────────────────────┼→ ExperienceUpdates → save processing
+InteractionSystems ────────────────────────────────────┘
+Resolve → guard reactions / roll_corpse_loot → BedSaveSet
 ```
 
-`InteractionSystems` processes dialogue input, then selects a nearby target and handles world interaction.
-  A press that opens a conversation cannot also choose a topic, since the dialogue input system has already run.
-  Player facing and weapon attack follow interaction, and facing precedes `CombatSystems::Detect`.
-  Attribute spending and capability synchronization are chained before detection, so attacks use current attributes.
-  Player and guard weapon attacks use shared per-hand timing and emit `Hit`.
-  The guard AI chooses movement and an attack hand in FixedUpdate.
-  Guard strikes resolve in the frame attack detection stage.
-  Enemy spit contacts also emit `Hit`.
-  The Detect and Resolve sets are chained.
-  Spit advances existing projectiles before spawning newly released shots,
-  and defeat cleanup runs after Resolve.
-  Defense synchronization precedes Resolve.
+`NemiPlugin` synchronizes speaker availability before `InteractionSystems` ([`src/nemi.rs`](../../src/nemi.rs)).
+`InteractionPlugin` chains dialogue input, target selection and interaction ([`src/interaction.rs`](../../src/interaction.rs)),
+so the press that opens a conversation cannot also choose a topic.
+Interaction dispatches requests for speakers, pickups, quest and dungeon targets, chests, corpses and beds.
+`quest::effects` follows the interaction set when `QuestJournal` changes,
+and `camera::cursor` follows it to observe the resulting UI state
+([`src/quest.rs`](../../src/quest.rs), [`src/camera.rs`](../../src/camera.rs)).
+There is no general ordering from every journal writer to `effects` in `Update`;
+some writes may be observed on the next frame.
 
-Resolve chains hit resolution, recovery delay, death marking, dead collider removal, hit reactions and corpse fading.
-  Damage validation produces `ConfirmedHit`, and death handling produces `ActorDefeated`; downstream systems use those results instead of predicting whether an attack succeeded.
-  Nemi's reaction and animation are chained after Resolve.
-  Guard provocation, enemies, dummy, player animation, combat audio and visual feedback also react after Resolve.
-  This allows the same frame's confirmed damage and deaths to drive feedback.
-  Fixed-step protection, recovery and corpse expiry are separate from this frame sequence.
+`PlayerPlugin`'s `face_camera` and `BlockingPlugin`'s `player_blocking` both run after interaction and before Detect,
+so detection sees current facing and shield stance.
+`player::sync_defense` runs between Detect and Resolve when `Items` is available,
+so resolution sees the resulting defense state ([`src/player.rs`](../../src/player.rs), [`src/blocking.rs`](../../src/blocking.rs)).
+`AttributesPlugin` puts `AttributeUpdates` before Detect so combat reads the synchronized capabilities
+([`src/attributes.rs`](../../src/attributes.rs)).
 
-Experience ages its notice and awards rewards after Resolve, interaction and Nemi's reaction.
-  Save processing chains notice aging, defeated-player recovery and bed saving after those same sources and experience.
-  Thus a checkpoint sees the relevant progression and combat consequences before capture.
-  HUD and prompts follow interaction and bed saving; experience and quest displays follow experience updates.
-  Character UI follows both attribute and experience updates.
-  These are partial dependencies: a line in the diagram does not imply an ordering between unrelated branches.
+Detect's melee producers, `WeaponPlugin`'s `attack` and `GuardPlugin`'s `strike`, run after interaction,
+as do the player `advance_shots` and enemy `advance_spit` → `plan_shots` producers listed in the [set index](#system-sets).
+The player and enemy projectile paths skip flight while dialogue is open.
+Enemy spit advances existing shots before planning or releasing new ones.
+Contacts and strikes feed `Hit` to the chained Resolve set,
+which produces `ConfirmedHit` and `ActorDefeated` for downstream consumers ([`src/combat.rs`](../../src/combat.rs)).
 
-## World interactions, quests and equipment
+After Resolve, animation, reactions and presentation can use confirmed outcomes from the same frame:
 
-Interaction selects eligible nearby capabilities and dispatches work for speakers, pickups, quest targets, chests, corpses, beds and dungeon targets.
-  The [dialogue system](dialogue.md) executes quest topics during the interaction chain and finalizes dismissal in `Last` to capture the closing input.
-  Storage and loot open on entering their modal states; storage clears its active target on exit.
-  Inventory and equipment requests are handled by observers, which validate and mutate their owning resources.
-  Inventory UI synchronizes rows, navigation, quantity editing and selection in a chain after attribute updates; equipment's `sync_worn` follows combat detection so draw/holster changes are reflected in attachments.
+- `player::animate` ([`src/player.rs`](../../src/player.rs)),
+  `pose_melee_enemies` → `enemy::animate` and the independently scheduled `light_hits` ([`src/enemy.rs`](../../src/enemy.rs)),
+  and `practice_dummy::react` ([`src/practice_dummy.rs`](../../src/practice_dummy.rs)).
+- `nemi::react_to_player_hit` updates flee behavior, dialogue and quest state ([`src/nemi.rs`](../../src/nemi.rs)).
+  `guard::react_to_player_hit`, `resolve_armed_loot` and `enemy::roll_corpse_loot` run after Resolve and before `BedSaveSet`
+  ([`src/guard.rs`](../../src/guard.rs), [`src/enemy.rs`](../../src/enemy.rs)).
+- Player `clear_shots` and enemy `clear_defeated_shots` remove defeated shooters' projectiles;
+  enemy `light_charge` also follows Resolve ([`src/ranged.rs`](../../src/ranged.rs), [`src/enemy/ranged.rs`](../../src/enemy/ranged.rs)).
+- `combat_audio::play`, `age_effects` → `show_feedback`, and `play_death_animations` follow Resolve
+  ([`src/combat_audio.rs`](../../src/combat_audio.rs), [`src/combat_feedback.rs`](../../src/combat_feedback.rs)).
+  Player `footsteps` and `caravan::animate` are also frame-driven in `Playing`,
+  with no explicit Resolve edge ([`src/player.rs`](../../src/player.rs), [`src/crossing.rs`](../../src/crossing.rs)).
 
-The asset-authored quest catalog and `QuestJournal` record actions and progression.
-  Interaction and Nemi's confirmed-hit reaction can update the journal; quest effects run after interaction when the journal changes, and once on the Loading-to-Playing transition to reconstruct world effects.
-  Cavern defeat credit reads the authored Hushcaps after combat resolution and records the milestone before experience and checkpoint updates.
-  A change from another producer without an explicit ordering to effects may be observed on a subsequent frame; do not assume all journal writers precede effects in the same Update.
-  The quest UI synchronizes after experience updates when its tab is open.
+`ExperiencePlugin` orders `ExperienceUpdates` after Resolve, interaction and Nemi's confirmed-hit reaction ([`src/experience.rs`](../../src/experience.rs)).
+`quest::react_to_npc_deaths` and `cave::record_cavern_defeats` run between Resolve and `ExperienceUpdates`
+so their journal credit is available for the reward pass ([`src/quest.rs`](../../src/quest.rs), [`src/cave.rs`](../../src/cave.rs)).
+`award_experience` also records location discoveries for the Map tab.
+See [Combat](combat.md), [Shields](shields.md), [Ranged weapons](ranged-weapons.md), [Powers](powers.md),
+[Experience](experience.md) and [Locations](locations.md) for mechanics.
 
-Bed saves capture session state only after preceding interaction, combat and progression work.
-  Death recovery returns through loading, rebuilding the world and restoring the checkpoint; save, world, dungeon and quest plugins each own part of that reconstruction.
-  This division keeps transient entities and visual state reconstructible from durable progress rather than serializing the entire ECS world.
+## Saving, sleep and renewal
 
-## Extending the schedule
+In `Playing`, [`src/save.rs`](../../src/save.rs) chains
+`clear_sleep_mask` → `record_disposable_deaths` → `age_notice` → `request_game_over`
+after interaction, Resolve, `ExperienceUpdates`, Nemi's reaction and guard provocation.
+`save_at_bed` follows those same producers as well as `request_game_over` and `SleepFadeSet`.
+This lets capture see the relevant quest, combat and progression results,
+and prevents a bed save while a state transition is pending.
 
-Put a new system in the schedule matching its clock and state, and express only the dependencies it actually needs.
-  In particular, emit `Hit` in Detect, consume confirmed outcomes after Resolve, and order persistence or UI after the producers whose same-frame results they require.
-  A shared resource conflict alone prevents simultaneous access but does not promise execution order.
-  Preserve existing chains and transition timing during refactors; check each producer and consumer when adding a new cross-feature dependency.
-  Desktop smoke drivers add their own scenario systems and are test instrumentation, not the normal gameplay pipeline.
+1. `interact` requests `SleepMenu` on bed use ([`src/interaction.rs`](../../src/interaction.rs)).
+   `SleepPlugin` opens the modal on entry and chains `navigate` → `select_hovered_button` → `style_buttons` in `Update`.
+   Cancel returns to `Playing`; **Sleep** and **Sleep and Save** both request `Sleeping` ([`src/ui/sleep.rs`](../../src/ui/sleep.rs)).
+2. `begin_fade` runs on entry to `Sleeping`.
+   While the screen is dark, `advance_fade` in `SleepFadeSet` sends the selected request ([`src/ui/sleep.rs`](../../src/ui/sleep.rs)).
+3. **Sleep and Save** sends `SaveAtBed`.
+   `save_at_bed` in `BedSaveSet` commits the snapshot and applies sleep effects after a successful write.
+   **Sleep** sends `SleepWithoutSaving`;
+   `sleep_without_saving` in `SleepEffectsSet` applies the effects without saving.
+   `content::renew_encounters` consumes `RenewArea` after both sets in `Playing` or `Sleeping`
+   ([`src/save.rs`](../../src/save.rs), [`src/content/placements.rs`](../../src/content/placements.rs)).
+4. `advance_fade` requests `Playing` when the fade finishes.
+   Exiting `Sleeping` removes the overlay and resumes animation playback
+   ([`src/ui/sleep.rs`](../../src/ui/sleep.rs), [`src/player.rs`](../../src/player.rs)).
+
+Death recovery goes through `Loading` to reconstruct the world from the checkpoint
+or start fresh when there is none.
+See [Saves](saves.md) for the persistence contract
+and [Respawning](respawning.md) and [Shops](shops.md) for sleep's effects.
+
+## UI and equipment dependencies
+
+- `PlayerMenuPlugin` chains `setup` → `visibility` → `scroll` → `map_ui::refresh` in `Update`.
+  Setup runs once `Items` is available;
+  `map_ui::refresh.after(ExperienceUpdates)` runs only while the Map tab is open,
+  so it reads current discoveries ([`src/ui/menu_ui.rs`](../../src/ui/menu_ui.rs)).
+  With the Quest tab open, `QuestUiPlugin` chains `reset_on_open` → `cycle_subtab` → `sync` → `refresh_quest_counts` after `ExperienceUpdates`
+  ([`src/ui/quest_ui.rs`](../../src/ui/quest_ui.rs)).
+  `refresh_character` follows both `AttributeUpdates` and `ExperienceUpdates`
+  ([`src/attributes.rs`](../../src/attributes.rs)).
+- `InventoryUiPlugin` chains `sync_inventory_rows` → `navigate_items` → `edit_quantity` →
+  `reconcile_selection` → (`refresh_controls`, `refresh_labels`) after `AttributeUpdates` when `Items` is available.
+  The selection and refresh group runs when the inventory panel changes ([`src/ui/inventory_ui.rs`](../../src/ui/inventory_ui.rs)).
+  Inventory and equipment observers handle requests;
+  `EquipmentPlugin`'s `sync_worn` runs after Detect when `GameAssets` exists,
+  so attachments reflect draw and holster changes ([`src/inventory.rs`](../../src/inventory.rs), [`src/equipment.rs`](../../src/equipment.rs)).
+- `GameUiPlugin` orders its `Update` group after `InteractionSystems`:
+  `refresh_hud`, `refresh_status_bars` and `refresh_prompt` also follow `BedSaveSet`;
+  `refresh_experience_notice` also follows `ExperienceUpdates`.
+  The group includes `refresh_compass`, `refresh_pause`, `refresh_pause_confirm` and the chain
+  `select_hovered_pause_button` → `style_pause_buttons` → `select_hovered_confirm_button` → `style_confirm_buttons`
+  ([`src/ui/mod.rs`](../../src/ui/mod.rs)).
+  `RangedHudPlugin` puts `ranged_hud::refresh` after interaction, Resolve and `BedSaveSet` ([`src/ui/ranged_hud.rs`](../../src/ui/ranged_hud.rs)).
+- `DialogueUiPlugin` puts `dialogue_ui::render` after interaction and Nemi's reaction
+  so it can display the current conversation or its interruption.
+  The dialogue UI also schedules `scroll` in `Update` without an explicit render edge ([`src/ui/dialogue_ui.rs`](../../src/ui/dialogue_ui.rs)).
+  Settings chains `select_hovered_target` → `style_selected_target` after interaction;
+  its panel, labels, colors, FPS and volume updates have no explicit ordering edge
+  ([`src/ui/settings.rs`](../../src/ui/settings.rs)).
+- `TradeUiPlugin` chains `reset_state` → `open` on entering `Trading`.
+  While trading, it chains `reconcile_selection` → `navigate` → `ApplyDeferred` → `select_hovered` →
+  `reconcile_selection` → `refresh_views` → `refresh_styles` → `scroll`.
+  The deferred flush makes navigation's queued changes available before the remaining UI work;
+  `TradingPlugin` applies buy and sell requests through `apply_buy` and `apply_sell` observers
+  ([`src/ui/trade_ui.rs`](../../src/ui/trade_ui.rs), [`src/trading.rs`](../../src/trading.rs)).
+  `StorageUiPlugin` refreshes and scrolls in `Storage`;
+  `StoragePlugin` also runs `sync_rack_display` in `Update` without a modal-state gate
+  ([`src/ui/storage_ui.rs`](../../src/ui/storage_ui.rs), [`src/storage.rs`](../../src/storage.rs)).
+- Title button styling and name-prompt refresh run in `Title`.
+  `ProfessionPlugin` chains `process` → `render` in `Title`,
+  and `SavePickerPlugin` chains `process` → `render` → `scroll` in `Title` or `Paused`,
+  so input requests are processed before the corresponding views update
+  ([`src/ui/title.rs`](../../src/ui/title.rs), [`src/ui/title/profession.rs`](../../src/ui/title/profession.rs), [`src/ui/title/picker.rs`](../../src/ui/title/picker.rs)).
+
+## PostUpdate and Last
+
+In `Playing`, `FollowCameraPlugin` puts `camera::follow` before `TransformSystems::Propagate`.
+`CombatFeedbackPlugin` puts `combat_feedback::face_camera` after follow and before propagation,
+so feedback uses the current view in the rendered frame
+([`src/camera.rs`](../../src/camera.rs), [`src/combat_feedback.rs`](../../src/combat_feedback.rs)).
+`WormPlugin` runs `fade_mouths` after `AnimationSystems` and before `AssetEventSystems` in `Playing`,
+using the current death animation to update mouth materials ([`src/worm.rs`](../../src/worm.rs)).
+
+In `Last`, `menu_ui::close` and `dialogue::finish_close` finalize dismissal
+after other systems have had a chance to respect the open UI
+([`src/ui/menu_ui.rs`](../../src/ui/menu_ui.rs), [`src/interaction.rs`](../../src/interaction.rs)).
+`dismiss_prompt`, `close_strength_warning` and `close_marksmanship_warning` explicitly follow `menu_ui::close`
+([`src/ui/inventory_ui.rs`](../../src/ui/inventory_ui.rs)).
+In `Playing`, `powers::maintain` cancels casting when dialogue is open,
+and `ranged::maintain` clears aim and cancels the firing cycle when dialogue is open
+([`src/powers.rs`](../../src/powers.rs), [`src/ranged.rs`](../../src/ranged.rs)).
+Those two systems and dialogue dismissal have no explicit order relative to one another.
+
+## Registration scope
+
+`DialoguePlugin` registers assets and resources rather than schedule ordering ([`src/dialogue.rs`](../../src/dialogue.rs)).
+Bevy's `DefaultPlugins`, Avian's `PhysicsPlugins`, the material plugins and frame diagnostics supply engine services;
+only the game-owned ordering against those services is covered here.
+The optional `SmokePlugin`, `SmokeInputPlugin`, `InventorySmokePlugin`, `SpearSmokePlugin` and `EquipmentSmokePlugin`
+add synthetic inputs and assertions only to smoke runs ([`src/smoke/`](../../src/smoke/)).
+Their `ScriptText` set and input injection order are test instrumentation ([`src/smoke/input.rs`](../../src/smoke/input.rs)).
+The screenshot and art-preview tools add their own ordering in their tool apps
+([`src/shots.rs`](../../src/shots.rs), [`src/art_preview.rs`](../../src/art_preview.rs));
+they add no edge to the normal game.
+
+## Maintaining this document
+
+Update this document in the same change that adds or removes an ordering edge, system set or state transition.
+Check each affected producer and consumer at its registration site;
+express only the dependencies needed for same-frame results and preserve transition timing during refactors.

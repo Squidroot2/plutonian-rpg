@@ -67,6 +67,7 @@ Documentation for players is put in Markdown files inside of `./docs/guide`
 Instruction for developers is put in Markdown files inside of `./docs/contributing`
 
 Make sure all documentation is kept up to date as changes are made.
+For schedule dependencies and state transitions, see the [system schedules reference](docs/design/system-schedules.md).
 
 Use semantic line breaks (one clause per line) when writing Markdown files
 
