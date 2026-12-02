@@ -106,6 +106,9 @@ Only the quest pair is chained on that transition.
 - `InputSystems` makes current input available to `ui::pause` and `ui::pause_menu_input`;
   the latter also follows `pause` ([`src/ui/mod.rs`](../../src/ui/mod.rs)).
   `player::input` and `camera::look` follow `pause` in `Playing` ([`src/player.rs`](../../src/player.rs), [`src/camera.rs`](../../src/camera.rs)).
+  `powers_ui::navigate` also follows `pause` so the tab switch and close shortcuts take effect before row navigation.
+  Keyboard and pointer selection both request `SelectPower`;
+  the observer updates the player before the menu and HUD refresh ([`src/ui/powers_ui.rs`](../../src/ui/powers_ui.rs), [`src/powers.rs`](../../src/powers.rs)).
 - The save picker's `keyboard` runs after `InputSystems` and before `TitleInput` in `Title` or `Paused` ([`src/ui/title/picker.rs`](../../src/ui/title/picker.rs)).
   `TitlePlugin` puts `title::navigate` after `InputSystems` inside `TitleInput` ([`src/ui/title.rs`](../../src/ui/title.rs)).
   `SettingsPlugin` puts its `navigate` after `InputSystems`, `TitleInput` and `ui::pause` ([`src/ui/settings.rs`](../../src/ui/settings.rs)).
@@ -260,10 +263,12 @@ and [Respawning](respawning.md) and [Shops](shops.md) for sleep's effects.
 
 ## UI and equipment dependencies
 
-- `PlayerMenuPlugin` chains `setup` → `visibility` → `scroll` → `map_ui::refresh` in `Update`.
+- `PlayerMenuPlugin` chains `setup` → `visibility` → `scroll` before refreshing the Powers or Map tab in `Update`.
   Setup runs once `Items` is available;
   `map_ui::refresh.after(ExperienceUpdates)` runs only while the Map tab is open,
   so it reads current discoveries ([`src/ui/menu_ui.rs`](../../src/ui/menu_ui.rs)).
+  `powers_ui::refresh` reads the current Power strength after `AttributeUpdates` when the Powers tab is open
+  ([`src/ui/powers_ui.rs`](../../src/ui/powers_ui.rs)).
   With the Quest tab open, `QuestUiPlugin` chains `reset_on_open` → `cycle_subtab` → `sync` → `refresh_quest_counts` after `ExperienceUpdates`
   ([`src/ui/quest_ui.rs`](../../src/ui/quest_ui.rs)).
   `refresh_character` follows both `AttributeUpdates` and `ExperienceUpdates`
@@ -275,7 +280,7 @@ and [Respawning](respawning.md) and [Shops](shops.md) for sleep's effects.
   `EquipmentPlugin`'s `sync_worn` runs after Detect when `GameAssets` exists,
   so attachments reflect draw and holster changes ([`src/inventory.rs`](../../src/inventory.rs), [`src/equipment.rs`](../../src/equipment.rs)).
 - `GameUiPlugin` orders its `Update` group after `InteractionSystems`:
-  `refresh_hud`, `refresh_status_bars` and `refresh_prompt` also follow `BedSaveSet`;
+  `refresh_hud`, `refresh_status_bars`, `refresh_active_power_name` and `refresh_prompt` also follow `BedSaveSet`;
   `refresh_experience_notice` also follows `ExperienceUpdates`.
   The group includes `refresh_compass`, `refresh_pause`, `refresh_pause_confirm` and the chain
   `select_hovered_pause_button` → `style_pause_buttons` → `select_hovered_confirm_button` → `style_confirm_buttons`

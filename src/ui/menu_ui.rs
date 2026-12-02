@@ -1,14 +1,15 @@
 use crate::{
     GameState,
+    attributes::AttributeUpdates,
     content::Items,
     controls::{Control, Keybinds},
     experience::ExperienceUpdates,
-    ui::{inventory_ui, map_ui, quest_ui, text_style},
+    ui::{inventory_ui, map_ui, powers_ui, quest_ui, text_style},
 };
 use bevy::{
     input::mouse::AccumulatedMouseScroll,
     prelude::*,
-    ui::{FocusPolicy, RelativeCursorPosition},
+    ui::{FocusPolicy, RelativeCursorPosition, UiGlobalTransform},
 };
 use strum::VariantArray;
 
@@ -21,6 +22,7 @@ pub(crate) enum MenuTab {
     Inventory,
     Equipment,
     Character,
+    Powers,
     Map,
 }
 
@@ -31,6 +33,7 @@ impl MenuTab {
             Self::Inventory => "Inventory",
             Self::Equipment => "Equipment",
             Self::Character => "Character",
+            Self::Powers => "Powers",
             Self::Map => "Map",
         }
     }
@@ -151,14 +154,25 @@ impl Plugin for PlayerMenuPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<PlayerMenu>()
             .add_systems(
+                PreUpdate,
+                powers_ui::navigate
+                    .after(crate::ui::pause)
+                    .run_if(|menu: Res<PlayerMenu>| menu.accepts(MenuTab::Powers)),
+            )
+            .add_systems(
                 Update,
                 (
                     setup.run_if(resource_exists::<Items>.and_then(run_once)),
                     visibility,
                     scroll,
-                    map_ui::refresh
-                        .after(ExperienceUpdates)
-                        .run_if(|menu: Res<PlayerMenu>| menu.is_on(MenuTab::Map)),
+                    (
+                        powers_ui::refresh
+                            .after(AttributeUpdates)
+                            .run_if(|menu: Res<PlayerMenu>| menu.is_on(MenuTab::Powers)),
+                        map_ui::refresh
+                            .after(ExperienceUpdates)
+                            .run_if(|menu: Res<PlayerMenu>| menu.is_on(MenuTab::Map)),
+                    ),
                 )
                     .chain(),
             )
@@ -327,6 +341,7 @@ fn setup(items: Res<Items>, mut commands: Commands) {
                                 MenuTab::Inventory => inventory_ui::spawn(page),
                                 MenuTab::Equipment => inventory_ui::spawn_equipment(&items, page),
                                 MenuTab::Character => crate::attributes::spawn_character(page),
+                                MenuTab::Powers => powers_ui::spawn(page),
                                 MenuTab::Map => map_ui::spawn(page),
                             });
                         }
@@ -417,6 +432,28 @@ pub(crate) fn scroll_hovered(
 ) {
     if cursor.cursor_over() {
         position.0.y = (position.0.y - delta * 32.0).max(0.0);
+    }
+}
+
+/// Bring a keyboard-selected row into its scroll pane's visible bounds.
+pub(crate) fn scroll_row_into_view(
+    list: &ComputedNode,
+    list_transform: &UiGlobalTransform,
+    position: &mut ScrollPosition,
+    row: &ComputedNode,
+    row_transform: &UiGlobalTransform,
+) {
+    let offset = row_transform.translation.y - list_transform.translation.y;
+    let top_overflow = offset - row.size().y * 0.5 + list.size().y * 0.5;
+    let bottom_overflow = offset + row.size().y * 0.5 - list.size().y * 0.5;
+    let adjustment = if top_overflow < 0.0 {
+        top_overflow
+    } else {
+        bottom_overflow.max(0.0)
+    };
+    if adjustment != 0.0 {
+        position.0.y =
+            ((list.scroll_position.y + adjustment) * list.inverse_scale_factor()).max(0.0);
     }
 }
 

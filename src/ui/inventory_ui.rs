@@ -890,18 +890,7 @@ fn navigate_items(
     notice.0.clear();
 
     if let Ok((row, row_transform)) = rows.get(entity) {
-        let offset = row_transform.translation.y - list_transform.translation.y;
-        let top_overflow = offset - row.size().y * 0.5 + list.size().y * 0.5;
-        let bottom_overflow = offset + row.size().y * 0.5 - list.size().y * 0.5;
-        let adjustment = if top_overflow < 0.0 {
-            top_overflow
-        } else {
-            bottom_overflow.max(0.0)
-        };
-        if adjustment != 0.0 {
-            scroll.0.y =
-                ((list.scroll_position.y + adjustment) * list.inverse_scale_factor()).max(0.0);
-        }
+        super::menu_ui::scroll_row_into_view(list, list_transform, &mut scroll, row, row_transform);
     }
 }
 

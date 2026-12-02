@@ -20,7 +20,7 @@ Choose **Start Game** on the title screen to begin a fresh run in Nivalis, or **
 
 | Control | Action |
 | --- | --- |
-| W / S | Move forward / backward in play. Move selection up / down in Inventory. |
+| W / S | Move forward / backward in play. Move selection up / down in Inventory and Powers. |
 | A / D | Strafe left / right |
 | Mouse | Orbit camera and turn to face its horizontal look direction |
 | Scroll | Adjust camera distance |
@@ -36,7 +36,7 @@ Choose **Start Game** on the title screen to begin a fresh run in Nivalis, or **
 | W / S | Move between dialogue topics (Menu Up / Menu Down) |
 | I | Open or switch to Inventory / close the player menu from Inventory |
 | L | Open or switch to Quest / close the player menu from Quest |
-| Q | Open the drop quantity prompt for the selected item in Inventory |
+| Q | Cast the active Power in play, or open the drop quantity prompt in Inventory |
 | Tab | Open the last player-menu tab / close the menu |
 | Ctrl+Tab / Ctrl+Shift+Tab | Cycle forward / backward through the open player menu's tabs |
 | Escape | Cancel the drop prompt, close the current menu or panel, dismiss dialogue, or pause / resume |

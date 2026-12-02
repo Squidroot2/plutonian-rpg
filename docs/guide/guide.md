@@ -33,7 +33,7 @@ and for instructions on rebinding them.
 
 Press Tab during play to open the player menu.
 It opens on Quest the first time and remembers the last selected tab for the current run.
-Choose **Quest**, **Inventory**, **Equipment**, **Character**, or **Map**.
+Choose **Quest**, **Inventory**, **Equipment**, **Character**, **Powers**, or **Map**.
 Use Ctrl+Tab and Ctrl+Shift+Tab to move through the tabs from the keyboard.
 Tab, Escape, or **Close** returns control to the player.
 The world continues to run while the menu is open.
@@ -208,6 +208,22 @@ each hand's attack fires its own weapon from the hip,
 so a pistol pairs with a second pistol or a melee weapon.
 A loaded pistol stays loaded like the musket,
 so you can fire one, stow it, and draw a second loaded pistol.
+
+## Powers
+
+Powers spend **Uumma** when the cast completes.
+Uumma recovers over time, but taking a hit briefly pauses recovery.
+Higher **Focus** increases your maximum Uumma, how quickly it recovers, and the strength of your Powers.
+Read manuals to learn new Powers; reading a manual uses it up.
+
+Open the **Powers** tab to see the Powers you know, their Uumma cost, current strength, and minimum Focus.
+Click a row or use Menu Up and Menu Down to make that Power active.
+You can select a Power before you meet its minimum Focus, but you cannot cast it yet.
+Only one Power is active at a time, and your bed save remembers the choice.
+The HUD shows your Uumma and the name of your active Power.
+
+Close the menu and press **Cast** (Q by default) to use your active Power.
+You can cast with your weapons drawn, and dodging cancels a cast without spending Uumma.
 
 ## Shields and blocking
 

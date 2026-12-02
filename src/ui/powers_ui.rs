@@ -1,0 +1,362 @@
+use super::{
+    menu_ui::{
+        BUTTON, MenuTab, PlayerMenu, SELECTED, button, menu_direction, scroll_pane,
+        scroll_row_into_view,
+    },
+    text_style,
+};
+use crate::{
+    attributes::PowerStrengthMultiplier,
+    combat::Dead,
+    content::{ContentId, PowerDefinition, PowerTargeting, Powers},
+    controls::Keybinds,
+    player::Player,
+    powers::{KnownPowers, SelectPower},
+};
+use bevy::{prelude::*, ui::UiGlobalTransform};
+use std::ops::Bound::{Excluded, Unbounded};
+
+#[derive(Component)]
+pub(super) struct PowerList;
+
+#[derive(Component)]
+pub(super) struct PowerRow(ContentId);
+
+pub(super) fn spawn(page: &mut ChildSpawnerCommands) {
+    page.spawn((PowerList, scroll_pane(MenuTab::Powers, percent(100))));
+}
+
+pub(super) fn refresh(
+    powers: Option<Res<Powers>>,
+    player: Query<(Ref<KnownPowers>, Ref<PowerStrengthMultiplier>), With<Player>>,
+    list: Single<(Entity, Option<&Children>), With<PowerList>>,
+    mut rows: Query<(&PowerRow, &Children, &mut BackgroundColor)>,
+    mut labels: Query<&mut Text>,
+    mut commands: Commands,
+) {
+    let (Some(powers), Ok((known, multiplier))) = (powers, player.single()) else {
+        return;
+    };
+    let (list, children) = *list;
+    if children.is_some() && !(known.is_changed() || multiplier.is_changed() || powers.is_changed())
+    {
+        return;
+    }
+
+    let definitions = known.known.iter().filter_map(|&id| powers.get(id).ok());
+    if let Some(children) = children
+        && !powers.is_changed()
+        && children
+            .iter()
+            .filter_map(|child| rows.get(child).ok().map(|(row, _, _)| row.0))
+            .eq(definitions.clone().map(|power| power.id))
+    {
+        for (row, children, mut background) in &mut rows {
+            if let (Ok(power), Ok(mut label)) = (powers.get(row.0), labels.get_mut(children[0])) {
+                let active = known.active() == Some(row.0);
+                background.set_if_neq(row_background(active));
+                label.set_if_neq(row_text(power, *multiplier, active));
+            }
+        }
+        return;
+    }
+
+    for &child in children.into_iter().flatten() {
+        commands.entity(child).despawn();
+    }
+    commands.entity(list).with_children(|list| {
+        let mut definitions = definitions.peekable();
+        if definitions.peek().is_none() {
+            list.spawn((
+                Text::new("No Powers known. Read manuals to learn Powers."),
+                text_style(17.0),
+                Pickable::IGNORE,
+            ));
+        }
+        for power in definitions {
+            let active = known.active() == Some(power.id);
+            list.spawn((PowerRow(power.id), button()))
+                .insert(row_background(active))
+                .observe(select)
+                .with_child((
+                    row_text(power, *multiplier, active),
+                    text_style(17.0),
+                    Pickable::IGNORE,
+                ));
+        }
+    });
+}
+
+fn row_text(power: &PowerDefinition, multiplier: PowerStrengthMultiplier, active: bool) -> Text {
+    let base = match power.targeting {
+        PowerTargeting::SelfHeal { strength } => strength,
+        PowerTargeting::Projectile { damage, .. } => damage,
+    };
+    let name = &power.name;
+    let status = if active { "  ·  Active" } else { "" };
+    let strength = multiplier.scale(base);
+    Text::new(format!(
+        "{name}{status}\nUumma cost: {}    Strength: {strength}    Minimum Focus: {}",
+        power.cost, power.min_focus,
+    ))
+}
+
+fn row_background(active: bool) -> BackgroundColor {
+    BackgroundColor(if active { SELECTED } else { BUTTON })
+}
+
+fn select(
+    click: On<PointerClick>,
+    rows: Query<&PowerRow>,
+    menu: Res<PlayerMenu>,
+    mut commands: Commands,
+) {
+    if menu.accepts(MenuTab::Powers)
+        && click.button == PointerButton::Primary
+        && let Ok(row) = rows.get(click.entity)
+    {
+        commands.trigger(SelectPower(row.0));
+    }
+}
+
+pub(super) fn navigate(
+    keys: Res<ButtonInput<KeyCode>>,
+    bindings: Res<Keybinds>,
+    known: Single<&KnownPowers, (With<Player>, Without<Dead>)>,
+    mut list: Single<(&ComputedNode, &UiGlobalTransform, &mut ScrollPosition), With<PowerList>>,
+    rows: Query<(&PowerRow, &ComputedNode, &UiGlobalTransform)>,
+    mut commands: Commands,
+) {
+    let direction = menu_direction(&bindings, &keys);
+    if direction == 0 {
+        return;
+    }
+    let next = match known.active() {
+        None => known.known.first(),
+        Some(id) if direction < 0 => known.known.range(..id).next_back(),
+        Some(id) => known.known.range((Excluded(id), Unbounded)).next(),
+    };
+    if let Some(&id) = next {
+        commands.trigger(SelectPower(id));
+        if let Some((_, row, row_transform)) = rows.iter().find(|(row, _, _)| row.0 == id) {
+            let (list, list_transform, scroll) = &mut *list;
+            scroll_row_into_view(list, list_transform, scroll, row, row_transform);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        attributes::{AttributeId, AttributeRanks, AttributesPlugin},
+        combat::{CombatPlugin, Uumma},
+        dialogue::Dialogue,
+        interaction::pointer_click,
+        player::{MovementInput, PlayerWorldExt as _},
+        powers::{CastCycle, PowersPlugin},
+        test_app::{base_app, finish_app},
+        ui::{
+            ActivePowerName, StatusBar, StatusBarKind, menu_ui::PlayerMenuPlugin,
+            refresh_active_power_name, refresh_status_bars, setup,
+        },
+    };
+    use bevy::input::mouse::AccumulatedMouseScroll;
+    use std::time::Duration;
+
+    const HEAL: ContentId = ContentId::new("heal");
+    const BOLT: ContentId = ContentId::new("bolt");
+
+    fn powers_menu_app() -> App {
+        let mut app = base_app(Duration::from_millis(50));
+        let powers: Powers = ron::from_str(
+            r#"[
+                (id: "heal", name: "Heal", targeting: SelfHeal(strength: 30),
+                    cost: 40, cast_s: 0.5, min_focus: 1),
+                (id: "bolt", name: "Bolt", targeting: Projectile(
+                    damage: 40, speed_mps: 60.0, travel_m: 45.0),
+                    cost: 25, cast_s: 0.5, min_focus: 20),
+            ]"#,
+        )
+        .expect("test catalog with a Power above starting Focus");
+        app.insert_resource(powers)
+            .init_resource::<Dialogue>()
+            .init_resource::<MovementInput>()
+            .init_resource::<Keybinds>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<AccumulatedMouseScroll>()
+            .add_plugins((
+                PlayerMenuPlugin,
+                AttributesPlugin,
+                CombatPlugin,
+                PowersPlugin,
+            ))
+            .add_systems(Startup, setup)
+            .add_systems(Update, (refresh_status_bars, refresh_active_power_name));
+        let mut player = Player::default();
+        player.grounded = true;
+        app.world_mut().spawn((player, Transform::default()));
+        app.world_mut()
+            .resource_mut::<PlayerMenu>()
+            .show(MenuTab::Powers);
+        finish_app(&mut app, 3);
+        app
+    }
+
+    fn press(app: &mut App, key: KeyCode) {
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(key);
+        app.update();
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset_all();
+    }
+
+    fn row(app: &mut App, id: ContentId) -> (Entity, String, Color) {
+        let world = app.world_mut();
+        let (entity, _, children, color) = world
+            .query::<(Entity, &PowerRow, &Children, &BackgroundColor)>()
+            .iter(world)
+            .find(|(_, row, _, _)| row.0 == id)
+            .expect("each known Power has a row");
+        let text = world.get::<Text>(children[0]).expect("row has a label");
+        (entity, text.0.clone(), color.0)
+    }
+
+    fn click_row(app: &mut App, id: ContentId) {
+        let entity = row(app, id).0;
+        let world = app.world_mut();
+        let window = world.spawn_empty().id();
+        let camera = world.spawn_empty().id();
+        world.trigger(pointer_click(entity, window, camera));
+        app.update();
+    }
+
+    fn hud_name(app: &mut App) -> &str {
+        let world = app.world_mut();
+        world
+            .query_filtered::<&Text, With<ActivePowerName>>()
+            .single(world)
+            .expect("HUD has an active Power label")
+            .as_str()
+    }
+
+    #[test]
+    fn powers_list_only_known_rows_and_select_a_power_above_current_focus() {
+        let mut app = powers_menu_app();
+        let world = app.world_mut();
+        assert!(world.query::<&PowerRow>().iter(world).next().is_none());
+        assert!(
+            world
+                .query::<&Text>()
+                .iter(world)
+                .any(|text| text.as_str().contains("Read manuals to learn Powers"))
+        );
+        assert_eq!(hud_name(&mut app), "");
+
+        app.world_mut().actor_data_mut::<KnownPowers>().learn(BOLT);
+        app.update();
+        let world = app.world_mut();
+        assert_eq!(world.query::<&PowerRow>().iter(world).count(), 1);
+        assert_eq!(world.actor_data::<KnownPowers>().active(), None);
+        let focus = world
+            .actor_data::<AttributeRanks>()
+            .rank(AttributeId::Focus);
+        let bolt = world.resource::<Powers>().get(BOLT).expect("test Bolt");
+        assert!(focus < bolt.min_focus);
+        let PowerTargeting::Projectile { damage, .. } = bolt.targeting else {
+            panic!("test Bolt is a projectile");
+        };
+        let multiplier = *world.actor_data::<PowerStrengthMultiplier>();
+        let stats = format!(
+            "Uumma cost: {}    Strength: {}    Minimum Focus: {}",
+            bolt.cost,
+            multiplier.scale(damage),
+            bolt.min_focus
+        );
+        let (entity, text, color) = row(&mut app, BOLT);
+        assert_eq!(text, format!("Bolt\n{stats}"));
+        assert_eq!(color, BUTTON);
+
+        press(&mut app, KeyCode::ArrowDown);
+        assert_eq!(app.world().actor_data::<KnownPowers>().active(), Some(BOLT));
+        assert_eq!(
+            row(&mut app, BOLT),
+            (entity, format!("Bolt  ·  Active\n{stats}"), SELECTED)
+        );
+        assert_eq!(hud_name(&mut app), "Bolt");
+
+        app.world_mut().actor_data_mut::<KnownPowers>().learn(HEAL);
+        app.world_mut()
+            .set_player_data(AttributeRanks::default().with_rank(AttributeId::Focus, 30));
+        app.update();
+        let strength = app
+            .world()
+            .actor_data::<PowerStrengthMultiplier>()
+            .scale(damage);
+        assert_ne!(strength, multiplier.scale(damage));
+        assert!(
+            row(&mut app, BOLT)
+                .1
+                .contains(&format!("Strength: {strength}"))
+        );
+        press(&mut app, KeyCode::ArrowDown);
+        assert_eq!(app.world().actor_data::<KnownPowers>().active(), Some(HEAL));
+        assert_eq!(row(&mut app, BOLT).2, BUTTON);
+        assert_eq!(row(&mut app, HEAL).2, SELECTED);
+        assert_eq!(hud_name(&mut app), "Heal");
+        click_row(&mut app, BOLT);
+        assert_eq!(app.world().actor_data::<KnownPowers>().active(), Some(BOLT));
+        assert_eq!(hud_name(&mut app), "Bolt");
+    }
+
+    fn uumma_fill(app: &mut App) -> f32 {
+        let world = app.world_mut();
+        let (bar, visibility) = world
+            .query::<(&StatusBar, &Visibility)>()
+            .iter(world)
+            .find(|(bar, _)| matches!(bar.kind, StatusBarKind::Uumma))
+            .expect("HUD has an Uumma bar");
+        assert_eq!(*visibility, Visibility::Inherited);
+        let Val::Percent(width) = world.get::<Node>(bar.fill).expect("bar has a fill").width else {
+            panic!("bar width must represent percentage of Uumma");
+        };
+        width
+    }
+
+    #[test]
+    fn the_uumma_bar_tracks_a_selected_power_through_cast_completion_and_recovery() {
+        let mut app = powers_menu_app();
+        app.world_mut().actor_data_mut::<KnownPowers>().learn(HEAL);
+        app.update();
+        click_row(&mut app, HEAL);
+        assert_eq!(hud_name(&mut app), "Heal");
+        assert_eq!(uumma_fill(&mut app), 100.0);
+
+        app.world_mut()
+            .resource_mut::<PlayerMenu>()
+            .shortcuts(false, false, false, true);
+        app.update();
+        press(&mut app, KeyCode::KeyQ);
+        assert!(app.world().actor_data::<CastCycle>().is_casting());
+        assert_eq!(uumma_fill(&mut app), 100.0);
+
+        for _ in 0..20 {
+            app.update();
+            if !app.world().actor_data::<CastCycle>().is_casting() {
+                break;
+            }
+            assert_eq!(uumma_fill(&mut app), 100.0);
+        }
+        assert!(!app.world().actor_data::<CastCycle>().is_casting());
+        let width_after_cast = uumma_fill(&mut app);
+        assert!(width_after_cast < 100.0);
+        let pool = app.world().actor_data::<Uumma>();
+        assert!((f64::from(width_after_cast) - 100.0 * pool.fraction()).abs() < 0.001);
+        app.update();
+        assert!(uumma_fill(&mut app) > width_after_cast);
+        assert_eq!(hud_name(&mut app), "Heal");
+    }
+}
