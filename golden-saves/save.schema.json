@@ -30,6 +30,15 @@
       },
       "uniqueItems": true
     },
+    "corpse_loot": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/Pickup"
+        }
+      }
+    },
     "discovered_locations": {
       "type": "array",
       "items": {
@@ -116,6 +125,7 @@
     "dungeons",
     "pickups",
     "encounters",
+    "corpse_loot",
     "progression",
     "experience",
     "scrip",
@@ -426,15 +436,11 @@
       "properties": {
         "actor": {
           "$ref": "#/$defs/SavedActor"
-        },
-        "has_loot": {
-          "type": "boolean"
         }
       },
       "additionalProperties": false,
       "required": [
-        "actor",
-        "has_loot"
+        "actor"
       ]
     },
     "SavedExperience": {

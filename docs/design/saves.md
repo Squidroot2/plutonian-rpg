@@ -30,7 +30,9 @@ saves at a bed.
 - Storage chest contents, the weapon rack's two slots, and dungeon progress, including the Old Relay gate.
 - Loose pickup stacks and their world positions, plus IDs of collected RON pickups.
 - Nemi's position, rotation, health and quest-related state.
-- Each authored encounter's position, rotation, health and loot availability.
+- Each authored encounter's position, rotation and health.
+- Remaining corpse loot stacks by encounter id,
+  recorded only for dead consequential corpses with unlooted stacks.
 - The outpost guards' shared hostility.
 - The current day and the most recent disposable kill day in each area.
 - Caravan residents’ health, poses, and flee state after the wagons park, keyed by NPC ID.
@@ -74,7 +76,7 @@ Hayden.
 
 Reads are limited to 1 MiB plus one byte so oversized files can be rejected.
 Unknown headers, malformed bitcode, unsupported versions, and invalid decoded contents make the affected entry unreadable and unloadable.
-The game checks inventory and chest stacks, progression, experience, dungeon state, actor poses, pickup positions, and required encounter IDs.
+The game checks inventory, chest, and corpse loot stacks, progression, experience, dungeon state, actor poses, pickup positions, and required encounter IDs.
 It validates saved item IDs against the current item catalog when loading an entry.
 If an equipped item no longer meets its slot or Strength rules, the game returns it to the bag.
 A missing item definition or a full stack that prevents returning gear produces an error and preserves the disk checkpoint.
@@ -178,7 +180,7 @@ The JSON object is the shared representation for `inspect --json` and `create`.
 Its top-level `format_version` is the binary save version.
 The remaining top-level fields are `player_name`, `background`, `journal`, `inventory`, `equipment`, `chests`,
 `weapon_rack`, `dungeons`, `pickups`, `collected_pickups`, `cavern_defeats`, `npcs`,
-`encounters`, `progression`, `experience`, and `world`.
+`encounters`, `corpse_loot`, `progression`, `experience`, and `world`.
 Item, dungeon, encounter, pickup, and NPC IDs use their stable string keys.
 Dungeon progress is keyed by dungeon ID; global flags live in `world`.
 Quest progress is keyed by quest ID and records its outcome and completed objective IDs.
@@ -186,7 +188,9 @@ Inventories and each chest map item IDs to quantities,
 while equipment maps slot names to item IDs.
 Pickups contain a stack and a three-coordinate position.
 Each encounter and persistent NPC records its position, quaternion rotation, and health,
-alongside the encounter's loot flag or the NPC's flee state.
+plus the NPC's flee state where it has one.
+Dead consequential corpses with unlooted stacks add an entry
+to the separate encounter-keyed corpse loot map.
 The journal records quest outcomes, completed objectives, and occurred actions;
 progression records attribute ranks, level, and unspent points.
 The `experience` object includes the player's XP and contribution credits.

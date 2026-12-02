@@ -467,7 +467,19 @@ fn sleeping_six_days_replaces_killed_and_wounded_encounters_in_only_the_due_area
         app.world_mut().write_message(SaveAtBed(bed));
         app.update();
         if day < 6 {
+            // The disposable corpse is cleared and hidden by the first
+            // sleep but stays recorded until area renewal replaces it.
             assert!(app.world().get::<Dead>(worm).is_some());
+            assert!(
+                app.world()
+                    .get::<CorpseLoot>(worm)
+                    .expect("cleared corpse")
+                    .is_empty()
+            );
+            assert_eq!(
+                app.world().get::<Visibility>(worm),
+                Some(&Visibility::Hidden)
+            );
             assert_eq!(
                 app.world()
                     .get::<Health>(wounded)

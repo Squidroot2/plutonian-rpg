@@ -25,6 +25,7 @@ pub(super) struct WireSnapshot {
     dungeons: BTreeMap<String, DungeonProgress>,
     pickups: Vec<SavedPickup<String>>,
     encounters: BTreeMap<String, SavedEncounter>,
+    corpse_loot: BTreeMap<String, Vec<Pickup<String>>>,
     progression: SavedProgress,
     experience: SavedExperience<String, String>,
     scrip: Scrip,
@@ -128,6 +129,22 @@ pub(super) fn wire_snapshot(snapshot: &Snapshot) -> WireSnapshot {
             .encounters
             .iter()
             .map(|(&id, actor)| (string_encounter(id), actor.clone()))
+            .collect(),
+        corpse_loot: snapshot
+            .corpse_loot
+            .iter()
+            .map(|(&id, stacks)| {
+                (
+                    string_encounter(id),
+                    stacks
+                        .iter()
+                        .map(|stack| Pickup {
+                            item: string_item(stack.item),
+                            quantity: stack.quantity,
+                        })
+                        .collect(),
+                )
+            })
             .collect(),
         progression: snapshot.progression.clone(),
         experience: SavedExperience {
@@ -274,6 +291,24 @@ pub(super) fn into_snapshot(
             .encounters
             .into_iter()
             .map(|(id, actor)| Ok((parse_encounter(&id)?, actor)))
+            .collect::<io::Result<_>>()?,
+        corpse_loot: wire
+            .corpse_loot
+            .into_iter()
+            .map(|(id, stacks)| {
+                Ok((
+                    parse_encounter(&id)?,
+                    stacks
+                        .into_iter()
+                        .map(|stack| {
+                            Ok(Pickup {
+                                item: parse_item(&stack.item)?,
+                                quantity: stack.quantity,
+                            })
+                        })
+                        .collect::<io::Result<_>>()?,
+                ))
+            })
             .collect::<io::Result<_>>()?,
         progression: wire.progression,
         experience: SavedExperience {

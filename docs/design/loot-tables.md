@@ -87,19 +87,22 @@ It also **clears corpses**.
 
 - **Disposable actors** (populations:
   roaches, worms, hushcaps) —
-  their corpses are removed at sleep,
-  and unlooted loot on them is lost.
+  their corpses are cleared at sleep:
+  unlooted loot on them is lost
+  and the emptied husk is hidden.
+  The entity deliberately stays until area renewal,
+  so a later bed save still records the kill
+  instead of resurrecting it on load.
   This is a player-facing rule,
   stated in the player guide:
   loot your kills before you sleep.
   Because saves are only ever written
-  at sleep, every save is by construction
-  a corpse-free snapshot —
+  at sleep, and cleared corpses save no loot,
   disposable corpse loot never appears
   in the save format at all.
   Clearing at sleep also bounds
   corpse accumulation:
-  no corpse, reachable or not,
+  no lootable corpse, reachable or not,
   outlives the next sleep,
   and renewed enemies never spawn
   into piles of their predecessors.

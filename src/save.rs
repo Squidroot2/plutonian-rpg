@@ -49,7 +49,7 @@ use std::{
 };
 
 // Four magic bytes followed by the little-endian save schema version.
-const HEADER: &[u8; 6] = b"PLUT\x18\x00";
+const HEADER: &[u8; 6] = b"PLUT\x19\x00";
 pub(crate) const SAVE_FORMAT_VERSION: u16 = u16::from_le_bytes([HEADER[4], HEADER[5]]);
 const MAX_SAVE_BYTES: usize = 1024 * 1024;
 
@@ -162,7 +162,6 @@ impl SavedActor {
 #[schemars(deny_unknown_fields)]
 struct SavedEncounter {
     actor: SavedActor,
-    has_loot: bool,
 }
 
 impl SavedEncounter {
@@ -213,6 +212,10 @@ pub(crate) struct Snapshot {
     dungeons: BTreeMap<ContentId, DungeonProgress>,
     pub(crate) pickups: Vec<SavedPickup>,
     encounters: BTreeMap<EncounterId, SavedEncounter>,
+    /// Remaining corpse stacks, keyed by encounter id. Only dead
+    /// consequential corpses with unlooted stacks are recorded here;
+    /// live actors carry no loot and dead disposables save none.
+    corpse_loot: BTreeMap<EncounterId, Vec<Pickup>>,
     pub(crate) progression: SavedProgress,
     experience: SavedExperience,
     scrip: Scrip,
@@ -387,6 +390,20 @@ impl Snapshot {
                     && pickup.stack.item != ItemKind::BeaconCore
                     && Vec3::from_array(pickup.position).is_finite()
             })
+            && self.corpse_loot.iter().all(|(id, stacks)| {
+                // Guards are the only consequential encounters in the
+                // format, mirroring encounter_contributions below; dead
+                // disposable loot must never enter the save format.
+                !stacks.is_empty()
+                    && stacks
+                        .iter()
+                        .all(|stack| stack.quantity > 0 && stack.item != ItemKind::BeaconCore)
+                    && matches!(id, EncounterId::Guard(_))
+                    && self
+                        .encounters
+                        .get(id)
+                        .is_some_and(|encounter| encounter.actor.health <= 0.0)
+            })
             && self.powers.active.is_none_or(|id| self.powers.knows(id))
             && self
                 .merchants
@@ -416,6 +433,7 @@ impl Snapshot {
                     .flat_map(|chest| chest.stacks.keys().copied()),
             )
             .chain(self.pickups.iter().map(|pickup| pickup.stack.item))
+            .chain(self.corpse_loot.values().flatten().map(|stack| stack.item))
             .chain(self.weapon_rack.slots.iter().flatten().copied())
             .chain(
                 self.merchants
@@ -485,6 +503,13 @@ impl Snapshot {
         let added: BTreeSet<_> = placements.encounter_ids().collect();
         self.encounters
             .retain(|id, _| !matches!(id, EncounterId::Added(_)) || added.contains(id));
+        self.corpse_loot.retain(|id, _| {
+            matches!(id, EncounterId::Guard(_))
+                && self
+                    .encounters
+                    .get(id)
+                    .is_some_and(|encounter| encounter.actor.health <= 0.0)
+        });
         self.experience
             .encounter_contributions
             .retain(|id| self.encounters.contains_key(id));
@@ -1033,6 +1058,7 @@ pub(crate) fn save_at_bed(
         &Health,
         &CorpseLoot,
         &ExperienceReward,
+        Has<crate::enemy::Disposable>,
     )>,
     pickups: Query<(&Pickup, &Transform), Without<PlacedPickup>>,
     caravan: Query<(&NpcId, &Transform, &Health, &FleeState), (Without<Nemi>, Without<Player>)>,
@@ -1057,6 +1083,8 @@ pub(crate) fn save_at_bed(
         MessageWriter<RenewArea>,
         Query<&mut Merchant>,
     ),
+    mut commands: Commands,
+    corpses: Query<(Entity, &CorpseLoot), (With<Dead>, With<crate::enemy::Disposable>)>,
 ) {
     if !requests.read().any(|request| beds.contains(request.0))
         || !matches!(*next, NextState::Unchanged)
@@ -1087,6 +1115,8 @@ pub(crate) fn save_at_bed(
         return;
     }
     let (next_clock, due) = next_sleep_clock(&clock);
+    let saved_encounters = capture_encounters(&encounters, &placements, &due);
+    let saved_corpse_loot = capture_corpse_loot(&encounters, &saved_encounters);
     let snapshot = Snapshot {
         player_name: name.0.clone(),
         background: background.copied(),
@@ -1105,7 +1135,8 @@ pub(crate) fn save_at_bed(
                 position: transform.translation.to_array(),
             })
             .collect(),
-        encounters: capture_encounters(&encounters, &placements, &due),
+        encounters: saved_encounters,
+        corpse_loot: saved_corpse_loot,
         progression: SavedProgress::capture(ranks, *progress),
         experience: capture_experience(*experience, health, nemi_reward, &encounters),
         scrip: *scrip,
@@ -1132,6 +1163,8 @@ pub(crate) fn save_at_bed(
                 &mut renewals,
                 &mut player_health,
                 &mut merchants,
+                &mut commands,
+                &corpses,
             );
             "Game saved."
         }
@@ -1153,6 +1186,7 @@ fn capture_encounters(
         &Health,
         &CorpseLoot,
         &ExperienceReward,
+        Has<crate::enemy::Disposable>,
     )>,
     placements: &Placements,
     due: &[Area],
@@ -1164,14 +1198,44 @@ fn capture_encounters(
                 .encounters()
                 .any(|entry| EncounterId::Added(entry.id) == **id && due.contains(&entry.area))
         })
-        .map(|(&id, transform, health, loot, _)| {
+        .map(|(&id, transform, health, ..)| {
             (
                 id,
                 SavedEncounter {
                     actor: SavedActor::capture(transform, health),
-                    has_loot: !loot.is_empty(),
                 },
             )
+        })
+        .collect()
+}
+
+/// Record remaining corpse stacks for dead consequential corpses only;
+/// live actors carry no loot and dead disposables save none. Keys are
+/// intersected with the already-captured encounters so a corpse in an
+/// area due for renewal can never outlive its encounter entry.
+fn capture_corpse_loot(
+    encounters: &Query<(
+        &EncounterId,
+        &Transform,
+        &Health,
+        &CorpseLoot,
+        &ExperienceReward,
+        Has<crate::enemy::Disposable>,
+    )>,
+    captured: &BTreeMap<EncounterId, SavedEncounter>,
+) -> BTreeMap<EncounterId, Vec<Pickup>> {
+    encounters
+        .iter()
+        .filter_map(|(&id, _, health, loot, _, disposable)| {
+            if captured.contains_key(&id)
+                && health.current() <= 0.0
+                && !disposable
+                && !loot.is_empty()
+            {
+                Some((id, loot.stacks.clone()))
+            } else {
+                None
+            }
         })
         .collect()
 }
@@ -1186,6 +1250,7 @@ fn capture_experience(
         &Health,
         &CorpseLoot,
         &ExperienceReward,
+        Has<crate::enemy::Disposable>,
     )>,
 ) -> SavedExperience {
     SavedExperience {
@@ -1196,7 +1261,7 @@ fn capture_experience(
             .collect(),
         encounter_contributions: encounters
             .iter()
-            .filter(|(id, _, health, _, reward)| {
+            .filter(|(id, _, health, _, reward, _)| {
                 matches!(id, EncounterId::Guard(_))
                     && health.current() > 0.0
                     && reward.player_contributed
@@ -1246,6 +1311,12 @@ fn next_sleep_clock(clock: &RespawnClock) -> (RespawnClock, Vec<Area>) {
     (next, due)
 }
 
+/// Shared sleep turnover used by both Sleep and Sleep and Save, alongside
+/// area renewal and the respawn clock: every disposable corpse is cleared
+/// (its unlooted loot is lost) and hidden, while consequential corpses
+/// persist until looted, with their remaining stacks saved by the bed-save
+/// snapshot. Cleared corpses stay on their entity so a later bed save still
+/// records the kill; area renewal replaces them when due.
 fn commit_sleep_effects(
     clock: &mut RespawnClock,
     next: RespawnClock,
@@ -1253,6 +1324,8 @@ fn commit_sleep_effects(
     renewals: &mut MessageWriter<RenewArea>,
     health: &mut Health,
     merchants: &mut Query<&mut Merchant>,
+    commands: &mut Commands,
+    corpses: &Query<(Entity, &CorpseLoot), (With<Dead>, With<crate::enemy::Disposable>)>,
 ) {
     *clock = next;
     for area in due {
@@ -1262,6 +1335,12 @@ fn commit_sleep_effects(
         merchant.restock_if_due(clock.day);
     }
     health.restore();
+    for (corpse, loot) in corpses {
+        commands
+            .entity(corpse)
+            .insert(Visibility::Hidden)
+            .insert(CorpseLoot::empty(loot.area));
+    }
 }
 
 fn sleep_without_saving(
@@ -1272,6 +1351,8 @@ fn sleep_without_saving(
     mut renewals: MessageWriter<RenewArea>,
     mut merchants: Query<&mut Merchant>,
     mut notice: ResMut<SaveNotice>,
+    mut commands: Commands,
+    corpses: Query<(Entity, &CorpseLoot), (With<Dead>, With<crate::enemy::Disposable>)>,
 ) {
     let Some(_request) = requests.read().find(|request| beds.contains(request.0)) else {
         return;
@@ -1290,6 +1371,8 @@ fn sleep_without_saving(
         &mut renewals,
         &mut health,
         &mut merchants,
+        &mut commands,
+        &corpses,
     );
     *notice = SaveNotice {
         text: Some("A new day dawns."),
@@ -1427,9 +1510,17 @@ fn restore_actors(
             }
             reward.player_contributed = matches!(id, EncounterId::Guard(_))
                 && save.experience.encounter_contributions.contains(id);
-            if encounter.actor.health <= 0.0 && !encounter.has_loot {
-                loot.stacks.clear();
-                commands.entity(entity).insert(Visibility::Hidden);
+            if encounter.actor.health <= 0.0 {
+                match save.corpse_loot.get(id) {
+                    Some(stacks) if !stacks.is_empty() => loot.stacks.clone_from(stacks),
+                    // No un-hide here: reset_session despawns every
+                    // SessionEntity root on entering Loading, so restore
+                    // always runs against freshly spawned visible actors.
+                    _ => {
+                        loot.stacks.clear();
+                        commands.entity(entity).insert(Visibility::Hidden);
+                    }
+                }
             }
         }
     }
@@ -1559,6 +1650,11 @@ mod tests {
                 ExperienceReward::new(10),
                 Collider::sphere(0.5),
             ));
+            // Placed encounters are always disposable in the game, where
+            // spawn_variant marks them; guards stay consequential.
+            if matches!(id, Added(_)) {
+                entity.insert(crate::enemy::Disposable);
+            }
             if id == Added(ContentId::new("relay_roach")) {
                 entity
                     .get_mut::<Health>()
@@ -1662,6 +1758,406 @@ mod tests {
         world.run_system_once(save_at_bed).expect("bed save system");
     }
 
+    fn find_encounter(world: &mut World, id: EncounterId) -> Entity {
+        world
+            .query::<(Entity, &EncounterId)>()
+            .iter(world)
+            .find_map(|(entity, found)| (*found == id).then_some(entity))
+            .expect("test encounter exists")
+    }
+
+    /// Kill a consequential guard and a disposable worm, leaving loot on both.
+    fn stage_corpses(world: &mut World) -> (Entity, Entity) {
+        let guard = find_encounter(world, EncounterId::Guard(GuardPost::West));
+        world
+            .get_mut::<Health>(guard)
+            .expect("guard health")
+            .set_current(0.0);
+        world.entity_mut(guard).insert((
+            Dead,
+            CorpseLoot {
+                stacks: vec![
+                    Pickup {
+                        item: ItemKind::Scrap,
+                        quantity: 2,
+                    },
+                    Pickup {
+                        item: ItemKind::RoachMeat,
+                        quantity: 1,
+                    },
+                ],
+                area: Area::Surface,
+            },
+        ));
+        let worm = find_encounter(world, EncounterId::Added(ContentId::new("near_trail_worm")));
+        world
+            .get_mut::<Health>(worm)
+            .expect("worm health")
+            .set_current(0.0);
+        world.entity_mut(worm).insert((
+            Dead,
+            crate::enemy::Disposable,
+            CorpseLoot {
+                stacks: vec![Pickup {
+                    item: ItemKind::WormMeat,
+                    quantity: 3,
+                }],
+                area: Area::Surface,
+            },
+        ));
+        (guard, worm)
+    }
+
+    #[test]
+    fn sleep_clears_disposable_corpses_and_spares_consequential_ones() {
+        let dir = TestDirectory::new();
+        let (mut world, bed, _, _) = bed_world(dir.path());
+        let (guard, worm) = stage_corpses(&mut world);
+        world.write_message(SleepWithoutSaving(bed));
+        world
+            .run_system_once(sleep_without_saving)
+            .expect("sleep without saving system");
+        assert!(world.get::<Dead>(worm).is_some());
+        assert!(
+            world
+                .get::<CorpseLoot>(worm)
+                .expect("cleared worm corpse")
+                .is_empty()
+        );
+        assert_eq!(world.get::<Visibility>(worm), Some(&Visibility::Hidden));
+        assert!(world.get::<Dead>(guard).is_some());
+        assert_eq!(
+            world
+                .get::<CorpseLoot>(guard)
+                .expect("guard corpse loot")
+                .stacks,
+            vec![
+                Pickup {
+                    item: ItemKind::Scrap,
+                    quantity: 2,
+                },
+                Pickup {
+                    item: ItemKind::RoachMeat,
+                    quantity: 1,
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn sleep_without_saving_then_saving_keeps_disposable_corpse_dead() {
+        let dir = TestDirectory::new();
+        let (mut world, bed, _, _) = bed_world(dir.path());
+        stage_corpses(&mut world);
+        let worm_id = EncounterId::Added(ContentId::new("near_trail_worm"));
+        world.write_message(SleepWithoutSaving(bed));
+        world
+            .run_system_once(sleep_without_saving)
+            .expect("sleep without saving system");
+        // A later bed save must still record the cleared kill, so loading
+        // that save does not resurrect the worm before area renewal.
+        interact_with(&mut world, bed);
+        let snapshot = world
+            .resource::<RunSave>()
+            .checkpoint()
+            .expect("sleep saved")
+            .clone();
+        assert_eq!(snapshot.encounters[&worm_id].actor.health, 0.0);
+        assert!(!snapshot.corpse_loot.contains_key(&worm_id));
+        let fresh_dir = TestDirectory::new();
+        let (mut fresh, _, _, _) = bed_world(fresh_dir.path());
+        fresh.insert_resource(RunSave(Some(Arc::new(snapshot))));
+        fresh
+            .run_system_once(restore_actors)
+            .expect("restore actors");
+        let fresh_worm = find_encounter(&mut fresh, worm_id);
+        assert!(fresh.get::<Dead>(fresh_worm).is_some());
+        assert!(
+            fresh
+                .get::<CorpseLoot>(fresh_worm)
+                .expect("worm corpse loot")
+                .is_empty()
+        );
+        assert_eq!(
+            fresh.get::<Visibility>(fresh_worm),
+            Some(&Visibility::Hidden)
+        );
+    }
+
+    #[test]
+    fn corpse_loot_validation_rejects_bad_stacks_and_stray_keys() {
+        let dir = TestDirectory::new();
+        let (mut world, bed, _, _) = bed_world(dir.path());
+        stage_corpses(&mut world);
+        interact_with(&mut world, bed);
+        let base = world
+            .resource::<RunSave>()
+            .checkpoint()
+            .expect("sleep saved")
+            .clone();
+        assert!(base.is_valid());
+        let guard = EncounterId::Guard(GuardPost::West);
+        let mut unknown_id = base.clone();
+        unknown_id.corpse_loot.insert(
+            EncounterId::Added(ContentId::new("no_such_fight")),
+            vec![Pickup {
+                item: ItemKind::Scrap,
+                quantity: 1,
+            }],
+        );
+        assert!(!unknown_id.is_valid());
+        let mut live_key = base.clone();
+        live_key.corpse_loot.insert(
+            EncounterId::Added(ContentId::new("far_trail_worm")),
+            vec![Pickup {
+                item: ItemKind::Scrap,
+                quantity: 1,
+            }],
+        );
+        assert!(!live_key.is_valid());
+        let mut zero_quantity = base.clone();
+        zero_quantity.corpse_loot.insert(
+            guard,
+            vec![Pickup {
+                item: ItemKind::Scrap,
+                quantity: 0,
+            }],
+        );
+        assert!(!zero_quantity.is_valid());
+        let mut quest_item = base.clone();
+        quest_item.corpse_loot.insert(
+            guard,
+            vec![Pickup {
+                item: ItemKind::BeaconCore,
+                quantity: 1,
+            }],
+        );
+        assert!(!quest_item.is_valid());
+        let mut empty_stacks = base.clone();
+        empty_stacks.corpse_loot.insert(guard, Vec::new());
+        assert!(!empty_stacks.is_valid());
+        let mut disposable_key = base.clone();
+        disposable_key.corpse_loot.insert(
+            EncounterId::Added(ContentId::new("near_trail_worm")),
+            vec![Pickup {
+                item: ItemKind::WormMeat,
+                quantity: 1,
+            }],
+        );
+        assert!(!disposable_key.is_valid());
+    }
+
+    #[test]
+    fn apply_catalogs_prunes_corpse_loot_without_a_dead_encounter() {
+        let dir = TestDirectory::new();
+        let (mut world, bed, _, _) = bed_world(dir.path());
+        stage_corpses(&mut world);
+        interact_with(&mut world, bed);
+        let mut snapshot = world
+            .resource::<RunSave>()
+            .checkpoint()
+            .expect("sleep saved")
+            .clone();
+        let guard = EncounterId::Guard(GuardPost::West);
+        assert!(snapshot.corpse_loot.contains_key(&guard));
+        snapshot.corpse_loot.insert(
+            EncounterId::Added(ContentId::new("no_such_fight")),
+            vec![Pickup {
+                item: ItemKind::Scrap,
+                quantity: 1,
+            }],
+        );
+        snapshot.corpse_loot.insert(
+            EncounterId::Added(ContentId::new("far_trail_worm")),
+            vec![Pickup {
+                item: ItemKind::Scrap,
+                quantity: 1,
+            }],
+        );
+        snapshot.corpse_loot.insert(
+            EncounterId::Added(ContentId::new("near_trail_worm")),
+            vec![Pickup {
+                item: ItemKind::WormMeat,
+                quantity: 1,
+            }],
+        );
+        snapshot
+            .apply_catalogs(
+                test_items(),
+                crate::content::test_placements(),
+                crate::content::test_powers(),
+            )
+            .expect("pruning keeps the snapshot loadable");
+        assert!(
+            !snapshot
+                .corpse_loot
+                .contains_key(&EncounterId::Added(ContentId::new("no_such_fight")))
+        );
+        assert!(
+            !snapshot
+                .corpse_loot
+                .contains_key(&EncounterId::Added(ContentId::new("far_trail_worm")))
+        );
+        assert!(
+            !snapshot
+                .corpse_loot
+                .contains_key(&EncounterId::Added(ContentId::new("near_trail_worm")))
+        );
+        assert!(snapshot.corpse_loot.contains_key(&guard));
+    }
+
+    #[test]
+    fn restore_treats_empty_corpse_loot_as_looted() {
+        let dir = TestDirectory::new();
+        let (mut world, bed, _, _) = bed_world(dir.path());
+        stage_corpses(&mut world);
+        interact_with(&mut world, bed);
+        let mut snapshot = world
+            .resource::<RunSave>()
+            .checkpoint()
+            .expect("sleep saved")
+            .clone();
+        snapshot
+            .corpse_loot
+            .insert(EncounterId::Guard(GuardPost::West), Vec::new());
+        let fresh_dir = TestDirectory::new();
+        let (mut fresh, _, _, _) = bed_world(fresh_dir.path());
+        fresh.insert_resource(RunSave(Some(Arc::new(snapshot))));
+        fresh
+            .run_system_once(restore_actors)
+            .expect("restore actors");
+        let guard = find_encounter(&mut fresh, EncounterId::Guard(GuardPost::West));
+        assert!(fresh.get::<Dead>(guard).is_some());
+        assert!(
+            fresh
+                .get::<CorpseLoot>(guard)
+                .expect("guard corpse loot")
+                .is_empty()
+        );
+        assert_eq!(fresh.get::<Visibility>(guard), Some(&Visibility::Hidden));
+    }
+
+    #[test]
+    fn bed_save_round_trips_consequential_corpse_loot_but_not_disposable_loot() {
+        let dir = TestDirectory::new();
+        let (mut world, bed, _, _) = bed_world(dir.path());
+        let (guard, worm) = stage_corpses(&mut world);
+        interact_with(&mut world, bed);
+        // Sleep-and-save commits the shared sleep effects, so the disposable
+        // corpse is cleared and hidden while the guard corpse persists.
+        assert!(world.get::<Dead>(worm).is_some());
+        assert!(
+            world
+                .get::<CorpseLoot>(worm)
+                .expect("cleared worm corpse")
+                .is_empty()
+        );
+        assert_eq!(world.get::<Visibility>(worm), Some(&Visibility::Hidden));
+        assert!(world.get::<Dead>(guard).is_some());
+        let snapshot = world
+            .resource::<RunSave>()
+            .checkpoint()
+            .expect("sleep saved")
+            .clone();
+        assert_eq!(
+            snapshot.corpse_loot[&EncounterId::Guard(GuardPost::West)],
+            vec![
+                Pickup {
+                    item: ItemKind::Scrap,
+                    quantity: 2,
+                },
+                Pickup {
+                    item: ItemKind::RoachMeat,
+                    quantity: 1,
+                },
+            ]
+        );
+        assert!(
+            !snapshot
+                .corpse_loot
+                .contains_key(&EncounterId::Added(ContentId::new("near_trail_worm")))
+        );
+        // Restore into a fresh world: the guard keeps its stacks and stays
+        // lootable, while the worm stays a hidden, empty husk.
+        let fresh_dir = TestDirectory::new();
+        let (mut fresh, _, _, _) = bed_world(fresh_dir.path());
+        fresh.insert_resource(RunSave(Some(Arc::new(snapshot))));
+        fresh
+            .run_system_once(restore_actors)
+            .expect("restore actors");
+        let fresh_guard = find_encounter(&mut fresh, EncounterId::Guard(GuardPost::West));
+        assert!(fresh.get::<Dead>(fresh_guard).is_some());
+        assert!(fresh.get::<Collider>(fresh_guard).is_none());
+        assert_eq!(
+            fresh
+                .get::<CorpseLoot>(fresh_guard)
+                .expect("guard corpse loot")
+                .stacks,
+            vec![
+                Pickup {
+                    item: ItemKind::Scrap,
+                    quantity: 2,
+                },
+                Pickup {
+                    item: ItemKind::RoachMeat,
+                    quantity: 1,
+                },
+            ]
+        );
+        assert!(fresh.get::<Visibility>(fresh_guard).is_none());
+        let fresh_worm = find_encounter(
+            &mut fresh,
+            EncounterId::Added(ContentId::new("near_trail_worm")),
+        );
+        assert!(fresh.get::<Dead>(fresh_worm).is_some());
+        assert!(
+            fresh
+                .get::<CorpseLoot>(fresh_worm)
+                .expect("worm corpse loot")
+                .is_empty()
+        );
+        assert_eq!(
+            fresh.get::<Visibility>(fresh_worm),
+            Some(&Visibility::Hidden)
+        );
+        // Once the guard is fully looted, the next save records no loot and
+        // the corpse does not return on load.
+        world
+            .get_mut::<CorpseLoot>(guard)
+            .expect("looted guard corpse")
+            .stacks
+            .clear();
+        interact_with(&mut world, bed);
+        let resave = world
+            .resource::<RunSave>()
+            .checkpoint()
+            .expect("resave after looting")
+            .clone();
+        assert!(
+            !resave
+                .corpse_loot
+                .contains_key(&EncounterId::Guard(GuardPost::West))
+        );
+        let reloaded_dir = TestDirectory::new();
+        let (mut reloaded, _, _, _) = bed_world(reloaded_dir.path());
+        reloaded.insert_resource(RunSave(Some(Arc::new(resave))));
+        reloaded
+            .run_system_once(restore_actors)
+            .expect("restore resave");
+        let reloaded_guard = find_encounter(&mut reloaded, EncounterId::Guard(GuardPost::West));
+        assert!(reloaded.get::<Dead>(reloaded_guard).is_some());
+        assert!(
+            reloaded
+                .get::<CorpseLoot>(reloaded_guard)
+                .expect("guard corpse loot")
+                .is_empty()
+        );
+        assert_eq!(
+            reloaded.get::<Visibility>(reloaded_guard),
+            Some(&Visibility::Hidden)
+        );
+    }
+
     #[test]
     fn inspection_reports_complete_current_snapshot_without_changing_the_save() {
         let dir = TestDirectory::new();
@@ -1746,6 +2242,14 @@ mod tests {
             crate::content::test_powers(),
         )
         .expect("validate inspected fixture");
+        assert_eq!(
+            save.corpse_loot[&EncounterId::Guard(GuardPost::West)],
+            vec![Pickup {
+                item: ItemKind::parse("guard_polearm").expect("shipped guard weapon"),
+                quantity: 1,
+            }],
+            "the fixture's dead guard round-trips its corpse stacks through the wire format"
+        );
         let catalog =
             ron::from_str(include_str!("../data/quests/catalog.quest.ron")).expect("quest catalog");
         QuestJournal::from_snapshot(catalog, WorldLayout::Outpost, &save.journal)
@@ -2069,7 +2573,7 @@ mod tests {
             Some(pickup.stack.item)
         );
         assert_eq!(saved.encounters[&encounter].actor.health, 0.0);
-        assert!(!saved.encounters[&encounter].has_loot);
+        assert!(!saved.corpse_loot.contains_key(&encounter));
         assert!(
             saved
                 .apply_catalogs(test_items(), &placements, crate::content::test_powers())
@@ -2964,8 +3468,10 @@ mod tests {
             assert!(rebuilt.get::<Dead>(defeated).is_some());
             assert!(rebuilt.get::<Collider>(defeated).is_none());
         }
+        // The worm's unlooted stacks are lost at sleep: disposable
+        // corpse loot never enters the save format.
         assert!(
-            !rebuilt
+            rebuilt
                 .get::<CorpseLoot>(worm)
                 .expect("worm corpse")
                 .is_empty()
@@ -2976,6 +3482,7 @@ mod tests {
                 .expect("roach corpse")
                 .is_empty()
         );
+        assert_eq!(rebuilt.get::<Visibility>(worm), Some(&Visibility::Hidden));
         assert_eq!(rebuilt.get::<Visibility>(roach), Some(&Visibility::Hidden));
     }
 
