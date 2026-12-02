@@ -391,10 +391,14 @@ impl Snapshot {
                     && Vec3::from_array(pickup.position).is_finite()
             })
             && self.corpse_loot.iter().all(|(id, stacks)| {
+                // Guards are the only consequential encounters in the
+                // format, mirroring encounter_contributions below; dead
+                // disposable loot must never enter the save format.
                 !stacks.is_empty()
                     && stacks
                         .iter()
                         .all(|stack| stack.quantity > 0 && stack.item != ItemKind::BeaconCore)
+                    && matches!(id, EncounterId::Guard(_))
                     && self
                         .encounters
                         .get(id)
@@ -500,9 +504,11 @@ impl Snapshot {
         self.encounters
             .retain(|id, _| !matches!(id, EncounterId::Added(_)) || added.contains(id));
         self.corpse_loot.retain(|id, _| {
-            self.encounters
-                .get(id)
-                .is_some_and(|encounter| encounter.actor.health <= 0.0)
+            matches!(id, EncounterId::Guard(_))
+                && self
+                    .encounters
+                    .get(id)
+                    .is_some_and(|encounter| encounter.actor.health <= 0.0)
         });
         self.experience
             .encounter_contributions
@@ -1109,6 +1115,8 @@ pub(crate) fn save_at_bed(
         return;
     }
     let (next_clock, due) = next_sleep_clock(&clock);
+    let saved_encounters = capture_encounters(&encounters, &placements, &due);
+    let saved_corpse_loot = capture_corpse_loot(&encounters, &saved_encounters);
     let snapshot = Snapshot {
         player_name: name.0.clone(),
         background: background.copied(),
@@ -1127,8 +1135,8 @@ pub(crate) fn save_at_bed(
                 position: transform.translation.to_array(),
             })
             .collect(),
-        encounters: capture_encounters(&encounters, &placements, &due),
-        corpse_loot: capture_corpse_loot(&encounters),
+        encounters: saved_encounters,
+        corpse_loot: saved_corpse_loot,
         progression: SavedProgress::capture(ranks, *progress),
         experience: capture_experience(*experience, health, nemi_reward, &encounters),
         scrip: *scrip,
@@ -1202,7 +1210,9 @@ fn capture_encounters(
 }
 
 /// Record remaining corpse stacks for dead consequential corpses only;
-/// live actors carry no loot and dead disposables save none.
+/// live actors carry no loot and dead disposables save none. Keys are
+/// intersected with the already-captured encounters so a corpse in an
+/// area due for renewal can never outlive its encounter entry.
 fn capture_corpse_loot(
     encounters: &Query<(
         &EncounterId,
@@ -1212,11 +1222,16 @@ fn capture_corpse_loot(
         &ExperienceReward,
         Has<crate::enemy::Disposable>,
     )>,
+    captured: &BTreeMap<EncounterId, SavedEncounter>,
 ) -> BTreeMap<EncounterId, Vec<Pickup>> {
     encounters
         .iter()
         .filter_map(|(&id, _, health, loot, _, disposable)| {
-            if health.current() <= 0.0 && !disposable && !loot.is_empty() {
+            if captured.contains_key(&id)
+                && health.current() <= 0.0
+                && !disposable
+                && !loot.is_empty()
+            {
                 Some((id, loot.stacks.clone()))
             } else {
                 None
@@ -1498,6 +1513,9 @@ fn restore_actors(
             if encounter.actor.health <= 0.0 {
                 match save.corpse_loot.get(id) {
                     Some(stacks) if !stacks.is_empty() => loot.stacks.clone_from(stacks),
+                    // No un-hide here: reset_session despawns every
+                    // SessionEntity root on entering Loading, so restore
+                    // always runs against freshly spawned visible actors.
                     _ => {
                         loot.stacks.clear();
                         commands.entity(entity).insert(Visibility::Hidden);
@@ -1632,6 +1650,11 @@ mod tests {
                 ExperienceReward::new(10),
                 Collider::sphere(0.5),
             ));
+            // Placed encounters are always disposable in the game, where
+            // spawn_variant marks them; guards stay consequential.
+            if matches!(id, Added(_)) {
+                entity.insert(crate::enemy::Disposable);
+            }
             if id == Added(ContentId::new("relay_roach")) {
                 entity
                     .get_mut::<Health>()
@@ -1913,6 +1936,15 @@ mod tests {
         let mut empty_stacks = base.clone();
         empty_stacks.corpse_loot.insert(guard, Vec::new());
         assert!(!empty_stacks.is_valid());
+        let mut disposable_key = base.clone();
+        disposable_key.corpse_loot.insert(
+            EncounterId::Added(ContentId::new("near_trail_worm")),
+            vec![Pickup {
+                item: ItemKind::WormMeat,
+                quantity: 1,
+            }],
+        );
+        assert!(!disposable_key.is_valid());
     }
 
     #[test]
@@ -1942,6 +1974,13 @@ mod tests {
                 quantity: 1,
             }],
         );
+        snapshot.corpse_loot.insert(
+            EncounterId::Added(ContentId::new("near_trail_worm")),
+            vec![Pickup {
+                item: ItemKind::WormMeat,
+                quantity: 1,
+            }],
+        );
         snapshot
             .apply_catalogs(
                 test_items(),
@@ -1958,6 +1997,11 @@ mod tests {
             !snapshot
                 .corpse_loot
                 .contains_key(&EncounterId::Added(ContentId::new("far_trail_worm")))
+        );
+        assert!(
+            !snapshot
+                .corpse_loot
+                .contains_key(&EncounterId::Added(ContentId::new("near_trail_worm")))
         );
         assert!(snapshot.corpse_loot.contains_key(&guard));
     }
@@ -3424,8 +3468,10 @@ mod tests {
             assert!(rebuilt.get::<Dead>(defeated).is_some());
             assert!(rebuilt.get::<Collider>(defeated).is_none());
         }
+        // The worm's unlooted stacks are lost at sleep: disposable
+        // corpse loot never enters the save format.
         assert!(
-            !rebuilt
+            rebuilt
                 .get::<CorpseLoot>(worm)
                 .expect("worm corpse")
                 .is_empty()
@@ -3436,6 +3482,7 @@ mod tests {
                 .expect("roach corpse")
                 .is_empty()
         );
+        assert_eq!(rebuilt.get::<Visibility>(worm), Some(&Visibility::Hidden));
         assert_eq!(rebuilt.get::<Visibility>(roach), Some(&Visibility::Hidden));
     }
 

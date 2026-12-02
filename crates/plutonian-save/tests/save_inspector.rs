@@ -291,6 +291,8 @@ fn malformed_and_invalid_fixtures_create_no_output() {
     zero_corpse["corpse_loot"]["relay_roach"] = json!([{"item": "scrap", "quantity": 0}]);
     let mut quest_corpse = fixture.clone();
     quest_corpse["corpse_loot"]["relay_roach"] = json!([{"item": "beacon_core", "quantity": 1}]);
+    let mut disposable_corpse = fixture.clone();
+    disposable_corpse["corpse_loot"]["relay_roach"] = json!([{"item": "scrap", "quantity": 1}]);
 
     let mut cases = vec![("{".to_owned(), "EOF")];
     cases.extend(
@@ -304,6 +306,7 @@ fn malformed_and_invalid_fixtures_create_no_output() {
             (unknown_corpse, "Invalid save contents"),
             (zero_corpse, "Invalid save contents"),
             (quest_corpse, "Invalid save contents"),
+            (disposable_corpse, "Invalid save contents"),
         ]
         .map(|(data, message)| (data.to_string(), message)),
     );
