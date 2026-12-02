@@ -1067,7 +1067,7 @@ pub(crate) fn save_at_bed(
         Query<&mut Merchant>,
     ),
     mut commands: Commands,
-    corpses: Query<Entity, (With<Dead>, With<crate::enemy::Disposable>)>,
+    corpses: Query<(Entity, &CorpseLoot), (With<Dead>, With<crate::enemy::Disposable>)>,
 ) {
     if !requests.read().any(|request| beds.contains(request.0))
         || !matches!(*next, NextState::Unchanged)
@@ -1267,9 +1267,11 @@ fn next_sleep_clock(clock: &RespawnClock) -> (RespawnClock, Vec<Area>) {
 }
 
 /// Shared sleep turnover used by both Sleep and Sleep and Save, alongside
-/// area renewal and the respawn clock: every disposable corpse is removed
-/// (its unlooted loot is lost) while consequential corpses persist until
-/// looted, with their remaining stacks saved by the bed-save snapshot.
+/// area renewal and the respawn clock: every disposable corpse is cleared
+/// (its unlooted loot is lost) and hidden, while consequential corpses
+/// persist until looted, with their remaining stacks saved by the bed-save
+/// snapshot. Cleared corpses stay on their entity so a later bed save still
+/// records the kill; area renewal replaces them when due.
 fn commit_sleep_effects(
     clock: &mut RespawnClock,
     next: RespawnClock,
@@ -1278,7 +1280,7 @@ fn commit_sleep_effects(
     health: &mut Health,
     merchants: &mut Query<&mut Merchant>,
     commands: &mut Commands,
-    corpses: &Query<Entity, (With<Dead>, With<crate::enemy::Disposable>)>,
+    corpses: &Query<(Entity, &CorpseLoot), (With<Dead>, With<crate::enemy::Disposable>)>,
 ) {
     *clock = next;
     for area in due {
@@ -1288,8 +1290,11 @@ fn commit_sleep_effects(
         merchant.restock_if_due(clock.day);
     }
     health.restore();
-    for corpse in corpses {
-        commands.entity(corpse).despawn();
+    for (corpse, loot) in corpses {
+        commands
+            .entity(corpse)
+            .insert(Visibility::Hidden)
+            .insert(CorpseLoot::empty(loot.area));
     }
 }
 
@@ -1302,7 +1307,7 @@ fn sleep_without_saving(
     mut merchants: Query<&mut Merchant>,
     mut notice: ResMut<SaveNotice>,
     mut commands: Commands,
-    corpses: Query<Entity, (With<Dead>, With<crate::enemy::Disposable>)>,
+    corpses: Query<(Entity, &CorpseLoot), (With<Dead>, With<crate::enemy::Disposable>)>,
 ) {
     let Some(_request) = requests.read().find(|request| beds.contains(request.0)) else {
         return;
@@ -1748,7 +1753,7 @@ mod tests {
     }
 
     #[test]
-    fn sleep_removes_disposable_corpses_and_spares_consequential_ones() {
+    fn sleep_clears_disposable_corpses_and_spares_consequential_ones() {
         let dir = TestDirectory::new();
         let (mut world, bed, _, _) = bed_world(dir.path());
         let (guard, worm) = stage_corpses(&mut world);
@@ -1756,7 +1761,14 @@ mod tests {
         world
             .run_system_once(sleep_without_saving)
             .expect("sleep without saving system");
-        assert!(world.get_entity(worm).is_err());
+        assert!(world.get::<Dead>(worm).is_some());
+        assert!(
+            world
+                .get::<CorpseLoot>(worm)
+                .expect("cleared worm corpse")
+                .is_empty()
+        );
+        assert_eq!(world.get::<Visibility>(worm), Some(&Visibility::Hidden));
         assert!(world.get::<Dead>(guard).is_some());
         assert_eq!(
             world
@@ -1777,14 +1789,61 @@ mod tests {
     }
 
     #[test]
+    fn sleep_without_saving_then_saving_keeps_disposable_corpse_dead() {
+        let dir = TestDirectory::new();
+        let (mut world, bed, _, _) = bed_world(dir.path());
+        stage_corpses(&mut world);
+        let worm_id = EncounterId::Added(ContentId::new("near_trail_worm"));
+        world.write_message(SleepWithoutSaving(bed));
+        world
+            .run_system_once(sleep_without_saving)
+            .expect("sleep without saving system");
+        // A later bed save must still record the cleared kill, so loading
+        // that save does not resurrect the worm before area renewal.
+        interact_with(&mut world, bed);
+        let snapshot = world
+            .resource::<RunSave>()
+            .checkpoint()
+            .expect("sleep saved")
+            .clone();
+        assert_eq!(snapshot.encounters[&worm_id].actor.health, 0.0);
+        assert!(snapshot.encounters[&worm_id].loot.is_empty());
+        let fresh_dir = TestDirectory::new();
+        let (mut fresh, _, _, _) = bed_world(fresh_dir.path());
+        fresh.insert_resource(RunSave(Some(Arc::new(snapshot))));
+        fresh
+            .run_system_once(restore_actors)
+            .expect("restore actors");
+        let fresh_worm = find_encounter(&mut fresh, worm_id);
+        assert!(fresh.get::<Dead>(fresh_worm).is_some());
+        assert!(
+            fresh
+                .get::<CorpseLoot>(fresh_worm)
+                .expect("worm corpse loot")
+                .is_empty()
+        );
+        assert_eq!(
+            fresh.get::<Visibility>(fresh_worm),
+            Some(&Visibility::Hidden)
+        );
+    }
+
+    #[test]
     fn bed_save_round_trips_consequential_corpse_loot_but_not_disposable_loot() {
         let dir = TestDirectory::new();
         let (mut world, bed, _, _) = bed_world(dir.path());
         let (guard, worm) = stage_corpses(&mut world);
         interact_with(&mut world, bed);
         // Sleep-and-save commits the shared sleep effects, so the disposable
-        // corpse is gone from the world while the guard corpse persists.
-        assert!(world.get_entity(worm).is_err());
+        // corpse is cleared and hidden while the guard corpse persists.
+        assert!(world.get::<Dead>(worm).is_some());
+        assert!(
+            world
+                .get::<CorpseLoot>(worm)
+                .expect("cleared worm corpse")
+                .is_empty()
+        );
+        assert_eq!(world.get::<Visibility>(worm), Some(&Visibility::Hidden));
         assert!(world.get::<Dead>(guard).is_some());
         let snapshot = world
             .resource::<RunSave>()
