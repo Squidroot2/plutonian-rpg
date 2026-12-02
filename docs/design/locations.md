@@ -44,10 +44,10 @@ disagreed about north, the whole orientation scheme would break.
 
 There are two kinds of marks on the sheet:
 
-- **Landmarks** are orientation furniture the player can see in the world
-  from a distance — the beacon, the Relay hatch, the waystone trail, the
-  escarpments. They are drawn on the map from the start, because hiding
-  them would be the map knowing less than the player's own eyes.
+- **Landmarks** such as the beacon, the Relay hatch, and the escarpments
+  are visible on the map from the start.
+  Waystones guide the player in the world itself
+  and do not appear on the sheet.
 - **Locations** are the named places. A location's pin and name appear
   only when it is discovered. Some places are both a landmark and a
   location (the Old Relay); some locations have no far-visible landmark
@@ -60,9 +60,13 @@ hardcore mode that removes the player marker and stays navigable on
 compass plus landmarks. An option to hide the compass for hardcore
 players is a named later lever, not part of this design.
 
-The map tab can name the last place the player discovered, as a textual
-anchor: not a position, just the most recent known place, which is
-something the character would genuinely know.
+The map tab names the last place discovered on the current outing.
+This gives the player a known landmark to orient from while exploring,
+without reporting their position.
+Both kinds of bed sleep clear this anchor:
+the next outing starts at a known place, the bed.
+The anchor is not saved;
+the discovered places themselves remain on the map.
 
 The Old Relay is an interior space, so projecting it onto the surface
 sheet would be geometrically meaningless. There is one map tab: the
@@ -79,9 +83,11 @@ connection to note, not part of this design.
 
 ## Discovery, presentation, and saves
 
-- **Trigger:** discovery fires on entering a radius around the
-  location's catalog point, with the radius also in the catalog — a
-  settlement gets a generous one, the nest a tight one.
+- **Trigger:** discovery fires when the player enters the radius around a catalog point
+  in that location's area.
+  The catalog sets the radius:
+  a settlement gets a generous one,
+  while the nest gets a tight one.
 - **Presentation:** a "Discovered: <place>" notice, with the XP folded
   into the existing XP-notice pattern rather than a second line style.
 - **Start state:** Nivalis begins discovered — the player wakes up

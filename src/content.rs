@@ -20,7 +20,7 @@ pub(crate) use backgrounds::{BackgroundId, Backgrounds};
 pub(crate) use enemies::{Enemies, EnemyArchetype, EnemyDefinition};
 pub use items::{ItemKind, Items};
 pub(crate) use items::{RangedDetails, WeaponStats, is_model_path};
-pub(crate) use locations::{LocationId, Locations};
+pub(crate) use locations::{LandmarkKind, LocationDefinition, LocationId, Locations};
 #[cfg(test)]
 pub(crate) use npcs::test_npcs;
 pub(crate) use npcs::{NpcId, Npcs};

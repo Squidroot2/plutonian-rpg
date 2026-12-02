@@ -2,7 +2,8 @@ use crate::{
     GameState,
     content::Items,
     controls::{Control, Keybinds},
-    ui::{inventory_ui, quest_ui, text_style},
+    experience::ExperienceUpdates,
+    ui::{inventory_ui, map_ui, quest_ui, text_style},
 };
 use bevy::{
     input::mouse::AccumulatedMouseScroll,
@@ -20,6 +21,7 @@ pub(crate) enum MenuTab {
     Inventory,
     Equipment,
     Character,
+    Map,
 }
 
 impl MenuTab {
@@ -29,6 +31,7 @@ impl MenuTab {
             Self::Inventory => "Inventory",
             Self::Equipment => "Equipment",
             Self::Character => "Character",
+            Self::Map => "Map",
         }
     }
 }
@@ -60,6 +63,28 @@ impl PlayerMenu {
         self.open = true;
         self.close_requested = false;
         self.tab = tab;
+    }
+
+    /// Ctrl+Tab cycles pages without taking left/right from controls within a page.
+    pub(crate) fn cycle_tab(&mut self, keys: &ButtonInput<KeyCode>) -> bool {
+        if !self.open
+            || self.close_requested
+            || !keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight])
+        {
+            return false;
+        }
+        let tabs = MenuTab::VARIANTS;
+        let index = tabs
+            .iter()
+            .position(|&tab| tab == self.tab)
+            .expect("the active tab must be in the player menu");
+        let step = if keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]) {
+            tabs.len() - 1
+        } else {
+            1
+        };
+        self.show(tabs[(index + step) % tabs.len()]);
+        true
     }
 
     // Keep capturing raw input until the end of the closing frame.
@@ -131,6 +156,9 @@ impl Plugin for PlayerMenuPlugin {
                     setup.run_if(resource_exists::<Items>.and_then(run_once)),
                     visibility,
                     scroll,
+                    map_ui::refresh
+                        .after(ExperienceUpdates)
+                        .run_if(|menu: Res<PlayerMenu>| menu.is_on(MenuTab::Map)),
                 )
                     .chain(),
             )
@@ -299,6 +327,7 @@ fn setup(items: Res<Items>, mut commands: Commands) {
                                 MenuTab::Inventory => inventory_ui::spawn(page),
                                 MenuTab::Equipment => inventory_ui::spawn_equipment(&items, page),
                                 MenuTab::Character => crate::attributes::spawn_character(page),
+                                MenuTab::Map => map_ui::spawn(page),
                             });
                         }
                     });

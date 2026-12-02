@@ -4,6 +4,7 @@ pub(crate) mod death_screen;
 pub(crate) mod dialogue_ui;
 pub(crate) mod inventory_ui;
 pub(crate) mod loot_ui;
+mod map_ui;
 pub(crate) mod menu_ui;
 pub(crate) mod quest_ui;
 pub(crate) mod ranged_hud;
@@ -15,7 +16,7 @@ pub(crate) mod trade_ui;
 
 use crate::{
     GameState,
-    camera::Orbit,
+    camera::{Orbit, orbit_forward},
     cave,
     combat::Health,
     content::Items,
@@ -606,8 +607,9 @@ pub(crate) fn pause(
         {
             return;
         }
-        if ((tab || inventory || quest_log || escape)
-            && menu.shortcuts(tab, inventory, quest_log, escape))
+        if (!escape && tab && menu.cycle_tab(&keys))
+            || ((tab || inventory || quest_log || escape)
+                && menu.shortcuts(tab, inventory, quest_log, escape))
             || menu.is_open()
         {
             return;
@@ -893,10 +895,17 @@ fn refresh_compass(
     }
 }
 
+/// Express a horizontal vector in the same east/north axes as the HUD compass.
+fn compass_plane(vector: Vec3) -> Vec2 {
+    let north = orbit_forward(0.0);
+    let east = north.cross(Vec3::Y);
+    Vec2::new(vector.dot(east), vector.dot(north))
+}
+
 fn camera_bearing(yaw: f32) -> (u16, &'static str) {
     const DIRECTIONS: [&str; 8] = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
-    // At zero yaw the camera looks toward -Z. Positive orbit yaw turns west.
-    let bearing = (-yaw).to_degrees().rem_euclid(360.0);
+    let facing = compass_plane(orbit_forward(yaw));
+    let bearing = facing.x.atan2(facing.y).to_degrees().rem_euclid(360.0);
     let degrees = bearing
         .round()
         .checked_as::<u16>()
@@ -1702,6 +1711,50 @@ mod tests {
         keys.release_all();
         keys.clear();
         keys.press(key);
+    }
+
+    #[test]
+    fn keyboard_cycles_to_and_from_map_and_reopens_it_after_escape() {
+        use menu_ui::MenuTab;
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin))
+            .insert_state(GameState::Playing)
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<Keybinds>()
+            .init_resource::<Dialogue>()
+            .init_resource::<PlayerMenu>()
+            .add_systems(PreUpdate, pause)
+            .add_systems(Last, menu_ui::close);
+
+        press_pause_key(&mut app, KeyCode::Tab);
+        app.update();
+        assert!(app.world().resource::<PlayerMenu>().is_on(MenuTab::Quest));
+
+        for (reverse, tab) in [
+            (true, MenuTab::Map),
+            (false, MenuTab::Quest),
+            (true, MenuTab::Map),
+        ] {
+            press_pause_key(&mut app, KeyCode::Tab);
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.press(KeyCode::ControlLeft);
+            if reverse {
+                keys.press(KeyCode::ShiftLeft);
+            }
+            app.update();
+            assert!(app.world().resource::<PlayerMenu>().is_on(tab));
+        }
+        press_pause_key(&mut app, KeyCode::Escape);
+        app.update();
+        assert!(!app.world().resource::<PlayerMenu>().is_open());
+        assert_eq!(
+            app.world().resource::<State<GameState>>().get(),
+            &GameState::Playing
+        );
+        press_pause_key(&mut app, KeyCode::Tab);
+        app.update();
+        assert!(app.world().resource::<PlayerMenu>().is_on(MenuTab::Map));
     }
 
     #[test]

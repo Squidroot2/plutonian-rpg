@@ -1,4 +1,5 @@
 use super::{Catalog, ContentId, positive};
+use crate::dungeon::Area;
 use bevy::prelude::*;
 use serde::Deserialize;
 use std::collections::BTreeSet;
@@ -23,6 +24,8 @@ impl Catalog for Locations {
 pub(crate) struct LocationDefinition {
     pub(crate) id: LocationId,
     pub(crate) name: String,
+    #[serde(default)]
+    pub(crate) area: Area,
     pub(crate) position: [f32; 3],
     pub(crate) radius_m: f32,
     pub(crate) xp: u16,
@@ -41,6 +44,15 @@ pub(crate) enum LandmarkKind {
     Hatch([f32; 3]),
     WaystoneTrail(Vec<[f32; 3]>),
     Escarpment(Vec<[f32; 3]>),
+}
+
+impl LandmarkKind {
+    pub(crate) fn points(&self) -> &[[f32; 3]] {
+        match self {
+            Self::Beacon(point) | Self::Hatch(point) => std::slice::from_ref(point),
+            Self::WaystoneTrail(points) | Self::Escarpment(points) => points,
+        }
+    }
 }
 
 impl Locations {
@@ -66,20 +78,17 @@ impl Locations {
             if !ids.insert(landmark.id) {
                 return Err(format!("Duplicate landmark ID {}", landmark.id));
             }
-            let points: &[[f32; 3]] = match &landmark.kind {
-                LandmarkKind::Beacon(point) | LandmarkKind::Hatch(point) => {
-                    std::slice::from_ref(point)
-                }
-                LandmarkKind::WaystoneTrail(points) | LandmarkKind::Escarpment(points) => {
-                    if points.len() < 2 {
-                        return Err(format!(
-                            "Landmark {} needs at least two points",
-                            landmark.id
-                        ));
-                    }
-                    points
-                }
-            };
+            let points = landmark.kind.points();
+            if matches!(
+                landmark.kind,
+                LandmarkKind::WaystoneTrail(_) | LandmarkKind::Escarpment(_)
+            ) && points.len() < 2
+            {
+                return Err(format!(
+                    "Landmark {} needs at least two points",
+                    landmark.id
+                ));
+            }
             if points
                 .iter()
                 .any(|point| !Vec3::from_array(*point).is_finite())

@@ -1,7 +1,7 @@
 (
     locations: [
         (id: "nivalis", name: "Nivalis", position: (0.0, 0.0, 5.0), radius_m: 45.0, xp: 0),
-        (id: "old_relay", name: "The Old Relay", position: (-3.0, 0.0, 1.0), radius_m: 12.0, xp: 50),
+        (id: "old_relay", name: "The Old Relay", area: OldRelay, position: (0.0, -10.0, -10.65), radius_m: 12.0, xp: 50),
         (id: "hushcap_caverns", name: "Hushcap Caverns", position: (14.0, -1.83, 83.95), radius_m: 15.0, xp: 50),
         (id: "south_basin", name: "South Basin", position: (0.0, 0.0, 60.0), radius_m: 60.0, xp: 40),
         (id: "worm_nest", name: "The worm nest", position: (-47.0, 0.0, -66.5), radius_m: 18.0, xp: 40),
