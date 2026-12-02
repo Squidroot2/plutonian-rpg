@@ -196,3 +196,126 @@ fn initial_tradables_have_positive_base_values_and_non_positive_is_rejected() {
         .expect_err("beacon_core cannot have a base value");
     assert!(error.contains(Items::PATH) && error.contains("beacon_core"));
 }
+
+/// Temporary copy of the shipped catalog files for testing loader failures and subset isolation,
+/// cleaned up automatically on drop.
+struct TempDataRoot(std::path::PathBuf);
+
+impl TempDataRoot {
+    fn copy_shipped(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!(
+            "plutonian-rpg-catalog-test-{name}-{}",
+            std::process::id()
+        ));
+        if dir.exists() {
+            std::fs::remove_dir_all(&dir).expect("stale temp data root can be removed");
+        }
+        let source = std::path::Path::new("data");
+        for relative in [
+            "items/catalog.item.ron",
+            "enemies/catalog.enemy.ron",
+            "world/catalog.placement.ron",
+            "npcs/catalog.npc.ron",
+            "powers/catalog.power.ron",
+            "locations/catalog.location.ron",
+            "backgrounds/catalog.background.ron",
+            "dialogue/catalog.dialogue.ron",
+            "quests/catalog.quest.ron",
+        ] {
+            let dst = dir.join(relative);
+            if let Some(parent) = dst.parent() {
+                std::fs::create_dir_all(parent).expect("temp catalog parent directory creates");
+            }
+            std::fs::copy(source.join(relative), dst).expect("shipped catalog copies");
+        }
+        Self(dir)
+    }
+
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl Drop for TempDataRoot {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn validator_reports_every_catalog_in_order_and_prefixes_errors() {
+    let mut reported = Vec::new();
+    let catalogs = load_catalogs_with_report(
+        std::path::Path::new("data"),
+        CatalogSelection::ALL,
+        |path| reported.push(path.to_owned()),
+    )
+    .expect("shipped data root validates");
+    assert!(catalogs.locations.is_some());
+    assert!(catalogs.dialogue.is_some());
+    assert!(catalogs.quests.is_some());
+    assert_eq!(
+        reported,
+        vec![
+            "items/catalog.item.ron",
+            "enemies/catalog.enemy.ron",
+            "world/catalog.placement.ron",
+            "npcs/catalog.npc.ron",
+            "powers/catalog.power.ron",
+            "locations/catalog.location.ron",
+            "backgrounds/catalog.background.ron",
+            "dialogue/catalog.dialogue.ron",
+            "quests/catalog.quest.ron",
+        ]
+    );
+    validate_data_root(std::path::Path::new("data")).expect("validate_data_root succeeds");
+
+    let temp = TempDataRoot::copy_shipped("error-prefix");
+    std::fs::write(temp.path().join("world/catalog.placement.ron"), "(")
+        .expect("corrupt placement catalog writes");
+    let mut reported_before_failure = Vec::new();
+    let error = load_catalogs_with_report(temp.path(), CatalogSelection::ALL, |path| {
+        reported_before_failure.push(path.to_owned());
+    })
+    .err()
+    .expect("corrupt placement catalog must fail");
+    assert_eq!(
+        reported_before_failure,
+        vec!["items/catalog.item.ron", "enemies/catalog.enemy.ron"]
+    );
+    assert!(
+        error.starts_with("world/catalog.placement.ron: "),
+        "unexpected error: {error}"
+    );
+    let validator_error =
+        validate_data_root(temp.path()).expect_err("validate_data_root must fail");
+    assert!(
+        validator_error.starts_with("world/catalog.placement.ron: "),
+        "unexpected validator error: {validator_error}"
+    );
+}
+
+#[test]
+fn save_and_sim_catalog_subsets_ignore_unrelated_catalogs() {
+    let save_temp = TempDataRoot::copy_shipped("save-subset");
+    std::fs::remove_file(save_temp.path().join("dialogue/catalog.dialogue.ron"))
+        .expect("dialogue catalog removes");
+    std::fs::write(save_temp.path().join("quests/catalog.quest.ron"), "(")
+        .expect("corrupt quest catalog writes");
+    read_save_catalogs(save_temp.path())
+        .expect("save catalog loading ignores missing dialogue and invalid quests");
+    let full_error =
+        validate_data_root(save_temp.path()).expect_err("full validation still checks dialogue");
+    assert!(full_error.starts_with("dialogue/catalog.dialogue.ron: "));
+
+    let sim_temp = TempDataRoot::copy_shipped("sim-subset");
+    std::fs::remove_file(sim_temp.path().join("locations/catalog.location.ron"))
+        .expect("locations catalog removes");
+    std::fs::remove_file(sim_temp.path().join("dialogue/catalog.dialogue.ron"))
+        .expect("dialogue catalog removes");
+    let sim_catalogs = load_catalogs(sim_temp.path(), CatalogSelection::SIM)
+        .expect("sim catalog loading ignores missing locations and dialogue");
+    assert!(sim_catalogs.locations.is_none());
+    assert!(sim_catalogs.dialogue.is_none());
+    assert!(sim_catalogs.quests.is_some());
+}

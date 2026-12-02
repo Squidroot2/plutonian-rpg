@@ -173,97 +173,170 @@ fn register<T: Catalog>(app: &mut App) {
         .register_asset_loader(CatalogLoader::<T>(PhantomData));
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct CatalogSelection {
+    pub(crate) locations: bool,
+    pub(crate) dialogue: bool,
+    pub(crate) quests: bool,
+}
+
+impl CatalogSelection {
+    pub(crate) const ALL: Self = Self {
+        locations: true,
+        dialogue: true,
+        quests: true,
+    };
+
+    pub(crate) const SAVE: Self = Self {
+        locations: true,
+        dialogue: false,
+        quests: false,
+    };
+
+    pub(crate) const SIM: Self = Self {
+        locations: false,
+        dialogue: false,
+        quests: true,
+    };
+}
+
+pub(crate) struct LoadedCatalogs {
+    pub(crate) items: Items,
+    pub(crate) enemies: Enemies,
+    pub(crate) placements: Placements,
+    pub(crate) npcs: Npcs,
+    pub(crate) powers: Powers,
+    #[allow(
+        dead_code,
+        reason = "Loaded and validated by the shared loader; read in tests and available for future tool callers"
+    )]
+    pub(crate) locations: Option<Locations>,
+    pub(crate) backgrounds: Backgrounds,
+    #[allow(
+        dead_code,
+        reason = "Loaded and validated by the shared loader; read in tests and available for future tool callers"
+    )]
+    pub(crate) dialogue: Option<crate::dialogue::DialogueCatalog>,
+    pub(crate) quests: Option<crate::quest::QuestCatalog>,
+}
+
+fn catalog_relative_path<T: Catalog>() -> &'static str {
+    T::PATH
+        .strip_prefix("data://")
+        .expect("catalog uses the data asset source")
+}
+
+fn load_one_catalog<T: serde::de::DeserializeOwned>(
+    root: &std::path::Path,
+    relative_path: &str,
+    validate: impl FnOnce(&T) -> Result<(), String>,
+    on_validated: &mut impl FnMut(&str),
+) -> Result<T, String> {
+    let catalog: T =
+        read_ron(root.join(relative_path)).map_err(|error| format!("{relative_path}: {error}"))?;
+    validate(&catalog).map_err(|error| format!("{relative_path}: {error}"))?;
+    on_validated(relative_path);
+    Ok(catalog)
+}
+
+fn load_asset_catalog<T: Catalog>(
+    root: &std::path::Path,
+    validate: impl FnOnce(&T) -> Result<(), String>,
+    on_validated: &mut impl FnMut(&str),
+) -> Result<T, String> {
+    load_one_catalog(root, catalog_relative_path::<T>(), validate, on_validated)
+}
+
+/// Read and validate the selected authored catalogs beneath `root`, invoking `on_validated`
+/// with each catalog's relative path as it passes validation.
+pub(crate) fn load_catalogs_with_report(
+    root: &std::path::Path,
+    selection: CatalogSelection,
+    mut on_validated: impl FnMut(&str),
+) -> Result<LoadedCatalogs, String> {
+    // Keep these checks in sync with `validate_catalogs`; this path adds per-file reporting.
+    let items: Items = load_asset_catalog(root, Items::validate, &mut on_validated)?;
+    let enemies: Enemies = load_asset_catalog(
+        root,
+        |catalog: &Enemies| catalog.validate(&items),
+        &mut on_validated,
+    )?;
+    let placements: Placements = load_asset_catalog(
+        root,
+        |catalog: &Placements| catalog.validate(&items, &enemies),
+        &mut on_validated,
+    )?;
+    let npcs: Npcs = load_asset_catalog(
+        root,
+        |catalog: &Npcs| catalog.validate(&items),
+        &mut on_validated,
+    )?;
+    let powers: Powers = load_asset_catalog(root, Powers::validate, &mut on_validated)?;
+    let locations = selection
+        .locations
+        .then(|| load_asset_catalog(root, Locations::validate, &mut on_validated))
+        .transpose()?;
+    let backgrounds: Backgrounds = load_asset_catalog(
+        root,
+        |catalog: &Backgrounds| catalog.validate(&items, &powers),
+        &mut on_validated,
+    )?;
+    let dialogue = selection
+        .dialogue
+        .then(|| {
+            load_one_catalog(
+                root,
+                crate::dialogue::DialogueCatalog::PATH,
+                crate::dialogue::DialogueCatalog::validate_content,
+                &mut on_validated,
+            )
+        })
+        .transpose()?;
+    let quests = selection
+        .quests
+        .then(|| {
+            load_one_catalog(
+                root,
+                crate::quest::QuestCatalog::PATH,
+                crate::quest::QuestCatalog::validate,
+                &mut on_validated,
+            )
+        })
+        .transpose()?;
+
+    Ok(LoadedCatalogs {
+        items,
+        enemies,
+        placements,
+        npcs,
+        powers,
+        locations,
+        backgrounds,
+        dialogue,
+        quests,
+    })
+}
+
+/// Read and validate the selected authored catalogs beneath `root` without booting Bevy.
+pub(crate) fn load_catalogs(
+    root: &std::path::Path,
+    selection: CatalogSelection,
+) -> Result<LoadedCatalogs, String> {
+    load_catalogs_with_report(root, selection, |_| {})
+}
+
 pub(crate) fn read_save_catalogs(
     root: &std::path::Path,
 ) -> io::Result<(Items, Placements, Powers)> {
-    fn read<T: Catalog>(root: &std::path::Path) -> io::Result<T> {
-        let relative = T::PATH
-            .strip_prefix("data://")
-            .expect("catalog uses the data asset source");
-        read_ron(root.join(relative))
-    }
-
-    let items = read(root)?;
-    let enemies = read(root)?;
-    let placements = read(root)?;
-    let npcs = read(root)?;
-    let powers = read(root)?;
-    let backgrounds: Backgrounds = read(root)?;
-    let locations: Locations = read(root)?;
-    locations.validate().map_err(io::Error::other)?;
-    validate_catalogs(&items, &enemies, &placements, &npcs, &powers, &backgrounds)
-        .map_err(io::Error::other)?;
-    Ok((items, placements, powers))
+    let catalogs = load_catalogs(root, CatalogSelection::SAVE).map_err(io::Error::other)?;
+    Ok((catalogs.items, catalogs.placements, catalogs.powers))
 }
 
 /// Read and validate every authored gameplay catalog beneath `root` without booting Bevy.
 pub fn validate_data_root(root: &std::path::Path) -> Result<(), String> {
-    fn read<T: Catalog>(root: &std::path::Path) -> Result<T, String> {
-        let relative = T::PATH
-            .strip_prefix("data://")
-            .expect("catalog uses the data asset source");
-        read_ron(root.join(relative)).map_err(|error| error.to_string())
-    }
-
-    fn validate<T>(
-        path: &str,
-        result: Result<T, String>,
-        validate: impl FnOnce(&T) -> Result<(), String>,
-    ) -> Result<T, String> {
-        let catalog = result.map_err(|error| format!("{path}: {error}"))?;
-        validate(&catalog).map_err(|error| format!("{path}: {error}"))?;
+    load_catalogs_with_report(root, CatalogSelection::ALL, |path| {
         println!("Validated {path}");
-        Ok(catalog)
-    }
-
-    // Keep these checks in sync with `validate_catalogs`; this path adds per-file reporting.
-    let items: Items = validate("items/catalog.item.ron", read(root), |catalog: &Items| {
-        catalog.validate()
     })?;
-    let enemies: Enemies = validate(
-        "enemies/catalog.enemy.ron",
-        read(root),
-        |catalog: &Enemies| catalog.validate(&items),
-    )?;
-    validate(
-        "world/catalog.placement.ron",
-        read(root),
-        |catalog: &Placements| catalog.validate(&items, &enemies),
-    )?;
-    validate("npcs/catalog.npc.ron", read(root), |catalog: &Npcs| {
-        catalog.validate(&items)
-    })?;
-    let powers: Powers = validate(
-        "powers/catalog.power.ron",
-        read(root),
-        |catalog: &Powers| catalog.validate(),
-    )?;
-    validate(
-        "locations/catalog.location.ron",
-        read(root),
-        |catalog: &Locations| catalog.validate(),
-    )?;
-    validate(
-        "backgrounds/catalog.background.ron",
-        read(root),
-        |catalog: &Backgrounds| catalog.validate(&items, &powers),
-    )?;
-
-    let dialogue_path = "dialogue/catalog.dialogue.ron";
-    let dialogue: crate::dialogue::DialogueCatalog =
-        read_ron(root.join(dialogue_path)).map_err(|error| format!("{dialogue_path}: {error}"))?;
-    dialogue
-        .validate_content()
-        .map_err(|error| format!("{dialogue_path}: {error}"))?;
-    println!("Validated {dialogue_path}");
-
-    let quest_path = "quests/catalog.quest.ron";
-    let quests: crate::quest::QuestCatalog =
-        read_ron(root.join(quest_path)).map_err(|error| format!("{quest_path}: {error}"))?;
-    quests
-        .validate()
-        .map_err(|error| format!("{quest_path}: {error}"))?;
-    println!("Validated {quest_path}");
     Ok(())
 }
 
@@ -285,7 +358,7 @@ fn validate_catalogs(
     powers: &Powers,
     backgrounds: &Backgrounds,
 ) -> Result<(), String> {
-    // Keep this list in sync with `validate_data_root`, which reports each catalog separately.
+    // Keep this list in sync with `load_catalogs_with_report`, which loads and validates each catalog.
     items.validate()?;
     enemies.validate(items)?;
     placements.validate(items, enemies)?;

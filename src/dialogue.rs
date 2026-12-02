@@ -101,6 +101,8 @@ enum Reply {
 }
 
 impl DialogueCatalog {
+    pub(crate) const PATH: &str = "dialogue/catalog.dialogue.ron";
+
     pub(crate) fn profile(&self, id: &str) -> Option<&Profile> {
         self.profiles.iter().find(|profile| profile.id == id)
     }
