@@ -390,6 +390,16 @@ impl Snapshot {
                     && pickup.stack.item != ItemKind::BeaconCore
                     && Vec3::from_array(pickup.position).is_finite()
             })
+            && self.corpse_loot.iter().all(|(id, stacks)| {
+                !stacks.is_empty()
+                    && stacks
+                        .iter()
+                        .all(|stack| stack.quantity > 0 && stack.item != ItemKind::BeaconCore)
+                    && self
+                        .encounters
+                        .get(id)
+                        .is_some_and(|encounter| encounter.actor.health <= 0.0)
+            })
             && self.powers.active.is_none_or(|id| self.powers.knows(id))
             && self
                 .merchants
@@ -489,6 +499,11 @@ impl Snapshot {
         let added: BTreeSet<_> = placements.encounter_ids().collect();
         self.encounters
             .retain(|id, _| !matches!(id, EncounterId::Added(_)) || added.contains(id));
+        self.corpse_loot.retain(|id, _| {
+            self.encounters
+                .get(id)
+                .is_some_and(|encounter| encounter.actor.health <= 0.0)
+        });
         self.experience
             .encounter_contributions
             .retain(|id| self.encounters.contains_key(id));
@@ -1482,8 +1497,8 @@ fn restore_actors(
                 && save.experience.encounter_contributions.contains(id);
             if encounter.actor.health <= 0.0 {
                 match save.corpse_loot.get(id) {
-                    Some(stacks) => loot.stacks.clone_from(stacks),
-                    None => {
+                    Some(stacks) if !stacks.is_empty() => loot.stacks.clone_from(stacks),
+                    _ => {
                         loot.stacks.clear();
                         commands.entity(entity).insert(Visibility::Hidden);
                     }
@@ -1844,6 +1859,138 @@ mod tests {
             fresh.get::<Visibility>(fresh_worm),
             Some(&Visibility::Hidden)
         );
+    }
+
+    #[test]
+    fn corpse_loot_validation_rejects_bad_stacks_and_stray_keys() {
+        let dir = TestDirectory::new();
+        let (mut world, bed, _, _) = bed_world(dir.path());
+        stage_corpses(&mut world);
+        interact_with(&mut world, bed);
+        let base = world
+            .resource::<RunSave>()
+            .checkpoint()
+            .expect("sleep saved")
+            .clone();
+        assert!(base.is_valid());
+        let guard = EncounterId::Guard(GuardPost::West);
+        let mut unknown_id = base.clone();
+        unknown_id.corpse_loot.insert(
+            EncounterId::Added(ContentId::new("no_such_fight")),
+            vec![Pickup {
+                item: ItemKind::Scrap,
+                quantity: 1,
+            }],
+        );
+        assert!(!unknown_id.is_valid());
+        let mut live_key = base.clone();
+        live_key.corpse_loot.insert(
+            EncounterId::Added(ContentId::new("far_trail_worm")),
+            vec![Pickup {
+                item: ItemKind::Scrap,
+                quantity: 1,
+            }],
+        );
+        assert!(!live_key.is_valid());
+        let mut zero_quantity = base.clone();
+        zero_quantity.corpse_loot.insert(
+            guard,
+            vec![Pickup {
+                item: ItemKind::Scrap,
+                quantity: 0,
+            }],
+        );
+        assert!(!zero_quantity.is_valid());
+        let mut quest_item = base.clone();
+        quest_item.corpse_loot.insert(
+            guard,
+            vec![Pickup {
+                item: ItemKind::BeaconCore,
+                quantity: 1,
+            }],
+        );
+        assert!(!quest_item.is_valid());
+        let mut empty_stacks = base.clone();
+        empty_stacks.corpse_loot.insert(guard, Vec::new());
+        assert!(!empty_stacks.is_valid());
+    }
+
+    #[test]
+    fn apply_catalogs_prunes_corpse_loot_without_a_dead_encounter() {
+        let dir = TestDirectory::new();
+        let (mut world, bed, _, _) = bed_world(dir.path());
+        stage_corpses(&mut world);
+        interact_with(&mut world, bed);
+        let mut snapshot = world
+            .resource::<RunSave>()
+            .checkpoint()
+            .expect("sleep saved")
+            .clone();
+        let guard = EncounterId::Guard(GuardPost::West);
+        assert!(snapshot.corpse_loot.contains_key(&guard));
+        snapshot.corpse_loot.insert(
+            EncounterId::Added(ContentId::new("no_such_fight")),
+            vec![Pickup {
+                item: ItemKind::Scrap,
+                quantity: 1,
+            }],
+        );
+        snapshot.corpse_loot.insert(
+            EncounterId::Added(ContentId::new("far_trail_worm")),
+            vec![Pickup {
+                item: ItemKind::Scrap,
+                quantity: 1,
+            }],
+        );
+        snapshot
+            .apply_catalogs(
+                test_items(),
+                crate::content::test_placements(),
+                crate::content::test_powers(),
+            )
+            .expect("pruning keeps the snapshot loadable");
+        assert!(
+            !snapshot
+                .corpse_loot
+                .contains_key(&EncounterId::Added(ContentId::new("no_such_fight")))
+        );
+        assert!(
+            !snapshot
+                .corpse_loot
+                .contains_key(&EncounterId::Added(ContentId::new("far_trail_worm")))
+        );
+        assert!(snapshot.corpse_loot.contains_key(&guard));
+    }
+
+    #[test]
+    fn restore_treats_empty_corpse_loot_as_looted() {
+        let dir = TestDirectory::new();
+        let (mut world, bed, _, _) = bed_world(dir.path());
+        stage_corpses(&mut world);
+        interact_with(&mut world, bed);
+        let mut snapshot = world
+            .resource::<RunSave>()
+            .checkpoint()
+            .expect("sleep saved")
+            .clone();
+        snapshot
+            .corpse_loot
+            .insert(EncounterId::Guard(GuardPost::West), Vec::new());
+        let fresh_dir = TestDirectory::new();
+        let (mut fresh, _, _, _) = bed_world(fresh_dir.path());
+        fresh.insert_resource(RunSave(Some(Arc::new(snapshot))));
+        fresh
+            .run_system_once(restore_actors)
+            .expect("restore actors");
+        let guard = find_encounter(&mut fresh, EncounterId::Guard(GuardPost::West));
+        assert!(fresh.get::<Dead>(guard).is_some());
+        assert!(
+            fresh
+                .get::<CorpseLoot>(guard)
+                .expect("guard corpse loot")
+                .is_empty()
+        );
+        assert_eq!(fresh.get::<Visibility>(guard), Some(&Visibility::Hidden));
     }
 
     #[test]
