@@ -1,3 +1,5 @@
+mod map;
+
 use crate::{
     CombatAudio, GameState, add_desktop_rendering, add_game_plugins,
     camera::{FollowCamera, Orbit},
@@ -6,12 +8,12 @@ use crate::{
     interaction::{InteractionTarget, Nearby},
     loading::LoadStatus,
     player::{Dodge, PLAYER_GROUND_OFFSET, Player},
-    save::SavePlugin,
-    smoke::inventory::click,
+    save::{SavePlugin, SaveSlot},
+    smoke::{SmokeInputPlugin, inventory::click},
     terrain::walkable_height,
     ui::{
         menu_ui::{MenuTab, PlayerMenu},
-        title::{TitleBackdrop, TitleInput},
+        title::{TitleBackdrop, TitleInput, profession::ProfessionPicker},
     },
     world::{SmokeRun, WorldLayout},
 };
@@ -40,7 +42,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-const USAGE: &str = "Usage: plutonian-shots --out <dir>";
+const USAGE: &str = "Usage: plutonian-shots [--map] --out <dir>\n\
+    --map  Capture only the Map tab: map-fresh.png, map-partly-explored.png, map-relay-loaded.png.";
 const SHOT_WIDTH: u32 = 1280;
 const SHOT_HEIGHT: u32 = 800;
 const FRAME_STEP: Duration = Duration::from_millis(20);
@@ -60,12 +63,26 @@ const CAVERN_LOOK_TARGET: Vec3 = Vec3::new(4.6, CHAMBER_FLOOR_Y + 1.5, 124.4);
 struct OutputDir(PathBuf);
 
 #[derive(Resource, Default, Debug, Clone, Copy, PartialEq, Eq)]
+enum ShotSuite {
+    #[default]
+    Documentation,
+    Map,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct ShotOptions {
+    out_dir: PathBuf,
+    suite: ShotSuite,
+}
+
+#[derive(Resource, Default, Debug, Clone, Copy, PartialEq, Eq)]
 enum ShotStep {
     #[default]
     TitleReady,
     WaitTitleCapture(Entity),
     OpenNameEntry,
     SubmitName,
+    ConfirmProfession,
     WaitPlaying,
     SettleTent(u8),
     WaitTentCapture(Entity),
@@ -82,11 +99,14 @@ enum ShotStep {
     CloseCharacterMenu,
     SettleCavern(u8),
     WaitCavernCapture(Entity),
+    OpenMap(map::View),
+    SettleMap(map::View, u8),
+    WaitMapCapture(map::View, Entity),
 }
 
 /// Capture scripted desktop screenshots for documentation and README assets.
 pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> {
-    let Some(out_dir) = parse_args(args)? else {
+    let Some(ShotOptions { out_dir, suite }) = parse_args(args)? else {
         println!("{USAGE}");
         return Ok(AppExit::Success);
     };
@@ -126,7 +146,15 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
         None,
         CombatAudio::Enabled,
     );
-    app.insert_resource(OutputDir(out_dir))
+    let _checkpoint = if suite == ShotSuite::Map {
+        crate::ui::settings::hide_fps_for_capture(&mut app);
+        Some(map::stage_checkpoint(app.world().resource::<SaveSlot>())?)
+    } else {
+        None
+    };
+    app.add_plugins(SmokeInputPlugin)
+        .insert_resource(OutputDir(out_dir))
+        .insert_resource(suite)
         .insert_resource(SmokeRun(Instant::now()))
         .insert_resource(TimeUpdateStrategy::ManualDuration(FRAME_STEP))
         .init_resource::<ShotStep>()
@@ -140,7 +168,10 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
         )
         .add_systems(
             PreUpdate,
-            drive_world
+            (
+                drive_world.run_if(resource_equals(ShotSuite::Documentation)),
+                map::drive.run_if(resource_equals(ShotSuite::Map)),
+            )
                 .after(InputSystems)
                 .before(crate::player::input)
                 .before(crate::ui::pause)
@@ -150,12 +181,15 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
     Ok(app.run())
 }
 
-fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Option<PathBuf>, String> {
+fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Option<ShotOptions>, String> {
     let mut out_dir: Option<PathBuf> = None;
+    let mut suite = ShotSuite::default();
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
         if arg == "--help" || arg == "-h" {
             return Ok(None);
+        } else if arg == "--map" {
+            suite = ShotSuite::Map;
         } else if arg == "--out" {
             let value = args
                 .next()
@@ -170,7 +204,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Option<PathBuf
         }
     }
     out_dir
-        .map(Some)
+        .map(|out_dir| Some(ShotOptions { out_dir, suite }))
         .ok_or_else(|| format!("--out is required\n{USAGE}"))
 }
 
@@ -208,6 +242,8 @@ fn drive_title(
     captures: Query<(), With<Screenshot>>,
     assets: Res<Assets<Image>>,
     time: Res<Time>,
+    suite: Res<ShotSuite>,
+    profession: Res<ProfessionPicker>,
     out_dir: Res<OutputDir>,
     mut step: ResMut<ShotStep>,
     mut ready_at: Local<Option<Duration>>,
@@ -225,8 +261,16 @@ fn drive_title(
             {
                 let start = *ready_at.get_or_insert(time.elapsed());
                 if time.elapsed() - start >= TITLE_SETTLE_DELAY {
-                    let entity = capture_to(&mut commands, &out_dir.0, "title.png");
-                    *step = ShotStep::WaitTitleCapture(entity);
+                    *step = match *suite {
+                        ShotSuite::Documentation => {
+                            let entity = capture_to(&mut commands, &out_dir.0, "title.png");
+                            ShotStep::WaitTitleCapture(entity)
+                        }
+                        ShotSuite::Map => {
+                            keys.press(KeyCode::Enter);
+                            ShotStep::OpenNameEntry
+                        }
+                    };
                 }
             }
         }
@@ -267,8 +311,12 @@ fn drive_title(
                         window,
                     });
                 }
-                *step = ShotStep::WaitPlaying;
+                *step = ShotStep::ConfirmProfession;
             }
+        }
+        ShotStep::ConfirmProfession if profession.is_open() => {
+            keys.press(KeyCode::Enter);
+            *step = ShotStep::WaitPlaying;
         }
         _ => {}
     }
@@ -310,6 +358,7 @@ fn drive_world(mut drive: WorldDrive) {
     let filter = SpatialQueryFilter::from_excluded_entities([player_entity]);
     match *drive.step {
         ShotStep::WaitPlaying => {
+            drive.keys.release(KeyCode::Enter);
             let delta = TENT_BED_POS - transform.translation;
             drive.orbit.yaw = (-delta.x).atan2(-delta.z) + 0.35;
             drive.orbit.pitch = 0.28;
@@ -558,9 +607,24 @@ mod tests {
         assert_eq!(parse_args(["--help".into()]), Ok(None));
         assert_eq!(
             parse_args(["--out".into(), "docs/images".into()]),
-            Ok(Some(PathBuf::from("docs/images")))
+            Ok(Some(ShotOptions {
+                out_dir: PathBuf::from("docs/images"),
+                suite: ShotSuite::Documentation,
+            }))
         );
         assert!(parse_args(["--out".into()]).is_err());
         assert!(parse_args(["--unknown".into()]).is_err());
+    }
+
+    #[test]
+    fn map_mode_is_opt_in_and_still_requires_an_output_directory() {
+        assert!(parse_args(["--map".into()]).is_err());
+        assert_eq!(
+            parse_args(["--map".into(), "--out".into(), "map-shots".into()]),
+            Ok(Some(ShotOptions {
+                out_dir: PathBuf::from("map-shots"),
+                suite: ShotSuite::Map,
+            }))
+        );
     }
 }

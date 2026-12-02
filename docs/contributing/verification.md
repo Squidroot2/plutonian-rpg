@@ -187,5 +187,16 @@ It runs on a desktop with GPU access at a fixed 1280×800 windowed resolution,
 uses isolated temporary save and config directories so player files are untouched,
 and writes the scripted PNGs (`title.png`, `tent-bed.png`, `nivalis-courtyard.png`, `nemi-dialogue.png`, `character-menu.png`, and `hushcap-caverns.png`) to the `--out` directory.
 
+For Map tab work, capture only the map views:
+
+```sh
+cargo run --locked --bin plutonian-shots --features smoke -- --map --out /tmp/plutonian-map-shots
+```
+
+This writes `map-fresh.png` (Nivalis only),
+`map-partly-explored.png` (South Basin and the latest-discovery label),
+and `map-relay-loaded.png` (the interior pin after loading the golden Relay checkpoint).
+Use the PNGs to review layout and compare changes.
+
 Manual acceptance: walk and sprint, jump and land, traverse the trail rise, push against habitat/cavern walls, orbit the camera near obstructions, try interacting out of range or through a wall, read/dismiss each dialogue, collect the core once, return to Nemi, confirm the lit beacon, pause/resume using keys and buttons, fall off the ice shelf, pick up materials on the trail and in the cavern, use the inventory quantity field and buttons, drop and recollect stacks near slopes and walls, equip and swap both gear sets, unequip/drop/recollect gear, inspect its fit during animation, and choose **Start Game** after relaunching to confirm fresh quest, inventory, and equipment state.
 Automated checks cannot establish how comfortable the movement or composition feels.

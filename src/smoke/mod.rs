@@ -10,10 +10,10 @@ mod perimeter;
 mod spear;
 mod worm;
 
-pub(crate) use self::input::IgnoreDesktopInput;
+pub(crate) use self::input::{IgnoreDesktopInput, SmokeInputPlugin};
 use self::{
     equipment::{EquipmentSmoke, EquipmentSmokePlugin},
-    input::{ScriptText, ScriptedTextInput, SmokeInputPlugin},
+    input::{ScriptText, ScriptedTextInput},
     inventory::{InventorySmoke, InventorySmokePlugin, click, walk},
     spear::{SpearSmoke, SpearSmokePlugin},
 };
