@@ -31,7 +31,12 @@ or total variants such as
 no `unwrap` — `expect` names
 the violated invariant;
 no function over 150 lines;
-the `perf` group denied.
+the `perf` group denied;
+every `#[allow]` and `#[expect]`
+carries a `reason` naming the
+reader or the invariant, not
+the lint name (`allow_attributes_without_reason`
+denied).
 Meeting the lints only at
 verification means rewriting
 finished code to satisfy them;

@@ -12,7 +12,10 @@ use std::{collections::BTreeMap, fmt, ops::Index};
 #[serde(transparent)]
 pub struct ItemKind(ContentId);
 
-#[allow(non_upper_case_globals)]
+#[allow(
+    non_upper_case_globals,
+    reason = "Item kinds are written as PascalCase constants matching the catalog content ids."
+)]
 impl ItemKind {
     pub const Battery: Self = Self(ContentId::new("battery"));
     pub const Scrap: Self = Self(ContentId::new("scrap"));

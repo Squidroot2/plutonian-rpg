@@ -164,7 +164,6 @@ fn cancel_blocking(mut stances: Query<&mut BlockStance, With<Player>>) {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn player_blocking(
     time: Res<Time>,
     items: Res<Items>,
