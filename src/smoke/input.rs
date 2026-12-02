@@ -13,7 +13,7 @@ use bevy::{
 #[derive(Default, Resource)]
 pub(crate) struct IgnoreDesktopInput;
 
-pub(super) struct SmokeInputPlugin;
+pub(crate) struct SmokeInputPlugin;
 
 impl Plugin for SmokeInputPlugin {
     fn build(&self, app: &mut App) {

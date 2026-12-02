@@ -554,6 +554,11 @@ impl SaveSlot {
         }
     }
 
+    #[cfg(feature = "smoke")]
+    pub(crate) fn directory(&self) -> Option<&Path> {
+        self.directory.as_deref()
+    }
+
     #[cfg(test)]
     pub(crate) fn open(directory: Option<PathBuf>) -> Self {
         let mut slot = Self::new(directory);

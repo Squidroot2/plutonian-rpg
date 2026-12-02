@@ -255,6 +255,11 @@ impl Plugin for SettingsPlugin {
     }
 }
 
+#[cfg(feature = "smoke")]
+pub(crate) fn hide_fps_for_capture(app: &mut App) {
+    app.insert_resource(FpsPosition::Disabled);
+}
+
 fn apply_master_volume(volume: Res<MasterVolume>, mut global: ResMut<GlobalVolume>) {
     if volume.is_changed() {
         global.volume = Volume::Linear(volume.0);
