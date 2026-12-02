@@ -23,7 +23,14 @@
     }
   },
   "collected_pickups": [],
-  "corpse_loot": {},
+  "corpse_loot": {
+    "guard_west": [
+      {
+        "item": "guard_polearm",
+        "quantity": 1
+      }
+    ]
+  },
   "dungeons": {
     "old_relay": {
       "gate": "Open"
@@ -272,7 +279,7 @@
     },
     "guard_west": {
       "actor": {
-        "health": 140.0,
+        "health": 0.0,
         "position": [
           -4.21999979019165,
           0.05658555030822754,

@@ -2051,6 +2051,14 @@ mod tests {
             crate::content::test_powers(),
         )
         .expect("validate inspected fixture");
+        assert_eq!(
+            save.corpse_loot[&EncounterId::Guard(GuardPost::West)],
+            vec![Pickup {
+                item: ItemKind::parse("guard_polearm").expect("shipped guard weapon"),
+                quantity: 1,
+            }],
+            "the fixture's dead guard round-trips its corpse stacks through the wire format"
+        );
         let catalog =
             ron::from_str(include_str!("../data/quests/catalog.quest.ron")).expect("quest catalog");
         QuestJournal::from_snapshot(catalog, WorldLayout::Outpost, &save.journal)
