@@ -4,7 +4,7 @@ use std::{path::PathBuf, process::ExitCode};
 const USAGE: &str = "Usage: plutonian-sim [--data-root <dir>] [--ranks <rank>[,<rank>...]]\n\
      \n\
      Print deterministic combat balance tables from the authored catalogs.\n\
-     The starting rank profile is always included; --ranks replaces the\n\
+     The baseline rank profile is always included; --ranks replaces the\n\
      default all-ranks profiles (10, 25, 50, 100).";
 
 fn main() -> ExitCode {

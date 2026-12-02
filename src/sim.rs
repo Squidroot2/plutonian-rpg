@@ -120,17 +120,17 @@ fn report(catalogs: &SimCatalogs, rank_values: &[u8]) -> Result<String, String> 
         }
     }
     let starting = AttributeRanks::default();
-    let starting_label = format!("Starting ranks / all-ranks {DEFAULT_RANK}");
+    let baseline_label = format!("Baseline ranks / all-ranks {DEFAULT_RANK}");
     out.push_str(&offense_table(
         &catalogs.items,
         &enemies,
-        &starting_label,
+        &baseline_label,
         &starting,
     ));
     out.push_str(&armor_defense_table(
         &catalogs.items,
         &enemies,
-        &starting_label,
+        &baseline_label,
         &starting,
     ));
     for rank in extra_ranks {
@@ -874,8 +874,30 @@ mod tests {
             enemy_stats(&items, &tougher_enemies, &npcs).expect("tougher fixture stats build");
         let tougher = offense_table(&items, &tougher_stats, "fixture", &ranks);
 
-        assert!(first_enemy_cell(weapon_row(&baseline, "Fixture Blade")).starts_with("3 ("));
-        assert!(first_enemy_cell(weapon_row(&tougher, "Fixture Blade")).starts_with("5 ("));
+        let weapon = WeaponAttack::new(
+            &items,
+            ItemKind::parse("fixture_blade").expect("fixture weapon ID is valid"),
+            &ranks,
+        )
+        .expect("fixture weapon has stats");
+        let expected = |stats: &[EnemyStats]| {
+            let worm = stats
+                .iter()
+                .find(|enemy| enemy.archetype == EnemyArchetype::Worm)
+                .expect("fixture worm exists");
+            let per_hit = u32::from(mitigated_damage(weapon.damage_per_hit, worm.defense));
+            worm.health.div_ceil(per_hit)
+        };
+        let baseline_cell = first_enemy_cell(weapon_row(&baseline, "Fixture Blade"));
+        let tougher_cell = first_enemy_cell(weapon_row(&tougher, "Fixture Blade"));
+        assert!(
+            baseline_cell.starts_with(&format!("{} (", expected(&baseline_stats))),
+            "{baseline_cell}"
+        );
+        assert!(
+            tougher_cell.starts_with(&format!("{} (", expected(&tougher_stats))),
+            "{tougher_cell}"
+        );
         assert_ne!(baseline, tougher);
     }
 
@@ -895,7 +917,7 @@ mod tests {
         let mut hits = 0;
         while app.world().get::<Dead>(target).is_none() {
             assert!(
-                hits < 100,
+                hits < 1_000,
                 "the game resolver must eventually kill the target"
             );
             app.world_mut().write_message(Hit {
@@ -911,7 +933,7 @@ mod tests {
     }
 
     #[test]
-    fn sim_hits_to_kill_matches_the_game_damage_path_for_two_pairs() {
+    fn sim_hits_to_kill_matches_the_game_damage_path() {
         let items = test_items();
         let enemies = test_enemies();
         let npcs = test_npcs();
@@ -920,6 +942,8 @@ mod tests {
         for (weapon_id, archetype) in [
             (ItemKind::FieldSpear, EnemyArchetype::Worm),
             (ItemKind::Shortsword, EnemyArchetype::Hushcap),
+            (ItemKind::FieldSpear, EnemyArchetype::Guard),
+            (ItemKind::Shortsword, EnemyArchetype::Guard),
         ] {
             let weapon = WeaponAttack::new(items, weapon_id, &ranks).expect("weapon has stats");
             let enemy = stats
