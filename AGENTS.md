@@ -42,6 +42,7 @@ Use rustfmt, four-space indentation, `snake_case` functions and modules, and `Pa
 
 - The crate's Clippy denies live in `[workspace.lints.clippy]` in the root `Cargo.toml`, with thresholds and banned methods in `clippy.toml`; every member crate inherits them.
   The ones that shape how code is written: no `as` casts and no `.az`/`.cast` (use `checked_as` with an `expect` justification, or a total variant), no `unwrap`, no function over 150 lines, and the `perf` group denied.
+  Every `#[allow]` and `#[expect]` must carry a `reason` naming the reader or the invariant (`allow_attributes_without_reason` denied); suppress nothing the workspace already allows, such as `too_many_arguments`.
   Write to the denies from the start — meeting them at the clippy run means rewriting finished code.
   Split long functions at a responsibility boundary.
   Give smoke assertions and state transitions a named helper for the phase they exercise.

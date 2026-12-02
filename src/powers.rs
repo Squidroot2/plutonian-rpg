@@ -201,7 +201,6 @@ fn maintain(dialogue: Res<Dialogue>, mut players: Query<&mut CastCycle, With<Pla
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn cast(
     time: Res<Time>,
     powers: Res<Powers>,

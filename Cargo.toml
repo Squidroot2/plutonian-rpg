@@ -20,6 +20,7 @@ too_many_lines = "deny"
 unwrap_used = "deny"
 as_conversions = "deny"
 disallowed_methods = "deny"
+allow_attributes_without_reason = "deny"
 
 [lints]
 workspace = true

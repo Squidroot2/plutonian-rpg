@@ -380,7 +380,6 @@ fn hit_from_front(
     to_source.is_some_and(|dir| forward.dot(dir) > 0.0)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn resolve_block_defense(
     hit: Hit,
     items: &Option<Res<Items>>,

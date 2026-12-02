@@ -408,7 +408,6 @@ fn aim(
 /// empty. Firing empties the hand's weapon and recovers; reloading consumes
 /// one methane pouch on completion. Dodging, holstering, or swapping the
 /// hand's weapon away cancels its reload with an empty gun.
-#[allow(clippy::too_many_arguments)]
 fn cycle(
     time: Res<Time>,
     mut seed: ResMut<SpreadSeed>,
@@ -521,7 +520,6 @@ fn cycle(
 /// Advance one hand's reload step, cancelling on dodge, holster, or weapon
 /// swap. Completion only triggers the pouch consumption; the observer
 /// applies it.
-#[allow(clippy::too_many_arguments)]
 fn update_reload(
     items: &Items,
     equipment: &Equipment,
@@ -567,7 +565,6 @@ fn update_reload(
 /// Start the hand's shot when loaded or its reload when empty. Each hand
 /// answers its own attack control; only an aiming main hand takes the
 /// narrowed spread, since aiming is unavailable while dual wielding.
-#[allow(clippy::too_many_arguments)]
 fn try_fire(
     items: &Items,
     buttons: &ButtonInput<MouseButton>,
@@ -629,7 +626,6 @@ fn try_fire(
 /// Spawn one projectile per pellet at the muzzle, each with its own spread
 /// roll inside the cone, aimed through the camera. The Marksmanship
 /// multiplier applies to every pellet's damage.
-#[allow(clippy::too_many_arguments)]
 fn fire_shot(
     spatial: &SpatialQuery,
     cameras: &Query<&Transform, With<crate::camera::FollowCamera>>,
@@ -698,7 +694,6 @@ fn fire_shot(
 
 /// Spawn a Power projectile along the shared ranged projectile path, aimed at
 /// the camera's centre with no spread.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn spawn_power_projectile(
     commands: &mut Commands,
     spatial: &SpatialQuery,
