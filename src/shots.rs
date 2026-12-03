@@ -1,9 +1,11 @@
+mod cast;
 mod map;
 
 use crate::{
     CombatAudio, GameState, add_desktop_rendering, add_game_plugins,
     camera::{FollowCamera, Orbit},
     cave::{CHAMBER_FLOOR_Y, surface_location},
+    content::{BackgroundId, Backgrounds},
     dialogue::Dialogue,
     interaction::{InteractionTarget, Nearby},
     loading::LoadStatus,
@@ -33,6 +35,7 @@ use bevy::{
     },
     time::TimeUpdateStrategy,
     window::{WindowMode, WindowResizeConstraints},
+    winit::WinitSettings,
 };
 use std::{
     ffi::OsString,
@@ -42,8 +45,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-const USAGE: &str = "Usage: plutonian-shots [--map] --out <dir>\n\
-    --map  Capture only the Map tab: map-fresh.png, map-partly-explored.png, map-relay-loaded.png.";
+const USAGE: &str = "Usage: plutonian-shots [--map | --cast] --out <dir>\n\
+    --map   Capture only the Map tab: map-fresh.png, map-partly-explored.png, map-relay-loaded.png.\n\
+    --cast  Capture Crystal Bolt: cast-before-release.png, cast-release.png, cast-in-flight.png.";
 const SHOT_WIDTH: u32 = 1280;
 const SHOT_HEIGHT: u32 = 800;
 const FRAME_STEP: Duration = Duration::from_millis(20);
@@ -67,6 +71,7 @@ enum ShotSuite {
     #[default]
     Documentation,
     Map,
+    Cast,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -102,6 +107,7 @@ enum ShotStep {
     OpenMap(map::View),
     SettleMap(map::View, u8),
     WaitMapCapture(map::View, Entity),
+    Cast(cast::Step),
 }
 
 /// Capture scripted desktop screenshots for documentation and README assets.
@@ -146,8 +152,13 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
         None,
         CombatAudio::Enabled,
     );
-    let _checkpoint = if suite == ShotSuite::Map {
+    if suite != ShotSuite::Documentation {
         crate::ui::settings::hide_fps_for_capture(&mut app);
+    }
+    if suite == ShotSuite::Cast {
+        app.insert_resource(WinitSettings::continuous());
+    }
+    let _checkpoint = if suite == ShotSuite::Map {
         Some(map::stage_checkpoint(app.world().resource::<SaveSlot>())?)
     } else {
         None
@@ -171,10 +182,17 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
             (
                 drive_world.run_if(resource_equals(ShotSuite::Documentation)),
                 map::drive.run_if(resource_equals(ShotSuite::Map)),
+                cast::drive_input.run_if(resource_equals(ShotSuite::Cast)),
             )
                 .after(InputSystems)
                 .before(crate::player::input)
                 .before(crate::ui::pause)
+                .run_if(in_state(GameState::Playing)),
+        )
+        .add_systems(
+            PostUpdate,
+            cast::drive_captures
+                .run_if(resource_equals(ShotSuite::Cast))
                 .run_if(in_state(GameState::Playing)),
         );
 
@@ -188,8 +206,16 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Option<ShotOpt
     while let Some(arg) = args.next() {
         if arg == "--help" || arg == "-h" {
             return Ok(None);
-        } else if arg == "--map" {
-            suite = ShotSuite::Map;
+        } else if arg == "--map" || arg == "--cast" {
+            let requested = if arg == "--map" {
+                ShotSuite::Map
+            } else {
+                ShotSuite::Cast
+            };
+            if suite != ShotSuite::Documentation && suite != requested {
+                return Err(format!("--map and --cast are mutually exclusive\n{USAGE}"));
+            }
+            suite = requested;
         } else if arg == "--out" {
             let value = args
                 .next()
@@ -244,6 +270,7 @@ fn drive_title(
     time: Res<Time>,
     suite: Res<ShotSuite>,
     profession: Res<ProfessionPicker>,
+    backgrounds: Option<Res<Backgrounds>>,
     out_dir: Res<OutputDir>,
     mut step: ResMut<ShotStep>,
     mut ready_at: Local<Option<Duration>>,
@@ -252,6 +279,7 @@ fn drive_title(
     mut commands: Commands,
     windows: Query<Entity, With<Window>>,
     mut keyboard: MessageWriter<KeyboardInput>,
+    mut exit: MessageWriter<AppExit>,
 ) {
     match *step {
         ShotStep::TitleReady => {
@@ -266,7 +294,7 @@ fn drive_title(
                             let entity = capture_to(&mut commands, &out_dir.0, "title.png");
                             ShotStep::WaitTitleCapture(entity)
                         }
-                        ShotSuite::Map => {
+                        ShotSuite::Map | ShotSuite::Cast => {
                             keys.press(KeyCode::Enter);
                             ShotStep::OpenNameEntry
                         }
@@ -315,11 +343,39 @@ fn drive_title(
             }
         }
         ShotStep::ConfirmProfession if profession.is_open() => {
+            if *suite == ShotSuite::Cast
+                && !select_mystic(&profession, backgrounds, &mut keys, &mut exit)
+            {
+                return;
+            }
             keys.press(KeyCode::Enter);
             *step = ShotStep::WaitPlaying;
         }
         _ => {}
     }
+}
+
+fn select_mystic(
+    profession: &ProfessionPicker,
+    backgrounds: Option<Res<Backgrounds>>,
+    keys: &mut ButtonInput<KeyCode>,
+    exit: &mut MessageWriter<AppExit>,
+) -> bool {
+    let Some(mystic) =
+        backgrounds.and_then(|catalog| catalog.ordered().position(|id| id == BackgroundId::Mystic))
+    else {
+        fail(
+            exit,
+            "Cast capture could not find Mystic in the profession picker",
+        );
+        return false;
+    };
+    keys.release(KeyCode::ArrowDown);
+    if profession.selected() == mystic {
+        return true;
+    }
+    keys.press(KeyCode::ArrowDown);
+    false
 }
 
 #[derive(SystemParam)]
@@ -626,5 +682,22 @@ mod tests {
                 suite: ShotSuite::Map,
             }))
         );
+    }
+
+    #[test]
+    fn cast_mode_requires_an_output_directory_and_cannot_be_combined_with_map() {
+        assert!(parse_args(["--cast".into()]).is_err());
+        assert_eq!(
+            parse_args(["--cast".into(), "--out".into(), "cast-shots".into()]),
+            Ok(Some(ShotOptions {
+                out_dir: PathBuf::from("cast-shots"),
+                suite: ShotSuite::Cast,
+            }))
+        );
+        for flags in [["--map", "--cast"], ["--cast", "--map"]] {
+            assert!(
+                parse_args(flags.into_iter().chain(["--out", "shots"]).map(Into::into)).is_err()
+            );
+        }
     }
 }
