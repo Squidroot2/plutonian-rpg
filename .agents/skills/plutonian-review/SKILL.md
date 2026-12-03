@@ -51,11 +51,9 @@ Context also means:
 - Doc claims the diff contradicts. A decision recorded in `docs/design/` is settled: do not flag the decision itself; flag code that diverges from it, and cite the doc.
 
 **Standing rules** - Violations are findings even when the code works.
-- Code follows `docs/contributing/coding-standards.md` — shared-state writes, ECS design, testable mechanics, tuning values, reuse, and comments.
+- Code follows all rules from `docs/contributing/coding-standards.md`
 - Save version bumps are relative — one above the version current when the change lands — and are never hardcoded in prose. No migrations or legacy save decoders without the repo owner's explicit request.
 - If the save format changes, the checklist in `docs/contributing/save_version_bump.md` is followed in full.
-- Casts are checked, with a stated reason (`checked_as::<T>().expect(...)` or `TryFrom` + `expect`). Plain `.az` / `.cast` are banned.
-- The magic-number rule in `AGENTS.md`.
 
 **Tests** - For animation and interaction changes, tests should play the full action sequence and assert the state after each step, not only a steady-state end assertion.
 
