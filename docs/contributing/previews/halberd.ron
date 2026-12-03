@@ -4,6 +4,7 @@
     model: "halberd_worn",
     pickup_model: "halberd",
     shots: {
+        "holstered": (mount: Socket("polearm_holster"), view: Back),
         "pickup": (mount: Ground),
         "before-drawn": (
             mount: Socket("spear_grip"),

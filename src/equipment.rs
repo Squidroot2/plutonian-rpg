@@ -416,8 +416,8 @@ struct EquipmentAttachment {
 
 /// One character-model socket that can display equipped gear. A `profile`
 /// routes one weapon profile to its authored grip; `None` accepts any gear
-/// whose handedness matches. A `holster_bone` reuses the authored node for
-/// the holstered pose instead of spawning a holster prop, `gear_holster_bone`
+/// whose handedness matches. A `holster_bone` names the authored node for
+/// the holstered pose, `gear_holster_bone`
 /// overrides that for non-weapon off-hand gear, and `profile_holsters`
 /// overrides the weapon holster for specific weapon profiles sharing a grip.
 #[derive(Clone, Copy)]
@@ -437,6 +437,12 @@ pub(crate) const RIGHT_SWORD_GRIP: &str = "sword_grip_right";
 pub(crate) const LEFT_SWORD_GRIP: &str = "sword_grip_left";
 pub(crate) const SHIELD_HOLSTER_BONE: &str = "shield_holster";
 pub(crate) const STAFF_HOLSTER_BONE: &str = "staff_holster";
+pub(crate) const MUSKET_HOLSTER_BONE: &str = "musket_holster";
+pub(crate) const POLEARM_HOLSTER_BONE: &str = "polearm_holster";
+pub(crate) const RIGHT_HIP_HOLSTER_BONE: &str = "right_hip_holster";
+pub(crate) const LEFT_HIP_HOLSTER_BONE: &str = "left_hip_holster";
+pub(crate) const PISTOL_HOLSTER_RIGHT_BONE: &str = "pistol_holster_right";
+pub(crate) const PISTOL_HOLSTER_LEFT_BONE: &str = "pistol_holster_left";
 pub(crate) const HOLSTER_ROOT_BONE: &str = "root";
 /// Shared unnormalized spine-plane direction used by back-slung holsters, matching `scripts/assets.py`.
 pub(crate) const BACK_SLING_DIRECTION: Vec3 = Vec3::new(0.62, 0.78, 0.0);
@@ -464,7 +470,7 @@ pub(crate) const EQUIPMENT_SOCKETS: [SocketDef; 6] = [
         slot: EquipmentSlot::MainHand,
         hands: Some(Handedness::TwoHanded),
         profile: Some(WeaponKind::Spear),
-        holster_bone: None,
+        holster_bone: Some(POLEARM_HOLSTER_BONE),
         gear_holster_bone: None,
         profile_holsters: &[(WeaponKind::Staff, STAFF_HOLSTER_BONE)],
     },
@@ -473,7 +479,7 @@ pub(crate) const EQUIPMENT_SOCKETS: [SocketDef; 6] = [
         slot: EquipmentSlot::MainHand,
         hands: Some(Handedness::TwoHanded),
         profile: Some(WeaponKind::Musket),
-        holster_bone: Some("musket_holster"),
+        holster_bone: Some(MUSKET_HOLSTER_BONE),
         gear_holster_bone: None,
         profile_holsters: &[],
     },
@@ -482,18 +488,18 @@ pub(crate) const EQUIPMENT_SOCKETS: [SocketDef; 6] = [
         slot: EquipmentSlot::MainHand,
         hands: Some(Handedness::OneHanded),
         profile: None,
-        holster_bone: None,
+        holster_bone: Some(RIGHT_HIP_HOLSTER_BONE),
         gear_holster_bone: None,
-        profile_holsters: &[],
+        profile_holsters: &[(WeaponKind::Pistol, PISTOL_HOLSTER_RIGHT_BONE)],
     },
     SocketDef {
         bone: LEFT_SWORD_GRIP,
         slot: EquipmentSlot::OffHand,
         hands: Some(Handedness::OneHanded),
         profile: None,
-        holster_bone: None,
+        holster_bone: Some(LEFT_HIP_HOLSTER_BONE),
         gear_holster_bone: Some(SHIELD_HOLSTER_BONE),
-        profile_holsters: &[],
+        profile_holsters: &[(WeaponKind::Pistol, PISTOL_HOLSTER_LEFT_BONE)],
     },
 ];
 
@@ -508,21 +514,13 @@ pub(crate) fn bind_equipment_attachments(
         return;
     };
     let bones = equipment_bones(event.entity, &children, &names);
-    let (Some(&spine), Some(&root)) = (bones.get(SPINE_BONE), bones.get(HOLSTER_ROOT_BONE)) else {
-        return;
-    };
     for socket in EQUIPMENT_SOCKETS {
         let Some(&bone) = bones.get(socket.bone) else {
             continue;
         };
         let holster = socket
             .holster_bone
-            .and_then(|name| bones.get(name).copied())
-            .or_else(|| {
-                socket
-                    .hands
-                    .map(|hands| spawn_holster(&mut commands, socket.slot, hands, spine, root))
-            });
+            .and_then(|name| bones.get(name).copied());
         let gear_holster = socket
             .gear_holster_bone
             .and_then(|name| bones.get(name).copied());
@@ -553,41 +551,6 @@ fn equipment_bones<'a>(
         .iter_descendants(scene)
         .filter_map(|entity| names.get(entity).ok().map(|name| (name.as_str(), entity)))
         .collect()
-}
-
-fn spawn_holster(
-    commands: &mut Commands,
-    slot: EquipmentSlot,
-    handedness: Handedness,
-    spine: Entity,
-    root: Entity,
-) -> Entity {
-    // Both worn weapon models point along their local +Z from the grip to the tip.
-    let (name, parent, grip, direction) = match handedness {
-        Handedness::TwoHanded => {
-            let direction = BACK_SLING_DIRECTION.normalize();
-            let grip = Vec3::new(0.0, 0.43, -0.40) - 0.86 * direction;
-            ("polearm_holster", spine, grip, direction)
-        }
-        Handedness::OneHanded => {
-            let (name, side) = match slot {
-                EquipmentSlot::OffHand => ("left_hip_holster", 1.0),
-                _ => ("right_hip_holster", -1.0),
-            };
-            let grip = Vec3::new(0.35 * side, 0.90, -0.23);
-            let direction = Vec3::new(0.15 * side, -0.96, -0.24).normalize();
-            (name, root, grip, direction)
-        }
-    };
-    commands
-        .spawn((
-            Name::new(name),
-            ChildOf(parent),
-            Transform::from_translation(grip)
-                .with_rotation(Quat::from_rotation_arc(Vec3::Z, direction)),
-            Visibility::default(),
-        ))
-        .id()
 }
 
 fn sync_worn(

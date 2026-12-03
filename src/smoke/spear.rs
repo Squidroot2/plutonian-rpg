@@ -333,7 +333,7 @@ fn check_spear_equipment(
                     .get(parent.parent())
                     .expect("the holstered polearm must be parented to a named socket")
                     .as_str(),
-                "polearm_holster"
+                crate::equipment::POLEARM_HOLSTER_BONE
             );
             *screenshot = Some(capture(&mut commands, "holstered"));
             *smoke = SpearSmoke::Draw;

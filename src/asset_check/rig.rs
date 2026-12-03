@@ -139,7 +139,80 @@ pub(super) fn check_weapons(
         failures,
     );
     check_staff_holster(model, worn(ItemKind::HushcapStaff), failures);
+    check_weapon_holsters(model, items, models, failures);
     check_sword(model, worn(ItemKind::Shortsword), failures);
+}
+
+/// Allow room for locomotion bob when resting on a level floor.
+const HOLSTER_FLOOR_CLEARANCE_M: f32 = 0.15;
+const POLEARM_HOLSTER_BONE: &str = "polearm_holster";
+const RIGHT_HIP_HOLSTER_BONE: &str = "right_hip_holster";
+const LEFT_HIP_HOLSTER_BONE: &str = "left_hip_holster";
+
+fn check_weapon_holsters(
+    character: &Model,
+    items: &Items,
+    models: &BTreeMap<String, Model>,
+    failures: &mut Failures,
+) {
+    let parents = parents(character, failures);
+    let mounts = [
+        (POLEARM_HOLSTER_BONE, SPINE_BONE),
+        (RIGHT_HIP_HOLSTER_BONE, crate::equipment::HOLSTER_ROOT_BONE),
+        (LEFT_HIP_HOLSTER_BONE, crate::equipment::HOLSTER_ROOT_BONE),
+    ];
+    for (name, parent_name) in mounts {
+        let Some(index) = require_node(character, CHARACTER_MODEL, name, failures) else {
+            continue;
+        };
+        let parent = require_node(character, CHARACTER_MODEL, parent_name, failures);
+        failures.require(
+            parent.is_some() && parents[index] == parent,
+            CHARACTER_MODEL,
+            format!("{name} must follow {parent_name}"),
+        );
+    }
+    if let (Some(right), Some(left)) = (
+        require_node(character, CHARACTER_MODEL, RIGHT_HIP_HOLSTER_BONE, failures),
+        require_node(character, CHARACTER_MODEL, LEFT_HIP_HOLSTER_BONE, failures),
+    ) {
+        let mirror = Mat4::from_scale(Vec3::new(-1.0, 1.0, 1.0));
+        let right = character.nodes[right].transform.matrix();
+        let left = character.nodes[left].transform.matrix();
+        failures.require(
+            (mirror * right * mirror).abs_diff_eq(left, POSITION_TOLERANCE_M),
+            CHARACTER_MODEL,
+            "hip holsters must be mirrored",
+        );
+    }
+    for (name, weapon) in [
+        (POLEARM_HOLSTER_BONE, WeaponKind::Spear),
+        (RIGHT_HIP_HOLSTER_BONE, WeaponKind::Shortsword),
+        (LEFT_HIP_HOLSTER_BONE, WeaponKind::Shortsword),
+    ] {
+        let Some(index) = require_node(character, CHARACTER_MODEL, name, failures) else {
+            continue;
+        };
+        for item in items
+            .ids()
+            .filter(|&item| items[item].weapon() == Some(weapon))
+        {
+            if let Some(path) = items[item].worn_model()
+                && let Some(model) = models.get(path)
+            {
+                check_holster_clearance(
+                    character,
+                    &parents,
+                    index,
+                    name,
+                    path,
+                    model,
+                    HOLSTER_FLOOR_CLEARANCE_M,
+                    failures,
+                );
+            }
+        }
+    }
 }
 
 /// Minimum rest clearance above flat ground so the holstered staff stays clear during the -0.08 m run bob.
@@ -162,11 +235,31 @@ fn check_staff_holster(model: &Model, worn: Option<(&str, &Model)>, failures: &m
         CHARACTER_MODEL,
         "staff holster must point across the back in the spine plane",
     );
-    let Some((path, staff)) = worn else {
-        return;
-    };
+    let Some((path, staff)) = worn else { return };
+    check_holster_clearance(
+        model,
+        &parents,
+        holster,
+        STAFF_HOLSTER_BONE,
+        path,
+        staff,
+        HOLSTERED_STAFF_FLOOR_CLEARANCE_M,
+        failures,
+    );
+}
+
+fn check_holster_clearance(
+    model: &Model,
+    parents: &[Option<usize>],
+    holster: usize,
+    name: &str,
+    path: &str,
+    worn: &Model,
+    clearance: f32,
+    failures: &mut Failures,
+) {
     let Ok(bounds) =
-        super::geometry::world_bounds(staff).inspect_err(|error| failures.add(path, error))
+        super::geometry::world_bounds(worn).inspect_err(|error| failures.add(path, error))
     else {
         return;
     };
@@ -190,10 +283,10 @@ fn check_staff_holster(model: &Model, worn: Option<(&str, &Model)>, failures: &m
         }
     }
     failures.require(
-        min_y >= HOLSTERED_STAFF_FLOOR_CLEARANCE_M,
+        min_y >= clearance,
         path,
         format!(
-            "holstered staff lowest point {min_y:.3} m must clear the floor by at least {HOLSTERED_STAFF_FLOOR_CLEARANCE_M:.2} m"
+            "{name} lowest point {min_y:.3} m must clear the floor by at least {clearance:.2} m"
         ),
     );
 }
