@@ -8,10 +8,7 @@ use crate::{
 };
 use avian3d::prelude::{SpatialQuery, SpatialQueryFilter};
 use bevy::{app::AppExit, prelude::*, render::view::screenshot::Screenshot};
-use std::{
-    f32::consts::{FRAC_PI_3, PI},
-    time::Duration,
-};
+use std::time::Duration;
 
 const CRYSTAL_BOLT: ContentId = ContentId::new("crystal_bolt");
 const CAST_KEY: KeyCode = KeyCode::KeyQ;
@@ -19,7 +16,6 @@ const CAST_SPOT: Vec3 = Vec3::new(2.2, 4.0, -4.5);
 const LOOK_TARGET: Vec3 = Vec3::new(2.2, 0.0, 5.0);
 const CAMERA_PITCH: f32 = 0.02;
 const CAMERA_DISTANCE_M: f32 = 5.5;
-const CASTER_YAW_OFFSET: f32 = -FRAC_PI_3;
 const WINDUP_FRACTION: f32 = 0.75;
 const RELEASE_AGE: Duration = FRAME_STEP;
 const IN_FLIGHT_AGE: Duration = Duration::from_millis(100);
@@ -73,9 +69,6 @@ pub(super) fn drive_input(
                 CAMERA_PITCH,
                 CAMERA_DISTANCE_M,
             );
-            // Turn the caster across the view so its arm and the bolt stay
-            // visible beside the silhouette in the follow camera.
-            transform.rotation = Quat::from_rotation_y(orbit.yaw + PI + CASTER_YAW_OFFSET);
             commands.trigger(SelectPower(CRYSTAL_BOLT));
             *step = ShotStep::Cast(Step::Settle(SETTLE_FRAMES));
         }
@@ -116,10 +109,11 @@ pub(super) fn drive_captures(
                 elapsed,
                 duration,
             } => {
-                // The arms start to return to idle in the last quarter of
-                // the cast clip. Sample before that, or on the last casting
-                // frame if a short cast advances past the target fraction.
-                if elapsed >= duration * WINDUP_FRACTION || elapsed + time.delta_secs() >= duration
+                // Capture before the arms return to idle. If the next PreUpdate
+                // will release a short cast before we reach the target fraction,
+                // capture this frame while CastCycle is still Casting.
+                if elapsed >= duration * WINDUP_FRACTION
+                    || elapsed + FRAME_STEP.as_secs_f32() >= duration
                 {
                     let capture = capture_to(&mut commands, &out_dir.0, "cast-before-release.png");
                     *step = ShotStep::Cast(Step::WaitForBolt(capture));
