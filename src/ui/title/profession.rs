@@ -124,6 +124,10 @@ fn process(
     mut slot: ResMut<SaveSlot>,
     mut next: ResMut<NextState<GameState>>,
 ) {
+    // Check before taking so an idle picker never marks the resource changed.
+    if picker.pending.is_none() {
+        return;
+    }
     let Some(action) = picker.pending.take() else {
         return;
     };
@@ -230,7 +234,7 @@ fn render(
                             BackgroundColor(if current {
                                 menu_ui::SELECTED
                             } else {
-                                Color::srgb(0.04, 0.08, 0.13)
+                                menu_ui::IDLE
                             }),
                             BorderColor::all(if current {
                                 menu_ui::MENU_SELECTED_BORDER
@@ -285,7 +289,7 @@ fn render(
                         border_radius: BorderRadius::all(px(3)),
                         ..default()
                     },
-                    BackgroundColor(Color::srgb(0.04, 0.08, 0.13)),
+                    BackgroundColor(menu_ui::IDLE),
                     BorderColor::all(menu_ui::MENU_IDLE_BORDER),
                 ))
                 .observe(click)
@@ -312,7 +316,9 @@ fn select_hovered(
     rows: Query<(&ProfessionAction, Option<&PickingInteraction>)>,
 ) {
     if !picker.open {
-        picker.last_hovered = None;
+        if picker.last_hovered.is_some() {
+            picker.last_hovered = None;
+        }
         return;
     }
     let hovered = rows.iter().find_map(|(action, interaction)| match action {
@@ -353,7 +359,7 @@ fn style_profession(
                 background.set_if_neq(BackgroundColor(if selected {
                     menu_ui::SELECTED
                 } else {
-                    Color::srgb(0.04, 0.08, 0.13)
+                    menu_ui::IDLE
                 }));
                 border.set_if_neq(BorderColor::all(if selected {
                     menu_ui::MENU_SELECTED_BORDER
@@ -378,16 +384,20 @@ fn style_profession(
 }
 
 /// Refresh row labels and the description in place when the highlight moves.
+/// Only the picker writes the selection, so later frames have nothing to do.
 fn refresh_profession(
     picker: Res<ProfessionPicker>,
     backgrounds: Option<Res<Backgrounds>>,
-    mut texts: Query<(
-        Option<&ProfessionRowLabel>,
-        Option<&ProfessionDescription>,
-        &mut Text,
-    )>,
+    mut texts: Query<
+        (
+            Option<&ProfessionRowLabel>,
+            Option<&ProfessionDescription>,
+            &mut Text,
+        ),
+        Or<(With<ProfessionRowLabel>, With<ProfessionDescription>)>,
+    >,
 ) {
-    if !picker.open {
+    if !picker.open || !picker.is_changed() {
         return;
     }
     let Some(catalog) = backgrounds.as_deref() else {

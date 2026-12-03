@@ -146,6 +146,7 @@ pub(crate) const PANEL: Color = Color::srgb(0.025, 0.055, 0.075);
 const PANE: Color = Color::srgb(0.018, 0.038, 0.052);
 pub(crate) const BUTTON: Color = Color::srgb(0.055, 0.105, 0.14);
 pub(crate) const SELECTED: Color = Color::srgb(0.11, 0.26, 0.31);
+pub(crate) const IDLE: Color = Color::srgb(0.04, 0.08, 0.13);
 pub(crate) const DISABLED: Color = Color::srgb(0.065, 0.075, 0.08);
 pub(crate) const MENU_SELECTED_BORDER: Color = Color::srgb(0.86, 0.94, 1.0);
 pub(crate) const MENU_IDLE_BORDER: Color = Color::srgba(0.50, 0.65, 0.78, 0.48);
