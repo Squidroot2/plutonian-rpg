@@ -3114,10 +3114,24 @@ mod tests {
         let (mut world, bed, _, _) = bed_world(dir.path());
         let heal = ContentId::new("heal");
         let bolt = ContentId::new("crystal_bolt");
+        world.insert_resource(test_items().clone());
+        world.insert_resource(crate::content::test_powers().clone());
+        world.init_resource::<crate::inventory::InventoryNotice>();
+        world.add_observer(crate::inventory::read_manual);
+        assert!(
+            world
+                .actor_data_mut::<Inventory>()
+                .add(ItemKind::HealManual, 1)
+        );
+        assert!(
+            world
+                .actor_data_mut::<Inventory>()
+                .add(ItemKind::CrystalBoltManual, 1)
+        );
+        world.trigger(crate::inventory::ReadManual(ItemKind::HealManual));
+        world.trigger(crate::inventory::ReadManual(ItemKind::CrystalBoltManual));
         {
             let mut powers = world.actor_data_mut::<KnownPowers>();
-            powers.learn(heal);
-            powers.learn(bolt);
             powers.set_active(Some(bolt)).expect("learned power");
         }
         interact_with(&mut world, bed);

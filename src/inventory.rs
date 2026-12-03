@@ -6,11 +6,12 @@ use bevy::{gltf::Gltf, prelude::*};
 
 use crate::{
     GameState,
-    content::{CollectedPickups, Items, PlacedPickup, Placements},
+    content::{CollectedPickups, Items, PlacedPickup, Placements, Powers},
     equipment::Equipment,
     loading::{GameAssets, PendingScene, scene_ready},
     player::Player,
     player::PlayerWrite,
+    powers::KnownPowers,
     save::RunSave,
     ui::menu_ui::{MenuTab, PlayerMenu},
     world::{SessionEntity, SpawnWorld, WorldLayout},
@@ -55,7 +56,7 @@ impl Inventory {
     pub(crate) fn carried_weight(&self, equipment: &Equipment, items: &Items) -> u64 {
         self.stacks
             .iter()
-            .map(|(&item, &quantity)| items[item].weight() * u64::from(quantity))
+            .map(|(&item, &quantity)| items[item].weight().saturating_mul(u64::from(quantity)))
             .fold(equipment.weight(items), u64::saturating_add)
     }
 
@@ -171,6 +172,36 @@ pub struct DropRequest {
     pub item: ItemKind,
     pub quantity: u32,
 }
+
+#[derive(Event)]
+pub(crate) struct ReadManual(pub(crate) ItemKind);
+
+pub(crate) fn read_manual(
+    request: On<ReadManual>,
+    items: Res<Items>,
+    powers: Res<Powers>,
+    mut players: Query<(&mut Inventory, &mut KnownPowers), With<Player>>,
+    mut notice: ResMut<InventoryNotice>,
+) {
+    let Some(power) = items[request.0].taught_power() else {
+        return;
+    };
+    let Ok((mut inventory, mut known)) = players.single_mut() else {
+        return;
+    };
+    if inventory.count(request.0) == 0 {
+        return;
+    }
+    let Ok(definition) = powers.get(power) else {
+        return;
+    };
+    if known.knows(power) {
+        notice.0 = format!("You already know {}.", definition.name);
+    } else if inventory.remove(request.0, 1) {
+        known.learn(power);
+        notice.0 = format!("Learned {}.", definition.name);
+    }
+}
 #[derive(Resource, Default)]
 pub struct InventoryNotice(pub String);
 
@@ -180,6 +211,7 @@ impl Plugin for InventoryPlugin {
         app.init_resource::<InventoryNotice>()
             .add_observer(spawn_loot)
             .add_observer(drop_items)
+            .add_observer(read_manual)
             .add_systems(OnExit(GameState::Loading), ground_pickups);
     }
 }
@@ -478,6 +510,64 @@ fn drop_items(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{
+        content::{ContentId, test_items, test_powers},
+        player::PlayerWorldExt,
+    };
+
+    #[test]
+    fn manuals_teach_once_without_changing_the_active_power() {
+        let mut app = App::new();
+        app.insert_resource(test_items().clone())
+            .insert_resource(test_powers().clone())
+            .init_resource::<InventoryNotice>()
+            .add_observer(read_manual);
+        app.world_mut().spawn(Player::default());
+        let world = app.world_mut();
+        for (index, (item, power)) in [
+            (ItemKind::HealManual, ContentId::new("heal")),
+            (ItemKind::CrystalBoltManual, ContentId::new("crystal_bolt")),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            assert!(world.actor_data_mut::<Inventory>().add(item, 2));
+            world.trigger(ReadManual(item));
+            assert!(world.actor_data::<KnownPowers>().knows(power));
+            assert_eq!(
+                world.actor_data::<KnownPowers>().active(),
+                (index > 0).then_some(ContentId::new("heal"))
+            );
+            assert_eq!(world.actor_data::<Inventory>().count(item), 1);
+            world.trigger(ReadManual(item));
+            assert_eq!(world.actor_data::<Inventory>().count(item), 1);
+            assert!(
+                world
+                    .resource::<InventoryNotice>()
+                    .0
+                    .contains("already know")
+            );
+            if index == 0 {
+                world
+                    .actor_data_mut::<KnownPowers>()
+                    .set_active(Some(power))
+                    .expect("learned power");
+            }
+        }
+    }
+
+    #[test]
+    fn fractional_manual_weights_accumulate_before_encumbrance() {
+        let items = test_items();
+        let mut bag = Inventory::default();
+        let equipment = Equipment::default();
+        let limits = crate::attributes::CarryLimits::default();
+        assert!(bag.add(ItemKind::HealManual, 1));
+        let one = bag.carried_weight(&equipment, items);
+        assert!(bag.add(ItemKind::HealManual, 1));
+        assert_eq!(bag.carried_weight(&equipment, items), one * 2);
+        assert_eq!(limits.ground_speed(one, 1.0), 1.0);
+    }
 
     #[test]
     fn storage_transfers_every_item_kind_in_both_directions() {

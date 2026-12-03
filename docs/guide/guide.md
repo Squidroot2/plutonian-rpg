@@ -119,6 +119,11 @@ For gear, only spare copies in your bag can be dropped.
 Dropped items form a single stack near you and can be collected again with E.
 If there is no safe place to drop them, they remain in your inventory.
 
+Double-click a Power manual in Inventory to read it.
+Reading teaches its Power and consumes the manual,
+but does not change the selected Power.
+An already-known Power leaves its manual untouched.
+
 ## Tent storage
 
 Press E near a chest in the starting tent to open it.

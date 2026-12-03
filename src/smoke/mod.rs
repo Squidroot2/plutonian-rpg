@@ -1008,7 +1008,7 @@ fn check_carrying_limits(
                 match count {
                     2 => {
                         assert!(
-                            weight > limits.movement_limit_kg && travel.length() < 0.02,
+                            weight > limits.movement_limit_kg * 2 && travel.length() < 0.02,
                             "the severe load must prevent movement, load {weight}, travel {travel:?}"
                         );
                         keys.press(KeyCode::KeyI);
@@ -1016,7 +1016,8 @@ fn check_carrying_limits(
                     }
                     1 => {
                         assert!(
-                            (limits.capacity_kg + 1..=limits.movement_limit_kg).contains(&weight)
+                            (limits.capacity_kg * 2 + 1..=limits.movement_limit_kg * 2)
+                                .contains(&weight)
                                 && travel.z < -0.2,
                             "the moderate load must allow walking, load {weight}, travel {travel:?}"
                         );

@@ -5,6 +5,8 @@
         (chest: Gear, stacks: [(item: "field_helmet", quantity: 1)]),
     ],
     pickups: [
+        (id: "tent_heal_manual", area: Surface, position: (10.5, 2.0, -4.8), stack: (item: "heal_manual", quantity: 1)),
+        (id: "barracks_crystal_bolt_manual", area: Surface, position: (-7.5, 2.0, -9.6), stack: (item: "crystal_bolt_manual", quantity: 1)),
         (id: "barracks_musket", area: Surface, position: (-8.3, 2.0, -9.6), stack: (item: "methane_musket", quantity: 1)),
         (id: "barracks_methane", area: Surface, position: (-7.5, 2.0, -9.0), stack: (item: "methane_pouch", quantity: 4)),
         (id: "barracks_shield", area: Surface, position: (-8.3, 2.0, -8.4), stack: (item: "carapace_shield", quantity: 1)),
