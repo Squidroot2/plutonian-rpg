@@ -28,7 +28,9 @@ These examples reuse shipped GLBs.
 New GLBs can be referenced by paths relative to `assets/`.
 Worn weapon models use the same grip orientation as their profile.
 `Spear` and `Staff` use both hands, and `Shortsword` can be used in either hand.
-A `Staff` is worn on the spear's grip socket and plays the staff clips.
+A `Staff` is worn on the spear's grip socket,
+holsters to `staff_holster`,
+and plays the staff clips.
 A profile determines the swing animation and impact frame.
 Each entry supplies its own damage, reach, and contact radius.
 

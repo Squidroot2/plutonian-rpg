@@ -8,5 +8,6 @@
         "windup": (mount: Socket("spear_grip"), view: Front, pose: (clip: "StaffSweep", frame: 4)),
         "contact": (mount: Socket("spear_grip"), view: Front, pose: (clip: "StaffSweep", frame: 8)),
         "follow-through": (mount: Socket("spear_grip"), view: Front, pose: (clip: "StaffSweep", frame: 11)),
+        "holstered": (mount: Socket("staff_holster"), view: Back, pose: (clip: "Idle", frame: 0)),
     },
 )

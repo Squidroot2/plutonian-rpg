@@ -227,6 +227,7 @@ fn check_worn(view: &View, equipment: &Equipment, player: Entity) -> bool {
             {
                 let mount = match (slot, handedness, view.items[item].weapon()) {
                     (_, _, Some(WeaponKind::Musket)) => "musket_holster",
+                    (_, _, Some(WeaponKind::Staff)) => crate::equipment::STAFF_HOLSTER_BONE,
                     (_, Handedness::TwoHanded, _) => "polearm_holster",
                     (EquipmentSlot::OffHand, _, _) => "left_hip_holster",
                     _ => "right_hip_holster",
