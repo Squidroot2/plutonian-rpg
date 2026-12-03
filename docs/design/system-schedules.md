@@ -302,7 +302,8 @@ and [Respawning](respawning.md) and [Shops](shops.md) for sleep's effects.
   `StoragePlugin` also runs `sync_rack_display` in `Update` without a modal-state gate
   ([`src/ui/storage_ui.rs`](../../src/ui/storage_ui.rs), [`src/storage.rs`](../../src/storage.rs)).
 - Title button styling and name-prompt refresh run in `Title`.
-  `ProfessionPlugin` chains `process` → `render` in `Title`,
+  `ProfessionPlugin` chains `process` → `render` → `select_hovered` →
+  `style_profession` → `refresh_profession` in `Title`,
   and `SavePickerPlugin` chains `process` → `render` → `scroll` in `Title` or `Paused`,
   so input requests are processed before the corresponding views update
   ([`src/ui/title.rs`](../../src/ui/title.rs), [`src/ui/title/profession.rs`](../../src/ui/title/profession.rs), [`src/ui/title/picker.rs`](../../src/ui/title/picker.rs)).
