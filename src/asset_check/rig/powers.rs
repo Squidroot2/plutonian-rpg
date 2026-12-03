@@ -5,7 +5,7 @@ use super::{Failures, Model, PoseTracks, check_duration};
 use crate::{
     asset_check::expectations::POSITION_TOLERANCE_M,
     equipment::{LEFT_SWORD_GRIP, RIGHT_SWORD_GRIP},
-    loading::CHARACTER_MODEL,
+    loading::{CHARACTER_MODEL, CRYSTAL_BOLT_MODEL as BOLT},
     player::WEAPON_ARM_BONES,
     weapon::ATTACK_CLIP_FPS,
 };
@@ -24,7 +24,6 @@ const HEAL_GLOW: &str = "models/heal_glow.glb";
 const HEAL_GLOW_CLIP: &str = "HealGlow";
 const HEAL_GLOW_FRAMES: f32 = 18.0;
 
-const BOLT: &str = "models/crystal_bolt.glb";
 const BOLT_MAX_EXTENTS_M: Vec3 = Vec3::new(0.20, 0.20, 0.65);
 const BOLT_CENTER_TOLERANCE_M: f32 = 0.02;
 const BOLT_MIN_TIP_Z_M: f32 = 0.15;

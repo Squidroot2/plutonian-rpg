@@ -6,6 +6,7 @@ use crate::{
     enemy::{ENEMY_MODELS, EnemyAnimations, EnemyModel, EnemyVisual},
     inventory::ItemKind,
     player::{AnimationLibrary, CLIPS, add_weapon_animation_masks},
+    powers::CrystalBoltVisual,
     quest::{QuestCatalog, QuestJournal},
     save::{self, RunSave, SaveSlot},
     world::{SessionEntity, WorldLayout},
@@ -32,6 +33,7 @@ pub(crate) const OUTPOST_MODEL: &str = "models/outpost.glb";
 pub(crate) const OUTPOST_COLLISION_MODEL: &str = "models/collision.glb";
 pub(crate) const RELAY_MODEL: &str = "models/old_relay.glb";
 pub(crate) const SOUTH_BASIN_MODEL: &str = "models/south_basin.glb";
+pub(crate) const CRYSTAL_BOLT_MODEL: &str = "models/crystal_bolt.glb";
 
 #[derive(Resource)]
 pub(crate) struct EnemyVisuals(BTreeMap<&'static str, EnemyVisual>);
@@ -79,13 +81,14 @@ pub struct GameAssets {
     pub(crate) crossing: Option<CrossingAssets>,
     pub core: Handle<Gltf>,
     pub dummy: Handle<Gltf>,
+    crystal_bolt: Handle<Gltf>,
     enemies: BTreeMap<&'static str, Handle<Gltf>>,
     pub pickups: BTreeMap<ItemKind, Handle<Gltf>>,
     pub worn: BTreeMap<ItemKind, Handle<Gltf>>,
 }
 impl GameAssets {
     fn model_handles(&self) -> impl Iterator<Item = &Handle<Gltf>> + Clone {
-        [&self.character, &self.core, &self.dummy]
+        [&self.character, &self.core, &self.dummy, &self.crystal_bolt]
             .into_iter()
             .chain(
                 self.outpost
@@ -193,6 +196,7 @@ fn load(
         crossing: (*layout == WorldLayout::Outpost).then(|| CrossingAssets::load(&server)),
         core: server.load(items[ItemKind::BeaconCore].pickup_model.clone()),
         dummy: server.load("models/practice_dummy.glb"),
+        crystal_bolt: server.load(CRYSTAL_BOLT_MODEL),
         enemies: ENEMY_MODELS
             .iter()
             .map(|model| (model.path, server.load(model.path)))
@@ -328,6 +332,10 @@ fn check(
         };
     commands.insert_resource(player_animations);
     commands.insert_resource(enemy_visuals);
+    let bolt = gltfs
+        .get(&assets.crystal_bolt)
+        .expect("the Crystal Bolt model passed loading validation");
+    commands.insert_resource(CrystalBoltVisual(bolt.scenes[0].clone()));
     commands.insert_resource(journal);
     commands.insert_resource(dialogue_catalog.clone());
     status.spawning = true;

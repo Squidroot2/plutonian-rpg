@@ -253,14 +253,11 @@ its damage, cost, cast time,
 and minimum Focus live in its
 definition (see Implementation
 notes).
-The ballistics are the methane
-musket's on purpose:
-what differentiates the bolt
-from a shot is the resource
-and the cast, not the flight.
-Its visual language is the planet's
-crystal — the scatter shard
-is the reference.
+The bolt flies more slowly than a musket shot
+so the player can follow it from release to impact.
+It releases to the caster's right
+so their silhouette does not hide the launch in the follow camera.
+Its luminous, faceted silhouette uses the planet's crystal as its visual reference.
 
 ## Learning Powers
 
