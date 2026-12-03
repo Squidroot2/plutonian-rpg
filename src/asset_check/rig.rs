@@ -11,7 +11,8 @@ use super::{
 use crate::{
     content::{ItemKind, Items},
     equipment::{
-        BACK_SLING_DIRECTION, EQUIPMENT_SOCKETS, EquipmentSlot, Handedness, SPINE_BONE,
+        BACK_SLING_DIRECTION, EQUIPMENT_SOCKETS, EquipmentSlot, HOLSTER_ROOT_BONE, Handedness,
+        LEFT_HIP_HOLSTER_BONE, POLEARM_HOLSTER_BONE, RIGHT_HIP_HOLSTER_BONE, SPINE_BONE,
         STAFF_HOLSTER_BONE, WeaponKind,
     },
     loading::CHARACTER_MODEL,
@@ -74,12 +75,7 @@ pub(super) fn check_character(
 }
 
 fn check_directional_walks(model: &Model, failures: &mut Failures) {
-    let root = require_node(
-        model,
-        CHARACTER_MODEL,
-        crate::equipment::HOLSTER_ROOT_BONE,
-        failures,
-    );
+    let root = require_node(model, CHARACTER_MODEL, HOLSTER_ROOT_BONE, failures);
     let legs = LEGS.map(|name| require_node(model, CHARACTER_MODEL, name, failures));
     for name in directional_walk_clips() {
         let Some(clip) = model.animation(name) else {
@@ -145,9 +141,10 @@ pub(super) fn check_weapons(
 
 /// Allow room for locomotion bob when resting on a level floor.
 const HOLSTER_FLOOR_CLEARANCE_M: f32 = 0.15;
-const POLEARM_HOLSTER_BONE: &str = "polearm_holster";
-const RIGHT_HIP_HOLSTER_BONE: &str = "right_hip_holster";
-const LEFT_HIP_HOLSTER_BONE: &str = "left_hip_holster";
+/// Hip holsters drop the grip behind the hip, slightly toward the body's
+/// centerline; the left mount mirrors this across X, matching
+/// `scripts/assets.py`'s authored directions.
+const RIGHT_HIP_HOLSTER_DIRECTION: Vec3 = Vec3::new(-0.15, -0.96, -0.24);
 
 fn check_weapon_holsters(
     character: &Model,
@@ -156,12 +153,26 @@ fn check_weapon_holsters(
     failures: &mut Failures,
 ) {
     let parents = parents(character, failures);
+    let left_hip_direction = Vec3::new(
+        -RIGHT_HIP_HOLSTER_DIRECTION.x,
+        RIGHT_HIP_HOLSTER_DIRECTION.y,
+        RIGHT_HIP_HOLSTER_DIRECTION.z,
+    )
+    .normalize();
     let mounts = [
-        (POLEARM_HOLSTER_BONE, SPINE_BONE),
-        (RIGHT_HIP_HOLSTER_BONE, crate::equipment::HOLSTER_ROOT_BONE),
-        (LEFT_HIP_HOLSTER_BONE, crate::equipment::HOLSTER_ROOT_BONE),
+        (
+            POLEARM_HOLSTER_BONE,
+            SPINE_BONE,
+            BACK_SLING_DIRECTION.normalize(),
+        ),
+        (
+            RIGHT_HIP_HOLSTER_BONE,
+            HOLSTER_ROOT_BONE,
+            RIGHT_HIP_HOLSTER_DIRECTION.normalize(),
+        ),
+        (LEFT_HIP_HOLSTER_BONE, HOLSTER_ROOT_BONE, left_hip_direction),
     ];
-    for (name, parent_name) in mounts {
+    for (name, parent_name, direction) in mounts {
         let Some(index) = require_node(character, CHARACTER_MODEL, name, failures) else {
             continue;
         };
@@ -170,6 +181,16 @@ fn check_weapon_holsters(
             parent.is_some() && parents[index] == parent,
             CHARACTER_MODEL,
             format!("{name} must follow {parent_name}"),
+        );
+        failures.require(
+            character.nodes[index]
+                .transform
+                .matrix()
+                .z_axis
+                .truncate()
+                .abs_diff_eq(direction, POSITION_TOLERANCE_M),
+            CHARACTER_MODEL,
+            format!("{name} must point along its authored direction {direction:?}"),
         );
     }
     if let (Some(right), Some(left)) = (
