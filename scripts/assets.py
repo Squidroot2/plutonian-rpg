@@ -363,8 +363,33 @@ def add_spear_locomotion(rig, bases):
 
 STAFF_NAME = 'hushcap_staff'
 STAFF_HAND_SPACING = .34
+STAFF_HOLSTER = 'staff_holster'
+# Midpoint of the [-0.65, +1.26] m shaft along +Z, centering the staff across the back like polearm_holster centers spears.
+STAFF_HOLSTER_MIDPOINT = .305
 # Rear grip in chest space, shaft yaw and upward tilt, then chest twist (degrees).
 STAFF_READY = (-.22, -.33, .91, 75, 28, 0)
+
+
+def add_staff_holster(rig):
+    bpy.context.view_layer.objects.active = rig
+    bpy.ops.object.mode_set(mode='EDIT')
+    bones = rig.data.edit_bones
+    grip = bones['spear_grip']
+    # Center the balanced staff across the back so the cut heel clears the ground.
+    holster = bones.get(STAFF_HOLSTER) or bones.new(STAFF_HOLSTER)
+    holster.parent = bones['spine']
+    holster.head = (0, 0, 0)
+    holster.tail = (0, 0, .15)
+    holster.roll = 0
+    holster.use_deform = False
+    direction = Vector((.62, 0, .78)).normalized()
+    rotation = Vector((0, -1, 0)).rotation_difference(direction).to_matrix().to_4x4()
+    back = Vector((0, .40, 1.13))
+    holster_frame = rotation @ grip.matrix
+    holster_frame.translation = back - STAFF_HOLSTER_MIDPOINT * direction
+    holster.matrix = holster_frame
+    bpy.ops.object.mode_set(mode='OBJECT')
+    bpy.context.view_layer.update()
 
 
 def key_staff_pose(rig, frame, pose):
@@ -382,6 +407,7 @@ def add_staff_locomotion(rig, bases):
 
 
 def add_staff_animations(rig):
+    add_staff_holster(rig)
     add_staff_locomotion(rig, ['Idle', 'Walk', 'Run', 'Jump', *DIRECTIONAL_WALKS])
     new_action(rig, 'StaffSweep')
     poses = [

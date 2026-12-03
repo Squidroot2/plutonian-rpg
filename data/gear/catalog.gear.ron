@@ -58,7 +58,7 @@
             ("StaffWalkForwardLeft", 20), ("StaffWalkForwardRight", 20),
             ("StaffWalkBackLeft", 20), ("StaffWalkBackRight", 20), ("StaffSweep", 20),
         ],
-        character_nodes: ["spear_grip"],
+        character_nodes: ["spear_grip", "staff_holster"],
         worn_nodes: ["Fibrous stalk", "Cut heel"],
         pickup_nodes: [],
     ),

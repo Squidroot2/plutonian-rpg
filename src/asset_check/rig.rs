@@ -10,7 +10,9 @@ use super::{
 };
 use crate::{
     content::{ItemKind, Items},
-    equipment::{EQUIPMENT_SOCKETS, EquipmentSlot, Handedness, WeaponKind},
+    equipment::{
+        EQUIPMENT_SOCKETS, EquipmentSlot, Handedness, SPINE_BONE, STAFF_HOLSTER_BONE, WeaponKind,
+    },
     loading::CHARACTER_MODEL,
     player::{
         ACTOR_DEATH_CLIP, CLIPS, PROFILE_CLIPS, SWORD_SLASH_CLIPS, WEAPON_ARM_BONES,
@@ -135,7 +137,64 @@ pub(super) fn check_weapons(
         worn(ItemKind::Trident),
         failures,
     );
+    check_staff_holster(model, worn(ItemKind::HushcapStaff), failures);
     check_sword(model, worn(ItemKind::Shortsword), failures);
+}
+
+/// Minimum rest clearance above flat ground so the holstered staff stays clear during the -0.08 m run bob.
+const HOLSTERED_STAFF_FLOOR_CLEARANCE_M: f32 = 0.20;
+
+fn check_staff_holster(model: &Model, worn: Option<(&str, &Model)>, failures: &mut Failures) {
+    let Some(holster) = require_node(model, CHARACTER_MODEL, STAFF_HOLSTER_BONE, failures) else {
+        return;
+    };
+    let spine = require_node(model, CHARACTER_MODEL, SPINE_BONE, failures);
+    let parents = parents(model, failures);
+    failures.require(
+        spine.is_some() && parents[holster] == spine,
+        CHARACTER_MODEL,
+        format!("{STAFF_HOLSTER_BONE} must follow the spine"),
+    );
+    let direction = model.nodes[holster].transform.matrix().z_axis.truncate();
+    failures.require(
+        direction.abs_diff_eq(Vec3::new(0.62, 0.78, 0.0).normalize(), POSITION_TOLERANCE_M),
+        CHARACTER_MODEL,
+        "staff holster must point across the back in the spine plane",
+    );
+    let Some((path, staff)) = worn else {
+        return;
+    };
+    let Ok(bounds) =
+        super::geometry::world_bounds(staff).inspect_err(|error| failures.add(path, error))
+    else {
+        return;
+    };
+    let mut world = Mat4::IDENTITY;
+    let mut next = Some(holster);
+    let mut visited = BTreeSet::new();
+    while let Some(index) = next {
+        if !visited.insert(index) {
+            failures.add(CHARACTER_MODEL, "rig hierarchy contains a cycle");
+            return;
+        }
+        world = model.nodes[index].transform.matrix() * world;
+        next = parents[index];
+    }
+    let mut min_y = f32::INFINITY;
+    for x in [bounds.min[0], bounds.max[0]] {
+        for y in [bounds.min[1], bounds.max[1]] {
+            for z in [bounds.min[2], bounds.max[2]] {
+                min_y = min_y.min(world.transform_point3(Vec3::new(x, y, z)).y);
+            }
+        }
+    }
+    failures.require(
+        min_y >= HOLSTERED_STAFF_FLOOR_CLEARANCE_M,
+        path,
+        format!(
+            "holstered staff lowest point {min_y:.3} m must clear the floor by at least {HOLSTERED_STAFF_FLOOR_CLEARANCE_M:.2} m"
+        ),
+    );
 }
 
 fn check_sword(model: &Model, worn: Option<(&str, &Model)>, failures: &mut Failures) {

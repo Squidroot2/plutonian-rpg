@@ -410,13 +410,16 @@ struct EquipmentAttachment {
     profile: Option<WeaponKind>,
     holster: Option<Entity>,
     gear_holster: Option<Entity>,
+    profile_holsters: Vec<(WeaponKind, Entity)>,
     worn: Option<Entity>,
 }
 
 /// One character-model socket that can display equipped gear. A `profile`
 /// routes one weapon profile to its authored grip; `None` accepts any gear
 /// whose handedness matches. A `holster_bone` reuses the authored node for
-/// the holstered pose instead of spawning a holster prop.
+/// the holstered pose instead of spawning a holster prop, `gear_holster_bone`
+/// overrides that for non-weapon off-hand gear, and `profile_holsters`
+/// overrides the weapon holster for specific weapon profiles sharing a grip.
 #[derive(Clone, Copy)]
 pub(crate) struct SocketDef {
     pub bone: &'static str,
@@ -425,6 +428,7 @@ pub(crate) struct SocketDef {
     pub profile: Option<WeaponKind>,
     pub holster_bone: Option<&'static str>,
     pub gear_holster_bone: Option<&'static str>,
+    pub profile_holsters: &'static [(WeaponKind, &'static str)],
 }
 
 pub(crate) const SPINE_BONE: &str = "spine";
@@ -432,6 +436,7 @@ pub(crate) const MUSKET_GRIP: &str = "musket_grip";
 pub(crate) const RIGHT_SWORD_GRIP: &str = "sword_grip_right";
 pub(crate) const LEFT_SWORD_GRIP: &str = "sword_grip_left";
 pub(crate) const SHIELD_HOLSTER_BONE: &str = "shield_holster";
+pub(crate) const STAFF_HOLSTER_BONE: &str = "staff_holster";
 pub(crate) const HOLSTER_ROOT_BONE: &str = "root";
 pub(crate) const EQUIPMENT_SOCKETS: [SocketDef; 6] = [
     SocketDef {
@@ -441,6 +446,7 @@ pub(crate) const EQUIPMENT_SOCKETS: [SocketDef; 6] = [
         profile: None,
         holster_bone: None,
         gear_holster_bone: None,
+        profile_holsters: &[],
     },
     SocketDef {
         bone: "head",
@@ -449,6 +455,7 @@ pub(crate) const EQUIPMENT_SOCKETS: [SocketDef; 6] = [
         profile: None,
         holster_bone: None,
         gear_holster_bone: None,
+        profile_holsters: &[],
     },
     SocketDef {
         bone: "spear_grip",
@@ -457,6 +464,7 @@ pub(crate) const EQUIPMENT_SOCKETS: [SocketDef; 6] = [
         profile: Some(WeaponKind::Spear),
         holster_bone: None,
         gear_holster_bone: None,
+        profile_holsters: &[(WeaponKind::Staff, STAFF_HOLSTER_BONE)],
     },
     SocketDef {
         bone: MUSKET_GRIP,
@@ -465,6 +473,7 @@ pub(crate) const EQUIPMENT_SOCKETS: [SocketDef; 6] = [
         profile: Some(WeaponKind::Musket),
         holster_bone: Some("musket_holster"),
         gear_holster_bone: None,
+        profile_holsters: &[],
     },
     SocketDef {
         bone: RIGHT_SWORD_GRIP,
@@ -473,6 +482,7 @@ pub(crate) const EQUIPMENT_SOCKETS: [SocketDef; 6] = [
         profile: None,
         holster_bone: None,
         gear_holster_bone: None,
+        profile_holsters: &[],
     },
     SocketDef {
         bone: LEFT_SWORD_GRIP,
@@ -481,6 +491,7 @@ pub(crate) const EQUIPMENT_SOCKETS: [SocketDef; 6] = [
         profile: None,
         holster_bone: None,
         gear_holster_bone: Some(SHIELD_HOLSTER_BONE),
+        profile_holsters: &[],
     },
 ];
 
@@ -513,6 +524,11 @@ pub(crate) fn bind_equipment_attachments(
         let gear_holster = socket
             .gear_holster_bone
             .and_then(|name| bones.get(name).copied());
+        let profile_holsters = socket
+            .profile_holsters
+            .iter()
+            .filter_map(|&(kind, name)| bones.get(name).copied().map(|entity| (kind, entity)))
+            .collect();
         commands.entity(bone).insert(EquipmentAttachment {
             owner,
             slot: socket.slot,
@@ -520,6 +536,7 @@ pub(crate) fn bind_equipment_attachments(
             profile: socket.profile,
             holster,
             gear_holster,
+            profile_holsters,
             worn: None,
         });
     }
@@ -603,8 +620,13 @@ fn sync_worn(
             matches_weapon || matches_off_hand_gear
         });
         let holster = desired
-            .filter(|item| items[*item].weapon().is_none())
-            .and(attachment.gear_holster)
+            .and_then(|item| match items[item].weapon() {
+                Some(kind) => attachment
+                    .profile_holsters
+                    .iter()
+                    .find_map(|&(profile, entity)| (profile == kind).then_some(entity)),
+                None => attachment.gear_holster,
+            })
             .or(attachment.holster);
         let mount = holster.filter(|_| holstered).unwrap_or(bone);
         let existing = attachment.worn.and_then(|entity| {

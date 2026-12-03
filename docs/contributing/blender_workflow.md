@@ -116,7 +116,7 @@ The slashes contact at frame 5 and recover at frame 12 (24 fps).
 
 Pass `-- --hushcap-staff` to rebuild the staff and its actions on the existing rig,
 or `-- --export --hushcap-staff` to re-export the edited sources.
-Mount `hushcap_staff_worn` on `spear_grip`.
+Mount `hushcap_staff_worn` on `spear_grip` while drawn and `staff_holster` while holstered.
 The eleven `Staff` locomotion clips use the same suffixes and durations as the `Spear` family.
 `StaffSweep` starts in the drawn carry,
 winds up at frame 4,

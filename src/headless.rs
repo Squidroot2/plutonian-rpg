@@ -1256,3 +1256,107 @@ fn assert_worm_nest_swarm_and_reward(app: &mut App) {
     assert!(gear.equip(&mut bag, pike, 5, 5, &items).is_err());
     assert_eq!(gear.equip(&mut bag, pike, 10, 5, &items), Ok(true));
 }
+
+#[test]
+fn holstered_hushcap_staff_mounts_on_staff_holster_above_ground() {
+    use crate::{
+        controls::Keybinds,
+        equipment::{EquipmentSlot, STAFF_HOLSTER_BONE, WornEquipment},
+        loading::PendingScene,
+        weapon::WeaponStance,
+    };
+
+    let mut app = playing_game();
+    app.insert_resource(Keybinds::default());
+    step_until(&mut app, 100, |world| world.actor_data::<Player>().grounded);
+
+    let equip = |app: &mut App, item: ItemKind, stance: WeaponStance| {
+        let mut equipment = Equipment::default();
+        equipment.slots.insert(EquipmentSlot::MainHand, item);
+        app.world_mut().set_player_data((equipment, stance));
+        step_until(app, 1_000, |world| {
+            let player = world.player_entity();
+            let mut children = world.query::<&Children>();
+            let children = children.query(world);
+            children.iter_descendants(player).any(|entity| {
+                world
+                    .get::<WornEquipment>(entity)
+                    .is_some_and(|worn| worn.item == item)
+                    && world.get::<PendingScene>(entity).is_none()
+            })
+        });
+        app.update();
+    };
+
+    let worn_parent = |world: &mut World, item: ItemKind| -> (Entity, String) {
+        let player = world.player_entity();
+        let mut children = world.query::<&Children>();
+        let children = children.query(world);
+        let worn = children
+            .iter_descendants(player)
+            .find(|&entity| {
+                world
+                    .get::<WornEquipment>(entity)
+                    .is_some_and(|piece| piece.item == item)
+            })
+            .expect("player must wear the equipped weapon");
+        let parent = world
+            .get::<ChildOf>(worn)
+            .expect("worn weapon must be parented to a socket")
+            .parent();
+        let name = world
+            .get::<Name>(parent)
+            .expect("weapon socket must be named")
+            .as_str()
+            .to_owned();
+        (worn, name)
+    };
+
+    equip(&mut app, ItemKind::HushcapStaff, WeaponStance::Holstered);
+    let (staff, socket) = worn_parent(app.world_mut(), ItemKind::HushcapStaff);
+    assert_eq!(socket, STAFF_HOLSTER_BONE);
+
+    let [root] = player_bones(app.world_mut(), ["root"]);
+    let heel = {
+        let world = app.world_mut();
+        let mut children = world.query::<&Children>();
+        children
+            .query(world)
+            .iter_descendants(staff)
+            .find(|&entity| {
+                world
+                    .get::<Name>(entity)
+                    .is_some_and(|name| name.as_str() == "Cut heel")
+            })
+            .expect("hushcap staff scene must contain Cut heel")
+    };
+    let heel_y = app
+        .world()
+        .get::<GlobalTransform>(heel)
+        .expect("Cut heel must have a global transform")
+        .translation()
+        .y;
+    let root_y = app
+        .world()
+        .get::<GlobalTransform>(root)
+        .expect("root bone must have a global transform")
+        .translation()
+        .y;
+    assert!(
+        heel_y - root_y > 0.25,
+        "holstered staff heel ({heel_y}) must clear root ({root_y}) by > 0.25 m"
+    );
+
+    toggle_holster(&mut app);
+    assert_eq!(
+        *app.world().actor_data::<WeaponStance>(),
+        WeaponStance::Drawn
+    );
+    app.update();
+    let (_, drawn_socket) = worn_parent(app.world_mut(), ItemKind::HushcapStaff);
+    assert_eq!(drawn_socket, "spear_grip");
+
+    equip(&mut app, ItemKind::FieldSpear, WeaponStance::Holstered);
+    let (_, spear_socket) = worn_parent(app.world_mut(), ItemKind::FieldSpear);
+    assert_eq!(spear_socket, "polearm_holster");
+}
