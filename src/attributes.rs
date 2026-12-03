@@ -189,10 +189,10 @@ impl Default for CarryLimits {
 const BASE_CARRY_CAPACITY_KG: u64 = 50;
 
 impl CarryLimits {
-    pub(crate) fn ground_speed(self, weight_kg: u64, desired: f32) -> f32 {
-        if weight_kg > self.movement_limit_kg {
+    pub(crate) fn ground_speed(self, weight_half_kg: u64, desired: f32) -> f32 {
+        if weight_half_kg > self.movement_limit_kg * 2 {
             0.0
-        } else if weight_kg > self.capacity_kg {
+        } else if weight_half_kg > self.capacity_kg * 2 {
             desired.min(crate::player::Pace::Walk.speed())
         } else {
             desired

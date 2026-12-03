@@ -480,8 +480,8 @@ pub(crate) fn movement(
         let staggered = block.is_some_and(|b| b.is_staggered());
         let casting = cast_cycle.is_some_and(crate::powers::CastCycle::is_casting);
         let can_act = !dialogue.is_open() && !attack.active();
-        let agile = weight <= limits.capacity_kg;
-        let can_move = weight <= limits.movement_limit_kg && can_act;
+        let agile = weight <= limits.capacity_kg * 2;
+        let can_move = weight <= limits.movement_limit_kg * 2 && can_act;
         dodge.cooldown = (dodge.cooldown - delta).max(0.0);
         let filter = SpatialQueryFilter::from_excluded_entities([entity]);
         // Let the hop descend almost to the surface before ending its motion.

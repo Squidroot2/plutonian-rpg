@@ -1164,6 +1164,20 @@ def core():
     save_export('core')
 
 
+def power_manual():
+    """Build the shared, base-origin Power manual pickup."""
+    reset()
+    cover = material('Manual cover', (.065, .12, .16), metal=.15)
+    pages = material('Manual leaves', (.35, .42, .44))
+    marking = material('Manual marking', (.12, .48, .55), 1)
+    box('Lower cover', (0, 0, .012), (.38, .30, .024), cover)
+    box('Leaves', (0, 0, .042), (.35, .28, .036), pages)
+    box('Upper cover', (0, 0, .072), (.38, .30, .024), cover)
+    box('Spine', (-.175, 0, .042), (.03, .30, .08), cover)
+    box('Cover marking', (.02, 0, .086), (.14, .035, .004), marking)
+    save_export('power_manual')
+
+
 def items():
     """Build only material pickups, preserving existing world and character source art."""
     for name in ['battery', 'scrap', 'methane_pouch']:
@@ -2474,6 +2488,8 @@ ASSET_REGISTRY = (
     AssetEntry('--core', ('core',), core, export_order=3, rebuild_order=3),
     AssetEntry('--items', ('battery', 'scrap', 'methane_pouch'), items,
                export_order=4, rebuild_order=4),
+    AssetEntry('--power-manual', ('power_manual',), power_manual,
+               export_selector=True, export_order=5, rebuild_order=18),
     AssetEntry('--boulder', ('large_boulder',), large_boulder, export_order=7, rebuild_order=6),
     AssetEntry('--equipment', tuple(GEAR_NAMES), equipment, equipment=True,
                export_order=24, rebuild_order=7),

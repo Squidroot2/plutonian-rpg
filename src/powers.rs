@@ -54,7 +54,6 @@ impl<P: Ord> Default for KnownPowers<P> {
 }
 
 impl KnownPowers {
-    #[cfg(test)]
     pub(crate) fn learn(&mut self, id: ContentId) {
         self.known.insert(id);
     }

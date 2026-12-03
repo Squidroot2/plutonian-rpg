@@ -27,6 +27,7 @@ Runtime exports are checked in under `assets/models/`, so Blender is not needed 
 | `collision` | Simplified static geometry, hidden at runtime |
 | `core` | Collectible beacon power core |
 | `battery`, `scrap`, `methane_pouch` | Ground-based material pickups |
+| `power_manual` | Shared pickup model for Power manuals |
 | `large_boulder`, `practice_dummy` | Carrying-limit test pickup and weapon practice target |
 | `ice_worm`, `relay_roach` | Animated enemies with idle, crawl, bite, and death clips |
 | `hushcap` | Rooted enemy with idle, spit, and collapse clips |
@@ -92,6 +93,8 @@ The validator reads per-item pickup dimensions from `data/items/catalog.item.ron
 It checks the equipment and small loot exports against those dimensions.
 
 Pass `-- --meat` to regenerate the two meat pickup models.
+
+Pass `-- --power-manual` to regenerate the shared Power manual source and export.
 
 Pass `-- --locomotion` to regenerate the player's backpedal, strafe, and diagonal actions in `art/plutonian.blend` and re-export `assets/models/plutonian.glb`.
 

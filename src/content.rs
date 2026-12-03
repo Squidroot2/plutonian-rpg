@@ -272,6 +272,7 @@ pub(crate) fn load_catalogs_with_report(
         &mut on_validated,
     )?;
     let powers: Powers = load_asset_catalog(root, Powers::validate, &mut on_validated)?;
+    items.validate_powers(&powers)?;
     let locations = selection
         .locations
         .then(|| load_asset_catalog(root, Locations::validate, &mut on_validated))
@@ -364,6 +365,7 @@ fn validate_catalogs(
     placements.validate(items, enemies)?;
     npcs.validate(items)?;
     powers.validate()?;
+    items.validate_powers(powers)?;
     backgrounds.validate(items, powers)
 }
 

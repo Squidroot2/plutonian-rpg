@@ -1,5 +1,25 @@
 [
     (
+        id: "heal_manual",
+        name: "Heal manual",
+        description: "Read this manual to learn Heal.",
+        weight_kg: 0,
+        weight_half_kg: 1,
+        pickup_model: "models/power_manual.glb",
+        pickup_size_m: (0.42, 0.12, 0.34),
+        kind: Manual(power: "heal"),
+    ),
+    (
+        id: "crystal_bolt_manual",
+        name: "Crystal Bolt manual",
+        description: "Read this manual to learn Crystal Bolt.",
+        weight_kg: 0,
+        weight_half_kg: 1,
+        pickup_model: "models/power_manual.glb",
+        pickup_size_m: (0.42, 0.12, 0.34),
+        kind: Manual(power: "crystal_bolt"),
+    ),
+    (
         id: "battery",
         name: "Battery",
         description: "A sealed cell holding a little warmth and charge.",

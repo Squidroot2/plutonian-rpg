@@ -8,7 +8,7 @@ use crate::{
     content::Items,
     controls::{Control, Keybinds},
     equipment::{EquipRequest, Equipment, EquipmentSlot, Handedness, UnequipRequest},
-    inventory::{DropRequest, Inventory, InventoryNotice, ItemKind},
+    inventory::{DropRequest, Inventory, InventoryNotice, ItemKind, ReadManual},
     player::Player,
     player::PlayerRead,
     ui::menu_ui::{
@@ -795,6 +795,9 @@ fn action(
                     InventoryRow::Equipped(_, slot) => {
                         commands.trigger(UnequipRequest(slot));
                     }
+                    InventoryRow::Stack(_) if items[item].taught_power().is_some() => {
+                        commands.trigger(ReadManual(item));
+                    }
                     InventoryRow::Stack(_) => (),
                 }
             }
@@ -1100,9 +1103,9 @@ fn refresh_labels(
     let limits = limits.single().copied().unwrap_or_default();
     let capacity = limits.capacity_kg;
     let weight = inventory.carried_weight(&equipment, &items);
-    let load_status = if weight > limits.movement_limit_kg {
+    let load_status = if weight > limits.movement_limit_kg * 2 {
         " / Cannot move"
-    } else if weight > capacity {
+    } else if weight > capacity * 2 {
         " / Walking only"
     } else {
         ""
@@ -1113,7 +1116,11 @@ fn refresh_labels(
             PanelText::ItemWeight(row) => {
                 format!(
                     "{} kg",
-                    items[row.item()].weight() * u64::from(row.quantity(&inventory))
+                    display_weight(
+                        items[row.item()]
+                            .weight()
+                            .saturating_mul(u64::from(row.quantity(&inventory)))
+                    )
                 )
             }
             PanelText::Slot(slot) => slot_label(&items, slot, &equipment),
@@ -1125,7 +1132,9 @@ fn refresh_labels(
                 }
             }
             PanelText::Defense => format!("Defense {}", equipment.total_defense(&items, false)),
-            PanelText::Load => format!("Load {weight}/{capacity} kg{load_status}"),
+            PanelText::Load => {
+                format!("Load {}/{capacity} kg{load_status}", display_weight(weight))
+            }
             PanelText::Detail => ui
                 .selected_item()
                 .map_or_else(String::new, |item| item_detail(&items, item)),
@@ -1158,9 +1167,20 @@ fn refresh_labels(
     }
 }
 
+fn display_weight(half_kg: u64) -> String {
+    if half_kg.is_multiple_of(2) {
+        (half_kg / 2).to_string()
+    } else {
+        format!("{}.5", half_kg / 2)
+    }
+}
+
 fn item_detail(items: &Items, item: ItemKind) -> String {
-    let weight = items[item].weight();
+    let weight = display_weight(items[item].weight());
     let description = items[item].description();
+    if items[item].taught_power().is_some() {
+        return format!("{weight} kg each / Double-click to read / {description}");
+    }
     if let Some((weapon, details)) = items[item].ranged() {
         let stats = details.stats;
         let hands = match weapon.handedness() {
@@ -1227,6 +1247,51 @@ fn slot_label(items: &Items, slot: EquipmentSlot, equipment: &Equipment) -> Stri
 mod tests {
     use super::*;
     use crate::content::test_items;
+
+    #[test]
+    fn double_click_reads_a_manual_from_inventory() {
+        use crate::{GameState, interaction::pointer_click, inventory::InventoryPlugin};
+        use bevy::state::app::StatesPlugin;
+
+        let mut app = App::new();
+        app.insert_resource(test_items().clone())
+            .insert_resource(crate::content::test_powers().clone())
+            .add_plugins((MinimalPlugins, StatesPlugin, InventoryPlugin))
+            .insert_state(GameState::Playing)
+            .init_resource::<InventoryUiState>();
+        let world = app.world_mut();
+        world.spawn(Player::default());
+        let mut menu = PlayerMenu::default();
+        menu.show(MenuTab::Inventory);
+        world.insert_resource(menu);
+        assert!(
+            world
+                .actor_data_mut::<Inventory>()
+                .add(ItemKind::HealManual, 1)
+        );
+        let row = world
+            .spawn(InventoryAction::Select(InventoryRow::Stack(
+                ItemKind::HealManual,
+            )))
+            .observe(action)
+            .id();
+        let window = world.spawn_empty().id();
+        let camera = world.spawn_empty().id();
+        world.trigger(PointerClick {
+            count: 2,
+            ..pointer_click(row, window, camera)
+        });
+        world.flush();
+        assert_eq!(
+            world.actor_data::<Inventory>().count(ItemKind::HealManual),
+            0
+        );
+        assert!(
+            world
+                .actor_data::<crate::powers::KnownPowers>()
+                .knows(crate::content::ContentId::new("heal"))
+        );
+    }
 
     #[test]
     fn inventory_double_click_equips_available_gear_and_swaps_the_worn_item() {

@@ -37,9 +37,11 @@ impl ItemKind {
     pub const MethaneIce: Self = Self(ContentId::new("methane_ice"));
     pub const CarapaceShield: Self = Self(ContentId::new("carapace_shield"));
     pub const HushcapStaff: Self = Self(ContentId::new("hushcap_staff"));
+    pub const HealManual: Self = Self(ContentId::new("heal_manual"));
+    pub const CrystalBoltManual: Self = Self(ContentId::new("crystal_bolt_manual"));
 
     pub const MATERIALS: [Self; 3] = [Self::Battery, Self::Scrap, Self::MethanePouch];
-    const REQUIRED: [Self; 20] = [
+    const REQUIRED: [Self; 22] = [
         Self::Battery,
         Self::Scrap,
         Self::MethanePouch,
@@ -60,6 +62,8 @@ impl ItemKind {
         Self::MethaneIce,
         Self::CarapaceShield,
         Self::HushcapStaff,
+        Self::HealManual,
+        Self::CrystalBoltManual,
     ];
 
     pub(crate) fn parse(value: &str) -> Result<Self, String> {
@@ -153,6 +157,17 @@ impl Items {
         }
         Ok(())
     }
+
+    pub(crate) fn validate_powers(&self, powers: &super::Powers) -> Result<(), String> {
+        for item in self.ids() {
+            if let Some(power) = self[item].taught_power() {
+                powers
+                    .get(power)
+                    .map_err(|error| format!("Manual {item}: {error}"))?;
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Deserialize)]
@@ -162,6 +177,8 @@ pub struct ItemDefinition {
     name: String,
     description: String,
     weight_kg: u32,
+    #[serde(default)]
+    weight_half_kg: u32,
     pub(crate) pickup_model: String,
     pickup_size_m: [f32; 3],
     #[serde(default)]
@@ -218,6 +235,9 @@ pub(crate) struct RangedDetails {
 #[serde(deny_unknown_fields)]
 enum ItemType {
     Material,
+    Manual {
+        power: ContentId,
+    },
     Armor {
         slot: ArmorSlot,
         defense: u16,
@@ -246,8 +266,9 @@ impl ItemDefinition {
     pub(crate) fn description(&self) -> &str {
         &self.description
     }
+    /// Item weight in half-kilogram units.
     pub(crate) fn weight(&self) -> u64 {
-        u64::from(self.weight_kg)
+        u64::from(self.weight_kg) * 2 + u64::from(self.weight_half_kg)
     }
     /// Base scrip value for tradable items, or `None` when not tradable.
     pub(crate) fn base_value(&self) -> Option<u32> {
@@ -262,13 +283,20 @@ impl ItemDefinition {
             ItemType::Armor { worn_model, .. } | ItemType::Weapon { worn_model, .. } => {
                 Some(worn_model)
             }
-            ItemType::Material => None,
+            ItemType::Material | ItemType::Manual { .. } => None,
         }
     }
 
     pub(crate) fn weapon(&self) -> Option<WeaponKind> {
         match self.kind {
             ItemType::Weapon { profile, .. } => Some(profile),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn taught_power(&self) -> Option<ContentId> {
+        match self.kind {
+            ItemType::Manual { power } => Some(power),
             _ => None,
         }
     }
@@ -298,7 +326,7 @@ impl ItemDefinition {
 
     pub(crate) fn gear(&self) -> Option<GearDefinition> {
         let (slot, defense, minimum_strength) = match self.kind {
-            ItemType::Material => return None,
+            ItemType::Material | ItemType::Manual { .. } => return None,
             ItemType::Armor {
                 slot,
                 defense,
@@ -358,6 +386,9 @@ impl ItemDefinition {
     fn validate(&self) -> Result<(), &'static str> {
         if self.name.trim().is_empty() || self.description.trim().is_empty() {
             return Err("Name and description are required");
+        }
+        if self.weight_half_kg > 1 {
+            return Err("Fractional weight must be zero or one half kilogram");
         }
         if !is_model_path(&self.pickup_model)
             || self.worn_model().is_some_and(|path| !is_model_path(path))
