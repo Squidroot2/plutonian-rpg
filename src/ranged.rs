@@ -121,6 +121,11 @@ impl RangedCycle {
     fn cancel_hand(&mut self, hand: Hand) {
         self.phases[usize::from(hand)] = RangedPhase::Idle;
     }
+
+    #[cfg(test)]
+    pub(crate) fn set_phase_for_test(&mut self, hand: Hand, phase: RangedPhase) {
+        self.phases[usize::from(hand)] = phase;
+    }
 }
 
 #[derive(Component)]
@@ -850,7 +855,10 @@ fn clear_shots(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ui::{menu_ui::MenuTab, ranged_hud::RangedHudPlugin};
+    use crate::ui::{
+        menu_ui::MenuTab,
+        ranged_hud::{RangedHudPlugin, RangedSlotKind, RangedSlotNode, RangedSlotState},
+    };
     use crate::{
         attributes::AttributeId,
         content::test_items,
@@ -1820,18 +1828,19 @@ mod tests {
 
     fn assert_hud_status(app: &mut App, hand: Hand, expected: Option<&str>) {
         let world = app.world_mut();
-        let hand_label = format!("{}: ", hand.slot().name());
-        let (_, node, children) = world
-            .query::<(&Text, &Node, &Children)>()
+        let (slot, visibility) = world
+            .query::<(&RangedSlotNode, &Visibility)>()
             .iter(world)
-            .find(|(text, ..)| text.as_str() == hand_label)
-            .expect("the HUD must have a badge for each hand");
-        let state = (node.display != Display::None).then(|| {
-            world
-                .get::<TextSpan>(children[0])
-                .expect("the badge must have a state label")
-                .as_str()
-        });
+            .find(|(slot, _)| slot.kind == RangedSlotKind::OneHand(hand))
+            .expect("the HUD must have a one-handed icon slot for each hand");
+        let state = (*visibility != Visibility::Hidden)
+            .then_some(slot.state)
+            .flatten()
+            .map(|state| match state {
+                RangedSlotState::Loaded => "Loaded",
+                RangedSlotState::Empty => "Empty",
+                RangedSlotState::Reloading { .. } => "Reloading",
+            });
         assert_eq!(state, expected, "{hand:?} HUD state");
     }
 

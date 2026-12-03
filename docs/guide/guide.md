@@ -193,7 +193,13 @@ Firing empties the weapon; pressing attack while empty starts a reload,
 which consumes one pouch from your bag when it finishes.
 Reloading takes 2.5 s at base Agility and runs faster at higher Agility.
 Dodging or holstering cancels a reload and leaves the weapon empty.
-The gameplay HUD shows **Loaded**, **Empty**, or **Reloading** for each hand with an equipped ranged weapon.
+The gameplay HUD shows an icon to the right of the bottom pool bars and active power name
+indicating whether each equipped ranged weapon is loaded (cyan core),
+empty (open chamber),
+or reloading (amber chevrons with a live progress fill),
+dimmed while holstered.
+One-handed weapons use a square matching their attack mouse button (left for main hand, right for off hand),
+and two-handed weapons span the combined width of both slots.
 A loaded musket stays loaded in your bag, on the weapon rack, and in chests,
 so you can carry several loaded and swap mid-fight through the equipment menu.
 

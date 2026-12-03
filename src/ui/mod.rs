@@ -83,8 +83,17 @@ impl StatusBarKind {
 }
 
 const BAR_FADE_SECONDS: f32 = 0.65;
-const BAR_TRACK_COLOR: Color = Color::srgb(0.045, 0.065, 0.09);
+pub(crate) const BAR_TRACK_COLOR: Color = Color::srgb(0.045, 0.065, 0.09);
 const BAR_BORDER_COLOR: Color = Color::srgb(0.30, 0.38, 0.44);
+pub(crate) const STATUS_BAR_TRACK_WIDTH_PX: f32 = 368.0;
+const STATUS_BAR_HEIGHT_PX: f32 = 10.0;
+const STATUS_BAR_GAP_PX: f32 = 4.0;
+pub(crate) const STATUS_BAR_BOTTOM_PX: f32 = 10.0;
+const HEALTH_BAR_BOTTOM_PX: f32 = STATUS_BAR_BOTTOM_PX + STATUS_BAR_HEIGHT_PX + STATUS_BAR_GAP_PX;
+const UUMMA_BAR_BOTTOM_PX: f32 = HEALTH_BAR_BOTTOM_PX + STATUS_BAR_HEIGHT_PX + STATUS_BAR_GAP_PX;
+/// Vertical span of the three stacked pool bars (Stamina, Health, Uumma).
+pub(crate) const STATUS_BAR_STACK_HEIGHT_PX: f32 =
+    UUMMA_BAR_BOTTOM_PX + STATUS_BAR_HEIGHT_PX - STATUS_BAR_BOTTOM_PX;
 #[derive(Component)]
 struct StatusText;
 #[derive(Component)]
@@ -266,13 +275,13 @@ fn setup(mut commands: Commands) {
                 Pickable::IGNORE,
             ));
         });
-    let (bar, fill) = spawn_status_bar(&mut commands, StatusBarKind::Health, 24);
+    let (bar, fill) = spawn_status_bar(&mut commands, StatusBarKind::Health, HEALTH_BAR_BOTTOM_PX);
     commands.entity(bar).insert(HealthBar);
     commands.entity(fill).insert(HealthBarFill);
-    let (bar, fill) = spawn_status_bar(&mut commands, StatusBarKind::Stamina, 10);
+    let (bar, fill) = spawn_status_bar(&mut commands, StatusBarKind::Stamina, STATUS_BAR_BOTTOM_PX);
     commands.entity(bar).insert(StaminaBar);
     commands.entity(fill).insert(StaminaBarFill);
-    spawn_status_bar(&mut commands, StatusBarKind::Uumma, 38);
+    spawn_status_bar(&mut commands, StatusBarKind::Uumma, UUMMA_BAR_BOTTOM_PX);
     commands.spawn((
         ExperienceText,
         Text::default(),
@@ -407,7 +416,7 @@ fn spawn_pause_confirm(commands: &mut Commands) {
         });
 }
 
-fn spawn_status_bar(commands: &mut Commands, kind: StatusBarKind, bottom: u16) -> (Entity, Entity) {
+fn spawn_status_bar(commands: &mut Commands, kind: StatusBarKind, bottom: f32) -> (Entity, Entity) {
     let bar = commands
         .spawn((
             Node {
@@ -415,7 +424,7 @@ fn spawn_status_bar(commands: &mut Commands, kind: StatusBarKind, bottom: u16) -
                 left: px(0),
                 right: px(0),
                 bottom: px(bottom),
-                height: px(10),
+                height: px(STATUS_BAR_HEIGHT_PX),
                 align_items: AlignItems::Center,
                 justify_content: JustifyContent::Center,
                 ..default()
@@ -437,8 +446,8 @@ fn spawn_status_bar(commands: &mut Commands, kind: StatusBarKind, bottom: u16) -
             ChildOf(bar),
             StatusBarTrack,
             Node {
-                width: px(368),
-                height: px(10),
+                width: px(STATUS_BAR_TRACK_WIDTH_PX),
+                height: px(STATUS_BAR_HEIGHT_PX),
                 border: UiRect::all(px(1)),
                 border_radius: BorderRadius::all(px(2)),
                 overflow: Overflow::clip(),
