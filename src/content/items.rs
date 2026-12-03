@@ -161,9 +161,12 @@ impl Items {
     pub(crate) fn validate_powers(&self, powers: &super::Powers) -> Result<(), String> {
         for item in self.ids() {
             if let Some(power) = self[item].taught_power() {
-                powers
-                    .get(power)
-                    .map_err(|error| format!("Manual {item}: {error}"))?;
+                powers.get(power).map_err(|error| {
+                    format!(
+                        "{}: Manual {item}: {error}",
+                        super::catalog_relative_path::<Self>()
+                    )
+                })?;
             }
         }
         Ok(())

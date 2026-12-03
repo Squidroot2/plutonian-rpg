@@ -265,6 +265,11 @@ Powers are learned from manuals.
 A manual is an inventory item;
 reading it teaches its Power
 and consumes the manual.
+If the Power is already known,
+reading is refused with a notice
+and the manual is not consumed.
+Learning does not change
+the active Power.
 The first pass places a manual
 for each example Power somewhere
 early and reachable;

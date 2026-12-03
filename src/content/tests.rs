@@ -296,6 +296,28 @@ fn validator_reports_every_catalog_in_order_and_prefixes_errors() {
 }
 
 #[test]
+fn unknown_manual_power_reports_the_item_catalog_and_reference() {
+    let temp = TempDataRoot::copy_shipped("manual-power-reference");
+    let path = temp.path().join("items/catalog.item.ron");
+    let catalog = std::fs::read_to_string(&path).expect("item catalog reads");
+    let invalid = catalog.replacen(
+        "Manual(power: \"heal\")",
+        "Manual(power: \"missing_power\")",
+        1,
+    );
+    assert_ne!(invalid, catalog, "the shipped Heal manual must exist");
+    std::fs::write(path, invalid).expect("invalid item catalog writes");
+
+    let error = validate_data_root(temp.path()).expect_err("unknown Power must fail validation");
+    assert!(
+        error.starts_with("items/catalog.item.ron: "),
+        "unexpected error: {error}"
+    );
+    assert!(error.contains("heal_manual"), "unexpected error: {error}");
+    assert!(error.contains("missing_power"), "unexpected error: {error}");
+}
+
+#[test]
 fn save_and_sim_catalog_subsets_ignore_unrelated_catalogs() {
     let save_temp = TempDataRoot::copy_shipped("save-subset");
     std::fs::remove_file(save_temp.path().join("dialogue/catalog.dialogue.ron"))
