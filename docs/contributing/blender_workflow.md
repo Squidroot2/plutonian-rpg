@@ -261,8 +261,10 @@ layered over locomotion so walking continues undisturbed while casting.
 - **Heal glow**: mount `heal_glow` on `root` at the caster origin (`Transform::IDENTITY`) on completion
   and play `HealGlow` once (0–18 frames, 0.750 s;
   aura veil, tilted bands, and rising motes peak at frame 4 and dissipate by frame 18).
-- **Crystal Bolt projectile**: spawn `crystal_bolt` at `sword_grip_right` (`0, 0, 0.14 m` in socket space) on release
-  and orient its `+Z` along the flight direction.
+- **Crystal Bolt projectile**: `crystal_bolt` launches to the caster's right
+  with its `+Z` oriented along the flight direction.
+  The game uses [`CRYSTAL_BOLT_RELEASE_OFFSET_M`](../../src/ranged.rs) for its player-relative release point
+  and the [Powers catalog](../../data/powers/catalog.power.ron) for its flight speed.
 - **Crystal Bolt flash**: mount `crystal_bolt_flash` on `sword_grip_right` at `(0, 0, 0.14 m)` on release
   and play `CrystalBoltFlash` once (0–8 frames, 0.333 s;
   the core flash peaks at frame 1 and vanishes by frame 4,

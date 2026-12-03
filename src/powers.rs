@@ -20,7 +20,7 @@ use crate::{
     enemy::no_dialogue,
     inventory::InventoryNotice,
     player::{Dodge, MovementInput, Player, Stamina},
-    ranged::{Aiming, RangedCycle, SlugVisuals, spawn_power_projectile},
+    ranged::{Aiming, RangedCycle, spawn_power_projectile},
     ui::menu_ui::PlayerMenu,
     weapon::WeaponAttack,
 };
@@ -114,6 +114,10 @@ impl CastCycle {
     }
 }
 
+/// The authored projectile scene, prepared before play by the world loader.
+#[derive(Resource)]
+pub(crate) struct CrystalBoltVisual(pub(crate) Handle<WorldAsset>);
+
 pub(crate) struct PowersPlugin;
 
 impl Plugin for PowersPlugin {
@@ -156,7 +160,7 @@ fn finish_cast(
     powers: Res<Powers>,
     spatial: SpatialQuery,
     cameras: Query<&Transform, With<FollowCamera>>,
-    visuals: Option<Res<SlugVisuals>>,
+    bolt: Option<Res<CrystalBoltVisual>>,
     mut actors: Query<
         (
             &Player,
@@ -194,7 +198,7 @@ fn finish_cast(
                 &mut commands,
                 &spatial,
                 &cameras,
-                visuals.as_deref(),
+                bolt.as_deref().map(|visual| &visual.0),
                 trigger.caster,
                 player.area,
                 transform,
@@ -372,9 +376,10 @@ mod tests {
         combat::{CombatPlugin, CombatSystems, Defense, HealthRecovery, Hit, HitProtection},
         content::{ItemKind, Items},
         equipment::{Equipment, EquipmentSlot},
+        headless::step_until,
         inventory::Inventory,
         player::{DODGE_KEY, Pace, PlayerWorldExt as _, input, movement, sync_defense},
-        ranged::{RangedPhase, RangedPlugin},
+        ranged::{RangedPhase, RangedPlugin, RangedShot},
         test_app::{base_app, finish_app, spawn_player, spawn_primary_window, spawn_static_floor},
         weapon::{Hand, WeaponPlugin, WeaponStance},
     };
@@ -785,6 +790,28 @@ mod tests {
     }
 
     #[test]
+    fn completed_crystal_bolt_cast_attaches_the_visual_to_the_flying_shot() {
+        let (mut app, _) = powers_test_app();
+        let scene = Handle::default();
+        app.insert_resource(CrystalBoltVisual(scene.clone()));
+        set_active_power(&mut app, Some(CRYSTAL_BOLT));
+
+        press_key(&mut app, KeyCode::KeyQ);
+        assert!(app.world().actor_data::<CastCycle>().is_casting());
+        step_until(&mut app, 40, |world| {
+            !world.actor_data::<CastCycle>().is_casting()
+        });
+
+        let world = app.world_mut();
+        let (visual, parent) = world
+            .query::<(&WorldAssetRoot, &ChildOf)>()
+            .single(world)
+            .expect("the released bolt has a visual scene");
+        assert_eq!(visual.0, scene);
+        assert!(world.get::<RangedShot>(parent.parent()).is_some());
+    }
+
+    #[test]
     fn crystal_bolt_applies_flat_defense_and_restarts_target_recovery_wait() {
         let (mut app, _) = powers_test_app();
         set_active_power(&mut app, Some(CRYSTAL_BOLT));
@@ -803,10 +830,11 @@ mod tests {
             .id();
 
         press_key(&mut app, KeyCode::KeyQ);
-        // 0.8 s cast + flight across ~4 m at 60 m/s.
-        for _ in 0..22 {
-            app.update();
-        }
+        step_until(&mut app, 40, |world| {
+            world
+                .get::<Health>(target)
+                .is_some_and(|health| health.current() < health.maximum())
+        });
 
         let health = app.world().get::<Health>(target).expect("target health");
         // Focus rank 5 = 100% -> 30 damage - 8 defense = 22 applied -> 78 remaining.

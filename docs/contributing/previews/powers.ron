@@ -65,7 +65,7 @@
                 (
                     model: "crystal_bolt",
                     socket: "sword_grip_right",
-                    // One frame of travel at 60 m/s and 24 fps.
+                    // Preview distance chosen for framing.
                     offset: (0.0, 0.0, 2.5),
                 ),
             ],

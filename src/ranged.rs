@@ -51,6 +51,10 @@ const SLUG_RADIUS_M: f32 = 0.06;
 const SHARD_RADIUS_M: f32 = 0.035;
 /// Crystal shard visual length in meters.
 const SHARD_LENGTH_M: f32 = 0.14;
+/// Release to the caster's right, clear of their silhouette in the follow camera.
+const CRYSTAL_BOLT_RELEASE_OFFSET_M: Vec3 = Vec3::new(-0.70, 0.55, 0.80);
+/// Enlarge the authored bolt for third-person readability without scaling the hit shape.
+const CRYSTAL_BOLT_VISUAL_SCALE: f32 = 1.8;
 /// Tightened camera distance in meters while aiming.
 pub(crate) const AIM_CAMERA_DISTANCE_M: f32 = 2.6;
 /// Field-of-view squeeze in degrees while aiming.
@@ -134,7 +138,7 @@ pub(crate) struct RangedShot {
 /// crystal shard. Both stay procedural so the headless tests can fire
 /// without the GLB asset pipeline.
 #[derive(Resource)]
-pub(crate) struct SlugVisuals {
+struct SlugVisuals {
     slug_mesh: Handle<Mesh>,
     slug_material: Handle<StandardMaterial>,
     shard_mesh: Handle<Mesh>,
@@ -698,7 +702,7 @@ pub(crate) fn spawn_power_projectile(
     commands: &mut Commands,
     spatial: &SpatialQuery,
     cameras: &Query<&Transform, With<crate::camera::FollowCamera>>,
-    visuals: Option<&SlugVisuals>,
+    scene: Option<&Handle<WorldAsset>>,
     source: Entity,
     area: Area,
     transform: &Transform,
@@ -706,8 +710,8 @@ pub(crate) fn spawn_power_projectile(
     speed_mps: f32,
     travel_m: f32,
 ) {
-    let muzzle = transform.translation + transform.rotation * MUZZLE_OFFSET_M;
-    let aim = aim_direction_to(spatial, cameras, source, transform, muzzle, travel_m);
+    let release = transform.translation + transform.rotation * CRYSTAL_BOLT_RELEASE_OFFSET_M;
+    let aim = aim_direction_to(spatial, cameras, source, transform, release, travel_m);
     let mut entity = commands.spawn((
         SessionEntity,
         Name::new("Crystal bolt"),
@@ -720,14 +724,12 @@ pub(crate) fn spawn_power_projectile(
             damage,
             shape: Collider::sphere(SHARD_RADIUS_M),
         },
-        Transform::from_translation(muzzle)
-            .with_rotation(Quat::from_rotation_arc(Vec3::Z, *aim))
-            .with_scale(Vec3::new(SHARD_RADIUS_M, SHARD_RADIUS_M, SHARD_LENGTH_M)),
+        Transform::from_translation(release).with_rotation(Quat::from_rotation_arc(Vec3::Z, *aim)),
     ));
-    if let Some(visuals) = visuals {
-        entity.insert((
-            Mesh3d(visuals.shard_mesh.clone()),
-            MeshMaterial3d(visuals.shard_material.clone()),
+    if let Some(scene) = scene {
+        entity.with_child((
+            WorldAssetRoot(scene.clone()),
+            Transform::from_scale(Vec3::splat(CRYSTAL_BOLT_VISUAL_SCALE)),
         ));
     }
 }

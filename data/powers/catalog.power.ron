@@ -14,7 +14,7 @@
         name: "Crystal Bolt",
         targeting: Projectile(
             damage: 30,
-            speed_mps: 60.0,
+            speed_mps: 18.0,
             travel_m: 45.0,
         ),
         cost: 25,
