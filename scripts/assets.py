@@ -244,6 +244,7 @@ def add_spear_joints(rig):
         forearm.parent = bones[f'arm{side}']
     bpy.ops.object.mode_set(mode='OBJECT')
     bpy.context.view_layer.update()
+    add_weapon_holsters(rig)
 
     # Blend the original arm through the elbow. Unarmed clips still move both
     # pieces together because the new joints inherit the original arm motion.
@@ -361,6 +362,34 @@ def add_spear_locomotion(rig, bases):
     reset_character_pose(rig)
 
 
+def add_weapon_holsters(rig):
+    """Author the shared polearm and hip mounts without replacing other rig work."""
+    bpy.context.view_layer.objects.active = rig
+    bpy.ops.object.mode_set(mode='EDIT')
+    bones = rig.data.edit_bones
+    mounts = [
+        ('polearm_holster', 'spine',
+         Vector((0, .40, 1.33)) - .86 * Vector((.62, 0, .78)).normalized(),
+         Vector((.62, 0, .78)).normalized()),
+    ]
+    for side, name in [(-1, 'right_hip_holster'), (1, 'left_hip_holster')]:
+        mounts.append((name, 'root', Vector((side * .35, .23, 1.12)),
+                       Vector((side * .15, .24, -.96)).normalized()))
+    for name, parent, position, direction in mounts:
+        holster = bones.get(name) or bones.new(name)
+        holster.parent = bones[parent]
+        holster.head = (0, 0, 0)
+        holster.tail = (0, 0, .15)
+        holster.roll = 0
+        holster.use_deform = False
+        rotation = Vector((0, -1, 0)).rotation_difference(direction).to_matrix().to_4x4()
+        frame = rotation @ holster.matrix
+        frame.translation = position
+        holster.matrix = frame
+    bpy.ops.object.mode_set(mode='OBJECT')
+    bpy.context.view_layer.update()
+
+
 STAFF_NAME = 'hushcap_staff'
 STAFF_HAND_SPACING = .34
 STAFF_HOLSTER = 'staff_holster'
@@ -446,6 +475,7 @@ def add_sword_joints(rig):
         grip.roll = 0
     bpy.ops.object.mode_set(mode='OBJECT')
     bpy.context.view_layer.update()
+    add_weapon_holsters(rig)
 
 
 def set_sword_pose(rig, side, pose, frame):

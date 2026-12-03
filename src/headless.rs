@@ -404,6 +404,110 @@ fn toggle_holster(app: &mut App) {
     }
 }
 
+#[test]
+fn authored_weapon_sockets_follow_equipment_and_stance_in_both_hands() {
+    use crate::{
+        attributes::{AttributeId, AttributeRanks},
+        controls::Keybinds,
+        equipment::{EquipRequest, EquipmentSlot, WornEquipment},
+        loading::PendingScene,
+        ui::menu_ui::{MenuTab, PlayerMenu},
+        weapon::WeaponStance,
+    };
+    let mut app = playing_game();
+    app.insert_resource(Keybinds::default());
+    step_until(&mut app, 100, |world| world.actor_data::<Player>().grounded);
+    for (item, offhand, holsters) in [
+        (ItemKind::FieldSpear, false, ["polearm_holster", ""]),
+        (
+            ItemKind::Shortsword,
+            true,
+            ["right_hip_holster", "left_hip_holster"],
+        ),
+        (
+            ItemKind::ScatterPistol,
+            true,
+            ["pistol_holster_right", "pistol_holster_left"],
+        ),
+    ] {
+        app.world_mut().set_player_data((
+            Equipment::<ItemKind>::default(),
+            WeaponStance::Holstered,
+            AttributeRanks::default()
+                .with_rank(AttributeId::Strength, 100)
+                .with_rank(AttributeId::Marksmanship, 100),
+        ));
+        assert!(
+            app.world_mut()
+                .actor_data_mut::<Inventory>()
+                .add(item, if offhand { 2 } else { 1 })
+        );
+        app.world_mut()
+            .resource_mut::<PlayerMenu>()
+            .show(MenuTab::Equipment);
+        app.world_mut()
+            .trigger(EquipRequest::InSlot(EquipmentSlot::MainHand, item));
+        if offhand {
+            app.world_mut()
+                .trigger(EquipRequest::InSlot(EquipmentSlot::OffHand, item));
+        }
+        app.world_mut()
+            .resource_mut::<PlayerMenu>()
+            .shortcuts(true, false, false, false);
+        app.update();
+        step_until(&mut app, 1000, |world| {
+            worn_socket_names(world, item).len() == if offhand { 2 } else { 1 }
+        });
+        for (stance, expected) in [
+            (WeaponStance::Holstered, holsters),
+            (
+                WeaponStance::Drawn,
+                if offhand {
+                    ["sword_grip_right", "sword_grip_left"]
+                } else {
+                    ["spear_grip", ""]
+                },
+            ),
+            (WeaponStance::Holstered, holsters),
+        ] {
+            if *app.world().actor_data::<WeaponStance>() != stance {
+                toggle_holster(&mut app);
+            }
+            step_until(&mut app, 1000, |world| {
+                let names = worn_socket_names(world, item);
+                let expected: Vec<_> = expected
+                    .into_iter()
+                    .filter(|name| !name.is_empty())
+                    .collect();
+                names.len() == expected.len()
+                    && expected.iter().all(|name| {
+                        names
+                            .iter()
+                            .any(|(_, actual, ready)| actual == name && *ready)
+                    })
+            });
+        }
+    }
+
+    fn worn_socket_names(world: &mut World, item: ItemKind) -> Vec<(Entity, String, bool)> {
+        let player = world.player_entity();
+        let mut children = world.query::<&Children>();
+        let children = children.query(world);
+        children
+            .iter_descendants(player)
+            .filter_map(|entity| {
+                let piece = world.get::<WornEquipment>(entity)?;
+                if piece.item != item {
+                    return None;
+                }
+                let parent = world.get::<ChildOf>(entity)?.parent();
+                let name = world.get::<Name>(parent)?.as_str().to_owned();
+                Some((entity, name, world.get::<PendingScene>(entity).is_none()))
+            })
+            .collect()
+    }
+}
+
 fn encounter(world: &mut World, wanted: EncounterId) -> Entity {
     world
         .query::<(Entity, &EncounterId)>()
@@ -1358,5 +1462,5 @@ fn holstered_hushcap_staff_mounts_on_staff_holster_above_ground() {
 
     equip(&mut app, ItemKind::FieldSpear, WeaponStance::Holstered);
     let (_, spear_socket) = worn_parent(app.world_mut(), ItemKind::FieldSpear);
-    assert_eq!(spear_socket, "polearm_holster");
+    assert_eq!(spear_socket, crate::equipment::POLEARM_HOLSTER_BONE);
 }

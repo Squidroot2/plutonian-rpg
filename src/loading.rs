@@ -366,17 +366,7 @@ fn prepare_animations(
     let model = gltfs.get(&assets.character).expect(
         "the character glTF must be present after all game models passed loading validation",
     );
-    for bone in crate::equipment::EQUIPMENT_SOCKETS
-        .into_iter()
-        .map(|socket| socket.bone)
-        .chain([crate::equipment::HOLSTER_ROOT_BONE])
-    {
-        if !model.named_nodes.contains_key(bone) {
-            return Err(format!(
-                "The player rig is missing equipment attachment bone {bone}"
-            ));
-        }
-    }
+    validate_equipment_bones(|bone| model.named_nodes.contains_key(bone))?;
     let (mut graph, nodes) = animation_graph(model, CLIPS, CHARACTER_MODEL)?;
     let handles = CLIPS.map(|name| model.named_animations[name].clone());
     let masks = add_weapon_animation_masks(&mut graph, &nodes, &handles, clips)?;
@@ -430,6 +420,46 @@ fn prepare_animations(
             .collect(),
     );
     Ok((player, enemies))
+}
+
+fn validate_equipment_bones(has_bone: impl Fn(&str) -> bool) -> Result<(), String> {
+    for bone in crate::equipment::EQUIPMENT_SOCKETS
+        .into_iter()
+        .flat_map(|socket| {
+            std::iter::once(socket.bone)
+                .chain(socket.holster_bone)
+                .chain(socket.gear_holster_bone)
+                .chain(socket.profile_holsters.iter().map(|&(_, bone)| bone))
+        })
+        .chain([crate::equipment::HOLSTER_ROOT_BONE])
+    {
+        if !has_bone(bone) {
+            return Err(format!(
+                "The player rig is missing equipment attachment bone {bone}"
+            ));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn rig_validation_rejects_each_declared_holster_when_missing() {
+    for name in crate::equipment::EQUIPMENT_SOCKETS
+        .into_iter()
+        .flat_map(|socket| {
+            socket
+                .holster_bone
+                .into_iter()
+                .chain(socket.gear_holster_bone)
+                .chain(socket.profile_holsters.iter().map(|&(_, name)| name))
+        })
+    {
+        let error = validate_equipment_bones(|bone| bone != name)
+            .expect_err("each declared holster must be required");
+        assert!(error.contains(name));
+    }
+    assert!(validate_equipment_bones(|_| true).is_ok());
 }
 
 fn animation_graph<const N: usize>(

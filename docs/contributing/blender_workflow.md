@@ -108,11 +108,14 @@ Keep worn sources in their attachment frame.
 
 Pass `-- --spear` to regenerate the field spear, trident, practice dummy, and the character's spear carry and `SpearThrust` actions.
 Both weapons attach to `spear_grip` on the spine and use the same two grip points.
+When holstered, field spear, trident, and halberd attach to the authored `polearm_holster` child of `spine`.
 The spear pose generator bends the upper arm and forearm around each elbow, with blended weights at the joint.
 Export the pickups flat on the ground using the same sources, and keep the action's contact at frame 6 and recovery at frame 16 (24 fps).
 
 Pass `-- --shortsword` to regenerate the shortsword source, wrist sockets, and sword carry and slash actions.
 The slashes contact at frame 5 and recover at frame 12 (24 fps).
+Shortsword, dagger, longsword, and pickaxe use the authored `right_hip_holster` and `left_hip_holster` children of `root` when holstered.
+Scatter pistols use their separate `pistol_holster_right` and `pistol_holster_left` sockets.
 
 Pass `-- --hushcap-staff` to rebuild the staff and its actions on the existing rig,
 or `-- --export --hushcap-staff` to re-export the edited sources.

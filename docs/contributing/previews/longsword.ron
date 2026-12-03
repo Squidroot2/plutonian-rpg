@@ -4,6 +4,7 @@
     model: "longsword_worn",
     pickup_model: "longsword",
     shots: {
+        "holstered": (mount: Socket("right_hip_holster"), view: Hip),
         "pickup": (mount: Ground),
         "before-drawn": (
             mount: Socket("sword_grip_right"),
