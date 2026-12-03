@@ -20,11 +20,11 @@ use self::{
 use crate::{
     GameState,
     attributes::CarryLimits,
-    camera::Orbit,
+    camera::{FollowCamera, Orbit},
     content::{BackgroundId, Backgrounds, Items},
     dialogue::{Dialogue, Page, Screen, Speaker},
     equipment::Equipment,
-    interaction::{InteractionTarget, Nearby, Target},
+    interaction::{InteractionTarget, Nearby, Target, pointer_click},
     inventory::{DropRequest, Inventory, ItemKind},
     loading::LoadStatus,
     player::PlayerRead,
@@ -34,7 +34,7 @@ use crate::{
     ui::menu_ui::{MenuTab, PlayerMenu},
     ui::quest_ui::{QuestRow, QuestSelection},
     ui::title::TitleBackdrop,
-    ui::title::profession::ProfessionPicker,
+    ui::title::profession::{ProfessionAction, ProfessionPicker},
     world::{ARENA_BOULDER_SITES, ARENA_WALL, SmokeRun, WorldLayout},
 };
 use avian3d::prelude::*;
@@ -42,6 +42,7 @@ use bevy::{
     app::AppExit,
     ecs::system::SystemParam,
     input::{InputSystems, keyboard::Key},
+    picking::hover::PickingInteraction,
     prelude::*,
     render::view::screenshot::{Screenshot, save_to_disk},
     time::TimeUpdateStrategy,
@@ -297,6 +298,29 @@ struct TitleShots {
     profession: Option<Entity>,
 }
 
+/// Index of the all-baseline Guard background. The smoke baseline keeps every
+/// rank at 10, so the run picks Guard before entering the world.
+fn guard_index(backgrounds: Option<&Backgrounds>) -> usize {
+    backgrounds
+        .and_then(|catalog| catalog.ordered().position(|id| id == BackgroundId::Guard))
+        .unwrap_or(0)
+}
+
+/// Row entity carrying the Guard confirm action, once the screen has spawned.
+fn guard_row(rows: &Query<(Entity, &ProfessionAction)>, guard: usize) -> Option<Entity> {
+    rows.iter().find_map(|(entity, action)| {
+        matches!(action, ProfessionAction::Confirm(index) if *index == guard).then_some(entity)
+    })
+}
+
+/// Window, camera, and profession rows for the pointer-driven Guard pick.
+#[derive(SystemParam)]
+struct ProfessionPointer<'w, 's> {
+    windows: Query<'w, 's, Entity, With<Window>>,
+    cameras: Query<'w, 's, Entity, With<FollowCamera>>,
+    rows: Query<'w, 's, (Entity, &'static ProfessionAction)>,
+}
+
 fn start_from_title(
     backdrop: Query<&ImageNode, With<TitleBackdrop>>,
     captures: Query<(), With<Screenshot>>,
@@ -310,7 +334,7 @@ fn start_from_title(
     mut name_ready_at: Local<Option<Duration>>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut commands: SmokeCommands,
-    windows: Query<Entity, With<Window>>,
+    pointer: ProfessionPointer<'_, '_>,
     mut keyboard: MessageWriter<ScriptedTextInput>,
     mut phase: Local<u8>,
 ) {
@@ -337,7 +361,7 @@ fn start_from_title(
                     .name
                     .is_some_and(|entity| captures.get(entity).is_err()) =>
                 {
-                    if let Ok(window) = windows.single() {
+                    if let Ok(window) = pointer.windows.single() {
                         keyboard.write(ScriptedTextInput::press(
                             window,
                             KeyCode::KeyS,
@@ -348,7 +372,7 @@ fn start_from_title(
                     }
                 }
                 3 => {
-                    if let Ok(window) = windows.single() {
+                    if let Ok(window) = pointer.windows.single() {
                         keyboard.write(ScriptedTextInput::press(
                             window,
                             KeyCode::Enter,
@@ -360,37 +384,39 @@ fn start_from_title(
                 }
                 4 => {
                     if profession.is_open() {
-                        shots.profession = Some(capture(&mut commands, "profession"));
                         *phase = 5;
                     }
                 }
-                5 if shots
+                5 => {
+                    // Hover the Guard row through the picking state and wait
+                    // for the highlight before capturing it.
+                    let guard = guard_index(backgrounds.as_deref());
+                    if let Some(row) = guard_row(&pointer.rows, guard) {
+                        commands.ecs.entity(row).insert(PickingInteraction::Hovered);
+                    }
+                    if profession.selected() == guard {
+                        shots.profession = Some(capture(&mut commands, "profession"));
+                        *phase = 6;
+                    }
+                }
+                6 if shots
                     .profession
                     .is_some_and(|entity| captures.get(entity).is_err()) =>
                 {
-                    // The smoke baseline keeps every rank at 10, so the run picks
-                    // the all-baseline Guard profession before entering the world.
-                    let guard = backgrounds
-                        .as_deref()
-                        .and_then(|catalog| {
-                            catalog.ordered().position(|id| id == BackgroundId::Guard)
-                        })
-                        .unwrap_or(0);
-                    if profession.selected() == guard {
-                        keys.press(KeyCode::Enter);
-                        *phase = 6;
-                    } else {
-                        keys.press(KeyCode::KeyS);
+                    // One click chooses the Guard background, like Enter does.
+                    if let Some(row) = guard_row(&pointer.rows, guard_index(backgrounds.as_deref()))
+                    {
+                        let window = pointer
+                            .windows
+                            .single()
+                            .expect("the smoke run has one window");
+                        let camera = pointer
+                            .cameras
+                            .single()
+                            .expect("the title screen has one camera");
+                        commands.ecs.trigger(pointer_click(row, window, camera));
                         *phase = 7;
                     }
-                }
-                6 => {
-                    keys.release(KeyCode::Enter);
-                    *phase = 8;
-                }
-                7 => {
-                    keys.release(KeyCode::KeyS);
-                    *phase = 5;
                 }
                 _ => {}
             }
