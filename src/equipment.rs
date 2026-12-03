@@ -438,6 +438,8 @@ pub(crate) const LEFT_SWORD_GRIP: &str = "sword_grip_left";
 pub(crate) const SHIELD_HOLSTER_BONE: &str = "shield_holster";
 pub(crate) const STAFF_HOLSTER_BONE: &str = "staff_holster";
 pub(crate) const HOLSTER_ROOT_BONE: &str = "root";
+/// Shared unnormalized spine-plane direction used by back-slung holsters, matching `scripts/assets.py`.
+pub(crate) const BACK_SLING_DIRECTION: Vec3 = Vec3::new(0.62, 0.78, 0.0);
 pub(crate) const EQUIPMENT_SOCKETS: [SocketDef; 6] = [
     SocketDef {
         bone: SPINE_BONE,
@@ -563,7 +565,7 @@ fn spawn_holster(
     // Both worn weapon models point along their local +Z from the grip to the tip.
     let (name, parent, grip, direction) = match handedness {
         Handedness::TwoHanded => {
-            let direction = Vec3::new(0.62, 0.78, 0.0).normalize();
+            let direction = BACK_SLING_DIRECTION.normalize();
             let grip = Vec3::new(0.0, 0.43, -0.40) - 0.86 * direction;
             ("polearm_holster", spine, grip, direction)
         }

@@ -11,7 +11,8 @@ use super::{
 use crate::{
     content::{ItemKind, Items},
     equipment::{
-        EQUIPMENT_SOCKETS, EquipmentSlot, Handedness, SPINE_BONE, STAFF_HOLSTER_BONE, WeaponKind,
+        BACK_SLING_DIRECTION, EQUIPMENT_SOCKETS, EquipmentSlot, Handedness, SPINE_BONE,
+        STAFF_HOLSTER_BONE, WeaponKind,
     },
     loading::CHARACTER_MODEL,
     player::{
@@ -157,7 +158,7 @@ fn check_staff_holster(model: &Model, worn: Option<(&str, &Model)>, failures: &m
     );
     let direction = model.nodes[holster].transform.matrix().z_axis.truncate();
     failures.require(
-        direction.abs_diff_eq(Vec3::new(0.62, 0.78, 0.0).normalize(), POSITION_TOLERANCE_M),
+        direction.abs_diff_eq(BACK_SLING_DIRECTION.normalize(), POSITION_TOLERANCE_M),
         CHARACTER_MODEL,
         "staff holster must point across the back in the spine plane",
     );

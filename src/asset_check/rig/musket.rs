@@ -13,7 +13,7 @@ use crate::{
         gear::GearExpectations,
     },
     content::ItemKind,
-    equipment::{LEFT_SWORD_GRIP, MUSKET_GRIP, RIGHT_SWORD_GRIP, SPINE_BONE},
+    equipment::{BACK_SLING_DIRECTION, LEFT_SWORD_GRIP, MUSKET_GRIP, RIGHT_SWORD_GRIP, SPINE_BONE},
     loading::CHARACTER_MODEL,
     player::WEAPON_ARM_BONES,
     weapon::ATTACK_CLIP_FPS,
@@ -142,7 +142,7 @@ fn check_grip(
             .z_axis
             .truncate();
         failures.require(
-            direction.abs_diff_eq(Vec3::new(0.62, 0.78, 0.0).normalize(), POSITION_TOLERANCE_M),
+            direction.abs_diff_eq(BACK_SLING_DIRECTION.normalize(), POSITION_TOLERANCE_M),
             CHARACTER_MODEL,
             "musket holster must point across the back in the spine plane",
         );
