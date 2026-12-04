@@ -252,7 +252,7 @@ fn plan_guard_actions(
     {
         movement.destination = None;
         movement.speed =
-            limits.ground_speed(bag.carried_weight(equipment, &items), action.chase_speed);
+            limits.ground_speed(bag.carried_weight_hg(equipment, &items), action.chase_speed);
         action.ready = None;
         if !security.defends(controller.area, target.translation) {
             let (station, facing) = (post.home(), post.facing());

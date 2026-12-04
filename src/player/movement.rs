@@ -459,7 +459,7 @@ pub(crate) fn movement(
     let dodge_request = input.dodge.take();
     let jump_requested = std::mem::take(&mut input.jump);
     let delta = time.delta_secs();
-    let weight = inventory.carried_weight(&equipment, &items);
+    let weight_hg = inventory.carried_weight_hg(&equipment, &items);
     for (
         entity,
         mut transform,
@@ -480,8 +480,8 @@ pub(crate) fn movement(
         let staggered = block.is_some_and(|b| b.is_staggered());
         let casting = cast_cycle.is_some_and(crate::powers::CastCycle::is_casting);
         let can_act = !dialogue.is_open() && !attack.active();
-        let agile = weight <= limits.capacity_kg * 2;
-        let can_move = weight <= limits.movement_limit_kg * 2 && can_act;
+        let agile = limits.within_capacity(weight_hg);
+        let can_move = limits.allows_movement(weight_hg) && can_act;
         dodge.cooldown = (dodge.cooldown - delta).max(0.0);
         let filter = SpatialQueryFilter::from_excluded_entities([entity]);
         // Let the hop descend almost to the surface before ending its motion.

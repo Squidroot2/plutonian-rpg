@@ -501,11 +501,11 @@ mod tests {
         let bag = Inventory::default();
         let equipment = Equipment::default();
         let mut scrip = Scrip(500);
-        assert_eq!(bag.carried_weight(&equipment, items), 0);
+        assert_eq!(bag.carried_weight_hg(&equipment, items), 0);
         assert_eq!(scrip.get(), 500);
         scrip.0 += 25;
         assert_eq!(scrip.get(), 525);
-        assert_eq!(bag.carried_weight(&equipment, items), 0);
+        assert_eq!(bag.carried_weight_hg(&equipment, items), 0);
         assert!(merchant_stock_empty_check(&bag));
     }
 

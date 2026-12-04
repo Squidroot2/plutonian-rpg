@@ -724,7 +724,7 @@ mod tests {
                     id: "fixture_blade",
                     name: "Fixture Blade",
                     description: "Fixture weapon",
-                    weight_kg: 1,
+                    weight_hg: 10,
                     pickup_model: "models/shortsword.glb",
                     pickup_size_m: (0.1, 0.1, 0.1),
                     kind: Weapon(

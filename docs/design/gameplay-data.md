@@ -9,7 +9,7 @@ This headless check validates the content and dialogue rules and parses the ques
 it is also part of the regular verify loop and CI.
 Use `--data-root <path>` to validate catalogs in another data directory.
 
-- `data/items/catalog.item.ron` contains each item's display text, weight in kg, pickup model, and pickup dimensions in meters.
+- `data/items/catalog.item.ron` contains each item's display text, weight in hectograms, pickup model, and pickup dimensions in meters.
 - `data/enemies/catalog.enemy.ron` contains each enemy's health, XP, loot stack, and archetype-specific movement and attack tuning.
 - `data/npcs/catalog.npc.ron` contains Plutonian NPC ranks, worn gear, and starting bags.
 - `data/world/catalog.placement.ron` contains starter chest stock, pickups, and non-guard encounters.
@@ -24,6 +24,9 @@ Each catalog begins with the game's shipped values.
 ## Add a weapon and armor
 
 Append entries inside the item catalog list.
+Set `weight_hg` to a non-negative integer per item.
+One hectogram is 0.1 kg, so `weight_hg: 21` means 2.1 kg.
+The game adds weights in hectograms and displays them in kilograms.
 These examples reuse shipped GLBs.
 New GLBs can be referenced by paths relative to `assets/`.
 Worn weapon models use the same grip orientation as their profile.
@@ -39,21 +42,24 @@ Each entry supplies its own damage, reach, and contact radius.
     id: "relay_blade",
     name: "Relay blade",
     description: "A short blade made from salvaged relay alloy.",
-    weight_kg: 2,
+    weight_hg: 21,
     pickup_model: "models/shortsword.glb",
     pickup_size_m: (0.26, 0.2, 0.9),
     kind: Weapon(
         profile: Shortsword,
-        minimum_strength: 3,
         worn_model: "models/shortsword_worn.glb",
-        stats: (damage: 11, reach_m: 1.5, contact_radius_m: 0.18),
+        melee: Some((
+            minimum_strength: 3,
+            stats: (damage: 11, reach_m: 1.5, contact_radius_m: 0.18),
+        )),
+        ranged: None,
     ),
 ),
 (
     id: "relay_cuirass",
     name: "Relay cuirass",
     description: "Salvaged plates fitted over a field cuirass.",
-    weight_kg: 6,
+    weight_hg: 60,
     pickup_model: "models/field_armor.glb",
     pickup_size_m: (0.86, 0.76, 0.8),
     kind: Armor(

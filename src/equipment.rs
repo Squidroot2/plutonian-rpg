@@ -157,8 +157,11 @@ impl Equipment {
             .try_into()
             .expect("equipment slot count fits in u32")
     }
-    pub(crate) fn weight(&self, items: &Items) -> u64 {
-        self.slots.values().map(|item| items[*item].weight()).sum()
+    pub(crate) fn weight_hg(&self, items: &Items) -> u64 {
+        self.slots
+            .values()
+            .map(|item| items[*item].weight_hg())
+            .fold(0, u64::saturating_add)
     }
 
     /// Total defense from worn armor, counting off-hand gear only while blocking.
@@ -909,7 +912,9 @@ mod tests {
         let mut equipment = Equipment::default();
         assert!(bag.add(ItemKind::Shortsword, 2));
         assert!(bag.add(ItemKind::FieldSpear, 1));
-        let weight = bag.carried_weight(&equipment, items);
+        let weight_hg =
+            items[ItemKind::Shortsword].weight_hg() * 2 + items[ItemKind::FieldSpear].weight_hg();
+        assert_eq!(bag.carried_weight_hg(&equipment, items), weight_hg);
         assert_eq!(
             equipment.equip(&mut bag, ItemKind::Shortsword, MAX_RANK, MAX_RANK, items),
             Ok(true)
@@ -921,7 +926,7 @@ mod tests {
         assert_eq!(equipment.get(MainHand), Some(ItemKind::Shortsword));
         assert_eq!(equipment.get(OffHand), Some(ItemKind::Shortsword));
         assert_eq!(equipment.count(ItemKind::Shortsword), 2);
-        assert_eq!(bag.carried_weight(&equipment, items), weight);
+        assert_eq!(bag.carried_weight_hg(&equipment, items), weight_hg);
         assert!(
             bag.drop_stack(ItemKind::Shortsword, 1, Some(Vec3::ZERO))
                 .is_none()
@@ -947,7 +952,7 @@ mod tests {
         assert_eq!(equipment.get(OffHand), None);
         assert!(equipment.off_hand_reserved(items));
         assert_eq!(bag.count(ItemKind::Shortsword), 2);
-        assert_eq!(bag.carried_weight(&equipment, items), weight);
+        assert_eq!(bag.carried_weight_hg(&equipment, items), weight_hg);
         assert!(
             equipment
                 .equip_in(
@@ -963,6 +968,7 @@ mod tests {
         assert!(equipment.valid_slots(items));
 
         assert_eq!(equipment.unequip(&mut bag, MainHand), Ok(true));
+        assert_eq!(bag.carried_weight_hg(&equipment, items), weight_hg);
         assert_eq!(
             equipment.equip_in(
                 &mut bag,

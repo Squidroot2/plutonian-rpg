@@ -26,6 +26,7 @@ use crate::{
     dungeon::{Area, DungeonProgress, DungeonTarget},
     experience::{ExperienceNotice, ExperienceUpdates},
     interaction::{InteractionSystems, InteractionTarget, Nearby, Target},
+    inventory::HECTOGRAMS_PER_KILOGRAM,
     loading::LoadStatus,
     player::{Player, Stamina},
     powers::KnownPowers,
@@ -230,6 +231,18 @@ pub(crate) fn text_style(size: f32) -> (TextFont, TextColor) {
         TextColor(Color::srgb(0.78, 0.9, 0.94)),
     )
 }
+
+/// Format hectograms as kilograms without rounding or adding a unit suffix.
+pub(crate) fn format_weight_kg(weight_hg: u64) -> String {
+    let whole_kg = weight_hg / HECTOGRAMS_PER_KILOGRAM;
+    let tenths = weight_hg % HECTOGRAMS_PER_KILOGRAM;
+    if tenths == 0 {
+        whole_kg.to_string()
+    } else {
+        format!("{whole_kg}.{tenths}")
+    }
+}
+
 fn setup(mut commands: Commands) {
     commands
         .spawn((
@@ -1188,6 +1201,15 @@ mod tests {
     use crate::combat::{CombatPlugin, Hit};
     use bevy::{state::app::StatesPlugin, time::TimeUpdateStrategy};
     use std::time::Duration;
+
+    #[test]
+    fn weight_display_omits_zero_tenths_and_keeps_every_nonzero_digit() {
+        assert_eq!(format_weight_kg(0), "0");
+        assert_eq!(format_weight_kg(5), "0.5");
+        assert_eq!(format_weight_kg(20), "2");
+        assert_eq!(format_weight_kg(21), "2.1");
+        assert_eq!(format_weight_kg(u64::MAX), "1844674407370955161.5");
+    }
 
     /// Owns a unique temporary save directory for one pause-menu test.
     ///
