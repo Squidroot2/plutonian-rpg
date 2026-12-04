@@ -72,7 +72,7 @@ applies to living characters up to their maximum health.
 **Endurance** grants full stamina recovery while eligible and stationary and
 half that rate while walking.
   Sprinting drains stamina
-continuously while it lasts.
+continuously while it lasts on the ground.
   Carried
 weight includes equipped gear.
   The player can run, sprint, jump, and dodge at

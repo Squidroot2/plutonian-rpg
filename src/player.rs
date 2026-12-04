@@ -32,7 +32,7 @@ pub(crate) use animation::{WEAPON_MASK_REFERENCE, add_weapon_mask_groups, previe
 use animation::{animate, freeze, resume};
 use movement::PLAYER_HIT_PROTECTION_SECONDS;
 #[cfg(test)]
-use movement::SPRINT_SPEED;
+use movement::{AIR_CONTROL_ACCEL_MPS2, SPRINT_SPEED};
 use movement::{
     DODGE_ANIMATION_BLEND, FootstepCadence, LOCOMOTION_ANIMATION_BLEND, RUN_SPEED, WALK_SPEED,
     footsteps,
@@ -286,6 +286,37 @@ mod tests {
         (app, player)
     }
 
+    fn test_app_big_floor() -> (App, Entity) {
+        let mut app = base_app(STEP);
+        app.insert_resource(WorldLayout::SmokeArena)
+            .init_resource::<Dialogue>()
+            .init_resource::<Orbit>()
+            .init_resource::<MovementInput>()
+            .init_resource::<Keybinds>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .add_plugins((CombatPlugin, WeaponPlugin))
+            .add_systems(PreUpdate, input.run_if(in_state(GameState::Playing)))
+            .add_systems(FixedUpdate, movement.run_if(in_state(GameState::Playing)))
+            .add_systems(Update, footsteps.run_if(in_state(GameState::Playing)))
+            .add_systems(Update, face_camera.before(CombatSystems::Detect))
+            .add_systems(OnEnter(GameState::Paused), freeze);
+        spawn_primary_window(&mut app);
+        app.world_mut().spawn((
+            RigidBody::Static,
+            Collider::cuboid(100.0, 0.2, 100.0),
+            Transform::from_xyz(0.0, -0.1, -40.0),
+        ));
+        let player = spawn_player(&mut app);
+        finish_app(&mut app, 3);
+        assert!(
+            app.world()
+                .get::<Player>(player)
+                .is_some_and(|player| player.grounded)
+        );
+        (app, player)
+    }
+
     fn tick(app: &mut App, count: usize) {
         for _ in 0..count {
             app.update();
@@ -329,6 +360,29 @@ mod tests {
             .get::<Stamina>(player)
             .expect("Player must supply its Stamina component")
             .current()
+    }
+
+    fn horizontal(app: &App, player: Entity) -> Vec3 {
+        let velocity = app
+            .world()
+            .get::<Player>(player)
+            .expect("the movement fixture must have a controller")
+            .velocity;
+        Vec3::new(velocity.x, 0.0, velocity.z)
+    }
+
+    fn pace_of(app: &App, player: Entity) -> Pace {
+        app.world()
+            .get::<Player>(player)
+            .expect("the movement fixture must have a controller")
+            .pace
+    }
+
+    fn is_grounded(app: &App, player: Entity) -> bool {
+        app.world()
+            .get::<Player>(player)
+            .expect("the movement fixture must have a controller")
+            .grounded
     }
 
     fn equip_spear(app: &mut App) {
@@ -886,7 +940,10 @@ mod tests {
         tick(&mut app, 1);
         assert!(!active(&app, player));
         assert_eq!(stamina(&app, player), spent);
-        assert_eq!(transform(&app, player).translation.z, position.z);
+        assert!(
+            transform(&app, player).translation.z > position.z,
+            "dialogue cancels the hop but preserves the carried drift"
+        );
         app.world_mut().resource_mut::<Dialogue>().clear();
         tick(&mut app, 40);
         release(&mut app, DODGE_KEY);
@@ -991,5 +1048,250 @@ mod tests {
             idle,
             "unarmed Drawn must not lock to the camera"
         );
+    }
+
+    #[test]
+    fn walk_jump_holding_shift_stays_at_walk_and_never_sprints_in_air() {
+        let (mut app, player) = test_app();
+        press(&mut app, &[KeyCode::KeyW]);
+        tick(&mut app, 8);
+        assert!(is_grounded(&app, player));
+        assert_eq!(pace_of(&app, player), Pace::Walk);
+        assert!((horizontal(&app, player).length() - WALK_SPEED).abs() < 0.01);
+        press(&mut app, &[KeyCode::Space]);
+        tick(&mut app, 1);
+        assert!(!is_grounded(&app, player));
+        release(&mut app, KeyCode::Space);
+        press(&mut app, &[KeyCode::ShiftLeft]);
+        let takeoff_stamina = stamina(&app, player);
+        assert_eq!(takeoff_stamina, 80.0);
+        let max_gain = AIR_CONTROL_ACCEL_MPS2 * STEP.as_secs_f32() + 0.02;
+        let mut previous = horizontal(&app, player).length();
+        for _ in 0..200 {
+            tick(&mut app, 1);
+            if is_grounded(&app, player) {
+                break;
+            }
+            let controller = app
+                .world()
+                .get::<Player>(player)
+                .expect("the movement fixture must have a controller");
+            assert_ne!(controller.pace, Pace::Sprint);
+            let speed = horizontal(&app, player).length();
+            assert!(
+                speed <= WALK_SPEED + 0.05,
+                "airborne walk jump with Shift must stay at walk, got {speed}"
+            );
+            assert!(
+                speed - previous <= max_gain,
+                "a single air tick must not gain more than the air acceleration"
+            );
+            previous = speed;
+            assert_eq!(stamina(&app, player), takeoff_stamina);
+        }
+        assert!(is_grounded(&app, player));
+        tick(&mut app, 2);
+        assert_eq!(pace_of(&app, player), Pace::Sprint);
+    }
+
+    #[test]
+    fn established_sprint_carries_through_jump_and_steers_smoothly() {
+        let (mut app, player) = test_app_big_floor();
+        press(&mut app, &[KeyCode::KeyW, KeyCode::ShiftLeft]);
+        tick(&mut app, 8);
+        assert_eq!(pace_of(&app, player), Pace::Sprint);
+        assert!((horizontal(&app, player).length() - SPRINT_SPEED).abs() < 0.01);
+        press(&mut app, &[KeyCode::Space]);
+        tick(&mut app, 1);
+        assert!(!is_grounded(&app, player));
+        release(&mut app, KeyCode::Space);
+        let takeoff = horizontal(&app, player).length();
+        assert!((takeoff - SPRINT_SPEED).abs() < 0.05);
+        let takeoff_stamina = stamina(&app, player);
+        let max_gain = AIR_CONTROL_ACCEL_MPS2 * STEP.as_secs_f32() + 0.02;
+        let mut previous = takeoff;
+        for _ in 0..10 {
+            tick(&mut app, 1);
+            assert!(!is_grounded(&app, player));
+            assert_ne!(pace_of(&app, player), Pace::Sprint);
+            let speed = horizontal(&app, player).length();
+            assert!((speed - takeoff).abs() < 0.06);
+            assert!(speed - previous <= max_gain);
+            previous = speed;
+            assert_eq!(stamina(&app, player), takeoff_stamina);
+        }
+        release(&mut app, KeyCode::KeyW);
+        press(&mut app, &[KeyCode::KeyA]);
+        tick(&mut app, 1);
+        let steered = horizontal(&app, player);
+        assert!(steered.length() <= takeoff + 0.05);
+        assert!(
+            steered.x.abs() > 0.05 && steered.x.abs() < 2.0,
+            "air steering must bend heading gradually, got {steered:?}"
+        );
+        let mut previous = steered.length();
+        for _ in 0..120 {
+            tick(&mut app, 1);
+            if is_grounded(&app, player) {
+                break;
+            }
+            let speed = horizontal(&app, player).length();
+            assert!(speed <= takeoff + 0.06);
+            assert!(speed - previous <= max_gain);
+            previous = speed;
+        }
+        assert!(is_grounded(&app, player));
+    }
+
+    #[test]
+    fn releasing_input_preserves_airborne_momentum_until_landing() {
+        let (mut app, player) = test_app_big_floor();
+        press(&mut app, &[KeyCode::KeyW, KeyCode::ShiftLeft]);
+        tick(&mut app, 8);
+        press(&mut app, &[KeyCode::Space]);
+        tick(&mut app, 1);
+        assert!(!is_grounded(&app, player));
+        release(&mut app, KeyCode::Space);
+        let takeoff = horizontal(&app, player).length();
+        assert!((takeoff - SPRINT_SPEED).abs() < 0.05);
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset_all();
+        tick(&mut app, 1);
+        for _ in 0..200 {
+            tick(&mut app, 1);
+            if is_grounded(&app, player) {
+                break;
+            }
+            let speed = horizontal(&app, player).length();
+            assert!(
+                (speed - takeoff).abs() < 0.06,
+                "releasing input must not brake the air, got {speed} vs {takeoff}"
+            );
+        }
+        assert!(is_grounded(&app, player));
+    }
+
+    #[test]
+    fn landing_resumes_sprint_with_held_shift_and_walks_without_it() {
+        let (mut app, player) = test_app_big_floor();
+        press(&mut app, &[KeyCode::KeyW, KeyCode::ShiftLeft]);
+        tick(&mut app, 8);
+        press(&mut app, &[KeyCode::Space]);
+        tick(&mut app, 1);
+        assert!(!is_grounded(&app, player));
+        release(&mut app, KeyCode::Space);
+        for _ in 0..200 {
+            tick(&mut app, 1);
+            if is_grounded(&app, player) {
+                break;
+            }
+        }
+        assert!(is_grounded(&app, player));
+        tick(&mut app, 2);
+        assert_eq!(pace_of(&app, player), Pace::Sprint);
+        assert!((horizontal(&app, player).length() - SPRINT_SPEED).abs() < 0.05);
+
+        let (mut app, player) = test_app_big_floor();
+        press(&mut app, &[KeyCode::KeyW, KeyCode::ShiftLeft]);
+        tick(&mut app, 8);
+        press(&mut app, &[KeyCode::Space]);
+        tick(&mut app, 1);
+        release(&mut app, KeyCode::Space);
+        release(&mut app, KeyCode::ShiftLeft);
+        for _ in 0..200 {
+            tick(&mut app, 1);
+            if is_grounded(&app, player) {
+                break;
+            }
+            assert_ne!(pace_of(&app, player), Pace::Sprint);
+        }
+        assert!(is_grounded(&app, player));
+        tick(&mut app, 2);
+        assert_eq!(pace_of(&app, player), Pace::Walk);
+    }
+
+    #[test]
+    fn same_tick_sprint_jump_leaves_at_sprint_speed() {
+        let (mut app, player) = test_app();
+        press(
+            &mut app,
+            &[KeyCode::KeyW, KeyCode::ShiftLeft, KeyCode::Space],
+        );
+        tick(&mut app, 1);
+        assert!(!is_grounded(&app, player));
+        assert_eq!(pace_of(&app, player), Pace::Sprint);
+        assert!((horizontal(&app, player).length() - SPRINT_SPEED).abs() < 0.06);
+        let after_launch = stamina(&app, player);
+        release(&mut app, KeyCode::Space);
+        tick(&mut app, 1);
+        assert!(!is_grounded(&app, player));
+        assert_ne!(pace_of(&app, player), Pace::Sprint);
+        assert!((horizontal(&app, player).length() - SPRINT_SPEED).abs() < 0.06);
+        assert_eq!(stamina(&app, player), after_launch);
+    }
+
+    #[test]
+    fn rest_jump_accelerates_to_walk_without_sprinting_in_air() {
+        let (mut app, player) = test_app();
+        press(&mut app, &[KeyCode::Space]);
+        tick(&mut app, 1);
+        assert!(!is_grounded(&app, player));
+        release(&mut app, KeyCode::Space);
+        assert!(horizontal(&app, player).length() < 0.01);
+        let takeoff_stamina = stamina(&app, player);
+        assert_eq!(takeoff_stamina, 80.0);
+        press(&mut app, &[KeyCode::KeyW, KeyCode::ShiftLeft]);
+        let max_gain = AIR_CONTROL_ACCEL_MPS2 * STEP.as_secs_f32() + 0.02;
+        let mut previous = 0.0;
+        for _ in 0..200 {
+            tick(&mut app, 1);
+            if is_grounded(&app, player) {
+                break;
+            }
+            assert_ne!(pace_of(&app, player), Pace::Sprint);
+            let speed = horizontal(&app, player).length();
+            assert!(speed <= WALK_SPEED + 0.05);
+            assert!(speed - previous <= max_gain);
+            previous = speed;
+            assert_eq!(stamina(&app, player), takeoff_stamina);
+        }
+        assert!(is_grounded(&app, player));
+        assert!(previous > 1.0);
+    }
+
+    #[test]
+    fn exhausted_sprint_landing_needs_a_fresh_press() {
+        let (mut app, player) = test_app_big_floor();
+        press(&mut app, &[KeyCode::KeyW, KeyCode::ShiftLeft]);
+        tick(&mut app, 8);
+        press(&mut app, &[KeyCode::Space]);
+        tick(&mut app, 1);
+        assert!(!is_grounded(&app, player));
+        release(&mut app, KeyCode::Space);
+        app.world_mut()
+            .get_mut::<Stamina>(player)
+            .expect("Player must supply its Stamina component")
+            .set_current(0.0);
+        app.world_mut()
+            .get_mut::<Player>(player)
+            .expect("the movement fixture must have a controller")
+            .sprint_exhausted = true;
+        for _ in 0..200 {
+            tick(&mut app, 1);
+            if is_grounded(&app, player) {
+                break;
+            }
+            assert_ne!(pace_of(&app, player), Pace::Sprint);
+        }
+        assert!(is_grounded(&app, player));
+        tick(&mut app, 2);
+        assert_eq!(pace_of(&app, player), Pace::Walk);
+        release(&mut app, KeyCode::ShiftLeft);
+        tick(&mut app, 16);
+        assert!(stamina(&app, player) > 0.0);
+        press(&mut app, &[KeyCode::ShiftLeft]);
+        tick(&mut app, 1);
+        assert_eq!(pace_of(&app, player), Pace::Sprint);
     }
 }
