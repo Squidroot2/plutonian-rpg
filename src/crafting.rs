@@ -21,6 +21,7 @@ use crate::{
 pub(crate) struct KnownRecipes(pub(crate) BTreeSet<ContentId>);
 
 impl KnownRecipes {
+    /// Recipe teaching in gameplay is tracked by #327.
     pub(crate) fn learn(&mut self, id: ContentId) {
         self.0.insert(id);
     }

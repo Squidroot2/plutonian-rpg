@@ -53,7 +53,7 @@ the player menu and dialogue are separate from `GameState`.
 The world can continue with the player menu open,
 while open dialogue suppresses the systems that explicitly check for it.
 
-[`PlayerPlugin`](../../src/player.rs) registers `freeze` on entry to the six modal states marked below
+[`PlayerPlugin`](../../src/player.rs) registers `freeze` on entry to the seven modal states marked below
 and `resume` on exit.
 `freeze` clears movement input and pauses animation players;
 `resume` resumes their playback.
@@ -177,7 +177,8 @@ Boxes with multiple systems group parallel branches unless an arrow orders them.
 `NemiPlugin` synchronizes speaker availability before `InteractionSystems` ([`src/nemi.rs`](../../src/nemi.rs)).
 `InteractionPlugin` chains dialogue input, target selection and interaction ([`src/interaction.rs`](../../src/interaction.rs)),
 so the press that opens a conversation cannot also choose a topic.
-Interaction dispatches requests for speakers, pickups, quest and dungeon targets, chests, corpses and beds.
+Interaction dispatches requests for speakers, pickups, quest and dungeon targets,
+chests, corpses, weapon racks, crafting stations, cooking pots, and beds.
 `quest::effects` follows the interaction set when `QuestJournal` changes,
 and `camera::cursor` follows it to observe the resulting UI state
 ([`src/quest.rs`](../../src/quest.rs), [`src/camera.rs`](../../src/camera.rs)).

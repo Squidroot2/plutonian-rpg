@@ -666,6 +666,52 @@ mod tests {
     }
 
     #[test]
+    fn reachable_crafting_stations_require_the_interact_key_to_open() {
+        for kind in [RecipeStation::CookingPot, RecipeStation::CraftingStation] {
+            let mut app = test_app();
+            let station = app
+                .world_mut()
+                .spawn((
+                    kind,
+                    Transform::from_xyz(0.0, INTERACT_HEIGHT, -(INTERACT_RANGE + 1.0)),
+                ))
+                .id();
+            press_interact(&mut app);
+            assert_eq!(app.world().resource::<Nearby>().0, None);
+            assert_eq!(
+                *app.world().resource::<State<GameState>>().get(),
+                GameState::Playing
+            );
+
+            app.world_mut()
+                .get_mut::<Transform>(station)
+                .expect("station position")
+                .translation
+                .z = -INTERACT_RANGE / 2.0;
+            press_key(&mut app, KeyCode::Enter);
+            assert_eq!(
+                app.world().resource::<Nearby>().0,
+                Some((station, InteractionTarget::Craft(kind)))
+            );
+            assert_eq!(app.world().resource::<ActiveCraftingStation>().0, None);
+            assert_eq!(
+                *app.world().resource::<State<GameState>>().get(),
+                GameState::Playing
+            );
+
+            press_interact(&mut app);
+            assert_eq!(
+                app.world().resource::<ActiveCraftingStation>().0,
+                Some(station)
+            );
+            assert_eq!(
+                *app.world().resource::<State<GameState>>().get(),
+                GameState::Crafting
+            );
+        }
+    }
+
+    #[test]
     fn the_player_can_collect_the_core_and_turn_it_in_at_the_first_meeting() {
         let mut app = test_app();
         let core = app

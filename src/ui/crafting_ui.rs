@@ -287,7 +287,7 @@ fn navigate(
         return;
     }
     let direction = menu_direction(&bindings, &keys);
-    if direction != 0 {
+    if direction != 0 && !menu.controls.is_empty() {
         let index = isize::try_from(menu.focus).expect("focus index fits in isize");
         let len = isize::try_from(menu.controls.len()).expect("control count fits in isize");
         menu.focus = usize::try_from((index + direction).rem_euclid(len))
