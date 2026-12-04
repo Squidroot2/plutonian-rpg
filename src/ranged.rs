@@ -121,6 +121,11 @@ impl RangedCycle {
     fn cancel_hand(&mut self, hand: Hand) {
         self.phases[usize::from(hand)] = RangedPhase::Idle;
     }
+
+    #[cfg(test)]
+    pub(crate) fn set_phase_for_test(&mut self, hand: Hand, phase: RangedPhase) {
+        self.phases[usize::from(hand)] = phase;
+    }
 }
 
 #[derive(Component)]
@@ -850,7 +855,10 @@ fn clear_shots(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ui::{menu_ui::MenuTab, ranged_hud::RangedHudPlugin};
+    use crate::ui::{
+        menu_ui::MenuTab,
+        ranged_hud::{RangedHudPlugin, RangedSlotKind, displayed_slot_label},
+    };
     use crate::{
         attributes::AttributeId,
         content::test_items,
@@ -1819,19 +1827,7 @@ mod tests {
     }
 
     fn assert_hud_status(app: &mut App, hand: Hand, expected: Option<&str>) {
-        let world = app.world_mut();
-        let hand_label = format!("{}: ", hand.slot().name());
-        let (_, node, children) = world
-            .query::<(&Text, &Node, &Children)>()
-            .iter(world)
-            .find(|(text, ..)| text.as_str() == hand_label)
-            .expect("the HUD must have a badge for each hand");
-        let state = (node.display != Display::None).then(|| {
-            world
-                .get::<TextSpan>(children[0])
-                .expect("the badge must have a state label")
-                .as_str()
-        });
+        let state = displayed_slot_label(app.world_mut(), RangedSlotKind::OneHand(hand));
         assert_eq!(state, expected, "{hand:?} HUD state");
     }
 

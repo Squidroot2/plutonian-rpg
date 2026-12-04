@@ -133,9 +133,14 @@ not a variant this document absorbs.
   as any other impossible action.
 - Dodging or holstering cancels a reload in progress,
   and a cancelled reload leaves the weapon empty.
-- The gameplay HUD shows **Loaded**, **Empty**, or **Reloading** for each equipped ranged weapon.
-  It reads the chamber and current reload separately for each hand,
-  so two pistols can show different states.
+- The gameplay HUD displays an icon next to the bottom pool bars
+  (to the right of the active power name)
+  indicating **Loaded**, **Empty**, or **Reloading** (with live reload progress)
+  for each equipped ranged weapon,
+  dimmed while holstered.
+  One-handed weapons occupy a square slot aligned with their mouse button
+  (left for main hand, right for off hand, with a small gap when dual wielding),
+  and two-handed weapons occupy the combined area of both one-handed slots.
 
 ## Loaded state
 
