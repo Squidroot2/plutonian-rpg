@@ -156,7 +156,7 @@ pub(super) const LOCOMOTION_ANIMATION_BLEND: Duration = Duration::from_millis(16
 pub(super) const RUN_SPEED: f32 = 4.0;
 pub(super) const SPRINT_SPEED: f32 = 8.0;
 const SPRINT_STAMINA_PER_SECOND: f32 = 14.0;
-pub(super) const AIR_CONTROL_ACCEL_MPS2: f32 = 20.0;
+pub(super) const AIR_CONTROL_ACCEL_MPS2: f32 = 5.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Pace {

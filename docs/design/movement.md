@@ -36,9 +36,11 @@ and unslowed.
 Drawn weapons restrict the sprint direction;
 holstered movement sprints in any direction.
 Aiming, blocking, and casting each suppress sprint and the run toggle
-in their own way,
-and carrying too much suppresses run and then sprint
-before it stops movement entirely.
+in their own way.
+Exceeding carrying capacity suppresses run and sprint together,
+along with jumping and dodging,
+leaving walk only up to the higher limit,
+and exceeding that limit stops movement entirely.
 The selection logic lives in `src/player/movement.rs`,
 and the derived carry limits live in `src/attributes.rs`.
 
