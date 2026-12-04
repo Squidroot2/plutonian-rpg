@@ -31,6 +31,10 @@ use crate::{
 /// and updates in headless apps without `RenderPlugin` or UI plugins; omitting them causes an
 /// immediate missing-resource panic. `AudioSource` assets are likewise registered so weapon and
 /// combat audio handles resolve without `AudioPlugin`.
+///
+/// `Image` assets are registered up front so UI plugins that load `ImageNode` sprites through
+/// `AssetServer` do not add defensive `init_asset::<Image>()` calls of their own.
+/// Production apps own `Assets<Image>` via `DefaultPlugins` or `ImagePlugin`.
 pub(crate) fn base_app(step: Duration) -> App {
     let mut app = App::new();
     app.insert_resource(test_items().clone());
@@ -44,6 +48,7 @@ pub(crate) fn base_app(step: Duration) -> App {
         PhysicsPlugins::default(),
     ))
     .init_asset::<AudioSource>()
+    .init_asset::<Image>()
     .init_resource::<Assets<StandardMaterial>>()
     .init_resource::<InventoryNotice>()
     .insert_state(GameState::Playing)

@@ -39,11 +39,6 @@ pub(crate) struct RangedHudPlugin;
 
 impl Plugin for RangedHudPlugin {
     fn build(&self, app: &mut App) {
-        if app.world().contains_resource::<AssetServer>()
-            && !app.world().contains_resource::<Assets<Image>>()
-        {
-            app.init_asset::<Image>();
-        }
         app.add_systems(Startup, setup).add_systems(
             Update,
             refresh
@@ -656,6 +651,15 @@ mod tests {
             .add_plugins(RangedHudPlugin);
         finish_app(&mut app, 0);
         app
+    }
+
+    #[test]
+    fn base_app_initializes_image_assets_for_hud_icons() {
+        let app = base_app(Duration::from_millis(20));
+        assert!(
+            app.world().contains_resource::<Assets<Image>>(),
+            "base_app must own Assets<Image> so UI plugins can load ImageNode sprites"
+        );
     }
 
     #[test]
