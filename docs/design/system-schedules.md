@@ -216,6 +216,9 @@ After Resolve, animation, reactions and presentation can use confirmed outcomes 
 `quest::react_to_npc_deaths` and `cave::record_cavern_defeats` run between Resolve and `ExperienceUpdates`
 so their journal credit is available for the reward pass ([`src/quest.rs`](../../src/quest.rs), [`src/cave.rs`](../../src/cave.rs)).
 `award_experience` also records location discoveries for the Map tab.
+It triggers `LevelGained` only when the award advances the player,
+driving the banner and burst in [`src/level_up.rs`](../../src/level_up.rs)
+and the chime in [`src/combat_audio.rs`](../../src/combat_audio.rs).
 See [Combat](combat.md), [Shields](shields.md), [Ranged weapons](ranged-weapons.md), [Powers](powers.md),
 [Experience](experience.md) and [Locations](locations.md) for mechanics.
 

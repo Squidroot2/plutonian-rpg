@@ -27,6 +27,7 @@ mod hushcap;
 mod interaction;
 mod inventory;
 mod level;
+mod level_up;
 mod loading;
 mod nemi;
 mod player;
@@ -205,6 +206,7 @@ fn add_game_plugins(
         .add_plugins((
             combat::CombatPlugin,
             combat_feedback::CombatFeedbackPlugin,
+            level_up::LevelUpPlugin,
             move |app: &mut App| {
                 if matches!(combat_audio, CombatAudio::Enabled) {
                     app.add_plugins(combat_audio::CombatAudioPlugin);

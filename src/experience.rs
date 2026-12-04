@@ -140,6 +140,14 @@ pub(crate) struct ExperienceNotice {
     remaining_seconds: f32,
 }
 
+/// One celebration per XP award, even when it crosses several level thresholds.
+#[derive(Event, Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct LevelGained {
+    pub(crate) player: Entity,
+    pub(crate) level: Level,
+    pub(crate) points: u32,
+}
+
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct ExperienceUpdates;
 
@@ -170,6 +178,7 @@ fn age_notice(time: Res<Time>, mut notice: ResMut<ExperienceNotice>) {
 }
 
 fn award_experience(
+    mut commands: Commands,
     mut hits: MessageReader<ConfirmedHit>,
     mut defeats: MessageReader<ActorDefeated>,
     mut players: Query<
@@ -243,12 +252,6 @@ fn award_experience(
     if earned == 0 && discoveries.is_empty() {
         return;
     }
-    let previous_level = progress.level;
-    let points = if earned > 0 {
-        xp.gain(earned, &mut progress)
-    } else {
-        0
-    };
     let mut text = discoveries
         .into_iter()
         .map(|name| format!("Discovered: {name}"))
@@ -259,15 +262,16 @@ fn award_experience(
             text.push_str(" | ");
         }
         text.push_str(&format!("+{earned} XP"));
+        let previous_level = progress.level;
+        let points = xp.gain(earned, &mut progress);
+        if progress.level > previous_level {
+            commands.trigger(LevelGained {
+                player,
+                level: progress.level,
+                points,
+            });
+        }
     }
-    let text = if progress.level > previous_level {
-        format!(
-            "{text} | Level {} (+{points} attribute points)",
-            progress.level.get()
-        )
-    } else {
-        text
-    };
     *notice = ExperienceNotice {
         text: Some(text),
         remaining_seconds: XP_NOTICE_SECONDS,
@@ -374,7 +378,7 @@ mod tests {
         );
         assert_eq!(
             world.resource::<ExperienceNotice>().text.as_deref(),
-            Some("+70 XP | Level 2 (+3 attribute points)"),
+            Some("+70 XP"),
         );
         hit(world, player, worm_b, 40);
         app.update();
@@ -414,10 +418,59 @@ mod tests {
         );
         assert_eq!(
             world.resource::<ExperienceNotice>().text.as_deref(),
-            Some("+105 XP | Level 2 (+3 attribute points)"),
+            Some("+105 XP"),
         );
         app.update();
         assert_eq!(app.world().get::<Experience>(player), Some(&Experience(35)));
+    }
+
+    #[test]
+    fn a_multi_level_award_celebrates_once_and_loading_progress_does_not_celebrate() {
+        #[derive(Resource, Default)]
+        struct Gains(Vec<LevelGained>);
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin, CombatPlugin, ExperiencePlugin))
+            .insert_state(GameState::Playing)
+            .init_resource::<QuestJournal>()
+            .init_resource::<Dialogue>()
+            .init_resource::<Gains>()
+            .add_observer(|gain: On<LevelGained>, mut gains: ResMut<Gains>| gains.0.push(*gain));
+
+        let start = Level::new(2).expect("valid checkpoint level");
+        let next = Level::new(3).expect("valid intermediate level");
+        let reached = Level::new(4).expect("valid final level");
+        let award = Experience::required(start).expect("start has a threshold")
+            + Experience::required(next).expect("next level has a threshold");
+        let award = u16::try_from(award).expect("two early thresholds fit in a combat reward");
+        let mut restored = CharacterProgress::default();
+        restored.advance_to(start);
+        let player = app.world_mut().spawn((Player::default(), restored)).id();
+        app.update();
+        assert!(app.world().resource::<Gains>().0.is_empty());
+
+        let world = app.world_mut();
+        let enemy = world
+            .spawn((Health::new(1.0), ExperienceReward::new(award)))
+            .id();
+        hit(world, player, enemy, 1);
+        app.update();
+        app.update();
+
+        let mut expected = restored;
+        let points = expected.advance_to(reached);
+        assert_eq!(
+            app.world().get::<CharacterProgress>(player),
+            Some(&expected)
+        );
+        assert_eq!(
+            app.world().resource::<Gains>().0,
+            [LevelGained {
+                player,
+                level: reached,
+                points,
+            }],
+        );
     }
 
     #[test]

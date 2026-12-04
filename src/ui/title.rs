@@ -24,7 +24,7 @@ use strum::VariantArray;
 
 pub struct TitlePlugin;
 
-pub(super) const TITLE_FONT: Handle<Font> = uuid_handle!("1716292a-80cc-4215-b9ab-d067074e9e67");
+pub(crate) const TITLE_FONT: Handle<Font> = uuid_handle!("1716292a-80cc-4215-b9ab-d067074e9e67");
 // Michroma's wider glyphs must fit between the title screen's horizontal insets.
 const TITLE_WORD_SIZE: FontSize = FontSize::VMin(9.5);
 

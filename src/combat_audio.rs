@@ -14,6 +14,7 @@ use crate::{
     GameState,
     combat::{CombatSystems, ConfirmedHit, Dead},
     enemy::Enemy,
+    experience::LevelGained,
     player::Player,
     ranged::RangedCycle,
     weapon::WeaponAttack,
@@ -26,6 +27,7 @@ impl Plugin for CombatAudioPlugin {
         app.add_audio_source::<Effect>()
             .add_systems(Startup, setup)
             .add_observer(play_pickup)
+            .add_observer(play_level_up)
             .add_systems(
                 Update,
                 play.after(CombatSystems::Resolve)
@@ -42,6 +44,7 @@ enum Effect {
     Pickup,
     Shot,
     Reload,
+    LevelUp,
 }
 
 #[derive(Resource)]
@@ -52,6 +55,7 @@ struct Sounds {
     pickup: Handle<Effect>,
     shot: Handle<Effect>,
     reload: Handle<Effect>,
+    level_up: Handle<Effect>,
 }
 
 fn setup(mut commands: Commands, mut assets: ResMut<Assets<Effect>>) {
@@ -62,6 +66,7 @@ fn setup(mut commands: Commands, mut assets: ResMut<Assets<Effect>>) {
         pickup: assets.add(Effect::Pickup),
         shot: assets.add(Effect::Shot),
         reload: assets.add(Effect::Reload),
+        level_up: assets.add(Effect::LevelUp),
     });
 }
 
@@ -70,6 +75,10 @@ pub(crate) struct ItemPickedUp;
 
 fn play_pickup(_: On<ItemPickedUp>, sounds: Res<Sounds>, mut commands: Commands) {
     spawn_sound(&mut commands, &sounds.pickup);
+}
+
+fn play_level_up(_: On<LevelGained>, sounds: Res<Sounds>, mut commands: Commands) {
+    spawn_sound(&mut commands, &sounds.level_up);
 }
 
 fn spawn_sound(commands: &mut Commands, sound: &Handle<Effect>) {
@@ -105,6 +114,31 @@ fn play(
 }
 
 const RATE: u32 = 24_000;
+const LEVEL_UP_SAMPLES: usize = 24_000;
+// A rising D-major arpeggio with overlapping, bell-like tails.
+const LEVEL_UP_NOTES: [(f32, f32); 4] = [
+    (0.0, 587.33),
+    (0.10, 739.99),
+    (0.20, 880.0),
+    (0.32, 1174.66),
+];
+
+fn level_up_sample(seconds: f32, tail: f32) -> f32 {
+    const ATTACK_SECONDS: f32 = 0.012;
+    const DECAY_PER_SECOND: f32 = 6.0;
+    LEVEL_UP_NOTES
+        .iter()
+        .filter(|&&(start, _)| seconds >= start)
+        .map(|&(start, hz)| {
+            let age = seconds - start;
+            let phase = TAU * hz * age;
+            let envelope = (age / ATTACK_SECONDS).min(1.0) * (-DECAY_PER_SECOND * age).exp();
+            let tone = 0.46 * phase.sin() + 0.14 * (2.0 * phase).sin() + 0.07 * (3.0 * phase).sin();
+            tone * envelope
+        })
+        .sum::<f32>()
+        * tail
+}
 
 struct Samples {
     effect: Effect,
@@ -125,6 +159,7 @@ impl Decodable for Effect {
             Self::Pickup => 3_840,
             Self::Shot => 7_200,
             Self::Reload => 9_600,
+            Self::LevelUp => LEVEL_UP_SAMPLES,
         };
         Samples {
             effect: *self,
@@ -144,19 +179,16 @@ impl Iterator for Samples {
             return None;
         }
         // CheckedAs checks range, not precision; these counts are below 2^24.
-        let progress = self
+        let index = self
             .index
             .checked_as::<f32>()
-            .expect("sample index is below 9,600")
+            .expect("sample index is below the sample count");
+        let progress = index
             / self
                 .length
                 .checked_as::<f32>()
-                .expect("effect length is at most 9,600 samples");
-        let seconds = self
-            .index
-            .checked_as::<f32>()
-            .expect("sample index is below 9,600")
-            / RATE.checked_as::<f32>().expect("sample rate is below 2^24");
+                .expect("effect length is a small fixed sample count");
+        let seconds = index / RATE.checked_as::<f32>().expect("sample rate is below 2^24");
         self.index += 1;
         self.noise = self
             .noise
@@ -189,6 +221,7 @@ impl Iterator for Samples {
                 let second = if progress >= 0.85 { click(0.85) } else { 0.0 };
                 (0.5 * sweep(900.0, 200.0) * (first + second) + 0.1 * noise) * tail
             }
+            Effect::LevelUp => level_up_sample(seconds, tail),
         };
         Some(sample * (seconds * 350.0).min(1.0))
     }
@@ -211,7 +244,7 @@ impl Source for Samples {
         Some(Duration::from_secs_f64(
             self.length
                 .checked_as::<f64>()
-                .expect("effect length is at most 9,600 samples")
+                .expect("effect length is a small fixed sample count")
                 / RATE
                     .checked_as::<f64>()
                     .expect("sample rate is a small fixed integer"),

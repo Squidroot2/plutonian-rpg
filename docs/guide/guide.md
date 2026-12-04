@@ -95,6 +95,9 @@ Endurance increases stamina and carrying capacity.
 Agility reduces jump and dodge stamina costs and speeds up weapon attacks.
 Spend available attribute points with **+**.
 Each level gained awards three points.
+When you level up, a banner shows your new level and the points you earned,
+a chime sounds,
+and gold sparks rise around your character.
 You earn experience for completing quests and defeating enemies.
 Worms, roaches, and Hushcaps award less experience as you outlevel them,
 and none once you are four levels higher.

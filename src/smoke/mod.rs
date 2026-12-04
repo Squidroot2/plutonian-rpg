@@ -121,6 +121,8 @@ enum ArenaStep {
     CheckCore,
     TryCoreDrop(Entity),
     CloseCore,
+    FrameLevelUp(Entity),
+    CaptureLevelUp(Duration),
     Fall(Entity),
     Recover,
     CollectBoulder(u32),
@@ -605,12 +607,15 @@ fn drive(
         | ArenaStep::CheckCore
         | ArenaStep::TryCoreDrop(..)
         | ArenaStep::CloseCore
+        | ArenaStep::FrameLevelUp(..)
+        | ArenaStep::CaptureLevelUp(..)
         | ArenaStep::Fall(..)
         | ArenaStep::Recover => check_beacon_quest(
             inventory,
             ui,
             step,
             core_checked,
+            fixed,
             state,
             quest,
             dialogue,
@@ -830,6 +835,7 @@ fn check_beacon_quest(
     ui: Res<InventoryUiState>,
     mut step: ResMut<ArenaStep>,
     mut core_checked: Local<bool>,
+    fixed: Res<Time<Fixed>>,
     state: Res<State<GameState>>,
     quest: Res<QuestJournal>,
     dialogue: Res<Dialogue>,
@@ -873,7 +879,12 @@ fn check_beacon_quest(
                     beacon.single().is_ok_and(|light| light.intensity > 0.0),
                     "turning in the core must light the beacon"
                 );
-                *step = ArenaStep::Fall(capture(&mut commands, "beacon"));
+                let beacon_capture = capture(&mut commands, "beacon");
+                *step = if commands.screenshots.0 {
+                    ArenaStep::FrameLevelUp(beacon_capture)
+                } else {
+                    ArenaStep::Fall(beacon_capture)
+                };
                 return;
             }
             if quest.expects(QuestAction::ReturnedCore) && !*core_checked {
@@ -932,6 +943,18 @@ fn check_beacon_quest(
             *core_checked = true;
             keys.press(KeyCode::KeyI);
             *step = ArenaStep::Quest;
+        }
+        ArenaStep::FrameLevelUp(beacon_capture) if captures.get(beacon_capture).is_err() => {
+            const LEVEL_UP_VIEW_TURN_RADIANS: f32 = 2.1;
+            orbit.yaw += LEVEL_UP_VIEW_TURN_RADIANS;
+            *step = ArenaStep::CaptureLevelUp(fixed.elapsed());
+        }
+        ArenaStep::CaptureLevelUp(started) => {
+            // Let the camera settle and the sparks rise before reading back the frame.
+            const LEVEL_UP_CAPTURE_DELAY: Duration = Duration::from_millis(320);
+            if fixed.elapsed().saturating_sub(started) >= LEVEL_UP_CAPTURE_DELAY {
+                *step = ArenaStep::Fall(capture(&mut commands, "level-up"));
+            }
         }
         ArenaStep::Fall(capture) if captures.get(capture).is_err() => {
             transform.translation.y = -20.0;

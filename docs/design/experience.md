@@ -40,11 +40,12 @@ thresholds and grants [attribute points](attributes.md) for each
 level reached.
   The Character tab shows the current level, XP toward the
 next level, its threshold, and the unspent point balance.
-  A brief
-gameplay notice shows the combined XP from kills and completed quests in
-the same update.
-  When the award levels the player, the same notice shows
-the resulting level and points gained.
+  A brief gameplay notice shows the combined XP earned in the same update.
+  Level gains get a separate celebration so they are easy to notice during play:
+  an animated banner near the top center shows the new level and points earned,
+  a chime plays,
+  and a gold burst rises around the player.
+  An award that crosses several thresholds celebrates once with the final level and combined points.
 
 ## ECS and checkpoint lifecycle
 
@@ -91,6 +92,8 @@ the resulting level and points gained.
   update. Repeated hits on a dead actor yield zero XP.
 - Exact thresholds, surplus XP, and multiple level gains grant the expected attribute points.
   The Character tab reflects XP changes between levels too.
+- The celebration plays only for newly earned levels.
+  Restoring a checkpoint at a higher level does not replay it.
 - Checkpoint restoration preserves partial level progress and credit for living actors. 
 - Legacy saves load with their original progression and no XP credit, 
   and saved corpses produce no XP or notice on load.
