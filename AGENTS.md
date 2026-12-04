@@ -15,17 +15,7 @@ Install Git LFS (`git-lfs`) and run `git lfs install` before cloning so the chec
   If an existing checkout contains only pointers in place of those assets,
   install Git LFS, run `git lfs install`, then run `git lfs pull` from the repository root.
   Set `lfs: true` on every GitHub Actions checkout.
-
-Run these commands from the repository root with Rust 1.97.1 or newer.
-
-- `cargo run --locked` launches the game. The default build excludes the desktop smoke scenarios; they are behind the `smoke` Cargo feature.
-- `cargo build --locked` builds the executable. `cargo check --locked` checks compilation without linking.
-- `cargo fmt --check` checks formatting. `cargo fmt` applies it.
-- `cargo test --locked` runs Rust tests. `cargo clippy --locked --all-targets` runs lint checks.
-- `cargo run --locked -p plutonian-assets` validates the checked-in GLBs and their gameplay contracts.
-- `cargo run --locked --features smoke -- --smoke-test` exercises the gameplay arena.
-- `cargo run --locked --features smoke -- --smoke-world` exercises the shipped map, tent storage, Old Relay, and bed-save rollback.
-- `cargo run --locked --features smoke -- --smoke-nemi` exercises Nemi's combat reactions and the solo quest route.
+- See `docs/contributing/verification.md` for verification commands
 - Agents run the smoke scenarios as `scripts/smoke.sh <scenario>`, unsandboxed: the agent sandbox hides the GPU devices, and a "could not detect a GPU" failure from inside it is an artifact, not a host property. See `docs/contributing/verification.md`.
 
 Run `cargo test --locked` after every change.
