@@ -97,7 +97,8 @@ Multiple `work:` labels only when there is major work in more than one area.
 A minor touch-up in a second area does not earn its label.
 
 `complexity:` — how large the work is:
-
+ 
+- `complexity:0-trivial` — trivial scope, such as one-line changes.
 - `complexity:1-low`
 - `complexity:2-medium`
 - `complexity:3-high`
