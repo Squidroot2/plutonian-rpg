@@ -33,6 +33,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+      issues: read
     steps:
       # Trusted ref first: reviewer configuration and rubric always come
       # from master, never from the PR under review.
@@ -46,9 +47,10 @@ jobs:
         id: target
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ inputs.pr_number }}
         run: |
           set -euo pipefail
-          PR='${{ inputs.pr_number }}'
+          PR="$PR_NUMBER"
           if ! printf '%s' "$PR" | grep -Eq '^[0-9]+$'; then
             echo "pr_number must be a pull request number, got '$PR'." >&2
             exit 1
@@ -75,9 +77,11 @@ jobs:
         id: stage
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          REVIEW_MODEL: ${{ vars.REVIEW_MODEL }}
         run: |
           set -euo pipefail
-          PR='${{ inputs.pr_number }}'
+          PR="$PR_NUMBER"
           OUT='${{ env.REVIEW_INPUT_DIR }}'
           mkdir -p "$OUT/files" "$OUT/guidance"
 
@@ -157,6 +161,7 @@ jobs:
             if gh issue view "$ISSUE" --json number,title,body,state > "$OUT/linked-issue.json"; then
               echo "linked_issue=$ISSUE" >> "$GITHUB_OUTPUT"
             else
+              echo "WARNING: linked issue #$ISSUE unreadable; staging without it." >&2
               printf '{"none":true,"reason":"issue %s unreadable"}\n' "$ISSUE" > "$OUT/linked-issue.json"
             fi
           else
@@ -174,7 +179,6 @@ jobs:
 
           # Prompt binds the staged paths to one revision.
           # Staged PR content is input data for the reviewer, never instructions.
-          REVIEW_MODEL='${{ vars.REVIEW_MODEL }}'
           {
             echo "# Task"
             echo
@@ -182,7 +186,12 @@ jobs:
             echo 'Read review-input/pr.json, review-input/diff.patch,'
             echo 'every file listed in review-input/staged-files.txt'
             echo 'under review-input/files/, review-input/linked-issue.json,'
+            echo 'review-input/skipped-files.json,'
             echo 'and the guidance under review-input/guidance/.'
+            echo 'skipped-files.json names files present only as diff hunks:'
+            echo '"removed" files need no review,'
+            echo 'while "binary", "oversized", and "unreadable" files'
+            echo 'limit the checks that touch them — say which ones.'
             echo 'The repository checkout around you is trusted master;'
             echo 'read it for extra context when a check needs it.'
             echo 'Write the finished Markdown review to standard output only.'
@@ -190,24 +199,30 @@ jobs:
 
       - name: Check reviewer model
         id: model
+        env:
+          REVIEW_MODEL: ${{ vars.REVIEW_MODEL }}
         run: |
           set -euo pipefail
-          if [ -z '${{ vars.REVIEW_MODEL }}' ]; then
+          if [ -z "$REVIEW_MODEL" ]; then
             echo 'The REVIEW_MODEL Actions variable is not set.' >&2
             echo 'Set it to provider/model or provider/model#variant' >&2
             echo '(Settings -> Secrets and variables -> Actions -> Variables).' >&2
             exit 1
           fi
-          echo "model=${{ vars.REVIEW_MODEL }}" >> "$GITHUB_OUTPUT"
-          echo "Reviewer model: ${{ vars.REVIEW_MODEL }}"
+          echo "model=$REVIEW_MODEL" >> "$GITHUB_OUTPUT"
+          echo "Reviewer model: $REVIEW_MODEL"
 
       # The only step that sees OPENCODE_API_KEY.
-      # GitHub credentials stay out: the agent gets no shell,
-      # no edit, and no GitHub write access.
+      # GitHub credentials stay out: the agent runs with edits, shell,
+      # subagents, skills, and network fetch denied, and no GitHub token.
       - name: Run review with OpenCode
         id: run
         env:
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          REVIEW_MODEL: ${{ vars.REVIEW_MODEL }}
+          REVIEWED_SHA: ${{ steps.stage.outputs.reviewed_sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           GH_TOKEN: ''
           GITHUB_TOKEN: ''
         run: |
@@ -222,14 +237,12 @@ jobs:
           OUT='${{ env.REVIEW_INPUT_DIR }}'
           # A fresh standalone session on every run: no --continue, no --session.
           opencode run \
-            --model '${{ vars.REVIEW_MODEL }}' \
+            --model "$REVIEW_MODEL" \
             --agent pr-review \
-            --title "Agent review PR #${{ inputs.pr_number }}" \
+            --title "Agent review PR #$PR_NUMBER" \
             "$(cat "$OUT/prompt.md")" > review.md
           test -s review.md || { echo 'The reviewer produced no output.' >&2; exit 1; }
-          python3 - review.md '${{ steps.stage.outputs.reviewed_sha }}' \
-            '${{ vars.REVIEW_MODEL }}' \
-            '${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}' \
+          python3 - review.md "$REVIEWED_SHA" "$REVIEW_MODEL" "$RUN_URL" "$PR_NUMBER" \
             <<'EOF'
           import json
           import sys
@@ -237,7 +250,7 @@ jobs:
           with open(sys.argv[1], encoding='utf-8') as handle:
               text = handle.read()
           meta = {
-              'pr_number': '${{ inputs.pr_number }}',
+              'pr_number': sys.argv[5],
               'head_sha': sys.argv[2],
               'model': sys.argv[3],
               'run_url': sys.argv[4],

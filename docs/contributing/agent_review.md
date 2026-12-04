@@ -36,7 +36,8 @@ The run records the PR head SHA,
 collects the diff, the full changed text files,
 the linked issue, and the repository guidance from `master`,
 runs the pinned OpenCode V2 CLI
-with the read-only `pr-review` agent,
+with the read-only `pr-review` agent
+(edits, shell, subagents, skills, and network fetch denied),
 and saves the answer as `review.md`
 with the reviewed SHA and model recorded alongside it.
 PR content is treated as input data:
@@ -53,6 +54,9 @@ unrelated comments are never touched.
 The publish step re-checks the PR head first:
 a run for an older SHA never replaces the comment
 after a newer head is observed.
+A linked issue the token cannot read
+is logged as a warning and staged as absent;
+the run continues without it.
 A missing `REVIEW_MODEL` or `OPENCODE_API_KEY`,
 or a failed model run,
 fails the Actions run visibly
