@@ -103,6 +103,13 @@
     "progression": {
       "$ref": "#/$defs/SavedProgress"
     },
+    "recipes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "uniqueItems": true
+    },
     "scrip": {
       "$ref": "#/$defs/Scrip"
     },
@@ -131,6 +138,7 @@
     "scrip",
     "world",
     "powers",
+    "recipes",
     "discovered_locations",
     "merchants",
     "collected_pickups",

@@ -362,7 +362,7 @@
     "npc_contributions": [],
     "player": 70
   },
-  "format_version": 25,
+  "format_version": 26,
   "inventory": {
     "stacks": {
       "battery": 1,
@@ -707,6 +707,7 @@
     "active": null,
     "known": []
   },
+  "recipes": [],
   "progression": {
     "progress": {
       "level": 3,

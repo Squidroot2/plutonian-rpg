@@ -50,7 +50,7 @@ use std::{
 };
 
 // Four magic bytes followed by the little-endian save schema version.
-const HEADER: &[u8; 6] = b"PLUT\x19\x00";
+const HEADER: &[u8; 6] = b"PLUT\x1a\x00";
 pub(crate) const SAVE_FORMAT_VERSION: u16 = u16::from_le_bytes([HEADER[4], HEADER[5]]);
 const MAX_SAVE_BYTES: usize = 1024 * 1024;
 
@@ -222,6 +222,7 @@ pub(crate) struct Snapshot {
     scrip: Scrip,
     world: SavedWorld,
     pub(crate) powers: KnownPowers,
+    pub(crate) recipes: crate::crafting::KnownRecipes,
     pub(crate) discovered_locations: DiscoveredLocations,
     pub(crate) collected_pickups: BTreeSet<ContentId>,
     npcs: BTreeMap<NpcId, SavedNpc>,
@@ -1053,6 +1054,7 @@ pub(crate) fn save_at_bed(
             &Inventory,
             &Equipment,
             &KnownPowers,
+            &crate::crafting::KnownRecipes,
             &DiscoveredLocations,
             &mut LastDiscovery,
         ),
@@ -1110,6 +1112,7 @@ pub(crate) fn save_at_bed(
         inventory,
         equipment,
         known_powers,
+        known_recipes,
         discovered_locations,
         mut last_discovery,
     )) = player.single_mut()
@@ -1135,6 +1138,7 @@ pub(crate) fn save_at_bed(
         weapon_rack: weapon_rack.clone(),
         dungeons: BTreeMap::from([(OLD_RELAY, *dungeon)]),
         powers: known_powers.clone(),
+        recipes: known_recipes.clone(),
         discovered_locations: discovered_locations.clone(),
         pickups: pickups
             .iter()
@@ -3106,6 +3110,21 @@ mod tests {
                 .name
                 .is_none()
         );
+    }
+
+    #[test]
+    fn learned_recipes_survive_save_round_trip() {
+        let dir = TestDirectory::new();
+        let (mut world, bed, _, _) = bed_world(dir.path());
+        let learned = ContentId::new("methane_pouch");
+        let unlearned = ContentId::new("other_recipe");
+        world
+            .actor_data_mut::<crate::crafting::KnownRecipes>()
+            .learn(learned);
+        interact_with(&mut world, bed);
+        let saved = read_save(&dir.path()).expect("reload save with recipes");
+        assert!(saved.recipes.knows(learned));
+        assert!(!saved.recipes.knows(unlearned));
     }
 
     #[test]
