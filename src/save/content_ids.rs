@@ -31,6 +31,7 @@ pub(super) struct WireSnapshot {
     scrip: Scrip,
     world: SavedWorld,
     powers: KnownPowers<String>,
+    recipes: BTreeSet<String>,
     discovered_locations: BTreeSet<String>,
     merchants: BTreeMap<String, SavedMerchant<String>>,
 }
@@ -45,6 +46,14 @@ fn string_encounter(id: EncounterId) -> String {
 
 fn parse_item(id: &str) -> io::Result<ItemKind> {
     ItemKind::parse(id).map_err(invalid_save)
+}
+
+fn parse_recipes(ids: BTreeSet<String>) -> io::Result<crate::crafting::KnownRecipes> {
+    Ok(crate::crafting::KnownRecipes(
+        ids.into_iter()
+            .map(|id| ContentId::parse(&id).map_err(invalid_save))
+            .collect::<io::Result<_>>()?,
+    ))
 }
 
 fn parse_encounter(id: &str) -> io::Result<EncounterId> {
@@ -174,6 +183,12 @@ pub(super) fn wire_snapshot(snapshot: &Snapshot) -> WireSnapshot {
                 .collect(),
             active: snapshot.powers.active.map(|id| id.as_str().to_owned()),
         },
+        recipes: snapshot
+            .recipes
+            .0
+            .iter()
+            .map(|id| id.as_str().to_owned())
+            .collect(),
         discovered_locations: snapshot
             .discovered_locations
             .0
@@ -346,6 +361,7 @@ pub(super) fn into_snapshot(
                 .transpose()
                 .map_err(invalid_save)?,
         },
+        recipes: parse_recipes(wire.recipes)?,
         discovered_locations: DiscoveredLocations(
             wire.discovered_locations
                 .into_iter()
