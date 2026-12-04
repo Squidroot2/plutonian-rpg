@@ -857,7 +857,7 @@ mod tests {
     use super::*;
     use crate::ui::{
         menu_ui::MenuTab,
-        ranged_hud::{RangedHudPlugin, RangedSlotKind, RangedSlotNode, RangedSlotState},
+        ranged_hud::{RangedHudPlugin, RangedSlotKind, displayed_slot_label},
     };
     use crate::{
         attributes::AttributeId,
@@ -1827,20 +1827,7 @@ mod tests {
     }
 
     fn assert_hud_status(app: &mut App, hand: Hand, expected: Option<&str>) {
-        let world = app.world_mut();
-        let (slot, visibility) = world
-            .query::<(&RangedSlotNode, &Visibility)>()
-            .iter(world)
-            .find(|(slot, _)| slot.kind == RangedSlotKind::OneHand(hand))
-            .expect("the HUD must have a one-handed icon slot for each hand");
-        let state = (*visibility != Visibility::Hidden)
-            .then_some(slot.state)
-            .flatten()
-            .map(|state| match state {
-                RangedSlotState::Loaded => "Loaded",
-                RangedSlotState::Empty => "Empty",
-                RangedSlotState::Reloading { .. } => "Reloading",
-            });
+        let state = displayed_slot_label(app.world_mut(), RangedSlotKind::OneHand(hand));
         assert_eq!(state, expected, "{hand:?} HUD state");
     }
 

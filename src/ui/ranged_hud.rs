@@ -144,12 +144,49 @@ struct RangedHudContainer;
 struct OneHandRow;
 
 #[derive(Component)]
-pub(crate) struct RangedSlotNode {
-    pub(crate) kind: RangedSlotKind,
+struct RangedSlotNode {
+    kind: RangedSlotKind,
     fill: Entity,
     glyph: Entity,
-    pub(crate) state: Option<RangedSlotState>,
-    pub(crate) holstered: bool,
+}
+
+/// Read the displayed state of one icon slot from the live UI components.
+#[cfg(test)]
+pub(crate) fn displayed_slot_label(
+    world: &mut World,
+    kind: RangedSlotKind,
+) -> Option<&'static str> {
+    let container_display = world
+        .query_filtered::<&Node, With<RangedHudContainer>>()
+        .single(world)
+        .expect("ranged HUD container")
+        .display;
+    if container_display == Display::None {
+        return None;
+    }
+    let (glyph, node_display, visibility) = world
+        .query::<(&RangedSlotNode, &Node, &Visibility)>()
+        .iter(world)
+        .find(|(slot, ..)| slot.kind == kind)
+        .map(|(slot, node, vis)| (slot.glyph, node.display, *vis))
+        .expect("ranged HUD slot must exist");
+    if node_display == Display::None || visibility == Visibility::Hidden {
+        return None;
+    }
+    let image = &world
+        .get::<ImageNode>(glyph)
+        .expect("slot glyph image")
+        .image;
+    let icons = world.resource::<RangedIconAssets>();
+    if image == icons.handle(kind, RangedSlotState::Loaded) {
+        Some("Loaded")
+    } else if image == icons.handle(kind, RangedSlotState::Empty) {
+        Some("Empty")
+    } else if image == icons.handle(kind, RangedSlotState::Reloading { progress: 0.0 }) {
+        Some("Reloading")
+    } else {
+        panic!("unexpected image handle on ranged HUD slot {kind:?}")
+    }
 }
 
 #[derive(Component)]
@@ -386,13 +423,9 @@ fn spawn_slot(
             Pickable::IGNORE,
         ))
         .id();
-    commands.entity(slot).insert(RangedSlotNode {
-        kind,
-        fill,
-        glyph,
-        state: None,
-        holstered: false,
-    });
+    commands
+        .entity(slot)
+        .insert(RangedSlotNode { kind, fill, glyph });
 }
 
 fn refresh(
@@ -430,7 +463,7 @@ fn refresh(
     >,
     mut slots: Query<
         (
-            &mut RangedSlotNode,
+            &RangedSlotNode,
             &mut Node,
             &mut Visibility,
             &mut BackgroundColor,
@@ -484,7 +517,7 @@ fn refresh(
         one_hand_row.display = one_hand_display;
     }
 
-    for (mut slot, mut node, mut visibility, mut bg, mut border) in &mut slots {
+    for (slot, mut node, mut visibility, mut bg, mut border) in &mut slots {
         let (slot_state, holstered, display) = match (slot.kind, view) {
             (RangedSlotKind::TwoHanded, RangedHudView::TwoHanded { state, holstered }) => {
                 (Some(state), holstered, Display::Flex)
@@ -505,10 +538,8 @@ fn refresh(
         if node.display != display {
             node.display = display;
         }
-        slot.state = slot_state;
-        slot.holstered = holstered;
         apply_slot_visuals(
-            &slot,
+            slot,
             slot_state,
             holstered,
             &icons,
@@ -673,9 +704,12 @@ mod tests {
         assert_eq!(node.width, px(TWO_HAND_WIDTH_PX));
         assert_eq!(node.height, px(ICON_SIZE_PX));
         assert_eq!(*visibility, Visibility::Inherited);
-        assert_eq!(slot.state, Some(RangedSlotState::Empty));
         let fill_entity = slot.fill;
         let glyph_entity = slot.glyph;
+        assert_eq!(
+            displayed_slot_label(world, RangedSlotKind::TwoHanded),
+            Some("Empty")
+        );
         assert_eq!(
             world.get::<Visibility>(fill_entity).copied(),
             Some(Visibility::Hidden)
@@ -704,22 +738,17 @@ mod tests {
         app.update();
 
         let world = app.world_mut();
-        let slot = world
-            .query::<&RangedSlotNode>()
-            .iter(world)
-            .find(|slot| slot.kind == RangedSlotKind::TwoHanded)
-            .expect("two-handed slot");
-        let Some(RangedSlotState::Reloading { progress }) = slot.state else {
-            panic!("expected reloading state, got {:?}", slot.state);
-        };
-        assert!((progress - 0.5).abs() < 1e-4);
+        assert_eq!(
+            displayed_slot_label(world, RangedSlotKind::TwoHanded),
+            Some("Reloading")
+        );
         assert_eq!(
             world.get::<Visibility>(fill_entity).copied(),
             Some(Visibility::Inherited)
         );
         assert_eq!(
             world.get::<Node>(fill_entity).expect("fill node").width,
-            percent(progress * 100.0)
+            percent(50.0)
         );
         let reload_handle = world
             .resource::<RangedIconAssets>()
@@ -781,14 +810,11 @@ mod tests {
                 RangedSlotKind::OneHand(Hand::Main) => {
                     assert_eq!(node.display, Display::Flex, "main slot preserves spacing");
                     assert_eq!(node.width, px(ICON_SIZE_PX));
-                    assert_eq!(slot.state, None);
                     main_vis = Some(*visibility);
                 }
                 RangedSlotKind::OneHand(Hand::Off) => {
                     assert_eq!(node.display, Display::Flex);
                     assert_eq!(node.width, px(ICON_SIZE_PX));
-                    assert_eq!(slot.state, Some(RangedSlotState::Loaded));
-                    assert!(!slot.holstered);
                     off_vis = Some(*visibility);
                     off_glyph = Some(slot.glyph);
                 }
@@ -799,6 +825,14 @@ mod tests {
         }
         assert_eq!(main_vis, Some(Visibility::Hidden));
         assert_eq!(off_vis, Some(Visibility::Inherited));
+        assert_eq!(
+            displayed_slot_label(world, RangedSlotKind::OneHand(Hand::Main)),
+            None
+        );
+        assert_eq!(
+            displayed_slot_label(world, RangedSlotKind::OneHand(Hand::Off)),
+            Some("Loaded")
+        );
         let off_glyph = off_glyph.expect("off-hand glyph entity");
         assert_eq!(
             world.get::<ImageNode>(off_glyph).expect("off glyph").color,
@@ -811,13 +845,10 @@ mod tests {
         app.update();
 
         let world = app.world_mut();
-        let off_slot = world
-            .query::<&RangedSlotNode>()
-            .iter(world)
-            .find(|slot| slot.kind == RangedSlotKind::OneHand(Hand::Off))
-            .expect("off-hand slot");
-        assert!(off_slot.holstered);
-        assert_eq!(off_slot.state, Some(RangedSlotState::Loaded));
+        assert_eq!(
+            displayed_slot_label(world, RangedSlotKind::OneHand(Hand::Off)),
+            Some("Loaded")
+        );
         assert_eq!(
             world.get::<ImageNode>(off_glyph).expect("off glyph").color,
             Color::WHITE.with_alpha(HOLSTERED_ALPHA)
