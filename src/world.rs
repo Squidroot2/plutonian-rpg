@@ -245,6 +245,11 @@ fn spawn_world(
         .map_or_else(crate::experience::DiscoveredLocations::default, |save| {
             save.discovered_locations.clone()
         });
+    let known_recipes = run
+        .checkpoint()
+        .map_or_else(crate::crafting::KnownRecipes::default, |save| {
+            save.recipes.clone()
+        });
     spawn_actors(
         (&items, &npcs),
         &mut commands,
@@ -266,6 +271,7 @@ fn spawn_world(
                 })
             }),
         known_powers,
+        known_recipes,
         discovered_locations,
         background,
     );
@@ -354,6 +360,7 @@ fn spawn_actors(
     player_name: crate::player::PlayerName,
     loadout: (crate::inventory::Inventory, crate::equipment::Equipment),
     known_powers: crate::powers::KnownPowers,
+    known_recipes: crate::crafting::KnownRecipes,
     discovered_locations: crate::experience::DiscoveredLocations,
     background: Option<BackgroundId>,
 ) {
@@ -376,7 +383,7 @@ fn spawn_actors(
         experience,
         scrip,
         loadout,
-        known_powers,
+        (known_powers, known_recipes),
         discovered_locations,
     ));
     if let Some(id) = background {

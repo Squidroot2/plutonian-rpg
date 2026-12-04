@@ -14,6 +14,7 @@ mod config;
 mod content;
 pub use content::validate_data_root;
 mod controls;
+mod crafting;
 mod crossing;
 mod dialogue;
 mod dungeon;
@@ -191,6 +192,7 @@ fn add_game_plugins(
             interaction::InteractionPlugin,
         ))
         .add_plugins(powers::PowersPlugin)
+        .add_plugins(crafting::CraftingPlugin)
         .add_plugins(blocking::BlockingPlugin)
         .add_plugins((
             ui::inventory_ui::InventoryUiPlugin,

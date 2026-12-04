@@ -1,0 +1,12 @@
+[
+    (
+        id: "methane_pouch",
+        station: CraftingStation,
+        ingredients: [
+            (item: "scrap", quantity: 1),
+            (item: "mycelium", quantity: 1),
+            (item: "methane_ice", quantity: 1),
+        ],
+        output: (item: "methane_pouch", quantity: 1),
+    ),
+]

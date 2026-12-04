@@ -369,7 +369,7 @@
     "npc_contributions": [],
     "player": 70
   },
-  "format_version": 25,
+  "format_version": 26,
   "inventory": {
     "loaded": {},
     "stacks": {
@@ -724,6 +724,7 @@
     "active": null,
     "known": []
   },
+  "recipes": ["methane_pouch"],
   "progression": {
     "progress": {
       "level": 3,
