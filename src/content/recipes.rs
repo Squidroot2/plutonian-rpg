@@ -30,6 +30,14 @@ impl Recipes {
         self.0.get(&id)
     }
 
+    #[cfg(feature = "smoke")]
+    pub(crate) fn insert_fixture(&mut self, recipe: Recipe) {
+        assert!(
+            self.0.insert(recipe.id, recipe).is_none(),
+            "capture recipe IDs must not replace authored recipes"
+        );
+    }
+
     pub(crate) fn validate(&self, items: &Items) -> Result<(), String> {
         for recipe in self.0.values() {
             let mut seen = BTreeSet::new();
@@ -82,10 +90,19 @@ pub(crate) struct Recipe {
     pub(crate) output: RecipeStack,
 }
 
-#[derive(Clone, Copy, Deserialize)]
-pub(crate) enum RecipeStation {
+#[derive(Component, Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+pub enum RecipeStation {
     CookingPot,
     CraftingStation,
+}
+
+impl RecipeStation {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::CookingPot => "Cooking pot",
+            Self::CraftingStation => "Crafting station",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Deserialize)]

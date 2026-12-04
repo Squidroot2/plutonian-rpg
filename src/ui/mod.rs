@@ -1,5 +1,6 @@
 use strum::VariantArray;
 
+pub(crate) mod crafting_ui;
 pub(crate) mod death_screen;
 pub(crate) mod dialogue_ui;
 pub(crate) mod inventory_ui;
@@ -672,15 +673,17 @@ pub(crate) fn pause(
         || (keys.just_pressed(KeyCode::Tab)
             && matches!(
                 state.get(),
-                GameState::Looting | GameState::Storage | GameState::Trading
+                GameState::Looting | GameState::Storage | GameState::Trading | GameState::Crafting
             ))
     {
         match state.get() {
             GameState::Playing if dialogue.is_open() => dialogue.request_close(),
             GameState::Playing => next.set(GameState::Paused),
-            GameState::Paused | GameState::Looting | GameState::Storage | GameState::Trading => {
-                next.set(GameState::Playing)
-            }
+            GameState::Paused
+            | GameState::Looting
+            | GameState::Storage
+            | GameState::Trading
+            | GameState::Crafting => next.set(GameState::Playing),
             _ => (),
         }
     }
@@ -932,6 +935,7 @@ fn refresh_compass(
             | GameState::Looting
             | GameState::Storage
             | GameState::Trading
+            | GameState::Crafting
     );
     visibility.set_if_neq(if visible {
         Visibility::Inherited
@@ -988,6 +992,7 @@ fn refresh_status_bars(
             | GameState::Looting
             | GameState::Storage
             | GameState::Trading
+            | GameState::Crafting
     );
     for (mut bar, mut visibility) in &mut bars {
         let amount = player.and_then(|(health, stamina, uumma)| match bar.kind {
@@ -1141,6 +1146,7 @@ fn refresh_prompt(
                     InteractionTarget::Corpse => "Loot corpse".into(),
                     InteractionTarget::Chest(chest) => format!("Open {}", chest.name()),
                     InteractionTarget::WeaponRack => "Open Weapon rack".into(),
+                    InteractionTarget::Craft(station) => format!("Use {}", station.name()),
                     InteractionTarget::Bed => "Sleep".into(),
                     InteractionTarget::Dungeon(target) => match target {
                         DungeonTarget::Hatch if !quest.beacon_powered() => {

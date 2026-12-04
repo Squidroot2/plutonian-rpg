@@ -188,6 +188,7 @@ fn spawn_world(
     if let Some(outpost) = &assets.outpost {
         orbit.yaw = std::f32::consts::FRAC_PI_2;
         spawn_outpost(&mut commands, &gltfs, outpost);
+        crate::crafting::stations::spawn(&mut commands, &mut meshes, &mut materials);
     } else {
         spawn_arena(&mut commands, &mut meshes, &mut materials);
     }
