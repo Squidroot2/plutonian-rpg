@@ -1,9 +1,14 @@
 # Verification
 
+These commands can be run from the repository root with Rust 1.100 or newer.
+
 ```sh
-cargo fmt --check
-cargo check --locked
-cargo clippy --locked --all-targets
+cargo run --locked` # launches the game. The default build excludes the desktop smoke scenarios; they are behind the `smoke` Cargo feature.
+cargo build --locked # builds the executable. 
+cargo fmt --check # checks formatting. `cargo fmt` applies it.
+cargo check --locked # checks compilation without linking.
+cargo test --locked # runs Rust tests.
+cargo clippy --locked --all-targets # runs lint checks.
 cargo test --locked
 cargo run --locked --bin plutonian-sim > /tmp/plutonian-sim.md
 scripts/smoke.sh test
@@ -11,7 +16,7 @@ scripts/smoke.sh world
 scripts/smoke.sh nemi
 scripts/smoke.sh cave
 scripts/smoke.sh crossing
-cargo run --locked -p plutonian-assets
+cargo run --locked -p plutonian-assets # validates the checked-in GLBs and their gameplay contracts.
 ```
 
 Clippy enforces a 150-line function limit, including smoke drivers.
