@@ -39,15 +39,15 @@ struct LevelBanner {
 }
 
 #[derive(Resource)]
-struct BurstMeshes {
+struct BurstAssets {
     ring: Handle<Mesh>,
     spark: Handle<Mesh>,
+    material: Handle<StandardMaterial>,
 }
 
 #[derive(Component)]
 struct LevelBurst {
     elapsed: f32,
-    material: Handle<StandardMaterial>,
 }
 
 #[derive(Component)]
@@ -85,7 +85,7 @@ pub(crate) struct LevelUpPlugin;
 
 impl Plugin for LevelUpPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, prepare_burst_meshes)
+        app.add_systems(Startup, prepare_burst_assets)
             .add_observer(show_level_up)
             .add_systems(
                 Update,
@@ -96,13 +96,23 @@ impl Plugin for LevelUpPlugin {
     }
 }
 
-fn prepare_burst_meshes(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
+fn prepare_burst_assets(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
     const RING_INNER_RADIUS: f32 = 0.94;
     const SPARK_WIDTH_M: f32 = 0.055;
     const SPARK_LENGTH_M: f32 = 0.26;
-    commands.insert_resource(BurstMeshes {
+    commands.insert_resource(BurstAssets {
         ring: meshes.add(Torus::new(RING_INNER_RADIUS, 1.0)),
         spark: meshes.add(Cuboid::new(SPARK_WIDTH_M, SPARK_LENGTH_M, SPARK_WIDTH_M)),
+        material: materials.add(StandardMaterial {
+            base_color: BURST_COLOR,
+            emissive: LinearRgba::rgb(2.4, 1.2, 0.32),
+            alpha_mode: AlphaMode::Blend,
+            ..default()
+        }),
     });
 }
 
@@ -110,7 +120,7 @@ fn show_level_up(
     gain: On<LevelGained>,
     banners: Query<&ChildOf, With<LevelBanner>>,
     bursts: Query<Entity, With<LevelBurst>>,
-    meshes: Res<BurstMeshes>,
+    assets: Res<BurstAssets>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut commands: Commands,
 ) {
@@ -118,8 +128,12 @@ fn show_level_up(
     for entity in banners.iter().map(ChildOf::parent).chain(bursts.iter()) {
         commands.entity(entity).despawn();
     }
+    // The single active burst owns the shared material's opacity until it expires or is replaced.
+    if let Some(mut material) = materials.get_mut(&assets.material) {
+        material.base_color = BURST_COLOR;
+    }
     spawn_banner(&mut commands, *gain);
-    spawn_burst(&mut commands, gain.player, &meshes, &mut materials);
+    spawn_burst(&mut commands, gain.player, &assets);
 }
 
 fn spawn_banner(commands: &mut Commands, gain: LevelGained) {
@@ -220,18 +234,7 @@ fn animate_banner(
     }
 }
 
-fn spawn_burst(
-    commands: &mut Commands,
-    player: Entity,
-    meshes: &BurstMeshes,
-    materials: &mut Assets<StandardMaterial>,
-) {
-    let material = materials.add(StandardMaterial {
-        base_color: BURST_COLOR,
-        emissive: LinearRgba::rgb(2.4, 1.2, 0.32),
-        alpha_mode: AlphaMode::Blend,
-        ..default()
-    });
+fn spawn_burst(commands: &mut Commands, player: Entity, assets: &BurstAssets) {
     commands
         .spawn((
             Name::new("Level-up burst"),
@@ -239,18 +242,15 @@ fn spawn_burst(
             ChildOf(player),
             Transform::from_xyz(0.0, -PLAYER_GROUND_OFFSET, 0.0),
             Visibility::Inherited,
-            LevelBurst {
-                elapsed: 0.0,
-                material: material.clone(),
-            },
+            LevelBurst { elapsed: 0.0 },
         ))
         .with_children(|burst| {
             let ring = BurstPiece::Ring;
             burst.spawn((
                 ring.pose(0.0),
                 ring,
-                Mesh3d(meshes.ring.clone()),
-                MeshMaterial3d(material.clone()),
+                Mesh3d(assets.ring.clone()),
+                MeshMaterial3d(assets.material.clone()),
                 NotShadowCaster,
             ));
             for index in 0..SPARK_COUNT {
@@ -262,8 +262,8 @@ fn spawn_burst(
                 burst.spawn((
                     spark.pose(0.0),
                     spark,
-                    Mesh3d(meshes.spark.clone()),
-                    MeshMaterial3d(material.clone()),
+                    Mesh3d(assets.spark.clone()),
+                    MeshMaterial3d(assets.material.clone()),
                     NotShadowCaster,
                 ));
             }
@@ -273,6 +273,7 @@ fn spawn_burst(
 fn animate_burst(
     time: Res<Time>,
     mut commands: Commands,
+    assets: Res<BurstAssets>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut bursts: Query<(Entity, &Children, &mut LevelBurst)>,
     mut pieces: Query<(&BurstPiece, &mut Transform)>,
@@ -284,7 +285,7 @@ fn animate_burst(
             commands.entity(entity).despawn();
             continue;
         }
-        if let Some(mut material) = materials.get_mut(&burst.material) {
+        if let Some(mut material) = materials.get_mut(&assets.material) {
             material.base_color = BURST_COLOR.with_alpha((1.0 - progress).powi(2));
         }
         for child in children.iter() {

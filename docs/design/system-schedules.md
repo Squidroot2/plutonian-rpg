@@ -13,7 +13,7 @@ and do not form an independent frame stage.
 
 | Schedule | Game work | Why it runs here |
 | --- | --- | --- |
-| [`Startup`](#startup-and-world-construction) | Camera, UI, combat audio and feedback, and projectile setup. | Create persistent resources before state-specific work begins. |
+| [`Startup`](#startup-and-world-construction) | Camera, UI, combat audio and feedback, level-up burst assets, and projectile setup. | Create persistent resources before state-specific work begins. |
 | [`PreUpdate`](#input-before-simulation) | Title and save-picker input, pause and settings navigation, player movement input, camera look, casting, ranged aim and firing cycle. | Read Bevy's current input before fixed simulation and frame combat. |
 | [`FixedUpdate`](#fixed-step-movement-and-timers) | Gates, player motion, enemy and guard AI and movement, caravan arrival, homeward and fleeing NPC movement, combat timers. | Run movement, AI and gameplay timers on the fixed clock. |
 | [`Update`](#interactions-combat-and-progression) | Boot and loading checks, interaction, combat, progression, saving and renewal, modal and in-game UI, animation and feedback, scene presentation. | Process frame-based actions and let their explicit consumers see the results in the same frame. |
@@ -81,6 +81,7 @@ the normal UI sends that request only from `Sleeping`.
 `Startup` sets up the camera ([`src/camera.rs`](../../src/camera.rs)),
 HUD, ranged HUD and settings ([`src/ui/mod.rs`](../../src/ui/mod.rs), [`src/ui/ranged_hud.rs`](../../src/ui/ranged_hud.rs), [`src/ui/settings.rs`](../../src/ui/settings.rs)),
 `CombatAudioPlugin` and `CombatFeedbackPlugin` ([`src/combat_audio.rs`](../../src/combat_audio.rs), [`src/combat_feedback.rs`](../../src/combat_feedback.rs)),
+the level-up burst meshes and shared material via `prepare_burst_assets` ([`src/level_up.rs`](../../src/level_up.rs)),
 and the player-shot and enemy-spit resources ([`src/ranged.rs`](../../src/ranged.rs), [`src/enemy/ranged.rs`](../../src/enemy/ranged.rs)).
 
 On entering `Loading`, `loading::load` runs after `save::reset_session`,

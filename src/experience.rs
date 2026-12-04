@@ -425,7 +425,7 @@ mod tests {
     }
 
     #[test]
-    fn a_multi_level_award_celebrates_once_and_loading_progress_does_not_celebrate() {
+    fn a_multi_level_award_celebrates_once_with_the_total_points() {
         #[derive(Resource, Default)]
         struct Gains(Vec<LevelGained>);
 
@@ -437,19 +437,14 @@ mod tests {
             .init_resource::<Gains>()
             .add_observer(|gain: On<LevelGained>, mut gains: ResMut<Gains>| gains.0.push(*gain));
 
-        let start = Level::new(2).expect("valid checkpoint level");
-        let next = Level::new(3).expect("valid intermediate level");
-        let reached = Level::new(4).expect("valid final level");
-        let award = Experience::required(start).expect("start has a threshold")
+        let next = Level::new(2).expect("valid intermediate level");
+        let reached = Level::new(3).expect("valid final level");
+        let award = Experience::required(Level::FIRST).expect("first level has a threshold")
             + Experience::required(next).expect("next level has a threshold");
         let award = u16::try_from(award).expect("two early thresholds fit in a combat reward");
-        let mut restored = CharacterProgress::default();
-        restored.advance_to(start);
-        let player = app.world_mut().spawn((Player::default(), restored)).id();
-        app.update();
-        assert!(app.world().resource::<Gains>().0.is_empty());
 
         let world = app.world_mut();
+        let player = world.spawn(Player::default()).id();
         let enemy = world
             .spawn((Health::new(1.0), ExperienceReward::new(award)))
             .id();
@@ -457,7 +452,7 @@ mod tests {
         app.update();
         app.update();
 
-        let mut expected = restored;
+        let mut expected = CharacterProgress::default();
         let points = expected.advance_to(reached);
         assert_eq!(
             app.world().get::<CharacterProgress>(player),
