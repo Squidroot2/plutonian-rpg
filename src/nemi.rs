@@ -313,7 +313,7 @@ pub(crate) fn move_fleeing_actors(
             gait.set_if_neq(next_gait);
             continue;
         };
-        let speed = limits.ground_speed(bag.carried_weight(equipment, &items), speed);
+        let speed = limits.ground_speed(bag.carried_weight_hg(equipment, &items), speed);
         if speed == 0.0 {
             gait.set_if_neq(next_gait);
             continue;

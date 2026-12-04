@@ -14,7 +14,7 @@ use crate::{
     ui::menu_ui::{
         self, BUTTON, DISABLED, MenuTab, PlayerMenu, SELECTED, column, scroll_pane, set_display,
     },
-    ui::text_style as font,
+    ui::{format_weight_kg, text_style as font},
 };
 use bevy::{
     input::{
@@ -1101,11 +1101,10 @@ fn refresh_labels(
     mut texts: Query<(&PanelText, &mut Text)>,
 ) {
     let limits = limits.single().copied().unwrap_or_default();
-    let capacity = limits.capacity_kg;
-    let weight = inventory.carried_weight(&equipment, &items);
-    let load_status = if weight > limits.movement_limit_kg * 2 {
+    let weight_hg = inventory.carried_weight_hg(&equipment, &items);
+    let load_status = if !limits.allows_movement(weight_hg) {
         " / Cannot move"
-    } else if weight > capacity * 2 {
+    } else if !limits.within_capacity(weight_hg) {
         " / Walking only"
     } else {
         ""
@@ -1114,14 +1113,8 @@ fn refresh_labels(
         let label = match *kind {
             PanelText::ItemQuantity(row) => row.quantity(&inventory).to_string(),
             PanelText::ItemWeight(row) => {
-                format!(
-                    "{} kg",
-                    display_weight(
-                        items[row.item()]
-                            .weight()
-                            .saturating_mul(u64::from(row.quantity(&inventory)))
-                    )
-                )
+                let weight_hg = items[row.item()].stack_weight_hg(row.quantity(&inventory));
+                format!("{} kg", format_weight_kg(weight_hg))
             }
             PanelText::Slot(slot) => slot_label(&items, slot, &equipment),
             PanelText::SlotAction(slot) => {
@@ -1133,7 +1126,11 @@ fn refresh_labels(
             }
             PanelText::Defense => format!("Defense {}", equipment.total_defense(&items, false)),
             PanelText::Load => {
-                format!("Load {}/{capacity} kg{load_status}", display_weight(weight))
+                format!(
+                    "Load {}/{} kg{load_status}",
+                    format_weight_kg(weight_hg),
+                    format_weight_kg(limits.capacity_hg)
+                )
             }
             PanelText::Detail => ui
                 .selected_item()
@@ -1167,16 +1164,8 @@ fn refresh_labels(
     }
 }
 
-fn display_weight(half_kg: u64) -> String {
-    if half_kg.is_multiple_of(2) {
-        (half_kg / 2).to_string()
-    } else {
-        format!("{}.5", half_kg / 2)
-    }
-}
-
 fn item_detail(items: &Items, item: ItemKind) -> String {
-    let weight = display_weight(items[item].weight());
+    let weight = format_weight_kg(items[item].weight_hg());
     let description = items[item].description();
     if items[item].taught_power().is_some() {
         return format!("{weight} kg each / Double-click to read / {description}");
@@ -1247,6 +1236,49 @@ fn slot_label(items: &Items, slot: EquipmentSlot, equipment: &Equipment) -> Stri
 mod tests {
     use super::*;
     use crate::content::test_items;
+
+    #[test]
+    fn inventory_labels_show_exact_kilograms_for_fractional_gear() {
+        let item = ItemKind::parse("relay_pike").expect("fixture item ID");
+        let row = InventoryRow::BagGear(item, 0);
+        let mut bag = Inventory::default();
+        assert!(bag.add(item, 2));
+
+        let mut app = App::new();
+        app.insert_resource(crate::content::tests::variant_items())
+            .insert_resource(InventoryUiState {
+                selected: Some(row),
+                ..default()
+            })
+            .init_resource::<InventoryNotice>()
+            .init_resource::<Keybinds>()
+            .init_resource::<PlayerMenu>()
+            .add_systems(Update, refresh_labels);
+        let world = app.world_mut();
+        world.spawn((Player::default(), bag));
+        let weight = world
+            .spawn((PanelText::ItemWeight(row), Text::default()))
+            .id();
+        let detail = world.spawn((PanelText::Detail, Text::default())).id();
+        let load = world.spawn((PanelText::Load, Text::default())).id();
+        app.update();
+
+        let world = app.world();
+        assert_eq!(world.get::<Text>(weight).expect("weight label").0, "5.1 kg");
+        assert!(
+            world
+                .get::<Text>(detail)
+                .expect("detail label")
+                .0
+                .starts_with("5.1 kg each /")
+        );
+        let capacity_hg = CarryLimits::default().capacity_hg;
+        let capacity_kg = capacity_hg / crate::inventory::HECTOGRAMS_PER_KILOGRAM;
+        assert_eq!(
+            world.get::<Text>(load).expect("load label").0,
+            format!("Load 10.2/{capacity_kg} kg")
+        );
+    }
 
     #[test]
     fn double_click_reads_a_manual_from_inventory() {
@@ -1451,7 +1483,7 @@ mod tests {
         id: "hunter_musket",
         name: "Hunter musket",
         description: "A veteran's musket with a stiffer trigger.",
-        weight_kg: 4,
+        weight_hg: 40,
         pickup_model: "models/methane_musket.glb",
         pickup_size_m: (0.22, 0.38, 1.46),
         kind: Weapon(profile: Musket, worn_model: "models/methane_musket_worn.glb",

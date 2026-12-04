@@ -179,9 +179,7 @@ pub struct ItemDefinition {
     id: ItemKind,
     name: String,
     description: String,
-    weight_kg: u32,
-    #[serde(default)]
-    weight_half_kg: u32,
+    weight_hg: u64,
     pub(crate) pickup_model: String,
     pickup_size_m: [f32; 3],
     #[serde(default)]
@@ -269,9 +267,12 @@ impl ItemDefinition {
     pub(crate) fn description(&self) -> &str {
         &self.description
     }
-    /// Item weight in half-kilogram units.
-    pub(crate) fn weight(&self) -> u64 {
-        u64::from(self.weight_kg) * 2 + u64::from(self.weight_half_kg)
+    pub(crate) fn weight_hg(&self) -> u64 {
+        self.weight_hg
+    }
+
+    pub(crate) fn stack_weight_hg(&self, quantity: u32) -> u64 {
+        self.weight_hg.saturating_mul(u64::from(quantity))
     }
     /// Base scrip value for tradable items, or `None` when not tradable.
     pub(crate) fn base_value(&self) -> Option<u32> {
@@ -389,9 +390,6 @@ impl ItemDefinition {
     fn validate(&self) -> Result<(), &'static str> {
         if self.name.trim().is_empty() || self.description.trim().is_empty() {
             return Err("Name and description are required");
-        }
-        if self.weight_half_kg > 1 {
-            return Err("Fractional weight must be zero or one half kilogram");
         }
         if !is_model_path(&self.pickup_model)
             || self.worn_model().is_some_and(|path| !is_model_path(path))

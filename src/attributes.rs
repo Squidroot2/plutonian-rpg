@@ -3,8 +3,12 @@ use crate::{
     GameState,
     combat::{CombatSystems, Dead, Defense, Health, HealthRecovery, Uumma},
     experience::{Experience, ExperienceUpdates},
+    inventory::HECTOGRAMS_PER_KILOGRAM,
     player::{CharacterProgress, Player, Stamina},
-    ui::menu_ui::{MenuTab, PlayerMenu},
+    ui::{
+        format_weight_kg,
+        menu_ui::{MenuTab, PlayerMenu},
+    },
 };
 use az::CheckedAs;
 use bevy::prelude::*;
@@ -176,8 +180,8 @@ impl MovementCosts {
 
 #[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct CarryLimits {
-    pub(crate) capacity_kg: u64,
-    pub(crate) movement_limit_kg: u64,
+    pub(crate) capacity_hg: u64,
+    movement_limit_hg: u64,
 }
 
 impl Default for CarryLimits {
@@ -186,13 +190,21 @@ impl Default for CarryLimits {
     }
 }
 
-const BASE_CARRY_CAPACITY_KG: u64 = 50;
+const BASE_CARRY_CAPACITY_HG: u64 = 500;
 
 impl CarryLimits {
-    pub(crate) fn ground_speed(self, weight_half_kg: u64, desired: f32) -> f32 {
-        if weight_half_kg > self.movement_limit_kg * 2 {
+    pub(crate) fn within_capacity(self, weight_hg: u64) -> bool {
+        weight_hg <= self.capacity_hg
+    }
+
+    pub(crate) fn allows_movement(self, weight_hg: u64) -> bool {
+        weight_hg <= self.movement_limit_hg
+    }
+
+    pub(crate) fn ground_speed(self, weight_hg: u64, desired: f32) -> f32 {
+        if !self.allows_movement(weight_hg) {
             0.0
-        } else if weight_half_kg > self.capacity_kg * 2 {
+        } else if !self.within_capacity(weight_hg) {
             desired.min(crate::player::Pace::Walk.speed())
         } else {
             desired
@@ -200,10 +212,12 @@ impl CarryLimits {
     }
 
     fn for_rank(rank: u8) -> Self {
-        let capacity_kg = BASE_CARRY_CAPACITY_KG + u64::from(rank);
+        let capacity_hg = BASE_CARRY_CAPACITY_HG + u64::from(rank) * HECTOGRAMS_PER_KILOGRAM;
+        let movement_limit_hg = capacity_hg * 6 / 5;
         Self {
-            capacity_kg,
-            movement_limit_kg: capacity_kg * 6 / 5,
+            capacity_hg,
+            // The walk-only limit rounds down to a whole kilogram.
+            movement_limit_hg: movement_limit_hg - movement_limit_hg % HECTOGRAMS_PER_KILOGRAM,
         }
     }
 }
@@ -401,7 +415,9 @@ impl AttributeEffects {
             }
             AttributeId::Endurance => format!(
                 "{:.0} stamina, {:.0} stamina/s, {} kg capacity",
-                self.stamina, self.stamina_per_second, self.carry.capacity_kg
+                self.stamina,
+                self.stamina_per_second,
+                format_weight_kg(self.carry.capacity_hg)
             ),
             AttributeId::Agility => format!(
                 "{:.2} jump, {:.2} dodge stamina, {:.0}% weapon speed",
@@ -966,8 +982,8 @@ mod tests {
         assert_eq!((baseline.uumma, baseline.uumma_per_second), (100.0, 5.0));
         assert_eq!((baseline.costs.jump, baseline.costs.dodge), (20.0, 25.0));
         assert_eq!(
-            (baseline.carry.capacity_kg, baseline.carry.movement_limit_kg),
-            (60, 72)
+            (baseline.carry.capacity_hg, baseline.carry.movement_limit_hg),
+            (600, 720)
         );
         assert_eq!(baseline.melee.scale(7), 7);
         assert!((baseline.weapon_speed - 1.0).abs() < f32::EPSILON);
@@ -975,8 +991,8 @@ mod tests {
         let minimum = AttributeRanks([1; AttributeId::VARIANTS.len()]).effects();
         assert_eq!((minimum.health, minimum.stamina), (64.0, 64.0));
         assert_eq!(
-            (minimum.carry.capacity_kg, minimum.carry.movement_limit_kg),
-            (51, 61)
+            (minimum.carry.capacity_hg, minimum.carry.movement_limit_hg),
+            (510, 610)
         );
         assert_eq!(format!("{:.2}", minimum.costs.jump), "29.42");
         assert_eq!(format!("{:.2}", minimum.costs.dodge), "36.77");
@@ -988,8 +1004,8 @@ mod tests {
             (460.0, 115.0)
         );
         assert_eq!(
-            (maximum.carry.capacity_kg, maximum.carry.movement_limit_kg),
-            (150, 180)
+            (maximum.carry.capacity_hg, maximum.carry.movement_limit_hg),
+            (1500, 1800)
         );
         assert_eq!((maximum.melee.scale(10), maximum.melee.scale(7)), (19, 13));
         assert!((maximum.weapon_speed - 1.9).abs() < 1e-6);
@@ -1000,6 +1016,31 @@ mod tests {
             assert!(current.jump > next.jump && current.dodge > next.dodge);
         }
         assert_eq!((maximum.costs.jump, maximum.costs.dodge), (0.0, 0.0));
+    }
+
+    #[test]
+    fn carry_limits_include_their_boundaries_to_the_last_hectogram() {
+        use crate::player::Pace;
+
+        let limits = CarryLimits::for_rank(1);
+        let sprint = Pace::Sprint.speed();
+        let walk = Pace::Walk.speed();
+        assert!(limits.within_capacity(limits.capacity_hg));
+        assert_eq!(limits.ground_speed(limits.capacity_hg, sprint), sprint);
+
+        let above_capacity_hg = limits.capacity_hg + 1;
+        assert!(!limits.within_capacity(above_capacity_hg));
+        assert_eq!(limits.ground_speed(above_capacity_hg, sprint), walk);
+        assert_eq!(
+            limits.ground_speed(above_capacity_hg, walk / 2.0),
+            walk / 2.0
+        );
+
+        assert!(limits.allows_movement(limits.movement_limit_hg));
+        assert_eq!(limits.ground_speed(limits.movement_limit_hg, sprint), walk);
+        let above_movement_limit_hg = limits.movement_limit_hg + 1;
+        assert!(!limits.allows_movement(above_movement_limit_hg));
+        assert_eq!(limits.ground_speed(above_movement_limit_hg, sprint), 0.0);
     }
 
     #[test]

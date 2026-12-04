@@ -19,6 +19,8 @@ use crate::{
 
 pub use crate::content::ItemKind;
 
+pub(crate) const HECTOGRAMS_PER_KILOGRAM: u64 = 10;
+
 #[derive(
     Component,
     Clone,
@@ -53,11 +55,11 @@ impl Inventory {
                 .all(|(&item, &loaded)| loaded > 0 && loaded <= self.count(item))
     }
 
-    pub(crate) fn carried_weight(&self, equipment: &Equipment, items: &Items) -> u64 {
+    pub(crate) fn carried_weight_hg(&self, equipment: &Equipment, items: &Items) -> u64 {
         self.stacks
             .iter()
-            .map(|(&item, &quantity)| items[item].weight().saturating_mul(u64::from(quantity)))
-            .fold(equipment.weight(items), u64::saturating_add)
+            .map(|(&item, &quantity)| items[item].stack_weight_hg(quantity))
+            .fold(equipment.weight_hg(items), u64::saturating_add)
     }
 
     pub fn count(&self, item: ItemKind) -> u32 {
@@ -557,16 +559,15 @@ mod tests {
     }
 
     #[test]
-    fn fractional_manual_weights_accumulate_before_encumbrance() {
+    fn fractional_manual_weights_accumulate_across_stacks() {
         let items = test_items();
         let mut bag = Inventory::default();
         let equipment = Equipment::default();
-        let limits = crate::attributes::CarryLimits::default();
-        assert!(bag.add(ItemKind::HealManual, 1));
-        let one = bag.carried_weight(&equipment, items);
-        assert!(bag.add(ItemKind::HealManual, 1));
-        assert_eq!(bag.carried_weight(&equipment, items), one * 2);
-        assert_eq!(limits.ground_speed(one, 1.0), 1.0);
+        assert!(bag.add(ItemKind::HealManual, 2));
+        assert!(bag.add(ItemKind::CrystalBoltManual, 1));
+        let expected_hg = items[ItemKind::HealManual].weight_hg() * 2
+            + items[ItemKind::CrystalBoltManual].weight_hg();
+        assert_eq!(bag.carried_weight_hg(&equipment, items), expected_hg);
     }
 
     #[test]

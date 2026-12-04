@@ -5,7 +5,7 @@ const RELAY_PIKE: &str = r#"
         id: "relay_pike",
         name: "Relay pike",
         description: "A long pike of relay alloy.",
-        weight_kg: 5,
+        weight_hg: 51,
         pickup_model: "models/trident.glb",
         pickup_size_m: (0.58, 0.23, 2.3),
         kind: Weapon(profile: Spear, worn_model: "models/trident_worn.glb",
@@ -117,6 +117,47 @@ fn malformed_catalogs_identify_the_invalid_entry_or_reference() {
         .validate(&items, &enemies)
         .expect_err("missing items are invalid");
     assert!(error.contains(Placements::PATH) && error.contains("missing_pike"));
+}
+
+#[test]
+fn catalog_weights_require_whole_non_negative_hectograms() {
+    for field in ["weight_hg: -1,", "weight_hg: 0.1,", ""] {
+        let entry = RELAY_PIKE.replace("weight_hg: 51,", field);
+        assert!(ron::from_str::<Items>(&format!("[{entry}]")).is_err());
+    }
+}
+
+#[test]
+fn carried_weight_saturates_for_large_authored_weights() {
+    use crate::{attributes::MAX_RANK, equipment::Equipment, inventory::Inventory};
+
+    let pike_hg = u64::MAX / 2 + 1;
+    let entry = RELAY_PIKE
+        .replace("weight_hg: 51", &format!("weight_hg: {pike_hg}"))
+        .replace("profile: Spear", "profile: Shortsword");
+    let file = append_entry(include_str!("../../data/items/catalog.item.ron"), &entry);
+    let items: Items = ron::from_str(&file).expect("large item weights parse");
+    items.validate().expect("large item weights validate");
+    let pike = ItemKind::parse("relay_pike").expect("fixture item ID");
+    let mut bag = Inventory::default();
+    let mut equipment = Equipment::default();
+
+    assert!(bag.add(pike, 2));
+    assert_eq!(bag.carried_weight_hg(&equipment, &items), u64::MAX);
+    assert_eq!(
+        equipment.equip(&mut bag, pike, MAX_RANK, MAX_RANK, &items),
+        Ok(true)
+    );
+    assert_eq!(equipment.weight_hg(&items), pike_hg);
+    assert_eq!(bag.carried_weight_hg(&equipment, &items), u64::MAX);
+    assert!(!crate::attributes::CarryLimits::default().allows_movement(u64::MAX));
+
+    assert_eq!(
+        equipment.equip(&mut bag, pike, MAX_RANK, MAX_RANK, &items),
+        Ok(true)
+    );
+    assert_eq!(bag.count(pike), 0);
+    assert_eq!(equipment.weight_hg(&items), u64::MAX);
 }
 
 #[test]

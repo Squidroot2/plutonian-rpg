@@ -77,10 +77,9 @@ continuously while it lasts.
 weight includes equipped gear.
   The player can run, sprint, jump, and dodge at
 or below carrying capacity.
-  Above capacity, the player can only walk, up
-through a second, higher threshold defined with the carry limits.
-  Exceeding that second threshold prevents
-movement.
+  Above capacity, the player can only walk up to a second, higher threshold.
+  That threshold is rounded down to a whole kilogram.
+  Exceeding it prevents movement.
   Movement, attack input, and the inventory display use the same
 derived limits.
 

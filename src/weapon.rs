@@ -293,7 +293,7 @@ fn attack(
         && !dodge.active()
         && !blocking
         && !casting
-        && !(inventory.carried_weight(&equipment, &items) <= limits.capacity_kg * 2
+        && !(limits.within_capacity(inventory.carried_weight_hg(&equipment, &items))
             && movement.dodge_pending(controller.grounded, dodge, stamina, costs.dodge));
 
     for &hand in Hand::VARIANTS {

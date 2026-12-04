@@ -1003,23 +1003,23 @@ fn check_carrying_limits(
                 keys.press(DODGE_KEY);
             }
             if fixed.elapsed() - started >= fixed.timestep() * 10 {
-                let weight = inventory.carried_weight(&equipment, &items);
+                let weight_hg = inventory.carried_weight_hg(&equipment, &items);
                 let travel = transform.translation - position;
                 match count {
                     2 => {
                         assert!(
-                            weight > limits.movement_limit_kg * 2 && travel.length() < 0.02,
-                            "the severe load must prevent movement, load {weight}, travel {travel:?}"
+                            !limits.allows_movement(weight_hg) && travel.length() < 0.02,
+                            "the severe load must prevent movement, load {weight_hg} hg, travel {travel:?}"
                         );
                         keys.press(KeyCode::KeyI);
                         *step = ArenaStep::DropBoulder(1);
                     }
                     1 => {
                         assert!(
-                            (limits.capacity_kg * 2 + 1..=limits.movement_limit_kg * 2)
-                                .contains(&weight)
+                            !limits.within_capacity(weight_hg)
+                                && limits.allows_movement(weight_hg)
                                 && travel.z < -0.2,
-                            "the moderate load must allow walking, load {weight}, travel {travel:?}"
+                            "the moderate load must allow walking, load {weight_hg} hg, travel {travel:?}"
                         );
                         assert!(
                             controller.pace == Pace::Walk && controller.grounded && !dodge.active(),
