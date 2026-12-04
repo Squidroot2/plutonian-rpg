@@ -237,6 +237,12 @@ pub(crate) fn menu_direction(bindings: &Keybinds, keys: &ButtonInput<KeyCode>) -
     }
 }
 
+pub(crate) fn binding_label(bindings: &Keybinds, control: Control) -> String {
+    bindings
+        .get(control)
+        .map_or_else(|| "None".into(), |binding| binding.label())
+}
+
 /// A centered modal that follows the lifetime of an interaction state.
 pub(crate) fn interaction_modal(state: GameState) -> impl Bundle {
     (DespawnOnExit(state), modal_overlay())

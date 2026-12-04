@@ -65,6 +65,13 @@ impl Inventory {
     pub fn count(&self, item: ItemKind) -> u32 {
         self.stacks.get(&item).copied().unwrap_or(0)
     }
+    pub(crate) fn stack_limit(item: ItemKind) -> u32 {
+        if item == ItemKind::BeaconCore {
+            1
+        } else {
+            u32::MAX
+        }
+    }
     /// Loaded ranged weapons in this stack, always below the stack count.
     pub fn loaded_count(&self, item: ItemKind) -> u32 {
         self.loaded.get(&item).copied().unwrap_or(0)
@@ -83,7 +90,7 @@ impl Inventory {
         let Some(loaded_total) = self.loaded_count(item).checked_add(loaded) else {
             return false;
         };
-        if quantity == 0 || (item == ItemKind::BeaconCore && total > 1) {
+        if quantity == 0 || total > Self::stack_limit(item) {
             return false;
         }
         self.stacks.insert(item, total);

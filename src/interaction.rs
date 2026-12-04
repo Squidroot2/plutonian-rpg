@@ -4,8 +4,9 @@ use crate::{
     GameState,
     attributes::{AttributeId, AttributeRanks},
     combat::Dead,
-    content::{CollectedPickups, PlacedPickup},
+    content::{CollectedPickups, PlacedPickup, RecipeStation},
     controls::{Control, Keybinds},
+    crafting::ActiveCraftingStation,
     dialogue::{
         self, Dialogue, DialogueCatalog, DialogueClick, DialogueContextRef, DialogueRegistry,
         NoticeId, Speaker,
@@ -45,6 +46,7 @@ pub enum InteractionTarget {
     Corpse,
     Chest(ChestId),
     WeaponRack,
+    Craft(RecipeStation),
     Bed,
 }
 #[derive(Component)]
@@ -149,6 +151,7 @@ impl Plugin for InteractionPlugin {
             .init_resource::<ActiveChest>()
             .init_resource::<ActiveRack>()
             .init_resource::<ActiveMerchant>()
+            .init_resource::<ActiveCraftingStation>()
             .init_resource::<ShopUnlocks>()
             .add_systems(
                 Update,
@@ -174,6 +177,7 @@ struct Candidate {
     speaker: Option<&'static Speaker>,
     chest: Option<&'static ChestId>,
     rack: Has<WeaponRack>,
+    station: Option<&'static RecipeStation>,
     bed: Has<Bed>,
 }
 
@@ -229,6 +233,8 @@ impl CandidateItem<'_, '_> {
             (InteractionTarget::Chest(chest), 0.0)
         } else if self.rack && area == Area::Surface {
             (InteractionTarget::WeaponRack, 0.0)
+        } else if let Some(&station) = self.station.filter(|_| area == Area::Surface) {
+            (InteractionTarget::Craft(station), 0.0)
         } else if self.bed && area == Area::Surface {
             (InteractionTarget::Bed, 0.0)
         } else {
@@ -250,6 +256,7 @@ fn find_target(
             With<CorpseLoot>,
             With<ChestId>,
             With<WeaponRack>,
+            With<RecipeStation>,
             With<Bed>,
         )>,
     >,
@@ -327,9 +334,12 @@ fn interact(
         Res<DialogueRegistry>,
         Res<ShopUnlocks>,
     ),
-    mut loot: ResMut<LootTarget>,
-    mut chest: ResMut<ActiveChest>,
-    mut rack: ResMut<ActiveRack>,
+    (mut loot, mut chest, mut rack, mut station): (
+        ResMut<LootTarget>,
+        ResMut<ActiveChest>,
+        ResMut<ActiveRack>,
+        ResMut<ActiveCraftingStation>,
+    ),
     mut next: ResMut<NextState<GameState>>,
     log: Option<Res<PlayerMenu>>,
 ) {
@@ -412,6 +422,12 @@ fn interact(
             {
                 rack.0 = Some(entity);
                 next.set(GameState::Storage);
+            }
+            InteractionTarget::Craft(_)
+                if interact_pressed && matches!(*next, NextState::Unchanged) =>
+            {
+                station.0 = Some(entity);
+                next.set(GameState::Crafting);
             }
             InteractionTarget::Bed if interact_pressed && matches!(*next, NextState::Unchanged) => {
                 next.set(GameState::SleepMenu);

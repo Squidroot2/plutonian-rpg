@@ -86,6 +86,17 @@ Use the quantity buttons to adjust stacked amounts before buying or selling,
 and check the status line when an action is unavailable because of low scrip, stock, or merchant purse.
 Stock and purse refresh together after six days of sleep at the tent bed.
 
+## Crafting and cooking
+
+The starting tent and Tovan's workshop each have a crafting station and a cooking pot.
+Press E near the crafting station to make items such as methane pouches,
+or near the cooking pot to make food.
+Each only lists recipes you have learned for that station.
+Ingredient counts show how many you carry and how many one batch needs.
+Choose **Craft one** for a single batch or **Craft as many** to make all the whole batches your ingredients allow.
+Use Menu Up / Menu Down and Enter to choose either action with the keyboard,
+or Escape to return to the world.
+
 ## Character and experience
 
 The Character tab shows your name, profession, Vitality, Endurance, Agility, Strength,

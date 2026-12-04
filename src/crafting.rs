@@ -1,11 +1,18 @@
 //! Learned recipes and the atomic crafting operation.
 
+pub(crate) mod stations;
+
 use std::collections::BTreeSet;
 
-use bevy::prelude::*;
+use avian3d::prelude::SpatialQuery;
+use bevy::{ecs::system::SystemParam, prelude::*};
 
 use crate::{
-    content::{ContentId, ItemKind, Recipes},
+    GameState,
+    combat::Dead,
+    content::{ContentId, ItemKind, Recipe, RecipeStation, Recipes},
+    dungeon::Area,
+    interaction::{INTERACT_HEIGHT, INTERACT_RANGE, unobstructed},
     inventory::Inventory,
     player::Player,
 };
@@ -23,8 +30,46 @@ impl KnownRecipes {
     }
 }
 
+#[derive(Resource, Default)]
+pub(crate) struct ActiveCraftingStation(pub(crate) Option<Entity>);
+
+#[derive(SystemParam)]
+pub(crate) struct StationAccess<'w, 's> {
+    active: Res<'w, ActiveCraftingStation>,
+    stations: Query<'w, 's, (&'static RecipeStation, &'static Transform)>,
+    spatial: SpatialQuery<'w, 's>,
+}
+
+impl StationAccess<'_, '_> {
+    pub(crate) fn reachable(
+        &self,
+        player: Entity,
+        area: Area,
+        position: Vec3,
+    ) -> Option<RecipeStation> {
+        let station = self.active.0?;
+        let (&kind, transform) = self.stations.get(station).ok()?;
+        let origin = position + Vec3::Y * INTERACT_HEIGHT;
+        let delta = transform.translation - origin;
+        let distance = delta.length();
+        (area == Area::Surface
+            && distance < INTERACT_RANGE
+            && unobstructed(&self.spatial, origin, delta, distance, player, station))
+        .then_some(kind)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CraftAmount {
+    One,
+    All,
+}
+
 #[derive(Event)]
-pub(crate) struct CraftRequest(pub(crate) ContentId);
+pub(crate) struct CraftRequest {
+    pub(crate) recipe: ContentId,
+    pub(crate) amount: CraftAmount,
+}
 
 /// Emitted only for successful crafting, never for purchases or other item gains.
 #[derive(Event)]
@@ -35,61 +80,128 @@ pub(crate) struct Crafted {
 
 fn craft(
     request: On<CraftRequest>,
+    state: Res<State<GameState>>,
+    next: Res<NextState<GameState>>,
+    station: StationAccess,
     recipes: Res<Recipes>,
-    mut players: Query<(&KnownRecipes, &mut Inventory), With<Player>>,
+    mut players: Query<(Entity, &Player, &Transform, &KnownRecipes, &mut Inventory), Without<Dead>>,
     mut commands: Commands,
 ) {
-    let Ok((known, mut inventory)) = players.single_mut() else {
+    if *state.get() != GameState::Crafting || !matches!(*next, NextState::Unchanged) {
+        return;
+    }
+    let Ok((entity, player, transform, known, mut inventory)) = players.single_mut() else {
         return;
     };
-    let Some(recipe) = recipes.get(request.0).filter(|_| known.knows(request.0)) else {
+    let Some(recipe) = recipes.get(request.recipe).filter(|recipe| {
+        known.knows(recipe.id)
+            && station.reachable(entity, player.area, transform.translation) == Some(recipe.station)
+    }) else {
         return;
     };
+    if let Some(crafted) = craft_recipe(recipe, request.amount, &mut inventory) {
+        commands.trigger(crafted);
+    }
+}
+
+/// Whole recipe runs supported by the current bag, including room for the result.
+/// The catalog validates that ingredient quantities are positive and items are distinct.
+pub(crate) fn craftable_count(recipe: &Recipe, inventory: &Inventory) -> u32 {
+    let by_ingredients = recipe
+        .ingredients
+        .iter()
+        .map(|ingredient| inventory.count(ingredient.item) / ingredient.quantity)
+        .min()
+        .unwrap_or(0);
+    let output = recipe.output;
+    let spent_output = recipe
+        .ingredients
+        .iter()
+        .find(|ingredient| ingredient.item == output.item)
+        .map_or(0, |ingredient| ingredient.quantity);
+    let room = Inventory::stack_limit(output.item).saturating_sub(inventory.count(output.item));
+    let by_capacity = room
+        .checked_div(output.quantity.saturating_sub(spent_output))
+        .unwrap_or(u32::MAX);
+    by_ingredients
+        .min(by_capacity)
+        .min(u32::MAX / output.quantity)
+}
+
+fn craft_recipe(
+    recipe: &Recipe,
+    amount: CraftAmount,
+    inventory: &mut Inventory,
+) -> Option<Crafted> {
+    let available = craftable_count(recipe, inventory);
+    let runs = match amount {
+        CraftAmount::One => available.min(1),
+        CraftAmount::All => available,
+    };
+    if runs == 0 {
+        return None;
+    }
     let mut result = inventory.clone();
     for ingredient in &recipe.ingredients {
-        if !result.remove(ingredient.item, ingredient.quantity) {
-            return;
+        if !result.remove(ingredient.item, ingredient.quantity * runs) {
+            return None;
         }
     }
-    if !result.add(recipe.output.item, recipe.output.quantity) {
-        return;
+    let quantity = recipe.output.quantity * runs;
+    if !result.add(recipe.output.item, quantity) {
+        return None;
     }
     *inventory = result;
-    commands.trigger(Crafted {
+    Some(Crafted {
         item: recipe.output.item,
-        quantity: recipe.output.quantity,
-    });
+        quantity,
+    })
 }
 
 pub(crate) struct CraftingPlugin;
 
 impl Plugin for CraftingPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(craft);
+        app.add_observer(craft).add_systems(
+            OnExit(GameState::Crafting),
+            |mut active: ResMut<ActiveCraftingStation>| active.0 = None,
+        );
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{
+        content::test_recipes,
+        player::PlayerWorldExt as _,
+        test_app::{base_app, finish_app, spawn_player},
+    };
+    use std::time::Duration;
 
     #[derive(Resource, Default)]
     struct Crafts(Vec<(ItemKind, u32)>);
 
     #[test]
     fn only_successful_crafts_consume_and_emit() {
-        let recipes: Recipes =
-            ron::from_str(include_str!("../data/recipes/catalog.recipe.ron")).expect("recipe data");
+        let recipes = test_recipes();
         let id = ContentId::new("methane_pouch");
-        let recipe = recipes.get(id).expect("methane pouch recipe").clone();
-        let mut app = App::new();
-        app.insert_resource(recipes)
+        let recipe = recipes.get(id).expect("methane pouch recipe");
+        let mut app = base_app(Duration::from_millis(20));
+        app.insert_resource(recipes.clone())
+            .init_resource::<ActiveCraftingStation>()
             .init_resource::<Crafts>()
             .add_plugins(CraftingPlugin)
             .add_observer(|event: On<Crafted>, mut crafts: ResMut<Crafts>| {
                 crafts.0.push((event.item, event.quantity));
             });
-        let player = app.world_mut().spawn(Player::default()).id();
+        let player = spawn_player(&mut app);
+        let station = app
+            .world_mut()
+            .spawn((recipe.station, Transform::from_xyz(0.0, 0.75, -2.0)))
+            .id();
+        app.world_mut().resource_mut::<ActiveCraftingStation>().0 = Some(station);
+        finish_app(&mut app, 2);
         for ingredient in &recipe.ingredients {
             assert!(
                 app.world_mut()
@@ -104,18 +216,36 @@ mod tests {
             .expect("inventory")
             .stacks
             .clone();
-        app.world_mut().trigger(CraftRequest(id));
-        assert_eq!(
-            app.world()
-                .get::<Inventory>(player)
-                .expect("inventory")
-                .stacks,
-            before
-        );
+        let craft_one = |app: &mut App| {
+            app.world_mut().trigger(CraftRequest {
+                recipe: id,
+                amount: CraftAmount::One,
+            });
+            app.world_mut().flush();
+        };
+        app.world_mut().actor_data_mut::<KnownRecipes>().learn(id);
+        craft_one(&mut app);
+        assert_eq!(app.world().actor_data::<Inventory>().stacks, before);
+        app.world_mut().actor_data_mut::<KnownRecipes>().0.clear();
         app.world_mut()
-            .get_mut::<KnownRecipes>(player)
-            .expect("known recipes")
-            .learn(id);
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Crafting);
+        app.update();
+        craft_one(&mut app);
+        assert_eq!(app.world().actor_data::<Inventory>().stacks, before);
+        app.world_mut().actor_data_mut::<KnownRecipes>().learn(id);
+        app.world_mut()
+            .entity_mut(station)
+            .insert(Transform::from_xyz(0.0, 0.75, -4.0));
+        craft_one(&mut app);
+        assert_eq!(app.world().actor_data::<Inventory>().stacks, before);
+        app.world_mut().entity_mut(station).insert((
+            RecipeStation::CookingPot,
+            Transform::from_xyz(0.0, 0.75, -2.0),
+        ));
+        craft_one(&mut app);
+        assert_eq!(app.world().actor_data::<Inventory>().stacks, before);
+        app.world_mut().entity_mut(station).insert(recipe.station);
         for short in &recipe.ingredients {
             let before = {
                 let mut bag = app
@@ -125,7 +255,7 @@ mod tests {
                 assert!(bag.remove(short.item, short.quantity));
                 bag.stacks.clone()
             };
-            app.world_mut().trigger(CraftRequest(id));
+            craft_one(&mut app);
             let mut bag = app
                 .world_mut()
                 .get_mut::<Inventory>(player)
@@ -134,8 +264,7 @@ mod tests {
             assert!(bag.add(short.item, short.quantity));
         }
         assert!(app.world().resource::<Crafts>().0.is_empty());
-        app.world_mut().trigger(CraftRequest(id));
-        app.world_mut().flush();
+        craft_one(&mut app);
         let bag = app.world().get::<Inventory>(player).expect("inventory");
         for ingredient in &recipe.ingredients {
             assert_eq!(bag.count(ingredient.item), 0);
@@ -145,7 +274,7 @@ mod tests {
             app.world().resource::<Crafts>().0,
             vec![(recipe.output.item, recipe.output.quantity)]
         );
-        app.world_mut().trigger(CraftRequest(id));
+        craft_one(&mut app);
         assert_eq!(app.world().resource::<Crafts>().0.len(), 1);
         assert!(
             app.world_mut()
@@ -154,5 +283,30 @@ mod tests {
                 .add(recipe.output.item, 1)
         );
         assert_eq!(app.world().resource::<Crafts>().0.len(), 1);
+    }
+
+    #[test]
+    fn bulk_crafting_stops_at_the_limiting_ingredient_and_preserves_leftovers() {
+        let mut recipe = test_recipes()
+            .get(ContentId::new("methane_pouch"))
+            .expect("methane pouch recipe")
+            .clone();
+        recipe.ingredients[0].quantity = 2;
+        let mut bag = Inventory::default();
+        let limiting = recipe.ingredients[0];
+        for ingredient in &recipe.ingredients {
+            assert!(bag.add(ingredient.item, ingredient.quantity * 4));
+        }
+        assert!(bag.remove(limiting.item, limiting.quantity + 1));
+
+        let crafted =
+            craft_recipe(&recipe, CraftAmount::All, &mut bag).expect("ingredients for two batches");
+        assert_eq!(crafted.quantity, recipe.output.quantity * 2);
+        assert_eq!(bag.count(crafted.item), crafted.quantity);
+        for ingredient in &recipe.ingredients[1..] {
+            assert_eq!(bag.count(ingredient.item), ingredient.quantity * 2);
+        }
+        assert_eq!(bag.count(limiting.item), limiting.quantity - 1);
+        assert!(craft_recipe(&recipe, CraftAmount::All, &mut bag).is_none());
     }
 }

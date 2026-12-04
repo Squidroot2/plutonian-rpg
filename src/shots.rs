@@ -1,4 +1,5 @@
 mod cast;
+mod crafting;
 mod map;
 
 use crate::{
@@ -45,9 +46,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-const USAGE: &str = "Usage: plutonian-shots [--map | --cast] --out <dir>\n\
+const USAGE: &str = "Usage: plutonian-shots [--map | --cast | --crafting] --out <dir>\n\
     --map   Capture only the Map tab: map-fresh.png, map-partly-explored.png, map-relay-loaded.png.\n\
-    --cast  Capture Crystal Bolt: cast-before-release.png, cast-release.png, cast-in-flight.png.";
+    --cast  Capture Crystal Bolt: cast-before-release.png, cast-release.png, cast-in-flight.png.\n\
+    --crafting  Check and capture the crafting station and cooking pot menus.";
 const SHOT_WIDTH: u32 = 1280;
 const SHOT_HEIGHT: u32 = 800;
 const FRAME_STEP: Duration = Duration::from_millis(20);
@@ -72,6 +74,7 @@ enum ShotSuite {
     Documentation,
     Map,
     Cast,
+    Crafting,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -108,6 +111,7 @@ enum ShotStep {
     SettleMap(map::View, u8),
     WaitMapCapture(map::View, Entity),
     Cast(cast::Step),
+    Crafting(crafting::Step),
 }
 
 /// Capture scripted desktop screenshots for documentation and README assets.
@@ -158,6 +162,12 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
     if suite == ShotSuite::Cast {
         app.insert_resource(WinitSettings::continuous());
     }
+    if suite == ShotSuite::Crafting {
+        app.add_systems(
+            PreUpdate,
+            crafting::drive.after(InputSystems).before(crate::ui::pause),
+        );
+    }
     let _checkpoint = if suite == ShotSuite::Map {
         Some(map::stage_checkpoint(app.world().resource::<SaveSlot>())?)
     } else {
@@ -206,14 +216,14 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Option<ShotOpt
     while let Some(arg) = args.next() {
         if arg == "--help" || arg == "-h" {
             return Ok(None);
-        } else if arg == "--map" || arg == "--cast" {
-            let requested = if arg == "--map" {
-                ShotSuite::Map
-            } else {
-                ShotSuite::Cast
+        } else if arg == "--map" || arg == "--cast" || arg == "--crafting" {
+            let requested = match arg.to_str() {
+                Some("--map") => ShotSuite::Map,
+                Some("--cast") => ShotSuite::Cast,
+                _ => ShotSuite::Crafting,
             };
             if suite != ShotSuite::Documentation && suite != requested {
-                return Err(format!("--map and --cast are mutually exclusive\n{USAGE}"));
+                return Err(format!("Select one screenshot suite\n{USAGE}"));
             }
             suite = requested;
         } else if arg == "--out" {
@@ -294,7 +304,7 @@ fn drive_title(
                             let entity = capture_to(&mut commands, &out_dir.0, "title.png");
                             ShotStep::WaitTitleCapture(entity)
                         }
-                        ShotSuite::Map | ShotSuite::Cast => {
+                        ShotSuite::Map | ShotSuite::Cast | ShotSuite::Crafting => {
                             keys.press(KeyCode::Enter);
                             ShotStep::OpenNameEntry
                         }

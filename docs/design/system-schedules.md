@@ -72,6 +72,7 @@ the normal UI sends that request only from `Sleeping`.
 | `Looting` | Corpse interaction. `LootUiPlugin` opens the modal for the active `LootTarget` ([`src/interaction.rs`](../../src/interaction.rs), [`src/ui/loot_ui.rs`](../../src/ui/loot_ui.rs)). | Closing or finding an invalid target returns to `Playing`; the modal despawns and `LootTarget` is cleared. | Yes / No |
 | `Storage` | Chest or weapon-rack interaction. `StorageUiPlugin` opens, refreshes and scrolls the panel ([`src/interaction.rs`](../../src/interaction.rs), [`src/ui/storage_ui.rs`](../../src/ui/storage_ui.rs)). | Close or an invalid target returns to `Playing`; the modal despawns and `ActiveChest` and `ActiveRack` are cleared. | Yes / No |
 | `Trading` | Dialogue selects Trade for an available merchant. `TradeUiPlugin` resets, opens and updates the trade panel ([`src/dialogue.rs`](../../src/dialogue.rs), [`src/ui/trade_ui.rs`](../../src/ui/trade_ui.rs)). | Close or an invalid merchant returns to `Playing`; the modal despawns and `ActiveMerchant` is cleared. | Yes / No |
+| `Crafting` | Cooking-pot or crafting-station interaction. `CraftingUiPlugin` opens the station's known recipe list ([`src/interaction.rs`](../../src/interaction.rs), [`src/ui/crafting_ui.rs`](../../src/ui/crafting_ui.rs)). | Closing or losing reach returns to `Playing`; the modal despawns and `ActiveCraftingStation` is cleared. | Yes / No |
 | `SleepMenu` | Bed interaction. `SleepPlugin` resets selection, opens the modal and handles sleep choices ([`src/interaction.rs`](../../src/interaction.rs), [`src/ui/sleep.rs`](../../src/ui/sleep.rs)). | Cancel requests `Playing`; either sleep action requests `Sleeping`. The modal despawns on exit. | Yes / No |
 | `Sleeping` | Either sleep choice from `SleepMenu`. `SleepPlugin` starts the fade; the fade gates sleep effects and the optional checkpoint ([`src/ui/sleep.rs`](../../src/ui/sleep.rs), [`src/save.rs`](../../src/save.rs)). | Fade completion requests `Playing`; the fade overlay despawns. The `SleepMenu` → `Sleeping` transition resumes on exit from the former and freezes on entry to the latter. | Yes / Yes, for Sleep and Save |
 | `Failed` | Catalog or world-loading failure. `refresh_prompt` displays the error; normal gameplay stays gated out ([`src/content.rs`](../../src/content.rs), [`src/loading.rs`](../../src/loading.rs), [`src/ui/mod.rs`](../../src/ui/mod.rs)). | No in-game exit transition or exit hook; the prompt calls for a restart. | No / No |
@@ -301,6 +302,10 @@ and [Respawning](respawning.md) and [Shops](shops.md) for sleep's effects.
   `StorageUiPlugin` refreshes and scrolls in `Storage`;
   `StoragePlugin` also runs `sync_rack_display` in `Update` without a modal-state gate
   ([`src/ui/storage_ui.rs`](../../src/ui/storage_ui.rs), [`src/storage.rs`](../../src/storage.rs)).
+- `CraftingUiPlugin` processes keyboard actions before refreshing recipe counts and button styles.
+  Both keyboard and pointer actions send a `CraftRequest`;
+  the core observer rechecks station reach and recipe knowledge before updating the backpack
+  ([`src/ui/crafting_ui.rs`](../../src/ui/crafting_ui.rs), [`src/crafting.rs`](../../src/crafting.rs)).
 - Title button styling and name-prompt refresh run in `Title`.
   `ProfessionPlugin` chains `process` → `render` → `select_hovered` →
   `style_profession` → `refresh_profession` in `Title`,

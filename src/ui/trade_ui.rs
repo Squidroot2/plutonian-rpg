@@ -20,9 +20,9 @@ use crate::{
     },
     ui::{
         menu_ui::{
-            BUTTON, DISABLED, MENU_IDLE_BORDER, MENU_SELECTED_BORDER, SELECTED, button,
-            interaction_modal, menu_direction, scroll_hovered, scrollable_pane, set_display,
-            wide_panel,
+            BUTTON, DISABLED, MENU_IDLE_BORDER, MENU_SELECTED_BORDER, SELECTED, binding_label,
+            button, interaction_modal, menu_direction, scroll_hovered, scrollable_pane,
+            set_display, wide_panel,
         },
         text_style,
     },
@@ -414,12 +414,6 @@ fn spawn_trade_bar(panel: &mut ChildSpawnerCommands, bindings: &Keybinds) {
                 Pickable::IGNORE,
             ));
         });
-}
-
-fn binding_label(bindings: &Keybinds, control: Control) -> String {
-    bindings
-        .get(control)
-        .map_or_else(|| "None".into(), |binding| binding.label())
 }
 
 fn spawn_control_button(
