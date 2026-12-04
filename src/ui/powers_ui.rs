@@ -326,6 +326,16 @@ mod tests {
         width
     }
 
+    fn uumma_bar_visibility(app: &mut App) -> Visibility {
+        let world = app.world_mut();
+        let (_, visibility) = world
+            .query::<(&StatusBar, &Visibility)>()
+            .iter(world)
+            .find(|(bar, _)| matches!(bar.kind, StatusBarKind::Uumma))
+            .expect("HUD has an Uumma bar");
+        *visibility
+    }
+
     #[test]
     fn the_uumma_bar_tracks_a_selected_power_through_cast_completion_and_recovery() {
         let mut app = powers_menu_app();
@@ -333,7 +343,7 @@ mod tests {
         app.update();
         click_row(&mut app, HEAL);
         assert_eq!(hud_name(&mut app), "Heal");
-        assert_eq!(uumma_fill(&mut app), 100.0);
+        assert_eq!(uumma_bar_visibility(&mut app), Visibility::Hidden);
 
         app.world_mut()
             .resource_mut::<PlayerMenu>()
@@ -341,14 +351,14 @@ mod tests {
         app.update();
         press(&mut app, KeyCode::KeyQ);
         assert!(app.world().actor_data::<CastCycle>().is_casting());
-        assert_eq!(uumma_fill(&mut app), 100.0);
+        assert_eq!(uumma_bar_visibility(&mut app), Visibility::Hidden);
 
         for _ in 0..20 {
             app.update();
             if !app.world().actor_data::<CastCycle>().is_casting() {
                 break;
             }
-            assert_eq!(uumma_fill(&mut app), 100.0);
+            assert_eq!(uumma_bar_visibility(&mut app), Visibility::Hidden);
         }
         assert!(!app.world().actor_data::<CastCycle>().is_casting());
         let width_after_cast = uumma_fill(&mut app);

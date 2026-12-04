@@ -78,7 +78,7 @@ impl StatusBarKind {
         match self {
             Self::Health => Color::srgb(0.94, 0.32, 0.35),
             Self::Stamina => Color::srgb(0.36, 0.78, 0.43),
-            Self::Uumma => Color::srgb(0.43, 0.68, 1.0),
+            Self::Uumma => Color::srgb(1.0, 1.0, 1.0),
         }
     }
 }
@@ -446,14 +446,6 @@ fn spawn_status_bar(commands: &mut Commands, kind: StatusBarKind, bottom: f32) -
             Pickable::IGNORE,
         ))
         .id();
-    if matches!(kind, StatusBarKind::Uumma) {
-        commands.spawn((
-            ChildOf(bar),
-            Text::new("Uumma"),
-            TextLayout::justify(Justify::Right),
-            uumma_label(),
-        ));
-    }
     let track = commands
         .spawn((
             ChildOf(bar),
@@ -1010,7 +1002,7 @@ fn refresh_status_bars(
             visibility.set_if_neq(Visibility::Hidden);
             continue;
         };
-        if matches!(bar.kind, StatusBarKind::Uumma) || amount < 100.0 {
+        if amount < 100.0 {
             bar.opacity = 1.0;
         } else if *state.get() == GameState::Playing && bar.opacity > 0.0 {
             bar.opacity = (bar.opacity - time.delta_secs() / BAR_FADE_SECONDS).max(0.0);
