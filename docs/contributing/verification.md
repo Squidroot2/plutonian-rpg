@@ -152,6 +152,7 @@ Plain waits for elapsed time remain appropriate when no reaction deadline is ass
   when sprinting right or toward the camera with Shift held.
   After corpse looting, it checks that an ineligible equip shows a dismissible Strength warning and leaves the gear in the bag.
   The short beacon interaction verifies that the core is protected in the bag, consumed on turn-in, and lights the beacon.
+  With screenshots enabled, it captures the level-up banner and sparks after the beacon turn-in in `/tmp/plutonian-level-up.png`.
   The run prints `SMOKE PASS` and its duration, or reports the current phase if it reaches 60 virtual seconds.
 - `--smoke-world` loads the shipped outpost, checks transfers in all three tent chests, and walks out of and back into the tent to verify stored contents.
   It also checks the Barracks weapon rack: non-weapon and full-rack refusals, two displayed weapons, withdrawal removing the model, and bed-save restoration of the racked weapons.

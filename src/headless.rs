@@ -11,7 +11,7 @@ use crate::{
     content::{BackgroundId, Items, Powers, test_backgrounds},
     dungeon::{Area, DungeonProgress, DungeonTarget, UseDungeonTarget},
     equipment::Equipment,
-    experience::{Experience, ExperienceNotice},
+    experience::{Experience, ExperienceNotice, LevelGained},
     guard::{GuardPost, OutpostSecurity},
     interaction::CorpseLoot,
     inventory::{Inventory, ItemKind},
@@ -719,6 +719,12 @@ fn bed_save_death_and_reload_restore_the_world() {
     step_until(&mut app, 100, |world| {
         *world.resource::<State<GameState>>().get() == GameState::GameOver
     });
+    app.add_observer(|gain: On<LevelGained>| {
+        panic!(
+            "checkpoint reload replayed the celebration for level {}",
+            gain.level.get()
+        );
+    });
     app.world_mut()
         .resource_mut::<NextState<GameState>>()
         .set(GameState::Loading);
@@ -728,8 +734,17 @@ fn bed_save_death_and_reload_restore_the_world() {
     step_until(&mut app, 1_000, |world| {
         world.actor_data::<Player>().grounded
     });
-    assert_eq!(app.world().resource::<crate::save::RespawnClock>().day(), 1);
-    assert_restored_state(app.world_mut(), old_player);
+    let world = app.world_mut();
+    assert_eq!(world.resource::<crate::save::RespawnClock>().day(), 1);
+    assert_restored_state(world, old_player);
+    assert!(world.resource::<ExperienceNotice>().text.is_none());
+    assert!(
+        !world
+            .query::<&Name>()
+            .iter(world)
+            .any(|name| matches!(name.as_str(), "Level-up overlay" | "Level-up burst")),
+        "the restored player should have no level-up effects"
+    );
 }
 
 fn prepare_saved_state(app: &mut App) {
@@ -870,7 +885,6 @@ fn assert_restored_state(world: &mut World, old_player: Entity) {
         1
     );
     assert!(!world.resource::<OutpostSecurity>().hostile);
-    assert!(world.resource::<ExperienceNotice>().text.is_none());
     let quest = world.resource::<QuestJournal>();
     assert!(quest.is_complete(OLD_RELAY));
     assert_eq!(
