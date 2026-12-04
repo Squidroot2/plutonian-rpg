@@ -165,8 +165,9 @@ jobs:
 
           # Repository guidance, copied from the trusted master checkout.
           for doc in AGENTS.md .agents/skills/plutonian-review/SKILL.md \
-            docs/contributing/coding-standards.md docs/contributing/verification.md \
-            docs/contributing/save_version_bump.md docs/contributing/design_docs.md; do
+            docs/contributing/review_guidance.md docs/contributing/coding-standards.md \
+            docs/contributing/verification.md docs/contributing/save_version_bump.md \
+            docs/contributing/design_docs.md; do
             mkdir -p "$OUT/guidance/$(dirname "$doc")"
             cp "$doc" "$OUT/guidance/$doc"
           done

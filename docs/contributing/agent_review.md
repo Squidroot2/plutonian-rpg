@@ -3,6 +3,7 @@
 The `agent-review` workflow posts one advisory OpenCode review
 to an open PR's Conversation tab.
 The review never approves, requests changes, or gates merging.
+The reviewer follows the shared [review guidance](review_guidance.md).
 
 ## Prerequisites
 
