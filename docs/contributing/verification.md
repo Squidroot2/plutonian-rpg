@@ -8,7 +8,7 @@ cargo build --locked # builds the executable.
 cargo fmt --check # checks formatting. `cargo fmt` applies it.
 cargo check --locked # checks compilation without linking.
 cargo test --locked # runs Rust tests.
-cargo clippy --locked --all-targets # runs lint checks.
+cargo clippy --locked --workspace --all-targets --all-features # runs lint checks.
 cargo test --locked
 cargo run --locked --bin plutonian-sim > /tmp/plutonian-sim.md
 scripts/smoke.sh test

@@ -19,7 +19,7 @@ Install Git LFS (`git-lfs`) and run `git lfs install` before cloning so the chec
 - Agents run the smoke scenarios as `scripts/smoke.sh <scenario>`, unsandboxed: the agent sandbox hides the GPU devices, and a "could not detect a GPU" failure from inside it is an artifact, not a host property. See `docs/contributing/verification.md`.
 
 Run `cargo test --locked` after every change.
-  Before handing off Rust changes, run `cargo fmt --check` and `cargo clippy --locked --all-targets`.
+  Before handing off Rust changes, run `cargo fmt --check` and `cargo clippy --locked --workspace --all-targets --all-features`.
   Fix any failures and rerun the relevant checks.
   Coverage collection is optional;
   run it only when coverage statistics are requested.
