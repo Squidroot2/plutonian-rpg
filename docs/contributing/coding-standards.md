@@ -208,3 +208,15 @@ or in xvfb with software rendering.
 xvfb is very slow, so normal CI does not run smoke tests.
 Smoke tests should only be a fallback 
 when behavior cannot be tested [headless](../../src/headless.rs).
+
+## Unfinished Work must be tracked
+
+**Any use of unused code,`todo!` macro, or 'TODO' comments 
+must have a documented issue number for follow-on work**
+
+The lints are set up to produce warnings for unused code or the use of the "todo!" macro. 
+These warnings are acceptable temporarily 
+as long as there is known follow-on work to address those warnings. 
+Same goes for TODO comments, which are not caught by the lints. 
+
+The number for the open github issue that will address the TODO/unused should be captured in the `todo!` string or in a comment.
