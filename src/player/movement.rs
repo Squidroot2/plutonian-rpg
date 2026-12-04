@@ -26,6 +26,12 @@ impl Player {
     /// Update locomotion state and return the intended horizontal velocity and gravity.
     /// Aiming and blocking each hold their own dedicated speed: sprinting is
     /// unavailable and the run toggle never engages while either stance is active.
+    /// Sprint is a ground-only gait: choosing it requires the pre-launch grounded
+    /// state, so holding Shift in the air never selects sprint, never changes
+    /// horizontal velocity by itself, and never spends stamina.
+    /// Air travel is ballistic: it carries the velocity left at takeoff and only
+    /// steers it with a bounded acceleration, capped by the greater of the
+    /// takeoff speed and the current non-sprint ground speed.
     fn travel_velocity(
         &mut self,
         dodge: &Dodge,
@@ -39,6 +45,7 @@ impl Player {
         drawn_and_armed: bool,
         yaw: f32,
         delta: f32,
+        pre_launch_grounded: bool,
     ) -> (Vec3, f32) {
         if let Some(hop) = &dodge.hop {
             self.pace = Pace::Walk;
@@ -63,6 +70,9 @@ impl Player {
         } else {
             Pace::Walk
         };
+        if !pre_launch_grounded {
+            return self.airborne_velocity(direction, yaw, delta, blocking, aiming, can_move);
+        }
         if agile && input.sprint && !slowed && can_sprint_direction && !self.sprint_exhausted {
             if !stamina.is_empty() {
                 self.pace = Pace::Sprint;
@@ -78,6 +88,39 @@ impl Player {
             self.pace.speed()
         };
         (camera_heading(direction, yaw) * speed, GRAVITY)
+    }
+
+    /// Steer the carried takeoff velocity without ever selecting sprint.
+    /// No input keeps the carried velocity; directional input accelerates it
+    /// toward the current non-sprint gait speed, never beyond the greater of
+    /// the takeoff speed and that gait speed.
+    fn airborne_velocity(
+        &mut self,
+        direction: Vec2,
+        yaw: f32,
+        delta: f32,
+        blocking: bool,
+        aiming: bool,
+        can_move: bool,
+    ) -> (Vec3, f32) {
+        let non_sprint_speed = if blocking {
+            crate::blocking::BLOCK_SPEED_MPS
+        } else if aiming {
+            crate::ranged::AIM_SPEED_MPS
+        } else {
+            self.pace.speed()
+        };
+        let current = Vec3::new(self.velocity.x, 0.0, self.velocity.z);
+        if !can_move || direction == Vec2::ZERO {
+            return (current, GRAVITY);
+        }
+        let cap = current.length().max(non_sprint_speed);
+        let stepped = current + camera_heading(direction, yaw) * AIR_CONTROL_ACCEL_MPS2 * delta;
+        if stepped.length() > cap {
+            (stepped.normalize_or_zero() * cap, GRAVITY)
+        } else {
+            (stepped, GRAVITY)
+        }
     }
 }
 
@@ -113,6 +156,7 @@ pub(super) const LOCOMOTION_ANIMATION_BLEND: Duration = Duration::from_millis(16
 pub(super) const RUN_SPEED: f32 = 4.0;
 pub(super) const SPRINT_SPEED: f32 = 8.0;
 const SPRINT_STAMINA_PER_SECOND: f32 = 14.0;
+pub(super) const AIR_CONTROL_ACCEL_MPS2: f32 = 5.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Pace {
@@ -500,6 +544,7 @@ pub(crate) fn movement(
         );
         player.grounded = (!player.jumping || player.velocity.y <= GROUNDING_MAX_UPWARD_SPEED)
             && ground.is_some_and(|h| h.normal1.y > GROUND_NORMAL_MIN_Y);
+        let pre_launch_grounded = player.grounded;
         if player.grounded || !can_move || !agile {
             dodge.hop = None;
         }
@@ -534,6 +579,7 @@ pub(crate) fn movement(
             drawn_and_armed,
             orbit.yaw,
             delta,
+            pre_launch_grounded,
         );
         player.velocity.x = horizontal.x;
         player.velocity.z = horizontal.z;
@@ -616,8 +662,45 @@ mod tests {
             drawn_and_armed,
             0.0,
             0.25,
+            true,
         );
         (player.pace, start_stamina - stamina.current())
+    }
+
+    fn air_pace(
+        direction: Vec2,
+        drawn_and_armed: bool,
+        aiming: bool,
+        blocking: bool,
+        casting: bool,
+    ) -> (Pace, f64, bevy::prelude::Vec3) {
+        let mut player = Player {
+            velocity: bevy::prelude::Vec3::new(0.0, 0.0, -super::WALK_SPEED),
+            ..Default::default()
+        };
+        let dodge = Dodge::default();
+        let mut stamina = Stamina::default();
+        let start_stamina = stamina.current();
+        let input = MovementInput {
+            direction,
+            sprint: true,
+            ..Default::default()
+        };
+        let (velocity, _) = player.travel_velocity(
+            &dodge,
+            &mut stamina,
+            &input,
+            true,
+            true,
+            aiming,
+            blocking,
+            casting,
+            drawn_and_armed,
+            0.0,
+            0.02,
+            false,
+        );
+        (player.pace, start_stamina - stamina.current(), velocity)
     }
 
     #[test]
@@ -703,5 +786,34 @@ mod tests {
                 assert_eq!(drained, 0.0);
             }
         }
+    }
+
+    #[test]
+    fn airborne_shift_never_selects_sprint_spends_nothing_and_steers_smoothly() {
+        for drawn_and_armed in [false, true] {
+            for (aiming, blocking, casting) in [
+                (false, false, false),
+                (true, false, false),
+                (false, true, false),
+                (false, false, true),
+            ] {
+                let (pace, drained, velocity) =
+                    air_pace(Vec2::Y, drawn_and_armed, aiming, blocking, casting);
+                assert_ne!(pace, Pace::Sprint);
+                assert_eq!(drained, 0.0);
+                assert!(
+                    velocity.z <= -super::WALK_SPEED + 0.001,
+                    "air steering must not snap past the carried speed, got {velocity:?}"
+                );
+                assert!(
+                    (velocity.z + super::WALK_SPEED).abs()
+                        <= super::AIR_CONTROL_ACCEL_MPS2 * 0.02 + 0.001,
+                    "a single air tick must not gain more than the air acceleration, got {velocity:?}"
+                );
+            }
+        }
+        let (pace, drained, _) = air_pace(Vec2::ZERO, false, false, false, false);
+        assert_eq!(pace, Pace::Walk);
+        assert_eq!(drained, 0.0);
     }
 }
