@@ -14,6 +14,7 @@ Use `--data-root <path>` to validate catalogs in another data directory.
 - `data/npcs/catalog.npc.ron` contains Plutonian NPC ranks, worn gear, and starting bags.
 - `data/world/catalog.placement.ron` contains starter chest stock, pickups, and non-guard encounters.
 - `data/locations/catalog.location.ron` contains discovery positions, radii, XP rewards, and map landmarks.
+- `data/recipes/catalog.recipe.ron` contains crafting stations, ingredients, and outputs.
 
 Use stable IDs of up to 48 lowercase ASCII letters, digits, or underscores.
 Start each ID with a letter.

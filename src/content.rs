@@ -339,9 +339,14 @@ pub(crate) fn load_catalogs(
 
 pub(crate) fn read_save_catalogs(
     root: &std::path::Path,
-) -> io::Result<(Items, Placements, Powers)> {
+) -> io::Result<(Items, Placements, Powers, Recipes)> {
     let catalogs = load_catalogs(root, CatalogSelection::SAVE).map_err(io::Error::other)?;
-    Ok((catalogs.items, catalogs.placements, catalogs.powers))
+    Ok((
+        catalogs.items,
+        catalogs.placements,
+        catalogs.powers,
+        catalogs.recipes,
+    ))
 }
 
 /// Read and validate every authored gameplay catalog beneath `root` without booting Bevy.
@@ -496,3 +501,5 @@ pub(crate) use items::test_items;
 pub(crate) use placements::test_placements;
 #[cfg(test)]
 pub(crate) use powers::test_powers;
+#[cfg(test)]
+pub(crate) use recipes::test_recipes;

@@ -674,6 +674,9 @@ fn bed_save_death_and_reload_restore_the_world() {
     assert_eq!(app.world().resource::<crate::save::RespawnClock>().day(), 1);
     let old_player = app.world().player_entity();
     let world = app.world_mut();
+    world
+        .actor_data_mut::<crate::crafting::KnownRecipes>()
+        .learn(crate::content::ContentId::new("unlearned_recipe"));
     world.set_player_data((
         AttributeRanks::default().with_rank(AttributeId::Vitality, 8),
         Experience(90),
@@ -778,6 +781,9 @@ fn prepare_saved_state(app: &mut App) {
         },
         Experience(70),
     ));
+    world
+        .actor_data_mut::<crate::crafting::KnownRecipes>()
+        .learn(crate::content::ContentId::new("methane_pouch"));
     assert!(
         world
             .actor_data_mut::<Inventory>()
@@ -813,6 +819,16 @@ fn prepare_saved_state(app: &mut App) {
 
 fn assert_restored_state(world: &mut World, old_player: Entity) {
     assert_ne!(world.player_entity(), old_player);
+    assert!(
+        world
+            .actor_data::<crate::crafting::KnownRecipes>()
+            .knows(crate::content::ContentId::new("methane_pouch"))
+    );
+    assert!(
+        !world
+            .actor_data::<crate::crafting::KnownRecipes>()
+            .knows(crate::content::ContentId::new("unlearned_recipe"))
+    );
     assert!(
         world
             .actor_data::<Position>()

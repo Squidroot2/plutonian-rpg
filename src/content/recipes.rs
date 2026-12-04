@@ -37,21 +37,40 @@ impl Recipes {
                 return Err(format!("Recipe {} has no ingredients", recipe.id));
             }
             for stack in recipe.ingredients.iter().chain([&recipe.output]) {
-                if stack.quantity == 0 || !items.ids().any(|id| id == stack.item) {
+                items
+                    .require(stack.item)
+                    .map_err(|error| format!("Recipe {}: {error}", recipe.id))?;
+                if stack.quantity == 0 {
                     return Err(format!(
-                        "Recipe {} has an invalid item or quantity",
-                        recipe.id
+                        "Recipe {} item {} has zero quantity",
+                        recipe.id, stack.item
                     ));
                 }
             }
             for stack in &recipe.ingredients {
                 if !seen.insert(stack.item) {
-                    return Err(format!("Recipe {} repeats an ingredient", recipe.id));
+                    return Err(format!(
+                        "Recipe {} repeats ingredient {}",
+                        recipe.id, stack.item
+                    ));
                 }
             }
         }
         Ok(())
     }
+}
+
+#[cfg(test)]
+pub(crate) fn test_recipes() -> &'static Recipes {
+    static RECIPES: std::sync::OnceLock<Recipes> = std::sync::OnceLock::new();
+    RECIPES.get_or_init(|| {
+        let recipes: Recipes = ron::from_str(include_str!("../../data/recipes/catalog.recipe.ron"))
+            .expect("bundled recipe catalog");
+        recipes
+            .validate(crate::content::test_items())
+            .expect("bundled recipes are valid");
+        recipes
+    })
 }
 
 #[derive(Clone, Deserialize)]
@@ -82,13 +101,36 @@ mod tests {
 
     #[test]
     fn rejects_missing_items_and_zero_quantities() {
-        for ron in [
-            r#"[(id:"bad",station:CraftingStation,ingredients:[(item:"missing",quantity:1)],output:(item:"scrap",quantity:1))]"#,
-            r#"[(id:"bad",station:CraftingStation,ingredients:[(item:"scrap",quantity:0)],output:(item:"scrap",quantity:1))]"#,
-            r#"[(id:"bad",station:CraftingStation,ingredients:[(item:"scrap",quantity:1)],output:(item:"missing",quantity:1))]"#,
+        for (ron, expected) in [
+            (
+                r#"[(id:"bad",station:CraftingStation,ingredients:[(item:"missing",quantity:1)],output:(item:"scrap",quantity:1))]"#,
+                "Missing item definition missing",
+            ),
+            (
+                r#"[(id:"bad",station:CraftingStation,ingredients:[(item:"scrap",quantity:0)],output:(item:"scrap",quantity:1))]"#,
+                "item scrap has zero quantity",
+            ),
+            (
+                r#"[(id:"bad",station:CraftingStation,ingredients:[(item:"scrap",quantity:1)],output:(item:"missing",quantity:1))]"#,
+                "Missing item definition missing",
+            ),
+            (
+                r#"[(id:"bad",station:CraftingStation,ingredients:[(item:"scrap",quantity:1)],output:(item:"scrap",quantity:0))]"#,
+                "item scrap has zero quantity",
+            ),
+            (
+                r#"[(id:"bad",station:CraftingStation,ingredients:[(item:"scrap",quantity:1),(item:"scrap",quantity:1)],output:(item:"scrap",quantity:1))]"#,
+                "repeats ingredient scrap",
+            ),
         ] {
             let recipes: Recipes = ron::from_str(ron).expect("valid recipe syntax");
-            assert!(recipes.validate(crate::content::test_items()).is_err());
+            let error = recipes
+                .validate(crate::content::test_items())
+                .expect_err("invalid recipe");
+            assert!(
+                error.contains("Recipe bad") && error.contains(expected),
+                "{error}"
+            );
         }
     }
 }

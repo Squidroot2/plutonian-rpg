@@ -10,6 +10,7 @@ use crate::{
     combat::{ActorDefeated, CombatSystems, ConfirmedHit, Dead, Health, Hit},
     content::{
         BackgroundId, CollectedPickups, ContentId, Items, NpcId, PlacedPickup, Placements, Powers,
+        Recipes,
     },
     dialogue::{Dialogue, DialogueClick},
     dungeon::{Area, DungeonProgress},
@@ -418,9 +419,15 @@ impl Snapshot {
         items: &Items,
         placements: &Placements,
         powers: &Powers,
+        recipes: &Recipes,
     ) -> Result<(), String> {
         if !self.powers.is_valid(powers) {
             return Err("Save references an unknown or unlearned power".into());
+        }
+        for &id in &self.recipes.0 {
+            if recipes.get(id).is_none() {
+                return Err(format!("Save references unknown recipe {id}"));
+            }
         }
         let saved_items = self
             .inventory
@@ -615,6 +622,7 @@ impl SaveSlot {
         items: &Items,
         placements: &Placements,
         powers: &Powers,
+        recipes: &Recipes,
     ) -> bool {
         let Some(entry) = self.entries.get(index) else {
             return false;
@@ -624,7 +632,7 @@ impl SaveSlot {
         }
         let path = entry.path.clone();
         let result = read_save(&path).and_then(|mut save| {
-            save.apply_catalogs(items, placements, powers)
+            save.apply_catalogs(items, placements, powers, recipes)
                 .map_err(invalid_save)?;
             Ok(save)
         });
@@ -825,13 +833,13 @@ pub(crate) fn create_from_json(input: &Path, output: &Path) -> io::Result<()> {
     }
 
     let data = bevy::asset::io::file::FileAssetReader::get_base_path().join("data");
-    let (items, placements, powers) = content::read_save_catalogs(&data)?;
+    let (items, placements, powers, recipes) = content::read_save_catalogs(&data)?;
     validate_fixture_placements(&snapshot, &placements)?;
     // Loading can move gear to the bag. Validate those changes on a copy so the
     // written save still describes the state provided by the fixture.
     snapshot
         .clone()
-        .apply_catalogs(&items, &placements, &powers)
+        .apply_catalogs(&items, &placements, &powers, &recipes)
         .map_err(invalid_save)?;
     let quests: QuestCatalog = content::read_ron(data.join(QuestCatalog::PATH))?;
     quests.validate().map_err(invalid_save)?;
@@ -2018,6 +2026,7 @@ mod tests {
                 test_items(),
                 crate::content::test_placements(),
                 crate::content::test_powers(),
+                crate::content::test_recipes(),
             )
             .expect("pruning keeps the snapshot loadable");
         assert!(
@@ -2231,6 +2240,7 @@ mod tests {
                 test_items(),
                 crate::content::test_placements(),
                 crate::content::test_powers(),
+                crate::content::test_recipes(),
             )
             .expect("game validates inspected save against catalogs");
     }
@@ -2272,6 +2282,7 @@ mod tests {
             test_items(),
             crate::content::test_placements(),
             crate::content::test_powers(),
+            crate::content::test_recipes(),
         )
         .expect("validate inspected fixture");
         assert_eq!(
@@ -2370,6 +2381,7 @@ mod tests {
             .insert_resource(test_items().clone())
             .insert_resource(crate::content::test_placements().clone())
             .insert_resource(crate::content::test_powers().clone())
+            .insert_resource(crate::content::test_recipes().clone())
             .insert_resource(slot)
             .add_plugins(TitlePlugin);
         app.update();
@@ -2465,6 +2477,7 @@ mod tests {
             test_items(),
             crate::content::test_placements(),
             crate::content::test_powers(),
+            crate::content::test_recipes(),
         ));
         assert_eq!(slot.active.as_ref(), Some(&first));
         assert_eq!(
@@ -2515,6 +2528,7 @@ mod tests {
             test_items(),
             crate::content::test_placements(),
             crate::content::test_powers(),
+            crate::content::test_recipes(),
         ));
         slot.delete(bad).expect("delete unreadable save");
         assert!(!garbage.exists());
@@ -2526,6 +2540,7 @@ mod tests {
             test_items(),
             crate::content::test_placements(),
             crate::content::test_powers(),
+            crate::content::test_recipes(),
         ));
     }
 
@@ -2558,7 +2573,12 @@ mod tests {
         interact_with(&mut world, bed);
         let mut added = read_save(&dir.path()).expect("checkpoint predates the placement");
         added
-            .apply_catalogs(&items, &placements, crate::content::test_powers())
+            .apply_catalogs(
+                &items,
+                &placements,
+                crate::content::test_powers(),
+                crate::content::test_recipes(),
+            )
             .expect("new placements permit old saves");
         assert!(
             !added.encounters.contains_key(&encounter),
@@ -2608,7 +2628,12 @@ mod tests {
         assert!(!saved.corpse_loot.contains_key(&encounter));
         assert!(
             saved
-                .apply_catalogs(test_items(), &placements, crate::content::test_powers())
+                .apply_catalogs(
+                    test_items(),
+                    &placements,
+                    crate::content::test_powers(),
+                    crate::content::test_recipes()
+                )
                 .expect_err("dropped variants need their item definition")
                 .contains("relay_pike")
         );
@@ -2623,6 +2648,7 @@ mod tests {
                 test_items(),
                 crate::content::test_placements(),
                 crate::content::test_powers(),
+                crate::content::test_recipes(),
             )
             .expect("removed placements do not invalidate the checkpoint");
         assert!(!saved.encounters.contains_key(&encounter));
@@ -2649,6 +2675,7 @@ mod tests {
                 &items,
                 crate::content::test_placements(),
                 crate::content::test_powers(),
+                crate::content::test_recipes(),
             )
             .expect("gear can go into the bag");
         assert!(saved.equipment.get(EquipmentSlot::Body).is_none());
@@ -2959,6 +2986,7 @@ mod tests {
             test_items(),
             crate::content::test_placements(),
             crate::content::test_powers(),
+            crate::content::test_recipes(),
         ));
         let save = restarted.checkpoint().expect("saved run");
         assert_eq!(save.inventory.count(ItemKind::Scrap), 3);
@@ -3128,6 +3156,59 @@ mod tests {
     }
 
     #[test]
+    fn loading_rejects_unknown_recipes_without_replacing_checkpoint() {
+        let dir = TestDirectory::new();
+        let (mut world, bed, _, _) = bed_world(dir.path());
+        world
+            .actor_data_mut::<crate::crafting::KnownRecipes>()
+            .learn(ContentId::new("methane_pouch"));
+        interact_with(&mut world, bed);
+        let mut snapshot = read_save(&dir.path()).expect("valid checkpoint");
+        snapshot.recipes.learn(ContentId::new("removed_recipe"));
+        let invalid_path = dir.0.join("removed-recipe.save");
+        write_save(&invalid_path, &snapshot).expect("write structurally valid save");
+        let mut slot = SaveSlot::open(Some(dir.0.clone()));
+        let index = slot
+            .entries
+            .iter()
+            .position(|entry| entry.path == invalid_path)
+            .expect("invalid catalog reference appears in picker");
+        let mut run = RunSave(world.resource::<RunSave>().0.clone());
+        assert!(!slot.load_into(
+            index,
+            &mut run,
+            test_items(),
+            crate::content::test_placements(),
+            crate::content::test_powers(),
+            crate::content::test_recipes()
+        ));
+        assert!(slot.error().expect("load error").contains("removed_recipe"));
+        let known = &run.checkpoint().expect("old checkpoint retained").recipes;
+        assert!(known.knows(ContentId::new("methane_pouch")));
+        assert!(!known.knows(ContentId::new("removed_recipe")));
+    }
+
+    #[test]
+    fn inspector_create_rejects_unknown_recipe_ids() {
+        let dir = TestDirectory::new();
+        let input = dir.0.join("unknown-recipe.json");
+        let output = dir.0.join("unknown-recipe.save");
+        let fixture = INSPECTOR_JSON.replace(
+            "\"recipes\": [\"methane_pouch\"]",
+            "\"recipes\": [\"removed_recipe\"]",
+        );
+        assert_ne!(
+            fixture, INSPECTOR_JSON,
+            "fixture contains the learned recipe"
+        );
+        fs::write(&input, fixture).expect("write modified fixture");
+        let error = crate::save_inspector::create(&input, &output)
+            .expect_err("unknown recipe must not be written");
+        assert!(error.to_string().contains("removed_recipe"), "{error}");
+        assert!(!output.exists());
+    }
+
+    #[test]
     fn known_and_active_powers_survive_save_round_trip() {
         let dir = TestDirectory::new();
         let (mut world, bed, _, _) = bed_world(dir.path());
@@ -3160,6 +3241,7 @@ mod tests {
                 test_items(),
                 crate::content::test_placements(),
                 crate::content::test_powers(),
+                crate::content::test_recipes(),
             )
             .expect("validate saved powers");
         let restored = saved.player_powers();
@@ -3575,6 +3657,7 @@ mod tests {
             .insert_resource(test_items().clone())
             .insert_resource(crate::content::test_placements().clone())
             .insert_resource(crate::content::test_powers().clone())
+            .insert_resource(crate::content::test_recipes().clone())
             .insert_resource(SaveSlot::open(Some(dir.0.clone())))
             .add_plugins(TitlePlugin);
         app.update();
@@ -3620,6 +3703,7 @@ mod tests {
             .insert_resource(test_items().clone())
             .insert_resource(crate::content::test_placements().clone())
             .insert_resource(crate::content::test_powers().clone())
+            .insert_resource(crate::content::test_recipes().clone())
             .insert_resource(SaveSlot::open(Some(dir.0.clone())))
             .add_plugins(TitlePlugin);
         app.update();
@@ -3669,6 +3753,7 @@ mod tests {
                 .insert_resource(test_items().clone())
                 .insert_resource(crate::content::test_placements().clone())
                 .insert_resource(crate::content::test_powers().clone())
+                .insert_resource(crate::content::test_recipes().clone())
                 .insert_resource(crate::content::test_backgrounds().clone())
                 .insert_resource(SaveSlot::open(Some(dir.0.clone())))
                 .add_plugins(TitlePlugin);
@@ -3886,6 +3971,7 @@ mod tests {
                 items,
                 crate::content::test_placements(),
                 crate::content::test_powers(),
+                crate::content::test_recipes(),
             )
             .expect("validate merchant save");
         world.insert_resource(RunSave(Some(Arc::new(reloaded))));
@@ -3986,6 +4072,7 @@ mod tests {
                 test_items(),
                 crate::content::test_placements(),
                 crate::content::test_powers(),
+                crate::content::test_recipes(),
             )
             .expect_err("non-tradable stock must be rejected");
         assert!(error.contains("non-tradable"), "{error}");

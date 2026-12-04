@@ -26,6 +26,7 @@ saves at a bed.
 
 - Quest journal state, encoded through stable quest and objective identifiers.
 - Player inventory, equipment, attribute progression and experience.
+- Learned Powers and known recipe IDs.
 - The background profession chosen at creation, shown on the Character tab.
 - Storage chest contents, the weapon rack's two slots, and dungeon progress, including the Old Relay gate.
 - Loose pickup stacks and their world positions, plus IDs of collected RON pickups.
@@ -77,7 +78,7 @@ Hayden.
 Reads are limited to 1 MiB plus one byte so oversized files can be rejected.
 Unknown headers, malformed bitcode, unsupported versions, and invalid decoded contents make the affected entry unreadable and unloadable.
 The game checks inventory, chest, and corpse loot stacks, progression, experience, dungeon state, actor poses, pickup positions, and required encounter IDs.
-It validates saved item IDs against the current item catalog when loading an entry.
+It validates saved item, Power, and recipe IDs against their current catalogs when loading an entry.
 If an equipped item no longer meets its slot or Strength rules, the game returns it to the bag.
 A missing item definition or a full stack that prevents returning gear produces an error and preserves the disk checkpoint.
 
@@ -180,7 +181,8 @@ The JSON object is the shared representation for `inspect --json` and `create`.
 Its top-level `format_version` is the binary save version.
 The remaining top-level fields are `player_name`, `background`, `journal`, `inventory`, `equipment`, `chests`,
 `weapon_rack`, `dungeons`, `pickups`, `collected_pickups`, `cavern_defeats`, `npcs`,
-`encounters`, `corpse_loot`, `progression`, `experience`, and `world`.
+`encounters`, `corpse_loot`, `progression`, `experience`, `world`, `powers`, `recipes`,
+`scrip`, `merchants`, and `discovered_locations`.
 Item, dungeon, encounter, pickup, and NPC IDs use their stable string keys.
 Dungeon progress is keyed by dungeon ID; global flags live in `world`.
 Quest progress is keyed by quest ID and records its outcome and completed objective IDs.
