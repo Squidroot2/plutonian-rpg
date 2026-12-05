@@ -23,6 +23,8 @@ pub use items::{ItemKind, Items};
 pub(crate) use items::{RangedDetails, WeaponStats, is_model_path};
 pub(crate) use locations::{LandmarkKind, LocationDefinition, LocationId, Locations};
 #[cfg(test)]
+pub(crate) use locations::{RegionBounds, RegionDefinition};
+#[cfg(test)]
 pub(crate) use npcs::test_npcs;
 pub(crate) use npcs::{NpcId, Npcs};
 pub(crate) use placements::{CollectedPickups, PlacedPickup, Placements};

@@ -173,7 +173,7 @@ A pickup without it stays collected once gathered.
 
 Locations use horizontal distance from their authored position.
 Nivalis starts discovered, and discovered locations are restored from the last bed checkpoint.
-Landmark polylines follow the authored terrain and waystone trail;
+Landmark polylines follow the authored terrain escarpments;
 update them when that geometry changes.
 
 Edit an encounter entry to change its enemy definition or position.

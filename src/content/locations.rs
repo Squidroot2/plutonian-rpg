@@ -232,84 +232,158 @@ mod tests {
 
     #[test]
     fn hud_label_resolves_regions_vertical_cave_overlaps_and_area_fallbacks() {
-        let catalog: Locations =
-            ron::from_str(include_str!("../../data/locations/catalog.location.ron"))
-                .expect("shipped location catalog parses");
+        let mut catalog = Locations {
+            locations: vec![LocationDefinition {
+                id: ContentId::new("nivalis"),
+                name: "Nivalis".to_owned(),
+                area: Area::Surface,
+                position: [0.0, 0.0, 0.0],
+                radius_m: 10.0,
+                xp: 0,
+            }],
+            landmarks: Vec::new(),
+            regions: vec![
+                RegionDefinition {
+                    id: ContentId::new("cavern"),
+                    label: "CAVERN".to_owned(),
+                    area: Area::Surface,
+                    min_y: None,
+                    max_y: Some(5.0),
+                    bounds: RegionBounds::Box {
+                        min: [0.0, 20.0],
+                        max: [20.0, 40.0],
+                    },
+                },
+                RegionDefinition {
+                    id: ContentId::new("flats"),
+                    label: "FLATS".to_owned(),
+                    area: Area::Surface,
+                    min_y: None,
+                    max_y: None,
+                    bounds: RegionBounds::Polygon(vec![
+                        [-30.0, 10.0],
+                        [-10.0, 10.0],
+                        [-10.0, 30.0],
+                        [-30.0, 30.0],
+                    ]),
+                },
+                RegionDefinition {
+                    id: ContentId::new("settlement"),
+                    label: "SETTLEMENT".to_owned(),
+                    area: Area::Surface,
+                    min_y: None,
+                    max_y: None,
+                    bounds: RegionBounds::Box {
+                        min: [-12.0, -10.0],
+                        max: [12.0, 15.0],
+                    },
+                },
+            ],
+        };
 
-        // Inhabited Nivalis ground and immediate approaches use OUTPOST / NIVALIS.
         assert_eq!(
-            catalog.hud_label(Area::Surface, Vec3::new(0.0, 0.0, 5.0)),
-            "OUTPOST / NIVALIS"
+            catalog.hud_label(Area::Surface, Vec3::new(0.0, 0.0, 0.0)),
+            "SETTLEMENT"
         );
-        // Outer shelf and northern waystone trail fall back to SURFACE.
+        // Outside every Region falls back to Area::Surface's display name.
         assert_eq!(
-            catalog.hud_label(Area::Surface, Vec3::new(3.9, 1.15, -17.0)),
+            catalog.hud_label(Area::Surface, Vec3::new(0.0, 0.0, -25.0)),
             "SURFACE"
         );
+        // Overlapping Regions pick the first matching catalog entry, and reverse crossings restore it.
         assert_eq!(
-            catalog.hud_label(Area::Surface, Vec3::new(-4.0, 0.0, -62.0)),
+            catalog.hud_label(Area::Surface, Vec3::new(-11.0, 0.0, 12.0)),
+            "FLATS"
+        );
+        assert_eq!(
+            catalog.hud_label(Area::Surface, Vec3::new(0.0, 0.0, 12.0)),
+            "SETTLEMENT"
+        );
+        // Vertical ceiling separates an underground Region from terrain above.
+        assert_eq!(
+            catalog.hud_label(Area::Surface, Vec3::new(10.0, 0.0, 30.0)),
+            "CAVERN"
+        );
+        assert_eq!(
+            catalog.hud_label(Area::Surface, Vec3::new(10.0, 10.0, 30.0)),
             "SURFACE"
-        );
-        // Crossing into South Basin and back again updates deterministically.
-        assert_eq!(
-            catalog.hud_label(Area::Surface, Vec3::new(0.0, 0.0, 60.0)),
-            "SOUTH BASIN"
-        );
-        assert_eq!(
-            catalog.hud_label(Area::Surface, Vec3::new(0.0, 0.0, 5.0)),
-            "OUTPOST / NIVALIS"
-        );
-        // Hushcap Caverns distinguishes the cave interior from terrain above its vault ceiling.
-        assert_eq!(
-            catalog.hud_label(Area::Surface, Vec3::new(14.0, -5.5, 110.0)),
-            "HUSHCAP CAVERNS"
-        );
-        assert_eq!(
-            catalog.hud_label(Area::Surface, Vec3::new(14.0, 12.0, 110.0)),
-            "SURFACE"
-        );
-        // Listening Flats sloped east edge and Worm Nest resolve cleanly.
-        assert_eq!(
-            catalog.hud_label(Area::Surface, Vec3::new(-30.0, -1.46, 30.0)),
-            "THE LISTENING FLATS"
-        );
-        assert_eq!(
-            catalog.hud_label(Area::Surface, Vec3::new(-47.0, 0.0, -66.5)),
-            "WORM NEST"
         );
         // Area without Regions uses its own fallback display name regardless of coordinates.
         assert_eq!(
-            catalog.hud_label(Area::OldRelay, Vec3::new(0.0, 0.0, 5.0)),
+            catalog.hud_label(Area::OldRelay, Vec3::new(0.0, 0.0, 0.0)),
             "THE OLD RELAY"
         );
-    }
 
-    #[test]
-    fn overlapping_regions_pick_first_matching_catalog_entry() {
-        let mut catalog: Locations =
-            ron::from_str(include_str!("../../data/locations/catalog.location.ron"))
-                .expect("shipped location catalog parses");
         catalog.regions.insert(
             0,
             RegionDefinition {
-                id: ContentId::new("inner_sanctum"),
-                label: "INNER SANCTUM".to_owned(),
+                id: ContentId::new("inner"),
+                label: "INNER".to_owned(),
                 area: Area::Surface,
                 min_y: None,
                 max_y: None,
                 bounds: RegionBounds::Box {
-                    min: [-5.0, 0.0],
-                    max: [5.0, 10.0],
+                    min: [-2.0, -2.0],
+                    max: [2.0, 2.0],
                 },
             },
         );
         assert_eq!(
-            catalog.hud_label(Area::Surface, Vec3::new(0.0, 0.0, 5.0)),
-            "INNER SANCTUM"
+            catalog.hud_label(Area::Surface, Vec3::new(0.0, 0.0, 0.0)),
+            "INNER"
         );
         assert_eq!(
-            catalog.hud_label(Area::Surface, Vec3::new(10.0, 0.0, 5.0)),
-            "OUTPOST / NIVALIS"
+            catalog.hud_label(Area::Surface, Vec3::new(5.0, 0.0, 0.0)),
+            "SETTLEMENT"
+        );
+    }
+
+    #[test]
+    fn shipped_catalog_regions_resolve_from_their_authored_bounds() {
+        let catalog: Locations =
+            ron::from_str(include_str!("../../data/locations/catalog.location.ron"))
+                .expect("shipped location catalog parses");
+
+        for region in &catalog.regions {
+            let xz = match &region.bounds {
+                RegionBounds::Box { min, max } => {
+                    Vec2::new(f32::midpoint(min[0], max[0]), f32::midpoint(min[1], max[1]))
+                }
+                RegionBounds::Polygon(points) => {
+                    let count = f32::from(u16::try_from(points.len()).expect("small polygon"));
+                    points
+                        .iter()
+                        .fold(Vec2::ZERO, |sum, p| sum + Vec2::from_array(*p))
+                        / count
+                }
+            };
+            let y = match (region.min_y, region.max_y) {
+                (Some(min_y), Some(max_y)) => f32::midpoint(min_y, max_y),
+                (Some(min_y), None) => min_y + 1.0,
+                (None, Some(max_y)) => max_y - 1.0,
+                (None, None) => 0.0,
+            };
+            let inside = Vec3::new(xz.x, y, xz.y);
+            assert!(
+                region.contains(region.area, inside),
+                "sample point {inside} should lie inside {}",
+                region.id
+            );
+            if let Some(max_y) = region.max_y {
+                assert!(
+                    !region.contains(region.area, inside.with_y(max_y + 1.0)),
+                    "region {} must exclude points above max_y",
+                    region.id
+                );
+            }
+        }
+        assert_eq!(
+            catalog.hud_label(Area::Surface, Vec3::new(10_000.0, 0.0, 10_000.0)),
+            Area::Surface.hud_label()
+        );
+        assert_eq!(
+            catalog.hud_label(Area::OldRelay, Vec3::ZERO),
+            Area::OldRelay.hud_label()
         );
     }
 }

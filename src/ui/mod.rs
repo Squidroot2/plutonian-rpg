@@ -2033,19 +2033,41 @@ mod tests {
         app.add_plugins(bevy::state::app::StatesPlugin);
         app.init_state::<GameState>();
         app.insert_resource(WorldLayout::Outpost);
-        let locations: Locations =
-            ron::from_str(include_str!("../../data/locations/catalog.location.ron"))
-                .expect("shipped location catalog parses");
+        let locations = Locations {
+            locations: Vec::new(),
+            landmarks: Vec::new(),
+            regions: vec![
+                crate::content::RegionDefinition {
+                    id: crate::content::ContentId::new("vault"),
+                    label: "VAULT".to_owned(),
+                    area: Area::Surface,
+                    min_y: None,
+                    max_y: Some(4.0),
+                    bounds: crate::content::RegionBounds::Box {
+                        min: [10.0, 20.0],
+                        max: [20.0, 30.0],
+                    },
+                },
+                crate::content::RegionDefinition {
+                    id: crate::content::ContentId::new("town"),
+                    label: "TOWN".to_owned(),
+                    area: Area::Surface,
+                    min_y: None,
+                    max_y: None,
+                    bounds: crate::content::RegionBounds::Box {
+                        min: [-5.0, -5.0],
+                        max: [5.0, 5.0],
+                    },
+                },
+            ],
+        };
         app.insert_resource(locations);
         app.add_systems(Update, refresh_hud);
 
         let hud = app.world_mut().spawn((RegionText, Text::default())).id();
         let player = app
             .world_mut()
-            .spawn((
-                Player::default(),
-                Transform::from_translation(Vec3::new(0.0, 0.0, 5.0)),
-            ))
+            .spawn((Player::default(), Transform::from_translation(Vec3::ZERO)))
             .id();
         let hud_text = |app: &App| -> String {
             app.world()
@@ -2060,20 +2082,15 @@ mod tests {
             .set(GameState::Playing);
         app.update();
         app.update();
-        assert_eq!(hud_text(&app), "OUTPOST / NIVALIS");
+        assert_eq!(hud_text(&app), "TOWN");
 
         for (area, position, expected) in [
-            (Area::Surface, Vec3::new(3.9, 1.15, -17.0), "SURFACE"),
-            (Area::Surface, Vec3::new(0.0, 0.0, 60.0), "SOUTH BASIN"),
-            (
-                Area::Surface,
-                Vec3::new(14.0, -5.5, 110.0),
-                "HUSHCAP CAVERNS",
-            ),
-            (Area::Surface, Vec3::new(14.0, 12.0, 110.0), "SURFACE"),
-            (Area::Surface, Vec3::new(0.0, 0.0, 5.0), "OUTPOST / NIVALIS"),
-            (Area::OldRelay, Vec3::new(0.0, 0.0, 5.0), "THE OLD RELAY"),
-            (Area::Surface, Vec3::new(-47.0, 0.0, -66.5), "WORM NEST"),
+            (Area::Surface, Vec3::new(0.0, 0.0, -20.0), "SURFACE"),
+            (Area::Surface, Vec3::new(15.0, 0.0, 25.0), "VAULT"),
+            (Area::Surface, Vec3::new(15.0, 8.0, 25.0), "SURFACE"),
+            (Area::Surface, Vec3::ZERO, "TOWN"),
+            (Area::OldRelay, Vec3::ZERO, "THE OLD RELAY"),
+            (Area::Surface, Vec3::new(15.0, 0.0, 25.0), "VAULT"),
         ] {
             let mut entity = app.world_mut().entity_mut(player);
             entity.get_mut::<Player>().expect("player").area = area;

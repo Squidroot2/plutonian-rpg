@@ -19,6 +19,6 @@
         (id: "listening_flats", label: "THE LISTENING FLATS", bounds: Polygon([(-140.0, 27.21), (-25.0, 27.21), (-25.0, 45.0), (-37.0, 54.0), (-37.0, 120.0), (-140.0, 120.0)])),
         (id: "south_basin", label: "SOUTH BASIN", bounds: Box(min: (-31.0, 28.0), max: (31.0, 84.0))),
         (id: "worm_nest", label: "WORM NEST", bounds: Box(min: (-63.5, -79.5), max: (-35.0, -55.5))),
-        (id: "nivalis", label: "OUTPOST / NIVALIS", bounds: Box(min: (-24.0, -14.0), max: (24.0, 27.5))),
+        (id: "nivalis", label: "OUTPOST / NIVALIS", bounds: Polygon([(-24.0, -14.0), (24.0, -14.0), (24.0, 27.5), (-36.0, 27.5), (-36.0, 12.0), (-24.0, 12.0)])),
     ],
 )
