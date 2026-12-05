@@ -37,6 +37,20 @@ carries a `reason` naming the
 reader or the invariant, not
 the lint name (`allow_attributes_without_reason`
 denied).
+Prefer `#[expect(..., reason = "...")]`
+when a lint is expected to fire:
+it warns if the suppression
+stops being needed, so stale
+exceptions cannot linger.
+A reasoned `#[allow(..., reason = "...")]`
+is still appropriate when a
+suppression must cover configurations
+in which the warning may
+legitimately be absent, such
+as test-only or feature-gated
+code, where `#[expect]` would
+become an unfulfilled expectation.
+Both forms require a `reason`.
 Meeting the lints only at
 verification means rewriting
 finished code to satisfy them;

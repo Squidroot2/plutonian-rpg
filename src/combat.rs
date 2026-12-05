@@ -103,7 +103,6 @@ impl Uumma {
         self.pool.fraction()
     }
 
-    #[allow(dead_code, reason = "Read by future Power casting")]
     pub(crate) fn rate(&self) -> f64 {
         self.points_per_second
     }
@@ -126,7 +125,7 @@ impl Uumma {
         self.points_per_second = points_per_second;
     }
 
-    #[allow(dead_code, reason = "Written by future Power casting")]
+    #[cfg(test)]
     pub(crate) fn set_current(&mut self, current: f64) {
         self.pool.set_current(current);
     }

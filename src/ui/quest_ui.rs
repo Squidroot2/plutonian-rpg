@@ -79,9 +79,12 @@ enum QuestCounter {
 #[derive(Component)]
 pub(crate) struct QuestRow {
     pub(crate) id: String,
-    #[allow(
-        dead_code,
-        reason = "Read by the smoke scenarios when asserting on the quest log."
+    #[cfg_attr(
+        all(not(test), not(feature = "smoke")),
+        expect(
+            dead_code,
+            reason = "Read by the smoke scenarios when asserting on the quest log."
+        )
     )]
     pub(crate) status: QuestStatus,
 }
