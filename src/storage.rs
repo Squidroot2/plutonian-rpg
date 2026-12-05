@@ -195,7 +195,8 @@ impl WeaponRackStorage {
         let mut inventory = Inventory::default();
         for (slot, loaded) in self.slots.iter().zip(self.loaded) {
             let Some(item) = slot else { continue };
-            debug_assert!(inventory.deposit(*item, 1, u32::from(loaded)));
+            let deposited = inventory.deposit(*item, 1, u32::from(loaded));
+            debug_assert!(deposited);
         }
         inventory
     }
@@ -326,6 +327,18 @@ mod tests {
         assert_eq!(rack.loaded, [false, false]);
         assert_eq!(rack.withdraw(ItemKind::MethaneMusket), Some(false));
         assert!(rack.valid_weapons(test_items()));
+    }
+
+    #[test]
+    fn rack_view_lists_every_racked_weapon_with_its_loaded_count() {
+        let mut rack = WeaponRackStorage::default();
+        assert!(rack.deposit(ItemKind::FieldSpear, false));
+        assert!(rack.deposit(ItemKind::MethaneMusket, true));
+        let view = rack.as_inventory();
+        assert_eq!(view.count(ItemKind::FieldSpear), 1);
+        assert_eq!(view.count(ItemKind::MethaneMusket), 1);
+        assert_eq!(view.loaded_count(ItemKind::FieldSpear), 0);
+        assert_eq!(view.loaded_count(ItemKind::MethaneMusket), 1);
     }
 
     #[test]

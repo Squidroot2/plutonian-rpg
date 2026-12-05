@@ -22,6 +22,7 @@ as_conversions = "deny"
 disallowed_methods = "deny"
 allow_attributes_without_reason = "deny"
 todo = "warn"
+debug_assert_with_mut_call = "deny"
 
 [workspace.lints.rust]
 unused = "warn"
