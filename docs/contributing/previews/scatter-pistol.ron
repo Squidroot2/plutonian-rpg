@@ -59,7 +59,7 @@
         "shot": (
             mount: Socket("sword_grip_right"),
             view: Cone,
-            pose: (clip: "PistolMainFire", frame: 1),
+            pose: (clip: "Idle", frame: 1, overlay: (clip: "PistolMainFire", frame: 1)),
             effects: [
                 (
                     model: "methane_muzzle_flash",
@@ -106,6 +106,23 @@
                     direction: (-0.40, -0.15, 2.463),
                 ),
             ],
+        ),
+        "before-aimed-fire": (
+            mount: Socket("sword_grip_right"),
+            view: Detail,
+            hide_model: true,
+            pose: (clip: "Idle", frame: 1),
+        ),
+        "aimed-fire": (
+            mount: Socket("sword_grip_right"),
+            view: Detail,
+            pose: (clip: "PistolMainFire", frame: 1),
+            effects: [(
+                model: "methane_muzzle_flash",
+                socket: "PistolMuzzle",
+                pose: (clip: "MethaneMuzzleFlash", frame: 1),
+                scale: 0.55,
+            )],
         ),
         "smoke": (
             mount: Socket("sword_grip_right"),

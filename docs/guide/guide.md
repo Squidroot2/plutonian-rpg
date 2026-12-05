@@ -234,7 +234,7 @@ It is one-handed and fires six crystal shards per pouch,
 so a full point-blank hit deals 36.
 Its reload takes 1.5 s and its pellets fly 12 m,
 spreading ±10° from the hip and ±4° while aiming.
-A lone pistol aims like the musket.
+A lone pistol aims like the musket and is braced with both hands while aiming.
 With a weapon in each hand there is no aiming:
 each hand's attack fires its own weapon from the hip,
 so a pistol pairs with a second pistol or a melee weapon.

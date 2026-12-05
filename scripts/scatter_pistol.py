@@ -120,9 +120,20 @@ def add_holsters(rig):
 
 # Grip target in character meters (width, depth, height), then pitch, yaw and roll in degrees.
 READY = (.48, -.30, .86, 24, 9, 8)
-AIM = (.37, -.56, 1.24, 0, 0, 0)
+AIM = (.19, -.56, 1.24, 0, 0, 0)
 RELOAD_LIFT = (.49, -.31, 1.01, -38, 18, 22)
 RELOAD_HIP = (.53, .025, .87, -57, 19, 27)
+SUPPORT_OFFSET = (.065, -.145, -.025)
+SUPPORT_SHOULDER_OFFSET = (.11, -.18, -.02)
+RELOAD_SUPPORT = [
+    (0, (.15, -.48, 1.15, 6, -12, -6)),
+    (7, (.24, -.38, 1.03, 12, -10, -4)),
+    (15, (.30, -.34, .95, 16, -8, -4)),
+    (20, (.32, -.32, .93, 18, -8, -4)),
+    (24, (.24, -.40, 1.03, 12, -10, -4)),
+    (29, (.17, -.46, 1.12, 8, -12, -5)),
+    (36, (.15, -.48, 1.15, 6, -12, -6)),
+]
 
 
 def wrist_pose(side, pose):
@@ -133,17 +144,31 @@ def wrist_pose(side, pose):
     return Vector((side * width, depth, height)), rotation
 
 
-# Separate actions can be masked to the firing/reloading wrist, leaving the other hand free.
-# For reloading the grip stays in one hand, dipping to the same-side hip to seat the pouch.
+def support_pose(side, firing_target, firing_rotation):
+    sx, sy, sz = SUPPORT_OFFSET
+    target = firing_target + firing_rotation @ Vector((-side * sx, sy, sz))
+    rotation = firing_rotation @ Matrix.Rotation(math.radians(-side * 12), 3, 'Z')
+    shoulder_offset = Vector((
+        side * SUPPORT_SHOULDER_OFFSET[0],
+        SUPPORT_SHOULDER_OFFSET[1],
+        SUPPORT_SHOULDER_OFFSET[2],
+    ))
+    return target, rotation, shoulder_offset
+
+
+# Aim and Fire brace the support wrist directly against the pistol; Reload keeps a
+# deliberate mirrored support-arm motion across the full 36-frame clip.
+# Runtime masks isolate the support arm for two-handed aiming while leaving hip
+# fire, unaimed reloads, and dual wields one-handed.
 ACTIONS = (
-    ('Aim', [(0, AIM), (12, (.37, -.56, 1.25, 0, 0, 0)), (24, AIM)]),
+    ('Aim', [(0, AIM), (12, (.19, -.56, 1.25, 0, 0, 0)), (24, AIM)], 'brace'),
     ('Fire', [(0, AIM), (1, AIM),
-              (3, (.39, -.46, 1.28, -19, 4, 6)),
-              (6, (.38, -.50, 1.26, -7, 2, 3)),
-              (9, (.37, -.57, 1.23, 2, 0, 0)), (12, AIM)]),
+              (3, (.21, -.46, 1.28, -19, 4, 6)),
+              (6, (.20, -.50, 1.26, -7, 2, 3)),
+              (9, (.19, -.57, 1.23, 2, 0, 0)), (12, AIM)], 'brace'),
     ('Reload', [(0, READY), (7, RELOAD_LIFT), (15, RELOAD_HIP),
                 (20, (.52, .10, .83, -51, 16, 19)),
                 (24, (.54, -.035, .90, -48, 14, -8)),
-                (29, (.49, -.27, .94, -8, 10, 3)), (36, READY)]),
+                (29, (.49, -.27, .94, -8, 10, 3)), (36, READY)], RELOAD_SUPPORT),
 )
 IDLE = [(0, READY), (24, (.48, -.30, .875, 22, 9, 8)), (48, READY)]
