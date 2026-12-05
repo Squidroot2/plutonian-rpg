@@ -2,8 +2,8 @@
 //!
 //! The firing cycle follows the ranged-weapons design: firing requires the
 //! weapon drawn and loaded, firing empties the weapon, and pressing the
-//! hand's attack control while empty starts a reload that consumes one
-//! methane pouch from the bag on completion. Dodging or holstering cancels
+//! hand's attack control or the Reload control while empty starts a reload
+//! that consumes one methane pouch from the bag on completion. Dodging or holstering cancels
 //! a reload and leaves the weapon empty. Reload and post-fire recovery scale
 //! with the Agility weapon-speed multiplier, and every shot scales with the
 //! shooter's `RangedDamageMultiplier`.
@@ -471,6 +471,7 @@ fn cycle(
     let casting = cast_cycle.is_some_and(crate::powers::CastCycle::is_casting);
     let speed = ranks.weapon_speed();
     let delta = time.delta_secs();
+    let reload_pressed = bindings.just_pressed_any(Control::Reload, &keys, &buttons);
     for &hand in Hand::VARIANTS {
         match cycle.phase(hand) {
             RangedPhase::Firing { elapsed } => {
@@ -520,6 +521,7 @@ fn cycle(
                     hand,
                     aiming,
                     blocking || casting,
+                    reload_pressed,
                 );
             }
         }
@@ -572,7 +574,8 @@ fn update_reload(
 }
 
 /// Start the hand's shot when loaded or its reload when empty. Each hand
-/// answers its own attack control; only an aiming main hand takes the
+/// answers its own attack control, and the shared Reload control starts a
+/// reload on every empty ranged hand; only an aiming main hand takes the
 /// narrowed spread, since aiming is unavailable while dual wielding.
 fn try_fire(
     items: &Items,
@@ -598,6 +601,7 @@ fn try_fire(
     hand: Hand,
     aiming: bool,
     blocking: bool,
+    reload_pressed: bool,
 ) {
     let slot = hand.slot();
     if *stance == WeaponStance::Holstered
@@ -605,10 +609,10 @@ fn try_fire(
         || dodge.active()
         || blocking
         || menu.is_some_and(|menu| menu.is_open())
-        || !bindings.just_pressed_any(hand.control(), keys, buttons)
     {
         return;
     }
+    let attack_pressed = bindings.just_pressed_any(hand.control(), keys, buttons);
     let Some(item) = equipment.get(slot) else {
         return;
     };
@@ -616,11 +620,17 @@ fn try_fire(
         return;
     };
     if !equipment.is_loaded(slot) {
+        if !attack_pressed && !reload_pressed {
+            return;
+        }
         if bag.count(ItemKind::MethanePouch) == 0 {
             notice.0 = "No methane pouches left. Find more to reload.".into();
             return;
         }
         cycle.phases[usize::from(hand)] = RangedPhase::Reloading { elapsed: 0.0, item };
+        return;
+    }
+    if !attack_pressed {
         return;
     }
     let Some(visuals) = visuals else {
@@ -1973,5 +1983,410 @@ mod tests {
             6,
             "the freshly drawn pistol fires immediately"
         );
+    }
+
+    fn press_reload(app: &mut App) {
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyR);
+    }
+
+    fn clear_reload(app: &mut App) {
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.release(KeyCode::KeyR);
+        keys.clear_just_pressed(KeyCode::KeyR);
+    }
+
+    fn tap_reload(app: &mut App) {
+        press_reload(app);
+        app.update();
+        clear_reload(app);
+    }
+
+    fn phase_of(app: &App, player: Entity, hand: Hand) -> RangedPhase {
+        app.world()
+            .get::<RangedCycle>(player)
+            .expect("ranged cycle")
+            .phase(hand)
+    }
+
+    fn is_reloading(app: &App, player: Entity, hand: Hand) -> bool {
+        matches!(phase_of(app, player, hand), RangedPhase::Reloading { .. })
+    }
+
+    fn playing_app() -> App {
+        let mut app = test_app();
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        app
+    }
+
+    /// Fixed harness step, matching the 20 ms `base_app` timestep.
+    const TEST_TICK_S: f32 = 0.02;
+
+    /// Catalog reload duration at the default Agility rank.
+    fn reload_seconds(details: crate::content::RangedDetails) -> f32 {
+        details.stats.reload_s / AttributeRanks::default().weapon_speed()
+    }
+
+    /// Advance until none of `hands` is reloading and return the elapsed seconds.
+    fn finish_reloads(app: &mut App, player: Entity, hands: &[Hand]) -> f32 {
+        let mut elapsed = 0.0;
+        let mut ticks = 0;
+        while hands.iter().any(|&hand| is_reloading(app, player, hand)) {
+            app.update();
+            elapsed += TEST_TICK_S;
+            ticks += 1;
+            assert!(ticks < 10_000, "the reload never completes");
+        }
+        elapsed
+    }
+
+    fn advance_seconds(app: &mut App, seconds: f32) {
+        let mut elapsed = 0.0;
+        while elapsed + TEST_TICK_S / 2.0 < seconds {
+            app.update();
+            elapsed += TEST_TICK_S;
+        }
+    }
+
+    fn advance_until_idle(app: &mut App, player: Entity, hand: Hand) {
+        let mut ticks = 0;
+        while phase_of(app, player, hand) != RangedPhase::Idle {
+            app.update();
+            ticks += 1;
+            assert!(ticks < 10_000, "the hand never returns to idle");
+        }
+    }
+
+    /// A reload finishes within one tick of its catalog duration on either side.
+    fn assert_finishes_on_schedule(elapsed: f32, duration: f32) {
+        assert!(
+            elapsed + TEST_TICK_S >= duration,
+            "finished early: {elapsed}s of {duration}s"
+        );
+        assert!(
+            elapsed <= duration + 2.0 * TEST_TICK_S,
+            "finished late: {elapsed}s of {duration}s"
+        );
+    }
+
+    #[test]
+    fn reload_press_starts_one_reload_and_consumes_one_pouch() {
+        let mut app = playing_app();
+        let player = spawn_shooter(
+            &mut app,
+            AttributeRanks::default(),
+            ItemKind::MethaneMusket,
+            0,
+        );
+        for _ in 0..3 {
+            app.update();
+        }
+        tap_reload(&mut app);
+        assert!(
+            is_reloading(&app, player, Hand::Main),
+            "Reload starts the empty musket's reload"
+        );
+        app.update();
+        assert_eq!(
+            pouch_count(&app, player),
+            3,
+            "the pouch waits for completion"
+        );
+        let elapsed = finish_reloads(&mut app, player, &[Hand::Main]);
+        assert_finishes_on_schedule(elapsed, reload_seconds(musket_details()));
+        assert_eq!(
+            pouch_count(&app, player),
+            2,
+            "completion consumes one pouch"
+        );
+        assert!(is_loaded(&app, player, EquipmentSlot::MainHand));
+        assert_eq!(phase_of(&app, player, Hand::Main), RangedPhase::Idle);
+    }
+
+    #[test]
+    fn reload_press_leaves_a_loaded_weapon_alone() {
+        let mut app = playing_app();
+        let player = spawn_shooter(
+            &mut app,
+            AttributeRanks::default(),
+            ItemKind::MethaneMusket,
+            1,
+        );
+        for _ in 0..3 {
+            app.update();
+        }
+        tap_reload(&mut app);
+        app.update();
+        assert_eq!(phase_of(&app, player, Hand::Main), RangedPhase::Idle);
+        assert!(is_loaded(&app, player, EquipmentSlot::MainHand));
+        assert_eq!(pouch_count(&app, player), 3);
+        assert!(app.world().resource::<InventoryNotice>().0.is_empty());
+    }
+
+    #[test]
+    fn reload_press_reloads_both_empty_pistols_at_once() {
+        let mut app = playing_app();
+        let player = spawn_dual_pistols(&mut app, AttributeRanks::default(), 0, 0);
+        for _ in 0..3 {
+            app.update();
+        }
+        tap_reload(&mut app);
+        assert!(is_reloading(&app, player, Hand::Main));
+        assert!(is_reloading(&app, player, Hand::Off));
+        assert_eq!(pouch_count(&app, player), 3);
+        let elapsed = finish_reloads(&mut app, player, &[Hand::Main, Hand::Off]);
+        assert_finishes_on_schedule(elapsed, reload_seconds(pistol_details()));
+        assert_eq!(pouch_count(&app, player), 1, "each hand consumes one pouch");
+        assert!(is_loaded(&app, player, EquipmentSlot::MainHand));
+        assert!(is_loaded(&app, player, EquipmentSlot::OffHand));
+    }
+
+    #[test]
+    fn reload_press_starts_only_the_empty_ranged_hand_of_a_mixed_pair() {
+        let mut app = playing_app();
+        let player = spawn_dual_pistols(&mut app, AttributeRanks::default(), 0, 0);
+        app.world_mut()
+            .get_mut::<Equipment>(player)
+            .expect("player gear")
+            .set_loaded(EquipmentSlot::OffHand, true);
+        for _ in 0..3 {
+            app.update();
+        }
+        tap_reload(&mut app);
+        assert!(is_reloading(&app, player, Hand::Main));
+        assert_eq!(phase_of(&app, player, Hand::Off), RangedPhase::Idle);
+        finish_reloads(&mut app, player, &[Hand::Main]);
+        assert_eq!(pouch_count(&app, player), 2);
+        assert!(is_loaded(&app, player, EquipmentSlot::MainHand));
+        assert!(is_loaded(&app, player, EquipmentSlot::OffHand));
+    }
+
+    #[test]
+    fn reload_press_leaves_a_melee_off_hand_alone() {
+        let mut app = playing_app();
+        let player = spawn_pair(
+            &mut app,
+            AttributeRanks::default(),
+            Some((ItemKind::ScatterPistol, 1, 0)),
+            Some((ItemKind::Shortsword, 1, 0)),
+        );
+        for _ in 0..3 {
+            app.update();
+        }
+        tap_reload(&mut app);
+        assert!(is_reloading(&app, player, Hand::Main));
+        assert_eq!(phase_of(&app, player, Hand::Off), RangedPhase::Idle);
+    }
+
+    #[test]
+    fn reload_press_during_a_reload_neither_restarts_it_nor_spends_a_pouch() {
+        let mut app = playing_app();
+        let player = spawn_shooter(
+            &mut app,
+            AttributeRanks::default(),
+            ItemKind::MethaneMusket,
+            0,
+        );
+        for _ in 0..3 {
+            app.update();
+        }
+        let duration = reload_seconds(musket_details());
+        tap_reload(&mut app);
+        advance_seconds(&mut app, duration / 2.0);
+        tap_reload(&mut app);
+        let remaining = finish_reloads(&mut app, player, &[Hand::Main]);
+        assert!(
+            remaining <= duration / 2.0 + 3.0 * TEST_TICK_S,
+            "a restart would run the full {duration}s again, but {remaining}s remained"
+        );
+        assert!(is_loaded(&app, player, EquipmentSlot::MainHand));
+        assert_eq!(pouch_count(&app, player), 2, "one pouch for the one reload");
+    }
+
+    #[test]
+    fn reload_press_during_post_fire_recovery_is_ignored() {
+        let mut app = playing_app();
+        let player = spawn_shooter(
+            &mut app,
+            AttributeRanks::default(),
+            ItemKind::MethaneMusket,
+            1,
+        );
+        for _ in 0..3 {
+            app.update();
+        }
+        press_attack(&mut app);
+        app.update();
+        clear_attack(&mut app);
+        assert!(matches!(
+            phase_of(&app, player, Hand::Main),
+            RangedPhase::Firing { .. }
+        ));
+        tap_reload(&mut app);
+        assert!(!is_reloading(&app, player, Hand::Main));
+        advance_until_idle(&mut app, player, Hand::Main);
+        assert_eq!(
+            pouch_count(&app, player),
+            3,
+            "recovery ends without starting the ignored reload"
+        );
+        tap_reload(&mut app);
+        assert!(
+            is_reloading(&app, player, Hand::Main),
+            "a press after recovery starts the reload"
+        );
+    }
+
+    #[test]
+    fn reload_press_without_pouches_reports_the_empty_bag() {
+        let mut app = playing_app();
+        let player = spawn_shooter(
+            &mut app,
+            AttributeRanks::default(),
+            ItemKind::MethaneMusket,
+            0,
+        );
+        for _ in 0..3 {
+            app.update();
+        }
+        app.world_mut()
+            .get_mut::<Inventory>(player)
+            .expect("player bag")
+            .remove(ItemKind::MethanePouch, 3);
+        tap_reload(&mut app);
+        assert_eq!(phase_of(&app, player, Hand::Main), RangedPhase::Idle);
+        assert_eq!(
+            app.world().resource::<InventoryNotice>().0,
+            "No methane pouches left. Find more to reload.",
+        );
+        assert!(!is_loaded(&app, player, EquipmentSlot::MainHand));
+    }
+
+    fn assert_reload_refused(configure: impl FnOnce(&mut App, Entity), reason: &str) {
+        let mut app = playing_app();
+        let player = spawn_shooter(
+            &mut app,
+            AttributeRanks::default(),
+            ItemKind::MethaneMusket,
+            0,
+        );
+        for _ in 0..3 {
+            app.update();
+        }
+        configure(&mut app, player);
+        tap_reload(&mut app);
+        for _ in 0..3 {
+            app.update();
+        }
+        assert_eq!(
+            phase_of(&app, player, Hand::Main),
+            RangedPhase::Idle,
+            "{reason}"
+        );
+        assert_eq!(pouch_count(&app, player), 3, "{reason}");
+    }
+
+    #[test]
+    fn reload_press_is_refused_while_holstered() {
+        assert_reload_refused(
+            |app, player| {
+                *app.world_mut()
+                    .get_mut::<WeaponStance>(player)
+                    .expect("player stance") = WeaponStance::Holstered;
+            },
+            "a holstered weapon cannot reload",
+        );
+    }
+
+    #[test]
+    fn reload_press_is_refused_while_airborne() {
+        assert_reload_refused(
+            |app, player| {
+                app.world_mut()
+                    .get_mut::<Player>(player)
+                    .expect("player body")
+                    .grounded = false;
+            },
+            "an airborne player cannot reload",
+        );
+    }
+
+    #[test]
+    fn reload_press_is_refused_while_dodging() {
+        assert_reload_refused(
+            |app, player| {
+                app.world_mut()
+                    .get_mut::<Dodge>(player)
+                    .expect("player dodge")
+                    .start_for_test();
+            },
+            "an active dodge blocks manual reloads",
+        );
+    }
+
+    #[test]
+    fn reload_press_is_refused_while_blocking() {
+        assert_reload_refused(
+            |app, player| {
+                app.world_mut()
+                    .entity_mut(player)
+                    .insert(crate::blocking::BlockStance::Blocking);
+            },
+            "a raised shield blocks manual reloads",
+        );
+    }
+
+    #[test]
+    fn reload_press_is_refused_while_casting() {
+        assert_reload_refused(
+            |app, player| {
+                app.world_mut()
+                    .entity_mut(player)
+                    .insert(crate::powers::CastCycle::Casting {
+                        power: crate::content::ContentId::new("crystal_bolt"),
+                        elapsed: 0.0,
+                        duration: 1.0,
+                    });
+            },
+            "a cast in progress blocks manual reloads",
+        );
+    }
+
+    #[test]
+    fn reload_press_is_refused_while_the_player_menu_is_open() {
+        assert_reload_refused(
+            |app, _| {
+                app.insert_resource(PlayerMenu::default());
+                app.world_mut()
+                    .resource_mut::<PlayerMenu>()
+                    .show(MenuTab::Equipment);
+            },
+            "the open menu blocks manual reloads",
+        );
+    }
+
+    #[test]
+    fn holstering_cancels_a_manual_reload_without_spending_a_pouch() {
+        let mut app = playing_app();
+        let player = spawn_shooter(
+            &mut app,
+            AttributeRanks::default(),
+            ItemKind::MethaneMusket,
+            0,
+        );
+        for _ in 0..3 {
+            app.update();
+        }
+        tap_reload(&mut app);
+        assert!(is_reloading(&app, player, Hand::Main));
+        *app.world_mut()
+            .get_mut::<WeaponStance>(player)
+            .expect("player stance") = WeaponStance::Holstered;
+        app.update();
+        assert_eq!(phase_of(&app, player, Hand::Main), RangedPhase::Idle);
+        assert_eq!(pouch_count(&app, player), 3);
     }
 }

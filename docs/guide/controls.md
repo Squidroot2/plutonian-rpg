@@ -29,6 +29,7 @@ Choose **Start Game** on the title screen to begin a fresh run in Nivalis, or **
 | Left click | Attack with the main-hand weapon |
 | Right click | Attack with the off-hand weapon |
 | X | Holster or draw all equipped weapons |
+| R | Reload every empty ranged weapon you have drawn |
 | Space | Jump (grounded only) |
 | Left Ctrl | Dodge hop in the WASD direction, or backward with no movement input (grounded only) |
 | E | Interact with a nearby target or continue past a dialogue reply or notice |

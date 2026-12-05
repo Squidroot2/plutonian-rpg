@@ -127,11 +127,25 @@ not a variant this document absorbs.
   as with melee attacks.
 - After a shot,
   the weapon is empty.
-  Pressing Attack while empty starts the reload,
+  Pressing the hand's Attack control while empty starts the reload,
   which consumes one methane pouch from the bag on completion.
-  A reload with no pouches in the bag fails with the same feedback
-  as any other impossible action.
-- Dodging or holstering cancels a reload in progress,
+- The Reload control (`R` by default) is a second way to start a reload.
+  It starts a reload on every equipped ranged hand that is empty and drawn,
+  and leaves loaded hands, melee hands, and holstered weapons alone.
+  A dual-wield press with a mixed pair reloads only the empty ranged hand;
+  a press with both hands empty reloads both,
+  each consuming its own pouch.
+  With every equipped weapon loaded, or no ranged weapon equipped,
+  the press changes nothing.
+- Pressing Reload during a hand's reload does not restart it or spend another pouch.
+  Pressing it during post-fire recovery is ignored;
+  the hand starts a reload only from a later press after it returns to idle.
+- Manual reloads follow the same action gates as attacks:
+  they do nothing while holstered, airborne, dodging, blocking, or casting,
+  or while the player menu is open.
+- A reload with no pouches in the bag fails with the same feedback
+  as any other impossible action, whichever control started it.
+- Dodging, holstering, or swapping the hand's weapon away cancels a reload in progress,
   and a cancelled reload leaves the weapon empty.
 - The gameplay HUD displays an icon next to the bottom pool bars
   (to the right of the active power name)
