@@ -287,47 +287,59 @@ jobs:
           # Exact diff for the reviewed revision.
           gh pr diff "$PR" --patch > "$OUT/diff.patch"
 
-          # Full text of every changed file at the reviewed SHA.
-          # Binary files, oversized files, and files that vanish
-          # between listing and extraction are recorded, not reviewed.
+          # Stage full text at the reviewed SHA and record files without it.
           gh api "repos/${{ github.repository }}/pulls/${PR}/files" \
-            --paginate --jq '.[] | "\(.status)\t\(.filename)"' \
-            > "$OUT/changed-files.tsv"
+            --paginate --jq '.[] | {status, filename} | @json' \
+            > "$OUT/changed-files.jsonl"
           python3 - "$OUT" <<'EOF'
+          import json
           import os
+          import re
           import subprocess
           import sys
 
+          # `git show` reads the committed pointer blob, not the LFS asset.
+          lfs_pointer = re.compile(
+              rb'version https://git-lfs\.github\.com/spec/v1\n'
+              rb'(?:ext-[0-9]+-[^ \n]+ sha256:[0-9a-f]{64}\n)*'
+              rb'oid sha256:[0-9a-f]{64}\nsize [0-9]+\n?'
+          )
           out = sys.argv[1]
           kept, skipped = [], []
-          with open(os.path.join(out, 'changed-files.tsv'), encoding='utf-8') as handle:
-              rows = [line.rstrip('\n').split('\t', 1) for line in handle if line.strip()]
-          for status, filename in rows:
-              if status == 'removed' or '..' in filename.split('/') or filename.startswith('/'):
-                  skipped.append({'file': filename, 'reason': status})
+          with open(os.path.join(out, 'changed-files.jsonl'), encoding='utf-8') as handle:
+              rows = [json.loads(line) for line in handle]
+          for row in rows:
+              filename = row['filename']
+              if row['status'] == 'removed':
+                  skipped.append({'file': filename, 'reason': 'removed'})
+                  continue
+              if '..' in filename.split('/') or filename.startswith('/'):
+                  skipped.append({'file': filename, 'reason': 'invalid path'})
                   continue
               proc = subprocess.run(
                   ['git', 'show', f'refs/review/pr-head:{filename}'],
                   capture_output=True,
               )
               if proc.returncode != 0:
-                  skipped.append({'file': filename, 'reason': 'unreadable at reviewed SHA'})
+                  skipped.append({'file': filename, 'reason': 'unreadable'})
                   continue
               blob = proc.stdout
               if len(blob) > 200000:
-                  skipped.append({'file': filename, 'reason': 'oversized, see diff'})
+                  skipped.append({'file': filename, 'reason': 'oversized'})
+                  continue
+              if lfs_pointer.fullmatch(blob):
+                  skipped.append({'file': filename, 'reason': 'git-lfs'})
                   continue
               if b'\x00' in blob[:8000]:
-                  skipped.append({'file': filename, 'reason': 'binary, see diff'})
+                  skipped.append({'file': filename, 'reason': 'binary'})
                   continue
               dest = os.path.join(out, 'files', filename)
               os.makedirs(os.path.dirname(dest) or '.', exist_ok=True)
               with open(dest, 'wb') as handle:
                   handle.write(blob)
               kept.append(filename)
-          with open(os.path.join(out, 'staged-files.txt'), 'w', encoding='utf-8') as handle:
-              handle.write('\n'.join(kept) + ('\n' if kept else ''))
-          import json
+          with open(os.path.join(out, 'staged-files.json'), 'w', encoding='utf-8') as handle:
+              json.dump(kept, handle, indent=2)
           with open(os.path.join(out, 'skipped-files.json'), 'w', encoding='utf-8') as handle:
               json.dump(skipped, handle, indent=2)
           print(f'staged {len(kept)} text files, skipped {len(skipped)}')
@@ -366,14 +378,14 @@ jobs:
             echo
             echo "Review PR #${PR} at commit ${REVIEWED_SHA} with model ${REVIEW_MODEL}."
             echo 'Read review-input/pr.json, review-input/diff.patch,'
-            echo 'every file listed in review-input/staged-files.txt'
+            echo 'every file listed in review-input/staged-files.json'
             echo 'under review-input/files/, review-input/linked-issue.json,'
             echo 'review-input/skipped-files.json,'
             echo 'and the guidance under review-input/guidance/.'
-            echo 'skipped-files.json names files present only as diff hunks:'
-            echo '"removed" files need no review,'
-            echo 'while "binary", "oversized", and "unreadable" files'
-            echo 'limit the checks that touch them — say which ones.'
+            echo 'skipped-files.json lists files whose full contents were not staged.'
+            echo 'Review their available diff hunks, including deletions.'
+            echo 'Git LFS diffs show pointer changes, not the asset contents.'
+            echo 'Name any checks that the available inputs leave unverified.'
             echo 'The repository checkout around you is trusted master;'
             echo 'read it for extra context when a check needs it.'
             echo 'Write the finished Markdown review to standard output only.'

@@ -30,13 +30,12 @@ The review prompt names exact paths, normally under `review-input/`:
 
 - `pr.json`: the pull request metadata (number, title, body, head SHA).
 - `diff.patch`: the exact diff for the reviewed revision.
-- `files/`: the full text of each changed file at the reviewed SHA.
+- `staged-files.json`: paths with full text staged under `files/` at the reviewed SHA.
 - `linked-issue.json`: the linked issue when the PR body names one.
-- `skipped-files.json`: files present only as diff hunks.
-  `"removed"` files need no review.
-  `"binary"`, `"oversized"`, and `"unreadable"` files limit
-  the checks that touch them: review those hunks in the diff
-  and name the checks they leave unverified.
+- `skipped-files.json`: files whose full contents were not staged, with reasons.
+  Review available diff hunks, including deletions marked `"removed"`.
+  For `"git-lfs"` entries, the diff can show pointer changes only.
+  Name the checks the available inputs leave unverified.
 - `guidance/`: repository guidance copied from the trusted ref.
 - `prompt.md`: the PR number, reviewed SHA, and model for this run.
 

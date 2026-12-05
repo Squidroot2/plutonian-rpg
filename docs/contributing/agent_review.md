@@ -43,6 +43,10 @@ with the reviewed SHA and model recorded alongside it.
 PR content is treated as input data:
 the run never executes PR code
 and never loads OpenCode configuration from the PR.
+The staging step records deletions and files without staged full text,
+including Git LFS assets, in `skipped-files.json`.
+The reviewer checks their available diff hunks;
+Git LFS hunks describe pointer changes only.
 
 ## Results and failure modes
 
