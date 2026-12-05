@@ -44,12 +44,6 @@ pub(super) enum Mount {
     Creature,
 }
 
-impl Mount {
-    pub(super) fn uses_floor(&self) -> bool {
-        matches!(self, Self::Ground | Self::Creature)
-    }
-}
-
 #[derive(Clone, Copy, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub(super) struct CreatureFraming {

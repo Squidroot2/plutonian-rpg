@@ -1,4 +1,4 @@
-/// Desktop screenshots of equipment before it is registered in the item catalog.
+/// Desktop screenshots of character poses, equipment, and standalone animated GLBs.
 #[cfg(feature = "smoke")]
 pub mod art_preview;
 /// Headless validation rules for checked-in models.

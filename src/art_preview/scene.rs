@@ -34,7 +34,7 @@ impl LoadQueue {
             Scene::load(server, OUTPOST_MODEL, None),
             Placement::Fixed(Transform::IDENTITY),
         )];
-        if shot.mount.uses_floor() {
+        if ground_anchor.is_some() {
             roots.push((
                 Scene::load(server, OUTPOST_COLLISION_MODEL, None),
                 Placement::Floor,
@@ -340,7 +340,142 @@ fn pose_scene(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{art_preview::recipe, headless};
+    use crate::{art_preview::recipe, headless, terrain::walkable_height, weapon::ATTACK_CLIP_FPS};
+    use avian3d::prelude::{SpatialQuery, SpatialQueryFilter};
+    use bevy::{animation::graph::AnimationNodeType, ecs::system::RunSystemOnce, gltf::GltfNode};
+
+    #[test]
+    fn creature_mount_samples_its_own_clip_at_the_requested_height() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/docs/contributing/previews/ice-worm.ron"
+        );
+        let (model, shot, _) =
+            recipe::select([path, "bite"].map(Into::into)).expect("checked-in ice worm bite shot");
+        let pose = shot.pose.as_ref().expect("bite shot has a pose");
+        let (clip, frame) = (pose.clip.clone(), pose.frame);
+        let origin_height = shot
+            .framing
+            .expect("bite shot sets an origin height")
+            .origin_height_m;
+
+        let mut app = headless::app();
+        app.init_asset::<StandardMaterial>();
+        let anchor = ground::stage(&mut app, &shot.mount).expect("creature uses a floor anchor");
+        let queue = LoadQueue::new(
+            app.world().resource::<AssetServer>(),
+            &model,
+            shot,
+            Some(anchor),
+        )
+        .expect("ice worm preview loads");
+        app.insert_resource(queue)
+            .add_systems(Update, spawn_loaded_scenes);
+        app.finish();
+        app.cleanup();
+        headless::step_until(&mut app, 10_000, |world| {
+            world.resource::<LoadQueue>().is_empty()
+                && world.get::<ground::PendingGround>(anchor).is_none()
+                && world
+                    .query_filtered::<Entity, With<PendingScene>>()
+                    .iter(world)
+                    .next()
+                    .is_none()
+        });
+        app.update();
+
+        let anchor_position = app
+            .world()
+            .get::<GlobalTransform>(anchor)
+            .expect("floor anchor has a world position")
+            .translation();
+        let floor_height = app
+            .world_mut()
+            .run_system_once(move |spatial: SpatialQuery| {
+                walkable_height(
+                    &spatial,
+                    &SpatialQueryFilter::default(),
+                    anchor_position + Vec3::Y,
+                    2.0,
+                    0.0,
+                )
+            })
+            .expect("floor probe can run")
+            .expect("courtyard has walkable floor");
+
+        let mut children = app.world_mut().query::<&Children>();
+        let world = app.world();
+        let children = children.query(world);
+        let [creature] = &**children.get(anchor).expect("anchor has a staged model") else {
+            panic!("the standalone preview should stage one model on the floor anchor");
+        };
+        let position = world
+            .get::<GlobalTransform>(*creature)
+            .expect("staged creature has a world position")
+            .translation();
+        assert!((position.y - (floor_height + origin_height)).abs() < 1e-5);
+        assert_creature_pose(world, *creature, &children, &clip, frame);
+    }
+
+    fn assert_creature_pose(
+        world: &World,
+        creature: Entity,
+        children: &Query<&Children>,
+        clip: &str,
+        frame: u16,
+    ) {
+        let scene = world
+            .get::<Scene>(creature)
+            .expect("creature is a preview scene");
+        let model = world
+            .resource::<Assets<Gltf>>()
+            .get(&scene.model)
+            .expect("the preview GLB is loaded");
+        let (player, graph) = children
+            .iter_descendants(creature)
+            .find_map(|entity| {
+                Some((
+                    world.get::<AnimationPlayer>(entity)?,
+                    world.get::<AnimationGraphHandle>(entity)?,
+                ))
+            })
+            .expect("creature animation player has a sampled graph");
+        let (node, animation) = player
+            .playing_animations()
+            .next()
+            .expect("the creature has an active pose");
+        let graph = world
+            .resource::<Assets<AnimationGraph>>()
+            .get(&graph.0)
+            .expect("sampled graph is loaded");
+        assert!(
+            matches!(&graph.get(*node).expect("active node is in the graph").node_type,
+            AnimationNodeType::Clip(handle) if handle == &model.named_animations[clip])
+        );
+        assert!(animation.is_paused());
+        assert_eq!(animation.seek_time(), f32::from(frame) / ATTACK_CLIP_FPS);
+
+        let bind_head = world
+            .resource::<Assets<GltfNode>>()
+            .get(&model.named_nodes["Head"])
+            .expect("ice worm GLB has a head node");
+        let head = children
+            .iter_descendants(creature)
+            .find(|entity| {
+                world
+                    .get::<Name>(*entity)
+                    .is_some_and(|name| name.as_str() == "Head")
+            })
+            .expect("ice worm head is staged");
+        let posed_head = world
+            .get::<Transform>(head)
+            .expect("staged head has a local transform");
+        assert!(
+            !posed_head
+                .to_matrix()
+                .abs_diff_eq(bind_head.transform.to_matrix(), 1e-5)
+        );
+    }
 
     #[test]
     fn shield_layer_replaces_only_the_off_arm_at_its_own_frame() {

@@ -64,7 +64,7 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
             ..default()
         },
     );
-    let ground_anchor = shot.mount.uses_floor().then(|| ground::stage(&mut app));
+    let ground_anchor = ground::stage(&mut app, &shot.mount);
     let (camera_transform, projection, camera_parent) = shot.camera(ground_anchor);
     let queue = LoadQueue::new(
         app.world().resource::<AssetServer>(),
