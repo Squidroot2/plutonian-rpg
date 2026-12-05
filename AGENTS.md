@@ -25,6 +25,9 @@ Run `cargo test --locked` after every change.
   run it only when coverage statistics are requested.
   See `docs/contributing/verification.md` for coverage commands.
 
+Before making a commit, make sure you are on the correct branch (`git branch --show-current`).
+Do not make commits to the master branch.
+
 ## Coding Style & Naming Conventions
 
 Use rustfmt, four-space indentation, `snake_case` functions and modules, and `PascalCase` types.
