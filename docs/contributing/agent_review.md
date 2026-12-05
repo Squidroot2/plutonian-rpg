@@ -15,18 +15,20 @@ Store the API key for that provider
 in the Actions secret `OPENCODE_API_KEY`
 (Settings → Secrets and variables → Actions → Secrets).
 The secret reaches only the review step;
-the status and publishing steps post with the built-in `GITHUB_TOKEN`.
+the status and publishing jobs use separate `GITHUB_TOKEN`s
+with pull request write permission.
 Changing the model needs no workflow edit:
 update `REVIEW_MODEL` and, when the provider changes,
 the matching `OPENCODE_API_KEY` value.
 
 ## Request a review
 
-Add `agent-review:requested` to an open PR.
-The workflow replaces it with `agent-review:running`
-and posts a comment with the starting commit and a link to the run.
-To request another review, remove `agent-review:done` or `agent-review:failed`
-if present, then add `agent-review:requested` again.
+Post `/agent-review` as a new comment on an open PR's Conversation tab.
+Use the command by itself, including when requesting another review.
+The workflow runs from `master` and checks that the commenter
+has write access or higher to this repository before starting a review.
+This works on fork PRs as well.
+The bot posts a running notice with the starting commit and a link to the run.
 
 ### Manual dispatch
 
@@ -40,17 +42,19 @@ or run it from the Actions tab
 with the workflow on `master`
 and the open PR number.
 The target must be an open PR in this repository.
-The run records the PR head SHA,
-collects the diff, the full changed text files,
-the linked issue, and the repository guidance from `master`,
-runs the pinned OpenCode V2 CLI
-with the read-only `pr-review` agent
-(edits, shell, subagents, skills, and network fetch denied),
+
+## Review inputs
+
+Both request paths collect the diff and the full changed text files
+from the same PR revision, plus the linked issue and guidance from `master`.
+The pinned OpenCode V2 CLI runs with the `pr-review` agent,
+which can only read and search files within the checkout,
 and saves the answer as `review.md`
 with the reviewed SHA and model recorded alongside it.
-PR content is treated as input data:
-the run never executes PR code
-and never loads OpenCode configuration from the PR.
+The workflow reads PR content as data without checking out the PR branch.
+The original paths are recorded in `staged-files.json`;
+the staged text uses generated filenames
+so OpenCode cannot discover PR files as repository instructions or configuration.
 The staging step records deletions and files without staged full text,
 including Git LFS assets, in `skipped-files.json`.
 The reviewer checks their available diff hunks;
@@ -58,19 +62,17 @@ Git LFS hunks describe pointer changes only.
 
 ## Results and failure modes
 
-Every run updates the same bot comment,
-identified by bot authorship and the hidden `<!-- plutonian-agent-review -->` marker.
-A successful review replaces the running notice and sets `agent-review:done`.
-If the publish step finds that the PR closed or its head moved,
-it clears `agent-review:running` and marks the review as discarded in the comment.
+The workflow reuses one comment from `github-actions[bot]`,
+identified by the hidden `<!-- plutonian-agent-review -->` marker.
+A successful review replaces the running notice.
+If the PR closes or its head moves, the comment marks the review as discarded.
 A linked issue the token cannot read
 is logged as a warning and staged as absent;
 the run continues without it.
-A failed run on an open PR replaces the running notice with a failure notice
-and sets `agent-review:failed`.
+A failed review replaces the running notice with a failure notice.
 This includes missing `REVIEW_MODEL` or `OPENCODE_API_KEY` settings.
-A newer review request for the same PR supersedes the previous run.
-Adding unrelated labels does not interrupt a review.
+A newer authorized request for the same PR supersedes the previous run.
+Other comments cannot interrupt a review.
 
 ## Checking review quality offline
 
