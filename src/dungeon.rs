@@ -13,8 +13,6 @@ use bevy::{gltf::Gltf, prelude::*};
 
 pub(crate) const HATCH: Vec3 = Vec3::new(-3.0, 0.0, 1.0);
 pub(crate) const ORIGIN: Vec3 = Vec3::new(0.0, -10.0, -8.0);
-#[cfg(feature = "smoke")]
-pub(crate) const ARCHIVE_HUSHCAP_HOME: Vec3 = Vec3::new(ORIGIN.x + 3.2, ORIGIN.y, ORIGIN.z - 26.0);
 pub(crate) const GATE_LOCAL: Vec3 = Vec3::new(0.0, 1.85, -17.4);
 pub(crate) const SWITCH_LOCAL: Vec3 = Vec3::new(9.9, 0.0, -10.75);
 pub(crate) const LOG_LOCAL: Vec3 = Vec3::new(0.0, 0.0, -27.3);

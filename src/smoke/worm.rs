@@ -16,13 +16,12 @@ use crate::{
     loading::EnemyVisuals,
     player::PlayerRead,
     player::{DODGE_KEY, Player},
-    save::EncounterId,
     ui::loot_ui::LootAction,
     ui::{HealthBar, HealthBarFill},
     weapon::{GRIP_SIDE, WeaponAttack},
     worm::{self, GROUND_OFFSET, MOUTH_MATERIAL, Worm},
 };
-use avian3d::prelude::{Collider, SpatialQuery, SpatialQueryFilter};
+use avian3d::prelude::Collider;
 use bevy::{gltf::GltfMaterialName, prelude::*};
 
 #[derive(Resource, Default)]
@@ -44,60 +43,6 @@ pub(super) enum Encounter {
     Loot,
     CloseLoot,
     Finish,
-}
-
-pub(super) fn check_outpost_sites(
-    worms: Query<(Entity, &Transform, &Collider, &EncounterId), With<Worm>>,
-    spatial: SpatialQuery,
-) {
-    let surface_worms = worms.iter().filter(|(_, _, _, id)| {
-        ["near_trail_worm", "far_trail_worm", "cavern_worm"].contains(&id.key().as_str())
-    });
-    assert_eq!(
-        surface_worms.clone().count(),
-        3,
-        "the shipped map must spawn all three worms"
-    );
-    for (entity, transform, body, _) in surface_worms {
-        let origin = transform.translation + Vec3::Y;
-        let support = spatial
-            .cast_ray(
-                origin,
-                Dir3::NEG_Y,
-                2.0,
-                true,
-                &SpatialQueryFilter::from_excluded_entities([entity]),
-            )
-            .expect("each worm must be supported by the shipped map");
-        let offset = support.distance - 1.0;
-        assert!(
-            (offset - GROUND_OFFSET).abs() < 0.03,
-            "worm not grounded at {:?}",
-            transform.translation
-        );
-        let obstacles = spatial.shape_intersections(
-            body,
-            transform.translation,
-            transform.rotation,
-            &SpatialQueryFilter::from_excluded_entities([entity, support.entity]),
-        );
-        assert!(
-            obstacles.is_empty(),
-            "worm overlaps an obstacle at {:?}",
-            transform.translation
-        );
-
-        // The centerline remains open past each encounter.
-        let lane = Vec3::new(0.0, origin.y, transform.translation.z + 2.0);
-        assert!(
-            spatial
-                .cast_ray(lane, Dir3::NEG_Z, 4.0, true, &SpatialQueryFilter::default())
-                .is_none(),
-            "a worm encounter must leave a clear central route past {:?}",
-            transform.translation
-        );
-    }
-    info!("WORM SITES PASS: three grounded encounters with a clear route past each spawn");
 }
 
 pub(super) fn fight(

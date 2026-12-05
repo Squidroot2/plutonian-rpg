@@ -1,9 +1,9 @@
 //! Check the shipped basin terrain and the walk-in cave with the normal controller.
-use super::dungeon::{XpBaseline, assert_xp_award};
 use super::{
     SmokeCommands, SmokeRun, capture,
     inventory::{click, walk},
 };
+use crate::experience::test_support::{XpBaseline, assert_xp_award};
 
 use crate::{
     GameState,

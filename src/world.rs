@@ -1,3 +1,6 @@
+#[cfg(any(test, feature = "smoke"))]
+pub(crate) mod perimeter;
+
 use crate::{
     GameState,
     attributes::{AttributeId, AttributeRanks},

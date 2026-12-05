@@ -1,0 +1,426 @@
+use super::{playing_game, queue_key, step_until, tap_key};
+use crate::{
+    GameState,
+    combat::Hit,
+    guard::{GuardPost, OutpostSecurity},
+    interaction::{INTERACT_HEIGHT, INTERACT_RANGE, InteractionTarget, Nearby, pointer_click},
+    inventory::{Inventory, ItemKind},
+    loading::PendingScene,
+    player::{Player, PlayerWorldExt},
+    quest::{QuestAction, QuestJournal},
+    storage::{ChestId, ChestStorage, RACK_POSITION, RackDisplay, WeaponRack, WeaponRackStorage},
+    ui::storage_ui::{StorageAction, StorageSide, TransferAmount},
+    world::WorldLayout,
+    worm::{GROUND_OFFSET, Worm},
+};
+use avian3d::prelude::*;
+use bevy::{ecs::system::RunSystemOnce, prelude::*};
+use std::{collections::BTreeMap, time::Duration};
+
+#[test]
+fn the_starting_tent_has_solid_walls_and_blocks_use_from_outside() {
+    let mut app = playing_game();
+    let world = app.world_mut();
+    world
+        .run_system_once(check_tent_collision)
+        .expect("the starting tent collision must be loaded");
+
+    place_player(&mut app, Vec3::new(9.43, 0.08, 1.0));
+    let world = app.world_mut();
+    let chest = world
+        .query::<(&ChestId, &Transform)>()
+        .iter(world)
+        .find(|(id, _)| **id == ChestId::Gear)
+        .expect("gear chest in the starting tent")
+        .1
+        .translation;
+    assert!(
+        (world.actor_data::<Transform>().translation + Vec3::Y * INTERACT_HEIGHT).distance(chest)
+            < INTERACT_RANGE,
+        "fixture must be in range of the chest across the wall"
+    );
+    assert!(!matches!(
+        world.resource::<Nearby>().0,
+        Some((_, InteractionTarget::Chest(_)))
+    ));
+    tap_key(&mut app, KeyCode::KeyE, "e");
+    assert_eq!(
+        app.world().resource::<State<GameState>>().get(),
+        &GameState::Playing
+    );
+}
+
+fn check_tent_collision(
+    spatial: SpatialQuery,
+    player: Single<(Entity, &Transform), With<Player>>,
+    names: Query<&Name>,
+    parents: Query<&ChildOf>,
+) {
+    let (entity, transform) = *player;
+    let position = transform.translation;
+    let filter = SpatialQueryFilter::from_excluded_entities([entity]);
+    for (origin, direction, part) in [
+        (position, Dir3::NEG_Y, "deck"),
+        (position, Dir3::Y, "roof"),
+        (position, Dir3::X, "rear wall"),
+        (position, Dir3::Z, "sidewall"),
+        (position - Vec3::Y * 0.55, Dir3::NEG_Z, "cot base"),
+        (
+            position - Vec3::X * 2.05 - Vec3::Y * 0.55,
+            Dir3::Z,
+            "supply crate",
+        ),
+    ] {
+        let hit = spatial
+            .cast_ray(origin, direction, 5.0, true, &filter)
+            .unwrap_or_else(|| panic!("starting tent {part} should have collision"));
+        let name = names
+            .get(
+                parents
+                    .get(hit.entity)
+                    .expect("tent collider mesh parent")
+                    .parent(),
+            )
+            .expect("named tent node");
+        assert!(
+            name.as_str()
+                .starts_with(&format!("Starting tent solid {part}")),
+            "expected to hit tent {part}, got {name}"
+        );
+    }
+}
+
+#[test]
+fn all_three_tent_chests_are_reachable_and_keep_their_contents() {
+    let mut app = playing_game();
+    for (chest, item, point) in [
+        (
+            ChestId::Gear,
+            ItemKind::FieldHelmet,
+            Vec3::new(9.7, 0.08, -2.4),
+        ),
+        (
+            ChestId::Supply,
+            ItemKind::Scrap,
+            Vec3::new(8.3, 0.08, -2.55),
+        ),
+        (
+            ChestId::Lamp,
+            ItemKind::Battery,
+            Vec3::new(8.0, 0.08, -3.55),
+        ),
+    ] {
+        place_player(&mut app, point);
+        assert!(matches!(
+            app.world().resource::<Nearby>().0,
+            Some((_, InteractionTarget::Chest(current))) if current == chest
+        ));
+        tap_key(&mut app, KeyCode::KeyE, "e");
+        let world = app.world();
+        assert_eq!(
+            world.resource::<State<GameState>>().get(),
+            &GameState::Storage
+        );
+        let stock = world.resource::<ChestStorage>().get(chest).count(item);
+        let bag = world.actor_data::<Inventory>().count(item);
+        assert!(stock > 0, "{chest:?} must start with {item:?}");
+        transfer(&mut app, StorageSide::Chest, item);
+        assert_eq!(app.world().actor_data::<Inventory>().count(item), bag + 1);
+        assert_eq!(
+            app.world()
+                .resource::<ChestStorage>()
+                .get(chest)
+                .count(item),
+            stock - 1
+        );
+        tap_key(&mut app, KeyCode::Escape, "");
+        tap_key(&mut app, KeyCode::KeyE, "e");
+        assert_eq!(
+            app.world()
+                .resource::<ChestStorage>()
+                .get(chest)
+                .count(item),
+            stock - 1
+        );
+        transfer(&mut app, StorageSide::Backpack, item);
+        assert_eq!(app.world().actor_data::<Inventory>().count(item), bag);
+        assert_eq!(
+            app.world()
+                .resource::<ChestStorage>()
+                .get(chest)
+                .count(item),
+            stock
+        );
+        tap_key(&mut app, KeyCode::Escape, "");
+    }
+}
+
+#[test]
+fn the_barracks_rack_opens_from_the_aisle_and_shows_only_deposited_weapons() {
+    let mut app = playing_game();
+    // Stand close enough on the aisle side for the rack to win over nearby pickups.
+    place_player(&mut app, RACK_POSITION + Vec3::new(0.0, 0.15, -0.8));
+    let rack = app
+        .world_mut()
+        .query_filtered::<Entity, With<WeaponRack>>()
+        .single(app.world())
+        .expect("one Barracks rack");
+    assert_eq!(
+        app.world().resource::<Nearby>().0,
+        Some((rack, InteractionTarget::WeaponRack)),
+        "the shipped rack must be reachable from the Barracks aisle"
+    );
+    let world = app.world_mut();
+    let mut bag = world.actor_data_mut::<Inventory>();
+    assert!(bag.add(ItemKind::FieldSpear, 1));
+    assert!(bag.add(ItemKind::Trident, 1));
+    tap_key(&mut app, KeyCode::KeyE, "e");
+    assert_eq!(
+        app.world().resource::<State<GameState>>().get(),
+        &GameState::Storage
+    );
+
+    for item in [ItemKind::FieldSpear, ItemKind::Trident] {
+        transfer(&mut app, StorageSide::Backpack, item);
+    }
+    step_until(&mut app, 100, |world| {
+        rack_displays(world, rack) == [(0, ItemKind::FieldSpear), (1, ItemKind::Trident)]
+    });
+    transfer(&mut app, StorageSide::Chest, ItemKind::FieldSpear);
+    app.update();
+    assert_eq!(
+        rack_displays(app.world_mut(), rack),
+        [(1, ItemKind::Trident)]
+    );
+    assert_eq!(
+        app.world().resource::<WeaponRackStorage>().slots,
+        [None, Some(ItemKind::Trident)]
+    );
+}
+
+fn transfer(app: &mut App, side: StorageSide, item: ItemKind) {
+    let world = app.world_mut();
+    let target = StorageAction::Transfer(side, item, TransferAmount::One);
+    let button = world
+        .query::<(Entity, &StorageAction)>()
+        .iter(world)
+        .find(|(_, action)| **action == target)
+        .expect("storage transfer button")
+        .0;
+    world.trigger(pointer_click(
+        button,
+        Entity::PLACEHOLDER,
+        Entity::PLACEHOLDER,
+    ));
+}
+
+fn rack_displays(world: &mut World, rack: Entity) -> Vec<(usize, ItemKind)> {
+    let mut displays: Vec<_> = world
+        .query_filtered::<(&RackDisplay, &ChildOf, &WorldAssetRoot), Without<PendingScene>>()
+        .iter(world)
+        .map(|(display, parent, _)| {
+            assert_eq!(parent.parent(), rack);
+            (display.slot, display.item)
+        })
+        .collect();
+    displays.sort_unstable();
+    displays
+}
+
+pub(super) fn place_player(app: &mut App, point: Vec3) {
+    app.world_mut().actor_data_mut::<Transform>().translation = point;
+    step_until(app, 100, |world| world.actor_data::<Player>().grounded);
+    app.update();
+}
+
+#[test]
+fn sprinting_and_jumping_into_the_sealed_gate_stays_on_the_shelf() {
+    use bevy::input::ButtonState::{Pressed, Released};
+
+    const GATE_FACE_Z: f32 = 26.65;
+    const GATE_STOP_Z: f32 = GATE_FACE_Z - crate::player::PLAYER_COLLIDER_RADIUS;
+    let mut app = playing_game();
+    place_player(&mut app, Vec3::new(-30.0, 0.2, 23.0));
+    app.world_mut().resource_mut::<crate::camera::Orbit>().yaw = std::f32::consts::PI;
+    queue_key(&mut app, KeyCode::ShiftLeft, "", Pressed);
+    queue_key(&mut app, KeyCode::KeyW, "w", Pressed);
+    step_until(&mut app, 100, |world| {
+        let position = world.actor_data::<Transform>().translation;
+        assert!(
+            position.z <= GATE_STOP_Z + 0.03,
+            "sprinting crossed the gate"
+        );
+        world.actor_data::<Player>().grounded && position.z >= GATE_STOP_Z - 0.025
+    });
+    let takeoff_y = app.world().actor_data::<Transform>().translation.y;
+    queue_key(&mut app, KeyCode::ShiftLeft, "", Released);
+    queue_key(&mut app, KeyCode::Space, " ", Pressed);
+    app.update();
+    queue_key(&mut app, KeyCode::Space, " ", Released);
+    let mut rose = false;
+    for _ in 0..100 {
+        app.update();
+        let world = app.world();
+        let position = world.actor_data::<Transform>().translation;
+        assert!(position.z <= GATE_STOP_Z + 0.03, "jumping crossed the gate");
+        rose |= position.y > takeoff_y + 0.4;
+        if rose && world.actor_data::<Player>().grounded {
+            assert!((position.y - takeoff_y).abs() < 0.08);
+            assert!((position.z - GATE_STOP_Z).abs() < 0.06);
+            return;
+        }
+    }
+    panic!("the player did not jump and land against the gate");
+}
+
+pub(super) fn provoke_guards_and_wait_for_defeat(app: &mut App) {
+    let keeper = WorldLayout::Outpost.keeper();
+    place_player(app, keeper + Vec3::new(0.0, 0.905, 1.65));
+    let world = app.world_mut();
+    let nemi = world
+        .query_filtered::<Entity, With<crate::nemi::Nemi>>()
+        .single(world)
+        .expect("outpost has Nemi");
+    let player = world.player_entity();
+    world.write_message(Hit {
+        source: player,
+        target: nemi,
+        damage: 1,
+        contact: None,
+    });
+    app.update();
+    assert!(app.world().resource::<OutpostSecurity>().hostile);
+    assert!(
+        app.world()
+            .resource::<QuestJournal>()
+            .has_occurred(QuestAction::AttackedNemi)
+    );
+    step_until(app, 600, |world| {
+        *world.resource::<State<GameState>>().get() == GameState::GameOver
+    });
+    let world = app.world_mut();
+    let mut guards = world.query::<(&GuardPost, &Transform)>();
+    assert_eq!(guards.iter(world).count(), 2);
+    assert!(
+        guards
+            .iter(world)
+            .all(|(post, pose)| pose.translation.xz().distance(post.home().xz()) > 1.0),
+        "both guards must leave their posts when Nemi is attacked"
+    );
+}
+
+#[test]
+fn waystones_block_the_player_capsule_from_four_sides() {
+    playing_game()
+        .world_mut()
+        .run_system_once(check_pillars)
+        .expect("shipped Waystones must be ready to probe");
+}
+
+fn check_pillars(
+    nodes: Query<(&Name, &GlobalTransform)>,
+    parents: Query<&ChildOf>,
+    colliders: Query<Entity, With<Collider>>,
+    capsule: Single<&Collider, With<Player>>,
+    mover: MoveAndSlide,
+) {
+    let pillars: BTreeMap<_, _> = nodes
+        .iter()
+        .filter(|(name, _)| {
+            name.as_str().starts_with("Waystone") && !name.as_str().starts_with("Waystone lamp")
+        })
+        .map(|(name, transform)| (name.as_str(), transform.translation()))
+        .collect();
+    assert!(!pillars.is_empty(), "the trail must have Waystones");
+    for (name, center) in pillars {
+        // Isolate each pillar so a nearby wall cannot mask missing collision.
+        let filter =
+            SpatialQueryFilter::from_excluded_entities(colliders.iter().filter(|entity| {
+                !std::iter::once(*entity)
+                    .chain(parents.iter_ancestors(*entity))
+                    .any(|ancestor| {
+                        nodes
+                            .get(ancestor)
+                            .is_ok_and(|(node, _)| node.as_str() == name)
+                    })
+            }));
+        for side in [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z] {
+            let start = center + side * 2.0 - Vec3::Y * 0.455;
+            let output = mover.move_and_slide(
+                *capsule,
+                start,
+                Quat::IDENTITY,
+                -side * 5.0,
+                Duration::from_secs(1),
+                &MoveAndSlideConfig::default(),
+                &filter,
+                |_| MoveAndSlideHitResponse::Accept,
+            );
+            let gap = (output.position - center).dot(side);
+            assert!(
+                (0.5..1.0).contains(&gap),
+                "{name}: capsule must stop at the pillar from {side:?}; final gap {gap}"
+            );
+        }
+    }
+}
+
+#[test]
+fn shipped_worms_are_grounded_and_leave_the_surface_route_clear() {
+    playing_game()
+        .world_mut()
+        .run_system_once(check_worm_sites)
+        .expect("shipped worm sites must be ready to probe");
+}
+
+fn check_worm_sites(
+    worms: Query<(Entity, &Transform, &Collider, &crate::save::EncounterId), With<Worm>>,
+    spatial: SpatialQuery,
+) {
+    for key in [
+        "near_trail_worm",
+        "far_trail_worm",
+        "cavern_worm",
+        "relay_junction_worm",
+    ] {
+        let (entity, pose, body, _) = worms
+            .iter()
+            .find(|(_, _, _, id)| id.key().as_str() == key)
+            .unwrap_or_else(|| panic!("missing shipped worm {key}"));
+        let origin = pose.translation + Vec3::Y;
+        let support = spatial
+            .cast_ray(
+                origin,
+                Dir3::NEG_Y,
+                2.0,
+                true,
+                &SpatialQueryFilter::from_excluded_entities([entity]),
+            )
+            .unwrap_or_else(|| panic!("{key} must have support"));
+        assert!(
+            (support.distance - 1.0 - GROUND_OFFSET).abs() < 0.03,
+            "{key} is not grounded"
+        );
+        if key == "relay_junction_worm" {
+            continue;
+        }
+        assert!(
+            spatial
+                .shape_intersections(
+                    body,
+                    pose.translation,
+                    pose.rotation,
+                    &SpatialQueryFilter::from_excluded_entities([entity, support.entity]),
+                )
+                .is_empty(),
+            "{key} overlaps an obstacle"
+        );
+        let lane = Vec3::new(0.0, origin.y, pose.translation.z + 2.0);
+        assert!(
+            spatial
+                .cast_ray(lane, Dir3::NEG_Z, 4.0, true, &SpatialQueryFilter::default())
+                .is_none(),
+            "{key} must leave the central route clear"
+        );
+    }
+}

@@ -1032,7 +1032,7 @@ pub(super) fn check_rim(
                         .expect("crossing edge needs only a small number of samples"),
             );
             for y in [-0.45, 2.1, 7.1] {
-                super::perimeter::assert_blocked(
+                crate::world::perimeter::assert_blocked(
                     &spatial,
                     capsule,
                     &filter,

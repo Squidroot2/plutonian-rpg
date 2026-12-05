@@ -166,19 +166,17 @@ pub struct Player {
 pub(crate) type PlayerRead<'w, 's, T> = Single<'w, 's, Ref<'static, T>, With<Player>>;
 pub(crate) type PlayerWrite<'w, 's, T> = Single<'w, 's, &'static mut T, With<Player>>;
 
-#[cfg(any(test, feature = "smoke"))]
+#[cfg(test)]
 pub(crate) trait PlayerWorldExt {
     fn player_entity(&self) -> Entity;
-    #[cfg(test)]
     fn actor_data<T: Component>(&self) -> &T;
     fn actor_data_mut<T: Component<Mutability = bevy::ecs::component::Mutable>>(
         &mut self,
     ) -> Mut<'_, T>;
-    #[cfg(test)]
     fn set_player_data(&mut self, data: impl Bundle);
 }
 
-#[cfg(any(test, feature = "smoke"))]
+#[cfg(test)]
 impl PlayerWorldExt for World {
     fn player_entity(&self) -> Entity {
         self.try_query_filtered::<Entity, With<Player>>()
@@ -187,7 +185,6 @@ impl PlayerWorldExt for World {
             .expect("this operation requires one player")
     }
 
-    #[cfg(test)]
     fn actor_data<T: Component>(&self) -> &T {
         self.get::<T>(self.player_entity())
             .expect("the component belongs to the player")
@@ -201,7 +198,6 @@ impl PlayerWorldExt for World {
             .expect("the mutable component belongs to the player")
     }
 
-    #[cfg(test)]
     fn set_player_data(&mut self, data: impl Bundle) {
         let player = self.player_entity();
         self.entity_mut(player).insert(data);

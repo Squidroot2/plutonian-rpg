@@ -2,6 +2,9 @@
 //! It also verifies that shipped GLB collision scenes create Avian colliders
 //! and that bed-save rollback restores the shipped world's gameplay state.
 
+mod outpost;
+mod relay;
+
 use std::time::Duration;
 
 use crate::{
@@ -20,7 +23,7 @@ use crate::{
     powers::KnownPowers,
     quest::{CONTAIN_THE_HUSHCAPS, OLD_RELAY, QuestAction, QuestJournal, QuestStatus},
     save::{Bed, EncounterId, RunSave, SaveAtBed},
-    storage::{ChestId, ChestStorage},
+    storage::{ChestId, ChestStorage, WeaponRackStorage},
     trading::Scrip,
     world::WorldLayout,
 };
@@ -81,8 +84,44 @@ fn game() -> App {
 }
 
 #[test]
-fn game_boots_headlessly() {
-    let _app = playing_game();
+fn defeat_without_a_checkpoint_starts_the_run_fresh() {
+    let mut app = playing_game();
+    let world = app.world_mut();
+    let player = world.player_entity();
+    let initial_scrap = world.actor_data::<Inventory>().count(ItemKind::Scrap);
+    assert!(world.actor_data_mut::<Inventory>().add(ItemKind::Scrap, 1));
+    world
+        .resource_mut::<QuestJournal>()
+        .record(QuestAction::TalkedToNemi);
+    world.write_message(Hit {
+        source: player,
+        target: player,
+        damage: u16::MAX,
+        contact: None,
+    });
+    step_until(&mut app, 50, |world| {
+        *world.resource::<State<GameState>>().get() == GameState::GameOver
+    });
+    app.world_mut()
+        .resource_mut::<NextState<GameState>>()
+        .set(GameState::Loading);
+    step_until(&mut app, 20_000, |world| {
+        *world.resource::<State<GameState>>().get() == GameState::Playing
+            && world.actor_data::<Player>().grounded
+    });
+    let world = app.world();
+    assert_ne!(world.player_entity(), player);
+    assert!(world.resource::<RunSave>().checkpoint().is_none());
+    assert!(
+        world
+            .resource::<QuestJournal>()
+            .expects(QuestAction::TalkedToNemi)
+    );
+    assert_eq!(
+        world.actor_data::<Inventory>().count(ItemKind::Scrap),
+        initial_scrap
+    );
+    assert!(world.actor_data::<Health>().is_full());
 }
 
 pub(crate) fn playing_game() -> App {
@@ -393,21 +432,25 @@ fn toggle_holster(app: &mut App) {
 
 /// Tap a key through the keyboard events the headless app reads each frame.
 fn tap_key(app: &mut App, key_code: KeyCode, character: &str) {
-    use bevy::input::{
-        ButtonState,
-        keyboard::{Key, KeyboardInput},
-    };
+    use bevy::input::ButtonState;
+
     for state in [ButtonState::Pressed, ButtonState::Released] {
-        app.world_mut().write_message(KeyboardInput {
-            key_code,
-            logical_key: Key::Character(character.into()),
-            state,
-            text: None,
-            repeat: false,
-            window: Entity::PLACEHOLDER,
-        });
+        queue_key(app, key_code, character, state);
         app.update();
     }
+}
+
+fn queue_key(app: &mut App, key_code: KeyCode, character: &str, state: bevy::input::ButtonState) {
+    use bevy::input::keyboard::{Key, KeyboardInput};
+
+    app.world_mut().write_message(KeyboardInput {
+        key_code,
+        logical_key: Key::Character(character.into()),
+        state,
+        text: None,
+        repeat: false,
+        window: Entity::PLACEHOLDER,
+    });
 }
 
 #[test]
@@ -1200,28 +1243,13 @@ fn bed_save_death_and_reload_restore_the_world() {
             .get_mut(ChestId::Lamp)
             .add(ItemKind::Battery, 1)
     );
-    let nemi = world
-        .query_filtered::<Entity, With<crate::nemi::Nemi>>()
-        .single(world)
-        .expect("outpost has Nemi");
-    world.write_message(Hit {
-        source: old_player,
-        target: nemi,
-        damage: 1,
-        contact: None,
-    });
-    app.update();
-    assert!(app.world().resource::<OutpostSecurity>().hostile);
-    let world = app.world_mut();
-    world.write_message(Hit {
-        source: Entity::PLACEHOLDER,
-        target: old_player,
-        damage: u16::MAX,
-        contact: None,
-    });
-    step_until(&mut app, 100, |world| {
-        *world.resource::<State<GameState>>().get() == GameState::GameOver
-    });
+    assert_eq!(
+        world
+            .resource_mut::<WeaponRackStorage>()
+            .withdraw(ItemKind::FieldSpear),
+        Some(false)
+    );
+    outpost::provoke_guards_and_wait_for_defeat(&mut app);
     app.add_observer(|gain: On<LevelGained>| {
         panic!(
             "checkpoint reload replayed the celebration for level {}",
@@ -1240,6 +1268,10 @@ fn bed_save_death_and_reload_restore_the_world() {
     let world = app.world_mut();
     assert_eq!(world.resource::<crate::save::RespawnClock>().day(), 1);
     assert_restored_state(world, old_player);
+    assert_eq!(
+        world.resource::<WeaponRackStorage>().slots,
+        [Some(ItemKind::FieldSpear), Some(ItemKind::Trident)]
+    );
     assert!(world.resource::<ExperienceNotice>().text.is_none());
     assert!(
         !world
@@ -1252,6 +1284,9 @@ fn bed_save_death_and_reload_restore_the_world() {
 
 fn prepare_saved_state(app: &mut App) {
     let world = app.world_mut();
+    let mut rack = world.resource_mut::<WeaponRackStorage>();
+    assert!(rack.deposit(ItemKind::FieldSpear, false));
+    assert!(rack.deposit(ItemKind::Trident, false));
     for action in [
         QuestAction::TalkedToNemi,
         QuestAction::RecoveredCore,
