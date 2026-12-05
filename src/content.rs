@@ -213,15 +213,21 @@ pub(crate) struct LoadedCatalogs {
     pub(crate) npcs: Npcs,
     pub(crate) powers: Powers,
     pub(crate) recipes: Recipes,
-    #[allow(
-        dead_code,
-        reason = "Loaded and validated by the shared loader; read in tests and available for future tool callers"
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "Loaded and validated by the shared loader; read in tests and available for future tool callers"
+        )
     )]
     pub(crate) locations: Option<Locations>,
     pub(crate) backgrounds: Backgrounds,
-    #[allow(
-        dead_code,
-        reason = "Loaded and validated by the shared loader; read in tests and available for future tool callers"
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "Loaded and validated by the shared loader; read in tests and available for future tool callers"
+        )
     )]
     pub(crate) dialogue: Option<crate::dialogue::DialogueCatalog>,
     pub(crate) quests: Option<crate::quest::QuestCatalog>,

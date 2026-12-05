@@ -294,9 +294,12 @@ pub enum EquipRequest {
 pub struct UnequipRequest(pub EquipmentSlot);
 #[derive(Component, Clone, Copy, Debug)]
 pub struct WornEquipment {
-    #[allow(
-        dead_code,
-        reason = "Read by the smoke scenarios when asserting on worn gear."
+    #[cfg_attr(
+        not(feature = "smoke"),
+        expect(
+            dead_code,
+            reason = "Read by the smoke scenarios when asserting on worn gear."
+        )
     )]
     pub slot: EquipmentSlot,
     pub item: ItemKind,
