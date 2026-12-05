@@ -217,6 +217,7 @@ fn initial_tradables_have_positive_base_values_and_non_positive_is_rejected() {
         ItemKind::WormMeat,
         ItemKind::RoachMeat,
         ItemKind::Mycelium,
+        ItemKind::Tuber,
         ItemKind::MethanePouch,
         ItemKind::Scrap,
         ItemKind::MethaneIce,
