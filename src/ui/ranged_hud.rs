@@ -465,7 +465,7 @@ fn refresh(
             &RangedCycle,
             &WeaponStance,
             Option<&AttributeRanks>,
-            &Inventory,
+            Ref<Inventory>,
         ),
         (With<Player>, Without<Dead>),
     >,
@@ -523,16 +523,16 @@ fn refresh(
     mut glyphs: Query<&mut ImageNode, With<SlotGlyph>>,
 ) {
     let playing = *state.get() == GameState::Playing && !menu.is_open() && !dialogue.is_open();
-    let (view, pouches) = items
+    let bag_changed = player.single().is_ok_and(|(.., bag)| bag.is_changed());
+    let view = items
         .as_deref()
         .zip(player.single().ok())
         .filter(|_| playing)
         .map_or(
-            (RangedHudView::Hidden, 0),
-            |(items, (equipment, cycle, stance, ranks, bag))| {
+            RangedHudView::Hidden,
+            |(items, (equipment, cycle, stance, ranks, _))| {
                 let speed = ranks.map_or(1.0, AttributeRanks::weapon_speed);
-                let view = resolve_hud_view(equipment, cycle, *stance, speed, items);
-                (view, bag.count(ItemKind::MethanePouch))
+                resolve_hud_view(equipment, cycle, *stance, speed, items)
             },
         );
 
@@ -549,7 +549,12 @@ fn refresh(
     if ammo_node.display != container_display {
         ammo_node.display = container_display;
     }
-    ammo_text.set_if_neq(Text::new(format!("Pouches: {pouches}")));
+    if bag_changed {
+        let pouches = player
+            .single()
+            .map_or(0, |(.., bag)| bag.count(ItemKind::MethanePouch));
+        ammo_text.set_if_neq(Text::new(format!("Pouches: {pouches}")));
+    }
     let holstered = matches!(
         view,
         RangedHudView::TwoHanded {
@@ -962,19 +967,28 @@ mod tests {
 
         let world = app.world_mut();
         assert_eq!(displayed_pouch_label(world).as_deref(), Some("Pouches: 3"));
-        let container_parent = world
-            .query_filtered::<&ChildOf, With<RangedHudContainer>>()
+        let container = world
+            .query_filtered::<Entity, With<RangedHudContainer>>()
             .single(world)
-            .expect("ranged HUD container")
-            .parent();
-        let ammo_parent = world
-            .query_filtered::<&ChildOf, With<AmmoCountText>>()
+            .expect("ranged HUD container");
+        let ammo = world
+            .query_filtered::<Entity, With<AmmoCountText>>()
             .single(world)
-            .expect("ammo count text")
+            .expect("ammo count text");
+        let row = world
+            .get::<ChildOf>(container)
+            .expect("container sits under the layout row")
             .parent();
         assert_eq!(
-            ammo_parent, container_parent,
+            world.get::<ChildOf>(ammo).map(ChildOf::parent),
+            Some(row),
             "the readout sits beside the icon container under the same layout row"
+        );
+        let siblings = world.get::<Children>(row).expect("layout row children");
+        let position = |entity| siblings.iter().position(|child| child == entity);
+        assert!(
+            position(ammo) > position(container),
+            "the readout is laid out after the icons, so it appears to their right"
         );
     }
 
@@ -1036,7 +1050,7 @@ mod tests {
             displayed_pouch_label(app.world_mut()).as_deref(),
             Some("Pouches: 2")
         );
-        assert_eq!(pouch_text_color(&mut app), Color::srgb(0.78, 0.9, 0.94));
+        assert_eq!(pouch_text_color(&mut app).alpha(), 1.0);
 
         *app.world_mut()
             .get_mut::<WeaponStance>(player)

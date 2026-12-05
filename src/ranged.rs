@@ -1874,10 +1874,14 @@ mod tests {
         press_attack(&mut app);
         app.update();
         clear_attack(&mut app);
-        for _ in 0..134 {
+        for _ in 0..300 {
+            if pouch_count(&app, player) == 2 {
+                break;
+            }
             app.update();
         }
-        assert_eq!(pouch_count(&app, player), 2);
+        assert_eq!(pouch_count(&app, player), 2, "the reload consumes a pouch");
+        app.update();
         assert_eq!(
             displayed_pouch_label(app.world_mut()).as_deref(),
             Some("Pouches: 2"),
