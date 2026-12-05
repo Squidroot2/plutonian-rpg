@@ -72,7 +72,7 @@ impl Inventory {
             u32::MAX
         }
     }
-    /// Loaded ranged weapons in this stack, always below the stack count.
+    /// Loaded ranged weapons in this stack, at most the stack count.
     pub fn loaded_count(&self, item: ItemKind) -> u32 {
         self.loaded.get(&item).copied().unwrap_or(0)
     }

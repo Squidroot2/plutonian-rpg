@@ -3,8 +3,9 @@
 //! The firing cycle follows the ranged-weapons design: firing requires the
 //! weapon drawn and loaded, firing empties the weapon, and pressing the
 //! hand's attack control or the Reload control while empty starts a reload
-//! that consumes one methane pouch from the bag on completion. Dodging or holstering cancels
-//! a reload and leaves the weapon empty. Reload and post-fire recovery scale
+//! that consumes one methane pouch from the bag on completion. Dodging, blocking, holstering,
+//! or swapping the hand's weapon away cancels a reload and leaves the weapon empty.
+//! Reload and post-fire recovery scale
 //! with the Agility weapon-speed multiplier, and every shot scales with the
 //! shooter's `RangedDamageMultiplier`.
 //!
@@ -70,7 +71,7 @@ pub(crate) struct Aiming;
 
 /// The in-progress ranged action for one hand. Firing recovers before that
 /// hand can act again, and reloading runs until it completes or a dodge,
-/// holster, or swap cancels it.
+/// block, holster, or swap cancels it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) enum RangedPhase {
     #[default]
@@ -272,7 +273,7 @@ fn setup_visuals(
     });
 }
 
-/// Dialogue opening drops aim and freezes the cycle through an empty reload.
+/// Dialogue opening drops aim and cancels the cycle.
 /// Equipment mutations stay in observers; this only resets cycle state.
 fn maintain(
     dialogue: Res<Dialogue>,
@@ -415,7 +416,7 @@ fn aim(
 
 /// The firing cycle, one phase per hand: fire when loaded, reload when
 /// empty. Firing empties the hand's weapon and recovers; reloading consumes
-/// one methane pouch on completion. Dodging, holstering, or swapping the
+/// one methane pouch on completion. Dodging, blocking, holstering, or swapping the
 /// hand's weapon away cancels its reload with an empty gun.
 fn cycle(
     time: Res<Time>,
@@ -528,8 +529,8 @@ fn cycle(
     }
 }
 
-/// Advance one hand's reload step, cancelling on dodge, holster, or weapon
-/// swap. Completion only triggers the pouch consumption; the observer
+/// Advance one hand's reload step, cancelling on dodge, block, holster, or
+/// weapon swap. Completion only triggers the pouch consumption; the observer
 /// applies it.
 fn update_reload(
     items: &Items,

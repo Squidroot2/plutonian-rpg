@@ -84,7 +84,9 @@ impl Default for AttributeRanks {
 }
 
 impl AttributeRanks {
-    /// Playback rate for weapon actions; durations are divided by this value.
+    /// Agility-derived playback rate; action durations are divided by this
+    /// value. It scales melee strikes, ranged reloads and post-fire recovery,
+    /// shield raise and lowering, guard actions, and power casts.
     pub(crate) fn weapon_speed(&self) -> f32 {
         1.0 + (f32::from(self.rank(AttributeId::Agility)) - f32::from(DEFAULT_RANK))
             * WEAPON_SPEED_PER_AGILITY_RANK
@@ -106,6 +108,8 @@ impl AttributeRanks {
         self
     }
 
+    /// Shared actor components without the Focus pool; NPCs and guards use
+    /// these while the player alone also takes `focus_components`.
     pub(crate) fn actor_components(self) -> impl Bundle {
         let effects = self.effects();
         self.actor_components_with_effects(&effects)
@@ -411,7 +415,7 @@ impl AttributeEffects {
         self
     }
 
-    /// NPCs use the shared actor components without the player's Focus pool.
+    /// The player's Focus pool components: Uumma and power-strength scaling.
     pub(crate) fn focus_components(&self) -> (Uumma, PowerStrengthMultiplier) {
         (Uumma::new(self.uumma, self.uumma_per_second), self.power)
     }

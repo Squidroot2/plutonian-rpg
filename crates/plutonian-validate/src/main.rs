@@ -5,7 +5,7 @@ use std::{path::PathBuf, process::ExitCode};
 #[derive(Parser)]
 #[command(name = "plutonian-validate", version)]
 struct Cli {
-    /// Directory containing the items, enemies, NPCs, world, dialogue, and quests catalogs.
+    /// Directory containing the items, enemies, placements, NPCs, powers, recipes, locations, backgrounds, dialogue, and quests catalogs.
     #[arg(long, default_value = "data")]
     data_root: PathBuf,
 }
