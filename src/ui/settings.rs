@@ -1747,10 +1747,10 @@ mod tests {
     }
 
     #[test]
-    fn options_diagnostics_defaults_only_in_debug_with_feature() {
+    fn options_diagnostics_defaults_to_feature_flag() {
         assert_eq!(
             crate::Options::default().diagnostics,
-            cfg!(all(feature = "diagnostics", debug_assertions))
+            cfg!(feature = "diagnostics")
         );
     }
 

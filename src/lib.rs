@@ -108,7 +108,7 @@ impl Default for Options {
             crossing: false,
             no_screenshots: false,
             windowed: false,
-            diagnostics: cfg!(all(feature = "diagnostics", debug_assertions)),
+            diagnostics: cfg!(feature = "diagnostics"),
             save_dir: None,
             config_dir: None,
         }
