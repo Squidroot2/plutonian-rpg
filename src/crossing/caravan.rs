@@ -5,6 +5,7 @@ use super::{CrossingGate, GATE_CENTER, village};
 use crate::{
     combat::{Health, HitReaction, RemoveColliderOnDeath},
     content::{ContentId, Items, NpcId, Npcs},
+    crafting::METHANE_POUCH_RECIPE,
     dialogue::{DialogueContextMut, DialogueRegistry, ReplyId},
     dungeon::Area,
     equipment::bind_equipment_attachments,
@@ -12,7 +13,7 @@ use crate::{
     loading::GameAssets,
     nemi::FleeState,
     player::{ActorVisual, NpcGait, Player, bind_actor_animation},
-    quest::{MYCELIUM_GOAL, QuestAction, QuestJournal},
+    quest::{MYCELIUM_GOAL, QuestAction, QuestJournal, TOVANS_CRAFTING, TOVANS_MYCELIUM},
     save::RunSave,
     terrain::{ground_heading, walkable_height},
     trading::{Merchant, item_prices},
@@ -38,6 +39,10 @@ const TOVAN_PURSE: u64 = 300;
 const SHOW_MYCELIUM: &str = "show_mycelium";
 const SAMPLES_NEEDED: ReplyId = ReplyId("samples_needed");
 const SAMPLES_EXAMINED: ReplyId = ReplyId("samples_examined");
+const LEARN_CRAFTING: &str = "learn_crafting";
+const REPORT_CRAFTING: &str = "report_crafting";
+const CRAFTING_TAUGHT: ReplyId = ReplyId("crafting_taught");
+const CRAFTING_REPORTED: ReplyId = ReplyId("crafting_reported");
 
 /// Build Tovan's baseline workshop stock and purse (never stocking Mycelium).
 pub(crate) fn tovan_merchant() -> Merchant {
@@ -66,6 +71,33 @@ pub(crate) fn register_topics(handlers: &mut DialogueRegistry) {
         |context| context.journal.expects(QuestAction::ShowedTovanMycelium),
         &[SAMPLES_NEEDED, SAMPLES_EXAMINED],
         examine_samples,
+    );
+    handlers.register(
+        TOVAN,
+        LEARN_CRAFTING,
+        |context| {
+            context.can_trade
+                && context.journal.is_complete(TOVANS_MYCELIUM)
+                && context
+                    .journal
+                    .can_start(TOVANS_CRAFTING, QuestAction::AcceptedTovanCrafting)
+        },
+        &[CRAFTING_TAUGHT],
+        |context| {
+            context.journal.record(QuestAction::AcceptedTovanCrafting);
+            context.known_recipes.learn(METHANE_POUCH_RECIPE);
+            CRAFTING_TAUGHT
+        },
+    );
+    handlers.register(
+        TOVAN,
+        REPORT_CRAFTING,
+        |context| context.journal.expects(QuestAction::ReportedTovanCrafting),
+        &[CRAFTING_REPORTED],
+        |context| {
+            context.journal.record(QuestAction::ReportedTovanCrafting);
+            CRAFTING_REPORTED
+        },
     );
 }
 
@@ -673,8 +705,9 @@ mod tests {
     use crate::{
         attributes::PriceMultiplier,
         content::test_items,
+        crafting::KnownRecipes,
         inventory::Inventory,
-        quest::{CONTAIN_THE_HUSHCAPS, TOVANS_MYCELIUM, test_relay_journal},
+        quest::{CONTAIN_THE_HUSHCAPS, test_relay_journal},
         trading::{Scrip, ShopUnlocks},
     };
 
@@ -710,14 +743,15 @@ mod tests {
         world.spawn(Player::default());
         world.resource_scope(|world, journal: Mut<QuestJournal>| {
             world.resource_scope(|world, shop_unlocks: Mut<ShopUnlocks>| {
-                let mut query = world.query::<(&mut Inventory, &mut Scrip)>();
-                let (inventory, scrip) = query
+                let mut query = world.query::<(&mut Inventory, &mut Scrip, &mut KnownRecipes)>();
+                let (inventory, scrip, known_recipes) = query
                     .single_mut(world)
                     .expect("the player must have inventory and scrip");
                 let mut context = DialogueContextMut {
                     journal,
                     inventory,
                     scrip,
+                    known_recipes,
                     items,
                     charm,
                     shop_unlocks,

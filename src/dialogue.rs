@@ -4,6 +4,7 @@ use crate::{
     combat::Dead,
     content::Items,
     controls::{Control, Keybinds},
+    crafting::KnownRecipes,
     dungeon::Area,
     interaction::{INTERACT_HEIGHT, INTERACT_RANGE, unobstructed},
     inventory::Inventory,
@@ -242,6 +243,7 @@ pub(crate) struct DialogueContextMut<'a> {
     pub(crate) journal: Mut<'a, QuestJournal>,
     pub(crate) inventory: Mut<'a, Inventory>,
     pub(crate) scrip: Mut<'a, Scrip>,
+    pub(crate) known_recipes: Mut<'a, KnownRecipes>,
     pub(crate) items: &'a Items,
     pub(crate) charm: PriceMultiplier,
     pub(crate) shop_unlocks: Mut<'a, ShopUnlocks>,
@@ -580,6 +582,7 @@ pub(crate) fn handle_input(
             &PriceMultiplier,
             &mut Inventory,
             &mut Scrip,
+            &mut KnownRecipes,
         ),
         Without<Dead>,
     >,
@@ -614,8 +617,16 @@ pub(crate) fn handle_input(
         return;
     };
     let (speaker, profile) = (*speaker, *profile);
-    let Ok((player_entity, player, player_transform, ranks, &charm, inventory, scrip)) =
-        players.single_mut()
+    let Ok((
+        player_entity,
+        player,
+        player_transform,
+        ranks,
+        &charm,
+        inventory,
+        scrip,
+        known_recipes,
+    )) = players.single_mut()
     else {
         dialogue.request_close();
         return;
@@ -659,6 +670,7 @@ pub(crate) fn handle_input(
         journal: journal.into(),
         inventory,
         scrip,
+        known_recipes,
         items: &items,
         charm,
         shop_unlocks: shop_unlocks.into(),

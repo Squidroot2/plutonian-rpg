@@ -362,7 +362,7 @@
     "npc_contributions": [],
     "player": 70
   },
-  "format_version": 27,
+  "format_version": 28,
   "inventory": {
     "stacks": {
       "battery": 1,
@@ -388,6 +388,7 @@
         "completed": [
           "report_hushcap"
         ],
+        "crafted": 0,
         "outcome": {
           "Active": "defeat_hushcaps"
         }
@@ -398,6 +399,7 @@
           "meet_nemi",
           "return_core"
         ],
+        "crafted": 0,
         "outcome": "Completed"
       },
       "old_relay": {
@@ -407,6 +409,7 @@
           "open_gate",
           "read_log"
         ],
+        "crafted": 0,
         "outcome": "Completed"
       }
     }

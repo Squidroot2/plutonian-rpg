@@ -274,6 +274,12 @@ fn sync(
                                 text_style(17.0),
                             ));
                         }
+                        if let Some((_, goal)) = objective.craft_goal() {
+                            details.spawn((
+                                Text::new(format!("Crafted  {}/{goal}", progress.crafted)),
+                                text_style(17.0),
+                            ));
+                        }
                         details.spawn((Text::new(&objective.directions), text_style(17.0)));
                     }
                     QuestOutcome::Completed => {

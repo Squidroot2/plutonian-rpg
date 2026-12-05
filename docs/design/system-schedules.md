@@ -315,6 +315,8 @@ and [Respawning](respawning.md) and [Shops](shops.md) for sleep's effects.
   Both keyboard and pointer actions send a `CraftRequest`;
   the core observer rechecks station reach and recipe knowledge before updating the backpack
   ([`src/ui/crafting_ui.rs`](../../src/ui/crafting_ui.rs), [`src/crafting.rs`](../../src/crafting.rs)).
+  A successful craft emits `Crafted`, which `QuestPlugin` observes to credit active crafting objectives
+  ([`src/quest.rs`](../../src/quest.rs)).
 - Title button styling and name-prompt refresh run in `Title`.
   `ProfessionPlugin` chains `process` → `render` → `select_hovered` →
   `style_profession` → `refresh_profession` in `Title`,

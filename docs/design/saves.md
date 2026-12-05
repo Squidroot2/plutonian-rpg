@@ -191,7 +191,8 @@ The remaining top-level fields are `player_name`, `background`, `journal`, `inve
 `scrip`, `merchants`, and `discovered_locations`.
 Item, dungeon, encounter, pickup, and NPC IDs use their stable string keys.
 Dungeon progress is keyed by dungeon ID; global flags live in `world`.
-Quest progress is keyed by quest ID and records its outcome and completed objective IDs.
+Quest progress is keyed by quest ID
+and records its outcome, completed objective IDs, and the number of items crafted for its active objective.
 Inventories and each chest map item IDs to quantities,
 while equipment maps slot names to item IDs.
 Pickups contain a stack and a three-coordinate position.

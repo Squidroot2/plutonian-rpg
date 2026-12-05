@@ -105,10 +105,11 @@ Ordinary quests do not ask the player to craft.
 ## The tutorial quest
 
 Tovan's quest after his shop opens teaches crafting.
-He grants the methane pouch recipe,
-and the quest completes by the player crafting pouches —
-counted by the crafting itself,
+Accepting the lesson teaches the methane pouch recipe.
+The journal counts successful crafts toward the objective,
 so buying pouches from his shelf cannot satisfy it.
+Once the objective is met, the player reports back to Tovan for quest XP
+and keeps the pouches.
 The quest is the player's supply chain made visible:
 he sells the staples, the caverns provide the mycelium,
 and the station turns them into the ammunition
@@ -117,4 +118,5 @@ the rest of the game will keep asking for.
 ## Saved state
 
 Known recipes are saved with the player's other learned state.
+Partial crafting objectives are saved in the quest journal.
 The day's meal is also saved state; it is covered in `food.md`.
