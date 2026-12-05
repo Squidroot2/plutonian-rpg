@@ -253,7 +253,8 @@ Follow [Version bump](../contributing/save_version_bump.md) to roll both fixture
 
 ## Golden saves
 
-The [golden saves developer guide](../contributing/golden_saves.md) covers capture, regeneration, and fixture checks.
+The [golden saves developer guide](../contributing/golden_saves.md) covers fixture capture,
+build-only generation, launch, and fixture checks.
 
 Commit one JSON fixture per scenario at `golden-saves/<scenario>/<scenario>.json`.
 The `after-old-relay` fixture comes from a bed save after the survey log was read and the Old Relay quest was completed.
@@ -261,16 +262,14 @@ To capture a new fixture, play to the desired state, save at the bed, and quit.
 Run `cargo run --locked --bin plutonian-save -- inspect --json PATH > golden-saves/<scenario>/<scenario>.json`,
 where `PATH` names the captured save.
 
-Run `python3 scripts/saves/golden_saves.py` to generate the saves.
-For each scenario, the script writes the generated `.save` beside its JSON fixture,
-replacing existing saves in that directory with a save named for the stored player and current Unix time.
-Generated `.save` files are ignored by Git.
-After testing, rerun the script to restore the scenario from its committed JSON fixture.
-
-Launch with `cargo run --locked -- --save-dir golden-saves/<scenario>`,
-then select the generated save in **Load Game**.
-Relative directories resolve against the process working directory.
+Run `python3 scripts/saves/golden_saves.py` to build one `.save` per fixture
+directly under the disposable, Git-ignored `target/golden-saves/` directory.
+The generator validates the complete new set before replacing its direct `.save` entries,
+so a failed fixture leaves the previous successful set available.
+Use `scripts/play_golden_saves.sh` to build the set and launch the game with that directory;
+its numbered scenario list matches the **Load Game** order.
 The override applies to listing, loading, saving, and deletion.
+Keep captures in a separate directory so rebuilding fixtures does not remove them.
 Smoke scenarios use separate temporary directories.
 The game logs the resolved directory at startup.
 

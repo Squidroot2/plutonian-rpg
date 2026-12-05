@@ -6,18 +6,21 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
-import time
 
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = ROOT / "golden-saves"
+OUTPUT = ROOT / "target" / "golden-saves"
 
 
 def fixture_data(path):
     if path.parent.name != path.stem:
         raise ValueError(f"{path.name} must be stored in its matching scenario directory")
-    with path.open(encoding="utf-8") as source:
-        data = json.load(source)
+    try:
+        with path.open(encoding="utf-8") as source:
+            data = json.load(source)
+    except json.JSONDecodeError as error:
+        raise ValueError(f"{path} is not valid JSON: {error}") from error
     name = data.get("player_name") if isinstance(data, dict) else None
     if not isinstance(name, str) or not (1 <= len(name) <= 16):
         raise ValueError(f"{path.name} has an invalid player_name")
@@ -31,14 +34,7 @@ def regenerate(directory, fixtures, command, check):
     environment.setdefault("BEVY_ASSET_ROOT", str(ROOT))
     for fixture in fixtures:
         data = fixture_data(fixture)
-        scenario = directory / fixture.parent.name
-        if scenario.is_symlink():
-            raise ValueError(f"Scenario directory is a symlink: {scenario}")
-        scenario.mkdir(exist_ok=True)
-        for old_save in scenario.glob("*.save"):
-            if old_save.is_symlink() or old_save.is_file():
-                old_save.unlink()
-        output = scenario / f"{data['player_name']}-{int(time.time())}.save"
+        output = directory / f"{fixture.parent.name}.save"
         subprocess.run(
             [*command, "create", fixture, "--output", output],
             check=True, cwd=ROOT, env=environment,
@@ -50,7 +46,31 @@ def regenerate(directory, fixtures, command, check):
             if json.loads(inspected) != data:
                 raise ValueError(f"{fixture.name} changed during the save round trip")
             print(f"Round trip passed for {fixture.name}")
-        else:
+
+
+def validate_output_directory():
+    if OUTPUT.is_symlink():
+        raise ValueError(f"Output directory is a symlink: {OUTPUT}")
+    if OUTPUT.exists() and not OUTPUT.is_dir():
+        raise ValueError(f"Output path is not a directory: {OUTPUT}")
+
+
+def build(fixtures, command):
+    target = OUTPUT.parent
+    target.mkdir(parents=True, exist_ok=True)
+    validate_output_directory()
+    with tempfile.TemporaryDirectory(prefix="plutonian-golden-", dir=target) as temp:
+        staged = Path(temp)
+        regenerate(staged, fixtures, command, check=False)
+        OUTPUT.mkdir(exist_ok=True)
+        for old_save in OUTPUT.iterdir():
+            if old_save.suffix == ".save" and (
+                old_save.is_symlink() or old_save.is_file()
+            ):
+                old_save.unlink()
+        for staged_save in sorted(staged.glob("*.save")):
+            output = OUTPUT / staged_save.name
+            staged_save.replace(output)
             print(f"Generated {output.relative_to(ROOT)}")
 
 
@@ -70,7 +90,7 @@ def main():
             with tempfile.TemporaryDirectory(prefix="plutonian-golden-") as temp:
                 regenerate(Path(temp), fixtures, command, check=True)
         else:
-            regenerate(FIXTURES, fixtures, command, check=False)
+            build(fixtures, command)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"{error}\n")
 
