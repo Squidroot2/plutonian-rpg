@@ -128,11 +128,9 @@ There are two kinds of marks on the sheet:
 
 - **Landmarks** such as the beacon, the Relay hatch, and the escarpments
   are visible on the map from the start.
-  Waystone trails are world-only navigation features,
-  not Landmarks:
-  they guide the player in the world itself,
-  do not appear on the map sheet,
-  and should not be classified or stored as Landmarks.
+  (Note: Waystone trails are world-only navigation features,
+  not Landmarks. 
+  Treating them as landmarks clutters up the map)
 - **Locations** are the named places. A location's pin and name appear
   only when it is discovered. Some places are both a landmark and a
   location (the Old Relay); some locations have no far-visible landmark
