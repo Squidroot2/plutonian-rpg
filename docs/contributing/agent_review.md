@@ -15,12 +15,20 @@ Store the API key for that provider
 in the Actions secret `OPENCODE_API_KEY`
 (Settings → Secrets and variables → Actions → Secrets).
 The secret reaches only the review step;
-the publishing step posts with the built-in `GITHUB_TOKEN`.
+the status and publishing steps post with the built-in `GITHUB_TOKEN`.
 Changing the model needs no workflow edit:
 update `REVIEW_MODEL` and, when the provider changes,
 the matching `OPENCODE_API_KEY` value.
 
-## Manual dispatch
+## Request a review
+
+Add `agent-review:requested` to an open PR.
+The workflow replaces it with `agent-review:running`
+and posts a comment with the starting commit and a link to the run.
+To request another review, remove `agent-review:done` or `agent-review:failed`
+if present, then add `agent-review:requested` again.
+
+### Manual dispatch
 
 Dispatch from the trusted `master` ref only:
 
@@ -50,23 +58,19 @@ Git LFS hunks describe pointer changes only.
 
 ## Results and failure modes
 
-A second successful run updates the same bot comment,
-found by bot authorship
-plus the hidden `<!-- plutonian-agent-review -->` marker,
-instead of posting a new one;
-unrelated comments are never touched.
-The publish step re-checks the PR head first:
-a run for an older SHA never replaces the comment
-after a newer head is observed.
+Every run updates the same bot comment,
+identified by bot authorship and the hidden `<!-- plutonian-agent-review -->` marker.
+A successful review replaces the running notice and sets `agent-review:done`.
+If the publish step finds that the PR closed or its head moved,
+it clears `agent-review:running` and marks the review as discarded in the comment.
 A linked issue the token cannot read
 is logged as a warning and staged as absent;
 the run continues without it.
-A missing `REVIEW_MODEL` or `OPENCODE_API_KEY`,
-or a failed model run,
-fails the Actions run visibly
-and leaves the existing comment in place.
-Runs for the same PR share a concurrency group,
-so a newer dispatch supersedes an older one.
+A failed run on an open PR replaces the running notice with a failure notice
+and sets `agent-review:failed`.
+This includes missing `REVIEW_MODEL` or `OPENCODE_API_KEY` settings.
+A newer review request for the same PR supersedes the previous run.
+Adding unrelated labels does not interrupt a review.
 
 ## Checking review quality offline
 

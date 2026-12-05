@@ -42,10 +42,13 @@ on:
 permissions:
   contents: read
 
-# Runs for the same PR share one group keyed on the resolved PR
-# number, so a newer request supersedes an older one.
+# Only review requests share a per-PR group. Unrelated label
+# events must reach the gate without cancelling a review.
 concurrency:
-  group: agent-review-${{ github.event_name == 'workflow_dispatch' && inputs.pr_number || github.event.pull_request.number }}
+  group: >-
+    ${{ (github.event_name == 'workflow_dispatch' || github.event.label.name == 'agent-review:requested')
+        && format('agent-review-{0}', github.event_name == 'workflow_dispatch' && inputs.pr_number || github.event.pull_request.number)
+        || format('agent-review-ignored-{0}', github.run_id) }}
   cancel-in-progress: true
 
 env:
@@ -137,12 +140,13 @@ jobs:
               'agent-review:done',
               'agent-review:failed',
             ];
-            const current = await github.rest.issues.listLabelsOnIssue({
+            const current = await github.paginate(github.rest.issues.listLabelsOnIssue, {
               owner,
               repo,
               issue_number: prNumber,
+              per_page: 100,
             });
-            for (const name of current.data.map((label) => label.name)) {
+            for (const { name } of current) {
               if (stateLabels.includes(name) && name !== 'agent-review:running') {
                 await github.rest.issues.removeLabel({
                   owner,
@@ -469,8 +473,7 @@ jobs:
     if: needs.review.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    # Only the publishing job may write to pull requests,
-    # using the built-in GITHUB_TOKEN.
+    # Publish the advisory result with the built-in GITHUB_TOKEN.
     permissions:
       contents: read
       pull-requests: write
@@ -514,23 +517,6 @@ jobs:
               });
             };
 
-            // Skip a superseded review: re-check the live head first.
-            const { data: pr } = await github.rest.pulls.get({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              pull_number: prNumber,
-            });
-            if (pr.state !== 'open') {
-              await clearRunning();
-              core.info(`PR #${prNumber} is ${pr.state}; skipping.`);
-              return;
-            }
-            if (pr.head.sha !== meta.head_sha) {
-              await clearRunning();
-              core.info(`Reviewed ${meta.head_sha} but the head is now ${pr.head.sha}; skipping.`);
-              return;
-            }
-
             let body =
               `${marker}\n` +
               `## Agent review (advisory)\n\n` +
@@ -563,16 +549,35 @@ jobs:
                 comment.user &&
                 comment.user.type === 'Bot',
             );
-            if (owned.length > 0) {
-              const target = owned[owned.length - 1];
+
+            // Check the live head as close to publishing as possible.
+            const { data: pr } = await github.rest.pulls.get({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: prNumber,
+            });
+            const discarded = pr.state !== 'open' || pr.head.sha !== meta.head_sha;
+            if (discarded) {
+              const reason = pr.state !== 'open'
+                ? `PR #${prNumber} is ${pr.state}.`
+                : `The PR head moved from \`${meta.head_sha}\` to \`${pr.head.sha}\`.`;
+              body =
+                `${marker}\n` +
+                `## Agent review discarded\n\n` +
+                `${reason} No review was posted.\n` +
+                `**Run:** ${meta.run_url}\n`;
+            }
+
+            const target = owned.at(-1);
+            if (target && (!discarded || target.body.split('\n').includes(`**Run:** ${meta.run_url}`))) {
               await github.rest.issues.updateComment({
                 owner: context.repo.owner,
                 repo: context.repo.repo,
                 comment_id: target.id,
                 body,
               });
-              core.info(`Updated advisory comment ${target.id}.`);
-            } else {
+              core.info(`Updated marker comment ${target.id}.`);
+            } else if (!discarded) {
               const created = await github.rest.issues.createComment({
                 owner: context.repo.owner,
                 repo: context.repo.repo,
@@ -583,6 +588,10 @@ jobs:
             }
 
             await clearRunning();
+            if (discarded) {
+              core.info('Review discarded because the PR closed or its head moved.');
+              return;
+            }
             await github.rest.issues.addLabels({
               owner: context.repo.owner,
               repo: context.repo.repo,
@@ -599,7 +608,7 @@ jobs:
     # 'failure', and must not mark the PR failed — the superseding
     # run owns the state from that point.
     if: >-
-      always() &&
+      !cancelled() &&
       (needs.start.result == 'failure' ||
        needs.review.result == 'failure' ||
        needs.publish.result == 'failure')
@@ -607,9 +616,8 @@ jobs:
     timeout-minutes: 5
     # Trusted job, same isolation pattern as publish: no reviewer,
     # no OpenCode key, no PR checkout. It performs the running ->
-    # failed swap and posts the failure notice to the marker comment,
-    # so a failed run never leaves a running notice or a running
-    # label behind.
+    # failed swap and posts the failure notice on open PRs.
+    # On closed PRs, it clears the active state and retires the notice.
     permissions:
       contents: read
       issues: write
@@ -647,35 +655,36 @@ jobs:
               }
               throw error;
             }
-            if (pr.state !== 'open') {
-              core.info(`PR #${prNumber} is ${pr.state}; leaving it without a state label.`);
-              return;
+            const open = pr.state === 'open';
+
+            const labelsToClear = ['agent-review:requested', 'agent-review:running'];
+            if (open) labelsToClear.push('agent-review:done');
+            for (const name of labelsToClear) {
+              await github.rest.issues.removeLabel({
+                owner,
+                repo,
+                issue_number: prNumber,
+                name,
+              }).catch((error) => {
+                if (error.status !== 404) throw error;
+              });
+            }
+            if (open) {
+              await github.rest.issues.addLabels({
+                owner,
+                repo,
+                issue_number: prNumber,
+                labels: ['agent-review:failed'],
+              });
             }
 
-            await github.rest.issues.removeLabel({
-              owner,
-              repo,
-              issue_number: prNumber,
-              name: 'agent-review:running',
-            }).catch((error) => {
-              if (error.status !== 404) throw error;
-            });
-            await github.rest.issues.addLabels({
-              owner,
-              repo,
-              issue_number: prNumber,
-              labels: ['agent-review:failed'],
-            });
-
-            const body =
-              `${marker}\n` +
-              `## Agent review failed\n\n` +
-              `The agent review of PR #${prNumber} failed; ` +
-              `no review was posted.\n` +
-              `**Run:** ${runUrl}\n\n` +
-              `> Re-request a review by re-adding the ` +
-              '`agent-review:requested` label ' +
-              `or re-running the workflow.\n`;
+            const summary = open
+              ? '## Agent review failed\n\nThe review did not complete.\n'
+              : `## Agent review discarded\n\nPR #${prNumber} is ${pr.state}.\n`;
+            const retry = open
+              ? '\n> Re-request a review by re-adding `agent-review:requested` or re-running the workflow.\n'
+              : '';
+            const body = `${marker}\n${summary}**Run:** ${runUrl}\n${retry}`;
             const comments = await github.paginate(
               github.rest.issues.listComments,
               {
@@ -692,8 +701,8 @@ jobs:
                 comment.user &&
                 comment.user.type === 'Bot',
             );
-            if (owned.length > 0) {
-              const target = owned[owned.length - 1];
+            const target = owned.at(-1);
+            if (target && (open || target.body.split('\n').includes(`**Run:** ${runUrl}`))) {
               await github.rest.issues.updateComment({
                 owner,
                 repo,
@@ -701,7 +710,7 @@ jobs:
                 body,
               });
               core.info(`Updated failure notice on comment ${target.id}.`);
-            } else {
+            } else if (open) {
               const created = await github.rest.issues.createComment({
                 owner,
                 repo,
