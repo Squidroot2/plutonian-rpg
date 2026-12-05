@@ -17,7 +17,6 @@ use bevy::{
         view::screenshot::{Screenshot, ScreenshotCaptured},
     },
 };
-use recipe::{Mount, View};
 use scene::{LoadQueue, spawn_loaded_scenes};
 use std::{ffi::OsString, fmt::Display, path::PathBuf};
 
@@ -28,7 +27,7 @@ const SETTLE_FRAMES: u8 = 3;
 #[derive(Resource)]
 struct Output(PathBuf);
 
-/// Render and save one equipment shot using the desktop renderer without starting a game session.
+/// Render and save one art preview using the desktop renderer without starting a game session.
 pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> {
     let mut args = args.into_iter().peekable();
     if args
@@ -39,12 +38,6 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
         return Ok(AppExit::Success);
     }
     let (model, shot, output) = recipe::select(args)?;
-    let view = shot.view.unwrap_or(match shot.mount {
-        Mount::Actor => View::Front,
-        Mount::Rack => View::Rack,
-        Mount::Socket(_) => View::Hand,
-        Mount::Ground => View::Ground,
-    });
 
     let mut app = App::new();
     app.register_asset_source(
@@ -71,7 +64,8 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
             ..default()
         },
     );
-    let ground_anchor = matches!(shot.mount, Mount::Ground).then(|| ground::stage(&mut app));
+    let ground_anchor = shot.mount.uses_floor().then(|| ground::stage(&mut app));
+    let (camera_transform, projection, camera_parent) = shot.camera(ground_anchor);
     let queue = LoadQueue::new(
         app.world().resource::<AssetServer>(),
         &model,
@@ -81,12 +75,9 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
     app.insert_resource(queue)
         .insert_resource(Output(output))
         .add_systems(Startup, move |mut commands: Commands| {
-            let (transform, projection) = view.camera();
-            let mut camera = commands.spawn((world_camera(), transform, projection));
-            if matches!(view, View::Ground) {
-                camera.insert(ChildOf(
-                    ground_anchor.expect("a Ground view has a placement anchor"),
-                ));
+            let mut camera = commands.spawn((world_camera(), camera_transform, projection.clone()));
+            if let Some(parent) = camera_parent {
+                camera.insert(ChildOf(parent));
             }
             spawn_outpost_lights(&mut commands);
             spawn_lights(&mut commands, WorldLayout::Outpost);

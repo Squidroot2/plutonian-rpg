@@ -19,7 +19,7 @@ pub(super) struct LoadQueue(Vec<(Scene, Placement)>);
 
 enum Placement {
     Fixed(Transform),
-    Under(Entity),
+    Under(Entity, Transform),
     Floor,
 }
 
@@ -34,9 +34,15 @@ impl LoadQueue {
             Scene::load(server, OUTPOST_MODEL, None),
             Placement::Fixed(Transform::IDENTITY),
         )];
+        if shot.mount.uses_floor() {
+            roots.push((
+                Scene::load(server, OUTPOST_COLLISION_MODEL, None),
+                Placement::Floor,
+            ));
+        }
         let gear = |effects| {
             (!shot.hide_model)
-                .then(|| Scene::gear(server, model, effects))
+                .then(|| Scene::from_recipe(server, model, None, effects))
                 .transpose()
         };
         match shot.mount {
@@ -81,14 +87,17 @@ impl LoadQueue {
                 ));
             }
             Mount::Ground => {
-                roots.push((
-                    Scene::load(server, OUTPOST_COLLISION_MODEL, None),
-                    Placement::Floor,
-                ));
                 if let Some(gear) = gear(shot.effects)? {
                     let anchor = ground_anchor.expect("a Ground shot has a placement anchor");
-                    roots.push((gear, Placement::Under(anchor)));
+                    roots.push((gear, Placement::Under(anchor, Transform::IDENTITY)));
                 }
+            }
+            Mount::Creature => {
+                let creature = Scene::from_recipe(server, model, shot.pose, shot.effects)?;
+                let anchor = ground_anchor.expect("a Creature shot has a placement anchor");
+                let height = shot.framing.unwrap_or_default().origin_height_m;
+                let transform = Transform::from_translation(Vec3::Y * height);
+                roots.push((creature, Placement::Under(anchor, transform)));
             }
         }
         Ok(Self(roots))
@@ -121,10 +130,15 @@ impl Scene {
         }
     }
 
-    fn gear(server: &AssetServer, model: &str, effects: Vec<Effect>) -> Result<Self, String> {
-        let mut gear = Self::load(server, model_path(model)?, None);
-        gear.attach_effects(server, effects)?;
-        Ok(gear)
+    fn from_recipe(
+        server: &AssetServer,
+        model: &str,
+        pose: Option<Pose>,
+        effects: Vec<Effect>,
+    ) -> Result<Self, String> {
+        let mut scene = Self::load(server, model_path(model)?, pose);
+        scene.attach_effects(server, effects)?;
+        Ok(scene)
     }
 
     fn attach_effects(&mut self, server: &AssetServer, effects: Vec<Effect>) -> Result<(), String> {
@@ -212,7 +226,7 @@ pub(super) fn spawn_loaded_scenes(
             for (scene, placement) in queue.0.drain(..) {
                 let (transform, parent) = match placement {
                     Placement::Fixed(transform) => (transform, None),
-                    Placement::Under(anchor) => (Transform::IDENTITY, Some(anchor)),
+                    Placement::Under(anchor, transform) => (transform, Some(anchor)),
                     Placement::Floor => (Transform::IDENTITY, None),
                 };
                 match scene.spawn(&mut commands, &models, transform, parent) {

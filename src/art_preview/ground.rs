@@ -13,7 +13,7 @@ pub(super) struct PendingGround;
 #[derive(Component)]
 struct PreviewFloor;
 
-/// The pickup and its close-up camera share a floor-relative origin.
+/// Floor-mounted subjects and their dedicated cameras share a floor-relative origin.
 pub(super) fn stage(app: &mut App) -> Entity {
     app.add_plugins(PhysicsPlugins::default())
         .add_systems(FixedPostUpdate, place_on_floor.in_set(PhysicsSystems::Last));
@@ -59,7 +59,7 @@ fn place_on_floor(
     ) else {
         fail(
             &mut exit,
-            "No walkable Outpost floor under the Ground mount",
+            "No walkable Outpost floor under the preview subject",
         );
         return;
     };
