@@ -857,7 +857,9 @@ mod tests {
     use super::*;
     use crate::ui::{
         menu_ui::MenuTab,
-        ranged_hud::{RangedHudPlugin, RangedSlotKind, displayed_slot_label},
+        ranged_hud::{
+            RangedHudPlugin, RangedSlotKind, displayed_pouch_label, displayed_slot_label,
+        },
     };
     use crate::{
         attributes::AttributeId,
@@ -1824,6 +1826,63 @@ mod tests {
         app.update();
         assert_hud_status(&mut app, Hand::Main, None);
         assert_hud_status(&mut app, Hand::Off, Some("Loaded"));
+    }
+
+    #[test]
+    fn ammo_readout_drops_by_one_when_a_reload_consumes_a_pouch() {
+        let mut app = test_app_with(|app| {
+            app.init_asset::<AudioSource>()
+                .init_resource::<PlayerMenu>()
+                .add_plugins(RangedHudPlugin);
+        });
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        let player = spawn_shooter(
+            &mut app,
+            AttributeRanks::default(),
+            ItemKind::MethaneMusket,
+            1,
+        );
+        for _ in 0..3 {
+            app.update();
+        }
+        assert_eq!(
+            displayed_pouch_label(app.world_mut()).as_deref(),
+            Some("Pouches: 3")
+        );
+        press_attack(&mut app);
+        app.update();
+        clear_attack(&mut app);
+        assert_eq!(
+            displayed_pouch_label(app.world_mut()).as_deref(),
+            Some("Pouches: 3"),
+            "firing spends the loaded round, not a pouch"
+        );
+        for _ in 0..100 {
+            if app
+                .world()
+                .get::<RangedCycle>(player)
+                .expect("ranged cycle")
+                .phase(Hand::Main)
+                == RangedPhase::Idle
+            {
+                break;
+            }
+            app.update();
+        }
+        press_attack(&mut app);
+        app.update();
+        clear_attack(&mut app);
+        for _ in 0..134 {
+            app.update();
+        }
+        assert_eq!(pouch_count(&app, player), 2);
+        assert_eq!(
+            displayed_pouch_label(app.world_mut()).as_deref(),
+            Some("Pouches: 2"),
+            "the readout falls by exactly one when the reload consumes a pouch"
+        );
     }
 
     fn assert_hud_status(app: &mut App, hand: Hand, expected: Option<&str>) {

@@ -141,6 +141,12 @@ not a variant this document absorbs.
   One-handed weapons occupy a square slot aligned with their mouse button
   (left for main hand, right for off hand, with a small gap when dual wielding),
   and two-handed weapons occupy the combined area of both one-handed slots.
+- The ranged HUD shows the bag's methane-pouch count
+  as `Pouches: N` to the right of the weapon icons,
+  whenever an icon is shown, including while holstered and dimmed with the icons.
+  The count reads the inventory only and excludes loaded rounds,
+  so the slot icons remain the sole display of loaded state.
+  All ranged weapons share the pouch, so one count serves every equipped weapon.
 
 ## Loaded state
 

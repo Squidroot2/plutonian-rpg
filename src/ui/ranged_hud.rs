@@ -1,6 +1,6 @@
 use super::{
     BAR_TRACK_COLOR, STATUS_BAR_BOTTOM_PX, STATUS_BAR_STACK_HEIGHT_PX, STATUS_BAR_TRACK_WIDTH_PX,
-    menu_ui::PlayerMenu,
+    menu_ui::PlayerMenu, text_style,
 };
 use crate::{
     GameState,
@@ -10,6 +10,7 @@ use crate::{
     dialogue::Dialogue,
     equipment::{Equipment, Handedness},
     interaction::InteractionSystems,
+    inventory::{Inventory, ItemKind},
     player::Player,
     ranged::{RangedCycle, RangedPhase},
     save::BedSaveSet,
@@ -29,6 +30,9 @@ const DUAL_WIELD_GAP_PX: f32 = 6.0;
 const TWO_HAND_WIDTH_PX: f32 = ICON_SIZE_PX * 2.0 + DUAL_WIELD_GAP_PX;
 const SLOT_BG_ALPHA: f32 = 0.90;
 const HOLSTERED_ALPHA: f32 = 0.48;
+/// Gap between the ranged icons and the pouch readout beside them.
+const AMMO_TEXT_GAP_PX: f32 = 8.0;
+const AMMO_TEXT_SIZE_PX: f32 = 16.0;
 const LOADED_BORDER: Color = Color::srgb(0.36, 0.78, 0.88);
 const EMPTY_BORDER: Color = Color::srgb(0.42, 0.30, 0.32);
 const RELOADING_BORDER: Color = Color::srgb(0.86, 0.62, 0.28);
@@ -134,6 +138,20 @@ impl RangedIconAssets {
 
 #[derive(Component)]
 struct RangedHudContainer;
+
+/// Bag count of methane pouches shown beside the ranged icons.
+#[derive(Component)]
+struct AmmoCountText;
+
+/// Read the displayed pouch readout, or `None` while it is hidden.
+#[cfg(test)]
+pub(crate) fn displayed_pouch_label(world: &mut World) -> Option<String> {
+    let (node, text) = world
+        .query_filtered::<(&Node, &Text), With<AmmoCountText>>()
+        .single(world)
+        .expect("ammo count text");
+    (node.display != Display::None).then(|| text.0.clone())
+}
 
 #[derive(Component)]
 struct OneHandRow;
@@ -312,6 +330,18 @@ fn setup(mut commands: Commands, assets: Option<Res<AssetServer>>) {
             Pickable::IGNORE,
         ))
         .id();
+    commands.spawn((
+        ChildOf(right),
+        AmmoCountText,
+        Node {
+            display: Display::None,
+            margin: UiRect::left(px(AMMO_TEXT_GAP_PX)),
+            ..default()
+        },
+        Text::new("Pouches: 0"),
+        text_style(AMMO_TEXT_SIZE_PX),
+        Pickable::IGNORE,
+    ));
     spawn_slot(
         &mut commands,
         container,
@@ -435,8 +465,19 @@ fn refresh(
             &RangedCycle,
             &WeaponStance,
             Option<&AttributeRanks>,
+            &Inventory,
         ),
         (With<Player>, Without<Dead>),
+    >,
+    mut ammo: Single<
+        (&mut Node, &mut Text, &mut TextColor),
+        (
+            With<AmmoCountText>,
+            Without<RangedHudContainer>,
+            Without<OneHandRow>,
+            Without<RangedSlotNode>,
+            Without<ReloadProgressFill>,
+        ),
     >,
     mut container: Single<
         &mut Node,
@@ -482,15 +523,16 @@ fn refresh(
     mut glyphs: Query<&mut ImageNode, With<SlotGlyph>>,
 ) {
     let playing = *state.get() == GameState::Playing && !menu.is_open() && !dialogue.is_open();
-    let view = items
+    let (view, pouches) = items
         .as_deref()
         .zip(player.single().ok())
         .filter(|_| playing)
         .map_or(
-            RangedHudView::Hidden,
-            |(items, (equipment, cycle, stance, ranks))| {
+            (RangedHudView::Hidden, 0),
+            |(items, (equipment, cycle, stance, ranks, bag))| {
                 let speed = ranks.map_or(1.0, AttributeRanks::weapon_speed);
-                resolve_hud_view(equipment, cycle, *stance, speed, items)
+                let view = resolve_hud_view(equipment, cycle, *stance, speed, items);
+                (view, bag.count(ItemKind::MethanePouch))
             },
         );
 
@@ -502,6 +544,26 @@ fn refresh(
     if container.display != container_display {
         container.display = container_display;
     }
+
+    let (ammo_node, ammo_text, ammo_color) = &mut *ammo;
+    if ammo_node.display != container_display {
+        ammo_node.display = container_display;
+    }
+    ammo_text.set_if_neq(Text::new(format!("Pouches: {pouches}")));
+    let holstered = matches!(
+        view,
+        RangedHudView::TwoHanded {
+            holstered: true,
+            ..
+        } | RangedHudView::OneHanded {
+            holstered: true,
+            ..
+        }
+    );
+    let alpha = if holstered { HOLSTERED_ALPHA } else { 1.0 };
+    ammo_color.set_if_neq(TextColor(
+        text_style(AMMO_TEXT_SIZE_PX).1.0.with_alpha(alpha),
+    ));
 
     let one_hand_display = if matches!(view, RangedHudView::OneHanded { .. }) {
         Display::Flex
@@ -857,6 +919,200 @@ mod tests {
             world.get::<ImageNode>(off_glyph).expect("off glyph").color,
             Color::WHITE.with_alpha(HOLSTERED_ALPHA)
         );
+    }
+
+    fn spawn_player_with_pouches(app: &mut App, equipment: Equipment, pouches: u32) -> Entity {
+        let mut bag = Inventory::default();
+        if pouches > 0 {
+            assert!(bag.add(ItemKind::MethanePouch, pouches));
+        }
+        app.world_mut()
+            .spawn((
+                Player::default(),
+                equipment,
+                RangedCycle::default(),
+                WeaponStance::Drawn,
+                AttributeRanks::default(),
+                bag,
+            ))
+            .id()
+    }
+
+    fn pouch_text_color(app: &mut App) -> Color {
+        let world = app.world_mut();
+        world
+            .query_filtered::<&TextColor, With<AmmoCountText>>()
+            .single(world)
+            .expect("ammo count text")
+            .0
+    }
+
+    #[test]
+    fn ammo_readout_shows_bag_pouches_beside_the_musket_icon() {
+        let mut app = hud_test_app();
+        let mut equipment = Equipment::default();
+        equip_loaded(
+            &mut equipment,
+            EquipmentSlot::MainHand,
+            ItemKind::MethaneMusket,
+            true,
+        );
+        spawn_player_with_pouches(&mut app, equipment, 3);
+        app.update();
+
+        let world = app.world_mut();
+        assert_eq!(displayed_pouch_label(world).as_deref(), Some("Pouches: 3"));
+        let container_parent = world
+            .query_filtered::<&ChildOf, With<RangedHudContainer>>()
+            .single(world)
+            .expect("ranged HUD container")
+            .parent();
+        let ammo_parent = world
+            .query_filtered::<&ChildOf, With<AmmoCountText>>()
+            .single(world)
+            .expect("ammo count text")
+            .parent();
+        assert_eq!(
+            ammo_parent, container_parent,
+            "the readout sits beside the icon container under the same layout row"
+        );
+    }
+
+    #[test]
+    fn ammo_readout_reads_zero_with_an_empty_bag() {
+        let mut app = hud_test_app();
+        let mut equipment = Equipment::default();
+        equip_loaded(
+            &mut equipment,
+            EquipmentSlot::MainHand,
+            ItemKind::MethaneMusket,
+            false,
+        );
+        spawn_player_with_pouches(&mut app, equipment, 0);
+        app.update();
+
+        assert_eq!(
+            displayed_pouch_label(app.world_mut()).as_deref(),
+            Some("Pouches: 0")
+        );
+    }
+
+    #[test]
+    fn ammo_readout_is_hidden_without_a_ranged_weapon() {
+        let mut app = hud_test_app();
+        let mut equipment = Equipment::default();
+        equip_loaded(
+            &mut equipment,
+            EquipmentSlot::MainHand,
+            ItemKind::Shortsword,
+            false,
+        );
+        spawn_player_with_pouches(&mut app, equipment, 3);
+        app.update();
+
+        assert_eq!(displayed_pouch_label(app.world_mut()), None);
+    }
+
+    #[test]
+    fn ammo_readout_follows_an_off_hand_pistol_and_dims_when_holstered() {
+        let mut app = hud_test_app();
+        let mut equipment = Equipment::default();
+        equip_loaded(
+            &mut equipment,
+            EquipmentSlot::MainHand,
+            ItemKind::Shortsword,
+            false,
+        );
+        equip_loaded(
+            &mut equipment,
+            EquipmentSlot::OffHand,
+            ItemKind::ScatterPistol,
+            true,
+        );
+        let player = spawn_player_with_pouches(&mut app, equipment, 2);
+        app.update();
+
+        assert_eq!(
+            displayed_pouch_label(app.world_mut()).as_deref(),
+            Some("Pouches: 2")
+        );
+        assert_eq!(pouch_text_color(&mut app), Color::srgb(0.78, 0.9, 0.94));
+
+        *app.world_mut()
+            .get_mut::<WeaponStance>(player)
+            .expect("player stance") = WeaponStance::Holstered;
+        app.update();
+
+        assert_eq!(
+            displayed_pouch_label(app.world_mut()).as_deref(),
+            Some("Pouches: 2"),
+            "a holstered weapon keeps the readout"
+        );
+        assert_eq!(
+            pouch_text_color(&mut app).alpha(),
+            HOLSTERED_ALPHA,
+            "the readout dims with the holstered icons"
+        );
+    }
+
+    #[test]
+    fn ammo_readout_follows_bag_changes_on_the_next_refresh() {
+        let mut app = hud_test_app();
+        let mut equipment = Equipment::default();
+        equip_loaded(
+            &mut equipment,
+            EquipmentSlot::MainHand,
+            ItemKind::MethaneMusket,
+            true,
+        );
+        let player = spawn_player_with_pouches(&mut app, equipment, 3);
+        app.update();
+        assert_eq!(
+            displayed_pouch_label(app.world_mut()).as_deref(),
+            Some("Pouches: 3")
+        );
+
+        assert!(
+            app.world_mut()
+                .get_mut::<Inventory>(player)
+                .expect("player bag")
+                .add(ItemKind::MethanePouch, 7)
+        );
+        app.update();
+        assert_eq!(
+            displayed_pouch_label(app.world_mut()).as_deref(),
+            Some("Pouches: 10")
+        );
+        app.world_mut()
+            .get_mut::<Inventory>(player)
+            .expect("player bag")
+            .remove(ItemKind::MethanePouch, 10);
+        app.update();
+        assert_eq!(
+            displayed_pouch_label(app.world_mut()).as_deref(),
+            Some("Pouches: 0")
+        );
+    }
+
+    #[test]
+    fn ammo_readout_is_hidden_while_the_player_menu_is_open() {
+        let mut app = hud_test_app();
+        let mut equipment = Equipment::default();
+        equip_loaded(
+            &mut equipment,
+            EquipmentSlot::MainHand,
+            ItemKind::MethaneMusket,
+            true,
+        );
+        spawn_player_with_pouches(&mut app, equipment, 3);
+        app.update();
+        assert!(displayed_pouch_label(app.world_mut()).is_some());
+
+        app.world_mut()
+            .resource_mut::<PlayerMenu>()
+            .show(crate::ui::menu_ui::MenuTab::Equipment);
+        app.update();
+        assert_eq!(displayed_pouch_label(app.world_mut()), None);
     }
 
     #[test]
