@@ -81,11 +81,13 @@ To rebuild only the procedural outpost and its collision scene, including their 
 blender --background -noaudio --factory-startup --python-exit-code 1 --python scripts/blender/assets.py -- --build-outpost
 ```
 
-To **rebuild all source art and exports from the procedural designs**, overwriting the editable `.blend` sources:
+To **rebuild all source art and exports from the procedural designs**, overwriting the editable `.blend` sources and every GLB export, pass `-- --rebuild-all` as the only script argument:
 
 ```sh
-blender --background -noaudio --factory-startup --python-exit-code 1 --python scripts/blender/assets.py
+blender --background -noaudio --factory-startup --python-exit-code 1 --python scripts/blender/assets.py -- --rebuild-all
 ```
+
+Running the asset command with no script arguments, or with `-- --help`, prints usage and exits without opening a scene or writing any files.
 
 To regenerate only the three material models without replacing existing world or character art, pass `-- --items` to the asset command.
 This overwrites the material sources and exports.
@@ -103,7 +105,7 @@ Pass `-- --power-manual` to regenerate the shared Power manual source and export
 Pass `-- --locomotion` to regenerate the player's backpedal, strafe, and diagonal actions in `art/plutonian.blend` and re-export `assets/models/plutonian.glb`.
 
 Pass `-- --list` to print the registered asset flags, builder status, and export names without building or opening a Blender scene.
-An unrecognized asset flag exits with an error naming that flag instead of starting a full rebuild.
+An unrecognized asset flag exits with an error naming that flag instead of building anything.
 
 To regenerate only equipment, pass `-- --equipment`.
 This overwrites equipment sources and exports while preserving character and map art.

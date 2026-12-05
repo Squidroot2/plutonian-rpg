@@ -33,8 +33,9 @@ Adding an asset means adding a registry entry (plus its builder, in the module w
 
 ## The one rule that matters most
 
-**Never run `scripts/blender/assets.py` without a flag.**
-Bare `scripts/blender/assets.py` rebuilds all source art from the procedural designs and **overwrites the editable `.blend` sources**.
+**Rebuilding all source art is opt-in.**
+`scripts/blender/assets.py` with no script arguments (or `-- --help`) prints usage and does nothing.
+The full rebuild is `-- --rebuild-all` as the only script argument, and it **overwrites the editable `.blend` sources** from the procedural designs.
 Re-exporting hand-edited sources always takes `--export`:
 
 ```sh

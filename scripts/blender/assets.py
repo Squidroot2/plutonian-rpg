@@ -1,4 +1,8 @@
-"""Run with blender --background -noaudio --factory-startup --python scripts/blender/assets.py -- [--export]."""
+"""Run with blender --background -noaudio --factory-startup --python scripts/blender/assets.py -- [--rebuild-all | --list | --export | <asset flag>].
+
+With no script arguments (or -- --help) this prints usage and exits;
+-- --rebuild-all is the explicit full rebuild that overwrites the editable
+.blend sources under art/ as well as regenerating the GLB exports."""
 import bpy
 import math
 import random
@@ -2628,8 +2632,37 @@ ASSET_REGISTRY = (
 
 
 def script_flags():
+    """Return every argument after Blender's separator, flags and bare words alike.
+
+    Bare words count as arguments so a stray token cannot silently opt into a
+    rebuild, and `--rebuild-all` can reject any mix with them.
+    """
     args = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
-    return {arg for arg in args if arg.startswith('--')}
+    return set(args)
+
+
+USAGE = """\
+Usage: blender --background -noaudio --factory-startup --python-exit-code 1 \\
+  --python scripts/blender/assets.py -- [script arguments]
+
+With no script arguments, or with -- --help, this prints usage and does nothing.
+
+--list
+    Print the registered asset flags, builder status, and export names.
+--export [asset flag ...]
+    Re-export edited .blend sources without regenerating them; append
+    per-asset flags to export just those sources.
+<asset flag>
+    Rebuild one asset group, overwriting its sources and exports; see --list.
+--rebuild-all
+    Rebuild every registered asset in registry order. This overwrites the
+    editable .blend sources under art/ as well as regenerating the GLB
+    exports, so it must be the only script argument.
+"""
+
+
+def print_usage():
+    print(USAGE, end='')
 
 
 def list_assets():
@@ -2651,35 +2684,8 @@ def export_names_for(flags):
                                for name in entry.export_names))
 
 
-def dispatch(flags):
-    if flags == {'--list'}:
-        list_assets()
-        return
-    known = {'--export', '--list'} | {entry.flag for entry in ASSET_REGISTRY}
-    unknown = sorted(flags - known)
-    if unknown:
-        raise SystemExit(f"Unknown asset flag: {unknown[0]}")
-    if '--export' in flags:
-        if '--plutonian-death' in flags:
-            export_plutonian_death()
-            return
-        equipment_names = {name for entry in ASSET_REGISTRY if entry.equipment
-                           for name in entry.export_names}
-        for name in export_names_for(flags):
-            bpy.ops.wm.open_mainfile(filepath=str(ROOT / 'art' / f'{name}.blend'))
-            if name in equipment_names:
-                export_equipment(name)
-            else:
-                export(name)
-        return
-    selected = next((entry for entry in ASSET_REGISTRY
-                     if entry.flag in flags and entry.builder is not None
-                     and not entry.export_only), None)
-    if selected:
-        selected.builder()
-        return
-    if flags:
-        raise SystemExit(f"Asset flag has no builder: {sorted(flags)[0]}")
+def rebuild_all():
+    """Rebuild every registered asset in registry order, overwriting sources."""
     ordered = sorted((entry for entry in ASSET_REGISTRY if entry.rebuild_order is not None),
                      key=lambda entry: entry.rebuild_order)
     for entry in ordered:
@@ -2688,5 +2694,44 @@ def dispatch(flags):
             builder()
 
 
-dispatch(script_flags())
-print('Exported Plutonian RPG assets')
+def dispatch(flags):
+    if not flags or flags == {'--help'}:
+        print_usage()
+        return False
+    if flags == {'--list'}:
+        list_assets()
+        return True
+    if '--rebuild-all' in flags:
+        if len(flags) > 1:
+            raise SystemExit('--rebuild-all must be the only script argument: '
+                             f"{sorted(flags - {'--rebuild-all'})}")
+        rebuild_all()
+        return True
+    known = {'--export', '--list'} | {entry.flag for entry in ASSET_REGISTRY}
+    unknown = sorted(flags - known)
+    if unknown:
+        raise SystemExit(f"Unknown asset flag: {unknown[0]}")
+    if '--export' in flags:
+        if '--plutonian-death' in flags:
+            export_plutonian_death()
+            return True
+        equipment_names = {name for entry in ASSET_REGISTRY if entry.equipment
+                           for name in entry.export_names}
+        for name in export_names_for(flags):
+            bpy.ops.wm.open_mainfile(filepath=str(ROOT / 'art' / f'{name}.blend'))
+            if name in equipment_names:
+                export_equipment(name)
+            else:
+                export(name)
+        return True
+    selected = next((entry for entry in ASSET_REGISTRY
+                     if entry.flag in flags and entry.builder is not None
+                     and not entry.export_only), None)
+    if selected:
+        selected.builder()
+        return True
+    raise SystemExit(f"Asset flag has no builder: {sorted(flags)[0]}")
+
+
+if dispatch(script_flags()):
+    print('Exported Plutonian RPG assets')

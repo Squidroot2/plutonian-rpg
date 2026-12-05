@@ -7,7 +7,8 @@ Run these commands from the repository root.
 - `blender --background -noaudio --factory-startup --python-exit-code 1 --python scripts/blender/assets.py -- --list` lists Blender asset commands.
   Use `-- --export` to re-export edited sources without rebuilding them.
   Rebuild flags regenerate and overwrite sources;
-  running without a flag rebuilds all source art.
+  `-- --rebuild-all` (as the only script argument) rebuilds all source art and overwrites the editable `.blend` sources.
+  Running the command with no script arguments prints usage.
   See the [Blender workflow](../docs/contributing/blender_workflow.md) for details,
   including grounding and title rendering.
 - `python3 scripts/saves/golden_saves.py` generates golden saves,
