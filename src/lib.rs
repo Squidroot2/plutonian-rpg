@@ -81,7 +81,6 @@ pub(crate) enum GameState {
 }
 
 /// Process options needed to construct the game application.
-#[derive(Default)]
 pub struct Options {
     pub arena: bool,
     pub world: bool,
@@ -91,10 +90,29 @@ pub struct Options {
     /// Skip screenshot captures during the selected smoke scenario.
     pub no_screenshots: bool,
     pub windowed: bool,
+    /// Show entity-count, CPU, and memory diagnostics in the FPS overlay.
+    pub diagnostics: bool,
     /// Optional absolute save directory supplied at launch.
     pub save_dir: Option<std::path::PathBuf>,
     /// Optional absolute config directory supplied at launch.
     pub config_dir: Option<std::path::PathBuf>,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            arena: false,
+            world: false,
+            nemi: false,
+            cave: false,
+            crossing: false,
+            no_screenshots: false,
+            windowed: false,
+            diagnostics: cfg!(feature = "diagnostics"),
+            save_dir: None,
+            config_dir: None,
+        }
+    }
 }
 
 /// Construct and run the game with the selected process options.
@@ -106,10 +124,12 @@ pub fn run(options: Options) {
         cave,
         crossing,
         windowed,
+        diagnostics,
         save_dir,
         config_dir,
         ..
     } = options;
+    let smoke = arena || world || nemi || cave || crossing;
     let mode = if windowed {
         WindowMode::Windowed
     } else {
@@ -132,11 +152,12 @@ pub fn run(options: Options) {
     add_game_plugins(
         &mut app,
         save::SavePlugin {
-            smoke: arena || world || nemi || cave || crossing,
+            smoke,
             directory: save_dir,
         },
         config_dir,
         CombatAudio::Enabled,
+        diagnostics && !smoke,
     );
     #[cfg(feature = "smoke")]
     if arena || world || nemi || cave || crossing {
@@ -174,6 +195,7 @@ fn add_game_plugins(
     save_plugin: save::SavePlugin,
     config_dir: Option<std::path::PathBuf>,
     combat_audio: CombatAudio,
+    diagnostics: bool,
 ) {
     let settings_smoke = save_plugin.smoke;
     app.add_plugins(content::ContentPlugin)
@@ -220,6 +242,7 @@ fn add_game_plugins(
             },
             ui::settings::SettingsPlugin {
                 smoke: settings_smoke,
+                diagnostics,
                 directory: config_dir,
             },
             enemy::EnemyPlugin,

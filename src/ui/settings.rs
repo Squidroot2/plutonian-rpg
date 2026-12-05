@@ -26,9 +26,14 @@ struct MasterVolume(f32);
 pub(crate) struct SettingsPlugin {
     /// Use an isolated temporary config file instead of the player's real one.
     pub(crate) smoke: bool,
+    /// Register entity-count and sysinfo diagnostics and show them in the FPS overlay.
+    pub(crate) diagnostics: bool,
     /// Override the directory containing `config.toml`, if any.
     pub(crate) directory: Option<std::path::PathBuf>,
 }
+
+#[derive(Resource, Clone, Copy, PartialEq, Eq)]
+struct DiagnosticsEnabled(bool);
 
 #[derive(Resource, Default, Clone, Copy, PartialEq, Eq)]
 enum FpsPosition {
@@ -219,6 +224,9 @@ impl Plugin for SettingsPlugin {
         let bindings = config::load_keybinds(path.as_deref());
         let master_volume = MasterVolume(config::load_master_volume(path.as_deref()));
         app.add_plugins(FrameTimeDiagnosticsPlugin::default())
+            .insert_resource(DiagnosticsEnabled(
+                cfg!(feature = "diagnostics") && self.diagnostics,
+            ))
             .insert_resource(FpsPosition::default())
             .insert_resource(SettingsMenu::default())
             .insert_resource(ConfigFile(path))
@@ -252,6 +260,13 @@ impl Plugin for SettingsPlugin {
                     .chain()
                     .after(crate::interaction::InteractionSystems),
             );
+        #[cfg(feature = "diagnostics")]
+        if self.diagnostics {
+            app.add_plugins((
+                bevy::diagnostic::EntityCountDiagnosticsPlugin::default(),
+                bevy::diagnostic::SystemInformationDiagnosticsPlugin,
+            ));
+        }
     }
 }
 
@@ -952,13 +967,129 @@ fn refresh_button_colors(
     }
 }
 
+#[cfg(feature = "diagnostics")]
+const MIB_PER_GIB: f64 = 1024.0;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct OverlayMetrics {
+    fps: Option<u32>,
+    #[cfg(feature = "diagnostics")]
+    entities: Option<u32>,
+    #[cfg(feature = "diagnostics")]
+    cpu_percent: Option<u32>,
+    #[cfg(feature = "diagnostics")]
+    mem_mib: Option<u32>,
+}
+
+fn smoothed_u32(
+    diagnostics: &DiagnosticsStore,
+    path: &bevy::diagnostic::DiagnosticPath,
+    scale: f64,
+    expect_msg: &'static str,
+) -> Option<u32> {
+    diagnostics
+        .get(path)
+        .and_then(|diagnostic| diagnostic.smoothed())
+        .map(|value| value * scale)
+        .filter(|value| value.is_finite() && *value >= 0.0)
+        .map(|value| value.round().checked_as::<u32>().expect(expect_msg))
+}
+
+fn read_overlay_metrics(
+    diagnostics: &DiagnosticsStore,
+    #[cfg_attr(
+        not(feature = "diagnostics"),
+        allow(
+            unused_variables,
+            reason = "extra diagnostics are only compiled with the diagnostics feature"
+        )
+    )]
+    diagnostics_enabled: bool,
+) -> OverlayMetrics {
+    let fps = smoothed_u32(
+        diagnostics,
+        &FrameTimeDiagnosticsPlugin::FPS,
+        1.0,
+        "FPS is filtered finite and non-negative and frame rates fit in u32",
+    );
+    #[cfg(feature = "diagnostics")]
+    if diagnostics_enabled {
+        return OverlayMetrics {
+            fps,
+            entities: smoothed_u32(
+                diagnostics,
+                &bevy::diagnostic::EntityCountDiagnosticsPlugin::ENTITY_COUNT,
+                1.0,
+                "entity count is filtered finite and non-negative and fits in u32",
+            ),
+            cpu_percent: smoothed_u32(
+                diagnostics,
+                &bevy::diagnostic::SystemInformationDiagnosticsPlugin::PROCESS_CPU_USAGE,
+                1.0,
+                "CPU usage is filtered finite and non-negative and fits in u32",
+            ),
+            mem_mib: smoothed_u32(
+                diagnostics,
+                &bevy::diagnostic::SystemInformationDiagnosticsPlugin::PROCESS_MEM_USAGE,
+                MIB_PER_GIB,
+                "memory usage in MiB is filtered finite and non-negative and fits in u32",
+            ),
+        };
+    }
+    OverlayMetrics {
+        fps,
+        #[cfg(feature = "diagnostics")]
+        entities: None,
+        #[cfg(feature = "diagnostics")]
+        cpu_percent: None,
+        #[cfg(feature = "diagnostics")]
+        mem_mib: None,
+    }
+}
+
+#[cfg(feature = "diagnostics")]
+fn format_metric(label: &str, value: Option<u32>, suffix: &str) -> String {
+    value.map_or_else(
+        || format!("{label}: --"),
+        |value| format!("{label}: {value}{suffix}"),
+    )
+}
+
+fn format_overlay(
+    metrics: OverlayMetrics,
+    #[cfg_attr(
+        not(feature = "diagnostics"),
+        allow(
+            unused_variables,
+            reason = "extra diagnostics are only compiled with the diagnostics feature"
+        )
+    )]
+    diagnostics_enabled: bool,
+) -> String {
+    let fps_line = metrics
+        .fps
+        .map_or_else(|| "FPS: --".into(), |fps| format!("FPS: {fps}"));
+    #[cfg(feature = "diagnostics")]
+    if diagnostics_enabled {
+        return [
+            fps_line,
+            format_metric("Entities", metrics.entities, ""),
+            format_metric("CPU", metrics.cpu_percent, "%"),
+            format_metric("Mem", metrics.mem_mib, " MiB"),
+        ]
+        .join("\n");
+    }
+    fps_line
+}
+
 fn refresh_fps(
     state: Res<State<GameState>>,
     diagnostics: Res<DiagnosticsStore>,
+    diagnostics_enabled: Res<DiagnosticsEnabled>,
     position: Res<FpsPosition>,
     name_entry: Option<Res<super::title::NameEntry>>,
     mut counter: Query<(&mut Text, &mut Node, &mut Visibility), With<FpsCounter>>,
-    mut last_fps: Local<Option<u32>>,
+    mut last_metrics: Local<Option<OverlayMetrics>>,
 ) {
     let Ok((mut text, mut node, mut visibility)) = counter.single_mut() else {
         return;
@@ -982,18 +1113,10 @@ fn refresh_fps(
     if hidden {
         return;
     }
-    let fps = diagnostics
-        .get(&FrameTimeDiagnosticsPlugin::FPS)
-        .and_then(|diagnostic| diagnostic.smoothed())
-        .filter(|fps| fps.is_finite())
-        .map(|fps| {
-            fps.round()
-                .checked_as::<u32>()
-                .expect("FPS is filtered finite and frame rates fit in u32")
-        });
-    if *last_fps != fps {
-        **text = fps.map_or_else(|| "FPS: --".into(), |fps| format!("FPS: {fps}"));
-        *last_fps = fps;
+    let metrics = read_overlay_metrics(&diagnostics, diagnostics_enabled.0);
+    if *last_metrics != Some(metrics) {
+        **text = format_overlay(metrics, diagnostics_enabled.0);
+        *last_metrics = Some(metrics);
     }
 }
 
@@ -1008,6 +1131,7 @@ mod tests {
     fn test_plugin() -> SettingsPlugin {
         SettingsPlugin {
             smoke: true,
+            diagnostics: false,
             directory: None,
         }
     }
@@ -1403,6 +1527,7 @@ mod tests {
             StatesPlugin,
             SettingsPlugin {
                 smoke: false,
+                diagnostics: false,
                 directory: path.parent().map(|dir| dir.to_path_buf()),
             },
         ));
@@ -1576,5 +1701,150 @@ mod tests {
             "ArrowDown"
         );
         assert_eq!(app.world().resource::<SettingsMenu>().capture, None);
+    }
+
+    fn overlay_app(diagnostics: bool) -> App {
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            StatesPlugin,
+            SettingsPlugin {
+                smoke: true,
+                diagnostics,
+                directory: None,
+            },
+        ))
+        .insert_state(GameState::Playing)
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<ButtonInput<MouseButton>>();
+        app.update();
+        app
+    }
+
+    fn overlay_text_and_visibility(app: &mut App) -> (String, Visibility) {
+        let mut query = app
+            .world_mut()
+            .query_filtered::<(&Text, &Visibility), With<FpsCounter>>();
+        let (text, visibility) = query.single(app.world()).expect("single FpsCounter");
+        (text.0.clone(), *visibility)
+    }
+
+    fn record_diagnostic(app: &mut App, path: &bevy::diagnostic::DiagnosticPath, value: f64) {
+        let mut store = app.world_mut().resource_mut::<DiagnosticsStore>();
+        if let Some(diagnostic) = store.get_mut(path) {
+            diagnostic.add_measurement(bevy::diagnostic::DiagnosticMeasurement {
+                time: std::time::Instant::now(),
+                value,
+            });
+        } else {
+            let mut diagnostic = bevy::diagnostic::Diagnostic::new(path.clone());
+            diagnostic.add_measurement(bevy::diagnostic::DiagnosticMeasurement {
+                time: std::time::Instant::now(),
+                value,
+            });
+            store.add(diagnostic);
+        }
+    }
+
+    #[test]
+    fn options_diagnostics_defaults_to_feature_flag() {
+        assert_eq!(
+            crate::Options::default().diagnostics,
+            cfg!(feature = "diagnostics")
+        );
+    }
+
+    #[test]
+    fn fps_overlay_renders_only_fps_when_diagnostics_off() {
+        let mut app = overlay_app(false);
+        let (text, visibility) = overlay_text_and_visibility(&mut app);
+        assert_eq!(visibility, Visibility::Inherited);
+        assert_eq!(text, "FPS: --");
+
+        record_diagnostic(&mut app, &FrameTimeDiagnosticsPlugin::FPS, 60.0);
+        app.update();
+        let (text, _) = overlay_text_and_visibility(&mut app);
+        assert_eq!(text, "FPS: 60");
+    }
+
+    #[cfg(feature = "diagnostics")]
+    #[test]
+    fn fps_overlay_renders_diagnostic_lines_and_updates() {
+        let mut app = overlay_app(true);
+        let (text, visibility) = overlay_text_and_visibility(&mut app);
+        assert_eq!(visibility, Visibility::Inherited);
+        assert!(text.contains("FPS: "), "expected FPS line, got: {text}");
+        assert!(
+            text.contains("\nEntities: "),
+            "expected Entities line, got: {text}"
+        );
+        assert!(text.contains("\nCPU: "), "expected CPU line, got: {text}");
+        assert!(text.contains("\nMem: "), "expected Mem line, got: {text}");
+
+        record_diagnostic(&mut app, &FrameTimeDiagnosticsPlugin::FPS, 59.6);
+        record_diagnostic(
+            &mut app,
+            &bevy::diagnostic::EntityCountDiagnosticsPlugin::ENTITY_COUNT,
+            42.0,
+        );
+        record_diagnostic(
+            &mut app,
+            &bevy::diagnostic::SystemInformationDiagnosticsPlugin::PROCESS_CPU_USAGE,
+            12.4,
+        );
+        record_diagnostic(
+            &mut app,
+            &bevy::diagnostic::SystemInformationDiagnosticsPlugin::PROCESS_MEM_USAGE,
+            0.5,
+        );
+        app.update();
+
+        let (updated, _) = overlay_text_and_visibility(&mut app);
+        assert!(updated.starts_with("FPS: 60\n"), "got: {updated}");
+        assert!(!updated.contains("\nEntities: --"), "got: {updated}");
+        assert!(!updated.contains("\nCPU: --"), "got: {updated}");
+        assert!(!updated.contains("\nMem: --"), "got: {updated}");
+
+        // Verify exact formatting and GiB -> MiB conversion without sysinfo task noise.
+        let mut store = DiagnosticsStore::default();
+        for (path, value) in [
+            (&FrameTimeDiagnosticsPlugin::FPS, 59.6),
+            (
+                &bevy::diagnostic::EntityCountDiagnosticsPlugin::ENTITY_COUNT,
+                42.0,
+            ),
+            (
+                &bevy::diagnostic::SystemInformationDiagnosticsPlugin::PROCESS_CPU_USAGE,
+                12.4,
+            ),
+            (
+                &bevy::diagnostic::SystemInformationDiagnosticsPlugin::PROCESS_MEM_USAGE,
+                0.5,
+            ),
+        ] {
+            let mut diagnostic = bevy::diagnostic::Diagnostic::new(path.clone());
+            diagnostic.add_measurement(bevy::diagnostic::DiagnosticMeasurement {
+                time: std::time::Instant::now(),
+                value,
+            });
+            store.add(diagnostic);
+        }
+        let formatted = format_overlay(read_overlay_metrics(&store, true), true);
+        assert_eq!(formatted, "FPS: 60\nEntities: 42\nCPU: 12%\nMem: 512 MiB");
+    }
+
+    #[test]
+    fn fps_overlay_hidden_state_suppresses_all_lines() {
+        let mut app = overlay_app(cfg!(feature = "diagnostics"));
+        app.world_mut().insert_resource(FpsPosition::Disabled);
+        record_diagnostic(&mut app, &FrameTimeDiagnosticsPlugin::FPS, 75.0);
+        app.update();
+
+        let (text, visibility) = overlay_text_and_visibility(&mut app);
+        assert_eq!(visibility, Visibility::Hidden);
+        assert!(
+            !text.contains("FPS: 75"),
+            "hidden overlay should not update text, got: {text}"
+        );
     }
 }

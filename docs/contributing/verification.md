@@ -5,9 +5,11 @@ These commands can be run from the repository root with Rust 1.100 or newer.
 ```sh
 cargo run --locked # launches the game. The default build excludes the desktop smoke scenarios; they are behind the `smoke` Cargo feature.
 cargo build --locked # builds the executable. 
+cargo build --locked --features diagnostics # includes entity-count, CPU, and memory metrics in the FPS overlay (debug and release).
 cargo fmt --check # checks formatting. `cargo fmt` applies it.
 cargo check --locked # checks compilation without linking.
 cargo test --locked # runs Rust tests.
+cargo test --locked --features smoke,diagnostics --lib ui::settings # runs the diagnostics overlay tests.
 cargo clippy --locked --workspace --all-targets --all-features # runs lint checks.
 cargo run --locked --bin plutonian-sim > /tmp/plutonian-sim.md
 scripts/smoke.sh test
@@ -19,6 +21,7 @@ cargo run --locked -p plutonian-assets # validates the checked-in GLBs and their
 ```
 
 Clippy enforces a 150-line function limit, including smoke drivers.
+Diagnostics overlay tests are gated behind the `diagnostics` Cargo feature.
 GitHub Actions builds, tests, and runs Clippy for pushes and pull requests to `master`
 when any non-Markdown file changes;
 Markdown-only changes run only the Markdown link check.

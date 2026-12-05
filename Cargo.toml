@@ -36,6 +36,7 @@ workspace = true
 [features]
 default = []
 smoke = []
+diagnostics = ["bevy/sysinfo_plugin"]
 
 [[bin]]
 name = "plutonian-art-preview"
