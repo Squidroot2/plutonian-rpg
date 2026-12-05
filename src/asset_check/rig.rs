@@ -5,15 +5,18 @@ mod spear;
 use az::CheckedAs;
 
 use super::{
-    Animation, Failures, Model, Property, Transform, check_clip_names, check_duration,
-    expectations::*, gear::GearExpectations, geometry::trs, require_node,
+    Animation, Bounds, Failures, Model, Property, Transform, check_clip_names, check_duration,
+    expectations::*,
+    gear::GearExpectations,
+    geometry::{primitive_bounds, trs},
+    require_node,
 };
 use crate::{
     content::{ItemKind, Items},
     equipment::{
         BACK_SLING_DIRECTION, EQUIPMENT_SOCKETS, EquipmentSlot, HOLSTER_ROOT_BONE, Handedness,
-        LEFT_HIP_HOLSTER_BONE, POLEARM_HOLSTER_BONE, RIGHT_HIP_HOLSTER_BONE, SPINE_BONE,
-        STAFF_HOLSTER_BONE, WeaponKind,
+        LEFT_HIP_HOLSTER_BONE, POLEARM_HOLSTER_BONE, RIGHT_HIP_HOLSTER_BONE, RIGHT_SWORD_GRIP,
+        SPINE_BONE, STAFF_HOLSTER_BONE, WeaponKind,
     },
     loading::CHARACTER_MODEL,
     player::{
@@ -139,12 +142,32 @@ pub(super) fn check_weapons(
     check_sword(model, worn(ItemKind::Shortsword), failures);
 }
 
+/// Character-space bounding envelope and arm clearance required for right-side rear holsters.
+pub(super) struct HolsterEnvelope {
+    pub(super) max_lateral_reach_m: f32,
+    pub(super) max_rear_z_m: f32,
+    pub(super) min_arm_clearance_m: f32,
+}
+
+/// Segments per bone when sampling arm-to-holster proximity.
+const ARM_SEGMENT_SAMPLES: u8 = 8;
+/// Base locomotion clips whose backward arm swing sweeps past the rear hip.
+const HOLSTER_ARM_CHECK_CLIPS: [usize; 3] = [0, 1, 2];
+
+/// Bounds and minimum right-arm clearance for rear-hip holstered shortswords,
+/// daggers, longswords, and pickaxes.
+const HIP_HOLSTER_ENVELOPE: HolsterEnvelope = HolsterEnvelope {
+    max_lateral_reach_m: 0.38,
+    max_rear_z_m: -0.10,
+    min_arm_clearance_m: 0.11,
+};
+
 /// Allow room for locomotion bob when resting on a level floor.
 pub(super) const HOLSTER_FLOOR_CLEARANCE_M: f32 = 0.15;
-/// Hip holsters drop the grip behind the hip, slightly toward the body's
-/// centerline; the left mount mirrors this across X, matching
-/// `scripts/assets.py`'s authored directions.
-const RIGHT_HIP_HOLSTER_DIRECTION: Vec3 = Vec3::new(-0.15, -0.96, -0.24);
+/// Hip holsters sit behind the rear hip along `spine`, rolled so wide
+/// crossguards and pickaxe heads stay behind the torso clear of swinging arms;
+/// the left mount mirrors this across X, matching `scripts/assets.py`.
+const RIGHT_HIP_HOLSTER_DIRECTION: Vec3 = Vec3::new(-0.08, -0.96, -0.26);
 
 fn check_weapon_holsters(
     character: &Model,
@@ -167,10 +190,10 @@ fn check_weapon_holsters(
         ),
         (
             RIGHT_HIP_HOLSTER_BONE,
-            HOLSTER_ROOT_BONE,
+            SPINE_BONE,
             RIGHT_HIP_HOLSTER_DIRECTION.normalize(),
         ),
-        (LEFT_HIP_HOLSTER_BONE, HOLSTER_ROOT_BONE, left_hip_direction),
+        (LEFT_HIP_HOLSTER_BONE, SPINE_BONE, left_hip_direction),
     ];
     for (name, parent_name, direction) in mounts {
         let Some(index) = require_node(character, CHARACTER_MODEL, name, failures) else {
@@ -182,36 +205,41 @@ fn check_weapon_holsters(
             CHARACTER_MODEL,
             format!("{name} must follow {parent_name}"),
         );
-        failures.require(
-            character.nodes[index]
-                .transform
-                .matrix()
-                .z_axis
-                .truncate()
-                .abs_diff_eq(direction, POSITION_TOLERANCE_M),
-            CHARACTER_MODEL,
-            format!("{name} must point along its authored direction {direction:?}"),
-        );
+        if let Some(world) = node_world_matrix(character, &parents, index, failures) {
+            failures.require(
+                world
+                    .z_axis
+                    .truncate()
+                    .abs_diff_eq(direction, POSITION_TOLERANCE_M),
+                CHARACTER_MODEL,
+                format!("{name} must point along its authored direction {direction:?}"),
+            );
+        }
     }
-    if let (Some(right), Some(left)) = (
-        require_node(character, CHARACTER_MODEL, RIGHT_HIP_HOLSTER_BONE, failures),
-        require_node(character, CHARACTER_MODEL, LEFT_HIP_HOLSTER_BONE, failures),
-    ) {
+    let right_hip = require_node(character, CHARACTER_MODEL, RIGHT_HIP_HOLSTER_BONE, failures);
+    let left_hip = require_node(character, CHARACTER_MODEL, LEFT_HIP_HOLSTER_BONE, failures);
+    let right_hip_world =
+        right_hip.and_then(|index| node_world_matrix(character, &parents, index, failures));
+    let left_hip_world =
+        left_hip.and_then(|index| node_world_matrix(character, &parents, index, failures));
+    if let (Some(right), Some(left)) = (right_hip_world, left_hip_world) {
         let mirror = Mat4::from_scale(Vec3::new(-1.0, 1.0, 1.0));
-        let right = character.nodes[right].transform.matrix();
-        let left = character.nodes[left].transform.matrix();
         failures.require(
             (mirror * right * mirror).abs_diff_eq(left, POSITION_TOLERANCE_M),
             CHARACTER_MODEL,
             "hip holsters must be mirrored",
         );
     }
-    for (name, weapon) in [
-        (POLEARM_HOLSTER_BONE, WeaponKind::Spear),
-        (RIGHT_HIP_HOLSTER_BONE, WeaponKind::Shortsword),
-        (LEFT_HIP_HOLSTER_BONE, WeaponKind::Shortsword),
+    for (name, index, weapon) in [
+        (
+            POLEARM_HOLSTER_BONE,
+            require_node(character, CHARACTER_MODEL, POLEARM_HOLSTER_BONE, failures),
+            WeaponKind::Spear,
+        ),
+        (RIGHT_HIP_HOLSTER_BONE, right_hip, WeaponKind::Shortsword),
+        (LEFT_HIP_HOLSTER_BONE, left_hip, WeaponKind::Shortsword),
     ] {
-        let Some(index) = require_node(character, CHARACTER_MODEL, name, failures) else {
+        let Some(index) = index else {
             continue;
         };
         for item in items
@@ -231,9 +259,185 @@ fn check_weapon_holsters(
                     HOLSTER_FLOOR_CLEARANCE_M,
                     failures,
                 );
+                if name == RIGHT_HIP_HOLSTER_BONE
+                    && let Some(right_world) = right_hip_world
+                {
+                    check_holster_envelope(
+                        character,
+                        &parents,
+                        index,
+                        right_world,
+                        &format!("{RIGHT_HIP_HOLSTER_BONE} ({path})"),
+                        path,
+                        model,
+                        HIP_HOLSTER_ENVELOPE,
+                        failures,
+                    );
+                }
             }
         }
     }
+}
+
+pub(super) fn check_holster_envelope(
+    model: &Model,
+    parents: &[Option<usize>],
+    right_holster: usize,
+    right_world: Mat4,
+    label: &str,
+    worn_path: &str,
+    worn: &Model,
+    envelope: HolsterEnvelope,
+    failures: &mut Failures,
+) {
+    let Ok(primitives) = primitive_bounds(worn).inspect_err(|error| failures.add(worn_path, error))
+    else {
+        return;
+    };
+    let mut min_x = f32::INFINITY;
+    let mut max_x = f32::NEG_INFINITY;
+    let mut max_z = f32::NEG_INFINITY;
+    for &(local, bounds) in &primitives {
+        let world = right_world * local;
+        for x in [bounds.min[0], bounds.max[0]] {
+            for y in [bounds.min[1], bounds.max[1]] {
+                for z in [bounds.min[2], bounds.max[2]] {
+                    let point = world.transform_point3(Vec3::new(x, y, z));
+                    min_x = min_x.min(point.x);
+                    max_x = max_x.max(point.x);
+                    max_z = max_z.max(point.z);
+                }
+            }
+        }
+    }
+    failures.require(
+        max_x < 0.0,
+        CHARACTER_MODEL,
+        format!("{label} reaches x={max_x:.3} m and must stay clear of the midline for dual carry"),
+    );
+    failures.require(
+        min_x >= -envelope.max_lateral_reach_m,
+        CHARACTER_MODEL,
+        format!(
+            "{label} reaches x={min_x:.3} m, outside the -{:.2} m hip limit",
+            envelope.max_lateral_reach_m
+        ),
+    );
+    failures.require(
+        max_z <= envelope.max_rear_z_m,
+        CHARACTER_MODEL,
+        format!(
+            "{label} reaches z={max_z:.3} m and must stay behind z={:.2} m",
+            envelope.max_rear_z_m
+        ),
+    );
+    check_holster_arm_clearance(
+        model,
+        parents,
+        right_holster,
+        label,
+        &primitives,
+        envelope.min_arm_clearance_m,
+        failures,
+    );
+}
+
+fn check_holster_arm_clearance(
+    model: &Model,
+    parents: &[Option<usize>],
+    holster: usize,
+    label: &str,
+    primitives: &[(Mat4, Bounds)],
+    min_clearance_m: f32,
+    failures: &mut Failures,
+) {
+    let [arm_name, forearm_name] = WEAPON_ARM_BONES[0];
+    let (Some(arm), Some(forearm), Some(wrist)) = (
+        require_node(model, CHARACTER_MODEL, arm_name, failures),
+        require_node(model, CHARACTER_MODEL, forearm_name, failures),
+        require_node(model, CHARACTER_MODEL, RIGHT_SWORD_GRIP, failures),
+    ) else {
+        return;
+    };
+    for clip_index in HOLSTER_ARM_CHECK_CLIPS {
+        let clip_name = CLIPS[clip_index];
+        let Some(animation) = model.animation(clip_name) else {
+            continue;
+        };
+        let poses = PoseTracks::new(animation, failures);
+        let frames = poses.frames(&[arm, forearm, wrist]);
+        if frames.is_empty() {
+            failures.add(
+                CHARACTER_MODEL,
+                format!("{clip_name}: missing right arm animation samples"),
+            );
+            continue;
+        }
+        let mut min_distance = f32::INFINITY;
+        let mut worst_frame = 0;
+        let mut error = None;
+        for frame in frames {
+            match frame_arm_to_holster_distance(
+                model,
+                parents,
+                &poses,
+                holster,
+                [arm, forearm, wrist],
+                primitives,
+                frame,
+            ) {
+                Ok(distance) if distance < min_distance => {
+                    min_distance = distance;
+                    worst_frame = frame;
+                }
+                Ok(_) => {}
+                Err(err) => {
+                    error = Some(err);
+                    break;
+                }
+            }
+        }
+        if let Some(err) = error {
+            failures.add(CHARACTER_MODEL, err);
+            continue;
+        }
+        failures.require(
+            min_distance >= min_clearance_m,
+            CHARACTER_MODEL,
+            format!(
+                "{clip_name} frame {worst_frame}: right arm passes within {min_distance:.3} m of {label} (minimum {min_clearance_m:.3} m)"
+            ),
+        );
+    }
+}
+
+fn frame_arm_to_holster_distance(
+    model: &Model,
+    parents: &[Option<usize>],
+    poses: &PoseTracks,
+    holster: usize,
+    [arm, forearm, wrist]: [usize; 3],
+    primitives: &[(Mat4, Bounds)],
+    frame: u32,
+) -> Result<f32, String> {
+    let holster_world = poses.world_matrix(model, parents, holster, frame)?;
+    let arm_pos = poses.world_position(model, parents, arm, frame)?;
+    let forearm_pos = poses.world_position(model, parents, forearm, frame)?;
+    let wrist_pos = poses.world_position(model, parents, wrist, frame)?;
+    let mut min_distance = f32::INFINITY;
+    for &(local, bounds) in primitives {
+        let inverse = (holster_world * local).inverse();
+        let min = Vec3::from(bounds.min);
+        let max = Vec3::from(bounds.max);
+        for (start, end) in [(arm_pos, forearm_pos), (forearm_pos, wrist_pos)] {
+            for step in 0..=ARM_SEGMENT_SAMPLES {
+                let fraction = f32::from(step) / f32::from(ARM_SEGMENT_SAMPLES);
+                let point = inverse.transform_point3(start.lerp(end, fraction));
+                min_distance = min_distance.min(point.distance(point.clamp(min, max)));
+            }
+        }
+    }
+    Ok(min_distance)
 }
 
 /// Minimum rest clearance above flat ground so the holstered staff stays clear during the -0.08 m run bob.

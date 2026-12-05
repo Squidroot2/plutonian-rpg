@@ -514,12 +514,24 @@ fn worn_socket_names(world: &mut World, item: ItemKind) -> Vec<(Entity, String, 
 
 #[test]
 fn holstered_scatter_pistol_follows_spine_and_clears_running_arm() {
+    assert_holstered_follows_spine_and_clears_running_arm(
+        ItemKind::ScatterPistol,
+        crate::equipment::PISTOL_HOLSTER_RIGHT_BONE,
+    );
+}
+
+#[test]
+fn holstered_shortsword_follows_spine_and_clears_running_arm() {
+    assert_holstered_follows_spine_and_clears_running_arm(
+        ItemKind::Shortsword,
+        crate::equipment::RIGHT_HIP_HOLSTER_BONE,
+    );
+}
+
+fn assert_holstered_follows_spine_and_clears_running_arm(item: ItemKind, holster_bone: &str) {
     use crate::{
         controls::Keybinds,
-        equipment::{
-            EquipmentSlot, HOLSTER_ROOT_BONE, PISTOL_HOLSTER_RIGHT_BONE, RIGHT_SWORD_GRIP,
-            SPINE_BONE,
-        },
+        equipment::{EquipmentSlot, HOLSTER_ROOT_BONE, RIGHT_SWORD_GRIP, SPINE_BONE},
         weapon::WeaponStance,
     };
 
@@ -527,34 +539,32 @@ fn holstered_scatter_pistol_follows_spine_and_clears_running_arm() {
     app.insert_resource(Keybinds::default());
     step_until(&mut app, 100, |world| world.actor_data::<Player>().grounded);
     let mut equipment = Equipment::default();
-    equipment
-        .slots
-        .insert(EquipmentSlot::MainHand, ItemKind::ScatterPistol);
+    equipment.slots.insert(EquipmentSlot::MainHand, item);
     app.world_mut()
         .set_player_data((equipment, WeaponStance::Holstered));
     step_until(&mut app, 1000, |world| {
-        worn_socket_names(world, ItemKind::ScatterPistol)
+        worn_socket_names(world, item)
             .iter()
-            .any(|(_, socket, ready)| socket == PISTOL_HOLSTER_RIGHT_BONE && *ready)
+            .any(|(_, socket, ready)| socket == holster_bone && *ready)
     });
 
-    let pistol = worn_socket_names(app.world_mut(), ItemKind::ScatterPistol)
+    let worn = worn_socket_names(app.world_mut(), item)
         .into_iter()
-        .find_map(|(entity, socket, _)| (socket == PISTOL_HOLSTER_RIGHT_BONE).then_some(entity))
-        .expect("holstered scatter pistol entity must exist");
+        .find_map(|(entity, socket, _)| (socket == holster_bone).then_some(entity))
+        .expect("holstered weapon entity must exist");
     let [root, spine, holster, wrist] = player_bones(
         app.world_mut(),
         [
             HOLSTER_ROOT_BONE,
             SPINE_BONE,
-            PISTOL_HOLSTER_RIGHT_BONE,
+            holster_bone,
             RIGHT_SWORD_GRIP,
         ],
     );
     assert_eq!(
         app.world().get::<ChildOf>(holster).map(ChildOf::parent),
         Some(spine),
-        "pistol_holster_right must follow spine"
+        "{holster_bone} must follow spine"
     );
 
     {
@@ -563,7 +573,7 @@ fn holstered_scatter_pistol_follows_spine_and_clears_running_arm() {
         keys.press(KeyCode::ShiftLeft);
     }
     let mut spine_ys = (f32::INFINITY, f32::NEG_INFINITY);
-    let mut pistol_ys = (f32::INFINITY, f32::NEG_INFINITY);
+    let mut worn_ys = (f32::INFINITY, f32::NEG_INFINITY);
     let mut min_wrist_sep = f32::INFINITY;
     let mut min_ground_y = f32::INFINITY;
     for _ in 0..45 {
@@ -580,30 +590,30 @@ fn holstered_scatter_pistol_follows_spine_and_clears_running_arm() {
         };
         let root_y = world_pos(root).y;
         let spine_y = world_pos(spine).y - root_y;
-        let pistol_pos = world_pos(pistol);
-        let pistol_y = pistol_pos.y - root_y;
+        let worn_pos = world_pos(worn);
+        let worn_y = worn_pos.y - root_y;
         spine_ys = (spine_ys.0.min(spine_y), spine_ys.1.max(spine_y));
-        pistol_ys = (pistol_ys.0.min(pistol_y), pistol_ys.1.max(pistol_y));
-        min_ground_y = min_ground_y.min(pistol_y);
-        min_wrist_sep = min_wrist_sep.min(pistol_pos.distance(world_pos(wrist)));
+        worn_ys = (worn_ys.0.min(worn_y), worn_ys.1.max(worn_y));
+        min_ground_y = min_ground_y.min(worn_y);
+        min_wrist_sep = min_wrist_sep.min(worn_pos.distance(world_pos(wrist)));
     }
     let spine_bob = spine_ys.1 - spine_ys.0;
-    let pistol_bob = pistol_ys.1 - pistol_ys.0;
+    let worn_bob = worn_ys.1 - worn_ys.0;
     assert!(
         spine_bob > 0.05,
         "spine should bob during sprint: {spine_ys:?}"
     );
     assert!(
-        (pistol_bob - spine_bob).abs() < 0.02,
-        "holstered pistol bob {pistol_bob:.4} must match spine bob {spine_bob:.4}"
+        (worn_bob - spine_bob).abs() < 0.02,
+        "{item:?} holstered bob {worn_bob:.4} must match spine bob {spine_bob:.4}"
     );
     assert!(
         min_ground_y > 0.5,
-        "holstered pistol y={min_ground_y:.3} must clear ground while running"
+        "{item:?} holstered y={min_ground_y:.3} must clear ground while running"
     );
     assert!(
         min_wrist_sep > 0.2,
-        "running wrist came within {min_wrist_sep:.3} m of holstered pistol"
+        "{item:?} running wrist came within {min_wrist_sep:.3} m of holstered socket"
     );
 }
 

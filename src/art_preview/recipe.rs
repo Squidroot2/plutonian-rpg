@@ -501,34 +501,41 @@ mod tests {
     }
 
     #[test]
-    fn scatter_pistol_recipe_selects_holster_back_dual_and_run_views() {
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/docs/contributing/previews/scatter-pistol.ron"
-        );
-        for (shot_name, view, clip, frame, extra) in [
-            ("holstered-back", View::Back, "Idle", 1, &[][..]),
+    fn holstered_weapon_recipes_select_back_dual_and_run_views() {
+        for (file, worn_model, right_holster, left_holster) in [
             (
-                "holstered-dual",
-                View::Back,
-                "Idle",
-                1,
-                &["pistol_holster_left"][..],
+                "scatter-pistol.ron",
+                "scatter_pistol_worn",
+                "pistol_holster_right",
+                "pistol_holster_left",
             ),
-            ("holstered-run", View::Hip, "Run", 5, &[][..]),
+            (
+                "shortsword.ron",
+                "shortsword_worn",
+                "right_hip_holster",
+                "left_hip_holster",
+            ),
         ] {
-            let (model, shot, _) =
-                select([path, shot_name].map(OsString::from)).expect("checked-in holster shot");
-            assert_eq!(model, "scatter_pistol_worn");
-            assert!(
-                matches!(shot.mount, Mount::Socket(ref socket) if socket == "pistol_holster_right")
+            let path = format!(
+                "{}/docs/contributing/previews/{file}",
+                env!("CARGO_MANIFEST_DIR")
             );
-            assert!(
-                matches!(shot.view, Some(actual) if std::mem::discriminant(&actual) == std::mem::discriminant(&view))
-            );
-            assert_eq!(shot.extra_sockets, extra);
-            let pose = shot.pose.expect("holstered pose");
-            assert_eq!((pose.clip.as_str(), pose.frame), (clip, frame));
+            for (shot_name, view, clip, frame, extra) in [
+                ("holstered-back", View::Back, "Idle", 1, &[][..]),
+                ("holstered-dual", View::Back, "Idle", 1, &[left_holster][..]),
+                ("holstered-run", View::Hip, "Run", 5, &[][..]),
+            ] {
+                let (model, shot, _) = select([path.as_str(), shot_name].map(OsString::from))
+                    .expect("checked-in holster shot");
+                assert_eq!(model, worn_model);
+                assert!(matches!(shot.mount, Mount::Socket(ref socket) if socket == right_holster));
+                assert!(
+                    matches!(shot.view, Some(actual) if std::mem::discriminant(&actual) == std::mem::discriminant(&view))
+                );
+                assert_eq!(shot.extra_sockets, extra);
+                let pose = shot.pose.expect("holstered pose");
+                assert_eq!((pose.clip.as_str(), pose.frame), (clip, frame));
+            }
         }
     }
 }
