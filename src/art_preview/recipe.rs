@@ -464,4 +464,36 @@ mod tests {
             assert_eq!(model, worn);
         }
     }
+
+    #[test]
+    fn scatter_pistol_recipe_selects_holster_back_dual_and_run_views() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/docs/contributing/previews/scatter-pistol.ron"
+        );
+        for (shot_name, view, clip, frame, extra) in [
+            ("holstered-back", View::Back, "Idle", 1, &[][..]),
+            (
+                "holstered-dual",
+                View::Back,
+                "Idle",
+                1,
+                &["pistol_holster_left"][..],
+            ),
+            ("holstered-run", View::Hip, "Run", 5, &[][..]),
+        ] {
+            let (model, shot, _) =
+                select([path, shot_name].map(OsString::from)).expect("checked-in holster shot");
+            assert_eq!(model, "scatter_pistol_worn");
+            assert!(
+                matches!(shot.mount, Mount::Socket(ref socket) if socket == "pistol_holster_right")
+            );
+            assert!(
+                matches!(shot.view, Some(actual) if std::mem::discriminant(&actual) == std::mem::discriminant(&view))
+            );
+            assert_eq!(shot.extra_sockets, extra);
+            let pose = shot.pose.expect("holstered pose");
+            assert_eq!((pose.clip.as_str(), pose.frame), (clip, frame));
+        }
+    }
 }
