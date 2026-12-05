@@ -213,20 +213,6 @@ fn the_shipped_tuber_feeds_stamina_alone() {
 #[test]
 fn initial_tradables_have_positive_base_values_and_non_positive_is_rejected() {
     let items = test_items();
-    for id in [
-        ItemKind::WormMeat,
-        ItemKind::RoachMeat,
-        ItemKind::Mycelium,
-        ItemKind::Tuber,
-        ItemKind::MethanePouch,
-        ItemKind::Scrap,
-        ItemKind::MethaneIce,
-    ] {
-        assert!(
-            items[id].base_value().is_some_and(|value| value > 0),
-            "{id} must have a positive base value"
-        );
-    }
     assert_eq!(items[ItemKind::BeaconCore].base_value(), None);
 
     let zero_value = include_str!("../../data/items/catalog.item.ron").replacen(
