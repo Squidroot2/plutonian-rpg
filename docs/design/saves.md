@@ -80,6 +80,8 @@ Hayden.
 Reads are limited to 1 MiB plus one byte so oversized files can be rejected.
 Unknown headers, malformed bitcode, unsupported versions, and invalid decoded contents make the affected entry unreadable and unloadable.
 The game checks inventory, chest, and corpse loot stacks, progression, experience, dungeon state, actor poses, pickup positions, and required encounter IDs.
+It also checks that an active meal has at least one pool bonus
+and that each bonus is positive and finite.
 It validates saved item, Power, and recipe IDs against their current catalogs when loading an entry.
 If an equipped item no longer meets its slot or Strength rules, the game returns it to the bag.
 A missing item definition or a full stack that prevents returning gear produces an error and preserves the disk checkpoint.
@@ -183,7 +185,7 @@ The JSON object is the shared representation for `inspect --json` and `create`.
 Its top-level `format_version` is the binary save version.
 The remaining top-level fields are `player_name`, `background`, `journal`, `inventory`, `equipment`, `chests`,
 `weapon_rack`, `dungeons`, `pickups`, `collected_pickups`, `cavern_defeats`, `npcs`,
-`encounters`, `corpse_loot`, `progression`, `experience`, `world`, `powers`, `recipes`,
+`encounters`, `corpse_loot`, `progression`, `experience`, `world`, `powers`, `recipes`, `meal`,
 `scrip`, `merchants`, and `discovered_locations`.
 Item, dungeon, encounter, pickup, and NPC IDs use their stable string keys.
 Dungeon progress is keyed by dungeon ID; global flags live in `world`.
@@ -198,6 +200,10 @@ to the separate encounter-keyed corpse loot map.
 The journal records quest outcomes, completed objectives, and occurred actions;
 progression records attribute ranks, level, and unspent points.
 The `experience` object includes the player's XP and contribution credits.
+The required `meal` field is `null` when the day's meal is still available.
+An active meal means the day's meal is spent
+and records the bonuses for `health`, `stamina`, and `uumma`,
+with `null` for pools the meal does not affect.
 `background` holds the chosen profession's stable key,
 or null for runs that started without the creation flow.
 Enums use serde's externally tagged representation,
