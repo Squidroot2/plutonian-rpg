@@ -916,6 +916,18 @@ fn authored_pickups_rest_on_walkable_ground() {
 /// This generalizes the South Basin shelf check for tuber plants to the
 /// whole placement catalog. Reachability checks can reuse the grounded
 /// positions this verifies instead of hand-picking heights.
+///
+/// Roof placement is not forbidden in general:
+/// authoring a Surface pickup above a roof grounds it on that roof,
+/// and it passes here when the roof is the first surface below it
+/// and is walkable for an actor (see `terrain::walkable_height`).
+/// A steep roof whose normal is too sloped for actors fails that check.
+/// The cavern and Old Relay checks below are floor bands,
+/// so a roof inside those areas fails by design;
+/// author such a pickup only after widening its area's band.
+/// An interior pickup must instead be authored below any ceiling over it,
+/// or its grounding probe starts inside the ceiling slab
+/// and rests it on the ceiling's underside.
 fn assert_authored_pickups_grounded(world: &mut World) {
     use bevy::ecs::system::RunSystemOnce;
 
@@ -989,33 +1001,84 @@ fn assert_authored_pickups_grounded(world: &mut World) {
         .expect("the authored pickup grounding probe must run");
 }
 
-/// The grounded position must match the terrain its area is built from:
-/// the South Basin shelf, the cavern chamber floor, or the Old Relay floor.
+/// The grounded position must match the terrain its area is built from
+/// where that terrain has a known elevation or a named locator:
+/// the cavern chamber floor, the Old Relay floor, the South Basin shelf,
+/// or the worm nest hollow.
+/// The remaining Surface ground is the outpost,
+/// where floors sit at several elevations (ice, decks, and mattresses),
+/// so the resting and walkable checks in the caller are its area check.
 fn assert_pickup_on_area_ground(id: crate::content::ContentId, area: Area, position: Vec3) {
-    // The cavern chambers and the Old Relay share authored floor elevations;
-    // a grounded pickup outside these bands rests on a wall, roof, or fin.
-    const CAVERN_FLOOR_BAND_M: std::ops::RangeInclusive<f32> = -6.5..=-4.5;
-    const RELAY_FLOOR_ABOVE_ORIGIN_M: f32 = 2.0;
-    const RELAY_FLOOR_BELOW_ORIGIN_M: f32 = 1.0;
+    // A grounded pickup outside a known floor band rests on a wall, roof, or fin.
+    const FLOOR_TOLERANCE_M: f32 = 1.0;
 
     match area {
         Area::OldRelay => assert!(
-            (crate::dungeon::ORIGIN.y - RELAY_FLOOR_BELOW_ORIGIN_M
-                ..=crate::dungeon::ORIGIN.y + RELAY_FLOOR_ABOVE_ORIGIN_M)
+            (crate::dungeon::ORIGIN.y - FLOOR_TOLERANCE_M
+                ..=crate::dungeon::ORIGIN.y + FLOOR_TOLERANCE_M)
                 .contains(&position.y),
             "{id} must rest on the Old Relay floor: grounded height {}",
             position.y
         ),
         Area::Surface => match crate::cave::surface_location(position) {
             Some("HUSHCAP CAVERNS") => assert!(
-                CAVERN_FLOOR_BAND_M.contains(&position.y),
+                (crate::cave::CHAMBER_FLOOR_Y - FLOOR_TOLERANCE_M
+                    ..=crate::cave::CHAMBER_FLOOR_Y + FLOOR_TOLERANCE_M)
+                    .contains(&position.y),
                 "{id} must rest on the cavern floor: grounded height {}",
                 position.y
             ),
-            Some("SOUTH BASIN") | None => {}
-            Some(location) => panic!("{id} has unexpected surface location {location}"),
+            // The shelf elevation varies along the basin, so the locator is the check.
+            Some("SOUTH BASIN") => {}
+            None if crate::worm::surface_location(position).is_some() => assert_eq!(
+                crate::worm::surface_location(position),
+                Some("WORM NEST"),
+                "{id} must sit inside the worm nest hollow"
+            ),
+            // Outpost ground: see the doc comment above.
+            None => {}
+            Some(_) => unreachable!("cave locations are checked above"),
         },
     }
+}
+
+#[test]
+fn area_ground_accepts_each_known_floor() {
+    let id = crate::content::ContentId::new("area_ground_probe");
+    let clearance = crate::inventory::PICKUP_GROUND_CLEARANCE_M;
+    assert_pickup_on_area_ground(
+        id,
+        Area::Surface,
+        Vec3::new(10.0, crate::cave::CHAMBER_FLOOR_Y + clearance, 110.0),
+    );
+    assert_pickup_on_area_ground(
+        id,
+        Area::OldRelay,
+        crate::dungeon::ORIGIN + Vec3::new(0.0, clearance, -20.0),
+    );
+    assert_pickup_on_area_ground(id, Area::Surface, Vec3::new(0.0, -1.9, 60.0));
+    assert_pickup_on_area_ground(id, Area::Surface, Vec3::new(-54.0, 0.02, -66.0));
+    assert_pickup_on_area_ground(id, Area::Surface, Vec3::new(10.5, -0.29, -4.8));
+}
+
+#[test]
+#[should_panic(expected = "must rest on the cavern floor")]
+fn area_ground_rejects_a_cavern_roof() {
+    assert_pickup_on_area_ground(
+        crate::content::ContentId::new("area_ground_probe"),
+        Area::Surface,
+        Vec3::new(10.0, crate::cave::CHAMBER_FLOOR_Y + 3.0, 110.0),
+    );
+}
+
+#[test]
+#[should_panic(expected = "must rest on the Old Relay floor")]
+fn area_ground_rejects_an_old_relay_roof() {
+    assert_pickup_on_area_ground(
+        crate::content::ContentId::new("area_ground_probe"),
+        Area::OldRelay,
+        crate::dungeon::ORIGIN + Vec3::new(0.0, 3.0, -20.0),
+    );
 }
 
 /// The placed pickups currently in the world, as (placement, stack, position).
