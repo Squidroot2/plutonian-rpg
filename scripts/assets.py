@@ -486,8 +486,9 @@ def set_sword_pose(rig, side, pose, frame):
     key_wrist_pose(rig, side, target, rotation, frame)
 
 
-def key_wrist_pose(rig, side, target, rotation, frame):
-    shoulder_offset = Vector((side * .015, -.025, 0))
+def key_wrist_pose(rig, side, target, rotation, frame, shoulder_offset=None):
+    if shoulder_offset is None:
+        shoulder_offset = Vector((side * .015, -.025, 0))
     arm, forearm, lower_pose = bend_arm(rig, side, target, shoulder_offset)
     key_arm(arm, forearm, frame)
     key_wrist_rotation(rig, side, forearm, lower_pose, rotation, frame)
@@ -684,20 +685,38 @@ def add_musket_animations(rig):
     ])
 
 
-def pistol_action(rig, name, keyframes, sides):
-    new_action(rig, name)
-
-    def key(frame, pose):
-        for side in sides:
-            target, rotation = scatter_pistol.wrist_pose(side, pose)
-            key_wrist_pose(rig, side, target, rotation, frame)
-
+def interpolate_track(keyframes):
     for (first, before), (last, after) in zip(keyframes, keyframes[1:]):
         for frame in range(first, last):
             blend = (frame - first) / (last - first)
             blend = blend * blend * (3 - 2 * blend)
-            key(frame, tuple(a + (b - a) * blend for a, b in zip(before, after)))
-    key(*keyframes[-1])
+            yield frame, tuple(a + (b - a) * blend for a, b in zip(before, after))
+    yield keyframes[-1]
+
+
+def pistol_action(rig, name, keyframes, sides, support=None):
+    new_action(rig, name)
+
+    if support is None or support == 'brace':
+        for frame, pose in interpolate_track(keyframes):
+            for side in sides:
+                target, rotation = scatter_pistol.wrist_pose(side, pose)
+                key_wrist_pose(rig, side, target, rotation, frame)
+                if support == 'brace':
+                    support_target, support_rotation, shoulder_offset = scatter_pistol.support_pose(
+                        side, target, rotation
+                    )
+                    key_wrist_pose(rig, -side, support_target, support_rotation, frame, shoulder_offset)
+    else:
+        for (frame, pose), (support_frame, support_pose) in zip(
+            interpolate_track(keyframes), interpolate_track(support)
+        ):
+            assert frame == support_frame
+            for side in sides:
+                target, rotation = scatter_pistol.wrist_pose(side, pose)
+                key_wrist_pose(rig, side, target, rotation, frame)
+                support_target, support_rotation = scatter_pistol.wrist_pose(-side, support_pose)
+                key_wrist_pose(rig, -side, support_target, support_rotation, frame)
     reset_character_pose(rig)
 
 
@@ -705,8 +724,8 @@ def add_pistol_animations(rig):
     scatter_pistol.add_holsters(rig)
     pistol_action(rig, 'PistolIdle', scatter_pistol.IDLE, (-1, 1))
     for side, hand in [(-1, 'Main'), (1, 'Off')]:
-        for action, keyframes in scatter_pistol.ACTIONS:
-            pistol_action(rig, f'Pistol{hand}{action}', keyframes, (side,))
+        for action, keyframes, support in scatter_pistol.ACTIONS:
+            pistol_action(rig, f'Pistol{hand}{action}', keyframes, (side,), support)
 
 
 def add_shield_animations(rig):
