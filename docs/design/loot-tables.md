@@ -132,6 +132,11 @@ an actor classified consequential
 for respawning and XP
 is consequential for corpse persistence.
 One classification, all consumers.
+Placed individuals declare it once
+with `consequential: true`
+in the placement catalog;
+the spawn, renewal, reward, corpse, and checkpoint paths
+all read that same classification.
 
 Corpse loot is not saved at all today,
 so the consequential half of this

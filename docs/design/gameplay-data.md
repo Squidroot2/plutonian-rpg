@@ -177,6 +177,10 @@ Landmark polylines follow the authored terrain escarpments;
 update them when that geometry changes.
 
 Edit an encounter entry to change its enemy definition or position.
+Add `consequential: true` to a placed individual
+that should keep its health, pose, corpse loot, and XP contribution through sleep and area renewal.
+The field defaults to false,
+so existing placements remain disposable population creatures.
 Guard posts remain scripted and reserve the `guard_west` and `guard_east` IDs.
 Cavern quest credit follows the Hushcap encounter IDs declared in `src/quest.rs`;
 keep those IDs and their Mycelium drops when editing quest encounters.
@@ -189,5 +193,7 @@ except for those whose placement renews with its area,
 which return with that renewal.
 Uncollected authored pickups use their current entries, and newly added encounters start fresh.
 Removed encounter placements disappear, including their pending XP contribution credit.
+A consequential placement in a due area is still restored from the checkpoint.
+Only disposables are rebuilt by that area's renewal.
 A saved item still in the bag, equipped, in a chest, or on the ground needs its catalog definition to load.
 See [Save and Recovery Design](saves.md) for how checkpoints handle format and balance changes.

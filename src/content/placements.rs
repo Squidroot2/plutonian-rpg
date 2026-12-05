@@ -56,6 +56,16 @@ pub(crate) struct PlacedEncounter {
     pub(crate) position: [f32; 3],
     #[serde(default)]
     pub(crate) yaw_degrees: f32,
+    /// Whether this individual persists across area renewal and darkness.
+    /// Population creatures are disposable and return when their area renews.
+    #[serde(default)]
+    pub(crate) consequential: bool,
+}
+
+impl PlacedEncounter {
+    pub(crate) const fn class(&self) -> enemy::EncounterClass {
+        enemy::EncounterClass::from_consequential(self.consequential)
+    }
 }
 
 /// Covers the frame in which a sleeping area's bodies are replaced.
@@ -100,6 +110,18 @@ impl Placements {
 
     pub(crate) fn encounters(&self) -> impl Iterator<Item = &PlacedEncounter> {
         self.encounters.iter()
+    }
+
+    pub(crate) fn encounter(&self, id: EncounterId) -> Option<&PlacedEncounter> {
+        self.encounters
+            .iter()
+            .find(|entry| EncounterId::Added(entry.id) == id)
+    }
+
+    /// Whether the catalog says this placement is an individual that survives
+    /// area renewal, sleep, and checkpoint restore.
+    pub(crate) fn is_consequential(&self, id: EncounterId) -> bool {
+        self.encounter(id).is_some_and(|entry| entry.consequential)
     }
 
     pub(crate) fn encounter_ids(&self) -> impl Iterator<Item = EncounterId> + '_ {
@@ -228,7 +250,7 @@ pub(crate) fn renew_encounters(
         ));
         for entry in placements
             .encounters()
-            .filter(|entry| entry.area == renewal.0)
+            .filter(|entry| entry.area == renewal.0 && entry.class().is_disposable())
         {
             let id = EncounterId::Added(entry.id);
             for (entity, _) in existing.iter().filter(|(_, found)| **found == id) {
@@ -237,8 +259,15 @@ pub(crate) fn renew_encounters(
             let definition = enemies.get(entry.enemy).expect("validated encounter enemy");
             let home = Transform::from_translation(entry.position.into())
                 .with_rotation(Quat::from_rotation_y(entry.yaw_degrees.to_radians()));
-            let entity =
-                enemy::spawn_variant(&mut commands, &visuals, definition, home, entry.area, id);
+            let entity = enemy::spawn_variant(
+                &mut commands,
+                &visuals,
+                definition,
+                home,
+                entry.area,
+                id,
+                entry.class(),
+            );
             commands.entity(entity).insert(enemy::RenewedEncounter);
         }
     }
@@ -268,6 +297,7 @@ pub(super) fn spawn_encounters(
             home,
             entry.area,
             EncounterId::Added(entry.id),
+            entry.class(),
         );
     }
 }
@@ -282,6 +312,22 @@ pub(crate) fn test_placements() -> &'static Placements {
         placements
             .validate(super::test_items(), super::test_enemies())
             .expect("shipped placements must validate");
+        placements
+    })
+}
+
+/// The shipped placements with one existing encounter marked consequential.
+#[cfg(test)]
+pub(crate) fn test_consequential_placements() -> &'static Placements {
+    static PLACEMENTS: std::sync::OnceLock<Placements> = std::sync::OnceLock::new();
+    PLACEMENTS.get_or_init(|| {
+        let mut placements = test_placements().clone();
+        placements
+            .encounters
+            .iter_mut()
+            .find(|entry| entry.id == ContentId::new("near_trail_worm"))
+            .expect("the test encounter exists")
+            .consequential = true;
         placements
     })
 }
@@ -301,6 +347,7 @@ mod tests {
         quest::test_journal,
         roach,
     };
+    use bevy::ecs::system::RunSystemOnce;
 
     #[test]
     fn ron_enemy_spawns_attacks_and_awards_its_configured_loot_and_experience() {
@@ -385,6 +432,82 @@ mod tests {
                 .text
                 .as_deref()
                 .is_some_and(|notice| notice.starts_with("+82 XP"))
+        );
+    }
+
+    fn encounter_entity(world: &mut World, id: EncounterId) -> Entity {
+        world
+            .query::<(Entity, &EncounterId)>()
+            .iter(world)
+            .find_map(|(entity, found)| (*found == id).then_some(entity))
+            .expect("authored encounter is alive")
+    }
+
+    #[test]
+    fn renewal_replaces_disposable_placements_and_preserves_consequential_ones() {
+        let items = variant_items();
+        let enemies = variant_enemies(&items);
+        let placements = variant_placements(&items, &enemies);
+        let disposable = EncounterId::Added(ContentId::new("basin_roach_site"));
+        let consequential = EncounterId::Added(ContentId::new("basin_roach_queen"));
+
+        let mut app = test_app_builder();
+        app.insert_resource(placements)
+            .insert_resource(enemies)
+            .insert_resource(EnemyVisuals::test_stub(&roach::MODEL))
+            .insert_resource(test_journal())
+            .add_observer(spawn_encounters);
+        app.init_resource::<Messages<crate::save::RenewArea>>();
+        app.finish();
+        app.cleanup();
+        let world = app.world_mut();
+        world.trigger(SpawnWorld);
+        world.flush();
+
+        let old_disposable = encounter_entity(world, disposable);
+        let individual = encounter_entity(world, consequential);
+        world
+            .get_mut::<Health>(old_disposable)
+            .expect("disposable health")
+            .set_current(0.0);
+        world
+            .get_mut::<Health>(individual)
+            .expect("consequential health")
+            .set_current(12.0);
+        let pose = Vec3::new(0.5, 2.0, 0.25);
+        world
+            .get_mut::<Transform>(individual)
+            .expect("consequential pose")
+            .translation = pose;
+
+        world.write_message(crate::save::RenewArea(Area::Surface));
+        world
+            .run_system_once(renew_encounters)
+            .expect("renewal system");
+
+        let rebuilt = encounter_entity(world, disposable);
+        assert_ne!(rebuilt, old_disposable, "the population member is replaced");
+        assert_eq!(
+            world
+                .get::<Health>(rebuilt)
+                .expect("rebuilt health")
+                .current(),
+            51.0
+        );
+        assert_eq!(encounter_entity(world, consequential), individual);
+        assert_eq!(
+            world
+                .get::<Health>(individual)
+                .expect("individual health")
+                .current(),
+            12.0
+        );
+        assert_eq!(
+            world
+                .get::<Transform>(individual)
+                .expect("individual pose")
+                .translation,
+            pose
         );
     }
 }

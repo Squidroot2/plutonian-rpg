@@ -14,6 +14,7 @@ use crate::{
     },
     dialogue::{Dialogue, DialogueClick},
     dungeon::{Area, DungeonProgress},
+    enemy::EncounterClass,
     equipment::{Equipment, EquipmentSlot},
     experience::{
         DiscoveredLocations, Experience, ExperienceNotice, ExperienceReward, ExperienceUpdates,
@@ -382,11 +383,12 @@ impl Snapshot {
                 .iter()
                 .all(|id| self.npcs.get(id).is_some_and(|npc| npc.actor.health > 0.0))
             && self.experience.encounter_contributions.iter().all(|id| {
-                matches!(id, EncounterId::Guard(_))
-                    && self
-                        .encounters
-                        .get(id)
-                        .is_some_and(|encounter| encounter.actor.health > 0.0)
+                // Structural decoding cannot see the placement catalog, so it
+                // accepts any recorded encounter that is present and alive.
+                // Catalog-aware loading prunes records for disposable placements.
+                self.encounters
+                    .get(id)
+                    .is_some_and(|encounter| encounter.actor.health > 0.0)
             })
             && self.chests.valid_stacks()
             && self.dungeons.contains_key(&OLD_RELAY)
@@ -397,14 +399,13 @@ impl Snapshot {
                     && Vec3::from_array(pickup.position).is_finite()
             })
             && self.corpse_loot.iter().all(|(id, stacks)| {
-                // Guards are the only consequential encounters in the
-                // format, mirroring encounter_contributions below; dead
-                // disposable loot must never enter the save format.
+                // Structural decoding cannot see the placement catalog, so it
+                // accepts any dead recorded encounter with stacks. Loading
+                // prunes records for disposable placements.
                 !stacks.is_empty()
                     && stacks
                         .iter()
                         .all(|stack| stack.quantity > 0 && stack.item != ItemKind::BeaconCore)
-                    && matches!(id, EncounterId::Guard(_))
                     && self
                         .encounters
                         .get(id)
@@ -513,18 +514,24 @@ impl Snapshot {
         }
         debug_assert!(self.equipment.valid_slots(items));
         let added: BTreeSet<_> = placements.encounter_ids().collect();
+        let consequential: BTreeSet<_> = placements
+            .encounters()
+            .filter(|entry| entry.consequential)
+            .map(|entry| EncounterId::Added(entry.id))
+            .collect();
         self.encounters
             .retain(|id, _| !matches!(id, EncounterId::Added(_)) || added.contains(id));
         self.corpse_loot.retain(|id, _| {
-            matches!(id, EncounterId::Guard(_))
+            (matches!(id, EncounterId::Guard(_)) || consequential.contains(id))
                 && self
                     .encounters
                     .get(id)
                     .is_some_and(|encounter| encounter.actor.health <= 0.0)
         });
-        self.experience
-            .encounter_contributions
-            .retain(|id| self.encounters.contains_key(id));
+        self.experience.encounter_contributions.retain(|id| {
+            (matches!(id, EncounterId::Guard(_)) || consequential.contains(id))
+                && self.encounters.contains_key(id)
+        });
         Ok(())
     }
 }
@@ -863,6 +870,24 @@ fn validate_fixture_placements(snapshot: &Snapshot, placements: &Placements) -> 
             return Err(invalid_save(format!("Unknown encounter ID {}", id.key())));
         }
     }
+    // Loading prunes these records; the authoring tool rejects them instead of
+    // silently dropping state the fixture asked to persist.
+    for id in snapshot.corpse_loot.keys() {
+        if matches!(id, EncounterId::Added(_)) && !placements.is_consequential(*id) {
+            return Err(invalid_save(format!(
+                "Corpse loot for non-consequential encounter {}",
+                id.key()
+            )));
+        }
+    }
+    for id in &snapshot.experience.encounter_contributions {
+        if matches!(id, EncounterId::Added(_)) && !placements.is_consequential(*id) {
+            return Err(invalid_save(format!(
+                "XP contribution for non-consequential encounter {}",
+                id.key()
+            )));
+        }
+    }
     let authored_pickups: BTreeSet<_> = placements.pickups().map(|pickup| pickup.id).collect();
     if let Some(id) = snapshot
         .collected_pickups
@@ -1041,11 +1066,13 @@ impl Plugin for SavePlugin {
 
 fn record_disposable_deaths(
     mut defeats: MessageReader<ActorDefeated>,
-    encounters: Query<(&EncounterId, &CorpseLoot), With<crate::enemy::Disposable>>,
+    encounters: Query<(&EncounterId, &CorpseLoot, &EncounterClass)>,
     mut clock: ResMut<RespawnClock>,
 ) {
     for defeat in defeats.read() {
-        if let Ok((EncounterId::Added(_), loot)) = encounters.get(defeat.0) {
+        if let Ok((EncounterId::Added(_), loot, class)) = encounters.get(defeat.0)
+            && class.is_disposable()
+        {
             let day = clock.day;
             *clock.last_kill_mut(loot.area) = Some(day);
         }
@@ -1082,7 +1109,7 @@ pub(crate) fn save_at_bed(
         &Health,
         &CorpseLoot,
         &ExperienceReward,
-        Has<crate::enemy::Disposable>,
+        &EncounterClass,
     )>,
     pickups: Query<(&Pickup, &Transform), Without<PlacedPickup>>,
     caravan: Query<(&NpcId, &Transform, &Health, &FleeState), (Without<Nemi>, Without<Player>)>,
@@ -1108,7 +1135,7 @@ pub(crate) fn save_at_bed(
         Query<&mut Merchant>,
     ),
     mut commands: Commands,
-    corpses: Query<(Entity, &CorpseLoot), (With<Dead>, With<crate::enemy::Disposable>)>,
+    corpses: Query<(Entity, &CorpseLoot, &EncounterClass), With<Dead>>,
 ) {
     if !requests.read().any(|request| beds.contains(request.0))
         || !matches!(*next, NextState::Unchanged)
@@ -1142,7 +1169,7 @@ pub(crate) fn save_at_bed(
         return;
     }
     let (next_clock, due) = next_sleep_clock(&clock);
-    let saved_encounters = capture_encounters(&encounters, &placements, &due);
+    let saved_encounters = capture_encounters(&encounters, &due);
     let saved_corpse_loot = capture_corpse_loot(&encounters, &saved_encounters);
     let snapshot = Snapshot {
         player_name: name.0.clone(),
@@ -1234,17 +1261,16 @@ fn capture_encounters(
         &Health,
         &CorpseLoot,
         &ExperienceReward,
-        Has<crate::enemy::Disposable>,
+        &EncounterClass,
     )>,
-    placements: &Placements,
     due: &[Area],
 ) -> BTreeMap<EncounterId, SavedEncounter> {
     encounters
         .iter()
-        .filter(|(id, ..)| {
-            !placements
-                .encounters()
-                .any(|entry| EncounterId::Added(entry.id) == **id && due.contains(&entry.area))
+        .filter(|(_, _, _, loot, _, class)| {
+            // A due area replaces its disposable bodies, so saving them would
+            // resurrect dead populations on load. Individuals always persist.
+            !(class.is_disposable() && due.contains(&loot.area))
         })
         .map(|(&id, transform, health, ..)| {
             (
@@ -1268,16 +1294,16 @@ fn capture_corpse_loot(
         &Health,
         &CorpseLoot,
         &ExperienceReward,
-        Has<crate::enemy::Disposable>,
+        &EncounterClass,
     )>,
     captured: &BTreeMap<EncounterId, SavedEncounter>,
 ) -> BTreeMap<EncounterId, Vec<Pickup>> {
     encounters
         .iter()
-        .filter_map(|(&id, _, health, loot, _, disposable)| {
+        .filter_map(|(&id, _, health, loot, _, class)| {
             if captured.contains_key(&id)
                 && health.current() <= 0.0
-                && !disposable
+                && class.is_consequential()
                 && !loot.is_empty()
             {
                 Some((id, loot.stacks.clone()))
@@ -1298,7 +1324,7 @@ fn capture_experience(
         &Health,
         &CorpseLoot,
         &ExperienceReward,
-        Has<crate::enemy::Disposable>,
+        &EncounterClass,
     )>,
 ) -> SavedExperience {
     SavedExperience {
@@ -1309,10 +1335,8 @@ fn capture_experience(
             .collect(),
         encounter_contributions: encounters
             .iter()
-            .filter(|(id, _, health, _, reward, _)| {
-                matches!(id, EncounterId::Guard(_))
-                    && health.current() > 0.0
-                    && reward.player_contributed
+            .filter(|(_, _, health, _, reward, class)| {
+                class.is_consequential() && health.current() > 0.0 && reward.player_contributed
             })
             .map(|(&id, ..)| id)
             .collect(),
@@ -1374,7 +1398,7 @@ fn commit_sleep_effects(
     last_discovery: &mut LastDiscovery,
     merchants: &mut Query<&mut Merchant>,
     commands: &mut Commands,
-    corpses: &Query<(Entity, &CorpseLoot), (With<Dead>, With<crate::enemy::Disposable>)>,
+    corpses: &Query<(Entity, &CorpseLoot, &EncounterClass), With<Dead>>,
 ) {
     *clock = next;
     for area in due {
@@ -1388,11 +1412,13 @@ fn commit_sleep_effects(
     }
     pools.health.restore();
     last_discovery.0 = None;
-    for (corpse, loot) in corpses {
-        commands
-            .entity(corpse)
-            .insert(Visibility::Hidden)
-            .insert(CorpseLoot::empty(loot.area));
+    for (corpse, loot, class) in corpses {
+        if class.is_disposable() {
+            commands
+                .entity(corpse)
+                .insert(Visibility::Hidden)
+                .insert(CorpseLoot::empty(loot.area));
+        }
     }
 }
 
@@ -1414,7 +1440,7 @@ fn sleep_without_saving(
     mut merchants: Query<&mut Merchant>,
     mut notice: ResMut<SaveNotice>,
     mut commands: Commands,
-    corpses: Query<(Entity, &CorpseLoot), (With<Dead>, With<crate::enemy::Disposable>)>,
+    corpses: Query<(Entity, &CorpseLoot, &EncounterClass), With<Dead>>,
 ) {
     let Some(_request) = requests.read().find(|request| beds.contains(request.0)) else {
         return;
@@ -1510,7 +1536,6 @@ pub(crate) fn reset_session(world: &mut World) {
 
 fn restore_actors(
     run: Res<RunSave>,
-    placements: Res<Placements>,
     journal: Res<QuestJournal>,
     mut security: ResMut<OutpostSecurity>,
     mut nemi: Query<
@@ -1531,6 +1556,7 @@ fn restore_actors(
             &mut Health,
             &mut CorpseLoot,
             &mut ExperienceReward,
+            &EncounterClass,
         ),
         Without<Nemi>,
     >,
@@ -1560,11 +1586,10 @@ fn restore_actors(
         surface_last_kill: save.world.surface_last_kill,
         relay_last_kill: save.world.relay_last_kill,
     };
-    for (entity, id, mut transform, mut health, mut loot, mut reward) in &mut encounters {
-        if placements
-            .encounters()
-            .any(|entry| EncounterId::Added(entry.id) == *id && clock.due(entry.area))
-        {
+    for (entity, id, mut transform, mut health, mut loot, mut reward, class) in &mut encounters {
+        // A due area rebuilds its disposable population from freshly spawned
+        // actors. Consequential individuals keep their saved state regardless.
+        if class.is_disposable() && clock.due(loot.area) {
             continue;
         }
         if let Some(encounter) = save.encounters.get(id) {
@@ -1576,8 +1601,8 @@ fn restore_actors(
                     .actor
                     .restore(&mut transform, &mut health, &mut commands.entity(entity));
             }
-            reward.player_contributed = matches!(id, EncounterId::Guard(_))
-                && save.experience.encounter_contributions.contains(id);
+            reward.player_contributed =
+                class.is_consequential() && save.experience.encounter_contributions.contains(id);
             if encounter.actor.health <= 0.0 {
                 match save.corpse_loot.get(id) {
                     Some(stacks) if !stacks.is_empty() => loot.stacks.clone_from(stacks),
@@ -1653,6 +1678,13 @@ mod tests {
     }
 
     fn bed_world(path: PathBuf) -> (World, Entity, Entity, Entity) {
+        bed_world_with_placements(path, crate::content::test_placements())
+    }
+
+    fn bed_world_with_placements(
+        path: PathBuf,
+        placements: &'static Placements,
+    ) -> (World, Entity, Entity, Entity) {
         let mut world = World::new();
         world.insert_resource(SaveSlot::open(path.parent().map(Path::to_path_buf)));
         world.insert_resource(test_journal());
@@ -1666,10 +1698,10 @@ mod tests {
         world.init_resource::<Messages<RenewArea>>();
         world.init_resource::<RespawnClock>();
 
-        world.insert_resource(crate::content::test_placements().stock());
+        world.insert_resource(placements.stock());
         world.init_resource::<WeaponRackStorage>();
         world.init_resource::<CollectedPickups>();
-        world.insert_resource(crate::content::test_placements().clone());
+        world.insert_resource(placements.clone());
         world.init_resource::<DungeonProgress>();
 
         let bed = world.spawn(Bed).id();
@@ -1691,7 +1723,6 @@ mod tests {
         ));
         let mut corpse = Entity::PLACEHOLDER;
         use EncounterId::*;
-        let placements = crate::content::test_placements();
         let enemies = crate::content::test_enemies();
         let authored = placements.encounters().map(|entry| {
             let definition = enemies.get(entry.enemy).expect("fixture enemy exists");
@@ -1710,19 +1741,22 @@ mod tests {
             .iter()
             .map(|&post| (Guard(post), post.home(), 140, ItemKind::Scrap));
         for (id, home, health, item) in authored.chain(guards) {
+            let class = match id {
+                Added(_) => placements
+                    .encounter(id)
+                    .expect("authored encounter")
+                    .class(),
+                Guard(_) => EncounterClass::Consequential,
+            };
             let mut entity = world.spawn((
                 id,
+                class,
                 Transform::from_translation(home),
                 Health::new(f64::from(health)),
                 CorpseLoot::new(item, Area::Surface),
                 ExperienceReward::new(10),
                 Collider::sphere(0.5),
             ));
-            // Placed encounters are always disposable in the game, where
-            // spawn_variant marks them; guards stay consequential.
-            if matches!(id, Added(_)) {
-                entity.insert(crate::enemy::Disposable);
-            }
             if id == Added(ContentId::new("relay_roach")) {
                 entity
                     .get_mut::<Health>()
@@ -1877,7 +1911,7 @@ mod tests {
             .set_current(0.0);
         world.entity_mut(worm).insert((
             Dead,
-            crate::enemy::Disposable,
+            EncounterClass::Disposable,
             CorpseLoot {
                 stacks: vec![Pickup {
                     item: ItemKind::WormMeat,
@@ -2017,15 +2051,18 @@ mod tests {
         let mut empty_stacks = base.clone();
         empty_stacks.corpse_loot.insert(guard, Vec::new());
         assert!(!empty_stacks.is_valid());
-        let mut disposable_key = base.clone();
-        disposable_key.corpse_loot.insert(
+        // Structural decoding cannot see the placement catalog, so an authored
+        // dead encounter's loot is well-formed even when the catalog later
+        // classifies it as disposable. Catalog-aware loading prunes it.
+        let mut authored_key = base.clone();
+        authored_key.corpse_loot.insert(
             EncounterId::Added(ContentId::new("near_trail_worm")),
             vec![Pickup {
                 item: ItemKind::WormMeat,
                 quantity: 1,
             }],
         );
-        assert!(!disposable_key.is_valid());
+        assert!(authored_key.is_valid());
     }
 
     #[test]
@@ -2086,6 +2123,61 @@ mod tests {
                 .contains_key(&EncounterId::Added(ContentId::new("near_trail_worm")))
         );
         assert!(snapshot.corpse_loot.contains_key(&guard));
+    }
+
+    #[test]
+    fn catalog_validation_rejects_disposable_corpse_loot_and_credit_but_load_prunes_them() {
+        let dir = TestDirectory::new();
+        let (mut world, bed, _, _) = bed_world(dir.path());
+        stage_corpses(&mut world);
+        interact_with(&mut world, bed);
+        let mut snapshot = world
+            .resource::<RunSave>()
+            .checkpoint()
+            .expect("sleep saved")
+            .clone();
+        let disposable = EncounterId::Added(ContentId::new("near_trail_worm"));
+        let live_disposable = EncounterId::Added(ContentId::new("far_trail_worm"));
+        snapshot.corpse_loot.insert(
+            disposable,
+            vec![Pickup {
+                item: ItemKind::WormMeat,
+                quantity: 1,
+            }],
+        );
+        snapshot
+            .experience
+            .encounter_contributions
+            .insert(live_disposable);
+        assert!(
+            snapshot.is_valid(),
+            "structural decoding accepts both records"
+        );
+
+        let error = validate_fixture_placements(&snapshot, crate::content::test_placements())
+            .expect_err("the authoring tool rejects disposable persistence");
+        assert!(error.to_string().contains("non-consequential"));
+
+        snapshot
+            .apply_catalogs(
+                test_items(),
+                crate::content::test_placements(),
+                crate::content::test_powers(),
+                crate::content::test_recipes(),
+            )
+            .expect("loading prunes records for disposable placements");
+        assert!(!snapshot.corpse_loot.contains_key(&disposable));
+        assert!(
+            !snapshot
+                .experience
+                .encounter_contributions
+                .contains(&live_disposable)
+        );
+        assert!(
+            snapshot
+                .corpse_loot
+                .contains_key(&EncounterId::Guard(GuardPost::West))
+        );
     }
 
     #[test]
@@ -2651,6 +2743,7 @@ mod tests {
         ));
         world.spawn((
             encounter,
+            EncounterClass::Disposable,
             Transform::default(),
             Health::new(0.0),
             CorpseLoot::empty(Area::Surface),
@@ -3674,6 +3767,246 @@ mod tests {
                 credited
             );
         }
+    }
+
+    #[test]
+    fn consequential_placement_deaths_do_not_start_the_renewal_clock() {
+        let dir = TestDirectory::new();
+        let (mut world, _, _, _) =
+            bed_world_with_placements(dir.path(), crate::content::test_consequential_placements());
+        world.init_resource::<Messages<ActorDefeated>>();
+        let individual = find_encounter(
+            &mut world,
+            EncounterId::Added(ContentId::new("near_trail_worm")),
+        );
+        let population = find_encounter(
+            &mut world,
+            EncounterId::Added(ContentId::new("far_trail_worm")),
+        );
+        world.resource_mut::<RespawnClock>().day = 3;
+
+        world.write_message(ActorDefeated(individual));
+        world
+            .run_system_once(record_disposable_deaths)
+            .expect("death clock system");
+        assert_eq!(world.resource::<RespawnClock>().surface_last_kill, None);
+
+        world.write_message(ActorDefeated(population));
+        world
+            .run_system_once(record_disposable_deaths)
+            .expect("death clock system");
+        assert_eq!(world.resource::<RespawnClock>().surface_last_kill, Some(3));
+    }
+
+    #[test]
+    fn consequential_placement_health_and_credit_survive_due_renewal() {
+        let dir = TestDirectory::new();
+        let placements = crate::content::test_consequential_placements();
+        let (mut world, bed, _, _) = bed_world_with_placements(dir.path(), placements);
+        let individual = find_encounter(
+            &mut world,
+            EncounterId::Added(ContentId::new("near_trail_worm")),
+        );
+        let population = find_encounter(
+            &mut world,
+            EncounterId::Added(ContentId::new("far_trail_worm")),
+        );
+        let pose = Vec3::new(1.5, 2.0, -2.5);
+        world
+            .get_mut::<Health>(individual)
+            .expect("individual health")
+            .set_current(21.0);
+        world
+            .get_mut::<Transform>(individual)
+            .expect("individual pose")
+            .translation = pose;
+        world
+            .get_mut::<ExperienceReward>(individual)
+            .expect("individual reward")
+            .player_contributed = true;
+        world
+            .get_mut::<Health>(population)
+            .expect("population health")
+            .set_current(0.0);
+        world.entity_mut(population).insert(Dead);
+        {
+            let mut clock = world.resource_mut::<RespawnClock>();
+            clock.day = 5;
+            clock.surface_last_kill = Some(0);
+        }
+
+        interact_with(&mut world, bed);
+        let snapshot = world
+            .resource::<RunSave>()
+            .checkpoint()
+            .expect("due-area save")
+            .clone();
+        assert_eq!(
+            snapshot.encounters[&EncounterId::Added(ContentId::new("near_trail_worm"))]
+                .actor
+                .health,
+            21.0
+        );
+        assert!(
+            !snapshot
+                .encounters
+                .contains_key(&EncounterId::Added(ContentId::new("far_trail_worm")))
+        );
+        assert!(
+            snapshot
+                .experience
+                .encounter_contributions
+                .contains(&EncounterId::Added(ContentId::new("near_trail_worm")))
+        );
+        assert!(
+            !snapshot
+                .corpse_loot
+                .contains_key(&EncounterId::Added(ContentId::new("near_trail_worm")))
+        );
+
+        let fresh_dir = TestDirectory::new();
+        let (mut fresh, _, _, _) = bed_world_with_placements(fresh_dir.path(), placements);
+        let fresh_population = find_encounter(
+            &mut fresh,
+            EncounterId::Added(ContentId::new("far_trail_worm")),
+        );
+        let population_health = fresh
+            .get::<Health>(fresh_population)
+            .expect("fresh population health")
+            .maximum();
+        fresh.insert_resource(RunSave(Some(Arc::new(snapshot))));
+        fresh
+            .run_system_once(restore_actors)
+            .expect("restore due-area save");
+
+        let fresh_individual = find_encounter(
+            &mut fresh,
+            EncounterId::Added(ContentId::new("near_trail_worm")),
+        );
+        assert_eq!(
+            fresh
+                .get::<Health>(fresh_individual)
+                .expect("restored individual health")
+                .current(),
+            21.0
+        );
+        assert_eq!(
+            fresh
+                .get::<Transform>(fresh_individual)
+                .expect("restored individual pose")
+                .translation,
+            pose
+        );
+        assert!(
+            fresh
+                .get::<ExperienceReward>(fresh_individual)
+                .expect("restored individual reward")
+                .player_contributed
+        );
+        assert!(fresh.get::<Dead>(fresh_population).is_none());
+        assert_eq!(
+            fresh
+                .get::<Health>(fresh_population)
+                .expect("renewed population health")
+                .current(),
+            population_health
+        );
+    }
+
+    #[test]
+    fn consequential_placement_corpse_and_loot_survive_due_renewal_until_looted() {
+        let dir = TestDirectory::new();
+        let placements = crate::content::test_consequential_placements();
+        let (mut world, bed, _, _) = bed_world_with_placements(dir.path(), placements);
+        let individual = find_encounter(
+            &mut world,
+            EncounterId::Added(ContentId::new("near_trail_worm")),
+        );
+        let loot = vec![
+            Pickup {
+                item: ItemKind::WormMeat,
+                quantity: 2,
+            },
+            Pickup {
+                item: ItemKind::Scrap,
+                quantity: 1,
+            },
+        ];
+        world
+            .get_mut::<Health>(individual)
+            .expect("individual health")
+            .set_current(0.0);
+        world.entity_mut(individual).insert((
+            Dead,
+            CorpseLoot {
+                stacks: loot.clone(),
+                area: Area::Surface,
+            },
+        ));
+        {
+            let mut clock = world.resource_mut::<RespawnClock>();
+            clock.day = 5;
+            clock.surface_last_kill = Some(0);
+        }
+
+        interact_with(&mut world, bed);
+        let snapshot = world
+            .resource::<RunSave>()
+            .checkpoint()
+            .expect("dead individual save")
+            .clone();
+        let id = EncounterId::Added(ContentId::new("near_trail_worm"));
+        assert_eq!(snapshot.encounters[&id].actor.health, 0.0);
+        assert_eq!(snapshot.corpse_loot[&id], loot);
+
+        let fresh_dir = TestDirectory::new();
+        let (mut fresh, fresh_bed, _, _) = bed_world_with_placements(fresh_dir.path(), placements);
+        fresh.insert_resource(RunSave(Some(Arc::new(snapshot))));
+        fresh
+            .run_system_once(restore_actors)
+            .expect("restore dead individual");
+        let restored = find_encounter(&mut fresh, id);
+        assert!(fresh.get::<Dead>(restored).is_some());
+        assert_eq!(
+            fresh
+                .get::<CorpseLoot>(restored)
+                .expect("restored corpse")
+                .stacks,
+            loot
+        );
+        assert!(fresh.get::<Visibility>(restored).is_none());
+
+        fresh
+            .get_mut::<CorpseLoot>(restored)
+            .expect("looted corpse")
+            .stacks
+            .clear();
+        interact_with(&mut fresh, fresh_bed);
+        let looted = fresh
+            .resource::<RunSave>()
+            .checkpoint()
+            .expect("looted save")
+            .clone();
+        assert!(!looted.corpse_loot.contains_key(&id));
+
+        let reloaded_dir = TestDirectory::new();
+        let (mut reloaded, _, _, _) = bed_world_with_placements(reloaded_dir.path(), placements);
+        reloaded.insert_resource(RunSave(Some(Arc::new(looted))));
+        reloaded
+            .run_system_once(restore_actors)
+            .expect("restore looted individual");
+        let hidden = find_encounter(&mut reloaded, id);
+        assert!(reloaded.get::<Dead>(hidden).is_some());
+        assert!(
+            reloaded
+                .get::<CorpseLoot>(hidden)
+                .expect("hidden corpse")
+                .is_empty()
+        );
+        assert_eq!(
+            reloaded.get::<Visibility>(hidden),
+            Some(&Visibility::Hidden)
+        );
     }
 
     #[test]

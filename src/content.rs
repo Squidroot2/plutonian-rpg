@@ -508,7 +508,7 @@ pub(crate) use enemies::test_enemies;
 pub(crate) use items::test_items;
 
 #[cfg(test)]
-pub(crate) use placements::test_placements;
+pub(crate) use placements::{test_consequential_placements, test_placements};
 #[cfg(test)]
 pub(crate) use powers::test_powers;
 #[cfg(test)]

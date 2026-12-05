@@ -306,7 +306,10 @@ fn malformed_and_invalid_fixtures_create_no_output() {
             (unknown_corpse, "Invalid save contents"),
             (zero_corpse, "Invalid save contents"),
             (quest_corpse, "Invalid save contents"),
-            (disposable_corpse, "Invalid save contents"),
+            (
+                disposable_corpse,
+                "Corpse loot for non-consequential encounter relay_roach",
+            ),
         ]
         .map(|(data, message)| (data.to_string(), message)),
     );

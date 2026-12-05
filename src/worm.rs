@@ -223,6 +223,7 @@ pub(crate) fn spawn(
     definition: &EnemyDefinition,
     home: Transform,
     area: Area,
+    class: enemy::EncounterClass,
 ) -> Entity {
     let body = Collider::compound(vec![
         (
@@ -247,6 +248,7 @@ pub(crate) fn spawn(
         visuals.get(&MODEL),
         home,
         area,
+        class,
         definition.melee(GROUND_OFFSET),
         body,
     )
