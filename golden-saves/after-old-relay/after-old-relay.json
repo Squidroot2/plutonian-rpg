@@ -703,7 +703,7 @@
       }
     }
   ],
-  "player_name": "Smoke",
+  "player_name": "Post Old Relay",
   "background": "guard",
   "discovered_locations": ["nivalis", "old_relay"],
   "powers": {
