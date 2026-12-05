@@ -407,3 +407,39 @@ write a small RON recipe such as:
   with a socket-local offset in Bevy coordinates and an optional sampled clip.
   Supply `direction` to turn an effect's local `+Z` in socket space,
   or `scale` to adjust its uniform size.
+
+## In-engine creature previews
+
+The [ice worm recipe](previews/ice-worm.ron) captures the shipped rig's idle and bite silhouettes
+at the default gameplay camera distance.
+Run both shots from the repository root on a desktop:
+
+```sh
+for shot in idle bite; do
+  cargo run --locked --features smoke --bin plutonian-art-preview -- \
+    docs/contributing/previews/ice-worm.ron "$shot" || break
+done
+```
+
+`mount: Creature` stages the recipe's `model` by itself in the Outpost courtyard.
+Set `pose` to a named clip from that GLB and a zero-based frame at 24 fps.
+To preview an edited export,
+copy the recipe and replace `model: "ice_worm"` with the export's absolute path
+or a path relative to your working directory.
+
+Use the optional per-shot `framing` fields (all in meters) to adjust the three-quarter view:
+
+- `origin_height_m` places the model origin above the courtyard floor (default `0`).
+  Set it to the model's ground offset for a centered rig like the ice worm,
+  or raise it further to preview a hovering creature.
+- `target_height_m` moves the camera's aim up or down relative to the model origin (default `0.5`).
+  Aim higher to center a tall creature.
+- `distance_m` sets the camera's positive distance from that aim point (default: the gameplay follow-camera distance).
+  Move closer for a larger image of the same pose,
+  or farther away to fit a queen-sized body.
+
+For example,
+`framing: (origin_height_m: 3.0, target_height_m: 1.0, distance_m: 12.0)`
+raises the model and pulls back for a large hovering creature.
+In a recipe without `#![enable(implicit_some)]`,
+wrap both `pose` and `framing` values in `Some(…)`.

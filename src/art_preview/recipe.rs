@@ -26,6 +26,7 @@ pub(super) struct Shot {
     pub mount: Mount,
     pub view: Option<View>,
     pub pose: Option<Pose>,
+    pub framing: Option<CreatureFraming>,
     #[serde(default)]
     pub hide_model: bool,
     #[serde(default)]
@@ -40,6 +41,74 @@ pub(super) enum Mount {
     Socket(String),
     Rack,
     Ground,
+    Creature,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub(super) struct CreatureFraming {
+    pub origin_height_m: f32,
+    target_height_m: f32,
+    distance_m: f32,
+}
+
+impl Default for CreatureFraming {
+    fn default() -> Self {
+        Self {
+            origin_height_m: 0.0,
+            target_height_m: 0.5,
+            distance_m: crate::camera::Orbit::default().distance,
+        }
+    }
+}
+
+impl CreatureFraming {
+    fn validate(self) -> Result<(), String> {
+        for (field, value) in [
+            ("origin_height_m", self.origin_height_m),
+            ("target_height_m", self.target_height_m),
+            ("distance_m", self.distance_m),
+        ] {
+            if !value.is_finite() {
+                return Err(format!("Creature framing {field} must be finite"));
+            }
+        }
+        if self.distance_m <= 0.0 {
+            return Err("Creature framing distance_m must be positive".into());
+        }
+        Ok(())
+    }
+
+    fn camera(self) -> (Transform, Projection) {
+        const EYE_DIRECTION: Vec3 = Vec3::new(-0.8, 0.32, 0.6);
+        const FOV_DEGREES: f32 = 35.0;
+        let target = Vec3::Y * (self.origin_height_m + self.target_height_m);
+        let eye = target + EYE_DIRECTION.normalize() * self.distance_m;
+        perspective_camera(eye, target, FOV_DEGREES)
+    }
+}
+
+impl Shot {
+    pub(super) fn camera(&self, floor: Option<Entity>) -> (Transform, Projection, Option<Entity>) {
+        let default_view = match self.mount {
+            Mount::Creature => {
+                let (transform, projection) = self.framing.unwrap_or_default().camera();
+                return (transform, projection, floor);
+            }
+            Mount::Actor => View::Front,
+            Mount::Socket(_) => View::Hand,
+            Mount::Rack => View::Rack,
+            Mount::Ground => View::Ground,
+        };
+        let view = self.view.unwrap_or(default_view);
+        let (transform, projection) = view.camera();
+        let parent = if matches!(view, View::Ground) {
+            floor
+        } else {
+            None
+        };
+        (transform, projection, parent)
+    }
 }
 
 #[derive(Deserialize)]
@@ -113,7 +182,7 @@ pub(super) enum View {
 }
 
 impl View {
-    pub(super) fn camera(self) -> (Transform, Projection) {
+    fn camera(self) -> (Transform, Projection) {
         // Actor views are relative to the display point in the Nivalis courtyard.
         let (eye, target, fov_degrees) = match self {
             Self::Hand => (
@@ -169,14 +238,18 @@ impl View {
         } else {
             ACTOR_ORIGIN
         };
-        (
-            Transform::from_translation(origin + eye).looking_at(origin + target, Vec3::Y),
-            Projection::Perspective(PerspectiveProjection {
-                fov: f32::to_radians(fov_degrees),
-                ..default()
-            }),
-        )
+        perspective_camera(origin + eye, origin + target, fov_degrees)
     }
+}
+
+fn perspective_camera(eye: Vec3, target: Vec3, fov_degrees: f32) -> (Transform, Projection) {
+    (
+        Transform::from_translation(eye).looking_at(target, Vec3::Y),
+        Projection::Perspective(PerspectiveProjection {
+            fov: fov_degrees.to_radians(),
+            ..default()
+        }),
+    )
 }
 
 pub(super) fn select(
@@ -228,6 +301,9 @@ pub(super) fn select(
 }
 
 fn recipe_model(model: String, pickup: Option<String>, shot: &Shot) -> Result<String, String> {
+    if shot.framing.is_some() && !matches!(shot.mount, Mount::Creature) {
+        return Err("The framing fields require a Creature mount".into());
+    }
     if matches!(shot.view, Some(View::Ground)) && !matches!(shot.mount, Mount::Ground) {
         return Err("The Ground view requires a Ground mount".into());
     }
@@ -246,6 +322,10 @@ fn recipe_model(model: String, pickup: Option<String>, shot: &Shot) -> Result<St
         }
         Mount::Rack => "Rack",
         Mount::Ground => "Ground",
+        Mount::Creature => {
+            validate_creature_shot(&model, shot)?;
+            return Ok(model);
+        }
     };
     if matches!(shot.mount, Mount::Rack) && model.is_empty() {
         return Err("A Rack shot requires a model".into());
@@ -260,6 +340,27 @@ fn recipe_model(model: String, pickup: Option<String>, shot: &Shot) -> Result<St
         Mount::Ground => pickup.ok_or_else(|| "A Ground shot requires pickup_model".into()),
         _ => Ok(model),
     }
+}
+
+fn validate_creature_shot(model: &str, shot: &Shot) -> Result<(), String> {
+    if model.trim().is_empty() {
+        return Err("A Creature shot requires a model".into());
+    }
+    let pose = shot
+        .pose
+        .as_ref()
+        .filter(|pose| !pose.clip.trim().is_empty())
+        .ok_or("A Creature shot requires a named clip and frame in pose")?;
+    if pose.overlay.is_some() {
+        return Err("A Creature shot cannot use an actor pose overlay".into());
+    }
+    if shot.hide_model || !shot.extra_sockets.is_empty() {
+        return Err("A Creature shot cannot use hide_model or extra_sockets".into());
+    }
+    if shot.view.is_some() {
+        return Err("A Creature shot uses framing instead of a preset view".into());
+    }
+    shot.framing.unwrap_or_default().validate()
 }
 
 pub(super) fn model_path(model: &str) -> Result<AssetPath<'static>, String> {
@@ -300,6 +401,58 @@ mod tests {
         for prefix in ["models", "assets/models"] {
             let path = format!("{prefix}/{stem}.glb");
             assert_eq!(model_path(&path).expect("export path"), model);
+        }
+    }
+
+    #[test]
+    fn ice_worm_recipe_selects_its_own_idle_and_bite_clips() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/docs/contributing/previews/ice-worm.ron"
+        );
+        for (name, clip) in [("idle", "WormIdle"), ("bite", "WormBite")] {
+            let (model, shot, _) =
+                select([path, name].map(Into::into)).expect("checked-in worm shot");
+            assert_eq!(model, "ice_worm");
+            assert!(matches!(shot.mount, Mount::Creature));
+            assert_eq!(shot.pose.expect("creature pose").clip, clip);
+        }
+    }
+
+    #[test]
+    fn creature_recipes_require_a_model_and_single_pose_and_check_framing() {
+        let pose = r#"pose: (clip: "WormIdle", frame: 0)"#;
+        for (model, fields, diagnostic) in [
+            ("", pose.to_owned(), "requires a model"),
+            ("ice_worm", String::new(), "requires a named clip and frame"),
+            (
+                "ice_worm",
+                r#"pose: (clip: "", frame: 0)"#.into(),
+                "requires a named clip and frame",
+            ),
+            (
+                "ice_worm",
+                r#"pose: (clip: "WormIdle", frame: 0, overlay: (clip: "WormBite", frame: 0))"#
+                    .into(),
+                "cannot use an actor pose overlay",
+            ),
+            (
+                "ice_worm",
+                format!("{pose}, framing: (distance_m: 0.0)"),
+                "distance_m must be positive",
+            ),
+            (
+                "ice_worm",
+                format!("{pose}, framing: (origin_height_m: inf)"),
+                "origin_height_m must be finite",
+            ),
+        ] {
+            let shot = ron::from_str(&format!(
+                "#![enable(implicit_some)] (mount: Creature, {fields})"
+            ))
+            .expect("syntactically valid creature shot");
+            let error = recipe_model(model.into(), None, &shot).expect_err("invalid creature shot");
+            assert!(error.contains(diagnostic), "{error}");
         }
     }
 

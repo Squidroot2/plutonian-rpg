@@ -1,0 +1,16 @@
+#![enable(implicit_some)]
+(
+    model: "ice_worm",
+    shots: {
+        "idle": (
+            mount: Creature,
+            pose: (clip: "WormIdle", frame: 12),
+            framing: (origin_height_m: 0.56, target_height_m: 0.0),
+        ),
+        "bite": (
+            mount: Creature,
+            pose: (clip: "WormBite", frame: 10),
+            framing: (origin_height_m: 0.56, target_height_m: 0.0),
+        ),
+    },
+)
