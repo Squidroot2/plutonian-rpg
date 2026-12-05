@@ -368,7 +368,7 @@ mod tests {
     use super::*;
     use crate::{
         controls::{Binding, KeybindSlot},
-        interaction::pointer_click,
+        interaction::click_ui,
         player::{Player, PlayerWorldExt as _},
         quest::{LAST_LIGHT, OLD_RELAY, QuestAction, RELIGHT_BEACON, test_journal},
     };
@@ -450,12 +450,7 @@ mod tests {
                 .map(|(entity, _)| entity)
                 .expect("every subtab has a button")
         };
-        let (window, camera) = {
-            let world = app.world_mut();
-            (world.spawn_empty().id(), world.spawn_empty().id())
-        };
-        app.world_mut()
-            .trigger(pointer_click(entity, window, camera));
+        click_ui(app.world_mut(), entity);
         app.update();
     }
 

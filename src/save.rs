@@ -3294,25 +3294,15 @@ mod tests {
             .find(|(_, action)| **action == InventoryAction::Eat)
             .expect("Eat button")
             .0;
-        click(world, row);
+        crate::interaction::click_ui(world, row);
         app.update();
         let world = app.world_mut();
         assert_ne!(
             world.get::<Node>(eat).expect("Eat button layout").display,
             Display::None
         );
-        click(world, eat);
+        crate::interaction::click_ui(world, eat);
         app.update();
-    }
-
-    fn click(world: &mut World, entity: Entity) {
-        // Pointer events bubble up the UI hierarchy and stop at a Window.
-        let window = world.spawn(Window::default()).id();
-        let camera = world.spawn_empty().id();
-        world.trigger(crate::interaction::pointer_click(entity, window, camera));
-        world.flush();
-        world.despawn(window);
-        world.despawn(camera);
     }
 
     fn assert_food_pools(world: &World, item: ItemKind) {
@@ -3403,7 +3393,7 @@ mod tests {
             .iter(world)
             .find_map(|(text, child)| (text.0 == label).then_some(child.parent()))
             .expect("sleep option");
-        click(world, button);
+        crate::interaction::click_ui(world, button);
         app.update();
         assert_eq!(
             *app.world().resource::<State<GameState>>().get(),
