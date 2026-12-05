@@ -370,12 +370,14 @@ def add_weapon_holsters(rig):
     mounts = [
         ('polearm_holster', 'spine',
          Vector((0, .40, 1.33)) - .86 * Vector((.62, 0, .78)).normalized(),
-         Vector((.62, 0, .78)).normalized()),
+         Vector((.62, 0, .78)).normalized(), 0),
     ]
+    # Tuck the hip holsters onto the rear torso of `spine` and roll the wide crossguard
+    # and pickaxe head behind the hip so swinging arms clear them through a sprint.
     for side, name in [(-1, 'right_hip_holster'), (1, 'left_hip_holster')]:
-        mounts.append((name, 'root', Vector((side * .35, .23, 1.12)),
-                       Vector((side * .15, .24, -.96)).normalized()))
-    for name, parent, position, direction in mounts:
+        mounts.append((name, 'spine', Vector((side * .23, .35, 1.15)),
+                       Vector((side * .08, .26, -.96)).normalized(), side * 90))
+    for name, parent, position, direction, roll_deg in mounts:
         holster = bones.get(name) or bones.new(name)
         holster.parent = bones[parent]
         holster.head = (0, 0, 0)
@@ -383,7 +385,8 @@ def add_weapon_holsters(rig):
         holster.roll = 0
         holster.use_deform = False
         rotation = Vector((0, -1, 0)).rotation_difference(direction).to_matrix().to_4x4()
-        frame = rotation @ holster.matrix
+        twist = Matrix.Rotation(math.radians(roll_deg), 4, 'Y')
+        frame = rotation @ twist @ holster.matrix
         frame.translation = position
         holster.matrix = frame
     bpy.ops.object.mode_set(mode='OBJECT')

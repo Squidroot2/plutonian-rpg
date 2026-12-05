@@ -1,0 +1,35 @@
+#![enable(implicit_some)]
+
+(
+    model: "shortsword_worn",
+    pickup_model: "shortsword",
+    shots: {
+        "holstered": (
+            mount: Socket("right_hip_holster"),
+            view: Hip,
+            pose: (clip: "Idle", frame: 1),
+        ),
+        "holstered-back": (
+            mount: Socket("right_hip_holster"),
+            view: Back,
+            pose: (clip: "Idle", frame: 1),
+        ),
+        "holstered-dual": (
+            mount: Socket("right_hip_holster"),
+            extra_sockets: ["left_hip_holster"],
+            view: Back,
+            pose: (clip: "Idle", frame: 1),
+        ),
+        "holstered-run": (
+            mount: Socket("right_hip_holster"),
+            view: Hip,
+            pose: (clip: "Run", frame: 5),
+        ),
+        "pickup": (mount: Ground),
+        "drawn": (
+            mount: Socket("sword_grip_right"),
+            view: Detail,
+            pose: (clip: "SwordIdle", frame: 0),
+        ),
+    },
+)
