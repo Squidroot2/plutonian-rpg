@@ -156,6 +156,11 @@ Place pickups and moving enemies just above traversable ground so their groundin
 Place stationary Hushcaps at floor height.
 Yaw is optional and defaults to zero.
 
+Add `renews: true` to a pickup that should return after it is gathered
+when its area renews,
+as the tuber plants in South Basin do.
+A pickup without it stays collected once gathered.
+
 Locations use horizontal distance from their authored position.
 Nivalis starts discovered, and discovered locations are restored from the last bed checkpoint.
 Landmark polylines follow the authored terrain and waystone trail;

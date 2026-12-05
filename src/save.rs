@@ -1028,7 +1028,10 @@ impl Plugin for SavePlugin {
             )
             .add_systems(
                 Update,
-                crate::content::renew_encounters
+                (
+                    crate::content::renew_encounters,
+                    crate::inventory::renew_pickups,
+                )
                     .after(BedSaveSet)
                     .after(SleepEffectsSet)
                     .run_if(playing_or_sleeping),
@@ -1174,7 +1177,7 @@ pub(crate) fn save_at_bed(
             surface_last_kill: next_clock.surface_last_kill,
             relay_last_kill: next_clock.relay_last_kill,
         },
-        collected_pickups: collected.0.clone(),
+        collected_pickups: collected_pickups_after_renewal(&collected, &placements, &due),
         npcs: capture_npcs(&caravan, pose, health, nemi),
         merchants: merchants
             .iter()
@@ -1205,6 +1208,23 @@ pub(crate) fn save_at_bed(
         text: Some(text),
         remaining: 2.0,
     };
+}
+
+/// The collected pickup IDs the checkpoint keeps: pickups that renew with an
+/// area due for renewal return in the live world right after this snapshot,
+/// so the checkpoint must not remember them as gathered.
+fn collected_pickups_after_renewal(
+    collected: &CollectedPickups,
+    placements: &Placements,
+    due: &[Area],
+) -> BTreeSet<ContentId> {
+    let mut ids = collected.0.clone();
+    for area in due {
+        for entry in placements.renewing_pickups(*area) {
+            ids.remove(&entry.id);
+        }
+    }
+    ids
 }
 
 fn capture_encounters(
@@ -1437,14 +1457,24 @@ pub(crate) fn reset_session(world: &mut World) {
             surface_last_kill: save.world.surface_last_kill,
             relay_last_kill: save.world.relay_last_kill,
         });
-    for area in [Area::Surface, Area::OldRelay] {
-        if clock.due(area) {
-            *clock.last_kill_mut(area) = None;
-        }
+    let due: Vec<Area> = [Area::Surface, Area::OldRelay]
+        .into_iter()
+        .filter(|&area| clock.due(area))
+        .collect();
+    for &area in &due {
+        *clock.last_kill_mut(area) = None;
     }
     world.insert_resource(clock);
     if let Some(save) = checkpoint {
-        world.insert_resource(CollectedPickups(save.collected_pickups.clone()));
+        // An area that is due for renewal on load returns its gathered plants
+        // with its encounters, so the restored session never hides them.
+        let mut collected = CollectedPickups(save.collected_pickups.clone());
+        for area in &due {
+            for entry in world.resource::<Placements>().renewing_pickups(*area) {
+                collected.0.remove(&entry.id);
+            }
+        }
+        world.insert_resource(collected);
         world.insert_resource(save.chests.clone());
         world.insert_resource(save.weapon_rack.clone());
         world.insert_resource(

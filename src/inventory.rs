@@ -227,9 +227,32 @@ impl Plugin for InventoryPlugin {
 }
 /// Small gap above support for base-origin pickup models.
 pub(crate) const PICKUP_GROUND_CLEARANCE_M: f32 = 0.012;
+/// How far a pickup's grounding probe reaches below its provisional height.
+const PICKUP_GROUND_PROBE_RANGE_M: f32 = 15.0;
 
 #[derive(Component)]
 struct NeedsPickupGrounding;
+
+/// Rest a base-origin pickup model on the surface below `position`,
+/// leaving it where it is when nothing is below.
+fn ground_position(spatial: &SpatialQuery, position: Vec3) -> Vec3 {
+    // Stay below the cave roof; the provisional height is 2 m across the whole map.
+    let origin = position + Vec3::Y;
+    let hit = spatial.cast_ray(
+        origin,
+        Dir3::NEG_Y,
+        PICKUP_GROUND_PROBE_RANGE_M,
+        true,
+        &SpatialQueryFilter::default(),
+    );
+    hit.map_or(position, |hit| {
+        Vec3::new(
+            position.x,
+            origin.y - hit.distance + PICKUP_GROUND_CLEARANCE_M,
+            position.z,
+        )
+    })
+}
 
 fn spawn_initial_pickup(
     items: &Items,
@@ -400,18 +423,41 @@ fn ground_pickups(
     mut commands: Commands,
 ) {
     for (entity, mut transform) in &mut pickups {
-        // Stay below the cave roof; the provisional height is 2 m across the whole map.
-        let origin = transform.translation + Vec3::Y;
-        if let Some(hit) = spatial.cast_ray(
-            origin,
-            Dir3::NEG_Y,
-            15.0,
-            true,
-            &SpatialQueryFilter::default(),
-        ) {
-            transform.translation.y = origin.y - hit.distance + PICKUP_GROUND_CLEARANCE_M;
-        }
+        transform.translation = ground_position(&spatial, transform.translation);
         commands.entity(entity).remove::<NeedsPickupGrounding>();
+    }
+}
+
+/// Return the gathered pickups that renew with their area and forget that they
+/// were collected, so the next checkpoint and the live world agree.
+pub(crate) fn renew_pickups(
+    mut renewals: MessageReader<crate::save::RenewArea>,
+    items: Res<Items>,
+    mut commands: Commands,
+    assets: Res<GameAssets>,
+    gltfs: Res<Assets<Gltf>>,
+    placements: Res<Placements>,
+    mut collected: ResMut<CollectedPickups>,
+    spatial: SpatialQuery,
+) {
+    for renewal in renewals.read() {
+        for placement in placements.renewing_pickups(renewal.0) {
+            if !collected.0.remove(&placement.id) {
+                continue;
+            }
+            let entity = spawn_pickup(
+                &items,
+                &mut commands,
+                &assets,
+                &gltfs,
+                placement.stack,
+                ground_position(&spatial, placement.position.into()),
+            );
+            commands.entity(entity).insert(PlacedPickup {
+                id: placement.id,
+                area: placement.area,
+            });
+        }
     }
 }
 pub fn find_drop_position(

@@ -89,6 +89,8 @@ A missing item definition or a full stack that prevents returning gear produces 
 When spawning actors, the game clamps a living enemy’s saved health to its configured maximum and keeps defeated enemies defeated.
 New encounter placements start fresh, and removed placements and their pending XP credit are omitted.
 Authored pickups are reconstructed from the current placement catalog and the checkpoint’s set of collected IDs.
+A pickup whose placement renews with its area is not kept as collected once that area renews,
+so a gathered plant returns with its area's encounters.
 A dropped item stays in the loose pickup snapshot after its original placement has been collected.
 Starter chest stock is loaded for new runs.
 

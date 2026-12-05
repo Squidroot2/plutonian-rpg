@@ -198,6 +198,19 @@ fn shipped_enemy_levels_are_authored_and_out_of_range_levels_fail_validation() {
 }
 
 #[test]
+fn the_shipped_tuber_feeds_stamina_alone() {
+    let items = test_items();
+    let effects = items[ItemKind::Tuber]
+        .food_effects()
+        .expect("the tuber is food");
+    assert!(effects.stamina.is_some(), "a starchy tuber feeds stamina");
+    assert!(
+        effects.health.is_none() && effects.uumma.is_none(),
+        "each food source feeds one pool"
+    );
+}
+
+#[test]
 fn initial_tradables_have_positive_base_values_and_non_positive_is_rejected() {
     let items = test_items();
     for id in [

@@ -23,3 +23,8 @@ The cave is part of the continuous surface world.
   and play waits for the collision hierarchy.
   Enemy placement is shared by spawning and save restore,
   and stable encounter IDs track health, loot, and XP contributions in bed saves.
+
+Tuber plants grow on the basin shelf along the route from the settlement to the cave mouth.
+  Each is a pickup placement that renews with its area,
+  so a gathered plant returns with the caverns' disposable enemies
+  and stamina food never becomes a finite resource.
