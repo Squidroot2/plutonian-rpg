@@ -1,4 +1,5 @@
-//! Combat and quest XP, thresholds, and player level gains.
+//! Combat, quest, and location-discovery XP, thresholds, player level gains,
+//! and the XP award notices.
 use bevy::prelude::*;
 
 #[cfg(any(test, feature = "smoke"))]
@@ -37,8 +38,9 @@ const FALLOFF_LEVELS: u32 = 4;
 
 /// The player's XP toward the next level, rather than a lifetime total.
 ///
-/// Quest completions and disposable defeats award XP. Consequential actors with
-/// rewards, including Nemi and guards, award full XP if the player damaged them.
+/// Quest completions, disposable defeats, and location discoveries award XP.
+/// Consequential actors with rewards, including Nemi and guards, award full XP
+/// if the player damaged them.
 /// Reaching a level's threshold advances `CharacterProgress` and carries surplus XP
 /// toward subsequent levels. This component is saved with the player's progress.
 #[derive(

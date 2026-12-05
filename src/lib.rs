@@ -45,7 +45,8 @@ pub mod save_inspector;
 /// Desktop screenshots of scripted game scenes for documentation.
 #[cfg(feature = "smoke")]
 pub mod shots;
-/// Deterministic, headless combat balance tables built from the shipped catalogs.
+/// Deterministic, headless balance tables built from the shipped catalogs:
+/// combat, starting-background survivability, and experience/progression.
 pub mod sim;
 #[cfg(feature = "smoke")]
 mod smoke;
