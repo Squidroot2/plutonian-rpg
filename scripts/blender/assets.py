@@ -2632,8 +2632,13 @@ ASSET_REGISTRY = (
 
 
 def script_flags():
+    """Return every argument after Blender's separator, flags and bare words alike.
+
+    Bare words count as arguments so a stray token cannot silently opt into a
+    rebuild, and `--rebuild-all` can reject any mix with them.
+    """
     args = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
-    return {arg for arg in args if arg.startswith('--')}
+    return set(args)
 
 
 USAGE = """\
@@ -2725,9 +2730,7 @@ def dispatch(flags):
     if selected:
         selected.builder()
         return True
-    if flags:
-        raise SystemExit(f"Asset flag has no builder: {sorted(flags)[0]}")
-    return True
+    raise SystemExit(f"Asset flag has no builder: {sorted(flags)[0]}")
 
 
 if dispatch(script_flags()):
