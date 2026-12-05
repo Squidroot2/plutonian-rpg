@@ -230,6 +230,16 @@ While aiming:
 - Movement is a dedicated aim speed,
   slower than walking.
   Sprinting and dodging are unavailable.
+- A one-handed ranged weapon's aim hold is presented two-handed,
+  so the free off-hand requirement reads visually:
+  both hands hold the scatter pistol through the aim hold,
+  aimed shot,
+  and any reload performed while holding aim,
+  and releasing aim returns the support arm to locomotion.
+  Hip fire,
+  unaimed reloads,
+  dual wielding,
+  and pistol-plus-melee remain one-handed.
 
 Hip fire is always available while the weapon is drawn and loaded.
 A hip-fired shot takes the weapon's full hip-fire spread,

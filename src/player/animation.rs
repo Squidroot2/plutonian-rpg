@@ -175,7 +175,7 @@ fn locomotion_set(clip: usize) -> usize {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Gait {
+pub(crate) enum Gait {
     Idle,
     Walk,
     Run,
@@ -393,6 +393,26 @@ impl AnimationLibrary {
             nodes,
             masks,
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn pistol_aimed_fire_node(&self, hand: Hand) -> AnimationNodeIndex {
+        self.masks.ranged.pistol_aimed_fire_node(hand)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn pistol_aimed_reload_node(&self, hand: Hand) -> AnimationNodeIndex {
+        self.masks.ranged.pistol_aimed_reload_node(hand)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn pistol_gait_node(&self, hand: Hand, gait: Gait) -> AnimationNodeIndex {
+        self.masks.ranged.pistol_gait_node(hand, gait)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn both_arm_pistol_gait_node(&self, gait: Gait) -> AnimationNodeIndex {
+        self.masks.ranged.both_arm_pistol_gait_node(gait)
     }
 }
 
@@ -613,13 +633,14 @@ pub(super) fn animate(
                 })
                 .map(|swing| swing.elapsed)
         });
+        let aiming_ranged = aiming && weapons[usize::from(Hand::Off)].is_none() && !has_shield;
         let ranged_poses = Hand::each(|hand| {
             RangedPose::for_hand(
                 &library,
                 hand,
                 weapons[usize::from(hand)],
                 cycle,
-                aiming,
+                aiming_ranged,
                 block.copied(),
                 cast_cycle.copied(),
             )
@@ -641,7 +662,7 @@ pub(super) fn animate(
         });
         let pose = if let Some((clip, _)) = thrust {
             BasePose::Clip(clip)
-        } else if let Some(ranged) = RangedCarry::from_weapons(weapons) {
+        } else if let Some(ranged) = RangedCarry::from_weapons(weapons, aiming_ranged) {
             BasePose::Ranged(ranged, gait)
         } else {
             let start = carry
@@ -808,5 +829,74 @@ mod tests {
         }
         assert_eq!(CLIPS[SPEAR_THRUST_CLIP], "SpearThrust");
         assert_eq!(CLIPS[SWORD_MAIN_SLASH_CLIP], "SwordMainSlash");
+    }
+
+    #[test]
+    fn ranged_carry_separates_aiming_pistol_from_one_arm_sets() {
+        assert_eq!(
+            RangedCarry::from_weapons([Some(WeaponKind::Pistol), None], false),
+            Some(RangedCarry::Pistol(Hand::Main))
+        );
+        assert_eq!(
+            RangedCarry::from_weapons([Some(WeaponKind::Pistol), None], true),
+            Some(RangedCarry::PistolAim)
+        );
+        assert_eq!(
+            RangedCarry::from_weapons([None, Some(WeaponKind::Pistol)], true),
+            Some(RangedCarry::Pistol(Hand::Off))
+        );
+        assert_eq!(
+            RangedCarry::from_weapons([Some(WeaponKind::Pistol), Some(WeaponKind::Pistol)], true),
+            Some(RangedCarry::DualPistols)
+        );
+        assert_eq!(
+            RangedCarry::from_weapons(
+                [Some(WeaponKind::Pistol), Some(WeaponKind::Shortsword)],
+                true,
+            ),
+            Some(RangedCarry::PistolAndSword(Hand::Main))
+        );
+        assert_eq!(
+            RangedCarry::from_weapons(
+                [Some(WeaponKind::Shortsword), Some(WeaponKind::Pistol)],
+                true,
+            ),
+            Some(RangedCarry::PistolAndSword(Hand::Off))
+        );
+
+        let one_arm = BasePose::Ranged(RangedCarry::Pistol(Hand::Main), Gait::Walk);
+        let two_arm_idle = BasePose::Ranged(RangedCarry::PistolAim, Gait::Idle);
+        let two_arm_walk = BasePose::Ranged(RangedCarry::PistolAim, Gait::Walk);
+        assert!(!one_arm.same_locomotion_set(two_arm_walk));
+        assert!(two_arm_idle.same_locomotion_set(two_arm_walk));
+    }
+
+    #[cfg(feature = "smoke")]
+    #[test]
+    fn pistol_preview_masks_aim_as_both_arms_and_fire_or_reload_per_hand() {
+        assert!(matches!(
+            preview_overlay_mask("PistolMainAim"),
+            Some(WeaponPoseMask::BothArms)
+        ));
+        assert!(matches!(
+            preview_overlay_mask("PistolOffAim"),
+            Some(WeaponPoseMask::BothArms)
+        ));
+        assert!(matches!(
+            preview_overlay_mask("PistolMainFire"),
+            Some(WeaponPoseMask::Arm(Hand::Main))
+        ));
+        assert!(matches!(
+            preview_overlay_mask("PistolMainReload"),
+            Some(WeaponPoseMask::Arm(Hand::Main))
+        ));
+        assert!(matches!(
+            preview_overlay_mask("PistolOffFire"),
+            Some(WeaponPoseMask::Arm(Hand::Off))
+        ));
+        assert!(matches!(
+            preview_overlay_mask("PistolOffReload"),
+            Some(WeaponPoseMask::Arm(Hand::Off))
+        ));
     }
 }

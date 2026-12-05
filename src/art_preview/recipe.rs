@@ -359,6 +359,41 @@ mod tests {
     }
 
     #[test]
+    fn scatter_pistol_recipe_selects_two_handed_aim_aimed_fire_and_one_hand_hip_shot() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/docs/contributing/previews/scatter-pistol.ron"
+        );
+        let (_, aim, _) = select([path, "aim"].map(OsString::from)).expect("aim shot");
+        let aim_pose = aim.pose.expect("aim pose");
+        assert_eq!(
+            (aim_pose.clip.as_str(), aim_pose.frame),
+            ("PistolMainAim", 0)
+        );
+        assert!(aim_pose.overlay.is_none());
+
+        let (_, aimed_fire, _) =
+            select([path, "aimed-fire"].map(OsString::from)).expect("aimed-fire shot");
+        let aimed_fire_pose = aimed_fire.pose.expect("aimed-fire pose");
+        assert_eq!(
+            (aimed_fire_pose.clip.as_str(), aimed_fire_pose.frame),
+            ("PistolMainFire", 1)
+        );
+        assert!(aimed_fire_pose.overlay.is_none());
+        assert_eq!(aimed_fire.effects.len(), 1);
+        assert_eq!(aimed_fire.effects[0].socket, "PistolMuzzle");
+
+        let (_, hip_shot, _) = select([path, "shot"].map(OsString::from)).expect("hip shot");
+        let hip_pose = hip_shot.pose.expect("hip shot pose");
+        assert_eq!((hip_pose.clip.as_str(), hip_pose.frame), ("Idle", 1));
+        let overlay = hip_pose.overlay.expect("hip shot overlay");
+        assert_eq!(
+            (overlay.clip.as_str(), overlay.frame),
+            ("PistolMainFire", 1)
+        );
+    }
+
+    #[test]
     fn background_gear_recipes_select_pickup_and_worn_shots() {
         let cases = [
             ("dagger.ron", "dagger", "dagger_worn", "drawn"),

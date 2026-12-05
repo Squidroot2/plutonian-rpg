@@ -171,16 +171,25 @@ Frame numbers are zero-based at 24 fps.
 | Action on `plutonian` | Frames | Art contract |
 | --- | ---: | --- |
 | `PistolIdle` | 0–48 (2 s) | Seamless low-ready hold authored on both arms; mask to equipped wrists. |
-| `PistolMainAim`, `PistolOffAim` | 0–24 (1 s) | Seamless one-handed aim hold with the bore level. |
-| `PistolMainFire`, `PistolOffFire` | 0–12 (0.5 s) | Discharge and ignition at frame 1, peak recoil at frame 3, recovered at frame 12. |
-| `PistolMainReload`, `PistolOffReload` | 0–36 (1.5 s) | Same-hand pouch contact at frame 15, seat at frame 20, latch check at frame 24, back to low-ready at frame 36. |
+| `PistolMainAim`, `PistolOffAim` | 0–24 (1 s) | Seamless supported two-handed aim hold with the bore level. |
+| `PistolMainFire`, `PistolOffFire` | 0–12 (0.5 s) | Supported two-handed hold at discharge and ignition (frame 1), peak recoil (frame 3), and recovery (frame 12); support arm masked out for hip fire. |
+| `PistolMainReload`, `PistolOffReload` | 0–36 (1.5 s) | Same-hand pouch contact at frame 15, seat at frame 20, latch check at frame 24, back to low-ready at frame 36, with deliberate support-arm motion while aiming. |
 
-`Main` animates the right arm and `Off` animates the left.
-At runtime each pistol action controls that hand's upper arm, forearm, and wrist.
-The locomotion clip continues to drive the body and any free arm,
+`Main` animates the right firing arm (with the left arm supporting)
+and `Off` animates the left firing arm (with the right arm supporting).
+At runtime,
+the aim hold and aimed fire or reload states own both arms,
+keeping the support hand on the weapon through the aimed shot
+and deliberately posed through an aimed reload.
+Hip fire,
+unaimed reloads,
+dual wields,
+and pistol-plus-melee mask the action to the firing hand's upper arm, forearm, and wrist,
+so the locomotion clip continues to drive any free arm
 and the other hand can hold or animate independently.
-The reload indexes at the holster-side hip without needing the other hand.
-The design only permits the aim hold when wielding one weapon.
+Releasing aim mid-shot or mid-reload returns the support arm to locomotion immediately.
+The reload indexes at the holster-side hip without needing the other hand,
+and the design only permits the aim hold when wielding one weapon.
 
 Mount `scatter_pistol_worn` on `sword_grip_right` or `sword_grip_left` while drawn,
 and on `pistol_holster_right` or `pistol_holster_left` while holstered.
@@ -192,7 +201,8 @@ and orient its `+Z` along its flight direction.
 At discharge, reuse `methane_muzzle_flash` and its `MethaneMuzzleFlash` clip at uniform scale `0.55`
 for a shorter flash and smaller exhaust puff.
 
-See the [pose comparisons](../design/images/scatter-pistol-poses.jpg)
+See the [pose comparisons](../design/images/scatter-pistol-poses.jpg),
+the [two-handed aim comparisons](../design/images/scatter-pistol-two-handed-aim.jpg),
 and [dual-wield, rack, and shot comparisons](../design/images/scatter-pistol-rack-and-shot.jpg).
 The [scatter pistol preview recipe](previews/scatter-pistol.ron) recreates these views.
 
@@ -379,7 +389,9 @@ write a small RON recipe such as:
 - To sample a weapon or cast pose over a gait, add an `overlay` inside the actor pose:
   `pose: Some((clip: "Walk", frame: 18, overlay: Some((clip: "ShieldBlockIdle", frame: 12))))`.
   Both frame numbers are sampled independently.
-  Shield clips use the off-hand mask, `PowerCast` uses the two-arm cast mask, and the named musket and per-hand pistol overlays use their gameplay masks.
+  Shield clips use the off-hand mask,
+  `PowerCast` and pistol aim clips use the two-arm mask,
+  and musket and per-hand pistol fire or reload overlays use their gameplay masks.
   A clip without an unambiguous overlay mask, such as `PistolIdle`, still works as a single pose.
 - The default view is `Front` for `Actor`, `Hand` for a socket, `Rack` for the rack, and `Ground` for a grounded pickup.
   Override it with `view: Some(Front)`, `Shoulder`, `Back`, `Wide`, `Detail`, `Muzzle`, `Hip`, or `Cone`.

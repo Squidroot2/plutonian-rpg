@@ -182,6 +182,7 @@ fn drawn_ranged_weapons_preserve_grips_through_directional_walks() {
         (Some(ItemKind::MethaneMusket), None, KeyCode::KeyW, false),
         (Some(ItemKind::MethaneMusket), None, KeyCode::KeyA, true),
         (Some(ItemKind::ScatterPistol), None, KeyCode::KeyW, false),
+        (Some(ItemKind::ScatterPistol), None, KeyCode::KeyA, true),
         (None, Some(ItemKind::ScatterPistol), KeyCode::KeyS, false),
         (
             Some(ItemKind::ScatterPistol),
@@ -212,7 +213,7 @@ fn drawn_ranged_weapons_preserve_grips_through_directional_walks() {
         assert_eq!(app.world().get::<Aiming>(player).is_some(), aiming);
         let [idle_leg, ready_main, ready_off] = rotations(&app);
         let main_held = main.is_some();
-        let off_held = off.is_some() || main == Some(ItemKind::MethaneMusket);
+        let off_held = off.is_some() || main == Some(ItemKind::MethaneMusket) || aiming;
         for (rest, ready, held) in [
             (free_main, ready_main, main_held),
             (free_off, ready_off, off_held),
@@ -1591,4 +1592,459 @@ fn holstered_hushcap_staff_mounts_on_staff_holster_above_ground() {
     equip(&mut app, ItemKind::FieldSpear, WeaponStance::Holstered);
     let (_, spear_socket) = worn_parent(app.world_mut(), ItemKind::FieldSpear);
     assert_eq!(spear_socket, crate::equipment::POLEARM_HOLSTER_BONE);
+}
+
+#[test]
+fn lone_pistol_uses_two_handed_aim_and_stays_one_handed_outside_aim() {
+    use crate::{
+        controls::Keybinds,
+        equipment::{Equipment, EquipmentSlot},
+        inventory::Inventory,
+        weapon::WeaponStance,
+    };
+
+    let mut app = playing_game();
+    app.insert_resource(Keybinds::default());
+    step_until(&mut app, 100, |world| world.actor_data::<Player>().grounded);
+
+    let mut equipment = Equipment::default();
+    equipment
+        .slots
+        .insert(EquipmentSlot::MainHand, ItemKind::ScatterPistol);
+    equipment.set_loaded(EquipmentSlot::MainHand, true);
+    app.world_mut()
+        .set_player_data((equipment, WeaponStance::Drawn));
+    assert!(
+        app.world_mut()
+            .actor_data_mut::<Inventory>()
+            .add(ItemKind::MethanePouch, 10)
+    );
+    for _ in 0..4 {
+        app.update();
+    }
+
+    let rig = PistolRigNodes::new(app.world_mut());
+    let nodes = PistolNodes::from_world(app.world());
+    assert_hip_fire_and_unaimed_reload(&mut app, &rig, nodes);
+    assert_aim_hold_and_aimed_fire(&mut app, &rig, nodes);
+    assert_aimed_reload_and_return_to_aim(&mut app, &rig, nodes);
+    assert_releasing_aim_mid_action_hands_off_arm_to_locomotion(&mut app, &rig, nodes);
+    assert_paired_pistol_loadouts_stay_one_handed(&mut app, &rig, nodes);
+}
+
+#[derive(Clone, Copy)]
+struct PistolNodes {
+    main_aim: AnimationNodeIndex,
+    main_fire: AnimationNodeIndex,
+    off_fire: AnimationNodeIndex,
+    main_reload: AnimationNodeIndex,
+    aimed_fire_main: AnimationNodeIndex,
+    aimed_fire_off: AnimationNodeIndex,
+    aimed_reload_main: AnimationNodeIndex,
+    one_arm_idle: AnimationNodeIndex,
+    one_arm_walk: AnimationNodeIndex,
+    both_arm_idle: AnimationNodeIndex,
+    both_arm_walk: AnimationNodeIndex,
+}
+
+impl PistolNodes {
+    fn from_world(world: &World) -> Self {
+        use crate::{
+            player::{
+                AnimationLibrary, Gait, PISTOL_MAIN_AIM_CLIP, PISTOL_MAIN_FIRE_CLIP,
+                PISTOL_MAIN_RELOAD_CLIP, PISTOL_OFF_FIRE_CLIP,
+            },
+            weapon::Hand,
+        };
+        let library = world.resource::<AnimationLibrary>();
+        Self {
+            main_aim: library.nodes[PISTOL_MAIN_AIM_CLIP],
+            main_fire: library.nodes[PISTOL_MAIN_FIRE_CLIP],
+            off_fire: library.nodes[PISTOL_OFF_FIRE_CLIP],
+            main_reload: library.nodes[PISTOL_MAIN_RELOAD_CLIP],
+            aimed_fire_main: library.pistol_aimed_fire_node(Hand::Main),
+            aimed_fire_off: library.pistol_aimed_fire_node(Hand::Off),
+            aimed_reload_main: library.pistol_aimed_reload_node(Hand::Main),
+            one_arm_idle: library.pistol_gait_node(Hand::Main, Gait::Idle),
+            one_arm_walk: library.pistol_gait_node(Hand::Main, Gait::Walk),
+            both_arm_idle: library.both_arm_pistol_gait_node(Gait::Idle),
+            both_arm_walk: library.both_arm_pistol_gait_node(Gait::Walk),
+        }
+    }
+}
+
+struct PistolRigNodes {
+    grips: [Entity; 2],
+    arms: [Entity; 2],
+    anim_entity: Entity,
+}
+
+impl PistolRigNodes {
+    fn new(world: &mut World) -> Self {
+        let grips = player_bones(world, ["sword_grip_right", "sword_grip_left"]);
+        let arms = player_bones(world, ["arm-1", "arm1"]);
+        let player = world.player_entity();
+        let mut children = world.query::<&Children>();
+        let anim_entity = children
+            .query(world)
+            .iter_descendants(player)
+            .find(|&entity| world.get::<AnimationPlayer>(entity).is_some())
+            .expect("player rig has an animation player");
+        Self {
+            grips,
+            arms,
+            anim_entity,
+        }
+    }
+
+    fn is_playing(&self, world: &World, node: AnimationNodeIndex) -> bool {
+        world
+            .get::<AnimationPlayer>(self.anim_entity)
+            .expect("animation player")
+            .is_playing_animation(node)
+    }
+
+    fn grip_distance(&self, world: &World) -> f32 {
+        let main = world
+            .get::<GlobalTransform>(self.grips[0])
+            .expect("main grip transform")
+            .translation();
+        let off = world
+            .get::<GlobalTransform>(self.grips[1])
+            .expect("off grip transform")
+            .translation();
+        main.distance(off)
+    }
+
+    fn arm_rotations(&self, world: &World) -> [Quat; 2] {
+        self.arms.map(|bone| {
+            world
+                .get::<Transform>(bone)
+                .expect("arm bone has a local transform")
+                .rotation
+        })
+    }
+}
+
+fn trigger_mouse_click(app: &mut App, button: MouseButton) {
+    use bevy::input::{ButtonState, mouse::MouseButtonInput};
+    app.world_mut().write_message(MouseButtonInput {
+        button,
+        state: ButtonState::Pressed,
+        window: Entity::PLACEHOLDER,
+    });
+    app.update();
+    app.world_mut().write_message(MouseButtonInput {
+        button,
+        state: ButtonState::Released,
+        window: Entity::PLACEHOLDER,
+    });
+}
+
+fn hold_aim(app: &mut App, pressed: bool) {
+    let mut buttons = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
+    if pressed {
+        buttons.press(MouseButton::Right);
+    } else {
+        buttons.release(MouseButton::Right);
+        buttons.clear_just_pressed(MouseButton::Right);
+    }
+}
+
+fn assert_hip_fire_and_unaimed_reload(app: &mut App, rig: &PistolRigNodes, nodes: PistolNodes) {
+    use crate::{
+        equipment::{Equipment, EquipmentSlot},
+        ranged::{Aiming, RangedCycle, RangedPhase},
+        weapon::Hand,
+    };
+
+    let player = app.world().player_entity();
+
+    trigger_mouse_click(app, MouseButton::Left);
+    assert!(app.world().get::<Aiming>(player).is_none());
+    assert!(matches!(
+        app.world().actor_data::<RangedCycle>().phase(Hand::Main),
+        RangedPhase::Firing { .. }
+    ));
+    assert!(rig.is_playing(app.world(), nodes.main_fire));
+    assert!(!rig.is_playing(app.world(), nodes.aimed_fire_main));
+    assert!(rig.is_playing(app.world(), nodes.one_arm_idle));
+
+    step_until(app, 60, |world| {
+        world.actor_data::<RangedCycle>().phase(Hand::Main) == RangedPhase::Idle
+    });
+
+    let [_, off_idle] = rig.arm_rotations(app.world());
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::KeyW);
+    let mut off_travel = 0.0_f32;
+    for _ in 0..24 {
+        app.update();
+        let [_, off_rot] = rig.arm_rotations(app.world());
+        off_travel = off_travel.max(off_idle.angle_between(off_rot));
+    }
+    assert!(
+        rig.is_playing(app.world(), nodes.one_arm_walk),
+        "hip movement with a lone pistol uses the one-arm pistol walk gait"
+    );
+    assert!(
+        off_travel > 0.15,
+        "empty off arm swings with locomotion outside aim: {off_travel}"
+    );
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .release(KeyCode::KeyW);
+    for _ in 0..4 {
+        app.update();
+    }
+
+    trigger_mouse_click(app, MouseButton::Left);
+    assert!(matches!(
+        app.world().actor_data::<RangedCycle>().phase(Hand::Main),
+        RangedPhase::Reloading { .. }
+    ));
+    assert!(rig.is_playing(app.world(), nodes.main_reload));
+    assert!(!rig.is_playing(app.world(), nodes.aimed_reload_main));
+
+    step_until(app, 150, |world| {
+        world
+            .actor_data::<Equipment>()
+            .is_loaded(EquipmentSlot::MainHand)
+    });
+}
+
+fn assert_aim_hold_and_aimed_fire(app: &mut App, rig: &PistolRigNodes, nodes: PistolNodes) {
+    use crate::{
+        ranged::{Aiming, RangedCycle, RangedPhase},
+        weapon::Hand,
+    };
+
+    const SUPPORT_WRIST_LIMIT_M: f32 = 0.18;
+    let player = app.world().player_entity();
+
+    hold_aim(app, true);
+    for _ in 0..4 {
+        app.update();
+    }
+    assert!(app.world().get::<Aiming>(player).is_some());
+    assert!(rig.is_playing(app.world(), nodes.main_aim));
+    assert!(rig.is_playing(app.world(), nodes.both_arm_idle));
+    let aim_distance = rig.grip_distance(app.world());
+    assert!(
+        aim_distance <= SUPPORT_WRIST_LIMIT_M,
+        "support wrist should brace the pistol during aim ({aim_distance:.3} m)"
+    );
+
+    let [main_aim, off_aim] = rig.arm_rotations(app.world());
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::KeyW);
+    for _ in 0..12 {
+        app.update();
+        let [main_walk, off_walk] = rig.arm_rotations(app.world());
+        assert!(main_aim.angle_between(main_walk) < 0.15);
+        assert!(off_aim.angle_between(off_walk) < 0.15);
+    }
+    assert!(rig.is_playing(app.world(), nodes.both_arm_walk));
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .release(KeyCode::KeyW);
+    for _ in 0..4 {
+        app.update();
+    }
+
+    trigger_mouse_click(app, MouseButton::Left);
+    assert!(matches!(
+        app.world().actor_data::<RangedCycle>().phase(Hand::Main),
+        RangedPhase::Firing { .. }
+    ));
+    assert!(rig.is_playing(app.world(), nodes.aimed_fire_main));
+    assert!(!rig.is_playing(app.world(), nodes.main_fire));
+
+    for _ in 0..60 {
+        if app.world().actor_data::<RangedCycle>().phase(Hand::Main) == RangedPhase::Idle {
+            break;
+        }
+        assert!(rig.is_playing(app.world(), nodes.aimed_fire_main));
+        let fire_distance = rig.grip_distance(app.world());
+        assert!(
+            fire_distance <= SUPPORT_WRIST_LIMIT_M,
+            "support wrist must stay on the pistol through recoil ({fire_distance:.3} m)"
+        );
+        app.update();
+    }
+    assert_eq!(
+        app.world().actor_data::<RangedCycle>().phase(Hand::Main),
+        RangedPhase::Idle
+    );
+    assert!(rig.is_playing(app.world(), nodes.main_aim));
+    assert!(rig.grip_distance(app.world()) <= SUPPORT_WRIST_LIMIT_M);
+}
+
+fn assert_aimed_reload_and_return_to_aim(app: &mut App, rig: &PistolRigNodes, nodes: PistolNodes) {
+    use crate::{
+        equipment::{Equipment, EquipmentSlot},
+        ranged::{RangedCycle, RangedPhase},
+        weapon::Hand,
+    };
+
+    const SUPPORT_WRIST_LIMIT_M: f32 = 0.18;
+
+    trigger_mouse_click(app, MouseButton::Left);
+    assert!(matches!(
+        app.world().actor_data::<RangedCycle>().phase(Hand::Main),
+        RangedPhase::Reloading { .. }
+    ));
+    assert!(rig.is_playing(app.world(), nodes.aimed_reload_main));
+    assert!(!rig.is_playing(app.world(), nodes.main_reload));
+
+    let [_, start_off] = rig.arm_rotations(app.world());
+    let mut off_reload_travel = 0.0_f32;
+    for _ in 0..150 {
+        if app
+            .world()
+            .actor_data::<Equipment>()
+            .is_loaded(EquipmentSlot::MainHand)
+        {
+            break;
+        }
+        let [_, off_rot] = rig.arm_rotations(app.world());
+        off_reload_travel = off_reload_travel.max(start_off.angle_between(off_rot));
+        app.update();
+    }
+    assert!(
+        app.world()
+            .actor_data::<Equipment>()
+            .is_loaded(EquipmentSlot::MainHand)
+    );
+    assert!(
+        off_reload_travel > 0.10,
+        "support arm should animate deliberately through aimed reload ({off_reload_travel} rad)"
+    );
+    assert!(rig.is_playing(app.world(), nodes.main_aim));
+    assert!(rig.is_playing(app.world(), nodes.both_arm_idle));
+    assert!(rig.grip_distance(app.world()) <= SUPPORT_WRIST_LIMIT_M);
+}
+
+fn assert_releasing_aim_mid_action_hands_off_arm_to_locomotion(
+    app: &mut App,
+    rig: &PistolRigNodes,
+    nodes: PistolNodes,
+) {
+    use crate::{
+        equipment::{Equipment, EquipmentSlot},
+        ranged::{Aiming, RangedCycle, RangedPhase},
+        weapon::Hand,
+    };
+
+    let player = app.world().player_entity();
+
+    trigger_mouse_click(app, MouseButton::Left);
+    assert!(rig.is_playing(app.world(), nodes.aimed_fire_main));
+    hold_aim(app, false);
+    app.update();
+    assert!(app.world().get::<Aiming>(player).is_none());
+    assert!(matches!(
+        app.world().actor_data::<RangedCycle>().phase(Hand::Main),
+        RangedPhase::Firing { .. }
+    ));
+    assert!(rig.is_playing(app.world(), nodes.main_fire));
+    assert!(!rig.is_playing(app.world(), nodes.aimed_fire_main));
+    assert!(!rig.is_playing(app.world(), nodes.both_arm_idle));
+
+    step_until(app, 60, |world| {
+        world.actor_data::<RangedCycle>().phase(Hand::Main) == RangedPhase::Idle
+    });
+
+    hold_aim(app, true);
+    for _ in 0..4 {
+        app.update();
+    }
+    trigger_mouse_click(app, MouseButton::Left);
+    assert!(matches!(
+        app.world().actor_data::<RangedCycle>().phase(Hand::Main),
+        RangedPhase::Reloading { .. }
+    ));
+    assert!(rig.is_playing(app.world(), nodes.aimed_reload_main));
+
+    hold_aim(app, false);
+    app.update();
+    assert!(app.world().get::<Aiming>(player).is_none());
+    assert!(rig.is_playing(app.world(), nodes.main_reload));
+    assert!(!rig.is_playing(app.world(), nodes.aimed_reload_main));
+
+    let [_, off_start] = rig.arm_rotations(app.world());
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::KeyW);
+    let mut off_travel = 0.0_f32;
+    for _ in 0..24 {
+        app.update();
+        let [_, off_rot] = rig.arm_rotations(app.world());
+        off_travel = off_travel.max(off_start.angle_between(off_rot));
+    }
+    assert!(
+        off_travel > 0.15,
+        "releasing aim mid-reload must return the support arm to locomotion: {off_travel}"
+    );
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .release(KeyCode::KeyW);
+    step_until(app, 150, |world| {
+        world
+            .actor_data::<Equipment>()
+            .is_loaded(EquipmentSlot::MainHand)
+    });
+}
+
+fn assert_paired_pistol_loadouts_stay_one_handed(
+    app: &mut App,
+    rig: &PistolRigNodes,
+    nodes: PistolNodes,
+) {
+    use crate::{
+        equipment::{Equipment, EquipmentSlot},
+        ranged::{Aiming, RangedCycle, RangedPhase},
+        weapon::{Hand, WeaponStance},
+    };
+
+    let player = app.world().player_entity();
+
+    let mut dual = Equipment::default();
+    dual.slots
+        .insert(EquipmentSlot::MainHand, ItemKind::ScatterPistol);
+    dual.slots
+        .insert(EquipmentSlot::OffHand, ItemKind::ScatterPistol);
+    dual.set_loaded(EquipmentSlot::MainHand, true);
+    dual.set_loaded(EquipmentSlot::OffHand, true);
+    app.world_mut().set_player_data((dual, WeaponStance::Drawn));
+    app.update();
+
+    trigger_mouse_click(app, MouseButton::Right);
+    assert!(app.world().get::<Aiming>(player).is_none());
+    assert!(rig.is_playing(app.world(), nodes.off_fire));
+    assert!(!rig.is_playing(app.world(), nodes.aimed_fire_off));
+    step_until(app, 60, |world| {
+        world.actor_data::<RangedCycle>().phase(Hand::Off) == RangedPhase::Idle
+    });
+
+    let mut mixed = Equipment::default();
+    mixed
+        .slots
+        .insert(EquipmentSlot::MainHand, ItemKind::ScatterPistol);
+    mixed
+        .slots
+        .insert(EquipmentSlot::OffHand, ItemKind::Shortsword);
+    mixed.set_loaded(EquipmentSlot::MainHand, true);
+    app.world_mut()
+        .set_player_data((mixed, WeaponStance::Drawn));
+    app.update();
+
+    hold_aim(app, true);
+    trigger_mouse_click(app, MouseButton::Left);
+    assert!(app.world().get::<Aiming>(player).is_none());
+    assert!(rig.is_playing(app.world(), nodes.main_fire));
+    assert!(!rig.is_playing(app.world(), nodes.aimed_fire_main));
+    hold_aim(app, false);
 }

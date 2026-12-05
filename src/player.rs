@@ -20,12 +20,15 @@ use bevy::prelude::*;
 mod animation;
 mod movement;
 
-#[cfg(test)]
-use animation::Gait;
 pub(crate) use animation::{
     ACTOR_DEATH_CLIP, ActorVisual, AnimationLibrary, CLIPS, NpcGait, PROFILE_CLIPS,
     SWORD_SLASH_CLIPS, WEAPON_ARM_BONES, add_weapon_animation_masks, bind_actor_animation,
     directional_walk_clips, grip_profile, profile_clips,
+};
+#[cfg(test)]
+pub(crate) use animation::{
+    Gait, PISTOL_MAIN_AIM_CLIP, PISTOL_MAIN_FIRE_CLIP, PISTOL_MAIN_RELOAD_CLIP,
+    PISTOL_OFF_FIRE_CLIP,
 };
 #[cfg(feature = "smoke")]
 pub(crate) use animation::{WEAPON_MASK_REFERENCE, add_weapon_mask_groups, preview_overlay_mask};

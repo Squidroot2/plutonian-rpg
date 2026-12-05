@@ -361,6 +361,26 @@ mod tests {
         );
     }
 
+    #[test]
+    fn scatter_pistol_hip_fire_layer_replaces_only_the_main_arm() {
+        assert_layered_shot(
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/docs/contributing/previews/scatter-pistol.ron"
+            ),
+            "shot",
+            &["arm-1", "forearm-1", "sword_grip_right"],
+            &[
+                "arm1",
+                "forearm1",
+                "sword_grip_left",
+                "leg-1",
+                "leg1",
+                "spine",
+            ],
+        );
+    }
+
     fn assert_layered_shot(
         recipe_path: &str,
         shot_name: &str,
