@@ -1577,6 +1577,35 @@ mod tests {
     }
 
     #[test]
+    fn a_quest_with_partial_craft_credit_stays_loadable_after_tovan_dies() {
+        let mut catalog = test_journal().catalog;
+        let id = "partial_craft";
+        let mut quest = quest_with_dependency(id, vec![Condition::SessionStart], false);
+        quest.objectives[0].transitions[0].when = Condition::Crafted {
+            item: ItemKind::MethanePouch,
+            quantity: 2,
+        };
+        catalog.0.push(quest);
+        catalog.validate().expect("valid crafting quest");
+
+        let mut journal = QuestJournal::new(catalog.clone(), WorldLayout::Outpost);
+        journal.record_craft(ItemKind::MethanePouch, 1);
+        assert_eq!(journal.status(id), Some(QuestStatus::Active));
+        assert_eq!(journal.progress[id].crafted, 1);
+
+        assert!(!journal.record_npc_death(NpcId::Tovan));
+        assert_eq!(journal.status(id), Some(QuestStatus::Failed));
+        assert_eq!(journal.take_completion_xp(), 0);
+
+        let encoded = bitcode::encode(&journal.snapshot());
+        let snapshot = bitcode::decode(&encoded).expect("saved quest journal decodes");
+        let restored = QuestJournal::from_snapshot(catalog, WorldLayout::Outpost, &snapshot)
+            .expect("a failed quest's former craft credit must not invalidate the save");
+        assert_eq!(restored.status(id), Some(QuestStatus::Failed));
+        assert_eq!(restored.progress[id].crafted, 0);
+    }
+
+    #[test]
     fn ordinary_untaken_quest_is_never_offered_when_depended_npc_is_dead() {
         let mut catalog = test_journal().catalog;
         catalog.0.push(quest_with_dependency(
