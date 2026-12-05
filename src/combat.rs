@@ -7,10 +7,10 @@ use avian3d::prelude::Collider;
 use bevy::prelude::*;
 use std::time::Duration;
 
-/// Whole-point hit points on the shared fractional pool. Damage, defense,
-/// and healing stay whole numbers at the combat resolver and convert at
-/// that one boundary; only recovery makes the balance fractional, and only
-/// between ticks.
+/// Hit points on the shared fractional pool. Damage, defense, and Heal
+/// amounts stay whole numbers at the point of application. Only passive
+/// recovery adds fractions between ticks, so current health can be fractional
+/// even though hits and heals land as whole points.
 #[derive(Component)]
 pub(crate) struct Health {
     pool: Pool,
