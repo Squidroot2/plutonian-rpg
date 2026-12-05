@@ -5,7 +5,7 @@ import bpy
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 
 EMBED = 0.04  # Bury flat foundations slightly to close gaps on the inclined ice.
 

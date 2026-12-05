@@ -260,7 +260,7 @@ To capture a new fixture, play to the desired state, save at the bed, and quit.
 Run `cargo run --locked --bin plutonian-save -- inspect --json PATH > golden-saves/<scenario>/<scenario>.json`,
 where `PATH` names the captured save.
 
-Run `python3 scripts/golden_saves.py` to generate the saves.
+Run `python3 scripts/saves/golden_saves.py` to generate the saves.
 For each scenario, the script writes the generated `.save` beside its JSON fixture,
 replacing existing saves in that directory with a save named for the stored player and current Unix time.
 Generated `.save` files are ignored by Git.

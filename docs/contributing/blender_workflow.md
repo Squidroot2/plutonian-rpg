@@ -15,7 +15,7 @@ Use `-- --build-wagon` to regenerate just the crossing wagon.
 Use `-- --export --wagon` to re-export its edited Blender source.
 
 The title screen uses a render of the outpost.
-To refresh it after editing the scenery, run `blender --background -noaudio art/outpost.blend --python scripts/render_title.py`.
+To refresh it after editing the scenery, run `blender --background -noaudio art/outpost.blend --python scripts/blender/render_title.py`.
 
 Blender 5.3 was used for the included editable sources in `art/`.
 Runtime exports are checked in under `assets/models/`, so Blender is not needed to play.
@@ -55,7 +55,7 @@ Runtime exports are checked in under `assets/models/`, so Blender is not needed 
 To re-export **your edited `.blend` sources** without regenerating them:
 
 ```sh
-blender --background -noaudio --factory-startup --python-exit-code 1 --python scripts/assets.py -- --export
+blender --background -noaudio --factory-startup --python-exit-code 1 --python scripts/blender/assets.py -- --export
 ```
 
 Run the headless validator after exporting.
@@ -72,19 +72,19 @@ After hand-editing the perimeter, use `-- --export --outpost` to export both sou
 See [Nivalis perimeter](../design/nivalis-perimeter.md) for the design and collision details.
 
 Use `-- --build-village` to regenerate the resident huts in both existing outpost sources and exports.
-Hut footprints, entrance directions, furnishings, and cot counts are defined in `scripts/village.py`.
+Hut footprints, entrance directions, furnishings, and cot counts are defined in `scripts/blender/village.py`.
 Run the crossing smoke after moving an entrance, since it also changes the walking route.
 
 To rebuild only the procedural outpost and its collision scene, including their editable `.blend` sources and GLB exports:
 
 ```sh
-blender --background -noaudio --factory-startup --python-exit-code 1 --python scripts/assets.py -- --build-outpost
+blender --background -noaudio --factory-startup --python-exit-code 1 --python scripts/blender/assets.py -- --build-outpost
 ```
 
 To **rebuild all source art and exports from the procedural designs**, overwriting the editable `.blend` sources:
 
 ```sh
-blender --background -noaudio --factory-startup --python-exit-code 1 --python scripts/assets.py
+blender --background -noaudio --factory-startup --python-exit-code 1 --python scripts/blender/assets.py
 ```
 
 To regenerate only the three material models without replacing existing world or character art, pass `-- --items` to the asset command.
@@ -324,7 +324,7 @@ Full procedural generation applies the same grounding automatically.
 To check foundation contact and matching visual/collision transforms without changing sources:
 
 ```sh
-blender --background -noaudio --factory-startup --python-exit-code 1 --python scripts/grounding.py
+blender --background -noaudio --factory-startup --python-exit-code 1 --python scripts/blender/grounding.py
 ```
 
 ## In-engine equipment previews

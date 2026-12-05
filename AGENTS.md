@@ -78,5 +78,5 @@ Run the relevant desktop smoke scenarios for movement, combat, UI, loading, and 
 ## Blender Asset Workflow
 
 Export edited `.blend` sources with the README's `--export` command.
-  Running `scripts/assets.py` without `--export` overwrites source art.
+  Running `scripts/blender/assets.py` without `--export` overwrites source art.
   Align collision geometry separately and preserve animation names.

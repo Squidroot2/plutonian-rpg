@@ -16,7 +16,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 SAVE_RS = ROOT / "src" / "save.rs"
 INSPECTOR_JSON = ROOT / "tests" / "fixtures" / "inspector.json"
 PROBE_SAVE = ROOT / "tests" / "fixtures" / "inspector-previous.save"
@@ -150,10 +150,10 @@ def regenerate_schema() -> Path:
 def run_checks(binary: Path) -> list[str]:
     checks = [
         ("plutonian-save tests", ["cargo", "test", "--locked", "-p", "plutonian-save"]),
-        ("golden save round trip", ["python3", "scripts/golden_saves.py"]),
+        ("golden save round trip", ["python3", "scripts/saves/golden_saves.py"]),
         (
             "save schema validation",
-            ["python3", "scripts/check_save_schema.py", "--binary", str(binary)],
+            ["python3", "scripts/saves/check_save_schema.py", "--binary", str(binary)],
         ),
     ]
     failures: list[str] = []
@@ -191,8 +191,8 @@ def main() -> int:
         print(
             "  Update new or changed fields with representative content in "
             "tests/fixtures/inspector.json and golden-saves/after-old-relay/after-old-relay.json, "
-            "then re-run `cargo test --locked`, `python3 scripts/golden_saves.py`, "
-            "and `python3 scripts/check_save_schema.py --binary target/debug/plutonian-save`."
+            "then re-run `cargo test --locked`, `python3 scripts/saves/golden_saves.py`, "
+            "and `python3 scripts/saves/check_save_schema.py --binary target/debug/plutonian-save`."
         )
         return 1
 

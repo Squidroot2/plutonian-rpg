@@ -10,7 +10,7 @@ Run the commands below from the repository root.
 ## Load an existing scenario
 
 ```sh
-python3 scripts/golden_saves.py
+python3 scripts/saves/golden_saves.py
 cargo run --locked -- --save-dir golden-saves/after-old-relay
 ```
 
@@ -55,7 +55,7 @@ including any extra bed saves made during testing.
 Run the same round-trip check as CI.
 
 ```sh
-python3 scripts/golden_saves.py --check
+python3 scripts/saves/golden_saves.py --check
 ```
 
 This builds a save from each fixture in a temporary directory,

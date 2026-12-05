@@ -69,7 +69,7 @@ scene.render.resolution_y = 900
 scene.render.resolution_percentage = 100
 scene.render.image_settings.file_format = 'PNG'
 scene.render.image_settings.color_mode = 'RGB'
-output = Path(__file__).resolve().parents[1] / 'assets/ui/title.png'
+output = Path(__file__).resolve().parents[2] / 'assets/ui/title.png'
 output.parent.mkdir(parents=True, exist_ok=True)
 scene.render.filepath = str(output)
 bpy.ops.render.render(write_still=True)

@@ -1,6 +1,6 @@
 # Save Version Bump
 
-Run `python3 scripts/bump_save_version.py` after bumping `HEADER` in `src/save.rs` to execute the mechanical steps below in order and report any remaining manual work,
+Run `python3 scripts/saves/bump_save_version.py` after bumping `HEADER` in `src/save.rs` to execute the mechanical steps below in order and report any remaining manual work,
 or perform the steps directly:
 
 1. **Roll the probe forward first**,
@@ -17,6 +17,6 @@ or perform the steps directly:
    run `cargo run --locked --bin plutonian-save -- schema > golden-saves/save.schema.json`.
 4. **Run the checks**:
    run `cargo test --locked`,
-   `python3 scripts/golden_saves.py`,
-   and `python3 scripts/check_save_schema.py --binary target/debug/plutonian-save`,
+   `python3 scripts/saves/golden_saves.py`,
+   and `python3 scripts/saves/check_save_schema.py --binary target/debug/plutonian-save`,
    and confirm `tests/fixtures/` holds only `inspector.json` and `inspector-previous.save`.

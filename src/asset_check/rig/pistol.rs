@@ -21,7 +21,7 @@ use std::collections::BTreeMap;
 
 const SHARD: &str = "models/scatter_shard.glb";
 const MUZZLE_M: Vec3 = Vec3::new(0.0, 0.145, 0.438);
-/// Space between the two Barracks rack jaws in `scripts/village.py`.
+/// Space between the two Barracks rack jaws in `scripts/blender/village.py`.
 const RACK_GRIP_OPENING_M: f32 = 0.078;
 const HOLSTERS: [&str; 2] = ["pistol_holster_right", "pistol_holster_left"];
 /// Bounding envelope and minimum right-arm clearance (upper arm and hand meshes
