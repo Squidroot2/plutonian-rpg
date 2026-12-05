@@ -228,7 +228,7 @@ impl Plugin for InventoryPlugin {
 /// Small gap above support for base-origin pickup models.
 pub(crate) const PICKUP_GROUND_CLEARANCE_M: f32 = 0.012;
 /// How far a pickup's grounding probe reaches below its provisional height.
-const PICKUP_GROUND_PROBE_RANGE_M: f32 = 15.0;
+pub(crate) const PICKUP_GROUND_PROBE_RANGE_M: f32 = 15.0;
 
 #[derive(Component)]
 struct NeedsPickupGrounding;
@@ -236,7 +236,8 @@ struct NeedsPickupGrounding;
 /// Rest a base-origin pickup model on the surface below `position`,
 /// leaving it where it is when nothing is below.
 fn ground_position(spatial: &SpatialQuery, position: Vec3) -> Vec3 {
-    // Stay below the cave roof; the provisional height is 2 m across the whole map.
+    // Stay below the cave roof; provisional heights are authored below any
+    // ceiling over the pickup so this probe reaches the floor beneath it.
     let origin = position + Vec3::Y;
     let hit = spatial.cast_ray(
         origin,

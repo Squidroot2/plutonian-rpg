@@ -904,6 +904,120 @@ fn gathered_tuber_plants_stay_gathered_across_a_save_and_return_when_the_basin_r
     let _ = std::fs::remove_dir_all(&directory);
 }
 
+#[test]
+fn authored_pickups_rest_on_walkable_ground() {
+    let mut app = playing_game();
+    assert_authored_pickups_grounded(app.world_mut());
+}
+
+/// Assert every authored pickup is spawned, grounded, and resting on
+/// walkable terrain for its area.
+///
+/// This generalizes the South Basin shelf check for tuber plants to the
+/// whole placement catalog. Reachability checks can reuse the grounded
+/// positions this verifies instead of hand-picking heights.
+fn assert_authored_pickups_grounded(world: &mut World) {
+    use bevy::ecs::system::RunSystemOnce;
+
+    const REST_TOLERANCE_M: f32 = 0.02;
+
+    let authored: Vec<_> = world
+        .resource::<Placements>()
+        .pickups()
+        .map(|entry| entry.id)
+        .collect();
+    assert!(
+        !authored.is_empty(),
+        "the shipped catalog must author pickups"
+    );
+    let placed = placed_pickups(world);
+    assert_eq!(
+        placed.len(),
+        authored.len(),
+        "every authored pickup must be spawned"
+    );
+    for id in &authored {
+        assert!(
+            placed.iter().any(|(placement, ..)| &placement.id == id),
+            "{id} must be spawned as a placed pickup"
+        );
+    }
+    world
+        .run_system_once(move |spatial: SpatialQuery| {
+            for (placement, _, position) in &placed {
+                let id = placement.id;
+                let origin = *position + Vec3::Y;
+                let ground = spatial
+                    .cast_ray(
+                        origin,
+                        Dir3::NEG_Y,
+                        crate::inventory::PICKUP_GROUND_PROBE_RANGE_M,
+                        true,
+                        &SpatialQueryFilter::default(),
+                    )
+                    .unwrap_or_else(|| {
+                        panic!(
+                            "{id} must not float at its provisional height: \
+                             no surface within probe range below grounded height {}",
+                            position.y
+                        )
+                    });
+                assert!(
+                    (ground.distance - (1.0 + crate::inventory::PICKUP_GROUND_CLEARANCE_M)).abs()
+                        < REST_TOLERANCE_M,
+                    "{id} must rest on the surface below it instead of floating \
+                     or being buried: ray distance {} from grounded height {}",
+                    ground.distance,
+                    position.y
+                );
+                let walkable = crate::terrain::walkable_height(
+                    &spatial,
+                    &SpatialQueryFilter::default(),
+                    origin,
+                    crate::inventory::PICKUP_GROUND_PROBE_RANGE_M,
+                    crate::inventory::PICKUP_GROUND_CLEARANCE_M,
+                );
+                assert!(
+                    walkable.is_some_and(|height| (height - position.y).abs() < REST_TOLERANCE_M),
+                    "{id} must sit on walkable terrain: walkable height {walkable:?} \
+                     at grounded height {}",
+                    position.y
+                );
+                assert_pickup_on_area_ground(id, placement.area, *position);
+            }
+        })
+        .expect("the authored pickup grounding probe must run");
+}
+
+/// The grounded position must match the terrain its area is built from:
+/// the South Basin shelf, the cavern chamber floor, or the Old Relay floor.
+fn assert_pickup_on_area_ground(id: crate::content::ContentId, area: Area, position: Vec3) {
+    // The cavern chambers and the Old Relay share authored floor elevations;
+    // a grounded pickup outside these bands rests on a wall, roof, or fin.
+    const CAVERN_FLOOR_BAND_M: std::ops::RangeInclusive<f32> = -6.5..=-4.5;
+    const RELAY_FLOOR_ABOVE_ORIGIN_M: f32 = 2.0;
+    const RELAY_FLOOR_BELOW_ORIGIN_M: f32 = 1.0;
+
+    match area {
+        Area::OldRelay => assert!(
+            (crate::dungeon::ORIGIN.y - RELAY_FLOOR_BELOW_ORIGIN_M
+                ..=crate::dungeon::ORIGIN.y + RELAY_FLOOR_ABOVE_ORIGIN_M)
+                .contains(&position.y),
+            "{id} must rest on the Old Relay floor: grounded height {}",
+            position.y
+        ),
+        Area::Surface => match crate::cave::surface_location(position) {
+            Some("HUSHCAP CAVERNS") => assert!(
+                CAVERN_FLOOR_BAND_M.contains(&position.y),
+                "{id} must rest on the cavern floor: grounded height {}",
+                position.y
+            ),
+            Some("SOUTH BASIN") | None => {}
+            Some(location) => panic!("{id} has unexpected surface location {location}"),
+        },
+    }
+}
+
 /// The placed pickups currently in the world, as (placement, stack, position).
 fn placed_pickups(world: &mut World) -> Vec<(PlacedPickup, Pickup, Vec3)> {
     let mut query = world.query::<(&PlacedPickup, &Pickup, &Transform)>();
