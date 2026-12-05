@@ -28,6 +28,8 @@ use bevy::picking::{
     backend::HitData,
     pointer::{Location, PointerButton, PointerId},
 };
+#[cfg(test)]
+use bevy::window::Window;
 #[cfg(any(test, feature = "smoke"))]
 use bevy::window::WindowRef;
 use bevy::{ecs::query::QueryData, prelude::*};
@@ -103,6 +105,25 @@ pub(crate) fn pointer_click(entity: Entity, window: Entity, camera: Entity) -> P
         duration: std::time::Duration::from_millis(50),
         count: 1,
     }
+}
+
+/// Trigger a primary single click on a UI entity in headless tests.
+///
+/// Pointer events bubble up the UI hierarchy and terminate at a `Window`,
+/// so the event gets a temporary window entity carrying one: an empty
+/// entity there would forward the click back to itself forever.
+/// Deferred commands queued by observers are flushed before returning,
+/// and both temporary entities are removed.
+/// Frame advancement stays with the caller: this takes `&mut World`,
+/// so call `App::update()` afterwards when the test needs it.
+#[cfg(test)]
+pub(crate) fn click_ui(world: &mut World, entity: Entity) {
+    let window = world.spawn(Window::default()).id();
+    let camera = world.spawn_empty().id();
+    world.trigger(pointer_click(entity, window, camera));
+    world.flush();
+    world.despawn(window);
+    world.despawn(camera);
 }
 
 // Match the beacon notice IDs in data/dialogue/catalog.dialogue.ron.
@@ -620,6 +641,39 @@ mod tests {
             .resource_mut::<ButtonInput<KeyCode>>()
             .reset_all();
         app.update();
+    }
+
+    #[test]
+    fn click_ui_runs_the_parent_observer_once_and_leaves_no_window() {
+        #[derive(Component)]
+        struct ClickMarker;
+        #[derive(Resource, Default)]
+        struct ClickCount(u32);
+
+        // A bare World proves the helper needs no frame to run.
+        let mut world = World::new();
+        world.init_resource::<ClickCount>();
+        let parent = world.spawn_empty().id();
+        world.entity_mut(parent).observe(
+            |_: On<PointerClick>, mut commands: Commands, mut count: ResMut<ClickCount>| {
+                count.0 += 1;
+                commands.spawn(ClickMarker);
+            },
+        );
+        let button = world.spawn(ChildOf(parent)).id();
+        let entities_before = world.query::<Entity>().iter(&world).len();
+
+        click_ui(&mut world, button);
+
+        assert_eq!(world.resource::<ClickCount>().0, 1);
+        // The observer's deferred spawn is applied without an App update.
+        assert_eq!(world.query::<&ClickMarker>().iter(&world).len(), 1);
+        // Only the marker outlives the click: the window and camera are gone.
+        assert_eq!(
+            world.query::<Entity>().iter(&world).len(),
+            entities_before + 1
+        );
+        assert_eq!(world.query::<&Window>().iter(&world).len(), 0);
     }
 
     #[test]

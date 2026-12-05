@@ -1029,7 +1029,7 @@ mod tests {
     use crate::{
         attributes::PriceMultiplier,
         content::{ContentId, test_items},
-        interaction::pointer_click,
+        interaction::click_ui,
         player::PlayerWorldExt as _,
         save::RespawnClock,
         test_app::{base_app, finish_app, spawn_player, spawn_static_floor},
@@ -1106,12 +1106,7 @@ mod tests {
                 .map(|(entity, _)| entity)
                 .expect("trade control exists")
         };
-        let (window, camera) = {
-            let world = app.world_mut();
-            (world.spawn_empty().id(), world.spawn_empty().id())
-        };
-        app.world_mut()
-            .trigger(pointer_click(entity, window, camera));
+        click_ui(app.world_mut(), entity);
         app.update();
     }
 
