@@ -144,6 +144,7 @@ pub(crate) struct NewBackground(pub(crate) Option<crate::content::BackgroundId>)
     RangedCycle,
     crate::powers::KnownPowers,
     crate::crafting::KnownRecipes,
+    crate::food::Meal,
     crate::experience::DiscoveredLocations,
     crate::experience::LastDiscovery,
     crate::powers::CastCycle,
@@ -417,7 +418,7 @@ mod tests {
                 let profile = SavedProgress::capture(&ranks, CharacterProgress::default());
                 app.world_mut()
                     .entity_mut(player)
-                    .insert(profile.player_components());
+                    .insert(profile.player_components(crate::food::Meal::default()));
                 app.world_mut()
                     .get_mut::<Stamina>(player)
                     .expect("player must have stamina")

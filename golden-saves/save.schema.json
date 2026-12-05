@@ -76,6 +76,9 @@
     "journal": {
       "$ref": "#/$defs/SavedJournal"
     },
+    "meal": {
+      "$ref": "#/$defs/Meal"
+    },
     "merchants": {
       "type": "object",
       "additionalProperties": {
@@ -139,6 +142,7 @@
     "world",
     "powers",
     "recipes",
+    "meal",
     "discovered_locations",
     "merchants",
     "collected_pickups",
@@ -368,6 +372,56 @@
       "format": "uint32",
       "minimum": 0
     },
+    "Meal": {
+      "description": "An active meal also marks the day's meal as spent. Save the applied\nbonuses themselves so a checkpoint does not depend on later food tuning.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/MealEffects"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "MealEffects": {
+      "type": "object",
+      "properties": {
+        "health": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PoolBonus"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "stamina": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PoolBonus"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "uumma": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PoolBonus"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "additionalProperties": false
+    },
     "Pickup": {
       "type": "object",
       "properties": {
@@ -384,6 +438,38 @@
       "required": [
         "item",
         "quantity"
+      ]
+    },
+    "PoolBonus": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "Fortify": {
+              "type": "integer",
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "Fortify"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "Quicken": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "Quicken"
+          ]
+        }
       ]
     },
     "QuestAction": {

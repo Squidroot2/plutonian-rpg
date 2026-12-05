@@ -9,4 +9,25 @@
         ],
         output: (item: "methane_pouch", quantity: 1),
     ),
+    (
+        id: "braised_worm",
+        station: CookingPot,
+        ingredients: [(item: "worm_meat", quantity: 1)],
+        output: (item: "braised_worm", quantity: 1),
+    ),
+    (
+        id: "cooked_roach",
+        station: CookingPot,
+        ingredients: [(item: "roach_meat", quantity: 1)],
+        output: (item: "cooked_roach", quantity: 1),
+    ),
+    (
+        id: "worm_shroom_soup",
+        station: CookingPot,
+        ingredients: [
+            (item: "worm_meat", quantity: 1),
+            (item: "mycelium", quantity: 1),
+        ],
+        output: (item: "worm_shroom_soup", quantity: 1),
+    ),
 ]

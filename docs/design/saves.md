@@ -27,6 +27,8 @@ saves at a bed.
 - Quest journal state, encoded through stable quest and objective identifiers.
 - Player inventory, equipment, attribute progression and experience.
 - Learned Powers and known recipe IDs.
+- The day's meal and its active pool bonuses.
+  Bed saves record the morning after sleep, with the meal cleared.
 - The background profession chosen at creation, shown on the Character tab.
 - Storage chest contents, the weapon rack's two slots, and dungeon progress, including the Old Relay gate.
 - Loose pickup stacks and their world positions, plus IDs of collected RON pickups.

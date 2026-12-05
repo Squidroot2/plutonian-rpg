@@ -8,6 +8,7 @@ use crate::{
     content::Items,
     controls::{Control, Keybinds},
     equipment::{EquipRequest, Equipment, EquipmentSlot, Handedness, UnequipRequest},
+    food::EatFood,
     inventory::{DropRequest, Inventory, InventoryNotice, ItemKind, ReadManual},
     player::Player,
     player::PlayerRead,
@@ -97,6 +98,14 @@ impl InventoryUiState {
         matches!(self.selected, Some(InventoryRow::Stack(_)))
     }
 
+    fn selected_food(&self, items: &Items, inventory: &Inventory) -> Option<ItemKind> {
+        let Some(InventoryRow::Stack(item)) = self.selected else {
+            return None;
+        };
+        (!self.drop_is_open() && inventory.count(item) > 0 && items[item].food_effects().is_some())
+            .then_some(item)
+    }
+
     fn step(&mut self, inventory: &Inventory, direction: i32) {
         let Some(row @ InventoryRow::Stack(_)) = self.selected else {
             return;
@@ -174,6 +183,7 @@ pub enum InventoryAction {
     Minus,
     Plus,
     Quantity,
+    Eat,
     Drop,
     ConfirmDrop,
     CancelDrop,
@@ -506,11 +516,19 @@ pub(crate) fn spawn(page: &mut ChildSpawnerCommands) {
             })
             .with_children(|footer| {
                 footer.spawn((PanelText::Load, Text::default(), font(16.0)));
-                action_button(
-                    footer,
-                    InventoryAction::Drop,
-                    (PanelText::DropLabel, Text::default()),
-                );
+                footer
+                    .spawn(Node {
+                        column_gap: px(8),
+                        ..default()
+                    })
+                    .with_children(|actions| {
+                        action_button(actions, InventoryAction::Eat, Text::new("Eat"));
+                        action_button(
+                            actions,
+                            InventoryAction::Drop,
+                            (PanelText::DropLabel, Text::default()),
+                        );
+                    });
             });
     });
 }
@@ -820,6 +838,11 @@ fn action(
         InventoryAction::CloseSlotPicker(slot) if ui.equip_slot == Some(slot) => {
             ui.equip_slot = None;
         }
+        InventoryAction::Eat => {
+            if let Some(item) = ui.selected_food(&items, &inventory) {
+                commands.trigger(EatFood(item));
+            }
+        }
         InventoryAction::Drop => ui.open_drop(&inventory),
         InventoryAction::CancelDrop => {
             ui.cancel_drop();
@@ -1047,6 +1070,7 @@ fn refresh_controls(
             )
         });
     let droppable = selection_is_droppable(&ui, &inventory);
+    let edible = ui.selected_food(&items, &inventory).is_some();
     for mut node in &mut nodes.p0() {
         set_display(&mut node, ui.drop_is_open());
     }
@@ -1064,6 +1088,7 @@ fn refresh_controls(
                 false,
                 !items[item].meets_requirements(strength, marksmanship),
             ),
+            InventoryAction::Eat => (edible, false, false),
             InventoryAction::Drop => (true, false, !droppable),
             InventoryAction::ConfirmDrop => (true, false, ui.amount(&inventory).is_none()),
             InventoryAction::Quantity => (ui.uses_quantity_picker(), ui.editing, false),
@@ -1167,6 +1192,12 @@ fn refresh_labels(
 fn item_detail(items: &Items, item: ItemKind) -> String {
     let weight = format_weight_kg(items[item].weight_hg());
     let description = items[item].description();
+    if let Some(effects) = items[item].food_effects() {
+        return format!(
+            "{weight} kg each / {} until sleep / {description}",
+            effects.describe()
+        );
+    }
     if items[item].taught_power().is_some() {
         return format!("{weight} kg each / Double-click to read / {description}");
     }

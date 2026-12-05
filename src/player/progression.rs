@@ -6,6 +6,7 @@ use strum::VariantArray;
 
 use crate::{
     attributes::{AttributeId, AttributeRanks, DEFAULT_RANK, MAX_RANK},
+    food::Meal,
     level::Level,
 };
 
@@ -107,12 +108,17 @@ impl SavedProgress {
     }
 
     /// Construct all player capabilities before the first gameplay tick.
-    /// The Focus pool and strength ride along so a loaded checkpoint starts
-    /// with a full pool at its restored ranks, as health and stamina do.
-    pub(crate) fn player_components(&self) -> impl Bundle {
+    /// A loaded checkpoint starts with full pools at the limits from its
+    /// restored ranks and meal.
+    pub(crate) fn player_components(&self, meal: Meal) -> impl Bundle {
         let ranks = self.ranks();
-        let focus = ranks.focus_components();
-        (ranks.actor_components(), focus, self.progress)
+        let effects = ranks.effects().with_meal(meal);
+        (
+            ranks.actor_components_with_effects(&effects),
+            effects.focus_components(),
+            self.progress,
+            meal,
+        )
     }
 }
 

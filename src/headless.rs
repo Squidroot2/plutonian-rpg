@@ -85,7 +85,7 @@ fn game_boots_headlessly() {
     let _app = playing_game();
 }
 
-fn playing_game() -> App {
+pub(crate) fn playing_game() -> App {
     let mut app = game();
     step_until(&mut app, 10_000, |world| {
         *world.resource::<State<crate::GameState>>().get() == crate::GameState::Title
