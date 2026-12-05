@@ -72,8 +72,19 @@ Each entry supplies its own damage, reach, and contact radius.
 ),
 ```
 
-Use `Helmet` for head armor and `Material` for a stackable item.
+Use `Helmet` for head armor and `Material` for an ordinary inedible stack.
 The beacon core retains its quest interactions and cannot be placed as an ordinary pickup.
+
+## Add food
+
+Use `kind: Food(effects: (...))` for an edible ingredient or dish.
+The `effects` record can set `health`, `stamina`, and `uumma`.
+For each affected pool, use `Some(Fortify(points))` to add whole points to its maximum
+or `Some(Quicken(rate))` to add recovery points per second,
+substituting a positive, finite value for `points` or `rate`.
+Omit unaffected pools and provide at least one bonus.
+See the `worm_shroom_soup` entry in `data/items/catalog.item.ron` for a two-pool example
+and the [food design](food.md) for how the daily meal works.
 
 ## Add an enemy
 

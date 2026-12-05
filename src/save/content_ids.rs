@@ -32,6 +32,7 @@ pub(super) struct WireSnapshot {
     world: SavedWorld,
     powers: KnownPowers<String>,
     recipes: BTreeSet<String>,
+    meal: Meal,
     discovered_locations: BTreeSet<String>,
     merchants: BTreeMap<String, SavedMerchant<String>>,
 }
@@ -46,6 +47,22 @@ fn string_encounter(id: EncounterId) -> String {
 
 fn parse_item(id: &str) -> io::Result<ItemKind> {
     ItemKind::parse(id).map_err(invalid_save)
+}
+
+fn parse_powers(powers: KnownPowers<String>) -> io::Result<KnownPowers> {
+    Ok(KnownPowers {
+        known: powers
+            .known
+            .into_iter()
+            .map(|id| ContentId::parse(&id).map_err(invalid_save))
+            .collect::<io::Result<_>>()?,
+        active: powers
+            .active
+            .as_deref()
+            .map(ContentId::parse)
+            .transpose()
+            .map_err(invalid_save)?,
+    })
 }
 
 fn parse_recipes(ids: BTreeSet<String>) -> io::Result<crate::crafting::KnownRecipes> {
@@ -189,6 +206,7 @@ pub(super) fn wire_snapshot(snapshot: &Snapshot) -> WireSnapshot {
             .iter()
             .map(|id| id.as_str().to_owned())
             .collect(),
+        meal: snapshot.meal,
         discovered_locations: snapshot
             .discovered_locations
             .0
@@ -346,22 +364,9 @@ pub(super) fn into_snapshot(
         },
         world: wire.world,
         scrip: wire.scrip,
-        powers: KnownPowers {
-            known: wire
-                .powers
-                .known
-                .into_iter()
-                .map(|id| ContentId::parse(&id).map_err(invalid_save))
-                .collect::<io::Result<_>>()?,
-            active: wire
-                .powers
-                .active
-                .as_deref()
-                .map(ContentId::parse)
-                .transpose()
-                .map_err(invalid_save)?,
-        },
+        powers: parse_powers(wire.powers)?,
         recipes: parse_recipes(wire.recipes)?,
+        meal: wire.meal,
         discovered_locations: DiscoveredLocations(
             wire.discovered_locations
                 .into_iter()

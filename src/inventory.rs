@@ -221,6 +221,7 @@ impl Plugin for InventoryPlugin {
             .add_observer(spawn_loot)
             .add_observer(drop_items)
             .add_observer(read_manual)
+            .add_observer(crate::food::eat_food)
             .add_systems(OnExit(GameState::Loading), ground_pickups);
     }
 }

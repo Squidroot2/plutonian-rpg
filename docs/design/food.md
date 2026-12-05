@@ -83,3 +83,7 @@ whether the player has eaten, and the meal's active effects,
 must survive a save and a load in the middle of the day.
 Sleeping clears the meal's effects and restores the day's meal,
 on the same clock as the rest of the sleep effects.
+
+The item catalog defines the pool bonuses.
+Meal bonuses add to the pools and recovery rates derived from the player's attributes,
+and a fortified pool keeps its current balance when its maximum rises.

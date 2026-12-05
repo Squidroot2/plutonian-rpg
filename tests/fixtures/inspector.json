@@ -369,7 +369,7 @@
     "npc_contributions": [],
     "player": 70
   },
-  "format_version": 26,
+  "format_version": 27,
   "inventory": {
     "loaded": {},
     "stacks": {
@@ -725,6 +725,11 @@
     "known": []
   },
   "recipes": ["methane_pouch"],
+  "meal": {
+    "health": { "Fortify": 12 },
+    "stamina": null,
+    "uumma": { "Quicken": 1.5 }
+  },
   "progression": {
     "progress": {
       "level": 3,

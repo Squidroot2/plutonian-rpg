@@ -21,6 +21,7 @@ mod dungeon;
 mod enemy;
 mod equipment;
 mod experience;
+mod food;
 mod guard;
 #[cfg(test)]
 mod headless;

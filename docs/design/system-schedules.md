@@ -192,6 +192,7 @@ so detection sees current facing and shield stance.
 so resolution sees the resulting defense state ([`src/player.rs`](../../src/player.rs), [`src/blocking.rs`](../../src/blocking.rs)).
 `AttributesPlugin` puts `AttributeUpdates` before Detect so combat reads the synchronized capabilities
 ([`src/attributes.rs`](../../src/attributes.rs)).
+The same pass applies pool bonuses when the day's meal changes.
 
 Detect's melee producers, `WeaponPlugin`'s `attack` and `GuardPlugin`'s `strike`, run after interaction,
 as do the player `advance_shots` and enemy `advance_spit` → `plan_shots` producers listed in the [set index](#system-sets).
@@ -256,6 +257,7 @@ flowchart TD
    `save_at_bed` in `BedSaveSet` commits the snapshot and applies sleep effects after a successful write.
    **Sleep** sends `SleepWithoutSaving`;
    `sleep_without_saving` in `SleepEffectsSet` applies the effects without saving.
+   Both paths clear the day's meal and recompute the player pools at the same time they advance the clock.
    `content::renew_encounters` consumes `RenewArea` after both sets in `Playing` or `Sleeping`
    ([`src/save.rs`](../../src/save.rs), [`src/content/placements.rs`](../../src/content/placements.rs)).
 4. `advance_fade` requests `Playing` when the fade finishes.

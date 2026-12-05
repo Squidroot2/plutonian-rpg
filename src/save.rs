@@ -5,7 +5,7 @@ mod content_ids;
 
 use crate::{
     GameState,
-    attributes::{AttributeId, AttributeRanks},
+    attributes::{AttributeId, AttributeRanks, DerivedPools, DerivedPoolsItem},
     camera::Orbit,
     combat::{ActorDefeated, CombatSystems, ConfirmedHit, Dead, Health, Hit},
     content::{
@@ -19,6 +19,7 @@ use crate::{
         DiscoveredLocations, Experience, ExperienceNotice, ExperienceReward, ExperienceUpdates,
         LastDiscovery,
     },
+    food::Meal,
     guard::{self, GuardPost, OutpostSecurity},
     interaction::{
         ActiveChest, ActiveRack, CorpseLoot, InteractionSystems, LootTarget, Nearby, Target,
@@ -51,7 +52,7 @@ use std::{
 };
 
 // Four magic bytes followed by the little-endian save schema version.
-const HEADER: &[u8; 6] = b"PLUT\x1a\x00";
+const HEADER: &[u8; 6] = b"PLUT\x1b\x00";
 pub(crate) const SAVE_FORMAT_VERSION: u16 = u16::from_le_bytes([HEADER[4], HEADER[5]]);
 const MAX_SAVE_BYTES: usize = 1024 * 1024;
 
@@ -224,6 +225,7 @@ pub(crate) struct Snapshot {
     world: SavedWorld,
     pub(crate) powers: KnownPowers,
     pub(crate) recipes: crate::crafting::KnownRecipes,
+    pub(crate) meal: Meal,
     pub(crate) discovered_locations: DiscoveredLocations,
     pub(crate) collected_pickups: BTreeSet<ContentId>,
     npcs: BTreeMap<NpcId, SavedNpc>,
@@ -372,6 +374,7 @@ impl Snapshot {
                 .is_none_or(|day| day <= self.world.day)
             && self.inventory.valid_stacks()
             && self.progression.is_valid()
+            && self.meal.is_valid()
             && self.experience.player.is_valid(self.progression.level())
             && self
                 .experience
@@ -1054,7 +1057,7 @@ pub(crate) fn save_at_bed(
             &Player,
             &crate::player::PlayerName,
             Option<&BackgroundId>,
-            &mut Health,
+            DerivedPools,
             &AttributeRanks,
             &CharacterProgress,
             &Experience,
@@ -1063,6 +1066,7 @@ pub(crate) fn save_at_bed(
             &Equipment,
             &KnownPowers,
             &crate::crafting::KnownRecipes,
+            &mut Meal,
             &DiscoveredLocations,
             &mut LastDiscovery,
         ),
@@ -1112,7 +1116,7 @@ pub(crate) fn save_at_bed(
         player,
         name,
         background,
-        mut player_health,
+        player_pools,
         ranks,
         progress,
         experience,
@@ -1121,6 +1125,7 @@ pub(crate) fn save_at_bed(
         equipment,
         known_powers,
         known_recipes,
+        player_meal,
         discovered_locations,
         mut last_discovery,
     )) = player.single_mut()
@@ -1147,6 +1152,8 @@ pub(crate) fn save_at_bed(
         dungeons: BTreeMap::from([(OLD_RELAY, *dungeon)]),
         powers: known_powers.clone(),
         recipes: known_recipes.clone(),
+        // Bed checkpoints describe the morning after sleep.
+        meal: Meal::default(),
         discovered_locations: discovered_locations.clone(),
         pickups: pickups
             .iter()
@@ -1181,7 +1188,7 @@ pub(crate) fn save_at_bed(
                 next_clock,
                 due,
                 &mut renewals,
-                &mut player_health,
+                (player_pools, ranks, player_meal),
                 &mut last_discovery,
                 &mut merchants,
                 &mut commands,
@@ -1343,7 +1350,7 @@ fn commit_sleep_effects(
     next: RespawnClock,
     due: Vec<Area>,
     renewals: &mut MessageWriter<RenewArea>,
-    health: &mut Health,
+    (mut pools, ranks, mut meal): (DerivedPoolsItem, &AttributeRanks, Mut<Meal>),
     last_discovery: &mut LastDiscovery,
     merchants: &mut Query<&mut Merchant>,
     commands: &mut Commands,
@@ -1356,7 +1363,10 @@ fn commit_sleep_effects(
     for mut merchant in merchants {
         merchant.restock_if_due(clock.day);
     }
-    health.restore();
+    if meal.set_if_neq(Meal::default()) {
+        pools.apply(&ranks.effects());
+    }
+    pools.health.restore();
     last_discovery.0 = None;
     for (corpse, loot) in corpses {
         commands
@@ -1370,7 +1380,13 @@ fn sleep_without_saving(
     mut requests: MessageReader<SleepWithoutSaving>,
     beds: Query<(), With<Bed>>,
     mut player: Query<
-        (&Player, &mut Health, &mut LastDiscovery),
+        (
+            &Player,
+            DerivedPools,
+            &AttributeRanks,
+            &mut Meal,
+            &mut LastDiscovery,
+        ),
         (Without<Dead>, Without<Nemi>, Without<EncounterId>),
     >,
     mut clock: ResMut<RespawnClock>,
@@ -1383,7 +1399,7 @@ fn sleep_without_saving(
     let Some(_request) = requests.read().find(|request| beds.contains(request.0)) else {
         return;
     };
-    let Ok((player, mut health, mut last_discovery)) = player.single_mut() else {
+    let Ok((player, pools, ranks, meal, mut last_discovery)) = player.single_mut() else {
         return;
     };
     if player.area != Area::Surface {
@@ -1395,7 +1411,7 @@ fn sleep_without_saving(
         next,
         due,
         &mut renewals,
-        &mut health,
+        (pools, ranks, meal),
         &mut last_discovery,
         &mut merchants,
         &mut commands,
@@ -2215,6 +2231,7 @@ mod tests {
             "inventory",
             "equipment",
             "progression",
+            "meal",
             "experience",
             "scrip",
             "chests",
@@ -3156,6 +3173,248 @@ mod tests {
     }
 
     #[test]
+    fn a_meal_benefits_both_pools_survives_loading_and_ends_on_sleep() {
+        use crate::{combat::Uumma, headless::playing_game};
+
+        let dir = TestDirectory::new();
+        let mut app = playing_game();
+        let soup = ItemKind::parse("worm_shroom_soup").expect("shipped soup item");
+        let world = app.world_mut();
+        world.insert_resource(SaveSlot::open(Some(dir.0.clone())));
+        world.actor_data_mut::<crate::player::PlayerName>().0 = "Meal Test".into();
+        world.set_player_data(
+            AttributeRanks::default()
+                .with_rank(AttributeId::Vitality, 17)
+                .with_rank(AttributeId::Focus, 15),
+        );
+        assert!(world.actor_data_mut::<Inventory>().add(soup, 2));
+        assert!(
+            world
+                .actor_data_mut::<Inventory>()
+                .add(ItemKind::Mycelium, 2)
+        );
+        let bed = world
+            .query_filtered::<Entity, With<Bed>>()
+            .single(world)
+            .expect("outpost bed");
+        world.write_message(SaveAtBed(bed));
+        app.update();
+
+        let world = app.world_mut();
+        let base = world.actor_data::<AttributeRanks>().effects();
+        let health = base.health / 2.0;
+        let uumma = base.uumma / 2.0;
+        world.actor_data_mut::<Health>().set_current(health);
+        world.actor_data_mut::<Uumma>().set_current(uumma);
+        world.resource_mut::<Time<Virtual>>().pause();
+        eat_from_inventory(&mut app, soup);
+        let world = app.world_mut();
+        assert_eq!(world.actor_data::<Health>().current(), health);
+        assert_eq!(world.actor_data::<Uumma>().current(), uumma);
+        assert_eq!(world.actor_data::<Inventory>().count(soup), 1);
+        assert_food_pools(world, soup);
+        world.resource_mut::<Time<Virtual>>().unpause();
+
+        let meal = *world.actor_data::<Meal>();
+        let day = world.resource::<RespawnClock>().day();
+        let file = save_midday_meal_fixture(world, &dir);
+        load_meal_fixture(&mut app, &dir, &file);
+        assert_eq!(*app.world().actor_data::<Meal>(), meal);
+        assert_eq!(app.world().resource::<RespawnClock>().day(), day);
+        assert_food_pools(app.world(), soup);
+        assert_refuses_food(&mut app, ItemKind::Mycelium, 2);
+        assert_eq!(*app.world().actor_data::<Meal>(), meal);
+        assert_food_pools(app.world(), soup);
+
+        sleep_via_menu(&mut app, "Sleep");
+        assert_eq!(app.world().resource::<RespawnClock>().day(), day + 1);
+        assert_eq!(*app.world().actor_data::<Meal>(), Meal::default());
+        assert_eq!(app.world().actor_data::<Health>().maximum(), base.health);
+        assert_eq!(
+            app.world().actor_data::<Uumma>().rate(),
+            base.uumma_per_second
+        );
+        assert_eq!(
+            app.world()
+                .resource::<RunSave>()
+                .checkpoint()
+                .expect("midday checkpoint")
+                .meal,
+            meal
+        );
+
+        eat_from_inventory(&mut app, ItemKind::Mycelium);
+        assert_eq!(
+            app.world()
+                .actor_data::<Inventory>()
+                .count(ItemKind::Mycelium),
+            1
+        );
+        assert_food_pools(app.world(), ItemKind::Mycelium);
+        assert_refuses_food(&mut app, soup, 1);
+        assert_food_pools(app.world(), ItemKind::Mycelium);
+
+        sleep_via_menu(&mut app, "Sleep and Save");
+        assert_eq!(app.world().resource::<RespawnClock>().day(), day + 2);
+        assert_eq!(*app.world().actor_data::<Meal>(), Meal::default());
+        assert_eq!(
+            app.world().actor_data::<Uumma>().rate(),
+            base.uumma_per_second
+        );
+        let path = app
+            .world()
+            .resource::<SaveSlot>()
+            .active
+            .as_ref()
+            .expect("morning checkpoint");
+        let morning = read_save(path).expect("read morning checkpoint");
+        assert_eq!(morning.meal, Meal::default());
+        assert_eq!(morning.inventory.count(ItemKind::Mycelium), 1);
+    }
+
+    fn eat_from_inventory(app: &mut App, item: ItemKind) {
+        use crate::ui::{
+            inventory_ui::{InventoryAction, InventoryRow},
+            menu_ui::MenuTab,
+        };
+
+        app.world_mut()
+            .resource_mut::<PlayerMenu>()
+            .show(MenuTab::Inventory);
+        app.update();
+        let world = app.world_mut();
+        let mut actions = world.query::<(Entity, &InventoryAction)>();
+        let row = actions
+            .iter(world)
+            .find(|(_, action)| **action == InventoryAction::Select(InventoryRow::Stack(item)))
+            .expect("food row")
+            .0;
+        let eat = actions
+            .iter(world)
+            .find(|(_, action)| **action == InventoryAction::Eat)
+            .expect("Eat button")
+            .0;
+        click(world, row);
+        app.update();
+        let world = app.world_mut();
+        assert_ne!(
+            world.get::<Node>(eat).expect("Eat button layout").display,
+            Display::None
+        );
+        click(world, eat);
+        app.update();
+    }
+
+    fn click(world: &mut World, entity: Entity) {
+        // Pointer events bubble up the UI hierarchy and stop at a Window.
+        let window = world.spawn(Window::default()).id();
+        let camera = world.spawn_empty().id();
+        world.trigger(crate::interaction::pointer_click(entity, window, camera));
+        world.flush();
+        world.despawn(window);
+        world.despawn(camera);
+    }
+
+    fn assert_food_pools(world: &World, item: ItemKind) {
+        use crate::{
+            combat::{HealthRecovery, Uumma},
+            food::PoolBonus,
+        };
+
+        let effects = test_items()[item].food_effects().expect("food has effects");
+        let base = world.actor_data::<AttributeRanks>().effects();
+        let maximum = match effects.health {
+            Some(PoolBonus::Fortify(points)) => base.health + f64::from(points),
+            None if item == ItemKind::Mycelium => base.health,
+            _ => panic!("the soup must fortify health"),
+        };
+        let Some(PoolBonus::Quicken(rate)) = effects.uumma else {
+            panic!("soup and mycelium must quicken Uumma recovery");
+        };
+        assert_eq!(world.actor_data::<Meal>().effects(), effects);
+        assert_eq!(world.actor_data::<Health>().maximum(), maximum);
+        assert_eq!(
+            world.actor_data::<HealthRecovery>().rate(),
+            base.health_per_second
+        );
+        assert_eq!(
+            world.actor_data::<Uumma>().tuning(),
+            (base.uumma, base.uumma_per_second + rate)
+        );
+    }
+
+    fn assert_refuses_food(app: &mut App, item: ItemKind, quantity: u32) {
+        eat_from_inventory(app, item);
+        assert_eq!(
+            app.world().resource::<InventoryNotice>().0,
+            "You've already eaten today."
+        );
+        assert_eq!(app.world().actor_data::<Inventory>().count(item), quantity);
+    }
+
+    fn save_midday_meal_fixture(world: &World, dir: &TestDirectory) -> PathBuf {
+        // The only in-game save sleeps first. Use its world snapshot with the
+        // live meal and bag to test a checkpoint taken before the next sleep.
+        let mut snapshot = world
+            .resource::<RunSave>()
+            .checkpoint()
+            .expect("bed checkpoint")
+            .clone();
+        snapshot.meal = *world.actor_data::<Meal>();
+        snapshot.inventory = world.actor_data::<Inventory>().clone();
+        let file = dir.0.join("midday.save");
+        write_save(&file, &snapshot).expect("write midday checkpoint");
+        file
+    }
+
+    fn load_meal_fixture(app: &mut App, dir: &TestDirectory, path: &Path) {
+        let mut slot = SaveSlot::open(Some(dir.0.clone()));
+        let index = slot
+            .entries
+            .iter()
+            .position(|entry| entry.path == path)
+            .expect("midday entry");
+        let world = app.world_mut();
+        assert!(slot.load_into(
+            index,
+            &mut world.resource_mut::<RunSave>(),
+            test_items(),
+            crate::content::test_placements(),
+            crate::content::test_powers(),
+            crate::content::test_recipes(),
+        ));
+        world.insert_resource(slot);
+        world
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Loading);
+        crate::headless::step_until(app, 20_000, |world| {
+            *world.resource::<State<GameState>>().get() == GameState::Playing
+        });
+    }
+
+    fn sleep_via_menu(app: &mut App, label: &str) {
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::SleepMenu);
+        app.update();
+        let world = app.world_mut();
+        let button = world
+            .query::<(&Text, &ChildOf)>()
+            .iter(world)
+            .find_map(|(text, child)| (text.0 == label).then_some(child.parent()))
+            .expect("sleep option");
+        click(world, button);
+        app.update();
+        assert_eq!(
+            *app.world().resource::<State<GameState>>().get(),
+            GameState::Sleeping
+        );
+        crate::headless::step_until(app, 300, |world| {
+            *world.resource::<State<GameState>>().get() == GameState::Playing
+        });
+    }
+
+    #[test]
     fn loading_rejects_unknown_recipes_without_replacing_checkpoint() {
         let dir = TestDirectory::new();
         let (mut world, bed, _, _) = bed_world(dir.path());
@@ -3310,7 +3569,7 @@ mod tests {
         let saved = read_save(&dir.path()).expect("read the saved progression");
         let restored = world.spawn((
             Player::default(),
-            saved.progression.player_components(),
+            saved.progression.player_components(saved.meal),
             saved.player_experience(),
         ));
         assert_eq!(restored.get::<AttributeRanks>(), Some(&ranks));

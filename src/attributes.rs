@@ -3,6 +3,7 @@ use crate::{
     GameState,
     combat::{CombatSystems, Dead, Defense, Health, HealthRecovery, Uumma},
     experience::{Experience, ExperienceUpdates},
+    food::Meal,
     inventory::HECTOGRAMS_PER_KILOGRAM,
     player::{CharacterProgress, Player, Stamina},
     ui::{
@@ -11,7 +12,7 @@ use crate::{
     },
 };
 use az::CheckedAs;
-use bevy::prelude::*;
+use bevy::{ecs::query::QueryData, prelude::*};
 use strum::VariantArray;
 
 #[cfg(test)]
@@ -105,19 +106,15 @@ impl AttributeRanks {
         self
     }
 
-    /// The player's Focus-derived pool and strength. NPC bundles use
-    /// [`AttributeRanks::actor_components`], which stays shared; NPCs do not
-    /// gain Uumma in this pass.
-    pub(crate) fn focus_components(&self) -> (Uumma, PowerStrengthMultiplier) {
-        let effects = self.effects();
-        (
-            Uumma::new(effects.uumma, effects.uumma_per_second),
-            effects.power,
-        )
-    }
-
     pub(crate) fn actor_components(self) -> impl Bundle {
         let effects = self.effects();
+        self.actor_components_with_effects(&effects)
+    }
+
+    pub(crate) fn actor_components_with_effects(
+        self,
+        effects: &AttributeEffects,
+    ) -> impl Bundle + use<> {
         (
             self,
             Health::new(effects.health),
@@ -400,6 +397,25 @@ impl From<&AttributeRanks> for AttributeEffects {
 }
 
 impl AttributeEffects {
+    pub(crate) fn with_meal(mut self, meal: Meal) -> Self {
+        let effects = meal.effects();
+        if let Some(bonus) = effects.health {
+            bonus.apply(&mut self.health, &mut self.health_per_second);
+        }
+        if let Some(bonus) = effects.stamina {
+            bonus.apply(&mut self.stamina, &mut self.stamina_per_second);
+        }
+        if let Some(bonus) = effects.uumma {
+            bonus.apply(&mut self.uumma, &mut self.uumma_per_second);
+        }
+        self
+    }
+
+    /// NPCs use the shared actor components without the player's Focus pool.
+    pub(crate) fn focus_components(&self) -> (Uumma, PowerStrengthMultiplier) {
+        (Uumma::new(self.uumma, self.uumma_per_second), self.power)
+    }
+
     pub(crate) fn melee_multiplier(&self) -> MeleeDamageMultiplier {
         self.melee
     }
@@ -494,13 +510,42 @@ fn apply_spends(
     }
 }
 
+#[derive(QueryData)]
+#[query_data(mutable)]
+pub(crate) struct DerivedPools {
+    pub(crate) health: &'static mut Health,
+    recovery: &'static mut HealthRecovery,
+    stamina: &'static mut Stamina,
+    uumma: Option<&'static mut Uumma>,
+}
+
+impl DerivedPoolsItem<'_, '_> {
+    pub(crate) fn apply(&mut self, effects: &AttributeEffects) {
+        if self.health.maximum() != effects.health {
+            self.health.set_maximum(effects.health);
+        }
+        if self.recovery.rate() != effects.health_per_second {
+            self.recovery.set_rate(effects.health_per_second);
+        }
+        if self.stamina.tuning() != (effects.stamina, effects.stamina_per_second) {
+            self.stamina
+                .set_tuning(effects.stamina, effects.stamina_per_second);
+        }
+        if let Some(pool) = &mut self.uumma
+            && pool.tuning() != (effects.uumma, effects.uumma_per_second)
+        {
+            pool.set_maximum(effects.uumma);
+            pool.set_rate(effects.uumma_per_second);
+        }
+    }
+}
+
 fn sync_capabilities(
     mut actors: Query<
         (
             &AttributeRanks,
-            &mut Health,
-            &mut HealthRecovery,
-            &mut Stamina,
+            Option<&Meal>,
+            DerivedPools,
             &mut MovementCosts,
             &mut CarryLimits,
             &mut MeleeDamageMultiplier,
@@ -508,14 +553,13 @@ fn sync_capabilities(
             &mut BlockCostMultiplier,
             &mut PriceMultiplier,
         ),
-        Changed<AttributeRanks>,
+        Or<(Changed<AttributeRanks>, Changed<Meal>)>,
     >,
 ) {
     for (
         ranks,
-        mut health,
-        mut recovery,
-        mut stamina,
+        meal,
+        mut pools,
         mut costs,
         mut carry,
         mut melee,
@@ -524,16 +568,8 @@ fn sync_capabilities(
         mut price,
     ) in &mut actors
     {
-        let effect = ranks.effects();
-        if health.maximum() != effect.health {
-            health.set_maximum(effect.health);
-        }
-        if recovery.rate() != effect.health_per_second {
-            recovery.set_rate(effect.health_per_second);
-        }
-        if stamina.tuning() != (effect.stamina, effect.stamina_per_second) {
-            stamina.set_tuning(effect.stamina, effect.stamina_per_second);
-        }
+        let effect = ranks.effects().with_meal(meal.copied().unwrap_or_default());
+        pools.apply(&effect);
         costs.set_if_neq(effect.costs);
         carry.set_if_neq(effect.carry);
         melee.set_if_neq(effect.melee);
@@ -543,22 +579,16 @@ fn sync_capabilities(
     }
 }
 
-/// Synchronize the player-only Focus capabilities. NPCs never carry the
-/// pool or the strength multiplier, so they keep using `sync_capabilities`
-/// alone.
 fn sync_focus(
     mut players: Query<
-        (&AttributeRanks, &mut Uumma, &mut PowerStrengthMultiplier),
+        (&AttributeRanks, &mut PowerStrengthMultiplier),
         (With<Player>, Changed<AttributeRanks>),
     >,
 ) {
-    for (ranks, mut pool, mut power) in &mut players {
-        let effects = ranks.effects();
-        if pool.tuning() != (effects.uumma, effects.uumma_per_second) {
-            pool.set_maximum(effects.uumma);
-            pool.set_rate(effects.uumma_per_second);
-        }
-        power.set_if_neq(effects.power);
+    for (ranks, mut power) in &mut players {
+        power.set_if_neq(PowerStrengthMultiplier::for_rank(
+            ranks.rank(AttributeId::Focus),
+        ));
     }
 }
 

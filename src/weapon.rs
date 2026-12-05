@@ -1107,7 +1107,7 @@ mod tests {
         world.spawn((
             controller,
             Transform::default(),
-            profile.player_components(),
+            profile.player_components(crate::food::Meal::default()),
         ));
         let target = world
             .spawn((

@@ -2,6 +2,7 @@ use super::{Catalog, ContentId};
 use crate::{
     attributes::MAX_RANK,
     equipment::{EquipmentSlot, Handedness, WeaponKind},
+    food::MealEffects,
     inventory::Pickup,
 };
 use bevy::prelude::*;
@@ -236,6 +237,9 @@ pub(crate) struct RangedDetails {
 #[serde(deny_unknown_fields)]
 enum ItemType {
     Material,
+    Food {
+        effects: MealEffects,
+    },
     Manual {
         power: ContentId,
     },
@@ -287,7 +291,7 @@ impl ItemDefinition {
             ItemType::Armor { worn_model, .. } | ItemType::Weapon { worn_model, .. } => {
                 Some(worn_model)
             }
-            ItemType::Material | ItemType::Manual { .. } => None,
+            ItemType::Material | ItemType::Food { .. } | ItemType::Manual { .. } => None,
         }
     }
 
@@ -301,6 +305,13 @@ impl ItemDefinition {
     pub(crate) fn taught_power(&self) -> Option<ContentId> {
         match self.kind {
             ItemType::Manual { power } => Some(power),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn food_effects(&self) -> Option<MealEffects> {
+        match self.kind {
+            ItemType::Food { effects } => Some(effects),
             _ => None,
         }
     }
@@ -330,7 +341,7 @@ impl ItemDefinition {
 
     pub(crate) fn gear(&self) -> Option<GearDefinition> {
         let (slot, defense, minimum_strength) = match self.kind {
-            ItemType::Material | ItemType::Manual { .. } => return None,
+            ItemType::Material | ItemType::Food { .. } | ItemType::Manual { .. } => return None,
             ItemType::Armor {
                 slot,
                 defense,
@@ -437,6 +448,13 @@ impl ItemDefinition {
         }
         if self.id == ItemKind::BeaconCore && self.gear().is_some() {
             return Err("The beacon core is a quest item");
+        }
+        if let Some(effects) = self.food_effects()
+            && (self.id == ItemKind::BeaconCore || !effects.is_valid())
+        {
+            return Err(
+                "Food needs at least one positive, finite pool bonus and cannot be the beacon core",
+            );
         }
         if self.base_value == Some(0) {
             return Err("Tradable items must have a positive base value");

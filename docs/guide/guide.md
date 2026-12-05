@@ -97,6 +97,16 @@ Choose **Craft one** for a single batch or **Craft as many** to make all the who
 Use Menu Up / Menu Down and Enter to choose either action with the keyboard,
 or Escape to return to the world.
 
+## Food and the daily meal
+
+Select food such as worm meat, roach meat, or mycelium in Inventory and choose **Eat**.
+The item details show its effects.
+You get one meal per day,
+even if you eat a raw ingredient.
+Food can increase a pool's maximum or speed up its recovery until you sleep.
+Cooked meals give stronger bonuses,
+and worm-shroom soup benefits both health and Uumma.
+
 ## Character and experience
 
 The Character tab shows your name, profession, Vitality, Endurance, Agility, Strength,
