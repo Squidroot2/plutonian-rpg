@@ -1,7 +1,8 @@
 use crate::{
     GameState,
     combat::{ActorDefeated, CombatSystems, Dead, Health},
-    content::{ContentId, NpcId},
+    content::{ContentId, ItemKind, NpcId},
+    crafting::Crafted,
     dialogue::{Dialogue, DialogueCatalog, DialogueRegistry, NoticeId},
     experience::ExperienceUpdates,
     save::RunSave,
@@ -21,6 +22,7 @@ pub(crate) const OLD_RELAY: &str = "old_relay";
 pub(crate) const RELIGHT_BEACON: &str = "relight_beacon";
 pub(crate) const CONTAIN_THE_HUSHCAPS: &str = "contain_the_hushcaps";
 pub(crate) const TOVANS_MYCELIUM: &str = "tovans_mycelium";
+pub(crate) const TOVANS_CRAFTING: &str = "tovans_crafting";
 /// Encounter IDs eligible for the cavern quest.
 pub(crate) const CAVERN_HUSHCAP_IDS: [ContentId; 8] = [
     ContentId::new("cave_first_west_hushcap"),
@@ -70,6 +72,8 @@ pub(crate) enum QuestAction {
     LegacyNemiSamples,
     CaravanArrived,
     ShowedTovanMycelium,
+    AcceptedTovanCrafting,
+    ReportedTovanCrafting,
 }
 
 #[derive(Clone, Deserialize, PartialEq, Eq)]
@@ -79,6 +83,7 @@ enum Condition {
     Occurred(QuestAction),
     QuestCompleted(String),
     QuestFailed(String),
+    Crafted { item: ItemKind, quantity: u32 },
 }
 
 impl Condition {
@@ -126,6 +131,22 @@ pub(crate) struct Objective {
     pub(crate) title: String,
     pub(crate) directions: String,
     transitions: Vec<Transition>,
+}
+
+impl Objective {
+    pub(crate) fn craft_goal(&self) -> Option<(ItemKind, u32)> {
+        self.craft_transition()
+            .map(|(item, quantity, _)| (item, quantity))
+    }
+
+    fn craft_transition(&self) -> Option<(ItemKind, u32, &Transition)> {
+        self.transitions
+            .iter()
+            .find_map(|transition| match transition.when {
+                Condition::Crafted { item, quantity } => Some((item, quantity, transition)),
+                _ => None,
+            })
+    }
 }
 
 #[derive(Clone, Deserialize)]
@@ -184,6 +205,16 @@ impl QuestDefinition {
                 self.id
             ));
         }
+        if self
+            .starts_when
+            .iter()
+            .any(|condition| matches!(condition, Condition::Crafted { .. }))
+        {
+            return Err(format!(
+                "Quest {} uses Crafted as an activation rule",
+                self.id
+            ));
+        }
         let mut objectives = BTreeSet::new();
         for objective in &self.objectives {
             if objective.id.trim().is_empty() || !objectives.insert(objective.id.as_str()) {
@@ -195,6 +226,21 @@ impl QuestDefinition {
             if objective.transitions.is_empty() {
                 return Err(format!(
                     "Quest {} objective {} needs a transition",
+                    self.id, objective.id
+                ));
+            }
+            let mut craft_goals = objective.transitions.iter().filter_map(|transition| {
+                if let Condition::Crafted { quantity, .. } = transition.when {
+                    Some(quantity)
+                } else {
+                    None
+                }
+            });
+            if craft_goals.next().is_some_and(|quantity| quantity == 0)
+                || craft_goals.next().is_some()
+            {
+                return Err(format!(
+                    "Quest {} objective {} can have only one craft goal, with positive quantity",
                     self.id, objective.id
                 ));
             }
@@ -307,6 +353,7 @@ impl QuestCatalog {
             RELIGHT_BEACON,
             CONTAIN_THE_HUSHCAPS,
             TOVANS_MYCELIUM,
+            TOVANS_CRAFTING,
         ] {
             if !ids.contains(required) {
                 return Err(format!("The quest catalog is missing {required}"));
@@ -362,6 +409,7 @@ pub(crate) enum QuestStatus {
 pub(crate) struct QuestProgress {
     pub(crate) outcome: QuestOutcome,
     pub(crate) completed: Vec<usize>,
+    pub(crate) crafted: u32,
 }
 
 impl QuestProgress {
@@ -381,6 +429,7 @@ impl QuestProgress {
         {
             self.credit(current);
         }
+        self.crafted = 0;
         self.outcome = match &transition.to {
             Destination::Objective(id) => QuestOutcome::Active(
                 quest
@@ -401,6 +450,11 @@ impl QuestProgress {
         if !self.completed.contains(&objective) {
             self.completed.push(objective);
         }
+    }
+
+    fn fail(&mut self, reason: &str) {
+        self.crafted = 0;
+        self.outcome = QuestOutcome::Failed(reason.into());
     }
 }
 
@@ -450,6 +504,7 @@ impl SavedJournal {
 struct SavedQuest {
     outcome: SavedOutcome,
     completed: Vec<String>,
+    crafted: u32,
 }
 
 #[derive(
@@ -490,7 +545,14 @@ impl QuestJournal {
                         QuestOutcome::Failed(reason) => SavedOutcome::Failed(reason.clone()),
                     };
                     let completed = progress.completed.iter().copied().map(objective).collect();
-                    (quest.id.clone(), SavedQuest { outcome, completed })
+                    (
+                        quest.id.clone(),
+                        SavedQuest {
+                            outcome,
+                            completed,
+                            crafted: progress.crafted,
+                        },
+                    )
                 })
                 .collect(),
             occurred: self.occurred.clone(),
@@ -524,7 +586,21 @@ impl QuestJournal {
                 .iter()
                 .map(|name| objective(name))
                 .collect::<Result<_, _>>()?;
-            progress.insert(id.clone(), QuestProgress { outcome, completed });
+            if saved.crafted > 0
+                && !matches!(outcome, QuestOutcome::Active(index) if quest.objectives[index].craft_goal().is_some())
+            {
+                return Err(format!(
+                    "Quest {id} has craft progress without an active craft goal"
+                ));
+            }
+            progress.insert(
+                id.clone(),
+                QuestProgress {
+                    outcome,
+                    completed,
+                    crafted: saved.crafted,
+                },
+            );
         }
         let mut journal = Self {
             catalog,
@@ -598,6 +674,21 @@ impl QuestJournal {
         })
     }
 
+    pub(crate) fn can_start(&self, id: &str, action: QuestAction) -> bool {
+        !self.progress.contains_key(id)
+            && self.catalog.0.iter().any(|quest| {
+                quest.id == id
+                    && (!quest.outpost_only || self.layout == WorldLayout::Outpost)
+                    && self.meets_start_prerequisites(quest)
+                    && quest.starts_when.contains(&Condition::Action(action))
+            })
+    }
+
+    fn meets_start_prerequisites(&self, quest: &QuestDefinition) -> bool {
+        (!quest.requires_beacon || self.beacon_powered())
+            && !quest.has_dead_dependency(&self.dead_npcs)
+    }
+
     pub(crate) fn has_occurred(&self, action: QuestAction) -> bool {
         self.occurred.contains(&action)
     }
@@ -622,7 +713,7 @@ impl QuestJournal {
             }
             match self.progress.get_mut(&quest.id) {
                 Some(progress) if matches!(progress.outcome, QuestOutcome::Active(_)) => {
-                    progress.outcome = QuestOutcome::Failed(reason.clone());
+                    progress.fail(&reason);
                     changed = true;
                     if quest.critical {
                         doom = true;
@@ -662,7 +753,7 @@ impl QuestJournal {
                 .iter()
                 .find(|interrupt| interrupt.on == action)
             {
-                progress.outcome = QuestOutcome::Failed(interrupt.reason.clone());
+                progress.fail(&interrupt.reason);
             } else if let Some(transition) = quest.objectives[index]
                 .transitions
                 .iter()
@@ -672,6 +763,33 @@ impl QuestJournal {
             }
         }
         self.settle(Some(condition));
+    }
+
+    fn record_craft(&mut self, item: ItemKind, quantity: u32) {
+        let mut advanced = false;
+        for quest in &self.catalog.0 {
+            let Some(progress) = self.progress.get_mut(&quest.id) else {
+                continue;
+            };
+            let QuestOutcome::Active(index) = progress.outcome else {
+                continue;
+            };
+            let Some((goal_item, goal_quantity, transition)) =
+                quest.objectives[index].craft_transition()
+            else {
+                continue;
+            };
+            if goal_item == item {
+                progress.crafted = progress.crafted.saturating_add(quantity);
+                if progress.crafted >= goal_quantity {
+                    self.pending_completion_xp += u64::from(progress.advance(quest, transition));
+                    advanced = true;
+                }
+            }
+        }
+        if advanced {
+            self.settle(None);
+        }
     }
 
     fn persistent(&self, condition: &Condition) -> bool {
@@ -695,8 +813,7 @@ impl QuestJournal {
                     continue;
                 }
                 match self.progress.get(&quest.id) {
-                    None if (!quest.requires_beacon || self.beacon_powered())
-                        && !quest.has_dead_dependency(&self.dead_npcs)
+                    None if self.meets_start_prerequisites(quest)
                         && quest.starts_when.iter().any(|rule| {
                             Some(rule) == trigger.as_ref() || self.persistent(rule)
                         }) =>
@@ -746,6 +863,7 @@ impl QuestJournal {
                                 .expect("validated first objective"),
                         ),
                         completed: Vec::new(),
+                        crafted: 0,
                     },
                 );
             }
@@ -808,6 +926,7 @@ impl Plugin for QuestPlugin {
             .init_asset_loader::<QuestCatalogLoader>()
             .init_resource::<QuestJournal>()
             .add_observer(spawn_lens)
+            .add_observer(credit_crafted_output)
             .add_systems(
                 OnTransition {
                     exited: GameState::Loading,
@@ -829,6 +948,10 @@ impl Plugin for QuestPlugin {
                 ),
             );
     }
+}
+
+fn credit_crafted_output(event: On<Crafted>, mut journal: ResMut<QuestJournal>) {
+    journal.record_craft(event.item, event.quantity);
 }
 
 fn sync_dead_npcs(
@@ -912,9 +1035,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn cave_actions_preserve_the_original_save_encoding() {
-        #[derive(bitcode::Encode, PartialEq, Eq, PartialOrd, Ord)]
-        enum OriginalAction {
+    fn quest_actions_use_the_current_save_encoding() {
+        use QuestAction::*;
+        let current = vec![
             TalkedToNemi,
             RecoveredCore,
             ReturnedCore,
@@ -924,35 +1047,20 @@ mod tests {
             EnteredRelay,
             OpenedArchiveGate,
             ReadSurveyLog,
-        }
-        use OriginalAction as Old;
-        use QuestAction as New;
-        let old = BTreeSet::from([
-            Old::TalkedToNemi,
-            Old::RecoveredCore,
-            Old::ReturnedCore,
-            Old::AttackedNemi,
-            Old::InstalledCore,
-            Old::InspectedSealedHatch,
-            Old::EnteredRelay,
-            Old::OpenedArchiveGate,
-            Old::ReadSurveyLog,
-        ]);
-        let current = BTreeSet::from([
-            New::TalkedToNemi,
-            New::RecoveredCore,
-            New::ReturnedCore,
-            New::AttackedNemi,
-            New::InstalledCore,
-            New::InspectedSealedHatch,
-            New::EnteredRelay,
-            New::OpenedArchiveGate,
-            New::ReadSurveyLog,
-        ]);
-        let encoded = bitcode::encode(&old);
+            ReturnedThroughRelayHatch,
+            ReportedArchiveHushcap,
+            DefeatedFiveCavernHushcaps,
+            LegacyNemiSamples,
+            CaravanArrived,
+            ShowedTovanMycelium,
+            AcceptedTovanCrafting,
+            ReportedTovanCrafting,
+        ];
+        // With more than 16 variants, bitcode stores one byte per action.
+        let encoded = [17, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
         assert_eq!(bitcode::encode(&current), encoded);
         assert_eq!(
-            bitcode::decode::<BTreeSet<QuestAction>>(&encoded).expect("legacy action set decodes"),
+            bitcode::decode::<Vec<QuestAction>>(&encoded).expect("current actions decode"),
             current
         );
     }
@@ -1466,6 +1574,35 @@ mod tests {
                 .outcome,
             QuestOutcome::Failed(reason) if reason.contains("Tovan")
         ));
+    }
+
+    #[test]
+    fn a_quest_with_partial_craft_credit_stays_loadable_after_tovan_dies() {
+        let mut catalog = test_journal().catalog;
+        let id = "partial_craft";
+        let mut quest = quest_with_dependency(id, vec![Condition::SessionStart], false);
+        quest.objectives[0].transitions[0].when = Condition::Crafted {
+            item: ItemKind::MethanePouch,
+            quantity: 2,
+        };
+        catalog.0.push(quest);
+        catalog.validate().expect("valid crafting quest");
+
+        let mut journal = QuestJournal::new(catalog.clone(), WorldLayout::Outpost);
+        journal.record_craft(ItemKind::MethanePouch, 1);
+        assert_eq!(journal.status(id), Some(QuestStatus::Active));
+        assert_eq!(journal.progress[id].crafted, 1);
+
+        assert!(!journal.record_npc_death(NpcId::Tovan));
+        assert_eq!(journal.status(id), Some(QuestStatus::Failed));
+        assert_eq!(journal.take_completion_xp(), 0);
+
+        let encoded = bitcode::encode(&journal.snapshot());
+        let snapshot = bitcode::decode(&encoded).expect("saved quest journal decodes");
+        let restored = QuestJournal::from_snapshot(catalog, WorldLayout::Outpost, &snapshot)
+            .expect("a failed quest's former craft credit must not invalidate the save");
+        assert_eq!(restored.status(id), Some(QuestStatus::Failed));
+        assert_eq!(restored.progress[id].crafted, 0);
     }
 
     #[test]

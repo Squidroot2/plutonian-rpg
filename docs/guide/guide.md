@@ -88,6 +88,11 @@ Stock and purse refresh together after six days of sleep at the tent bed.
 
 ## Crafting and cooking
 
+After Tovan opens his shop, ask him to teach you to make methane pouches.
+Accepting **Learn to Craft** teaches you the recipe so it appears at crafting stations.
+Only pouches you craft count toward the journal objective.
+Report back to Tovan for quest XP once you've made enough.
+
 The starting tent and Tovan's workshop each have a crafting station and a cooking pot.
 Press E near the crafting station to make items such as methane pouches,
 or near the cooking pot to make food.

@@ -455,6 +455,10 @@ fn install_core(quest: &mut QuestJournal, inventory: &mut Inventory) -> NoticeId
 mod tests {
     use super::*;
     use crate::{
+        combat::{ActorDefeated, ConfirmedHit},
+        content::{NpcId, Recipe, test_recipes},
+        crafting::{CraftAmount, CraftRequest, CraftingPlugin, KnownRecipes, METHANE_POUCH_RECIPE},
+        experience::{Experience, ExperiencePlugin},
         nemi::{
             self,
             dialogue::{
@@ -462,8 +466,15 @@ mod tests {
                 RETURN_BEACON_CORE, register_topics,
             },
         },
-        quest::LAST_LIGHT,
+        player::CharacterProgress,
+        quest::{
+            LAST_LIGHT, MYCELIUM_GOAL, QuestDefinition, QuestPlugin, QuestProgress, QuestStatus,
+            TOVANS_CRAFTING, TOVANS_MYCELIUM, restore_test_journal, test_relay_journal,
+        },
+        save::RespawnClock,
         storage::{ChestStorage, StoragePlugin},
+        test_app::finish_app,
+        trading::{BuyFromMerchant, Scrip, TradingPlugin, item_prices},
         ui::storage_ui::{StorageAction, StorageSide, StorageUiPlugin, TransferAmount},
     };
     use bevy::{
@@ -562,6 +573,12 @@ mod tests {
     }
 
     fn test_app() -> App {
+        let mut app = interaction_app();
+        finish_app(&mut app, 3);
+        app
+    }
+
+    fn interaction_app() -> App {
         let mut app = App::new();
         app.insert_resource(crate::content::test_items().clone());
         app.insert_resource(crate::content::test_placements().stock());
@@ -600,11 +617,6 @@ mod tests {
             .set(GameState::Playing);
         app.world_mut()
             .spawn((Player::default(), Transform::default()));
-        app.finish();
-        app.cleanup();
-        for _ in 0..3 {
-            app.update();
-        }
         app
     }
     fn press_interact(app: &mut App) {
@@ -1459,31 +1471,8 @@ mod tests {
 
     #[test]
     fn living_tovan_unlocks_trade_after_buying_five_samples() {
-        use crate::content::NpcId;
-        use crate::quest::{TOVANS_MYCELIUM, test_relay_journal};
-
         let mut app = test_app();
-        let mut journal = test_relay_journal();
-        journal.offer_cavern_report();
-        journal.record(QuestAction::ReportedArchiveHushcap);
-        journal.record(QuestAction::DefeatedFiveCavernHushcaps);
-        journal.record(QuestAction::CaravanArrived);
-        app.insert_resource(journal);
-
-        let tovan = app
-            .world_mut()
-            .spawn((
-                NpcId::Tovan,
-                Speaker::new(NpcId::Tovan.key(), Area::Surface, 1.0),
-                crate::crossing::tovan_merchant(),
-                Transform::from_xyz(0.0, 0.0, -1.0),
-            ))
-            .id();
-        assert!(
-            app.world_mut()
-                .actor_data_mut::<Inventory>()
-                .add(ItemKind::Mycelium, 5)
-        );
+        let tovan = setup_tovan_tutorial(app.world_mut());
         app.update();
 
         // Speak to Tovan -> first eligible topic is show_mycelium (Trade is locked).
@@ -1518,6 +1507,233 @@ mod tests {
         assert_eq!(
             *app.world().resource::<State<GameState>>().get(),
             GameState::Trading
+        );
+    }
+
+    fn crafting_quest_app() -> (App, Entity) {
+        let mut app = interaction_app();
+        app.insert_resource(test_recipes().clone())
+            .init_resource::<Assets<StandardMaterial>>()
+            .init_resource::<RespawnClock>()
+            .add_message::<ActorDefeated>()
+            .add_message::<ConfirmedHit>()
+            .add_plugins((QuestPlugin, ExperiencePlugin, CraftingPlugin, TradingPlugin));
+        let tovan = setup_tovan_tutorial(app.world_mut());
+        finish_app(&mut app, 3);
+        (app, tovan)
+    }
+
+    fn setup_tovan_tutorial(world: &mut World) -> Entity {
+        let mut journal = test_relay_journal();
+        journal.offer_cavern_report();
+        journal.record(QuestAction::ReportedArchiveHushcap);
+        journal.record(QuestAction::DefeatedFiveCavernHushcaps);
+        journal.record(QuestAction::CaravanArrived);
+        journal.take_completion_xp();
+        world.insert_resource(journal);
+        assert!(
+            world
+                .actor_data_mut::<Inventory>()
+                .add(ItemKind::Mycelium, MYCELIUM_GOAL)
+        );
+        world
+            .spawn((
+                NpcId::Tovan,
+                Speaker::new(NpcId::Tovan.key(), Area::Surface, 1.0),
+                crate::crossing::tovan_merchant(),
+                Transform::from_xyz(0.0, 0.0, -1.0),
+            ))
+            .id()
+    }
+
+    fn choose_topic(app: &mut App, id: &str) {
+        let revision = app.world().resource::<Dialogue>().revision();
+        app.world_mut().resource_mut::<DialogueClick>().0 =
+            Some((revision, dialogue::Choice::Topic(id.into())));
+        app.update();
+    }
+
+    fn crafting_entry(app: &App) -> (&QuestDefinition, &QuestProgress) {
+        app.world()
+            .resource::<QuestJournal>()
+            .entries()
+            .find(|(quest, _)| quest.id == TOVANS_CRAFTING)
+            .expect("accepted crafting quest")
+    }
+
+    fn leave_modal(app: &mut App) {
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        app.update();
+    }
+
+    fn buy_pouches(app: &mut App, tovan: Entity, quantity: u32) {
+        let world = app.world_mut();
+        let item = ItemKind::MethanePouch;
+        let price = item_prices(
+            world.resource::<crate::content::Items>(),
+            item,
+            *world.actor_data::<crate::attributes::PriceMultiplier>(),
+        )
+        .expect("pouches are tradable")
+        .buy;
+        world.actor_data_mut::<Scrip>().0 += price * u64::from(quantity);
+        world.trigger(BuyFromMerchant {
+            merchant: tovan,
+            item,
+            quantity,
+        });
+        assert_eq!(world.actor_data::<Inventory>().count(item), quantity);
+    }
+
+    fn use_workshop_station(app: &mut App, recipe: &Recipe, runs: u32) {
+        let world = app.world_mut();
+        let station_x = INTERACT_RANGE + 1.0;
+        world.spawn((
+            recipe.station,
+            Transform::from_xyz(station_x, INTERACT_HEIGHT, -1.0),
+        ));
+        world.actor_data_mut::<Transform>().translation.x = station_x;
+        for ingredient in &recipe.ingredients {
+            assert!(
+                world
+                    .actor_data_mut::<Inventory>()
+                    .add(ingredient.item, ingredient.quantity * runs)
+            );
+        }
+        press_interact(app);
+        assert_eq!(
+            *app.world().resource::<State<GameState>>().get(),
+            GameState::Crafting
+        );
+    }
+
+    fn craft_pouches(app: &mut App, amount: CraftAmount) {
+        app.world_mut().trigger(CraftRequest {
+            recipe: METHANE_POUCH_RECIPE,
+            amount,
+        });
+        app.world_mut().flush();
+    }
+
+    #[test]
+    fn tovan_teaches_crafting_and_rewards_crafted_pouches_once_at_turn_in() {
+        let (mut app, tovan) = crafting_quest_app();
+        press_interact(&mut app);
+        choose_topic(&mut app, "learn_crafting");
+        assert!(
+            !app.world()
+                .actor_data::<KnownRecipes>()
+                .knows(METHANE_POUCH_RECIPE)
+        );
+        assert_eq!(
+            app.world()
+                .resource::<QuestJournal>()
+                .status(TOVANS_CRAFTING),
+            None
+        );
+
+        press_key(&mut app, KeyCode::Enter); // Sell the samples.
+        press_key(&mut app, KeyCode::Enter); // Continue to topics.
+        assert!(app.world().resource::<ShopUnlocks>().tovan);
+        choose_topic(&mut app, "learn_crafting");
+        assert!(
+            app.world()
+                .actor_data::<KnownRecipes>()
+                .knows(METHANE_POUCH_RECIPE)
+        );
+        let (quest, _) = crafting_entry(&app);
+        let (item, goal) = quest.objectives[0].craft_goal().expect("craft goal");
+        assert_eq!(item, ItemKind::MethanePouch);
+        let reward = u64::from(quest.completion_xp);
+        let mut expected_xp = *app.world().actor_data::<Experience>();
+        let mut expected_progress = *app.world().actor_data::<CharacterProgress>();
+        press_key(&mut app, KeyCode::Enter);
+        choose_topic(&mut app, "report_crafting");
+        assert_eq!(crafting_entry(&app).1.status(), QuestStatus::Active);
+        choose_topic(&mut app, "trade");
+        app.update();
+        assert_eq!(app.world().resource::<ActiveMerchant>().0, Some(tovan));
+        buy_pouches(&mut app, tovan, goal);
+        let (_, progress) = crafting_entry(&app);
+        assert_eq!(progress.crafted, 0);
+        assert!(progress.completed.is_empty());
+        leave_modal(&mut app);
+
+        let recipe = test_recipes()
+            .get(METHANE_POUCH_RECIPE)
+            .expect("pouch recipe");
+        let runs = goal.div_ceil(recipe.output.quantity);
+        assert!(
+            runs > 1,
+            "the lesson should exercise a partly completed craft goal"
+        );
+        use_workshop_station(&mut app, recipe, runs);
+        craft_pouches(&mut app, CraftAmount::One);
+        assert_eq!(crafting_entry(&app).1.crafted, recipe.output.quantity);
+        let snapshot = app.world().resource::<QuestJournal>().snapshot();
+        let decoded = bitcode::decode(&bitcode::encode(&snapshot)).expect("saved quest journal");
+        app.insert_resource(restore_test_journal(&decoded));
+        assert_eq!(crafting_entry(&app).1.crafted, recipe.output.quantity);
+        craft_pouches(&mut app, CraftAmount::All);
+        assert!(!crafting_entry(&app).1.completed.is_empty());
+        assert_eq!(
+            app.world()
+                .actor_data::<Inventory>()
+                .count(ItemKind::MethanePouch),
+            goal + runs * recipe.output.quantity
+        );
+        assert!(
+            app.world()
+                .resource::<QuestJournal>()
+                .expects(QuestAction::ReportedTovanCrafting)
+        );
+        leave_modal(&mut app);
+
+        app.world_mut().actor_data_mut::<Transform>().translation.x = 0.0;
+        assert_eq!(*app.world().actor_data::<Experience>(), expected_xp);
+        assert_eq!(
+            *app.world().actor_data::<CharacterProgress>(),
+            expected_progress
+        );
+        expected_xp.gain(reward, &mut expected_progress);
+        press_interact(&mut app);
+        choose_topic(&mut app, "report_crafting");
+        assert_eq!(crafting_entry(&app).1.status(), QuestStatus::Completed);
+        assert_eq!(*app.world().actor_data::<Experience>(), expected_xp);
+        press_key(&mut app, KeyCode::Enter);
+        choose_topic(&mut app, "report_crafting");
+        assert_eq!(*app.world().actor_data::<Experience>(), expected_xp);
+        assert_eq!(
+            *app.world().actor_data::<CharacterProgress>(),
+            expected_progress
+        );
+        assert_eq!(
+            app.world()
+                .actor_data::<Inventory>()
+                .count(ItemKind::MethanePouch),
+            goal + runs * recipe.output.quantity
+        );
+    }
+
+    #[test]
+    fn killing_tovan_before_trade_unlock_never_offers_crafting() {
+        let (mut app, tovan) = crafting_quest_app();
+        press_interact(&mut app);
+        app.world_mut().entity_mut(tovan).insert(Dead);
+        app.world_mut().write_message(ActorDefeated(tovan));
+        press_key(&mut app, KeyCode::Enter);
+        assert!(!app.world().resource::<Dialogue>().is_open());
+        assert!(!app.world().resource::<ShopUnlocks>().tovan);
+        let journal = app.world().resource::<QuestJournal>();
+        assert_eq!(journal.status(TOVANS_MYCELIUM), Some(QuestStatus::Failed));
+        assert_eq!(journal.status(TOVANS_CRAFTING), None);
+        assert!(!journal.can_start(TOVANS_CRAFTING, QuestAction::AcceptedTovanCrafting));
+        assert!(
+            !app.world()
+                .actor_data::<KnownRecipes>()
+                .knows(METHANE_POUCH_RECIPE)
         );
     }
 

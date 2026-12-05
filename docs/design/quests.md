@@ -66,6 +66,7 @@ The current condition forms are:
 | `Occurred(SomeAction)` | Matches whenever that action has occurred at least once in this run, including after a later quest activation. |
 | `QuestCompleted("quest_id")` | Matches once the referenced quest is complete. |
 | `QuestFailed("quest_id")` | Matches once the referenced quest has failed. |
+| `Crafted(item: "item_id", quantity: n)` | Matches when successful crafts have produced at least `n` of the specified item while the objective is active. Valid only as an objective transition. |
 
 `Action` is an event edge; `Occurred` and quest status conditions are persistent
 state.
@@ -73,6 +74,12 @@ state.
 `src/quest.rs`.
   Gameplay code records these actions at the point where the
 corresponding interaction or event succeeds.
+
+`Crafted` counts the output of successful crafting operations, including bulk crafts.
+Items obtained through trade, pickups, or any other source do not count.
+An objective can have only one `Crafted` transition,
+and its quantity must be positive.
+Do not use `Crafted` in `starts_when`.
 
 For a transition to another objective or to completion, `credit` defaults to
 `true`: the objective being left is added to the completed-steps list.
@@ -128,9 +135,8 @@ Restoring the beacon and leaving through the Relay hatch after reading the surve
 
 ## Reward lifecycle
 
-`QuestJournal` queues the reward when an active quest transitions to
-`Complete`, whether the transition follows a fresh action or settles a
-persistent condition.
+`QuestJournal` queues the reward when an active quest transitions to `Complete`,
+whether it follows a fresh action, reaches a craft goal, or settles a persistent condition.
   Activation, individual objectives, early credit, and
 failure grant zero XP.
   A completed outcome is terminal, which prevents
@@ -154,9 +160,9 @@ IDs, empty activation/objective/transition lists, unknown objective targets,
 invalid quest references, unknown NPC dependencies, missing or zero `completion_xp`, invalid
 `credit_early` combinations, and cycles made
 of persistent transitions.
-  The shipped catalog also requires the IDs
-`last_light`, `old_relay`, `relight_beacon`, `contain_the_hushcaps`, and `tovans_mycelium`; keep these definitions unless
-the runtime's required-ID check is deliberately changed.
+The shipped catalog also requires the IDs `last_light`, `old_relay`, `relight_beacon`,
+`contain_the_hushcaps`, `tovans_mycelium`, and `tovans_crafting`.
+Keep these definitions unless the runtime's required-ID check is deliberately changed.
 
 `outpost_only: true` prevents a quest from activating or settling outside the
 Outpost layout.
@@ -166,7 +172,9 @@ game constructs a journal from the catalog and settles `SessionStart`.
   Loading
 a bed checkpoint reconstructs progress from stable quest and objective IDs.
 Snapshots store the active objective by ID, completed objective IDs, outcome,
-and occurred actions.
+occurred actions, and the number of items crafted toward the active objective.
+The count resets when the objective advances or the quest fails.
+The loader rejects a nonzero count unless the saved active objective has a craft goal.
   Renaming or removing IDs used by saved progress makes
 that checkpoint invalid; the loader rejects it and returns the player to the
 title flow rather than silently remapping progress.
@@ -197,7 +205,7 @@ opening it does not pause the world.
 
 ## Creating a quest
 
-For a quest that can use existing gameplay actions, add a definition to
+For a quest that can use existing quest conditions, add a definition to
 `data/quests/catalog.quest.ron`:
 
 1. Choose a stable, unique snake_case quest ID and stable objective IDs.
@@ -212,6 +220,7 @@ For a quest that can use existing gameplay actions, add a definition to
   Use `Action(...)` for a new event at the current
    step, `Occurred(...)` for an event that can be credited after the fact, and
    `QuestCompleted(...)` or `QuestFailed(...)` for quest dependencies.
+   Use `Crafted(item: "item_id", quantity: n)` for a counted crafting objective.
 4. Decide whether leaving an objective should credit it.
   The default is true;
    set `credit: false` when it should not be shown as completed.
@@ -224,8 +233,7 @@ For a quest that can use existing gameplay actions, add a definition to
 6. Check that every objective has transitions, every objective destination
    exists, quest references point to another catalog quest, and persistent
    transitions cannot loop.
-  Keep the three required shipped quest IDs in the
-   catalog.
+   Keep the [required shipped quest IDs](#loading-layout-and-saves) in the catalog.
 7. Run the relevant smoke scenario and inspect the Quest Log through
    activation, progression, completion/failure, and any intended early-action
    path.

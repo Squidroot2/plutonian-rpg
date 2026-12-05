@@ -147,4 +147,30 @@
         ],
         completion: "Tovan examined and bought your five Mycelium samples, and opened his workshop supplies for trade.",
     ),
+    (
+        id: "tovans_crafting",
+        title: "Learn to Craft",
+        completion_xp: 60,
+        summary: "Tovan taught you how to turn scrap, Mycelium, and methane ice into ammunition.",
+        outpost_only: true,
+        requires_beacon: true,
+        depends_on: ["tovan"],
+        starts_when: [Action(AcceptedTovanCrafting)],
+        first_objective: "craft_pouches",
+        objectives: [
+            (
+                id: "craft_pouches",
+                title: "Craft methane pouches",
+                directions: "Use the crafting station in Tovan's workshop to make methane pouches. Buy scrap and methane ice from Tovan and gather Mycelium from Hushcaps in the caverns.",
+                transitions: [(when: Crafted(item: "methane_pouch", quantity: 3), to: Objective("report_crafting"))],
+            ),
+            (
+                id: "report_crafting",
+                title: "Report back to Tovan",
+                directions: "Tell Tovan you made the pouches. They're yours to keep.",
+                transitions: [(when: Action(ReportedTovanCrafting), to: Complete)],
+            ),
+        ],
+        completion: "You made your own methane pouches and reported back to Tovan.",
+    ),
 ]

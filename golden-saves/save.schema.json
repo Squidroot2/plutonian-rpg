@@ -489,7 +489,9 @@
         "DefeatedFiveCavernHushcaps",
         "LegacyNemiSamples",
         "CaravanArrived",
-        "ShowedTovanMycelium"
+        "ShowedTovanMycelium",
+        "AcceptedTovanCrafting",
+        "ReportedTovanCrafting"
       ]
     },
     "SavedActor": {
@@ -747,6 +749,11 @@
             "type": "string"
           }
         },
+        "crafted": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
         "outcome": {
           "$ref": "#/$defs/SavedOutcome"
         }
@@ -754,7 +761,8 @@
       "additionalProperties": false,
       "required": [
         "outcome",
-        "completed"
+        "completed",
+        "crafted"
       ]
     },
     "SavedWorld": {

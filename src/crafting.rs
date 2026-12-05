@@ -17,11 +17,12 @@ use crate::{
     player::Player,
 };
 
+pub(crate) const METHANE_POUCH_RECIPE: ContentId = ContentId::new("methane_pouch");
+
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct KnownRecipes(pub(crate) BTreeSet<ContentId>);
 
 impl KnownRecipes {
-    /// Recipe teaching in gameplay is tracked by #327.
     pub(crate) fn learn(&mut self, id: ContentId) {
         self.0.insert(id);
     }
@@ -186,7 +187,7 @@ mod tests {
     #[test]
     fn only_successful_crafts_consume_and_emit() {
         let recipes = test_recipes();
-        let id = ContentId::new("methane_pouch");
+        let id = METHANE_POUCH_RECIPE;
         let recipe = recipes.get(id).expect("methane pouch recipe");
         let mut app = base_app(Duration::from_millis(20));
         app.insert_resource(recipes.clone())
@@ -289,7 +290,7 @@ mod tests {
     #[test]
     fn bulk_crafting_stops_at_the_limiting_ingredient_and_preserves_leftovers() {
         let mut recipe = test_recipes()
-            .get(ContentId::new("methane_pouch"))
+            .get(METHANE_POUCH_RECIPE)
             .expect("methane pouch recipe")
             .clone();
         recipe.ingredients[0].quantity = 2;
