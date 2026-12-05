@@ -2022,6 +2022,56 @@ mod tests {
         app
     }
 
+    /// Fixed harness step, matching the 20 ms `base_app` timestep.
+    const TEST_TICK_S: f32 = 0.02;
+
+    /// Catalog reload duration at the default Agility rank.
+    fn reload_seconds(details: crate::content::RangedDetails) -> f32 {
+        details.stats.reload_s / AttributeRanks::default().weapon_speed()
+    }
+
+    /// Advance until none of `hands` is reloading and return the elapsed seconds.
+    fn finish_reloads(app: &mut App, player: Entity, hands: &[Hand]) -> f32 {
+        let mut elapsed = 0.0;
+        let mut ticks = 0;
+        while hands.iter().any(|&hand| is_reloading(app, player, hand)) {
+            app.update();
+            elapsed += TEST_TICK_S;
+            ticks += 1;
+            assert!(ticks < 10_000, "the reload never completes");
+        }
+        elapsed
+    }
+
+    fn advance_seconds(app: &mut App, seconds: f32) {
+        let mut elapsed = 0.0;
+        while elapsed + TEST_TICK_S / 2.0 < seconds {
+            app.update();
+            elapsed += TEST_TICK_S;
+        }
+    }
+
+    fn advance_until_idle(app: &mut App, player: Entity, hand: Hand) {
+        let mut ticks = 0;
+        while phase_of(app, player, hand) != RangedPhase::Idle {
+            app.update();
+            ticks += 1;
+            assert!(ticks < 10_000, "the hand never returns to idle");
+        }
+    }
+
+    /// A reload finishes within one tick of its catalog duration on either side.
+    fn assert_finishes_on_schedule(elapsed: f32, duration: f32) {
+        assert!(
+            elapsed + TEST_TICK_S >= duration,
+            "finished early: {elapsed}s of {duration}s"
+        );
+        assert!(
+            elapsed <= duration + 2.0 * TEST_TICK_S,
+            "finished late: {elapsed}s of {duration}s"
+        );
+    }
+
     #[test]
     fn reload_press_starts_one_reload_and_consumes_one_pouch() {
         let mut app = playing_app();
@@ -2039,19 +2089,14 @@ mod tests {
             is_reloading(&app, player, Hand::Main),
             "Reload starts the empty musket's reload"
         );
+        app.update();
         assert_eq!(
             pouch_count(&app, player),
             3,
             "the pouch waits for completion"
         );
-        // 2.5 s at base Agility needs 125 ticks; the reload must not finish early.
-        for _ in 0..124 {
-            app.update();
-        }
-        assert_eq!(pouch_count(&app, player), 3);
-        for _ in 0..10 {
-            app.update();
-        }
+        let elapsed = finish_reloads(&mut app, player, &[Hand::Main]);
+        assert_finishes_on_schedule(elapsed, reload_seconds(musket_details()));
         assert_eq!(
             pouch_count(&app, player),
             2,
@@ -2074,9 +2119,7 @@ mod tests {
             app.update();
         }
         tap_reload(&mut app);
-        for _ in 0..5 {
-            app.update();
-        }
+        app.update();
         assert_eq!(phase_of(&app, player, Hand::Main), RangedPhase::Idle);
         assert!(is_loaded(&app, player, EquipmentSlot::MainHand));
         assert_eq!(pouch_count(&app, player), 3);
@@ -2094,10 +2137,8 @@ mod tests {
         assert!(is_reloading(&app, player, Hand::Main));
         assert!(is_reloading(&app, player, Hand::Off));
         assert_eq!(pouch_count(&app, player), 3);
-        // 1.5 s at base Agility needs 75 ticks per hand.
-        for _ in 0..85 {
-            app.update();
-        }
+        let elapsed = finish_reloads(&mut app, player, &[Hand::Main, Hand::Off]);
+        assert_finishes_on_schedule(elapsed, reload_seconds(pistol_details()));
         assert_eq!(pouch_count(&app, player), 1, "each hand consumes one pouch");
         assert!(is_loaded(&app, player, EquipmentSlot::MainHand));
         assert!(is_loaded(&app, player, EquipmentSlot::OffHand));
@@ -2117,9 +2158,7 @@ mod tests {
         tap_reload(&mut app);
         assert!(is_reloading(&app, player, Hand::Main));
         assert_eq!(phase_of(&app, player, Hand::Off), RangedPhase::Idle);
-        for _ in 0..85 {
-            app.update();
-        }
+        finish_reloads(&mut app, player, &[Hand::Main]);
         assert_eq!(pouch_count(&app, player), 2);
         assert!(is_loaded(&app, player, EquipmentSlot::MainHand));
         assert!(is_loaded(&app, player, EquipmentSlot::OffHand));
@@ -2154,15 +2193,15 @@ mod tests {
         for _ in 0..3 {
             app.update();
         }
+        let duration = reload_seconds(musket_details());
         tap_reload(&mut app);
-        for _ in 0..60 {
-            app.update();
-        }
+        advance_seconds(&mut app, duration / 2.0);
         tap_reload(&mut app);
-        // Completion lands near tick 125 only if the original reload kept running.
-        for _ in 0..70 {
-            app.update();
-        }
+        let remaining = finish_reloads(&mut app, player, &[Hand::Main]);
+        assert!(
+            remaining <= duration / 2.0 + 3.0 * TEST_TICK_S,
+            "a restart would run the full {duration}s again, but {remaining}s remained"
+        );
         assert!(is_loaded(&app, player, EquipmentSlot::MainHand));
         assert_eq!(pouch_count(&app, player), 2, "one pouch for the one reload");
     }
@@ -2188,15 +2227,12 @@ mod tests {
         ));
         tap_reload(&mut app);
         assert!(!is_reloading(&app, player, Hand::Main));
-        for _ in 0..30 {
-            app.update();
-        }
+        advance_until_idle(&mut app, player, Hand::Main);
         assert_eq!(
-            phase_of(&app, player, Hand::Main),
-            RangedPhase::Idle,
+            pouch_count(&app, player),
+            3,
             "recovery ends without starting the ignored reload"
         );
-        assert_eq!(pouch_count(&app, player), 3);
         tap_reload(&mut app);
         assert!(
             is_reloading(&app, player, Hand::Main),
@@ -2279,6 +2315,19 @@ mod tests {
     }
 
     #[test]
+    fn reload_press_is_refused_while_dodging() {
+        assert_reload_refused(
+            |app, player| {
+                app.world_mut()
+                    .get_mut::<Dodge>(player)
+                    .expect("player dodge")
+                    .start_for_test();
+            },
+            "an active dodge blocks manual reloads",
+        );
+    }
+
+    #[test]
     fn reload_press_is_refused_while_blocking() {
         assert_reload_refused(
             |app, player| {
@@ -2287,6 +2336,22 @@ mod tests {
                     .insert(crate::blocking::BlockStance::Blocking);
             },
             "a raised shield blocks manual reloads",
+        );
+    }
+
+    #[test]
+    fn reload_press_is_refused_while_casting() {
+        assert_reload_refused(
+            |app, player| {
+                app.world_mut()
+                    .entity_mut(player)
+                    .insert(crate::powers::CastCycle::Casting {
+                        power: crate::content::ContentId::new("crystal_bolt"),
+                        elapsed: 0.0,
+                        duration: 1.0,
+                    });
+            },
+            "a cast in progress blocks manual reloads",
         );
     }
 

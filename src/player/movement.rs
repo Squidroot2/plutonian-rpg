@@ -287,6 +287,11 @@ impl Dodge {
         self.cooldown = DODGE_COOLDOWN;
     }
 
+    #[cfg(test)]
+    pub(crate) fn start_for_test(&mut self) {
+        self.start(Vec3::Z);
+    }
+
     fn advance(&mut self, delta: f32) {
         if let Some(hop) = &mut self.hop {
             hop.remaining -= delta;

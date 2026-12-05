@@ -205,8 +205,9 @@ if Marksmanship is ever too low, the game displays a warning like the Strength o
 Draw the musket, then press the main-hand attack to fire while it is loaded.
 Firing empties the weapon; pressing attack while empty starts a reload,
 which consumes one pouch from your bag when it finishes.
-Press R (Reload, rebindable in **Settings → Keybinds → Gameplay**) to reload every empty ranged weapon you have drawn at once;
-loaded weapons and melee weapons are left alone, and nothing happens when everything is already loaded.
+Press R (Reload, rebindable in **Settings → Keybinds → Gameplay**) to reload every empty ranged weapon you have drawn at once.
+Loaded weapons and melee weapons are left alone.
+When everything is already loaded, nothing happens.
 Reloading takes 2.5 s at base Agility and runs faster at higher Agility.
 Dodging, holstering, or swapping the weapon away cancels a reload and leaves the weapon empty.
 The gameplay HUD shows an icon to the right of the bottom pool bars and active power name
