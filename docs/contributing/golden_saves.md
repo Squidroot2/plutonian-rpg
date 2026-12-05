@@ -2,29 +2,51 @@
 
 Golden saves let you start testing from a known game state.
 Each scenario has a tracked JSON fixture at `golden-saves/<scenario>/<scenario>.json`.
-The generator writes game-readable `.save` files into that same directory.
-Git ignores the generated `.save` files.
+The generator writes one game-readable `.save` per fixture directly into
+`target/golden-saves/`, named for the scenario.
+The generated directory is disposable and ignored by Git.
 
-Run the commands below from the repository root.
+Run build-only and check commands from the repository root.
+The launcher resolves the repository root and can be called by path from any directory.
 
-## Load an existing scenario
+## Launch all scenarios
+
+```sh
+scripts/play_golden_saves.sh
+```
+
+The script builds the fixtures and launches the normal game with
+`target/golden-saves/` as its save directory.
+It prints a numbered scenario list immediately before launch.
+The numbers follow the **Load Game** order:
+descending modification time, then descending path.
+Use the list to distinguish scenarios even when their saved player names are alike.
+Choose **Load Game** and select the matching row.
+The `after-old-relay` scenario starts from a bed save made after completing the Old Relay quest.
+
+To build the saves without launching the game, run:
 
 ```sh
 python3 scripts/saves/golden_saves.py
-cargo run --locked -- --save-dir golden-saves/after-old-relay
 ```
 
-Choose **Load Game** and select the generated save.
-The `after-old-relay` scenario starts from a bed save made after completing the Old Relay quest.
-The game uses the scenario directory for listing, loading, saving, and deleting saves.
-Rerun the generator to reset the scenario after testing.
-It clears existing `.save` files in every generated scenario directory before recreating its fixture,
-including any extra bed saves made during testing.
+The generator creates and validates the full new set before replacing the old one.
+After a successful build, it clears stale `.save` files and bed saves from
+`target/golden-saves/`, then writes one `<scenario>.save` per current fixture.
+Cleanup only examines direct `.save` entries in that dedicated directory;
+it does not follow symlinks or touch other files.
+If fixture generation fails, the previous successful set remains available.
+The normal save directory and any separate capture directory are unaffected.
+
+The game uses this save directory for listing, loading, saving, and deleting saves.
+A bed save made while testing is removed by the next successful build.
 
 ## Capture a new fixture
 
 1. Launch the game with a separate directory for the capture.
-   This keeps the capture available when you regenerate the scenarios.
+   Do not use `target/golden-saves/`:
+   it is disposable and gets cleared by the next successful build.
+   The separate directory keeps the capture available while testing or rebuilding scenarios.
 
    ```sh
    capture_dir=$(mktemp -d)
@@ -45,9 +67,8 @@ including any extra bed saves made during testing.
        mv "$capture_dir/fixture.json" golden-saves/before-caverns/before-caverns.json
    ```
 
-4. Regenerate the saves,
-   launch with `--save-dir golden-saves/before-caverns`,
-   and verify the scenario opens at the expected state.
+4. Run `scripts/play_golden_saves.sh` to build the saves and launch the full set.
+   Verify the `before-caverns` row opens at the expected state.
    Commit the JSON fixture.
 
 ## Verify or debug a fixture
@@ -61,6 +82,7 @@ python3 scripts/saves/golden_saves.py --check
 This builds a save from each fixture in a temporary directory,
 inspects it,
 and compares the parsed JSON with the fixture.
+It does not modify `target/golden-saves/`.
 To isolate one fixture,
 run the two commands directly with an explicit output path.
 
