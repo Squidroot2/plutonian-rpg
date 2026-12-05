@@ -217,6 +217,9 @@ or reloading (amber chevrons with a live progress fill),
 dimmed while holstered.
 One-handed weapons use a square matching their attack mouse button (left for main hand, right for off hand),
 and two-handed weapons span the combined width of both slots.
+To the right of those icons, the HUD shows `Pouches: N`,
+the number of methane pouches in your backpack.
+Loaded rounds are not counted, and the readout is dimmed while holstered.
 A loaded musket stays loaded in your bag, on the weapon rack, and in chests,
 so you can carry several loaded and swap mid-fight through the equipment menu.
 
