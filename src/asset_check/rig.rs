@@ -166,7 +166,7 @@ const HIP_HOLSTER_ENVELOPE: HolsterEnvelope = HolsterEnvelope {
 pub(super) const HOLSTER_FLOOR_CLEARANCE_M: f32 = 0.15;
 /// Hip holsters sit behind the rear hip along `spine`, rolled so wide
 /// crossguards and pickaxe heads stay behind the torso clear of swinging arms;
-/// the left mount mirrors this across X, matching `scripts/assets.py`.
+/// the left mount mirrors this across X, matching `scripts/blender/assets.py`.
 const RIGHT_HIP_HOLSTER_DIRECTION: Vec3 = Vec3::new(-0.08, -0.96, -0.26);
 
 fn check_weapon_holsters(

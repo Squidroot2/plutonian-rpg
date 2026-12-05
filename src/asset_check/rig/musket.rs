@@ -25,7 +25,7 @@ const SLUG: &str = "models/methane_slug.glb";
 const FLASH: &str = "models/methane_muzzle_flash.glb";
 const HOLSTER: &str = "musket_holster";
 const MUZZLE: Vec3 = Vec3::new(0.0, 0.165, 1.06);
-/// Gap between the jaw blocks authored by `scripts/village.py`.
+/// Gap between the jaw blocks authored by `scripts/blender/village.py`.
 const RACK_GRIP_OPENING_M: f32 = 0.078;
 
 const FIRE: &str = "MusketFire";

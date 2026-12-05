@@ -450,7 +450,7 @@ pub(crate) const LEFT_HIP_HOLSTER_BONE: &str = "left_hip_holster";
 pub(crate) const PISTOL_HOLSTER_RIGHT_BONE: &str = "pistol_holster_right";
 pub(crate) const PISTOL_HOLSTER_LEFT_BONE: &str = "pistol_holster_left";
 pub(crate) const HOLSTER_ROOT_BONE: &str = "root";
-/// Shared unnormalized spine-plane direction used by back-slung holsters, matching `scripts/assets.py`.
+/// Shared unnormalized spine-plane direction used by back-slung holsters, matching `scripts/blender/assets.py`.
 pub(crate) const BACK_SLING_DIRECTION: Vec3 = Vec3::new(0.62, 0.78, 0.0);
 pub(crate) const EQUIPMENT_SOCKETS: [SocketDef; 6] = [
     SocketDef {

@@ -1,6 +1,6 @@
 ---
 name: blender-assets
-description: Work on Blender art for plutonian-rpg — edit or re-export .blend sources in art/, regenerate procedural art, check exported GLBs, or fix animation names and collision alignment. Use when the user asks about Blender models, animations, GLB exports, art sources, or anything in art/, assets/models/, or scripts/assets.py.
+description: Work on Blender art for plutonian-rpg — edit or re-export .blend sources in art/, regenerate procedural art, check exported GLBs, or fix animation names and collision alignment. Use when the user asks about Blender models, animations, GLB exports, art sources, or anything in art/, assets/models/, or scripts/blender/assets.py.
 ---
 
 # Blender Assets
@@ -17,28 +17,28 @@ Two repo docs govern this work — read both before touching art:
 
 - Blender sources: `art/*.blend` (editable, checked in; Blender 5.3 was used for them).
 - Runtime exports: `assets/models/*.glb` (checked in, so Blender is not needed to play).
-- Asset tooling: `scripts/assets.py` is the registry and dispatcher (see below); the builders live in modules beside it — `scripts/village.py` (the outpost village homes, including the Barracks), `scripts/crossing.py`, and `scripts/perimeter.py` — with shared primitives in `scripts/asset_helpers.py` (`material`, `finish`, `box`, `cone`, `ico`, `save_export`, `export`).
+- Asset tooling: `scripts/blender/assets.py` is the registry and dispatcher (see below); the builders live in modules beside it — `scripts/blender/village.py` (the outpost village homes, including the Barracks), `scripts/blender/crossing.py`, and `scripts/blender/perimeter.py` — with shared primitives in `scripts/blender/asset_helpers.py` (`material`, `finish`, `box`, `cone`, `ico`, `save_export`, `export`).
   Prefer the helpers over hand-rolling materials or geometry.
 - Validation is Rust, not Python: `crates/plutonian-assets`, run as `cargo run --locked -p plutonian-assets` (see Verify).
   There is no `scripts/check_assets.py` anymore.
-- Other scripts: `scripts/grounding.py` (foundation-contact check), `scripts/render_title.py` (title-screen render).
+- Other scripts: `scripts/blender/grounding.py` (foundation-contact check), `scripts/blender/render_title.py` (title-screen render).
 
 ## The registry
 
-`ASSET_REGISTRY` at the end of `scripts/assets.py` is the single source of truth for the asset pipeline: each entry declares a flag, its export names, and its builder (or an export-only marker).
+`ASSET_REGISTRY` at the end of `scripts/blender/assets.py` is the single source of truth for the asset pipeline: each entry declares a flag, its export names, and its builder (or an export-only marker).
 Dispatch, the `--export` name list, and rebuild-all are all derived from it, in the registry's declared order — the order is load-bearing (the character rig builds before equipment, which reads its attachment frames).
-Run `blender --background -noaudio --factory-startup --python-exit-code 1 --python scripts/assets.py -- --list` to print every flag, whether it is built or export-only, and its export names.
+Run `blender --background -noaudio --factory-startup --python-exit-code 1 --python scripts/blender/assets.py -- --list` to print every flag, whether it is built or export-only, and its export names.
 An unknown flag is an error, not a no-op — if a flag you expect is rejected, check `--list` before inventing one.
 Adding an asset means adding a registry entry (plus its builder, in the module where its neighbours live); do not wire new assets into dispatch or export lists by hand.
 
 ## The one rule that matters most
 
-**Never run `scripts/assets.py` without a flag.**
-Bare `scripts/assets.py` rebuilds all source art from the procedural designs and **overwrites the editable `.blend` sources**.
+**Never run `scripts/blender/assets.py` without a flag.**
+Bare `scripts/blender/assets.py` rebuilds all source art from the procedural designs and **overwrites the editable `.blend` sources**.
 Re-exporting hand-edited sources always takes `--export`:
 
 ```sh
-blender --background -noaudio --factory-startup --python-exit-code 1 --python scripts/assets.py -- --export
+blender --background -noaudio --factory-startup --python-exit-code 1 --python scripts/blender/assets.py -- --export
 ```
 
 Append a per-asset flag to export just that source, e.g. `-- --export --hushcap`, `-- --export --relay`, `-- --export --south-basin`, `-- --export --crossing`, `-- --export --wagon`, `-- --export --outpost`, `-- --export --shortsword`.
@@ -67,7 +67,7 @@ Equipment geometry must fit the per-item bounds declared on the item definitions
 - Keep visible environment edits and `collision.blend` aligned. `--export` does **not** regenerate collision from edited outpost sources.
 - Add collision meshes to `collision.blend` for solid additions. Trail pillar (`Waystone`) bodies belong in the hidden collision scene.
 - To repair placements while preserving meshes and materials, use `-- --ground` instead of `-- --export`; it moves attached details and matching collision objects together.
-- To check foundation contact without changing sources: `blender --background -noaudio --factory-startup --python-exit-code 1 --python scripts/grounding.py`.
+- To check foundation contact without changing sources: `blender --background -noaudio --factory-startup --python-exit-code 1 --python scripts/blender/grounding.py`.
 
 ## Style gates
 
@@ -105,7 +105,7 @@ Do not claim a check passed that did not run.
 
 ## Title screen
 
-To refresh the title render after editing the scenery: `blender --background -noaudio art/outpost.blend --python scripts/render_title.py`.
+To refresh the title render after editing the scenery: `blender --background -noaudio art/outpost.blend --python scripts/blender/render_title.py`.
 
 ## Out of scope
 

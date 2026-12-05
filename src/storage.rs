@@ -97,7 +97,7 @@ impl ChestStorage {
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct WeaponRack;
 
-/// Between the two grip forks beside the Barracks hatch in `scripts/village.py`.
+/// Between the two grip forks beside the Barracks hatch in `scripts/blender/village.py`.
 /// Local (u, v, h) maps to world (-9 - v, deck + h, -10.15 - u).
 pub(crate) const RACK_POSITION: Vec3 = Vec3::new(-6.85, 0.078, -7.21);
 pub(crate) const RACK_SLOT_BASES: [Vec3; 2] = [

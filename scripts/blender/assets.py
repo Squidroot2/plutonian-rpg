@@ -1,4 +1,4 @@
-"""Run with blender --background -noaudio --factory-startup --python scripts/assets.py -- [--export]."""
+"""Run with blender --background -noaudio --factory-startup --python scripts/blender/assets.py -- [--export]."""
 import bpy
 import math
 import random
@@ -9,8 +9,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from mathutils import Vector, Matrix, Quaternion
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "scripts"))
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts" / "blender"))
 from asset_helpers import box, cone, export, finish, ico, material, save_export
 from grounding import ground_outpost
 import background_armor

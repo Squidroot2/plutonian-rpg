@@ -10,7 +10,7 @@ from pathlib import Path
 from jsonschema.validators import validator_for
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 SCHEMA_PATH = ROOT / "golden-saves" / "save.schema.json"
 
 
