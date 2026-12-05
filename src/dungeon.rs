@@ -44,6 +44,16 @@ pub(crate) enum Area {
     OldRelay,
 }
 
+impl Area {
+    /// Fallback HUD label when no named Region in this Area matches the player's position.
+    pub(crate) const fn hud_label(self) -> &'static str {
+        match self {
+            Self::Surface => "SURFACE",
+            Self::OldRelay => "THE OLD RELAY",
+        }
+    }
+}
+
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum DungeonTarget {
     Hatch,

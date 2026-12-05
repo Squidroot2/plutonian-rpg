@@ -47,6 +47,9 @@ The Map tab shows landmarks from the start and names places as you discover them
 North is up, matching the HUD compass.
 Use the compass and landmarks to orient yourself in the world.
 The map names your latest discovery until you sleep.
+While playing, the HUD label above the compass names your current region
+(such as `OUTPOST / NIVALIS`, `SOUTH BASIN`, `HUSHCAP CAVERNS`, `THE LISTENING FLATS`, or `WORM NEST`),
+falling back to the current area name (`SURFACE` on unnamed surface ground, or `THE OLD RELAY` inside the Relay).
 
 ## Nivalis and the beacon
 

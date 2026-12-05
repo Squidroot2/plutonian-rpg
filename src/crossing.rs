@@ -63,11 +63,6 @@ impl CrossingAssets {
     }
 }
 
-pub(crate) fn surface_location(position: Vec3) -> Option<&'static str> {
-    let east = -25.0 - ((position.z - 45.0) * (12.0 / 9.0)).clamp(0.0, 12.0);
-    (position.z > GATE_CENTER.z && position.x < east).then_some("THE LISTENING FLATS")
-}
-
 #[derive(Component)]
 pub(crate) struct CrossingGate {
     elapsed: f32,
