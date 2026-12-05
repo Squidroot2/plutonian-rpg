@@ -35,7 +35,7 @@ const CAVE_MOUTH_LIGHT_LUMENS: f32 = 130_000.0;
 const CAVE_MOUTH_LIGHT_RANGE_M: f32 = 24.0;
 const CAVE_MOUTH_LIGHT_COLOR: Color = Color::srgb(0.28, 0.84, 0.72);
 // All three chambers share the same floor elevation in the Blender terrain.
-#[cfg(feature = "smoke")]
+#[cfg(any(test, feature = "smoke"))]
 pub(crate) const CHAMBER_FLOOR_Y: f32 = -5.5;
 
 pub(crate) fn surface_location(position: Vec3) -> Option<&'static str> {

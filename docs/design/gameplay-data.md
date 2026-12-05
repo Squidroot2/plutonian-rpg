@@ -153,6 +153,12 @@ encounters: [
 
 Positions are world coordinates in meters, including for `OldRelay`.
 Place pickups and moving enemies just above traversable ground so their grounding probes can find the floor.
+A pickup's authored height is only a probe start:
+the pickup rests on the first surface below it.
+Author an interior pickup below any ceiling over it,
+or the probe starts inside the ceiling slab
+and rests the pickup on the ceiling's underside instead of the floor.
+Author a pickup above a roof when it should rest on that roof.
 Place stationary Hushcaps at floor height.
 Yaw is optional and defaults to zero.
 
