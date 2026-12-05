@@ -288,7 +288,7 @@
       ]
     },
     "Experience": {
-      "description": "The player's XP toward the next level, rather than a lifetime total.\n\nQuest completions and disposable defeats award XP. Consequential actors with\nrewards, including Nemi and guards, award full XP if the player damaged them.\nReaching a level's threshold advances `CharacterProgress` and carries surplus XP\ntoward subsequent levels. This component is saved with the player's progress.",
+      "description": "The player's XP toward the next level, rather than a lifetime total.\n\nQuest completions, disposable defeats, and location discoveries award XP.\nConsequential actors with rewards, including Nemi and guards, award full XP\nif the player damaged them.\nReaching a level's threshold advances `CharacterProgress` and carries surplus XP\ntoward subsequent levels. This component is saved with the player's progress.",
       "type": "integer",
       "format": "uint64",
       "minimum": 0
