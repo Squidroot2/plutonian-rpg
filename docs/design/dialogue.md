@@ -83,5 +83,8 @@ Topic handlers run before the journal's world effects, quest XP awards, and bed 
 
 Renderer-free tests exercise definition validation, repeatable topics, entry and dismissal input, and stale choices.
   The arena smoke follows The Last Light through the topic list.
-  The shipped-world smoke reads Nemi's two lore replies before handing over the core, asks about the Old Relay, and reports the Hushcap after leaving the Relay.
+  The shipped-world smoke only walks from the starting tent into the courtyard,
+  checks the collapse through the Game Over fade,
+  and clicks **Continue** to return to the tent.
+  Nemi dialogue and Old Relay progression run in `cargo test --locked`.
   The Nemi smoke verifies refusal and the solo beacon route after an attack.

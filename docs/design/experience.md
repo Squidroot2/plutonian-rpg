@@ -95,5 +95,5 @@ next level, its threshold, and the unspent point balance.
 - The celebration plays only for newly earned levels.
   Restoring a checkpoint at a higher level does not replay it.
 - Checkpoint restoration preserves partial level progress and credit for living actors. 
-- Legacy saves load with their original progression and no XP credit, 
-  and saved corpses produce no XP or notice on load.
+- Saved corpses produce no XP or notice on load,
+  and older save versions are rejected rather than migrated.

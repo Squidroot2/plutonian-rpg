@@ -121,7 +121,7 @@ so stamina food never runs out for good.
 
 The Character tab shows your name, profession, Vitality, Endurance, Agility, Strength,
 your level, and progress toward the next level.
-New characters start at rank 5; attribute ranks cap at 100.
+New characters start at rank 10; attribute ranks cap at 100.
 Endurance increases stamina and carrying capacity.
 Agility reduces jump and dodge stamina costs and speeds up weapon attacks.
 Spend available attribute points with **+**.

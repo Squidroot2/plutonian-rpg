@@ -267,20 +267,13 @@ that hauling pouches draws on.
 
 ## Ammunition supply
 
-Making the methane pouch ammunition creates a supply requirement:
-pouches cannot remain finite placed loot only,
-or the musket is a sometimes-toy.
-The design requires a renewable source.
-Hushcaps were the candidate source —
-they are the methane cavern's creatures —
-but the loot tables design deferred
-the pouch supply question:
-the renewable source will come
-from crafting or from shops,
-both tracked separately and undesigned.
-Until one of them lands,
-pouches are finite placed stock,
-and the musket is a limited-use weapon.
+The renewable pouch supply is crafting and Tovan's shop.
+Crafting methane pouches
+from scrap, mycelium, and methane ice at a crafting station
+and buying pouches from Tovan's workshop stock
+both replenish ammunition,
+and the stock refreshes on the six-day cycle.
+Placed pouches remain as starting and early stock.
 
 ## Acquisition
 
