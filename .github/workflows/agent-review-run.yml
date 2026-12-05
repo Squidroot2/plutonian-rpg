@@ -1,0 +1,347 @@
+name: Run agent review
+
+on:
+  workflow_call:
+    inputs:
+      pr_number:
+        required: true
+        type: string
+    secrets:
+      OPENCODE_API_KEY:
+        required: false
+
+permissions: {}
+
+env:
+  OPENCODE_VERSION: 2.4.4
+  REVIEW_INPUT_DIR: review-input
+  REVIEW_MARKER: <!-- plutonian-agent-review -->
+  REVIEW_MODEL: ${{ vars.REVIEW_MODEL }}
+  PR_NUMBER: ${{ inputs.pr_number }}
+  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+jobs:
+  start:
+    name: Start
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    outputs:
+      comment_id: ${{ steps.start.outputs.comment_id }}
+      head_sha: ${{ steps.start.outputs.head_sha }}
+    steps:
+      - name: Post the running notice for an open PR
+        id: start
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
+        with:
+          script: |
+            const prNumber = Number(process.env.PR_NUMBER);
+            const marker = process.env.REVIEW_MARKER;
+            const { data: pr } = await github.rest.pulls.get({
+              ...context.repo,
+              pull_number: prNumber,
+            });
+            if (pr.state !== 'open') {
+              core.info(`PR #${prNumber} is ${pr.state}; skipping the review.`);
+              return;
+            }
+
+            const body =
+              `${marker}\n` +
+              `## Agent review running\n\n` +
+              `**Run:** ${process.env.RUN_URL}\n\n` +
+              `Reviewing commit \`${pr.head.sha}\`.\n`;
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              ...context.repo,
+              issue_number: prNumber,
+              per_page: 100,
+            });
+            const existing = comments.findLast((comment) =>
+              comment.user?.login === 'github-actions[bot]' &&
+              comment.body?.startsWith(`${marker}\n`)
+            );
+            const { data: notice } = existing
+              ? await github.rest.issues.updateComment({
+                  ...context.repo,
+                  comment_id: existing.id,
+                  body,
+                })
+              : await github.rest.issues.createComment({
+                  ...context.repo,
+                  issue_number: prNumber,
+                  body,
+                });
+            core.setOutput('comment_id', String(notice.id));
+            core.setOutput('head_sha', pr.head.sha);
+
+  review:
+    name: Review
+    needs: start
+    if: needs.start.outputs.comment_id != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+    env:
+      HEAD_SHA: ${{ needs.start.outputs.head_sha }}
+    steps:
+      # Both request paths use master. Read the guidance at the same revision
+      # as the workflow, and fetch the PR head only as Git objects.
+      - name: Check out the trusted workflow revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          lfs: true
+          persist-credentials: false
+
+      - name: Stage review inputs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          OUT="$REVIEW_INPUT_DIR"
+          mkdir -p "$OUT/files" "$OUT/guidance"
+
+          gh pr view "$PR_NUMBER" \
+            --json number,state,title,body,author,baseRefName,baseRefOid,headRefName,headRefOid,url \
+            > "$OUT/pr.json"
+          if ! jq -e --arg head "$HEAD_SHA" '.state == "OPEN" and .headRefOid == $head' \
+              "$OUT/pr.json" >/dev/null; then
+            echo 'The PR closed or its head moved before staging.' >&2
+            exit 1
+          fi
+
+          BASE_SHA="$(jq -er '.baseRefOid | select(test("^[a-f0-9]{40}$"))' "$OUT/pr.json")"
+          git fetch --no-tags origin "$BASE_SHA" "pull/${PR_NUMBER}/head:refs/review/pr-head"
+          if [ "$(git rev-parse refs/review/pr-head)" != "$HEAD_SHA" ]; then
+            echo 'The PR head moved during staging.' >&2
+            exit 1
+          fi
+
+          # Use the same merge base and head for the diff, paths, and full text.
+          MERGE_BASE="$(git merge-base "$BASE_SHA" "$HEAD_SHA")"
+          git diff --no-ext-diff --no-textconv --find-renames \
+            "$MERGE_BASE" "$HEAD_SHA" -- > "$OUT/diff.patch"
+          git diff --no-ext-diff --no-textconv --find-renames --name-status -z \
+            "$MERGE_BASE" "$HEAD_SHA" -- > "$OUT/changed-files"
+
+          python3 - "$OUT" "$HEAD_SHA" <<'EOF'
+          import json
+          import os
+          import re
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          # Git stores LFS pointers as blobs. The binary assets stay unstaged.
+          lfs_pointer = re.compile(
+              rb'version https://git-lfs\.github\.com/spec/v1\n'
+              rb'(?:ext-[0-9]+-[^ \n]+ sha256:[0-9a-f]{64}\n)*'
+              rb'oid sha256:[0-9a-f]{64}\nsize [0-9]+\n?'
+          )
+          out = Path(sys.argv[1])
+          head_sha = sys.argv[2]
+          kept, skipped = [], []
+          fields = iter((out / 'changed-files').read_bytes().split(b'\x00')[:-1])
+          for status in fields:
+              filename = os.fsdecode(next(fields))
+              if status.startswith((b'R', b'C')):
+                  filename = os.fsdecode(next(fields))
+              if status == b'D':
+                  skipped.append({'file': filename, 'reason': 'removed'})
+                  continue
+              proc = subprocess.run(
+                  ['git', 'cat-file', 'blob', f'{head_sha}:{filename}'],
+                  capture_output=True,
+              )
+              if proc.returncode != 0:
+                  skipped.append({'file': filename, 'reason': 'unreadable'})
+                  continue
+              blob = proc.stdout
+              if len(blob) > 200000:
+                  skipped.append({'file': filename, 'reason': 'oversized'})
+                  continue
+              if lfs_pointer.fullmatch(blob):
+                  skipped.append({'file': filename, 'reason': 'git-lfs'})
+                  continue
+              if b'\x00' in blob[:8000]:
+                  skipped.append({'file': filename, 'reason': 'binary'})
+                  continue
+
+              # OpenCode discovers adjacent instruction files during reads.
+              # Store PR paths only in the manifest; every staged name is ours.
+              staged_path = out / 'files' / f'{len(kept) + 1}.txt'
+              staged_path.write_bytes(blob)
+              kept.append({'file': filename, 'staged_path': staged_path.as_posix()})
+          (out / 'staged-files.json').write_text(json.dumps(kept, indent=2), encoding='utf-8')
+          (out / 'skipped-files.json').write_text(json.dumps(skipped, indent=2), encoding='utf-8')
+          print(f'staged {len(kept)} text files, skipped {len(skipped)}')
+          EOF
+
+          # Linked issue when the PR body names one.
+          BODY="$(jq -r .body "$OUT/pr.json")"
+          ISSUE="$(printf '%s' "$BODY" | grep -oiE '(close|closes|closed|fix|fixes|fixed|resolve|resolves|resolved) +#[0-9]+' | grep -oE '[0-9]+' | head -n 1 || true)"
+          if [ -z "$ISSUE" ]; then
+            ISSUE="$(printf '%s' "$BODY" | grep -oE '#[0-9]+' | grep -oE '[0-9]+' | head -n 1 || true)"
+          fi
+          if [ -n "$ISSUE" ]; then
+            if ! gh issue view "$ISSUE" --json number,title,body,state > "$OUT/linked-issue.json"; then
+              echo "WARNING: linked issue #$ISSUE unreadable; staging without it." >&2
+              printf '{"none":true,"reason":"issue %s unreadable"}\n' "$ISSUE" > "$OUT/linked-issue.json"
+            fi
+          else
+            echo '{"none":true,"reason":"no issue reference in PR body"}' > "$OUT/linked-issue.json"
+          fi
+
+          for doc in AGENTS.md .agents/skills/plutonian-review/SKILL.md \
+            docs/contributing/review_guidance.md docs/contributing/coding-standards.md \
+            docs/contributing/verification.md docs/contributing/save_version_bump.md \
+            docs/contributing/design_docs.md; do
+            mkdir -p "$OUT/guidance/$(dirname "$doc")"
+            cp "$doc" "$OUT/guidance/$doc"
+          done
+
+          cat > "$OUT/prompt.md" <<EOF
+          # Task
+
+          Review PR #$PR_NUMBER at commit $HEAD_SHA with model $REVIEW_MODEL.
+          Read review-input/pr.json, review-input/diff.patch,
+          review-input/linked-issue.json, and the guidance under review-input/guidance/.
+          Read each staged_path in review-input/staged-files.json.
+          Use the corresponding file field when citing the PR's file and line number.
+          Review the available diff hunks for files in review-input/skipped-files.json,
+          including deletions. Git LFS hunks describe pointer changes only.
+          Name any checks that the available inputs leave unverified.
+          Read the trusted master checkout for context when a check needs it.
+          Write the finished Markdown review to standard output only.
+          EOF
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+
+      - name: Install pinned OpenCode CLI
+        run: |
+          set -euo pipefail
+          npm install -g "@opencode/cli@${OPENCODE_VERSION}"
+          opencode --version
+
+      # Only this step receives the model key. The reviewer has no GitHub
+      # credentials in its environment and the job grant is read-only.
+      - name: Run review with OpenCode
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+        run: |
+          set -euo pipefail
+          unset GH_TOKEN GITHUB_TOKEN
+          if [ -z "$REVIEW_MODEL" ]; then
+            echo 'Set the REVIEW_MODEL Actions variable to provider/model or provider/model#variant.' >&2
+            exit 1
+          fi
+          if [ -z "$OPENCODE_API_KEY" ]; then
+            echo 'Store the model provider API key in the OPENCODE_API_KEY Actions secret.' >&2
+            exit 1
+          fi
+          opencode --standalone run \
+            --model "$REVIEW_MODEL" \
+            --agent pr-review \
+            --title "Agent review PR #$PR_NUMBER" \
+            "$(cat "$REVIEW_INPUT_DIR/prompt.md")" > review.md
+          test -s review.md || { echo 'The reviewer produced no output.' >&2; exit 1; }
+          jq -n --arg pr_number "$PR_NUMBER" --arg head_sha "$HEAD_SHA" \
+            --arg model "$REVIEW_MODEL" --arg run_url "$RUN_URL" \
+            '{$pr_number, $head_sha, $model, $run_url}' > review-meta.json
+
+      - name: Upload review artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: agent-review
+          path: |
+            review.md
+            review-meta.json
+          overwrite: true
+          retention-days: 30
+
+  publish:
+    name: Publish
+    needs: [start, review]
+    if: >-
+      !cancelled() && needs.start.outputs.comment_id != '' &&
+      (needs.review.result == 'success' || needs.review.result == 'failure')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Download review artifact
+        id: artifact
+        if: needs.review.result == 'success'
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: agent-review
+          path: review-result
+
+      - name: Update the advisory comment
+        if: "!cancelled()"
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
+        env:
+          COMMENT_ID: ${{ needs.start.outputs.comment_id }}
+          HEAD_SHA: ${{ needs.start.outputs.head_sha }}
+          REVIEW_READY: ${{ steps.artifact.outcome == 'success' }}
+        with:
+          script: |
+            const fs = require('node:fs');
+            const commentId = Number(process.env.COMMENT_ID);
+            const marker = process.env.REVIEW_MARKER;
+            const headSha = process.env.HEAD_SHA;
+            const runLine = `**Run:** ${process.env.RUN_URL}`;
+            const { data: comment } = await github.rest.issues.getComment({
+              ...context.repo,
+              comment_id: commentId,
+            });
+            const header = comment.body?.split('\n', 4);
+            if (comment.user?.login !== 'github-actions[bot]' ||
+                header?.[0] !== marker || header[3] !== runLine) {
+              core.info('This run no longer owns the advisory comment.');
+              return;
+            }
+
+            const { data: pr } = await github.rest.pulls.get({
+              ...context.repo,
+              pull_number: Number(process.env.PR_NUMBER),
+            });
+            let title = 'Agent review failed';
+            let text = 'The review did not complete.\n\n> Post `/agent-review` again or re-run the workflow.';
+            if (pr.state !== 'open' || pr.head.sha !== headSha) {
+              title = 'Agent review discarded';
+              text = pr.state !== 'open'
+                ? `PR #${pr.number} is ${pr.state}.`
+                : `The PR head moved from \`${headSha}\` to \`${pr.head.sha}\`.`;
+            } else if (process.env.REVIEW_READY === 'true') {
+              const review = fs.readFileSync('review-result/review.md', 'utf8').trim();
+              if (review) {
+                title = 'Agent review (advisory)';
+                text =
+                  `**Reviewed commit:** \`${headSha}\` · **Model:** \`${process.env.REVIEW_MODEL}\`\n\n` +
+                  '> Automated advisory review. It does not approve, request changes, or gate merging.\n\n' +
+                  review;
+              } else {
+                core.setFailed('The review artifact contained no review text.');
+              }
+            }
+
+            let body = `${marker}\n## ${title}\n\n${runLine}\n\n${text}\n`;
+            if (body.length > 60000) {
+              body = body.slice(0, 60000) +
+                '\n\n> …truncated: the full review is in the workflow artifacts.';
+            }
+            await github.rest.issues.updateComment({
+              ...context.repo,
+              comment_id: commentId,
+              body,
+            });

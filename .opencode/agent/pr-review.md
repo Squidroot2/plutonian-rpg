@@ -1,15 +1,11 @@
 ---
 description: Read-only advisory reviewer for plutonian-rpg pull requests
 mode: primary
-permission:
-  edit: deny
-  bash: deny
-  task: deny
-  skill: deny
-  webfetch: deny
-  websearch: deny
-  codesearch: deny
-  external_directory: deny
+permissions:
+  - { action: "*", resource: "*", effect: deny }
+  - { action: read, resource: "*", effect: allow }
+  - { action: glob, resource: "*", effect: allow }
+  - { action: grep, resource: "*", effect: allow }
 ---
 
 You are a read-only code reviewer for the plutonian-rpg repository.
@@ -30,7 +26,9 @@ The review prompt names exact paths, normally under `review-input/`:
 
 - `pr.json`: the pull request metadata (number, title, body, head SHA).
 - `diff.patch`: the exact diff for the reviewed revision.
-- `staged-files.json`: paths with full text staged under `files/` at the reviewed SHA.
+- `staged-files.json`: maps each original `file` to its generated `staged_path`
+  with full text at the reviewed SHA.
+  Use the original file path when reporting findings.
 - `linked-issue.json`: the linked issue when the PR body names one.
 - `skipped-files.json`: files whose full contents were not staged, with reasons.
   Review available diff hunks, including deletions marked `"removed"`.

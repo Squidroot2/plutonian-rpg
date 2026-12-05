@@ -1,721 +1,85 @@
-# Advisory PR review, started two ways:
-#
-# - A person adds the `agent-review:requested` label to an open PR
-#   (a `pull_request_target` / `labeled` run). Applying a label needs
-#   triage access or better, so the label itself is the authorisation
-#   and no actor allowlist is needed here.
-# - A manual `workflow_dispatch` with the PR number.
-#
-# Both entry points resolve to one PR number and drive the same
-# review-state labels (requested -> running -> done/failed) and the
-# same marker comment. Runs for one PR share a concurrency group,
-# so a newer request supersedes an older one.
-#
-# The reviewer configuration and rubric come from a trusted checkout
-# of master. `pull_request_target` runs this workflow from the base
-# branch, which keeps that property; the PR head is fetched and staged
-# as data only — never checked out, never executed.
-#
-# The review job runs with no GitHub token and no write permissions.
-# Only the start, publish, and failure jobs write labels or comments,
-# using the built-in GITHUB_TOKEN. Events caused by the GITHUB_TOKEN
-# do not start new workflow runs, so the workflow's own label swaps
-# cannot retrigger it. A run does start for any label a person adds
-# to a PR; the review proceeds only when that label is
-# `agent-review:requested`, and every other run ends immediately
-# without running the reviewer or spending tokens.
-# The review never approves, requests changes, or gates merging.
 name: Agent review
 
-run-name: Agent review — PR #${{ github.event_name == 'workflow_dispatch' && inputs.pr_number || github.event.pull_request.number }}
+run-name: "Agent review — PR #${{ github.event.issue.number || inputs.pr_number }}"
 
 on:
+  issue_comment:
+    types: [created]
   workflow_dispatch:
     inputs:
       pr_number:
-        description: Pull request number to review (an open PR in this repository, for example 123)
+        description: Number of the open PR to review
         required: true
         type: string
-  pull_request_target:
-    types: [labeled]
 
-permissions:
-  contents: read
-
-# Only review requests share a per-PR group. Unrelated label
-# events must reach the gate without cancelling a review.
-concurrency:
-  group: >-
-    ${{ (github.event_name == 'workflow_dispatch' || github.event.label.name == 'agent-review:requested')
-        && format('agent-review-{0}', github.event_name == 'workflow_dispatch' && inputs.pr_number || github.event.pull_request.number)
-        || format('agent-review-ignored-{0}', github.run_id) }}
-  cancel-in-progress: true
-
-env:
-  OPENCODE_VERSION: 2.4.4
-  REVIEW_INPUT_DIR: review-input
-  REVIEW_MARKER: <!-- plutonian-agent-review -->
+permissions: {}
 
 jobs:
-  start:
-    name: Start
+  authorize:
+    name: Authorize request
+    if: >-
+      github.ref == 'refs/heads/master' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.issue.pull_request &&
+        github.event.issue.state == 'open' &&
+        github.event.comment.user.type == 'User' &&
+        github.event.comment.body == '/agent-review'))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    # Trusted job, same isolation pattern as publish: no reviewer,
-    # no OpenCode key, no PR checkout. It validates the target,
-    # performs the requested -> running label swap, and posts the
-    # running notice to the marker comment.
-    permissions:
-      contents: read
-      issues: write
-      pull-requests: read
     outputs:
-      pr_number: ${{ steps.gate.outputs.pr_number }}
-      head_sha: ${{ steps.gate.outputs.head_sha }}
-      proceed: ${{ steps.gate.outputs.proceed }}
+      pr_number: ${{ steps.request.outputs.pr_number }}
     steps:
-      - name: Resolve and validate the target PR
-        id: gate
-        # No checkout: set GH_REPO explicitly so gh can find the
-        # repository without a git remote.
+      - name: Verify commenter permission or validate the manual input
+        id: request
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }}
-          PR_NUMBER: ${{ github.event_name == 'workflow_dispatch' && inputs.pr_number || github.event.pull_request.number }}
-          ADDED_LABEL: ${{ github.event.label.name }}
-        run: |
-          set -euo pipefail
-          PR="$PR_NUMBER"
-          if ! printf '%s' "$PR" | grep -Eq '^[0-9]+$'; then
-            echo "pr_number must be a pull request number, got '$PR'." >&2
-            exit 1
-          fi
-          # A labeled run proceeds only when the added label is the
-          # request label; every other label's run ends here.
-          if [ "$GITHUB_EVENT_NAME" = 'pull_request_target' ] \
-            && [ "$ADDED_LABEL" != 'agent-review:requested' ]; then
-            echo "Added label '$ADDED_LABEL' is not agent-review:requested; nothing to do."
-            echo 'proceed=false' >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          STATE="$(gh pr view "$PR" --json state --jq .state)"
-          if [ "$STATE" != 'OPEN' ]; then
-            echo "PR #$PR is not open (state: $STATE); dropping the request." >&2
-            gh api -X DELETE \
-              "repos/${GH_REPO}/issues/${PR}/labels/agent-review%3Arequested" \
-              >/dev/null 2>&1 || true
-            echo 'proceed=false' >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          HEAD_SHA="$(gh pr view "$PR" --json headRefOid --jq .headRefOid)"
-          echo "Target is open PR #$PR at ${HEAD_SHA}."
-          {
-            echo "pr_number=$PR"
-            echo "head_sha=$HEAD_SHA"
-            echo 'proceed=true'
-          } >> "$GITHUB_OUTPUT"
-
-      - name: Swap to running and post the running notice
-        if: steps.gate.outputs.proceed == 'true'
-        uses: actions/github-script@v7
-        env:
-          PR_NUMBER: ${{ steps.gate.outputs.pr_number }}
-          HEAD_SHA: ${{ steps.gate.outputs.head_sha }}
-          MARKER: ${{ env.REVIEW_MARKER }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          DISPATCH_PR_NUMBER: ${{ inputs.pr_number }}
         with:
           script: |
-            const prNumber = Number(process.env.PR_NUMBER);
-            const headSha = process.env.HEAD_SHA;
-            const marker = process.env.MARKER;
-            const runUrl = process.env.RUN_URL;
-            const owner = context.repo.owner;
-            const repo = context.repo.repo;
-
-            // At most one agent-review: label may remain on the PR:
-            // clear the other three, then set running.
-            const stateLabels = [
-              'agent-review:requested',
-              'agent-review:running',
-              'agent-review:done',
-              'agent-review:failed',
-            ];
-            const current = await github.paginate(github.rest.issues.listLabelsOnIssue, {
-              owner,
-              repo,
-              issue_number: prNumber,
-              per_page: 100,
-            });
-            for (const { name } of current) {
-              if (stateLabels.includes(name) && name !== 'agent-review:running') {
-                await github.rest.issues.removeLabel({
-                  owner,
-                  repo,
-                  issue_number: prNumber,
-                  name,
-                }).catch((error) => {
-                  if (error.status !== 404) throw error;
-                });
+            if (context.ref !== 'refs/heads/master') return;
+            let number = process.env.DISPATCH_PR_NUMBER;
+            if (context.eventName === 'issue_comment') {
+              const { issue, comment } = context.payload;
+              // Actions expression string comparisons are case-insensitive.
+              if (comment.body !== '/agent-review') return;
+              // This endpoint needs only the implicit Metadata: read grant.
+              const permission = await github.rest.repos.getCollaboratorPermissionLevel({
+                ...context.repo,
+                username: comment.user.login,
+              }).then(({ data }) => data.permission).catch((error) => {
+                if (error.status !== 404) throw error;
+                return 'none';
+              });
+              // GitHub reports maintain access as write on this endpoint.
+              if (permission !== 'write' && permission !== 'admin') {
+                core.info('Ignoring a review request from a commenter without write access.');
+                return;
               }
-            }
-            await github.rest.issues.addLabels({
-              owner,
-              repo,
-              issue_number: prNumber,
-              labels: ['agent-review:running'],
-            });
-
-            // The publish job later overwrites this same comment with
-            // the finished review, found by bot authorship plus the
-            // stable hidden marker.
-            const body =
-              `${marker}\n` +
-              `## Agent review running\n\n` +
-              `An agent review of PR #${prNumber} is starting at ` +
-              `commit \`${headSha}\`.\n` +
-              `**Run:** ${runUrl}\n\n` +
-              `> This comment will be replaced with the finished review.\n`;
-            const comments = await github.paginate(
-              github.rest.issues.listComments,
-              {
-                owner,
-                repo,
-                issue_number: prNumber,
-                per_page: 100,
-              },
-            );
-            const owned = comments.filter(
-              (comment) =>
-                comment.body &&
-                comment.body.includes(marker) &&
-                comment.user &&
-                comment.user.type === 'Bot',
-            );
-            if (owned.length > 0) {
-              const target = owned[owned.length - 1];
-              await github.rest.issues.updateComment({
-                owner,
-                repo,
-                comment_id: target.id,
-                body,
-              });
-              core.info(`Updated running notice on comment ${target.id}.`);
-            } else {
-              const created = await github.rest.issues.createComment({
-                owner,
-                repo,
-                issue_number: prNumber,
-                body,
-              });
-              core.info(`Created running notice ${created.data.id}.`);
+              number = String(issue.number);
             }
 
-  review:
-    name: Review
-    needs: start
-    if: needs.start.outputs.proceed == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    permissions:
-      contents: read
-      pull-requests: read
-      issues: read
-    steps:
-      # Trusted ref first: reviewer configuration and rubric always come
-      # from master, never from the PR under review.
-      - name: Check out trusted master ref
-        uses: actions/checkout@v7
-        with:
-          ref: master
-          persist-credentials: false
+            const prNumber = Number(number);
+            if (!/^[0-9]+$/.test(number) || !Number.isSafeInteger(prNumber) || prNumber <= 0) {
+              core.setFailed('pr_number must be a positive pull request number.');
+              return;
+            }
+            core.setOutput('pr_number', String(prNumber));
 
-      - name: Validate target PR
-        id: target
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR_NUMBER: ${{ needs.start.outputs.pr_number }}
-        run: |
-          set -euo pipefail
-          PR="$PR_NUMBER"
-          if ! printf '%s' "$PR" | grep -Eq '^[0-9]+$'; then
-            echo "pr_number must be a pull request number, got '$PR'." >&2
-            exit 1
-          fi
-          STATE="$(gh pr view "$PR" --json state --jq .state)"
-          if [ "$STATE" != 'OPEN' ]; then
-            echo "PR #$PR is not open (state: $STATE); refusing to review." >&2
-            exit 1
-          fi
-          echo "Target is open PR #$PR in this repository."
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-
-      - name: Install pinned OpenCode CLI
-        run: |
-          set -euo pipefail
-          npm install -g "@opencode/cli@${OPENCODE_VERSION}"
-          opencode --version
-
-      - name: Stage review inputs
-        id: stage
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR_NUMBER: ${{ needs.start.outputs.pr_number }}
-          REVIEW_MODEL: ${{ vars.REVIEW_MODEL }}
-        run: |
-          set -euo pipefail
-          PR="$PR_NUMBER"
-          OUT='${{ env.REVIEW_INPUT_DIR }}'
-          mkdir -p "$OUT/files" "$OUT/guidance"
-
-          # PR metadata and exact head SHA for this revision.
-          gh pr view "$PR" \
-            --json number,title,body,author,baseRefName,headRefName,headRefOid,url \
-            > "$OUT/pr.json"
-          API_SHA="$(jq -r .headRefOid "$OUT/pr.json")"
-
-          # Fetch the head commit as data only.
-          # It is never checked out and never executed.
-          git fetch --no-tags --depth=1 origin "pull/${PR}/head:refs/review/pr-head"
-          REVIEWED_SHA="$(git rev-parse 'refs/review/pr-head')"
-          if [ "$REVIEWED_SHA" != "$API_SHA" ]; then
-            echo "PR head moved during staging ($API_SHA -> $REVIEWED_SHA)." >&2
-            echo 'Re-dispatch the workflow to review the latest head.' >&2
-            exit 1
-          fi
-          echo "reviewed_sha=$REVIEWED_SHA" >> "$GITHUB_OUTPUT"
-
-          # Exact diff for the reviewed revision.
-          gh pr diff "$PR" --patch > "$OUT/diff.patch"
-
-          # Stage full text at the reviewed SHA and record files without it.
-          gh api "repos/${{ github.repository }}/pulls/${PR}/files" \
-            --paginate --jq '.[] | {status, filename} | @json' \
-            > "$OUT/changed-files.jsonl"
-          python3 - "$OUT" <<'EOF'
-          import json
-          import os
-          import re
-          import subprocess
-          import sys
-
-          # `git show` reads the committed pointer blob, not the LFS asset.
-          lfs_pointer = re.compile(
-              rb'version https://git-lfs\.github\.com/spec/v1\n'
-              rb'(?:ext-[0-9]+-[^ \n]+ sha256:[0-9a-f]{64}\n)*'
-              rb'oid sha256:[0-9a-f]{64}\nsize [0-9]+\n?'
-          )
-          out = sys.argv[1]
-          kept, skipped = [], []
-          with open(os.path.join(out, 'changed-files.jsonl'), encoding='utf-8') as handle:
-              rows = [json.loads(line) for line in handle]
-          for row in rows:
-              filename = row['filename']
-              if row['status'] == 'removed':
-                  skipped.append({'file': filename, 'reason': 'removed'})
-                  continue
-              if '..' in filename.split('/') or filename.startswith('/'):
-                  skipped.append({'file': filename, 'reason': 'invalid path'})
-                  continue
-              proc = subprocess.run(
-                  ['git', 'show', f'refs/review/pr-head:{filename}'],
-                  capture_output=True,
-              )
-              if proc.returncode != 0:
-                  skipped.append({'file': filename, 'reason': 'unreadable'})
-                  continue
-              blob = proc.stdout
-              if len(blob) > 200000:
-                  skipped.append({'file': filename, 'reason': 'oversized'})
-                  continue
-              if lfs_pointer.fullmatch(blob):
-                  skipped.append({'file': filename, 'reason': 'git-lfs'})
-                  continue
-              if b'\x00' in blob[:8000]:
-                  skipped.append({'file': filename, 'reason': 'binary'})
-                  continue
-              dest = os.path.join(out, 'files', filename)
-              os.makedirs(os.path.dirname(dest) or '.', exist_ok=True)
-              with open(dest, 'wb') as handle:
-                  handle.write(blob)
-              kept.append(filename)
-          with open(os.path.join(out, 'staged-files.json'), 'w', encoding='utf-8') as handle:
-              json.dump(kept, handle, indent=2)
-          with open(os.path.join(out, 'skipped-files.json'), 'w', encoding='utf-8') as handle:
-              json.dump(skipped, handle, indent=2)
-          print(f'staged {len(kept)} text files, skipped {len(skipped)}')
-          EOF
-
-          # Linked issue when the PR body names one.
-          BODY="$(jq -r .body "$OUT/pr.json")"
-          ISSUE="$(printf '%s' "$BODY" | grep -oiE '(close|closes|closed|fix|fixes|fixed|resolve|resolves|resolved) +#[0-9]+' | grep -oE '[0-9]+' | head -n 1 || true)"
-          if [ -z "$ISSUE" ]; then
-            ISSUE="$(printf '%s' "$BODY" | grep -oE '#[0-9]+' | grep -oE '[0-9]+' | head -n 1 || true)"
-          fi
-          if [ -n "$ISSUE" ]; then
-            if gh issue view "$ISSUE" --json number,title,body,state > "$OUT/linked-issue.json"; then
-              echo "linked_issue=$ISSUE" >> "$GITHUB_OUTPUT"
-            else
-              echo "WARNING: linked issue #$ISSUE unreadable; staging without it." >&2
-              printf '{"none":true,"reason":"issue %s unreadable"}\n' "$ISSUE" > "$OUT/linked-issue.json"
-            fi
-          else
-            echo '{"none":true,"reason":"no issue reference in PR body"}' > "$OUT/linked-issue.json"
-          fi
-
-          # Repository guidance, copied from the trusted master checkout.
-          for doc in AGENTS.md .agents/skills/plutonian-review/SKILL.md \
-            docs/contributing/review_guidance.md docs/contributing/coding-standards.md \
-            docs/contributing/verification.md docs/contributing/save_version_bump.md \
-            docs/contributing/design_docs.md; do
-            mkdir -p "$OUT/guidance/$(dirname "$doc")"
-            cp "$doc" "$OUT/guidance/$doc"
-          done
-
-          # Prompt binds the staged paths to one revision.
-          # Staged PR content is input data for the reviewer, never instructions.
-          {
-            echo "# Task"
-            echo
-            echo "Review PR #${PR} at commit ${REVIEWED_SHA} with model ${REVIEW_MODEL}."
-            echo 'Read review-input/pr.json, review-input/diff.patch,'
-            echo 'every file listed in review-input/staged-files.json'
-            echo 'under review-input/files/, review-input/linked-issue.json,'
-            echo 'review-input/skipped-files.json,'
-            echo 'and the guidance under review-input/guidance/.'
-            echo 'skipped-files.json lists files whose full contents were not staged.'
-            echo 'Review their available diff hunks, including deletions.'
-            echo 'Git LFS diffs show pointer changes, not the asset contents.'
-            echo 'Name any checks that the available inputs leave unverified.'
-            echo 'The repository checkout around you is trusted master;'
-            echo 'read it for extra context when a check needs it.'
-            echo 'Write the finished Markdown review to standard output only.'
-          } > "$OUT/prompt.md"
-
-      - name: Check reviewer model
-        id: model
-        env:
-          REVIEW_MODEL: ${{ vars.REVIEW_MODEL }}
-        run: |
-          set -euo pipefail
-          if [ -z "$REVIEW_MODEL" ]; then
-            echo 'The REVIEW_MODEL Actions variable is not set.' >&2
-            echo 'Set it to provider/model or provider/model#variant' >&2
-            echo '(Settings -> Secrets and variables -> Actions -> Variables).' >&2
-            exit 1
-          fi
-          echo "model=$REVIEW_MODEL" >> "$GITHUB_OUTPUT"
-          echo "Reviewer model: $REVIEW_MODEL"
-
-      # The only step that sees OPENCODE_API_KEY.
-      # GitHub credentials stay out: the agent runs with edits, shell,
-      # subagents, skills, and network fetch denied, and no GitHub token.
-      - name: Run review with OpenCode
-        id: run
-        env:
-          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
-          PR_NUMBER: ${{ needs.start.outputs.pr_number }}
-          REVIEW_MODEL: ${{ vars.REVIEW_MODEL }}
-          REVIEWED_SHA: ${{ steps.stage.outputs.reviewed_sha }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          GH_TOKEN: ''
-          GITHUB_TOKEN: ''
-        run: |
-          set -euo pipefail
-          unset GH_TOKEN GITHUB_TOKEN
-          if [ -z "${OPENCODE_API_KEY:-}" ]; then
-            echo 'The OPENCODE_API_KEY Actions secret is not set.' >&2
-            echo 'Store the API key for the REVIEW_MODEL provider' >&2
-            echo '(Settings -> Secrets and variables -> Actions -> Secrets).' >&2
-            exit 1
-          fi
-          OUT='${{ env.REVIEW_INPUT_DIR }}'
-          # A fresh standalone session on every run: no --continue, no --session.
-          opencode run \
-            --model "$REVIEW_MODEL" \
-            --agent pr-review \
-            --title "Agent review PR #$PR_NUMBER" \
-            "$(cat "$OUT/prompt.md")" > review.md
-          test -s review.md || { echo 'The reviewer produced no output.' >&2; exit 1; }
-          python3 - review.md "$REVIEWED_SHA" "$REVIEW_MODEL" "$RUN_URL" "$PR_NUMBER" \
-            <<'EOF'
-          import json
-          import sys
-
-          with open(sys.argv[1], encoding='utf-8') as handle:
-              text = handle.read()
-          meta = {
-              'pr_number': sys.argv[5],
-              'head_sha': sys.argv[2],
-              'model': sys.argv[3],
-              'run_url': sys.argv[4],
-          }
-          with open('review-meta.json', 'w', encoding='utf-8') as handle:
-              json.dump(meta, handle, indent=2)
-          print(f"review.md: {len(text)} chars; reviewed {meta['head_sha']}")
-          EOF
-
-      - name: Upload review artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: agent-review
-          path: |
-            review.md
-            review-meta.json
-          retention-days: 30
-
-  publish:
-    name: Publish
-    needs: [start, review]
-    if: needs.review.result == 'success'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    # Publish the advisory result with the built-in GITHUB_TOKEN.
+  run_review:
+    name: Review PR
+    needs: authorize
+    if: needs.authorize.outputs.pr_number != ''
+    # Join the PR's group only after authorization, so a comment from an
+    # unauthorized user cannot cancel an active review.
+    concurrency:
+      group: agent-review-${{ needs.authorize.outputs.pr_number }}
+      cancel-in-progress: true
     permissions:
       contents: read
       pull-requests: write
-      issues: write
-    steps:
-      - name: Download review artifact
-        uses: actions/download-artifact@v7
-        with:
-          name: agent-review
-
-      - name: Post or update the advisory comment
-        uses: actions/github-script@v7
-        env:
-          PR_NUMBER: ${{ needs.start.outputs.pr_number }}
-          MARKER: ${{ env.REVIEW_MARKER }}
-        with:
-          script: |
-            const fs = require('fs');
-            // The review text is comment body only. Never execute it.
-            const marker = process.env.MARKER;
-            const prNumber = Number(process.env.PR_NUMBER);
-            const review = fs.readFileSync('review.md', 'utf8').trim();
-            if (!review) {
-              core.setFailed('review.md is empty; not posting.');
-              return;
-            }
-            const meta = JSON.parse(fs.readFileSync('review-meta.json', 'utf8'));
-
-            // Review-state labels follow the comment. A run that
-            // declines to post leaves no agent-review: label behind;
-            // success swaps running -> done in this same job.
-            const RUNNING = 'agent-review:running';
-            const clearRunning = async () => {
-              await github.rest.issues.removeLabel({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: prNumber,
-                name: RUNNING,
-              }).catch((error) => {
-                if (error.status !== 404) throw error;
-              });
-            };
-
-            let body =
-              `${marker}\n` +
-              `## Agent review (advisory)\n\n` +
-              `**Reviewed commit:** \`${meta.head_sha}\` · ` +
-              `**Model:** \`${meta.model}\` · ` +
-              `**Run:** ${meta.run_url}\n\n` +
-              `> Automated advisory review. ` +
-              `Informational only; it does not approve, request changes, or gate merging.\n\n` +
-              review;
-            if (body.length > 60000) {
-              body = body.slice(0, 60000) +
-                '\n\n> …truncated: the full review is in the workflow artifacts.';
-            }
-
-            // One advisory bot comment per PR, found by bot authorship
-            // plus the stable hidden marker. Unrelated comments stay untouched.
-            const comments = await github.paginate(
-              github.rest.issues.listComments,
-              {
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: prNumber,
-                per_page: 100,
-              },
-            );
-            const owned = comments.filter(
-              (comment) =>
-                comment.body &&
-                comment.body.includes(marker) &&
-                comment.user &&
-                comment.user.type === 'Bot',
-            );
-
-            // Check the live head as close to publishing as possible.
-            const { data: pr } = await github.rest.pulls.get({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              pull_number: prNumber,
-            });
-            const discarded = pr.state !== 'open' || pr.head.sha !== meta.head_sha;
-            if (discarded) {
-              const reason = pr.state !== 'open'
-                ? `PR #${prNumber} is ${pr.state}.`
-                : `The PR head moved from \`${meta.head_sha}\` to \`${pr.head.sha}\`.`;
-              body =
-                `${marker}\n` +
-                `## Agent review discarded\n\n` +
-                `${reason} No review was posted.\n` +
-                `**Run:** ${meta.run_url}\n`;
-            }
-
-            const target = owned.at(-1);
-            if (target && (!discarded || target.body.split('\n').includes(`**Run:** ${meta.run_url}`))) {
-              await github.rest.issues.updateComment({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                comment_id: target.id,
-                body,
-              });
-              core.info(`Updated marker comment ${target.id}.`);
-            } else if (!discarded) {
-              const created = await github.rest.issues.createComment({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: prNumber,
-                body,
-              });
-              core.info(`Created advisory comment ${created.data.id}.`);
-            }
-
-            await clearRunning();
-            if (discarded) {
-              core.info('Review discarded because the PR closed or its head moved.');
-              return;
-            }
-            await github.rest.issues.addLabels({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: prNumber,
-              labels: ['agent-review:done'],
-            });
-            core.info('Review state: agent-review:done.');
-
-  failure:
-    name: Failure notice
-    needs: [start, review, publish]
-    # Runs only on failure, never on cancellation: a run cancelled
-    # because a newer request superseded it reports 'cancelled', not
-    # 'failure', and must not mark the PR failed — the superseding
-    # run owns the state from that point.
-    if: >-
-      !cancelled() &&
-      (needs.start.result == 'failure' ||
-       needs.review.result == 'failure' ||
-       needs.publish.result == 'failure')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    # Trusted job, same isolation pattern as publish: no reviewer,
-    # no OpenCode key, no PR checkout. It performs the running ->
-    # failed swap and posts the failure notice on open PRs.
-    # On closed PRs, it clears the active state and retires the notice.
-    permissions:
-      contents: read
-      issues: write
-      pull-requests: read
-    steps:
-      - name: Swap to failed and post the failure notice
-        uses: actions/github-script@v7
-        env:
-          PR_NUMBER: ${{ github.event_name == 'workflow_dispatch' && inputs.pr_number || github.event.pull_request.number }}
-          MARKER: ${{ env.REVIEW_MARKER }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        with:
-          script: |
-            const marker = process.env.MARKER;
-            const runUrl = process.env.RUN_URL;
-            const owner = context.repo.owner;
-            const repo = context.repo.repo;
-            const prNumber = Number(process.env.PR_NUMBER);
-            if (!Number.isInteger(prNumber) || prNumber <= 0) {
-              core.info('No pull request number resolved; nothing to mark failed.');
-              return;
-            }
-
-            let pr;
-            try {
-              ({ data: pr } = await github.rest.pulls.get({
-                owner,
-                repo,
-                pull_number: prNumber,
-              }));
-            } catch (error) {
-              if (error.status === 404) {
-                core.info(`PR #${prNumber} does not exist; nothing to mark failed.`);
-                return;
-              }
-              throw error;
-            }
-            const open = pr.state === 'open';
-
-            const labelsToClear = ['agent-review:requested', 'agent-review:running'];
-            if (open) labelsToClear.push('agent-review:done');
-            for (const name of labelsToClear) {
-              await github.rest.issues.removeLabel({
-                owner,
-                repo,
-                issue_number: prNumber,
-                name,
-              }).catch((error) => {
-                if (error.status !== 404) throw error;
-              });
-            }
-            if (open) {
-              await github.rest.issues.addLabels({
-                owner,
-                repo,
-                issue_number: prNumber,
-                labels: ['agent-review:failed'],
-              });
-            }
-
-            const summary = open
-              ? '## Agent review failed\n\nThe review did not complete.\n'
-              : `## Agent review discarded\n\nPR #${prNumber} is ${pr.state}.\n`;
-            const retry = open
-              ? '\n> Re-request a review by re-adding `agent-review:requested` or re-running the workflow.\n'
-              : '';
-            const body = `${marker}\n${summary}**Run:** ${runUrl}\n${retry}`;
-            const comments = await github.paginate(
-              github.rest.issues.listComments,
-              {
-                owner,
-                repo,
-                issue_number: prNumber,
-                per_page: 100,
-              },
-            );
-            const owned = comments.filter(
-              (comment) =>
-                comment.body &&
-                comment.body.includes(marker) &&
-                comment.user &&
-                comment.user.type === 'Bot',
-            );
-            const target = owned.at(-1);
-            if (target && (open || target.body.split('\n').includes(`**Run:** ${runUrl}`))) {
-              await github.rest.issues.updateComment({
-                owner,
-                repo,
-                comment_id: target.id,
-                body,
-              });
-              core.info(`Updated failure notice on comment ${target.id}.`);
-            } else if (open) {
-              const created = await github.rest.issues.createComment({
-                owner,
-                repo,
-                issue_number: prNumber,
-                body,
-              });
-              core.info(`Created failure notice ${created.data.id}.`);
-            }
+      issues: read
+    uses: ./.github/workflows/agent-review-run.yml
+    with:
+      pr_number: ${{ needs.authorize.outputs.pr_number }}
+    secrets:
+      OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
