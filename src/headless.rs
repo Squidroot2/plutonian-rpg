@@ -11,7 +11,7 @@ use crate::{
     GameState,
     attributes::{AttributeId, AttributeRanks},
     combat::{Dead, Health, Hit},
-    content::{BackgroundId, Items, PlacedPickup, Placements, Powers, test_backgrounds},
+    content::{BackgroundId, Items, Locations, PlacedPickup, Placements, Powers, test_backgrounds},
     dungeon::{Area, DungeonProgress, DungeonTarget, UseDungeonTarget},
     equipment::Equipment,
     experience::{Experience, ExperienceNotice, LevelGained},
@@ -818,11 +818,11 @@ fn tuber_plants_grow_on_the_south_basin_shelf() {
         "every authored plant must be spawned"
     );
     world
-        .run_system_once(move |spatial: SpatialQuery| {
+        .run_system_once(move |spatial: SpatialQuery, locations: Res<Locations>| {
             for (id, position) in &plants {
                 assert_eq!(
-                    crate::cave::surface_location(*position),
-                    Some("SOUTH BASIN"),
+                    locations.hud_label(Area::Surface, *position),
+                    "SOUTH BASIN",
                     "{id} must grow in South Basin"
                 );
                 let ground = spatial
@@ -998,7 +998,7 @@ fn assert_authored_pickups_grounded(world: &mut World) {
         );
     }
     world
-        .run_system_once(move |spatial: SpatialQuery| {
+        .run_system_once(move |spatial: SpatialQuery, locations: Res<Locations>| {
             for (placement, _, position) in &placed {
                 let id = placement.id;
                 let origin = *position + Vec3::Y;
@@ -1038,7 +1038,7 @@ fn assert_authored_pickups_grounded(world: &mut World) {
                      at grounded height {}",
                     position.y
                 );
-                assert_pickup_on_area_ground(id, placement.area, *position);
+                assert_pickup_on_area_ground(id, placement.area, *position, &locations);
             }
         })
         .expect("the authored pickup grounding probe must run");
@@ -1051,7 +1051,12 @@ fn assert_authored_pickups_grounded(world: &mut World) {
 /// The remaining Surface ground is the outpost,
 /// where floors sit at several elevations (ice, decks, and mattresses),
 /// so the resting and walkable checks in the caller are its area check.
-fn assert_pickup_on_area_ground(id: crate::content::ContentId, area: Area, position: Vec3) {
+fn assert_pickup_on_area_ground(
+    id: crate::content::ContentId,
+    area: Area,
+    position: Vec3,
+    locations: &Locations,
+) {
     // A grounded pickup outside a known floor band rests on a wall, roof, or fin.
     const FLOOR_TOLERANCE_M: f32 = 1.0;
 
@@ -1063,64 +1068,69 @@ fn assert_pickup_on_area_ground(id: crate::content::ContentId, area: Area, posit
             "{id} must rest on the Old Relay floor: grounded height {}",
             position.y
         ),
-        Area::Surface => match crate::cave::surface_location(position) {
-            Some("HUSHCAP CAVERNS") => assert!(
-                (crate::cave::CHAMBER_FLOOR_Y - FLOOR_TOLERANCE_M
-                    ..=crate::cave::CHAMBER_FLOOR_Y + FLOOR_TOLERANCE_M)
-                    .contains(&position.y),
-                "{id} must rest on the cavern floor: grounded height {}",
-                position.y
-            ),
-            // The shelf elevation varies along the basin, so the locator is the check.
-            Some("SOUTH BASIN") => {}
-            None if crate::worm::surface_location(position).is_some() => assert_eq!(
-                crate::worm::surface_location(position),
-                Some("WORM NEST"),
-                "{id} must sit inside the worm nest hollow"
-            ),
-            // Outpost ground: see the doc comment above.
-            None => {}
-            Some(_) => unreachable!("cave locations are checked above"),
-        },
+        Area::Surface => {
+            // The shelf elevation varies along the basin, hollow, and outpost, so the locator is the check.
+            if locations.hud_label(Area::Surface, position) == "HUSHCAP CAVERNS" {
+                assert!(
+                    (crate::cave::CHAMBER_FLOOR_Y - FLOOR_TOLERANCE_M
+                        ..=crate::cave::CHAMBER_FLOOR_Y + FLOOR_TOLERANCE_M)
+                        .contains(&position.y),
+                    "{id} must rest on the cavern floor: grounded height {}",
+                    position.y
+                );
+            }
+        }
     }
+}
+
+fn shipped_locations() -> Locations {
+    ron::from_str(include_str!("../data/locations/catalog.location.ron"))
+        .expect("shipped location catalog parses")
 }
 
 #[test]
 fn area_ground_accepts_each_known_floor() {
     let id = crate::content::ContentId::new("area_ground_probe");
     let clearance = crate::inventory::PICKUP_GROUND_CLEARANCE_M;
+    let locations = shipped_locations();
     assert_pickup_on_area_ground(
         id,
         Area::Surface,
         Vec3::new(10.0, crate::cave::CHAMBER_FLOOR_Y + clearance, 110.0),
+        &locations,
     );
     assert_pickup_on_area_ground(
         id,
         Area::OldRelay,
         crate::dungeon::ORIGIN + Vec3::new(0.0, clearance, -20.0),
+        &locations,
     );
-    assert_pickup_on_area_ground(id, Area::Surface, Vec3::new(0.0, -1.9, 60.0));
-    assert_pickup_on_area_ground(id, Area::Surface, Vec3::new(-54.0, 0.02, -66.0));
-    assert_pickup_on_area_ground(id, Area::Surface, Vec3::new(10.5, -0.29, -4.8));
+    assert_pickup_on_area_ground(id, Area::Surface, Vec3::new(0.0, -1.9, 60.0), &locations);
+    assert_pickup_on_area_ground(id, Area::Surface, Vec3::new(-54.0, 0.02, -66.0), &locations);
+    assert_pickup_on_area_ground(id, Area::Surface, Vec3::new(10.5, -0.29, -4.8), &locations);
 }
 
 #[test]
 #[should_panic(expected = "must rest on the cavern floor")]
 fn area_ground_rejects_a_cavern_roof() {
+    let locations = shipped_locations();
     assert_pickup_on_area_ground(
         crate::content::ContentId::new("area_ground_probe"),
         Area::Surface,
         Vec3::new(10.0, crate::cave::CHAMBER_FLOOR_Y + 3.0, 110.0),
+        &locations,
     );
 }
 
 #[test]
 #[should_panic(expected = "must rest on the Old Relay floor")]
 fn area_ground_rejects_an_old_relay_roof() {
+    let locations = shipped_locations();
     assert_pickup_on_area_ground(
         crate::content::ContentId::new("area_ground_probe"),
         Area::OldRelay,
         crate::dungeon::ORIGIN + Vec3::new(0.0, 3.0, -20.0),
+        &locations,
     );
 }
 
@@ -1692,7 +1702,8 @@ fn assert_worm_nest_layout(world: &mut World) {
                 (Entity, &Transform, &Collider, &EncounterId),
                 With<crate::worm::Worm>,
             >,
-             pickups: Query<(&Transform, &crate::content::PlacedPickup)>| {
+             pickups: Query<(&Transform, &crate::content::PlacedPickup)>,
+             locations: Res<Locations>| {
                 let static_filter = SpatialQueryFilter::from_excluded_entities(actors.iter());
                 let nest_worms: Vec<_> = worms
                     .iter()
@@ -1745,8 +1756,8 @@ fn assert_worm_nest_layout(world: &mut World) {
                 assert_eq!(nest_pickups.len(), NEST_PICKUP_COUNT);
                 for (transform, placed) in nest_pickups {
                     assert_eq!(
-                        crate::worm::surface_location(transform.translation),
-                        Some("WORM NEST"),
+                        locations.hud_label(Area::Surface, transform.translation),
+                        "WORM NEST",
                         "pickup {} must sit inside the worm nest",
                         placed.id
                     );
@@ -1770,7 +1781,7 @@ fn assert_worm_nest_layout(world: &mut World) {
 
                 for trail_x in [TRAIL_HALFWAY_X, TRAIL_WEST_WAYSTONE_X] {
                     let origin = Vec3::new(trail_x, 0.5, -62.0);
-                    assert_eq!(crate::worm::surface_location(origin), None);
+                    assert_eq!(locations.hud_label(Area::Surface, origin), "SURFACE");
                     for nest_target in [Vec3::new(-48.0, 0.5, -67.0), Vec3::new(-54.0, 0.5, -66.5)]
                     {
                         let delta = nest_target - origin;

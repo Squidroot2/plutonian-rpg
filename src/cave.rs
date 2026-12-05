@@ -11,11 +11,7 @@ use crate::{
 use avian3d::prelude::ColliderConstructorHierarchyReady;
 use bevy::{gltf::Gltf, prelude::*};
 
-const BASIN_EDGE_Z: f32 = 28.0;
-const MOUTH_Z: f32 = 84.0;
 pub(crate) const FAR_WALL_Z: f32 = 161.0;
-const BASIN_HALF_WIDTH: f32 = 31.0;
-const CAVE_HIGH_VAULT_Y: f32 = 8.0;
 const CAVE_LIGHT_LUMENS: f32 = 40_000.0;
 /// Solid stalk collider name of the single glowing mushroom beside the South Basin ridge bend.
 #[cfg(test)]
@@ -37,21 +33,6 @@ const CAVE_MOUTH_LIGHT_COLOR: Color = Color::srgb(0.28, 0.84, 0.72);
 // All three chambers share the same floor elevation in the Blender terrain.
 #[cfg(any(test, feature = "smoke"))]
 pub(crate) const CHAMBER_FLOOR_Y: f32 = -5.5;
-
-pub(crate) fn surface_location(position: Vec3) -> Option<&'static str> {
-    if position.z >= MOUTH_Z
-        && position.z <= FAR_WALL_Z
-        && (0.0..=29.0).contains(&position.x)
-        && position.y <= CAVE_HIGH_VAULT_Y
-    {
-        Some("HUSHCAP CAVERNS")
-    } else if (BASIN_EDGE_Z..MOUTH_Z).contains(&position.z) && position.x.abs() <= BASIN_HALF_WIDTH
-    {
-        Some("SOUTH BASIN")
-    } else {
-        None
-    }
-}
 
 pub(crate) struct CavePlugin;
 

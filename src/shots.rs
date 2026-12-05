@@ -5,9 +5,10 @@ mod map;
 use crate::{
     CombatAudio, GameState, add_desktop_rendering, add_game_plugins,
     camera::{FollowCamera, Orbit},
-    cave::{CHAMBER_FLOOR_Y, surface_location},
-    content::{BackgroundId, Backgrounds},
+    cave::CHAMBER_FLOOR_Y,
+    content::{BackgroundId, Backgrounds, Locations},
     dialogue::Dialogue,
+    dungeon::Area,
     interaction::{InteractionTarget, Nearby},
     loading::LoadStatus,
     player::{Dodge, PLAYER_GROUND_OFFSET, Player},
@@ -398,6 +399,7 @@ struct WorldDrive<'w, 's> {
     nearby: Res<'w, Nearby>,
     menu: Res<'w, PlayerMenu>,
     spatial: SpatialQuery<'w, 's>,
+    locations: Res<'w, Locations>,
     tabs: Query<'w, 's, (Entity, &'static MenuTab)>,
     windows: Query<'w, 's, Entity, With<Window>>,
     cameras: Query<'w, 's, Entity, With<FollowCamera>>,
@@ -497,8 +499,10 @@ fn drive_world(mut drive: WorldDrive) {
                     5.0,
                 );
                 assert_eq!(
-                    surface_location(transform.translation),
-                    Some("HUSHCAP CAVERNS")
+                    drive
+                        .locations
+                        .hud_label(Area::Surface, transform.translation),
+                    "HUSHCAP CAVERNS"
                 );
                 *drive.step = ShotStep::SettleCavern(SETTLE_FRAMES);
             }

@@ -19,9 +19,8 @@ pub(crate) mod trade_ui;
 use crate::{
     GameState,
     camera::{Orbit, orbit_forward},
-    cave,
     combat::{Health, Uumma},
-    content::{Items, Powers},
+    content::{Items, Locations, Powers},
     controls::{Control, Keybinds},
     dialogue::{Dialogue, DialogueCatalog, Speaker},
     dungeon::{Area, DungeonProgress, DungeonTarget},
@@ -42,7 +41,7 @@ use bevy::{app::AppExit, asset::AssetId, picking::hover::PickingInteraction, pre
 
 pub struct GameUiPlugin;
 #[derive(Component)]
-struct LocationText;
+struct RegionText;
 #[derive(Component)]
 struct Compass;
 #[derive(Component)]
@@ -270,7 +269,7 @@ fn setup(mut commands: Commands) {
         ))
         .with_children(|hud| {
             hud.spawn((
-                LocationText,
+                RegionText,
                 Text::default(),
                 text_style(18.0),
                 Pickable::IGNORE,
@@ -894,28 +893,28 @@ fn style_confirm_buttons(
 fn refresh_hud(
     state: Res<State<GameState>>,
     layout: Res<WorldLayout>,
+    locations: Option<Res<Locations>>,
     player: Query<(&Player, &Transform)>,
-    mut hud: Query<&mut Text, With<LocationText>>,
+    mut hud: Query<&mut Text, With<RegionText>>,
 ) {
     let Ok(mut text) = hud.single_mut() else {
         return;
     };
     let player = player.single().ok();
     let area = player.map_or(Area::Surface, |(player, _)| player.area);
-    let location = match (state.get(), *layout, area) {
-        (GameState::Boot | GameState::Title | GameState::Loading | GameState::GameOver, _, _) => "",
-        (_, _, Area::OldRelay) => "THE OLD RELAY",
-        (_, WorldLayout::Outpost, Area::Surface) => player
-            .and_then(|(_, pose)| {
-                crate::crossing::surface_location(pose.translation)
-                    .or_else(|| cave::surface_location(pose.translation))
-                    .or_else(|| crate::worm::surface_location(pose.translation))
-            })
-            .unwrap_or("OUTPOST / NIVALIS"),
-        (_, WorldLayout::SmokeArena, Area::Surface) => "SMOKE ARENA",
+    let label = match (state.get(), *layout) {
+        (GameState::Boot | GameState::Title | GameState::Loading | GameState::GameOver, _) => "",
+        (_, WorldLayout::SmokeArena) => match area {
+            Area::Surface => "SMOKE ARENA",
+            _ => area.hud_label(),
+        },
+        (_, WorldLayout::Outpost) => match (player, locations.as_deref()) {
+            (Some((_, pose)), Some(locations)) => locations.hud_label(area, pose.translation),
+            _ => area.hud_label(),
+        },
     };
-    if text.as_str() != location {
-        **text = location.to_owned();
+    if text.as_str() != label {
+        **text = label.to_owned();
     }
 }
 
@@ -2026,5 +2025,97 @@ mod tests {
         app.update();
         assert_eq!(bar(&mut app), Visibility::Inherited);
         assert_eq!(fill(&mut app), (percent(80), 1.0));
+    }
+
+    #[test]
+    fn refresh_hud_tracks_regions_area_transfers_and_smoke_arena() {
+        let mut app = App::new();
+        app.add_plugins(bevy::state::app::StatesPlugin);
+        app.init_state::<GameState>();
+        app.insert_resource(WorldLayout::Outpost);
+        let locations = Locations {
+            locations: Vec::new(),
+            landmarks: Vec::new(),
+            regions: vec![
+                crate::content::RegionDefinition {
+                    id: crate::content::ContentId::new("vault"),
+                    label: "VAULT".to_owned(),
+                    area: Area::Surface,
+                    min_y: None,
+                    max_y: Some(4.0),
+                    bounds: crate::content::RegionBounds::Box {
+                        min: [10.0, 20.0],
+                        max: [20.0, 30.0],
+                    },
+                },
+                crate::content::RegionDefinition {
+                    id: crate::content::ContentId::new("town"),
+                    label: "TOWN".to_owned(),
+                    area: Area::Surface,
+                    min_y: None,
+                    max_y: None,
+                    bounds: crate::content::RegionBounds::Box {
+                        min: [-5.0, -5.0],
+                        max: [5.0, 5.0],
+                    },
+                },
+            ],
+        };
+        app.insert_resource(locations);
+        app.add_systems(Update, refresh_hud);
+
+        let hud = app.world_mut().spawn((RegionText, Text::default())).id();
+        let player = app
+            .world_mut()
+            .spawn((Player::default(), Transform::from_translation(Vec3::ZERO)))
+            .id();
+        let hud_text = |app: &App| -> String {
+            app.world()
+                .get::<Text>(hud)
+                .expect("HUD region text")
+                .as_str()
+                .to_owned()
+        };
+
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        app.update();
+        app.update();
+        assert_eq!(hud_text(&app), "TOWN");
+
+        for (area, position, expected) in [
+            (Area::Surface, Vec3::new(0.0, 0.0, -20.0), "SURFACE"),
+            (Area::Surface, Vec3::new(15.0, 0.0, 25.0), "VAULT"),
+            (Area::Surface, Vec3::new(15.0, 8.0, 25.0), "SURFACE"),
+            (Area::Surface, Vec3::ZERO, "TOWN"),
+            (Area::OldRelay, Vec3::ZERO, "THE OLD RELAY"),
+            (Area::Surface, Vec3::new(15.0, 0.0, 25.0), "VAULT"),
+        ] {
+            let mut entity = app.world_mut().entity_mut(player);
+            entity.get_mut::<Player>().expect("player").area = area;
+            entity
+                .get_mut::<Transform>()
+                .expect("transform")
+                .translation = position;
+            app.update();
+            assert_eq!(hud_text(&app), expected);
+        }
+
+        *app.world_mut().resource_mut::<WorldLayout>() = WorldLayout::SmokeArena;
+        app.world_mut()
+            .entity_mut(player)
+            .get_mut::<Player>()
+            .expect("player")
+            .area = Area::Surface;
+        app.update();
+        assert_eq!(hud_text(&app), "SMOKE ARENA");
+
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Title);
+        app.update();
+        app.update();
+        assert_eq!(hud_text(&app), "");
     }
 }

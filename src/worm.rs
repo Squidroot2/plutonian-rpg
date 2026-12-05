@@ -14,10 +14,6 @@ use bevy::{
     color::Mix, gltf::GltfMaterialName, prelude::*, world_serialization::WorldInstanceReady,
 };
 
-const NEST_MIN_X: f32 = -63.5;
-const NEST_MAX_X: f32 = -35.0;
-const NEST_MIN_Z: f32 = -79.5;
-const NEST_MAX_Z: f32 = -55.5;
 const NEST_FILL_LIGHT_POS: Vec3 = Vec3::new(-47.0, 4.5, -66.5);
 const NEST_FILL_LIGHT_COLOR: Color = Color::srgb(0.28, 0.48, 0.74);
 const NEST_FILL_LIGHT_LUMENS: f32 = 35_000.0;
@@ -26,12 +22,6 @@ const NEST_LANTERN_POS: Vec3 = Vec3::new(-54.85, 0.85, -67.25);
 const NEST_LANTERN_COLOR: Color = Color::srgb(1.0, 0.52, 0.20);
 const NEST_LANTERN_LUMENS: f32 = 8_000.0;
 const NEST_LANTERN_RANGE_M: f32 = 7.0;
-
-pub(crate) fn surface_location(position: Vec3) -> Option<&'static str> {
-    ((NEST_MIN_X..=NEST_MAX_X).contains(&position.x)
-        && (NEST_MIN_Z..=NEST_MAX_Z).contains(&position.z))
-    .then_some("WORM NEST")
-}
 
 pub(crate) const MODEL: EnemyModel = EnemyModel {
     path: "models/ice_worm.glb",
@@ -266,20 +256,6 @@ pub(crate) fn spawn(
 mod tests {
     use super::*;
     use bevy::ecs::system::RunSystemOnce;
-
-    #[test]
-    fn surface_location_identifies_only_the_worm_nest_hollow() {
-        assert_eq!(
-            surface_location(Vec3::new(-47.0, 0.0, -66.5)),
-            Some("WORM NEST")
-        );
-        assert_eq!(
-            surface_location(Vec3::new(-54.0, 0.0, -67.0)),
-            Some("WORM NEST")
-        );
-        assert_eq!(surface_location(Vec3::new(-4.0, 0.0, -62.0)), None);
-        assert_eq!(surface_location(Vec3::new(0.0, 0.0, 0.0)), None);
-    }
 
     #[test]
     fn nest_lights_illuminate_the_hollow_and_scout_lantern_only_in_outpost() {

@@ -159,7 +159,6 @@ impl Projection {
         let points = locations
             .landmarks
             .iter()
-            .filter(|landmark| !matches!(landmark.kind, LandmarkKind::WaystoneTrail(_)))
             .flat_map(|landmark| landmark.kind.points())
             .chain(
                 locations
@@ -287,7 +286,6 @@ fn spawn_surface(
                     ));
                 }
             }
-            LandmarkKind::WaystoneTrail(_) => {}
         }
     }
     for location in known_locations(locations, discovered).filter(|l| l.area == Area::Surface) {
@@ -362,7 +360,7 @@ mod tests {
     }
 
     #[test]
-    fn the_surface_omits_waystones_and_discovery_puts_pins_on_their_own_sheet() {
+    fn landmarks_are_charted_and_discovery_puts_pins_on_their_own_sheet() {
         let mut locations = catalog();
         let surface = locations
             .locations
@@ -449,7 +447,6 @@ mod tests {
                 LandmarkKind::Beacon(_) => marks[0] += 1,
                 LandmarkKind::Hatch(_) => marks[1] += 1,
                 LandmarkKind::Escarpment(points) => marks[2] += points.len() - 1,
-                LandmarkKind::WaystoneTrail(_) => {}
             }
         }
         assert_eq!(text_in(world, sheet), expected);

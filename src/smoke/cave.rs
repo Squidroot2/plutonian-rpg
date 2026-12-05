@@ -8,9 +8,10 @@ use crate::experience::test_support::{XpBaseline, assert_xp_award};
 use crate::{
     GameState,
     camera::{FollowCamera, Orbit},
-    cave::{CHAMBER_FLOOR_Y, surface_location},
+    cave::CHAMBER_FLOOR_Y,
     combat::{ConfirmedHit, Dead, Hit},
     content::Locations,
+    dungeon::Area,
     enemy::{Enemy, ranged::SpitProjectile},
     experience::{DiscoveredLocations, Experience, ExperienceReward},
     hushcap::Hushcap,
@@ -281,7 +282,12 @@ pub(super) fn check_route(
 /// At [`VILLAGE_VIEW`], [`BEND_VIEW`], [`REVEAL`], and the final waypoint, this frames `orbit`
 /// on the landmark under inspection and transitions to the corresponding capture phase; all
 /// other waypoints simply advance to `CaveCheck::Approach(index + 1)`.
-fn advance_approach(index: usize, position: Vec3, orbit: &mut Orbit) -> CaveCheck {
+fn advance_approach(
+    index: usize,
+    position: Vec3,
+    locations: &Locations,
+    orbit: &mut Orbit,
+) -> CaveCheck {
     if index == VILLAGE_VIEW {
         let to_guide = crate::cave::GUIDE_MUSHROOM_CAP_POS.xz() - position.xz();
         // Offset yaw slightly so the player's silhouette sits beside the distant mushroom.
@@ -290,20 +296,23 @@ fn advance_approach(index: usize, position: Vec3, orbit: &mut Orbit) -> CaveChec
         orbit.pitch = 0.08;
         CaveCheck::GuideView(None)
     } else if index == BEND_VIEW {
-        assert_eq!(surface_location(position), Some("SOUTH BASIN"));
+        assert_eq!(locations.hud_label(Area::Surface, position), "SOUTH BASIN");
         let to_mouth = Vec2::new(14.0, 84.0) - position.xz();
         orbit.yaw = (-to_mouth.x).atan2(-to_mouth.y);
         orbit.distance = 5.0;
         orbit.pitch = 0.14;
         CaveCheck::BendView(None)
     } else if index == REVEAL {
-        assert_eq!(surface_location(position), Some("SOUTH BASIN"));
+        assert_eq!(locations.hud_label(Area::Surface, position), "SOUTH BASIN");
         orbit.yaw = std::f32::consts::PI;
         orbit.distance = 3.8;
         orbit.pitch = 0.30;
         CaveCheck::Reveal(None)
     } else if index + 1 == OUTBOUND.len() {
-        assert_eq!(surface_location(position), Some("HUSHCAP CAVERNS"));
+        assert_eq!(
+            locations.hud_label(Area::Surface, position),
+            "HUSHCAP CAVERNS"
+        );
         orbit.yaw = std::f32::consts::PI - 0.40;
         CaveCheck::Interior(None)
     } else {
@@ -389,7 +398,7 @@ pub(super) fn drive(
         }
         CaveCheck::Approach(index) => {
             if reached(&mut keys, &mut orbit, position, waypoint(index)) {
-                *phase = advance_approach(index, position, &mut orbit);
+                *phase = advance_approach(index, position, &locations, &mut orbit);
             }
         }
         CaveCheck::GuideView(None) => {
