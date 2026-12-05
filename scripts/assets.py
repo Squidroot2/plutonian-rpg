@@ -1862,6 +1862,63 @@ def mycelium():
     save_export('mycelium')
 
 
+def center_on_ground():
+    """Move every object so the scene's bounding box sits centered on a base origin."""
+    bpy.context.view_layer.update()
+    corners = [obj.matrix_world @ Vector(corner)
+               for obj in bpy.context.scene.objects for corner in obj.bound_box]
+    shift = Vector((-(min(corner.x for corner in corners)+max(corner.x for corner in corners))/2,
+                    -(min(corner.y for corner in corners)+max(corner.y for corner in corners))/2,
+                    -min(corner.z for corner in corners)))
+    for obj in bpy.context.scene.objects:
+        obj.location += shift
+    bpy.context.view_layer.update()
+
+
+def tuber_plant():
+    """Build the base-origin tuber plant gatherable that grows on the South Basin shelf."""
+    reset()
+    rng = random.Random(31)
+    rind = material('Tuber rind', (.30, .22, .13))
+    flesh = material('Starchy tuber flesh', (.88, .72, .42), .5)
+    leaf = material('Frost-hardened leaf', (.11, .33, .30))
+    midrib = material('Pale leaf midrib', (.50, .66, .62), .45)
+    frost = material('Deposited frost', (.52, .68, .71))
+
+    tuber = ico('Tuber', (0, 0, .075), (.135, .115, .085), rind, 2)
+    for vertex in tuber.data.vertices:
+        vertex.co *= rng.uniform(.87, 1.0)
+    # The pale broken skin shows the starch the plant stores against the cold.
+    ico('Exposed tuber flesh', (0, -.04, .112), (.078, .062, .05), flesh, 2)
+    ico('Crown', (0, 0, .165), (.055, .055, .04), leaf, 2)
+
+    def leaf_ring(count, half_length, tilt, inner_radius, inner_height, phase):
+        radius = inner_radius + half_length*math.cos(tilt)
+        height = inner_height + half_length*math.sin(tilt)
+        for index in range(count):
+            angle = math.tau*index/count + phase
+            center = (math.cos(angle)*radius, math.sin(angle)*radius, height)
+            blade = ico('Leaf blade', center, (half_length, half_length*.42, .011), leaf, 2)
+            blade.rotation_euler = (0, -tilt, angle)
+            rib = ico('Leaf midrib', center, (half_length*.86, .009, .016), midrib, 2)
+            rib.rotation_euler = (0, -tilt, angle)
+
+    leaf_ring(7, .15, .5, .04, .17, .2)
+    leaf_ring(4, .10, 1.0, .03, .19, .6)
+    for index in range(6):
+        a = math.tau*index/6 + .35
+        c, s = math.cos(a), math.sin(a)
+        fungal_thread('Root filament', [(c*.05, s*.05, .055), (c*.15, s*.15, .034),
+                                        (c*.26, s*.26, .018), (c*.33, s*.33, .009)],
+                      .022, rind)
+    for index in range(5):
+        a = math.tau*index/5 + .9
+        shard = cone('Frost shard', (math.cos(a)*.25, math.sin(a)*.25, .04), .028, .08, frost)
+        shard.rotation_euler = (math.sin(a)*.3, -math.cos(a)*.3, 0)
+    center_on_ground()
+    save_export('tuber_plant')
+
+
 def old_relay():
     reset()
     rock = material('Relay basalt', (.092, .148, .19))
@@ -2528,6 +2585,8 @@ ASSET_REGISTRY = (
     AssetEntry('--build-crossing', tuple(crossing.MODELS), build_crossing_and_perimeter,
                export_order=17, rebuild_order=14, rebuild_builder=build_crossing),
     AssetEntry('--meat', tuple(MEAT_NAMES), meat_pickups, export_order=22, rebuild_order=5),
+    AssetEntry('--tuber', ('tuber_plant',), tuber_plant, export_selector=True,
+               export_order=23, rebuild_order=19),
     AssetEntry('--spear', ('plutonian', *SPEAR_NAMES, 'practice_dummy'),
                spear_assets, export_all=False),
     AssetEntry('--build-village', ('outpost', 'collision'), rebuild_village, export_all=False),

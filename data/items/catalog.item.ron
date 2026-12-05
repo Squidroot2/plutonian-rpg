@@ -360,6 +360,15 @@
         kind: Food(effects: (uumma: Some(Quicken(0.5)))),
     ),
     (
+        id: "tuber",
+        name: "Tuber",
+        description: "A starchy tuber dug from a South Basin plant. It stores the plant's energy against the cold.",
+        weight_hg: 10,
+        pickup_model: "models/tuber_plant.glb",
+        pickup_size_m: (0.66, 0.40, 0.70),
+        kind: Food(effects: (stamina: Some(Fortify(3)))),
+    ),
+    (
         id: "braised_worm",
         name: "Braised worm",
         description: "Ice worm meat cooked slowly until tender.",

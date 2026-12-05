@@ -8,13 +8,13 @@ use crate::{
     GameState,
     attributes::{AttributeId, AttributeRanks},
     combat::{Dead, Health, Hit},
-    content::{BackgroundId, Items, Powers, test_backgrounds},
+    content::{BackgroundId, Items, PlacedPickup, Placements, Powers, test_backgrounds},
     dungeon::{Area, DungeonProgress, DungeonTarget, UseDungeonTarget},
     equipment::Equipment,
     experience::{Experience, ExperienceNotice, LevelGained},
     guard::{GuardPost, OutpostSecurity},
     interaction::CorpseLoot,
-    inventory::{Inventory, ItemKind},
+    inventory::{Inventory, ItemKind, Pickup},
     level::Level,
     player::{CharacterProgress, NewBackground, NewPlayerName, Player, PlayerWorldExt},
     powers::KnownPowers,
@@ -388,14 +388,19 @@ fn assert_holstered_arms_after_attack(item: ItemKind) {
 }
 
 fn toggle_holster(app: &mut App) {
+    tap_key(app, KeyCode::KeyX, "x");
+}
+
+/// Tap a key through the keyboard events the headless app reads each frame.
+fn tap_key(app: &mut App, key_code: KeyCode, character: &str) {
     use bevy::input::{
         ButtonState,
         keyboard::{Key, KeyboardInput},
     };
     for state in [ButtonState::Pressed, ButtonState::Released] {
         app.world_mut().write_message(KeyboardInput {
-            key_code: KeyCode::KeyX,
-            logical_key: Key::Character("x".into()),
+            key_code,
+            logical_key: Key::Character(character.into()),
             state,
             text: None,
             repeat: false,
@@ -740,6 +745,218 @@ fn sleeping_six_days_replaces_killed_and_wounded_encounters_in_only_the_due_area
     });
     app.update();
     assert_eq!(app.world().actor_data::<CharacterProgress>().level.get(), 2);
+}
+
+#[test]
+fn tuber_plants_grow_on_the_south_basin_shelf() {
+    use bevy::ecs::system::RunSystemOnce;
+
+    let mut app = playing_game();
+    let world = app.world_mut();
+    let authored: Vec<_> = world
+        .resource::<Placements>()
+        .pickups()
+        .filter(|entry| entry.stack.item == ItemKind::Tuber)
+        .map(|entry| (entry.id, entry.renews))
+        .collect();
+    assert!(!authored.is_empty(), "South Basin must grow tuber plants");
+    assert!(
+        authored.iter().all(|(_, renews)| *renews),
+        "a gathered plant must return when its area renews"
+    );
+    let plants: Vec<_> = placed_pickups(world)
+        .into_iter()
+        .filter(|(_, stack, _)| stack.item == ItemKind::Tuber)
+        .map(|(placement, _, position)| (placement.id, position))
+        .collect();
+    assert_eq!(
+        plants.len(),
+        authored.len(),
+        "every authored plant must be spawned"
+    );
+    world
+        .run_system_once(move |spatial: SpatialQuery| {
+            for (id, position) in &plants {
+                assert_eq!(
+                    crate::cave::surface_location(*position),
+                    Some("SOUTH BASIN"),
+                    "{id} must grow in South Basin"
+                );
+                let ground = spatial
+                    .cast_ray(
+                        *position + Vec3::Y,
+                        Dir3::NEG_Y,
+                        5.0,
+                        true,
+                        &SpatialQueryFilter::default(),
+                    )
+                    .unwrap_or_else(|| panic!("{id} must stand on the basin shelf"));
+                assert!(
+                    (ground.distance - (1.0 + crate::inventory::PICKUP_GROUND_CLEARANCE_M)).abs()
+                        < 0.02,
+                    "{id} must rest on the shelf instead of floating"
+                );
+            }
+        })
+        .expect("the plant grounding probe must run");
+}
+
+#[test]
+fn gathered_tuber_plants_stay_gathered_across_a_save_and_return_when_the_basin_renews() {
+    // The renewal period is a tuning constant, so wait generously instead of pinning it.
+    // RESTOCK_DAYS is the same constant RESPAWN_DAYS is built from.
+    let max_sleeps =
+        usize::try_from(crate::trading::RESTOCK_DAYS).expect("renewal period fits in usize") * 4;
+
+    let directory =
+        std::env::temp_dir().join(format!("plutonian-tuber-test-{}", std::process::id()));
+    let mut app = playing_game();
+    let world = app.world_mut();
+    world.insert_resource(crate::save::SaveSlot::open(Some(directory.clone())));
+    world.actor_data_mut::<crate::player::PlayerName>().0 = "Tuber Test".into();
+    let plants = tuber_plant_ids(world);
+    assert!(!plants.is_empty(), "South Basin must grow tuber plants");
+    let gathered = u32::try_from(plants.len()).expect("plant counts fit in u32");
+
+    for id in &plants {
+        gather_plant(&mut app, *id);
+    }
+    assert_eq!(
+        app.world().actor_data::<Inventory>().count(ItemKind::Tuber),
+        gathered
+    );
+
+    sleep_at_bed(&mut app);
+    let checkpoint = app
+        .world()
+        .resource::<RunSave>()
+        .checkpoint()
+        .expect("bed save")
+        .collected_pickups
+        .clone();
+    assert!(
+        plants.iter().all(|id| checkpoint.contains(id)),
+        "the checkpoint must remember gathered plants"
+    );
+
+    app.world_mut()
+        .resource_mut::<NextState<GameState>>()
+        .set(GameState::Loading);
+    step_until(&mut app, 20_000, |world| {
+        *world.resource::<State<GameState>>().get() == GameState::Playing
+    });
+    let world = app.world_mut();
+    assert!(
+        tuber_plant_ids(world).is_empty(),
+        "a gathered plant must stay gathered across a save and a load"
+    );
+    assert_eq!(
+        world.actor_data::<Inventory>().count(ItemKind::Tuber),
+        gathered
+    );
+
+    // Only a disposable kill starts an area's renewal clock.
+    let player = world.player_entity();
+    let worm = encounter(
+        world,
+        EncounterId::Added(crate::content::ContentId::new("near_trail_worm")),
+    );
+    world.write_message(Hit {
+        source: player,
+        target: worm,
+        damage: u16::MAX,
+        contact: None,
+    });
+    app.update();
+
+    let mut sleeps = 0;
+    while tuber_plant_ids(app.world_mut()).is_empty() {
+        assert!(
+            sleeps < max_sleeps,
+            "gathered plants must return once the basin renews"
+        );
+        sleep_at_bed(&mut app);
+        sleeps += 1;
+    }
+    let world = app.world_mut();
+    let collected = &world.resource::<crate::content::CollectedPickups>().0;
+    assert!(
+        plants.iter().all(|id| !collected.contains(id)),
+        "a renewed plant is no longer gathered"
+    );
+    let checkpoint = world
+        .resource::<RunSave>()
+        .checkpoint()
+        .expect("the renewing sleep saved")
+        .collected_pickups
+        .clone();
+    assert!(
+        plants.iter().all(|id| !checkpoint.contains(id)),
+        "the checkpoint must agree with the renewed world"
+    );
+
+    gather_plant(&mut app, plants[0]);
+    assert_eq!(
+        app.world().actor_data::<Inventory>().count(ItemKind::Tuber),
+        gathered + 1,
+        "a returned plant must be gatherable again"
+    );
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+/// The placed pickups currently in the world, as (placement, stack, position).
+fn placed_pickups(world: &mut World) -> Vec<(PlacedPickup, Pickup, Vec3)> {
+    let mut query = world.query::<(&PlacedPickup, &Pickup, &Transform)>();
+    query
+        .iter(world)
+        .map(|(placement, stack, pose)| (*placement, *stack, pose.translation))
+        .collect()
+}
+
+fn tuber_plant_ids(world: &mut World) -> Vec<crate::content::ContentId> {
+    placed_pickups(world)
+        .into_iter()
+        .filter(|(_, stack, _)| stack.item == ItemKind::Tuber)
+        .map(|(placement, _, _)| placement.id)
+        .collect()
+}
+
+/// Stand the player beside a placed pickup and gather it with the interact key.
+fn gather_plant(app: &mut App, id: crate::content::ContentId) {
+    let world = app.world_mut();
+    let (_, _, position) = placed_pickups(world)
+        .into_iter()
+        .find(|(placement, ..)| placement.id == id)
+        .unwrap_or_else(|| panic!("{id} must be placed in the world"));
+    let player = world.player_entity();
+    world
+        .get_mut::<Transform>(player)
+        .expect("player transform")
+        .translation = position
+        + Vec3::new(
+            1.2,
+            crate::player::PLAYER_GROUND_OFFSET - crate::inventory::PICKUP_GROUND_CLEARANCE_M,
+            0.0,
+        );
+    app.update();
+    app.update();
+    tap_key(app, KeyCode::KeyE, "e");
+    assert!(
+        !placed_pickups(app.world_mut())
+            .iter()
+            .any(|(placement, ..)| placement.id == id),
+        "{id} must be gathered"
+    );
+}
+
+fn sleep_at_bed(app: &mut App) {
+    let world = app.world_mut();
+    let bed = world
+        .query_filtered::<Entity, With<Bed>>()
+        .single(world)
+        .expect("outpost bed");
+    world.write_message(SaveAtBed(bed));
+    app.update();
 }
 
 #[test]

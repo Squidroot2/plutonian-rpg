@@ -14,6 +14,11 @@
         (id: "worm_nest_batteries", area: Surface, position: (-54.4, 2.0, -67.6), stack: (item: "battery", quantity: 3)),
         (id: "worm_nest_scrap", area: Surface, position: (-54.8, 2.0, -65.5), stack: (item: "scrap", quantity: 3)),
         (id: "worm_nest_methane", area: Surface, position: (-53.3, 2.0, -67.4), stack: (item: "methane_pouch", quantity: 2)),
+        (id: "south_basin_tuber_east", area: Surface, position: (9.5, 2.0, 34.5), stack: (item: "tuber", quantity: 1), renews: true),
+        (id: "south_basin_tuber_flank", area: Surface, position: (-17.0, 2.0, 62.0), stack: (item: "tuber", quantity: 1), renews: true),
+        (id: "south_basin_tuber_bend", area: Surface, position: (-18.0, 2.0, 74.0), stack: (item: "tuber", quantity: 1), renews: true),
+        (id: "south_basin_tuber_ridge", area: Surface, position: (-4.0, 2.0, 80.0), stack: (item: "tuber", quantity: 1), renews: true),
+        (id: "south_basin_tuber_mouth", area: Surface, position: (16.0, 2.0, 79.0), stack: (item: "tuber", quantity: 1), renews: true),
     ],
     encounters: [
         (id: "near_trail_worm", enemy: "ice_worm", area: Surface, position: (14.0, 2.0, -27.0), yaw_degrees: 0.0),

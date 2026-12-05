@@ -36,6 +36,7 @@ Runtime exports are checked in under `assets/models/`, so Blender is not needed 
 | `listening_flats`, `listening_flats_collision` | Crossing road, valley, and perimeter collision |
 | `nivalis_gate`, `vellik`, `crossing_wagon` | Moving gate leaf and caravan models |
 | `worm_meat`, `roach_meat`, `mycelium` | Corpse loot pickup models |
+| `tuber_plant` | South Basin tuber plant gatherable, used as the Tuber pickup model |
 | `field_armor`, `reinforced_armor`, `field_helmet`, `reinforced_helmet` | Equipment sources, each exporting pickup and `_worn` GLBs |
 | `field_spear`, `trident` | Weapons sharing the spear animations, each exporting pickup and `_worn` GLBs |
 | `hushcap_staff` | Cut cavern stalk with a flat pickup and a two-handed `_worn` export |
@@ -93,6 +94,9 @@ The validator reads per-item pickup dimensions from `data/items/catalog.item.ron
 It checks the equipment and small loot exports against those dimensions.
 
 Pass `-- --meat` to regenerate the two meat pickup models.
+
+Pass `-- --tuber` to regenerate the tuber plant source and export.
+Use `-- --export --tuber` to re-export its edited Blender source.
 
 Pass `-- --power-manual` to regenerate the shared Power manual source and export.
 
