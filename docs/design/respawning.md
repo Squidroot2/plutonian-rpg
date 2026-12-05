@@ -80,6 +80,23 @@ and does not move it.
 A wounded enemy keeps its wounds until its area renews
 because something in the area died.
 
+## Gathered plants
+
+A pickup placement can declare that it renews with its area.
+The tuber plants in South Basin do:
+a gathered plant returns with the same renewal
+that replaces the area's disposable enemies,
+so a food source never becomes a finite resource.
+One-time loot, such as manuals and stored weapons,
+stays collected.
+
+Renewal forgets that a renewing pickup was gathered,
+and the bed checkpoint written by the same sleep
+does not remember it as gathered either,
+so loading that checkpoint shows the plant again.
+The renewal flag lives in the placement catalog,
+so it adds nothing to the save format.
+
 ## Rewards
 
 Every kill of a disposable enemy drops its definition's loot

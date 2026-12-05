@@ -107,6 +107,11 @@ Food can increase a pool's maximum or speed up its recovery until you sleep.
 Cooked meals give stronger bonuses,
 and worm-shroom soup benefits both health and Uumma.
 
+Tuber plants grow on the ice in South Basin and give one Tuber each when gathered.
+A tuber eaten raw adds a little stamina until you sleep.
+A gathered plant returns when its area renews,
+so stamina food never runs out for good.
+
 ## Character and experience
 
 The Character tab shows your name, profession, Vitality, Endurance, Agility, Strength,

@@ -41,6 +41,10 @@ pub(crate) struct PickupPlacement {
     pub(crate) area: Area,
     pub(crate) position: [f32; 3],
     pub(crate) stack: Pickup,
+    /// Whether a gathered pickup returns when its area renews.
+    /// Plants and other gathered food sources renew; one-time loot does not.
+    #[serde(default)]
+    pub(crate) renews: bool,
 }
 
 #[derive(Clone, Deserialize)]
@@ -106,6 +110,13 @@ impl Placements {
 
     pub(crate) fn pickups(&self) -> impl Iterator<Item = &PickupPlacement> {
         self.pickups.iter()
+    }
+
+    /// The pickups that return when `area` renews, such as gathered plants.
+    pub(crate) fn renewing_pickups(&self, area: Area) -> impl Iterator<Item = &PickupPlacement> {
+        self.pickups
+            .iter()
+            .filter(move |entry| entry.renews && entry.area == area)
     }
 
     pub(crate) fn validate(&self, items: &Items, enemies: &Enemies) -> Result<(), String> {

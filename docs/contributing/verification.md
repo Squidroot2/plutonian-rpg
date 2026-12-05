@@ -56,6 +56,14 @@ The harness loads shipped GLB world assets and builds Avian colliders on the CPU
 It omits audio playback and does not exercise rendering or real window input.
 Reserve desktop and CI smoke scenarios for checks that need pixels,
 such as rendered geometry, real picking, and window or focus behavior.
+
+The headless app runs `bevy::input::InputPlugin`,
+which clears `just_pressed` and `just_released` in `PreUpdate`.
+A `ButtonInput::press` issued before `app.update()` is therefore gone
+by the time an `Update` system reads it.
+Synthesize key presses through `KeyboardInput` messages instead,
+as `toggle_holster` and the `tap_key` helper in `src/headless.rs` do,
+or write the matching `bevy::input` events for mouse and keyboard.
 For changes to the smoke harness itself,
 run its headless tests with `cargo test --locked --features smoke`.
 

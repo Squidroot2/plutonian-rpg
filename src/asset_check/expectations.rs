@@ -139,6 +139,7 @@ pub(super) const LOOSE_PICKUP_CENTER_TOLERANCES: &[(ItemKind, f32)] = &[
     (ItemKind::WormMeat, POSITION_TOLERANCE_M),
     (ItemKind::RoachMeat, POSITION_TOLERANCE_M),
     (ItemKind::Mycelium, 0.08),
+    (ItemKind::Tuber, POSITION_TOLERANCE_M),
 ];
 
 pub(super) const LEGS: [&str; 2] = ["leg-1", "leg1"];

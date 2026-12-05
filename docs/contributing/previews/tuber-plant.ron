@@ -1,0 +1,9 @@
+#![enable(implicit_some)]
+
+(
+    model: "tuber_plant",
+    pickup_model: "tuber_plant",
+    shots: {
+        "pickup": (mount: Ground),
+    },
+)

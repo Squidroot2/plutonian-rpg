@@ -35,6 +35,7 @@ impl ItemKind {
     pub const RoachMeat: Self = Self(ContentId::new("roach_meat"));
     pub const Shortsword: Self = Self(ContentId::new("shortsword"));
     pub const Mycelium: Self = Self(ContentId::new("mycelium"));
+    pub const Tuber: Self = Self(ContentId::new("tuber"));
     pub const MethaneIce: Self = Self(ContentId::new("methane_ice"));
     pub const CarapaceShield: Self = Self(ContentId::new("carapace_shield"));
     pub const HushcapStaff: Self = Self(ContentId::new("hushcap_staff"));
@@ -42,7 +43,7 @@ impl ItemKind {
     pub const CrystalBoltManual: Self = Self(ContentId::new("crystal_bolt_manual"));
 
     pub const MATERIALS: [Self; 3] = [Self::Battery, Self::Scrap, Self::MethanePouch];
-    const REQUIRED: [Self; 22] = [
+    const REQUIRED: [Self; 23] = [
         Self::Battery,
         Self::Scrap,
         Self::MethanePouch,
@@ -60,6 +61,7 @@ impl ItemKind {
         Self::RoachMeat,
         Self::Shortsword,
         Self::Mycelium,
+        Self::Tuber,
         Self::MethaneIce,
         Self::CarapaceShield,
         Self::HushcapStaff,
