@@ -1,6 +1,9 @@
 //! Combat and quest XP, thresholds, and player level gains.
 use bevy::prelude::*;
 
+#[cfg(any(test, feature = "smoke"))]
+pub(crate) mod test_support;
+
 use crate::{
     GameState,
     combat::{ActorDefeated, CombatSystems, ConfirmedHit, Dead, Health},

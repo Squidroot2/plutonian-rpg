@@ -1,9 +1,5 @@
 //! Exercise the hostile quest branch with the real spear and interaction input.
-use super::{
-    SmokeCommands, capture,
-    dungeon::{XpBaseline, assert_xp_award},
-    inventory::pointer_click,
-};
+use super::{SmokeCommands, capture, inventory::pointer_click};
 use crate::{
     camera::{FollowCamera, Orbit},
     combat::{Dead, Health},
@@ -12,6 +8,7 @@ use crate::{
     dialogue::{Dialogue, DialogueCatalog},
     dungeon::{Area, DungeonTarget, HATCH},
     equipment::Equipment,
+    experience::test_support::{XpBaseline, assert_xp_award},
     experience::{DiscoveredLocations, Experience, ExperienceReward},
     interaction::{BEACON_RESTORED, CORE_RECOVERED_SOLO, InteractionTarget, Nearby, Target},
     inventory::{Inventory, ItemKind},

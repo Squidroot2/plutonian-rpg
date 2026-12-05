@@ -167,17 +167,13 @@ Plain waits for elapsed time remain appropriate when no reaction deadline is ass
   The short beacon interaction verifies that the core is protected in the bag, consumed on turn-in, and lights the beacon.
   With screenshots enabled, it captures the level-up banner and sparks after the beacon turn-in in `/tmp/plutonian-level-up.png`.
   The run prints `SMOKE PASS` and its duration, or reports the current phase if it reaches 60 virtual seconds.
-- `--smoke-world` loads the shipped outpost, checks transfers in all three tent chests, and walks out of and back into the tent to verify stored contents.
-  It also checks the Barracks weapon rack: non-weapon and full-rack refusals, two displayed weapons, withdrawal removing the model, and bed-save restoration of the racked weapons.
-  It checks grounded worm spawns, traversable routes, and pillar collision from four directions.
-  It sweeps the perimeter with the player capsule,
-  then sprints and jumps into the sealed gate to verify the player stays on the shelf.
-  It also checks hatch unlocking, the relay encounters, roach loot and XP, archive discovery, return and reentry, fall recovery, and combat defeat with and without a bed save.
-  In the archive it checks projectile cover, reads the log with the Hushcap alive, and uses a spear to defeat and loot it.
-  It verifies journal reward text, completion XP for The Last Light and Old Relay, and restoration of saved XP after combat defeat.
-  After leaving Old Relay it also reports the archive Hushcap to Nemi and checks the new quest's journal counters.
-  It saves at the cot, provokes the guards with a spear hit on Nemi, and verifies that defeat restores the checkpoint.
+- `--smoke-world` loads the shipped outpost and walks from the starting tent into the courtyard.
+  It checks that the player collapse plays through the Game Over fade,
+  then sends window-coordinate pointer input through Bevy picking to click **Continue** and return to the tent.
+  With screenshots enabled, it captures the tent, outpost, and death screen.
   It prints `WORLD SMOKE PASS` on success.
+  The shipped collision, chest and rack interactions, Old Relay progression and encounters,
+  and checkpoint rollback run in `cargo test --locked`.
 - `--smoke-nemi` isolates Nemi from the guards and checks spear damage, fleeing and returning, the failed quest entry, Nemi’s collapse and XP reward, and XP for opening the relay by completing Relight the Beacon.
   It prints `NEMI SMOKE PASS` on success.
 - `--smoke-cave` walks from the starting tent to Hushcap Caverns and back to the outpost.

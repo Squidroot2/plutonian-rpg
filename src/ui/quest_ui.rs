@@ -467,10 +467,15 @@ mod tests {
 
     #[test]
     fn clicking_subtabs_filters_rows_and_moves_the_selection() {
-        let mut app = quest_log_app(three_status_journal());
+        let journal = three_status_journal();
+        let relay_reward = journal
+            .completion_reward(OLD_RELAY)
+            .expect("Old Relay has a reward");
+        let mut app = quest_log_app(journal);
         assert_eq!(subtab(&app), QuestSubtab::Active);
         assert_eq!(rows(&mut app), [(OLD_RELAY.into(), QuestStatus::Active)]);
         assert_eq!(selection(&app), Some(OLD_RELAY.into()));
+        assert!(detail_texts(&mut app).contains(&format!("Completion reward | {relay_reward} XP")));
 
         click_subtab(&mut app, QuestSubtab::Completed);
         assert_eq!(
@@ -491,6 +496,33 @@ mod tests {
         click_subtab(&mut app, QuestSubtab::Active);
         assert_eq!(rows(&mut app), [(OLD_RELAY.into(), QuestStatus::Active)]);
         assert_eq!(selection(&app), Some(OLD_RELAY.into()));
+    }
+
+    #[test]
+    fn cavern_briefing_shows_an_empty_defeat_counter_in_the_active_log() {
+        let mut journal = test_journal();
+        for action in [
+            QuestAction::TalkedToNemi,
+            QuestAction::RecoveredCore,
+            QuestAction::ReturnedCore,
+            QuestAction::EnteredRelay,
+            QuestAction::OpenedArchiveGate,
+            QuestAction::ReadSurveyLog,
+        ] {
+            journal.record(action);
+        }
+        journal.offer_cavern_report();
+        journal.record(QuestAction::ReportedArchiveHushcap);
+        let mut app = quest_log_app(journal);
+        app.update();
+        assert_eq!(
+            rows(&mut app),
+            [(CONTAIN_THE_HUSHCAPS.into(), QuestStatus::Active)]
+        );
+        assert_eq!(selection(&app), Some(CONTAIN_THE_HUSHCAPS.into()));
+        assert!(
+            detail_texts(&mut app).contains(&format!("Hushcaps defeated  0/{CAVERN_HUSHCAP_GOAL}"))
+        );
     }
 
     #[test]

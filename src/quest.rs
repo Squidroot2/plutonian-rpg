@@ -633,8 +633,8 @@ impl QuestJournal {
         self.status(id) == Some(QuestStatus::Completed)
     }
 
-    /// The authored completion reward for a quest, used by smoke checks.
-    #[cfg(feature = "smoke")]
+    /// The authored completion reward for a quest, used by gameplay checks.
+    #[cfg(any(test, feature = "smoke"))]
     pub(crate) fn completion_reward(&self, id: &str) -> Option<u64> {
         self.catalog.completion_xp(id).map(u64::from)
     }

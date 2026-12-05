@@ -1,13 +1,12 @@
 //! Opt-in desktop checks for live gameplay and shipped-map collisions.
 mod cave;
 mod crossing;
-mod dungeon;
 mod equipment;
 mod input;
 pub(crate) mod inventory;
 mod nemi;
-mod perimeter;
 mod spear;
+mod world;
 mod worm;
 
 pub(crate) use self::input::{IgnoreDesktopInput, SmokeInputPlugin};
@@ -42,7 +41,7 @@ use bevy::{
     app::AppExit,
     ecs::system::SystemParam,
     input::{InputSystems, keyboard::Key},
-    picking::hover::PickingInteraction,
+    picking::{PickingSystems, hover::PickingInteraction},
     prelude::*,
     render::view::screenshot::{Screenshot, save_to_disk},
     time::TimeUpdateStrategy,
@@ -228,39 +227,21 @@ impl Plugin for SmokePlugin {
                         }),
                 );
         } else {
-            app.add_systems(
-                OnEnter(GameState::Playing),
-                (
-                    check_pillar_collision,
-                    perimeter::check_geometry,
-                    worm::check_outpost_sites,
+            app.init_resource::<world::WorldCheck>()
+                .add_systems(
+                    PreUpdate,
+                    world::check_death_screen
+                        .before(PickingSystems::ProcessInput)
+                        .run_if(in_state(GameState::GameOver)),
                 )
-                    .run_if(run_once),
-            )
-            .init_resource::<dungeon::WorldCheck>()
-            .add_systems(
-                PreUpdate,
-                dungeon::check_death_screen
-                    .after(InputSystems)
-                    .run_if(in_state(GameState::GameOver)),
-            )
-            .add_systems(
-                PreUpdate,
-                dungeon::drive
-                    .after(InputSystems)
-                    .before(crate::player::input)
-                    .before(crate::ui::pause)
-                    .run_if(|state: Res<State<GameState>>| {
-                        matches!(
-                            state.get(),
-                            GameState::Playing
-                                | GameState::Looting
-                                | GameState::Storage
-                                | GameState::SleepMenu
-                                | GameState::Sleeping
-                        )
-                    }),
-            );
+                .add_systems(
+                    PreUpdate,
+                    world::drive
+                        .after(InputSystems)
+                        .before(crate::player::input)
+                        .before(crate::ui::pause)
+                        .run_if(in_state(GameState::Playing)),
+                );
         }
     }
 }
@@ -446,7 +427,7 @@ fn watchdog(
     swords: Option<Res<equipment::ShortswordStep>>,
     armor: Option<Res<EquipmentSmoke>>,
     arena: Option<Res<ArenaStep>>,
-    world: Option<Res<dungeon::WorldCheck>>,
+    world: Option<Res<world::WorldCheck>>,
     nemi: Option<Res<nemi::Check>>,
     cave: Option<Res<cave::CaveCheck>>,
     crossing: Option<Res<crossing::Check>>,
@@ -1115,69 +1096,6 @@ fn check_arena_wall(players: Query<&Collider, With<Player>>, mover: MoveAndSlide
         "the movement capsule must approach and stop at the arena wall, position {position:?}"
     );
     info!("ARENA COLLISION PASS: wall stops the character capsule");
-}
-
-// Exercise the same capsule and move-and-slide path used by character movement
-// against every authored pillar, without changing the player's live position.
-fn check_pillar_collision(
-    nodes: Query<(&Name, &GlobalTransform)>,
-    parents: Query<&ChildOf>,
-    colliders: Query<Entity, With<avian3d::prelude::Collider>>,
-    players: Query<&avian3d::prelude::Collider, With<Player>>,
-    mover: avian3d::prelude::MoveAndSlide,
-) {
-    use avian3d::prelude::*;
-    let capsule = players
-        .single()
-        .expect("pillar collision checks require exactly one player capsule");
-    let mut pillars = std::collections::BTreeMap::new();
-    for (name, transform) in &nodes {
-        if name.as_str().starts_with("Waystone") && !name.as_str().starts_with("Waystone lamp") {
-            pillars.insert(name.as_str().to_owned(), transform.translation());
-        }
-    }
-    assert!(
-        !pillars.is_empty(),
-        "pillar collision checks require trail pillars in the loaded scene"
-    );
-    for (name, center) in &pillars {
-        // A few cave pillars sit against walls. Isolate each pillar's actual
-        // collider descendants so a wall cannot mask a missing pillar collider.
-        let excluded = colliders.iter().filter(|entity| {
-            !std::iter::once(*entity)
-                .chain(parents.iter_ancestors(*entity))
-                .any(|ancestor| {
-                    nodes
-                        .get(ancestor)
-                        .is_ok_and(|(ancestor_name, _)| ancestor_name.as_str() == name)
-                })
-        });
-        let filter = SpatialQueryFilter::from_excluded_entities(excluded);
-        for side in [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z] {
-            // Pillar meshes are 2.8 m tall with their origin at the center;
-            // put the player's 0.895 m half-height capsule just above the base.
-            let start = *center + side * 2.0 - Vec3::Y * 0.455;
-            let output = mover.move_and_slide(
-                capsule,
-                start,
-                Quat::IDENTITY,
-                -side * 5.0,
-                Duration::from_secs(1),
-                &MoveAndSlideConfig::default(),
-                &filter,
-                |_| MoveAndSlideHitResponse::Accept,
-            );
-            let gap = (output.position - *center).dot(side);
-            assert!(
-                (0.5..1.0).contains(&gap),
-                "{name}: character capsule passed through or failed to approach the pillar from {side:?}; final gap {gap}"
-            );
-        }
-    }
-    info!(
-        "PILLAR COLLISION PASS: {} pillars block the character capsule from four directions",
-        pillars.len()
-    );
 }
 
 #[cfg(test)]
