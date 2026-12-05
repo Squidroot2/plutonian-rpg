@@ -98,7 +98,7 @@ The normal save directory is `$XDG_DATA_HOME/plutonian-rpg` when `XDG_DATA_HOME`
 Otherwise it is `~/.local/share/plutonian-rpg` when `HOME` is absolute.
 If neither environment variable provides an absolute directory, file saving is unavailable.
 Smoke runs use a unique temporary directory instead.
-Each save is named `<player-name>-<unix-epoch-seconds>.save`.
+Saves written by the game are named `<player-name>-<unix-epoch-seconds>.save`.
 If that name already exists, the game appends `-2`, `-3`, and so on before the extension.
 The game discovers `.save` files by listing the directory.
 The former `save.bin` is ignored.
@@ -262,7 +262,7 @@ To capture a new fixture, play to the desired state, save at the bed, and quit.
 Run `cargo run --locked --bin plutonian-save -- inspect --json PATH > golden-saves/<scenario>/<scenario>.json`,
 where `PATH` names the captured save.
 
-Run `python3 scripts/saves/golden_saves.py` to build one `.save` per fixture
+Run `python3 scripts/saves/golden_saves.py` to build each fixture as `<scenario>.save`
 directly under the disposable, Git-ignored `target/golden-saves/` directory.
 The generator validates the complete new set before replacing its direct `.save` entries,
 so a failed fixture leaves the previous successful set available.
