@@ -1466,15 +1466,10 @@ pub(crate) fn reset_session(world: &mut World) {
     }
     world.insert_resource(clock);
     if let Some(save) = checkpoint {
-        // An area that is due for renewal on load returns its gathered plants
-        // with its encounters, so the restored session never hides them.
-        let mut collected = CollectedPickups(save.collected_pickups.clone());
-        for area in &due {
-            for entry in world.resource::<Placements>().renewing_pickups(*area) {
-                collected.0.remove(&entry.id);
-            }
-        }
-        world.insert_resource(collected);
+        // Collected pickups come straight from the checkpoint: a bed save
+        // already drops renewing pickups in areas that renewed, and no
+        // checkpoint written by save_at_bed is due on load.
+        world.insert_resource(CollectedPickups(save.collected_pickups.clone()));
         world.insert_resource(save.chests.clone());
         world.insert_resource(save.weapon_rack.clone());
         world.insert_resource(

@@ -804,7 +804,9 @@ fn tuber_plants_grow_on_the_south_basin_shelf() {
 #[test]
 fn gathered_tuber_plants_stay_gathered_across_a_save_and_return_when_the_basin_renews() {
     // The renewal period is a tuning constant, so wait generously instead of pinning it.
-    const MAX_SLEEPS: usize = 32;
+    // RESTOCK_DAYS is the same constant RESPAWN_DAYS is built from.
+    let max_sleeps =
+        usize::try_from(crate::trading::RESTOCK_DAYS).expect("renewal period fits in usize") * 4;
 
     let directory =
         std::env::temp_dir().join(format!("plutonian-tuber-test-{}", std::process::id()));
@@ -870,7 +872,7 @@ fn gathered_tuber_plants_stay_gathered_across_a_save_and_return_when_the_basin_r
     let mut sleeps = 0;
     while tuber_plant_ids(app.world_mut()).is_empty() {
         assert!(
-            sleeps < MAX_SLEEPS,
+            sleeps < max_sleeps,
             "gathered plants must return once the basin renews"
         );
         sleep_at_bed(&mut app);

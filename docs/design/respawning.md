@@ -13,6 +13,9 @@ with no disposable kill in that area.
 The period is a named constant (see Implementation notes).
 The day counter advances by one when the player sleeps at the tent bed.
 Respawning replaces bodies; it never erases records.
+A renewing pickup is the exception:
+renewal forgets that it was gathered,
+because the plant itself has grown back.
 
 ## Disposable and consequential actors
 

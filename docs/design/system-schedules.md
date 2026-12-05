@@ -36,8 +36,8 @@ the sections below identify the files that register their incoming and outgoing 
 | `CombatSystems::Resolve` | `Update`: `resolve_hits` → `delay_recovery_on_hit` → `mark_deaths` → `release_dead_colliders` → `update_hit_reactions` → `fade_looted_corpses` in [`src/combat.rs`](../../src/combat.rs). | Reactions, animations, audio and visual feedback, defeated-shot cleanup, corpse loot, quest credit, experience, save processing, and ranged HUD. |
 | `ExperienceUpdates` | `Update`: `age_notice` → `award_experience` in [`src/experience.rs`](../../src/experience.rs). | Save processing, experience notice, and Character, Quest and Map tabs. |
 | `SleepFadeSet` | `Update`: `advance_fade` in [`src/ui/sleep.rs`](../../src/ui/sleep.rs). | `BedSaveSet` and `SleepEffectsSet` read its requests. |
-| `BedSaveSet` | `Update`: `save_at_bed` in [`src/save.rs`](../../src/save.rs). | `renew_encounters`, HUD, status bars, prompts, and ranged HUD. |
-| `SleepEffectsSet` | `Update`: `sleep_without_saving` in [`src/save.rs`](../../src/save.rs). | `renew_encounters`. |
+| `BedSaveSet` | `Update`: `save_at_bed` in [`src/save.rs`](../../src/save.rs). | `renew_encounters` and `renew_pickups`, HUD, status bars, prompts, and ranged HUD. |
+| `SleepEffectsSet` | `Update`: `sleep_without_saving` in [`src/save.rs`](../../src/save.rs). | `renew_encounters` and `renew_pickups`. |
 
 The game also orders against Bevy's `InputSystems` in `PreUpdate`
 and `AnimationSystems`, `TransformSystems::Propagate` and `AssetEventSystems` in `PostUpdate`.
@@ -243,7 +243,7 @@ flowchart TD
     Sleeping --> Fade["SleepFadeSet: advance_fade"]
     Fade -->|Sleep: SleepWithoutSaving| Effects["SleepEffectsSet: apply sleep effects"]
     Fade -->|Sleep and Save: SaveAtBed| Save["BedSaveSet: commit snapshot and apply sleep effects"]
-    Effects --> Renewal["renew_encounters"]
+    Effects --> Renewal["renew_encounters, renew_pickups"]
     Save --> Renewal
     Fade -->|When the fade finishes| Playing
 ```
@@ -258,8 +258,10 @@ flowchart TD
    **Sleep** sends `SleepWithoutSaving`;
    `sleep_without_saving` in `SleepEffectsSet` applies the effects without saving.
    Both paths clear the day's meal and recompute the player pools at the same time they advance the clock.
-   `content::renew_encounters` consumes `RenewArea` after both sets in `Playing` or `Sleeping`
-   ([`src/save.rs`](../../src/save.rs), [`src/content/placements.rs`](../../src/content/placements.rs)).
+   `content::renew_encounters` and `inventory::renew_pickups` consume `RenewArea`
+   after both sets in `Playing` or `Sleeping`
+   ([`src/save.rs`](../../src/save.rs), [`src/content/placements.rs`](../../src/content/placements.rs),
+   [`src/inventory.rs`](../../src/inventory.rs)).
 4. `advance_fade` requests `Playing` when the fade finishes.
    Exiting `Sleeping` removes the overlay and resumes animation playback
    ([`src/ui/sleep.rs`](../../src/ui/sleep.rs), [`src/player.rs`](../../src/player.rs)).

@@ -174,7 +174,9 @@ keep those IDs and their Mycelium drops when editing quest encounters.
 ## Checkpoints
 
 Checkpoints look up items and encounters by ID.
-Previously collected authored pickups stay collected.
+Previously collected authored pickups stay collected,
+except for those whose placement renews with its area,
+which return with that renewal.
 Uncollected authored pickups use their current entries, and newly added encounters start fresh.
 Removed encounter placements disappear, including their pending XP contribution credit.
 A saved item still in the bag, equipped, in a chest, or on the ground needs its catalog definition to load.
