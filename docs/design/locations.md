@@ -178,25 +178,3 @@ connection to note, not part of this design.
 - **Save:** the discovered set is checkpoint state — a discovery made
   after the last bed save is lost on death, same as XP. Expect one save
   version bump, taken by the first implementation issue that needs it.
-
-## Follow-ups
-
-Implementing this design (tracked under #412) implies the following code and documentation updates:
-
-- **HUD Regions and Area fallback:**
-  replace the ad-hoc `surface_location` checks in `src/crossing.rs`, `src/cave.rs`, and `src/worm.rs`
-  with catalog-authored Regions evaluated from the active `Area` and player position,
-  add the bounded Nivalis settlement Region so outer shelf and trails fall back to `SURFACE`,
-  and move fallback display names onto `Area` itself (including `SURFACE`, `THE OLD RELAY`, and future Areas such as #397's Worm Nest Area).
-- **World-only waystones:**
-  remove `WaystoneTrail` from `LandmarkKind` in `src/content/locations.rs`
-  and from `landmarks` in `data/locations/catalog.location.ron`
-  (moving trail placement data to world-only configuration if still needed in-world),
-  remove the special-case `WaystoneTrail` skip/filter in `src/ui/map_ui.rs` (`Projection::new` and `spawn_surface`),
-  and update the map test in `src/ui/map_ui.rs` so it no longer needs an exception for `WaystoneTrail`.
-- **Authoring documentation:**
-  update `docs/design/gameplay-data.md` to document Region authoring in `data/locations/catalog.location.ron`
-  and the separation of world-only waystones from Landmarks.
-- **Player guide:**
-  update `docs/guide/guide.md` once the Region/Surface HUD behavior and map updates ship
-  so it explains the HUD current-place label alongside the Map tab.
