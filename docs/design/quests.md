@@ -290,7 +290,7 @@ actually succeeds.
   progression, persistence, and beacon presentation effects.
 - `data/quests/catalog.quest.ron`: shipped quest definitions.
 - `src/loading.rs`: catalog asset request and fresh/save-backed journal setup.
-- `src/quest_ui.rs`, `src/menu_ui.rs`, `src/controls.rs`: Quest Log display,
+- `src/ui/quest_ui.rs`, `src/ui/menu_ui.rs`, `src/controls.rs`: Quest Log display,
   menu tab, and shortcut.
 - `src/interaction.rs`, `src/dungeon.rs`, and `src/nemi/dialogue.rs` produce quest actions and handle quest-dependent interactions.
   See [NPC dialogue](dialogue.md) for topic authoring and quest handler registration.

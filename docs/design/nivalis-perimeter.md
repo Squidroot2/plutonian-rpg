@@ -18,6 +18,8 @@ The welded cliff runs follow the supported edges of each shelf.
 
 The perimeter solids ship with the outpost collision scene,
   so the existing terrain loading step prepares them before play.
-  The world smoke isolates the perimeter colliders for capsule sweeps
-  and exercises the gate with the movement controller.
+  Headless tests sweep the perimeter colliders
+  and exercise the gate with the movement controller.
+  The world smoke only walks from the starting tent into the courtyard,
+  then checks the collapse through the Game Over fade and **Continue**.
   The cave smoke covers the entrance reveal and round trip.

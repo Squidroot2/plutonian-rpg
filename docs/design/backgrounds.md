@@ -89,12 +89,7 @@ choice is a good thing to have.
 The roster's exact ranks, gear,
 scrip amounts, and flavour
 descriptions are catalog data
-in the making: they are stated
-in the implementation issue
-(#260) until
-`data/backgrounds/catalog.background.ron`
-exists, and live in the catalog
-from then on.
+in `data/backgrounds/catalog.background.ron`.
 What follows is each
 background's shape.
 
