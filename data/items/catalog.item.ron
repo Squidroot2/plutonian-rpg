@@ -366,6 +366,7 @@
         weight_hg: 10,
         pickup_model: "models/tuber_plant.glb",
         pickup_size_m: (0.66, 0.40, 0.70),
+        base_value: Some(10),
         kind: Food(effects: (stamina: Some(Fortify(3)))),
     ),
     (
