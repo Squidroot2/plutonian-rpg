@@ -140,7 +140,7 @@ pub(super) fn check_weapons(
 }
 
 /// Allow room for locomotion bob when resting on a level floor.
-const HOLSTER_FLOOR_CLEARANCE_M: f32 = 0.15;
+pub(super) const HOLSTER_FLOOR_CLEARANCE_M: f32 = 0.15;
 /// Hip holsters drop the grip behind the hip, slightly toward the body's
 /// centerline; the left mount mirrors this across X, matching
 /// `scripts/assets.py`'s authored directions.
@@ -269,7 +269,28 @@ fn check_staff_holster(model: &Model, worn: Option<(&str, &Model)>, failures: &m
     );
 }
 
-fn check_holster_clearance(
+/// World transform of `index` in `model` at rest pose, reporting a failure if the parent chain cycles.
+pub(super) fn node_world_matrix(
+    model: &Model,
+    parents: &[Option<usize>],
+    index: usize,
+    failures: &mut Failures,
+) -> Option<Mat4> {
+    let mut world = Mat4::IDENTITY;
+    let mut next = Some(index);
+    let mut visited = BTreeSet::new();
+    while let Some(node) = next {
+        if !visited.insert(node) {
+            failures.add(CHARACTER_MODEL, "rig hierarchy contains a cycle");
+            return None;
+        }
+        world = model.nodes[node].transform.matrix() * world;
+        next = parents[node];
+    }
+    Some(world)
+}
+
+pub(super) fn check_holster_clearance(
     model: &Model,
     parents: &[Option<usize>],
     holster: usize,
@@ -284,17 +305,9 @@ fn check_holster_clearance(
     else {
         return;
     };
-    let mut world = Mat4::IDENTITY;
-    let mut next = Some(holster);
-    let mut visited = BTreeSet::new();
-    while let Some(index) = next {
-        if !visited.insert(index) {
-            failures.add(CHARACTER_MODEL, "rig hierarchy contains a cycle");
-            return;
-        }
-        world = model.nodes[index].transform.matrix() * world;
-        next = parents[index];
-    }
+    let Some(world) = node_world_matrix(model, parents, holster, failures) else {
+        return;
+    };
     let mut min_y = f32::INFINITY;
     for x in [bounds.min[0], bounds.max[0]] {
         for y in [bounds.min[1], bounds.max[1]] {
@@ -490,6 +503,36 @@ impl<'a> PoseTracks<'a> {
         }
     }
 
+    pub(super) fn frames(&self, nodes: &[usize]) -> BTreeSet<u32> {
+        let mut frames = BTreeSet::new();
+        for ((node, _), samples) in &self.tracks {
+            if nodes.contains(node) {
+                frames.extend(samples.keys().copied());
+            }
+        }
+        frames
+    }
+
+    pub(super) fn world_matrix(
+        &self,
+        model: &Model,
+        parents: &[Option<usize>],
+        index: usize,
+        frame: u32,
+    ) -> Result<Mat4, String> {
+        let mut next = Some(index);
+        let mut visited = BTreeSet::new();
+        let mut world = Mat4::IDENTITY;
+        while let Some(node) = next {
+            if !visited.insert(node) {
+                return Err(format!("{}: rig hierarchy contains a cycle", self.name));
+            }
+            world = self.local(model, node, frame)? * world;
+            next = parents[node];
+        }
+        Ok(world)
+    }
+
     fn world_position(
         &self,
         model: &Model,
@@ -497,16 +540,7 @@ impl<'a> PoseTracks<'a> {
         index: usize,
         frame: u32,
     ) -> Result<Vec3, String> {
-        let mut next = Some(index);
-        let mut visited = BTreeSet::new();
-        let mut world = Mat4::IDENTITY;
-        while let Some(index) = next {
-            if !visited.insert(index) {
-                return Err(format!("{}: rig hierarchy contains a cycle", self.name));
-            }
-            world = self.local(model, index, frame)? * world;
-            next = parents[index];
-        }
-        Ok(world.w_axis.truncate())
+        self.world_matrix(model, parents, index, frame)
+            .map(|world| world.w_axis.truncate())
     }
 }

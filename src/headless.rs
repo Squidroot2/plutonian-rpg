@@ -410,8 +410,7 @@ fn authored_weapon_sockets_follow_equipment_and_stance_in_both_hands() {
     use crate::{
         attributes::{AttributeId, AttributeRanks},
         controls::Keybinds,
-        equipment::{EquipRequest, EquipmentSlot, WornEquipment},
-        loading::PendingScene,
+        equipment::{EquipRequest, EquipmentSlot},
         ui::menu_ui::{MenuTab, PlayerMenu},
         weapon::WeaponStance,
     };
@@ -489,24 +488,123 @@ fn authored_weapon_sockets_follow_equipment_and_stance_in_both_hands() {
             });
         }
     }
+}
 
-    fn worn_socket_names(world: &mut World, item: ItemKind) -> Vec<(Entity, String, bool)> {
-        let player = world.player_entity();
-        let mut children = world.query::<&Children>();
-        let children = children.query(world);
-        children
-            .iter_descendants(player)
-            .filter_map(|entity| {
-                let piece = world.get::<WornEquipment>(entity)?;
-                if piece.item != item {
-                    return None;
-                }
-                let parent = world.get::<ChildOf>(entity)?.parent();
-                let name = world.get::<Name>(parent)?.as_str().to_owned();
-                Some((entity, name, world.get::<PendingScene>(entity).is_none()))
-            })
-            .collect()
+fn worn_socket_names(world: &mut World, item: ItemKind) -> Vec<(Entity, String, bool)> {
+    let player = world.player_entity();
+    let mut children = world.query::<&Children>();
+    let children = children.query(world);
+    children
+        .iter_descendants(player)
+        .filter_map(|entity| {
+            let piece = world.get::<crate::equipment::WornEquipment>(entity)?;
+            if piece.item != item {
+                return None;
+            }
+            let parent = world.get::<ChildOf>(entity)?.parent();
+            let name = world.get::<Name>(parent)?.as_str().to_owned();
+            Some((
+                entity,
+                name,
+                world.get::<crate::loading::PendingScene>(entity).is_none(),
+            ))
+        })
+        .collect()
+}
+
+#[test]
+fn holstered_scatter_pistol_follows_spine_and_clears_running_arm() {
+    use crate::{
+        controls::Keybinds,
+        equipment::{
+            EquipmentSlot, HOLSTER_ROOT_BONE, PISTOL_HOLSTER_RIGHT_BONE, RIGHT_SWORD_GRIP,
+            SPINE_BONE,
+        },
+        weapon::WeaponStance,
+    };
+
+    let mut app = playing_game();
+    app.insert_resource(Keybinds::default());
+    step_until(&mut app, 100, |world| world.actor_data::<Player>().grounded);
+    let mut equipment = Equipment::default();
+    equipment
+        .slots
+        .insert(EquipmentSlot::MainHand, ItemKind::ScatterPistol);
+    app.world_mut()
+        .set_player_data((equipment, WeaponStance::Holstered));
+    step_until(&mut app, 1000, |world| {
+        worn_socket_names(world, ItemKind::ScatterPistol)
+            .iter()
+            .any(|(_, socket, ready)| socket == PISTOL_HOLSTER_RIGHT_BONE && *ready)
+    });
+
+    let pistol = worn_socket_names(app.world_mut(), ItemKind::ScatterPistol)
+        .into_iter()
+        .find_map(|(entity, socket, _)| (socket == PISTOL_HOLSTER_RIGHT_BONE).then_some(entity))
+        .expect("holstered scatter pistol entity must exist");
+    let [root, spine, holster, wrist] = player_bones(
+        app.world_mut(),
+        [
+            HOLSTER_ROOT_BONE,
+            SPINE_BONE,
+            PISTOL_HOLSTER_RIGHT_BONE,
+            RIGHT_SWORD_GRIP,
+        ],
+    );
+    assert_eq!(
+        app.world().get::<ChildOf>(holster).map(ChildOf::parent),
+        Some(spine),
+        "pistol_holster_right must follow spine"
+    );
+
+    {
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.press(KeyCode::KeyW);
+        keys.press(KeyCode::ShiftLeft);
     }
+    let mut spine_ys = (f32::INFINITY, f32::NEG_INFINITY);
+    let mut pistol_ys = (f32::INFINITY, f32::NEG_INFINITY);
+    let mut min_wrist_sep = f32::INFINITY;
+    let mut min_ground_y = f32::INFINITY;
+    for _ in 0..45 {
+        app.update();
+        assert_eq!(
+            app.world().actor_data::<Player>().pace,
+            crate::player::Pace::Sprint
+        );
+        let world_pos = |entity| {
+            app.world()
+                .get::<GlobalTransform>(entity)
+                .expect("entity has global transform")
+                .translation()
+        };
+        let root_y = world_pos(root).y;
+        let spine_y = world_pos(spine).y - root_y;
+        let pistol_pos = world_pos(pistol);
+        let pistol_y = pistol_pos.y - root_y;
+        spine_ys = (spine_ys.0.min(spine_y), spine_ys.1.max(spine_y));
+        pistol_ys = (pistol_ys.0.min(pistol_y), pistol_ys.1.max(pistol_y));
+        min_ground_y = min_ground_y.min(pistol_y);
+        min_wrist_sep = min_wrist_sep.min(pistol_pos.distance(world_pos(wrist)));
+    }
+    let spine_bob = spine_ys.1 - spine_ys.0;
+    let pistol_bob = pistol_ys.1 - pistol_ys.0;
+    assert!(
+        spine_bob > 0.05,
+        "spine should bob during sprint: {spine_ys:?}"
+    );
+    assert!(
+        (pistol_bob - spine_bob).abs() < 0.02,
+        "holstered pistol bob {pistol_bob:.4} must match spine bob {spine_bob:.4}"
+    );
+    assert!(
+        min_ground_y > 0.5,
+        "holstered pistol y={min_ground_y:.3} must clear ground while running"
+    );
+    assert!(
+        min_wrist_sep > 0.2,
+        "running wrist came within {min_wrist_sep:.3} m of holstered pistol"
+    );
 }
 
 fn encounter(world: &mut World, wanted: EncounterId) -> Entity {

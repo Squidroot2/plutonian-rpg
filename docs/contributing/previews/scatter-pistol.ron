@@ -36,6 +36,22 @@
             view: Hip,
             pose: (clip: "Idle", frame: 1),
         ),
+        "holstered-back": (
+            mount: Socket("pistol_holster_right"),
+            view: Back,
+            pose: (clip: "Idle", frame: 1),
+        ),
+        "holstered-dual": (
+            mount: Socket("pistol_holster_right"),
+            extra_sockets: ["pistol_holster_left"],
+            view: Back,
+            pose: (clip: "Idle", frame: 1),
+        ),
+        "holstered-run": (
+            mount: Socket("pistol_holster_right"),
+            view: Hip,
+            pose: (clip: "Run", frame: 5),
+        ),
         "before-dual": (
             mount: Socket("sword_grip_right"),
             view: Front,

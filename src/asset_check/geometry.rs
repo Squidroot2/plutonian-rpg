@@ -26,12 +26,12 @@ pub(super) fn trs(translation: [f32; 3], rotation: [f32; 4], scale: [f32; 3]) ->
     )
 }
 
-pub(super) fn world_bounds(model: &Model) -> Result<Bounds, &'static str> {
+/// World-relative transform and local bounds for every primitive in `model`.
+pub(super) fn primitive_bounds(model: &Model) -> Result<Vec<(Mat4, Bounds)>, &'static str> {
     let [roots] = model.scenes.as_slice() else {
         return Err("expected one scene for model bounds");
     };
-    let mut min = Vec3::splat(f32::INFINITY);
-    let mut max = Vec3::splat(f32::NEG_INFINITY);
+    let mut primitives = Vec::new();
     let mut visited = vec![false; model.nodes.len()];
     let mut pending: Vec<_> = roots.iter().map(|&node| (node, Mat4::IDENTITY)).collect();
     while let Some((index, parent)) = pending.pop() {
@@ -41,20 +41,33 @@ pub(super) fn world_bounds(model: &Model) -> Result<Bounds, &'static str> {
         let node = &model.nodes[index];
         let world = parent * node.transform.matrix();
         if let Some(mesh) = node.mesh {
-            for bounds in &model.meshes[mesh] {
-                // A rotated primitive's local AABB needs all eight corners.
-                for x in [bounds.min[0], bounds.max[0]] {
-                    for y in [bounds.min[1], bounds.max[1]] {
-                        for z in [bounds.min[2], bounds.max[2]] {
-                            let point = world.transform_point3(Vec3::new(x, y, z));
-                            min = min.min(point);
-                            max = max.max(point);
-                        }
-                    }
-                }
+            for &bounds in &model.meshes[mesh] {
+                primitives.push((world, bounds));
             }
         }
         pending.extend(node.children.iter().map(|&child| (child, world)));
+    }
+    if primitives.is_empty() {
+        return Err("scene has no readable mesh bounds");
+    }
+    Ok(primitives)
+}
+
+pub(super) fn world_bounds(model: &Model) -> Result<Bounds, &'static str> {
+    let primitives = primitive_bounds(model)?;
+    let mut min = Vec3::splat(f32::INFINITY);
+    let mut max = Vec3::splat(f32::NEG_INFINITY);
+    for (world, bounds) in primitives {
+        // A rotated primitive's local AABB needs all eight corners.
+        for x in [bounds.min[0], bounds.max[0]] {
+            for y in [bounds.min[1], bounds.max[1]] {
+                for z in [bounds.min[2], bounds.max[2]] {
+                    let point = world.transform_point3(Vec3::new(x, y, z));
+                    min = min.min(point);
+                    max = max.max(point);
+                }
+            }
+        }
     }
     if !min.is_finite() || !max.is_finite() {
         return Err("scene has no readable mesh bounds");

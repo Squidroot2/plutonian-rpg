@@ -103,16 +103,16 @@ def add_holsters(rig):
     bones = rig.data.edit_bones
     for side, name in HOLSTERS.items():
         holster = bones.get(name) or bones.new(name)
-        holster.parent = bones['root']
-        holster.head = (side * .41, .29, .94)
+        holster.parent = bones['spine']
+        holster.head = (side * .215, .33, .98)
         holster.tail = holster.head + Vector((0, 0, .12))
         holster.roll = 0
         holster.use_deform = False
-        direction = Vector((side * .12, .16, -.98)).normalized()
+        direction = Vector((side * .08, .16, -.98)).normalized()
         down = Vector((0, -1, 0)).rotation_difference(direction).to_matrix().to_4x4()
-        # Turn the chamber away from the coat and keep the grip behind the idle wrist.
-        outward = Matrix.Rotation(math.radians(side * 56), 4, 'Y')
-        frame = down @ outward @ holster.matrix
+        # Tuck the receiver and crystals behind the rear cloak, clear of the arm swing.
+        inward = Matrix.Rotation(math.radians(-side * 145), 4, 'Y')
+        frame = down @ inward @ holster.matrix
         frame.translation = holster.head
         holster.matrix = frame
     bpy.ops.object.mode_set(mode='OBJECT')

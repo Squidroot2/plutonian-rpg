@@ -118,7 +118,8 @@ Export the pickups flat on the ground using the same sources, and keep the actio
 Pass `-- --shortsword` to regenerate the shortsword source, wrist sockets, and sword carry and slash actions.
 The slashes contact at frame 5 and recover at frame 12 (24 fps).
 Shortsword, dagger, longsword, and pickaxe use the authored `right_hip_holster` and `left_hip_holster` children of `root` when holstered.
-Scatter pistols use their separate `pistol_holster_right` and `pistol_holster_left` sockets.
+Scatter pistols use their separate `pistol_holster_right` and `pistol_holster_left` children of `spine` at the rear hips,
+tucked behind the torso clear of the swinging arms.
 
 Pass `-- --hushcap-staff` to rebuild the staff and its actions on the existing rig,
 or `-- --export --hushcap-staff` to re-export the edited sources.
