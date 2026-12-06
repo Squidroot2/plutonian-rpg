@@ -420,14 +420,22 @@ write a small RON recipe such as:
 ## In-engine creature previews
 
 The [ice worm recipe](previews/ice-worm.ron) captures the shipped rig's idle and bite silhouettes
-at the default gameplay camera distance,
-and the [gullet moth recipe](previews/gullet-moth.ron) samples the hovering flight, attack, and grounded death poses.
-Run both shots from the repository root on a desktop:
+at the default gameplay camera distance.
+Run both ice worm shots from the repository root on a desktop:
 
 ```sh
 for shot in idle bite; do
   cargo run --locked --features smoke --bin plutonian-art-preview -- \
     docs/contributing/previews/ice-worm.ron "$shot" || break
+done
+```
+
+The [gullet moth recipe](previews/gullet-moth.ron) samples its hover, flight, swoop-attack, and collapsed death poses:
+
+```sh
+for shot in idle flight windup swoop recovery death; do
+  cargo run --locked --features smoke --bin plutonian-art-preview -- \
+    docs/contributing/previews/gullet-moth.ron "$shot" || break
 done
 ```
 

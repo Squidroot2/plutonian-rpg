@@ -309,7 +309,8 @@ def _pose_wings(rig, frame, inner_l, inner_r, outer_l, outer_r, hind_l, hind_r):
         ('L', inner_l, outer_l, hind_l, 1.0),
         ('R', inner_r, outer_r, hind_r, -1.0),
     ):
-        # Flap around world Y (roll) with a slight sweep around world Z (yaw).
+        # Flap around world Y (roll); negative angles lift both wings upward,
+        # positive angles sweep them down.
         inner_rot = Matrix.Rotation(sign * inner, 3, 'Y')
         outer_rot = Matrix.Rotation(sign * outer, 3, 'Y')
         hind_rot = Matrix.Rotation(sign * hind, 3, 'Y')
@@ -420,51 +421,75 @@ def _animate_attack(rig):
 
 
 def _animate_death(rig):
-    # 54 frames @ 60 fps = 0.900 s: drop from hover height (1.15 m) cleanly to floor level.
+    # 54 frames @ 60 fps = 0.900 s: in-place collapse around the model origin so runtime (#444)
+    # owns the ground-probed vertical drop from hover height (1.15 m) down to resting corpse
+    # height (0.36 m above walkable floor), avoiding double-drops and floor clipping.
     frames = 54
     _new_action(rig, 'MothDeath')
     for frame in range(frames + 1):
         t = frame / frames
-        fall = t * t
         crumple = _smoothstep(t)
-        # Drop 0.72 m so the rolled torso belly and jaws rest cleanly on top of the floor at y = 0.
-        z_drop = -0.72 * fall
-        y_slide = -0.16 * crumple
+        y_slide = -0.14 * crumple
         root_rot = (
-            Matrix.Rotation(0.85 * crumple, 3, 'Y')
-            @ Matrix.Rotation(0.14 * crumple, 3, 'X')
-            @ Matrix.Rotation(0.24 * crumple, 3, 'Z')
+            Matrix.Rotation(0.20 * crumple, 3, 'Y')
+            @ Matrix.Rotation(0.05 * crumple, 3, 'X')
+            @ Matrix.Rotation(0.22 * crumple, 3, 'Z')
         )
-        _key_pose(rig.pose.bones['Root'], Vector((0.0, y_slide, z_drop)), root_rot, frame)
+        _key_pose(rig.pose.bones['Root'], Vector((0.0, y_slide, 0.0)), root_rot, frame)
         _key_pose(
             rig.pose.bones['Thorax'],
             Vector((0.0, 0.0, 0.0)),
-            Matrix.Rotation(0.10 * crumple, 3, 'X'),
+            Matrix.Rotation(0.05 * crumple, 3, 'X'),
             frame,
         )
         _key_pose(
             rig.pose.bones['Gullet'],
             Vector((0.0, 0.0, 0.0)),
-            Matrix.Rotation(0.12 * crumple, 3, 'X'),
+            Matrix.Rotation(0.06 * crumple, 3, 'X'),
             frame,
         )
         _key_pose(
             rig.pose.bones['Abdomen'],
             Vector((0.0, 0.0, 0.0)),
-            Matrix.Rotation(0.32 * crumple, 3, 'X'),
+            Matrix.Rotation(-0.20 * crumple, 3, 'X'),
             frame,
         )
-        # Fold wings inward/downward so they collapse along the body on the floor.
+        # Fold both left and right wings upward (negative angles in _pose_wings)
+        # so neither wingtip dips below the floor plane when rolled onto the ground.
         _pose_wings(
             rig,
             frame,
-            0.78 * crumple,
-            0.42 * crumple,
-            0.55 * crumple,
-            0.35 * crumple,
-            0.52 * crumple,
-            0.30 * crumple,
+            -0.92 * crumple,
+            -0.68 * crumple,
+            -0.52 * crumple,
+            -0.44 * crumple,
+            -0.62 * crumple,
+            -0.48 * crumple,
         )
+
+
+def _assert_death_floor_clearance(rig):
+    """Verify the final MothDeath frame keeps all wings above the floor plane and torso grounded."""
+    rig.animation_data.action = bpy.data.actions['MothDeath']
+    bpy.context.scene.frame_set(54)
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    all_min_z = math.inf
+    wing_min_z = math.inf
+    for obj in bpy.context.scene.objects:
+        if obj.type != 'MESH':
+            continue
+        eval_obj = obj.evaluated_get(depsgraph)
+        mesh = eval_obj.to_mesh()
+        world = eval_obj.matrix_world
+        min_z = min((world @ v.co).z for v in mesh.vertices)
+        eval_obj.to_mesh_clear()
+        all_min_z = min(all_min_z, min_z)
+        if obj.name.startswith(('Forewing', 'Hindwing')):
+            wing_min_z = min(wing_min_z, min_z)
+    if wing_min_z <= -0.30:
+        raise RuntimeError(f'MothDeath final frame wings dip too low: min_z={wing_min_z:.3f}')
+    if not (-0.38 <= all_min_z <= -0.30):
+        raise RuntimeError(f'MothDeath final frame body base out of range: min_z={all_min_z:.3f}')
 
 
 def build():
@@ -487,6 +512,7 @@ def build():
     _animate_idle_and_flight(rig)
     _animate_attack(rig)
     _animate_death(rig)
+    _assert_death_floor_clearance(rig)
 
     rig.animation_data.action = None
     bpy.context.scene.frame_set(0)

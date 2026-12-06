@@ -7,7 +7,10 @@ use crate::enemy::{EnemyClip, EnemyModel};
 ///   hovering torso origin (total wingspan `~2.5 m`).
 /// - **Attack phases (`MothAttack`, `1.5 s`):** wing-flare windup `0.0–0.60 s`, forward swoop-strike
 ///   contact peaking at `~0.75 s`, and steadier recovery hover `0.87–1.50 s`.
-/// - **Death & throat fade:** `MothDeath` (`0.9 s`) drops the torso (`~0.72 m`) to floor level
+/// - **Death & grounding ownership:** runtime (#444) owns the ground-probed vertical drop from
+///   hover height (`1.15 m`) down to the resting corpse origin (`0.36 m` above walkable floor).
+///   `MothDeath` (`0.9 s`) plays the in-place collapse and upward wing-fold around the origin so
+///   the body and wings settle cleanly on top of the floor without double-dropping or clipping,
 ///   while runtime death fades `Warm throat` toward `Mouth cavity` (matching `src/worm.rs`).
 pub(crate) const MODEL: EnemyModel = EnemyModel {
     path: "models/gullet_moth.glb",
