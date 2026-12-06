@@ -12,7 +12,7 @@ use crate::{
     },
 };
 use az::CheckedAs;
-use bevy::{ecs::query::QueryData, prelude::*};
+use bevy::{ecs::query::QueryData, picking::hover::PickingInteraction, prelude::*};
 use strum::VariantArray;
 
 #[cfg(test)]
@@ -482,7 +482,8 @@ impl Plugin for AttributesPlugin {
             )
             .add_systems(
                 Update,
-                refresh_character
+                (tick_spend_flash, refresh_character, style_spend_buttons)
+                    .chain()
                     .after(AttributeUpdates)
                     .after(ExperienceUpdates),
             );
@@ -496,6 +497,8 @@ fn apply_spends(
     >,
     mut spends: MessageReader<SpendAttribute>,
     menu: Res<PlayerMenu>,
+    buttons: Query<(Entity, &SpendButton)>,
+    mut commands: Commands,
 ) {
     let Ok((player, mut ranks, mut progress)) = players.single_mut() else {
         spends.clear();
@@ -510,6 +513,11 @@ fn apply_spends(
         if progress.unspent > 0 && rank < MAX_RANK {
             ranks.0[usize::from(spend.id)] = rank + 1;
             progress.unspent -= 1;
+            for (entity, button) in &buttons {
+                if button.0 == spend.id {
+                    commands.entity(entity).insert(SpendFlash::new());
+                }
+            }
         }
     }
 }
@@ -596,16 +604,50 @@ fn sync_focus(
     }
 }
 
+const ATTRIBUTE_NAME_WIDTH_PX: f32 = 128.0;
+const ATTRIBUTE_RANK_WIDTH_PX: f32 = 40.0;
+const SPEND_BUTTON_MIN_SIZE_PX: f32 = 34.0;
+const SPEND_FLASH_DURATION_SECS: f32 = 0.22;
+
+const TABLE_BORDER_COLOR: Color = Color::srgba(0.50, 0.65, 0.78, 0.20);
+const TABLE_ROW_EVEN_BG: Color = Color::srgba(1.0, 1.0, 1.0, 0.025);
+const TABLE_ROW_ODD_BG: Color = Color::NONE;
+
+const SPEND_HOVER_BG: Color = Color::srgb(0.16, 0.36, 0.43);
+const SPEND_PRESSED_BG: Color = Color::srgb(0.22, 0.48, 0.56);
+const SPEND_FLASH_BG: Color = Color::srgb(0.55, 0.46, 0.18);
+const SPEND_FLASH_BORDER: Color = Color::srgb(1.0, 0.88, 0.45);
+const SPEND_DISABLED_BORDER: Color = Color::srgba(0.35, 0.42, 0.48, 0.28);
+const SPEND_ENABLED_TEXT: Color = Color::WHITE;
+const SPEND_DISABLED_TEXT: Color = Color::srgba(0.55, 0.60, 0.65, 0.45);
+const RANK_FLASH_TEXT: Color = Color::srgb(1.0, 0.88, 0.45);
+
 #[derive(Component)]
 enum CharacterText {
     Name,
     Progress,
     Background,
-    Attribute(AttributeId),
+    AttributeName(AttributeId),
+    AttributeRank(AttributeId),
 }
 
 #[derive(Component)]
 struct SpendButton(AttributeId);
+
+#[derive(Component)]
+struct SpendButtonLabel;
+
+#[derive(Component)]
+struct SpendFlash(Timer);
+
+impl SpendFlash {
+    fn new() -> Self {
+        Self(Timer::from_seconds(
+            SPEND_FLASH_DURATION_SECS,
+            TimerMode::Once,
+        ))
+    }
+}
 
 #[derive(Component)]
 struct AttributeDetails(AttributeId);
@@ -618,39 +660,107 @@ pub(crate) fn spawn_character(page: &mut ChildSpawnerCommands) {
             pane.spawn((CharacterText::Name, Text::default(), text_style(18.0)));
             pane.spawn((CharacterText::Progress, Text::default(), text_style(18.0)));
             pane.spawn((CharacterText::Background, Text::default(), text_style(18.0)));
-            for id in AttributeId::VARIANTS {
-                pane.spawn((Node {
-                    align_items: AlignItems::Center,
-                    column_gap: px(12),
+            pane.spawn((
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    width: percent(100),
+                    margin: UiRect::top(px(8)),
+                    border: UiRect::all(px(1)),
                     ..default()
-                },))
-                    .with_children(|row| {
-                        row.spawn((
-                            CharacterText::Attribute(*id),
-                            Text::default(),
-                            text_style(15.0),
+                },
+                BorderColor::all(TABLE_BORDER_COLOR),
+            ))
+            .with_children(|table| {
+                for (index, id) in AttributeId::VARIANTS.iter().enumerate() {
+                    let row_bg = if index.is_multiple_of(2) {
+                        TABLE_ROW_EVEN_BG
+                    } else {
+                        TABLE_ROW_ODD_BG
+                    };
+                    let bottom_border = if index + 1 < AttributeId::VARIANTS.len() {
+                        UiRect::bottom(px(1))
+                    } else {
+                        UiRect::ZERO
+                    };
+                    table
+                        .spawn((
                             Node {
-                                flex_grow: 1.0,
-                                min_width: px(0),
+                                width: percent(100),
+                                align_items: AlignItems::Center,
+                                column_gap: px(16),
+                                padding: UiRect::axes(px(10), px(6)),
+                                border: bottom_border,
                                 ..default()
                             },
+                            BackgroundColor(row_bg),
+                            BorderColor::all(TABLE_BORDER_COLOR),
                         ))
-                        .observe(show_attribute_details)
-                        .observe(hide_attribute_details);
-                        row.spawn((
-                            AttributeDetails(*id),
-                            Text::new(""),
-                            text_style(13.0),
-                            Visibility::Hidden,
-                            Pickable::IGNORE,
-                        ));
-                        row.spawn((SpendButton(*id), menu_ui::button()))
-                            .with_child((Text::new("+"), text_style(20.0), Pickable::IGNORE))
+                        .with_children(|row| {
+                            row.spawn((
+                                CharacterText::AttributeName(*id),
+                                Text::new(id.name()),
+                                text_style(15.0),
+                                Node {
+                                    width: px(ATTRIBUTE_NAME_WIDTH_PX),
+                                    flex_shrink: 0.0,
+                                    ..default()
+                                },
+                            ))
+                            .observe(show_attribute_details)
+                            .observe(hide_attribute_details);
+                            row.spawn((
+                                CharacterText::AttributeRank(*id),
+                                Text::default(),
+                                text_style(15.0),
+                                TextLayout::justify(Justify::Right),
+                                Node {
+                                    width: px(ATTRIBUTE_RANK_WIDTH_PX),
+                                    flex_shrink: 0.0,
+                                    ..default()
+                                },
+                            ))
+                            .observe(show_attribute_details)
+                            .observe(hide_attribute_details);
+                            row.spawn((
+                                AttributeDetails(*id),
+                                Text::new(""),
+                                text_style(13.0),
+                                Node {
+                                    flex_grow: 1.0,
+                                    min_width: px(0),
+                                    ..default()
+                                },
+                                Visibility::Hidden,
+                                Pickable::IGNORE,
+                            ));
+                            row.spawn((
+                                SpendButton(*id),
+                                Node {
+                                    min_width: px(SPEND_BUTTON_MIN_SIZE_PX),
+                                    min_height: px(SPEND_BUTTON_MIN_SIZE_PX),
+                                    padding: UiRect::axes(px(10), px(4)),
+                                    border: UiRect::all(px(1)),
+                                    justify_content: JustifyContent::Center,
+                                    align_items: AlignItems::Center,
+                                    flex_shrink: 0.0,
+                                    ..default()
+                                },
+                                bevy::ui::FocusPolicy::Pass,
+                                BackgroundColor(menu_ui::DISABLED),
+                                BorderColor::all(SPEND_DISABLED_BORDER),
+                            ))
+                            .with_child((
+                                SpendButtonLabel,
+                                Text::new("+"),
+                                text_style(20.0),
+                                Pickable::IGNORE,
+                            ))
                             .observe(spend_click)
                             .observe(show_rank_up_details)
                             .observe(hide_rank_up_details);
-                    });
-            }
+                        });
+                }
+            });
         });
 }
 
@@ -660,7 +770,9 @@ fn show_attribute_details(
     ranks: Single<&AttributeRanks, With<Player>>,
     mut details: Query<(&AttributeDetails, &mut Text, &mut Visibility)>,
 ) {
-    let Ok(CharacterText::Attribute(id)) = labels.get(over.entity) else {
+    let Ok(CharacterText::AttributeName(id) | CharacterText::AttributeRank(id)) =
+        labels.get(over.entity)
+    else {
         return;
     };
     for (detail, mut text, mut visibility) in &mut details {
@@ -676,7 +788,9 @@ fn hide_attribute_details(
     labels: Query<&CharacterText>,
     mut details: Query<(&AttributeDetails, &mut Visibility)>,
 ) {
-    let Ok(CharacterText::Attribute(id)) = labels.get(out.entity) else {
+    let Ok(CharacterText::AttributeName(id) | CharacterText::AttributeRank(id)) =
+        labels.get(out.entity)
+    else {
         return;
     };
     for (detail, mut visibility) in &mut details {
@@ -749,6 +863,19 @@ fn spend_click(
     }
 }
 
+fn tick_spend_flash(
+    time: Res<Time>,
+    mut commands: Commands,
+    mut flashes: Query<(Entity, &mut SpendFlash)>,
+) {
+    for (entity, mut flash) in &mut flashes {
+        flash.0.tick(time.delta());
+        if flash.0.is_finished() {
+            commands.entity(entity).remove::<SpendFlash>();
+        }
+    }
+}
+
 fn refresh_character(
     menu: Res<PlayerMenu>,
     players: Query<
@@ -763,9 +890,7 @@ fn refresh_character(
     >,
     backgrounds: Option<Res<crate::content::Backgrounds>>,
     mut texts: Query<(&CharacterText, &mut Text)>,
-    mut buttons: Query<(&SpendButton, &mut BackgroundColor)>,
 ) {
-    use crate::ui::menu_ui::{BUTTON, DISABLED};
     let Ok((ranks, progress, xp, name, background)) = players.single() else {
         return;
     };
@@ -800,13 +925,74 @@ fn refresh_character(
                     .unwrap_or("—");
                 format!("Profession: {profession}")
             }
-            CharacterText::Attribute(id) => format!("{} {}", id.name(), ranks.rank(id)),
+            CharacterText::AttributeName(id) => id.name().to_string(),
+            CharacterText::AttributeRank(id) => ranks.rank(id).to_string(),
         };
         text.set_if_neq(Text::new(value));
     }
-    for (button, mut color) in &mut buttons {
+}
+
+fn style_spend_buttons(
+    menu: Res<PlayerMenu>,
+    players: Query<(&AttributeRanks, &CharacterProgress), (With<Player>, Without<Dead>)>,
+    mut buttons: Query<(
+        &SpendButton,
+        Option<&PickingInteraction>,
+        Option<&SpendFlash>,
+        &mut BackgroundColor,
+        &mut BorderColor,
+        &Children,
+    )>,
+    mut label_texts: Query<&mut TextColor, With<SpendButtonLabel>>,
+    mut rank_texts: Query<(&CharacterText, &mut TextColor), Without<SpendButtonLabel>>,
+) {
+    use crate::ui::menu_ui::{DISABLED, MENU_IDLE_BORDER, MENU_SELECTED_BORDER, SELECTED};
+
+    if !menu.is_on(MenuTab::Character) {
+        return;
+    }
+    let Ok((ranks, progress)) = players.single() else {
+        return;
+    };
+    let mut flashing_ranks = [false; AttributeId::VARIANTS.len()];
+    for (button, interaction, flash, mut bg_color, mut border_color, children) in &mut buttons {
         let enabled = progress.unspent > 0 && ranks.rank(button.0) < MAX_RANK;
-        color.set_if_neq(BackgroundColor(if enabled { BUTTON } else { DISABLED }));
+        let flashing = flash.is_some_and(|f| !f.0.is_finished());
+        if flashing {
+            flashing_ranks[usize::from(button.0)] = true;
+        }
+        let (bg, border, label_color) = if flashing {
+            (SPEND_FLASH_BG, SPEND_FLASH_BORDER, SPEND_ENABLED_TEXT)
+        } else if !enabled {
+            (DISABLED, SPEND_DISABLED_BORDER, SPEND_DISABLED_TEXT)
+        } else {
+            match interaction.copied().unwrap_or(PickingInteraction::None) {
+                PickingInteraction::Pressed => {
+                    (SPEND_PRESSED_BG, MENU_SELECTED_BORDER, SPEND_ENABLED_TEXT)
+                }
+                PickingInteraction::Hovered => {
+                    (SPEND_HOVER_BG, MENU_SELECTED_BORDER, SPEND_ENABLED_TEXT)
+                }
+                PickingInteraction::None => (SELECTED, MENU_IDLE_BORDER, SPEND_ENABLED_TEXT),
+            }
+        };
+        bg_color.set_if_neq(BackgroundColor(bg));
+        border_color.set_if_neq(BorderColor::all(border));
+        for child in children {
+            if let Ok(mut color) = label_texts.get_mut(*child) {
+                color.set_if_neq(TextColor(label_color));
+            }
+        }
+    }
+    for (label, mut color) in &mut rank_texts {
+        if let CharacterText::AttributeRank(id) = *label {
+            let target = if flashing_ranks[usize::from(id)] {
+                RANK_FLASH_TEXT
+            } else {
+                Color::WHITE
+            };
+            color.set_if_neq(TextColor(target));
+        }
     }
 }
 
@@ -1219,6 +1405,199 @@ mod tests {
                 .expect("movement costs")
                 .dodge,
             0.0
+        );
+    }
+
+    fn character_ui_test_app(unspent: u32, ranks: AttributeRanks) -> (App, Entity) {
+        use crate::{content::test_backgrounds, player::PlayerName};
+        use bevy::ecs::system::RunSystemOnce;
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin, AttributesPlugin))
+            .insert_state(GameState::Playing)
+            .insert_resource(test_backgrounds())
+            .init_resource::<PlayerMenu>();
+        let world = app.world_mut();
+        world.resource_mut::<PlayerMenu>().show(MenuTab::Character);
+        let player = world
+            .spawn((
+                Player::default(),
+                PlayerName("Smoke".into()),
+                ranks,
+                CharacterProgress {
+                    level: Level::new(2).expect("valid test level"),
+                    unspent,
+                },
+            ))
+            .id();
+        world
+            .run_system_once(|mut commands: Commands| {
+                commands
+                    .spawn(Node::default())
+                    .with_children(spawn_character);
+            })
+            .expect("spawn the Character tab");
+        app.update();
+        (app, player)
+    }
+
+    fn find_spend_button(app: &mut App, target: AttributeId) -> Entity {
+        let mut query = app.world_mut().query::<(Entity, &SpendButton)>();
+        query
+            .iter(app.world())
+            .find_map(|(entity, button)| (button.0 == target).then_some(entity))
+            .expect("spend button for attribute")
+    }
+
+    fn find_rank_text(app: &mut App, target: AttributeId) -> Entity {
+        let mut query = app.world_mut().query::<(Entity, &CharacterText)>();
+        query
+            .iter(app.world())
+            .find_map(|(entity, label)| {
+                matches!(*label, CharacterText::AttributeRank(id) if id == target).then_some(entity)
+            })
+            .expect("rank text for attribute")
+    }
+
+    #[test]
+    fn character_tab_renders_attribute_names_and_ranks_in_separate_columns() {
+        let ranks = AttributeRanks::default().with_rank(AttributeId::Vitality, 14);
+        let (mut app, _) = character_ui_test_app(1, ranks.clone());
+
+        let mut names = app
+            .world_mut()
+            .query::<(&CharacterText, &Text, &TextLayout)>();
+        for id in AttributeId::VARIANTS {
+            let name_found = names.iter(app.world()).any(|(label, text, _)| {
+                matches!(*label, CharacterText::AttributeName(entry) if entry == *id)
+                    && text.0 == id.name()
+            });
+            assert!(name_found, "missing AttributeName cell for {}", id.name());
+
+            let rank_found = names.iter(app.world()).any(|(label, text, layout)| {
+                matches!(*label, CharacterText::AttributeRank(entry) if entry == *id)
+                    && text.0 == ranks.rank(*id).to_string()
+                    && layout.justify == Justify::Right
+            });
+            assert!(
+                rank_found,
+                "missing right-aligned AttributeRank cell for {}",
+                id.name()
+            );
+        }
+    }
+
+    #[test]
+    fn spend_button_reflects_enabled_hover_pressed_and_disabled_states() {
+        use crate::ui::menu_ui::{DISABLED, MENU_IDLE_BORDER, MENU_SELECTED_BORDER, SELECTED};
+
+        let ranks = AttributeRanks::default().with_rank(AttributeId::Agility, MAX_RANK);
+        let (mut app, _) = character_ui_test_app(1, ranks);
+
+        let vitality_btn = find_spend_button(&mut app, AttributeId::Vitality);
+        let agility_btn = find_spend_button(&mut app, AttributeId::Agility);
+
+        assert_eq!(
+            app.world().get::<BackgroundColor>(vitality_btn),
+            Some(&BackgroundColor(SELECTED))
+        );
+        assert_eq!(
+            app.world().get::<BorderColor>(vitality_btn),
+            Some(&BorderColor::all(MENU_IDLE_BORDER))
+        );
+        assert_eq!(
+            app.world().get::<BackgroundColor>(agility_btn),
+            Some(&BackgroundColor(DISABLED))
+        );
+        assert_eq!(
+            app.world().get::<BorderColor>(agility_btn),
+            Some(&BorderColor::all(SPEND_DISABLED_BORDER))
+        );
+
+        app.world_mut()
+            .entity_mut(vitality_btn)
+            .insert(PickingInteraction::Hovered);
+        app.world_mut()
+            .entity_mut(agility_btn)
+            .insert(PickingInteraction::Hovered);
+        app.update();
+
+        assert_eq!(
+            app.world().get::<BackgroundColor>(vitality_btn),
+            Some(&BackgroundColor(SPEND_HOVER_BG))
+        );
+        assert_eq!(
+            app.world().get::<BorderColor>(vitality_btn),
+            Some(&BorderColor::all(MENU_SELECTED_BORDER))
+        );
+        assert_eq!(
+            app.world().get::<BackgroundColor>(agility_btn),
+            Some(&BackgroundColor(DISABLED))
+        );
+
+        app.world_mut()
+            .entity_mut(vitality_btn)
+            .insert(PickingInteraction::Pressed);
+        app.update();
+
+        assert_eq!(
+            app.world().get::<BackgroundColor>(vitality_btn),
+            Some(&BackgroundColor(SPEND_PRESSED_BG))
+        );
+        assert_eq!(
+            app.world().get::<BorderColor>(vitality_btn),
+            Some(&BorderColor::all(MENU_SELECTED_BORDER))
+        );
+    }
+
+    #[test]
+    fn spending_a_point_flashes_button_and_rank_then_recovers() {
+        use crate::ui::menu_ui::DISABLED;
+        use bevy::time::TimeUpdateStrategy;
+        use std::time::Duration;
+
+        let (mut app, _) = character_ui_test_app(1, AttributeRanks::default());
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
+        let vitality_btn = find_spend_button(&mut app, AttributeId::Vitality);
+        let vitality_rank = find_rank_text(&mut app, AttributeId::Vitality);
+
+        let window = app.world_mut().spawn_empty().id();
+        let camera = app.world_mut().spawn_empty().id();
+        app.world_mut()
+            .trigger(pointer_click(vitality_btn, window, camera));
+        app.update();
+
+        assert!(app.world().get::<SpendFlash>(vitality_btn).is_some());
+        assert_eq!(
+            app.world().get::<BackgroundColor>(vitality_btn),
+            Some(&BackgroundColor(SPEND_FLASH_BG))
+        );
+        assert_eq!(
+            app.world().get::<BorderColor>(vitality_btn),
+            Some(&BorderColor::all(SPEND_FLASH_BORDER))
+        );
+        assert_eq!(
+            app.world().get::<TextColor>(vitality_rank),
+            Some(&TextColor(RANK_FLASH_TEXT))
+        );
+
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(
+            SPEND_FLASH_DURATION_SECS + 0.05,
+        )));
+        app.update();
+
+        assert!(app.world().get::<SpendFlash>(vitality_btn).is_none());
+        assert_eq!(
+            app.world().get::<BackgroundColor>(vitality_btn),
+            Some(&BackgroundColor(DISABLED))
+        );
+        assert_eq!(
+            app.world().get::<BorderColor>(vitality_btn),
+            Some(&BorderColor::all(SPEND_DISABLED_BORDER))
+        );
+        assert_eq!(
+            app.world().get::<TextColor>(vitality_rank),
+            Some(&TextColor(Color::WHITE))
         );
     }
 }
