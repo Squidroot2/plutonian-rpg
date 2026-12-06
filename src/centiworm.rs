@@ -18,6 +18,7 @@ pub(crate) const MODEL: EnemyModel = EnemyModel {
     locomotion: Some(EnemyClip::new("CentiwormSkitter", 0.5)),
 };
 pub(crate) const GROUND_OFFSET: f32 = 0.42;
+const WINDUP_EMISSIVE_BOOST: f32 = 1.5;
 
 #[derive(Component)]
 #[require(crate::worm::WarmThroat)]
@@ -31,7 +32,7 @@ pub(crate) fn spawn(
     area: Area,
     class: enemy::EncounterClass,
 ) -> Entity {
-    enemy::spawn_ground_melee(
+    let entity = enemy::spawn_ground_melee(
         commands,
         Centiworm,
         visuals.get(&MODEL),
@@ -40,7 +41,11 @@ pub(crate) fn spawn(
         class,
         definition.melee(GROUND_OFFSET),
         collider(),
-    )
+    );
+    commands
+        .entity(entity)
+        .insert(crate::worm::WindupThroatFlare::new(WINDUP_EMISSIVE_BOOST));
+    entity
 }
 
 pub(crate) fn collider() -> Collider {

@@ -226,7 +226,10 @@ fn enemy_stats_for(
 ) -> Result<EnemyStats, String> {
     let definition = enemies.get(archetype.id())?;
     match archetype {
-        EnemyArchetype::Worm | EnemyArchetype::Centiworm | EnemyArchetype::Roach => {
+        EnemyArchetype::Worm
+        | EnemyArchetype::Centiworm
+        | EnemyArchetype::Broodmother
+        | EnemyArchetype::Roach => {
             let melee = definition.melee(0.0);
             Ok(EnemyStats {
                 archetype,
@@ -793,6 +796,18 @@ mod tests {
                     behavior: Centiworm(
                         speed_mps: 4.1,
                         bite: (range_m: 1.75, windup_seconds: 0.35, recovery_seconds: 0.65, damage: 18),
+                    ),
+                ),
+                (
+                    id: "broodmother",
+                    level: 3,
+                    name: "Fixture Broodmother",
+                    health: 160,
+                    xp: 180,
+                    loot: [],
+                    behavior: Broodmother(
+                        speed_mps: 1.4,
+                        bite: (range_m: 4.8, windup_seconds: 1.25, recovery_seconds: 2.05, damage: 34),
                     ),
                 ),
                 (

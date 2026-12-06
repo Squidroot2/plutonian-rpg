@@ -31,6 +31,7 @@ const GLOW_INTENSITY: f32 = 280.0;
 const HIT_GLOW_INTENSITY: f32 = 3500.0;
 pub(crate) const HIT_REACTION_SECONDS: f32 = 0.16;
 const SIGHT_ORIGIN_HEIGHT: f32 = 0.15;
+const DEFAULT_ATTACK_ORIGIN: Vec3 = Vec3::new(0.0, 0.15, 0.34);
 const HOME_ARRIVAL_RADIUS: f32 = 0.2;
 const TURN_SPEED: f32 = 10.0;
 const GROUND_PROBE_RANGE: f32 = 1.1;
@@ -46,6 +47,7 @@ const LOCOMOTION_BLEND: Duration = Duration::from_millis(100);
 pub(crate) const ENEMY_MODELS: &[EnemyModel] = &[
     crate::worm::MODEL,
     crate::centiworm::MODEL,
+    crate::broodmother::MODEL,
     crate::roach::MODEL,
     crate::hushcap::MODEL,
     crate::gullet_moth::MODEL,
@@ -109,21 +111,70 @@ impl Bite {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct ChamberBounds {
+    pub(crate) min_xz: Vec2,
+    pub(crate) max_xz: Vec2,
+}
+
+impl ChamberBounds {
+    pub(crate) fn contains(self, point: Vec2) -> bool {
+        point.x >= self.min_xz.x
+            && point.x <= self.max_xz.x
+            && point.y >= self.min_xz.y
+            && point.y <= self.max_xz.y
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct MeleeProfile {
+    pub(crate) sight_range: f32,
+    pub(crate) leash_radius: f32,
+    pub(crate) attack_origin: Vec3,
+    pub(crate) chamber: Option<ChamberBounds>,
+    pub(crate) turn_speed: f32,
+}
+
+impl Default for MeleeProfile {
+    fn default() -> Self {
+        Self {
+            sight_range: SIGHT_RANGE,
+            leash_radius: LEASH,
+            attack_origin: DEFAULT_ATTACK_ORIGIN,
+            chamber: None,
+            turn_speed: TURN_SPEED,
+        }
+    }
+}
+
 #[derive(Component)]
 pub(crate) struct MeleePursuit {
     pub(crate) phase: MeleePhase,
     home: Transform,
     bite: Bite,
     area: Area,
+    sight_range: f32,
+    leash_radius: f32,
+    attack_origin: Vec3,
+    chamber: Option<ChamberBounds>,
 }
 
 impl MeleePursuit {
+    #[cfg(test)]
     fn new(home: Transform, bite: Bite) -> Self {
+        Self::with_profile(home, bite, MeleeProfile::default())
+    }
+
+    fn with_profile(home: Transform, bite: Bite, profile: MeleeProfile) -> Self {
         Self {
             phase: MeleePhase::Waiting,
             home,
             bite,
             area: Area::Surface,
+            sight_range: profile.sight_range,
+            leash_radius: profile.leash_radius,
+            attack_origin: profile.attack_origin,
+            chamber: profile.chamber,
         }
     }
 
@@ -176,7 +227,9 @@ impl MeleePhase {
 pub(crate) struct GroundMovement {
     pub(crate) speed: f32,
     ground_offset: f32,
+    turn_speed: f32,
     pub(crate) destination: Option<Vec3>,
+    face_target: Option<Vec3>,
     pub(crate) moving: bool,
 }
 
@@ -185,9 +238,16 @@ impl GroundMovement {
         Self {
             speed,
             ground_offset,
+            turn_speed: TURN_SPEED,
             destination: None,
+            face_target: None,
             moving: false,
         }
+    }
+
+    const fn with_turn_speed(mut self, turn_speed: f32) -> Self {
+        self.turn_speed = turn_speed;
+        self
     }
 }
 
@@ -399,6 +459,9 @@ pub(crate) fn spawn_variant(
         EnemyArchetype::Centiworm => {
             crate::centiworm::spawn(commands, visuals, definition, home, area, class)
         }
+        EnemyArchetype::Broodmother => {
+            crate::broodmother::spawn(commands, visuals, definition, home, area, class)
+        }
         EnemyArchetype::Roach => {
             crate::roach::spawn(commands, visuals, definition, home, area, class)
         }
@@ -421,6 +484,30 @@ pub(crate) fn spawn_ground_melee(
     config: GroundMelee,
     body: Collider,
 ) -> Entity {
+    spawn_ground_melee_with_profile(
+        commands,
+        marker,
+        visual,
+        home,
+        area,
+        class,
+        config,
+        body,
+        MeleeProfile::default(),
+    )
+}
+
+pub(crate) fn spawn_ground_melee_with_profile(
+    commands: &mut Commands,
+    marker: impl Component,
+    visual: &EnemyVisual,
+    home: Transform,
+    area: Area,
+    class: EncounterClass,
+    config: GroundMelee,
+    body: Collider,
+    profile: MeleeProfile,
+) -> Entity {
     spawn_enemy(
         commands,
         marker,
@@ -432,9 +519,9 @@ pub(crate) fn spawn_ground_melee(
         (
             MeleePursuit {
                 area,
-                ..MeleePursuit::new(home, config.bite)
+                ..MeleePursuit::with_profile(home, config.bite, profile)
             },
-            config.movement,
+            config.movement.with_turn_speed(profile.turn_speed),
             RigidBody::Kinematic,
             CustomPositionIntegration,
             body,
@@ -578,19 +665,31 @@ fn plan_actions(
     let target = player_transform.translation;
     for (entity, mut pursuit, mut transform, mut motion) in &mut enemies {
         motion.destination = None;
+        motion.face_target = None;
         let position = transform.translation;
         let to_target = target - position;
         let sight = SpatialQueryFilter::from_excluded_entities([entity, player_entity]);
         let bite = pursuit.bite;
         let same_area = pursuit.area == controller.area;
+        let in_chamber = pursuit
+            .chamber
+            .is_none_or(|bounds| bounds.contains(target.xz()));
         if same_area
+            && in_chamber
             && matches!(
                 pursuit.phase,
                 MeleePhase::Windup(_) | MeleePhase::Recovery(_)
             )
         {
             if pursuit.phase.tick_attack(delta, bite.recovery)
-                && bite_contact(&spatial, &sight, &transform, target, bite.range)
+                && bite_contact(
+                    &spatial,
+                    &sight,
+                    &transform,
+                    target,
+                    bite.range,
+                    pursuit.attack_origin,
+                )
             {
                 hits.write(Hit {
                     source: entity,
@@ -609,31 +708,48 @@ fn plan_actions(
                 target,
             )
         };
-        let within_leash = position.xz().distance(pursuit.home.translation.xz()) < LEASH
-            && target.xz().distance(pursuit.home.translation.xz()) < LEASH;
+        let within_leash = if pursuit.chamber.is_some() {
+            in_chamber
+        } else {
+            position.xz().distance(pursuit.home.translation.xz()) < pursuit.leash_radius
+                && target.xz().distance(pursuit.home.translation.xz()) < pursuit.leash_radius
+        };
         let sees_player = same_area
             && within_leash
-            && to_target.length_squared() < SIGHT_RANGE * SIGHT_RANGE
+            && to_target.length_squared() < pursuit.sight_range * pursuit.sight_range
             && visible();
         let near_home = position.xz().distance(pursuit.home.translation.xz()) < HOME_ARRIVAL_RADIUS;
 
-        let destination = if sees_player && (pursuit.phase != MeleePhase::Returning || near_home) {
+        if sees_player && (pursuit.phase != MeleePhase::Returning || near_home) {
             pursuit.phase = MeleePhase::Pursuing;
             if to_target.length_squared() <= bite.range * bite.range {
                 transform.rotation = ground_heading(to_target);
                 pursuit.phase = MeleePhase::Windup(bite.windup);
                 continue;
             }
-            target
+            if pursuit.chamber.is_some() {
+                let post_target = pursuit.home.translation
+                    + (target - pursuit.home.translation)
+                        .with_y(0.0)
+                        .clamp_length_max(pursuit.leash_radius);
+                if position.xz().distance(post_target.xz()) > HOME_ARRIVAL_RADIUS {
+                    motion.destination = Some(post_target);
+                } else {
+                    motion.face_target = Some(target);
+                }
+            } else {
+                motion.destination = Some(target);
+            }
         } else if !near_home {
             pursuit.phase = MeleePhase::Returning;
-            pursuit.home.translation
+            motion.destination = Some(pursuit.home.translation);
         } else {
             pursuit.phase = MeleePhase::Waiting;
-            continue;
-        };
-
-        motion.destination = Some(destination);
+            if pursuit.chamber.is_some() {
+                motion.face_target =
+                    Some(pursuit.home.translation + pursuit.home.rotation * Vec3::Z);
+            }
+        }
     }
 }
 
@@ -648,17 +764,25 @@ pub(crate) fn move_ground_enemies(
     let support = SpatialQueryFilter::from_excluded_entities(actors.iter());
     for (entity, mut transform, collider, mut motion) in &mut enemies {
         motion.moving = false;
+        let position = transform.translation;
         let Some(destination) = motion.destination else {
+            if let Some(target) = motion.face_target {
+                let toward = (target - position).with_y(0.0);
+                if toward.length_squared() >= DESTINATION_EPSILON_SQUARED {
+                    transform.rotation = transform
+                        .rotation
+                        .slerp(ground_heading(toward), (motion.turn_speed * delta).min(1.0));
+                }
+            }
             continue;
         };
-        let position = transform.translation;
         let toward = (destination - position).with_y(0.0);
         if toward.length_squared() < DESTINATION_EPSILON_SQUARED {
             continue;
         }
         transform.rotation = transform
             .rotation
-            .slerp(ground_heading(toward), (TURN_SPEED * delta).min(1.0));
+            .slerp(ground_heading(toward), (motion.turn_speed * delta).min(1.0));
         let velocity = toward.clamp_length_max(motion.speed * delta) / delta;
         let proposed = position + velocity * delta;
         let ground_probe_range =
@@ -714,6 +838,7 @@ fn bite_contact(
     transform: &Transform,
     target: Vec3,
     range: f32,
+    attack_origin: Vec3,
 ) -> bool {
     let delta = target - transform.translation;
     let forward = transform.rotation * Vec3::Z;
@@ -722,7 +847,7 @@ fn bite_contact(
         && clear_path(
             spatial,
             filter,
-            transform.translation + forward * 0.34 + Vec3::Y * 0.15,
+            transform.translation + forward * attack_origin.z + Vec3::Y * attack_origin.y,
             target,
         )
 }
@@ -916,6 +1041,7 @@ pub(crate) mod tests {
                             &facing,
                             target,
                             melee(EnemyArchetype::Worm, GROUND_OFFSET).bite.range,
+                            DEFAULT_ATTACK_ORIGIN,
                         )
                     })
                 })
@@ -931,6 +1057,108 @@ pub(crate) mod tests {
             app.update();
         }
         assert_eq!(check(&mut app), [false; 5]);
+    }
+
+    #[test]
+    fn scaled_attack_origin_clears_body_front_and_still_respects_walls() {
+        let mut app = test_app();
+        let facing = Transform::from_xyz(0.0, 1.45, 0.0);
+        // A cover block at z = 1.0 sits behind the Broodmother's forward jaw origin (z = 2.10),
+        // while a block at z = 2.9 sits between her jaw origin and a target at z = 4.0.
+        app.world_mut().spawn((
+            RigidBody::Static,
+            Collider::cuboid(1.0, 2.0, 0.2),
+            Transform::from_xyz(0.0, 1.45, 1.0),
+        ));
+        for _ in 0..3 {
+            app.update();
+        }
+        let check = |app: &mut App| {
+            app.world_mut()
+                .run_system_once(move |spatial: SpatialQuery| {
+                    bite_contact(
+                        &spatial,
+                        &SpatialQueryFilter::default(),
+                        &facing,
+                        Vec3::new(0.0, 0.9, 4.0),
+                        4.8,
+                        crate::broodmother::ATTACK_ORIGIN,
+                    )
+                })
+                .expect("scaled bite check must run")
+        };
+        assert!(check(&mut app));
+        app.world_mut().spawn((
+            RigidBody::Static,
+            Collider::cuboid(1.0, 2.0, 0.2),
+            Transform::from_xyz(0.0, 1.45, 2.9),
+        ));
+        for _ in 0..3 {
+            app.update();
+        }
+        assert!(!check(&mut app));
+    }
+
+    #[test]
+    fn chamber_bound_pursuit_cancels_active_strike_when_player_exits_chamber() {
+        let mut app = test_app();
+        let chamber = ChamberBounds {
+            min_xz: Vec2::new(-5.0, -5.0),
+            max_xz: Vec2::new(5.0, 5.0),
+        };
+        let home = Transform::from_xyz(0.0, 1.0, 0.0);
+        let player = app
+            .world_mut()
+            .spawn((Player::default(), Transform::from_xyz(0.0, 0.9, 3.0)))
+            .id();
+        let queen = app
+            .world_mut()
+            .spawn((
+                MeleePursuit {
+                    area: Area::Surface,
+                    ..MeleePursuit::with_profile(
+                        home,
+                        Bite {
+                            range: 4.0,
+                            windup: 1.0,
+                            recovery: 1.0,
+                            damage: 30,
+                        },
+                        MeleeProfile {
+                            sight_range: 12.0,
+                            leash_radius: 2.0,
+                            attack_origin: crate::broodmother::ATTACK_ORIGIN,
+                            chamber: Some(chamber),
+                            turn_speed: 3.0,
+                        },
+                    )
+                },
+                GroundMovement::new(2.0, 1.0),
+                home,
+            ))
+            .id();
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        for _ in 0..2 {
+            app.update();
+        }
+        assert!(matches!(
+            app.world().get::<MeleePursuit>(queen).map(|p| p.phase),
+            Some(MeleePhase::Windup(_))
+        ));
+
+        app.world_mut()
+            .get_mut::<Transform>(player)
+            .expect("player")
+            .translation = Vec3::new(0.0, 0.9, 8.0);
+        for _ in 0..2 {
+            app.update();
+        }
+        assert_eq!(
+            app.world().get::<MeleePursuit>(queen).map(|p| p.phase),
+            Some(MeleePhase::Waiting)
+        );
     }
 
     #[test]

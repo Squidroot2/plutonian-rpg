@@ -13,6 +13,7 @@ use strum::VariantArray;
 pub(crate) enum EnemyArchetype {
     Worm,
     Centiworm,
+    Broodmother,
     Roach,
     Hushcap,
     Guard,
@@ -23,6 +24,7 @@ impl EnemyArchetype {
         ContentId::new(match self {
             Self::Worm => "ice_worm",
             Self::Centiworm => "centiworm",
+            Self::Broodmother => "broodmother",
             Self::Roach => "relay_roach",
             Self::Hushcap => "hushcap",
             Self::Guard => "outpost_guard",
@@ -105,6 +107,7 @@ fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
 enum Behavior {
     Worm { speed_mps: f32, bite: Bite },
     Centiworm { speed_mps: f32, bite: Bite },
+    Broodmother { speed_mps: f32, bite: Bite },
     Roach { speed_mps: f32, bite: Bite },
     Hushcap { spit: Spit },
     Guard { speed_mps: f32 },
@@ -127,6 +130,7 @@ impl EnemyDefinition {
         match self.behavior {
             Behavior::Worm { .. } => EnemyArchetype::Worm,
             Behavior::Centiworm { .. } => EnemyArchetype::Centiworm,
+            Behavior::Broodmother { .. } => EnemyArchetype::Broodmother,
             Behavior::Roach { .. } => EnemyArchetype::Roach,
             Behavior::Hushcap { .. } => EnemyArchetype::Hushcap,
             Behavior::Guard { .. } => EnemyArchetype::Guard,
@@ -153,6 +157,7 @@ impl EnemyDefinition {
         let (speed, bite) = match self.behavior {
             Behavior::Worm { speed_mps, bite }
             | Behavior::Centiworm { speed_mps, bite }
+            | Behavior::Broodmother { speed_mps, bite }
             | Behavior::Roach { speed_mps, bite } => (speed_mps, bite),
             _ => unreachable!("only biting creatures use this attack configuration"),
         };
@@ -216,6 +221,7 @@ impl EnemyDefinition {
         let valid = match self.behavior {
             Behavior::Worm { speed_mps, bite }
             | Behavior::Centiworm { speed_mps, bite }
+            | Behavior::Broodmother { speed_mps, bite }
             | Behavior::Roach { speed_mps, bite } => positive(speed_mps) && bite.is_valid(),
             Behavior::Guard { speed_mps } => positive(speed_mps),
             Behavior::Hushcap { spit } => spit.is_valid(),

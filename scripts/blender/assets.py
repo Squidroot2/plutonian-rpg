@@ -19,6 +19,7 @@ from asset_helpers import box, cone, export, finish, ico, material, save_export
 from grounding import ground_outpost
 import background_armor
 import background_gear
+import broodmother
 import carapace_shield
 import centiworm
 import perimeter
@@ -2563,6 +2564,11 @@ def build_centiworm_group():
     centiworm.build_chitin_pickup()
 
 
+def build_broodmother():
+    reset()
+    broodmother.build()
+
+
 def build_worm_nest_interior():
     reset()
     solids = worm_nest_interior.build()
@@ -2612,6 +2618,8 @@ ASSET_REGISTRY = (
                export_selector=True, export_order=12, rebuild_order=21),
     AssetEntry('--centiworm', ('centiworm', 'centiworm_chitin'), build_centiworm_group,
                export_selector=True, export_order=28, rebuild_order=22),
+    AssetEntry('--broodmother', ('broodmother',), build_broodmother,
+               export_selector=True, export_order=29, rebuild_order=23),
     AssetEntry('--relay', ('old_relay', 'old_relay_collision'), old_relay,
                export_selector=True, export_order=13, rebuild_order=12),
     AssetEntry('--south-basin', tuple(SOUTH_BASIN_MODELS), south_basin,
