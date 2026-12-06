@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run one desktop smoke scenario: scripts/smoke.sh <test|world|nemi|cave|crossing> [game arguments...]
+# Run one desktop smoke scenario: scripts/smoke.sh <test|world|nemi|cave> [game arguments...]
 #
 # The scenarios render the real game and need the GPU. Agent sandboxes
 # (Codex's bubblewrap sandbox, for one) present a synthetic /dev without
@@ -12,9 +12,9 @@ set -euo pipefail
 
 scenario="${1:-}"
 case "$scenario" in
-    test | world | nemi | cave | crossing) ;;
+    test | world | nemi | cave) ;;
     *)
-        echo "usage: scripts/smoke.sh <test|world|nemi|cave|crossing> [game arguments...]" >&2
+        echo "usage: scripts/smoke.sh <test|world|nemi|cave> [game arguments...]" >&2
         exit 2
         ;;
 esac

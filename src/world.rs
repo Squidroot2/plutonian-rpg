@@ -1,4 +1,4 @@
-#[cfg(any(test, feature = "smoke"))]
+#[cfg(test)]
 pub(crate) mod perimeter;
 
 use crate::{

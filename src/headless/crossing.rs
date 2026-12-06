@@ -1,0 +1,498 @@
+//! Exercise the Crossing on the shipped map with the runtime systems and controller.
+
+mod geometry;
+
+use super::{encounter, outpost::place_player, playing_game, step_until, tap_key};
+use crate::{
+    GameState,
+    combat::{Dead, Health, Hit},
+    content::{ContentId, NpcId},
+    crossing::{Caravan, CrossingGate, GATE_CENTER, village::Homebound},
+    dialogue::{Dialogue, Screen, Speaker},
+    guard::GuardPost,
+    interaction::{InteractionTarget, Nearby},
+    inventory::{Inventory, ItemKind},
+    player::{NpcGait, Player, PlayerName, PlayerWorldExt},
+    quest::{
+        CONTAIN_THE_HUSHCAPS, MYCELIUM_GOAL, QuestAction, QuestJournal, QuestStatus,
+        TOVANS_MYCELIUM,
+    },
+    save::{EncounterId, RespawnClock, RunSave, SaveNotice},
+    trading::{ActiveMerchant, Merchant, Scrip, ShopUnlocks},
+    ui::trade_ui::{TradeSide, TradeUiState},
+    world::WorldLayout,
+};
+use avian3d::prelude::*;
+use bevy::{ecs::system::RunSystemOnce, prelude::*};
+use strum::VariantArray;
+
+const EARLY_HUSHCAP: &str = "cave_gallery_far_hushcap";
+const ELIGIBLE: [&str; 5] = [
+    "cave_first_west_hushcap",
+    "cave_first_east_hushcap",
+    "cave_split_west_hushcap",
+    "cave_split_east_hushcap",
+    "cave_split_far_hushcap",
+];
+const HOMES: [(NpcId, Vec2); 4] = [
+    (NpcId::Isera, Vec2::new(-8.15, -1.0)),
+    (NpcId::Vey, Vec2::new(-5.8, -2.65)),
+    (NpcId::Tovan, Vec2::new(-11.70, 7.22)),
+    (NpcId::Orla, Vec2::new(8.55, 9.0)),
+];
+
+#[test]
+fn shipped_crossing_opens_settles_and_restores_from_a_bed_checkpoint() {
+    let mut app = playing_game();
+    app.world_mut().actor_data_mut::<PlayerName>().0 = "Crossing Test".into();
+    assert_closed_crossing(app.world_mut());
+    app.world_mut()
+        .run_system_once(geometry::check_rim)
+        .expect("the shipped rim is ready for collision probes");
+    open_crossing(&mut app);
+    wait_for_caravan(&mut app);
+
+    save_at_cot(&mut app);
+    let world = app.world_mut();
+    assert!(
+        world
+            .resource::<RunSave>()
+            .checkpoint()
+            .expect("the arrival checkpoint")
+            .journal
+            .has_occurred(QuestAction::CaravanArrived)
+    );
+    assert_waiting_residents(world);
+    watch_residents_walk_home(&mut app);
+    app.world_mut()
+        .run_system_once(geometry::check_village_rooms)
+        .expect("the five village rooms are ready for collision probes");
+
+    trade_with_tovan(&mut app);
+    geometry::walk_flats_loop(&mut app);
+    save_casualty_and_reload(&mut app);
+}
+
+fn open_crossing(app: &mut App) {
+    defeat_hushcap(app, EARLY_HUSHCAP);
+    assert_eq!(
+        app.world().resource::<QuestJournal>().cavern_defeat_count(),
+        0
+    );
+    assert_closed_crossing(app.world_mut());
+
+    // Seed the preceding Relay story; the cavern defeats go through combat and quest tracking.
+    let mut journal = app.world_mut().resource_mut::<QuestJournal>();
+    for action in [
+        QuestAction::TalkedToNemi,
+        QuestAction::RecoveredCore,
+        QuestAction::ReturnedCore,
+        QuestAction::EnteredRelay,
+        QuestAction::OpenedArchiveGate,
+        QuestAction::ReadSurveyLog,
+    ] {
+        journal.record(action);
+    }
+    journal.offer_cavern_report();
+    journal.record(QuestAction::ReportedArchiveHushcap);
+    assert_eq!(
+        journal.status(CONTAIN_THE_HUSHCAPS),
+        Some(QuestStatus::Active)
+    );
+
+    let (fifth, first_four) = ELIGIBLE.split_last().expect("five authored defeats");
+    for (index, id) in first_four.iter().enumerate() {
+        defeat_hushcap(app, id);
+        let journal = app.world().resource::<QuestJournal>();
+        assert_eq!(journal.cavern_defeat_count(), index + 1);
+        assert_eq!(
+            journal.status(CONTAIN_THE_HUSHCAPS),
+            Some(QuestStatus::Active)
+        );
+        assert_closed_crossing(app.world_mut());
+    }
+    // Stay within the approach radius so the staged caravan starts moving.
+    place_player(app, Vec3::new(-17.0, 0.2, 19.0));
+    defeat_hushcap(app, fifth);
+    let journal = app.world().resource::<QuestJournal>();
+    assert_eq!(journal.cavern_defeat_count(), ELIGIBLE.len());
+    assert!(journal.is_complete(CONTAIN_THE_HUSHCAPS));
+}
+
+fn defeat_hushcap(app: &mut App, id: &'static str) {
+    let target = encounter(app.world_mut(), EncounterId::Added(ContentId::new(id)));
+    defeat(app, target);
+}
+
+fn defeat(app: &mut App, target: Entity) {
+    let world = app.world_mut();
+    assert!(world.get::<Dead>(target).is_none());
+    world.write_message(Hit {
+        source: world.player_entity(),
+        target,
+        damage: u16::MAX,
+        contact: None,
+    });
+    app.update();
+    assert!(
+        app.world().get::<Dead>(target).is_some(),
+        "{target} must be defeated"
+    );
+}
+
+fn assert_closed_crossing(world: &mut World) {
+    let (gate, state) = world
+        .query::<(Entity, &CrossingGate)>()
+        .single(world)
+        .expect("one gate across the road");
+    assert!(!state.open());
+    assert_eq!(
+        world
+            .run_system_once(geometry::gate_obstruction)
+            .expect("gate cast"),
+        Some(gate)
+    );
+    assert_eq!(world.query::<&Caravan>().iter(world).count(), 0);
+    assert_eq!(
+        world.resource::<QuestJournal>().status(TOVANS_MYCELIUM),
+        None
+    );
+}
+
+fn wait_for_caravan(app: &mut App) {
+    let mut gate = app.world_mut().query::<&CrossingGate>();
+    step_until(app, 300, |world| {
+        gate.single(world).is_ok_and(CrossingGate::open)
+    });
+    let world = app.world_mut();
+    assert_eq!(
+        world
+            .run_system_once(geometry::gate_obstruction)
+            .expect("gate cast"),
+        None
+    );
+    world
+        .run_system_once(geometry::check_flats_route_and_lookout)
+        .expect("the open passage and Flats are ready for collision probes");
+
+    let mut caravans = world.query::<(Entity, &Caravan)>();
+    let (original, _) = caravans
+        .single(world)
+        .expect("one caravan staged at the open gate");
+    assert!(lead_wagon_z(world, original) > GATE_CENTER.z);
+    step_until(app, 1_000, |world| {
+        let (entity, caravan) = caravans
+            .single(world)
+            .expect("one caravan must leave staging");
+        assert_eq!(entity, original);
+        assert!(
+            !caravan.is_parked(),
+            "the caravan must move through the gate before parking"
+        );
+        assert_eq!(
+            world.resource::<QuestJournal>().status(TOVANS_MYCELIUM),
+            None
+        );
+        lead_wagon_z(world, entity) < GATE_CENTER.z
+    });
+    step_until(app, 1_000, |world| {
+        let (entity, caravan) = caravans
+            .single(world)
+            .expect("one caravan must reach the village");
+        assert_eq!(entity, original);
+        let journal = world.resource::<QuestJournal>();
+        let arrived = journal.has_occurred(QuestAction::CaravanArrived);
+        assert_eq!(caravan.is_parked(), arrived);
+        assert_eq!(
+            journal.status(TOVANS_MYCELIUM),
+            arrived.then_some(QuestStatus::Active)
+        );
+        arrived
+    });
+    assert_waiting_residents(app.world_mut());
+}
+
+fn lead_wagon_z(world: &World, caravan: Entity) -> f32 {
+    world
+        .get::<Children>(caravan)
+        .expect("the caravan carries wagons")
+        .iter()
+        .map(|wagon| {
+            world
+                .get::<Transform>(wagon)
+                .expect("wagon pose")
+                .translation
+                .z
+        })
+        .min_by(f32::total_cmp)
+        .expect("at least one wagon is staged")
+}
+
+fn residents(world: &mut World) -> [Entity; HOMES.len()] {
+    let mut actors = world.query::<(Entity, &NpcId)>();
+    HOMES.map(|(id, _)| {
+        let mut matching = actors.iter(world).filter(|(_, npc)| **npc == id);
+        let (entity, _) = matching
+            .next()
+            .unwrap_or_else(|| panic!("{id:?} must be spawned"));
+        assert!(matching.next().is_none(), "duplicate resident {id:?}");
+        entity
+    })
+}
+
+fn assert_waiting_residents(world: &mut World) {
+    for entity in residents(world) {
+        assert!(world.get::<Homebound>(entity).is_some());
+        assert!(world.get::<Speaker>(entity).is_none());
+    }
+}
+
+fn watch_residents_walk_home(app: &mut App) {
+    let actors = residents(app.world_mut());
+    let mut walked = [false; HOMES.len()];
+    let mut staggered = false;
+    let mut guards = app
+        .world_mut()
+        .query::<(&GuardPost, &Transform, &NpcGait)>();
+    const SETTLE_BUDGET: usize = 2_500;
+    for _ in 0..SETTLE_BUDGET {
+        app.update();
+        let world = app.world();
+        let mut walking = 0;
+        let mut waiting_to_depart = 0;
+        let mut settled = 0;
+        for (index, ((id, home), entity)) in HOMES.into_iter().zip(actors).enumerate() {
+            let gait = world.get::<NpcGait>(entity).expect("resident has a gait");
+            let speaker = world.get::<Speaker>(entity);
+            if world.get::<Homebound>(entity).is_some() {
+                assert!(speaker.is_none(), "{id:?} must reach home before talking");
+                if matches!(gait, NpcGait::Walk(_)) {
+                    walked[index] = true;
+                    walking += 1;
+                } else if !walked[index] {
+                    waiting_to_depart += 1;
+                }
+            } else {
+                let at = world
+                    .get::<Transform>(entity)
+                    .expect("resident has a pose")
+                    .translation;
+                assert!(
+                    at.xz().distance(home) < 0.25,
+                    "{id:?} stopped short at {at}"
+                );
+                assert_eq!(*gait, NpcGait::Idle);
+                assert_eq!(speaker.map(|speaker| speaker.profile), Some(id.key()));
+                settled += 1;
+            }
+        }
+        assert_eq!(guards.iter(world).count(), GuardPost::VARIANTS.len());
+        for (post, pose, gait) in guards.iter(world) {
+            assert_eq!(*gait, NpcGait::Idle);
+            assert!(pose.translation.xz().distance(post.home().xz()) < 0.25);
+        }
+        staggered |= walking > 0 && waiting_to_depart > 0;
+        if settled == HOMES.len() {
+            assert!(
+                walked.into_iter().all(|walked| walked),
+                "every resident must walk home"
+            );
+            assert!(
+                staggered,
+                "some residents must depart while others still wait"
+            );
+            return;
+        }
+    }
+    panic!("residents had not reached their homes within {SETTLE_BUDGET} steps");
+}
+
+fn trade_with_tovan(app: &mut App) {
+    let [_, _, tovan, _] = residents(app.world_mut());
+    assert!(
+        app.world_mut()
+            .actor_data_mut::<Inventory>()
+            .add(ItemKind::Mycelium, MYCELIUM_GOAL)
+    );
+    place_player(app, Vec3::new(-10.65, 0.2, 8.0));
+    tap_key(app, KeyCode::KeyE, "e");
+    assert!(matches!(
+        app.world().resource::<Dialogue>().screen(),
+        Some(Screen::Conversation {
+            profile: "tovan",
+            ..
+        })
+    ));
+    tap_key(app, KeyCode::Enter, "");
+    let world = app.world();
+    assert!(
+        world
+            .resource::<QuestJournal>()
+            .is_complete(TOVANS_MYCELIUM)
+    );
+    assert_eq!(world.actor_data::<Inventory>().count(ItemKind::Mycelium), 0);
+    assert!(world.resource::<ShopUnlocks>().tovan);
+    tap_key(app, KeyCode::Enter, "");
+    assert_eq!(
+        app.world().resource::<Dialogue>().selected_topic(),
+        Some("trade")
+    );
+    tap_key(app, KeyCode::Enter, "");
+    assert_eq!(
+        *app.world().resource::<State<GameState>>().get(),
+        GameState::Trading
+    );
+    assert_eq!(app.world().resource::<ActiveMerchant>().0, Some(tovan));
+
+    let world = app.world();
+    let merchant = world
+        .get::<Merchant>(tovan)
+        .expect("Tovan runs a workshop shop");
+    let stock = merchant.stock_of(ItemKind::Scrap);
+    let scrap = world.actor_data::<Inventory>().count(ItemKind::Scrap);
+    let scrip = world.actor_data::<Scrip>().get();
+    assert_eq!(merchant.stock_of(ItemKind::Mycelium), 0);
+    assert_eq!(
+        world.resource::<TradeUiState>().selected(),
+        Some((TradeSide::Merchant, ItemKind::Scrap))
+    );
+    tap_key(app, KeyCode::Enter, ""); // Select one Scrap.
+    tap_key(app, KeyCode::Enter, ""); // Confirm.
+    let world = app.world();
+    assert_eq!(
+        world.actor_data::<Inventory>().count(ItemKind::Scrap),
+        scrap + 1
+    );
+    assert!(world.actor_data::<Scrip>().get() < scrip);
+    assert_eq!(
+        world
+            .get::<Merchant>(tovan)
+            .expect("live merchant")
+            .stock_of(ItemKind::Scrap)
+            + 1,
+        stock
+    );
+    tap_key(app, KeyCode::Escape, "");
+    assert_eq!(
+        *app.world().resource::<State<GameState>>().get(),
+        GameState::Playing
+    );
+}
+
+fn save_at_cot(app: &mut App) {
+    place_player(app, Vec3::new(9.45, 0.08, -3.55));
+    let before = app.world().resource::<RespawnClock>().day();
+    let nearby = app.world().resource::<Nearby>().0;
+    assert!(
+        matches!(nearby, Some((_, InteractionTarget::Bed))),
+        "the cot must be reachable from the tent aisle: {nearby:?}"
+    );
+    tap_key(app, KeyCode::KeyE, "e");
+    assert_eq!(
+        *app.world().resource::<State<GameState>>().get(),
+        GameState::SleepMenu
+    );
+    tap_key(app, KeyCode::Enter, "");
+    step_until(app, 250, |world| {
+        *world.resource::<State<GameState>>().get() == GameState::Playing
+    });
+    assert_eq!(
+        app.world().resource::<RespawnClock>().day(),
+        before + 1,
+        "sleep must save a new checkpoint: {:?}",
+        app.world().resource::<SaveNotice>().text,
+    );
+}
+
+fn save_casualty_and_reload(app: &mut App) {
+    let [isera, _, tovan, _] = residents(app.world_mut());
+    defeat(app, isera);
+    save_at_cot(app);
+    let world = app.world_mut();
+    let player = world.player_entity();
+    let expected_merchant = world.get::<Merchant>(tovan).expect("live merchant").clone();
+    let expected_scrip = *world.actor_data::<Scrip>();
+    let expected_scrap = world.actor_data::<Inventory>().count(ItemKind::Scrap);
+    assert!(
+        world
+            .actor_data_mut::<Inventory>()
+            .remove(ItemKind::Scrap, 1)
+    );
+
+    defeat(app, player);
+    step_until(app, 50, |world| {
+        *world.resource::<State<GameState>>().get() == GameState::GameOver
+    });
+    // The death screen's Continue action requests Loading, which restores the checkpoint.
+    app.world_mut()
+        .resource_mut::<NextState<GameState>>()
+        .set(GameState::Loading);
+    step_until(app, 20_000, |world| {
+        *world.resource::<State<GameState>>().get() == GameState::Playing
+    });
+    step_until(app, 100, |world| world.actor_data::<Player>().grounded);
+
+    let world = app.world_mut();
+    assert_ne!(world.player_entity(), player);
+    assert!(
+        world
+            .actor_data::<Transform>()
+            .translation
+            .distance(WorldLayout::Outpost.initial_spawn())
+            < 0.1
+    );
+    assert_restored_crossing(world);
+    let [isera, _, tovan, _] = residents(world);
+    assert_eq!(
+        world
+            .get::<Health>(isera)
+            .expect("restored Isera")
+            .current(),
+        0.0
+    );
+    assert!(world.get::<Dead>(isera).is_some());
+    assert!(world.get::<Collider>(isera).is_none());
+    assert_eq!(world.get::<Merchant>(tovan), Some(&expected_merchant));
+    assert_eq!(*world.actor_data::<Scrip>(), expected_scrip);
+    assert_eq!(
+        world.actor_data::<Inventory>().count(ItemKind::Scrap),
+        expected_scrap
+    );
+    assert_eq!(world.actor_data::<Inventory>().count(ItemKind::Mycelium), 0);
+}
+
+fn assert_restored_crossing(world: &mut World) {
+    assert!(
+        world
+            .query::<&CrossingGate>()
+            .single(world)
+            .expect("restored gate")
+            .open()
+    );
+    assert_eq!(
+        world
+            .run_system_once(geometry::gate_obstruction)
+            .expect("gate cast"),
+        None
+    );
+    assert!(
+        world
+            .query::<&Caravan>()
+            .single(world)
+            .expect("one restored caravan")
+            .is_parked()
+    );
+    for ((id, _), entity) in HOMES.into_iter().zip(residents(world)) {
+        assert!(world.get::<Homebound>(entity).is_none());
+        assert_eq!(
+            world.get::<Speaker>(entity).map(|speaker| speaker.profile),
+            Some(id.key())
+        );
+        assert_eq!(world.get::<Dead>(entity).is_some(), id == NpcId::Isera);
+    }
+    let journal = world.resource::<QuestJournal>();
+    assert!(journal.is_complete(CONTAIN_THE_HUSHCAPS));
+    assert_eq!(journal.cavern_defeat_count(), ELIGIBLE.len());
+    assert!(journal.is_complete(TOVANS_MYCELIUM));
+    assert!(world.resource::<ShopUnlocks>().tovan);
+}

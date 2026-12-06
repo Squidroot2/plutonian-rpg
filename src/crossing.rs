@@ -1,7 +1,7 @@
 //! The moving gate, the Listening Flats, and the crossing families.
 mod caravan;
 pub(crate) mod village;
-#[cfg(feature = "smoke")]
+#[cfg(test)]
 pub(crate) use caravan::Caravan;
 #[cfg(test)]
 pub(crate) use caravan::register_topics;

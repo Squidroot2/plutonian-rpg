@@ -18,14 +18,14 @@ use crate::{
     interaction::{CorpseLoot, InteractionTarget, Nearby},
     inventory::{Inventory, ItemKind},
     player::PlayerRead,
-    player::{CharacterProgress, PLAYER_GROUND_OFFSET, Player},
+    player::{CharacterProgress, Player},
+    route_probe::check_route,
     save::EncounterId,
     terrain::walkable_height,
     ui::loot_ui::LootAction,
     world::WorldLayout,
 };
 use avian3d::prelude::*;
-use az::CheckedAs;
 use bevy::{app::AppExit, prelude::*, render::view::screenshot::Screenshot};
 
 const OUTBOUND: [(f32, f32); 14] = [
@@ -231,49 +231,6 @@ fn check_cover(
                 .is_ok_and(|name| name.as_str() == "Entrance cover")),
         "the entrance rock must be the first thing that blocks the shot"
     );
-}
-
-pub(super) fn check_route(
-    spatial: &SpatialQuery,
-    filter: &SpatialQueryFilter,
-    capsule: &Collider,
-    route: &[(f32, f32)],
-    expected_floor: f32,
-    floor_tolerance: f32,
-) {
-    for pair in route.windows(2) {
-        let a = Vec2::from(pair[0]);
-        let b = Vec2::from(pair[1]);
-        let steps = (a.distance(b) / 0.45)
-            .ceil()
-            .checked_as::<u32>()
-            .expect("cave segment length yields a small nonnegative step count");
-        for i in 0..=steps {
-            // CheckedAs checks range, not precision; cave step counts are below 2^24.
-            let p = a.lerp(
-                b,
-                i.checked_as::<f32>()
-                    .expect("cave step is bounded by the short segment count")
-                    / steps
-                        .checked_as::<f32>()
-                        .expect("cave segment needs only a small number of steps"),
-            );
-            let origin = Vec3::new(p.x, expected_floor + 2.5, p.y);
-            let feet = walkable_height(spatial, filter, origin, 4.0, 0.0)
-                .unwrap_or_else(|| panic!("missing floor below {origin}"));
-            assert!(
-                (feet - expected_floor).abs() < floor_tolerance,
-                "unexpected floor height {feet} below {origin}"
-            );
-            let center = origin.with_y(feet + PLAYER_GROUND_OFFSET + 0.10);
-            assert!(
-                spatial
-                    .shape_intersections(capsule, center, Quat::IDENTITY, filter)
-                    .is_empty(),
-                "walking route is blocked at {center}"
-            );
-        }
-    }
 }
 
 /// Advances the cave smoke state machine after the player reaches `OUTBOUND[index]`.
