@@ -1,9 +1,8 @@
 use super::{HOMES, place_player, step_until};
 use crate::{
-    camera::Orbit,
     content::NpcId,
     crossing::GATE_CENTER,
-    headless::queue_key,
+    headless::{queue_key, sprint_to_waypoint},
     player::{PLAYER_GROUND_OFFSET, Player, PlayerWorldExt},
     route_probe::{check_route, segment_samples},
     terrain::{MAX_GROUND_STEP, walkable_height},
@@ -77,31 +76,11 @@ pub(super) fn walk_flats_loop(app: &mut App) {
     queue_key(app, KeyCode::KeyW, "w", ButtonState::Pressed);
     queue_key(app, KeyCode::ShiftLeft, "", ButtonState::Pressed);
     for waypoint in waypoints {
-        sprint_to_waypoint(app, Vec2::from(waypoint));
+        sprint_to_waypoint(app, Vec2::from(waypoint), 0.55, FLATS_FLOOR);
     }
     queue_key(app, KeyCode::KeyW, "w", ButtonState::Released);
     queue_key(app, KeyCode::ShiftLeft, "", ButtonState::Released);
     step_until(app, 50, |world| world.actor_data::<Player>().grounded);
-}
-
-fn sprint_to_waypoint(app: &mut App, goal: Vec2) {
-    const WAYPOINT_RADIUS_M: f32 = 0.55;
-    const WAYPOINT_BUDGET: usize = 600;
-    let mut position = app.world().actor_data::<Transform>().translation;
-    for _ in 0..WAYPOINT_BUDGET {
-        let delta = goal - position.xz();
-        if delta.length() < WAYPOINT_RADIUS_M {
-            return;
-        }
-        app.world_mut().resource_mut::<Orbit>().yaw = (-delta.x).atan2(-delta.y);
-        app.update();
-        position = app.world().actor_data::<Transform>().translation;
-        assert!(
-            position.y > FLATS_FLOOR,
-            "player fell below the shelf at {position} on the way to {goal}"
-        );
-    }
-    panic!("player stopped at {position} before reaching Flats waypoint {goal}");
 }
 
 pub(super) fn check_village_rooms(

@@ -22,4 +22,4 @@ The perimeter solids ship with the outpost collision scene,
   and exercise the gate with the movement controller.
   The world smoke only walks from the starting tent into the courtyard,
   then checks the collapse through the Game Over fade and **Continue**.
-  The cave smoke covers the entrance reveal and round trip.
+  Headless tests cover the cave entrance reveal and movement through the mouth in both directions.

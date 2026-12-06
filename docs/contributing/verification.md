@@ -15,7 +15,6 @@ cargo run --locked --bin plutonian-sim > /tmp/plutonian-sim.md
 scripts/smoke.sh test
 scripts/smoke.sh world
 scripts/smoke.sh nemi
-scripts/smoke.sh cave
 cargo run --locked -p plutonian-assets # validates the checked-in GLBs and their gameplay contracts.
 ```
 
@@ -27,6 +26,7 @@ Markdown-only changes run only the Markdown link check.
 For desktop smoke, choose one of the [setups below](#desktop-smoke-setups).
 See the [coding standards](coding-standards.md) for development and verification standards, 
 including how to write good tests
+
 
 ## Coverage
 
@@ -73,6 +73,14 @@ Run just that integration test with `cargo test --locked headless::crossing`.
 It checks the gate, caravan arrival, village doorways, and Listening Flats collision,
 drives the player through the Flats loop,
 and exercises Tovan's shop and bed-checkpoint recovery.
+
+The Cave checks also run under `cargo test --locked`.
+Run them on their own with `cargo test --locked headless::cave`.
+They check the guide mushroom and concealed entrance, cavern and basin collision, and cover against Hushcap spit.
+They drive the player from the tent to the first chamber,
+observe a shot from the entrance Hushcap,
+and climb back out through the mouth.
+The headless Old Relay encounter tests cover Hushcap kill XP and Mycelium loot.
 
 Run the asset checker from the repository root.
 It validates model references, Blender source coverage, embedded resources, collision companions,
@@ -134,8 +142,7 @@ env -u WAYLAND_DISPLAY VK_DRIVER_FILES="$lavapipe_icd" WGPU_BACKEND=vulkan \
 `vulkaninfo` and the game's adapter log should identify `llvmpipe`.
 `SMOKE TIMING` confirms the scenario is advancing;
 look for the scenario's `SMOKE PASS` line to confirm completion.
-Software rendering is slower than a native desktop,
-especially for World and Cave.
+Software rendering is slower than a native desktop.
 
 #### GitHub Actions fallback
 
@@ -148,7 +155,7 @@ gh workflow run smoke.yml --ref "$(git branch --show-current)"
 
 You can also choose the branch under **Actions → Smoke → Run workflow**.
 The workflow runs nightly at 07:00 UTC and on release as well.
-It builds once and runs Arena, World, Nemi, and Cave sequentially under Xvfb with lavapipe,
+It builds once and runs Arena, World, and Nemi sequentially under Xvfb with lavapipe,
 with `--windowed` and `--no-screenshots`.
 Read the run summary for each scenario's result.
 
@@ -158,8 +165,8 @@ Each scenario uses a temporary save slot.
 Smoke scenarios advance virtual time in 20 ms steps so input and waits use the same pacing on desktop and in CI.
 The virtual time budget counts these steps.
 The wall clock watchdog defaults to 10 minutes.
-CI sets `PLUTONIAN_SMOKE_WALL_TIMEOUT_SECS` to give World and Cave 30 and 40 minutes respectively for software rendering.
-Their workflow steps allow five extra minutes so the watchdog can report the current phase before GitHub cancels the step.
+CI sets `PLUTONIAN_SMOKE_WALL_TIMEOUT_SECS` to give World 30 minutes for software rendering.
+Its workflow step allows five extra minutes so the watchdog can report the current phase before GitHub cancels the step.
 A launch without a smoke scenario flag uses the real-time clock.
 Reaction checks in smoke drivers must be tick-based: arm the check when triggering the action,
 then evaluate it on a later tick after the responsible system can react.
@@ -183,10 +190,6 @@ Plain waits for elapsed time remain appropriate when no reaction deadline is ass
   and checkpoint rollback run in `cargo test --locked`.
 - `--smoke-nemi` isolates Nemi from the guards and checks spear damage, fleeing and returning, the failed quest entry, Nemi’s collapse and XP reward, and XP for opening the relay by completing Relight the Beacon.
   It prints `NEMI SMOKE PASS` on success.
-- `--smoke-cave` walks from the starting tent to Hushcap Caverns and back to the outpost.
-  It probes the hidden entrance, both middle-chamber passages, encounter grounding, and projectile cover.
-  It also observes Hushcap spit and collects Mycelium through the corpse loot panel.
-  It prints `CAVE SMOKE PASS` on success.
 
 The checks save screenshots in `/tmp/plutonian-*.png`, including the arena, outpost, inventory, beacon, and weapon and armor poses.
 

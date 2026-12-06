@@ -148,6 +148,12 @@ impl Placements {
         self.encounters.iter()
     }
 
+    #[cfg(test)]
+    pub(crate) fn encounter(&self, id: EncounterId) -> Option<&PlacedEncounter> {
+        self.encounters()
+            .find(|entry| EncounterId::Added(entry.id) == id)
+    }
+
     pub(crate) fn guard_posts(&self) -> impl Iterator<Item = &GuardPostPlacement> {
         self.guard_posts.iter()
     }
