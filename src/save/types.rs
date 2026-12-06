@@ -68,11 +68,12 @@ pub(super) struct SavedActor {
 }
 
 impl SavedActor {
-    pub(super) fn capture(transform: &Transform, health: &Health) -> Self {
+    pub(super) fn capture_after_sleep(transform: &Transform, health: &Health, dead: bool) -> Self {
         Self {
             position: transform.translation.to_array(),
             rotation: transform.rotation.to_array(),
-            health: health.current(),
+            // The save format represents defeat with zero health.
+            health: if dead { 0.0 } else { health.maximum() },
         }
     }
 

@@ -13,7 +13,8 @@ from it; it does not serialize the live Bevy world.
 - Starting a fresh run does not erase the existing disk save.
 - Combat defeat rolls the current run back to its most recent bed checkpoint.
 - Falling recovery remains a separate path and preserves current progress.
-- A successful bed save and a combat recovery restore the player to full health.
+- Both sleep choices restore every living actor in every area to full health.
+- Combat recovery restores the player to full health.
 
 `SaveSlot` owns the save directory, discovered files, active file, and any load error shown on the title screen.
 `RunSave` owns the checkpoint for the current run.
@@ -47,6 +48,8 @@ saves at a bed.
   identifiers because world loading recreates those actors.
   Disposable placements never record contribution credit.
 
+All saved actor health reflects the morning after sleep:
+living actors are at full health and defeated actors remain defeated.
 The player is spawned at the configured starting point with the saved
 progression, inventory, equipment and experience restored as session state.
 Nemi and encounter poses, health, contribution credit and loot are applied
@@ -122,10 +125,9 @@ It creates the parent directory, writes the header and bitcode payload to a
 uniquely named temporary file beside the destination, calls `sync_all`, then
 renames the temporary file to the new save filename.
 On a failed write or rename it removes the temporary file where possible and
-leaves prior disk files, the active save, `RunSave` checkpoint and player health
-unchanged.
+leaves prior disk files, the active save, and the `RunSave` checkpoint unchanged.
 Only after the write succeeds does it update both in-memory save resources
-and restore the player's health.
+and apply sleep effects, including restoring living actors to full health.
 The UI displays a short success or failure notice.
 
 ## Fresh runs, loading and recovery

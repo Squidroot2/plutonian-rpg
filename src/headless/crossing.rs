@@ -409,6 +409,10 @@ fn save_at_cot(app: &mut App) {
 fn save_casualty_and_reload(app: &mut App) {
     let [isera, _, tovan, _] = residents(app.world_mut());
     defeat(app, isera);
+    app.world_mut()
+        .get_mut::<Health>(tovan)
+        .expect("Tovan health")
+        .set_current(1.0);
     save_at_cot(app);
     let world = app.world_mut();
     let player = world.player_entity();
@@ -454,6 +458,8 @@ fn save_casualty_and_reload(app: &mut App) {
     );
     assert!(world.get::<Dead>(isera).is_some());
     assert!(world.get::<Collider>(isera).is_none());
+    let health = world.get::<Health>(tovan).expect("restored Tovan");
+    assert_eq!(health.current(), health.maximum());
     assert_eq!(world.get::<Merchant>(tovan), Some(&expected_merchant));
     assert_eq!(*world.actor_data::<Scrip>(), expected_scrip);
     assert_eq!(

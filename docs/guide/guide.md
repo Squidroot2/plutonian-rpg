@@ -9,17 +9,19 @@ which sets your starting ranks, gear, Powers, and scrip.
 Choose **Load Game** to choose a save made at the bed in the starting tent.
 You can also choose **Load Game** from the pause menu to replace the current run with a save.
 Press E near the bed to open the sleep menu.
-**Sleep** advances the day and restores full health without saving.
-**Sleep and Save** also creates a new save for the current run.
-Both choices advance the day; the day advances only when you sleep.
+**Sleep** advances the day without saving.
+**Sleep and Save** also creates a new save for the current run with the morning's health.
+Both choices fully heal you and every living character and creature in every area.
+Sleeping does not revive defeated foes.
+The day advances only when you sleep.
 Loot your kills before you sleep:
-sleeping clears the corpses of worms, roaches, and Hushcaps,
+sleeping clears the corpses of ordinary worms, roaches, and Hushcaps,
 and anything left on them is lost.
 The corpses of tougher, one-of-a-kind foes stay until looted,
 even across sleep, so their spoils survive the night.
 After six days without killing a worm, roach, or Hushcap in an area,
 those creatures return there at full health with fresh loot.
-This replaces wounded creatures and removes any unlooted corpses in that area.
+This replaces ordinary creatures and removes their unlooted corpses in that area.
 
 When you are defeated, your character collapses and the screen fades to black.
 Click **Continue** on the **Game Over** screen to return to the tent at full health.

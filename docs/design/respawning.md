@@ -42,16 +42,15 @@ Authored individuals set `consequential: true`,
 including individual creatures such as the queen and actors assigned to dedicated NPC posts.
 
 Renewal replaces only the due area's disposable placements.
-A consequential placement keeps its health, pose, and defeated record
-when its area renews, and its death does not start or reset that area's
-renewal clock.
+Renewal leaves a consequential placement's health, pose, and defeated record alone.
+Its death does not start or reset the area's renewal clock.
 
 ## The clock
 
 The snapshot carries a day counter that starts at zero.
 Sleeping at the tent bed advances it by one.
-Sleep already creates the checkpoint and restores the player's health;
-it now also passes a day.
+Both sleep choices restore every living actor in every area to full health.
+Sleep and Save also writes a checkpoint with that morning's health.
 There is no real-time clock,
 and nothing respawns from play time alone.
 
@@ -81,10 +80,12 @@ the wounded are reset too,
 and corpses, including any unlooted loot, are swept.
 There are no wounded survivors.
 
-Wounding an enemy without killing it does not start the timer
-and does not move it.
-A wounded enemy keeps its wounds until its area renews
-because something in the area died.
+Wounding an enemy without killing it does not start the timer.
+A wounded disposable enemy in an area that is not due heals in place on sleep.
+Living consequential actors heal in place on sleep even if their area is due,
+keeping their pose and pending contribution credit.
+Healing never revives the dead or affects corpse loot;
+disposable corpse clearing and area renewal still follow their usual rules.
 
 ## Gathered plants
 
