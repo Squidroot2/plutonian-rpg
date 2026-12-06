@@ -446,6 +446,12 @@ fn centiworm_ambush_combat_death_fade_loot_and_renewal() {
     let mut app = playing_game();
     assert_centiworms_spawn_grounded_and_route_clear(&mut app);
 
+    let centiworm = app
+        .world()
+        .resource::<crate::content::Enemies>()
+        .get(crate::content::EnemyArchetype::Centiworm.id())
+        .expect("shipped centiworm catalog definition")
+        .melee(crate::centiworm::GROUND_OFFSET);
     let west_id = EncounterId::Added(ContentId::new("worm_nest_west_alcove_centiworm"));
     let west = super::encounter(app.world_mut(), west_id);
     let home = app
@@ -453,8 +459,8 @@ fn centiworm_ambush_combat_death_fade_loot_and_renewal() {
         .get::<Transform>(west)
         .expect("west centiworm home")
         .translation;
-    assert_centiworm_pursuit_hit_miss_and_return(&mut app, west);
-    assert_centiworm_death_fade_loot_and_renewal(&mut app, west_id, west, home);
+    assert_centiworm_pursuit_hit_miss_and_return(&mut app, west, &centiworm);
+    assert_centiworm_death_fade_loot_and_renewal(&mut app, west_id, west, home, &centiworm);
 }
 
 fn assert_centiworms_spawn_grounded_and_route_clear(app: &mut App) {
@@ -522,6 +528,19 @@ fn assert_centiworms_spawn_grounded_and_route_clear(app: &mut App) {
                 )>,
             >| {
                 let filter = static_filter_query(&actors);
+                assert!(
+                    spatial
+                        .cast_shape(
+                            &centiworm_body,
+                            ORIGIN + WEST_ALCOVE_LOCAL + step_y,
+                            Quat::IDENTITY,
+                            Dir3::NEG_X,
+                            &ShapeCastConfig::from_max_distance(4.0),
+                            &filter,
+                        )
+                        .is_some(),
+                    "compound centiworm collider positive control must hit the west alcove wall"
+                );
                 for (name, from, to) in route {
                     assert_capsule_segment(
                         &spatial,
@@ -537,9 +556,25 @@ fn assert_centiworms_spawn_grounded_and_route_clear(app: &mut App) {
         .expect("centiworm route clearance probe must run");
 }
 
-fn assert_centiworm_pursuit_hit_miss_and_return(app: &mut App, west: Entity) {
+fn assert_centiworm_pursuit_hit_miss_and_return(
+    app: &mut App,
+    west: Entity,
+    centiworm: &crate::enemy::GroundMelee,
+) {
     use bevy::input::ButtonState;
 
+    let throat_material = app
+        .world()
+        .get::<WormMouth>(west)
+        .expect("west centiworm mouth material")
+        .material
+        .clone();
+    let baseline_emissive = app
+        .world()
+        .resource::<Assets<StandardMaterial>>()
+        .get(&throat_material)
+        .expect("baseline throat material")
+        .emissive;
     let home = app
         .world()
         .get::<Transform>(west)
@@ -562,15 +597,43 @@ fn assert_centiworm_pursuit_hit_miss_and_return(app: &mut App, west: Entity) {
         )
     });
 
-    // Standing inside bite range lands the cataloged 18-damage bite.
+    // Windup brightens the Centiworm's throat glow before strike contact.
     let before_hit = app.world().actor_data::<Health>().current();
+    for _ in 0..2 {
+        app.update();
+    }
+    let windup_emissive = app
+        .world()
+        .resource::<Assets<StandardMaterial>>()
+        .get(&throat_material)
+        .expect("windup throat material")
+        .emissive;
+    assert!(
+        windup_emissive.red > baseline_emissive.red,
+        "windup must brighten the Centiworm throat glow: baseline={baseline_emissive:?}, windup={windup_emissive:?}"
+    );
+
+    // Standing inside bite range lands the cataloged bite damage and resets throat brightness.
     step_until(app, 60, |world| {
         matches!(
             world.get::<MeleePursuit>(west).map(|p| p.phase),
             Some(MeleePhase::Recovery(_))
         )
     });
-    assert!((before_hit - app.world().actor_data::<Health>().current() - 18.0).abs() < 0.001);
+    let recovery_emissive = app
+        .world()
+        .resource::<Assets<StandardMaterial>>()
+        .get(&throat_material)
+        .expect("recovery throat material")
+        .emissive;
+    assert_eq!(recovery_emissive, baseline_emissive);
+    assert!(
+        (before_hit
+            - app.world().actor_data::<Health>().current()
+            - f64::from(centiworm.bite.damage))
+        .abs()
+            < 0.001
+    );
 
     // Dodging out of range during windup misses cleanly.
     step_until(app, 120, |world| {
@@ -655,6 +718,7 @@ fn assert_centiworm_death_fade_loot_and_renewal(
     west_id: EncounterId,
     west: Entity,
     home: Vec3,
+    centiworm: &crate::enemy::GroundMelee,
 ) {
     let throat_material = app
         .world()
@@ -673,16 +737,22 @@ fn assert_centiworm_death_fade_loot_and_renewal(
 
     let world = app.world();
     assert!(world.get::<Collider>(west).is_none());
-    assert_eq!(
-        world
-            .get::<CorpseLoot>(west)
-            .expect("centiworm corpse loot")
-            .stacks,
-        vec![Pickup {
-            item: ItemKind::parse("centiworm_chitin").expect("centiworm_chitin"),
-            quantity: 1,
-        }]
+    let stacks = &world
+        .get::<CorpseLoot>(west)
+        .expect("centiworm corpse loot")
+        .stacks;
+    assert!(
+        !centiworm.body.loot.is_empty()
+            && stacks
+                .iter()
+                .any(|stack| stack.item == ItemKind::CentiwormChitin),
+        "centiworm must drop cataloged centiworm_chitin loot"
     );
+    assert_eq!(stacks.len(), centiworm.body.loot.len());
+    for (stack, expected) in stacks.iter().zip(&centiworm.body.loot) {
+        assert_eq!(stack.item, expected.item);
+        assert!((expected.min..=expected.max).contains(&stack.quantity));
+    }
     assert_eq!(
         world.resource::<RespawnClock>().last_kill(Area::WormNest),
         Some(0)
@@ -741,7 +811,7 @@ fn assert_centiworm_death_fade_loot_and_renewal(
             .get::<Health>(renewed)
             .expect("renewed centiworm health")
             .current(),
-        26.0
+        f64::from(centiworm.body.health)
     );
 }
 

@@ -69,6 +69,8 @@ impl WormMouth {
     }
 }
 
+const WINDUP_EMISSIVE_BOOST: f32 = 1.5;
+
 pub(crate) struct WormPlugin;
 
 impl Plugin for WormPlugin {
@@ -77,7 +79,7 @@ impl Plugin for WormPlugin {
             .add_observer(spawn_nest_lights)
             .add_systems(
                 PostUpdate,
-                fade_mouths
+                (brighten_windup_mouths, fade_mouths)
                     .after(AnimationSystems)
                     .before(AssetEventSystems)
                     .run_if(in_state(GameState::Playing)),
@@ -170,6 +172,26 @@ fn bind_mouth(
         material.0 = mouth.material.clone();
     }
     commands.entity(owner).insert(mouth);
+}
+
+fn brighten_windup_mouths(
+    centiworms: Query<
+        (&WormMouth, &crate::enemy::MeleePursuit),
+        (With<crate::centiworm::Centiworm>, Without<Dead>),
+    >,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    for (mouth, pursuit) in &centiworms {
+        let scale = 1.0 + pursuit.windup_progress() * WINDUP_EMISSIVE_BOOST;
+        let lit = mouth.lit_emission;
+        let emissive = LinearRgba::rgb(lit.red * scale, lit.green * scale, lit.blue * scale);
+        let Some(mut material) = materials.get_mut(&mouth.material) else {
+            continue;
+        };
+        if material.emissive != emissive {
+            material.emissive = emissive;
+        }
+    }
 }
 
 fn fade_mouths(

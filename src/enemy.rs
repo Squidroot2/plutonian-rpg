@@ -126,6 +126,15 @@ impl MeleePursuit {
             area: Area::Surface,
         }
     }
+
+    pub(crate) fn windup_progress(&self) -> f32 {
+        match self.phase {
+            MeleePhase::Windup(remaining) if self.bite.windup > 0.0 => {
+                (1.0 - remaining / self.bite.windup).clamp(0.0, 1.0)
+            }
+            _ => 0.0,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
