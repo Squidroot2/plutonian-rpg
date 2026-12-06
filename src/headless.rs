@@ -702,7 +702,7 @@ fn encounter(world: &mut World, wanted: EncounterId) -> Entity {
 }
 
 #[test]
-fn sleeping_six_days_replaces_killed_and_wounded_encounters_in_only_the_due_area() {
+fn sleeping_heals_in_place_until_disposable_encounters_are_due_for_renewal() {
     let mut app = game();
     step_until(&mut app, 10_000, |world| {
         *world.resource::<State<GameState>>().get() == GameState::Title
@@ -723,10 +723,6 @@ fn sleeping_six_days_replaces_killed_and_wounded_encounters_in_only_the_due_area
     let worm = encounter(world, worm_id);
     let wounded = encounter(world, wounded_id);
     let relay = encounter(world, relay_id);
-    world
-        .get_mut::<Health>(wounded)
-        .expect("worm health")
-        .set_current(1.0);
     world
         .get_mut::<Transform>(wounded)
         .expect("worm pose")
@@ -753,7 +749,12 @@ fn sleeping_six_days_replaces_killed_and_wounded_encounters_in_only_the_due_area
             .expect("bed")
     };
     for day in 1..=6 {
-        app.world_mut().write_message(SaveAtBed(bed));
+        let world = app.world_mut();
+        world
+            .get_mut::<Health>(wounded)
+            .expect("worm health")
+            .set_current(1.0);
+        world.write_message(SaveAtBed(bed));
         app.update();
         if day < 6 {
             // The disposable corpse is cleared and hidden by the first
@@ -769,17 +770,13 @@ fn sleeping_six_days_replaces_killed_and_wounded_encounters_in_only_the_due_area
                 app.world().get::<Visibility>(worm),
                 Some(&Visibility::Hidden)
             );
-            assert_eq!(
-                app.world()
-                    .get::<Health>(wounded)
-                    .expect("wounded worm")
-                    .current(),
-                1.0
-            );
+            let health = app.world().get::<Health>(wounded).expect("same worm");
+            assert_eq!(health.current(), health.maximum());
         }
     }
     let world = app.world_mut();
     assert!(world.get_entity(worm).is_err());
+    assert!(world.get_entity(wounded).is_err());
     let replacement = encounter(world, worm_id);
     let refreshed = encounter(world, wounded_id);
     assert!(
@@ -804,10 +801,8 @@ fn sleeping_six_days_replaces_killed_and_wounded_encounters_in_only_the_due_area
         );
     }
     assert_eq!(encounter(world, relay_id), relay);
-    assert_eq!(
-        world.get::<Health>(relay).expect("roach health").current(),
-        1.0
-    );
+    let health = world.get::<Health>(relay).expect("roach health");
+    assert_eq!(health.current(), health.maximum());
     world.write_message(Hit {
         source: player,
         target: replacement,

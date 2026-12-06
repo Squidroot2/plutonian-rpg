@@ -101,6 +101,7 @@ fn bed_world_with_placements(
                 .loot
                 .first()
                 .map_or(ItemKind::Scrap, |entry| entry.item),
+            entry.area,
         )
     });
     let guards = placements.guard_posts().map(|entry| {
@@ -110,19 +111,21 @@ fn bed_world_with_placements(
             entry.home(),
             140,
             ItemKind::Scrap,
+            Area::Surface,
         )
     });
-    for (id, class, home, health, item) in authored.chain(guards) {
+    for (id, class, home, health, item, area) in authored.chain(guards) {
         let mut entity = world.spawn((
             id,
             class,
             home,
             Health::new(f64::from(health)),
-            CorpseLoot::new(item, Area::Surface),
+            CorpseLoot::new(item, area),
             ExperienceReward::new(10),
             Collider::sphere(0.5),
         ));
         if id == Added(ContentId::new("relay_roach")) {
+            entity.insert(Dead);
             entity
                 .get_mut::<Health>()
                 .expect("roach health")
@@ -164,7 +167,8 @@ fn sleeping_advances_clock_and_renews_only_due_areas() {
 #[test]
 fn sleep_without_saving_advances_clock_heals_and_renews_without_checkpoint() {
     let dir = TestDirectory::new();
-    let (mut world, bed, player, _) = bed_world(dir.path());
+    let placements = crate::content::test_consequential_placements();
+    let (mut world, bed, player, _) = bed_world_with_placements(dir.path(), placements);
     interact_with(&mut world, bed);
     let saved_day = world
         .resource::<RunSave>()
@@ -179,10 +183,21 @@ fn sleep_without_saving_advances_clock_heals_and_renews_without_checkpoint() {
         clock.surface_last_kill = Some(0);
         clock.relay_last_kill = Some(4);
     }
-    world
-        .get_mut::<Health>(player)
-        .expect("player health")
-        .set_current(1.0);
+    let nemi = world
+        .query_filtered::<Entity, With<Nemi>>()
+        .single(&world)
+        .expect("Nemi");
+    let guard = guard_entity(&mut world, GuardPost::West);
+    let resident = world.spawn((NpcId::Isera, Health::new(64.0))).id();
+    let disposable = encounter_entity(&mut world, ContentId::new("relay_junction_worm"));
+    let consequential = encounter_entity(&mut world, ContentId::new("near_trail_worm"));
+    let actors = [player, nemi, guard, resident, disposable, consequential];
+    for actor in actors {
+        world
+            .get_mut::<Health>(actor)
+            .expect("living actor health")
+            .set_current(1.0);
+    }
     let discovered = ContentId::new("south_basin");
     world
         .actor_data_mut::<DiscoveredLocations>()
@@ -204,8 +219,10 @@ fn sleep_without_saving_advances_clock_heals_and_renews_without_checkpoint() {
         .map(|renewal| renewal.0)
         .collect();
     assert_eq!(emitted, [Area::Surface]);
-    let health = world.get::<Health>(player).expect("restored player health");
-    assert_eq!(health.current(), health.maximum());
+    for actor in actors {
+        let health = world.get::<Health>(actor).expect("restored living actor");
+        assert_eq!(health.current(), health.maximum());
+    }
     assert_eq!(world.actor_data::<LastDiscovery>().0, None);
     assert!(
         world
@@ -298,6 +315,7 @@ fn sleep_clears_disposable_corpses_and_spares_consequential_ones() {
         .run_system_once(sleep_without_saving)
         .expect("sleep without saving system");
     assert!(world.get::<Dead>(worm).is_some());
+    assert!(world.get::<Health>(worm).expect("worm health").is_empty());
     assert!(
         world
             .get::<CorpseLoot>(worm)
@@ -306,6 +324,7 @@ fn sleep_clears_disposable_corpses_and_spares_consequential_ones() {
     );
     assert_eq!(world.get::<Visibility>(worm), Some(&Visibility::Hidden));
     assert!(world.get::<Dead>(guard).is_some());
+    assert!(world.get::<Health>(guard).expect("guard health").is_empty());
     assert_eq!(
         world
             .get::<CorpseLoot>(guard)
@@ -322,6 +341,35 @@ fn sleep_clears_disposable_corpses_and_spares_consequential_ones() {
             },
         ]
     );
+}
+
+#[test]
+fn failed_bed_save_does_not_heal_or_advance_the_day() {
+    let dir = TestDirectory::new();
+    let (mut world, bed, player, _) = bed_world(dir.path());
+    let nemi = world
+        .query_filtered::<Entity, With<Nemi>>()
+        .single(&world)
+        .expect("Nemi");
+    for actor in [player, nemi] {
+        world
+            .get_mut::<Health>(actor)
+            .expect("actor health")
+            .set_current(1.0);
+    }
+    world.insert_resource(SaveSlot::open(None));
+
+    interact_with(&mut world, bed);
+
+    assert_eq!(world.resource::<SaveNotice>().text, Some("Could not save."));
+    assert_eq!(world.resource::<RespawnClock>().day, 0);
+    assert!(world.resource::<RunSave>().checkpoint().is_none());
+    for actor in [player, nemi] {
+        assert_eq!(
+            world.get::<Health>(actor).expect("actor health").current(),
+            1.0
+        );
+    }
 }
 
 #[test]
@@ -1121,6 +1169,7 @@ fn authored_ids_round_trip_and_removed_placements_do_not_revive_loot() {
         EncounterClass::Disposable,
         Transform::default(),
         Health::new(0.0),
+        Dead,
         CorpseLoot::empty(Area::Surface),
         ExperienceReward::new(82),
     ));
@@ -1265,6 +1314,10 @@ fn nemi_pose_and_flee_state_survive_save_and_restore() {
         .expect("Nemi pose")
         .translation = position;
     world
+        .get_mut::<Health>(nemi)
+        .expect("Nemi health")
+        .set_current(1.0);
+    world
         .get_mut::<FleeState>(nemi)
         .expect("Nemi flee state")
         .set_residence(Vec3::new(8.0, 0.0, 3.0), None);
@@ -1301,6 +1354,8 @@ fn nemi_pose_and_flee_state_survive_save_and_restore() {
     )
     .expect("serialize flee state");
     assert_eq!(actual, expected);
+    let health = rebuilt.get::<Health>(restored).expect("Nemi health");
+    assert_eq!(health.current(), health.maximum());
 }
 
 #[test]
@@ -1397,14 +1452,21 @@ fn version_thirteen_round_trips_caravan_casualties_and_poses() {
         NpcId::Tovan,
         Transform::from_translation(position),
         Health::new(0.0),
+        Dead,
         FleeState::civilian(),
     ));
-    world.spawn((
-        NpcId::Isera,
-        Transform::default(),
-        Health::new(64.0),
-        FleeState::civilian(),
-    ));
+    let isera = world
+        .spawn((
+            NpcId::Isera,
+            Transform::default(),
+            Health::new(64.0),
+            FleeState::civilian(),
+        ))
+        .id();
+    world
+        .get_mut::<Health>(isera)
+        .expect("Isera health")
+        .set_current(1.0);
     interact_with(&mut world, bed);
     let checkpoint = read_save(&dir.path()).expect("read v14 checkpoint");
     let inspection = crate::save_inspector::inspect(Some(&dir.path())).expect("inspect caravan");
@@ -2171,7 +2233,7 @@ fn consequential_placement_deaths_do_not_start_the_renewal_clock() {
 }
 
 #[test]
-fn consequential_placement_health_and_credit_survive_due_renewal() {
+fn due_area_sleep_heals_consequential_placement_and_preserves_pose_and_credit() {
     let dir = TestDirectory::new();
     let placements = crate::content::test_consequential_placements();
     let (mut world, bed, _, _) = bed_world_with_placements(dir.path(), placements);
@@ -2199,8 +2261,7 @@ fn consequential_placement_health_and_credit_survive_due_renewal() {
     world
         .get_mut::<Health>(population)
         .expect("population health")
-        .set_current(0.0);
-    world.entity_mut(population).insert(Dead);
+        .set_current(1.0);
     {
         let mut clock = world.resource_mut::<RespawnClock>();
         clock.day = 5;
@@ -2208,16 +2269,14 @@ fn consequential_placement_health_and_credit_survive_due_renewal() {
     }
 
     interact_with(&mut world, bed);
-    let snapshot = world
-        .resource::<RunSave>()
-        .checkpoint()
-        .expect("due-area save")
-        .clone();
+    let healed = world.get::<Health>(individual).expect("individual health");
+    assert_eq!(healed.current(), healed.maximum());
+    let snapshot = read_save(&dir.path()).expect("due-area save");
     assert_eq!(
         snapshot.encounters[&EncounterId::Added(ContentId::new("near_trail_worm"))]
             .actor
             .health,
-        21.0
+        healed.maximum()
     );
     assert!(
         !snapshot
@@ -2255,13 +2314,10 @@ fn consequential_placement_health_and_credit_survive_due_renewal() {
         &mut fresh,
         EncounterId::Added(ContentId::new("near_trail_worm")),
     );
-    assert_eq!(
-        fresh
-            .get::<Health>(fresh_individual)
-            .expect("restored individual health")
-            .current(),
-        21.0
-    );
+    let health = fresh
+        .get::<Health>(fresh_individual)
+        .expect("restored individual health");
+    assert_eq!(health.current(), health.maximum());
     assert_eq!(
         fresh
             .get::<Transform>(fresh_individual)
@@ -2307,7 +2363,7 @@ fn consequential_placement_corpse_and_loot_survive_due_renewal_until_looted() {
     world
         .get_mut::<Health>(individual)
         .expect("individual health")
-        .set_current(0.0);
+        .set_current(1.0);
     world.entity_mut(individual).insert((
         Dead,
         CorpseLoot {
@@ -2322,6 +2378,14 @@ fn consequential_placement_corpse_and_loot_survive_due_renewal_until_looted() {
     }
 
     interact_with(&mut world, bed);
+    // Death is determined by the marker, and sleep leaves the corpse's health alone.
+    assert_eq!(
+        world
+            .get::<Health>(individual)
+            .expect("corpse health")
+            .current(),
+        1.0
+    );
     let snapshot = world
         .resource::<RunSave>()
         .checkpoint()
@@ -2382,7 +2446,7 @@ fn consequential_placement_corpse_and_loot_survive_due_renewal_until_looted() {
 }
 
 #[test]
-fn guard_checkpoint_restores_hostility_damage_and_the_unlooted_corpse() {
+fn guard_checkpoint_restores_hostility_full_health_and_the_unlooted_corpse() {
     let dir = TestDirectory::new();
     let path = dir.path();
     let (mut world, bed, _, _) = bed_world(path.clone());
@@ -2437,10 +2501,8 @@ fn guard_checkpoint_restores_hostility_damage_and_the_unlooted_corpse() {
         .run_system_once(restore_actors)
         .expect("restore guards");
     assert!(rebuilt.resource::<OutpostSecurity>().hostile);
-    assert_eq!(
-        rebuilt.get::<Health>(west).expect("west health").current(),
-        90.0
-    );
+    let health = rebuilt.get::<Health>(west).expect("west health");
+    assert_eq!(health.current(), health.maximum());
     assert_eq!(
         *rebuilt.get::<Transform>(west).expect("west pose"),
         placements.guard_post(GuardPost::West).home()
@@ -2537,7 +2599,7 @@ fn encounter_entity(world: &mut World, id: ContentId) -> Entity {
 }
 
 #[test]
-fn bed_checkpoint_restores_damaged_defeated_and_looted_cave_encounters() {
+fn bed_checkpoint_restores_healed_defeated_and_looted_cave_encounters() {
     let path = TestDirectory::new();
     let (mut world, bed, _, _) = bed_world(path.path());
     let damaged = encountered_cave_actors(&mut world);
@@ -2564,6 +2626,7 @@ fn bed_checkpoint_restores_damaged_defeated_and_looted_cave_encounters() {
             .get_mut::<Health>(defeated)
             .expect("encounter health")
             .set_current(0.0);
+        world.entity_mut(defeated).insert(Dead);
     }
     world
         .get_mut::<CorpseLoot>(roach)
@@ -2587,13 +2650,8 @@ fn bed_checkpoint_restores_damaged_defeated_and_looted_cave_encounters() {
             .translation,
         moved
     );
-    assert_eq!(
-        rebuilt
-            .get::<Health>(hushcap)
-            .expect("restored health")
-            .current(),
-        23.0
-    );
+    let health = rebuilt.get::<Health>(hushcap).expect("restored health");
+    assert_eq!(health.current(), health.maximum());
     assert!(
         !rebuilt
             .get::<ExperienceReward>(hushcap)

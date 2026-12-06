@@ -1,3 +1,4 @@
+use super::capture::EncounterToSave;
 use super::*;
 
 pub(super) fn record_disposable_deaths(
@@ -38,17 +39,22 @@ pub(crate) fn save_at_bed(
         ),
         (Without<Dead>, Without<Nemi>, Without<EncounterId>),
     >,
-    nemi: Query<(&Transform, &Health, &FleeState, &ExperienceReward), With<Nemi>>,
-    encounters: Query<(
-        &EncounterId,
-        &Transform,
-        &Health,
-        &CorpseLoot,
-        &ExperienceReward,
-        &EncounterClass,
-    )>,
+    nemi: Query<
+        (
+            &Transform,
+            &Health,
+            &FleeState,
+            &ExperienceReward,
+            Has<Dead>,
+        ),
+        With<Nemi>,
+    >,
+    encounters: Query<EncounterToSave>,
     pickups: Query<(&Pickup, &Transform), Without<PlacedPickup>>,
-    caravan: Query<(&NpcId, &Transform, &Health, &FleeState), (Without<Nemi>, Without<Player>)>,
+    caravan: Query<
+        (&NpcId, &Transform, &Health, &FleeState, Has<Dead>),
+        (Without<Nemi>, Without<Player>),
+    >,
     (next, collected, placements): (
         Res<NextState<GameState>>,
         Res<CollectedPickups>,
@@ -98,7 +104,7 @@ pub(crate) fn save_at_bed(
     else {
         return;
     };
-    let Ok((pose, health, nemi, nemi_reward)) = nemi.single() else {
+    let Ok((pose, health, nemi, nemi_reward, nemi_dead)) = nemi.single() else {
         return;
     };
     if player.area != Area::Surface {
@@ -131,7 +137,7 @@ pub(crate) fn save_at_bed(
         encounters: saved_encounters,
         corpse_loot: saved_corpse_loot,
         progression: SavedProgress::capture(ranks, *progress),
-        experience: capture_experience(*experience, health, nemi_reward, &encounters),
+        experience: capture_experience(*experience, nemi_dead, nemi_reward, &encounters),
         scrip: *scrip,
         world: SavedWorld {
             guards_hostile: security.hostile,
@@ -141,7 +147,7 @@ pub(crate) fn save_at_bed(
             relay_last_kill: next_clock.relay_last_kill,
         },
         collected_pickups: collected_pickups_after_renewal(&collected, &placements, &due),
-        npcs: capture_npcs(&caravan, pose, health, nemi),
+        npcs: capture_npcs(&caravan, (pose, health, nemi, nemi_dead)),
         merchants: merchants
             .iter()
             .map(|merchant| (merchant.id(), merchant.saved_after_sleep(next_clock.day)))
@@ -201,6 +207,15 @@ fn commit_sleep_effects(
         pools.apply(&ranks.effects());
     }
     pools.health.restore();
+    // Defer non-player healing so the bed save can read health before committing sleep.
+    commands.queue(|world: &mut World| {
+        let mut actors = world.query_filtered::<&mut Health, (Without<Dead>, Without<Player>)>();
+        for mut health in actors.iter_mut(world) {
+            if !health.is_full() {
+                health.restore();
+            }
+        }
+    });
     last_discovery.0 = None;
     for (corpse, loot, class) in corpses {
         if class.is_disposable() {
