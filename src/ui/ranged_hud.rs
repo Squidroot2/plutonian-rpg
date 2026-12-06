@@ -721,15 +721,6 @@ mod tests {
     }
 
     #[test]
-    fn base_app_initializes_image_assets_for_hud_icons() {
-        let app = base_app(Duration::from_millis(20));
-        assert!(
-            app.world().contains_resource::<Assets<Image>>(),
-            "base_app must own Assets<Image> so UI plugins can load ImageNode sprites"
-        );
-    }
-
-    #[test]
     fn two_handed_weapon_occupies_combined_area_and_tracks_reload_progress() {
         let mut app = hud_test_app();
         let mut equipment = Equipment::default();

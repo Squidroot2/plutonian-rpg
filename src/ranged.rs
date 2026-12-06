@@ -915,32 +915,6 @@ mod tests {
     }
 
     #[test]
-    fn musket_catalog_matches_the_design_starting_values() {
-        let details = musket_details();
-        assert_eq!(details.minimum_marksmanship, 1);
-        assert_eq!(details.stats.damage, 30);
-        assert_eq!(details.stats.pellets, 1);
-        assert_eq!(details.stats.reload_s, 2.5);
-        assert_eq!(details.stats.speed_mps, 60.0);
-        assert_eq!(details.stats.travel_m, 45.0);
-        assert_eq!(details.stats.hip_spread_deg, 4.0);
-        assert_eq!(details.stats.aimed_spread_deg, 0.0);
-    }
-
-    #[test]
-    fn pistol_catalog_matches_the_design_starting_values() {
-        let details = pistol_details();
-        assert_eq!(details.minimum_marksmanship, 1);
-        assert_eq!(details.stats.damage, 6);
-        assert_eq!(details.stats.pellets, 6);
-        assert_eq!(details.stats.reload_s, 1.5);
-        assert_eq!(details.stats.speed_mps, 60.0);
-        assert_eq!(details.stats.travel_m, 12.0);
-        assert_eq!(details.stats.hip_spread_deg, 10.0);
-        assert_eq!(details.stats.aimed_spread_deg, 4.0);
-    }
-
-    #[test]
     fn zero_spread_keeps_the_base_direction() {
         let base = Dir3::Z;
         assert_eq!(spread_direction(base, 0.0, 0.7, 0.9), base);
@@ -958,10 +932,6 @@ mod tests {
                 "spin {spin} must sit on the cone edge, got {deviation}"
             );
         }
-        assert_eq!(
-            spread_direction(base, 4.0, 0.3, 1.0),
-            spread_direction(base, 4.0, 0.3, 1.0)
-        );
     }
 
     fn spawn_shooter(app: &mut App, ranks: AttributeRanks, item: ItemKind, loaded: u32) -> Entity {

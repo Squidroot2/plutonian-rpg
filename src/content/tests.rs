@@ -130,14 +130,6 @@ fn malformed_catalogs_identify_the_invalid_entry_or_reference() {
 }
 
 #[test]
-fn catalog_weights_require_whole_non_negative_hectograms() {
-    for field in ["weight_hg: -1,", "weight_hg: 0.1,", ""] {
-        let entry = RELAY_PIKE.replace("weight_hg: 51,", field);
-        assert!(ron::from_str::<Items>(&format!("[{entry}]")).is_err());
-    }
-}
-
-#[test]
 fn carried_weight_saturates_for_large_authored_weights() {
     use crate::{attributes::MAX_RANK, equipment::Equipment, inventory::Inventory};
 

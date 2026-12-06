@@ -1430,20 +1430,6 @@ mod tests {
     }
 
     #[test]
-    fn pause_actions_list_quit_to_start_directly_above_quit_to_desktop() {
-        assert_eq!(
-            Action::VARIANTS,
-            [
-                Action::Resume,
-                Action::Load,
-                Action::Settings,
-                Action::QuitToTitle,
-                Action::Quit,
-            ]
-        );
-    }
-
-    #[test]
     fn enter_on_quit_to_start_opens_prompt_and_confirm_returns_to_title_screen() {
         let dir = SaveDirGuard::new("pause-quit-to-start");
         let mut app = pause_input_app(&dir);

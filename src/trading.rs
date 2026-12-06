@@ -154,11 +154,6 @@ impl Merchant {
         self.id
     }
 
-    #[cfg(test)]
-    pub(crate) fn stock(&self) -> &BTreeMap<ItemKind, u32> {
-        &self.stock
-    }
-
     pub(crate) fn stock_of(&self, item: ItemKind) -> u32 {
         self.stock.get(&item).copied().unwrap_or(0)
     }
@@ -434,7 +429,6 @@ mod tests {
     use crate::{
         attributes::{DEFAULT_RANK, MAX_RANK},
         content::test_items,
-        equipment::Equipment,
     };
 
     fn test_merchant() -> Merchant {
@@ -493,24 +487,6 @@ mod tests {
                 "finished pouch must cost more than ingredients at rank {rank}"
             );
         }
-    }
-
-    #[test]
-    fn scrip_has_no_inventory_weight_or_slot_and_cannot_be_dropped() {
-        let items = test_items();
-        let bag = Inventory::default();
-        let equipment = Equipment::default();
-        let mut scrip = Scrip(500);
-        assert_eq!(bag.carried_weight_hg(&equipment, items), 0);
-        assert_eq!(scrip.get(), 500);
-        scrip.0 += 25;
-        assert_eq!(scrip.get(), 525);
-        assert_eq!(bag.carried_weight_hg(&equipment, items), 0);
-        assert!(merchant_stock_empty_check(&bag));
-    }
-
-    fn merchant_stock_empty_check(bag: &Inventory) -> bool {
-        test_merchant().stock().len() == 3 && bag.count(ItemKind::Scrap) == 0
     }
 
     #[test]

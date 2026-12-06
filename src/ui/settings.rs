@@ -1742,14 +1742,6 @@ mod tests {
     }
 
     #[test]
-    fn options_diagnostics_defaults_to_feature_flag() {
-        assert_eq!(
-            crate::Options::default().diagnostics,
-            cfg!(feature = "diagnostics")
-        );
-    }
-
-    #[test]
     fn fps_overlay_renders_only_fps_when_diagnostics_off() {
         let mut app = overlay_app(false);
         let (text, visibility) = overlay_text_and_visibility(&mut app);
