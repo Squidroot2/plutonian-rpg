@@ -189,9 +189,8 @@ pub(crate) struct Caravan {
 }
 
 impl Caravan {
-    #[cfg(feature = "smoke")]
-    pub(crate) fn crossed_threshold(&self) -> bool {
-        self.distance >= 8.0
+    pub(crate) fn is_parked(&self) -> bool {
+        self.arrival == Arrival::Parked
     }
 }
 
@@ -484,7 +483,7 @@ pub(super) fn move_caravan(
     let Ok((player_entity, player, player_at)) = players.single() else {
         return;
     };
-    if caravan.arrival == Arrival::Parked {
+    if caravan.is_parked() {
         return;
     }
     if caravan.arrival == Arrival::Waiting {
@@ -543,10 +542,7 @@ pub(super) fn settle_villagers(
     run: Res<RunSave>,
     mut commands: Commands,
 ) {
-    if !caravan
-        .single()
-        .is_ok_and(|caravan| caravan.arrival == Arrival::Parked)
-    {
+    if !caravan.single().is_ok_and(Caravan::is_parked) {
         return;
     }
     let checkpoint = run

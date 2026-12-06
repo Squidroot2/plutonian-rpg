@@ -73,7 +73,8 @@ See [Nivalis perimeter](../design/nivalis-perimeter.md) for the design and colli
 
 Use `-- --build-village` to regenerate the resident huts in both existing outpost sources and exports.
 Hut footprints, entrance directions, furnishings, and cot counts are defined in `scripts/blender/village.py`.
-Run the crossing smoke after moving an entrance, since it also changes the walking route.
+Run `cargo test --locked headless::crossing` after moving an entrance,
+since that also changes the walking route.
 
 To rebuild only the procedural outpost and its collision scene, including their editable `.blend` sources and GLB exports:
 

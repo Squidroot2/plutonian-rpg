@@ -2,6 +2,7 @@
 //! It also verifies that shipped GLB collision scenes create Avian colliders
 //! and that bed-save rollback restores the shipped world's gameplay state.
 
+mod crossing;
 mod outpost;
 mod relay;
 
@@ -1527,7 +1528,11 @@ fn assert_restored_state(world: &mut World, old_player: Entity) {
         .expect("gate probe system must run");
 }
 
-pub(crate) fn step_until(app: &mut App, budget: usize, condition: impl Fn(&mut World) -> bool) {
+pub(crate) fn step_until(
+    app: &mut App,
+    budget: usize,
+    mut condition: impl FnMut(&mut World) -> bool,
+) {
     for _ in 0..budget {
         app.update();
         if condition(app.world_mut()) {

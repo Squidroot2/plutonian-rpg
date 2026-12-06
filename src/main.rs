@@ -32,8 +32,6 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<plutonian_rpg:
             options.nemi = true;
         } else if arg == "--smoke-cave" {
             options.cave = true;
-        } else if arg == "--smoke-crossing" {
-            options.crossing = true;
         } else if arg == "--no-screenshots" {
             options.no_screenshots = true;
         } else if arg == "--windowed" {
@@ -42,16 +40,10 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<plutonian_rpg:
             return Err("smoke scenarios require building with --features smoke".into());
         }
     }
-    let smoke_count = [
-        options.arena,
-        options.world,
-        options.nemi,
-        options.cave,
-        options.crossing,
-    ]
-    .into_iter()
-    .filter(|mode| *mode)
-    .count();
+    let smoke_count = [options.arena, options.world, options.nemi, options.cave]
+        .into_iter()
+        .filter(|mode| *mode)
+        .count();
     if cfg!(not(feature = "smoke")) && smoke_count > 0 {
         return Err("smoke scenarios require building with --features smoke".into());
     }

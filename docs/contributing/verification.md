@@ -16,7 +16,6 @@ scripts/smoke.sh test
 scripts/smoke.sh world
 scripts/smoke.sh nemi
 scripts/smoke.sh cave
-scripts/smoke.sh crossing
 cargo run --locked -p plutonian-assets # validates the checked-in GLBs and their gameplay contracts.
 ```
 
@@ -68,6 +67,12 @@ as `toggle_holster` and the `tap_key` helper in `src/headless.rs` do,
 or write the matching `bevy::input` events for mouse and keyboard.
 For changes to the smoke harness itself,
 run its headless tests with `cargo test --locked --features smoke`.
+
+The Crossing scenario runs under `cargo test --locked`.
+Run just that integration test with `cargo test --locked headless::crossing`.
+It checks the gate, caravan arrival, village doorways, and Listening Flats collision,
+drives the player through the Flats loop,
+and exercises Tovan's shop and bed-checkpoint recovery.
 
 Run the asset checker from the repository root.
 It validates model references, Blender source coverage, embedded resources, collision companions,
@@ -130,7 +135,7 @@ env -u WAYLAND_DISPLAY VK_DRIVER_FILES="$lavapipe_icd" WGPU_BACKEND=vulkan \
 `SMOKE TIMING` confirms the scenario is advancing;
 look for the scenario's `SMOKE PASS` line to confirm completion.
 Software rendering is slower than a native desktop,
-especially for World, Cave, and Crossing.
+especially for World and Cave.
 
 #### GitHub Actions fallback
 
@@ -143,7 +148,7 @@ gh workflow run smoke.yml --ref "$(git branch --show-current)"
 
 You can also choose the branch under **Actions → Smoke → Run workflow**.
 The workflow runs nightly at 07:00 UTC and on release as well.
-It builds once and runs all five scenarios sequentially under Xvfb with lavapipe,
+It builds once and runs Arena, World, Nemi, and Cave sequentially under Xvfb with lavapipe,
 with `--windowed` and `--no-screenshots`.
 Read the run summary for each scenario's result.
 
@@ -153,7 +158,7 @@ Each scenario uses a temporary save slot.
 Smoke scenarios advance virtual time in 20 ms steps so input and waits use the same pacing on desktop and in CI.
 The virtual time budget counts these steps.
 The wall clock watchdog defaults to 10 minutes.
-CI sets `PLUTONIAN_SMOKE_WALL_TIMEOUT_SECS` to give world, cave, and crossing 30, 40, and 60 minutes respectively for software rendering.
+CI sets `PLUTONIAN_SMOKE_WALL_TIMEOUT_SECS` to give World and Cave 30 and 40 minutes respectively for software rendering.
 Their workflow steps allow five extra minutes so the watchdog can report the current phase before GitHub cancels the step.
 A launch without a smoke scenario flag uses the real-time clock.
 Reaction checks in smoke drivers must be tick-based: arm the check when triggering the action,
@@ -182,8 +187,6 @@ Plain waits for elapsed time remain appropriate when no reaction deadline is ass
   It probes the hidden entrance, both middle-chamber passages, encounter grounding, and projectile cover.
   It also observes Hushcap spit and collects Mycelium through the corpse loot panel.
   It prints `CAVE SMOKE PASS` on success.
-- `--smoke-crossing` checks the Listening Flats perimeter, fifth-kill gate trigger, caravan arrival, Tovan’s dialogue, the outer trail loop, and bed-save rollback.
-  It prints `CROSSING SMOKE PASS` on success.
 
 The checks save screenshots in `/tmp/plutonian-*.png`, including the arena, outpost, inventory, beacon, and weapon and armor poses.
 
