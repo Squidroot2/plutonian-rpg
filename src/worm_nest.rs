@@ -1,30 +1,41 @@
 use crate::{
+    dialogue::{DialogueRegistry, NoticeId},
+    dungeon::DungeonTarget,
     loading::{GameAssets, LoadStatus, spawn_static_scenes},
     world::{SessionEntity, SpawnWorld},
 };
 use avian3d::prelude::ColliderConstructorHierarchyReady;
 use bevy::{gltf::Gltf, prelude::*};
 
-/// World-space origin of the underground Worm Nest interior (`Area::WormNest` in #397).
+/// World-space origin of the underground Worm Nest interior (`Area::WormNest`).
 /// Separated horizontally and vertically from the surface shelf, Old Relay, Listening Flats,
 /// and South Basin while remaining comfortably inside `Outpost` recovery bounds.
 pub(crate) const ORIGIN: Vec3 = Vec3::new(-98.0, -12.0, -68.0);
+
+const INTERIOR_LANDING_PROBE_HEIGHT: f32 = 2.6;
+const SURFACE_RETURN_PROBE_HEIGHT: f32 = 3.0;
+
+// Match the Worm Nest notice IDs in data/dialogue/catalog.dialogue.ron.
+pub(crate) const BURROW_OBSTRUCTED: NoticeId = NoticeId("worm_nest.burrow_obstructed");
+pub(crate) const WORM_NEST_NOTICES: &[NoticeId] = &[BURROW_OBSTRUCTED];
+
+/// Gates spawning the live surface Worm Nest entrance until #401 publishes the
+/// completed dungeon. Headless fixtures enable it to exercise the full
+/// `SpawnWorld`, grounding, and transfer lifecycle against authored geometry.
+#[derive(Resource, Default)]
+pub(crate) struct WormNestEntranceGate(pub(crate) bool);
 
 /// Solid collider name of the surface descent burrow in `outpost.glb` / `collision.glb`.
 #[cfg(test)]
 pub(crate) const DESCENT_BURROW_NAME: &str = "Worm nest solid descent burrow";
 /// Surface ice-burrow center in the northwest Worm Nest cove (Bevy world X/Z).
-#[cfg(any(test, feature = "smoke"))]
 pub(crate) const SURFACE_ENTRANCE: Vec3 = Vec3::new(-59.5, 0.0, -65.5);
 /// Stable surface approach and return-ledge position directly east of the descent burrow.
-#[cfg(any(test, feature = "smoke"))]
 pub(crate) const SURFACE_RETURN_LEDGE: Vec3 = Vec3::new(-57.2, 0.0, -65.5);
 
 /// Interior player landing position in the entry vestibule (local to `ORIGIN`).
-#[cfg(any(test, feature = "smoke"))]
 pub(crate) const INTERIOR_LANDING_LOCAL: Vec3 = Vec3::new(0.0, 0.0, -3.5);
 /// Interior return-prompt anchor beside the vestibule ice chimney (local to `ORIGIN`).
-#[cfg(test)]
 pub(crate) const INTERIOR_EXIT_LOCAL: Vec3 = Vec3::new(0.0, 0.0, 1.0);
 /// Midpoint of the narrow burrow gallery (local to `ORIGIN`).
 #[cfg(any(test, feature = "smoke"))]
@@ -60,11 +71,36 @@ pub(crate) const BROODMOTHER_ANCHOR_LOCAL: Vec3 = Vec3::new(-16.0, 0.0, -58.5);
 #[cfg(test)]
 pub(crate) const BROODMOTHER_SIGHT_TARGET_LOCAL: Vec3 = Vec3::new(-16.0, 2.6, -58.5);
 
+/// Probe origin above the Worm Nest vestibule landing floor.
+pub(crate) fn interior_landing_probe() -> Vec3 {
+    ORIGIN + INTERIOR_LANDING_LOCAL + Vec3::Y * INTERIOR_LANDING_PROBE_HEIGHT
+}
+
+/// Probe origin above the stable surface return ledge east of the descent burrow.
+pub(crate) fn surface_return_probe() -> Vec3 {
+    SURFACE_RETURN_LEDGE + Vec3::Y * SURFACE_RETURN_PROBE_HEIGHT
+}
+
+/// Spawn the surface descent target at the northwest cove burrow.
+pub(crate) fn spawn_surface_entrance(commands: &mut Commands) {
+    commands.spawn((
+        SessionEntity,
+        DungeonTarget::WormNestEntrance,
+        Name::new("Worm Nest entrance"),
+        Transform::from_translation(SURFACE_ENTRANCE),
+    ));
+}
+
 pub(crate) struct WormNestPlugin;
 
 impl Plugin for WormNestPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(spawn_interior);
+        app.init_resource::<DialogueRegistry>()
+            .world_mut()
+            .resource_mut::<DialogueRegistry>()
+            .require_notices(WORM_NEST_NOTICES);
+        app.init_resource::<WormNestEntranceGate>()
+            .add_observer(spawn_interior);
     }
 }
 
@@ -72,6 +108,7 @@ fn spawn_interior(
     _: On<SpawnWorld>,
     assets: Res<GameAssets>,
     models: Res<Assets<Gltf>>,
+    entrance_gate: Res<WormNestEntranceGate>,
     mut commands: Commands,
 ) {
     let Some(scenes) = &assets.worm_nest_interior else {
@@ -89,6 +126,15 @@ fn spawn_interior(
             status.worm_nest_interior_collision_ready = true;
         },
     );
+    commands.spawn((
+        SessionEntity,
+        DungeonTarget::WormNestExit,
+        Name::new("Worm Nest return shaft"),
+        Transform::from_translation(ORIGIN + INTERIOR_EXIT_LOCAL),
+    ));
+    if entrance_gate.0 {
+        spawn_surface_entrance(&mut commands);
+    }
     spawn_interior_lights(&mut commands);
 }
 
