@@ -23,6 +23,7 @@ mod equipment;
 mod experience;
 mod food;
 mod guard;
+mod gullet_moth;
 #[cfg(test)]
 mod headless;
 mod hushcap;

@@ -1,0 +1,21 @@
+use crate::enemy::{EnemyClip, EnemyModel};
+
+/// Gullet Moth model and runtime animation contract for #444:
+/// - **Hover offset:** `1.15 m` above walkable floor so always-low hover and recovery stay within
+///   melee reach for shortswords, staves, and polearms.
+/// - **Torso collider:** horizontal capsule (`radius = 0.38 m`, `length = 0.45 m`) centered on the
+///   hovering torso origin (total wingspan `~2.5 m`).
+/// - **Attack phases (`MothAttack`, `1.5 s`):** wing-flare windup `0.0–0.60 s`, forward swoop-strike
+///   contact peaking at `~0.75 s`, and steadier recovery hover `0.87–1.50 s`.
+/// - **Death & throat fade:** `MothDeath` (`0.9 s`) drops the torso (`~0.72 m`) to floor level
+///   while runtime death fades `Warm throat` toward `Mouth cavity` (matching `src/worm.rs`).
+pub(crate) const MODEL: EnemyModel = EnemyModel {
+    path: "models/gullet_moth.glb",
+    clips: [
+        EnemyClip::new("MothIdle", 1.6),
+        EnemyClip::new("MothAttack", 1.5),
+        EnemyClip::new("MothDeath", 0.9),
+    ],
+    visual_offset: bevy::math::Vec3::ZERO,
+    locomotion: Some(EnemyClip::new("MothFlight", 0.8)),
+};

@@ -6,7 +6,8 @@ The paired GLBs are `old_relay` and `old_relay_collision`.
 Pass `-- --worm` to the asset command to regenerate the ice worm source and its four animation clips.
 Pass `-- --roach` to regenerate the relay roach source and animations.
 Pass `-- --hushcap` to regenerate the Hushcap and Mycelium sources and exports.
-Use `-- --export --hushcap` or `-- --export --relay` after editing those Blender sources by hand.
+Pass `-- --gullet-moth` to regenerate the Gullet Moth source and its four animation clips.
+Use `-- --export --hushcap`, `-- --export --gullet-moth`, or `-- --export --relay` after editing those Blender sources by hand.
 Pass `-- --south-basin` to regenerate the basin and cave sources and exports.
 Use `-- --export --south-basin` to re-export their edited Blender sources.
 Pass `-- --worm-nest-interior` to regenerate the underground Worm Nest interior source and collision files.
@@ -34,6 +35,7 @@ Runtime exports are checked in under `assets/models/`, so Blender is not needed 
 | `large_boulder`, `practice_dummy` | Carrying-limit test pickup and weapon practice target |
 | `ice_worm`, `relay_roach` | Animated enemies with idle, crawl, bite, and death clips |
 | `hushcap` | Rooted enemy with idle, spit, and collapse clips |
+| `gullet_moth` | Flying Worm Nest ice-worm caste with hover, flight, swoop-attack, and grounded death clips |
 | `old_relay`, `old_relay_collision` | Old Relay scenery and its hidden collision geometry |
 | `south_basin`, `south_basin_collision` | South Basin and Hushcap Caverns scenery and collision geometry |
 | `worm_nest_interior`, `worm_nest_interior_collision` | Four-stage underground Worm Nest interior scenery and its hidden collision geometry |
@@ -418,7 +420,8 @@ write a small RON recipe such as:
 ## In-engine creature previews
 
 The [ice worm recipe](previews/ice-worm.ron) captures the shipped rig's idle and bite silhouettes
-at the default gameplay camera distance.
+at the default gameplay camera distance,
+and the [gullet moth recipe](previews/gullet-moth.ron) samples the hovering flight, attack, and grounded death poses.
 Run both shots from the repository root on a desktop:
 
 ```sh

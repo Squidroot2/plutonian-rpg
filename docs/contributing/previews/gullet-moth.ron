@@ -1,0 +1,36 @@
+#![enable(implicit_some)]
+(
+    model: "gullet_moth",
+    shots: {
+        "idle": (
+            mount: Creature,
+            pose: (clip: "MothIdle", frame: 8),
+            framing: (origin_height_m: 1.15, target_height_m: 0.0, distance_m: 5.0),
+        ),
+        "flight": (
+            mount: Creature,
+            pose: (clip: "MothFlight", frame: 6),
+            framing: (origin_height_m: 1.15, target_height_m: 0.0, distance_m: 5.0),
+        ),
+        "windup": (
+            mount: Creature,
+            pose: (clip: "MothAttack", frame: 12),
+            framing: (origin_height_m: 1.15, target_height_m: 0.1, distance_m: 5.0),
+        ),
+        "swoop": (
+            mount: Creature,
+            pose: (clip: "MothAttack", frame: 18),
+            framing: (origin_height_m: 1.15, target_height_m: 0.0, distance_m: 5.0),
+        ),
+        "recovery": (
+            mount: Creature,
+            pose: (clip: "MothAttack", frame: 28),
+            framing: (origin_height_m: 1.15, target_height_m: 0.0, distance_m: 5.0),
+        ),
+        "death": (
+            mount: Creature,
+            pose: (clip: "MothDeath", frame: 21),
+            framing: (origin_height_m: 1.15, target_height_m: -0.65, distance_m: 5.0),
+        ),
+    },
+)

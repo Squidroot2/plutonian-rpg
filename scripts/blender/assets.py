@@ -22,6 +22,7 @@ import background_gear
 import carapace_shield
 import perimeter
 import crossing
+import gullet_moth
 import musket
 import powers
 import scatter_pistol
@@ -2548,6 +2549,12 @@ def build_hushcap_group():
     mycelium()
 
 
+def build_gullet_moth():
+    reset()
+    gullet_moth.build()
+    save_export('gullet_moth')
+
+
 def build_worm_nest_interior():
     reset()
     solids = worm_nest_interior.build()
@@ -2593,6 +2600,8 @@ ASSET_REGISTRY = (
     AssetEntry('--roach', ('relay_roach',), relay_roach, export_order=10, rebuild_order=10),
     AssetEntry('--hushcap', ('hushcap', 'mycelium'), build_hushcap_group,
                export_selector=True, export_order=11, rebuild_order=11),
+    AssetEntry('--gullet-moth', ('gullet_moth',), build_gullet_moth,
+               export_selector=True, export_order=12, rebuild_order=21),
     AssetEntry('--relay', ('old_relay', 'old_relay_collision'), old_relay,
                export_selector=True, export_order=13, rebuild_order=12),
     AssetEntry('--south-basin', tuple(SOUTH_BASIN_MODELS), south_basin,
