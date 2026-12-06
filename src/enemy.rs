@@ -32,15 +32,15 @@ const HIT_GLOW_INTENSITY: f32 = 3500.0;
 pub(crate) const HIT_REACTION_SECONDS: f32 = 0.16;
 const SIGHT_ORIGIN_HEIGHT: f32 = 0.15;
 const DEFAULT_ATTACK_ORIGIN: Vec3 = Vec3::new(0.0, 0.15, 0.34);
-const HOME_ARRIVAL_RADIUS: f32 = 0.2;
+pub(crate) const HOME_ARRIVAL_RADIUS: f32 = 0.2;
 const TURN_SPEED: f32 = 10.0;
 const GROUND_PROBE_RANGE: f32 = 1.1;
-const ENCOUNTER_GROUND_PROBE_HEIGHT: f32 = 2.0;
-const ENCOUNTER_GROUND_PROBE_RANGE: f32 = 15.0;
+pub(crate) const ENCOUNTER_GROUND_PROBE_HEIGHT: f32 = 2.0;
+pub(crate) const ENCOUNTER_GROUND_PROBE_RANGE: f32 = 15.0;
 // Ignore destination offsets under 0.01 units to avoid tiny corrective movements.
-const DESTINATION_EPSILON_SQUARED: f32 = 0.0001;
+pub(crate) const DESTINATION_EPSILON_SQUARED: f32 = 0.0001;
 // Count movement over 0.001 units so only meaningful displacement starts locomotion.
-const ANIMATION_MOVEMENT_EPSILON_SQUARED: f32 = 0.000_001;
+pub(crate) const ANIMATION_MOVEMENT_EPSILON_SQUARED: f32 = 0.000_001;
 const LOCOMOTION_BLEND: Duration = Duration::from_millis(100);
 
 /// The registry used by both runtime loading and the headless asset checker.
@@ -255,7 +255,7 @@ impl GroundMovement {
 struct HitGlow;
 
 #[derive(Component)]
-struct EnemyPlayback {
+pub(crate) struct EnemyPlayback {
     owner: Entity,
     pose: EnemyPose,
 }
@@ -272,7 +272,7 @@ pub(crate) struct EnemyPlugin;
 impl Plugin for EnemyPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<LootSeed>()
-            .add_plugins(ranged::RangedPlugin)
+            .add_plugins((ranged::RangedPlugin, crate::gullet_moth::GulletMothPlugin))
             .add_systems(OnExit(GameState::Loading), ground_encounters)
             .add_systems(
                 Update,
@@ -459,6 +459,9 @@ pub(crate) fn spawn_variant(
         EnemyArchetype::Centiworm => {
             crate::centiworm::spawn(commands, visuals, definition, home, area, class)
         }
+        EnemyArchetype::GulletMoth => {
+            crate::gullet_moth::spawn(commands, visuals, definition, home, area, class)
+        }
         EnemyArchetype::Broodmother => {
             crate::broodmother::spawn(commands, visuals, definition, home, area, class)
         }
@@ -602,7 +605,7 @@ fn ground_encounters(
     }
 }
 
-fn ground_new_encounters(
+pub(crate) fn ground_new_encounters(
     spatial: SpatialQuery,
     actors: Query<Entity, Or<(With<Player>, With<Enemy>, With<crate::nemi::Nemi>)>>,
     mut enemies: Query<
@@ -823,7 +826,12 @@ pub(crate) fn move_ground_enemies(
     }
 }
 
-fn clear_path(spatial: &SpatialQuery, filter: &SpatialQueryFilter, from: Vec3, to: Vec3) -> bool {
+pub(crate) fn clear_path(
+    spatial: &SpatialQuery,
+    filter: &SpatialQueryFilter,
+    from: Vec3,
+    to: Vec3,
+) -> bool {
     let delta = to - from;
     Dir3::new(delta).is_ok_and(|direction| {
         spatial
@@ -832,7 +840,7 @@ fn clear_path(spatial: &SpatialQuery, filter: &SpatialQueryFilter, from: Vec3, t
     })
 }
 
-fn bite_contact(
+pub(crate) fn bite_contact(
     spatial: &SpatialQuery,
     filter: &SpatialQueryFilter,
     transform: &Transform,
@@ -902,7 +910,7 @@ fn pose_melee_enemies(
     }
 }
 
-fn animate(
+pub(crate) fn animate(
     dialogue: Res<Dialogue>,
     enemies: Query<(&EnemyAnimations, &EnemyPose, Has<Dead>)>,
     mut playing: Query<(

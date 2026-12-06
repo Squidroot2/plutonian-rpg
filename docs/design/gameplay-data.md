@@ -94,7 +94,7 @@ and the [food design](food.md) for how the daily meal works.
 
 Append an entry inside the enemy catalog list.
 This example uses the roach model, collider, animations, and pursuit behavior.
-`Worm`, `Centiworm`, and `Broodmother` use the same bite fields.
+`Worm`, `Centiworm`, `GulletMoth`, and `Broodmother` use the same bite fields.
 `Hushcap` uses the spit fields shown in the shipped catalog.
 `Guard` specifies pursuit speed and XP for the Nivalis guard posts.
 The NPC catalog supplies each guard’s health, combat stats, defense, and weapon drop through the shared ranks and loadout.

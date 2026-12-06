@@ -185,11 +185,23 @@ fn bind_mouth(
 }
 
 fn brighten_windup_mouths(
-    flares: Query<(&WormMouth, &crate::enemy::MeleePursuit, &WindupThroatFlare), Without<Dead>>,
+    flares: Query<
+        (
+            &WormMouth,
+            Option<&crate::enemy::MeleePursuit>,
+            Option<&crate::gullet_moth::BoundedFlight>,
+            &WindupThroatFlare,
+        ),
+        Without<Dead>,
+    >,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    for (mouth, pursuit, flare) in &flares {
-        let scale = 1.0 + pursuit.windup_progress() * flare.boost;
+    for (mouth, pursuit, flight, flare) in &flares {
+        let progress = pursuit
+            .map(crate::enemy::MeleePursuit::windup_progress)
+            .or_else(|| flight.map(crate::gullet_moth::BoundedFlight::windup_progress))
+            .unwrap_or(0.0);
+        let scale = 1.0 + progress * flare.boost;
         let lit = mouth.lit_emission;
         let emissive = LinearRgba::rgb(lit.red * scale, lit.green * scale, lit.blue * scale);
         let Some(mut material) = materials.get_mut(&mouth.material) else {

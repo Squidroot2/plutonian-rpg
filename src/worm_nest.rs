@@ -50,10 +50,8 @@ pub(crate) const EAST_SIDE_POCKET_LOCAL: Vec3 = Vec3::new(6.0, 0.0, -20.0);
 #[cfg(any(test, feature = "smoke"))]
 pub(crate) const VAULTED_CAVERN_CENTER_LOCAL: Vec3 = Vec3::new(0.0, 0.0, -34.0);
 /// Minimum corner of the obstacle-free Gullet Moth flight envelope (local to `ORIGIN`).
-#[cfg(test)]
 pub(crate) const VAULTED_CAVERN_CLEAR_MIN_LOCAL: Vec3 = Vec3::new(-6.5, 0.0, -40.5);
 /// Maximum corner of the obstacle-free Gullet Moth flight envelope (local to `ORIGIN`).
-#[cfg(test)]
 pub(crate) const VAULTED_CAVERN_CLEAR_MAX_LOCAL: Vec3 = Vec3::new(6.5, 7.2, -27.5);
 /// Midpoint of the occluded approach bend's west leg (local to `ORIGIN`).
 #[cfg(test)]

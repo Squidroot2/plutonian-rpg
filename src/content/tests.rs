@@ -169,6 +169,7 @@ fn shipped_enemy_levels_are_authored_and_out_of_range_levels_fail_validation() {
     for (id, level) in [
         ("ice_worm", 1),
         ("centiworm", 2),
+        ("gullet_moth", 2),
         ("broodmother", 3),
         ("relay_roach", 1),
         ("hushcap", 2),
