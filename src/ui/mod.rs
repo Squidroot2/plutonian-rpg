@@ -7,6 +7,7 @@ pub(crate) mod inventory_ui;
 pub(crate) mod loot_ui;
 mod map_ui;
 pub(crate) mod menu_ui;
+pub(crate) mod power_hud;
 mod powers_ui;
 pub(crate) mod quest_ui;
 pub(crate) mod ranged_hud;
@@ -20,7 +21,7 @@ use crate::{
     GameState,
     camera::{Orbit, orbit_forward},
     combat::{Health, Uumma},
-    content::{Items, Locations, Powers},
+    content::{Items, Locations},
     controls::{Control, Keybinds},
     dialogue::{Dialogue, DialogueCatalog, Speaker},
     dungeon::{Area, DungeonProgress, DungeonTarget},
@@ -29,7 +30,6 @@ use crate::{
     inventory::HECTOGRAMS_PER_KILOGRAM,
     loading::LoadStatus,
     player::{Player, Stamina},
-    powers::KnownPowers,
     quest::QuestJournal,
     save::{SaveNotice, SaveSlot},
     ui::menu_ui::PlayerMenu,
@@ -52,8 +52,6 @@ pub(crate) struct HealthBarFill;
 pub(crate) struct StaminaBar;
 #[derive(Component)]
 pub(crate) struct StaminaBarFill;
-#[derive(Component)]
-struct ActivePowerName;
 
 #[derive(Component)]
 struct StatusBar {
@@ -95,6 +93,74 @@ const UUMMA_BAR_BOTTOM_PX: f32 = HEALTH_BAR_BOTTOM_PX + STATUS_BAR_HEIGHT_PX + S
 /// Vertical span of the three stacked pool bars (Stamina, Health, Uumma).
 pub(crate) const STATUS_BAR_STACK_HEIGHT_PX: f32 =
     UUMMA_BAR_BOTTOM_PX + STATUS_BAR_HEIGHT_PX - STATUS_BAR_BOTTOM_PX;
+pub(crate) const HUD_SLOT_BG_ALPHA: f32 = 0.90;
+
+/// Spawn a full-width absolute bottom HUD row aligned with the stacked pool bars.
+pub(crate) fn spawn_bottom_hud_row(commands: &mut Commands) -> Entity {
+    commands
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(0),
+                right: px(0),
+                bottom: px(STATUS_BAR_BOTTOM_PX),
+                height: px(STATUS_BAR_STACK_HEIGHT_PX),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+            Pickable::IGNORE,
+        ))
+        .id()
+}
+
+/// Flexible spacer for either side of a bottom HUD row.
+pub(crate) fn bottom_hud_side_spacer() -> Node {
+    Node {
+        flex_basis: px(0),
+        flex_grow: 1.0,
+        min_width: px(0),
+        ..default()
+    }
+}
+
+/// Fixed-width center spacer matching the centered pool-bar tracks.
+pub(crate) fn bottom_hud_track_spacer() -> Node {
+    Node {
+        width: px(STATUS_BAR_TRACK_WIDTH_PX),
+        flex_shrink: 0.0,
+        ..default()
+    }
+}
+
+/// Framed HUD icon slot node sized to the pool-bar stack height.
+pub(crate) fn hud_slot_node(width: f32, display: Display) -> Node {
+    Node {
+        display,
+        width: px(width),
+        height: px(STATUS_BAR_STACK_HEIGHT_PX),
+        border: UiRect::all(px(1)),
+        border_radius: BorderRadius::all(px(2)),
+        overflow: Overflow::clip(),
+        ..default()
+    }
+}
+
+/// Stretched glyph image filling its parent HUD icon slot.
+pub(crate) fn hud_slot_glyph(image: Handle<Image>) -> impl Bundle {
+    (
+        Node {
+            position_type: PositionType::Absolute,
+            left: px(0),
+            top: px(0),
+            width: percent(100),
+            height: percent(100),
+            ..default()
+        },
+        ImageNode::new(image).with_mode(NodeImageMode::Stretch),
+        Pickable::IGNORE,
+    )
+}
 #[derive(Component)]
 struct StatusText;
 #[derive(Component)]
@@ -193,6 +259,7 @@ impl Plugin for GameUiPlugin {
         app.add_plugins((
             dialogue_ui::DialogueUiPlugin,
             death_screen::DeathScreenPlugin,
+            power_hud::PowerHudPlugin,
             ranged_hud::RangedHudPlugin,
             sleep::SleepPlugin,
         ))
@@ -212,8 +279,7 @@ impl Plugin for GameUiPlugin {
         .add_systems(
             Update,
             (
-                (refresh_hud, refresh_status_bars, refresh_active_power_name)
-                    .after(crate::save::BedSaveSet),
+                (refresh_hud, refresh_status_bars).after(crate::save::BedSaveSet),
                 refresh_compass,
                 refresh_prompt.after(crate::save::BedSaveSet),
                 refresh_experience_notice.after(ExperienceUpdates),
@@ -465,14 +531,6 @@ fn spawn_status_bar(commands: &mut Commands, kind: StatusBarKind, bottom: f32) -
             Pickable::IGNORE,
         ))
         .id();
-    if matches!(kind, StatusBarKind::Uumma) {
-        commands.spawn((
-            ChildOf(bar),
-            ActivePowerName,
-            Text::default(),
-            uumma_label(),
-        ));
-    }
     let fill = commands
         .spawn((
             ChildOf(track),
@@ -492,20 +550,6 @@ fn spawn_status_bar(commands: &mut Commands, kind: StatusBarKind, bottom: f32) -
         opacity: 0.0,
     });
     (bar, fill)
-}
-
-fn uumma_label() -> impl Bundle {
-    (
-        Node {
-            flex_basis: px(0),
-            flex_grow: 1.0,
-            min_width: px(0),
-            padding: UiRect::horizontal(px(8)),
-            ..default()
-        },
-        text_style(15.0),
-        Pickable::IGNORE,
-    )
 }
 
 fn reset_pause_selection(
@@ -1036,22 +1080,6 @@ fn refresh_status_bars(
                 bar.kind.fill_color().with_alpha(bar.opacity),
             ));
         }
-    }
-}
-
-fn refresh_active_power_name(
-    powers: Option<Res<Powers>>,
-    player: Query<&KnownPowers, With<Player>>,
-    mut label: Single<&mut Text, With<ActivePowerName>>,
-) {
-    let name = player
-        .single()
-        .ok()
-        .and_then(KnownPowers::active)
-        .and_then(|id| powers.as_deref()?.get(id).ok())
-        .map_or("", |power| power.name.as_str());
-    if label.as_str() != name {
-        label.0 = name.to_owned();
     }
 }
 

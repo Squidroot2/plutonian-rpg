@@ -1,0 +1,205 @@
+#!/usr/bin/env python3
+"""Generate high-DPI faceted Power HUD icons into assets/ui/.
+
+Produces transparent PNG sprites (4x the 38px logical HUD height, 152x152):
+  - power_heal.png: faceted vitality cross inside an octagonal aperture
+  - power_crystal_bolt.png: faceted crystal shard streaking diagonally
+
+Visual language mirrors scripts/ui/ranged_icons.py (faceted Plutonian geometry
+with framed corner brackets) so the left Power slot and right ranged slots
+belong to the same HUD family while staying distinct at 38x38 logical pixels.
+Requires `rsvg-convert` on PATH.
+"""
+
+from pathlib import Path
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[2]
+OUT_DIR = ROOT / "assets" / "ui"
+
+SCALE = 4
+SIZE = 38 * SCALE  # 152
+
+# Shared recessed slate tones (aligned with scripts/ui/ranged_icons.py)
+SLATE_RECESS = "#091119"
+
+# Heal palette: luminous emerald / mint-jade
+HEAL_CORE = "#e6fff4"
+HEAL_BRIGHT = "#72f5b8"
+HEAL_MID = "#2bc47d"
+HEAL_DARK = "#126641"
+HEAL_GLOW = "#52eb9e"
+
+# Crystal Bolt palette: electric frost / crystalline cyan-azure
+BOLT_CORE = "#eefcff"
+BOLT_BRIGHT = "#84e8ff"
+BOLT_MID = "#2fa8e8"
+BOLT_DEEP = "#195a96"
+BOLT_GLOW = "#5ccfff"
+
+
+def svg_wrap(width: int, height: int, defs: str, body: str) -> str:
+    return f"""<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg"
+     width="{width}" height="{height}"
+     viewBox="0 0 {width} {height}">
+  <defs>
+    {defs}
+  </defs>
+  {body}
+</svg>
+"""
+
+
+def corner_brackets(w: int, h: int, color: str, opacity: float = 0.85) -> str:
+    """Subtle faceted corner brackets echoing Plutonian framed apertures."""
+    m = 14
+    arm = 16
+    sw = 5
+    return f"""
+    <g stroke="{color}" stroke-width="{sw}" stroke-linecap="square" fill="none" opacity="{opacity}">
+      <path d="M {m} {m + arm} L {m} {m} L {m + arm} {m}" />
+      <path d="M {w - m - arm} {m} L {w - m} {m} L {w - m} {m + arm}" />
+      <path d="M {m} {h - m - arm} L {m} {h - m} L {m + arm} {h - m}" />
+      <path d="M {w - m - arm} {h - m} L {w - m} {h - m} L {w - m} {h - m - arm}" />
+    </g>
+    """
+
+
+def power_heal() -> str:
+    w = h = SIZE
+    cx = cy = SIZE // 2
+    defs = f"""
+    <radialGradient id="healBloom" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="{HEAL_GLOW}" stop-opacity="0.55" />
+      <stop offset="55%" stop-color="{HEAL_MID}" stop-opacity="0.18" />
+      <stop offset="100%" stop-color="{HEAL_MID}" stop-opacity="0.0" />
+    </radialGradient>
+    <linearGradient id="healCrossGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="{HEAL_CORE}" />
+      <stop offset="48%" stop-color="{HEAL_BRIGHT}" />
+      <stop offset="100%" stop-color="{HEAL_MID}" />
+    </linearGradient>
+    """
+    # Bold faceted plus/cross silhouette with beveled outer tips
+    cross_pts = (
+        "64,34 88,34 94,40 94,58 "
+        "112,58 118,64 118,88 112,94 "
+        "94,94 94,112 88,118 64,118 "
+        "58,112 58,94 40,94 34,88 "
+        "34,64 40,58 58,58 58,40"
+    )
+    body = f"""
+    <!-- Soft emerald bloom behind the emblem -->
+    <circle cx="{cx}" cy="{cy}" r="62" fill="url(#healBloom)" />
+
+    {corner_brackets(w, h, HEAL_MID, 0.9)}
+
+    <!-- Faceted octagonal aperture ring -->
+    <polygon points="56,24 96,24 128,56 128,96 96,128 56,128 24,96 24,56"
+             fill="{SLATE_RECESS}" fill-opacity="0.72"
+             stroke="{HEAL_BRIGHT}" stroke-width="5.5" stroke-linejoin="miter" />
+
+    <!-- Bold faceted vitality cross -->
+    <polygon points="{cross_pts}"
+             fill="url(#healCrossGrad)" stroke="{HEAL_CORE}" stroke-width="3" stroke-linejoin="miter" />
+
+    <!-- Lower-right bevel shadow facets for crisp geometric depth -->
+    <polygon points="76,76 118,76 118,88 112,94 94,94 94,112 88,118 76,118"
+             fill="{HEAL_DARK}" opacity="0.38" />
+
+    <!-- Luminous inner diamond core -->
+    <polygon points="{cx},54 98,{cy} {cx},98 54,{cy}"
+             fill="{HEAL_CORE}" opacity="0.92" />
+    """
+    return svg_wrap(w, h, defs, body)
+
+
+def power_crystal_bolt() -> str:
+    w = h = SIZE
+    cx = cy = SIZE // 2
+    defs = f"""
+    <radialGradient id="boltBloom" cx="56%" cy="44%" r="54%">
+      <stop offset="0%" stop-color="{BOLT_GLOW}" stop-opacity="0.58" />
+      <stop offset="55%" stop-color="{BOLT_MID}" stop-opacity="0.20" />
+      <stop offset="100%" stop-color="{BOLT_MID}" stop-opacity="0.0" />
+    </radialGradient>
+    <linearGradient id="boltBodyGrad" x1="100%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="{BOLT_CORE}" />
+      <stop offset="45%" stop-color="{BOLT_BRIGHT}" />
+      <stop offset="100%" stop-color="{BOLT_MID}" />
+    </linearGradient>
+    """
+    body = f"""
+    <!-- Soft frost bloom behind the streaking shard -->
+    <circle cx="82" cy="70" r="62" fill="url(#boltBloom)" />
+
+    {corner_brackets(w, h, BOLT_MID, 0.9)}
+
+    <!-- Subtle recessed diamond frame (distinct from Heal's octagon) -->
+    <polygon points="{cx},22 130,{cy} {cx},130 22,{cy}"
+             fill="{SLATE_RECESS}" fill-opacity="0.64"
+             stroke="{BOLT_MID}" stroke-width="4.5" stroke-linejoin="miter" opacity="0.85" />
+
+    <!-- Trailing crystalline speed streaks (bottom-left wake) -->
+    <g stroke-linecap="square" fill="none">
+      <line x1="26" y1="104" x2="54" y2="76" stroke="{BOLT_BRIGHT}" stroke-width="5.5" opacity="0.75" />
+      <line x1="48" y1="126" x2="76" y2="98" stroke="{BOLT_BRIGHT}" stroke-width="5.5" opacity="0.75" />
+    </g>
+
+    <!-- Main faceted crystal spear/bolt streaking from bottom-left to top-right -->
+    <polygon points="126,26 102,82 78,86 30,122 66,74 70,50"
+             fill="url(#boltBodyGrad)" stroke="{BOLT_CORE}" stroke-width="3" stroke-linejoin="miter" />
+
+    <!-- Upper-left lit crystal facet -->
+    <polygon points="126,26 70,50 66,74 86,66"
+             fill="{BOLT_CORE}" opacity="0.62" />
+
+    <!-- Lower-right shaded crystal facet -->
+    <polygon points="126,26 102,82 78,86 86,66"
+             fill="{BOLT_DEEP}" opacity="0.45" />
+
+    <!-- Razor-bright inner crystal spine -->
+    <polygon points="118,34 86,58 52,100 94,66"
+             fill="{BOLT_CORE}" opacity="0.96" />
+
+    <!-- Small flanking crystal splinters near the tip -->
+    <polygon points="62,36 74,30 68,42" fill="{BOLT_BRIGHT}" opacity="0.9" />
+    <polygon points="116,90 122,78 110,84" fill="{BOLT_BRIGHT}" opacity="0.9" />
+    """
+    return svg_wrap(w, h, defs, body)
+
+
+ICONS = [
+    ("power_heal.png", SIZE, SIZE, power_heal),
+    ("power_crystal_bolt.png", SIZE, SIZE, power_crystal_bolt),
+]
+
+
+def main() -> None:
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_path = Path(tmp)
+        for filename, width, height, builder in ICONS:
+            svg_path = tmp_path / f"{filename}.svg"
+            png_path = OUT_DIR / filename
+            svg_path.write_text(builder(), encoding="utf-8")
+            subprocess.run(
+                [
+                    "rsvg-convert",
+                    "--width",
+                    str(width),
+                    "--height",
+                    str(height),
+                    "--output",
+                    str(png_path),
+                    str(svg_path),
+                ],
+                check=True,
+            )
+            print(f"Wrote {png_path.relative_to(ROOT)} ({width}x{height})")
+
+
+if __name__ == "__main__":
+    main()

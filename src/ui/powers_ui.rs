@@ -157,15 +157,17 @@ mod tests {
         powers::{CastCycle, PowersPlugin},
         test_app::{base_app, finish_app},
         ui::{
-            ActivePowerName, StatusBar, StatusBarKind, menu_ui::PlayerMenuPlugin,
-            refresh_active_power_name, refresh_status_bars, setup,
+            StatusBar, StatusBarKind,
+            menu_ui::PlayerMenuPlugin,
+            power_hud::{PowerHudPlugin, displayed_power},
+            refresh_status_bars, setup,
         },
     };
     use bevy::input::mouse::AccumulatedMouseScroll;
     use std::time::Duration;
 
     const HEAL: ContentId = ContentId::new("heal");
-    const BOLT: ContentId = ContentId::new("bolt");
+    const CRYSTAL_BOLT: ContentId = ContentId::new("crystal_bolt");
 
     fn powers_menu_app() -> App {
         let mut app = base_app(Duration::from_millis(50));
@@ -173,7 +175,7 @@ mod tests {
             r#"[
                 (id: "heal", name: "Heal", targeting: SelfHeal(strength: 30),
                     cost: 40, cast_s: 0.5, min_focus: 1),
-                (id: "bolt", name: "Bolt", targeting: Projectile(
+                (id: "crystal_bolt", name: "Crystal Bolt", targeting: Projectile(
                     damage: 40, speed_mps: 60.0, travel_m: 45.0),
                     cost: 25, cast_s: 0.5, min_focus: 20),
             ]"#,
@@ -188,12 +190,13 @@ mod tests {
             .init_resource::<AccumulatedMouseScroll>()
             .add_plugins((
                 PlayerMenuPlugin,
+                PowerHudPlugin,
                 AttributesPlugin,
                 CombatPlugin,
                 PowersPlugin,
             ))
             .add_systems(Startup, setup)
-            .add_systems(Update, (refresh_status_bars, refresh_active_power_name));
+            .add_systems(Update, refresh_status_bars);
         let mut player = Player::default();
         player.grounded = true;
         app.world_mut().spawn((player, Transform::default()));
@@ -212,6 +215,22 @@ mod tests {
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
             .reset_all();
+    }
+
+    fn close_menu(app: &mut App) {
+        app.world_mut()
+            .resource_mut::<PlayerMenu>()
+            .shortcuts(false, false, false, true);
+        // First tick finishes the menu close in `Last`; second tick refreshes gameplay HUD.
+        app.update();
+        app.update();
+    }
+
+    fn open_powers_tab(app: &mut App) {
+        app.world_mut()
+            .resource_mut::<PlayerMenu>()
+            .show(MenuTab::Powers);
+        app.update();
     }
 
     fn row(app: &mut App, id: ContentId) -> (Entity, String, Color) {
@@ -234,13 +253,19 @@ mod tests {
         app.update();
     }
 
-    fn hud_name(app: &mut App) -> &str {
+    fn uumma_bar_has_text_child(app: &mut App) -> bool {
         let world = app.world_mut();
-        world
-            .query_filtered::<&Text, With<ActivePowerName>>()
-            .single(world)
-            .expect("HUD has an active Power label")
-            .as_str()
+        let children = world
+            .query::<(&StatusBar, Option<&Children>)>()
+            .iter(world)
+            .find(|(bar, _)| matches!(bar.kind, StatusBarKind::Uumma))
+            .expect("HUD has an Uumma bar")
+            .1
+            .map(|c| c.iter().collect::<Vec<_>>())
+            .unwrap_or_default();
+        children
+            .into_iter()
+            .any(|child| world.get::<Text>(child).is_some())
     }
 
     #[test]
@@ -254,20 +279,30 @@ mod tests {
                 .iter(world)
                 .any(|text| text.as_str().contains("Read manuals to learn Powers"))
         );
-        assert_eq!(hud_name(&mut app), "");
+        assert!(!uumma_bar_has_text_child(&mut app));
 
-        app.world_mut().actor_data_mut::<KnownPowers>().learn(BOLT);
+        // Learning a Power without selecting it leaves no HUD glyph in gameplay.
+        app.world_mut()
+            .actor_data_mut::<KnownPowers>()
+            .learn(CRYSTAL_BOLT);
         app.update();
+        close_menu(&mut app);
+        assert_eq!(displayed_power(app.world_mut()), None);
+        open_powers_tab(&mut app);
+
         let world = app.world_mut();
         assert_eq!(world.query::<&PowerRow>().iter(world).count(), 1);
         assert_eq!(world.actor_data::<KnownPowers>().active(), None);
         let focus = world
             .actor_data::<AttributeRanks>()
             .rank(AttributeId::Focus);
-        let bolt = world.resource::<Powers>().get(BOLT).expect("test Bolt");
+        let bolt = world
+            .resource::<Powers>()
+            .get(CRYSTAL_BOLT)
+            .expect("test Crystal Bolt");
         assert!(focus < bolt.min_focus);
         let PowerTargeting::Projectile { damage, .. } = bolt.targeting else {
-            panic!("test Bolt is a projectile");
+            panic!("test Crystal Bolt is a projectile");
         };
         let multiplier = *world.actor_data::<PowerStrengthMultiplier>();
         let stats = format!(
@@ -276,17 +311,27 @@ mod tests {
             multiplier.scale(damage),
             bolt.min_focus
         );
-        let (entity, text, color) = row(&mut app, BOLT);
-        assert_eq!(text, format!("Bolt\n{stats}"));
+        let (entity, text, color) = row(&mut app, CRYSTAL_BOLT);
+        assert_eq!(text, format!("Crystal Bolt\n{stats}"));
         assert_eq!(color, BUTTON);
 
         press(&mut app, KeyCode::ArrowDown);
-        assert_eq!(app.world().actor_data::<KnownPowers>().active(), Some(BOLT));
         assert_eq!(
-            row(&mut app, BOLT),
-            (entity, format!("Bolt  ·  Active\n{stats}"), SELECTED)
+            app.world().actor_data::<KnownPowers>().active(),
+            Some(CRYSTAL_BOLT)
         );
-        assert_eq!(hud_name(&mut app), "Bolt");
+        assert_eq!(
+            row(&mut app, CRYSTAL_BOLT),
+            (
+                entity,
+                format!("Crystal Bolt  ·  Active\n{stats}"),
+                SELECTED
+            )
+        );
+        close_menu(&mut app);
+        assert_eq!(uumma_bar_visibility(&mut app), Visibility::Hidden);
+        assert_eq!(displayed_power(app.world_mut()), Some((CRYSTAL_BOLT, true)));
+        open_powers_tab(&mut app);
 
         app.world_mut().actor_data_mut::<KnownPowers>().learn(HEAL);
         app.world_mut()
@@ -298,18 +343,49 @@ mod tests {
             .scale(damage);
         assert_ne!(strength, multiplier.scale(damage));
         assert!(
-            row(&mut app, BOLT)
+            row(&mut app, CRYSTAL_BOLT)
                 .1
                 .contains(&format!("Strength: {strength}"))
         );
         press(&mut app, KeyCode::ArrowDown);
         assert_eq!(app.world().actor_data::<KnownPowers>().active(), Some(HEAL));
-        assert_eq!(row(&mut app, BOLT).2, BUTTON);
+        assert_eq!(row(&mut app, CRYSTAL_BOLT).2, BUTTON);
         assert_eq!(row(&mut app, HEAL).2, SELECTED);
-        assert_eq!(hud_name(&mut app), "Heal");
-        click_row(&mut app, BOLT);
-        assert_eq!(app.world().actor_data::<KnownPowers>().active(), Some(BOLT));
-        assert_eq!(hud_name(&mut app), "Bolt");
+        close_menu(&mut app);
+        assert_eq!(displayed_power(app.world_mut()), Some((HEAL, true)));
+
+        // Lower Uumma between Crystal Bolt's cost and Heal's cost: Heal greys out,
+        // and switching to Crystal Bolt re-evaluates the tint to colored.
+        let heal_cost = f64::from(
+            app.world()
+                .resource::<Powers>()
+                .get(HEAL)
+                .expect("heal")
+                .cost,
+        );
+        let bolt_cost = f64::from(
+            app.world()
+                .resource::<Powers>()
+                .get(CRYSTAL_BOLT)
+                .expect("bolt")
+                .cost,
+        );
+        assert!(heal_cost > bolt_cost);
+        let mut uumma = app.world_mut().actor_data_mut::<Uumma>();
+        let target = f64::midpoint(heal_cost, bolt_cost);
+        let spend = uumma.current() - target;
+        uumma.spend(spend);
+        app.update();
+        assert_eq!(displayed_power(app.world_mut()), Some((HEAL, false)));
+
+        open_powers_tab(&mut app);
+        click_row(&mut app, CRYSTAL_BOLT);
+        assert_eq!(
+            app.world().actor_data::<KnownPowers>().active(),
+            Some(CRYSTAL_BOLT)
+        );
+        close_menu(&mut app);
+        assert_eq!(displayed_power(app.world_mut()), Some((CRYSTAL_BOLT, true)));
     }
 
     fn uumma_fill(app: &mut App) -> f32 {
@@ -342,16 +418,14 @@ mod tests {
         app.world_mut().actor_data_mut::<KnownPowers>().learn(HEAL);
         app.update();
         click_row(&mut app, HEAL);
-        assert_eq!(hud_name(&mut app), "Heal");
         assert_eq!(uumma_bar_visibility(&mut app), Visibility::Hidden);
 
-        app.world_mut()
-            .resource_mut::<PlayerMenu>()
-            .shortcuts(false, false, false, true);
-        app.update();
+        close_menu(&mut app);
+        assert_eq!(displayed_power(app.world_mut()), Some((HEAL, true)));
         press(&mut app, KeyCode::KeyQ);
         assert!(app.world().actor_data::<CastCycle>().is_casting());
         assert_eq!(uumma_bar_visibility(&mut app), Visibility::Hidden);
+        assert_eq!(displayed_power(app.world_mut()), Some((HEAL, true)));
 
         for _ in 0..20 {
             app.update();
@@ -359,6 +433,7 @@ mod tests {
                 break;
             }
             assert_eq!(uumma_bar_visibility(&mut app), Visibility::Hidden);
+            assert_eq!(displayed_power(app.world_mut()), Some((HEAL, true)));
         }
         assert!(!app.world().actor_data::<CastCycle>().is_casting());
         let width_after_cast = uumma_fill(&mut app);
@@ -367,6 +442,63 @@ mod tests {
         assert!((f64::from(width_after_cast) - 100.0 * pool.fraction()).abs() < 0.001);
         app.update();
         assert!(uumma_fill(&mut app) > width_after_cast);
-        assert_eq!(hud_name(&mut app), "Heal");
+        assert_eq!(displayed_power(app.world_mut()), Some((HEAL, true)));
+    }
+
+    #[test]
+    fn power_icon_greys_out_below_cost_and_restores_color_on_natural_recovery() {
+        let mut app = powers_menu_app();
+        app.world_mut().actor_data_mut::<KnownPowers>().learn(HEAL);
+        app.update();
+        click_row(&mut app, HEAL);
+        close_menu(&mut app);
+
+        let heal_cost = f64::from(
+            app.world()
+                .resource::<Powers>()
+                .get(HEAL)
+                .expect("heal")
+                .cost,
+        );
+        // Set Uumma to the exact cast cost: icon is colored and cast succeeds.
+        let mut uumma = app.world_mut().actor_data_mut::<Uumma>();
+        let spend = uumma.current() - heal_cost;
+        uumma.spend(spend);
+        app.update();
+        assert!(app.world().actor_data::<Uumma>().current() >= heal_cost);
+        assert_eq!(displayed_power(app.world_mut()), Some((HEAL, true)));
+
+        press(&mut app, KeyCode::KeyQ);
+        assert!(app.world().actor_data::<CastCycle>().is_casting());
+        assert_eq!(displayed_power(app.world_mut()), Some((HEAL, true)));
+
+        for _ in 0..20 {
+            app.update();
+            if !app.world().actor_data::<CastCycle>().is_casting() {
+                break;
+            }
+            assert_eq!(displayed_power(app.world_mut()), Some((HEAL, true)));
+        }
+        assert!(!app.world().actor_data::<CastCycle>().is_casting());
+        assert!(app.world().actor_data::<Uumma>().current() < heal_cost);
+        assert_eq!(displayed_power(app.world_mut()), Some((HEAL, false)));
+
+        // Natural recovery keeps the icon grey until current Uumma reaches cost again.
+        let mut recovered = false;
+        for _ in 0..800 {
+            app.update();
+            let current = app.world().actor_data::<Uumma>().current();
+            if current < heal_cost {
+                assert_eq!(displayed_power(app.world_mut()), Some((HEAL, false)));
+            } else {
+                assert_eq!(displayed_power(app.world_mut()), Some((HEAL, true)));
+                recovered = true;
+                break;
+            }
+        }
+        assert!(
+            recovered,
+            "Uumma should recover to heal cost within the bounded step window"
+        );
     }
 }

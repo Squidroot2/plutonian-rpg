@@ -34,6 +34,11 @@ impl Powers {
             .ok_or_else(|| format!("Missing power definition {id}"))
     }
 
+    #[cfg(test)]
+    pub(crate) fn ids(&self) -> impl Iterator<Item = ContentId> + '_ {
+        self.0.keys().copied()
+    }
+
     pub(crate) fn validate(&self) -> Result<(), String> {
         for (&id, entry) in &self.0 {
             entry

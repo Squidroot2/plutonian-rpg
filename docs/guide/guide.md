@@ -236,7 +236,7 @@ Loaded weapons and melee weapons are left alone.
 When everything is already loaded, nothing happens.
 Reloading takes 2.5 s at base Agility and runs faster at higher Agility.
 Dodging, holstering, or swapping the weapon away cancels a reload and leaves the weapon empty.
-The gameplay HUD shows an icon to the right of the bottom pool bars and active power name
+The gameplay HUD shows an icon to the right of the bottom pool bars
 indicating whether each equipped ranged weapon is loaded (cyan core),
 empty (open chamber),
 or reloading (amber chevrons with a live progress fill),
@@ -281,7 +281,10 @@ Open the **Powers** tab to see the Powers you know, their Uumma cost, current st
 Click a row or use Menu Up and Menu Down to make that Power active.
 You can select a Power before you meet its minimum Focus, but you cannot cast it yet.
 Only one Power is active at a time, and your bed save remembers the choice.
-The HUD shows your Uumma and the name of your active Power.
+The HUD shows your Uumma bar and a unique icon for your active Power
+to the left of the bottom pool bars.
+The icon stays visible even when your Uumma is full and the bar has faded,
+and greys out while you do not have enough Uumma to cast it.
 
 Close the menu and press **Cast** (Q by default) to use your active Power.
 You can cast with your weapons drawn, and dodging cancels a cast without spending Uumma.
