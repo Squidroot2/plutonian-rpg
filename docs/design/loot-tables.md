@@ -132,11 +132,9 @@ an actor classified consequential
 for respawning and XP
 is consequential for corpse persistence.
 One classification, all consumers.
-Placed individuals declare it once
-with `consequential: true`
-in the placement catalog;
-the spawn, renewal, reward, corpse, and checkpoint paths
-all read that same classification.
+Each placed individual declares `consequential: true` in its placement entry,
+whether it is a creature encounter or an actor assigned to a dedicated NPC post.
+The spawn, renewal, reward, corpse, and checkpoint paths all read that same classification.
 
 A consequential corpse's remaining stacks are checkpoint state,
 keyed by the actor's stable encounter ID.

@@ -6,7 +6,7 @@ use super::{encounter, outpost::place_player, playing_game, step_until, tap_key}
 use crate::{
     GameState,
     combat::{Dead, Health, Hit},
-    content::{ContentId, NpcId},
+    content::{ContentId, NpcId, Placements},
     crossing::{Caravan, CrossingGate, GATE_CENTER, village::Homebound},
     dialogue::{Dialogue, Screen, Speaker},
     guard::GuardPost,
@@ -287,9 +287,11 @@ fn watch_residents_walk_home(app: &mut App) {
             }
         }
         assert_eq!(guards.iter(world).count(), GuardPost::VARIANTS.len());
+        let placements = world.resource::<Placements>();
         for (post, pose, gait) in guards.iter(world) {
+            let home = placements.guard_post(*post).home();
             assert_eq!(*gait, NpcGait::Idle);
-            assert!(pose.translation.xz().distance(post.home().xz()) < 0.25);
+            assert!(pose.translation.xz().distance(home.translation.xz()) < 0.25);
         }
         staggered |= walking > 0 && waiting_to_depart > 0;
         if settled == HOMES.len() {

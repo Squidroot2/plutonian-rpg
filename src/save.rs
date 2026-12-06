@@ -85,19 +85,13 @@ pub(crate) enum EncounterId {
 impl EncounterId {
     pub(crate) fn key(self) -> ContentId {
         match self {
-            Self::Guard(GuardPost::West) => ContentId::new("guard_west"),
-            Self::Guard(GuardPost::East) => ContentId::new("guard_east"),
+            Self::Guard(post) => post.key(),
             Self::Added(id) => id,
         }
     }
 
     fn from_key(id: ContentId) -> Self {
-        GuardPost::VARIANTS
-            .iter()
-            .copied()
-            .map(Self::Guard)
-            .find(|encounter| encounter.key() == id)
-            .unwrap_or(Self::Added(id))
+        GuardPost::from_key(id).map_or(Self::Added(id), Self::Guard)
     }
 }
 
@@ -513,23 +507,17 @@ impl Snapshot {
             }
         }
         debug_assert!(self.equipment.valid_slots(items));
-        let added: BTreeSet<_> = placements.encounter_ids().collect();
-        let consequential: BTreeSet<_> = placements
-            .encounters()
-            .filter(|entry| entry.consequential)
-            .map(|entry| EncounterId::Added(entry.id))
-            .collect();
-        self.encounters
-            .retain(|id, _| !matches!(id, EncounterId::Added(_)) || added.contains(id));
+        let classes: BTreeMap<_, _> = placements.encounter_classes().collect();
+        self.encounters.retain(|id, _| classes.contains_key(id));
         self.corpse_loot.retain(|id, _| {
-            (matches!(id, EncounterId::Guard(_)) || consequential.contains(id))
+            classes.get(id) == Some(&EncounterClass::Consequential)
                 && self
                     .encounters
                     .get(id)
                     .is_some_and(|encounter| encounter.actor.health <= 0.0)
         });
         self.experience.encounter_contributions.retain(|id| {
-            (matches!(id, EncounterId::Guard(_)) || consequential.contains(id))
+            classes.get(id) == Some(&EncounterClass::Consequential)
                 && self.encounters.contains_key(id)
         });
         Ok(())
@@ -864,16 +852,16 @@ pub(crate) fn create_from_json(input: &Path, output: &Path) -> io::Result<()> {
 }
 
 fn validate_fixture_placements(snapshot: &Snapshot, placements: &Placements) -> io::Result<()> {
-    let authored_encounters: BTreeSet<_> = placements.encounter_ids().collect();
+    let classes: BTreeMap<_, _> = placements.encounter_classes().collect();
     for id in snapshot.encounters.keys() {
-        if matches!(id, EncounterId::Added(_)) && !authored_encounters.contains(id) {
+        if !classes.contains_key(id) {
             return Err(invalid_save(format!("Unknown encounter ID {}", id.key())));
         }
     }
     // Loading prunes these records; the authoring tool rejects them instead of
     // silently dropping state the fixture asked to persist.
     for id in snapshot.corpse_loot.keys() {
-        if matches!(id, EncounterId::Added(_)) && !placements.is_consequential(*id) {
+        if classes.get(id) != Some(&EncounterClass::Consequential) {
             return Err(invalid_save(format!(
                 "Corpse loot for non-consequential encounter {}",
                 id.key()
@@ -881,7 +869,7 @@ fn validate_fixture_placements(snapshot: &Snapshot, placements: &Placements) -> 
         }
     }
     for id in &snapshot.experience.encounter_contributions {
-        if matches!(id, EncounterId::Added(_)) && !placements.is_consequential(*id) {
+        if classes.get(id) != Some(&EncounterClass::Consequential) {
             return Err(invalid_save(format!(
                 "XP contribution for non-consequential encounter {}",
                 id.key()
@@ -1593,7 +1581,8 @@ fn restore_actors(
             continue;
         }
         if let Some(encounter) = save.encounters.get(id) {
-            // Living guards regroup at their posts so the player can leave the cot.
+            // Keep the freshly spawned (authored) pose of living guards so the
+            // player can leave the cot without guards regrouping around it.
             if matches!(id, EncounterId::Guard(_)) && encounter.actor.health > 0.0 {
                 health.set_current(encounter.actor.health);
             } else {
@@ -1683,7 +1672,7 @@ mod tests {
 
     fn bed_world_with_placements(
         path: PathBuf,
-        placements: &'static Placements,
+        placements: &Placements,
     ) -> (World, Entity, Entity, Entity) {
         let mut world = World::new();
         world.insert_resource(SaveSlot::open(path.parent().map(Path::to_path_buf)));
@@ -1728,7 +1717,8 @@ mod tests {
             let definition = enemies.get(entry.enemy).expect("fixture enemy exists");
             (
                 Added(entry.id),
-                Vec3::from_array(entry.position),
+                entry.class(),
+                Transform::from_translation(entry.position.into()),
                 definition.body().health,
                 definition
                     .body()
@@ -1737,21 +1727,20 @@ mod tests {
                     .map_or(ItemKind::Scrap, |entry| entry.item),
             )
         });
-        let guards = GuardPost::VARIANTS
-            .iter()
-            .map(|&post| (Guard(post), post.home(), 140, ItemKind::Scrap));
-        for (id, home, health, item) in authored.chain(guards) {
-            let class = match id {
-                Added(_) => placements
-                    .encounter(id)
-                    .expect("authored encounter")
-                    .class(),
-                Guard(_) => EncounterClass::Consequential,
-            };
+        let guards = placements.guard_posts().map(|entry| {
+            (
+                Guard(entry.post()),
+                entry.class(),
+                entry.home(),
+                140,
+                ItemKind::Scrap,
+            )
+        });
+        for (id, class, home, health, item) in authored.chain(guards) {
             let mut entity = world.spawn((
                 id,
                 class,
-                Transform::from_translation(home),
+                home,
                 Health::new(f64::from(health)),
                 CorpseLoot::new(item, Area::Surface),
                 ExperienceReward::new(10),
@@ -2301,7 +2290,20 @@ mod tests {
             .expect("looted guard corpse")
             .stacks
             .clear();
+        let day = world.resource::<RespawnClock>().day;
+        *world.resource_mut::<RespawnClock>() = RespawnClock {
+            day: day + RESPAWN_DAYS - 1,
+            surface_last_kill: Some(day),
+            ..default()
+        };
         interact_with(&mut world, bed);
+        assert!(
+            world
+                .resource::<Messages<RenewArea>>()
+                .get_cursor()
+                .read(world.resource::<Messages<RenewArea>>())
+                .any(|renewal| renewal.0 == Area::Surface)
+        );
         let resave = world
             .resource::<RunSave>()
             .checkpoint()
@@ -2698,8 +2700,8 @@ mod tests {
         let enemies = variant_enemies(&items);
         let placements = variant_placements(&items, &enemies);
         let pickup = placements.pickups().next().expect("authored pickup");
-        let encounter = placements
-            .encounter_ids()
+        let (encounter, _) = placements
+            .encounter_classes()
             .next()
             .expect("authored encounter");
         let dir = TestDirectory::new();
@@ -4010,7 +4012,7 @@ mod tests {
     }
 
     #[test]
-    fn guard_checkpoint_restores_hostility_damage_and_looted_defeat() {
+    fn guard_checkpoint_restores_hostility_damage_and_the_unlooted_corpse() {
         let dir = TestDirectory::new();
         let path = dir.path();
         let (mut world, bed, _, _) = bed_world(path.clone());
@@ -4018,14 +4020,13 @@ mod tests {
         let east = guard_entity(&mut world, GuardPost::East);
         world.resource_mut::<OutpostSecurity>().hostile = true;
         let fight_site = Vec3::new(3.0, 0.0, 1.0);
+        let defeated_pose =
+            Transform::from_translation(fight_site).with_rotation(Quat::from_rotation_y(1.0));
         world
             .get_mut::<Transform>(west)
             .expect("west pose")
             .translation = fight_site;
-        world
-            .get_mut::<Transform>(east)
-            .expect("east pose")
-            .translation = fight_site;
+        *world.get_mut::<Transform>(east).expect("east pose") = defeated_pose;
         world
             .get_mut::<Health>(west)
             .expect("west health")
@@ -4034,20 +4035,31 @@ mod tests {
             .get_mut::<Health>(east)
             .expect("east health")
             .set_current(0.0);
+        let (_, _, equipment) = crate::content::test_npcs().loadout(NpcId::Orren, test_items());
+        let weapon = equipment
+            .get(EquipmentSlot::MainHand)
+            .expect("guard weapon");
+        let loot = Pickup {
+            item: weapon,
+            quantity: 1,
+        };
         world
-            .get_mut::<CorpseLoot>(east)
-            .expect("east loot")
-            .stacks
-            .clear();
+            .entity_mut(east)
+            .insert((Dead, CorpseLoot::new(weapon, Area::Surface)));
         world
             .get_mut::<ExperienceReward>(west)
             .expect("west XP")
             .player_contributed = true;
         interact_with(&mut world, bed);
+        assert_eq!(
+            world.get::<CorpseLoot>(east).expect("east loot").stacks,
+            [loot]
+        );
 
         let path = dir.path();
         let saved = read_save(&path).expect("guard checkpoint");
-        let (mut rebuilt, _, _, _) = bed_world(path);
+        let placements = crate::content::test_relocated_guard_post();
+        let (mut rebuilt, _, _, _) = bed_world_with_placements(path, &placements);
         let west = guard_entity(&mut rebuilt, GuardPost::West);
         let east = guard_entity(&mut rebuilt, GuardPost::East);
         rebuilt.insert_resource(RunSave(Some(Arc::new(saved))));
@@ -4060,11 +4072,8 @@ mod tests {
             90.0
         );
         assert_eq!(
-            rebuilt
-                .get::<Transform>(west)
-                .expect("west pose")
-                .translation,
-            GuardPost::West.home()
+            *rebuilt.get::<Transform>(west).expect("west pose"),
+            placements.guard_post(GuardPost::West).home()
         );
         assert!(
             rebuilt
@@ -4073,21 +4082,16 @@ mod tests {
                 .player_contributed
         );
         assert_eq!(
-            rebuilt
-                .get::<Transform>(east)
-                .expect("east pose")
-                .translation,
-            fight_site
+            *rebuilt.get::<Transform>(east).expect("east pose"),
+            defeated_pose
         );
         assert!(rebuilt.get::<Dead>(east).is_some());
         assert!(rebuilt.get::<Collider>(east).is_none());
-        assert!(
-            rebuilt
-                .get::<CorpseLoot>(east)
-                .expect("east loot")
-                .is_empty()
+        assert_eq!(
+            rebuilt.get::<CorpseLoot>(east).expect("east loot").stacks,
+            [loot]
         );
-        assert_eq!(rebuilt.get::<Visibility>(east), Some(&Visibility::Hidden));
+        assert_ne!(rebuilt.get::<Visibility>(east), Some(&Visibility::Hidden));
     }
 
     fn guard_entity(world: &mut World, post: GuardPost) -> Entity {

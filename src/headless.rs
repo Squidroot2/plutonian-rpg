@@ -132,10 +132,15 @@ pub(crate) fn playing_game() -> App {
     step_until(&mut app, 10_000, |world| {
         *world.resource::<State<crate::GameState>>().get() == crate::GameState::Title
     });
+    load_session(&mut app);
+    app
+}
+
+fn load_session(app: &mut App) {
     app.world_mut()
         .resource_mut::<NextState<crate::GameState>>()
         .set(crate::GameState::Loading);
-    step_until(&mut app, 20_000, |world| {
+    step_until(app, 20_000, |world| {
         let state = *world.resource::<State<crate::GameState>>().get();
         assert_ne!(
             state,
@@ -145,7 +150,6 @@ pub(crate) fn playing_game() -> App {
         );
         state == crate::GameState::Playing
     });
-    app
 }
 
 #[test]
@@ -1492,16 +1496,18 @@ fn assert_restored_state(world: &mut World, old_player: Entity) {
         .map(|(entity, post, pose, health)| (entity, *post, *pose, health.current()))
         .collect();
     assert_eq!(guards.len(), 2);
+    let placements = world.resource::<Placements>();
     for (_, post, pose, health) in &guards {
+        let home = placements.guard_post(*post).home();
         assert_eq!(*health, 120.0);
-        assert!(pose.translation.xz().distance(post.home().xz()) < 0.05);
+        assert!(pose.translation.xz().distance(home.translation.xz()) < 0.05);
         assert!(
             pose.translation
                 .xz()
                 .distance(WorldLayout::Outpost.keeper().xz())
                 >= 7.0
         );
-        assert!(pose.rotation.angle_between(post.facing()).abs() < 0.01);
+        assert!(pose.rotation.angle_between(home.rotation).abs() < 0.01);
     }
     use bevy::ecs::system::RunSystemOnce;
     world

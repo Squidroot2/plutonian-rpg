@@ -12,7 +12,7 @@ Use `--data-root <path>` to validate catalogs in another data directory.
 - `data/items/catalog.item.ron` contains each item's display text, weight in hectograms, pickup model, and pickup dimensions in meters.
 - `data/enemies/catalog.enemy.ron` contains each enemy's health, XP, loot stack, and archetype-specific movement and attack tuning.
 - `data/npcs/catalog.npc.ron` contains Plutonian NPC ranks, worn gear, and starting bags.
-- `data/world/catalog.placement.ron` contains starter chest stock, pickups, and non-guard encounters.
+- `data/world/catalog.placement.ron` contains starter chest stock, pickups, creature encounters, and Nivalis guard posts.
 - `data/locations/catalog.location.ron` contains discovery positions, radii, XP rewards, charted map landmarks, and HUD Regions.
   Landmarks (`Beacon`, `Hatch`, `Escarpment`) are always shown on the map sheet;
   world-only waystone trails are not landmarks and do not belong in this catalog.
@@ -96,7 +96,7 @@ Append an entry inside the enemy catalog list.
 This example uses the roach model, collider, animations, and pursuit behavior.
 `Worm` uses the same bite fields.
 `Hushcap` uses the spit fields shown in the shipped catalog.
-`Guard` uses the existing outpost posts and specifies pursuit speed and XP.
+`Guard` specifies pursuit speed and XP for the Nivalis guard posts.
 The NPC catalog supplies each guard’s health, combat stats, defense, and weapon drop through the shared ranks and loadout.
 
 ```ron
@@ -119,7 +119,7 @@ Use the existing NPC’s ID to set their ranks, worn items, and starting bag.
 Omitted ranks default to the baseline (see `attributes.md`).
 The equipment list uses `Body`, `Helmet`, `MainHand`, and `OffHand`.
 Every item must meet the same slot, Strength, and handedness rules as the player.
-Guards require a main-hand weapon and drop it when defeated.
+Guards require a main-hand melee weapon and drop it when defeated.
 The guard role supplies pursuit speed and XP.
 Remove `health`, `loot`, and the old defense and thrust fields from custom guard role definitions when switching to this format.
 
@@ -181,9 +181,17 @@ Add `consequential: true` to a placed individual
 that should keep its health, pose, corpse loot, and XP contribution through sleep and area renewal.
 The field defaults to false,
 so existing placements remain disposable population creatures.
-Guard posts remain scripted and reserve the `guard_west` and `guard_east` IDs.
 Cavern quest credit follows the Hushcap encounter IDs declared in `src/quest.rs`;
 keep those IDs and their Mycelium drops when editing quest encounters.
+
+### Edit Nivalis guard posts
+
+The `guard_posts` list in `data/world/catalog.placement.ron` assigns Sella and Orren to distinct posts with the stable encounter IDs `guard_west` and `guard_east`.
+Each entry specifies the NPC ID, world position in meters, a horizontal facing direction (`facing_xz`),
+and the vertical offset of the dialogue interaction point (`interaction_height_m`).
+Living guards spawn at these posts, return there after pursuit, and regroup there on checkpoint load with their saved health.
+Dedicated NPC posts must set `consequential: true` in their placement entries.
+This keeps a defeated guard's checkpoint pose and remaining weapon loot through sleep and area renewal.
 
 ## Checkpoints
 
