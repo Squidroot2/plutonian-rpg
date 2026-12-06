@@ -57,6 +57,7 @@ pub(super) struct NameEntry {
 }
 
 impl NameEntry {
+    #[cfg(test)]
     pub(super) fn is_open(&self) -> bool {
         self.open
     }
