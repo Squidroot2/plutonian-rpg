@@ -52,6 +52,12 @@
         (id: "worm_nest_west_alcove_centiworm", enemy: "centiworm", area: WormNest, position: (-102.5, -11.58, -84.0), yaw_degrees: 90.0),
         (id: "worm_nest_east_pocket_centiworm", enemy: "centiworm", area: WormNest, position: (-92.0, -11.58, -88.0), yaw_degrees: -90.0),
         (id: "worm_nest_bend_centiworm", enemy: "centiworm", area: WormNest, position: (-113.5, -11.58, -102.0), yaw_degrees: 90.0),
+        (id: "worm_nest_vestibule_west_worm", enemy: "ice_worm", area: WormNest, position: (-101.3, -11.44, -74.1), yaw_degrees: 35.0),
+        (id: "worm_nest_vestibule_east_worm", enemy: "ice_worm", area: WormNest, position: (-94.7, -11.44, -74.1), yaw_degrees: -35.0),
+        (id: "worm_nest_brood_west_drone", enemy: "ice_worm", area: WormNest, position: (-122.5, -11.44, -123.0), yaw_degrees: 65.0),
+        (id: "worm_nest_brood_east_drone", enemy: "ice_worm", area: WormNest, position: (-105.5, -11.44, -123.0), yaw_degrees: -65.0),
+        (id: "worm_nest_brood_south_drone", enemy: "ice_worm", area: WormNest, position: (-108.0, -11.44, -116.5), yaw_degrees: -135.0),
+        (id: "worm_nest_broodmother", enemy: "broodmother", area: WormNest, position: (-114.0, -10.55, -126.5), yaw_degrees: 0.0, consequential: true),
     ],
     guard_posts: [
         (id: "guard_west", npc: "sella", position: (-4.22, 0.0, -8.77), facing_xz: (1.0, 0.30), interaction_height_m: 0.35, consequential: true),

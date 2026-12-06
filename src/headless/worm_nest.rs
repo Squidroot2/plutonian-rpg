@@ -6,11 +6,11 @@ use crate::{
     enemy::{MeleePhase, MeleePursuit},
     equipment::EquipmentSlot,
     experience::test_support::earned,
-    interaction::{CorpseLoot, InteractionTarget, Nearby},
+    interaction::{CorpseLoot, InteractionTarget, Nearby, pointer_click},
     loading::LoadStatus,
     player::{DODGE_KEY, Dodge, PLAYER_GROUND_OFFSET, Pace, in_recovery_bounds},
     save::{RenewArea, RespawnClock},
-    ui::RegionText,
+    ui::{RegionText, loot_ui::LootAction},
     weapon::{WeaponAttack, WeaponStance},
     worm::{Worm, WormMouth},
     worm_nest::{
@@ -813,6 +813,532 @@ fn assert_centiworm_death_fade_loot_and_renewal(
             .current(),
         f64::from(centiworm.body.health)
     );
+}
+
+#[test]
+fn broodmother_single_chamber_combat_drones_consequential_save_and_renewal() {
+    let mut app = playing_game();
+    let broodmother_def = app
+        .world()
+        .resource::<crate::content::Enemies>()
+        .get(crate::content::EnemyArchetype::Broodmother.id())
+        .expect("shipped broodmother catalog definition")
+        .melee(crate::broodmother::GROUND_OFFSET);
+    let broodmother_id = EncounterId::Added(crate::broodmother::ENCOUNTER_ID);
+    let broodmother = super::encounter(app.world_mut(), broodmother_id);
+    let drones = [
+        "worm_nest_brood_west_drone",
+        "worm_nest_brood_east_drone",
+        "worm_nest_brood_south_drone",
+    ]
+    .map(|id| super::encounter(app.world_mut(), EncounterId::Added(ContentId::new(id))));
+
+    assert_broodmother_and_drones_spawn_grounded(&mut app, broodmother, &drones);
+    assert_broodmother_chamber_combat(&mut app, broodmother, &broodmother_def);
+    assert_broodmother_disengage_and_surface_reset(&mut app, broodmother);
+    assert_broodmother_defeat_loot_drones_renewal_and_checkpoint_reload(
+        &mut app,
+        broodmother_id,
+        broodmother,
+        &drones,
+        &broodmother_def,
+    );
+}
+
+fn assert_broodmother_and_drones_spawn_grounded(
+    app: &mut App,
+    broodmother: Entity,
+    drones: &[Entity; 3],
+) {
+    let world = app.world();
+    assert!(
+        world
+            .get::<crate::broodmother::Broodmother>(broodmother)
+            .is_some()
+    );
+    assert_eq!(
+        world.get::<crate::enemy::EncounterClass>(broodmother),
+        Some(&crate::enemy::EncounterClass::Consequential)
+    );
+    assert!(world.get::<Collider>(broodmother).is_some());
+    assert!(world.get::<WormMouth>(broodmother).is_some());
+    let queen_pose = *world
+        .get::<Transform>(broodmother)
+        .expect("broodmother transform");
+    assert!(
+        (queen_pose.translation.y - (ORIGIN.y + crate::broodmother::GROUND_OFFSET)).abs() < 0.1
+    );
+    assert!(
+        crate::broodmother::sight_target(&queen_pose)
+            .distance(ORIGIN + BROODMOTHER_SIGHT_TARGET_LOCAL)
+            < 0.1
+    );
+
+    let vestibule = [
+        "worm_nest_vestibule_west_worm",
+        "worm_nest_vestibule_east_worm",
+    ]
+    .map(|id| super::encounter(app.world_mut(), EncounterId::Added(ContentId::new(id))));
+    for &entity in drones.iter().chain(vestibule.iter()) {
+        let world = app.world();
+        assert!(world.get::<Worm>(entity).is_some());
+        assert_eq!(
+            world.get::<crate::enemy::EncounterClass>(entity),
+            Some(&crate::enemy::EncounterClass::Disposable)
+        );
+        let y = world
+            .get::<Transform>(entity)
+            .expect("drone worm transform")
+            .translation
+            .y;
+        assert!((y - (ORIGIN.y + crate::worm::GROUND_OFFSET)).abs() < 0.1);
+    }
+
+    let spawned = [
+        (broodmother, crate::broodmother::GROUND_OFFSET),
+        (drones[0], crate::worm::GROUND_OFFSET),
+        (drones[1], crate::worm::GROUND_OFFSET),
+        (drones[2], crate::worm::GROUND_OFFSET),
+        (vestibule[0], crate::worm::GROUND_OFFSET),
+        (vestibule[1], crate::worm::GROUND_OFFSET),
+    ];
+    let sight_point = crate::broodmother::sight_target(&queen_pose);
+    app.world_mut()
+        .run_system_once(
+            move |spatial: SpatialQuery,
+                  bodies: Query<(&Transform, &Collider)>,
+                  actors: Query<
+                Entity,
+                Or<(
+                    With<crate::enemy::Enemy>,
+                    With<Player>,
+                    With<crate::nemi::Nemi>,
+                )>,
+            >| {
+                let filter = static_filter_query(&actors);
+                for (entity, expected_offset) in spawned {
+                    let (pose, body) = bodies.get(entity).expect("spawned encounter body");
+                    let origin = pose.translation + Vec3::Y;
+                    let support = spatial
+                        .cast_ray(origin, Dir3::NEG_Y, 3.0, true, &filter)
+                        .expect("encounter must rest on walkable floor");
+                    let offset = support.distance - 1.0;
+                    assert!(
+                        (offset - expected_offset).abs() < GROUND_TOLERANCE_M,
+                        "encounter at {:?} ground offset {offset} must match {expected_offset}",
+                        pose.translation
+                    );
+                    let obstacles = spatial.shape_intersections(
+                        body,
+                        pose.translation,
+                        pose.rotation,
+                        &SpatialQueryFilter::from_excluded_entities([entity, support.entity]),
+                    );
+                    assert!(
+                        obstacles.is_empty(),
+                        "encounter overlaps collider at {:?}: {obstacles:?}",
+                        pose.translation
+                    );
+                }
+                let occluded = ORIGIN + APPROACH_BEND_MID_LOCAL + Vec3::Y * PLAYER_EYE_HEIGHT_M;
+                let occluded_dir = Dir3::new(sight_point - occluded).expect("nonzero occluded ray");
+                assert!(
+                    spatial
+                        .cast_ray(
+                            occluded,
+                            occluded_dir,
+                            (sight_point - occluded).length(),
+                            true,
+                            &filter,
+                        )
+                        .is_some(),
+                    "broodmother sight_target must remain occluded from the bend"
+                );
+                let visible = ORIGIN + REVEAL_POINT_LOCAL + Vec3::Y * PLAYER_EYE_HEIGHT_M;
+                let visible_dir = Dir3::new(sight_point - visible).expect("nonzero reveal ray");
+                assert!(
+                    spatial
+                        .cast_ray(
+                            visible,
+                            visible_dir,
+                            (sight_point - visible).length(),
+                            true,
+                            &filter,
+                        )
+                        .is_none(),
+                    "broodmother sight_target must be visible from the reveal throat"
+                );
+            },
+        )
+        .expect("broodmother sight target ray probe must run");
+}
+
+fn assert_broodmother_chamber_combat(
+    app: &mut App,
+    broodmother: Entity,
+    broodmother_def: &crate::enemy::GroundMelee,
+) {
+    use bevy::input::ButtonState;
+
+    // Equip field spear to verify real shared melee retaliation during recovery.
+    let items = app.world().resource::<crate::content::Items>().clone();
+    {
+        let world = app.world_mut();
+        let (mut bag, mut equipment) = world
+            .query_filtered::<(&mut Inventory, &mut Equipment), With<Player>>()
+            .single_mut(world)
+            .expect("one player with equipment");
+        let spear = ItemKind::FieldSpear;
+        assert!(bag.add(spear, 1));
+        assert_eq!(equipment.equip(&mut bag, spear, 5, 5, &items), Ok(true));
+    }
+    app.world_mut().set_player_data(WeaponStance::Drawn);
+
+    let throat_material = app
+        .world()
+        .get::<WormMouth>(broodmother)
+        .expect("broodmother mouth material")
+        .material
+        .clone();
+    let baseline_emissive = app
+        .world()
+        .resource::<Assets<StandardMaterial>>()
+        .get(&throat_material)
+        .expect("baseline throat")
+        .emissive;
+
+    app.world_mut().actor_data_mut::<Player>().area = Area::WormNest;
+    super::outpost::place_player(
+        app,
+        ORIGIN + BROODMOTHER_ANCHOR_LOCAL + Vec3::new(0.0, PLAYER_GROUND_OFFSET, 4.0),
+    );
+    app.world_mut().resource_mut::<Orbit>().yaw = 0.0;
+
+    step_until(app, 200, |world| {
+        matches!(
+            world.get::<MeleePursuit>(broodmother).map(|p| p.phase),
+            Some(MeleePhase::Windup(_))
+        )
+    });
+    for _ in 0..3 {
+        app.update();
+    }
+    let windup_emissive = app
+        .world()
+        .resource::<Assets<StandardMaterial>>()
+        .get(&throat_material)
+        .expect("windup throat")
+        .emissive;
+    assert!(windup_emissive.red > baseline_emissive.red);
+
+    // Standing in front inside slam range takes cataloged slam damage and resets glow on Recovery.
+    let before_hit = app.world().actor_data::<Health>().current();
+    let defense = app.world().actor_data::<crate::combat::Defense>().0;
+    let expected_slam = f64::from(crate::combat::mitigated_damage(
+        broodmother_def.bite.damage,
+        defense,
+    ));
+    step_until(app, 100, |world| {
+        matches!(
+            world.get::<MeleePursuit>(broodmother).map(|p| p.phase),
+            Some(MeleePhase::Recovery(_))
+        )
+    });
+    assert!(
+        (before_hit - app.world().actor_data::<Health>().current() - expected_slam).abs() < 0.001
+    );
+    assert_eq!(
+        app.world()
+            .resource::<Assets<StandardMaterial>>()
+            .get(&throat_material)
+            .expect("recovery throat")
+            .emissive,
+        baseline_emissive
+    );
+
+    // Strike the Broodmother with the drawn Survey Pike during her grounded recovery window.
+    let queen_hp_before = app
+        .world()
+        .get::<Health>(broodmother)
+        .expect("broodmother health")
+        .current();
+    super::trigger_mouse_click(app, MouseButton::Left);
+    step_until(app, 80, |world| {
+        !world.actor_data::<WeaponAttack>().active()
+    });
+    assert!(
+        app.world()
+            .get::<Health>(broodmother)
+            .expect("broodmother health after strike")
+            .current()
+            < queen_hp_before
+    );
+
+    // Stepping backward with a dodge during windup avoids slam contact cleanly.
+    step_until(app, 180, |world| {
+        matches!(
+            world.get::<MeleePursuit>(broodmother).map(|p| p.phase),
+            Some(MeleePhase::Windup(_))
+        )
+    });
+    let after_slam = app.world().actor_data::<Health>().current();
+    app.world_mut().resource_mut::<Orbit>().yaw = std::f32::consts::PI;
+    queue_key(app, KeyCode::KeyW, "w", ButtonState::Pressed);
+    app.update();
+    tap_key(app, DODGE_KEY, "");
+    step_until(app, 100, |world| {
+        matches!(
+            world.get::<MeleePursuit>(broodmother).map(|p| p.phase),
+            Some(MeleePhase::Recovery(_))
+        )
+    });
+    queue_key(app, KeyCode::KeyW, "w", ButtonState::Released);
+    app.update();
+    assert!(app.world().actor_data::<Health>().current() >= after_slam);
+}
+
+fn assert_broodmother_disengage_and_surface_reset(app: &mut App, broodmother: Entity) {
+    // Retreating into the reveal throat cancels an active windup and resets to her chamber post.
+    super::outpost::place_player(
+        app,
+        ORIGIN + BROODMOTHER_ANCHOR_LOCAL + Vec3::new(0.0, PLAYER_GROUND_OFFSET, 4.0),
+    );
+    app.world_mut().resource_mut::<Orbit>().yaw = 0.0;
+    step_until(app, 180, |world| {
+        matches!(
+            world.get::<MeleePursuit>(broodmother).map(|p| p.phase),
+            Some(MeleePhase::Windup(_))
+        )
+    });
+    // Hugging the chamber's south-west shoulder wall during windup must not count as leaving.
+    super::outpost::place_player(app, ORIGIN + Vec3::new(-20.0, PLAYER_GROUND_OFFSET, -45.35));
+    for _ in 0..2 {
+        app.update();
+    }
+    assert!(matches!(
+        app.world()
+            .get::<MeleePursuit>(broodmother)
+            .map(|p| p.phase),
+        Some(MeleePhase::Windup(_))
+    ));
+    let health_before_reveal_retreat = app.world().actor_data::<Health>().current();
+    super::outpost::place_player(
+        app,
+        ORIGIN + REVEAL_POINT_LOCAL + Vec3::Y * PLAYER_GROUND_OFFSET,
+    );
+    assert!(!matches!(
+        app.world()
+            .get::<MeleePursuit>(broodmother)
+            .map(|p| p.phase),
+        Some(MeleePhase::Windup(_))
+    ));
+    assert!(app.world().actor_data::<Health>().current() >= health_before_reveal_retreat);
+    step_until(app, 300, |world| {
+        world.get::<MeleePursuit>(broodmother).map(|p| p.phase) == Some(MeleePhase::Waiting)
+    });
+    let queen_pos = app
+        .world()
+        .get::<Transform>(broodmother)
+        .expect("returned broodmother")
+        .translation;
+    assert!(
+        queen_pos
+            .xz()
+            .distance((ORIGIN + BROODMOTHER_ANCHOR_LOCAL).xz())
+            < 0.35
+    );
+
+    // Retreating to Area::Surface mid-windup also cancels and resets cleanly.
+    super::outpost::place_player(
+        app,
+        ORIGIN + BROODMOTHER_ANCHOR_LOCAL + Vec3::new(0.0, PLAYER_GROUND_OFFSET, 4.0),
+    );
+    step_until(app, 180, |world| {
+        matches!(
+            world.get::<MeleePursuit>(broodmother).map(|p| p.phase),
+            Some(MeleePhase::Windup(_))
+        )
+    });
+    let health_before_surface_retreat = app.world().actor_data::<Health>().current();
+    app.world_mut().actor_data_mut::<Player>().area = Area::Surface;
+    super::outpost::place_player(app, WorldLayout::Outpost.start());
+    step_until(app, 300, |world| {
+        world.get::<MeleePursuit>(broodmother).map(|p| p.phase) == Some(MeleePhase::Waiting)
+    });
+    assert!(app.world().actor_data::<Health>().current() >= health_before_surface_retreat);
+    app.world_mut().actor_data_mut::<Player>().area = Area::WormNest;
+}
+
+fn earned_xp(world: &World) -> u64 {
+    earned(
+        world.actor_data::<Experience>(),
+        world.actor_data::<CharacterProgress>(),
+    )
+}
+
+fn assert_broodmother_defeat_loot_drones_renewal_and_checkpoint_reload(
+    app: &mut App,
+    broodmother_id: EncounterId,
+    broodmother: Entity,
+    drones: &[Entity; 3],
+    broodmother_def: &crate::enemy::GroundMelee,
+) {
+    let throat_material = app
+        .world()
+        .get::<WormMouth>(broodmother)
+        .expect("broodmother warm throat")
+        .material
+        .clone();
+    let xp_before = earned_xp(app.world());
+    let expected_xp = u64::from(broodmother_def.body.experience);
+    let attacker = app.world().player_entity();
+
+    // Defeat the Broodmother while all 3 perimeter drones remain alive.
+    app.world_mut().write_message(Hit {
+        source: attacker,
+        target: broodmother,
+        damage: u16::MAX,
+        contact: None,
+    });
+    step_until(app, 10, |world| world.get::<Dead>(broodmother).is_some());
+    for &drone in drones {
+        assert!(app.world().get::<Dead>(drone).is_none());
+    }
+    let world = app.world();
+    assert!(world.get::<Collider>(broodmother).is_none());
+    assert_eq!(earned_xp(world), xp_before + expected_xp);
+    assert_eq!(
+        world.resource::<RespawnClock>().last_kill(Area::WormNest),
+        None
+    );
+
+    step_until(app, 120, |world| {
+        world.get::<WormMouth>(broodmother).is_none()
+    });
+    assert_eq!(
+        app.world()
+            .resource::<Assets<StandardMaterial>>()
+            .get(&throat_material)
+            .expect("faded broodmother throat")
+            .emissive,
+        LinearRgba::BLACK
+    );
+
+    // Loot the Broodmother's cataloged stacks via the shared corpse interaction flow.
+    let corpse_pos = app
+        .world()
+        .get::<Transform>(broodmother)
+        .expect("broodmother corpse pose")
+        .translation;
+    super::outpost::place_player(
+        app,
+        corpse_pos.with_y(ORIGIN.y + PLAYER_GROUND_OFFSET) + Vec3::Z * 1.5,
+    );
+    assert_eq!(
+        app.world().resource::<Nearby>().0,
+        Some((broodmother, InteractionTarget::Corpse))
+    );
+    let expected_counts: Vec<_> = broodmother_def
+        .body
+        .loot
+        .iter()
+        .map(|entry| {
+            let before = app.world().actor_data::<Inventory>().count(entry.item);
+            (entry.item, before, entry.min..=entry.max)
+        })
+        .collect();
+    tap_key(app, KeyCode::KeyE, "e");
+    for _ in 0..expected_counts.len() {
+        let world = app.world_mut();
+        let button = world
+            .query::<(Entity, &LootAction)>()
+            .iter(world)
+            .find(|(_, action)| **action == LootAction::Take(0))
+            .expect("corpse loot take button")
+            .0;
+        world.trigger(pointer_click(
+            button,
+            Entity::PLACEHOLDER,
+            Entity::PLACEHOLDER,
+        ));
+    }
+    tap_key(app, KeyCode::Escape, "");
+    assert!(
+        app.world()
+            .get::<CorpseLoot>(broodmother)
+            .expect("looted broodmother corpse")
+            .is_empty()
+    );
+    let saved_counts: Vec<_> = expected_counts
+        .iter()
+        .map(|(item, before, range)| {
+            let after = app.world().actor_data::<Inventory>().count(*item);
+            assert!(range.contains(&(after - before)));
+            (*item, after)
+        })
+        .collect();
+
+    // Kill one perimeter drone, sleep through renewal on a named save, and reload checkpoint.
+    app.world_mut().write_message(Hit {
+        source: attacker,
+        target: drones[2],
+        damage: u16::MAX,
+        contact: None,
+    });
+    step_until(app, 10, |world| world.get::<Dead>(drones[2]).is_some());
+    assert_eq!(
+        app.world()
+            .resource::<RespawnClock>()
+            .last_kill(Area::WormNest),
+        Some(0)
+    );
+    let xp_before_save = earned_xp(app.world());
+    assert!(xp_before_save > xp_before + expected_xp);
+
+    app.world_mut()
+        .actor_data_mut::<crate::player::PlayerName>()
+        .0 = "Broodmother Test".into();
+    app.world_mut().actor_data_mut::<Player>().area = Area::Surface;
+    super::outpost::place_player(app, WorldLayout::Outpost.start());
+    for _ in 0..crate::save::RESPAWN_DAYS {
+        let bed = app
+            .world_mut()
+            .query_filtered::<Entity, With<Bed>>()
+            .single(app.world())
+            .expect("outpost bed");
+        app.world_mut().write_message(SaveAtBed(bed));
+        app.update();
+    }
+    assert!(app.world().resource::<RunSave>().checkpoint().is_some());
+    load_session(app);
+
+    let reloaded_queen = super::encounter(app.world_mut(), broodmother_id);
+    let world = app.world();
+    assert!(world.get::<Dead>(reloaded_queen).is_some());
+    assert!(world.get::<Collider>(reloaded_queen).is_none());
+    assert!(
+        world
+            .get::<CorpseLoot>(reloaded_queen)
+            .expect("reloaded broodmother corpse")
+            .is_empty()
+    );
+    assert_eq!(earned_xp(world), xp_before_save);
+    for (item, expected) in saved_counts {
+        assert_eq!(world.actor_data::<Inventory>().count(item), expected);
+    }
+
+    for id in [
+        "worm_nest_vestibule_west_worm",
+        "worm_nest_vestibule_east_worm",
+        "worm_nest_brood_west_drone",
+        "worm_nest_brood_east_drone",
+        "worm_nest_brood_south_drone",
+    ] {
+        let drone = super::encounter(app.world_mut(), EncounterId::Added(ContentId::new(id)));
+        let world = app.world();
+        assert!(world.get::<Dead>(drone).is_none());
+        assert!(world.get::<Collider>(drone).is_some());
+    }
 }
 
 fn static_filter_query(

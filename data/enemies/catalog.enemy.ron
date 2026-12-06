@@ -24,6 +24,21 @@
         ),
     ),
     (
+        id: "broodmother",
+        level: 3,
+        name: "Broodmother",
+        health: 160,
+        xp: 180,
+        loot: [
+            (item: "worm_meat", min: 3, max: 3, chance: 1.0),
+            (item: "centiworm_chitin", min: 2, max: 2, chance: 1.0),
+        ],
+        behavior: Broodmother(
+            speed_mps: 1.4,
+            bite: (range_m: 4.8, windup_seconds: 1.25, recovery_seconds: 2.05, damage: 34),
+        ),
+    ),
+    (
         id: "relay_roach",
         level: 1,
         name: "Relay roach",

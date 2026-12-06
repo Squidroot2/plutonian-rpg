@@ -1682,7 +1682,13 @@ fn assert_worm_nest_layout(world: &mut World) {
             >,
              player: Single<(Entity, &Collider), With<Player>>,
              worms: Query<
-                (Entity, &Transform, &Collider, &EncounterId),
+                (
+                    Entity,
+                    &Transform,
+                    &Collider,
+                    &EncounterId,
+                    &crate::interaction::CorpseLoot,
+                ),
                 With<crate::worm::Worm>,
             >,
              pickups: Query<(&Transform, &crate::content::PlacedPickup)>,
@@ -1690,10 +1696,12 @@ fn assert_worm_nest_layout(world: &mut World) {
                 let static_filter = SpatialQueryFilter::from_excluded_entities(actors.iter());
                 let nest_worms: Vec<_> = worms
                     .iter()
-                    .filter(|(_, _, _, id)| id.key().as_str().starts_with("worm_nest_"))
+                    .filter(|(_, _, _, id, loot)| {
+                        loot.area == Area::Surface && id.key().as_str().starts_with("worm_nest_")
+                    })
                     .collect();
                 assert_eq!(nest_worms.len(), NEST_WORM_COUNT);
-                for &(entity, transform, collider, id) in &nest_worms {
+                for &(entity, transform, collider, id, _) in &nest_worms {
                     assert!(
                         (transform.translation.x - TRAIL_HALFWAY_X).abs() >= MIN_TRAIL_DISTANCE_M,
                         "nest worm at {:?} is too close to the core trail",
@@ -1782,7 +1790,7 @@ fn assert_worm_nest_layout(world: &mut World) {
                     &spatial,
                     &static_filter,
                     player.1,
-                    nest_worms.iter().map(|(_, pose, _, _)| pose.translation),
+                    nest_worms.iter().map(|(_, pose, _, _, _)| pose.translation),
                 );
             },
         )

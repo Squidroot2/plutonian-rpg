@@ -40,6 +40,18 @@ const CAVITY_MATERIAL: &str = "Mouth cavity";
 #[derive(Component, Default)]
 pub(crate) struct WarmThroat;
 
+/// Brightens `Warm throat` material emission proportionally through a windup attack.
+#[derive(Component, Clone, Copy)]
+pub(crate) struct WindupThroatFlare {
+    pub(crate) boost: f32,
+}
+
+impl WindupThroatFlare {
+    pub(crate) const fn new(boost: f32) -> Self {
+        Self { boost }
+    }
+}
+
 #[derive(Component)]
 #[require(WarmThroat)]
 pub(crate) struct Worm;
@@ -68,8 +80,6 @@ impl WormMouth {
         })
     }
 }
-
-const WINDUP_EMISSIVE_BOOST: f32 = 1.5;
 
 pub(crate) struct WormPlugin;
 
@@ -175,14 +185,11 @@ fn bind_mouth(
 }
 
 fn brighten_windup_mouths(
-    centiworms: Query<
-        (&WormMouth, &crate::enemy::MeleePursuit),
-        (With<crate::centiworm::Centiworm>, Without<Dead>),
-    >,
+    flares: Query<(&WormMouth, &crate::enemy::MeleePursuit, &WindupThroatFlare), Without<Dead>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    for (mouth, pursuit) in &centiworms {
-        let scale = 1.0 + pursuit.windup_progress() * WINDUP_EMISSIVE_BOOST;
+    for (mouth, pursuit, flare) in &flares {
+        let scale = 1.0 + pursuit.windup_progress() * flare.boost;
         let lit = mouth.lit_emission;
         let emissive = LinearRgba::rgb(lit.red * scale, lit.green * scale, lit.blue * scale);
         let Some(mut material) = materials.get_mut(&mouth.material) else {

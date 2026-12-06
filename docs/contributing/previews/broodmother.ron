@@ -1,0 +1,36 @@
+#![enable(implicit_some)]
+(
+    model: "broodmother",
+    shots: {
+        "idle": (
+            mount: Creature,
+            pose: (clip: "BroodmotherIdle", frame: 12),
+            framing: (origin_height_m: 1.45, target_height_m: 0.4, distance_m: 11.0),
+        ),
+        "shift": (
+            mount: Creature,
+            pose: (clip: "BroodmotherShift", frame: 7),
+            framing: (origin_height_m: 1.45, target_height_m: 0.4, distance_m: 11.0),
+        ),
+        "windup": (
+            mount: Creature,
+            pose: (clip: "BroodmotherSlam", frame: 23),
+            framing: (origin_height_m: 1.45, target_height_m: 1.2, distance_m: 12.0),
+        ),
+        "slam": (
+            mount: Creature,
+            pose: (clip: "BroodmotherSlam", frame: 30),
+            framing: (origin_height_m: 1.45, target_height_m: 0.1, distance_m: 11.5),
+        ),
+        "recovery": (
+            mount: Creature,
+            pose: (clip: "BroodmotherSlam", frame: 48),
+            framing: (origin_height_m: 1.45, target_height_m: 0.0, distance_m: 11.5),
+        ),
+        "death": (
+            mount: Creature,
+            pose: (clip: "BroodmotherDeath", frame: 36),
+            framing: (origin_height_m: 1.45, target_height_m: 0.0, distance_m: 11.5),
+        ),
+    },
+)

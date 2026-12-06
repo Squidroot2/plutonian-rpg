@@ -5,6 +5,7 @@ pub mod art_preview;
 pub mod asset_check;
 mod attributes;
 mod blocking;
+mod broodmother;
 mod camera;
 mod cave;
 mod centiworm;
