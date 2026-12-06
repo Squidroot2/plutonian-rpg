@@ -168,6 +168,7 @@ fn shipped_enemy_levels_are_authored_and_out_of_range_levels_fail_validation() {
     let enemies = variant_enemies(&items);
     for (id, level) in [
         ("ice_worm", 1),
+        ("centiworm", 2),
         ("relay_roach", 1),
         ("hushcap", 2),
         ("outpost_guard", 3),

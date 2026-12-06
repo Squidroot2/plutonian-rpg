@@ -3,14 +3,16 @@ use crate::{
     camera::Orbit,
     content::ContentId,
     dialogue::{Dialogue, DialogueCatalog},
+    enemy::{MeleePhase, MeleePursuit},
     equipment::EquipmentSlot,
     experience::test_support::earned,
-    interaction::{InteractionTarget, Nearby},
+    interaction::{CorpseLoot, InteractionTarget, Nearby},
     loading::LoadStatus,
     player::{DODGE_KEY, Dodge, PLAYER_GROUND_OFFSET, Pace, in_recovery_bounds},
     save::{RenewArea, RespawnClock},
     ui::RegionText,
     weapon::{WeaponAttack, WeaponStance},
+    worm::{Worm, WormMouth},
     worm_nest::{
         APPROACH_BEND_MID_LOCAL, APPROACH_CORNER_LOCAL, BROODMOTHER_ANCHOR_LOCAL,
         BROODMOTHER_SIGHT_TARGET_LOCAL, BURROW_OBSTRUCTED, DESCENT_BURROW_NAME,
@@ -437,6 +439,380 @@ fn assert_reentry_failed_probe_and_fall_recovery(app: &mut App) {
             .has_occurred(QuestAction::TalkedToNemi)
     );
     assert!(world.get::<Dead>(worm).is_some());
+}
+
+#[test]
+fn centiworm_ambush_combat_death_fade_loot_and_renewal() {
+    let mut app = playing_game();
+    assert_centiworms_spawn_grounded_and_route_clear(&mut app);
+
+    let centiworm = app
+        .world()
+        .resource::<crate::content::Enemies>()
+        .get(crate::content::EnemyArchetype::Centiworm.id())
+        .expect("shipped centiworm catalog definition")
+        .melee(crate::centiworm::GROUND_OFFSET);
+    let west_id = EncounterId::Added(ContentId::new("worm_nest_west_alcove_centiworm"));
+    let west = super::encounter(app.world_mut(), west_id);
+    let home = app
+        .world()
+        .get::<Transform>(west)
+        .expect("west centiworm home")
+        .translation;
+    assert_centiworm_pursuit_hit_miss_and_return(&mut app, west, &centiworm);
+    assert_centiworm_death_fade_loot_and_renewal(&mut app, west_id, west, home, &centiworm);
+}
+
+fn assert_centiworms_spawn_grounded_and_route_clear(app: &mut App) {
+    let placements = [
+        "worm_nest_west_alcove_centiworm",
+        "worm_nest_east_pocket_centiworm",
+        "worm_nest_bend_centiworm",
+    ];
+    for id in placements {
+        let entity = super::encounter(app.world_mut(), EncounterId::Added(ContentId::new(id)));
+        let world = app.world();
+        assert!(world.get::<crate::centiworm::Centiworm>(entity).is_some());
+        assert!(world.get::<Worm>(entity).is_none());
+        assert!(world.get::<Collider>(entity).is_some());
+        assert!(world.get::<WormMouth>(entity).is_some());
+        let y = world
+            .get::<Transform>(entity)
+            .expect("centiworm transform")
+            .translation
+            .y;
+        assert!(
+            (y - (ORIGIN.y + crate::centiworm::GROUND_OFFSET)).abs() < 0.1,
+            "centiworm {id} at y={y} must rest cleanly on the Worm Nest floor"
+        );
+    }
+
+    let centiworm_body = crate::centiworm::collider();
+    let step_y = Vec3::Y * crate::centiworm::GROUND_OFFSET;
+    let route = [
+        (
+            "west alcove -> gallery",
+            WEST_ALCOVE_LOCAL,
+            Vec3::new(0.0, 0.0, -16.0),
+        ),
+        (
+            "gallery -> east side pocket",
+            Vec3::new(0.0, 0.0, -20.0),
+            EAST_SIDE_POCKET_LOCAL,
+        ),
+        (
+            "gallery -> vaulted cavern",
+            Vec3::new(0.0, 0.0, -16.0),
+            VAULTED_CAVERN_CENTER_LOCAL,
+        ),
+        (
+            "vaulted cavern -> approach bend",
+            VAULTED_CAVERN_CENTER_LOCAL,
+            APPROACH_BEND_MID_LOCAL,
+        ),
+        (
+            "approach bend -> corner",
+            APPROACH_BEND_MID_LOCAL,
+            APPROACH_CORNER_LOCAL,
+        ),
+    ];
+    app.world_mut()
+        .run_system_once(
+            move |spatial: SpatialQuery,
+                  actors: Query<
+                Entity,
+                Or<(
+                    With<crate::enemy::Enemy>,
+                    With<Player>,
+                    With<crate::nemi::Nemi>,
+                )>,
+            >| {
+                let filter = static_filter_query(&actors);
+                assert!(
+                    spatial
+                        .cast_shape(
+                            &centiworm_body,
+                            ORIGIN + WEST_ALCOVE_LOCAL + step_y,
+                            Quat::IDENTITY,
+                            Dir3::NEG_X,
+                            &ShapeCastConfig::from_max_distance(4.0),
+                            &filter,
+                        )
+                        .is_some(),
+                    "compound centiworm collider positive control must hit the west alcove wall"
+                );
+                for (name, from, to) in route {
+                    assert_capsule_segment(
+                        &spatial,
+                        &filter,
+                        &centiworm_body,
+                        ORIGIN + from + step_y,
+                        ORIGIN + to + step_y,
+                        name,
+                    );
+                }
+            },
+        )
+        .expect("centiworm route clearance probe must run");
+}
+
+fn assert_centiworm_pursuit_hit_miss_and_return(
+    app: &mut App,
+    west: Entity,
+    centiworm: &crate::enemy::GroundMelee,
+) {
+    use bevy::input::ButtonState;
+
+    let throat_material = app
+        .world()
+        .get::<WormMouth>(west)
+        .expect("west centiworm mouth material")
+        .material
+        .clone();
+    let baseline_emissive = app
+        .world()
+        .resource::<Assets<StandardMaterial>>()
+        .get(&throat_material)
+        .expect("baseline throat material")
+        .emissive;
+    let home = app
+        .world()
+        .get::<Transform>(west)
+        .expect("west centiworm home")
+        .translation;
+    app.world_mut().actor_data_mut::<Player>().area = Area::WormNest;
+    super::outpost::place_player(app, ORIGIN + Vec3::new(-0.5, PLAYER_GROUND_OFFSET, -16.0));
+    app.world_mut().resource_mut::<Orbit>().yaw = 0.0;
+
+    step_until(app, 200, |world| {
+        matches!(
+            world.get::<MeleePursuit>(west).map(|p| p.phase),
+            Some(MeleePhase::Pursuing | MeleePhase::Windup(_))
+        )
+    });
+    step_until(app, 200, |world| {
+        matches!(
+            world.get::<MeleePursuit>(west).map(|p| p.phase),
+            Some(MeleePhase::Windup(_))
+        )
+    });
+
+    // Windup brightens the Centiworm's throat glow before strike contact.
+    let before_hit = app.world().actor_data::<Health>().current();
+    for _ in 0..2 {
+        app.update();
+    }
+    let windup_emissive = app
+        .world()
+        .resource::<Assets<StandardMaterial>>()
+        .get(&throat_material)
+        .expect("windup throat material")
+        .emissive;
+    assert!(
+        windup_emissive.red > baseline_emissive.red,
+        "windup must brighten the Centiworm throat glow: baseline={baseline_emissive:?}, windup={windup_emissive:?}"
+    );
+
+    // Standing inside bite range lands the cataloged bite damage and resets throat brightness.
+    step_until(app, 60, |world| {
+        matches!(
+            world.get::<MeleePursuit>(west).map(|p| p.phase),
+            Some(MeleePhase::Recovery(_))
+        )
+    });
+    let recovery_emissive = app
+        .world()
+        .resource::<Assets<StandardMaterial>>()
+        .get(&throat_material)
+        .expect("recovery throat material")
+        .emissive;
+    assert_eq!(recovery_emissive, baseline_emissive);
+    assert!(
+        (before_hit
+            - app.world().actor_data::<Health>().current()
+            - f64::from(centiworm.bite.damage))
+        .abs()
+            < 0.001
+    );
+
+    // Dodging out of range during windup misses cleanly.
+    step_until(app, 120, |world| {
+        matches!(
+            world.get::<MeleePursuit>(west).map(|p| p.phase),
+            Some(MeleePhase::Windup(_))
+        )
+    });
+    let after_first = app.world().actor_data::<Health>().current();
+    // Retreat north along the gallery (+Z) so east-pocket flankers stay out of sight.
+    app.world_mut().resource_mut::<Orbit>().yaw = std::f32::consts::PI;
+    queue_key(app, KeyCode::KeyW, "w", ButtonState::Pressed);
+    app.update();
+    tap_key(app, DODGE_KEY, "");
+    step_until(app, 60, |world| {
+        matches!(
+            world.get::<MeleePursuit>(west).map(|p| p.phase),
+            Some(MeleePhase::Recovery(_))
+        )
+    });
+    queue_key(app, KeyCode::KeyW, "w", ButtonState::Released);
+    app.update();
+    assert_eq!(app.world().actor_data::<Health>().current(), after_first);
+
+    // A blocking collider interposed during windup also prevents contact.
+    step_until(app, 150, |world| {
+        matches!(
+            world.get::<MeleePursuit>(west).map(|p| p.phase),
+            Some(MeleePhase::Windup(_))
+        )
+    });
+    let player_pos = app.world().actor_data::<Transform>().translation;
+    let worm_pos = app
+        .world()
+        .get::<Transform>(west)
+        .expect("worm pose")
+        .translation;
+    let delta_xz = (player_pos - worm_pos).with_y(0.0);
+    let wall_rotation =
+        Dir3::new(delta_xz).map_or(Quat::IDENTITY, |dir| Quat::from_rotation_arc(Vec3::Z, *dir));
+    let midpoint = (player_pos + worm_pos) * 0.5;
+    let barrier = app
+        .world_mut()
+        .spawn((
+            RigidBody::Static,
+            Collider::cuboid(3.0, 2.5, 0.2),
+            Transform::from_translation(midpoint.with_y(ORIGIN.y + 1.0))
+                .with_rotation(wall_rotation),
+        ))
+        .id();
+    for _ in 0..3 {
+        app.update();
+    }
+    step_until(app, 60, |world| {
+        matches!(
+            world.get::<MeleePursuit>(west).map(|p| p.phase),
+            Some(MeleePhase::Recovery(_))
+        )
+    });
+    assert_eq!(app.world().actor_data::<Health>().current(), after_first);
+    app.world_mut().despawn(barrier);
+    app.update();
+
+    // Disengaging beyond leash returns the Centiworm home to Waiting.
+    super::outpost::place_player(
+        app,
+        ORIGIN + INTERIOR_LANDING_LOCAL + Vec3::Y * PLAYER_GROUND_OFFSET,
+    );
+    step_until(app, 300, |world| {
+        world.get::<MeleePursuit>(west).map(|p| p.phase) == Some(MeleePhase::Waiting)
+    });
+    let settled = app
+        .world()
+        .get::<Transform>(west)
+        .expect("returned centiworm pose")
+        .translation;
+    assert!(settled.xz().distance(home.xz()) < 0.35);
+}
+
+fn assert_centiworm_death_fade_loot_and_renewal(
+    app: &mut App,
+    west_id: EncounterId,
+    west: Entity,
+    home: Vec3,
+    centiworm: &crate::enemy::GroundMelee,
+) {
+    let throat_material = app
+        .world()
+        .get::<WormMouth>(west)
+        .expect("centiworm warm throat bound")
+        .material
+        .clone();
+    let attacker = app.world().player_entity();
+    app.world_mut().write_message(Hit {
+        source: attacker,
+        target: west,
+        damage: u16::MAX,
+        contact: None,
+    });
+    step_until(app, 10, |world| world.get::<Dead>(west).is_some());
+
+    let world = app.world();
+    assert!(world.get::<Collider>(west).is_none());
+    let stacks = &world
+        .get::<CorpseLoot>(west)
+        .expect("centiworm corpse loot")
+        .stacks;
+    assert!(
+        !centiworm.body.loot.is_empty()
+            && stacks
+                .iter()
+                .any(|stack| stack.item == ItemKind::CentiwormChitin),
+        "centiworm must drop cataloged centiworm_chitin loot"
+    );
+    assert_eq!(stacks.len(), centiworm.body.loot.len());
+    for (stack, expected) in stacks.iter().zip(&centiworm.body.loot) {
+        assert_eq!(stack.item, expected.item);
+        assert!((expected.min..=expected.max).contains(&stack.quantity));
+    }
+    assert_eq!(
+        world.resource::<RespawnClock>().last_kill(Area::WormNest),
+        Some(0)
+    );
+
+    step_until(app, 120, |world| world.get::<WormMouth>(west).is_none());
+    let faded = app
+        .world()
+        .resource::<Assets<StandardMaterial>>()
+        .get(&throat_material)
+        .expect("faded throat material");
+    assert_eq!(faded.emissive, LinearRgba::BLACK);
+
+    // Move back to the surface bed to trigger due sleep renewal for Area::WormNest.
+    app.world_mut()
+        .actor_data_mut::<crate::player::PlayerName>()
+        .0 = "Worm Nest Test".into();
+    app.world_mut().actor_data_mut::<Player>().area = Area::Surface;
+    super::outpost::place_player(app, WorldLayout::Outpost.start());
+    for _ in 0..crate::save::RESPAWN_DAYS {
+        let bed = app
+            .world_mut()
+            .query_filtered::<Entity, With<Bed>>()
+            .single(app.world())
+            .expect("outpost bed");
+        app.world_mut().write_message(SaveAtBed(bed));
+        app.update();
+    }
+    step_until(app, 60, |world| {
+        world
+            .query::<(Entity, &EncounterId)>()
+            .iter(world)
+            .any(|(entity, id)| {
+                *id == west_id
+                    && entity != west
+                    && world.get::<WormMouth>(entity).is_some()
+                    && world
+                        .get::<crate::enemy::RenewedEncounter>(entity)
+                        .is_none()
+            })
+    });
+    let renewed = super::encounter(app.world_mut(), west_id);
+    assert_ne!(renewed, west);
+    let world = app.world();
+    assert!(world.get::<Dead>(renewed).is_none());
+    assert!(world.get::<Collider>(renewed).is_some());
+    assert!(world.get::<WormMouth>(renewed).is_some());
+    let renewed_pos = world
+        .get::<Transform>(renewed)
+        .expect("renewed centiworm transform")
+        .translation;
+    assert!(renewed_pos.xz().distance(home.xz()) < 0.35);
+    assert!((renewed_pos.y - (ORIGIN.y + crate::centiworm::GROUND_OFFSET)).abs() < 0.1);
+    assert_eq!(
+        world
+            .get::<Health>(renewed)
+            .expect("renewed centiworm health")
+            .current(),
+        f64::from(centiworm.body.health)
+    );
 }
 
 fn static_filter_query(

@@ -340,6 +340,16 @@
         kind: Food(effects: (health: Some(Fortify(3)))),
     ),
     (
+        id: "centiworm_chitin",
+        name: "Centiworm chitin",
+        description: "Jointed pale leg plates shed by a hunting centiworm.",
+        weight_hg: 8,
+        pickup_model: "models/centiworm_chitin.glb",
+        pickup_size_m: (0.62, 0.6, 0.62),
+        base_value: Some(22),
+        kind: Material,
+    ),
+    (
         id: "roach_meat",
         name: "Roach meat",
         description: "A piece of relay roach meat with shell attached.",

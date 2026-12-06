@@ -66,11 +66,18 @@ fn game() -> App {
     let mut app = app();
     app.init_asset::<Font>()
         .init_asset::<StandardMaterial>()
+        .register_asset_reflect::<StandardMaterial>()
+        .register_type::<MeshMaterial3d<StandardMaterial>>()
         .init_asset::<bevy::shader::Shader>()
         .init_asset::<AudioSource>()
         .init_asset_loader::<bevy::audio::AudioLoader>()
         .add_plugins(bevy::state::app::StatesPlugin)
         .insert_state(crate::GameState::Boot);
+    app.world_mut()
+        .resource_mut::<bevy::gltf::extensions::GltfExtensionHandlers>()
+        .0
+        .write_blocking()
+        .push(Box::new(HeadlessPbrGltfMaterials));
     // Audio playback needs an AudioOutput, which a headless app does not create.
     crate::add_game_plugins(
         &mut app,
@@ -85,6 +92,59 @@ fn game() -> App {
     app.finish();
     app.cleanup();
     app
+}
+
+#[derive(Default, Clone)]
+struct HeadlessPbrGltfMaterials;
+
+impl bevy::gltf::extensions::GltfExtensionHandler for HeadlessPbrGltfMaterials {
+    fn dyn_clone(&self) -> Box<dyn bevy::gltf::extensions::ErasedGltfExtensionHandler> {
+        Box::new(self.clone())
+    }
+
+    fn on_root(
+        &mut self,
+        load_context: &mut bevy::asset::LoadContext<'_>,
+        _gltf: &bevy::gltf::gltf::Gltf,
+        _settings: &bevy::gltf::GltfLoaderSettings,
+    ) {
+        let std_label = format!("{}/std", bevy::gltf::GltfAssetLabel::DefaultMaterial);
+        load_context.add_labeled_asset(
+            std_label,
+            bevy::pbr::gltf::standard_material_from_gltf_material(
+                &bevy::gltf::GltfMaterial::default(),
+            ),
+        );
+    }
+
+    fn on_material(
+        &mut self,
+        load_context: &mut bevy::asset::LoadContext<'_>,
+        _gltf_material: &bevy::gltf::gltf::Material,
+        _material: Handle<bevy::gltf::GltfMaterial>,
+        material_asset: &bevy::gltf::GltfMaterial,
+        material_label: &str,
+    ) {
+        let std_label = format!("{material_label}/std");
+        load_context.add_labeled_asset(
+            std_label,
+            bevy::pbr::gltf::standard_material_from_gltf_material(material_asset),
+        );
+    }
+
+    fn on_spawn_mesh_and_material(
+        &mut self,
+        load_context: &mut bevy::asset::LoadContext<'_>,
+        _primitive: &bevy::gltf::gltf::Primitive,
+        _mesh: &bevy::gltf::gltf::Mesh,
+        _material: &bevy::gltf::gltf::Material,
+        entity: &mut EntityWorldMut,
+        material_label: &str,
+    ) {
+        let std_label = format!("{material_label}/std");
+        let handle = load_context.get_label_handle::<StandardMaterial>(std_label);
+        entity.insert(MeshMaterial3d(handle));
+    }
 }
 
 #[test]

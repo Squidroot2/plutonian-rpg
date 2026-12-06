@@ -20,6 +20,7 @@ from grounding import ground_outpost
 import background_armor
 import background_gear
 import carapace_shield
+import centiworm
 import perimeter
 import crossing
 import gullet_moth
@@ -2555,6 +2556,13 @@ def build_gullet_moth():
     save_export('gullet_moth')
 
 
+def build_centiworm_group():
+    reset()
+    centiworm.build()
+    reset()
+    centiworm.build_chitin_pickup()
+
+
 def build_worm_nest_interior():
     reset()
     solids = worm_nest_interior.build()
@@ -2602,6 +2610,8 @@ ASSET_REGISTRY = (
                export_selector=True, export_order=11, rebuild_order=11),
     AssetEntry('--gullet-moth', ('gullet_moth',), build_gullet_moth,
                export_selector=True, export_order=12, rebuild_order=21),
+    AssetEntry('--centiworm', ('centiworm', 'centiworm_chitin'), build_centiworm_group,
+               export_selector=True, export_order=28, rebuild_order=22),
     AssetEntry('--relay', ('old_relay', 'old_relay_collision'), old_relay,
                export_selector=True, export_order=13, rebuild_order=12),
     AssetEntry('--south-basin', tuple(SOUTH_BASIN_MODELS), south_basin,

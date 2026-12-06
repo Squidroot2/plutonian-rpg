@@ -1,0 +1,64 @@
+use crate::{
+    content::EnemyDefinition,
+    dungeon::Area,
+    enemy::{self, EnemyClip, EnemyModel},
+    loading::EnemyVisuals,
+};
+use avian3d::prelude::Collider;
+use bevy::prelude::*;
+
+pub(crate) const MODEL: EnemyModel = EnemyModel {
+    path: "models/centiworm.glb",
+    clips: [
+        EnemyClip::new("CentiwormIdle", 1.6),
+        EnemyClip::new("CentiwormAttack", 1.0),
+        EnemyClip::new("CentiwormDeath", 0.8),
+    ],
+    visual_offset: Vec3::ZERO,
+    locomotion: Some(EnemyClip::new("CentiwormSkitter", 0.5)),
+};
+pub(crate) const GROUND_OFFSET: f32 = 0.42;
+
+#[derive(Component)]
+#[require(crate::worm::WarmThroat)]
+pub(crate) struct Centiworm;
+
+pub(crate) fn spawn(
+    commands: &mut Commands,
+    visuals: &EnemyVisuals,
+    definition: &EnemyDefinition,
+    home: Transform,
+    area: Area,
+    class: enemy::EncounterClass,
+) -> Entity {
+    enemy::spawn_ground_melee(
+        commands,
+        Centiworm,
+        visuals.get(&MODEL),
+        home,
+        area,
+        class,
+        definition.melee(GROUND_OFFSET),
+        collider(),
+    )
+}
+
+pub(crate) fn collider() -> Collider {
+    Collider::compound(vec![
+        (
+            Vec3::new(0.0, 0.0, 0.45),
+            Quat::IDENTITY,
+            Collider::sphere(0.36),
+        ),
+        (
+            Vec3::new(0.0, -0.02, -0.05),
+            Quat::IDENTITY,
+            Collider::sphere(0.35),
+        ),
+        (
+            Vec3::new(0.0, -0.04, -0.52),
+            Quat::IDENTITY,
+            Collider::sphere(0.30),
+        ),
+    ])
+}

@@ -45,6 +45,7 @@ const LOCOMOTION_BLEND: Duration = Duration::from_millis(100);
 /// The registry used by both runtime loading and the headless asset checker.
 pub(crate) const ENEMY_MODELS: &[EnemyModel] = &[
     crate::worm::MODEL,
+    crate::centiworm::MODEL,
     crate::roach::MODEL,
     crate::hushcap::MODEL,
     crate::gullet_moth::MODEL,
@@ -123,6 +124,15 @@ impl MeleePursuit {
             home,
             bite,
             area: Area::Surface,
+        }
+    }
+
+    pub(crate) fn windup_progress(&self) -> f32 {
+        match self.phase {
+            MeleePhase::Windup(remaining) if self.bite.windup > 0.0 => {
+                (1.0 - remaining / self.bite.windup).clamp(0.0, 1.0)
+            }
+            _ => 0.0,
         }
     }
 }
@@ -385,6 +395,9 @@ pub(crate) fn spawn_variant(
     let entity = match definition.archetype() {
         EnemyArchetype::Worm => {
             crate::worm::spawn(commands, visuals, definition, home, area, class)
+        }
+        EnemyArchetype::Centiworm => {
+            crate::centiworm::spawn(commands, visuals, definition, home, area, class)
         }
         EnemyArchetype::Roach => {
             crate::roach::spawn(commands, visuals, definition, home, area, class)
@@ -1184,6 +1197,10 @@ pub(crate) mod tests {
         let enemies = test_enemies();
         for (archetype, expected_item) in [
             (EnemyArchetype::Worm, ItemKind::WormMeat),
+            (
+                EnemyArchetype::Centiworm,
+                ItemKind::parse("centiworm_chitin").expect("centiworm_chitin"),
+            ),
             (EnemyArchetype::Roach, ItemKind::RoachMeat),
             (EnemyArchetype::Hushcap, ItemKind::Mycelium),
         ] {

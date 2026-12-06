@@ -7,6 +7,7 @@ mod attributes;
 mod blocking;
 mod camera;
 mod cave;
+mod centiworm;
 mod combat;
 mod combat_audio;
 mod combat_feedback;

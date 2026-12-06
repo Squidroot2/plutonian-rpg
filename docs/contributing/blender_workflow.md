@@ -7,7 +7,8 @@ Pass `-- --worm` to the asset command to regenerate the ice worm source and its 
 Pass `-- --roach` to regenerate the relay roach source and animations.
 Pass `-- --hushcap` to regenerate the Hushcap and Mycelium sources and exports.
 Pass `-- --gullet-moth` to regenerate the Gullet Moth source and its four animation clips.
-Use `-- --export --hushcap`, `-- --export --gullet-moth`, or `-- --export --relay` after editing those Blender sources by hand.
+Pass `-- --centiworm` to regenerate the Centiworm and Centiworm chitin sources and exports.
+Use `-- --export --hushcap`, `-- --export --gullet-moth`, `-- --export --centiworm`, or `-- --export --relay` after editing those Blender sources by hand.
 Pass `-- --south-basin` to regenerate the basin and cave sources and exports.
 Use `-- --export --south-basin` to re-export their edited Blender sources.
 Pass `-- --worm-nest-interior` to regenerate the underground Worm Nest interior source and collision files.
@@ -36,12 +37,13 @@ Runtime exports are checked in under `assets/models/`, so Blender is not needed 
 | `ice_worm`, `relay_roach` | Animated enemies with idle, crawl, bite, and death clips |
 | `hushcap` | Rooted enemy with idle, spit, and collapse clips |
 | `gullet_moth` | Flying Worm Nest ice-worm caste with hover, flight, swoop-attack, and grounded death clips |
+| `centiworm` | Many-legged Worm Nest ambush caste with idle, skitter, attack, and grounded death clips |
 | `old_relay`, `old_relay_collision` | Old Relay scenery and its hidden collision geometry |
 | `south_basin`, `south_basin_collision` | South Basin and Hushcap Caverns scenery and collision geometry |
 | `worm_nest_interior`, `worm_nest_interior_collision` | Four-stage underground Worm Nest interior scenery and its hidden collision geometry |
 | `listening_flats`, `listening_flats_collision` | Crossing road, valley, and perimeter collision |
 | `nivalis_gate`, `vellik`, `crossing_wagon` | Moving gate leaf and caravan models |
-| `worm_meat`, `roach_meat`, `mycelium` | Corpse loot pickup models |
+| `worm_meat`, `roach_meat`, `mycelium`, `centiworm_chitin` | Corpse loot pickup models |
 | `tuber_plant` | South Basin tuber plant gatherable, used as the Tuber pickup model |
 | `field_armor`, `reinforced_armor`, `field_helmet`, `reinforced_helmet` | Equipment sources, each exporting pickup and `_worn` GLBs |
 | `field_spear`, `trident` | Weapons sharing the spear animations, each exporting pickup and `_worn` GLBs |
@@ -436,6 +438,15 @@ The [gullet moth recipe](previews/gullet-moth.ron) samples its hover, flight, sw
 for shot in idle flight windup swoop recovery death; do
   cargo run --locked --features smoke --bin plutonian-art-preview -- \
     docs/contributing/previews/gullet-moth.ron "$shot" || break
+done
+```
+
+The [centiworm recipe](previews/centiworm.ron) samples its idle, skitter, windup, strike, recovery, and collapsed death poses:
+
+```sh
+for shot in idle skitter windup strike recovery death; do
+  cargo run --locked --features smoke --bin plutonian-art-preview -- \
+    docs/contributing/previews/centiworm.ron "$shot" || break
 done
 ```
 
