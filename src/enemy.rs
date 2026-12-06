@@ -47,6 +47,7 @@ pub(crate) const ENEMY_MODELS: &[EnemyModel] = &[
     crate::worm::MODEL,
     crate::roach::MODEL,
     crate::hushcap::MODEL,
+    crate::gullet_moth::MODEL,
 ];
 
 #[derive(Clone, Copy)]
