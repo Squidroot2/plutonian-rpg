@@ -64,22 +64,21 @@ pub(crate) struct SavedPickup<K = ItemKind> {
 pub(super) struct SavedActor {
     pub(super) position: [f32; 3],
     pub(super) rotation: [f32; 4],
-    pub(super) health: f64,
+    pub(super) dead: bool,
 }
 
 impl SavedActor {
-    pub(super) fn capture(transform: &Transform, health: &Health) -> Self {
+    pub(super) fn capture(transform: &Transform, dead: bool) -> Self {
         Self {
             position: transform.translation.to_array(),
             rotation: transform.rotation.to_array(),
-            health: health.current(),
+            dead,
         }
     }
 
-    pub(super) fn is_valid(&self, max_health: f64) -> bool {
+    pub(super) fn is_valid(&self) -> bool {
         Vec3::from_array(self.position).is_finite()
             && Quat::from_array(self.rotation).is_normalized()
-            && self.health <= max_health
     }
 
     pub(super) fn restore(
@@ -90,9 +89,11 @@ impl SavedActor {
     ) {
         transform.translation = self.position.into();
         transform.rotation = Quat::from_array(self.rotation);
-        health.set_current(self.health);
-        if self.health <= 0.0 {
+        if self.dead {
+            health.set_current(0.0);
             entity.insert(Dead).remove::<Collider>();
+        } else {
+            health.restore();
         }
     }
 }
@@ -108,12 +109,6 @@ impl SavedActor {
 #[schemars(deny_unknown_fields)]
 pub(super) struct SavedEncounter {
     pub(super) actor: SavedActor,
-}
-
-impl SavedEncounter {
-    pub(super) fn is_valid(&self, max_health: f64) -> bool {
-        self.actor.is_valid(max_health)
-    }
 }
 
 #[derive(

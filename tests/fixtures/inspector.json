@@ -39,7 +39,7 @@
   "encounters": {
     "cave_first_east_hushcap": {
       "actor": {
-        "health": 42.0,
+        "dead": false,
         "position": [
           22.299999237060547,
           -5.5,
@@ -55,7 +55,7 @@
     },
     "cave_first_west_hushcap": {
       "actor": {
-        "health": 42.0,
+        "dead": false,
         "position": [
           8.800000190734863,
           -5.5,
@@ -71,7 +71,7 @@
     },
     "cave_first_worm": {
       "actor": {
-        "health": 30.0,
+        "dead": false,
         "position": [
           12.800000190734863,
           -4.940000057220459,
@@ -87,7 +87,7 @@
     },
     "cave_gallery_east_hushcap": {
       "actor": {
-        "health": 42.0,
+        "dead": false,
         "position": [
           21.299999237060547,
           -5.5,
@@ -103,7 +103,7 @@
     },
     "cave_gallery_far_hushcap": {
       "actor": {
-        "health": 42.0,
+        "dead": false,
         "position": [
           15.0,
           -5.5,
@@ -119,7 +119,7 @@
     },
     "cave_gallery_roach": {
       "actor": {
-        "health": 20.0,
+        "dead": false,
         "position": [
           8.800000190734863,
           -5.179999828338623,
@@ -135,7 +135,7 @@
     },
     "cave_gallery_west_hushcap": {
       "actor": {
-        "health": 42.0,
+        "dead": false,
         "position": [
           5.599999904632568,
           -5.5,
@@ -151,7 +151,7 @@
     },
     "cave_split_east_hushcap": {
       "actor": {
-        "health": 42.0,
+        "dead": false,
         "position": [
           19.799999237060547,
           -5.5,
@@ -167,7 +167,7 @@
     },
     "cave_split_far_hushcap": {
       "actor": {
-        "health": 42.0,
+        "dead": false,
         "position": [
           10.699999809265137,
           -5.5,
@@ -183,7 +183,7 @@
     },
     "cave_split_roach": {
       "actor": {
-        "health": 20.0,
+        "dead": false,
         "position": [
           19.5,
           -5.179999828338623,
@@ -199,7 +199,7 @@
     },
     "cave_split_west_hushcap": {
       "actor": {
-        "health": 42.0,
+        "dead": false,
         "position": [
           3.5,
           -5.5,
@@ -215,7 +215,7 @@
     },
     "cave_split_worm": {
       "actor": {
-        "health": 30.0,
+        "dead": false,
         "position": [
           5.0,
           -4.940000057220459,
@@ -231,7 +231,7 @@
     },
     "cavern_worm": {
       "actor": {
-        "health": 30.0,
+        "dead": false,
         "position": [
           3.4000000953674316,
           1.230149745941162,
@@ -247,7 +247,7 @@
     },
     "far_trail_worm": {
       "actor": {
-        "health": 30.0,
+        "dead": false,
         "position": [
           -14.0,
           0.6451056599617004,
@@ -263,7 +263,7 @@
     },
     "guard_east": {
       "actor": {
-        "health": 140.0,
+        "dead": false,
         "position": [
           -4.21999979019165,
           0.09348821640014648,
@@ -279,7 +279,7 @@
     },
     "guard_west": {
       "actor": {
-        "health": 0.0,
+        "dead": true,
         "position": [
           -4.21999979019165,
           0.05658555030822754,
@@ -295,7 +295,7 @@
     },
     "near_trail_worm": {
       "actor": {
-        "health": 30.0,
+        "dead": false,
         "position": [
           14.0,
           -0.014943540096282959,
@@ -311,7 +311,7 @@
     },
     "relay_archive_hushcap": {
       "actor": {
-        "health": 0.0,
+        "dead": true,
         "position": [
           3.200000047683716,
           -10.0,
@@ -327,7 +327,7 @@
     },
     "relay_junction_worm": {
       "actor": {
-        "health": 30.0,
+        "dead": false,
         "position": [
           -3.322491407394409,
           -9.4399995803833,
@@ -343,7 +343,7 @@
     },
     "relay_roach": {
       "actor": {
-        "health": 0.0,
+        "dead": true,
         "position": [
           5.712167263031006,
           -9.680000305175781,
@@ -369,7 +369,7 @@
     "npc_contributions": [],
     "player": 70
   },
-  "format_version": 29,
+  "format_version": 30,
   "inventory": {
     "loaded": {},
     "stacks": {
@@ -435,7 +435,7 @@
   "npcs": {
     "nemi": {
       "actor": {
-        "health": 84.0,
+        "dead": false,
         "position": [
           3.0,
           -0.06497347354888916,

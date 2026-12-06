@@ -178,7 +178,7 @@ update them when that geometry changes.
 
 Edit an encounter entry to change its enemy definition or position.
 Add `consequential: true` to a placed individual
-that should keep its health, pose, corpse loot, and XP contribution through sleep and area renewal.
+that should keep its defeated state, pose, corpse loot, and XP contribution through sleep and area renewal.
 The field defaults to false,
 so existing placements remain disposable population creatures.
 Cavern quest credit follows the Hushcap encounter IDs declared in `src/quest.rs`;
@@ -189,7 +189,7 @@ keep those IDs and their Mycelium drops when editing quest encounters.
 The `guard_posts` list in `data/world/catalog.placement.ron` assigns Sella and Orren to distinct posts with the stable encounter IDs `guard_west` and `guard_east`.
 Each entry specifies the NPC ID, world position in meters, a horizontal facing direction (`facing_xz`),
 and the vertical offset of the dialogue interaction point (`interaction_height_m`).
-Living guards spawn at these posts, return there after pursuit, and regroup there on checkpoint load with their saved health.
+Living guards spawn at these posts, return there after pursuit, and regroup there at full health on checkpoint load.
 Dedicated NPC posts must set `consequential: true` in their placement entries.
 This keeps a defeated guard's checkpoint pose and remaining weapon loot through sleep and area renewal.
 

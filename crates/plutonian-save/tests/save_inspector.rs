@@ -126,9 +126,9 @@ fn real_game_save_reports_text_and_json_without_changing_any_files() {
         u64::from(plutonian_rpg::save_inspector::FORMAT_VERSION)
     );
     assert_eq!(data["player_name"], "Smoke");
-    assert!(report.contains("Smoke") && report.contains("last_light") && report.contains("health"));
+    assert!(report.contains("Smoke") && report.contains("last_light") && report.contains("dead"));
     assert!(data["journal"]["progress"].get("last_light").is_some());
-    assert!(data["encounters"]["relay_roach"]["actor"]["health"].is_number());
+    assert_eq!(data["encounters"]["relay_roach"]["actor"]["dead"], true);
     assert_eq!(
         checksum(&fs::read(&file).expect("read inspected save")),
         before

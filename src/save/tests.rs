@@ -125,6 +125,7 @@ fn bed_world_with_placements(
             Collider::sphere(0.5),
         ));
         if id == Added(ContentId::new("relay_roach")) {
+            entity.insert(Dead);
             entity
                 .get_mut::<Health>()
                 .expect("roach health")
@@ -166,7 +167,8 @@ fn sleeping_advances_clock_and_renews_only_due_areas() {
 #[test]
 fn sleep_without_saving_advances_clock_heals_and_renews_without_checkpoint() {
     let dir = TestDirectory::new();
-    let (mut world, bed, player, _) = bed_world(dir.path());
+    let placements = crate::content::test_consequential_placements();
+    let (mut world, bed, player, _) = bed_world_with_placements(dir.path(), placements);
     interact_with(&mut world, bed);
     let saved_day = world
         .resource::<RunSave>()
@@ -181,10 +183,21 @@ fn sleep_without_saving_advances_clock_heals_and_renews_without_checkpoint() {
         clock.surface_last_kill = Some(0);
         clock.relay_last_kill = Some(4);
     }
-    world
-        .get_mut::<Health>(player)
-        .expect("player health")
-        .set_current(1.0);
+    let nemi = world
+        .query_filtered::<Entity, With<Nemi>>()
+        .single(&world)
+        .expect("Nemi");
+    let guard = guard_entity(&mut world, GuardPost::West);
+    let resident = world.spawn((NpcId::Isera, Health::new(64.0))).id();
+    let disposable = encounter_entity(&mut world, ContentId::new("relay_junction_worm"));
+    let consequential = encounter_entity(&mut world, ContentId::new("near_trail_worm"));
+    let actors = [player, nemi, guard, resident, disposable, consequential];
+    for actor in actors {
+        world
+            .get_mut::<Health>(actor)
+            .expect("living actor health")
+            .set_current(1.0);
+    }
     let discovered = ContentId::new("south_basin");
     world
         .actor_data_mut::<DiscoveredLocations>()
@@ -206,8 +219,10 @@ fn sleep_without_saving_advances_clock_heals_and_renews_without_checkpoint() {
         .map(|renewal| renewal.0)
         .collect();
     assert_eq!(emitted, [Area::Surface]);
-    let health = world.get::<Health>(player).expect("restored player health");
-    assert_eq!(health.current(), health.maximum());
+    for actor in actors {
+        let health = world.get::<Health>(actor).expect("restored living actor");
+        assert_eq!(health.current(), health.maximum());
+    }
     assert_eq!(world.actor_data::<LastDiscovery>().0, None);
     assert!(
         world
@@ -300,6 +315,7 @@ fn sleep_clears_disposable_corpses_and_spares_consequential_ones() {
         .run_system_once(sleep_without_saving)
         .expect("sleep without saving system");
     assert!(world.get::<Dead>(worm).is_some());
+    assert!(world.get::<Health>(worm).expect("worm health").is_empty());
     assert!(
         world
             .get::<CorpseLoot>(worm)
@@ -308,6 +324,7 @@ fn sleep_clears_disposable_corpses_and_spares_consequential_ones() {
     );
     assert_eq!(world.get::<Visibility>(worm), Some(&Visibility::Hidden));
     assert!(world.get::<Dead>(guard).is_some());
+    assert!(world.get::<Health>(guard).expect("guard health").is_empty());
     assert_eq!(
         world
             .get::<CorpseLoot>(guard)
@@ -324,6 +341,35 @@ fn sleep_clears_disposable_corpses_and_spares_consequential_ones() {
             },
         ]
     );
+}
+
+#[test]
+fn failed_bed_save_does_not_heal_or_advance_the_day() {
+    let dir = TestDirectory::new();
+    let (mut world, bed, player, _) = bed_world(dir.path());
+    let nemi = world
+        .query_filtered::<Entity, With<Nemi>>()
+        .single(&world)
+        .expect("Nemi");
+    for actor in [player, nemi] {
+        world
+            .get_mut::<Health>(actor)
+            .expect("actor health")
+            .set_current(1.0);
+    }
+    world.insert_resource(SaveSlot::open(None));
+
+    interact_with(&mut world, bed);
+
+    assert_eq!(world.resource::<SaveNotice>().text, Some("Could not save."));
+    assert_eq!(world.resource::<RespawnClock>().day, 0);
+    assert!(world.resource::<RunSave>().checkpoint().is_none());
+    for actor in [player, nemi] {
+        assert_eq!(
+            world.get::<Health>(actor).expect("actor health").current(),
+            1.0
+        );
+    }
 }
 
 #[test]
@@ -344,7 +390,7 @@ fn sleep_without_saving_then_saving_keeps_disposable_corpse_dead() {
         .checkpoint()
         .expect("sleep saved")
         .clone();
-    assert_eq!(snapshot.encounters[&worm_id].actor.health, 0.0);
+    assert!(snapshot.encounters[&worm_id].actor.dead);
     assert!(!snapshot.corpse_loot.contains_key(&worm_id));
     let fresh_dir = TestDirectory::new();
     let (mut fresh, _, _, _) = bed_world(fresh_dir.path());
@@ -723,7 +769,7 @@ fn inspection_reports_complete_current_snapshot_without_changing_the_save() {
     assert_eq!(data["format_version"], u64::from(SAVE_FORMAT_VERSION));
     assert_eq!(data["player_name"], "Test Player");
     assert!(data["journal"]["progress"].get("last_light").is_some());
-    assert_eq!(data["encounters"]["relay_roach"]["actor"]["health"], 0.0);
+    assert_eq!(data["encounters"]["relay_roach"]["actor"]["dead"], true);
     for field in [
         "inventory",
         "equipment",
@@ -744,7 +790,7 @@ fn inspection_reports_complete_current_snapshot_without_changing_the_save() {
         assert!(data.get(field).is_some(), "missing {field}");
     }
     let report = crate::save_inspector::text_report(&data);
-    for expected in ["Test Player", "last_light", "relay_roach", "health: 0"] {
+    for expected in ["Test Player", "last_light", "relay_roach", "dead: true"] {
         assert!(report.contains(expected), "report missing {expected}");
     }
     assert_eq!(fs::read(&file).expect("read save after inspection"), before);
@@ -1123,6 +1169,7 @@ fn authored_ids_round_trip_and_removed_placements_do_not_revive_loot() {
         EncounterClass::Disposable,
         Transform::default(),
         Health::new(0.0),
+        Dead,
         CorpseLoot::empty(Area::Surface),
         ExperienceReward::new(82),
     ));
@@ -1136,7 +1183,7 @@ fn authored_ids_round_trip_and_removed_placements_do_not_revive_loot() {
         saved.equipment.get(EquipmentSlot::MainHand),
         Some(pickup.stack.item)
     );
-    assert_eq!(saved.encounters[&encounter].actor.health, 0.0);
+    assert!(saved.encounters[&encounter].actor.dead);
     assert!(!saved.corpse_loot.contains_key(&encounter));
     assert!(
         saved
@@ -1167,7 +1214,7 @@ fn authored_ids_round_trip_and_removed_placements_do_not_revive_loot() {
 }
 
 #[test]
-fn loading_after_balance_changes_returns_gear_and_caps_living_actor_health() {
+fn loading_after_balance_changes_returns_gear_and_uses_the_new_actor_maximum() {
     let dir = TestDirectory::new();
     let (mut world, bed, _, _) = bed_world(dir.path());
     world
@@ -1197,15 +1244,16 @@ fn loading_after_balance_changes_returns_gear_and_caps_living_actor_health() {
         &mut rebuilt,
         crate::content::ContentId::new("cave_first_worm"),
     );
-    rebuilt.entity_mut(worm).insert(Health::new(10.0));
+    let mut health = rebuilt.get_mut::<Health>(worm).expect("worm health");
+    let new_maximum = health.maximum() + 10.0;
+    health.set_maximum(new_maximum);
+    health.set_current(1.0);
     rebuilt.insert_resource(RunSave(Some(Arc::new(saved))));
     rebuilt
         .run_system_once(restore_actors)
         .expect("apply saved health");
-    assert_eq!(
-        rebuilt.get::<Health>(worm).expect("worm health").current(),
-        10.0
-    );
+    let health = rebuilt.get::<Health>(worm).expect("worm health");
+    assert_eq!(health.current(), health.maximum());
     assert!(rebuilt.get::<Dead>(dead_roach).is_some());
     assert!(
         rebuilt
@@ -1216,20 +1264,20 @@ fn loading_after_balance_changes_returns_gear_and_caps_living_actor_health() {
 }
 
 #[test]
-fn current_save_restores_nemi_health_and_keeps_defeat() {
+fn current_save_fully_heals_nemi_or_keeps_her_defeated() {
     let dir = TestDirectory::new();
     let path = dir.path();
     let (mut world, bed, _, _) = bed_world(path.clone());
     interact_with(&mut world, bed);
     let path = dir.path();
     let mut checkpoint = read_save(&path).expect("fixture checkpoint");
-    for expected in [30.0, 15.0, 0.0] {
+    for dead in [false, true] {
         checkpoint
             .npcs
             .get_mut(&NpcId::Nemi)
             .expect("Nemi")
             .actor
-            .health = expected;
+            .dead = dead;
         write_save(&path, &checkpoint).expect("write the current format");
         let loaded = read_save(&path).expect("current save still loads");
         let (mut rebuilt, _, _, _) = bed_world(path.clone());
@@ -1237,19 +1285,17 @@ fn current_save_restores_nemi_health_and_keeps_defeat() {
             .query_filtered::<Entity, With<Nemi>>()
             .single(&rebuilt)
             .expect("keeper");
-        rebuilt.entity_mut(keeper).insert(Health::new(84.0));
+        rebuilt
+            .get_mut::<Health>(keeper)
+            .expect("Nemi health")
+            .set_current(1.0);
         rebuilt.insert_resource(RunSave(Some(Arc::new(loaded))));
         rebuilt
             .run_system_once(restore_actors)
             .expect("restore Nemi");
-        assert_eq!(
-            rebuilt
-                .get::<Health>(keeper)
-                .expect("Nemi health")
-                .current(),
-            expected
-        );
-        assert_eq!(rebuilt.get::<Dead>(keeper).is_some(), expected == 0.0);
+        let health = rebuilt.get::<Health>(keeper).expect("Nemi health");
+        assert_eq!(health.current(), if dead { 0.0 } else { health.maximum() });
+        assert_eq!(rebuilt.get::<Dead>(keeper).is_some(), dead);
     }
 }
 
@@ -1266,6 +1312,10 @@ fn nemi_pose_and_flee_state_survive_save_and_restore() {
         .get_mut::<Transform>(nemi)
         .expect("Nemi pose")
         .translation = position;
+    world
+        .get_mut::<Health>(nemi)
+        .expect("Nemi health")
+        .set_current(1.0);
     world
         .get_mut::<FleeState>(nemi)
         .expect("Nemi flee state")
@@ -1303,6 +1353,8 @@ fn nemi_pose_and_flee_state_survive_save_and_restore() {
     )
     .expect("serialize flee state");
     assert_eq!(actual, expected);
+    let health = rebuilt.get::<Health>(restored).expect("Nemi health");
+    assert_eq!(health.current(), health.maximum());
 }
 
 #[test]
@@ -1388,7 +1440,7 @@ fn save_round_trip_preserves_pistol_loaded_counts() {
 }
 
 #[test]
-fn version_thirteen_round_trips_caravan_casualties_and_poses() {
+fn checkpoint_round_trips_caravan_casualties_and_poses() {
     let dir = TestDirectory::new();
     let (mut world, bed, _, _) = bed_world(dir.path());
     world
@@ -1399,38 +1451,44 @@ fn version_thirteen_round_trips_caravan_casualties_and_poses() {
         NpcId::Tovan,
         Transform::from_translation(position),
         Health::new(0.0),
+        Dead,
         FleeState::civilian(),
     ));
-    world.spawn((
-        NpcId::Isera,
-        Transform::default(),
-        Health::new(64.0),
-        FleeState::civilian(),
-    ));
+    let isera = world
+        .spawn((
+            NpcId::Isera,
+            Transform::default(),
+            Health::new(64.0),
+            FleeState::civilian(),
+        ))
+        .id();
+    world
+        .get_mut::<Health>(isera)
+        .expect("Isera health")
+        .set_current(1.0);
     interact_with(&mut world, bed);
-    let checkpoint = read_save(&dir.path()).expect("read v14 checkpoint");
+    let checkpoint = read_save(&dir.path()).expect("read checkpoint");
     let inspection = crate::save_inspector::inspect(Some(&dir.path())).expect("inspect caravan");
     assert_eq!(
-        inspection["npcs"][NpcId::Tovan.key()]["actor"]["health"],
-        0.0
+        inspection["npcs"][NpcId::Tovan.key()]["actor"]["dead"],
+        true
     );
     assert_eq!(
-        inspection["npcs"][NpcId::Isera.key()]["actor"]["health"],
-        64.0
+        inspection["npcs"][NpcId::Isera.key()]["actor"]["dead"],
+        false
     );
     assert_eq!(checkpoint.player_name, "Test Player");
     let tovan = checkpoint
         .caravan_speaker(NpcId::Tovan)
         .expect("Tovan checkpoint");
     assert_eq!(tovan.actor.position, position.to_array());
-    assert_eq!(tovan.actor.health, 0.0);
-    assert_eq!(
-        checkpoint
+    assert!(tovan.actor.dead);
+    assert!(
+        !checkpoint
             .caravan_speaker(NpcId::Isera)
             .expect("Isera checkpoint")
             .actor
-            .health,
-        64.0
+            .dead
     );
 }
 
@@ -2173,7 +2231,7 @@ fn consequential_placement_deaths_do_not_start_the_renewal_clock() {
 }
 
 #[test]
-fn consequential_placement_health_and_credit_survive_due_renewal() {
+fn due_area_sleep_heals_consequential_placement_and_preserves_pose_and_credit() {
     let dir = TestDirectory::new();
     let placements = crate::content::test_consequential_placements();
     let (mut world, bed, _, _) = bed_world_with_placements(dir.path(), placements);
@@ -2201,8 +2259,7 @@ fn consequential_placement_health_and_credit_survive_due_renewal() {
     world
         .get_mut::<Health>(population)
         .expect("population health")
-        .set_current(0.0);
-    world.entity_mut(population).insert(Dead);
+        .set_current(1.0);
     {
         let mut clock = world.resource_mut::<RespawnClock>();
         clock.day = 5;
@@ -2210,16 +2267,13 @@ fn consequential_placement_health_and_credit_survive_due_renewal() {
     }
 
     interact_with(&mut world, bed);
-    let snapshot = world
-        .resource::<RunSave>()
-        .checkpoint()
-        .expect("due-area save")
-        .clone();
-    assert_eq!(
-        snapshot.encounters[&EncounterId::Added(ContentId::new("near_trail_worm"))]
+    let healed = world.get::<Health>(individual).expect("individual health");
+    assert_eq!(healed.current(), healed.maximum());
+    let snapshot = read_save(&dir.path()).expect("due-area save");
+    assert!(
+        !snapshot.encounters[&EncounterId::Added(ContentId::new("near_trail_worm"))]
             .actor
-            .health,
-        21.0
+            .dead
     );
     assert!(
         !snapshot
@@ -2257,13 +2311,10 @@ fn consequential_placement_health_and_credit_survive_due_renewal() {
         &mut fresh,
         EncounterId::Added(ContentId::new("near_trail_worm")),
     );
-    assert_eq!(
-        fresh
-            .get::<Health>(fresh_individual)
-            .expect("restored individual health")
-            .current(),
-        21.0
-    );
+    let health = fresh
+        .get::<Health>(fresh_individual)
+        .expect("restored individual health");
+    assert_eq!(health.current(), health.maximum());
     assert_eq!(
         fresh
             .get::<Transform>(fresh_individual)
@@ -2309,7 +2360,7 @@ fn consequential_placement_corpse_and_loot_survive_due_renewal_until_looted() {
     world
         .get_mut::<Health>(individual)
         .expect("individual health")
-        .set_current(0.0);
+        .set_current(1.0);
     world.entity_mut(individual).insert((
         Dead,
         CorpseLoot {
@@ -2324,13 +2375,21 @@ fn consequential_placement_corpse_and_loot_survive_due_renewal_until_looted() {
     }
 
     interact_with(&mut world, bed);
+    // Death is determined by the marker, and sleep leaves the corpse's health alone.
+    assert_eq!(
+        world
+            .get::<Health>(individual)
+            .expect("corpse health")
+            .current(),
+        1.0
+    );
     let snapshot = world
         .resource::<RunSave>()
         .checkpoint()
         .expect("dead individual save")
         .clone();
     let id = EncounterId::Added(ContentId::new("near_trail_worm"));
-    assert_eq!(snapshot.encounters[&id].actor.health, 0.0);
+    assert!(snapshot.encounters[&id].actor.dead);
     assert_eq!(snapshot.corpse_loot[&id], loot);
 
     let fresh_dir = TestDirectory::new();
@@ -2384,7 +2443,7 @@ fn consequential_placement_corpse_and_loot_survive_due_renewal_until_looted() {
 }
 
 #[test]
-fn guard_checkpoint_restores_hostility_damage_and_the_unlooted_corpse() {
+fn guard_checkpoint_restores_hostility_full_health_and_the_unlooted_corpse() {
     let dir = TestDirectory::new();
     let path = dir.path();
     let (mut world, bed, _, _) = bed_world(path.clone());
@@ -2439,10 +2498,8 @@ fn guard_checkpoint_restores_hostility_damage_and_the_unlooted_corpse() {
         .run_system_once(restore_actors)
         .expect("restore guards");
     assert!(rebuilt.resource::<OutpostSecurity>().hostile);
-    assert_eq!(
-        rebuilt.get::<Health>(west).expect("west health").current(),
-        90.0
-    );
+    let health = rebuilt.get::<Health>(west).expect("west health");
+    assert_eq!(health.current(), health.maximum());
     assert_eq!(
         *rebuilt.get::<Transform>(west).expect("west pose"),
         placements.guard_post(GuardPost::West).home()
@@ -2539,7 +2596,7 @@ fn encounter_entity(world: &mut World, id: ContentId) -> Entity {
 }
 
 #[test]
-fn bed_checkpoint_restores_damaged_defeated_and_looted_cave_encounters() {
+fn bed_checkpoint_restores_healed_defeated_and_looted_cave_encounters() {
     let path = TestDirectory::new();
     let (mut world, bed, _, _) = bed_world(path.path());
     let damaged = encountered_cave_actors(&mut world);
@@ -2566,6 +2623,7 @@ fn bed_checkpoint_restores_damaged_defeated_and_looted_cave_encounters() {
             .get_mut::<Health>(defeated)
             .expect("encounter health")
             .set_current(0.0);
+        world.entity_mut(defeated).insert(Dead);
     }
     world
         .get_mut::<CorpseLoot>(roach)
@@ -2589,13 +2647,8 @@ fn bed_checkpoint_restores_damaged_defeated_and_looted_cave_encounters() {
             .translation,
         moved
     );
-    assert_eq!(
-        rebuilt
-            .get::<Health>(hushcap)
-            .expect("restored health")
-            .current(),
-        23.0
-    );
+    let health = rebuilt.get::<Health>(hushcap).expect("restored health");
+    assert_eq!(health.current(), health.maximum());
     assert!(
         !rebuilt
             .get::<ExperienceReward>(hushcap)
@@ -3260,7 +3313,7 @@ fn worm_nest_below_threshold_preserves_defeated_encounters_across_sleep_and_load
     ));
     let snapshot = run.checkpoint().expect("loaded checkpoint").clone();
     assert_eq!(snapshot.world.worm_nest_last_kill, Some(0));
-    assert_eq!(snapshot.encounters[&nest_disposable].actor.health, 0.0);
+    assert!(snapshot.encounters[&nest_disposable].actor.dead);
 
     let mut reloaded = reload_with_placements(&TestDirectory::new(), &placements, snapshot);
     assert_eq!(
@@ -3392,10 +3445,7 @@ fn worm_nest_renewal_threshold_for_sleep_save_title_load_and_death_rollback() {
     assert_eq!(loaded_snapshot.world.surface_last_kill, Some(3));
     assert_eq!(loaded_snapshot.world.relay_last_kill, Some(4));
     assert!(!loaded_snapshot.encounters.contains_key(&nest_disposable));
-    assert_eq!(
-        loaded_snapshot.encounters[&nest_consequential].actor.health,
-        0.0
-    );
+    assert!(loaded_snapshot.encounters[&nest_consequential].actor.dead);
 
     let mut title_loaded =
         reload_with_placements(&TestDirectory::new(), &placements, loaded_snapshot);
