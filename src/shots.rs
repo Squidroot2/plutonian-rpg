@@ -1,6 +1,7 @@
 mod cast;
 mod crafting;
 mod map;
+mod worm_nest;
 
 use crate::{
     CombatAudio, GameState, add_desktop_rendering, add_game_plugins,
@@ -47,10 +48,11 @@ use std::{
     time::{Duration, Instant},
 };
 
-const USAGE: &str = "Usage: plutonian-shots [--map | --cast | --crafting] --out <dir>\n\
+const USAGE: &str = "Usage: plutonian-shots [--map | --cast | --crafting | --worm-nest] --out <dir>\n\
     --map   Capture only the Map tab: map-fresh.png, map-partly-explored.png, map-relay-loaded.png.\n\
     --cast  Capture Crystal Bolt: cast-before-release.png, cast-release.png, cast-in-flight.png.\n\
-    --crafting  Check and capture the crafting station and cooking pot menus.";
+    --crafting  Check and capture the crafting station and cooking pot menus.\n\
+    --worm-nest Capture the Worm Nest surface entrance and staged interior rooms.";
 const SHOT_WIDTH: u32 = 1280;
 const SHOT_HEIGHT: u32 = 800;
 const FRAME_STEP: Duration = Duration::from_millis(20);
@@ -76,6 +78,7 @@ enum ShotSuite {
     Map,
     Cast,
     Crafting,
+    WormNest,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -113,6 +116,7 @@ enum ShotStep {
     WaitMapCapture(map::View, Entity),
     Cast(cast::Step),
     Crafting(crafting::Step),
+    WormNest(worm_nest::Step),
 }
 
 /// Capture scripted desktop screenshots for documentation and README assets.
@@ -195,6 +199,7 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
                 drive_world.run_if(resource_equals(ShotSuite::Documentation)),
                 map::drive.run_if(resource_equals(ShotSuite::Map)),
                 cast::drive_input.run_if(resource_equals(ShotSuite::Cast)),
+                worm_nest::drive.run_if(resource_equals(ShotSuite::WormNest)),
             )
                 .after(InputSystems)
                 .before(crate::player::input)
@@ -218,10 +223,11 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Option<ShotOpt
     while let Some(arg) = args.next() {
         if arg == "--help" || arg == "-h" {
             return Ok(None);
-        } else if arg == "--map" || arg == "--cast" || arg == "--crafting" {
+        } else if arg == "--map" || arg == "--cast" || arg == "--crafting" || arg == "--worm-nest" {
             let requested = match arg.to_str() {
                 Some("--map") => ShotSuite::Map,
                 Some("--cast") => ShotSuite::Cast,
+                Some("--worm-nest") => ShotSuite::WormNest,
                 _ => ShotSuite::Crafting,
             };
             if suite != ShotSuite::Documentation && suite != requested {
@@ -306,7 +312,10 @@ fn drive_title(
                             let entity = capture_to(&mut commands, &out_dir.0, "title.png");
                             ShotStep::WaitTitleCapture(entity)
                         }
-                        ShotSuite::Map | ShotSuite::Cast | ShotSuite::Crafting => {
+                        ShotSuite::Map
+                        | ShotSuite::Cast
+                        | ShotSuite::Crafting
+                        | ShotSuite::WormNest => {
                             keys.press(KeyCode::Enter);
                             ShotStep::OpenNameEntry
                         }

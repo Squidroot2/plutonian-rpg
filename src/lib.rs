@@ -61,6 +61,7 @@ mod ui;
 mod weapon;
 mod world;
 mod worm;
+mod worm_nest;
 use bevy::window::WindowMode;
 use bevy::{asset::io::AssetSourceBuilder, prelude::*, render::RenderPlugin};
 
@@ -248,6 +249,7 @@ fn add_game_plugins(
             ui::loot_ui::LootUiPlugin,
             cave::CavePlugin,
             crossing::CrossingPlugin,
+            worm_nest::WormNestPlugin,
         ));
 }
 

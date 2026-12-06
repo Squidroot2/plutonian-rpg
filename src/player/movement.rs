@@ -610,11 +610,7 @@ pub(crate) fn movement(
         // Follow the slope this tick without carrying its upward motion as jump velocity.
         player.velocity.y = output.projected_velocity.y.min(velocity.y.max(0.0));
         dodge.advance(delta);
-        if transform.translation.y < WORLD_MIN_Y
-            || !layout.recovery_x().contains(&transform.translation.x)
-            || transform.translation.z > layout.recovery_max_z()
-            || transform.translation.z < WORLD_MIN_Z
-        {
+        if !in_recovery_bounds(*layout, transform.translation) {
             player.respawn(&mut dodge, &mut transform, layout.start());
         } else if can_act && !blocking && player.grounded && player.pace == Pace::Walk {
             let recovery_time = if player.movement_direction == Vec2::ZERO {
@@ -625,6 +621,13 @@ pub(crate) fn movement(
             stamina.recover(recovery_time);
         }
     }
+}
+
+pub(crate) fn in_recovery_bounds(layout: WorldLayout, translation: Vec3) -> bool {
+    translation.y >= WORLD_MIN_Y
+        && layout.recovery_x().contains(&translation.x)
+        && translation.z <= layout.recovery_max_z()
+        && translation.z >= WORLD_MIN_Z
 }
 
 #[cfg(test)]

@@ -33,6 +33,8 @@ BURROW_SITES = (
 CENTRAL_ROCK_SITE = (-47.5, -66.5)
 SCOUT_CRATE_SITE = (-55.5, -66.5)
 SCOUT_LANTERN_SITE = (-54.85, -67.25)
+SURFACE_ENTRANCE_SITE = (-59.5, -65.5)
+SURFACE_RETURN_SITE = (-57.2, -65.5)
 
 # West to east in Bevy coordinates: x, south foot z, crest z, north foot z, crest y.
 # The eastern tip lets explorers round the ridge on the way west from the core trail.
@@ -168,6 +170,92 @@ def _burrow_mound(name, cx, cy, gz, radius, height, yaw_deg, materials, rng):
     return obj
 
 
+def _descent_burrow(shelf, inv, down, materials, rng):
+    """Build the recognizable ice-burrow entrance at the back of the cove without creating a fall trap."""
+    bx, bz = SURFACE_ENTRANCE_SITE
+    cx, cy = bx, -bz
+    gz = _shelf_height(shelf, inv, down, cx, cy)
+    segments = 12
+    outer_r = 2.35
+    rings = [
+        (outer_r, -0.14, 0.12),
+        (outer_r * 0.78, 1.05, 0.14),
+        (outer_r * 0.62, 2.05, 0.16),
+        (outer_r * 0.54, 0.65, 0.08),
+        (outer_r * 0.50, -0.18, 0.04),
+    ]
+    vertices = []
+    for ring_idx, (r_base, z_base, jitter) in enumerate(rings):
+        for seg in range(segments):
+            angle = math.tau * seg / segments
+            # Keep the east lip (+X, angle ~ 0) low toward SURFACE_RETURN_SITE so
+            # players approach and exit smoothly onto level Ice shelf ground.
+            east_open = max(0.0, math.cos(angle))
+            if ring_idx in (1, 2):
+                rim_scale = 1.0 - 0.84 * (east_open ** 1.4)
+            elif ring_idx == 3:
+                rim_scale = 1.0 - 0.72 * east_open
+            else:
+                rim_scale = 1.0
+            r = r_base * (1.0 + rng.uniform(-jitter, jitter))
+            z_jitter = rng.uniform(-0.07, 0.10) * (1 if ring_idx in (1, 2) and east_open < 0.5 else 0)
+            z = gz + z_base * rim_scale + z_jitter
+            vertices.append((cx + math.cos(angle) * r, cy + math.sin(angle) * r, z))
+
+    faces = []
+    for row in range(len(rings) - 1):
+        for seg in range(segments):
+            nxt = (seg + 1) % segments
+            a = row * segments + seg
+            b = row * segments + nxt
+            c = (row + 1) * segments + nxt
+            d = (row + 1) * segments + seg
+            faces.append((a, b, c, d))
+    inner_start = (len(rings) - 1) * segments
+    faces.append(tuple(range(inner_start, inner_start + segments)))
+
+    mesh_data = bpy.data.meshes.new(f'{SOLID_PREFIX}descent burrow')
+    mesh_data.from_pydata(vertices, [], faces)
+    bm = bmesh.new()
+    bm.from_mesh(mesh_data)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(mesh_data)
+    bm.free()
+    mesh_data.update()
+    for mat in materials:
+        mesh_data.materials.append(mat)
+    for face in mesh_data.polygons:
+        if face.index >= (len(rings) - 2) * segments:
+            face.material_index = 2  # Dark basalt throat & capped floor
+        elif face.index >= segments and face.index % 3 == 0:
+            face.material_index = 1  # Rim frost seams
+        else:
+            face.material_index = 0
+    obj = bpy.data.objects.new(f'{SOLID_PREFIX}descent burrow', mesh_data)
+    bpy.context.collection.objects.link(obj)
+
+    # Frame the west/north/south hood with jagged frost shards; keep the east sector clear.
+    for idx, angle_deg in enumerate((75.0, 118.0, 158.0, 202.0, 245.0, 285.0), start=1):
+        angle = math.radians(angle_deg)
+        sx = cx + math.cos(angle) * (outer_r * 0.66)
+        sy = cy + math.sin(angle) * (outer_r * 0.66)
+        sz = _shelf_height(shelf, inv, down, sx, sy)
+        shard_h = rng.uniform(1.1, 1.55)
+        shard = cone(
+            f'{TRIM_PREFIX}descent shard {idx}',
+            (sx, sy, sz + 1.15 + shard_h * 0.30),
+            rng.uniform(0.18, 0.27),
+            shard_h,
+            materials[1],
+        )
+        shard.rotation_euler = (
+            -math.sin(angle) * 0.28 + rng.uniform(-0.12, 0.12),
+            math.cos(angle) * 0.28 + rng.uniform(-0.12, 0.12),
+            0.0,
+        )
+    return obj
+
+
 def build():
     clear()
     bpy.context.view_layer.update()
@@ -253,3 +341,5 @@ def build():
     base.rotation_euler = (0.38, 0.18, 0.2)
     crystal = ico(f'{TRIM_PREFIX}scout lantern crystal', (lx, ly - 0.06, lz + 0.22), (0.10, 0.10, 0.18), amber)
     crystal.rotation_euler = base.rotation_euler
+
+    _descent_burrow(shelf, inv, down, (ice, frost, basalt), rng)

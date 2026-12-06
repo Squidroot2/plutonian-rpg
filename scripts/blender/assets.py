@@ -27,6 +27,7 @@ import powers
 import scatter_pistol
 import village
 import worm_nest
+import worm_nest_interior
 random.seed(19)
 
 
@@ -2547,6 +2548,16 @@ def build_hushcap_group():
     mycelium()
 
 
+def build_worm_nest_interior():
+    reset()
+    solids = worm_nest_interior.build()
+    save_export('worm_nest_interior')
+    for obj in list(bpy.context.scene.objects):
+        if obj.name not in solids:
+            bpy.data.objects.remove(obj, do_unlink=True)
+    save_export('worm_nest_interior_collision')
+
+
 @dataclass(frozen=True)
 class AssetEntry:
     """One registry row: command wiring and the assets it builds or exports."""
@@ -2586,6 +2597,8 @@ ASSET_REGISTRY = (
                export_selector=True, export_order=13, rebuild_order=12),
     AssetEntry('--south-basin', tuple(SOUTH_BASIN_MODELS), south_basin,
                export_selector=True, export_order=15, rebuild_order=13),
+    AssetEntry('--worm-nest-interior', ('worm_nest_interior', 'worm_nest_interior_collision'),
+               build_worm_nest_interior, export_selector=True, export_order=16, rebuild_order=20),
     AssetEntry('--build-crossing', tuple(crossing.MODELS), build_crossing_and_perimeter,
                export_order=17, rebuild_order=14, rebuild_builder=build_crossing),
     AssetEntry('--meat', tuple(MEAT_NAMES), meat_pickups, export_order=22, rebuild_order=5),

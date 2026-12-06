@@ -35,6 +35,8 @@ pub(crate) use animation::{WEAPON_MASK_REFERENCE, add_weapon_mask_groups, previe
 use animation::{animate, freeze, resume};
 use movement::PLAYER_HIT_PROTECTION_SECONDS;
 #[cfg(test)]
+pub(crate) use movement::in_recovery_bounds;
+#[cfg(test)]
 use movement::{AIR_CONTROL_ACCEL_MPS2, SPRINT_SPEED};
 use movement::{
     DODGE_ANIMATION_BLEND, FootstepCadence, LOCOMOTION_ANIMATION_BLEND, RUN_SPEED, WALK_SPEED,

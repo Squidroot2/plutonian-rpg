@@ -33,6 +33,7 @@ pub(crate) const OUTPOST_MODEL: &str = "models/outpost.glb";
 pub(crate) const OUTPOST_COLLISION_MODEL: &str = "models/collision.glb";
 pub(crate) const RELAY_MODEL: &str = "models/old_relay.glb";
 pub(crate) const SOUTH_BASIN_MODEL: &str = "models/south_basin.glb";
+pub(crate) const WORM_NEST_INTERIOR_MODEL: &str = "models/worm_nest_interior.glb";
 pub(crate) const CRYSTAL_BOLT_MODEL: &str = "models/crystal_bolt.glb";
 
 #[derive(Resource)]
@@ -78,6 +79,7 @@ pub struct GameAssets {
     pub outpost: Option<(Handle<Gltf>, Handle<Gltf>)>,
     pub relay: Option<(Handle<Gltf>, Handle<Gltf>)>,
     pub south_basin: Option<(Handle<Gltf>, Handle<Gltf>)>,
+    pub worm_nest_interior: Option<(Handle<Gltf>, Handle<Gltf>)>,
     pub(crate) crossing: Option<CrossingAssets>,
     pub core: Handle<Gltf>,
     pub dummy: Handle<Gltf>,
@@ -95,6 +97,7 @@ impl GameAssets {
                     .iter()
                     .chain(self.relay.iter())
                     .chain(self.south_basin.iter())
+                    .chain(self.worm_nest_interior.iter())
                     .flat_map(|(visuals, collision)| [visuals, collision]),
             )
             .chain(self.crossing.iter().flat_map(CrossingAssets::handles))
@@ -160,6 +163,7 @@ pub struct LoadStatus {
     pub collision_ready: bool,
     pub relay_collision_ready: bool,
     pub south_basin_collision_ready: bool,
+    pub worm_nest_interior_collision_ready: bool,
     pub(crate) crossing_collision_ready: bool,
     pub started: Option<Instant>,
 }
@@ -191,6 +195,12 @@ fn load(
             (
                 server.load(SOUTH_BASIN_MODEL),
                 server.load("models/south_basin_collision.glb"),
+            )
+        }),
+        worm_nest_interior: (*layout == WorldLayout::Outpost).then(|| {
+            (
+                server.load(WORM_NEST_INTERIOR_MODEL),
+                server.load("models/worm_nest_interior_collision.glb"),
             )
         }),
         crossing: (*layout == WorldLayout::Outpost).then(|| CrossingAssets::load(&server)),
@@ -274,6 +284,7 @@ fn check(
             && (status.collision_ready || arena_floor_ready(&spatial, arena_floor.single().ok()))
             && (assets.relay.is_none() || status.relay_collision_ready)
             && (assets.south_basin.is_none() || status.south_basin_collision_ready)
+            && (assets.worm_nest_interior.is_none() || status.worm_nest_interior_collision_ready)
             && (assets.crossing.is_none() || status.crossing_collision_ready)
             && colliders.iter().nth(MIN_NON_PLAYER_COLLIDERS - 1).is_some()
         {
