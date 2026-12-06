@@ -1096,6 +1096,13 @@ fn assert_pickup_on_area_ground(
             "{id} must rest on the Old Relay floor: grounded height {}",
             position.y
         ),
+        Area::WormNest => assert!(
+            (crate::worm_nest::ORIGIN.y - FLOOR_TOLERANCE_M
+                ..=crate::worm_nest::ORIGIN.y + FLOOR_TOLERANCE_M)
+                .contains(&position.y),
+            "{id} must rest on the Worm Nest floor: grounded height {}",
+            position.y
+        ),
         Area::Surface => {
             // The shelf elevation varies along the basin, hollow, and outpost, so the locator is the check.
             if locations.hud_label(Area::Surface, position) == "HUSHCAP CAVERNS" {
@@ -1131,6 +1138,12 @@ fn area_ground_accepts_each_known_floor() {
         id,
         Area::OldRelay,
         crate::dungeon::ORIGIN + Vec3::new(0.0, clearance, -20.0),
+        &locations,
+    );
+    assert_pickup_on_area_ground(
+        id,
+        Area::WormNest,
+        crate::worm_nest::ORIGIN + Vec3::new(0.0, clearance, -18.0),
         &locations,
     );
     assert_pickup_on_area_ground(id, Area::Surface, Vec3::new(0.0, -1.9, 60.0), &locations);

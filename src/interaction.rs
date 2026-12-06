@@ -220,7 +220,10 @@ impl CandidateItem<'_, '_> {
                 return None;
             }
             let height = match dungeon {
-                DungeonTarget::Hatch | DungeonTarget::Exit => HATCH_INTERACTION_OFFSET,
+                DungeonTarget::Hatch
+                | DungeonTarget::Exit
+                | DungeonTarget::WormNestEntrance
+                | DungeonTarget::WormNestExit => HATCH_INTERACTION_OFFSET,
                 _ => 0.0,
             };
             (InteractionTarget::Dungeon(dungeon), height)

@@ -26,12 +26,12 @@ each answering a different question for the player and the game:
   and pays XP once under the existing discovery rules.
   Nivalis begins known.
 - **Area** (*Which mechanical map space am I in?*):
-  a distinct mechanical space — such as Surface or the Old Relay —
+  a distinct mechanical space — such as Surface, the Old Relay, or the Worm Nest interior —
   that drives respawn state, interaction, dialogue, and the active map context.
   Moving between Areas changes the active map context
   even when both scenes are already resident in the world
-  (for example, when the Old Relay interior is prepared during loading
-  and the player transfers via the hatch or exit).
+  (for example, when the Old Relay or Worm Nest interior is prepared during loading
+  and the player transfers via a hatch, burrow entrance, or exit).
   Each Area owns its fallback HUD display name.
 - **Region** (*Where am I right now on the HUD?*):
   a named, bounded part of one Area used only to label the player's current place on the HUD.
@@ -69,9 +69,9 @@ and the player's current position:
   the HUD falls back to the Surface Area's display name (`SURFACE`).
 - **Inside an Area without Regions:**
   the HUD shows that Area's display name
-  (such as `THE OLD RELAY`,
-  or a future interior Area such as the Worm Nest Area,
-  while the surface worm nest discovery remains a separate Location).
+  (such as `THE OLD RELAY` or `THE WORM NEST` for the underground interior,
+  while the surface `worm_nest` Region displays `WORM NEST`
+  and its surface Location pin and discovery reward remain on the Surface Area).
 - **After an Area transfer or save load:**
   because the label is derived every time from the active `Area` and player position
   with no saved Region state,

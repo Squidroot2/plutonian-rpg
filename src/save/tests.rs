@@ -93,6 +93,7 @@ fn bed_world_with_placements(
         let definition = enemies.get(entry.enemy).expect("fixture enemy exists");
         (
             Added(entry.id),
+            entry.area,
             entry.class(),
             Transform::from_translation(entry.position.into()),
             definition.body().health,
@@ -106,19 +107,20 @@ fn bed_world_with_placements(
     let guards = placements.guard_posts().map(|entry| {
         (
             Guard(entry.post()),
+            Area::Surface,
             entry.class(),
             entry.home(),
             140,
             ItemKind::Scrap,
         )
     });
-    for (id, class, home, health, item) in authored.chain(guards) {
+    for (id, area, class, home, health, item) in authored.chain(guards) {
         let mut entity = world.spawn((
             id,
             class,
             home,
             Health::new(f64::from(health)),
-            CorpseLoot::new(item, Area::Surface),
+            CorpseLoot::new(item, area),
             ExperienceReward::new(10),
             Collider::sphere(0.5),
         ));
@@ -3087,4 +3089,338 @@ fn tovan_shop_unlock_survives_bed_save_and_restore() {
         .run_system_once(restore_actors)
         .expect("restore shop unlock flag");
     assert!(world.resource::<ShopUnlocks>().tovan);
+}
+
+fn worm_nest_renewal_placements() -> Placements {
+    ron::from_str(
+        r#"(
+            starter_stock: [
+                (chest: Lamp, stacks: []),
+                (chest: Supply, stacks: []),
+                (chest: Gear, stacks: []),
+            ],
+            pickups: [],
+            encounters: [
+                (id: "near_trail_worm", enemy: "relay_roach", area: Surface, position: (14.0, 2.0, -27.0), yaw_degrees: 0.0),
+                (id: "relay_roach", enemy: "relay_roach", area: OldRelay, position: (7.0, -8.8, -20.5), yaw_degrees: 0.0),
+                (id: "nest_disposable", enemy: "relay_roach", area: WormNest, position: (-98.0, -12.0, -86.0), yaw_degrees: 0.0),
+                (id: "nest_consequential", enemy: "relay_roach", area: WormNest, position: (-114.0, -12.0, -126.5), yaw_degrees: 0.0, consequential: true),
+            ],
+            guard_posts: [
+                (id: "guard_west", npc: "sella", position: (-4.22, 0.0, -8.77), facing_xz: (1.0, 0.30), interaction_height_m: 0.35, consequential: true),
+                (id: "guard_east", npc: "orren", position: (-4.22, 0.0, -11.23), facing_xz: (1.0, 0.30), interaction_height_m: 0.35, consequential: true),
+            ],
+        )"#,
+    )
+    .expect("worm nest renewal test placements parse")
+}
+
+fn init_session_reset_resources(world: &mut World) {
+    world.init_resource::<Messages<Hit>>();
+    world.init_resource::<Messages<ConfirmedHit>>();
+    world.init_resource::<Messages<ActorDefeated>>();
+    world.insert_resource(crate::content::test_enemies().clone());
+    world.insert_resource(crate::loading::EnemyVisuals::test_stub(
+        &crate::roach::MODEL,
+    ));
+}
+
+fn kill_encounter(world: &mut World, id: EncounterId, area: Area, loot: Vec<Pickup>) {
+    let entity = find_encounter(world, id);
+    world
+        .get_mut::<Health>(entity)
+        .expect("encounter health")
+        .set_current(0.0);
+    world
+        .entity_mut(entity)
+        .insert((Dead, CorpseLoot { stacks: loot, area }));
+    world.resource_mut::<Messages<ActorDefeated>>().clear();
+    world.write_message(ActorDefeated(entity));
+    world
+        .run_system_once(record_disposable_deaths)
+        .expect("record disposable death");
+}
+
+fn reload_with_placements(dir: &TestDirectory, placements: &Placements, save: Snapshot) -> World {
+    let (mut fresh, _, _, _) = bed_world_with_placements(dir.path(), placements);
+    init_session_reset_resources(&mut fresh);
+    let prior_encounters: Vec<Entity> = fresh
+        .query_filtered::<Entity, With<EncounterId>>()
+        .iter(&fresh)
+        .collect();
+    for entity in prior_encounters {
+        fresh.entity_mut(entity).insert(crate::world::SessionEntity);
+    }
+    fresh.insert_resource(RunSave(Some(Arc::new(save))));
+    reset_session(&mut fresh);
+    assert_eq!(
+        fresh.query::<&EncounterId>().iter(&fresh).count(),
+        0,
+        "reset_session must clear prior session encounters before spawning fresh actors"
+    );
+    let enemies = crate::content::test_enemies();
+    for entry in placements.encounters() {
+        let definition = enemies.get(entry.enemy).expect("fixture enemy exists");
+        let item = definition
+            .body()
+            .loot
+            .first()
+            .map_or(ItemKind::Scrap, |loot| loot.item);
+        fresh.spawn((
+            crate::world::SessionEntity,
+            EncounterId::Added(entry.id),
+            entry.class(),
+            Transform::from_translation(entry.position.into()),
+            Health::new(f64::from(definition.body().health)),
+            CorpseLoot::new(item, entry.area),
+            ExperienceReward::new(10),
+            Collider::sphere(0.5),
+        ));
+    }
+    for entry in placements.guard_posts() {
+        fresh.spawn((
+            crate::world::SessionEntity,
+            EncounterId::Guard(entry.post()),
+            entry.class(),
+            entry.home(),
+            Health::new(140.0),
+            CorpseLoot::new(ItemKind::Scrap, Area::Surface),
+            ExperienceReward::new(10),
+            Collider::sphere(0.5),
+        ));
+    }
+    fresh
+        .run_system_once(restore_actors)
+        .expect("restore actors after reset_session");
+    fresh
+}
+
+#[test]
+fn worm_nest_kill_tracking_ignores_consequential_and_stays_isolated() {
+    let dir = TestDirectory::new();
+    let placements = worm_nest_renewal_placements();
+    let (mut world, _, _, _) = bed_world_with_placements(dir.path(), &placements);
+    init_session_reset_resources(&mut world);
+    world.resource_mut::<RespawnClock>().day = 3;
+
+    kill_encounter(
+        &mut world,
+        EncounterId::Added(ContentId::new("nest_consequential")),
+        Area::WormNest,
+        vec![],
+    );
+    assert_eq!(
+        world.resource::<RespawnClock>().last_kill(Area::WormNest),
+        None
+    );
+
+    kill_encounter(
+        &mut world,
+        EncounterId::Added(ContentId::new("nest_disposable")),
+        Area::WormNest,
+        vec![],
+    );
+    let clock = world.resource::<RespawnClock>();
+    assert_eq!(clock.last_kill(Area::WormNest), Some(3));
+    assert_eq!(clock.last_kill(Area::Surface), None);
+    assert_eq!(clock.last_kill(Area::OldRelay), None);
+}
+
+#[test]
+fn worm_nest_below_threshold_preserves_defeated_encounters_across_sleep_and_load() {
+    let dir = TestDirectory::new();
+    let placements = worm_nest_renewal_placements();
+    let (mut world, bed, _, _) = bed_world_with_placements(dir.path(), &placements);
+    init_session_reset_resources(&mut world);
+
+    let nest_disposable = EncounterId::Added(ContentId::new("nest_disposable"));
+    kill_encounter(&mut world, nest_disposable, Area::WormNest, vec![]);
+
+    for _ in 0..(RESPAWN_DAYS - 2) {
+        world.write_message(SleepWithoutSaving(bed));
+        world
+            .run_system_once(sleep_without_saving)
+            .expect("sleep without saving below threshold");
+    }
+    interact_with(&mut world, bed);
+
+    let clock = world.resource::<RespawnClock>();
+    assert_eq!(clock.day(), RESPAWN_DAYS - 1);
+    assert_eq!(clock.last_kill(Area::WormNest), Some(0));
+
+    let mut slot = SaveSlot::open(Some(dir.0.clone()));
+    let mut run = RunSave::default();
+    assert!(slot.load_into(
+        0,
+        &mut run,
+        test_items(),
+        &placements,
+        crate::content::test_powers(),
+        crate::content::test_recipes(),
+    ));
+    let snapshot = run.checkpoint().expect("loaded checkpoint").clone();
+    assert_eq!(snapshot.world.worm_nest_last_kill, Some(0));
+    assert_eq!(snapshot.encounters[&nest_disposable].actor.health, 0.0);
+
+    let mut reloaded = reload_with_placements(&TestDirectory::new(), &placements, snapshot);
+    assert_eq!(
+        reloaded
+            .resource::<RespawnClock>()
+            .last_kill(Area::WormNest),
+        Some(0)
+    );
+    let reloaded_nest = find_encounter(&mut reloaded, nest_disposable);
+    assert!(reloaded.get::<Dead>(reloaded_nest).is_some());
+}
+
+#[test]
+fn worm_nest_renewal_threshold_for_sleep_save_title_load_and_death_rollback() {
+    let dir = TestDirectory::new();
+    let placements = worm_nest_renewal_placements();
+    let (mut world, bed, _, _) = bed_world_with_placements(dir.path(), &placements);
+    init_session_reset_resources(&mut world);
+
+    let nest_disposable = EncounterId::Added(ContentId::new("nest_disposable"));
+    let nest_consequential = EncounterId::Added(ContentId::new("nest_consequential"));
+    let surface_worm = EncounterId::Added(ContentId::new("near_trail_worm"));
+    let relay_roach = EncounterId::Added(ContentId::new("relay_roach"));
+
+    kill_encounter(&mut world, nest_disposable, Area::WormNest, vec![]);
+    kill_encounter(
+        &mut world,
+        nest_consequential,
+        Area::WormNest,
+        vec![Pickup {
+            item: ItemKind::WormMeat,
+            quantity: 1,
+        }],
+    );
+    world.resource_mut::<RespawnClock>().day = 3;
+    kill_encounter(&mut world, surface_worm, Area::Surface, vec![]);
+    world.resource_mut::<RespawnClock>().day = 4;
+    kill_encounter(&mut world, relay_roach, Area::OldRelay, vec![]);
+
+    interact_with(&mut world, bed);
+    let checkpoint = world
+        .resource::<RunSave>()
+        .checkpoint()
+        .expect("pre-threshold checkpoint")
+        .clone();
+    assert_eq!(checkpoint.world.day, 5);
+    assert_eq!(checkpoint.world.worm_nest_last_kill, Some(0));
+    assert_eq!(checkpoint.world.surface_last_kill, Some(3));
+    assert_eq!(checkpoint.world.relay_last_kill, Some(4));
+
+    let mut renewals = world.resource::<Messages<RenewArea>>().get_cursor_current();
+    world.write_message(SleepWithoutSaving(bed));
+    world
+        .run_system_once(sleep_without_saving)
+        .expect("sleep without saving reaches threshold");
+    let emitted: Vec<_> = renewals
+        .read(world.resource::<Messages<RenewArea>>())
+        .map(|renewal| renewal.0)
+        .collect();
+    assert_eq!(emitted, [Area::WormNest]);
+    world
+        .run_system_once(crate::content::renew_encounters)
+        .expect("renew Worm Nest disposables on sleep");
+
+    let live_clock = world.resource::<RespawnClock>();
+    assert_eq!(live_clock.day(), RESPAWN_DAYS);
+    assert_eq!(live_clock.last_kill(Area::WormNest), None);
+    assert_eq!(live_clock.last_kill(Area::Surface), Some(3));
+    assert_eq!(live_clock.last_kill(Area::OldRelay), Some(4));
+    let renewed_nest = find_encounter(&mut world, nest_disposable);
+    let consequential_entity = find_encounter(&mut world, nest_consequential);
+    let surface_entity = find_encounter(&mut world, surface_worm);
+    let relay_entity = find_encounter(&mut world, relay_roach);
+    assert!(world.get::<Dead>(renewed_nest).is_none());
+    assert!(world.get::<Dead>(consequential_entity).is_some());
+    assert!(world.get::<Dead>(surface_entity).is_some());
+    assert!(world.get::<Dead>(relay_entity).is_some());
+
+    // Death rollback restores the pre-sleep checkpoint clock and defeated nest disposable.
+    let morning_dir = TestDirectory::new();
+    let mut rolled_back = reload_with_placements(&morning_dir, &placements, checkpoint.clone());
+    assert_eq!(rolled_back.resource::<RespawnClock>().day(), 5);
+    assert_eq!(
+        rolled_back
+            .resource::<RespawnClock>()
+            .last_kill(Area::WormNest),
+        Some(0)
+    );
+    let rolled_nest = find_encounter(&mut rolled_back, nest_disposable);
+    assert!(rolled_back.get::<Dead>(rolled_nest).is_some());
+
+    // Bed save at the threshold commits the renewed Worm Nest to the checkpoint and survives title load.
+    *rolled_back.resource_mut::<RespawnClock>() = RespawnClock {
+        day: RESPAWN_DAYS - 1,
+        surface_last_kill: Some(3),
+        relay_last_kill: Some(4),
+        worm_nest_last_kill: Some(0),
+    };
+    let mut bed_renewals = rolled_back
+        .resource::<Messages<RenewArea>>()
+        .get_cursor_current();
+    let rolled_bed = rolled_back
+        .query_filtered::<Entity, With<Bed>>()
+        .single(&rolled_back)
+        .expect("rolled-back bed");
+    interact_with(&mut rolled_back, rolled_bed);
+    let bed_emitted: Vec<_> = bed_renewals
+        .read(rolled_back.resource::<Messages<RenewArea>>())
+        .map(|renewal| renewal.0)
+        .collect();
+    assert_eq!(bed_emitted, [Area::WormNest]);
+
+    let mut slot = SaveSlot::open(Some(morning_dir.0.clone()));
+    let mut loaded_run = RunSave::default();
+    assert!(slot.load_into(
+        0,
+        &mut loaded_run,
+        test_items(),
+        &placements,
+        crate::content::test_powers(),
+        crate::content::test_recipes(),
+    ));
+    let loaded_snapshot = loaded_run
+        .checkpoint()
+        .expect("saved morning checkpoint")
+        .clone();
+    assert_eq!(loaded_snapshot.world.day, RESPAWN_DAYS);
+    assert_eq!(loaded_snapshot.world.worm_nest_last_kill, None);
+    assert_eq!(loaded_snapshot.world.surface_last_kill, Some(3));
+    assert_eq!(loaded_snapshot.world.relay_last_kill, Some(4));
+    assert!(!loaded_snapshot.encounters.contains_key(&nest_disposable));
+    assert_eq!(
+        loaded_snapshot.encounters[&nest_consequential].actor.health,
+        0.0
+    );
+
+    let mut title_loaded =
+        reload_with_placements(&TestDirectory::new(), &placements, loaded_snapshot);
+    assert_eq!(
+        title_loaded
+            .resource::<RespawnClock>()
+            .last_kill(Area::WormNest),
+        None
+    );
+    let title_nest = find_encounter(&mut title_loaded, nest_disposable);
+    let title_consequential = find_encounter(&mut title_loaded, nest_consequential);
+    let title_surface = find_encounter(&mut title_loaded, surface_worm);
+    let title_relay = find_encounter(&mut title_loaded, relay_roach);
+    assert!(title_loaded.get::<Dead>(title_nest).is_none());
+    assert!(title_loaded.get::<Dead>(title_consequential).is_some());
+    assert!(title_loaded.get::<Dead>(title_surface).is_some());
+    assert!(title_loaded.get::<Dead>(title_relay).is_some());
+}
+
+#[test]
+fn validation_rejects_future_worm_nest_kill_day() {
+    let dir = TestDirectory::new();
+    let (mut world, bed, _, _) = bed_world(dir.path());
+    interact_with(&mut world, bed);
+    let mut snapshot = read_save(&dir.path()).expect("read valid snapshot");
+    snapshot.world.worm_nest_last_kill = Some(snapshot.world.day + 1);
+    assert!(!snapshot.is_valid());
 }
