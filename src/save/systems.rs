@@ -139,6 +139,7 @@ pub(crate) fn save_at_bed(
             day: next_clock.day,
             surface_last_kill: next_clock.surface_last_kill,
             relay_last_kill: next_clock.relay_last_kill,
+            worm_nest_last_kill: next_clock.worm_nest_last_kill,
         },
         collected_pickups: collected_pickups_after_renewal(&collected, &placements, &due),
         npcs: capture_npcs(&caravan, pose, health, nemi),
@@ -268,12 +269,10 @@ pub(crate) fn reset_session(world: &mut World) {
     let checkpoint = world.resource::<RunSave>().0.clone();
     let mut clock = checkpoint
         .as_ref()
-        .map_or_else(RespawnClock::default, |save| RespawnClock {
-            day: save.world.day,
-            surface_last_kill: save.world.surface_last_kill,
-            relay_last_kill: save.world.relay_last_kill,
+        .map_or_else(RespawnClock::default, |save| {
+            RespawnClock::from_world(&save.world)
         });
-    let due: Vec<Area> = [Area::Surface, Area::OldRelay]
+    let due: Vec<Area> = Area::ALL
         .into_iter()
         .filter(|&area| clock.due(area))
         .collect();
@@ -371,11 +370,7 @@ pub(super) fn restore_actors(
         }
         reward.player_contributed = save.experience.npc_contributions.contains(&NpcId::Nemi);
     }
-    let clock = RespawnClock {
-        day: save.world.day,
-        surface_last_kill: save.world.surface_last_kill,
-        relay_last_kill: save.world.relay_last_kill,
-    };
+    let clock = RespawnClock::from_world(&save.world);
     for (entity, id, mut transform, mut health, mut loot, mut reward, class) in &mut encounters {
         // A due area rebuilds its disposable population from freshly spawned
         // actors. Consequential individuals keep their saved state regardless.

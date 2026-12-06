@@ -93,6 +93,10 @@ impl Snapshot {
                 .world
                 .relay_last_kill
                 .is_none_or(|day| day <= self.world.day)
+            && self
+                .world
+                .worm_nest_last_kill
+                .is_none_or(|day| day <= self.world.day)
             && self.inventory.valid_stacks()
             && self.progression.is_valid()
             && self.meal.is_valid()

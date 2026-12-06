@@ -1,13 +1,23 @@
 use super::*;
 use crate::{
+    camera::Orbit,
+    content::ContentId,
+    dialogue::{Dialogue, DialogueCatalog},
+    equipment::EquipmentSlot,
+    experience::test_support::earned,
+    interaction::{InteractionTarget, Nearby},
     loading::LoadStatus,
-    player::{PLAYER_GROUND_OFFSET, in_recovery_bounds},
+    player::{DODGE_KEY, Dodge, PLAYER_GROUND_OFFSET, Pace, in_recovery_bounds},
+    save::{RenewArea, RespawnClock},
+    ui::RegionText,
+    weapon::{WeaponAttack, WeaponStance},
     worm_nest::{
         APPROACH_BEND_MID_LOCAL, APPROACH_CORNER_LOCAL, BROODMOTHER_ANCHOR_LOCAL,
-        BROODMOTHER_SIGHT_TARGET_LOCAL, DESCENT_BURROW_NAME, EAST_SIDE_POCKET_LOCAL,
-        GALLERY_CENTER_LOCAL, INTERIOR_EXIT_LOCAL, INTERIOR_LANDING_LOCAL, ORIGIN,
-        REVEAL_POINT_LOCAL, SURFACE_ENTRANCE, SURFACE_RETURN_LEDGE, VAULTED_CAVERN_CENTER_LOCAL,
-        VAULTED_CAVERN_CLEAR_MAX_LOCAL, VAULTED_CAVERN_CLEAR_MIN_LOCAL, WEST_ALCOVE_LOCAL,
+        BROODMOTHER_SIGHT_TARGET_LOCAL, BURROW_OBSTRUCTED, DESCENT_BURROW_NAME,
+        EAST_SIDE_POCKET_LOCAL, GALLERY_CENTER_LOCAL, INTERIOR_EXIT_LOCAL, INTERIOR_LANDING_LOCAL,
+        ORIGIN, REVEAL_POINT_LOCAL, SURFACE_ENTRANCE, SURFACE_RETURN_LEDGE,
+        VAULTED_CAVERN_CENTER_LOCAL, VAULTED_CAVERN_CLEAR_MAX_LOCAL,
+        VAULTED_CAVERN_CLEAR_MIN_LOCAL, WEST_ALCOVE_LOCAL, WormNestEntranceGate,
     },
 };
 use bevy::ecs::system::RunSystemOnce;
@@ -34,6 +44,21 @@ fn worm_nest_interior_collision_route_and_sightline_reveal() {
             .worm_nest_interior_collision_ready,
         "worm nest interior collision must be ready before Playing"
     );
+    let world = app.world_mut();
+    assert!(
+        !world
+            .query::<&DungeonTarget>()
+            .iter(world)
+            .any(|target| *target == DungeonTarget::WormNestEntrance),
+        "surface Worm Nest entrance must stay unpublished in normal runs until #401"
+    );
+    assert!(
+        world
+            .query::<&DungeonTarget>()
+            .iter(world)
+            .any(|target| *target == DungeonTarget::WormNestExit),
+        "interior Worm Nest return target must be ready for headless and #401 use"
+    );
 
     app.world_mut()
         .run_system_once(assert_surface_burrow_and_ledge)
@@ -44,6 +69,374 @@ fn worm_nest_interior_collision_route_and_sightline_reveal() {
     app.world_mut()
         .run_system_once(assert_broodmother_sightline_reveal)
         .expect("broodmother sightline reveal check must run");
+}
+
+#[test]
+fn worm_nest_transfer_cycle_rejections_and_fall_recovery() {
+    let mut app = game();
+    step_until(&mut app, 10_000, |world| {
+        *world.resource::<State<GameState>>().get() == GameState::Title
+    });
+    app.world_mut().resource_mut::<WormNestEntranceGate>().0 = true;
+    load_session(&mut app);
+
+    assert_surface_pin_and_rejections(&mut app);
+    assert_descend_cycle_and_reset(&mut app);
+    assert_interior_rejections_and_return(&mut app);
+    assert_reentry_failed_probe_and_fall_recovery(&mut app);
+}
+
+fn hud_region_label(app: &mut App) -> String {
+    let world = app.world_mut();
+    world
+        .query_filtered::<&Text, With<RegionText>>()
+        .single(world)
+        .expect("HUD region label")
+        .0
+        .clone()
+}
+
+fn assert_surface_pin_and_rejections(app: &mut App) {
+    let worm_nest_id = ContentId::new("worm_nest");
+    let before_xp = earned(
+        app.world().actor_data::<Experience>(),
+        app.world().actor_data::<CharacterProgress>(),
+    );
+    let pin_xp = app
+        .world()
+        .resource::<Locations>()
+        .locations
+        .iter()
+        .find(|location| location.id == worm_nest_id)
+        .map(|location| {
+            assert_eq!(location.area, Area::Surface);
+            location.xp
+        })
+        .expect("shipped worm_nest location");
+
+    super::outpost::place_player(app, SURFACE_RETURN_LEDGE + Vec3::Y * PLAYER_GROUND_OFFSET);
+    assert!(
+        app.world()
+            .actor_data::<crate::experience::DiscoveredLocations>()
+            .0
+            .contains(&worm_nest_id),
+        "surface cove ledge must still discover the surface worm_nest pin"
+    );
+    assert!(
+        earned(
+            app.world().actor_data::<Experience>(),
+            app.world().actor_data::<CharacterProgress>(),
+        ) >= before_xp + u64::from(pin_xp)
+    );
+    assert_eq!(hud_region_label(app), "WORM NEST");
+    assert_eq!(
+        app.world().resource::<Nearby>().0.map(|(_, target)| target),
+        Some(InteractionTarget::Dungeon(DungeonTarget::WormNestEntrance))
+    );
+
+    // Out of range must not expose the entrance or transfer on Interact.
+    super::outpost::place_player(
+        app,
+        SURFACE_RETURN_LEDGE + Vec3::new(4.5, PLAYER_GROUND_OFFSET, 0.0),
+    );
+    assert_ne!(
+        app.world().resource::<Nearby>().0.map(|(_, target)| target),
+        Some(InteractionTarget::Dungeon(DungeonTarget::WormNestEntrance))
+    );
+    tap_key(app, KeyCode::KeyE, "e");
+    assert_eq!(app.world().actor_data::<Player>().area, Area::Surface);
+
+    // LOS obstruction between return ledge and entrance must block interaction.
+    super::outpost::place_player(app, SURFACE_RETURN_LEDGE + Vec3::Y * PLAYER_GROUND_OFFSET);
+    let wall = app
+        .world_mut()
+        .spawn((
+            RigidBody::Static,
+            Collider::cuboid(0.3, 3.0, 4.0),
+            Transform::from_xyz(-58.35, 0.8, -65.5),
+        ))
+        .id();
+    for _ in 0..3 {
+        app.update();
+    }
+    assert_ne!(
+        app.world().resource::<Nearby>().0.map(|(_, target)| target),
+        Some(InteractionTarget::Dungeon(DungeonTarget::WormNestEntrance))
+    );
+    tap_key(app, KeyCode::KeyE, "e");
+    assert_eq!(app.world().actor_data::<Player>().area, Area::Surface);
+    app.world_mut().despawn(wall);
+    for _ in 0..3 {
+        app.update();
+    }
+    assert_eq!(
+        app.world().resource::<Nearby>().0.map(|(_, target)| target),
+        Some(InteractionTarget::Dungeon(DungeonTarget::WormNestEntrance))
+    );
+
+    // Wrong-area return trigger must fail while on the Surface.
+    app.world_mut()
+        .trigger(UseDungeonTarget(DungeonTarget::WormNestExit));
+    app.update();
+    assert_eq!(app.world().actor_data::<Player>().area, Area::Surface);
+}
+
+fn assert_descend_cycle_and_reset(app: &mut App) {
+    use bevy::input::ButtonState;
+
+    let mut renewals = app
+        .world()
+        .resource::<Messages<RenewArea>>()
+        .get_cursor_current();
+    queue_key(app, KeyCode::KeyW, "w", ButtonState::Pressed);
+    app.update();
+    tap_key(app, DODGE_KEY, "");
+    assert!(app.world().actor_data::<Dodge>().active());
+
+    tap_key(app, KeyCode::KeyE, "e");
+    queue_key(app, KeyCode::KeyW, "w", ButtonState::Released);
+    app.update();
+
+    let world = app.world();
+    assert_eq!(world.actor_data::<Player>().area, Area::WormNest);
+    assert!(!world.actor_data::<Dodge>().active());
+    assert_eq!(world.actor_data::<Player>().velocity, Vec3::ZERO);
+    assert_eq!(world.actor_data::<Player>().pace, Pace::Walk);
+    assert_eq!(world.resource::<Orbit>().yaw, 0.0);
+    assert_eq!(
+        world.resource::<Orbit>().pitch,
+        crate::dungeon::LANDING_CAMERA_PITCH
+    );
+    assert_eq!(world.resource::<RespawnClock>().day(), 0);
+    assert_eq!(
+        renewals
+            .read(world.resource::<Messages<RenewArea>>())
+            .count(),
+        0
+    );
+    let journal = world.resource::<QuestJournal>();
+    assert!(!journal.has_occurred(QuestAction::EnteredRelay));
+    assert!(!journal.has_occurred(QuestAction::ReportedArchiveHushcap));
+    assert!(!journal.has_occurred(QuestAction::InspectedSealedHatch));
+
+    step_until(app, 60, |world| world.actor_data::<Player>().grounded);
+    app.update();
+    let landing = app.world().actor_data::<Transform>().translation;
+    let expected = ORIGIN + INTERIOR_LANDING_LOCAL;
+    assert!(
+        landing.xz().distance(expected.xz()) < 0.15,
+        "descend landing {landing} must match interior landing {expected}"
+    );
+    assert!((landing.y - (expected.y + PLAYER_GROUND_OFFSET)).abs() < 0.15);
+    assert_eq!(hud_region_label(app), "THE WORM NEST");
+}
+
+fn assert_interior_rejections_and_return(app: &mut App) {
+    // Out of range at interior landing (distance 4.5 m from return shaft).
+    assert_eq!(app.world().resource::<Nearby>().0, None);
+    tap_key(app, KeyCode::KeyE, "e");
+    assert_eq!(app.world().actor_data::<Player>().area, Area::WormNest);
+
+    // Wrong-area entrance trigger must fail while inside Area::WormNest.
+    app.world_mut()
+        .trigger(UseDungeonTarget(DungeonTarget::WormNestEntrance));
+    app.update();
+    assert_eq!(app.world().actor_data::<Player>().area, Area::WormNest);
+
+    let approach = ORIGIN + INTERIOR_EXIT_LOCAL + Vec3::new(0.0, PLAYER_GROUND_OFFSET, -1.8);
+    super::outpost::place_player(app, approach);
+    assert_eq!(
+        app.world().resource::<Nearby>().0.map(|(_, target)| target),
+        Some(InteractionTarget::Dungeon(DungeonTarget::WormNestExit))
+    );
+
+    // Obstructed return target blocks interaction without changing area.
+    let wall = app
+        .world_mut()
+        .spawn((
+            RigidBody::Static,
+            Collider::cuboid(3.0, 3.0, 0.3),
+            Transform::from_translation(ORIGIN + INTERIOR_EXIT_LOCAL + Vec3::new(0.0, 0.8, -0.9)),
+        ))
+        .id();
+    for _ in 0..3 {
+        app.update();
+    }
+    assert_eq!(app.world().resource::<Nearby>().0, None);
+    tap_key(app, KeyCode::KeyE, "e");
+    assert_eq!(app.world().actor_data::<Player>().area, Area::WormNest);
+    app.world_mut().despawn(wall);
+    for _ in 0..3 {
+        app.update();
+    }
+    assert_eq!(
+        app.world().resource::<Nearby>().0.map(|(_, target)| target),
+        Some(InteractionTarget::Dungeon(DungeonTarget::WormNestExit))
+    );
+
+    // Start a weapon attack and cancel it cleanly during return transfer.
+    let mut equipment = Equipment::default();
+    equipment.slots.insert(
+        EquipmentSlot::MainHand,
+        ItemKind::parse("survey_pike").expect("survey pike item"),
+    );
+    app.world_mut()
+        .set_player_data((equipment, WeaponStance::Drawn));
+    app.update();
+    super::trigger_mouse_click(app, MouseButton::Left);
+    assert!(app.world().actor_data::<WeaponAttack>().active());
+
+    let mut renewals = app
+        .world()
+        .resource::<Messages<RenewArea>>()
+        .get_cursor_current();
+    tap_key(app, KeyCode::KeyE, "e");
+
+    let world = app.world();
+    assert_eq!(world.actor_data::<Player>().area, Area::Surface);
+    assert!(!world.actor_data::<WeaponAttack>().active());
+    assert!(
+        (world.resource::<Orbit>().yaw - (-std::f32::consts::FRAC_PI_2)).abs() < 0.001,
+        "return must turn the camera east across the shelf"
+    );
+    assert_eq!(
+        world.resource::<Orbit>().pitch,
+        crate::dungeon::LANDING_CAMERA_PITCH
+    );
+    assert_eq!(world.resource::<RespawnClock>().day(), 0);
+    assert_eq!(
+        renewals
+            .read(world.resource::<Messages<RenewArea>>())
+            .count(),
+        0
+    );
+    assert!(
+        !world
+            .resource::<QuestJournal>()
+            .has_occurred(QuestAction::ReportedArchiveHushcap)
+    );
+
+    step_until(app, 60, |world| world.actor_data::<Player>().grounded);
+    app.update();
+    let landing = app.world().actor_data::<Transform>().translation;
+    assert!(
+        landing.xz().distance(SURFACE_RETURN_LEDGE.xz()) < 0.15,
+        "return landing {landing} must sit on surface return ledge {SURFACE_RETURN_LEDGE}"
+    );
+    assert_eq!(hud_region_label(app), "WORM NEST");
+}
+
+fn assert_reentry_failed_probe_and_fall_recovery(app: &mut App) {
+    // Reenter via KeyE and verify second interior landing is also stable.
+    assert_eq!(
+        app.world().resource::<Nearby>().0.map(|(_, target)| target),
+        Some(InteractionTarget::Dungeon(DungeonTarget::WormNestEntrance))
+    );
+    tap_key(app, KeyCode::KeyE, "e");
+    step_until(app, 60, |world| world.actor_data::<Player>().grounded);
+    assert_eq!(app.world().actor_data::<Player>().area, Area::WormNest);
+    assert!(
+        app.world()
+            .actor_data::<Transform>()
+            .translation
+            .xz()
+            .distance((ORIGIN + INTERIOR_LANDING_LOCAL).xz())
+            < 0.15
+    );
+
+    // Return to surface before removing interior floor collision.
+    super::outpost::place_player(
+        app,
+        ORIGIN + INTERIOR_EXIT_LOCAL + Vec3::new(0.0, PLAYER_GROUND_OFFSET, -1.8),
+    );
+    tap_key(app, KeyCode::KeyE, "e");
+    step_until(app, 60, |world| world.actor_data::<Player>().grounded);
+    assert_eq!(app.world().actor_data::<Player>().area, Area::Surface);
+
+    // Failed ground probe keeps the player at the surface ledge with BURROW_OBSTRUCTED feedback.
+    let collision_root = {
+        let world = app.world_mut();
+        world
+            .query::<(Entity, &Name)>()
+            .iter(world)
+            .find(|(_, name)| name.as_str() == "Worm Nest interior collision")
+            .expect("interior collision root")
+            .0
+    };
+    app.world_mut().despawn(collision_root);
+    for _ in 0..3 {
+        app.update();
+    }
+    let before = app.world().actor_data::<Transform>().translation;
+    tap_key(app, KeyCode::KeyE, "e");
+    let world = app.world();
+    assert_eq!(world.actor_data::<Player>().area, Area::Surface);
+    let after = world.actor_data::<Transform>().translation;
+    assert!(
+        after.distance(before) < 0.02,
+        "failed ground probe must leave player near source {before}, got {after}"
+    );
+    assert_eq!(
+        world.resource::<Dialogue>().text(),
+        Some(
+            world
+                .resource::<DialogueCatalog>()
+                .notice_text(BURROW_OBSTRUCTED)
+        )
+    );
+    tap_key(app, KeyCode::KeyE, "e");
+
+    // Ordinary interior route coordinates remain within Outpost fall recovery bounds.
+    for local in [
+        INTERIOR_LANDING_LOCAL,
+        GALLERY_CENTER_LOCAL,
+        VAULTED_CAVERN_CENTER_LOCAL,
+        APPROACH_CORNER_LOCAL,
+        REVEAL_POINT_LOCAL,
+        BROODMOTHER_ANCHOR_LOCAL,
+    ] {
+        assert!(
+            in_recovery_bounds(WorldLayout::Outpost, ORIGIN + local + Vec3::Y),
+            "interior point {local} must sit inside Outpost recovery bounds"
+        );
+    }
+
+    // Fall recovery returns to Outpost.start() without rolling back quest or encounter progress.
+    app.world_mut()
+        .resource_mut::<QuestJournal>()
+        .record(QuestAction::TalkedToNemi);
+    let worm = super::encounter(
+        app.world_mut(),
+        EncounterId::Added(ContentId::new("near_trail_worm")),
+    );
+    app.world_mut().entity_mut(worm).insert(Dead);
+    app.world_mut().actor_data_mut::<Player>().area = Area::WormNest;
+    app.world_mut().actor_data_mut::<Transform>().translation.y = -20.0;
+    step_until(app, 60, |world| {
+        let player = world.actor_data::<Player>();
+        player.area == Area::Surface && player.grounded
+    });
+    let world = app.world();
+    assert!(
+        world
+            .actor_data::<Transform>()
+            .translation
+            .xz()
+            .distance(WorldLayout::Outpost.start().xz())
+            < 0.1
+    );
+    assert!(
+        world
+            .actor_data::<crate::experience::DiscoveredLocations>()
+            .0
+            .contains(&ContentId::new("worm_nest"))
+    );
+    assert!(
+        world
+            .resource::<QuestJournal>()
+            .has_occurred(QuestAction::TalkedToNemi)
+    );
+    assert!(world.get::<Dead>(worm).is_some());
 }
 
 fn static_filter_query(
