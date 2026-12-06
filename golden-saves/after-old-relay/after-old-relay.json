@@ -362,7 +362,7 @@
     "npc_contributions": [],
     "player": 70
   },
-  "format_version": 29,
+  "format_version": 30,
   "inventory": {
     "stacks": {
       "battery": 1,
@@ -742,6 +742,7 @@
     "guards_hostile": false,
     "relay_last_kill": null,
     "surface_last_kill": null,
-    "tovan_shop_unlocked": false
+    "tovan_shop_unlocked": false,
+    "worm_nest_last_kill": null
   }
 }

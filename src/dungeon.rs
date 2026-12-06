@@ -22,7 +22,7 @@ const HATCH_GROUND_PROBE_HEIGHT: f32 = 3.0;
 const HATCH_GROUND_PROBE_RANGE: f32 = 6.0;
 const RELAY_LANDING_OFFSET: Vec3 = Vec3::new(0.0, 2.6, -2.65);
 const SURFACE_LANDING_OFFSET: Vec3 = Vec3::new(0.0, 3.0, 2.1);
-const LANDING_CAMERA_PITCH: f32 = 0.22;
+pub(crate) const LANDING_CAMERA_PITCH: f32 = 0.22;
 const GATE_LIFT: f32 = 3.9;
 
 // Match the Old Relay notice IDs in data/dialogue/catalog.dialogue.ron.
@@ -42,14 +42,18 @@ pub(crate) enum Area {
     #[default]
     Surface,
     OldRelay,
+    WormNest,
 }
 
 impl Area {
+    pub(crate) const ALL: [Self; 3] = [Self::Surface, Self::OldRelay, Self::WormNest];
+
     /// Fallback HUD label when no named Region in this Area matches the player's position.
     pub(crate) const fn hud_label(self) -> &'static str {
         match self {
             Self::Surface => "SURFACE",
             Self::OldRelay => "THE OLD RELAY",
+            Self::WormNest => "THE WORM NEST",
         }
     }
 }
@@ -60,12 +64,15 @@ pub(crate) enum DungeonTarget {
     Exit,
     Switch,
     SurveyLog,
+    WormNestEntrance,
+    WormNestExit,
 }
 impl DungeonTarget {
     pub(crate) fn area(self) -> Area {
         match self {
-            Self::Hatch => Area::Surface,
-            _ => Area::OldRelay,
+            Self::Hatch | Self::WormNestEntrance => Area::Surface,
+            Self::Exit | Self::Switch | Self::SurveyLog => Area::OldRelay,
+            Self::WormNestExit => Area::WormNest,
         }
     }
 }
@@ -155,7 +162,7 @@ impl Plugin for DungeonPlugin {
         app.init_resource::<DungeonProgress>()
             .add_observer(spawn_relay)
             .add_observer(use_target)
-            .add_systems(OnExit(GameState::Loading), ground_surface_hatch)
+            .add_systems(OnExit(GameState::Loading), ground_surface_targets)
             .add_systems(
                 OnTransition {
                     exited: GameState::Loading,
@@ -326,12 +333,15 @@ fn spawn_relay_lights(commands: &mut Commands) {
     }
 }
 
-fn ground_surface_hatch(
+fn ground_surface_targets(
     spatial: SpatialQuery,
     mut targets: Query<(&DungeonTarget, &mut Transform)>,
 ) {
     for (&target, mut transform) in &mut targets {
-        if target != DungeonTarget::Hatch {
+        if !matches!(
+            target,
+            DungeonTarget::Hatch | DungeonTarget::WormNestEntrance
+        ) {
             continue;
         }
         let origin = transform.translation + Vec3::Y * HATCH_GROUND_PROBE_HEIGHT;
@@ -345,6 +355,13 @@ fn ground_surface_hatch(
             transform.translation.y = origin.y - hit.distance;
         }
     }
+}
+
+struct AreaTransfer {
+    area: Area,
+    probe: Vec3,
+    yaw: f32,
+    obstructed_notice: NoticeId,
 }
 
 fn use_target(
@@ -370,18 +387,36 @@ fn use_target(
     if player.area != event.0.area() {
         return;
     }
-    let (area, probe, yaw) = match event.0 {
+    let transfer = match event.0 {
         DungeonTarget::Hatch if !quest.beacon_powered() => {
             quest.record(QuestAction::InspectedSealedHatch);
             dialogue.show_notice(&catalog, SEALED_HATCH);
             return;
         }
-        DungeonTarget::Hatch => (Area::OldRelay, ORIGIN + RELAY_LANDING_OFFSET, 0.0),
-        DungeonTarget::Exit => (
-            Area::Surface,
-            HATCH + SURFACE_LANDING_OFFSET,
-            std::f32::consts::PI,
-        ),
+        DungeonTarget::Hatch => AreaTransfer {
+            area: Area::OldRelay,
+            probe: ORIGIN + RELAY_LANDING_OFFSET,
+            yaw: 0.0,
+            obstructed_notice: HATCH_OBSTRUCTED,
+        },
+        DungeonTarget::Exit => AreaTransfer {
+            area: Area::Surface,
+            probe: HATCH + SURFACE_LANDING_OFFSET,
+            yaw: std::f32::consts::PI,
+            obstructed_notice: HATCH_OBSTRUCTED,
+        },
+        DungeonTarget::WormNestEntrance => AreaTransfer {
+            area: Area::WormNest,
+            probe: crate::worm_nest::interior_landing_probe(),
+            yaw: 0.0,
+            obstructed_notice: crate::worm_nest::BURROW_OBSTRUCTED,
+        },
+        DungeonTarget::WormNestExit => AreaTransfer {
+            area: Area::Surface,
+            probe: crate::worm_nest::surface_return_probe(),
+            yaw: -std::f32::consts::FRAC_PI_2,
+            obstructed_notice: crate::worm_nest::BURROW_OBSTRUCTED,
+        },
         DungeonTarget::Switch => {
             if progress.gate_open() {
                 dialogue.show_notice(&catalog, ARCHIVE_GATE_OPEN);
@@ -399,23 +434,28 @@ fn use_target(
         }
     };
     let filter = SpatialQueryFilter::from_excluded_entities([entity]);
-    let Some(hit) = spatial.cast_ray(probe, Dir3::NEG_Y, HATCH_GROUND_PROBE_RANGE, true, &filter)
-    else {
-        dialogue.show_notice(&catalog, HATCH_OBSTRUCTED);
+    let Some(hit) = spatial.cast_ray(
+        transfer.probe,
+        Dir3::NEG_Y,
+        HATCH_GROUND_PROBE_RANGE,
+        true,
+        &filter,
+    ) else {
+        dialogue.show_notice(&catalog, transfer.obstructed_notice);
         return;
     };
     player.respawn(
         &mut dodge,
         &mut transform,
-        probe - Vec3::Y * (hit.distance - PLAYER_GROUND_OFFSET),
+        transfer.probe - Vec3::Y * (hit.distance - PLAYER_GROUND_OFFSET),
     );
-    player.area = area;
-    if area == Area::OldRelay {
-        quest.record(QuestAction::EnteredRelay);
-    } else {
-        quest.offer_cavern_report();
+    player.area = transfer.area;
+    match event.0 {
+        DungeonTarget::Hatch => quest.record(QuestAction::EnteredRelay),
+        DungeonTarget::Exit => quest.offer_cavern_report(),
+        _ => {}
     }
-    orbit.yaw = yaw;
+    orbit.yaw = transfer.yaw;
     orbit.pitch = LANDING_CAMERA_PITCH;
     attack.cancel();
     *input = MovementInput::default();
@@ -490,5 +530,99 @@ mod tests {
         assert!(progress.gate_open());
         assert_eq!(progress.read_log(), Some(ARCHIVE_LOG));
         assert_eq!(progress.read_log(), Some(ARCHIVE_LOG));
+    }
+
+    #[test]
+    fn worm_nest_targets_handle_failed_ground_probes_without_moving() {
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            TransformPlugin,
+            bevy::asset::AssetPlugin::default(),
+            bevy::mesh::MeshPlugin,
+            PhysicsPlugins::default(),
+        ))
+        .insert_resource(crate::quest::test_journal())
+        .init_resource::<DungeonProgress>()
+        .init_resource::<Dialogue>()
+        .insert_resource(crate::dialogue::test_catalog())
+        .init_resource::<Orbit>()
+        .init_resource::<MovementInput>()
+        .add_observer(use_target);
+
+        let surface_pose = crate::worm_nest::SURFACE_RETURN_LEDGE + Vec3::Y * PLAYER_GROUND_OFFSET;
+        let player = app
+            .world_mut()
+            .spawn((
+                Player::default(),
+                Dodge::default(),
+                Transform::from_translation(surface_pose),
+                WeaponAttack::default(),
+            ))
+            .id();
+        app.update();
+
+        app.world_mut()
+            .trigger(UseDungeonTarget(DungeonTarget::WormNestEntrance));
+        let world = app.world();
+        assert_eq!(
+            world.get::<Player>(player).expect("player state").area,
+            Area::Surface
+        );
+        assert_eq!(
+            world
+                .get::<Transform>(player)
+                .expect("player pose")
+                .translation,
+            surface_pose
+        );
+        assert_eq!(
+            world.resource::<Dialogue>().text(),
+            Some(
+                world
+                    .resource::<DialogueCatalog>()
+                    .notice_text(crate::worm_nest::BURROW_OBSTRUCTED)
+            )
+        );
+
+        let interior_pose = crate::worm_nest::ORIGIN
+            + crate::worm_nest::INTERIOR_EXIT_LOCAL
+            + Vec3::Y * PLAYER_GROUND_OFFSET;
+        *app.world_mut().resource_mut::<Dialogue>() = Dialogue::default();
+        app.world_mut()
+            .get_mut::<Player>(player)
+            .expect("player state")
+            .area = Area::WormNest;
+        app.world_mut()
+            .get_mut::<Transform>(player)
+            .expect("player pose")
+            .translation = interior_pose;
+
+        app.world_mut()
+            .trigger(UseDungeonTarget(DungeonTarget::WormNestExit));
+        let world = app.world();
+        assert_eq!(
+            world.get::<Player>(player).expect("player state").area,
+            Area::WormNest
+        );
+        assert_eq!(
+            world
+                .get::<Transform>(player)
+                .expect("player pose")
+                .translation,
+            interior_pose
+        );
+        assert_eq!(
+            world.resource::<Dialogue>().text(),
+            Some(
+                world
+                    .resource::<DialogueCatalog>()
+                    .notice_text(crate::worm_nest::BURROW_OBSTRUCTED)
+            )
+        );
+        let journal = world.resource::<QuestJournal>();
+        assert!(!journal.has_occurred(QuestAction::EnteredRelay));
+        assert!(!journal.has_occurred(QuestAction::ReportedArchiveHushcap));
+        assert!(!journal.has_occurred(QuestAction::InspectedSealedHatch));
     }
 }

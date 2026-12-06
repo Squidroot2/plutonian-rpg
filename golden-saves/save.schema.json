@@ -793,6 +793,14 @@
         },
         "tovan_shop_unlocked": {
           "type": "boolean"
+        },
+        "worm_nest_last_kill": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
         }
       },
       "additionalProperties": false,

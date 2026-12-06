@@ -293,6 +293,8 @@ fn malformed_and_invalid_fixtures_create_no_output() {
     quest_corpse["corpse_loot"]["relay_roach"] = json!([{"item": "beacon_core", "quantity": 1}]);
     let mut disposable_corpse = fixture.clone();
     disposable_corpse["corpse_loot"]["relay_roach"] = json!([{"item": "scrap", "quantity": 1}]);
+    let mut future_nest_kill = fixture.clone();
+    future_nest_kill["world"]["worm_nest_last_kill"] = json!(1);
 
     let mut cases = vec![("{".to_owned(), "EOF")];
     cases.extend(
@@ -310,6 +312,7 @@ fn malformed_and_invalid_fixtures_create_no_output() {
                 disposable_corpse,
                 "Corpse loot for non-consequential encounter relay_roach",
             ),
+            (future_nest_kill, "Invalid save contents"),
         ]
         .map(|(data, message)| (data.to_string(), message)),
     );

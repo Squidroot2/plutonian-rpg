@@ -41,7 +41,7 @@ use bevy::{app::AppExit, asset::AssetId, picking::hover::PickingInteraction, pre
 
 pub struct GameUiPlugin;
 #[derive(Component)]
-struct RegionText;
+pub(crate) struct RegionText;
 #[derive(Component)]
 struct Compass;
 #[derive(Component)]
@@ -1155,6 +1155,8 @@ fn refresh_prompt(
                         }
                         DungeonTarget::Hatch => "Enter the Old Relay".into(),
                         DungeonTarget::Exit => "Return to Nivalis".into(),
+                        DungeonTarget::WormNestEntrance => "Descend into the Worm Nest".into(),
+                        DungeonTarget::WormNestExit => "Climb to the surface".into(),
                         DungeonTarget::Switch if dungeon.gate_open() => {
                             "Check maintenance switch".into()
                         }
