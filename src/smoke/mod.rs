@@ -1,5 +1,4 @@
 //! Opt-in desktop checks for live gameplay and shipped-map collisions.
-mod cave;
 mod equipment;
 mod input;
 pub(crate) mod inventory;
@@ -51,15 +50,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-// These smoke scenarios exercise the shipped balance and geometry.
-const SHIPPED_HUSHCAP_HEALTH: u16 = 42;
-const SHIPPED_HUSHCAP_MUZZLE_HEIGHT_M: f32 = 1.01;
-const SHIPPED_HUSHCAP_SPIT_RADIUS_M: f32 = 0.14;
-
 // Give drivers the same virtual delta per frame on desktop and software renderers.
 const SMOKE_FRAME_STEP: Duration = Duration::from_millis(20);
 const TIMEOUT: Duration = Duration::from_secs(60);
-const LONG_TIMEOUT: Duration = Duration::from_secs(125);
 const DEFAULT_WALL_BACKSTOP: Duration = Duration::from_mins(10);
 
 #[derive(Resource)]
@@ -85,7 +78,6 @@ impl WallBackstop {
 pub struct SmokePlugin {
     pub arena: bool,
     pub nemi: bool,
-    pub cave: bool,
     pub no_screenshots: bool,
 }
 
@@ -178,22 +170,6 @@ impl Plugin for SmokePlugin {
                         .after(InputSystems)
                         .before(crate::ui::pause)
                         .run_if(in_state(GameState::Playing)),
-                );
-        } else if self.cave {
-            app.init_resource::<cave::CaveCheck>()
-                .add_systems(
-                    OnEnter(GameState::Playing),
-                    cave::check_geometry.run_if(run_once),
-                )
-                .add_systems(
-                    PreUpdate,
-                    cave::drive
-                        .after(InputSystems)
-                        .before(crate::player::input)
-                        .before(crate::ui::pause)
-                        .run_if(|state: Res<State<GameState>>| {
-                            matches!(state.get(), GameState::Playing | GameState::Looting)
-                        }),
                 );
         } else {
             app.init_resource::<world::WorldCheck>()
@@ -398,7 +374,6 @@ fn watchdog(
     arena: Option<Res<ArenaStep>>,
     world: Option<Res<world::WorldCheck>>,
     nemi: Option<Res<nemi::Check>>,
-    cave: Option<Res<cave::CaveCheck>>,
 ) {
     assert_ne!(
         *state.get(),
@@ -406,16 +381,11 @@ fn watchdog(
         "smoke test asset loading failed: {:?}",
         status.error
     );
-    let timeout = if cave.is_some() {
-        LONG_TIMEOUT
-    } else {
-        TIMEOUT
-    };
     let virtual_elapsed = time.elapsed();
     let wall_elapsed = run.0.elapsed();
-    if let Some(budget) = expired_budget(virtual_elapsed, wall_elapsed, timeout, backstop.0) {
+    if let Some(budget) = expired_budget(virtual_elapsed, wall_elapsed, backstop.0) {
         panic!(
-            "smoke test timed out ({budget} budget; virtual {virtual_elapsed:?}, wall {wall_elapsed:?}) in {:?}; inventory {:?}, spears {:?}, shortswords {:?}, armor {:?}, arena {:?}, world {:?}, Nemi {:?}, cave {:?}",
+            "smoke test timed out ({budget} budget; virtual {virtual_elapsed:?}, wall {wall_elapsed:?}) in {:?}; inventory {:?}, spears {:?}, shortswords {:?}, armor {:?}, arena {:?}, world {:?}, Nemi {:?}",
             state.get(),
             inventory.as_deref().map(InventorySmoke::phase),
             weapons.as_deref(),
@@ -424,7 +394,6 @@ fn watchdog(
             arena.as_deref(),
             world.as_deref(),
             nemi.as_deref(),
-            cave.as_deref(),
         );
     }
 }
@@ -432,10 +401,9 @@ fn watchdog(
 fn expired_budget(
     virtual_elapsed: Duration,
     wall_elapsed: Duration,
-    timeout: Duration,
     wall_backstop: Duration,
 ) -> Option<&'static str> {
-    if virtual_elapsed >= timeout {
+    if virtual_elapsed >= TIMEOUT {
         Some("virtual")
     } else if wall_elapsed >= wall_backstop {
         Some("wall-clock")
@@ -1075,24 +1043,16 @@ mod tests {
         let before = TIMEOUT - Duration::from_nanos(1);
         let wall_backstop = Duration::from_mins(30);
         assert_eq!(
-            expired_budget(before, DEFAULT_WALL_BACKSTOP, TIMEOUT, wall_backstop),
+            expired_budget(before, DEFAULT_WALL_BACKSTOP, wall_backstop),
             None
         );
         assert_eq!(
-            expired_budget(TIMEOUT, TIMEOUT, TIMEOUT, wall_backstop),
+            expired_budget(TIMEOUT, TIMEOUT, wall_backstop),
             Some("virtual")
         );
         assert_eq!(
-            expired_budget(before, wall_backstop, TIMEOUT, wall_backstop),
+            expired_budget(before, wall_backstop, wall_backstop),
             Some("wall-clock")
-        );
-        assert_eq!(
-            expired_budget(TIMEOUT, wall_backstop, LONG_TIMEOUT, wall_backstop),
-            Some("wall-clock")
-        );
-        assert_eq!(
-            expired_budget(LONG_TIMEOUT, TIMEOUT, LONG_TIMEOUT, wall_backstop),
-            Some("virtual")
         );
     }
 

@@ -17,7 +17,7 @@ const CAVE_LIGHT_LUMENS: f32 = 40_000.0;
 #[cfg(test)]
 pub(crate) const GUIDE_MUSHROOM_STALK_NAME: &str = "South Basin solid Guide mushroom stalk";
 /// Glowing cap center of the South Basin guide mushroom, visible from Nivalis.
-#[cfg(any(test, feature = "smoke"))]
+#[cfg(test)]
 pub(crate) const GUIDE_MUSHROOM_CAP_POS: Vec3 = Vec3::new(-11.68, 1.30, 72.58);
 /// Point-light position slightly beneath the cap so its glow washes the stalk, floor, and ridge.
 const GUIDE_MUSHROOM_LIGHT_POS: Vec3 = Vec3::new(-11.68, 0.90, 72.58);
