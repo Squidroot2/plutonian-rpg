@@ -295,7 +295,9 @@ and [Respawning](respawning.md) and [Shops](shops.md) for sleep's effects.
   The group includes `refresh_compass`, `refresh_pause`, `refresh_pause_confirm` and the chain
   `select_hovered_pause_button` → `style_pause_buttons` → `select_hovered_confirm_button` → `style_confirm_buttons`
   ([`src/ui/mod.rs`](../../src/ui/mod.rs)).
-  `RangedHudPlugin` puts `ranged_hud::refresh` after interaction, Resolve and `BedSaveSet` ([`src/ui/ranged_hud.rs`](../../src/ui/ranged_hud.rs)).
+  `RangedHudPlugin` puts `ranged_hud::refresh` and `ranged_hud::refresh_crosshair_status`
+  after `InteractionSystems`, `CombatSystems::Resolve` and `BedSaveSet`
+  ([`src/ui/ranged_hud.rs`](../../src/ui/ranged_hud.rs)).
 - `DialogueUiPlugin` puts `dialogue_ui::render` after interaction and Nemi's reaction
   so it can display the current conversation or its interruption.
   The dialogue UI also schedules `scroll` in `Update` without an explicit render edge ([`src/ui/dialogue_ui.rs`](../../src/ui/dialogue_ui.rs)).

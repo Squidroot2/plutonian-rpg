@@ -158,8 +158,8 @@ not a variant this document absorbs.
 - The ranged HUD shows the bag's methane-pouch count
   as `Pouches: N` to the right of the weapon icons,
   whenever an icon is shown, including while holstered and dimmed with the icons.
-  The count reads the inventory only and excludes loaded rounds,
-  so the slot icons remain the sole display of loaded state.
+  The count reads the inventory only and excludes loaded rounds.
+  The slot icons and the aiming crosshair warning show chamber state.
   All ranged weapons share the pouch, so one count serves every equipped weapon.
 
 ## Loaded state
@@ -221,6 +221,9 @@ While aiming:
 - The camera tightens to an over-the-shoulder view
   with a modest field-of-view squeeze,
   and a crosshair is shown.
+- An empty chamber shows a warning below the crosshair.
+  The warning indicates when reloading is in progress
+  and clears when the weapon is loaded.
 - The shot takes the weapon's aimed spread.
   Aiming narrows spread;
   whether it eliminates it is a property of the weapon.

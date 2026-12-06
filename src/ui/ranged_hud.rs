@@ -12,7 +12,7 @@ use crate::{
     interaction::InteractionSystems,
     inventory::{Inventory, ItemKind},
     player::Player,
-    ranged::{RangedCycle, RangedPhase},
+    ranged::{Aiming, CrosshairMarker, CrosshairStatusText, RangedCycle, RangedPhase},
     save::BedSaveSet,
     weapon::{Hand, WeaponStance},
 };
@@ -36,6 +36,7 @@ const AMMO_TEXT_SIZE_PX: f32 = 16.0;
 const LOADED_BORDER: Color = Color::srgb(0.36, 0.78, 0.88);
 const EMPTY_BORDER: Color = Color::srgb(0.42, 0.30, 0.32);
 const RELOADING_BORDER: Color = Color::srgb(0.86, 0.62, 0.28);
+const CROSSHAIR_EMPTY_COLOR: Color = Color::srgb(1.0, 0.42, 0.42);
 const RELOAD_FILL_COLOR: Color = Color::srgba(0.95, 0.65, 0.22, 0.30);
 const RELOAD_EDGE_COLOR: Color = Color::srgba(1.0, 0.84, 0.46, 0.78);
 
@@ -45,7 +46,7 @@ impl Plugin for RangedHudPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, setup).add_systems(
             Update,
-            refresh
+            (refresh, refresh_crosshair_status)
                 .after(InteractionSystems)
                 .after(CombatSystems::Resolve)
                 .after(BedSaveSet),
@@ -451,6 +452,57 @@ fn spawn_slot(
     commands
         .entity(slot)
         .insert(RangedSlotNode { kind, fill, glyph });
+}
+
+fn refresh_crosshair_status(
+    state: Res<State<GameState>>,
+    items: Option<Res<Items>>,
+    menu: Res<PlayerMenu>,
+    dialogue: Res<Dialogue>,
+    player: Query<
+        (
+            &Equipment,
+            &RangedCycle,
+            &WeaponStance,
+            Option<&AttributeRanks>,
+        ),
+        (With<Player>, With<Aiming>, Without<Dead>),
+    >,
+    crosshairs: Query<(), With<CrosshairMarker>>,
+    mut labels: Query<(&mut Text, &mut TextColor, &mut Visibility), With<CrosshairStatusText>>,
+) {
+    if labels.is_empty() {
+        return;
+    }
+    let playing = *state.get() == GameState::Playing && !menu.is_open() && !dialogue.is_open();
+    let main = items
+        .as_deref()
+        .zip(player.single().ok())
+        .filter(|_| playing && !crosshairs.is_empty())
+        .and_then(|(items, (equipment, cycle, stance, ranks))| {
+            let speed = ranks.map_or(1.0, AttributeRanks::weapon_speed);
+            match resolve_hud_view(equipment, cycle, *stance, speed, items) {
+                RangedHudView::TwoHanded { state, .. } => Some(state),
+                RangedHudView::OneHanded { main, .. } => main,
+                RangedHudView::Hidden => None,
+            }
+        });
+    let warning = match main {
+        Some(RangedSlotState::Empty) => Some(("Empty!", CROSSHAIR_EMPTY_COLOR)),
+        Some(RangedSlotState::Reloading { .. }) => Some(("Reloading", RELOADING_BORDER)),
+        Some(RangedSlotState::Loaded) | None => None,
+    };
+    for (mut text, mut color, mut visibility) in &mut labels {
+        if let Some((message, tint)) = warning {
+            if text.0 != message {
+                *text = Text::new(message);
+            }
+            color.set_if_neq(TextColor(tint));
+            visibility.set_if_neq(Visibility::Inherited);
+        } else {
+            visibility.set_if_neq(Visibility::Hidden);
+        }
+    }
 }
 
 fn refresh(
