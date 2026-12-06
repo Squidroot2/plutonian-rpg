@@ -292,11 +292,14 @@ and [Respawning](respawning.md) and [Shops](shops.md) for sleep's effects.
   `EquipmentPlugin`'s `sync_worn` runs after Detect when `GameAssets` exists,
   so attachments reflect draw and holster changes ([`src/inventory.rs`](../../src/inventory.rs), [`src/equipment.rs`](../../src/equipment.rs)).
 - `GameUiPlugin` orders its `Update` group after `InteractionSystems`:
-  `refresh_hud`, `refresh_status_bars`, `refresh_active_power_name` and `refresh_prompt` also follow `BedSaveSet`;
+  `refresh_hud`, `refresh_status_bars` and `refresh_prompt` also follow `BedSaveSet`;
   `refresh_experience_notice` also follows `ExperienceUpdates`.
   The group includes `refresh_compass`, `refresh_pause`, `refresh_pause_confirm` and the chain
   `select_hovered_pause_button` → `style_pause_buttons` → `select_hovered_confirm_button` → `style_confirm_buttons`
   ([`src/ui/mod.rs`](../../src/ui/mod.rs)).
+  `PowerHudPlugin` puts `power_hud::refresh`
+  after `InteractionSystems`, `CombatSystems::Resolve` and `BedSaveSet`
+  ([`src/ui/power_hud.rs`](../../src/ui/power_hud.rs)).
   `RangedHudPlugin` puts `ranged_hud::refresh` and `ranged_hud::refresh_crosshair_status`
   after `InteractionSystems`, `CombatSystems::Resolve` and `BedSaveSet`
   ([`src/ui/ranged_hud.rs`](../../src/ui/ranged_hud.rs)).

@@ -295,7 +295,15 @@ the same mechanism.
   will do in a fight never
   surprises the player.
 - The HUD shows the Uumma pool
-  and the active Power's name.
+  and a square icon for the active Power
+  to the left of the bottom pool-bar stack
+  (matching Cast's default Q position
+  to the left of forward movement).
+  Each Power has its own faceted glyph;
+  the icon stays visible at full Uumma
+  when the pool bars fade out,
+  and greys out whenever current Uumma
+  is below the active Power's cost.
 - The Character tab shows Focus
   like every other attribute,
   and Cast appears in the keybind

@@ -7,6 +7,7 @@ pub(crate) mod inventory_ui;
 pub(crate) mod loot_ui;
 mod map_ui;
 pub(crate) mod menu_ui;
+pub(crate) mod power_hud;
 mod powers_ui;
 pub(crate) mod quest_ui;
 pub(crate) mod ranged_hud;
@@ -20,7 +21,7 @@ use crate::{
     GameState,
     camera::{Orbit, orbit_forward},
     combat::{Health, Uumma},
-    content::{Items, Locations, Powers},
+    content::{Items, Locations},
     controls::{Control, Keybinds},
     dialogue::{Dialogue, DialogueCatalog, Speaker},
     dungeon::{Area, DungeonProgress, DungeonTarget},
@@ -29,7 +30,6 @@ use crate::{
     inventory::HECTOGRAMS_PER_KILOGRAM,
     loading::LoadStatus,
     player::{Player, Stamina},
-    powers::KnownPowers,
     quest::QuestJournal,
     save::{SaveNotice, SaveSlot},
     ui::menu_ui::PlayerMenu,
@@ -52,8 +52,6 @@ pub(crate) struct HealthBarFill;
 pub(crate) struct StaminaBar;
 #[derive(Component)]
 pub(crate) struct StaminaBarFill;
-#[derive(Component)]
-struct ActivePowerName;
 
 #[derive(Component)]
 struct StatusBar {
@@ -193,6 +191,7 @@ impl Plugin for GameUiPlugin {
         app.add_plugins((
             dialogue_ui::DialogueUiPlugin,
             death_screen::DeathScreenPlugin,
+            power_hud::PowerHudPlugin,
             ranged_hud::RangedHudPlugin,
             sleep::SleepPlugin,
         ))
@@ -212,8 +211,7 @@ impl Plugin for GameUiPlugin {
         .add_systems(
             Update,
             (
-                (refresh_hud, refresh_status_bars, refresh_active_power_name)
-                    .after(crate::save::BedSaveSet),
+                (refresh_hud, refresh_status_bars).after(crate::save::BedSaveSet),
                 refresh_compass,
                 refresh_prompt.after(crate::save::BedSaveSet),
                 refresh_experience_notice.after(ExperienceUpdates),
@@ -465,14 +463,6 @@ fn spawn_status_bar(commands: &mut Commands, kind: StatusBarKind, bottom: f32) -
             Pickable::IGNORE,
         ))
         .id();
-    if matches!(kind, StatusBarKind::Uumma) {
-        commands.spawn((
-            ChildOf(bar),
-            ActivePowerName,
-            Text::default(),
-            uumma_label(),
-        ));
-    }
     let fill = commands
         .spawn((
             ChildOf(track),
@@ -492,20 +482,6 @@ fn spawn_status_bar(commands: &mut Commands, kind: StatusBarKind, bottom: f32) -
         opacity: 0.0,
     });
     (bar, fill)
-}
-
-fn uumma_label() -> impl Bundle {
-    (
-        Node {
-            flex_basis: px(0),
-            flex_grow: 1.0,
-            min_width: px(0),
-            padding: UiRect::horizontal(px(8)),
-            ..default()
-        },
-        text_style(15.0),
-        Pickable::IGNORE,
-    )
 }
 
 fn reset_pause_selection(
@@ -1036,22 +1012,6 @@ fn refresh_status_bars(
                 bar.kind.fill_color().with_alpha(bar.opacity),
             ));
         }
-    }
-}
-
-fn refresh_active_power_name(
-    powers: Option<Res<Powers>>,
-    player: Query<&KnownPowers, With<Player>>,
-    mut label: Single<&mut Text, With<ActivePowerName>>,
-) {
-    let name = player
-        .single()
-        .ok()
-        .and_then(KnownPowers::active)
-        .and_then(|id| powers.as_deref()?.get(id).ok())
-        .map_or("", |power| power.name.as_str());
-    if label.as_str() != name {
-        label.0 = name.to_owned();
     }
 }
 

@@ -18,9 +18,9 @@ use crate::{
 };
 use bevy::prelude::*;
 
-/// Fixed horizontal space reserved to the right of the Uumma bar for the active
-/// power name so the ranged weapon icons never shift as powers change.
-const ACTIVE_POWER_RESERVE_PX: f32 = 124.0;
+/// Fixed horizontal space reserved to the right of the pool bars for a future
+/// right-hand consumable slot so the ranged weapon icons keep their position.
+const RIGHT_SLOT_RESERVE_PX: f32 = 124.0;
 /// Square side length for one-handed ranged icons, matching the 3 pool bars.
 const ICON_SIZE_PX: f32 = STATUS_BAR_STACK_HEIGHT_PX;
 /// Horizontal padding between the two one-handed squares when dual wielding.
@@ -292,7 +292,7 @@ fn setup(mut commands: Commands, assets: Option<Res<AssetServer>>) {
         ))
         .id();
     // Mirror the three centered pool bars so the ranged HUD anchors at a fixed
-    // offset to the right of the active power label across all window widths.
+    // offset past the reserved right-hand slot across all window widths.
     commands.spawn((ChildOf(root), side_spacer(), Pickable::IGNORE));
     commands.spawn((
         ChildOf(root),
@@ -310,7 +310,7 @@ fn setup(mut commands: Commands, assets: Option<Res<AssetServer>>) {
                 flex_basis: px(0),
                 flex_grow: 1.0,
                 min_width: px(0),
-                padding: UiRect::left(px(ACTIVE_POWER_RESERVE_PX)),
+                padding: UiRect::left(px(RIGHT_SLOT_RESERVE_PX)),
                 align_items: AlignItems::Center,
                 ..default()
             },

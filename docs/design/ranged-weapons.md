@@ -147,8 +147,8 @@ not a variant this document absorbs.
   as any other impossible action, whichever control started it.
 - Dodging, holstering, or swapping the hand's weapon away cancels a reload in progress,
   and a cancelled reload leaves the weapon empty.
-- The gameplay HUD displays an icon next to the bottom pool bars
-  (to the right of the active power name)
+- The gameplay HUD displays an icon to the right of the bottom pool bars
+  (past the reserved right-hand slot space)
   indicating **Loaded**, **Empty**, or **Reloading** (with live reload progress)
   for each equipped ranged weapon,
   dimmed while holstered.

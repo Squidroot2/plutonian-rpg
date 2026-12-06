@@ -19,5 +19,6 @@ except `scripts/play_golden_saves.sh`, which resolves the root when called by pa
   `python3 scripts/saves/check_save_schema.py --binary target/debug/plutonian-save` checks the save schema,
   and `python3 scripts/saves/bump_save_version.py` runs the version bump workflow;
   see the [save version guide](../docs/contributing/save_version_bump.md).
-- `python3 scripts/ui/ranged_icons.py` generates HUD icons in `assets/ui/`.
-  It requires `rsvg-convert` on `PATH`.
+- `python3 scripts/ui/ranged_icons.py` and `python3 scripts/ui/power_icons.py`
+  generate HUD icons in `assets/ui/`.
+  Both require `rsvg-convert` on `PATH`.
