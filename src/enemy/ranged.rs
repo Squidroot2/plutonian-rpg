@@ -99,6 +99,13 @@ pub(crate) struct SpitProjectile {
     shape: Collider,
 }
 
+#[cfg(test)]
+impl SpitProjectile {
+    pub(crate) fn source(&self) -> Entity {
+        self.source
+    }
+}
+
 #[derive(Resource)]
 struct SpitVisuals {
     mesh: Handle<Mesh>,

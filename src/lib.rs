@@ -39,7 +39,7 @@ mod practice_dummy;
 mod quest;
 mod ranged;
 mod roach;
-#[cfg(any(test, feature = "smoke"))]
+#[cfg(test)]
 mod route_probe;
 mod save;
 /// Inspect and create current-version saves.
@@ -87,7 +87,6 @@ pub struct Options {
     pub arena: bool,
     pub world: bool,
     pub nemi: bool,
-    pub cave: bool,
     /// Skip screenshot captures during the selected smoke scenario.
     pub no_screenshots: bool,
     pub windowed: bool,
@@ -105,7 +104,6 @@ impl Default for Options {
             arena: false,
             world: false,
             nemi: false,
-            cave: false,
             no_screenshots: false,
             windowed: false,
             diagnostics: cfg!(feature = "diagnostics"),
@@ -121,14 +119,13 @@ pub fn run(options: Options) {
         arena,
         world,
         nemi,
-        cave,
         windowed,
         diagnostics,
         save_dir,
         config_dir,
         ..
     } = options;
-    let smoke = arena || world || nemi || cave;
+    let smoke = arena || world || nemi;
     let mode = if windowed {
         WindowMode::Windowed
     } else {
@@ -163,7 +160,6 @@ pub fn run(options: Options) {
         app.add_plugins(smoke::SmokePlugin {
             arena,
             nemi,
-            cave,
             no_screenshots: options.no_screenshots,
         });
     }
