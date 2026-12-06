@@ -4,10 +4,10 @@ use crate::{
     player::{PLAYER_GROUND_OFFSET, in_recovery_bounds},
     worm_nest::{
         APPROACH_BEND_MID_LOCAL, APPROACH_CORNER_LOCAL, BROODMOTHER_ANCHOR_LOCAL,
-        BROODMOTHER_SIGHT_TARGET_LOCAL, EAST_SIDE_POCKET_LOCAL, GALLERY_CENTER_LOCAL,
-        INTERIOR_EXIT_LOCAL, INTERIOR_LANDING_LOCAL, ORIGIN, REVEAL_POINT_LOCAL, SURFACE_ENTRANCE,
-        SURFACE_RETURN_LEDGE, VAULTED_CAVERN_CENTER_LOCAL, VAULTED_CAVERN_CLEAR_MAX_LOCAL,
-        VAULTED_CAVERN_CLEAR_MIN_LOCAL, WEST_ALCOVE_LOCAL,
+        BROODMOTHER_SIGHT_TARGET_LOCAL, DESCENT_BURROW_NAME, EAST_SIDE_POCKET_LOCAL,
+        GALLERY_CENTER_LOCAL, INTERIOR_EXIT_LOCAL, INTERIOR_LANDING_LOCAL, ORIGIN,
+        REVEAL_POINT_LOCAL, SURFACE_ENTRANCE, SURFACE_RETURN_LEDGE, VAULTED_CAVERN_CENTER_LOCAL,
+        VAULTED_CAVERN_CLEAR_MAX_LOCAL, VAULTED_CAVERN_CLEAR_MIN_LOCAL, WEST_ALCOVE_LOCAL,
     },
 };
 use bevy::ecs::system::RunSystemOnce;
@@ -69,6 +69,8 @@ fn assert_surface_burrow_and_ledge(
             With<crate::nemi::Nemi>,
         )>,
     >,
+    names: Query<&Name>,
+    parents: Query<&ChildOf>,
     player_capsule: Single<&Collider, With<Player>>,
     locations: Res<Locations>,
 ) {
@@ -100,15 +102,20 @@ fn assert_surface_burrow_and_ledge(
         "cove -> return ledge",
     );
 
-    // The descent burrow must have a solid capped floor so it is not an accidental fall trap,
-    // and must remain screened from Nivalis behind the south ridge.
+    // The descent burrow must have its own solid capped floor sitting slightly above
+    // shelf level so it is not an accidental fall trap, and must stay screened from Nivalis.
     let burrow_top = Vec3::new(SURFACE_ENTRANCE.x, 6.0, SURFACE_ENTRANCE.z);
     let burrow_hit = spatial
         .cast_ray(burrow_top, Dir3::NEG_Y, 10.0, true, &filter)
         .expect("descent burrow interior must have solid support floor");
     assert!(
-        (burrow_top.y - burrow_hit.distance - ledge_feet_y).abs() < 0.75,
-        "descent burrow must cap cleanly near shelf height rather than dropping as a fall trap"
+        super::cave::has_named_ancestor(burrow_hit.entity, &names, &parents, DESCENT_BURROW_NAME),
+        "descent burrow center must hit {DESCENT_BURROW_NAME} rather than falling through to the shelf"
+    );
+    let burrow_cap_y = burrow_top.y - burrow_hit.distance;
+    assert!(
+        burrow_cap_y >= ledge_feet_y - 0.05 && burrow_cap_y <= ledge_feet_y + 0.35,
+        "descent burrow cap y={burrow_cap_y} must sit cleanly near shelf height y={ledge_feet_y}"
     );
     assert_nest_hidden_from_nivalis(
         &spatial,

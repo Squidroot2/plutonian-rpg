@@ -182,14 +182,16 @@ def _descent_burrow(shelf, inv, down, materials, rng):
         (outer_r * 0.78, 1.05, 0.14),
         (outer_r * 0.62, 2.05, 0.16),
         (outer_r * 0.54, 0.65, 0.08),
-        (outer_r * 0.50, -0.18, 0.04),
+        # Keep the innermost pit floor slightly above shelf height (gz) so the
+        # dark basalt throat floor renders cleanly and sits above Ice shelf collision.
+        (outer_r * 0.50, 0.04, 0.04),
     ]
     vertices = []
     for ring_idx, (r_base, z_base, jitter) in enumerate(rings):
         for seg in range(segments):
             angle = math.tau * seg / segments
-            # Keep the east lip (+X, angle ~ 0) low toward SURFACE_RETURN_SITE so
-            # players approach and exit smoothly onto level Ice shelf ground.
+            # Keep the east lip (+X, angle ~ 0) low and tucked deterministically away
+            # from SURFACE_RETURN_LEDGE (-57.2, -65.5) so RNG shifts never block approach.
             east_open = max(0.0, math.cos(angle))
             if ring_idx in (1, 2):
                 rim_scale = 1.0 - 0.84 * (east_open ** 1.4)
@@ -197,7 +199,9 @@ def _descent_burrow(shelf, inv, down, materials, rng):
                 rim_scale = 1.0 - 0.72 * east_open
             else:
                 rim_scale = 1.0
-            r = r_base * (1.0 + rng.uniform(-jitter, jitter))
+            east_tuck = 1.0 - 0.22 * (east_open ** 1.4) if ring_idx in (0, 1, 2) else 1.0
+            r_jitter = 0.0 if east_open > 0.35 else rng.uniform(-jitter, jitter)
+            r = r_base * east_tuck * (1.0 + r_jitter)
             z_jitter = rng.uniform(-0.07, 0.10) * (1 if ring_idx in (1, 2) and east_open < 0.5 else 0)
             z = gz + z_base * rim_scale + z_jitter
             vertices.append((cx + math.cos(angle) * r, cy + math.sin(angle) * r, z))

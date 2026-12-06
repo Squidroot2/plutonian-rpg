@@ -10,6 +10,9 @@ use bevy::{gltf::Gltf, prelude::*};
 /// and South Basin while remaining comfortably inside `Outpost` recovery bounds.
 pub(crate) const ORIGIN: Vec3 = Vec3::new(-98.0, -12.0, -68.0);
 
+/// Solid collider name of the surface descent burrow in `outpost.glb` / `collision.glb`.
+#[cfg(test)]
+pub(crate) const DESCENT_BURROW_NAME: &str = "Worm nest solid descent burrow";
 /// Surface ice-burrow center in the northwest Worm Nest cove (Bevy world X/Z).
 #[cfg(any(test, feature = "smoke"))]
 pub(crate) const SURFACE_ENTRANCE: Vec3 = Vec3::new(-59.5, 0.0, -65.5);

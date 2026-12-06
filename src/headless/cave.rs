@@ -145,7 +145,7 @@ fn sight_line_blocked(
         .is_some()
 }
 
-fn has_named_ancestor(
+pub(super) fn has_named_ancestor(
     entity: Entity,
     names: &Query<&Name>,
     parents: &Query<&ChildOf>,
