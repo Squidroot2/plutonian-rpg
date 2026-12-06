@@ -294,5 +294,4 @@ actually succeeds.
   menu tab, and shortcut.
 - `src/interaction.rs`, `src/dungeon.rs`, and `src/nemi/dialogue.rs` produce quest actions and handle quest-dependent interactions.
   See [NPC dialogue](dialogue.md) for topic authoring and quest handler registration.
-- `src/save.rs`: bed-save snapshot and world restoration that consults journal
-  history.
+- [`src/save/systems.rs`](../../src/save/systems.rs): bed-save snapshot and world restoration that consults journal history.

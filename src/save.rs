@@ -2,6 +2,7 @@ mod capture;
 mod clock;
 mod content_ids;
 mod plugin;
+// Keep `std::io` available as `io` to the existing wire codec.
 #[path = "save/io.rs"]
 mod save_io;
 mod slot;
@@ -17,9 +18,9 @@ pub(crate) use plugin::{SaveNotice, SavePlugin};
 pub(crate) use save_io::{
     create_from_json, data_path, inspection_data, inspection_schema, read_save,
 };
-#[allow(
+#[expect(
     unused_imports,
-    reason = "SaveEntry is part of the crate's save-slot API"
+    reason = "Preserve the crate-level SaveEntry path even though callers infer the type"
 )]
 pub(crate) use slot::SaveEntry;
 pub(crate) use slot::{RunSave, SaveSlot};

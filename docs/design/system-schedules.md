@@ -36,8 +36,8 @@ the sections below identify the files that register their incoming and outgoing 
 | `CombatSystems::Resolve` | `Update`: `resolve_hits` → `delay_recovery_on_hit` → `mark_deaths` → `release_dead_colliders` → `update_hit_reactions` → `fade_looted_corpses` in [`src/combat.rs`](../../src/combat.rs). | Reactions, animations, audio and visual feedback, defeated-shot cleanup, corpse loot, quest credit, experience, save processing, and ranged HUD. |
 | `ExperienceUpdates` | `Update`: `age_notice` → `award_experience` in [`src/experience.rs`](../../src/experience.rs). | Save processing, experience notice, and Character, Quest and Map tabs. |
 | `SleepFadeSet` | `Update`: `advance_fade` in [`src/ui/sleep.rs`](../../src/ui/sleep.rs). | `BedSaveSet` and `SleepEffectsSet` read its requests. |
-| `BedSaveSet` | `Update`: `save_at_bed` in [`src/save.rs`](../../src/save.rs). | `renew_encounters` and `renew_pickups`, HUD, status bars, prompts, and ranged HUD. |
-| `SleepEffectsSet` | `Update`: `sleep_without_saving` in [`src/save.rs`](../../src/save.rs). | `renew_encounters` and `renew_pickups`. |
+| `BedSaveSet` | `Update`: `save_at_bed` in [`src/save/systems.rs`](../../src/save/systems.rs). | `renew_encounters` and `renew_pickups`, HUD, status bars, prompts, and ranged HUD. |
+| `SleepEffectsSet` | `Update`: `sleep_without_saving` in [`src/save/systems.rs`](../../src/save/systems.rs). | `renew_encounters` and `renew_pickups`. |
 
 The game also orders against Bevy's `InputSystems` in `PreUpdate`
 and `AnimationSystems`, `TransformSystems::Propagate` and `AssetEventSystems` in `PostUpdate`.
@@ -67,14 +67,14 @@ the normal UI sends that request only from `Sleeping`.
 | `Title` | Successful boot, pause's Quit to Title, or a rejected checkpoint during loading. `TitlePlugin` builds the screen on entry and enables title, name, profession, and save-picker UI ([`src/ui/title.rs`](../../src/ui/title.rs), [`src/ui/title/profession.rs`](../../src/ui/title/profession.rs), [`src/ui/title/picker.rs`](../../src/ui/title/picker.rs)). | Confirming a new character or loading a selected save requests `Loading`; title entities despawn on exit. | No / No |
 | `Loading` | New game, save picked in `Title` or `Paused`, or Continue from `GameOver`. `LoadingPlugin` waits for assets, scenes and collision readiness ([`src/loading.rs`](../../src/loading.rs)). | Requests `Playing` when ready, `Failed` on load error, or `Title` for a rejected checkpoint. Grounding and successful restoration are described [below](#startup-and-world-construction). | No / No |
 | `Playing` | Successful loading, closing or cancelling a modal, or finishing the sleep fade. Enables gameplay input, simulation, interactions, combat, progression and the player menu. | `cancel_attacks`, `cancel_blocking`, `clear_effects` and player-menu hiding run on exit ([`src/weapon.rs`](../../src/weapon.rs), [`src/blocking.rs`](../../src/blocking.rs), [`src/combat_feedback.rs`](../../src/combat_feedback.rs), [`src/ui/menu_ui.rs`](../../src/ui/menu_ui.rs)). | No / Yes, if a valid request exists and no transition is pending |
-| `GameOver` | `request_game_over` in `SavePlugin` detects a newly dead player; `DeathScreenPlugin` spawns and fades in the death UI ([`src/save.rs`](../../src/save.rs), [`src/ui/death_screen.rs`](../../src/ui/death_screen.rs)). | After the fade, Continue requests `Loading`; the death screen despawns on exit. | No / No |
+| `GameOver` | `SavePlugin` schedules `request_game_over` to detect a newly dead player; `DeathScreenPlugin` spawns and fades in the death UI ([`src/save/plugin.rs`](../../src/save/plugin.rs), [`src/ui/death_screen.rs`](../../src/ui/death_screen.rs)). | After the fade, Continue requests `Loading`; the death screen despawns on exit. | No / No |
 | `Paused` | Pause input in `Playing`. `GameUiPlugin` resets selection and enables pause UI; settings and the save picker can open here ([`src/ui/mod.rs`](../../src/ui/mod.rs), [`src/ui/settings.rs`](../../src/ui/settings.rs), [`src/ui/title/picker.rs`](../../src/ui/title/picker.rs)). | Resume requests `Playing`, loading a save requests `Loading`, and Quit to Title requests `Title`. `close_pause_confirm` and `despawn_picker_screen` clean up on exit. | Yes / No |
 | `Looting` | Corpse interaction. `LootUiPlugin` opens the modal for the active `LootTarget` ([`src/interaction.rs`](../../src/interaction.rs), [`src/ui/loot_ui.rs`](../../src/ui/loot_ui.rs)). | Closing or finding an invalid target returns to `Playing`; the modal despawns and `LootTarget` is cleared. | Yes / No |
 | `Storage` | Chest or weapon-rack interaction. `StorageUiPlugin` opens, refreshes and scrolls the panel ([`src/interaction.rs`](../../src/interaction.rs), [`src/ui/storage_ui.rs`](../../src/ui/storage_ui.rs)). | Close or an invalid target returns to `Playing`; the modal despawns and `ActiveChest` and `ActiveRack` are cleared. | Yes / No |
 | `Trading` | Dialogue selects Trade for an available merchant. `TradeUiPlugin` resets, opens and updates the trade panel ([`src/dialogue.rs`](../../src/dialogue.rs), [`src/ui/trade_ui.rs`](../../src/ui/trade_ui.rs)). | Close or an invalid merchant returns to `Playing`; the modal despawns and `ActiveMerchant` is cleared. | Yes / No |
 | `Crafting` | Cooking-pot or crafting-station interaction. `CraftingUiPlugin` opens the station's known recipe list ([`src/interaction.rs`](../../src/interaction.rs), [`src/ui/crafting_ui.rs`](../../src/ui/crafting_ui.rs)). | Closing or losing reach returns to `Playing`; the modal despawns and `ActiveCraftingStation` is cleared. | Yes / No |
 | `SleepMenu` | Bed interaction. `SleepPlugin` resets selection, opens the modal and handles sleep choices ([`src/interaction.rs`](../../src/interaction.rs), [`src/ui/sleep.rs`](../../src/ui/sleep.rs)). | Cancel requests `Playing`; either sleep action requests `Sleeping`. The modal despawns on exit. | Yes / No |
-| `Sleeping` | Either sleep choice from `SleepMenu`. `SleepPlugin` starts the fade; the fade gates sleep effects and the optional checkpoint ([`src/ui/sleep.rs`](../../src/ui/sleep.rs), [`src/save.rs`](../../src/save.rs)). | Fade completion requests `Playing`; the fade overlay despawns. The `SleepMenu` → `Sleeping` transition resumes on exit from the former and freezes on entry to the latter. | Yes / Yes, for Sleep and Save |
+| `Sleeping` | Either sleep choice from `SleepMenu`. `SleepPlugin` starts the fade; the fade gates sleep effects and the optional checkpoint ([`src/ui/sleep.rs`](../../src/ui/sleep.rs), [`src/save/systems.rs`](../../src/save/systems.rs)). | Fade completion requests `Playing`; the fade overlay despawns. The `SleepMenu` → `Sleeping` transition resumes on exit from the former and freezes on entry to the latter. | Yes / Yes, for Sleep and Save |
 | `Failed` | Catalog or world-loading failure. `refresh_prompt` displays the error; normal gameplay stays gated out ([`src/content.rs`](../../src/content.rs), [`src/loading.rs`](../../src/loading.rs), [`src/ui/mod.rs`](../../src/ui/mod.rs)). | No in-game exit transition or exit hook; the prompt calls for a restart. | No / No |
 
 ## Startup and world construction
@@ -86,7 +86,7 @@ the level-up burst meshes and shared material via `prepare_burst_assets` ([`src/
 and the player-shot and enemy-spit resources ([`src/ranged.rs`](../../src/ranged.rs), [`src/enemy/ranged.rs`](../../src/enemy/ranged.rs)).
 
 On entering `Loading`, `loading::load` runs after `save::reset_session`,
-so world construction sees the newly selected session ([`src/loading.rs`](../../src/loading.rs), [`src/save.rs`](../../src/save.rs)).
+so world construction sees the newly selected session ([`src/loading.rs`](../../src/loading.rs), [`src/save/systems.rs`](../../src/save/systems.rs)).
 `loading::check` triggers `SpawnWorld` once assets and catalogs are ready.
 Several plugins register `SpawnWorld` observers for their parts of the world,
 including `WorldPlugin`, `DungeonPlugin`, `ContentPlugin`, `GuardPlugin`, `CavePlugin`, `CrossingPlugin`, `InventoryPlugin`, `StoragePlugin`, `PracticeDummyPlugin` and `WormPlugin`.
@@ -99,7 +99,7 @@ and let loading wait before handing the world to gameplay.
 On exit from `Loading`, `ground_spawned_models`, `ground_surface_hatch`, `ground_encounters`, `ground_pickups` and `ground_dummy` place entities against the loaded world
 ([`src/world.rs`](../../src/world.rs), [`src/dungeon.rs`](../../src/dungeon.rs), [`src/enemy.rs`](../../src/enemy.rs), [`src/inventory.rs`](../../src/inventory.rs), [`src/practice_dummy.rs`](../../src/practice_dummy.rs)).
 The `Loading` → `Playing` transition runs `save::restore_actors`, `dungeon::restore_gate`, and `quest::sync_dead_npcs` → `quest::effects`
-([`src/save.rs`](../../src/save.rs), [`src/dungeon.rs`](../../src/dungeon.rs), [`src/quest.rs`](../../src/quest.rs)).
+([`src/save/systems.rs`](../../src/save/systems.rs), [`src/dungeon.rs`](../../src/dungeon.rs), [`src/quest.rs`](../../src/quest.rs)).
 Only the quest pair is chained on that transition.
 `EnemyPlugin` grounds encounters added later with `ground_new_encounters` in `Playing` `Update` ([`src/enemy.rs`](../../src/enemy.rs)).
 
@@ -228,7 +228,7 @@ See [Combat](combat.md), [Shields](shields.md), [Ranged weapons](ranged-weapons.
 
 ## Saving, sleep and renewal
 
-In `Playing`, [`src/save.rs`](../../src/save.rs) chains
+In `Playing`, [`src/save/plugin.rs`](../../src/save/plugin.rs) chains
 `clear_sleep_mask` → `record_disposable_deaths` → `age_notice` → `request_game_over`
 after interaction, Resolve, `ExperienceUpdates`, Nemi's reaction and guard provocation.
 `save_at_bed` follows those same producers as well as `request_game_over` and `SleepFadeSet`.
@@ -260,7 +260,7 @@ flowchart TD
    Both paths clear the day's meal and recompute the player pools at the same time they advance the clock.
    `content::renew_encounters` and `inventory::renew_pickups` consume `RenewArea`
    after both sets in `Playing` or `Sleeping`
-   ([`src/save.rs`](../../src/save.rs), [`src/content/placements.rs`](../../src/content/placements.rs),
+   ([`src/save/plugin.rs`](../../src/save/plugin.rs), [`src/content/placements.rs`](../../src/content/placements.rs),
    [`src/inventory.rs`](../../src/inventory.rs)).
 4. `advance_fade` requests `Playing` when the fade finishes.
    Exiting `Sleeping` removes the overlay and resumes animation playback
