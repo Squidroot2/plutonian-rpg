@@ -76,6 +76,21 @@ impl Inventory {
     pub fn loaded_count(&self, item: ItemKind) -> u32 {
         self.loaded.get(&item).copied().unwrap_or(0)
     }
+    /// Switch the chamber state of one copy without taking it out of the bag.
+    pub(crate) fn set_one_loaded(&mut self, item: ItemKind, loaded: bool) {
+        let count = self.loaded_count(item);
+        let next = if loaded {
+            assert!(count < self.count(item), "an empty copy must exist");
+            count + 1
+        } else {
+            count.checked_sub(1).expect("a loaded copy must exist")
+        };
+        if next == 0 {
+            self.loaded.remove(&item);
+        } else {
+            self.loaded.insert(item, next);
+        }
+    }
     pub fn add(&mut self, item: ItemKind, quantity: u32) -> bool {
         self.deposit(item, quantity, 0)
     }
@@ -104,23 +119,35 @@ impl Inventory {
     /// Remove `quantity` units, taking loaded weapons first.
     /// Returns the removed loaded count, or `None` when the stack is short.
     pub(crate) fn take(&mut self, item: ItemKind, quantity: u32) -> Option<u32> {
-        let count = self.count(item);
-        if quantity == 0 || quantity > count {
-            return None;
-        }
         let loaded = self.loaded_count(item).min(quantity);
+        self.take_with_loaded(item, quantity, loaded)
+            .then_some(loaded)
+    }
+
+    /// Remove one gear copy with the selected chamber state.
+    pub(crate) fn take_copy(&mut self, item: ItemKind, loaded: bool) -> Option<u32> {
+        let loaded = u32::from(loaded);
+        self.take_with_loaded(item, 1, loaded).then_some(loaded)
+    }
+
+    fn take_with_loaded(&mut self, item: ItemKind, quantity: u32, loaded: u32) -> bool {
+        let count = self.count(item);
+        let loaded_count = self.loaded_count(item);
+        if quantity == 0 || loaded > loaded_count || quantity - loaded > count - loaded_count {
+            return false;
+        }
         if quantity == count {
             self.stacks.remove(&item);
         } else {
             self.stacks.insert(item, count - quantity);
         }
-        let remaining = self.loaded_count(item) - loaded;
+        let remaining = loaded_count - loaded;
         if remaining == 0 {
             self.loaded.remove(&item);
         } else {
             self.loaded.insert(item, remaining);
         }
-        Some(loaded)
+        true
     }
     pub(crate) fn remove(&mut self, item: ItemKind, quantity: u32) -> bool {
         self.take(item, quantity).is_some()
@@ -152,10 +179,24 @@ impl Inventory {
         quantity: u32,
         placement: Option<Vec3>,
     ) -> Option<Pickup> {
-        if item == ItemKind::BeaconCore || placement.is_none() || !self.remove(item, quantity) {
+        self.drop_copies(item, quantity, placement, None)
+    }
+
+    fn drop_copies(
+        &mut self,
+        item: ItemKind,
+        quantity: u32,
+        placement: Option<Vec3>,
+        loaded: Option<bool>,
+    ) -> Option<Pickup> {
+        if item == ItemKind::BeaconCore || placement.is_none() {
             return None;
         }
-        Some(Pickup { item, quantity })
+        let removed = match loaded {
+            Some(loaded) => quantity == 1 && self.take_copy(item, loaded).is_some(),
+            None => self.remove(item, quantity),
+        };
+        removed.then_some(Pickup { item, quantity })
     }
 }
 #[derive(
@@ -180,6 +221,7 @@ pub struct Pickup<I = ItemKind> {
 pub struct DropRequest {
     pub item: ItemKind,
     pub quantity: u32,
+    pub loaded_copy: Option<bool>,
 }
 
 #[derive(Event)]
@@ -541,7 +583,17 @@ fn drop_items(
         return;
     };
     let placement = find_drop_position(&items, &spatial, entity, transform, request.item);
-    if let Some(pickup) = inventory.drop_stack(request.item, request.quantity, placement) {
+    let pickup = if request.loaded_copy.is_some() {
+        inventory.drop_copies(
+            request.item,
+            request.quantity,
+            placement,
+            request.loaded_copy,
+        )
+    } else {
+        inventory.drop_stack(request.item, request.quantity, placement)
+    };
+    if let Some(pickup) = pickup {
         spawn_pickup(
             &items,
             &mut commands,

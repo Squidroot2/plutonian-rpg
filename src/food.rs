@@ -106,6 +106,10 @@ impl MealEffects {
 pub(crate) struct Meal(Option<MealEffects>);
 
 impl Meal {
+    pub(crate) fn has_eaten(self) -> bool {
+        self.0.is_some()
+    }
+
     pub(crate) fn effects(self) -> MealEffects {
         self.0.unwrap_or_default()
     }
@@ -135,7 +139,7 @@ pub(crate) fn eat_food(
     let Ok((mut inventory, mut meal)) = players.single_mut() else {
         return;
     };
-    if meal.0.is_some() {
+    if meal.has_eaten() {
         notice.0 = "You've already eaten today.".into();
     } else if inventory.count(request.0) > 0 && inventory.remove(request.0, 1) {
         *meal = Meal(Some(effects));

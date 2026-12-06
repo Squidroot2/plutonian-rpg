@@ -702,7 +702,7 @@ pub(crate) fn pause(
         let escape = keys.just_pressed(KeyCode::Escape);
         if escape
             && menu.is_on(crate::ui::menu_ui::MenuTab::Inventory)
-            && drop_prompt.is_some_and(|mut ui| ui.cancel_drop())
+            && drop_prompt.is_some_and(|mut ui| ui.cancel_modal())
         {
             return;
         }

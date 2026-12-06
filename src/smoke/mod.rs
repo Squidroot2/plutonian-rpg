@@ -680,6 +680,7 @@ fn check_journal(
             commands.ecs.trigger(DropRequest {
                 item: ItemKind::Battery,
                 quantity: 1,
+                loaded_copy: None,
             });
             *step = ArenaStep::CloseCharacter(batteries);
         }
@@ -989,6 +990,7 @@ fn check_carrying_limits(
             commands.ecs.trigger(DropRequest {
                 item: ItemKind::LargeBoulder,
                 quantity: 1,
+                loaded_copy: None,
             });
             *step = ArenaStep::ResumeAfterDrop(remaining);
         }

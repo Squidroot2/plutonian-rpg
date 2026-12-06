@@ -174,6 +174,10 @@ Plain waits for elapsed time remain appropriate when no reaction deadline is ass
 
 - `--smoke-test` starts a standalone arena with nearby materials, equipment, a practice dummy, and the keeper and core.
   It checks tab switching, live physics while the menu is open, inventory quantities, equipped rows, the drop prompt, both polearms' hits and misses, and shortsword attachment and hits, including simultaneous strikes.
+  It also opens the Battery's item popup, checks that it blocks inventory navigation and Drop,
+  checks that the preview meshes are visible only to their own camera,
+  captures `/tmp/plutonian-inventory-item-popup.png`,
+  and checks that dismissing the popup removes the preview camera.
   It also checks a worm pursuit, dodge, bite, and defeat, the Character tab's XP total, armor swaps and attachment during movement, the 640×704 player-menu layout, wall collision, pause/resume, and fall recovery.
   After the equipment checks, it verifies that the unarmed player faces the direction of travel
   when sprinting right or toward the camera with Shift held.

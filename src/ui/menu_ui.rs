@@ -421,11 +421,15 @@ fn visible(show: bool) -> Visibility {
 fn scroll(
     menu: Res<PlayerMenu>,
     wheel: Res<AccumulatedMouseScroll>,
+    inventory: Option<Res<inventory_ui::InventoryUiState>>,
     mut panes: Query<(&ScrollPane, &RelativeCursorPosition, &mut ScrollPosition)>,
 ) {
     if wheel.delta.y != 0.0 {
         for (pane, cursor, mut position) in &mut panes {
-            if menu.accepts(pane.0) {
+            if menu.accepts(pane.0)
+                && !(pane.0 == MenuTab::Inventory
+                    && inventory.as_ref().is_some_and(|ui| ui.popup_is_open()))
+            {
                 scroll_hovered(wheel.delta.y, cursor, &mut position);
             }
         }
