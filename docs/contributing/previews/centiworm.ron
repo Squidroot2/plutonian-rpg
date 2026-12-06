@@ -1,0 +1,36 @@
+#![enable(implicit_some)]
+(
+    model: "centiworm",
+    shots: {
+        "idle": (
+            mount: Creature,
+            pose: (clip: "CentiwormIdle", frame: 10),
+            framing: (origin_height_m: 0.42, target_height_m: 0.0, distance_m: 4.5),
+        ),
+        "skitter": (
+            mount: Creature,
+            pose: (clip: "CentiwormSkitter", frame: 4),
+            framing: (origin_height_m: 0.42, target_height_m: 0.0, distance_m: 4.5),
+        ),
+        "windup": (
+            mount: Creature,
+            pose: (clip: "CentiwormAttack", frame: 6),
+            framing: (origin_height_m: 0.42, target_height_m: 0.1, distance_m: 4.5),
+        ),
+        "strike": (
+            mount: Creature,
+            pose: (clip: "CentiwormAttack", frame: 9),
+            framing: (origin_height_m: 0.42, target_height_m: 0.0, distance_m: 4.5),
+        ),
+        "recovery": (
+            mount: Creature,
+            pose: (clip: "CentiwormAttack", frame: 18),
+            framing: (origin_height_m: 0.42, target_height_m: 0.0, distance_m: 4.5),
+        ),
+        "death": (
+            mount: Creature,
+            pose: (clip: "CentiwormDeath", frame: 18),
+            framing: (origin_height_m: 0.42, target_height_m: 0.0, distance_m: 4.5),
+        ),
+    },
+)

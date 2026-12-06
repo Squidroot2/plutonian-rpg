@@ -104,4 +104,4 @@ pub(crate) const SAVE_FORMAT_VERSION: u16 = u16::from_le_bytes([HEADER[4], HEADE
 const MAX_SAVE_BYTES: usize = 1024 * 1024;
 
 const OLD_RELAY: ContentId = ContentId::new("old_relay");
-const RESPAWN_DAYS: u32 = RESTOCK_DAYS;
+pub(crate) const RESPAWN_DAYS: u32 = RESTOCK_DAYS;

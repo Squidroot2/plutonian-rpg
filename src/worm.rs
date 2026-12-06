@@ -37,13 +37,17 @@ pub(crate) const GROUND_OFFSET: f32 = 0.56;
 // Material names from the ice worm model.
 pub(crate) const MOUTH_MATERIAL: &str = "Warm throat";
 const CAVITY_MATERIAL: &str = "Mouth cavity";
+#[derive(Component, Default)]
+pub(crate) struct WarmThroat;
+
 #[derive(Component)]
+#[require(WarmThroat)]
 pub(crate) struct Worm;
 
 /// The jaws and inner mouth share a material copy local to this worm.
 #[derive(Component)]
-struct WormMouth {
-    material: Handle<StandardMaterial>,
+pub(crate) struct WormMouth {
+    pub(crate) material: Handle<StandardMaterial>,
     lit_color: LinearRgba,
     lit_emission: LinearRgba,
     dark_color: LinearRgba,
@@ -118,7 +122,7 @@ fn spawn_nest_lights(_: On<SpawnWorld>, layout: Res<WorldLayout>, mut commands: 
 fn bind_mouth(
     ready: On<WorldInstanceReady>,
     parents: Query<&ChildOf>,
-    worms: Query<(), With<Worm>>,
+    throats: Query<(), With<WarmThroat>>,
     children: Query<&Children>,
     mut parts: Query<(&GltfMaterialName, &mut MeshMaterial3d<StandardMaterial>)>,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -127,8 +131,8 @@ fn bind_mouth(
     let Ok(parent) = parents.get(ready.entity) else {
         return;
     };
-    let worm = parent.parent();
-    if !worms.contains(worm) {
+    let owner = parent.parent();
+    if !throats.contains(owner) {
         return;
     }
 
@@ -165,7 +169,7 @@ fn bind_mouth(
             .expect("a mouth mesh collected from this query must still have its material");
         material.0 = mouth.material.clone();
     }
-    commands.entity(worm).insert(mouth);
+    commands.entity(owner).insert(mouth);
 }
 
 fn fade_mouths(

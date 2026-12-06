@@ -220,7 +220,7 @@ fn enemy_stats_for(
 ) -> Result<EnemyStats, String> {
     let definition = enemies.get(archetype.id())?;
     match archetype {
-        EnemyArchetype::Worm | EnemyArchetype::Roach => {
+        EnemyArchetype::Worm | EnemyArchetype::Centiworm | EnemyArchetype::Roach => {
             let melee = definition.melee(0.0);
             Ok(EnemyStats {
                 archetype,
@@ -755,6 +755,18 @@ mod tests {
                     ),
                 ),
                 (
+                    id: "centiworm",
+                    level: 2,
+                    name: "Fixture Centiworm",
+                    health: 26,
+                    xp: 40,
+                    loot: [],
+                    behavior: Centiworm(
+                        speed_mps: 4.1,
+                        bite: (range_m: 1.75, windup_seconds: 0.35, recovery_seconds: 0.65, damage: 18),
+                    ),
+                ),
+                (
                     id: "relay_roach",
                     level: 1,
                     name: "Fixture Roach",
@@ -922,6 +934,8 @@ mod tests {
         let ranks = AttributeRanks::default();
         for (weapon_id, archetype) in [
             (ItemKind::FieldSpear, EnemyArchetype::Worm),
+            (ItemKind::FieldSpear, EnemyArchetype::Centiworm),
+            (ItemKind::Shortsword, EnemyArchetype::Centiworm),
             (ItemKind::Shortsword, EnemyArchetype::Hushcap),
             (ItemKind::FieldSpear, EnemyArchetype::Guard),
             (ItemKind::Shortsword, EnemyArchetype::Guard),
