@@ -111,6 +111,7 @@ pub(super) fn fight(
                 .expect("the shipped worm definition must exist"),
             Transform::from_translation(home),
             Area::Surface,
+            crate::enemy::EncounterClass::Disposable,
         );
         *phase = Encounter::Pursuit(home);
         orbit.yaw = 0.0;

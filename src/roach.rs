@@ -27,6 +27,7 @@ pub(crate) fn spawn(
     definition: &EnemyDefinition,
     home: Transform,
     area: Area,
+    class: enemy::EncounterClass,
 ) -> Entity {
     enemy::spawn_ground_melee(
         commands,
@@ -34,6 +35,7 @@ pub(crate) fn spawn(
         visuals.get(&MODEL),
         home,
         area,
+        class,
         definition.melee(GROUND_OFFSET),
         collider(),
     )

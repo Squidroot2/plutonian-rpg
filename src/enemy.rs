@@ -340,9 +340,37 @@ pub(crate) struct EnemyBody {
 #[derive(Component)]
 pub(crate) struct RenewedEncounter;
 
-/// Population actors are eligible for area renewal and repeatable rewards.
-#[derive(Component)]
-pub(crate) struct Disposable;
+/// How an encounter behaves at renewal, death, and reward time.
+///
+/// Disposable actors are populations: their bodies return with their area,
+/// their corpses clear at sleep, and their kills award repeatable,
+/// level-scaled XP. Consequential actors are individuals: their bodies,
+/// corpses, and contribution credit persist in a checkpoint, and their
+/// one-time reward is gated on player damage.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum EncounterClass {
+    #[default]
+    Disposable,
+    Consequential,
+}
+
+impl EncounterClass {
+    pub(crate) const fn is_disposable(self) -> bool {
+        matches!(self, Self::Disposable)
+    }
+
+    pub(crate) const fn is_consequential(self) -> bool {
+        matches!(self, Self::Consequential)
+    }
+
+    pub(crate) const fn from_consequential(consequential: bool) -> Self {
+        if consequential {
+            Self::Consequential
+        } else {
+            Self::Disposable
+        }
+    }
+}
 
 pub(crate) fn spawn_variant(
     commands: &mut Commands,
@@ -351,14 +379,21 @@ pub(crate) fn spawn_variant(
     home: Transform,
     area: Area,
     id: EncounterId,
+    class: EncounterClass,
 ) -> Entity {
     let entity = match definition.archetype() {
-        EnemyArchetype::Worm => crate::worm::spawn(commands, visuals, definition, home, area),
-        EnemyArchetype::Roach => crate::roach::spawn(commands, visuals, definition, home, area),
-        EnemyArchetype::Hushcap => crate::hushcap::spawn(commands, visuals, definition, home, area),
+        EnemyArchetype::Worm => {
+            crate::worm::spawn(commands, visuals, definition, home, area, class)
+        }
+        EnemyArchetype::Roach => {
+            crate::roach::spawn(commands, visuals, definition, home, area, class)
+        }
+        EnemyArchetype::Hushcap => {
+            crate::hushcap::spawn(commands, visuals, definition, home, area, class)
+        }
         EnemyArchetype::Guard => unreachable!("guards spawn through their scripted posts"),
     };
-    commands.entity(entity).insert((id, Disposable));
+    commands.entity(entity).insert((id, class));
     entity
 }
 
@@ -368,6 +403,7 @@ pub(crate) fn spawn_ground_melee(
     visual: &EnemyVisual,
     home: Transform,
     area: Area,
+    class: EncounterClass,
     config: GroundMelee,
     body: Collider,
 ) -> Entity {
@@ -377,6 +413,7 @@ pub(crate) fn spawn_ground_melee(
         visual,
         home,
         area,
+        class,
         config.body,
         (
             MeleePursuit {
@@ -397,13 +434,23 @@ pub(crate) fn spawn_enemy(
     visual: &EnemyVisual,
     transform: Transform,
     area: Area,
+    class: EncounterClass,
     config: EnemyBody,
     capabilities: impl Bundle,
 ) -> Entity {
+    let reward = match class {
+        EncounterClass::Disposable => {
+            crate::experience::ExperienceReward::disposable(config.experience, config.level)
+        }
+        EncounterClass::Consequential => {
+            crate::experience::ExperienceReward::new(config.experience)
+        }
+    };
     commands
         .spawn((
             Enemy,
             marker,
+            class,
             Name::new(config.name),
             EnemyPose::default(),
             visual.animations.clone(),
@@ -416,10 +463,7 @@ pub(crate) fn spawn_enemy(
             transform,
             capabilities,
         ))
-        .insert((
-            SessionEntity,
-            crate::experience::ExperienceReward::disposable(config.experience, config.level),
-        ))
+        .insert((SessionEntity, reward))
         .with_children(|root| {
             root.spawn((
                 PendingScene,
@@ -1168,6 +1212,7 @@ pub(crate) mod tests {
                 visuals.get(&roach::MODEL),
                 Transform::IDENTITY,
                 Area::Surface,
+                EncounterClass::Disposable,
                 body,
                 (),
             );
@@ -1214,6 +1259,7 @@ pub(crate) mod tests {
             visuals.get(&roach::MODEL),
             Transform::IDENTITY,
             Area::Surface,
+            EncounterClass::Disposable,
             EnemyBody {
                 name: "Empty creature".into(),
                 level: crate::level::Level::new(1).expect("valid level"),

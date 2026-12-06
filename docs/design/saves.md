@@ -34,13 +34,17 @@ saves at a bed.
 - Loose pickup stacks and their world positions, plus IDs of collected RON pickups.
 - Nemi's position, rotation, health and quest-related state.
 - Each authored encounter's position, rotation and health.
+  A placement marked `consequential: true` keeps this record even when its area is due for renewal;
+  disposable placements in a due area are rebuilt instead.
 - Remaining corpse loot stacks by encounter id,
   recorded only for dead consequential corpses with unlooted stacks.
+  Consequential placements share this path with the outpost guards.
 - The outpost guards' shared hostility.
 - The current day and the most recent disposable kill day in each area.
 - Caravan residents’ health, poses, and flee state after the wagons park, keyed by NPC ID.
-- XP contribution credit for living enemies and Nemi, keyed by stable encounter
+- XP contribution credit for living consequential encounters and Nemi, keyed by stable encounter
   identifiers because world loading recreates those actors.
+  Disposable placements never record contribution credit.
 
 The player is spawned at the configured starting point with the saved
 progression, inventory, equipment and experience restored as session state.

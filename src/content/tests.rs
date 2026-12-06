@@ -36,8 +36,12 @@ const PLACED_CONTENT: &str = r#"
     ],
     pickups: [(id: "relay_pike_cache", area: Surface, position: (5.5, 2.0, 3.0),
         stack: (item: "relay_pike", quantity: 1))],
-    encounters: [(id: "basin_roach_site", enemy: "basin_roach", area: Surface,
-        position: (7.0, 2.0, 110.0))],
+    encounters: [
+        (id: "basin_roach_site", enemy: "basin_roach", area: Surface,
+            position: (7.0, 2.0, 110.0)),
+        (id: "basin_roach_queen", enemy: "basin_roach", area: Surface,
+            position: (9.0, 2.0, 110.0), consequential: true),
+    ],
 )
 "#;
 

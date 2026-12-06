@@ -32,6 +32,7 @@ pub(crate) fn spawn(
     definition: &EnemyDefinition,
     home: Transform,
     area: Area,
+    class: enemy::EncounterClass,
 ) -> Entity {
     let stalk = (
         Vec3::Y * 0.53,
@@ -50,6 +51,7 @@ pub(crate) fn spawn(
         visuals.get(&MODEL),
         home,
         area,
+        class,
         definition.body(),
         (
             RangedAttack::new(area, spit),
