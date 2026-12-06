@@ -1,6 +1,7 @@
 use super::{
-    BAR_TRACK_COLOR, STATUS_BAR_BOTTOM_PX, STATUS_BAR_STACK_HEIGHT_PX, STATUS_BAR_TRACK_WIDTH_PX,
-    menu_ui::PlayerMenu, text_style,
+    BAR_TRACK_COLOR, HUD_SLOT_BG_ALPHA, STATUS_BAR_STACK_HEIGHT_PX, bottom_hud_side_spacer,
+    bottom_hud_track_spacer, hud_slot_glyph, hud_slot_node, menu_ui::PlayerMenu,
+    spawn_bottom_hud_row, text_style,
 };
 use crate::{
     GameState,
@@ -28,7 +29,6 @@ const DUAL_WIELD_GAP_PX: f32 = 6.0;
 /// Width of the two-handed icon: exact same total footprint as two one-handed
 /// squares plus the gap between them.
 const TWO_HAND_WIDTH_PX: f32 = ICON_SIZE_PX * 2.0 + DUAL_WIELD_GAP_PX;
-const SLOT_BG_ALPHA: f32 = 0.90;
 const HOLSTERED_ALPHA: f32 = 0.48;
 /// Gap between the ranged icons and the pouch readout beside them.
 const AMMO_TEXT_GAP_PX: f32 = 8.0;
@@ -276,43 +276,18 @@ fn setup(mut commands: Commands, assets: Option<Res<AssetServer>>) {
     let one_hand_default = icons.one_hand_empty.clone();
     commands.insert_resource(icons);
 
-    let root = commands
-        .spawn((
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(0),
-                right: px(0),
-                bottom: px(STATUS_BAR_BOTTOM_PX),
-                height: px(ICON_SIZE_PX),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
-            Pickable::IGNORE,
-        ))
-        .id();
+    let root = spawn_bottom_hud_row(&mut commands);
     // Mirror the three centered pool bars so the ranged HUD anchors at a fixed
     // offset past the reserved right-hand slot across all window widths.
-    commands.spawn((ChildOf(root), side_spacer(), Pickable::IGNORE));
-    commands.spawn((
-        ChildOf(root),
-        Node {
-            width: px(STATUS_BAR_TRACK_WIDTH_PX),
-            flex_shrink: 0.0,
-            ..default()
-        },
-        Pickable::IGNORE,
-    ));
+    commands.spawn((ChildOf(root), bottom_hud_side_spacer(), Pickable::IGNORE));
+    commands.spawn((ChildOf(root), bottom_hud_track_spacer(), Pickable::IGNORE));
     let right = commands
         .spawn((
             ChildOf(root),
             Node {
-                flex_basis: px(0),
-                flex_grow: 1.0,
-                min_width: px(0),
                 padding: UiRect::left(px(RIGHT_SLOT_RESERVE_PX)),
                 align_items: AlignItems::Center,
-                ..default()
+                ..bottom_hud_side_spacer()
             },
             Pickable::IGNORE,
         ))
@@ -379,15 +354,6 @@ fn setup(mut commands: Commands, assets: Option<Res<AssetServer>>) {
     }
 }
 
-fn side_spacer() -> Node {
-    Node {
-        flex_basis: px(0),
-        flex_grow: 1.0,
-        min_width: px(0),
-        ..default()
-    }
-}
-
 fn spawn_slot(
     commands: &mut Commands,
     parent: Entity,
@@ -399,16 +365,8 @@ fn spawn_slot(
     let slot = commands
         .spawn((
             ChildOf(parent),
-            Node {
-                display,
-                width: px(width),
-                height: px(ICON_SIZE_PX),
-                border: UiRect::all(px(1)),
-                border_radius: BorderRadius::all(px(2)),
-                overflow: Overflow::clip(),
-                ..default()
-            },
-            BackgroundColor(BAR_TRACK_COLOR.with_alpha(SLOT_BG_ALPHA)),
+            hud_slot_node(width, display),
+            BackgroundColor(BAR_TRACK_COLOR.with_alpha(HUD_SLOT_BG_ALPHA)),
             BorderColor::all(EMPTY_BORDER),
             Visibility::Hidden,
             Pickable::IGNORE,
@@ -434,20 +392,7 @@ fn spawn_slot(
         ))
         .id();
     let glyph = commands
-        .spawn((
-            ChildOf(slot),
-            SlotGlyph,
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(0),
-                top: px(0),
-                width: percent(100),
-                height: percent(100),
-                ..default()
-            },
-            ImageNode::new(default_image).with_mode(NodeImageMode::Stretch),
-            Pickable::IGNORE,
-        ))
+        .spawn((ChildOf(slot), SlotGlyph, hud_slot_glyph(default_image)))
         .id();
     commands
         .entity(slot)
@@ -700,7 +645,7 @@ fn apply_slot_visuals(
     visibility.set_if_neq(Visibility::Inherited);
     let alpha = if holstered { HOLSTERED_ALPHA } else { 1.0 };
     bg.set_if_neq(BackgroundColor(
-        BAR_TRACK_COLOR.with_alpha(SLOT_BG_ALPHA * alpha),
+        BAR_TRACK_COLOR.with_alpha(HUD_SLOT_BG_ALPHA * alpha),
     ));
     border.set_if_neq(BorderColor::all(state.border_color().with_alpha(alpha)));
 

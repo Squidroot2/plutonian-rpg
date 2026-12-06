@@ -93,6 +93,74 @@ const UUMMA_BAR_BOTTOM_PX: f32 = HEALTH_BAR_BOTTOM_PX + STATUS_BAR_HEIGHT_PX + S
 /// Vertical span of the three stacked pool bars (Stamina, Health, Uumma).
 pub(crate) const STATUS_BAR_STACK_HEIGHT_PX: f32 =
     UUMMA_BAR_BOTTOM_PX + STATUS_BAR_HEIGHT_PX - STATUS_BAR_BOTTOM_PX;
+pub(crate) const HUD_SLOT_BG_ALPHA: f32 = 0.90;
+
+/// Spawn a full-width absolute bottom HUD row aligned with the stacked pool bars.
+pub(crate) fn spawn_bottom_hud_row(commands: &mut Commands) -> Entity {
+    commands
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(0),
+                right: px(0),
+                bottom: px(STATUS_BAR_BOTTOM_PX),
+                height: px(STATUS_BAR_STACK_HEIGHT_PX),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+            Pickable::IGNORE,
+        ))
+        .id()
+}
+
+/// Flexible spacer for either side of a bottom HUD row.
+pub(crate) fn bottom_hud_side_spacer() -> Node {
+    Node {
+        flex_basis: px(0),
+        flex_grow: 1.0,
+        min_width: px(0),
+        ..default()
+    }
+}
+
+/// Fixed-width center spacer matching the centered pool-bar tracks.
+pub(crate) fn bottom_hud_track_spacer() -> Node {
+    Node {
+        width: px(STATUS_BAR_TRACK_WIDTH_PX),
+        flex_shrink: 0.0,
+        ..default()
+    }
+}
+
+/// Framed HUD icon slot node sized to the pool-bar stack height.
+pub(crate) fn hud_slot_node(width: f32, display: Display) -> Node {
+    Node {
+        display,
+        width: px(width),
+        height: px(STATUS_BAR_STACK_HEIGHT_PX),
+        border: UiRect::all(px(1)),
+        border_radius: BorderRadius::all(px(2)),
+        overflow: Overflow::clip(),
+        ..default()
+    }
+}
+
+/// Stretched glyph image filling its parent HUD icon slot.
+pub(crate) fn hud_slot_glyph(image: Handle<Image>) -> impl Bundle {
+    (
+        Node {
+            position_type: PositionType::Absolute,
+            left: px(0),
+            top: px(0),
+            width: percent(100),
+            height: percent(100),
+            ..default()
+        },
+        ImageNode::new(image).with_mode(NodeImageMode::Stretch),
+        Pickable::IGNORE,
+    )
+}
 #[derive(Component)]
 struct StatusText;
 #[derive(Component)]

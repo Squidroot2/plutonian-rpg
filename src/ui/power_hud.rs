@@ -1,6 +1,7 @@
 use super::{
-    BAR_TRACK_COLOR, STATUS_BAR_BOTTOM_PX, STATUS_BAR_STACK_HEIGHT_PX, STATUS_BAR_TRACK_WIDTH_PX,
-    menu_ui::PlayerMenu,
+    BAR_TRACK_COLOR, HUD_SLOT_BG_ALPHA, STATUS_BAR_STACK_HEIGHT_PX, bottom_hud_side_spacer,
+    bottom_hud_track_spacer, hud_slot_glyph, hud_slot_node, menu_ui::PlayerMenu,
+    spawn_bottom_hud_row,
 };
 use crate::{
     GameState,
@@ -21,7 +22,6 @@ const POWER_ICON_GAP_PX: f32 = 12.0;
 /// Square side length matching the three stacked pool bars and one-handed
 /// ranged weapon slots.
 const ICON_SIZE_PX: f32 = STATUS_BAR_STACK_HEIGHT_PX;
-const SLOT_BG_ALPHA: f32 = 0.90;
 const UNAFFORDABLE_BG_ALPHA: f32 = 0.65;
 const AFFORDABLE_BORDER: Color = Color::srgb(0.36, 0.78, 0.88);
 const UNAFFORDABLE_BORDER: Color = Color::srgb(0.34, 0.38, 0.42);
@@ -132,21 +132,7 @@ pub(crate) fn displayed_power(world: &mut World) -> Option<(ContentId, bool)> {
 fn setup(mut commands: Commands, assets: Option<Res<AssetServer>>) {
     commands.insert_resource(PowerIconAssets::load(assets.as_deref()));
 
-    let root = commands
-        .spawn((
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(0),
-                right: px(0),
-                bottom: px(STATUS_BAR_BOTTOM_PX),
-                height: px(ICON_SIZE_PX),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
-            Pickable::IGNORE,
-        ))
-        .id();
+    let root = spawn_bottom_hud_row(&mut commands);
     // Mirror the centered pool-bar stack so the active Power icon stays anchored
     // at a fixed offset to the left of the bars across all window widths, even
     // while individual pool bars fade out.
@@ -154,13 +140,10 @@ fn setup(mut commands: Commands, assets: Option<Res<AssetServer>>) {
         .spawn((
             ChildOf(root),
             Node {
-                flex_basis: px(0),
-                flex_grow: 1.0,
-                min_width: px(0),
                 padding: UiRect::right(px(POWER_ICON_GAP_PX)),
                 justify_content: JustifyContent::FlexEnd,
                 align_items: AlignItems::Center,
-                ..default()
+                ..bottom_hud_side_spacer()
             },
             Pickable::IGNORE,
         ))
@@ -169,16 +152,8 @@ fn setup(mut commands: Commands, assets: Option<Res<AssetServer>>) {
         .spawn((
             ChildOf(left),
             PowerHudSlot,
-            Node {
-                display: Display::None,
-                width: px(ICON_SIZE_PX),
-                height: px(ICON_SIZE_PX),
-                border: UiRect::all(px(1)),
-                border_radius: BorderRadius::all(px(2)),
-                overflow: Overflow::clip(),
-                ..default()
-            },
-            BackgroundColor(BAR_TRACK_COLOR.with_alpha(SLOT_BG_ALPHA)),
+            hud_slot_node(ICON_SIZE_PX, Display::None),
+            BackgroundColor(BAR_TRACK_COLOR.with_alpha(HUD_SLOT_BG_ALPHA)),
             BorderColor::all(AFFORDABLE_BORDER),
             Pickable::IGNORE,
         ))
@@ -186,36 +161,10 @@ fn setup(mut commands: Commands, assets: Option<Res<AssetServer>>) {
     commands.spawn((
         ChildOf(slot),
         PowerHudGlyph,
-        Node {
-            position_type: PositionType::Absolute,
-            left: px(0),
-            top: px(0),
-            width: percent(100),
-            height: percent(100),
-            ..default()
-        },
-        ImageNode::default().with_mode(NodeImageMode::Stretch),
-        Pickable::IGNORE,
+        hud_slot_glyph(Handle::default()),
     ));
-    commands.spawn((
-        ChildOf(root),
-        Node {
-            width: px(STATUS_BAR_TRACK_WIDTH_PX),
-            flex_shrink: 0.0,
-            ..default()
-        },
-        Pickable::IGNORE,
-    ));
-    commands.spawn((
-        ChildOf(root),
-        Node {
-            flex_basis: px(0),
-            flex_grow: 1.0,
-            min_width: px(0),
-            ..default()
-        },
-        Pickable::IGNORE,
-    ));
+    commands.spawn((ChildOf(root), bottom_hud_track_spacer(), Pickable::IGNORE));
+    commands.spawn((ChildOf(root), bottom_hud_side_spacer(), Pickable::IGNORE));
 }
 
 fn refresh(
@@ -225,11 +174,11 @@ fn refresh(
     dialogue: Res<Dialogue>,
     icons: Res<PowerIconAssets>,
     player: Query<(&KnownPowers, &Uumma), (With<Player>, Without<Dead>)>,
-    mut slot: Single<
+    slot: Single<
         (&mut Node, &mut BackgroundColor, &mut BorderColor),
         (With<PowerHudSlot>, Without<PowerHudGlyph>),
     >,
-    mut glyph: Single<&mut ImageNode, With<PowerHudGlyph>>,
+    glyph: Single<&mut ImageNode, With<PowerHudGlyph>>,
 ) {
     let playing = *state.get() == GameState::Playing && !menu.is_open() && !dialogue.is_open();
     let view = powers
@@ -240,13 +189,14 @@ fn refresh(
             resolve_hud_view(known, uumma, powers)
         });
 
-    let (slot_node, bg, border) = &mut *slot;
+    let (mut slot_node, mut bg, mut border) = slot.into_inner();
+    let mut glyph = glyph.into_inner();
     let PowerHudView::Visible { power, affordable } = view else {
-        hide_slot(slot_node, &mut glyph);
+        hide_slot(&mut slot_node, &mut glyph);
         return;
     };
     let Some(handle) = icons.handle(power) else {
-        hide_slot(slot_node, &mut glyph);
+        hide_slot(&mut slot_node, &mut glyph);
         return;
     };
 
@@ -254,7 +204,7 @@ fn refresh(
         slot_node.display = Display::Flex;
     }
     let (bg_alpha, border_color, tint) = if affordable {
-        (SLOT_BG_ALPHA, AFFORDABLE_BORDER, Color::WHITE)
+        (HUD_SLOT_BG_ALPHA, AFFORDABLE_BORDER, Color::WHITE)
     } else {
         (
             UNAFFORDABLE_BG_ALPHA,
@@ -272,7 +222,7 @@ fn refresh(
     }
 }
 
-fn hide_slot(slot_node: &mut Node, glyph: &mut ImageNode) {
+fn hide_slot(slot_node: &mut Mut<Node>, glyph: &mut Mut<ImageNode>) {
     if slot_node.display != Display::None {
         slot_node.display = Display::None;
     }
@@ -417,18 +367,12 @@ mod tests {
     fn affordability_uses_exact_catalog_cost_threshold() {
         let powers = test_powers();
         let heal_cost = f64::from(powers.get(HEAL).expect("heal").cost);
-        let bolt_cost = f64::from(powers.get(CRYSTAL_BOLT).expect("crystal_bolt").cost);
-        assert!(
-            heal_cost > bolt_cost,
-            "test assumes Heal costs more than Crystal Bolt so switching re-evaluates tint"
-        );
 
         let mut known = KnownPowers::default();
         known.learn(HEAL);
-        known.learn(CRYSTAL_BOLT);
         known.set_active(Some(HEAL)).expect("heal active");
 
-        // Exactly equal to cost is affordable.
+        // Exactly equal to cost is affordable; slightly below is unaffordable.
         let mut uumma = Uumma::new(heal_cost + 20.0, 1.0);
         uumma.spend(20.0);
         assert_eq!(
@@ -438,8 +382,6 @@ mod tests {
                 affordable: true,
             }
         );
-
-        // Slightly below Heal's cost is unaffordable for Heal, but affordable for Crystal Bolt.
         uumma.spend(0.01);
         assert_eq!(
             resolve_hud_view(&known, &uumma, powers),
@@ -448,11 +390,38 @@ mod tests {
                 affordable: false,
             }
         );
-        known.set_active(Some(CRYSTAL_BOLT)).expect("bolt active");
+
+        // Switching between two Powers with different costs re-evaluates affordability
+        // without assuming any cost ordering in the shipped catalog.
+        let synthetic: Powers = ron::from_str(
+            r#"[
+                (id: "expensive", name: "Expensive", targeting: SelfHeal(strength: 10),
+                    cost: 40, cast_s: 1.0, min_focus: 1),
+                (id: "cheap", name: "Cheap", targeting: SelfHeal(strength: 10),
+                    cost: 20, cast_s: 1.0, min_focus: 1),
+            ]"#,
+        )
+        .expect("synthetic power catalog");
+        let expensive = ContentId::new("expensive");
+        let cheap = ContentId::new("cheap");
+        let mut switch_known = KnownPowers::default();
+        switch_known.learn(expensive);
+        switch_known.learn(cheap);
+        switch_known.set_active(Some(expensive)).expect("expensive");
+        let mut mid_uumma = Uumma::new(40.0, 1.0);
+        mid_uumma.spend(10.0);
         assert_eq!(
-            resolve_hud_view(&known, &uumma, powers),
+            resolve_hud_view(&switch_known, &mid_uumma, &synthetic),
             PowerHudView::Visible {
-                power: CRYSTAL_BOLT,
+                power: expensive,
+                affordable: false,
+            }
+        );
+        switch_known.set_active(Some(cheap)).expect("cheap");
+        assert_eq!(
+            resolve_hud_view(&switch_known, &mid_uumma, &synthetic),
+            PowerHudView::Visible {
+                power: cheap,
                 affordable: true,
             }
         );
