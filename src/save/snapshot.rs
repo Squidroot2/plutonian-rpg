@@ -40,7 +40,7 @@ impl Snapshot {
     pub(crate) fn dead_npcs(&self) -> impl Iterator<Item = NpcId> + '_ {
         self.npcs
             .iter()
-            .filter(|(_, actor)| actor.actor.health <= 0.0)
+            .filter(|(_, actor)| actor.actor.dead)
             .map(|(&id, _)| id)
     }
 
@@ -71,7 +71,7 @@ impl Snapshot {
                 || self.journal.has_occurred(QuestAction::CaravanArrived))
             && self.npcs.iter().all(|(&id, actor)| {
                 (id == NpcId::Nemi || NpcId::CARAVAN.contains(&id))
-                    && actor.actor.is_valid(f64::from(u16::MAX))
+                    && actor.actor.is_valid()
                     && actor.flee.is_valid()
             })
             && GuardPost::VARIANTS
@@ -80,7 +80,7 @@ impl Snapshot {
             && self
                 .encounters
                 .values()
-                .all(|encounter| encounter.is_valid(f64::from(u16::MAX)))
+                .all(|encounter| encounter.actor.is_valid())
     }
 
     pub(super) fn valid_state(&self) -> bool {
@@ -101,14 +101,14 @@ impl Snapshot {
                 .experience
                 .npc_contributions
                 .iter()
-                .all(|id| self.npcs.get(id).is_some_and(|npc| npc.actor.health > 0.0))
+                .all(|id| self.npcs.get(id).is_some_and(|npc| !npc.actor.dead))
             && self.experience.encounter_contributions.iter().all(|id| {
                 // Structural decoding cannot see the placement catalog, so it
                 // accepts any recorded encounter that is present and alive.
                 // Catalog-aware loading prunes records for disposable placements.
                 self.encounters
                     .get(id)
-                    .is_some_and(|encounter| encounter.actor.health > 0.0)
+                    .is_some_and(|encounter| !encounter.actor.dead)
             })
             && self.chests.valid_stacks()
             && self.dungeons.contains_key(&OLD_RELAY)
@@ -129,7 +129,7 @@ impl Snapshot {
                     && self
                         .encounters
                         .get(id)
-                        .is_some_and(|encounter| encounter.actor.health <= 0.0)
+                        .is_some_and(|encounter| encounter.actor.dead)
             })
             && self.powers.active.is_none_or(|id| self.powers.knows(id))
             && self
@@ -240,7 +240,7 @@ impl Snapshot {
                 && self
                     .encounters
                     .get(id)
-                    .is_some_and(|encounter| encounter.actor.health <= 0.0)
+                    .is_some_and(|encounter| encounter.actor.dead)
         });
         self.experience.encounter_contributions.retain(|id| {
             classes.get(id) == Some(&EncounterClass::Consequential)

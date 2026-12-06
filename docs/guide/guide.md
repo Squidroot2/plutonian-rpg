@@ -10,8 +10,9 @@ Choose **Load Game** to choose a save made at the bed in the starting tent.
 You can also choose **Load Game** from the pause menu to replace the current run with a save.
 Press E near the bed to open the sleep menu.
 **Sleep** advances the day without saving.
-**Sleep and Save** also creates a new save for the current run with the morning's health.
+**Sleep and Save** also creates a new save for the current run.
 Both choices fully heal you and every living character and creature in every area.
+Loading a save also restores living characters and creatures to full health.
 Sleeping does not revive defeated foes.
 The day advances only when you sleep.
 Loot your kills before you sleep:

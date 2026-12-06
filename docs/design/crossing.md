@@ -51,5 +51,6 @@ Both rack slots hold a weapon upright by its grip,
   so a guard can reach a shortsword or a polearm at the same height.
 The player’s own cot is the save point.
 
-The bed checkpoint preserves health, defeated poses, and active flee state.
+The bed checkpoint preserves defeated state, defeated poses, and active flee state.
+Living caravan residents load at full health.
 A peaceful survivor restores at home if the wagons had parked, including a villager still on the walk at save time.

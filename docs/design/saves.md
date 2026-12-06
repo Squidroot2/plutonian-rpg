@@ -34,8 +34,8 @@ saves at a bed.
 - The background profession chosen at creation, shown on the Character tab.
 - Storage chest contents, the weapon rack's two slots, and dungeon progress, including the Old Relay gate.
 - Loose pickup stacks and their world positions, plus IDs of collected RON pickups.
-- Nemi's position, rotation, health and quest-related state.
-- Each authored encounter's position, rotation and health.
+- Nemi's position, rotation, defeated state, and quest-related state.
+- Each authored encounter's position, rotation, and defeated state.
   A placement marked `consequential: true` keeps this record even when its area is due for renewal;
   disposable placements in a due area are rebuilt instead.
 - Remaining corpse loot stacks by encounter id,
@@ -43,13 +43,13 @@ saves at a bed.
   Consequential placements share this path with the outpost guards.
 - The outpost guards' shared hostility.
 - The current day and the most recent disposable kill day in each area.
-- Caravan residents’ health, poses, and flee state after the wagons park, keyed by NPC ID.
+- Caravan residents’ defeated state, poses, and flee state after the wagons park, keyed by NPC ID.
 - XP contribution credit for living consequential encounters and Nemi, keyed by stable encounter
   identifiers because world loading recreates those actors.
   Disposable placements never record contribution credit.
 
-All saved actor health reflects the morning after sleep:
-living actors are at full health and defeated actors remain defeated.
+The checkpoint records whether each saved actor is dead.
+Living actors load at their current maximum health, and defeated actors remain defeated.
 The player is spawned at the configured starting point with the saved
 progression, inventory, equipment and experience restored as session state.
 Nemi and encounter poses, health, contribution credit and loot are applied
@@ -94,7 +94,7 @@ It validates saved item, Power, and recipe IDs against their current catalogs wh
 If an equipped item no longer meets its slot or Strength rules, the game returns it to the bag.
 A missing item definition or a full stack that prevents returning gear produces an error and preserves the disk checkpoint.
 
-When spawning actors, the game clamps a living enemy’s saved health to its configured maximum and keeps defeated enemies defeated.
+Living actors use the maximum health derived from their current attributes or catalog definitions.
 New encounter placements start fresh, and removed placements and their pending XP credit are omitted.
 Authored pickups are reconstructed from the current placement catalog and the checkpoint’s set of collected IDs.
 A pickup whose placement renews with its area is not kept as collected once that area renews,
@@ -208,7 +208,7 @@ and records its outcome, completed objective IDs, and the number of items crafte
 Inventories and each chest map item IDs to quantities,
 while equipment maps slot names to item IDs.
 Pickups contain a stack and a three-coordinate position.
-Each encounter and persistent NPC records its position, quaternion rotation, and health,
+Each encounter and persistent NPC records its position, quaternion rotation, and boolean `dead` flag,
 plus the NPC's flee state where it has one.
 Dead consequential corpses with unlooted stacks add an entry
 to the separate encounter-keyed corpse loot map.

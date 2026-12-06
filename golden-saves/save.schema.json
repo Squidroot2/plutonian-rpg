@@ -497,9 +497,8 @@
     "SavedActor": {
       "type": "object",
       "properties": {
-        "health": {
-          "type": "number",
-          "format": "double"
+        "dead": {
+          "type": "boolean"
         },
         "position": {
           "type": "array",
@@ -524,7 +523,7 @@
       "required": [
         "position",
         "rotation",
-        "health"
+        "dead"
       ]
     },
     "SavedEncounter": {

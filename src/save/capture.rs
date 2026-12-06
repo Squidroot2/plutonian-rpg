@@ -3,7 +3,6 @@ use super::*;
 pub(super) type EncounterToSave = (
     &'static EncounterId,
     &'static Transform,
-    &'static Health,
     &'static CorpseLoot,
     &'static ExperienceReward,
     &'static EncounterClass,
@@ -33,16 +32,16 @@ pub(super) fn capture_encounters(
 ) -> BTreeMap<EncounterId, SavedEncounter> {
     encounters
         .iter()
-        .filter(|(_, _, _, loot, _, class, _)| {
+        .filter(|(_, _, loot, _, class, _)| {
             // A due area replaces its disposable bodies, so saving them would
             // resurrect dead populations on load. Individuals always persist.
             !(class.is_disposable() && due.contains(&loot.area))
         })
-        .map(|(&id, transform, health, _, _, _, dead)| {
+        .map(|(&id, transform, _, _, _, dead)| {
             (
                 id,
                 SavedEncounter {
-                    actor: SavedActor::capture_after_sleep(transform, health, dead),
+                    actor: SavedActor::capture(transform, dead),
                 },
             )
         })
@@ -59,7 +58,7 @@ pub(super) fn capture_corpse_loot(
 ) -> BTreeMap<EncounterId, Vec<Pickup>> {
     encounters
         .iter()
-        .filter_map(|(&id, _, _, loot, _, class, dead)| {
+        .filter_map(|(&id, _, loot, _, class, dead)| {
             if captured.contains_key(&id) && dead && class.is_consequential() && !loot.is_empty() {
                 Some((id, loot.stacks.clone()))
             } else {
@@ -83,7 +82,7 @@ pub(super) fn capture_experience(
             .collect(),
         encounter_contributions: encounters
             .iter()
-            .filter(|(_, _, _, _, reward, class, dead)| {
+            .filter(|(_, _, _, reward, class, dead)| {
                 class.is_consequential() && !dead && reward.player_contributed
             })
             .map(|(&id, ..)| id)
@@ -92,26 +91,22 @@ pub(super) fn capture_experience(
 }
 
 pub(super) fn capture_npcs(
-    caravan: &Query<
-        (&NpcId, &Transform, &Health, &FleeState, Has<Dead>),
-        (Without<Nemi>, Without<Player>),
-    >,
-    (nemi_pose, nemi_health, nemi_flee, nemi_dead): (&Transform, &Health, &FleeState, bool),
+    caravan: &Query<(&NpcId, &Transform, &FleeState, Has<Dead>), (Without<Nemi>, Without<Player>)>,
+    (nemi_pose, nemi_flee, nemi_dead): (&Transform, &FleeState, bool),
 ) -> BTreeMap<NpcId, SavedNpc> {
     caravan
         .iter()
         .chain(std::iter::once((
             &NpcId::Nemi,
             nemi_pose,
-            nemi_health,
             nemi_flee,
             nemi_dead,
         )))
-        .map(|(&id, pose, health, flee, dead)| {
+        .map(|(&id, pose, flee, dead)| {
             (
                 id,
                 SavedNpc {
-                    actor: SavedActor::capture_after_sleep(pose, health, dead),
+                    actor: SavedActor::capture(pose, dead),
                     flee: flee.snapshot(),
                 },
             )

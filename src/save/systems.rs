@@ -39,22 +39,10 @@ pub(crate) fn save_at_bed(
         ),
         (Without<Dead>, Without<Nemi>, Without<EncounterId>),
     >,
-    nemi: Query<
-        (
-            &Transform,
-            &Health,
-            &FleeState,
-            &ExperienceReward,
-            Has<Dead>,
-        ),
-        With<Nemi>,
-    >,
+    nemi: Query<(&Transform, &FleeState, &ExperienceReward, Has<Dead>), With<Nemi>>,
     encounters: Query<EncounterToSave>,
     pickups: Query<(&Pickup, &Transform), Without<PlacedPickup>>,
-    caravan: Query<
-        (&NpcId, &Transform, &Health, &FleeState, Has<Dead>),
-        (Without<Nemi>, Without<Player>),
-    >,
+    caravan: Query<(&NpcId, &Transform, &FleeState, Has<Dead>), (Without<Nemi>, Without<Player>)>,
     (next, collected, placements): (
         Res<NextState<GameState>>,
         Res<CollectedPickups>,
@@ -78,6 +66,7 @@ pub(crate) fn save_at_bed(
     ),
     mut commands: Commands,
     corpses: Query<(Entity, &CorpseLoot, &EncounterClass), With<Dead>>,
+    mut living_npcs: Query<&mut Health, (Without<Dead>, Without<Player>)>,
 ) {
     if !requests.read().any(|request| beds.contains(request.0))
         || !matches!(*next, NextState::Unchanged)
@@ -104,7 +93,7 @@ pub(crate) fn save_at_bed(
     else {
         return;
     };
-    let Ok((pose, health, nemi, nemi_reward, nemi_dead)) = nemi.single() else {
+    let Ok((pose, nemi, nemi_reward, nemi_dead)) = nemi.single() else {
         return;
     };
     if player.area != Area::Surface {
@@ -147,7 +136,7 @@ pub(crate) fn save_at_bed(
             relay_last_kill: next_clock.relay_last_kill,
         },
         collected_pickups: collected_pickups_after_renewal(&collected, &placements, &due),
-        npcs: capture_npcs(&caravan, (pose, health, nemi, nemi_dead)),
+        npcs: capture_npcs(&caravan, (pose, nemi, nemi_dead)),
         merchants: merchants
             .iter()
             .map(|merchant| (merchant.id(), merchant.saved_after_sleep(next_clock.day)))
@@ -165,6 +154,7 @@ pub(crate) fn save_at_bed(
                 &mut merchants,
                 &mut commands,
                 &corpses,
+                &mut living_npcs,
             );
             "Game saved."
         }
@@ -195,6 +185,7 @@ fn commit_sleep_effects(
     merchants: &mut Query<&mut Merchant>,
     commands: &mut Commands,
     corpses: &Query<(Entity, &CorpseLoot, &EncounterClass), With<Dead>>,
+    living_npcs: &mut Query<&mut Health, (Without<Dead>, Without<Player>)>,
 ) {
     *clock = next;
     for area in due {
@@ -207,15 +198,11 @@ fn commit_sleep_effects(
         pools.apply(&ranks.effects());
     }
     pools.health.restore();
-    // Defer non-player healing so the bed save can read health before committing sleep.
-    commands.queue(|world: &mut World| {
-        let mut actors = world.query_filtered::<&mut Health, (Without<Dead>, Without<Player>)>();
-        for mut health in actors.iter_mut(world) {
-            if !health.is_full() {
-                health.restore();
-            }
+    for mut health in living_npcs {
+        if !health.is_full() {
+            health.restore();
         }
-    });
+    }
     last_discovery.0 = None;
     for (corpse, loot, class) in corpses {
         if class.is_disposable() {
@@ -246,6 +233,7 @@ pub(super) fn sleep_without_saving(
     mut notice: ResMut<SaveNotice>,
     mut commands: Commands,
     corpses: Query<(Entity, &CorpseLoot, &EncounterClass), With<Dead>>,
+    mut living_npcs: Query<&mut Health, (Without<Dead>, Without<Player>)>,
 ) {
     let Some(_request) = requests.read().find(|request| beds.contains(request.0)) else {
         return;
@@ -267,6 +255,7 @@ pub(super) fn sleep_without_saving(
         &mut merchants,
         &mut commands,
         &corpses,
+        &mut living_npcs,
     );
     *notice = SaveNotice {
         text: Some("A new day dawns."),
@@ -400,8 +389,8 @@ pub(super) fn restore_actors(
         if let Some(encounter) = save.encounters.get(id) {
             // Keep the freshly spawned (authored) pose of living guards so the
             // player can leave the cot without guards regrouping around it.
-            if matches!(id, EncounterId::Guard(_)) && encounter.actor.health > 0.0 {
-                health.set_current(encounter.actor.health);
+            if matches!(id, EncounterId::Guard(_)) && !encounter.actor.dead {
+                health.restore();
             } else {
                 encounter
                     .actor
@@ -409,7 +398,7 @@ pub(super) fn restore_actors(
             }
             reward.player_contributed =
                 class.is_consequential() && save.experience.encounter_contributions.contains(id);
-            if encounter.actor.health <= 0.0 {
+            if encounter.actor.dead {
                 match save.corpse_loot.get(id) {
                     Some(stacks) if !stacks.is_empty() => loot.stacks.clone_from(stacks),
                     // No un-hide here: reset_session despawns every
