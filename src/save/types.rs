@@ -1,0 +1,187 @@
+use super::*;
+
+#[derive(Component)]
+pub(crate) struct Bed;
+
+#[derive(Message)]
+/// Request saving the current run at the bed identified by this entity.
+///
+/// The entity is the bed's runtime Bevy entity, not the player or save-slot
+/// entity; the save system checks that it has the [`Bed`] component.
+pub(crate) struct SaveAtBed(pub(crate) Entity);
+
+#[derive(Message)]
+pub(crate) struct SleepWithoutSaving(pub(crate) Entity);
+
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct BedSaveSet;
+
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct SleepEffectsSet;
+
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum EncounterId {
+    Guard(GuardPost),
+    Added(ContentId),
+}
+
+impl EncounterId {
+    pub(crate) fn key(self) -> ContentId {
+        match self {
+            Self::Guard(post) => post.key(),
+            Self::Added(id) => id,
+        }
+    }
+
+    pub(super) fn from_key(id: ContentId) -> Self {
+        GuardPost::from_key(id).map_or(Self::Added(id), Self::Guard)
+    }
+}
+
+#[derive(
+    Clone,
+    bitcode::Encode,
+    bitcode::Decode,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
+#[schemars(deny_unknown_fields)]
+pub(crate) struct SavedPickup<K = ItemKind> {
+    pub(crate) stack: Pickup<K>,
+    pub(crate) position: [f32; 3],
+}
+
+#[derive(
+    Clone,
+    bitcode::Encode,
+    bitcode::Decode,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
+#[schemars(deny_unknown_fields)]
+pub(super) struct SavedActor {
+    pub(super) position: [f32; 3],
+    pub(super) rotation: [f32; 4],
+    pub(super) health: f64,
+}
+
+impl SavedActor {
+    pub(super) fn capture(transform: &Transform, health: &Health) -> Self {
+        Self {
+            position: transform.translation.to_array(),
+            rotation: transform.rotation.to_array(),
+            health: health.current(),
+        }
+    }
+
+    pub(super) fn is_valid(&self, max_health: f64) -> bool {
+        Vec3::from_array(self.position).is_finite()
+            && Quat::from_array(self.rotation).is_normalized()
+            && self.health <= max_health
+    }
+
+    pub(super) fn restore(
+        &self,
+        transform: &mut Transform,
+        health: &mut Health,
+        entity: &mut EntityCommands,
+    ) {
+        transform.translation = self.position.into();
+        transform.rotation = Quat::from_array(self.rotation);
+        health.set_current(self.health);
+        if self.health <= 0.0 {
+            entity.insert(Dead).remove::<Collider>();
+        }
+    }
+}
+
+#[derive(
+    Clone,
+    bitcode::Encode,
+    bitcode::Decode,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
+#[schemars(deny_unknown_fields)]
+pub(super) struct SavedEncounter {
+    pub(super) actor: SavedActor,
+}
+
+impl SavedEncounter {
+    pub(super) fn is_valid(&self, max_health: f64) -> bool {
+        self.actor.is_valid(max_health)
+    }
+}
+
+#[derive(
+    Clone,
+    bitcode::Encode,
+    bitcode::Decode,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
+#[schemars(deny_unknown_fields)]
+pub(crate) struct SavedNpc {
+    pub(super) actor: SavedActor,
+    pub(super) flee: SavedFleeState,
+}
+
+impl SavedNpc {
+    pub(crate) fn restore(
+        &self,
+        pose: &mut Transform,
+        health: &mut Health,
+        flee: &mut FleeState,
+        entity: &mut EntityCommands,
+    ) {
+        self.actor.restore(pose, health, entity);
+        flee.restore(&self.flee);
+    }
+}
+
+#[derive(
+    Clone,
+    bitcode::Encode,
+    bitcode::Decode,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
+#[schemars(deny_unknown_fields)]
+pub(super) struct SavedWorld {
+    pub(super) guards_hostile: bool,
+    pub(super) tovan_shop_unlocked: bool,
+    pub(super) day: u32,
+    pub(super) surface_last_kill: Option<u32>,
+    pub(super) relay_last_kill: Option<u32>,
+}
+
+#[derive(
+    Clone,
+    bitcode::Encode,
+    bitcode::Decode,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
+#[schemars(deny_unknown_fields)]
+pub(crate) struct SavedExperience<I: Ord = EncounterId, N: Ord = NpcId> {
+    pub(super) player: Experience,
+    pub(super) npc_contributions: BTreeSet<N>,
+    // Use stable encounter IDs because checkpoint loading recreates the actors.
+    pub(super) encounter_contributions: BTreeSet<I>,
+}
+
+impl<I: Ord, N: Ord> Default for SavedExperience<I, N> {
+    fn default() -> Self {
+        Self {
+            player: Experience::default(),
+            npc_contributions: BTreeSet::new(),
+            encounter_contributions: BTreeSet::new(),
+        }
+    }
+}
