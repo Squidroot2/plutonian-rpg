@@ -21,7 +21,10 @@ use crate::{
     ranged::POST_FIRE_RECOVERY_S,
 };
 use az::CheckedAs;
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeSet,
+    path::{Path, PathBuf},
+};
 use strum::VariantArray;
 
 const DEFAULT_RANK_PROFILES: [u8; 4] = [DEFAULT_RANK, 25, 50, 100];
@@ -94,35 +97,38 @@ fn report(catalogs: &SimCatalogs, rank_values: &[u8]) -> Result<String, String> 
     let enemies = enemy_stats(&catalogs.items, &catalogs.enemies, &catalogs.npcs)?;
     write_enemy_summary(&mut out, &enemies);
 
-    let mut extra_ranks = Vec::new();
+    let mut profiles = vec![(
+        format!("Baseline ranks / all-ranks {DEFAULT_RANK}"),
+        AttributeRanks::default(),
+    )];
+    let mut seen = BTreeSet::from([DEFAULT_RANK]);
     for &rank in rank_values {
-        if rank != DEFAULT_RANK && !extra_ranks.contains(&rank) {
-            extra_ranks.push(rank);
+        if seen.insert(rank) {
+            profiles.push((format!("All ranks {rank}"), all_ranks(rank)));
         }
     }
-    let starting = AttributeRanks::default();
-    let baseline_label = format!("Baseline ranks / all-ranks {DEFAULT_RANK}");
-    out.push_str(&offense_table(
+    for (label, ranks) in &profiles {
+        out.push_str(&offense_table(
+            &catalogs.items,
+            catalogs.items.ids(),
+            &enemies,
+            label,
+            ranks,
+        ));
+    }
+    write_starting_offense(
+        &mut out,
+        &catalogs.backgrounds,
+        &catalogs.powers,
         &catalogs.items,
         &enemies,
-        &baseline_label,
-        &starting,
-    ));
-    out.push_str(&armor_defense_table(
-        &catalogs.items,
-        &enemies,
-        &baseline_label,
-        &starting,
-    ));
-    for rank in extra_ranks {
-        let ranks = all_ranks(rank);
-        let label = format!("All ranks {rank}");
-        out.push_str(&offense_table(&catalogs.items, &enemies, &label, &ranks));
+    );
+    for (label, ranks) in &profiles {
         out.push_str(&armor_defense_table(
             &catalogs.items,
             &enemies,
-            &label,
-            &ranks,
+            label,
+            ranks,
         ));
     }
     out.push_str(&starting_defense_table(
@@ -344,6 +350,7 @@ impl WeaponAttack {
 
 fn offense_table(
     items: &Items,
+    weapon_candidates: impl IntoIterator<Item = ItemKind>,
     enemies: &[EnemyStats],
     label: &str,
     ranks: &AttributeRanks,
@@ -361,7 +368,7 @@ fn offense_table(
         out.push_str("---:|");
     }
     out.push('\n');
-    for item in items.ids() {
+    for item in weapon_candidates {
         let Some(weapon) = WeaponAttack::new(items, item, ranks) else {
             continue;
         };
@@ -384,6 +391,28 @@ fn offense_table(
     }
     out.push('\n');
     out
+}
+
+fn write_starting_offense(
+    out: &mut String,
+    backgrounds: &Backgrounds,
+    powers: &Powers,
+    items: &Items,
+    enemies: &[EnemyStats],
+) {
+    for id in backgrounds.ordered() {
+        let state = backgrounds.starting_state(id, items, powers);
+        let weapons = EquipmentSlot::HANDS
+            .into_iter()
+            .filter_map(|slot| state.equipment.get(slot));
+        out.push_str(&offense_table(
+            items,
+            weapons,
+            enemies,
+            backgrounds.name(id),
+            &state.ranks,
+        ));
+    }
 }
 
 fn starting_defense_table(
@@ -711,7 +740,7 @@ mod tests {
     use crate::{
         GameState,
         combat::{CombatPlugin, Dead, Defense, Health, Hit},
-        content::{test_enemies, test_items, test_npcs},
+        content::{test_enemies, test_items, test_npcs, test_powers},
         dialogue::Dialogue,
         inventory::ItemKind,
     };
@@ -861,11 +890,11 @@ mod tests {
         let baseline_enemies = fixture_enemies(30);
         let baseline_stats =
             enemy_stats(&items, &baseline_enemies, &npcs).expect("fixture enemy stats build");
-        let baseline = offense_table(&items, &baseline_stats, "fixture", &ranks);
+        let baseline = offense_table(&items, items.ids(), &baseline_stats, "fixture", &ranks);
         let tougher_enemies = fixture_enemies(45);
         let tougher_stats =
             enemy_stats(&items, &tougher_enemies, &npcs).expect("tougher fixture stats build");
-        let tougher = offense_table(&items, &tougher_stats, "fixture", &ranks);
+        let tougher = offense_table(&items, items.ids(), &tougher_stats, "fixture", &ranks);
 
         let weapon = WeaponAttack::new(
             &items,
@@ -892,6 +921,62 @@ mod tests {
             "{tougher_cell}"
         );
         assert_ne!(baseline, tougher);
+    }
+
+    #[test]
+    fn starting_offense_uses_the_equipped_weapon_and_authored_ranks() {
+        let backgrounds: Backgrounds = ron::from_str(
+            r#"(
+                scrip: (none: 0, low: 1, medium: 2, high: 3),
+                backgrounds: [(
+                    id: soldier,
+                    name: "Fixture Soldier",
+                    description: "Fixture background",
+                    theme: "Strength",
+                    ranks: (vitality: 10, endurance: 10, agility: 40, strength: 40, marksmanship: 10, focus: 10, charm: 10),
+                    gear: [(slot: MainHand, item: "shortsword")],
+                    scrip: None,
+                )],
+            )"#,
+        )
+        .expect("fixture background catalog parses");
+        let items = test_items();
+        let powers = test_powers();
+        let id = backgrounds.ordered().next().expect("fixture background");
+        let state = backgrounds.starting_state(id, items, powers);
+        let item = state
+            .equipment
+            .get(EquipmentSlot::MainHand)
+            .expect("fixture has a main-hand weapon");
+        let definition = &items[item];
+        let (weapon, stats) = definition.attack().expect("fixture weapon is melee");
+        let damage = state.ranks.effects().melee_multiplier().scale(stats.damage);
+        let (impact, recovery) = weapon.timing();
+        let cadence = Cadence::from_frames(impact, recovery, state.ranks.weapon_speed());
+        let mut table = String::new();
+        write_starting_offense(&mut table, &backgrounds, powers, items, &[]);
+        assert!(table.starts_with(&format!("## Offense — {}\n", backgrounds.name(id))));
+        let row = weapon_row(&table, definition.name());
+        assert_eq!(
+            table.lines().filter(|line| line.starts_with("| ")).count(),
+            2
+        );
+
+        let baseline = offense_table(
+            items,
+            items.ids(),
+            &[],
+            "baseline",
+            &all_ranks(DEFAULT_RANK),
+        );
+        let baseline_row = weapon_row(&baseline, definition.name());
+        let damage_label = damage.to_string();
+        let cadence_label = cadence.label();
+        for (column, expected) in [(3, damage_label), (4, cadence_label)] {
+            let actual = row.split('|').nth(column).map(str::trim);
+            assert_eq!(actual, Some(expected.as_str()));
+            assert_ne!(actual, baseline_row.split('|').nth(column).map(str::trim));
+        }
     }
 
     fn game_hits_to_kill(weapon: &WeaponAttack, enemy: &EnemyStats) -> u32 {

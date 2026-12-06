@@ -130,6 +130,9 @@ The model assumes direct hits.
 It does not simulate AI, movement, stamina, blocking, hit protection, or projectile travel.
 Melee time-to-kill uses the weapon's impact and recovery cadence,
 while ranged rows start loaded, count direct-hit shots with every pellet landing, and include the fire-and-reload cycle.
+Alongside the baseline and all-ranks offense tables,
+each background has an offense table for its equipped starting weapons.
+These tables use the background's actual starting ranks to show damage, cadence, and time-to-kill at spawn.
 Player survivability uses each background's actual starting ranks and equipment,
 and an armor matrix covers every body-and-helmet combination, including empty slots.
 Shields and blocking are excluded from the survivability tables.
