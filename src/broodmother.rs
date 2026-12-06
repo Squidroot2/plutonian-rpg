@@ -32,8 +32,8 @@ const CHAMBER_POST_RADIUS_M: f32 = 5.0;
 const CHAMBER_SIGHT_RANGE_M: f32 = 17.0;
 const CHAMBER_TURN_SPEED: f32 = 2.8;
 
-const CHAMBER_MIN_LOCAL_XZ: Vec2 = Vec2::new(-26.5, -64.5);
-const CHAMBER_MAX_LOCAL_XZ: Vec2 = Vec2::new(-5.5, -45.5);
+const CHAMBER_MIN_LOCAL_XZ: Vec2 = Vec2::new(-27.0, -65.0);
+const CHAMBER_MAX_LOCAL_XZ: Vec2 = Vec2::new(-5.0, -45.0);
 
 #[derive(Component)]
 #[require(crate::worm::WarmThroat)]
@@ -115,4 +115,34 @@ pub(crate) fn collider() -> Collider {
             Collider::sphere(0.68),
         ),
     ])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chamber_bounds_cover_wall_hugging_player_positions_and_exclude_reveal_throat() {
+        let bounds = chamber_bounds();
+        for inside_local in [
+            Vec2::new(-26.7, -55.0),
+            Vec2::new(-5.3, -55.0),
+            Vec2::new(-16.0, -64.7),
+            Vec2::new(-22.0, -45.3),
+            Vec2::new(-10.0, -45.3),
+        ] {
+            let world_xz = ORIGIN.xz() + inside_local;
+            assert!(
+                bounds.contains(world_xz),
+                "wall-hugging chamber point {inside_local} ({world_xz}) must stay inside bounds"
+            );
+        }
+        for throat_local in [Vec2::new(-16.0, -44.9), Vec2::new(-16.0, -39.0)] {
+            let world_xz = ORIGIN.xz() + throat_local;
+            assert!(
+                !bounds.contains(world_xz),
+                "reveal throat point {throat_local} ({world_xz}) must sit outside chamber bounds"
+            );
+        }
+    }
 }

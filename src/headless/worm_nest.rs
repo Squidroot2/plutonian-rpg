@@ -894,10 +894,19 @@ fn assert_broodmother_and_drones_spawn_grounded(
         assert!((y - (ORIGIN.y + crate::worm::GROUND_OFFSET)).abs() < 0.1);
     }
 
+    let spawned = [
+        (broodmother, crate::broodmother::GROUND_OFFSET),
+        (drones[0], crate::worm::GROUND_OFFSET),
+        (drones[1], crate::worm::GROUND_OFFSET),
+        (drones[2], crate::worm::GROUND_OFFSET),
+        (vestibule[0], crate::worm::GROUND_OFFSET),
+        (vestibule[1], crate::worm::GROUND_OFFSET),
+    ];
     let sight_point = crate::broodmother::sight_target(&queen_pose);
     app.world_mut()
         .run_system_once(
             move |spatial: SpatialQuery,
+                  bodies: Query<(&Transform, &Collider)>,
                   actors: Query<
                 Entity,
                 Or<(
@@ -907,6 +916,30 @@ fn assert_broodmother_and_drones_spawn_grounded(
                 )>,
             >| {
                 let filter = static_filter_query(&actors);
+                for (entity, expected_offset) in spawned {
+                    let (pose, body) = bodies.get(entity).expect("spawned encounter body");
+                    let origin = pose.translation + Vec3::Y;
+                    let support = spatial
+                        .cast_ray(origin, Dir3::NEG_Y, 3.0, true, &filter)
+                        .expect("encounter must rest on walkable floor");
+                    let offset = support.distance - 1.0;
+                    assert!(
+                        (offset - expected_offset).abs() < GROUND_TOLERANCE_M,
+                        "encounter at {:?} ground offset {offset} must match {expected_offset}",
+                        pose.translation
+                    );
+                    let obstacles = spatial.shape_intersections(
+                        body,
+                        pose.translation,
+                        pose.rotation,
+                        &SpatialQueryFilter::from_excluded_entities([entity, support.entity]),
+                    );
+                    assert!(
+                        obstacles.is_empty(),
+                        "encounter overlaps collider at {:?}: {obstacles:?}",
+                        pose.translation
+                    );
+                }
                 let occluded = ORIGIN + APPROACH_BEND_MID_LOCAL + Vec3::Y * PLAYER_EYE_HEIGHT_M;
                 let occluded_dir = Dir3::new(sight_point - occluded).expect("nonzero occluded ray");
                 assert!(
@@ -1077,6 +1110,17 @@ fn assert_broodmother_disengage_and_surface_reset(app: &mut App, broodmother: En
             Some(MeleePhase::Windup(_))
         )
     });
+    // Hugging the chamber's south-west shoulder wall during windup must not count as leaving.
+    super::outpost::place_player(app, ORIGIN + Vec3::new(-20.0, PLAYER_GROUND_OFFSET, -45.35));
+    for _ in 0..2 {
+        app.update();
+    }
+    assert!(matches!(
+        app.world()
+            .get::<MeleePursuit>(broodmother)
+            .map(|p| p.phase),
+        Some(MeleePhase::Windup(_))
+    ));
     let health_before_reveal_retreat = app.world().actor_data::<Health>().current();
     super::outpost::place_player(
         app,
