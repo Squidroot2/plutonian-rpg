@@ -52,8 +52,8 @@ The checkpoint records whether each saved actor is dead.
 Living actors load at their current maximum health, and defeated actors remain defeated.
 The player is spawned at the configured starting point with the saved
 progression, inventory, equipment and experience restored as session state.
-Nemi and encounter poses, health, contribution credit and loot are applied
-after the Loading-to-Playing transition.
+After the Loading-to-Playing transition, the game applies saved poses,
+defeated state, contribution credit, and any saved corpse loot for Nemi and encounters.
   Living guards regroup at their authored posts so the restored player has room to leave the tent.
   After the caravan parks, their posts are outside the barracks.
   Peaceful caravan residents restore at their homes, and residents who were fleeing keep their saved position and return home when safe.

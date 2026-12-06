@@ -21,8 +21,7 @@ The cave is part of the continuous surface world.
   World position drives the basin and cave location labels.
   The separate visual and collision scenes load with the outpost,
   and play waits for the collision hierarchy.
-  Enemy placement is shared by spawning and save restore,
-  and stable encounter IDs track health, loot, and XP contributions in bed saves.
+  See [Save and Recovery Design](saves.md) for checkpoint behavior.
 
 Tuber plants grow on the basin shelf along the route from the settlement to the cave mouth.
   Each is a pickup placement that renews with its area,
