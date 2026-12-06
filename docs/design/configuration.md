@@ -11,7 +11,7 @@ The config file is `config.toml` inside a `plutonian-rpg` directory under the co
 `$XDG_CONFIG_HOME/plutonian-rpg/config.toml` when `XDG_CONFIG_HOME` is absolute,
 else `~/.config/plutonian-rpg/config.toml` when `HOME` is absolute,
 else configuration is unavailable.
-This mirrors how `data_path()` in `src/save.rs` resolves saves under `$XDG_DATA_HOME`,
+This mirrors how `data_path()` in [`src/save/io.rs`](../../src/save/io.rs) resolves saves under `$XDG_DATA_HOME`,
 with the same absolute-path posture:
 when no directory resolves, the game runs on defaults and persists nothing.
 The parent directory is created on the first write.

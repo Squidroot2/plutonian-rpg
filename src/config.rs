@@ -76,7 +76,7 @@ pub(crate) fn load_master_volume(path: Option<&Path>) -> f32 {
 /// `XDG_CONFIG_HOME` is absolute, else `~/.config/plutonian-rpg/config.toml`
 /// when `HOME` is absolute, else `None`.
 ///
-/// This mirrors `data_path` in `src/save.rs`, which resolves the save
+/// This mirrors `data_path` in `src/save/io.rs`, which resolves the save
 /// directory under `$XDG_DATA_HOME` with the same absolute-path rules.
 pub(crate) fn config_path() -> Option<PathBuf> {
     std::env::var_os("XDG_CONFIG_HOME")

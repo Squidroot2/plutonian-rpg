@@ -1,0 +1,251 @@
+use super::*;
+
+// The runtime snapshot is never encoded directly; `content_ids` converts
+// it to the string-ID wire format before bitcode encoding.
+#[derive(Clone)]
+pub(crate) struct Snapshot {
+    pub(crate) player_name: String,
+    /// The profession chosen at creation, if the run started through it.
+    pub(crate) background: Option<BackgroundId>,
+    pub(crate) journal: SavedJournal,
+    pub(super) inventory: Inventory,
+    pub(super) equipment: Equipment,
+    pub(super) chests: ChestStorage,
+    pub(super) weapon_rack: WeaponRackStorage,
+    pub(super) dungeons: BTreeMap<ContentId, DungeonProgress>,
+    pub(crate) pickups: Vec<SavedPickup>,
+    pub(super) encounters: BTreeMap<EncounterId, SavedEncounter>,
+    /// Remaining corpse stacks, keyed by encounter id. Only dead
+    /// consequential corpses with unlooted stacks are recorded here;
+    /// live actors carry no loot and dead disposables save none.
+    pub(super) corpse_loot: BTreeMap<EncounterId, Vec<Pickup>>,
+    pub(crate) progression: SavedProgress,
+    pub(super) experience: SavedExperience,
+    pub(super) scrip: Scrip,
+    pub(super) world: SavedWorld,
+    pub(crate) powers: KnownPowers,
+    pub(crate) recipes: crate::crafting::KnownRecipes,
+    pub(crate) meal: Meal,
+    pub(crate) discovered_locations: DiscoveredLocations,
+    pub(crate) collected_pickups: BTreeSet<ContentId>,
+    pub(super) npcs: BTreeMap<NpcId, SavedNpc>,
+    pub(super) merchants: BTreeMap<ContentId, SavedMerchant>,
+}
+
+impl Snapshot {
+    pub(crate) fn caravan_speaker(&self, id: NpcId) -> Option<&SavedNpc> {
+        self.npcs.get(&id)
+    }
+
+    pub(crate) fn dead_npcs(&self) -> impl Iterator<Item = NpcId> + '_ {
+        self.npcs
+            .iter()
+            .filter(|(_, actor)| actor.actor.health <= 0.0)
+            .map(|(&id, _)| id)
+    }
+
+    pub(crate) fn player_loadout(&self) -> (Inventory, Equipment) {
+        (self.inventory.clone(), self.equipment.clone())
+    }
+
+    pub(crate) fn player_experience(&self) -> Experience {
+        self.experience.player
+    }
+
+    pub(crate) fn player_scrip(&self) -> Scrip {
+        self.scrip
+    }
+
+    pub(crate) fn merchant(&self, id: ContentId) -> Option<&SavedMerchant> {
+        self.merchants.get(&id)
+    }
+
+    pub(crate) fn player_powers(&self) -> KnownPowers {
+        self.powers.clone()
+    }
+
+    pub(super) fn is_valid(&self) -> bool {
+        self.valid_state()
+            && self.npcs.contains_key(&NpcId::Nemi)
+            && (self.npcs.keys().all(|id| !NpcId::CARAVAN.contains(id))
+                || self.journal.has_occurred(QuestAction::CaravanArrived))
+            && self.npcs.iter().all(|(&id, actor)| {
+                (id == NpcId::Nemi || NpcId::CARAVAN.contains(&id))
+                    && actor.actor.is_valid(f64::from(u16::MAX))
+                    && actor.flee.is_valid()
+            })
+            && GuardPost::VARIANTS
+                .iter()
+                .all(|&post| self.encounters.contains_key(&EncounterId::Guard(post)))
+            && self
+                .encounters
+                .values()
+                .all(|encounter| encounter.is_valid(f64::from(u16::MAX)))
+    }
+
+    pub(super) fn valid_state(&self) -> bool {
+        crate::player::PlayerName::valid(&self.player_name)
+            && self
+                .world
+                .surface_last_kill
+                .is_none_or(|day| day <= self.world.day)
+            && self
+                .world
+                .relay_last_kill
+                .is_none_or(|day| day <= self.world.day)
+            && self.inventory.valid_stacks()
+            && self.progression.is_valid()
+            && self.meal.is_valid()
+            && self.experience.player.is_valid(self.progression.level())
+            && self
+                .experience
+                .npc_contributions
+                .iter()
+                .all(|id| self.npcs.get(id).is_some_and(|npc| npc.actor.health > 0.0))
+            && self.experience.encounter_contributions.iter().all(|id| {
+                // Structural decoding cannot see the placement catalog, so it
+                // accepts any recorded encounter that is present and alive.
+                // Catalog-aware loading prunes records for disposable placements.
+                self.encounters
+                    .get(id)
+                    .is_some_and(|encounter| encounter.actor.health > 0.0)
+            })
+            && self.chests.valid_stacks()
+            && self.dungeons.contains_key(&OLD_RELAY)
+            && self.dungeons.values().all(DungeonProgress::is_valid)
+            && self.pickups.iter().all(|pickup| {
+                pickup.stack.quantity > 0
+                    && pickup.stack.item != ItemKind::BeaconCore
+                    && Vec3::from_array(pickup.position).is_finite()
+            })
+            && self.corpse_loot.iter().all(|(id, stacks)| {
+                // Structural decoding cannot see the placement catalog, so it
+                // accepts any dead recorded encounter with stacks. Loading
+                // prunes records for disposable placements.
+                !stacks.is_empty()
+                    && stacks
+                        .iter()
+                        .all(|stack| stack.quantity > 0 && stack.item != ItemKind::BeaconCore)
+                    && self
+                        .encounters
+                        .get(id)
+                        .is_some_and(|encounter| encounter.actor.health <= 0.0)
+            })
+            && self.powers.active.is_none_or(|id| self.powers.knows(id))
+            && self
+                .merchants
+                .values()
+                .all(|merchant| merchant.is_valid(self.world.day))
+    }
+
+    pub(super) fn apply_catalogs(
+        &mut self,
+        items: &Items,
+        placements: &Placements,
+        powers: &Powers,
+        recipes: &Recipes,
+    ) -> Result<(), String> {
+        if !self.powers.is_valid(powers) {
+            return Err("Save references an unknown or unlearned power".into());
+        }
+        for &id in &self.recipes.0 {
+            if recipes.get(id).is_none() {
+                return Err(format!("Save references unknown recipe {id}"));
+            }
+        }
+        let saved_items = self
+            .inventory
+            .stacks
+            .keys()
+            .copied()
+            .chain(self.equipment.slots.values().copied())
+            .chain(
+                self.chests
+                    .0
+                    .values()
+                    .flat_map(|chest| chest.stacks.keys().copied()),
+            )
+            .chain(self.pickups.iter().map(|pickup| pickup.stack.item))
+            .chain(self.corpse_loot.values().flatten().map(|stack| stack.item))
+            .chain(self.weapon_rack.slots.iter().flatten().copied())
+            .chain(
+                self.merchants
+                    .values()
+                    .flat_map(|merchant| merchant.stock.keys().copied()),
+            );
+        for item in saved_items {
+            items.require(item)?;
+        }
+        for merchant in self.merchants.values() {
+            for &item in merchant.stock.keys() {
+                if items[item].base_value().is_none() {
+                    return Err(format!(
+                        "Saved merchant stock contains non-tradable item {item}"
+                    ));
+                }
+            }
+        }
+        if !self.weapon_rack.valid_weapons(items) {
+            return Err("The weapon rack holds a non-weapon item".into());
+        }
+        // Loaded counts travel with their stacks; an empty slot or a stack
+        // with no record is unloaded.
+        for (&item, &loaded) in &self.inventory.loaded {
+            if loaded > self.inventory.count(item) {
+                return Err(format!("{item} records more loaded weapons than owned"));
+            }
+        }
+        for &slot in EquipmentSlot::VARIANTS {
+            if self.equipment.is_loaded(slot)
+                && self
+                    .equipment
+                    .get(slot)
+                    .is_none_or(|item| items[item].ranged().is_none())
+            {
+                self.equipment.set_loaded(slot, false);
+            }
+        }
+        let unloaded_rack_slots: Vec<usize> = self
+            .weapon_rack
+            .slots
+            .iter()
+            .enumerate()
+            .filter(|(index, slot)| {
+                self.weapon_rack.loaded[*index]
+                    && slot.is_none_or(|item| items[item].ranged().is_none())
+            })
+            .map(|(index, _)| index)
+            .collect();
+        for index in unloaded_rack_slots {
+            self.weapon_rack.loaded[index] = false;
+        }
+        let strength = self.progression.ranks().rank(AttributeId::Strength);
+        let marksmanship = self.progression.ranks().rank(AttributeId::Marksmanship);
+        for &slot in EquipmentSlot::VARIANTS {
+            if let Some(item) = self.equipment.get(slot)
+                && (!items[item].fits_slot(slot)
+                    || !items[item].meets_requirements(strength, marksmanship)
+                    || slot == EquipmentSlot::OffHand && self.equipment.off_hand_reserved(items))
+            {
+                self.equipment
+                    .unequip(&mut self.inventory, slot)
+                    .map_err(|reason| format!("{reason} Could not return {item} to the bag."))?;
+            }
+        }
+        debug_assert!(self.equipment.valid_slots(items));
+        let classes: BTreeMap<_, _> = placements.encounter_classes().collect();
+        self.encounters.retain(|id, _| classes.contains_key(id));
+        self.corpse_loot.retain(|id, _| {
+            classes.get(id) == Some(&EncounterClass::Consequential)
+                && self
+                    .encounters
+                    .get(id)
+                    .is_some_and(|encounter| encounter.actor.health <= 0.0)
+        });
+        self.experience.encounter_contributions.retain(|id| {
+            classes.get(id) == Some(&EncounterClass::Consequential)
+                && self.encounters.contains_key(id)
+        });
+        Ok(())
+    }
+}

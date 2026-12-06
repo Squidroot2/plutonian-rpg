@@ -1,7 +1,8 @@
 # Save and Recovery Design
 
 This document describes the bed checkpoint, save file, title loading, and
-combat death recovery implemented by `src/save.rs` and `src/loading.rs`.
+combat death recovery implemented by the [`save` module](../../src/save.rs)
+and [`src/loading.rs`](../../src/loading.rs).
 The save system persists selected gameplay state and rebuilds the ECS session
 from it; it does not serialize the live Bevy world.
 
@@ -159,8 +160,13 @@ live progress.
 
 ## Ownership and extension
 
-`src/save.rs` owns the snapshot schema, validation, file IO, bed capture,
-checkpoint resources and session reset.
+[`src/save.rs`](../../src/save.rs) exposes the save module's API and defines the save header.
+[`src/save/snapshot.rs`](../../src/save/snapshot.rs) defines and validates the runtime snapshot,
+and [`src/save/content_ids.rs`](../../src/save/content_ids.rs) defines the wire representation.
+[`src/save/io.rs`](../../src/save/io.rs) handles file and inspector I/O,
+and [`src/save/slot.rs`](../../src/save/slot.rs) owns checkpoint and save-slot resources.
+[`src/save/capture.rs`](../../src/save/capture.rs) captures saved state,
+and [`src/save/systems.rs`](../../src/save/systems.rs) assembles the bed snapshot and resets the session when loading.
 `src/ui/death_screen.rs` owns the combat death transition, fade and Continue action.
 `src/ui/title.rs` chooses fresh or saved runs, and `src/loading.rs` rebuilds
 the quest journal after assets load.
