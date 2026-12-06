@@ -248,6 +248,9 @@ so you can carry several loaded and swap mid-fight through the equipment menu.
 
 Hold the off-hand attack to aim: the camera tightens over your shoulder,
 a crosshair appears, and movement slows while sprinting and dodging lock.
+While aiming with an empty weapon, a red **Empty!** warning appears below the crosshair.
+It changes to **Reloading** during a reload
+and disappears when the weapon is loaded.
 Aimed shots fly exactly where the crosshair sits;
 hip-fired shots spread a few degrees without the crosshair or camera change.
 

@@ -33,7 +33,7 @@ use crate::{
     interaction::InteractionSystems,
     inventory::{Inventory, InventoryNotice, ItemKind},
     player::{Dodge, Player},
-    ui::menu_ui::PlayerMenu,
+    ui::{HUD_TEXT_BACKING, menu_ui::PlayerMenu, text_style},
     weapon::{Hand, WeaponStance},
     world::SessionEntity,
 };
@@ -62,6 +62,12 @@ pub(crate) const AIM_CAMERA_DISTANCE_M: f32 = 2.6;
 pub(crate) const AIM_FOV_SQUEEZE_DEGREES: f32 = 15.0;
 /// Lateral shoulder offset in meters for the over-the-shoulder aim framing.
 pub(crate) const AIM_SHOULDER_OFFSET_M: f32 = 0.55;
+const CROSSHAIR_SIZE_PX: f32 = 8.0;
+const CROSSHAIR_STATUS_GAP_PX: f32 = 12.0;
+const CROSSHAIR_STATUS_SIZE_PX: f32 = 16.0;
+const CROSSHAIR_STATUS_HORIZONTAL_PADDING_PX: f32 = 10.0;
+const CROSSHAIR_STATUS_VERTICAL_PADDING_PX: f32 = 2.0;
+const CROSSHAIR_STATUS_RADIUS_PX: f32 = 3.0;
 
 /// Marker while the player holds aim with a ranged weapon drawn and the off
 /// hand empty. Aim speed, the aim camera, and aimed spread all read this
@@ -338,7 +344,10 @@ fn finish_reload(
 }
 
 #[derive(Component)]
-struct CrosshairMarker;
+pub(crate) struct CrosshairMarker;
+
+#[derive(Component)]
+pub(crate) struct CrosshairStatusText;
 
 fn spawn_crosshair(commands: &mut Commands) {
     commands
@@ -355,23 +364,54 @@ fn spawn_crosshair(commands: &mut Commands) {
             },
             Pickable::IGNORE,
         ))
-        .with_child((
-            Node {
-                width: Val::Px(8.0),
-                height: Val::Px(8.0),
-                ..default()
-            },
-            BackgroundColor(Color::WHITE),
-            Pickable::IGNORE,
-        ));
+        .with_children(|crosshair| {
+            crosshair.spawn((
+                Node {
+                    width: px(CROSSHAIR_SIZE_PX),
+                    height: px(CROSSHAIR_SIZE_PX),
+                    ..default()
+                },
+                BackgroundColor(Color::WHITE),
+                Pickable::IGNORE,
+            ));
+            // Only the square participates in the crosshair's centering layout.
+            crosshair
+                .spawn((
+                    Node {
+                        position_type: PositionType::Absolute,
+                        top: percent(50),
+                        left: px(0),
+                        right: px(0),
+                        padding: UiRect::top(px(CROSSHAIR_SIZE_PX / 2.0 + CROSSHAIR_STATUS_GAP_PX)),
+                        justify_content: JustifyContent::Center,
+                        ..default()
+                    },
+                    Pickable::IGNORE,
+                ))
+                .with_child((
+                    CrosshairStatusText,
+                    Text::default(),
+                    text_style(CROSSHAIR_STATUS_SIZE_PX),
+                    Node {
+                        padding: UiRect::axes(
+                            px(CROSSHAIR_STATUS_HORIZONTAL_PADDING_PX),
+                            px(CROSSHAIR_STATUS_VERTICAL_PADDING_PX),
+                        ),
+                        border_radius: BorderRadius::all(px(CROSSHAIR_STATUS_RADIUS_PX)),
+                        ..default()
+                    },
+                    BackgroundColor(HUD_TEXT_BACKING),
+                    Visibility::Hidden,
+                    Pickable::IGNORE,
+                ));
+        });
 }
 
 /// Holding the off-hand attack control aims a drawn ranged weapon while the
 /// off hand is empty. A two-handed musket always qualifies; a pistol only
 /// while wielded alone. With a weapon in each hand the control fires the
 /// off-hand weapon instead, so aiming is unavailable while dual wielding.
-/// The crosshair spawns with aim instead of toggling visibility, so no
-/// system writes shared UI state.
+/// The crosshair and its status label share the lifetime of the aim hold.
 fn aim(
     buttons: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -1143,6 +1183,192 @@ mod tests {
     fn crosshair_count(app: &mut App) -> usize {
         let mut query = app.world_mut().query::<&CrosshairMarker>();
         query.iter(app.world()).count()
+    }
+
+    fn aimed_hud_app(item: ItemKind, loaded: u32) -> (App, Entity, Entity) {
+        let mut app = test_app_with(|app| {
+            app.init_resource::<PlayerMenu>()
+                .add_plugins(RangedHudPlugin);
+        });
+        let player = spawn_shooter(&mut app, AttributeRanks::default(), item, loaded);
+        press_aim(&mut app);
+        app.update();
+        assert!(app.world().get::<Aiming>(player).is_some());
+        let world = app.world_mut();
+        let label = world
+            .query_filtered::<Entity, With<CrosshairStatusText>>()
+            .single(world)
+            .expect("aiming spawns a status label");
+        (app, player, label)
+    }
+
+    fn assert_crosshair_status(app: &App, label: Entity, expected: Option<&str>) {
+        let label = app.world().entity(label);
+        let visibility = *label.get::<Visibility>().expect("status visibility");
+        if let Some(expected) = expected {
+            assert_eq!(visibility, Visibility::Inherited);
+            assert_eq!(label.get::<Text>().expect("status text").0, expected);
+            let color = label.get::<TextColor>().expect("status color").0.to_srgba();
+            assert!(color.red > color.green);
+            if expected == "Reloading" {
+                assert!(color.green > color.blue, "reloading is amber");
+            } else {
+                assert!(color.green == color.blue, "empty is red");
+            }
+        } else {
+            assert_eq!(visibility, Visibility::Hidden);
+        }
+    }
+
+    #[test]
+    fn aimed_crosshair_follows_fire_and_reload_for_musket_and_lone_pistol() {
+        for item in [ItemKind::MethaneMusket, ItemKind::ScatterPistol] {
+            let (mut app, player, label) = aimed_hud_app(item, 1);
+            assert_crosshair_status(&app, label, None);
+
+            press_attack(&mut app);
+            app.update();
+            clear_attack(&mut app);
+            assert_crosshair_status(&app, label, Some("Empty!"));
+            assert!(!is_loaded(&app, player, EquipmentSlot::MainHand));
+
+            advance_until_idle(&mut app, player, Hand::Main);
+            if item == ItemKind::MethaneMusket {
+                press_attack(&mut app);
+                app.update();
+                clear_attack(&mut app);
+            } else {
+                tap_reload(&mut app);
+            }
+            assert!(is_reloading(&app, player, Hand::Main));
+            assert_crosshair_status(&app, label, Some("Reloading"));
+
+            let changed_ticks = |app: &App| {
+                let label = app.world().entity(label);
+                (
+                    label.get_ref::<Text>().expect("status text").last_changed(),
+                    label
+                        .get_ref::<TextColor>()
+                        .expect("status color")
+                        .last_changed(),
+                    label
+                        .get_ref::<Visibility>()
+                        .expect("status visibility")
+                        .last_changed(),
+                )
+            };
+            let ticks = changed_ticks(&app);
+            app.update();
+            assert!(is_reloading(&app, player, Hand::Main));
+            assert_eq!(changed_ticks(&app), ticks);
+
+            finish_reloads(&mut app, player, &[Hand::Main]);
+            assert!(is_loaded(&app, player, EquipmentSlot::MainHand));
+            assert!(app.world().get::<Aiming>(player).is_some());
+            assert_crosshair_status(&app, label, None);
+
+            clear_aim(&mut app);
+            app.update();
+            assert_eq!(crosshair_count(&mut app), 0);
+            assert!(app.world().get_entity(label).is_err());
+        }
+    }
+
+    #[test]
+    fn empty_aim_shows_a_warning_below_the_square_even_without_pouches() {
+        for item in [ItemKind::MethaneMusket, ItemKind::ScatterPistol] {
+            let (mut app, player, label) = aimed_hud_app(item, 0);
+            assert_crosshair_status(&app, label, Some("Empty!"));
+
+            let world = app.world();
+            let row = world.get::<ChildOf>(label).expect("label row").parent();
+            let crosshair = world.get::<ChildOf>(row).expect("crosshair root").parent();
+            assert!(world.get::<CrosshairMarker>(crosshair).is_some());
+            let row_node = world.get::<Node>(row).expect("status row layout");
+            assert_eq!(row_node.position_type, PositionType::Absolute);
+            assert_eq!(row_node.top, percent(50));
+            assert_eq!(row_node.justify_content, JustifyContent::Center);
+            assert_eq!(
+                world
+                    .get::<BackgroundColor>(label)
+                    .expect("label backing")
+                    .0,
+                HUD_TEXT_BACKING
+            );
+
+            let pouches = pouch_count(&app, player);
+            assert!(
+                app.world_mut()
+                    .get_mut::<Inventory>(player)
+                    .expect("player bag")
+                    .remove(ItemKind::MethanePouch, pouches)
+            );
+            tap_reload(&mut app);
+            assert_crosshair_status(&app, label, Some("Empty!"));
+            assert_eq!(
+                app.world().resource::<InventoryNotice>().0,
+                "No methane pouches left. Find more to reload."
+            );
+
+            app.world_mut()
+                .resource_mut::<Dialogue>()
+                .show_notice_text("Dialogue");
+            app.update();
+            assert_eq!(crosshair_count(&mut app), 0);
+            assert!(app.world().get_entity(label).is_err());
+        }
+    }
+
+    #[test]
+    fn crosshair_status_hides_when_gameplay_cannot_display_it() {
+        let (mut app, player, label) = aimed_hud_app(ItemKind::MethaneMusket, 0);
+        assert_crosshair_status(&app, label, Some("Empty!"));
+
+        // Run the UI refresh without aim cleanup to exercise a surviving crosshair.
+        app.world_mut()
+            .resource_mut::<PlayerMenu>()
+            .show(MenuTab::Equipment);
+        app.world_mut().run_schedule(Update);
+        assert_crosshair_status(&app, label, None);
+
+        app.world_mut().insert_resource(PlayerMenu::default());
+        app.world_mut().run_schedule(Update);
+        assert_crosshair_status(&app, label, Some("Empty!"));
+
+        app.world_mut()
+            .resource_mut::<Dialogue>()
+            .show_notice_text("Dialogue");
+        app.world_mut().run_schedule(Update);
+        assert_crosshair_status(&app, label, None);
+
+        app.world_mut().resource_mut::<Dialogue>().clear();
+        app.world_mut().run_schedule(Update);
+        assert_crosshair_status(&app, label, Some("Empty!"));
+
+        app.world_mut().entity_mut(player).remove::<Aiming>();
+        app.world_mut().run_schedule(Update);
+        assert_crosshair_status(&app, label, None);
+
+        app.world_mut().entity_mut(player).insert(Aiming);
+        app.world_mut().run_schedule(Update);
+        assert_crosshair_status(&app, label, Some("Empty!"));
+
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Paused);
+        app.update();
+        assert_crosshair_status(&app, label, None);
+
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        app.update();
+        assert_crosshair_status(&app, label, Some("Empty!"));
+
+        app.world_mut().entity_mut(player).insert(Dead);
+        app.world_mut().run_schedule(Update);
+        assert_crosshair_status(&app, label, None);
+        assert_eq!(crosshair_count(&mut app), 1);
     }
 
     #[test]

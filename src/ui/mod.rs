@@ -231,6 +231,8 @@ impl Plugin for GameUiPlugin {
         );
     }
 }
+pub(crate) const HUD_TEXT_BACKING: Color = Color::srgba(0.018, 0.035, 0.055, 0.82);
+
 pub(crate) fn text_style(size: f32) -> (TextFont, TextColor) {
     (
         TextFont {
@@ -283,7 +285,7 @@ fn setup(mut commands: Commands) {
                     border_radius: BorderRadius::all(px(3)),
                     ..default()
                 },
-                BackgroundColor(Color::srgba(0.018, 0.035, 0.055, 0.82)),
+                BackgroundColor(HUD_TEXT_BACKING),
                 Visibility::Hidden,
                 Pickable::IGNORE,
             ));
@@ -307,7 +309,7 @@ fn setup(mut commands: Commands) {
             border_radius: BorderRadius::all(px(3)),
             ..default()
         },
-        BackgroundColor(Color::srgba(0.018, 0.035, 0.055, 0.82)),
+        BackgroundColor(HUD_TEXT_BACKING),
         Visibility::Hidden,
         Pickable::IGNORE,
     ));
