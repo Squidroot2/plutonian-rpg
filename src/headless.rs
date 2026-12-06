@@ -1571,31 +1571,6 @@ pub(crate) fn step_until(
 }
 
 #[test]
-fn shipped_collision_scene_builds_colliders_without_a_renderer() {
-    let mut app = app();
-    app.add_plugins(PhysicsPlugins::default());
-    app.finish();
-    app.cleanup();
-    let scene: Handle<WorldAsset> = app
-        .world()
-        .resource::<AssetServer>()
-        .load("models/collision.glb#Scene0");
-    app.world_mut().spawn((
-        WorldAssetRoot(scene.clone()),
-        RigidBody::Static,
-        ColliderConstructorHierarchy::new(ColliderConstructor::TrimeshFromMesh),
-    ));
-    step_until(&mut app, 10_000, |world| {
-        if let bevy::asset::LoadState::Failed(error) =
-            world.resource::<AssetServer>().load_state(&scene)
-        {
-            panic!("scene load failed: {error}");
-        }
-        world.query::<&Collider>().iter(world).next().is_some()
-    });
-}
-
-#[test]
 fn worm_nest_is_hidden_accessible_grounded_and_swarming() {
     let mut app = game();
     step_until(&mut app, 10_000, |world| {

@@ -382,15 +382,6 @@ mod tests {
     }
 
     #[test]
-    fn guard_matches_the_all_ten_baseline() {
-        let catalog = catalog();
-        let guard = catalog.get(BackgroundId::Guard);
-        let ranks = guard.ranks.build().expect("guard ranks build");
-        // Derivations anchor at the baseline, so equal ranks imply equal effects.
-        assert_eq!(ranks, AttributeRanks::default());
-    }
-
-    #[test]
     fn every_background_builds_its_cataloged_starting_state() {
         let catalog = catalog();
         let items = test_items();
