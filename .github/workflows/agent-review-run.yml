@@ -33,7 +33,7 @@ jobs:
     steps:
       - name: Post the running notice for an open PR
         id: start
-        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const prNumber = Number(process.env.PR_NUMBER);
@@ -221,9 +221,10 @@ jobs:
           EOF
 
       - name: Set up Node.js
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
+          package-manager-cache: false
 
       - name: Install pinned OpenCode CLI
         run: |
@@ -288,7 +289,7 @@ jobs:
 
       - name: Update the advisory comment
         if: "!cancelled()"
-        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           COMMENT_ID: ${{ needs.start.outputs.comment_id }}
           HEAD_SHA: ${{ needs.start.outputs.head_sha }}
