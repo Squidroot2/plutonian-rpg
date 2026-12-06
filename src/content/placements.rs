@@ -450,6 +450,11 @@ mod tests {
         let placements = variant_placements(&items, &enemies);
         let disposable = EncounterId::Added(ContentId::new("basin_roach_site"));
         let consequential = EncounterId::Added(ContentId::new("basin_roach_queen"));
+        let expected_health = enemies
+            .get(ContentId::new("basin_roach"))
+            .expect("test roach definition")
+            .body()
+            .health;
 
         let mut app = test_app_builder();
         app.insert_resource(placements)
@@ -492,7 +497,7 @@ mod tests {
                 .get::<Health>(rebuilt)
                 .expect("rebuilt health")
                 .current(),
-            51.0
+            f64::from(expected_health)
         );
         assert_eq!(encounter_entity(world, consequential), individual);
         assert_eq!(

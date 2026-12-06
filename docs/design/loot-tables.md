@@ -138,13 +138,10 @@ in the placement catalog;
 the spawn, renewal, reward, corpse, and checkpoint paths
 all read that same classification.
 
-Corpse loot is not saved at all today,
-so the consequential half of this
-is new save state;
-a save version bump is acceptable
-if the format needs one,
-with no migration,
-per the standing save rule.
+A consequential corpse's remaining stacks are checkpoint state,
+keyed by the actor's stable encounter ID.
+The existing corpse-loot map holds multiple stacks,
+so a corpse with several remaining stacks needs no additional save field.
 
 ## First pass: conversion only
 
