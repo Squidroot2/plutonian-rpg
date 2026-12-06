@@ -3,7 +3,7 @@
 use crate::{
     content::ItemKind,
     crossing::FLATS_MODEL,
-    loading::{OUTPOST_MODEL, RELAY_MODEL, SOUTH_BASIN_MODEL},
+    loading::{OUTPOST_MODEL, RELAY_MODEL, SOUTH_BASIN_MODEL, WORM_NEST_INTERIOR_MODEL},
 };
 
 pub(super) const DURATION_TOLERANCE_S: f32 = 0.001;
@@ -42,6 +42,7 @@ pub(super) const AREAS: &[AreaRequirements] = &[
             "Perimeter solid Gate west infill",
             "Perimeter solid Gate east jamb",
             "Perimeter solid Gate west jamb",
+            "Worm nest solid descent burrow",
         ],
         homes: &[
             Home {
@@ -114,6 +115,25 @@ pub(super) const AREAS: &[AreaRequirements] = &[
             "South Basin ice fin.005",
             "South Basin ice fin.006",
             "South Basin ice fin.007",
+        ],
+        homes: &[],
+    },
+    AreaRequirements {
+        visual: WORM_NEST_INTERIOR_MODEL,
+        bodies: &[
+            "Worm nest interior solid Vestibule floor",
+            "Worm nest interior solid Vestibule ceiling",
+            "Worm nest interior solid Burrow gallery floor",
+            "Worm nest interior solid Burrow gallery ceiling",
+            "Worm nest interior solid West alcove floor",
+            "Worm nest interior solid Side pocket floor",
+            "Worm nest interior solid Vaulted cavern floor",
+            "Worm nest interior solid Vaulted cavern ceiling",
+            "Worm nest interior solid Approach bend floor",
+            "Worm nest interior solid Reveal throat floor",
+            "Worm nest interior solid Approach bastion",
+            "Worm nest interior solid Brood chamber floor",
+            "Worm nest interior solid Brood chamber ceiling",
         ],
         homes: &[],
     },

@@ -9,6 +9,9 @@ Pass `-- --hushcap` to regenerate the Hushcap and Mycelium sources and exports.
 Use `-- --export --hushcap` or `-- --export --relay` after editing those Blender sources by hand.
 Pass `-- --south-basin` to regenerate the basin and cave sources and exports.
 Use `-- --export --south-basin` to re-export their edited Blender sources.
+Pass `-- --worm-nest-interior` to regenerate the underground Worm Nest interior source and collision files.
+Use `-- --export --worm-nest-interior` to re-export their edited Blender sources.
+Use `-- --build-worm-nest` to regenerate the surface Worm Nest cove, descent burrow, and mounds in `outpost` and `collision`.
 Use `-- --build-crossing` to generate the Listening Flats, the moving gate, the vellik, and the crossing wagon.
 Use `-- --export --crossing` to re-export their edited Blender sources.
 Use `-- --build-wagon` to regenerate just the crossing wagon.
@@ -33,6 +36,7 @@ Runtime exports are checked in under `assets/models/`, so Blender is not needed 
 | `hushcap` | Rooted enemy with idle, spit, and collapse clips |
 | `old_relay`, `old_relay_collision` | Old Relay scenery and its hidden collision geometry |
 | `south_basin`, `south_basin_collision` | South Basin and Hushcap Caverns scenery and collision geometry |
+| `worm_nest_interior`, `worm_nest_interior_collision` | Four-stage underground Worm Nest interior scenery and its hidden collision geometry |
 | `listening_flats`, `listening_flats_collision` | Crossing road, valley, and perimeter collision |
 | `nivalis_gate`, `vellik`, `crossing_wagon` | Moving gate leaf and caravan models |
 | `worm_meat`, `roach_meat`, `mycelium` | Corpse loot pickup models |

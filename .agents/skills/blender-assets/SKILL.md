@@ -42,7 +42,7 @@ Re-exporting hand-edited sources always takes `--export`:
 blender --background -noaudio --factory-startup --python-exit-code 1 --python scripts/blender/assets.py -- --export
 ```
 
-Append a per-asset flag to export just that source, e.g. `-- --export --hushcap`, `-- --export --relay`, `-- --export --south-basin`, `-- --export --crossing`, `-- --export --wagon`, `-- --export --outpost`, `-- --export --shortsword`.
+Append a per-asset flag to export just that source, e.g. `-- --export --hushcap`, `-- --export --relay`, `-- --export --south-basin`, `-- --export --worm-nest-interior`, `-- --export --crossing`, `-- --export --wagon`, `-- --export --outpost`, `-- --export --shortsword`.
 Rebuild flags (which regenerate sources) are a different, deliberate act.
 They are the entries `--list` reports as built rather than export-only — do not work from a remembered list of them, in this skill or anywhere else; the registry is the only maintained list, and any copied list will drift.
 Each rebuild overwrites the sources it names.

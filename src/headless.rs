@@ -6,6 +6,7 @@ mod cave;
 mod crossing;
 mod outpost;
 mod relay;
+mod worm_nest;
 
 use std::time::Duration;
 
