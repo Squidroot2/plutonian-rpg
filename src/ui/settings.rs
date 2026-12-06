@@ -1,5 +1,4 @@
 use crate::{
-    GameState,
     config::{self, ConfigFile},
     controls::{Binding, Control, KeybindCategory, KeybindSlot, Keybinds},
     ui,
@@ -1083,11 +1082,9 @@ fn format_overlay(
 }
 
 fn refresh_fps(
-    state: Res<State<GameState>>,
     diagnostics: Res<DiagnosticsStore>,
     diagnostics_enabled: Res<DiagnosticsEnabled>,
     position: Res<FpsPosition>,
-    name_entry: Option<Res<super::title::NameEntry>>,
     mut counter: Query<(&mut Text, &mut Node, &mut Visibility), With<FpsCounter>>,
     mut last_metrics: Local<Option<OverlayMetrics>>,
 ) {
@@ -1102,9 +1099,7 @@ fn refresh_fps(
         node.top = if top { px(4) } else { Val::Auto };
         node.bottom = if top { Val::Auto } else { px(4) };
     }
-    let hidden = *state.get() == GameState::GameOver
-        || *position == FpsPosition::Disabled
-        || name_entry.is_some_and(|entry| entry.is_open());
+    let hidden = *position == FpsPosition::Disabled;
     visibility.set_if_neq(if hidden {
         Visibility::Hidden
     } else {
@@ -1846,5 +1841,29 @@ mod tests {
             !text.contains("FPS: 75"),
             "hidden overlay should not update text, got: {text}"
         );
+    }
+
+    #[test]
+    fn fps_overlay_remains_visible_on_name_entry_and_game_over() {
+        let mut name_entry_app = overlay_app(cfg!(feature = "diagnostics"));
+        let mut name_entry = super::super::title::NameEntry::default();
+        name_entry.reopen();
+        name_entry_app.world_mut().insert_resource(name_entry);
+        name_entry_app.update();
+        let (_, visibility) = overlay_text_and_visibility(&mut name_entry_app);
+        assert_eq!(visibility, Visibility::Inherited);
+
+        let mut game_over_app = overlay_app(cfg!(feature = "diagnostics"));
+        game_over_app
+            .world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::GameOver);
+        game_over_app.update();
+        assert_eq!(
+            *game_over_app.world().resource::<State<GameState>>().get(),
+            GameState::GameOver
+        );
+        let (_, visibility) = overlay_text_and_visibility(&mut game_over_app);
+        assert_eq!(visibility, Visibility::Inherited);
     }
 }
