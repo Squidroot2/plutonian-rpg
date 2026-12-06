@@ -50,4 +50,8 @@
         (id: "cave_gallery_far_hushcap", enemy: "hushcap", area: Surface, position: (15.0, -5.5, 156.5), yaw_degrees: 0.0),
         (id: "cave_gallery_roach", enemy: "relay_roach", area: Surface, position: (8.8, -5.18, 153.0), yaw_degrees: 0.0),
     ],
+    guard_posts: [
+        (id: "guard_west", npc: "sella", position: (-4.22, 0.0, -8.77), facing_xz: (1.0, 0.30), interaction_height_m: 0.35),
+        (id: "guard_east", npc: "orren", position: (-4.22, 0.0, -11.23), facing_xz: (1.0, 0.30), interaction_height_m: 0.35),
+    ],
 )

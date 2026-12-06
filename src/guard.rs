@@ -6,10 +6,10 @@ use crate::{
         ActorDefeated, CombatSystems, ConfirmedHit, Dead, Hit, HitReaction, LootedCorpseFade,
         RemoveColliderOnDeath,
     },
-    content::{Enemies, EnemyArchetype, Items, NpcId, Npcs},
+    content::{ContentId, Enemies, EnemyArchetype, Items, Npcs, Placements},
     dialogue::{Dialogue, Speaker},
     dungeon::Area,
-    enemy::{self, EncounterClass, Enemy, GroundMovement},
+    enemy::{self, Enemy, GroundMovement},
     equipment::{Equipment, EquipmentSlot, bind_equipment_attachments},
     experience::ExperienceReward,
     interaction::{CorpseLoot, InteractionSystems},
@@ -21,7 +21,6 @@ use crate::{
         Pace, Player, bind_actor_animation,
     },
     save::EncounterId,
-    terrain::ground_heading,
     weapon::{self, Hand, WeaponAttack, WeaponStance},
     world::{SessionEntity, SpawnWorld, WorldLayout},
 };
@@ -33,45 +32,22 @@ const OUTPOST_CENTER_XZ: Vec2 = Vec2::ZERO;
 const OUTPOST_RADIUS_M: f32 = 12.0;
 const HOME_STOP_DISTANCE_M: f32 = 0.2;
 
-#[derive(
-    Component,
-    Clone,
-    Copy,
-    Debug,
-    PartialEq,
-    Eq,
-    PartialOrd,
-    Ord,
-    VariantArray,
-    bitcode::Encode,
-    bitcode::Decode,
-)]
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, VariantArray)]
 pub(crate) enum GuardPost {
     West,
     East,
 }
 
 impl GuardPost {
-    pub(crate) const fn home(self) -> Vec3 {
+    pub(crate) const fn key(self) -> ContentId {
         match self {
-            Self::West => Vec3::new(-4.22, 0.0, -8.77),
-            Self::East => Vec3::new(-4.22, 0.0, -11.23),
+            Self::West => ContentId::new("guard_west"),
+            Self::East => ContentId::new("guard_east"),
         }
     }
 
-    const fn npc(self) -> NpcId {
-        match self {
-            Self::West => NpcId::Sella,
-            Self::East => NpcId::Orren,
-        }
-    }
-
-    const fn interaction_height(self) -> f32 {
-        0.35
-    }
-
-    pub(crate) fn facing(self) -> Quat {
-        ground_heading(Vec3::new(1.0, 0.0, 0.30))
+    pub(crate) fn from_key(id: ContentId) -> Option<Self> {
+        Self::VARIANTS.iter().copied().find(|post| post.key() == id)
     }
 }
 
@@ -140,6 +116,7 @@ fn spawn_guards(
     _: On<SpawnWorld>,
     mut commands: Commands,
     layout: Res<WorldLayout>,
+    placements: Res<Placements>,
     assets: Res<GameAssets>,
     models: Res<Assets<Gltf>>,
     enemies: Res<Enemies>,
@@ -154,14 +131,13 @@ fn spawn_guards(
         .expect("the loaded character rig must remain available")
         .scenes[0]
         .clone();
-    for &post in GuardPost::VARIANTS {
-        let id = EncounterId::Guard(post);
-        let npc = post.npc();
-        let (station, facing) = (post.home(), post.facing());
-        let (name, chase_speed, xp) = enemies
-            .get(EnemyArchetype::Guard.id())
-            .expect("guard definition is validated")
-            .guard_role();
+    let (name, chase_speed, xp) = enemies
+        .get(EnemyArchetype::Guard.id())
+        .expect("guard definition is validated")
+        .guard_role();
+    for entry in placements.guard_posts() {
+        let post = entry.post();
+        let npc = entry.npc();
         let (ranks, inventory, equipment) = npcs.loadout(npc, &items);
         let item = equipment
             .get(EquipmentSlot::MainHand)
@@ -172,8 +148,8 @@ fn spawn_guards(
                     Enemy,
                     SessionEntity,
                     post,
-                    id,
-                    EncounterClass::Consequential,
+                    EncounterId::Guard(post),
+                    entry.class(),
                     npc,
                     Name::new(name.to_owned()),
                 ),
@@ -189,7 +165,7 @@ fn spawn_guards(
                     Collider::capsule(PLAYER_COLLIDER_RADIUS, PLAYER_COLLIDER_LENGTH),
                     RigidBody::Kinematic,
                     CustomPositionIntegration,
-                    Transform::from_translation(station).with_rotation(facing),
+                    entry.home(),
                     Visibility::default(),
                 ),
                 (
@@ -206,7 +182,7 @@ fn spawn_guards(
                         stacks: vec![Pickup { item, quantity: 1 }],
                         area: Area::Surface,
                     },
-                    Speaker::new(npc.key(), Area::Surface, post.interaction_height()),
+                    Speaker::new(npc.key(), Area::Surface, entry.interaction_height_m),
                 ),
             ))
             .with_children(|parent| {
@@ -227,6 +203,7 @@ fn spawn_guards(
 
 fn plan_guard_actions(
     items: Res<Items>,
+    placements: Res<Placements>,
     security: Res<OutpostSecurity>,
     spatial: SpatialQuery,
     players: Query<(Entity, &Player, &Transform), (Without<GuardPost>, Without<Dead>)>,
@@ -256,11 +233,11 @@ fn plan_guard_actions(
             limits.ground_speed(bag.carried_weight_hg(equipment, &items), action.chase_speed);
         action.ready = None;
         if !security.defends(controller.area, target.translation) {
-            let (station, facing) = (post.home(), post.facing());
-            if pose.translation.xz().distance(station.xz()) > HOME_STOP_DISTANCE_M {
-                movement.destination = Some(station);
+            let home = placements.guard_post(*post).home();
+            if pose.translation.xz().distance(home.translation.xz()) > HOME_STOP_DISTANCE_M {
+                movement.destination = Some(home.translation);
             } else {
-                pose.set_if_neq(pose.with_rotation(facing));
+                pose.set_if_neq(pose.with_rotation(home.rotation));
             }
             continue;
         }
@@ -421,10 +398,11 @@ mod tests {
     use bevy::state::app::StatesPlugin;
 
     fn armed_encounter(dual_wield: bool) -> (App, Entity, Entity) {
-        use crate::content::{test_items, test_npcs};
+        use crate::content::{NpcId, test_items, test_npcs, test_placements};
 
         let mut app = crate::enemy::tests::test_app_builder();
-        app.add_plugins(GuardPlugin);
+        app.add_plugins(GuardPlugin)
+            .insert_resource(test_placements().clone());
         app.finish();
         app.cleanup();
         let items = test_items();
@@ -605,8 +583,8 @@ mod tests {
         let center = Vec3::new(OUTPOST_CENTER_XZ.x, 0.0, OUTPOST_CENTER_XZ.y);
         assert!(!security.defends(Area::Surface, center));
         security.hostile = true;
-        for &post in GuardPost::VARIANTS {
-            assert!(security.defends(Area::Surface, post.home()));
+        for entry in crate::content::test_placements().guard_posts() {
+            assert!(security.defends(Area::Surface, entry.home().translation));
         }
         assert!(security.defends(Area::Surface, WorldLayout::Outpost.keeper()));
         assert!(security.defends(Area::Surface, center + Vec3::X * OUTPOST_RADIUS_M));

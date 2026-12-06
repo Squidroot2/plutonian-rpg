@@ -1,11 +1,13 @@
-use super::{Catalog, ContentId, Enemies, EnemyArchetype, Items};
+use super::{Catalog, ContentId, Enemies, EnemyArchetype, Items, NpcId, Npcs};
 use crate::{
     dungeon::Area,
     enemy,
+    guard::GuardPost,
     inventory::{Inventory, Pickup},
     loading::EnemyVisuals,
     save::EncounterId,
     storage::{ChestId, ChestStorage},
+    terrain::ground_heading,
     world::{SpawnWorld, WorldLayout},
 };
 use bevy::prelude::*;
@@ -19,6 +21,8 @@ pub(crate) struct Placements {
     starter_stock: Vec<Stock>,
     pickups: Vec<PickupPlacement>,
     encounters: Vec<PlacedEncounter>,
+    #[serde(default)]
+    guard_posts: Vec<GuardPostPlacement>,
 }
 
 #[derive(Clone, Deserialize)]
@@ -68,6 +72,36 @@ impl PlacedEncounter {
     }
 }
 
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct GuardPostPlacement {
+    id: ContentId,
+    npc: ContentId,
+    position: [f32; 3],
+    facing_xz: [f32; 2],
+    pub(crate) interaction_height_m: f32,
+}
+
+impl GuardPostPlacement {
+    pub(crate) fn post(&self) -> GuardPost {
+        GuardPost::from_key(self.id).expect("guard post ID must be validated at boot")
+    }
+
+    pub(crate) fn npc(&self) -> NpcId {
+        NpcId::from_key(self.npc.as_str()).expect("guard assignment must be validated at boot")
+    }
+
+    pub(crate) fn home(&self) -> Transform {
+        let [x, z] = self.facing_xz;
+        Transform::from_translation(self.position.into())
+            .with_rotation(ground_heading(Vec3::new(x, 0.0, z)))
+    }
+
+    pub(crate) const fn class(&self) -> enemy::EncounterClass {
+        enemy::EncounterClass::Consequential
+    }
+}
+
 /// Covers the frame in which a sleeping area's bodies are replaced.
 #[derive(Component)]
 pub(crate) struct SleepMask;
@@ -112,22 +146,36 @@ impl Placements {
         self.encounters.iter()
     }
 
-    pub(crate) fn encounter(&self, id: EncounterId) -> Option<&PlacedEncounter> {
-        self.encounters
-            .iter()
-            .find(|entry| EncounterId::Added(entry.id) == id)
+    pub(crate) fn guard_posts(&self) -> impl Iterator<Item = &GuardPostPlacement> {
+        self.guard_posts.iter()
+    }
+
+    pub(crate) fn guard_post(&self, post: GuardPost) -> &GuardPostPlacement {
+        self.guard_posts()
+            .find(|entry| entry.id == post.key())
+            .expect("both shipped guard posts must be validated at boot")
     }
 
     /// Whether the catalog says this placement is an individual that survives
     /// area renewal, sleep, and checkpoint restore.
     pub(crate) fn is_consequential(&self, id: EncounterId) -> bool {
-        self.encounter(id).is_some_and(|entry| entry.consequential)
+        match id {
+            EncounterId::Guard(post) => self
+                .guard_posts()
+                .any(|entry| entry.id == post.key() && entry.class().is_consequential()),
+            EncounterId::Added(id) => self
+                .encounters()
+                .any(|entry| entry.id == id && entry.class().is_consequential()),
+        }
     }
 
     pub(crate) fn encounter_ids(&self) -> impl Iterator<Item = EncounterId> + '_ {
-        self.encounters
-            .iter()
+        self.encounters()
             .map(|entry| EncounterId::Added(entry.id))
+            .chain(
+                self.guard_posts()
+                    .map(|entry| EncounterId::Guard(entry.post())),
+            )
     }
 
     pub(crate) fn pickups(&self) -> impl Iterator<Item = &PickupPlacement> {
@@ -141,9 +189,16 @@ impl Placements {
             .filter(move |entry| entry.renews && entry.area == area)
     }
 
-    pub(crate) fn validate(&self, items: &Items, enemies: &Enemies) -> Result<(), String> {
+    pub(crate) fn validate(
+        &self,
+        items: &Items,
+        enemies: &Enemies,
+        npcs: &Npcs,
+    ) -> Result<(), String> {
+        let mut encounter_ids = BTreeSet::new();
         self.validate_stock(items)
-            .and_then(|()| self.validate_placements(items, enemies))
+            .and_then(|()| self.validate_guard_posts(items, npcs, &mut encounter_ids))
+            .and_then(|()| self.validate_placements(items, enemies, &mut encounter_ids))
             .map_err(|error| format!("{}: {error}", Self::PATH))
     }
 
@@ -174,20 +229,69 @@ impl Placements {
         Ok(())
     }
 
-    fn validate_placements(&self, items: &Items, enemies: &Enemies) -> Result<(), String> {
-        let mut ids: BTreeSet<_> = crate::guard::GuardPost::VARIANTS
-            .iter()
-            .copied()
-            .map(|post| EncounterId::Guard(post).key())
-            .collect();
+    fn validate_guard_posts(
+        &self,
+        items: &Items,
+        npcs: &Npcs,
+        ids: &mut BTreeSet<ContentId>,
+    ) -> Result<(), String> {
+        let mut guards = BTreeSet::new();
+        for entry in self.guard_posts() {
+            let id = entry.id;
+            if !ids.insert(id) {
+                return Err(format!("Duplicate encounter ID {id}"));
+            }
+            if GuardPost::from_key(id).is_none() {
+                return Err(format!("Unknown guard post {id}"));
+            }
+            let Some(npc @ (NpcId::Sella | NpcId::Orren)) = NpcId::from_key(entry.npc.as_str())
+            else {
+                return Err(format!(
+                    "Guard post {id} must assign Sella or Orren, found {}",
+                    entry.npc
+                ));
+            };
+            if !guards.insert(npc) {
+                return Err(format!(
+                    "Guard post {id} repeats guard assignment {}",
+                    entry.npc
+                ));
+            }
+            let facing = Vec2::from_array(entry.facing_xz);
+            if !Vec3::from_array(entry.position).is_finite()
+                || !facing.is_finite()
+                || facing == Vec2::ZERO
+                || !entry.interaction_height_m.is_finite()
+            {
+                return Err(format!(
+                    "Guard post {id} requires a finite position, nonzero finite facing, and finite interaction height"
+                ));
+            }
+            npcs.try_loadout(npc, items)
+                .map_err(|error| format!("Guard post {id} ({}): {error}", entry.npc))?;
+        }
+        for post in GuardPost::VARIANTS {
+            if !ids.contains(&post.key()) {
+                return Err(format!("Missing guard post {}", post.key()));
+            }
+        }
+        Ok(())
+    }
+
+    fn validate_placements(
+        &self,
+        items: &Items,
+        enemies: &Enemies,
+        ids: &mut BTreeSet<ContentId>,
+    ) -> Result<(), String> {
         for entry in &self.encounters {
             let id = entry.id;
+            if !ids.insert(id) {
+                return Err(format!("Duplicate encounter ID {id}"));
+            }
             let enemy = enemies
                 .get(entry.enemy)
                 .map_err(|error| format!("Encounter {id}: {error}"))?;
-            if !ids.insert(id) {
-                return Err(format!("Duplicate or reserved encounter ID {id}"));
-            }
             if (crate::quest::CAVERN_HUSHCAP_IDS.contains(&id)
                 || id == ContentId::new("relay_archive_hushcap"))
                 && (enemy.archetype() != EnemyArchetype::Hushcap
@@ -310,10 +414,27 @@ pub(crate) fn test_placements() -> &'static Placements {
             ron::from_str(include_str!("../../data/world/catalog.placement.ron"))
                 .expect("shipped placement catalog must parse");
         placements
-            .validate(super::test_items(), super::test_enemies())
+            .validate(
+                super::test_items(),
+                super::test_enemies(),
+                &super::test_npcs(),
+            )
             .expect("shipped placements must validate");
         placements
     })
+}
+
+#[cfg(test)]
+pub(crate) fn test_relocated_guard_post() -> Placements {
+    let mut placements = test_placements().clone();
+    let west = placements
+        .guard_posts
+        .iter_mut()
+        .find(|entry| entry.id == GuardPost::West.key())
+        .expect("the west post exists");
+    west.position[0] += 0.75;
+    west.facing_xz = [-1.0, 0.0];
+    placements
 }
 
 /// The shipped placements with one existing encounter marked consequential.
@@ -337,7 +458,7 @@ mod tests {
     use super::*;
     use crate::{
         GameState,
-        combat::{Health, Hit},
+        combat::{Dead, Health, Hit},
         content::tests::{variant_enemies, variant_items, variant_placements},
         enemy::tests::test_app_builder,
         experience::{ExperienceNotice, ExperiencePlugin},
@@ -450,6 +571,9 @@ mod tests {
         let placements = variant_placements(&items, &enemies);
         let disposable = EncounterId::Added(ContentId::new("basin_roach_site"));
         let consequential = EncounterId::Added(ContentId::new("basin_roach_queen"));
+        let post = GuardPost::West;
+        let guard_id = EncounterId::Guard(post);
+        let guard_class = placements.guard_post(post).class();
         let expected_health = enemies
             .get(ContentId::new("basin_roach"))
             .expect("test roach definition")
@@ -471,6 +595,14 @@ mod tests {
 
         let old_disposable = encounter_entity(world, disposable);
         let individual = encounter_entity(world, consequential);
+        let looted_guard = world
+            .spawn((
+                guard_id,
+                guard_class,
+                Dead,
+                CorpseLoot::empty(Area::Surface),
+            ))
+            .id();
         world
             .get_mut::<Health>(old_disposable)
             .expect("disposable health")
@@ -500,6 +632,8 @@ mod tests {
             f64::from(expected_health)
         );
         assert_eq!(encounter_entity(world, consequential), individual);
+        assert_eq!(encounter_entity(world, guard_id), looted_guard);
+        assert!(world.get::<Dead>(looted_guard).is_some());
         assert_eq!(
             world
                 .get::<Health>(individual)

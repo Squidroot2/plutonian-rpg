@@ -42,6 +42,12 @@ const PLACED_CONTENT: &str = r#"
         (id: "basin_roach_queen", enemy: "basin_roach", area: Surface,
             position: (9.0, 2.0, 110.0), consequential: true),
     ],
+    guard_posts: [
+        (id: "guard_west", npc: "sella", position: (-4.0, 0.0, -8.0),
+            facing_xz: (1.0, 0.0), interaction_height_m: 0.4),
+        (id: "guard_east", npc: "orren", position: (-4.0, 0.0, -11.0),
+            facing_xz: (1.0, 0.0), interaction_height_m: 0.4),
+    ],
 )
 "#;
 
@@ -76,7 +82,7 @@ pub(crate) fn variant_enemies(items: &Items) -> Enemies {
 pub(crate) fn variant_placements(items: &Items, enemies: &Enemies) -> Placements {
     let placements: Placements = ron::from_str(PLACED_CONTENT).expect("variant placements parse");
     placements
-        .validate(items, enemies)
+        .validate(items, enemies, &test_npcs())
         .expect("variant placements validate");
     placements
 }
@@ -118,7 +124,7 @@ fn malformed_catalogs_identify_the_invalid_entry_or_reference() {
     let file = PLACED_CONTENT.replace("item: \"relay_pike\"", "item: \"missing_pike\"");
     let invalid: Placements = ron::from_str(&file).expect("unknown references still parse");
     let error = invalid
-        .validate(&items, &enemies)
+        .validate(&items, &enemies, &test_npcs())
         .expect_err("missing items are invalid");
     assert!(error.contains(Placements::PATH) && error.contains("missing_pike"));
 }
@@ -340,6 +346,93 @@ fn validator_reports_every_catalog_in_order_and_prefixes_errors() {
         validator_error.starts_with("world/catalog.placement.ron: "),
         "unexpected validator error: {validator_error}"
     );
+}
+
+#[test]
+fn boot_and_tool_validation_identify_invalid_guard_posts() {
+    let temp = TempDataRoot::copy_shipped("guard-posts");
+    let placement_path = temp.path().join(catalog_relative_path::<Placements>());
+    let shipped = include_str!("../../data/world/catalog.placement.ron");
+    let east = shipped
+        .lines()
+        .find(|line| line.contains("\"guard_east\""))
+        .expect("shipped east post");
+    let items = test_items();
+    let enemies = test_enemies();
+    let npcs = test_npcs();
+    for (catalog, entry, reason) in [
+        (shipped.replace(east, ""), "guard_east", "Missing"),
+        (
+            shipped.replacen("\"guard_east\"", "\"guard_west\"", 1),
+            "guard_west",
+            "Duplicate encounter",
+        ),
+        (
+            shipped.replacen("\"near_trail_worm\"", "\"guard_west\"", 1),
+            "guard_west",
+            "Duplicate encounter",
+        ),
+        (
+            shipped.replacen("\"orren\"", "\"sella\"", 1),
+            "guard_east",
+            "repeats guard assignment sella",
+        ),
+        (
+            shipped.replacen("\"orren\"", "\"missing_guard\"", 1),
+            "guard_east",
+            "missing_guard",
+        ),
+        (
+            shipped.replacen("facing_xz: (1.0, 0.30)", "facing_xz: (inf, 0.0)", 1),
+            "guard_west",
+            "finite",
+        ),
+    ] {
+        let placements: Placements = ron::from_str(&catalog).expect("invalid entries still parse");
+        let boot_error = validate_catalogs(
+            items,
+            enemies,
+            &placements,
+            &npcs,
+            test_powers(),
+            test_recipes(),
+            &test_backgrounds(),
+        )
+        .expect_err("boot rejects an invalid guard post");
+        std::fs::write(&placement_path, catalog).expect("test placement catalog writes");
+        let tool_error =
+            validate_data_root(temp.path()).expect_err("tools reject an invalid guard post");
+        for error in [boot_error, tool_error] {
+            assert!(error.contains(entry) && error.contains(reason), "{error}");
+        }
+    }
+
+    std::fs::write(&placement_path, shipped).expect("restore shipped test placements");
+    let npcs = include_str!("../../data/npcs/catalog.npc.ron").replacen(
+        "(slot: MainHand, item: \"guard_polearm\"),",
+        "",
+        1,
+    );
+    let parsed: Npcs = ron::from_str(&npcs).expect("an unarmed guard still parses");
+    let boot_error = validate_catalogs(
+        items,
+        enemies,
+        test_placements(),
+        &parsed,
+        test_powers(),
+        test_recipes(),
+        &test_backgrounds(),
+    )
+    .expect_err("boot rejects an unarmed guard");
+    std::fs::write(temp.path().join(catalog_relative_path::<Npcs>()), npcs)
+        .expect("test NPC catalog writes");
+    let tool_error = validate_data_root(temp.path()).expect_err("tools reject an unarmed guard");
+    for error in [boot_error, tool_error] {
+        assert!(
+            error.contains("guard_west") && error.contains("sella") && error.contains("main-hand"),
+            "{error}"
+        );
+    }
 }
 
 #[test]

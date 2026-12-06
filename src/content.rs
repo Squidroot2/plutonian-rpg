@@ -276,16 +276,17 @@ pub(crate) fn load_catalogs_with_report(
         |catalog: &Enemies| catalog.validate(&items),
         &mut on_validated,
     )?;
-    let placements: Placements = load_asset_catalog(
+    let npc_path = catalog_relative_path::<Npcs>();
+    let npcs: Npcs =
+        read_ron(root.join(npc_path)).map_err(|error| format!("{npc_path}: {error}"))?;
+    let placements = load_asset_catalog(
         root,
-        |catalog: &Placements| catalog.validate(&items, &enemies),
+        |catalog: &Placements| catalog.validate(&items, &enemies, &npcs),
         &mut on_validated,
     )?;
-    let npcs: Npcs = load_asset_catalog(
-        root,
-        |catalog: &Npcs| catalog.validate(&items),
-        &mut on_validated,
-    )?;
+    npcs.validate(&items)
+        .map_err(|error| format!("{npc_path}: {error}"))?;
+    on_validated(npc_path);
     let powers: Powers = load_asset_catalog(root, Powers::validate, &mut on_validated)?;
     let recipes: Recipes = load_asset_catalog(
         root,
@@ -389,7 +390,7 @@ fn validate_catalogs(
     // Keep this list in sync with `load_catalogs_with_report`, which loads and validates each catalog.
     items.validate()?;
     enemies.validate(items)?;
-    placements.validate(items, enemies)?;
+    placements.validate(items, enemies, npcs)?;
     npcs.validate(items)?;
     powers.validate()?;
     recipes.validate(items)?;
@@ -508,7 +509,9 @@ pub(crate) use enemies::test_enemies;
 pub(crate) use items::test_items;
 
 #[cfg(test)]
-pub(crate) use placements::{test_consequential_placements, test_placements};
+pub(crate) use placements::{
+    test_consequential_placements, test_placements, test_relocated_guard_post,
+};
 #[cfg(test)]
 pub(crate) use powers::test_powers;
 #[cfg(test)]

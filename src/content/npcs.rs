@@ -166,9 +166,12 @@ impl NpcDefinition {
             }
         }
         if matches!(self.id, NpcId::Sella | NpcId::Orren)
-            && equipment.weapon(EquipmentSlot::MainHand, items).is_none()
+            && equipment
+                .get(EquipmentSlot::MainHand)
+                .and_then(|item| items[item].attack())
+                .is_none()
         {
-            return Err("A guard needs a main-hand weapon for combat and corpse loot".into());
+            return Err("A guard needs a main-hand melee weapon for combat and corpse loot".into());
         }
         Ok((ranks, bag, equipment))
     }
@@ -201,12 +204,20 @@ impl Npcs {
         id: NpcId,
         items: &Items,
     ) -> (AttributeRanks, Inventory, Equipment) {
+        self.try_loadout(id, items)
+            .expect("NPC loadouts must be validated during boot")
+    }
+
+    pub(super) fn try_loadout(
+        &self,
+        id: NpcId,
+        items: &Items,
+    ) -> Result<(AttributeRanks, Inventory, Equipment), String> {
         self.0
             .iter()
             .find(|entry| entry.id == id)
-            .expect("shipped NPC definitions are required")
+            .ok_or_else(|| format!("{}: missing NPC {}", Self::PATH, id.key()))?
             .build(items)
-            .expect("NPC loadouts must be validated during boot")
     }
 }
 

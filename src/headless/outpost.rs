@@ -2,6 +2,7 @@ use super::{playing_game, queue_key, step_until, tap_key};
 use crate::{
     GameState,
     combat::Hit,
+    content::Placements,
     guard::{GuardPost, OutpostSecurity},
     interaction::{INTERACT_HEIGHT, INTERACT_RANGE, InteractionTarget, Nearby, pointer_click},
     inventory::{Inventory, ItemKind},
@@ -299,14 +300,89 @@ pub(super) fn provoke_guards_and_wait_for_defeat(app: &mut App) {
         *world.resource::<State<GameState>>().get() == GameState::GameOver
     });
     let world = app.world_mut();
-    let mut guards = world.query::<(&GuardPost, &Transform)>();
-    assert_eq!(guards.iter(world).count(), 2);
+    let guards: Vec<_> = world
+        .query::<(&GuardPost, &Transform)>()
+        .iter(world)
+        .map(|(post, pose)| (*post, pose.translation))
+        .collect();
+    assert_eq!(guards.len(), 2);
+    let placements = world.resource::<Placements>();
     assert!(
-        guards
-            .iter(world)
-            .all(|(post, pose)| pose.translation.xz().distance(post.home().xz()) > 1.0),
+        guards.iter().all(|&(post, position)| {
+            let home = placements.guard_post(post).home();
+            position.xz().distance(home.translation.xz()) > 1.0
+        }),
         "both guards must leave their posts when Nemi is attacked"
     );
+}
+
+#[test]
+fn guards_spawn_at_authored_posts_and_return_after_the_shared_alarm() {
+    use crate::{
+        content::{Items, Npcs, test_relocated_guard_post},
+        dialogue::Speaker,
+        equipment::{Equipment, EquipmentSlot},
+    };
+
+    let mut app = playing_game();
+    app.insert_resource(test_relocated_guard_post());
+    super::load_session(&mut app);
+    let world = app.world_mut();
+    let guards: Vec<_> = world
+        .query::<(Entity, &GuardPost, &Transform, &Speaker, &Equipment)>()
+        .iter(world)
+        .map(|(entity, post, pose, speaker, equipment)| {
+            let entry = world.resource::<Placements>().guard_post(*post);
+            let home = entry.home();
+            assert!(pose.translation.xz().distance(home.translation.xz()) < 0.05);
+            assert!(pose.rotation.angle_between(home.rotation).abs() < 0.01);
+            assert_eq!(speaker.profile, entry.npc().key());
+            assert_eq!(
+                speaker.point(pose),
+                pose.translation + Vec3::Y * entry.interaction_height_m
+            );
+            let (_, _, authored_gear) = world
+                .resource::<Npcs>()
+                .loadout(entry.npc(), world.resource::<Items>());
+            assert_eq!(
+                equipment.get(EquipmentSlot::MainHand),
+                authored_gear.get(EquipmentSlot::MainHand)
+            );
+            (entity, home)
+        })
+        .collect();
+    assert_eq!(guards.len(), 2);
+
+    let keeper = WorldLayout::Outpost.keeper();
+    place_player(&mut app, keeper + Vec3::new(0.0, 0.905, 1.65));
+    let world = app.world_mut();
+    let player = world.player_entity();
+    let nemi = world
+        .query_filtered::<Entity, With<crate::nemi::Nemi>>()
+        .single(world)
+        .expect("outpost has Nemi");
+    world.write_message(Hit {
+        source: player,
+        target: nemi,
+        damage: 1,
+        contact: None,
+    });
+    step_until(&mut app, 150, |world| {
+        world.resource::<OutpostSecurity>().hostile
+            && guards.iter().all(|&(entity, home)| {
+                let pose = world.get::<Transform>(entity).expect("pursuing guard");
+                pose.translation.xz().distance(home.translation.xz()) > 1.0
+            })
+    });
+
+    place_player(&mut app, Vec3::new(0.0, 0.9, 19.0));
+    step_until(&mut app, 200, |world| {
+        guards.iter().all(|&(entity, home)| {
+            let pose = world.get::<Transform>(entity).expect("returning guard");
+            pose.translation.xz().distance(home.translation.xz()) < 0.25
+                && pose.rotation.angle_between(home.rotation).abs() < 0.01
+        })
+    });
 }
 
 #[test]
