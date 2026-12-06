@@ -80,6 +80,8 @@ pub(crate) struct GuardPostPlacement {
     position: [f32; 3],
     facing_xz: [f32; 2],
     pub(crate) interaction_height_m: f32,
+    #[serde(default)]
+    consequential: bool,
 }
 
 impl GuardPostPlacement {
@@ -98,7 +100,7 @@ impl GuardPostPlacement {
     }
 
     pub(crate) const fn class(&self) -> enemy::EncounterClass {
-        enemy::EncounterClass::Consequential
+        enemy::EncounterClass::from_consequential(self.consequential)
     }
 }
 
@@ -156,25 +158,14 @@ impl Placements {
             .expect("both shipped guard posts must be validated at boot")
     }
 
-    /// Whether the catalog says this placement is an individual that survives
-    /// area renewal, sleep, and checkpoint restore.
-    pub(crate) fn is_consequential(&self, id: EncounterId) -> bool {
-        match id {
-            EncounterId::Guard(post) => self
-                .guard_posts()
-                .any(|entry| entry.id == post.key() && entry.class().is_consequential()),
-            EncounterId::Added(id) => self
-                .encounters()
-                .any(|entry| entry.id == id && entry.class().is_consequential()),
-        }
-    }
-
-    pub(crate) fn encounter_ids(&self) -> impl Iterator<Item = EncounterId> + '_ {
+    pub(crate) fn encounter_classes(
+        &self,
+    ) -> impl Iterator<Item = (EncounterId, enemy::EncounterClass)> + '_ {
         self.encounters()
-            .map(|entry| EncounterId::Added(entry.id))
+            .map(|entry| (EncounterId::Added(entry.id), entry.class()))
             .chain(
                 self.guard_posts()
-                    .map(|entry| EncounterId::Guard(entry.post())),
+                    .map(|entry| (EncounterId::Guard(entry.post()), entry.class())),
             )
     }
 
@@ -243,6 +234,11 @@ impl Placements {
             }
             if GuardPost::from_key(id).is_none() {
                 return Err(format!("Unknown guard post {id}"));
+            }
+            if entry.class().is_disposable() {
+                return Err(format!(
+                    "Guard post {id} must set consequential: true; dedicated NPC posts do not renew"
+                ));
             }
             let Some(npc @ (NpcId::Sella | NpcId::Orren)) = NpcId::from_key(entry.npc.as_str())
             else {
@@ -476,8 +472,8 @@ mod tests {
         let items = variant_items();
         let enemies = variant_enemies(&items);
         let placements = variant_placements(&items, &enemies);
-        let id = placements
-            .encounter_ids()
+        let (id, _) = placements
+            .encounter_classes()
             .next()
             .expect("authored roach encounter");
         let loot = Pickup {

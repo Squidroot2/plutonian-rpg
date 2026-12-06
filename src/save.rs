@@ -507,18 +507,19 @@ impl Snapshot {
             }
         }
         debug_assert!(self.equipment.valid_slots(items));
-        let authored: BTreeSet<_> = placements.encounter_ids().collect();
-        self.encounters.retain(|id, _| authored.contains(id));
+        let classes: BTreeMap<_, _> = placements.encounter_classes().collect();
+        self.encounters.retain(|id, _| classes.contains_key(id));
         self.corpse_loot.retain(|id, _| {
-            placements.is_consequential(*id)
+            classes.get(id) == Some(&EncounterClass::Consequential)
                 && self
                     .encounters
                     .get(id)
                     .is_some_and(|encounter| encounter.actor.health <= 0.0)
         });
-        self.experience
-            .encounter_contributions
-            .retain(|id| placements.is_consequential(*id) && self.encounters.contains_key(id));
+        self.experience.encounter_contributions.retain(|id| {
+            classes.get(id) == Some(&EncounterClass::Consequential)
+                && self.encounters.contains_key(id)
+        });
         Ok(())
     }
 }
@@ -851,16 +852,16 @@ pub(crate) fn create_from_json(input: &Path, output: &Path) -> io::Result<()> {
 }
 
 fn validate_fixture_placements(snapshot: &Snapshot, placements: &Placements) -> io::Result<()> {
-    let authored_encounters: BTreeSet<_> = placements.encounter_ids().collect();
+    let classes: BTreeMap<_, _> = placements.encounter_classes().collect();
     for id in snapshot.encounters.keys() {
-        if !authored_encounters.contains(id) {
+        if !classes.contains_key(id) {
             return Err(invalid_save(format!("Unknown encounter ID {}", id.key())));
         }
     }
     // Loading prunes these records; the authoring tool rejects them instead of
     // silently dropping state the fixture asked to persist.
     for id in snapshot.corpse_loot.keys() {
-        if !placements.is_consequential(*id) {
+        if classes.get(id) != Some(&EncounterClass::Consequential) {
             return Err(invalid_save(format!(
                 "Corpse loot for non-consequential encounter {}",
                 id.key()
@@ -868,7 +869,7 @@ fn validate_fixture_placements(snapshot: &Snapshot, placements: &Placements) -> 
         }
     }
     for id in &snapshot.experience.encounter_contributions {
-        if !placements.is_consequential(*id) {
+        if classes.get(id) != Some(&EncounterClass::Consequential) {
             return Err(invalid_save(format!(
                 "XP contribution for non-consequential encounter {}",
                 id.key()
@@ -2699,8 +2700,8 @@ mod tests {
         let enemies = variant_enemies(&items);
         let placements = variant_placements(&items, &enemies);
         let pickup = placements.pickups().next().expect("authored pickup");
-        let encounter = placements
-            .encounter_ids()
+        let (encounter, _) = placements
+            .encounter_classes()
             .next()
             .expect("authored encounter");
         let dir = TestDirectory::new();

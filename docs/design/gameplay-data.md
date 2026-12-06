@@ -190,8 +190,8 @@ The `guard_posts` list in `data/world/catalog.placement.ron` assigns Sella and O
 Each entry specifies the NPC ID, world position in meters, a horizontal facing direction (`facing_xz`),
 and the vertical offset of the dialogue interaction point (`interaction_height_m`).
 Living guards spawn at these posts, return there after pursuit, and regroup there on checkpoint load with their saved health.
-Guard posts are consequential encounters:
-defeated guards keep their checkpoint pose and remaining weapon loot through sleep and area renewal.
+Dedicated NPC posts must set `consequential: true` in their placement entries.
+This keeps a defeated guard's checkpoint pose and remaining weapon loot through sleep and area renewal.
 
 ## Checkpoints
 

@@ -36,14 +36,10 @@ but their defeat records are consequential:
 a renewed cavern still counts its chambers as defeated,
 and the journal never moves backwards.
 
-Whether an encounter is disposable is declared with its data,
-in the encounter's placement catalog entry,
-not hard-coded per spawn site.
-A placement is disposable by default and becomes consequential when it sets
-`consequential: true`.
-Worms, roaches, and hushcaps placed without the flag are disposable;
-outpost guards and named NPCs remain consequential,
-as do authored individuals such as the queen.
+The placement catalog declares each placed encounter's classification.
+Population placements default to disposable.
+Authored individuals set `consequential: true`,
+including individual creatures such as the queen and actors assigned to dedicated NPC posts.
 
 Renewal replaces only the due area's disposable placements.
 A consequential placement keeps its health, pose, and defeated record
