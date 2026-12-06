@@ -3144,8 +3144,20 @@ fn kill_encounter(world: &mut World, id: EncounterId, area: Area, loot: Vec<Pick
 fn reload_with_placements(dir: &TestDirectory, placements: &Placements, save: Snapshot) -> World {
     let (mut fresh, _, _, _) = bed_world_with_placements(dir.path(), placements);
     init_session_reset_resources(&mut fresh);
+    let prior_encounters: Vec<Entity> = fresh
+        .query_filtered::<Entity, With<EncounterId>>()
+        .iter(&fresh)
+        .collect();
+    for entity in prior_encounters {
+        fresh.entity_mut(entity).insert(crate::world::SessionEntity);
+    }
     fresh.insert_resource(RunSave(Some(Arc::new(save))));
     reset_session(&mut fresh);
+    assert_eq!(
+        fresh.query::<&EncounterId>().iter(&fresh).count(),
+        0,
+        "reset_session must clear prior session encounters before spawning fresh actors"
+    );
     let enemies = crate::content::test_enemies();
     for entry in placements.encounters() {
         let definition = enemies.get(entry.enemy).expect("fixture enemy exists");
@@ -3155,6 +3167,7 @@ fn reload_with_placements(dir: &TestDirectory, placements: &Placements, save: Sn
             .first()
             .map_or(ItemKind::Scrap, |loot| loot.item);
         fresh.spawn((
+            crate::world::SessionEntity,
             EncounterId::Added(entry.id),
             entry.class(),
             Transform::from_translation(entry.position.into()),
@@ -3166,6 +3179,7 @@ fn reload_with_placements(dir: &TestDirectory, placements: &Placements, save: Sn
     }
     for entry in placements.guard_posts() {
         fresh.spawn((
+            crate::world::SessionEntity,
             EncounterId::Guard(entry.post()),
             entry.class(),
             entry.home(),
