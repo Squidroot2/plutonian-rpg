@@ -31,9 +31,10 @@ the Broodmother stays dead while ordinary worms, Centiworms, Gullet Moths, and a
 
 The `caravan-arrived` scenario starts from a bed save made after the caravan has parked
 and Tovan's Mycelium quest is turned in.
-Contain the Hushcaps, Relight the Beacon, and the Old Relay are complete.
+The Last Light, Contain the Hushcaps, and the Old Relay are complete.
 Tovan's shop is unlocked, every named NPC is alive and back at home,
-and the player has no gear or items.
+and the player has the Guard background but no gear or items.
+It was derived from a scripted headless run rather than played by hand.
 It is the starting point for testing what follows the caravan's arrival.
 
 Both Worm Nest scenarios start at the tent bed with guard gear (halberd, guard armor, and heal),

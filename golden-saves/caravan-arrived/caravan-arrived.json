@@ -1,5 +1,5 @@
 {
-  "background": null,
+  "background": "guard",
   "cavern_defeats": [
     "cave_first_east_hushcap",
     "cave_first_west_hushcap",
@@ -82,12 +82,14 @@
   "corpse_loot": {},
   "discovered_locations": [
     "crossing",
+    "hushcap_caverns",
     "nivalis",
+    "old_relay",
     "south_basin"
   ],
   "dungeons": {
     "old_relay": {
-      "gate": "Closed"
+      "gate": "Open"
     }
   },
   "encounters": {
@@ -755,7 +757,7 @@
   "experience": {
     "encounter_contributions": [],
     "npc_contributions": [],
-    "player": 96
+    "player": 196
   },
   "format_version": 32,
   "inventory": {
