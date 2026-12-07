@@ -37,6 +37,9 @@ workspace = true
 default = []
 smoke = []
 diagnostics = ["bevy/sysinfo_plugin"]
+trace = ["bevy/trace_tracy"]
+trace-memory = ["trace", "bevy/trace_tracy_memory"]
+trace-chrome = ["bevy/trace_chrome"]
 
 [[bin]]
 name = "plutonian-art-preview"
@@ -71,3 +74,7 @@ opt-level = 3
 lto = false
 codegen-units = 1
 debug = false
+
+[profile.profiling]
+inherits = "release"
+debug = true

@@ -1,0 +1,93 @@
+# Profiling
+
+Bevy emits a tracing span for every schedule and system.
+Profiling builds record those spans to find frame spikes and CPU or GPU bottlenecks
+that the FPS overlay cannot attribute to a single system.
+For the overlay's entity-count, CPU, and memory metrics, build with the `diagnostics` feature
+(see [verification](verification.md)).
+
+None of the profiling features is on by default,
+so `cargo build --locked` and the release profile are unchanged.
+
+## Cargo features and profile
+
+| Feature | Enables | Use for |
+| --- | --- | --- |
+| `trace` | `bevy/trace_tracy` | Interactive profiling with Tracy |
+| `trace-memory` | `trace` + `bevy/trace_tracy_memory` | Targeted allocation investigations |
+| `trace-chrome` | `bevy/trace_chrome` | File-based capture and text triage |
+
+`[profile.profiling]` inherits `release` and adds `debug = true`.
+It keeps release optimization and retains symbols.
+Bevy's own `debug` Cargo feature is a different thing from Cargo profile debug info;
+Tracy works in `--release`, and the profiling profile only adds the symbols.
+
+## Tracy
+
+```sh
+cargo run --locked --profile profiling --features trace
+```
+
+Connect the Tracy GUI to `127.0.0.1:8086`.
+The GUI must be compatible with the Tracy client library in `Cargo.lock`:
+`tracy-client-sys` 0.31.0 bundles Tracy 0.15.0,
+so use a 0.15.x profiler.
+Check the bundled version again after a Bevy upgrade.
+
+Capture a representative gameplay interval and inspect the Bevy system zones.
+On supported devices and backends, Bevy also reports GPU pass timings.
+Leave `trace-memory` off for ordinary captures, because allocation tracking adds measurement overhead.
+
+## Chrome trace
+
+Build first, so compilation is not part of the timed run:
+
+```sh
+cargo build --locked --profile profiling --features trace-chrome
+BEVY_ASSET_ROOT=. TRACE_CHROME=/tmp/plutonian-trace.json target/profiling/plutonian-rpg
+```
+
+Run from the repository root: the binary under `target/profiling/` resolves assets next to itself unless `BEVY_ASSET_ROOT` points at the checkout.
+Quit the game normally so Bevy's trace writer can finish the JSON.
+Do not end the capture with `timeout` or a signal.
+Open the file in [Perfetto](https://ui.perfetto.dev) or summarize it as text.
+
+For an unattended capture, the smoke world scenario exits on its own:
+
+```sh
+cargo build --locked --profile profiling --features smoke,trace-chrome
+BEVY_ASSET_ROOT=. TRACE_CHROME=/tmp/plutonian-trace.json target/profiling/plutonian-rpg --smoke-world --windowed --no-screenshots
+```
+
+The collector needs no profiler GUI,
+but representative results still need a desktop display and GPU.
+Smoke uses a fixed simulation step, which changes the workload,
+so it is a hotspot-triage tool and not a player-facing baseline.
+
+### Text summary
+
+```sh
+scripts/trace_summary.py /tmp/plutonian-trace.json --top 30 --sort total
+```
+
+The script matches Bevy's `B`/`E` span pairs by process and thread with nesting,
+and groups named spans by call count and total, mean, and maximum duration.
+`--sort` accepts `total`, `mean`, `max`, or `count`.
+Totals are inclusive hotspot clues:
+nested or parallel spans overlap,
+so the totals do not add up to elapsed frame time.
+
+## Frame-time baseline
+
+Measure with tracing disabled, since spans add overhead of their own.
+
+1. Use a release build (`cargo run --locked --release`) with no `trace*` features.
+2. Hold the save, camera route, resolution, and VSync setting constant on the same machine.
+3. Warm up first, then walk the same route from the Nivalis tent into the courtyard in real time.
+4. Record wall-clock frame times, for example with the FPS overlay or an external frame-time recorder.
+5. Report median, p95, and p99 frame times over a few repeat runs.
+
+To diagnose a spike, repeat the route with the `trace` or `trace-chrome` build
+and look for the systems active in the slow frames.
+Compare the traced and untraced frame times to see how much the tracing itself costs.
+After a change, re-measure the untraced baseline to learn whether frame pacing improved.
