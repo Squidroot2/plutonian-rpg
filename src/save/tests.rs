@@ -826,8 +826,16 @@ fn inspector_save(dir: &TestDirectory) -> PathBuf {
 
 #[test]
 fn previous_version_inspector_fixture_is_rejected() {
-    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/inspector-previous.save");
-    assert!(read_save(&file).is_err());
+    let dir = TestDirectory::new();
+    let file = inspector_save(&dir);
+    let mut bytes = fs::read(&file).expect("read current-version inspector save");
+    bytes[4..6].copy_from_slice(&(SAVE_FORMAT_VERSION - 1).to_le_bytes());
+    fs::write(&file, bytes).expect("write previous-version inspector header");
+
+    let error = read_save(&file).err().expect("previous version rejected");
+    assert_eq!(error.to_string(), "Invalid or unsupported save header");
+    let slot = SaveSlot::open(Some(dir.0.clone()));
+    assert!(slot.entries[0].name.is_none());
 }
 
 #[test]
@@ -1678,38 +1686,23 @@ fn death_takes_priority_over_a_bed_request() {
 #[test]
 fn save_with_unsupported_version_or_truncated_payload_is_unavailable() {
     let dir = TestDirectory::new();
-    fs::write(
-        dir.path(),
-        include_bytes!("../../tests/fixtures/inspector-previous.save"),
-    )
-    .expect("write previous version fixture");
-    assert!(
-        read_save(&dir.path()).is_err(),
-        "previous version saves must be rejected"
-    );
-    fs::remove_file(dir.path()).expect("remove previous version test fixture");
     let (mut world, bed, _, _) = bed_world(dir.path());
     interact_with(&mut world, bed);
-    let mut bytes = fs::read(dir.path()).expect("first save");
-    bytes[4] = 14;
-    fs::write(dir.path(), bytes).expect("write unsupported version");
-    assert!(
-        read_save(&dir.path())
-            .err()
-            .expect("previous version rejected")
-            .to_string()
-            .contains("Invalid or unsupported save header")
-    );
+    let file = dir.path();
+    let mut bytes = fs::read(&file).expect("read bed save");
+    bytes[4..6].copy_from_slice(&(SAVE_FORMAT_VERSION - 1).to_le_bytes());
+    fs::write(&file, bytes).expect("write previous-version bed save header");
+    let error = read_save(&file).err().expect("previous version rejected");
+    assert_eq!(error.to_string(), "Invalid or unsupported save header");
     let slot = SaveSlot::open(Some(dir.0.clone()));
     assert!(slot.available());
     assert!(slot.entries[0].name.is_none());
 
-    fs::write(dir.path(), HEADER).expect("write header only");
-    assert!(
-        SaveSlot::open(Some(dir.0.clone())).entries[0]
-            .name
-            .is_none()
-    );
+    for truncated in [&HEADER[..HEADER.len() - 1], HEADER] {
+        fs::write(&file, truncated).expect("write truncated save");
+        let slot = SaveSlot::open(Some(dir.0.clone()));
+        assert!(slot.entries[0].name.is_none());
+    }
 }
 
 #[test]

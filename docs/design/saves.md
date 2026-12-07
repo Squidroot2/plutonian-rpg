@@ -254,14 +254,12 @@ contents, not its path.
 The tests validate that JSON into a temporary binary with the
 `create` command and run their existing assertions against the
 generated save, so editing the JSON changes what they inspect.
-The directory's only other file is
-`tests/fixtures/inspector-previous.save`,
-the immediately previous version's binary,
-which the rejection tests assert the loader refuses.
-A previous-version binary cannot be regenerated from JSON —
-the version lives in the save header, not the snapshot —
-so the probe stays a binary.
-Follow [Version bump](../contributing/save_version_bump.md) to roll both fixtures forward when bumping the save version.
+`tests/fixtures/` holds only `inspector.json`.
+The loader checks the version in the header before decoding the payload,
+so the rejection tests change the header of a generated save to the previous version.
+They verify that the loader rejects it
+and the save list marks it as unreadable.
+Follow [Version bump](../contributing/save_version_bump.md) when updating the save format.
 
 ## Golden saves
 

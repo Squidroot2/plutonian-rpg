@@ -1,25 +1,20 @@
 """Automate the mechanical steps of a save-format version bump.
 
 Runs in checklist order:
-1. Roll `tests/fixtures/inspector-previous.save` forward from the outgoing save tool.
-2. Regenerate `golden-saves/save.schema.json`.
-3. Update `format_version` in `tests/fixtures/inspector.json` and
+1. Regenerate `golden-saves/save.schema.json`.
+2. Update `format_version` in `tests/fixtures/inspector.json` and
    `golden-saves/after-old-relay/after-old-relay.json` without altering other fields.
-4. Run the save-inspector tests, golden-save round trip, and schema check,
+3. Run the save-inspector tests, golden-save round trip, and schema check,
    reporting any remaining manual fixture work.
 """
 
-import json
-import os
 import re
 import subprocess
-import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SAVE_RS = ROOT / "src" / "save.rs"
 INSPECTOR_JSON = ROOT / "tests" / "fixtures" / "inspector.json"
-PROBE_SAVE = ROOT / "tests" / "fixtures" / "inspector-previous.save"
 GOLDEN_JSON = ROOT / "golden-saves" / "after-old-relay" / "after-old-relay.json"
 SCHEMA_JSON = ROOT / "golden-saves" / "save.schema.json"
 
@@ -36,21 +31,6 @@ def parse_header_version(save_rs_text: str) -> int:
     return lo | (hi << 8)
 
 
-def read_probe_version(path: Path) -> int:
-    header = path.read_bytes()[:6]
-    if len(header) < 6 or header[:4] != b"PLUT":
-        raise RuntimeError(f"Invalid save header in {path}")
-    return int.from_bytes(header[4:6], "little")
-
-
-def read_json_version(path: Path) -> int:
-    data = json.loads(path.read_text(encoding="utf-8"))
-    version = data.get("format_version")
-    if not isinstance(version, int):
-        raise RuntimeError(f"Expected integer format_version in {path}")
-    return version
-
-
 def rewrite_format_version(path: Path, version: int) -> bool:
     text = path.read_text(encoding="utf-8")
     updated, count = re.subn(
@@ -65,67 +45,6 @@ def rewrite_format_version(path: Path, version: int) -> bool:
         return False
     path.write_text(updated, encoding="utf-8")
     return True
-
-
-def roll_probe_forward(target_version: int) -> None:
-    expected_prev = target_version - 1
-    probe_version = read_probe_version(PROBE_SAVE)
-    if probe_version == expected_prev:
-        print(f"Probe {PROBE_SAVE.relative_to(ROOT)} is already at v{expected_prev}.")
-        return
-
-    head_save_rs = subprocess.run(
-        ["git", "show", "HEAD:src/save.rs"],
-        cwd=ROOT,
-        check=True,
-        capture_output=True,
-        text=True,
-    ).stdout
-    head_version = parse_header_version(head_save_rs)
-    if head_version != expected_prev:
-        raise RuntimeError(
-            f"Cannot roll probe forward automatically: probe is v{probe_version}, "
-            f"target is v{target_version}, and HEAD is v{head_version} (expected v{expected_prev})."
-        )
-
-    print(f"Rolling probe forward from v{probe_version} to v{expected_prev} using HEAD worktree...")
-    with tempfile.TemporaryDirectory(prefix="plutonian-probe-") as tmp:
-        worktree = Path(tmp) / "tree"
-        target_dir = Path(tmp) / "target"
-        subprocess.run(
-            ["git", "worktree", "add", "--detach", str(worktree), "HEAD"],
-            cwd=ROOT,
-            check=True,
-        )
-        try:
-            subprocess.run(
-                [
-                    "cargo",
-                    "run",
-                    "--locked",
-                    "--bin",
-                    "plutonian-save",
-                    "--",
-                    "create",
-                    str(worktree / "tests" / "fixtures" / "inspector.json"),
-                    "--output",
-                    str(PROBE_SAVE),
-                ],
-                cwd=worktree,
-                env={
-                    **os.environ,
-                    "BEVY_ASSET_ROOT": str(worktree),
-                    "CARGO_TARGET_DIR": str(target_dir),
-                },
-                check=True,
-            )
-        finally:
-            subprocess.run(
-                ["git", "worktree", "remove", "--force", str(worktree)],
-                cwd=ROOT,
-                check=True,
-            )
-    print(f"Updated {PROBE_SAVE.relative_to(ROOT)} to v{read_probe_version(PROBE_SAVE)}.")
 
 
 def regenerate_schema() -> Path:
@@ -176,7 +95,6 @@ def main() -> int:
     target_version = parse_header_version(SAVE_RS.read_text(encoding="utf-8"))
     print(f"Current save format version in src/save.rs: v{target_version}")
 
-    roll_probe_forward(target_version)
     binary = regenerate_schema()
 
     for fixture in (INSPECTOR_JSON, GOLDEN_JSON):
