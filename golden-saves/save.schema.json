@@ -491,7 +491,11 @@
         "CaravanArrived",
         "ShowedTovanMycelium",
         "AcceptedTovanCrafting",
-        "ReportedTovanCrafting"
+        "ReportedTovanCrafting",
+        "DiscoveredWormNest",
+        "EnteredWormNest",
+        "SightedBroodmother",
+        "DefeatedBroodmother"
       ]
     },
     "SavedActor": {

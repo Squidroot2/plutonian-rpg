@@ -173,4 +173,34 @@
         ],
         completion: "You made your own methane pouches and reported back to Tovan.",
     ),
+    (
+        id: "worm_nest",
+        title: "The Worm Nest",
+        completion_xp: 200,
+        summary: "A gaping ice burrow beneath the northwest cove leads down into the colony's tunnels.",
+        outpost_only: true,
+        starts_when: [Occurred(DiscoveredWormNest)],
+        first_objective: "enter_worm_nest",
+        objectives: [
+            (
+                id: "enter_worm_nest",
+                title: "Enter the worm nest",
+                directions: "On the ice shelf northwest of the beacon trail's midpoint, step to the open descent burrow on the cove's western rim and use your Interact key to climb down.",
+                transitions: [(when: Occurred(EnteredWormNest), to: Objective("explore_worm_nest"))],
+            ),
+            (
+                id: "explore_worm_nest",
+                title: "Explore the worm nest",
+                directions: "Push north from the entry vestibule through the narrow burrow gallery into the vaulted cavern, then follow the bend west toward the amber-lit brood chamber to find what rules the nest.",
+                transitions: [(when: Occurred(SightedBroodmother), to: Objective("defeat_broodmother"))],
+            ),
+            (
+                id: "defeat_broodmother",
+                title: "Defeat the worm queen",
+                directions: "Slay the Broodmother in the amber-lit chamber at the end of the bend. Use the bend for cover if you need breathing room, and return to the ice chimney in the entry vestibule whenever you need the surface.",
+                transitions: [(when: Occurred(DefeatedBroodmother), to: Complete)],
+            ),
+        ],
+        completion: "You brought down the Broodmother in the depths of the Worm Nest. Smaller burrowers may return in time, but the nest's queen is dead.",
+    ),
 ]

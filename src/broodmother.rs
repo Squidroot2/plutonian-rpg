@@ -8,10 +8,6 @@ use crate::{
 use avian3d::prelude::Collider;
 use bevy::prelude::*;
 
-#[allow(
-    dead_code,
-    reason = "stable Broodmother identity for #401 quest completion; exercised by headless tests"
-)]
 pub(crate) const ENCOUNTER_ID: ContentId = ContentId::new("worm_nest_broodmother");
 
 pub(crate) const MODEL: EnemyModel = EnemyModel {
@@ -40,10 +36,6 @@ const CHAMBER_MAX_LOCAL_XZ: Vec2 = Vec2::new(-5.0, -45.0);
 pub(crate) struct Broodmother;
 
 /// Stable world-space sight target point on the Broodmother for chamber sightline checks (#401).
-#[allow(
-    dead_code,
-    reason = "stable Broodmother sight target for #401 quest exploration; exercised by headless tests"
-)]
 pub(crate) fn sight_target(transform: &Transform) -> Vec3 {
     transform.translation + SIGHT_TARGET_OFFSET
 }
