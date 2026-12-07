@@ -144,7 +144,7 @@ fn carried_weight_saturates_for_large_authored_weights() {
     let mut bag = Inventory::default();
     let mut equipment = Equipment::default();
 
-    assert!(bag.add(pike, 2));
+    assert!(bag.add(pike, 2, &items));
     assert_eq!(bag.carried_weight_hg(&equipment, &items), u64::MAX);
     assert_eq!(
         equipment.equip(&mut bag, pike, MAX_RANK, MAX_RANK, &items),

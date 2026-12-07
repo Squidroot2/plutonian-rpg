@@ -324,6 +324,7 @@ pub(crate) fn unobstructed(
 fn interact(
     (keys, mouse): (Res<ButtonInput<KeyCode>>, Res<ButtonInput<MouseButton>>),
     bindings: Res<Keybinds>,
+    items: Res<crate::content::Items>,
     nearby: Res<Nearby>,
     mut dialogue: ResMut<Dialogue>,
     mut quest: ResMut<QuestJournal>,
@@ -379,7 +380,7 @@ fn interact(
             }
             InteractionTarget::Quest(Target::Core) => {
                 if !quest.has_occurred(QuestAction::RecoveredCore)
-                    && inventory.add(ItemKind::BeaconCore, 1)
+                    && inventory.add(ItemKind::BeaconCore, 1, &items)
                 {
                     quest.record(QuestAction::RecoveredCore);
                     let notice = if quest.expects(QuestAction::InstalledCore) {
@@ -399,7 +400,7 @@ fn interact(
             InteractionTarget::Pickup(_) if interact_pressed => {
                 // Re-read the live component before transferring the stack.
                 if let Ok((pickup, placement)) = pickups.get(entity)
-                    && inventory.add(pickup.item, pickup.quantity)
+                    && inventory.add(pickup.item, pickup.quantity, &items)
                 {
                     if let Some(placement) = placement {
                         collected.0.insert(placement.id);
@@ -498,7 +499,7 @@ mod tests {
             .resource_mut::<QuestJournal>()
             .record(QuestAction::RecoveredCore);
         let mut inventory = world.actor_data_mut::<Inventory>();
-        assert!(inventory.add(ItemKind::BeaconCore, 1));
+        assert!(inventory.add(ItemKind::BeaconCore, 1, crate::content::test_items()));
         let mut chest = ChestStorage::default();
         let supplies = chest.get_mut(ChestId::Supply);
         assert!(inventory.transfer_to(supplies, ItemKind::BeaconCore, 1));
@@ -524,7 +525,7 @@ mod tests {
             .resource_mut::<QuestJournal>()
             .record(QuestAction::RecoveredCore);
         let mut inventory = world.actor_data_mut::<Inventory>();
-        assert!(inventory.add(ItemKind::BeaconCore, 1));
+        assert!(inventory.add(ItemKind::BeaconCore, 1, crate::content::test_items()));
         let mut chest = ChestStorage::default();
         let supplies = chest.get_mut(ChestId::Supply);
         assert!(inventory.transfer_to(supplies, ItemKind::BeaconCore, 1));
@@ -562,7 +563,7 @@ mod tests {
         let mut journal = crate::quest::test_journal();
         let mut inventory = Inventory::default();
         journal.record(QuestAction::TalkedToNemi);
-        assert!(inventory.add(ItemKind::BeaconCore, 1));
+        assert!(inventory.add(ItemKind::BeaconCore, 1, crate::content::test_items()));
         journal.record(QuestAction::RecoveredCore);
         install_core(&mut journal, &mut inventory);
         assert_eq!(inventory.count(ItemKind::BeaconCore), 1);
@@ -570,7 +571,7 @@ mod tests {
         install_core(&mut journal, &mut inventory);
         assert!(journal.beacon_powered());
         assert_eq!(inventory.count(ItemKind::BeaconCore), 0);
-        assert!(inventory.add(ItemKind::BeaconCore, 1));
+        assert!(inventory.add(ItemKind::BeaconCore, 1, crate::content::test_items()));
         install_core(&mut journal, &mut inventory);
         assert_eq!(inventory.count(ItemKind::BeaconCore), 1);
     }
@@ -584,7 +585,11 @@ mod tests {
     fn interaction_app() -> App {
         let mut app = App::new();
         app.insert_resource(crate::content::test_items().clone());
-        app.insert_resource(crate::content::test_placements().stock());
+        app.insert_resource(
+            crate::content::test_placements()
+                .stock(crate::content::test_items())
+                .expect("starter stock"),
+        );
         app.add_plugins((
             MinimalPlugins,
             StatesPlugin,
@@ -809,11 +814,11 @@ mod tests {
         world
             .resource_mut::<QuestJournal>()
             .record(QuestAction::RecoveredCore);
-        assert!(
-            world
-                .actor_data_mut::<Inventory>()
-                .add(ItemKind::BeaconCore, 1)
-        );
+        assert!(world.actor_data_mut::<Inventory>().add(
+            ItemKind::BeaconCore,
+            1,
+            crate::content::test_items()
+        ));
         press_interact(&mut app);
         assert!(shows_topic(&mut app, RETURN_BEACON_CORE));
 
@@ -978,11 +983,11 @@ mod tests {
             .id();
         let mut journal = world.resource_mut::<QuestJournal>();
         journal.record(QuestAction::RecoveredCore);
-        assert!(
-            world
-                .actor_data_mut::<Inventory>()
-                .add(ItemKind::BeaconCore, 1)
-        );
+        assert!(world.actor_data_mut::<Inventory>().add(
+            ItemKind::BeaconCore,
+            1,
+            crate::content::test_items()
+        ));
 
         press_interact(&mut app);
         let revision = app.world().resource::<Dialogue>().revision();
@@ -1105,10 +1110,10 @@ mod tests {
         world.spawn((WeaponRack, Transform::from_xyz(0.0, 0.0, -1.0)));
         {
             let mut inventory = world.actor_data_mut::<Inventory>();
-            assert!(inventory.add(ItemKind::Battery, 1));
-            assert!(inventory.add(ItemKind::FieldSpear, 1));
-            assert!(inventory.add(ItemKind::Trident, 1));
-            assert!(inventory.add(ItemKind::Shortsword, 1));
+            assert!(inventory.add(ItemKind::Battery, 1, crate::content::test_items()));
+            assert!(inventory.add(ItemKind::FieldSpear, 1, crate::content::test_items()));
+            assert!(inventory.add(ItemKind::Trident, 1, crate::content::test_items()));
+            assert!(inventory.add(ItemKind::Shortsword, 1, crate::content::test_items()));
         }
         let click = |app: &mut App, action| {
             let world = app.world_mut();
@@ -1281,11 +1286,11 @@ mod tests {
 
             press_interact(&mut app);
             // A full stack must leave the loot available for a later attempt.
-            assert!(
-                app.world_mut()
-                    .actor_data_mut::<Inventory>()
-                    .add(item, u32::MAX)
-            );
+            assert!(app.world_mut().actor_data_mut::<Inventory>().add(
+                item,
+                u32::MAX,
+                crate::content::test_items()
+            ));
             click(&mut app, LootAction::Take(0));
             assert!(
                 !app.world()
@@ -1448,11 +1453,11 @@ mod tests {
             Dead,
             Transform::from_xyz(0.0, 0.0, -1.0),
         ));
-        assert!(
-            world
-                .actor_data_mut::<Inventory>()
-                .add(ItemKind::Mycelium, 5)
-        );
+        assert!(world.actor_data_mut::<Inventory>().add(
+            ItemKind::Mycelium,
+            5,
+            crate::content::test_items()
+        ));
         app.update();
         assert!(app.world().resource::<Nearby>().0.is_none());
         press_interact(&mut app);
@@ -1534,11 +1539,11 @@ mod tests {
         journal.record(QuestAction::CaravanArrived);
         journal.take_completion_xp();
         world.insert_resource(journal);
-        assert!(
-            world
-                .actor_data_mut::<Inventory>()
-                .add(ItemKind::Mycelium, MYCELIUM_GOAL)
-        );
+        assert!(world.actor_data_mut::<Inventory>().add(
+            ItemKind::Mycelium,
+            MYCELIUM_GOAL,
+            crate::content::test_items()
+        ));
         world
             .spawn((
                 NpcId::Tovan,
@@ -1599,11 +1604,11 @@ mod tests {
         ));
         world.actor_data_mut::<Transform>().translation.x = station_x;
         for ingredient in &recipe.ingredients {
-            assert!(
-                world
-                    .actor_data_mut::<Inventory>()
-                    .add(ingredient.item, ingredient.quantity * runs)
-            );
+            assert!(world.actor_data_mut::<Inventory>().add(
+                ingredient.item,
+                ingredient.quantity * runs,
+                crate::content::test_items()
+            ));
         }
         press_interact(app);
         assert_eq!(
@@ -1749,13 +1754,18 @@ mod tests {
         let enemies = variant_enemies(&items);
         let placements = variant_placements(&items, &enemies);
         let placement = placements.pickups().next().expect("authored pickup");
+        app.insert_resource(items);
+        let stack = Pickup {
+            quantity: 2,
+            ..placement.stack
+        };
         let mut marker = PlacedPickup {
             id: placement.id,
             area: Area::OldRelay,
         };
         let entity = app
             .world_mut()
-            .spawn((placement.stack, marker, Transform::from_xyz(0.0, 0.0, -1.0)))
+            .spawn((stack, marker, Transform::from_xyz(0.0, 0.0, -1.0)))
             .id();
 
         press_interact(&mut app);
@@ -1764,32 +1774,30 @@ mod tests {
 
         marker.area = Area::Surface;
         app.world_mut().entity_mut(entity).insert(marker);
-        assert!(
-            app.world_mut()
-                .actor_data_mut::<Inventory>()
-                .add(placement.stack.item, u32::MAX)
-        );
+        let next_key = {
+            let mut bag = app.world_mut().actor_data_mut::<Inventory>();
+            std::mem::replace(&mut bag.next_key, u32::MAX - 1)
+        };
         press_interact(&mut app);
         assert!(app.world().resource::<CollectedPickups>().0.is_empty());
         assert!(app.world().get_entity(entity).is_ok());
 
-        assert!(
-            app.world_mut()
-                .actor_data_mut::<Inventory>()
-                .remove(placement.stack.item, u32::MAX)
-        );
+        assert_eq!(app.world().actor_data::<Inventory>().count(stack.item), 0);
+        app.world_mut().actor_data_mut::<Inventory>().next_key = next_key;
         press_interact(&mut app);
+        let bag = app.world().actor_data::<Inventory>();
+        assert_eq!(bag.count(stack.item), stack.quantity);
+        assert_eq!(
+            bag.entries()
+                .filter(|entry| entry.item == stack.item)
+                .count(),
+            2
+        );
         assert!(
             app.world()
                 .resource::<CollectedPickups>()
                 .0
                 .contains(&marker.id)
-        );
-        assert_eq!(
-            app.world()
-                .actor_data::<Inventory>()
-                .count(placement.stack.item),
-            1
         );
         assert!(app.world().get_entity(entity).is_err());
     }

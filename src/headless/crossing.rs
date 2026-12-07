@@ -311,11 +311,11 @@ fn watch_residents_walk_home(app: &mut App) {
 
 fn trade_with_tovan(app: &mut App) {
     let [_, _, tovan, _] = residents(app.world_mut());
-    assert!(
-        app.world_mut()
-            .actor_data_mut::<Inventory>()
-            .add(ItemKind::Mycelium, MYCELIUM_GOAL)
-    );
+    assert!(app.world_mut().actor_data_mut::<Inventory>().add(
+        ItemKind::Mycelium,
+        MYCELIUM_GOAL,
+        crate::content::test_items()
+    ));
     place_player(app, Vec3::new(-10.65, 0.2, 8.0));
     tap_key(app, KeyCode::KeyE, "e");
     assert!(matches!(

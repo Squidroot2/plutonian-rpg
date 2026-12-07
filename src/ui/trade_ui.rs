@@ -1059,7 +1059,7 @@ mod tests {
             entity.insert((Scrip(scrip), PriceMultiplier::for_rank(charm_rank)));
             let mut bag = Inventory::default();
             for &(item, qty) in bag_items {
-                assert!(bag.add(item, qty));
+                assert!(bag.add(item, qty, test_items()));
             }
             entity.insert(bag);
         }

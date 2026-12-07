@@ -152,6 +152,7 @@ fn open(
 
 fn click(
     event: On<PointerClick>,
+    items: Res<Items>,
     mut actions: Query<&mut LootAction>,
     mut rows: Query<(Entity, &mut LootRow)>,
     state: Res<State<GameState>>,
@@ -180,7 +181,7 @@ fn click(
             let Some(&stack) = loot.stacks.get(index) else {
                 return;
             };
-            if !inventory.add(stack.item, stack.quantity) {
+            if !inventory.add(stack.item, stack.quantity, &items) {
                 if let Ok(mut notice) = notices.single_mut() {
                     **notice = "The backpack cannot hold this stack.".into();
                 }

@@ -243,6 +243,54 @@
         "gate"
       ]
     },
+    "EntryContents": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "Stack": {
+              "type": "object",
+              "properties": {
+                "quantity": {
+                  "type": "integer",
+                  "format": "uint32",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "quantity"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "Stack"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "Individual": {
+              "type": "object",
+              "properties": {
+                "loaded": {
+                  "type": "boolean"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "loaded"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "Individual"
+          ]
+        }
+      ]
+    },
     "Equipment": {
       "type": "object",
       "properties": {
@@ -320,28 +368,50 @@
     "Inventory": {
       "type": "object",
       "properties": {
-        "loaded": {
-          "description": "Loaded ranged weapons per stack; drawing and removing take loaded first.",
-          "type": "object",
-          "additionalProperties": {
-            "type": "integer",
-            "format": "uint32",
-            "minimum": 0
+        "entries": {
+          "description": "Acquisition order, with gaps for removed entries.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/InventoryEntry"
           }
         },
-        "stacks": {
-          "type": "object",
-          "additionalProperties": {
-            "type": "integer",
-            "format": "uint32",
-            "minimum": 0
-          }
+        "next_key": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
         }
       },
+      "additionalProperties": false,
       "required": [
-        "stacks",
-        "loaded"
+        "entries",
+        "next_key"
       ]
+    },
+    "InventoryEntry": {
+      "type": "object",
+      "properties": {
+        "contents": {
+          "$ref": "#/$defs/EntryContents"
+        },
+        "item": {
+          "type": "string"
+        },
+        "key": {
+          "$ref": "#/$defs/InventoryKey"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "key",
+        "item",
+        "contents"
+      ]
+    },
+    "InventoryKey": {
+      "description": "Identifies an entry within one container. Removed keys are never reused.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
     },
     "KnownPowers": {
       "description": "The player's learned Powers and currently selected active Power.",

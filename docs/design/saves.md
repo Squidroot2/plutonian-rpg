@@ -33,6 +33,10 @@ saves at a bed.
   Bed saves record the morning after sleep, with the meal cleared.
 - The background profession chosen at creation, shown on the Character tab.
 - Storage chest contents, the weapon rack's two slots, and dungeon progress, including the Old Relay gate.
+  The backpack and each chest save ordered entries with container-local keys.
+  Materials and food share a counted entry per kind;
+  other items save one entry per copy, with chamber state on the individual ranged weapon.
+  Removed keys are not reused, including after a checkpoint reload.
 - Loose pickup stacks and their world positions, plus IDs of collected RON pickups.
 - Nemi's position, rotation, defeated state, and quest-related state.
 - Each authored encounter's position, rotation, and defeated state.
@@ -87,12 +91,14 @@ Hayden.
 
 Reads are limited to 1 MiB plus one byte so oversized files can be rejected.
 Unknown headers, malformed bitcode, unsupported versions, and invalid decoded contents make the affected entry unreadable and unloadable.
-The game checks inventory, chest, and corpse loot stacks, progression, experience, dungeon state, actor poses, pickup positions, and required encounter IDs.
+The game checks inventory and chest entry keys and quantities, corpse loot stacks, progression, experience, dungeon state, actor poses, pickup positions, and required encounter IDs.
 It also checks that an active meal has at least one pool bonus
 and that each bonus is positive and finite.
 It validates saved item, Power, and recipe IDs against their current catalogs when loading an entry.
+It also checks inventory and chest entry shapes against the item types
+and rejects loaded chambers on items without a ranged weapon profile.
 If an equipped item no longer meets its slot or Strength rules, the game returns it to the bag.
-A missing item definition or a full stack that prevents returning gear produces an error and preserves the disk checkpoint.
+A missing item definition or lack of space to return gear produces an error and preserves the disk checkpoint.
 
 Living actors use the maximum health derived from their current attributes or catalog definitions.
 New encounter placements start fresh, and removed placements and their pending XP credit are omitted.

@@ -172,6 +172,7 @@ fn place(drive: &mut Drive, visit: Visit) {
         2.25,
     );
     if visit == Visit::CampPot {
+        let items = drive.items.as_deref().expect("loaded items");
         let recipes = drive.recipes.as_mut().expect("loaded recipes");
         recipes.insert_fixture(Recipe {
             id: FOOD_FIXTURE,
@@ -187,12 +188,13 @@ fn place(drive: &mut Drive, visit: Visit) {
         });
         known.learn(FOOD_FIXTURE);
         known.learn(POUCH);
-        assert!(bag.add(ItemKind::RoachMeat, FOOD_INGREDIENT_STOCK));
+        assert!(bag.add(ItemKind::RoachMeat, FOOD_INGREDIENT_STOCK, items));
         let recipe = recipes.get(POUCH).expect("methane pouch recipe");
         for (index, ingredient) in recipe.ingredients.iter().enumerate() {
             assert!(bag.add(
                 ingredient.item,
-                ingredient.quantity * starting_batches(index)
+                ingredient.quantity * starting_batches(index),
+                items,
             ));
         }
     }

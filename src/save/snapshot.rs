@@ -97,7 +97,7 @@ impl Snapshot {
                 .world
                 .worm_nest_last_kill
                 .is_none_or(|day| day <= self.world.day)
-            && self.inventory.valid_stacks()
+            && self.inventory.valid_entries()
             && self.progression.is_valid()
             && self.meal.is_valid()
             && self.experience.player.is_valid(self.progression.level())
@@ -114,7 +114,7 @@ impl Snapshot {
                     .get(id)
                     .is_some_and(|encounter| !encounter.actor.dead)
             })
-            && self.chests.valid_stacks()
+            && self.chests.valid_entries()
             && self.dungeons.contains_key(&OLD_RELAY)
             && self.dungeons.values().all(DungeonProgress::is_valid)
             && self.pickups.iter().all(|pickup| {
@@ -157,18 +157,15 @@ impl Snapshot {
                 return Err(format!("Save references unknown recipe {id}"));
             }
         }
+        self.inventory.validate_catalog(items)?;
+        for chest in self.chests.0.values() {
+            chest.validate_catalog(items)?;
+        }
         let saved_items = self
-            .inventory
-            .stacks
-            .keys()
+            .equipment
+            .slots
+            .values()
             .copied()
-            .chain(self.equipment.slots.values().copied())
-            .chain(
-                self.chests
-                    .0
-                    .values()
-                    .flat_map(|chest| chest.stacks.keys().copied()),
-            )
             .chain(self.pickups.iter().map(|pickup| pickup.stack.item))
             .chain(self.corpse_loot.values().flatten().map(|stack| stack.item))
             .chain(self.weapon_rack.slots.iter().flatten().copied())
@@ -191,13 +188,6 @@ impl Snapshot {
         }
         if !self.weapon_rack.valid_weapons(items) {
             return Err("The weapon rack holds a non-weapon item".into());
-        }
-        // Loaded counts travel with their stacks; an empty slot or a stack
-        // with no record is unloaded.
-        for (&item, &loaded) in &self.inventory.loaded {
-            if loaded > self.inventory.count(item) {
-                return Err(format!("{item} records more loaded weapons than owned"));
-            }
         }
         for &slot in EquipmentSlot::VARIANTS {
             if self.equipment.is_loaded(slot)
@@ -232,7 +222,7 @@ impl Snapshot {
                     || slot == EquipmentSlot::OffHand && self.equipment.off_hand_reserved(items))
             {
                 self.equipment
-                    .unequip(&mut self.inventory, slot)
+                    .unequip(&mut self.inventory, slot, items)
                     .map_err(|reason| format!("{reason} Could not return {item} to the bag."))?;
             }
         }

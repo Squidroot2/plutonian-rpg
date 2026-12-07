@@ -2,24 +2,64 @@
   "cavern_defeats": [],
   "chests": {
     "Gear": {
-      "stacks": {
-        "field_helmet": 1
-      },
-      "loaded": {}
+      "entries": [
+        {
+          "key": 1,
+          "item": "field_helmet",
+          "contents": {
+            "Individual": {
+              "loaded": false
+            }
+          }
+        }
+      ],
+      "next_key": 2
     },
     "Lamp": {
-      "stacks": {
-        "battery": 1,
-        "methane_pouch": 2
-      },
-      "loaded": {}
+      "entries": [
+        {
+          "key": 1,
+          "item": "battery",
+          "contents": {
+            "Stack": {
+              "quantity": 1
+            }
+          }
+        },
+        {
+          "key": 2,
+          "item": "methane_pouch",
+          "contents": {
+            "Stack": {
+              "quantity": 2
+            }
+          }
+        }
+      ],
+      "next_key": 3
     },
     "Supply": {
-      "stacks": {
-        "field_armor": 1,
-        "scrap": 2
-      },
-      "loaded": {}
+      "entries": [
+        {
+          "key": 1,
+          "item": "scrap",
+          "contents": {
+            "Stack": {
+              "quantity": 2
+            }
+          }
+        },
+        {
+          "key": 2,
+          "item": "field_armor",
+          "contents": {
+            "Individual": {
+              "loaded": false
+            }
+          }
+        }
+      ],
+      "next_key": 3
     }
   },
   "collected_pickups": [],
@@ -362,14 +402,38 @@
     "npc_contributions": [],
     "player": 70
   },
-  "format_version": 31,
+  "format_version": 32,
   "inventory": {
-    "stacks": {
-      "battery": 1,
-      "mycelium": 1,
-      "roach_meat": 1
-    },
-    "loaded": {}
+    "entries": [
+      {
+        "key": 1,
+        "item": "battery",
+        "contents": {
+          "Stack": {
+            "quantity": 1
+          }
+        }
+      },
+      {
+        "key": 2,
+        "item": "mycelium",
+        "contents": {
+          "Stack": {
+            "quantity": 1
+          }
+        }
+      },
+      {
+        "key": 3,
+        "item": "roach_meat",
+        "contents": {
+          "Stack": {
+            "quantity": 1
+          }
+        }
+      }
+    ],
+    "next_key": 4
   },
   "journal": {
     "occurred": [

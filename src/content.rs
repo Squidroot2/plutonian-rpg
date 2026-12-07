@@ -30,7 +30,7 @@ pub(crate) use npcs::{NpcId, Npcs};
 pub(crate) use placements::{CollectedPickups, PlacedPickup, Placements};
 pub(crate) use placements::{clear_sleep_mask, renew_encounters};
 pub(crate) use powers::{PowerDefinition, PowerTargeting, Powers};
-#[cfg(feature = "smoke")]
+#[cfg(any(test, feature = "smoke"))]
 pub(crate) use recipes::RecipeStack;
 pub(crate) use recipes::{Recipe, RecipeStation, Recipes};
 

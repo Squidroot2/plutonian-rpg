@@ -392,7 +392,7 @@ mod tests {
 
     fn equip_spear(app: &mut App) {
         let mut bag = Inventory::default();
-        assert!(bag.add(ItemKind::FieldSpear, 1));
+        assert!(bag.add(ItemKind::FieldSpear, 1, crate::content::test_items()));
         assert_eq!(
             app.world_mut().actor_data_mut::<Equipment>().equip(
                 &mut bag,

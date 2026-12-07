@@ -1295,8 +1295,8 @@ pub(crate) mod tests {
             ))
             .id();
         let mut bag = Inventory::default();
-        assert!(bag.add(ItemKind::FieldArmor, 1));
-        assert!(bag.add(ItemKind::BeaconCore, 1));
+        assert!(bag.add(ItemKind::FieldArmor, 1, crate::content::test_items()));
+        assert!(bag.add(ItemKind::BeaconCore, 1, crate::content::test_items()));
         app.world_mut()
             .actor_data_mut::<Equipment>()
             .equip(&mut bag, ItemKind::FieldArmor, 10, 5, test_items())

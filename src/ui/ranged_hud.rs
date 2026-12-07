@@ -694,7 +694,7 @@ mod tests {
 
     fn equip_loaded(equipment: &mut Equipment, slot: EquipmentSlot, item: ItemKind, loaded: bool) {
         let mut bag = Inventory::default();
-        assert!(bag.deposit(item, 1, u32::from(loaded)));
+        assert!(bag.deposit(item, 1, u32::from(loaded), crate::content::test_items()));
         let ranks = AttributeRanks::default();
         equipment
             .equip_in(
@@ -917,7 +917,11 @@ mod tests {
     fn spawn_player_with_pouches(app: &mut App, equipment: Equipment, pouches: u32) -> Entity {
         let mut bag = Inventory::default();
         if pouches > 0 {
-            assert!(bag.add(ItemKind::MethanePouch, pouches));
+            assert!(bag.add(
+                ItemKind::MethanePouch,
+                pouches,
+                crate::content::test_items()
+            ));
         }
         app.world_mut()
             .spawn((
@@ -1078,7 +1082,7 @@ mod tests {
             app.world_mut()
                 .get_mut::<Inventory>(player)
                 .expect("player bag")
-                .add(ItemKind::MethanePouch, 7)
+                .add(ItemKind::MethanePouch, 7, crate::content::test_items())
         );
         app.update();
         assert_eq!(

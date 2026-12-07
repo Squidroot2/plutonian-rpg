@@ -639,7 +639,7 @@ mod tests {
             Transform::from_xyz(GRIP_SIDE, 0.0, 2.4),
         ));
         let mut bag = crate::inventory::Inventory::default();
-        assert!(bag.add(ItemKind::FieldSpear, 1));
+        assert!(bag.add(ItemKind::FieldSpear, 1, test_items()));
         assert_eq!(
             world.actor_data_mut::<Equipment>().equip(
                 &mut bag,
@@ -743,7 +743,7 @@ mod tests {
 
         let world = app.world_mut();
         let mut bag = crate::inventory::Inventory::default();
-        assert!(bag.add(ItemKind::FieldSpear, 1));
+        assert!(bag.add(ItemKind::FieldSpear, 1, test_items()));
         assert_eq!(
             world.actor_data_mut::<Equipment>().equip(
                 &mut bag,
@@ -830,8 +830,8 @@ mod tests {
             .set(GameState::Playing);
 
         let mut bag = Inventory::default();
-        assert!(bag.add(ItemKind::Shortsword, 2));
-        assert!(bag.add(ItemKind::FieldSpear, 1));
+        assert!(bag.add(ItemKind::Shortsword, 2, test_items()));
+        assert!(bag.add(ItemKind::FieldSpear, 1, test_items()));
         let mut equipment = Equipment::default();
         assert_eq!(
             equipment.equip(&mut bag, ItemKind::FieldSpear, 10, 5, test_items()),
@@ -844,7 +844,8 @@ mod tests {
         click(&mut app, &[Right]);
         assert!(!player_attack(&app, player).active());
 
-        assert_eq!(equipment.unequip(&mut bag, MainHand), Ok(true));
+        let removed = equipment.unequip(&mut bag, MainHand, test_items());
+        assert_eq!(removed, Ok(true));
         assert_eq!(
             equipment.equip_in(&mut bag, OffHand, ItemKind::Shortsword, 10, 5, test_items()),
             Ok(true)
@@ -949,7 +950,7 @@ mod tests {
         let items = variant_items();
         let pike = ItemKind::parse("relay_pike").expect("valid authored item ID");
         let mut bag = Inventory::default();
-        assert!(bag.add(pike, 1));
+        assert!(bag.add(pike, 1, &items));
         let mut equipment = Equipment::default();
         assert_eq!(equipment.equip(&mut bag, pike, 10, 5, &items), Ok(true));
         let world = app.world_mut();
@@ -1033,8 +1034,8 @@ mod tests {
             .set(GameState::Playing);
 
         let mut bag = Inventory::default();
-        assert!(bag.add(ItemKind::Shortsword, 2));
-        assert!(bag.add(ItemKind::HushcapStaff, 1));
+        assert!(bag.add(ItemKind::Shortsword, 2, test_items()));
+        assert!(bag.add(ItemKind::HushcapStaff, 1, test_items()));
         let mut equipment = Equipment::default();
         for _ in 0..2 {
             assert_eq!(
@@ -1123,7 +1124,7 @@ mod tests {
             .resource_mut::<NextState<GameState>>()
             .set(GameState::Playing);
         let mut bag = Inventory::default();
-        assert!(bag.add(ItemKind::Shortsword, 2));
+        assert!(bag.add(ItemKind::Shortsword, 2, test_items()));
         let mut equipment = Equipment::default();
         for _ in 0..2 {
             assert_eq!(
@@ -1206,7 +1207,7 @@ mod tests {
         assert_eq!(stance(&app), Drawn, "empty hands leave stance unchanged");
 
         let mut bag = Inventory::default();
-        assert!(bag.add(ItemKind::Shortsword, 1));
+        assert!(bag.add(ItemKind::Shortsword, 1, test_items()));
         assert_eq!(
             app.world_mut().actor_data_mut::<Equipment>().equip_in(
                 &mut bag,

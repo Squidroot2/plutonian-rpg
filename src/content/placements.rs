@@ -3,7 +3,7 @@ use crate::{
     dungeon::Area,
     enemy,
     guard::GuardPost,
-    inventory::{Inventory, Pickup},
+    inventory::Pickup,
     loading::EnemyVisuals,
     save::EncounterId,
     storage::{ChestId, ChestStorage},
@@ -12,7 +12,7 @@ use crate::{
 };
 use bevy::prelude::*;
 use serde::Deserialize;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use strum::VariantArray;
 
 #[derive(Asset, TypePath, Resource, Clone, Default, Deserialize)]
@@ -123,27 +123,6 @@ impl Catalog for Placements {
 }
 
 impl Placements {
-    pub(crate) fn stock(&self) -> ChestStorage {
-        ChestStorage(
-            self.starter_stock
-                .iter()
-                .map(|entry| {
-                    let contents = entry
-                        .stacks
-                        .iter()
-                        .map(|stack| (stack.item, stack.quantity));
-                    (
-                        entry.chest,
-                        Inventory {
-                            stacks: contents.collect(),
-                            loaded: BTreeMap::new(),
-                        },
-                    )
-                })
-                .collect(),
-        )
-    }
-
     pub(crate) fn encounters(&self) -> impl Iterator<Item = &PlacedEncounter> {
         self.encounters.iter()
     }
@@ -193,13 +172,14 @@ impl Placements {
         npcs: &Npcs,
     ) -> Result<(), String> {
         let mut encounter_ids = BTreeSet::new();
-        self.validate_stock(items)
-            .and_then(|()| self.validate_guard_posts(items, npcs, &mut encounter_ids))
+        self.stock(items)
+            .and_then(|_| self.validate_guard_posts(items, npcs, &mut encounter_ids))
             .and_then(|()| self.validate_placements(items, enemies, &mut encounter_ids))
             .map_err(|error| format!("{}: {error}", Self::PATH))
     }
 
-    fn validate_stock(&self, items: &Items) -> Result<(), String> {
+    pub(crate) fn stock(&self, items: &Items) -> Result<ChestStorage, String> {
+        let mut stock = ChestStorage::default();
         let mut chests = BTreeSet::new();
         for entry in &self.starter_stock {
             if !chests.insert(entry.chest) {
@@ -216,6 +196,15 @@ impl Placements {
                         stack.item, entry.chest
                     ));
                 }
+                if !stock
+                    .get_mut(entry.chest)
+                    .add(stack.item, stack.quantity, items)
+                {
+                    return Err(format!(
+                        "Invalid quantity of {} in {:?} chest",
+                        stack.item, entry.chest
+                    ));
+                }
             }
         }
         if chests.len() != ChestId::VARIANTS.len() {
@@ -223,7 +212,7 @@ impl Placements {
                 "Starter stock must list Lamp, Supply, and Gear, with empty lists allowed".into(),
             );
         }
-        Ok(())
+        Ok(stock)
     }
 
     fn validate_guard_posts(

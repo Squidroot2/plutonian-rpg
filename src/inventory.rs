@@ -1,5 +1,3 @@
-use std::collections::BTreeMap;
-
 use avian3d::prelude::*;
 use az::CheckedAs;
 use bevy::{gltf::Gltf, prelude::*};
@@ -18,157 +16,18 @@ use crate::{
 };
 
 pub use crate::content::ItemKind;
+pub use entries::Inventory;
+pub(crate) use entries::InventoryEntry;
+
+pub(crate) mod entries;
 
 pub(crate) const HECTOGRAMS_PER_KILOGRAM: u64 = 10;
 
-#[derive(
-    Component,
-    Clone,
-    Debug,
-    bitcode::Encode,
-    bitcode::Decode,
-    serde::Serialize,
-    serde::Deserialize,
-    schemars::JsonSchema,
-)]
-pub struct Inventory<I: Ord = ItemKind> {
-    pub(crate) stacks: BTreeMap<I, u32>,
-    /// Loaded ranged weapons per stack; drawing and removing take loaded first.
-    pub(crate) loaded: BTreeMap<I, u32>,
-}
-impl<I: Ord> Default for Inventory<I> {
-    fn default() -> Self {
-        Self {
-            stacks: BTreeMap::new(),
-            loaded: BTreeMap::new(),
-        }
-    }
-}
-
 impl Inventory {
-    pub(crate) fn valid_stacks(&self) -> bool {
-        self.stacks.values().all(|&quantity| quantity > 0)
-            && self.count(ItemKind::BeaconCore) <= 1
-            && self
-                .loaded
-                .iter()
-                .all(|(&item, &loaded)| loaded > 0 && loaded <= self.count(item))
-    }
-
     pub(crate) fn carried_weight_hg(&self, equipment: &Equipment, items: &Items) -> u64 {
-        self.stacks
-            .iter()
-            .map(|(&item, &quantity)| items[item].stack_weight_hg(quantity))
+        self.entries()
+            .map(|entry| items[entry.item].stack_weight_hg(entry.quantity()))
             .fold(equipment.weight_hg(items), u64::saturating_add)
-    }
-
-    pub fn count(&self, item: ItemKind) -> u32 {
-        self.stacks.get(&item).copied().unwrap_or(0)
-    }
-    pub(crate) fn stack_limit(item: ItemKind) -> u32 {
-        if item == ItemKind::BeaconCore {
-            1
-        } else {
-            u32::MAX
-        }
-    }
-    /// Loaded ranged weapons in this stack, at most the stack count.
-    pub fn loaded_count(&self, item: ItemKind) -> u32 {
-        self.loaded.get(&item).copied().unwrap_or(0)
-    }
-    /// Switch the chamber state of one copy without taking it out of the bag.
-    pub(crate) fn set_one_loaded(&mut self, item: ItemKind, loaded: bool) {
-        let count = self.loaded_count(item);
-        let next = if loaded {
-            assert!(count < self.count(item), "an empty copy must exist");
-            count + 1
-        } else {
-            count.checked_sub(1).expect("a loaded copy must exist")
-        };
-        if next == 0 {
-            self.loaded.remove(&item);
-        } else {
-            self.loaded.insert(item, next);
-        }
-    }
-    pub fn add(&mut self, item: ItemKind, quantity: u32) -> bool {
-        self.deposit(item, quantity, 0)
-    }
-    /// Store `quantity` units of which `loaded` are loaded ranged weapons.
-    pub(crate) fn deposit(&mut self, item: ItemKind, quantity: u32, loaded: u32) -> bool {
-        if loaded > quantity {
-            return false;
-        }
-        let Some(total) = self.count(item).checked_add(quantity) else {
-            return false;
-        };
-        let Some(loaded_total) = self.loaded_count(item).checked_add(loaded) else {
-            return false;
-        };
-        if quantity == 0 || total > Self::stack_limit(item) {
-            return false;
-        }
-        self.stacks.insert(item, total);
-        if loaded_total == 0 {
-            self.loaded.remove(&item);
-        } else {
-            self.loaded.insert(item, loaded_total);
-        }
-        true
-    }
-    /// Remove `quantity` units, taking loaded weapons first.
-    /// Returns the removed loaded count, or `None` when the stack is short.
-    pub(crate) fn take(&mut self, item: ItemKind, quantity: u32) -> Option<u32> {
-        let loaded = self.loaded_count(item).min(quantity);
-        self.take_with_loaded(item, quantity, loaded)
-            .then_some(loaded)
-    }
-
-    /// Remove one gear copy with the selected chamber state.
-    pub(crate) fn take_copy(&mut self, item: ItemKind, loaded: bool) -> Option<u32> {
-        let loaded = u32::from(loaded);
-        self.take_with_loaded(item, 1, loaded).then_some(loaded)
-    }
-
-    fn take_with_loaded(&mut self, item: ItemKind, quantity: u32, loaded: u32) -> bool {
-        let count = self.count(item);
-        let loaded_count = self.loaded_count(item);
-        if quantity == 0 || loaded > loaded_count || quantity - loaded > count - loaded_count {
-            return false;
-        }
-        if quantity == count {
-            self.stacks.remove(&item);
-        } else {
-            self.stacks.insert(item, count - quantity);
-        }
-        let remaining = loaded_count - loaded;
-        if remaining == 0 {
-            self.loaded.remove(&item);
-        } else {
-            self.loaded.insert(item, remaining);
-        }
-        true
-    }
-    pub(crate) fn remove(&mut self, item: ItemKind, quantity: u32) -> bool {
-        self.take(item, quantity).is_some()
-    }
-    pub(crate) fn transfer_to(
-        &mut self,
-        destination: &mut Self,
-        item: ItemKind,
-        quantity: u32,
-    ) -> bool {
-        let Some(loaded) = self.take(item, quantity) else {
-            return false;
-        };
-        if !destination.deposit(item, quantity, loaded) {
-            assert!(
-                self.deposit(item, quantity, loaded),
-                "the source stack was validated"
-            );
-            return false;
-        }
-        true
     }
     pub fn consume_core(&mut self) -> bool {
         self.remove(ItemKind::BeaconCore, 1)
@@ -640,7 +499,11 @@ mod tests {
         .into_iter()
         .enumerate()
         {
-            assert!(world.actor_data_mut::<Inventory>().add(item, 2));
+            assert!(
+                world
+                    .actor_data_mut::<Inventory>()
+                    .add(item, 2, test_items())
+            );
             world.trigger(ReadManual(item));
             assert!(world.actor_data::<KnownPowers>().knows(power));
             assert_eq!(
@@ -670,8 +533,8 @@ mod tests {
         let items = test_items();
         let mut bag = Inventory::default();
         let equipment = Equipment::default();
-        assert!(bag.add(ItemKind::HealManual, 2));
-        assert!(bag.add(ItemKind::CrystalBoltManual, 1));
+        assert!(bag.add(ItemKind::HealManual, 2, items));
+        assert!(bag.add(ItemKind::CrystalBoltManual, 1, items));
         let expected_hg = items[ItemKind::HealManual].weight_hg() * 2
             + items[ItemKind::CrystalBoltManual].weight_hg();
         assert_eq!(bag.carried_weight_hg(&equipment, items), expected_hg);
@@ -681,8 +544,8 @@ mod tests {
     fn storage_transfers_every_item_kind_in_both_directions() {
         let mut backpack = Inventory::default();
         let mut chest = Inventory::default();
-        for item in crate::content::test_items().ids() {
-            assert!(backpack.add(item, 1));
+        for item in test_items().ids() {
+            assert!(backpack.add(item, 1, test_items()));
             assert!(backpack.transfer_to(&mut chest, item, 1));
             assert_eq!(backpack.count(item), 0);
             assert_eq!(chest.count(item), 1);
@@ -693,18 +556,79 @@ mod tests {
     }
 
     #[test]
+    fn materials_and_food_merge_but_gear_manuals_and_quest_items_stay_separate() {
+        let catalog = include_str!("../data/items/catalog.item.ron");
+        let items: Items = ron::from_str(&catalog.replace("kind: Bulky", "kind: QuestItem"))
+            .expect("catalog with a second quest item");
+        let soup = ItemKind::parse("worm_shroom_soup").expect("food fixture");
+        let mut bag = Inventory::default();
+        let mut chest = Inventory::default();
+        for (item, entry_count) in [
+            (ItemKind::MethanePouch, 1),
+            (soup, 1),
+            (ItemKind::MethaneMusket, 3),
+            (ItemKind::FieldArmor, 3),
+            (ItemKind::HealManual, 3),
+            (ItemKind::LargeBoulder, 3),
+        ] {
+            assert!(bag.add(item, 1, &items));
+            assert!(bag.add(item, 2, &items));
+            assert_eq!(bag.count(item), 3);
+            assert_eq!(
+                bag.entries().filter(|entry| entry.item == item).count(),
+                entry_count
+            );
+            assert!(bag.transfer_to(&mut chest, item, 2));
+            assert!(bag.transfer_to(&mut chest, item, 1));
+            assert_eq!(chest.count(item), 3);
+            assert_eq!(
+                chest.entries().filter(|entry| entry.item == item).count(),
+                entry_count
+            );
+        }
+        assert!(!chest.deposit(ItemKind::FieldArmor, 1, 1, &items));
+        assert!(!chest.deposit(soup, 1, 1, &items));
+        assert!(chest.validate_catalog(&items).is_ok());
+    }
+
+    #[test]
+    fn exact_transfer_is_atomic_and_a_stale_key_does_not_select_another_weapon() {
+        let items = test_items();
+        let item = ItemKind::MethaneMusket;
+        let mut bag = Inventory::default();
+        let mut chest = Inventory::default();
+        assert!(bag.deposit(item, 2, 1, items));
+        let keys: Vec<_> = bag.entries().map(|entry| entry.key).collect();
+        assert!(chest.add(ItemKind::Scrap, 1, items));
+        chest.next_key = u32::MAX - 1;
+        let before = (bag.clone(), chest.clone());
+        assert!(!bag.transfer_to(&mut chest, item, 2));
+        assert!(!bag.transfer_entry(&mut chest, keys[0], 2));
+        assert_eq!((&bag, &chest), (&before.0, &before.1));
+
+        assert!(bag.transfer_entry(&mut chest, keys[1], 1));
+        assert!(bag.entry(keys[0]).expect("loaded copy survives").loaded());
+        assert_eq!(chest.loaded_count(item), 0);
+        let before = (bag.clone(), chest.clone());
+        assert!(!bag.transfer_entry(&mut chest, keys[0], 1));
+        assert!(!bag.transfer_entry(&mut chest, keys[1], 1));
+        assert!(bag.take_entry(keys[1], 1).is_none());
+        assert_eq!((bag, chest), before);
+    }
+
+    #[test]
     fn rejected_storage_transfers_leave_both_inventories_intact() {
         let mut source = Inventory::default();
         let mut destination = Inventory::default();
-        assert!(source.add(ItemKind::Scrap, 2));
-        assert!(destination.add(ItemKind::Scrap, u32::MAX - 1));
+        assert!(source.add(ItemKind::Scrap, 2, test_items()));
+        assert!(destination.add(ItemKind::Scrap, u32::MAX - 1, test_items()));
         for quantity in [0, 2, 3] {
             assert!(!source.transfer_to(&mut destination, ItemKind::Scrap, quantity));
             assert_eq!(source.count(ItemKind::Scrap), 2);
             assert_eq!(destination.count(ItemKind::Scrap), u32::MAX - 1);
         }
-        assert!(source.add(ItemKind::BeaconCore, 1));
-        assert!(destination.add(ItemKind::BeaconCore, 1));
+        assert!(source.add(ItemKind::BeaconCore, 1, test_items()));
+        assert!(destination.add(ItemKind::BeaconCore, 1, test_items()));
         assert!(!source.transfer_to(&mut destination, ItemKind::BeaconCore, 1));
         assert_eq!(source.count(ItemKind::BeaconCore), 1);
         assert_eq!(destination.count(ItemKind::BeaconCore), 1);
@@ -712,26 +636,26 @@ mod tests {
     #[test]
     fn stacks_and_partial_full_drops_conserve_items() {
         let mut bag = Inventory::default();
-        assert!(bag.add(ItemKind::Battery, 2));
-        assert!(bag.add(ItemKind::Battery, 3));
+        assert!(bag.add(ItemKind::Battery, 2, test_items()));
+        assert!(bag.add(ItemKind::Battery, 3, test_items()));
         let stack = bag
             .drop_stack(ItemKind::Battery, 2, Some(Vec3::ZERO))
             .expect("dropping two of five batteries onto a valid position must return a stack");
         assert_eq!(bag.count(ItemKind::Battery), 3);
         assert_eq!(stack.quantity, 2);
-        assert!(bag.add(stack.item, stack.quantity));
+        assert!(bag.add(stack.item, stack.quantity, test_items()));
         assert_eq!(bag.count(ItemKind::Battery), 5);
         bag.drop_stack(ItemKind::Battery, 5, Some(Vec3::ZERO))
             .expect(
                 "dropping all five remaining batteries onto a valid position must return a stack",
             );
         assert_eq!(bag.count(ItemKind::Battery), 0);
-        assert!(bag.stacks.is_empty() && bag.loaded.is_empty());
+        assert!(bag.entries().next().is_none());
     }
     #[test]
     fn rejects_invalid_quantities_and_unsafe_placement_without_loss() {
         let mut bag = Inventory::default();
-        bag.add(ItemKind::Scrap, 3);
+        bag.add(ItemKind::Scrap, 3, test_items());
         for quantity in [0, 4, u32::MAX] {
             assert!(
                 bag.drop_stack(ItemKind::Scrap, quantity, Some(Vec3::ZERO))
@@ -739,14 +663,14 @@ mod tests {
             );
         }
         assert!(bag.drop_stack(ItemKind::Scrap, 2, None).is_none());
-        assert!(!bag.add(ItemKind::Scrap, u32::MAX));
+        assert!(!bag.add(ItemKind::Scrap, u32::MAX, test_items()));
         assert_eq!(bag.count(ItemKind::Scrap), 3);
     }
     #[test]
     fn core_cannot_be_duplicated_or_dropped() {
         let mut bag = Inventory::default();
-        assert!(bag.add(ItemKind::BeaconCore, 1));
-        assert!(!bag.add(ItemKind::BeaconCore, 1));
+        assert!(bag.add(ItemKind::BeaconCore, 1, test_items()));
+        assert!(!bag.add(ItemKind::BeaconCore, 1, test_items()));
         assert!(
             bag.drop_stack(ItemKind::BeaconCore, 1, Some(Vec3::ZERO))
                 .is_none()

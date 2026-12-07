@@ -926,8 +926,8 @@ mod tests {
 
     fn spawn_shooter(app: &mut App, ranks: AttributeRanks, item: ItemKind, loaded: u32) -> Entity {
         let mut bag = Inventory::default();
-        assert!(bag.add(ItemKind::MethanePouch, 3));
-        assert!(bag.deposit(item, loaded.max(1), loaded));
+        assert!(bag.add(ItemKind::MethanePouch, 3, test_items()));
+        assert!(bag.deposit(item, loaded.max(1), loaded, test_items()));
         let mut equipment = Equipment::default();
         equipment
             .equip(
@@ -1002,7 +1002,7 @@ mod tests {
         off: Option<(ItemKind, u32, u32)>,
     ) -> Entity {
         let mut bag = Inventory::default();
-        assert!(bag.add(ItemKind::MethanePouch, 3));
+        assert!(bag.add(ItemKind::MethanePouch, 3, test_items()));
         let ranks_of = || {
             (
                 ranks.rank(AttributeId::Strength),
@@ -1010,10 +1010,10 @@ mod tests {
             )
         };
         if let Some((item, quantity, loaded)) = main {
-            assert!(bag.deposit(item, quantity, loaded));
+            assert!(bag.deposit(item, quantity, loaded, test_items()));
         }
         if let Some((item, quantity, loaded)) = off {
-            assert!(bag.deposit(item, quantity, loaded));
+            assert!(bag.deposit(item, quantity, loaded, test_items()));
         }
         let mut equipment = Equipment::default();
         if let Some((item, _, _)) = main {
@@ -1057,8 +1057,13 @@ mod tests {
         off_loaded: u32,
     ) -> Entity {
         let mut bag = Inventory::default();
-        assert!(bag.add(ItemKind::MethanePouch, 3));
-        assert!(bag.deposit(ItemKind::ScatterPistol, 2, main_loaded + off_loaded));
+        assert!(bag.add(ItemKind::MethanePouch, 3, test_items()));
+        assert!(bag.deposit(
+            ItemKind::ScatterPistol,
+            2,
+            main_loaded + off_loaded,
+            test_items()
+        ));
         let mut equipment = Equipment::default();
         for _ in 0..2 {
             equipment
@@ -1144,7 +1149,7 @@ mod tests {
             0,
         );
         let mut bag = app.world().get::<Inventory>(player).expect("bag").clone();
-        assert!(bag.deposit(ItemKind::ScatterPistol, 1, 1));
+        assert!(bag.deposit(ItemKind::ScatterPistol, 1, 1, test_items()));
         let mut equipment = app
             .world()
             .get::<Equipment>(player)
@@ -1207,7 +1212,7 @@ mod tests {
             world
                 .get_mut::<Inventory>(player)
                 .expect("bag")
-                .deposit(item, 3, 1)
+                .deposit(item, 3, 1, test_items())
         );
         let target = ChamberTarget::Bag { item, copy: 2 };
         for (action, loaded, pouches) in
@@ -1240,12 +1245,11 @@ mod tests {
             );
         }
         let world = app.world_mut();
-        assert!(
-            world
-                .get_mut::<Inventory>(player)
-                .expect("bag")
-                .add(ItemKind::MethanePouch, u32::MAX - 3)
-        );
+        assert!(world.get_mut::<Inventory>(player).expect("bag").add(
+            ItemKind::MethanePouch,
+            u32::MAX - 3,
+            test_items()
+        ));
         let target = ChamberTarget::Bag { item, copy: 0 };
         world.trigger(HandleChamber {
             target,
@@ -2278,8 +2282,8 @@ mod tests {
             .resource_mut::<NextState<GameState>>()
             .set(GameState::Playing);
         let mut bag = Inventory::default();
-        assert!(bag.add(ItemKind::MethanePouch, 3));
-        assert!(bag.deposit(ItemKind::ScatterPistol, 2, 2));
+        assert!(bag.add(ItemKind::MethanePouch, 3, test_items()));
+        assert!(bag.deposit(ItemKind::ScatterPistol, 2, 2, test_items()));
         let mut equipment = Equipment::default();
         equipment
             .equip(
@@ -2323,7 +2327,7 @@ mod tests {
             .get_mut(app.world_mut(), player)
             .expect("player gear and bag");
         equipment
-            .unequip(&mut bag, EquipmentSlot::MainHand)
+            .unequip(&mut bag, EquipmentSlot::MainHand, test_items())
             .expect("stowing succeeds");
         equipment
             .equip(

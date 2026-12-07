@@ -153,7 +153,11 @@ fn defeat_without_a_checkpoint_starts_the_run_fresh() {
     let world = app.world_mut();
     let player = world.player_entity();
     let initial_scrap = world.actor_data::<Inventory>().count(ItemKind::Scrap);
-    assert!(world.actor_data_mut::<Inventory>().add(ItemKind::Scrap, 1));
+    assert!(world.actor_data_mut::<Inventory>().add(
+        ItemKind::Scrap,
+        1,
+        crate::content::test_items()
+    ));
     world
         .resource_mut::<QuestJournal>()
         .record(QuestAction::TalkedToNemi);
@@ -573,11 +577,11 @@ fn authored_weapon_sockets_follow_equipment_and_stance_in_both_hands() {
                 .with_rank(AttributeId::Strength, 100)
                 .with_rank(AttributeId::Marksmanship, 100),
         ));
-        assert!(
-            app.world_mut()
-                .actor_data_mut::<Inventory>()
-                .add(item, if offhand { 2 } else { 1 })
-        );
+        assert!(app.world_mut().actor_data_mut::<Inventory>().add(
+            item,
+            if offhand { 2 } else { 1 },
+            crate::content::test_items()
+        ));
         app.world_mut()
             .resource_mut::<PlayerMenu>()
             .show(MenuTab::Equipment);
@@ -1347,7 +1351,7 @@ fn bed_save_death_and_reload_restore_the_world() {
         world
             .resource_mut::<ChestStorage>()
             .get_mut(ChestId::Lamp)
-            .add(ItemKind::Battery, 1)
+            .add(ItemKind::Battery, 1, crate::content::test_items())
     );
     assert_eq!(
         world
@@ -1443,16 +1447,16 @@ fn prepare_saved_state(app: &mut App) {
     world
         .actor_data_mut::<crate::crafting::KnownRecipes>()
         .learn(crate::content::ContentId::new("methane_pouch"));
-    assert!(
-        world
-            .actor_data_mut::<Inventory>()
-            .add(ItemKind::RoachMeat, 1)
-    );
-    assert!(
-        world
-            .actor_data_mut::<Inventory>()
-            .add(ItemKind::Mycelium, 1)
-    );
+    assert!(world.actor_data_mut::<Inventory>().add(
+        ItemKind::RoachMeat,
+        1,
+        crate::content::test_items()
+    ));
+    assert!(world.actor_data_mut::<Inventory>().add(
+        ItemKind::Mycelium,
+        1,
+        crate::content::test_items()
+    ));
     let chest = world
         .resource_mut::<ChestStorage>()
         .get_mut(ChestId::Lamp)
@@ -1462,7 +1466,7 @@ fn prepare_saved_state(app: &mut App) {
             world
                 .resource_mut::<ChestStorage>()
                 .get_mut(ChestId::Lamp)
-                .add(ItemKind::Battery, 1)
+                .add(ItemKind::Battery, 1, crate::content::test_items())
         );
     }
     if chest > 1 {
@@ -1925,7 +1929,7 @@ fn assert_worm_nest_swarm_and_reward(app: &mut App) {
     let pike = ItemKind::parse("survey_pike").expect("authored survey pike");
     let items = world.resource::<crate::content::Items>().clone();
     let mut bag = Inventory::default();
-    assert!(bag.add(pike, 1));
+    assert!(bag.add(pike, 1, &items));
     let mut gear = crate::equipment::Equipment::default();
     assert!(gear.equip(&mut bag, pike, 5, 5, &items).is_err());
     assert_eq!(gear.equip(&mut bag, pike, 10, 5, &items), Ok(true));
@@ -2055,11 +2059,11 @@ fn lone_pistol_uses_two_handed_aim_and_stays_one_handed_outside_aim() {
     equipment.set_loaded(EquipmentSlot::MainHand, true);
     app.world_mut()
         .set_player_data((equipment, WeaponStance::Drawn));
-    assert!(
-        app.world_mut()
-            .actor_data_mut::<Inventory>()
-            .add(ItemKind::MethanePouch, 10)
-    );
+    assert!(app.world_mut().actor_data_mut::<Inventory>().add(
+        ItemKind::MethanePouch,
+        10,
+        crate::content::test_items()
+    ));
     for _ in 0..4 {
         app.update();
     }

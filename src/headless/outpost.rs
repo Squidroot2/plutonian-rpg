@@ -173,8 +173,8 @@ fn the_barracks_rack_opens_from_the_aisle_and_shows_only_deposited_weapons() {
     );
     let world = app.world_mut();
     let mut bag = world.actor_data_mut::<Inventory>();
-    assert!(bag.add(ItemKind::FieldSpear, 1));
-    assert!(bag.add(ItemKind::Trident, 1));
+    assert!(bag.add(ItemKind::FieldSpear, 1, crate::content::test_items()));
+    assert!(bag.add(ItemKind::Trident, 1, crate::content::test_items()));
     tap_key(&mut app, KeyCode::KeyE, "e");
     assert_eq!(
         app.world().resource::<State<GameState>>().get(),

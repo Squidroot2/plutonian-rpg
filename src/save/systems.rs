@@ -298,7 +298,10 @@ pub(crate) fn reset_session(world: &mut World) {
                 .expect("validated save contains Old Relay progress"),
         );
     } else {
-        let stock = world.resource::<Placements>().stock();
+        let stock = world
+            .resource::<Placements>()
+            .stock(world.resource::<Items>())
+            .expect("starter chest stock was validated during loading");
         world.insert_resource(stock);
         world.insert_resource(WeaponRackStorage::<ItemKind>::default());
         world.insert_resource(CollectedPickups::default());

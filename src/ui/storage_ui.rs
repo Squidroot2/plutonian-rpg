@@ -351,14 +351,14 @@ fn transfer_rack(
             if rack.count(item) == 0 {
                 "That stack is empty.".into()
             } else {
-                let Some(loaded) = rack.withdraw(item) else {
+                let mut updated_rack = rack.clone();
+                let Some(loaded) = updated_rack.withdraw(item) else {
                     return "That stack is empty.".into();
                 };
-                if !backpack.deposit(item, 1, u32::from(loaded)) {
-                    let restored = rack.deposit(item, loaded);
-                    debug_assert!(restored);
+                if !backpack.deposit(item, 1, u32::from(loaded), items) {
                     "The backpack cannot hold this stack.".into()
                 } else {
+                    *rack = updated_rack;
                     String::new()
                 }
             }
@@ -400,7 +400,7 @@ fn refresh(
     {
         return;
     }
-    let rack_inventory = rack_storage.as_inventory();
+    let rack_inventory = rack_storage.as_inventory(&items);
     let inventory = |side| match (side, destination) {
         (StorageSide::Backpack, _) => &*backpack,
         (StorageSide::Chest, Destination::Chest(chest)) => storage.get(chest),
@@ -444,7 +444,7 @@ mod tests {
     fn storing_then_withdrawing_a_loaded_weapon_round_trips_its_loaded_state() {
         let mut rack = WeaponRackStorage::default();
         let mut backpack = Inventory::default();
-        assert!(backpack.deposit(ItemKind::MethaneMusket, 2, 1));
+        assert!(backpack.deposit(ItemKind::MethaneMusket, 2, 1, test_items()));
 
         let stored = transfer_rack(
             test_items(),
@@ -457,7 +457,11 @@ mod tests {
         assert_eq!(backpack.count(ItemKind::MethaneMusket), 1);
         assert_eq!(backpack.loaded_count(ItemKind::MethaneMusket), 0);
         assert_eq!(rack.count(ItemKind::MethaneMusket), 1);
-        assert_eq!(rack.as_inventory().loaded_count(ItemKind::MethaneMusket), 1);
+        assert_eq!(
+            rack.as_inventory(test_items())
+                .loaded_count(ItemKind::MethaneMusket),
+            1
+        );
 
         let withdrawn = transfer_rack(
             test_items(),
@@ -476,8 +480,10 @@ mod tests {
     fn rejected_withdrawal_keeps_the_loaded_weapon_on_the_rack() {
         let mut rack = WeaponRackStorage::default();
         assert!(rack.deposit(ItemKind::MethaneMusket, true));
-        let mut backpack = Inventory::default();
-        assert!(backpack.add(ItemKind::MethaneMusket, u32::MAX));
+        let mut backpack = Inventory {
+            next_key: u32::MAX,
+            ..default()
+        };
 
         let message = transfer_rack(
             test_items(),
@@ -488,8 +494,12 @@ mod tests {
         );
         assert_eq!(message, "The backpack cannot hold this stack.");
         assert_eq!(rack.count(ItemKind::MethaneMusket), 1);
-        assert_eq!(rack.as_inventory().loaded_count(ItemKind::MethaneMusket), 1);
-        assert_eq!(backpack.count(ItemKind::MethaneMusket), u32::MAX);
+        assert_eq!(
+            rack.as_inventory(test_items())
+                .loaded_count(ItemKind::MethaneMusket),
+            1
+        );
+        assert_eq!(backpack.count(ItemKind::MethaneMusket), 0);
         assert_eq!(backpack.loaded_count(ItemKind::MethaneMusket), 0);
     }
 }

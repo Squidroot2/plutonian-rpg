@@ -274,9 +274,19 @@ fn malformed_and_invalid_fixtures_create_no_output() {
     let mut wrong_version = fixture.clone();
     wrong_version["format_version"] = json!(0);
     let mut unknown_item = fixture.clone();
-    unknown_item["inventory"]["stacks"]["unknown_item"] = json!(1);
+    unknown_item["inventory"]["entries"][0]["item"] = json!("unknown_item");
     let mut invalid_stack = fixture.clone();
-    invalid_stack["inventory"]["stacks"]["battery"] = json!(0);
+    invalid_stack["inventory"]["entries"][0]["contents"] = json!({"Stack": {"quantity": 0}});
+    let mut duplicate_key = fixture.clone();
+    duplicate_key["inventory"]["entries"][1]["key"] =
+        duplicate_key["inventory"]["entries"][0]["key"].clone();
+    let mut reused_key = fixture.clone();
+    reused_key["inventory"]["next_key"] = reused_key["inventory"]["entries"][0]["key"].clone();
+    let mut counted_weapon = fixture.clone();
+    counted_weapon["inventory"]["entries"][0]["item"] = json!("methane_musket");
+    let mut loaded_armor = fixture.clone();
+    loaded_armor["chests"]["Gear"]["entries"][0]["contents"] =
+        json!({"Individual": {"loaded": true}});
     let mut unknown_encounter = fixture.clone();
     unknown_encounter["encounters"]["unknown_encounter"] =
         fixture["encounters"]["relay_roach"].clone();
@@ -302,6 +312,10 @@ fn malformed_and_invalid_fixtures_create_no_output() {
             (wrong_version, "Unsupported save format version"),
             (unknown_item, "unknown_item"),
             (invalid_stack, "Invalid save contents"),
+            (duplicate_key, "Invalid save contents"),
+            (reused_key, "Invalid save contents"),
+            (counted_weapon, "Invalid saved inventory entry shape"),
+            (loaded_armor, "Invalid saved inventory chamber state"),
             (unknown_encounter, "Unknown encounter ID unknown_encounter"),
             (unknown_pickup, "Unknown collected pickup ID unknown_pickup"),
             (unknown_quest, "Unknown saved quest unknown_quest"),

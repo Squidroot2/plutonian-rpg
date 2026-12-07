@@ -1,4 +1,5 @@
 use super::*;
+use crate::inventory::InventoryEntry;
 
 // The save wire format stores item and encounter IDs as strings so authored
 // IDs stay stable across code changes. `WireSnapshot` mirrors the runtime
@@ -81,31 +82,33 @@ fn parse_encounter(id: &str) -> io::Result<EncounterId> {
 
 fn string_inventory(inventory: &Inventory) -> Inventory<String> {
     Inventory {
-        stacks: inventory
-            .stacks
-            .iter()
-            .map(|(&id, &quantity)| (string_item(id), quantity))
-            .collect(),
-        loaded: inventory
-            .loaded
-            .iter()
-            .map(|(&id, &loaded)| (string_item(id), loaded))
+        next_key: inventory.next_key,
+        entries: inventory
+            .entries()
+            .map(|entry| InventoryEntry {
+                key: entry.key,
+                item: string_item(entry.item),
+                contents: entry.contents,
+            })
             .collect(),
     }
 }
 
 fn parse_inventory(inventory: Inventory<String>) -> io::Result<Inventory> {
-    let stacks = inventory
-        .stacks
-        .into_iter()
-        .map(|(id, quantity)| Ok((parse_item(&id)?, quantity)))
-        .collect::<io::Result<_>>()?;
-    let loaded = inventory
-        .loaded
-        .into_iter()
-        .map(|(id, loaded)| Ok((parse_item(&id)?, loaded)))
-        .collect::<io::Result<_>>()?;
-    Ok(Inventory { stacks, loaded })
+    Ok(Inventory {
+        next_key: inventory.next_key,
+        entries: inventory
+            .entries
+            .into_iter()
+            .map(|entry| {
+                Ok(InventoryEntry {
+                    key: entry.key,
+                    item: parse_item(&entry.item)?,
+                    contents: entry.contents,
+                })
+            })
+            .collect::<io::Result<_>>()?,
+    })
 }
 
 pub(super) fn wire_snapshot(snapshot: &Snapshot) -> WireSnapshot {
