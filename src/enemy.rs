@@ -197,27 +197,60 @@ pub(crate) enum MeleePhase {
     Recovery(f32),
 }
 
+pub(crate) enum AttackStep {
+    Windup(f32),
+    Impact { recovery: f32 },
+    Recovery(f32),
+    Finished,
+}
+
+/// Advance an active windup timer by one fixed tick, carrying any fractional
+/// remainder into recovery so clip playback and impact stay aligned.
+pub(crate) fn step_windup(remaining: f32, delta: f32, recovery: f32) -> AttackStep {
+    if remaining <= delta {
+        AttackStep::Impact {
+            recovery: (recovery + remaining - delta).max(0.0),
+        }
+    } else {
+        AttackStep::Windup(remaining - delta)
+    }
+}
+
+/// Advance an active recovery timer by one fixed tick.
+pub(crate) fn step_recovery(remaining: f32, delta: f32) -> AttackStep {
+    if remaining <= delta {
+        AttackStep::Finished
+    } else {
+        AttackStep::Recovery(remaining - delta)
+    }
+}
+
 impl MeleePhase {
     /// Report the bite on the single tick that crosses the impact time.
     fn tick_attack(&mut self, delta: f32, recovery: f32) -> bool {
         match *self {
-            Self::Windup(remaining) if remaining <= delta => {
-                // Carry the fractional tick into recovery to keep the clip and hit aligned.
-                *self = Self::Recovery((recovery + remaining - delta).max(0.0));
-                true
-            }
-            Self::Windup(remaining) => {
-                *self = Self::Windup(remaining - delta);
-                false
-            }
-            Self::Recovery(remaining) if remaining <= delta => {
-                *self = Self::Pursuing;
-                false
-            }
-            Self::Recovery(remaining) => {
-                *self = Self::Recovery(remaining - delta);
-                false
-            }
+            Self::Windup(remaining) => match step_windup(remaining, delta, recovery) {
+                AttackStep::Impact { recovery } => {
+                    *self = Self::Recovery(recovery);
+                    true
+                }
+                AttackStep::Windup(next) => {
+                    *self = Self::Windup(next);
+                    false
+                }
+                _ => false,
+            },
+            Self::Recovery(remaining) => match step_recovery(remaining, delta) {
+                AttackStep::Finished => {
+                    *self = Self::Pursuing;
+                    false
+                }
+                AttackStep::Recovery(next) => {
+                    *self = Self::Recovery(next);
+                    false
+                }
+                _ => false,
+            },
             _ => false,
         }
     }

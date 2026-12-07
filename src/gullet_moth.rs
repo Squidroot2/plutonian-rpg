@@ -299,6 +299,9 @@ fn anchor_moths(
     actors: Query<Entity, Or<(With<Player>, With<Enemy>, With<crate::nemi::Nemi>)>>,
     mut moths: Query<(&mut Transform, &mut BoundedFlight), With<GulletMoth>>,
 ) {
+    if moths.is_empty() {
+        return;
+    }
     let filter = SpatialQueryFilter::from_excluded_entities(actors.iter());
     for (mut transform, mut flight) in &mut moths {
         anchor_moth(&spatial, &filter, &mut transform, &mut flight);
@@ -313,6 +316,9 @@ fn anchor_new_moths(
         (With<GulletMoth>, With<RenewedEncounter>),
     >,
 ) {
+    if moths.is_empty() {
+        return;
+    }
     let filter = SpatialQueryFilter::from_excluded_entities(actors.iter());
     for (mut transform, mut flight) in &mut moths {
         anchor_moth(&spatial, &filter, &mut transform, &mut flight);
@@ -482,40 +488,45 @@ fn step_active_attack(
             locked_heading,
         } => {
             transform.rotation = locked_heading;
-            if remaining <= delta {
-                if enemy::bite_contact(
-                    spatial,
-                    sight,
-                    transform,
-                    target,
-                    flight.bite.range,
-                    ATTACK_ORIGIN,
-                ) {
-                    hits.write(Hit {
-                        source: entity,
-                        target: player_entity,
-                        damage: flight.bite.damage,
-                        contact: None,
-                    });
-                }
-                let recovery = (flight.bite.recovery + remaining - delta).max(0.0);
-                flight.phase = FlightPhase::Recovery(recovery);
-                flight.target_y = flight.floor_y + RECOVERY_OFFSET;
-            } else {
-                if remaining <= SWOOP_LUNGE_WINDOW_S {
-                    let horizontal = (target - transform.translation).with_y(0.0);
-                    if horizontal.length_squared() > SWOOP_MIN_DISTANCE_M * SWOOP_MIN_DISTANCE_M {
-                        let forward = (locked_heading * Vec3::Z).with_y(0.0).normalize_or_zero();
-                        flight.lunge_velocity = Some(forward * SWOOP_LUNGE_SPEED_MPS);
+            match enemy::step_windup(remaining, delta, flight.bite.recovery) {
+                enemy::AttackStep::Impact { recovery } => {
+                    if enemy::bite_contact(
+                        spatial,
+                        sight,
+                        transform,
+                        target,
+                        flight.bite.range,
+                        ATTACK_ORIGIN,
+                    ) {
+                        hits.write(Hit {
+                            source: entity,
+                            target: player_entity,
+                            damage: flight.bite.damage,
+                            contact: None,
+                        });
                     }
-                    flight.target_y = flight.floor_y + SWOOP_DIP_OFFSET;
-                } else {
-                    flight.target_y = flight.floor_y + REAR_UP_OFFSET;
+                    flight.phase = FlightPhase::Recovery(recovery);
+                    flight.target_y = flight.floor_y + RECOVERY_OFFSET;
                 }
-                flight.phase = FlightPhase::Windup {
-                    remaining: remaining - delta,
-                    locked_heading,
-                };
+                enemy::AttackStep::Windup(next) => {
+                    if remaining <= SWOOP_LUNGE_WINDOW_S {
+                        let horizontal = (target - transform.translation).with_y(0.0);
+                        if horizontal.length_squared() > SWOOP_MIN_DISTANCE_M * SWOOP_MIN_DISTANCE_M
+                        {
+                            let forward =
+                                (locked_heading * Vec3::Z).with_y(0.0).normalize_or_zero();
+                            flight.lunge_velocity = Some(forward * SWOOP_LUNGE_SPEED_MPS);
+                        }
+                        flight.target_y = flight.floor_y + SWOOP_DIP_OFFSET;
+                    } else {
+                        flight.target_y = flight.floor_y + REAR_UP_OFFSET;
+                    }
+                    flight.phase = FlightPhase::Windup {
+                        remaining: next,
+                        locked_heading,
+                    };
+                }
+                _ => {}
             }
             true
         }
@@ -527,11 +538,11 @@ fn step_active_attack(
                     flight.phase_offset,
                     RECOVERY_BOB_AMPLITUDE_M,
                 );
-            if remaining <= delta {
-                flight.phase = FlightPhase::Pursuing;
-            } else {
-                flight.phase = FlightPhase::Recovery(remaining - delta);
-            }
+            flight.phase = match enemy::step_recovery(remaining, delta) {
+                enemy::AttackStep::Finished => FlightPhase::Pursuing,
+                enemy::AttackStep::Recovery(next) => FlightPhase::Recovery(next),
+                _ => FlightPhase::Pursuing,
+            };
             true
         }
         _ => false,
