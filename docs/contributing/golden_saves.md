@@ -23,6 +23,32 @@ descending modification time, then descending path.
 Use the list to distinguish scenarios even when their saved player names are alike.
 Choose **Load Game** and select the matching row.
 The `after-old-relay` scenario starts from a bed save made after completing the Old Relay quest.
+The `before-broodmother` scenario starts from a bed save with **Defeat the worm queen** active,
+after the tester has sighted the Broodmother and returned to the tent to save.
+The `after-broodmother` scenario starts from a bed save after the quest is complete
+and the disposable nest population has renewed:
+the Broodmother stays dead while ordinary worms, Centiworms, Gullet Moths, and arena drones are alive.
+
+Both Worm Nest scenarios start at the tent bed with guard gear (halberd, guard armor, and heal),
+the `worm_nest` surface discovery, and no Old Relay or beacon progress.
+
+Short route for either scenario:
+leave the tent, cross the ice shelf northwest of the beacon trail's midpoint,
+step to the open descent burrow on the cove's western rim, and climb down.
+Push north from the entry vestibule through the burrow gallery into the vaulted cavern,
+then follow the bend west to the amber-lit brood chamber.
+
+Verification points for `before-broodmother`:
+the Broodmother holds the chamber rear with perimeter drones alive;
+reaching her needs no replayed quests;
+defeating her completes **The Worm Nest**;
+dying returns to the same journal, encounter, and loadout state.
+
+Verification points for `after-broodmother`:
+no living Broodmother and no re-awarded quest XP;
+the chamber and tunnels hold a live disposable population,
+including Centiworms, Gullet Moths, and arena drones;
+the Broodmother's unlooted corpse persists across sleep and checkpoint loads.
 
 To build the saves without launching the game, run:
 

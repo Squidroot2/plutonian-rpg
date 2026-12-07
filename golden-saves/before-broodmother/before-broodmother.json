@@ -1,0 +1,1073 @@
+{
+  "background": "guard",
+  "cavern_defeats": [],
+  "chests": {
+    "Gear": {
+      "loaded": {},
+      "stacks": {
+        "field_helmet": 1
+      }
+    },
+    "Lamp": {
+      "loaded": {},
+      "stacks": {
+        "battery": 2,
+        "methane_pouch": 2
+      }
+    },
+    "Supply": {
+      "loaded": {},
+      "stacks": {
+        "field_armor": 1,
+        "scatter_pistol": 1,
+        "scrap": 2
+      }
+    }
+  },
+  "collected_pickups": [],
+  "corpse_loot": {},
+  "discovered_locations": [
+    "nivalis",
+    "south_basin",
+    "worm_nest"
+  ],
+  "dungeons": {
+    "old_relay": {
+      "gate": "Closed"
+    }
+  },
+  "encounters": {
+    "cave_first_east_hushcap": {
+      "actor": {
+        "dead": false,
+        "position": [
+          22.299999237060547,
+          -5.5,
+          109.5999984741211
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    "cave_first_west_hushcap": {
+      "actor": {
+        "dead": false,
+        "position": [
+          8.800000190734863,
+          -5.5,
+          104.30000305175781
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    "cave_first_worm": {
+      "actor": {
+        "dead": false,
+        "position": [
+          12.800000190734863,
+          -4.940000057220459,
+          111.19999694824219
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    "cave_gallery_east_hushcap": {
+      "actor": {
+        "dead": false,
+        "position": [
+          21.299999237060547,
+          -5.5,
+          146.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    "cave_gallery_far_hushcap": {
+      "actor": {
+        "dead": false,
+        "position": [
+          15.0,
+          -5.5,
+          156.5
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    "cave_gallery_roach": {
+      "actor": {
+        "dead": false,
+        "position": [
+          8.800000190734863,
+          -5.179999828338623,
+          153.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    "cave_gallery_west_hushcap": {
+      "actor": {
+        "dead": false,
+        "position": [
+          5.599999904632568,
+          -5.5,
+          146.39999389648438
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    "cave_split_east_hushcap": {
+      "actor": {
+        "dead": false,
+        "position": [
+          19.799999237060547,
+          -5.5,
+          125.30000305175781
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    "cave_split_far_hushcap": {
+      "actor": {
+        "dead": false,
+        "position": [
+          10.699999809265137,
+          -5.5,
+          134.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    "cave_split_roach": {
+      "actor": {
+        "dead": false,
+        "position": [
+          19.5,
+          -5.179999828338623,
+          132.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    "cave_split_west_hushcap": {
+      "actor": {
+        "dead": false,
+        "position": [
+          3.5,
+          -5.5,
+          123.5
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    "cave_split_worm": {
+      "actor": {
+        "dead": false,
+        "position": [
+          5.0,
+          -4.940000057220459,
+          131.60000610351562
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    "cavern_worm": {
+      "actor": {
+        "dead": false,
+        "position": [
+          3.4000000953674316,
+          1.230149745941162,
+          -110.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    "far_trail_worm": {
+      "actor": {
+        "dead": false,
+        "position": [
+          -14.0,
+          0.6451058983802795,
+          -71.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    "guard_east": {
+      "actor": {
+        "dead": false,
+        "position": [
+          -4.21999979019165,
+          0.09348845481872559,
+          -11.229999542236328
+        ],
+        "rotation": [
+          0.0,
+          0.5969305634498596,
+          0.0,
+          0.8022929430007935
+        ]
+      }
+    },
+    "guard_west": {
+      "actor": {
+        "dead": false,
+        "position": [
+          -4.21999979019165,
+          0.05658578872680664,
+          -8.770000457763672
+        ],
+        "rotation": [
+          0.0,
+          0.5969305634498596,
+          0.0,
+          0.8022929430007935
+        ]
+      }
+    },
+    "near_trail_worm": {
+      "actor": {
+        "dead": false,
+        "position": [
+          14.0,
+          -0.014943540096282959,
+          -27.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    "relay_archive_hushcap": {
+      "actor": {
+        "dead": false,
+        "position": [
+          3.200000047683716,
+          -10.0,
+          -34.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    "relay_junction_worm": {
+      "actor": {
+        "dead": false,
+        "position": [
+          -3.5,
+          -9.4399995803833,
+          -18.5
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    "relay_roach": {
+      "actor": {
+        "dead": false,
+        "position": [
+          7.0,
+          -9.680000305175781,
+          -20.5
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    "worm_nest_1": {
+      "actor": {
+        "dead": false,
+        "position": [
+          -36.5,
+          0.5025950074195862,
+          -61.5
+        ],
+        "rotation": [
+          0.0,
+          0.30070579051971436,
+          0.0,
+          0.9537168741226196
+        ]
+      }
+    },
+    "worm_nest_10": {
+      "actor": {
+        "dead": false,
+        "position": [
+          -53.673763275146484,
+          0.5411544442176819,
+          -64.07042694091797
+        ],
+        "rotation": [
+          0.0,
+          0.9916412234306335,
+          0.0,
+          0.1290261596441269
+        ]
+      }
+    },
+    "worm_nest_2": {
+      "actor": {
+        "dead": false,
+        "position": [
+          -38.0,
+          0.5776007771492004,
+          -66.5
+        ],
+        "rotation": [
+          0.0,
+          0.6087614297866821,
+          0.0,
+          0.7933533191680908
+        ]
+      }
+    },
+    "worm_nest_3": {
+      "actor": {
+        "dead": false,
+        "position": [
+          -40.5,
+          0.5250969529151917,
+          -63.0
+        ],
+        "rotation": [
+          0.0,
+          -0.3826834559440613,
+          0.0,
+          0.9238795042037964
+        ]
+      }
+    },
+    "worm_nest_4": {
+      "actor": {
+        "dead": false,
+        "position": [
+          -42.5,
+          0.6076033711433411,
+          -68.5
+        ],
+        "rotation": [
+          0.0,
+          0.866025447845459,
+          0.0,
+          0.4999999701976776
+        ]
+      }
+    },
+    "worm_nest_5": {
+      "actor": {
+        "dead": false,
+        "position": [
+          -45.5,
+          0.5250969529151917,
+          -63.0
+        ],
+        "rotation": [
+          0.0,
+          0.13052619993686676,
+          0.0,
+          0.9914448857307434
+        ]
+      }
+    },
+    "worm_nest_6": {
+      "actor": {
+        "dead": false,
+        "position": [
+          -46.5,
+          0.6376054883003235,
+          -70.5
+        ],
+        "rotation": [
+          0.0,
+          0.9659258127212524,
+          0.0,
+          -0.2588190734386444
+        ]
+      }
+    },
+    "worm_nest_7": {
+      "actor": {
+        "dead": false,
+        "position": [
+          -50.5,
+          0.5100956559181213,
+          -62.0
+        ],
+        "rotation": [
+          0.0,
+          0.46174857020378113,
+          0.0,
+          0.8870108127593994
+        ]
+      }
+    },
+    "worm_nest_8": {
+      "actor": {
+        "dead": false,
+        "position": [
+          -51.67708206176758,
+          0.591652512550354,
+          -67.43672180175781
+        ],
+        "rotation": [
+          0.0,
+          0.18306300044059753,
+          0.0,
+          0.9831011891365051
+        ]
+      }
+    },
+    "worm_nest_9": {
+      "actor": {
+        "dead": false,
+        "position": [
+          -53.5,
+          0.6601071953773499,
+          -72.0
+        ],
+        "rotation": [
+          0.0,
+          0.843391478061676,
+          0.0,
+          -0.5372995734214783
+        ]
+      }
+    },
+    "worm_nest_bend_centiworm": {
+      "actor": {
+        "dead": false,
+        "position": [
+          -113.51911926269531,
+          -11.579999923706055,
+          -102.19123077392578
+        ],
+        "rotation": [
+          0.0,
+          0.7259094715118408,
+          0.0,
+          0.6877902150154114
+        ]
+      }
+    },
+    "worm_nest_brood_east_drone": {
+      "actor": {
+        "dead": false,
+        "position": [
+          -105.5,
+          -11.4399995803833,
+          -123.0
+        ],
+        "rotation": [
+          0.0,
+          -0.537299633026123,
+          0.0,
+          0.8433914184570312
+        ]
+      }
+    },
+    "worm_nest_brood_south_drone": {
+      "actor": {
+        "dead": false,
+        "position": [
+          -108.0,
+          -11.4399995803833,
+          -116.5
+        ],
+        "rotation": [
+          0.0,
+          0.9238795042037964,
+          0.0,
+          -0.3826834261417389
+        ]
+      }
+    },
+    "worm_nest_brood_west_drone": {
+      "actor": {
+        "dead": false,
+        "position": [
+          -122.5,
+          -11.4399995803833,
+          -123.0
+        ],
+        "rotation": [
+          0.0,
+          0.537299633026123,
+          0.0,
+          0.8433914184570312
+        ]
+      }
+    },
+    "worm_nest_broodmother": {
+      "actor": {
+        "dead": false,
+        "position": [
+          -114.0,
+          -10.550000190734863,
+          -126.5
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    "worm_nest_east_pocket_centiworm": {
+      "actor": {
+        "dead": false,
+        "position": [
+          -92.0,
+          -11.579999923706055,
+          -88.0
+        ],
+        "rotation": [
+          0.0,
+          -0.7071067094802856,
+          0.0,
+          0.7071067690849304
+        ]
+      }
+    },
+    "worm_nest_vaulted_east_moth": {
+      "actor": {
+        "dead": false,
+        "position": [
+          -95.08206939697266,
+          -10.920123100280762,
+          -105.20034790039062
+        ],
+        "rotation": [
+          0.0,
+          -0.3673838675022125,
+          0.0,
+          0.9300693869590759
+        ]
+      }
+    },
+    "worm_nest_vaulted_west_moth": {
+      "actor": {
+        "dead": false,
+        "position": [
+          -102.01355743408203,
+          -10.81586742401123,
+          -103.39175415039062
+        ],
+        "rotation": [
+          0.0,
+          0.12776780128479004,
+          0.0,
+          0.9918040633201599
+        ]
+      }
+    },
+    "worm_nest_vestibule_east_worm": {
+      "actor": {
+        "dead": false,
+        "position": [
+          -94.8184585571289,
+          -11.4399995803833,
+          -73.9598159790039
+        ],
+        "rotation": [
+          0.0,
+          0.12319304794073105,
+          0.0,
+          0.9923827052116394
+        ]
+      }
+    },
+    "worm_nest_vestibule_west_worm": {
+      "actor": {
+        "dead": false,
+        "position": [
+          -101.1815414428711,
+          -11.4399995803833,
+          -73.9598159790039
+        ],
+        "rotation": [
+          0.0,
+          -0.12319304794073105,
+          0.0,
+          0.9923827052116394
+        ]
+      }
+    },
+    "worm_nest_west_alcove_centiworm": {
+      "actor": {
+        "dead": false,
+        "position": [
+          -102.5,
+          -11.579999923706055,
+          -84.0
+        ],
+        "rotation": [
+          0.0,
+          0.7071067094802856,
+          0.0,
+          0.7071067690849304
+        ]
+      }
+    }
+  },
+  "equipment": {
+    "loaded": [],
+    "slots": {
+      "Body": "guard_armor",
+      "Helmet": "guard_helmet",
+      "MainHand": "halberd"
+    }
+  },
+  "experience": {
+    "encounter_contributions": [],
+    "npc_contributions": [],
+    "player": 10
+  },
+  "format_version": 31,
+  "inventory": {
+    "loaded": {},
+    "stacks": {}
+  },
+  "journal": {
+    "occurred": [
+      "DiscoveredWormNest",
+      "EnteredWormNest",
+      "SightedBroodmother"
+    ],
+    "progress": {
+      "last_light": {
+        "completed": [],
+        "crafted": 0,
+        "outcome": {
+          "Active": "meet_nemi"
+        }
+      },
+      "worm_nest": {
+        "completed": [
+          "enter_worm_nest",
+          "explore_worm_nest"
+        ],
+        "crafted": 0,
+        "outcome": {
+          "Active": "defeat_broodmother"
+        }
+      }
+    }
+  },
+  "meal": null,
+  "merchants": {},
+  "npcs": {
+    "nemi": {
+      "actor": {
+        "dead": false,
+        "position": [
+          3.0,
+          -0.06497299671173096,
+          -1.0
+        ],
+        "rotation": [
+          0.0,
+          0.24740397930145264,
+          0.0,
+          0.9689124226570129
+        ]
+      },
+      "flee": {
+        "behavior": "Peaceful",
+        "home": null
+      }
+    }
+  },
+  "pickups": [
+    {
+      "position": [
+        -2.0,
+        -0.9379721283912659,
+        -2.0
+      ],
+      "stack": {
+        "item": "battery",
+        "quantity": 1
+      }
+    },
+    {
+      "position": [
+        2.0,
+        -0.9154699444770813,
+        -3.5
+      ],
+      "stack": {
+        "item": "battery",
+        "quantity": 1
+      }
+    },
+    {
+      "position": [
+        -2.0,
+        -0.8779674172401428,
+        -6.0
+      ],
+      "stack": {
+        "item": "scrap",
+        "quantity": 1
+      }
+    },
+    {
+      "position": [
+        2.0,
+        -0.8554657101631165,
+        -7.5
+      ],
+      "stack": {
+        "item": "scrap",
+        "quantity": 1
+      }
+    },
+    {
+      "position": [
+        -2.0,
+        -0.8179629445075989,
+        -10.0
+      ],
+      "stack": {
+        "item": "methane_pouch",
+        "quantity": 1
+      }
+    },
+    {
+      "position": [
+        2.0,
+        -0.7954609990119934,
+        -11.5
+      ],
+      "stack": {
+        "item": "methane_pouch",
+        "quantity": 1
+      }
+    },
+    {
+      "position": [
+        -2.0,
+        -0.13099989295005798,
+        -55.0
+      ],
+      "stack": {
+        "item": "battery",
+        "quantity": 1
+      }
+    },
+    {
+      "position": [
+        2.0,
+        -0.12041052430868149,
+        -56.5
+      ],
+      "stack": {
+        "item": "battery",
+        "quantity": 1
+      }
+    },
+    {
+      "position": [
+        -2.0,
+        -0.08290799707174301,
+        -59.0
+      ],
+      "stack": {
+        "item": "scrap",
+        "quantity": 1
+      }
+    },
+    {
+      "position": [
+        2.0,
+        -0.06040605157613754,
+        -60.5
+      ],
+      "stack": {
+        "item": "scrap",
+        "quantity": 1
+      }
+    },
+    {
+      "position": [
+        -2.0,
+        -0.022903526201844215,
+        -63.0
+      ],
+      "stack": {
+        "item": "methane_pouch",
+        "quantity": 1
+      }
+    },
+    {
+      "position": [
+        2.0,
+        -0.00040158070623874664,
+        -64.5
+      ],
+      "stack": {
+        "item": "methane_pouch",
+        "quantity": 1
+      }
+    },
+    {
+      "position": [
+        -2.0,
+        0.682149350643158,
+        -110.0
+      ],
+      "stack": {
+        "item": "battery",
+        "quantity": 1
+      }
+    },
+    {
+      "position": [
+        2.0,
+        0.7046512961387634,
+        -111.5
+      ],
+      "stack": {
+        "item": "battery",
+        "quantity": 1
+      }
+    },
+    {
+      "position": [
+        -2.0,
+        0.7421538233757019,
+        -114.0
+      ],
+      "stack": {
+        "item": "scrap",
+        "quantity": 1
+      }
+    },
+    {
+      "position": [
+        2.0,
+        0.7646557688713074,
+        -115.5
+      ],
+      "stack": {
+        "item": "scrap",
+        "quantity": 1
+      }
+    },
+    {
+      "position": [
+        -2.0,
+        0.802158534526825,
+        -118.0
+      ],
+      "stack": {
+        "item": "methane_pouch",
+        "quantity": 1
+      }
+    },
+    {
+      "position": [
+        2.0,
+        0.8246602416038513,
+        -119.5
+      ],
+      "stack": {
+        "item": "methane_pouch",
+        "quantity": 1
+      }
+    },
+    {
+      "position": [
+        6.0,
+        -1.0429798364639282,
+        5.0
+      ],
+      "stack": {
+        "item": "field_spear",
+        "quantity": 1
+      }
+    },
+    {
+      "position": [
+        1.5,
+        0.17965355515480042,
+        5.0
+      ],
+      "stack": {
+        "item": "trident",
+        "quantity": 1
+      }
+    },
+    {
+      "position": [
+        -3.0,
+        0.7571551203727722,
+        -115.0
+      ],
+      "stack": {
+        "item": "reinforced_armor",
+        "quantity": 1
+      }
+    },
+    {
+      "position": [
+        3.0,
+        0.8321606516838074,
+        -120.0
+      ],
+      "stack": {
+        "item": "reinforced_helmet",
+        "quantity": 1
+      }
+    },
+    {
+      "position": [
+        3.25,
+        -1.0654817819595337,
+        6.5
+      ],
+      "stack": {
+        "item": "shortsword",
+        "quantity": 1
+      }
+    },
+    {
+      "position": [
+        5.25,
+        -1.0654817819595337,
+        6.5
+      ],
+      "stack": {
+        "item": "shortsword",
+        "quantity": 1
+      }
+    }
+  ],
+  "player_name": "Broodmother Hunt",
+  "powers": {
+    "active": "heal",
+    "known": [
+      "heal"
+    ]
+  },
+  "progression": {
+    "progress": {
+      "level": 2,
+      "unspent": 3
+    },
+    "ranks": {
+      "agility": 10,
+      "charm": 10,
+      "endurance": 10,
+      "focus": 10,
+      "marksmanship": 10,
+      "strength": 10,
+      "vitality": 10
+    }
+  },
+  "recipes": [],
+  "scrip": 75,
+  "weapon_rack": {
+    "loaded": [
+      false,
+      false
+    ],
+    "slots": [
+      null,
+      null
+    ]
+  },
+  "world": {
+    "day": 1,
+    "guards_hostile": false,
+    "relay_last_kill": null,
+    "surface_last_kill": null,
+    "tovan_shop_unlocked": false,
+    "worm_nest_last_kill": null
+  }
+}
