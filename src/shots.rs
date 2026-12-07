@@ -460,6 +460,7 @@ fn drive_world(mut drive: WorldDrive) {
                 &mut dodge,
                 &mut transform,
                 &mut drive.orbit,
+                Area::Surface,
                 COURTYARD_SPOT,
                 COURTYARD_LOOK_TARGET,
                 0.14,
@@ -485,6 +486,7 @@ fn drive_world(mut drive: WorldDrive) {
                 &mut dodge,
                 &mut transform,
                 &mut drive.orbit,
+                Area::Surface,
                 NEMI_APPROACH_SPOT,
                 nemi,
                 0.18,
@@ -503,6 +505,7 @@ fn drive_world(mut drive: WorldDrive) {
                     &mut dodge,
                     &mut transform,
                     &mut drive.orbit,
+                    Area::Surface,
                     CAVERN_CHAMBER_SPOT,
                     CAVERN_LOOK_TARGET,
                     0.22,
@@ -627,6 +630,7 @@ fn place_player(
     dodge: &mut Dodge,
     transform: &mut Transform,
     orbit: &mut Orbit,
+    area: Area,
     probe: Vec3,
     look_target: Vec3,
     pitch: f32,
@@ -636,6 +640,7 @@ fn place_player(
         .unwrap_or_else(|| panic!("missing walkable ground below {probe}"));
     let pos = Vec3::new(probe.x, ground + PLAYER_GROUND_OFFSET, probe.z);
     player.respawn(dodge, transform, pos);
+    player.area = area;
     let delta = look_target - pos;
     let yaw = (-delta.x).atan2(-delta.z);
     transform.rotation = Quat::from_rotation_y(yaw);
@@ -680,6 +685,43 @@ fn fail(exit: &mut MessageWriter<AppExit>, error: impl Display) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_app::{base_app, finish_app, spawn_static_floor};
+    use bevy::ecs::system::RunSystemOnce;
+
+    #[test]
+    fn place_player_sets_the_requested_area() {
+        let mut app = base_app(FRAME_STEP);
+        spawn_static_floor(&mut app);
+        finish_app(&mut app, 2);
+
+        app.world_mut()
+            .run_system_once(|spatial: SpatialQuery| {
+                let mut player = Player::default();
+                let mut dodge = Dodge::default();
+                let mut transform = Transform::default();
+                let mut orbit = Orbit::default();
+                let filter = SpatialQueryFilter::default();
+                let (pitch, distance) = (orbit.pitch, orbit.distance);
+
+                for area in [Area::WormNest, Area::OldRelay, Area::Surface] {
+                    place_player(
+                        &spatial,
+                        &filter,
+                        &mut player,
+                        &mut dodge,
+                        &mut transform,
+                        &mut orbit,
+                        area,
+                        Vec3::Y,
+                        Vec3::NEG_Z,
+                        pitch,
+                        distance,
+                    );
+                    assert_eq!(player.area, area);
+                }
+            })
+            .expect("the floor query system runs");
+    }
 
     #[test]
     fn parse_args_requires_out_and_accepts_help() {
