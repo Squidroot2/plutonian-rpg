@@ -24,7 +24,7 @@ and disposable if it is a population wearing one body.
 Consequential actors never respawn,
 and their saved state behaves exactly as it does today.
 
-- Disposable: ice worms, centiworms, relay roaches, and hushcaps.
+- Disposable: population encounters placed without `consequential: true` in `data/world/catalog.placement.ron`.
   A replacement individual has moved in;
   nothing about the previous one is remembered in the world.
 - Consequential: the outpost guards, Nemi, and other named NPCs.

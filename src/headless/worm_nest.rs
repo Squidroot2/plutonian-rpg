@@ -6,6 +6,7 @@ use crate::{
     enemy::{MeleePhase, MeleePursuit},
     equipment::EquipmentSlot,
     experience::test_support::earned,
+    gullet_moth::{BoundedFlight, FlightPhase, GulletMoth},
     interaction::{CorpseLoot, InteractionTarget, Nearby, pointer_click},
     loading::LoadStatus,
     player::{DODGE_KEY, Dodge, PLAYER_GROUND_OFFSET, Pace, in_recovery_bounds},
@@ -1339,6 +1340,730 @@ fn assert_broodmother_defeat_loot_drones_renewal_and_checkpoint_reload(
         assert!(world.get::<Dead>(drone).is_none());
         assert!(world.get::<Collider>(drone).is_some());
     }
+}
+
+#[test]
+fn gullet_moth_bounded_flight_combat_melee_reach_drop_loot_and_renewal() {
+    let mut app = playing_game();
+    let moth_def = app
+        .world()
+        .resource::<crate::content::Enemies>()
+        .get(crate::content::EnemyArchetype::GulletMoth.id())
+        .expect("shipped gullet_moth catalog definition")
+        .melee(crate::gullet_moth::HOVER_OFFSET);
+    let west_id = EncounterId::Added(ContentId::new("worm_nest_vaulted_west_moth"));
+    let west = super::encounter(app.world_mut(), west_id);
+    let east = super::encounter(
+        app.world_mut(),
+        EncounterId::Added(ContentId::new("worm_nest_vaulted_east_moth")),
+    );
+    let west_home = app
+        .world()
+        .get::<Transform>(west)
+        .expect("west moth home")
+        .translation;
+
+    assert_moths_hover_weave_in_bounds_and_stay_clear(&mut app, [west, east]);
+    // Remove the second cavern moth so single-moth combat, block, and barrier checks isolate west.
+    app.world_mut().despawn(east);
+    app.update();
+    assert_moth_swoop_combat_and_dodge(&mut app, west, &moth_def);
+    assert_moth_shield_block_and_barrier(&mut app, west, &moth_def);
+    assert_moth_disengage_and_surface_reset(&mut app, west, west_home);
+    assert_moth_melee_reachable_with_sword_staff_and_spear(&mut app, west);
+    assert_moth_death_drop_fade_loot(&mut app, west, &moth_def);
+    assert_moth_renewal_and_checkpoint_reload(&mut app, west_id, west, west_home, &moth_def);
+    assert_moth_cancels_windup_on_player_death(&mut app, west_id);
+}
+
+fn assert_moths_hover_weave_in_bounds_and_stay_clear(app: &mut App, moths: [Entity; 2]) {
+    let bounds = crate::gullet_moth::flight_bounds();
+    for entity in moths {
+        let world = app.world();
+        assert!(world.get::<GulletMoth>(entity).is_some());
+        assert_eq!(
+            world.get::<crate::enemy::EncounterClass>(entity),
+            Some(&crate::enemy::EncounterClass::Disposable)
+        );
+        assert!(world.get::<Collider>(entity).is_some());
+        assert!(world.get::<WormMouth>(entity).is_some());
+        let pos = world
+            .get::<Transform>(entity)
+            .expect("moth transform")
+            .translation;
+        assert!(bounds.contains(pos.xz()));
+        assert!(
+            (pos.y - (ORIGIN.y + crate::gullet_moth::HOVER_OFFSET)).abs() < GROUND_TOLERANCE_M,
+            "moth hover height y={}",
+            pos.y
+        );
+    }
+
+    let initial_west = app
+        .world()
+        .get::<Transform>(moths[0])
+        .expect("west moth start")
+        .translation;
+    let mut max_delta_xz = 0.0_f32;
+    for _ in 0..45 {
+        app.update();
+        for entity in moths {
+            let pos = app
+                .world()
+                .get::<Transform>(entity)
+                .expect("moth patrol pose")
+                .translation;
+            assert!(bounds.contains(pos.xz()), "moth patrol {pos} left bounds");
+            assert!(
+                (ORIGIN.y + 0.90..=ORIGIN.y + 1.45).contains(&pos.y),
+                "moth hover altitude {pos} stayed outside low melee range"
+            );
+            assert!(pos.y + 0.5 < ORIGIN.y + VAULTED_MIN_CEILING_M);
+        }
+        let pos = app
+            .world()
+            .get::<Transform>(moths[0])
+            .expect("west moth patrol pose")
+            .translation;
+        max_delta_xz = max_delta_xz.max(pos.xz().distance(initial_west.xz()));
+    }
+    assert!(
+        max_delta_xz > 0.15,
+        "patrolling Gullet Moth must weave horizontally, moved {max_delta_xz}"
+    );
+
+    let list = moths.to_vec();
+    app.world_mut()
+        .run_system_once(
+            move |spatial: SpatialQuery,
+                  bodies: Query<(&Transform, &Collider)>,
+                  actors: Query<
+                Entity,
+                Or<(
+                    With<crate::enemy::Enemy>,
+                    With<Player>,
+                    With<crate::nemi::Nemi>,
+                )>,
+            >| {
+                let filter = static_filter_query(&actors);
+                for entity in &list {
+                    let (pose, body) = bodies.get(*entity).expect("moth body");
+                    assert!(
+                        spatial
+                            .cast_ray(pose.translation + Vec3::Y, Dir3::NEG_Y, 3.0, true, &filter)
+                            .is_some(),
+                        "moth at {:?} must hover over walkable floor",
+                        pose.translation
+                    );
+                    let obstacles = spatial.shape_intersections(
+                        body,
+                        pose.translation,
+                        pose.rotation,
+                        &SpatialQueryFilter::from_excluded_entities([*entity]),
+                    );
+                    assert!(
+                        obstacles.is_empty(),
+                        "hovering moth at {:?} overlaps static geometry: {obstacles:?}",
+                        pose.translation
+                    );
+                }
+            },
+        )
+        .expect("moth static clearance check must run");
+}
+
+fn step_until_counting_hits(
+    app: &mut App,
+    budget: usize,
+    source: Entity,
+    target: Entity,
+    mut condition: impl FnMut(&mut World) -> bool,
+) -> usize {
+    let mut cursor = app
+        .world()
+        .resource::<Messages<crate::combat::ConfirmedHit>>()
+        .get_cursor_current();
+    let mut count = 0;
+    for _ in 0..budget {
+        app.update();
+        count += cursor
+            .read(
+                app.world()
+                    .resource::<Messages<crate::combat::ConfirmedHit>>(),
+            )
+            .filter(|hit| hit.source == source && hit.target == target)
+            .count();
+        if condition(app.world_mut()) {
+            return count;
+        }
+        std::thread::yield_now();
+    }
+    panic!("condition did not hold within {budget} steps");
+}
+
+fn aim_toward_entity(app: &mut App, entity: Entity) {
+    let player_pos = app.world().actor_data::<Transform>().translation;
+    let target_pos = app
+        .world()
+        .get::<Transform>(entity)
+        .expect("target transform")
+        .translation;
+    let delta_xz = (target_pos - player_pos).xz();
+    app.world_mut().resource_mut::<Orbit>().yaw = (-delta_xz.x).atan2(-delta_xz.y);
+}
+
+fn place_player_in_cavern_facing(app: &mut App, target: Entity, distance: f32) -> Vec3 {
+    let moth_pos = app
+        .world()
+        .get::<Transform>(target)
+        .expect("moth transform")
+        .translation;
+    let clamped_xz = (moth_pos.xz() - ORIGIN.xz() + Vec2::new(0.0, distance))
+        .clamp(Vec2::new(-6.0, -40.0), Vec2::new(6.0, -28.0));
+    let spawn = ORIGIN + Vec3::new(clamped_xz.x, PLAYER_GROUND_OFFSET, clamped_xz.y);
+    app.world_mut().actor_data_mut::<Player>().area = Area::WormNest;
+    super::outpost::place_player(app, spawn);
+    aim_toward_entity(app, target);
+    app.update();
+    spawn
+}
+
+fn assert_moth_swoop_combat_and_dodge(
+    app: &mut App,
+    west: Entity,
+    moth_def: &crate::enemy::GroundMelee,
+) {
+    use bevy::input::ButtonState;
+
+    let throat_material = app
+        .world()
+        .get::<WormMouth>(west)
+        .expect("west moth mouth material")
+        .material
+        .clone();
+    let baseline_emissive = app
+        .world()
+        .resource::<Assets<StandardMaterial>>()
+        .get(&throat_material)
+        .expect("baseline throat")
+        .emissive;
+
+    place_player_in_cavern_facing(app, west, 4.5);
+    step_until(app, 200, |world| {
+        matches!(
+            world.get::<BoundedFlight>(west).map(|f| f.phase),
+            Some(FlightPhase::Pursuing | FlightPhase::Windup { .. })
+        )
+    });
+    step_until(app, 250, |world| {
+        matches!(
+            world.get::<BoundedFlight>(west).map(|f| f.phase),
+            Some(FlightPhase::Windup { .. })
+        )
+    });
+    for _ in 0..3 {
+        app.update();
+    }
+    let windup_emissive = app
+        .world()
+        .resource::<Assets<StandardMaterial>>()
+        .get(&throat_material)
+        .expect("windup throat")
+        .emissive;
+    assert!(windup_emissive.red > baseline_emissive.red);
+
+    // Unblocked hit deals cataloged swoop damage and resets throat brightness on Recovery.
+    let before_hit = app.world().actor_data::<Health>().current();
+    let defense = app.world().actor_data::<crate::combat::Defense>().0;
+    let expected_hit = f64::from(crate::combat::mitigated_damage(
+        moth_def.bite.damage,
+        defense,
+    ));
+    step_until(app, 100, |world| {
+        matches!(
+            world.get::<BoundedFlight>(west).map(|f| f.phase),
+            Some(FlightPhase::Recovery(_))
+        )
+    });
+    assert!(
+        (before_hit - app.world().actor_data::<Health>().current() - expected_hit).abs() < 0.001
+    );
+    assert_eq!(
+        app.world()
+            .resource::<Assets<StandardMaterial>>()
+            .get(&throat_material)
+            .expect("recovery throat")
+            .emissive,
+        baseline_emissive
+    );
+
+    // Retaliate with a drawn melee spear during the steady recovery hover window.
+    let items = app.world().resource::<crate::content::Items>().clone();
+    {
+        let world = app.world_mut();
+        let (mut bag, mut equipment) = world
+            .query_filtered::<(&mut Inventory, &mut Equipment), With<Player>>()
+            .single_mut(world)
+            .expect("one player");
+        assert!(bag.add(ItemKind::FieldSpear, 1));
+        assert_eq!(
+            equipment.equip(&mut bag, ItemKind::FieldSpear, 5, 5, &items),
+            Ok(true)
+        );
+    }
+    app.world_mut().set_player_data(WeaponStance::Drawn);
+    aim_toward_entity(app, west);
+    let moth_hp_before = app
+        .world()
+        .get::<Health>(west)
+        .expect("moth recovery health")
+        .current();
+    super::trigger_mouse_click(app, MouseButton::Left);
+    step_until(app, 80, |world| {
+        !world.actor_data::<WeaponAttack>().active()
+    });
+    assert!(
+        app.world()
+            .get::<Health>(west)
+            .expect("moth health after recovery strike")
+            .current()
+            < moth_hp_before
+    );
+    app.world_mut()
+        .get_mut::<Health>(west)
+        .expect("restore moth after recovery strike")
+        .restore();
+
+    // Dodging out of range during windup misses cleanly.
+    step_until(app, 120, |world| {
+        matches!(
+            world.get::<BoundedFlight>(west).map(|f| f.phase),
+            Some(FlightPhase::Windup { .. })
+        )
+    });
+    app.world_mut().actor_data_mut::<Health>().restore();
+    let after_first = app.world().actor_data::<Health>().current();
+    let player_entity = app.world().player_entity();
+    app.world_mut().resource_mut::<Orbit>().yaw = std::f32::consts::PI;
+    queue_key(app, KeyCode::KeyW, "w", ButtonState::Pressed);
+    app.update();
+    tap_key(app, DODGE_KEY, "");
+    let confirmed_dodge_hits = step_until_counting_hits(app, 90, west, player_entity, |world| {
+        matches!(
+            world.get::<BoundedFlight>(west).map(|f| f.phase),
+            Some(FlightPhase::Recovery(_))
+        )
+    });
+    queue_key(app, KeyCode::KeyW, "w", ButtonState::Released);
+    app.update();
+    assert_eq!(confirmed_dodge_hits, 0);
+    assert_eq!(app.world().actor_data::<Health>().current(), after_first);
+}
+
+fn assert_moth_shield_block_and_barrier(
+    app: &mut App,
+    west: Entity,
+    moth_def: &crate::enemy::GroundMelee,
+) {
+    let items = app.world().resource::<crate::content::Items>().clone();
+    let base_defense = app.world().actor_data::<crate::combat::Defense>().0;
+    let unblocked_hit = f64::from(crate::combat::mitigated_damage(
+        moth_def.bite.damage,
+        base_defense,
+    ));
+    {
+        let world = app.world_mut();
+        let (mut bag, mut equipment) = world
+            .query_filtered::<(&mut Inventory, &mut Equipment), With<Player>>()
+            .single_mut(world)
+            .expect("one player");
+        let _ = equipment.unequip(&mut bag, EquipmentSlot::MainHand);
+        assert!(bag.add(ItemKind::CarapaceShield, 1));
+        assert_eq!(
+            equipment.equip(&mut bag, ItemKind::CarapaceShield, 5, 5, &items),
+            Ok(true)
+        );
+    }
+
+    // Raising CarapaceShield while facing the attacking moth blocks/mitigates the swoop hit.
+    place_player_in_cavern_facing(app, west, 1.5);
+    step_until(app, 120, |world| {
+        matches!(
+            world.get::<BoundedFlight>(west).map(|f| f.phase),
+            Some(FlightPhase::Windup { .. })
+        )
+    });
+    aim_toward_entity(app, west);
+    app.world_mut().actor_data_mut::<Health>().restore();
+    let stam_before_block = app.world().actor_data::<crate::player::Stamina>().current();
+    super::hold_aim(app, true);
+    step_until(app, 30, |world| {
+        *world.actor_data::<crate::blocking::BlockStance>()
+            == crate::blocking::BlockStance::Blocking
+    });
+    let hp_before_block = app.world().actor_data::<Health>().current();
+    let blocked_defense = app.world().actor_data::<crate::combat::Defense>().0;
+    assert!(blocked_defense > base_defense);
+    let player_entity = app.world().player_entity();
+    let confirmed_block_hits = step_until_counting_hits(app, 90, west, player_entity, |world| {
+        matches!(
+            world.get::<BoundedFlight>(west).map(|f| f.phase),
+            Some(FlightPhase::Recovery(_))
+        )
+    });
+    super::hold_aim(app, false);
+    app.update();
+    let stam_after_block = app.world().actor_data::<crate::player::Stamina>().current();
+    let hp_after_block = app.world().actor_data::<Health>().current();
+    assert_eq!(confirmed_block_hits, 1);
+    assert!(stam_after_block < stam_before_block);
+    let expected_blocked = f64::from(crate::combat::mitigated_damage(
+        moth_def.bite.damage,
+        blocked_defense,
+    ));
+    assert!(expected_blocked < unblocked_hit);
+    assert!((hp_before_block - hp_after_block - expected_blocked).abs() < 0.001);
+
+    // Interposing a static collider during windup blocks swoop contact cleanly.
+    step_until(app, 120, |world| {
+        matches!(
+            world.get::<BoundedFlight>(west).map(|f| f.phase),
+            Some(FlightPhase::Windup { .. })
+        )
+    });
+    app.world_mut().actor_data_mut::<Health>().restore();
+    let hp_before_wall = app.world().actor_data::<Health>().current();
+    let player_pos = app.world().actor_data::<Transform>().translation;
+    let moth_pos = app
+        .world()
+        .get::<Transform>(west)
+        .expect("moth pose")
+        .translation;
+    let delta_xz = (player_pos - moth_pos).with_y(0.0);
+    let wall_rot =
+        Dir3::new(delta_xz).map_or(Quat::IDENTITY, |dir| Quat::from_rotation_arc(Vec3::Z, *dir));
+    let midpoint = (player_pos + moth_pos) * 0.5;
+    let barrier = app
+        .world_mut()
+        .spawn((
+            RigidBody::Static,
+            Collider::cuboid(3.0, 2.5, 0.2),
+            Transform::from_translation(midpoint.with_y(ORIGIN.y + 1.0)).with_rotation(wall_rot),
+        ))
+        .id();
+    for _ in 0..3 {
+        app.update();
+    }
+    let confirmed_wall_hits = step_until_counting_hits(app, 90, west, player_entity, |world| {
+        matches!(
+            world.get::<BoundedFlight>(west).map(|f| f.phase),
+            Some(FlightPhase::Recovery(_))
+        )
+    });
+    assert_eq!(confirmed_wall_hits, 0);
+    assert_eq!(app.world().actor_data::<Health>().current(), hp_before_wall);
+    app.world_mut().despawn(barrier);
+    app.update();
+}
+
+fn assert_moth_disengage_and_surface_reset(app: &mut App, west: Entity, west_home: Vec3) {
+    // Retreating outside vaulted cavern into narrow gallery cancels windup and returns home.
+    place_player_in_cavern_facing(app, west, 1.5);
+    step_until(app, 180, |world| {
+        matches!(
+            world.get::<BoundedFlight>(west).map(|f| f.phase),
+            Some(FlightPhase::Windup { .. })
+        )
+    });
+    super::outpost::place_player(app, ORIGIN + Vec3::new(0.0, PLAYER_GROUND_OFFSET, -24.5));
+    assert!(!matches!(
+        app.world().get::<BoundedFlight>(west).map(|f| f.phase),
+        Some(FlightPhase::Windup { .. })
+    ));
+    step_until(app, 320, |world| {
+        world.get::<BoundedFlight>(west).map(|f| f.phase) == Some(FlightPhase::Patrol)
+    });
+    let returned = app
+        .world()
+        .get::<Transform>(west)
+        .expect("returned moth pose")
+        .translation;
+    assert!(returned.xz().distance(west_home.xz()) <= 2.1);
+
+    // Retreating to Area::Surface mid-windup also cancels and resets to Patrol at home.
+    place_player_in_cavern_facing(app, west, 1.5);
+    step_until(app, 180, |world| {
+        matches!(
+            world.get::<BoundedFlight>(west).map(|f| f.phase),
+            Some(FlightPhase::Windup { .. })
+        )
+    });
+    app.world_mut().actor_data_mut::<Player>().area = Area::Surface;
+    super::outpost::place_player(app, WorldLayout::Outpost.start());
+    assert!(!matches!(
+        app.world().get::<BoundedFlight>(west).map(|f| f.phase),
+        Some(FlightPhase::Windup { .. })
+    ));
+    step_until(app, 320, |world| {
+        world.get::<BoundedFlight>(west).map(|f| f.phase) == Some(FlightPhase::Patrol)
+    });
+}
+
+fn assert_moth_melee_reachable_with_sword_staff_and_spear(app: &mut App, west: Entity) {
+    let items = app.world().resource::<crate::content::Items>().clone();
+    // Wait briefly so the moth settles into steady patrol, then verify Shortsword, Staff, and Spear.
+    for (weapon, distance) in [
+        (ItemKind::Shortsword, 1.35),
+        (ItemKind::HushcapStaff, 1.7),
+        (ItemKind::FieldSpear, 2.0),
+    ] {
+        {
+            let world = app.world_mut();
+            let (mut bag, mut equipment) = world
+                .query_filtered::<(&mut Inventory, &mut Equipment), With<Player>>()
+                .single_mut(world)
+                .expect("one player");
+            if weapon != ItemKind::Shortsword {
+                let _ = equipment.unequip(&mut bag, EquipmentSlot::OffHand);
+            }
+            if bag.count(weapon) == 0 {
+                assert!(bag.add(weapon, 1));
+            }
+            assert_eq!(equipment.equip(&mut bag, weapon, 5, 5, &items), Ok(true));
+        }
+        app.world_mut().set_player_data(WeaponStance::Drawn);
+        place_player_in_cavern_facing(app, west, distance);
+        let hp_before = app
+            .world()
+            .get::<Health>(west)
+            .expect("moth health")
+            .current();
+        super::trigger_mouse_click(app, MouseButton::Left);
+        step_until(app, 80, |world| {
+            !world.actor_data::<WeaponAttack>().active()
+        });
+        let hp_after = app
+            .world()
+            .get::<Health>(west)
+            .expect("moth health after hit")
+            .current();
+        assert!(
+            hp_after < hp_before,
+            "{weapon} at distance {distance} m must hit hovering Gullet Moth (before={hp_before}, after={hp_after})"
+        );
+        // Restore moth health so subsequent weapons can also test real hits.
+        app.world_mut()
+            .get_mut::<Health>(west)
+            .expect("heal moth")
+            .restore();
+    }
+}
+
+fn assert_moth_death_drop_fade_loot(
+    app: &mut App,
+    west: Entity,
+    moth_def: &crate::enemy::GroundMelee,
+) {
+    let throat_material = app
+        .world()
+        .get::<WormMouth>(west)
+        .expect("moth warm throat")
+        .material
+        .clone();
+    let attacker = app.world().player_entity();
+    app.world_mut().write_message(Hit {
+        source: attacker,
+        target: west,
+        damage: u16::MAX,
+        contact: None,
+    });
+    step_until(app, 10, |world| world.get::<Dead>(west).is_some());
+
+    let world = app.world();
+    assert!(world.get::<Collider>(west).is_none());
+    let stacks = &world
+        .get::<CorpseLoot>(west)
+        .expect("moth corpse loot")
+        .stacks;
+    assert!(
+        stacks
+            .iter()
+            .any(|stack| stack.item == ItemKind::GulletMembrane),
+        "gullet moth must drop gullet_membrane"
+    );
+    assert_eq!(stacks.len(), moth_def.body.loot.len());
+    for (stack, expected) in stacks.iter().zip(&moth_def.body.loot) {
+        assert_eq!(stack.item, expected.item);
+        assert!((expected.min..=expected.max).contains(&stack.quantity));
+    }
+
+    // Let throat fade and ground-probed corpse drop settle onto walkable cavern floor.
+    step_until(app, 120, |world| {
+        world.get::<WormMouth>(west).is_none()
+            && (world
+                .get::<Transform>(west)
+                .expect("corpse transform")
+                .translation
+                .y
+                - (ORIGIN.y + crate::gullet_moth::CORPSE_GROUND_OFFSET))
+                .abs()
+                < GROUND_TOLERANCE_M
+    });
+    let faded = app
+        .world()
+        .resource::<Assets<StandardMaterial>>()
+        .get(&throat_material)
+        .expect("faded moth throat");
+    assert_eq!(faded.emissive, LinearRgba::BLACK);
+
+    // Loot GulletMembrane through the shared corpse UI.
+    let corpse_pos = app
+        .world()
+        .get::<Transform>(west)
+        .expect("settled moth corpse pose")
+        .translation;
+    app.world_mut().actor_data_mut::<Player>().area = Area::WormNest;
+    super::outpost::place_player(
+        app,
+        corpse_pos.with_y(ORIGIN.y + PLAYER_GROUND_OFFSET) + Vec3::Z * 1.4,
+    );
+    assert_eq!(
+        app.world().resource::<Nearby>().0,
+        Some((west, InteractionTarget::Corpse))
+    );
+    let membrane_before = app
+        .world()
+        .actor_data::<Inventory>()
+        .count(ItemKind::GulletMembrane);
+    tap_key(app, KeyCode::KeyE, "e");
+    let take_all = app
+        .world_mut()
+        .query::<(Entity, &LootAction)>()
+        .iter(app.world())
+        .find(|(_, action)| **action == LootAction::Take(0))
+        .expect("corpse loot Take(0) button")
+        .0;
+    app.world_mut().trigger(pointer_click(
+        take_all,
+        Entity::PLACEHOLDER,
+        Entity::PLACEHOLDER,
+    ));
+    tap_key(app, KeyCode::Escape, "");
+    assert!(
+        app.world()
+            .get::<CorpseLoot>(west)
+            .expect("looted moth corpse")
+            .is_empty()
+    );
+    assert!(
+        app.world()
+            .actor_data::<Inventory>()
+            .count(ItemKind::GulletMembrane)
+            > membrane_before
+    );
+}
+
+fn assert_moth_renewal_and_checkpoint_reload(
+    app: &mut App,
+    west_id: EncounterId,
+    west: Entity,
+    west_home: Vec3,
+    moth_def: &crate::enemy::GroundMelee,
+) {
+    // Sleep through due renewal and verify renewed Gullet Moth resets to its home hover point.
+    app.world_mut()
+        .actor_data_mut::<crate::player::PlayerName>()
+        .0 = "Gullet Moth Test".into();
+    app.world_mut().actor_data_mut::<Player>().area = Area::Surface;
+    super::outpost::place_player(app, WorldLayout::Outpost.start());
+    for _ in 0..crate::save::RESPAWN_DAYS {
+        let bed = app
+            .world_mut()
+            .query_filtered::<Entity, With<Bed>>()
+            .single(app.world())
+            .expect("outpost bed");
+        app.world_mut().write_message(SaveAtBed(bed));
+        app.update();
+    }
+    step_until(app, 60, |world| {
+        world
+            .query::<(Entity, &EncounterId)>()
+            .iter(world)
+            .any(|(entity, id)| {
+                *id == west_id
+                    && entity != west
+                    && world.get::<WormMouth>(entity).is_some()
+                    && world
+                        .get::<crate::enemy::RenewedEncounter>(entity)
+                        .is_none()
+            })
+    });
+    let renewed = super::encounter(app.world_mut(), west_id);
+    assert_ne!(renewed, west);
+    let world = app.world();
+    assert!(world.get::<Dead>(renewed).is_none());
+    assert!(world.get::<Collider>(renewed).is_some());
+    assert!(world.get::<WormMouth>(renewed).is_some());
+    let renewed_pos = world
+        .get::<Transform>(renewed)
+        .expect("renewed moth transform")
+        .translation;
+    assert!(renewed_pos.xz().distance(west_home.xz()) < 0.35);
+    assert!((renewed_pos.y - (ORIGIN.y + crate::gullet_moth::HOVER_OFFSET)).abs() < 0.1);
+    assert_eq!(
+        world
+            .get::<Health>(renewed)
+            .expect("renewed moth health")
+            .current(),
+        f64::from(moth_def.body.health)
+    );
+
+    // Loading the bed checkpoint restores the Gullet Moth at its authored hover height and home.
+    assert!(app.world().resource::<RunSave>().checkpoint().is_some());
+    load_session(app);
+    let reloaded = super::encounter(app.world_mut(), west_id);
+    let world = app.world();
+    assert!(world.get::<Dead>(reloaded).is_none());
+    assert!(world.get::<Collider>(reloaded).is_some());
+    assert!(world.get::<WormMouth>(reloaded).is_some());
+    let reloaded_pos = world
+        .get::<Transform>(reloaded)
+        .expect("reloaded moth transform")
+        .translation;
+    assert!(reloaded_pos.xz().distance(west_home.xz()) < 0.35);
+    assert!((reloaded_pos.y - (ORIGIN.y + crate::gullet_moth::HOVER_OFFSET)).abs() < 0.1);
+    assert_eq!(
+        world
+            .get::<Health>(reloaded)
+            .expect("reloaded moth health")
+            .current(),
+        f64::from(moth_def.body.health)
+    );
+}
+
+fn assert_moth_cancels_windup_on_player_death(app: &mut App, west_id: EncounterId) {
+    let moth = super::encounter(app.world_mut(), west_id);
+    place_player_in_cavern_facing(app, moth, 1.5);
+    step_until(app, 180, |world| {
+        matches!(
+            world.get::<BoundedFlight>(moth).map(|f| f.phase),
+            Some(FlightPhase::Windup { .. })
+        )
+    });
+    let player_entity = app.world().player_entity();
+    app.world_mut().write_message(Hit {
+        source: moth,
+        target: player_entity,
+        damage: u16::MAX,
+        contact: None,
+    });
+    step_until(app, 20, |world| {
+        *world.resource::<State<GameState>>().get() == GameState::GameOver
+    });
+    assert!(matches!(
+        app.world().get::<BoundedFlight>(moth).map(|f| f.phase),
+        Some(FlightPhase::Patrol | FlightPhase::Returning)
+    ));
 }
 
 fn static_filter_query(

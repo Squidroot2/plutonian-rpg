@@ -85,8 +85,8 @@ renews areas,
 and drives the respawn clock.
 It also **clears corpses**.
 
-- **Disposable actors** (populations:
-  roaches, worms, hushcaps) —
+- **Disposable actors** (population placements without `consequential: true`
+  in `data/world/catalog.placement.ron`) —
   their corpses are cleared at sleep:
   unlooted loot on them is lost
   and the emptied husk is hidden.

@@ -52,6 +52,8 @@
         (id: "worm_nest_west_alcove_centiworm", enemy: "centiworm", area: WormNest, position: (-102.5, -11.58, -84.0), yaw_degrees: 90.0),
         (id: "worm_nest_east_pocket_centiworm", enemy: "centiworm", area: WormNest, position: (-92.0, -11.58, -88.0), yaw_degrees: -90.0),
         (id: "worm_nest_bend_centiworm", enemy: "centiworm", area: WormNest, position: (-113.5, -11.58, -102.0), yaw_degrees: 90.0),
+        (id: "worm_nest_vaulted_west_moth", enemy: "gullet_moth", area: WormNest, position: (-101.2, -10.85, -103.5), yaw_degrees: 35.0),
+        (id: "worm_nest_vaulted_east_moth", enemy: "gullet_moth", area: WormNest, position: (-94.8, -10.85, -105.5), yaw_degrees: -35.0),
         (id: "worm_nest_vestibule_west_worm", enemy: "ice_worm", area: WormNest, position: (-101.3, -11.44, -74.1), yaw_degrees: 35.0),
         (id: "worm_nest_vestibule_east_worm", enemy: "ice_worm", area: WormNest, position: (-94.7, -11.44, -74.1), yaw_degrees: -35.0),
         (id: "worm_nest_brood_west_drone", enemy: "ice_worm", area: WormNest, position: (-122.5, -11.44, -123.0), yaw_degrees: 65.0),

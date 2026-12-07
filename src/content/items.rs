@@ -33,6 +33,7 @@ impl ItemKind {
     pub const LargeBoulder: Self = Self(ContentId::new("large_boulder"));
     pub const WormMeat: Self = Self(ContentId::new("worm_meat"));
     pub const CentiwormChitin: Self = Self(ContentId::new("centiworm_chitin"));
+    pub const GulletMembrane: Self = Self(ContentId::new("gullet_membrane"));
     pub const RoachMeat: Self = Self(ContentId::new("roach_meat"));
     pub const Shortsword: Self = Self(ContentId::new("shortsword"));
     pub const Mycelium: Self = Self(ContentId::new("mycelium"));

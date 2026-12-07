@@ -228,6 +228,7 @@ fn enemy_stats_for(
     match archetype {
         EnemyArchetype::Worm
         | EnemyArchetype::Centiworm
+        | EnemyArchetype::GulletMoth
         | EnemyArchetype::Broodmother
         | EnemyArchetype::Roach => {
             let melee = definition.melee(0.0);
@@ -796,6 +797,18 @@ mod tests {
                     behavior: Centiworm(
                         speed_mps: 4.1,
                         bite: (range_m: 1.75, windup_seconds: 0.35, recovery_seconds: 0.65, damage: 18),
+                    ),
+                ),
+                (
+                    id: "gullet_moth",
+                    level: 2,
+                    name: "Fixture Gullet moth",
+                    health: 34,
+                    xp: 45,
+                    loot: [],
+                    behavior: GulletMoth(
+                        speed_mps: 3.4,
+                        bite: (range_m: 2.0, windup_seconds: 0.75, recovery_seconds: 0.75, damage: 22),
                     ),
                 ),
                 (

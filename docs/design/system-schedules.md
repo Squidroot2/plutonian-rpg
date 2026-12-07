@@ -98,11 +98,14 @@ and let loading wait before handing the world to gameplay.
 
 On exit from `Loading`, `ground_spawned_models`, `ground_surface_targets`
 (grounding surface dungeon targets: the Old Relay hatch and Worm Nest surface entrance),
-`ground_encounters`, `ground_pickups` and `ground_dummy` place entities against the loaded world
-([`src/world.rs`](../../src/world.rs), [`src/dungeon.rs`](../../src/dungeon.rs), [`src/enemy.rs`](../../src/enemy.rs), [`src/inventory.rs`](../../src/inventory.rs), [`src/practice_dummy.rs`](../../src/practice_dummy.rs)).
+`ground_encounters`, `gullet_moth::anchor_moths`, `ground_pickups` and `ground_dummy` place entities against the loaded world
+([`src/world.rs`](../../src/world.rs), [`src/dungeon.rs`](../../src/dungeon.rs), [`src/enemy.rs`](../../src/enemy.rs), [`src/gullet_moth.rs`](../../src/gullet_moth.rs), [`src/inventory.rs`](../../src/inventory.rs), [`src/practice_dummy.rs`](../../src/practice_dummy.rs)).
 The `Loading` → `Playing` transition runs `save::restore_actors`, `dungeon::restore_gate`, and `quest::sync_dead_npcs` → `quest::effects`
 ([`src/save/systems.rs`](../../src/save/systems.rs), [`src/dungeon.rs`](../../src/dungeon.rs), [`src/quest.rs`](../../src/quest.rs)).
 Only the quest pair is chained on that transition.
+`GulletMothPlugin` anchors renewed moths in `Playing` `Update` before `enemy::ground_new_encounters`,
+runs `plan_moth_actions` → `move_moths` after `player::movement` in `FixedUpdate` when dialogue is closed,
+and settles defeated corpses onto walkable cavern floor after `CombatSystems::Resolve`.
 `EnemyPlugin` grounds encounters added later with `ground_new_encounters` in `Playing` `Update` ([`src/enemy.rs`](../../src/enemy.rs)).
 
 ## Input before simulation

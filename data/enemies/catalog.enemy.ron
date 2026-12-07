@@ -24,6 +24,18 @@
         ),
     ),
     (
+        id: "gullet_moth",
+        level: 2,
+        name: "Gullet moth",
+        health: 34,
+        xp: 45,
+        loot: [(item: "gullet_membrane", min: 1, max: 1, chance: 1.0)],
+        behavior: GulletMoth(
+            speed_mps: 3.4,
+            bite: (range_m: 2.0, windup_seconds: 0.75, recovery_seconds: 0.75, damage: 22),
+        ),
+    ),
+    (
         id: "broodmother",
         level: 3,
         name: "Broodmother",
