@@ -23,6 +23,7 @@ pub(crate) const RELIGHT_BEACON: &str = "relight_beacon";
 pub(crate) const CONTAIN_THE_HUSHCAPS: &str = "contain_the_hushcaps";
 pub(crate) const TOVANS_MYCELIUM: &str = "tovans_mycelium";
 pub(crate) const TOVANS_CRAFTING: &str = "tovans_crafting";
+pub(crate) const WORM_NEST: &str = "worm_nest";
 /// Encounter IDs eligible for the cavern quest.
 pub(crate) const CAVERN_HUSHCAP_IDS: [ContentId; 8] = [
     ContentId::new("cave_first_west_hushcap"),
@@ -74,6 +75,10 @@ pub(crate) enum QuestAction {
     ShowedTovanMycelium,
     AcceptedTovanCrafting,
     ReportedTovanCrafting,
+    DiscoveredWormNest,
+    EnteredWormNest,
+    SightedBroodmother,
+    DefeatedBroodmother,
 }
 
 #[derive(Clone, Deserialize, PartialEq, Eq)]
@@ -354,6 +359,7 @@ impl QuestCatalog {
             CONTAIN_THE_HUSHCAPS,
             TOVANS_MYCELIUM,
             TOVANS_CRAFTING,
+            WORM_NEST,
         ] {
             if !ids.contains(required) {
                 return Err(format!("The quest catalog is missing {required}"));
@@ -1055,9 +1061,15 @@ mod tests {
             ShowedTovanMycelium,
             AcceptedTovanCrafting,
             ReportedTovanCrafting,
+            DiscoveredWormNest,
+            EnteredWormNest,
+            SightedBroodmother,
+            DefeatedBroodmother,
         ];
         // With more than 16 variants, bitcode stores one byte per action.
-        let encoded = [17, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
+        let encoded = [
+            21, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
+        ];
         assert_eq!(bitcode::encode(&current), encoded);
         assert_eq!(
             bitcode::decode::<Vec<QuestAction>>(&encoded).expect("current actions decode"),
@@ -1716,5 +1728,55 @@ mod tests {
             dialogue.text(),
             Some(dialogue_catalog.notice_text(MAIN_THREAD_BROKEN))
         );
+    }
+
+    #[test]
+    fn worm_nest_quest_activates_without_relay_or_beacon_and_awards_xp_once() {
+        let mut arena = QuestJournal::new(test_journal().catalog, WorldLayout::SmokeArena);
+        arena.record(QuestAction::DiscoveredWormNest);
+        arena.record(QuestAction::EnteredWormNest);
+        arena.record(QuestAction::SightedBroodmother);
+        arena.record(QuestAction::DefeatedBroodmother);
+        assert_eq!(arena.status(WORM_NEST), None);
+        assert_eq!(arena.take_completion_xp(), 0);
+
+        let mut journal = test_journal();
+        assert_eq!(journal.status(WORM_NEST), None);
+        // Out-of-order sighting before entry does not activate or skip Enter.
+        journal.record(QuestAction::DiscoveredWormNest);
+        assert_eq!(journal.status(WORM_NEST), Some(QuestStatus::Active));
+        assert_eq!(journal.progress[WORM_NEST].outcome, QuestOutcome::Active(0));
+        assert_eq!(journal.take_completion_xp(), 0);
+
+        journal.record(QuestAction::DefeatedBroodmother);
+        assert_eq!(journal.progress[WORM_NEST].outcome, QuestOutcome::Active(0));
+        assert!(journal.progress[WORM_NEST].completed.is_empty());
+
+        let mut fresh = test_journal();
+        fresh.record(QuestAction::DiscoveredWormNest);
+        assert_eq!(fresh.progress[WORM_NEST].outcome, QuestOutcome::Active(0));
+
+        fresh.record(QuestAction::EnteredWormNest);
+        assert_eq!(fresh.progress[WORM_NEST].outcome, QuestOutcome::Active(1));
+        assert_eq!(fresh.progress[WORM_NEST].completed, [0]);
+
+        fresh.record(QuestAction::SightedBroodmother);
+        assert_eq!(fresh.progress[WORM_NEST].outcome, QuestOutcome::Active(2));
+        assert_eq!(fresh.progress[WORM_NEST].completed, [0, 1]);
+        assert_eq!(fresh.take_completion_xp(), 0);
+
+        let expected_xp = u64::from(
+            fresh
+                .catalog
+                .completion_xp(WORM_NEST)
+                .expect("worm_nest XP"),
+        );
+        fresh.record(QuestAction::DefeatedBroodmother);
+        assert_eq!(fresh.status(WORM_NEST), Some(QuestStatus::Completed));
+        assert_eq!(fresh.progress[WORM_NEST].completed, [0, 1, 2]);
+        assert_eq!(fresh.take_completion_xp(), expected_xp);
+
+        fresh.record(QuestAction::DefeatedBroodmother);
+        assert_eq!(fresh.take_completion_xp(), 0);
     }
 }

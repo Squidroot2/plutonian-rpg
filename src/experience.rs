@@ -231,8 +231,9 @@ fn award_experience(
         .sum();
     let mut discovery_xp = 0;
     let mut discoveries = Vec::new();
+    let active_layout = layout.as_deref().copied().unwrap_or(WorldLayout::Outpost);
     if let (Some(locations), Some(transform)) = (locations, transform)
-        && !layout.is_some_and(|layout| *layout == WorldLayout::SmokeArena)
+        && active_layout != WorldLayout::SmokeArena
     {
         for location in &locations.locations {
             let position = Vec3::from_array(location.position);
@@ -247,6 +248,7 @@ fn award_experience(
                 discoveries.push(location.name.clone());
             }
         }
+        crate::worm_nest::sync_discovery_quest(&mut journal, &discovered, active_layout);
     }
     // Like quest XP, gains stop at the level cap; discoveries still get a notice.
     let earned = if Experience::required(progress.level).is_some() {

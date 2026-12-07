@@ -133,6 +133,24 @@ Restoring the beacon and leaving through the Relay hatch after reading the surve
   The Mycelium ask is Tovan's own follow-on quest once the caravan arrives — see [Shops, Scrip, and Charm](shops.md).
   Tovan is a depended-on NPC for that follow-on quest: if he dies it cannot be completed, and there is no alternative examiner.
 
+## The Worm Nest
+
+Discovering the surface `worm_nest` cove activates `worm_nest` (`The Worm Nest`) in Outpost runs
+with no Relay or beacon prerequisite,
+and loading a checkpoint with `worm_nest` already in `DiscoveredLocations` activates the quest without re-awarding discovery XP.
+It advances through three landmark-guided steps without quest markers:
+
+1. **Enter the worm nest:** settles when the player descends through the live surface burrow into `Area::WormNest`
+   (failed ground probes and rejected interactions do not credit it).
+2. **Explore the worm nest:** settles via an unobstructed world-space Avian sightline from the player's eye height to the Broodmother inside `Area::WormNest`
+   without requiring camera or player facing,
+   or immediately on the first `ConfirmedHit` landed on the Broodmother in `Area::WormNest` before passive sighting fires.
+3. **Defeat the worm queen:** settles when `ActorDefeated` fires for the Broodmother (`worm_nest_broodmother`),
+   and never for worms, Centiworms, Gullet Moths, or perimeter drones.
+
+Because hit credit runs before defeat completion and experience settlement,
+even a single lethal hit settles exploration and defeat together and awards completion XP once.
+
 ## Reward lifecycle
 
 `QuestJournal` queues the reward when an active quest transitions to `Complete`,
@@ -161,7 +179,7 @@ invalid quest references, unknown NPC dependencies, missing or zero `completion_
 `credit_early` combinations, and cycles made
 of persistent transitions.
 The shipped catalog also requires the IDs `last_light`, `old_relay`, `relight_beacon`,
-`contain_the_hushcaps`, `tovans_mycelium`, and `tovans_crafting`.
+`contain_the_hushcaps`, `tovans_mycelium`, `tovans_crafting`, and `worm_nest`.
 Keep these definitions unless the runtime's required-ID check is deliberately changed.
 
 `outpost_only: true` prevents a quest from activating or settling outside the
@@ -275,14 +293,12 @@ scenario for that new behavior.
 
 ## Current action producers
 
-Actions are intentionally emitted by gameplay code, not by quest assets.
-  The
-current catalog uses actions for Nemi dialogue and combat, beacon-core recovery
-and delivery, hatch inspection and relay entry, archive-gate opening, and
-survey-log reading.
-  When creating a quest, follow the existing producer for
-the action you depend on so the action is recorded only after the interaction
-actually succeeds.
+Actions are intentionally emitted by gameplay code,
+not by quest assets.
+The authoritative inventory of quest actions lives in [`QuestAction`](../../src/quest.rs),
+each recorded where its gameplay interaction, zone transition, or combat outcome succeeds.
+When creating a quest, follow the existing producer for the action you depend on
+so the action is recorded only after the underlying event succeeds.
 
 ## Implementation map
 
@@ -292,6 +308,6 @@ actually succeeds.
 - `src/loading.rs`: catalog asset request and fresh/save-backed journal setup.
 - `src/ui/quest_ui.rs`, `src/ui/menu_ui.rs`, `src/controls.rs`: Quest Log display,
   menu tab, and shortcut.
-- `src/interaction.rs`, `src/dungeon.rs`, and `src/nemi/dialogue.rs` produce quest actions and handle quest-dependent interactions.
+- `src/interaction.rs`, `src/dungeon.rs`, `src/worm_nest.rs`, and `src/nemi/dialogue.rs` produce quest actions and handle quest-dependent interactions.
   See [NPC dialogue](dialogue.md) for topic authoring and quest handler registration.
 - [`src/save/systems.rs`](../../src/save/systems.rs): bed-save snapshot and world restoration that consults journal history.

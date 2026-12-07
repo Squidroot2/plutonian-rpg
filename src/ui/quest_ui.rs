@@ -553,10 +553,10 @@ mod tests {
             .assign(
                 Control::MenuRight,
                 KeybindSlot::Primary,
-                Binding::Key(KeyCode::KeyM),
+                Binding::Key(KeyCode::KeyB),
             )
-            .expect("KeyM is free to bind");
-        press(&mut app, KeyCode::KeyM);
+            .expect("KeyB is free to bind");
+        press(&mut app, KeyCode::KeyB);
         assert_eq!(subtab(&app), QuestSubtab::Active);
 
         // Switching to another tab and back resets to Active.
@@ -582,7 +582,7 @@ mod tests {
             let world = app.world_mut();
             world
                 .resource_mut::<PlayerMenu>()
-                .shortcuts(false, false, false, true);
+                .shortcuts(false, false, false, false, true);
         }
         app.update();
         assert!(!app.world().resource::<PlayerMenu>().is_open());

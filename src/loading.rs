@@ -320,7 +320,14 @@ fn check(
     }
     let journal = if let Some(save) = run.checkpoint() {
         match QuestJournal::from_snapshot(catalog.clone(), *layout, &save.journal) {
-            Ok(journal) => journal,
+            Ok(mut journal) => {
+                crate::worm_nest::sync_discovery_quest(
+                    &mut journal,
+                    &save.discovered_locations,
+                    *layout,
+                );
+                journal
+            }
             Err(error) => {
                 slot.reject(error);
                 run.start_fresh();

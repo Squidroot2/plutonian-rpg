@@ -1,29 +1,36 @@
 use crate::{
+    GameState,
+    broodmother::{self, Broodmother},
+    combat::{ActorDefeated, CombatSystems, ConfirmedHit, Dead},
+    content::LocationId,
     dialogue::{DialogueRegistry, NoticeId},
-    dungeon::DungeonTarget,
+    dungeon::{Area, DungeonTarget},
+    experience::{DiscoveredLocations, ExperienceUpdates},
+    interaction::{CorpseLoot, unobstructed},
     loading::{GameAssets, LoadStatus, spawn_static_scenes},
-    world::{SessionEntity, SpawnWorld},
+    player::{PLAYER_GROUND_OFFSET, Player},
+    quest::{QuestAction, QuestJournal},
+    save::EncounterId,
+    world::{SessionEntity, SpawnWorld, WorldLayout},
 };
-use avian3d::prelude::ColliderConstructorHierarchyReady;
+use avian3d::prelude::{ColliderConstructorHierarchyReady, SpatialQuery};
 use bevy::{gltf::Gltf, prelude::*};
 
 /// World-space origin of the underground Worm Nest interior (`Area::WormNest`).
 /// Separated horizontally and vertically from the surface shelf, Old Relay, Listening Flats,
 /// and South Basin while remaining comfortably inside `Outpost` recovery bounds.
 pub(crate) const ORIGIN: Vec3 = Vec3::new(-98.0, -12.0, -68.0);
+pub(crate) const LOCATION_ID: LocationId = LocationId::new("worm_nest");
+pub(crate) const PLAYER_EYE_HEIGHT_M: f32 = 1.55;
 
 const INTERIOR_LANDING_PROBE_HEIGHT: f32 = 2.6;
 const SURFACE_RETURN_PROBE_HEIGHT: f32 = 3.0;
+const PLAYER_EYE_OFFSET_Y: f32 = PLAYER_EYE_HEIGHT_M - PLAYER_GROUND_OFFSET;
+const BROODMOTHER_SIGHT_RANGE_M: f32 = 26.0;
 
 // Match the Worm Nest notice IDs in data/dialogue/catalog.dialogue.ron.
 pub(crate) const BURROW_OBSTRUCTED: NoticeId = NoticeId("worm_nest.burrow_obstructed");
 pub(crate) const WORM_NEST_NOTICES: &[NoticeId] = &[BURROW_OBSTRUCTED];
-
-/// Gates spawning the live surface Worm Nest entrance until #401 publishes the
-/// completed dungeon. Headless fixtures enable it to exercise the full
-/// `SpawnWorld`, grounding, and transfer lifecycle against authored geometry.
-#[derive(Resource, Default)]
-pub(crate) struct WormNestEntranceGate(pub(crate) bool);
 
 /// Solid collider name of the surface descent burrow in `outpost.glb` / `collision.glb`.
 #[cfg(test)]
@@ -89,6 +96,20 @@ pub(crate) fn spawn_surface_entrance(commands: &mut Commands) {
     ));
 }
 
+/// Activates the Worm Nest quest whenever `worm_nest` is in `discovered` during Outpost sessions.
+pub(crate) fn sync_discovery_quest(
+    journal: &mut QuestJournal,
+    discovered: &DiscoveredLocations,
+    layout: WorldLayout,
+) {
+    if layout == WorldLayout::Outpost
+        && discovered.0.contains(&LOCATION_ID)
+        && !journal.has_occurred(QuestAction::DiscoveredWormNest)
+    {
+        journal.record(QuestAction::DiscoveredWormNest);
+    }
+}
+
 pub(crate) struct WormNestPlugin;
 
 impl Plugin for WormNestPlugin {
@@ -97,8 +118,100 @@ impl Plugin for WormNestPlugin {
             .world_mut()
             .resource_mut::<DialogueRegistry>()
             .require_notices(WORM_NEST_NOTICES);
-        app.init_resource::<WormNestEntranceGate>()
-            .add_observer(spawn_interior);
+        app.add_observer(spawn_interior).add_systems(
+            Update,
+            (
+                record_broodmother_hit,
+                sight_broodmother,
+                record_broodmother_defeat,
+            )
+                .chain()
+                .after(CombatSystems::Resolve)
+                .before(ExperienceUpdates)
+                .run_if(in_state(GameState::Playing)),
+        );
+    }
+}
+
+fn record_broodmother_hit(
+    mut hits: MessageReader<ConfirmedHit>,
+    players: Query<(Entity, &Player)>,
+    broodmothers: Query<(&EncounterId, &CorpseLoot), With<Broodmother>>,
+    mut journal: ResMut<QuestJournal>,
+) {
+    let Ok((player_entity, player)) = players.single() else {
+        hits.clear();
+        return;
+    };
+    if player.area != Area::WormNest {
+        hits.clear();
+        return;
+    }
+    for hit in hits.read() {
+        if hit.source == player_entity
+            && let Ok((&id, loot)) = broodmothers.get(hit.target)
+            && id == EncounterId::Added(broodmother::ENCOUNTER_ID)
+            && loot.area == Area::WormNest
+        {
+            journal.record(QuestAction::SightedBroodmother);
+        }
+    }
+}
+
+fn sight_broodmother(
+    players: Query<(Entity, &Transform, &Player), Without<Dead>>,
+    broodmothers: Query<
+        (Entity, &Transform, &EncounterId, &CorpseLoot),
+        (With<Broodmother>, Without<Dead>),
+    >,
+    spatial: SpatialQuery,
+    mut journal: ResMut<QuestJournal>,
+) {
+    if journal.has_occurred(QuestAction::SightedBroodmother) {
+        return;
+    }
+    let Ok((player_entity, player_transform, player)) = players.single() else {
+        return;
+    };
+    if player.area != Area::WormNest {
+        return;
+    }
+    let origin = player_transform.translation + Vec3::Y * PLAYER_EYE_OFFSET_Y;
+    for (brood_entity, brood_transform, &id, loot) in &broodmothers {
+        if id != EncounterId::Added(broodmother::ENCOUNTER_ID) || loot.area != Area::WormNest {
+            continue;
+        }
+        let target = broodmother::sight_target(brood_transform);
+        let delta = target - origin;
+        let distance = delta.length();
+        if distance <= BROODMOTHER_SIGHT_RANGE_M
+            && (distance <= 0.001
+                || unobstructed(
+                    &spatial,
+                    origin,
+                    delta,
+                    distance,
+                    player_entity,
+                    brood_entity,
+                ))
+        {
+            journal.record(QuestAction::SightedBroodmother);
+            break;
+        }
+    }
+}
+
+fn record_broodmother_defeat(
+    mut defeats: MessageReader<ActorDefeated>,
+    broodmothers: Query<&EncounterId, With<Broodmother>>,
+    mut journal: ResMut<QuestJournal>,
+) {
+    for &ActorDefeated(entity) in defeats.read() {
+        if let Ok(&id) = broodmothers.get(entity)
+            && id == EncounterId::Added(broodmother::ENCOUNTER_ID)
+        {
+            journal.record(QuestAction::DefeatedBroodmother);
+        }
     }
 }
 
@@ -106,7 +219,6 @@ fn spawn_interior(
     _: On<SpawnWorld>,
     assets: Res<GameAssets>,
     models: Res<Assets<Gltf>>,
-    entrance_gate: Res<WormNestEntranceGate>,
     mut commands: Commands,
 ) {
     let Some(scenes) = &assets.worm_nest_interior else {
@@ -130,9 +242,7 @@ fn spawn_interior(
         Name::new("Worm Nest return shaft"),
         Transform::from_translation(ORIGIN + INTERIOR_EXIT_LOCAL),
     ));
-    if entrance_gate.0 {
-        spawn_surface_entrance(&mut commands);
-    }
+    spawn_surface_entrance(&mut commands);
     spawn_interior_lights(&mut commands);
 }
 

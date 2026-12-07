@@ -1592,6 +1592,10 @@ mod tests {
             Control::QuestLog.keybind_category(),
             KeybindCategory::MenuShortcuts
         );
+        assert_eq!(
+            Control::Map.keybind_category(),
+            KeybindCategory::MenuShortcuts
+        );
         assert_eq!(Control::Drop.keybind_category(), KeybindCategory::Menu);
         assert_eq!(Control::MenuRight.keybind_category(), KeybindCategory::Menu);
         assert_eq!(
@@ -1635,6 +1639,10 @@ mod tests {
                 .expect("default binding")
                 .label(),
             "L"
+        );
+        assert_eq!(
+            bindings.get(Control::Map).expect("default binding").label(),
+            "M"
         );
         assert_eq!(
             bindings
