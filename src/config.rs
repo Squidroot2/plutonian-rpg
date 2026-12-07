@@ -469,34 +469,42 @@ mod tests {
         assert_eq!(parsed.get_secondary(Control::Jump), None);
     }
 
+    const REBIND_KEYS: [KeyCode; Control::VARIANTS.len()] = [
+        KeyCode::KeyZ,
+        KeyCode::KeyO,
+        KeyCode::F1,
+        KeyCode::F2,
+        KeyCode::F3,
+        KeyCode::F4,
+        KeyCode::F5,
+        KeyCode::F6,
+        KeyCode::F7,
+        KeyCode::F8,
+        KeyCode::F9,
+        KeyCode::F10,
+        KeyCode::F11,
+        KeyCode::F12,
+        KeyCode::F13,
+        KeyCode::F14,
+        KeyCode::F15,
+        KeyCode::F16,
+        KeyCode::F17,
+        KeyCode::F18,
+        KeyCode::F19,
+        KeyCode::F20,
+        KeyCode::F21,
+        KeyCode::F22,
+        KeyCode::F23,
+        KeyCode::F24,
+    ];
+
     #[test]
     fn every_control_round_trips_through_save_and_load() {
         let dir = TestDirectory::new();
         let mut bindings = Keybinds::default();
         // Give every control a distinct primary, with mouse bindings on the
         // attack controls and secondaries on a few others.
-        let distinct = [
-            KeyCode::KeyZ,
-            KeyCode::KeyP,
-            KeyCode::KeyU,
-            KeyCode::KeyO,
-            KeyCode::F1,
-            KeyCode::F2,
-            KeyCode::F3,
-            KeyCode::F4,
-            KeyCode::F5,
-            KeyCode::F6,
-            KeyCode::F7,
-            KeyCode::F8,
-            KeyCode::F9,
-            KeyCode::F10,
-            KeyCode::F11,
-            KeyCode::F12,
-            KeyCode::F13,
-            KeyCode::F14,
-            KeyCode::F15,
-        ];
-        for (control, key) in Control::VARIANTS.iter().zip(distinct) {
+        for (control, key) in Control::VARIANTS.iter().zip(REBIND_KEYS) {
             if *control == Control::Attack || *control == Control::OffHandAttack {
                 continue;
             }
@@ -546,28 +554,7 @@ mod tests {
         // a save-load cycle through the real `assign` path.
         let dir = TestDirectory::new();
         let mut bindings = Keybinds::default();
-        let distinct = [
-            KeyCode::KeyZ,
-            KeyCode::KeyP,
-            KeyCode::KeyU,
-            KeyCode::KeyO,
-            KeyCode::F1,
-            KeyCode::F2,
-            KeyCode::F3,
-            KeyCode::F4,
-            KeyCode::F5,
-            KeyCode::F6,
-            KeyCode::F7,
-            KeyCode::F8,
-            KeyCode::F9,
-            KeyCode::F10,
-            KeyCode::F11,
-            KeyCode::F12,
-            KeyCode::F13,
-            KeyCode::F14,
-            KeyCode::F15,
-        ];
-        for (control, key) in Control::VARIANTS.iter().zip(distinct) {
+        for (control, key) in Control::VARIANTS.iter().zip(REBIND_KEYS) {
             if *control == Control::Attack || *control == Control::OffHandAttack {
                 continue;
             }
@@ -602,14 +589,13 @@ mod tests {
         )
         .expect("write the hand-edited config");
         let loaded = load_keybinds(Some(&dir.file()));
-        assert_eq!(loaded.get(Control::Jump), Some(Binding::Key(KeyCode::KeyJ)));
-        assert_eq!(
-            loaded.get(Control::Forward),
-            Keybinds::default().get(Control::Forward)
-        );
+        let mut expected = Keybinds::default();
+        expected.apply_config(Control::Jump, Some(Binding::Key(KeyCode::KeyJ)), None);
+        assert_eq!(loaded, expected);
 
         // Rewriting preserves the unknown section for future settings.
         save_keybinds(Some(&dir.file()), &loaded);
+        assert_eq!(load_keybinds(Some(&dir.file())), expected);
         let text = fs::read_to_string(dir.file()).expect("reread the config");
         assert!(text.contains("[other]"), "other sections survive: {text}");
         assert!(

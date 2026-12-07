@@ -700,6 +700,9 @@ pub(crate) fn pause(
         let inventory = bindings.just_pressed(Control::Inventory, &keys);
         let quest_log = bindings.just_pressed(Control::QuestLog, &keys);
         let map = bindings.just_pressed(Control::Map, &keys);
+        let equipment = bindings.just_pressed(Control::Equipment, &keys);
+        let character = bindings.just_pressed(Control::Character, &keys);
+        let powers = bindings.just_pressed(Control::Powers, &keys);
         let escape = keys.just_pressed(KeyCode::Escape);
         if escape
             && menu.is_on(crate::ui::menu_ui::MenuTab::Inventory)
@@ -707,9 +710,14 @@ pub(crate) fn pause(
         {
             return;
         }
+        // Avoid marking the menu changed on frames without a shortcut.
+        let shortcut_pressed =
+            tab || inventory || quest_log || map || equipment || character || powers || escape;
         if (!escape && tab && menu.cycle_tab(&keys))
-            || ((tab || inventory || quest_log || map || escape)
-                && menu.shortcuts(tab, inventory, quest_log, map, escape))
+            || (shortcut_pressed
+                && menu.shortcuts(
+                    tab, inventory, quest_log, map, equipment, character, powers, escape,
+                ))
             || menu.is_open()
         {
             return;
@@ -1863,7 +1871,7 @@ mod tests {
     }
 
     #[test]
-    fn map_shortcut_opens_switches_and_toggles_player_menu() {
+    fn menu_shortcuts_open_switch_and_close_their_tabs() {
         use menu_ui::MenuTab;
 
         let mut app = App::new();
@@ -1876,20 +1884,31 @@ mod tests {
             .add_systems(PreUpdate, pause)
             .add_systems(Last, menu_ui::close);
 
-        press_pause_key(&mut app, KeyCode::KeyM);
-        app.update();
-        assert!(app.world().resource::<PlayerMenu>().is_on(MenuTab::Map));
+        for (key, tab) in [
+            (KeyCode::KeyM, MenuTab::Map),
+            (KeyCode::KeyU, MenuTab::Equipment),
+            (KeyCode::KeyH, MenuTab::Character),
+            (KeyCode::KeyP, MenuTab::Powers),
+        ] {
+            press_pause_key(&mut app, key);
+            app.update();
+            assert!(app.world().resource::<PlayerMenu>().is_on(tab));
 
-        press_pause_key(&mut app, KeyCode::KeyM);
-        app.update();
-        assert!(!app.world().resource::<PlayerMenu>().is_open());
+            press_pause_key(&mut app, key);
+            app.update();
+            assert!(!app.world().resource::<PlayerMenu>().is_open());
 
-        app.world_mut()
-            .resource_mut::<PlayerMenu>()
-            .show(MenuTab::Inventory);
-        press_pause_key(&mut app, KeyCode::KeyM);
-        app.update();
-        assert!(app.world().resource::<PlayerMenu>().is_on(MenuTab::Map));
+            app.world_mut()
+                .resource_mut::<PlayerMenu>()
+                .show(MenuTab::Inventory);
+            press_pause_key(&mut app, key);
+            app.update();
+            assert!(app.world().resource::<PlayerMenu>().is_on(tab));
+
+            press_pause_key(&mut app, KeyCode::Escape);
+            app.update();
+            assert!(!app.world().resource::<PlayerMenu>().is_open());
+        }
     }
 
     #[test]
