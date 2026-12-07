@@ -271,7 +271,7 @@ fn spear_archive_hushcap(app: &mut App, hushcap: Entity) {
         .query_filtered::<(&mut Inventory, &mut Equipment), With<Player>>()
         .single_mut(world)
         .expect("one player with equipment");
-    assert!(bag.add(ItemKind::FieldSpear, 1));
+    assert!(bag.add(ItemKind::FieldSpear, 1, crate::content::test_items()));
     assert_eq!(
         equipment.equip(&mut bag, ItemKind::FieldSpear, 5, 5, &items),
         Ok(true)

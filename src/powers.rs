@@ -591,7 +591,7 @@ mod tests {
             .insert(EquipmentSlot::MainHand, ItemKind::MethaneMusket);
         equipment.set_loaded(EquipmentSlot::MainHand, false);
         let mut bag = Inventory::default();
-        assert!(bag.add(ItemKind::MethanePouch, 1));
+        assert!(bag.add(ItemKind::MethanePouch, 1, crate::content::test_items()));
         app.world_mut()
             .set_player_data((equipment, bag, WeaponStance::Drawn));
 

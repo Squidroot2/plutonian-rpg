@@ -183,7 +183,7 @@ impl Gear {
         let mut equipment = Equipment::default();
         for (slot, item) in slots {
             assert!(
-                bag.add(item, 1),
+                bag.add(item, 1, items),
                 "each authored gear copy is equipped in the same pass"
             );
             equipment
@@ -218,7 +218,7 @@ impl BackgroundDefinition {
         let (mut inventory, equipment) = Gear::equip(&self.gear, &ranks, items)?;
         for &stack in &self.inventory {
             items.validate_stack(stack)?;
-            if !inventory.add(stack.item, stack.quantity) {
+            if !inventory.add(stack.item, stack.quantity, items) {
                 return Err(format!("Invalid inventory quantity for {}", stack.item));
             }
         }
@@ -401,9 +401,8 @@ mod tests {
                 .collect();
             let carried: BTreeMap<ItemKind, u32> = state
                 .inventory
-                .stacks
-                .iter()
-                .map(|(&item, &quantity)| (item, quantity))
+                .entries()
+                .map(|entry| (entry.item, state.inventory.count(entry.item)))
                 .collect();
             assert_eq!(carried, expected, "{id:?} carries only its extra inventory");
             let expected_powers: BTreeSet<ContentId> =

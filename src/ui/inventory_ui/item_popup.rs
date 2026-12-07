@@ -806,7 +806,7 @@ mod tests {
             (I::ScatterPistol, 1),
             (I::BeaconCore, 1),
         ] {
-            assert!(bag.add(item, quantity));
+            assert!(bag.add(item, quantity, test_items()));
         }
         let mut gear = Equipment::default();
         gear.slots.insert(EquipmentSlot::MainHand, I::MethaneMusket);
@@ -883,8 +883,8 @@ mod tests {
     #[test]
     fn keyboard_navigation_stays_in_the_popup_and_drop_opens_the_quantity_prompt() {
         let mut bag = Inventory::default();
-        assert!(bag.add(ItemKind::Scrap, 2));
-        assert!(bag.add(ItemKind::Battery, 3));
+        assert!(bag.add(ItemKind::Scrap, 2, test_items()));
+        assert!(bag.add(ItemKind::Battery, 3, test_items()));
         let mut app = app(bag, Equipment::default());
         let row = InventoryRow::Stack(ItemKind::Scrap);
         click(&mut app, InventoryAction::Select(row));
@@ -912,7 +912,7 @@ mod tests {
         use crate::controls::{Binding, KeybindSlot};
 
         let mut bag = Inventory::default();
-        assert!(bag.add(ItemKind::Scrap, 1));
+        assert!(bag.add(ItemKind::Scrap, 1, test_items()));
         let mut app = app(bag, Equipment::default());
         {
             let mut bindings = app.world_mut().resource_mut::<Keybinds>();
@@ -950,7 +950,7 @@ mod tests {
         let mut equipment = Equipment::default();
         equipment.slots.insert(EquipmentSlot::MainHand, item);
         let mut bag = Inventory::default();
-        assert!(bag.add(ItemKind::MethanePouch, 1));
+        assert!(bag.add(ItemKind::MethanePouch, 1, test_items()));
         let mut app = app(bag, equipment);
         click(
             &mut app,
@@ -981,7 +981,7 @@ mod tests {
     fn a_bag_chamber_change_stays_on_the_chosen_copy_in_a_mixed_stack() {
         let item = ItemKind::ScatterPistol;
         let mut bag = Inventory::default();
-        assert!(bag.deposit(item, 3, 1));
+        assert!(bag.deposit(item, 3, 1, test_items()));
         let mut app = app(bag, Equipment::default());
         let world = app.world_mut();
         let list = world
@@ -1008,7 +1008,7 @@ mod tests {
             let world = app.world_mut();
             world
                 .actor_data_mut::<Inventory>()
-                .set_one_loaded(item, load);
+                .set_one_loaded(item, load, test_items());
             world.trigger(BagChamberChanged { copy, loaded: load });
             app.update();
             let world = app.world_mut();
@@ -1037,7 +1037,7 @@ mod tests {
     fn popup_equips_the_selected_empty_copy_and_closes_even_when_a_loaded_copy_remains() {
         let item = ItemKind::ScatterPistol;
         let mut bag = Inventory::default();
-        assert!(bag.deposit(item, 2, 1));
+        assert!(bag.deposit(item, 2, 1, test_items()));
         let mut app = app(bag, Equipment::default());
         let world = app.world_mut();
         let list = world

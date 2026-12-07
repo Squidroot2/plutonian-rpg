@@ -728,7 +728,7 @@ mod tests {
 
         let mut armed = Equipment::default();
         let mut bag = Inventory::default();
-        assert!(bag.add(ItemKind::FieldSpear, 1));
+        assert!(bag.add(ItemKind::FieldSpear, 1, crate::content::test_items()));
         assert_eq!(
             armed.equip(&mut bag, ItemKind::FieldSpear, 10, 5, items),
             Ok(true)

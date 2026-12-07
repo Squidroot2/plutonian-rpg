@@ -183,21 +183,14 @@ in-progress operations end when a checkpoint is loaded.
 
 ## Loaded state
 
-Loaded state belongs to the weapon,
-not to the play session.
-For every stack of a ranged weapon,
-the number of loaded weapons in the stack is recorded alongside
-the quantity —
-in the bag,
-in equipment,
-in chests and the weapon rack,
-and in the save file.
+Loaded state belongs to the individual weapon.
+In the backpack and chests, each ranged weapon has its own keyed entry and chamber state.
+Equipped weapons and weapons on the rack record their chamber state in their slot.
+Checkpoints preserve each entry and slot with its chamber state.
 Putting a loaded weapon back in the inventory keeps it loaded;
 drawing it again later,
 or loading the game,
 brings it back exactly as it was left.
-Recording loaded counts in item stacks is part of the save change
-described above.
 
 This makes carrying several loaded ranged weapons a real tactic:
 fire one,
@@ -346,7 +339,7 @@ and added later only if the feel demands it.
   Before-and-after screenshots are the acceptance evidence.
 - Coding (issue #129) refreshes against this document:
   the Marksmanship attribute and its save bump,
-  loaded counts in item stacks wherever stacks are saved,
+  saved chamber state for each ranged weapon,
   the ranged weapon profile in the item catalog
   (damage,
   pellets per shot,

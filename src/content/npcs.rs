@@ -145,7 +145,7 @@ impl NpcDefinition {
         // The main hand precedes the off hand so equip_in enforces two-handed reservations.
         for (slot, item) in slots {
             assert!(
-                bag.add(item, 1),
+                bag.add(item, 1, items),
                 "each authored gear copy is equipped in the same pass"
             );
             equipment
@@ -161,7 +161,7 @@ impl NpcDefinition {
         }
         for &stack in &self.inventory {
             items.validate_stack(stack)?;
-            if !bag.add(stack.item, stack.quantity) {
+            if !bag.add(stack.item, stack.quantity, items) {
                 return Err(format!("Invalid inventory quantity for {}", stack.item));
             }
         }

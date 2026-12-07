@@ -232,7 +232,7 @@ fn check_nemi_reactions(
 ) {
     match *stage {
         Check::Start if player.grounded => {
-            assert!(bag.add(ItemKind::FieldSpear, 1));
+            assert!(bag.add(ItemKind::FieldSpear, 1, items));
             equipment
                 .equip(&mut bag, ItemKind::FieldSpear, 10, 5, items)
                 .expect("equip smoke spear");

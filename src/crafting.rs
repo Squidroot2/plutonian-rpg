@@ -10,7 +10,7 @@ use bevy::{ecs::system::SystemParam, prelude::*};
 use crate::{
     GameState,
     combat::Dead,
-    content::{ContentId, ItemKind, Recipe, RecipeStation, Recipes},
+    content::{ContentId, ItemKind, Items, Recipe, RecipeStation, Recipes},
     dungeon::Area,
     interaction::{INTERACT_HEIGHT, INTERACT_RANGE, unobstructed},
     inventory::Inventory,
@@ -86,6 +86,7 @@ fn craft(
     next: Res<NextState<GameState>>,
     station: StationAccess,
     recipes: Res<Recipes>,
+    items: Res<Items>,
     mut players: Query<(Entity, &Player, &Transform, &KnownRecipes, &mut Inventory), Without<Dead>>,
     mut commands: Commands,
 ) {
@@ -101,7 +102,7 @@ fn craft(
     }) else {
         return;
     };
-    if let Some(crafted) = craft_recipe(recipe, request.amount, &mut inventory) {
+    if let Some(crafted) = craft_recipe(recipe, request.amount, &mut inventory, &items) {
         commands.trigger(crafted);
     }
 }
@@ -121,7 +122,7 @@ pub(crate) fn craftable_count(recipe: &Recipe, inventory: &Inventory) -> u32 {
         .iter()
         .find(|ingredient| ingredient.item == output.item)
         .map_or(0, |ingredient| ingredient.quantity);
-    let room = Inventory::stack_limit(output.item).saturating_sub(inventory.count(output.item));
+    let room = Inventory::kind_limit(output.item).saturating_sub(inventory.count(output.item));
     let by_capacity = room
         .checked_div(output.quantity.saturating_sub(spent_output))
         .unwrap_or(u32::MAX);
@@ -134,6 +135,7 @@ fn craft_recipe(
     recipe: &Recipe,
     amount: CraftAmount,
     inventory: &mut Inventory,
+    items: &Items,
 ) -> Option<Crafted> {
     let available = craftable_count(recipe, inventory);
     let runs = match amount {
@@ -150,7 +152,7 @@ fn craft_recipe(
         }
     }
     let quantity = recipe.output.quantity * runs;
-    if !result.add(recipe.output.item, quantity) {
+    if !result.add(recipe.output.item, quantity, items) {
         return None;
     }
     *inventory = result;
@@ -209,14 +211,17 @@ mod tests {
                 app.world_mut()
                     .get_mut::<Inventory>(player)
                     .expect("inventory")
-                    .add(ingredient.item, ingredient.quantity)
+                    .add(
+                        ingredient.item,
+                        ingredient.quantity,
+                        crate::content::test_items()
+                    )
             );
         }
         let before = app
             .world()
             .get::<Inventory>(player)
             .expect("inventory")
-            .stacks
             .clone();
         let craft_one = |app: &mut App| {
             app.world_mut().trigger(CraftRequest {
@@ -227,26 +232,26 @@ mod tests {
         };
         app.world_mut().actor_data_mut::<KnownRecipes>().learn(id);
         craft_one(&mut app);
-        assert_eq!(app.world().actor_data::<Inventory>().stacks, before);
+        assert_eq!(app.world().actor_data::<Inventory>(), &before);
         app.world_mut().actor_data_mut::<KnownRecipes>().0.clear();
         app.world_mut()
             .resource_mut::<NextState<GameState>>()
             .set(GameState::Crafting);
         app.update();
         craft_one(&mut app);
-        assert_eq!(app.world().actor_data::<Inventory>().stacks, before);
+        assert_eq!(app.world().actor_data::<Inventory>(), &before);
         app.world_mut().actor_data_mut::<KnownRecipes>().learn(id);
         app.world_mut()
             .entity_mut(station)
             .insert(Transform::from_xyz(0.0, 0.75, -4.0));
         craft_one(&mut app);
-        assert_eq!(app.world().actor_data::<Inventory>().stacks, before);
+        assert_eq!(app.world().actor_data::<Inventory>(), &before);
         app.world_mut().entity_mut(station).insert((
             RecipeStation::CookingPot,
             Transform::from_xyz(0.0, 0.75, -2.0),
         ));
         craft_one(&mut app);
-        assert_eq!(app.world().actor_data::<Inventory>().stacks, before);
+        assert_eq!(app.world().actor_data::<Inventory>(), &before);
         app.world_mut().entity_mut(station).insert(recipe.station);
         for short in &recipe.ingredients {
             let before = {
@@ -255,15 +260,15 @@ mod tests {
                     .get_mut::<Inventory>(player)
                     .expect("inventory");
                 assert!(bag.remove(short.item, short.quantity));
-                bag.stacks.clone()
+                bag.clone()
             };
             craft_one(&mut app);
             let mut bag = app
                 .world_mut()
                 .get_mut::<Inventory>(player)
                 .expect("inventory");
-            assert_eq!(bag.stacks, before);
-            assert!(bag.add(short.item, short.quantity));
+            assert_eq!(*bag, before);
+            assert!(bag.add(short.item, short.quantity, crate::content::test_items()));
         }
         assert!(app.world().resource::<Crafts>().0.is_empty());
         craft_one(&mut app);
@@ -282,7 +287,7 @@ mod tests {
             app.world_mut()
                 .get_mut::<Inventory>(player)
                 .expect("inventory")
-                .add(recipe.output.item, 1)
+                .add(recipe.output.item, 1, crate::content::test_items())
         );
         assert_eq!(app.world().resource::<Crafts>().0.len(), 1);
     }
@@ -297,19 +302,71 @@ mod tests {
         let mut bag = Inventory::default();
         let limiting = recipe.ingredients[0];
         for ingredient in &recipe.ingredients {
-            assert!(bag.add(ingredient.item, ingredient.quantity * 4));
+            assert!(bag.add(
+                ingredient.item,
+                ingredient.quantity * 4,
+                crate::content::test_items()
+            ));
         }
         assert!(bag.remove(limiting.item, limiting.quantity + 1));
 
-        let crafted =
-            craft_recipe(&recipe, CraftAmount::All, &mut bag).expect("ingredients for two batches");
+        let crafted = craft_recipe(
+            &recipe,
+            CraftAmount::All,
+            &mut bag,
+            crate::content::test_items(),
+        )
+        .expect("ingredients for two batches");
         assert_eq!(crafted.quantity, recipe.output.quantity * 2);
         assert_eq!(bag.count(crafted.item), crafted.quantity);
         for ingredient in &recipe.ingredients[1..] {
             assert_eq!(bag.count(ingredient.item), ingredient.quantity * 2);
         }
         assert_eq!(bag.count(limiting.item), limiting.quantity - 1);
-        assert!(craft_recipe(&recipe, CraftAmount::All, &mut bag).is_none());
+        assert!(
+            craft_recipe(
+                &recipe,
+                CraftAmount::All,
+                &mut bag,
+                crate::content::test_items()
+            )
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn batch_crafting_individual_items_preserves_totals_and_rolls_back_when_full() {
+        use crate::{content::RecipeStack, equipment::Equipment};
+
+        let items = crate::content::test_items();
+        let item = ItemKind::FieldArmor;
+        let recipe = Recipe {
+            id: ContentId::new("fixture_armor"),
+            station: RecipeStation::CookingPot,
+            ingredients: vec![RecipeStack {
+                item: ItemKind::Scrap,
+                quantity: 1,
+            }],
+            output: RecipeStack { item, quantity: 2 },
+        };
+        let mut bag = Inventory::default();
+        assert!(bag.add(ItemKind::Scrap, 2, items));
+        assert!(bag.add(item, 1, items));
+        let mut full = bag.clone();
+        full.next_key = u32::MAX - 1;
+        let before = full.clone();
+        assert!(craft_recipe(&recipe, CraftAmount::All, &mut full, items).is_none());
+        assert_eq!(full, before);
+
+        let crafted =
+            craft_recipe(&recipe, CraftAmount::All, &mut bag, items).expect("two batches fit");
+        assert_eq!(crafted.quantity, 4);
+        assert_eq!(bag.count(item), 5);
+        assert_eq!(bag.entries().count(), 5);
+        assert_eq!(
+            bag.carried_weight_hg(&Equipment::default(), items),
+            items[item].stack_weight_hg(5)
+        );
     }
 
     #[test]
@@ -355,7 +412,7 @@ mod tests {
             );
             let mut bag = Inventory::default();
             for stack in &recipe.ingredients {
-                assert!(bag.add(stack.item, stack.quantity));
+                assert!(bag.add(stack.item, stack.quantity, crate::content::test_items()));
             }
             let world = app.world_mut();
             world.set_player_data(bag);

@@ -319,7 +319,10 @@ impl ItemList {
                 _ => None,
             })
         };
-        let mut remaining = bag.loaded.clone();
+        let mut remaining = BTreeMap::new();
+        for entry in bag.entries().filter(|entry| entry.loaded()) {
+            *remaining.entry(entry.item).or_insert(0) += 1;
+        }
         let mut loaded = BTreeSet::new();
         for (item, copy) in copies() {
             if self.loaded_copies.contains(&copy) && take_loaded_count(&mut remaining, item) {
@@ -1454,11 +1457,12 @@ mod tests {
     fn inventory_labels_show_exact_kilograms_for_fractional_gear() {
         let item = ItemKind::parse("relay_pike").expect("fixture item ID");
         let row = InventoryRow::BagGear(item, 0);
+        let items = crate::content::tests::variant_items();
         let mut bag = Inventory::default();
-        assert!(bag.add(item, 2));
+        assert!(bag.add(item, 2, &items));
 
         let mut app = App::new();
-        app.insert_resource(crate::content::tests::variant_items())
+        app.insert_resource(items)
             .insert_resource(InventoryUiState {
                 selected: Some(row),
                 ..default()
@@ -1512,7 +1516,7 @@ mod tests {
         assert!(
             world
                 .actor_data_mut::<Inventory>()
-                .add(ItemKind::HealManual, 1)
+                .add(ItemKind::HealManual, 1, test_items())
         );
         let row = world
             .spawn(InventoryAction::Select(InventoryRow::Stack(
@@ -1558,9 +1562,9 @@ mod tests {
         menu.show(MenuTab::Inventory);
         world.insert_resource(menu);
         let mut bag = Inventory::default();
-        assert!(bag.add(ItemKind::FieldArmor, 1));
-        assert!(bag.add(ItemKind::ReinforcedArmor, 1));
-        assert!(bag.add(ItemKind::Battery, 1));
+        assert!(bag.add(ItemKind::FieldArmor, 1, test_items()));
+        assert!(bag.add(ItemKind::ReinforcedArmor, 1, test_items()));
+        assert!(bag.add(ItemKind::Battery, 1, test_items()));
         assert_eq!(
             world.actor_data_mut::<Equipment>().equip(
                 &mut bag,
@@ -1652,7 +1656,7 @@ mod tests {
         menu.show(MenuTab::Inventory);
         world.insert_resource(menu);
         let mut bag = Inventory::default();
-        assert!(bag.add(ItemKind::ReinforcedArmor, 1));
+        assert!(bag.add(ItemKind::ReinforcedArmor, 1, test_items()));
         world.set_player_data(bag);
         let armor = world
             .spawn(InventoryAction::Select(InventoryRow::BagGear(
@@ -1712,6 +1716,10 @@ mod tests {
             ron::from_str(&format!("{file}{HUNTER_MUSKET}]")).expect("variant musket parses");
         items.validate().expect("variant musket validates");
 
+        let musket = ItemKind::parse("hunter_musket").expect("variant musket ID");
+        let mut bag = Inventory::default();
+        assert!(bag.add(musket, 1, &items));
+
         let mut app = App::new();
         app.insert_resource(items);
         app.add_plugins((
@@ -1732,9 +1740,6 @@ mod tests {
         let mut menu = PlayerMenu::default();
         menu.show(MenuTab::Inventory);
         world.insert_resource(menu);
-        let mut bag = Inventory::default();
-        let musket = ItemKind::parse("hunter_musket").expect("variant musket ID");
-        assert!(bag.add(musket, 1));
         world.set_player_data(bag);
         let gun = world
             .spawn(InventoryAction::Select(InventoryRow::BagGear(musket, 0)))
@@ -1780,7 +1785,7 @@ mod tests {
         .add_message::<KeyboardInput>();
         let sword = ItemKind::Shortsword;
         let mut bag = Inventory::default();
-        assert!(bag.add(sword, 2));
+        assert!(bag.add(sword, 2, test_items()));
         let mut menu = PlayerMenu::default();
         menu.show(MenuTab::Inventory);
         let world = app.world_mut();
@@ -1915,8 +1920,8 @@ mod tests {
         menu.show(MenuTab::Equipment);
         world.insert_resource(menu);
         let mut bag = Inventory::default();
-        assert!(bag.add(ItemKind::FieldHelmet, 1));
-        assert!(bag.add(ItemKind::FieldArmor, 1));
+        assert!(bag.add(ItemKind::FieldHelmet, 1, test_items()));
+        assert!(bag.add(ItemKind::FieldArmor, 1, test_items()));
         world.set_player_data(bag);
 
         let open_picker = world
@@ -1960,9 +1965,9 @@ mod tests {
     #[test]
     fn drop_prompt_limits_gear_to_one_and_validates_stack_quantities() {
         let mut inventory = Inventory::default();
-        assert!(inventory.add(ItemKind::FieldArmor, 2));
-        assert!(inventory.add(ItemKind::Battery, 2));
-        assert!(inventory.add(ItemKind::BeaconCore, 1));
+        assert!(inventory.add(ItemKind::FieldArmor, 2, test_items()));
+        assert!(inventory.add(ItemKind::Battery, 2, test_items()));
+        assert!(inventory.add(ItemKind::BeaconCore, 1, test_items()));
         let mut ui = InventoryUiState {
             selected: Some(InventoryRow::BagGear(ItemKind::FieldArmor, 0)),
             ..default()

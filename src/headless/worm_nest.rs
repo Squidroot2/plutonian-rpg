@@ -991,7 +991,7 @@ fn assert_broodmother_chamber_combat(
             .single_mut(world)
             .expect("one player with equipment");
         let spear = ItemKind::FieldSpear;
-        assert!(bag.add(spear, 1));
+        assert!(bag.add(spear, 1, crate::content::test_items()));
         assert_eq!(equipment.equip(&mut bag, spear, 5, 5, &items), Ok(true));
     }
     app.world_mut().set_player_data(WeaponStance::Drawn);
@@ -1606,7 +1606,7 @@ fn assert_moth_swoop_combat_and_dodge(
             .query_filtered::<(&mut Inventory, &mut Equipment), With<Player>>()
             .single_mut(world)
             .expect("one player");
-        assert!(bag.add(ItemKind::FieldSpear, 1));
+        assert!(bag.add(ItemKind::FieldSpear, 1, crate::content::test_items()));
         assert_eq!(
             equipment.equip(&mut bag, ItemKind::FieldSpear, 5, 5, &items),
             Ok(true)
@@ -1678,8 +1678,12 @@ fn assert_moth_shield_block_and_barrier(
             .query_filtered::<(&mut Inventory, &mut Equipment), With<Player>>()
             .single_mut(world)
             .expect("one player");
-        let _ = equipment.unequip(&mut bag, EquipmentSlot::MainHand);
-        assert!(bag.add(ItemKind::CarapaceShield, 1));
+        let _ = equipment.unequip(
+            &mut bag,
+            EquipmentSlot::MainHand,
+            crate::content::test_items(),
+        );
+        assert!(bag.add(ItemKind::CarapaceShield, 1, crate::content::test_items()));
         assert_eq!(
             equipment.equip(&mut bag, ItemKind::CarapaceShield, 5, 5, &items),
             Ok(true)
@@ -1825,10 +1829,14 @@ fn assert_moth_melee_reachable_with_sword_staff_and_spear(app: &mut App, west: E
                 .single_mut(world)
                 .expect("one player");
             if weapon != ItemKind::Shortsword {
-                let _ = equipment.unequip(&mut bag, EquipmentSlot::OffHand);
+                let _ = equipment.unequip(
+                    &mut bag,
+                    EquipmentSlot::OffHand,
+                    crate::content::test_items(),
+                );
             }
             if bag.count(weapon) == 0 {
-                assert!(bag.add(weapon, 1));
+                assert!(bag.add(weapon, 1, crate::content::test_items()));
             }
             assert_eq!(equipment.equip(&mut bag, weapon, 5, 5, &items), Ok(true));
         }

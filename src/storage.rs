@@ -78,8 +78,8 @@ impl Default for ChestStorage {
 }
 
 impl ChestStorage {
-    pub(crate) fn valid_stacks(&self) -> bool {
-        self.0.len() == 3 && self.0.values().all(Inventory::valid_stacks)
+    pub(crate) fn valid_entries(&self) -> bool {
+        self.0.len() == ChestId::VARIANTS.len() && self.0.values().all(Inventory::valid_entries)
     }
 
     pub(crate) fn get(&self, chest: ChestId) -> &Inventory {
@@ -191,11 +191,11 @@ impl WeaponRackStorage {
             })
     }
 
-    pub(crate) fn as_inventory(&self) -> Inventory {
+    pub(crate) fn as_inventory(&self, items: &Items) -> Inventory {
         let mut inventory = Inventory::default();
         for (slot, loaded) in self.slots.iter().zip(self.loaded) {
             let Some(item) = slot else { continue };
-            let deposited = inventory.deposit(*item, 1, u32::from(loaded));
+            let deposited = inventory.deposit(*item, 1, u32::from(loaded), items);
             debug_assert!(deposited);
         }
         inventory
@@ -334,7 +334,7 @@ mod tests {
         let mut rack = WeaponRackStorage::default();
         assert!(rack.deposit(ItemKind::FieldSpear, false));
         assert!(rack.deposit(ItemKind::MethaneMusket, true));
-        let view = rack.as_inventory();
+        let view = rack.as_inventory(crate::content::test_items());
         assert_eq!(view.count(ItemKind::FieldSpear), 1);
         assert_eq!(view.count(ItemKind::MethaneMusket), 1);
         assert_eq!(view.loaded_count(ItemKind::FieldSpear), 0);

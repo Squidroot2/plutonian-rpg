@@ -11,8 +11,8 @@ pub(crate) enum ChamberAction {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ChamberTarget {
     Equipped(ItemKind, EquipmentSlot),
-    // The bag stores counts. The copy key lets the inventory view retain the
-    // identity of the row whose chamber changed without persisting that key.
+    // Bag actions still reconcile by kind and chamber count. This copy ID
+    // identifies the transient UI row for the chamber-changed event.
     Bag { item: ItemKind, copy: u64 },
 }
 
@@ -249,6 +249,7 @@ struct FinishChamber {
 
 fn finish(
     request: On<FinishChamber>,
+    items: Res<Items>,
     mut players: Query<(&mut Equipment, &mut Inventory), (With<Player>, Without<Dead>)>,
     mut notice: ResMut<InventoryNotice>,
     mut commands: Commands,
@@ -263,7 +264,7 @@ fn finish(
     {
         return;
     }
-    match transfer(target, action, &mut equipment, &mut bag) {
+    match transfer(target, action, &mut equipment, &mut bag, &items) {
         Ok(true) => {
             if let ChamberTarget::Bag { copy, .. } = target {
                 commands.trigger(BagChamberChanged {
@@ -283,19 +284,20 @@ fn transfer(
     action: ChamberAction,
     equipment: &mut Mut<Equipment>,
     bag: &mut Mut<Inventory>,
+    items: &Items,
 ) -> Result<bool, &'static str> {
     if !target.applicable(action, equipment, bag) {
         return Ok(false);
     }
     let loaded = match action {
         ChamberAction::Load if bag.remove(ItemKind::MethanePouch, 1) => true,
-        ChamberAction::Unload if bag.add(ItemKind::MethanePouch, 1) => false,
+        ChamberAction::Unload if bag.add(ItemKind::MethanePouch, 1, items) => false,
         ChamberAction::Load => return Err(NO_POUCHES),
         ChamberAction::Unload => return Err(BAG_FULL),
     };
     match target {
         ChamberTarget::Equipped(_, slot) => equipment.set_loaded(slot, loaded),
-        ChamberTarget::Bag { item, .. } => bag.set_one_loaded(item, loaded),
+        ChamberTarget::Bag { item, .. } => bag.set_one_loaded(item, loaded, items),
     }
     Ok(true)
 }

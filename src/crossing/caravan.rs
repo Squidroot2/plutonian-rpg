@@ -754,13 +754,21 @@ mod tests {
                     can_trade: false,
                 };
 
-                assert!(context.inventory.add(ItemKind::Mycelium, 4));
+                assert!(
+                    context
+                        .inventory
+                        .add(ItemKind::Mycelium, 4, crate::content::test_items())
+                );
                 assert_eq!(examine_samples(&mut context), SAMPLES_NEEDED);
                 assert!(!context.journal.is_complete(TOVANS_MYCELIUM));
                 assert!(!context.shop_unlocks.tovan);
                 assert_eq!(context.scrip.get(), 0);
 
-                assert!(context.inventory.add(ItemKind::Mycelium, 1));
+                assert!(
+                    context
+                        .inventory
+                        .add(ItemKind::Mycelium, 1, crate::content::test_items())
+                );
                 assert_eq!(examine_samples(&mut context), SAMPLES_EXAMINED);
                 assert_eq!(context.inventory.count(ItemKind::Mycelium), 0);
                 assert_eq!(context.scrip.get(), expected_payout);

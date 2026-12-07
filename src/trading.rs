@@ -198,7 +198,7 @@ impl Merchant {
             return Err(TradeError::InsufficientScrip);
         }
         self.purse.checked_add(total).ok_or(TradeError::Overflow)?;
-        if item == ItemKind::BeaconCore || bag.count(item).checked_add(quantity).is_none() {
+        if !bag.can_add(item, quantity, items) {
             return Err(TradeError::Overflow);
         }
         Ok(total)
@@ -248,10 +248,9 @@ impl Merchant {
     ) -> Result<(), TradeError> {
         let total = self.preview_buy(item, quantity, items, charm, bag, *scrip)?;
         let available = self.stock_of(item);
-        assert!(
-            bag.add(item, quantity),
-            "preconditions guarantee bag deposit succeeds"
-        );
+        if !bag.add(item, quantity, items) {
+            return Err(TradeError::Overflow);
+        }
         scrip.0 -= total;
         self.purse += total;
         if available == quantity {
@@ -490,6 +489,52 @@ mod tests {
     }
 
     #[test]
+    fn buying_individual_items_in_bulk_is_atomic() {
+        let catalog = include_str!("../data/items/catalog.item.ron");
+        let items: Items = ron::from_str(&catalog.replace(
+            "id: \"shortsword\",",
+            "id: \"shortsword\", base_value: Some(10),",
+        ))
+        .expect("catalog with a tradable sword");
+        let item = ItemKind::Shortsword;
+        let charm = PriceMultiplier::default();
+        let quantity = 2;
+        let mut merchant = Merchant::new(
+            ContentId::new("test_merchant"),
+            BTreeMap::from([(item, quantity)]),
+            0,
+        );
+        let cost = item_prices(&items, item, charm)
+            .expect("tradable sword")
+            .buy
+            * u64::from(quantity);
+        let mut scrip = Scrip(cost);
+        let mut bag = Inventory::default();
+        let mut full = bag.clone();
+        full.next_key = u32::MAX - 1;
+        let before = full.clone();
+        assert_eq!(
+            merchant.buy(item, quantity, &items, charm, 0, &mut full, &mut scrip),
+            Err(TradeError::Overflow)
+        );
+        assert_eq!(full, before);
+        assert_eq!(scrip, Scrip(cost));
+        assert_eq!(merchant.stock_of(item), quantity);
+        assert_eq!(merchant.purse(), 0);
+        assert_eq!(merchant.restock_started_day(), None);
+
+        assert_eq!(
+            merchant.buy(item, quantity, &items, charm, 0, &mut bag, &mut scrip),
+            Ok(())
+        );
+        assert_eq!(bag.count(item), quantity);
+        assert_eq!(bag.entries().count(), 2);
+        assert_eq!(scrip, Scrip(0));
+        assert_eq!(merchant.stock_of(item), 0);
+        assert_eq!(merchant.purse(), cost);
+    }
+
+    #[test]
     fn buy_and_sell_enforce_stock_scrip_bag_and_purse_atomically() {
         let items = test_items();
         let charm = PriceMultiplier::default();
@@ -571,7 +616,7 @@ mod tests {
         );
 
         // Selling carried loot transfers item to merchant stock and scrip from purse.
-        assert!(bag.add(ItemKind::WormMeat, 3));
+        assert!(bag.add(ItemKind::WormMeat, 3, items));
         let scrip_before = scrip.get();
         let purse_before = merchant.purse();
         assert_eq!(
@@ -584,7 +629,7 @@ mod tests {
         assert_eq!(merchant.purse(), purse_before - meat_prices.sell * 2);
 
         // Selling non-tradable item is refused.
-        assert!(bag.add(ItemKind::BeaconCore, 1));
+        assert!(bag.add(ItemKind::BeaconCore, 1, items));
         assert_eq!(
             merchant.sell(
                 ItemKind::BeaconCore,
@@ -623,7 +668,7 @@ mod tests {
         let mut bag = Inventory::default();
         let mut scrip = Scrip(1_000);
 
-        assert!(bag.add(ItemKind::WormMeat, 2));
+        assert!(bag.add(ItemKind::WormMeat, 2, items));
         assert_eq!(
             merchant.buy(
                 ItemKind::MethanePouch,

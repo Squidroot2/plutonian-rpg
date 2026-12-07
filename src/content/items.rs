@@ -241,6 +241,8 @@ pub(crate) struct RangedDetails {
 #[serde(deny_unknown_fields)]
 enum ItemType {
     Material,
+    Bulky,
+    QuestItem,
     Food {
         effects: MealEffects,
     },
@@ -269,6 +271,16 @@ enum ArmorSlot {
 }
 
 impl ItemDefinition {
+    pub(crate) fn stacks(&self) -> bool {
+        match self.kind {
+            ItemType::Material | ItemType::Food { .. } | ItemType::Bulky => true,
+            ItemType::QuestItem
+            | ItemType::Manual { .. }
+            | ItemType::Armor { .. }
+            | ItemType::Weapon { .. } => false,
+        }
+    }
+
     pub(crate) fn name(&self) -> &str {
         &self.name
     }
@@ -295,7 +307,7 @@ impl ItemDefinition {
             ItemType::Armor { worn_model, .. } | ItemType::Weapon { worn_model, .. } => {
                 Some(worn_model)
             }
-            ItemType::Material | ItemType::Food { .. } | ItemType::Manual { .. } => None,
+            _ => None,
         }
     }
 
@@ -345,7 +357,11 @@ impl ItemDefinition {
 
     pub(crate) fn gear(&self) -> Option<GearDefinition> {
         let (slot, defense, minimum_strength) = match self.kind {
-            ItemType::Material | ItemType::Food { .. } | ItemType::Manual { .. } => return None,
+            ItemType::Material
+            | ItemType::Bulky
+            | ItemType::QuestItem
+            | ItemType::Food { .. }
+            | ItemType::Manual { .. } => return None,
             ItemType::Armor {
                 slot,
                 defense,
@@ -450,15 +466,13 @@ impl ItemDefinition {
                 );
             }
         }
-        if self.id == ItemKind::BeaconCore && self.gear().is_some() {
+        if self.id == ItemKind::BeaconCore && !matches!(self.kind, ItemType::QuestItem) {
             return Err("The beacon core is a quest item");
         }
         if let Some(effects) = self.food_effects()
-            && (self.id == ItemKind::BeaconCore || !effects.is_valid())
+            && !effects.is_valid()
         {
-            return Err(
-                "Food needs at least one positive, finite pool bonus and cannot be the beacon core",
-            );
+            return Err("Food needs at least one positive, finite pool bonus");
         }
         if self.base_value == Some(0) {
             return Err("Tradable items must have a positive base value");

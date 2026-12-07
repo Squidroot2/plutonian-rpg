@@ -1,6 +1,6 @@
 use super::*;
-use crate::content::test_items;
 use crate::{
+    content::{test_items, test_placements, test_powers, test_recipes},
     equipment::EquipmentSlot,
     quest::{CONTAIN_THE_HUSHCAPS, restore_test_journal, test_journal, test_relay_journal},
     storage::ChestId,
@@ -63,7 +63,7 @@ fn bed_world_with_placements(
     world.init_resource::<Messages<RenewArea>>();
     world.init_resource::<RespawnClock>();
 
-    world.insert_resource(placements.stock());
+    world.insert_resource(placements.stock(test_items()).expect("starter stock"));
     world.init_resource::<WeaponRackStorage>();
     world.init_resource::<CollectedPickups>();
     world.insert_resource(placements.clone());
@@ -1024,7 +1024,7 @@ fn bed_saves_coexist_and_loading_an_older_save_preserves_its_checkpoint() {
     assert!(
         world
             .actor_data_mut::<Inventory>()
-            .add(ItemKind::Battery, 2)
+            .add(ItemKind::Battery, 2, test_items())
     );
     interact_with(&mut world, bed);
     let second = dir.path();
@@ -1151,7 +1151,8 @@ fn authored_ids_round_trip_and_removed_placements_do_not_revive_loot() {
     );
 
     let mut bag = placements
-        .stock()
+        .stock(&items)
+        .expect("starter stock")
         .get(crate::storage::ChestId::Gear)
         .clone();
     assert_eq!(
@@ -1366,12 +1367,13 @@ fn nemi_pose_and_flee_state_survive_save_and_restore() {
 }
 
 #[test]
-fn save_round_trip_preserves_loaded_counts_in_bag_chest_and_rack() {
+fn checkpoint_preserves_the_keys_and_chambers_of_identical_muskets() {
     let dir = TestDirectory::new();
     let (mut world, bed, _, _) = bed_world(dir.path());
     let mut bag = Inventory::default();
-    assert!(bag.add(ItemKind::MethanePouch, 3));
-    assert!(bag.deposit(ItemKind::MethaneMusket, 2, 1));
+    assert!(bag.add(ItemKind::MethanePouch, 3, test_items()));
+    let item = ItemKind::MethaneMusket;
+    assert!(bag.deposit(item, 2, 1, test_items()));
     let mut equipment = Equipment::default();
     equipment
         .equip(&mut bag, ItemKind::MethaneMusket, 5, 5, test_items())
@@ -1379,21 +1381,46 @@ fn save_round_trip_preserves_loaded_counts_in_bag_chest_and_rack() {
     assert!(equipment.is_loaded(EquipmentSlot::MainHand));
     // The menu loads one remaining bag copy without changing its quantity.
     assert!(bag.remove(ItemKind::MethanePouch, 1));
-    bag.set_one_loaded(ItemKind::MethaneMusket, true);
+    bag.set_one_loaded(item, true, test_items());
+    assert!(bag.add(item, 1, test_items()));
+    let loaded_key = bag
+        .entries()
+        .find(|entry| entry.item == item && entry.loaded())
+        .expect("loaded bag copy")
+        .key;
+    let empty_key = bag
+        .entries()
+        .find(|entry| entry.item == item && !entry.loaded())
+        .expect("empty bag copy")
+        .key;
+    let mut chests = world.resource_mut::<ChestStorage>();
+    let lamp = chests.get_mut(ChestId::Lamp);
+    assert!(bag.transfer_entry(lamp, loaded_key, 1));
+    assert!(bag.transfer_entry(lamp, empty_key, 1));
+    assert!(bag.deposit(item, 2, 1, test_items()));
+    let expected_bag = bag.clone();
+    let expected_lamp = lamp.clone();
     world.set_player_data((bag, equipment));
-    world
-        .resource_mut::<ChestStorage>()
-        .get_mut(ChestId::Lamp)
-        .deposit(ItemKind::MethaneMusket, 1, 1);
     assert!(
         world
             .resource_mut::<WeaponRackStorage>()
             .deposit(ItemKind::MethaneMusket, true)
     );
     interact_with(&mut world, bed);
-    let saved = read_save(&dir.path()).expect("read loaded checkpoint");
-    assert_eq!(saved.inventory.count(ItemKind::MethaneMusket), 1);
-    assert_eq!(saved.inventory.loaded_count(ItemKind::MethaneMusket), 1);
+    let mut slot = SaveSlot::open(Some(dir.0.clone()));
+    let mut run = RunSave::default();
+    assert!(slot.load_into(
+        0,
+        &mut run,
+        test_items(),
+        test_placements(),
+        test_powers(),
+        test_recipes()
+    ));
+    let saved = run.checkpoint().expect("loaded checkpoint");
+    assert_eq!(saved.inventory, expected_bag);
+    assert!(saved.inventory.entry(loaded_key).is_none());
+    assert!(saved.inventory.entry(empty_key).is_none());
     assert_eq!(saved.inventory.count(ItemKind::MethanePouch), 2);
     assert_eq!(
         saved.equipment.get(EquipmentSlot::MainHand),
@@ -1401,7 +1428,8 @@ fn save_round_trip_preserves_loaded_counts_in_bag_chest_and_rack() {
     );
     assert!(saved.equipment.is_loaded(EquipmentSlot::MainHand));
     let lamp = saved.chests.get(ChestId::Lamp);
-    assert_eq!(lamp.count(ItemKind::MethaneMusket), 1);
+    assert_eq!(lamp, &expected_lamp);
+    assert_eq!(lamp.count(item), 2);
     assert_eq!(lamp.loaded_count(ItemKind::MethaneMusket), 1);
     assert_eq!(
         saved.weapon_rack.slots,
@@ -1411,12 +1439,53 @@ fn save_round_trip_preserves_loaded_counts_in_bag_chest_and_rack() {
 }
 
 #[test]
+fn loading_a_checkpoint_rejects_counted_weapons_and_loaded_armor() {
+    let dir = TestDirectory::new();
+    let (mut world, bed, _, _) = bed_world(dir.path());
+    interact_with(&mut world, bed);
+    let path = dir.path();
+    let saved = read_save(&path).expect("baseline checkpoint");
+    let items = test_items();
+    for (original_kind, invalid_kind, loaded, error) in [
+        (ItemKind::Battery, ItemKind::MethaneMusket, 0, "entry shape"),
+        (
+            ItemKind::MethaneMusket,
+            ItemKind::FieldArmor,
+            1,
+            "chamber state",
+        ),
+    ] {
+        let mut invalid = saved.clone();
+        assert!(invalid.inventory.deposit(original_kind, 1, loaded, items));
+        invalid
+            .inventory
+            .entries
+            .last_mut()
+            .expect("saved entry")
+            .item = invalid_kind;
+        write_save(&path, &invalid).expect("catalog-independent serialization");
+        let mut slot = SaveSlot::open(Some(dir.0.clone()));
+        let mut run = RunSave::default();
+        assert!(!slot.load_into(
+            0,
+            &mut run,
+            items,
+            test_placements(),
+            test_powers(),
+            test_recipes()
+        ));
+        assert!(slot.error().is_some_and(|message| message.contains(error)));
+        assert!(run.checkpoint().is_none());
+    }
+}
+
+#[test]
 fn save_round_trip_preserves_pistol_loaded_counts() {
     let dir = TestDirectory::new();
     let (mut world, bed, _, _) = bed_world(dir.path());
     let mut bag = Inventory::default();
-    assert!(bag.add(ItemKind::MethanePouch, 3));
-    assert!(bag.deposit(ItemKind::ScatterPistol, 2, 1));
+    assert!(bag.add(ItemKind::MethanePouch, 3, test_items()));
+    assert!(bag.deposit(ItemKind::ScatterPistol, 2, 1, test_items()));
     let mut equipment = Equipment::default();
     equipment
         .equip(&mut bag, ItemKind::ScatterPistol, 5, 5, test_items())
@@ -1426,7 +1495,7 @@ fn save_round_trip_preserves_pistol_loaded_counts() {
     world
         .resource_mut::<ChestStorage>()
         .get_mut(ChestId::Lamp)
-        .deposit(ItemKind::ScatterPistol, 1, 1);
+        .deposit(ItemKind::ScatterPistol, 1, 1, test_items());
     assert!(
         world
             .resource_mut::<WeaponRackStorage>()
@@ -1535,8 +1604,8 @@ fn bed_is_the_only_save_target_and_the_latest_save_restores_world_progress() {
         journal.record(action);
     }
     let mut inventory = Inventory::default();
-    assert!(inventory.add(ItemKind::Scrap, 3));
-    assert!(inventory.add(ItemKind::FieldArmor, 1));
+    assert!(inventory.add(ItemKind::Scrap, 3, test_items()));
+    assert!(inventory.add(ItemKind::FieldArmor, 1, test_items()));
     world
         .actor_data_mut::<Equipment>()
         .equip(&mut inventory, ItemKind::FieldArmor, 10, 5, test_items())
@@ -1634,7 +1703,11 @@ fn failed_write_preserves_slot_checkpoint_and_health() {
         .get_mut::<Health>(player)
         .expect("player health")
         .set_current(19.0);
-    assert!(world.actor_data_mut::<Inventory>().add(ItemKind::Scrap, 2));
+    assert!(
+        world
+            .actor_data_mut::<Inventory>()
+            .add(ItemKind::Scrap, 2, test_items())
+    );
     interact_with(&mut world, bed);
     let active = world
         .resource::<RunSave>()
@@ -1664,7 +1737,7 @@ fn death_takes_priority_over_a_bed_request() {
     assert!(
         world
             .actor_data_mut::<Inventory>()
-            .add(ItemKind::Battery, 2)
+            .add(ItemKind::Battery, 2, test_items())
     );
     world.entity_mut(player).insert(Dead);
     world
@@ -1735,11 +1808,15 @@ fn a_meal_benefits_both_pools_survives_loading_and_ends_on_sleep() {
             .with_rank(AttributeId::Vitality, 17)
             .with_rank(AttributeId::Focus, 15),
     );
-    assert!(world.actor_data_mut::<Inventory>().add(soup, 2));
     assert!(
         world
             .actor_data_mut::<Inventory>()
-            .add(ItemKind::Mycelium, 2)
+            .add(soup, 2, test_items())
+    );
+    assert!(
+        world
+            .actor_data_mut::<Inventory>()
+            .add(ItemKind::Mycelium, 2, test_items())
     );
     let bed = world
         .query_filtered::<Entity, With<Bed>>()
@@ -2028,12 +2105,12 @@ fn known_and_active_powers_survive_save_round_trip() {
     assert!(
         world
             .actor_data_mut::<Inventory>()
-            .add(ItemKind::HealManual, 1)
+            .add(ItemKind::HealManual, 1, test_items())
     );
     assert!(
         world
             .actor_data_mut::<Inventory>()
-            .add(ItemKind::CrystalBoltManual, 1)
+            .add(ItemKind::CrystalBoltManual, 1, test_items())
     );
     world.trigger(crate::inventory::ReadManual(ItemKind::HealManual));
     world.trigger(crate::inventory::ReadManual(ItemKind::CrystalBoltManual));
@@ -2732,7 +2809,7 @@ fn pause_picker_loads_the_selected_save_into_the_loading_state() {
     assert!(
         world
             .actor_data_mut::<Inventory>()
-            .add(ItemKind::Battery, 3)
+            .add(ItemKind::Battery, 3, test_items())
     );
     interact_with(&mut world, bed);
 
@@ -2780,7 +2857,7 @@ fn title_mouse_and_keyboard_load_a_saved_run_and_start_leaves_the_slot_intact() 
     assert!(
         world
             .actor_data_mut::<Inventory>()
-            .add(ItemKind::Battery, 3)
+            .add(ItemKind::Battery, 3, test_items())
     );
     interact_with(&mut world, bed);
 

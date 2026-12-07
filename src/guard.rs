@@ -410,7 +410,11 @@ mod tests {
         assert_eq!(ranks.effects().health, 120.0);
         assert_eq!(equipment.total_defense(items, false), 8);
         if dual_wield {
-            assert!(bag.add(crate::inventory::ItemKind::Shortsword, 2));
+            assert!(bag.add(
+                crate::inventory::ItemKind::Shortsword,
+                2,
+                crate::content::test_items()
+            ));
             for slot in EquipmentSlot::HANDS {
                 assert_eq!(
                     equipment.equip_in(

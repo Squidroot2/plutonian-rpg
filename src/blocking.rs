@@ -254,7 +254,7 @@ mod tests {
         let mut equipment = Equipment::default();
         let mut bag = Inventory::default();
         if armor {
-            assert!(bag.add(ItemKind::FieldArmor, 1));
+            assert!(bag.add(ItemKind::FieldArmor, 1, crate::content::test_items()));
             assert_eq!(
                 equipment.equip(&mut bag, ItemKind::FieldArmor, 10, 10, items),
                 Ok(true)
@@ -262,7 +262,7 @@ mod tests {
         }
         if let Some(item) = main {
             let loaded = u32::from(items[item].ranged().is_some());
-            assert!(bag.deposit(item, 1, loaded));
+            assert!(bag.deposit(item, 1, loaded, crate::content::test_items()));
             assert_eq!(
                 equipment.equip_in(&mut bag, EquipmentSlot::MainHand, item, 10, 10, items),
                 Ok(true)
@@ -270,7 +270,7 @@ mod tests {
         }
         if let Some(item) = off {
             let loaded = u32::from(items[item].ranged().is_some());
-            assert!(bag.deposit(item, 1, loaded));
+            assert!(bag.deposit(item, 1, loaded, crate::content::test_items()));
             assert_eq!(
                 equipment.equip_in(&mut bag, EquipmentSlot::OffHand, item, 10, 10, items),
                 Ok(true)
