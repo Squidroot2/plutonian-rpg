@@ -20,13 +20,13 @@ def main():
     args = parser.parse_args()
 
     fixtures_dir = ROOT / "tests" / "fixtures"
-    expected = {"inspector.json", "inspector-previous.save"}
+    expected = {"inspector.json"}
     actual = {path.name for path in fixtures_dir.iterdir()}
     if actual != expected:
         raise ValueError(
             f"tests/fixtures must hold exactly {sorted(expected)}, found {sorted(actual)}"
         )
-    print("Inspector fixtures are inspector.json and inspector-previous.save")
+    print("tests/fixtures/ holds only inspector.json")
 
     schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
     validator_type = validator_for(schema)
