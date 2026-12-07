@@ -14,6 +14,9 @@ Under **Keybinds**, each gameplay action, menu control, or menu shortcut has a p
   The primary binding cannot be cleared.
   Press Esc to cancel, or choose **Restore defaults** to reset all bindings.
   Changes apply immediately for the current session.
+  **Menu Action** and gameplay **Interact** can be rebound independently;
+  both default to E.
+  An existing menu binding to E takes priority over the new default.
 
 Choose **Start Game** on the title screen to begin a fresh run in Nivalis, or **Load Game** to choose a bed save.
   Click a button or select it with the Menu Up and Menu Down keys (W and S by default, with the arrow keys as secondary bindings) or Tab and activate it with Enter.
@@ -32,7 +35,8 @@ Choose **Start Game** on the title screen to begin a fresh run in Nivalis, or **
 | R | Reload every empty ranged weapon you have drawn |
 | Space | Jump (grounded only) |
 | Left Ctrl | Dodge hop in the WASD direction, or backward with no movement input (grounded only) |
-| E | Interact with a nearby target or continue past a dialogue reply or notice |
+| E (Interact) | Interact with a nearby target during gameplay |
+| E (Menu Action) | Open the selected Inventory item's actions or activate the highlighted action; continue past a dialogue reply or notice |
 | Enter | Quest interaction, select a dialogue topic, or continue past a reply or notice |
 | W / S | Move between dialogue topics (Menu Up / Menu Down) |
 | I | Open or switch to Inventory / close the player menu from Inventory |
@@ -40,7 +44,7 @@ Choose **Start Game** on the title screen to begin a fresh run in Nivalis, or **
 | Q | Cast the active Power in play, or open the drop quantity prompt in Inventory |
 | Tab | Open the last player-menu tab / close the menu |
 | Ctrl+Tab / Ctrl+Shift+Tab | Cycle forward / backward through the open player menu's tabs |
-| Escape | Cancel the drop prompt, close the current menu or panel, dismiss dialogue, or pause / resume |
+| Escape | Close the item actions popup, cancel the drop prompt, close the current menu or panel, dismiss dialogue, or pause / resume |
 
 The pause menu also has Resume, Load Game, Settings, Quit to Start, and Quit to desktop buttons.
   Load Game opens the saved game list; choosing a save replaces the current run.

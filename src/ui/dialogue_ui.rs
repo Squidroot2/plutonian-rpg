@@ -14,7 +14,10 @@ use crate::{
     quest::QuestJournal,
     trading::{Merchant, ShopUnlocks},
     ui::{
-        menu_ui::{DISABLED, SELECTED, button, modal_overlay, scroll_hovered, scrollable_pane},
+        menu_ui::{
+            DISABLED, SELECTED, binding_label, button, modal_overlay, scroll_hovered,
+            scrollable_pane,
+        },
         text_style,
     },
 };
@@ -143,9 +146,7 @@ fn render(
                             }
                         });
                     if dialogue.text().is_some() {
-                        let key = bindings
-                            .get(Control::Interact)
-                            .map_or_else(|| "None".into(), |binding| binding.label());
+                        let key = binding_label(&bindings, Control::MenuAction);
                         spawn_button(
                             panel,
                             &format!("Continue [{key} / Enter]"),

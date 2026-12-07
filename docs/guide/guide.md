@@ -148,12 +148,12 @@ Inventory rows show quantity and total weight, including equipped copies.
 Each gear copy has its own row,
 and bagged ranged weapons show whether that copy is loaded or empty.
 Select a row to see per-unit weight and item details.
-Press E (Interact) or choose **Actions** to inspect the selected item.
+Press E (Menu Action) or choose **Actions** to inspect the selected item.
 The popup shows a rotating model,
 the item's description, per-unit weight, stack weight for multiple copies,
 and its scrip value when it has one.
 Use Menu Up and Menu Down (W/S by default) to highlight an action,
-then press E or Enter to use it.
+then press Menu Action or Enter to use it.
 You can also point at an action and click it.
 Choose **Close** or press Escape to return to the list.
 

@@ -7,7 +7,7 @@
 //! A malformed file stops the game at startup with a panic naming
 //! the file, the specific problem, and the delete-to-reset remedy.
 
-use crate::controls::{Binding, Control, Keybinds};
+use crate::controls::{Binding, Control, KeybindSlot, Keybinds};
 use az::CheckedAs;
 use bevy::prelude::*;
 use std::{
@@ -159,6 +159,16 @@ fn parse_keybinds(text: &str) -> Result<Keybinds, String> {
         let (control, primary, secondary) = parse_keybinds_entry(name, value)?;
         bindings.apply_config(control, primary, secondary);
     }
+    // An existing config may already use E for another menu control.
+    let action = Control::MenuAction;
+    if !table.contains_key(action.config_key())
+        && let Some(default) = bindings.get(action)
+        && bindings
+            .assign(action, KeybindSlot::Primary, default)
+            .is_err()
+    {
+        bindings.clear_slot(action, KeybindSlot::Primary);
+    }
     Ok(bindings)
 }
 
@@ -307,7 +317,6 @@ fn unique_suffix() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::controls::KeybindSlot;
 
     struct TestDirectory(PathBuf);
 
@@ -354,6 +363,37 @@ mod tests {
             "a first run without a file must load defaults"
         );
         assert_eq!(load_keybinds(None), Keybinds::default());
+    }
+
+    #[test]
+    fn menu_action_defaults_independently_and_respects_older_menu_bindings() {
+        let defaults = Keybinds::default();
+        for control in [Control::Interact, Control::MenuAction] {
+            assert_eq!(defaults.get(control), Some(Binding::Key(KeyCode::KeyE)));
+        }
+        let bindings = parse_keybinds("[keybinds]\ninteract = 'MouseMiddle'")
+            .expect("existing gameplay bindings still load");
+        assert_eq!(
+            bindings.get(Control::MenuAction),
+            defaults.get(Control::MenuAction)
+        );
+        let bindings = parse_keybinds("[keybinds]\nmenu_up = 'KeyE'")
+            .expect("an existing menu binding takes priority over a new default");
+        assert_eq!(
+            bindings.get(Control::MenuUp),
+            Some(Binding::Key(KeyCode::KeyE))
+        );
+        assert_eq!(bindings.get(Control::MenuAction), None);
+        let bindings = parse_keybinds("[keybinds]\nmenu_up = 'KeyE'\nmenu_action = 'KeyF'")
+            .expect("a separately configured Menu Action loads");
+        assert_eq!(
+            bindings.get(Control::MenuAction),
+            Some(Binding::Key(KeyCode::KeyF))
+        );
+        assert_eq!(
+            keybinds_table(&bindings)["menu_action"].as_str(),
+            Some("KeyF")
+        );
     }
 
     #[test]

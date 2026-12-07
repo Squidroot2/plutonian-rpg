@@ -239,7 +239,8 @@ pub(crate) fn menu_direction(bindings: &Keybinds, keys: &ButtonInput<KeyCode>) -
 
 pub(crate) fn binding_label(bindings: &Keybinds, control: Control) -> String {
     bindings
-        .get(control)
+        .bindings(control)
+        .next()
         .map_or_else(|| "None".into(), |binding| binding.label())
 }
 

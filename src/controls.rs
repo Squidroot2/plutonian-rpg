@@ -19,6 +19,7 @@ pub(crate) enum Control {
     MenuDown,
     MenuLeft,
     MenuRight,
+    MenuAction,
     Attack,
     OffHandAttack,
     Holster,
@@ -45,21 +46,23 @@ impl From<Control> for usize {
             Control::MenuDown => 13,
             Control::MenuLeft => 14,
             Control::MenuRight => 15,
-            Control::Attack => 16,
-            Control::OffHandAttack => 17,
-            Control::Holster => 18,
-            Control::Cast => 19,
-            Control::Reload => 20,
+            Control::MenuAction => 16,
+            Control::Attack => 17,
+            Control::OffHandAttack => 18,
+            Control::Holster => 19,
+            Control::Cast => 20,
+            Control::Reload => 21,
         }
     }
 }
 
 impl Control {
-    const MENU: [Self; 5] = [
+    const MENU: [Self; 6] = [
         Self::MenuUp,
         Self::MenuDown,
         Self::MenuLeft,
         Self::MenuRight,
+        Self::MenuAction,
         Self::Drop,
     ];
     const MENU_SHORTCUTS: [Self; 2] = [Self::Inventory, Self::QuestLog];
@@ -82,6 +85,7 @@ impl Control {
             Self::MenuDown => "Menu Down",
             Self::MenuLeft => "Menu Left",
             Self::MenuRight => "Menu Right",
+            Self::MenuAction => "Menu Action",
             Self::Attack => "Main-hand attack",
             Self::OffHandAttack => "Off-hand attack",
             Self::Holster => "Holster / Draw Weapons",
@@ -142,6 +146,7 @@ impl Control {
             Self::MenuDown => "menu_down",
             Self::MenuLeft => "menu_left",
             Self::MenuRight => "menu_right",
+            Self::MenuAction => "menu_action",
             Self::Attack => "attack",
             Self::OffHandAttack => "off_hand_attack",
             Self::Holster => "holster",
@@ -168,6 +173,7 @@ impl Control {
             "menu_down" => Some(Self::MenuDown),
             "menu_left" => Some(Self::MenuLeft),
             "menu_right" => Some(Self::MenuRight),
+            "menu_action" => Some(Self::MenuAction),
             "attack" => Some(Self::Attack),
             "off_hand_attack" => Some(Self::OffHandAttack),
             "holster" => Some(Self::Holster),
@@ -526,6 +532,7 @@ impl Default for Keybinds {
             (Control::MenuDown, KeyS),
             (Control::MenuLeft, KeyA),
             (Control::MenuRight, KeyD),
+            (Control::MenuAction, KeyE),
             (Control::Holster, KeyX),
             (Control::Cast, KeyQ),
             (Control::Reload, KeyR),

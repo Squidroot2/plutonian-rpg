@@ -1,11 +1,9 @@
 use super::*;
 use crate::{
-    controls::Binding,
     food::Meal,
     powers::KnownPowers,
     ranged::{ChamberAction, ChamberTarget, HandleChamber, RangedCycle},
 };
-use bevy::picking::{hover::HoverMap, pointer::PointerId};
 
 mod preview;
 
@@ -270,9 +268,6 @@ pub(super) fn register(app: &mut App) {
 
 fn keyboard(
     keys: Res<ButtonInput<KeyCode>>,
-    mouse: Option<Res<ButtonInput<MouseButton>>>,
-    hovered: Option<Res<HoverMap>>,
-    click_targets: Query<(), Or<(With<ItemAction>, With<InventoryAction>, With<MenuTab>)>>,
     bindings: Res<Keybinds>,
     menu: Res<PlayerMenu>,
     context: ActionContext,
@@ -288,25 +283,9 @@ fn keyboard(
     {
         return;
     }
-    let interact = bindings.just_pressed(Control::Interact, &keys)
-        || mouse.is_some_and(|mouse| {
-            bindings.bindings(Control::Interact).any(|binding| {
-                let Binding::Mouse(button) = binding else {
-                    return false;
-                };
-                // A primary click over a button already activates its own target.
-                mouse.just_pressed(button)
-                    && !(button == MouseButton::Left
-                        && hovered
-                            .as_ref()
-                            .and_then(|hovered| hovered.get(&PointerId::Mouse))
-                            .is_some_and(|hits| {
-                                hits.keys().any(|&entity| click_targets.contains(entity))
-                            }))
-            })
-        });
+    let menu_action = bindings.just_pressed(Control::MenuAction, &keys);
     let Some(popup) = ui.popup else {
-        if interact && ui.open_popup() {
+        if menu_action && ui.open_popup() {
             notice.0.clear();
         }
         return;
@@ -315,7 +294,7 @@ fn keyboard(
         return;
     };
     let activate_pressed =
-        interact || keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter]);
+        menu_action || keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter]);
     let direction = if activate_pressed {
         0
     } else {
@@ -873,6 +852,41 @@ mod tests {
         let ui = app.world().resource::<InventoryUiState>();
         assert!(ui.drop_is_open() && !ui.popup_is_open());
         assert_eq!(ui.quantity, "1");
+    }
+
+    #[test]
+    fn rebound_menu_action_opens_and_activates_without_using_gameplay_interact() {
+        use crate::controls::{Binding, KeybindSlot};
+
+        let mut bag = Inventory::default();
+        assert!(bag.add(ItemKind::Scrap, 1));
+        let mut app = app(bag, Equipment::default());
+        {
+            let mut bindings = app.world_mut().resource_mut::<Keybinds>();
+            bindings
+                .assign(
+                    Control::MenuAction,
+                    KeybindSlot::Primary,
+                    Binding::Key(KeyCode::KeyF),
+                )
+                .expect("F is available in the Menu category");
+        }
+        tap(&mut app, KeyCode::KeyE);
+        assert!(!app.world().resource::<InventoryUiState>().popup_is_open());
+        let world = app.world_mut();
+        assert!(
+            world
+                .query::<&Text>()
+                .iter(world)
+                .any(|text| text.0 == "Actions [F]")
+        );
+        tap(&mut app, KeyCode::KeyF);
+        assert!(app.world().resource::<InventoryUiState>().popup_is_open());
+        tap(&mut app, KeyCode::KeyE);
+        let ui = app.world().resource::<InventoryUiState>();
+        assert!(ui.popup_is_open() && !ui.drop_is_open());
+        tap(&mut app, KeyCode::KeyF);
+        assert!(app.world().resource::<InventoryUiState>().drop_is_open());
     }
 
     #[test]

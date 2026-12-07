@@ -1039,7 +1039,7 @@ fn navigate_items(
         || ui.drop_is_open()
         || ui.popup_is_open()
         || keys.just_pressed(KeyCode::Escape)
-        || bindings.just_pressed(Control::Interact, &keys)
+        || bindings.just_pressed(Control::MenuAction, &keys)
         || bindings.just_pressed(Control::Drop, &keys)
     {
         return;
@@ -1089,7 +1089,7 @@ fn edit_quantity(
     if !menu.accepts(MenuTab::Inventory)
         || ui.popup_is_open()
         || keys.just_pressed(KeyCode::Escape)
-        || (!ui.drop_is_open() && bindings.just_pressed(Control::Interact, &keys))
+        || (!ui.drop_is_open() && bindings.just_pressed(Control::MenuAction, &keys))
     {
         events.clear();
         return;
@@ -1337,7 +1337,7 @@ fn refresh_labels(
             ),
             PanelText::ActionsLabel => format!(
                 "Actions [{}]",
-                menu_ui::binding_label(&bindings, Control::Interact)
+                menu_ui::binding_label(&bindings, Control::MenuAction)
             ),
             PanelText::BagChamber(copy) => {
                 if lists

@@ -310,7 +310,7 @@ fn preview_battery(
         .filter(|(target, _)| target.as_image().is_some());
     match smoke.phase {
         46 => {
-            assert!(ui.popup_is_open(), "Interact must open the item popup");
+            assert!(ui.popup_is_open(), "Menu Action must open the item popup");
             keys.press(KeyCode::KeyS);
             keys.press(KeyCode::KeyQ);
             smoke.phase = 47;

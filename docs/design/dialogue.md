@@ -70,7 +70,7 @@ The dialogue input system runs at the start of the interaction chain.
   Pointer clicks carry a page revision, and keyboard focus tracks a topic ID.
   The system rechecks availability before accepting a choice, so a disappearing row cannot redirect Enter to another action.
   Menu Up and Menu Down move among topics, Enter selects the highlighted row, and a primary click selects a row directly.
-  Interact or Enter continues past a reply, refusal, or world notice.
+   Menu Action or Enter continues past a reply, refusal, or world notice.
   Goodbye and Escape end the conversation.
   Dismissal takes effect in `Last` so the closing input stays captured for the rest of the frame.
 
