@@ -589,7 +589,7 @@ fn authored_weapon_sockets_follow_equipment_and_stance_in_both_hands() {
         }
         app.world_mut()
             .resource_mut::<PlayerMenu>()
-            .shortcuts(true, false, false, false);
+            .shortcuts(true, false, false, false, false);
         app.update();
         step_until(&mut app, 1000, |world| {
             worn_socket_names(world, item).len() == if offhand { 2 } else { 1 }

@@ -220,7 +220,7 @@ mod tests {
     fn close_menu(app: &mut App) {
         app.world_mut()
             .resource_mut::<PlayerMenu>()
-            .shortcuts(false, false, false, true);
+            .shortcuts(false, false, false, false, true);
         // First tick finishes the menu close in `Last`; second tick refreshes gameplay HUD.
         app.update();
         app.update();

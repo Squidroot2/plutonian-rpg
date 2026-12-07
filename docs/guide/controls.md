@@ -41,6 +41,7 @@ Choose **Start Game** on the title screen to begin a fresh run in Nivalis, or **
 | W / S | Move between dialogue topics (Menu Up / Menu Down) |
 | I | Open or switch to Inventory / close the player menu from Inventory |
 | L | Open or switch to Quest / close the player menu from Quest |
+| M | Open or switch to Map / close the player menu from Map |
 | Q | Cast the active Power in play, or open the drop quantity prompt in Inventory |
 | Tab | Open the last player-menu tab / close the menu |
 | Ctrl+Tab / Ctrl+Shift+Tab | Cycle forward / backward through the open player menu's tabs |

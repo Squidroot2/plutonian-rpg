@@ -14,6 +14,7 @@ pub(crate) enum Control {
     Interact,
     Inventory,
     QuestLog,
+    Map,
     Drop,
     MenuUp,
     MenuDown,
@@ -41,17 +42,18 @@ impl From<Control> for usize {
             Control::Interact => 8,
             Control::Inventory => 9,
             Control::QuestLog => 10,
-            Control::Drop => 11,
-            Control::MenuUp => 12,
-            Control::MenuDown => 13,
-            Control::MenuLeft => 14,
-            Control::MenuRight => 15,
-            Control::MenuAction => 16,
-            Control::Attack => 17,
-            Control::OffHandAttack => 18,
-            Control::Holster => 19,
-            Control::Cast => 20,
-            Control::Reload => 21,
+            Control::Map => 11,
+            Control::Drop => 12,
+            Control::MenuUp => 13,
+            Control::MenuDown => 14,
+            Control::MenuLeft => 15,
+            Control::MenuRight => 16,
+            Control::MenuAction => 17,
+            Control::Attack => 18,
+            Control::OffHandAttack => 19,
+            Control::Holster => 20,
+            Control::Cast => 21,
+            Control::Reload => 22,
         }
     }
 }
@@ -65,7 +67,7 @@ impl Control {
         Self::MenuAction,
         Self::Drop,
     ];
-    const MENU_SHORTCUTS: [Self; 2] = [Self::Inventory, Self::QuestLog];
+    const MENU_SHORTCUTS: [Self; 3] = [Self::Inventory, Self::QuestLog, Self::Map];
 
     pub(crate) fn label(self) -> &'static str {
         match self {
@@ -80,6 +82,7 @@ impl Control {
             Self::Interact => "Interact",
             Self::Inventory => "Inventory",
             Self::QuestLog => "Quest Log",
+            Self::Map => "Map",
             Self::Drop => "Drop item",
             Self::MenuUp => "Menu Up",
             Self::MenuDown => "Menu Down",
@@ -141,6 +144,7 @@ impl Control {
             Self::Interact => "interact",
             Self::Inventory => "inventory",
             Self::QuestLog => "quest_log",
+            Self::Map => "map",
             Self::Drop => "drop",
             Self::MenuUp => "menu_up",
             Self::MenuDown => "menu_down",
@@ -168,6 +172,7 @@ impl Control {
             "interact" => Some(Self::Interact),
             "inventory" => Some(Self::Inventory),
             "quest_log" => Some(Self::QuestLog),
+            "map" => Some(Self::Map),
             "drop" => Some(Self::Drop),
             "menu_up" => Some(Self::MenuUp),
             "menu_down" => Some(Self::MenuDown),
@@ -527,6 +532,7 @@ impl Default for Keybinds {
             (Control::Interact, KeyE),
             (Control::Inventory, KeyI),
             (Control::QuestLog, KeyL),
+            (Control::Map, KeyM),
             (Control::Drop, KeyQ),
             (Control::MenuUp, KeyW),
             (Control::MenuDown, KeyS),
