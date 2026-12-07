@@ -119,14 +119,7 @@ impl ActionContext<'_, '_> {
                         .is_some_and(|power| learned.knows(power));
                     (Some(cycle), meal.has_eaten(), knows)
                 });
-        let busy =
-            chamber.is_some_and(|target| cycle.is_some_and(|cycle| cycle.chamber_busy(target)));
-        let pending = match chamber {
-            Some(target @ ChamberTarget::Bag { .. }) => {
-                cycle.is_some_and(|cycle| cycle.handling_bag_copy(target))
-            }
-            _ => busy,
-        };
+        let (busy, pending) = chamber_activity(chamber, cycle);
         Some(RowActions {
             row,
             items: &self.items,
@@ -149,6 +142,18 @@ fn chamber_target(row: InventoryRow, items: &Items) -> Option<ChamberTarget> {
         InventoryRow::BagGear(item, copy) => Some(ChamberTarget::Bag { item, copy }),
         InventoryRow::Stack(_) => None,
     }
+}
+
+fn chamber_activity(target: Option<ChamberTarget>, cycle: Option<&RangedCycle>) -> (bool, bool) {
+    let (Some(target), Some(cycle)) = (target, cycle) else {
+        return (false, false);
+    };
+    let busy = cycle.chamber_busy(target);
+    let pending = match target {
+        ChamberTarget::Bag { .. } => cycle.handling_bag_copy(target),
+        ChamberTarget::Equipped(..) => busy,
+    };
+    (busy, pending)
 }
 
 struct RowActions<'a> {
@@ -258,7 +263,11 @@ pub(super) fn register(app: &mut App) {
         )
         .add_systems(
             Update,
-            (sync_view, refresh, preview::rotate)
+            (
+                sync_view.run_if(popup_view_changed),
+                refresh.run_if(popup_content_changed),
+                preview::rotate,
+            )
                 .chain()
                 .after(reconcile_selection)
                 .run_if(resource_exists::<Items>),
@@ -411,6 +420,15 @@ enum Detail {
     Notice,
 }
 
+fn popup_view_changed(
+    ui: Res<InventoryUiState>,
+    menu: Res<PlayerMenu>,
+    views: Query<&PopupView>,
+) -> bool {
+    let desired = ui.popup.filter(|_| menu.accepts(MenuTab::Inventory));
+    desired.map(|popup| popup.row) != views.single().ok().map(|view| view.row)
+}
+
 fn sync_view(
     mut commands: Commands,
     menu: Res<PlayerMenu>,
@@ -422,9 +440,6 @@ fn sync_view(
 ) {
     let popup = ui.popup.filter(|_| menu.accepts(MenuTab::Inventory));
     if let Ok((entity, view)) = views.single() {
-        if popup.is_some_and(|popup| view.row == popup.row) {
-            return;
-        }
         despawn(&mut commands, entity, view);
     }
     if let (Some(popup), Ok(panel)) = (popup, panels.single()) {
@@ -569,6 +584,44 @@ fn weight_label(unit_hg: u64, total_hg: u64, quantity: u32) -> String {
     } else {
         format!("{each} kg each")
     }
+}
+
+fn popup_content_changed(
+    ui: Res<InventoryUiState>,
+    items: Option<Res<Items>>,
+    notice: Res<InventoryNotice>,
+    views: Query<Ref<PopupView>>,
+    lists: Query<Ref<ItemList>>,
+    player: Query<
+        (
+            Ref<Inventory>,
+            Ref<Equipment>,
+            &RangedCycle,
+            Ref<Meal>,
+            Ref<KnownPowers>,
+        ),
+        With<Player>,
+    >,
+    mut previous_activity: Local<Option<(bool, bool)>>,
+) -> bool {
+    let (Some(popup), Some(items), Ok(view), Ok((inventory, equipment, cycle, meal, known))) =
+        (ui.popup, items, views.single(), player.single())
+    else {
+        return false;
+    };
+    // The timer ticks every frame, but the popup only displays whether handling is active.
+    let activity = chamber_activity(chamber_target(popup.row, &items), Some(cycle));
+    let activity_changed = previous_activity.replace(activity) != Some(activity);
+    view.is_added()
+        || ui.is_changed()
+        || items.is_changed()
+        || inventory.is_changed()
+        || equipment.is_changed()
+        || notice.is_changed()
+        || lists.single().is_ok_and(|list| list.is_changed())
+        || meal.is_changed()
+        || known.is_changed()
+        || activity_changed
 }
 
 fn refresh(
@@ -887,6 +940,41 @@ mod tests {
         assert!(ui.popup_is_open() && !ui.drop_is_open());
         tap(&mut app, KeyCode::KeyF);
         assert!(app.world().resource::<InventoryUiState>().drop_is_open());
+    }
+
+    #[test]
+    fn popup_refreshes_when_chamber_handling_changes_without_an_inventory_write() {
+        use crate::{ranged::RangedPhase, weapon::Hand};
+
+        let item = ItemKind::MethaneMusket;
+        let mut equipment = Equipment::default();
+        equipment.slots.insert(EquipmentSlot::MainHand, item);
+        let mut bag = Inventory::default();
+        assert!(bag.add(ItemKind::MethanePouch, 1));
+        let mut app = app(bag, equipment);
+        click(
+            &mut app,
+            InventoryAction::Select(InventoryRow::Equipped(item, EquipmentSlot::MainHand)),
+        );
+        click(&mut app, InventoryAction::Actions);
+        app.update();
+        assert!(popup_texts(&mut app).contains(&"Empty".into()));
+
+        for (phase, label, can_load) in [
+            (
+                RangedPhase::Reloading { item, elapsed: 0.0 },
+                "Handling ammunition…",
+                false,
+            ),
+            (RangedPhase::Idle, "Empty", true),
+        ] {
+            app.world_mut()
+                .actor_data_mut::<RangedCycle>()
+                .set_phase_for_test(Hand::Main, phase);
+            app.update();
+            assert!(popup_texts(&mut app).iter().any(|text| text == label));
+            assert!(shown_actions(&mut app).contains(&(ItemAction::Load, can_load)));
+        }
     }
 
     #[test]

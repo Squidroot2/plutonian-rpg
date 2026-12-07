@@ -39,8 +39,13 @@ impl PreviewAssets<'_> {
         else {
             return (None, None);
         };
+        let handle = if item == ItemKind::BeaconCore {
+            &assets.core
+        } else {
+            &assets.pickups[&item]
+        };
         let model = models
-            .get(&assets.pickups[&item])
+            .get(handle)
             .expect("preloaded pickup GLB is available to the item preview");
         let image = images.add(Image::new_target_texture(
             TEXTURE_SIZE_PX,

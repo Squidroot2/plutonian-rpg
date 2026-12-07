@@ -182,7 +182,8 @@ Plain waits for elapsed time remain appropriate when no reaction deadline is ass
   After the equipment checks, it verifies that the unarmed player faces the direction of travel
   when sprinting right or toward the camera with Shift held.
   After corpse looting, it checks that an ineligible equip shows a dismissible Strength warning and leaves the gear in the bag.
-  The short beacon interaction verifies that the core is protected in the bag, consumed on turn-in, and lights the beacon.
+  The short beacon interaction verifies that the carried core has a 3D preview,
+  is protected in the bag, is consumed on turn-in, and lights the beacon.
   With screenshots enabled, it captures the level-up banner and sparks after the beacon turn-in in `/tmp/plutonian-level-up.png`.
   The run prints `SMOKE PASS` and its duration, or reports the current phase if it reaches 60 virtual seconds.
 - `--smoke-world` loads the shipped outpost and walks from the starting tent into the courtyard.

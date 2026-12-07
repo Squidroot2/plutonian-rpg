@@ -11,7 +11,9 @@ pub(crate) use self::input::{IgnoreDesktopInput, SmokeInputPlugin};
 use self::{
     equipment::{EquipmentSmoke, EquipmentSmokePlugin},
     input::{ScriptText, ScriptedTextInput},
-    inventory::{InventorySmoke, InventorySmokePlugin, click, walk},
+    inventory::{
+        InventorySmoke, InventorySmokePlugin, PreviewViews, assert_preview_visible, click, walk,
+    },
     spear::{SpearSmoke, SpearSmokePlugin},
 };
 use crate::{
@@ -108,6 +110,8 @@ enum ArenaStep {
     Quest,
     SelectCore,
     CheckCore,
+    CheckCorePreview,
+    CheckCorePreviewClosed,
     TryCoreDrop(Entity),
     CloseCore,
     FrameLevelUp(Entity),
@@ -468,7 +472,7 @@ fn drive(
     >,
     beacon: Query<&PointLight, With<Beacon>>,
     layout: Res<WorldLayout>,
-    captures: Query<(), With<Screenshot>>,
+    (captures, preview_views): (Query<(), With<Screenshot>>, PreviewViews),
     orbit: ResMut<Orbit>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
     commands: SmokeCommands,
@@ -521,6 +525,8 @@ fn drive(
         ArenaStep::Quest
         | ArenaStep::SelectCore
         | ArenaStep::CheckCore
+        | ArenaStep::CheckCorePreview
+        | ArenaStep::CheckCorePreviewClosed
         | ArenaStep::TryCoreDrop(..)
         | ArenaStep::CloseCore
         | ArenaStep::FrameLevelUp(..)
@@ -547,6 +553,8 @@ fn drive(
             transform,
             controller,
             click_action,
+            &preview_views,
+            inventory_smoke.context,
         ),
         ArenaStep::CollectBoulder(..)
         | ArenaStep::CheckBurden { .. }
@@ -771,6 +779,8 @@ fn check_beacon_quest(
     mut transform: Mut<Transform>,
     controller: &Player,
     click_action: impl Fn(&mut Commands, InventoryAction),
+    preview_views: &PreviewViews,
+    ui_context: Option<(Entity, Entity)>,
 ) {
     match *step {
         ArenaStep::Quest if *state.get() == GameState::Playing => {
@@ -845,6 +855,19 @@ fn check_beacon_quest(
                 None,
                 "the core must be protected in inventory"
             );
+            keys.press(KeyCode::KeyE);
+            *step = ArenaStep::CheckCorePreview;
+        }
+        ArenaStep::CheckCorePreview => {
+            assert!(ui.popup_is_open(), "Menu Action must open the core popup");
+            let (_, camera) = ui_context.expect("inventory smoke supplies the world camera");
+            assert_preview_visible(preview_views, camera);
+            keys.press(KeyCode::Escape);
+            *step = ArenaStep::CheckCorePreviewClosed;
+        }
+        ArenaStep::CheckCorePreviewClosed => {
+            assert!(menu.is_on(MenuTab::Inventory));
+            assert!(!ui.popup_is_open());
             *step = ArenaStep::TryCoreDrop(capture(&mut commands, "quest-inventory"));
         }
         ArenaStep::TryCoreDrop(capture) if captures.get(capture).is_err() => {

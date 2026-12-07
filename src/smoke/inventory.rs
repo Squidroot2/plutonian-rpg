@@ -23,6 +23,9 @@ use std::{any::TypeId, time::Duration};
 
 pub(crate) use crate::interaction::pointer_click;
 
+pub(super) type PreviewViews<'w, 's> =
+    Query<'w, 's, (&'static RenderTarget, &'static VisibleEntities), With<Camera3d>>;
+
 pub struct InventorySmokePlugin;
 #[derive(Resource)]
 pub struct InventorySmoke {
@@ -102,10 +105,7 @@ pub(super) fn drive(
     pickups: Query<(&Pickup, &Transform)>,
     actions: Query<(Entity, &InventoryAction)>,
     windows: Query<Entity, With<Window>>,
-    (cameras, views): (
-        Query<Entity, With<FollowCamera>>,
-        Query<(&RenderTarget, &VisibleEntities), With<Camera3d>>,
-    ),
+    (cameras, views): (Query<Entity, With<FollowCamera>>, PreviewViews),
     keyboard: MessageWriter<ScriptedTextInput>,
     commands: SmokeCommands,
 ) {
@@ -301,13 +301,10 @@ fn preview_battery(
     captures: Query<(), With<Screenshot>>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
     ui: Res<InventoryUiState>,
-    views: Query<(&RenderTarget, &VisibleEntities), With<Camera3d>>,
+    views: PreviewViews,
     world_camera: Entity,
     mut commands: SmokeCommands,
 ) {
-    let mut preview_cameras = views
-        .iter()
-        .filter(|(target, _)| target.as_image().is_some());
     match smoke.phase {
         46 => {
             assert!(ui.popup_is_open(), "Menu Action must open the item popup");
@@ -321,24 +318,7 @@ fn preview_battery(
             // Give the offscreen view's render pipelines time to specialize
             // after its camera and the pickup scene are spawned.
             if fixed.elapsed() - smoke.opened_at >= Duration::from_secs(1) {
-                let (_, preview) = preview_cameras
-                    .next()
-                    .expect("popup needs a preview camera");
-                assert!(
-                    preview_cameras.next().is_none(),
-                    "the popup uses only one preview camera"
-                );
-                let meshes = preview.get(TypeId::of::<Mesh3d>());
-                assert!(!meshes.is_empty(), "the preview camera must see the pickup");
-                let (_, world) = views
-                    .get(world_camera)
-                    .expect("the world camera is available");
-                assert!(
-                    meshes
-                        .iter()
-                        .all(|mesh| !world.get(TypeId::of::<Mesh3d>()).contains(mesh)),
-                    "the preview meshes must stay out of the world camera"
-                );
+                assert_preview_visible(&views, world_camera);
                 smoke.screenshot = Some(super::capture(&mut commands, "inventory-item-popup"));
                 smoke.phase = 48;
             }
@@ -354,7 +334,7 @@ fn preview_battery(
             assert!(menu.is_on(MenuTab::Inventory));
             assert!(!ui.popup_is_open());
             assert!(
-                preview_cameras.next().is_none(),
+                views.iter().all(|(target, _)| target.as_image().is_none()),
                 "closing the popup must remove its camera"
             );
             keys.press(KeyCode::KeyQ);
@@ -362,6 +342,28 @@ fn preview_battery(
         }
         _ => (),
     }
+}
+
+pub(super) fn assert_preview_visible(views: &PreviewViews, world_camera: Entity) {
+    let mut previews = views
+        .iter()
+        .filter(|(target, _)| target.as_image().is_some());
+    let (_, preview) = previews.next().expect("popup needs a preview camera");
+    assert!(
+        previews.next().is_none(),
+        "the popup uses only one preview camera"
+    );
+    let meshes = preview.get(TypeId::of::<Mesh3d>());
+    assert!(!meshes.is_empty(), "the preview camera must see the pickup");
+    let (_, world) = views
+        .get(world_camera)
+        .expect("the world camera is available");
+    assert!(
+        meshes
+            .iter()
+            .all(|mesh| !world.get(TypeId::of::<Mesh3d>()).contains(mesh)),
+        "the preview meshes must stay out of the world camera"
+    );
 }
 
 fn recollect_battery(
