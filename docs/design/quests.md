@@ -293,14 +293,12 @@ scenario for that new behavior.
 
 ## Current action producers
 
-Actions are intentionally emitted by gameplay code, not by quest assets.
-  The
-current catalog uses actions for Nemi dialogue and combat, beacon-core recovery
-and delivery, hatch inspection and relay entry, archive-gate opening, and
-survey-log reading.
-  When creating a quest, follow the existing producer for
-the action you depend on so the action is recorded only after the interaction
-actually succeeds.
+Actions are intentionally emitted by gameplay code,
+not by quest assets.
+The authoritative inventory of quest actions lives in [`QuestAction`](../../src/quest.rs),
+each recorded where its gameplay interaction, zone transition, or combat outcome succeeds.
+When creating a quest, follow the existing producer for the action you depend on
+so the action is recorded only after the underlying event succeeds.
 
 ## Implementation map
 

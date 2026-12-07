@@ -13,7 +13,7 @@ use crate::{
     level::Level,
     nemi::react_to_player_hit,
     player::{CharacterProgress, Player},
-    quest::{QuestAction, QuestJournal},
+    quest::QuestJournal,
     world::WorldLayout,
 };
 use std::collections::BTreeSet;
@@ -231,8 +231,9 @@ fn award_experience(
         .sum();
     let mut discovery_xp = 0;
     let mut discoveries = Vec::new();
+    let active_layout = layout.as_deref().copied().unwrap_or(WorldLayout::Outpost);
     if let (Some(locations), Some(transform)) = (locations, transform)
-        && !layout.is_some_and(|layout| *layout == WorldLayout::SmokeArena)
+        && active_layout != WorldLayout::SmokeArena
     {
         for location in &locations.locations {
             let position = Vec3::from_array(location.position);
@@ -247,11 +248,7 @@ fn award_experience(
                 discoveries.push(location.name.clone());
             }
         }
-        if discovered.0.contains(&crate::worm_nest::LOCATION_ID)
-            && !journal.has_occurred(QuestAction::DiscoveredWormNest)
-        {
-            journal.record(QuestAction::DiscoveredWormNest);
-        }
+        crate::worm_nest::sync_discovery_quest(&mut journal, &discovered, active_layout);
     }
     // Like quest XP, gains stop at the level cap; discoveries still get a notice.
     let earned = if Experience::required(progress.level).is_some() {

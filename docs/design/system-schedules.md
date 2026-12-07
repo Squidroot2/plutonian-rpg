@@ -168,7 +168,7 @@ flowchart TD
     Detect --> Defense["player::sync_defense"] --> Resolve
 
     Resolve --> Feedback["Animation, audio, feedback,<br/>and defeated-shot cleanup"]
-    Resolve --> QuestCredit["react_to_npc_deaths<br/>record_cavern_defeats"]
+    Resolve --> QuestCredit["react_to_npc_deaths<br/>record_cavern_defeats<br/>worm_nest::record_broodmother_hit → sight_broodmother → record_broodmother_defeat"]
     Resolve --> Nemi["nemi::react_to_player_hit"]
     Resolve --> Experience["ExperienceUpdates"]
     Interaction --> Experience

@@ -5,13 +5,13 @@ use crate::{
     content::LocationId,
     dialogue::{DialogueRegistry, NoticeId},
     dungeon::{Area, DungeonTarget},
-    experience::ExperienceUpdates,
+    experience::{DiscoveredLocations, ExperienceUpdates},
     interaction::{CorpseLoot, unobstructed},
     loading::{GameAssets, LoadStatus, spawn_static_scenes},
     player::{PLAYER_GROUND_OFFSET, Player},
     quest::{QuestAction, QuestJournal},
     save::EncounterId,
-    world::{SessionEntity, SpawnWorld},
+    world::{SessionEntity, SpawnWorld, WorldLayout},
 };
 use avian3d::prelude::{ColliderConstructorHierarchyReady, SpatialQuery};
 use bevy::{gltf::Gltf, prelude::*};
@@ -21,10 +21,11 @@ use bevy::{gltf::Gltf, prelude::*};
 /// and South Basin while remaining comfortably inside `Outpost` recovery bounds.
 pub(crate) const ORIGIN: Vec3 = Vec3::new(-98.0, -12.0, -68.0);
 pub(crate) const LOCATION_ID: LocationId = LocationId::new("worm_nest");
+pub(crate) const PLAYER_EYE_HEIGHT_M: f32 = 1.55;
 
 const INTERIOR_LANDING_PROBE_HEIGHT: f32 = 2.6;
 const SURFACE_RETURN_PROBE_HEIGHT: f32 = 3.0;
-const PLAYER_EYE_OFFSET_Y: f32 = 1.55 - PLAYER_GROUND_OFFSET;
+const PLAYER_EYE_OFFSET_Y: f32 = PLAYER_EYE_HEIGHT_M - PLAYER_GROUND_OFFSET;
 const BROODMOTHER_SIGHT_RANGE_M: f32 = 26.0;
 
 // Match the Worm Nest notice IDs in data/dialogue/catalog.dialogue.ron.
@@ -93,6 +94,20 @@ pub(crate) fn spawn_surface_entrance(commands: &mut Commands) {
         Name::new("Worm Nest entrance"),
         Transform::from_translation(SURFACE_ENTRANCE),
     ));
+}
+
+/// Activates the Worm Nest quest whenever `worm_nest` is in `discovered` during Outpost sessions.
+pub(crate) fn sync_discovery_quest(
+    journal: &mut QuestJournal,
+    discovered: &DiscoveredLocations,
+    layout: WorldLayout,
+) {
+    if layout == WorldLayout::Outpost
+        && discovered.0.contains(&LOCATION_ID)
+        && !journal.has_occurred(QuestAction::DiscoveredWormNest)
+    {
+        journal.record(QuestAction::DiscoveredWormNest);
+    }
 }
 
 pub(crate) struct WormNestPlugin;
