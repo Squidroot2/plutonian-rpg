@@ -52,7 +52,7 @@ Use the compass and landmarks to orient yourself in the world.
 The map names your latest discovery until you sleep.
 While playing, the HUD label above the compass names your current region
 (such as `OUTPOST / NIVALIS`, `SOUTH BASIN`, `HUSHCAP CAVERNS`, `THE LISTENING FLATS`, or `WORM NEST`),
-falling back to the current area name (`SURFACE` on unnamed surface ground, or `THE OLD RELAY` inside the Relay).
+falling back to the current area name (`SURFACE` on unnamed surface ground, `THE OLD RELAY` inside the Relay, or `THE WORM NEST` inside the nest).
 
 ## Nivalis and the beacon
 
@@ -320,6 +320,16 @@ and guard the cavern entrance.
 Watch for a worm to rear up, move out of its bite, then attack during its recovery.
 A worm bite deals 20 damage before armor; three spear or trident thrusts defeat one.
 After five seconds without taking damage, you recover 10% of maximum health per second.
+
+Beyond the surface worm nest, an open descent burrow leads down into `THE WORM NEST`
+and adds **The Worm Nest** to your Quest Log without requiring the beacon or the Old Relay.
+Inside live tougher many-legged Centiworms that ambush from dark alcoves,
+flying Gullet Moths in the high vaulted cavern,
+and the giant Broodmother in the deepest amber-lit chamber.
+An ice chimney in the entry vestibule lets you climb back to the surface at any time.
+Once defeated, the Broodmother never returns,
+leaving an unlooted corpse across sleep,
+while the nest's worms, Centiworms, Gullet Moths, and chamber drones replenish after six quiet days.
 
 The Old Relay contains an ice worm and a fast biting relay roach.
 In its archive, a rooted Hushcap spits from beside a cracked conduit;

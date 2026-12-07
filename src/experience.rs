@@ -13,7 +13,7 @@ use crate::{
     level::Level,
     nemi::react_to_player_hit,
     player::{CharacterProgress, Player},
-    quest::QuestJournal,
+    quest::{QuestAction, QuestJournal},
     world::WorldLayout,
 };
 use std::collections::BTreeSet;
@@ -246,6 +246,11 @@ fn award_experience(
                 discovery_xp += u64::from(location.xp);
                 discoveries.push(location.name.clone());
             }
+        }
+        if discovered.0.contains(&crate::worm_nest::LOCATION_ID)
+            && !journal.has_occurred(QuestAction::DiscoveredWormNest)
+        {
+            journal.record(QuestAction::DiscoveredWormNest);
         }
     }
     // Like quest XP, gains stop at the level cap; discoveries still get a notice.

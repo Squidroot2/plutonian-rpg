@@ -11,6 +11,11 @@ impl RunSave {
     pub(crate) fn checkpoint(&self) -> Option<&Snapshot> {
         self.0.as_deref()
     }
+
+    #[cfg(test)]
+    pub(crate) fn set_checkpoint(&mut self, snapshot: Snapshot) {
+        self.0 = Some(Arc::new(snapshot));
+    }
 }
 
 #[derive(Clone)]

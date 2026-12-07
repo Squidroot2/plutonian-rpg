@@ -320,7 +320,17 @@ fn check(
     }
     let journal = if let Some(save) = run.checkpoint() {
         match QuestJournal::from_snapshot(catalog.clone(), *layout, &save.journal) {
-            Ok(journal) => journal,
+            Ok(mut journal) => {
+                if save
+                    .discovered_locations
+                    .0
+                    .contains(&crate::worm_nest::LOCATION_ID)
+                    && !journal.has_occurred(crate::quest::QuestAction::DiscoveredWormNest)
+                {
+                    journal.record(crate::quest::QuestAction::DiscoveredWormNest);
+                }
+                journal
+            }
             Err(error) => {
                 slot.reject(error);
                 run.start_fresh();

@@ -453,6 +453,7 @@ fn use_target(
     match event.0 {
         DungeonTarget::Hatch => quest.record(QuestAction::EnteredRelay),
         DungeonTarget::Exit => quest.offer_cavern_report(),
+        DungeonTarget::WormNestEntrance => quest.record(QuestAction::EnteredWormNest),
         _ => {}
     }
     orbit.yaw = transfer.yaw;
@@ -624,5 +625,6 @@ mod tests {
         assert!(!journal.has_occurred(QuestAction::EnteredRelay));
         assert!(!journal.has_occurred(QuestAction::ReportedArchiveHushcap));
         assert!(!journal.has_occurred(QuestAction::InspectedSealedHatch));
+        assert!(!journal.has_occurred(QuestAction::EnteredWormNest));
     }
 }

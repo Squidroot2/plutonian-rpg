@@ -20,7 +20,7 @@ use crate::{
         EAST_SIDE_POCKET_LOCAL, GALLERY_CENTER_LOCAL, INTERIOR_EXIT_LOCAL, INTERIOR_LANDING_LOCAL,
         ORIGIN, REVEAL_POINT_LOCAL, SURFACE_ENTRANCE, SURFACE_RETURN_LEDGE,
         VAULTED_CAVERN_CENTER_LOCAL, VAULTED_CAVERN_CLEAR_MAX_LOCAL,
-        VAULTED_CAVERN_CLEAR_MIN_LOCAL, WEST_ALCOVE_LOCAL, WormNestEntranceGate,
+        VAULTED_CAVERN_CLEAR_MIN_LOCAL, WEST_ALCOVE_LOCAL,
     },
 };
 use bevy::ecs::system::RunSystemOnce;
@@ -49,18 +49,18 @@ fn worm_nest_interior_collision_route_and_sightline_reveal() {
     );
     let world = app.world_mut();
     assert!(
-        !world
+        world
             .query::<&DungeonTarget>()
             .iter(world)
             .any(|target| *target == DungeonTarget::WormNestEntrance),
-        "surface Worm Nest entrance must stay unpublished in normal runs until #401"
+        "surface Worm Nest entrance must be published in normal Outpost runs"
     );
     assert!(
         world
             .query::<&DungeonTarget>()
             .iter(world)
             .any(|target| *target == DungeonTarget::WormNestExit),
-        "interior Worm Nest return target must be ready for headless and #401 use"
+        "interior Worm Nest return target must be ready"
     );
 
     app.world_mut()
@@ -76,12 +76,7 @@ fn worm_nest_interior_collision_route_and_sightline_reveal() {
 
 #[test]
 fn worm_nest_transfer_cycle_rejections_and_fall_recovery() {
-    let mut app = game();
-    step_until(&mut app, 10_000, |world| {
-        *world.resource::<State<GameState>>().get() == GameState::Title
-    });
-    app.world_mut().resource_mut::<WormNestEntranceGate>().0 = true;
-    load_session(&mut app);
+    let mut app = playing_game();
 
     assert_surface_pin_and_rejections(&mut app);
     assert_descend_cycle_and_reset(&mut app);
@@ -177,11 +172,16 @@ fn assert_surface_pin_and_rejections(app: &mut App) {
         Some(InteractionTarget::Dungeon(DungeonTarget::WormNestEntrance))
     );
 
-    // Wrong-area return trigger must fail while on the Surface.
+    // Wrong-area return trigger must fail while on the Surface, and no rejection advances entry.
     app.world_mut()
         .trigger(UseDungeonTarget(DungeonTarget::WormNestExit));
     app.update();
     assert_eq!(app.world().actor_data::<Player>().area, Area::Surface);
+    assert!(
+        !app.world()
+            .resource::<QuestJournal>()
+            .has_occurred(QuestAction::EnteredWormNest)
+    );
 }
 
 fn assert_descend_cycle_and_reset(app: &mut App) {
@@ -218,6 +218,8 @@ fn assert_descend_cycle_and_reset(app: &mut App) {
         0
     );
     let journal = world.resource::<QuestJournal>();
+    assert!(journal.has_occurred(QuestAction::DiscoveredWormNest));
+    assert!(journal.has_occurred(QuestAction::EnteredWormNest));
     assert!(!journal.has_occurred(QuestAction::EnteredRelay));
     assert!(!journal.has_occurred(QuestAction::ReportedArchiveHushcap));
     assert!(!journal.has_occurred(QuestAction::InspectedSealedHatch));
@@ -2367,4 +2369,379 @@ fn assert_capsule_segment(
             .is_none(),
         "segment {label} ({from:?} -> {to:?}) must be passable"
     );
+}
+
+fn worm_nest_entry(world: &World) -> Option<(usize, &[usize])> {
+    world
+        .resource::<QuestJournal>()
+        .entries()
+        .find(|(quest, _)| quest.id == crate::quest::WORM_NEST)
+        .map(|(_, progress)| {
+            let active = match progress.outcome {
+                crate::quest::QuestOutcome::Active(index) => index,
+                crate::quest::QuestOutcome::Completed => usize::MAX,
+                crate::quest::QuestOutcome::Failed(_) => usize::MAX - 1,
+            };
+            (active, progress.completed.as_slice())
+        })
+}
+
+fn assert_worm_nest_stage(world: &World, expected_objective: usize, expected_completed: &[usize]) {
+    let journal = world.resource::<QuestJournal>();
+    assert_eq!(
+        journal.status(crate::quest::WORM_NEST),
+        Some(QuestStatus::Active)
+    );
+    let (active, completed) = worm_nest_entry(world).expect("worm_nest quest entry");
+    assert_eq!(active, expected_objective);
+    assert_eq!(completed, expected_completed);
+}
+
+fn assert_worm_nest_complete(world: &World) {
+    let journal = world.resource::<QuestJournal>();
+    assert_eq!(
+        journal.status(crate::quest::WORM_NEST),
+        Some(QuestStatus::Completed)
+    );
+    let (_, completed) = worm_nest_entry(world).expect("worm_nest quest entry");
+    assert_eq!(completed, &[0, 1, 2]);
+}
+
+fn broodmother_xp_and_quest_xp(world: &World) -> (u64, u64) {
+    let brood_xp = u64::from(
+        world
+            .resource::<crate::content::Enemies>()
+            .get(crate::content::EnemyArchetype::Broodmother.id())
+            .expect("broodmother catalog entry")
+            .body()
+            .experience,
+    );
+    let quest_xp = world
+        .resource::<QuestJournal>()
+        .completion_reward(crate::quest::WORM_NEST)
+        .expect("worm_nest completion reward");
+    (brood_xp, quest_xp)
+}
+
+fn descend_into_worm_nest_from_cove(app: &mut App) {
+    super::outpost::place_player(app, SURFACE_RETURN_LEDGE + Vec3::Y * PLAYER_GROUND_OFFSET);
+    assert_eq!(
+        app.world().resource::<Nearby>().0.map(|(_, target)| target),
+        Some(InteractionTarget::Dungeon(DungeonTarget::WormNestEntrance))
+    );
+    tap_key(app, KeyCode::KeyE, "e");
+    step_until(app, 60, |world| {
+        world.actor_data::<Player>().area == Area::WormNest && world.actor_data::<Player>().grounded
+    });
+}
+
+fn climb_out_of_worm_nest(app: &mut App) {
+    super::outpost::place_player(
+        app,
+        ORIGIN + INTERIOR_EXIT_LOCAL + Vec3::new(0.0, PLAYER_GROUND_OFFSET, -1.8),
+    );
+    assert_eq!(
+        app.world().resource::<Nearby>().0.map(|(_, target)| target),
+        Some(InteractionTarget::Dungeon(DungeonTarget::WormNestExit))
+    );
+    tap_key(app, KeyCode::KeyE, "e");
+    step_until(app, 60, |world| {
+        world.actor_data::<Player>().area == Area::Surface && world.actor_data::<Player>().grounded
+    });
+}
+
+fn defeat_encounter_with_hit(app: &mut App, target: Entity) {
+    let attacker = app.world().player_entity();
+    app.world_mut().write_message(Hit {
+        source: attacker,
+        target,
+        damage: u16::MAX,
+        contact: None,
+    });
+    step_until(app, 10, |world| world.get::<Dead>(target).is_some());
+}
+
+fn sleep_days_at_outpost_bed(app: &mut App, days: u32) {
+    app.world_mut()
+        .actor_data_mut::<crate::player::PlayerName>()
+        .0 = "Worm Nest Quest".into();
+    app.world_mut().actor_data_mut::<Player>().area = Area::Surface;
+    super::outpost::place_player(app, WorldLayout::Outpost.start());
+    for _ in 0..days {
+        let bed = app
+            .world_mut()
+            .query_filtered::<Entity, With<Bed>>()
+            .single(app.world())
+            .expect("outpost bed");
+        app.world_mut().write_message(SaveAtBed(bed));
+        app.update();
+    }
+}
+
+#[test]
+fn worm_nest_quest_discovery_sightline_defeat_persistence_and_rollback() {
+    let mut app = playing_game();
+    assert_discovery_and_entry_progression(&mut app);
+    assert_sightline_occlusion_non_facing_and_decoys(&mut app);
+    assert_defeat_rollback_repeat_visit_and_renewal(&mut app);
+}
+
+fn assert_discovery_and_entry_progression(app: &mut App) {
+    let worm_nest_id = crate::worm_nest::LOCATION_ID;
+    let world = app.world();
+    assert_eq!(
+        world
+            .resource::<QuestJournal>()
+            .status(crate::quest::WORM_NEST),
+        None
+    );
+    assert!(!world.resource::<QuestJournal>().beacon_powered());
+    assert!(
+        !world
+            .actor_data::<crate::experience::DiscoveredLocations>()
+            .0
+            .contains(&worm_nest_id)
+    );
+
+    // Reaching the surface cove discovers worm_nest once and activates Enter without Relay/beacon.
+    let xp_before = earned_xp(world);
+    let pin_xp = u64::from(
+        world
+            .resource::<Locations>()
+            .locations
+            .iter()
+            .find(|location| location.id == worm_nest_id)
+            .expect("shipped worm_nest location")
+            .xp,
+    );
+    super::outpost::place_player(app, SURFACE_RETURN_LEDGE + Vec3::Y * PLAYER_GROUND_OFFSET);
+    assert_eq!(earned_xp(app.world()), xp_before + pin_xp);
+    assert_worm_nest_stage(app.world(), 0, &[]);
+
+    // Rejected wrong-area or blocked interaction must never settle Enter the worm nest.
+    app.world_mut()
+        .trigger(UseDungeonTarget(DungeonTarget::WormNestExit));
+    app.update();
+    assert_worm_nest_stage(app.world(), 0, &[]);
+
+    // Successful descent settles Enter the worm nest and advances to Explore the worm nest.
+    descend_into_worm_nest_from_cove(app);
+    assert_worm_nest_stage(app.world(), 1, &[0]);
+    assert_eq!(earned_xp(app.world()), xp_before + pin_xp);
+}
+
+fn assert_sightline_occlusion_non_facing_and_decoys(app: &mut App) {
+    // Behind the authored bend, passive sight stays blocked even while killing other burrowers.
+    super::outpost::place_player(
+        app,
+        ORIGIN + APPROACH_BEND_MID_LOCAL + Vec3::Y * PLAYER_GROUND_OFFSET,
+    );
+    for _ in 0..4 {
+        app.update();
+    }
+    assert_worm_nest_stage(app.world(), 1, &[0]);
+
+    for decoy_id in [
+        "worm_nest_bend_centiworm",
+        "worm_nest_vaulted_west_moth",
+        "worm_nest_brood_south_drone",
+    ] {
+        let decoy = super::encounter(
+            app.world_mut(),
+            EncounterId::Added(ContentId::new(decoy_id)),
+        );
+        defeat_encounter_with_hit(app, decoy);
+    }
+    assert_worm_nest_stage(app.world(), 1, &[0]);
+
+    // Wrong area (Surface) must never trigger Broodmother sight credit.
+    app.world_mut().actor_data_mut::<Player>().area = Area::Surface;
+    super::outpost::place_player(
+        app,
+        ORIGIN + REVEAL_POINT_LOCAL + Vec3::Y * PLAYER_GROUND_OFFSET,
+    );
+    for _ in 0..4 {
+        app.update();
+    }
+    assert_worm_nest_stage(app.world(), 1, &[0]);
+
+    // Entering Area::WormNest at the reveal throat settles Explore regardless of camera/player facing.
+    app.world_mut().actor_data_mut::<Player>().area = Area::WormNest;
+    app.world_mut().resource_mut::<Orbit>().yaw = std::f32::consts::PI;
+    app.world_mut().actor_data_mut::<Transform>().rotation =
+        Quat::from_rotation_y(std::f32::consts::PI);
+    for _ in 0..3 {
+        app.update();
+    }
+    assert_worm_nest_stage(app.world(), 2, &[0, 1]);
+}
+
+fn assert_defeat_rollback_repeat_visit_and_renewal(app: &mut App) {
+    let broodmother_id = EncounterId::Added(crate::broodmother::ENCOUNTER_ID);
+    let (brood_xp, quest_xp) = broodmother_xp_and_quest_xp(app.world());
+
+    // Save a pre-fight bed checkpoint with Defeat the worm queen active.
+    climb_out_of_worm_nest(app);
+    sleep_days_at_outpost_bed(app, 1);
+    let pre_fight_xp = earned_xp(app.world());
+
+    // Defeat the Broodmother inside the nest and verify completion + single XP award.
+    descend_into_worm_nest_from_cove(app);
+    let broodmother = super::encounter(app.world_mut(), broodmother_id);
+    defeat_encounter_with_hit(app, broodmother);
+    assert_worm_nest_complete(app.world());
+    assert_eq!(earned_xp(app.world()), pre_fight_xp + brood_xp + quest_xp);
+
+    // Death rollback restores pre-fight journal objective, living Broodmother, and pre-fight XP.
+    let player = app.world().player_entity();
+    app.world_mut().write_message(Hit {
+        source: player,
+        target: player,
+        damage: u16::MAX,
+        contact: None,
+    });
+    step_until(app, 50, |world| {
+        *world.resource::<State<GameState>>().get() == GameState::GameOver
+    });
+    load_session(app);
+    step_until(app, 60, |world| world.actor_data::<Player>().grounded);
+    assert_worm_nest_stage(app.world(), 2, &[0, 1]);
+    assert_eq!(earned_xp(app.world()), pre_fight_xp);
+    let restored_queen = super::encounter(app.world_mut(), broodmother_id);
+    assert!(app.world().get::<Dead>(restored_queen).is_none());
+
+    // Complete again, clear one of every disposable family, repeat-visit, renew, and reload.
+    descend_into_worm_nest_from_cove(app);
+    let broodmother = super::encounter(app.world_mut(), broodmother_id);
+    defeat_encounter_with_hit(app, broodmother);
+    assert_worm_nest_complete(app.world());
+    for disposable in [
+        "worm_nest_vestibule_west_worm",
+        "worm_nest_west_alcove_centiworm",
+        "worm_nest_vaulted_west_moth",
+        "worm_nest_brood_west_drone",
+    ] {
+        let entity = super::encounter(
+            app.world_mut(),
+            EncounterId::Added(ContentId::new(disposable)),
+        );
+        defeat_encounter_with_hit(app, entity);
+    }
+    let xp_after_clear = earned_xp(app.world());
+
+    // Leaving and reentering preserves completion without extra XP.
+    climb_out_of_worm_nest(app);
+    descend_into_worm_nest_from_cove(app);
+    assert_worm_nest_complete(app.world());
+    assert_eq!(earned_xp(app.world()), xp_after_clear);
+
+    // Sleeping through Area::WormNest renewal and reloading keeps the queen dead while disposables return.
+    climb_out_of_worm_nest(app);
+    sleep_days_at_outpost_bed(app, crate::save::RESPAWN_DAYS);
+    load_session(app);
+    assert_worm_nest_complete(app.world());
+    assert_eq!(earned_xp(app.world()), xp_after_clear);
+    let reloaded_queen = super::encounter(app.world_mut(), broodmother_id);
+    assert!(app.world().get::<Dead>(reloaded_queen).is_some());
+    for returning in [
+        "worm_nest_vestibule_west_worm",
+        "worm_nest_west_alcove_centiworm",
+        "worm_nest_vaulted_west_moth",
+        "worm_nest_brood_west_drone",
+    ] {
+        let entity = super::encounter(
+            app.world_mut(),
+            EncounterId::Added(ContentId::new(returning)),
+        );
+        assert!(app.world().get::<Dead>(entity).is_none());
+    }
+}
+
+#[test]
+fn worm_nest_early_damage_single_hit_kill_and_loaded_discovery_checkpoint() {
+    assert_early_non_lethal_hit_advances_exploration_before_passive_sight();
+    assert_single_lethal_hit_completes_explore_and_defeat_together();
+    assert_loaded_discovered_checkpoint_activates_without_repaying_xp();
+}
+
+fn prepare_occluded_nest_explore() -> (App, Entity) {
+    let mut app = playing_game();
+    descend_into_worm_nest_from_cove(&mut app);
+    assert_worm_nest_stage(app.world(), 1, &[0]);
+
+    super::outpost::place_player(
+        &mut app,
+        ORIGIN + APPROACH_BEND_MID_LOCAL + Vec3::Y * PLAYER_GROUND_OFFSET,
+    );
+    for _ in 0..4 {
+        app.update();
+    }
+    assert_worm_nest_stage(app.world(), 1, &[0]);
+    let broodmother = super::encounter(
+        app.world_mut(),
+        EncounterId::Added(crate::broodmother::ENCOUNTER_ID),
+    );
+    (app, broodmother)
+}
+
+fn assert_early_non_lethal_hit_advances_exploration_before_passive_sight() {
+    let (mut app, broodmother) = prepare_occluded_nest_explore();
+    let attacker = app.world().player_entity();
+    app.world_mut().write_message(Hit {
+        source: attacker,
+        target: broodmother,
+        damage: 5,
+        contact: None,
+    });
+    app.update();
+    assert!(app.world().get::<Dead>(broodmother).is_none());
+    assert_worm_nest_stage(app.world(), 2, &[0, 1]);
+}
+
+fn assert_single_lethal_hit_completes_explore_and_defeat_together() {
+    let (mut app, broodmother) = prepare_occluded_nest_explore();
+    let (brood_xp, quest_xp) = broodmother_xp_and_quest_xp(app.world());
+    let xp_before = earned_xp(app.world());
+    defeat_encounter_with_hit(&mut app, broodmother);
+    assert_worm_nest_complete(app.world());
+    assert_eq!(earned_xp(app.world()), xp_before + brood_xp + quest_xp);
+    app.update();
+    assert_eq!(earned_xp(app.world()), xp_before + brood_xp + quest_xp);
+}
+
+fn assert_loaded_discovered_checkpoint_activates_without_repaying_xp() {
+    let mut app = playing_game();
+    sleep_days_at_outpost_bed(&mut app, 1);
+    let mut snapshot = app
+        .world()
+        .resource::<RunSave>()
+        .checkpoint()
+        .cloned()
+        .expect("saved bed checkpoint");
+    snapshot
+        .discovered_locations
+        .0
+        .insert(crate::worm_nest::LOCATION_ID);
+    assert!(
+        !snapshot
+            .journal
+            .has_occurred(QuestAction::DiscoveredWormNest),
+        "baseline checkpoint must not already have DiscoveredWormNest recorded"
+    );
+    let saved_xp = snapshot.player_experience().0;
+    app.world_mut()
+        .resource_mut::<RunSave>()
+        .set_checkpoint(snapshot);
+
+    load_session(&mut app);
+    assert_worm_nest_stage(app.world(), 0, &[]);
+    assert_eq!(earned_xp(app.world()), saved_xp);
+
+    // Stepping into the worm_nest cove after load must not repay discovery XP.
+    super::outpost::place_player(
+        &mut app,
+        SURFACE_RETURN_LEDGE + Vec3::Y * PLAYER_GROUND_OFFSET,
+    );
+    assert_eq!(earned_xp(app.world()), saved_xp);
+    assert_worm_nest_stage(app.world(), 0, &[]);
 }

@@ -222,9 +222,15 @@ After Resolve, animation, reactions and presentation can use confirmed outcomes 
   with no explicit Resolve edge ([`src/player.rs`](../../src/player.rs), [`src/crossing.rs`](../../src/crossing.rs)).
 
 `ExperiencePlugin` orders `ExperienceUpdates` after Resolve, interaction and Nemi's confirmed-hit reaction ([`src/experience.rs`](../../src/experience.rs)).
-`quest::react_to_npc_deaths` and `cave::record_cavern_defeats` run between Resolve and `ExperienceUpdates`
-so their journal credit is available for the reward pass ([`src/quest.rs`](../../src/quest.rs), [`src/cave.rs`](../../src/cave.rs)).
-`award_experience` also records location discoveries for the Map tab.
+`quest::react_to_npc_deaths`, `cave::record_cavern_defeats`,
+and `worm_nest::record_broodmother_hit` → `worm_nest::sight_broodmother` → `worm_nest::record_broodmother_defeat`
+run between Resolve and `ExperienceUpdates`
+so their journal credit is available for the reward pass
+([`src/quest.rs`](../../src/quest.rs), [`src/cave.rs`](../../src/cave.rs), [`src/worm_nest.rs`](../../src/worm_nest.rs)).
+`award_experience` also records location discoveries for the Map tab
+and activates the Worm Nest quest once `worm_nest` is discovered,
+while `loading::check` activates the quest without repaying discovery XP when loading a checkpoint where `worm_nest` was already discovered
+([`src/experience.rs`](../../src/experience.rs), [`src/loading.rs`](../../src/loading.rs)).
 It triggers `LevelGained` only when the award advances the player,
 driving the banner and burst in [`src/level_up.rs`](../../src/level_up.rs)
 and the chime in [`src/combat_audio.rs`](../../src/combat_audio.rs).
