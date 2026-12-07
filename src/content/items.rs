@@ -273,9 +273,8 @@ enum ArmorSlot {
 impl ItemDefinition {
     pub(crate) fn stacks(&self) -> bool {
         match self.kind {
-            ItemType::Material | ItemType::Food { .. } => true,
-            ItemType::Bulky
-            | ItemType::QuestItem
+            ItemType::Material | ItemType::Food { .. } | ItemType::Bulky => true,
+            ItemType::QuestItem
             | ItemType::Manual { .. }
             | ItemType::Armor { .. }
             | ItemType::Weapon { .. } => false,

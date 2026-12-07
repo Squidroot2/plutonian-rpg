@@ -556,23 +556,26 @@ mod tests {
     }
 
     #[test]
-    fn materials_and_food_merge_but_gear_manuals_and_quest_items_stay_separate() {
+    fn bag_and_chest_entries_follow_the_catalog_type() {
         let catalog = include_str!("../data/items/catalog.item.ron");
-        let items: Items = ron::from_str(&catalog.replace("kind: Bulky", "kind: QuestItem"))
-            .expect("catalog with a second quest item");
+        let quest_catalog: Items =
+            ron::from_str(&catalog.replace("kind: Bulky", "kind: QuestItem"))
+                .expect("catalog with a second quest item");
+        let items = test_items();
         let soup = ItemKind::parse("worm_shroom_soup").expect("food fixture");
-        let mut bag = Inventory::default();
-        let mut chest = Inventory::default();
-        for (item, entry_count) in [
-            (ItemKind::MethanePouch, 1),
-            (soup, 1),
-            (ItemKind::MethaneMusket, 3),
-            (ItemKind::FieldArmor, 3),
-            (ItemKind::HealManual, 3),
-            (ItemKind::LargeBoulder, 3),
+        for (catalog, item, entry_count) in [
+            (items, ItemKind::MethanePouch, 1),
+            (items, soup, 1),
+            (items, ItemKind::LargeBoulder, 1),
+            (items, ItemKind::MethaneMusket, 3),
+            (items, ItemKind::FieldArmor, 3),
+            (items, ItemKind::HealManual, 3),
+            (&quest_catalog, ItemKind::LargeBoulder, 3),
         ] {
-            assert!(bag.add(item, 1, &items));
-            assert!(bag.add(item, 2, &items));
+            let mut bag = Inventory::default();
+            let mut chest = Inventory::default();
+            assert!(bag.add(item, 1, catalog));
+            assert!(bag.add(item, 2, catalog));
             assert_eq!(bag.count(item), 3);
             assert_eq!(
                 bag.entries().filter(|entry| entry.item == item).count(),
@@ -585,10 +588,11 @@ mod tests {
                 chest.entries().filter(|entry| entry.item == item).count(),
                 entry_count
             );
+            assert!(chest.validate_catalog(catalog).is_ok());
         }
-        assert!(!chest.deposit(ItemKind::FieldArmor, 1, 1, &items));
-        assert!(!chest.deposit(soup, 1, 1, &items));
-        assert!(chest.validate_catalog(&items).is_ok());
+        let mut bag = Inventory::default();
+        assert!(!bag.deposit(ItemKind::FieldArmor, 1, 1, items));
+        assert!(!bag.deposit(soup, 1, 1, items));
     }
 
     #[test]
