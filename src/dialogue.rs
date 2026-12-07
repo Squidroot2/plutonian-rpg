@@ -548,11 +548,8 @@ pub(crate) fn finish_close(mut dialogue: ResMut<Dialogue>) {
 }
 
 pub(crate) fn handle_input(
-    (keys, mouse, bindings): (
-        Res<ButtonInput<KeyCode>>,
-        Res<ButtonInput<MouseButton>>,
-        Res<Keybinds>,
-    ),
+    keys: Res<ButtonInput<KeyCode>>,
+    bindings: Res<Keybinds>,
     (catalog, handlers, items): (Res<DialogueCatalog>, Res<DialogueRegistry>, Res<Items>),
     (mut dialogue, mut click, mut next_state): (
         ResMut<Dialogue>,
@@ -589,7 +586,7 @@ pub(crate) fn handle_input(
         return;
     }
     let enter = keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter]);
-    let advance = enter || bindings.just_pressed_any(Control::Interact, &keys, &mouse);
+    let advance = enter || bindings.just_pressed(Control::MenuAction, &keys);
     let Some(screen) = dialogue.screen() else {
         return;
     };

@@ -145,7 +145,17 @@ The bed saves your level progress and attributes.
 Inventory starts empty and stacks items by type.
 Pickups transfer their whole stack when you press E near them and have a clear line of sight.
 Inventory rows show quantity and total weight, including equipped copies.
+Each gear copy has its own row,
+and bagged ranged weapons show whether that copy is loaded or empty.
 Select a row to see per-unit weight and item details.
+Press E (Menu Action) or choose **Actions** to inspect the selected item.
+The popup shows a rotating model,
+the item's description, per-unit weight, stack weight for multiple copies,
+and its scrip value when it has one.
+Use Menu Up and Menu Down (W/S by default) to highlight an action,
+then press Menu Action or Enter to use it.
+You can also point at an action and click it.
+Choose **Close** or press Escape to return to the list.
 
 Carried weight includes equipped gear.
 At starting Endurance, running, sprinting, jumping, and dodging require a load of 60 kg or less.
@@ -248,6 +258,12 @@ the number of methane pouches in your backpack.
 Loaded rounds are not counted, and the readout is dimmed while holstered.
 A loaded musket stays loaded in your bag, on the weapon rack, and in chests,
 so you can carry several loaded and swap mid-fight through the equipment menu.
+In the Inventory item popup, choose **Load** or **Unload** for one equipped hand or one copy in your bag.
+Both take the weapon's normal reload time,
+even while you keep the menu open.
+Load takes one methane pouch from your bag when it finishes;
+Unload returns one.
+If the bag cannot accept the returned pouch, the weapon stays loaded.
 
 Hold the off-hand attack to aim: the camera tightens over your shoulder,
 a crosshair appears, and movement slows while sprinting and dodging lock.

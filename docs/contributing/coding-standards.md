@@ -74,10 +74,11 @@ Observers run at trigger time
 with fresh query access,
 and every mutation point
 stays enumerable.
-In code: `DischargeChamber`
-and `FinishReload` observers
-in `src/ranged.rs`, mirroring
-the equipment observers.
+In code: the `DischargeChamber` observer in
+[`src/ranged.rs`](../../src/ranged.rs)
+and the `FinishChamber` observer in
+[`src/ranged/handling.rs`](../../src/ranged/handling.rs),
+mirroring the equipment observers.
 
 ## Testable mechanics are pure functions
 

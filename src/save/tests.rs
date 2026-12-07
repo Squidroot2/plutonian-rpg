@@ -1369,6 +1369,9 @@ fn save_round_trip_preserves_loaded_counts_in_bag_chest_and_rack() {
         .equip(&mut bag, ItemKind::MethaneMusket, 5, 5, test_items())
         .expect("equip a loaded musket");
     assert!(equipment.is_loaded(EquipmentSlot::MainHand));
+    // The menu loads one remaining bag copy without changing its quantity.
+    assert!(bag.remove(ItemKind::MethanePouch, 1));
+    bag.set_one_loaded(ItemKind::MethaneMusket, true);
     world.set_player_data((bag, equipment));
     world
         .resource_mut::<ChestStorage>()
@@ -1382,7 +1385,8 @@ fn save_round_trip_preserves_loaded_counts_in_bag_chest_and_rack() {
     interact_with(&mut world, bed);
     let saved = read_save(&dir.path()).expect("read loaded checkpoint");
     assert_eq!(saved.inventory.count(ItemKind::MethaneMusket), 1);
-    assert_eq!(saved.inventory.loaded_count(ItemKind::MethaneMusket), 0);
+    assert_eq!(saved.inventory.loaded_count(ItemKind::MethaneMusket), 1);
+    assert_eq!(saved.inventory.count(ItemKind::MethanePouch), 2);
     assert_eq!(
         saved.equipment.get(EquipmentSlot::MainHand),
         Some(ItemKind::MethaneMusket)

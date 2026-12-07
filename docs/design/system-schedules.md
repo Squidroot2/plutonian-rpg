@@ -123,8 +123,10 @@ and settles defeated corpses onto walkable cavern floor after `CombatSystems::Re
   the `finish_cast` observer applies the completed cast's effect.
   Power projectiles enter the shared player-shot path below ([`src/powers.rs`](../../src/powers.rs)).
   The player `RangedPlugin` chains `aim` → `cycle` after `pause`.
-  Its `discharge_chamber` and `finish_reload` observers update equipment and inventory when triggered by the cycle,
-  so those writes happen before frame combat reads the actor state ([`src/ranged.rs`](../../src/ranged.rs)).
+   The cycle triggers `discharge_chamber` for a shot and `handling::finish` for a completed chamber transfer,
+   so equipment and inventory writes happen before frame combat reads the actor state
+   ([`src/ranged.rs`](../../src/ranged.rs), [`src/ranged/handling.rs`](../../src/ranged/handling.rs)).
+   The inventory popup starts timed transfers through the `HandleChamber` observer.
   Both input paths require `Playing` and no open dialogue;
   there is no explicit order between `cast` and the ranged chain.
 
@@ -290,7 +292,13 @@ and [Respawning](respawning.md) and [Shops](shops.md) for sleep's effects.
   ([`src/attributes.rs`](../../src/attributes.rs)).
 - `InventoryUiPlugin` chains `sync_inventory_rows` → `navigate_items` → `edit_quantity` →
   `reconcile_selection` → (`refresh_controls`, `refresh_labels`) after `AttributeUpdates` when `Items` is available.
-  The selection and refresh group runs when the inventory panel changes ([`src/ui/inventory_ui.rs`](../../src/ui/inventory_ui.rs)).
+   The selection and refresh group runs when the inventory panel changes ([`src/ui/inventory_ui.rs`](../../src/ui/inventory_ui.rs)).
+   The item popup's `keyboard` runs after `edit_quantity` and before `reconcile_selection`.
+   After reconciliation, the popup chains `sync_view` → `refresh` → `preview::rotate`
+   so it draws the current selection.
+   `sync_view` updates the preview only when the displayed row changes,
+   and `refresh` updates the details and buttons when their inputs change
+   ([`src/ui/inventory_ui/item_popup.rs`](../../src/ui/inventory_ui/item_popup.rs)).
   Inventory and equipment observers handle requests;
   `EquipmentPlugin`'s `sync_worn` runs after Detect when `GameAssets` exists,
   so attachments reflect draw and holster changes ([`src/inventory.rs`](../../src/inventory.rs), [`src/equipment.rs`](../../src/equipment.rs)).
@@ -348,6 +356,9 @@ after other systems have had a chance to respect the open UI
 ([`src/ui/menu_ui.rs`](../../src/ui/menu_ui.rs), [`src/interaction.rs`](../../src/interaction.rs)).
 `dismiss_prompt`, `close_strength_warning` and `close_marksmanship_warning` explicitly follow `menu_ui::close`
 ([`src/ui/inventory_ui.rs`](../../src/ui/inventory_ui.rs)).
+The item popup's `cleanup` follows `dismiss_prompt`
+so the view and its preview scene are gone when the menu closes
+([`src/ui/inventory_ui/item_popup.rs`](../../src/ui/inventory_ui/item_popup.rs)).
 In `Playing`, `powers::maintain` cancels casting when dialogue is open,
 and `ranged::maintain` clears aim and cancels the firing cycle when dialogue is open
 ([`src/powers.rs`](../../src/powers.rs), [`src/ranged.rs`](../../src/ranged.rs)).

@@ -181,18 +181,38 @@ impl Equipment {
         marksmanship: u8,
         items: &Items,
     ) -> Result<bool, &'static str> {
-        let gear = items[item].gear().ok_or("This item cannot be equipped.")?;
-        let slot = if items[item].fits_slot(EquipmentSlot::OffHand)
-            && self
-                .weapon(EquipmentSlot::MainHand, items)
-                .is_some_and(|weapon| weapon.handedness() == Handedness::OneHanded)
-            && self.get(EquipmentSlot::OffHand).is_none()
-        {
-            EquipmentSlot::OffHand
-        } else {
-            gear.slot
-        };
-        self.equip_in(bag, slot, item, strength, marksmanship, items)
+        self.equip_copy(bag, item, strength, marksmanship, items, None)
+    }
+
+    pub(crate) fn quick_slot(&self, items: &Items, item: ItemKind) -> Option<EquipmentSlot> {
+        let gear = items[item].gear()?;
+        Some(
+            if items[item].fits_slot(EquipmentSlot::OffHand)
+                && self
+                    .weapon(EquipmentSlot::MainHand, items)
+                    .is_some_and(|weapon| weapon.handedness() == Handedness::OneHanded)
+                && self.get(EquipmentSlot::OffHand).is_none()
+            {
+                EquipmentSlot::OffHand
+            } else {
+                gear.slot
+            },
+        )
+    }
+
+    fn equip_copy(
+        &mut self,
+        bag: &mut Inventory,
+        item: ItemKind,
+        strength: u8,
+        marksmanship: u8,
+        items: &Items,
+        loaded: Option<bool>,
+    ) -> Result<bool, &'static str> {
+        let slot = self
+            .quick_slot(items, item)
+            .ok_or("This item cannot be equipped.")?;
+        self.equip_copy_in(bag, slot, item, strength, marksmanship, items, loaded)
     }
 
     pub fn equip_in(
@@ -203,6 +223,19 @@ impl Equipment {
         strength: u8,
         marksmanship: u8,
         items: &Items,
+    ) -> Result<bool, &'static str> {
+        self.equip_copy_in(bag, slot, item, strength, marksmanship, items, None)
+    }
+
+    fn equip_copy_in(
+        &mut self,
+        bag: &mut Inventory,
+        slot: EquipmentSlot,
+        item: ItemKind,
+        strength: u8,
+        marksmanship: u8,
+        items: &Items,
+        loaded: Option<bool>,
     ) -> Result<bool, &'static str> {
         if !items[item].fits_slot(slot) {
             return Err("This item cannot be equipped in that slot.");
@@ -251,7 +284,11 @@ impl Equipment {
         {
             return Err("The bag cannot accept the displaced equipment.");
         }
-        let Some(drawn_loaded) = bag.take(item, 1) else {
+        let drawn_loaded = match loaded {
+            Some(loaded) => bag.take_copy(item, loaded),
+            None => bag.take(item, 1),
+        };
+        let Some(drawn_loaded) = drawn_loaded else {
             return Err("This item is no longer in the bag.");
         };
         for (old_slot, old, was_loaded) in displaced {
@@ -288,6 +325,7 @@ impl Equipment {
 #[derive(Event)]
 pub enum EquipRequest {
     Quick(ItemKind),
+    QuickCopy(ItemKind, bool),
     InSlot(EquipmentSlot, ItemKind),
 }
 #[derive(Event)]
@@ -348,6 +386,10 @@ fn equip(
         EquipRequest::Quick(item) => (
             item,
             equipment.equip(&mut bag, item, strength, marksmanship, &items),
+        ),
+        EquipRequest::QuickCopy(item, loaded) => (
+            item,
+            equipment.equip_copy(&mut bag, item, strength, marksmanship, &items, Some(loaded)),
         ),
         EquipRequest::InSlot(slot, item) => (
             item,

@@ -38,6 +38,9 @@ use crate::{
     world::SessionEntity,
 };
 
+mod handling;
+pub(crate) use handling::{BagChamberChanged, ChamberAction, ChamberTarget, HandleChamber};
+
 /// Post-fire recovery before another ranged action can begin, at base Agility.
 /// Matches the 12-frame fire clips so the animation and timer agree.
 pub(crate) const POST_FIRE_RECOVERY_S: f32 = 0.5;
@@ -89,6 +92,12 @@ pub(crate) enum RangedPhase {
         elapsed: f32,
         item: ItemKind,
     },
+    Handling {
+        elapsed: f32,
+        item: ItemKind,
+        action: ChamberAction,
+        stance: WeaponStance,
+    },
 }
 
 /// The in-progress ranged action for each hand, in main-hand then off-hand
@@ -96,6 +105,7 @@ pub(crate) enum RangedPhase {
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub(crate) struct RangedCycle {
     phases: [RangedPhase; 2],
+    bag_handling: Option<handling::BagHandling>,
 }
 
 impl RangedCycle {
@@ -104,9 +114,11 @@ impl RangedCycle {
     }
 
     pub(crate) fn active(self) -> bool {
-        self.phases
-            .iter()
-            .any(|phase| !matches!(phase, RangedPhase::Idle))
+        self.bag_handling.is_some()
+            || self
+                .phases
+                .iter()
+                .any(|phase| !matches!(phase, RangedPhase::Idle))
     }
 
     pub(crate) fn just_fired(self) -> bool {
@@ -123,6 +135,7 @@ impl RangedCycle {
 
     pub(crate) fn cancel(&mut self) {
         self.phases = [RangedPhase::Idle; 2];
+        self.bag_handling = None;
     }
 
     fn cancel_hand(&mut self, hand: Hand) {
@@ -212,6 +225,7 @@ impl Plugin for RangedPlugin {
         // it through observer events, mirroring the equipment observers. They
         // run in PreUpdate so the Update combat readers never see an ambiguous
         // write. Shots still fly in Detect so hits resolve the same frame.
+        handling::register(app);
         app.add_systems(Startup, (setup_seed, setup_visuals))
             .add_systems(
                 PreUpdate,
@@ -236,8 +250,7 @@ impl Plugin for RangedPlugin {
                     .run_if(in_state(GameState::Playing)),
             )
             .add_systems(Last, maintain.run_if(in_state(GameState::Playing)))
-            .add_observer(discharge_chamber)
-            .add_observer(finish_reload);
+            .add_observer(discharge_chamber);
     }
 }
 
@@ -313,34 +326,6 @@ fn discharge_chamber(
         return;
     };
     equipment.set_loaded(trigger.slot, false);
-}
-
-/// Consumes one pouch to load the reloaded hand's weapon when a reload
-/// completes. Each hand consumes its own pouch from the shared bag.
-#[derive(Event)]
-struct FinishReload {
-    slot: EquipmentSlot,
-    item: ItemKind,
-}
-
-fn finish_reload(
-    trigger: On<FinishReload>,
-    mut players: Query<(&mut Equipment, &mut Inventory), With<Player>>,
-    mut notice: ResMut<InventoryNotice>,
-) {
-    let slot = trigger.slot;
-    let item = trigger.item;
-    let Ok((mut equipment, mut bag)) = players.single_mut() else {
-        return;
-    };
-    if equipment.get(slot) != Some(item) {
-        return;
-    }
-    if bag.remove(ItemKind::MethanePouch, 1) {
-        equipment.set_loaded(slot, true);
-    } else {
-        notice.0 = "No methane pouches left. Find more to reload.".into();
-    }
 }
 
 #[derive(Component)]
@@ -513,6 +498,7 @@ fn cycle(
     let speed = ranks.weapon_speed();
     let delta = time.delta_secs();
     let reload_pressed = bindings.just_pressed_any(Control::Reload, &keys, &buttons);
+    let interrupted = dodge.active() || blocking;
     for &hand in Hand::VARIANTS {
         match cycle.phase(hand) {
             RangedPhase::Firing { elapsed } => {
@@ -523,16 +509,16 @@ fn cycle(
                     cycle.phases[usize::from(hand)] = RangedPhase::Firing { elapsed };
                 }
             }
-            RangedPhase::Reloading { item, .. } => {
-                update_reload(
+            phase @ (RangedPhase::Reloading { .. } | RangedPhase::Handling { .. }) => {
+                handling::advance_hand(
                     &items,
                     equipment,
                     &mut cycle,
                     &mut commands,
                     hand,
-                    item,
+                    phase,
                     *stance,
-                    dodge.active() || blocking,
+                    interrupted,
                     speed,
                     delta,
                 );
@@ -567,51 +553,15 @@ fn cycle(
             }
         }
     }
-}
-
-/// Advance one hand's reload step, cancelling on dodge, block, holster, or
-/// weapon swap. Completion only triggers the pouch consumption; the observer
-/// applies it.
-fn update_reload(
-    items: &Items,
-    equipment: &Equipment,
-    cycle: &mut RangedCycle,
-    commands: &mut Commands,
-    hand: Hand,
-    item: ItemKind,
-    stance: WeaponStance,
-    dodging: bool,
-    speed: f32,
-    delta: f32,
-) {
-    let duration = equipment
-        .get(hand.slot())
-        .filter(|equipped| *equipped == item)
-        .and_then(|equipped| items[equipped].ranged())
-        .map(|(_, details)| details.stats.reload_s / speed);
-    let Some(duration) = duration else {
-        cycle.cancel_hand(hand);
-        return;
-    };
-    if stance == WeaponStance::Holstered || dodging {
-        cycle.cancel_hand(hand);
-        return;
-    }
-    let RangedPhase::Reloading { elapsed, .. } = cycle.phase(hand) else {
-        return;
-    };
-    if elapsed + delta < duration {
-        cycle.phases[usize::from(hand)] = RangedPhase::Reloading {
-            elapsed: elapsed + delta,
-            item,
-        };
-        return;
-    }
-    commands.trigger(FinishReload {
-        slot: hand.slot(),
-        item,
-    });
-    cycle.cancel_hand(hand);
+    handling::advance_bag(
+        &items,
+        bag,
+        &mut cycle,
+        &mut commands,
+        interrupted,
+        speed,
+        delta,
+    );
 }
 
 /// Start the hand's shot when loaded or its reload when empty. Each hand
@@ -1180,6 +1130,152 @@ mod tests {
             .count(ItemKind::MethanePouch)
     }
 
+    #[test]
+    fn menu_chamber_actions_take_time_and_conserve_pouches_for_the_selected_hand() {
+        let mut app = test_app_with(|app| {
+            let mut menu = PlayerMenu::default();
+            menu.show(MenuTab::Inventory);
+            app.insert_resource(menu).add_plugins(RangedHudPlugin);
+        });
+        let player = spawn_shooter(
+            &mut app,
+            AttributeRanks::default(),
+            ItemKind::ScatterPistol,
+            0,
+        );
+        let mut bag = app.world().get::<Inventory>(player).expect("bag").clone();
+        assert!(bag.deposit(ItemKind::ScatterPistol, 1, 1));
+        let mut equipment = app
+            .world()
+            .get::<Equipment>(player)
+            .expect("equipment")
+            .clone();
+        assert_eq!(
+            equipment.equip_in(
+                &mut bag,
+                EquipmentSlot::OffHand,
+                ItemKind::ScatterPistol,
+                5,
+                5,
+                test_items(),
+            ),
+            Ok(true)
+        );
+        app.world_mut().entity_mut(player).insert((bag, equipment));
+        let target = ChamberTarget::Equipped(ItemKind::ScatterPistol, EquipmentSlot::MainHand);
+        for stance in [WeaponStance::Drawn, WeaponStance::Holstered] {
+            app.world_mut().entity_mut(player).insert(stance);
+            for (action, loaded, remaining) in [
+                (ChamberAction::Load, true, 2),
+                (ChamberAction::Unload, false, 3),
+            ] {
+                let before = pouch_count(&app, player);
+                app.world_mut().trigger(HandleChamber { target, action });
+                app.world_mut().trigger(HandleChamber { target, action });
+                app.update();
+                assert_ne!(phase_of(&app, player, Hand::Main), RangedPhase::Idle);
+                assert_eq!(pouch_count(&app, player), before);
+                assert_eq!(is_loaded(&app, player, EquipmentSlot::MainHand), !loaded);
+                advance_until_idle(&mut app, player, Hand::Main);
+                assert_eq!(pouch_count(&app, player), remaining);
+                assert_eq!(is_loaded(&app, player, EquipmentSlot::MainHand), loaded);
+                assert!(is_loaded(&app, player, EquipmentSlot::OffHand));
+                app.insert_resource(PlayerMenu::default());
+                app.update();
+                assert_eq!(
+                    displayed_pouch_label(app.world_mut()),
+                    Some(format!("Pouches: {remaining}"))
+                );
+                assert_eq!(
+                    displayed_slot_label(app.world_mut(), RangedSlotKind::OneHand(Hand::Main)),
+                    Some(if loaded { "Loaded" } else { "Empty" })
+                );
+                app.world_mut()
+                    .resource_mut::<PlayerMenu>()
+                    .show(MenuTab::Inventory);
+            }
+        }
+    }
+
+    #[test]
+    fn menu_chamber_actions_affect_one_bag_copy_and_unload_is_atomic_when_full() {
+        let mut app = test_app();
+        let item = ItemKind::ScatterPistol;
+        let player = spawn_shooter(&mut app, AttributeRanks::default(), item, 0);
+        let world = app.world_mut();
+        assert!(
+            world
+                .get_mut::<Inventory>(player)
+                .expect("bag")
+                .deposit(item, 3, 1)
+        );
+        let target = ChamberTarget::Bag { item, copy: 2 };
+        for (action, loaded, pouches) in
+            [(ChamberAction::Load, 2, 2), (ChamberAction::Unload, 1, 3)]
+        {
+            app.world_mut().trigger(HandleChamber { target, action });
+            app.update();
+            assert!(
+                app.world()
+                    .get::<RangedCycle>(player)
+                    .expect("cycle")
+                    .chamber_busy(target)
+            );
+            assert_ne!(
+                app.world()
+                    .get::<Inventory>(player)
+                    .expect("bag")
+                    .loaded_count(item),
+                loaded
+            );
+            finish_bag_handling(&mut app, player, target);
+            let bag = app.world().get::<Inventory>(player).expect("bag");
+            assert_eq!(
+                (
+                    bag.count(item),
+                    bag.loaded_count(item),
+                    pouch_count(&app, player)
+                ),
+                (3, loaded, pouches)
+            );
+        }
+        let world = app.world_mut();
+        assert!(
+            world
+                .get_mut::<Inventory>(player)
+                .expect("bag")
+                .add(ItemKind::MethanePouch, u32::MAX - 3)
+        );
+        let target = ChamberTarget::Bag { item, copy: 0 };
+        world.trigger(HandleChamber {
+            target,
+            action: ChamberAction::Unload,
+        });
+        finish_bag_handling(&mut app, player, target);
+        let bag = app.world().get::<Inventory>(player).expect("bag");
+        assert_eq!(bag.loaded_count(item), 1);
+        assert_eq!(pouch_count(&app, player), u32::MAX);
+        assert!(
+            app.world()
+                .resource::<InventoryNotice>()
+                .0
+                .contains("cannot accept")
+        );
+    }
+
+    fn finish_bag_handling(app: &mut App, player: Entity, target: ChamberTarget) {
+        let elapsed = app.world().resource::<Time>().elapsed();
+        while app
+            .world()
+            .get::<RangedCycle>(player)
+            .expect("cycle")
+            .chamber_busy(target)
+        {
+            assert!(app.world().resource::<Time>().elapsed() - elapsed < Duration::from_secs(10));
+            app.update();
+        }
+    }
+
     fn crosshair_count(app: &mut App) -> usize {
         let mut query = app.world_mut().query::<&CrosshairMarker>();
         query.iter(app.world()).count()
@@ -1676,18 +1772,20 @@ mod tests {
                 },
                 RangedPhase::Idle,
             ],
+            ..default()
         };
         let world = World::new();
         let mut queue = CommandQueue::default();
         let mut commands = Commands::new(&mut queue, &world);
         // The weapon stays equipped; only the dodge flag is set.
-        update_reload(
+        let phase = cycle.phase(Hand::Main);
+        handling::advance_hand(
             &items,
             &equipment,
             &mut cycle,
             &mut commands,
             Hand::Main,
-            ItemKind::MethaneMusket,
+            phase,
             WeaponStance::Drawn,
             true,
             1.0,
@@ -1710,17 +1808,19 @@ mod tests {
                 },
                 RangedPhase::Idle,
             ],
+            ..default()
         };
         let world = World::new();
         let mut queue = CommandQueue::default();
         let mut commands = Commands::new(&mut queue, &world);
-        update_reload(
+        let phase = cycle.phase(Hand::Main);
+        handling::advance_hand(
             &items,
             &equipment,
             &mut cycle,
             &mut commands,
             Hand::Main,
-            ItemKind::MethaneMusket,
+            phase,
             WeaponStance::Drawn,
             false,
             1.0,

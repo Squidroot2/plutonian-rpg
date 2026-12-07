@@ -140,7 +140,7 @@ not a variant this document absorbs.
 - Pressing Reload during a hand's reload does not restart it or spend another pouch.
   Pressing it during post-fire recovery is ignored;
   the hand starts a reload only from a later press after it returns to idle.
-- Manual reloads follow the same action gates as attacks:
+- Combat reloads follow the same action gates as attacks:
   they do nothing while holstered, airborne, dodging, blocking, or casting,
   or while the player menu is open.
 - A reload with no pouches in the bag fails with the same feedback
@@ -160,7 +160,26 @@ not a variant this document absorbs.
   whenever an icon is shown, including while holstered and dimmed with the icons.
   The count reads the inventory only and excludes loaded rounds.
   The slot icons and the aiming crosshair warning show chamber state.
-  All ranged weapons share the pouch, so one count serves every equipped weapon.
+   All ranged weapons share the pouch, so one count serves every equipped weapon.
+
+## Inventory handling
+
+A ranged weapon's Inventory item popup can **Load** an empty chamber or **Unload** a loaded one.
+Each action targets one equipped hand or one copy in the bag.
+The weapon can be holstered;
+the action still takes the normal Agility-scaled reload time,
+so the live menu offers no shortcut around reloading.
+A drawn hand uses its ordinary reload cycle for Load,
+and equipped hands keep independent timers.
+Bag handling works on one copy at a time.
+Changing the equipped weapon or changing the target bag stack interrupts the corresponding action.
+
+Completion moves one pouch between the bag and that chamber.
+If that transfer fails, the chamber stays as it was
+and the menu shows why.
+The HUD reads the resulting equipped chambers and bag pouch count.
+Completed transfers use the existing saved chamber state and bag counts;
+in-progress operations end when a checkpoint is loaded.
 
 ## Loaded state
 

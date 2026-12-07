@@ -1,6 +1,6 @@
 #[cfg(test)]
 use crate::player::PlayerWorldExt as _;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use strum::VariantArray;
 
 use crate::{
@@ -12,12 +12,14 @@ use crate::{
     inventory::{DropRequest, Inventory, InventoryNotice, ItemKind, ReadManual},
     player::Player,
     player::PlayerRead,
+    ranged::BagChamberChanged,
     ui::menu_ui::{
         self, BUTTON, DISABLED, MenuTab, PlayerMenu, SELECTED, column, scroll_pane, set_display,
     },
     ui::{format_weight_kg, text_style as font},
 };
 use bevy::{
+    ecs::system::SystemParam,
     input::{
         ButtonState,
         keyboard::{Key, KeyboardInput},
@@ -25,6 +27,8 @@ use bevy::{
     prelude::*,
     ui::UiGlobalTransform,
 };
+
+mod item_popup;
 
 pub struct InventoryUiPlugin;
 
@@ -46,6 +50,7 @@ pub struct InventoryUiState {
     pub(crate) quantity: String,
     equip_slot: Option<EquipmentSlot>,
     drop_open: bool,
+    popup: Option<item_popup::PopupSelection>,
     editing: bool,
     replace: bool,
 }
@@ -81,8 +86,17 @@ impl InventoryUiState {
         self.drop_open
     }
 
+    pub(crate) fn cancel_modal(&mut self) -> bool {
+        self.popup.take().is_some() || self.cancel_drop()
+    }
+
+    pub(crate) fn popup_is_open(&self) -> bool {
+        self.popup.is_some()
+    }
+
     fn open_drop(&mut self, inventory: &Inventory) {
         if !self.drop_open
+            && !self.popup_is_open()
             && self
                 .selected
                 .is_some_and(|row| row.available_to_drop(inventory) > 0)
@@ -102,8 +116,11 @@ impl InventoryUiState {
         let Some(InventoryRow::Stack(item)) = self.selected else {
             return None;
         };
-        (!self.drop_is_open() && inventory.count(item) > 0 && items[item].food_effects().is_some())
-            .then_some(item)
+        (!self.drop_is_open()
+            && !self.popup_is_open()
+            && inventory.count(item) > 0
+            && items[item].food_effects().is_some())
+        .then_some(item)
     }
 
     fn step(&mut self, inventory: &Inventory, direction: i32) {
@@ -185,6 +202,7 @@ pub enum InventoryAction {
     Quantity,
     Eat,
     Drop,
+    Actions,
     ConfirmDrop,
     CancelDrop,
 }
@@ -211,6 +229,8 @@ enum PanelText {
     Detail,
     Amount,
     DropLabel,
+    ActionsLabel,
+    BagChamber(u64),
     DropTitle,
     Notice(MenuTab),
 }
@@ -223,13 +243,16 @@ struct DropControls;
 struct ItemList {
     rows: Vec<(InventoryRow, Entity)>,
     next_copy: u64,
+    loaded_copies: BTreeSet<u64>,
 }
 #[derive(Component)]
 struct SlotPicker(EquipmentSlot);
 
 impl Plugin for InventoryUiPlugin {
     fn build(&self, app: &mut App) {
+        item_popup::register(app);
         app.init_resource::<InventoryUiState>()
+            .add_observer(track_bag_chamber)
             .add_systems(
                 Update,
                 (
@@ -287,6 +310,30 @@ fn table_cells(row: &mut ChildSpawnerCommands, cells: [(Text, Option<PanelText>)
 }
 
 impl ItemList {
+    /// Reconcile the transient copy identities with the bag's loaded counts.
+    /// Keep the chamber assignments of surviving rows whenever possible.
+    fn sync_loaded(&mut self, bag: &Inventory) {
+        let copies = || {
+            self.rows.iter().filter_map(|&(row, _)| match row {
+                InventoryRow::BagGear(item, copy) => Some((item, copy)),
+                _ => None,
+            })
+        };
+        let mut remaining = bag.loaded.clone();
+        let mut loaded = BTreeSet::new();
+        for (item, copy) in copies() {
+            if self.loaded_copies.contains(&copy) && take_loaded_count(&mut remaining, item) {
+                loaded.insert(copy);
+            }
+        }
+        for (item, copy) in copies() {
+            if !loaded.contains(&copy) && take_loaded_count(&mut remaining, item) {
+                loaded.insert(copy);
+            }
+        }
+        self.loaded_copies = loaded;
+    }
+
     fn desired_rows(
         &self,
         items: &Items,
@@ -336,6 +383,24 @@ impl ItemList {
     }
 }
 
+fn take_loaded_count(counts: &mut BTreeMap<ItemKind, u32>, item: ItemKind) -> bool {
+    let Some(count) = counts.get_mut(&item).filter(|count| **count > 0) else {
+        return false;
+    };
+    *count -= 1;
+    true
+}
+
+fn track_bag_chamber(change: On<BagChamberChanged>, mut lists: Query<&mut ItemList>) {
+    if let Ok(mut list) = lists.single_mut() {
+        if change.loaded {
+            list.loaded_copies.insert(change.copy);
+        } else {
+            list.loaded_copies.remove(&change.copy);
+        }
+    }
+}
+
 fn sync_inventory_rows(
     items: Res<Items>,
     menu: Res<PlayerMenu>,
@@ -365,6 +430,9 @@ fn sync_inventory_rows(
         .map(|&(row, _)| row)
         .eq(desired.iter().copied())
     {
+        if inventory.is_changed() || menu.is_changed() {
+            list.sync_loaded(&inventory);
+        }
         return;
     }
 
@@ -379,6 +447,7 @@ fn sync_inventory_rows(
         })
         .collect();
     list.next_copy = next_copy;
+    list.sync_loaded(&inventory);
     let children: Vec<_> = std::iter::once(empty_label)
         .chain(list.rows.iter().map(|&(_, entity)| entity))
         .collect();
@@ -397,6 +466,12 @@ fn spawn_item_row(items: &Items, commands: &mut Commands, row: InventoryRow) -> 
         InventoryRow::Equipped(_, slot) => format!("Equipped ({})", slot.name()),
         _ => String::new(),
     };
+    let chamber = match row {
+        InventoryRow::BagGear(item, copy) if items[item].ranged().is_some() => {
+            Some(PanelText::BagChamber(copy))
+        }
+        _ => None,
+    };
     commands
         .spawn((InventoryAction::Select(row), menu_ui::button()))
         .observe(action)
@@ -407,7 +482,7 @@ fn spawn_item_row(items: &Items, commands: &mut Commands, row: InventoryRow) -> 
                     (Text::new(items[item].name()), None),
                     (Text::default(), Some(PanelText::ItemQuantity(row))),
                     (Text::default(), Some(PanelText::ItemWeight(row))),
-                    (Text::new(status), None),
+                    (Text::new(status), chamber),
                 ],
             );
         })
@@ -415,10 +490,13 @@ fn spawn_item_row(items: &Items, commands: &mut Commands, row: InventoryRow) -> 
 }
 
 pub(crate) fn spawn(page: &mut ChildSpawnerCommands) {
-    page.spawn(Node {
-        width: percent(100),
-        ..column()
-    })
+    page.spawn((
+        item_popup::InventoryPanel,
+        Node {
+            width: percent(100),
+            ..column()
+        },
+    ))
     .with_children(|panel| {
         panel
             .spawn(Node {
@@ -527,6 +605,11 @@ pub(crate) fn spawn(page: &mut ChildSpawnerCommands) {
                             actions,
                             InventoryAction::Drop,
                             (PanelText::DropLabel, Text::default()),
+                        );
+                        action_button(
+                            actions,
+                            InventoryAction::Actions,
+                            (PanelText::ActionsLabel, Text::default()),
                         );
                     });
             });
@@ -739,8 +822,8 @@ fn dismiss_prompt(
     mut ui: ResMut<InventoryUiState>,
     mut notice: ResMut<InventoryNotice>,
 ) {
-    if !menu.is_on(MenuTab::Inventory) && ui.drop_is_open() {
-        ui.cancel_drop();
+    if !menu.is_on(MenuTab::Inventory) && (ui.drop_is_open() || ui.popup_is_open()) {
+        ui.cancel_modal();
     }
     if !menu.is_open() && !notice.0.is_empty() {
         notice.0.clear();
@@ -751,32 +834,24 @@ fn action(
     click: On<PointerClick>,
     items: Res<Items>,
     actions: Query<&InventoryAction>,
-    ranks: Query<&AttributeRanks, With<Player>>,
     menu: Res<PlayerMenu>,
     inventory: PlayerRead<Inventory>,
     equipment: PlayerRead<Equipment>,
+    lists: Query<&ItemList>,
     mut ui: ResMut<InventoryUiState>,
     mut notice: ResMut<InventoryNotice>,
-    mut warnings: ParamSet<(
-        Query<&mut Visibility, With<StrengthWarning>>,
-        Query<&mut Visibility, With<MarksmanshipWarning>>,
-    )>,
+    mut equip: EquipFeedback,
     mut commands: Commands,
 ) {
     let Ok(&action) = actions.get(click.entity) else {
         return;
     };
-    if !menu.accepts(action.tab()) || click.button != PointerButton::Primary {
+    if !menu.accepts(action.tab())
+        || click.button != PointerButton::Primary
+        || (action.tab() == MenuTab::Inventory && ui.popup_is_open())
+    {
         return;
     }
-    let (strength, marksmanship) = ranks
-        .single()
-        .map_or((DEFAULT_RANK, DEFAULT_RANK), |ranks| {
-            (
-                ranks.rank(AttributeId::Strength),
-                ranks.rank(AttributeId::Marksmanship),
-            )
-        });
     match action {
         InventoryAction::Select(row) => {
             let item = row.item();
@@ -793,22 +868,7 @@ fn action(
             if click.count == 2 {
                 match row {
                     InventoryRow::BagGear(..) => {
-                        if !items[item].meets_requirements(strength, marksmanship) {
-                            if items[item]
-                                .ranged_minimum()
-                                .is_some_and(|minimum| marksmanship < minimum)
-                            {
-                                if let Ok(mut visibility) = warnings.p1().single_mut() {
-                                    visibility.set_if_neq(Visibility::Inherited);
-                                }
-                            } else if let Ok(mut visibility) = warnings.p0().single_mut() {
-                                visibility.set_if_neq(Visibility::Inherited);
-                            }
-                        } else if equipment.count(item) == 0
-                            || items[item].fits_slot(EquipmentSlot::OffHand)
-                        {
-                            commands.trigger(EquipRequest::Quick(item));
-                        }
+                        equip.quick(&items, &equipment, item, None, &mut commands);
                     }
                     InventoryRow::Equipped(_, slot) => {
                         commands.trigger(UnequipRequest(slot));
@@ -830,7 +890,7 @@ fn action(
         }
         InventoryAction::EquipFromSlot(slot, item)
             if can_equip_from_bag(&items, item, slot, &inventory, &equipment)
-                && items[item].meets_requirements(strength, marksmanship) =>
+                && equip.meets_requirements(&items, item) =>
         {
             commands.trigger(EquipRequest::InSlot(slot, item));
             ui.equip_slot = None;
@@ -844,10 +904,17 @@ fn action(
             }
         }
         InventoryAction::Drop => ui.open_drop(&inventory),
+        InventoryAction::Actions if !equip.warning_is_open() => {
+            if ui.open_popup() {
+                notice.0.clear();
+            }
+        }
         InventoryAction::CancelDrop => {
             ui.cancel_drop();
         }
-        InventoryAction::ConfirmDrop => confirm_drop(&mut ui, &inventory, &mut commands),
+        InventoryAction::ConfirmDrop => {
+            confirm_drop(&mut ui, &inventory, lists.single().ok(), &mut commands);
+        }
         InventoryAction::Minus if ui.drop_is_open() => ui.step(&inventory, -1),
         InventoryAction::Plus if ui.drop_is_open() => ui.step(&inventory, 1),
         InventoryAction::Quantity if ui.drop_is_open() && ui.uses_quantity_picker() => {
@@ -858,12 +925,99 @@ fn action(
     }
 }
 
-fn confirm_drop(ui: &mut InventoryUiState, inventory: &Inventory, commands: &mut Commands) {
+#[derive(SystemParam)]
+struct EquipFeedback<'w, 's> {
+    ranks: Query<'w, 's, &'static AttributeRanks, With<Player>>,
+    strength: Query<
+        'w,
+        's,
+        &'static mut Visibility,
+        (With<StrengthWarning>, Without<MarksmanshipWarning>),
+    >,
+    marksmanship: Query<
+        'w,
+        's,
+        &'static mut Visibility,
+        (With<MarksmanshipWarning>, Without<StrengthWarning>),
+    >,
+}
+
+impl EquipFeedback<'_, '_> {
+    fn ranks(&self) -> (u8, u8) {
+        self.ranks
+            .single()
+            .map_or((DEFAULT_RANK, DEFAULT_RANK), |ranks| {
+                (
+                    ranks.rank(AttributeId::Strength),
+                    ranks.rank(AttributeId::Marksmanship),
+                )
+            })
+    }
+
+    fn warning_is_open(&self) -> bool {
+        self.strength
+            .iter()
+            .chain(self.marksmanship.iter())
+            .any(|&visibility| visibility != Visibility::Hidden)
+    }
+
+    fn meets_requirements(&self, items: &Items, item: ItemKind) -> bool {
+        let (strength, marksmanship) = self.ranks();
+        items[item].meets_requirements(strength, marksmanship)
+    }
+
+    fn quick(
+        &mut self,
+        items: &Items,
+        equipment: &Equipment,
+        item: ItemKind,
+        loaded_copy: Option<bool>,
+        commands: &mut Commands,
+    ) {
+        let (strength, marksmanship) = self.ranks();
+        if !items[item].meets_requirements(strength, marksmanship) {
+            let warning = if items[item]
+                .ranged_minimum()
+                .is_some_and(|minimum| marksmanship < minimum)
+            {
+                self.marksmanship.single_mut()
+            } else {
+                self.strength.single_mut()
+            };
+            if let Ok(mut visibility) = warning {
+                visibility.set_if_neq(Visibility::Inherited);
+            }
+        } else if can_quick_equip(items, equipment, item) {
+            commands.trigger(loaded_copy.map_or(EquipRequest::Quick(item), |loaded| {
+                EquipRequest::QuickCopy(item, loaded)
+            }));
+        }
+    }
+}
+
+fn can_quick_equip(items: &Items, equipment: &Equipment, item: ItemKind) -> bool {
+    equipment.count(item) == 0 || items[item].fits_slot(EquipmentSlot::OffHand)
+}
+
+fn confirm_drop(
+    ui: &mut InventoryUiState,
+    inventory: &Inventory,
+    list: Option<&ItemList>,
+    commands: &mut Commands,
+) {
     if ui.drop_is_open()
-        && let (Some(item), Some(quantity)) = (ui.selected_item(), ui.amount(inventory))
+        && let (Some(row), Some(quantity)) = (ui.selected, ui.amount(inventory))
     {
+        let loaded_copy = match row {
+            InventoryRow::BagGear(_, copy) => list.map(|list| list.loaded_copies.contains(&copy)),
+            _ => None,
+        };
         ui.cancel_drop();
-        commands.trigger(DropRequest { item, quantity });
+        commands.trigger(DropRequest {
+            item: row.item(),
+            quantity,
+            loaded_copy,
+        });
     }
 }
 
@@ -883,7 +1037,9 @@ fn navigate_items(
 ) {
     if !menu.accepts(MenuTab::Inventory)
         || ui.drop_is_open()
+        || ui.popup_is_open()
         || keys.just_pressed(KeyCode::Escape)
+        || bindings.just_pressed(Control::MenuAction, &keys)
         || bindings.just_pressed(Control::Drop, &keys)
     {
         return;
@@ -927,9 +1083,14 @@ fn edit_quantity(
     menu: Res<PlayerMenu>,
     keys: Res<ButtonInput<KeyCode>>,
     bindings: Res<Keybinds>,
+    lists: Query<&ItemList>,
     mut commands: Commands,
 ) {
-    if !menu.accepts(MenuTab::Inventory) || keys.just_pressed(KeyCode::Escape) {
+    if !menu.accepts(MenuTab::Inventory)
+        || ui.popup_is_open()
+        || keys.just_pressed(KeyCode::Escape)
+        || (!ui.drop_is_open() && bindings.just_pressed(Control::MenuAction, &keys))
+    {
         events.clear();
         return;
     }
@@ -951,7 +1112,9 @@ fn edit_quantity(
             continue;
         }
         match &event.logical_key {
-            Key::Enter if !event.repeat => confirm_drop(&mut ui, &inventory, &mut commands),
+            Key::Enter if !event.repeat => {
+                confirm_drop(&mut ui, &inventory, lists.single().ok(), &mut commands);
+            }
             Key::ArrowUp => ui.step(&inventory, 1),
             Key::ArrowDown => ui.step(&inventory, -1),
             Key::Backspace if ui.editing => {
@@ -1027,6 +1190,7 @@ fn reconcile_selection(
             .or_else(|| rows().find(|row| Some(row.item()) == item))
             .or_else(|| rows().next());
         if ui.selected != selected {
+            ui.popup = None;
             ui.selected = selected;
         }
         if ui.drop_is_open() {
@@ -1069,7 +1233,7 @@ fn refresh_controls(
                 ranks.rank(AttributeId::Marksmanship),
             )
         });
-    let droppable = selection_is_droppable(&ui, &inventory);
+    let droppable = !ui.popup_is_open() && selection_is_droppable(&ui, &inventory);
     let edible = ui.selected_food(&items, &inventory).is_some();
     for mut node in &mut nodes.p0() {
         set_display(&mut node, ui.drop_is_open());
@@ -1090,6 +1254,11 @@ fn refresh_controls(
             ),
             InventoryAction::Eat => (edible, false, false),
             InventoryAction::Drop => (true, false, !droppable),
+            InventoryAction::Actions => (
+                true,
+                false,
+                ui.selected.is_none() || ui.drop_is_open() || ui.popup_is_open(),
+            ),
             InventoryAction::ConfirmDrop => (true, false, ui.amount(&inventory).is_none()),
             InventoryAction::Quantity => (ui.uses_quantity_picker(), ui.editing, false),
             InventoryAction::Minus | InventoryAction::Plus => {
@@ -1123,6 +1292,7 @@ fn refresh_labels(
     notice: Res<InventoryNotice>,
     bindings: Res<Keybinds>,
     menu: Res<PlayerMenu>,
+    lists: Query<&ItemList>,
     mut texts: Query<(&PanelText, &mut Text)>,
 ) {
     let limits = limits.single().copied().unwrap_or_default();
@@ -1163,10 +1333,22 @@ fn refresh_labels(
             PanelText::Amount => format!("{}{}", ui.quantity, if ui.editing { "_" } else { "" }),
             PanelText::DropLabel => format!(
                 "Drop [{}]",
-                bindings
-                    .get(Control::Drop)
-                    .map_or_else(|| "None".into(), |binding| binding.label())
+                menu_ui::binding_label(&bindings, Control::Drop)
             ),
+            PanelText::ActionsLabel => format!(
+                "Actions [{}]",
+                menu_ui::binding_label(&bindings, Control::MenuAction)
+            ),
+            PanelText::BagChamber(copy) => {
+                if lists
+                    .single()
+                    .is_ok_and(|list| list.loaded_copies.contains(&copy))
+                {
+                    "Loaded".into()
+                } else {
+                    "Empty".into()
+                }
+            }
             PanelText::DropTitle => match ui.selected {
                 Some(row @ InventoryRow::Stack(item)) => format!(
                     "Quantity to drop for {} (up to {})",
