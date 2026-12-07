@@ -10,6 +10,7 @@ cargo fmt --check # checks formatting. `cargo fmt` applies it.
 cargo check --locked # checks compilation without linking.
 cargo test --locked # runs Rust tests.
 cargo test --locked --features smoke,diagnostics --lib ui::settings # runs the diagnostics overlay tests.
+cargo build --locked --profile profiling --features trace-chrome # also `trace` and `trace-memory`; see profiling.md.
 cargo clippy --locked --workspace --all-targets --all-features # runs lint checks.
 cargo run --locked --bin plutonian-sim > /tmp/plutonian-sim.md
 scripts/smoke.sh test
@@ -262,3 +263,4 @@ Automated checks cannot establish how comfortable the movement or composition fe
 
 The on-demand advisory PR reviewer is documented separately:
 see [agent review](agent_review.md).
+For Tracy and Chrome tracing captures and the frame-time baseline, see [profiling](profiling.md).
