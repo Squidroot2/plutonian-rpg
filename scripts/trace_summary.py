@@ -15,15 +15,27 @@ import sys
 from collections import defaultdict
 
 
+def recover_truncated(text, path):
+    """Close an interrupted capture after its last complete event object."""
+    end = text.rfind("}")
+    while end != -1:
+        try:
+            data = json.loads(text[: end + 1].rstrip(",") + "]")
+        except json.JSONDecodeError:
+            end = text.rfind("}", 0, end)
+            continue
+        print("warning: trace was not terminated; capture may be truncated", file=sys.stderr)
+        return data
+    sys.exit(f"error: {path} has no complete trace events (empty or killed before the first flush)")
+
+
 def load_events(path):
     with open(path, encoding="utf-8") as handle:
         text = handle.read().strip()
     try:
         data = json.loads(text)
     except json.JSONDecodeError:
-        # An interrupted capture leaves the array unterminated.
-        data = json.loads(text.rstrip(",") + "]")
-        print("warning: trace was not terminated; capture may be truncated", file=sys.stderr)
+        data = recover_truncated(text, path)
     if isinstance(data, dict):
         data = data.get("traceEvents", [])
     return data
