@@ -65,8 +65,12 @@ without ever becoming an arbitrage loop.
 ## Remedies and the Heal Power
 
 Crafted remedies are the mid-fight healing route:
-instant when used, finite in number,
+a brief drink when used, finite in number,
 prepared at a station before they are needed.
+The drink's timing and the slot it is used from
+are designed in `consumables.md`;
+the remedy is consumed and heals on completion,
+not instantly on the Use press.
 They coexist with the Heal Power by costing different things.
 Heal costs a build — Focus ranks —
 and a shared resource, Uumma, in the moment.
@@ -87,7 +91,9 @@ not a mechanism crafting waits for.
 
 Utility consumables follow the same rules as remedies:
 crafted at a station, carried, and spent.
-No utility items are designed yet;
+The first consumable is the healing potion remedy;
+its slot, drink, and data shape are in `consumables.md`.
+No further utility items are designed yet;
 the category exists so that when content wants one,
 it arrives as recipe data rather than a new system.
 
