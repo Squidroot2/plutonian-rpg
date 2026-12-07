@@ -3,25 +3,73 @@
   "cavern_defeats": [],
   "chests": {
     "Gear": {
-      "loaded": {},
-      "stacks": {
-        "field_helmet": 1
-      }
+      "entries": [
+        {
+          "key": 1,
+          "item": "field_helmet",
+          "contents": {
+            "Individual": {
+              "loaded": false
+            }
+          }
+        }
+      ],
+      "next_key": 2
     },
     "Lamp": {
-      "loaded": {},
-      "stacks": {
-        "battery": 2,
-        "methane_pouch": 2
-      }
+      "entries": [
+        {
+          "key": 1,
+          "item": "battery",
+          "contents": {
+            "Stack": {
+              "quantity": 2
+            }
+          }
+        },
+        {
+          "key": 2,
+          "item": "methane_pouch",
+          "contents": {
+            "Stack": {
+              "quantity": 2
+            }
+          }
+        }
+      ],
+      "next_key": 3
     },
     "Supply": {
-      "loaded": {},
-      "stacks": {
-        "field_armor": 1,
-        "scatter_pistol": 1,
-        "scrap": 2
-      }
+      "entries": [
+        {
+          "key": 1,
+          "item": "scrap",
+          "contents": {
+            "Stack": {
+              "quantity": 2
+            }
+          }
+        },
+        {
+          "key": 2,
+          "item": "field_armor",
+          "contents": {
+            "Individual": {
+              "loaded": false
+            }
+          }
+        },
+        {
+          "key": 3,
+          "item": "scatter_pistol",
+          "contents": {
+            "Individual": {
+              "loaded": false
+            }
+          }
+        }
+      ],
+      "next_key": 4
     }
   },
   "collected_pickups": [],
@@ -558,10 +606,10 @@
     "npc_contributions": [],
     "player": 158
   },
-  "format_version": 31,
+  "format_version": 32,
   "inventory": {
-    "loaded": {},
-    "stacks": {}
+    "entries": [],
+    "next_key": 1
   },
   "journal": {
     "occurred": [

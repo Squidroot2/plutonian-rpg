@@ -76,7 +76,12 @@ Each entry supplies its own damage, reach, and contact radius.
 ),
 ```
 
-Use `Helmet` for head armor and `Material` for an ordinary inedible stack.
+Use `Helmet` for head armor.
+Copies with no state of their own can share a counted stack.
+Equipment needs individual copies so the game can track which one is equipped
+or which ranged weapon is loaded.
+[`ItemDefinition::stacks` in `src/content/items.rs`](../../src/content/items.rs)
+defines which item types stack.
 The beacon core retains its quest interactions and cannot be placed as an ordinary pickup.
 
 ## Add food
