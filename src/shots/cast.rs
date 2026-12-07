@@ -2,6 +2,7 @@ use super::{FRAME_STEP, OutputDir, SETTLE_FRAMES, ShotStep, capture_to, fail, pl
 use crate::{
     camera::Orbit,
     content::ContentId,
+    dungeon::Area,
     player::{Dodge, Player},
     powers::{CastCycle, KnownPowers, SelectPower},
     ranged::RangedShot,
@@ -64,6 +65,7 @@ pub(super) fn drive_input(
                 dodge,
                 transform,
                 &mut orbit,
+                Area::Surface,
                 CAST_SPOT,
                 LOOK_TARGET,
                 CAMERA_PITCH,

@@ -21,9 +21,10 @@ use bevy::{
     app::AppExit, ecs::system::SystemParam, prelude::*, render::view::screenshot::Screenshot,
 };
 
-const SHOTS: [(&str, Vec3, Vec3, f32, f32); 5] = [
+const SHOTS: [(&str, Area, Vec3, Vec3, f32, f32); 5] = [
     (
         "worm-nest-surface-entrance.png",
+        Area::Surface,
         Vec3::new(SURFACE_RETURN_LEDGE.x, 4.0, SURFACE_RETURN_LEDGE.z),
         Vec3::new(SURFACE_ENTRANCE.x, 0.6, SURFACE_ENTRANCE.z),
         0.28,
@@ -31,6 +32,7 @@ const SHOTS: [(&str, Vec3, Vec3, f32, f32); 5] = [
     ),
     (
         "worm-nest-vestibule.png",
+        Area::WormNest,
         Vec3::new(
             ORIGIN.x + INTERIOR_LANDING_LOCAL.x,
             ORIGIN.y + 3.0,
@@ -42,6 +44,7 @@ const SHOTS: [(&str, Vec3, Vec3, f32, f32); 5] = [
     ),
     (
         "worm-nest-gallery.png",
+        Area::WormNest,
         Vec3::new(
             ORIGIN.x + GALLERY_CENTER_LOCAL.x,
             ORIGIN.y + 3.0,
@@ -53,6 +56,7 @@ const SHOTS: [(&str, Vec3, Vec3, f32, f32); 5] = [
     ),
     (
         "worm-nest-vaulted.png",
+        Area::WormNest,
         Vec3::new(
             ORIGIN.x + VAULTED_CAVERN_CENTER_LOCAL.x + 4.0,
             ORIGIN.y + 3.0,
@@ -64,6 +68,7 @@ const SHOTS: [(&str, Vec3, Vec3, f32, f32); 5] = [
     ),
     (
         "worm-nest-brood-reveal.png",
+        Area::WormNest,
         Vec3::new(
             ORIGIN.x + REVEAL_POINT_LOCAL.x,
             ORIGIN.y + 3.0,
@@ -221,12 +226,12 @@ fn drive_quest_and_escape(drive: &mut WormNestShotDrive, filter: &SpatialQueryFi
                     dodge,
                     transform,
                     &mut drive.orbit,
+                    Area::WormNest,
                     ESCAPE_SPOT,
                     ESCAPE_TARGET,
                     0.12,
                     3.4,
                 );
-                player.area = Area::WormNest;
                 *drive.step = ShotStep::WormNest(Step::SettleEscape(SETTLE_FRAMES));
             }
         }
@@ -280,7 +285,7 @@ fn open_and_select_worm_nest_quest(drive: &mut WormNestShotDrive) {
 }
 
 fn place_shot(drive: &mut WormNestShotDrive, filter: &SpatialQueryFilter, index: usize) {
-    let (_, spot, target, pitch, distance) = SHOTS[index];
+    let (_, area, spot, target, pitch, distance) = SHOTS[index];
     let (_, player, dodge, transform) = &mut *drive.player;
     place_player(
         &drive.spatial,
@@ -289,14 +294,10 @@ fn place_shot(drive: &mut WormNestShotDrive, filter: &SpatialQueryFilter, index:
         dodge,
         transform,
         &mut drive.orbit,
+        area,
         spot,
         target,
         pitch,
         distance,
     );
-    player.area = if index == 0 {
-        Area::Surface
-    } else {
-        Area::WormNest
-    };
 }
