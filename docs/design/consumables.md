@@ -7,26 +7,26 @@ It proves the shared slot —
 one equipped consumable, the Use control,
 the drink cycle, the HUD icon, and the saved selection —
 the way Heal and Crystal Bolt proved Powers
-(see `powers.md`)
+(see [powers.md](powers.md))
 and the methane pouch proved crafting
-(see `crafting.md`).
+(see [crafting.md](crafting.md)).
 Later consumables arrive as catalog data
 on the same slot, not as new systems.
 
 Nothing in this design is a second healing system.
-The game already heals the player three ways,
+The game already heals the player other ways,
 and the potion earns its place
 only by costing a different thing from each:
 natural recovery costs disengagement
-(see `combat.md`),
-Heal costs a Focus build and Uumma in the moment
-(see `powers.md`),
+(see [combat.md](combat.md)),
+Heal costs a Focus build and Uumma at the moment
+(see [powers.md](powers.md)),
 and food costs the day's meal, eaten ahead of need
-(see `food.md`).
+(see [food.md](food.md)).
 The potion costs preparation:
 ingredients gathered, a recipe learned,
 and time at a station before the fight.
-That is the same settlement `crafting.md`
+That is the same settlement [crafting.md](crafting.md)
 already made for remedies;
 this document names the potion as that remedy
 and designs the slot it is used from.
@@ -38,7 +38,7 @@ One consumable kind, one effect, one recipe,
 one equipped slot, and one drink.
 
 Grenades and traps were requested alongside the potion
-and are deferred, not cancelled.
+and are deferred, not canceled.
 Each is missing the model it would reuse,
 and designing either here would design it badly:
 
