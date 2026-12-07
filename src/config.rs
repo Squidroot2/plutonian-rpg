@@ -397,6 +397,28 @@ mod tests {
     }
 
     #[test]
+    fn map_shortcut_defaults_and_loads_from_config() {
+        let defaults = Keybinds::default();
+        assert_eq!(
+            defaults.get(Control::Map),
+            Some(Binding::Key(KeyCode::KeyM))
+        );
+        assert_eq!(defaults.get_secondary(Control::Map), None);
+
+        let omitted = parse_keybinds("[keybinds]\ninventory = 'KeyI'")
+            .expect("a config without a map shortcut loads");
+        assert_eq!(omitted.get(Control::Map), defaults.get(Control::Map));
+
+        let configured = parse_keybinds("[keybinds]\nmap = 'KeyM'")
+            .expect("the map shortcut loads from its config key");
+        assert_eq!(
+            configured.get(Control::Map),
+            Some(Binding::Key(KeyCode::KeyM))
+        );
+        assert_eq!(keybinds_table(&configured)["map"].as_str(), Some("KeyM"));
+    }
+
+    #[test]
     fn master_volume_loads_defaults_clamps_and_rejects_non_numbers() {
         let dir = TestDirectory::new();
         assert_eq!(load_master_volume(Some(&dir.file())), DEFAULT_MASTER_VOLUME);

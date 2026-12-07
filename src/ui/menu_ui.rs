@@ -96,6 +96,7 @@ impl PlayerMenu {
         tab: bool,
         inventory: bool,
         quest_log: bool,
+        map: bool,
         escape: bool,
     ) -> bool {
         if escape {
@@ -122,6 +123,12 @@ impl PlayerMenu {
                 self.close_requested = true;
             } else {
                 self.show(MenuTab::Quest);
+            }
+        } else if map {
+            if self.is_on(MenuTab::Map) {
+                self.close_requested = true;
+            } else {
+                self.show(MenuTab::Map);
             }
         }
         self.open
@@ -507,27 +514,41 @@ mod tests {
     #[test]
     fn tab_reopens_the_last_page_and_inventory_toggles_its_own_page() {
         let mut menu = PlayerMenu::default();
-        assert!(menu.shortcuts(true, false, false, false));
+        assert!(menu.shortcuts(true, false, false, false, false));
         assert!(menu.is_on(MenuTab::Quest));
         menu.show(MenuTab::Character);
-        assert!(menu.shortcuts(true, false, false, false));
+        assert!(menu.shortcuts(true, false, false, false, false));
         assert!(menu.is_open());
         menu.hide();
-        assert!(menu.shortcuts(true, false, false, false));
+        assert!(menu.shortcuts(true, false, false, false, false));
         assert!(menu.is_on(MenuTab::Character));
 
-        assert!(menu.shortcuts(false, true, false, false));
+        assert!(menu.shortcuts(false, true, false, false, false));
         assert!(menu.accepts(MenuTab::Inventory));
-        assert!(menu.shortcuts(false, true, false, false));
+        assert!(menu.shortcuts(false, true, false, false, false));
         assert!(menu.is_open());
         assert!(!menu.accepts(MenuTab::Inventory));
         menu.hide();
-        assert!(menu.shortcuts(true, false, false, false));
+        assert!(menu.shortcuts(true, false, false, false, false));
         assert!(menu.is_on(MenuTab::Inventory));
 
-        assert!(menu.shortcuts(false, false, true, false));
+        assert!(menu.shortcuts(false, false, true, false, false));
         assert!(menu.is_on(MenuTab::Quest));
-        assert!(menu.shortcuts(false, false, true, false));
+        assert!(menu.shortcuts(false, false, true, false, false));
         assert!(!menu.accepts(MenuTab::Quest));
+    }
+
+    #[test]
+    fn map_shortcut_opens_switches_and_toggles_its_page() {
+        let mut menu = PlayerMenu::default();
+        assert!(menu.shortcuts(false, false, false, true, false));
+        assert!(menu.is_on(MenuTab::Map));
+
+        assert!(menu.shortcuts(false, false, false, true, false));
+        assert!(!menu.accepts(MenuTab::Map));
+
+        menu.show(MenuTab::Inventory);
+        assert!(menu.shortcuts(false, false, false, true, false));
+        assert!(menu.is_on(MenuTab::Map));
     }
 }
