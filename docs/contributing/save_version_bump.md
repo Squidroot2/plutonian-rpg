@@ -9,8 +9,11 @@ or perform the steps directly:
    build the outgoing `plutonian-save` binary,
    run `BEVY_ASSET_ROOT="$PWD" cargo run --locked --bin plutonian-save -- create tests/fixtures/inspector.json --output tests/fixtures/inspector-previous.save`,
    and replace the old probe binary.
-2. **Update `tests/fixtures/inspector.json` and `golden-saves/after-old-relay/after-old-relay.json`**:
-   set `format_version` to the new version,
+2. **Update `tests/fixtures/inspector.json` and all golden save fixtures**:
+   find the fixtures as `golden-saves/*/*.json`,
+   where each scenario keeps its JSON in a matching directory
+   (`golden-saves/<scenario>/<scenario>.json`).
+   Set `format_version` to the new version,
    and add or update any new or changed fields with representative content.
    Updating fixture content for new or changed fields is the semantic step and stays manual.
 3. **Regenerate `golden-saves/save.schema.json`**:
