@@ -35,7 +35,7 @@ a control with a secondary maps to an array of two strings.
 The string `none` denotes an empty slot in either position.
 When both slots are empty the value is `"none"`;
 when only the primary is empty the value is `["none", "<secondary>"]`.
-Omitted controls retain their defaults rather than becoming unbound.
+Omitted controls normally retain their defaults.
 The written file carries a comment header saying it is safe to edit by hand,
 that deleting the file resets everything to defaults,
 and that an invalid file stops the game with an error naming the problem.
@@ -54,8 +54,11 @@ including the mouse-bound attack controls and secondary bindings.
 `SettingsPlugin` loads the bindings once at startup,
 so every consumer reads the configured bindings from the first frame.
 A missing file is a first run, not an error, and loads defaults.
-A `[keybinds]` table missing a control leaves that control on its default,
-so hand edits and future controls stay forgiving.
+Omitted controls normally keep their defaults,
+so hand edits and new controls stay forgiving.
+Menu Action and the Equipment, Character, and Powers shortcuts stay unbound
+if they are omitted and their default key would conflict with an existing binding.
+Explicit entries load as written.
 An out-of-range master volume is clamped to `0.0`–`1.0`.
 An entry that is not a number is a broken config.
 Unknown top-level tables are ignored:

@@ -1158,7 +1158,7 @@ mod tests {
     #[test]
     fn holster_uses_the_current_binding_and_blocks_attacks_until_drawn() {
         use crate::controls::Binding;
-        use KeyCode::{KeyH, KeyX};
+        use KeyCode::{KeyV, KeyX};
         use MouseButton::{Left, Right};
         use WeaponStance::{Drawn, Holstered};
 
@@ -1249,12 +1249,12 @@ mod tests {
             .assign(
                 Control::Holster,
                 crate::controls::KeybindSlot::Primary,
-                Binding::Key(KeyH),
+                Binding::Key(KeyV),
             )
-            .expect("H must be available to bind as the holster key");
+            .expect("V must be available to bind as the holster key");
         frame(&mut app, Some(KeyX), &[]);
         assert_eq!(stance(&app), Holstered);
-        frame(&mut app, Some(KeyH), &[Right]);
+        frame(&mut app, Some(KeyV), &[Right]);
         assert_eq!(stance(&app), Drawn);
         assert!(
             !player_attack(&app, player).active(),

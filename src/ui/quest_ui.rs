@@ -582,7 +582,7 @@ mod tests {
             let world = app.world_mut();
             world
                 .resource_mut::<PlayerMenu>()
-                .shortcuts(false, false, false, false, true);
+                .shortcuts(false, false, false, false, false, false, false, true);
         }
         app.update();
         assert!(!app.world().resource::<PlayerMenu>().is_open());

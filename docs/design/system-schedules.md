@@ -17,7 +17,7 @@ and do not form an independent frame stage.
 | [`PreUpdate`](#input-before-simulation) | Title and save-picker input, pause and settings navigation, player movement input, camera look, casting, ranged aim and firing cycle. | Read Bevy's current input before fixed simulation and frame combat. |
 | [`FixedUpdate`](#fixed-step-movement-and-timers) | Gates, player motion, enemy and guard AI and movement, caravan arrival, homeward and fleeing NPC movement, combat timers. | Run movement, AI and gameplay timers on the fixed clock. |
 | [`Update`](#interactions-combat-and-progression) | Boot and loading checks, interaction, combat, progression, saving and renewal, modal and in-game UI, animation and feedback, scene presentation. | Process frame-based actions and let their explicit consumers see the results in the same frame. |
-| [`PostUpdate`](#postupdate-and-last) | Camera follow, combat feedback facing, worm mouth fade. | Use the updated camera before transform propagation and the current death animation before asset events. |
+| [`PostUpdate`](#postupdate-and-last) | Camera follow, combat feedback facing, worm mouth fade, Keybinds scrolling. | Use the updated camera before transform propagation, the current death animation before asset events, and current UI bounds for scrolling. |
 | [`Last`](#postupdate-and-last) | `menu_ui::close`, inventory prompt and warning dismissal, `dialogue::finish_close`, `powers::maintain`, `ranged::maintain`. | Keep closing input captured through the frame and let action maintenance see dialogue opened in `Update`. |
 
 ## System sets
@@ -40,7 +40,7 @@ the sections below identify the files that register their incoming and outgoing 
 | `SleepEffectsSet` | `Update`: `sleep_without_saving` in [`src/save/systems.rs`](../../src/save/systems.rs). | `renew_encounters` and `renew_pickups`. |
 
 The game also orders against Bevy's `InputSystems` in `PreUpdate`
-and `AnimationSystems`, `TransformSystems::Propagate` and `AssetEventSystems` in `PostUpdate`.
+and `AnimationSystems`, `TransformSystems::Propagate`, `AssetEventSystems` and `UiSystems::Layout` in `PostUpdate`.
 The registering files and direction of those edges are below.
 
 ## State transitions
@@ -324,7 +324,7 @@ and [Respawning](respawning.md) and [Shops](shops.md) for sleep's effects.
   so it can display the current conversation or its interruption.
   The dialogue UI also schedules `scroll` in `Update` without an explicit render edge ([`src/ui/dialogue_ui.rs`](../../src/ui/dialogue_ui.rs)).
   Settings chains `select_hovered_target` → `style_selected_target` after interaction;
-  its panel, labels, colors, FPS and volume updates have no explicit ordering edge
+  its panel, labels, colors, FPS and volume updates have no explicit ordering edge in `Update`
   ([`src/ui/settings.rs`](../../src/ui/settings.rs)).
 - `TradeUiPlugin` chains `reset_state` → `open` on entering `Trading`.
   While trading, it chains `reconcile_selection` → `navigate` → `ApplyDeferred` → `select_hovered` →
@@ -356,6 +356,9 @@ so feedback uses the current view in the rendered frame
 ([`src/camera.rs`](../../src/camera.rs), [`src/combat_feedback.rs`](../../src/combat_feedback.rs)).
 `WormPlugin` runs `fade_mouths` after `AnimationSystems` and before `AssetEventSystems` in `Playing`,
 using the current death animation to update mouth materials ([`src/worm.rs`](../../src/worm.rs)).
+`SettingsPlugin` runs `scroll_keybinds` after `UiSystems::Layout`
+so it can bring the selected binding into view using the current pane and button bounds
+([`src/ui/settings.rs`](../../src/ui/settings.rs)).
 
 In `Last`, `menu_ui::close` and `dialogue::finish_close` finalize dismissal
 after other systems have had a chance to respect the open UI

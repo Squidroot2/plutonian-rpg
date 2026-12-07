@@ -7,6 +7,7 @@ The game opens in borderless fullscreen.
   It starts in the top left.
 
 Under **Keybinds**, each gameplay action, menu control, or menu shortcut has a primary and a secondary binding column.
+  Use the mouse wheel or the menu navigation keys to reach rows farther down the list.
   Select either binding button and press its new key.
   All gameplay actions also accept mouse buttons in either slot;
   menu controls and menu shortcuts remain keyboard-only.
@@ -17,6 +18,8 @@ Under **Keybinds**, each gameplay action, menu control, or menu shortcut has a p
   **Menu Action** and gameplay **Interact** can be rebound independently;
   both default to E.
   An existing menu binding to E takes priority over the new default.
+  If an older config already uses U, H, or P,
+  the corresponding new shortcut stays unbound until you bind it or restore defaults.
 
 Choose **Start Game** on the title screen to begin a fresh run in Nivalis, or **Load Game** to choose a bed save.
   Click a button or select it with the Menu Up and Menu Down keys (W and S by default, with the arrow keys as secondary bindings) or Tab and activate it with Enter.
@@ -42,6 +45,9 @@ Choose **Start Game** on the title screen to begin a fresh run in Nivalis, or **
 | I | Open or switch to Inventory / close the player menu from Inventory |
 | L | Open or switch to Quest / close the player menu from Quest |
 | M | Open or switch to Map / close the player menu from Map |
+| U | Open or switch to Equipment / close the player menu from Equipment |
+| H | Open or switch to Character / close the player menu from Character |
+| P | Open or switch to Powers / close the player menu from Powers |
 | Q | Cast the active Power in play, or open the drop quantity prompt in Inventory |
 | Tab | Open the last player-menu tab / close the menu |
 | Ctrl+Tab / Ctrl+Shift+Tab | Cycle forward / backward through the open player menu's tabs |
