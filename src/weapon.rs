@@ -1250,7 +1250,7 @@ mod tests {
                 crate::controls::KeybindSlot::Primary,
                 Binding::Key(KeyV),
             )
-            .expect("H must be available to bind as the holster key");
+            .expect("V must be available to bind as the holster key");
         frame(&mut app, Some(KeyX), &[]);
         assert_eq!(stance(&app), Holstered);
         frame(&mut app, Some(KeyV), &[Right]);

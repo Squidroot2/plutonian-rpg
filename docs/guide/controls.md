@@ -18,6 +18,8 @@ Under **Keybinds**, each gameplay action, menu control, or menu shortcut has a p
   **Menu Action** and gameplay **Interact** can be rebound independently;
   both default to E.
   An existing menu binding to E takes priority over the new default.
+  If an older config already uses U, H, or P,
+  the corresponding new shortcut stays unbound until you bind it or restore defaults.
 
 Choose **Start Game** on the title screen to begin a fresh run in Nivalis, or **Load Game** to choose a bed save.
   Click a button or select it with the Menu Up and Menu Down keys (W and S by default, with the arrow keys as secondary bindings) or Tab and activate it with Enter.

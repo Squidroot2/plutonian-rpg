@@ -1235,6 +1235,79 @@ mod tests {
     }
 
     #[test]
+    fn keybinds_scroll_uses_current_layout_for_keyboard_focus_and_mouse_wheel() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin, test_plugin()))
+            .insert_state(GameState::Paused)
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<AccumulatedMouseScroll>();
+        {
+            let mut settings = app.world_mut().resource_mut::<SettingsMenu>();
+            settings.open();
+            settings.keybinds = true;
+        }
+        app.update();
+
+        // Supply layout on the navigation frame, with the general Back button still hidden.
+        app.add_systems(
+            PostUpdate,
+            layout_keybinds_back_button.in_set(UiSystems::Layout),
+        );
+        press_key(&mut app, KeyCode::KeyW);
+        assert_eq!(
+            app.world().resource::<SettingsSelection>().0,
+            SelectionTarget::Action(Action::Back)
+        );
+        let pane = app
+            .world_mut()
+            .query_filtered::<Entity, With<KeybindsPane>>()
+            .single(app.world())
+            .expect("the keybinds pane");
+        let scroll_y = |app: &App| {
+            app.world()
+                .get::<ScrollPosition>(pane)
+                .expect("the keybinds pane scrolls")
+                .0
+                .y
+        };
+        let focused_scroll = scroll_y(&app);
+        assert_eq!(focused_scroll, 110.0);
+
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset_all();
+        app.world_mut()
+            .resource_mut::<AccumulatedMouseScroll>()
+            .delta = Vec2::Y;
+        app.update();
+        assert_eq!(scroll_y(&app), focused_scroll);
+        app.world_mut()
+            .get_mut::<RelativeCursorPosition>(pane)
+            .expect("the keybinds pane tracks its cursor")
+            .cursor_over = true;
+        app.update();
+        assert!(scroll_y(&app) < focused_scroll);
+    }
+
+    fn layout_keybinds_back_button(
+        mut pane: Single<(Entity, &mut ComputedNode), With<KeybindsPane>>,
+        mut buttons: Query<
+            (&Action, &ChildOf, &mut ComputedNode, &mut UiGlobalTransform),
+            Without<KeybindsPane>,
+        >,
+    ) {
+        pane.1.size = Vec2::splat(100.0);
+        pane.1.inverse_scale_factor = 1.0;
+        for (action, parent, mut node, mut transform) in &mut buttons {
+            if *action == Action::Back && parent.parent() == pane.0 {
+                node.size = Vec2::splat(20.0);
+                *transform = UiGlobalTransform::from_xy(0.0, 150.0);
+            }
+        }
+    }
+
+    #[test]
     fn volume_steps_snap_to_five_percent_and_clamp() {
         assert_eq!(step_master_volume(0.35, 1), 0.4);
         assert_eq!(step_master_volume(0.35, -1), 0.3);

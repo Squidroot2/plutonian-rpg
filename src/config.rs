@@ -142,8 +142,7 @@ fn try_load_keybinds(path: &Path) -> Result<Keybinds, String> {
 }
 
 /// Parse a config document, ignoring every top-level table except
-/// `[keybinds]`. Missing controls keep their defaults so hand edits
-/// and future controls stay forgiving.
+/// `[keybinds]`. Missing controls normally keep their defaults.
 fn parse_keybinds(text: &str) -> Result<Keybinds, String> {
     let document: toml::Table = text
         .parse()
@@ -159,15 +158,21 @@ fn parse_keybinds(text: &str) -> Result<Keybinds, String> {
         let (control, primary, secondary) = parse_keybinds_entry(name, value)?;
         bindings.apply_config(control, primary, secondary);
     }
-    // An existing config may already use E for another menu control.
-    let action = Control::MenuAction;
-    if !table.contains_key(action.config_key())
-        && let Some(default) = bindings.get(action)
-        && bindings
-            .assign(action, KeybindSlot::Primary, default)
-            .is_err()
-    {
-        bindings.clear_slot(action, KeybindSlot::Primary);
+    // Preserve older bindings when a newly introduced default would conflict.
+    for control in [
+        Control::MenuAction,
+        Control::Equipment,
+        Control::Character,
+        Control::Powers,
+    ] {
+        if !table.contains_key(control.config_key())
+            && let Some(default) = bindings.get(control)
+            && bindings
+                .assign(control, KeybindSlot::Primary, default)
+                .is_err()
+        {
+            bindings.clear_slot(control, KeybindSlot::Primary);
+        }
     }
     Ok(bindings)
 }
@@ -394,6 +399,32 @@ mod tests {
             keybinds_table(&bindings)["menu_action"].as_str(),
             Some("KeyF")
         );
+    }
+
+    #[test]
+    fn new_menu_shortcuts_yield_to_existing_primary_and_secondary_bindings() {
+        let dir = TestDirectory::new();
+        fs::write(
+            dir.file(),
+            "[keybinds]\nmenu_up = ['KeyW', 'KeyU']\nholster = 'KeyH'\ncast = 'KeyP'\n",
+        )
+        .expect("write bindings from before the new shortcuts existed");
+        let loaded = load_keybinds(Some(&dir.file()));
+        assert_eq!(
+            loaded.get_secondary(Control::MenuUp),
+            Some(Binding::Key(KeyCode::KeyU))
+        );
+        assert_eq!(
+            loaded.get(Control::Holster),
+            Some(Binding::Key(KeyCode::KeyH))
+        );
+        assert_eq!(loaded.get(Control::Cast), Some(Binding::Key(KeyCode::KeyP)));
+        for control in [Control::Equipment, Control::Character, Control::Powers] {
+            assert_eq!(loaded.get(control), None);
+            assert_eq!(loaded.get_secondary(control), None);
+        }
+        save_keybinds(Some(&dir.file()), &loaded);
+        assert_eq!(load_keybinds(Some(&dir.file())), loaded);
     }
 
     #[test]
