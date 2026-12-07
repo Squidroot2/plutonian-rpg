@@ -3,7 +3,7 @@
 Runs in checklist order:
 1. Regenerate `golden-saves/save.schema.json`.
 2. Update `format_version` in `tests/fixtures/inspector.json` and
-   `golden-saves/after-old-relay/after-old-relay.json` without altering other fields.
+   every `golden-saves/<scenario>/<scenario>.json` fixture without altering other fields.
 3. Run the save-inspector tests, golden-save round trip, and schema check,
    reporting any remaining manual fixture work.
 """
@@ -15,8 +15,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SAVE_RS = ROOT / "src" / "save.rs"
 INSPECTOR_JSON = ROOT / "tests" / "fixtures" / "inspector.json"
-GOLDEN_JSON = ROOT / "golden-saves" / "after-old-relay" / "after-old-relay.json"
 SCHEMA_JSON = ROOT / "golden-saves" / "save.schema.json"
+
+
+def golden_fixtures() -> list[Path]:
+    """Every tracked golden-save fixture: golden-saves/<scenario>/<scenario>.json."""
+    return sorted((ROOT / "golden-saves").glob("*/*.json"))
 
 
 def parse_header_version(save_rs_text: str) -> int:
@@ -97,7 +101,7 @@ def main() -> int:
 
     binary = regenerate_schema()
 
-    for fixture in (INSPECTOR_JSON, GOLDEN_JSON):
+    for fixture in (INSPECTOR_JSON, *golden_fixtures()):
         if rewrite_format_version(fixture, target_version):
             print(f"Updated format_version to {target_version} in {fixture.relative_to(ROOT)}.")
         else:
@@ -108,7 +112,7 @@ def main() -> int:
         print("\nRemaining manual work:")
         print(
             "  Update new or changed fields with representative content in "
-            "tests/fixtures/inspector.json and golden-saves/after-old-relay/after-old-relay.json, "
+            "tests/fixtures/inspector.json and every golden-saves/<scenario>/<scenario>.json fixture, "
             "then re-run `cargo test --locked`, `python3 scripts/saves/golden_saves.py`, "
             "and `python3 scripts/saves/check_save_schema.py --binary target/debug/plutonian-save`."
         )
