@@ -279,6 +279,8 @@ The `after-old-relay` fixture comes from a bed save after the survey log was rea
 The `before-broodmother` fixture comes from a bed save with Defeat the worm queen active after the Broodmother was sighted.
 The `after-broodmother` fixture comes from a bed save after the quest was completed and the nest renewed,
 with the Broodmother dead and the disposable population alive.
+The `caravan-arrived` fixture comes from a bed save after the caravan parked and Tovan's Mycelium quest was turned in,
+with every named NPC alive.
 To capture a new fixture, play to the desired state, save at the bed, and quit.
 Run `cargo run --locked --bin plutonian-save -- inspect --json PATH > golden-saves/<scenario>/<scenario>.json`,
 where `PATH` names the captured save.
