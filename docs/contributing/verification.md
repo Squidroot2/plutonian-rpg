@@ -83,6 +83,13 @@ observe a shot from the entrance Hushcap,
 and climb back out through the mouth.
 The headless Old Relay encounter tests cover Hushcap kill XP and Mycelium loot.
 
+Run the authored pickup approach checks with `cargo test --locked headless::pickup_reachability`.
+The fixtures in `src/headless/pickup_reachability.rs` use horizontal offsets from a grounded pickup
+or a nearby protected interaction,
+and probe for walkable ground and player capsule clearance before pressing Interact.
+The Heal and Crystal Bolt manuals must be collectible,
+and the starting tent bed must still open the sleep menu with the Heal manual present.
+
 Run the asset checker from the repository root.
 It validates model references, Blender source coverage, embedded resources, collision companions,
 pickup dimensions, and the animated rigs without starting the game.

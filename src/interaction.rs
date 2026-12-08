@@ -311,16 +311,59 @@ pub(crate) fn unobstructed(
     target: Entity,
 ) -> bool {
     Dir3::new(delta).is_ok_and(|direction| {
-        spatial
-            .cast_ray(
-                origin,
-                direction,
-                distance,
-                true,
-                &SpatialQueryFilter::from_excluded_entities([player, target]),
-            )
-            .is_none()
+        interaction_blocker(spatial, origin, direction, distance, player, target).is_none()
     })
+}
+
+fn interaction_blocker(
+    spatial: &SpatialQuery,
+    origin: Vec3,
+    direction: Dir3,
+    distance: f32,
+    player: Entity,
+    target: Entity,
+) -> Option<Entity> {
+    spatial
+        .cast_ray(
+            origin,
+            direction,
+            distance,
+            true,
+            &SpatialQueryFilter::from_excluded_entities([player, target]),
+        )
+        .map(|hit| hit.entity)
+}
+
+/// Inspect the expected target's sightline after `find_target` selects something else.
+#[cfg(test)]
+pub(crate) fn target_sightline(
+    world: &mut World,
+    target: Entity,
+) -> Result<(f32, Option<Entity>), &'static str> {
+    use bevy::ecs::system::RunSystemOnce;
+
+    world
+        .run_system_once(
+            move |player: Single<(Entity, &Transform, &Player), Without<Dead>>,
+                  targets: Query<Candidate>,
+                  quest: Res<QuestJournal>,
+                  catalog: Res<DialogueCatalog>,
+                  spatial: SpatialQuery| {
+                let (entity, pose, player) = *player;
+                let candidate = targets.get(target).map_err(|_| "target is missing")?;
+                let (_, point) = candidate
+                    .interaction(player.area, &quest, &catalog)
+                    .ok_or("target is ineligible")?;
+                let origin = pose.translation + Vec3::Y * INTERACT_HEIGHT;
+                let delta = point - origin;
+                let direction = Dir3::new(delta).map_err(|_| "invalid sightline direction")?;
+                let distance = delta.length();
+                let blocker =
+                    interaction_blocker(&spatial, origin, direction, distance, entity, target);
+                Ok((distance, blocker))
+            },
+        )
+        .expect("target sightline needs a live player and the shipped world")
 }
 fn interact(
     (keys, mouse): (Res<ButtonInput<KeyCode>>, Res<ButtonInput<MouseButton>>),
