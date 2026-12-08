@@ -5,13 +5,13 @@
     "Gear": {
       "entries": [
         {
-          "key": 1,
-          "item": "field_helmet",
           "contents": {
             "Individual": {
               "loaded": false
             }
-          }
+          },
+          "item": "field_helmet",
+          "key": 1
         }
       ],
       "next_key": 2
@@ -19,22 +19,22 @@
     "Lamp": {
       "entries": [
         {
-          "key": 1,
-          "item": "battery",
           "contents": {
             "Stack": {
               "quantity": 2
             }
-          }
+          },
+          "item": "battery",
+          "key": 1
         },
         {
-          "key": 2,
-          "item": "methane_pouch",
           "contents": {
             "Stack": {
               "quantity": 2
             }
-          }
+          },
+          "item": "methane_pouch",
+          "key": 2
         }
       ],
       "next_key": 3
@@ -42,37 +42,42 @@
     "Supply": {
       "entries": [
         {
-          "key": 1,
-          "item": "scrap",
           "contents": {
             "Stack": {
               "quantity": 2
             }
-          }
+          },
+          "item": "scrap",
+          "key": 1
         },
         {
-          "key": 2,
+          "contents": {
+            "Individual": {
+              "loaded": false
+            }
+          },
           "item": "field_armor",
-          "contents": {
-            "Individual": {
-              "loaded": false
-            }
-          }
+          "key": 2
         },
         {
-          "key": 3,
-          "item": "scatter_pistol",
           "contents": {
             "Individual": {
               "loaded": false
             }
-          }
+          },
+          "item": "scatter_pistol",
+          "key": 3
         }
       ],
       "next_key": 4
     }
   },
-  "collected_pickups": [],
+  "collected_pickups": [
+    "worm_nest_batteries",
+    "worm_nest_methane",
+    "worm_nest_scrap",
+    "worm_nest_survey_pike"
+  ],
   "corpse_loot": {
     "worm_nest_broodmother": [
       {
@@ -436,15 +441,15 @@
       "actor": {
         "dead": false,
         "position": [
-          -53.67375946044922,
-          0.5411545038223267,
-          -64.0704345703125
+          -53.62675476074219,
+          0.5419146418571472,
+          -64.12110900878906
         ],
         "rotation": [
           0.0,
-          0.940628707408905,
+          0.9309905767440796,
           0.0,
-          0.33943724632263184
+          0.36504313349723816
         ]
       }
     },
@@ -532,15 +537,15 @@
       "actor": {
         "dead": false,
         "position": [
-          -50.5,
-          0.5100956559181213,
-          -62.0
+          -50.61786651611328,
+          0.5120173692703247,
+          -62.12809753417969
         ],
         "rotation": [
           0.0,
-          0.46174857020378113,
+          0.4687723219394684,
           0.0,
-          0.8870108127593994
+          0.8833189606666565
         ]
       }
     },
@@ -548,15 +553,15 @@
       "actor": {
         "dead": false,
         "position": [
-          -51.677547454833984,
-          0.5916446447372437,
-          -67.43618774414062
+          -51.65235900878906,
+          0.5915175676345825,
+          -67.42772674560547
         ],
         "rotation": [
           0.0,
-          0.32819661498069763,
+          0.9920085668563843,
           0.0,
-          0.9446094632148743
+          0.12617053091526031
         ]
       }
     },
@@ -564,15 +569,15 @@
       "actor": {
         "dead": false,
         "position": [
-          -53.5,
-          0.6601071953773499,
-          -72.0
+          -53.50643539428711,
+          0.6573016047477722,
+          -71.81299591064453
         ],
         "rotation": [
           0.0,
-          0.843391478061676,
+          0.8878731727600098,
           0.0,
-          -0.5372995734214783
+          -0.460088312625885
         ]
       }
     },
@@ -604,12 +609,76 @@
   "experience": {
     "encounter_contributions": [],
     "npc_contributions": [],
-    "player": 158
+    "player": 150
   },
   "format_version": 32,
   "inventory": {
-    "entries": [],
-    "next_key": 1
+    "entries": [
+      {
+        "contents": {
+          "Individual": {
+            "loaded": false
+          }
+        },
+        "item": "survey_pike",
+        "key": 4
+      },
+      {
+        "contents": {
+          "Stack": {
+            "quantity": 3
+          }
+        },
+        "item": "battery",
+        "key": 5
+      },
+      {
+        "contents": {
+          "Stack": {
+            "quantity": 3
+          }
+        },
+        "item": "scrap",
+        "key": 6
+      },
+      {
+        "contents": {
+          "Stack": {
+            "quantity": 2
+          }
+        },
+        "item": "methane_pouch",
+        "key": 7
+      },
+      {
+        "contents": {
+          "Stack": {
+            "quantity": 1
+          }
+        },
+        "item": "worm_meat",
+        "key": 8
+      },
+      {
+        "contents": {
+          "Stack": {
+            "quantity": 1
+          }
+        },
+        "item": "centiworm_chitin",
+        "key": 9
+      },
+      {
+        "contents": {
+          "Stack": {
+            "quantity": 1
+          }
+        },
+        "item": "gullet_membrane",
+        "key": 10
+      }
+    ],
+    "next_key": 11
   },
   "journal": {
     "occurred": [
@@ -962,7 +1031,7 @@
     ]
   },
   "world": {
-    "day": 7,
+    "day": 6,
     "guards_hostile": false,
     "relay_last_kill": null,
     "surface_last_kill": null,
