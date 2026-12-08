@@ -1,10 +1,10 @@
 use super::{assert_pickup_grounded, playing_game, tap_key};
 use crate::{
     GameState,
-    content::{ContentId, Locations, PlacedPickup},
-    interaction::{INTERACT_RANGE, InteractionTarget, Nearby, target_sightline},
+    content::{CollectedPickups, ContentId, Locations, PlacedPickup},
+    interaction::{INTERACT_HEIGHT, INTERACT_RANGE, InteractionTarget, Nearby, target_sightline},
     inventory::{Inventory, ItemKind, Pickup},
-    player::{Dodge, PLAYER_GROUND_OFFSET, Player, PlayerWorldExt},
+    player::{Dodge, PLAYER_COLLIDER_RADIUS, PLAYER_GROUND_OFFSET, Player, PlayerWorldExt},
     terrain::walkable_height,
     world::Area,
 };
@@ -28,20 +28,23 @@ struct ProtectedInteraction {
     approaches: &'static [Vec2],
 }
 
+const HEAL_MANUAL: PickupFixture = PickupFixture {
+    id: ContentId::new("tent_heal_manual"),
+    item: ItemKind::HealManual,
+    // The aisle beside the cot's east corner, clear of the mattress and bench.
+    approaches: &[Vec2::new(0.0, 1.2)],
+    protected: &[ProtectedInteraction {
+        name: "Starting tent bed",
+        target: InteractionTarget::Bed,
+        opens_menu: Some(GameState::SleepMenu),
+        // Protect the interaction at the initial player spawn.
+        // The gear chest is the closest competing target in the shipped tent.
+        approaches: &[Vec2::new(0.25, 1.68)],
+    }],
+};
+
 const FIXTURES: &[PickupFixture] = &[
-    PickupFixture {
-        id: ContentId::new("tent_heal_manual"),
-        item: ItemKind::HealManual,
-        // The aisle beside the cot's east corner, clear of the mattress and bench.
-        approaches: &[Vec2::new(0.0, 1.2)],
-        protected: &[ProtectedInteraction {
-            name: "Starting tent bed",
-            target: InteractionTarget::Bed,
-            opens_menu: Some(GameState::SleepMenu),
-            // The aisle near the initial player spawn, on the tent entrance side.
-            approaches: &[Vec2::new(0.25, 1.68)],
-        }],
-    },
+    HEAL_MANUAL,
     PickupFixture {
         id: ContentId::new("barracks_crystal_bolt_manual"),
         item: ItemKind::CrystalBoltManual,
@@ -89,6 +92,76 @@ fn authored_pickups_can_be_selected_and_collected() {
             world.get_entity(entity).is_err(),
             "{id} selected from {approach} must despawn after collection"
         );
+        assert!(
+            world.resource::<CollectedPickups>().0.contains(&id),
+            "{id} selected from {approach} must be recorded for the next checkpoint"
+        );
+    }
+}
+
+#[test]
+fn rejected_pickup_approaches_name_the_competing_target_or_blocker() {
+    const COMPETITOR: &str = "Closer test pickup";
+    const BLOCKER_WIDTH_M: f32 = 0.2;
+    const BLOCKER_HEIGHT_M: f32 = 1.0;
+
+    let mut app = playing_game();
+    let (entity, area, stack, position) = grounded_pickup(app.world_mut(), &HEAL_MANUAL);
+    let target = (entity, InteractionTarget::Pickup(stack));
+    let offset = HEAL_MANUAL.approaches[0];
+    let approach = select_from_approach(&mut app, target, area, position, offset)
+        .expect("the shipped Heal manual approach must work before adding obstacles");
+    let rejection = |app: &mut App| {
+        select_from_approach(app, target, area, position, offset)
+            .expect_err("the modified approach must be rejected")
+    };
+
+    let competitor = app
+        .world_mut()
+        .spawn((
+            Name::new(COMPETITOR),
+            stack,
+            Transform::from_translation(approach + Vec3::Y * INTERACT_HEIGHT),
+        ))
+        .id();
+    let failure = rejection(&mut app);
+    assert!(
+        failure.contains("selected competing Pickup") && failure.contains(COMPETITOR),
+        "{failure}"
+    );
+    assert!(app.world_mut().despawn(competitor));
+
+    // Block the ray halfway to the pickup, then clip the capsule from the side
+    // without blocking the downward support probe at the center of the approach.
+    for (name, center, diagnostic) in [
+        (
+            "Test sightline wall",
+            (approach + position) / 2.0,
+            "sightline blocked by",
+        ),
+        (
+            "Test approach obstacle",
+            approach + Vec3::X * PLAYER_COLLIDER_RADIUS,
+            "overlaps",
+        ),
+    ] {
+        let blocker = app
+            .world_mut()
+            .spawn((
+                Name::new(name),
+                RigidBody::Static,
+                Collider::cuboid(BLOCKER_WIDTH_M, BLOCKER_HEIGHT_M, BLOCKER_WIDTH_M),
+                Transform::from_translation(center),
+            ))
+            .id();
+        app.update();
+        let failure = rejection(&mut app);
+        assert!(
+            failure.contains("approach offset")
+                && failure.contains(&format!("{diagnostic} {name}")),
+            "{failure}"
+        );
+        assert!(app.world_mut().despawn(blocker));
     }
 }
 
