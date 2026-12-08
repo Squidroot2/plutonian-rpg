@@ -1,6 +1,6 @@
 //! Opt-in equipment playthrough using the live inventory UI and animated player rig.
 use super::SmokeCommands;
-use super::inventory::{InventorySmoke, click, pointer_click, walk};
+use super::inventory::{InventorySmoke, click, equip_candidate, pointer_click, walk};
 use crate::{
     GameState,
     attributes::{AttributeId, AttributeRanks},
@@ -10,7 +10,7 @@ use crate::{
     content::Items,
     equipment::{Equipment, EquipmentSlot, Handedness, WeaponKind, WornEquipment},
     interaction::{InteractionTarget, Nearby},
-    inventory::{Inventory, ItemKind, Pickup},
+    inventory::{Inventory, InventoryKey, ItemKind, Pickup},
     loading::PendingScene,
     player::PlayerRead,
     player::{Pace, Player},
@@ -49,9 +49,14 @@ pub(super) enum ShortswordStep {
     DualRecovery,
     Unequip,
     SelectDrop,
-    OpenDrop,
-    ConfirmDrop,
-    CheckDrop(u32),
+    OpenActions(InventoryKey),
+    HighlightDrop(InventoryKey),
+    ActivateDrop(InventoryKey),
+    ConfirmDrop(InventoryKey),
+    CheckDrop {
+        dropped: InventoryKey,
+        remaining: u32,
+    },
     Done,
 }
 
@@ -114,7 +119,7 @@ pub(crate) struct View<'w, 's> {
 impl View<'_, '_> {
     fn bag_rows(&self, item: ItemKind) -> impl Iterator<Item = (Entity, InventoryAction)> {
         self.actions.iter().filter_map(move |(entity, &action)| {
-            matches!(action, InventoryAction::Select(InventoryRow::BagGear(kind, _)) if kind == item)
+            matches!(action, InventoryAction::Select(InventoryRow::Bag(kind, _)) if kind == item)
                 .then_some((entity, action))
         })
     }
@@ -373,9 +378,11 @@ fn drive_shortswords(
         ),
         ShortswordStep::Unequip
         | ShortswordStep::SelectDrop
-        | ShortswordStep::OpenDrop
-        | ShortswordStep::ConfirmDrop
-        | ShortswordStep::CheckDrop(_) => drop_swords(
+        | ShortswordStep::OpenActions(_)
+        | ShortswordStep::HighlightDrop(_)
+        | ShortswordStep::ActivateDrop(_)
+        | ShortswordStep::ConfirmDrop(_)
+        | ShortswordStep::CheckDrop { .. } => drop_swords(
             step, menu, bag, equipment, &view, keys, commands, player, window, camera,
         ),
         ShortswordStep::Done => {}
@@ -656,22 +663,43 @@ fn drop_swords(
             }
         }
         ShortswordStep::SelectDrop if menu.accepts(MenuTab::Inventory) => {
+            if bag.count(ItemKind::Shortsword) == 2 {
+                super::capture(&mut commands, "inventory-two-shortswords");
+            }
             let (_, action) = view
                 .bag_rows(ItemKind::Shortsword)
                 .next()
                 .expect("a Shortsword remains in the bag");
+            let InventoryAction::Select(InventoryRow::Bag(_, key)) = action else {
+                panic!("expected a keyed backpack row");
+            };
             click!(action);
-            *step = ShortswordStep::OpenDrop;
+            *step = ShortswordStep::OpenActions(key);
         }
-        ShortswordStep::OpenDrop => {
-            click!(InventoryAction::Drop);
-            *step = ShortswordStep::ConfirmDrop;
+        ShortswordStep::OpenActions(key) => {
+            keys.press(KeyCode::KeyE);
+            *step = ShortswordStep::HighlightDrop(key);
         }
-        ShortswordStep::ConfirmDrop => {
+        ShortswordStep::HighlightDrop(key) => {
+            keys.press(KeyCode::KeyS);
+            *step = ShortswordStep::ActivateDrop(key);
+        }
+        ShortswordStep::ActivateDrop(key) => {
+            keys.press(KeyCode::Enter);
+            *step = ShortswordStep::ConfirmDrop(key);
+        }
+        ShortswordStep::ConfirmDrop(key) => {
             click!(InventoryAction::ConfirmDrop);
-            *step = ShortswordStep::CheckDrop(bag.count(ItemKind::Shortsword) - 1);
+            *step = ShortswordStep::CheckDrop {
+                dropped: key,
+                remaining: bag.count(ItemKind::Shortsword) - 1,
+            };
         }
-        ShortswordStep::CheckDrop(remaining) => {
+        ShortswordStep::CheckDrop { dropped, remaining } => {
+            assert!(
+                bag.entry(dropped).is_none(),
+                "the chosen sword must leave the bag"
+            );
             assert_eq!(
                 bag.count(ItemKind::Shortsword),
                 remaining,
@@ -743,7 +771,7 @@ pub(super) fn drive(
             smoke, state, menu, bag, equipment, nearby, &view, keys, orbit, commands, player,
             transform, window, camera,
         ),
-        100 | 101 | 102 | 103 | 104 | 105 | 106 | 161 | 107 | 108 | 109 | 110 | 111 | 112 => {
+        100 | 101 | 102 | 103 | 104 | 106 | 161 | 107 | 108 | 109 | 110 | 111 | 112 => {
             equip_reinforced_armor(
                 smoke, menu, bag, equipment, nearby, &view, keys, orbit, commands, player,
                 transform, window, camera,
@@ -852,7 +880,8 @@ fn equip_field_armor(
             smoke.stage = 5;
         }
         5 => {
-            click!(InventoryAction::EquipFromSlot(
+            click!(equip_candidate(
+                &view.actions,
                 EquipmentSlot::Helmet,
                 ItemKind::FieldHelmet
             ));
@@ -953,7 +982,8 @@ fn check_inventory_layout(
             smoke.stage = 700;
         }
         700 => {
-            click!(InventoryAction::EquipFromSlot(
+            click!(equip_candidate(
+                &view.actions,
                 EquipmentSlot::Body,
                 ItemKind::FieldArmor
             ));
@@ -1055,7 +1085,8 @@ fn check_field_armor_changes(
             smoke.stage = 12;
         }
         12 => {
-            click!(InventoryAction::EquipFromSlot(
+            click!(equip_candidate(
+                &view.actions,
                 EquipmentSlot::Body,
                 ItemKind::FieldArmor
             ));
@@ -1095,6 +1126,16 @@ fn equip_reinforced_armor(
             smoke.screenshot = Some(super::capture(&mut commands, $name));
         };
     }
+    let double_click = |commands: &mut Commands, item| {
+        let (row, _) = view
+            .bag_rows(item)
+            .next()
+            .expect("reinforced gear has a backpack row");
+        commands.trigger(PointerClick {
+            count: 2,
+            ..pointer_click(row, window, camera)
+        });
+    };
     match smoke.stage {
         100 => {
             if collect(
@@ -1125,6 +1166,18 @@ fn equip_reinforced_armor(
             }
         }
         102 if menu.is_on(MenuTab::Inventory) => {
+            double_click(&mut commands.ecs, ItemKind::ReinforcedArmor);
+            smoke.stage = 103;
+        }
+        103 => {
+            assert_eq!(bag.count(ItemKind::FieldArmor), 1);
+            assert_eq!(equipment.total_defense(&view.items, false), 6);
+            double_click(&mut commands.ecs, ItemKind::ReinforcedHelmet);
+            smoke.stage = 104;
+        }
+        104 => {
+            assert_eq!(bag.count(ItemKind::FieldHelmet), 1);
+            assert_eq!(equipment.total_defense(&view.items, false), 8);
             click(
                 &mut commands.ecs,
                 MenuTab::Equipment,
@@ -1132,34 +1185,9 @@ fn equip_reinforced_armor(
                 window,
                 camera,
             );
-        }
-        102 if menu.is_on(MenuTab::Equipment) => {
-            click!(InventoryAction::ToggleSlot(EquipmentSlot::Body));
-            smoke.stage = 103;
-        }
-        103 => {
-            click!(InventoryAction::EquipFromSlot(
-                EquipmentSlot::Body,
-                ItemKind::ReinforcedArmor
-            ));
-            smoke.stage = 104;
-        }
-        104 => {
-            assert_eq!(bag.count(ItemKind::FieldArmor), 1);
-            assert_eq!(equipment.total_defense(&view.items, false), 6);
-            click!(InventoryAction::ToggleSlot(EquipmentSlot::Helmet));
-            smoke.stage = 105;
-        }
-        105 => {
-            click!(InventoryAction::EquipFromSlot(
-                EquipmentSlot::Helmet,
-                ItemKind::ReinforcedHelmet
-            ));
             smoke.stage = 106;
         }
-        106 if check_worn(view, &equipment, player) => {
-            assert_eq!(equipment.total_defense(&view.items, false), 8);
-            assert_eq!(bag.count(ItemKind::FieldHelmet), 1);
+        106 if menu.is_on(MenuTab::Equipment) && check_worn(view, &equipment, player) => {
             photo!("reinforced-equipment-inventory");
             smoke.stage = 161;
         }
@@ -1174,7 +1202,8 @@ fn equip_reinforced_armor(
             smoke.stage = 108;
         }
         108 => {
-            click!(InventoryAction::EquipFromSlot(
+            click!(equip_candidate(
+                &view.actions,
                 EquipmentSlot::Helmet,
                 ItemKind::ReinforcedHelmet
             ));
@@ -1186,7 +1215,8 @@ fn equip_reinforced_armor(
             smoke.stage = 110;
         }
         110 => {
-            click!(InventoryAction::EquipFromSlot(
+            click!(equip_candidate(
+                &view.actions,
                 EquipmentSlot::MainHand,
                 ItemKind::Trident
             ));

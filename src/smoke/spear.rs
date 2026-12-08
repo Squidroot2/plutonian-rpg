@@ -296,7 +296,7 @@ fn check_spear_equipment(
         SpearSmoke::Equip => {
             click(
                 &mut commands.ecs,
-                InventoryAction::EquipFromSlot(EquipmentSlot::MainHand, weapon),
+                super::inventory::equip_candidate(&actions, EquipmentSlot::MainHand, weapon),
                 &actions,
                 window,
                 camera,
@@ -521,7 +521,7 @@ fn check_spear_drop(
         SpearSmoke::SelectDrop if menu.is_on(MenuTab::Inventory) => {
             assert_eq!(inventory.count(weapon), 1);
             let (row, _) = actions.iter().find(|(_, action)| {
-                matches!(action, InventoryAction::Select(InventoryRow::BagGear(item, _)) if *item == weapon)
+                matches!(action, InventoryAction::Select(InventoryRow::Bag(item, _)) if *item == weapon)
             }).expect("unequipped spear has a bag row");
             commands.ecs.trigger(pointer_click(row, window, camera));
             *smoke = SpearSmoke::Drop;

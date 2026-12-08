@@ -296,8 +296,10 @@ and [Respawning](respawning.md) and [Shops](shops.md) for sleep's effects.
   ([`src/ui/quest_ui.rs`](../../src/ui/quest_ui.rs)).
   `refresh_character` follows both `AttributeUpdates` and `ExperienceUpdates`
   ([`src/attributes.rs`](../../src/attributes.rs)).
-- `InventoryUiPlugin` chains `sync_inventory_rows` → `navigate_items` → `edit_quantity` →
+- `InventoryUiPlugin` chains (`sync_inventory_rows`, `sync_slot_candidates`) → `navigate_items` → `edit_quantity` →
   `reconcile_selection` → (`refresh_controls`, `refresh_labels`) after `AttributeUpdates` when `Items` is available.
+   The chain applies the picker spawn commands before `refresh_labels`,
+   so new Equipment candidates get their labels in the same frame.
    The selection and refresh group runs when the inventory panel changes ([`src/ui/inventory_ui.rs`](../../src/ui/inventory_ui.rs)).
    The item popup's `keyboard` runs after `edit_quantity` and before `reconcile_selection`.
    After reconciliation, the popup chains `sync_view` → `refresh` → `preview::rotate`

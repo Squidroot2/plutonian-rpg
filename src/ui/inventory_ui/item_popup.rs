@@ -78,37 +78,19 @@ struct ActionContext<'w, 's> {
     items: Res<'w, Items>,
     inventory: PlayerRead<'w, 's, Inventory>,
     equipment: PlayerRead<'w, 's, Equipment>,
-    lists: Query<'w, 's, &'static ItemList>,
     player:
         Query<'w, 's, (&'static RangedCycle, &'static Meal, &'static KnownPowers), With<Player>>,
 }
 
 impl ActionContext<'_, '_> {
     fn row(&self, row: InventoryRow) -> Option<RowActions<'_>> {
-        let list = self.lists.single().ok()?;
-        if !list.rows.iter().any(|&(key, _)| key == row) {
+        if !row.present(&self.inventory, &self.equipment) {
             return None;
         }
         let chamber = chamber_target(row, &self.items);
         let loaded = match row {
-            InventoryRow::Equipped(_, slot) => {
-                if self.equipment.get(slot) != Some(row.item()) {
-                    return None;
-                }
-                self.equipment.is_loaded(slot)
-            }
-            InventoryRow::BagGear(item, copy) => {
-                if self.inventory.count(item) == 0 {
-                    return None;
-                }
-                list.loaded_copies.contains(&copy)
-            }
-            InventoryRow::Stack(item) => {
-                if self.inventory.count(item) == 0 {
-                    return None;
-                }
-                false
-            }
+            InventoryRow::Equipped(_, slot) => self.equipment.is_loaded(slot),
+            InventoryRow::Bag(..) => row.bag_entry(&self.inventory)?.loaded(),
         };
         let (cycle, ate, knows) =
             self.player
@@ -124,7 +106,6 @@ impl ActionContext<'_, '_> {
             row,
             items: &self.items,
             inventory: &self.inventory,
-            equipment: &self.equipment,
             chamber,
             loaded,
             busy,
@@ -139,8 +120,7 @@ fn chamber_target(row: InventoryRow, items: &Items) -> Option<ChamberTarget> {
     items[row.item()].ranged()?;
     match row {
         InventoryRow::Equipped(item, slot) => Some(ChamberTarget::Equipped(item, slot)),
-        InventoryRow::BagGear(item, copy) => Some(ChamberTarget::Bag { item, copy }),
-        InventoryRow::Stack(_) => None,
+        InventoryRow::Bag(item, key) => Some(ChamberTarget::Bag { item, key }),
     }
 }
 
@@ -150,7 +130,7 @@ fn chamber_activity(target: Option<ChamberTarget>, cycle: Option<&RangedCycle>) 
     };
     let busy = cycle.chamber_busy(target);
     let pending = match target {
-        ChamberTarget::Bag { .. } => cycle.handling_bag_copy(target),
+        ChamberTarget::Bag { .. } => cycle.handling_bag_entry(target),
         ChamberTarget::Equipped(..) => busy,
     };
     (busy, pending)
@@ -160,7 +140,6 @@ struct RowActions<'a> {
     row: InventoryRow,
     items: &'a Items,
     inventory: &'a Inventory,
-    equipment: &'a Equipment,
     chamber: Option<ChamberTarget>,
     loaded: bool,
     busy: bool,
@@ -173,23 +152,15 @@ impl RowActions<'_> {
     fn availability(&self, action: ItemAction) -> Availability {
         let item = self.row.item();
         let in_bag = !matches!(self.row, InventoryRow::Equipped(..));
-        let stack = matches!(self.row, InventoryRow::Stack(_));
         match action {
-            ItemAction::Equip if matches!(self.row, InventoryRow::BagGear(..)) => {
-                // Attribute requirements are explained by the shared equip warnings.
-                Availability::when(
-                    can_quick_equip(self.items, self.equipment, item)
-                        && self
-                            .equipment
-                            .quick_slot(self.items, item)
-                            .is_some_and(|slot| self.equipment.get(slot) != Some(item)),
-                )
+            ItemAction::Equip if in_bag && self.items[item].gear().is_some() => {
+                Availability::Enabled
             }
             ItemAction::Unequip if !in_bag => Availability::Enabled,
-            ItemAction::Eat if stack && self.items[item].food_effects().is_some() => {
+            ItemAction::Eat if in_bag && self.items[item].food_effects().is_some() => {
                 Availability::when(!self.ate)
             }
-            ItemAction::Read if stack && self.items[item].taught_power().is_some() => {
+            ItemAction::Read if in_bag && self.items[item].taught_power().is_some() => {
                 Availability::when(!self.knows)
             }
             ItemAction::Drop if in_bag => {
@@ -370,25 +341,30 @@ fn activate(
     else {
         return;
     };
-    let item = popup.row.item();
     if let Some(popup) = &mut ui.popup {
         popup.highlighted = Some(trigger.0);
     }
     match trigger.0 {
-        ItemAction::Equip => equip.quick(
-            &context.items,
-            &context.equipment,
-            item,
-            actions.chamber.map(|_| actions.loaded),
-            &mut commands,
-        ),
+        ItemAction::Equip => {
+            if let InventoryRow::Bag(item, key) = popup.row {
+                equip.quick(&context.items, item, key, &mut commands);
+            }
+        }
         ItemAction::Unequip => {
             if let InventoryRow::Equipped(_, slot) = popup.row {
                 commands.trigger(UnequipRequest(slot));
             }
         }
-        ItemAction::Eat => commands.trigger(EatFood(item)),
-        ItemAction::Read => commands.trigger(ReadManual(item)),
+        ItemAction::Eat => {
+            if let InventoryRow::Bag(_, key) = popup.row {
+                commands.trigger(EatFood(key));
+            }
+        }
+        ItemAction::Read => {
+            if let InventoryRow::Bag(_, key) = popup.row {
+                commands.trigger(ReadManual(key));
+            }
+        }
         ItemAction::Drop => {
             ui.popup = None;
             ui.open_drop(&context.inventory);
@@ -591,7 +567,6 @@ fn popup_content_changed(
     items: Option<Res<Items>>,
     notice: Res<InventoryNotice>,
     views: Query<Ref<PopupView>>,
-    lists: Query<Ref<ItemList>>,
     player: Query<
         (
             Ref<Inventory>,
@@ -618,7 +593,6 @@ fn popup_content_changed(
         || inventory.is_changed()
         || equipment.is_changed()
         || notice.is_changed()
-        || lists.single().is_ok_and(|list| list.is_changed())
         || meal.is_changed()
         || known.is_changed()
         || activity_changed
@@ -669,9 +643,7 @@ fn refresh(
                 weight_label(item.weight_hg(), item.stack_weight_hg(quantity), quantity)
             }
             Detail::Chamber if actions.pending => "Handling ammunition…".into(),
-            Detail::Chamber if actions.chamber.is_some() => {
-                if actions.loaded { "Loaded" } else { "Empty" }.into()
-            }
+            Detail::Chamber if actions.chamber.is_some() => chamber_label(actions.loaded).into(),
             Detail::Chamber => String::new(),
             Detail::Notice
                 if notice.0.is_empty() && actions.ate && item.food_effects().is_some() =>
@@ -801,7 +773,7 @@ mod tests {
         for (item, quantity) in [
             (I::Scrap, 3),
             (I::WormMeat, 1),
-            (I::HealManual, 1),
+            (I::HealManual, 2),
             (I::FieldSpear, 1),
             (I::ScatterPistol, 1),
             (I::BeaconCore, 1),
@@ -817,25 +789,42 @@ mod tests {
             .query::<&InventoryAction>()
             .iter(app.world())
             .filter_map(|action| match action {
-                InventoryAction::Select(row @ InventoryRow::BagGear(item, _)) => {
-                    Some((*item, *row))
-                }
+                InventoryAction::Select(row @ InventoryRow::Bag(item, _)) => Some((*item, *row)),
                 _ => None,
             })
             .collect();
+        let world = app.world_mut();
+        let mut actions = world.query::<&InventoryAction>();
+        for (item, rows, quantity) in [(I::HealManual, 2, 1), (I::Scrap, 1, 3)] {
+            let matching: Vec<_> = actions
+                .iter(world)
+                .filter_map(|action| match *action {
+                    InventoryAction::Select(row @ InventoryRow::Bag(kind, _)) if kind == item => {
+                        Some(row)
+                    }
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(matching.len(), rows);
+            assert!(
+                matching
+                    .iter()
+                    .all(|row| row.quantity(world.actor_data::<Inventory>()) == quantity)
+            );
+        }
         for (row, quantity, expected) in [
             (
-                InventoryRow::Stack(I::Scrap),
+                bag_rows[&I::Scrap],
                 3,
                 &[(A::Drop, true), (A::Close, true)][..],
             ),
             (
-                InventoryRow::Stack(I::WormMeat),
+                bag_rows[&I::WormMeat],
                 1,
                 &[(A::Eat, true), (A::Drop, true), (A::Close, true)],
             ),
             (
-                InventoryRow::Stack(I::HealManual),
+                bag_rows[&I::HealManual],
                 1,
                 &[(A::Read, true), (A::Drop, true), (A::Close, true)],
             ),
@@ -866,7 +855,7 @@ mod tests {
                 ],
             ),
             (
-                InventoryRow::Stack(I::BeaconCore),
+                bag_rows[&I::BeaconCore],
                 1,
                 &[(A::Drop, false), (A::Close, true)],
             ),
@@ -885,8 +874,8 @@ mod tests {
         let mut bag = Inventory::default();
         assert!(bag.add(ItemKind::Scrap, 2, test_items()));
         assert!(bag.add(ItemKind::Battery, 3, test_items()));
+        let row = bag_row(&bag, ItemKind::Scrap);
         let mut app = app(bag, Equipment::default());
-        let row = InventoryRow::Stack(ItemKind::Scrap);
         click(&mut app, InventoryAction::Select(row));
         tap(&mut app, KeyCode::KeyE);
         tap(&mut app, KeyCode::KeyS);
@@ -978,53 +967,34 @@ mod tests {
     }
 
     #[test]
-    fn a_bag_chamber_change_stays_on_the_chosen_copy_in_a_mixed_stack() {
+    fn the_popup_tracks_the_chosen_pistol_after_its_neighbor_leaves() {
         let item = ItemKind::ScatterPistol;
         let mut bag = Inventory::default();
         assert!(bag.deposit(item, 3, 1, test_items()));
+        let other = bag.entries_of(item).next().expect("loaded neighbor").key;
+        let key = bag
+            .entries_of(item)
+            .last()
+            .expect("selected empty pistol")
+            .key;
+        let row = InventoryRow::Bag(item, key);
         let mut app = app(bag, Equipment::default());
-        let world = app.world_mut();
-        let list = world
-            .query::<&ItemList>()
-            .single(world)
-            .expect("inventory list");
-        let copies: Vec<_> = list
-            .rows
-            .iter()
-            .filter_map(|(row, _)| match *row {
-                InventoryRow::BagGear(_, copy) => Some(copy),
-                _ => None,
-            })
-            .collect();
-        let initial = list.loaded_copies.clone();
-        let copy = *copies.last().expect("there are three bag copies");
-        assert!(!initial.contains(&copy));
-        click(
-            &mut app,
-            InventoryAction::Select(InventoryRow::BagGear(item, copy)),
-        );
+        click(&mut app, InventoryAction::Select(row));
         click(&mut app, InventoryAction::Actions);
-        for load in [true, false] {
-            let world = app.world_mut();
-            world
+        assert!(
+            app.world_mut()
                 .actor_data_mut::<Inventory>()
-                .set_one_loaded(item, load, test_items());
-            world.trigger(BagChamberChanged { copy, loaded: load });
+                .take_entry(other, 1)
+                .is_some()
+        );
+        for load in [true, false] {
+            app.world_mut()
+                .actor_data_mut::<Inventory>()
+                .set_loaded(key, load, test_items());
             app.update();
-            let world = app.world_mut();
-            let list = world
-                .query::<&ItemList>()
-                .single(world)
-                .expect("inventory list");
-            let mut expected = initial.clone();
-            if load {
-                expected.insert(copy);
-            }
-            assert_eq!(list.loaded_copies, expected);
-            assert_eq!(
-                world.resource::<InventoryUiState>().selected,
-                Some(InventoryRow::BagGear(item, copy))
-            );
+            let ui = app.world().resource::<InventoryUiState>();
+            assert_eq!(ui.selected, Some(row));
+            assert!(ui.popup_is_open());
             assert!(popup_texts(&mut app).contains(&if load {
                 "Loaded".into()
             } else {
@@ -1038,26 +1008,22 @@ mod tests {
         let item = ItemKind::ScatterPistol;
         let mut bag = Inventory::default();
         assert!(bag.deposit(item, 2, 1, test_items()));
+        let key = bag
+            .entries_of(item)
+            .find(|entry| !entry.loaded())
+            .expect("empty pistol")
+            .key;
         let mut app = app(bag, Equipment::default());
-        let world = app.world_mut();
-        let list = world
-            .query::<&ItemList>()
-            .single(world)
-            .expect("inventory list");
-        let row = list
-            .rows
-            .iter()
-            .find_map(|&(row, _)| match row {
-                InventoryRow::BagGear(_, copy) if !list.loaded_copies.contains(&copy) => Some(row),
-                _ => None,
-            })
-            .expect("an empty copy is present");
-        click(&mut app, InventoryAction::Select(row));
+        click(
+            &mut app,
+            InventoryAction::Select(InventoryRow::Bag(item, key)),
+        );
         click(&mut app, InventoryAction::Actions);
         click(&mut app, ItemAction::Equip);
         let world = app.world();
         assert_eq!(world.actor_data::<Inventory>().loaded_count(item), 1);
         assert_eq!(world.actor_data::<Inventory>().count(item), 1);
+        assert!(world.actor_data::<Inventory>().entry(key).is_none());
         let equipment = world.actor_data::<Equipment>();
         assert_eq!(equipment.get(EquipmentSlot::MainHand), Some(item));
         assert!(!equipment.is_loaded(EquipmentSlot::MainHand));

@@ -4,7 +4,7 @@ use crate::{
     GameState,
     combat::Dead,
     content::Items,
-    inventory::{Inventory, InventoryNotice, ItemKind},
+    inventory::{Inventory, InventoryKey, InventoryNotice},
     player::Player,
 };
 use bevy::prelude::*;
@@ -120,7 +120,7 @@ impl Meal {
 }
 
 #[derive(Event)]
-pub(crate) struct EatFood(pub(crate) ItemKind);
+pub(crate) struct EatFood(pub(crate) InventoryKey);
 
 pub(crate) fn eat_food(
     request: On<EatFood>,
@@ -133,19 +133,22 @@ pub(crate) fn eat_food(
     if *state.get() != GameState::Playing || !matches!(*next, NextState::Unchanged) {
         return;
     }
-    let Some(effects) = items[request.0].food_effects() else {
+    let Ok((mut inventory, mut meal)) = players.single_mut() else {
         return;
     };
-    let Ok((mut inventory, mut meal)) = players.single_mut() else {
+    let Some(item) = inventory.entry(request.0).map(|entry| entry.item) else {
+        return;
+    };
+    let Some(effects) = items[item].food_effects() else {
         return;
     };
     if meal.has_eaten() {
         notice.0 = "You've already eaten today.".into();
-    } else if inventory.count(request.0) > 0 && inventory.remove(request.0, 1) {
+    } else if inventory.take_entry(request.0, 1).is_some() {
         *meal = Meal(Some(effects));
         notice.0 = format!(
             "Ate {}. The effects last until you sleep.",
-            items[request.0].name()
+            items[item].name()
         );
     }
 }

@@ -1,6 +1,7 @@
 //! Timed transfers of a pouch between the bag and one weapon's chamber.
 
 use super::*;
+use crate::inventory::InventoryKey;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ChamberAction {
@@ -11,9 +12,7 @@ pub(crate) enum ChamberAction {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ChamberTarget {
     Equipped(ItemKind, EquipmentSlot),
-    // Bag actions still reconcile by kind and chamber count. This copy ID
-    // identifies the transient UI row for the chamber-changed event.
-    Bag { item: ItemKind, copy: u64 },
+    Bag { item: ItemKind, key: InventoryKey },
 }
 
 impl ChamberTarget {
@@ -29,10 +28,7 @@ impl ChamberTarget {
                 equipment.get(slot) == Some(item)
                     && equipment.is_loaded(slot) == (action == ChamberAction::Unload)
             }
-            Self::Bag { item, .. } => match action {
-                ChamberAction::Load => bag.loaded_count(item) < bag.count(item),
-                ChamberAction::Unload => bag.loaded_count(item) > 0,
-            },
+            Self::Bag { item, key } => bag_chamber_matches(bag, item, key, action),
         }
     }
 }
@@ -43,18 +39,34 @@ pub(crate) struct HandleChamber {
     pub action: ChamberAction,
 }
 
-#[derive(Event)]
-pub(crate) struct BagChamberChanged {
-    pub copy: u64,
-    pub loaded: bool,
+fn bag_chamber_matches(
+    bag: &Inventory,
+    item: ItemKind,
+    key: InventoryKey,
+    action: ChamberAction,
+) -> bool {
+    bag.entry(key).is_some_and(|entry| {
+        entry.item == item
+            && !entry.is_stack()
+            && entry.loaded() == (action == ChamberAction::Unload)
+    })
 }
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct BagHandling {
-    target: ChamberTarget,
+    item: ItemKind,
+    key: InventoryKey,
     action: ChamberAction,
     elapsed: f32,
-    stack: (u32, u32),
+}
+
+impl BagHandling {
+    fn target(self) -> ChamberTarget {
+        ChamberTarget::Bag {
+            item: self.item,
+            key: self.key,
+        }
+    }
 }
 
 impl RangedCycle {
@@ -67,9 +79,9 @@ impl RangedCycle {
         }
     }
 
-    pub(crate) fn handling_bag_copy(self, target: ChamberTarget) -> bool {
+    pub(crate) fn handling_bag_entry(self, target: ChamberTarget) -> bool {
         self.bag_handling
-            .is_some_and(|pending| pending.target == target)
+            .is_some_and(|pending| pending.target() == target)
     }
 }
 
@@ -134,19 +146,15 @@ fn start(
                     }
                 };
         }
-        ChamberTarget::Bag { .. } => {
+        ChamberTarget::Bag { item, key } => {
             cycle.bag_handling = Some(BagHandling {
-                target,
+                item,
+                key,
                 action,
                 elapsed: 0.0,
-                stack: bag_stack(bag, item),
             });
         }
     }
-}
-
-fn bag_stack(bag: &Inventory, item: ItemKind) -> (u32, u32) {
-    (bag.count(item), bag.loaded_count(item))
 }
 
 fn duration(items: &Items, item: ItemKind, speed: f32) -> f32 {
@@ -193,7 +201,6 @@ pub(super) fn advance_hand(
         commands.trigger(FinishChamber {
             target: ChamberTarget::Equipped(item, slot),
             action,
-            stack: None,
         });
         cycle.cancel_hand(hand);
     } else {
@@ -221,17 +228,15 @@ pub(super) fn advance_bag(
     let Some(handling) = &mut cycle.bag_handling else {
         return;
     };
-    let item = handling.target.item();
-    if interrupted || bag_stack(bag, item) != handling.stack {
+    if interrupted || !bag_chamber_matches(bag, handling.item, handling.key, handling.action) {
         cycle.bag_handling = None;
         return;
     }
     handling.elapsed += delta;
-    if handling.elapsed >= duration(items, item, speed) {
+    if handling.elapsed >= duration(items, handling.item, speed) {
         commands.trigger(FinishChamber {
-            target: handling.target,
+            target: handling.target(),
             action: handling.action,
-            stack: Some(handling.stack),
         });
         cycle.bag_handling = None;
     }
@@ -244,7 +249,6 @@ const BAG_FULL: &str = "The bag cannot accept another methane pouch.";
 struct FinishChamber {
     target: ChamberTarget,
     action: ChamberAction,
-    stack: Option<(u32, u32)>,
 }
 
 fn finish(
@@ -252,29 +256,18 @@ fn finish(
     items: Res<Items>,
     mut players: Query<(&mut Equipment, &mut Inventory), (With<Player>, Without<Dead>)>,
     mut notice: ResMut<InventoryNotice>,
-    mut commands: Commands,
 ) {
     let Ok((mut equipment, mut bag)) = players.single_mut() else {
         return;
     };
-    let (target, action) = (request.target, request.action);
-    if request
-        .stack
-        .is_some_and(|stack| stack != bag_stack(&bag, target.item()))
-    {
-        return;
-    }
-    match transfer(target, action, &mut equipment, &mut bag, &items) {
-        Ok(true) => {
-            if let ChamberTarget::Bag { copy, .. } = target {
-                commands.trigger(BagChamberChanged {
-                    copy,
-                    loaded: action == ChamberAction::Load,
-                });
-            }
-        }
-        Ok(false) => (),
-        Err(error) => notice.0 = error.into(),
+    if let Err(error) = transfer(
+        request.target,
+        request.action,
+        &mut equipment,
+        &mut bag,
+        &items,
+    ) {
+        notice.0 = error.into();
     }
 }
 
@@ -285,9 +278,9 @@ fn transfer(
     equipment: &mut Mut<Equipment>,
     bag: &mut Mut<Inventory>,
     items: &Items,
-) -> Result<bool, &'static str> {
+) -> Result<(), &'static str> {
     if !target.applicable(action, equipment, bag) {
-        return Ok(false);
+        return Ok(());
     }
     let loaded = match action {
         ChamberAction::Load if bag.remove(ItemKind::MethanePouch, 1) => true,
@@ -297,7 +290,7 @@ fn transfer(
     };
     match target {
         ChamberTarget::Equipped(_, slot) => equipment.set_loaded(slot, loaded),
-        ChamberTarget::Bag { item, .. } => bag.set_one_loaded(item, loaded, items),
+        ChamberTarget::Bag { key, .. } => bag.set_loaded(key, loaded, items),
     }
-    Ok(true)
+    Ok(())
 }

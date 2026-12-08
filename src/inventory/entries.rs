@@ -20,7 +20,7 @@ use crate::content::{ItemKind, Items};
     schemars::JsonSchema,
 )]
 #[serde(transparent)]
-pub(crate) struct InventoryKey(pub(crate) u32);
+pub struct InventoryKey(pub(crate) u32);
 
 #[derive(
     Clone,
@@ -60,6 +60,10 @@ pub(crate) struct InventoryEntry<I = ItemKind> {
 }
 
 impl<I> InventoryEntry<I> {
+    pub(crate) fn is_stack(&self) -> bool {
+        matches!(self.contents, EntryContents::Stack { .. })
+    }
+
     pub(crate) fn quantity(&self) -> u32 {
         match self.contents {
             EntryContents::Stack { quantity } => quantity,
@@ -179,21 +183,18 @@ impl Inventory {
             .sum()
     }
 
-    fn entries_of(&self, item: ItemKind) -> impl Iterator<Item = &InventoryEntry> {
+    pub(crate) fn entries_of(&self, item: ItemKind) -> impl Iterator<Item = &InventoryEntry> {
         self.entries().filter(move |entry| entry.item == item)
     }
 
-    /// Switch the first eligible copy's chamber state without changing its key.
-    pub(crate) fn set_one_loaded(&mut self, item: ItemKind, loaded: bool, items: &Items) {
+    /// Change the chamber of an existing ranged entry without changing its key.
+    pub(crate) fn set_loaded(&mut self, key: InventoryKey, loaded: bool, items: &Items) {
+        let index = self.index_of(key).expect("the chamber entry was validated");
+        let entry = &mut self.entries[index];
         assert!(
-            items[item].ranged().is_some(),
-            "only ranged weapons have chambers"
+            items[entry.item].ranged().is_some() && !entry.is_stack(),
+            "only individual ranged weapons have chambers"
         );
-        let entry = self
-            .entries
-            .iter_mut()
-            .find(|entry| entry.item == item && entry.loaded() != loaded)
-            .expect("a copy with the opposite chamber state must exist");
         entry.contents = EntryContents::Individual { loaded };
     }
 
@@ -349,45 +350,7 @@ impl Inventory {
         Some(loaded)
     }
 
-    /// Remove the first copy with the requested chamber state.
-    pub(crate) fn take_copy(&mut self, item: ItemKind, loaded: bool) -> Option<u32> {
-        let key = self
-            .entries_of(item)
-            .find(|entry| entry.loaded() == loaded)?
-            .key;
-        self.take_entry(key, 1)
-            .map(|entry| u32::from(entry.loaded()))
-    }
-
     pub(crate) fn remove(&mut self, item: ItemKind, quantity: u32) -> bool {
         self.take(item, quantity).is_some()
-    }
-
-    pub(crate) fn transfer_to(
-        &mut self,
-        destination: &mut Self,
-        item: ItemKind,
-        quantity: u32,
-    ) -> bool {
-        let Some(first) = self.entries_of(item).next() else {
-            return false;
-        };
-        if matches!(first.contents, EntryContents::Stack { .. }) {
-            return self.transfer_entry(destination, first.key, quantity);
-        }
-        if quantity == 1 {
-            let key = self
-                .entries_of(item)
-                .find(|entry| entry.loaded())
-                .map_or(first.key, |entry| entry.key);
-            return self.transfer_entry(destination, key, 1);
-        }
-        let loaded = self.loaded_count(item).min(quantity);
-        if quantity > self.count(item) || !destination.insert(item, quantity, loaded, false) {
-            return false;
-        }
-        self.take(item, quantity)
-            .expect("the source quantity was validated");
-        true
     }
 }

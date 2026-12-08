@@ -10,11 +10,12 @@ use crate::{
     attributes::{AttributeId, AttributeRanks},
     combat::{CombatSystems, Dead},
     content::Items,
-    inventory::{Inventory, InventoryNotice, ItemKind},
+    inventory::{Inventory, InventoryKey, InventoryNotice, ItemKind},
     loading::{GameAssets, PendingScene, scene_ready},
     player::Player,
+    ranged::RangedCycle,
     ui::menu_ui::{MenuTab, PlayerMenu},
-    weapon::{WeaponAttack, WeaponStance},
+    weapon::{Hand, WeaponAttack, WeaponStance},
 };
 
 #[derive(
@@ -149,6 +150,7 @@ impl Equipment {
             .is_some_and(|item| items[item].weapon().is_none() && items[item].gear().is_some())
     }
 
+    #[cfg(test)]
     pub fn count(&self, item: ItemKind) -> u32 {
         self.slots
             .values()
@@ -173,6 +175,7 @@ impl Equipment {
             .map(|gear| gear.defense)
             .fold(0, u16::saturating_add)
     }
+    #[cfg(any(test, feature = "smoke"))]
     pub fn equip(
         &mut self,
         bag: &mut Inventory,
@@ -181,7 +184,10 @@ impl Equipment {
         marksmanship: u8,
         items: &Items,
     ) -> Result<bool, &'static str> {
-        self.equip_copy(bag, item, strength, marksmanship, items, None)
+        let slot = self
+            .quick_slot(items, item)
+            .ok_or("This item cannot be equipped.")?;
+        self.equip_in(bag, slot, item, strength, marksmanship, items)
     }
 
     pub(crate) fn quick_slot(&self, items: &Items, item: ItemKind) -> Option<EquipmentSlot> {
@@ -200,21 +206,6 @@ impl Equipment {
         )
     }
 
-    fn equip_copy(
-        &mut self,
-        bag: &mut Inventory,
-        item: ItemKind,
-        strength: u8,
-        marksmanship: u8,
-        items: &Items,
-        loaded: Option<bool>,
-    ) -> Result<bool, &'static str> {
-        let slot = self
-            .quick_slot(items, item)
-            .ok_or("This item cannot be equipped.")?;
-        self.equip_copy_in(bag, slot, item, strength, marksmanship, items, loaded)
-    }
-
     pub fn equip_in(
         &mut self,
         bag: &mut Inventory,
@@ -224,10 +215,10 @@ impl Equipment {
         marksmanship: u8,
         items: &Items,
     ) -> Result<bool, &'static str> {
-        self.equip_copy_in(bag, slot, item, strength, marksmanship, items, None)
+        self.equip_from_bag(bag, slot, item, strength, marksmanship, items, None)
     }
 
-    fn equip_copy_in(
+    fn equip_from_bag(
         &mut self,
         bag: &mut Inventory,
         slot: EquipmentSlot,
@@ -235,7 +226,7 @@ impl Equipment {
         strength: u8,
         marksmanship: u8,
         items: &Items,
-        loaded: Option<bool>,
+        key: Option<InventoryKey>,
     ) -> Result<bool, &'static str> {
         if !items[item].fits_slot(slot) {
             return Err("This item cannot be equipped in that slot.");
@@ -252,13 +243,9 @@ impl Equipment {
         if slot == EquipmentSlot::OffHand && self.off_hand_reserved(items) {
             return Err("The main-hand weapon uses both hands.");
         }
-        if self.get(slot) == Some(item) {
+        if key.is_none() && self.get(slot) == Some(item) {
             return Ok(false);
         }
-        if bag.count(item) == 0 {
-            return Err("This item is no longer in the bag.");
-        }
-
         // Slots cleared by this equip and the loaded flags they carry home.
         let mut displaced: Vec<(EquipmentSlot, ItemKind, bool)> = Vec::new();
         if let Some(previous) = self.get(slot) {
@@ -275,8 +262,10 @@ impl Equipment {
             ));
         }
         let mut updated_bag = bag.clone();
-        let drawn_loaded = match loaded {
-            Some(loaded) => updated_bag.take_copy(item, loaded),
+        let drawn_loaded = match key {
+            Some(key) => updated_bag
+                .take_entry(key, 1)
+                .map(|entry| u32::from(entry.loaded())),
             None => updated_bag.take(item, 1),
         };
         let Some(drawn_loaded) = drawn_loaded else {
@@ -317,10 +306,9 @@ impl Equipment {
     }
 }
 #[derive(Event)]
-pub enum EquipRequest {
-    Quick(ItemKind),
-    QuickCopy(ItemKind, bool),
-    InSlot(EquipmentSlot, ItemKind),
+pub struct EquipRequest {
+    pub key: InventoryKey,
+    pub slot: Option<EquipmentSlot>,
 }
 #[derive(Event)]
 pub struct UnequipRequest(pub EquipmentSlot);
@@ -359,6 +347,7 @@ fn equip(
             &mut WeaponAttack,
             &mut Equipment,
             &mut Inventory,
+            Option<&mut RangedCycle>,
         ),
         (With<Player>, Without<Dead>),
     >,
@@ -371,29 +360,45 @@ fn equip(
     {
         return;
     }
-    let Ok((ranks, mut attack, mut equipment, mut bag)) = players.single_mut() else {
+    let Ok((ranks, mut attack, mut equipment, mut bag, ranged)) = players.single_mut() else {
+        return;
+    };
+    let Some(entry) = bag.entry(request.key) else {
+        notice.0 = "This item is no longer in the bag.".into();
+        return;
+    };
+    let item = entry.item;
+    let Some(slot) = request.slot.or_else(|| equipment.quick_slot(&items, item)) else {
+        notice.0 = "This item cannot be equipped.".into();
         return;
     };
     let strength = ranks.rank(AttributeId::Strength);
     let marksmanship = ranks.rank(AttributeId::Marksmanship);
-    let (item, result) = match *request {
-        EquipRequest::Quick(item) => (
-            item,
-            equipment.equip(&mut bag, item, strength, marksmanship, &items),
-        ),
-        EquipRequest::QuickCopy(item, loaded) => (
-            item,
-            equipment.equip_copy(&mut bag, item, strength, marksmanship, &items, Some(loaded)),
-        ),
-        EquipRequest::InSlot(slot, item) => (
-            item,
-            equipment.equip_in(&mut bag, slot, item, strength, marksmanship, &items),
-        ),
-    };
+    let had_off_hand = equipment.get(EquipmentSlot::OffHand).is_some();
+    let result = equipment.equip_from_bag(
+        &mut bag,
+        slot,
+        item,
+        strength,
+        marksmanship,
+        &items,
+        Some(request.key),
+    );
     notice.0 = match result {
         Ok(true) => {
             if items[item].weapon().is_some() {
                 attack.cancel();
+            }
+            if let Some(mut ranged) = ranged {
+                for &hand in Hand::VARIANTS {
+                    if hand.slot() == slot
+                        || (hand == Hand::Off
+                            && had_off_hand
+                            && equipment.get(EquipmentSlot::OffHand).is_none())
+                    {
+                        ranged.cancel_hand(hand);
+                    }
+                }
             }
             if let Some(assets) = assets {
                 commands.spawn((
@@ -413,7 +418,12 @@ fn unequip(
     state: Res<State<GameState>>,
     menu: Res<PlayerMenu>,
     mut players: Query<
-        (&mut WeaponAttack, &mut Equipment, &mut Inventory),
+        (
+            &mut WeaponAttack,
+            &mut Equipment,
+            &mut Inventory,
+            Option<&mut RangedCycle>,
+        ),
         (With<Player>, Without<Dead>),
     >,
     mut notice: ResMut<InventoryNotice>,
@@ -425,13 +435,18 @@ fn unequip(
     {
         return;
     }
-    let Ok((mut attack, mut equipment, mut bag)) = players.single_mut() else {
+    let Ok((mut attack, mut equipment, mut bag, ranged)) = players.single_mut() else {
         return;
     };
     notice.0 = match equipment.unequip(&mut bag, request.0, &items) {
         Ok(true) => {
             if request.0.is_hand() {
                 attack.cancel();
+            }
+            if let Some(mut ranged) = ranged
+                && let Some(&hand) = Hand::VARIANTS.iter().find(|hand| hand.slot() == request.0)
+            {
+                ranged.cancel_hand(hand);
             }
             if let Some(assets) = assets {
                 commands.spawn((
@@ -931,21 +946,14 @@ mod tests {
             test_items(),
         )
         .expect("one of the two owned armor pieces must equip");
-        assert!(
-            bag.drop_stack(ItemKind::FieldArmor, 1, Some(Vec3::ZERO))
-                .is_some()
-        );
-        assert!(
-            bag.drop_stack(ItemKind::FieldArmor, 1, Some(Vec3::ZERO))
-                .is_none()
-        );
+        let key = bag.entries().next().expect("bag armor").key;
+        assert!(bag.drop_entry(key, 1, Some(Vec3::ZERO)).is_some());
+        assert!(bag.drop_entry(key, 1, Some(Vec3::ZERO)).is_none());
         assert_eq!(gear.get(EquipmentSlot::Body), Some(ItemKind::FieldArmor));
         gear.unequip(&mut bag, EquipmentSlot::Body, test_items())
             .expect("the empty bag must accept the equipped armor");
-        assert!(
-            bag.drop_stack(ItemKind::FieldArmor, 1, Some(Vec3::ZERO))
-                .is_some()
-        );
+        let key = bag.entries().next().expect("unequipped armor").key;
+        assert!(bag.drop_entry(key, 1, Some(Vec3::ZERO)).is_some());
     }
 
     #[test]
@@ -956,6 +964,7 @@ mod tests {
         let mut bag = Inventory::default();
         let mut equipment = Equipment::default();
         assert!(bag.add(ItemKind::Shortsword, 2, items));
+        let sword_key = bag.entries().next().expect("first sword").key;
         assert!(bag.add(ItemKind::FieldSpear, 1, items));
         let weight_hg =
             items[ItemKind::Shortsword].weight_hg() * 2 + items[ItemKind::FieldSpear].weight_hg();
@@ -972,10 +981,7 @@ mod tests {
         assert_eq!(equipment.get(OffHand), Some(ItemKind::Shortsword));
         assert_eq!(equipment.count(ItemKind::Shortsword), 2);
         assert_eq!(bag.carried_weight_hg(&equipment, items), weight_hg);
-        assert!(
-            bag.drop_stack(ItemKind::Shortsword, 1, Some(Vec3::ZERO))
-                .is_none()
-        );
+        assert!(bag.drop_entry(sword_key, 1, Some(Vec3::ZERO)).is_none());
         assert!(
             equipment
                 .equip_in(
@@ -1082,8 +1088,17 @@ mod tests {
             .resource_mut::<NextState<GameState>>()
             .set(GameState::Playing);
         app.update();
-        app.world_mut()
-            .trigger(EquipRequest::Quick(ItemKind::FieldArmor));
+        let request = |world: &World| EquipRequest {
+            key: world
+                .actor_data::<Inventory>()
+                .entries_of(ItemKind::FieldArmor)
+                .next()
+                .expect("bag armor")
+                .key,
+            slot: None,
+        };
+        let world = app.world_mut();
+        world.trigger(request(world));
         assert_eq!(
             app.world()
                 .actor_data::<Equipment>()
@@ -1099,8 +1114,8 @@ mod tests {
         app.world_mut()
             .resource_mut::<PlayerMenu>()
             .show(MenuTab::Equipment);
-        app.world_mut()
-            .trigger(EquipRequest::Quick(ItemKind::FieldArmor));
+        let world = app.world_mut();
+        world.trigger(request(world));
         assert_eq!(
             app.world()
                 .actor_data::<Equipment>()
@@ -1126,8 +1141,8 @@ mod tests {
         app.world_mut()
             .resource_mut::<PlayerMenu>()
             .show(MenuTab::Equipment);
-        app.world_mut()
-            .trigger(EquipRequest::Quick(ItemKind::FieldArmor));
+        let world = app.world_mut();
+        world.trigger(request(world));
         assert_eq!(
             app.world()
                 .actor_data::<Equipment>()

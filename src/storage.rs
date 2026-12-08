@@ -137,17 +137,8 @@ impl<I: Ord> Default for WeaponRackStorage<I> {
 }
 
 impl WeaponRackStorage {
-    pub(crate) fn count(&self, item: ItemKind) -> u32 {
-        self.slots
-            .iter()
-            .filter(|slot| **slot == Some(item))
-            .count()
-            .try_into()
-            .expect("weapon rack slot count fits in u32")
-    }
-
-    pub(crate) fn is_full(&self) -> bool {
-        self.slots.iter().all(Option::is_some)
+    pub(crate) fn get(&self, slot: usize) -> Option<(ItemKind, bool)> {
+        Some(((*self.slots.get(slot)?)?, self.loaded[slot]))
     }
 
     /// Place `item` in the first empty slot; false when the rack is full.
@@ -160,19 +151,11 @@ impl WeaponRackStorage {
         true
     }
 
-    /// Remove one occurrence of `item`, preferring a loaded copy, and report
-    /// whether the withdrawn weapon was loaded. `None` when it is not racked.
-    pub(crate) fn withdraw(&mut self, item: ItemKind) -> Option<bool> {
-        let index = self
-            .slots
-            .iter()
-            .zip(self.loaded)
-            .position(|(slot, loaded)| *slot == Some(item) && loaded)
-            .or_else(|| self.slots.iter().position(|slot| *slot == Some(item)))?;
-        let loaded = self.loaded[index];
-        self.slots[index] = None;
-        self.loaded[index] = false;
-        Some(loaded)
+    pub(crate) fn withdraw(&mut self, slot: usize) -> Option<(ItemKind, bool)> {
+        let weapon = self.get(slot)?;
+        self.slots[slot] = None;
+        self.loaded[slot] = false;
+        Some(weapon)
     }
 
     /// Every occupied slot holds a weapon known to the catalog, and every
@@ -189,16 +172,6 @@ impl WeaponRackStorage {
                         && (!loaded || items[*item].ranged().is_some())
                 }
             })
-    }
-
-    pub(crate) fn as_inventory(&self, items: &Items) -> Inventory {
-        let mut inventory = Inventory::default();
-        for (slot, loaded) in self.slots.iter().zip(self.loaded) {
-            let Some(item) = slot else { continue };
-            let deposited = inventory.deposit(*item, 1, u32::from(loaded), items);
-            debug_assert!(deposited);
-        }
-        inventory
     }
 }
 
@@ -307,38 +280,26 @@ mod tests {
         let mut rack = WeaponRackStorage::default();
         assert!(rack.deposit(ItemKind::FieldSpear, false));
         assert!(rack.deposit(ItemKind::FieldSpear, false));
-        assert_eq!(rack.count(ItemKind::FieldSpear), 2);
-        assert!(rack.is_full());
+        assert_eq!(rack.slots, [Some(ItemKind::FieldSpear); 2]);
         assert!(!rack.deposit(ItemKind::Shortsword, false));
-        assert_eq!(rack.withdraw(ItemKind::FieldSpear), Some(false));
-        assert_eq!(rack.count(ItemKind::FieldSpear), 1);
+        assert_eq!(rack.withdraw(0), Some((ItemKind::FieldSpear, false)));
+        assert_eq!(rack.withdraw(0), None);
         assert!(rack.deposit(ItemKind::Trident, false));
-        assert_eq!(rack.withdraw(ItemKind::Shortsword), None);
+        assert_eq!(rack.get(0), Some((ItemKind::Trident, false)));
         assert!(rack.valid_weapons(test_items()));
     }
 
     #[test]
-    fn rack_prefers_loaded_copies_and_tracks_loaded_counts() {
+    fn rack_withdraws_the_weapon_and_chamber_state_from_the_chosen_slot() {
         let mut rack = WeaponRackStorage::default();
         assert!(rack.deposit(ItemKind::MethaneMusket, false));
         assert!(rack.deposit(ItemKind::MethaneMusket, true));
         assert_eq!(rack.loaded, [false, true]);
-        assert_eq!(rack.withdraw(ItemKind::MethaneMusket), Some(true));
+        assert_eq!(rack.withdraw(0), Some((ItemKind::MethaneMusket, false)));
+        assert_eq!(rack.loaded, [false, true]);
+        assert_eq!(rack.withdraw(1), Some((ItemKind::MethaneMusket, true)));
         assert_eq!(rack.loaded, [false, false]);
-        assert_eq!(rack.withdraw(ItemKind::MethaneMusket), Some(false));
         assert!(rack.valid_weapons(test_items()));
-    }
-
-    #[test]
-    fn rack_view_lists_every_racked_weapon_with_its_loaded_count() {
-        let mut rack = WeaponRackStorage::default();
-        assert!(rack.deposit(ItemKind::FieldSpear, false));
-        assert!(rack.deposit(ItemKind::MethaneMusket, true));
-        let view = rack.as_inventory(crate::content::test_items());
-        assert_eq!(view.count(ItemKind::FieldSpear), 1);
-        assert_eq!(view.count(ItemKind::MethaneMusket), 1);
-        assert_eq!(view.loaded_count(ItemKind::FieldSpear), 0);
-        assert_eq!(view.loaded_count(ItemKind::MethaneMusket), 1);
     }
 
     #[test]
