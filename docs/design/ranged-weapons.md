@@ -172,7 +172,10 @@ so the live menu offers no shortcut around reloading.
 A drawn hand uses its ordinary reload cycle for Load,
 and equipped hands keep independent timers.
 Bag handling works on one copy at a time.
-Changing the equipped weapon or changing the target bag stack interrupts the corresponding action.
+Replacing an equipped weapon interrupts that hand's action.
+In the bag, handling follows the selected entry.
+If that entry leaves the bag or its chamber state changes, the action cancels without moving a pouch.
+Moving a different copy of the same weapon does not interrupt the action.
 
 Completion moves one pouch between the bag and that chamber.
 If that transfer fails, the chamber stays as it was
