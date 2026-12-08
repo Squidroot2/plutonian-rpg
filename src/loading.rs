@@ -87,8 +87,15 @@ pub struct GameAssets {
     enemies: BTreeMap<&'static str, Handle<Gltf>>,
     pub pickups: BTreeMap<ItemKind, Handle<Gltf>>,
     pub worn: BTreeMap<ItemKind, Handle<Gltf>>,
+    pub footstep_sound: Handle<AudioSource>,
+    pub equip_sound: Handle<AudioSource>,
+    pub unequip_sound: Handle<AudioSource>,
 }
 impl GameAssets {
+    fn audio_handles(&self) -> [&Handle<AudioSource>; 3] {
+        [&self.footstep_sound, &self.equip_sound, &self.unequip_sound]
+    }
+
     fn model_handles(&self) -> impl Iterator<Item = &Handle<Gltf>> + Clone {
         [&self.character, &self.core, &self.dummy, &self.crystal_bolt]
             .into_iter()
@@ -230,6 +237,9 @@ fn load(
                 )
             })
             .collect(),
+        footstep_sound: server.load("sounds/footstep05.ogg"),
+        equip_sound: server.load("sounds/cloth4.ogg"),
+        unequip_sound: server.load("sounds/cloth3.ogg"),
     });
 }
 fn check(
@@ -275,6 +285,11 @@ fn check(
     if let Some(LoadState::Failed(error)) = server.get_load_state(assets.dialogue.id()) {
         status.error = Some(format!("Could not load the dialogue catalogue: {error}"));
     }
+    for handle in assets.audio_handles() {
+        if let Some(LoadState::Failed(error)) = server.get_load_state(handle.id()) {
+            status.error = Some(format!("Could not load game audio: {error}"));
+        }
+    }
     if status.error.is_some() {
         next.set(GameState::Failed);
         return;
@@ -295,6 +310,10 @@ fn check(
     if !handles
         .clone()
         .all(|h| server.is_loaded_with_dependencies(h.id()))
+        || !assets
+            .audio_handles()
+            .into_iter()
+            .all(|h| server.is_loaded_with_dependencies(h.id()))
     {
         return;
     }
