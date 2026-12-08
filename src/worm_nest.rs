@@ -90,6 +90,7 @@ pub(crate) fn surface_return_probe() -> Vec3 {
 pub(crate) fn spawn_surface_entrance(commands: &mut Commands) {
     commands.spawn((
         SessionEntity,
+        crate::world::AreaScope(Area::Surface),
         DungeonTarget::WormNestEntrance,
         Name::new("Worm Nest entrance"),
         Transform::from_translation(SURFACE_ENTRANCE),
@@ -230,6 +231,7 @@ fn spawn_interior(
         scenes,
         ("Worm Nest interior visuals", "Worm Nest interior collision"),
         ORIGIN,
+        Area::WormNest,
     );
     commands.entity(collision).observe(
         |_: On<ColliderConstructorHierarchyReady>, mut status: ResMut<LoadStatus>| {
@@ -238,6 +240,7 @@ fn spawn_interior(
     );
     commands.spawn((
         SessionEntity,
+        crate::world::AreaScope(Area::WormNest),
         DungeonTarget::WormNestExit,
         Name::new("Worm Nest return shaft"),
         Transform::from_translation(ORIGIN + INTERIOR_EXIT_LOCAL),
@@ -269,6 +272,7 @@ fn spawn_interior_lights(commands: &mut Commands) {
     ] {
         commands.spawn((
             SessionEntity,
+            crate::world::AreaScope(Area::WormNest),
             PointLight {
                 color,
                 intensity,

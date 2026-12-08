@@ -2,6 +2,7 @@
 """Summarize a Bevy `trace-chrome` capture as a text table of span hotspots.
 
 Usage: scripts/trace_summary.py TRACE.json [--top N] [--sort total|mean|max|count]
+                                [--skip-frames N] [--frames] [--filter TEXT]
 
 Bevy's Chrome trace writer emits `B`/`E` event pairs.
 Pairs are matched per (pid, tid) with a stack, so nesting is respected.
@@ -41,9 +42,9 @@ def load_events(path):
     return data
 
 
-def summarize(events):
+def collect_intervals(events):
     stacks = defaultdict(list)
-    spans = defaultdict(list)
+    intervals = []
     unmatched = 0
     for event in sorted(
         (e for e in events if e.get("ph") in ("B", "E")), key=lambda e: e.get("ts", 0)
@@ -53,11 +54,76 @@ def summarize(events):
             stacks[key].append(event)
         elif stacks[key]:
             begin = stacks[key].pop()
-            spans[begin.get("name", "?")].append(event["ts"] - begin["ts"])
+            intervals.append((begin["ts"], event["ts"], event["ts"] - begin["ts"], begin.get("name", "?")))
         else:
             unmatched += 1
     unmatched += sum(len(stack) for stack in stacks.values())
-    return spans, unmatched
+    return intervals, unmatched
+
+
+def percentile(sorted_values, fraction):
+    if not sorted_values:
+        return 0.0
+    index = min(len(sorted_values) - 1, int(len(sorted_values) * fraction))
+    return sorted_values[index]
+
+
+def print_frame_summary(intervals, skip_frames):
+    updates = sorted((iv for iv in intervals if iv[3] == "update: "), key=lambda iv: iv[0])
+    if skip_frames:
+        updates = updates[skip_frames:]
+    if not updates:
+        print("No `update: ` frame spans found after skipping.", file=sys.stderr)
+        return
+    durs = sorted(iv[2] / 1000.0 for iv in updates)
+    wall_s = (updates[-1][1] - updates[0][0]) / 1e6
+    fps = len(updates) / wall_s if wall_s > 0 else 0.0
+    mean_ms = sum(durs) / len(durs)
+    print(
+        f"Frames ({len(updates)}): wall={wall_s:.3f}s, mean_fps={fps:.1f}, "
+        f"mean={mean_ms:.3f}ms, min={durs[0]:.3f}ms, p50={percentile(durs, 0.50):.3f}ms, "
+        f"p95={percentile(durs, 0.95):.3f}ms, p99={percentile(durs, 0.99):.3f}ms, max={durs[-1]:.3f}ms"
+    )
+    key_prefixes = [
+        ("Main", "schedule: name=Main"),
+        ("RunFixedMainLoop", "schedule: name=RunFixedMainLoop"),
+        ("FixedMain", "schedule: name=FixedMain"),
+        ("Update", "schedule: name=Update"),
+        ("PostUpdate", "schedule: name=PostUpdate"),
+        ("RenderExtractApp", "sub app: name=RenderExtractApp"),
+        ("RenderApp", "sub app: name=RenderApp"),
+        ("RenderGraph", "schedule: name=RenderGraph"),
+        ("submit_cmd_bufs", 'system: name="bevy_core_pipeline::schedule::submit_pending_command_buffers"'),
+    ]
+    start_ts = updates[0][0]
+    active = [iv for iv in intervals if iv[0] >= start_ts]
+    print("Per-frame averages:")
+    for label, exact in key_prefixes:
+        vals = [iv[2] / 1000.0 for iv in active if iv[3] == exact]
+        if vals:
+            print(f"  {label:<18} {sum(vals) / len(updates):>7.3f} ms/frame (n={len(vals)}, max={max(vals):.3f}ms)")
+    qs = [iv[2] / 1000.0 for iv in active if iv[3].startswith("queue_submit")]
+    if qs:
+        print(f"  {'queue_submit':<18} {sum(qs) / len(updates):>7.3f} ms/frame (n={len(qs)}, max={max(qs):.3f}ms)")
+    print()
+
+
+def summarize(intervals, skip_frames, substring):
+    start_ts = None
+    if skip_frames > 0:
+        updates = sorted((iv for iv in intervals if iv[3] == "update: "), key=lambda iv: iv[0])
+        if skip_frames < len(updates):
+            start_ts = updates[skip_frames][0]
+        else:
+            start_ts = float("inf")
+    spans = defaultdict(list)
+    for begin_ts, _, dur, name in intervals:
+        if start_ts is not None and begin_ts < start_ts:
+            continue
+        if substring and substring not in name:
+            continue
+        spans[name].append(dur)
+    return spans
 
 
 def main():
@@ -65,9 +131,15 @@ def main():
     parser.add_argument("trace")
     parser.add_argument("--top", type=int, default=30)
     parser.add_argument("--sort", choices=["total", "mean", "max", "count"], default="total")
+    parser.add_argument("--skip-frames", type=int, default=0)
+    parser.add_argument("--frames", action="store_true")
+    parser.add_argument("--filter", default="")
     args = parser.parse_args()
 
-    spans, unmatched = summarize(load_events(args.trace))
+    intervals, unmatched = collect_intervals(load_events(args.trace))
+    if args.frames:
+        print_frame_summary(intervals, args.skip_frames)
+    spans = summarize(intervals, args.skip_frames, args.filter)
     rows = [
         (name, len(d), sum(d) / 1000, sum(d) / len(d) / 1000, max(d) / 1000)
         for name, d in spans.items()

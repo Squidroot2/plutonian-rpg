@@ -129,6 +129,7 @@ pub(crate) fn spawn_static_scenes(
     handles: &(Handle<Gltf>, Handle<Gltf>),
     names: (&'static str, &'static str),
     origin: Vec3,
+    area: crate::world::Area,
 ) -> Entity {
     let scene = |handle| {
         WorldAssetRoot(
@@ -144,6 +145,7 @@ pub(crate) fn spawn_static_scenes(
             SessionEntity,
             Name::new(names.0),
             PendingScene,
+            crate::world::AreaScope(area),
             scene(&handles.0),
             Transform::from_translation(origin),
         ))

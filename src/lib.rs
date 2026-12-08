@@ -69,7 +69,7 @@ mod weapon;
 mod world;
 mod worm;
 mod worm_nest;
-use bevy::window::WindowMode;
+use bevy::window::{PresentMode, WindowMode};
 use bevy::{asset::io::AssetSourceBuilder, prelude::*, render::RenderPlugin};
 
 #[derive(States, Default, Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -98,6 +98,8 @@ pub struct Options {
     /// Skip screenshot captures during the selected smoke scenario.
     pub no_screenshots: bool,
     pub windowed: bool,
+    /// Disable VSync (`PresentMode::AutoNoVsync`) for uncapped frame-time measurements.
+    pub no_vsync: bool,
     /// Show entity-count, CPU, and memory diagnostics in the FPS overlay.
     pub diagnostics: bool,
     /// Optional absolute save directory supplied at launch.
@@ -114,6 +116,7 @@ impl Default for Options {
             nemi: false,
             no_screenshots: false,
             windowed: false,
+            no_vsync: false,
             diagnostics: cfg!(feature = "diagnostics"),
             save_dir: None,
             config_dir: None,
@@ -128,6 +131,7 @@ pub fn run(options: Options) {
         world,
         nemi,
         windowed,
+        no_vsync,
         diagnostics,
         save_dir,
         config_dir,
@@ -139,6 +143,11 @@ pub fn run(options: Options) {
     } else {
         ui::settings::FULLSCREEN_MODE
     };
+    let present_mode = if no_vsync {
+        PresentMode::AutoNoVsync
+    } else {
+        PresentMode::AutoVsync
+    };
 
     let mut app = App::new();
     app.register_asset_source("data", AssetSourceBuilder::platform_default("data", None));
@@ -148,10 +157,25 @@ pub fn run(options: Options) {
             title: "The Plutonian".into(),
             resolution: (1280, 800).into(),
             mode,
+            present_mode,
+            desired_maximum_frame_latency: Some(std::num::NonZeroU32::MIN),
             ..default()
         },
-        RenderPlugin::default(),
+        RenderPlugin {
+            render_creation: bevy::render::settings::RenderCreation::Automatic(Box::new(
+                bevy::render::settings::WgpuSettings {
+                    // Smaller 4-32 MiB host / 8-64 MiB device allocator slabs avoid
+                    // saturating 256 MiB non-ReBAR PCIe apertures and triggering
+                    // multi-millisecond TTM eviction stalls in Vulkan queue_submit.
+                    memory_hints: bevy::render::settings::MemoryHints::MemoryUsage,
+                    ..default()
+                },
+            )),
+            ..default()
+        },
     );
+    #[cfg(feature = "diagnostics")]
+    app.add_plugins(bevy::render::diagnostic::RenderDiagnosticsPlugin);
     app.insert_state(GameState::Boot);
     add_game_plugins(
         &mut app,
@@ -188,7 +212,30 @@ fn add_desktop_rendering(app: &mut App, window: Window, render: RenderPlugin) {
                     ..default()
                 })
                 .set(render),
+        )
+        .add_systems(Startup, disable_gpu_clustering);
+    if let Some(render_app) = app.get_sub_app_mut(bevy::render::RenderApp) {
+        render_app.add_systems(
+            bevy::render::Render,
+            reclaim_command_encoders
+                .in_set(bevy::render::RenderSystems::Render)
+                .before(bevy::render::renderer::render_system),
         );
+    }
+}
+
+/// Reclaim completed GPU command encoders before `render_system` acquires new ones
+/// so `wgpu_core::CommandAllocator` reuses pools instead of growing visible-VRAM slabs.
+fn reclaim_command_encoders(device: Res<bevy::render::renderer::RenderDevice>) {
+    let _ = device.poll(bevy::render::render_resource::PollType::Poll);
+}
+
+/// CPU clustering handles the game's low active light count without GPU clustering's
+/// 5 render/compute passes, 64 MiB GTT allocation, or per-frame readback stalls.
+fn disable_gpu_clustering(settings: Option<ResMut<bevy::light::cluster::GlobalClusterSettings>>) {
+    if let Some(mut settings) = settings {
+        settings.gpu_clustering = None;
+    }
 }
 
 /// Register the game features in the same order for desktop and headless apps.
@@ -201,6 +248,9 @@ fn add_game_plugins(
 ) {
     let settings_smoke = save_plugin.smoke;
     app.add_plugins(content::ContentPlugin)
+        // All rigid bodies are static or kinematic with CustomPositionIntegration;
+        // a single substep keeps ColliderTree and SpatialQuery working without 5 empty solver passes.
+        .insert_resource(avian3d::prelude::SubstepCount(1))
         .add_plugins((
             avian3d::prelude::PhysicsPlugins::default(),
             loading::LoadingPlugin,

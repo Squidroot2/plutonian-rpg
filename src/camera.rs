@@ -43,6 +43,10 @@ impl Plugin for FollowCameraPlugin {
         app.init_resource::<Orbit>()
             .add_systems(Startup, setup)
             .add_systems(
+                Update,
+                sync_bloom_for_state.run_if(resource_exists::<State<crate::GameState>>),
+            )
+            .add_systems(
                 PreUpdate,
                 look.after(crate::ui::pause)
                     .run_if(in_state(GameState::Playing)),
@@ -64,11 +68,36 @@ fn setup(mut commands: Commands) {
     ));
 }
 
+const WORLD_BLOOM_INTENSITY: f32 = 0.12;
+
+fn sync_bloom_for_state(
+    state: Res<State<crate::GameState>>,
+    mut blooms: ParamSet<(Query<&mut Bloom>, Query<&mut Bloom, Added<Bloom>>)>,
+) {
+    let target = match state.get() {
+        crate::GameState::Boot
+        | crate::GameState::Title
+        | crate::GameState::Loading
+        | crate::GameState::Failed => 0.0,
+        _ => WORLD_BLOOM_INTENSITY,
+    };
+    if state.is_changed() {
+        for mut bloom in &mut blooms.p0() {
+            bloom.intensity = target;
+        }
+    } else {
+        for mut bloom in &mut blooms.p1() {
+            bloom.intensity = target;
+        }
+    }
+}
+
 pub(crate) fn world_camera() -> (Camera3d, Bloom, DistanceFog) {
     (
         Camera3d::default(),
         Bloom {
-            intensity: 0.12,
+            intensity: WORLD_BLOOM_INTENSITY,
+            max_mip_dimension: 256,
             ..Bloom::NATURAL
         },
         DistanceFog {

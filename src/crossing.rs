@@ -124,6 +124,7 @@ fn spawn_crossing(
         &crossing.terrain,
         ("Listening Flats", "Listening Flats collision"),
         Vec3::ZERO,
+        crate::world::Area::Surface,
     );
     commands.entity(terrain).observe(
         |_: On<ColliderConstructorHierarchyReady>, mut status: ResMut<LoadStatus>| {
@@ -144,6 +145,7 @@ fn spawn_crossing(
     commands
         .spawn((
             SessionEntity,
+            crate::world::AreaScope(crate::world::Area::Surface),
             Name::new(GATE_ENTITY_NAME),
             Transform::from_translation(GATE_CENTER.with_y(gate.height())),
             Visibility::default(),
@@ -165,6 +167,7 @@ fn spawn_crossing(
     ] {
         commands.spawn((
             SessionEntity,
+            crate::world::AreaScope(crate::world::Area::Surface),
             Name::new("Crossing waylight"),
             Transform::from_translation(at),
             PointLight {

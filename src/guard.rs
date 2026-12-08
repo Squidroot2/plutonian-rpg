@@ -146,6 +146,7 @@ fn spawn_guards(
                 (
                     Enemy,
                     SessionEntity,
+                    crate::world::AreaScope(Area::Surface),
                     post,
                     EncounterId::Guard(post),
                     entry.class(),

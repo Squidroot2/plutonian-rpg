@@ -118,6 +118,7 @@ fn spawn_nest_lights(_: On<SpawnWorld>, layout: Res<WorldLayout>, mut commands: 
     ] {
         commands.spawn((
             SessionEntity,
+            crate::world::AreaScope(Area::Surface),
             Name::new(name),
             PointLight {
                 color,

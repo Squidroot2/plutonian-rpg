@@ -175,6 +175,7 @@ fn spawn_relay(
         relay,
         ("Old Relay visuals", "Old Relay collision"),
         ORIGIN,
+        Area::OldRelay,
     );
     commands.entity(collision).observe(
         |_: On<ColliderConstructorHierarchyReady>, mut status: ResMut<LoadStatus>| {
@@ -207,10 +208,16 @@ fn spawn_relay_fixtures(
         ..default()
     });
 
-    for (target, name, anchor) in [
-        (DungeonTarget::Hatch, "Old Relay hatch", HATCH),
+    for (target, scope, name, anchor) in [
+        (
+            DungeonTarget::Hatch,
+            Area::Surface,
+            "Old Relay hatch",
+            HATCH,
+        ),
         (
             DungeonTarget::Exit,
+            Area::OldRelay,
             "Nivalis return hatch",
             ORIGIN + EXIT_LOCAL,
         ),
@@ -218,6 +225,7 @@ fn spawn_relay_fixtures(
         commands
             .spawn((
                 SessionEntity,
+                crate::world::AreaScope(scope),
                 target,
                 Name::new(name),
                 Transform::from_translation(anchor),
@@ -247,6 +255,7 @@ fn spawn_relay_fixtures(
     commands
         .spawn((
             SessionEntity,
+            crate::world::AreaScope(Area::OldRelay),
             ArchiveGate,
             Name::new("Archive gate"),
             RigidBody::Kinematic,
@@ -269,6 +278,7 @@ fn spawn_relay_fixtures(
 
     commands.spawn((
         SessionEntity,
+        crate::world::AreaScope(Area::OldRelay),
         DungeonTarget::Switch,
         Name::new("Maintenance switch"),
         Mesh3d(meshes.add(Cuboid::new(0.29, 0.23, 0.28))),
@@ -277,6 +287,7 @@ fn spawn_relay_fixtures(
     ));
     commands.spawn((
         SessionEntity,
+        crate::world::AreaScope(Area::OldRelay),
         DungeonTarget::SurveyLog,
         Name::new("Survey log"),
         Mesh3d(meshes.add(Cuboid::new(0.74, 0.10, 0.46))),
@@ -300,6 +311,7 @@ fn spawn_relay_lights(commands: &mut Commands) {
     ] {
         commands.spawn((
             SessionEntity,
+            crate::world::AreaScope(Area::OldRelay),
             PointLight {
                 color: tint,
                 intensity,

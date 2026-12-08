@@ -97,6 +97,10 @@ pub(crate) enum Area {
     WormNest,
 }
 
+/// Tags rendered world hierarchies and area lights so inactive areas can be hidden.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct AreaScope(pub(crate) Area);
+
 impl Area {
     /// Fallback HUD label when no named Region in this Area matches the player's position.
     pub(crate) const fn hud_label(self) -> &'static str {
@@ -189,8 +193,73 @@ impl Plugin for WorldPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<WorldLayout>()
             .add_observer(spawn_world)
-            .add_systems(Update, configure_sky_meshes)
+            .add_systems(
+                OnEnter(crate::GameState::Playing),
+                sync_area_visibility_on_enter,
+            )
+            .add_systems(
+                Update,
+                (
+                    configure_sky_meshes,
+                    sync_area_visibility.run_if(in_state(crate::GameState::Playing)),
+                ),
+            )
             .add_systems(OnExit(GameState::Loading), ground_spawned_models);
+    }
+}
+
+fn sync_area_visibility_on_enter(
+    player: Query<&crate::player::Player>,
+    mut scoped: Query<(&AreaScope, &mut Visibility), Without<crate::combat::Dead>>,
+    mut sun: Query<&mut DirectionalLight>,
+) {
+    let Ok(player) = player.single() else {
+        return;
+    };
+    apply_area_visibility(player.area, &mut scoped, &mut sun);
+}
+
+fn sync_area_visibility(
+    player: Query<&crate::player::Player>,
+    mut last_area: Local<Option<Area>>,
+    mut scoped: ParamSet<(
+        Query<(&AreaScope, &mut Visibility), Without<crate::combat::Dead>>,
+        Query<(&AreaScope, &mut Visibility), (Added<AreaScope>, Without<crate::combat::Dead>)>,
+    )>,
+    mut sun: Query<&mut DirectionalLight>,
+) {
+    let Ok(player) = player.single() else {
+        return;
+    };
+    let active_area = player.area;
+    if *last_area != Some(active_area) {
+        *last_area = Some(active_area);
+        apply_area_visibility(active_area, &mut scoped.p0(), &mut sun);
+    } else {
+        for (scope, mut visibility) in &mut scoped.p1() {
+            *visibility = area_visibility(scope.0, active_area);
+        }
+    }
+}
+
+fn apply_area_visibility(
+    active_area: Area,
+    scoped: &mut Query<(&AreaScope, &mut Visibility), Without<crate::combat::Dead>>,
+    sun: &mut Query<&mut DirectionalLight>,
+) {
+    for (scope, mut visibility) in scoped {
+        *visibility = area_visibility(scope.0, active_area);
+    }
+    for mut light in sun {
+        light.shadow_maps_enabled = active_area == Area::Surface;
+    }
+}
+
+fn area_visibility(scope: Area, active_area: Area) -> Visibility {
+    if scope == active_area {
+        Visibility::Inherited
+    } else {
+        Visibility::Hidden
     }
 }
 fn spawn_world(
@@ -319,6 +388,7 @@ fn spawn_outpost(
         outpost,
         ("Outpost visuals", "Outpost collision"),
         Vec3::ZERO,
+        Area::Surface,
     );
     commands.entity(collision).observe(
         |_: On<ColliderConstructorHierarchyReady>, mut status: ResMut<LoadStatus>| {
@@ -339,6 +409,7 @@ fn spawn_outpost(
 pub(crate) fn spawn_outpost_lights(commands: &mut Commands) {
     commands.spawn((
         SessionEntity,
+        AreaScope(Area::Surface),
         Name::new("Starting tent lantern"),
         PointLight {
             color: Color::srgb(1.0, 0.57, 0.28),
@@ -352,6 +423,7 @@ pub(crate) fn spawn_outpost_lights(commands: &mut Commands) {
     for x in [-36.55, -23.45] {
         commands.spawn((
             SessionEntity,
+            AreaScope(Area::Surface),
             Name::new("Perimeter gate lamp"),
             PointLight {
                 color: Color::srgb(1.0, 0.53, 0.22),
@@ -364,6 +436,7 @@ pub(crate) fn spawn_outpost_lights(commands: &mut Commands) {
     }
     commands.spawn((
         SessionEntity,
+        AreaScope(Area::Surface),
         Name::new("Perimeter gate skylight"),
         PointLight {
             color: Color::srgb(0.42, 0.60, 0.88),
@@ -433,6 +506,7 @@ fn spawn_actors(
     commands
         .spawn((
             SessionEntity,
+            AreaScope(Area::Surface),
             Name::new("Keeper Nemi"),
             nemi::speaker(),
             Nemi,
@@ -475,6 +549,7 @@ fn spawn_core(
     commands
         .spawn((
             SessionEntity,
+            AreaScope(Area::Surface),
             Name::new("Power core"),
             Target::Core,
             PendingScene,
@@ -500,6 +575,7 @@ fn spawn_beacon(
 ) {
     commands.spawn((
         SessionEntity,
+        AreaScope(Area::Surface),
         Beacon,
         PointLight {
             color: Color::srgb(0.2, 0.85, 1.0),
@@ -517,6 +593,7 @@ fn spawn_beacon(
     commands
         .spawn((
             SessionEntity,
+            AreaScope(Area::Surface),
             Name::new("Beacon core socket"),
             Target::BeaconSocket,
             Transform::from_translation(layout.beacon().with_y(0.5) + Vec3::Z * socket_offset),
@@ -547,6 +624,13 @@ pub(crate) fn spawn_lights(commands: &mut Commands, layout: WorldLayout) {
             shadow_maps_enabled: true,
             ..default()
         },
+        bevy::light::CascadeShadowConfigBuilder {
+            num_cascades: 3,
+            first_cascade_far_bound: 14.0,
+            maximum_distance: 90.0,
+            ..default()
+        }
+        .build(),
         Transform::from_rotation(Quat::from_euler(EulerRot::XYZ, -0.65, -0.5, 0.0)),
     ));
     for (position, color, intensity, range) in [
@@ -578,6 +662,7 @@ pub(crate) fn spawn_lights(commands: &mut Commands, layout: WorldLayout) {
         }
         commands.spawn((
             SessionEntity,
+            AreaScope(Area::Surface),
             PointLight {
                 color,
                 intensity,
@@ -666,5 +751,154 @@ fn ground_spawned_models(
         for mut transform in &mut beacons {
             transform.translation = spindle.translation() + Vec3::Y * 3.5;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::combat::Dead;
+    use crate::player::Player;
+    use bevy::state::app::StatesPlugin;
+
+    #[test]
+    fn sync_area_visibility_toggles_scopes_sun_shadows_and_preserves_dead_corpses() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin))
+            .insert_state(GameState::Playing)
+            .add_systems(OnEnter(GameState::Playing), sync_area_visibility_on_enter)
+            .add_systems(
+                Update,
+                sync_area_visibility.run_if(in_state(GameState::Playing)),
+            );
+
+        let player = app.world_mut().spawn(Player::default()).id();
+        let sun = app.world_mut().spawn(DirectionalLight::default()).id();
+        let surface_prop = app
+            .world_mut()
+            .spawn((AreaScope(Area::Surface), Visibility::default()))
+            .id();
+        let relay_prop = app
+            .world_mut()
+            .spawn((AreaScope(Area::OldRelay), Visibility::default()))
+            .id();
+        let nest_prop = app
+            .world_mut()
+            .spawn((AreaScope(Area::WormNest), Visibility::default()))
+            .id();
+        let dead_corpse = app
+            .world_mut()
+            .spawn((AreaScope(Area::Surface), Dead, Visibility::Hidden))
+            .id();
+
+        app.update();
+        assert_eq!(
+            app.world().get::<Visibility>(surface_prop),
+            Some(&Visibility::Inherited)
+        );
+        assert_eq!(
+            app.world().get::<Visibility>(relay_prop),
+            Some(&Visibility::Hidden)
+        );
+        assert_eq!(
+            app.world().get::<Visibility>(nest_prop),
+            Some(&Visibility::Hidden)
+        );
+        assert_eq!(
+            app.world().get::<Visibility>(dead_corpse),
+            Some(&Visibility::Hidden)
+        );
+        assert!(
+            app.world()
+                .get::<DirectionalLight>(sun)
+                .expect("directional light")
+                .shadow_maps_enabled
+        );
+
+        let late_relay_prop = app
+            .world_mut()
+            .spawn((AreaScope(Area::OldRelay), Visibility::default()))
+            .id();
+        app.update();
+        assert_eq!(
+            app.world().get::<Visibility>(late_relay_prop),
+            Some(&Visibility::Hidden)
+        );
+
+        app.world_mut()
+            .get_mut::<Player>(player)
+            .expect("player")
+            .area = Area::OldRelay;
+        app.update();
+        assert_eq!(
+            app.world().get::<Visibility>(surface_prop),
+            Some(&Visibility::Hidden)
+        );
+        assert_eq!(
+            app.world().get::<Visibility>(relay_prop),
+            Some(&Visibility::Inherited)
+        );
+        assert_eq!(
+            app.world().get::<Visibility>(late_relay_prop),
+            Some(&Visibility::Inherited)
+        );
+        assert_eq!(
+            app.world().get::<Visibility>(nest_prop),
+            Some(&Visibility::Hidden)
+        );
+        assert!(
+            !app.world()
+                .get::<DirectionalLight>(sun)
+                .expect("directional light")
+                .shadow_maps_enabled
+        );
+
+        app.world_mut()
+            .get_mut::<Player>(player)
+            .expect("player")
+            .area = Area::Surface;
+        app.update();
+        assert_eq!(
+            app.world().get::<Visibility>(surface_prop),
+            Some(&Visibility::Inherited)
+        );
+        assert_eq!(
+            app.world().get::<Visibility>(relay_prop),
+            Some(&Visibility::Hidden)
+        );
+        assert_eq!(
+            app.world().get::<Visibility>(dead_corpse),
+            Some(&Visibility::Hidden)
+        );
+        assert!(
+            app.world()
+                .get::<DirectionalLight>(sun)
+                .expect("directional light")
+                .shadow_maps_enabled
+        );
+
+        // Reloading a save back into an interior area must disable shadows on a fresh sun light
+        // even when `Update`'s cached `Local` already recorded that interior area.
+        app.world_mut()
+            .get_mut::<Player>(player)
+            .expect("player")
+            .area = Area::OldRelay;
+        app.update();
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Loading);
+        app.update();
+        app.world_mut().entity_mut(sun).despawn();
+        let reloaded_sun = app.world_mut().spawn(DirectionalLight::default()).id();
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        app.update();
+        assert!(
+            !app.world()
+                .get::<DirectionalLight>(reloaded_sun)
+                .expect("reloaded directional light")
+                .shadow_maps_enabled
+        );
     }
 }

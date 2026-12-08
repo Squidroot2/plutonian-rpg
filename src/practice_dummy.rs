@@ -49,6 +49,7 @@ fn spawn_dummy(
     commands
         .spawn((
             SessionEntity,
+            crate::world::AreaScope(crate::world::Area::Surface),
             Name::new("Practice dummy"),
             PracticeDummy,
             TrainingTarget,
@@ -75,6 +76,7 @@ fn spawn_dummy(
                     range: 4.0,
                     ..default()
                 },
+                Visibility::Hidden,
                 Transform::from_xyz(0.0, 0.25, -0.55),
             ));
         });
@@ -96,7 +98,7 @@ fn ground_dummy(
 fn react(
     dummies: Query<(&HitReaction, &Children), (With<PracticeDummy>, Changed<HitReaction>)>,
     mut visuals: Query<&mut Transform, With<DummyVisual>>,
-    mut lights: Query<&mut PointLight, With<DummyFlash>>,
+    mut lights: Query<(&mut PointLight, &mut Visibility), With<DummyFlash>>,
 ) {
     for (reaction, children) in &dummies {
         let strength = reaction.strength();
@@ -105,8 +107,13 @@ fn react(
             if let Ok(mut transform) = visuals.get_mut(child) {
                 transform.rotation = Quat::from_rotation_z(0.24 * (phase * 14.0).sin() * strength);
             }
-            if let Ok(mut light) = lights.get_mut(child) {
+            if let Ok((mut light, mut visibility)) = lights.get_mut(child) {
                 light.intensity = 180_000.0 * strength.powi(3);
+                *visibility = if light.intensity > 0.0 {
+                    Visibility::Inherited
+                } else {
+                    Visibility::Hidden
+                };
             }
         }
     }

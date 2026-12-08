@@ -266,6 +266,9 @@ impl Plugin for SettingsPlugin {
             .add_systems(PostUpdate, scroll_keybinds.after(UiSystems::Layout));
         #[cfg(feature = "diagnostics")]
         if self.diagnostics {
+            if !app.is_plugin_added::<bevy::render::diagnostic::RenderDiagnosticsPlugin>() {
+                app.add_plugins(bevy::render::diagnostic::RenderDiagnosticsPlugin);
+            }
             app.add_plugins((
                 bevy::diagnostic::EntityCountDiagnosticsPlugin::default(),
                 bevy::diagnostic::SystemInformationDiagnosticsPlugin,
@@ -1023,6 +1026,10 @@ const MIB_PER_GIB: f64 = 1024.0;
 struct OverlayMetrics {
     fps: Option<u32>,
     #[cfg(feature = "diagnostics")]
+    frame_tenths: Option<u32>,
+    #[cfg(feature = "diagnostics")]
+    gpu_tenths: Option<u32>,
+    #[cfg(feature = "diagnostics")]
     entities: Option<u32>,
     #[cfg(feature = "diagnostics")]
     cpu_percent: Option<u32>,
@@ -1042,6 +1049,31 @@ fn smoothed_u32(
         .map(|value| value * scale)
         .filter(|value| value.is_finite() && *value >= 0.0)
         .map(|value| value.round().checked_as::<u32>().expect(expect_msg))
+}
+
+#[cfg(feature = "diagnostics")]
+fn top_level_gpu_tenths(diagnostics: &DiagnosticsStore) -> Option<u32> {
+    let mut total_ms = 0.0;
+    let mut found = false;
+    for diagnostic in diagnostics.iter() {
+        let path = diagnostic.path().as_str();
+        if path.starts_with("render/")
+            && path.ends_with("/elapsed_gpu")
+            && path.matches('/').count() == 2
+            && let Some(ms) = diagnostic.smoothed()
+            && ms.is_finite()
+            && ms >= 0.0
+        {
+            total_ms += ms;
+            found = true;
+        }
+    }
+    found.then(|| {
+        (total_ms * 10.0)
+            .round()
+            .checked_as::<u32>()
+            .expect("GPU pass frame time in tenths of ms is non-negative and fits in u32")
+    })
 }
 
 fn read_overlay_metrics(
@@ -1065,6 +1097,13 @@ fn read_overlay_metrics(
     if diagnostics_enabled {
         return OverlayMetrics {
             fps,
+            frame_tenths: smoothed_u32(
+                diagnostics,
+                &FrameTimeDiagnosticsPlugin::FRAME_TIME,
+                10.0,
+                "frame time in tenths of ms is filtered finite and non-negative and fits in u32",
+            ),
+            gpu_tenths: top_level_gpu_tenths(diagnostics),
             entities: smoothed_u32(
                 diagnostics,
                 &bevy::diagnostic::EntityCountDiagnosticsPlugin::ENTITY_COUNT,
@@ -1088,6 +1127,10 @@ fn read_overlay_metrics(
     OverlayMetrics {
         fps,
         #[cfg(feature = "diagnostics")]
+        frame_tenths: None,
+        #[cfg(feature = "diagnostics")]
+        gpu_tenths: None,
+        #[cfg(feature = "diagnostics")]
         entities: None,
         #[cfg(feature = "diagnostics")]
         cpu_percent: None,
@@ -1101,6 +1144,14 @@ fn format_metric(label: &str, value: Option<u32>, suffix: &str) -> String {
     value.map_or_else(
         || format!("{label}: --"),
         |value| format!("{label}: {value}{suffix}"),
+    )
+}
+
+#[cfg(feature = "diagnostics")]
+fn format_tenths_metric(label: &str, tenths: Option<u32>, suffix: &str) -> String {
+    tenths.map_or_else(
+        || format!("{label}: --"),
+        |tenths| format!("{label}: {}.{}{suffix}", tenths / 10, tenths % 10),
     )
 }
 
@@ -1122,6 +1173,8 @@ fn format_overlay(
     if diagnostics_enabled {
         return [
             fps_line,
+            format_tenths_metric("Frame", metrics.frame_tenths, " ms"),
+            format_tenths_metric("GPU", metrics.gpu_tenths, " ms"),
             format_metric("Entities", metrics.entities, ""),
             format_metric("CPU", metrics.cpu_percent, "%"),
             format_metric("Mem", metrics.mem_mib, " MiB"),
@@ -1905,13 +1958,22 @@ mod tests {
         assert_eq!(visibility, Visibility::Inherited);
         assert!(text.contains("FPS: "), "expected FPS line, got: {text}");
         assert!(
+            text.contains("\nFrame: "),
+            "expected Frame line, got: {text}"
+        );
+        assert!(text.contains("\nGPU: "), "expected GPU line, got: {text}");
+        assert!(
             text.contains("\nEntities: "),
             "expected Entities line, got: {text}"
         );
         assert!(text.contains("\nCPU: "), "expected CPU line, got: {text}");
         assert!(text.contains("\nMem: "), "expected Mem line, got: {text}");
 
+        let gpu_pass =
+            bevy::diagnostic::DiagnosticPath::const_new("render/main_opaque_pass_3d/elapsed_gpu");
         record_diagnostic(&mut app, &FrameTimeDiagnosticsPlugin::FPS, 59.6);
+        record_diagnostic(&mut app, &FrameTimeDiagnosticsPlugin::FRAME_TIME, 16.68);
+        record_diagnostic(&mut app, &gpu_pass, 2.36);
         record_diagnostic(
             &mut app,
             &bevy::diagnostic::EntityCountDiagnosticsPlugin::ENTITY_COUNT,
@@ -1931,6 +1993,8 @@ mod tests {
 
         let (updated, _) = overlay_text_and_visibility(&mut app);
         assert!(updated.starts_with("FPS: 60\n"), "got: {updated}");
+        assert!(!updated.contains("\nFrame: --"), "got: {updated}");
+        assert!(!updated.contains("\nGPU: --"), "got: {updated}");
         assert!(!updated.contains("\nEntities: --"), "got: {updated}");
         assert!(!updated.contains("\nCPU: --"), "got: {updated}");
         assert!(!updated.contains("\nMem: --"), "got: {updated}");
@@ -1939,6 +2003,8 @@ mod tests {
         let mut store = DiagnosticsStore::default();
         for (path, value) in [
             (&FrameTimeDiagnosticsPlugin::FPS, 59.6),
+            (&FrameTimeDiagnosticsPlugin::FRAME_TIME, 16.68),
+            (&gpu_pass, 2.36),
             (
                 &bevy::diagnostic::EntityCountDiagnosticsPlugin::ENTITY_COUNT,
                 42.0,
@@ -1960,7 +2026,10 @@ mod tests {
             store.add(diagnostic);
         }
         let formatted = format_overlay(read_overlay_metrics(&store, true), true);
-        assert_eq!(formatted, "FPS: 60\nEntities: 42\nCPU: 12%\nMem: 512 MiB");
+        assert_eq!(
+            formatted,
+            "FPS: 60\nFrame: 16.7 ms\nGPU: 2.4 ms\nEntities: 42\nCPU: 12%\nMem: 512 MiB"
+        );
     }
 
     #[test]

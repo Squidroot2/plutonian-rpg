@@ -1005,6 +1005,7 @@ fn spawn_lens(
 ) {
     commands.spawn((
         SessionEntity,
+        crate::world::AreaScope(crate::world::Area::Surface),
         BeaconLens,
         Beacon,
         Mesh3d(meshes.add(Sphere::new(0.65))),

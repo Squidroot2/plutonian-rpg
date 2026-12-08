@@ -286,6 +286,7 @@ pub(crate) fn light_homes(commands: &mut Commands) {
     ] {
         commands.spawn((
             SessionEntity,
+            crate::world::AreaScope(Area::Surface),
             Name::new(name),
             Transform::from_translation(position),
             PointLight {
@@ -307,6 +308,7 @@ pub(crate) fn light_homes(commands: &mut Commands) {
     ] {
         commands.spawn((
             SessionEntity,
+            crate::world::AreaScope(Area::Surface),
             Name::new(name),
             Transform::from_translation(position),
             PointLight {
@@ -319,6 +321,7 @@ pub(crate) fn light_homes(commands: &mut Commands) {
     }
     commands.spawn((
         SessionEntity,
+        crate::world::AreaScope(Area::Surface),
         Name::new("Village approach lantern"),
         Transform::from_xyz(-11.7, 0.85, 12.6),
         PointLight {

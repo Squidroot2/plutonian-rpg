@@ -46,6 +46,11 @@ The registering files and direction of those edges are below.
 ## State transitions
 
 [`GameState`](../../src/lib.rs) is set to `Boot` by the desktop entry point.
+The desktop runner in [`src/lib.rs`](../../src/lib.rs) configures `MemoryHints::MemoryUsage`,
+sets `desired_maximum_frame_latency = 1` on the primary window,
+registers `disable_gpu_clustering` in `Startup`,
+schedules `reclaim_command_encoders` in `RenderApp`'s `Render` schedule (`RenderSystems::Render` before `render_system`),
+and inserts `SubstepCount(1)` for Avian physics in `add_game_plugins`.
 `NextState` requests take effect during Bevy's state transition processing,
 not at the point of the request.
 Most simulation is gated on `Playing`;
@@ -66,7 +71,7 @@ the normal UI sends that request only from `Sleeping`.
 | `Boot` | Desktop launch. `ContentPlugin` requests the catalogs on entry; `prepare_catalogs` waits for them, validates them, and inserts them as resources ([`src/content.rs`](../../src/content.rs)). | Requests `Title` on success or `Failed` on error; no exit hook. | No / No |
 | `Title` | Successful boot, pause's Quit to Title, or a rejected checkpoint during loading. `TitlePlugin` builds the screen on entry and enables title, name, profession, and save-picker UI ([`src/ui/title.rs`](../../src/ui/title.rs), [`src/ui/title/profession.rs`](../../src/ui/title/profession.rs), [`src/ui/title/picker.rs`](../../src/ui/title/picker.rs)). | Confirming a new character or loading a selected save requests `Loading`; title entities despawn on exit. | No / No |
 | `Loading` | New game, save picked in `Title` or `Paused`, or Continue from `GameOver`. `LoadingPlugin` waits for assets, scenes and collision readiness ([`src/loading.rs`](../../src/loading.rs)). | Requests `Playing` when ready, `Failed` on load error, or `Title` for a rejected checkpoint. Grounding and successful restoration are described [below](#startup-and-world-construction). | No / No |
-| `Playing` | Successful loading, closing or cancelling a modal, or finishing the sleep fade. Enables gameplay input, simulation, interactions, combat, progression and the player menu. | `cancel_attacks`, `cancel_blocking`, `clear_effects` and player-menu hiding run on exit ([`src/weapon.rs`](../../src/weapon.rs), [`src/blocking.rs`](../../src/blocking.rs), [`src/combat_feedback.rs`](../../src/combat_feedback.rs), [`src/ui/menu_ui.rs`](../../src/ui/menu_ui.rs)). | No / Yes, if a valid request exists and no transition is pending |
+| `Playing` | Successful loading, closing or cancelling a modal, or finishing the sleep fade. `sync_area_visibility_on_enter` synchronizes scoped visibility and directional shadows on entry ([`src/world.rs`](../../src/world.rs)). Enables gameplay input, simulation, interactions, combat, progression and the player menu. | `cancel_attacks`, `cancel_blocking`, `clear_effects` and player-menu hiding run on exit ([`src/weapon.rs`](../../src/weapon.rs), [`src/blocking.rs`](../../src/blocking.rs), [`src/combat_feedback.rs`](../../src/combat_feedback.rs), [`src/ui/menu_ui.rs`](../../src/ui/menu_ui.rs)). | No / Yes, if a valid request exists and no transition is pending |
 | `GameOver` | `SavePlugin` schedules `request_game_over` to detect a newly dead player; `DeathScreenPlugin` spawns and fades in the death UI ([`src/save/plugin.rs`](../../src/save/plugin.rs), [`src/ui/death_screen.rs`](../../src/ui/death_screen.rs)). | After the fade, Continue requests `Loading`; the death screen despawns on exit. | No / No |
 | `Paused` | Pause input in `Playing`. `GameUiPlugin` resets selection and enables pause UI; settings and the save picker can open here ([`src/ui/mod.rs`](../../src/ui/mod.rs), [`src/ui/settings.rs`](../../src/ui/settings.rs), [`src/ui/title/picker.rs`](../../src/ui/title/picker.rs)). | Resume requests `Playing`, loading a save requests `Loading`, and Quit to Title requests `Title`. `close_pause_confirm` and `despawn_picker_screen` clean up on exit. | Yes / No |
 | `Looting` | Corpse interaction. `LootUiPlugin` opens the modal for the active `LootTarget` ([`src/interaction.rs`](../../src/interaction.rs), [`src/ui/loot_ui.rs`](../../src/ui/loot_ui.rs)). | Closing or finding an invalid target returns to `Playing`; the modal despawns and `LootTarget` is cleared. | Yes / No |
@@ -79,11 +84,13 @@ the normal UI sends that request only from `Sleeping`.
 
 ## Startup and world construction
 
-`Startup` sets up the camera ([`src/camera.rs`](../../src/camera.rs)),
+`Startup` sets up the camera with `Bloom.max_mip_dimension = 256` ([`src/camera.rs`](../../src/camera.rs)),
 HUD, ranged HUD and settings ([`src/ui/mod.rs`](../../src/ui/mod.rs), [`src/ui/ranged_hud.rs`](../../src/ui/ranged_hud.rs), [`src/ui/settings.rs`](../../src/ui/settings.rs)),
 `CombatAudioPlugin` and `CombatFeedbackPlugin` ([`src/combat_audio.rs`](../../src/combat_audio.rs), [`src/combat_feedback.rs`](../../src/combat_feedback.rs)),
 the level-up burst meshes and shared material via `prepare_burst_assets` ([`src/level_up.rs`](../../src/level_up.rs)),
 and the player-shot and enemy-spit resources ([`src/ranged.rs`](../../src/ranged.rs), [`src/enemy/ranged.rs`](../../src/enemy/ranged.rs)).
+`FollowCameraPlugin` also runs `sync_bloom_for_state` in `Update` when `State<GameState>` exists,
+and `WorldPlugin` runs `sync_area_visibility` in `Update` when `Playing` ([`src/camera.rs`](../../src/camera.rs), [`src/world.rs`](../../src/world.rs)).
 
 On entering `Loading`, `loading::load` runs after `save::reset_session`,
 so world construction sees the newly selected session ([`src/loading.rs`](../../src/loading.rs), [`src/save/systems.rs`](../../src/save/systems.rs)).

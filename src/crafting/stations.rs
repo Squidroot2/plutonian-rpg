@@ -38,6 +38,7 @@ pub(crate) fn spawn(
         commands
             .spawn((
                 SessionEntity,
+                crate::world::AreaScope(crate::world::Area::Surface),
                 Name::new(kind.name()),
                 kind,
                 Transform::from_translation(ground + Vec3::Y * 0.45),
@@ -65,6 +66,7 @@ pub(crate) fn spawn(
         commands
             .spawn((
                 SessionEntity,
+                crate::world::AreaScope(crate::world::Area::Surface),
                 Name::new(kind.name()),
                 kind,
                 Transform::from_translation(ground + Vec3::Y * 0.35),

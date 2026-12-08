@@ -263,6 +263,7 @@ fn spawn_chests(_: On<SpawnWorld>, layout: Res<WorldLayout>, mut commands: Comma
     }
     commands.spawn((
         SessionEntity,
+        crate::world::AreaScope(crate::world::Area::Surface),
         WeaponRack,
         Name::new(RACK_NAME),
         Transform::from_translation(RACK_POSITION),

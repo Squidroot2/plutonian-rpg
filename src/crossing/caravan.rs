@@ -295,6 +295,7 @@ pub(super) fn stage_caravan(
     commands
         .spawn((
             SessionEntity,
+            crate::world::AreaScope(Area::Surface),
             Name::new("Crossing caravan"),
             Transform::default(),
             Visibility::default(),
@@ -558,6 +559,7 @@ pub(super) fn settle_villagers(
         let mut entity = commands.entity(entity);
         entity.remove::<ChildOf>().insert((
             SessionEntity,
+            crate::world::AreaScope(Area::Surface),
             RigidBody::Kinematic,
             CustomPositionIntegration,
             villager_collider(body.size),
@@ -660,14 +662,21 @@ fn bind_villager(
 
 pub(super) fn animate(
     wagons: Query<&WagonUnit>,
+    players: Query<&Player>,
     time: Res<Time>,
     mut parts: Query<(&MovingPart, &mut Transform)>,
     mut villagers: Query<(&ChildOf, &mut NpcGait), With<NpcId>>,
 ) {
+    let on_surface = players
+        .single()
+        .map_or(true, |player| player.area == Area::Surface);
     for (part, mut transform) in &mut parts {
         let Ok(wagon) = wagons.get(part.wagon) else {
             continue;
         };
+        if matches!(part.kind, Mechanism::Crown) && !on_surface {
+            continue;
+        }
         let (rotation, lift) = match part.kind {
             Mechanism::Leg(phase) if wagon.walking => {
                 let stride = wagon.distance * 4.4 + phase;
@@ -680,8 +689,14 @@ pub(super) fn animate(
             ),
             Mechanism::Wheel => (wagon.distance / 0.63, 0.0),
         };
-        transform.rotation = Quat::from_rotation_x(rotation);
-        transform.translation.y = part.rest_y + lift;
+        let next_rotation = Quat::from_rotation_x(rotation);
+        if transform.rotation.angle_between(next_rotation) > 1e-5 {
+            transform.rotation = next_rotation;
+        }
+        let next_y = part.rest_y + lift;
+        if (transform.translation.y - next_y).abs() > 1e-5 {
+            transform.translation.y = next_y;
+        }
     }
     for (parent, mut gait) in &mut villagers {
         if let Ok(wagon) = wagons.get(parent.parent()) {

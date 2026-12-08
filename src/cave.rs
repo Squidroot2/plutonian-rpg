@@ -75,6 +75,7 @@ fn spawn_basin(
         scenes,
         ("South Basin visuals", "South Basin collision"),
         Vec3::ZERO,
+        crate::world::Area::Surface,
     );
     commands.entity(collision).observe(
         |_: On<ColliderConstructorHierarchyReady>, mut status: ResMut<LoadStatus>| {
@@ -149,6 +150,7 @@ fn spawn_lights(commands: &mut Commands) {
     ] {
         commands.spawn((
             SessionEntity,
+            crate::world::AreaScope(crate::world::Area::Surface),
             PointLight {
                 color,
                 intensity,

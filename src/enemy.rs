@@ -599,7 +599,7 @@ pub(crate) fn spawn_enemy(
             transform,
             capabilities,
         ))
-        .insert((SessionEntity, reward))
+        .insert((SessionEntity, crate::world::AreaScope(area), reward))
         .with_children(|root| {
             root.spawn((
                 PendingScene,
@@ -942,24 +942,48 @@ fn pose_melee_enemies(
     }
 }
 
+const IDLE_ANIMATION_RANGE_M: f32 = 55.0;
+const IDLE_ANIMATION_RANGE_SQ: f32 = IDLE_ANIMATION_RANGE_M * IDLE_ANIMATION_RANGE_M;
+
 pub(crate) fn animate(
     dialogue: Res<Dialogue>,
-    enemies: Query<(&EnemyAnimations, &EnemyPose, Has<Dead>)>,
+    player: Query<(&Player, &Transform)>,
+    enemies: Query<(
+        &EnemyAnimations,
+        &EnemyPose,
+        &CorpseLoot,
+        &Transform,
+        Has<Dead>,
+    )>,
     mut playing: Query<(
         &mut AnimationPlayer,
         &mut AnimationTransitions,
         &mut EnemyPlayback,
     )>,
 ) {
+    let player_location = player
+        .single()
+        .ok()
+        .map(|(player, transform)| (player.area, transform.translation));
+    let player_area = player_location.map(|(area, _)| area);
     for (mut animation, mut transitions, mut playback) in &mut playing {
         if dialogue.is_open() {
             animation.pause_all();
             continue;
         }
-        animation.resume_all();
-        let Ok((library, &pose, dead)) = enemies.get(playback.owner) else {
+        let Ok((library, &pose, loot, transform, dead)) = enemies.get(playback.owner) else {
             continue;
         };
+        let distant_idle = player_location.is_some_and(|(_, player_pos)| {
+            !dead
+                && pose == EnemyPose::Idle
+                && transform.translation.distance_squared(player_pos) > IDLE_ANIMATION_RANGE_SQ
+        });
+        if player_area != Some(loot.area) || distant_idle {
+            animation.pause_all();
+            continue;
+        }
+        animation.resume_all();
         if dead || pose == playback.pose {
             continue;
         }
@@ -985,16 +1009,24 @@ pub(crate) fn animate(
 
 fn light_hits(
     enemies: Query<(&HitReaction, &Children, Has<Dead>), Or<(Changed<HitReaction>, Added<Dead>)>>,
-    mut lights: Query<&mut PointLight, With<HitGlow>>,
+    mut lights: Query<(&mut PointLight, &mut Visibility), With<HitGlow>>,
 ) {
     for (reaction, children, dead) in &enemies {
         for child in children.iter() {
-            if let Ok(mut light) = lights.get_mut(child) {
+            if let Ok((mut light, mut visibility)) = lights.get_mut(child) {
                 light.intensity = if dead {
                     0.0
                 } else {
                     GLOW_INTENSITY + HIT_GLOW_INTENSITY * reaction.strength()
                 };
+                let next_visibility = if dead {
+                    Visibility::Hidden
+                } else {
+                    Visibility::Inherited
+                };
+                if *visibility != next_visibility {
+                    *visibility = next_visibility;
+                }
             }
         }
     }
@@ -1573,5 +1605,116 @@ pub(crate) mod tests {
                 .is_empty()
         );
         assert!(world.get::<LootedCorpseFade>(enemy).is_some());
+    }
+
+    #[test]
+    fn animate_pauses_distant_idle_and_inactive_area_enemies_and_resumes_otherwise() {
+        let mut app = test_app();
+        let visuals = EnemyVisuals::test_stub(&roach::MODEL);
+        let visual = visuals.get(&roach::MODEL);
+        let player = app
+            .world_mut()
+            .spawn((Player::default(), Transform::from_xyz(0.0, 0.0, 0.0)))
+            .id();
+        let enemy = app
+            .world_mut()
+            .spawn((
+                Enemy,
+                visual.animations.clone(),
+                EnemyPose::Idle,
+                CorpseLoot::empty(Area::Surface),
+                Transform::from_xyz(10.0, 0.0, 0.0),
+            ))
+            .id();
+        let mut animation = AnimationPlayer::default();
+        let mut transitions = AnimationTransitions::new();
+        transitions
+            .play(&mut animation, visual.animations.nodes[0], Duration::ZERO)
+            .repeat();
+        let anim_entity = app
+            .world_mut()
+            .spawn((
+                animation,
+                transitions,
+                EnemyPlayback {
+                    owner: enemy,
+                    pose: EnemyPose::Idle,
+                },
+                ChildOf(enemy),
+            ))
+            .id();
+
+        app.update();
+        assert!(
+            !app.world()
+                .get::<AnimationPlayer>(anim_entity)
+                .expect("animation player")
+                .all_paused()
+        );
+
+        app.world_mut()
+            .get_mut::<Transform>(enemy)
+            .expect("enemy transform")
+            .translation = Vec3::new(IDLE_ANIMATION_RANGE_M + 5.0, 0.0, 0.0);
+        app.update();
+        assert!(
+            app.world()
+                .get::<AnimationPlayer>(anim_entity)
+                .expect("animation player")
+                .all_paused()
+        );
+
+        *app.world_mut()
+            .get_mut::<EnemyPose>(enemy)
+            .expect("enemy pose") = EnemyPose::Attacking;
+        app.update();
+        assert!(
+            !app.world()
+                .get::<AnimationPlayer>(anim_entity)
+                .expect("animation player")
+                .all_paused()
+        );
+
+        *app.world_mut()
+            .get_mut::<EnemyPose>(enemy)
+            .expect("enemy pose") = EnemyPose::Idle;
+        app.world_mut()
+            .get_mut::<Transform>(enemy)
+            .expect("enemy transform")
+            .translation = Vec3::new(10.0, 0.0, 0.0);
+        app.world_mut()
+            .get_mut::<Player>(player)
+            .expect("player")
+            .area = Area::OldRelay;
+        app.update();
+        assert!(
+            app.world()
+                .get::<AnimationPlayer>(anim_entity)
+                .expect("animation player")
+                .all_paused()
+        );
+
+        app.world_mut()
+            .get_mut::<Player>(player)
+            .expect("player")
+            .area = Area::Surface;
+        app.update();
+        assert!(
+            !app.world()
+                .get::<AnimationPlayer>(anim_entity)
+                .expect("animation player")
+                .all_paused()
+        );
+
+        app.world_mut()
+            .resource_mut::<Dialogue>()
+            .show_notice_text("Pause check");
+        app.update();
+        assert!(
+            app.world()
+                .get::<AnimationPlayer>(anim_entity)
+                .expect("animation player")
+                .all_paused()
+        );
     }
 }

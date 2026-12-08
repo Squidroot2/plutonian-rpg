@@ -3,8 +3,10 @@
 Bevy emits a tracing span for every schedule and system.
 Profiling builds record those spans to find frame spikes and CPU or GPU bottlenecks
 that the FPS overlay cannot attribute to a single system.
-For the overlay's entity-count, CPU, and memory metrics, build with the `diagnostics` feature
+For the overlay's entity-count, CPU, GPU, and memory metrics, build with the `diagnostics` feature
 (see [verification](verification.md)).
+When `diagnostics` is enabled, `RenderDiagnosticsPlugin` also records per-pass GPU timings
+for the overlay and for smoke exit logs (`SMOKE FRAME STATS` and `SMOKE GPU PASS`).
 
 None of the profiling features is on by default,
 so `cargo build --locked` and the release profile are unchanged.
@@ -67,11 +69,14 @@ so it is a hotspot-triage tool and not a player-facing baseline.
 ### Text summary
 
 ```sh
-scripts/trace_summary.py /tmp/plutonian-trace.json --top 30 --sort total
+scripts/trace_summary.py /tmp/plutonian-trace.json --skip-frames 60 --frames --top 30 --sort total
 ```
 
 The script matches Bevy's `B`/`E` span pairs by process and thread with nesting,
 and groups named spans by call count and total, mean, and maximum duration.
+`--skip-frames N` ignores the first `N` `update` frames so startup and loading spikes do not skew steady-state totals,
+`--frames` prints frame-time percentiles plus per-frame schedule and render averages,
+and `--filter PATTERN` limits output to span names matching the regular expression.
 `--sort` accepts `total`, `mean`, `max`, or `count`.
 Totals are inclusive hotspot clues:
 nested or parallel spans overlap,
@@ -81,10 +86,14 @@ so the totals do not add up to elapsed frame time.
 
 Measure with tracing disabled, since spans add overhead of their own.
 
-1. Use a release build (`cargo run --locked --release`) with no `trace*` features.
+1. Use a release build (`cargo run --locked --release`) with no `trace*` features,
+   and pass `--no-vsync` (`PresentMode::AutoNoVsync`) when measuring uncapped frame times.
+   On Wayland compositors that still pace presented frames to display refresh,
+   run with `MESA_VK_WSI_HEADLESS_SWAPCHAIN=1` to isolate engine and GPU frame times.
 2. Hold the save, camera route, resolution, and VSync setting constant on the same machine.
 3. Warm up first, then walk the same route from the Nivalis tent into the courtyard in real time.
-4. Record wall-clock frame times, for example with the FPS overlay or an external frame-time recorder.
+4. Record wall-clock frame times, for example with the FPS overlay, an external frame-time recorder,
+   or the `SMOKE FRAME STATS` / `SMOKE GPU PASS` summary from a `smoke,diagnostics` run.
 5. Report median, p95, and p99 frame times over a few repeat runs.
 
 To diagnose a spike, repeat the route with the `trace` or `trace-chrome` build
