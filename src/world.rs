@@ -23,6 +23,7 @@ use avian3d::prelude::*;
 use bevy::{gltf::Gltf, prelude::*};
 #[cfg(feature = "smoke")]
 use std::time::Instant;
+use strum::VariantArray;
 
 /// Selects the world content and spawn configuration for the session.
 #[derive(Resource, Default, Clone, Copy, PartialEq, Eq)]
@@ -88,7 +89,7 @@ impl WorldLayout {
 }
 
 /// Identifies the part of the loaded world an actor or object occupies.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize, VariantArray)]
 pub(crate) enum Area {
     #[default]
     Surface,
@@ -97,8 +98,6 @@ pub(crate) enum Area {
 }
 
 impl Area {
-    pub(crate) const ALL: [Self; 3] = [Self::Surface, Self::OldRelay, Self::WormNest];
-
     /// Fallback HUD label when no named Region in this Area matches the player's position.
     pub(crate) const fn hud_label(self) -> &'static str {
         match self {

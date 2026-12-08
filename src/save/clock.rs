@@ -56,8 +56,9 @@ pub(crate) struct RenewArea(pub(crate) Area);
 pub(super) fn next_sleep_clock(clock: &RespawnClock) -> (RespawnClock, Vec<Area>) {
     let mut next = clock.clone();
     next.day = next.day.saturating_add(1);
-    let due: Vec<_> = Area::ALL
-        .into_iter()
+    let due: Vec<_> = Area::VARIANTS
+        .iter()
+        .copied()
         .filter(|&area| next.due(area))
         .collect();
     for &area in &due {

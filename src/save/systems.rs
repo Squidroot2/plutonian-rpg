@@ -276,8 +276,9 @@ pub(crate) fn reset_session(world: &mut World) {
         .map_or_else(RespawnClock::default, |save| {
             RespawnClock::from_world(&save.world)
         });
-    let due: Vec<Area> = Area::ALL
-        .into_iter()
+    let due: Vec<Area> = Area::VARIANTS
+        .iter()
+        .copied()
         .filter(|&area| clock.due(area))
         .collect();
     for &area in &due {
