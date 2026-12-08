@@ -27,7 +27,6 @@ use crate::{
     content::Items,
     controls::{Control, Keybinds},
     dialogue::Dialogue,
-    dungeon::Area,
     enemy::no_dialogue,
     equipment::{Equipment, EquipmentSlot, WeaponKind},
     interaction::InteractionSystems,
@@ -35,7 +34,7 @@ use crate::{
     player::{Dodge, Player},
     ui::{HUD_TEXT_BACKING, menu_ui::PlayerMenu, text_style},
     weapon::{Hand, WeaponStance},
-    world::SessionEntity,
+    world::{Area, SessionEntity},
 };
 
 mod handling;

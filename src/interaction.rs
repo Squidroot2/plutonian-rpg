@@ -11,7 +11,7 @@ use crate::{
         self, Dialogue, DialogueCatalog, DialogueClick, DialogueContextRef, DialogueRegistry,
         NoticeId, Speaker,
     },
-    dungeon::{Area, DungeonTarget, UseDungeonTarget},
+    dungeon::{DungeonTarget, UseDungeonTarget},
     inventory::{Inventory, ItemKind, Pickup},
     player::{Player, PlayerRead, PlayerWrite},
     quest::{QuestAction, QuestJournal},
@@ -19,6 +19,7 @@ use crate::{
     storage::{ChestId, WeaponRack},
     trading::{ActiveMerchant, Merchant, ShopUnlocks},
     ui::menu_ui::PlayerMenu,
+    world::Area,
 };
 use avian3d::prelude::*;
 #[cfg(any(test, feature = "smoke"))]

@@ -11,10 +11,10 @@ use crate::{
     GameState,
     combat::Dead,
     content::{ContentId, ItemKind, Items, Recipe, RecipeStation, Recipes},
-    dungeon::Area,
     interaction::{INTERACT_HEIGHT, INTERACT_RANGE, unobstructed},
     inventory::Inventory,
     player::Player,
+    world::Area,
 };
 
 pub(crate) const METHANE_POUCH_RECIPE: ContentId = ContentId::new("methane_pouch");

@@ -15,7 +15,7 @@ use crate::{
     attributes::{AttributeId, AttributeRanks},
     combat::{Dead, Health, Hit},
     content::{BackgroundId, Items, Locations, PlacedPickup, Placements, Powers, test_backgrounds},
-    dungeon::{Area, DungeonProgress, DungeonTarget, UseDungeonTarget},
+    dungeon::{DungeonProgress, DungeonTarget, UseDungeonTarget},
     equipment::Equipment,
     experience::{Experience, ExperienceNotice, LevelGained},
     guard::{GuardPost, OutpostSecurity},
@@ -28,7 +28,7 @@ use crate::{
     save::{Bed, EncounterId, RunSave, SaveAtBed},
     storage::{ChestId, ChestStorage, WeaponRackStorage},
     trading::Scrip,
-    world::WorldLayout,
+    world::{Area, WorldLayout},
 };
 use avian3d::prelude::*;
 use bevy::{
@@ -1496,7 +1496,7 @@ fn assert_restored_state(world: &mut World, old_player: Entity) {
         world
             .actor_data::<Position>()
             .0
-            .distance(WorldLayout::Outpost.initial_spawn())
+            .distance(WorldLayout::Campaign.initial_spawn())
             < 0.04
     );
     assert_eq!(
@@ -1577,7 +1577,7 @@ fn assert_restored_state(world: &mut World, old_player: Entity) {
         assert!(
             pose.translation
                 .xz()
-                .distance(WorldLayout::Outpost.keeper().xz())
+                .distance(WorldLayout::Campaign.keeper().xz())
                 >= 7.0
         );
         assert!(pose.rotation.angle_between(home.rotation).abs() < 0.01);

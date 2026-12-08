@@ -1,8 +1,8 @@
 use crate::{
     content::{ContentId, EnemyDefinition},
-    dungeon::Area,
     enemy::{self, ChamberBounds, EnemyClip, EnemyModel, MeleeProfile},
     loading::EnemyVisuals,
+    world::Area,
     worm_nest::ORIGIN,
 };
 use avian3d::prelude::Collider;

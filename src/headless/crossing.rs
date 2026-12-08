@@ -444,7 +444,7 @@ fn save_casualty_and_reload(app: &mut App) {
         world
             .actor_data::<Transform>()
             .translation
-            .distance(WorldLayout::Outpost.initial_spawn())
+            .distance(WorldLayout::Campaign.initial_spawn())
             < 0.1
     );
     assert_restored_crossing(world);

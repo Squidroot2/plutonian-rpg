@@ -80,7 +80,7 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
                 camera.insert(ChildOf(parent));
             }
             spawn_outpost_lights(&mut commands);
-            spawn_lights(&mut commands, WorldLayout::Outpost);
+            spawn_lights(&mut commands, WorldLayout::Campaign);
         })
         .add_systems(
             Update,

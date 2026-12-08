@@ -3,12 +3,11 @@ use crate::{
     combat::Dead,
     content::NpcId,
     dialogue::Speaker,
-    dungeon::Area,
     enemy::{self, GroundMovement},
     nemi::{self, FleeState},
     player::NpcGait,
     terrain::{ground_heading, walkable_height},
-    world::SessionEntity,
+    world::{Area, SessionEntity},
 };
 use avian3d::prelude::*;
 use bevy::{

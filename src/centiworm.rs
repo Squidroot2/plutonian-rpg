@@ -1,8 +1,8 @@
 use crate::{
     content::EnemyDefinition,
-    dungeon::Area,
     enemy::{self, EnemyClip, EnemyModel},
     loading::EnemyVisuals,
+    world::Area,
 };
 use avian3d::prelude::Collider;
 use bevy::prelude::*;

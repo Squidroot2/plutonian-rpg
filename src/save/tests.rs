@@ -862,7 +862,7 @@ fn inspector_game_fixture_loads_with_current_catalogs_and_quest_journal() {
     );
     let catalog =
         ron::from_str(include_str!("../../data/quests/catalog.quest.ron")).expect("quest catalog");
-    QuestJournal::from_snapshot(catalog, WorldLayout::Outpost, &save.journal)
+    QuestJournal::from_snapshot(catalog, WorldLayout::Campaign, &save.journal)
         .expect("restore inspected quest journal");
     assert_eq!(fs::read(&file).expect("read inspected fixture"), before);
 }
@@ -1655,7 +1655,7 @@ fn bed_is_the_only_save_target_and_the_latest_save_restores_world_progress() {
 
     let catalog =
         ron::from_str(include_str!("../../data/quests/catalog.quest.ron")).expect("quest catalog");
-    let journal = QuestJournal::from_snapshot(catalog, WorldLayout::Outpost, &save.journal)
+    let journal = QuestJournal::from_snapshot(catalog, WorldLayout::Campaign, &save.journal)
         .expect("saved quest progress");
     assert!(journal.beacon_powered());
     assert!(journal.has_occurred(QuestAction::RecoveredCore));

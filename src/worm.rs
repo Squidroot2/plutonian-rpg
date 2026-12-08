@@ -3,10 +3,9 @@ use crate::{
     combat::Dead,
     combat_feedback::DeathAnimation,
     content::EnemyDefinition,
-    dungeon::Area,
     enemy::{self, EnemyAnimations, EnemyClip, EnemyModel},
     loading::EnemyVisuals,
-    world::{SessionEntity, SpawnWorld, WorldLayout},
+    world::{Area, SessionEntity, SpawnWorld, WorldLayout},
 };
 use avian3d::prelude::Collider;
 use bevy::{
@@ -98,7 +97,7 @@ impl Plugin for WormPlugin {
 }
 
 fn spawn_nest_lights(_: On<SpawnWorld>, layout: Res<WorldLayout>, mut commands: Commands) {
-    if *layout != WorldLayout::Outpost {
+    if *layout != WorldLayout::Campaign {
         return;
     }
     for (name, position, color, intensity, range) in [
@@ -306,7 +305,7 @@ mod tests {
 
     #[test]
     fn nest_lights_illuminate_the_hollow_and_scout_lantern_only_in_outpost() {
-        for (layout, expected) in [(WorldLayout::Outpost, 2), (WorldLayout::SmokeArena, 0)] {
+        for (layout, expected) in [(WorldLayout::Campaign, 2), (WorldLayout::SmokeArena, 0)] {
             let mut world = World::new();
             world.insert_resource(layout);
             world.add_observer(spawn_nest_lights);

@@ -9,7 +9,6 @@ use crate::{
     combat::{Dead, Health},
     combat_feedback::{AttackImpact, BitePulse},
     content::{Enemies, EnemyArchetype},
-    dungeon::Area,
     enemy::{MeleePhase, MeleePursuit},
     interaction::{InteractionTarget, Nearby},
     inventory::{Inventory, ItemKind},
@@ -19,6 +18,7 @@ use crate::{
     ui::loot_ui::LootAction,
     ui::{HealthBar, HealthBarFill},
     weapon::{GRIP_SIDE, WeaponAttack},
+    world::Area,
     worm::{self, GROUND_OFFSET, MOUTH_MATERIAL, Worm},
 };
 use avian3d::prelude::Collider;

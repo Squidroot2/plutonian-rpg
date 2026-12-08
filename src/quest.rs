@@ -684,7 +684,7 @@ impl QuestJournal {
         !self.progress.contains_key(id)
             && self.catalog.0.iter().any(|quest| {
                 quest.id == id
-                    && (!quest.outpost_only || self.layout == WorldLayout::Outpost)
+                    && (!quest.outpost_only || self.layout == WorldLayout::Campaign)
                     && self.meets_start_prerequisites(quest)
                     && quest.starts_when.contains(&Condition::Action(action))
             })
@@ -815,7 +815,7 @@ impl QuestJournal {
             let mut credits = Vec::new();
             let mut advances = Vec::new();
             for quest in &self.catalog.0 {
-                if quest.outpost_only && self.layout != WorldLayout::Outpost {
+                if quest.outpost_only && self.layout != WorldLayout::Campaign {
                     continue;
                 }
                 match self.progress.get(&quest.id) {
@@ -889,7 +889,7 @@ impl QuestJournal {
 pub(crate) fn test_journal() -> QuestJournal {
     let catalog = ron::from_str(include_str!("../data/quests/catalog.quest.ron"))
         .expect("shipped quest catalog");
-    QuestJournal::new(catalog, WorldLayout::Outpost)
+    QuestJournal::new(catalog, WorldLayout::Campaign)
 }
 
 #[cfg(test)]
@@ -912,7 +912,7 @@ pub(crate) fn test_relay_journal() -> QuestJournal {
 
 #[cfg(test)]
 pub(crate) fn restore_test_journal(saved: &SavedJournal) -> QuestJournal {
-    QuestJournal::from_snapshot(test_journal().catalog, WorldLayout::Outpost, saved)
+    QuestJournal::from_snapshot(test_journal().catalog, WorldLayout::Campaign, saved)
         .expect("the fixture uses stable shipped quest and objective IDs")
 }
 
@@ -1191,7 +1191,7 @@ mod tests {
             quest.objectives.reverse();
         }
         let mut restored =
-            QuestJournal::from_snapshot(catalog.clone(), WorldLayout::Outpost, &saved)
+            QuestJournal::from_snapshot(catalog.clone(), WorldLayout::Campaign, &saved)
                 .expect("quest IDs and objective IDs are independent of order");
         assert!(restored.expects(QuestAction::ReturnedCore));
         restored.record(QuestAction::ReturnedCore);
@@ -1202,7 +1202,7 @@ mod tests {
             .get_mut(LAST_LIGHT)
             .expect("Last Light saved")
             .outcome = SavedOutcome::Active("removed_objective".into());
-        assert!(QuestJournal::from_snapshot(catalog, WorldLayout::Outpost, &saved).is_err());
+        assert!(QuestJournal::from_snapshot(catalog, WorldLayout::Campaign, &saved).is_err());
     }
 
     #[test]
@@ -1251,7 +1251,7 @@ mod tests {
         let completed_checkpoint = journal.snapshot();
         let mut restored = QuestJournal::from_snapshot(
             journal.catalog.clone(),
-            WorldLayout::Outpost,
+            WorldLayout::Campaign,
             &completed_checkpoint,
         )
         .expect("completed quest checkpoint");
@@ -1260,7 +1260,7 @@ mod tests {
         assert_eq!(restored.take_completion_xp(), 0);
 
         let mut restored =
-            QuestJournal::from_snapshot(journal.catalog, WorldLayout::Outpost, &active_checkpoint)
+            QuestJournal::from_snapshot(journal.catalog, WorldLayout::Campaign, &active_checkpoint)
                 .expect("active quest checkpoint");
         assert_eq!(restored.take_completion_xp(), 0);
         restored.record(QuestAction::InstalledCore);
@@ -1281,7 +1281,7 @@ mod tests {
         catalog
             .validate()
             .expect("completion based on a quest dependency is valid");
-        let mut journal = QuestJournal::new(catalog, WorldLayout::Outpost);
+        let mut journal = QuestJournal::new(catalog, WorldLayout::Campaign);
         for action in [
             QuestAction::TalkedToNemi,
             QuestAction::RecoveredCore,
@@ -1480,7 +1480,7 @@ mod tests {
         );
         catalog.0[0].objectives[0].transitions[1].to = Destination::Fail("Example outcome".into());
         catalog.validate().expect("valid branch");
-        let mut journal = QuestJournal::new(catalog, WorldLayout::Outpost);
+        let mut journal = QuestJournal::new(catalog, WorldLayout::Campaign);
         journal.record(QuestAction::InspectedSealedHatch);
         let progress = journal.progress.get(LAST_LIGHT).expect("started quest");
         assert_eq!(
@@ -1572,7 +1572,7 @@ mod tests {
         ));
         catalog.validate().expect("valid quest with dependency");
 
-        let mut journal = QuestJournal::new(catalog, WorldLayout::Outpost);
+        let mut journal = QuestJournal::new(catalog, WorldLayout::Campaign);
         assert_eq!(journal.status("tovan_ordinary"), Some(QuestStatus::Active));
 
         let doom = journal.record_npc_death(NpcId::Tovan);
@@ -1600,7 +1600,7 @@ mod tests {
         catalog.0.push(quest);
         catalog.validate().expect("valid crafting quest");
 
-        let mut journal = QuestJournal::new(catalog.clone(), WorldLayout::Outpost);
+        let mut journal = QuestJournal::new(catalog.clone(), WorldLayout::Campaign);
         journal.record_craft(ItemKind::MethanePouch, 1);
         assert_eq!(journal.status(id), Some(QuestStatus::Active));
         assert_eq!(journal.progress[id].crafted, 1);
@@ -1611,7 +1611,7 @@ mod tests {
 
         let encoded = bitcode::encode(&journal.snapshot());
         let snapshot = bitcode::decode(&encoded).expect("saved quest journal decodes");
-        let restored = QuestJournal::from_snapshot(catalog, WorldLayout::Outpost, &snapshot)
+        let restored = QuestJournal::from_snapshot(catalog, WorldLayout::Campaign, &snapshot)
             .expect("a failed quest's former craft credit must not invalidate the save");
         assert_eq!(restored.status(id), Some(QuestStatus::Failed));
         assert_eq!(restored.progress[id].crafted, 0);
@@ -1627,7 +1627,7 @@ mod tests {
         ));
         catalog.validate().expect("valid quest with dependency");
 
-        let mut journal = QuestJournal::new(catalog, WorldLayout::Outpost);
+        let mut journal = QuestJournal::new(catalog, WorldLayout::Campaign);
         assert_eq!(journal.status("tovan_ordinary"), None);
 
         let doom = journal.record_npc_death(NpcId::Tovan);
@@ -1648,7 +1648,7 @@ mod tests {
         ));
         catalog.validate().expect("valid critical quest");
 
-        let mut journal = QuestJournal::new(catalog, WorldLayout::Outpost);
+        let mut journal = QuestJournal::new(catalog, WorldLayout::Campaign);
         assert_eq!(journal.status("tovan_critical"), Some(QuestStatus::Active));
 
         let doom = journal.record_npc_death(NpcId::Tovan);
@@ -1666,7 +1666,7 @@ mod tests {
         ));
         catalog.validate().expect("valid critical quest");
 
-        let mut journal = QuestJournal::new(catalog, WorldLayout::Outpost);
+        let mut journal = QuestJournal::new(catalog, WorldLayout::Campaign);
         assert_eq!(journal.status("tovan_critical"), None);
 
         let doom = journal.record_npc_death(NpcId::Tovan);
@@ -1701,7 +1701,7 @@ mod tests {
             vec![Condition::SessionStart],
             true,
         ));
-        let journal = QuestJournal::new(catalog, WorldLayout::Outpost);
+        let journal = QuestJournal::new(catalog, WorldLayout::Campaign);
         let dialogue_catalog = crate::dialogue::test_catalog();
 
         let mut app = App::new();

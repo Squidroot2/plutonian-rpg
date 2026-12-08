@@ -5,12 +5,12 @@ use crate::{
     content::Items,
     controls::{Control, Keybinds},
     crafting::KnownRecipes,
-    dungeon::Area,
     interaction::{INTERACT_HEIGHT, INTERACT_RANGE, unobstructed},
     inventory::Inventory,
     player::Player,
     quest::QuestJournal,
     trading::{ActiveMerchant, Merchant, Scrip, ShopUnlocks},
+    world::Area,
 };
 use avian3d::prelude::SpatialQuery;
 use bevy::{
