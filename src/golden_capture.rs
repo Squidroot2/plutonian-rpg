@@ -1,0 +1,279 @@
+//! Scripted headless golden-save capture scenarios.
+
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+use crate::{
+    GameState,
+    combat::{Dead, Hit},
+    content::{BackgroundId, ContentId},
+    headless_harness::{
+        encounter, game, gather_pickup, load_session, place_player, sleep_at_bed, step_until,
+        tap_key,
+    },
+    interaction::{CorpseLoot, InteractionTarget, Nearby, pointer_click},
+    player::{NewBackground, NewPlayerName, PLAYER_GROUND_OFFSET, Player, PlayerWorldExt},
+    quest::{QuestAction, QuestJournal},
+    save::{EncounterId, RunSave, SaveSlot},
+    ui::loot_ui::LootAction,
+    world::{Area, WorldLayout},
+    worm_nest::{
+        INTERIOR_EXIT_LOCAL, ORIGIN, REVEAL_POINT_LOCAL, SURFACE_ENTRANCE, SURFACE_RETURN_LEDGE,
+    },
+};
+use bevy::prelude::*;
+
+struct Scenario {
+    name: &'static str,
+    run: fn(&Path) -> Result<(), String>,
+}
+
+const SCENARIOS: &[Scenario] = &[Scenario {
+    name: "after-broodmother",
+    run: capture_after_broodmother,
+}];
+
+/// Return all registered headless capture scenario names.
+#[must_use]
+pub fn scenario_names() -> Vec<&'static str> {
+    SCENARIOS.iter().map(|scenario| scenario.name).collect()
+}
+
+/// Default tracked fixture path for a scenario name.
+#[must_use]
+pub fn default_output_path(scenario: &str) -> PathBuf {
+    PathBuf::from("golden-saves")
+        .join(scenario)
+        .join(format!("{scenario}.json"))
+}
+
+/// Run a named headless scenario, save at the tent bed, and write the inspected JSON fixture.
+pub fn capture(scenario_name: &str, output: Option<&Path>) -> Result<PathBuf, String> {
+    let scenario = SCENARIOS
+        .iter()
+        .find(|candidate| candidate.name == scenario_name)
+        .ok_or_else(|| {
+            format!(
+                "unknown scenario {scenario_name:?}; available: {}",
+                scenario_names().join(", ")
+            )
+        })?;
+    let temp_dir = TempDirGuard::new("plutonian-golden-capture")?;
+    (scenario.run)(temp_dir.path())?;
+    let data = crate::save_inspector::inspect(Some(temp_dir.path()))
+        .map_err(|error| format!("Could not inspect captured save: {error}"))?;
+    let mut json = serde_json::to_string_pretty(&data).map_err(|error| error.to_string())?;
+    json.push('\n');
+
+    let destination = output
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| default_output_path(scenario.name));
+    let parent = destination
+        .parent()
+        .filter(|path| !path.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    fs::create_dir_all(parent)
+        .map_err(|error| format!("Could not create {}: {error}", parent.display()))?;
+    let file_name = destination
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("fixture.json");
+    let temp_destination = parent.join(format!(".{file_name}.{}.tmp", std::process::id()));
+    if let Err(error) = fs::write(&temp_destination, json) {
+        let _ = fs::remove_file(&temp_destination);
+        return Err(format!(
+            "Could not write {}: {error}",
+            temp_destination.display()
+        ));
+    }
+    if let Err(error) = fs::rename(&temp_destination, &destination) {
+        let _ = fs::remove_file(&temp_destination);
+        return Err(format!(
+            "Could not write {}: {error}",
+            destination.display()
+        ));
+    }
+    Ok(destination)
+}
+
+struct TempDirGuard(PathBuf);
+
+impl TempDirGuard {
+    fn new(prefix: &str) -> Result<Self, String> {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        let path = std::env::temp_dir().join(format!("{prefix}-{}-{nanos}", std::process::id()));
+        fs::create_dir_all(&path)
+            .map_err(|error| format!("Could not create {}: {error}", path.display()))?;
+        Ok(Self(path))
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for TempDirGuard {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn capture_after_broodmother(save_dir: &Path) -> Result<(), String> {
+    let mut app = game();
+    step_until(&mut app, 10_000, |world| {
+        *world.resource::<State<GameState>>().get() == GameState::Title
+    });
+    {
+        let world = app.world_mut();
+        world.resource_mut::<NewPlayerName>().0 = "Nest Aftermath".into();
+        world.resource_mut::<NewBackground>().0 = Some(BackgroundId::Guard);
+        world.insert_resource(SaveSlot::open(Some(save_dir.to_path_buf())));
+    }
+    load_session(&mut app);
+
+    // Discover the Worm Nest cove and gather its surface-rim pickups.
+    place_player(
+        &mut app,
+        SURFACE_RETURN_LEDGE + Vec3::Y * PLAYER_GROUND_OFFSET,
+    );
+    for pickup in [
+        "worm_nest_survey_pike",
+        "worm_nest_batteries",
+        "worm_nest_scrap",
+        "worm_nest_methane",
+    ] {
+        // Use a tight horizontal offset because rim pickups sit ~1.1 m apart.
+        gather_pickup(&mut app, ContentId::new(pickup), 0.2);
+    }
+
+    // Descend, sight the Broodmother, and defeat her while leaving her corpse unlooted.
+    place_player(&mut app, SURFACE_ENTRANCE + Vec3::Y * PLAYER_GROUND_OFFSET);
+    tap_key(&mut app, KeyCode::KeyE, "e");
+    step_until(&mut app, 60, |world| {
+        world.actor_data::<Player>().area == Area::WormNest && world.actor_data::<Player>().grounded
+    });
+
+    place_player(
+        &mut app,
+        ORIGIN + REVEAL_POINT_LOCAL + Vec3::Y * PLAYER_GROUND_OFFSET,
+    );
+    step_until(&mut app, 30, |world| {
+        world
+            .resource::<QuestJournal>()
+            .has_occurred(QuestAction::SightedBroodmother)
+    });
+
+    let broodmother = encounter(
+        app.world_mut(),
+        EncounterId::Added(crate::broodmother::ENCOUNTER_ID),
+    );
+    defeat_with_hit(&mut app, broodmother);
+
+    // Clear and loot one of each disposable family before renewal.
+    for disposable in [
+        "worm_nest_vestibule_west_worm",
+        "worm_nest_west_alcove_centiworm",
+        "worm_nest_vaulted_west_moth",
+    ] {
+        defeat_and_loot_in_nest(&mut app, disposable);
+    }
+
+    // Return to the surface and sleep through Worm Nest renewal so disposables respawn.
+    place_player(
+        &mut app,
+        ORIGIN + INTERIOR_EXIT_LOCAL + Vec3::Y * PLAYER_GROUND_OFFSET,
+    );
+    tap_key(&mut app, KeyCode::KeyE, "e");
+    step_until(&mut app, 60, |world| {
+        world.actor_data::<Player>().area == Area::Surface && world.actor_data::<Player>().grounded
+    });
+
+    place_player(&mut app, WorldLayout::Campaign.start());
+    for _ in 0..crate::save::RESPAWN_DAYS {
+        sleep_at_bed(&mut app);
+    }
+    if app.world().resource::<RunSave>().checkpoint().is_none() {
+        return Err("bed save did not record a checkpoint".to_owned());
+    }
+    Ok(())
+}
+
+fn defeat_with_hit(app: &mut App, target: Entity) {
+    let attacker = app.world().player_entity();
+    app.world_mut().write_message(Hit {
+        source: attacker,
+        target,
+        damage: u16::MAX,
+        contact: None,
+    });
+    step_until(app, 10, |world| world.get::<Dead>(target).is_some());
+}
+
+fn defeat_and_loot_in_nest(app: &mut App, encounter_id: &str) {
+    let target = encounter(
+        app.world_mut(),
+        EncounterId::Added(ContentId::new(encounter_id)),
+    );
+    defeat_with_hit(app, target);
+    step_until(app, 60, |world| {
+        world
+            .get::<CorpseLoot>(target)
+            .is_some_and(|loot| !loot.is_empty())
+    });
+    for _ in 0..20 {
+        app.update();
+    }
+    let corpse_pos = app
+        .world()
+        .get::<Transform>(target)
+        .expect("settled corpse pose")
+        .translation;
+    place_player(
+        app,
+        corpse_pos.with_y(ORIGIN.y + PLAYER_GROUND_OFFSET) + Vec3::Z * 1.4,
+    );
+    assert_eq!(
+        app.world().resource::<Nearby>().0,
+        Some((target, InteractionTarget::Corpse))
+    );
+    tap_key(app, KeyCode::KeyE, "e");
+    let take_all = app
+        .world_mut()
+        .query::<(Entity, &LootAction)>()
+        .iter(app.world())
+        .find(|(_, action)| **action == LootAction::Take(0))
+        .expect("corpse loot Take(0) button")
+        .0;
+    app.world_mut().trigger(pointer_click(
+        take_all,
+        Entity::PLACEHOLDER,
+        Entity::PLACEHOLDER,
+    ));
+    tap_key(app, KeyCode::Escape, "");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scenario_registry_lists_after_broodmother() {
+        assert!(scenario_names().contains(&"after-broodmother"));
+        assert_eq!(
+            default_output_path("after-broodmother"),
+            PathBuf::from("golden-saves/after-broodmother/after-broodmother.json")
+        );
+    }
+
+    #[test]
+    fn unknown_scenario_returns_error() {
+        let error = capture("missing-scenario", None).expect_err("unknown scenario must fail");
+        assert!(error.contains("after-broodmother"));
+    }
+}

@@ -35,6 +35,7 @@ workspace = true
 
 [features]
 default = []
+headless = []
 smoke = []
 diagnostics = ["bevy/sysinfo_plugin"]
 trace = ["bevy/trace_tracy"]
@@ -50,6 +51,11 @@ required-features = ["smoke"]
 name = "plutonian-shots"
 path = "src/bin/plutonian-shots.rs"
 required-features = ["smoke"]
+
+[[bin]]
+name = "plutonian-golden-capture"
+path = "src/bin/plutonian-golden-capture.rs"
+required-features = ["headless"]
 
 [dependencies]
 az = "1"

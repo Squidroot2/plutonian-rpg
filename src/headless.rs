@@ -9,8 +9,12 @@ mod pickup_reachability;
 mod relay;
 mod worm_nest;
 
-use std::time::Duration;
-
+#[cfg(feature = "smoke")]
+pub(crate) use crate::headless_harness::app;
+pub(crate) use crate::headless_harness::step_until;
+use crate::headless_harness::{
+    encounter, gather_pickup, load_session, placed_pickups, queue_key, sleep_at_bed, tap_key,
+};
 use crate::{
     GameState,
     attributes::{AttributeId, AttributeRanks},
@@ -21,7 +25,7 @@ use crate::{
     experience::{Experience, ExperienceNotice, LevelGained},
     guard::{GuardPost, OutpostSecurity},
     interaction::CorpseLoot,
-    inventory::{Inventory, ItemKind, Pickup},
+    inventory::{Inventory, ItemKind},
     level::Level,
     player::{CharacterProgress, NewBackground, NewPlayerName, Player, PlayerWorldExt},
     powers::KnownPowers,
@@ -32,120 +36,10 @@ use crate::{
     world::{Area, WorldLayout},
 };
 use avian3d::prelude::*;
-use bevy::{
-    asset::{AssetApp, AssetPlugin, io::AssetSourceBuilder},
-    gltf::GltfPlugin,
-    image::ImagePlugin,
-    mesh::MeshPlugin,
-    prelude::*,
-    time::TimeUpdateStrategy,
-    transform::TransformPlugin,
-    world_serialization::WorldSerializationPlugin,
-};
-
-const STEP: Duration = Duration::from_millis(20);
-
-pub(crate) fn app() -> App {
-    let mut app = App::new();
-    app.register_asset_source("data", AssetSourceBuilder::platform_default("data", None));
-    app.add_plugins((
-        MinimalPlugins,
-        TransformPlugin,
-        AssetPlugin::default(),
-        ImagePlugin::default(),
-        MeshPlugin,
-        WorldSerializationPlugin,
-        GltfPlugin::default(),
-        bevy::input::InputPlugin,
-        bevy::animation::AnimationPlugin,
-    ))
-    .insert_resource(TimeUpdateStrategy::ManualDuration(STEP));
-    app
-}
+use bevy::prelude::*;
 
 fn game() -> App {
-    let mut app = app();
-    app.init_asset::<Font>()
-        .init_asset::<StandardMaterial>()
-        .register_asset_reflect::<StandardMaterial>()
-        .register_type::<MeshMaterial3d<StandardMaterial>>()
-        .init_asset::<bevy::shader::Shader>()
-        .init_asset::<AudioSource>()
-        .init_asset_loader::<bevy::audio::AudioLoader>()
-        .add_plugins(bevy::state::app::StatesPlugin)
-        .insert_state(crate::GameState::Boot);
-    app.world_mut()
-        .resource_mut::<bevy::gltf::extensions::GltfExtensionHandlers>()
-        .0
-        .write_blocking()
-        .push(Box::new(HeadlessPbrGltfMaterials));
-    // Audio playback needs an AudioOutput, which a headless app does not create.
-    crate::add_game_plugins(
-        &mut app,
-        crate::save::SavePlugin {
-            smoke: true,
-            directory: None,
-        },
-        None,
-        crate::CombatAudio::Disabled,
-        false,
-    );
-    app.finish();
-    app.cleanup();
-    app
-}
-
-#[derive(Default, Clone)]
-struct HeadlessPbrGltfMaterials;
-
-impl bevy::gltf::extensions::GltfExtensionHandler for HeadlessPbrGltfMaterials {
-    fn dyn_clone(&self) -> Box<dyn bevy::gltf::extensions::ErasedGltfExtensionHandler> {
-        Box::new(self.clone())
-    }
-
-    fn on_root(
-        &mut self,
-        load_context: &mut bevy::asset::LoadContext<'_>,
-        _gltf: &bevy::gltf::gltf::Gltf,
-        _settings: &bevy::gltf::GltfLoaderSettings,
-    ) {
-        let std_label = format!("{}/std", bevy::gltf::GltfAssetLabel::DefaultMaterial);
-        load_context.add_labeled_asset(
-            std_label,
-            bevy::pbr::gltf::standard_material_from_gltf_material(
-                &bevy::gltf::GltfMaterial::default(),
-            ),
-        );
-    }
-
-    fn on_material(
-        &mut self,
-        load_context: &mut bevy::asset::LoadContext<'_>,
-        _gltf_material: &bevy::gltf::gltf::Material,
-        _material: Handle<bevy::gltf::GltfMaterial>,
-        material_asset: &bevy::gltf::GltfMaterial,
-        material_label: &str,
-    ) {
-        let std_label = format!("{material_label}/std");
-        load_context.add_labeled_asset(
-            std_label,
-            bevy::pbr::gltf::standard_material_from_gltf_material(material_asset),
-        );
-    }
-
-    fn on_spawn_mesh_and_material(
-        &mut self,
-        load_context: &mut bevy::asset::LoadContext<'_>,
-        _primitive: &bevy::gltf::gltf::Primitive,
-        _mesh: &bevy::gltf::gltf::Mesh,
-        _material: &bevy::gltf::gltf::Material,
-        entity: &mut EntityWorldMut,
-        material_label: &str,
-    ) {
-        let std_label = format!("{material_label}/std");
-        let handle = load_context.get_label_handle::<StandardMaterial>(std_label);
-        entity.insert(MeshMaterial3d(handle));
-    }
+    crate::headless_harness::game()
 }
 
 #[test]
@@ -200,22 +94,6 @@ pub(crate) fn playing_game() -> App {
     });
     load_session(&mut app);
     app
-}
-
-fn load_session(app: &mut App) {
-    app.world_mut()
-        .resource_mut::<NextState<crate::GameState>>()
-        .set(crate::GameState::Loading);
-    step_until(app, 20_000, |world| {
-        let state = *world.resource::<State<crate::GameState>>().get();
-        assert_ne!(
-            state,
-            crate::GameState::Failed,
-            "loading failed: {:?}",
-            world.resource::<crate::loading::LoadStatus>().error
-        );
-        state == crate::GameState::Playing
-    });
 }
 
 #[test]
@@ -503,29 +381,6 @@ fn toggle_holster(app: &mut App) {
     tap_key(app, KeyCode::KeyX, "x");
 }
 
-/// Tap a key through the keyboard events the headless app reads each frame.
-fn tap_key(app: &mut App, key_code: KeyCode, character: &str) {
-    use bevy::input::ButtonState;
-
-    for state in [ButtonState::Pressed, ButtonState::Released] {
-        queue_key(app, key_code, character, state);
-        app.update();
-    }
-}
-
-fn queue_key(app: &mut App, key_code: KeyCode, character: &str, state: bevy::input::ButtonState) {
-    use bevy::input::keyboard::{Key, KeyboardInput};
-
-    app.world_mut().write_message(KeyboardInput {
-        key_code,
-        logical_key: Key::Character(character.into()),
-        state,
-        text: None,
-        repeat: false,
-        window: Entity::PLACEHOLDER,
-    });
-}
-
 /// Steer the controller toward one waypoint with forward and sprint already held.
 fn sprint_to_waypoint(app: &mut App, goal: Vec2, radius_m: f32, min_y: f32) {
     const WAYPOINT_BUDGET: usize = 600;
@@ -766,14 +621,6 @@ fn assert_holstered_follows_spine_and_clears_running_arm(item: ItemKind, holster
         min_wrist_sep > 0.2,
         "{item:?} running wrist came within {min_wrist_sep:.3} m of holstered socket"
     );
-}
-
-fn encounter(world: &mut World, wanted: EncounterId) -> Entity {
-    world
-        .query::<(Entity, &EncounterId)>()
-        .iter(world)
-        .find_map(|(entity, id)| (*id == wanted).then_some(entity))
-        .expect("shipped encounter must be spawned")
 }
 
 #[test]
@@ -1254,15 +1101,6 @@ fn area_ground_rejects_an_old_relay_roof() {
     );
 }
 
-/// The placed pickups currently in the world, as (placement, stack, position).
-fn placed_pickups(world: &mut World) -> Vec<(PlacedPickup, Pickup, Vec3)> {
-    let mut query = world.query::<(&PlacedPickup, &Pickup, &Transform)>();
-    query
-        .iter(world)
-        .map(|(placement, stack, pose)| (*placement, *stack, pose.translation))
-        .collect()
-}
-
 fn tuber_plant_ids(world: &mut World) -> Vec<crate::content::ContentId> {
     placed_pickups(world)
         .into_iter()
@@ -1273,40 +1111,7 @@ fn tuber_plant_ids(world: &mut World) -> Vec<crate::content::ContentId> {
 
 /// Stand the player beside a placed pickup and gather it with the interact key.
 fn gather_plant(app: &mut App, id: crate::content::ContentId) {
-    let world = app.world_mut();
-    let (_, _, position) = placed_pickups(world)
-        .into_iter()
-        .find(|(placement, ..)| placement.id == id)
-        .unwrap_or_else(|| panic!("{id} must be placed in the world"));
-    let player = world.player_entity();
-    world
-        .get_mut::<Transform>(player)
-        .expect("player transform")
-        .translation = position
-        + Vec3::new(
-            1.2,
-            crate::player::PLAYER_GROUND_OFFSET - crate::inventory::PICKUP_GROUND_CLEARANCE_M,
-            0.0,
-        );
-    app.update();
-    app.update();
-    tap_key(app, KeyCode::KeyE, "e");
-    assert!(
-        !placed_pickups(app.world_mut())
-            .iter()
-            .any(|(placement, ..)| placement.id == id),
-        "{id} must be gathered"
-    );
-}
-
-fn sleep_at_bed(app: &mut App) {
-    let world = app.world_mut();
-    let bed = world
-        .query_filtered::<Entity, With<Bed>>()
-        .single(world)
-        .expect("outpost bed");
-    world.write_message(SaveAtBed(bed));
-    app.update();
+    gather_pickup(app, id, 1.2);
 }
 
 #[test]
@@ -1644,21 +1449,6 @@ fn assert_restored_state(world: &mut World, old_player: Entity) {
             },
         )
         .expect("gate probe system must run");
-}
-
-pub(crate) fn step_until(
-    app: &mut App,
-    budget: usize,
-    mut condition: impl FnMut(&mut World) -> bool,
-) {
-    for _ in 0..budget {
-        app.update();
-        if condition(app.world_mut()) {
-            return;
-        }
-        std::thread::yield_now();
-    }
-    panic!("condition did not hold within {budget} steps");
 }
 
 #[test]

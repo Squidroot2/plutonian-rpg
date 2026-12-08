@@ -229,11 +229,7 @@ fn rack_displays(world: &mut World, rack: Entity) -> Vec<(usize, ItemKind)> {
     displays
 }
 
-pub(super) fn place_player(app: &mut App, point: Vec3) {
-    app.world_mut().actor_data_mut::<Transform>().translation = point;
-    step_until(app, 100, |world| world.actor_data::<Player>().grounded);
-    app.update();
-}
+pub(super) use crate::headless_harness::place_player;
 
 #[test]
 fn sprinting_and_jumping_into_the_sealed_gate_stays_on_the_shelf() {

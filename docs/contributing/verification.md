@@ -52,7 +52,7 @@ Coverage is informational and has no threshold gate.
 ## Headless and desktop checks
 
 Write new scenario logic checks headless-first in the crate's test modules.
-Use `src/headless.rs` to boot the needed game plugins without a window or renderer,
+Use `src/headless_harness.rs` to boot the needed game plugins without a window or renderer,
 and advance the app with its fixed 20 ms step and bounded condition helper.
 The harness loads shipped GLB world assets and builds Avian colliders on the CPU.
 It omits audio playback and does not exercise rendering or real window input.
@@ -64,7 +64,7 @@ which clears `just_pressed` and `just_released` in `PreUpdate`.
 A `ButtonInput::press` issued before `app.update()` is therefore gone
 by the time an `Update` system reads it.
 Synthesize key presses through `KeyboardInput` messages instead,
-as `toggle_holster` and the `tap_key` helper in `src/headless.rs` do,
+as `toggle_holster` in `src/headless.rs` and `tap_key` in `src/headless_harness.rs` do,
 or write the matching `bevy::input` events for mouse and keyboard.
 For changes to the smoke harness itself,
 run its headless tests with `cargo test --locked --features smoke`.
