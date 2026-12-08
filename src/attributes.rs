@@ -610,8 +610,6 @@ const SPEND_BUTTON_MIN_SIZE_PX: f32 = 34.0;
 const SPEND_FLASH_DURATION_SECS: f32 = 0.22;
 
 const TABLE_BORDER_COLOR: Color = Color::srgba(0.50, 0.65, 0.78, 0.20);
-const TABLE_ROW_EVEN_BG: Color = Color::srgba(1.0, 1.0, 1.0, 0.025);
-const TABLE_ROW_ODD_BG: Color = Color::NONE;
 
 const SPEND_HOVER_BG: Color = Color::srgb(0.16, 0.36, 0.43);
 const SPEND_PRESSED_BG: Color = Color::srgb(0.22, 0.48, 0.56);
@@ -672,11 +670,6 @@ pub(crate) fn spawn_character(page: &mut ChildSpawnerCommands) {
             ))
             .with_children(|table| {
                 for (index, id) in AttributeId::VARIANTS.iter().enumerate() {
-                    let row_bg = if index.is_multiple_of(2) {
-                        TABLE_ROW_EVEN_BG
-                    } else {
-                        TABLE_ROW_ODD_BG
-                    };
                     let bottom_border = if index + 1 < AttributeId::VARIANTS.len() {
                         UiRect::bottom(px(1))
                     } else {
@@ -692,7 +685,6 @@ pub(crate) fn spawn_character(page: &mut ChildSpawnerCommands) {
                                 border: bottom_border,
                                 ..default()
                             },
-                            BackgroundColor(row_bg),
                             BorderColor::all(TABLE_BORDER_COLOR),
                         ))
                         .with_children(|row| {
