@@ -1111,7 +1111,7 @@ fn tuber_plant_ids(world: &mut World) -> Vec<crate::content::ContentId> {
 
 /// Stand the player beside a placed pickup and gather it with the interact key.
 fn gather_plant(app: &mut App, id: crate::content::ContentId) {
-    gather_pickup(app, id);
+    gather_pickup(app, id, 1.2);
 }
 
 #[test]

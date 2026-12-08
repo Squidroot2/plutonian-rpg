@@ -77,26 +77,48 @@ def build(fixtures, command):
 def recapture(scenario, check_command):
     environment = os.environ.copy()
     environment.setdefault("BEVY_ASSET_ROOT", str(ROOT))
-    subprocess.run(
-        [
-            "cargo",
-            "run",
-            "--locked",
-            "--quiet",
-            "--features",
-            "headless",
-            "--bin",
-            "plutonian-golden-capture",
-            "--",
-            scenario,
-        ],
-        check=True,
-        cwd=ROOT,
-        env=environment,
-    )
     fixture = FIXTURES / scenario / f"{scenario}.json"
     with tempfile.TemporaryDirectory(prefix="plutonian-golden-") as temp:
-        regenerate(Path(temp), [fixture], check_command, check=True)
+        staged_root = Path(temp)
+        staged_json = staged_root / scenario / f"{scenario}.json"
+        subprocess.run(
+            [
+                "cargo",
+                "run",
+                "--locked",
+                "--quiet",
+                "--features",
+                "headless",
+                "--bin",
+                "plutonian-golden-capture",
+                "--",
+                scenario,
+                "--output",
+                staged_json,
+            ],
+            check=True,
+            cwd=ROOT,
+            env=environment,
+        )
+        regenerate(staged_root, [staged_json], check_command, check=True)
+        fixture.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(
+            mode="wb",
+            prefix=f".{fixture.name}.",
+            suffix=".tmp",
+            dir=fixture.parent,
+            delete=False,
+        ) as handle:
+            temp_target = Path(handle.name)
+            try:
+                handle.write(staged_json.read_bytes())
+                handle.flush()
+                os.fsync(handle.fileno())
+            except BaseException:
+                temp_target.unlink(missing_ok=True)
+                raise
+        os.replace(temp_target, fixture)
+        print(f"Captured {fixture.relative_to(ROOT)}")
 
 
 def main():

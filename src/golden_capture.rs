@@ -71,14 +71,31 @@ pub fn capture(scenario_name: &str, output: Option<&Path>) -> Result<PathBuf, St
     let destination = output
         .map(Path::to_path_buf)
         .unwrap_or_else(|| default_output_path(scenario.name));
-    if let Some(parent) = destination.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        fs::create_dir_all(parent)
-            .map_err(|error| format!("Could not create {}: {error}", parent.display()))?;
+    let parent = destination
+        .parent()
+        .filter(|path| !path.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    fs::create_dir_all(parent)
+        .map_err(|error| format!("Could not create {}: {error}", parent.display()))?;
+    let file_name = destination
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("fixture.json");
+    let temp_destination = parent.join(format!(".{file_name}.{}.tmp", std::process::id()));
+    if let Err(error) = fs::write(&temp_destination, json) {
+        let _ = fs::remove_file(&temp_destination);
+        return Err(format!(
+            "Could not write {}: {error}",
+            temp_destination.display()
+        ));
     }
-    fs::write(&destination, json)
-        .map_err(|error| format!("Could not write {}: {error}", destination.display()))?;
+    if let Err(error) = fs::rename(&temp_destination, &destination) {
+        let _ = fs::remove_file(&temp_destination);
+        return Err(format!(
+            "Could not write {}: {error}",
+            destination.display()
+        ));
+    }
     Ok(destination)
 }
 
@@ -131,7 +148,8 @@ fn capture_after_broodmother(save_dir: &Path) -> Result<(), String> {
         "worm_nest_scrap",
         "worm_nest_methane",
     ] {
-        gather_pickup(&mut app, ContentId::new(pickup));
+        // Use a tight horizontal offset because rim pickups sit ~1.1 m apart.
+        gather_pickup(&mut app, ContentId::new(pickup), 0.2);
     }
 
     // Descend, sight the Broodmother, and defeat her while leaving her corpse unlooted.

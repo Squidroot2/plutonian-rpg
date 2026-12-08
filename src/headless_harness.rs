@@ -207,7 +207,7 @@ pub(crate) fn placed_pickups(world: &mut World) -> Vec<(PlacedPickup, Pickup, Ve
 }
 
 /// Stand the player beside a placed pickup and gather it with the interact key.
-pub(crate) fn gather_pickup(app: &mut App, id: ContentId) {
+pub(crate) fn gather_pickup(app: &mut App, id: ContentId, horizontal_offset_m: f32) {
     let world = app.world_mut();
     let (_, _, position) = placed_pickups(world)
         .into_iter()
@@ -219,7 +219,7 @@ pub(crate) fn gather_pickup(app: &mut App, id: ContentId) {
         .expect("player transform")
         .translation = position
         + Vec3::new(
-            0.2,
+            horizontal_offset_m,
             PLAYER_GROUND_OFFSET - crate::inventory::PICKUP_GROUND_CLEARANCE_M,
             0.0,
         );
