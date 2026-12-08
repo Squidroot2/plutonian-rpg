@@ -6,6 +6,7 @@ use super::{
 use crate::{
     GameState,
     camera::{FollowCamera, Orbit},
+    equipment::EquipmentSlot,
     interaction::{InteractionTarget, Nearby},
     inventory::{Inventory, ItemKind, Pickup},
     player::Player,
@@ -78,6 +79,30 @@ pub(crate) fn click<T: Component + PartialEq>(
         .expect("missing smoke test UI action")
         .0;
     commands.trigger(pointer_click(entity, window, camera));
+}
+
+pub(super) fn bag_action(
+    actions: &Query<(Entity, &InventoryAction)>,
+    item: ItemKind,
+) -> InventoryAction {
+    actions
+        .iter()
+        .find_map(|(_, &action)| {
+            matches!(action, InventoryAction::Select(InventoryRow::Bag(kind, _)) if kind == item)
+                .then_some(action)
+        })
+        .expect("item has a backpack row")
+}
+
+pub(super) fn equip_candidate(
+    actions: &Query<(Entity, &InventoryAction)>,
+    slot: EquipmentSlot,
+    item: ItemKind,
+) -> InventoryAction {
+    actions.iter().find_map(|(_, &action)| {
+        matches!(action, InventoryAction::EquipFromSlot(candidate, kind, _) if candidate == slot && kind == item)
+            .then_some(action)
+    }).expect("picker has a candidate for this item and slot")
 }
 
 pub(crate) fn walk(
@@ -241,7 +266,7 @@ fn drop_battery(
                 );
                 click(
                     &mut commands.ecs,
-                    InventoryAction::Select(InventoryRow::Stack(ItemKind::Battery)),
+                    bag_action(&actions, ItemKind::Battery),
                     &actions,
                     window,
                     camera,

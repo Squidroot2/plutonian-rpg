@@ -1,6 +1,6 @@
 #[cfg(test)]
 use crate::player::PlayerWorldExt as _;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use strum::VariantArray;
 
 use crate::{
@@ -9,10 +9,11 @@ use crate::{
     controls::{Control, Keybinds},
     equipment::{EquipRequest, Equipment, EquipmentSlot, Handedness, UnequipRequest},
     food::EatFood,
-    inventory::{DropRequest, Inventory, InventoryNotice, ItemKind, ReadManual},
+    inventory::{
+        DropRequest, Inventory, InventoryEntry, InventoryKey, InventoryNotice, ItemKind, ReadManual,
+    },
     player::Player,
     player::PlayerRead,
-    ranged::BagChamberChanged,
     ui::menu_ui::{
         self, BUTTON, DISABLED, MenuTab, PlayerMenu, SELECTED, column, scroll_pane, set_display,
     },
@@ -63,7 +64,7 @@ impl InventoryUiState {
     pub fn amount(&self, inventory: &Inventory) -> Option<u32> {
         let row = self.selected?;
         let available = row.available_to_drop(inventory);
-        if matches!(row, InventoryRow::BagGear(..)) {
+        if !row.bag_entry(inventory)?.is_stack() {
             return (available > 0).then_some(1);
         }
         self.quantity
@@ -103,28 +104,30 @@ impl InventoryUiState {
         {
             self.drop_open = true;
             self.quantity = "1".into();
-            self.editing = self.uses_quantity_picker();
+            self.editing = self.uses_quantity_picker(inventory);
             self.replace = self.editing;
         }
     }
 
-    fn uses_quantity_picker(&self) -> bool {
-        matches!(self.selected, Some(InventoryRow::Stack(_)))
+    fn uses_quantity_picker(&self, inventory: &Inventory) -> bool {
+        self.selected
+            .and_then(|row| row.bag_entry(inventory))
+            .is_some_and(InventoryEntry::is_stack)
     }
 
-    fn selected_food(&self, items: &Items, inventory: &Inventory) -> Option<ItemKind> {
-        let Some(InventoryRow::Stack(item)) = self.selected else {
-            return None;
-        };
+    fn selected_food(&self, items: &Items, inventory: &Inventory) -> Option<InventoryKey> {
+        let entry = self.selected?.bag_entry(inventory)?;
         (!self.drop_is_open()
             && !self.popup_is_open()
-            && inventory.count(item) > 0
-            && items[item].food_effects().is_some())
-        .then_some(item)
+            && items[entry.item].food_effects().is_some())
+        .then_some(entry.key)
     }
 
     fn step(&mut self, inventory: &Inventory, direction: i32) {
-        let Some(row @ InventoryRow::Stack(_)) = self.selected else {
+        let Some(row) = self
+            .selected
+            .filter(|_| self.uses_quantity_picker(inventory))
+        else {
             return;
         };
         let max = row.available_to_drop(inventory);
@@ -141,31 +144,44 @@ impl InventoryUiState {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum InventoryRow {
-    Stack(ItemKind),
-    BagGear(ItemKind, u64),
+    Bag(ItemKind, InventoryKey),
     Equipped(ItemKind, EquipmentSlot),
 }
 
 impl InventoryRow {
     pub(crate) fn item(self) -> ItemKind {
         match self {
-            Self::Stack(item) | Self::BagGear(item, _) | Self::Equipped(item, _) => item,
+            Self::Bag(item, _) | Self::Equipped(item, _) => item,
+        }
+    }
+
+    fn bag_entry(self, inventory: &Inventory) -> Option<&InventoryEntry> {
+        let Self::Bag(item, key) = self else {
+            return None;
+        };
+        inventory.entry(key).filter(|entry| entry.item == item)
+    }
+
+    fn present(self, inventory: &Inventory, equipment: &Equipment) -> bool {
+        match self {
+            Self::Bag(..) => self.bag_entry(inventory).is_some(),
+            Self::Equipped(item, slot) => equipment.get(slot) == Some(item),
         }
     }
 
     fn quantity(self, inventory: &Inventory) -> u32 {
         match self {
-            Self::Stack(item) => inventory.count(item),
-            _ => 1,
+            Self::Bag(..) => self
+                .bag_entry(inventory)
+                .map_or(0, InventoryEntry::quantity),
+            Self::Equipped(..) => 1,
         }
     }
 
     fn available_to_drop(self, inventory: &Inventory) -> u32 {
-        match self {
-            Self::Stack(ItemKind::BeaconCore) | Self::Equipped(..) => 0,
-            Self::Stack(item) => inventory.count(item),
-            Self::BagGear(item, _) => inventory.count(item).min(1),
-        }
+        self.bag_entry(inventory)
+            .filter(|entry| entry.item != ItemKind::BeaconCore)
+            .map_or(0, InventoryEntry::quantity)
     }
 }
 
@@ -173,11 +189,10 @@ fn can_equip_from_bag(
     items: &Items,
     item: ItemKind,
     slot: EquipmentSlot,
-    inventory: &Inventory,
     equipment: &Equipment,
 ) -> bool {
     let reserved = slot == EquipmentSlot::OffHand && equipment.off_hand_reserved(items);
-    !reserved && items[item].fits_slot(slot) && inventory.count(item) > 0
+    !reserved && items[item].fits_slot(slot)
 }
 
 fn has_gear_for_slot(
@@ -186,16 +201,16 @@ fn has_gear_for_slot(
     inventory: &Inventory,
     equipment: &Equipment,
 ) -> bool {
-    items
-        .gear_ids()
-        .any(|item| can_equip_from_bag(items, item, slot, inventory, equipment))
+    inventory
+        .entries()
+        .any(|entry| can_equip_from_bag(items, entry.item, slot, equipment))
 }
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InventoryAction {
     Select(InventoryRow),
     ToggleSlot(EquipmentSlot),
-    EquipFromSlot(EquipmentSlot, ItemKind),
+    EquipFromSlot(EquipmentSlot, ItemKind, InventoryKey),
     CloseSlotPicker(EquipmentSlot),
     Minus,
     Plus,
@@ -210,7 +225,7 @@ pub enum InventoryAction {
 impl InventoryAction {
     fn tab(self) -> MenuTab {
         match self {
-            Self::ToggleSlot(_) | Self::EquipFromSlot(_, _) | Self::CloseSlotPicker(_) => {
+            Self::ToggleSlot(_) | Self::EquipFromSlot(..) | Self::CloseSlotPicker(_) => {
                 MenuTab::Equipment
             }
             _ => MenuTab::Inventory,
@@ -230,7 +245,8 @@ enum PanelText {
     Amount,
     DropLabel,
     ActionsLabel,
-    BagChamber(u64),
+    BagChamber(InventoryKey),
+    GearCandidate(ItemKind, InventoryKey),
     DropTitle,
     Notice(MenuTab),
 }
@@ -242,21 +258,21 @@ struct DropControls;
 #[derive(Component, Default)]
 struct ItemList {
     rows: Vec<(InventoryRow, Entity)>,
-    next_copy: u64,
-    loaded_copies: BTreeSet<u64>,
 }
 #[derive(Component)]
 struct SlotPicker(EquipmentSlot);
+
+#[derive(Component)]
+struct SlotCandidates(EquipmentSlot);
 
 impl Plugin for InventoryUiPlugin {
     fn build(&self, app: &mut App) {
         item_popup::register(app);
         app.init_resource::<InventoryUiState>()
-            .add_observer(track_bag_chamber)
             .add_systems(
                 Update,
                 (
-                    sync_inventory_rows,
+                    (sync_inventory_rows, sync_slot_candidates),
                     navigate_items,
                     edit_quantity,
                     (reconcile_selection, (refresh_controls, refresh_labels))
@@ -309,99 +325,24 @@ fn table_cells(row: &mut ChildSpawnerCommands, cells: [(Text, Option<PanelText>)
     }
 }
 
-impl ItemList {
-    /// Reconcile the transient copy identities with the bag's loaded counts.
-    /// Keep the chamber assignments of surviving rows whenever possible.
-    fn sync_loaded(&mut self, bag: &Inventory) {
-        let copies = || {
-            self.rows.iter().filter_map(|&(row, _)| match row {
-                InventoryRow::BagGear(item, copy) => Some((item, copy)),
-                _ => None,
-            })
-        };
-        let mut remaining = BTreeMap::new();
-        for entry in bag.entries().filter(|entry| entry.loaded()) {
-            *remaining.entry(entry.item).or_insert(0) += 1;
-        }
-        let mut loaded = BTreeSet::new();
-        for (item, copy) in copies() {
-            if self.loaded_copies.contains(&copy) && take_loaded_count(&mut remaining, item) {
-                loaded.insert(copy);
-            }
-        }
-        for (item, copy) in copies() {
-            if !loaded.contains(&copy) && take_loaded_count(&mut remaining, item) {
-                loaded.insert(copy);
-            }
-        }
-        self.loaded_copies = loaded;
-    }
-
-    fn desired_rows(
-        &self,
-        items: &Items,
-        inventory: &Inventory,
-        equipment: &Equipment,
-        selected: Option<InventoryRow>,
-        next_copy: &mut u64,
-    ) -> Vec<InventoryRow> {
-        let mut desired = Vec::new();
-        for item in items.ids() {
-            let count = inventory.count(item);
-            if items[item].gear().is_none() {
-                if count > 0 {
-                    desired.push(InventoryRow::Stack(item));
-                }
-                continue;
-            }
-            desired.extend(
-                EquipmentSlot::VARIANTS
-                    .iter()
-                    .copied()
-                    .filter(|&slot| equipment.get(slot) == Some(item))
-                    .map(|slot| InventoryRow::Equipped(item, slot)),
-            );
-            let mut bag: Vec<_> = self
-                .rows
-                .iter()
-                .map(|&(row, _)| row)
-                .filter(|row| matches!(row, InventoryRow::BagGear(kind, _) if *kind == item))
-                .collect();
-            let count = usize::try_from(count).expect("inventory count fits in usize");
-            // Copies are interchangeable in the bag. Remove the selected row first so the
-            // other copies keep their entities and their own click histories.
-            if bag.len() > count
-                && let Some(index) = bag.iter().position(|&row| Some(row) == selected)
-            {
-                bag.remove(index);
-            }
-            bag.truncate(count);
-            desired.extend(bag.iter().copied());
-            for _ in bag.len()..count {
-                desired.push(InventoryRow::BagGear(item, *next_copy));
-                *next_copy += 1;
-            }
-        }
-        desired
-    }
-}
-
-fn take_loaded_count(counts: &mut BTreeMap<ItemKind, u32>, item: ItemKind) -> bool {
-    let Some(count) = counts.get_mut(&item).filter(|count| **count > 0) else {
-        return false;
-    };
-    *count -= 1;
-    true
-}
-
-fn track_bag_chamber(change: On<BagChamberChanged>, mut lists: Query<&mut ItemList>) {
-    if let Ok(mut list) = lists.single_mut() {
-        if change.loaded {
-            list.loaded_copies.insert(change.copy);
-        } else {
-            list.loaded_copies.remove(&change.copy);
-        }
-    }
+fn desired_rows(items: &Items, inventory: &Inventory, equipment: &Equipment) -> Vec<InventoryRow> {
+    let mut rows: Vec<_> = EquipmentSlot::VARIANTS
+        .iter()
+        .filter_map(|&slot| Some(InventoryRow::Equipped(equipment.get(slot)?, slot)))
+        .chain(
+            inventory
+                .entries()
+                .map(|entry| InventoryRow::Bag(entry.item, entry.key)),
+        )
+        .collect();
+    // Within a kind, keep equipped rows first and bag rows in acquisition order.
+    let order: BTreeMap<_, _> = items
+        .ids()
+        .enumerate()
+        .map(|(index, item)| (item, index))
+        .collect();
+    rows.sort_by_key(|row| order.get(&row.item()).copied());
+    rows
 }
 
 fn sync_inventory_rows(
@@ -409,7 +350,6 @@ fn sync_inventory_rows(
     menu: Res<PlayerMenu>,
     inventory: PlayerRead<Inventory>,
     equipment: PlayerRead<Equipment>,
-    ui: Res<InventoryUiState>,
     mut lists: Query<(Entity, &mut ItemList)>,
     empty_label: Query<Entity, With<EmptyList>>,
     mut commands: Commands,
@@ -425,17 +365,13 @@ fn sync_inventory_rows(
     {
         return;
     }
-    let mut next_copy = list.next_copy;
-    let desired = list.desired_rows(&items, &inventory, &equipment, ui.selected, &mut next_copy);
+    let desired = desired_rows(&items, &inventory, &equipment);
     if list
         .rows
         .iter()
         .map(|&(row, _)| row)
         .eq(desired.iter().copied())
     {
-        if inventory.is_changed() || menu.is_changed() {
-            list.sync_loaded(&inventory);
-        }
         return;
     }
 
@@ -449,8 +385,6 @@ fn sync_inventory_rows(
             (row, entity)
         })
         .collect();
-    list.next_copy = next_copy;
-    list.sync_loaded(&inventory);
     let children: Vec<_> = std::iter::once(empty_label)
         .chain(list.rows.iter().map(|&(_, entity)| entity))
         .collect();
@@ -463,15 +397,15 @@ fn sync_inventory_rows(
 fn spawn_item_row(items: &Items, commands: &mut Commands, row: InventoryRow) -> Entity {
     let item = row.item();
     let status = match row {
-        InventoryRow::Stack(ItemKind::BeaconCore) => "Quest item".into(),
+        InventoryRow::Bag(ItemKind::BeaconCore, _) => "Quest item".into(),
         InventoryRow::Equipped(_, EquipmentSlot::MainHand) => "Main Hand".into(),
         InventoryRow::Equipped(_, EquipmentSlot::OffHand) => "Off Hand".into(),
         InventoryRow::Equipped(_, slot) => format!("Equipped ({})", slot.name()),
         _ => String::new(),
     };
     let chamber = match row {
-        InventoryRow::BagGear(item, copy) if items[item].ranged().is_some() => {
-            Some(PanelText::BagChamber(copy))
+        InventoryRow::Bag(item, key) if items[item].ranged().is_some() => {
+            Some(PanelText::BagChamber(key))
         }
         _ => None,
     };
@@ -675,7 +609,7 @@ fn spawn_attribute_warnings(panel: &mut ChildSpawnerCommands) {
         });
 }
 
-pub(crate) fn spawn_equipment(items: &Items, page: &mut ChildSpawnerCommands) {
+pub(crate) fn spawn_equipment(page: &mut ChildSpawnerCommands) {
     page.spawn(scroll_pane(MenuTab::Equipment, percent(100)))
         .with_children(|details| {
             details.spawn((Text::new("Equipped"), font(19.0)));
@@ -727,29 +661,15 @@ pub(crate) fn spawn_equipment(items: &Items, page: &mut ChildSpawnerCommands) {
                             ))
                             .with_children(|picker| {
                                 picker.spawn((Text::new("Choose equipment"), font(15.0)));
-                                for item in
-                                    items.gear_ids().filter(|&item| items[item].fits_slot(slot))
-                                {
-                                    action_button(
-                                        picker,
-                                        InventoryAction::EquipFromSlot(slot, item),
-                                        Text::new(match items[item].ranged_minimum() {
-                                            Some(minimum) => format!(
-                                                "{} / Marksmanship {}",
-                                                items[item].name(),
-                                                minimum
-                                            ),
-                                            None => format!(
-                                                "{} / Strength {}",
-                                                items[item].name(),
-                                                items[item]
-                                                    .gear()
-                                                    .expect("picker items are gear")
-                                                    .minimum_strength
-                                            ),
-                                        }),
-                                    );
-                                }
+                                picker.spawn((
+                                    SlotCandidates(slot),
+                                    Node {
+                                        flex_wrap: FlexWrap::Wrap,
+                                        column_gap: px(6),
+                                        row_gap: px(6),
+                                        ..default()
+                                    },
+                                ));
                                 action_button(
                                     picker,
                                     InventoryAction::CloseSlotPicker(slot),
@@ -764,6 +684,63 @@ pub(crate) fn spawn_equipment(items: &Items, page: &mut ChildSpawnerCommands) {
                 font(14.0),
             ));
         });
+}
+
+fn sync_slot_candidates(
+    items: Res<Items>,
+    menu: Res<PlayerMenu>,
+    inventory: PlayerRead<Inventory>,
+    equipment: PlayerRead<Equipment>,
+    ui: Res<InventoryUiState>,
+    lists: Query<(Entity, Ref<SlotCandidates>, Option<&Children>)>,
+    buttons: Query<&InventoryAction>,
+    mut commands: Commands,
+) {
+    if !menu.accepts(MenuTab::Equipment) {
+        return;
+    }
+    for (entity, list, children) in &lists {
+        let slot = list.0;
+        if ui.equip_slot != Some(slot)
+            || (!list.is_added()
+                && !menu.is_changed()
+                && !inventory.is_changed()
+                && !equipment.is_changed()
+                && !ui.is_changed())
+        {
+            continue;
+        }
+        let (items, equipment) = (&*items, &*equipment);
+        let desired = || {
+            inventory
+                .entries()
+                .filter(move |entry| can_equip_from_bag(items, entry.item, slot, equipment))
+                .map(move |entry| InventoryAction::EquipFromSlot(slot, entry.item, entry.key))
+        };
+        if children
+            .into_iter()
+            .flatten()
+            .filter_map(|child| buttons.get(*child).ok())
+            .copied()
+            .eq(desired())
+        {
+            continue;
+        }
+        commands
+            .entity(entity)
+            .despawn_children()
+            .with_children(|list| {
+                for action in desired() {
+                    if let InventoryAction::EquipFromSlot(_, item, key) = action {
+                        action_button(
+                            list,
+                            action,
+                            (PanelText::GearCandidate(item, key), Text::default()),
+                        );
+                    }
+                }
+            });
+    }
 }
 
 fn close_strength_warning_click(
@@ -840,7 +817,6 @@ fn action(
     menu: Res<PlayerMenu>,
     inventory: PlayerRead<Inventory>,
     equipment: PlayerRead<Equipment>,
-    lists: Query<&ItemList>,
     mut ui: ResMut<InventoryUiState>,
     mut notice: ResMut<InventoryNotice>,
     mut equip: EquipFeedback,
@@ -858,11 +834,7 @@ fn action(
     match action {
         InventoryAction::Select(row) => {
             let item = row.item();
-            let present = match row {
-                InventoryRow::Equipped(_, slot) => equipment.get(slot) == Some(item),
-                _ => inventory.count(item) > 0,
-            };
-            if !present {
+            if !row.present(&inventory, &equipment) {
                 return;
             }
             ui.selected = Some(row);
@@ -870,16 +842,16 @@ fn action(
             notice.0.clear();
             if click.count == 2 {
                 match row {
-                    InventoryRow::BagGear(..) => {
-                        equip.quick(&items, &equipment, item, None, &mut commands);
+                    InventoryRow::Bag(_, key) if items[item].gear().is_some() => {
+                        equip.quick(&items, item, key, &mut commands);
                     }
                     InventoryRow::Equipped(_, slot) => {
                         commands.trigger(UnequipRequest(slot));
                     }
-                    InventoryRow::Stack(_) if items[item].taught_power().is_some() => {
-                        commands.trigger(ReadManual(item));
+                    InventoryRow::Bag(_, key) if items[item].taught_power().is_some() => {
+                        commands.trigger(ReadManual(key));
                     }
-                    InventoryRow::Stack(_) => (),
+                    InventoryRow::Bag(..) => (),
                 }
             }
         }
@@ -891,19 +863,23 @@ fn action(
                 ui.equip_slot = (ui.equip_slot != Some(slot)).then_some(slot);
             }
         }
-        InventoryAction::EquipFromSlot(slot, item)
-            if can_equip_from_bag(&items, item, slot, &inventory, &equipment)
+        InventoryAction::EquipFromSlot(slot, item, key)
+            if InventoryRow::Bag(item, key).present(&inventory, &equipment)
+                && can_equip_from_bag(&items, item, slot, &equipment)
                 && equip.meets_requirements(&items, item) =>
         {
-            commands.trigger(EquipRequest::InSlot(slot, item));
+            commands.trigger(EquipRequest {
+                key,
+                slot: Some(slot),
+            });
             ui.equip_slot = None;
         }
         InventoryAction::CloseSlotPicker(slot) if ui.equip_slot == Some(slot) => {
             ui.equip_slot = None;
         }
         InventoryAction::Eat => {
-            if let Some(item) = ui.selected_food(&items, &inventory) {
-                commands.trigger(EatFood(item));
+            if let Some(key) = ui.selected_food(&items, &inventory) {
+                commands.trigger(EatFood(key));
             }
         }
         InventoryAction::Drop => ui.open_drop(&inventory),
@@ -916,11 +892,11 @@ fn action(
             ui.cancel_drop();
         }
         InventoryAction::ConfirmDrop => {
-            confirm_drop(&mut ui, &inventory, lists.single().ok(), &mut commands);
+            confirm_drop(&mut ui, &inventory, &mut commands);
         }
         InventoryAction::Minus if ui.drop_is_open() => ui.step(&inventory, -1),
         InventoryAction::Plus if ui.drop_is_open() => ui.step(&inventory, 1),
-        InventoryAction::Quantity if ui.drop_is_open() && ui.uses_quantity_picker() => {
+        InventoryAction::Quantity if ui.drop_is_open() && ui.uses_quantity_picker(&inventory) => {
             ui.editing = true;
             ui.replace = true;
         }
@@ -969,14 +945,7 @@ impl EquipFeedback<'_, '_> {
         items[item].meets_requirements(strength, marksmanship)
     }
 
-    fn quick(
-        &mut self,
-        items: &Items,
-        equipment: &Equipment,
-        item: ItemKind,
-        loaded_copy: Option<bool>,
-        commands: &mut Commands,
-    ) {
+    fn quick(&mut self, items: &Items, item: ItemKind, key: InventoryKey, commands: &mut Commands) {
         let (strength, marksmanship) = self.ranks();
         if !items[item].meets_requirements(strength, marksmanship) {
             let warning = if items[item]
@@ -990,37 +959,19 @@ impl EquipFeedback<'_, '_> {
             if let Ok(mut visibility) = warning {
                 visibility.set_if_neq(Visibility::Inherited);
             }
-        } else if can_quick_equip(items, equipment, item) {
-            commands.trigger(loaded_copy.map_or(EquipRequest::Quick(item), |loaded| {
-                EquipRequest::QuickCopy(item, loaded)
-            }));
+        } else {
+            commands.trigger(EquipRequest { key, slot: None });
         }
     }
 }
 
-fn can_quick_equip(items: &Items, equipment: &Equipment, item: ItemKind) -> bool {
-    equipment.count(item) == 0 || items[item].fits_slot(EquipmentSlot::OffHand)
-}
-
-fn confirm_drop(
-    ui: &mut InventoryUiState,
-    inventory: &Inventory,
-    list: Option<&ItemList>,
-    commands: &mut Commands,
-) {
+fn confirm_drop(ui: &mut InventoryUiState, inventory: &Inventory, commands: &mut Commands) {
     if ui.drop_is_open()
-        && let (Some(row), Some(quantity)) = (ui.selected, ui.amount(inventory))
+        && let (Some(InventoryRow::Bag(_, key)), Some(quantity)) =
+            (ui.selected, ui.amount(inventory))
     {
-        let loaded_copy = match row {
-            InventoryRow::BagGear(_, copy) => list.map(|list| list.loaded_copies.contains(&copy)),
-            _ => None,
-        };
         ui.cancel_drop();
-        commands.trigger(DropRequest {
-            item: row.item(),
-            quantity,
-            loaded_copy,
-        });
+        commands.trigger(DropRequest { key, quantity });
     }
 }
 
@@ -1086,7 +1037,6 @@ fn edit_quantity(
     menu: Res<PlayerMenu>,
     keys: Res<ButtonInput<KeyCode>>,
     bindings: Res<Keybinds>,
-    lists: Query<&ItemList>,
     mut commands: Commands,
 ) {
     if !menu.accepts(MenuTab::Inventory)
@@ -1102,7 +1052,7 @@ fn edit_quantity(
         events.clear();
         return;
     }
-    if ui.drop_is_open() && ui.uses_quantity_picker() {
+    if ui.drop_is_open() && ui.uses_quantity_picker(&inventory) {
         if bindings.just_pressed(Control::MenuLeft, &keys) {
             ui.step(&inventory, -1);
         }
@@ -1116,7 +1066,7 @@ fn edit_quantity(
         }
         match &event.logical_key {
             Key::Enter if !event.repeat => {
-                confirm_drop(&mut ui, &inventory, lists.single().ok(), &mut commands);
+                confirm_drop(&mut ui, &inventory, &mut commands);
             }
             Key::ArrowUp => ui.step(&inventory, 1),
             Key::ArrowDown => ui.step(&inventory, -1),
@@ -1189,7 +1139,7 @@ fn reconcile_selection(
         let item = ui.selected_item();
         let rows = || list.rows.iter().map(|&(row, _)| row);
         let selected = rows()
-            .find(|row| matches!(row, InventoryRow::BagGear(kind, _) if Some(*kind) == item))
+            .find(|row| matches!(row, InventoryRow::Bag(kind, _) if Some(*kind) == item))
             .or_else(|| rows().find(|row| Some(row.item()) == item))
             .or_else(|| rows().next());
         if ui.selected != selected {
@@ -1250,8 +1200,9 @@ fn refresh_controls(
                 equipment.get(slot).is_none()
                     && !has_gear_for_slot(&items, slot, &inventory, &equipment),
             ),
-            InventoryAction::EquipFromSlot(slot, item) => (
-                can_equip_from_bag(&items, item, slot, &inventory, &equipment),
+            InventoryAction::EquipFromSlot(slot, item, key) => (
+                inventory.entry(key).is_some()
+                    && can_equip_from_bag(&items, item, slot, &equipment),
                 false,
                 !items[item].meets_requirements(strength, marksmanship),
             ),
@@ -1263,9 +1214,9 @@ fn refresh_controls(
                 ui.selected.is_none() || ui.drop_is_open() || ui.popup_is_open(),
             ),
             InventoryAction::ConfirmDrop => (true, false, ui.amount(&inventory).is_none()),
-            InventoryAction::Quantity => (ui.uses_quantity_picker(), ui.editing, false),
+            InventoryAction::Quantity => (ui.uses_quantity_picker(&inventory), ui.editing, false),
             InventoryAction::Minus | InventoryAction::Plus => {
-                (ui.uses_quantity_picker(), false, false)
+                (ui.uses_quantity_picker(&inventory), false, false)
             }
             _ => (true, false, false),
         };
@@ -1295,7 +1246,6 @@ fn refresh_labels(
     notice: Res<InventoryNotice>,
     bindings: Res<Keybinds>,
     menu: Res<PlayerMenu>,
-    lists: Query<&ItemList>,
     mut texts: Query<(&PanelText, &mut Text)>,
 ) {
     let limits = limits.single().copied().unwrap_or_default();
@@ -1342,23 +1292,19 @@ fn refresh_labels(
                 "Actions [{}]",
                 menu_ui::binding_label(&bindings, Control::MenuAction)
             ),
-            PanelText::BagChamber(copy) => {
-                if lists
-                    .single()
-                    .is_ok_and(|list| list.loaded_copies.contains(&copy))
-                {
-                    "Loaded".into()
-                } else {
-                    "Empty".into()
-                }
+            PanelText::BagChamber(key) => inventory
+                .entry(key)
+                .map_or_else(String::new, |entry| chamber_label(entry.loaded()).into()),
+            PanelText::GearCandidate(item, key) => {
+                gear_candidate_label(&items, item, inventory.entry(key))
             }
             PanelText::DropTitle => match ui.selected {
-                Some(row @ InventoryRow::Stack(item)) => format!(
+                Some(row) if ui.uses_quantity_picker(&inventory) => format!(
                     "Quantity to drop for {} (up to {})",
-                    items[item].name(),
+                    items[row.item()].name(),
                     row.available_to_drop(&inventory)
                 ),
-                Some(InventoryRow::BagGear(item, _)) => format!("Drop one {}?", items[item].name()),
+                Some(InventoryRow::Bag(item, _)) => format!("Drop one {}?", items[item].name()),
                 _ => String::new(),
             },
             PanelText::Notice(tab) if menu.is_on(tab) => {
@@ -1371,6 +1317,25 @@ fn refresh_labels(
             PanelText::Notice(_) => String::new(),
         };
         text.set_if_neq(Text::new(label));
+    }
+}
+
+pub(super) fn chamber_label(loaded: bool) -> &'static str {
+    if loaded { "Loaded" } else { "Empty" }
+}
+
+fn gear_candidate_label(items: &Items, item: ItemKind, entry: Option<&InventoryEntry>) -> String {
+    let definition = &items[item];
+    let name = definition.name();
+    if let Some(minimum) = definition.ranged_minimum() {
+        let chamber = chamber_label(entry.is_some_and(InventoryEntry::loaded));
+        format!("{name} ({chamber}) / Marksmanship {minimum}")
+    } else {
+        let strength = definition
+            .gear()
+            .expect("picker items are gear")
+            .minimum_strength;
+        format!("{name} / Strength {strength}")
     }
 }
 
@@ -1449,6 +1414,16 @@ fn slot_label(items: &Items, slot: EquipmentSlot, equipment: &Equipment) -> Stri
 }
 
 #[cfg(test)]
+fn bag_row(bag: &Inventory, item: ItemKind) -> InventoryRow {
+    let key = bag
+        .entries_of(item)
+        .next()
+        .expect("item in fixture bag")
+        .key;
+    InventoryRow::Bag(item, key)
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::content::test_items;
@@ -1456,10 +1431,10 @@ mod tests {
     #[test]
     fn inventory_labels_show_exact_kilograms_for_fractional_gear() {
         let item = ItemKind::parse("relay_pike").expect("fixture item ID");
-        let row = InventoryRow::BagGear(item, 0);
         let items = crate::content::tests::variant_items();
         let mut bag = Inventory::default();
         assert!(bag.add(item, 2, &items));
+        let row = bag_row(&bag, item);
 
         let mut app = App::new();
         app.insert_resource(items)
@@ -1518,10 +1493,9 @@ mod tests {
                 .actor_data_mut::<Inventory>()
                 .add(ItemKind::HealManual, 1, test_items())
         );
+        let row = bag_row(world.actor_data::<Inventory>(), ItemKind::HealManual);
         let row = world
-            .spawn(InventoryAction::Select(InventoryRow::Stack(
-                ItemKind::HealManual,
-            )))
+            .spawn(InventoryAction::Select(row))
             .observe(action)
             .id();
         let window = world.spawn_empty().id();
@@ -1575,19 +1549,16 @@ mod tests {
             ),
             Ok(true)
         );
+        let armor = bag_row(&bag, ItemKind::ReinforcedArmor);
+        let battery = bag_row(&bag, ItemKind::Battery);
         world.set_player_data(bag);
 
         let armor = world
-            .spawn(InventoryAction::Select(InventoryRow::BagGear(
-                ItemKind::ReinforcedArmor,
-                0,
-            )))
+            .spawn(InventoryAction::Select(armor))
             .observe(action)
             .id();
         let battery = world
-            .spawn(InventoryAction::Select(InventoryRow::Stack(
-                ItemKind::Battery,
-            )))
+            .spawn(InventoryAction::Select(battery))
             .observe(action)
             .id();
         let window = world.spawn_empty().id();
@@ -1657,12 +1628,10 @@ mod tests {
         world.insert_resource(menu);
         let mut bag = Inventory::default();
         assert!(bag.add(ItemKind::ReinforcedArmor, 1, test_items()));
+        let armor = bag_row(&bag, ItemKind::ReinforcedArmor);
         world.set_player_data(bag);
         let armor = world
-            .spawn(InventoryAction::Select(InventoryRow::BagGear(
-                ItemKind::ReinforcedArmor,
-                0,
-            )))
+            .spawn(InventoryAction::Select(armor))
             .observe(action)
             .id();
         let window = world.spawn_empty().id();
@@ -1719,6 +1688,7 @@ mod tests {
         let musket = ItemKind::parse("hunter_musket").expect("variant musket ID");
         let mut bag = Inventory::default();
         assert!(bag.add(musket, 1, &items));
+        let gun = bag_row(&bag, musket);
 
         let mut app = App::new();
         app.insert_resource(items);
@@ -1742,7 +1712,7 @@ mod tests {
         world.insert_resource(menu);
         world.set_player_data(bag);
         let gun = world
-            .spawn(InventoryAction::Select(InventoryRow::BagGear(musket, 0)))
+            .spawn(InventoryAction::Select(gun))
             .observe(action)
             .id();
         let window = world.spawn_empty().id();
@@ -1901,16 +1871,23 @@ mod tests {
     }
 
     #[test]
-    fn empty_equipment_slot_opens_a_compatible_gear_picker() {
+    fn equipment_picker_equips_the_selected_pistol_and_keeps_its_chamber_on_unequip() {
         use crate::{GameState, equipment::EquipmentPlugin, interaction::pointer_click};
         use bevy::state::app::StatesPlugin;
 
         let mut app = App::new();
         app.insert_resource(test_items().clone());
-        app.add_plugins((MinimalPlugins, StatesPlugin, EquipmentPlugin))
-            .insert_state(GameState::Playing)
-            .init_resource::<InventoryNotice>()
-            .init_resource::<InventoryUiState>();
+        app.add_plugins((
+            MinimalPlugins,
+            StatesPlugin,
+            EquipmentPlugin,
+            InventoryUiPlugin,
+        ))
+        .insert_state(GameState::Playing)
+        .init_resource::<InventoryNotice>()
+        .init_resource::<Keybinds>()
+        .init_resource::<ButtonInput<KeyCode>>()
+        .add_message::<KeyboardInput>();
         let world = app.world_mut();
         world.spawn((
             Player::default(),
@@ -1920,45 +1897,84 @@ mod tests {
         menu.show(MenuTab::Equipment);
         world.insert_resource(menu);
         let mut bag = Inventory::default();
-        assert!(bag.add(ItemKind::FieldHelmet, 1, test_items()));
+        let item = ItemKind::ScatterPistol;
+        let slot = EquipmentSlot::MainHand;
+        assert!(bag.deposit(item, 2, 1, test_items()));
         assert!(bag.add(ItemKind::FieldArmor, 1, test_items()));
+        let loaded = bag
+            .entries_of(item)
+            .find(|entry| entry.loaded())
+            .expect("loaded pistol")
+            .key;
+        let empty = bag
+            .entries_of(item)
+            .find(|entry| !entry.loaded())
+            .expect("empty pistol")
+            .key;
         world.set_player_data(bag);
 
-        let open_picker = world
-            .spawn(InventoryAction::ToggleSlot(EquipmentSlot::Helmet))
-            .observe(action)
-            .id();
-        let equip_helmet = world
-            .spawn(InventoryAction::EquipFromSlot(
-                EquipmentSlot::Helmet,
-                ItemKind::FieldHelmet,
-            ))
-            .observe(action)
-            .id();
         let window = world.spawn_empty().id();
         let camera = world.spawn_empty().id();
+        world
+            .commands()
+            .spawn_empty()
+            .with_children(spawn_equipment);
+        world.flush();
+        app.update();
 
+        let world = app.world_mut();
+        let mut actions = world.query::<(Entity, &InventoryAction)>();
+        let open_picker = actions
+            .iter(world)
+            .find_map(|(entity, &action)| {
+                (action == InventoryAction::ToggleSlot(slot)).then_some(entity)
+            })
+            .expect("main-hand picker button");
         world.trigger(pointer_click(open_picker, window, camera));
         world.flush();
-        assert_eq!(
-            world.resource::<InventoryUiState>().equip_slot,
-            Some(EquipmentSlot::Helmet)
-        );
+        app.update();
+        let world = app.world_mut();
+        assert_eq!(world.resource::<InventoryUiState>().equip_slot, Some(slot));
 
-        world.trigger(pointer_click(equip_helmet, window, camera));
+        let candidates: Vec<_> = actions
+            .iter(world)
+            .filter_map(|(entity, &action)| {
+                if let InventoryAction::EquipFromSlot(candidate, kind, key) = action {
+                    assert_eq!((candidate, kind), (slot, item));
+                    Some((key, entity))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert_eq!(candidates.len(), 2);
+        let empty_button = candidates
+            .iter()
+            .find(|(key, _)| *key == empty)
+            .expect("empty pistol candidate")
+            .1;
+        world.trigger(pointer_click(empty_button, window, camera));
         world.flush();
-        assert_eq!(
-            world.actor_data::<Equipment>().get(EquipmentSlot::Helmet),
-            Some(ItemKind::FieldHelmet)
-        );
-        assert_eq!(
-            world.actor_data::<Inventory>().count(ItemKind::FieldHelmet),
-            0
+        assert_eq!(world.actor_data::<Equipment>().get(slot), Some(item));
+        assert!(!world.actor_data::<Equipment>().is_loaded(slot));
+        assert!(world.actor_data::<Inventory>().entry(empty).is_none());
+        assert!(
+            world
+                .actor_data::<Inventory>()
+                .entry(loaded)
+                .expect("untouched pistol")
+                .loaded()
         );
         assert_eq!(world.resource::<InventoryUiState>().equip_slot, None);
-        assert_eq!(
-            world.actor_data::<Inventory>().count(ItemKind::FieldArmor),
-            1
+        world.trigger(pointer_click(open_picker, window, camera));
+        world.flush();
+        let bag = world.actor_data::<Inventory>();
+        assert_eq!(bag.count(item), 2);
+        assert_eq!(bag.loaded_count(item), 1);
+        assert!(bag.entry(loaded).expect("same loaded pistol").loaded());
+        assert!(
+            bag.entry(empty).is_none(),
+            "unequipping creates a new bag key"
         );
     }
 
@@ -1969,20 +1985,20 @@ mod tests {
         assert!(inventory.add(ItemKind::Battery, 2, test_items()));
         assert!(inventory.add(ItemKind::BeaconCore, 1, test_items()));
         let mut ui = InventoryUiState {
-            selected: Some(InventoryRow::BagGear(ItemKind::FieldArmor, 0)),
+            selected: Some(bag_row(&inventory, ItemKind::FieldArmor)),
             ..default()
         };
         ui.open_drop(&inventory);
         assert!(ui.drop_is_open());
-        assert!(!ui.uses_quantity_picker());
+        assert!(!ui.uses_quantity_picker(&inventory));
         assert!(!ui.editing);
         ui.step(&inventory, 1);
         assert_eq!(ui.amount(&inventory), Some(1));
         assert!(ui.cancel_drop());
 
-        ui.selected = Some(InventoryRow::Stack(ItemKind::Battery));
+        ui.selected = Some(bag_row(&inventory, ItemKind::Battery));
         ui.open_drop(&inventory);
-        assert!(ui.uses_quantity_picker());
+        assert!(ui.uses_quantity_picker(&inventory));
         for text in ["", "0", "3", "-1", "1.5", "4294967296"] {
             ui.quantity = text.into();
             assert_eq!(ui.amount(&inventory), None);
@@ -1994,7 +2010,7 @@ mod tests {
 
         for row in [
             InventoryRow::Equipped(ItemKind::FieldArmor, EquipmentSlot::Body),
-            InventoryRow::Stack(ItemKind::BeaconCore),
+            bag_row(&inventory, ItemKind::BeaconCore),
         ] {
             ui.selected = Some(row);
             ui.open_drop(&inventory);

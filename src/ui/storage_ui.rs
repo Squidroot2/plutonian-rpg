@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use avian3d::prelude::SpatialQuery;
 use bevy::{input::mouse::AccumulatedMouseScroll, prelude::*, ui::RelativeCursorPosition};
 
@@ -6,19 +8,19 @@ use crate::{
     content::Items,
     dungeon::Area,
     interaction::{ActiveChest, ActiveRack, INTERACT_HEIGHT, INTERACT_RANGE, unobstructed},
-    inventory::{Inventory, ItemKind},
+    inventory::{Inventory, InventoryKey, ItemKind},
     player::Player,
     player::{PlayerRead, PlayerWrite},
     storage::{ChestId, ChestStorage, RACK_NAME, WeaponRack, WeaponRackStorage},
     ui::menu_ui::{
         button, interaction_modal, scroll_hovered, scrollable_pane, set_display, wide_panel,
     },
-    ui::text_style,
+    ui::{format_weight_kg, inventory_ui::chamber_label, text_style},
 };
 
 pub(crate) struct StorageUiPlugin;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum StorageSide {
     Backpack,
     Chest,
@@ -32,21 +34,45 @@ pub(crate) enum TransferAmount {
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum StorageAction {
-    Transfer(StorageSide, ItemKind, TransferAmount),
+    Transfer(StorageRow, TransferAmount),
     Close,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum StorageRow {
+    Entry(StorageSide, ItemKind, InventoryKey),
+    Rack(usize, ItemKind),
+}
+
+impl StorageRow {
+    pub(crate) fn item(self) -> ItemKind {
+        match self {
+            Self::Entry(_, item, _) | Self::Rack(_, item) => item,
+        }
+    }
+
+    pub(crate) fn side(self) -> StorageSide {
+        match self {
+            Self::Entry(side, ..) => side,
+            Self::Rack(..) => StorageSide::Chest,
+        }
+    }
 }
 
 #[derive(Component)]
 struct StoragePane;
 
 #[derive(Component)]
-struct StackRow(StorageSide, ItemKind);
-
-#[derive(Component)]
-struct StackLabel(StorageSide, ItemKind);
+struct StorageList {
+    side: StorageSide,
+    rows: Vec<(StorageRow, Entity, Entity)>,
+}
 
 #[derive(Component)]
 struct EmptyPane(StorageSide);
+
+#[derive(Component)]
+struct StorageLabel;
 
 #[derive(Component)]
 struct StorageNotice;
@@ -85,7 +111,6 @@ impl Destination {
 }
 
 fn open(
-    items: Res<Items>,
     active: Res<ActiveChest>,
     active_rack: Res<ActiveRack>,
     players: Query<(Entity, &Player, &Transform)>,
@@ -120,11 +145,6 @@ fn open(
         next.set(GameState::Playing);
         return;
     };
-    // The rack moves one weapon at a time, so it offers no stack action.
-    let rack = destination == Destination::Rack;
-    let stack = (!rack).then_some("Store stack");
-    let take_stack = (!rack).then_some("Take stack");
-
     commands
         .spawn(interaction_modal(GameState::Storage))
         .with_children(|screen| {
@@ -146,22 +166,8 @@ fn open(
                         ..default()
                     })
                     .with_children(|lists| {
-                        spawn_pane(
-                            &items,
-                            lists,
-                            StorageSide::Backpack,
-                            "Backpack",
-                            "Store 1",
-                            stack,
-                        );
-                        spawn_pane(
-                            &items,
-                            lists,
-                            StorageSide::Chest,
-                            destination.title(),
-                            "Take 1",
-                            take_stack,
-                        );
+                        spawn_pane(lists, StorageSide::Backpack, "Backpack");
+                        spawn_pane(lists, StorageSide::Chest, destination.title());
                     });
                 panel.spawn((
                     StorageNotice,
@@ -173,14 +179,7 @@ fn open(
         });
 }
 
-fn spawn_pane(
-    items: &Items,
-    parent: &mut ChildSpawnerCommands,
-    side: StorageSide,
-    title: &'static str,
-    one: &'static str,
-    stack: Option<&'static str>,
-) {
+fn spawn_pane(parent: &mut ChildSpawnerCommands, side: StorageSide, title: &'static str) {
     parent
         .spawn((StoragePane, scrollable_pane(percent(49))))
         .with_children(|pane| {
@@ -191,48 +190,67 @@ fn spawn_pane(
                 text_style(16.0),
                 Pickable::IGNORE,
             ));
-            for item in items.ids() {
-                pane.spawn((
-                    StackRow(side, item),
-                    Node {
-                        display: Display::None,
-                        justify_content: JustifyContent::SpaceBetween,
-                        align_items: AlignItems::Center,
-                        flex_wrap: FlexWrap::Wrap,
-                        column_gap: px(8),
-                        row_gap: px(4),
-                        flex_shrink: 0.0,
-                        ..default()
-                    },
-                ))
-                .with_children(|row| {
-                    row.spawn((
-                        StackLabel(side, item),
-                        Text::default(),
-                        text_style(16.0),
-                        Pickable::IGNORE,
-                    ));
-                    row.spawn(Node {
-                        column_gap: px(4),
-                        ..default()
-                    })
-                    .with_children(|actions| {
+            pane.spawn((
+                StorageList {
+                    side,
+                    rows: Vec::new(),
+                },
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    row_gap: px(6),
+                    ..default()
+                },
+            ));
+        });
+}
+
+fn spawn_row(
+    commands: &mut Commands,
+    row: StorageRow,
+    text: Text,
+    stack: bool,
+) -> (Entity, Entity) {
+    let label = commands
+        .spawn((StorageLabel, text, text_style(16.0), Pickable::IGNORE))
+        .id();
+    let (one, all) = match row.side() {
+        StorageSide::Backpack => ("Store 1", "Store stack"),
+        StorageSide::Chest => ("Take 1", "Take stack"),
+    };
+    let entity = commands
+        .spawn(Node {
+            justify_content: JustifyContent::SpaceBetween,
+            align_items: AlignItems::Center,
+            flex_wrap: FlexWrap::Wrap,
+            column_gap: px(8),
+            row_gap: px(4),
+            flex_shrink: 0.0,
+            ..default()
+        })
+        .add_child(label)
+        .with_children(|row_children| {
+            row_children
+                .spawn(Node {
+                    column_gap: px(4),
+                    ..default()
+                })
+                .with_children(|actions| {
+                    action_button(
+                        actions,
+                        StorageAction::Transfer(row, TransferAmount::One),
+                        one,
+                    );
+                    if stack {
                         action_button(
                             actions,
-                            StorageAction::Transfer(side, item, TransferAmount::One),
-                            one,
+                            StorageAction::Transfer(row, TransferAmount::Stack),
+                            all,
                         );
-                        if let Some(stack) = stack {
-                            action_button(
-                                actions,
-                                StorageAction::Transfer(side, item, TransferAmount::Stack),
-                                stack,
-                            );
-                        }
-                    });
+                    }
                 });
-            }
-        });
+        })
+        .id();
+    (entity, label)
 }
 
 fn action_button(parent: &mut ChildSpawnerCommands, action: StorageAction, label: &'static str) {
@@ -279,15 +297,23 @@ fn click(
         next.set(GameState::Playing);
         return;
     };
-    let StorageAction::Transfer(side, item, amount) = action else {
+    let StorageAction::Transfer(row, amount) = action else {
         next.set(GameState::Playing);
         return;
     };
-    let message = match destination {
-        Destination::Chest(chest) => {
-            transfer_chest(&mut storage, chest, &mut backpack, side, item, amount)
+    let message = match (destination, row) {
+        (Destination::Chest(chest), StorageRow::Entry(side, item, key)) => transfer_chest(
+            storage.get_mut(chest),
+            &mut backpack,
+            side,
+            item,
+            key,
+            amount,
+        ),
+        (Destination::Rack, _) if amount == TransferAmount::One => {
+            transfer_rack(&items, &mut rack_storage, &mut backpack, row)
         }
-        Destination::Rack => transfer_rack(&items, &mut rack_storage, &mut backpack, side, item),
+        _ => return,
     };
     if let Ok(mut notice) = notice.single_mut() {
         **notice = message;
@@ -295,29 +321,29 @@ fn click(
 }
 
 fn transfer_chest(
-    storage: &mut ChestStorage,
-    chest: ChestId,
+    chest: &mut Inventory,
     backpack: &mut Inventory,
     side: StorageSide,
     item: ItemKind,
+    key: InventoryKey,
     amount: TransferAmount,
 ) -> String {
-    let chest = storage.get_mut(chest);
     let (source, destination, destination_name) = match side {
         StorageSide::Backpack => (backpack, chest, "chest"),
         StorageSide::Chest => (chest, backpack, "backpack"),
     };
-    let available = source.count(item);
+    let Some(entry) = source.entry(key).filter(|entry| entry.item == item) else {
+        return "That item is no longer here.".into();
+    };
     let quantity = match amount {
         TransferAmount::One => 1,
-        TransferAmount::Stack => available,
+        TransferAmount::Stack if entry.is_stack() => entry.quantity(),
+        TransferAmount::Stack => return "This item can only be moved one at a time.".into(),
     };
-    if available == 0 {
-        "That stack is empty.".into()
-    } else if source.transfer_to(destination, item, quantity) {
+    if source.transfer_entry(destination, key, quantity) {
         String::new()
     } else {
-        format!("The {destination_name} cannot hold this stack.")
+        format!("The {destination_name} cannot hold this item.")
     }
 }
 
@@ -327,42 +353,35 @@ fn transfer_rack(
     items: &Items,
     rack: &mut WeaponRackStorage,
     backpack: &mut Inventory,
-    side: StorageSide,
-    item: ItemKind,
+    row: StorageRow,
 ) -> String {
-    match side {
-        StorageSide::Backpack => {
+    match row {
+        StorageRow::Entry(StorageSide::Backpack, item, key) => {
+            let Some(entry) = backpack.entry(key).filter(|entry| entry.item == item) else {
+                return "That item is no longer here.".into();
+            };
             if items[item].weapon().is_none() {
                 "The weapon rack only holds weapons.".into()
-            } else if backpack.count(item) == 0 {
-                "That stack is empty.".into()
-            } else if rack.is_full() {
+            } else if !rack.deposit(item, entry.loaded()) {
                 "The weapon rack is full.".into()
             } else {
-                let Some(loaded) = backpack.take(item, 1) else {
-                    return "That stack is empty.".into();
-                };
-                let deposited = rack.deposit(item, loaded > 0);
-                debug_assert!(deposited);
+                backpack
+                    .take_entry(key, 1)
+                    .expect("the backpack entry was validated");
                 String::new()
             }
         }
-        StorageSide::Chest => {
-            if rack.count(item) == 0 {
-                "That stack is empty.".into()
-            } else {
-                let mut updated_rack = rack.clone();
-                let Some(loaded) = updated_rack.withdraw(item) else {
-                    return "That stack is empty.".into();
-                };
-                if !backpack.deposit(item, 1, u32::from(loaded), items) {
-                    "The backpack cannot hold this stack.".into()
-                } else {
-                    *rack = updated_rack;
-                    String::new()
-                }
+        StorageRow::Rack(slot, item) => {
+            let Some((_, loaded)) = rack.get(slot).filter(|&(held, _)| held == item) else {
+                return "That rack slot no longer holds this weapon.".into();
+            };
+            if !backpack.deposit(item, 1, u32::from(loaded), items) {
+                return "The backpack cannot hold this item.".into();
             }
+            rack.withdraw(slot).expect("the rack slot was validated");
+            String::new()
         }
+        StorageRow::Entry(StorageSide::Chest, ..) => "Choose a weapon on the rack.".into(),
     }
 }
 
@@ -375,10 +394,11 @@ fn refresh(
     storage: Res<ChestStorage>,
     rack_storage: Res<WeaponRackStorage>,
     backpack: PlayerRead<Inventory>,
-    mut rows: Query<(&StackRow, &mut Node), Without<EmptyPane>>,
-    mut labels: Query<(&StackLabel, &mut Text)>,
+    mut lists: Query<(Entity, &mut StorageList)>,
+    mut labels: Query<&mut Text, With<StorageLabel>>,
     mut empty: Query<(&EmptyPane, &mut Node)>,
     mut next: ResMut<NextState<GameState>>,
+    mut commands: Commands,
 ) {
     let destination = active
         .0
@@ -392,35 +412,140 @@ fn refresh(
         next.set(GameState::Playing);
         return;
     };
-    if !(active.is_changed()
+    let changed = active.is_changed()
         || active_rack.is_changed()
         || storage.is_changed()
         || rack_storage.is_changed()
-        || backpack.is_changed())
+        || backpack.is_changed();
+    for (entity, mut list) in &mut lists {
+        if !changed && !list.is_added() {
+            continue;
+        }
+        let entries = match (list.side, destination) {
+            (StorageSide::Backpack, _) => inventory_rows(&backpack, list.side),
+            (StorageSide::Chest, Destination::Chest(chest)) => {
+                inventory_rows(storage.get(chest), list.side)
+            }
+            (StorageSide::Chest, Destination::Rack) => rack_rows(&rack_storage),
+        };
+        for (&EmptyPane(side), mut node) in &mut empty {
+            if side == list.side {
+                set_display(&mut node, entries.is_empty());
+            }
+        }
+        sync_rows(
+            entity,
+            &mut list,
+            entries,
+            destination,
+            &items,
+            &mut labels,
+            &mut commands,
+        );
+    }
+}
+
+struct RowEntry {
+    row: StorageRow,
+    quantity: u32,
+    stack: bool,
+    loaded: bool,
+}
+
+fn inventory_rows(inventory: &Inventory, side: StorageSide) -> Vec<RowEntry> {
+    inventory
+        .entries()
+        .map(|entry| RowEntry {
+            row: StorageRow::Entry(side, entry.item, entry.key),
+            quantity: entry.quantity(),
+            stack: entry.is_stack(),
+            loaded: entry.loaded(),
+        })
+        .collect()
+}
+
+fn rack_rows(rack: &WeaponRackStorage) -> Vec<RowEntry> {
+    rack.slots
+        .iter()
+        .zip(rack.loaded)
+        .enumerate()
+        .filter_map(|(slot, (&item, loaded))| {
+            Some(RowEntry {
+                row: StorageRow::Rack(slot, item?),
+                quantity: 1,
+                stack: false,
+                loaded,
+            })
+        })
+        .collect()
+}
+
+fn row_label(entry: &RowEntry, items: &Items) -> Text {
+    let definition = &items[entry.row.item()];
+    let mut name = definition.name().to_owned();
+    if let StorageRow::Rack(slot, _) = entry.row {
+        name = format!("{}: {name}", slot + 1);
+    }
+    let chamber = if definition.ranged().is_some() {
+        format!(" ({})", chamber_label(entry.loaded))
+    } else {
+        String::new()
+    };
+    let weight = format_weight_kg(definition.stack_weight_hg(entry.quantity));
+    Text::new(format!("{name}{chamber} x{} / {weight} kg", entry.quantity))
+}
+
+fn sync_rows(
+    entity: Entity,
+    list: &mut StorageList,
+    entries: Vec<RowEntry>,
+    destination: Destination,
+    items: &Items,
+    labels: &mut Query<&mut Text, With<StorageLabel>>,
+    commands: &mut Commands,
+) {
+    if entries
+        .iter()
+        .map(|entry| entry.row)
+        .eq(list.rows.iter().map(|row| row.0))
     {
+        for (entry, &(_, _, label)) in entries.iter().zip(&list.rows) {
+            if let Ok(mut text) = labels.get_mut(label) {
+                text.set_if_neq(row_label(entry, items));
+            }
+        }
         return;
     }
-    let rack_inventory = rack_storage.as_inventory(&items);
-    let inventory = |side| match (side, destination) {
-        (StorageSide::Backpack, _) => &*backpack,
-        (StorageSide::Chest, Destination::Chest(chest)) => storage.get(chest),
-        (StorageSide::Chest, Destination::Rack) => &rack_inventory,
-    };
-    for (&StackRow(side, item), mut row) in &mut rows {
-        set_display(&mut row, inventory(side).count(item) > 0);
-    }
-    for (&StackLabel(side, item), mut label) in &mut labels {
-        let quantity = inventory(side).count(item);
-        if quantity > 0 {
-            label.set_if_neq(Text::new(format!("{} x{quantity}", items[item].name())));
-        }
-    }
-    for (&EmptyPane(side), mut node) in &mut empty {
-        let empty = items
-            .ids()
-            .into_iter()
-            .all(|item| inventory(side).count(item) == 0);
-        set_display(&mut node, empty);
+    let mut old: BTreeMap<_, _> = list
+        .rows
+        .iter()
+        .map(|&(row, entity, label)| (row, (entity, label)))
+        .collect();
+    list.rows = entries
+        .iter()
+        .map(|entry| {
+            let text = row_label(entry, items);
+            let row = entry.row;
+            let (entity, label) = if let Some((entity, label)) = old.remove(&row) {
+                if let Ok(mut current) = labels.get_mut(label) {
+                    current.set_if_neq(text);
+                }
+                (entity, label)
+            } else {
+                spawn_row(
+                    commands,
+                    row,
+                    text,
+                    entry.stack && destination != Destination::Rack,
+                )
+            };
+            (row, entity, label)
+        })
+        .collect();
+    let children: Vec<_> = list.rows.iter().map(|&(_, entity, _)| entity).collect();
+    commands.entity(entity).replace_children(&children);
+    for (removed, _) in old.into_values() {
+        commands.entity(removed).despawn();
     }
 }
 
@@ -441,39 +566,48 @@ mod tests {
     use crate::content::test_items;
 
     #[test]
-    fn storing_then_withdrawing_a_loaded_weapon_round_trips_its_loaded_state() {
+    fn rack_moves_the_selected_pistol_in_both_directions() {
         let mut rack = WeaponRackStorage::default();
         let mut backpack = Inventory::default();
-        assert!(backpack.deposit(ItemKind::MethaneMusket, 2, 1, test_items()));
-
-        let stored = transfer_rack(
-            test_items(),
-            &mut rack,
-            &mut backpack,
-            StorageSide::Backpack,
-            ItemKind::MethaneMusket,
-        );
-        assert!(stored.is_empty());
-        assert_eq!(backpack.count(ItemKind::MethaneMusket), 1);
-        assert_eq!(backpack.loaded_count(ItemKind::MethaneMusket), 0);
-        assert_eq!(rack.count(ItemKind::MethaneMusket), 1);
-        assert_eq!(
-            rack.as_inventory(test_items())
-                .loaded_count(ItemKind::MethaneMusket),
-            1
-        );
+        let item = ItemKind::ScatterPistol;
+        assert!(backpack.deposit(item, 2, 1, test_items()));
+        let loaded = backpack.entries_of(item).next().expect("loaded pistol").key;
+        let empty = backpack.entries_of(item).last().expect("empty pistol").key;
+        for key in [empty, loaded] {
+            let stored = transfer_rack(
+                test_items(),
+                &mut rack,
+                &mut backpack,
+                StorageRow::Entry(StorageSide::Backpack, item, key),
+            );
+            assert!(stored.is_empty());
+            assert!(backpack.entry(key).is_none());
+        }
+        assert_eq!(rack.get(0), Some((item, false)));
+        assert_eq!(rack.get(1), Some((item, true)));
 
         let withdrawn = transfer_rack(
             test_items(),
             &mut rack,
             &mut backpack,
-            StorageSide::Chest,
-            ItemKind::MethaneMusket,
+            StorageRow::Rack(0, item),
         );
         assert!(withdrawn.is_empty());
-        assert_eq!(rack.count(ItemKind::MethaneMusket), 0);
-        assert_eq!(backpack.count(ItemKind::MethaneMusket), 2);
-        assert_eq!(backpack.loaded_count(ItemKind::MethaneMusket), 1);
+        assert_eq!(rack.get(0), None);
+        assert_eq!(rack.get(1), Some((item, true)));
+        assert_eq!(backpack.count(item), 1);
+        assert_eq!(backpack.loaded_count(item), 0);
+        assert!(
+            transfer_rack(
+                test_items(),
+                &mut rack,
+                &mut backpack,
+                StorageRow::Rack(1, item),
+            )
+            .is_empty()
+        );
+        assert_eq!(backpack.count(item), 2);
+        assert_eq!(backpack.loaded_count(item), 1);
     }
 
     #[test]
@@ -489,16 +623,10 @@ mod tests {
             test_items(),
             &mut rack,
             &mut backpack,
-            StorageSide::Chest,
-            ItemKind::MethaneMusket,
+            StorageRow::Rack(0, ItemKind::MethaneMusket),
         );
-        assert_eq!(message, "The backpack cannot hold this stack.");
-        assert_eq!(rack.count(ItemKind::MethaneMusket), 1);
-        assert_eq!(
-            rack.as_inventory(test_items())
-                .loaded_count(ItemKind::MethaneMusket),
-            1
-        );
+        assert_eq!(message, "The backpack cannot hold this item.");
+        assert_eq!(rack.get(0), Some((ItemKind::MethaneMusket, true)));
         assert_eq!(backpack.count(ItemKind::MethaneMusket), 0);
         assert_eq!(backpack.loaded_count(ItemKind::MethaneMusket), 0);
     }

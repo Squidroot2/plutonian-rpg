@@ -16,8 +16,8 @@ use crate::{
 };
 
 pub use crate::content::ItemKind;
-pub use entries::Inventory;
 pub(crate) use entries::InventoryEntry;
+pub use entries::{Inventory, InventoryKey};
 
 pub(crate) mod entries;
 
@@ -32,30 +32,18 @@ impl Inventory {
     pub fn consume_core(&mut self) -> bool {
         self.remove(ItemKind::BeaconCore, 1)
     }
-    pub fn drop_stack(
+    pub(crate) fn drop_entry(
         &mut self,
-        item: ItemKind,
+        key: InventoryKey,
         quantity: u32,
         placement: Option<Vec3>,
     ) -> Option<Pickup> {
-        self.drop_copies(item, quantity, placement, None)
-    }
-
-    fn drop_copies(
-        &mut self,
-        item: ItemKind,
-        quantity: u32,
-        placement: Option<Vec3>,
-        loaded: Option<bool>,
-    ) -> Option<Pickup> {
+        let item = self.entry(key)?.item;
         if item == ItemKind::BeaconCore || placement.is_none() {
             return None;
         }
-        let removed = match loaded {
-            Some(loaded) => quantity == 1 && self.take_copy(item, loaded).is_some(),
-            None => self.remove(item, quantity),
-        };
-        removed.then_some(Pickup { item, quantity })
+        self.take_entry(key, quantity)?;
+        Some(Pickup { item, quantity })
     }
 }
 #[derive(
@@ -78,13 +66,12 @@ pub struct Pickup<I = ItemKind> {
 }
 #[derive(Event)]
 pub struct DropRequest {
-    pub item: ItemKind,
+    pub key: InventoryKey,
     pub quantity: u32,
-    pub loaded_copy: Option<bool>,
 }
 
 #[derive(Event)]
-pub(crate) struct ReadManual(pub(crate) ItemKind);
+pub(crate) struct ReadManual(pub(crate) InventoryKey);
 
 pub(crate) fn read_manual(
     request: On<ReadManual>,
@@ -93,21 +80,21 @@ pub(crate) fn read_manual(
     mut players: Query<(&mut Inventory, &mut KnownPowers), With<Player>>,
     mut notice: ResMut<InventoryNotice>,
 ) {
-    let Some(power) = items[request.0].taught_power() else {
-        return;
-    };
     let Ok((mut inventory, mut known)) = players.single_mut() else {
         return;
     };
-    if inventory.count(request.0) == 0 {
+    let Some(power) = inventory
+        .entry(request.0)
+        .and_then(|entry| items[entry.item].taught_power())
+    else {
         return;
-    }
+    };
     let Ok(definition) = powers.get(power) else {
         return;
     };
     if known.knows(power) {
         notice.0 = format!("You already know {}.", definition.name);
-    } else if inventory.remove(request.0, 1) {
+    } else if inventory.take_entry(request.0, 1).is_some() {
         known.learn(power);
         notice.0 = format!("Learned {}.", definition.name);
     }
@@ -441,17 +428,12 @@ fn drop_items(
     let Ok((entity, transform)) = players.single() else {
         return;
     };
-    let placement = find_drop_position(&items, &spatial, entity, transform, request.item);
-    let pickup = if request.loaded_copy.is_some() {
-        inventory.drop_copies(
-            request.item,
-            request.quantity,
-            placement,
-            request.loaded_copy,
-        )
-    } else {
-        inventory.drop_stack(request.item, request.quantity, placement)
+    let Some(item) = inventory.entry(request.key).map(|entry| entry.item) else {
+        notice.0 = "That item is no longer in the bag.".into();
+        return;
     };
+    let placement = find_drop_position(&items, &spatial, entity, transform, item);
+    let pickup = inventory.drop_entry(request.key, request.quantity, placement);
     if let Some(pickup) = pickup {
         spawn_pickup(
             &items,
@@ -459,13 +441,9 @@ fn drop_items(
             &assets,
             &gltfs,
             pickup,
-            placement.expect("a successful drop_stack call requires an accepted world placement"),
+            placement.expect("a successful drop requires an accepted world placement"),
         );
-        notice.0 = format!(
-            "Dropped {} x{}",
-            items[request.item].name(),
-            request.quantity
-        );
+        notice.0 = format!("Dropped {} x{}", items[item].name(), request.quantity);
     } else {
         notice.0 = if placement.is_none() {
             "No clear ground nearby. Move to an open area and try again.".into()
@@ -504,14 +482,25 @@ mod tests {
                     .actor_data_mut::<Inventory>()
                     .add(item, 2, test_items())
             );
-            world.trigger(ReadManual(item));
+            let [first, second]: [_; 2] = world
+                .actor_data::<Inventory>()
+                .entries_of(item)
+                .map(|entry| entry.key)
+                .collect::<Vec<_>>()
+                .try_into()
+                .expect("two manuals");
+            world.trigger(ReadManual(second));
             assert!(world.actor_data::<KnownPowers>().knows(power));
             assert_eq!(
                 world.actor_data::<KnownPowers>().active(),
                 (index > 0).then_some(ContentId::new("heal"))
             );
             assert_eq!(world.actor_data::<Inventory>().count(item), 1);
-            world.trigger(ReadManual(item));
+            assert!(world.actor_data::<Inventory>().entry(second).is_none());
+            world.resource_mut::<InventoryNotice>().0.clear();
+            world.trigger(ReadManual(second));
+            assert!(world.resource::<InventoryNotice>().0.is_empty());
+            world.trigger(ReadManual(first));
             assert_eq!(world.actor_data::<Inventory>().count(item), 1);
             assert!(
                 world
@@ -546,10 +535,16 @@ mod tests {
         let mut chest = Inventory::default();
         for item in test_items().ids() {
             assert!(backpack.add(item, 1, test_items()));
-            assert!(backpack.transfer_to(&mut chest, item, 1));
+            let key = backpack
+                .entries_of(item)
+                .next()
+                .expect("backpack entry")
+                .key;
+            assert!(backpack.transfer_entry(&mut chest, key, 1));
             assert_eq!(backpack.count(item), 0);
             assert_eq!(chest.count(item), 1);
-            assert!(chest.transfer_to(&mut backpack, item, 1));
+            let key = chest.entries_of(item).next().expect("chest entry").key;
+            assert!(chest.transfer_entry(&mut backpack, key, 1));
             assert_eq!(backpack.count(item), 1);
             assert_eq!(chest.count(item), 0);
         }
@@ -581,8 +576,10 @@ mod tests {
                 bag.entries().filter(|entry| entry.item == item).count(),
                 entry_count
             );
-            assert!(bag.transfer_to(&mut chest, item, 2));
-            assert!(bag.transfer_to(&mut chest, item, 1));
+            let entries: Vec<_> = bag.entries_of(item).copied().collect();
+            for entry in entries {
+                assert!(bag.transfer_entry(&mut chest, entry.key, entry.quantity()));
+            }
             assert_eq!(chest.count(item), 3);
             assert_eq!(
                 chest.entries().filter(|entry| entry.item == item).count(),
@@ -606,7 +603,6 @@ mod tests {
         assert!(chest.add(ItemKind::Scrap, 1, items));
         chest.next_key = u32::MAX - 1;
         let before = (bag.clone(), chest.clone());
-        assert!(!bag.transfer_to(&mut chest, item, 2));
         assert!(!bag.transfer_entry(&mut chest, keys[0], 2));
         assert_eq!((&bag, &chest), (&before.0, &before.1));
 
@@ -626,14 +622,24 @@ mod tests {
         let mut destination = Inventory::default();
         assert!(source.add(ItemKind::Scrap, 2, test_items()));
         assert!(destination.add(ItemKind::Scrap, u32::MAX - 1, test_items()));
+        let scrap = source
+            .entries_of(ItemKind::Scrap)
+            .next()
+            .expect("scrap stack")
+            .key;
         for quantity in [0, 2, 3] {
-            assert!(!source.transfer_to(&mut destination, ItemKind::Scrap, quantity));
+            assert!(!source.transfer_entry(&mut destination, scrap, quantity));
             assert_eq!(source.count(ItemKind::Scrap), 2);
             assert_eq!(destination.count(ItemKind::Scrap), u32::MAX - 1);
         }
         assert!(source.add(ItemKind::BeaconCore, 1, test_items()));
         assert!(destination.add(ItemKind::BeaconCore, 1, test_items()));
-        assert!(!source.transfer_to(&mut destination, ItemKind::BeaconCore, 1));
+        let core = source
+            .entries_of(ItemKind::BeaconCore)
+            .next()
+            .expect("beacon core")
+            .key;
+        assert!(!source.transfer_entry(&mut destination, core, 1));
         assert_eq!(source.count(ItemKind::BeaconCore), 1);
         assert_eq!(destination.count(ItemKind::BeaconCore), 1);
     }
@@ -642,31 +648,49 @@ mod tests {
         let mut bag = Inventory::default();
         assert!(bag.add(ItemKind::Battery, 2, test_items()));
         assert!(bag.add(ItemKind::Battery, 3, test_items()));
+        let key = bag.entries().next().expect("battery stack").key;
         let stack = bag
-            .drop_stack(ItemKind::Battery, 2, Some(Vec3::ZERO))
+            .drop_entry(key, 2, Some(Vec3::ZERO))
             .expect("dropping two of five batteries onto a valid position must return a stack");
         assert_eq!(bag.count(ItemKind::Battery), 3);
         assert_eq!(stack.quantity, 2);
         assert!(bag.add(stack.item, stack.quantity, test_items()));
         assert_eq!(bag.count(ItemKind::Battery), 5);
-        bag.drop_stack(ItemKind::Battery, 5, Some(Vec3::ZERO))
-            .expect(
-                "dropping all five remaining batteries onto a valid position must return a stack",
-            );
+        bag.drop_entry(key, 5, Some(Vec3::ZERO)).expect(
+            "dropping all five remaining batteries onto a valid position must return a stack",
+        );
         assert_eq!(bag.count(ItemKind::Battery), 0);
         assert!(bag.entries().next().is_none());
     }
     #[test]
+    fn dropping_one_individual_entry_leaves_its_neighbor_and_can_be_picked_back_up() {
+        let item = ItemKind::ScatterPistol;
+        let mut bag = Inventory::default();
+        assert!(bag.deposit(item, 2, 1, test_items()));
+        let loaded = bag.entries_of(item).next().expect("loaded pistol").key;
+        let empty = bag.entries_of(item).last().expect("empty pistol").key;
+        assert!(bag.drop_entry(loaded, 2, Some(Vec3::ZERO)).is_none());
+        assert!(bag.drop_entry(loaded, 1, None).is_none());
+        let pickup = bag
+            .drop_entry(loaded, 1, Some(Vec3::ZERO))
+            .expect("drop the selected pistol");
+        assert!(bag.entry(loaded).is_none());
+        assert!(!bag.entry(empty).expect("untouched pistol").loaded());
+        assert!(bag.add(pickup.item, pickup.quantity, test_items()));
+        assert_eq!(bag.count(item), 2);
+        assert_eq!(bag.loaded_count(item), 0);
+        assert!(bag.drop_entry(loaded, 1, Some(Vec3::ZERO)).is_none());
+    }
+
+    #[test]
     fn rejects_invalid_quantities_and_unsafe_placement_without_loss() {
         let mut bag = Inventory::default();
         bag.add(ItemKind::Scrap, 3, test_items());
+        let key = bag.entries().next().expect("scrap stack").key;
         for quantity in [0, 4, u32::MAX] {
-            assert!(
-                bag.drop_stack(ItemKind::Scrap, quantity, Some(Vec3::ZERO))
-                    .is_none()
-            );
+            assert!(bag.drop_entry(key, quantity, Some(Vec3::ZERO)).is_none());
         }
-        assert!(bag.drop_stack(ItemKind::Scrap, 2, None).is_none());
+        assert!(bag.drop_entry(key, 2, None).is_none());
         assert!(!bag.add(ItemKind::Scrap, u32::MAX, test_items()));
         assert_eq!(bag.count(ItemKind::Scrap), 3);
     }
@@ -675,10 +699,8 @@ mod tests {
         let mut bag = Inventory::default();
         assert!(bag.add(ItemKind::BeaconCore, 1, test_items()));
         assert!(!bag.add(ItemKind::BeaconCore, 1, test_items()));
-        assert!(
-            bag.drop_stack(ItemKind::BeaconCore, 1, Some(Vec3::ZERO))
-                .is_none()
-        );
+        let key = bag.entries().next().expect("carried Core").key;
+        assert!(bag.drop_entry(key, 1, Some(Vec3::ZERO)).is_none());
         assert!(bag.consume_core());
         assert!(!bag.consume_core());
     }

@@ -142,11 +142,12 @@ The bed saves your level progress and attributes.
 
 ## Inventory and carrying weight
 
-Inventory starts empty and stacks items by type.
-Pickups transfer their whole stack when you press E near them and have a clear line of sight.
-Inventory rows show quantity and total weight, including equipped copies.
-Each gear copy has its own row,
-and bagged ranged weapons show whether that copy is loaded or empty.
+Inventory starts empty.
+Counted stacks, such as materials and food, show one row with their quantity and total weight.
+Each individual item, such as a weapon, an armor piece, or a Power manual, gets its own row even when you have identical copies.
+Equipped gear has a row for each occupied slot.
+Bagged ranged weapons show whether that copy is loaded or empty.
+Picking up loot with E takes its full quantity when you are in range and have a clear line of sight.
 Select a row to see per-unit weight and item details.
 Press E (Menu Action) or choose **Actions** to inspect the selected item.
 The popup shows a rotating model,
@@ -162,11 +163,13 @@ At starting Endurance, running, sprinting, jumping, and dodging require a load o
 You can walk above 60 kg, up to 72 kg.
 Above 72 kg you cannot move until you drop or store items.
 
-Select a row and choose **Drop**, or press Q, to open the quantity prompt.
-Enter an amount or use the minus and plus buttons, then choose **Confirm drop**.
+Select a row and choose **Drop**, or press Q.
+For a counted stack, enter an amount or use the minus and plus buttons before choosing **Confirm drop**.
+For an individual item, confirming drops only the selected copy.
 Escape or **Cancel** closes the prompt.
-For gear, only spare copies in your bag can be dropped.
-Dropped items form a single stack near you and can be collected again with E.
+Unequip gear before dropping it.
+The beacon core cannot be dropped.
+Dropped items land near you and can be collected again with E.
 If there is no safe place to drop them, they remain in your inventory.
 
 Double-click a Power manual in Inventory to read it.
@@ -177,8 +180,9 @@ An already-known Power leaves its manual untouched.
 ## Tent storage
 
 Press E near a chest in the starting tent to open it.
-Use **Store 1** or **Store stack** for backpack items,
-and **Take 1** or **Take stack** for chest items.
+The backpack and chest show individual items separately and counted stacks with their quantity and total weight.
+Use **Store 1** or **Take 1** on the row you want to move.
+For a counted stack, **Store stack** or **Take stack** moves the whole row.
 Each chest keeps its own contents, and stored items do not add carried weight.
 Close the panel with **Close** or Escape.
 
@@ -193,7 +197,8 @@ Unequip gear before moving it from your backpack into storage.
 Press E near the weapon rack just inside the Barracks hatch to open it.
 The rack holds two weapons, one per slot,
 and racked weapons are visible in the rack.
-Use **Store 1** for a backpack weapon and **Take 1** to take a racked weapon back.
+Use **Store 1** on the backpack weapon you want to move and **Take 1** on the rack slot you want to empty.
+Identical weapons occupy separate rows and keep their own chamber states.
 Only weapons fit in the rack,
 and a third weapon cannot be added while both slots are full.
 Racked weapons are included in bed saves.
@@ -205,7 +210,7 @@ Find field armor and a field helmet in the tent chests,
 reinforced armor and a reinforced helmet in the cavern,
 and a survey pike guarded by a pack of worms in the hidden nest west of the core trail.
 The Equipment tab shows each slot and its defense.
-Choose **Equip** beside an empty slot and select compatible gear,
+Choose **Equip** beside an empty slot and select the compatible copy you want to wear,
 or double-click a gear row in Inventory.
 Reinforced Helmet, Trident, Reinforced Armor, and Survey Pike require Strength ranks 7, 8, 10, and 10.
 If Strength is too low, the game displays a warning.
@@ -221,7 +226,7 @@ Shortswords slash up to 1.4 m and can be equipped in either hand.
 The Hushcap Staff sweeps up to 2.0 m, uses both hands, and needs only Strength rank 1.
 It is ordinary melee and does not interact with Powers.
 The outpost courtyard has a field spear, a trident, and two shortswords.
-Double-click the shortsword row twice to equip both copies in an empty loadout.
+Double-click each shortsword's row to equip both copies in an empty loadout.
 
 Attack with the main-hand or off-hand attack button while grounded and facing a target.
 Dual-wielded hands recover independently; you can start one swing while the other is still attacking.
@@ -256,13 +261,14 @@ and two-handed weapons span the combined width of both slots.
 To the right of those icons, the HUD shows `Pouches: N`,
 the number of methane pouches in your backpack.
 Loaded rounds are not counted, and the readout is dimmed while holstered.
-A loaded musket stays loaded in your bag, on the weapon rack, and in chests,
-so you can carry several loaded and swap mid-fight through the equipment menu.
+A ranged weapon keeps its own chamber state when equipped, unequipped, or moved to a chest or rack.
+Picking up a dropped weapon gives you an empty chamber.
 In the Inventory item popup, choose **Load** or **Unload** for one equipped hand or one copy in your bag.
 Both take the weapon's normal reload time,
 even while you keep the menu open.
 Load takes one methane pouch from your bag when it finishes;
 Unload returns one.
+If the selected copy leaves your bag during the action, handling cancels without moving a pouch.
 If the bag cannot accept the returned pouch, the weapon stays loaded.
 
 Hold the off-hand attack to aim: the camera tightens over your shoulder,

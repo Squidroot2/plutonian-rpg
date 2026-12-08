@@ -201,11 +201,12 @@ fn the_barracks_rack_opens_from_the_aisle_and_shows_only_deposited_weapons() {
 
 fn transfer(app: &mut App, side: StorageSide, item: ItemKind) {
     let world = app.world_mut();
-    let target = StorageAction::Transfer(side, item, TransferAmount::One);
     let button = world
         .query::<(Entity, &StorageAction)>()
         .iter(world)
-        .find(|(_, action)| **action == target)
+        .find(|(_, action)| {
+            matches!(action, StorageAction::Transfer(row, TransferAmount::One) if row.side() == side && row.item() == item)
+        })
         .expect("storage transfer button")
         .0;
     world.trigger(pointer_click(

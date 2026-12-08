@@ -686,9 +686,12 @@ fn check_journal(
             let batteries = inventory.count(ItemKind::Battery);
             assert!(batteries > 0);
             commands.ecs.trigger(DropRequest {
-                item: ItemKind::Battery,
+                key: inventory
+                    .entries_of(ItemKind::Battery)
+                    .next()
+                    .expect("a battery stack to test the menu guard")
+                    .key,
                 quantity: 1,
-                loaded_copy: None,
             });
             *step = ArenaStep::CloseCharacter(batteries);
         }
@@ -842,9 +845,15 @@ fn check_beacon_quest(
             }
         }
         ArenaStep::SelectCore if menu.is_on(MenuTab::Inventory) => {
+            let item = ItemKind::BeaconCore;
+            let key = inventory
+                .entries_of(item)
+                .next()
+                .expect("the carried Core")
+                .key;
             click_action(
                 &mut commands.ecs,
-                InventoryAction::Select(InventoryRow::Stack(ItemKind::BeaconCore)),
+                InventoryAction::Select(InventoryRow::Bag(item, key)),
             );
             *step = ArenaStep::CheckCore;
         }
@@ -1011,9 +1020,12 @@ fn check_carrying_limits(
         }
         ArenaStep::DropBoulder(remaining) if menu.is_on(MenuTab::Inventory) => {
             commands.ecs.trigger(DropRequest {
-                item: ItemKind::LargeBoulder,
+                key: inventory
+                    .entries_of(ItemKind::LargeBoulder)
+                    .next()
+                    .expect("carried boulder")
+                    .key,
                 quantity: 1,
-                loaded_copy: None,
             });
             *step = ArenaStep::ResumeAfterDrop(remaining);
         }

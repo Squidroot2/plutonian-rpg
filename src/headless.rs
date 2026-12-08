@@ -585,11 +585,21 @@ fn authored_weapon_sockets_follow_equipment_and_stance_in_both_hands() {
         app.world_mut()
             .resource_mut::<PlayerMenu>()
             .show(MenuTab::Equipment);
-        app.world_mut()
-            .trigger(EquipRequest::InSlot(EquipmentSlot::MainHand, item));
-        if offhand {
-            app.world_mut()
-                .trigger(EquipRequest::InSlot(EquipmentSlot::OffHand, item));
+        for slot in EquipmentSlot::HANDS
+            .into_iter()
+            .take(if offhand { 2 } else { 1 })
+        {
+            let world = app.world_mut();
+            let key = world
+                .actor_data::<Inventory>()
+                .entries_of(item)
+                .next()
+                .expect("bag weapon")
+                .key;
+            world.trigger(EquipRequest {
+                key,
+                slot: Some(slot),
+            });
         }
         app.world_mut()
             .resource_mut::<PlayerMenu>()
@@ -1354,10 +1364,8 @@ fn bed_save_death_and_reload_restore_the_world() {
             .add(ItemKind::Battery, 1, crate::content::test_items())
     );
     assert_eq!(
-        world
-            .resource_mut::<WeaponRackStorage>()
-            .withdraw(ItemKind::FieldSpear),
-        Some(false)
+        world.resource_mut::<WeaponRackStorage>().withdraw(0),
+        Some((ItemKind::FieldSpear, false))
     );
     outpost::provoke_guards_and_wait_for_defeat(&mut app);
     app.add_observer(|gain: On<LevelGained>| {

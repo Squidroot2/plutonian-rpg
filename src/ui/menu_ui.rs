@@ -290,7 +290,7 @@ pub(crate) fn wide_panel() -> impl Bundle {
     )
 }
 
-fn setup(items: Res<Items>, mut commands: Commands) {
+fn setup(mut commands: Commands) {
     commands
         .spawn((
             PlayerMenuScreen,
@@ -355,7 +355,7 @@ fn setup(items: Res<Items>, mut commands: Commands) {
                             .with_children(|page| match tab {
                                 MenuTab::Quest => quest_ui::spawn(page),
                                 MenuTab::Inventory => inventory_ui::spawn(page),
-                                MenuTab::Equipment => inventory_ui::spawn_equipment(&items, page),
+                                MenuTab::Equipment => inventory_ui::spawn_equipment(page),
                                 MenuTab::Character => crate::attributes::spawn_character(page),
                                 MenuTab::Powers => powers_ui::spawn(page),
                                 MenuTab::Map => map_ui::spawn(page),

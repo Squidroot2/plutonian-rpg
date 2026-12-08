@@ -39,7 +39,7 @@ use crate::{
 };
 
 mod handling;
-pub(crate) use handling::{BagChamberChanged, ChamberAction, ChamberTarget, HandleChamber};
+pub(crate) use handling::{ChamberAction, ChamberTarget, HandleChamber};
 
 /// Post-fire recovery before another ranged action can begin, at base Agility.
 /// Matches the 12-frame fire clips so the animation and timer agree.
@@ -138,7 +138,7 @@ impl RangedCycle {
         self.bag_handling = None;
     }
 
-    fn cancel_hand(&mut self, hand: Hand) {
+    pub(crate) fn cancel_hand(&mut self, hand: Hand) {
         self.phases[usize::from(hand)] = RangedPhase::Idle;
     }
 
@@ -1214,7 +1214,14 @@ mod tests {
                 .expect("bag")
                 .deposit(item, 3, 1, test_items())
         );
-        let target = ChamberTarget::Bag { item, copy: 2 };
+        let (neighbor, key) = {
+            let bag = world.get::<Inventory>(player).expect("bag");
+            let mut empty_pistols = bag.entries_of(item).filter(|entry| !entry.loaded());
+            let neighbor = empty_pistols.next().expect("other empty pistol").key;
+            let key = empty_pistols.next().expect("selected empty pistol").key;
+            (neighbor, key)
+        };
+        let target = ChamberTarget::Bag { item, key };
         for (action, loaded, pouches) in
             [(ChamberAction::Load, 2, 2), (ChamberAction::Unload, 1, 3)]
         {
@@ -1233,15 +1240,29 @@ mod tests {
                     .loaded_count(item),
                 loaded
             );
+            if action == ChamberAction::Load {
+                assert!(
+                    app.world_mut()
+                        .get_mut::<Inventory>(player)
+                        .expect("bag")
+                        .take_entry(neighbor, 1)
+                        .is_some(),
+                    "moving a different pistol must not cancel this load"
+                );
+            }
             finish_bag_handling(&mut app, player, target);
             let bag = app.world().get::<Inventory>(player).expect("bag");
+            assert_eq!(
+                bag.entry(key).expect("selected pistol").loaded(),
+                action == ChamberAction::Load
+            );
             assert_eq!(
                 (
                     bag.count(item),
                     bag.loaded_count(item),
                     pouch_count(&app, player)
                 ),
-                (3, loaded, pouches)
+                (2, loaded, pouches)
             );
         }
         let world = app.world_mut();
@@ -1250,7 +1271,14 @@ mod tests {
             u32::MAX - 3,
             test_items()
         ));
-        let target = ChamberTarget::Bag { item, copy: 0 };
+        let key = world
+            .get::<Inventory>(player)
+            .expect("bag")
+            .entries_of(item)
+            .find(|entry| entry.loaded())
+            .expect("loaded pistol")
+            .key;
+        let target = ChamberTarget::Bag { item, key };
         world.trigger(HandleChamber {
             target,
             action: ChamberAction::Unload,
@@ -1265,6 +1293,46 @@ mod tests {
                 .0
                 .contains("cannot accept")
         );
+    }
+
+    #[test]
+    fn bag_handling_cancels_when_the_selected_entry_leaves_even_if_it_returns() {
+        let item = ItemKind::ScatterPistol;
+        for (action, loaded) in [(ChamberAction::Load, false), (ChamberAction::Unload, true)] {
+            let mut app = test_app();
+            let player = spawn_shooter(&mut app, AttributeRanks::default(), item, 0);
+            let world = app.world_mut();
+            let mut bag = world.get_mut::<Inventory>(player).expect("bag");
+            assert!(bag.deposit(item, 2, u32::from(loaded) * 2, test_items()));
+            let key = bag
+                .entries_of(item)
+                .last()
+                .expect("one of two identical pistols")
+                .key;
+            let target = ChamberTarget::Bag { item, key };
+            world.trigger(HandleChamber { target, action });
+            app.update();
+            assert!(
+                app.world()
+                    .get::<RangedCycle>(player)
+                    .expect("cycle")
+                    .chamber_busy(target)
+            );
+            let before = pouch_count(&app, player);
+
+            let mut bag = app.world_mut().get_mut::<Inventory>(player).expect("bag");
+            let mut chest = Inventory::default();
+            assert!(bag.transfer_entry(&mut chest, key, 1));
+            let chest_key = chest.entries().next().expect("stored pistol").key;
+            assert!(chest.transfer_entry(&mut bag, chest_key, 1));
+            finish_bag_handling(&mut app, player, target);
+
+            let bag = app.world().get::<Inventory>(player).expect("bag");
+            assert!(bag.entry(key).is_none());
+            assert_eq!(bag.count(item), 2);
+            assert_eq!(bag.loaded_count(item), u32::from(loaded) * 2);
+            assert_eq!(pouch_count(&app, player), before);
+        }
     }
 
     fn finish_bag_handling(app: &mut App, player: Entity, target: ChamberTarget) {

@@ -479,7 +479,7 @@ mod tests {
         storage::{ChestStorage, StoragePlugin},
         test_app::finish_app,
         trading::{BuyFromMerchant, Scrip, TradingPlugin, item_prices},
-        ui::storage_ui::{StorageAction, StorageSide, StorageUiPlugin, TransferAmount},
+        ui::storage_ui::{StorageAction, StorageRow, StorageSide, StorageUiPlugin, TransferAmount},
     };
     use bevy::{
         asset::AssetPlugin, input::mouse::AccumulatedMouseScroll, mesh::MeshPlugin,
@@ -502,7 +502,12 @@ mod tests {
         assert!(inventory.add(ItemKind::BeaconCore, 1, crate::content::test_items()));
         let mut chest = ChestStorage::default();
         let supplies = chest.get_mut(ChestId::Supply);
-        assert!(inventory.transfer_to(supplies, ItemKind::BeaconCore, 1));
+        let key = inventory
+            .entries_of(ItemKind::BeaconCore)
+            .next()
+            .expect("carried Core")
+            .key;
+        assert!(inventory.transfer_entry(supplies, key, 1));
 
         press_interact(&mut app);
         press_key(&mut app, KeyCode::Enter);
@@ -528,7 +533,12 @@ mod tests {
         assert!(inventory.add(ItemKind::BeaconCore, 1, crate::content::test_items()));
         let mut chest = ChestStorage::default();
         let supplies = chest.get_mut(ChestId::Supply);
-        assert!(inventory.transfer_to(supplies, ItemKind::BeaconCore, 1));
+        let key = inventory
+            .entries_of(ItemKind::BeaconCore)
+            .next()
+            .expect("carried Core")
+            .key;
+        assert!(inventory.transfer_entry(supplies, key, 1));
 
         press_interact(&mut app);
         press_key(&mut app, KeyCode::Enter);
@@ -542,9 +552,14 @@ mod tests {
     }
 
     fn return_stored_core(app: &mut App, supplies: &mut Inventory) {
-        assert!(supplies.transfer_to(
+        let key = supplies
+            .entries_of(ItemKind::BeaconCore)
+            .next()
+            .expect("stored Core")
+            .key;
+        assert!(supplies.transfer_entry(
             &mut app.world_mut().actor_data_mut::<Inventory>(),
-            ItemKind::BeaconCore,
+            key,
             1,
         ));
         press_interact(app);
@@ -1046,17 +1061,23 @@ mod tests {
                 .0;
             world.trigger(crate::interaction::pointer_click(button, window, camera));
         };
-        let take =
-            StorageAction::Transfer(StorageSide::Chest, ItemKind::Battery, TransferAmount::Stack);
-        let store = StorageAction::Transfer(
-            StorageSide::Backpack,
-            ItemKind::Battery,
-            TransferAmount::One,
-        );
-
         press_interact(&mut app);
         assert_eq!(app.world().resource::<ActiveChest>().0, Some(lamp));
+        let item = ItemKind::Battery;
+        let key = app
+            .world()
+            .resource::<ChestStorage>()
+            .get(ChestId::Lamp)
+            .entries_of(item)
+            .next()
+            .expect("lamp chest batteries")
+            .key;
+        let take = StorageAction::Transfer(
+            StorageRow::Entry(StorageSide::Chest, item, key),
+            TransferAmount::Stack,
+        );
         click(&mut app, take);
+        // The old button can still be clicked before the next UI refresh.
         click(&mut app, take);
         assert_eq!(
             app.world()
@@ -1075,7 +1096,13 @@ mod tests {
         app.update();
         assert_eq!(app.world().resource::<ActiveChest>().0, None);
         press_interact(&mut app);
-        click(&mut app, take);
+        let world = app.world_mut();
+        assert!(
+            !world
+                .query::<&StorageAction>()
+                .iter(world)
+                .any(|action| *action == take)
+        );
         assert_eq!(
             app.world()
                 .actor_data::<Inventory>()
@@ -1092,11 +1119,108 @@ mod tests {
             .z = -4.0;
         press_interact(&mut app);
         assert_eq!(app.world().resource::<ActiveChest>().0, Some(gear));
+        let key = app
+            .world()
+            .actor_data::<Inventory>()
+            .entries_of(item)
+            .next()
+            .expect("backpack batteries")
+            .key;
+        let store = StorageAction::Transfer(
+            StorageRow::Entry(StorageSide::Backpack, item, key),
+            TransferAmount::One,
+        );
         click(&mut app, store);
         let storage = app.world().resource::<ChestStorage>();
         assert_eq!(storage.get(ChestId::Gear).count(ItemKind::Battery), 1);
         assert_eq!(storage.get(ChestId::Gear).count(ItemKind::FieldHelmet), 1);
         assert_eq!(storage.get(ChestId::Lamp).count(ItemKind::Battery), 0);
+    }
+
+    #[test]
+    fn chest_rows_keep_identical_items_separate_and_transfer_the_chosen_pistol() {
+        let mut app = test_app();
+        let world = app.world_mut();
+        world.spawn((ChestId::Lamp, Transform::from_xyz(0.0, 0.0, -1.0)));
+        let item = ItemKind::ScatterPistol;
+        let material = ItemKind::Mycelium;
+        let items = crate::content::test_items();
+        let mut storage = world.resource_mut::<ChestStorage>();
+        let chest = storage.get_mut(ChestId::Lamp);
+        assert!(chest.deposit(item, 2, 1, items));
+        assert!(chest.add(material, 2, items));
+        let loaded = chest
+            .entries_of(item)
+            .find(|entry| entry.loaded())
+            .expect("loaded pistol")
+            .key;
+        let empty = chest
+            .entries_of(item)
+            .find(|entry| !entry.loaded())
+            .expect("empty pistol")
+            .key;
+        let stack = chest
+            .entries_of(material)
+            .next()
+            .expect("mycelium stack")
+            .key;
+
+        let button = |world: &mut World, row, amount| {
+            world
+                .query::<(Entity, &StorageAction)>()
+                .iter(world)
+                .find_map(|(entity, &action)| {
+                    (action == StorageAction::Transfer(row, amount)).then_some(entity)
+                })
+        };
+        let click = |world: &mut World, entity| {
+            world.trigger(pointer_click(
+                entity,
+                Entity::PLACEHOLDER,
+                Entity::PLACEHOLDER,
+            ));
+        };
+        let chest_row = |item, key| StorageRow::Entry(StorageSide::Chest, item, key);
+        press_interact(&mut app);
+        let world = app.world_mut();
+        let take_loaded =
+            button(world, chest_row(item, loaded), TransferAmount::One).expect("loaded chest row");
+        let take_empty =
+            button(world, chest_row(item, empty), TransferAmount::One).expect("empty chest row");
+        assert_ne!(take_loaded, take_empty);
+        assert!(button(world, chest_row(item, loaded), TransferAmount::Stack).is_none());
+        assert!(button(world, chest_row(item, empty), TransferAmount::Stack).is_none());
+        assert!(button(world, chest_row(material, stack), TransferAmount::Stack).is_some());
+
+        click(world, take_empty);
+        click(world, take_empty);
+        app.update();
+        let world = app.world_mut();
+        assert_eq!(
+            button(world, chest_row(item, loaded), TransferAmount::One),
+            Some(take_loaded)
+        );
+        assert!(world.get_entity(take_empty).is_err());
+        let bag = world.actor_data::<Inventory>();
+        assert_eq!(bag.loaded_count(item), 0);
+        let key = bag.entries_of(item).next().expect("withdrawn pistol").key;
+        let store = button(
+            world,
+            StorageRow::Entry(StorageSide::Backpack, item, key),
+            TransferAmount::One,
+        )
+        .expect("pistol backpack row");
+        click(world, store);
+        let chest = world.resource::<ChestStorage>().get(ChestId::Lamp);
+        assert_eq!(chest.count(item), 2);
+        assert!(
+            chest
+                .entry(loaded)
+                .expect("original loaded pistol")
+                .loaded()
+        );
+        assert!(chest.entry(empty).is_none());
+        assert_eq!(chest.entry(stack).expect("untouched stack").quantity(), 2);
     }
 
     #[test]
@@ -1125,12 +1249,27 @@ mod tests {
                 .0;
             world.trigger(crate::interaction::pointer_click(button, window, camera));
         };
-        let store =
-            |item| StorageAction::Transfer(StorageSide::Backpack, item, TransferAmount::One);
+        let store = |app: &App, item| {
+            let key = app
+                .world()
+                .actor_data::<Inventory>()
+                .entries_of(item)
+                .next()
+                .expect("backpack item")
+                .key;
+            StorageAction::Transfer(
+                StorageRow::Entry(StorageSide::Backpack, item, key),
+                TransferAmount::One,
+            )
+        };
 
         press_interact(&mut app);
         assert!(app.world().resource::<ActiveRack>().0.is_some());
-        click(&mut app, store(ItemKind::Battery));
+        let battery = store(&app, ItemKind::Battery);
+        let spear = store(&app, ItemKind::FieldSpear);
+        let trident = store(&app, ItemKind::Trident);
+        let sword = store(&app, ItemKind::Shortsword);
+        click(&mut app, battery);
         assert_eq!(
             app.world()
                 .actor_data::<Inventory>()
@@ -1146,13 +1285,13 @@ mod tests {
                 .all(Option::is_none)
         );
 
-        click(&mut app, store(ItemKind::FieldSpear));
-        click(&mut app, store(ItemKind::Trident));
+        click(&mut app, spear);
+        click(&mut app, trident);
         assert_eq!(
             app.world().resource::<WeaponRackStorage>().slots,
             [Some(ItemKind::FieldSpear), Some(ItemKind::Trident)]
         );
-        click(&mut app, store(ItemKind::Shortsword));
+        click(&mut app, sword);
         assert_eq!(
             app.world()
                 .actor_data::<Inventory>()
@@ -1161,11 +1300,11 @@ mod tests {
             "a third weapon must stay in the backpack while both slots are full"
         );
 
+        app.update();
         click(
             &mut app,
             StorageAction::Transfer(
-                StorageSide::Chest,
-                ItemKind::FieldSpear,
+                StorageRow::Rack(0, ItemKind::FieldSpear),
                 TransferAmount::One,
             ),
         );
@@ -1173,7 +1312,7 @@ mod tests {
             app.world().resource::<WeaponRackStorage>().slots,
             [None, Some(ItemKind::Trident)]
         );
-        click(&mut app, store(ItemKind::Shortsword));
+        click(&mut app, sword);
         assert_eq!(
             app.world().resource::<WeaponRackStorage>().slots,
             [Some(ItemKind::Shortsword), Some(ItemKind::Trident)]

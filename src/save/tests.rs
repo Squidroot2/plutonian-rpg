@@ -1381,7 +1381,8 @@ fn checkpoint_preserves_the_keys_and_chambers_of_identical_muskets() {
     assert!(equipment.is_loaded(EquipmentSlot::MainHand));
     // The menu loads one remaining bag copy without changing its quantity.
     assert!(bag.remove(ItemKind::MethanePouch, 1));
-    bag.set_one_loaded(item, true, test_items());
+    let key = bag.entries_of(item).next().expect("remaining musket").key;
+    bag.set_loaded(key, true, test_items());
     assert!(bag.add(item, 1, test_items()));
     let loaded_key = bag
         .entries()
@@ -1911,7 +1912,7 @@ fn eat_from_inventory(app: &mut App, item: ItemKind) {
     let mut actions = world.query::<(Entity, &InventoryAction)>();
     let row = actions
         .iter(world)
-        .find(|(_, action)| **action == InventoryAction::Select(InventoryRow::Stack(item)))
+        .find(|(_, action)| matches!(action, InventoryAction::Select(InventoryRow::Bag(kind, _)) if *kind == item))
         .expect("food row")
         .0;
     let eat = actions
@@ -2112,8 +2113,15 @@ fn known_and_active_powers_survive_save_round_trip() {
             .actor_data_mut::<Inventory>()
             .add(ItemKind::CrystalBoltManual, 1, test_items())
     );
-    world.trigger(crate::inventory::ReadManual(ItemKind::HealManual));
-    world.trigger(crate::inventory::ReadManual(ItemKind::CrystalBoltManual));
+    for item in [ItemKind::HealManual, ItemKind::CrystalBoltManual] {
+        let key = world
+            .actor_data::<Inventory>()
+            .entries_of(item)
+            .next()
+            .expect("manual")
+            .key;
+        world.trigger(crate::inventory::ReadManual(key));
+    }
     {
         let mut powers = world.actor_data_mut::<KnownPowers>();
         powers.set_active(Some(bolt)).expect("learned power");
