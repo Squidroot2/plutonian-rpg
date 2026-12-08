@@ -6,7 +6,7 @@ import bmesh
 import bpy
 from mathutils import Matrix, Vector
 
-from asset_helpers import cone, finish, ico, material
+from asset_helpers import cone, finish, ico, material, save_export
 
 
 def _skin(obj, rig, bone):
@@ -519,3 +519,72 @@ def build():
     for bone in rig.pose.bones:
         bone.matrix_basis = Matrix.Identity(4)
     bpy.context.view_layer.update()
+
+
+def build_membrane_pickup():
+    """Build the base-origin Gullet Membrane wing-tissue pickup and save/export it."""
+    shell = material('Glacial chitin', (0.09, 0.25, 0.30), metal=0.16)
+    ridge = material('Ice-crusted plates', (0.25, 0.49, 0.52))
+    belly = material('Deep blue tissue', (0.045, 0.105, 0.15))
+    membrane = material('Wing hide', (0.12, 0.22, 0.29), metal=0.08)
+
+    # Severed wing-root tissue anchoring the folded membrane bundle at the origin.
+    ico('Membrane root tissue', (-0.02, -0.02, 0.045), (0.13, 0.11, 0.045), belly, 2)
+    ico('Wing joint knuckle', (-0.05, -0.04, 0.085), (0.075, 0.065, 0.045), shell, 2)
+
+    # Lower splayed ragged wing sheet resting on the floor (z >= 0).
+    lower_wing = [
+        (-0.25, -0.14, 0.022),
+        (-0.04, -0.20, 0.052),
+        (0.24, -0.10, 0.032),
+        (0.26, 0.08, 0.020),
+        (0.14, 0.06, 0.024),
+        (0.19, 0.21, 0.020),
+        (0.02, 0.16, 0.028),
+        (-0.08, 0.23, 0.020),
+        (-0.22, 0.11, 0.024),
+    ]
+    _faceted_panel('Lower wing membrane', lower_wing, 0.032, membrane)
+
+    # Upper folded ragged wing flap pitched across the lower sheet for a bold silhouette.
+    upper_wing = [
+        (-0.22, -0.09, 0.065),
+        (-0.02, -0.15, 0.155),
+        (0.20, -0.04, 0.115),
+        (0.22, 0.11, 0.068),
+        (0.10, 0.08, 0.085),
+        (0.11, 0.19, 0.052),
+        (-0.06, 0.13, 0.075),
+        (-0.18, 0.07, 0.055),
+    ]
+    _faceted_panel('Upper folded membrane', upper_wing, 0.028, membrane)
+
+    # Leading chitin spars framing both wing edges.
+    _spar('Lower leading spar', (-0.24, -0.13, 0.032), (0.23, -0.09, 0.042), 0.026, 0.015, shell)
+    _spar('Upper leading spar', (-0.21, -0.08, 0.076), (-0.02, -0.15, 0.166), 0.028, 0.020, shell)
+    _spar('Upper outer spar', (-0.02, -0.15, 0.166), (0.20, -0.04, 0.124), 0.020, 0.012, shell)
+
+    # Frost-rimmed radial veins giving high-contrast readability in dark cavern lighting.
+    _spar('Frost vein center', (-0.03, -0.13, 0.162), (0.09, 0.17, 0.062), 0.015, 0.008, ridge)
+    _spar('Frost vein right', (0.04, -0.11, 0.150), (0.20, 0.10, 0.078), 0.014, 0.007, ridge)
+    _spar('Frost vein left', (-0.07, -0.11, 0.145), (-0.16, 0.07, 0.066), 0.014, 0.007, ridge)
+    _spar('Lower frost rim', (-0.20, 0.10, 0.036), (-0.07, 0.21, 0.030), 0.013, 0.008, ridge)
+
+    # Center horizontally around the origin and ground cleanly on z = 0.
+    bpy.context.view_layer.update()
+    world_verts = [
+        obj.matrix_world @ v.co
+        for obj in bpy.context.scene.objects
+        if obj.type == 'MESH'
+        for v in obj.data.vertices
+    ]
+    mid_x = (min(v.x for v in world_verts) + max(v.x for v in world_verts)) * 0.5
+    mid_y = (min(v.y for v in world_verts) + max(v.y for v in world_verts)) * 0.5
+    min_z = min(v.z for v in world_verts)
+    for obj in bpy.context.scene.objects:
+        if obj.type == 'MESH':
+            obj.location.x -= mid_x
+            obj.location.y -= mid_y
+            obj.location.z -= min_z
+    bpy.context.view_layer.update()
+    save_export('gullet_membrane')

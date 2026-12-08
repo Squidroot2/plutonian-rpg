@@ -354,7 +354,7 @@
         name: "Gullet membrane",
         description: "Leathery, frost-rimmed wing membrane shed by a gullet moth.",
         weight_hg: 6,
-        pickup_model: "models/centiworm_chitin.glb",
+        pickup_model: "models/gullet_membrane.glb",
         pickup_size_m: (0.62, 0.6, 0.62),
         base_value: Some(26),
         kind: Material,
