@@ -305,7 +305,8 @@ and [Respawning](respawning.md) and [Shops](shops.md) for sleep's effects.
    After reconciliation, the popup chains `sync_view` → `refresh` → `preview::rotate`
    so it draws the current selection.
    `sync_view` updates the preview only when the displayed row changes,
-   and `refresh` updates the details and buttons when their inputs change
+   `refresh` updates the details and buttons when their inputs change,
+   and `preview::rotate` runs while a preview `Turntable` exists
    ([`src/ui/inventory_ui/item_popup.rs`](../../src/ui/inventory_ui/item_popup.rs)).
   Inventory and equipment observers handle requests;
   `EquipmentPlugin`'s `sync_worn` runs after Detect when `GameAssets` exists,
