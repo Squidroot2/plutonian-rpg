@@ -204,7 +204,7 @@ fn spawn_loot(
     placements: Res<Placements>,
     collected: Res<CollectedPickups>,
 ) {
-    if *layout == WorldLayout::Outpost {
+    if *layout == WorldLayout::Campaign {
         spawn_authored_pickups(
             &mut commands,
             &assets,

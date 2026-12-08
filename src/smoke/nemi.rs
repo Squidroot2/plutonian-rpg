@@ -6,7 +6,7 @@ use crate::{
     combat_feedback::DeathAnimation,
     content::{Items, Locations},
     dialogue::{Dialogue, DialogueCatalog},
-    dungeon::{Area, DungeonTarget, HATCH},
+    dungeon::{DungeonTarget, HATCH},
     equipment::Equipment,
     experience::test_support::{XpBaseline, assert_xp_award},
     experience::{DiscoveredLocations, Experience, ExperienceReward},
@@ -19,6 +19,7 @@ use crate::{
     ui::menu_ui::{MenuTab, PlayerMenu},
     ui::quest_ui::{QuestRow, QuestSelection},
     weapon::{GRIP_SIDE, WeaponAttack},
+    world::Area,
 };
 use avian3d::prelude::*;
 use bevy::{app::AppExit, prelude::*};

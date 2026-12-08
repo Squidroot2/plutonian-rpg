@@ -231,7 +231,7 @@ fn award_experience(
         .sum();
     let mut discovery_xp = 0;
     let mut discoveries = Vec::new();
-    let active_layout = layout.as_deref().copied().unwrap_or(WorldLayout::Outpost);
+    let active_layout = layout.as_deref().copied().unwrap_or(WorldLayout::Campaign);
     if let (Some(locations), Some(transform)) = (locations, transform)
         && active_layout != WorldLayout::SmokeArena
     {
@@ -560,7 +560,7 @@ mod tests {
         let relay = locations
             .locations
             .iter()
-            .find(|location| location.area == crate::dungeon::Area::OldRelay)
+            .find(|location| location.area == crate::world::Area::OldRelay)
             .expect("the Relay is in the catalog");
         let id = relay.id;
         let point = Vec3::from_array(relay.position);
@@ -574,7 +574,7 @@ mod tests {
             .world_mut()
             .spawn((
                 Player::default(),
-                Transform::from_translation(WorldLayout::Outpost.initial_spawn()),
+                Transform::from_translation(WorldLayout::Campaign.initial_spawn()),
             ))
             .id();
         app.update();
@@ -594,7 +594,7 @@ mod tests {
         app.world_mut()
             .get_mut::<Player>(player)
             .expect("player still exists")
-            .area = crate::dungeon::Area::OldRelay;
+            .area = crate::world::Area::OldRelay;
         app.update();
         let world = app.world();
         assert!(

@@ -1,11 +1,11 @@
 use crate::{
     content::EnemyDefinition,
-    dungeon::Area,
     enemy::{
         self, EnemyClip, EnemyModel,
         ranged::{ChargeLight, RangedAttack},
     },
     loading::EnemyVisuals,
+    world::Area,
 };
 use avian3d::prelude::*;
 use bevy::prelude::*;

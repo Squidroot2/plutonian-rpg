@@ -4,12 +4,12 @@ use crate::{
     camera::{FollowCamera, Orbit},
     content::{ContentId, ItemKind, Items, Recipe, RecipeStack, RecipeStation, Recipes},
     crafting::{CraftAmount, KnownRecipes},
-    dungeon::Area,
     interaction::{InteractionTarget, Nearby},
     inventory::Inventory,
     player::{Dodge, Player},
     smoke::inventory::click,
     ui::crafting_ui::{CraftControl, RecipeCounts},
+    world::Area,
 };
 use avian3d::prelude::{SpatialQuery, SpatialQueryFilter};
 use bevy::{

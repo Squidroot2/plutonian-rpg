@@ -2,10 +2,10 @@ use super::{FRAME_STEP, OutputDir, SETTLE_FRAMES, ShotStep, capture_to, fail, pl
 use crate::{
     camera::Orbit,
     content::ContentId,
-    dungeon::Area,
     player::{Dodge, Player},
     powers::{CastCycle, KnownPowers, SelectPower},
     ranged::RangedShot,
+    world::Area,
 };
 use avian3d::prelude::{SpatialQuery, SpatialQueryFilter};
 use bevy::{app::AppExit, prelude::*, render::view::screenshot::Screenshot};

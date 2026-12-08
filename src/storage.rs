@@ -272,7 +272,7 @@ fn sync_rack_display(
 }
 
 fn spawn_chests(_: On<SpawnWorld>, layout: Res<WorldLayout>, mut commands: Commands) {
-    if *layout != WorldLayout::Outpost {
+    if *layout != WorldLayout::Campaign {
         return;
     }
     // Target points sit above the lids of the three crates in the starting tent GLB.

@@ -24,7 +24,7 @@ use crate::{
     content::{Items, Locations},
     controls::{Control, Keybinds},
     dialogue::{Dialogue, DialogueCatalog, Speaker},
-    dungeon::{Area, DungeonProgress, DungeonTarget},
+    dungeon::{DungeonProgress, DungeonTarget},
     experience::{ExperienceNotice, ExperienceUpdates},
     interaction::{InteractionSystems, InteractionTarget, Nearby, Target},
     inventory::HECTOGRAMS_PER_KILOGRAM,
@@ -34,7 +34,7 @@ use crate::{
     save::{SaveNotice, SaveSlot},
     ui::menu_ui::PlayerMenu,
     ui::{settings::SettingsMenu, title::picker::SavePicker},
-    world::WorldLayout,
+    world::{Area, WorldLayout},
 };
 use az::CheckedAs;
 use bevy::{app::AppExit, asset::AssetId, picking::hover::PickingInteraction, prelude::*};
@@ -963,7 +963,7 @@ fn refresh_hud(
             Area::Surface => "SMOKE ARENA",
             _ => area.hud_label(),
         },
-        (_, WorldLayout::Outpost) => match (player, locations.as_deref()) {
+        (_, WorldLayout::Campaign) => match (player, locations.as_deref()) {
             (Some((_, pose)), Some(locations)) => locations.hud_label(area, pose.translation),
             _ => area.hud_label(),
         },
@@ -2100,7 +2100,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins(bevy::state::app::StatesPlugin);
         app.init_state::<GameState>();
-        app.insert_resource(WorldLayout::Outpost);
+        app.insert_resource(WorldLayout::Campaign);
         let locations = Locations {
             locations: Vec::new(),
             landmarks: Vec::new(),

@@ -1,7 +1,7 @@
 use super::{OutputDir, SETTLE_FRAMES, ShotStep, capture_to, place_player};
 use crate::{
     camera::{FollowCamera, Orbit},
-    dungeon::{Area, DungeonTarget, UseDungeonTarget},
+    dungeon::{DungeonTarget, UseDungeonTarget},
     interaction::pointer_click,
     player::{Dodge, Player},
     quest::WORM_NEST,
@@ -10,6 +10,7 @@ use crate::{
         menu_ui::{MenuTab, PlayerMenu},
         quest_ui::{QuestRow, QuestSelection},
     },
+    world::Area,
     worm_nest::{
         BROODMOTHER_ANCHOR_LOCAL, GALLERY_CENTER_LOCAL, INTERIOR_EXIT_LOCAL,
         INTERIOR_LANDING_LOCAL, ORIGIN, REVEAL_POINT_LOCAL, SURFACE_ENTRANCE, SURFACE_RETURN_LEDGE,

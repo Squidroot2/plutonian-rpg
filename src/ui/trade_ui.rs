@@ -11,7 +11,6 @@ use crate::{
     content::Items,
     controls::{Control, Keybinds},
     dialogue::Speaker,
-    dungeon::Area,
     interaction::{INTERACT_HEIGHT, INTERACT_RANGE, unobstructed},
     inventory::{Inventory, ItemKind},
     player::Player,
@@ -26,6 +25,7 @@ use crate::{
         },
         text_style,
     },
+    world::Area,
 };
 
 pub(crate) struct TradeUiPlugin;

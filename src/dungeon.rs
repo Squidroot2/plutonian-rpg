@@ -6,7 +6,7 @@ use crate::{
     player::{Dodge, MovementInput, PLAYER_GROUND_OFFSET, Player},
     quest::{QuestAction, QuestJournal},
     weapon::WeaponAttack,
-    world::{SessionEntity, SpawnWorld},
+    world::{Area, SessionEntity, SpawnWorld},
 };
 use avian3d::prelude::*;
 use bevy::{gltf::Gltf, prelude::*};
@@ -36,27 +36,6 @@ pub(crate) const RELAY_NOTICES: &[NoticeId] = &[
     HATCH_OBSTRUCTED,
     ARCHIVE_LOG,
 ];
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
-pub(crate) enum Area {
-    #[default]
-    Surface,
-    OldRelay,
-    WormNest,
-}
-
-impl Area {
-    pub(crate) const ALL: [Self; 3] = [Self::Surface, Self::OldRelay, Self::WormNest];
-
-    /// Fallback HUD label when no named Region in this Area matches the player's position.
-    pub(crate) const fn hud_label(self) -> &'static str {
-        match self {
-            Self::Surface => "SURFACE",
-            Self::OldRelay => "THE OLD RELAY",
-            Self::WormNest => "THE WORM NEST",
-        }
-    }
-}
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum DungeonTarget {

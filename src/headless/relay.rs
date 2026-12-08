@@ -5,8 +5,8 @@ use crate::{
     content::{ContentId, Enemies, EnemyArchetype},
     dialogue::{Dialogue, DialogueCatalog},
     dungeon::{
-        ARCHIVE_LOG, ArchiveGate, Area, DungeonProgress, DungeonTarget, HATCH, ORIGIN,
-        SEALED_HATCH, UseDungeonTarget,
+        ARCHIVE_LOG, ArchiveGate, DungeonProgress, DungeonTarget, HATCH, ORIGIN, SEALED_HATCH,
+        UseDungeonTarget,
     },
     experience::{Experience, ExperienceNotice, ExperienceReward, test_support::earned},
     interaction::{CorpseLoot, InteractionTarget, Nearby, pointer_click},
@@ -17,7 +17,7 @@ use crate::{
     save::EncounterId,
     ui::loot_ui::LootAction,
     weapon::{GRIP_SIDE, WeaponAttack},
-    world::WorldLayout,
+    world::{Area, WorldLayout},
 };
 use avian3d::prelude::*;
 use bevy::{ecs::system::RunSystemOnce, prelude::*};
@@ -364,7 +364,7 @@ fn leave_and_revisit_relay(app: &mut App) {
     );
     place_player(
         app,
-        WorldLayout::Outpost.keeper() + Vec3::new(0.0, 0.905, 1.65),
+        WorldLayout::Campaign.keeper() + Vec3::new(0.0, 0.905, 1.65),
     );
     tap_key(app, KeyCode::KeyE, "e");
     assert_eq!(
@@ -405,7 +405,7 @@ fn leave_and_revisit_relay(app: &mut App) {
             .actor_data::<Transform>()
             .translation
             .xz()
-            .distance(WorldLayout::Outpost.start().xz())
+            .distance(WorldLayout::Campaign.start().xz())
             < 0.1
     );
     assert!(

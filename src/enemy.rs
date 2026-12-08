@@ -9,14 +9,13 @@ use crate::{
     combat_feedback::DeathAnimation,
     content::{EnemyArchetype, EnemyDefinition},
     dialogue::Dialogue,
-    dungeon::Area,
     interaction::CorpseLoot,
     inventory::{ItemKind, Pickup},
     loading::{EnemyVisuals, PendingScene, scene_ready},
     player::Player,
     save::EncounterId,
     terrain::{MAX_GROUND_STEP, ground_heading, walkable_height},
-    world::SessionEntity,
+    world::{Area, SessionEntity},
 };
 use avian3d::prelude::*;
 use az::{CheckedAs, SaturatingAs};

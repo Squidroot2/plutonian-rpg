@@ -1,5 +1,5 @@
 use super::{Catalog, ContentId, positive};
-use crate::dungeon::Area;
+use crate::world::Area;
 use bevy::prelude::*;
 use serde::Deserialize;
 use std::collections::BTreeSet;

@@ -9,7 +9,6 @@ use crate::{
     cave::CHAMBER_FLOOR_Y,
     content::{BackgroundId, Backgrounds, Locations},
     dialogue::Dialogue,
-    dungeon::Area,
     interaction::{InteractionTarget, Nearby},
     loading::LoadStatus,
     player::{Dodge, PLAYER_GROUND_OFFSET, Player},
@@ -20,7 +19,7 @@ use crate::{
         menu_ui::{MenuTab, PlayerMenu},
         title::{TitleBackdrop, TitleInput, profession::ProfessionPicker},
     },
-    world::{SmokeRun, WorldLayout},
+    world::{Area, SmokeRun, WorldLayout},
 };
 use avian3d::prelude::{SpatialQuery, SpatialQueryFilter};
 use bevy::{
@@ -478,7 +477,7 @@ fn drive_world(mut drive: WorldDrive) {
             );
         }
         ShotStep::WaitCourtyardCapture(entity) if drive.captures.get(entity).is_err() => {
-            let nemi = WorldLayout::Outpost.keeper();
+            let nemi = WorldLayout::Campaign.keeper();
             place_player(
                 &drive.spatial,
                 &filter,

@@ -23,11 +23,13 @@ use avian3d::prelude::*;
 use bevy::{gltf::Gltf, prelude::*};
 #[cfg(feature = "smoke")]
 use std::time::Instant;
+use strum::VariantArray;
 
+/// Selects the world content and spawn configuration for the session.
 #[derive(Resource, Default, Clone, Copy, PartialEq, Eq)]
 pub enum WorldLayout {
     #[default]
-    Outpost,
+    Campaign,
     SmokeArena,
 }
 
@@ -35,7 +37,7 @@ impl WorldLayout {
     pub(crate) fn recovery_x(self) -> std::ops::RangeInclusive<f32> {
         const EAST_RECOVERY_X: f32 = 55.0;
         match self {
-            Self::Outpost => crate::crossing::WEST_RECOVERY_X..=EAST_RECOVERY_X,
+            Self::Campaign => crate::crossing::WEST_RECOVERY_X..=EAST_RECOVERY_X,
             Self::SmokeArena => -EAST_RECOVERY_X..=EAST_RECOVERY_X,
         }
     }
@@ -43,45 +45,65 @@ impl WorldLayout {
     pub(crate) fn recovery_max_z(self) -> f32 {
         const EDGE_MARGIN_M: f32 = 7.0;
         match self {
-            Self::Outpost => crate::cave::FAR_WALL_Z + EDGE_MARGIN_M,
+            Self::Campaign => crate::cave::FAR_WALL_Z + EDGE_MARGIN_M,
             Self::SmokeArena => 35.0,
         }
     }
 
     pub fn start(self) -> Vec3 {
         match self {
-            Self::Outpost => Vec3::new(4.0, 0.5, 8.0),
+            Self::Campaign => Vec3::new(4.0, 0.5, 8.0),
             Self::SmokeArena => Vec3::Y * PLAYER_GROUND_OFFSET,
         }
     }
     pub(crate) fn initial_spawn(self) -> Vec3 {
         match self {
-            Self::Outpost => Vec3::new(9.7, 0.08, -2.72),
+            Self::Campaign => Vec3::new(9.7, 0.08, -2.72),
             Self::SmokeArena => self.start(),
         }
     }
     pub fn keeper(self) -> Vec3 {
         match self {
-            Self::Outpost => Vec3::new(3.0, -0.95, -1.0),
+            Self::Campaign => Vec3::new(3.0, -0.95, -1.0),
             Self::SmokeArena => Vec3::new(-4.0, 0.0, 5.0),
         }
     }
     pub fn core(self) -> Vec3 {
         match self {
-            Self::Outpost => Vec3::new(0.0, 2.3, -122.0),
+            Self::Campaign => Vec3::new(0.0, 2.3, -122.0),
             Self::SmokeArena => Vec3::new(-1.0, 0.445, 5.0),
         }
     }
     pub fn dummy(self) -> Vec3 {
         match self {
-            Self::Outpost => Vec3::new(6.0, 2.0, 11.0),
+            Self::Campaign => Vec3::new(6.0, 2.0, 11.0),
             Self::SmokeArena => Vec3::new(6.0, 2.0, 4.0),
         }
     }
     fn beacon(self) -> Vec3 {
         match self {
-            Self::Outpost => Vec3::new(0.0, 7.5, 5.0),
+            Self::Campaign => Vec3::new(0.0, 7.5, 5.0),
             Self::SmokeArena => Vec3::new(-4.0, 2.8, 5.0),
+        }
+    }
+}
+
+/// Identifies the part of the loaded world an actor or object occupies.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize, VariantArray)]
+pub(crate) enum Area {
+    #[default]
+    Surface,
+    OldRelay,
+    WormNest,
+}
+
+impl Area {
+    /// Fallback HUD label when no named Region in this Area matches the player's position.
+    pub(crate) const fn hud_label(self) -> &'static str {
+        match self {
+            Self::Surface => "SURFACE",
+            Self::OldRelay => "THE OLD RELAY",
+            Self::WormNest => "THE WORM NEST",
         }
     }
 }
@@ -209,7 +231,7 @@ fn spawn_world(
         .or(new_background.0);
     // A fresh outpost run with a chosen background spawns that background's
     // starting state; the arena keeps its fixed baseline either way.
-    let starting = (checkpoint.is_none() && *layout == WorldLayout::Outpost)
+    let starting = (checkpoint.is_none() && *layout == WorldLayout::Campaign)
         .then(|| {
             new_background
                 .0
@@ -487,7 +509,7 @@ fn spawn_beacon(
         },
         Transform::from_translation(layout.beacon()),
     ));
-    let socket_offset = if layout == WorldLayout::Outpost {
+    let socket_offset = if layout == WorldLayout::Campaign {
         3.0
     } else {
         -2.0
@@ -535,7 +557,7 @@ pub(crate) fn spawn_lights(commands: &mut Commands, layout: WorldLayout) {
             20.0,
         ),
         (
-            if layout == WorldLayout::Outpost {
+            if layout == WorldLayout::Campaign {
                 Vec3::new(4.5, 3.0, -1.5)
             } else {
                 Vec3::new(8.0, 3.0, -2.0)
@@ -615,7 +637,7 @@ fn ground_spawned_models(
 ) {
     for (entity, mut transform, target, is_nemi) in &mut actors {
         // The new-game position is inside the shelter, below its roof.
-        let origin = if target.is_none() && !is_nemi && *layout == WorldLayout::Outpost {
+        let origin = if target.is_none() && !is_nemi && *layout == WorldLayout::Campaign {
             transform.translation
         } else {
             transform.translation + Vec3::Y * 3.0

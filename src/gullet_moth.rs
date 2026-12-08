@@ -2,7 +2,6 @@ use crate::{
     GameState,
     combat::{CombatSystems, Dead, Hit},
     content::EnemyDefinition,
-    dungeon::Area,
     enemy::{
         self, ChamberBounds, ENCOUNTER_GROUND_PROBE_HEIGHT, ENCOUNTER_GROUND_PROBE_RANGE, Enemy,
         EnemyClip, EnemyModel, EnemyPose, RenewedEncounter,
@@ -10,6 +9,7 @@ use crate::{
     loading::EnemyVisuals,
     player::Player,
     terrain::{ground_heading, walkable_height},
+    world::Area,
     worm_nest::{ORIGIN, VAULTED_CAVERN_CLEAR_MAX_LOCAL, VAULTED_CAVERN_CLEAR_MIN_LOCAL},
 };
 use avian3d::prelude::*;

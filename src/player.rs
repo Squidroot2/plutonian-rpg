@@ -9,12 +9,12 @@ use crate::{
     },
     combat::{CombatSystems, Defense, Health, HealthRecovery, Uumma},
     content::Items,
-    dungeon::Area,
     equipment::Equipment,
     interaction::InteractionSystems,
     inventory::Inventory,
     ranged::RangedCycle,
     weapon::{WeaponAttack, WeaponStance},
+    world::Area,
 };
 use bevy::prelude::*;
 mod animation;
