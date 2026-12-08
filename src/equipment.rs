@@ -352,7 +352,7 @@ fn equip(
         (With<Player>, Without<Dead>),
     >,
     mut notice: ResMut<InventoryNotice>,
-    assets: Option<Res<AssetServer>>,
+    assets: Option<Res<GameAssets>>,
     mut commands: Commands,
 ) {
     if *state.get() != GameState::Playing
@@ -402,7 +402,7 @@ fn equip(
             }
             if let Some(assets) = assets {
                 commands.spawn((
-                    AudioPlayer::new(assets.load("sounds/cloth4.ogg")),
+                    AudioPlayer::new(assets.equip_sound.clone()),
                     PlaybackSettings::DESPAWN.with_volume(bevy::audio::Volume::Linear(0.2)),
                 ));
             }
@@ -427,7 +427,7 @@ fn unequip(
         (With<Player>, Without<Dead>),
     >,
     mut notice: ResMut<InventoryNotice>,
-    assets: Option<Res<AssetServer>>,
+    assets: Option<Res<GameAssets>>,
     mut commands: Commands,
 ) {
     if *state.get() != GameState::Playing
@@ -450,7 +450,7 @@ fn unequip(
             }
             if let Some(assets) = assets {
                 commands.spawn((
-                    AudioPlayer::new(assets.load("sounds/cloth3.ogg")),
+                    AudioPlayer::new(assets.unequip_sound.clone()),
                     PlaybackSettings::DESPAWN.with_volume(bevy::audio::Volume::Linear(0.2)),
                 ));
             }

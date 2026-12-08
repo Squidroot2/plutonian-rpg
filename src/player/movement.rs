@@ -7,6 +7,7 @@ use crate::{
     dialogue::Dialogue,
     equipment::{Equipment, EquipmentSlot},
     inventory::Inventory,
+    loading::GameAssets,
     pool::Pool,
     ui::menu_ui::PlayerMenu,
     weapon::{WeaponAttack, WeaponStance},
@@ -307,7 +308,7 @@ pub(super) struct FootstepCadence(f32);
 
 pub(super) fn footsteps(
     time: Res<Time>,
-    assets: Res<AssetServer>,
+    assets: Option<Res<GameAssets>>,
     mut players: Query<(&Player, &mut FootstepCadence)>,
     mut commands: Commands,
 ) {
@@ -318,10 +319,13 @@ pub(super) fn footsteps(
         }
         elapsed.0 -= time.delta_secs();
         if elapsed.0 <= 0.0 {
-            commands.spawn((
-                AudioPlayer::new(assets.load("sounds/footstep05.ogg")),
-                PlaybackSettings::DESPAWN.with_volume(bevy::audio::Volume::Linear(FOOTSTEP_VOLUME)),
-            ));
+            if let Some(assets) = assets.as_deref() {
+                commands.spawn((
+                    AudioPlayer::new(assets.footstep_sound.clone()),
+                    PlaybackSettings::DESPAWN
+                        .with_volume(bevy::audio::Volume::Linear(FOOTSTEP_VOLUME)),
+                ));
+            }
             elapsed.0 = match player.pace {
                 Pace::Walk => WALK_FOOTSTEP_SECONDS,
                 Pace::Run => RUN_FOOTSTEP_SECONDS,
