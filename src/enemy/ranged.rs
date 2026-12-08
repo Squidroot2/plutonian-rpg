@@ -2,11 +2,10 @@ use super::{EnemyPose, clear_path, no_dialogue};
 use crate::{
     GameState,
     combat::{CombatSystems, Contact, Dead, Hit},
-    dungeon::Area,
     interaction::InteractionSystems,
     player::Player,
     terrain::ground_heading,
-    world::SessionEntity,
+    world::{Area, SessionEntity},
 };
 use avian3d::prelude::*;
 use bevy::prelude::*;

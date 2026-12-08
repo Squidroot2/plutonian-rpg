@@ -276,7 +276,7 @@ fn sprinting_and_jumping_into_the_sealed_gate_stays_on_the_shelf() {
 }
 
 pub(super) fn provoke_guards_and_wait_for_defeat(app: &mut App) {
-    let keeper = WorldLayout::Outpost.keeper();
+    let keeper = WorldLayout::Campaign.keeper();
     place_player(app, keeper + Vec3::new(0.0, 0.905, 1.65));
     let world = app.world_mut();
     let nemi = world
@@ -354,7 +354,7 @@ fn guards_spawn_at_authored_posts_and_return_after_the_shared_alarm() {
         .collect();
     assert_eq!(guards.len(), 2);
 
-    let keeper = WorldLayout::Outpost.keeper();
+    let keeper = WorldLayout::Campaign.keeper();
     place_player(&mut app, keeper + Vec3::new(0.0, 0.905, 1.65));
     let world = app.world_mut();
     let player = world.player_entity();

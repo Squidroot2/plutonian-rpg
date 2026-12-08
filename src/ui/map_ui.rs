@@ -5,9 +5,9 @@ use super::{
 };
 use crate::{
     content::{LandmarkKind, LocationDefinition, Locations},
-    dungeon::Area,
     experience::{DiscoveredLocations, LastDiscovery},
     player::Player,
+    world::Area,
 };
 use bevy::prelude::*;
 

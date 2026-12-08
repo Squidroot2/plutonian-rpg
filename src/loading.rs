@@ -179,31 +179,31 @@ fn load(
         quests: server.load(format!("data://{}", QuestCatalog::PATH)),
         dialogue: server.load("data://dialogue/catalog.dialogue.ron"),
         character: server.load(CHARACTER_MODEL),
-        outpost: (*layout == WorldLayout::Outpost).then(|| {
+        outpost: (*layout == WorldLayout::Campaign).then(|| {
             (
                 server.load(OUTPOST_MODEL),
                 server.load(OUTPOST_COLLISION_MODEL),
             )
         }),
-        relay: (*layout == WorldLayout::Outpost).then(|| {
+        relay: (*layout == WorldLayout::Campaign).then(|| {
             (
                 server.load(RELAY_MODEL),
                 server.load("models/old_relay_collision.glb"),
             )
         }),
-        south_basin: (*layout == WorldLayout::Outpost).then(|| {
+        south_basin: (*layout == WorldLayout::Campaign).then(|| {
             (
                 server.load(SOUTH_BASIN_MODEL),
                 server.load("models/south_basin_collision.glb"),
             )
         }),
-        worm_nest_interior: (*layout == WorldLayout::Outpost).then(|| {
+        worm_nest_interior: (*layout == WorldLayout::Campaign).then(|| {
             (
                 server.load(WORM_NEST_INTERIOR_MODEL),
                 server.load("models/worm_nest_interior_collision.glb"),
             )
         }),
-        crossing: (*layout == WorldLayout::Outpost).then(|| CrossingAssets::load(&server)),
+        crossing: (*layout == WorldLayout::Campaign).then(|| CrossingAssets::load(&server)),
         core: server.load(items[ItemKind::BeaconCore].pickup_model.clone()),
         dummy: server.load("models/practice_dummy.glb"),
         crystal_bolt: server.load(CRYSTAL_BOLT_MODEL),

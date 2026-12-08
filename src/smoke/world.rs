@@ -45,7 +45,7 @@ pub(super) fn drive(
     let position = transform.translation;
     match *phase {
         WorldCheck::StartingTent if controller.grounded => {
-            assert!(position.distance(WorldLayout::Outpost.initial_spawn()) < 0.04);
+            assert!(position.distance(WorldLayout::Campaign.initial_spawn()) < 0.04);
             assert!((orbit.yaw - std::f32::consts::FRAC_PI_2).abs() < 0.01);
             *phase = WorldCheck::TentPhoto(capture(&mut commands, "starting-tent"));
         }
@@ -68,7 +68,7 @@ pub(super) fn drive(
             *phase = WorldCheck::ContinueAfterDeath(entity);
         }
         WorldCheck::ContinueAfterDeath(defeated) if entity != defeated && controller.grounded => {
-            assert!(position.distance(WorldLayout::Outpost.initial_spawn()) < 0.04);
+            assert!(position.distance(WorldLayout::Campaign.initial_spawn()) < 0.04);
             info!(
                 "WORLD SMOKE PASS: walked out of the starting tent and continued through the death screen in {:.2}s",
                 run.0.elapsed().as_secs_f64()

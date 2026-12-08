@@ -7,13 +7,13 @@ use crate::{
     content::Items,
     crossing::village::{Doorway, Homebound},
     dialogue::{Availability, Dialogue, DialogueRegistry, Speaker},
-    dungeon::Area,
     equipment::Equipment,
     interaction::InteractionSystems,
     inventory::Inventory,
     player::{NpcGait, Pace, Player},
     quest::{QuestAction, QuestJournal},
     terrain::{MAX_GROUND_STEP, ground_heading, walkable_height},
+    world::Area,
 };
 use avian3d::prelude::*;
 use bevy::prelude::*;
@@ -305,7 +305,7 @@ pub(crate) fn move_fleeing_actors(
         let mut next_gait = NpcGait::Idle;
         let position = transform.translation;
         let away = (position - player_transform.translation).with_y(0.0);
-        let player_on_surface = controller.area == crate::dungeon::Area::Surface;
+        let player_on_surface = controller.area == Area::Surface;
         let Some((direction, speed)) =
             flee.bypass_change_detection()
                 .plan_motion(position, away, player_on_surface, delta)

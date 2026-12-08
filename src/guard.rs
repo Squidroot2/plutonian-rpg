@@ -8,7 +8,6 @@ use crate::{
     },
     content::{ContentId, Enemies, EnemyArchetype, Items, Npcs, Placements},
     dialogue::{Dialogue, Speaker},
-    dungeon::Area,
     enemy::{self, Enemy, GroundMovement},
     equipment::{Equipment, EquipmentSlot, bind_equipment_attachments},
     experience::ExperienceReward,
@@ -22,7 +21,7 @@ use crate::{
     },
     save::EncounterId,
     weapon::{self, Hand, WeaponAttack, WeaponStance},
-    world::{SessionEntity, SpawnWorld, WorldLayout},
+    world::{Area, SessionEntity, SpawnWorld, WorldLayout},
 };
 use avian3d::prelude::*;
 use bevy::{gltf::Gltf, prelude::*};
@@ -123,7 +122,7 @@ fn spawn_guards(
     npcs: Res<Npcs>,
     items: Res<Items>,
 ) {
-    if *layout != WorldLayout::Outpost {
+    if *layout != WorldLayout::Campaign {
         return;
     }
     let scene = models
@@ -590,7 +589,7 @@ mod tests {
         for entry in crate::content::test_placements().guard_posts() {
             assert!(security.defends(Area::Surface, entry.home().translation));
         }
-        assert!(security.defends(Area::Surface, WorldLayout::Outpost.keeper()));
+        assert!(security.defends(Area::Surface, WorldLayout::Campaign.keeper()));
         assert!(security.defends(Area::Surface, center + Vec3::X * OUTPOST_RADIUS_M));
         assert!(!security.defends(Area::Surface, center + Vec3::X * (OUTPOST_RADIUS_M + 0.1)));
         assert!(!security.defends(Area::OldRelay, center));

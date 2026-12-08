@@ -56,10 +56,10 @@ fn check_entrance_views(
     let filter = SpatialQueryFilter::from_excluded_entities(actors.iter());
     for (label, origin) in [
         ("Old Relay hatch", HATCH + Vec3::Y * 1.2),
-        ("Nemi", WorldLayout::Outpost.keeper() + Vec3::Y * 2.0),
+        ("Nemi", WorldLayout::Campaign.keeper() + Vec3::Y * 2.0),
         (
             "Outpost start",
-            WorldLayout::Outpost.start() + Vec3::Y * 0.8,
+            WorldLayout::Campaign.start() + Vec3::Y * 0.8,
         ),
         ("South courtyard", Vec3::new(0.0, 1.0, 16.0)),
     ] {
@@ -101,8 +101,8 @@ fn check_village_orbit_views(spatial: &SpatialQuery, filter: &SpatialQueryFilter
         .into_iter()
         .flat_map(|x| [-8.0, 4.0, 17.0].map(|z| Vec3::new(x, 0.1, z)));
     let origins = [
-        WorldLayout::Outpost.initial_spawn(),
-        WorldLayout::Outpost.start(),
+        WorldLayout::Campaign.initial_spawn(),
+        WorldLayout::Campaign.start(),
     ]
     .into_iter()
     .chain(courtyard);
@@ -269,7 +269,7 @@ fn player_reaches_the_first_chamber_draws_entrance_hushcap_fire_and_climbs_out()
     let mut app = playing_game();
     step_until(&mut app, 100, |world| world.actor_data::<Player>().grounded);
     let start = app.world().actor_data::<Transform>().translation;
-    assert!(start.distance(WorldLayout::Outpost.initial_spawn()) < 0.2);
+    assert!(start.distance(WorldLayout::Campaign.initial_spawn()) < 0.2);
 
     set_sprint_input(&mut app, ButtonState::Pressed);
     follow_route(&mut app, BASIN_APPROACH);

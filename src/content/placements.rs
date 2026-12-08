@@ -1,6 +1,5 @@
 use super::{Catalog, ContentId, Enemies, EnemyArchetype, Items, NpcId, Npcs};
 use crate::{
-    dungeon::Area,
     enemy,
     guard::GuardPost,
     inventory::Pickup,
@@ -8,7 +7,7 @@ use crate::{
     save::EncounterId,
     storage::{ChestId, ChestStorage},
     terrain::ground_heading,
-    world::{SpawnWorld, WorldLayout},
+    world::{Area, SpawnWorld, WorldLayout},
 };
 use bevy::prelude::*;
 use serde::Deserialize;
@@ -376,7 +375,7 @@ pub(super) fn spawn_encounters(
     visuals: Res<EnemyVisuals>,
     mut commands: Commands,
 ) {
-    if *layout != WorldLayout::Outpost {
+    if *layout != WorldLayout::Campaign {
         return;
     }
     for entry in &placements.encounters {

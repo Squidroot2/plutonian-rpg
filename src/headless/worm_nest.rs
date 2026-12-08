@@ -400,7 +400,7 @@ fn assert_reentry_failed_probe_and_fall_recovery(app: &mut App) {
         BROODMOTHER_ANCHOR_LOCAL,
     ] {
         assert!(
-            in_recovery_bounds(WorldLayout::Outpost, ORIGIN + local + Vec3::Y),
+            in_recovery_bounds(WorldLayout::Campaign, ORIGIN + local + Vec3::Y),
             "interior point {local} must sit inside Outpost recovery bounds"
         );
     }
@@ -426,7 +426,7 @@ fn assert_reentry_failed_probe_and_fall_recovery(app: &mut App) {
             .actor_data::<Transform>()
             .translation
             .xz()
-            .distance(WorldLayout::Outpost.start().xz())
+            .distance(WorldLayout::Campaign.start().xz())
             < 0.1
     );
     assert!(
@@ -773,7 +773,7 @@ fn assert_centiworm_death_fade_loot_and_renewal(
         .actor_data_mut::<crate::player::PlayerName>()
         .0 = "Worm Nest Test".into();
     app.world_mut().actor_data_mut::<Player>().area = Area::Surface;
-    super::outpost::place_player(app, WorldLayout::Outpost.start());
+    super::outpost::place_player(app, WorldLayout::Campaign.start());
     for _ in 0..crate::save::RESPAWN_DAYS {
         let bed = app
             .world_mut()
@@ -1163,7 +1163,7 @@ fn assert_broodmother_disengage_and_surface_reset(app: &mut App, broodmother: En
     });
     let health_before_surface_retreat = app.world().actor_data::<Health>().current();
     app.world_mut().actor_data_mut::<Player>().area = Area::Surface;
-    super::outpost::place_player(app, WorldLayout::Outpost.start());
+    super::outpost::place_player(app, WorldLayout::Campaign.start());
     step_until(app, 300, |world| {
         world.get::<MeleePursuit>(broodmother).map(|p| p.phase) == Some(MeleePhase::Waiting)
     });
@@ -1301,7 +1301,7 @@ fn assert_broodmother_defeat_loot_drones_renewal_and_checkpoint_reload(
         .actor_data_mut::<crate::player::PlayerName>()
         .0 = "Broodmother Test".into();
     app.world_mut().actor_data_mut::<Player>().area = Area::Surface;
-    super::outpost::place_player(app, WorldLayout::Outpost.start());
+    super::outpost::place_player(app, WorldLayout::Campaign.start());
     for _ in 0..crate::save::RESPAWN_DAYS {
         let bed = app
             .world_mut()
@@ -1804,7 +1804,7 @@ fn assert_moth_disengage_and_surface_reset(app: &mut App, west: Entity, west_hom
         )
     });
     app.world_mut().actor_data_mut::<Player>().area = Area::Surface;
-    super::outpost::place_player(app, WorldLayout::Outpost.start());
+    super::outpost::place_player(app, WorldLayout::Campaign.start());
     assert!(!matches!(
         app.world().get::<BoundedFlight>(west).map(|f| f.phase),
         Some(FlightPhase::Windup { .. })
@@ -1984,7 +1984,7 @@ fn assert_moth_renewal_and_checkpoint_reload(
         .actor_data_mut::<crate::player::PlayerName>()
         .0 = "Gullet Moth Test".into();
     app.world_mut().actor_data_mut::<Player>().area = Area::Surface;
-    super::outpost::place_player(app, WorldLayout::Outpost.start());
+    super::outpost::place_player(app, WorldLayout::Campaign.start());
     for _ in 0..crate::save::RESPAWN_DAYS {
         let bed = app
             .world_mut()
@@ -2167,7 +2167,7 @@ fn assert_interior_route_and_clearances(
     player_capsule: Single<&Collider, With<Player>>,
 ) {
     let filter = static_filter_query(&actors);
-    let layout = WorldLayout::Outpost;
+    let layout = WorldLayout::Campaign;
     let anchors = [
         ("exit", INTERIOR_EXIT_LOCAL),
         ("landing", INTERIOR_LANDING_LOCAL),
@@ -2473,7 +2473,7 @@ fn sleep_days_at_outpost_bed(app: &mut App, days: u32) {
         .actor_data_mut::<crate::player::PlayerName>()
         .0 = "Worm Nest Quest".into();
     app.world_mut().actor_data_mut::<Player>().area = Area::Surface;
-    super::outpost::place_player(app, WorldLayout::Outpost.start());
+    super::outpost::place_player(app, WorldLayout::Campaign.start());
     for _ in 0..days {
         let bed = app
             .world_mut()

@@ -59,7 +59,7 @@ use crate::{
         Recipes,
     },
     dialogue::{Dialogue, DialogueClick},
-    dungeon::{Area, DungeonProgress},
+    dungeon::DungeonProgress,
     enemy::EncounterClass,
     equipment::{Equipment, EquipmentSlot},
     experience::{
@@ -82,7 +82,7 @@ use crate::{
     ui::inventory_ui::InventoryUiState,
     ui::menu_ui::PlayerMenu,
     ui::quest_ui::{QuestSelection, QuestSubtab},
-    world::SessionEntity,
+    world::{Area, SessionEntity},
 };
 use avian3d::prelude::Collider;
 use bevy::prelude::*;

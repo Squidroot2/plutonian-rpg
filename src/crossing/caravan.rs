@@ -7,7 +7,6 @@ use crate::{
     content::{ContentId, Items, NpcId, Npcs},
     crafting::METHANE_POUCH_RECIPE,
     dialogue::{DialogueContextMut, DialogueRegistry, ReplyId},
-    dungeon::Area,
     equipment::bind_equipment_attachments,
     inventory::ItemKind,
     loading::GameAssets,
@@ -18,7 +17,7 @@ use crate::{
     terrain::{ground_heading, walkable_height},
     trading::{Merchant, item_prices},
     weapon::{WeaponAttack, WeaponStance},
-    world::SessionEntity,
+    world::{Area, SessionEntity},
 };
 use avian3d::prelude::*;
 use bevy::{

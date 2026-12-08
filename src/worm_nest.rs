@@ -4,14 +4,14 @@ use crate::{
     combat::{ActorDefeated, CombatSystems, ConfirmedHit, Dead},
     content::LocationId,
     dialogue::{DialogueRegistry, NoticeId},
-    dungeon::{Area, DungeonTarget},
+    dungeon::DungeonTarget,
     experience::{DiscoveredLocations, ExperienceUpdates},
     interaction::{CorpseLoot, unobstructed},
     loading::{GameAssets, LoadStatus, spawn_static_scenes},
     player::{PLAYER_GROUND_OFFSET, Player},
     quest::{QuestAction, QuestJournal},
     save::EncounterId,
-    world::{SessionEntity, SpawnWorld, WorldLayout},
+    world::{Area, SessionEntity, SpawnWorld, WorldLayout},
 };
 use avian3d::prelude::{ColliderConstructorHierarchyReady, SpatialQuery};
 use bevy::{gltf::Gltf, prelude::*};
@@ -102,7 +102,7 @@ pub(crate) fn sync_discovery_quest(
     discovered: &DiscoveredLocations,
     layout: WorldLayout,
 ) {
-    if layout == WorldLayout::Outpost
+    if layout == WorldLayout::Campaign
         && discovered.0.contains(&LOCATION_ID)
         && !journal.has_occurred(QuestAction::DiscoveredWormNest)
     {

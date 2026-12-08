@@ -150,7 +150,7 @@ pub(crate) fn create_from_json(input: &Path, output: &Path) -> io::Result<()> {
         .map_err(invalid_save)?;
     let quests: QuestCatalog = content::read_ron(data.join(QuestCatalog::PATH))?;
     quests.validate().map_err(invalid_save)?;
-    QuestJournal::from_snapshot(quests, WorldLayout::Outpost, &snapshot.journal)
+    QuestJournal::from_snapshot(quests, WorldLayout::Campaign, &snapshot.journal)
         .map_err(invalid_save)?;
     if inspection_data(&snapshot)? != json {
         return Err(invalid_save(

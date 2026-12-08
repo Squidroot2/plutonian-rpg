@@ -6,7 +6,6 @@ use bevy::{input::mouse::AccumulatedMouseScroll, prelude::*, ui::RelativeCursorP
 use crate::{
     GameState,
     content::Items,
-    dungeon::Area,
     interaction::{ActiveChest, ActiveRack, INTERACT_HEIGHT, INTERACT_RANGE, unobstructed},
     inventory::{Inventory, InventoryKey, ItemKind},
     player::Player,
@@ -16,6 +15,7 @@ use crate::{
         button, interaction_modal, scroll_hovered, scrollable_pane, set_display, wide_panel,
     },
     ui::{format_weight_kg, inventory_ui::chamber_label, text_style},
+    world::Area,
 };
 
 pub(crate) struct StorageUiPlugin;
