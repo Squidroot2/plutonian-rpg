@@ -46,7 +46,7 @@ impl SaveSlot {
         self.directory.as_deref()
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "headless"))]
     pub(crate) fn open(directory: Option<PathBuf>) -> Self {
         let mut slot = Self::new(directory);
         slot.refresh();

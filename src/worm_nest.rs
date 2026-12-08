@@ -67,7 +67,7 @@ pub(crate) const APPROACH_BEND_MID_LOCAL: Vec3 = Vec3::new(-11.5, 0.0, -34.0);
 #[cfg(test)]
 pub(crate) const APPROACH_CORNER_LOCAL: Vec3 = Vec3::new(-16.0, 0.0, -34.0);
 /// Point inside the reveal throat where the Broodmother first becomes unobstructed (local to `ORIGIN`).
-#[cfg(any(test, feature = "smoke"))]
+#[cfg(any(test, feature = "smoke", feature = "headless"))]
 pub(crate) const REVEAL_POINT_LOCAL: Vec3 = Vec3::new(-16.0, 0.0, -39.0);
 /// Authored Broodmother chamber anchor (local to `ORIGIN`).
 #[cfg(any(test, feature = "smoke"))]

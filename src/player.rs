@@ -168,17 +168,18 @@ pub struct Player {
 pub(crate) type PlayerRead<'w, 's, T> = Single<'w, 's, Ref<'static, T>, With<Player>>;
 pub(crate) type PlayerWrite<'w, 's, T> = Single<'w, 's, &'static mut T, With<Player>>;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "headless"))]
 pub(crate) trait PlayerWorldExt {
     fn player_entity(&self) -> Entity;
     fn actor_data<T: Component>(&self) -> &T;
     fn actor_data_mut<T: Component<Mutability = bevy::ecs::component::Mutable>>(
         &mut self,
     ) -> Mut<'_, T>;
+    #[allow(dead_code, reason = "used by headless unit tests")]
     fn set_player_data(&mut self, data: impl Bundle);
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "headless"))]
 impl PlayerWorldExt for World {
     fn player_entity(&self) -> Entity {
         self.try_query_filtered::<Entity, With<Player>>()

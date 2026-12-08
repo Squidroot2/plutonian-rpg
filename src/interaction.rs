@@ -22,14 +22,14 @@ use crate::{
     world::Area,
 };
 use avian3d::prelude::*;
-#[cfg(any(test, feature = "smoke"))]
+#[cfg(any(test, feature = "smoke", feature = "headless"))]
 use bevy::camera::NormalizedRenderTarget;
-#[cfg(any(test, feature = "smoke"))]
+#[cfg(any(test, feature = "smoke", feature = "headless"))]
 use bevy::picking::{
     backend::HitData,
     pointer::{Location, PointerButton, PointerId},
 };
-#[cfg(any(test, feature = "smoke"))]
+#[cfg(any(test, feature = "smoke", feature = "headless"))]
 use bevy::window::WindowRef;
 use bevy::{ecs::query::QueryData, prelude::*};
 
@@ -84,7 +84,7 @@ const HATCH_INTERACTION_OFFSET: f32 = 0.65;
 
 /// Build a primary pointer click on `entity` for unit tests and smoke drivers,
 /// which trigger UI observers directly instead of synthesizing OS input.
-#[cfg(any(test, feature = "smoke"))]
+#[cfg(any(test, feature = "smoke", feature = "headless"))]
 pub(crate) fn pointer_click(entity: Entity, window: Entity, camera: Entity) -> PointerClick {
     PointerClick {
         entity,

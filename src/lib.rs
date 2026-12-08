@@ -24,10 +24,14 @@ mod enemy;
 mod equipment;
 mod experience;
 mod food;
+#[cfg(any(test, feature = "headless"))]
+pub mod golden_capture;
 mod guard;
 mod gullet_moth;
 #[cfg(test)]
 mod headless;
+#[cfg(any(test, feature = "headless"))]
+mod headless_harness;
 mod hushcap;
 mod interaction;
 mod inventory;
@@ -259,6 +263,6 @@ fn add_game_plugins(
 #[derive(Clone, Copy)]
 enum CombatAudio {
     Enabled,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "headless"))]
     Disabled,
 }

@@ -74,9 +74,39 @@ def build(fixtures, command):
             print(f"Generated {output.relative_to(ROOT)}")
 
 
+def recapture(scenario, check_command):
+    environment = os.environ.copy()
+    environment.setdefault("BEVY_ASSET_ROOT", str(ROOT))
+    subprocess.run(
+        [
+            "cargo",
+            "run",
+            "--locked",
+            "--quiet",
+            "--features",
+            "headless",
+            "--bin",
+            "plutonian-golden-capture",
+            "--",
+            scenario,
+        ],
+        check=True,
+        cwd=ROOT,
+        env=environment,
+    )
+    fixture = FIXTURES / scenario / f"{scenario}.json"
+    with tempfile.TemporaryDirectory(prefix="plutonian-golden-") as temp:
+        regenerate(Path(temp), [fixture], check_command, check=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="Round-trip in a temporary directory")
+    parser.add_argument(
+        "--recapture",
+        metavar="SCENARIO",
+        help="Recapture a scripted headless fixture and round-trip-check it",
+    )
     parser.add_argument("--binary", type=Path, help="Use an already built plutonian-save")
     args = parser.parse_args()
     command = [args.binary.resolve()] if args.binary else [
@@ -84,9 +114,11 @@ def main():
     ]
     fixtures = sorted(FIXTURES.glob("*/*.json"))
     try:
-        if not fixtures:
+        if args.recapture:
+            recapture(args.recapture, command)
+        elif not fixtures:
             raise ValueError(f"No JSON fixtures in {FIXTURES}")
-        if args.check:
+        elif args.check:
             with tempfile.TemporaryDirectory(prefix="plutonian-golden-") as temp:
                 regenerate(Path(temp), fixtures, command, check=True)
         else:

@@ -75,6 +75,27 @@ The normal save directory and any separate capture directory are unaffected.
 The game uses this save directory for listing, loading, saving, and deleting saves.
 A bed save made while testing is removed by the next successful build.
 
+## Recapture a scripted fixture
+
+Headless-derived fixtures can be recaptured reproducibly without manual gameplay:
+
+```sh
+python3 scripts/saves/golden_saves.py --recapture after-broodmother
+```
+
+This runs the headless scenario,
+writes a tent bed save into a temporary directory,
+exports the inspected JSON to `golden-saves/after-broodmother/after-broodmother.json`,
+and runs the `--check` round-trip verification on the updated fixture.
+
+To list available scenarios or write to an explicit path,
+invoke the capture binary directly:
+
+```sh
+cargo run --locked --features headless --bin plutonian-golden-capture -- --list
+cargo run --locked --features headless --bin plutonian-golden-capture -- after-broodmother --output /tmp/after-broodmother.json
+```
+
 ## Capture a new fixture
 
 1. Launch the game with a separate directory for the capture.
