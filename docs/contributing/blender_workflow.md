@@ -45,7 +45,7 @@ Runtime exports are checked in under `assets/models/`, so Blender is not needed 
 | `worm_nest_interior`, `worm_nest_interior_collision` | Four-stage underground Worm Nest interior scenery and its hidden collision geometry |
 | `listening_flats`, `listening_flats_collision` | Crossing road, valley, and perimeter collision |
 | `nivalis_gate`, `vellik`, `crossing_wagon` | Moving gate leaf and caravan models |
-| `worm_meat`, `roach_meat`, `mycelium`, `centiworm_chitin` | Corpse loot pickup models |
+| `worm_meat`, `roach_meat`, `mycelium`, `centiworm_chitin`, `gullet_membrane` | Corpse loot pickup models |
 | `tuber_plant` | South Basin tuber plant gatherable, used as the Tuber pickup model |
 | `field_armor`, `reinforced_armor`, `field_helmet`, `reinforced_helmet` | Equipment sources, each exporting pickup and `_worn` GLBs |
 | `field_spear`, `trident` | Weapons sharing the spear animations, each exporting pickup and `_worn` GLBs |

@@ -2551,10 +2551,12 @@ def build_hushcap_group():
     mycelium()
 
 
-def build_gullet_moth():
+def build_gullet_moth_group():
     reset()
     gullet_moth.build()
     save_export('gullet_moth')
+    reset()
+    gullet_moth.build_membrane_pickup()
 
 
 def build_centiworm_group():
@@ -2614,7 +2616,7 @@ ASSET_REGISTRY = (
     AssetEntry('--roach', ('relay_roach',), relay_roach, export_order=10, rebuild_order=10),
     AssetEntry('--hushcap', ('hushcap', 'mycelium'), build_hushcap_group,
                export_selector=True, export_order=11, rebuild_order=11),
-    AssetEntry('--gullet-moth', ('gullet_moth',), build_gullet_moth,
+    AssetEntry('--gullet-moth', ('gullet_moth', 'gullet_membrane'), build_gullet_moth_group,
                export_selector=True, export_order=12, rebuild_order=21),
     AssetEntry('--centiworm', ('centiworm', 'centiworm_chitin'), build_centiworm_group,
                export_selector=True, export_order=28, rebuild_order=22),
