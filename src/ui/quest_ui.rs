@@ -7,7 +7,7 @@ use crate::{
         CAVERN_HUSHCAP_GOAL, CONTAIN_THE_HUSHCAPS, MYCELIUM_GOAL, QuestDefinition, QuestJournal,
         QuestOutcome, QuestProgress, QuestStatus, TOVANS_MYCELIUM,
     },
-    ui::menu_ui::{BUTTON, MenuTab, PlayerMenu, SELECTED, button, scroll_pane},
+    ui::menu_ui::{BUTTON, MenuTab, PlayerMenu, SELECTED, button, column, scroll_pane},
     ui::text_style,
 };
 use bevy::prelude::*;
@@ -66,7 +66,7 @@ impl QuestSubtab {
 }
 
 #[derive(Component)]
-struct QuestSubtabButton(QuestSubtab);
+pub(crate) struct QuestSubtabButton(pub(crate) QuestSubtab);
 #[derive(Component)]
 struct QuestList;
 #[derive(Component)]
@@ -103,8 +103,40 @@ impl Plugin for QuestUiPlugin {
 }
 
 pub(crate) fn spawn(page: &mut ChildSpawnerCommands) {
-    page.spawn((QuestList, scroll_pane(MenuTab::Quest, percent(32))));
-    page.spawn((QuestDetails, scroll_pane(MenuTab::Quest, percent(68))));
+    page.spawn(Node {
+        width: percent(100),
+        ..column()
+    })
+    .with_children(|page| {
+        page.spawn(Node {
+            column_gap: px(8),
+            row_gap: px(8),
+            flex_wrap: FlexWrap::Wrap,
+            flex_shrink: 0.0,
+            ..default()
+        })
+        .with_children(|bar| {
+            for &subtab in QuestSubtab::VARIANTS {
+                bar.spawn((QuestSubtabButton(subtab), button()))
+                    .observe(select_subtab)
+                    .with_child((
+                        Text::new(subtab.label()),
+                        text_style(17.0),
+                        Pickable::IGNORE,
+                    ));
+            }
+        });
+        page.spawn(Node {
+            column_gap: px(12),
+            flex_grow: 1.0,
+            min_height: px(0),
+            ..default()
+        })
+        .with_children(|panes| {
+            panes.spawn((QuestList, scroll_pane(MenuTab::Quest, percent(32))));
+            panes.spawn((QuestDetails, scroll_pane(MenuTab::Quest, percent(68))));
+        });
+    });
 }
 
 /// The quest log always opens on the Active subtab.
@@ -153,28 +185,9 @@ fn rebuild_list(
     children: Option<&Children>,
     visible: &[(&QuestDefinition, &QuestProgress)],
     selection: &QuestSelection,
-    current: QuestSubtab,
 ) {
     clear(commands, children);
     commands.entity(entity).with_children(|list| {
-        list.spawn(Node {
-            flex_direction: FlexDirection::Row,
-            column_gap: px(8),
-            flex_shrink: 0.0,
-            ..default()
-        })
-        .with_children(|bar| {
-            for &sub in QuestSubtab::VARIANTS {
-                bar.spawn((QuestSubtabButton(sub), button()))
-                    .insert(BackgroundColor(if sub == current {
-                        SELECTED
-                    } else {
-                        BUTTON
-                    }))
-                    .observe(select_subtab)
-                    .with_child((Text::new(sub.label()), text_style(17.0), Pickable::IGNORE));
-            }
-        });
         if visible.is_empty() {
             list.spawn((Text::new("None"), text_style(15.0), Pickable::IGNORE));
         }
@@ -201,9 +214,15 @@ fn sync(
     mut selection: ResMut<QuestSelection>,
     list: Query<(Entity, Option<&Children>), With<QuestList>>,
     mut details: Query<(Entity, Option<&Children>, &mut ScrollPosition), With<QuestDetails>>,
-    mut rows: Query<(&QuestRow, &mut BackgroundColor)>,
+    mut rows: Query<(&QuestRow, &mut BackgroundColor), Without<QuestSubtabButton>>,
+    mut buttons: Query<(&QuestSubtabButton, &mut BackgroundColor)>,
     mut previous: Local<Option<String>>,
 ) {
+    if subtab.is_changed() {
+        for (button, mut background) in &mut buttons {
+            background.set_if_neq(row_background(button.0 == *subtab));
+        }
+    }
     if !(selection.is_changed() || journal.is_changed() || subtab.is_changed()) {
         return;
     }
@@ -217,14 +236,7 @@ fn sync(
     if (journal.is_changed() || subtab.is_changed())
         && let Ok((entity, children)) = list.single()
     {
-        rebuild_list(
-            &mut commands,
-            entity,
-            children,
-            &visible,
-            &selection,
-            *subtab,
-        );
+        rebuild_list(&mut commands, entity, children, &visible, &selection);
     }
     let selection_changed = *previous != selection.0;
     if selection_changed {
@@ -404,10 +416,9 @@ mod tests {
         let mut menu = PlayerMenu::default();
         menu.show(MenuTab::Quest);
         app.insert_resource(menu);
-        app.world_mut()
-            .spawn((QuestList, ScrollPosition::default()));
-        app.world_mut()
-            .spawn((QuestDetails, ScrollPosition::default()));
+        app.add_systems(Startup, |mut commands: Commands| {
+            commands.spawn(Node::default()).with_children(spawn);
+        });
         app.update();
         app
     }

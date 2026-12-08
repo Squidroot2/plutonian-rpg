@@ -172,6 +172,7 @@ impl Plugin for SmokePlugin {
                     PreUpdate,
                     nemi::drive
                         .after(InputSystems)
+                        .before(PickingSystems::ProcessInput)
                         .before(crate::ui::pause)
                         .run_if(in_state(GameState::Playing)),
                 );

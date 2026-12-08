@@ -1,7 +1,7 @@
 //! Exercise the hostile quest branch with the real spear and interaction input.
-use super::{SmokeCommands, capture, inventory::pointer_click};
+use super::{SmokeCommands, capture};
 use crate::{
-    camera::{FollowCamera, Orbit},
+    camera::Orbit,
     combat::{Dead, Health},
     combat_feedback::DeathAnimation,
     content::{Items, Locations},
@@ -17,12 +17,18 @@ use crate::{
     player::{CharacterProgress, Dodge, Player},
     quest::{Beacon, LAST_LIGHT, OLD_RELAY, QuestJournal, QuestStatus, RELIGHT_BEACON},
     ui::menu_ui::{MenuTab, PlayerMenu},
-    ui::quest_ui::{QuestRow, QuestSelection},
+    ui::quest_ui::{QuestRow, QuestSelection, QuestSubtab, QuestSubtabButton},
     weapon::{GRIP_SIDE, WeaponAttack},
     world::Area,
 };
 use avian3d::prelude::*;
-use bevy::{app::AppExit, prelude::*};
+use bevy::{
+    app::AppExit,
+    camera::NormalizedRenderTarget,
+    picking::pointer::{Location, PointerAction, PointerButton, PointerId, PointerInput},
+    prelude::*,
+    window::{PrimaryWindow, WindowRef},
+};
 
 #[derive(Resource, Debug, Default)]
 pub(super) enum Check {
@@ -40,7 +46,8 @@ pub(super) enum Check {
     Refusal,
     OpenLog,
     SelectFailure,
-    SelectFailedSubtab,
+    PressFailedSubtab,
+    ReleaseFailedSubtab,
     CloseLog,
     FinishRecovering,
     Collapse,
@@ -107,11 +114,12 @@ pub(super) fn drive(
     (lights, animations, rows): (
         Query<&PointLight, With<Beacon>>,
         Query<&AnimationPlayer>,
-        Query<(Entity, &QuestRow)>,
+        Query<&QuestRow>,
     ),
-    (window, camera): (
-        Query<Entity, With<Window>>,
-        Query<Entity, With<FollowCamera>>,
+    (window, subtabs, pointer): (
+        Single<(Entity, &Window), With<PrimaryWindow>>,
+        Query<(&QuestSubtabButton, &ComputedNode, &UiGlobalTransform)>,
+        MessageWriter<PointerInput>,
     ),
     (mut keys, mut mouse, orbit): (
         ResMut<ButtonInput<KeyCode>>,
@@ -173,11 +181,12 @@ pub(super) fn drive(
         | Check::Refusal
         | Check::OpenLog
         | Check::SelectFailure
-        | Check::SelectFailedSubtab
+        | Check::PressFailedSubtab
+        | Check::ReleaseFailedSubtab
         | Check::CloseLog => check_nemi_reactions(
             &items, stage, home, nemi, quest, dialogue, &catalog, log, selection, bag, equipment,
-            rows, window, camera, keys, mouse, orbit, commands, player, dodge, transform, thrust,
-            health, position, dead, collider, reward, xp, progress, discovered, &locations,
+            rows, window, subtabs, pointer, keys, mouse, orbit, commands, player, dodge, transform,
+            thrust, health, position, dead, collider, reward, xp, progress, discovered, &locations,
             fixture, aim, near,
         ),
         Check::FinishRecovering
@@ -207,9 +216,10 @@ fn check_nemi_reactions(
     selection: Res<QuestSelection>,
     mut bag: PlayerWrite<Inventory>,
     mut equipment: PlayerWrite<Equipment>,
-    rows: Query<(Entity, &QuestRow)>,
-    window: Query<Entity, With<Window>>,
-    camera: Query<Entity, With<FollowCamera>>,
+    rows: Query<&QuestRow>,
+    window: Single<(Entity, &Window), With<PrimaryWindow>>,
+    subtabs: Query<(&QuestSubtabButton, &ComputedNode, &UiGlobalTransform)>,
+    mut pointer: MessageWriter<PointerInput>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut mouse: ResMut<ButtonInput<MouseButton>>,
     mut orbit: ResMut<Orbit>,
@@ -330,26 +340,37 @@ fn check_nemi_reactions(
             assert!(log.is_on(MenuTab::Quest));
             assert!(
                 rows.iter()
-                    .any(|(_, row)| row.id == RELIGHT_BEACON && row.status == QuestStatus::Active)
+                    .any(|row| row.id == RELIGHT_BEACON && row.status == QuestStatus::Active)
             );
-            // The log opens on the Active subtab; step left to Failed.
-            keys.press(KeyCode::ArrowLeft);
-            *stage = Check::SelectFailedSubtab;
+            pointer.write(failed_subtab_input(
+                &subtabs,
+                *window,
+                PointerAction::Move { delta: Vec2::ZERO },
+            ));
+            *stage = Check::PressFailedSubtab;
         }
-        Check::SelectFailedSubtab => {
-            assert!(log.is_on(MenuTab::Quest));
-            let (row, _) = rows
-                .iter()
-                .find(|(_, row)| row.id == LAST_LIGHT && row.status == QuestStatus::Failed)
-                .expect("The Last Light should appear under Failed");
-            commands.ecs.trigger(pointer_click(
-                row,
-                window.single().expect("window"),
-                camera.single().expect("camera"),
+        Check::PressFailedSubtab => {
+            pointer.write(failed_subtab_input(
+                &subtabs,
+                *window,
+                PointerAction::Press(PointerButton::Primary),
+            ));
+            *stage = Check::ReleaseFailedSubtab;
+        }
+        Check::ReleaseFailedSubtab => {
+            pointer.write(failed_subtab_input(
+                &subtabs,
+                *window,
+                PointerAction::Release(PointerButton::Primary),
             ));
             *stage = Check::CloseLog;
         }
         Check::CloseLog => {
+            assert!(
+                rows.iter()
+                    .any(|row| row.id == LAST_LIGHT && row.status == QuestStatus::Failed),
+                "clicking the Failed subtab must show The Last Light"
+            );
             assert_eq!(selection.selected(), Some(LAST_LIGHT));
             capture(&mut commands, "nemi-quest-failed");
             keys.press(KeyCode::Tab);
@@ -357,6 +378,30 @@ fn check_nemi_reactions(
         }
         _ => {}
     }
+}
+
+fn failed_subtab_input(
+    subtabs: &Query<(&QuestSubtabButton, &ComputedNode, &UiGlobalTransform)>,
+    (window, settings): (Entity, &Window),
+    action: PointerAction,
+) -> PointerInput {
+    let (_, layout, transform) = subtabs
+        .iter()
+        .find(|(button, _, _)| button.0 == QuestSubtab::Failed)
+        .expect("the quest log has a Failed subtab");
+    assert!(layout.size().min_element() > 0.0);
+    PointerInput::new(
+        PointerId::Mouse,
+        Location {
+            target: NormalizedRenderTarget::Window(
+                WindowRef::Primary
+                    .normalize(Some(window))
+                    .expect("primary window"),
+            ),
+            position: transform.translation / settings.scale_factor(),
+        },
+        action,
+    )
 }
 
 fn check_solo_route(
