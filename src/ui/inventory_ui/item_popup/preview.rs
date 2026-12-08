@@ -12,7 +12,7 @@ use crate::{content::Items, inventory::ItemKind, loading::GameAssets};
 pub(super) const DISPLAY_SIZE_PX: f32 = 122.0;
 const TEXTURE_SIZE_PX: u32 = 256;
 const PREVIEW_LAYER: usize = 1;
-const ROTATION_RAD_PER_S: f32 = 0.65;
+pub(super) const ROTATION_RAD_PER_S: f32 = 0.65;
 const CAMERA_DISTANCE: f32 = 1.65;
 const KEY_LIGHT_LUX: f32 = 5_000.0;
 const AMBIENT_LIGHT: f32 = 350.0;

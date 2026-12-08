@@ -237,7 +237,7 @@ pub(super) fn register(app: &mut App) {
             (
                 sync_view.run_if(popup_view_changed),
                 refresh.run_if(popup_content_changed),
-                preview::rotate,
+                preview::rotate.run_if(any_with_component::<preview::Turntable>),
             )
                 .chain()
                 .after(reconcile_selection)
@@ -1028,5 +1028,65 @@ mod tests {
         assert_eq!(equipment.get(EquipmentSlot::MainHand), Some(item));
         assert!(!equipment.is_loaded(EquipmentSlot::MainHand));
         assert!(!world.resource::<InventoryUiState>().popup_is_open());
+    }
+
+    fn update_last_runs(app: &mut App) -> Vec<bevy::ecs::change_detection::Tick> {
+        app.world_mut().schedule_scope(Update, |_, schedule| {
+            schedule
+                .systems()
+                .expect("Update schedule is initialized")
+                .map(|(_, system)| system.get_last_run())
+                .collect()
+        })
+    }
+
+    #[test]
+    fn preview_rotate_does_not_run_when_no_popup_is_open() {
+        let mut app = app(Inventory::default(), Equipment::default());
+        app.update();
+        let before = update_last_runs(&mut app);
+        app.update();
+        let without_turntable = update_last_runs(&mut app);
+
+        app.world_mut()
+            .spawn((preview::Turntable, Transform::IDENTITY));
+        app.update();
+        let with_turntable = update_last_runs(&mut app);
+
+        let newly_ran: Vec<_> = before
+            .iter()
+            .zip(&without_turntable)
+            .zip(&with_turntable)
+            .filter(|((a, b), c)| a == b && b != c)
+            .collect();
+        assert_eq!(newly_ran.len(), 1);
+    }
+
+    #[test]
+    fn preview_turntable_rotates_at_configured_rate_while_present() {
+        use bevy::time::TimeUpdateStrategy;
+        use std::time::Duration;
+
+        let mut app = app(Inventory::default(), Equipment::default());
+        let dt_secs = 0.2_f32;
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(
+            dt_secs,
+        )));
+        let turntable = app
+            .world_mut()
+            .spawn((preview::Turntable, Transform::IDENTITY))
+            .id();
+        app.update();
+
+        let transform = app
+            .world()
+            .get::<Transform>(turntable)
+            .expect("turntable still exists");
+        let expected = Quat::from_rotation_y(dt_secs * preview::ROTATION_RAD_PER_S);
+        assert!(
+            transform.rotation.angle_between(expected) < 1e-5,
+            "expected rotation {expected:?}, got {:?}",
+            transform.rotation
+        );
     }
 }
