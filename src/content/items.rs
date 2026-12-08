@@ -43,9 +43,10 @@ impl ItemKind {
     pub const HushcapStaff: Self = Self(ContentId::new("hushcap_staff"));
     pub const HealManual: Self = Self(ContentId::new("heal_manual"));
     pub const CrystalBoltManual: Self = Self(ContentId::new("crystal_bolt_manual"));
+    pub const HealingPotion: Self = Self(ContentId::new("healing_potion"));
 
     pub const MATERIALS: [Self; 3] = [Self::Battery, Self::Scrap, Self::MethanePouch];
-    const REQUIRED: [Self; 23] = [
+    const REQUIRED: [Self; 24] = [
         Self::Battery,
         Self::Scrap,
         Self::MethanePouch,
@@ -69,6 +70,7 @@ impl ItemKind {
         Self::HushcapStaff,
         Self::HealManual,
         Self::CrystalBoltManual,
+        Self::HealingPotion,
     ];
 
     pub(crate) fn parse(value: &str) -> Result<Self, String> {
@@ -249,6 +251,9 @@ enum ItemType {
     Manual {
         power: ContentId,
     },
+    Consumable {
+        effect: ConsumableEffect,
+    },
     Armor {
         slot: ArmorSlot,
         defense: u16,
@@ -270,10 +275,22 @@ enum ArmorSlot {
     OffHand,
 }
 
+/// What a consumable does when it is spent.
+/// Later consumables arrive as new variants here and new catalog entries,
+/// never as a second item system.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) enum ConsumableEffect {
+    Heal { strength: u16 },
+}
+
 impl ItemDefinition {
     pub(crate) fn stacks(&self) -> bool {
         match self.kind {
-            ItemType::Material | ItemType::Food { .. } | ItemType::Bulky => true,
+            ItemType::Material
+            | ItemType::Food { .. }
+            | ItemType::Bulky
+            | ItemType::Consumable { .. } => true,
             ItemType::QuestItem
             | ItemType::Manual { .. }
             | ItemType::Armor { .. }
@@ -332,6 +349,14 @@ impl ItemDefinition {
         }
     }
 
+    /// The consumable effect when this item is spent from an equipped stack.
+    pub(crate) fn consumable_effect(&self) -> Option<ConsumableEffect> {
+        match self.kind {
+            ItemType::Consumable { effect } => Some(effect),
+            _ => None,
+        }
+    }
+
     pub(crate) fn attack(&self) -> Option<(WeaponKind, WeaponStats)> {
         match self.kind {
             ItemType::Weapon {
@@ -361,7 +386,8 @@ impl ItemDefinition {
             | ItemType::Bulky
             | ItemType::QuestItem
             | ItemType::Food { .. }
-            | ItemType::Manual { .. } => return None,
+            | ItemType::Manual { .. }
+            | ItemType::Consumable { .. } => return None,
             ItemType::Armor {
                 slot,
                 defense,
@@ -473,6 +499,11 @@ impl ItemDefinition {
             && !effects.is_valid()
         {
             return Err("Food needs at least one positive, finite pool bonus");
+        }
+        if let Some(ConsumableEffect::Heal { strength }) = self.consumable_effect()
+            && strength == 0
+        {
+            return Err("Consumable heal strength must be positive");
         }
         if self.base_value == Some(0) {
             return Err("Tradable items must have a positive base value");
