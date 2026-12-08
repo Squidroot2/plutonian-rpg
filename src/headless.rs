@@ -5,6 +5,7 @@
 mod cave;
 mod crossing;
 mod outpost;
+mod pickup_reachability;
 mod relay;
 mod worm_nest;
 
@@ -1061,8 +1062,6 @@ fn authored_pickups_rest_on_walkable_ground() {
 fn assert_authored_pickups_grounded(world: &mut World) {
     use bevy::ecs::system::RunSystemOnce;
 
-    const REST_TOLERANCE_M: f32 = 0.02;
-
     let authored: Vec<_> = world
         .resource::<Placements>()
         .pickups()
@@ -1087,48 +1086,59 @@ fn assert_authored_pickups_grounded(world: &mut World) {
     world
         .run_system_once(move |spatial: SpatialQuery, locations: Res<Locations>| {
             for (placement, _, position) in &placed {
-                let id = placement.id;
-                let origin = *position + Vec3::Y;
-                let ground = spatial
-                    .cast_ray(
-                        origin,
-                        Dir3::NEG_Y,
-                        crate::inventory::PICKUP_GROUND_PROBE_RANGE_M,
-                        true,
-                        &SpatialQueryFilter::default(),
-                    )
-                    .unwrap_or_else(|| {
-                        panic!(
-                            "{id} must not float at its provisional height: \
-                             no surface within probe range below grounded height {}",
-                            position.y
-                        )
-                    });
-                assert!(
-                    (ground.distance - (1.0 + crate::inventory::PICKUP_GROUND_CLEARANCE_M)).abs()
-                        < REST_TOLERANCE_M,
-                    "{id} must rest on the surface below it instead of floating \
-                     or being buried: ray distance {} from grounded height {}",
-                    ground.distance,
-                    position.y
-                );
-                let walkable = crate::terrain::walkable_height(
-                    &spatial,
-                    &SpatialQueryFilter::default(),
-                    origin,
-                    crate::inventory::PICKUP_GROUND_PROBE_RANGE_M,
-                    crate::inventory::PICKUP_GROUND_CLEARANCE_M,
-                );
-                assert!(
-                    walkable.is_some_and(|height| (height - position.y).abs() < REST_TOLERANCE_M),
-                    "{id} must sit on walkable terrain: walkable height {walkable:?} \
-                     at grounded height {}",
-                    position.y
-                );
-                assert_pickup_on_area_ground(id, placement.area, *position, &locations);
+                assert_pickup_grounded(&spatial, &locations, *placement, *position);
             }
         })
         .expect("the authored pickup grounding probe must run");
+}
+
+fn assert_pickup_grounded(
+    spatial: &SpatialQuery,
+    locations: &Locations,
+    placement: PlacedPickup,
+    position: Vec3,
+) {
+    use crate::inventory::{PICKUP_GROUND_CLEARANCE_M, PICKUP_GROUND_PROBE_RANGE_M};
+
+    const REST_TOLERANCE_M: f32 = 0.02;
+    let id = placement.id;
+    let origin = position + Vec3::Y;
+    let filter = SpatialQueryFilter::default();
+    let ground = spatial
+        .cast_ray(
+            origin,
+            Dir3::NEG_Y,
+            PICKUP_GROUND_PROBE_RANGE_M,
+            true,
+            &filter,
+        )
+        .unwrap_or_else(|| {
+            panic!(
+                "{id} must not float at its provisional height: \
+                 no surface within probe range below grounded height {}",
+                position.y
+            )
+        });
+    assert!(
+        (ground.distance - (1.0 + PICKUP_GROUND_CLEARANCE_M)).abs() < REST_TOLERANCE_M,
+        "{id} must rest on the surface below it instead of floating \
+         or being buried: ray distance {} from grounded height {}",
+        ground.distance,
+        position.y
+    );
+    let walkable = crate::terrain::walkable_height(
+        spatial,
+        &filter,
+        origin,
+        PICKUP_GROUND_PROBE_RANGE_M,
+        PICKUP_GROUND_CLEARANCE_M,
+    );
+    assert!(
+        walkable.is_some_and(|height| (height - position.y).abs() < REST_TOLERANCE_M),
+        "{id} must sit on walkable terrain: walkable height {walkable:?} at grounded height {}",
+        position.y
+    );
+    assert_pickup_on_area_ground(id, placement.area, position, locations);
 }
 
 /// The grounded position must match the terrain its area is built from
