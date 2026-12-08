@@ -554,7 +554,13 @@ fn reconcile_selection(
     if let Some((side, item)) = ui.selected {
         let available = available_for(side, item, merchant, bag);
         if available > 0 {
-            ui.quantity = ui.quantity.clamp(1, available);
+            // Write only on a real change: a no-op mutable write would mark
+            // `TradeUiState` changed every frame and defeat the guards in
+            // `refresh_views` and `refresh_styles`.
+            let clamped = ui.quantity.clamp(1, available);
+            if ui.quantity != clamped {
+                ui.quantity = clamped;
+            }
         } else {
             let replacement = first_available_item(&items, merchant, bag, side)
                 .or_else(|| first_available_item(&items, merchant, bag, other_side(side)));
@@ -837,21 +843,49 @@ fn select_hovered(
     }
 }
 
+fn trade_inputs_changed(
+    items: &Res<Items>,
+    active: &Res<ActiveMerchant>,
+    ui: &Res<TradeUiState>,
+    merchant: Ref<Merchant>,
+    bag: Ref<Inventory>,
+    scrip: Ref<Scrip>,
+    charm: Ref<PriceMultiplier>,
+) -> bool {
+    items.is_changed()
+        || active.is_changed()
+        || ui.is_changed()
+        || merchant.is_changed()
+        || bag.is_changed()
+        || scrip.is_changed()
+        || charm.is_changed()
+}
+
 fn refresh_views(
     items: Res<Items>,
     active: Res<ActiveMerchant>,
     ui: Res<TradeUiState>,
-    merchants: Query<&Merchant, Without<Dead>>,
-    players: Query<(&Inventory, &Scrip, &PriceMultiplier), (With<Player>, Without<Dead>)>,
+    merchants: Query<Ref<Merchant>, Without<Dead>>,
+    players: Query<
+        (Ref<Inventory>, Ref<Scrip>, Ref<PriceMultiplier>),
+        (With<Player>, Without<Dead>),
+    >,
     mut rows: Query<(&TradeRow, &mut Node)>,
     mut texts: Query<(&TradeText, &mut Text)>,
 ) {
-    let (Some(merchant), Ok((bag, &scrip, &charm))) = (
+    let (Some(merchant), Ok((bag, scrip, charm))) = (
         active.0.and_then(|entity| merchants.get(entity).ok()),
         players.single(),
     ) else {
         return;
     };
+    // Writers of these inputs only touch them on real edits (trades,
+    // selection, feedback), so a clean check means the view is already
+    // current and this frame can skip every string format below.
+    if !trade_inputs_changed(&items, &active, &ui, merchant, bag, scrip, charm) {
+        return;
+    }
+    let (merchant, bag, scrip, charm) = (&*merchant, &*bag, *scrip, *charm);
 
     for (&TradeRow(side, item), mut node) in &mut rows {
         set_display(&mut node, available_for(side, item, merchant, bag) > 0);
@@ -958,16 +992,23 @@ fn refresh_styles(
     items: Res<Items>,
     active: Res<ActiveMerchant>,
     ui: Res<TradeUiState>,
-    merchants: Query<&Merchant, Without<Dead>>,
-    players: Query<(&Inventory, &Scrip, &PriceMultiplier), (With<Player>, Without<Dead>)>,
+    merchants: Query<Ref<Merchant>, Without<Dead>>,
+    players: Query<
+        (Ref<Inventory>, Ref<Scrip>, Ref<PriceMultiplier>),
+        (With<Player>, Without<Dead>),
+    >,
     mut controls: Query<(&TradeControl, &mut BorderColor, &mut BackgroundColor)>,
 ) {
-    let (Some(merchant), Ok((bag, &scrip, &charm))) = (
+    let (Some(merchant), Ok((bag, scrip, charm))) = (
         active.0.and_then(|entity| merchants.get(entity).ok()),
         players.single(),
     ) else {
         return;
     };
+    if !trade_inputs_changed(&items, &active, &ui, merchant, bag, scrip, charm) {
+        return;
+    }
+    let (merchant, bag, scrip, charm) = (&*merchant, &*bag, *scrip, *charm);
     for (&control, mut border, mut background) in &mut controls {
         border.set_if_neq(BorderColor::all(if control == ui.focus {
             MENU_SELECTED_BORDER
@@ -1464,6 +1505,32 @@ mod tests {
                 .count(ItemKind::Battery),
             1
         );
+    }
+
+    #[test]
+    fn idle_frame_skips_refresh_and_input_change_refreshes() {
+        let stock = BTreeMap::from([(ItemKind::Scrap, 5)]);
+        let (mut app, _player, _merchant) = trade_app(500, &[], stock, 200, 10);
+
+        // Plant a sentinel in a rendered text: if refresh_views ran on an
+        // idle frame it would rewrite it, so survival proves the guard
+        // closed and no formatting occurred.
+        {
+            let world = app.world_mut();
+            let mut texts = world.query::<(&TradeText, &mut Text)>();
+            let (_, mut text) = texts
+                .iter_mut(world)
+                .find(|(kind, _)| **kind == TradeText::Summary)
+                .expect("summary text exists");
+            *text = Text::new("sentinel");
+        }
+        app.update();
+        assert_eq!(text_of(&mut app, TradeText::Summary), "sentinel");
+
+        // A real input change reopens the guard and restores the view.
+        click_control(&mut app, TradeControl::IncreaseQty);
+        assert_ne!(text_of(&mut app, TradeText::Summary), "sentinel");
+        assert_eq!(text_of(&mut app, TradeText::Quantity), "2/5");
     }
 
     #[test]
