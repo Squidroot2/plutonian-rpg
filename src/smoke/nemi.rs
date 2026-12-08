@@ -1,5 +1,5 @@
 //! Exercise the hostile quest branch with the real spear and interaction input.
-use super::{SmokeCommands, capture};
+use super::{SmokeCommands, capture, input::ui_pointer_location};
 use crate::{
     camera::Orbit,
     combat::{Dead, Health},
@@ -24,10 +24,9 @@ use crate::{
 use avian3d::prelude::*;
 use bevy::{
     app::AppExit,
-    camera::NormalizedRenderTarget,
-    picking::pointer::{Location, PointerAction, PointerButton, PointerId, PointerInput},
+    picking::pointer::{PointerAction, PointerButton, PointerId, PointerInput},
     prelude::*,
-    window::{PrimaryWindow, WindowRef},
+    window::PrimaryWindow,
 };
 
 #[derive(Resource, Debug, Default)]
@@ -45,9 +44,11 @@ pub(super) enum Check {
     Talk,
     Refusal,
     OpenLog,
-    SelectFailure,
-    PressFailedSubtab,
-    ReleaseFailedSubtab,
+    MoveToSubtab(QuestSubtab),
+    PressSubtab(QuestSubtab),
+    ReleaseSubtab(QuestSubtab),
+    VerifySubtab(QuestSubtab),
+    CaptureFailedSubtab,
     CloseLog,
     FinishRecovering,
     Collapse,
@@ -180,9 +181,11 @@ pub(super) fn drive(
         | Check::Talk
         | Check::Refusal
         | Check::OpenLog
-        | Check::SelectFailure
-        | Check::PressFailedSubtab
-        | Check::ReleaseFailedSubtab
+        | Check::MoveToSubtab(..)
+        | Check::PressSubtab(..)
+        | Check::ReleaseSubtab(..)
+        | Check::VerifySubtab(..)
+        | Check::CaptureFailedSubtab
         | Check::CloseLog => check_nemi_reactions(
             &items, stage, home, nemi, quest, dialogue, &catalog, log, selection, bag, equipment,
             rows, window, subtabs, pointer, keys, mouse, orbit, commands, player, dodge, transform,
@@ -334,45 +337,44 @@ fn check_nemi_reactions(
         }
         Check::OpenLog if !dialogue.is_open() => {
             keys.press(KeyCode::Tab);
-            *stage = Check::SelectFailure;
+            *stage = Check::MoveToSubtab(QuestSubtab::Completed);
         }
-        Check::SelectFailure => {
+        Check::MoveToSubtab(tab) => {
             assert!(log.is_on(MenuTab::Quest));
-            assert!(
-                rows.iter()
-                    .any(|row| row.id == RELIGHT_BEACON && row.status == QuestStatus::Active)
-            );
-            pointer.write(failed_subtab_input(
+            pointer.write(subtab_input(
                 &subtabs,
                 *window,
+                tab,
                 PointerAction::Move { delta: Vec2::ZERO },
             ));
-            *stage = Check::PressFailedSubtab;
+            *stage = Check::PressSubtab(tab);
         }
-        Check::PressFailedSubtab => {
-            pointer.write(failed_subtab_input(
+        Check::PressSubtab(tab) => {
+            pointer.write(subtab_input(
                 &subtabs,
                 *window,
+                tab,
                 PointerAction::Press(PointerButton::Primary),
             ));
-            *stage = Check::ReleaseFailedSubtab;
+            *stage = Check::ReleaseSubtab(tab);
         }
-        Check::ReleaseFailedSubtab => {
-            pointer.write(failed_subtab_input(
+        Check::ReleaseSubtab(tab) => {
+            pointer.write(subtab_input(
                 &subtabs,
                 *window,
+                tab,
                 PointerAction::Release(PointerButton::Primary),
             ));
+            *stage = Check::VerifySubtab(tab);
+        }
+        Check::VerifySubtab(tab) => {
+            *stage = check_clicked_subtab(tab, &rows, &selection);
+        }
+        Check::CaptureFailedSubtab => {
+            capture(&mut commands, "nemi-quest-failed");
             *stage = Check::CloseLog;
         }
         Check::CloseLog => {
-            assert!(
-                rows.iter()
-                    .any(|row| row.id == LAST_LIGHT && row.status == QuestStatus::Failed),
-                "clicking the Failed subtab must show The Last Light"
-            );
-            assert_eq!(selection.selected(), Some(LAST_LIGHT));
-            capture(&mut commands, "nemi-quest-failed");
             keys.press(KeyCode::Tab);
             *stage = Check::Attack(false);
         }
@@ -380,26 +382,50 @@ fn check_nemi_reactions(
     }
 }
 
-fn failed_subtab_input(
+fn check_clicked_subtab(
+    tab: QuestSubtab,
+    rows: &Query<&QuestRow>,
+    selection: &QuestSelection,
+) -> Check {
+    let (expected, next) = match tab {
+        QuestSubtab::Completed => (None, Check::MoveToSubtab(QuestSubtab::Active)),
+        QuestSubtab::Active => (
+            Some((RELIGHT_BEACON, QuestStatus::Active)),
+            Check::MoveToSubtab(QuestSubtab::Failed),
+        ),
+        QuestSubtab::Failed => (
+            Some((LAST_LIGHT, QuestStatus::Failed)),
+            Check::CaptureFailedSubtab,
+        ),
+    };
+    assert_eq!(
+        selection.selected(),
+        expected.map(|(id, _)| id),
+        "selection after clicking {tab:?}"
+    );
+    assert!(
+        match expected {
+            Some((id, status)) => rows.iter().any(|row| row.id == id && row.status == status),
+            None => rows.is_empty(),
+        },
+        "unexpected quest rows after clicking {tab:?}"
+    );
+    next
+}
+
+fn subtab_input(
     subtabs: &Query<(&QuestSubtabButton, &ComputedNode, &UiGlobalTransform)>,
-    (window, settings): (Entity, &Window),
+    window: (Entity, &Window),
+    tab: QuestSubtab,
     action: PointerAction,
 ) -> PointerInput {
     let (_, layout, transform) = subtabs
         .iter()
-        .find(|(button, _, _)| button.0 == QuestSubtab::Failed)
-        .expect("the quest log has a Failed subtab");
-    assert!(layout.size().min_element() > 0.0);
+        .find(|(button, _, _)| button.0 == tab)
+        .expect("the quest log has a button for every subtab");
     PointerInput::new(
         PointerId::Mouse,
-        Location {
-            target: NormalizedRenderTarget::Window(
-                WindowRef::Primary
-                    .normalize(Some(window))
-                    .expect("primary window"),
-            ),
-            position: transform.translation / settings.scale_factor(),
-        },
+        ui_pointer_location(window, layout, transform),
         action,
     )
 }

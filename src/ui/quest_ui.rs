@@ -436,6 +436,19 @@ mod tests {
         *app.world().resource::<QuestSubtab>()
     }
 
+    fn assert_highlighted_subtab(app: &mut App, expected: QuestSubtab) {
+        let world = app.world_mut();
+        let mut buttons = world.query::<(&QuestSubtabButton, &BackgroundColor)>();
+        for (button, background) in buttons.iter(world) {
+            assert_eq!(
+                *background,
+                row_background(button.0 == expected),
+                "{:?}",
+                button.0
+            );
+        }
+    }
+
     fn selection(app: &App) -> Option<String> {
         app.world().resource::<QuestSelection>().0.clone()
     }
@@ -484,11 +497,13 @@ mod tests {
             .expect("Old Relay has a reward");
         let mut app = quest_log_app(journal);
         assert_eq!(subtab(&app), QuestSubtab::Active);
+        assert_highlighted_subtab(&mut app, QuestSubtab::Active);
         assert_eq!(rows(&mut app), [(OLD_RELAY.into(), QuestStatus::Active)]);
         assert_eq!(selection(&app), Some(OLD_RELAY.into()));
         assert!(detail_texts(&mut app).contains(&format!("Completion reward | {relay_reward} XP")));
 
         click_subtab(&mut app, QuestSubtab::Completed);
+        assert_highlighted_subtab(&mut app, QuestSubtab::Completed);
         assert_eq!(
             rows(&mut app),
             [(RELIGHT_BEACON.into(), QuestStatus::Completed)]
@@ -550,6 +565,7 @@ mod tests {
         let mut app = quest_log_app(three_status_journal());
         press(&mut app, KeyCode::KeyD);
         assert_eq!(subtab(&app), QuestSubtab::Completed);
+        assert_highlighted_subtab(&mut app, QuestSubtab::Completed);
         assert_eq!(selection(&app), Some(RELIGHT_BEACON.into()));
         press(&mut app, KeyCode::ArrowRight);
         assert_eq!(subtab(&app), QuestSubtab::Failed);
@@ -585,6 +601,7 @@ mod tests {
         app.update();
         assert_eq!(subtab(&app), QuestSubtab::Active);
         assert_eq!(selection(&app), Some(OLD_RELAY.into()));
+        assert_highlighted_subtab(&mut app, QuestSubtab::Active);
 
         // Closing and reopening the menu resets to Active too.
         press(&mut app, KeyCode::ArrowLeft);

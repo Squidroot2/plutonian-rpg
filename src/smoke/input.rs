@@ -1,14 +1,36 @@
 use crate::ui::title::TitleInput;
 use bevy::{
+    camera::NormalizedRenderTarget,
     input::{
         ButtonState, InputSystems,
         keyboard::{Key, KeyboardFocusLost, KeyboardInput},
         mouse::{MouseButtonInput, MouseMotion, MouseWheel},
     },
     picking::input::PointerInputSettings,
+    picking::pointer::Location,
     prelude::*,
-    window::PrimaryWindow,
+    window::{PrimaryWindow, WindowRef},
 };
+
+/// Locate a laid-out UI node's center in the logical pixels used by pointer input.
+pub(super) fn ui_pointer_location(
+    (window, settings): (Entity, &Window),
+    layout: &ComputedNode,
+    transform: &UiGlobalTransform,
+) -> Location {
+    assert!(
+        layout.size().min_element() > 0.0,
+        "pointer target needs a clickable layout"
+    );
+    Location {
+        target: NormalizedRenderTarget::Window(
+            WindowRef::Primary
+                .normalize(Some(window))
+                .expect("primary window"),
+        ),
+        position: transform.translation / settings.scale_factor(),
+    }
+}
 
 #[derive(Default, Resource)]
 pub(crate) struct IgnoreDesktopInput;

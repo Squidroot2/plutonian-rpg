@@ -1,5 +1,5 @@
 //! Desktop coverage for the shipped outpost and the rendered death screen.
-use super::{SmokeCommands, SmokeRun, capture};
+use super::{SmokeCommands, SmokeRun, capture, input::ui_pointer_location};
 use crate::{
     camera::Orbit,
     combat::{Dead, Hit},
@@ -10,11 +10,10 @@ use crate::{
 };
 use bevy::{
     app::AppExit,
-    camera::NormalizedRenderTarget,
-    picking::pointer::{Location, PointerAction, PointerButton, PointerId, PointerInput},
+    picking::pointer::{PointerAction, PointerButton, PointerId, PointerInput},
     prelude::*,
     render::view::screenshot::Screenshot,
-    window::{PrimaryWindow, WindowRef},
+    window::PrimaryWindow,
 };
 use std::time::Duration;
 
@@ -113,21 +112,7 @@ pub(super) fn check_death_screen(
         .animation(death.clip)
         .expect("the collapse must be the active death clip");
     let (visibility, layout, transform) = *button;
-    let (window, settings) = *window;
-    let location = || {
-        assert!(
-            layout.size().min_element() > 0.0,
-            "Continue must have a clickable layout"
-        );
-        Location {
-            target: NormalizedRenderTarget::Window(
-                WindowRef::Primary
-                    .normalize(Some(window))
-                    .expect("the smoke run has a primary window"),
-            ),
-            position: transform.translation / settings.scale_factor(),
-        }
-    };
+    let location = || ui_pointer_location(*window, layout, transform);
     match *check {
         DeathScreenCheck::WatchCollapse => {
             assert_eq!(*visibility, Visibility::Hidden);
