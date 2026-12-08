@@ -1508,6 +1508,32 @@ mod tests {
     }
 
     #[test]
+    fn idle_frame_skips_refresh_and_input_change_refreshes() {
+        let stock = BTreeMap::from([(ItemKind::Scrap, 5)]);
+        let (mut app, _player, _merchant) = trade_app(500, &[], stock, 200, 10);
+
+        // Plant a sentinel in a rendered text: if refresh_views ran on an
+        // idle frame it would rewrite it, so survival proves the guard
+        // closed and no formatting occurred.
+        {
+            let world = app.world_mut();
+            let mut texts = world.query::<(&TradeText, &mut Text)>();
+            let (_, mut text) = texts
+                .iter_mut(world)
+                .find(|(kind, _)| **kind == TradeText::Summary)
+                .expect("summary text exists");
+            *text = Text::new("sentinel");
+        }
+        app.update();
+        assert_eq!(text_of(&mut app, TradeText::Summary), "sentinel");
+
+        // A real input change reopens the guard and restores the view.
+        click_control(&mut app, TradeControl::IncreaseQty);
+        assert_ne!(text_of(&mut app, TradeText::Summary), "sentinel");
+        assert_eq!(text_of(&mut app, TradeText::Quantity), "2/5");
+    }
+
+    #[test]
     fn dead_merchant_exits_trading_to_playing() {
         let stock = BTreeMap::from([(ItemKind::Scrap, 2)]);
         let (mut app, _player, merchant) = trade_app(100, &[], stock, 200, 10);
