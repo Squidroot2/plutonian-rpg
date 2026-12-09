@@ -69,7 +69,7 @@ mod weapon;
 mod world;
 mod worm;
 mod worm_nest;
-use bevy::window::WindowMode;
+use bevy::window::{PresentMode, WindowMode};
 use bevy::{asset::io::AssetSourceBuilder, prelude::*, render::RenderPlugin};
 
 #[derive(States, Default, Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -95,9 +95,13 @@ pub struct Options {
     pub arena: bool,
     pub world: bool,
     pub nemi: bool,
+    /// Run the real-time multi-phase walk benchmark across Nivalis and the northern trail.
+    pub bench: bool,
     /// Skip screenshot captures during the selected smoke scenario.
     pub no_screenshots: bool,
     pub windowed: bool,
+    /// Disable VSync (`PresentMode::AutoNoVsync`) for uncapped frame-time measurements.
+    pub no_vsync: bool,
     /// Show entity-count, CPU, and memory diagnostics in the FPS overlay.
     pub diagnostics: bool,
     /// Optional absolute save directory supplied at launch.
@@ -112,8 +116,10 @@ impl Default for Options {
             arena: false,
             world: false,
             nemi: false,
+            bench: false,
             no_screenshots: false,
             windowed: false,
+            no_vsync: false,
             diagnostics: cfg!(feature = "diagnostics"),
             save_dir: None,
             config_dir: None,
@@ -127,17 +133,24 @@ pub fn run(options: Options) {
         arena,
         world,
         nemi,
+        bench,
         windowed,
+        no_vsync,
         diagnostics,
         save_dir,
         config_dir,
         ..
     } = options;
-    let smoke = arena || world || nemi;
+    let smoke = arena || world || nemi || bench;
     let mode = if windowed {
         WindowMode::Windowed
     } else {
         ui::settings::FULLSCREEN_MODE
+    };
+    let present_mode = if no_vsync {
+        PresentMode::AutoNoVsync
+    } else {
+        PresentMode::AutoVsync
     };
 
     let mut app = App::new();
@@ -148,10 +161,13 @@ pub fn run(options: Options) {
             title: "The Plutonian".into(),
             resolution: (1280, 800).into(),
             mode,
+            present_mode,
             ..default()
         },
         RenderPlugin::default(),
     );
+    #[cfg(feature = "diagnostics")]
+    app.add_plugins(bevy::render::diagnostic::RenderDiagnosticsPlugin);
     app.insert_state(GameState::Boot);
     add_game_plugins(
         &mut app,
@@ -168,7 +184,8 @@ pub fn run(options: Options) {
         app.add_plugins(smoke::SmokePlugin {
             arena,
             nemi,
-            no_screenshots: options.no_screenshots,
+            bench,
+            no_screenshots: options.no_screenshots || bench,
         });
     }
     app.run();
