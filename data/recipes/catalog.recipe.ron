@@ -30,4 +30,13 @@
         ],
         output: (item: "worm_shroom_soup", quantity: 1),
     ),
+    (
+        id: "healing_potion",
+        station: CraftingStation,
+        ingredients: [
+            (item: "mycelium", quantity: 1),
+            (item: "methane_ice", quantity: 1),
+        ],
+        output: (item: "healing_potion", quantity: 1),
+    ),
 ]

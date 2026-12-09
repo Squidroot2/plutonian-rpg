@@ -34,7 +34,8 @@ saves at a bed.
 - The background profession chosen at creation, shown on the Character tab.
 - Storage chest contents, the weapon rack's two slots, and dungeon progress, including the Old Relay gate.
   The backpack and each chest save ordered entries with container-local keys.
-  Materials, food, and bulky items share a counted entry per kind;
+  Stackable items share a counted entry per kind,
+  as decided by [`ItemDefinition::stacks` in `src/content/items.rs`](../../src/content/items.rs);
   other items save one entry per copy, with chamber state on the individual ranged weapon.
   Removed keys are not reused, including after a checkpoint reload.
 - Loose pickup stacks and their world positions, plus IDs of collected RON pickups.

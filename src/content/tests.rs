@@ -1,3 +1,4 @@
+use super::items::ConsumableEffect;
 use super::*;
 
 const RELAY_PIKE: &str = r#"
@@ -241,6 +242,92 @@ fn initial_tradables_have_positive_base_values_and_non_positive_is_rejected() {
         .validate()
         .expect_err("beacon_core cannot have a base value");
     assert!(error.contains(Items::PATH) && error.contains("beacon_core"));
+}
+
+#[test]
+fn healing_potion_is_a_stacking_consumable_outside_gear_food_and_manuals() {
+    let items = test_items();
+    let potion = &items[ItemKind::HealingPotion];
+    assert!(
+        potion.stacks(),
+        "remedies move as ordinary inventory stacks"
+    );
+    assert!(
+        potion.gear().is_none(),
+        "consumables take no equipment slot"
+    );
+    assert!(
+        potion.worn_model().is_none(),
+        "consumables have no worn model"
+    );
+    assert!(potion.weapon().is_none(), "consumables are not weapons");
+    assert!(
+        potion.attack().is_none() && potion.ranged().is_none(),
+        "consumables carry no weapon form"
+    );
+    assert!(
+        potion.taught_power().is_none(),
+        "consumables teach no power"
+    );
+    assert!(
+        potion.food_effects().is_none(),
+        "remedies are not meals and carry no meal effect"
+    );
+    let strength = match potion.consumable_effect() {
+        Some(ConsumableEffect::Heal { strength }) => strength,
+        None => panic!("healing_potion must be a consumable"),
+    };
+    assert!(strength > 0, "heal strength is a positive catalog value");
+    items
+        .validate_stack(crate::inventory::Pickup {
+            item: ItemKind::HealingPotion,
+            quantity: 3,
+        })
+        .expect("potions ride as ordinary inventory stacks");
+}
+
+#[test]
+fn consumable_with_zero_heal_strength_is_rejected() {
+    let entry = r#"(
+        id: "flat_remedy",
+        name: "Flat remedy",
+        description: "A vial with nothing curative in it.",
+        weight_hg: 5,
+        pickup_model: "models/methane_pouch.glb",
+        pickup_size_m: (0.62, 0.6, 0.62),
+        kind: Consumable(effect: Heal(strength: 0)),
+    ),"#;
+    let file = append_entry(include_str!("../../data/items/catalog.item.ron"), entry);
+    let invalid: Items = ron::from_str(&file).expect("zero-heal consumable parses");
+    let error = invalid
+        .validate()
+        .expect_err("zero heal strength must fail validation");
+    assert!(
+        error.contains(Items::PATH) && error.contains("flat_remedy"),
+        "unexpected error: {error}"
+    );
+}
+
+#[test]
+fn healing_potion_is_crafted_at_a_station_from_mycelium() {
+    let recipes = test_recipes();
+    let recipe = recipes
+        .get(ContentId::new("healing_potion"))
+        .expect("the remedy recipe is cataloged");
+    assert_eq!(
+        recipe.station,
+        RecipeStation::CraftingStation,
+        "potions are prepared at a station, never in the field"
+    );
+    assert!(
+        recipe
+            .ingredients
+            .iter()
+            .any(|stack| stack.item == ItemKind::Mycelium),
+        "the remedy cost centres on mycelium"
+    );
+    assert_eq!(recipe.output.item, ItemKind::HealingPotion);
+    assert!(recipe.output.quantity > 0, "the recipe produces potions");
 }
 
 /// Temporary copy of the shipped catalog files for testing loader failures and subset isolation,
