@@ -149,12 +149,11 @@ under the remedy rules in `crafting.md`:
 - **Learned like other recipes.**
   The recipe is taught, not known by default,
   under the learning rules in `crafting.md`.
-  Its teacher in this slice is a remedy manual
-  placed early and reachable,
-  on the manual pattern Powers use (see `powers.md`):
-  reading it teaches the recipe,
-  and its placement is content work,
-  not a quest dependency on a killable NPC.
+  Its teacher in this slice is Tovan,
+  in the crafting tutorial his opened shop unlocks:
+  accepting that lesson teaches the recipe,
+  and crafting healing potions is its objective
+  (see `crafting.md`).
   The known recipe is saved with the other known recipes.
 
 A potion is not food and never spends the day's meal.

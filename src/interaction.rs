@@ -505,7 +505,10 @@ mod tests {
     use crate::{
         combat::{ActorDefeated, ConfirmedHit},
         content::{NpcId, Recipe, test_recipes},
-        crafting::{CraftAmount, CraftRequest, CraftingPlugin, KnownRecipes, METHANE_POUCH_RECIPE},
+        crafting::{
+            CraftAmount, CraftRequest, CraftingPlugin, HEALING_POTION_RECIPE, KnownRecipes,
+            METHANE_POUCH_RECIPE,
+        },
         experience::{Experience, ExperiencePlugin},
         nemi::{
             self,
@@ -1800,19 +1803,24 @@ mod tests {
         );
     }
 
-    fn craft_pouches(app: &mut App, amount: CraftAmount) {
+    fn craft_potions(app: &mut App, amount: CraftAmount) {
         app.world_mut().trigger(CraftRequest {
-            recipe: METHANE_POUCH_RECIPE,
+            recipe: HEALING_POTION_RECIPE,
             amount,
         });
         app.world_mut().flush();
     }
 
     #[test]
-    fn tovan_teaches_crafting_and_rewards_crafted_pouches_once_at_turn_in() {
+    fn tovan_teaches_crafting_and_rewards_crafted_potions_once_at_turn_in() {
         let (mut app, tovan) = crafting_quest_app();
         press_interact(&mut app);
         choose_topic(&mut app, "learn_crafting");
+        assert!(
+            !app.world()
+                .actor_data::<KnownRecipes>()
+                .knows(HEALING_POTION_RECIPE)
+        );
         assert!(
             !app.world()
                 .actor_data::<KnownRecipes>()
@@ -1832,11 +1840,16 @@ mod tests {
         assert!(
             app.world()
                 .actor_data::<KnownRecipes>()
+                .knows(HEALING_POTION_RECIPE)
+        );
+        assert!(
+            !app.world()
+                .actor_data::<KnownRecipes>()
                 .knows(METHANE_POUCH_RECIPE)
         );
         let (quest, _) = crafting_entry(&app);
         let (item, goal) = quest.objectives[0].craft_goal().expect("craft goal");
-        assert_eq!(item, ItemKind::MethanePouch);
+        assert_eq!(item, ItemKind::HealingPotion);
         let reward = u64::from(quest.completion_xp);
         let mut expected_xp = *app.world().actor_data::<Experience>();
         let mut expected_progress = *app.world().actor_data::<CharacterProgress>();
@@ -1850,30 +1863,37 @@ mod tests {
         let (_, progress) = crafting_entry(&app);
         assert_eq!(progress.crafted, 0);
         assert!(progress.completed.is_empty());
+        let gained_potions = 1;
+        assert!(app.world_mut().actor_data_mut::<Inventory>().add(
+            ItemKind::HealingPotion,
+            gained_potions,
+            crate::content::test_items()
+        ));
+        assert_eq!(crafting_entry(&app).1.crafted, 0);
         leave_modal(&mut app);
 
         let recipe = test_recipes()
-            .get(METHANE_POUCH_RECIPE)
-            .expect("pouch recipe");
+            .get(HEALING_POTION_RECIPE)
+            .expect("healing potion recipe");
         let runs = goal.div_ceil(recipe.output.quantity);
         assert!(
             runs > 1,
             "the lesson should exercise a partly completed craft goal"
         );
         use_workshop_station(&mut app, recipe, runs);
-        craft_pouches(&mut app, CraftAmount::One);
+        craft_potions(&mut app, CraftAmount::One);
         assert_eq!(crafting_entry(&app).1.crafted, recipe.output.quantity);
         let snapshot = app.world().resource::<QuestJournal>().snapshot();
         let decoded = bitcode::decode(&bitcode::encode(&snapshot)).expect("saved quest journal");
         app.insert_resource(restore_test_journal(&decoded));
         assert_eq!(crafting_entry(&app).1.crafted, recipe.output.quantity);
-        craft_pouches(&mut app, CraftAmount::All);
+        craft_potions(&mut app, CraftAmount::All);
         assert!(!crafting_entry(&app).1.completed.is_empty());
         assert_eq!(
             app.world()
                 .actor_data::<Inventory>()
-                .count(ItemKind::MethanePouch),
-            goal + runs * recipe.output.quantity
+                .count(ItemKind::HealingPotion),
+            gained_potions + runs * recipe.output.quantity
         );
         assert!(
             app.world()
@@ -1903,8 +1923,8 @@ mod tests {
         assert_eq!(
             app.world()
                 .actor_data::<Inventory>()
-                .count(ItemKind::MethanePouch),
-            goal + runs * recipe.output.quantity
+                .count(ItemKind::HealingPotion),
+            gained_potions + runs * recipe.output.quantity
         );
     }
 
@@ -1921,6 +1941,11 @@ mod tests {
         assert_eq!(journal.status(TOVANS_MYCELIUM), Some(QuestStatus::Failed));
         assert_eq!(journal.status(TOVANS_CRAFTING), None);
         assert!(!journal.can_start(TOVANS_CRAFTING, QuestAction::AcceptedTovanCrafting));
+        assert!(
+            !app.world()
+                .actor_data::<KnownRecipes>()
+                .knows(HEALING_POTION_RECIPE)
+        );
         assert!(
             !app.world()
                 .actor_data::<KnownRecipes>()

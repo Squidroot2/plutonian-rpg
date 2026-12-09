@@ -5,7 +5,7 @@ use super::{CrossingGate, GATE_CENTER, village};
 use crate::{
     combat::{Health, HitReaction, RemoveColliderOnDeath},
     content::{ContentId, Items, NpcId, Npcs},
-    crafting::METHANE_POUCH_RECIPE,
+    crafting::HEALING_POTION_RECIPE,
     dialogue::{DialogueContextMut, DialogueRegistry, ReplyId},
     equipment::bind_equipment_attachments,
     inventory::ItemKind,
@@ -88,7 +88,7 @@ pub(crate) fn register_topics(handlers: &mut DialogueRegistry) {
         &[CRAFTING_TAUGHT],
         |context| {
             context.journal.record(QuestAction::AcceptedTovanCrafting);
-            context.known_recipes.learn(METHANE_POUCH_RECIPE);
+            context.known_recipes.learn(HEALING_POTION_RECIPE);
             CRAFTING_TAUGHT
         },
     );

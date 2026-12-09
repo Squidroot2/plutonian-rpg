@@ -11,7 +11,7 @@ stay the source of gear.
 Crafting exists because the tutorial quest line
 and the material economy already lean on it:
 Tovan teaches it, mycelium needs a use beyond its sell price,
-and ranged builds need a renewable source of ammunition.
+and every build needs a remedy it prepared itself.
 Its value is the loops it closes,
 not the length of its recipe list.
 
@@ -48,18 +48,24 @@ no attribute gates it and no skill raises it.
 
 ## Ammunition
 
-The first recipe is the methane pouch,
-taught by Tovan's crafting quest (see below).
-Its ingredients are scrap, mycelium, and methane ice.
+The methane pouch recipe is catalog data:
+scrap, mycelium, and methane ice
+at a crafting station.
 Scrap and methane ice are bought from Tovan;
 mycelium comes only from hushcap corpses,
 so the recipe binds the shop, the hunt, and the station
 into one loop: buy staples, hunt hushcaps, craft ammunition.
 
+The tutorial does not teach this recipe:
+Tovan's lesson teaches the healing potion instead
+(see below),
+so pouches reach the player from his shelf,
+from placed stock, and from starting backgrounds.
 The pouch's pricing follows the shops design:
 a bought pouch costs more than its buyable ingredients
 plus mycelium's sell value,
-so crafting is the cheaper route per pouch
+so the recipe's values leave crafting the cheaper
+route per pouch for a player taught it,
 without ever becoming an arbitrage loop.
 
 ## Remedies and the Heal Power
@@ -111,15 +117,15 @@ Ordinary quests do not ask the player to craft.
 ## The tutorial quest
 
 Tovan's quest after his shop opens teaches crafting.
-Accepting the lesson teaches the methane pouch recipe.
+Accepting the lesson teaches the healing potion recipe.
 The journal counts successful crafts toward the objective,
-so buying pouches from his shelf cannot satisfy it.
+so acquiring potions any other way cannot satisfy it.
 Once the objective is met, the player reports back to Tovan for quest XP
-and keeps the pouches.
+and keeps the potions.
 The quest is the player's supply chain made visible:
-he sells the staples, the caverns provide the mycelium,
-and the station turns them into the ammunition
-the rest of the game will keep asking for.
+he sells the methane ice, the caverns provide the mycelium,
+and the station turns them into the remedy
+every build can carry into the next fight.
 
 ## Saved state
 

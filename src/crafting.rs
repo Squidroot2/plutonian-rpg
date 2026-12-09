@@ -17,7 +17,12 @@ use crate::{
     world::Area,
 };
 
+#[allow(
+    dead_code,
+    reason = "used by tests; #539 grants it as a Rogue and Trapper starting recipe"
+)]
 pub(crate) const METHANE_POUCH_RECIPE: ContentId = ContentId::new("methane_pouch");
+pub(crate) const HEALING_POTION_RECIPE: ContentId = ContentId::new("healing_potion");
 
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct KnownRecipes(pub(crate) BTreeSet<ContentId>);
