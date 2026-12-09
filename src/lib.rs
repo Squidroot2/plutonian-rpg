@@ -147,7 +147,9 @@ pub fn run(options: Options) {
     } else {
         ui::settings::FULLSCREEN_MODE
     };
-    let present_mode = if no_vsync {
+    // The benchmark measures real-time frame pacing, so it is always uncapped;
+    // --no-vsync opts manual profiling runs out of the display refresh cap.
+    let present_mode = if bench || no_vsync {
         PresentMode::AutoNoVsync
     } else {
         PresentMode::AutoVsync

@@ -99,6 +99,11 @@ pub(super) fn drive(
         return;
     }
 
+    if state.started_at.is_none() {
+        info!(
+            "BENCH: VSync off (PresentMode::AutoNoVsync); frame stats are uncapped, not player-facing frame pacing"
+        );
+    }
     let now = Instant::now();
     let started_at = *state.started_at.get_or_insert(now);
     let elapsed = now.duration_since(started_at);

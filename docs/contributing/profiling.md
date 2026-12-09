@@ -86,8 +86,9 @@ so the totals do not add up to elapsed frame time.
 
 Measure with tracing disabled, since spans add overhead of their own.
 
-1. Use a release build (`cargo run --locked --release`) with no `trace*` features,
-   and pass `--no-vsync` (`PresentMode::AutoNoVsync`) when measuring uncapped frame times.
+1. Use a release build (`cargo run --locked --release`) with no `trace*` features.
+   Pass `--no-vsync` (`PresentMode::AutoNoVsync`) for uncapped frame times in manual runs;
+   the walk benchmark below sets that presentation mode itself.
    On Wayland compositors that still pace presented frames to display refresh,
    run with `MESA_VK_WSI_HEADLESS_SWAPCHAIN=1` to isolate engine and GPU frame times.
 2. Hold the save, camera route, resolution, and VSync setting constant on the same machine.
@@ -95,11 +96,13 @@ Measure with tracing disabled, since spans add overhead of their own.
 4. For an unattended real-time walk across Nivalis,
    the northern trail,
    and the worm nest approach (unlike fixed-step `--smoke-world`),
-   run the 4-phase walk benchmark:
+   run the 4-phase walk benchmark.
+   It runs with VSync off intrinsically,
+   so its uncapped numbers do not describe the player-facing frame pacing:
 
    ```sh
    cargo build --release --locked --features smoke --bin plutonian-rpg
-   BEVY_ASSET_ROOT=. target/release/plutonian-rpg --smoke-bench [--no-vsync]
+   BEVY_ASSET_ROOT=. target/release/plutonian-rpg --smoke-bench
    ```
 
 5. Record wall-clock frame times, for example with the FPS overlay, an external frame-time recorder,
