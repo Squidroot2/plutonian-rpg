@@ -25,7 +25,7 @@ use crate::{
     experience::{Experience, ExperienceNotice, LevelGained},
     guard::{GuardPost, OutpostSecurity},
     interaction::CorpseLoot,
-    inventory::{Inventory, ItemKind},
+    inventory::{EquippedConsumable, Inventory, ItemKind, SelectConsumable},
     level::Level,
     player::{CharacterProgress, NewBackground, NewPlayerName, Player, PlayerWorldExt},
     powers::KnownPowers,
@@ -1155,6 +1155,8 @@ fn bed_save_death_and_reload_restore_the_world() {
     assert_eq!(app.world().resource::<crate::save::RespawnClock>().day(), 1);
     let old_player = app.world().player_entity();
     let world = app.world_mut();
+    world.trigger(SelectConsumable(None));
+    assert_eq!(world.actor_data::<EquippedConsumable>().kind(), None);
     world
         .actor_data_mut::<crate::crafting::KnownRecipes>()
         .learn(crate::content::ContentId::new("unlearned_recipe"));
@@ -1201,6 +1203,16 @@ fn bed_save_death_and_reload_restore_the_world() {
     let world = app.world_mut();
     assert_eq!(world.resource::<crate::save::RespawnClock>().day(), 1);
     assert_restored_state(world, old_player);
+    assert_eq!(
+        world.actor_data::<EquippedConsumable>().kind(),
+        Some(ItemKind::HealingPotion)
+    );
+    assert_eq!(
+        world
+            .actor_data::<Inventory>()
+            .count(ItemKind::HealingPotion),
+        0
+    );
     assert_eq!(
         world.resource::<WeaponRackStorage>().slots,
         [Some(ItemKind::FieldSpear), Some(ItemKind::Trident)]
@@ -1280,6 +1292,18 @@ fn prepare_saved_state(app: &mut App) {
         1,
         crate::content::test_items()
     ));
+    let potion = ItemKind::HealingPotion;
+    assert!(
+        world
+            .actor_data_mut::<Inventory>()
+            .add(potion, 1, crate::content::test_items())
+    );
+    world.trigger(SelectConsumable(Some(potion)));
+    assert_eq!(
+        world.actor_data::<EquippedConsumable>().kind(),
+        Some(potion)
+    );
+    assert!(world.actor_data_mut::<Inventory>().remove(potion, 1));
     let chest = world
         .resource_mut::<ChestStorage>()
         .get_mut(ChestId::Lamp)

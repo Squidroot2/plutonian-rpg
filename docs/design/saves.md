@@ -98,6 +98,8 @@ The game checks inventory and chest entry keys and quantities, corpse loot stack
 It also checks that an active meal has at least one pool bonus
 and that each bonus is positive and finite.
 It validates saved item, Power, and recipe IDs against their current catalogs when loading an entry.
+It rejects a checkpoint if its equipped consumable kind is missing from the item catalog
+or is no longer defined as a consumable.
 It also checks inventory and chest entry shapes against the item types
 and rejects loaded chambers on items without a ranged weapon profile.
 If an equipped item no longer meets its slot or Strength rules, the game returns it to the bag.
