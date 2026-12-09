@@ -204,10 +204,14 @@ fn brighten_windup_mouths(
         let scale = 1.0 + progress * flare.boost;
         let lit = mouth.lit_emission;
         let emissive = LinearRgba::rgb(lit.red * scale, lit.green * scale, lit.blue * scale);
-        let Some(mut material) = materials.get_mut(&mouth.material) else {
+        // Check read-only before calling get_mut so idle worms do not emit AssetEvent::Modified.
+        if materials
+            .get(&mouth.material)
+            .is_none_or(|material| material.emissive == emissive)
+        {
             continue;
-        };
-        if material.emissive != emissive {
+        }
+        if let Some(mut material) = materials.get_mut(&mouth.material) {
             material.emissive = emissive;
         }
     }
@@ -249,10 +253,10 @@ fn fade_mouths(
         };
         let base_color = Color::from(mouth.lit_color.mix(&mouth.dark_color, progress));
         let emissive = mouth.lit_emission.mix(&LinearRgba::BLACK, progress);
-        let Some(mut material) = materials.get_mut(&mouth.material) else {
-            continue;
-        };
-        if material.base_color != base_color || material.emissive != emissive {
+        if materials.get(&mouth.material).is_some_and(|material| {
+            material.base_color != base_color || material.emissive != emissive
+        }) && let Some(mut material) = materials.get_mut(&mouth.material)
+        {
             material.base_color = base_color;
             material.emissive = emissive;
         }
@@ -399,5 +403,89 @@ mod tests {
             assert_eq!(lit.emissive, lit_emission);
             assert_eq!(lit.base_color, lit_color.into());
         }
+    }
+
+    #[test]
+    fn idle_windup_mouths_do_not_emit_modified_asset_events() {
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            bevy::state::app::StatesPlugin,
+            bevy::asset::AssetPlugin::default(),
+        ))
+        .init_asset::<StandardMaterial>()
+        .init_asset::<AnimationGraph>()
+        .init_asset::<AnimationClip>()
+        .insert_state(GameState::Playing)
+        .add_plugins(WormPlugin);
+
+        let lit_emission = LinearRgba::rgb(2.0, 0.5, 0.1);
+        let dark_color = LinearRgba::rgb(0.03, 0.01, 0.02);
+        let (mouth, mouth_handle) = {
+            let mut materials = app.world_mut().resource_mut::<Assets<StandardMaterial>>();
+            let source = materials.add(StandardMaterial {
+                base_color: Color::srgb(1.0, 0.25, 0.05),
+                emissive: lit_emission,
+                ..default()
+            });
+            let mouth =
+                WormMouth::new(&source, dark_color, &mut materials).expect("mouth material");
+            let handle = mouth.material.clone();
+            (mouth, handle)
+        };
+
+        let visuals = EnemyVisuals::test_stub(&MODEL);
+        let definition = crate::content::test_enemies()
+            .get(crate::content::EnemyArchetype::Worm.id())
+            .expect("worm enemy definition");
+        let worm = {
+            let world = app.world_mut();
+            let mut commands = world.commands();
+            let worm = spawn(
+                &mut commands,
+                &visuals,
+                definition,
+                Transform::default(),
+                Area::Surface,
+                enemy::EncounterClass::Disposable,
+            );
+            world.flush();
+            worm
+        };
+        app.world_mut()
+            .entity_mut(worm)
+            .insert((mouth, WindupThroatFlare::new(2.0)));
+
+        // Flush Added event from WormMouth::new before testing steady-state frames.
+        app.update();
+        app.world_mut()
+            .resource_mut::<Messages<AssetEvent<StandardMaterial>>>()
+            .clear();
+
+        app.update();
+        let idle_modified = app
+            .world()
+            .resource::<Messages<AssetEvent<StandardMaterial>>>()
+            .iter_current_update_messages()
+            .any(|event| matches!(event, AssetEvent::Modified { id } if *id == mouth_handle.id()));
+        assert!(!idle_modified, "steady idle worm must not mutate material");
+
+        app.world_mut()
+            .get_mut::<enemy::MeleePursuit>(worm)
+            .expect("melee pursuit")
+            .phase = enemy::MeleePhase::Windup(0.2);
+        app.update();
+        let windup_modified = app
+            .world()
+            .resource::<Messages<AssetEvent<StandardMaterial>>>()
+            .iter_current_update_messages()
+            .any(|event| matches!(event, AssetEvent::Modified { id } if *id == mouth_handle.id()));
+        assert!(windup_modified, "windup progress must update material");
+        let updated = app
+            .world()
+            .resource::<Assets<StandardMaterial>>()
+            .get(&mouth_handle)
+            .expect("updated mouth material");
+        assert!(updated.emissive.red > lit_emission.red);
     }
 }

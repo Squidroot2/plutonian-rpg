@@ -30,6 +30,8 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<plutonian_rpg:
             options.world = true;
         } else if arg == "--smoke-nemi" {
             options.nemi = true;
+        } else if arg == "--smoke-bench" {
+            options.bench = true;
         } else if arg == "--no-screenshots" {
             options.no_screenshots = true;
         } else if arg == "--no-vsync" {
@@ -40,7 +42,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<plutonian_rpg:
             return Err("smoke scenarios require building with --features smoke".into());
         }
     }
-    let smoke_count = [options.arena, options.world, options.nemi]
+    let smoke_count = [options.arena, options.world, options.nemi, options.bench]
         .into_iter()
         .filter(|mode| *mode)
         .count();
@@ -186,5 +188,12 @@ mod tests {
                     .contains("--config-dir requires")
             );
         }
+    }
+
+    #[cfg(feature = "smoke")]
+    #[test]
+    fn bench_flag_sets_option() {
+        let options = parse(&["--smoke-bench"]).expect("bench option");
+        assert!(options.bench);
     }
 }

@@ -1,4 +1,5 @@
 //! Opt-in desktop checks for live gameplay and shipped-map collisions.
+mod bench;
 mod equipment;
 mod input;
 pub(crate) mod inventory;
@@ -80,6 +81,7 @@ impl WallBackstop {
 pub struct SmokePlugin {
     pub arena: bool,
     pub nemi: bool,
+    pub bench: bool,
     pub no_screenshots: bool,
 }
 
@@ -134,7 +136,6 @@ impl Plugin for SmokePlugin {
         app.add_plugins(SmokeInputPlugin)
             .insert_resource(SmokeRun(Instant::now()))
             .insert_resource(WallBackstop::from_env())
-            .insert_resource(TimeUpdateStrategy::ManualDuration(SMOKE_FRAME_STEP))
             .insert_resource(SmokeScreenshots(!self.no_screenshots))
             .init_resource::<SmokeFrameSamples>()
             .add_systems(Update, watchdog)
@@ -147,7 +148,19 @@ impl Plugin for SmokePlugin {
                     .in_set(ScriptText)
                     .run_if(in_state(GameState::Title)),
             );
-        if self.arena {
+        if !self.bench {
+            app.insert_resource(TimeUpdateStrategy::ManualDuration(SMOKE_FRAME_STEP));
+        }
+        if self.bench {
+            app.init_resource::<bench::BenchState>().add_systems(
+                PreUpdate,
+                bench::drive
+                    .after(InputSystems)
+                    .before(crate::player::input)
+                    .before(crate::ui::pause)
+                    .run_if(in_state(GameState::Playing)),
+            );
+        } else if self.arena {
             app.insert_resource(WorldLayout::SmokeArena)
                 .init_resource::<ArenaStep>()
                 .add_systems(
@@ -215,7 +228,7 @@ impl SmokeFrameSamples {
     }
 }
 
-fn percentile(sorted: &[f64], fraction: f64) -> f64 {
+pub(super) fn percentile(sorted: &[f64], fraction: f64) -> f64 {
     use az::CheckedAs;
     if sorted.is_empty() {
         return 0.0;
@@ -293,25 +306,32 @@ fn report_exit_timing(
         }
         #[cfg(feature = "diagnostics")]
         if let Some(diagnostics) = diagnostics {
-            let mut passes: Vec<_> = diagnostics
-                .iter()
-                .filter_map(|diagnostic| {
-                    let path = diagnostic.path().as_str();
-                    if path.starts_with("render/") && path.ends_with("/elapsed_gpu") {
-                        let smoothed = diagnostic.smoothed()?;
-                        let average = diagnostic.average().unwrap_or(smoothed);
-                        Some((path.to_owned(), smoothed, average))
-                    } else {
-                        None
-                    }
-                })
-                .collect();
-            passes.sort_by(|a, b| b.1.total_cmp(&a.1));
-            for (path, smoothed, average) in passes {
+            for (path, smoothed, average) in collect_gpu_passes(&diagnostics) {
                 info!("SMOKE GPU PASS: {path} smoothed={smoothed:.3}ms avg={average:.3}ms");
             }
         }
     }
+}
+
+#[cfg(feature = "diagnostics")]
+pub(super) fn collect_gpu_passes(
+    diagnostics: &bevy::diagnostic::DiagnosticsStore,
+) -> Vec<(String, f64, f64)> {
+    let mut passes: Vec<_> = diagnostics
+        .iter()
+        .filter_map(|diagnostic| {
+            let path = diagnostic.path().as_str();
+            if path.starts_with("render/") && path.ends_with("/elapsed_gpu") {
+                let smoothed = diagnostic.smoothed()?;
+                let average = diagnostic.average().unwrap_or(smoothed);
+                Some((path.to_owned(), smoothed, average))
+            } else {
+                None
+            }
+        })
+        .collect();
+    passes.sort_by(|a, b| b.1.total_cmp(&a.1));
+    passes
 }
 
 #[derive(Default)]

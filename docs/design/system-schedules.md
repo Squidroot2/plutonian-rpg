@@ -47,9 +47,8 @@ The registering files and direction of those edges are below.
 
 [`GameState`](../../src/lib.rs) is set to `Boot` by the desktop entry point.
 The desktop runner in [`src/lib.rs`](../../src/lib.rs) configures `MemoryHints::MemoryUsage`,
-sets `desired_maximum_frame_latency = 1` on the primary window,
 registers `disable_gpu_clustering` in `Startup`,
-schedules `reclaim_command_encoders` in `RenderApp`'s `Render` schedule (`RenderSystems::Render` before `render_system`),
+schedules blocking `reclaim_command_encoders` (`PollType::wait_indefinitely()`) in `RenderApp`'s `Render` schedule (`RenderSystems::Render` before `render_system`),
 and inserts `SubstepCount(1)` for Avian physics in `add_game_plugins`.
 `NextState` requests take effect during Bevy's state transition processing,
 not at the point of the request.

@@ -92,9 +92,19 @@ Measure with tracing disabled, since spans add overhead of their own.
    run with `MESA_VK_WSI_HEADLESS_SWAPCHAIN=1` to isolate engine and GPU frame times.
 2. Hold the save, camera route, resolution, and VSync setting constant on the same machine.
 3. Warm up first, then walk the same route from the Nivalis tent into the courtyard in real time.
-4. Record wall-clock frame times, for example with the FPS overlay, an external frame-time recorder,
-   or the `SMOKE FRAME STATS` / `SMOKE GPU PASS` summary from a `smoke,diagnostics` run.
-5. Report median, p95, and p99 frame times over a few repeat runs.
+4. For an unattended real-time walk across Nivalis,
+   the northern trail,
+   and the worm nest approach (unlike fixed-step `--smoke-world`),
+   run the 4-phase walk benchmark:
+
+   ```sh
+   cargo build --release --locked --features smoke --bin plutonian-rpg
+   BEVY_ASSET_ROOT=. target/release/plutonian-rpg --smoke-bench [--no-vsync]
+   ```
+
+5. Record wall-clock frame times, for example with the FPS overlay, an external frame-time recorder,
+   or the `BENCH PHASE` / `SMOKE FRAME STATS` / `SMOKE GPU PASS` summary from a `smoke` or `smoke,diagnostics` run.
+6. Report median, p95, and p99 frame times over a few repeat runs.
 
 To diagnose a spike, repeat the route with the `trace` or `trace-chrome` build
 and look for the systems active in the slow frames.

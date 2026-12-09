@@ -95,6 +95,8 @@ pub struct Options {
     pub arena: bool,
     pub world: bool,
     pub nemi: bool,
+    /// Run the real-time multi-phase walk benchmark across Nivalis and the northern trail.
+    pub bench: bool,
     /// Skip screenshot captures during the selected smoke scenario.
     pub no_screenshots: bool,
     pub windowed: bool,
@@ -114,6 +116,7 @@ impl Default for Options {
             arena: false,
             world: false,
             nemi: false,
+            bench: false,
             no_screenshots: false,
             windowed: false,
             no_vsync: false,
@@ -130,6 +133,7 @@ pub fn run(options: Options) {
         arena,
         world,
         nemi,
+        bench,
         windowed,
         no_vsync,
         diagnostics,
@@ -137,7 +141,7 @@ pub fn run(options: Options) {
         config_dir,
         ..
     } = options;
-    let smoke = arena || world || nemi;
+    let smoke = arena || world || nemi || bench;
     let mode = if windowed {
         WindowMode::Windowed
     } else {
@@ -158,7 +162,6 @@ pub fn run(options: Options) {
             resolution: (1280, 800).into(),
             mode,
             present_mode,
-            desired_maximum_frame_latency: Some(std::num::NonZeroU32::MIN),
             ..default()
         },
         RenderPlugin {
@@ -192,7 +195,8 @@ pub fn run(options: Options) {
         app.add_plugins(smoke::SmokePlugin {
             arena,
             nemi,
-            no_screenshots: options.no_screenshots,
+            bench,
+            no_screenshots: options.no_screenshots || bench,
         });
     }
     app.run();
@@ -224,10 +228,12 @@ fn add_desktop_rendering(app: &mut App, window: Window, render: RenderPlugin) {
     }
 }
 
-/// Reclaim completed GPU command encoders before `render_system` acquires new ones
-/// so `wgpu_core::CommandAllocator` reuses pools instead of growing visible-VRAM slabs.
+/// Wait for the prior frame's submission right before `render_system` so the wait overlaps
+/// with `Main`, `Extract`, and `Prepare` under `PipelinedRenderingPlugin` and guarantees every
+/// completed command encoder and staging buffer returns to `CommandAllocator` before the new
+/// frame acquires encoders, bounding live Vulkan command pools to one frame.
 fn reclaim_command_encoders(device: Res<bevy::render::renderer::RenderDevice>) {
-    let _ = device.poll(bevy::render::render_resource::PollType::Poll);
+    let _ = device.poll(bevy::render::render_resource::PollType::wait_indefinitely());
 }
 
 /// CPU clustering handles the game's low active light count without GPU clustering's
