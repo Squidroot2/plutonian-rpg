@@ -157,8 +157,7 @@ impl Locations {
     }
 }
 
-const REGION_GRID_SIDE: usize = 16;
-const REGION_GRID_SIDE_F32: f32 = 16.0;
+const REGION_GRID_SIDE: u16 = 16;
 
 const fn area_index(area: Area) -> usize {
     match area {
@@ -171,7 +170,7 @@ const fn area_index(area: Area) -> usize {
 fn cell_coord(value: f32, min: f32, inv_span: f32) -> usize {
     ((value - min) * inv_span)
         .floor()
-        .clamp(0.0, REGION_GRID_SIDE_F32 - 1.0)
+        .clamp(0.0, f32::from(REGION_GRID_SIDE) - 1.0)
         .saturating_as::<usize>()
 }
 
@@ -184,14 +183,15 @@ struct AreaRegionGrid {
 
 impl AreaRegionGrid {
     fn new(min: [f32; 2], max: [f32; 2]) -> Self {
+        let side = usize::from(REGION_GRID_SIDE);
         let inv_span = [
             if max[0] > min[0] {
-                REGION_GRID_SIDE_F32 / (max[0] - min[0])
+                f32::from(REGION_GRID_SIDE) / (max[0] - min[0])
             } else {
                 0.0
             },
             if max[1] > min[1] {
-                REGION_GRID_SIDE_F32 / (max[1] - min[1])
+                f32::from(REGION_GRID_SIDE) / (max[1] - min[1])
             } else {
                 0.0
             },
@@ -200,7 +200,7 @@ impl AreaRegionGrid {
             min,
             max,
             inv_span,
-            cells: vec![Vec::new(); REGION_GRID_SIDE * REGION_GRID_SIDE],
+            cells: vec![Vec::new(); side * side],
         }
     }
 
@@ -209,9 +209,10 @@ impl AreaRegionGrid {
         let cx_max = cell_coord(r_max[0], self.min[0], self.inv_span[0]);
         let cz_min = cell_coord(r_min[1], self.min[1], self.inv_span[1]);
         let cz_max = cell_coord(r_max[1], self.min[1], self.inv_span[1]);
+        let side = usize::from(REGION_GRID_SIDE);
         for cz in cz_min..=cz_max {
             for cx in cx_min..=cx_max {
-                self.cells[cz * REGION_GRID_SIDE + cx].push(region_idx);
+                self.cells[cz * side + cx].push(region_idx);
             }
         }
     }
@@ -228,7 +229,7 @@ impl AreaRegionGrid {
         }
         let cx = cell_coord(position.x, self.min[0], self.inv_span[0]);
         let cz = cell_coord(position.z, self.min[1], self.inv_span[1]);
-        &self.cells[cz * REGION_GRID_SIDE + cx]
+        &self.cells[cz * usize::from(REGION_GRID_SIDE) + cx]
     }
 }
 
@@ -272,6 +273,8 @@ impl RegionIndex {
 }
 
 /// Caches the spatial region index and last queried position for per-frame HUD lookups.
+///
+/// Call `invalidate` before querying after `Locations` is modified or replaced.
 #[derive(Default)]
 pub(crate) struct RegionCache {
     index: Option<RegionIndex>,
@@ -633,35 +636,51 @@ mod tests {
 
     #[test]
     fn region_cache_avoids_full_scan_and_refreshes_on_invalidate() {
-        let mut catalog: Locations =
-            ron::from_str(include_str!("../../data/locations/catalog.location.ron"))
-                .expect("shipped location catalog parses");
+        let mut catalog = Locations {
+            locations: Vec::new(),
+            landmarks: Vec::new(),
+            regions: vec![
+                RegionDefinition {
+                    id: ContentId::new("distant"),
+                    label: "DISTANT".to_owned(),
+                    area: Area::Surface,
+                    min_y: None,
+                    max_y: None,
+                    bounds: RegionBounds::Box {
+                        min: [99.0, 99.0],
+                        max: [101.0, 101.0],
+                    },
+                },
+                RegionDefinition {
+                    id: ContentId::new("center"),
+                    label: "CENTER".to_owned(),
+                    area: Area::Surface,
+                    min_y: None,
+                    max_y: None,
+                    bounds: RegionBounds::Box {
+                        min: [-1.0, -1.0],
+                        max: [1.0, 1.0],
+                    },
+                },
+            ],
+        };
         let index = RegionIndex::build(&catalog.regions);
+        let position = Vec3::ZERO;
 
+        assert_eq!(index.candidates(Area::Surface, position), &[1]);
         assert!(
             index
-                .candidates(Area::Surface, Vec3::new(0.0, 0.0, 5.0))
-                .len()
-                < catalog.regions.len()
-        );
-        assert_eq!(
-            index
-                .candidates(Area::Surface, Vec3::new(-50.0, 0.0, -65.0))
-                .len(),
-            1
-        );
-        assert!(
-            index
-                .candidates(Area::Surface, Vec3::new(10_000.0, 0.0, 10_000.0))
+                .candidates(Area::Surface, Vec3::new(-10.0, 0.0, -10.0))
                 .is_empty()
         );
         assert!(index.candidates(Area::OldRelay, Vec3::ZERO).is_empty());
 
         let mut cache = RegionCache::default();
         assert_eq!(
-            cache.hud_label(&catalog, Area::Surface, Vec3::new(0.0, 0.0, 5.0)),
-            "OUTPOST / NIVALIS"
+            cache.hud_label(&catalog, Area::Surface, position),
+            catalog.hud_label(Area::Surface, position)
         );
+        // Shift the cached index onto the distant region so a stale lookup can't pass.
         catalog.regions.insert(
             0,
             RegionDefinition {
@@ -671,15 +690,15 @@ mod tests {
                 min_y: None,
                 max_y: None,
                 bounds: RegionBounds::Box {
-                    min: [-2.0, 3.0],
-                    max: [2.0, 7.0],
+                    min: [-2.0, -2.0],
+                    max: [2.0, 2.0],
                 },
             },
         );
         cache.invalidate();
         assert_eq!(
-            cache.hud_label(&catalog, Area::Surface, Vec3::new(0.0, 0.0, 5.0)),
-            "OVERRIDE"
+            cache.hud_label(&catalog, Area::Surface, position),
+            catalog.hud_label(Area::Surface, position)
         );
     }
 }
