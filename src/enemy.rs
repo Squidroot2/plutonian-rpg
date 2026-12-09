@@ -985,16 +985,24 @@ pub(crate) fn animate(
 
 fn light_hits(
     enemies: Query<(&HitReaction, &Children, Has<Dead>), Or<(Changed<HitReaction>, Added<Dead>)>>,
-    mut lights: Query<&mut PointLight, With<HitGlow>>,
+    mut lights: Query<(&mut PointLight, &mut Visibility), With<HitGlow>>,
 ) {
     for (reaction, children, dead) in &enemies {
         for child in children.iter() {
-            if let Ok(mut light) = lights.get_mut(child) {
+            if let Ok((mut light, mut visibility)) = lights.get_mut(child) {
                 light.intensity = if dead {
                     0.0
                 } else {
                     GLOW_INTENSITY + HIT_GLOW_INTENSITY * reaction.strength()
                 };
+                let next_visibility = if dead {
+                    Visibility::Hidden
+                } else {
+                    Visibility::Inherited
+                };
+                if *visibility != next_visibility {
+                    *visibility = next_visibility;
+                }
             }
         }
     }

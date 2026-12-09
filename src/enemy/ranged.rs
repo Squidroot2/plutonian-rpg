@@ -343,7 +343,7 @@ fn clear_defeated_shots(
 
 fn light_charge(
     enemies: Query<(&RangedAttack, &Children, Has<Dead>)>,
-    mut lights: Query<(&ChargeLight, &mut PointLight)>,
+    mut lights: Query<(&ChargeLight, &mut PointLight, &mut Visibility)>,
 ) {
     for (attack, children, dead) in &enemies {
         let charge = match attack.phase {
@@ -353,10 +353,18 @@ fn light_charge(
             _ => 0.0,
         };
         for child in children.iter() {
-            if let Ok((light, mut lamp)) = lights.get_mut(child) {
+            if let Ok((light, mut lamp, mut visibility)) = lights.get_mut(child) {
                 let intensity = light.peak_lumens * charge;
                 if lamp.intensity != intensity {
                     lamp.intensity = intensity;
+                }
+                let next_visibility = if intensity > 0.0 {
+                    Visibility::Inherited
+                } else {
+                    Visibility::Hidden
+                };
+                if *visibility != next_visibility {
+                    *visibility = next_visibility;
                 }
             }
         }
