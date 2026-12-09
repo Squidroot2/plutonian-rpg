@@ -1,5 +1,6 @@
 use super::{Catalog, ContentId, positive};
 use crate::world::Area;
+use az::SaturatingAs;
 use bevy::prelude::*;
 use serde::Deserialize;
 use std::collections::BTreeSet;
@@ -92,6 +93,23 @@ impl RegionDefinition {
             RegionBounds::Polygon(points) => point_in_polygon(position.xz(), points),
         }
     }
+
+    fn xz_bounds(&self) -> Option<([f32; 2], [f32; 2])> {
+        match &self.bounds {
+            RegionBounds::Box { min, max } => Some((*min, *max)),
+            RegionBounds::Polygon(points) => {
+                let first = *points.first()?;
+                let (mut min, mut max) = (first, first);
+                for point in &points[1..] {
+                    min[0] = min[0].min(point[0]);
+                    min[1] = min[1].min(point[1]);
+                    max[0] = max[0].max(point[0]);
+                    max[1] = max[1].max(point[1]);
+                }
+                Some((min, max))
+            }
+        }
+    }
 }
 
 fn point_in_polygon(point: Vec2, polygon: &[[f32; 2]]) -> bool {
@@ -112,6 +130,13 @@ fn point_in_polygon(point: Vec2, polygon: &[[f32; 2]]) -> bool {
 
 impl Locations {
     /// Returns the first Region matching `area` and `position` in catalog order.
+    #[cfg_attr(
+        not(any(test, feature = "headless", feature = "smoke")),
+        allow(
+            dead_code,
+            reason = "used by tests and headless/smoke helpers while per-frame HUD uses RegionCache"
+        )
+    )]
     pub(crate) fn region_at(&self, area: Area, position: Vec3) -> Option<&RegionDefinition> {
         self.regions
             .iter()
@@ -119,11 +144,188 @@ impl Locations {
     }
 
     /// Resolves the HUD current-place label from `area` and `position`, falling back to `area.hud_label()`.
+    #[cfg_attr(
+        not(any(test, feature = "headless", feature = "smoke")),
+        allow(
+            dead_code,
+            reason = "used by tests and headless/smoke helpers while per-frame HUD uses RegionCache"
+        )
+    )]
     pub(crate) fn hud_label(&self, area: Area, position: Vec3) -> &str {
         self.region_at(area, position)
             .map_or_else(|| area.hud_label(), |region| region.label.as_str())
     }
+}
 
+const REGION_GRID_SIDE: u16 = 16;
+
+const fn area_index(area: Area) -> usize {
+    match area {
+        Area::Surface => 0,
+        Area::OldRelay => 1,
+        Area::WormNest => 2,
+    }
+}
+
+fn cell_coord(value: f32, min: f32, inv_span: f32) -> usize {
+    ((value - min) * inv_span)
+        .floor()
+        .clamp(0.0, f32::from(REGION_GRID_SIDE) - 1.0)
+        .saturating_as::<usize>()
+}
+
+struct AreaRegionGrid {
+    min: [f32; 2],
+    max: [f32; 2],
+    inv_span: [f32; 2],
+    cells: Vec<Vec<usize>>,
+}
+
+impl AreaRegionGrid {
+    fn new(min: [f32; 2], max: [f32; 2]) -> Self {
+        let side = usize::from(REGION_GRID_SIDE);
+        let inv_span = [
+            if max[0] > min[0] {
+                f32::from(REGION_GRID_SIDE) / (max[0] - min[0])
+            } else {
+                0.0
+            },
+            if max[1] > min[1] {
+                f32::from(REGION_GRID_SIDE) / (max[1] - min[1])
+            } else {
+                0.0
+            },
+        ];
+        Self {
+            min,
+            max,
+            inv_span,
+            cells: vec![Vec::new(); side * side],
+        }
+    }
+
+    fn insert(&mut self, region_idx: usize, r_min: [f32; 2], r_max: [f32; 2]) {
+        let cx_min = cell_coord(r_min[0], self.min[0], self.inv_span[0]);
+        let cx_max = cell_coord(r_max[0], self.min[0], self.inv_span[0]);
+        let cz_min = cell_coord(r_min[1], self.min[1], self.inv_span[1]);
+        let cz_max = cell_coord(r_max[1], self.min[1], self.inv_span[1]);
+        let side = usize::from(REGION_GRID_SIDE);
+        for cz in cz_min..=cz_max {
+            for cx in cx_min..=cx_max {
+                self.cells[cz * side + cx].push(region_idx);
+            }
+        }
+    }
+
+    fn candidates(&self, position: Vec3) -> &[usize] {
+        if !position.x.is_finite()
+            || !position.z.is_finite()
+            || position.x < self.min[0]
+            || position.x > self.max[0]
+            || position.z < self.min[1]
+            || position.z > self.max[1]
+        {
+            return &[];
+        }
+        let cx = cell_coord(position.x, self.min[0], self.inv_span[0]);
+        let cz = cell_coord(position.z, self.min[1], self.inv_span[1]);
+        &self.cells[cz * usize::from(REGION_GRID_SIDE) + cx]
+    }
+}
+
+struct RegionIndex {
+    areas: [Option<AreaRegionGrid>; 3],
+}
+
+impl RegionIndex {
+    fn build(regions: &[RegionDefinition]) -> Self {
+        let mut bounds: [Option<([f32; 2], [f32; 2])>; 3] = [None, None, None];
+        for region in regions {
+            let Some((r_min, r_max)) = region.xz_bounds() else {
+                continue;
+            };
+            let slot = &mut bounds[area_index(region.area)];
+            *slot = Some(match *slot {
+                None => (r_min, r_max),
+                Some((min, max)) => (
+                    [min[0].min(r_min[0]), min[1].min(r_min[1])],
+                    [max[0].max(r_max[0]), max[1].max(r_max[1])],
+                ),
+            });
+        }
+        let mut areas = bounds.map(|entry| entry.map(|(min, max)| AreaRegionGrid::new(min, max)));
+        for (region_idx, region) in regions.iter().enumerate() {
+            let Some((r_min, r_max)) = region.xz_bounds() else {
+                continue;
+            };
+            if let Some(grid) = &mut areas[area_index(region.area)] {
+                grid.insert(region_idx, r_min, r_max);
+            }
+        }
+        Self { areas }
+    }
+
+    fn candidates(&self, area: Area, position: Vec3) -> &[usize] {
+        self.areas[area_index(area)]
+            .as_ref()
+            .map_or(&[], |grid| grid.candidates(position))
+    }
+}
+
+/// Caches the spatial region index and last queried position for per-frame HUD lookups.
+///
+/// Call `invalidate` before querying after `Locations` is modified or replaced.
+#[derive(Default)]
+pub(crate) struct RegionCache {
+    index: Option<RegionIndex>,
+    last_query: Option<(Area, Vec3, Option<usize>)>,
+}
+
+impl RegionCache {
+    /// Clears the cached index and last query when `Locations` changes.
+    pub(crate) fn invalidate(&mut self) {
+        self.index = None;
+        self.last_query = None;
+    }
+
+    /// Returns the first matching region in catalog order using the spatial index and last-query cache.
+    pub(crate) fn region_at<'a>(
+        &mut self,
+        locations: &'a Locations,
+        area: Area,
+        position: Vec3,
+    ) -> Option<&'a RegionDefinition> {
+        if let Some((cached_area, cached_pos, cached_idx)) = self.last_query
+            && cached_area == area
+            && cached_pos == position
+        {
+            return cached_idx.map(|idx| &locations.regions[idx]);
+        }
+        let index = self
+            .index
+            .get_or_insert_with(|| RegionIndex::build(&locations.regions));
+        let matched = index
+            .candidates(area, position)
+            .iter()
+            .copied()
+            .find(|&idx| locations.regions[idx].contains(area, position));
+        self.last_query = Some((area, position, matched));
+        matched.map(|idx| &locations.regions[idx])
+    }
+
+    /// Resolves the HUD current-place label from `area` and `position`, falling back to `area.hud_label()`.
+    pub(crate) fn hud_label<'a>(
+        &mut self,
+        locations: &'a Locations,
+        area: Area,
+        position: Vec3,
+    ) -> &'a str {
+        self.region_at(locations, area, position)
+            .map_or_else(|| area.hud_label(), |region| region.label.as_str())
+    }
+}
+
+impl Locations {
     pub(crate) fn validate(&self) -> Result<(), String> {
         let mut ids = BTreeSet::new();
         for location in &self.locations {
@@ -384,6 +586,119 @@ mod tests {
         assert_eq!(
             catalog.hud_label(Area::OldRelay, Vec3::ZERO),
             Area::OldRelay.hud_label()
+        );
+    }
+
+    #[test]
+    fn region_cache_matches_linear_scan_across_shipped_regions_and_boundaries() {
+        let catalog: Locations =
+            ron::from_str(include_str!("../../data/locations/catalog.location.ron"))
+                .expect("shipped location catalog parses");
+        let mut cache = RegionCache::default();
+
+        for area in [Area::Surface, Area::OldRelay, Area::WormNest] {
+            for y in [-5.0_f32, 0.0, 8.0, 8.5, 15.0] {
+                for x_step in -15..=4 {
+                    let x = f32::from(i16::try_from(x_step).expect("small step")) * 10.0;
+                    for z_step in -9..=17 {
+                        let z = f32::from(i16::try_from(z_step).expect("small step")) * 10.0;
+                        let pos = Vec3::new(x, y, z);
+                        assert_eq!(
+                            cache.hud_label(&catalog, area, pos),
+                            catalog.hud_label(area, pos),
+                            "mismatch at {area:?} {pos}"
+                        );
+                        // Repeat same query to exercise stationary cache hit.
+                        assert_eq!(
+                            cache.region_at(&catalog, area, pos).map(|r| r.id),
+                            catalog.region_at(area, pos).map(|r| r.id),
+                            "stationary hit mismatch at {area:?} {pos}"
+                        );
+                    }
+                }
+            }
+        }
+
+        for pos in [
+            Vec3::new(0.0, 8.0, 84.0),
+            Vec3::new(29.0, 8.0, 161.0),
+            Vec3::new(-25.0, 0.0, 27.21),
+            Vec3::new(-30.0, 0.0, 27.3),
+            Vec3::new(f32::NAN, 0.0, 0.0),
+        ] {
+            assert_eq!(
+                cache.hud_label(&catalog, Area::Surface, pos),
+                catalog.hud_label(Area::Surface, pos),
+                "boundary mismatch at {pos}"
+            );
+        }
+    }
+
+    #[test]
+    fn region_cache_avoids_full_scan_and_refreshes_on_invalidate() {
+        let mut catalog = Locations {
+            locations: Vec::new(),
+            landmarks: Vec::new(),
+            regions: vec![
+                RegionDefinition {
+                    id: ContentId::new("distant"),
+                    label: "DISTANT".to_owned(),
+                    area: Area::Surface,
+                    min_y: None,
+                    max_y: None,
+                    bounds: RegionBounds::Box {
+                        min: [99.0, 99.0],
+                        max: [101.0, 101.0],
+                    },
+                },
+                RegionDefinition {
+                    id: ContentId::new("center"),
+                    label: "CENTER".to_owned(),
+                    area: Area::Surface,
+                    min_y: None,
+                    max_y: None,
+                    bounds: RegionBounds::Box {
+                        min: [-1.0, -1.0],
+                        max: [1.0, 1.0],
+                    },
+                },
+            ],
+        };
+        let index = RegionIndex::build(&catalog.regions);
+        let position = Vec3::ZERO;
+
+        assert_eq!(index.candidates(Area::Surface, position), &[1]);
+        assert!(
+            index
+                .candidates(Area::Surface, Vec3::new(-10.0, 0.0, -10.0))
+                .is_empty()
+        );
+        assert!(index.candidates(Area::OldRelay, Vec3::ZERO).is_empty());
+
+        let mut cache = RegionCache::default();
+        assert_eq!(
+            cache.hud_label(&catalog, Area::Surface, position),
+            catalog.hud_label(Area::Surface, position)
+        );
+        // Shift the cached index onto the distant region so a stale lookup can't pass.
+        catalog.regions.insert(
+            0,
+            RegionDefinition {
+                id: ContentId::new("override_center"),
+                label: "OVERRIDE".to_owned(),
+                area: Area::Surface,
+                min_y: None,
+                max_y: None,
+                bounds: RegionBounds::Box {
+                    min: [-2.0, -2.0],
+                    max: [2.0, 2.0],
+                },
+            },
+        );
+        cache.invalidate();
+        assert_eq!(
+            cache.hud_label(&catalog, Area::Surface, position),
+            catalog.hud_label(Area::Surface, position)
         );
     }
 }

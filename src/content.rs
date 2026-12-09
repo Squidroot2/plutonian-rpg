@@ -21,7 +21,7 @@ pub(crate) use backgrounds::{BackgroundId, Backgrounds};
 pub(crate) use enemies::{Enemies, EnemyArchetype, EnemyDefinition};
 pub use items::{ItemKind, Items};
 pub(crate) use items::{RangedDetails, WeaponStats, is_model_path};
-pub(crate) use locations::{LandmarkKind, LocationDefinition, LocationId, Locations};
+pub(crate) use locations::{LandmarkKind, LocationDefinition, LocationId, Locations, RegionCache};
 #[cfg(test)]
 pub(crate) use locations::{RegionBounds, RegionDefinition};
 #[cfg(test)]

@@ -21,7 +21,7 @@ use crate::{
     GameState,
     camera::{Orbit, orbit_forward},
     combat::{Health, Uumma},
-    content::{Items, Locations},
+    content::{Items, Locations, RegionCache},
     controls::{Control, Keybinds},
     dialogue::{Dialogue, DialogueCatalog, Speaker},
     dungeon::{DungeonProgress, DungeonTarget},
@@ -951,10 +951,14 @@ fn refresh_hud(
     locations: Option<Res<Locations>>,
     player: Query<(&Player, &Transform)>,
     mut hud: Query<&mut Text, With<RegionText>>,
+    mut region_cache: Local<RegionCache>,
 ) {
     let Ok(mut text) = hud.single_mut() else {
         return;
     };
+    if locations.as_ref().is_some_and(Res::is_changed) {
+        region_cache.invalidate();
+    }
     let player = player.single().ok();
     let area = player.map_or(Area::Surface, |(player, _)| player.area);
     let label = match (state.get(), *layout) {
@@ -964,7 +968,9 @@ fn refresh_hud(
             _ => area.hud_label(),
         },
         (_, WorldLayout::Campaign) => match (player, locations.as_deref()) {
-            (Some((_, pose)), Some(locations)) => locations.hud_label(area, pose.translation),
+            (Some((_, pose)), Some(locations)) => {
+                region_cache.hud_label(locations, area, pose.translation)
+            }
             _ => area.hud_label(),
         },
     };
