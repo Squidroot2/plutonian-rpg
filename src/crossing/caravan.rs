@@ -58,6 +58,10 @@ pub(crate) fn tovan_merchant() -> Merchant {
 
 const ARRIVAL_DISTANCE_M: f32 = 20.0;
 const CARAVAN_SPEED_MPS: f32 = 2.1;
+/// Writes smaller than this rotation (radians) would only dirty the parked part.
+const PART_ROTATION_EPSILON_RAD: f32 = 1e-5;
+/// Writes smaller than this lift (meters) would only dirty the parked part.
+const PART_LIFT_EPSILON_M: f32 = 1e-5;
 const VELLIK_LEAD_M: f32 = 4.20;
 const STAGING_Y: f32 = -1.46;
 const SUPPORT_PROBE_Y: f32 = 2.0;
@@ -660,14 +664,21 @@ fn bind_villager(
 
 pub(super) fn animate(
     wagons: Query<&WagonUnit>,
+    players: Query<&Player>,
     time: Res<Time>,
     mut parts: Query<(&MovingPart, &mut Transform)>,
     mut villagers: Query<(&ChildOf, &mut NpcGait), With<NpcId>>,
 ) {
+    let on_surface = players
+        .single()
+        .map_or(true, |player| player.area == Area::Surface);
     for (part, mut transform) in &mut parts {
         let Ok(wagon) = wagons.get(part.wagon) else {
             continue;
         };
+        if matches!(part.kind, Mechanism::Crown) && !on_surface {
+            continue;
+        }
         let (rotation, lift) = match part.kind {
             Mechanism::Leg(phase) if wagon.walking => {
                 let stride = wagon.distance * 4.4 + phase;
@@ -680,8 +691,14 @@ pub(super) fn animate(
             ),
             Mechanism::Wheel => (wagon.distance / 0.63, 0.0),
         };
-        transform.rotation = Quat::from_rotation_x(rotation);
-        transform.translation.y = part.rest_y + lift;
+        let next_rotation = Quat::from_rotation_x(rotation);
+        if transform.rotation.angle_between(next_rotation) > PART_ROTATION_EPSILON_RAD {
+            transform.rotation = next_rotation;
+        }
+        let next_y = part.rest_y + lift;
+        if (transform.translation.y - next_y).abs() > PART_LIFT_EPSILON_M {
+            transform.translation.y = next_y;
+        }
     }
     for (parent, mut gait) in &mut villagers {
         if let Ok(wagon) = wagons.get(parent.parent()) {

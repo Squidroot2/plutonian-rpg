@@ -985,16 +985,24 @@ pub(crate) fn animate(
 
 fn light_hits(
     enemies: Query<(&HitReaction, &Children, Has<Dead>), Or<(Changed<HitReaction>, Added<Dead>)>>,
-    mut lights: Query<&mut PointLight, With<HitGlow>>,
+    mut lights: Query<(&mut PointLight, &mut Visibility), With<HitGlow>>,
 ) {
     for (reaction, children, dead) in &enemies {
         for child in children.iter() {
-            if let Ok(mut light) = lights.get_mut(child) {
+            if let Ok((mut light, mut visibility)) = lights.get_mut(child) {
                 light.intensity = if dead {
                     0.0
                 } else {
                     GLOW_INTENSITY + HIT_GLOW_INTENSITY * reaction.strength()
                 };
+                let next_visibility = if dead {
+                    Visibility::Hidden
+                } else {
+                    Visibility::Inherited
+                };
+                if *visibility != next_visibility {
+                    *visibility = next_visibility;
+                }
             }
         }
     }
@@ -1573,5 +1581,53 @@ pub(crate) mod tests {
                 .is_empty()
         );
         assert!(world.get::<LootedCorpseFade>(enemy).is_some());
+    }
+
+    #[test]
+    fn hit_glow_is_lit_while_alive_and_hidden_once_dead() {
+        let mut world = World::new();
+        let mut reaction = HitReaction::new(1.0);
+        reaction.remaining = 1.0;
+        let enemy = world.spawn(reaction).id();
+        let glow = world
+            .spawn((
+                ChildOf(enemy),
+                HitGlow,
+                PointLight {
+                    intensity: 0.0,
+                    ..default()
+                },
+                Visibility::Hidden,
+                Transform::default(),
+            ))
+            .id();
+
+        world
+            .run_system_once(light_hits)
+            .expect("light a fresh reaction");
+        assert_eq!(
+            world.get::<Visibility>(glow),
+            Some(&Visibility::Inherited),
+            "a reacting enemy's hit glow must be visible"
+        );
+        assert!(
+            world.get::<PointLight>(glow).expect("hit glow").intensity > 0.0,
+            "a reacting enemy's hit glow must be lit"
+        );
+
+        world.entity_mut(enemy).insert(Dead);
+        world
+            .run_system_once(light_hits)
+            .expect("hide the glow on death");
+        assert_eq!(
+            world.get::<Visibility>(glow),
+            Some(&Visibility::Hidden),
+            "a dead enemy's hit glow must be hidden"
+        );
+        assert_eq!(
+            world.get::<PointLight>(glow).expect("hit glow").intensity,
+            0.0,
+            "a dead enemy's hit glow must be dark"
+        );
     }
 }

@@ -71,6 +71,7 @@ pub(crate) fn spawn(
                 range: CHARGE_RANGE_M,
                 ..default()
             },
+            Visibility::Hidden,
             Transform::from_translation(spit.muzzle),
         ));
     });

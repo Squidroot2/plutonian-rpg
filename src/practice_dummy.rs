@@ -75,6 +75,7 @@ fn spawn_dummy(
                     range: 4.0,
                     ..default()
                 },
+                Visibility::Hidden,
                 Transform::from_xyz(0.0, 0.25, -0.55),
             ));
         });
@@ -96,7 +97,7 @@ fn ground_dummy(
 fn react(
     dummies: Query<(&HitReaction, &Children), (With<PracticeDummy>, Changed<HitReaction>)>,
     mut visuals: Query<&mut Transform, With<DummyVisual>>,
-    mut lights: Query<&mut PointLight, With<DummyFlash>>,
+    mut lights: Query<(&mut PointLight, &mut Visibility), With<DummyFlash>>,
 ) {
     for (reaction, children) in &dummies {
         let strength = reaction.strength();
@@ -105,9 +106,79 @@ fn react(
             if let Ok(mut transform) = visuals.get_mut(child) {
                 transform.rotation = Quat::from_rotation_z(0.24 * (phase * 14.0).sin() * strength);
             }
-            if let Ok(mut light) = lights.get_mut(child) {
+            if let Ok((mut light, mut visibility)) = lights.get_mut(child) {
                 light.intensity = 180_000.0 * strength.powi(3);
+                let next_visibility = if light.intensity > 0.0 {
+                    Visibility::Inherited
+                } else {
+                    Visibility::Hidden
+                };
+                if *visibility != next_visibility {
+                    *visibility = next_visibility;
+                }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::ecs::system::RunSystemOnce;
+
+    #[test]
+    fn dummy_flash_visibility_follows_the_reaction() {
+        let mut world = World::new();
+        let mut reaction = HitReaction::new(1.0);
+        reaction.remaining = 1.0;
+        let dummy = world.spawn((PracticeDummy, reaction)).id();
+        let flash = world
+            .spawn((
+                ChildOf(dummy),
+                DummyFlash,
+                PointLight {
+                    intensity: 0.0,
+                    ..default()
+                },
+                Visibility::Hidden,
+                Transform::default(),
+            ))
+            .id();
+
+        world.run_system_once(react).expect("flash a fresh hit");
+        assert_eq!(
+            world.get::<Visibility>(flash),
+            Some(&Visibility::Inherited),
+            "a struck dummy's flash must be visible"
+        );
+        assert!(
+            world
+                .get::<PointLight>(flash)
+                .expect("dummy flash")
+                .intensity
+                > 0.0,
+            "a struck dummy's flash must be lit"
+        );
+
+        world
+            .get_mut::<HitReaction>(dummy)
+            .expect("hit reaction")
+            .remaining = 0.0;
+        world
+            .run_system_once(react)
+            .expect("settle a spent reaction");
+        assert_eq!(
+            world.get::<Visibility>(flash),
+            Some(&Visibility::Hidden),
+            "a settled dummy's flash must be hidden"
+        );
+        assert_eq!(
+            world
+                .get::<PointLight>(flash)
+                .expect("dummy flash")
+                .intensity,
+            0.0,
+            "a settled dummy's flash must be dark"
+        );
     }
 }
