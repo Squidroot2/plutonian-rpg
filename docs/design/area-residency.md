@@ -46,6 +46,10 @@ An Area transfer neither writes a checkpoint nor restores one.
   A recovered core stays gone, a powered beacon comes back lit,
   and the Relay fixtures and the Crossing gate reflect progress when their Area returns.
   Apply those effects on spawn even when the journal has not changed during the transfer.
+  Credit Area entry only after a successful transfer.
+  Preserve each encounter's quest triggers and their order:
+  for example, a qualifying hit can credit exploration before the same hit credits defeat
+  under the [Worm Nest quest rules](worm-nest.md#quest-progression-and-sighting).
   Preserve an in-progress gate opening and resume it when the gate is resident.
   Chest and weapon-rack contents come from their existing run state, not from fresh starter stock.
 - **Living enemies.**
@@ -53,8 +57,9 @@ An Area transfer neither writes a checkpoint nor restores one.
   Other living actors retain their wounds, subject to the existing sleep rules.
   This models recovery without tracking elapsed time away.
   The player's health is unaffected by transfer itself because the player stays resident.
-  For the first implementation, living enemies return to their current authored posts
+  For the first implementation, all living enemies return to their current authored posts
   with pursuit, attack windup, and recovery animation cleared.
+  A flying enemy's post can be a home hover point.
   This position reset is provisional pending playtest of retreat and re-entry;
   it does not reset hostility, wounds on non-regenerating enemies, or pending contribution credit.
 - **Defeated actors and loot.**
@@ -62,20 +67,13 @@ An Area transfer neither writes a checkpoint nor restores one.
   including disposable ones, until the existing looting, sleep, or renewal rules remove them.
   An absent or fully looted body still has a defeat record.
   A restored dead actor cannot act or block movement as a living actor.
+  A flying enemy's corpse must settle on reachable ground,
+  even if the player left the Area during the death fall.
+  Consequential enemies stay defeated and keep their remaining loot across renewal.
+  Their deaths do not start or reset the disposable renewal clock.
   Bed saves keep their existing policy:
   disposable deaths are recorded until renewal,
   while only consequential corpses retain unlooted stacks in the checkpoint.
-- **Worm Nest.**
-  On retreat, a living Gullet Moth returns to its home hover
-  and a living Broodmother returns to her chamber post.
-  A dead moth must have a reachable grounded corpse even if the Area was left during its death fall.
-  The Broodmother stays defeated once killed, keeps her remaining loot,
-  and neither advances nor participates in disposable renewal.
-  Her wounds follow the same regeneration rule as any living actor;
-  [her natural regeneration is separate work](https://github.com/Squidroot2/plutonian-rpg/issues/531).
-  Nest entry credits on successful transfer.
-  Sight still requires a clear physics ray and range,
-  and a legitimate early hit still credits exploration before a lethal hit can complete defeat.
 - **Named NPCs, guards, and merchants.**
   Keep Nemi's and the caravan residents' meaningful poses, flee or homebound progress, defeat state,
   and any pending contribution credit that applies to them.
@@ -193,8 +191,9 @@ Measure first entry, warm re-entry, and the Surface rebuild before changing the 
   At action dispatch and in open panels, retain validation that referenced targets are still live
   and belong to the current Area; a stale request must not act on a different visit.
   Keep the Surface-only bed policy and verify the source when handling a `DungeonTarget` request.
-- **Broodmother sight and confirmed hits:** rely on residency for the player and queen sharing the nest.
-  Keep the stable queen identity, range, occlusion, and confirmed player hit requirements.
+- **Encounter quest triggers:** rely on residency for the player and the encounter sharing an Area.
+  Keep checks for the stable encounter identity, sight range and physics occlusion,
+  and confirmed player hits where the quest requires them.
 - **Data and boundaries:** retain Area identity on placements, map and discovery data, transfer definitions,
   and renewal records.
   Assert that resident entities and the committed player agree at spawn and transfer boundaries,
@@ -214,11 +213,11 @@ where that coverage crosses an Area boundary.
   including failure, repeated requests, stale targets, and interior fall recovery.
   Assert that inactive Areas have no scene, light, collider, actor, or projectile entities.
 - Round-trip wounded regenerating and non-regenerating actors, non-renewed kills, partially looted corpses,
-  an unsettled moth corpse, a loose interior drop, and a moving or settling caravan.
+  a flying corpse whose fall was interrupted, a loose interior drop, and a moving or settling caravan.
   Check committed quest and contribution credit and the absence of duplicate rewards.
 - Sleep with interiors absent, including at the renewal boundary,
   then re-enter and compare with a bed checkpoint load and a death rollback.
-  Cover disposable renewal and corpse clearing, the consequential queen and her loot,
+  Cover disposable renewal and corpse clearing, a defeated consequential encounter and its remaining loot,
   and authored pickup renewal without duplicating loose drops.
 - Verify fades, camera and HUD handoff, and the first playable frame on desktop.
   Report transfer latency separately from steady-state frame times.
