@@ -30,15 +30,19 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<plutonian_rpg:
             options.world = true;
         } else if arg == "--smoke-nemi" {
             options.nemi = true;
+        } else if arg == "--smoke-bench" {
+            options.bench = true;
         } else if arg == "--no-screenshots" {
             options.no_screenshots = true;
+        } else if arg == "--no-vsync" {
+            options.no_vsync = true;
         } else if arg == "--windowed" {
             options.windowed = true;
         } else if cfg!(not(feature = "smoke")) && arg.to_string_lossy().starts_with("--smoke-") {
             return Err("smoke scenarios require building with --features smoke".into());
         }
     }
-    let smoke_count = [options.arena, options.world, options.nemi]
+    let smoke_count = [options.arena, options.world, options.nemi, options.bench]
         .into_iter()
         .filter(|mode| *mode)
         .count();
@@ -128,6 +132,12 @@ mod tests {
     }
 
     #[test]
+    fn no_vsync_flag_sets_option() {
+        assert!(!parse(&[]).expect("default options").no_vsync);
+        assert!(parse(&["--no-vsync"]).expect("no-vsync options").no_vsync);
+    }
+
+    #[test]
     fn save_dir_requires_a_nonempty_value() {
         for args in [
             &["--save-dir"][..],
@@ -178,5 +188,12 @@ mod tests {
                     .contains("--config-dir requires")
             );
         }
+    }
+
+    #[cfg(feature = "smoke")]
+    #[test]
+    fn bench_flag_sets_option() {
+        let options = parse(&["--smoke-bench"]).expect("bench option");
+        assert!(options.bench);
     }
 }

@@ -1,4 +1,5 @@
 //! Opt-in desktop checks for live gameplay and shipped-map collisions.
+mod bench;
 mod equipment;
 mod input;
 pub(crate) mod inventory;
@@ -80,6 +81,7 @@ impl WallBackstop {
 pub struct SmokePlugin {
     pub arena: bool,
     pub nemi: bool,
+    pub bench: bool,
     pub no_screenshots: bool,
 }
 
@@ -134,8 +136,8 @@ impl Plugin for SmokePlugin {
         app.add_plugins(SmokeInputPlugin)
             .insert_resource(SmokeRun(Instant::now()))
             .insert_resource(WallBackstop::from_env())
-            .insert_resource(TimeUpdateStrategy::ManualDuration(SMOKE_FRAME_STEP))
             .insert_resource(SmokeScreenshots(!self.no_screenshots))
+            .init_resource::<SmokeFrameSamples>()
             .add_systems(Update, watchdog)
             .add_systems(PreUpdate, report_timing)
             .add_systems(PostUpdate, report_exit_timing)
@@ -146,7 +148,19 @@ impl Plugin for SmokePlugin {
                     .in_set(ScriptText)
                     .run_if(in_state(GameState::Title)),
             );
-        if self.arena {
+        if !self.bench {
+            app.insert_resource(TimeUpdateStrategy::ManualDuration(SMOKE_FRAME_STEP));
+        }
+        if self.bench {
+            app.init_resource::<bench::BenchState>().add_systems(
+                PreUpdate,
+                bench::drive
+                    .after(InputSystems)
+                    .before(crate::player::input)
+                    .before(crate::ui::pause)
+                    .run_if(in_state(GameState::Playing)),
+            );
+        } else if self.arena {
             app.insert_resource(WorldLayout::SmokeArena)
                 .init_resource::<ArenaStep>()
                 .add_systems(
@@ -196,7 +210,54 @@ impl Plugin for SmokePlugin {
     }
 }
 
-fn report_timing(run: Res<SmokeRun>, time: Res<Time<Virtual>>, mut frames: Local<u64>) {
+#[derive(Resource, Default)]
+struct SmokeFrameSamples {
+    last_frame: Option<Instant>,
+    playing_ms: Vec<f64>,
+}
+
+impl SmokeFrameSamples {
+    fn record(&mut self, in_world: bool) {
+        let now = Instant::now();
+        if let Some(prev) = self.last_frame.replace(now)
+            && in_world
+        {
+            self.playing_ms
+                .push(now.duration_since(prev).as_secs_f64() * 1000.0);
+        }
+    }
+}
+
+pub(super) fn percentile(sorted: &[f64], fraction: f64) -> f64 {
+    use az::CheckedAs;
+    if sorted.is_empty() {
+        return 0.0;
+    }
+    let max_index = sorted.len() - 1;
+    let count_f64 = u32::try_from(sorted.len())
+        .map(f64::from)
+        .expect("smoke frame count fits in u32");
+    let index = (count_f64 * fraction)
+        .floor()
+        .max(0.0)
+        .checked_as::<usize>()
+        .expect("clamped percentile index fits in usize")
+        .min(max_index);
+    sorted[index]
+}
+
+fn report_timing(
+    run: Res<SmokeRun>,
+    time: Res<Time<Virtual>>,
+    state: Res<State<GameState>>,
+    mut samples: ResMut<SmokeFrameSamples>,
+    mut frames: Local<u64>,
+) {
+    let in_world = !matches!(
+        state.get(),
+        GameState::Boot | GameState::Title | GameState::Loading | GameState::Failed
+    );
+    samples.record(in_world);
     *frames += 1;
     if (*frames).is_multiple_of(100) {
         info!(
@@ -212,6 +273,8 @@ fn report_exit_timing(
     run: Res<SmokeRun>,
     time: Res<Time<Virtual>>,
     frames: Res<bevy::diagnostic::FrameCount>,
+    samples: Res<SmokeFrameSamples>,
+    #[cfg(feature = "diagnostics")] diagnostics: Option<Res<bevy::diagnostic::DiagnosticsStore>>,
     mut exit: MessageReader<AppExit>,
 ) {
     if exit.read().next().is_some() {
@@ -221,7 +284,54 @@ fn report_exit_timing(
             time.elapsed_secs_f64(),
             run.0.elapsed().as_secs_f64()
         );
+        if !samples.playing_ms.is_empty() {
+            let mut sorted = samples.playing_ms.clone();
+            sorted.sort_by(f64::total_cmp);
+            let count = sorted.len();
+            let count_f64 = u32::try_from(count)
+                .map(f64::from)
+                .expect("smoke frame count fits in u32");
+            let mean = sorted.iter().sum::<f64>() / count_f64;
+            let fps = if mean > 0.0 { 1000.0 / mean } else { 0.0 };
+            info!(
+                "SMOKE FRAME STATS: count={}, mean={:.3}ms ({:.1} fps), p50={:.3}ms, p95={:.3}ms, p99={:.3}ms, max={:.3}ms",
+                count,
+                mean,
+                fps,
+                percentile(&sorted, 0.50),
+                percentile(&sorted, 0.95),
+                percentile(&sorted, 0.99),
+                sorted[count - 1],
+            );
+        }
+        #[cfg(feature = "diagnostics")]
+        if let Some(diagnostics) = diagnostics {
+            for (path, smoothed, average) in collect_gpu_passes(&diagnostics) {
+                info!("SMOKE GPU PASS: {path} smoothed={smoothed:.3}ms avg={average:.3}ms");
+            }
+        }
     }
+}
+
+#[cfg(feature = "diagnostics")]
+pub(super) fn collect_gpu_passes(
+    diagnostics: &bevy::diagnostic::DiagnosticsStore,
+) -> Vec<(String, f64, f64)> {
+    let mut passes: Vec<_> = diagnostics
+        .iter()
+        .filter_map(|diagnostic| {
+            let path = diagnostic.path().as_str();
+            if path.starts_with("render/") && path.ends_with("/elapsed_gpu") {
+                let smoothed = diagnostic.smoothed()?;
+                let average = diagnostic.average().unwrap_or(smoothed);
+                Some((path.to_owned(), smoothed, average))
+            } else {
+                None
+            }
+        })
+        .collect();
+    passes.sort_by(|a, b| b.1.total_cmp(&a.1));
+    passes
 }
 
 #[derive(Default)]
