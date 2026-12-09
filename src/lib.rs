@@ -102,7 +102,7 @@ pub struct Options {
     pub windowed: bool,
     /// Disable VSync (`PresentMode::AutoNoVsync`) for uncapped frame-time measurements.
     pub no_vsync: bool,
-    /// Show entity-count, CPU, and memory diagnostics in the FPS overlay.
+    /// Show frame-time, GPU-pass, entity-count, CPU, and memory metrics in the FPS overlay.
     pub diagnostics: bool,
     /// Optional absolute save directory supplied at launch.
     pub save_dir: Option<std::path::PathBuf>,

@@ -26,7 +26,7 @@ struct MasterVolume(f32);
 pub(crate) struct SettingsPlugin {
     /// Use an isolated temporary config file instead of the player's real one.
     pub(crate) smoke: bool,
-    /// Register entity-count and sysinfo diagnostics and show them in the FPS overlay.
+    /// Register render-pass GPU, entity-count, and sysinfo diagnostics and show them in the FPS overlay.
     pub(crate) diagnostics: bool,
     /// Override the directory containing `config.toml`, if any.
     pub(crate) directory: Option<std::path::PathBuf>,

@@ -5,7 +5,7 @@ These commands can be run from the repository root with Rust 1.100 or newer.
 ```sh
 cargo run --locked # launches the game. The default build excludes the desktop smoke scenarios; they are behind the `smoke` Cargo feature.
 cargo build --locked # builds the executable. 
-cargo build --locked --features diagnostics # includes entity-count, CPU, and memory metrics in the FPS overlay (debug and release).
+cargo build --locked --features diagnostics # includes frame-time, GPU-pass, entity-count, CPU, and memory metrics in the FPS overlay (debug and release).
 cargo fmt --check # checks formatting. `cargo fmt` applies it.
 cargo check --locked # checks compilation without linking.
 cargo test --locked # runs Rust tests.
@@ -205,6 +205,11 @@ Plain waits for elapsed time remain appropriate when no reaction deadline is ass
   clicks all three Quest log status tabs through window-coordinate picking and checks the filtered entries,
   then checks Nemi’s collapse and XP reward and the XP for opening the relay by completing Relight the Beacon.
   It prints `NEMI SMOKE PASS` on success.
+- `--smoke-bench` runs an unattended four-phase walk across Nivalis and the worm nest on the real-time clock with VSync off, unlike the fixed-step scenarios above.
+  Run it directly with `cargo run --locked --features smoke -- --smoke-bench`;
+  it logs `BENCH PHASE` frame stats per phase and `SMOKE FRAME STATS` on exit,
+  plus GPU pass lines under `diagnostics`.
+  See [profiling](profiling.md) for the frame-time baseline workflow.
 
 The checks save screenshots in `/tmp/plutonian-*.png`, including the arena, outpost, inventory, beacon, and weapon and armor poses.
 
