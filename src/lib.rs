@@ -100,8 +100,6 @@ pub struct Options {
     /// Skip screenshot captures during the selected smoke scenario.
     pub no_screenshots: bool,
     pub windowed: bool,
-    /// Disable VSync (`PresentMode::AutoNoVsync`) for uncapped frame-time measurements.
-    pub no_vsync: bool,
     /// Show frame-time, GPU-pass, entity-count, CPU, and memory metrics in the FPS overlay.
     pub diagnostics: bool,
     /// Optional absolute save directory supplied at launch.
@@ -119,7 +117,6 @@ impl Default for Options {
             bench: false,
             no_screenshots: false,
             windowed: false,
-            no_vsync: false,
             diagnostics: cfg!(feature = "diagnostics"),
             save_dir: None,
             config_dir: None,
@@ -135,7 +132,6 @@ pub fn run(options: Options) {
         nemi,
         bench,
         windowed,
-        no_vsync,
         diagnostics,
         save_dir,
         config_dir,
@@ -147,12 +143,14 @@ pub fn run(options: Options) {
     } else {
         ui::settings::FULLSCREEN_MODE
     };
-    // The benchmark measures real-time frame pacing, so it is always uncapped;
-    // --no-vsync opts manual profiling runs out of the display refresh cap.
-    let present_mode = if bench || no_vsync {
+    // The benchmark measures real-time frame pacing, so it runs uncapped
+    // intrinsically; every other run takes its present mode from the loaded
+    // config (smoke runs load their isolated config, so they see the default).
+    let present_mode = if bench {
         PresentMode::AutoNoVsync
     } else {
-        PresentMode::AutoVsync
+        let config_path = config::select_config_file(smoke, config_dir.clone());
+        ui::settings::vsync_present_mode(config::load_vsync(config_path.as_deref()))
     };
 
     let mut app = App::new();
@@ -180,6 +178,7 @@ pub fn run(options: Options) {
         config_dir,
         CombatAudio::Enabled,
         diagnostics && !smoke,
+        bench.then_some(false),
     );
     #[cfg(feature = "smoke")]
     if smoke {
@@ -217,6 +216,7 @@ fn add_game_plugins(
     config_dir: Option<std::path::PathBuf>,
     combat_audio: CombatAudio,
     diagnostics: bool,
+    vsync_override: Option<bool>,
 ) {
     let settings_smoke = save_plugin.smoke;
     app.add_plugins(content::ContentPlugin)
@@ -265,6 +265,7 @@ fn add_game_plugins(
                 smoke: settings_smoke,
                 diagnostics,
                 directory: config_dir,
+                vsync_override,
             },
             enemy::EnemyPlugin,
             attributes::AttributesPlugin,

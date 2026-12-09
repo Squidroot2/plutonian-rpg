@@ -13,7 +13,7 @@ use bevy::{
     picking::hover::PickingInteraction,
     prelude::*,
     ui::{RelativeCursorPosition, UiSystems},
-    window::{MonitorSelection, PrimaryWindow, WindowMode},
+    window::{MonitorSelection, PresentMode, PrimaryWindow, WindowMode},
 };
 use strum::VariantArray;
 
@@ -23,6 +23,19 @@ pub(crate) const FULLSCREEN_MODE: WindowMode =
 #[derive(Resource, Clone, Copy, PartialEq)]
 struct MasterVolume(f32);
 
+#[derive(Resource, Clone, Copy, PartialEq, Eq)]
+struct VsyncEnabled(bool);
+
+/// The window presentation mode for a VSync setting: on follows the
+/// display refresh, off uncaps frame pacing.
+pub(crate) fn vsync_present_mode(enabled: bool) -> PresentMode {
+    if enabled {
+        PresentMode::AutoVsync
+    } else {
+        PresentMode::AutoNoVsync
+    }
+}
+
 pub(crate) struct SettingsPlugin {
     /// Use an isolated temporary config file instead of the player's real one.
     pub(crate) smoke: bool,
@@ -30,6 +43,9 @@ pub(crate) struct SettingsPlugin {
     pub(crate) diagnostics: bool,
     /// Override the directory containing `config.toml`, if any.
     pub(crate) directory: Option<std::path::PathBuf>,
+    /// Force the starting VSync state instead of the config's, when set.
+    /// The smoke benchmark runs uncapped intrinsically, so it forces off.
+    pub(crate) vsync_override: Option<bool>,
 }
 
 #[derive(Resource, Clone, Copy, PartialEq, Eq)]
@@ -116,6 +132,7 @@ struct CaptureNotice;
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 enum Action {
     ToggleDisplay,
+    ToggleVsync,
     CycleFps,
     Keybinds,
     Rebind(Control, KeybindSlot),
@@ -147,9 +164,10 @@ struct SettingsSelection(SelectionTarget);
 #[derive(Resource, Default)]
 struct SettingsHover(Option<SelectionTarget>);
 
-fn general_targets() -> [SelectionTarget; 5] {
+fn general_targets() -> [SelectionTarget; 6] {
     [
         SelectionTarget::Action(Action::ToggleDisplay),
+        SelectionTarget::Action(Action::ToggleVsync),
         SelectionTarget::Action(Action::CycleFps),
         SelectionTarget::Volume,
         SelectionTarget::Action(Action::Keybinds),
@@ -226,6 +244,10 @@ impl Plugin for SettingsPlugin {
         let path = config::select_config_file(self.smoke, self.directory.clone());
         let bindings = config::load_keybinds(path.as_deref());
         let master_volume = MasterVolume(config::load_master_volume(path.as_deref()));
+        let vsync_enabled = VsyncEnabled(
+            self.vsync_override
+                .unwrap_or_else(|| config::load_vsync(path.as_deref())),
+        );
         app.add_plugins(FrameTimeDiagnosticsPlugin::default())
             .insert_resource(DiagnosticsEnabled(
                 cfg!(feature = "diagnostics") && self.diagnostics,
@@ -234,6 +256,7 @@ impl Plugin for SettingsPlugin {
             .insert_resource(SettingsMenu::default())
             .insert_resource(ConfigFile(path))
             .insert_resource(master_volume)
+            .insert_resource(vsync_enabled)
             .insert_resource(GlobalVolume::default())
             .insert_resource(bindings)
             .init_resource::<SettingsSelection>()
@@ -254,6 +277,7 @@ impl Plugin for SettingsPlugin {
                     refresh_button_colors,
                     refresh_fps,
                     apply_master_volume,
+                    apply_vsync,
                     refresh_volume,
                 ),
             )
@@ -285,6 +309,14 @@ pub(crate) fn hide_fps_for_capture(app: &mut App) {
 fn apply_master_volume(volume: Res<MasterVolume>, mut global: ResMut<GlobalVolume>) {
     if volume.is_changed() {
         global.volume = Volume::Linear(volume.0);
+    }
+}
+
+fn apply_vsync(vsync: Res<VsyncEnabled>, mut windows: Query<&mut Window, With<PrimaryWindow>>) {
+    if vsync.is_changed()
+        && let Ok(mut window) = windows.single_mut()
+    {
+        window.present_mode = vsync_present_mode(vsync.0);
     }
 }
 
@@ -328,7 +360,7 @@ fn setup(mut commands: Commands) {
             panel
                 .spawn((Section::General, section_layout()))
                 .with_children(|menu| {
-                    for action in [Action::ToggleDisplay, Action::CycleFps] {
+                    for action in [Action::ToggleDisplay, Action::ToggleVsync, Action::CycleFps] {
                         spawn_button(menu, action, percent(100));
                     }
                     spawn_volume_row(menu);
@@ -720,6 +752,7 @@ fn navigate(
     mut fps: ResMut<FpsPosition>,
     mut windows: Query<&mut Window, With<PrimaryWindow>>,
     mut volume: ResMut<MasterVolume>,
+    mut vsync: ResMut<VsyncEnabled>,
     config: Res<ConfigFile>,
     mut was_open: Local<bool>,
 ) {
@@ -795,6 +828,7 @@ fn navigate(
             &mut fps,
             &mut windows,
             &config,
+            &mut vsync,
         );
         return;
     }
@@ -838,6 +872,7 @@ fn navigate(
             &mut fps,
             &mut windows,
             &config,
+            &mut vsync,
         );
     }
 }
@@ -851,6 +886,7 @@ fn click(
     mut bindings: ResMut<Keybinds>,
     mut fps: ResMut<FpsPosition>,
     mut windows: Query<&mut Window, With<PrimaryWindow>>,
+    mut vsync: ResMut<VsyncEnabled>,
     config: Res<ConfigFile>,
 ) {
     if settings.is_open()
@@ -868,6 +904,7 @@ fn click(
             &mut fps,
             &mut windows,
             &config,
+            &mut vsync,
         );
     }
 }
@@ -881,6 +918,7 @@ fn activate(
     fps: &mut FpsPosition,
     windows: &mut Query<&mut Window, With<PrimaryWindow>>,
     config: &ConfigFile,
+    vsync: &mut VsyncEnabled,
 ) {
     match action {
         Action::Back if settings.capture.take().is_some() => settings.notice.clear(),
@@ -902,6 +940,10 @@ fn activate(
             settings.notice.clear();
         }
         Action::ResetBindings => reset_bindings(bindings, config),
+        Action::ToggleVsync => {
+            vsync.0 = !vsync.0;
+            config.save_vsync(vsync.0);
+        }
         Action::ToggleDisplay => {
             if let Ok(mut window) = windows.single_mut() {
                 window.mode = if window.mode == WindowMode::Windowed {
@@ -966,6 +1008,7 @@ fn refresh_labels(
     settings: Res<SettingsMenu>,
     bindings: Res<Keybinds>,
     fps: Res<FpsPosition>,
+    vsync: Res<VsyncEnabled>,
     windows: Query<Ref<Window>, With<PrimaryWindow>>,
     mut labels: Query<(&ActionLabel, &mut Text)>,
 ) {
@@ -974,6 +1017,7 @@ fn refresh_labels(
         && (settings.is_changed()
             || bindings.is_changed()
             || fps.is_changed()
+            || vsync.is_changed()
             || window.as_ref().is_some_and(|window| window.is_changed()))
     {
         for (label, mut text) in &mut labels {
@@ -986,6 +1030,9 @@ fn refresh_labels(
                     "Display mode: Windowed".into()
                 }
                 Action::ToggleDisplay => "Display mode: Fullscreen".into(),
+                Action::ToggleVsync => {
+                    format!("VSync: {}", if vsync.0 { "On" } else { "Off" })
+                }
                 Action::CycleFps => format!("FPS counter: {}", fps.label()),
                 Action::Keybinds => "Keybinds".into(),
                 Action::Rebind(control, KeybindSlot::Primary) => bindings
@@ -1231,6 +1278,7 @@ mod tests {
             smoke: true,
             diagnostics: false,
             directory: None,
+            vsync_override: None,
         }
     }
 
@@ -1269,7 +1317,11 @@ mod tests {
             SelectionTarget::Action(Action::Back)
         );
         assert_eq!(
-            adjacent_target(&general, general[2], 1),
+            adjacent_target(&general, general[0], 1),
+            SelectionTarget::Action(Action::ToggleVsync)
+        );
+        assert_eq!(
+            adjacent_target(&general, general[3], 1),
             SelectionTarget::Action(Action::Keybinds)
         );
         let keybinds = keybind_targets();
@@ -1395,6 +1447,7 @@ mod tests {
         // the separate keybind screen on its first row.
         press(&mut app, KeyCode::KeyS);
         press(&mut app, KeyCode::KeyS);
+        press(&mut app, KeyCode::KeyS);
         assert_eq!(
             app.world().resource::<SettingsSelection>().0,
             SelectionTarget::Volume
@@ -1471,6 +1524,109 @@ mod tests {
             .as_deref()
             .expect("test config file");
         assert_eq!(config::load_master_volume(Some(path)), 0.4);
+    }
+
+    #[test]
+    fn vsync_present_mode_maps_the_setting_to_a_window_mode() {
+        assert_eq!(vsync_present_mode(true), PresentMode::AutoVsync);
+        assert_eq!(vsync_present_mode(false), PresentMode::AutoNoVsync);
+    }
+
+    #[test]
+    fn vsync_override_forces_the_starting_state() {
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            StatesPlugin,
+            SettingsPlugin {
+                smoke: true,
+                diagnostics: false,
+                directory: None,
+                vsync_override: Some(false),
+            },
+        ))
+        .insert_state(GameState::Paused)
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<ButtonInput<MouseButton>>();
+        assert!(!app.world().resource::<VsyncEnabled>().0);
+        app.update();
+        assert!(!app.world().resource::<VsyncEnabled>().0);
+    }
+
+    #[test]
+    fn toggling_vsync_applies_live_and_persists_across_relaunch() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin, test_plugin()))
+            .insert_state(GameState::Paused)
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>();
+        let window = app
+            .world_mut()
+            .spawn((
+                Window {
+                    present_mode: PresentMode::AutoVsync,
+                    ..default()
+                },
+                PrimaryWindow,
+            ))
+            .id();
+        app.update();
+        assert!(app.world().resource::<VsyncEnabled>().0);
+        app.world_mut().resource_mut::<SettingsMenu>().open();
+        app.update();
+        app.world_mut().resource_mut::<SettingsSelection>().0 =
+            SelectionTarget::Action(Action::ToggleVsync);
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::Enter);
+        app.update();
+        assert!(!app.world().resource::<VsyncEnabled>().0);
+        assert_eq!(
+            app.world()
+                .get::<Window>(window)
+                .expect("the primary window")
+                .present_mode,
+            PresentMode::AutoNoVsync
+        );
+        let path = app
+            .world()
+            .resource::<ConfigFile>()
+            .0
+            .clone()
+            .expect("test config file");
+        assert!(!config::load_vsync(Some(&path)));
+
+        // Relaunching with the same directory picks the setting back up.
+        let mut relaunched = App::new();
+        relaunched.add_plugins((
+            MinimalPlugins,
+            StatesPlugin,
+            SettingsPlugin {
+                smoke: false,
+                diagnostics: false,
+                directory: path.parent().map(|dir| dir.to_path_buf()),
+                vsync_override: None,
+            },
+        ));
+        assert!(!relaunched.world().resource::<VsyncEnabled>().0);
+
+        // Toggling again turns VSync back on, live and on disk.
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset_all();
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::Enter);
+        app.update();
+        assert!(app.world().resource::<VsyncEnabled>().0);
+        assert_eq!(
+            app.world()
+                .get::<Window>(window)
+                .expect("the primary window")
+                .present_mode,
+            PresentMode::AutoVsync
+        );
+        assert!(config::load_vsync(Some(&path)));
     }
 
     #[test]
@@ -1700,6 +1856,7 @@ mod tests {
                 smoke: false,
                 diagnostics: false,
                 directory: path.parent().map(|dir| dir.to_path_buf()),
+                vsync_override: None,
             },
         ));
         assert_eq!(
@@ -1903,6 +2060,7 @@ mod tests {
                 smoke: true,
                 diagnostics,
                 directory: None,
+                vsync_override: None,
             },
         ))
         .insert_state(GameState::Playing)

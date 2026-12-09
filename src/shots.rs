@@ -160,6 +160,7 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
         None,
         CombatAudio::Enabled,
         false,
+        None,
     );
     if suite != ShotSuite::Documentation {
         crate::ui::settings::hide_fps_for_capture(&mut app);

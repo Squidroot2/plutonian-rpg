@@ -5,6 +5,9 @@ The game opens in borderless fullscreen.
   Open **Settings** from the title screen or pause menu to switch display modes during the current session.
   The **FPS counter** setting cycles through the four screen corners and Off.
   It starts in the top left.
+  The **VSync** setting paces frames to the display refresh when on
+  and uncaps frame pacing when off;
+  the choice applies immediately and is remembered between sessions.
 
 Under **Keybinds**, each gameplay action, menu control, or menu shortcut has a primary and a secondary binding column.
   Use the mouse wheel or the menu navigation keys to reach rows farther down the list.

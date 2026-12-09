@@ -34,8 +34,6 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<plutonian_rpg:
             options.bench = true;
         } else if arg == "--no-screenshots" {
             options.no_screenshots = true;
-        } else if arg == "--no-vsync" {
-            options.no_vsync = true;
         } else if arg == "--windowed" {
             options.windowed = true;
         } else if cfg!(not(feature = "smoke")) && arg.to_string_lossy().starts_with("--smoke-") {
@@ -129,12 +127,6 @@ mod tests {
                 .no_screenshots
         );
         assert!(parse(&["--no-screenshots"]).is_err());
-    }
-
-    #[test]
-    fn no_vsync_flag_sets_option() {
-        assert!(!parse(&[]).expect("default options").no_vsync);
-        assert!(parse(&["--no-vsync"]).expect("no-vsync options").no_vsync);
     }
 
     #[test]
