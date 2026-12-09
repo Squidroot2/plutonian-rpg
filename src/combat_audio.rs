@@ -94,7 +94,14 @@ fn play(
     attacks: Query<&WeaponAttack, With<Player>>,
     cycles: Query<&RangedCycle, With<Player>>,
     mut hits: MessageReader<ConfirmedHit>,
-    deaths: Query<(), (Added<Dead>, With<Enemy>)>,
+    deaths: Query<
+        (),
+        (
+            Added<Dead>,
+            With<Enemy>,
+            Without<crate::combat::RestoredCorpse>,
+        ),
+    >,
 ) {
     if attacks.iter().any(WeaponAttack::just_started) {
         spawn_sound(&mut commands, &sounds.thrust);

@@ -104,7 +104,7 @@ pub(crate) struct BoundedFlight {
 }
 
 impl BoundedFlight {
-    fn new(home: Transform, area: Area, bite: enemy::Bite, speed: f32) -> Self {
+    pub(crate) fn new(home: Transform, area: Area, bite: enemy::Bite, speed: f32) -> Self {
         let floor_y = home.translation.y - HOVER_OFFSET;
         let phase_offset = home.translation.x * 0.7 + home.translation.z * 0.3;
         Self {
@@ -126,6 +126,30 @@ impl BoundedFlight {
         }
     }
 
+    pub(crate) fn floor_y(&self) -> f32 {
+        self.floor_y
+    }
+
+    /// A corpse fall from `start_y` to the ground at `floor_y`.
+    ///
+    /// Restoring a moth killed in the air reuses the fall that was
+    /// interrupted when its Area went absent, so the body settles on the
+    /// ground instead of staying captured mid-fall.
+    pub(crate) fn corpse_drop(&self, floor_y: f32, start_y: f32) -> CorpseDrop {
+        let target_y = floor_y + CORPSE_GROUND_OFFSET;
+        let elapsed = if start_y <= target_y {
+            CORPSE_DROP_DURATION_S
+        } else {
+            0.0
+        };
+        CorpseDrop {
+            start_y,
+            target_y,
+            elapsed,
+            duration: CORPSE_DROP_DURATION_S,
+        }
+    }
+
     pub(crate) fn windup_progress(&self) -> f32 {
         match self.phase {
             FlightPhase::Windup { remaining, .. } if self.bite.windup > 0.0 => {
@@ -137,11 +161,43 @@ impl BoundedFlight {
 }
 
 #[derive(Component)]
-struct CorpseDrop {
-    start_y: f32,
-    target_y: f32,
-    elapsed: f32,
-    duration: f32,
+pub(crate) struct CorpseDrop {
+    pub(crate) start_y: f32,
+    pub(crate) target_y: f32,
+    pub(crate) elapsed: f32,
+    pub(crate) duration: f32,
+}
+
+impl CorpseDrop {
+    pub(crate) fn snapshot(&self) -> SavedCorpseDrop {
+        SavedCorpseDrop {
+            start_y: self.start_y,
+            target_y: self.target_y,
+            elapsed: self.elapsed,
+            duration: self.duration,
+        }
+    }
+}
+
+/// A corpse fall captured while its Area was absent, so restoration
+/// resumes the interrupted fall instead of restarting it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct SavedCorpseDrop {
+    pub(crate) start_y: f32,
+    pub(crate) target_y: f32,
+    pub(crate) elapsed: f32,
+    pub(crate) duration: f32,
+}
+
+impl SavedCorpseDrop {
+    pub(crate) fn to_drop(self) -> CorpseDrop {
+        CorpseDrop {
+            start_y: self.start_y,
+            target_y: self.target_y,
+            elapsed: self.elapsed,
+            duration: self.duration,
+        }
+    }
 }
 
 pub(crate) struct GulletMothPlugin;
@@ -626,7 +682,14 @@ fn pose_moths(
 fn start_moth_corpse_drop(
     spatial: SpatialQuery,
     actors: Query<Entity, Or<(With<Player>, With<Enemy>, With<crate::nemi::Nemi>)>>,
-    moths: Query<(Entity, &Transform, &BoundedFlight), (With<GulletMoth>, Added<Dead>)>,
+    moths: Query<
+        (Entity, &Transform, &BoundedFlight),
+        (
+            With<GulletMoth>,
+            Added<Dead>,
+            Without<crate::combat::RestoredCorpse>,
+        ),
+    >,
     mut commands: Commands,
 ) {
     let filter = SpatialQueryFilter::from_excluded_entities(actors.iter());
@@ -639,19 +702,8 @@ fn start_moth_corpse_drop(
             0.0,
         )
         .unwrap_or(flight.floor_y);
-        let start_y = transform.translation.y;
-        let target_y = floor_y + CORPSE_GROUND_OFFSET;
-        let elapsed = if start_y <= target_y {
-            CORPSE_DROP_DURATION_S
-        } else {
-            0.0
-        };
-        commands.entity(entity).insert(CorpseDrop {
-            start_y,
-            target_y,
-            elapsed,
-            duration: CORPSE_DROP_DURATION_S,
-        });
+        let drop = flight.corpse_drop(floor_y, transform.translation.y);
+        commands.entity(entity).insert(drop);
     }
 }
 

@@ -73,6 +73,53 @@ messages are reset during loading instead of persisted.
 Visuals, colliders and session entities are rebuilt from assets and feature
 systems.
 
+## Live Area records
+
+The current run also keeps in-memory records for Areas that are not resident,
+independent of the `RunSave` checkpoint in
+[`src/save/live.rs`](../../src/save/live.rs).
+Each record is keyed by stable encounter, NPC, or merchant ID and holds the
+actor's exact health and pose, defeat state, remaining corpse loot,
+contribution credit, flee state, full merchant state, the guards' shared
+hostility, and the caravan's route progress.
+Loose pickups are not part of these records yet;
+they stay on the checkpoint path until their Area ownership is recorded.
+Starting or loading a run replaces the records,
+and combat-death rollback still restores only the checkpoint.
+
+Restoration writes state directly onto freshly spawned entities,
+without replaying kills, loot rolls, rewards, or journal events.
+A successful re-entry refills living actors that recover health naturally
+and leaves living enemies and guards at their freshly spawned,
+terrain-grounded authored posts,
+while recovery from a failed transfer restores the exact captured health
+and pose with neither reset.
+Restored corpses are marked as such,
+so death animation and audio do not replay for them.
+A dead flying actor whose fall was interrupted resumes that fall toward
+the ground on its anchored floor,
+while one that had already settled stays at its captured pose.
+Records also carry each actor's scale,
+the Crossing gate's elapsed lift,
+and caravan residents' remaining homeward progress,
+so rebuilding the Surface resumes the gate opening,
+poses the wagons at the captured route distance,
+and releases residents through the same settling path parking uses.
+
+Both sleep choices apply the day turnover to absent records
+as well as resident entities:
+living records heal, disposable corpse loot sweeps,
+due disposable encounter records drop,
+renewing authored pickups are forgotten without spawning,
+and absent merchants restock when due.
+A bed save assembles its snapshot from resident capture
+plus the checkpoint view of absent records,
+so an absent interior still contributes its durable defeats,
+consequential corpse loot, and contribution credit,
+while the wire format is unchanged.
+Sleep effects commit to the live records only after a bed write succeeds,
+so a failed save leaves live state and the checkpoint untouched.
+
 ## File format
 
 The file begins with the six-byte `PLUT` header and a little-endian schema
@@ -179,6 +226,8 @@ and [`src/save/content_ids.rs`](../../src/save/content_ids.rs) defines the wire 
 [`src/save/io.rs`](../../src/save/io.rs) handles file and inspector I/O,
 and [`src/save/slot.rs`](../../src/save/slot.rs) owns checkpoint and save-slot resources.
 [`src/save/capture.rs`](../../src/save/capture.rs) captures saved state,
+[`src/save/live.rs`](../../src/save/live.rs) captures and restores the live
+records for absent Areas,
 and [`src/save/systems.rs`](../../src/save/systems.rs) assembles the bed snapshot and resets the session when loading.
 `src/ui/death_screen.rs` owns the combat death transition, fade and Continue action.
 `src/ui/title.rs` chooses fresh or saved runs, and `src/loading.rs` rebuilds

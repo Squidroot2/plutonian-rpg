@@ -123,7 +123,14 @@ impl Plugin for CombatFeedbackPlugin {
 }
 
 fn play_death_animations(
-    dead: Query<&DeathAnimation, (With<Dead>, Or<(Added<Dead>, Added<DeathAnimation>)>)>,
+    dead: Query<
+        &DeathAnimation,
+        (
+            With<Dead>,
+            Without<crate::combat::RestoredCorpse>,
+            Or<(Added<Dead>, Added<DeathAnimation>)>,
+        ),
+    >,
     mut players: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
 ) {
     for death in &dead {

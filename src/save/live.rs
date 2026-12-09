@@ -1,0 +1,603 @@
+use super::*;
+use crate::{
+    combat::{HealthRecovery, RestoredCorpse},
+    crossing::{
+        Caravan, CaravanBody, CrossingGate, SavedCaravan, apply_saved_pose, settled_components,
+        village::{Homebound, SavedHomebound},
+    },
+    gullet_moth::{BoundedFlight, CORPSE_GROUND_OFFSET, CorpseDrop, SavedCorpseDrop},
+};
+
+/// Exact live state of one actor at the moment its Area went absent.
+///
+/// Health is part of the record because a bed checkpoint deliberately
+/// stores living actors at full health instead; the live record keeps the
+/// wound so a failed transfer can rebuild the source unchanged.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct LiveActor {
+    pub(super) position: [f32; 3],
+    pub(super) rotation: [f32; 4],
+    /// Captured because settled caravan villagers carry per-person scales
+    /// from their wagon spawns; restoring at unit scale would resize them
+    /// and their colliders.
+    pub(super) scale: [f32; 3],
+    pub(super) health: f64,
+    pub(super) maximum: f64,
+    pub(super) dead: bool,
+}
+
+impl LiveActor {
+    fn capture(transform: &Transform, health: &Health, dead: bool) -> Self {
+        Self {
+            position: transform.translation.to_array(),
+            rotation: transform.rotation.to_array(),
+            scale: transform.scale.to_array(),
+            health: health.current(),
+            maximum: health.maximum(),
+            dead,
+        }
+    }
+
+    fn saved(&self) -> SavedActor {
+        SavedActor {
+            position: self.position,
+            rotation: self.rotation,
+            dead: self.dead,
+        }
+    }
+}
+
+/// One encounter's live record, keyed by its stable encounter ID.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct LiveEncounter {
+    pub(super) actor: LiveActor,
+    pub(super) class: EncounterClass,
+    pub(super) corpse_loot: Vec<Pickup>,
+    pub(super) player_contributed: bool,
+    /// The corpse fall in progress at capture, if any. Absent for a
+    /// corpse that already settled, which restoration leaves alone.
+    pub(super) corpse_drop: Option<SavedCorpseDrop>,
+}
+
+/// One named NPC's live record, keyed by its stable NPC ID.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct LiveNpc {
+    pub(super) actor: LiveActor,
+    pub(super) flee: SavedFleeState,
+    pub(super) player_contributed: bool,
+    /// Remaining homeward progress for a caravan resident still walking
+    /// home when its Area went absent.
+    pub(super) homebound: Option<SavedHomebound>,
+}
+
+/// Everything needed to rebuild one absent Area from authored content
+/// plus this record, without replaying kills, loot rolls, or rewards.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct LiveAreaState {
+    pub(super) encounters: BTreeMap<EncounterId, LiveEncounter>,
+    pub(super) npcs: BTreeMap<NpcId, LiveNpc>,
+    /// Full merchant clones, so a later restock keeps each trader's own
+    /// baseline stock and purse.
+    pub(super) merchants: BTreeMap<ContentId, Merchant>,
+    pub(super) caravan: Option<SavedCaravan>,
+    /// Elapsed lift of the Crossing gate, so an opening interrupted by
+    /// leaving the Surface resumes instead of snapping fully open.
+    pub(super) gate_elapsed: Option<f32>,
+}
+
+/// The current run's records for Areas that are not resident.
+///
+/// This is independent of `RunSave`: the checkpoint governs explicit
+/// loads and combat-death rollback, while these records preserve live
+/// wounds, disposable corpse loot, and convoy progress across an Area
+/// round trip. Starting or loading a run replaces them.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub(crate) struct LiveAreaRecords {
+    areas: [LiveAreaState; 3],
+    absent: [bool; 3],
+    guards_hostile: bool,
+}
+
+fn area_index(area: Area) -> usize {
+    match area {
+        Area::Surface => 0,
+        Area::OldRelay => 1,
+        Area::WormNest => 2,
+    }
+}
+
+impl LiveAreaRecords {
+    pub(super) fn state(&self, area: Area) -> &LiveAreaState {
+        &self.areas[area_index(area)]
+    }
+
+    fn state_mut(&mut self, area: Area) -> &mut LiveAreaState {
+        &mut self.areas[area_index(area)]
+    }
+
+    pub(super) fn is_absent(&self, area: Area) -> bool {
+        self.absent[area_index(area)]
+    }
+
+    fn set_absent(&mut self, area: Area, absent: bool) {
+        self.absent[area_index(area)] = absent;
+    }
+
+    /// Apply one sleep turnover to absent records: heal every living
+    /// record to its captured maximum, sweep disposable corpse loot,
+    /// restock absent merchants, and — for areas due for renewal — drop
+    /// the disposable encounter records and forget renewing pickups so
+    /// rebuilding the Area brings them back. Resident areas keep their
+    /// entity path; their records are only refreshed on the next capture.
+    pub(super) fn apply_sleep(
+        &mut self,
+        next_day: u32,
+        due: &[Area],
+        placements: &Placements,
+        collected: &mut CollectedPickups,
+    ) {
+        for area in Area::VARIANTS.iter().copied() {
+            let absent = self.is_absent(area);
+            let state = self.state_mut(area);
+            for record in state.encounters.values_mut() {
+                heal_record(&mut record.actor);
+                if record.actor.dead && record.class.is_disposable() {
+                    record.corpse_loot.clear();
+                }
+            }
+            for record in state.npcs.values_mut() {
+                heal_record(&mut record.actor);
+            }
+            for merchant in state.merchants.values_mut() {
+                merchant.restock_if_due(next_day);
+            }
+            if due.contains(&area) {
+                state
+                    .encounters
+                    .retain(|_, record| !record.class.is_disposable());
+                if absent {
+                    for entry in placements.renewing_pickups(area) {
+                        collected.0.remove(&entry.id);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The checkpoint view of absent encounters: disposable records in a
+    /// due area are omitted exactly as resident capture omits them, and
+    /// only consequential corpses keep their remaining loot.
+    pub(super) fn absent_encounters(
+        &self,
+        due: &[Area],
+    ) -> (
+        BTreeMap<EncounterId, SavedEncounter>,
+        BTreeMap<EncounterId, Vec<Pickup>>,
+        BTreeSet<EncounterId>,
+    ) {
+        let mut encounters = BTreeMap::new();
+        let mut corpse_loot = BTreeMap::new();
+        let mut contributions = BTreeSet::new();
+        for area in Area::VARIANTS.iter().copied() {
+            if !self.is_absent(area) {
+                continue;
+            }
+            for (id, record) in &self.state(area).encounters {
+                if record.class.is_disposable() && due.contains(&area) {
+                    continue;
+                }
+                encounters.insert(
+                    *id,
+                    SavedEncounter {
+                        actor: record.actor.saved(),
+                    },
+                );
+                if record.actor.dead
+                    && record.class.is_consequential()
+                    && !record.corpse_loot.is_empty()
+                {
+                    corpse_loot.insert(*id, record.corpse_loot.clone());
+                }
+                if !record.actor.dead
+                    && record.class.is_consequential()
+                    && record.player_contributed
+                {
+                    contributions.insert(*id);
+                }
+            }
+        }
+        (encounters, corpse_loot, contributions)
+    }
+
+    pub(super) fn absent_npcs(&self) -> BTreeMap<NpcId, SavedNpc> {
+        let mut npcs = BTreeMap::new();
+        for area in Area::VARIANTS.iter().copied() {
+            if !self.is_absent(area) {
+                continue;
+            }
+            for (&id, record) in &self.state(area).npcs {
+                npcs.insert(
+                    id,
+                    SavedNpc {
+                        actor: record.actor.saved(),
+                        flee: record.flee.clone(),
+                    },
+                );
+            }
+        }
+        npcs
+    }
+
+    pub(super) fn absent_merchants(&self, next_day: u32) -> BTreeMap<ContentId, SavedMerchant> {
+        let mut merchants = BTreeMap::new();
+        for area in Area::VARIANTS.iter().copied() {
+            if !self.is_absent(area) {
+                continue;
+            }
+            for (&id, merchant) in &self.state(area).merchants {
+                merchants.insert(id, merchant.saved_after_sleep(next_day));
+            }
+        }
+        merchants
+    }
+
+    /// Whether the absent record keeps Nemi's pending contribution credit.
+    pub(super) fn absent_nemi_contributed(&self) -> bool {
+        self.is_absent(Area::Surface)
+            && self
+                .state(Area::Surface)
+                .npcs
+                .get(&NpcId::Nemi)
+                .is_some_and(|record| !record.actor.dead && record.player_contributed)
+    }
+}
+
+fn heal_record(actor: &mut LiveActor) {
+    if !actor.dead {
+        actor.health = actor.maximum;
+    }
+}
+
+/// Snapshot one resident Area into the live records and mark it absent.
+///
+/// Only stable IDs are recorded; nothing here serializes entity IDs.
+/// Named NPCs, merchants, and the caravan live on the Surface, so their
+/// records are captured with that Area. Travelling caravan villagers
+/// carry no flee state yet and rebuild from the convoy's route progress.
+#[allow(
+    dead_code,
+    reason = "Area unloading in #537 calls this; #534 exercises it headless"
+)]
+pub(super) fn capture_area_records(world: &mut World, area: Area) {
+    let mut state = LiveAreaState::default();
+    {
+        let mut query = world.query::<(
+            &EncounterId,
+            &Transform,
+            &Health,
+            &CorpseLoot,
+            &ExperienceReward,
+            &EncounterClass,
+            Has<Dead>,
+            Option<&CorpseDrop>,
+        )>();
+        for (id, transform, health, loot, reward, class, dead, drop) in query.iter(world) {
+            if loot.area == area {
+                state.encounters.insert(
+                    *id,
+                    LiveEncounter {
+                        actor: LiveActor::capture(transform, health, dead),
+                        class: *class,
+                        corpse_loot: loot.stacks.clone(),
+                        player_contributed: reward.player_contributed,
+                        corpse_drop: drop.map(CorpseDrop::snapshot),
+                    },
+                );
+            }
+        }
+    }
+    if area == Area::Surface {
+        let mut query = world.query::<(
+            &NpcId,
+            &Transform,
+            &Health,
+            Option<&FleeState>,
+            Has<Dead>,
+            Option<&ExperienceReward>,
+            Option<&Homebound>,
+        )>();
+        for (id, transform, health, flee, dead, reward, homebound) in query.iter(world) {
+            // Travelling villagers have neither component and rebuild
+            // from the convoy's route progress instead.
+            if flee.is_none() && homebound.is_none() {
+                continue;
+            }
+            state.npcs.insert(
+                *id,
+                LiveNpc {
+                    actor: LiveActor::capture(transform, health, dead),
+                    flee: flee
+                        .map_or_else(|| FleeState::civilian().snapshot(), FleeState::snapshot),
+                    player_contributed: reward.is_some_and(|reward| reward.player_contributed),
+                    homebound: homebound.map(Homebound::snapshot),
+                },
+            );
+        }
+        let mut query = world.query::<&Merchant>();
+        for merchant in query.iter(world) {
+            state.merchants.insert(merchant.id(), merchant.clone());
+        }
+        let mut query = world.query::<&Caravan>();
+        if let Ok(caravan) = query.single(world) {
+            state.caravan = Some(caravan.snapshot());
+        }
+        let mut query = world.query::<&CrossingGate>();
+        if let Ok(gate) = query.single(world) {
+            state.gate_elapsed = Some(gate.elapsed());
+        }
+    }
+    let hostile = world
+        .get_resource::<OutpostSecurity>()
+        .is_some_and(|security| security.hostile);
+    let mut records = world.resource_mut::<LiveAreaRecords>();
+    records.guards_hostile = hostile;
+    *records.state_mut(area) = state;
+    records.set_absent(area, true);
+}
+
+/// How a rebuilt Area receives its live records.
+#[allow(
+    dead_code,
+    reason = "Recovery is exercised headless in #534 and scheduled by transfers in #537"
+)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum LiveRestoreMode {
+    /// Successful re-entry: natural regeneration refills living actors
+    /// that recover health, and living enemies and guards keep their
+    /// freshly spawned (terrain-grounded) authored posts.
+    Reentry,
+    /// Recovery from a failed transfer: exact captured health and pose,
+    /// with no re-entry resets.
+    Recovery,
+}
+
+/// Apply one Area's records to freshly spawned entities in it.
+///
+/// Restoration writes state directly; it never routes through combat,
+/// defeat, loot, experience, or journal systems, so rebuilding an Area
+/// awards no credit. Entities are expected to be freshly spawned for
+/// this Area, so their pursuit and animation state starts cleared.
+#[allow(
+    dead_code,
+    reason = "Area transfers in #537 call this; #534 exercises it headless"
+)]
+pub(super) fn restore_area_records(world: &mut World, area: Area, mode: LiveRestoreMode) {
+    let (state, hostile) = {
+        let records = world.resource::<LiveAreaRecords>();
+        (records.state(area).clone(), records.guards_hostile)
+    };
+    if let Some(mut security) = world.get_resource_mut::<OutpostSecurity>() {
+        security.hostile = hostile;
+    }
+    restore_encounters(world, &state, mode);
+    restore_npcs(world, &state, mode);
+    restore_merchants(world, &state);
+    if let Some(saved) = &state.caravan {
+        apply_saved_pose(world, saved);
+    }
+    if let Some(elapsed) = state.gate_elapsed
+        && let Ok((mut gate, mut transform)) = world
+            .query::<(&mut CrossingGate, &mut Transform)>()
+            .single_mut(world)
+    {
+        gate.restore(elapsed, &mut transform);
+    }
+    world
+        .resource_mut::<LiveAreaRecords>()
+        .set_absent(area, false);
+}
+
+#[allow(
+    dead_code,
+    reason = "Area transfers in #537 call this; #534 exercises it headless"
+)]
+fn restore_encounters(world: &mut World, state: &LiveAreaState, mode: LiveRestoreMode) {
+    let found: Vec<(Entity, EncounterId, bool)> = {
+        let mut query = world.query::<(Entity, &EncounterId, Has<HealthRecovery>)>();
+        query
+            .iter(world)
+            .filter_map(|(entity, id, regenerates)| {
+                state
+                    .encounters
+                    .contains_key(id)
+                    .then_some((entity, *id, regenerates))
+            })
+            .collect()
+    };
+    for (entity, id, regenerates) in found {
+        let record = state
+            .encounters
+            .get(&id)
+            .expect("record found while collecting entities");
+        let actor = &record.actor;
+        // Living actors keep the freshly spawned transform on successful
+        // re-entry: it already sits at the authored post, corrected
+        // against the terrain. Writing the raw catalog pose over it
+        // would discard that grounding. Recovery and corpses take the
+        // exact captured pose instead.
+        let keep_fresh_pose = mode == LiveRestoreMode::Reentry && !actor.dead;
+        let corpse_drop = if actor.dead {
+            match &record.corpse_drop {
+                Some(saved) => Some(saved.to_drop()),
+                None => world.get::<BoundedFlight>(entity).and_then(|flight| {
+                    let captured_y = Vec3::from_array(actor.position).y;
+                    (captured_y > flight.floor_y() + CORPSE_GROUND_OFFSET)
+                        .then(|| flight.corpse_drop(flight.floor_y(), captured_y))
+                }),
+            }
+        } else {
+            None
+        };
+        if !keep_fresh_pose && let Some(mut transform) = world.get_mut::<Transform>(entity) {
+            *transform = actor_transform(actor);
+        }
+        if let Some(mut health) = world.get_mut::<Health>(entity) {
+            if actor.dead {
+                health.set_current(0.0);
+            } else if mode == LiveRestoreMode::Reentry && regenerates {
+                health.restore();
+            } else {
+                health.set_current(actor.health);
+            }
+        }
+        let mut commands = world.entity_mut(entity);
+        if actor.dead {
+            commands.insert((Dead, RestoredCorpse)).remove::<Collider>();
+            if let Some(drop) = corpse_drop {
+                commands.insert(drop);
+            }
+            if record.corpse_loot.is_empty() {
+                commands.insert(Visibility::Hidden);
+            }
+        } else {
+            commands.remove::<(Dead, RestoredCorpse)>();
+        }
+        if let Some(mut loot) = world.get_mut::<CorpseLoot>(entity) {
+            loot.stacks.clone_from(&record.corpse_loot);
+        }
+        if let Some(mut reward) = world.get_mut::<ExperienceReward>(entity) {
+            reward.player_contributed = record.player_contributed;
+        }
+    }
+}
+
+#[allow(
+    dead_code,
+    reason = "Area transfers in #537 call this; #534 exercises it headless"
+)]
+fn restore_npcs(world: &mut World, state: &LiveAreaState, mode: LiveRestoreMode) {
+    let found: Vec<(Entity, NpcId, bool)> = {
+        let mut query = world.query::<(Entity, &NpcId, Has<HealthRecovery>)>();
+        query
+            .iter(world)
+            .filter_map(|(entity, id, regenerates)| {
+                state
+                    .npcs
+                    .contains_key(id)
+                    .then_some((entity, *id, regenerates))
+            })
+            .collect()
+    };
+    for (entity, id, regenerates) in found {
+        let record = state
+            .npcs
+            .get(&id)
+            .expect("record found while collecting entities");
+        let actor = &record.actor;
+        if let Some(mut transform) = world.get_mut::<Transform>(entity) {
+            *transform = actor_transform(actor);
+        }
+        if let Some(mut health) = world.get_mut::<Health>(entity) {
+            if actor.dead {
+                health.set_current(0.0);
+            } else if mode == LiveRestoreMode::Reentry && regenerates {
+                health.restore();
+            } else {
+                health.set_current(actor.health);
+            }
+        }
+        if let Some(mut flee) = world.get_mut::<FleeState>(entity) {
+            flee.restore(&record.flee);
+        } else {
+            // Fresh caravan villagers gain their flee state only when
+            // the convoy parks; a restored resident needs it now.
+            let mut flee = FleeState::civilian();
+            flee.restore(&record.flee);
+            world.entity_mut(entity).insert(flee);
+        }
+        if let Some(mut reward) = world.get_mut::<ExperienceReward>(entity) {
+            reward.player_contributed = record.player_contributed;
+        }
+        settle_restored_resident(world, entity, id, record);
+        let mut commands = world.entity_mut(entity);
+        if actor.dead {
+            commands.insert((Dead, RestoredCorpse)).remove::<Collider>();
+        } else {
+            commands.remove::<(Dead, RestoredCorpse)>();
+        }
+    }
+}
+
+/// Release a rebuilt caravan resident from its wagon the way parking
+/// does: detach it, give it the settled body, and resume either its
+/// homeward walk or its life as a speaker at home. Travelling villagers
+/// rebuilt from route progress carry no record and are left riding.
+#[allow(
+    dead_code,
+    reason = "Area transfers in #537 call this; #534 exercises it headless"
+)]
+fn settle_restored_resident(world: &mut World, entity: Entity, id: NpcId, record: &LiveNpc) {
+    if !NpcId::CARAVAN.contains(&id) {
+        return;
+    }
+    let Some(body) = world.get::<CaravanBody>(entity) else {
+        return;
+    };
+    let size = body.size;
+    let mut commands = world.entity_mut(entity);
+    commands
+        .remove::<ChildOf>()
+        .insert(settled_components(size));
+    let mut commands = world.entity_mut(entity);
+    if let Some(homebound) = &record.homebound {
+        commands.insert((
+            Homebound::for_npc(id, homebound),
+            crate::crossing::village::travel(),
+        ));
+    } else {
+        commands.insert(crate::crossing::village::speaker(id));
+    }
+}
+
+#[allow(
+    dead_code,
+    reason = "Area transfers in #537 call this; #534 exercises it headless"
+)]
+fn restore_merchants(world: &mut World, state: &LiveAreaState) {
+    // A trader rebuilt with its caravan gains the Merchant component
+    // only when the convoy parks, so match records by NPC as well as by
+    // any merchant component the fresh spawn already carries.
+    let found: Vec<(Entity, ContentId)> = {
+        let mut query = world.query::<(Entity, &NpcId, Option<&Merchant>)>();
+        query
+            .iter(world)
+            .filter_map(|(entity, npc, merchant)| {
+                let by_npc = ContentId::new(npc.key());
+                let record_id = if state.merchants.contains_key(&by_npc) {
+                    Some(by_npc)
+                } else {
+                    merchant
+                        .map(Merchant::id)
+                        .filter(|id| state.merchants.contains_key(id))
+                };
+                record_id.map(|id| (entity, id))
+            })
+            .collect()
+    };
+    for (entity, id) in found {
+        let merchant = state
+            .merchants
+            .get(&id)
+            .expect("record found while collecting entities")
+            .clone();
+        world.entity_mut(entity).insert(merchant);
+    }
+}
+
+fn actor_transform(actor: &LiveActor) -> Transform {
+    Transform {
+        translation: Vec3::from_array(actor.position),
+        rotation: Quat::from_array(actor.rotation),
+        scale: Vec3::from_array(actor.scale),
+    }
+}

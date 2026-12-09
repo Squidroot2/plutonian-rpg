@@ -215,6 +215,13 @@ pub(crate) struct ConfirmedHit {
 #[derive(Component)]
 pub(crate) struct Dead;
 
+/// A corpse rebuilt by restoration rather than a fresh defeat.
+///
+/// Death presentation (animation and audio) keys on `Added<Dead>`,
+/// so restored bodies carry this marker to keep from replaying it.
+#[derive(Component)]
+pub(crate) struct RestoredCorpse;
+
 /// A new death in combat resolution. Loading a corpse only restores its marker.
 #[derive(Message)]
 pub(crate) struct ActorDefeated(pub(crate) Entity);
