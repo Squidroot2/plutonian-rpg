@@ -54,6 +54,7 @@ fn bed_world_with_placements(
     world.insert_resource(SaveSlot::open(path.parent().map(Path::to_path_buf)));
     world.insert_resource(test_journal());
     world.init_resource::<RunSave>();
+    world.init_resource::<LiveAreaRecords>();
     world.init_resource::<OutpostSecurity>();
     world.init_resource::<ShopUnlocks>();
     world.init_resource::<SaveNotice>();
@@ -3623,4 +3624,964 @@ fn validation_rejects_future_worm_nest_kill_day() {
     let mut snapshot = read_save(&dir.path()).expect("read valid snapshot");
     snapshot.world.worm_nest_last_kill = Some(snapshot.world.day + 1);
     assert!(!snapshot.is_valid());
+}
+
+fn live_world() -> World {
+    let mut world = World::new();
+    world.insert_resource(crate::content::test_placements().clone());
+    world.init_resource::<LiveAreaRecords>();
+    world.init_resource::<OutpostSecurity>();
+    world.init_resource::<Messages<ActorDefeated>>();
+    world.insert_resource(test_journal());
+    world
+}
+
+fn fresh_encounter(
+    world: &mut World,
+    id: EncounterId,
+    class: EncounterClass,
+    transform: Transform,
+    health: f64,
+    area: Area,
+) -> Entity {
+    world
+        .spawn((
+            id,
+            class,
+            transform,
+            Health::new(health),
+            CorpseLoot::empty(area),
+            ExperienceReward::new(10),
+            Collider::sphere(0.5),
+        ))
+        .id()
+}
+
+fn authored_transform(placements: &Placements, id: ContentId) -> Transform {
+    let entry = placements
+        .encounters()
+        .find(|entry| entry.id == id)
+        .expect("authored encounter exists");
+    Transform::from_translation(entry.position.into())
+        .with_rotation(Quat::from_rotation_y(entry.yaw_degrees.to_radians()))
+}
+
+fn despawn_area(world: &mut World, area: Area) {
+    let entities: Vec<Entity> = world
+        .query::<(Entity, &CorpseLoot)>()
+        .iter(world)
+        .filter_map(|(entity, loot)| (loot.area == area).then_some(entity))
+        .collect();
+    for entity in entities {
+        world.despawn(entity);
+    }
+}
+
+fn contributed_reward(amount: u16) -> ExperienceReward {
+    let mut reward = ExperienceReward::new(amount);
+    reward.player_contributed = true;
+    reward
+}
+
+fn moth_flight(home: Transform) -> crate::gullet_moth::BoundedFlight {
+    crate::gullet_moth::BoundedFlight::new(
+        home,
+        Area::WormNest,
+        crate::enemy::Bite {
+            range: 1.0,
+            windup: 0.5,
+            recovery: 0.5,
+            damage: 5,
+        },
+        3.0,
+    )
+}
+
+struct LiveFixture {
+    worm: Entity,
+    moth: Entity,
+    guard: Entity,
+    nemi: Entity,
+    isera: Entity,
+    tovan: Entity,
+    caravan: Entity,
+    player: Entity,
+    worm_home: Transform,
+    moth_home: Transform,
+    guard_home: Transform,
+    nemi_pose: Vec3,
+    isera_pose: Vec3,
+    mid_fall: Vec3,
+    floor_y: f32,
+    moth_loot: Vec<Pickup>,
+    captured_flee: SavedFleeState,
+}
+
+fn stage_live_encounters(
+    world: &mut World,
+    placements: &Placements,
+) -> (
+    Entity,
+    Entity,
+    Vec3,
+    Vec3,
+    f32,
+    Vec<Pickup>,
+    Transform,
+    Transform,
+) {
+    let worm_id = ContentId::new("worm_nest_vestibule_west_worm");
+    let moth_id = ContentId::new("worm_nest_vaulted_west_moth");
+    let worm_home = authored_transform(placements, worm_id);
+    let moth_home = authored_transform(placements, moth_id);
+    let floor_y = moth_home.translation.y - crate::gullet_moth::HOVER_OFFSET;
+    let worm_pose = worm_home.translation + Vec3::new(3.0, 0.5, 2.0);
+    let mid_fall = Vec3::new(
+        moth_home.translation.x + 1.0,
+        floor_y + 0.75,
+        moth_home.translation.z + 1.0,
+    );
+    let worm = world
+        .spawn((
+            EncounterId::Added(worm_id),
+            EncounterClass::Disposable,
+            Transform::from_translation(worm_pose),
+            Health::new(51.0),
+            CorpseLoot::empty(Area::WormNest),
+            contributed_reward(10),
+            Collider::sphere(0.5),
+        ))
+        .id();
+    world
+        .get_mut::<Health>(worm)
+        .expect("worm health")
+        .set_current(7.5);
+    let moth_loot = vec![Pickup {
+        item: ItemKind::Mycelium,
+        quantity: 2,
+    }];
+    let moth = world
+        .spawn((
+            EncounterId::Added(moth_id),
+            EncounterClass::Disposable,
+            crate::gullet_moth::GulletMoth,
+            moth_flight(moth_home),
+            Transform::from_translation(mid_fall),
+            Health::new(40.0),
+            CorpseLoot {
+                stacks: moth_loot.clone(),
+                area: Area::WormNest,
+            },
+            contributed_reward(10),
+            Collider::sphere(0.5),
+            Dead,
+        ))
+        .id();
+    (
+        worm, moth, worm_pose, mid_fall, floor_y, moth_loot, worm_home, moth_home,
+    )
+}
+
+fn stage_live_people(
+    world: &mut World,
+    placements: &Placements,
+) -> (
+    Entity,
+    Entity,
+    Entity,
+    Entity,
+    Entity,
+    Entity,
+    Vec3,
+    Vec3,
+    Vec3,
+    SavedFleeState,
+) {
+    use crate::combat::HealthRecovery;
+    let guard_home = placements.guard_post(GuardPost::West).home();
+    let guard_pose = guard_home.translation + Vec3::X * 2.0;
+    let guard = world
+        .spawn((
+            EncounterId::Guard(GuardPost::West),
+            EncounterClass::Consequential,
+            NpcId::Sella,
+            Transform::from_translation(guard_pose),
+            Health::new(140.0),
+            HealthRecovery::character(2.0),
+            CorpseLoot::empty(Area::Surface),
+            contributed_reward(50),
+            Collider::sphere(0.5),
+        ))
+        .id();
+    world
+        .get_mut::<Health>(guard)
+        .expect("guard health")
+        .set_current(33.0);
+    let nemi_pose = Vec3::new(4.0, 0.9, -3.0);
+    let mut nemi_flee = FleeState::civilian();
+    nemi_flee.set_residence(Vec3::new(9.0, 0.0, 9.0), None);
+    let nemi = world
+        .spawn((
+            Nemi,
+            NpcId::Nemi,
+            Transform::from_translation(nemi_pose),
+            Health::new(84.0),
+            HealthRecovery::character(2.0),
+            nemi_flee,
+            contributed_reward(35),
+            Collider::sphere(0.5),
+        ))
+        .id();
+    world
+        .get_mut::<Health>(nemi)
+        .expect("Nemi health")
+        .set_current(20.0);
+    let captured_flee = world
+        .get::<FleeState>(nemi)
+        .expect("Nemi flee state")
+        .snapshot();
+    let isera_pose = Vec3::new(-6.0, 0.9, 12.0);
+    let mut isera_flee = FleeState::civilian();
+    isera_flee.set_residence(Vec3::new(-6.0, 0.9, 14.0), None);
+    let isera = world
+        .spawn((
+            NpcId::Isera,
+            Transform::from_translation(isera_pose),
+            Health::new(64.0),
+            HealthRecovery::character(2.0),
+            isera_flee,
+            Collider::sphere(0.5),
+        ))
+        .id();
+    world
+        .get_mut::<Health>(isera)
+        .expect("Isera health")
+        .set_current(11.0);
+    let mut tovan = crate::crossing::tovan_merchant();
+    tovan.apply_saved(&SavedMerchant {
+        stock: BTreeMap::from([(ItemKind::Scrap, 3)]),
+        purse: 123,
+        restock_started_day: Some(2),
+    });
+    let tovan_entity = world
+        .spawn((
+            NpcId::Tovan,
+            Transform::from_translation(Vec3::new(-9.0, 0.9, 12.0)),
+            Health::new(70.0),
+            HealthRecovery::character(2.0),
+            FleeState::civilian(),
+            tovan,
+            Collider::sphere(0.5),
+        ))
+        .id();
+    let caravan = world
+        .spawn(crate::crossing::Caravan::new(
+            crate::crossing::Arrival::Moving,
+            12.5,
+        ))
+        .id();
+    let player = world.spawn((Player::default(), Experience(17))).id();
+    (
+        guard,
+        nemi,
+        isera,
+        tovan_entity,
+        caravan,
+        player,
+        guard_pose,
+        nemi_pose,
+        isera_pose,
+        captured_flee,
+    )
+}
+
+fn stage_live_originals(world: &mut World) -> LiveFixture {
+    let placements = crate::content::test_placements().clone();
+    let (worm, moth, _worm_pose, mid_fall, floor_y, moth_loot, worm_home, moth_home) =
+        stage_live_encounters(world, &placements);
+    let (
+        guard,
+        nemi,
+        isera,
+        tovan,
+        caravan,
+        player,
+        _guard_pose,
+        nemi_pose,
+        isera_pose,
+        captured_flee,
+    ) = stage_live_people(world, &placements);
+    world.resource_mut::<OutpostSecurity>().hostile = true;
+    LiveFixture {
+        worm,
+        moth,
+        guard,
+        nemi,
+        isera,
+        tovan,
+        caravan,
+        player,
+        worm_home,
+        moth_home,
+        guard_home: placements.guard_post(GuardPost::West).home(),
+        nemi_pose,
+        isera_pose,
+        mid_fall,
+        floor_y,
+        moth_loot,
+        captured_flee,
+    }
+}
+
+struct FreshFixture {
+    worm: Entity,
+    moth: Entity,
+    guard: Entity,
+    nemi: Entity,
+    isera: Entity,
+    tovan: Entity,
+    caravan: Entity,
+}
+
+fn spawn_live_fresh(world: &mut World, fixture: &LiveFixture) -> FreshFixture {
+    use crate::combat::HealthRecovery;
+    let worm = fresh_encounter(
+        world,
+        EncounterId::Added(ContentId::new("worm_nest_vestibule_west_worm")),
+        EncounterClass::Disposable,
+        fixture.worm_home,
+        51.0,
+        Area::WormNest,
+    );
+    let moth = world
+        .spawn((
+            EncounterId::Added(ContentId::new("worm_nest_vaulted_west_moth")),
+            EncounterClass::Disposable,
+            crate::gullet_moth::GulletMoth,
+            moth_flight(fixture.moth_home),
+            fixture.moth_home,
+            Health::new(40.0),
+            CorpseLoot::empty(Area::WormNest),
+            ExperienceReward::new(10),
+            Collider::sphere(0.5),
+        ))
+        .id();
+    let guard = fresh_encounter(
+        world,
+        EncounterId::Guard(GuardPost::West),
+        EncounterClass::Consequential,
+        fixture.guard_home,
+        140.0,
+        Area::Surface,
+    );
+    world
+        .entity_mut(guard)
+        .insert(HealthRecovery::character(2.0));
+    let nemi = world
+        .spawn((
+            Nemi,
+            NpcId::Nemi,
+            Transform::default(),
+            Health::new(84.0),
+            HealthRecovery::character(2.0),
+            FleeState::civilian(),
+            ExperienceReward::new(35),
+            Collider::sphere(0.5),
+        ))
+        .id();
+    let isera = world
+        .spawn((
+            NpcId::Isera,
+            Transform::default(),
+            Health::new(64.0),
+            HealthRecovery::character(2.0),
+            FleeState::civilian(),
+            Collider::sphere(0.5),
+        ))
+        .id();
+    let tovan = world
+        .spawn((
+            NpcId::Tovan,
+            Transform::default(),
+            Health::new(70.0),
+            HealthRecovery::character(2.0),
+            FleeState::civilian(),
+            crate::crossing::tovan_merchant(),
+            Collider::sphere(0.5),
+        ))
+        .id();
+    let caravan = world
+        .spawn(crate::crossing::Caravan::new(
+            crate::crossing::Arrival::Waiting,
+            0.0,
+        ))
+        .id();
+    FreshFixture {
+        worm,
+        moth,
+        guard,
+        nemi,
+        isera,
+        tovan,
+        caravan,
+    }
+}
+
+fn assert_live_rebuilt(
+    world: &World,
+    fixture: &LiveFixture,
+    fresh: &FreshFixture,
+    defeats: &mut bevy::ecs::message::MessageCursor<ActorDefeated>,
+) {
+    assert_eq!(
+        world
+            .get::<Health>(fresh.worm)
+            .expect("worm health")
+            .current(),
+        7.5
+    );
+    assert_eq!(
+        world.get::<Transform>(fresh.worm).expect("worm pose"),
+        &fixture.worm_home
+    );
+    assert!(
+        world
+            .get::<ExperienceReward>(fresh.worm)
+            .expect("worm reward")
+            .player_contributed
+    );
+    assert_eq!(
+        world
+            .get::<Transform>(fresh.moth)
+            .expect("moth pose")
+            .translation,
+        fixture.mid_fall
+    );
+    assert!(world.get::<Dead>(fresh.moth).is_some());
+    assert!(world.get::<Collider>(fresh.moth).is_none());
+    assert_eq!(
+        world
+            .get::<CorpseLoot>(fresh.moth)
+            .expect("moth loot")
+            .stacks,
+        fixture.moth_loot
+    );
+    let drop = world
+        .get::<crate::gullet_moth::CorpseDrop>(fresh.moth)
+        .expect("moth corpse resumes its interrupted fall");
+    assert_eq!(drop.start_y, fixture.mid_fall.y);
+    assert_eq!(
+        drop.target_y,
+        fixture.floor_y + crate::gullet_moth::CORPSE_GROUND_OFFSET
+    );
+    assert_eq!(
+        world.get::<Transform>(fresh.guard).expect("guard pose"),
+        &fixture.guard_home
+    );
+    assert_eq!(
+        world
+            .get::<Health>(fresh.guard)
+            .expect("guard health")
+            .current(),
+        140.0
+    );
+    assert_eq!(
+        world
+            .get::<Transform>(fresh.nemi)
+            .expect("Nemi pose")
+            .translation,
+        fixture.nemi_pose
+    );
+    assert_eq!(
+        world
+            .get::<Health>(fresh.nemi)
+            .expect("Nemi health")
+            .current(),
+        84.0
+    );
+    assert_eq!(
+        world
+            .get::<FleeState>(fresh.nemi)
+            .expect("Nemi flee")
+            .snapshot(),
+        fixture.captured_flee
+    );
+    assert!(
+        world
+            .get::<ExperienceReward>(fresh.nemi)
+            .expect("Nemi reward")
+            .player_contributed
+    );
+    assert_eq!(
+        world
+            .get::<Transform>(fresh.isera)
+            .expect("Isera pose")
+            .translation,
+        fixture.isera_pose
+    );
+    assert_eq!(
+        world
+            .get::<Health>(fresh.isera)
+            .expect("Isera health")
+            .current(),
+        64.0
+    );
+    let merchant = world.get::<Merchant>(fresh.tovan).expect("Tovan stock");
+    assert_eq!(merchant.stock_of(ItemKind::Scrap), 3);
+    assert_eq!(merchant.purse(), 123);
+    assert_eq!(merchant.restock_started_day(), Some(2));
+    assert_eq!(
+        world
+            .get::<crate::crossing::Caravan>(fresh.caravan)
+            .expect("caravan")
+            .snapshot(),
+        crate::crossing::SavedCaravan {
+            arrival: crate::crossing::Arrival::Moving,
+            distance: 12.5,
+        }
+    );
+    assert!(world.resource::<OutpostSecurity>().hostile);
+    assert_eq!(
+        world
+            .get::<Experience>(fixture.player)
+            .expect("player XP")
+            .0,
+        17
+    );
+    assert!(
+        !world
+            .resource::<QuestJournal>()
+            .has_occurred(QuestAction::CaravanArrived)
+    );
+    assert_eq!(
+        defeats
+            .read(world.resource::<Messages<ActorDefeated>>())
+            .count(),
+        0
+    );
+}
+
+#[test]
+fn live_records_rebuild_absent_areas_without_awarding_credit() {
+    let mut world = live_world();
+    let fixture = stage_live_originals(&mut world);
+    let mut defeats = world
+        .resource::<Messages<ActorDefeated>>()
+        .get_cursor_current();
+
+    capture_area_records(&mut world, Area::WormNest);
+    capture_area_records(&mut world, Area::Surface);
+    for entity in [
+        fixture.worm,
+        fixture.moth,
+        fixture.guard,
+        fixture.nemi,
+        fixture.isera,
+        fixture.tovan,
+        fixture.caravan,
+    ] {
+        world.despawn(entity);
+    }
+    let fresh = spawn_live_fresh(&mut world, &fixture);
+    world.resource_mut::<OutpostSecurity>().hostile = false;
+
+    restore_area_records(&mut world, Area::WormNest, LiveRestoreMode::Reentry);
+    restore_area_records(&mut world, Area::Surface, LiveRestoreMode::Reentry);
+
+    assert_live_rebuilt(&world, &fixture, &fresh, &mut defeats);
+    let records = world.resource::<LiveAreaRecords>();
+    assert!(!records.is_absent(Area::WormNest));
+    assert!(!records.is_absent(Area::Surface));
+}
+
+#[test]
+fn live_recovery_restores_exact_health_and_pose_without_reentry_resets() {
+    use crate::combat::HealthRecovery;
+    let mut world = live_world();
+    let placements = crate::content::test_placements().clone();
+    let worm_id = ContentId::new("worm_nest_vestibule_west_worm");
+    let worm_home = authored_transform(&placements, worm_id);
+    let worm_pose = worm_home.translation + Vec3::new(3.0, 0.5, 2.0);
+    let worm = world
+        .spawn((
+            EncounterId::Added(worm_id),
+            EncounterClass::Disposable,
+            Transform::from_translation(worm_pose),
+            Health::new(51.0),
+            CorpseLoot::empty(Area::WormNest),
+            ExperienceReward::new(10),
+            Collider::sphere(0.5),
+        ))
+        .id();
+    world
+        .get_mut::<Health>(worm)
+        .expect("worm health")
+        .set_current(7.5);
+    let guard_home = placements.guard_post(GuardPost::West).home();
+    let guard_pose = guard_home.translation + Vec3::X * 2.0;
+    let guard = world
+        .spawn((
+            EncounterId::Guard(GuardPost::West),
+            EncounterClass::Consequential,
+            Transform::from_translation(guard_pose),
+            Health::new(140.0),
+            HealthRecovery::character(2.0),
+            CorpseLoot::empty(Area::Surface),
+            ExperienceReward::new(50),
+            Collider::sphere(0.5),
+        ))
+        .id();
+    world
+        .get_mut::<Health>(guard)
+        .expect("guard health")
+        .set_current(33.0);
+
+    capture_area_records(&mut world, Area::WormNest);
+    capture_area_records(&mut world, Area::Surface);
+    world.despawn(worm);
+    world.despawn(guard);
+
+    let fresh_worm = fresh_encounter(
+        &mut world,
+        EncounterId::Added(worm_id),
+        EncounterClass::Disposable,
+        worm_home,
+        51.0,
+        Area::WormNest,
+    );
+    let fresh_guard = fresh_encounter(
+        &mut world,
+        EncounterId::Guard(GuardPost::West),
+        EncounterClass::Consequential,
+        guard_home,
+        140.0,
+        Area::Surface,
+    );
+    world
+        .entity_mut(fresh_guard)
+        .insert(HealthRecovery::character(2.0));
+
+    restore_area_records(&mut world, Area::WormNest, LiveRestoreMode::Recovery);
+    restore_area_records(&mut world, Area::Surface, LiveRestoreMode::Recovery);
+
+    assert_eq!(
+        world
+            .get::<Health>(fresh_worm)
+            .expect("worm health")
+            .current(),
+        7.5
+    );
+    assert_eq!(
+        world
+            .get::<Transform>(fresh_worm)
+            .expect("worm pose")
+            .translation,
+        worm_pose
+    );
+    assert_eq!(
+        world
+            .get::<Health>(fresh_guard)
+            .expect("guard health")
+            .current(),
+        33.0
+    );
+    assert_eq!(
+        world
+            .get::<Transform>(fresh_guard)
+            .expect("guard pose")
+            .translation,
+        guard_pose
+    );
+}
+
+#[test]
+fn sleep_updates_absent_records_without_spawning_them() {
+    let dir = TestDirectory::new();
+    let (mut world, bed, _, _) = bed_world(dir.path());
+    let living = find_encounter(
+        &mut world,
+        EncounterId::Added(ContentId::new("worm_nest_vestibule_west_worm")),
+    );
+    world
+        .get_mut::<Health>(living)
+        .expect("living worm health")
+        .set_current(3.0);
+    let drone = find_encounter(
+        &mut world,
+        EncounterId::Added(ContentId::new("worm_nest_brood_east_drone")),
+    );
+    world
+        .get_mut::<Health>(drone)
+        .expect("drone health")
+        .set_current(0.0);
+    world.entity_mut(drone).insert((
+        Dead,
+        CorpseLoot {
+            stacks: vec![Pickup {
+                item: ItemKind::Scrap,
+                quantity: 2,
+            }],
+            area: Area::WormNest,
+        },
+    ));
+    capture_area_records(&mut world, Area::WormNest);
+    capture_area_records(&mut world, Area::OldRelay);
+    despawn_area(&mut world, Area::WormNest);
+    despawn_area(&mut world, Area::OldRelay);
+    {
+        let mut clock = world.resource_mut::<RespawnClock>();
+        clock.day = 5;
+        clock.relay_last_kill = Some(0);
+        clock.worm_nest_last_kill = None;
+    }
+    let mut renewals = world.resource::<Messages<RenewArea>>().get_cursor_current();
+    world.write_message(SleepWithoutSaving(bed));
+    world
+        .run_system_once(sleep_without_saving)
+        .expect("sleep without saving system");
+
+    assert_eq!(
+        renewals
+            .read(world.resource::<Messages<RenewArea>>())
+            .count(),
+        0,
+        "absent areas renew through their records, not by spawning"
+    );
+    let absent_entities = world
+        .query::<&CorpseLoot>()
+        .iter(&world)
+        .filter(|loot| loot.area != Area::Surface)
+        .count();
+    assert_eq!(absent_entities, 0);
+    let clock = world.resource::<RespawnClock>();
+    assert_eq!(clock.day, 6);
+    assert_eq!(clock.relay_last_kill, None);
+    let records = world.resource::<LiveAreaRecords>();
+    let nest = records.state(Area::WormNest);
+    let living_record = nest
+        .encounters
+        .get(&EncounterId::Added(ContentId::new(
+            "worm_nest_vestibule_west_worm",
+        )))
+        .expect("living record healed by sleep");
+    assert_eq!(living_record.actor.health, living_record.actor.maximum);
+    let drone_record = nest
+        .encounters
+        .get(&EncounterId::Added(ContentId::new(
+            "worm_nest_brood_east_drone",
+        )))
+        .expect("dead record kept until renewal");
+    assert!(drone_record.actor.dead);
+    assert!(drone_record.corpse_loot.is_empty());
+    assert!(
+        records.state(Area::OldRelay).encounters.is_empty(),
+        "due disposable records are dropped so the Area rebuilds fresh"
+    );
+}
+
+#[test]
+fn bed_save_merges_absent_records_and_failed_save_preserves_live_state() {
+    let dir = TestDirectory::new();
+    let placements = crate::content::test_consequential_placements();
+    let (mut world, bed, _, _) = bed_world_with_placements(dir.path(), placements);
+    let broodmother_id = EncounterId::Added(ContentId::new("worm_nest_broodmother"));
+    let broodmother = find_encounter(&mut world, broodmother_id);
+    let brood_loot = vec![Pickup {
+        item: ItemKind::Mycelium,
+        quantity: 2,
+    }];
+    world
+        .get_mut::<Health>(broodmother)
+        .expect("broodmother health")
+        .set_current(0.0);
+    world.entity_mut(broodmother).insert((
+        Dead,
+        CorpseLoot {
+            stacks: brood_loot.clone(),
+            area: Area::WormNest,
+        },
+    ));
+    let trail_id = EncounterId::Added(ContentId::new("near_trail_worm"));
+    let trail = find_encounter(&mut world, trail_id);
+    world
+        .get_mut::<Health>(trail)
+        .expect("trail worm health")
+        .set_current(9.0);
+    world
+        .get_mut::<ExperienceReward>(trail)
+        .expect("trail worm reward")
+        .player_contributed = true;
+    capture_area_records(&mut world, Area::WormNest);
+    capture_area_records(&mut world, Area::Surface);
+    despawn_area(&mut world, Area::WormNest);
+    world.despawn(trail);
+
+    interact_with(&mut world, bed);
+    let checkpoint = world
+        .resource::<RunSave>()
+        .checkpoint()
+        .expect("bed save succeeds")
+        .clone();
+    assert!(checkpoint.encounters[&broodmother_id].actor.dead);
+    assert_eq!(checkpoint.corpse_loot[&broodmother_id], brood_loot);
+    assert!(!checkpoint.encounters[&trail_id].actor.dead);
+    assert!(
+        checkpoint
+            .experience
+            .encounter_contributions
+            .contains(&trail_id)
+    );
+
+    let records_before = world.resource::<LiveAreaRecords>().clone();
+    let nemi = world
+        .query_filtered::<Entity, With<Nemi>>()
+        .single(&world)
+        .expect("Nemi");
+    world
+        .get_mut::<Health>(nemi)
+        .expect("Nemi health")
+        .set_current(1.0);
+    world.insert_resource(SaveSlot::open(None));
+    interact_with(&mut world, bed);
+
+    assert_eq!(world.resource::<SaveNotice>().text, Some("Could not save."));
+    assert_eq!(world.resource::<LiveAreaRecords>(), &records_before);
+    let after = world
+        .resource::<RunSave>()
+        .checkpoint()
+        .expect("checkpoint preserved");
+    assert_eq!(after.world.day, checkpoint.world.day);
+    assert_eq!(after.encounters.len(), checkpoint.encounters.len());
+    assert_eq!(world.resource::<RespawnClock>().day, checkpoint.world.day);
+    assert_eq!(
+        world.get::<Health>(nemi).expect("Nemi health").current(),
+        1.0,
+        "a failed save does not commit sleep effects"
+    );
+    let respawned = world
+        .query::<(Entity, &EncounterId)>()
+        .iter(&world)
+        .filter(|(_, id)| **id == broodmother_id || **id == trail_id)
+        .count();
+    assert_eq!(respawned, 0);
+}
+
+#[test]
+fn apply_sleep_renews_absent_records_and_pickups_without_touching_consequential() {
+    let mut world = live_world();
+    let placements = crate::content::test_placements().clone();
+    let disposable_id = EncounterId::Added(ContentId::new("near_trail_worm"));
+    let disposable = world
+        .spawn((
+            disposable_id,
+            EncounterClass::Disposable,
+            Transform::default(),
+            Health::new(40.0),
+            CorpseLoot::new(ItemKind::Scrap, Area::Surface),
+            ExperienceReward::new(10),
+            Dead,
+        ))
+        .id();
+    let guard_id = EncounterId::Guard(GuardPost::West);
+    let guard = world
+        .spawn((
+            guard_id,
+            EncounterClass::Consequential,
+            Transform::default(),
+            Health::new(140.0),
+            CorpseLoot::new(ItemKind::Scrap, Area::Surface),
+            ExperienceReward::new(50),
+            Dead,
+        ))
+        .id();
+    let npc = world
+        .spawn((
+            NpcId::Isera,
+            Transform::default(),
+            Health::new(64.0),
+            FleeState::civilian(),
+        ))
+        .id();
+    world
+        .get_mut::<Health>(npc)
+        .expect("NPC health")
+        .set_current(8.0);
+    let mut merchant = crate::crossing::tovan_merchant();
+    merchant.apply_saved(&SavedMerchant {
+        stock: BTreeMap::from([(ItemKind::Scrap, 1)]),
+        purse: 999,
+        restock_started_day: Some(0),
+    });
+    let trader = world.spawn(merchant).id();
+
+    capture_area_records(&mut world, Area::Surface);
+    for entity in [disposable, guard, npc, trader] {
+        world.despawn(entity);
+    }
+    let mut records = world.resource::<LiveAreaRecords>().clone();
+    let renewing = placements
+        .renewing_pickups(Area::Surface)
+        .next()
+        .expect("a renewing Surface pickup")
+        .id;
+    let kept = placements
+        .pickups()
+        .find(|entry| !entry.renews)
+        .expect("a non-renewing pickup")
+        .id;
+    let mut collected = CollectedPickups(BTreeSet::from([renewing, kept]));
+
+    records.apply_sleep(RESTOCK_DAYS, &[Area::Surface], &placements, &mut collected);
+
+    assert!(!collected.0.contains(&renewing));
+    assert!(collected.0.contains(&kept));
+    let state = records.state(Area::Surface);
+    assert!(!state.encounters.contains_key(&disposable_id));
+    let guard_record = state
+        .encounters
+        .get(&guard_id)
+        .expect("consequential record survives renewal");
+    assert_eq!(
+        guard_record.corpse_loot,
+        vec![Pickup {
+            item: ItemKind::Scrap,
+            quantity: 1
+        }]
+    );
+    let npc_record = state.npcs.get(&NpcId::Isera).expect("NPC record healed");
+    assert_eq!(npc_record.actor.health, npc_record.actor.maximum);
+    let merchant_record = state
+        .merchants
+        .get(&ContentId::new("tovan"))
+        .expect("merchant record restocked");
+    let baseline = crate::crossing::tovan_merchant();
+    assert_eq!(
+        merchant_record.stock_of(ItemKind::MethanePouch),
+        baseline.stock_of(ItemKind::MethanePouch)
+    );
+    assert_eq!(merchant_record.purse(), baseline.base_purse());
+    assert_eq!(merchant_record.restock_started_day(), None);
+}
+
+#[test]
+fn loading_a_run_replaces_live_records() {
+    let dir = TestDirectory::new();
+    let (mut world, bed, _, _) = bed_world(dir.path());
+    interact_with(&mut world, bed);
+    capture_area_records(&mut world, Area::OldRelay);
+    assert!(
+        world
+            .resource::<LiveAreaRecords>()
+            .is_absent(Area::OldRelay)
+    );
+    world.init_resource::<Messages<Hit>>();
+    world.init_resource::<Messages<ConfirmedHit>>();
+    world.init_resource::<Messages<ActorDefeated>>();
+
+    reset_session(&mut world);
+
+    assert_eq!(
+        world.resource::<LiveAreaRecords>(),
+        &LiveAreaRecords::default()
+    );
 }

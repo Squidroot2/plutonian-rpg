@@ -178,11 +178,19 @@ const VILLAGERS: [Villager; 4] = [
     },
 ];
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Arrival {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Arrival {
     Waiting,
     Moving,
     Parked,
+}
+
+/// Route progress captured while the Surface is absent, so a convoy that
+/// was waiting or moving resumes where it paused instead of restarting.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct SavedCaravan {
+    pub(crate) arrival: Arrival,
+    pub(crate) distance: f32,
 }
 
 #[derive(Component)]
@@ -192,6 +200,22 @@ pub(crate) struct Caravan {
 }
 
 impl Caravan {
+    pub(crate) fn new(arrival: Arrival, distance: f32) -> Self {
+        Self { arrival, distance }
+    }
+
+    pub(crate) fn snapshot(&self) -> SavedCaravan {
+        SavedCaravan {
+            arrival: self.arrival,
+            distance: self.distance,
+        }
+    }
+
+    pub(crate) fn restore(&mut self, saved: &SavedCaravan) {
+        self.arrival = saved.arrival;
+        self.distance = saved.distance;
+    }
+
     pub(crate) fn is_parked(&self) -> bool {
         self.arrival == Arrival::Parked
     }
@@ -302,14 +326,14 @@ pub(super) fn stage_caravan(
             Name::new("Crossing caravan"),
             Transform::default(),
             Visibility::default(),
-            Caravan {
-                arrival: if parked {
+            Caravan::new(
+                if parked {
                     Arrival::Parked
                 } else {
                     Arrival::Waiting
                 },
-                distance: 0.0,
-            },
+                0.0,
+            ),
         ))
         .with_children(|caravan| {
             for (index, route) in PATHS.iter().enumerate() {

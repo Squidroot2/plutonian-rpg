@@ -2,11 +2,14 @@
 mod caravan;
 pub(crate) mod village;
 #[cfg(test)]
-pub(crate) use caravan::Caravan;
-#[cfg(test)]
 pub(crate) use caravan::register_topics;
 #[cfg(test)]
 pub(crate) use caravan::tovan_merchant;
+#[allow(
+    unused_imports,
+    reason = "Arrival variants are named by live-record tests and transfers in #537"
+)]
+pub(crate) use caravan::{Arrival, Caravan, SavedCaravan};
 pub(crate) use caravan::{VELLIK_LEGS, WAGON_WHEEL_PREFIX};
 
 use crate::{

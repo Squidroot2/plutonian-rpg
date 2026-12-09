@@ -77,6 +77,8 @@ impl FleeState {
     Default,
     Clone,
     Copy,
+    Debug,
+    PartialEq,
     bitcode::Encode,
     bitcode::Decode,
     serde::Serialize,
@@ -95,6 +97,8 @@ enum Behavior {
 
 #[derive(
     Clone,
+    Debug,
+    PartialEq,
     bitcode::Encode,
     bitcode::Decode,
     serde::Serialize,

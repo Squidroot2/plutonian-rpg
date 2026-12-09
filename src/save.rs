@@ -1,6 +1,7 @@
 mod capture;
 mod clock;
 mod content_ids;
+mod live;
 mod plugin;
 // Keep `std::io` available as `io` to the existing wire codec.
 #[path = "save/io.rs"]
@@ -36,6 +37,9 @@ use capture::{
     collected_pickups_after_renewal,
 };
 use clock::next_sleep_clock;
+use live::LiveAreaRecords;
+#[cfg(test)]
+use live::{LiveRestoreMode, capture_area_records, restore_area_records};
 use save_io::{invalid_save, next_save_path, set_cavern_defeats, unique_suffix, write_save};
 use systems::{record_disposable_deaths, restore_actors, sleep_without_saving};
 use types::{SavedActor, SavedEncounter, SavedWorld};

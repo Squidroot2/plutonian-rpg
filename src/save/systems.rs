@@ -43,9 +43,9 @@ pub(crate) fn save_at_bed(
     encounters: Query<EncounterToSave>,
     pickups: Query<(&Pickup, &Transform), Without<PlacedPickup>>,
     caravan: Query<(&NpcId, &Transform, &FleeState, Has<Dead>), (Without<Nemi>, Without<Player>)>,
-    (next, collected, placements): (
+    (next, mut collected, placements): (
         Res<NextState<GameState>>,
-        Res<CollectedPickups>,
+        ResMut<CollectedPickups>,
         Res<Placements>,
     ),
     (journal, chests, weapon_rack, dungeon, security, shop_unlocks): (
@@ -59,10 +59,11 @@ pub(crate) fn save_at_bed(
     mut slot: ResMut<SaveSlot>,
     mut run: ResMut<RunSave>,
     mut notice: ResMut<SaveNotice>,
-    (mut clock, mut renewals, mut merchants): (
+    (mut clock, mut renewals, mut merchants, mut live): (
         ResMut<RespawnClock>,
         MessageWriter<RenewArea>,
         Query<&mut Merchant>,
+        ResMut<LiveAreaRecords>,
     ),
     mut commands: Commands,
     corpses: Query<(Entity, &CorpseLoot, &EncounterClass), With<Dead>>,
@@ -102,6 +103,40 @@ pub(crate) fn save_at_bed(
     let (next_clock, due) = next_sleep_clock(&clock);
     let saved_encounters = capture_encounters(&encounters, &due);
     let saved_corpse_loot = capture_corpse_loot(&encounters, &saved_encounters);
+    // Absent Areas contribute their checkpoint view from the live records;
+    // resident capture above always wins for entities that are present.
+    let (absent_encounters, absent_loot, absent_contributions) = live.absent_encounters(&due);
+    let mut merged_encounters = absent_encounters;
+    merged_encounters.extend(saved_encounters);
+    let mut merged_loot = absent_loot;
+    merged_loot.extend(saved_corpse_loot);
+    let mut merged_npcs = live.absent_npcs();
+    merged_npcs.extend(capture_npcs(&caravan, (pose, nemi, nemi_dead)));
+    let mut merged_experience =
+        capture_experience(*experience, nemi_dead, nemi_reward, &encounters);
+    merged_experience
+        .encounter_contributions
+        .extend(absent_contributions);
+    // Resident capture supersedes absent records, so credit for an actor
+    // the merged view shows defeated must not leak into the checkpoint.
+    merged_experience.encounter_contributions.retain(|id| {
+        merged_encounters
+            .get(id)
+            .is_some_and(|encounter| !encounter.actor.dead)
+    });
+    if live.absent_nemi_contributed()
+        && merged_npcs
+            .get(&NpcId::Nemi)
+            .is_some_and(|nemi| !nemi.actor.dead)
+    {
+        merged_experience.npc_contributions.insert(NpcId::Nemi);
+    }
+    let mut merged_merchants = live.absent_merchants(next_clock.day);
+    merged_merchants.extend(
+        merchants
+            .iter()
+            .map(|merchant| (merchant.id(), merchant.saved_after_sleep(next_clock.day))),
+    );
     let snapshot = Snapshot {
         player_name: name.0.clone(),
         background: background.copied(),
@@ -124,10 +159,10 @@ pub(crate) fn save_at_bed(
                 position: transform.translation.to_array(),
             })
             .collect(),
-        encounters: saved_encounters,
-        corpse_loot: saved_corpse_loot,
+        encounters: merged_encounters,
+        corpse_loot: merged_loot,
         progression: SavedProgress::capture(ranks, *progress),
-        experience: capture_experience(*experience, nemi_dead, nemi_reward, &encounters),
+        experience: merged_experience,
         scrip: *scrip,
         world: SavedWorld {
             guards_hostile: security.hostile,
@@ -138,11 +173,8 @@ pub(crate) fn save_at_bed(
             worm_nest_last_kill: next_clock.worm_nest_last_kill,
         },
         collected_pickups: collected_pickups_after_renewal(&collected, &placements, &due),
-        npcs: capture_npcs(&caravan, (pose, nemi, nemi_dead)),
-        merchants: merchants
-            .iter()
-            .map(|merchant| (merchant.id(), merchant.saved_after_sleep(next_clock.day)))
-            .collect(),
+        npcs: merged_npcs,
+        merchants: merged_merchants,
     };
     let text = match slot.save(snapshot, &mut run) {
         Ok(()) => {
@@ -157,6 +189,9 @@ pub(crate) fn save_at_bed(
                 &mut commands,
                 &corpses,
                 &mut living_npcs,
+                &mut live,
+                &placements,
+                &mut collected,
             );
             "Game saved."
         }
@@ -188,11 +223,17 @@ fn commit_sleep_effects(
     commands: &mut Commands,
     corpses: &Query<(Entity, &CorpseLoot, &EncounterClass), With<Dead>>,
     living_npcs: &mut Query<&mut Health, (Without<Dead>, Without<Player>)>,
+    live: &mut LiveAreaRecords,
+    placements: &Placements,
+    collected: &mut CollectedPickups,
 ) {
     *clock = next;
-    for area in due {
-        renewals.write(RenewArea(area));
+    for &area in &due {
+        if !live.is_absent(area) {
+            renewals.write(RenewArea(area));
+        }
     }
+    live.apply_sleep(clock.day, &due, placements, collected);
     for mut merchant in merchants {
         merchant.restock_if_due(clock.day);
     }
@@ -236,6 +277,11 @@ pub(super) fn sleep_without_saving(
     mut commands: Commands,
     corpses: Query<(Entity, &CorpseLoot, &EncounterClass), With<Dead>>,
     mut living_npcs: Query<&mut Health, (Without<Dead>, Without<Player>)>,
+    (placements, mut collected, mut live): (
+        Res<Placements>,
+        ResMut<CollectedPickups>,
+        ResMut<LiveAreaRecords>,
+    ),
 ) {
     let Some(_request) = requests.read().find(|request| beds.contains(request.0)) else {
         return;
@@ -258,6 +304,9 @@ pub(super) fn sleep_without_saving(
         &mut commands,
         &corpses,
         &mut living_npcs,
+        &mut live,
+        &placements,
+        &mut collected,
     );
     *notice = SaveNotice {
         text: Some("A new day dawns."),
@@ -309,6 +358,9 @@ pub(crate) fn reset_session(world: &mut World) {
         world.insert_resource(CollectedPickups::default());
         world.insert_resource(DungeonProgress::default());
     }
+    // Starting or loading a run replaces its live records; the
+    // checkpoint path in restore_actors governs the fresh spawn.
+    world.insert_resource(LiveAreaRecords::default());
     world.insert_resource(OutpostSecurity::default());
     world.insert_resource(ShopUnlocks::default());
     world.insert_resource(ActiveMerchant::default());

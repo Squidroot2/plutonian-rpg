@@ -104,7 +104,7 @@ pub(crate) struct BoundedFlight {
 }
 
 impl BoundedFlight {
-    fn new(home: Transform, area: Area, bite: enemy::Bite, speed: f32) -> Self {
+    pub(crate) fn new(home: Transform, area: Area, bite: enemy::Bite, speed: f32) -> Self {
         let floor_y = home.translation.y - HOVER_OFFSET;
         let phase_offset = home.translation.x * 0.7 + home.translation.z * 0.3;
         Self {
@@ -126,6 +126,26 @@ impl BoundedFlight {
         }
     }
 
+    /// A corpse fall from `start_y` to this flight's anchored floor.
+    ///
+    /// Restoring a moth killed in the air reuses the fall that was
+    /// interrupted when its Area went absent, so the body settles on the
+    /// ground instead of staying captured mid-fall.
+    pub(crate) fn corpse_drop(&self, start_y: f32) -> CorpseDrop {
+        let target_y = self.floor_y + CORPSE_GROUND_OFFSET;
+        let elapsed = if start_y <= target_y {
+            CORPSE_DROP_DURATION_S
+        } else {
+            0.0
+        };
+        CorpseDrop {
+            start_y,
+            target_y,
+            elapsed,
+            duration: CORPSE_DROP_DURATION_S,
+        }
+    }
+
     pub(crate) fn windup_progress(&self) -> f32 {
         match self.phase {
             FlightPhase::Windup { remaining, .. } if self.bite.windup > 0.0 => {
@@ -137,11 +157,11 @@ impl BoundedFlight {
 }
 
 #[derive(Component)]
-struct CorpseDrop {
-    start_y: f32,
-    target_y: f32,
-    elapsed: f32,
-    duration: f32,
+pub(crate) struct CorpseDrop {
+    pub(crate) start_y: f32,
+    pub(crate) target_y: f32,
+    pub(crate) elapsed: f32,
+    pub(crate) duration: f32,
 }
 
 pub(crate) struct GulletMothPlugin;

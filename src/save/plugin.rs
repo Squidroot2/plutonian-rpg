@@ -46,6 +46,7 @@ impl Plugin for SavePlugin {
         }
         app.insert_resource(SaveSlot::new(path))
             .init_resource::<CollectedPickups>()
+            .init_resource::<LiveAreaRecords>()
             .init_resource::<RunSave>()
             .init_resource::<RespawnClock>()
             .add_message::<SaveAtBed>()
