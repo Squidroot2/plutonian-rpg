@@ -1582,4 +1582,52 @@ pub(crate) mod tests {
         );
         assert!(world.get::<LootedCorpseFade>(enemy).is_some());
     }
+
+    #[test]
+    fn hit_glow_is_lit_while_alive_and_hidden_once_dead() {
+        let mut world = World::new();
+        let mut reaction = HitReaction::new(1.0);
+        reaction.remaining = 1.0;
+        let enemy = world.spawn(reaction).id();
+        let glow = world
+            .spawn((
+                ChildOf(enemy),
+                HitGlow,
+                PointLight {
+                    intensity: 0.0,
+                    ..default()
+                },
+                Visibility::Hidden,
+                Transform::default(),
+            ))
+            .id();
+
+        world
+            .run_system_once(light_hits)
+            .expect("light a fresh reaction");
+        assert_eq!(
+            world.get::<Visibility>(glow),
+            Some(&Visibility::Inherited),
+            "a reacting enemy's hit glow must be visible"
+        );
+        assert!(
+            world.get::<PointLight>(glow).expect("hit glow").intensity > 0.0,
+            "a reacting enemy's hit glow must be lit"
+        );
+
+        world.entity_mut(enemy).insert(Dead);
+        world
+            .run_system_once(light_hits)
+            .expect("hide the glow on death");
+        assert_eq!(
+            world.get::<Visibility>(glow),
+            Some(&Visibility::Hidden),
+            "a dead enemy's hit glow must be hidden"
+        );
+        assert_eq!(
+            world.get::<PointLight>(glow).expect("hit glow").intensity,
+            0.0,
+            "a dead enemy's hit glow must be dark"
+        );
+    }
 }

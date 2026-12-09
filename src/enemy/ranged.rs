@@ -380,6 +380,7 @@ mod tests {
         dialogue::Dialogue,
         enemy::tests::test_app,
     };
+    use bevy::ecs::system::RunSystemOnce;
 
     fn spit() -> Spit {
         test_enemies()
@@ -554,5 +555,70 @@ mod tests {
         assert_eq!(tick(&mut app, 60), 0);
         assert!(shots.iter(app.world()).next().is_none());
         assert_eq!(health(&app, player), initial_health);
+    }
+
+    #[test]
+    fn charge_light_visibility_follows_the_charge() {
+        let mut world = World::new();
+        let spit = spit();
+        let attack = RangedAttack {
+            area: Area::Surface,
+            spit,
+            phase: Phase::Windup {
+                remaining: spit.windup_seconds * 0.5,
+                aim: Dir3::NEG_Z,
+            },
+        };
+        let enemy = world.spawn(attack).id();
+        let lamp = world
+            .spawn((
+                ChildOf(enemy),
+                ChargeLight { peak_lumens: 100.0 },
+                PointLight {
+                    intensity: 0.0,
+                    ..default()
+                },
+                Visibility::Hidden,
+                Transform::default(),
+            ))
+            .id();
+
+        world
+            .run_system_once(light_charge)
+            .expect("light a charging enemy");
+        assert_eq!(
+            world.get::<Visibility>(lamp),
+            Some(&Visibility::Inherited),
+            "a charging enemy's light must be visible"
+        );
+        assert!(
+            world
+                .get::<PointLight>(lamp)
+                .expect("charge light")
+                .intensity
+                > 0.0,
+            "a charging enemy's light must be lit"
+        );
+
+        world
+            .get_mut::<RangedAttack>(enemy)
+            .expect("ranged attack")
+            .phase = Phase::Idle;
+        world
+            .run_system_once(light_charge)
+            .expect("hide a released charge light");
+        assert_eq!(
+            world.get::<Visibility>(lamp),
+            Some(&Visibility::Hidden),
+            "a released charge light must be hidden"
+        );
+        assert_eq!(
+            world
+                .get::<PointLight>(lamp)
+                .expect("charge light")
+                .intensity,
+            0.0,
+            "a released charge light must be dark"
+        );
     }
 }

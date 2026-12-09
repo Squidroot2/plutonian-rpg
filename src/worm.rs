@@ -469,10 +469,12 @@ mod tests {
             .any(|event| matches!(event, AssetEvent::Modified { id } if *id == mouth_handle.id()));
         assert!(!idle_modified, "steady idle worm must not mutate material");
 
+        // Halfway through the catalog windup, so progress is mid-windup at any tuning.
+        let remaining = definition.melee(GROUND_OFFSET).bite.windup * 0.5;
         app.world_mut()
             .get_mut::<enemy::MeleePursuit>(worm)
             .expect("melee pursuit")
-            .phase = enemy::MeleePhase::Windup(0.2);
+            .phase = enemy::MeleePhase::Windup(remaining);
         app.update();
         let windup_modified = app
             .world()
