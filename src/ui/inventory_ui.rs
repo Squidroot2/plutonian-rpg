@@ -10,7 +10,8 @@ use crate::{
     equipment::{EquipRequest, Equipment, EquipmentSlot, Handedness, UnequipRequest},
     food::EatFood,
     inventory::{
-        DropRequest, Inventory, InventoryEntry, InventoryKey, InventoryNotice, ItemKind, ReadManual,
+        DropRequest, EquippedConsumable, Inventory, InventoryEntry, InventoryKey, InventoryNotice,
+        ItemKind, ReadManual, SelectConsumable,
     },
     player::Player,
     player::PlayerRead,
@@ -49,7 +50,7 @@ pub(crate) struct MarksmanshipWarningClose;
 pub struct InventoryUiState {
     selected: Option<InventoryRow>,
     pub(crate) quantity: String,
-    equip_slot: Option<EquipmentSlot>,
+    equip_slot: Option<PickerSlot>,
     drop_open: bool,
     popup: Option<item_popup::PopupSelection>,
     editing: bool,
@@ -212,6 +213,8 @@ pub enum InventoryAction {
     ToggleSlot(EquipmentSlot),
     EquipFromSlot(EquipmentSlot, ItemKind, InventoryKey),
     CloseSlotPicker(EquipmentSlot),
+    ToggleConsumablePicker,
+    SelectConsumable(Option<ItemKind>),
     Minus,
     Plus,
     Quantity,
@@ -225,9 +228,11 @@ pub enum InventoryAction {
 impl InventoryAction {
     fn tab(self) -> MenuTab {
         match self {
-            Self::ToggleSlot(_) | Self::EquipFromSlot(..) | Self::CloseSlotPicker(_) => {
-                MenuTab::Equipment
-            }
+            Self::ToggleSlot(_)
+            | Self::EquipFromSlot(..)
+            | Self::CloseSlotPicker(_)
+            | Self::ToggleConsumablePicker
+            | Self::SelectConsumable(_) => MenuTab::Equipment,
             _ => MenuTab::Inventory,
         }
     }
@@ -239,6 +244,8 @@ enum PanelText {
     ItemWeight(InventoryRow),
     Slot(EquipmentSlot),
     SlotAction(EquipmentSlot),
+    Consumable,
+    ConsumableCandidate(ItemKind),
     Defense,
     Load,
     Detail,
@@ -260,10 +267,16 @@ struct ItemList {
     rows: Vec<(InventoryRow, Entity)>,
 }
 #[derive(Component)]
-struct SlotPicker(EquipmentSlot);
+struct SlotPicker(PickerSlot);
 
 #[derive(Component)]
-struct SlotCandidates(EquipmentSlot);
+struct SlotCandidates(PickerSlot);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PickerSlot {
+    Gear(EquipmentSlot),
+    Consumable,
+}
 
 impl Plugin for InventoryUiPlugin {
     fn build(&self, app: &mut App) {
@@ -615,69 +628,25 @@ pub(crate) fn spawn_equipment(page: &mut ChildSpawnerCommands) {
             details.spawn((Text::new("Equipped"), font(19.0)));
             details.spawn((PanelText::Defense, Text::default(), font(16.0)));
             for &slot in EquipmentSlot::VARIANTS {
-                details
-                    .spawn(Node {
-                        flex_direction: FlexDirection::Column,
-                        row_gap: px(6),
-                        flex_shrink: 0.0,
-                        ..default()
-                    })
-                    .with_children(|slot_group| {
-                        slot_group
-                            .spawn(Node {
-                                align_items: AlignItems::Center,
-                                column_gap: px(8),
-                                ..default()
-                            })
-                            .with_children(|row| {
-                                row.spawn((
-                                    PanelText::Slot(slot),
-                                    Text::default(),
-                                    font(16.0),
-                                    Node {
-                                        min_width: px(0),
-                                        flex_grow: 1.0,
-                                        ..default()
-                                    },
-                                ));
-                                action_button(
-                                    row,
-                                    InventoryAction::ToggleSlot(slot),
-                                    (PanelText::SlotAction(slot), Text::default()),
-                                );
-                            });
-                        slot_group
-                            .spawn((
-                                SlotPicker(slot),
-                                Node {
-                                    display: Display::None,
-                                    flex_wrap: FlexWrap::Wrap,
-                                    column_gap: px(6),
-                                    row_gap: px(6),
-                                    padding: UiRect::all(px(8)),
-                                    ..default()
-                                },
-                                BackgroundColor(menu_ui::BUTTON),
-                            ))
-                            .with_children(|picker| {
-                                picker.spawn((Text::new("Choose equipment"), font(15.0)));
-                                picker.spawn((
-                                    SlotCandidates(slot),
-                                    Node {
-                                        flex_wrap: FlexWrap::Wrap,
-                                        column_gap: px(6),
-                                        row_gap: px(6),
-                                        ..default()
-                                    },
-                                ));
-                                action_button(
-                                    picker,
-                                    InventoryAction::CloseSlotPicker(slot),
-                                    Text::new("Cancel"),
-                                );
-                            });
-                    });
+                spawn_slot_picker(
+                    details,
+                    PickerSlot::Gear(slot),
+                    PanelText::Slot(slot),
+                    InventoryAction::ToggleSlot(slot),
+                    (PanelText::SlotAction(slot), Text::default()),
+                    "Choose equipment",
+                    InventoryAction::CloseSlotPicker(slot),
+                );
             }
+            spawn_slot_picker(
+                details,
+                PickerSlot::Consumable,
+                PanelText::Consumable,
+                InventoryAction::ToggleConsumablePicker,
+                Text::new("Choose"),
+                "Choose consumable",
+                InventoryAction::ToggleConsumablePicker,
+            );
             details.spawn((
                 PanelText::Notice(MenuTab::Equipment),
                 Text::default(),
@@ -686,11 +655,91 @@ pub(crate) fn spawn_equipment(page: &mut ChildSpawnerCommands) {
         });
 }
 
+fn spawn_slot_picker(
+    details: &mut ChildSpawnerCommands,
+    slot: PickerSlot,
+    row_label: PanelText,
+    toggle: InventoryAction,
+    toggle_label: impl Bundle,
+    prompt: &'static str,
+    cancel: InventoryAction,
+) {
+    details
+        .spawn(Node {
+            flex_direction: FlexDirection::Column,
+            row_gap: px(6),
+            flex_shrink: 0.0,
+            ..default()
+        })
+        .with_children(|slot_group| {
+            slot_group
+                .spawn(Node {
+                    align_items: AlignItems::Center,
+                    column_gap: px(8),
+                    ..default()
+                })
+                .with_children(|row| {
+                    row.spawn((
+                        row_label,
+                        Text::default(),
+                        font(16.0),
+                        Node {
+                            min_width: px(0),
+                            flex_grow: 1.0,
+                            ..default()
+                        },
+                    ));
+                    action_button(row, toggle, toggle_label);
+                });
+            slot_group
+                .spawn((
+                    SlotPicker(slot),
+                    Node {
+                        display: Display::None,
+                        flex_wrap: FlexWrap::Wrap,
+                        column_gap: px(6),
+                        row_gap: px(6),
+                        padding: UiRect::all(px(8)),
+                        ..default()
+                    },
+                    BackgroundColor(menu_ui::BUTTON),
+                ))
+                .with_children(|picker| {
+                    picker.spawn((Text::new(prompt), font(15.0)));
+                    picker.spawn((
+                        SlotCandidates(slot),
+                        Node {
+                            flex_wrap: FlexWrap::Wrap,
+                            column_gap: px(6),
+                            row_gap: px(6),
+                            ..default()
+                        },
+                    ));
+                    action_button(picker, cancel, Text::new("Cancel"));
+                });
+        });
+}
+
+fn consumable_candidates(items: &Items, inventory: &Inventory) -> impl Iterator<Item = ItemKind> {
+    inventory
+        .entries()
+        .filter_map(|entry| items[entry.item].consumable_effect().map(|_| entry.item))
+}
+
+fn can_open_consumable_picker(
+    items: &Items,
+    inventory: &Inventory,
+    equipped: &EquippedConsumable,
+) -> bool {
+    equipped.kind().is_some() || consumable_candidates(items, inventory).next().is_some()
+}
+
 fn sync_slot_candidates(
     items: Res<Items>,
     menu: Res<PlayerMenu>,
     inventory: PlayerRead<Inventory>,
     equipment: PlayerRead<Equipment>,
+    consumable: PlayerRead<EquippedConsumable>,
     ui: Res<InventoryUiState>,
     lists: Query<(Entity, Ref<SlotCandidates>, Option<&Children>)>,
     buttons: Query<&InventoryAction>,
@@ -706,23 +755,32 @@ fn sync_slot_candidates(
                 && !menu.is_changed()
                 && !inventory.is_changed()
                 && !equipment.is_changed()
+                && !consumable.is_changed()
                 && !ui.is_changed())
         {
             continue;
         }
-        let (items, equipment) = (&*items, &*equipment);
-        let desired = || {
-            inventory
+        let desired: Vec<_> = match slot {
+            PickerSlot::Gear(slot) => inventory
                 .entries()
-                .filter(move |entry| can_equip_from_bag(items, entry.item, slot, equipment))
-                .map(move |entry| InventoryAction::EquipFromSlot(slot, entry.item, entry.key))
+                .filter(|entry| can_equip_from_bag(&items, entry.item, slot, &equipment))
+                .map(|entry| InventoryAction::EquipFromSlot(slot, entry.item, entry.key))
+                .collect(),
+            PickerSlot::Consumable => consumable_candidates(&items, &inventory)
+                .map(|item| InventoryAction::SelectConsumable(Some(item)))
+                .chain(
+                    consumable
+                        .kind()
+                        .map(|_| InventoryAction::SelectConsumable(None)),
+                )
+                .collect(),
         };
         if children
             .into_iter()
             .flatten()
             .filter_map(|child| buttons.get(*child).ok())
             .copied()
-            .eq(desired())
+            .eq(desired.iter().copied())
         {
             continue;
         }
@@ -730,13 +788,22 @@ fn sync_slot_candidates(
             .entity(entity)
             .despawn_children()
             .with_children(|list| {
-                for action in desired() {
-                    if let InventoryAction::EquipFromSlot(_, item, key) = action {
-                        action_button(
+                for action in desired {
+                    match action {
+                        InventoryAction::EquipFromSlot(_, item, key) => action_button(
                             list,
                             action,
                             (PanelText::GearCandidate(item, key), Text::default()),
-                        );
+                        ),
+                        InventoryAction::SelectConsumable(Some(item)) => action_button(
+                            list,
+                            action,
+                            (PanelText::ConsumableCandidate(item), Text::default()),
+                        ),
+                        InventoryAction::SelectConsumable(None) => {
+                            action_button(list, action, Text::new("Unequip"));
+                        }
+                        _ => {}
                     }
                 }
             });
@@ -817,6 +884,7 @@ fn action(
     menu: Res<PlayerMenu>,
     inventory: PlayerRead<Inventory>,
     equipment: PlayerRead<Equipment>,
+    consumable: PlayerRead<EquippedConsumable>,
     mut ui: ResMut<InventoryUiState>,
     mut notice: ResMut<InventoryNotice>,
     mut equip: EquipFeedback,
@@ -860,7 +928,8 @@ fn action(
         }
         InventoryAction::ToggleSlot(slot) => {
             if has_gear_for_slot(&items, slot, &inventory, &equipment) {
-                ui.equip_slot = (ui.equip_slot != Some(slot)).then_some(slot);
+                let picker = PickerSlot::Gear(slot);
+                ui.equip_slot = (ui.equip_slot != Some(picker)).then_some(picker);
             }
         }
         InventoryAction::EquipFromSlot(slot, item, key)
@@ -874,7 +943,19 @@ fn action(
             });
             ui.equip_slot = None;
         }
-        InventoryAction::CloseSlotPicker(slot) if ui.equip_slot == Some(slot) => {
+        InventoryAction::CloseSlotPicker(slot) if ui.equip_slot == Some(PickerSlot::Gear(slot)) => {
+            ui.equip_slot = None;
+        }
+        InventoryAction::ToggleConsumablePicker
+            if can_open_consumable_picker(&items, &inventory, &consumable) =>
+        {
+            let picker = PickerSlot::Consumable;
+            ui.equip_slot = (ui.equip_slot != Some(picker)).then_some(picker);
+        }
+        InventoryAction::SelectConsumable(kind)
+            if ui.equip_slot == Some(PickerSlot::Consumable) =>
+        {
+            commands.trigger(SelectConsumable(kind));
             ui.equip_slot = None;
         }
         InventoryAction::Eat => {
@@ -1111,6 +1192,7 @@ fn inventory_panel_changed(
     >,
     inventory: PlayerRead<Inventory>,
     equipment: PlayerRead<Equipment>,
+    consumable: PlayerRead<EquippedConsumable>,
     ui: Res<InventoryUiState>,
     notice: Res<InventoryNotice>,
     bindings: Res<Keybinds>,
@@ -1121,6 +1203,7 @@ fn inventory_panel_changed(
             || !attributes.is_empty()
             || inventory.is_changed()
             || equipment.is_changed()
+            || consumable.is_changed()
             || ui.is_changed()
             || notice.is_changed()
             || bindings.is_changed())
@@ -1130,6 +1213,7 @@ fn reconcile_selection(
     items: Res<Items>,
     inventory: PlayerRead<Inventory>,
     equipment: PlayerRead<Equipment>,
+    consumable: PlayerRead<EquippedConsumable>,
     lists: Query<&ItemList>,
     mut ui: ResMut<InventoryUiState>,
 ) {
@@ -1150,8 +1234,12 @@ fn reconcile_selection(
             ui.cancel_drop();
         }
     }
-    if ui.equip_slot.is_some_and(|slot| {
-        equipment.get(slot).is_some() || !has_gear_for_slot(&items, slot, &inventory, &equipment)
+    if ui.equip_slot.is_some_and(|picker| match picker {
+        PickerSlot::Gear(slot) => {
+            equipment.get(slot).is_some()
+                || !has_gear_for_slot(&items, slot, &inventory, &equipment)
+        }
+        PickerSlot::Consumable => !can_open_consumable_picker(&items, &inventory, &consumable),
     }) {
         ui.equip_slot = None;
     }
@@ -1170,6 +1258,7 @@ fn refresh_controls(
     ranks: Query<&AttributeRanks, With<Player>>,
     inventory: PlayerRead<Inventory>,
     equipment: PlayerRead<Equipment>,
+    consumable: PlayerRead<EquippedConsumable>,
     ui: Res<InventoryUiState>,
     mut nodes: ParamSet<(
         Query<&mut Node, With<DropControls>>,
@@ -1206,6 +1295,17 @@ fn refresh_controls(
                 false,
                 !items[item].meets_requirements(strength, marksmanship),
             ),
+            InventoryAction::ToggleConsumablePicker => (
+                true,
+                false,
+                !can_open_consumable_picker(&items, &inventory, &consumable),
+            ),
+            InventoryAction::SelectConsumable(Some(item)) => (
+                inventory.count(item) > 0,
+                consumable.kind() == Some(item),
+                false,
+            ),
+            InventoryAction::SelectConsumable(None) => (consumable.kind().is_some(), false, false),
             InventoryAction::Eat => (edible, false, false),
             InventoryAction::Drop => (true, false, !droppable),
             InventoryAction::Actions => (
@@ -1242,6 +1342,7 @@ fn refresh_labels(
     limits: Query<&CarryLimits, With<Player>>,
     inventory: PlayerRead<Inventory>,
     equipment: PlayerRead<Equipment>,
+    consumable: PlayerRead<EquippedConsumable>,
     ui: Res<InventoryUiState>,
     notice: Res<InventoryNotice>,
     bindings: Res<Keybinds>,
@@ -1272,6 +1373,11 @@ fn refresh_labels(
                     "Equip".into()
                 }
             }
+            PanelText::Consumable => consumable.kind().map_or_else(
+                || "Consumable: None".into(),
+                |item| format!("Consumable: {}", consumable_label(&items, &inventory, item)),
+            ),
+            PanelText::ConsumableCandidate(item) => consumable_label(&items, &inventory, item),
             PanelText::Defense => format!("Defense {}", equipment.total_defense(&items, false)),
             PanelText::Load => {
                 format!(
@@ -1318,6 +1424,10 @@ fn refresh_labels(
         };
         text.set_if_neq(Text::new(label));
     }
+}
+
+fn consumable_label(items: &Items, inventory: &Inventory, item: ItemKind) -> String {
+    format!("{} ×{}", items[item].name(), inventory.count(item))
 }
 
 pub(super) fn chamber_label(loaded: bool) -> &'static str {
@@ -1934,7 +2044,10 @@ mod tests {
         world.flush();
         app.update();
         let world = app.world_mut();
-        assert_eq!(world.resource::<InventoryUiState>().equip_slot, Some(slot));
+        assert_eq!(
+            world.resource::<InventoryUiState>().equip_slot,
+            Some(PickerSlot::Gear(slot))
+        );
 
         let candidates: Vec<_> = actions
             .iter(world)

@@ -4,6 +4,7 @@ use bevy::{gltf::Gltf, prelude::*};
 
 use crate::{
     GameState,
+    combat::Dead,
     content::{CollectedPickups, Items, PlacedPickup, Placements, Powers},
     equipment::Equipment,
     loading::{GameAssets, PendingScene, scene_ready},
@@ -73,6 +74,50 @@ pub struct DropRequest {
 #[derive(Event)]
 pub(crate) struct ReadManual(pub(crate) InventoryKey);
 
+/// The selected consumable kind. Its quantity always comes from the bag,
+/// and the selection persists even when that quantity is zero.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub(crate) struct EquippedConsumable(Option<ItemKind>);
+
+impl EquippedConsumable {
+    pub(crate) fn kind(&self) -> Option<ItemKind> {
+        self.0
+    }
+
+    /// Restores a checkpoint selection that has passed catalog validation.
+    pub(crate) fn from_checkpoint(kind: Option<ItemKind>) -> Self {
+        Self(kind)
+    }
+
+    pub(crate) fn validate_kind(items: &Items, kind: ItemKind) -> Result<(), String> {
+        items.require(kind)?;
+        if items[kind].consumable_effect().is_none() {
+            return Err(format!("Item {kind} is not a consumable"));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Event)]
+pub(crate) struct SelectConsumable(pub(crate) Option<ItemKind>);
+
+pub(crate) fn select_consumable(
+    request: On<SelectConsumable>,
+    items: Res<Items>,
+    mut players: Query<(&Inventory, &mut EquippedConsumable), (With<Player>, Without<Dead>)>,
+) {
+    let Ok((bag, mut equipped)) = players.single_mut() else {
+        return;
+    };
+    if equipped.kind() != request.0
+        && request.0.is_none_or(|kind| {
+            bag.count(kind) > 0 && EquippedConsumable::validate_kind(&items, kind).is_ok()
+        })
+    {
+        equipped.0 = request.0;
+    }
+}
+
 pub(crate) fn read_manual(
     request: On<ReadManual>,
     items: Res<Items>,
@@ -106,6 +151,7 @@ pub struct InventoryPlugin;
 impl Plugin for InventoryPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<InventoryNotice>()
+            .add_observer(select_consumable)
             .add_observer(spawn_loot)
             .add_observer(drop_items)
             .add_observer(read_manual)

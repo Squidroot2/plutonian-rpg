@@ -606,12 +606,13 @@
       "MainHand": "halberd"
     }
   },
+  "equipped_consumable": null,
   "experience": {
     "encounter_contributions": [],
     "npc_contributions": [],
     "player": 150
   },
-  "format_version": 32,
+  "format_version": 33,
   "inventory": {
     "entries": [
       {

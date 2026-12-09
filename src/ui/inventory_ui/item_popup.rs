@@ -78,6 +78,7 @@ struct ActionContext<'w, 's> {
     items: Res<'w, Items>,
     inventory: PlayerRead<'w, 's, Inventory>,
     equipment: PlayerRead<'w, 's, Equipment>,
+    consumable: PlayerRead<'w, 's, EquippedConsumable>,
     player:
         Query<'w, 's, (&'static RangedCycle, &'static Meal, &'static KnownPowers), With<Player>>,
 }
@@ -112,6 +113,7 @@ impl ActionContext<'_, '_> {
             pending,
             ate,
             knows,
+            consumable: self.consumable.kind(),
         })
     }
 }
@@ -146,6 +148,7 @@ struct RowActions<'a> {
     pending: bool,
     ate: bool,
     knows: bool,
+    consumable: Option<ItemKind>,
 }
 
 impl RowActions<'_> {
@@ -153,10 +156,15 @@ impl RowActions<'_> {
         let item = self.row.item();
         let in_bag = !matches!(self.row, InventoryRow::Equipped(..));
         match action {
+            ItemAction::Equip if in_bag && self.items[item].consumable_effect().is_some() => {
+                Availability::when(self.consumable != Some(item))
+            }
             ItemAction::Equip if in_bag && self.items[item].gear().is_some() => {
                 Availability::Enabled
             }
-            ItemAction::Unequip if !in_bag => Availability::Enabled,
+            ItemAction::Unequip if !in_bag || self.consumable == Some(item) => {
+                Availability::Enabled
+            }
             ItemAction::Eat if in_bag && self.items[item].food_effects().is_some() => {
                 Availability::when(!self.ate)
             }
@@ -345,16 +353,22 @@ fn activate(
         popup.highlighted = Some(trigger.0);
     }
     match trigger.0 {
+        ItemAction::Equip
+            if context.items[popup.row.item()]
+                .consumable_effect()
+                .is_some() =>
+        {
+            commands.trigger(SelectConsumable(Some(popup.row.item())));
+        }
         ItemAction::Equip => {
             if let InventoryRow::Bag(item, key) = popup.row {
                 equip.quick(&context.items, item, key, &mut commands);
             }
         }
-        ItemAction::Unequip => {
-            if let InventoryRow::Equipped(_, slot) = popup.row {
-                commands.trigger(UnequipRequest(slot));
-            }
-        }
+        ItemAction::Unequip => match popup.row {
+            InventoryRow::Equipped(_, slot) => commands.trigger(UnequipRequest(slot)),
+            InventoryRow::Bag(..) => commands.trigger(SelectConsumable(None)),
+        },
         ItemAction::Eat => {
             if let InventoryRow::Bag(_, key) = popup.row {
                 commands.trigger(EatFood(key));
@@ -574,13 +588,18 @@ fn popup_content_changed(
             &RangedCycle,
             Ref<Meal>,
             Ref<KnownPowers>,
+            Ref<EquippedConsumable>,
         ),
         With<Player>,
     >,
     mut previous_activity: Local<Option<(bool, bool)>>,
 ) -> bool {
-    let (Some(popup), Some(items), Ok(view), Ok((inventory, equipment, cycle, meal, known))) =
-        (ui.popup, items, views.single(), player.single())
+    let (
+        Some(popup),
+        Some(items),
+        Ok(view),
+        Ok((inventory, equipment, cycle, meal, known, consumable)),
+    ) = (ui.popup, items, views.single(), player.single())
     else {
         return false;
     };
@@ -595,6 +614,7 @@ fn popup_content_changed(
         || notice.is_changed()
         || meal.is_changed()
         || known.is_changed()
+        || consumable.is_changed()
         || activity_changed
 }
 
@@ -675,6 +695,7 @@ mod tests {
             InventoryUiPlugin,
             crate::equipment::EquipmentPlugin,
         ))
+        .add_observer(crate::inventory::select_consumable)
         .insert_state(GameState::Playing)
         .insert_resource(test_items().clone())
         .init_resource::<Keybinds>()
@@ -763,6 +784,83 @@ mod tests {
                 .cloned(),
             item.base_value().map(|value| format!("{value} scrip"))
         );
+    }
+
+    #[test]
+    fn both_menus_select_and_clear_the_same_consumable_without_moving_items() {
+        let potion = ItemKind::HealingPotion;
+        let mut bag = Inventory::default();
+        assert!(bag.add(potion, 2, test_items()));
+        assert!(bag.add(ItemKind::Scrap, 1, test_items()));
+        let key = bag.entries_of(potion).next().expect("potion stack").key;
+        let mut app = app(bag, Equipment::default());
+        let equipped = |app: &App| app.world().actor_data::<EquippedConsumable>().kind();
+        let count = |app: &App| app.world().actor_data::<Inventory>().count(potion);
+
+        click(
+            &mut app,
+            InventoryAction::Select(InventoryRow::Bag(potion, key)),
+        );
+        click(&mut app, InventoryAction::Actions);
+        click(&mut app, ItemAction::Equip);
+        assert_eq!(equipped(&app), Some(potion));
+        assert_eq!(count(&app), 2);
+        assert!(shown_actions(&mut app).contains(&(ItemAction::Equip, false)));
+        click(&mut app, ItemAction::Unequip);
+        assert_eq!(equipped(&app), None);
+        click(&mut app, ItemAction::Close);
+
+        app.world_mut()
+            .resource_mut::<PlayerMenu>()
+            .show(MenuTab::Equipment);
+        app.update();
+        click(&mut app, InventoryAction::ToggleConsumablePicker);
+        click(&mut app, InventoryAction::SelectConsumable(Some(potion)));
+        assert_eq!(equipped(&app), Some(potion));
+        assert_eq!(count(&app), 2);
+        for invalid in [
+            ItemKind::Scrap,
+            ItemKind::parse("unheld_consumable").expect("valid ID"),
+        ] {
+            app.world_mut().trigger(SelectConsumable(Some(invalid)));
+            assert_eq!(equipped(&app), Some(potion));
+        }
+
+        assert!(
+            app.world_mut()
+                .actor_data_mut::<Inventory>()
+                .remove(potion, 2)
+        );
+        app.update();
+        assert_eq!(equipped(&app), Some(potion));
+        assert_eq!(count(&app), 0);
+        let world = app.world_mut();
+        assert!(
+            world
+                .query::<(&PanelText, &Text)>()
+                .iter(world)
+                .any(|(kind, text)| {
+                    matches!(kind, PanelText::Consumable) && text.0.ends_with("×0")
+                })
+        );
+        assert!(
+            world
+                .actor_data_mut::<Inventory>()
+                .add(potion, 1, test_items())
+        );
+        app.update();
+        assert_eq!(equipped(&app), Some(potion));
+        assert_eq!(count(&app), 1);
+        assert!(
+            app.world_mut()
+                .actor_data_mut::<Inventory>()
+                .remove(potion, 1)
+        );
+        click(&mut app, InventoryAction::ToggleConsumablePicker);
+        click(&mut app, InventoryAction::SelectConsumable(None));
+        assert_eq!(equipped(&app), None);
+        app.world_mut().trigger(SelectConsumable(Some(potion)));
+        assert_eq!(equipped(&app), None);
     }
 
     #[test]

@@ -28,7 +28,9 @@ saves at a bed.
 
 - Quest journal state, encoded through stable quest and objective identifiers.
 - Player inventory, equipment, attribute progression and experience.
-- Learned Powers and known recipe IDs.
+- Learned Powers, the active Power, and known recipe IDs.
+- The equipped consumable kind, even when its bag stack is empty.
+  Its quantity is stored only in the bag.
 - The day's meal and its active pool bonuses.
   Bed saves record the morning after sleep, with the meal cleared.
 - The background profession chosen at creation, shown on the Character tab.
@@ -96,6 +98,8 @@ The game checks inventory and chest entry keys and quantities, corpse loot stack
 It also checks that an active meal has at least one pool bonus
 and that each bonus is positive and finite.
 It validates saved item, Power, and recipe IDs against their current catalogs when loading an entry.
+It rejects a checkpoint if its equipped consumable kind is missing from the item catalog
+or is no longer defined as a consumable.
 It also checks inventory and chest entry shapes against the item types
 and rejects loaded chambers on items without a ranged weapon profile.
 If an equipped item no longer meets its slot or Strength rules, the game returns it to the bag.
@@ -206,7 +210,7 @@ The JSON object is the shared representation for `inspect --json` and `create`.
 Its top-level `format_version` is the binary save version.
 The remaining top-level fields are `player_name`, `background`, `journal`, `inventory`, `equipment`, `chests`,
 `weapon_rack`, `dungeons`, `pickups`, `collected_pickups`, `cavern_defeats`, `npcs`,
-`encounters`, `corpse_loot`, `progression`, `experience`, `world`, `powers`, `recipes`, `meal`,
+`encounters`, `corpse_loot`, `progression`, `experience`, `world`, `powers`, `equipped_consumable`, `recipes`, `meal`,
 `scrip`, `merchants`, and `discovered_locations`.
 Item, dungeon, encounter, pickup, and NPC IDs use their stable string keys.
 Dungeon progress is keyed by dungeon ID; global flags live in `world`.
@@ -216,6 +220,7 @@ The backpack and each chest contain an ordered `entries` array and a `next_key` 
 Each entry has a container-local `key`, a catalog `item` ID,
 and `contents` of either `{"Stack": {"quantity": n}}` or `{"Individual": {"loaded": boolean}}`.
 Equipment maps slot names to item IDs.
+`equipped_consumable` is a consumable item ID or `null` if none is equipped.
 Pickups contain a stack and a three-coordinate position.
 Each encounter and persistent NPC records its position, quaternion rotation, and boolean `dead` flag,
 plus the NPC's flee state where it has one.

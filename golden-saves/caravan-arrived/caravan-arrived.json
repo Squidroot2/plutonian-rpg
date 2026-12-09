@@ -754,12 +754,13 @@
     "loaded": [],
     "slots": {}
   },
+  "equipped_consumable": null,
   "experience": {
     "encounter_contributions": [],
     "npc_contributions": [],
     "player": 196
   },
-  "format_version": 32,
+  "format_version": 33,
   "inventory": {
     "entries": [],
     "next_key": 2

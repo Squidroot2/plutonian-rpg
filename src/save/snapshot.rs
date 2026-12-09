@@ -24,6 +24,7 @@ pub(crate) struct Snapshot {
     pub(super) scrip: Scrip,
     pub(super) world: SavedWorld,
     pub(crate) powers: KnownPowers,
+    pub(crate) equipped_consumable: Option<ItemKind>,
     pub(crate) recipes: crate::crafting::KnownRecipes,
     pub(crate) meal: Meal,
     pub(crate) discovered_locations: DiscoveredLocations,
@@ -151,6 +152,9 @@ impl Snapshot {
     ) -> Result<(), String> {
         if !self.powers.is_valid(powers) {
             return Err("Save references an unknown or unlearned power".into());
+        }
+        if let Some(item) = self.equipped_consumable {
+            crate::inventory::EquippedConsumable::validate_kind(items, item)?;
         }
         for &id in &self.recipes.0 {
             if recipes.get(id).is_none() {

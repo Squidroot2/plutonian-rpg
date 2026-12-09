@@ -298,6 +298,9 @@ fn spawn_world(
                 })
             }),
         known_powers,
+        crate::inventory::EquippedConsumable::from_checkpoint(
+            checkpoint.and_then(|save| save.equipped_consumable),
+        ),
         known_recipes,
         discovered_locations,
         background,
@@ -388,6 +391,7 @@ fn spawn_actors(
     player_name: crate::player::PlayerName,
     loadout: (crate::inventory::Inventory, crate::equipment::Equipment),
     known_powers: crate::powers::KnownPowers,
+    equipped_consumable: crate::inventory::EquippedConsumable,
     known_recipes: crate::crafting::KnownRecipes,
     discovered_locations: crate::experience::DiscoveredLocations,
     background: Option<BackgroundId>,
@@ -411,7 +415,7 @@ fn spawn_actors(
         experience,
         scrip,
         loadout,
-        (known_powers, known_recipes),
+        (known_powers, equipped_consumable, known_recipes),
         discovered_locations,
     ));
     if let Some(id) = background {
