@@ -285,13 +285,15 @@ that hauling pouches draws on.
 
 ## Ammunition supply
 
-The renewable pouch supply is crafting and Tovan's shop.
-Crafting methane pouches
-from scrap, mycelium, and methane ice at a crafting station
-and buying pouches from Tovan's workshop stock
-both replenish ammunition,
+The renewable pouch supply is Tovan's shop:
+buying pouches from his workshop stock replenishes
+ammunition,
 and the stock refreshes on the six-day cycle.
 Placed pouches remain as starting and early stock.
+The methane pouch recipe is catalog data,
+but the tutorial does not teach it —
+Tovan's lesson teaches the healing potion instead
+(see `crafting.md`).
 
 ## Acquisition
 

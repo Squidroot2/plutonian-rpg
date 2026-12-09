@@ -1783,7 +1783,7 @@ fn save_with_unsupported_version_or_truncated_payload_is_unavailable() {
 fn learned_recipes_survive_save_round_trip() {
     let dir = TestDirectory::new();
     let (mut world, bed, _, _) = bed_world(dir.path());
-    let learned = ContentId::new("methane_pouch");
+    let learned = ContentId::new("healing_potion");
     let unlearned = ContentId::new("other_recipe");
     world
         .actor_data_mut::<crate::crafting::KnownRecipes>()

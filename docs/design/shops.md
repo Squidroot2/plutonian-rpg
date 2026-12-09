@@ -201,8 +201,14 @@ costs more than its buyable
 ingredients plus Mycelium's sell
 value.
 The difference is his labour,
-and it is what makes crafting
-your own the cheaper route.
+and it keeps crafting your own
+the cheaper route for a player
+taught the recipe.
+His tutorial does not teach it —
+he teaches the healing potion
+instead (see `crafting.md`) —
+so most players buy pouches
+from the stock above.
 
 ## Foundations: attacking anyone
 
