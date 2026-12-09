@@ -28,10 +28,10 @@ each answering a different question for the player and the game:
 - **Area** (*Which mechanical map space am I in?*):
   a distinct mechanical space — such as Surface, the Old Relay, or the Worm Nest interior —
   that drives respawn state, interaction, dialogue, and the active map context.
-  Moving between Areas changes the active map context
-  even when both scenes are already resident in the world
-  (for example, when the Old Relay or Worm Nest interior is prepared during loading
-  and the player transfers via a hatch, burrow entrance, or exit).
+  Only the player's current Area is spawned.
+  A successful transfer through a hatch, burrow entrance, or exit replaces the resident Area
+  and changes the active map context together.
+  See [Active Area residency](area-residency.md) for how the world is restored on entry.
   Each Area owns its fallback HUD display name.
 - **Region** (*Where am I right now on the HUD?*):
   a named, bounded part of one Area used only to label the player's current place on the HUD.
