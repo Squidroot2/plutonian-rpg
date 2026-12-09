@@ -3700,20 +3700,28 @@ fn moth_flight(home: Transform) -> crate::gullet_moth::BoundedFlight {
 struct LiveFixture {
     worm: Entity,
     moth: Entity,
+    settled_moth: Entity,
     guard: Entity,
     nemi: Entity,
     isera: Entity,
+    vey: Entity,
     tovan: Entity,
     caravan: Entity,
+    gate: Entity,
     player: Entity,
     worm_home: Transform,
     moth_home: Transform,
     guard_home: Transform,
     nemi_pose: Vec3,
     isera_pose: Vec3,
+    vey_pose: Vec3,
     mid_fall: Vec3,
+    settled_pose: Vec3,
     floor_y: f32,
+    gate_y: f32,
     moth_loot: Vec<Pickup>,
+    settled_loot: Vec<Pickup>,
+    vey_homebound: crate::crossing::village::SavedHomebound,
     captured_flee: SavedFleeState,
 }
 
@@ -3723,9 +3731,12 @@ fn stage_live_encounters(
 ) -> (
     Entity,
     Entity,
+    Entity,
+    Vec3,
     Vec3,
     Vec3,
     f32,
+    Vec<Pickup>,
     Vec<Pickup>,
     Transform,
     Transform,
@@ -3775,10 +3786,54 @@ fn stage_live_encounters(
             contributed_reward(10),
             Collider::sphere(0.5),
             Dead,
+            crate::gullet_moth::CorpseDrop {
+                start_y: floor_y + crate::gullet_moth::HOVER_OFFSET,
+                target_y: floor_y + crate::gullet_moth::CORPSE_GROUND_OFFSET,
+                elapsed: 0.2,
+                duration: 0.45,
+            },
+        ))
+        .id();
+    let east_home = authored_transform(placements, ContentId::new("worm_nest_vaulted_east_moth"));
+    let east_floor = east_home.translation.y - crate::gullet_moth::HOVER_OFFSET;
+    let settled_pose = Vec3::new(
+        east_home.translation.x + 0.5,
+        east_floor + crate::gullet_moth::CORPSE_GROUND_OFFSET,
+        east_home.translation.z - 0.5,
+    );
+    let settled_loot = vec![Pickup {
+        item: ItemKind::Scrap,
+        quantity: 1,
+    }];
+    let settled_moth = world
+        .spawn((
+            EncounterId::Added(ContentId::new("worm_nest_vaulted_east_moth")),
+            EncounterClass::Disposable,
+            crate::gullet_moth::GulletMoth,
+            moth_flight(east_home),
+            Transform::from_translation(settled_pose),
+            Health::new(40.0),
+            CorpseLoot {
+                stacks: settled_loot.clone(),
+                area: Area::WormNest,
+            },
+            ExperienceReward::new(10),
+            Collider::sphere(0.5),
+            Dead,
         ))
         .id();
     (
-        worm, moth, worm_pose, mid_fall, floor_y, moth_loot, worm_home, moth_home,
+        worm,
+        moth,
+        settled_moth,
+        worm_pose,
+        mid_fall,
+        settled_pose,
+        floor_y,
+        moth_loot,
+        settled_loot,
+        worm_home,
+        moth_home,
     )
 }
 
@@ -3792,10 +3847,15 @@ fn stage_live_people(
     Entity,
     Entity,
     Entity,
+    Entity,
+    Entity,
     Vec3,
     Vec3,
     Vec3,
+    Vec3,
+    f32,
     SavedFleeState,
+    crate::crossing::village::SavedHomebound,
 ) {
     use crate::combat::HealthRecovery;
     let guard_home = placements.guard_post(GuardPost::West).home();
@@ -3846,7 +3906,7 @@ fn stage_live_people(
     let isera = world
         .spawn((
             NpcId::Isera,
-            Transform::from_translation(isera_pose),
+            Transform::from_translation(isera_pose).with_scale(Vec3::splat(1.09)),
             Health::new(64.0),
             HealthRecovery::character(2.0),
             isera_flee,
@@ -3881,6 +3941,40 @@ fn stage_live_people(
         ))
         .id();
     let player = world.spawn((Player::default(), Experience(17))).id();
+    let vey_pose = Vec3::new(-20.0, 0.9, 20.0);
+    let vey_homebound = crate::crossing::village::SavedHomebound {
+        next: 2,
+        delay_seconds: 0.7,
+    };
+    let vey = world
+        .spawn((
+            NpcId::Vey,
+            Transform::from_translation(vey_pose).with_scale(Vec3::splat(0.97)),
+            Health::new(55.0),
+            HealthRecovery::character(2.0),
+            FleeState::civilian(),
+            crate::crossing::village::Homebound::for_npc(NpcId::Vey, &vey_homebound),
+            Collider::sphere(0.5),
+        ))
+        .id();
+    world
+        .get_mut::<Health>(vey)
+        .expect("Vey health")
+        .set_current(19.0);
+    let gate = world
+        .spawn((
+            crate::crossing::CrossingGate::new(0.0),
+            Transform::from_translation(crate::crossing::GATE_CENTER),
+        ))
+        .id();
+    let gate_y = {
+        let (mut gate, mut transform) = world
+            .query::<(&mut crate::crossing::CrossingGate, &mut Transform)>()
+            .single_mut(world)
+            .expect("the staged gate");
+        gate.restore(1.25, &mut transform);
+        transform.translation.y
+    };
     (
         guard,
         nemi,
@@ -3888,17 +3982,33 @@ fn stage_live_people(
         tovan_entity,
         caravan,
         player,
+        vey,
+        gate,
         guard_pose,
         nemi_pose,
         isera_pose,
+        vey_pose,
+        gate_y,
         captured_flee,
+        vey_homebound,
     )
 }
 
 fn stage_live_originals(world: &mut World) -> LiveFixture {
     let placements = crate::content::test_placements().clone();
-    let (worm, moth, _worm_pose, mid_fall, floor_y, moth_loot, worm_home, moth_home) =
-        stage_live_encounters(world, &placements);
+    let (
+        worm,
+        moth,
+        settled_moth,
+        _worm_pose,
+        mid_fall,
+        settled_pose,
+        floor_y,
+        moth_loot,
+        settled_loot,
+        worm_home,
+        moth_home,
+    ) = stage_live_encounters(world, &placements);
     let (
         guard,
         nemi,
@@ -3906,29 +4016,42 @@ fn stage_live_originals(world: &mut World) -> LiveFixture {
         tovan,
         caravan,
         player,
+        vey,
+        gate,
         _guard_pose,
         nemi_pose,
         isera_pose,
+        vey_pose,
+        gate_y,
         captured_flee,
+        vey_homebound,
     ) = stage_live_people(world, &placements);
     world.resource_mut::<OutpostSecurity>().hostile = true;
     LiveFixture {
         worm,
         moth,
+        settled_moth,
         guard,
         nemi,
         isera,
+        vey,
         tovan,
         caravan,
+        gate,
         player,
         worm_home,
         moth_home,
         guard_home: placements.guard_post(GuardPost::West).home(),
         nemi_pose,
         isera_pose,
+        vey_pose,
         mid_fall,
+        settled_pose,
         floor_y,
+        gate_y,
         moth_loot,
+        settled_loot,
+        vey_homebound,
         captured_flee,
     }
 }
@@ -3936,20 +4059,31 @@ fn stage_live_originals(world: &mut World) -> LiveFixture {
 struct FreshFixture {
     worm: Entity,
     moth: Entity,
+    settled_moth: Entity,
     guard: Entity,
     nemi: Entity,
     isera: Entity,
+    vey: Entity,
     tovan: Entity,
     caravan: Entity,
+    gate: Entity,
+    wagons: [Entity; 2],
+    worm_pose: Transform,
+    guard_pose: Transform,
 }
 
 fn spawn_live_fresh(world: &mut World, fixture: &LiveFixture) -> FreshFixture {
     use crate::combat::HealthRecovery;
+    // Fresh spawns sit at the authored post, already grounded against
+    // the terrain; the offset heights stand in for that correction.
+    let worm_pose = fixture
+        .worm_home
+        .with_translation(fixture.worm_home.translation + Vec3::Y * 0.37);
     let worm = fresh_encounter(
         world,
         EncounterId::Added(ContentId::new("worm_nest_vestibule_west_worm")),
         EncounterClass::Disposable,
-        fixture.worm_home,
+        worm_pose,
         51.0,
         Area::WormNest,
     );
@@ -3966,11 +4100,27 @@ fn spawn_live_fresh(world: &mut World, fixture: &LiveFixture) -> FreshFixture {
             Collider::sphere(0.5),
         ))
         .id();
+    let settled_moth = world
+        .spawn((
+            EncounterId::Added(ContentId::new("worm_nest_vaulted_east_moth")),
+            EncounterClass::Disposable,
+            crate::gullet_moth::GulletMoth,
+            moth_flight(fixture.moth_home),
+            fixture.moth_home,
+            Health::new(40.0),
+            CorpseLoot::empty(Area::WormNest),
+            ExperienceReward::new(10),
+            Collider::sphere(0.5),
+        ))
+        .id();
+    let guard_pose = fixture
+        .guard_home
+        .with_translation(fixture.guard_home.translation + Vec3::Y * 0.41);
     let guard = fresh_encounter(
         world,
         EncounterId::Guard(GuardPost::West),
         EncounterClass::Consequential,
-        fixture.guard_home,
+        guard_pose,
         140.0,
         Area::Surface,
     );
@@ -4016,23 +4166,57 @@ fn spawn_live_fresh(world: &mut World, fixture: &LiveFixture) -> FreshFixture {
             0.0,
         ))
         .id();
+    // A travelling villager: still a wagon child, with none of the
+    // components parking would have given it yet.
+    let wagon = world.spawn_empty().id();
+    let mut vey = Entity::PLACEHOLDER;
+    world.entity_mut(wagon).with_children(|parent| {
+        vey = parent
+            .spawn((
+                NpcId::Vey,
+                Transform::from_xyz(-2.38, 0.0, -0.2).with_scale(Vec3::splat(0.97)),
+                Health::new(55.0),
+                HealthRecovery::character(2.0),
+                crate::crossing::CaravanBody {
+                    size: Vec3::new(0.67, 1.66, 0.6),
+                    npc: Some(NpcId::Vey),
+                },
+                Collider::sphere(0.5),
+            ))
+            .id();
+    });
+    let gate = world
+        .spawn((
+            crate::crossing::CrossingGate::new(0.0),
+            Transform::from_translation(crate::crossing::GATE_CENTER),
+        ))
+        .id();
+    let wagons = [0, 1].map(|index| {
+        world
+            .spawn((
+                crate::crossing::WagonUnit::new(index, 0.0, false),
+                Transform::from_xyz(-30.0, -1.46, 34.2),
+            ))
+            .id()
+    });
     FreshFixture {
         worm,
         moth,
+        settled_moth,
         guard,
         nemi,
         isera,
+        vey,
         tovan,
         caravan,
+        gate,
+        wagons,
+        worm_pose,
+        guard_pose,
     }
 }
 
-fn assert_live_rebuilt(
-    world: &World,
-    fixture: &LiveFixture,
-    fresh: &FreshFixture,
-    defeats: &mut bevy::ecs::message::MessageCursor<ActorDefeated>,
-) {
+fn assert_live_rebuilt(world: &World, fixture: &LiveFixture, fresh: &FreshFixture) {
     assert_eq!(
         world
             .get::<Health>(fresh.worm)
@@ -4042,7 +4226,8 @@ fn assert_live_rebuilt(
     );
     assert_eq!(
         world.get::<Transform>(fresh.worm).expect("worm pose"),
-        &fixture.worm_home
+        &fresh.worm_pose,
+        "re-entry keeps the fresh grounded post, not the captured pose"
     );
     assert!(
         world
@@ -4069,14 +4254,53 @@ fn assert_live_rebuilt(
     let drop = world
         .get::<crate::gullet_moth::CorpseDrop>(fresh.moth)
         .expect("moth corpse resumes its interrupted fall");
-    assert_eq!(drop.start_y, fixture.mid_fall.y);
+    assert_eq!(
+        drop.start_y,
+        fixture.floor_y + crate::gullet_moth::HOVER_OFFSET
+    );
+    assert_eq!(
+        drop.elapsed, 0.2,
+        "the interrupted fall resumes, not restarts"
+    );
     assert_eq!(
         drop.target_y,
         fixture.floor_y + crate::gullet_moth::CORPSE_GROUND_OFFSET
     );
+    assert!(
+        world
+            .get::<crate::combat::RestoredCorpse>(fresh.moth)
+            .is_some()
+    );
+    assert_eq!(
+        world
+            .get::<Transform>(fresh.settled_moth)
+            .expect("settled moth pose")
+            .translation,
+        fixture.settled_pose
+    );
+    assert!(world.get::<Dead>(fresh.settled_moth).is_some());
+    assert!(
+        world
+            .get::<crate::combat::RestoredCorpse>(fresh.settled_moth)
+            .is_some()
+    );
+    assert!(
+        world
+            .get::<crate::gullet_moth::CorpseDrop>(fresh.settled_moth)
+            .is_none(),
+        "a corpse that settled before capture stays settled"
+    );
+    assert_eq!(
+        world
+            .get::<CorpseLoot>(fresh.settled_moth)
+            .expect("settled moth loot")
+            .stacks,
+        fixture.settled_loot
+    );
     assert_eq!(
         world.get::<Transform>(fresh.guard).expect("guard pose"),
-        &fixture.guard_home
+        &fresh.guard_pose,
+        "re-entry keeps the fresh grounded guard post"
     );
     assert_eq!(
         world
@@ -4085,6 +4309,14 @@ fn assert_live_rebuilt(
             .current(),
         140.0
     );
+}
+
+fn assert_live_people_rebuilt(
+    world: &World,
+    fixture: &LiveFixture,
+    fresh: &FreshFixture,
+    defeats: &mut bevy::ecs::message::MessageCursor<ActorDefeated>,
+) {
     assert_eq!(
         world
             .get::<Transform>(fresh.nemi)
@@ -4126,6 +4358,75 @@ fn assert_live_rebuilt(
             .current(),
         64.0
     );
+    assert_eq!(
+        world
+            .get::<Transform>(fresh.isera)
+            .expect("Isera pose")
+            .scale,
+        Vec3::splat(1.09),
+        "a settled villager keeps her spawned scale"
+    );
+    assert_eq!(
+        world
+            .get::<crate::crossing::village::Homebound>(fresh.vey)
+            .expect("Vey resumes walking home")
+            .snapshot(),
+        fixture.vey_homebound
+    );
+    assert!(world.get::<FleeState>(fresh.vey).is_some());
+    assert!(world.get::<ChildOf>(fresh.vey).is_none());
+    assert_eq!(
+        world
+            .get::<Transform>(fresh.vey)
+            .expect("Vey pose")
+            .translation,
+        fixture.vey_pose
+    );
+    assert_eq!(
+        world.get::<Transform>(fresh.vey).expect("Vey pose").scale,
+        Vec3::splat(0.97)
+    );
+    assert_eq!(
+        world
+            .get::<Health>(fresh.vey)
+            .expect("Vey health")
+            .current(),
+        55.0
+    );
+    assert_eq!(
+        world
+            .get::<crate::crossing::CrossingGate>(fresh.gate)
+            .expect("gate")
+            .elapsed(),
+        1.25
+    );
+    assert_eq!(
+        world
+            .get::<Transform>(fresh.gate)
+            .expect("gate pose")
+            .translation
+            .y,
+        fixture.gate_y
+    );
+    for wagon in fresh.wagons {
+        let unit = world
+            .get::<crate::crossing::WagonUnit>(wagon)
+            .expect("wagon");
+        assert!(
+            unit.distance() > 0.0,
+            "wagon posed at the captured route distance"
+        );
+        assert!(unit.walking());
+        assert_ne!(
+            world
+                .get::<Transform>(wagon)
+                .expect("wagon pose")
+                .translation
+                .z,
+            34.2,
+            "both routes first travel along z from their staging points"
+        );
+    }
     let merchant = world.get::<Merchant>(fresh.tovan).expect("Tovan stock");
     assert_eq!(merchant.stock_of(ItemKind::Scrap), 3);
     assert_eq!(merchant.purse(), 123);
@@ -4174,11 +4475,14 @@ fn live_records_rebuild_absent_areas_without_awarding_credit() {
     for entity in [
         fixture.worm,
         fixture.moth,
+        fixture.settled_moth,
         fixture.guard,
         fixture.nemi,
         fixture.isera,
+        fixture.vey,
         fixture.tovan,
         fixture.caravan,
+        fixture.gate,
     ] {
         world.despawn(entity);
     }
@@ -4188,7 +4492,8 @@ fn live_records_rebuild_absent_areas_without_awarding_credit() {
     restore_area_records(&mut world, Area::WormNest, LiveRestoreMode::Reentry);
     restore_area_records(&mut world, Area::Surface, LiveRestoreMode::Reentry);
 
-    assert_live_rebuilt(&world, &fixture, &fresh, &mut defeats);
+    assert_live_rebuilt(&world, &fixture, &fresh);
+    assert_live_people_rebuilt(&world, &fixture, &fresh, &mut defeats);
     let records = world.resource::<LiveAreaRecords>();
     assert!(!records.is_absent(Area::WormNest));
     assert!(!records.is_absent(Area::Surface));
@@ -4380,6 +4685,89 @@ fn sleep_updates_absent_records_without_spawning_them() {
 }
 
 #[test]
+fn sleep_then_reentry_rebuilds_absent_worm_nest_from_records() {
+    let dir = TestDirectory::new();
+    let (mut world, bed, _, _) = bed_world(dir.path());
+    let worm_content = ContentId::new("worm_nest_vestibule_west_worm");
+    let worm_id = EncounterId::Added(worm_content);
+    let living = find_encounter(&mut world, worm_id);
+    world
+        .get_mut::<Health>(living)
+        .expect("living worm health")
+        .set_current(3.0);
+    let drone_content = ContentId::new("worm_nest_brood_east_drone");
+    let drone_id = EncounterId::Added(drone_content);
+    let drone = find_encounter(&mut world, drone_id);
+    world
+        .get_mut::<Health>(drone)
+        .expect("drone health")
+        .set_current(0.0);
+    world.entity_mut(drone).insert((
+        Dead,
+        CorpseLoot {
+            stacks: vec![Pickup {
+                item: ItemKind::Scrap,
+                quantity: 2,
+            }],
+            area: Area::WormNest,
+        },
+    ));
+    capture_area_records(&mut world, Area::WormNest);
+    despawn_area(&mut world, Area::WormNest);
+
+    world.write_message(SleepWithoutSaving(bed));
+    world
+        .run_system_once(sleep_without_saving)
+        .expect("sleep without saving system");
+
+    let placements = world.resource::<Placements>().clone();
+    let maximum = world
+        .resource::<LiveAreaRecords>()
+        .state(Area::WormNest)
+        .encounters[&worm_id]
+        .actor
+        .maximum;
+    let fresh_worm = fresh_encounter(
+        &mut world,
+        worm_id,
+        EncounterClass::Disposable,
+        authored_transform(&placements, worm_content),
+        maximum,
+        Area::WormNest,
+    );
+    let fresh_drone = fresh_encounter(
+        &mut world,
+        drone_id,
+        EncounterClass::Disposable,
+        authored_transform(&placements, drone_content),
+        maximum,
+        Area::WormNest,
+    );
+    restore_area_records(&mut world, Area::WormNest, LiveRestoreMode::Reentry);
+
+    let health = world
+        .get::<Health>(fresh_worm)
+        .expect("rebuilt worm health");
+    assert_eq!(
+        health.current(),
+        health.maximum(),
+        "sleep healed the absent record before re-entry"
+    );
+    assert!(world.get::<Dead>(fresh_drone).is_some());
+    assert!(
+        world
+            .get::<CorpseLoot>(fresh_drone)
+            .expect("drone loot")
+            .is_empty(),
+        "sleep swept the disposable corpse loot"
+    );
+    assert_eq!(
+        world.get::<Visibility>(fresh_drone),
+        Some(&Visibility::Hidden)
+    );
+}
+
+#[test]
 fn bed_save_merges_absent_records_and_failed_save_preserves_live_state() {
     let dir = TestDirectory::new();
     let placements = crate::content::test_consequential_placements();
@@ -4416,6 +4804,22 @@ fn bed_save_merges_absent_records_and_failed_save_preserves_live_state() {
     despawn_area(&mut world, Area::WormNest);
     world.despawn(trail);
 
+    // A failed save comes first, while the absent records still carry
+    // their pre-sleep wounds: committing live sleep effects here would
+    // heal the trail worm's record even though no checkpoint was written.
+    let records_before = world.resource::<LiveAreaRecords>().clone();
+    world.insert_resource(SaveSlot::open(None));
+    interact_with(&mut world, bed);
+    assert_eq!(world.resource::<SaveNotice>().text, Some("Could not save."));
+    assert_eq!(
+        world.resource::<LiveAreaRecords>(),
+        &records_before,
+        "a failed save must not commit live sleep effects"
+    );
+    assert_eq!(world.resource::<RespawnClock>().day, 0);
+    assert!(world.resource::<RunSave>().checkpoint().is_none());
+    world.insert_resource(SaveSlot::open(Some(dir.0.clone())));
+
     interact_with(&mut world, bed);
     let checkpoint = world
         .resource::<RunSave>()
@@ -4430,6 +4834,40 @@ fn bed_save_merges_absent_records_and_failed_save_preserves_live_state() {
             .experience
             .encounter_contributions
             .contains(&trail_id)
+    );
+
+    // The merged checkpoint also survives the disk round trip and
+    // rebuilds the absent actors on load.
+    let loaded = read_save(&dir.path()).expect("disk checkpoint reloads");
+    assert!(loaded.encounters[&broodmother_id].actor.dead);
+    assert_eq!(loaded.corpse_loot[&broodmother_id], brood_loot);
+    assert!(
+        loaded
+            .experience
+            .encounter_contributions
+            .contains(&trail_id)
+    );
+    let fresh_dir = TestDirectory::new();
+    let (mut fresh, _, _, _) = bed_world_with_placements(fresh_dir.path(), placements);
+    fresh.insert_resource(RunSave(Some(Arc::new(loaded))));
+    fresh
+        .run_system_once(restore_actors)
+        .expect("restore actors");
+    let fresh_brood = find_encounter(&mut fresh, broodmother_id);
+    assert!(fresh.get::<Dead>(fresh_brood).is_some());
+    assert_eq!(
+        fresh
+            .get::<CorpseLoot>(fresh_brood)
+            .expect("broodmother loot")
+            .stacks,
+        brood_loot
+    );
+    let fresh_trail = find_encounter(&mut fresh, trail_id);
+    assert!(
+        fresh
+            .get::<ExperienceReward>(fresh_trail)
+            .expect("trail worm reward")
+            .player_contributed
     );
 
     let records_before = world.resource::<LiveAreaRecords>().clone();

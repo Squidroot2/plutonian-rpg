@@ -9,7 +9,9 @@ pub(crate) use caravan::tovan_merchant;
     unused_imports,
     reason = "Arrival variants are named by live-record tests and transfers in #537"
 )]
-pub(crate) use caravan::{Arrival, Caravan, SavedCaravan};
+pub(crate) use caravan::{
+    Arrival, Caravan, CaravanBody, SavedCaravan, WagonUnit, apply_saved_pose, settled_components,
+};
 pub(crate) use caravan::{VELLIK_LEGS, WAGON_WHEEL_PREFIX};
 
 use crate::{
@@ -72,6 +74,23 @@ pub(crate) struct CrossingGate {
 }
 
 impl CrossingGate {
+    pub(crate) fn new(elapsed: f32) -> Self {
+        Self {
+            elapsed: elapsed.clamp(0.0, GATE_TRAVEL_SECONDS),
+        }
+    }
+
+    pub(crate) fn elapsed(&self) -> f32 {
+        self.elapsed
+    }
+
+    /// Resume an in-progress lift at `elapsed`, moving the leaf (and its
+    /// collider, which rides the entity transform) to match.
+    pub(crate) fn restore(&mut self, elapsed: f32, transform: &mut Transform) {
+        self.elapsed = elapsed.clamp(0.0, GATE_TRAVEL_SECONDS);
+        transform.translation.y = self.height();
+    }
+
     pub(crate) fn open(&self) -> bool {
         self.elapsed >= GATE_TRAVEL_SECONDS
     }
@@ -137,13 +156,13 @@ fn spawn_crossing(
     let model = models
         .get(&crossing.gate)
         .expect("the validated gate model is loaded");
-    let gate = CrossingGate {
-        elapsed: if journal.has_occurred(QuestAction::DefeatedFiveCavernHushcaps) {
+    let gate = CrossingGate::new(
+        if journal.has_occurred(QuestAction::DefeatedFiveCavernHushcaps) {
             GATE_TRAVEL_SECONDS
         } else {
             0.0
         },
-    };
+    );
     commands
         .spawn((
             SessionEntity,

@@ -90,11 +90,21 @@ and combat-death rollback still restores only the checkpoint.
 Restoration writes state directly onto freshly spawned entities,
 without replaying kills, loot rolls, rewards, or journal events.
 A successful re-entry refills living actors that recover health naturally
-and returns living enemies and guards to their authored posts,
+and leaves living enemies and guards at their freshly spawned,
+terrain-grounded authored posts,
 while recovery from a failed transfer restores the exact captured health
 and pose with neither reset.
+Restored corpses are marked as such,
+so death animation and audio do not replay for them.
 A dead flying actor whose fall was interrupted resumes that fall toward
-the ground on its anchored floor.
+the ground on its anchored floor,
+while one that had already settled stays at its captured pose.
+Records also carry each actor's scale,
+the Crossing gate's elapsed lift,
+and caravan residents' remaining homeward progress,
+so rebuilding the Surface resumes the gate opening,
+poses the wagons at the captured route distance,
+and releases residents through the same settling path parking uses.
 
 Both sleep choices apply the day turnover to absent records
 as well as resident entities:

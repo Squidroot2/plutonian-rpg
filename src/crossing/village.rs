@@ -189,6 +189,29 @@ impl Homebound {
             delay_seconds: residence.delay_seconds,
         }
     }
+
+    pub(crate) fn snapshot(&self) -> SavedHomebound {
+        SavedHomebound {
+            next: self.next,
+            delay_seconds: self.delay_seconds,
+        }
+    }
+
+    /// Rebuild a resident's remaining homeward walk from captured progress.
+    pub(crate) fn for_npc(id: NpcId, saved: &SavedHomebound) -> Self {
+        Self {
+            residence: residence(id),
+            next: saved.next,
+            delay_seconds: saved.delay_seconds,
+        }
+    }
+}
+
+/// A resident's captured waypoint index and remaining delay.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct SavedHomebound {
+    pub(crate) next: usize,
+    pub(crate) delay_seconds: f32,
 }
 
 pub(super) fn movement_systems() -> ScheduleConfigs<ScheduleSystem> {
@@ -268,11 +291,11 @@ fn animate_homeward(
     }
 }
 
-pub(super) fn travel() -> GroundMovement {
+pub(crate) fn travel() -> GroundMovement {
     GroundMovement::new(WALK_SPEED_MPS, 0.0)
 }
 
-pub(super) fn speaker(id: NpcId) -> Speaker {
+pub(crate) fn speaker(id: NpcId) -> Speaker {
     Speaker::new(id.key(), Area::Surface, SPEAKER_HEIGHT_M)
 }
 

@@ -222,16 +222,83 @@ impl Caravan {
 }
 
 #[derive(Component)]
-pub(super) struct WagonUnit {
+pub(crate) struct WagonUnit {
     index: usize,
     distance: f32,
     walking: bool,
 }
 
+#[allow(
+    dead_code,
+    reason = "distance and walking getters are asserted by live-record tests in #534"
+)]
+impl WagonUnit {
+    pub(crate) fn new(index: usize, distance: f32, walking: bool) -> Self {
+        Self {
+            index,
+            distance,
+            walking,
+        }
+    }
+
+    pub(crate) fn distance(&self) -> f32 {
+        self.distance
+    }
+
+    pub(crate) fn walking(&self) -> bool {
+        self.walking
+    }
+}
+
 #[derive(Component)]
-pub(super) struct CaravanBody {
-    size: Vec3,
-    npc: Option<NpcId>,
+pub(crate) struct CaravanBody {
+    pub(crate) size: Vec3,
+    pub(crate) npc: Option<NpcId>,
+}
+
+/// The components a villager gains when released from its wagon at its
+/// parked pose, shared by caravan settling and live restoration.
+pub(crate) fn settled_components(size: Vec3) -> impl Bundle {
+    (
+        SessionEntity,
+        RigidBody::Kinematic,
+        CustomPositionIntegration,
+        villager_collider(size),
+        RemoveColliderOnDeath,
+        HitReaction::new(crate::enemy::HIT_REACTION_SECONDS),
+        NpcGait::Idle,
+    )
+}
+
+/// Restore the convoy counter and pose each wagon on its route at the
+/// captured distance, keeping the freshly grounded height at each unit.
+/// The next movement tick re-probes the ground height along the route.
+pub(crate) fn apply_saved_pose(world: &mut World, saved: &SavedCaravan) {
+    if let Ok(mut caravan) = world.query::<&mut Caravan>().single_mut(world) {
+        caravan.restore(saved);
+    }
+    let units: Vec<(Entity, usize)> = {
+        let mut query = world.query::<(Entity, &WagonUnit)>();
+        query
+            .iter(world)
+            .map(|(entity, unit)| (entity, unit.index))
+            .collect()
+    };
+    for (entity, index) in units {
+        let Some(route) = PATHS.get(index) else {
+            continue;
+        };
+        let (point, direction, distance, parked) = route_pose(route, saved.distance);
+        if let Some(mut unit) = world.get_mut::<WagonUnit>(entity) {
+            unit.distance = distance;
+            unit.walking = !parked && saved.arrival == Arrival::Moving;
+        }
+        if let Some(mut transform) = world.get_mut::<Transform>(entity) {
+            transform.translation.x = point.x;
+            transform.translation.z = point.y;
+            transform.rotation = ground_heading(direction);
+        }
+    }
 }
 
 #[derive(Component)]
@@ -344,11 +411,7 @@ pub(super) fn stage_caravan(
                         .with_rotation(ground_heading(direction));
                 caravan
                     .spawn((
-                        WagonUnit {
-                            index,
-                            distance,
-                            walking: false,
-                        },
+                        WagonUnit::new(index, distance, false),
                         unit,
                         Visibility::default(),
                     ))
@@ -584,15 +647,9 @@ pub(super) fn settle_villagers(
         let residence = village::residence(id);
         let mut flee = FleeState::civilian();
         let mut entity = commands.entity(entity);
-        entity.remove::<ChildOf>().insert((
-            SessionEntity,
-            RigidBody::Kinematic,
-            CustomPositionIntegration,
-            villager_collider(body.size),
-            RemoveColliderOnDeath,
-            HitReaction::new(crate::enemy::HIT_REACTION_SECONDS),
-            NpcGait::Idle,
-        ));
+        entity
+            .remove::<ChildOf>()
+            .insert(settled_components(body.size));
         if let Some(checkpoint) = checkpoint {
             if let Some(saved) = checkpoint.caravan_speaker(id) {
                 saved.restore(&mut pose, &mut health, &mut flee, &mut entity);
