@@ -145,6 +145,7 @@ pub(crate) struct NewBackground(pub(crate) Option<crate::content::BackgroundId>)
     crate::blocking::BlockStance,
     RangedCycle,
     crate::powers::KnownPowers,
+    crate::inventory::EquippedConsumable,
     crate::crafting::KnownRecipes,
     crate::food::Meal,
     crate::experience::DiscoveredLocations,

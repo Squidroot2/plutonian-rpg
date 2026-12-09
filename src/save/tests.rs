@@ -2143,6 +2143,74 @@ fn known_and_active_powers_survive_save_round_trip() {
 }
 
 #[test]
+fn checkpoint_keeps_an_empty_consumable_selection_and_rejects_invalid_kinds() {
+    use crate::inventory::{EquippedConsumable, SelectConsumable, select_consumable};
+
+    let dir = TestDirectory::new();
+    let (mut world, bed, _, _) = bed_world(dir.path());
+    let potion = ItemKind::HealingPotion;
+    world.insert_resource(test_items().clone());
+    world.add_observer(select_consumable);
+    assert!(
+        world
+            .actor_data_mut::<Inventory>()
+            .add(potion, 1, test_items())
+    );
+    world.trigger(SelectConsumable(Some(potion)));
+    assert_eq!(
+        world.actor_data::<EquippedConsumable>().kind(),
+        Some(potion)
+    );
+    assert!(world.actor_data_mut::<Inventory>().remove(potion, 1));
+    interact_with(&mut world, bed);
+
+    let mut snapshot = read_save(&dir.path()).expect("read bed checkpoint");
+    let mut run = RunSave::default();
+    let load = |path: &Path, run: &mut RunSave| {
+        let mut slot = SaveSlot::open(Some(dir.0.clone()));
+        let index = slot
+            .entries
+            .iter()
+            .position(|entry| entry.path == path)
+            .expect("checkpoint entry");
+        let loaded = slot.load_into(
+            index,
+            run,
+            test_items(),
+            crate::content::test_placements(),
+            crate::content::test_powers(),
+            crate::content::test_recipes(),
+        );
+        (loaded, slot)
+    };
+    let path = world
+        .resource::<SaveSlot>()
+        .active
+        .as_ref()
+        .expect("bed checkpoint path");
+    assert!(load(path, &mut run).0);
+    let saved = run.checkpoint().expect("loaded checkpoint");
+    assert_eq!(saved.equipped_consumable, Some(potion));
+    assert_eq!(saved.inventory.count(potion), 0);
+
+    let removed = ItemKind::parse("removed_consumable").expect("valid item ID");
+    for invalid in [removed, ItemKind::Scrap] {
+        snapshot.equipped_consumable = Some(invalid);
+        let path = dir.0.join(format!("{invalid}.save"));
+        write_save(&path, &snapshot).expect("write structurally valid checkpoint");
+        let (loaded, slot) = load(&path, &mut run);
+        assert!(!loaded);
+        assert!(slot.error().expect("load error").contains(invalid.as_str()));
+        assert_eq!(
+            run.checkpoint()
+                .expect("previous checkpoint")
+                .equipped_consumable,
+            Some(potion)
+        );
+    }
+}
+
+#[test]
 fn bed_save_preserves_the_chosen_background() {
     let dir = TestDirectory::new();
     let (mut world, bed, player, _) = bed_world(dir.path());
