@@ -28,7 +28,7 @@ the sections below identify the files that register their incoming and outgoing 
 
 | Set | Schedule and producers | Ordered consumers |
 | --- | --- | --- |
-| `TitleInput` | `PreUpdate`: `title::navigate` in [`src/ui/title.rs`](../../src/ui/title.rs). | `settings::navigate`; the save picker's `keyboard` feeds title navigation from before the set. |
+| `TitleInput` | `PreUpdate`: `title::navigate` in [`src/ui/title/title.rs`](../../src/ui/title/title.rs). | `settings::navigate`; the save picker's `keyboard` feeds title navigation from before the set. |
 | `CaravanArrivalSystems` | `FixedUpdate`: `lift_gate` → `caravan::stage_caravan` → `caravan::move_caravan` → `caravan::settle_villagers` in [`src/crossing/crossing.rs`](../../src/crossing/crossing.rs). | `plan_guard_actions` follows the set; `walk_home` follows its final member. |
 | `InteractionSystems` | `Update`: `dialogue::handle_input` → `find_target` → `interact` in [`src/interaction.rs`](../../src/interaction.rs). | Player facing and blocking, individual Detect producers, experience, quest effects, save processing, cursor, dialogue UI, game HUD and prompts, ranged HUD, and settings hover styling. |
 | `AttributeUpdates` | `Update`: `apply_spends` → `sync_capabilities` → `sync_focus` in [`src/attributes.rs`](../../src/attributes.rs). | `CombatSystems::Detect`, character UI, inventory UI. |
@@ -64,7 +64,7 @@ the normal UI sends that request only from `Sleeping`.
 | State | Entry and gated work | Exit and cleanup | Freeze / bed-save |
 | --- | --- | --- | --- |
 | `Boot` | Desktop launch. `ContentPlugin` requests the catalogs on entry; `prepare_catalogs` waits for them, validates them, and inserts them as resources ([`src/content/content.rs`](../../src/content/content.rs)). | Requests `Title` on success or `Failed` on error; no exit hook. | No / No |
-| `Title` | Successful boot, pause's Quit to Title, or a rejected checkpoint during loading. `TitlePlugin` builds the screen on entry and enables title, name, profession, and save-picker UI ([`src/ui/title.rs`](../../src/ui/title.rs), [`src/ui/title/profession.rs`](../../src/ui/title/profession.rs), [`src/ui/title/picker.rs`](../../src/ui/title/picker.rs)). | Confirming a new character or loading a selected save requests `Loading`; title entities despawn on exit. | No / No |
+| `Title` | Successful boot, pause's Quit to Title, or a rejected checkpoint during loading. `TitlePlugin` builds the screen on entry and enables title, name, profession, and save-picker UI ([`src/ui/title/title.rs`](../../src/ui/title/title.rs), [`src/ui/title/profession.rs`](../../src/ui/title/profession.rs), [`src/ui/title/picker.rs`](../../src/ui/title/picker.rs)). | Confirming a new character or loading a selected save requests `Loading`; title entities despawn on exit. | No / No |
 | `Loading` | New game, save picked in `Title` or `Paused`, or Continue from `GameOver`. `LoadingPlugin` waits for assets, scenes and collision readiness ([`src/loading.rs`](../../src/loading.rs)). | Requests `Playing` when ready, `Failed` on load error, or `Title` for a rejected checkpoint. Grounding and successful restoration are described [below](#startup-and-world-construction). | No / No |
 | `Playing` | Successful loading, closing or cancelling a modal, or finishing the sleep fade. Enables gameplay input, simulation, interactions, combat, progression and the player menu. | `cancel_attacks`, `cancel_blocking`, `clear_effects` and player-menu hiding run on exit ([`src/weapon.rs`](../../src/weapon.rs), [`src/blocking.rs`](../../src/blocking.rs), [`src/combat_feedback.rs`](../../src/combat_feedback.rs), [`src/ui/menu_ui.rs`](../../src/ui/menu_ui.rs)). | No / Yes, if a valid request exists and no transition is pending |
 | `GameOver` | `SavePlugin` schedules `request_game_over` to detect a newly dead player; `DeathScreenPlugin` spawns and fades in the death UI ([`src/save/plugin.rs`](../../src/save/plugin.rs), [`src/ui/death_screen.rs`](../../src/ui/death_screen.rs)). | After the fade, Continue requests `Loading`; the death screen despawns on exit. | No / No |
@@ -117,7 +117,7 @@ and settles defeated corpses onto walkable cavern floor after `CombatSystems::Re
   Keyboard and pointer selection both request `SelectPower`;
   the observer updates the player before the menu and HUD refresh ([`src/ui/powers_ui.rs`](../../src/ui/powers_ui.rs), [`src/powers.rs`](../../src/powers.rs)).
 - The save picker's `keyboard` runs after `InputSystems` and before `TitleInput` in `Title` or `Paused` ([`src/ui/title/picker.rs`](../../src/ui/title/picker.rs)).
-  `TitlePlugin` puts `title::navigate` after `InputSystems` inside `TitleInput` ([`src/ui/title.rs`](../../src/ui/title.rs)).
+  `TitlePlugin` puts `title::navigate` after `InputSystems` inside `TitleInput` ([`src/ui/title/title.rs`](../../src/ui/title/title.rs)).
   `SettingsPlugin` puts its `navigate` after `InputSystems`, `TitleInput` and `ui::pause` ([`src/ui/settings.rs`](../../src/ui/settings.rs)).
 - `PowersPlugin` runs `cast` after `pause`;
   the `finish_cast` observer applies the completed cast's effect.
@@ -303,14 +303,14 @@ and [Respawning](respawning.md) and [Shops](shops.md) for sleep's effects.
   `reconcile_selection` → (`refresh_controls`, `refresh_labels`) after `AttributeUpdates` when `Items` is available.
    The chain applies the picker spawn commands before `refresh_labels`,
    so new Equipment candidates get their labels in the same frame.
-   The selection and refresh group runs when the inventory panel changes ([`src/ui/inventory_ui.rs`](../../src/ui/inventory_ui.rs)).
+   The selection and refresh group runs when the inventory panel changes ([`src/ui/inventory_ui/inventory_ui.rs`](../../src/ui/inventory_ui/inventory_ui.rs)).
    The item popup's `keyboard` runs after `edit_quantity` and before `reconcile_selection`.
    After reconciliation, the popup chains `sync_view` → `refresh` → `preview::rotate`
    so it draws the current selection.
    `sync_view` updates the preview only when the displayed row changes,
    `refresh` updates the details and buttons when their inputs change,
    and `preview::rotate` runs while a preview `Turntable` exists
-   ([`src/ui/inventory_ui/item_popup.rs`](../../src/ui/inventory_ui/item_popup.rs)).
+   ([`src/ui/inventory_ui/item_popup/item_popup.rs`](../../src/ui/inventory_ui/item_popup/item_popup.rs)).
   Inventory and equipment observers handle requests;
   `EquipmentPlugin`'s `sync_worn` runs after Detect when `GameAssets` exists,
   so attachments reflect draw and holster changes ([`src/inventory/inventory.rs`](../../src/inventory/inventory.rs), [`src/equipment.rs`](../../src/equipment.rs)).
@@ -359,7 +359,7 @@ and [Respawning](respawning.md) and [Shops](shops.md) for sleep's effects.
   `style_profession` → `refresh_profession` in `Title`,
   and `SavePickerPlugin` chains `process` → `render` → `scroll` in `Title` or `Paused`,
   so input requests are processed before the corresponding views update
-  ([`src/ui/title.rs`](../../src/ui/title.rs), [`src/ui/title/profession.rs`](../../src/ui/title/profession.rs), [`src/ui/title/picker.rs`](../../src/ui/title/picker.rs)).
+  ([`src/ui/title/title.rs`](../../src/ui/title/title.rs), [`src/ui/title/profession.rs`](../../src/ui/title/profession.rs), [`src/ui/title/picker.rs`](../../src/ui/title/picker.rs)).
 
 ## PostUpdate and Last
 
@@ -377,10 +377,10 @@ In `Last`, `menu_ui::close` and `dialogue::finish_close` finalize dismissal
 after other systems have had a chance to respect the open UI
 ([`src/ui/menu_ui.rs`](../../src/ui/menu_ui.rs), [`src/interaction.rs`](../../src/interaction.rs)).
 `dismiss_prompt`, `close_strength_warning` and `close_marksmanship_warning` explicitly follow `menu_ui::close`
-([`src/ui/inventory_ui.rs`](../../src/ui/inventory_ui.rs)).
+([`src/ui/inventory_ui/inventory_ui.rs`](../../src/ui/inventory_ui/inventory_ui.rs)).
 The item popup's `cleanup` follows `dismiss_prompt`
 so the view and its preview scene are gone when the menu closes
-([`src/ui/inventory_ui/item_popup.rs`](../../src/ui/inventory_ui/item_popup.rs)).
+([`src/ui/inventory_ui/item_popup/item_popup.rs`](../../src/ui/inventory_ui/item_popup/item_popup.rs)).
 In `Playing`, `powers::maintain` cancels casting when dialogue is open,
 `consumables::maintain` cancels drinking the same way,
 and `ranged::maintain` clears aim and cancels the firing cycle when dialogue is open
