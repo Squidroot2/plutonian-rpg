@@ -1,6 +1,7 @@
-use super::{Catalog, ContentId, Items, Powers};
+use super::{Catalog, ContentId, Items, Powers, Recipes};
 use crate::{
     attributes::{AttributeId, AttributeRanks, MAX_RANK},
+    crafting::KnownRecipes,
     equipment::{Equipment, EquipmentSlot},
     inventory::{Inventory, ItemKind, Pickup},
     powers::KnownPowers,
@@ -92,6 +93,7 @@ pub(crate) struct StartingState {
     pub(crate) inventory: Inventory,
     pub(crate) equipment: Equipment,
     pub(crate) powers: KnownPowers,
+    pub(crate) recipes: KnownRecipes,
     pub(crate) scrip: Scrip,
 }
 
@@ -119,6 +121,8 @@ struct BackgroundDefinition {
     gear: Vec<Gear>,
     #[serde(default)]
     powers: Vec<ContentId>,
+    #[serde(default)]
+    recipes: Vec<ContentId>,
     scrip: ScripTier,
     #[serde(default)]
     inventory: Vec<Pickup>,
@@ -207,6 +211,7 @@ impl BackgroundDefinition {
         amounts: ScripAmounts,
         items: &Items,
         powers: &Powers,
+        recipes: &Recipes,
     ) -> Result<StartingState, String> {
         if self.name.trim().is_empty()
             || self.description.trim().is_empty()
@@ -227,6 +232,13 @@ impl BackgroundDefinition {
             powers.get(id)?;
             known.insert(id);
         }
+        let mut known_recipes = BTreeSet::new();
+        for &id in &self.recipes {
+            recipes
+                .get(id)
+                .ok_or_else(|| format!("Missing recipe definition {id}"))?;
+            known_recipes.insert(id);
+        }
         Ok(StartingState {
             ranks,
             inventory,
@@ -235,6 +247,7 @@ impl BackgroundDefinition {
                 known,
                 active: self.powers.first().copied(),
             },
+            recipes: KnownRecipes(known_recipes),
             scrip: amounts.grant(self.scrip),
         })
     }
@@ -275,6 +288,11 @@ impl Backgrounds {
     }
 
     #[cfg(test)]
+    pub(crate) fn recipe_ids(&self, id: BackgroundId) -> &[ContentId] {
+        &self.get(id).recipes
+    }
+
+    #[cfg(test)]
     pub(crate) fn extra_inventory(&self, id: BackgroundId) -> &[Pickup] {
         &self.get(id).inventory
     }
@@ -293,7 +311,12 @@ impl Backgrounds {
         self.scrip.grant(tier)
     }
 
-    pub(crate) fn validate(&self, items: &Items, powers: &Powers) -> Result<(), String> {
+    pub(crate) fn validate(
+        &self,
+        items: &Items,
+        powers: &Powers,
+        recipes: &Recipes,
+    ) -> Result<(), String> {
         let mut seen = BTreeSet::new();
         for background in &self.backgrounds {
             let key = background.id.key();
@@ -301,7 +324,7 @@ impl Backgrounds {
                 return Err(format!("{}: duplicate background {key}", Self::PATH));
             }
             background
-                .build(self.scrip, items, powers)
+                .build(self.scrip, items, powers, recipes)
                 .map_err(|error| format!("{} entry {key}: {error}", Self::PATH))?;
         }
         for id in BackgroundId::VARIANTS {
@@ -342,9 +365,10 @@ impl Backgrounds {
         id: BackgroundId,
         items: &Items,
         powers: &Powers,
+        recipes: &Recipes,
     ) -> StartingState {
         self.get(id)
-            .build(self.scrip, items, powers)
+            .build(self.scrip, items, powers, recipes)
             .expect("background starting states must build from validated catalogs")
     }
 }
@@ -356,7 +380,11 @@ pub(crate) fn test_backgrounds() -> Backgrounds {
     ))
     .expect("background catalog parses");
     backgrounds
-        .validate(super::test_items(), super::test_powers())
+        .validate(
+            super::test_items(),
+            super::test_powers(),
+            super::test_recipes(),
+        )
         .expect("background catalog validates");
     backgrounds
 }
@@ -364,7 +392,7 @@ pub(crate) fn test_backgrounds() -> Backgrounds {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::content::{test_items, test_powers};
+    use crate::content::{test_items, test_powers, test_recipes};
 
     fn catalog() -> Backgrounds {
         test_backgrounds()
@@ -377,7 +405,7 @@ mod tests {
     fn invalid(reason: &str, file: String) -> String {
         let catalog: Backgrounds = ron::from_str(&file).expect("an invalid entry still parses");
         catalog
-            .validate(test_items(), test_powers())
+            .validate(test_items(), test_powers(), test_recipes())
             .expect_err(reason)
     }
 
@@ -386,8 +414,9 @@ mod tests {
         let catalog = catalog();
         let items = test_items();
         let powers = test_powers();
+        let recipes = test_recipes();
         for &id in BackgroundId::VARIANTS {
-            let state = catalog.starting_state(id, items, powers);
+            let state = catalog.starting_state(id, items, powers, recipes);
             assert!(state.equipment.valid_slots(items));
             let gear = catalog.gear(id);
             assert!(!gear.is_empty(), "{id:?} must list starting gear");
@@ -409,6 +438,21 @@ mod tests {
                 catalog.power_ids(id).iter().copied().collect();
             assert_eq!(state.powers.known, expected_powers);
             assert_eq!(state.powers.active, catalog.power_ids(id).first().copied());
+            let expected_recipes: BTreeSet<ContentId> =
+                catalog.recipe_ids(id).iter().copied().collect();
+            assert_eq!(state.recipes.0, expected_recipes);
+            let pouch = crate::crafting::METHANE_POUCH_RECIPE;
+            if matches!(id, BackgroundId::Rogue | BackgroundId::Trapper) {
+                assert!(
+                    state.recipes.knows(pouch),
+                    "{id:?} must start knowing the methane pouch recipe"
+                );
+            } else {
+                assert!(
+                    !state.recipes.knows(pouch),
+                    "{id:?} must not start knowing the methane pouch recipe"
+                );
+            }
             assert_eq!(state.scrip, catalog.scrip_for(catalog.scrip_tier(id)));
             for rank in [
                 AttributeId::Vitality,
@@ -425,7 +469,7 @@ mod tests {
     }
 
     #[test]
-    fn background_entries_need_known_items_powers_and_ranks_in_range() {
+    fn background_entries_need_known_items_powers_recipes_and_ranks_in_range() {
         let error = invalid(
             "unknown gear must be rejected",
             file().replacen("\"longsword\"", "\"missing_blade\"", 1),
@@ -437,6 +481,16 @@ mod tests {
             file().replacen("\"crystal_bolt\"", "\"missing_power\"", 1),
         );
         assert!(error.contains("mystic") && error.contains("missing_power"));
+
+        let error = invalid(
+            "unknown starting recipes must be rejected",
+            file().replacen(
+                "recipes: [\"methane_pouch\"]",
+                "recipes: [\"missing_recipe\"]",
+                1,
+            ),
+        );
+        assert!(error.contains("rogue") && error.contains("missing_recipe"));
 
         let error = invalid(
             "out-of-range ranks must be rejected",
@@ -472,7 +526,7 @@ mod tests {
             .clone();
         duplicated.backgrounds.push(soldier);
         let error = duplicated
-            .validate(test_items(), test_powers())
+            .validate(test_items(), test_powers(), test_recipes())
             .expect_err("duplicate backgrounds must be rejected");
         assert!(error.contains("soldier") && error.contains("duplicate"));
 
@@ -481,7 +535,7 @@ mod tests {
             .backgrounds
             .retain(|entry| entry.id != BackgroundId::Guard);
         let error = missing
-            .validate(test_items(), test_powers())
+            .validate(test_items(), test_powers(), test_recipes())
             .expect_err("missing backgrounds must be rejected");
         assert!(error.contains("guard") && error.contains("missing"));
     }

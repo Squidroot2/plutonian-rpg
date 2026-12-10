@@ -40,8 +40,10 @@ and a station in reach, crafting always succeeds.
 There are no success rolls and no failure states.
 
 Recipes are learned, not known by default.
-They are taught by quests, by manuals, and by NPCs,
-and the set of known recipes is saved,
+They are taught by quests, by manuals, and by NPCs;
+a background can also grant one at creation,
+the way starting Powers are granted (see `backgrounds.md`).
+The set of known recipes is saved,
 the way known Powers are.
 Learning a recipe is content, not progression:
 no attribute gates it and no skill raises it.
@@ -60,12 +62,16 @@ The tutorial does not teach this recipe:
 Tovan's lesson teaches the healing potion instead
 (see below),
 so pouches reach the player from his shelf,
-from placed stock, and from starting backgrounds.
+from placed stock, and from starting backgrounds:
+Rogue and Trapper characters know the recipe
+from character creation and can craft pouches
+at a crafting station,
+while other backgrounds do not start knowing it.
 The pouch's pricing follows the shops design:
 a bought pouch costs more than its buyable ingredients
 plus mycelium's sell value,
 so the recipe's values leave crafting the cheaper
-route per pouch for a player taught it,
+route per pouch for a player who knows it,
 without ever becoming an arbitrage loop.
 
 ## Remedies and the Heal Power

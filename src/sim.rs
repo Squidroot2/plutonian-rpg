@@ -10,7 +10,7 @@ use crate::{
     combat::mitigated_damage,
     content::{
         Backgrounds, CatalogSelection, ContentId, Enemies, EnemyArchetype, EnemyDefinition, Items,
-        NpcId, Npcs, Placements, Powers, load_catalogs,
+        NpcId, Npcs, Placements, Powers, Recipes, load_catalogs,
     },
     equipment::{Equipment, EquipmentSlot},
     experience::{Experience, ExperienceReward},
@@ -67,6 +67,7 @@ struct SimCatalogs {
     placements: Placements,
     backgrounds: Backgrounds,
     powers: Powers,
+    recipes: Recipes,
     quests: QuestCatalog,
 }
 
@@ -80,6 +81,7 @@ impl SimCatalogs {
             placements: catalogs.placements,
             backgrounds: catalogs.backgrounds,
             powers: catalogs.powers,
+            recipes: catalogs.recipes,
             quests: catalogs
                 .quests
                 .expect("SIM catalog selection always loads quests"),
@@ -120,6 +122,7 @@ fn report(catalogs: &SimCatalogs, rank_values: &[u8]) -> Result<String, String> 
         &mut out,
         &catalogs.backgrounds,
         &catalogs.powers,
+        &catalogs.recipes,
         &catalogs.items,
         &enemies,
     );
@@ -134,6 +137,7 @@ fn report(catalogs: &SimCatalogs, rank_values: &[u8]) -> Result<String, String> 
     out.push_str(&starting_defense_table(
         &catalogs.backgrounds,
         &catalogs.powers,
+        &catalogs.recipes,
         &catalogs.items,
         &enemies,
     ));
@@ -401,11 +405,12 @@ fn write_starting_offense(
     out: &mut String,
     backgrounds: &Backgrounds,
     powers: &Powers,
+    recipes: &Recipes,
     items: &Items,
     enemies: &[EnemyStats],
 ) {
     for id in backgrounds.ordered() {
-        let state = backgrounds.starting_state(id, items, powers);
+        let state = backgrounds.starting_state(id, items, powers, recipes);
         let weapons = EquipmentSlot::HANDS
             .into_iter()
             .filter_map(|slot| state.equipment.get(slot));
@@ -422,6 +427,7 @@ fn write_starting_offense(
 fn starting_defense_table(
     backgrounds: &Backgrounds,
     powers: &Powers,
+    recipes: &Recipes,
     items: &Items,
     enemies: &[EnemyStats],
 ) -> String {
@@ -440,7 +446,7 @@ fn starting_defense_table(
     }
     out.push('\n');
     for id in backgrounds.ordered() {
-        let state = backgrounds.starting_state(id, items, powers);
+        let state = backgrounds.starting_state(id, items, powers, recipes);
         let health = whole_health(state.ranks.effects().health);
         let defense = state.equipment.total_defense(items, false);
         out.push_str(&format!(
@@ -744,7 +750,7 @@ mod tests {
     use crate::{
         GameState,
         combat::{CombatPlugin, Dead, Defense, Health, Hit},
-        content::{test_enemies, test_items, test_npcs, test_powers},
+        content::{test_enemies, test_items, test_npcs, test_powers, test_recipes},
         dialogue::Dialogue,
         inventory::ItemKind,
     };
@@ -971,7 +977,7 @@ mod tests {
         let items = test_items();
         let powers = test_powers();
         let id = backgrounds.ordered().next().expect("fixture background");
-        let state = backgrounds.starting_state(id, items, powers);
+        let state = backgrounds.starting_state(id, items, powers, test_recipes());
         let item = state
             .equipment
             .get(EquipmentSlot::MainHand)
@@ -982,7 +988,7 @@ mod tests {
         let (impact, recovery) = weapon.timing();
         let cadence = Cadence::from_frames(impact, recovery, state.ranks.weapon_speed());
         let mut table = String::new();
-        write_starting_offense(&mut table, &backgrounds, powers, items, &[]);
+        write_starting_offense(&mut table, &backgrounds, powers, test_recipes(), items, &[]);
         assert!(table.starts_with(&format!("## Offense — {}\n", backgrounds.name(id))));
         let row = weapon_row(&table, definition.name());
         assert_eq!(

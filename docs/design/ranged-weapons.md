@@ -294,6 +294,12 @@ The methane pouch recipe is catalog data,
 but the tutorial does not teach it —
 Tovan's lesson teaches the healing potion instead
 (see `crafting.md`).
+Rogue and Trapper characters start knowing
+the recipe,
+so they can craft pouches at a crafting station
+from their ingredients;
+a saved known set carries that knowledge
+like any other learned recipe.
 
 ## Acquisition
 

@@ -5,7 +5,7 @@ use crate::{
     GameState,
     attributes::{AttributeId, AttributeRanks},
     camera::Orbit,
-    content::{BackgroundId, Backgrounds, Items, NpcId, Npcs, Powers},
+    content::{BackgroundId, Backgrounds, Items, NpcId, Npcs, Powers, Recipes},
     equipment::bind_equipment_attachments,
     experience::Experience,
     interaction::Target,
@@ -205,6 +205,7 @@ fn spawn_world(
     items: Res<Items>,
     npcs: Res<Npcs>,
     powers: Res<Powers>,
+    recipes: Res<Recipes>,
     backgrounds: Res<Backgrounds>,
     mut orbit: ResMut<Orbit>,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -235,7 +236,7 @@ fn spawn_world(
         .then(|| {
             new_background
                 .0
-                .map(|id| backgrounds.starting_state(id, &items, &powers))
+                .map(|id| backgrounds.starting_state(id, &items, &powers, &recipes))
         })
         .flatten();
     let fresh_start = starting
@@ -271,11 +272,16 @@ fn spawn_world(
         .map_or_else(crate::experience::DiscoveredLocations::default, |save| {
             save.discovered_locations.clone()
         });
-    let known_recipes = run
-        .checkpoint()
-        .map_or_else(crate::crafting::KnownRecipes::default, |save| {
-            save.recipes.clone()
-        });
+    let known_recipes = run.checkpoint().map_or_else(
+        || {
+            starting
+                .as_ref()
+                .map_or_else(crate::crafting::KnownRecipes::default, |start| {
+                    start.recipes.clone()
+                })
+        },
+        |save| save.recipes.clone(),
+    );
     spawn_actors(
         (&items, &npcs),
         &mut commands,
