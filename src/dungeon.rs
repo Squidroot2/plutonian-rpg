@@ -436,7 +436,7 @@ fn use_target(
         area,
         probe,
         yaw: Some(yaw),
-        notice: Some(notice),
+        notice,
         portal: Some(target),
     });
 }

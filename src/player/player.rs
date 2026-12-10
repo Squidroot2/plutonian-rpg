@@ -156,6 +156,8 @@ pub(crate) struct NewBackground(pub(crate) Option<crate::content::BackgroundId>)
 )]
 pub struct Player {
     pub(crate) area: Area,
+    /// Safe departure pose for rolling back an interior fall.
+    pub(crate) interior_ground: Option<Transform>,
     pub velocity: Vec3,
     pub grounded: bool,
     pub(crate) pace: Pace,
@@ -210,6 +212,7 @@ impl PlayerWorldExt for World {
 impl Player {
     pub(crate) fn respawn(&mut self, dodge: &mut Dodge, transform: &mut Transform, start: Vec3) {
         self.area = Area::Surface;
+        self.interior_ground = None;
         transform.translation = start;
         self.velocity = Vec3::ZERO;
         self.jumping = false;

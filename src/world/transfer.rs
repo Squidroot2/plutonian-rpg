@@ -6,7 +6,7 @@ use crate::{
     GameState,
     camera::Orbit,
     combat::{ActorDefeated, ConfirmedHit, Dead, Hit},
-    dialogue::{Dialogue, DialogueCatalog, DialogueClick, NoticeId},
+    dialogue::{Dialogue, DialogueCatalog, DialogueClick, DialogueRegistry, NoticeId},
     dungeon::{DungeonTarget, LANDING_CAMERA_PITCH},
     interaction::{ActiveChest, ActiveRack, LootTarget, Nearby},
     loading::GameAssets,
@@ -22,6 +22,7 @@ use std::time::{Duration, Instant};
 const FADE_SECONDS: f32 = 0.16;
 const BUILD_TIMEOUT: Duration = Duration::from_secs(30);
 const LANDING_RANGE_M: f32 = 6.0;
+pub(crate) const FALL_RECOVERY_UNAVAILABLE: NoticeId = NoticeId("area.fall_recovery_unavailable");
 
 /// PreUpdate runs before Bevy applies state transitions. Close that input
 /// window after a transfer has settled its departure frame in Last.
@@ -33,6 +34,10 @@ pub(crate) struct TransferPlugin;
 
 impl Plugin for TransferPlugin {
     fn build(&self, app: &mut App) {
+        app.init_resource::<DialogueRegistry>()
+            .world_mut()
+            .resource_mut::<DialogueRegistry>()
+            .require_notices(&[FALL_RECOVERY_UNAVAILABLE]);
         app.init_resource::<Transfer>()
             .add_systems(
                 Last,
@@ -53,7 +58,7 @@ pub(crate) struct Arrival {
     pub(crate) area: Area,
     pub(crate) probe: Vec3,
     pub(crate) yaw: Option<f32>,
-    pub(crate) notice: Option<NoticeId>,
+    pub(crate) notice: NoticeId,
     pub(crate) portal: Option<DungeonTarget>,
 }
 
@@ -109,7 +114,7 @@ impl Transfer {
             area: Area::Surface,
             probe: layout.start(),
             yaw: None,
-            notice: None,
+            notice: FALL_RECOVERY_UNAVAILABLE,
             portal: None,
         });
     }
@@ -148,7 +153,13 @@ fn begin(world: &mut World, arrival: Arrival) -> Option<Transaction> {
         .ok()?;
     let departure = Departure {
         area: player.area,
-        pose: *pose,
+        pose: if arrival.portal.is_none() {
+            player
+                .interior_ground
+                .expect("interior entry seeds a grounded recovery pose")
+        } else {
+            *pose
+        },
     };
     let source = find_instance(world, departure.area)?;
     if departure.area == arrival.area || !world.get::<AreaInstance>(source)?.ready() {
@@ -316,20 +327,23 @@ impl Transaction {
     }
 
     fn report_failure(&mut self, world: &mut World) {
-        if let Some(notice) = self.arrival.notice {
-            world.resource_scope(|world, catalog: Mut<DialogueCatalog>| {
-                world
-                    .resource_mut::<Dialogue>()
-                    .show_notice(&catalog, notice);
-            });
-            let mut poses = world.query_filtered::<&mut Transform, With<Player>>();
-            *poses
-                .single_mut(world)
-                .expect("departure keeps the player resident") = self.departure.pose;
-            self.phase = Phase::FadeIn(0.0);
-        } else {
-            self.phase = Phase::Failed;
+        let mut players = world.query::<(&mut Player, &mut Dodge, &mut Transform)>();
+        let (mut player, mut dodge, mut pose) = players
+            .single_mut(world)
+            .expect("departure keeps the player resident");
+        if self.arrival.portal.is_none() {
+            player.respawn(&mut dodge, &mut pose, self.departure.pose.translation);
+            player.area = self.departure.area;
+            player.interior_ground = Some(self.departure.pose);
+            player.grounded = true;
         }
+        *pose = self.departure.pose;
+        world.resource_scope(|world, catalog: Mut<DialogueCatalog>| {
+            world
+                .resource_mut::<Dialogue>()
+                .show_notice(&catalog, self.arrival.notice);
+        });
+        self.phase = Phase::FadeIn(0.0);
     }
 
     fn failure_input(&mut self, world: &mut World) {
@@ -339,11 +353,7 @@ impl Transaction {
                 .resource_mut::<NextState<GameState>>()
                 .set(GameState::Loading);
         } else if keys.just_pressed(KeyCode::Enter) {
-            if find_instance(world, self.departure.area).is_some() {
-                self.prepare(world);
-            } else {
-                self.build(world, self.departure.area, true);
-            }
+            self.build(world, self.departure.area, true);
         }
     }
 }
@@ -401,6 +411,9 @@ fn commit(world: &mut World, arrival: Arrival, position: Vec3) {
     player.respawn(&mut dodge, &mut pose, position);
     player.area = arrival.area;
     player.grounded = true;
+    if arrival.area != Area::Surface {
+        player.interior_ground = Some(*pose);
+    }
     if let Some(yaw) = arrival.yaw {
         let mut orbit = world.resource_mut::<Orbit>();
         orbit.yaw = yaw;

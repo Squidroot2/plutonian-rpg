@@ -53,7 +53,7 @@ the player menu and dialogue are separate from `GameState`.
 The world can continue with the player menu open,
 while open dialogue suppresses the systems that explicitly check for it.
 
-[`PlayerPlugin`](../../src/player/player.rs) registers `freeze` on entry to the seven modal states marked below
+[`PlayerPlugin`](../../src/player/player.rs) registers `freeze` on entry to the states marked below
 and `resume` on exit.
 `freeze` clears movement input and pauses animation players;
 `resume` resumes their playback.
@@ -123,6 +123,9 @@ and settles defeated corpses onto walkable cavern floor after `CombatSystems::Re
 - `InputSystems` makes current input available to `ui::pause` and `ui::pause_menu_input`;
   the latter also follows `pause` ([`src/ui/ui.rs`](../../src/ui/ui.rs)).
   `player::input` and `camera::look` follow `pause` in `Playing` ([`src/player/player.rs`](../../src/player/player.rs), [`src/camera.rs`](../../src/camera.rs)).
+  [`input_unlocked`](../../src/world/transfer.rs) gates pause, movement input, camera look, casting, drinking, and ranged input
+  while `Transferring` is pending,
+  because `PreUpdate` runs before Bevy applies the transition.
   `powers_ui::navigate` also follows `pause` so the tab switch and close shortcuts take effect before row navigation.
   Keyboard and pointer selection both request `SelectPower`;
   the observer updates the player before the menu and HUD refresh ([`src/ui/powers_ui.rs`](../../src/ui/powers_ui.rs), [`src/powers.rs`](../../src/powers.rs)).

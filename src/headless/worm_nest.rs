@@ -72,6 +72,91 @@ fn worm_nest_transfer_cycle_rejections_and_fall_recovery() {
 }
 
 #[test]
+fn failed_fall_transfer_resumes_on_ground_in_the_rebuilt_interior() {
+    let mut app = playing_game();
+    descend_into_worm_nest_from_cove(&mut app);
+    let ahead = app.world().actor_data::<Transform>().translation + Vec3::NEG_Z;
+    super::outpost::place_player(&mut app, ahead);
+    let world = app.world_mut();
+    let source = world
+        .query_filtered::<Entity, With<AreaInstance>>()
+        .single(world)
+        .expect("the interior is resident");
+    let player = world.player_entity();
+    let safe_pose = world.actor_data::<Transform>().translation;
+    let health = world.actor_data::<Health>().current();
+    let day = world.resource::<RespawnClock>().day();
+
+    let assets = world
+        .resource_mut::<crate::loading::GameAssets>()
+        .outpost
+        .take();
+    world.actor_data_mut::<Transform>().translation.y = -20.0;
+    wait_for_transfer(&mut app, Area::WormNest);
+    assert!(app.world().get::<AreaInstance>(source).is_some());
+    assert_fall_failure_notice(app.world());
+    app.world_mut()
+        .resource_mut::<crate::loading::GameAssets>()
+        .outpost = assets;
+    tap_key(&mut app, KeyCode::KeyE, "e");
+
+    app.world_mut().actor_data_mut::<Transform>().translation.y = -20.0;
+    let mut destination = None;
+    step_until(&mut app, 100, |world| {
+        destination = world
+            .query::<(Entity, &AreaInstance)>()
+            .iter(world)
+            .find_map(|(entity, instance)| (instance.area == Area::Surface).then_some(entity));
+        destination.is_some()
+    });
+    let blocker = app
+        .world_mut()
+        .spawn((
+            crate::world::AreaMember(destination.expect("Surface build started")),
+            RigidBody::Static,
+            Collider::cuboid(1.0, 3.0, 1.0),
+            Transform::from_translation(WorldLayout::Campaign.start()),
+        ))
+        .id();
+    wait_for_transfer(&mut app, Area::WormNest);
+    let world = app.world();
+    assert!(world.get_entity(source).is_err());
+    assert!(world.get_entity(blocker).is_err());
+    assert_eq!(world.player_entity(), player);
+    assert_eq!(world.actor_data::<Health>().current(), health);
+    assert_eq!(world.resource::<RespawnClock>().day(), day);
+    assert!(
+        world
+            .actor_data::<Transform>()
+            .translation
+            .distance(safe_pose)
+            < GROUND_TOLERANCE_M
+    );
+    assert_fall_failure_notice(world);
+    tap_key(&mut app, KeyCode::KeyE, "e");
+    for _ in 0..30 {
+        app.update();
+    }
+    assert_resident(app.world_mut(), Area::WormNest);
+    assert!(
+        !app.world()
+            .resource::<crate::world::transfer::Transfer>()
+            .busy()
+    );
+}
+
+fn assert_fall_failure_notice(world: &World) {
+    assert_eq!(
+        world.resource::<Dialogue>().text(),
+        Some(
+            world
+                .resource::<DialogueCatalog>()
+                .notice_text(crate::world::transfer::FALL_RECOVERY_UNAVAILABLE)
+        ),
+    );
+}
+
+#[test]
 fn nest_round_trip_restores_wounds_at_posts_and_keeps_remaining_loot() {
     let mut app = playing_game();
     descend_into_worm_nest_from_cove(&mut app);

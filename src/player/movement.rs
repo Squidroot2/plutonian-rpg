@@ -566,6 +566,12 @@ pub(crate) fn movement(
         player.grounded = (!player.jumping || player.velocity.y <= GROUNDING_MAX_UPWARD_SPEED)
             && ground.is_some_and(|h| h.normal1.y > GROUND_NORMAL_MIN_Y);
         let pre_launch_grounded = player.grounded;
+        if player.grounded
+            && player.area != crate::world::Area::Surface
+            && in_recovery_bounds(*layout, transform.translation)
+        {
+            player.interior_ground = Some(*transform);
+        }
         if player.grounded || !can_move || !agile {
             dodge.hop = None;
         }
