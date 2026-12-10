@@ -96,6 +96,37 @@ impl GameAssets {
         [&self.footstep_sound, &self.equip_sound, &self.unequip_sound]
     }
 
+    /// Handles-only stub for headless tests: every pickup item maps to
+    /// `pickup_handle`, under which [`test_gltf`] is inserted.
+    #[cfg(test)]
+    pub(crate) fn test_stub(items: &Items, pickup_handle: Handle<Gltf>) -> Self {
+        Self {
+            quests: Handle::default(),
+            dialogue: Handle::default(),
+            character: Handle::default(),
+            outpost: None,
+            relay: None,
+            south_basin: None,
+            worm_nest_interior: None,
+            crossing: None,
+            core: Handle::default(),
+            dummy: Handle::default(),
+            crystal_bolt: Handle::default(),
+            enemies: BTreeMap::new(),
+            pickups: items
+                .ids()
+                .map(|item| (item, pickup_handle.clone()))
+                .collect(),
+            worn: items
+                .ids()
+                .map(|item| (item, pickup_handle.clone()))
+                .collect(),
+            footstep_sound: Handle::default(),
+            equip_sound: Handle::default(),
+            unequip_sound: Handle::default(),
+        }
+    }
+
     fn model_handles(&self) -> impl Iterator<Item = &Handle<Gltf>> + Clone {
         [&self.character, &self.core, &self.dummy, &self.crystal_bolt]
             .into_iter()
@@ -111,6 +142,28 @@ impl GameAssets {
             .chain(self.enemies.values())
             .chain(self.pickups.values())
             .chain(self.worn.values())
+    }
+}
+
+/// A minimal glTF asset with one empty scene, for headless tests that
+/// spawn pickups without loading shipped models.
+#[cfg(test)]
+pub(crate) fn test_gltf() -> Gltf {
+    Gltf {
+        scenes: vec![Handle::default()],
+        named_scenes: bevy::platform::collections::HashMap::default(),
+        meshes: Vec::new(),
+        named_meshes: bevy::platform::collections::HashMap::default(),
+        materials: Vec::new(),
+        named_materials: bevy::platform::collections::HashMap::default(),
+        nodes: Vec::new(),
+        named_nodes: bevy::platform::collections::HashMap::default(),
+        skins: Vec::new(),
+        named_skins: bevy::platform::collections::HashMap::default(),
+        default_scene: None,
+        animations: Vec::new(),
+        named_animations: bevy::platform::collections::HashMap::default(),
+        source: None,
     }
 }
 

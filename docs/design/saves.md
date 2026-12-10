@@ -40,7 +40,8 @@ saves at a bed.
   as decided by [`ItemDefinition::stacks` in `src/content/items.rs`](../../src/content/items.rs);
   other items save one entry per copy, with chamber state on the individual ranged weapon.
   Removed keys are not reused, including after a checkpoint reload.
-- Loose pickup stacks and their world positions, plus IDs of collected RON pickups.
+- Loose pickup stacks, their world positions, and their owning Area,
+  plus IDs of collected RON pickups.
 - Nemi's position, rotation, defeated state, and quest-related state.
 - Each authored encounter's position, rotation, and defeated state.
   A placement marked `consequential: true` keeps this record even when its area is due for renewal;
@@ -82,8 +83,10 @@ Each record is keyed by stable encounter, NPC, or merchant ID and holds the
 actor's exact health and pose, defeat state, remaining corpse loot,
 contribution credit, flee state, full merchant state, the guards' shared
 hostility, and the caravan's route progress.
-Loose pickups are not part of these records yet;
-they stay on the checkpoint path until their Area ownership is recorded.
+Loose pickups are part of the records too:
+each remaining stack is kept with its owning Area and position,
+so an absent interior's drops survive a bed save at the Surface bed
+and return on re-entry.
 Starting or loading a run replaces the records,
 and combat-death rollback still restores only the checkpoint.
 
@@ -115,8 +118,7 @@ and absent merchants restock when due.
 A bed save assembles its snapshot from resident capture
 plus the checkpoint view of absent records,
 so an absent interior still contributes its durable defeats,
-consequential corpse loot, and contribution credit,
-while the wire format is unchanged.
+consequential corpse loot, loose pickup stacks, and contribution credit.
 Sleep effects commit to the live records only after a bed write succeeds,
 so a failed save leaves live state and the checkpoint untouched.
 
@@ -270,7 +272,7 @@ Each entry has a container-local `key`, a catalog `item` ID,
 and `contents` of either `{"Stack": {"quantity": n}}` or `{"Individual": {"loaded": boolean}}`.
 Equipment maps slot names to item IDs.
 `equipped_consumable` is a consumable item ID or `null` if none is equipped.
-Pickups contain a stack and a three-coordinate position.
+Pickups contain a stack, their owning Area, and a three-coordinate position.
 Each encounter and persistent NPC records its position, quaternion rotation, and boolean `dead` flag,
 plus the NPC's flee state where it has one.
 Dead consequential corpses with unlooted stacks add an entry

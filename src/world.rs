@@ -89,7 +89,20 @@ impl WorldLayout {
 }
 
 /// Identifies the part of the loaded world an actor or object occupies.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize, VariantArray)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    VariantArray,
+    bitcode::Encode,
+    bitcode::Decode,
+    serde::Deserialize,
+    serde::Serialize,
+    schemars::JsonSchema,
+)]
 pub(crate) enum Area {
     #[default]
     Surface,

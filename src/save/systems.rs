@@ -41,7 +41,7 @@ pub(crate) fn save_at_bed(
     >,
     nemi: Query<(&Transform, &FleeState, &ExperienceReward, Has<Dead>), With<Nemi>>,
     encounters: Query<EncounterToSave>,
-    pickups: Query<(&Pickup, &Transform), Without<PlacedPickup>>,
+    pickups: Query<(&Pickup, &Transform, &PickupArea), Without<PlacedPickup>>,
     caravan: Query<(&NpcId, &Transform, &FleeState, Has<Dead>), (Without<Nemi>, Without<Player>)>,
     (next, mut collected, placements): (
         Res<NextState<GameState>>,
@@ -131,6 +131,25 @@ pub(crate) fn save_at_bed(
     {
         merged_experience.npc_contributions.insert(NpcId::Nemi);
     }
+    // Loose pickups follow the same resident-plus-absent merge as the
+    // keyed records above, except stacks carry no key: absent Areas
+    // contribute their live records, then each resident capture removes
+    // one matching absent entry (resident capture supersedes a stale
+    // record, as the map merges above do) before being appended, so a
+    // stack is never counted twice. Matching is one-to-one, so two
+    // identical stacks at one pose stay two stacks.
+    let mut merged_pickups = live.absent_pickups();
+    for (&stack, transform, owner) in pickups.iter() {
+        let resident = SavedPickup {
+            stack,
+            area: owner.0,
+            position: transform.translation.to_array(),
+        };
+        if let Some(index) = merged_pickups.iter().position(|saved| saved == &resident) {
+            merged_pickups.remove(index);
+        }
+        merged_pickups.push(resident);
+    }
     let mut merged_merchants = live.absent_merchants(next_clock.day);
     merged_merchants.extend(
         merchants
@@ -152,13 +171,7 @@ pub(crate) fn save_at_bed(
         // Bed checkpoints describe the morning after sleep.
         meal: Meal::default(),
         discovered_locations: discovered_locations.clone(),
-        pickups: pickups
-            .iter()
-            .map(|(&stack, transform)| SavedPickup {
-                stack,
-                position: transform.translation.to_array(),
-            })
-            .collect(),
+        pickups: merged_pickups,
         encounters: merged_encounters,
         corpse_loot: merged_loot,
         progression: SavedProgress::capture(ranks, *progress),

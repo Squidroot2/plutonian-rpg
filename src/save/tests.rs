@@ -840,6 +840,25 @@ fn previous_version_inspector_fixture_is_rejected() {
 }
 
 #[test]
+fn inspector_fixture_with_unknown_pickup_area_is_rejected() {
+    let dir = TestDirectory::new();
+    let mut json: serde_json::Value =
+        serde_json::from_str(INSPECTOR_JSON).expect("inspector fixture parses");
+    json["pickups"][0]["area"] = serde_json::json!("Nowhere");
+    let input = dir.0.join("bad-area.json");
+    fs::write(&input, json.to_string()).expect("write bad-area fixture");
+    let output = dir.0.join("bad-area.save");
+
+    let error = crate::save_inspector::create(&input, &output)
+        .expect_err("unknown pickup ownership is rejected");
+    assert!(error.to_string().contains("Nowhere"), "{error}");
+    assert!(
+        !output.exists(),
+        "no save is written for a rejected fixture"
+    );
+}
+
+#[test]
 fn inspector_game_fixture_loads_with_current_catalogs_and_quest_journal() {
     let dir = TestDirectory::new();
     let file = inspector_save(&dir);
@@ -1164,7 +1183,11 @@ fn authored_ids_round_trip_and_removed_placements_do_not_revive_loot() {
     );
     world.resource_mut::<CollectedPickups>().0.insert(pickup.id);
     let dropped = world
-        .spawn((pickup.stack, Transform::from_xyz(5.0, 1.0, 4.0)))
+        .spawn((
+            pickup.stack,
+            PickupArea(Area::Surface),
+            Transform::from_xyz(5.0, 1.0, 4.0),
+        ))
         .id();
     world.spawn((
         pickup.stack,
@@ -1624,6 +1647,7 @@ fn bed_is_the_only_save_target_and_the_latest_save_restores_world_progress() {
             item: ItemKind::Battery,
             quantity: 1,
         },
+        PickupArea(Area::Surface),
         Transform::from_translation(dropped_at),
     ));
     interact_with(&mut world, bed);
@@ -1647,6 +1671,7 @@ fn bed_is_the_only_save_target_and_the_latest_save_restores_world_progress() {
     );
     assert_eq!(save.chests.get(ChestId::Lamp).count(ItemKind::Battery), 1);
     assert_eq!(save.pickups[0].position, dropped_at.to_array());
+    assert_eq!(save.pickups[0].area, Area::Surface);
     assert_eq!(save.pickups[0].stack.quantity, 1);
     assert!(
         save.encounters
@@ -3626,6 +3651,17 @@ fn validation_rejects_future_worm_nest_kill_day() {
     assert!(!snapshot.is_valid());
 }
 
+/// Catalogs and stub pickup assets so live restoration can spawn a
+/// recorded stack the fresh build missed, with its scene attached.
+fn insert_pickup_stubs(world: &mut World) {
+    let items = test_items().clone();
+    world.insert_resource(items.clone());
+    let mut gltfs = Assets::<bevy::gltf::Gltf>::default();
+    let pickup_handle = gltfs.add(crate::loading::test_gltf());
+    world.insert_resource(gltfs);
+    world.insert_resource(crate::loading::GameAssets::test_stub(&items, pickup_handle));
+}
+
 fn live_world() -> World {
     let mut world = World::new();
     world.insert_resource(crate::content::test_placements().clone());
@@ -3633,6 +3669,7 @@ fn live_world() -> World {
     world.init_resource::<OutpostSecurity>();
     world.init_resource::<Messages<ActorDefeated>>();
     world.insert_resource(test_journal());
+    insert_pickup_stubs(&mut world);
     world
 }
 
@@ -4765,6 +4802,287 @@ fn sleep_then_reentry_rebuilds_absent_worm_nest_from_records() {
         world.get::<Visibility>(fresh_drone),
         Some(&Visibility::Hidden)
     );
+}
+
+#[test]
+fn bed_save_carries_loose_pickups_from_absent_areas_without_duplicates() {
+    let dir = TestDirectory::new();
+    let (mut world, bed, _, _) = bed_world(dir.path());
+    let surface_drop = world
+        .spawn((
+            Pickup {
+                item: ItemKind::Battery,
+                quantity: 2,
+            },
+            PickupArea(Area::Surface),
+            Transform::from_xyz(1.0, 0.5, 2.0),
+        ))
+        .id();
+    let relay_drop = world
+        .spawn((
+            Pickup {
+                item: ItemKind::Scrap,
+                quantity: 3,
+            },
+            PickupArea(Area::OldRelay),
+            Transform::from_xyz(-4.0, -9.0, 7.0),
+        ))
+        .id();
+    let nest_drop = world
+        .spawn((
+            Pickup {
+                item: ItemKind::MethanePouch,
+                quantity: 1,
+            },
+            PickupArea(Area::WormNest),
+            Transform::from_xyz(-100.0, -11.0, -80.0),
+        ))
+        .id();
+    // An authored pickup in the nest rebuilds from the catalog, never
+    // from the loose-pickup record, so it stays out of the checkpoint.
+    let authored = world
+        .spawn((
+            Pickup {
+                item: ItemKind::Scrap,
+                quantity: 1,
+            },
+            PickupArea(Area::WormNest),
+            PlacedPickup {
+                id: ContentId::new("worm_nest_scrap"),
+                area: Area::WormNest,
+            },
+            Transform::from_xyz(-99.0, -11.0, -79.0),
+        ))
+        .id();
+
+    capture_area_records(&mut world, Area::OldRelay);
+    capture_area_records(&mut world, Area::WormNest);
+    // Resident capture supersedes a stale absent record for the same
+    // stack instead of counting it twice.
+    interact_with(&mut world, bed);
+    assert_eq!(
+        world
+            .resource::<RunSave>()
+            .checkpoint()
+            .expect("bed save succeeds")
+            .pickups
+            .len(),
+        3,
+        "resident pickups are not duplicated by their absent records"
+    );
+    for entity in [relay_drop, nest_drop] {
+        world.despawn(entity);
+    }
+
+    interact_with(&mut world, bed);
+
+    let expected = [
+        SavedPickup {
+            stack: Pickup {
+                item: ItemKind::Battery,
+                quantity: 2,
+            },
+            area: Area::Surface,
+            position: [1.0, 0.5, 2.0],
+        },
+        SavedPickup {
+            stack: Pickup {
+                item: ItemKind::Scrap,
+                quantity: 3,
+            },
+            area: Area::OldRelay,
+            position: [-4.0, -9.0, 7.0],
+        },
+        SavedPickup {
+            stack: Pickup {
+                item: ItemKind::MethanePouch,
+                quantity: 1,
+            },
+            area: Area::WormNest,
+            position: [-100.0, -11.0, -80.0],
+        },
+    ];
+    let checkpoint = world
+        .resource::<RunSave>()
+        .checkpoint()
+        .expect("bed save succeeds")
+        .clone();
+    assert_eq!(checkpoint.pickups.len(), expected.len(), "no duplicates");
+    for pickup in &expected {
+        assert!(
+            checkpoint.pickups.contains(pickup),
+            "checkpoint missing {pickup:?}"
+        );
+    }
+    assert!(world.get_entity(surface_drop).is_ok());
+    assert!(world.get_entity(authored).is_ok());
+
+    let loaded = read_save(&dir.path()).expect("disk checkpoint reloads");
+    assert_eq!(loaded.pickups.len(), expected.len());
+    for pickup in &expected {
+        assert!(
+            loaded.pickups.contains(pickup),
+            "reloaded missing {pickup:?}"
+        );
+    }
+}
+
+#[test]
+fn live_reentry_restores_only_the_requested_area_pickups_and_keeps_collected_stock_gone() {
+    let mut world = live_world();
+    let shared = Vec3::new(1.0, 2.0, 3.0);
+    let shared_stack = Pickup {
+        item: ItemKind::Scrap,
+        quantity: 2,
+    };
+    let surface_drop = world
+        .spawn((
+            shared_stack,
+            PickupArea(Area::Surface),
+            Transform::from_translation(shared),
+        ))
+        .id();
+    let nest_drop = world
+        .spawn((
+            shared_stack,
+            PickupArea(Area::WormNest),
+            Transform::from_translation(shared),
+        ))
+        .id();
+    // An initial loose supply the player gathered before leaving: the
+    // record must not bring it back on re-entry.
+    let nest_supply = world
+        .spawn((
+            Pickup {
+                item: ItemKind::Battery,
+                quantity: 1,
+            },
+            PickupArea(Area::WormNest),
+            Transform::from_xyz(4.0, 2.0, 3.0),
+        ))
+        .id();
+    let authored = world
+        .spawn((
+            Pickup {
+                item: ItemKind::Battery,
+                quantity: 3,
+            },
+            PickupArea(Area::WormNest),
+            PlacedPickup {
+                id: ContentId::new("worm_nest_batteries"),
+                area: Area::WormNest,
+            },
+            Transform::from_xyz(5.0, 2.0, 3.0),
+        ))
+        .id();
+    world.despawn(nest_supply);
+    capture_area_records(&mut world, Area::WormNest);
+    capture_area_records(&mut world, Area::Surface);
+    for entity in [surface_drop, nest_drop, authored] {
+        world.despawn(entity);
+    }
+
+    // A fresh build that replays the Surface stack at the shared pose
+    // and re-seeds the collected supply, but misses the nest drop.
+    let fresh_surface = world
+        .spawn((
+            shared_stack,
+            PickupArea(Area::Surface),
+            Transform::from_translation(shared),
+        ))
+        .id();
+    let fresh_supply = world
+        .spawn((
+            Pickup {
+                item: ItemKind::Battery,
+                quantity: 1,
+            },
+            PickupArea(Area::WormNest),
+            Transform::from_xyz(4.0, 2.0, 3.0),
+        ))
+        .id();
+    let fresh_authored = world
+        .spawn((
+            Pickup {
+                item: ItemKind::Battery,
+                quantity: 3,
+            },
+            PickupArea(Area::WormNest),
+            PlacedPickup {
+                id: ContentId::new("worm_nest_batteries"),
+                area: Area::WormNest,
+            },
+            Transform::from_xyz(5.0, 2.0, 3.0),
+        ))
+        .id();
+
+    restore_area_records(&mut world, Area::WormNest, LiveRestoreMode::Reentry);
+    world.flush();
+
+    let records = world.resource::<LiveAreaRecords>();
+    assert_eq!(
+        records.state(Area::WormNest).pickups,
+        vec![SavedPickup {
+            stack: shared_stack,
+            area: Area::WormNest,
+            position: shared.to_array(),
+        }],
+        "only the nest drop at the shared pose was recorded for the nest"
+    );
+    assert!(
+        world.get_entity(fresh_supply).is_err(),
+        "collected initial supply stays gone"
+    );
+    assert!(
+        world.get_entity(fresh_surface).is_ok(),
+        "the other Area is untouched"
+    );
+    assert!(
+        world.get_entity(fresh_authored).is_ok(),
+        "authored left alone"
+    );
+    // The recorded nest drop the fresh build missed respawns as a full
+    // pickup entity under its owning Area, scene attached.
+    let restored_nest = {
+        let mut query = world.query::<(Entity, &Pickup, &PickupArea, Option<&PlacedPickup>)>();
+        query
+            .iter(&world)
+            .find_map(|(entity, stack, owner, placed)| {
+                (placed.is_none() && owner.0 == Area::WormNest && *stack == shared_stack)
+                    .then_some(entity)
+            })
+            .expect("recorded nest drop respawned")
+    };
+    assert_eq!(
+        world.get::<PickupArea>(restored_nest).map(|owner| owner.0),
+        Some(Area::WormNest)
+    );
+    assert!(
+        world.get::<WorldAssetRoot>(restored_nest).is_some(),
+        "restored with its pickup scene"
+    );
+
+    restore_area_records(&mut world, Area::Surface, LiveRestoreMode::Reentry);
+    // A second restore of the same Area changes nothing.
+    restore_area_records(&mut world, Area::WormNest, LiveRestoreMode::Reentry);
+    let loose: Vec<_> = {
+        let mut query = world.query::<(&Pickup, &PickupArea, Option<&PlacedPickup>, &Transform)>();
+        query
+            .iter(&world)
+            .filter_map(|(stack, owner, placed, transform)| {
+                placed
+                    .is_none()
+                    .then_some((*stack, owner.0, transform.translation.to_array()))
+            })
+            .collect()
+    };
+    assert_eq!(
+        loose.len(),
+        2,
+        "one remaining stack per Area, no duplicates"
+    );
+    assert!(loose.contains(&(shared_stack, Area::Surface, shared.to_array())));
+    assert!(loose.contains(&(shared_stack, Area::WormNest, shared.to_array())));
 }
 
 #[test]

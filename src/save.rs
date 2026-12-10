@@ -75,7 +75,11 @@ use crate::{
     interaction::{
         ActiveChest, ActiveRack, CorpseLoot, InteractionSystems, LootTarget, Nearby, Target,
     },
-    inventory::{Inventory, InventoryNotice, ItemKind, Pickup},
+    inventory::{
+        Inventory, InventoryNotice, ItemKind, Pickup, PickupArea, pickup_scene,
+        spawn_pickup_with_scene,
+    },
+    loading::GameAssets,
     nemi::{self, FleeState, Nemi, SavedFleeState},
     player::{CharacterProgress, MovementInput, Player, SavedProgress},
     powers::KnownPowers,
@@ -103,7 +107,7 @@ use std::{
 };
 
 // Four magic bytes followed by the little-endian save schema version.
-const HEADER: &[u8; 6] = b"PLUT\x22\x00";
+const HEADER: &[u8; 6] = b"PLUT\x23\x00";
 pub(crate) const SAVE_FORMAT_VERSION: u16 = u16::from_le_bytes([HEADER[4], HEADER[5]]);
 const MAX_SAVE_BYTES: usize = 1024 * 1024;
 

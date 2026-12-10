@@ -1,6 +1,7 @@
 use avian3d::prelude::*;
 use az::CheckedAs;
 use bevy::{gltf::Gltf, prelude::*};
+use strum::VariantArray;
 
 use crate::{
     GameState,
@@ -11,9 +12,9 @@ use crate::{
     player::Player,
     player::PlayerWrite,
     powers::KnownPowers,
-    save::RunSave,
+    save::{RunSave, SavedPickup},
     ui::menu_ui::{MenuTab, PlayerMenu},
-    world::{SessionEntity, SpawnWorld, WorldLayout},
+    world::{Area, SessionEntity, SpawnWorld, WorldLayout},
 };
 
 pub use crate::content::ItemKind;
@@ -65,6 +66,16 @@ pub struct Pickup<I = ItemKind> {
     pub item: I,
     pub quantity: u32,
 }
+
+/// The Area that owns a loose pickup entity.
+///
+/// Assigned when the pickup is created — initial supplies seed on the
+/// Surface, a player drop takes the player's current Area, and a restored
+/// pickup takes its saved Area — so ownership never depends on inferring
+/// an Area from its position. Authored pickups carry the same marker
+/// alongside their [`PlacedPickup`] placement.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct PickupArea(pub(crate) Area);
 #[derive(Event)]
 pub struct DropRequest {
     pub key: InventoryKey,
@@ -197,12 +208,16 @@ fn spawn_initial_pickup(
     item: ItemKind,
     position: Vec3,
 ) {
+    // Fresh-run seed stock and arena loot both lie on the Surface; a
+    // checkpoint load replaces this seeding with the saved stacks instead
+    // of recreating them.
     let entity = spawn_pickup(
         items,
         commands,
         assets,
         gltfs,
         Pickup { item, quantity: 1 },
+        Area::Surface,
         position,
     );
     commands.entity(entity).insert(NeedsPickupGrounding);
@@ -248,14 +263,17 @@ fn spawn_loot(
         );
     }
     if let Some(save) = run.checkpoint() {
-        for pickup in &save.pickups {
-            spawn_pickup(
+        // Every Area is still resident, so each saved stack respawns
+        // under its owning Area; collected stacks are absent from the
+        // checkpoint and the seeding below never recreates them.
+        for area in Area::VARIANTS.iter().copied() {
+            spawn_saved_pickups_for_area(
                 &items,
                 &mut commands,
                 &assets,
                 &gltfs,
-                pickup.stack,
-                pickup.position.into(),
+                &save.pickups,
+                area,
             );
         }
         return;
@@ -320,6 +338,7 @@ fn spawn_authored_pickups(
             assets,
             gltfs,
             placement.stack,
+            placement.area,
             placement.position.into(),
         );
         commands.entity(entity).insert((
@@ -332,25 +351,86 @@ fn spawn_authored_pickups(
     }
 }
 
+/// The scene handle a pickup of `item` spawns with.
+pub(crate) fn pickup_scene(
+    assets: &GameAssets,
+    gltfs: &Assets<Gltf>,
+    item: ItemKind,
+) -> Handle<bevy::world_serialization::WorldAsset> {
+    gltfs
+        .get(&assets.pickups[&item])
+        .expect("pickup glTF assets must remain loaded after validation so initial and dropped pickups can be spawned")
+        .scenes[0]
+        .clone()
+}
+
 pub fn spawn_pickup(
     items: &Items,
     commands: &mut Commands,
     assets: &GameAssets,
     gltfs: &Assets<Gltf>,
     pickup: Pickup,
+    area: Area,
+    position: Vec3,
+) -> Entity {
+    spawn_pickup_with_scene(
+        commands,
+        pickup_scene(assets, gltfs, pickup.item),
+        items[pickup.item].name().to_owned(),
+        pickup,
+        area,
+        position,
+    )
+}
+
+/// Spawn a pickup entity from a pre-resolved scene and display name, for
+/// callers that hold a `World` rather than asset resources (live-record
+/// restoration). The entity carries the same session, ownership, scene,
+/// and readiness components as [`spawn_pickup`].
+pub(crate) fn spawn_pickup_with_scene(
+    commands: &mut Commands,
+    scene: Handle<bevy::world_serialization::WorldAsset>,
+    name: String,
+    pickup: Pickup,
+    area: Area,
     position: Vec3,
 ) -> Entity {
     commands
         .spawn((
             SessionEntity,
-            Name::new(items[pickup.item].name().to_owned()),
+            Name::new(name),
             pickup,
+            PickupArea(area),
             PendingScene,
-            WorldAssetRoot(gltfs.get(&assets.pickups[&pickup.item]).expect("pickup glTF assets must remain loaded after validation so initial and dropped pickups can be spawned").scenes[0].clone()),
+            WorldAssetRoot(scene),
             Transform::from_translation(position),
         ))
         .observe(scene_ready)
         .id()
+}
+
+/// Spawn the saved loose stacks owned by one Area, each under its saved
+/// ownership. Reconstruction for a requested Area uses this filter so
+/// identical stacks at one position in two Areas never cross over.
+pub(crate) fn spawn_saved_pickups_for_area(
+    items: &Items,
+    commands: &mut Commands,
+    assets: &GameAssets,
+    gltfs: &Assets<Gltf>,
+    pickups: &[SavedPickup],
+    area: Area,
+) {
+    for pickup in pickups.iter().filter(|pickup| pickup.area == area) {
+        spawn_pickup(
+            items,
+            commands,
+            assets,
+            gltfs,
+            pickup.stack,
+            pickup.area,
+            pickup.position.into(),
+        );
+    }
 }
 fn ground_pickups(
     mut pickups: Query<(Entity, &mut Transform), With<NeedsPickupGrounding>>,
@@ -386,6 +466,7 @@ pub(crate) fn renew_pickups(
                 &assets,
                 &gltfs,
                 placement.stack,
+                placement.area,
                 ground_position(&spatial, placement.position.into()),
             );
             commands.entity(entity).insert(PlacedPickup {
@@ -461,7 +542,7 @@ fn drop_items(
     state: Res<State<GameState>>,
     menu: Res<PlayerMenu>,
     mut inventory: PlayerWrite<Inventory>,
-    players: Query<(Entity, &Transform), With<Player>>,
+    players: Query<(Entity, &Transform, &Player), With<Player>>,
     spatial: SpatialQuery,
     mut notice: ResMut<InventoryNotice>,
     mut commands: Commands,
@@ -471,7 +552,7 @@ fn drop_items(
     if *state.get() != GameState::Playing || !menu.accepts(MenuTab::Inventory) {
         return;
     }
-    let Ok((entity, transform)) = players.single() else {
+    let Ok((entity, transform, player)) = players.single() else {
         return;
     };
     let Some(item) = inventory.entry(request.key).map(|entry| entry.item) else {
@@ -487,6 +568,7 @@ fn drop_items(
             &assets,
             &gltfs,
             pickup,
+            player.area,
             placement.expect("a successful drop requires an accepted world placement"),
         );
         notice.0 = format!("Dropped {} x{}", items[item].name(), request.quantity);
@@ -740,6 +822,71 @@ mod tests {
         assert!(!bag.add(ItemKind::Scrap, u32::MAX, test_items()));
         assert_eq!(bag.count(ItemKind::Scrap), 3);
     }
+    #[test]
+    fn saved_pickups_spawn_only_for_the_requested_area_with_their_ownership() {
+        use crate::save::SavedPickup as Saved;
+        use bevy::ecs::system::RunSystemOnce;
+        let mut app = App::new();
+        let items = test_items().clone();
+        let mut gltfs = Assets::<Gltf>::default();
+        let pickup_handle = gltfs.add(crate::loading::test_gltf());
+        app.insert_resource(items.clone())
+            .insert_resource(gltfs)
+            .insert_resource(crate::loading::GameAssets::test_stub(&items, pickup_handle));
+        let stack = Pickup {
+            item: ItemKind::Scrap,
+            quantity: 2,
+        };
+        let saved = std::sync::Arc::new(vec![
+            Saved {
+                stack,
+                area: Area::Surface,
+                position: [1.0, 2.0, 3.0],
+            },
+            Saved {
+                stack,
+                area: Area::WormNest,
+                position: [1.0, 2.0, 3.0],
+            },
+        ]);
+        let spawned = saved.clone();
+        app.world_mut()
+            .run_system_once(
+                move |items: Res<Items>,
+                      mut commands: Commands,
+                      assets: Res<GameAssets>,
+                      gltfs: Res<Assets<Gltf>>| {
+                    spawn_saved_pickups_for_area(
+                        &items,
+                        &mut commands,
+                        &assets,
+                        &gltfs,
+                        &spawned,
+                        Area::WormNest,
+                    );
+                },
+            )
+            .expect("saved pickup spawn system");
+        app.world_mut().flush();
+        let found: Vec<_> = {
+            let mut query = app
+                .world_mut()
+                .query::<(&Pickup, &PickupArea, &Transform, &WorldAssetRoot)>();
+            query
+                .iter(app.world())
+                .map(|(found_stack, owner, transform, _)| {
+                    (*found_stack, owner.0, transform.translation)
+                })
+                .collect()
+        };
+        assert_eq!(
+            found,
+            vec![(stack, Area::WormNest, Vec3::new(1.0, 2.0, 3.0))],
+            "only the requested Area's identical stack spawns, with its ownership"
+        );
+        assert_eq!(saved[0].area, Area::Surface);
+    }
+
     #[test]
     fn core_cannot_be_duplicated_or_dropped() {
         let mut bag = Inventory::default();
