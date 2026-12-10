@@ -28,6 +28,9 @@ use bevy::{
     prelude::*,
     window::PrimaryWindow,
 };
+use std::time::{Duration, Instant};
+
+const RELAY_BACKSTOP: Duration = Duration::from_secs(45);
 
 #[derive(Resource, Debug, Default)]
 pub(super) enum Check {
@@ -59,7 +62,9 @@ pub(super) enum Check {
         baseline: XpBaseline,
     },
     EnterRelay,
-    Done,
+    WaitRelay {
+        requested: Instant,
+    },
 }
 
 // The world smoke exercises retaliation. This scene isolates Nemi's solo quest route.
@@ -129,8 +134,10 @@ pub(super) fn drive(
     ),
     spatial: SpatialQuery,
     commands: SmokeCommands,
-    exit: MessageWriter<AppExit>,
 ) {
+    if matches!(*stage, Check::WaitRelay { .. }) {
+        return;
+    }
     let Ok((entity, player, dodge, transform, thrust, xp, progress, discovered)) =
         avatar.single_mut()
     else {
@@ -198,12 +205,35 @@ pub(super) fn drive(
         | Check::CoreNotice
         | Check::InstallCore
         | Check::BeaconNotice { .. }
-        | Check::EnterRelay
-        | Check::Done => check_solo_route(
-            stage, quest, dialogue, &catalog, bag, lights, animations, keys, orbit, commands, exit,
+        | Check::EnterRelay => check_solo_route(
+            stage, quest, dialogue, &catalog, bag, lights, animations, keys, orbit, commands,
             player, dodge, transform, thrust, position, dead, collider, death, xp, progress,
             discovered, &locations, fixture, near, place,
         ),
+        Check::WaitRelay { .. } => {}
+    }
+}
+
+pub(super) fn check_relay_landing(
+    stage: Res<Check>,
+    state: Res<State<crate::GameState>>,
+    player: Query<&Player>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    let Check::WaitRelay { requested } = *stage else {
+        return;
+    };
+    assert!(
+        requested.elapsed() < RELAY_BACKSTOP,
+        "Nemi smoke timed out entering the Relay"
+    );
+    if *state.get() == crate::GameState::Playing
+        && player
+            .single()
+            .is_ok_and(|player| player.area == Area::OldRelay && player.grounded)
+    {
+        info!("NEMI SMOKE PASS: fled, returned, awarded kill and beacon XP, and entered the Relay");
+        exit.write(AppExit::Success);
     }
 }
 
@@ -441,7 +471,6 @@ fn check_solo_route(
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut orbit: ResMut<Orbit>,
     mut commands: SmokeCommands,
-    mut exit: MessageWriter<AppExit>,
     mut player: Mut<Player>,
     mut dodge: Mut<Dodge>,
     mut transform: Mut<Transform>,
@@ -551,14 +580,9 @@ fn check_solo_route(
             if !dialogue.is_open() && near(InteractionTarget::Dungeon(DungeonTarget::Hatch)) =>
         {
             keys.press(KeyCode::KeyE);
-            *stage = Check::Done;
-        }
-        Check::Done => {
-            assert_eq!(player.area, Area::OldRelay);
-            info!(
-                "NEMI SMOKE PASS: fled, returned, and awarded XP for the kill and the solo beacon quest"
-            );
-            exit.write(AppExit::Success);
+            *stage = Check::WaitRelay {
+                requested: Instant::now(),
+            };
         }
         _ => {}
     }

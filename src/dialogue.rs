@@ -456,10 +456,10 @@ impl Dialogue {
         self.revision
     }
 
-    #[cfg(test)]
     pub(crate) fn clear(&mut self) {
         self.replace(None);
         self.closing = false;
+        self.selected_topic = None;
     }
 
     pub(crate) fn text(&self) -> Option<&str> {

@@ -56,9 +56,8 @@ pub(crate) struct OutpostSecurity {
 }
 
 impl OutpostSecurity {
-    pub(crate) fn defends(&self, area: Area, target: Vec3) -> bool {
+    pub(crate) fn defends(&self, target: Vec3) -> bool {
         self.hostile
-            && area == Area::Surface
             && target.xz().distance_squared(OUTPOST_CENTER_XZ)
                 <= OUTPOST_RADIUS_M * OUTPOST_RADIUS_M
     }
@@ -208,7 +207,7 @@ fn plan_guard_actions(
     placements: Res<Placements>,
     security: Res<OutpostSecurity>,
     spatial: SpatialQuery,
-    players: Query<(Entity, &Player, &Transform), (Without<GuardPost>, Without<Dead>)>,
+    players: Query<(Entity, &Transform), (With<Player>, Without<GuardPost>, Without<Dead>)>,
     mut guards: Query<
         (
             Entity,
@@ -224,7 +223,7 @@ fn plan_guard_actions(
         (Without<Player>, Without<Dead>),
     >,
 ) {
-    let Ok((player, controller, target)) = players.single() else {
+    let Ok((player, target)) = players.single() else {
         return;
     };
     for (entity, post, mut pose, mut movement, mut action, attack, equipment, bag, limits) in
@@ -234,7 +233,7 @@ fn plan_guard_actions(
         movement.speed =
             limits.ground_speed(bag.carried_weight_hg(equipment, &items), action.chase_speed);
         action.ready = None;
-        if !security.defends(controller.area, target.translation) {
+        if !security.defends(target.translation) {
             let home = placements.guard_post(*post).home();
             if pose.translation.xz().distance(home.translation.xz()) > HOME_STOP_DISTANCE_M {
                 movement.destination = Some(home.translation);
@@ -299,7 +298,7 @@ fn strike(
     dialogue: Res<Dialogue>,
     time: Res<Time>,
     spatial: SpatialQuery,
-    player: Query<(Entity, &Player, &Transform), Without<Dead>>,
+    player: Query<(Entity, &Transform), (With<Player>, Without<Dead>)>,
     mut guards: Query<
         (
             Entity,
@@ -314,11 +313,12 @@ fn strike(
     >,
     mut hits: MessageWriter<Hit>,
 ) {
-    let target = player.single().ok().filter(|(_, player, pose)| {
-        !dialogue.is_open() && security.defends(player.area, pose.translation)
-    });
+    let target = player
+        .single()
+        .ok()
+        .filter(|(_, pose)| !dialogue.is_open() && security.defends(pose.translation));
     for (entity, pose, equipment, melee, ranks, mut action, mut attack) in &mut guards {
-        let Some((player, _, _)) = target else {
+        let Some((player, _)) = target else {
             attack.cancel();
             action.ready = None;
             continue;
@@ -587,15 +587,14 @@ mod tests {
     fn the_alarm_survives_leaving_the_outpost_and_applies_again_on_return() {
         let mut security = OutpostSecurity::default();
         let center = Vec3::new(OUTPOST_CENTER_XZ.x, 0.0, OUTPOST_CENTER_XZ.y);
-        assert!(!security.defends(Area::Surface, center));
+        assert!(!security.defends(center));
         security.hostile = true;
         for entry in crate::content::test_placements().guard_posts() {
-            assert!(security.defends(Area::Surface, entry.home().translation));
+            assert!(security.defends(entry.home().translation));
         }
-        assert!(security.defends(Area::Surface, WorldLayout::Campaign.keeper()));
-        assert!(security.defends(Area::Surface, center + Vec3::X * OUTPOST_RADIUS_M));
-        assert!(!security.defends(Area::Surface, center + Vec3::X * (OUTPOST_RADIUS_M + 0.1)));
-        assert!(!security.defends(Area::OldRelay, center));
-        assert!(security.defends(Area::Surface, center));
+        assert!(security.defends(WorldLayout::Campaign.keeper()));
+        assert!(security.defends(center + Vec3::X * OUTPOST_RADIUS_M));
+        assert!(!security.defends(center + Vec3::X * (OUTPOST_RADIUS_M + 0.1)));
+        assert!(security.defends(center));
     }
 }

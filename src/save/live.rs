@@ -75,6 +75,8 @@ pub(super) struct LiveNpc {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct LiveAreaState {
     pub(super) encounters: BTreeMap<EncounterId, LiveEncounter>,
+    /// These records still use checkpoint pose and full-health semantics.
+    checkpoint_encounters: BTreeSet<EncounterId>,
     /// Remaining loose pickup stacks in this Area, keyed by nothing but
     /// their stack, owning Area, and pose: loose pickups have no stable
     /// ID, so identical stacks at one pose stay distinct entries.
@@ -129,8 +131,60 @@ impl LiveAreaRecords {
         self.state(Area::Surface).gate_elapsed
     }
 
-    fn set_absent(&mut self, area: Area, absent: bool) {
+    pub(crate) fn set_absent(&mut self, area: Area, absent: bool) {
         self.absent[area_index(area)] = absent;
+    }
+
+    pub(super) fn for_new_session(
+        checkpoint: Option<&Snapshot>,
+        placements: &Placements,
+        due: &[Area],
+    ) -> Self {
+        let mut records = Self::default();
+        for area in [Area::OldRelay, Area::WormNest] {
+            records.set_absent(area, true);
+        }
+        let Some(save) = checkpoint else {
+            return records;
+        };
+        for pickup in &save.pickups {
+            if pickup.area != Area::Surface {
+                records.state_mut(pickup.area).pickups.push(pickup.clone());
+            }
+        }
+        for placement in placements
+            .encounters()
+            .filter(|entry| entry.area != Area::Surface)
+        {
+            let id = EncounterId::Added(placement.id);
+            let class = placement.class();
+            let Some(saved) = save.encounters.get(&id) else {
+                continue;
+            };
+            if class.is_disposable() && due.contains(&placement.area) {
+                continue;
+            }
+            let state = records.state_mut(placement.area);
+            state.checkpoint_encounters.insert(id);
+            state.encounters.insert(
+                id,
+                LiveEncounter {
+                    actor: LiveActor {
+                        position: saved.actor.position,
+                        rotation: saved.actor.rotation,
+                        scale: Vec3::ONE.to_array(),
+                        health: 0.0,
+                        maximum: 0.0,
+                        dead: saved.actor.dead,
+                    },
+                    class,
+                    corpse_loot: save.corpse_loot.get(&id).cloned().unwrap_or_default(),
+                    player_contributed: save.experience.encounter_contributions.contains(&id),
+                    corpse_drop: None,
+                },
+            );
+        }
+        records
     }
 
     /// Apply one sleep turnover to absent records: heal every living
@@ -165,6 +219,9 @@ impl LiveAreaRecords {
                 state
                     .encounters
                     .retain(|_, record| !record.class.is_disposable());
+                state
+                    .checkpoint_encounters
+                    .retain(|id| state.encounters.contains_key(id));
                 if absent {
                     for entry in placements.renewing_pickups(area) {
                         collected.0.remove(&entry.id);
@@ -379,10 +436,6 @@ pub(crate) fn capture_area_records(world: &mut World, area: Area) {
 }
 
 /// How a rebuilt Area receives its live records.
-#[allow(
-    dead_code,
-    reason = "Recovery is exercised headless in #534 and scheduled by transfers in #537"
-)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum LiveRestoreMode {
     /// Successful re-entry: natural regeneration refills living actors
@@ -453,7 +506,8 @@ fn restore_encounters(world: &mut World, state: &LiveAreaState, mode: LiveRestor
         // against the terrain. Writing the raw catalog pose over it
         // would discard that grounding. Recovery and corpses take the
         // exact captured pose instead.
-        let keep_fresh_pose = mode == LiveRestoreMode::Reentry && !actor.dead;
+        let checkpoint = state.checkpoint_encounters.contains(&id);
+        let keep_fresh_pose = mode == LiveRestoreMode::Reentry && !actor.dead && !checkpoint;
         let corpse_drop = if actor.dead {
             match &record.corpse_drop {
                 Some(saved) => Some(saved.to_drop()),
@@ -472,7 +526,7 @@ fn restore_encounters(world: &mut World, state: &LiveAreaState, mode: LiveRestor
         if let Some(mut health) = world.get_mut::<Health>(entity) {
             if actor.dead {
                 health.set_current(0.0);
-            } else if mode == LiveRestoreMode::Reentry && regenerates {
+            } else if checkpoint || (mode == LiveRestoreMode::Reentry && regenerates) {
                 health.restore();
             } else {
                 health.set_current(actor.health);

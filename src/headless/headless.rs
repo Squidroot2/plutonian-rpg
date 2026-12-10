@@ -11,7 +11,7 @@ use crate::{
     attributes::{AttributeId, AttributeRanks},
     combat::{Dead, Health, Hit},
     content::{BackgroundId, Items, Locations, PlacedPickup, Placements, Powers, test_backgrounds},
-    dungeon::{DungeonProgress, DungeonTarget, UseDungeonTarget},
+    dungeon::{DungeonProgress, DungeonTarget},
     equipment::Equipment,
     experience::{Experience, ExperienceNotice, LevelGained},
     guard::{GuardPost, OutpostSecurity},
@@ -775,19 +775,25 @@ fn sleeping_heals_in_place_until_disposable_encounters_are_due_for_renewal() {
     let worm_id = EncounterId::Added(crate::content::ContentId::new("near_trail_worm"));
     let wounded_id = EncounterId::Added(crate::content::ContentId::new("far_trail_worm"));
     let relay_id = EncounterId::Added(crate::content::ContentId::new("relay_roach"));
+    super::power_relay(app.world_mut());
+    super::use_dungeon(&mut app, DungeonTarget::Hatch);
+    super::wait_for_transfer(&mut app, Area::OldRelay);
+    let relay = encounter(app.world_mut(), relay_id);
+    app.world_mut()
+        .get_mut::<Health>(relay)
+        .expect("roach health")
+        .set_current(1.0);
+    super::use_dungeon(&mut app, DungeonTarget::Exit);
+    super::wait_for_transfer(&mut app, Area::Surface);
+    outpost::place_player(&mut app, WorldLayout::Campaign.start());
     let world = app.world_mut();
     let worm = encounter(world, worm_id);
     let wounded = encounter(world, wounded_id);
-    let relay = encounter(world, relay_id);
     world
         .get_mut::<Transform>(wounded)
         .expect("worm pose")
         .translation
         .x += 3.0;
-    world
-        .get_mut::<Health>(relay)
-        .expect("roach health")
-        .set_current(1.0);
     let player = world.player_entity();
     world.write_message(Hit {
         source: player,
@@ -856,9 +862,6 @@ fn sleeping_heals_in_place_until_disposable_encounters_are_due_for_renewal() {
                 .is_empty()
         );
     }
-    assert_eq!(encounter(world, relay_id), relay);
-    let health = world.get::<Health>(relay).expect("roach health");
-    assert_eq!(health.current(), health.maximum());
     world.write_message(Hit {
         source: player,
         target: replacement,
@@ -866,7 +869,13 @@ fn sleeping_heals_in_place_until_disposable_encounters_are_due_for_renewal() {
         contact: None,
     });
     app.update();
-    assert_eq!(app.world().actor_data::<CharacterProgress>().level.get(), 2);
+    super::assert_resident(app.world_mut(), Area::Surface);
+    super::use_dungeon(&mut app, DungeonTarget::Hatch);
+    super::wait_for_transfer(&mut app, Area::OldRelay);
+    let restored = encounter(app.world_mut(), relay_id);
+    assert_ne!(restored, relay);
+    let health = app.world().get::<Health>(restored).expect("roach health");
+    assert_eq!(health.current(), health.maximum());
 }
 
 #[test]
@@ -1359,6 +1368,15 @@ fn bed_save_death_and_reload_restore_the_world() {
             .any(|name| matches!(name.as_str(), "Level-up overlay" | "Level-up burst")),
         "the restored player should have no level-up effects"
     );
+    super::assert_resident(app.world_mut(), Area::Surface);
+    super::use_dungeon(&mut app, DungeonTarget::Hatch);
+    super::wait_for_transfer(&mut app, Area::OldRelay);
+    assert_reloaded_relay(app.world_mut());
+    assert_eq!(
+        super::relay::gate_passage(&mut app),
+        None,
+        "restored gate must be clear"
+    );
 }
 
 fn prepare_saved_state(app: &mut App) {
@@ -1366,16 +1384,10 @@ fn prepare_saved_state(app: &mut App) {
     let mut rack = world.resource_mut::<WeaponRackStorage>();
     assert!(rack.deposit(ItemKind::FieldSpear, false));
     assert!(rack.deposit(ItemKind::Trident, false));
-    for action in [
-        QuestAction::TalkedToNemi,
-        QuestAction::RecoveredCore,
-        QuestAction::ReturnedCore,
-        QuestAction::EnteredRelay,
-    ] {
-        world.resource_mut::<QuestJournal>().record(action);
-    }
-    world.actor_data_mut::<Player>().area = Area::OldRelay;
-    world.trigger(UseDungeonTarget(DungeonTarget::Switch));
+    super::power_relay(world);
+    super::use_dungeon(app, DungeonTarget::Hatch);
+    super::wait_for_transfer(app, Area::OldRelay);
+    super::use_dungeon(app, DungeonTarget::Switch);
     step_until(app, 100, |world| {
         world.resource::<DungeonProgress>().gate_open()
     });
@@ -1388,7 +1400,6 @@ fn prepare_saved_state(app: &mut App) {
         .resource_mut::<QuestJournal>()
         .record(QuestAction::ReportedArchiveHushcap);
     world.resource_mut::<QuestJournal>().take_completion_xp();
-    world.actor_data_mut::<Player>().area = Area::Surface;
     for id in [
         EncounterId::Added(crate::content::ContentId::new("relay_roach")),
         EncounterId::Added(crate::content::ContentId::new("relay_archive_hushcap")),
@@ -1405,6 +1416,10 @@ fn prepare_saved_state(app: &mut App) {
             .clear();
         world.entity_mut(entity).insert(Dead).remove::<Collider>();
     }
+    super::use_dungeon(app, DungeonTarget::Exit);
+    super::wait_for_transfer(app, Area::Surface);
+    outpost::place_player(app, WorldLayout::Campaign.start());
+    let world = app.world_mut();
     world.set_player_data((
         AttributeRanks::default().with_rank(AttributeId::Vitality, 7),
         CharacterProgress {
@@ -1523,27 +1538,6 @@ fn assert_restored_state(world: &mut World, old_player: Entity) {
     assert!(quest.has_occurred(QuestAction::ReportedArchiveHushcap));
     assert!(!quest.has_occurred(QuestAction::AttackedNemi));
     assert!(world.resource::<DungeonProgress>().gate_open());
-    for id in [
-        EncounterId::Added(crate::content::ContentId::new("relay_roach")),
-        EncounterId::Added(crate::content::ContentId::new("relay_archive_hushcap")),
-    ] {
-        let entity = encounter(world, id);
-        assert_eq!(
-            world
-                .get::<Health>(entity)
-                .expect("encounter has health")
-                .current(),
-            0.0
-        );
-        assert!(world.get::<Dead>(entity).is_some());
-        assert!(world.get::<Collider>(entity).is_none());
-        assert!(
-            world
-                .get::<CorpseLoot>(entity)
-                .expect("encounter has loot")
-                .is_empty()
-        );
-    }
     let guards: Vec<_> = world
         .query::<(Entity, &GuardPost, &Transform, &Health)>()
         .iter(world)
@@ -1567,23 +1561,8 @@ fn assert_restored_state(world: &mut World, old_player: Entity) {
     world
         .run_system_once(
             move |spatial: SpatialQuery,
-                  player: Single<(Entity, &Collider), With<Player>>,
                   children: Query<&Children>,
                   worn: Query<&crate::equipment::WornEquipment>| {
-                let (entity, capsule) = *player;
-                assert!(
-                    spatial
-                        .cast_shape(
-                            capsule,
-                            crate::dungeon::ORIGIN + Vec3::new(0.0, 0.91, -16.1),
-                            Quat::IDENTITY,
-                            Dir3::NEG_Z,
-                            &ShapeCastConfig::from_max_distance(3.4),
-                            &SpatialQueryFilter::from_excluded_entities([entity])
-                        )
-                        .is_none(),
-                    "restored gate must be clear"
-                );
                 for (entity, _, pose, _) in &guards {
                     let floor = spatial
                         .cast_ray(
@@ -1606,7 +1585,32 @@ fn assert_restored_state(world: &mut World, old_player: Entity) {
                 }
             },
         )
-        .expect("gate probe system must run");
+        .expect("restored guard posts and equipment must be ready to inspect");
+}
+
+fn assert_reloaded_relay(world: &mut World) {
+    for id in ["relay_roach", "relay_archive_hushcap"] {
+        let entity = encounter(
+            world,
+            EncounterId::Added(crate::content::ContentId::new(id)),
+        );
+        assert_eq!(
+            world
+                .get::<Health>(entity)
+                .expect("encounter health")
+                .current(),
+            0.0
+        );
+        assert!(world.get::<Dead>(entity).is_some());
+        assert!(world.get::<Collider>(entity).is_none());
+        assert!(
+            world
+                .get::<CorpseLoot>(entity)
+                .expect("encounter loot")
+                .is_empty()
+        );
+    }
+    assert!(world.resource::<DungeonProgress>().gate_open());
 }
 
 #[test]

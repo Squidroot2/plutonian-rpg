@@ -161,6 +161,8 @@ Show the failure without granting destination discovery, quest credit, sleep eff
 If rebuilding the source also fails, keep play paused and offer retry or explicit checkpoint recovery.
 Apply the same transfer mechanism to out-of-bounds recovery from an interior,
 preserving the existing progress-safe return to Surface.
+If that transfer fails and the interior is playable,
+return the player to their last grounded interior pose so the fall does not immediately repeat.
 Falling out of bounds on Surface needs no Area transfer.
 
 ## Session-wide presentation and asset residency

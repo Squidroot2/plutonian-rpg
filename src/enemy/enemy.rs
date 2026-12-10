@@ -150,7 +150,6 @@ pub(crate) struct MeleePursuit {
     pub(crate) phase: MeleePhase,
     home: Transform,
     bite: Bite,
-    area: Area,
     sight_range: f32,
     leash_radius: f32,
     attack_origin: Vec3,
@@ -168,7 +167,6 @@ impl MeleePursuit {
             phase: MeleePhase::Waiting,
             home,
             bite,
-            area: Area::Surface,
             sight_range: profile.sight_range,
             leash_radius: profile.leash_radius,
             attack_origin: profile.attack_origin,
@@ -551,10 +549,7 @@ pub(crate) fn spawn_ground_melee_with_profile(
         class,
         config.body,
         (
-            MeleePursuit {
-                area,
-                ..MeleePursuit::with_profile(home, config.bite, profile)
-            },
+            MeleePursuit::with_profile(home, config.bite, profile),
             config.movement.with_turn_speed(profile.turn_speed),
             RigidBody::Kinematic,
             CustomPositionIntegration,
@@ -696,7 +691,7 @@ fn ground_encounter(
 fn plan_actions(
     time: Res<Time<Fixed>>,
     spatial: SpatialQuery,
-    player: Query<(Entity, &Player, &Transform), Without<Dead>>,
+    player: Query<(Entity, &Transform), (With<Player>, Without<Dead>)>,
     mut enemies: Query<
         (
             Entity,
@@ -708,7 +703,7 @@ fn plan_actions(
     >,
     mut hits: MessageWriter<Hit>,
 ) {
-    let Ok((player_entity, controller, player_transform)) = player.single() else {
+    let Ok((player_entity, player_transform)) = player.single() else {
         return;
     };
     let delta = time.delta_secs();
@@ -720,12 +715,10 @@ fn plan_actions(
         let to_target = target - position;
         let sight = SpatialQueryFilter::from_excluded_entities([entity, player_entity]);
         let bite = pursuit.bite;
-        let same_area = pursuit.area == controller.area;
         let in_chamber = pursuit
             .chamber
             .is_none_or(|bounds| bounds.contains(target.xz()));
-        if same_area
-            && in_chamber
+        if in_chamber
             && matches!(
                 pursuit.phase,
                 MeleePhase::Windup(_) | MeleePhase::Recovery(_)
@@ -764,8 +757,7 @@ fn plan_actions(
             position.xz().distance(pursuit.home.translation.xz()) < pursuit.leash_radius
                 && target.xz().distance(pursuit.home.translation.xz()) < pursuit.leash_radius
         };
-        let sees_player = same_area
-            && within_leash
+        let sees_player = within_leash
             && to_target.length_squared() < pursuit.sight_range * pursuit.sight_range
             && visible();
         let near_home = position.xz().distance(pursuit.home.translation.xz()) < HOME_ARRIVAL_RADIUS;
@@ -1177,25 +1169,22 @@ pub(crate) mod tests {
         let queen = app
             .world_mut()
             .spawn((
-                MeleePursuit {
-                    area: Area::Surface,
-                    ..MeleePursuit::with_profile(
-                        home,
-                        Bite {
-                            range: 4.0,
-                            windup: 1.0,
-                            recovery: 1.0,
-                            damage: 30,
-                        },
-                        MeleeProfile {
-                            sight_range: 12.0,
-                            leash_radius: 2.0,
-                            attack_origin: crate::broodmother::ATTACK_ORIGIN,
-                            chamber: Some(chamber),
-                            turn_speed: 3.0,
-                        },
-                    )
-                },
+                MeleePursuit::with_profile(
+                    home,
+                    Bite {
+                        range: 4.0,
+                        windup: 1.0,
+                        recovery: 1.0,
+                        damage: 30,
+                    },
+                    MeleeProfile {
+                        sight_range: 12.0,
+                        leash_radius: 2.0,
+                        attack_origin: crate::broodmother::ATTACK_ORIGIN,
+                        chamber: Some(chamber),
+                        turn_speed: 3.0,
+                    },
+                ),
                 GroundMovement::new(2.0, 1.0),
                 home,
             ))

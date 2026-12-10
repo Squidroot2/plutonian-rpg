@@ -6,7 +6,6 @@ use crate::{
     dialogue::{Dialogue, DialogueCatalog},
     dungeon::{
         ARCHIVE_LOG, ArchiveGate, DungeonProgress, DungeonTarget, HATCH, ORIGIN, SEALED_HATCH,
-        UseDungeonTarget,
     },
     experience::{Experience, ExperienceNotice, ExperienceReward, test_support::earned},
     interaction::{CorpseLoot, InteractionTarget, Nearby, pointer_click},
@@ -51,8 +50,8 @@ fn old_relay_hatch_gate_and_log_follow_quest_progression() {
     ] {
         journal.record(action);
     }
-    use_target(&mut app, DungeonTarget::Hatch);
-    step_until(&mut app, 30, |world| world.actor_data::<Player>().grounded);
+    super::use_dungeon(&mut app, DungeonTarget::Hatch);
+    super::wait_for_transfer(&mut app, Area::OldRelay);
     let relay_landing = app.world().actor_data::<Transform>().translation;
     assert_eq!(app.world().actor_data::<Player>().area, Area::OldRelay);
     assert!((relay_landing.y - (ORIGIN.y + 0.9)).abs() < 0.1);
@@ -66,14 +65,14 @@ fn old_relay_hatch_gate_and_log_follow_quest_progression() {
         )
     );
 
-    use_target(&mut app, DungeonTarget::SurveyLog);
+    super::use_dungeon(&mut app, DungeonTarget::SurveyLog);
     assert!(!app.world().resource::<Dialogue>().is_open());
     assert!(
         !app.world()
             .resource::<QuestJournal>()
             .is_complete(OLD_RELAY)
     );
-    use_target(&mut app, DungeonTarget::Switch);
+    super::use_dungeon(&mut app, DungeonTarget::Switch);
     assert!(!app.world().resource::<DungeonProgress>().gate_open());
     step_until(&mut app, 100, |world| {
         world.resource::<DungeonProgress>().gate_open()
@@ -94,7 +93,7 @@ fn old_relay_hatch_gate_and_log_follow_quest_progression() {
         .resource::<QuestJournal>()
         .completion_reward(OLD_RELAY)
         .expect("the relay has a completion reward");
-    use_target(&mut app, DungeonTarget::SurveyLog);
+    super::use_dungeon(&mut app, DungeonTarget::SurveyLog);
     app.update();
     assert_notice(app.world(), ARCHIVE_LOG);
     assert_eq!(earned_xp(app.world()), before + reward);
@@ -122,7 +121,7 @@ fn old_relay_hatch_gate_and_log_follow_quest_progression() {
         None
     );
     tap_key(&mut app, KeyCode::KeyE, "e");
-    use_target(&mut app, DungeonTarget::SurveyLog);
+    super::use_dungeon(&mut app, DungeonTarget::SurveyLog);
     app.update();
     assert_eq!(
         earned_xp(app.world()),
@@ -133,10 +132,6 @@ fn old_relay_hatch_gate_and_log_follow_quest_progression() {
 
     defeat_and_loot_relay_encounters(&mut app, hushcap);
     leave_and_revisit_relay(&mut app);
-}
-
-fn use_target(app: &mut App, target: DungeonTarget) {
-    app.world_mut().trigger(UseDungeonTarget(target));
 }
 
 fn assert_notice(world: &World, id: crate::dialogue::NoticeId) {
@@ -153,7 +148,7 @@ fn earned_xp(world: &World) -> u64 {
     )
 }
 
-fn gate_passage(app: &mut App) -> Option<Entity> {
+pub(super) fn gate_passage(app: &mut App) -> Option<Entity> {
     app.world_mut()
         .run_system_once(
             |spatial: SpatialQuery, player: Single<(Entity, &Collider), With<Player>>| {
@@ -344,8 +339,8 @@ fn loot(app: &mut App, entity: Entity, offset: Vec3, item: ItemKind) {
 }
 
 fn leave_and_revisit_relay(app: &mut App) {
-    use_target(app, DungeonTarget::Exit);
-    step_until(app, 30, |world| world.actor_data::<Player>().grounded);
+    super::use_dungeon(app, DungeonTarget::Exit);
+    super::wait_for_transfer(app, Area::Surface);
     assert_eq!(app.world().actor_data::<Player>().area, Area::Surface);
     assert!(
         (app.world()
@@ -380,8 +375,8 @@ fn leave_and_revisit_relay(app: &mut App) {
     );
     tap_key(app, KeyCode::Escape, "");
 
-    use_target(app, DungeonTarget::Hatch);
-    step_until(app, 30, |world| world.actor_data::<Player>().grounded);
+    super::use_dungeon(app, DungeonTarget::Hatch);
+    super::wait_for_transfer(app, Area::OldRelay);
     assert_eq!(app.world().actor_data::<Player>().area, Area::OldRelay);
     assert_eq!(gate_passage(app), None);
     for (id, item) in [(ROACH, ItemKind::RoachMeat), (HUSHCAP, ItemKind::Mycelium)] {
@@ -396,10 +391,7 @@ fn leave_and_revisit_relay(app: &mut App) {
         assert!(app.world().actor_data::<Inventory>().count(item) > 0);
     }
     app.world_mut().actor_data_mut::<Transform>().translation.y = -20.0;
-    step_until(app, 50, |world| {
-        let player = world.actor_data::<Player>();
-        player.area == Area::Surface && player.grounded
-    });
+    super::wait_for_transfer(app, Area::Surface);
     assert!(
         app.world()
             .actor_data::<Transform>()

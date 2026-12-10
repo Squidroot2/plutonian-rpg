@@ -122,6 +122,7 @@ pub(super) struct WormNestShotDrive<'w, 's> {
     windows: Query<'w, 's, Entity, With<Window>>,
     cameras: Query<'w, 's, Entity, With<FollowCamera>>,
     captures: Query<'w, 's, (), With<Screenshot>>,
+    targets: Query<'w, 's, (Entity, &'static DungeonTarget)>,
     out_dir: Res<'w, OutputDir>,
     player: Single<
         'w,
@@ -166,7 +167,9 @@ pub(super) fn drive(mut drive: WormNestShotDrive) {
         {
             advance_after_room(&mut drive, &filter, index);
         }
-        ShotStep::WormNest(Step::WaitDescend) if drive.player.1.area == Area::WormNest => {
+        ShotStep::WormNest(Step::WaitDescend)
+            if drive.player.1.area == Area::WormNest && drive.player.1.grounded =>
+        {
             place_shot(&mut drive, &filter, 1);
             *drive.step = ShotStep::WormNest(Step::Settle {
                 index: 1,
@@ -179,9 +182,14 @@ pub(super) fn drive(mut drive: WormNestShotDrive) {
 
 fn advance_after_room(drive: &mut WormNestShotDrive, filter: &SpatialQueryFilter, index: usize) {
     if index == 0 {
-        drive
-            .commands
-            .trigger(UseDungeonTarget(DungeonTarget::WormNestEntrance));
+        let entrance = drive
+            .targets
+            .iter()
+            .find_map(|(entity, target)| {
+                (*target == DungeonTarget::WormNestEntrance).then_some(entity)
+            })
+            .expect("the Surface cove has its entrance");
+        drive.commands.trigger(UseDungeonTarget(entrance));
         *drive.step = ShotStep::WormNest(Step::WaitDescend);
     } else if index + 1 < SHOTS.len() {
         let next = index + 1;

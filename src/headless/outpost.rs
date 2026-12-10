@@ -440,22 +440,27 @@ fn check_pillars(
 
 #[test]
 fn shipped_worms_are_grounded_and_leave_the_surface_route_clear() {
-    playing_game()
-        .world_mut()
-        .run_system_once(check_worm_sites)
+    let mut app = playing_game();
+    app.world_mut()
+        .run_system_once_with(
+            check_worm_sites,
+            ["near_trail_worm", "far_trail_worm", "cavern_worm"],
+        )
         .expect("shipped worm sites must be ready to probe");
+    super::power_relay(app.world_mut());
+    super::use_dungeon(&mut app, crate::dungeon::DungeonTarget::Hatch);
+    super::wait_for_transfer(&mut app, crate::world::Area::OldRelay);
+    app.world_mut()
+        .run_system_once_with(check_worm_sites, ["relay_junction_worm"])
+        .expect("the Relay worm site must be ready to probe");
 }
 
-fn check_worm_sites(
+fn check_worm_sites<const N: usize>(
+    In(sites): In<[&'static str; N]>,
     worms: Query<(Entity, &Transform, &Collider, &crate::save::EncounterId), With<Worm>>,
     spatial: SpatialQuery,
 ) {
-    for key in [
-        "near_trail_worm",
-        "far_trail_worm",
-        "cavern_worm",
-        "relay_junction_worm",
-    ] {
+    for key in sites {
         let (entity, pose, body, _) = worms
             .iter()
             .find(|(_, _, _, id)| id.key().as_str() == key)

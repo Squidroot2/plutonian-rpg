@@ -158,8 +158,7 @@ impl Plugin for SmokePlugin {
                 bench::drive
                     .after(InputSystems)
                     .before(crate::player::input)
-                    .before(crate::ui::pause)
-                    .run_if(in_state(GameState::Playing)),
+                    .before(crate::ui::pause),
             );
         } else if self.arena {
             app.insert_resource(WorldLayout::SmokeArena)
@@ -179,6 +178,7 @@ impl Plugin for SmokePlugin {
                 .add_plugins((InventorySmokePlugin, EquipmentSmokePlugin, SpearSmokePlugin));
         } else if self.nemi {
             app.init_resource::<nemi::Check>()
+                .add_systems(Update, nemi::check_relay_landing)
                 .add_systems(
                     OnEnter(GameState::Playing),
                     nemi::isolate_keeper.run_if(run_once),
@@ -256,7 +256,11 @@ fn report_timing(
 ) {
     let in_world = !matches!(
         state.get(),
-        GameState::Boot | GameState::Title | GameState::Loading | GameState::Failed
+        GameState::Boot
+            | GameState::Title
+            | GameState::Loading
+            | GameState::Transferring
+            | GameState::Failed
     );
     samples.record(in_world);
     *frames += 1;

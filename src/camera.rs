@@ -45,14 +45,19 @@ impl Plugin for FollowCameraPlugin {
             .add_systems(
                 PreUpdate,
                 look.after(crate::ui::pause)
+                    .run_if(crate::world::transfer::input_unlocked)
                     .run_if(in_state(GameState::Playing)),
             )
             .add_systems(Update, cursor.after(InteractionSystems))
             .add_systems(
                 PostUpdate,
-                follow
-                    .before(TransformSystems::Propagate)
-                    .run_if(in_state(GameState::Playing)),
+                follow.before(TransformSystems::Propagate).run_if(
+                    |state: Res<State<GameState>>,
+                     transfer: Option<Res<crate::world::transfer::Transfer>>| {
+                        *state.get() == GameState::Playing
+                            || transfer.is_some_and(|transfer| transfer.revealing())
+                    },
+                ),
             );
     }
 }
