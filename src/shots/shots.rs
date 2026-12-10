@@ -1,7 +1,4 @@
-mod cast;
-mod crafting;
-mod map;
-mod worm_nest;
+use super::{cast, crafting, map, worm_nest};
 
 use crate::{
     CombatAudio, GameState, add_desktop_rendering, add_game_plugins,
@@ -54,9 +51,9 @@ const USAGE: &str = "Usage: plutonian-shots [--map | --cast | --crafting | --wor
     --worm-nest Capture the Worm Nest surface entrance and staged interior rooms.";
 const SHOT_WIDTH: u32 = 1280;
 const SHOT_HEIGHT: u32 = 800;
-const FRAME_STEP: Duration = Duration::from_millis(20);
+pub(super) const FRAME_STEP: Duration = Duration::from_millis(20);
 const TITLE_SETTLE_DELAY: Duration = Duration::from_millis(250);
-const SETTLE_FRAMES: u8 = 4;
+pub(super) const SETTLE_FRAMES: u8 = 4;
 const WALL_TIMEOUT: Duration = Duration::from_mins(5);
 
 const PLAYER_NAME: &str = "Plutonian";
@@ -68,7 +65,7 @@ const CAVERN_CHAMBER_SPOT: Vec3 = Vec3::new(6.4, CHAMBER_FLOOR_Y + 3.0, 130.0);
 const CAVERN_LOOK_TARGET: Vec3 = Vec3::new(4.6, CHAMBER_FLOOR_Y + 1.5, 124.4);
 
 #[derive(Resource)]
-struct OutputDir(PathBuf);
+pub(super) struct OutputDir(pub(super) PathBuf);
 
 #[derive(Resource, Default, Debug, Clone, Copy, PartialEq, Eq)]
 enum ShotSuite {
@@ -87,7 +84,7 @@ struct ShotOptions {
 }
 
 #[derive(Resource, Default, Debug, Clone, Copy, PartialEq, Eq)]
-enum ShotStep {
+pub(super) enum ShotStep {
     #[default]
     TitleReady,
     WaitTitleCapture(Entity),
@@ -252,7 +249,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Option<ShotOpt
         .ok_or_else(|| format!("--out is required\n{USAGE}"))
 }
 
-fn capture_to(commands: &mut Commands, out_dir: &Path, filename: &str) -> Entity {
+pub(super) fn capture_to(commands: &mut Commands, out_dir: &Path, filename: &str) -> Entity {
     let path = out_dir.join(filename);
     commands
         .spawn(Screenshot::primary_window())
@@ -623,7 +620,7 @@ fn drive_ui_steps(drive: &mut WorldDrive) {
     }
 }
 
-fn place_player(
+pub(super) fn place_player(
     spatial: &SpatialQuery,
     filter: &SpatialQueryFilter,
     player: &mut Player,
@@ -676,7 +673,7 @@ fn watchdog(
     }
 }
 
-fn fail(exit: &mut MessageWriter<AppExit>, error: impl Display) {
+pub(super) fn fail(exit: &mut MessageWriter<AppExit>, error: impl Display) {
     error!("{error}");
     eprintln!("{error}");
     exit.write(AppExit::error());

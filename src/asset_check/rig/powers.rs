@@ -1,7 +1,8 @@
 //! Power casting art checks: shared cast gesture, Heal glow, and Crystal Bolt.
 
+use super::super::{Failures, Model, check_duration};
 use super::super::{geometry::world_bounds, require_node};
-use super::{Failures, Model, PoseTracks, check_duration};
+use super::PoseTracks;
 use crate::{
     asset_check::expectations::POSITION_TOLERANCE_M,
     equipment::{LEFT_SWORD_GRIP, RIGHT_SWORD_GRIP},

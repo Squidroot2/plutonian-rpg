@@ -1,3 +1,4 @@
+use super::ranged;
 #[cfg(test)]
 use crate::player::PlayerWorldExt as _;
 use crate::{
@@ -21,8 +22,6 @@ use avian3d::prelude::*;
 use az::{CheckedAs, SaturatingAs};
 use bevy::{prelude::*, world_serialization::WorldInstanceReady};
 use std::time::Duration;
-
-pub(crate) mod ranged;
 
 const SIGHT_RANGE: f32 = 7.0;
 const LEASH: f32 = 10.0;

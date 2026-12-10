@@ -1,7 +1,3 @@
-//! Learned recipes and the atomic crafting operation.
-
-pub(crate) mod stations;
-
 use std::collections::BTreeSet;
 
 use avian3d::prelude::SpatialQuery;

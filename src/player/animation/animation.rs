@@ -1,6 +1,6 @@
-use super::{
-    DODGE_ANIMATION_BLEND, Dodge, LOCOMOTION_ANIMATION_BLEND, MovementInput, Pace, RUN_SPEED,
-    WALK_SPEED,
+use super::super::{
+    Dodge, MovementInput, Pace,
+    movement::{DODGE_ANIMATION_BLEND, LOCOMOTION_ANIMATION_BLEND, RUN_SPEED, WALK_SPEED},
 };
 use crate::{
     combat_feedback::DeathAnimation,
@@ -18,8 +18,7 @@ use az::CheckedAs;
 use bevy::{animation::AnimationTargetId, prelude::*, world_serialization::WorldInstanceReady};
 use std::time::Duration;
 
-mod ranged_pose;
-use ranged_pose::{RangedCarry, RangedPose};
+use super::ranged_pose::{self, RangedCarry, RangedPose};
 
 #[derive(Component)]
 pub(crate) enum ActorVisual {
@@ -47,7 +46,7 @@ impl NpcGait {
 }
 
 #[derive(Component)]
-pub(super) struct AnimatedActor {
+pub(crate) struct AnimatedActor {
     owner: Entity,
     current: Option<BasePose>,
     ranged_nodes: [Option<AnimationNodeIndex>; 2],
@@ -208,7 +207,7 @@ impl From<Gait> for usize {
 }
 
 impl Gait {
-    pub(super) fn for_player(player: &Player, face_travel: bool) -> Self {
+    pub(crate) fn for_player(player: &Player, face_travel: bool) -> Self {
         if !player.grounded {
             return Self::Jump;
         }
@@ -249,7 +248,7 @@ impl Gait {
         }
     }
 
-    pub(super) fn playback_speed(self, pace: Pace, aiming: bool, blocking: bool) -> f32 {
+    pub(crate) fn playback_speed(self, pace: Pace, aiming: bool, blocking: bool) -> f32 {
         match self {
             Self::Idle | Self::Jump => 1.0,
             _ if blocking => crate::blocking::BLOCK_SPEED_MPS / WALK_SPEED,
@@ -261,9 +260,9 @@ impl Gait {
 }
 
 /// Clips in one locomotion block, in `Gait` order.
-const LOCOMOTION_LEN: usize = 11;
+pub(super) const LOCOMOTION_LEN: usize = 11;
 const SPEAR_LOCOMOTION_START: usize = LOCOMOTION_LEN;
-const SWORD_LOCOMOTION_START: usize = LOCOMOTION_LEN * 2;
+pub(super) const SWORD_LOCOMOTION_START: usize = LOCOMOTION_LEN * 2;
 const SPEAR_THRUST_CLIP: usize = LOCOMOTION_LEN * 3;
 const SWORD_MAIN_SLASH_CLIP: usize = SPEAR_THRUST_CLIP + 1;
 const SWORD_OFF_SLASH_CLIP: usize = SWORD_MAIN_SLASH_CLIP + 1;
@@ -374,12 +373,12 @@ pub(crate) const WEAPON_ARM_BONES: [[&str; 2]; 2] = [["arm-1", "forearm-1"], ["a
 pub struct AnimationLibrary {
     pub graph: Handle<AnimationGraph>,
     pub nodes: [AnimationNodeIndex; CLIPS.len()],
-    masks: WeaponAnimations,
+    pub(super) masks: WeaponAnimations,
 }
 
 pub(crate) struct WeaponAnimations {
     sword_guards: [AnimationNodeIndex; 2],
-    ranged: ranged_pose::RangedAnimations,
+    pub(super) ranged: ranged_pose::RangedAnimations,
 }
 
 impl AnimationLibrary {
@@ -573,7 +572,7 @@ pub(crate) fn bind_actor_animation(
     }
 }
 
-pub(super) fn animate(
+pub(crate) fn animate(
     items: Res<Items>,
     library: Res<AnimationLibrary>,
     actors: Query<
@@ -762,13 +761,13 @@ fn play_base(
     }
 }
 
-pub(super) fn freeze(mut players: Query<&mut AnimationPlayer>, mut input: ResMut<MovementInput>) {
+pub(crate) fn freeze(mut players: Query<&mut AnimationPlayer>, mut input: ResMut<MovementInput>) {
     *input = MovementInput::default();
     for mut player in &mut players {
         player.pause_all();
     }
 }
-pub(super) fn resume(mut players: Query<&mut AnimationPlayer>) {
+pub(crate) fn resume(mut players: Query<&mut AnimationPlayer>) {
     for mut player in &mut players {
         player.resume_all();
     }

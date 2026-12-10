@@ -1,0 +1,28 @@
+//! Headless app harnesses for checking gameplay logic without a window or renderer.
+//! It also verifies that shipped GLB collision scenes create Avian colliders
+//! and that bed-save rollback restores the shipped world's gameplay state.
+mod cave;
+mod crossing;
+mod headless;
+mod outpost;
+mod pickup_reachability;
+mod relay;
+mod worm_nest;
+pub(crate) use headless::*;
+
+use crate::headless_harness::{encounter, load_session, queue_key, tap_key};
+use crate::{
+    GameState,
+    combat::{Dead, Health, Hit},
+    content::Locations,
+    dungeon::{DungeonTarget, UseDungeonTarget},
+    equipment::Equipment,
+    experience::Experience,
+    inventory::{Inventory, ItemKind},
+    player::{CharacterProgress, Player, PlayerWorldExt},
+    quest::{QuestAction, QuestJournal, QuestStatus},
+    save::{Bed, EncounterId, RunSave, SaveAtBed},
+    world::{Area, WorldLayout},
+};
+use avian3d::prelude::*;
+use bevy::prelude::*;

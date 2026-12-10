@@ -1,4 +1,4 @@
-pub(crate) mod progression;
+use super::{animation, progression};
 pub(crate) use progression::{CharacterProgress, SavedProgress};
 
 use crate::{
@@ -17,9 +17,17 @@ use crate::{
     world::Area,
 };
 use bevy::prelude::*;
-mod animation;
-mod movement;
 
+use super::movement::PLAYER_HIT_PROTECTION_SECONDS;
+#[cfg(test)]
+pub(crate) use super::movement::in_recovery_bounds;
+#[cfg(test)]
+use super::movement::{AIR_CONTROL_ACCEL_MPS2, SPRINT_SPEED};
+pub(crate) use super::movement::{
+    DODGE_KEY, Dodge, MovementInput, PLAYER_COLLIDER_LENGTH, PLAYER_COLLIDER_RADIUS,
+    PLAYER_GROUND_OFFSET, Pace, Stamina, face_camera, input, movement,
+};
+use super::movement::{FootstepCadence, footsteps};
 pub(crate) use animation::{
     ACTOR_DEATH_CLIP, ActorVisual, AnimationLibrary, CLIPS, NpcGait, PROFILE_CLIPS,
     SWORD_SLASH_CLIPS, WEAPON_ARM_BONES, add_weapon_animation_masks, bind_actor_animation,
@@ -33,19 +41,6 @@ pub(crate) use animation::{
 #[cfg(feature = "smoke")]
 pub(crate) use animation::{WEAPON_MASK_REFERENCE, add_weapon_mask_groups, preview_overlay_mask};
 use animation::{animate, freeze, resume};
-use movement::PLAYER_HIT_PROTECTION_SECONDS;
-#[cfg(test)]
-pub(crate) use movement::in_recovery_bounds;
-#[cfg(test)]
-use movement::{AIR_CONTROL_ACCEL_MPS2, SPRINT_SPEED};
-use movement::{
-    DODGE_ANIMATION_BLEND, FootstepCadence, LOCOMOTION_ANIMATION_BLEND, RUN_SPEED, WALK_SPEED,
-    footsteps,
-};
-pub(crate) use movement::{
-    DODGE_KEY, Dodge, MovementInput, PLAYER_COLLIDER_LENGTH, PLAYER_COLLIDER_RADIUS,
-    PLAYER_GROUND_OFFSET, Pace, Stamina, face_camera, input, movement,
-};
 
 pub struct PlayerPlugin;
 impl Plugin for PlayerPlugin {
@@ -161,10 +156,10 @@ pub struct Player {
     pub velocity: Vec3,
     pub grounded: bool,
     pub(crate) pace: Pace,
-    run_enabled: bool,
-    sprint_exhausted: bool,
-    jumping: bool,
-    movement_direction: Vec2,
+    pub(super) run_enabled: bool,
+    pub(super) sprint_exhausted: bool,
+    pub(super) jumping: bool,
+    pub(super) movement_direction: Vec2,
 }
 /// Access to the current player’s actor-owned data in systems.
 pub(crate) type PlayerRead<'w, 's, T> = Single<'w, 's, Ref<'static, T>, With<Player>>;
@@ -241,6 +236,7 @@ pub(crate) fn sync_defense(
 
 #[cfg(test)]
 mod tests {
+    use super::super::movement::{RUN_SPEED, WALK_SPEED};
     use super::*;
     use crate::content::test_items;
     use crate::{

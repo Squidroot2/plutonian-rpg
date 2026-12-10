@@ -1,21 +1,4 @@
-//! Loads and validates the authored gameplay catalogs used to build a session.
-//!
-//! Items, enemies, NPCs, and world placements are defined as RON assets and
-//! loaded together during boot. The catalogs are validated as a group before
-//! becoming resources; failures or timeouts send boot to the failed state.
-//! This module also defines the compact IDs shared by catalog references and
-//! save data.
-
-mod backgrounds;
-mod enemies;
-mod items;
-mod locations;
-mod npcs;
-mod placements;
-mod powers;
-mod recipes;
-#[cfg(test)]
-pub(crate) mod tests;
+use super::{backgrounds, enemies, items, locations, npcs, placements, powers, recipes};
 
 pub(crate) use backgrounds::{BackgroundId, Backgrounds};
 pub(crate) use enemies::{Enemies, EnemyArchetype, EnemyDefinition};
@@ -235,7 +218,7 @@ pub(crate) struct LoadedCatalogs {
     pub(crate) quests: Option<crate::quest::QuestCatalog>,
 }
 
-fn catalog_relative_path<T: Catalog>() -> &'static str {
+pub(super) fn catalog_relative_path<T: Catalog>() -> &'static str {
     T::PATH
         .strip_prefix("data://")
         .expect("catalog uses the data asset source")
@@ -378,7 +361,7 @@ pub(crate) fn read_ron<T: serde::de::DeserializeOwned>(path: std::path::PathBuf)
     })
 }
 
-fn validate_catalogs(
+pub(super) fn validate_catalogs(
     items: &Items,
     enemies: &Enemies,
     placements: &Placements,

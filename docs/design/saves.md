@@ -1,7 +1,7 @@
 # Save and Recovery Design
 
 This document describes the bed checkpoint, save file, title loading, and
-combat death recovery implemented by the [`save` module](../../src/save.rs)
+combat death recovery implemented by the [`save` module](../../src/save/mod.rs)
 and [`src/loading.rs`](../../src/loading.rs).
 The save system persists selected gameplay state and rebuilds the ECS session
 from it; it does not serialize the live Bevy world.
@@ -126,14 +126,14 @@ so a failed save leaves live state and the checkpoint untouched.
 
 The file begins with the six-byte `PLUT` header and a little-endian schema
 version, followed by a bitcode-encoded snapshot.
-The current schema is the version defined by the save header in `src/save.rs`, and it is the only supported format.
+The current schema is the version defined by the save header in `src/save/save.rs`, and it is the only supported format.
 It stores the player name in the snapshot and restores it when the run is loaded.
 It encodes item, encounter, dungeon, pickup, and NPC IDs as strings.
 Persistent NPC state is stored alongside the snapshot payload.
 
 There is no backward compatibility.
 When the schema changes,
-bump the version byte in `src/save.rs`,
+bump the version byte in `src/save/save.rs`,
 update the single decoder,
 and follow the [Version bump](../contributing/save_version_bump.md) checklist;
 saves written by any other version are rejected as unsupported
@@ -222,7 +222,8 @@ live progress.
 
 ## Ownership and extension
 
-[`src/save.rs`](../../src/save.rs) exposes the save module's API and defines the save header.
+[`src/save/mod.rs`](../../src/save/mod.rs) exposes the save module's API;
+[`src/save/save.rs`](../../src/save/save.rs) defines the save header.
 [`src/save/snapshot.rs`](../../src/save/snapshot.rs) defines and validates the runtime snapshot,
 and [`src/save/content_ids.rs`](../../src/save/content_ids.rs) defines the wire representation.
 [`src/save/io.rs`](../../src/save/io.rs) handles file and inspector I/O,
@@ -232,7 +233,7 @@ and [`src/save/slot.rs`](../../src/save/slot.rs) owns checkpoint and save-slot r
 records for absent Areas,
 and [`src/save/systems.rs`](../../src/save/systems.rs) assembles the bed snapshot and resets the session when loading.
 `src/ui/death_screen.rs` owns the combat death transition, fade and Continue action.
-`src/ui/title.rs` chooses fresh or saved runs, and `src/loading.rs` rebuilds
+`src/ui/title/title.rs` chooses fresh or saved runs, and `src/loading.rs` rebuilds
 the quest journal after assets load.
 World, quest, dungeon, inventory, equipment and actor plugins own their parts
 of spawning and restoration.

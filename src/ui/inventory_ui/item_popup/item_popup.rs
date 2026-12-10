@@ -1,23 +1,36 @@
+use super::super::*;
 use super::*;
 use crate::{
-    food::Meal,
+    content::Items,
+    controls::{Control, Keybinds},
+    equipment::{Equipment, UnequipRequest},
+    food::{EatFood, Meal},
+    inventory::{
+        EquippedConsumable, Inventory, InventoryNotice, ItemKind, ReadManual, SelectConsumable,
+    },
+    player::{Player, PlayerRead},
     powers::KnownPowers,
     ranged::{ChamberAction, ChamberTarget, HandleChamber, RangedCycle},
+    ui::{
+        format_weight_kg,
+        menu_ui::{self, BUTTON, DISABLED, MenuTab, PlayerMenu, SELECTED, column, set_display},
+        text_style as font,
+    },
 };
-
-mod preview;
+use bevy::{ecs::system::SystemParam, prelude::*};
+use strum::VariantArray;
 
 #[derive(Component)]
-pub(super) struct InventoryPanel;
+pub(crate) struct InventoryPanel;
 
 #[derive(Clone, Copy)]
-pub(super) struct PopupSelection {
+pub(crate) struct PopupSelection {
     row: InventoryRow,
     highlighted: Option<ItemAction>,
 }
 
 impl InventoryUiState {
-    pub(super) fn open_popup(&mut self) -> bool {
+    pub(crate) fn open_popup(&mut self) -> bool {
         if self.drop_is_open() || self.popup_is_open() {
             return false;
         }
@@ -231,7 +244,7 @@ impl ItemAction {
 #[derive(Event)]
 struct Activate(ItemAction);
 
-pub(super) fn register(app: &mut App) {
+pub(crate) fn register(app: &mut App) {
     app.add_observer(activate)
         .add_systems(
             Update,
@@ -683,8 +696,12 @@ fn refresh(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::equipment::EquipmentSlot;
+    use crate::player::PlayerWorldExt as _;
     use crate::{GameState, content::test_items, interaction::pointer_click};
+    use bevy::input::keyboard::KeyboardInput;
     use bevy::{input::mouse::AccumulatedMouseScroll, state::app::StatesPlugin};
+    use std::collections::BTreeMap;
 
     fn app(bag: Inventory, equipment: Equipment) -> App {
         let mut app = App::new();

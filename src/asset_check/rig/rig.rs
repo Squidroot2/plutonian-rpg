@@ -1,16 +1,13 @@
-mod musket;
-mod pistol;
-mod powers;
-mod spear;
 use az::CheckedAs;
 
-use super::{
+use super::super::{
     Animation, Bounds, Failures, Model, Property, Transform, check_clip_names, check_duration,
     expectations::*,
     gear::GearExpectations,
     geometry::{primitive_bounds, trs},
     require_node,
 };
+use super::{musket, pistol, powers, spear};
 use crate::{
     content::{ItemKind, Items},
     equipment::{
@@ -28,7 +25,7 @@ use crate::{
 use bevy::math::{Mat4, Vec3, Vec4};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub(super) fn check_character(
+pub(crate) fn check_character(
     model: &Model,
     models: &BTreeMap<String, Model>,
     gear: Option<&GearExpectations>,
@@ -120,7 +117,7 @@ fn animated_loop(values: &[[f32; 4]]) -> bool {
         && Vec4::from_array(*first).distance(Vec4::from_array(*last)) < POSITION_TOLERANCE_M
 }
 
-pub(super) fn check_weapons(
+pub(crate) fn check_weapons(
     model: &Model,
     items: &Items,
     models: &BTreeMap<String, Model>,
@@ -143,10 +140,10 @@ pub(super) fn check_weapons(
 }
 
 /// Character-space bounding envelope and arm clearance required for right-side rear holsters.
-pub(super) struct HolsterEnvelope {
-    pub(super) max_lateral_reach_m: f32,
-    pub(super) max_rear_z_m: f32,
-    pub(super) min_arm_clearance_m: f32,
+pub(crate) struct HolsterEnvelope {
+    pub(crate) max_lateral_reach_m: f32,
+    pub(crate) max_rear_z_m: f32,
+    pub(crate) min_arm_clearance_m: f32,
 }
 
 /// Segments per bone when sampling arm-to-holster proximity.
@@ -163,7 +160,7 @@ const HIP_HOLSTER_ENVELOPE: HolsterEnvelope = HolsterEnvelope {
 };
 
 /// Allow room for locomotion bob when resting on a level floor.
-pub(super) const HOLSTER_FLOOR_CLEARANCE_M: f32 = 0.15;
+pub(crate) const HOLSTER_FLOOR_CLEARANCE_M: f32 = 0.15;
 /// Hip holsters sit behind the rear hip along `spine`, rolled so wide
 /// crossguards and pickaxe heads stay behind the torso clear of swinging arms;
 /// the left mount mirrors this across X, matching `scripts/blender/assets.py`.
@@ -279,7 +276,7 @@ fn check_weapon_holsters(
     }
 }
 
-pub(super) fn check_holster_envelope(
+pub(crate) fn check_holster_envelope(
     model: &Model,
     parents: &[Option<usize>],
     right_holster: usize,
@@ -474,7 +471,7 @@ fn check_staff_holster(model: &Model, worn: Option<(&str, &Model)>, failures: &m
 }
 
 /// World transform of `index` in `model` at rest pose, reporting a failure if the parent chain cycles.
-pub(super) fn node_world_matrix(
+pub(crate) fn node_world_matrix(
     model: &Model,
     parents: &[Option<usize>],
     index: usize,
@@ -494,7 +491,7 @@ pub(super) fn node_world_matrix(
     Some(world)
 }
 
-pub(super) fn check_holster_clearance(
+pub(crate) fn check_holster_clearance(
     model: &Model,
     parents: &[Option<usize>],
     holster: usize,
@@ -505,7 +502,7 @@ pub(super) fn check_holster_clearance(
     failures: &mut Failures,
 ) {
     let Ok(bounds) =
-        super::geometry::world_bounds(worn).inspect_err(|error| failures.add(path, error))
+        super::super::geometry::world_bounds(worn).inspect_err(|error| failures.add(path, error))
     else {
         return;
     };
@@ -584,7 +581,7 @@ fn check_sword(model: &Model, worn: Option<(&str, &Model)>, failures: &mut Failu
     }
 }
 
-fn parents(model: &Model, failures: &mut Failures) -> Vec<Option<usize>> {
+pub(super) fn parents(model: &Model, failures: &mut Failures) -> Vec<Option<usize>> {
     let mut parents = vec![None; model.nodes.len()];
     for (parent, node) in model.nodes.iter().enumerate() {
         for &child in &node.children {
@@ -599,7 +596,7 @@ fn parents(model: &Model, failures: &mut Failures) -> Vec<Option<usize>> {
     parents
 }
 
-fn socket(
+pub(super) fn socket(
     slot: EquipmentSlot,
     handedness: Handedness,
     profile: Option<WeaponKind>,
@@ -613,7 +610,7 @@ fn socket(
         .bone
 }
 
-fn attack_frames(kind: WeaponKind) -> (u32, u32) {
+pub(super) fn attack_frames(kind: WeaponKind) -> (u32, u32) {
     let (impact, recovery) = kind.timing();
     (sample_frame(impact), sample_frame(recovery))
 }
@@ -625,13 +622,13 @@ fn sample_frame(seconds: f32) -> u32 {
         .expect("attack clip seconds times FPS is a small nonnegative frame number")
 }
 
-struct PoseTracks<'a> {
-    name: &'a str,
-    tracks: BTreeMap<(usize, Property), BTreeMap<u32, [f32; 4]>>,
+pub(super) struct PoseTracks<'a> {
+    pub(super) name: &'a str,
+    pub(super) tracks: BTreeMap<(usize, Property), BTreeMap<u32, [f32; 4]>>,
 }
 
 impl<'a> PoseTracks<'a> {
-    fn new(animation: &'a Animation, failures: &mut Failures) -> Self {
+    pub(super) fn new(animation: &'a Animation, failures: &mut Failures) -> Self {
         let mut tracks = BTreeMap::new();
         for track in &animation.tracks {
             let samples: BTreeMap<_, _> = track
@@ -661,7 +658,7 @@ impl<'a> PoseTracks<'a> {
         }
     }
 
-    fn local(&self, model: &Model, index: usize, frame: u32) -> Result<Mat4, String> {
+    pub(super) fn local(&self, model: &Model, index: usize, frame: u32) -> Result<Mat4, String> {
         let node = &model.nodes[index];
         let sample = |property| -> Result<Option<[f32; 4]>, String> {
             let Some(track) = self.tracks.get(&(index, property)) else {
@@ -707,7 +704,7 @@ impl<'a> PoseTracks<'a> {
         }
     }
 
-    pub(super) fn frames(&self, nodes: &[usize]) -> BTreeSet<u32> {
+    pub(crate) fn frames(&self, nodes: &[usize]) -> BTreeSet<u32> {
         let mut frames = BTreeSet::new();
         for ((node, _), samples) in &self.tracks {
             if nodes.contains(node) {
@@ -717,7 +714,7 @@ impl<'a> PoseTracks<'a> {
         frames
     }
 
-    pub(super) fn world_matrix(
+    pub(crate) fn world_matrix(
         &self,
         model: &Model,
         parents: &[Option<usize>],

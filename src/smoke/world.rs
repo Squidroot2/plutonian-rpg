@@ -1,12 +1,12 @@
 //! Desktop coverage for the shipped outpost and the rendered death screen.
-use super::{SmokeCommands, SmokeRun, capture, input::ui_pointer_location};
+use super::{SmokeCommands, capture, input::ui_pointer_location};
 use crate::{
     camera::Orbit,
     combat::{Dead, Hit},
     combat_feedback::DeathAnimation,
     player::Player,
     ui::death_screen::ContinueAfterDeath,
-    world::WorldLayout,
+    world::{SmokeRun, WorldLayout},
 };
 use bevy::{
     app::AppExit,

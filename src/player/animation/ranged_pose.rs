@@ -1,5 +1,9 @@
 use super::*;
-use crate::ranged::RangedPhase;
+use crate::equipment::WeaponKind;
+use crate::powers::CastCycle;
+use crate::ranged::{RangedCycle, RangedPhase};
+use crate::weapon::Hand;
+use bevy::prelude::*;
 #[cfg(feature = "smoke")]
 use strum::VariantArray;
 

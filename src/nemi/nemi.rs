@@ -1,4 +1,4 @@
-pub(crate) mod dialogue;
+use super::dialogue;
 
 use crate::{
     GameState,

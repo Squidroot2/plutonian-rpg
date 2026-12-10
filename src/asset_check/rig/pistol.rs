@@ -5,9 +5,10 @@
 //! the checks that are genuinely specific to the pistol.
 
 use super::super::require_node;
+use super::super::{Failures, Model};
 use super::{
-    Failures, HOLSTER_FLOOR_CLEARANCE_M, HolsterEnvelope, Model, PoseTracks,
-    check_holster_clearance, check_holster_envelope, node_world_matrix, parents,
+    HOLSTER_FLOOR_CLEARANCE_M, HolsterEnvelope, PoseTracks, check_holster_clearance,
+    check_holster_envelope, node_world_matrix, parents,
 };
 use crate::{
     asset_check::{expectations::POSITION_TOLERANCE_M, gear::GearExpectations},
@@ -195,8 +196,8 @@ fn check_grips(model: &Model, clips: &[(String, u16)], failures: &mut Failures) 
 fn check_clip_pair(
     model: &Model,
     pair: (&str, &str),
-    main: &super::Animation,
-    off: &super::Animation,
+    main: &super::super::Animation,
+    off: &super::super::Animation,
     [right, left]: [[usize; 3]; 2],
     end: u32,
     failures: &mut Failures,

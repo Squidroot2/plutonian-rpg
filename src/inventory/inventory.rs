@@ -1,3 +1,4 @@
+use super::entries;
 use avian3d::prelude::*;
 use az::CheckedAs;
 use bevy::{gltf::Gltf, prelude::*};
@@ -17,11 +18,9 @@ use crate::{
     world::{Area, SessionEntity, SpawnWorld, WorldLayout},
 };
 
-pub use crate::content::ItemKind;
+pub(crate) use crate::content::ItemKind;
 pub(crate) use entries::InventoryEntry;
 pub use entries::{Inventory, InventoryKey};
-
-pub(crate) mod entries;
 
 pub(crate) const HECTOGRAMS_PER_KILOGRAM: u64 = 10;
 
@@ -680,7 +679,7 @@ mod tests {
 
     #[test]
     fn bag_and_chest_entries_follow_the_catalog_type() {
-        let catalog = include_str!("../data/items/catalog.item.ron");
+        let catalog = include_str!("../../data/items/catalog.item.ron");
         let quest_catalog: Items =
             ron::from_str(&catalog.replace("kind: Bulky", "kind: QuestItem"))
                 .expect("catalog with a second quest item");

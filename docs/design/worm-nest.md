@@ -86,7 +86,7 @@ and award level-scaled XP.
   The tuning goal is an enemy that punishes hesitation in tight quarters
   without matching the durability of a full ice worm.
 - **Combat contract:**
-  reuses shared ground movement, pursuit, and bite resolution in `src/enemy.rs`.
+  reuses shared ground movement, pursuit, and bite resolution in `src/enemy/enemy.rs`.
   Its windup rears and splays its forelegs while brightening its throat,
   its forward-cone bite aligns visible jaw contact with the combat frame,
   and a brief recovery pause leaves an opening for counterattacks.
@@ -282,7 +282,7 @@ and without ever leaving the journal stuck after a valid kill.
   interior encounter placements, homes, and the Broodmother's `consequential: true` flag in `data/world/catalog.placement.ron`;
   quest definitions and transitions in `data/quests/catalog.quest.ron`.
 - **Runtime systems:**
-  shared ground pursuit, enemy model registry, and combat/death lifecycle in `src/enemy.rs`;
+  shared ground pursuit, enemy model registry, and combat/death lifecycle in `src/enemy/enemy.rs`;
   worm throat-fade convention in `src/worm.rs`;
   area identity and two-way transfer in `src/dungeon.rs`;
   quest state and action tracking in `src/quest.rs`;

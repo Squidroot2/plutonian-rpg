@@ -75,7 +75,7 @@ with fresh query access,
 and every mutation point
 stays enumerable.
 In code: the `DischargeChamber` observer in
-[`src/ranged.rs`](../../src/ranged.rs)
+[`src/ranged/ranged.rs`](../../src/ranged/ranged.rs)
 and the `FinishChamber` observer in
 [`src/ranged/handling.rs`](../../src/ranged/handling.rs),
 mirroring the equipment observers.
@@ -222,7 +222,7 @@ Smoke tests either must run on a desktop with a GPU
 or in xvfb with software rendering.
 xvfb is very slow, so normal CI does not run smoke tests.
 Smoke tests should only be a fallback 
-when behavior cannot be tested [headless](../../src/headless.rs).
+when behavior cannot be tested [headless](../../src/headless/headless.rs).
 
 ## Unfinished Work must be tracked
 
