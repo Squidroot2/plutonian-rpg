@@ -7,7 +7,7 @@ use crate::{
     save::EncounterId,
     storage::{ChestId, ChestStorage},
     terrain::ground_heading,
-    world::{Area, SpawnWorld, WorldLayout},
+    world::{Area, SpawnAreaContent, WorldLayout},
 };
 use bevy::prelude::*;
 use serde::Deserialize;
@@ -368,7 +368,7 @@ pub(crate) fn renew_encounters(
 }
 
 pub(super) fn spawn_encounters(
-    _: On<SpawnWorld>,
+    event: On<SpawnAreaContent>,
     layout: Res<WorldLayout>,
     placements: Res<Placements>,
     enemies: Res<Enemies>,
@@ -378,7 +378,11 @@ pub(super) fn spawn_encounters(
     if *layout != WorldLayout::Campaign {
         return;
     }
-    for entry in &placements.encounters {
+    for entry in placements
+        .encounters
+        .iter()
+        .filter(|entry| entry.area == event.area)
+    {
         let home = Transform::from_translation(entry.position.into())
             .with_rotation(Quat::from_rotation_y(entry.yaw_degrees.to_radians()));
         let definition = enemies
@@ -483,7 +487,10 @@ mod tests {
         app.finish();
         app.cleanup();
         let world = app.world_mut();
-        world.trigger(SpawnWorld);
+        world.trigger(SpawnAreaContent {
+            area: crate::world::Area::Surface,
+            startup: true,
+        });
         world.flush();
 
         let (actor, home) = world
@@ -580,7 +587,10 @@ mod tests {
         app.finish();
         app.cleanup();
         let world = app.world_mut();
-        world.trigger(SpawnWorld);
+        world.trigger(SpawnAreaContent {
+            area: crate::world::Area::Surface,
+            startup: true,
+        });
         world.flush();
 
         let old_disposable = encounter_entity(world, disposable);

@@ -7,7 +7,7 @@ use crate::{
     content::Items,
     inventory::{Inventory, ItemKind},
     loading::{GameAssets, PendingScene, scene_ready},
-    world::{SessionEntity, SpawnWorld, WorldLayout},
+    world::{SessionEntity, SpawnAreaContent, WorldLayout},
 };
 
 pub(crate) struct StoragePlugin;
@@ -244,7 +244,10 @@ fn sync_rack_display(
     }
 }
 
-fn spawn_chests(_: On<SpawnWorld>, layout: Res<WorldLayout>, mut commands: Commands) {
+fn spawn_chests(event: On<SpawnAreaContent>, layout: Res<WorldLayout>, mut commands: Commands) {
+    if event.area != crate::world::Area::Surface {
+        return;
+    }
     if *layout != WorldLayout::Campaign {
         return;
     }

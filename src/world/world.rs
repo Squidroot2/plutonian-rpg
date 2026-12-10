@@ -1,5 +1,4 @@
 use crate::{
-    GameState,
     attributes::{AttributeId, AttributeRanks},
     camera::Orbit,
     content::{BackgroundId, Backgrounds, Items, NpcId, Npcs, Powers, Recipes},
@@ -7,7 +6,7 @@ use crate::{
     experience::Experience,
     interaction::Target,
     inventory::ItemKind,
-    loading::{GameAssets, LoadStatus, PendingScene, scene_ready, spawn_static_scenes},
+    loading::{GameAssets, PendingScene, scene_ready, spawn_static_scenes},
     nemi::{self, Nemi},
     player::{
         ActorVisual, CharacterProgress, PLAYER_COLLIDER_LENGTH, PLAYER_COLLIDER_RADIUS,
@@ -128,10 +127,6 @@ pub(crate) struct SessionEntity;
 #[derive(Resource)]
 pub(crate) struct SmokeRun(pub(crate) Instant);
 
-/// The arena floor spawned in place of the outpost in the smoke arena layout.
-#[derive(Component)]
-pub(crate) struct ArenaFloor;
-
 pub(crate) const ARENA_BOULDER_SITES: [Vec3; 2] =
     [Vec3::new(2.5, 0.0, -2.0), Vec3::new(2.5, 0.0, 2.0)];
 
@@ -173,7 +168,6 @@ pub(crate) fn spawn_arena(
     let floor = Vec3::new(28.0, 1.0, 28.0);
     commands.spawn((
         SessionEntity,
-        ArenaFloor,
         Name::new("Smoke arena floor"),
         Mesh3d(meshes.add(Cuboid::from_size(floor))),
         MeshMaterial3d(materials.add(Color::srgb(0.16, 0.23, 0.32))),
@@ -199,8 +193,10 @@ impl Plugin for WorldPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<WorldLayout>()
             .add_observer(spawn_world)
+            .add_observer(spawn_surface)
+            .add_plugins(super::AreaInstancesPlugin)
             .add_systems(Update, configure_sky_meshes)
-            .add_systems(OnExit(GameState::Loading), ground_spawned_models);
+            .add_systems(super::GroundArea, ground_spawned_models);
     }
 }
 fn spawn_world(
@@ -213,20 +209,13 @@ fn spawn_world(
     new_name: Res<crate::player::NewPlayerName>,
     new_background: Res<crate::player::NewBackground>,
     items: Res<Items>,
-    npcs: Res<Npcs>,
     powers: Res<Powers>,
     recipes: Res<Recipes>,
     backgrounds: Res<Backgrounds>,
     mut orbit: ResMut<Orbit>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    if let Some(outpost) = &assets.outpost {
+    if *layout == WorldLayout::Campaign {
         orbit.yaw = std::f32::consts::FRAC_PI_2;
-        spawn_outpost(&mut commands, &gltfs, outpost);
-        crate::crafting::stations::spawn(&mut commands, &mut meshes, &mut materials);
-    } else {
-        spawn_arena(&mut commands, &mut meshes, &mut materials);
     }
     let fresh = if *layout == WorldLayout::SmokeArena {
         SavedProgress::capture(
@@ -292,8 +281,7 @@ fn spawn_world(
         },
         |save| save.recipes.clone(),
     );
-    spawn_actors(
-        (&items, &npcs),
+    spawn_player(
         &mut commands,
         &gltfs,
         &assets,
@@ -321,8 +309,46 @@ fn spawn_world(
         discovered_locations,
         background,
     );
-    spawn_core(&mut commands, &gltfs, &assets, *layout);
-    spawn_beacon(&mut commands, &mut meshes, &mut materials, *layout);
+    commands.queue(move |world: &mut World| {
+        for &area in Area::VARIANTS {
+            super::build_startup_area(world, area);
+        }
+    });
+}
+
+fn spawn_surface(
+    event: On<super::SpawnAreaContent>,
+    mut commands: Commands,
+    assets: Res<GameAssets>,
+    gltfs: Res<Assets<Gltf>>,
+    layout: Res<WorldLayout>,
+    journal: Res<crate::quest::QuestJournal>,
+    items: Res<Items>,
+    npcs: Res<Npcs>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    if event.area != Area::Surface {
+        return;
+    }
+    if let Some(outpost) = &assets.outpost {
+        spawn_outpost(&mut commands, &gltfs, outpost);
+        crate::crafting::stations::spawn(&mut commands, &mut meshes, &mut materials);
+        crate::worm_nest::spawn_surface_entrance(&mut commands);
+    } else {
+        spawn_arena(&mut commands, &mut meshes, &mut materials);
+    }
+    spawn_nemi(&mut commands, &gltfs, &assets, *layout, &items, &npcs);
+    if !journal.has_occurred(crate::quest::QuestAction::RecoveredCore) {
+        spawn_core(&mut commands, &gltfs, &assets, *layout);
+    }
+    spawn_beacon(
+        &mut commands,
+        &mut meshes,
+        &mut materials,
+        *layout,
+        journal.beacon_powered(),
+    );
     spawn_lights(&mut commands, *layout);
     commands.trigger(crate::quest::SpawnBeaconLens(layout.beacon()));
 }
@@ -332,18 +358,12 @@ fn spawn_outpost(
     gltfs: &Assets<Gltf>,
     outpost: &(Handle<Gltf>, Handle<Gltf>),
 ) {
-    let collision = spawn_static_scenes(
+    spawn_static_scenes(
         commands,
         gltfs,
         outpost,
         ("Outpost visuals", "Outpost collision"),
         Vec3::ZERO,
-    );
-    commands.entity(collision).observe(
-        |_: On<ColliderConstructorHierarchyReady>, mut status: ResMut<LoadStatus>| {
-            status.collision_ready = true;
-            info!("Collision hierarchy ready");
-        },
     );
     commands.spawn((
         SessionEntity,
@@ -394,8 +414,7 @@ pub(crate) fn spawn_outpost_lights(commands: &mut Commands) {
     ));
 }
 
-fn spawn_actors(
-    (items, npcs): (&Items, &Npcs),
+fn spawn_player(
     commands: &mut Commands,
     gltfs: &Assets<Gltf>,
     assets: &GameAssets,
@@ -442,13 +461,28 @@ fn spawn_actors(
             .spawn((
                 ActorVisual::Player,
                 PendingScene,
-                WorldAssetRoot(character.clone()),
+                WorldAssetRoot(character),
                 Transform::from_xyz(0.0, -0.9, 0.0),
             ))
             .observe(scene_ready)
             .observe(bind_actor_animation)
             .observe(bind_equipment_attachments);
     });
+}
+
+fn spawn_nemi(
+    commands: &mut Commands,
+    gltfs: &Assets<Gltf>,
+    assets: &GameAssets,
+    layout: WorldLayout,
+    items: &Items,
+    npcs: &Npcs,
+) {
+    let character = gltfs
+        .get(&assets.character)
+        .expect("the validated character rig must remain loaded")
+        .scenes[0]
+        .clone();
     let (ranks, inventory, equipment) = npcs.loadout(NpcId::Nemi, items);
     commands
         .spawn((
@@ -517,13 +551,14 @@ fn spawn_beacon(
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     layout: WorldLayout,
+    powered: bool,
 ) {
     commands.spawn((
         SessionEntity,
         Beacon,
         PointLight {
             color: Color::srgb(0.2, 0.85, 1.0),
-            intensity: 0.0,
+            intensity: crate::quest::beacon_intensity(powered),
             range: 45.0,
             ..default()
         },
@@ -644,18 +679,29 @@ pub(crate) fn configure_sky_meshes(
 // Running this on resume would incorrectly teleport a player paused mid-jump.
 fn ground_spawned_models(
     spatial: SpatialQuery,
+    scope: Res<super::GroundingArea>,
+    colliders: Query<(Entity, Option<&super::AreaMember>), With<Collider>>,
     layout: Res<WorldLayout>,
     mut actors: Query<
-        (Entity, &mut Transform, Option<&Target>, Has<Nemi>),
+        (
+            Entity,
+            &mut Transform,
+            Option<&Target>,
+            Has<Nemi>,
+            Option<&super::AreaMember>,
+        ),
         (
             Or<(With<Player>, With<Target>, With<Nemi>)>,
             Without<Beacon>,
         ),
     >,
-    mut beacons: Query<&mut Transform, With<Beacon>>,
-    nodes: Query<(&Name, &GlobalTransform)>,
+    mut beacons: Query<(&mut Transform, &super::AreaMember), With<Beacon>>,
+    nodes: Query<(&Name, &GlobalTransform, &super::AreaMember)>,
 ) {
-    for (entity, mut transform, target, is_nemi) in &mut actors {
+    for (entity, mut transform, target, is_nemi, owner) in &mut actors {
+        if !owner.map_or(scope.player, |owner| scope.owns(owner)) {
+            continue;
+        }
         // The new-game position is inside the shelter, below its roof.
         let origin = if target.is_none() && !is_nemi && *layout == WorldLayout::Campaign {
             transform.translation
@@ -667,7 +713,11 @@ fn ground_spawned_models(
             Dir3::NEG_Y,
             20.0,
             true,
-            &SpatialQueryFilter::from_excluded_entities([entity]),
+            &SpatialQueryFilter::from_excluded_entities(
+                [entity]
+                    .into_iter()
+                    .chain(scope.exclude_other_colliders(colliders.iter())),
+            ),
         ) {
             let support = origin.y - hit.distance;
             let offset = match target {
@@ -679,12 +729,14 @@ fn ground_spawned_models(
             transform.translation.y = support + offset;
         }
     }
-    if let Some((_, spindle)) = nodes
+    if let Some((_, spindle, _)) = nodes
         .iter()
-        .find(|(name, _)| name.as_str() == "Beacon spindle")
+        .find(|(name, _, owner)| scope.owns(owner) && name.as_str() == "Beacon spindle")
     {
-        for mut transform in &mut beacons {
-            transform.translation = spindle.translation() + Vec3::Y * 3.5;
+        for (mut transform, owner) in &mut beacons {
+            if scope.owns(owner) {
+                transform.translation = spindle.translation() + Vec3::Y * 3.5;
+            }
         }
     }
 }

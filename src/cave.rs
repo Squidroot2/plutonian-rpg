@@ -3,12 +3,11 @@ use crate::{
     combat::{ActorDefeated, CombatSystems},
     experience::ExperienceUpdates,
     hushcap,
-    loading::{GameAssets, LoadStatus, spawn_static_scenes},
+    loading::{GameAssets, spawn_static_scenes},
     quest::QuestJournal,
     save::EncounterId,
-    world::{SessionEntity, SpawnWorld},
+    world::{SessionEntity, SpawnAreaContent},
 };
-use avian3d::prelude::ColliderConstructorHierarchyReady;
 use bevy::{gltf::Gltf, prelude::*};
 
 pub(crate) const FAR_WALL_Z: f32 = 161.0;
@@ -61,25 +60,23 @@ fn record_cavern_defeats(
 }
 
 fn spawn_basin(
-    _: On<SpawnWorld>,
+    event: On<SpawnAreaContent>,
     assets: Res<GameAssets>,
     models: Res<Assets<Gltf>>,
     mut commands: Commands,
 ) {
+    if event.area != crate::world::Area::Surface {
+        return;
+    }
     let Some(scenes) = &assets.south_basin else {
         return;
     };
-    let collision = spawn_static_scenes(
+    spawn_static_scenes(
         &mut commands,
         &models,
         scenes,
         ("South Basin visuals", "South Basin collision"),
         Vec3::ZERO,
-    );
-    commands.entity(collision).observe(
-        |_: On<ColliderConstructorHierarchyReady>, mut status: ResMut<LoadStatus>| {
-            status.south_basin_collision_ready = true;
-        },
     );
     spawn_lights(&mut commands);
 }

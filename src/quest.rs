@@ -1000,6 +1000,7 @@ fn react_to_npc_deaths(
 fn spawn_lens(
     event: On<SpawnBeaconLens>,
     mut commands: Commands,
+    quest: Res<QuestJournal>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
@@ -1010,11 +1011,24 @@ fn spawn_lens(
         Mesh3d(meshes.add(Sphere::new(0.65))),
         MeshMaterial3d(materials.add(StandardMaterial {
             base_color: Color::srgb(0.04, 0.1, 0.13),
+            emissive: beacon_emissive(quest.beacon_powered()),
             ..default()
         })),
         Transform::from_translation(event.0),
     ));
 }
+pub(crate) fn beacon_intensity(powered: bool) -> f32 {
+    if powered { 450_000.0 } else { 0.0 }
+}
+
+fn beacon_emissive(powered: bool) -> LinearRgba {
+    if powered {
+        LinearRgba::rgb(3.0, 15.0, 20.0)
+    } else {
+        LinearRgba::BLACK
+    }
+}
+
 fn effects(
     quest: Res<QuestJournal>,
     mut beacons: Query<&mut PointLight, With<Beacon>>,
@@ -1023,15 +1037,11 @@ fn effects(
 ) {
     let powered = quest.beacon_powered();
     for mut light in &mut beacons {
-        light.intensity = if powered { 450_000.0 } else { 0.0 };
+        light.intensity = beacon_intensity(powered);
     }
     for handle in &lens {
         if let Some(mut material) = materials.get_mut(&handle.0) {
-            material.emissive = if powered {
-                LinearRgba::rgb(3.0, 15.0, 20.0)
-            } else {
-                LinearRgba::BLACK
-            };
+            material.emissive = beacon_emissive(powered);
         }
     }
 }

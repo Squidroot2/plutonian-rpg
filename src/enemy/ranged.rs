@@ -249,28 +249,31 @@ fn spawn_spit(
     aim: Dir3,
     spit: Spit,
 ) {
-    commands.spawn((
-        SessionEntity,
-        Name::new("Spit projectile"),
-        SpitProjectile {
-            source,
-            area,
-            aim,
-            remaining_m: spit.travel_m,
-            speed_mps: spit.speed_mps,
-            damage: spit.damage,
-            shape: Collider::sphere(spit.radius_m),
-        },
-        Mesh3d(visuals.mesh.clone()),
-        MeshMaterial3d(visuals.material.clone()),
-        Transform::from_translation(transform.translation + transform.rotation * spit.muzzle)
-            .with_rotation(ground_heading(*aim))
-            .with_scale(Vec3::new(
-                spit.radius_m,
-                spit.radius_m,
-                spit.radius_m * 1.55,
-            )),
-    ));
+    let projectile = commands
+        .spawn((
+            SessionEntity,
+            Name::new("Spit projectile"),
+            SpitProjectile {
+                source,
+                area,
+                aim,
+                remaining_m: spit.travel_m,
+                speed_mps: spit.speed_mps,
+                damage: spit.damage,
+                shape: Collider::sphere(spit.radius_m),
+            },
+            Mesh3d(visuals.mesh.clone()),
+            MeshMaterial3d(visuals.material.clone()),
+            Transform::from_translation(transform.translation + transform.rotation * spit.muzzle)
+                .with_rotation(ground_heading(*aim))
+                .with_scale(Vec3::new(
+                    spit.radius_m,
+                    spit.radius_m,
+                    spit.radius_m * 1.55,
+                )),
+        ))
+        .id();
+    crate::world::own_in_area(commands, projectile, area);
 }
 
 fn advance_spit(

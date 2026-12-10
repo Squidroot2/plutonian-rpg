@@ -328,10 +328,11 @@ pub(super) fn sleep_without_saving(
 }
 
 pub(crate) fn reset_session(world: &mut World) {
-    let mut query = world.query_filtered::<Entity, With<SessionEntity>>();
+    let mut query =
+        world.query_filtered::<Entity, Or<(With<SessionEntity>, With<crate::world::AreaMember>)>>();
     let roots: Vec<_> = query.iter(world).collect();
     for root in roots {
-        world.despawn(root);
+        let _ = world.try_despawn(root);
     }
     let checkpoint = world.resource::<RunSave>().0.clone();
     let mut clock = checkpoint

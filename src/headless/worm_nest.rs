@@ -8,11 +8,11 @@ use crate::{
     experience::test_support::earned,
     gullet_moth::{BoundedFlight, FlightPhase, GulletMoth},
     interaction::{CorpseLoot, InteractionTarget, Nearby, pointer_click},
-    loading::LoadStatus,
     player::{DODGE_KEY, Dodge, PLAYER_GROUND_OFFSET, Pace, in_recovery_bounds},
     save::{RenewArea, RespawnClock},
     ui::{RegionText, loot_ui::LootAction},
     weapon::{WeaponAttack, WeaponStance},
+    world::AreaInstance,
     worm::{Worm, WormMouth},
     worm_nest::{
         APPROACH_BEND_MID_LOCAL, APPROACH_CORNER_LOCAL, BROODMOTHER_ANCHOR_LOCAL,
@@ -40,13 +40,14 @@ fn worm_nest_interior_collision_route_and_sightline_reveal() {
     step_until(&mut app, 20_000, |world| {
         *world.resource::<State<GameState>>().get() == GameState::Playing
     });
-    assert!(
-        app.world()
-            .resource::<LoadStatus>()
-            .worm_nest_interior_collision_ready,
-        "worm nest interior collision must be ready before Playing"
-    );
     let world = app.world_mut();
+    assert!(
+        world
+            .query::<&AreaInstance>()
+            .iter(world)
+            .any(|instance| instance.area == Area::WormNest && instance.ready()),
+        "worm nest interior must be ready before Playing"
+    );
     assert!(
         world
             .query::<&DungeonTarget>()

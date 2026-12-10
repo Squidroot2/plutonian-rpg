@@ -2,11 +2,11 @@ use crate::{
     GameState,
     camera::Orbit,
     dialogue::{Dialogue, DialogueCatalog, DialogueRegistry, NoticeId},
-    loading::{GameAssets, LoadStatus, spawn_static_scenes},
+    loading::{GameAssets, spawn_static_scenes},
     player::{Dodge, MovementInput, PLAYER_GROUND_OFFSET, Player},
     quest::{QuestAction, QuestJournal},
     weapon::WeaponAttack,
-    world::{Area, SessionEntity, SpawnWorld},
+    world::{Area, SessionEntity, SpawnAreaContent},
 };
 use avian3d::prelude::*;
 use bevy::{gltf::Gltf, prelude::*};
@@ -141,14 +141,7 @@ impl Plugin for DungeonPlugin {
         app.init_resource::<DungeonProgress>()
             .add_observer(spawn_relay)
             .add_observer(use_target)
-            .add_systems(OnExit(GameState::Loading), ground_surface_targets)
-            .add_systems(
-                OnTransition {
-                    exited: GameState::Loading,
-                    entered: GameState::Playing,
-                },
-                restore_gate,
-            )
+            .add_systems(crate::world::GroundArea, ground_surface_targets)
             .add_systems(
                 FixedUpdate,
                 raise_gate
@@ -159,29 +152,43 @@ impl Plugin for DungeonPlugin {
 }
 
 fn spawn_relay(
-    _: On<SpawnWorld>,
+    event: On<SpawnAreaContent>,
+    progress: Res<DungeonProgress>,
     assets: Res<GameAssets>,
     models: Res<Assets<Gltf>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut commands: Commands,
 ) {
+    if event.area == Area::Surface && assets.relay.is_some() {
+        spawn_relay_fixtures(
+            &mut commands,
+            &mut meshes,
+            &mut materials,
+            progress.gate,
+            event.area,
+        );
+    }
+    if event.area != Area::OldRelay {
+        return;
+    }
     let Some(relay) = &assets.relay else {
         return;
     };
-    let collision = spawn_static_scenes(
+    spawn_static_scenes(
         &mut commands,
         &models,
         relay,
         ("Old Relay visuals", "Old Relay collision"),
         ORIGIN,
     );
-    commands.entity(collision).observe(
-        |_: On<ColliderConstructorHierarchyReady>, mut status: ResMut<LoadStatus>| {
-            status.relay_collision_ready = true;
-        },
+    spawn_relay_fixtures(
+        &mut commands,
+        &mut meshes,
+        &mut materials,
+        progress.gate,
+        event.area,
     );
-    spawn_relay_fixtures(&mut commands, &mut meshes, &mut materials);
     spawn_relay_lights(&mut commands);
 }
 
@@ -189,6 +196,8 @@ fn spawn_relay_fixtures(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
+    gate: GateState,
+    requested: Area,
 ) {
     let alloy = materials.add(StandardMaterial {
         base_color: Color::srgb(0.14, 0.23, 0.28),
@@ -215,6 +224,14 @@ fn spawn_relay_fixtures(
             ORIGIN + EXIT_LOCAL,
         ),
     ] {
+        let area = if target == DungeonTarget::Hatch {
+            Area::Surface
+        } else {
+            Area::OldRelay
+        };
+        if area != requested {
+            continue;
+        }
         commands
             .spawn((
                 SessionEntity,
@@ -243,6 +260,9 @@ fn spawn_relay_fixtures(
             });
     }
 
+    if requested == Area::Surface {
+        return;
+    }
     let gate_size = Vec3::new(3.77, 3.7, 0.33);
     commands
         .spawn((
@@ -254,7 +274,7 @@ fn spawn_relay_fixtures(
             Collider::cuboid(gate_size.x, gate_size.y, gate_size.z),
             Mesh3d(meshes.add(Cuboid::from_size(gate_size))),
             MeshMaterial3d(alloy.clone()),
-            Transform::from_translation(ORIGIN + GATE_LOCAL),
+            Transform::from_translation((ORIGIN + GATE_LOCAL).with_y(gate.height())),
         ))
         .with_children(|gate| {
             let inset = meshes.add(Cuboid::new(0.10, 2.75, 0.06));
@@ -313,10 +333,17 @@ fn spawn_relay_lights(commands: &mut Commands) {
 }
 
 fn ground_surface_targets(
+    scope: Res<crate::world::GroundingArea>,
+    colliders: Query<(Entity, Option<&crate::world::AreaMember>), With<Collider>>,
     spatial: SpatialQuery,
-    mut targets: Query<(&DungeonTarget, &mut Transform)>,
+    mut targets: Query<(&crate::world::AreaMember, &DungeonTarget, &mut Transform)>,
 ) {
-    for (&target, mut transform) in &mut targets {
+    let filter =
+        SpatialQueryFilter::from_excluded_entities(scope.exclude_other_colliders(colliders.iter()));
+    for (owner, &target, mut transform) in &mut targets {
+        if !scope.owns(owner) {
+            continue;
+        }
         if !matches!(
             target,
             DungeonTarget::Hatch | DungeonTarget::WormNestEntrance
@@ -324,13 +351,9 @@ fn ground_surface_targets(
             continue;
         }
         let origin = transform.translation + Vec3::Y * HATCH_GROUND_PROBE_HEIGHT;
-        if let Some(hit) = spatial.cast_ray(
-            origin,
-            Dir3::NEG_Y,
-            HATCH_GROUND_PROBE_RANGE,
-            true,
-            &SpatialQueryFilter::default(),
-        ) {
+        if let Some(hit) =
+            spatial.cast_ray(origin, Dir3::NEG_Y, HATCH_GROUND_PROBE_RANGE, true, &filter)
+        {
             transform.translation.y = origin.y - hit.distance;
         }
     }
@@ -461,15 +484,6 @@ fn raise_gate(
         GateState::Opening(elapsed)
     };
     transform.translation.y = progress.gate.height();
-}
-
-fn restore_gate(
-    progress: Res<DungeonProgress>,
-    mut gate: Query<&mut Transform, With<ArchiveGate>>,
-) {
-    if let Ok(mut transform) = gate.single_mut() {
-        transform.translation.y = progress.gate.height();
-    }
 }
 
 #[cfg(test)]

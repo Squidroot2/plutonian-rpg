@@ -21,7 +21,7 @@ use crate::{
     },
     save::EncounterId,
     weapon::{self, Hand, WeaponAttack, WeaponStance},
-    world::{Area, SessionEntity, SpawnWorld, WorldLayout},
+    world::{Area, SessionEntity, SpawnAreaContent, WorldLayout},
 };
 use avian3d::prelude::*;
 use bevy::{gltf::Gltf, prelude::*};
@@ -112,7 +112,7 @@ struct GuardAction {
 }
 
 fn spawn_guards(
-    _: On<SpawnWorld>,
+    event: On<SpawnAreaContent>,
     mut commands: Commands,
     layout: Res<WorldLayout>,
     placements: Res<Placements>,
@@ -122,6 +122,9 @@ fn spawn_guards(
     npcs: Res<Npcs>,
     items: Res<Items>,
 ) {
+    if event.area != crate::world::Area::Surface {
+        return;
+    }
     if *layout != WorldLayout::Campaign {
         return;
     }
