@@ -204,7 +204,7 @@ pub(crate) struct GulletMothPlugin;
 
 impl Plugin for GulletMothPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(OnExit(GameState::Loading), anchor_moths)
+        app.add_systems(crate::world::GroundArea, anchor_moths)
             .add_systems(OnEnter(GameState::GameOver), cancel_moths_on_player_death)
             .add_systems(
                 Update,
@@ -351,15 +351,31 @@ fn combat_weave_target(
 }
 
 fn anchor_moths(
+    scope: Res<crate::world::GroundingArea>,
+    colliders: Query<(Entity, Option<&crate::world::AreaMember>), With<Collider>>,
     spatial: SpatialQuery,
     actors: Query<Entity, Or<(With<Player>, With<Enemy>, With<crate::nemi::Nemi>)>>,
-    mut moths: Query<(&mut Transform, &mut BoundedFlight), With<GulletMoth>>,
+    mut moths: Query<
+        (
+            &crate::world::AreaMember,
+            &mut Transform,
+            &mut BoundedFlight,
+        ),
+        With<GulletMoth>,
+    >,
 ) {
     if moths.is_empty() {
         return;
     }
-    let filter = SpatialQueryFilter::from_excluded_entities(actors.iter());
-    for (mut transform, mut flight) in &mut moths {
+    let filter = SpatialQueryFilter::from_excluded_entities(
+        actors
+            .iter()
+            .chain(scope.exclude_other_colliders(colliders.iter())),
+    );
+    for (owner, mut transform, mut flight) in &mut moths {
+        if !scope.owns(owner) {
+            continue;
+        }
         anchor_moth(&spatial, &filter, &mut transform, &mut flight);
     }
 }

@@ -184,6 +184,7 @@ fn show_feedback(
     mut commands: Commands,
     mut materials: ResMut<Assets<ImpactMaterial>>,
     mut pulses: ResMut<Assets<BiteMaterial>>,
+    owners: Query<&crate::world::AreaMember>,
     mut overlay: Query<(&mut Visibility, &MaterialNode<BiteMaterial>), With<BitePulse>>,
 ) {
     if *state.get() != GameState::Playing {
@@ -192,13 +193,19 @@ fn show_feedback(
     }
     for event in events.read() {
         if let Some(contact) = event.contact {
-            commands.spawn((
+            let mut impact = commands.spawn((
                 Name::new("Landed attack impact"),
                 AttackImpact,
                 Mesh3d(mesh.0.clone()),
                 MeshMaterial3d(materials.add(ImpactMaterial { age: 0.0 })),
                 Transform::from_translation(contact.position + contact.normal * 0.09),
             ));
+            if let Ok(&owner) = owners
+                .get(event.target)
+                .or_else(|_| owners.get(event.source))
+            {
+                impact.insert(owner);
+            }
         }
         if players.contains(event.target)
             && let Ok((mut visibility, handle)) = overlay.single_mut()

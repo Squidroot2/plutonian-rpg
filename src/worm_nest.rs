@@ -7,13 +7,13 @@ use crate::{
     dungeon::DungeonTarget,
     experience::{DiscoveredLocations, ExperienceUpdates},
     interaction::{CorpseLoot, unobstructed},
-    loading::{GameAssets, LoadStatus, spawn_static_scenes},
+    loading::{GameAssets, spawn_static_scenes},
     player::{PLAYER_GROUND_OFFSET, Player},
     quest::{QuestAction, QuestJournal},
     save::EncounterId,
-    world::{Area, SessionEntity, SpawnWorld, WorldLayout},
+    world::{Area, SessionEntity, SpawnAreaContent, WorldLayout},
 };
-use avian3d::prelude::{ColliderConstructorHierarchyReady, SpatialQuery};
+use avian3d::prelude::SpatialQuery;
 use bevy::{gltf::Gltf, prelude::*};
 
 /// World-space origin of the underground Worm Nest interior (`Area::WormNest`).
@@ -216,25 +216,23 @@ fn record_broodmother_defeat(
 }
 
 fn spawn_interior(
-    _: On<SpawnWorld>,
+    event: On<SpawnAreaContent>,
     assets: Res<GameAssets>,
     models: Res<Assets<Gltf>>,
     mut commands: Commands,
 ) {
+    if event.area != crate::world::Area::WormNest {
+        return;
+    }
     let Some(scenes) = &assets.worm_nest_interior else {
         return;
     };
-    let collision = spawn_static_scenes(
+    spawn_static_scenes(
         &mut commands,
         &models,
         scenes,
         ("Worm Nest interior visuals", "Worm Nest interior collision"),
         ORIGIN,
-    );
-    commands.entity(collision).observe(
-        |_: On<ColliderConstructorHierarchyReady>, mut status: ResMut<LoadStatus>| {
-            status.worm_nest_interior_collision_ready = true;
-        },
     );
     commands.spawn((
         SessionEntity,
@@ -242,7 +240,6 @@ fn spawn_interior(
         Name::new("Worm Nest return shaft"),
         Transform::from_translation(ORIGIN + INTERIOR_EXIT_LOCAL),
     ));
-    spawn_surface_entrance(&mut commands);
     spawn_interior_lights(&mut commands);
 }
 

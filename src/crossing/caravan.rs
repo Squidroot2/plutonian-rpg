@@ -387,7 +387,7 @@ pub(super) fn stage_caravan(
     let character = resolve(&assets.character);
     let parked = journal.has_occurred(QuestAction::CaravanArrived);
     let filter = SpatialQueryFilter::from_excluded_entities(players.iter());
-    commands
+    let entity = commands
         .spawn((
             SessionEntity,
             Name::new("Crossing caravan"),
@@ -454,7 +454,9 @@ pub(super) fn stage_caravan(
                         }
                     });
             }
-        });
+        })
+        .id();
+    crate::world::own_in_area(&mut commands, entity, Area::Surface);
 }
 
 fn spawn_rig(
@@ -472,11 +474,15 @@ fn spawn_rig(
         Visibility::default(),
         ConvoyVisual,
         WorldAssetRoot(model),
+        crate::loading::PendingScene,
     ));
     if parked {
         enable_parked(&mut entity, &body);
     }
-    entity.insert(body).observe(bind_moving_parts);
+    entity
+        .insert(body)
+        .observe(crate::loading::scene_ready)
+        .observe(bind_moving_parts);
 }
 
 fn spawn_villager(
@@ -520,9 +526,11 @@ fn spawn_villager(
             .spawn((
                 Transform::default(),
                 WorldAssetRoot(model),
+                crate::loading::PendingScene,
                 ActorVisual::Npc,
                 VillagerVisual { coat },
             ))
+            .observe(crate::loading::scene_ready)
             .observe(bind_villager)
             .observe(bind_actor_animation)
             .observe(bind_equipment_attachments);

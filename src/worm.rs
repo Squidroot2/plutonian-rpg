@@ -5,7 +5,7 @@ use crate::{
     content::EnemyDefinition,
     enemy::{self, EnemyAnimations, EnemyClip, EnemyModel},
     loading::EnemyVisuals,
-    world::{Area, SessionEntity, SpawnWorld, WorldLayout},
+    world::{Area, SessionEntity, SpawnAreaContent, WorldLayout},
 };
 use avian3d::prelude::Collider;
 use bevy::{
@@ -96,7 +96,14 @@ impl Plugin for WormPlugin {
     }
 }
 
-fn spawn_nest_lights(_: On<SpawnWorld>, layout: Res<WorldLayout>, mut commands: Commands) {
+fn spawn_nest_lights(
+    event: On<SpawnAreaContent>,
+    layout: Res<WorldLayout>,
+    mut commands: Commands,
+) {
+    if event.area != crate::world::Area::Surface {
+        return;
+    }
     if *layout != WorldLayout::Campaign {
         return;
     }
@@ -313,7 +320,10 @@ mod tests {
             let mut world = World::new();
             world.insert_resource(layout);
             world.add_observer(spawn_nest_lights);
-            world.trigger(SpawnWorld);
+            world.trigger(SpawnAreaContent {
+                area: crate::world::Area::Surface,
+                seed_pickups: true,
+            });
             world.flush();
             assert_eq!(
                 world

@@ -88,21 +88,26 @@ and the player-shot and enemy-spit resources ([`src/ranged/ranged.rs`](../../src
 On entering `Loading`, `loading::load` runs after `save::reset_session`,
 so world construction sees the newly selected session ([`src/loading.rs`](../../src/loading.rs), [`src/save/systems.rs`](../../src/save/systems.rs)).
 `loading::check` triggers `SpawnWorld` once assets and catalogs are ready.
-Several plugins register `SpawnWorld` observers for their parts of the world,
-including `WorldPlugin`, `DungeonPlugin`, `ContentPlugin`, `GuardPlugin`, `CavePlugin`, `CrossingPlugin`, `InventoryPlugin`, `StoragePlugin`, `PracticeDummyPlugin` and `WormPlugin`.
-`WorldPlugin` in turn triggers `SpawnBeaconLens` for `QuestPlugin`'s `spawn_lens` observer
-([`src/world/world.rs`](../../src/world/world.rs), [`src/quest.rs`](../../src/quest.rs)).
-Scene and collider readiness callbacks bind animation and equipment sockets
-and let loading wait before handing the world to gameplay.
-`WorldPlugin` also runs `configure_sky_meshes` in `Update` as sky meshes arrive ([`src/world/world.rs`](../../src/world/world.rs)).
+The session creates the player and requests its startup Areas.
+Each Area dispatches `SpawnAreaContent` to the feature observers that populate it.
+The smoke arena uses the same Surface builder with its alternative layout.
+Shared handles stay in `GameAssets` while Area instances come and go
+([`src/world/world.rs`](../../src/world/world.rs), [`src/world/instances.rs`](../../src/world/instances.rs)).
 
-On exit from `Loading`, `ground_spawned_models`, `ground_surface_targets`
-(grounding surface dungeon targets: the Old Relay hatch and Worm Nest surface entrance),
-`ground_encounters`, `gullet_moth::anchor_moths`, `ground_pickups` and `ground_dummy` place entities against the loaded world
-([`src/world/world.rs`](../../src/world/world.rs), [`src/dungeon.rs`](../../src/dungeon.rs), [`src/enemy/enemy.rs`](../../src/enemy/enemy.rs), [`src/gullet_moth.rs`](../../src/gullet_moth.rs), [`src/inventory/inventory.rs`](../../src/inventory/inventory.rs), [`src/practice_dummy.rs`](../../src/practice_dummy.rs)).
-The `Loading` → `Playing` transition runs `save::restore_actors`, `dungeon::restore_gate`, and `quest::sync_dead_npcs` → `quest::effects`
-([`src/save/systems.rs`](../../src/save/systems.rs), [`src/dungeon.rs`](../../src/dungeon.rs), [`src/quest.rs`](../../src/quest.rs)).
+Scene callbacks bind animation and equipment sockets.
+Each instance waits for its own scenes and physics registration,
+then runs `GroundArea` to place its actors and fixtures against local collision.
+Initial Surface grounding also places the player.
+A live rebuild restores its records after grounding
+and waits for any scenes those records add.
+Startup waits for its Area instances and the player scene before requesting `Playing`.
+
+The `Loading` → `Playing` transition runs `save::restore_actors` for checkpoint state
+and `quest::sync_dead_npcs` → `quest::effects` for journal presentation
+([`src/save/systems.rs`](../../src/save/systems.rs), [`src/quest.rs`](../../src/quest.rs)).
 Only the quest pair is chained on that transition.
+`WorldPlugin` runs `configure_sky_meshes` in `Update` as sky meshes arrive
+([`src/world/world.rs`](../../src/world/world.rs)).
 `GulletMothPlugin` anchors renewed moths in `Playing` `Update` before `enemy::ground_new_encounters`,
 runs `plan_moth_actions` → `move_moths` after `player::movement` in `FixedUpdate` when dialogue is closed,
 and settles defeated corpses onto walkable cavern floor after `CombatSystems::Resolve`.

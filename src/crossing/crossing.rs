@@ -15,9 +15,9 @@ pub(crate) use caravan::{VELLIK_LEGS, WAGON_WHEEL_PREFIX};
 use crate::{
     GameState,
     dialogue::DialogueRegistry,
-    loading::{GameAssets, LoadStatus, PendingScene, scene_ready, spawn_static_scenes},
+    loading::{GameAssets, PendingScene, scene_ready, spawn_static_scenes},
     quest::{QuestAction, QuestJournal},
-    world::{SessionEntity, SpawnWorld},
+    world::{SessionEntity, SpawnAreaContent},
 };
 use avian3d::prelude::*;
 use bevy::{gltf::Gltf, prelude::*};
@@ -109,6 +109,11 @@ impl Plugin for CrossingPlugin {
         caravan::register_topics(&mut app.world_mut().resource_mut::<DialogueRegistry>());
         app.add_observer(spawn_crossing)
             .add_systems(
+                crate::world::GroundArea,
+                caravan::stage_caravan
+                    .run_if(|scope: Res<crate::world::GroundingArea>| scope.rebuild_surface),
+            )
+            .add_systems(
                 FixedUpdate,
                 (
                     lift_gate,
@@ -129,38 +134,37 @@ impl Plugin for CrossingPlugin {
 }
 
 fn spawn_crossing(
-    _: On<SpawnWorld>,
+    event: On<SpawnAreaContent>,
     assets: Res<GameAssets>,
     models: Res<Assets<Gltf>>,
     journal: Res<QuestJournal>,
+    live: Res<crate::save::LiveAreaRecords>,
     mut commands: Commands,
 ) {
+    if event.area != crate::world::Area::Surface {
+        return;
+    }
     let Some(crossing) = &assets.crossing else {
         return;
     };
-    let terrain = spawn_static_scenes(
+    spawn_static_scenes(
         &mut commands,
         &models,
         &crossing.terrain,
         ("Listening Flats", "Listening Flats collision"),
         Vec3::ZERO,
     );
-    commands.entity(terrain).observe(
-        |_: On<ColliderConstructorHierarchyReady>, mut status: ResMut<LoadStatus>| {
-            status.crossing_collision_ready = true;
-        },
-    );
 
     let model = models
         .get(&crossing.gate)
         .expect("the validated gate model is loaded");
-    let gate = CrossingGate::new(
+    let gate = CrossingGate::new(live.crossing_gate_elapsed().unwrap_or_else(|| {
         if journal.has_occurred(QuestAction::DefeatedFiveCavernHushcaps) {
             GATE_TRAVEL_SECONDS
         } else {
             0.0
-        },
-    );
+        }
+    }));
     commands
         .spawn((
             SessionEntity,

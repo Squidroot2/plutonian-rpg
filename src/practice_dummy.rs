@@ -5,7 +5,7 @@ use crate::{
     GameState,
     combat::{CombatSystems, HitReaction, TrainingTarget},
     loading::{GameAssets, PendingScene, scene_ready},
-    world::{SessionEntity, SpawnWorld, WorldLayout},
+    world::{SessionEntity, SpawnAreaContent, WorldLayout},
 };
 
 const REACTION_DURATION: f32 = 0.42;
@@ -24,7 +24,7 @@ pub struct PracticeDummyPlugin;
 impl Plugin for PracticeDummyPlugin {
     fn build(&self, app: &mut App) {
         app.add_observer(spawn_dummy)
-            .add_systems(OnExit(GameState::Loading), ground_dummy)
+            .add_systems(crate::world::GroundArea, ground_dummy)
             .add_systems(
                 Update,
                 react
@@ -35,12 +35,15 @@ impl Plugin for PracticeDummyPlugin {
 }
 
 fn spawn_dummy(
-    _: On<SpawnWorld>,
+    event: On<SpawnAreaContent>,
     mut commands: Commands,
     assets: Res<GameAssets>,
     models: Res<Assets<Gltf>>,
     layout: Res<WorldLayout>,
 ) {
+    if event.area != crate::world::Area::Surface {
+        return;
+    }
     let scene = models
         .get(&assets.dummy)
         .expect("the validated practice dummy model must be loaded")
@@ -82,12 +85,21 @@ fn spawn_dummy(
 }
 
 fn ground_dummy(
+    scope: Res<crate::world::GroundingArea>,
+    colliders: Query<(Entity, Option<&crate::world::AreaMember>), With<Collider>>,
     spatial: SpatialQuery,
-    mut dummies: Query<(Entity, &mut Transform), With<PracticeDummy>>,
+    mut dummies: Query<(Entity, &crate::world::AreaMember, &mut Transform), With<PracticeDummy>>,
 ) {
-    for (entity, mut transform) in &mut dummies {
+    for (entity, owner, mut transform) in &mut dummies {
+        if !scope.owns(owner) {
+            continue;
+        }
         let origin = transform.translation + Vec3::Y;
-        let filter = SpatialQueryFilter::from_excluded_entities([entity]);
+        let filter = SpatialQueryFilter::from_excluded_entities(
+            [entity]
+                .into_iter()
+                .chain(scope.exclude_other_colliders(colliders.iter())),
+        );
         if let Some(hit) = spatial.cast_ray(origin, Dir3::NEG_Y, 15.0, true, &filter) {
             transform.translation.y = origin.y - hit.distance + 0.75;
         }

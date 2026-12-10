@@ -665,24 +665,27 @@ fn fire_shot(
     for _ in 0..details.stats.pellets.max(1) {
         let (spin, tilt) = seed.next_unit();
         let aim = spread_direction(base, spread, spin, tilt);
-        commands.spawn((
-            SessionEntity,
-            Name::new(name),
-            RangedShot {
-                source: entity,
-                area: player.area,
-                aim,
-                remaining_m: details.stats.travel_m,
-                speed_mps: details.stats.speed_mps,
-                damage,
-                shape: Collider::sphere(radius),
-            },
-            Mesh3d(mesh.clone()),
-            MeshMaterial3d(material.clone()),
-            Transform::from_translation(muzzle)
-                .with_rotation(Quat::from_rotation_arc(Vec3::Z, *aim))
-                .with_scale(Vec3::new(radius, radius, length)),
-        ));
+        let projectile = commands
+            .spawn((
+                SessionEntity,
+                Name::new(name),
+                RangedShot {
+                    source: entity,
+                    area: player.area,
+                    aim,
+                    remaining_m: details.stats.travel_m,
+                    speed_mps: details.stats.speed_mps,
+                    damage,
+                    shape: Collider::sphere(radius),
+                },
+                Mesh3d(mesh.clone()),
+                MeshMaterial3d(material.clone()),
+                Transform::from_translation(muzzle)
+                    .with_rotation(Quat::from_rotation_arc(Vec3::Z, *aim))
+                    .with_scale(Vec3::new(radius, radius, length)),
+            ))
+            .id();
+        crate::world::own_in_area(commands, projectile, player.area);
     }
     commands.trigger(DischargeChamber { slot: hand.slot() });
     cycle.phases[usize::from(hand)] = RangedPhase::Firing { elapsed: 0.0 };
@@ -724,6 +727,8 @@ pub(crate) fn spawn_power_projectile(
             Transform::from_scale(Vec3::splat(CRYSTAL_BOLT_VISUAL_SCALE)),
         ));
     }
+    let projectile = entity.id();
+    crate::world::own_in_area(commands, projectile, area);
 }
 
 /// Aim through the camera crosshair: cast from the camera, then shoot from

@@ -304,7 +304,7 @@ impl Plugin for EnemyPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<LootSeed>()
             .add_plugins((ranged::RangedPlugin, crate::gullet_moth::GulletMothPlugin))
-            .add_systems(OnExit(GameState::Loading), ground_encounters)
+            .add_systems(crate::world::GroundArea, ground_encounters)
             .add_systems(
                 Update,
                 ground_new_encounters.run_if(in_state(GameState::Playing)),
@@ -581,7 +581,7 @@ pub(crate) fn spawn_enemy(
             crate::experience::ExperienceReward::new(config.experience)
         }
     };
-    commands
+    let entity = commands
         .spawn((
             Enemy,
             marker,
@@ -609,7 +609,9 @@ pub(crate) fn spawn_enemy(
             .observe(bind_animation);
             spawn_hit_glow(root);
         })
-        .id()
+        .id();
+    crate::world::own_in_area(commands, entity, area);
+    entity
 }
 
 pub(crate) fn spawn_hit_glow(root: &mut ChildSpawnerCommands) {
@@ -626,12 +628,26 @@ pub(crate) fn spawn_hit_glow(root: &mut ChildSpawnerCommands) {
 }
 
 fn ground_encounters(
+    scope: Res<crate::world::GroundingArea>,
+    colliders: Query<(Entity, Option<&crate::world::AreaMember>), With<Collider>>,
     spatial: SpatialQuery,
     actors: Query<Entity, Or<(With<Player>, With<Enemy>, With<crate::nemi::Nemi>)>>,
-    mut enemies: Query<(&GroundMovement, &mut Transform, Option<&mut MeleePursuit>)>,
+    mut enemies: Query<(
+        &crate::world::AreaMember,
+        &GroundMovement,
+        &mut Transform,
+        Option<&mut MeleePursuit>,
+    )>,
 ) {
-    let filter = SpatialQueryFilter::from_excluded_entities(actors.iter());
-    for (movement, mut transform, pursuit) in &mut enemies {
+    let filter = SpatialQueryFilter::from_excluded_entities(
+        actors
+            .iter()
+            .chain(scope.exclude_other_colliders(colliders.iter())),
+    );
+    for (owner, movement, mut transform, pursuit) in &mut enemies {
+        if !scope.owns(owner) {
+            continue;
+        }
         ground_encounter(&spatial, &filter, movement, &mut transform, pursuit);
     }
 }

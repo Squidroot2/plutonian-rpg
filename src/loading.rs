@@ -9,11 +9,10 @@ use crate::{
     powers::CrystalBoltVisual,
     quest::{QuestCatalog, QuestJournal},
     save::{self, RunSave, SaveSlot},
-    world::{SessionEntity, WorldLayout},
+    world::{AreaInstance, AreaMember, PendingTerrain, SessionEntity, WorldLayout},
 };
 use avian3d::prelude::{
-    Collider, ColliderConstructor, ColliderConstructorHierarchy, RigidBody, SpatialQuery,
-    SpatialQueryFilter,
+    ColliderConstructor, ColliderConstructorHierarchy, ColliderConstructorHierarchyReady, RigidBody,
 };
 use bevy::{
     asset::{LoadState, RecursiveDependencyLoadState},
@@ -24,9 +23,6 @@ use bevy::{
 use std::{collections::BTreeMap, time::Instant};
 
 const LOADING_TIMEOUT_SECONDS: u64 = 90;
-const ARENA_FLOOR_PROBE_ORIGIN: Vec3 = Vec3::new(0.0, 5.0, -12.0);
-const ARENA_FLOOR_PROBE_RANGE: f32 = 6.0;
-const MIN_NON_PLAYER_COLLIDERS: usize = 2;
 
 pub(crate) const CHARACTER_MODEL: &str = "models/plutonian.glb";
 pub(crate) const OUTPOST_MODEL: &str = "models/outpost.glb";
@@ -172,17 +168,17 @@ pub(crate) fn test_gltf() -> Gltf {
 pub struct PendingScene;
 
 pub(crate) fn scene_ready(event: On<WorldInstanceReady>, mut commands: Commands) {
-    commands.entity(event.entity).remove::<PendingScene>();
+    commands.entity(event.entity).try_remove::<PendingScene>();
 }
 
-/// Instantiate aligned terrain scenes and return the collision root for its readiness observer.
+/// Instantiate aligned terrain scenes and track hierarchy completion on the collision root.
 pub(crate) fn spawn_static_scenes(
     commands: &mut Commands,
     models: &Assets<Gltf>,
     handles: &(Handle<Gltf>, Handle<Gltf>),
     names: (&'static str, &'static str),
     origin: Vec3,
-) -> Entity {
+) {
     let scene = |handle| {
         WorldAssetRoot(
             models
@@ -210,21 +206,21 @@ pub(crate) fn spawn_static_scenes(
             Transform::from_translation(origin),
             RigidBody::Static,
             Visibility::Hidden,
+            PendingTerrain,
             ColliderConstructorHierarchy::new(ColliderConstructor::TrimeshFromMesh),
         ))
         .observe(scene_ready)
-        .id()
+        .observe(
+            |event: On<ColliderConstructorHierarchyReady>, mut commands: Commands| {
+                commands.entity(event.entity).try_remove::<PendingTerrain>();
+            },
+        );
 }
 
 #[derive(Resource, Default)]
 pub struct LoadStatus {
     pub error: Option<String>,
     pub spawning: bool,
-    pub collision_ready: bool,
-    pub relay_collision_ready: bool,
-    pub south_basin_collision_ready: bool,
-    pub worm_nest_interior_collision_ready: bool,
-    pub(crate) crossing_collision_ready: bool,
     pub started: Option<Instant>,
 }
 fn load(
@@ -310,10 +306,8 @@ fn check(
     clips: Res<Assets<AnimationClip>>,
     mut status: ResMut<LoadStatus>,
     mut next: ResMut<NextState<GameState>>,
-    pending: Query<(), With<PendingScene>>,
-    spatial: SpatialQuery,
-    arena_floor: Query<Entity, With<crate::world::ArenaFloor>>,
-    colliders: Query<&Collider, Without<crate::player::Player>>,
+    pending_session: Query<(), (With<PendingScene>, Without<AreaMember>)>,
+    areas: Query<&AreaInstance>,
     mut run: ResMut<RunSave>,
     mut slot: ResMut<SaveSlot>,
 ) {
@@ -348,13 +342,7 @@ fn check(
         return;
     }
     if status.spawning {
-        if pending.is_empty()
-            && (status.collision_ready || arena_floor_ready(&spatial, arena_floor.single().ok()))
-            && (assets.relay.is_none() || status.relay_collision_ready)
-            && (assets.south_basin.is_none() || status.south_basin_collision_ready)
-            && (assets.worm_nest_interior.is_none() || status.worm_nest_interior_collision_ready)
-            && (assets.crossing.is_none() || status.crossing_collision_ready)
-            && colliders.iter().nth(MIN_NON_PLAYER_COLLIDERS - 1).is_some()
+        if pending_session.is_empty() && !areas.is_empty() && areas.iter().all(AreaInstance::ready)
         {
             next.set(GameState::Playing);
         }
@@ -430,21 +418,6 @@ fn check(
     commands.insert_resource(dialogue_catalog.clone());
     status.spawning = true;
     commands.trigger(crate::world::SpawnWorld);
-}
-
-/// The arena uses a ray probe because it has no imported collider hierarchy.
-fn arena_floor_ready(spatial: &SpatialQuery, floor: Option<Entity>) -> bool {
-    floor.is_some_and(|floor| {
-        spatial
-            .cast_ray(
-                ARENA_FLOOR_PROBE_ORIGIN,
-                Dir3::NEG_Y,
-                ARENA_FLOOR_PROBE_RANGE,
-                true,
-                &SpatialQueryFilter::default(),
-            )
-            .is_some_and(|hit| hit.entity == floor)
-    })
 }
 
 fn prepare_animations(

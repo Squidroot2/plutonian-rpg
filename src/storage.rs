@@ -7,7 +7,7 @@ use crate::{
     content::Items,
     inventory::{Inventory, ItemKind},
     loading::{GameAssets, PendingScene, scene_ready},
-    world::{SessionEntity, SpawnWorld, WorldLayout},
+    world::{SessionEntity, SpawnAreaContent, WorldLayout},
 };
 
 pub(crate) struct StoragePlugin;
@@ -195,16 +195,16 @@ fn sync_rack_display(
     items: Option<Res<Items>>,
     assets: Option<Res<GameAssets>>,
     gltfs: Option<Res<Assets<Gltf>>>,
-    racks: Query<Entity, With<WeaponRack>>,
+    racks: Query<(Entity, Ref<WeaponRack>)>,
     displays: Query<(Entity, &RackDisplay, &ChildOf)>,
     mut commands: Commands,
 ) {
-    if !rack_storage.is_changed() {
-        return;
-    }
-    let Ok(rack) = racks.single() else {
+    let Ok((rack, fixture)) = racks.single() else {
         return;
     };
+    if !rack_storage.is_changed() && !fixture.is_added() {
+        return;
+    }
     let mut present: Vec<(usize, ItemKind)> = Vec::new();
     for (entity, display, parent) in &displays {
         let desired = rack_storage.slots[display.slot] == Some(display.item);
@@ -244,7 +244,10 @@ fn sync_rack_display(
     }
 }
 
-fn spawn_chests(_: On<SpawnWorld>, layout: Res<WorldLayout>, mut commands: Commands) {
+fn spawn_chests(event: On<SpawnAreaContent>, layout: Res<WorldLayout>, mut commands: Commands) {
+    if event.area != crate::world::Area::Surface {
+        return;
+    }
     if *layout != WorldLayout::Campaign {
         return;
     }

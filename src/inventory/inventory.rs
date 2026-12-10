@@ -2,7 +2,6 @@ use super::entries;
 use avian3d::prelude::*;
 use az::CheckedAs;
 use bevy::{gltf::Gltf, prelude::*};
-use strum::VariantArray;
 
 use crate::{
     GameState,
@@ -15,7 +14,7 @@ use crate::{
     powers::KnownPowers,
     save::{RunSave, SavedPickup},
     ui::menu_ui::{MenuTab, PlayerMenu},
-    world::{Area, SessionEntity, SpawnWorld, WorldLayout},
+    world::{Area, SessionEntity, SpawnAreaContent, WorldLayout},
 };
 
 pub(crate) use crate::content::ItemKind;
@@ -166,7 +165,7 @@ impl Plugin for InventoryPlugin {
             .add_observer(drop_items)
             .add_observer(read_manual)
             .add_observer(crate::food::eat_food)
-            .add_systems(OnExit(GameState::Loading), ground_pickups);
+            .add_systems(crate::world::GroundArea, ground_pickups);
     }
 }
 /// Small gap above support for base-origin pickup models.
@@ -179,7 +178,7 @@ struct NeedsPickupGrounding;
 
 /// Rest a base-origin pickup model on the surface below `position`,
 /// leaving it where it is when nothing is below.
-fn ground_position(spatial: &SpatialQuery, position: Vec3) -> Vec3 {
+fn ground_position(spatial: &SpatialQuery, position: Vec3, filter: &SpatialQueryFilter) -> Vec3 {
     // Stay below the cave roof; provisional heights are authored below any
     // ceiling over the pickup so this probe reaches the floor beneath it.
     let origin = position + Vec3::Y;
@@ -188,7 +187,7 @@ fn ground_position(spatial: &SpatialQuery, position: Vec3) -> Vec3 {
         Dir3::NEG_Y,
         PICKUP_GROUND_PROBE_RANGE_M,
         true,
-        &SpatialQueryFilter::default(),
+        filter,
     );
     hit.map_or(position, |hit| {
         Vec3::new(
@@ -241,7 +240,7 @@ fn spawn_shortswords(
 }
 
 fn spawn_loot(
-    _: On<SpawnWorld>,
+    event: On<SpawnAreaContent>,
     items: Res<Items>,
     mut commands: Commands,
     assets: Res<GameAssets>,
@@ -259,22 +258,24 @@ fn spawn_loot(
             &items,
             &placements,
             &collected,
+            event.area,
         );
     }
+    if !event.seed_pickups {
+        return;
+    }
     if let Some(save) = run.checkpoint() {
-        // Every Area is still resident, so each saved stack respawns
-        // under its owning Area; collected stacks are absent from the
-        // checkpoint and the seeding below never recreates them.
-        for area in Area::VARIANTS.iter().copied() {
-            spawn_saved_pickups_for_area(
-                &items,
-                &mut commands,
-                &assets,
-                &gltfs,
-                &save.pickups,
-                area,
-            );
-        }
+        spawn_saved_pickups_for_area(
+            &items,
+            &mut commands,
+            &assets,
+            &gltfs,
+            &save.pickups,
+            event.area,
+        );
+        return;
+    }
+    if event.area != Area::Surface {
         return;
     }
     if *layout == WorldLayout::SmokeArena {
@@ -326,10 +327,11 @@ fn spawn_authored_pickups(
     items: &Items,
     placements: &Placements,
     collected: &CollectedPickups,
+    area: Area,
 ) {
     for placement in placements
         .pickups()
-        .filter(|entry| !collected.0.contains(&entry.id))
+        .filter(|entry| entry.area == area && !collected.0.contains(&entry.id))
     {
         let entity = spawn_pickup(
             items,
@@ -394,7 +396,7 @@ pub(crate) fn spawn_pickup_with_scene(
     area: Area,
     position: Vec3,
 ) -> Entity {
-    commands
+    let entity = commands
         .spawn((
             SessionEntity,
             Name::new(name),
@@ -405,7 +407,9 @@ pub(crate) fn spawn_pickup_with_scene(
             Transform::from_translation(position),
         ))
         .observe(scene_ready)
-        .id()
+        .id();
+    crate::world::own_in_area(commands, entity, area);
+    entity
 }
 
 /// Spawn the saved loose stacks owned by one Area, each under its saved
@@ -432,12 +436,22 @@ pub(crate) fn spawn_saved_pickups_for_area(
     }
 }
 fn ground_pickups(
-    mut pickups: Query<(Entity, &mut Transform), With<NeedsPickupGrounding>>,
+    scope: Res<crate::world::GroundingArea>,
+    colliders: Query<(Entity, Option<&crate::world::AreaMember>), With<Collider>>,
+    mut pickups: Query<
+        (Entity, &crate::world::AreaMember, &mut Transform),
+        With<NeedsPickupGrounding>,
+    >,
     spatial: SpatialQuery,
     mut commands: Commands,
 ) {
-    for (entity, mut transform) in &mut pickups {
-        transform.translation = ground_position(&spatial, transform.translation);
+    let filter =
+        SpatialQueryFilter::from_excluded_entities(scope.exclude_other_colliders(colliders.iter()));
+    for (entity, owner, mut transform) in &mut pickups {
+        if !scope.owns(owner) {
+            continue;
+        }
+        transform.translation = ground_position(&spatial, transform.translation, &filter);
         commands.entity(entity).remove::<NeedsPickupGrounding>();
     }
 }
@@ -466,7 +480,11 @@ pub(crate) fn renew_pickups(
                 &gltfs,
                 placement.stack,
                 placement.area,
-                ground_position(&spatial, placement.position.into()),
+                ground_position(
+                    &spatial,
+                    placement.position.into(),
+                    &SpatialQueryFilter::default(),
+                ),
             );
             commands.entity(entity).insert(PlacedPickup {
                 id: placement.id,

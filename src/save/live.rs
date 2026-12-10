@@ -121,8 +121,12 @@ impl LiveAreaRecords {
         &mut self.areas[area_index(area)]
     }
 
-    pub(super) fn is_absent(&self, area: Area) -> bool {
+    pub(crate) fn is_absent(&self, area: Area) -> bool {
         self.absent[area_index(area)]
+    }
+
+    pub(crate) fn crossing_gate_elapsed(&self) -> Option<f32> {
+        self.state(Area::Surface).gate_elapsed
     }
 
     fn set_absent(&mut self, area: Area, absent: bool) {
@@ -283,11 +287,7 @@ fn heal_record(actor: &mut LiveActor) {
 /// Named NPCs, merchants, and the caravan live on the Surface, so their
 /// records are captured with that Area. Travelling caravan villagers
 /// carry no flee state yet and rebuild from the convoy's route progress.
-#[allow(
-    dead_code,
-    reason = "Area unloading in #537 calls this; #534 exercises it headless"
-)]
-pub(super) fn capture_area_records(world: &mut World, area: Area) {
+pub(crate) fn capture_area_records(world: &mut World, area: Area) {
     let mut state = LiveAreaState::default();
     {
         let mut query = world.query::<(
@@ -371,7 +371,9 @@ pub(super) fn capture_area_records(world: &mut World, area: Area) {
         .get_resource::<OutpostSecurity>()
         .is_some_and(|security| security.hostile);
     let mut records = world.resource_mut::<LiveAreaRecords>();
-    records.guards_hostile = hostile;
+    if area == Area::Surface {
+        records.guards_hostile = hostile;
+    }
     *records.state_mut(area) = state;
     records.set_absent(area, true);
 }
@@ -382,7 +384,7 @@ pub(super) fn capture_area_records(world: &mut World, area: Area) {
     reason = "Recovery is exercised headless in #534 and scheduled by transfers in #537"
 )]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum LiveRestoreMode {
+pub(crate) enum LiveRestoreMode {
     /// Successful re-entry: natural regeneration refills living actors
     /// that recover health, and living enemies and guards keep their
     /// freshly spawned (terrain-grounded) authored posts.
@@ -398,16 +400,14 @@ pub(super) enum LiveRestoreMode {
 /// defeat, loot, experience, or journal systems, so rebuilding an Area
 /// awards no credit. Entities are expected to be freshly spawned for
 /// this Area, so their pursuit and animation state starts cleared.
-#[allow(
-    dead_code,
-    reason = "Area transfers in #537 call this; #534 exercises it headless"
-)]
-pub(super) fn restore_area_records(world: &mut World, area: Area, mode: LiveRestoreMode) {
+pub(crate) fn restore_area_records(world: &mut World, area: Area, mode: LiveRestoreMode) {
     let (state, hostile) = {
         let records = world.resource::<LiveAreaRecords>();
         (records.state(area).clone(), records.guards_hostile)
     };
-    if let Some(mut security) = world.get_resource_mut::<OutpostSecurity>() {
+    if area == Area::Surface
+        && let Some(mut security) = world.get_resource_mut::<OutpostSecurity>()
+    {
         security.hostile = hostile;
     }
     restore_encounters(world, &state, mode);
@@ -429,10 +429,6 @@ pub(super) fn restore_area_records(world: &mut World, area: Area, mode: LiveRest
         .set_absent(area, false);
 }
 
-#[allow(
-    dead_code,
-    reason = "Area transfers in #537 call this; #534 exercises it headless"
-)]
 fn restore_encounters(world: &mut World, state: &LiveAreaState, mode: LiveRestoreMode) {
     let found: Vec<(Entity, EncounterId, bool)> = {
         let mut query = world.query::<(Entity, &EncounterId, Has<HealthRecovery>)>();
@@ -503,10 +499,6 @@ fn restore_encounters(world: &mut World, state: &LiveAreaState, mode: LiveRestor
     }
 }
 
-#[allow(
-    dead_code,
-    reason = "Area transfers in #537 call this; #534 exercises it headless"
-)]
 fn restore_npcs(world: &mut World, state: &LiveAreaState, mode: LiveRestoreMode) {
     let found: Vec<(Entity, NpcId, bool)> = {
         let mut query = world.query::<(Entity, &NpcId, Has<HealthRecovery>)>();
@@ -564,10 +556,6 @@ fn restore_npcs(world: &mut World, state: &LiveAreaState, mode: LiveRestoreMode)
 /// does: detach it, give it the settled body, and resume either its
 /// homeward walk or its life as a speaker at home. Travelling villagers
 /// rebuilt from route progress carry no record and are left riding.
-#[allow(
-    dead_code,
-    reason = "Area transfers in #537 call this; #534 exercises it headless"
-)]
 fn settle_restored_resident(world: &mut World, entity: Entity, id: NpcId, record: &LiveNpc) {
     if !NpcId::CARAVAN.contains(&id) {
         return;
@@ -591,10 +579,6 @@ fn settle_restored_resident(world: &mut World, entity: Entity, id: NpcId, record
     }
 }
 
-#[allow(
-    dead_code,
-    reason = "Area transfers in #537 call this; #534 exercises it headless"
-)]
 fn restore_merchants(world: &mut World, state: &LiveAreaState) {
     // A trader rebuilt with its caravan gains the Merchant component
     // only when the convoy parks, so match records by NPC as well as by
@@ -639,10 +623,6 @@ fn restore_merchants(world: &mut World, state: &LiveAreaState) {
 /// and changes nothing. Spawning a missed stack requires the `Items`,
 /// `GameAssets`, and `Assets<Gltf>` resources in the world, as the
 /// running game always has them.
-#[allow(
-    dead_code,
-    reason = "Area transfers in #537 call this; #534 exercises it headless"
-)]
 fn restore_pickups(world: &mut World, area: Area, state: &LiveAreaState) {
     let mut remaining = state.pickups.clone();
     let existing: Vec<(Entity, Pickup, Area, [f32; 3])> = {
