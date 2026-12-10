@@ -116,31 +116,26 @@ pub(crate) fn collider() -> Collider {
 mod tests {
     use super::*;
     use crate::{
-        GameState,
-        combat::{ActorDefeated, CombatPlugin, Dead, Health, HealthRecovery, Hit},
+        combat::{ActorDefeated, Dead, Health, HealthRecovery, Hit},
         content::{EnemyArchetype, test_enemies},
-        dialogue::Dialogue,
         interaction::CorpseLoot,
+        test_app::finish_app,
     };
-    use bevy::{state::app::StatesPlugin, time::TimeUpdateStrategy};
+    use bevy::time::TimeUpdateStrategy;
     use std::time::Duration;
 
-    /// One fixed tick: the default `Time<Fixed>` timestep, advanced manually
-    /// so each `App::update` below runs exactly one recovery tick.
+    /// One fixed tick. The test app configures `Time<Fixed>` to this step and
+    /// advances virtual time by it per update, so each `App::update` below
+    /// runs exactly one recovery tick regardless of Bevy's default timestep.
     const RECOVERY_STEP: Duration = Duration::from_micros(15_625);
 
     fn recovery_test_app() -> App {
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, StatesPlugin, CombatPlugin))
-            .init_state::<GameState>()
-            .init_resource::<Dialogue>()
+        // The shared enemy test app, so the lethal phase also exercises the
+        // real corpse-loot roll instead of only an empty loot component.
+        let mut app = crate::enemy::tests::test_app_builder();
+        app.insert_resource(Time::<Fixed>::from_duration(RECOVERY_STEP))
             .insert_resource(TimeUpdateStrategy::ManualDuration(RECOVERY_STEP));
-        app.world_mut()
-            .resource_mut::<NextState<GameState>>()
-            .set(GameState::Playing);
-        // The first update applies the state transition before the fixed
-        // schedule sees `Playing`, so establish it before counting ticks.
-        app.update();
+        finish_app(&mut app, 0);
         app
     }
 
@@ -302,6 +297,18 @@ mod tests {
             1,
             "lethal damage must emit exactly one defeat"
         );
+        // The lethal defeat rolls her corpse loot exactly once (through the
+        // real enemy loot system); recovery afterwards must not touch it.
+        let loot_after_death = app
+            .world()
+            .get::<CorpseLoot>(queen)
+            .expect("corpse loot data")
+            .stacks
+            .clone();
+        assert!(
+            !loot_after_death.is_empty(),
+            "the lethal defeat must roll the broodmother's corpse loot"
+        );
         let mut later_defeats = app
             .world()
             .resource::<Messages<ActorDefeated>>()
@@ -319,11 +326,12 @@ mod tests {
             0,
             "recovery must not defeat (or revive) the broodmother twice"
         );
-        assert!(
+        assert_eq!(
             app.world()
                 .get::<CorpseLoot>(queen)
                 .expect("corpse loot data")
-                .is_empty(),
+                .stacks,
+            loot_after_death,
             "recovery must not recreate loot for a defeated broodmother"
         );
     }

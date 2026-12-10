@@ -110,6 +110,12 @@ Health is reduced by that amount and saturates at zero.
 Changed health at zero marks an actor `Dead` and emits `ActorDefeated`.
   Components opt actors into collider removal and optional corpse lifetime.
   Player health recovery waits after a confirmed damaging hit, then restores fractional-rate health in whole points; any new hit restarts the delay and clears fractional progress.
+  Recovery belongs to the actor, not the player alone:
+  `HealthRecovery` carries each actor's own post-hit delay and rate.
+  The player derives both from attributes (see [Attributes](attributes.md)),
+  while creature actors opt in with authored tuning instead.
+  The Broodmother is the first creature to do so (see [Worm Nest](worm-nest.md));
+  other creatures carry no recovery and never heal naturally.
   The delay is the load-bearing part of that design.
   While hits keep landing, recovery contributes nothing, so a fight is decided by the fight; once an actor breaks contact, the same recovery quietly erases the damage, so an expedition is not a war of attrition either.
   Recovery owns the pauses between fights — which is why active healing (see `powers.md`) is aimed at the middle of a fight, the one window recovery leaves open.

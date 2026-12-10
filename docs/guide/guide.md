@@ -362,6 +362,8 @@ and adds **The Worm Nest** to your Quest Log without requiring the beacon or the
 Inside live tougher many-legged Centiworms that ambush from dark alcoves,
 flying Gullet Moths in the high vaulted cavern,
 and the giant Broodmother in the deepest amber-lit chamber.
+She gradually regains health if you disengage for long enough,
+so keep landing hits during her recovery pauses to make progress stick.
 An ice chimney in the entry vestibule lets you climb back to the surface at any time.
 Once defeated, the Broodmother never returns,
 leaving an unlooted corpse across sleep,
