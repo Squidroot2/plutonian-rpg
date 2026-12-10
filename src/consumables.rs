@@ -258,7 +258,10 @@ mod tests {
         powers::{CastCycle, KnownPowers, PowersPlugin},
         ranged::{RangedPhase, RangedPlugin},
         test_app::{base_app, finish_app, spawn_player, spawn_primary_window, spawn_static_floor},
-        ui::menu_ui::MenuTab,
+        ui::{
+            consumable_hud::{ConsumableHudPlugin, displayed_consumable},
+            menu_ui::MenuTab,
+        },
         weapon::{Hand, WeaponPlugin, WeaponStance},
     };
     use std::time::Duration;
@@ -284,6 +287,7 @@ mod tests {
                 RangedPlugin,
                 PowersPlugin,
                 ConsumablesPlugin,
+                ConsumableHudPlugin,
             ))
             .add_observer(crate::inventory::select_consumable)
             .add_systems(PreUpdate, input.run_if(in_state(GameState::Playing)))
@@ -431,6 +435,37 @@ mod tests {
             health(&app),
             wounded + strength,
             "health rises by the catalog heal on completion"
+        );
+    }
+
+    #[test]
+    fn completed_drink_updates_the_consumable_hud_in_the_same_frame() {
+        let (mut app, _) = consumables_test_app();
+        equip_potion(&mut app, 1);
+        app.update();
+        assert_eq!(
+            displayed_consumable(app.world_mut()),
+            Some((ItemKind::HealingPotion, 1, true))
+        );
+
+        start_drink(&mut app);
+        app.update();
+        assert_eq!(
+            displayed_consumable(app.world_mut()),
+            Some((ItemKind::HealingPotion, 1, true)),
+            "starting a drink does not spend the count the HUD shows"
+        );
+
+        // `finish_drink` steps until the drink ends and returns right
+        // after that update, with no further frame run: the PreUpdate
+        // spend and the Update HUD refresh of that same frame must
+        // already show the emptied, greyed icon.
+        finish_drink(&mut app);
+        assert_eq!(potion_count(&app), 0);
+        assert_eq!(
+            displayed_consumable(app.world_mut()),
+            Some((ItemKind::HealingPotion, 0, false)),
+            "the completion frame already shows zero, greyed"
         );
     }
 

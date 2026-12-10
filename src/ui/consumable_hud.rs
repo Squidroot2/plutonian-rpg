@@ -1,7 +1,8 @@
 use super::{
-    BAR_TRACK_COLOR, HUD_SLOT_BG_ALPHA, HUD_TEXT_BACKING, STATUS_BAR_STACK_HEIGHT_PX,
-    bottom_hud_side_spacer, bottom_hud_track_spacer, hud_slot_glyph, hud_slot_node,
-    menu_ui::PlayerMenu, spawn_bottom_hud_row, text_style,
+    BAR_TRACK_COLOR, HUD_SLOT_BG_ALPHA, HUD_SLOT_BORDER, HUD_SLOT_UNAVAILABLE_BG_ALPHA,
+    HUD_SLOT_UNAVAILABLE_BORDER, HUD_SLOT_UNAVAILABLE_GLYPH_TINT, HUD_TEXT_BACKING,
+    STATUS_BAR_STACK_HEIGHT_PX, bottom_hud_side_spacer, bottom_hud_track_spacer, hud_slot_glyph,
+    hud_slot_node, menu_ui::PlayerMenu, spawn_bottom_hud_row, text_style,
 };
 use crate::{
     GameState,
@@ -22,10 +23,6 @@ const CONSUMABLE_ICON_GAP_PX: f32 = 12.0;
 /// Square side length matching the three stacked pool bars and the Power icon.
 const ICON_SIZE_PX: f32 = STATUS_BAR_STACK_HEIGHT_PX;
 const COUNT_TEXT_SIZE_PX: f32 = 12.0;
-const EMPTY_BG_ALPHA: f32 = 0.65;
-const AVAILABLE_BORDER: Color = Color::srgb(0.36, 0.78, 0.88);
-const EMPTY_BORDER: Color = Color::srgb(0.34, 0.38, 0.42);
-const EMPTY_GLYPH_TINT: Color = Color::srgba(0.42, 0.44, 0.48, 0.45);
 const EMPTY_COUNT_COLOR: Color = Color::srgba(0.62, 0.66, 0.70, 0.65);
 
 /// Canonical mapping from consumable item kind to its HUD icon asset path.
@@ -131,7 +128,7 @@ pub(crate) fn displayed_consumable(world: &mut World) -> Option<(ItemKind, u32, 
         .expect("displayed consumable HUD glyph matches a mapped icon");
     let available = if glyph.color == Color::WHITE {
         true
-    } else if glyph.color == EMPTY_GLYPH_TINT {
+    } else if glyph.color == HUD_SLOT_UNAVAILABLE_GLYPH_TINT {
         false
     } else {
         panic!("unexpected consumable HUD glyph tint: {:?}", glyph.color);
@@ -176,7 +173,7 @@ fn setup(mut commands: Commands, assets: Option<Res<AssetServer>>) {
             ConsumableHudSlot,
             hud_slot_node(ICON_SIZE_PX, Display::None),
             BackgroundColor(BAR_TRACK_COLOR.with_alpha(HUD_SLOT_BG_ALPHA)),
-            BorderColor::all(AVAILABLE_BORDER),
+            BorderColor::all(HUD_SLOT_BORDER),
             Pickable::IGNORE,
         ))
         .id();
@@ -251,15 +248,15 @@ fn refresh(
     let (bg_alpha, border_color, tint, count_color) = if available {
         (
             HUD_SLOT_BG_ALPHA,
-            AVAILABLE_BORDER,
+            HUD_SLOT_BORDER,
             Color::WHITE,
             text_style(COUNT_TEXT_SIZE_PX).1.0,
         )
     } else {
         (
-            EMPTY_BG_ALPHA,
-            EMPTY_BORDER,
-            EMPTY_GLYPH_TINT,
+            HUD_SLOT_UNAVAILABLE_BG_ALPHA,
+            HUD_SLOT_UNAVAILABLE_BORDER,
+            HUD_SLOT_UNAVAILABLE_GLYPH_TINT,
             EMPTY_COUNT_COLOR,
         )
     };

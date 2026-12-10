@@ -1,7 +1,8 @@
 use super::{
-    BAR_TRACK_COLOR, HUD_SLOT_BG_ALPHA, STATUS_BAR_STACK_HEIGHT_PX, bottom_hud_side_spacer,
-    bottom_hud_track_spacer, hud_slot_glyph, hud_slot_node, menu_ui::PlayerMenu,
-    spawn_bottom_hud_row,
+    BAR_TRACK_COLOR, HUD_SLOT_BG_ALPHA, HUD_SLOT_BORDER, HUD_SLOT_UNAVAILABLE_BG_ALPHA,
+    HUD_SLOT_UNAVAILABLE_BORDER, HUD_SLOT_UNAVAILABLE_GLYPH_TINT, STATUS_BAR_STACK_HEIGHT_PX,
+    bottom_hud_side_spacer, bottom_hud_track_spacer, hud_slot_glyph, hud_slot_node,
+    menu_ui::PlayerMenu, spawn_bottom_hud_row,
 };
 use crate::{
     GameState,
@@ -22,10 +23,6 @@ const POWER_ICON_GAP_PX: f32 = 12.0;
 /// Square side length matching the three stacked pool bars and one-handed
 /// ranged weapon slots.
 const ICON_SIZE_PX: f32 = STATUS_BAR_STACK_HEIGHT_PX;
-const UNAFFORDABLE_BG_ALPHA: f32 = 0.65;
-const AFFORDABLE_BORDER: Color = Color::srgb(0.36, 0.78, 0.88);
-const UNAFFORDABLE_BORDER: Color = Color::srgb(0.34, 0.38, 0.42);
-const UNAFFORDABLE_GLYPH_TINT: Color = Color::srgba(0.42, 0.44, 0.48, 0.45);
 
 /// Canonical mapping from stable Power content ID to its HUD icon asset path.
 const POWER_ICONS: &[(ContentId, &str)] = &[
@@ -121,7 +118,7 @@ pub(crate) fn displayed_power(world: &mut World) -> Option<(ContentId, bool)> {
         .expect("displayed power HUD glyph matches a mapped icon");
     let affordable = if glyph.color == Color::WHITE {
         true
-    } else if glyph.color == UNAFFORDABLE_GLYPH_TINT {
+    } else if glyph.color == HUD_SLOT_UNAVAILABLE_GLYPH_TINT {
         false
     } else {
         panic!("unexpected power HUD glyph tint: {:?}", glyph.color);
@@ -154,7 +151,7 @@ fn setup(mut commands: Commands, assets: Option<Res<AssetServer>>) {
             PowerHudSlot,
             hud_slot_node(ICON_SIZE_PX, Display::None),
             BackgroundColor(BAR_TRACK_COLOR.with_alpha(HUD_SLOT_BG_ALPHA)),
-            BorderColor::all(AFFORDABLE_BORDER),
+            BorderColor::all(HUD_SLOT_BORDER),
             Pickable::IGNORE,
         ))
         .id();
@@ -204,12 +201,12 @@ fn refresh(
         slot_node.display = Display::Flex;
     }
     let (bg_alpha, border_color, tint) = if affordable {
-        (HUD_SLOT_BG_ALPHA, AFFORDABLE_BORDER, Color::WHITE)
+        (HUD_SLOT_BG_ALPHA, HUD_SLOT_BORDER, Color::WHITE)
     } else {
         (
-            UNAFFORDABLE_BG_ALPHA,
-            UNAFFORDABLE_BORDER,
-            UNAFFORDABLE_GLYPH_TINT,
+            HUD_SLOT_UNAVAILABLE_BG_ALPHA,
+            HUD_SLOT_UNAVAILABLE_BORDER,
+            HUD_SLOT_UNAVAILABLE_GLYPH_TINT,
         )
     };
     bg.set_if_neq(BackgroundColor(BAR_TRACK_COLOR.with_alpha(bg_alpha)));
