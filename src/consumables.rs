@@ -716,7 +716,7 @@ mod tests {
     }
 
     #[test]
-    fn drinking_refuses_casting_attacking_and_aiming() {
+    fn drinking_refuses_casting_attacking_aiming_and_blocking() {
         let (mut app, player) = consumables_test_app();
         equip_potion(&mut app, 2);
         set_active_heal(&mut app);
@@ -752,6 +752,26 @@ mod tests {
         assert!(
             app.world().get::<Aiming>(player).is_none(),
             "aiming is refused while drinking"
+        );
+
+        // The still-held right mouse would raise this shield, but blocking
+        // is refused while drinking rather than cancelling the drink.
+        let mut guarded = Equipment::default();
+        guarded
+            .slots
+            .insert(EquipmentSlot::MainHand, ItemKind::Shortsword);
+        guarded
+            .slots
+            .insert(EquipmentSlot::OffHand, ItemKind::CarapaceShield);
+        app.world_mut()
+            .set_player_data((guarded, WeaponStance::Drawn));
+        for _ in 0..8 {
+            app.update();
+        }
+        assert_eq!(
+            *app.world().actor_data::<BlockStance>(),
+            BlockStance::NotRaised,
+            "blocking is refused while drinking"
         );
         assert!(app.world().actor_data::<DrinkCycle>().is_drinking());
     }

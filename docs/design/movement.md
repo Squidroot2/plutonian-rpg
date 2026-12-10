@@ -35,7 +35,7 @@ while moving in an allowed direction
 and unslowed.
 Drawn weapons restrict the sprint direction;
 holstered movement sprints in any direction.
-Aiming, blocking, and casting each suppress sprint and the run toggle
+Aiming, blocking, casting, and drinking each suppress sprint and the run toggle
 in their own way.
 Exceeding carrying capacity suppresses run and sprint together,
 along with jumping and dodging,
@@ -86,7 +86,7 @@ The constant is a starting point to tune by feel in a later pass.
 
 ## Stances and burden surround the rule
 
-Aiming, blocking, casting, and over-capacity load keep their ground-speed limits.
+Aiming, blocking, casting, drinking, and over-capacity load keep their ground-speed limits.
 They do not erase airborne momentum:
 aiming or raising a shield after takeoff keeps the carried speed,
 and steering stays limited by the airborne cap.
@@ -95,7 +95,8 @@ but does not zero the carried velocity.
 See `attributes.md` for stamina and carry weight,
 `shields.md` for blocking,
 `ranged-weapons.md` for aiming,
-and `powers.md` for casting.
+`powers.md` for casting,
+and `consumables.md` for drinking.
 
 ## Around the rule
 

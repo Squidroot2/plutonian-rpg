@@ -62,7 +62,8 @@ so every consumer reads the configured bindings from the first frame.
 A missing file is a first run, not an error, and loads defaults.
 Omitted controls normally keep their defaults,
 so hand edits and new controls stay forgiving.
-Menu Action and the Equipment, Character, and Powers shortcuts stay unbound
+Menu Action, the Equipment, Character, and Powers shortcuts,
+and Use consumable stay unbound
 if they are omitted and their default key would conflict with an existing binding.
 Explicit entries load as written.
 An out-of-range master volume is clamped to `0.0`–`1.0`.

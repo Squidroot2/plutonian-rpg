@@ -130,8 +130,8 @@ and settles defeated corpses onto walkable cavern floor after `CombatSystems::Re
    so equipment and inventory writes happen before frame combat reads the actor state
    ([`src/ranged.rs`](../../src/ranged.rs), [`src/ranged/handling.rs`](../../src/ranged/handling.rs)).
    The inventory popup starts timed transfers through the `HandleChamber` observer.
-  Both input paths require `Playing` and no open dialogue;
-  there is no explicit order between `cast` and the ranged chain.
+  All three cycles require `Playing` and no open dialogue;
+  there is no explicit order between `cast`, `drink`, and the ranged chain.
 
 ## Fixed-step movement and timers
 
