@@ -1,7 +1,9 @@
 use super::{Area, SessionEntity, WorldLayout};
 use crate::loading::PendingScene;
+use crate::save::LiveRestoreMode;
 use avian3d::prelude::*;
 use bevy::{ecs::schedule::ScheduleLabel, prelude::*};
+use std::time::Duration;
 
 /// Identifies a single build, including entities detached from its scene trees.
 #[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
@@ -11,7 +13,8 @@ pub(crate) struct AreaMember(pub(crate) Entity);
 pub(crate) struct AreaInstance {
     pub(crate) area: Area,
     startup: bool,
-    restore_live: bool,
+    restore_live: Option<LiveRestoreMode>,
+    restored_at: Option<Duration>,
     pub(crate) scenes_ready: bool,
     pub(crate) colliders_ready: bool,
     pub(crate) grounded: bool,
@@ -31,6 +34,9 @@ pub(crate) struct SpawnAreaContent {
 
 #[derive(Component)]
 pub(crate) struct PendingTerrain;
+
+#[derive(Component)]
+pub(crate) struct AreaTerrain;
 
 #[derive(Resource)]
 struct BuildingArea(AreaMember);
@@ -55,7 +61,9 @@ impl GroundingArea {
         colliders: impl IntoIterator<Item = (Entity, Option<&'a AreaMember>)>,
     ) -> impl Iterator<Item = Entity> {
         colliders.into_iter().filter_map(|(entity, owner)| {
-            (owner.is_some_and(|owner| !self.owns(owner))).then_some(entity)
+            owner
+                .is_none_or(|owner| !self.owns(owner))
+                .then_some(entity)
         })
     }
 }
@@ -72,33 +80,34 @@ impl Plugin for AreaInstancesPlugin {
 }
 
 pub(super) fn build_startup_area(world: &mut World, area: Area) {
-    build(world, area, true);
+    build(world, area, None);
 }
 
 /// Begin construction after the shared model handles are warm.
-#[allow(dead_code, reason = "The transfer caller lands in #537")]
-pub(crate) fn build_area(world: &mut World, area: Area) -> Option<Entity> {
-    build(world, area, false)
+pub(crate) fn build_area(world: &mut World, area: Area, mode: LiveRestoreMode) -> Option<Entity> {
+    build(world, area, Some(mode))
 }
 
-fn build(world: &mut World, area: Area, startup: bool) -> Option<Entity> {
+fn build(world: &mut World, area: Area, mode: Option<LiveRestoreMode>) -> Option<Entity> {
     if *world.resource::<WorldLayout>() == WorldLayout::SmokeArena && area != Area::Surface {
         return None;
     }
     if let Some(instance) = find_instance(world, area) {
         return Some(instance);
     }
-    let restore_live = !startup
-        && world
+    let restore_live = mode.filter(|_| {
+        world
             .resource::<crate::save::LiveAreaRecords>()
-            .is_absent(area);
+            .is_absent(area)
+    });
     let instance = world
         .spawn((
             SessionEntity,
             AreaInstance {
                 area,
-                startup,
+                startup: mode.is_none(),
                 restore_live,
+                restored_at: None,
                 scenes_ready: false,
                 colliders_ready: false,
                 grounded: false,
@@ -108,30 +117,22 @@ fn build(world: &mut World, area: Area, startup: bool) -> Option<Entity> {
     world.insert_resource(BuildingArea(AreaMember(instance)));
     world.trigger(SpawnAreaContent {
         area,
-        seed_pickups: !restore_live,
+        seed_pickups: restore_live.is_none(),
     });
     world.flush();
     world.remove_resource::<BuildingArea>();
     Some(instance)
 }
 
-fn find_instance(world: &mut World, area: Area) -> Option<Entity> {
+pub(super) fn find_instance(world: &mut World, area: Area) -> Option<Entity> {
     world
         .query::<(Entity, &AreaInstance)>()
         .iter(world)
         .find_map(|(entity, instance)| (instance.area == area).then_some(entity))
 }
 
-/// Capture a playable instance before removing its entities. A partial build
-/// has no new gameplay state to capture.
-#[allow(dead_code, reason = "The transfer caller lands in #537")]
+/// Tear down a build, including owned entities no longer attached to its trees.
 pub(crate) fn remove_area(world: &mut World, instance: Entity) {
-    let Some(area) = world.get::<AreaInstance>(instance) else {
-        return;
-    };
-    if area.ready() {
-        crate::save::capture_area_records(world, area.area);
-    }
     let members: Vec<_> = world
         .query::<(Entity, &AreaMember)>()
         .iter(world)
@@ -197,6 +198,7 @@ fn mark_tree(world: &mut World, entity: Entity, owner: AreaMember) {
 }
 
 fn prepare_instances(
+    fixed: Res<Time<Fixed>>,
     mut instances: Query<(Entity, &mut AreaInstance)>,
     members: Query<
         (
@@ -213,7 +215,7 @@ fn prepare_instances(
     mut commands: Commands,
 ) {
     for (entity, mut instance) in &mut instances {
-        if instance.ready() {
+        if instance.ready() || instance.restored_at == Some(fixed.elapsed()) {
             continue;
         }
         let mut scenes_ready = true;
@@ -253,20 +255,23 @@ fn finish_build(world: &mut World, entity: Entity) {
     world.insert_resource(GroundingArea {
         member: AreaMember(entity),
         player: startup && area == Area::Surface,
-        rebuild_surface: restore && area == Area::Surface,
+        rebuild_surface: restore.is_some() && area == Area::Surface,
     });
     world.run_schedule(GroundArea);
     world.remove_resource::<GroundingArea>();
-    if restore {
-        crate::save::restore_area_records(world, area, crate::save::LiveRestoreMode::Reentry);
+    if let Some(mode) = restore {
+        crate::save::restore_area_records(world, area, mode);
         world.flush();
     }
+    let fixed_elapsed = world.resource::<Time<Fixed>>().elapsed();
     let mut instance = world
         .get_mut::<AreaInstance>(entity)
         .expect("grounding keeps the Area instance alive");
     instance.grounded = true;
     // Reconstruction can enqueue additional pickup scenes and caravan colliders.
-    if restore {
+    if restore.is_some() {
+        // Even existing colliders must register their restored transforms.
+        instance.restored_at = Some(fixed_elapsed);
         instance.scenes_ready = false;
         instance.colliders_ready = false;
     }

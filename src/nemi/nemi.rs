@@ -152,19 +152,9 @@ impl FleeState {
     }
 
     /// Advance flee and return behavior, then choose the desired ground motion.
-    fn plan_motion(
-        &mut self,
-        position: Vec3,
-        away: Vec3,
-        player_on_surface: bool,
-        delta: f32,
-    ) -> Option<(Vec3, f32)> {
+    fn plan_motion(&mut self, position: Vec3, away: Vec3, delta: f32) -> Option<(Vec3, f32)> {
         let home = self.home?;
-        let distance = if player_on_surface {
-            away.length()
-        } else {
-            f32::INFINITY
-        };
+        let distance = away.length();
         if matches!(self.behavior, Behavior::Returning) && distance < PURSUED_DISTANCE {
             self.behavior = Behavior::Fleeing { safe_for: 0.0 };
         }
@@ -278,7 +268,7 @@ pub(crate) fn react_to_player_hit(
 pub(crate) fn move_fleeing_actors(
     time: Res<Time<Fixed>>,
     items: Res<Items>,
-    players: Query<(Entity, &Player, &Transform), Without<FleeState>>,
+    players: Query<(Entity, &Transform), (With<Player>, Without<FleeState>)>,
     mut actors: Query<
         (
             Entity,
@@ -296,7 +286,7 @@ pub(crate) fn move_fleeing_actors(
     spatial: SpatialQuery,
     mover: MoveAndSlide,
 ) {
-    let Ok((player, controller, player_transform)) = players.single() else {
+    let Ok((player, player_transform)) = players.single() else {
         return;
     };
     let delta = time.delta_secs();
@@ -309,10 +299,9 @@ pub(crate) fn move_fleeing_actors(
         let mut next_gait = NpcGait::Idle;
         let position = transform.translation;
         let away = (position - player_transform.translation).with_y(0.0);
-        let player_on_surface = controller.area == Area::Surface;
-        let Some((direction, speed)) =
-            flee.bypass_change_detection()
-                .plan_motion(position, away, player_on_surface, delta)
+        let Some((direction, speed)) = flee
+            .bypass_change_detection()
+            .plan_motion(position, away, delta)
         else {
             gait.set_if_neq(next_gait);
             continue;

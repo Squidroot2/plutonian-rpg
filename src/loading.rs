@@ -9,7 +9,9 @@ use crate::{
     powers::CrystalBoltVisual,
     quest::{QuestCatalog, QuestJournal},
     save::{self, RunSave, SaveSlot},
-    world::{AreaInstance, AreaMember, PendingTerrain, SessionEntity, WorldLayout},
+    world::{
+        Area, AreaInstance, AreaMember, AreaTerrain, PendingTerrain, SessionEntity, WorldLayout,
+    },
 };
 use avian3d::prelude::{
     ColliderConstructor, ColliderConstructorHierarchy, ColliderConstructorHierarchyReady, RigidBody,
@@ -88,6 +90,38 @@ pub struct GameAssets {
     pub unequip_sound: Handle<AudioSource>,
 }
 impl GameAssets {
+    pub(crate) fn area_assets_ready(
+        &self,
+        area: Area,
+        server: &AssetServer,
+        models: &Assets<Gltf>,
+    ) -> bool {
+        let terrain = match area {
+            Area::Surface => [self.outpost.as_ref(), self.south_basin.as_ref()],
+            Area::OldRelay => [self.relay.as_ref(), None],
+            Area::WormNest => [self.worm_nest_interior.as_ref(), None],
+        };
+        let crossing = self.crossing.as_ref().filter(|_| area == Area::Surface);
+        let surface_ready = area != Area::Surface || (terrain[1].is_some() && crossing.is_some());
+        terrain[0].is_some()
+            && surface_ready
+            && terrain
+                .into_iter()
+                .flatten()
+                .flat_map(|(visual, collision)| [visual, collision])
+                .chain(crossing.into_iter().flat_map(CrossingAssets::handles))
+                .chain(self.pickups.values())
+                .chain(self.enemies.values())
+                .chain([&self.character, &self.core, &self.dummy])
+                .chain(self.worn.values())
+                .all(|handle| {
+                    server.is_loaded_with_dependencies(handle.id())
+                        && models
+                            .get(handle)
+                            .is_some_and(|model| !model.scenes.is_empty())
+                })
+    }
+
     fn audio_handles(&self) -> [&Handle<AudioSource>; 3] {
         [&self.footstep_sound, &self.equip_sound, &self.unequip_sound]
     }
@@ -206,6 +240,7 @@ pub(crate) fn spawn_static_scenes(
             Transform::from_translation(origin),
             RigidBody::Static,
             Visibility::Hidden,
+            AreaTerrain,
             PendingTerrain,
             ColliderConstructorHierarchy::new(ColliderConstructor::TrimeshFromMesh),
         ))

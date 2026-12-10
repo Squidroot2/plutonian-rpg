@@ -7,6 +7,7 @@ use crate::{
     content::{ContentId, NpcId, Placements},
     crossing::{Caravan, CrossingGate, GATE_CENTER, village::Homebound},
     dialogue::{Dialogue, Screen, Speaker},
+    dungeon::DungeonTarget,
     guard::GuardPost,
     interaction::{InteractionTarget, Nearby},
     inventory::{Inventory, ItemKind},
@@ -48,6 +49,7 @@ fn shipped_crossing_opens_settles_and_restores_from_a_bed_checkpoint() {
         .run_system_once(geometry::check_rim)
         .expect("the shipped rim is ready for collision probes");
     open_crossing(&mut app);
+    round_trip_during_convoy_movement(&mut app);
     wait_for_caravan(&mut app);
 
     save_at_cot(&mut app);
@@ -69,6 +71,36 @@ fn shipped_crossing_opens_settles_and_restores_from_a_bed_checkpoint() {
     trade_with_tovan(&mut app);
     geometry::walk_flats_loop(&mut app);
     save_casualty_and_reload(&mut app);
+}
+
+fn round_trip_during_convoy_movement(app: &mut App) {
+    use super::super::{assert_resident, use_dungeon, wait_for_transfer};
+    use crate::world::Area;
+    let mut caravans = app.world_mut().query::<(Entity, &Caravan)>();
+    step_until(app, 250, |world| {
+        caravans
+            .single(world)
+            .is_ok_and(|(_, caravan)| caravan.snapshot().distance > 0.0 && !caravan.is_parked())
+    });
+    let (old, caravan) = caravans.single(app.world()).expect("moving convoy");
+    let distance = caravan.snapshot().distance;
+    use_dungeon(app, DungeonTarget::Hatch);
+    wait_for_transfer(app, Area::OldRelay);
+    assert!(
+        caravans.single(app.world()).is_err(),
+        "convoy cannot tick while absent"
+    );
+    use_dungeon(app, DungeonTarget::Exit);
+    wait_for_transfer(app, Area::Surface);
+    assert_resident(app.world_mut(), Area::Surface);
+    let (rebuilt, caravan) = caravans.single(app.world()).expect("restored convoy");
+    assert_ne!(old, rebuilt);
+    let resumed = caravan.snapshot().distance;
+    assert!(
+        (distance..distance + 0.5).contains(&resumed),
+        "{distance} restarted at {resumed}"
+    );
+    assert!(!caravan.is_parked());
 }
 
 fn open_crossing(app: &mut App) {

@@ -90,7 +90,6 @@ pub(crate) struct ChargeLight {
 #[derive(Component)]
 pub(crate) struct SpitProjectile {
     source: Entity,
-    area: Area,
     aim: Dir3,
     remaining_m: f32,
     speed_mps: f32,
@@ -158,7 +157,7 @@ fn prepare_spit_visuals(
 fn plan_shots(
     time: Res<Time>,
     spatial: SpatialQuery,
-    player: Query<(Entity, &Player, &Transform), Without<Dead>>,
+    player: Query<(Entity, &Transform), (With<Player>, Without<Dead>)>,
     mut enemies: Query<
         (Entity, &mut RangedAttack, &mut Transform, &mut EnemyPose),
         (Without<Player>, Without<Dead>),
@@ -169,9 +168,7 @@ fn plan_shots(
     let delta = time.delta_secs();
     let player = player.single().ok();
     for (source, mut attack, mut transform, mut pose) in &mut enemies {
-        let Some((target, _, player_pose)) =
-            player.filter(|(_, player, _)| player.area == attack.area)
-        else {
+        let Some((target, player_pose)) = player else {
             if attack.phase != Phase::Idle {
                 attack.phase = Phase::Idle;
             }
@@ -255,7 +252,6 @@ fn spawn_spit(
             Name::new("Spit projectile"),
             SpitProjectile {
                 source,
-                area,
                 aim,
                 remaining_m: spit.travel_m,
                 speed_mps: spit.speed_mps,
@@ -279,7 +275,7 @@ fn spawn_spit(
 fn advance_spit(
     time: Res<Time>,
     spatial: SpatialQuery,
-    player: Query<(Entity, &Player), Without<Dead>>,
+    player: Query<Entity, (With<Player>, Without<Dead>)>,
     sources: Query<(), (With<RangedAttack>, Without<Dead>)>,
     mut projectiles: Query<(Entity, &mut SpitProjectile, &mut Transform)>,
     mut hits: MessageWriter<Hit>,
@@ -287,7 +283,7 @@ fn advance_spit(
 ) {
     let target = player.single().ok();
     for (entity, mut shot, mut transform) in &mut projectiles {
-        let Some((target, _)) = target.filter(|(_, player)| player.area == shot.area) else {
+        let Some(target) = target else {
             commands.entity(entity).despawn();
             continue;
         };
@@ -526,8 +522,8 @@ mod tests {
     }
 
     #[test]
-    fn paused_flight_resumes_and_leaving_the_area_discards_the_shot() {
-        let (mut app, player, _) = encounter();
+    fn paused_flight_resumes_and_removing_the_source_discards_the_shot() {
+        let (mut app, player, enemy) = encounter();
         let initial_health = health(&app, player);
         assert_eq!(tick(&mut app, 48), 1);
         let mut shots = app
@@ -551,10 +547,7 @@ mod tests {
             *shots.single(app.world()).expect("the shot has resumed"),
             before_pause
         );
-        app.world_mut()
-            .get_mut::<Player>(player)
-            .expect("player area")
-            .area = Area::Surface;
+        app.world_mut().despawn(enemy);
         assert_eq!(tick(&mut app, 60), 0);
         assert!(shots.iter(app.world()).next().is_none());
         assert_eq!(health(&app, player), initial_health);

@@ -273,6 +273,10 @@ struct DodgeHop {
 }
 
 impl Dodge {
+    pub(crate) fn cancel_motion(&mut self) {
+        self.hop = None;
+    }
+
     pub(crate) fn active(&self) -> bool {
         self.hop.is_some()
     }
@@ -489,6 +493,7 @@ pub(crate) fn movement(
     orbit: Res<Orbit>,
     dialogue: Res<Dialogue>,
     layout: Res<WorldLayout>,
+    mut transfer: Option<ResMut<crate::world::transfer::Transfer>>,
     inventory: PlayerRead<Inventory>,
     equipment: PlayerRead<Equipment>,
     mut input: ResMut<MovementInput>,
@@ -511,6 +516,9 @@ pub(crate) fn movement(
         Option<&crate::consumables::DrinkCycle>,
     )>,
 ) {
+    if transfer.as_ref().is_some_and(|transfer| transfer.busy()) {
+        return;
+    }
     let dodge_request = input.dodge.take();
     let jump_requested = std::mem::take(&mut input.jump);
     let delta = time.delta_secs();
@@ -619,7 +627,11 @@ pub(crate) fn movement(
         player.velocity.y = output.projected_velocity.y.min(velocity.y.max(0.0));
         dodge.advance(delta);
         if !in_recovery_bounds(*layout, transform.translation) {
-            player.respawn(&mut dodge, &mut transform, layout.start());
+            if player.area == crate::world::Area::Surface {
+                player.respawn(&mut dodge, &mut transform, layout.start());
+            } else if let Some(transfer) = &mut transfer {
+                transfer.request_fall(*layout);
+            }
         } else if can_act && !blocking && player.grounded && player.pace == Pace::Walk {
             let recovery_time = if player.movement_direction == Vec2::ZERO {
                 delta

@@ -80,6 +80,7 @@ pub(crate) enum GameState {
     Boot,
     Loading,
     Playing,
+    Transferring,
     GameOver,
     Paused,
     Looting,

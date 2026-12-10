@@ -53,6 +53,7 @@ impl Plugin for PlayerPlugin {
             .add_systems(OnEnter(GameState::Crafting), freeze)
             .add_systems(OnEnter(GameState::SleepMenu), freeze)
             .add_systems(OnEnter(GameState::Sleeping), freeze)
+            .add_systems(OnEnter(GameState::Transferring), freeze)
             .add_systems(OnExit(GameState::Paused), resume)
             .add_systems(OnExit(GameState::Looting), resume)
             .add_systems(OnExit(GameState::Storage), resume)
@@ -60,10 +61,12 @@ impl Plugin for PlayerPlugin {
             .add_systems(OnExit(GameState::Crafting), resume)
             .add_systems(OnExit(GameState::SleepMenu), resume)
             .add_systems(OnExit(GameState::Sleeping), resume)
+            .add_systems(OnExit(GameState::Transferring), resume)
             .add_systems(
                 PreUpdate,
                 input
                     .after(crate::ui::pause)
+                    .run_if(crate::world::transfer::input_unlocked)
                     .run_if(in_state(GameState::Playing)),
             )
             .add_systems(FixedUpdate, movement.run_if(in_state(GameState::Playing)))

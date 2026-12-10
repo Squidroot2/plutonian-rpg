@@ -96,8 +96,8 @@ Measure with tracing disabled, since spans add overhead of their own.
 3. Warm up first, then walk the same route from the Nivalis tent into the courtyard in real time.
 4. For an unattended real-time walk across Nivalis,
    the northern trail,
-   and the worm nest approach (unlike fixed-step `--smoke-world`),
-   run the 4-phase walk benchmark.
+   and the Worm Nest (unlike fixed-step `--smoke-world`),
+   run the walk and transfer benchmark.
    It runs with VSync off intrinsically,
    so its uncapped numbers do not describe the player-facing frame pacing:
 
@@ -109,6 +109,8 @@ Measure with tracing disabled, since spans add overhead of their own.
 5. Record wall-clock frame times, for example with the FPS overlay, an external frame-time recorder,
    or the `BENCH PHASE` / `SMOKE FRAME STATS` / `SMOKE GPU PASS` summary from a `smoke` or `smoke,diagnostics` run.
 6. Report median, p95, and p99 frame times over a few repeat runs.
+   Compare the `surface_cove` and `worm_nest_interior` samples separately.
+   Report `BENCH TRANSFER` wall-clock time to first playable frame separately from steady-state times.
 
 To diagnose a spike, repeat the route with the `trace` or `trace-chrome` build
 and look for the systems active in the slow frames.

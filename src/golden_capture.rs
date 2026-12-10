@@ -12,10 +12,10 @@ use crate::{
     content::{BackgroundId, ContentId},
     headless_harness::{
         encounter, game, gather_pickup, load_session, place_player, sleep_at_bed, step_until,
-        tap_key,
+        tap_key, wait_for_playable_area,
     },
     interaction::{CorpseLoot, InteractionTarget, Nearby, pointer_click},
-    player::{NewBackground, NewPlayerName, PLAYER_GROUND_OFFSET, Player, PlayerWorldExt},
+    player::{NewBackground, NewPlayerName, PLAYER_GROUND_OFFSET, PlayerWorldExt},
     quest::{QuestAction, QuestJournal},
     save::{EncounterId, RunSave, SaveSlot},
     ui::loot_ui::LootAction,
@@ -155,9 +155,7 @@ fn capture_after_broodmother(save_dir: &Path) -> Result<(), String> {
     // Descend, sight the Broodmother, and defeat her while leaving her corpse unlooted.
     place_player(&mut app, SURFACE_ENTRANCE + Vec3::Y * PLAYER_GROUND_OFFSET);
     tap_key(&mut app, KeyCode::KeyE, "e");
-    step_until(&mut app, 60, |world| {
-        world.actor_data::<Player>().area == Area::WormNest && world.actor_data::<Player>().grounded
-    });
+    wait_for_playable_area(&mut app, Area::WormNest);
 
     place_player(
         &mut app,
@@ -190,9 +188,7 @@ fn capture_after_broodmother(save_dir: &Path) -> Result<(), String> {
         ORIGIN + INTERIOR_EXIT_LOCAL + Vec3::Y * PLAYER_GROUND_OFFSET,
     );
     tap_key(&mut app, KeyCode::KeyE, "e");
-    step_until(&mut app, 60, |world| {
-        world.actor_data::<Player>().area == Area::Surface && world.actor_data::<Player>().grounded
-    });
+    wait_for_playable_area(&mut app, Area::Surface);
 
     place_player(&mut app, WorldLayout::Campaign.start());
     for _ in 0..crate::save::RESPAWN_DAYS {

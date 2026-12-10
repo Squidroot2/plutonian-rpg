@@ -6,12 +6,12 @@ use crate::{
     dialogue::{DialogueRegistry, NoticeId},
     dungeon::DungeonTarget,
     experience::{DiscoveredLocations, ExperienceUpdates},
-    interaction::{CorpseLoot, unobstructed},
+    interaction::unobstructed,
     loading::{GameAssets, spawn_static_scenes},
     player::{PLAYER_GROUND_OFFSET, Player},
     quest::{QuestAction, QuestJournal},
     save::EncounterId,
-    world::{Area, SessionEntity, SpawnAreaContent, WorldLayout},
+    world::{SessionEntity, SpawnAreaContent, WorldLayout},
 };
 use avian3d::prelude::SpatialQuery;
 use bevy::{gltf::Gltf, prelude::*};
@@ -135,23 +135,18 @@ impl Plugin for WormNestPlugin {
 
 fn record_broodmother_hit(
     mut hits: MessageReader<ConfirmedHit>,
-    players: Query<(Entity, &Player)>,
-    broodmothers: Query<(&EncounterId, &CorpseLoot), With<Broodmother>>,
+    players: Query<Entity, With<Player>>,
+    broodmothers: Query<&EncounterId, With<Broodmother>>,
     mut journal: ResMut<QuestJournal>,
 ) {
-    let Ok((player_entity, player)) = players.single() else {
+    let Ok(player_entity) = players.single() else {
         hits.clear();
         return;
     };
-    if player.area != Area::WormNest {
-        hits.clear();
-        return;
-    }
     for hit in hits.read() {
         if hit.source == player_entity
-            && let Ok((&id, loot)) = broodmothers.get(hit.target)
+            && let Ok(&id) = broodmothers.get(hit.target)
             && id == EncounterId::Added(broodmother::ENCOUNTER_ID)
-            && loot.area == Area::WormNest
         {
             journal.record(QuestAction::SightedBroodmother);
         }
@@ -159,26 +154,20 @@ fn record_broodmother_hit(
 }
 
 fn sight_broodmother(
-    players: Query<(Entity, &Transform, &Player), Without<Dead>>,
-    broodmothers: Query<
-        (Entity, &Transform, &EncounterId, &CorpseLoot),
-        (With<Broodmother>, Without<Dead>),
-    >,
+    players: Query<(Entity, &Transform), (With<Player>, Without<Dead>)>,
+    broodmothers: Query<(Entity, &Transform, &EncounterId), (With<Broodmother>, Without<Dead>)>,
     spatial: SpatialQuery,
     mut journal: ResMut<QuestJournal>,
 ) {
     if journal.has_occurred(QuestAction::SightedBroodmother) {
         return;
     }
-    let Ok((player_entity, player_transform, player)) = players.single() else {
+    let Ok((player_entity, player_transform)) = players.single() else {
         return;
     };
-    if player.area != Area::WormNest {
-        return;
-    }
     let origin = player_transform.translation + Vec3::Y * PLAYER_EYE_OFFSET_Y;
-    for (brood_entity, brood_transform, &id, loot) in &broodmothers {
-        if id != EncounterId::Added(broodmother::ENCOUNTER_ID) || loot.area != Area::WormNest {
+    for (brood_entity, brood_transform, &id) in &broodmothers {
+        if id != EncounterId::Added(broodmother::ENCOUNTER_ID) {
             continue;
         }
         let target = broodmother::sight_target(brood_transform);

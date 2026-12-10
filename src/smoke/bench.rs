@@ -1,24 +1,34 @@
-//! Real-time 4-phase walk benchmark covering Nivalis, the northern trail, and the worm nest.
+//! Real-time walk and transfer benchmark across Surface and the Worm Nest.
 
 use super::percentile;
 use crate::{
-    camera::Orbit,
+    GameState,
+    camera::{FollowCamera, Orbit},
+    dungeon::{DungeonTarget, UseDungeonTarget},
     player::{Dodge, PLAYER_GROUND_OFFSET, Player},
     terrain::walkable_height,
+    ui::RegionText,
+    world::{Area, transfer::TransferOverlay},
+    worm_nest::SURFACE_RETURN_LEDGE,
 };
 use avian3d::prelude::{SpatialQuery, SpatialQueryFilter};
 use bevy::{app::AppExit, prelude::*};
 use std::time::{Duration, Instant};
 
 const WARMUP_DURATION: Duration = Duration::from_secs(1);
+const TRANSFER_BACKSTOP: Duration = Duration::from_secs(45);
 
 #[derive(Clone, Copy)]
 enum BenchPhase {
     Warmup,
     Courtyard,
     NorthWalk,
-    WormNest,
     LookingSouth,
+    SurfaceCove,
+    FirstEntry,
+    WormNest,
+    SurfaceReturn,
+    WarmEntry,
     Done,
 }
 
@@ -28,8 +38,12 @@ impl BenchPhase {
             Self::Warmup => "warmup",
             Self::Courtyard => "courtyard",
             Self::NorthWalk => "north_walk",
-            Self::WormNest => "worm_nest",
             Self::LookingSouth => "looking_south",
+            Self::SurfaceCove => "surface_cove",
+            Self::FirstEntry => "first_worm_nest_entry",
+            Self::WormNest => "worm_nest_interior",
+            Self::SurfaceReturn => "surface_rebuild",
+            Self::WarmEntry => "warm_worm_nest_entry",
             Self::Done => "done",
         }
     }
@@ -37,9 +51,9 @@ impl BenchPhase {
     const fn duration(self) -> Duration {
         match self {
             Self::Warmup => WARMUP_DURATION,
-            Self::Courtyard | Self::LookingSouth => Duration::from_secs(3),
+            Self::Courtyard | Self::LookingSouth | Self::SurfaceCove => Duration::from_secs(3),
             Self::NorthWalk | Self::WormNest => Duration::from_secs(4),
-            Self::Done => Duration::ZERO,
+            Self::FirstEntry | Self::SurfaceReturn | Self::WarmEntry | Self::Done => Duration::ZERO,
         }
     }
 
@@ -47,9 +61,13 @@ impl BenchPhase {
         match self {
             Self::Warmup => Self::Courtyard,
             Self::Courtyard => Self::NorthWalk,
-            Self::NorthWalk => Self::WormNest,
-            Self::WormNest => Self::LookingSouth,
-            Self::LookingSouth | Self::Done => Self::Done,
+            Self::NorthWalk => Self::LookingSouth,
+            Self::LookingSouth => Self::SurfaceCove,
+            Self::SurfaceCove => Self::FirstEntry,
+            Self::FirstEntry => Self::WormNest,
+            Self::WormNest => Self::SurfaceReturn,
+            Self::SurfaceReturn => Self::WarmEntry,
+            Self::WarmEntry | Self::Done => Self::Done,
         }
     }
 
@@ -57,9 +75,19 @@ impl BenchPhase {
         match self {
             Self::Courtyard => Some((Vec3::new(3.8, 2.0, -4.5), 0.25, 0.25)),
             Self::NorthWalk => Some((Vec3::new(0.0, 2.0, -16.0), 0.0, 0.22)),
-            Self::WormNest => Some((Vec3::new(-23.0, 2.0, -50.0), 0.7, 0.25)),
             Self::LookingSouth => Some((Vec3::new(0.0, 2.0, -55.0), std::f32::consts::PI, 0.22)),
-            Self::Warmup | Self::Done => None,
+            Self::SurfaceCove => Some((SURFACE_RETURN_LEDGE, std::f32::consts::FRAC_PI_2, 0.22)),
+            _ => None,
+        }
+    }
+
+    const fn portal(self) -> Option<(DungeonTarget, Area)> {
+        match self {
+            Self::FirstEntry | Self::WarmEntry => {
+                Some((DungeonTarget::WormNestEntrance, Area::WormNest))
+            }
+            Self::SurfaceReturn => Some((DungeonTarget::WormNestExit, Area::Surface)),
+            _ => None,
         }
     }
 }
@@ -71,6 +99,8 @@ pub(super) struct BenchState {
     last_frame: Option<Instant>,
     samples_ms: Vec<f64>,
     placed: bool,
+    transfer_started: Option<Instant>,
+    saw_fade: bool,
 }
 
 impl Default for BenchState {
@@ -81,19 +111,53 @@ impl Default for BenchState {
             last_frame: None,
             samples_ms: Vec::with_capacity(2048),
             placed: false,
+            transfer_started: None,
+            saw_fade: false,
         }
     }
 }
 
 pub(super) fn drive(
     mut state: ResMut<BenchState>,
-    mut player: Single<(Entity, &mut Player, &mut Dodge, &mut Transform)>,
+    mut players: Query<(Entity, &mut Player, &mut Dodge, &mut Transform), Without<FollowCamera>>,
     mut orbit: ResMut<Orbit>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
     spatial: SpatialQuery,
+    game: Res<State<GameState>>,
+    targets: Query<(Entity, &DungeonTarget)>,
+    overlay: Query<&BackgroundColor, With<TransferOverlay>>,
+    hud: Query<&Text, With<RegionText>>,
+    camera: Query<&Transform, With<FollowCamera>>,
+    mut commands: Commands,
     #[cfg(feature = "diagnostics")] diagnostics: Option<Res<bevy::diagnostic::DiagnosticsStore>>,
     mut exit: MessageWriter<AppExit>,
 ) {
+    if let Some((target, destination)) = state.phase.portal() {
+        let Ok((_, player, _, pose)) = players.single() else {
+            return;
+        };
+        drive_transfer(
+            &mut state,
+            *game.get(),
+            player,
+            pose.translation,
+            target,
+            destination,
+            &targets,
+            &overlay,
+            &hud,
+            &camera,
+            &mut commands,
+            &mut exit,
+        );
+        return;
+    }
+    if *game.get() != GameState::Playing {
+        return;
+    }
+    let Ok(mut player) = players.single_mut() else {
+        return;
+    };
     if matches!(state.phase, BenchPhase::Done) {
         keys.release(KeyCode::KeyW);
         return;
@@ -119,7 +183,7 @@ pub(super) fn drive(
     if !state.placed
         && let Some((anchor, yaw, pitch)) = state.phase.placement()
     {
-        let (entity, ref mut controller, ref mut dodge, ref mut transform) = *player;
+        let (entity, ref mut controller, ref mut dodge, ref mut transform) = player;
         let filter = SpatialQueryFilter::from_excluded_entities([entity]);
         let probe = anchor + Vec3::Y * 4.0;
         let ground_y = walkable_height(&spatial, &filter, probe, 15.0, PLAYER_GROUND_OFFSET)
@@ -130,6 +194,7 @@ pub(super) fn drive(
         state.placed = true;
         // Drop the teleport/setup frame sample so phase stats measure steady camera + movement.
         state.samples_ms.clear();
+        state.last_frame = None;
         return;
     }
 
@@ -144,16 +209,84 @@ pub(super) fn drive(
                 diagnostics.as_deref(),
             );
         }
-        state.phase = state.phase.next();
-        state.started_at = Some(now);
-        state.last_frame = Some(now);
-        state.samples_ms.clear();
-        state.placed = false;
+        advance_phase(&mut state, now);
         keys.release(KeyCode::KeyW);
         if matches!(state.phase, BenchPhase::Done) {
             exit.write(AppExit::Success);
         }
     }
+}
+
+fn drive_transfer(
+    state: &mut BenchState,
+    game: GameState,
+    player: &Player,
+    position: Vec3,
+    target: DungeonTarget,
+    destination: Area,
+    targets: &Query<(Entity, &DungeonTarget)>,
+    overlay: &Query<&BackgroundColor, With<TransferOverlay>>,
+    hud: &Query<&Text, With<RegionText>>,
+    camera: &Query<&Transform, With<FollowCamera>>,
+    commands: &mut Commands,
+    exit: &mut MessageWriter<AppExit>,
+) {
+    let now = Instant::now();
+    let Some(started) = state.transfer_started else {
+        let entity = targets
+            .iter()
+            .find_map(|(entity, portal)| (*portal == target).then_some(entity))
+            .expect("the benchmark starts each transfer in its source Area");
+        commands.trigger(UseDungeonTarget(entity));
+        state.transfer_started = Some(now);
+        return;
+    };
+    let elapsed = now.duration_since(started);
+    assert!(
+        elapsed < TRANSFER_BACKSTOP,
+        "benchmark transfer {} timed out",
+        state.phase.name()
+    );
+    state.saw_fade |= overlay
+        .single()
+        .is_ok_and(|background| background.0.alpha() >= 0.99);
+    if game != GameState::Playing || player.area != destination || !player.grounded {
+        return;
+    }
+    assert!(
+        state.saw_fade,
+        "destination build must be covered by the fade"
+    );
+    let label = if destination == Area::Surface {
+        "WORM NEST"
+    } else {
+        "THE WORM NEST"
+    };
+    assert_eq!(hud.single().expect("world HUD").as_str(), label);
+    let camera = camera.single().expect("follow camera");
+    assert!(
+        camera.translation.distance(position) < 9.0,
+        "camera must follow the new landing"
+    );
+    info!(
+        "BENCH TRANSFER {}: {:.1} ms to first playable frame",
+        state.phase.name(),
+        elapsed.as_secs_f64() * 1000.0
+    );
+    advance_phase(state, now);
+    if matches!(state.phase, BenchPhase::Done) {
+        exit.write(AppExit::Success);
+    }
+}
+
+fn advance_phase(state: &mut BenchState, now: Instant) {
+    state.phase = state.phase.next();
+    state.started_at = Some(now);
+    state.last_frame = None;
+    state.samples_ms.clear();
+    state.placed = false;
+    state.transfer_started = None;
+    state.saw_fade = false;
 }
 
 fn apply_phase_controls(
@@ -171,17 +304,15 @@ fn apply_phase_controls(
         BenchPhase::NorthWalk | BenchPhase::LookingSouth => {
             keys.press(KeyCode::KeyW);
         }
-        BenchPhase::WormNest => {
-            if elapsed < Duration::from_secs(2) {
-                keys.press(KeyCode::KeyW);
-                orbit.yaw = 0.7;
-            } else {
-                keys.release(KeyCode::KeyW);
-                let pan = (seconds - 2.0) / 2.0;
-                orbit.yaw = 0.7 + pan * 0.5;
-            }
+        BenchPhase::SurfaceCove => {
+            keys.release(KeyCode::KeyW);
+            orbit.yaw = std::f32::consts::FRAC_PI_2 + (seconds * 0.85).sin() * 0.3;
         }
-        BenchPhase::Warmup | BenchPhase::Done => {
+        BenchPhase::WormNest => {
+            keys.release(KeyCode::KeyW);
+            orbit.yaw = (seconds * 0.85).sin() * 0.3;
+        }
+        _ => {
             keys.release(KeyCode::KeyW);
         }
     }

@@ -194,7 +194,7 @@ impl Plugin for WorldPlugin {
         app.init_resource::<WorldLayout>()
             .add_observer(spawn_world)
             .add_observer(spawn_surface)
-            .add_plugins(super::AreaInstancesPlugin)
+            .add_plugins((super::AreaInstancesPlugin, super::transfer::TransferPlugin))
             .add_systems(Update, configure_sky_meshes)
             .add_systems(super::GroundArea, ground_spawned_models);
     }
@@ -309,11 +309,7 @@ fn spawn_world(
         discovered_locations,
         background,
     );
-    commands.queue(move |world: &mut World| {
-        for &area in Area::VARIANTS {
-            super::build_startup_area(world, area);
-        }
-    });
+    commands.queue(|world: &mut World| super::build_startup_area(world, Area::Surface));
 }
 
 fn spawn_surface(

@@ -8,8 +8,10 @@ mod headless;
 mod outpost;
 mod pickup_reachability;
 mod relay;
+mod transfer;
 mod worm_nest;
 pub(crate) use headless::*;
+use transfer::*;
 
 use crate::headless_harness::{encounter, load_session, queue_key, tap_key};
 use crate::{

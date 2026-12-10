@@ -41,13 +41,7 @@ fn worm_nest_interior_collision_route_and_sightline_reveal() {
         *world.resource::<State<GameState>>().get() == GameState::Playing
     });
     let world = app.world_mut();
-    assert!(
-        world
-            .query::<&AreaInstance>()
-            .iter(world)
-            .any(|instance| instance.area == Area::WormNest && instance.ready()),
-        "worm nest interior must be ready before Playing"
-    );
+    assert_resident(world, Area::Surface);
     assert!(
         world
             .query::<&DungeonTarget>()
@@ -55,17 +49,10 @@ fn worm_nest_interior_collision_route_and_sightline_reveal() {
             .any(|target| *target == DungeonTarget::WormNestEntrance),
         "surface Worm Nest entrance must be published in normal Outpost runs"
     );
-    assert!(
-        world
-            .query::<&DungeonTarget>()
-            .iter(world)
-            .any(|target| *target == DungeonTarget::WormNestExit),
-        "interior Worm Nest return target must be ready"
-    );
-
     app.world_mut()
         .run_system_once(assert_surface_burrow_and_ledge)
         .expect("surface descent burrow check must run");
+    descend_into_worm_nest_from_cove(&mut app);
     app.world_mut()
         .run_system_once(assert_interior_route_and_clearances)
         .expect("interior route and clearance check must run");
@@ -82,6 +69,100 @@ fn worm_nest_transfer_cycle_rejections_and_fall_recovery() {
     assert_descend_cycle_and_reset(&mut app);
     assert_interior_rejections_and_return(&mut app);
     assert_reentry_failed_probe_and_fall_recovery(&mut app);
+}
+
+#[test]
+fn nest_round_trip_restores_wounds_at_posts_and_keeps_remaining_loot() {
+    let mut app = playing_game();
+    descend_into_worm_nest_from_cove(&mut app);
+    let worm_id = EncounterId::Added(ContentId::new("worm_nest_west_alcove_centiworm"));
+    let queen_id = EncounterId::Added(crate::broodmother::ENCOUNTER_ID);
+    let worm = super::encounter(app.world_mut(), worm_id);
+    let queen = super::encounter(app.world_mut(), queen_id);
+    let home = app
+        .world()
+        .get::<Transform>(worm)
+        .expect("centiworm post")
+        .translation;
+    app.world_mut()
+        .get_mut::<Transform>(worm)
+        .expect("centiworm pose")
+        .translation += Vec3::X;
+    let mut health = app
+        .world_mut()
+        .get_mut::<Health>(worm)
+        .expect("centiworm health");
+    let wounded = health.maximum() / 2.0;
+    health.set_current(wounded);
+    defeat_encounter_with_hit(&mut app, queen);
+    let loot = {
+        let mut loot = app
+            .world_mut()
+            .get_mut::<CorpseLoot>(queen)
+            .expect("queen loot");
+        loot.stacks.remove(0);
+        assert!(!loot.stacks.is_empty());
+        loot.stacks.clone()
+    };
+    let loose_position = ORIGIN + INTERIOR_LANDING_LOCAL + Vec3::X;
+    let loose_stack = crate::inventory::Pickup {
+        item: ItemKind::Battery,
+        quantity: 3,
+    };
+    let world = app.world_mut();
+    let scene = crate::inventory::pickup_scene(
+        world.resource::<crate::loading::GameAssets>(),
+        world.resource::<Assets<bevy::gltf::Gltf>>(),
+        loose_stack.item,
+    );
+    let loose = crate::inventory::spawn_pickup_with_scene(
+        &mut world.commands(),
+        scene,
+        "Interior test drop".into(),
+        loose_stack,
+        Area::WormNest,
+        loose_position,
+    );
+    world.flush();
+    let xp = earned_xp(app.world());
+    climb_out_of_worm_nest(&mut app);
+    assert!(app.world().get_entity(loose).is_err());
+    descend_into_worm_nest_from_cove(&mut app);
+    let rebuilt_worm = super::encounter(app.world_mut(), worm_id);
+    let rebuilt_queen = super::encounter(app.world_mut(), queen_id);
+    let world = app.world_mut();
+    assert_eq!(
+        world
+            .get::<Health>(rebuilt_worm)
+            .expect("rebuilt health")
+            .current(),
+        wounded
+    );
+    assert!(
+        world
+            .get::<Transform>(rebuilt_worm)
+            .expect("rebuilt post")
+            .translation
+            .distance(home)
+            < 0.05
+    );
+    assert!(world.get::<Dead>(rebuilt_queen).is_some());
+    assert_eq!(
+        world
+            .get::<CorpseLoot>(rebuilt_queen)
+            .expect("rebuilt corpse loot")
+            .stacks,
+        loot
+    );
+    assert_eq!(earned_xp(world), xp);
+    assert_eq!(
+        world
+            .query::<(&crate::inventory::Pickup, &Transform)>()
+            .iter(world)
+            .filter(|(stack, pose)| **stack == loose_stack && pose.translation == loose_position)
+            .count(),
+        1
+    );
 }
 
 fn hud_region_label(app: &mut App) -> String {
@@ -174,7 +255,7 @@ fn assert_surface_pin_and_rejections(app: &mut App) {
 
     // Wrong-area return trigger must fail while on the Surface, and no rejection advances entry.
     app.world_mut()
-        .trigger(UseDungeonTarget(DungeonTarget::WormNestExit));
+        .trigger(UseDungeonTarget(Entity::PLACEHOLDER));
     app.update();
     assert_eq!(app.world().actor_data::<Player>().area, Area::Surface);
     assert!(
@@ -199,11 +280,12 @@ fn assert_descend_cycle_and_reset(app: &mut App) {
     tap_key(app, KeyCode::KeyE, "e");
     queue_key(app, KeyCode::KeyW, "w", ButtonState::Released);
     app.update();
+    wait_for_transfer(app, Area::WormNest);
 
     let world = app.world();
     assert_eq!(world.actor_data::<Player>().area, Area::WormNest);
     assert!(!world.actor_data::<Dodge>().active());
-    assert_eq!(world.actor_data::<Player>().velocity, Vec3::ZERO);
+    assert!(world.actor_data::<Player>().velocity.xz().length() < 0.01);
     assert_eq!(world.actor_data::<Player>().pace, Pace::Walk);
     assert_eq!(world.resource::<Orbit>().yaw, 0.0);
     assert_eq!(
@@ -244,7 +326,7 @@ fn assert_interior_rejections_and_return(app: &mut App) {
 
     // Wrong-area entrance trigger must fail while inside Area::WormNest.
     app.world_mut()
-        .trigger(UseDungeonTarget(DungeonTarget::WormNestEntrance));
+        .trigger(UseDungeonTarget(Entity::PLACEHOLDER));
     app.update();
     assert_eq!(app.world().actor_data::<Player>().area, Area::WormNest);
 
@@ -297,6 +379,7 @@ fn assert_interior_rejections_and_return(app: &mut App) {
         .get_cursor_current();
     tap_key(app, KeyCode::KeyE, "e");
 
+    wait_for_transfer(app, Area::Surface);
     let world = app.world();
     assert_eq!(world.actor_data::<Player>().area, Area::Surface);
     assert!(!world.actor_data::<WeaponAttack>().active());
@@ -338,7 +421,7 @@ fn assert_reentry_failed_probe_and_fall_recovery(app: &mut App) {
         Some(InteractionTarget::Dungeon(DungeonTarget::WormNestEntrance))
     );
     tap_key(app, KeyCode::KeyE, "e");
-    step_until(app, 60, |world| world.actor_data::<Player>().grounded);
+    wait_for_transfer(app, Area::WormNest);
     assert_eq!(app.world().actor_data::<Player>().area, Area::WormNest);
     assert!(
         app.world()
@@ -355,25 +438,32 @@ fn assert_reentry_failed_probe_and_fall_recovery(app: &mut App) {
         ORIGIN + INTERIOR_EXIT_LOCAL + Vec3::new(0.0, PLAYER_GROUND_OFFSET, -1.8),
     );
     tap_key(app, KeyCode::KeyE, "e");
-    step_until(app, 60, |world| world.actor_data::<Player>().grounded);
+    wait_for_transfer(app, Area::Surface);
     assert_eq!(app.world().actor_data::<Player>().area, Area::Surface);
 
-    // Failed ground probe keeps the player at the surface ledge with BURROW_OBSTRUCTED feedback.
-    let collision_root = {
-        let world = app.world_mut();
-        world
-            .query::<(Entity, &Name)>()
-            .iter(world)
-            .find(|(_, name)| name.as_str() == "Worm Nest interior collision")
-            .expect("interior collision root")
-            .0
-    };
-    app.world_mut().despawn(collision_root);
-    for _ in 0..3 {
-        app.update();
-    }
+    // Block the destination capsule after the source is gone, forcing a rebuild of the source.
     let before = app.world().actor_data::<Transform>().translation;
+    let stale = dungeon_entity(app.world_mut(), DungeonTarget::WormNestEntrance);
     tap_key(app, KeyCode::KeyE, "e");
+    let mut destination = None;
+    step_until(app, 100, |world| {
+        destination = world
+            .query::<(Entity, &AreaInstance)>()
+            .iter(world)
+            .find_map(|(entity, instance)| (instance.area == Area::WormNest).then_some(entity));
+        destination.is_some()
+    });
+    let blocker = app
+        .world_mut()
+        .spawn((
+            crate::world::AreaMember(destination.expect("destination build started")),
+            RigidBody::Static,
+            Collider::cuboid(1.0, 2.0, 1.0),
+            Transform::from_translation(ORIGIN + INTERIOR_LANDING_LOCAL + Vec3::Y),
+        ))
+        .id();
+    wait_for_transfer(app, Area::Surface);
+    assert!(app.world().get_entity(blocker).is_err());
     let world = app.world();
     assert_eq!(world.actor_data::<Player>().area, Area::Surface);
     let after = world.actor_data::<Transform>().translation;
@@ -390,6 +480,13 @@ fn assert_reentry_failed_probe_and_fall_recovery(app: &mut App) {
         )
     );
     tap_key(app, KeyCode::KeyE, "e");
+    app.world_mut().trigger(UseDungeonTarget(stale));
+    app.update();
+    assert!(
+        !app.world()
+            .resource::<crate::world::transfer::Transfer>()
+            .busy()
+    );
 
     // Ordinary interior route coordinates remain within Outpost fall recovery bounds.
     for local in [
@@ -415,13 +512,10 @@ fn assert_reentry_failed_probe_and_fall_recovery(app: &mut App) {
         EncounterId::Added(ContentId::new("near_trail_worm")),
     );
     app.world_mut().entity_mut(worm).insert(Dead);
-    app.world_mut().actor_data_mut::<Player>().area = Area::WormNest;
+    descend_into_worm_nest_from_cove(app);
     app.world_mut().actor_data_mut::<Transform>().translation.y = -20.0;
-    step_until(app, 60, |world| {
-        let player = world.actor_data::<Player>();
-        player.area == Area::Surface && player.grounded
-    });
-    let world = app.world();
+    wait_for_transfer(app, Area::Surface);
+    let world = app.world_mut();
     assert!(
         world
             .actor_data::<Transform>()
@@ -441,12 +535,15 @@ fn assert_reentry_failed_probe_and_fall_recovery(app: &mut App) {
             .resource::<QuestJournal>()
             .has_occurred(QuestAction::TalkedToNemi)
     );
-    assert!(world.get::<Dead>(worm).is_some());
+    let rebuilt = super::encounter(world, EncounterId::Added(ContentId::new("near_trail_worm")));
+    assert_ne!(worm, rebuilt);
+    assert!(world.get::<Dead>(rebuilt).is_some());
 }
 
 #[test]
 fn centiworm_ambush_combat_death_fade_loot_and_renewal() {
     let mut app = playing_game();
+    descend_into_worm_nest_from_cove(&mut app);
     assert_centiworms_spawn_grounded_and_route_clear(&mut app);
 
     let centiworm = app
@@ -773,17 +870,9 @@ fn assert_centiworm_death_fade_loot_and_renewal(
     app.world_mut()
         .actor_data_mut::<crate::player::PlayerName>()
         .0 = "Worm Nest Test".into();
-    app.world_mut().actor_data_mut::<Player>().area = Area::Surface;
-    super::outpost::place_player(app, WorldLayout::Campaign.start());
-    for _ in 0..crate::save::RESPAWN_DAYS {
-        let bed = app
-            .world_mut()
-            .query_filtered::<Entity, With<Bed>>()
-            .single(app.world())
-            .expect("outpost bed");
-        app.world_mut().write_message(SaveAtBed(bed));
-        app.update();
-    }
+    climb_out_of_worm_nest(app);
+    sleep_days_at_outpost_bed(app, crate::save::RESPAWN_DAYS);
+    descend_into_worm_nest_from_cove(app);
     step_until(app, 60, |world| {
         world
             .query::<(Entity, &EncounterId)>()
@@ -821,6 +910,7 @@ fn assert_centiworm_death_fade_loot_and_renewal(
 #[test]
 fn broodmother_single_chamber_combat_drones_consequential_save_and_renewal() {
     let mut app = playing_game();
+    descend_into_worm_nest_from_cove(&mut app);
     let broodmother_def = app
         .world()
         .resource::<crate::content::Enemies>()
@@ -839,6 +929,13 @@ fn broodmother_single_chamber_combat_drones_consequential_save_and_renewal() {
     assert_broodmother_and_drones_spawn_grounded(&mut app, broodmother, &drones);
     assert_broodmother_chamber_combat(&mut app, broodmother, &broodmother_def);
     assert_broodmother_disengage_and_surface_reset(&mut app, broodmother);
+    let broodmother = super::encounter(app.world_mut(), broodmother_id);
+    let drones = [
+        "worm_nest_brood_west_drone",
+        "worm_nest_brood_east_drone",
+        "worm_nest_brood_south_drone",
+    ]
+    .map(|id| super::encounter(app.world_mut(), EncounterId::Added(ContentId::new(id))));
     assert_broodmother_defeat_loot_drones_renewal_and_checkpoint_reload(
         &mut app,
         broodmother_id,
@@ -1163,13 +1260,30 @@ fn assert_broodmother_disengage_and_surface_reset(app: &mut App, broodmother: En
         )
     });
     let health_before_surface_retreat = app.world().actor_data::<Health>().current();
-    app.world_mut().actor_data_mut::<Player>().area = Area::Surface;
-    super::outpost::place_player(app, WorldLayout::Campaign.start());
-    step_until(app, 300, |world| {
-        world.get::<MeleePursuit>(broodmother).map(|p| p.phase) == Some(MeleePhase::Waiting)
-    });
+    app.world_mut()
+        .get_mut::<Health>(broodmother)
+        .expect("queen health")
+        .set_current(1.0);
+    climb_out_of_worm_nest(app);
+    assert!(app.world().get_entity(broodmother).is_err());
     assert!(app.world().actor_data::<Health>().current() >= health_before_surface_retreat);
-    app.world_mut().actor_data_mut::<Player>().area = Area::WormNest;
+    descend_into_worm_nest_from_cove(app);
+    let queen = super::encounter(
+        app.world_mut(),
+        EncounterId::Added(crate::broodmother::ENCOUNTER_ID),
+    );
+    let health = app
+        .world()
+        .get::<Health>(queen)
+        .expect("returned queen health");
+    assert_eq!(health.current(), health.maximum());
+    assert_eq!(
+        app.world()
+            .get::<MeleePursuit>(queen)
+            .expect("returned queen pursuit")
+            .phase,
+        MeleePhase::Waiting
+    );
 }
 
 fn earned_xp(world: &World) -> u64 {
@@ -1193,7 +1307,12 @@ fn assert_broodmother_defeat_loot_drones_renewal_and_checkpoint_reload(
         .material
         .clone();
     let xp_before = earned_xp(app.world());
-    let expected_xp = u64::from(broodmother_def.body.experience);
+    let quest_xp = app
+        .world()
+        .resource::<QuestJournal>()
+        .completion_reward(crate::quest::WORM_NEST)
+        .expect("the nest quest rewards discovering and defeating the queen");
+    let expected_xp = u64::from(broodmother_def.body.experience) + quest_xp;
     let attacker = app.world().player_entity();
 
     // Defeat the Broodmother while all 3 perimeter drones remain alive.
@@ -1295,25 +1414,18 @@ fn assert_broodmother_defeat_loot_drones_renewal_and_checkpoint_reload(
             .last_kill(Area::WormNest),
         Some(0)
     );
-    let xp_before_save = earned_xp(app.world());
-    assert!(xp_before_save > xp_before + expected_xp);
+    assert!(earned_xp(app.world()) > xp_before + expected_xp);
 
     app.world_mut()
         .actor_data_mut::<crate::player::PlayerName>()
         .0 = "Broodmother Test".into();
-    app.world_mut().actor_data_mut::<Player>().area = Area::Surface;
-    super::outpost::place_player(app, WorldLayout::Campaign.start());
-    for _ in 0..crate::save::RESPAWN_DAYS {
-        let bed = app
-            .world_mut()
-            .query_filtered::<Entity, With<Bed>>()
-            .single(app.world())
-            .expect("outpost bed");
-        app.world_mut().write_message(SaveAtBed(bed));
-        app.update();
-    }
+    climb_out_of_worm_nest(app);
+    sleep_days_at_outpost_bed(app, crate::save::RESPAWN_DAYS);
     assert!(app.world().resource::<RunSave>().checkpoint().is_some());
+    let xp_at_checkpoint = earned_xp(app.world());
     load_session(app);
+    assert_resident(app.world_mut(), Area::Surface);
+    descend_into_worm_nest_from_cove(app);
 
     let reloaded_queen = super::encounter(app.world_mut(), broodmother_id);
     let world = app.world();
@@ -1325,7 +1437,7 @@ fn assert_broodmother_defeat_loot_drones_renewal_and_checkpoint_reload(
             .expect("reloaded broodmother corpse")
             .is_empty()
     );
-    assert_eq!(earned_xp(world), xp_before_save);
+    assert_eq!(earned_xp(world), xp_at_checkpoint);
     for (item, expected) in saved_counts {
         assert_eq!(world.actor_data::<Inventory>().count(item), expected);
     }
@@ -1347,6 +1459,7 @@ fn assert_broodmother_defeat_loot_drones_renewal_and_checkpoint_reload(
 #[test]
 fn gullet_moth_bounded_flight_combat_melee_reach_drop_loot_and_renewal() {
     let mut app = playing_game();
+    descend_into_worm_nest_from_cove(&mut app);
     let moth_def = app
         .world()
         .resource::<crate::content::Enemies>()
@@ -1372,6 +1485,12 @@ fn gullet_moth_bounded_flight_combat_melee_reach_drop_loot_and_renewal() {
     assert_moth_swoop_combat_and_dodge(&mut app, west, &moth_def);
     assert_moth_shield_block_and_barrier(&mut app, west, &moth_def);
     assert_moth_disengage_and_surface_reset(&mut app, west, west_home);
+    let west = super::encounter(app.world_mut(), west_id);
+    let east = super::encounter(
+        app.world_mut(),
+        EncounterId::Added(ContentId::new("worm_nest_vaulted_east_moth")),
+    );
+    app.world_mut().despawn(east);
     assert_moth_melee_reachable_with_sword_staff_and_spear(&mut app, west);
     assert_moth_death_drop_fade_loot(&mut app, west, &moth_def);
     assert_moth_renewal_and_checkpoint_reload(&mut app, west_id, west, west_home, &moth_def);
@@ -1804,15 +1923,20 @@ fn assert_moth_disengage_and_surface_reset(app: &mut App, west: Entity, west_hom
             Some(FlightPhase::Windup { .. })
         )
     });
-    app.world_mut().actor_data_mut::<Player>().area = Area::Surface;
-    super::outpost::place_player(app, WorldLayout::Campaign.start());
-    assert!(!matches!(
-        app.world().get::<BoundedFlight>(west).map(|f| f.phase),
-        Some(FlightPhase::Windup { .. })
-    ));
-    step_until(app, 320, |world| {
-        world.get::<BoundedFlight>(west).map(|f| f.phase) == Some(FlightPhase::Patrol)
-    });
+    climb_out_of_worm_nest(app);
+    assert!(app.world().get_entity(west).is_err());
+    descend_into_worm_nest_from_cove(app);
+    let rebuilt = super::encounter(
+        app.world_mut(),
+        EncounterId::Added(ContentId::new("worm_nest_vaulted_west_moth")),
+    );
+    assert_eq!(
+        app.world()
+            .get::<BoundedFlight>(rebuilt)
+            .expect("returned moth flight")
+            .phase,
+        FlightPhase::Patrol
+    );
 }
 
 fn assert_moth_melee_reachable_with_sword_staff_and_spear(app: &mut App, west: Entity) {
@@ -1984,17 +2108,9 @@ fn assert_moth_renewal_and_checkpoint_reload(
     app.world_mut()
         .actor_data_mut::<crate::player::PlayerName>()
         .0 = "Gullet Moth Test".into();
-    app.world_mut().actor_data_mut::<Player>().area = Area::Surface;
-    super::outpost::place_player(app, WorldLayout::Campaign.start());
-    for _ in 0..crate::save::RESPAWN_DAYS {
-        let bed = app
-            .world_mut()
-            .query_filtered::<Entity, With<Bed>>()
-            .single(app.world())
-            .expect("outpost bed");
-        app.world_mut().write_message(SaveAtBed(bed));
-        app.update();
-    }
+    climb_out_of_worm_nest(app);
+    sleep_days_at_outpost_bed(app, crate::save::RESPAWN_DAYS);
+    descend_into_worm_nest_from_cove(app);
     step_until(app, 60, |world| {
         world
             .query::<(Entity, &EncounterId)>()
@@ -2031,6 +2147,8 @@ fn assert_moth_renewal_and_checkpoint_reload(
     // Loading the bed checkpoint restores the Gullet Moth at its authored hover height and home.
     assert!(app.world().resource::<RunSave>().checkpoint().is_some());
     load_session(app);
+    assert_resident(app.world_mut(), Area::Surface);
+    descend_into_worm_nest_from_cove(app);
     let reloaded = super::encounter(app.world_mut(), west_id);
     let world = app.world();
     assert!(world.get::<Dead>(reloaded).is_none());
@@ -2438,9 +2556,7 @@ fn descend_into_worm_nest_from_cove(app: &mut App) {
         Some(InteractionTarget::Dungeon(DungeonTarget::WormNestEntrance))
     );
     tap_key(app, KeyCode::KeyE, "e");
-    step_until(app, 60, |world| {
-        world.actor_data::<Player>().area == Area::WormNest && world.actor_data::<Player>().grounded
-    });
+    wait_for_transfer(app, Area::WormNest);
 }
 
 fn climb_out_of_worm_nest(app: &mut App) {
@@ -2453,9 +2569,7 @@ fn climb_out_of_worm_nest(app: &mut App) {
         Some(InteractionTarget::Dungeon(DungeonTarget::WormNestExit))
     );
     tap_key(app, KeyCode::KeyE, "e");
-    step_until(app, 60, |world| {
-        world.actor_data::<Player>().area == Area::Surface && world.actor_data::<Player>().grounded
-    });
+    wait_for_transfer(app, Area::Surface);
 }
 
 fn defeat_encounter_with_hit(app: &mut App, target: Entity) {
@@ -2473,7 +2587,7 @@ fn sleep_days_at_outpost_bed(app: &mut App, days: u32) {
     app.world_mut()
         .actor_data_mut::<crate::player::PlayerName>()
         .0 = "Worm Nest Quest".into();
-    app.world_mut().actor_data_mut::<Player>().area = Area::Surface;
+    assert_resident(app.world_mut(), Area::Surface);
     super::outpost::place_player(app, WorldLayout::Campaign.start());
     for _ in 0..days {
         let bed = app
@@ -2528,7 +2642,7 @@ fn assert_discovery_and_entry_progression(app: &mut App) {
 
     // Rejected wrong-area or blocked interaction must never settle Enter the worm nest.
     app.world_mut()
-        .trigger(UseDungeonTarget(DungeonTarget::WormNestExit));
+        .trigger(UseDungeonTarget(Entity::PLACEHOLDER));
     app.update();
     assert_worm_nest_stage(app.world(), 0, &[]);
 
@@ -2563,19 +2677,19 @@ fn assert_sightline_occlusion_non_facing_and_decoys(app: &mut App) {
     assert_worm_nest_stage(app.world(), 1, &[0]);
 
     // Wrong area (Surface) must never trigger Broodmother sight credit.
-    app.world_mut().actor_data_mut::<Player>().area = Area::Surface;
-    super::outpost::place_player(
-        app,
-        ORIGIN + REVEAL_POINT_LOCAL + Vec3::Y * PLAYER_GROUND_OFFSET,
-    );
+    climb_out_of_worm_nest(app);
     for _ in 0..4 {
         app.update();
     }
     assert_worm_nest_stage(app.world(), 1, &[0]);
 
     // Entering Area::WormNest at the reveal throat settles Explore regardless of camera/player facing.
-    app.world_mut().actor_data_mut::<Player>().area = Area::WormNest;
+    descend_into_worm_nest_from_cove(app);
     app.world_mut().resource_mut::<Orbit>().yaw = std::f32::consts::PI;
+    super::outpost::place_player(
+        app,
+        ORIGIN + REVEAL_POINT_LOCAL + Vec3::Y * PLAYER_GROUND_OFFSET,
+    );
     app.world_mut().actor_data_mut::<Transform>().rotation =
         Quat::from_rotation_y(std::f32::consts::PI);
     for _ in 0..3 {
@@ -2612,15 +2726,14 @@ fn assert_defeat_rollback_repeat_visit_and_renewal(app: &mut App) {
         *world.resource::<State<GameState>>().get() == GameState::GameOver
     });
     load_session(app);
+    assert_resident(app.world_mut(), Area::Surface);
     step_until(app, 60, |world| world.actor_data::<Player>().grounded);
     assert_worm_nest_stage(app.world(), 2, &[0, 1]);
     assert_eq!(earned_xp(app.world()), pre_fight_xp);
-    let restored_queen = super::encounter(app.world_mut(), broodmother_id);
-    assert!(app.world().get::<Dead>(restored_queen).is_none());
-
     // Complete again, clear one of every disposable family, repeat-visit, renew, and reload.
     descend_into_worm_nest_from_cove(app);
     let broodmother = super::encounter(app.world_mut(), broodmother_id);
+    assert!(app.world().get::<Dead>(broodmother).is_none());
     defeat_encounter_with_hit(app, broodmother);
     assert_worm_nest_complete(app.world());
     for disposable in [
@@ -2649,6 +2762,7 @@ fn assert_defeat_rollback_repeat_visit_and_renewal(app: &mut App) {
     load_session(app);
     assert_worm_nest_complete(app.world());
     assert_eq!(earned_xp(app.world()), xp_after_clear);
+    descend_into_worm_nest_from_cove(app);
     let reloaded_queen = super::encounter(app.world_mut(), broodmother_id);
     assert!(app.world().get::<Dead>(reloaded_queen).is_some());
     for returning in [

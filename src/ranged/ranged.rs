@@ -135,7 +135,6 @@ impl RangedCycle {
 #[derive(Component)]
 pub(crate) struct RangedShot {
     source: Entity,
-    area: Area,
     aim: Dir3,
     remaining_m: f32,
     speed_mps: f32,
@@ -216,6 +215,7 @@ impl Plugin for RangedPlugin {
                 (aim, cycle)
                     .chain()
                     .after(crate::ui::pause)
+                    .run_if(crate::world::transfer::input_unlocked)
                     .run_if(in_state(GameState::Playing))
                     .run_if(no_dialogue),
             )
@@ -671,7 +671,6 @@ fn fire_shot(
                 Name::new(name),
                 RangedShot {
                     source: entity,
-                    area: player.area,
                     aim,
                     remaining_m: details.stats.travel_m,
                     speed_mps: details.stats.speed_mps,
@@ -712,7 +711,6 @@ pub(crate) fn spawn_power_projectile(
         Name::new("Crystal bolt"),
         RangedShot {
             source,
-            area,
             aim,
             remaining_m: travel_m,
             speed_mps,
@@ -783,14 +781,13 @@ fn aim_direction_to(
 fn advance_shots(
     time: Res<Time>,
     spatial: SpatialQuery,
-    players: Query<(Entity, &Player), Without<Dead>>,
+    players: Query<(), (With<Player>, Without<Dead>)>,
     mut shots: Query<(Entity, &mut RangedShot, &mut Transform)>,
     mut hits: MessageWriter<Hit>,
     mut commands: Commands,
 ) {
     for (entity, mut shot, mut transform) in &mut shots {
-        let source_area = players.get(shot.source).map(|(_, player)| player.area).ok();
-        if source_area != Some(shot.area) {
+        if !players.contains(shot.source) {
             commands.entity(entity).despawn();
             continue;
         }

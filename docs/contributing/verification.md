@@ -207,10 +207,13 @@ Plain waits for elapsed time remain appropriate when no reaction deadline is ass
   clicks all three Quest log status tabs through window-coordinate picking and checks the filtered entries,
   then checks Nemi’s collapse and XP reward and the XP for opening the relay by completing Relight the Beacon.
   It prints `NEMI SMOKE PASS` on success.
-- `--smoke-bench` runs an unattended four-phase walk across Nivalis and the worm nest on the real-time clock with VSync off, unlike the fixed-step scenarios above.
-  Run it directly with `cargo run --locked --features smoke -- --smoke-bench`;
-  it logs `BENCH PHASE` frame stats per phase and `SMOKE FRAME STATS` on exit,
-  plus GPU pass lines under `diagnostics`.
+- `--smoke-bench` runs an unattended walk and Area transfers across Nivalis and the Worm Nest
+   on the real-time clock with VSync off, unlike the fixed-step scenarios above.
+   Run it directly with `cargo run --locked --features smoke -- --smoke-bench`;
+   it logs `BENCH PHASE` frame stats per phase and `SMOKE FRAME STATS` on exit,
+   plus GPU pass lines under `diagnostics`.
+   `BENCH TRANSFER` reports first entry, the Surface rebuild, and warm re-entry separately.
+   It checks the full fade, the HUD and camera handoff, and grounding at the first playable frame.
   See [profiling](profiling.md) for the frame-time baseline workflow.
 
 The checks save screenshots in `/tmp/plutonian-*.png`, including the arena, outpost, inventory, beacon, and weapon and armor poses.

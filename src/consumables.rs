@@ -53,6 +53,7 @@ impl Plugin for ConsumablesPlugin {
             PreUpdate,
             drink
                 .after(crate::ui::pause)
+                .run_if(crate::world::transfer::input_unlocked)
                 .run_if(in_state(GameState::Playing))
                 .run_if(no_dialogue),
         )

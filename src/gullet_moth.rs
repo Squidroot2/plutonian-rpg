@@ -89,7 +89,6 @@ pub(crate) struct BoundedFlight {
     pub(crate) phase: FlightPhase,
     home: Transform,
     floor_y: f32,
-    area: Area,
     bite: enemy::Bite,
     speed: f32,
     sight_range: f32,
@@ -104,14 +103,13 @@ pub(crate) struct BoundedFlight {
 }
 
 impl BoundedFlight {
-    pub(crate) fn new(home: Transform, area: Area, bite: enemy::Bite, speed: f32) -> Self {
+    pub(crate) fn new(home: Transform, bite: enemy::Bite, speed: f32) -> Self {
         let floor_y = home.translation.y - HOVER_OFFSET;
         let phase_offset = home.translation.x * 0.7 + home.translation.z * 0.3;
         Self {
             phase: FlightPhase::Patrol,
             home,
             floor_y,
-            area,
             bite,
             speed,
             sight_range: CHAMBER_SIGHT_RANGE_M,
@@ -296,7 +294,7 @@ pub(crate) fn spawn(
         class,
         config.body,
         (
-            BoundedFlight::new(home, area, config.bite, config.movement.speed),
+            BoundedFlight::new(home, config.bite, config.movement.speed),
             crate::worm::WindupThroatFlare::new(WINDUP_EMISSIVE_BOOST),
             RigidBody::Kinematic,
             CustomPositionIntegration,
@@ -419,7 +417,7 @@ fn anchor_moth(
 fn plan_moth_actions(
     time: Res<Time<Fixed>>,
     spatial: SpatialQuery,
-    player: Query<(Entity, &Player, &Transform), Without<Dead>>,
+    player: Query<(Entity, &Transform), (With<Player>, Without<Dead>)>,
     mut moths: Query<
         (Entity, &mut BoundedFlight, &mut Transform),
         (With<GulletMoth>, Without<Player>, Without<Dead>),
@@ -436,14 +434,13 @@ fn plan_moth_actions(
         let near_home =
             position.xz().distance(flight.home.translation.xz()) < enemy::HOME_ARRIVAL_RADIUS;
 
-        let Some((player_entity, controller, player_transform)) = player else {
+        let Some((player_entity, player_transform)) = player else {
             disengage_moth(&mut flight, near_home);
             continue;
         };
         let target = player_transform.translation;
-        let same_area = flight.area == controller.area;
         let in_chamber = flight.chamber.contains(target.xz());
-        if !same_area || !in_chamber {
+        if !in_chamber {
             disengage_moth(&mut flight, near_home);
             continue;
         }
