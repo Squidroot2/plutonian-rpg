@@ -21,6 +21,7 @@ except `scripts/play_golden_saves.sh`, which resolves the root when called by pa
   see the [save version guide](../docs/contributing/save_version_bump.md).
 - `scripts/trace_summary.py <trace.json>` summarizes a `trace-chrome` capture as a table of span hotspots;
   see the [profiling guide](../docs/contributing/profiling.md#text-summary).
-- `python3 scripts/ui/ranged_icons.py` and `python3 scripts/ui/power_icons.py`
+- `python3 scripts/ui/ranged_icons.py`, `python3 scripts/ui/power_icons.py`,
+  and `python3 scripts/ui/consumable_icons.py`
   generate HUD icons in `assets/ui/`.
-  Both require `rsvg-convert` on `PATH`.
+  All require `rsvg-convert` on `PATH`.

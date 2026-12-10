@@ -1,5 +1,6 @@
 use strum::VariantArray;
 
+pub(crate) mod consumable_hud;
 pub(crate) mod crafting_ui;
 pub(crate) mod death_screen;
 pub(crate) mod dialogue_ui;
@@ -257,6 +258,7 @@ impl Plugin for GameUiPlugin {
             )
             .expect("the title font asset ID must accept the title font");
         app.add_plugins((
+            consumable_hud::ConsumableHudPlugin,
             dialogue_ui::DialogueUiPlugin,
             death_screen::DeathScreenPlugin,
             power_hud::PowerHudPlugin,

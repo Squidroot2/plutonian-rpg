@@ -323,6 +323,11 @@ and [Respawning](respawning.md) and [Shops](shops.md) for sleep's effects.
   `PowerHudPlugin` puts `power_hud::refresh`
   after `InteractionSystems`, `CombatSystems::Resolve` and `BedSaveSet`
   ([`src/ui/power_hud.rs`](../../src/ui/power_hud.rs)).
+  `ConsumableHudPlugin` puts `consumable_hud::refresh`
+  after `InteractionSystems`, `CombatSystems::Resolve` and `BedSaveSet`,
+  so a completed drink's consumption shows
+  in the same frame it lands
+  ([`src/ui/consumable_hud.rs`](../../src/ui/consumable_hud.rs)).
   `RangedHudPlugin` puts `ranged_hud::refresh` and `ranged_hud::refresh_crosshair_status`
   after `InteractionSystems`, `CombatSystems::Resolve` and `BedSaveSet`
   ([`src/ui/ranged_hud.rs`](../../src/ui/ranged_hud.rs)).

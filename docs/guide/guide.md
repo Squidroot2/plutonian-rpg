@@ -315,6 +315,9 @@ You can cast with your weapons drawn, and dodging cancels a cast without spendin
 
 Equip a healing potion from Inventory or the Equipment tab,
 then close the menu and press **Use consumable** (F by default) to drink it.
+Its icon sits to the right of the pool bars, opposite your active Power,
+with the number you are carrying on the icon itself;
+at zero potions the icon stays but greys out.
 Drinking takes a moment: you can walk while you drink, but not sprint,
 and you cannot attack, cast, or block until it finishes.
 Taking a hit does not interrupt the drink, but dodging cancels it

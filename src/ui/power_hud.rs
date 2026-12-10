@@ -93,7 +93,7 @@ impl PowerIconAssets {
 }
 
 #[derive(Component)]
-struct PowerHudSlot;
+pub(crate) struct PowerHudSlot;
 
 #[derive(Component)]
 struct PowerHudGlyph;
