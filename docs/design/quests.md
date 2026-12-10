@@ -122,6 +122,20 @@ A critical quest carries the main thread.
   The doom is narrative, not mechanical: there is no game over, and the world continues.
   How the main thread might be rejoined after such a break is a later decision.
 
+## Rest Before the Relay
+
+Restoring the beacon powers the Old Relay hatch and opens *Rest Before the Relay* alongside `old_relay`'s move toward entering the Relay, whichever beacon route restored the light.
+It is a non-blocking side quest: nothing gates on its completion.
+Its single objective is to return to the tent cot on the Surface and rest,
+and either sleep choice completes it.
+The completion text states the checkpoint rule plainly:
+sleeping saves the run only with Sleep and Save,
+and death returns the player to the latest bed checkpoint.
+A Sleep and Save checkpoint therefore includes the quest's completion and its XP together,
+while a plain Sleep completes the quest in the live run without writing a checkpoint,
+so dying before any bed save still restarts the run.
+The completion XP lives in the quest catalog.
+
 ## Contain the Hushcaps
 
 Restoring the beacon and leaving through the Relay hatch after reading the survey log makes the Hushcap quest available.
@@ -192,7 +206,7 @@ invalid quest references, unknown NPC dependencies, missing or zero `completion_
 `credit_early` combinations, and cycles made
 of persistent transitions.
 The shipped catalog also requires the IDs `last_light`, `old_relay`, `relight_beacon`,
-`contain_the_hushcaps`, `tovans_mycelium`, `tovans_crafting`, `learn_to_cook`, and `worm_nest`.
+`contain_the_hushcaps`, `tovans_mycelium`, `tovans_crafting`, `learn_to_cook`, `worm_nest`, and `rest_before_the_relay`.
 Keep these definitions unless the runtime's required-ID check is deliberately changed.
 
 `outpost_only: true` prevents a quest from activating or settling outside the

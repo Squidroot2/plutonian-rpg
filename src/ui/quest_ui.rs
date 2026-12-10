@@ -388,11 +388,13 @@ mod tests {
         controls::{Binding, KeybindSlot},
         interaction::pointer_click,
         player::{Player, PlayerWorldExt as _},
-        quest::{LAST_LIGHT, OLD_RELAY, QuestAction, RELIGHT_BEACON, test_journal},
+        quest::{
+            LAST_LIGHT, OLD_RELAY, QuestAction, RELIGHT_BEACON, REST_BEFORE_THE_RELAY, test_journal,
+        },
     };
 
-    /// Old Relay stays active, Relight the Beacon completes,
-    /// and The Last Light fails: one quest per subtab.
+    /// Old Relay and Rest Before the Relay stay active, Relight the Beacon
+    /// completes, and The Last Light fails.
     fn three_status_journal() -> QuestJournal {
         let mut journal = test_journal();
         journal.record(QuestAction::AttackedNemi);
@@ -498,7 +500,13 @@ mod tests {
         let mut app = quest_log_app(journal);
         assert_eq!(subtab(&app), QuestSubtab::Active);
         assert_highlighted_subtab(&mut app, QuestSubtab::Active);
-        assert_eq!(rows(&mut app), [(OLD_RELAY.into(), QuestStatus::Active)]);
+        assert_eq!(
+            rows(&mut app),
+            [
+                (OLD_RELAY.into(), QuestStatus::Active),
+                (REST_BEFORE_THE_RELAY.into(), QuestStatus::Active),
+            ]
+        );
         assert_eq!(selection(&app), Some(OLD_RELAY.into()));
         assert!(detail_texts(&mut app).contains(&format!("Completion reward | {relay_reward} XP")));
 
@@ -520,7 +528,13 @@ mod tests {
         assert_eq!(selection(&app), Some(LAST_LIGHT.into()));
 
         click_subtab(&mut app, QuestSubtab::Active);
-        assert_eq!(rows(&mut app), [(OLD_RELAY.into(), QuestStatus::Active)]);
+        assert_eq!(
+            rows(&mut app),
+            [
+                (OLD_RELAY.into(), QuestStatus::Active),
+                (REST_BEFORE_THE_RELAY.into(), QuestStatus::Active),
+            ]
+        );
         assert_eq!(selection(&app), Some(OLD_RELAY.into()));
     }
 
@@ -534,6 +548,7 @@ mod tests {
             QuestAction::EnteredRelay,
             QuestAction::OpenedArchiveGate,
             QuestAction::ReadSurveyLog,
+            QuestAction::RestedAtBed,
         ] {
             journal.record(action);
         }

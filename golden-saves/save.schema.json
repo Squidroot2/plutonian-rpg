@@ -583,7 +583,8 @@
         "DefeatedBroodmother",
         "AcceptedOrlaCooking",
         "AteBraisedWorm",
-        "ReportedOrlaCooking"
+        "ReportedOrlaCooking",
+        "RestedAtBed"
       ]
     },
     "SavedActor": {
