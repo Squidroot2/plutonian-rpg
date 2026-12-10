@@ -51,7 +51,7 @@ Say which mode you are in (re-export vs. rebuild) before running anything, and n
 ## The seam with Rust — check it before exporting
 
 Clip and model names are a contract with the game code, not just Blender labels.
-Enemy clips are declared in the `ENEMY_MODELS` registry in `src/enemy.rs` (each `EnemyModel` carries its `EnemyClip` names and durations; per-enemy files such as `src/worm.rs` hold the behaviour).
+Enemy clips are declared in the `ENEMY_MODELS` registry in `src/enemy/enemy.rs` (each `EnemyModel` carries its `EnemyClip` names and durations; per-enemy files such as `src/worm.rs` hold the behaviour).
 Before exporting an enemy or the character rig, check those declarations (e.g. `WormIdle`, `WormBite`, `WormDeath`) and the locomotion/carry sets the asset validator enforces for `plutonian` (`Idle`, `Walk`, `Run`, `Jump`, directional walks, `SwordMainSlash`, `SwordOffSlash`, `SpearThrust`, `PlutonianDeath`).
 Keep animation names unchanged unless the issue explicitly asks to rename one — and if it does, update the Rust side in the same change.
 Equipment geometry must fit the per-item bounds declared on the item definitions in the catalog (`src/content/items.rs`); the asset validator verifies that.

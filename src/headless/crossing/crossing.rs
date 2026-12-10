@@ -1,5 +1,3 @@
-//! Exercise the Crossing on the shipped map with the runtime systems and controller.
-
 use super::super::{outpost::place_player, playing_game};
 use super::geometry;
 use crate::headless_harness::{encounter, step_until, tap_key};

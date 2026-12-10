@@ -76,6 +76,7 @@ use crate::{
 };
 use avian3d::prelude::Collider;
 use bevy::prelude::*;
+// Keep `std::io` available as `io` to the existing wire codec.
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs::{self, File, OpenOptions},

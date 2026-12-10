@@ -1,5 +1,3 @@
-//! Opt-in desktop checks for live gameplay and shipped-map collisions.
-
 use super::{
     SmokeInputPlugin, bench, equipment,
     equipment::{EquipmentSmoke, EquipmentSmokePlugin},

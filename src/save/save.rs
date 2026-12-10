@@ -1,5 +1,4 @@
 use super::{clock, plugin, save_io, slot, snapshot, systems, types};
-// Keep `std::io` available as `io` to the existing wire codec.
 
 pub(crate) use clock::{RenewArea, RespawnClock};
 pub(crate) use plugin::{SaveNotice, SavePlugin};

@@ -1,5 +1,3 @@
-//! Learned recipes and the atomic crafting operation.
-
 use std::collections::BTreeSet;
 
 use avian3d::prelude::SpatialQuery;

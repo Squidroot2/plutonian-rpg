@@ -233,7 +233,7 @@ and [`src/save/slot.rs`](../../src/save/slot.rs) owns checkpoint and save-slot r
 records for absent Areas,
 and [`src/save/systems.rs`](../../src/save/systems.rs) assembles the bed snapshot and resets the session when loading.
 `src/ui/death_screen.rs` owns the combat death transition, fade and Continue action.
-`src/ui/title.rs` chooses fresh or saved runs, and `src/loading.rs` rebuilds
+`src/ui/title/title.rs` chooses fresh or saved runs, and `src/loading.rs` rebuilds
 the quest journal after assets load.
 World, quest, dungeon, inventory, equipment and actor plugins own their parts
 of spawning and restoration.

@@ -1,10 +1,3 @@
-//! Loads and validates the authored gameplay catalogs used to build a session.
-//!
-//! Items, enemies, NPCs, and world placements are defined as RON assets and
-//! loaded together during boot. The catalogs are validated as a group before
-//! becoming resources; failures or timeouts send boot to the failed state.
-//! This module also defines the compact IDs shared by catalog references and
-//! save data.
 use super::{backgrounds, enemies, items, locations, npcs, placements, powers, recipes};
 
 pub(crate) use backgrounds::{BackgroundId, Backgrounds};
