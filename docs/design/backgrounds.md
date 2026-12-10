@@ -23,7 +23,8 @@ Backgrounds are data:
 carries each background's id,
 name, description, theme, seven
 starting ranks, starting gear,
-starting Powers, scrip tier, and
+starting Powers, starting recipes,
+scrip tier, and
 extra starting inventory, in the
 same catalog style as items, NPCs,
 and quests.
@@ -65,6 +66,13 @@ character's starting state:
   Learning by manual remains the
   normal route; a background is
   the other one.
+- **Starting recipes**, where
+  listed: the character knows
+  them from creation, by the same
+  pattern.
+  Learning a recipe elsewhere
+  remains the normal route; a
+  background is the other one.
 - **Starting scrip** by tier —
   None, Low, Medium, or High.
   The amounts are catalog data,
@@ -119,7 +127,8 @@ pistol in the off hand, in
 common clothes (light armor).
 Starts with a moderate amount
 of scrip and a few methane
-pouches.
+pouches, and knows how to
+make methane pouches.
 
 ### Explorer — Endurance
 
@@ -145,7 +154,8 @@ Starts with a musket and
 common clothes (light armor).
 Starts with a moderate amount
 of scrip and plenty of methane
-pouches.
+pouches, and knows how to
+make methane pouches.
 
 ### Mystic — Focus
 
@@ -224,7 +234,8 @@ saved and shown on the Character
 tab.
 Its effects ride the state that
 already saves — ranks, gear,
-known Powers, scrip.
+known Powers, known recipes,
+scrip.
 Expect one save version bump
 across the implementation, taken
 by the first issue that adds a

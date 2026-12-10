@@ -300,7 +300,7 @@ pub(crate) fn load_catalogs_with_report(
         .transpose()?;
     let backgrounds: Backgrounds = load_asset_catalog(
         root,
-        |catalog: &Backgrounds| catalog.validate(&items, &powers),
+        |catalog: &Backgrounds| catalog.validate(&items, &powers, &recipes),
         &mut on_validated,
     )?;
     let dialogue = selection
@@ -395,7 +395,7 @@ fn validate_catalogs(
     powers.validate()?;
     recipes.validate(items)?;
     items.validate_powers(powers)?;
-    backgrounds.validate(items, powers)
+    backgrounds.validate(items, powers, recipes)
 }
 
 fn request_catalogs(mut commands: Commands, server: Res<AssetServer>) {

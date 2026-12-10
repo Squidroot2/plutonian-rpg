@@ -5,7 +5,7 @@
 Choose **Start Game** on the title screen and enter a name to begin a new run in Nivalis.
 Names contain 1–16 letters, numbers, or spaces.
 Then pick a profession with the mouse or with Menu Up / Menu Down and Enter,
-which sets your starting ranks, gear, Powers, and scrip.
+which sets your starting ranks, gear, Powers, recipes, and scrip.
 Choose **Load Game** to choose a save made at the bed in the starting tent.
 You can also choose **Load Game** from the pause menu to replace the current run with a save.
 Press E near the bed to open the sleep menu.

@@ -19,7 +19,7 @@ use crate::{
 
 #[allow(
     dead_code,
-    reason = "used by tests; #539 grants it as a Rogue and Trapper starting recipe"
+    reason = "used by tests to name the catalog recipe Rogue and Trapper start with"
 )]
 pub(crate) const METHANE_POUCH_RECIPE: ContentId = ContentId::new("methane_pouch");
 pub(crate) const HEALING_POTION_RECIPE: ContentId = ContentId::new("healing_potion");

@@ -13,7 +13,8 @@ mod worm_nest;
 pub(crate) use crate::headless_harness::app;
 pub(crate) use crate::headless_harness::step_until;
 use crate::headless_harness::{
-    encounter, gather_pickup, load_session, placed_pickups, queue_key, sleep_at_bed, tap_key,
+    encounter, gather_pickup, load_session, place_player, placed_pickups, queue_key, sleep_at_bed,
+    tap_key,
 };
 use crate::{
     GameState,
@@ -96,8 +97,7 @@ pub(crate) fn playing_game() -> App {
     app
 }
 
-#[test]
-fn chosen_background_spawns_its_cataloged_starting_state() {
+fn fresh_background_app(background: BackgroundId) -> App {
     let mut app = game();
     step_until(&mut app, 10_000, |world| {
         *world.resource::<State<crate::GameState>>().get() == crate::GameState::Title
@@ -105,7 +105,7 @@ fn chosen_background_spawns_its_cataloged_starting_state() {
     {
         let world = app.world_mut();
         world.resource_mut::<NewPlayerName>().0 = "Smoke".into();
-        world.resource_mut::<NewBackground>().0 = Some(BackgroundId::Guard);
+        world.resource_mut::<NewBackground>().0 = Some(background);
         world
             .resource_mut::<NextState<crate::GameState>>()
             .set(crate::GameState::Loading);
@@ -120,15 +120,35 @@ fn chosen_background_spawns_its_cataloged_starting_state() {
         );
         state == crate::GameState::Playing
     });
+    step_until(&mut app, 1_000, |world| {
+        world.actor_data::<Player>().grounded
+    });
+    app
+}
+
+#[test]
+fn chosen_background_spawns_its_cataloged_starting_state() {
+    let app = fresh_background_app(BackgroundId::Guard);
     let world = app.world();
     let catalog = test_backgrounds();
     let items = world.resource::<Items>().clone();
     let powers = world.resource::<Powers>().clone();
-    let starting = catalog.starting_state(BackgroundId::Guard, &items, &powers);
+    let recipes = world.resource::<crate::content::Recipes>().clone();
+    let starting = catalog.starting_state(BackgroundId::Guard, &items, &powers, &recipes);
     assert_eq!(world.actor_data::<BackgroundId>(), &BackgroundId::Guard);
     assert_eq!(world.actor_data::<AttributeRanks>(), &starting.ranks);
     assert_eq!(world.actor_data::<Equipment>(), &starting.equipment);
     assert_eq!(world.actor_data::<KnownPowers>(), &starting.powers);
+    assert_eq!(
+        world.actor_data::<crate::crafting::KnownRecipes>(),
+        &starting.recipes
+    );
+    assert!(
+        !world
+            .actor_data::<crate::crafting::KnownRecipes>()
+            .knows(crate::crafting::METHANE_POUCH_RECIPE),
+        "Guard starts without the methane pouch recipe"
+    );
     assert_eq!(world.actor_data::<Scrip>(), &starting.scrip);
     let inventory = world.actor_data::<Inventory>();
     for id in items.ids() {
@@ -143,6 +163,130 @@ fn chosen_background_spawns_its_cataloged_starting_state() {
             "{id} must spawn with its cataloged loaded count"
         );
     }
+}
+
+#[test]
+fn rogue_and_trapper_spawn_knowing_the_pouch_recipe_and_can_craft_pouches() {
+    let pouch = crate::crafting::METHANE_POUCH_RECIPE;
+    let recipe = crate::content::test_recipes()
+        .get(pouch)
+        .expect("shipped methane pouch recipe")
+        .clone();
+    for id in [BackgroundId::Rogue, BackgroundId::Trapper] {
+        let mut app = fresh_background_app(id);
+        {
+            let world = app.world();
+            let items = world.resource::<Items>().clone();
+            let powers = world.resource::<Powers>().clone();
+            let recipes = world.resource::<crate::content::Recipes>().clone();
+            let starting = test_backgrounds().starting_state(id, &items, &powers, &recipes);
+            assert_eq!(
+                world.actor_data::<crate::crafting::KnownRecipes>(),
+                &starting.recipes,
+                "{id:?} spawns with its cataloged known recipes"
+            );
+            assert!(
+                world
+                    .actor_data::<crate::crafting::KnownRecipes>()
+                    .knows(pouch),
+                "{id:?} spawns knowing the methane pouch recipe"
+            );
+        }
+        sleep_at_bed(&mut app);
+        assert!(
+            app.world()
+                .resource::<RunSave>()
+                .checkpoint()
+                .expect("bed checkpoint saves the starting recipe")
+                .recipes
+                .knows(pouch),
+            "{id:?} starting recipe rides the checkpoint state"
+        );
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Loading);
+        step_until(&mut app, 20_000, |world| {
+            *world.resource::<State<GameState>>().get() == GameState::Playing
+        });
+        assert!(
+            app.world()
+                .actor_data::<crate::crafting::KnownRecipes>()
+                .knows(pouch),
+            "{id:?} still knows the recipe after loading its checkpoint"
+        );
+        craft_one_pouch_at_a_station(&mut app, &recipe);
+    }
+}
+
+fn craft_one_pouch_at_a_station(app: &mut App, recipe: &crate::content::Recipe) {
+    place_player(app, WorldLayout::Campaign.start());
+    let items = app.world().resource::<Items>().clone();
+    for ingredient in &recipe.ingredients {
+        assert!(
+            app.world_mut().actor_data_mut::<Inventory>().add(
+                ingredient.item,
+                ingredient.quantity,
+                &items
+            ),
+            "fixture ingredient {} must fit in the bag",
+            ingredient.item
+        );
+    }
+    let before: Vec<(ItemKind, u32)> = recipe
+        .ingredients
+        .iter()
+        .map(|ingredient| {
+            (
+                ingredient.item,
+                app.world().actor_data::<Inventory>().count(ingredient.item),
+            )
+        })
+        .collect();
+    let output_before = app
+        .world()
+        .actor_data::<Inventory>()
+        .count(recipe.output.item);
+    let player_position = app.world().actor_data::<Transform>().translation;
+    let station = app
+        .world_mut()
+        .spawn((
+            recipe.station,
+            Transform::from_translation(
+                player_position + Vec3::new(0.0, crate::interaction::INTERACT_HEIGHT, -1.5),
+            ),
+        ))
+        .id();
+    app.world_mut()
+        .resource_mut::<crate::crafting::ActiveCraftingStation>()
+        .0 = Some(station);
+    app.world_mut()
+        .resource_mut::<NextState<GameState>>()
+        .set(GameState::Crafting);
+    app.update();
+    assert_eq!(
+        *app.world().resource::<State<GameState>>().get(),
+        GameState::Crafting
+    );
+    app.world_mut().trigger(crate::crafting::CraftRequest {
+        recipe: recipe.id,
+        amount: crate::crafting::CraftAmount::One,
+    });
+    app.world_mut().flush();
+    let bag = app.world().actor_data::<Inventory>();
+    for (ingredient, (item, count)) in recipe.ingredients.iter().zip(&before) {
+        assert_eq!(*item, ingredient.item);
+        assert_eq!(
+            bag.count(ingredient.item),
+            count - ingredient.quantity,
+            "crafting spends {}",
+            ingredient.item
+        );
+    }
+    assert_eq!(
+        bag.count(recipe.output.item),
+        output_before + recipe.output.quantity,
+        "crafting adds one pouch run"
+    );
 }
 
 #[test]
