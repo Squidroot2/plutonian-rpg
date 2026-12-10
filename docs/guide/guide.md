@@ -98,6 +98,10 @@ After Tovan opens his shop, ask him to teach you to make healing potions.
 Accepting **Learn to Craft** teaches you the recipe so it appears at crafting stations.
 Only potions you craft count toward the journal objective.
 Report back to Tovan for quest XP once you've made enough.
+Then visit Orla at her house with the hearth and accept **Learn to Cook**.
+Make braised worm from worm meat at a cooking pot and eat it.
+If you've already eaten that day, sleep first.
+Tell Orla how it turned out to finish the lesson.
 
 The starting tent and Tovan's workshop each have a crafting station and a cooking pot.
 Press E near the crafting station to make items such as healing potions,

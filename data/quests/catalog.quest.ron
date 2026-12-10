@@ -174,6 +174,38 @@
         completion: "You made your own healing potions and reported back to Tovan.",
     ),
     (
+        id: "learn_to_cook",
+        title: "Learn to Cook",
+        completion_xp: 60,
+        summary: "Orla taught you to prepare a meal from worm meat.",
+        outpost_only: true,
+        requires_beacon: true,
+        depends_on: ["orla"],
+        starts_when: [Action(AcceptedOrlaCooking)],
+        first_objective: "cook_braised_worm",
+        objectives: [
+            (
+                id: "cook_braised_worm",
+                title: "Cook braised worm",
+                directions: "Gather worm meat and make braised worm at a cooking pot. There is a pot in the starting tent and another at Tovan's workshop.",
+                transitions: [(when: Crafted(item: "braised_worm", quantity: 1), to: Objective("eat_braised_worm"))],
+            ),
+            (
+                id: "eat_braised_worm",
+                title: "Eat braised worm",
+                directions: "Select Braised Worm in your backpack and choose Eat. If you've already eaten today, sleep before trying again.",
+                transitions: [(when: Action(AteBraisedWorm), to: Objective("report_cooking"))],
+            ),
+            (
+                id: "report_cooking",
+                title: "Report back to Orla",
+                directions: "Tell Orla you tried the braised worm. Any dishes left over are yours to keep.",
+                transitions: [(when: Action(ReportedOrlaCooking), to: Complete)],
+            ),
+        ],
+        completion: "You cooked and ate braised worm and told Orla how it turned out.",
+    ),
+    (
         id: "worm_nest",
         title: "The Worm Nest",
         completion_xp: 200,

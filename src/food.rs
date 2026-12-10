@@ -3,9 +3,10 @@
 use crate::{
     GameState,
     combat::Dead,
-    content::Items,
+    content::{ItemKind, Items},
     inventory::{Inventory, InventoryKey, InventoryNotice},
     player::Player,
+    quest::{QuestAction, QuestJournal},
 };
 use bevy::prelude::*;
 
@@ -129,6 +130,7 @@ pub(crate) fn eat_food(
     items: Res<Items>,
     mut players: Query<(&mut Inventory, &mut Meal), (With<Player>, Without<Dead>)>,
     mut notice: ResMut<InventoryNotice>,
+    mut journal: ResMut<QuestJournal>,
 ) {
     if *state.get() != GameState::Playing || !matches!(*next, NextState::Unchanged) {
         return;
@@ -146,6 +148,9 @@ pub(crate) fn eat_food(
         notice.0 = "You've already eaten today.".into();
     } else if inventory.take_entry(request.0, 1).is_some() {
         *meal = Meal(Some(effects));
+        if item == ItemKind::BraisedWorm {
+            journal.record(QuestAction::AteBraisedWorm);
+        }
         notice.0 = format!(
             "Ate {}. The effects last until you sleep.",
             items[item].name()

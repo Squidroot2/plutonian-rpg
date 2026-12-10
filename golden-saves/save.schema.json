@@ -580,7 +580,10 @@
         "DiscoveredWormNest",
         "EnteredWormNest",
         "SightedBroodmother",
-        "DefeatedBroodmother"
+        "DefeatedBroodmother",
+        "AcceptedOrlaCooking",
+        "AteBraisedWorm",
+        "ReportedOrlaCooking"
       ]
     },
     "SavedActor": {

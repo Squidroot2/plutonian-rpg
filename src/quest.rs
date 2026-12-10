@@ -23,6 +23,7 @@ pub(crate) const RELIGHT_BEACON: &str = "relight_beacon";
 pub(crate) const CONTAIN_THE_HUSHCAPS: &str = "contain_the_hushcaps";
 pub(crate) const TOVANS_MYCELIUM: &str = "tovans_mycelium";
 pub(crate) const TOVANS_CRAFTING: &str = "tovans_crafting";
+pub(crate) const LEARN_TO_COOK: &str = "learn_to_cook";
 pub(crate) const WORM_NEST: &str = "worm_nest";
 /// Encounter IDs eligible for the cavern quest.
 pub(crate) const CAVERN_HUSHCAP_IDS: [ContentId; 8] = [
@@ -79,6 +80,9 @@ pub(crate) enum QuestAction {
     EnteredWormNest,
     SightedBroodmother,
     DefeatedBroodmother,
+    AcceptedOrlaCooking,
+    AteBraisedWorm,
+    ReportedOrlaCooking,
 }
 
 #[derive(Clone, Deserialize, PartialEq, Eq)]
@@ -359,6 +363,7 @@ impl QuestCatalog {
             CONTAIN_THE_HUSHCAPS,
             TOVANS_MYCELIUM,
             TOVANS_CRAFTING,
+            LEARN_TO_COOK,
             WORM_NEST,
         ] {
             if !ids.contains(required) {
@@ -1075,10 +1080,14 @@ mod tests {
             EnteredWormNest,
             SightedBroodmother,
             DefeatedBroodmother,
+            AcceptedOrlaCooking,
+            AteBraisedWorm,
+            ReportedOrlaCooking,
         ];
         // With more than 16 variants, bitcode stores one byte per action.
         let encoded = [
-            21, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
+            24, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
+            23,
         ];
         assert_eq!(bitcode::encode(&current), encoded);
         assert_eq!(
@@ -1156,6 +1165,21 @@ mod tests {
         journal.record(QuestAction::ReportedArchiveHushcap);
         assert!(journal.is_complete(CONTAIN_THE_HUSHCAPS));
         assert_eq!(journal.take_completion_xp(), 150);
+    }
+
+    #[test]
+    fn orlas_death_hides_an_untaken_lesson_and_fails_an_active_one_without_doom() {
+        let mut untaken = test_relay_journal();
+        assert!(!untaken.record_npc_death(NpcId::Orla));
+        assert!(!untaken.can_start(LEARN_TO_COOK, QuestAction::AcceptedOrlaCooking));
+        assert_eq!(untaken.status(LEARN_TO_COOK), None);
+
+        let mut active = test_relay_journal();
+        active.record(QuestAction::AcceptedOrlaCooking);
+        assert_eq!(active.status(LEARN_TO_COOK), Some(QuestStatus::Active));
+        assert!(!active.record_npc_death(NpcId::Orla));
+        assert_eq!(active.status(LEARN_TO_COOK), Some(QuestStatus::Failed));
+        assert_eq!(active.take_completion_xp(), 0);
     }
 
     #[test]

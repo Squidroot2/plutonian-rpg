@@ -133,6 +133,19 @@ Restoring the beacon and leaving through the Relay hatch after reading the surve
   The Mycelium ask is Tovan's own follow-on quest once the caravan arrives — see [Shops, Scrip, and Charm](shops.md).
   Tovan is a depended-on NPC for that follow-on quest: if he dies it cannot be completed, and there is no alternative examiner.
 
+## Learn to Cook
+
+Tovan refers the player to Orla after *Learn to Craft*.
+Orla offers *Learn to Cook* to Outpost players with a restored beacon
+and teaches the braised worm recipe when they accept.
+Only a successful craft at a cooking pot advances the first objective.
+The next objective requires eating braised worm as the day's meal.
+Players who have already eaten must sleep first.
+Reporting to Orla awards the catalog XP and leaves any remaining dishes in the backpack.
+Orla's death hides the quest before acceptance or fails it while active.
+Her death triggers no doom notice.
+Her closing dialogue hints at life beyond the outpost.
+
 ## The Worm Nest
 
 Discovering the surface `worm_nest` cove activates `worm_nest` (`The Worm Nest`) in Outpost runs
@@ -179,7 +192,7 @@ invalid quest references, unknown NPC dependencies, missing or zero `completion_
 `credit_early` combinations, and cycles made
 of persistent transitions.
 The shipped catalog also requires the IDs `last_light`, `old_relay`, `relight_beacon`,
-`contain_the_hushcaps`, `tovans_mycelium`, `tovans_crafting`, and `worm_nest`.
+`contain_the_hushcaps`, `tovans_mycelium`, `tovans_crafting`, `learn_to_cook`, and `worm_nest`.
 Keep these definitions unless the runtime's required-ID check is deliberately changed.
 
 `outpost_only: true` prevents a quest from activating or settling outside the

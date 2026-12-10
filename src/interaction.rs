@@ -504,12 +504,14 @@ mod tests {
     use super::*;
     use crate::{
         combat::{ActorDefeated, ConfirmedHit},
-        content::{NpcId, Recipe, test_recipes},
+        content::{NpcId, Recipe, Recipes, test_recipes},
         crafting::{
-            CraftAmount, CraftRequest, CraftingPlugin, HEALING_POTION_RECIPE, KnownRecipes,
-            METHANE_POUCH_RECIPE,
+            BRAISED_WORM_RECIPE, CraftAmount, CraftRequest, Crafted, CraftingPlugin,
+            HEALING_POTION_RECIPE, KnownRecipes, METHANE_POUCH_RECIPE,
         },
         experience::{Experience, ExperiencePlugin},
+        food::{EatFood, Meal},
+        headless_harness::{step_until, tap_key},
         nemi::{
             self,
             dialogue::{
@@ -519,8 +521,9 @@ mod tests {
         },
         player::CharacterProgress,
         quest::{
-            LAST_LIGHT, MYCELIUM_GOAL, QuestDefinition, QuestPlugin, QuestProgress, QuestStatus,
-            TOVANS_CRAFTING, TOVANS_MYCELIUM, restore_test_journal, test_relay_journal,
+            LAST_LIGHT, LEARN_TO_COOK, MYCELIUM_GOAL, QuestDefinition, QuestPlugin, QuestProgress,
+            QuestStatus, TOVANS_CRAFTING, TOVANS_MYCELIUM, restore_test_journal,
+            test_relay_journal,
         },
         save::RespawnClock,
         storage::{ChestStorage, StoragePlugin},
@@ -1926,6 +1929,227 @@ mod tests {
                 .count(ItemKind::HealingPotion),
             gained_potions + runs * recipe.output.quantity
         );
+    }
+
+    #[test]
+    fn orla_teaches_cooking_and_rewards_the_meal_once_after_sleep_and_report() {
+        let mut app = crate::headless::playing_game();
+        let recipe = app
+            .world()
+            .resource::<Recipes>()
+            .get(BRAISED_WORM_RECIPE)
+            .expect("shipped braised worm recipe")
+            .clone();
+        let item = recipe.output.item;
+        let world = app.world_mut();
+        let origin = world.actor_data::<Transform>().translation + Vec3::Y * INTERACT_HEIGHT;
+        world.spawn((
+            NpcId::Orla,
+            Speaker::new(NpcId::Orla.key(), Area::Surface, 0.0),
+            Transform::from_translation(origin + Vec3::X * 0.3),
+        ));
+        tap_key(&mut app, KeyCode::KeyE, "e");
+        assert!(app.world().resource::<Dialogue>().is_open());
+        choose_topic(&mut app, "learn_cooking");
+        assert_eq!(
+            app.world().resource::<QuestJournal>().status(LEARN_TO_COOK),
+            None
+        );
+        assert!(!app.world().actor_data::<KnownRecipes>().knows(recipe.id));
+
+        complete_crafting_prerequisite(&mut app);
+        choose_topic(&mut app, "learn_cooking");
+        assert!(app.world().actor_data::<KnownRecipes>().knows(recipe.id));
+        tap_key(&mut app, KeyCode::Enter, "");
+        choose_topic(&mut app, "learn_cooking");
+        assert_eq!(
+            app.world().resource::<Dialogue>().selected_topic(),
+            Some("home")
+        );
+        choose_topic(&mut app, "report_cooking");
+        assert!(
+            !app.world()
+                .resource::<QuestJournal>()
+                .has_occurred(QuestAction::ReportedOrlaCooking)
+        );
+        app.world_mut().resource_mut::<Dialogue>().clear();
+
+        let mut xp = *app.world().actor_data::<Experience>();
+        let mut progress = *app.world().actor_data::<CharacterProgress>();
+        let before_eating = cook_braised_worm(&mut app, &recipe);
+
+        stock_cooking_inventory(&mut app, ItemKind::Tuber, 1);
+        eat_cooking_item(&mut app, ItemKind::Tuber);
+        assert!(app.world().actor_data::<Meal>().has_eaten());
+        eat_cooking_item(&mut app, item);
+        assert_eq!(
+            app.world().actor_data::<Inventory>().count(item),
+            before_eating
+        );
+        assert!(
+            app.world()
+                .resource::<QuestJournal>()
+                .expects(QuestAction::AteBraisedWorm)
+        );
+        sleep_during_cooking_lesson(&mut app);
+        assert!(!app.world().actor_data::<Meal>().has_eaten());
+        eat_cooking_item(&mut app, item);
+        eat_cooking_item(&mut app, item);
+        assert_eq!(
+            app.world().actor_data::<Inventory>().count(item),
+            before_eating - 1
+        );
+        assert!(
+            app.world()
+                .resource::<QuestJournal>()
+                .expects(QuestAction::ReportedOrlaCooking)
+        );
+
+        let world = app.world();
+        assert_eq!(*world.actor_data::<Experience>(), xp);
+        let reward = world
+            .resource::<QuestJournal>()
+            .completion_reward(LEARN_TO_COOK)
+            .expect("Orla's catalog XP reward");
+        xp.gain(reward, &mut progress);
+        tap_key(&mut app, KeyCode::KeyE, "e");
+        choose_topic(&mut app, "report_cooking");
+        assert!(
+            app.world()
+                .resource::<QuestJournal>()
+                .is_complete(LEARN_TO_COOK)
+        );
+        assert_eq!(*app.world().actor_data::<Experience>(), xp);
+        tap_key(&mut app, KeyCode::Enter, "");
+        choose_topic(&mut app, "report_cooking");
+        assert_eq!(*app.world().actor_data::<Experience>(), xp);
+        assert_eq!(*app.world().actor_data::<CharacterProgress>(), progress);
+        assert_eq!(
+            app.world().actor_data::<Inventory>().count(item),
+            before_eating - 1
+        );
+    }
+
+    fn cook_braised_worm(app: &mut App, recipe: &Recipe) -> u32 {
+        let item = recipe.output.item;
+        let goal = app
+            .world()
+            .resource::<QuestJournal>()
+            .entries()
+            .find(|(quest, _)| quest.id == LEARN_TO_COOK)
+            .and_then(|(quest, _)| quest.objectives[0].craft_goal())
+            .expect("Orla's craft objective")
+            .1;
+        stock_cooking_inventory(app, item, 2);
+        eat_cooking_item(app, item);
+        assert!(
+            !app.world()
+                .resource::<QuestJournal>()
+                .expects(QuestAction::AteBraisedWorm)
+        );
+        sleep_during_cooking_lesson(app);
+        assert!(!app.world().actor_data::<Meal>().has_eaten());
+
+        let runs = goal.div_ceil(recipe.output.quantity);
+        for ingredient in &recipe.ingredients {
+            stock_cooking_inventory(app, ingredient.item, ingredient.quantity * runs);
+        }
+        let world = app.world_mut();
+        let position = world.actor_data::<Transform>().translation;
+        let station = world
+            .spawn((
+                RecipeStation::CraftingStation,
+                Transform::from_translation(position + Vec3::Y * INTERACT_HEIGHT - Vec3::X),
+            ))
+            .id();
+        world.resource_mut::<ActiveCraftingStation>().0 = Some(station);
+        world
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Crafting);
+        app.update();
+        request_braised_worm(app);
+        assert_eq!(app.world().actor_data::<Inventory>().count(item), 1);
+        assert!(
+            !app.world()
+                .resource::<QuestJournal>()
+                .expects(QuestAction::AteBraisedWorm)
+        );
+        app.world_mut().entity_mut(station).insert(recipe.station);
+        request_braised_worm(app);
+        assert!(
+            app.world()
+                .resource::<QuestJournal>()
+                .expects(QuestAction::AteBraisedWorm)
+        );
+        leave_modal(app);
+        1 + recipe.output.quantity * runs
+    }
+
+    fn complete_crafting_prerequisite(app: &mut App) {
+        let mut journal = test_relay_journal();
+        for action in [
+            QuestAction::CaravanArrived,
+            QuestAction::ShowedTovanMycelium,
+            QuestAction::AcceptedTovanCrafting,
+        ] {
+            journal.record(action);
+        }
+        let (item, quantity) = journal
+            .entries()
+            .find(|(quest, _)| quest.id == TOVANS_CRAFTING)
+            .and_then(|(quest, _)| quest.objectives[0].craft_goal())
+            .expect("Tovan's craft objective");
+        app.insert_resource(journal);
+        let world = app.world_mut();
+        world.trigger(Crafted { item, quantity });
+        let mut journal = world.resource_mut::<QuestJournal>();
+        journal.record(QuestAction::ReportedTovanCrafting);
+        assert!(journal.is_complete(TOVANS_CRAFTING));
+        journal.take_completion_xp();
+    }
+
+    fn stock_cooking_inventory(app: &mut App, item: ItemKind, quantity: u32) {
+        assert!(app.world_mut().actor_data_mut::<Inventory>().add(
+            item,
+            quantity,
+            crate::content::test_items()
+        ));
+    }
+
+    fn request_braised_worm(app: &mut App) {
+        app.world_mut().trigger(CraftRequest {
+            recipe: BRAISED_WORM_RECIPE,
+            amount: CraftAmount::All,
+        });
+        app.world_mut().flush();
+    }
+
+    fn sleep_during_cooking_lesson(app: &mut App) {
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::SleepMenu);
+        app.update();
+        tap_key(app, KeyCode::ArrowUp, "");
+        tap_key(app, KeyCode::Enter, "");
+        assert_eq!(
+            *app.world().resource::<State<GameState>>().get(),
+            GameState::Sleeping
+        );
+        step_until(app, 300, |world| {
+            *world.resource::<State<GameState>>().get() == GameState::Playing
+        });
+    }
+
+    fn eat_cooking_item(app: &mut App, item: ItemKind) {
+        let world = app.world_mut();
+        let key = world
+            .actor_data::<Inventory>()
+            .entries_of(item)
+            .next()
+            .expect("food in backpack")
+            .key;
+        world.trigger(EatFood(key));
+        app.update();
     }
 
     #[test]

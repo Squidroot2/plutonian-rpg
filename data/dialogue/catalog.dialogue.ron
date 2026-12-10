@@ -121,7 +121,7 @@
                 (id: "samples_needed", text: "I need five together in your pack before I can buy the lot and inspect them."),
                 (id: "samples_examined", text: "See where the pale threads turn inward? They were growing toward the warm gate channels. I know which seams to watch now.\n\nHere is your scrip for the five samples. My workshop stock is open whenever you need pouches, scrap, or methane ice. If you'd rather make your own healing potions, ask me how.\n\nQUEST COMPLETE / MYCELIUM FOR THE WORKSHOP"),
                 (id: "crafting_taught", text: "Here's my healing potion recipe. I sell methane ice, but you'll need to gather Mycelium from the Hushcaps. Use the station here in my workshop and tell me when you've made the potions.\n\nQUEST STARTED / LEARN TO CRAFT\nRECIPE LEARNED / HEALING POTION"),
-                (id: "crafting_reported", text: "Good. Now you can keep your remedies stocked whenever you have the ingredients. Keep the potions; you made them.\n\nQUEST COMPLETE / LEARN TO CRAFT"),
+                (id: "crafting_reported", text: "Good. Now you can keep your remedies stocked whenever you have the ingredients. Keep the potions you made. If you want to learn what goes in the cooking pot, speak to Orla across the village. Look for the house with the hearth.\n\nQUEST COMPLETE / LEARN TO CRAFT"),
             ],
         ),
         (
@@ -135,7 +135,13 @@
             id: "orla",
             name: "Orla",
             topics: [
+                (id: "learn_cooking", label: "Can you teach me to cook?", reply: Quest),
+                (id: "report_cooking", label: "I cooked and ate the braised worm.", reply: Quest),
                 (id: "home", label: "What did you miss about home?", reply: Text("Cloth in the wind. The click of a cup on fired stone. Out on the crossing, every sound tried to be a voice.")),
+            ],
+            replies: [
+                (id: "cooking_taught", text: "Start with worm meat and a cooking pot. There’s a pot in your tent and another at Tovan’s workshop. Make some braised worm, eat it, and come tell me how it turned out. If you’ve eaten today, sleep first. You get one meal until you sleep again.\n\nQUEST STARTED / LEARN TO COOK\nRECIPE LEARNED / BRAISED WORM"),
+                (id: "cooking_reported", text: "A raw bite gives you a little, and it still costs you your meal for the day. A cooked dish does more and can carry the benefits of several ingredients. Meat fortifies your health, fungus feeds your Uumma, and starchy tubers feed your stamina. Those benefits last until you sleep.\n\nTake a hot meal next time you go beyond the gate. The ice sounds different now that the wagons have stopped.\n\nQUEST COMPLETE / LEARN TO COOK"),
             ],
         ),
     ],
