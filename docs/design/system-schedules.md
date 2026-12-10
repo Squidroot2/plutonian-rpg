@@ -327,7 +327,7 @@ and [Respawning](respawning.md) and [Shops](shops.md) for sleep's effects.
   so it can display the current conversation or its interruption.
   The dialogue UI also schedules `scroll` in `Update` without an explicit render edge ([`src/ui/dialogue_ui.rs`](../../src/ui/dialogue_ui.rs)).
   Settings chains `select_hovered_target` → `style_selected_target` after interaction;
-  its panel, labels, colors, FPS and volume updates have no explicit ordering edge in `Update`
+  its panel, labels, colors, FPS, volume, and VSync (`Window.present_mode`) updates have no explicit ordering edge in `Update`
   ([`src/ui/settings.rs`](../../src/ui/settings.rs)).
 - `TradeUiPlugin` chains `reset_state` → `open` on entering `Trading`.
   While trading, it chains `reconcile_selection` → `navigate` → `ApplyDeferred` → `select_hovered` →
