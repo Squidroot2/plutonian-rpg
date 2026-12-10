@@ -13,9 +13,8 @@ weapons consume.
 governs the social half of the
 game: merchant prices and gated
 dialogue options.
-The first merchant is Tovan,
-the caravan's craftsman, and his
-shop is the tutorial's third act.
+The first merchant is Tovan, the caravan's craftsman.
+His shop opens when he buys the player's samples in *Mycelium for the Workshop*.
 
 ## Charm
 
