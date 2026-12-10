@@ -1,12 +1,13 @@
 use super::{Catalog, ContentId, Items, positive};
 use crate::{
+    combat::HealthRecovery,
     enemy::{Bite, EnemyBody, GroundMelee, GroundMovement, LootEntry, ranged::Spit},
     inventory::Pickup,
     level::{Level, MAX_LEVEL},
 };
 use bevy::prelude::*;
 use serde::Deserialize;
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, time::Duration};
 use strum::VariantArray;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, VariantArray)]
@@ -107,13 +108,34 @@ fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
 #[derive(Clone, Copy, Deserialize)]
 #[serde(deny_unknown_fields)]
 enum Behavior {
-    Worm { speed_mps: f32, bite: Bite },
-    Centiworm { speed_mps: f32, bite: Bite },
-    GulletMoth { speed_mps: f32, bite: Bite },
-    Broodmother { speed_mps: f32, bite: Bite },
-    Roach { speed_mps: f32, bite: Bite },
-    Hushcap { spit: Spit },
-    Guard { speed_mps: f32 },
+    Worm {
+        speed_mps: f32,
+        bite: Bite,
+    },
+    Centiworm {
+        speed_mps: f32,
+        bite: Bite,
+    },
+    GulletMoth {
+        speed_mps: f32,
+        bite: Bite,
+    },
+    Broodmother {
+        speed_mps: f32,
+        bite: Bite,
+        regeneration_delay_seconds: f32,
+        regeneration_health_per_second: f32,
+    },
+    Roach {
+        speed_mps: f32,
+        bite: Bite,
+    },
+    Hushcap {
+        spit: Spit,
+    },
+    Guard {
+        speed_mps: f32,
+    },
 }
 
 impl EnemyDefinition {
@@ -157,12 +179,33 @@ impl EnemyDefinition {
         }
     }
 
+    /// Natural health regeneration for archetypes that recover while present.
+    ///
+    /// Only the Broodmother regenerates; every other creature returns `None`
+    /// and keeps its current no-recovery behavior.
+    pub(crate) fn natural_regeneration(&self) -> Option<HealthRecovery> {
+        match self.behavior {
+            Behavior::Broodmother {
+                regeneration_delay_seconds,
+                regeneration_health_per_second,
+                ..
+            } => Some(HealthRecovery::new(
+                Duration::try_from_secs_f32(regeneration_delay_seconds)
+                    .expect("validated regeneration delay is positive and finite"),
+                f64::from(regeneration_health_per_second),
+            )),
+            _ => None,
+        }
+    }
+
     pub(crate) fn melee(&self, ground_offset: f32) -> GroundMelee {
         let (speed, bite) = match self.behavior {
+            Behavior::Broodmother {
+                speed_mps, bite, ..
+            } => (speed_mps, bite),
             Behavior::Worm { speed_mps, bite }
             | Behavior::Centiworm { speed_mps, bite }
             | Behavior::GulletMoth { speed_mps, bite }
-            | Behavior::Broodmother { speed_mps, bite }
             | Behavior::Roach { speed_mps, bite } => (speed_mps, bite),
             _ => unreachable!("only biting creatures use this attack configuration"),
         };
@@ -224,10 +267,20 @@ impl EnemyDefinition {
             }
         }
         let valid = match self.behavior {
+            Behavior::Broodmother {
+                speed_mps,
+                bite,
+                regeneration_delay_seconds,
+                regeneration_health_per_second,
+            } => {
+                positive(speed_mps)
+                    && bite.is_valid()
+                    && positive(regeneration_delay_seconds)
+                    && positive(regeneration_health_per_second)
+            }
             Behavior::Worm { speed_mps, bite }
             | Behavior::Centiworm { speed_mps, bite }
             | Behavior::GulletMoth { speed_mps, bite }
-            | Behavior::Broodmother { speed_mps, bite }
             | Behavior::Roach { speed_mps, bite } => positive(speed_mps) && bite.is_valid(),
             Behavior::Guard { speed_mps } => positive(speed_mps),
             Behavior::Hushcap { spit } => spit.is_valid(),

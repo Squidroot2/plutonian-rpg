@@ -144,6 +144,11 @@ impl HealthRecovery {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn delay(&self) -> Duration {
+        self.delay
+    }
+
     pub(crate) fn rate(&self) -> f64 {
         self.points_per_second
     }
