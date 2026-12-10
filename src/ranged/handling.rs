@@ -101,12 +101,14 @@ fn start(
             &mut RangedCycle,
             Option<&crate::blocking::BlockStance>,
             Option<&crate::powers::CastCycle>,
+            Option<&DrinkCycle>,
         ),
         (With<Player>, Without<Dead>),
     >,
     mut notice: ResMut<InventoryNotice>,
 ) {
-    let Ok((equipment, bag, stance, dodge, mut cycle, block, cast)) = player.single_mut() else {
+    let Ok((equipment, bag, stance, dodge, mut cycle, block, cast, drink)) = player.single_mut()
+    else {
         return;
     };
     let (target, action) = (request.target, request.action);
@@ -120,6 +122,7 @@ fn start(
     if dodge.active()
         || block.is_some_and(|block| block.prevents_action())
         || cast.is_some_and(|cast| cast.is_casting())
+        || drink.is_some_and(DrinkCycle::is_drinking)
     {
         notice.0 = "Finish your current action before handling ammunition.".into();
         return;

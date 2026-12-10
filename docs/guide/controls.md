@@ -52,6 +52,7 @@ Choose **Start Game** on the title screen to begin a fresh run in Nivalis, or **
 | H | Open or switch to Character / close the player menu from Character |
 | P | Open or switch to Powers / close the player menu from Powers |
 | Q | Cast the active Power in play, or open the selected item's drop prompt in Inventory. Counted stacks let you choose a quantity. |
+| F | Drink the equipped consumable in play. |
 | Tab | Open the last player-menu tab / close the menu |
 | Ctrl+Tab / Ctrl+Shift+Tab | Cycle forward / backward through the open player menu's tabs |
 | Escape | Close the item actions popup, cancel the drop prompt, close the current menu or panel, dismiss dialogue, or pause / resume |

@@ -27,6 +27,7 @@ impl Player {
     /// Update locomotion state and return the intended horizontal velocity and gravity.
     /// Aiming and blocking each hold their own dedicated speed: sprinting is
     /// unavailable and the run toggle never engages while either stance is active.
+    /// Casting and drinking likewise hold the player to a walk.
     /// Sprint is a ground-only gait: choosing it requires the pre-launch grounded
     /// state, so holding Shift in the air never selects sprint, never changes
     /// horizontal velocity by itself, and never spends stamina.
@@ -42,7 +43,7 @@ impl Player {
         agile: bool,
         aiming: bool,
         blocking: bool,
-        casting: bool,
+        cycling: bool,
         drawn_and_armed: bool,
         yaw: f32,
         delta: f32,
@@ -59,7 +60,7 @@ impl Player {
         } else {
             Vec2::ZERO
         };
-        let slowed = aiming || blocking || casting;
+        let slowed = aiming || blocking || cycling;
         let can_sprint_direction = if drawn_and_armed {
             direction.y > 0.0 && direction.x == 0.0
         } else {
@@ -507,6 +508,7 @@ pub(crate) fn movement(
         Has<crate::ranged::Aiming>,
         Option<&crate::blocking::BlockStance>,
         Option<&crate::powers::CastCycle>,
+        Option<&crate::consumables::DrinkCycle>,
     )>,
 ) {
     let dodge_request = input.dodge.take();
@@ -527,11 +529,13 @@ pub(crate) fn movement(
         aiming,
         block,
         cast_cycle,
+        drink_cycle,
     ) in &mut players
     {
         let blocking = block.is_some_and(|b| b.is_raising_or_blocking());
         let staggered = block.is_some_and(|b| b.is_staggered());
         let casting = cast_cycle.is_some_and(crate::powers::CastCycle::is_casting);
+        let drinking = drink_cycle.is_some_and(crate::consumables::DrinkCycle::is_drinking);
         let can_act = !dialogue.is_open() && !attack.active();
         let agile = limits.within_capacity(weight_hg);
         let can_move = limits.allows_movement(weight_hg) && can_act;
@@ -584,7 +588,7 @@ pub(crate) fn movement(
             agile,
             aiming,
             blocking,
-            casting,
+            casting || drinking,
             drawn_and_armed,
             orbit.yaw,
             delta,

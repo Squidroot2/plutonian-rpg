@@ -14,6 +14,7 @@ use crate::{
     attributes::{AttributeId, AttributeRanks, MovementCosts, PowerStrengthMultiplier},
     camera::FollowCamera,
     combat::{Dead, Health, Uumma},
+    consumables::DrinkCycle,
     content::{ContentId, PowerTargeting, Powers},
     controls::{Control, Keybinds},
     dialogue::Dialogue,
@@ -242,6 +243,7 @@ fn cast(
             Option<&RangedCycle>,
             Option<&WeaponAttack>,
             Option<&crate::blocking::BlockStance>,
+            Option<&DrinkCycle>,
         ),
         Without<Dead>,
     >,
@@ -261,6 +263,7 @@ fn cast(
         ranged_cycle,
         weapon_attack,
         block,
+        drink_cycle,
     )) = players.single_mut()
     else {
         return;
@@ -287,6 +290,7 @@ fn cast(
         CastCycle::Idle => {
             let busy = aiming
                 || blocking
+                || drink_cycle.is_some_and(DrinkCycle::is_drinking)
                 || dodge.active()
                 || movement.dodge_pending(player.grounded, dodge, stamina, costs.dodge)
                 || ranged_cycle.is_some_and(|ranged| ranged.active())

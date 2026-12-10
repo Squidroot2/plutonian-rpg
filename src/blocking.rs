@@ -2,6 +2,7 @@ use crate::{
     GameState,
     attributes::AttributeRanks,
     combat::{CombatSystems, Dead},
+    consumables::DrinkCycle,
     content::Items,
     controls::{Control, Keybinds},
     dialogue::Dialogue,
@@ -179,6 +180,7 @@ fn player_blocking(
             &WeaponAttack,
             &Dodge,
             Option<&AttributeRanks>,
+            Option<&DrinkCycle>,
             &mut BlockStance,
         ),
         (With<Player>, Without<Dead>),
@@ -186,7 +188,7 @@ fn player_blocking(
 ) {
     let menu_open = menu.is_some_and(|menu| menu.is_open());
     let delta = time.delta_secs();
-    for (equipment, weapon_stance, attack, dodge, ranks, mut block) in &mut players {
+    for (equipment, weapon_stance, attack, dodge, ranks, drink_cycle, mut block) in &mut players {
         let can_maintain = !dialogue.is_open()
             && *weapon_stance == WeaponStance::Drawn
             && equipment.has_shield(&items);
@@ -194,6 +196,7 @@ fn player_blocking(
             && !menu_open
             && !dodge.active()
             && !attack.active()
+            && !drink_cycle.is_some_and(DrinkCycle::is_drinking)
             && bindings.pressed_any(Control::OffHandAttack, &keys, &buttons);
         let speed = ranks.map_or(1.0, AttributeRanks::weapon_speed);
         let mut next = *block;

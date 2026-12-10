@@ -13,6 +13,7 @@ mod combat;
 mod combat_audio;
 mod combat_feedback;
 mod config;
+mod consumables;
 mod content;
 pub use content::validate_data_root;
 mod controls;
@@ -247,6 +248,7 @@ fn add_game_plugins(
             interaction::InteractionPlugin,
         ))
         .add_plugins(powers::PowersPlugin)
+        .add_plugins(consumables::ConsumablesPlugin)
         .add_plugins(crafting::CraftingPlugin)
         .add_plugins(blocking::BlockingPlugin)
         .add_plugins((

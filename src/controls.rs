@@ -29,6 +29,7 @@ pub(crate) enum Control {
     Holster,
     Cast,
     Reload,
+    UseConsumable,
 }
 
 impl From<Control> for usize {
@@ -60,6 +61,7 @@ impl From<Control> for usize {
             Control::Holster => 23,
             Control::Cast => 24,
             Control::Reload => 25,
+            Control::UseConsumable => 26,
         }
     }
 }
@@ -110,6 +112,7 @@ impl Control {
             Self::Holster => "Holster / Draw Weapons",
             Self::Cast => "Cast power",
             Self::Reload => "Reload",
+            Self::UseConsumable => "Use consumable",
         }
     }
 
@@ -175,6 +178,7 @@ impl Control {
             Self::Holster => "holster",
             Self::Cast => "cast",
             Self::Reload => "reload",
+            Self::UseConsumable => "use_consumable",
         }
     }
 
@@ -206,6 +210,7 @@ impl Control {
             "holster" => Some(Self::Holster),
             "cast" => Some(Self::Cast),
             "reload" => Some(Self::Reload),
+            "use_consumable" => Some(Self::UseConsumable),
             _ => None,
         }
     }
@@ -567,6 +572,7 @@ impl Default for Keybinds {
             (Control::Holster, KeyX),
             (Control::Cast, KeyQ),
             (Control::Reload, KeyR),
+            (Control::UseConsumable, KeyF),
         ];
         for (control, key) in keys {
             bindings[usize::from(control)] = (Some(Binding::Key(key)), None);
@@ -941,5 +947,22 @@ mod tests {
         assert!(Keybinds::default().pressed_any(Control::Forward, &keys, &mouse));
         assert!(Keybinds::default().just_pressed(Control::Forward, &keys));
         assert!(Keybinds::default().pressed_any(Control::Attack, &keys, &mouse));
+    }
+
+    #[test]
+    fn use_consumable_defaults_to_f_as_a_gameplay_control() {
+        assert_eq!(
+            Keybinds::default().get(Control::UseConsumable),
+            Some(Binding::Key(KeyCode::KeyF))
+        );
+        assert_eq!(
+            Control::UseConsumable.keybind_category(),
+            KeybindCategory::Gameplay
+        );
+        assert_eq!(Control::UseConsumable.config_key(), "use_consumable");
+        assert_eq!(
+            Control::from_config_key("use_consumable"),
+            Some(Control::UseConsumable)
+        );
     }
 }

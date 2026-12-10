@@ -278,6 +278,13 @@ fn healing_potion_is_a_stacking_consumable_outside_gear_food_and_manuals() {
         None => panic!("healing_potion must be a consumable"),
     };
     assert!(strength > 0, "heal strength is a positive catalog value");
+    let duration_s = potion
+        .use_duration_s()
+        .expect("healing_potion carries a use duration");
+    assert!(
+        duration_s.is_finite() && duration_s > 0.0,
+        "use duration is a positive catalog value"
+    );
     items
         .validate_stack(crate::inventory::Pickup {
             item: ItemKind::HealingPotion,
@@ -295,7 +302,7 @@ fn consumable_with_zero_heal_strength_is_rejected() {
         weight_hg: 5,
         pickup_model: "models/methane_pouch.glb",
         pickup_size_m: (0.62, 0.6, 0.62),
-        kind: Consumable(effect: Heal(strength: 0)),
+        kind: Consumable(effect: Heal(strength: 0), duration_s: 0.8),
     ),"#;
     let file = append_entry(include_str!("../../data/items/catalog.item.ron"), entry);
     let invalid: Items = ron::from_str(&file).expect("zero-heal consumable parses");
@@ -304,6 +311,28 @@ fn consumable_with_zero_heal_strength_is_rejected() {
         .expect_err("zero heal strength must fail validation");
     assert!(
         error.contains(Items::PATH) && error.contains("flat_remedy"),
+        "unexpected error: {error}"
+    );
+}
+
+#[test]
+fn consumable_with_non_positive_use_duration_is_rejected() {
+    let entry = r#"(
+        id: "instant_remedy",
+        name: "Instant remedy",
+        description: "A vial with no time to drink it.",
+        weight_hg: 5,
+        pickup_model: "models/methane_pouch.glb",
+        pickup_size_m: (0.62, 0.6, 0.62),
+        kind: Consumable(effect: Heal(strength: 10), duration_s: 0.0),
+    ),"#;
+    let file = append_entry(include_str!("../../data/items/catalog.item.ron"), entry);
+    let invalid: Items = ron::from_str(&file).expect("zero-duration consumable parses");
+    let error = invalid
+        .validate()
+        .expect_err("zero use duration must fail validation");
+    assert!(
+        error.contains(Items::PATH) && error.contains("instant_remedy"),
         "unexpected error: {error}"
     );
 }
