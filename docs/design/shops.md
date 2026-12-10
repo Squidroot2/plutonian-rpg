@@ -203,11 +203,13 @@ value.
 The difference is his labour,
 and it keeps crafting your own
 the cheaper route for a player
-taught the recipe.
+who knows the recipe.
 His tutorial does not teach it —
 he teaches the healing potion
 instead (see `crafting.md`) —
-so most players buy pouches
+and Rogue and Trapper characters
+know it from character creation,
+so other players buy pouches
 from the stock above.
 
 ## Foundations: attacking anyone
