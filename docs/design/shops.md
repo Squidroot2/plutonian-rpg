@@ -143,40 +143,20 @@ not a nightly top-up.
 
 ## Tovan and the tutorial chain
 
-The hushcap quest-line teaches
-the economy in three acts:
+The caravan quest chain teaches the outpost economy
+and prepares the player for the next outing.
 
-1. *Contain the Hushcaps* asks
-   only for the five cavern
-   defeats.
-   It no longer tells the player
-   to collect Mycelium.
-   The fifth defeat opens the
-   southwest gate and the caravan
-   comes in.
-2. Tovan, the caravan's
-   craftsman, has heard about
-   the kills and hopes the player
-   picked up the Mycelium the
-   hushcaps dropped.
-   That hope is the next quest:
-   bring him five Mycelium.
-   A player who looted as they
-   went may already be carrying
-   them; a player who did not
-   returns to the caverns, whose
-   hushcaps respawn.
-3. He buys the five in the
-   conversation — the examination
-   becomes a buyer inspecting
-   his goods — and offers his
-   supplies for trade.
-   The shop is open from then on,
-   a permanent world flag, with a
-   Trade option in his dialogue.
-   His next quest teaches
-   crafting, and is designed with
-   the crafting system.
+1. *Contain the Hushcaps* asks for cavern defeats.
+   The final defeat opens the southwest gate and the caravan comes in.
+2. *Mycelium for the Workshop* asks the player to bring Tovan the Mycelium the Hushcaps drop.
+   Players who need more can return to the caverns after the Hushcaps respawn.
+   Tovan examines and buys the samples,
+   then permanently opens his shop for trade.
+3. *Learn to Craft* teaches the player how to make healing potions.
+   Tovan refers the player to Orla once they report back.
+4. *Learn to Cook* introduces the cooking pot and the daily meal.
+   Orla teaches braised worm and asks the player to cook and eat it before reporting back.
+   See [Crafting](crafting.md) for both lessons.
 
 His stock is methane pouches,
 scrap, and methane ice.

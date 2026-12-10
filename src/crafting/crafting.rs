@@ -18,6 +18,7 @@ use crate::{
     reason = "used by tests to name the catalog recipe Rogue and Trapper start with"
 )]
 pub(crate) const METHANE_POUCH_RECIPE: ContentId = ContentId::new("methane_pouch");
+pub(crate) const BRAISED_WORM_RECIPE: ContentId = ContentId::new("braised_worm");
 pub(crate) const HEALING_POTION_RECIPE: ContentId = ContentId::new("healing_potion");
 
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]

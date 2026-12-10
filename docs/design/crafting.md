@@ -120,7 +120,7 @@ pieces gathered from several dungeons
 combined into a single quest item.
 Ordinary quests do not ask the player to craft.
 
-## The tutorial quest
+## The tutorial lessons
 
 Tovan's quest after his shop opens teaches crafting.
 Accepting the lesson teaches the healing potion recipe.
@@ -132,6 +132,16 @@ The quest is the player's supply chain made visible:
 he sells the methane ice, the caverns provide the mycelium,
 and the station turns them into the remedy
 every build can carry into the next fight.
+
+After the potion lesson, Tovan refers the player to Orla.
+She teaches braised worm,
+which uses worm meat and leaves Mycelium available for other recipes.
+The player makes the dish at a cooking pot,
+eats it as their daily meal,
+and reports back to Orla for quest XP.
+A player who has already eaten must sleep before tasting the dish.
+Orla explains how raw and cooked food affect the pools
+and leaves the player with a bit of news from the crossing.
 
 ## Saved state
 

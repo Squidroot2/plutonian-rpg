@@ -31,6 +31,7 @@ impl ItemKind {
     pub const MethaneMusket: Self = Self(ContentId::new("methane_musket"));
     pub const ScatterPistol: Self = Self(ContentId::new("scatter_pistol"));
     pub const LargeBoulder: Self = Self(ContentId::new("large_boulder"));
+    pub const BraisedWorm: Self = Self(ContentId::new("braised_worm"));
     pub const WormMeat: Self = Self(ContentId::new("worm_meat"));
     pub const CentiwormChitin: Self = Self(ContentId::new("centiworm_chitin"));
     pub const GulletMembrane: Self = Self(ContentId::new("gullet_membrane"));

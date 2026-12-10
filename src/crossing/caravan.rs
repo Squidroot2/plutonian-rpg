@@ -5,14 +5,16 @@ use super::{CrossingGate, GATE_CENTER, village};
 use crate::{
     combat::{Health, HitReaction, RemoveColliderOnDeath},
     content::{ContentId, Items, NpcId, Npcs},
-    crafting::HEALING_POTION_RECIPE,
+    crafting::{BRAISED_WORM_RECIPE, HEALING_POTION_RECIPE},
     dialogue::{DialogueContextMut, DialogueRegistry, ReplyId},
     equipment::bind_equipment_attachments,
     inventory::ItemKind,
     loading::GameAssets,
     nemi::FleeState,
     player::{ActorVisual, NpcGait, Player, bind_actor_animation},
-    quest::{MYCELIUM_GOAL, QuestAction, QuestJournal, TOVANS_CRAFTING, TOVANS_MYCELIUM},
+    quest::{
+        LEARN_TO_COOK, MYCELIUM_GOAL, QuestAction, QuestJournal, TOVANS_CRAFTING, TOVANS_MYCELIUM,
+    },
     save::RunSave,
     terrain::{ground_heading, walkable_height},
     trading::{Merchant, item_prices},
@@ -34,6 +36,7 @@ pub(crate) const VELLIK_LEGS: [[&str; 3]; 2] = [
 pub(crate) const WAGON_WHEEL_PREFIX: &str = "Wagon Wheel ";
 
 const TOVAN: &str = NpcId::Tovan.key();
+const ORLA: &str = NpcId::Orla.key();
 const TOVAN_PURSE: u64 = 300;
 const SHOW_MYCELIUM: &str = "show_mycelium";
 const SAMPLES_NEEDED: ReplyId = ReplyId("samples_needed");
@@ -42,6 +45,9 @@ const LEARN_CRAFTING: &str = "learn_crafting";
 const REPORT_CRAFTING: &str = "report_crafting";
 const CRAFTING_TAUGHT: ReplyId = ReplyId("crafting_taught");
 const CRAFTING_REPORTED: ReplyId = ReplyId("crafting_reported");
+
+const COOKING_TAUGHT: ReplyId = ReplyId("cooking_taught");
+const COOKING_REPORTED: ReplyId = ReplyId("cooking_reported");
 
 /// Build Tovan's baseline workshop stock and purse (never stocking Mycelium).
 pub(crate) fn tovan_merchant() -> Merchant {
@@ -100,6 +106,32 @@ pub(crate) fn register_topics(handlers: &mut DialogueRegistry) {
         |context| {
             context.journal.record(QuestAction::ReportedTovanCrafting);
             CRAFTING_REPORTED
+        },
+    );
+    handlers.register(
+        ORLA,
+        "learn_cooking",
+        |context| {
+            context.journal.is_complete(TOVANS_CRAFTING)
+                && context
+                    .journal
+                    .can_start(LEARN_TO_COOK, QuestAction::AcceptedOrlaCooking)
+        },
+        &[COOKING_TAUGHT],
+        |context| {
+            context.journal.record(QuestAction::AcceptedOrlaCooking);
+            context.known_recipes.learn(BRAISED_WORM_RECIPE);
+            COOKING_TAUGHT
+        },
+    );
+    handlers.register(
+        ORLA,
+        "report_cooking",
+        |context| context.journal.expects(QuestAction::ReportedOrlaCooking),
+        &[COOKING_REPORTED],
+        |context| {
+            context.journal.record(QuestAction::ReportedOrlaCooking);
+            COOKING_REPORTED
         },
     );
 }

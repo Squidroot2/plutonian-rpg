@@ -33,9 +33,20 @@ the gate opens and the families return to Nivalis.
 Tovan examines five Mycelium samples and finds that their threads
 grew toward the warm gate channels.
 
+## Lessons at the outpost
+
+Tovan opens his workshop to trade after buying the Mycelium
+and teaches the player to make healing potions.
+Once the player makes the potions and reports back,
+Tovan sends them to Orla.
+She teaches the player to braise worm meat at a cooking pot
+and asks them to eat their dish before coming back to her.
+After the meal, Orla explains how a cooked dish can nourish several pools
+and mentions how different the ice sounds now that the wagons have stopped.
+
 ## Beyond the crossing
 
-The story beyond the caravan's return is not yet decided.
+The story beyond Orla's lesson is still open.
 The strange sounds on the ice and the broader significance of the Relay
 remain possibilities rather than resolved plot points.
 The current sequence is implemented in the
