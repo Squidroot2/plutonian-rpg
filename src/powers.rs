@@ -19,7 +19,6 @@ use crate::{
     controls::{Control, Keybinds},
     dialogue::Dialogue,
     enemy::no_dialogue,
-    inventory::InventoryNotice,
     player::{Dodge, MovementInput, Player, Stamina},
     ranged::{Aiming, RangedCycle, spawn_power_projectile},
     ui::menu_ui::PlayerMenu,
@@ -227,7 +226,6 @@ fn cast(
     bindings: Res<Keybinds>,
     movement: Res<MovementInput>,
     menu: Option<Res<PlayerMenu>>,
-    mut notice: ResMut<InventoryNotice>,
     mut players: Query<
         (
             Entity,
@@ -302,7 +300,7 @@ fn cast(
             {
                 return;
             }
-            try_start_cast(&powers, ranks, uumma, known, &mut cycle, &mut notice);
+            try_start_cast(&powers, ranks, uumma, known, &mut cycle);
         }
     }
 }
@@ -344,7 +342,6 @@ fn try_start_cast(
     uumma: &Uumma,
     known: &KnownPowers,
     cycle: &mut CastCycle,
-    notice: &mut InventoryNotice,
 ) {
     let Some(power_id) = known.active() else {
         return;
@@ -353,14 +350,9 @@ fn try_start_cast(
         return;
     };
     if ranks.rank(AttributeId::Focus) < definition.min_focus {
-        notice.0 = format!(
-            "Requires Focus {} to cast {}.",
-            definition.min_focus, definition.name
-        );
         return;
     }
     if uumma.current() < f64::from(definition.cost) {
-        notice.0 = format!("Not enough Uumma to cast {}.", definition.name);
         return;
     }
     *cycle = CastCycle::Casting {
@@ -380,7 +372,7 @@ mod tests {
         content::{ItemKind, Items},
         equipment::{Equipment, EquipmentSlot},
         headless::step_until,
-        inventory::Inventory,
+        inventory::{Inventory, InventoryNotice},
         player::{DODGE_KEY, Pace, PlayerWorldExt as _, input, movement, sync_defense},
         ranged::{RangedPhase, RangedPlugin, RangedShot},
         test_app::{base_app, finish_app, spawn_player, spawn_primary_window, spawn_static_floor},
@@ -675,7 +667,7 @@ mod tests {
     }
 
     #[test]
-    fn insufficient_uumma_and_unmet_focus_refuse_with_notice_and_no_active_power_is_noop() {
+    fn insufficient_uumma_and_unmet_focus_refuse_silently_and_no_active_power_is_noop() {
         let (mut app, player) = powers_test_app();
 
         // No active power: pressing Cast does nothing and leaves notice empty.
@@ -683,7 +675,7 @@ mod tests {
         assert!(!app.world().actor_data::<CastCycle>().is_casting());
         assert!(app.world().resource::<InventoryNotice>().0.is_empty());
 
-        // Insufficient Uumma: refuses with notice.
+        // Insufficient Uumma: refuses silently.
         set_active_power(&mut app, Some(HEAL));
         app.world_mut()
             .entity_mut(player)
@@ -692,15 +684,9 @@ mod tests {
             .set_current(10.0);
         press_key(&mut app, KeyCode::KeyQ);
         assert!(!app.world().actor_data::<CastCycle>().is_casting());
-        assert!(
-            app.world()
-                .resource::<InventoryNotice>()
-                .0
-                .contains("Uumma")
-        );
+        assert!(app.world().resource::<InventoryNotice>().0.is_empty());
 
-        // Unmet minimum Focus: refuses with notice.
-        app.world_mut().resource_mut::<InventoryNotice>().0.clear();
+        // Unmet minimum Focus: refuses silently.
         app.world_mut()
             .entity_mut(player)
             .get_mut::<Uumma>()
@@ -724,12 +710,7 @@ mod tests {
         set_active_power(&mut app, Some(custom_power));
         press_key(&mut app, KeyCode::KeyQ);
         assert!(!app.world().actor_data::<CastCycle>().is_casting());
-        assert!(
-            app.world()
-                .resource::<InventoryNotice>()
-                .0
-                .contains("Focus")
-        );
+        assert!(app.world().resource::<InventoryNotice>().0.is_empty());
     }
 
     #[test]

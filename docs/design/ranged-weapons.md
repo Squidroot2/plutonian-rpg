@@ -143,8 +143,9 @@ not a variant this document absorbs.
 - Combat reloads follow the same action gates as attacks:
   they do nothing while holstered, airborne, dodging, blocking, or casting,
   or while the player menu is open.
-- A reload with no pouches in the bag fails with the same feedback
-  as any other impossible action, whichever control started it.
+- A reload with no pouches in the bag starts nothing,
+  whichever control started it;
+  the HUD already shows the empty chamber and the zero pouch count.
 - Dodging, holstering, or swapping the hand's weapon away cancels a reload in progress,
   and a cancelled reload leaves the weapon empty.
 - The gameplay HUD displays an icon to the right of the bottom pool bars

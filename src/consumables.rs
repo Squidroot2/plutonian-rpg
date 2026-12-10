@@ -15,7 +15,7 @@ use crate::{
     controls::{Control, Keybinds},
     dialogue::Dialogue,
     enemy::no_dialogue,
-    inventory::{EquippedConsumable, Inventory, InventoryNotice, ItemKind},
+    inventory::{EquippedConsumable, Inventory, ItemKind},
     player::{Dodge, MovementInput, Player, Stamina},
     powers::CastCycle,
     ranged::{Aiming, RangedCycle},
@@ -104,7 +104,6 @@ fn drink(
     bindings: Res<Keybinds>,
     movement: Res<MovementInput>,
     menu: Option<Res<PlayerMenu>>,
-    mut notice: ResMut<InventoryNotice>,
     mut players: Query<
         (
             Entity,
@@ -180,7 +179,7 @@ fn drink(
             {
                 return;
             }
-            try_start_drink(&items, ranks, bag, equipped, &mut cycle, &mut notice);
+            try_start_drink(&items, ranks, bag, equipped, &mut cycle);
         }
     }
 }
@@ -227,17 +226,14 @@ fn try_start_drink(
     bag: &Inventory,
     equipped: &EquippedConsumable,
     cycle: &mut DrinkCycle,
-    notice: &mut InventoryNotice,
 ) {
     let Some(item) = equipped.kind() else {
-        notice.0 = "No consumable equipped.".into();
         return;
     };
     let Some(duration_s) = drink_duration(items, item) else {
         return;
     };
     if bag.count(item) == 0 {
-        notice.0 = format!("No {} left.", items[item].name());
         return;
     }
     *cycle = DrinkCycle::Drinking {
@@ -257,7 +253,7 @@ mod tests {
         content::{ContentId, test_items},
         equipment::{Equipment, EquipmentSlot},
         headless::step_until,
-        inventory::SelectConsumable,
+        inventory::{InventoryNotice, SelectConsumable},
         player::{DODGE_KEY, Dodge, Pace, PlayerWorldExt as _, input, movement, sync_defense},
         powers::{CastCycle, KnownPowers, PowersPlugin},
         ranged::{RangedPhase, RangedPlugin},
@@ -524,7 +520,7 @@ mod tests {
     }
 
     #[test]
-    fn use_without_an_equipped_potion_or_with_an_empty_stack_notices_only() {
+    fn use_without_an_equipped_potion_or_with_an_empty_stack_starts_no_drink() {
         let (mut app, _) = consumables_test_app();
         assert!(app.world_mut().actor_data_mut::<Inventory>().add(
             ItemKind::HealingPotion,
@@ -534,14 +530,8 @@ mod tests {
 
         press_key(&mut app, KeyCode::KeyF);
         assert!(!app.world().actor_data::<DrinkCycle>().is_drinking());
-        assert!(
-            app.world()
-                .resource::<InventoryNotice>()
-                .0
-                .contains("No consumable equipped"),
-            "notice: {}",
-            app.world().resource::<InventoryNotice>().0
-        );
+        assert!(app.world().resource::<InventoryNotice>().0.is_empty());
+        assert_eq!(potion_count(&app), 2);
 
         app.world_mut()
             .trigger(SelectConsumable(Some(ItemKind::HealingPotion)));
@@ -550,17 +540,9 @@ mod tests {
                 .actor_data_mut::<Inventory>()
                 .remove(ItemKind::HealingPotion, 2)
         );
-        app.world_mut().resource_mut::<InventoryNotice>().0.clear();
         press_key(&mut app, KeyCode::KeyF);
         assert!(!app.world().actor_data::<DrinkCycle>().is_drinking());
-        let name = app.world().resource::<Items>()[ItemKind::HealingPotion]
-            .name()
-            .to_owned();
-        assert!(
-            app.world().resource::<InventoryNotice>().0.contains(&name),
-            "notice: {}",
-            app.world().resource::<InventoryNotice>().0
-        );
+        assert!(app.world().resource::<InventoryNotice>().0.is_empty());
         assert_eq!(potion_count(&app), 0);
     }
 

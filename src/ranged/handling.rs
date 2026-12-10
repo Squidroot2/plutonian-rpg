@@ -1,7 +1,7 @@
 //! Timed transfers of a pouch between the bag and one weapon's chamber.
 
 use super::*;
-use crate::inventory::InventoryKey;
+use crate::inventory::{InventoryKey, InventoryNotice};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ChamberAction {
@@ -257,19 +257,23 @@ struct FinishChamber {
 fn finish(
     request: On<FinishChamber>,
     items: Res<Items>,
+    menu: Option<Res<PlayerMenu>>,
     mut players: Query<(&mut Equipment, &mut Inventory), (With<Player>, Without<Dead>)>,
     mut notice: ResMut<InventoryNotice>,
 ) {
     let Ok((mut equipment, mut bag)) = players.single_mut() else {
         return;
     };
+    // A transfer can complete in play (a reload finishing after the menu
+    // closed), where no menu surface would ever show the message.
     if let Err(error) = transfer(
         request.target,
         request.action,
         &mut equipment,
         &mut bag,
         &items,
-    ) {
+    ) && menu.is_some_and(|menu| menu.is_open())
+    {
         notice.0 = error.into();
     }
 }
