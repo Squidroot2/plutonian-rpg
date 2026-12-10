@@ -4,16 +4,25 @@ use crate::{
     inventory::{Pickup, PickupArea, pickup_scene, spawn_pickup_with_scene},
     loading::{GameAssets, PendingScene},
     quest::Beacon,
+    storage::{RackDisplay, WeaponRackStorage},
     world::{AreaInstance, AreaMember, SessionEntity, build_area, own_in_area, remove_area},
 };
 use bevy::gltf::Gltf;
 
-fn campaign() -> App {
+fn playing_campaign() -> App {
     let mut app = game();
     step_until(&mut app, 10_000, |world| {
         *world.resource::<State<GameState>>().get() == GameState::Title
     });
+    app.world_mut()
+        .resource_mut::<crate::player::NewPlayerName>()
+        .0 = "Area test".into();
     load_session(&mut app);
+    app
+}
+
+fn campaign() -> App {
+    let mut app = playing_campaign();
     app.world_mut()
         .resource_mut::<NextState<GameState>>()
         .set(GameState::Paused);
@@ -155,8 +164,15 @@ fn spawn_loose_stack(world: &mut World) -> Entity {
 }
 
 #[test]
-fn rebuilding_surface_applies_the_existing_journal_and_collected_pickups() {
+fn rebuilding_surface_restores_the_rack_and_existing_quest_effects() {
     let mut app = campaign();
+    assert!(
+        app.world_mut()
+            .resource_mut::<WeaponRackStorage>()
+            .deposit(ItemKind::FieldSpear, false)
+    );
+    app.update();
+    assert_racked_spear(app.world_mut(), None);
     let world = app.world_mut();
     let surface = instance(world, Area::Surface);
     let placement = world
@@ -175,6 +191,7 @@ fn rebuilding_surface_applies_the_existing_journal_and_collected_pickups() {
     let rebuilt = build_area(world, Area::Surface).expect("Surface can rebuild");
     wait_for_area(&mut app, rebuilt);
     let world = app.world_mut();
+    assert_racked_spear(world, Some(AreaMember(rebuilt)));
     let mut beacons = world.query_filtered::<(&AreaMember, &PointLight), With<Beacon>>();
     let (owner, light) = beacons.single(world).expect("one beacon light");
     assert_eq!(owner.0, rebuilt);
@@ -191,4 +208,73 @@ fn rebuilding_surface_applies_the_existing_journal_and_collected_pickups() {
             .iter(world)
             .any(|pickup| pickup.id == placement)
     );
+}
+
+fn assert_racked_spear(world: &mut World, expected_owner: Option<AreaMember>) {
+    let mut displays = world.query::<(&RackDisplay, &AreaMember)>();
+    let (display, owner) = displays.single(world).expect("one displayed weapon");
+    assert_eq!(display.item, ItemKind::FieldSpear);
+    if let Some(expected) = expected_owner {
+        assert_eq!(*owner, expected);
+    }
+}
+
+#[test]
+fn first_on_demand_build_seeds_checkpoint_pickups_after_startup_cancellation() {
+    let mut app = playing_campaign();
+    let world = app.world_mut();
+    spawn_loose_stack(world);
+    let bed = world
+        .query_filtered::<Entity, With<Bed>>()
+        .single(world)
+        .expect("starting bed");
+    world.write_message(SaveAtBed(bed));
+    app.update();
+    let world = app.world_mut();
+    let checkpoint = world.resource::<RunSave>().checkpoint().unwrap_or_else(|| {
+        panic!(
+            "bed save failed: {:?}",
+            world.resource::<crate::save::SaveNotice>().text
+        )
+    });
+    assert!(
+        checkpoint
+            .pickups
+            .iter()
+            .any(|pickup| pickup.area == Area::OldRelay)
+    );
+    world
+        .resource_mut::<NextState<GameState>>()
+        .set(GameState::Loading);
+    let mut loading_relay = None;
+    step_until(&mut app, 10_000, |world| {
+        loading_relay = world
+            .query::<(Entity, &AreaInstance)>()
+            .iter(world)
+            .find_map(|(entity, area)| (area.area == Area::OldRelay).then_some(entity));
+        loading_relay.is_some()
+    });
+    let world = app.world_mut();
+    let canceled = loading_relay.expect("startup created the Relay instance");
+    assert!(
+        !world
+            .get::<AreaInstance>(canceled)
+            .expect("Relay instance")
+            .ready()
+    );
+    remove_area(world, canceled);
+    assert!(
+        !world
+            .resource::<crate::save::LiveAreaRecords>()
+            .is_absent(Area::OldRelay)
+    );
+    let relay = build_area(world, Area::OldRelay).expect("warm Relay assets");
+    wait_for_area(&mut app, relay);
+    let world = app.world_mut();
+    let mut pickups = world.query::<(&Pickup, &AreaMember)>();
+    let (stack, _) = pickups
+        .iter(world)
+        .find(|(stack, owner)| stack.item == ItemKind::Battery && owner.0 == relay)
+        .expect("first build restores the Relay checkpoint stack");
+    assert_eq!(stack.quantity, 2);
 }

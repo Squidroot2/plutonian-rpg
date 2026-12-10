@@ -489,7 +489,7 @@ mod tests {
         let world = app.world_mut();
         world.trigger(SpawnAreaContent {
             area: crate::world::Area::Surface,
-            startup: true,
+            seed_pickups: true,
         });
         world.flush();
 
@@ -589,7 +589,7 @@ mod tests {
         let world = app.world_mut();
         world.trigger(SpawnAreaContent {
             area: crate::world::Area::Surface,
-            startup: true,
+            seed_pickups: true,
         });
         world.flush();
 

@@ -261,7 +261,7 @@ fn spawn_loot(
             event.area,
         );
     }
-    if !event.startup {
+    if !event.seed_pickups {
         return;
     }
     if let Some(save) = run.checkpoint() {

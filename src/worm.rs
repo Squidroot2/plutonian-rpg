@@ -322,7 +322,7 @@ mod tests {
             world.add_observer(spawn_nest_lights);
             world.trigger(SpawnAreaContent {
                 area: crate::world::Area::Surface,
-                startup: true,
+                seed_pickups: true,
             });
             world.flush();
             assert_eq!(

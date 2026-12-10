@@ -11,6 +11,7 @@ pub(crate) struct AreaMember(pub(crate) Entity);
 pub(crate) struct AreaInstance {
     pub(crate) area: Area,
     startup: bool,
+    restore_live: bool,
     pub(crate) scenes_ready: bool,
     pub(crate) colliders_ready: bool,
     pub(crate) grounded: bool,
@@ -25,7 +26,7 @@ impl AreaInstance {
 #[derive(Event)]
 pub(crate) struct SpawnAreaContent {
     pub(crate) area: Area,
-    pub(crate) startup: bool,
+    pub(crate) seed_pickups: bool,
 }
 
 #[derive(Component)]
@@ -87,12 +88,17 @@ fn build(world: &mut World, area: Area, startup: bool) -> Option<Entity> {
     if let Some(instance) = find_instance(world, area) {
         return Some(instance);
     }
+    let restore_live = !startup
+        && world
+            .resource::<crate::save::LiveAreaRecords>()
+            .is_absent(area);
     let instance = world
         .spawn((
             SessionEntity,
             AreaInstance {
                 area,
                 startup,
+                restore_live,
                 scenes_ready: false,
                 colliders_ready: false,
                 grounded: false,
@@ -100,7 +106,10 @@ fn build(world: &mut World, area: Area, startup: bool) -> Option<Entity> {
         ))
         .id();
     world.insert_resource(BuildingArea(AreaMember(instance)));
-    world.trigger(SpawnAreaContent { area, startup });
+    world.trigger(SpawnAreaContent {
+        area,
+        seed_pickups: !restore_live,
+    });
     world.flush();
     world.remove_resource::<BuildingArea>();
     Some(instance)
@@ -231,20 +240,16 @@ fn prepare_instances(
         instance.scenes_ready = scenes_ready;
         instance.colliders_ready = colliders_ready && colliders > 0;
         if instance.scenes_ready && instance.colliders_ready && !instance.grounded {
-            let (area, startup) = (instance.area, instance.startup);
-            commands.queue(move |world: &mut World| finish_build(world, entity, area, startup));
+            commands.queue(move |world: &mut World| finish_build(world, entity));
         }
     }
 }
 
-fn finish_build(world: &mut World, entity: Entity, area: Area, startup: bool) {
-    if world.get::<AreaInstance>(entity).is_none() {
+fn finish_build(world: &mut World, entity: Entity) {
+    let Some(instance) = world.get::<AreaInstance>(entity) else {
         return;
-    }
-    let restore = !startup
-        && world
-            .resource::<crate::save::LiveAreaRecords>()
-            .is_absent(area);
+    };
+    let (area, startup, restore) = (instance.area, instance.startup, instance.restore_live);
     world.insert_resource(GroundingArea {
         member: AreaMember(entity),
         player: startup && area == Area::Surface,
