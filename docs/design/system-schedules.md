@@ -14,11 +14,11 @@ and do not form an independent frame stage.
 | Schedule | Game work | Why it runs here |
 | --- | --- | --- |
 | [`Startup`](#startup-and-world-construction) | Camera, UI, combat audio and feedback, level-up burst assets, and projectile setup. | Create persistent resources before state-specific work begins. |
-| [`PreUpdate`](#input-before-simulation) | Title and save-picker input, pause and settings navigation, player movement input, camera look, casting, ranged aim and firing cycle. | Read Bevy's current input before fixed simulation and frame combat. |
+| [`PreUpdate`](#input-before-simulation) | Title and save-picker input, pause and settings navigation, player movement input, camera look, casting, drinking, ranged aim and firing cycle. | Read Bevy's current input before fixed simulation and frame combat. |
 | [`FixedUpdate`](#fixed-step-movement-and-timers) | Gates, player motion, enemy and guard AI and movement, caravan arrival, homeward and fleeing NPC movement, combat timers. | Run movement, AI and gameplay timers on the fixed clock. |
 | [`Update`](#interactions-combat-and-progression) | Boot and loading checks, interaction, combat, progression, saving and renewal, modal and in-game UI, animation and feedback, scene presentation. | Process frame-based actions and let their explicit consumers see the results in the same frame. |
 | [`PostUpdate`](#postupdate-and-last) | Camera follow, combat feedback facing, worm mouth fade, Keybinds scrolling. | Use the updated camera before transform propagation, the current death animation before asset events, and current UI bounds for scrolling. |
-| [`Last`](#postupdate-and-last) | `menu_ui::close`, inventory prompt and warning dismissal, `dialogue::finish_close`, `powers::maintain`, `ranged::maintain`. | Keep closing input captured through the frame and let action maintenance see dialogue opened in `Update`. |
+| [`Last`](#postupdate-and-last) | `menu_ui::close`, inventory prompt and warning dismissal, `dialogue::finish_close`, `powers::maintain`, `consumables::maintain`, `ranged::maintain`. | Keep closing input captured through the frame and let action maintenance see dialogue opened in `Update`. |
 
 ## System sets
 
@@ -122,6 +122,9 @@ and settles defeated corpses onto walkable cavern floor after `CombatSystems::Re
 - `PowersPlugin` runs `cast` after `pause`;
   the `finish_cast` observer applies the completed cast's effect.
   Power projectiles enter the shared player-shot path below ([`src/powers.rs`](../../src/powers.rs)).
+  `ConsumablesPlugin` runs its `drink` cycle after `pause` the same way;
+  the `finish_drink` observer spends one bag item and applies the heal
+  when a drink completes ([`src/consumables.rs`](../../src/consumables.rs)).
   The player `RangedPlugin` chains `aim` → `cycle` after `pause`.
    The cycle triggers `discharge_chamber` for a shot and `handling::finish` for a completed chamber transfer,
    so equipment and inventory writes happen before frame combat reads the actor state
@@ -372,9 +375,10 @@ The item popup's `cleanup` follows `dismiss_prompt`
 so the view and its preview scene are gone when the menu closes
 ([`src/ui/inventory_ui/item_popup.rs`](../../src/ui/inventory_ui/item_popup.rs)).
 In `Playing`, `powers::maintain` cancels casting when dialogue is open,
+`consumables::maintain` cancels drinking the same way,
 and `ranged::maintain` clears aim and cancels the firing cycle when dialogue is open
-([`src/powers.rs`](../../src/powers.rs), [`src/ranged.rs`](../../src/ranged.rs)).
-Those two systems and dialogue dismissal have no explicit order relative to one another.
+([`src/powers.rs`](../../src/powers.rs), [`src/consumables.rs`](../../src/consumables.rs), [`src/ranged.rs`](../../src/ranged.rs)).
+Those systems and dialogue dismissal have no explicit order relative to one another.
 
 ## Registration scope
 

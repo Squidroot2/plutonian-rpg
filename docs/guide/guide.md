@@ -311,6 +311,20 @@ and greys out while you do not have enough Uumma to cast it.
 Close the menu and press **Cast** (Q by default) to use your active Power.
 You can cast with your weapons drawn, and dodging cancels a cast without spending Uumma.
 
+## Healing potions
+
+Equip a healing potion from Inventory or the Equipment tab,
+then close the menu and press **Use consumable** (F by default) to drink it.
+Drinking takes a moment: you can walk while you drink, but not sprint,
+and you cannot attack, cast, or block until it finishes.
+Taking a hit does not interrupt the drink, but dodging cancels it
+and opening dialogue cancels it too.
+Only a finished drink spends a potion, and it closes wounds
+for the potion's healing amount up to your maximum health,
+even if you were already at full health.
+Drinking does not pause or restart your health recovery after a hit,
+so a potion heals on top of whatever recovery is still waiting.
+
 ## Shields and blocking
 
 A carapace shield rests in the Barracks beside the guards' gear.

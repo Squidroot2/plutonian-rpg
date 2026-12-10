@@ -253,6 +253,7 @@ enum ItemType {
     },
     Consumable {
         effect: ConsumableEffect,
+        duration_s: f32,
     },
     Armor {
         slot: ArmorSlot,
@@ -352,7 +353,15 @@ impl ItemDefinition {
     /// The consumable effect when this item is spent from an equipped stack.
     pub(crate) fn consumable_effect(&self) -> Option<ConsumableEffect> {
         match self.kind {
-            ItemType::Consumable { effect } => Some(effect),
+            ItemType::Consumable { effect, .. } => Some(effect),
+            _ => None,
+        }
+    }
+
+    /// Seconds to use this consumable, before Agility weapon-speed scaling.
+    pub(crate) fn use_duration_s(&self) -> Option<f32> {
+        match self.kind {
+            ItemType::Consumable { duration_s, .. } => Some(duration_s),
             _ => None,
         }
     }
@@ -504,6 +513,11 @@ impl ItemDefinition {
             && strength == 0
         {
             return Err("Consumable heal strength must be positive");
+        }
+        if let Some(duration_s) = self.use_duration_s()
+            && !super::positive(duration_s)
+        {
+            return Err("Consumable use duration must be positive");
         }
         if self.base_value == Some(0) {
             return Err("Tradable items must have a positive base value");

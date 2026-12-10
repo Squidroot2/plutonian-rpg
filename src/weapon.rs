@@ -8,6 +8,7 @@ use crate::{
     GameState,
     attributes::{AttributeRanks, CarryLimits, MeleeDamageMultiplier, MovementCosts},
     combat::{CombatSystems, Contact, Hit},
+    consumables::DrinkCycle,
     content::{Items, WeaponStats},
     controls::{Control, Keybinds},
     dialogue::Dialogue,
@@ -226,6 +227,7 @@ fn attack(
         &mut WeaponAttack,
         Option<&mut crate::blocking::BlockStance>,
         Option<&crate::powers::CastCycle>,
+        Option<&DrinkCycle>,
     )>,
     mut hits: MessageWriter<Hit>,
     log: Option<Res<PlayerMenu>>,
@@ -245,9 +247,10 @@ fn attack(
         mut swing,
         mut block,
         cast_cycle,
+        drink_cycle,
     )) = player.single_mut()
     else {
-        for (.., mut swing, mut block, _) in &mut player {
+        for (.., mut swing, mut block, _, _) in &mut player {
             swing.cancel();
             if let Some(ref mut block) = block {
                 block.cancel();
@@ -288,11 +291,13 @@ fn attack(
 
     let blocking = block.as_deref().is_some_and(|b| b.prevents_action());
     let casting = cast_cycle.is_some_and(crate::powers::CastCycle::is_casting);
+    let drinking = drink_cycle.is_some_and(DrinkCycle::is_drinking);
     let can_start = controller.grounded
         && !menu_open
         && !dodge.active()
         && !blocking
         && !casting
+        && !drinking
         && !(limits.within_capacity(inventory.carried_weight_hg(&equipment, &items))
             && movement.dodge_pending(controller.grounded, dodge, stamina, costs.dodge));
 

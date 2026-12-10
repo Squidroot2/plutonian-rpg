@@ -24,6 +24,7 @@ use crate::{
     GameState,
     attributes::{AttributeRanks, RangedDamageMultiplier},
     combat::{CombatSystems, Contact, Dead, Hit},
+    consumables::DrinkCycle,
     content::Items,
     controls::{Control, Keybinds},
     dialogue::Dialogue,
@@ -409,6 +410,7 @@ fn aim(
             &Equipment,
             Has<Aiming>,
             Option<&crate::powers::CastCycle>,
+            Option<&DrinkCycle>,
         ),
         With<Player>,
     >,
@@ -416,10 +418,12 @@ fn aim(
     mut commands: Commands,
 ) {
     let menu_open = menu.is_some_and(|menu| menu.is_open());
-    for (entity, stance, equipment, aiming, cast_cycle) in &players {
+    for (entity, stance, equipment, aiming, cast_cycle, drink_cycle) in &players {
         let casting = cast_cycle.is_some_and(crate::powers::CastCycle::is_casting);
+        let drinking = drink_cycle.is_some_and(DrinkCycle::is_drinking);
         let wants = !menu_open
             && !casting
+            && !drinking
             && *stance == WeaponStance::Drawn
             && bindings.pressed_any(Control::OffHandAttack, &keys, &buttons)
             && equipment
@@ -468,6 +472,7 @@ fn cycle(
             Has<Aiming>,
             Option<&crate::powers::CastCycle>,
             Option<&crate::blocking::BlockStance>,
+            Option<&DrinkCycle>,
         ),
         Without<Dead>,
     >,
@@ -488,12 +493,14 @@ fn cycle(
         aiming,
         cast_cycle,
         block,
+        drink_cycle,
     )) = players.single_mut()
     else {
         return;
     };
     let blocking = block.is_some_and(|b| b.prevents_action());
     let casting = cast_cycle.is_some_and(crate::powers::CastCycle::is_casting);
+    let drinking = drink_cycle.is_some_and(DrinkCycle::is_drinking);
     let speed = ranks.weapon_speed();
     let delta = time.delta_secs();
     let reload_pressed = bindings.just_pressed_any(Control::Reload, &keys, &buttons);
@@ -546,7 +553,7 @@ fn cycle(
                     &mut notice,
                     hand,
                     aiming,
-                    blocking || casting,
+                    blocking || casting || drinking,
                     reload_pressed,
                 );
             }

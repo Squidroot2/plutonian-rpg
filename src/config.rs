@@ -190,6 +190,7 @@ fn parse_keybinds(text: &str) -> Result<Keybinds, String> {
         Control::Equipment,
         Control::Character,
         Control::Powers,
+        Control::UseConsumable,
     ] {
         if !table.contains_key(control.config_key())
             && let Some(default) = bindings.get(control)
@@ -476,6 +477,25 @@ mod tests {
     }
 
     #[test]
+    fn use_consumable_default_yields_to_an_existing_gameplay_f_binding() {
+        let bindings = parse_keybinds("[keybinds]\nforward = 'KeyF'")
+            .expect("an existing forward binding loads");
+        assert_eq!(
+            bindings.get(Control::Forward),
+            Some(Binding::Key(KeyCode::KeyF))
+        );
+        assert_eq!(bindings.get(Control::UseConsumable), None);
+
+        let bindings =
+            parse_keybinds("[keybinds]\nmenu_up = 'KeyF'").expect("an existing menu binding loads");
+        assert_eq!(
+            bindings.get(Control::UseConsumable),
+            Some(Binding::Key(KeyCode::KeyF)),
+            "a menu-context F does not conflict with the gameplay default"
+        );
+    }
+
+    #[test]
     fn master_volume_loads_defaults_clamps_and_rejects_non_numbers() {
         let dir = TestDirectory::new();
         assert_eq!(load_master_volume(Some(&dir.file())), DEFAULT_MASTER_VOLUME);
@@ -615,6 +635,7 @@ mod tests {
         KeyCode::F22,
         KeyCode::F23,
         KeyCode::F24,
+        KeyCode::F25,
     ];
 
     #[test]
