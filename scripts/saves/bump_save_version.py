@@ -13,7 +13,7 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SAVE_RS = ROOT / "src" / "save.rs"
+SAVE_RS = ROOT / "src" / "save" / "save.rs"
 INSPECTOR_JSON = ROOT / "tests" / "fixtures" / "inspector.json"
 SCHEMA_JSON = ROOT / "golden-saves" / "save.schema.json"
 
@@ -29,7 +29,7 @@ def parse_header_version(save_rs_text: str) -> int:
         save_rs_text,
     )
     if not match:
-        raise RuntimeError("Could not parse HEADER version from src/save.rs")
+        raise RuntimeError("Could not parse HEADER version from src/save/save.rs")
     lo = int(match.group(1), 16)
     hi = int(match.group(2), 16)
     return lo | (hi << 8)
@@ -97,7 +97,7 @@ def run_checks(binary: Path) -> list[str]:
 
 def main() -> int:
     target_version = parse_header_version(SAVE_RS.read_text(encoding="utf-8"))
-    print(f"Current save format version in src/save.rs: v{target_version}")
+    print(f"Current save format version in src/save/save.rs: v{target_version}")
 
     binary = regenerate_schema()
 

@@ -22,7 +22,7 @@ ONE_HAND_W = 38 * SCALE  # 152
 TWO_HAND_W = 82 * SCALE  # 328
 HEIGHT = 38 * SCALE      # 152
 
-# Palette aligned with docs/design/art-style.md and src/ui/mod.rs
+# Palette aligned with docs/design/art-style.md and src/ui/ui.rs
 CYAN_CORE = "#d4fbff"
 CYAN_BRIGHT = "#72edf8"
 CYAN_MID = "#2fb8d4"

@@ -1,6 +1,3 @@
-#[cfg(test)]
-pub(crate) mod perimeter;
-
 use crate::{
     GameState,
     attributes::{AttributeId, AttributeRanks},

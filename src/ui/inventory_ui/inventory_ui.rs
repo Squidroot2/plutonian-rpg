@@ -1,3 +1,4 @@
+use super::item_popup;
 #[cfg(test)]
 use crate::player::PlayerWorldExt as _;
 use std::collections::BTreeMap;
@@ -30,8 +31,6 @@ use bevy::{
     ui::UiGlobalTransform,
 };
 
-mod item_popup;
-
 pub struct InventoryUiPlugin;
 
 #[derive(Component)]
@@ -48,11 +47,11 @@ pub(crate) struct MarksmanshipWarningClose;
 
 #[derive(Resource, Default)]
 pub struct InventoryUiState {
-    selected: Option<InventoryRow>,
+    pub(super) selected: Option<InventoryRow>,
     pub(crate) quantity: String,
     equip_slot: Option<PickerSlot>,
     drop_open: bool,
-    popup: Option<item_popup::PopupSelection>,
+    pub(super) popup: Option<item_popup::PopupSelection>,
     editing: bool,
     replace: bool,
 }
@@ -96,7 +95,7 @@ impl InventoryUiState {
         self.popup.is_some()
     }
 
-    fn open_drop(&mut self, inventory: &Inventory) {
+    pub(super) fn open_drop(&mut self, inventory: &Inventory) {
         if !self.drop_open
             && !self.popup_is_open()
             && self
@@ -156,21 +155,21 @@ impl InventoryRow {
         }
     }
 
-    fn bag_entry(self, inventory: &Inventory) -> Option<&InventoryEntry> {
+    pub(super) fn bag_entry(self, inventory: &Inventory) -> Option<&InventoryEntry> {
         let Self::Bag(item, key) = self else {
             return None;
         };
         inventory.entry(key).filter(|entry| entry.item == item)
     }
 
-    fn present(self, inventory: &Inventory, equipment: &Equipment) -> bool {
+    pub(super) fn present(self, inventory: &Inventory, equipment: &Equipment) -> bool {
         match self {
             Self::Bag(..) => self.bag_entry(inventory).is_some(),
             Self::Equipped(item, slot) => equipment.get(slot) == Some(item),
         }
     }
 
-    fn quantity(self, inventory: &Inventory) -> u32 {
+    pub(super) fn quantity(self, inventory: &Inventory) -> u32 {
         match self {
             Self::Bag(..) => self
                 .bag_entry(inventory)
@@ -179,7 +178,7 @@ impl InventoryRow {
         }
     }
 
-    fn available_to_drop(self, inventory: &Inventory) -> u32 {
+    pub(super) fn available_to_drop(self, inventory: &Inventory) -> u32 {
         self.bag_entry(inventory)
             .filter(|entry| entry.item != ItemKind::BeaconCore)
             .map_or(0, InventoryEntry::quantity)
@@ -239,7 +238,7 @@ impl InventoryAction {
 }
 
 #[derive(Component)]
-enum PanelText {
+pub(super) enum PanelText {
     ItemQuantity(InventoryRow),
     ItemWeight(InventoryRow),
     Slot(EquipmentSlot),
@@ -263,7 +262,7 @@ struct EmptyList;
 #[derive(Component)]
 struct DropControls;
 #[derive(Component, Default)]
-struct ItemList {
+pub(super) struct ItemList {
     rows: Vec<(InventoryRow, Entity)>,
 }
 #[derive(Component)]
@@ -864,7 +863,7 @@ fn close_marksmanship_warning(
     }
 }
 
-fn dismiss_prompt(
+pub(super) fn dismiss_prompt(
     menu: Res<PlayerMenu>,
     mut ui: ResMut<InventoryUiState>,
     mut notice: ResMut<InventoryNotice>,
@@ -986,7 +985,7 @@ fn action(
 }
 
 #[derive(SystemParam)]
-struct EquipFeedback<'w, 's> {
+pub(super) struct EquipFeedback<'w, 's> {
     ranks: Query<'w, 's, &'static AttributeRanks, With<Player>>,
     strength: Query<
         'w,
@@ -1014,7 +1013,7 @@ impl EquipFeedback<'_, '_> {
             })
     }
 
-    fn warning_is_open(&self) -> bool {
+    pub(super) fn warning_is_open(&self) -> bool {
         self.strength
             .iter()
             .chain(self.marksmanship.iter())
@@ -1026,7 +1025,13 @@ impl EquipFeedback<'_, '_> {
         items[item].meets_requirements(strength, marksmanship)
     }
 
-    fn quick(&mut self, items: &Items, item: ItemKind, key: InventoryKey, commands: &mut Commands) {
+    pub(super) fn quick(
+        &mut self,
+        items: &Items,
+        item: ItemKind,
+        key: InventoryKey,
+        commands: &mut Commands,
+    ) {
         let (strength, marksmanship) = self.ranks();
         if !items[item].meets_requirements(strength, marksmanship) {
             let warning = if items[item]
@@ -1107,11 +1112,17 @@ fn navigate_items(
     notice.0.clear();
 
     if let Ok((row, row_transform)) = rows.get(entity) {
-        super::menu_ui::scroll_row_into_view(list, list_transform, &mut scroll, row, row_transform);
+        super::super::menu_ui::scroll_row_into_view(
+            list,
+            list_transform,
+            &mut scroll,
+            row,
+            row_transform,
+        );
     }
 }
 
-fn edit_quantity(
+pub(super) fn edit_quantity(
     mut events: MessageReader<KeyboardInput>,
     mut ui: ResMut<InventoryUiState>,
     inventory: PlayerRead<Inventory>,
@@ -1209,7 +1220,7 @@ fn inventory_panel_changed(
             || bindings.is_changed())
 }
 
-fn reconcile_selection(
+pub(super) fn reconcile_selection(
     items: Res<Items>,
     inventory: PlayerRead<Inventory>,
     equipment: PlayerRead<Equipment>,
@@ -1430,7 +1441,7 @@ fn consumable_label(items: &Items, inventory: &Inventory, item: ItemKind) -> Str
     format!("{} ×{}", items[item].name(), inventory.count(item))
 }
 
-pub(super) fn chamber_label(loaded: bool) -> &'static str {
+pub(crate) fn chamber_label(loaded: bool) -> &'static str {
     if loaded { "Loaded" } else { "Empty" }
 }
 
@@ -1524,7 +1535,7 @@ fn slot_label(items: &Items, slot: EquipmentSlot, equipment: &Equipment) -> Stri
 }
 
 #[cfg(test)]
-fn bag_row(bag: &Inventory, item: ItemKind) -> InventoryRow {
+pub(super) fn bag_row(bag: &Inventory, item: ItemKind) -> InventoryRow {
     let key = bag
         .entries_of(item)
         .next()
@@ -1787,7 +1798,7 @@ mod tests {
             ranged: Some((minimum_marksmanship: 10, stats: (damage: 30, pellets: 1, reload_s: 2.5, speed_mps: 60.0, travel_m: 45.0, hip_spread_deg: 4.0, aimed_spread_deg: 0.0)))),
     ),
 "#;
-        let file = include_str!("../../data/items/catalog.item.ron")
+        let file = include_str!("../../../data/items/catalog.item.ron")
             .trim_end()
             .strip_suffix(']')
             .expect("fixture list ends at its closing bracket");

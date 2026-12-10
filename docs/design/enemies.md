@@ -23,7 +23,7 @@ Damage is the input to shared combat resolution, so defense and hit protection a
 
 ## Melee pursuit
 
-Worms and roaches share ground movement and melee decisions in `src/enemy.rs`.
+Worms and roaches share ground movement and melee decisions in `src/enemy/enemy.rs`.
 They see the player at perception range when a clear line of sight exists and both are near the enemy's home.
 They pursue within the same area, turn toward the player, and begin a bite when in range.
 At the end of the windup, the bite hits only if the player is still in range, within a forward cone of the enemy's facing, and visible from the bite origin.

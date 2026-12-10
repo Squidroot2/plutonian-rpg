@@ -1,7 +1,18 @@
 //! Timed transfers of a pouch between the bag and one weapon's chamber.
 
 use super::*;
-use crate::inventory::{InventoryKey, InventoryNotice};
+use crate::{
+    combat::Dead,
+    consumables::DrinkCycle,
+    content::Items,
+    equipment::{Equipment, EquipmentSlot},
+    inventory::{Inventory, InventoryKey, InventoryNotice, ItemKind},
+    player::{Dodge, Player},
+    ui::menu_ui::PlayerMenu,
+    weapon::{Hand, WeaponStance},
+};
+use bevy::prelude::*;
+use strum::VariantArray;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ChamberAction {

@@ -1,4 +1,5 @@
 use super::*;
+use crate::trading::RESTOCK_DAYS;
 use crate::{
     content::{test_items, test_placements, test_powers, test_recipes},
     equipment::EquipmentSlot,

@@ -18,7 +18,7 @@ The gait resolves to walk, run, or sprint,
 subject to the stance and burden rules below.
 The exact speeds live as named constants in `src/player/movement.rs`,
 alongside the blocking speed in `src/blocking.rs`
-and the aiming speed in `src/ranged.rs`.
+and the aiming speed in `src/ranged/ranged.rs`.
 Landing returns control to this gait at once:
 sprint when the sprint input is held and stamina allows,
 run when the run toggle is on,

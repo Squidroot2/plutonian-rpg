@@ -1,8 +1,8 @@
 //! Exercise the Crossing on the shipped map with the runtime systems and controller.
 
-mod geometry;
-
-use super::{encounter, outpost::place_player, playing_game, step_until, tap_key};
+use super::super::{outpost::place_player, playing_game};
+use super::geometry;
+use crate::headless_harness::{encounter, step_until, tap_key};
 use crate::{
     GameState,
     combat::{Dead, Health, Hit},
@@ -34,7 +34,7 @@ const ELIGIBLE: [&str; 5] = [
     "cave_split_east_hushcap",
     "cave_split_far_hushcap",
 ];
-const HOMES: [(NpcId, Vec2); 4] = [
+pub(super) const HOMES: [(NpcId, Vec2); 4] = [
     (NpcId::Isera, Vec2::new(-8.15, -1.0)),
     (NpcId::Vey, Vec2::new(-5.8, -2.65)),
     (NpcId::Tovan, Vec2::new(-11.70, 7.22)),

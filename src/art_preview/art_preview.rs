@@ -1,7 +1,4 @@
-mod ground;
-mod pose;
-mod recipe;
-mod scene;
+use super::{ground, recipe, scene};
 
 use crate::{
     add_desktop_rendering,
@@ -150,7 +147,7 @@ fn capture_timeout(time: Res<Time<Real>>, mut exit: MessageWriter<AppExit>) {
     }
 }
 
-fn fail(exit: &mut MessageWriter<AppExit>, error: impl Display) {
+pub(super) fn fail(exit: &mut MessageWriter<AppExit>, error: impl Display) {
     error!("{error}");
     exit.write(AppExit::error());
 }

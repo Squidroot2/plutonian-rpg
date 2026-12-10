@@ -1,6 +1,5 @@
 //! The moving gate, the Listening Flats, and the crossing families.
-mod caravan;
-pub(crate) mod village;
+use super::{caravan, village};
 #[cfg(test)]
 pub(crate) use caravan::register_topics;
 #[cfg(test)]

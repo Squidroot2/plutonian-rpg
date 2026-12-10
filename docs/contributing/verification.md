@@ -64,7 +64,7 @@ which clears `just_pressed` and `just_released` in `PreUpdate`.
 A `ButtonInput::press` issued before `app.update()` is therefore gone
 by the time an `Update` system reads it.
 Synthesize key presses through `KeyboardInput` messages instead,
-as `toggle_holster` in `src/headless.rs` and `tap_key` in `src/headless_harness.rs` do,
+as `toggle_holster` in `src/headless/headless.rs` and `tap_key` in `src/headless_harness.rs` do,
 or write the matching `bevy::input` events for mouse and keyboard.
 For changes to the smoke harness itself,
 run its headless tests with `cargo test --locked --features smoke`.

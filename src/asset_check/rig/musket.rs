@@ -5,7 +5,8 @@
 //! the checks that are genuinely specific to the musket.
 
 use super::super::require_node;
-use super::{Failures, Model, PoseTracks, check_duration, parents};
+use super::super::{Failures, Model, check_duration};
+use super::{PoseTracks, parents};
 
 use crate::{
     asset_check::{

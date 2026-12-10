@@ -298,7 +298,7 @@ layered over locomotion so walking continues undisturbed while casting.
   aura veil, tilted bands, and rising motes peak at frame 4 and dissipate by frame 18).
 - **Crystal Bolt projectile**: `crystal_bolt` launches to the caster's right
   with its `+Z` oriented along the flight direction.
-  The game uses [`CRYSTAL_BOLT_RELEASE_OFFSET_M`](../../src/ranged.rs) for its player-relative release point
+  The game uses [`CRYSTAL_BOLT_RELEASE_OFFSET_M`](../../src/ranged/ranged.rs) for its player-relative release point
   and the [Powers catalog](../../data/powers/catalog.power.ron) for its flight speed.
 - **Crystal Bolt flash**: mount `crystal_bolt_flash` on `sword_grip_right` at `(0, 0, 0.14 m)` on release
   and play `CrystalBoltFlash` once (0–8 frames, 0.333 s;

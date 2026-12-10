@@ -1,9 +1,4 @@
-mod areas;
-mod expectations;
-mod gear;
-mod geometry;
-mod inventory;
-mod rig;
+use super::{areas, expectations, gear, inventory, rig};
 
 use crate::{
     enemy::{ENEMY_MODELS, EnemyModel},
@@ -72,11 +67,11 @@ pub struct Model {
 }
 
 impl Model {
-    fn animation(&self, name: &str) -> Option<&Animation> {
+    pub(super) fn animation(&self, name: &str) -> Option<&Animation> {
         self.animations.iter().find(|clip| clip.name == name)
     }
 
-    fn node_index(&self, name: &str) -> Option<usize> {
+    pub(super) fn node_index(&self, name: &str) -> Option<usize> {
         self.nodes
             .iter()
             .position(|node| node.name.as_deref() == Some(name))
@@ -84,14 +79,18 @@ impl Model {
 }
 
 #[derive(Default)]
-struct Failures(Vec<String>);
+pub(super) struct Failures(pub(super) Vec<String>);
 
 impl Failures {
-    fn add(&mut self, path: impl std::fmt::Display, expectation: impl std::fmt::Display) {
+    pub(super) fn add(
+        &mut self,
+        path: impl std::fmt::Display,
+        expectation: impl std::fmt::Display,
+    ) {
         self.0.push(format!("{path}: {expectation}"));
     }
 
-    fn require(&mut self, pass: bool, path: &str, message: impl std::fmt::Display) {
+    pub(super) fn require(&mut self, pass: bool, path: &str, message: impl std::fmt::Display) {
         if !pass {
             self.add(path, message);
         }
@@ -136,7 +135,12 @@ pub fn check_repository(
     failures.0
 }
 
-fn require_node(model: &Model, path: &str, name: &str, failures: &mut Failures) -> Option<usize> {
+pub(super) fn require_node(
+    model: &Model,
+    path: &str,
+    name: &str,
+    failures: &mut Failures,
+) -> Option<usize> {
     let node = model.node_index(name);
     failures.require(node.is_some(), path, format!("expected node {name:?}"));
     node
@@ -175,7 +179,7 @@ fn check_enemies(
     }
 }
 
-fn check_clip_names<'a>(
+pub(super) fn check_clip_names<'a>(
     path: &str,
     model: &Model,
     expected: impl IntoIterator<Item = &'a str>,
@@ -200,7 +204,13 @@ fn check_clip_names<'a>(
     }
 }
 
-fn check_duration(path: &str, model: &Model, name: &str, expected_s: f32, failures: &mut Failures) {
+pub(super) fn check_duration(
+    path: &str,
+    model: &Model,
+    name: &str,
+    expected_s: f32,
+    failures: &mut Failures,
+) {
     if let Some(clip) = model.animation(name) {
         match clip.duration_s {
             Some(seconds) if (seconds - expected_s).abs() < expectations::DURATION_TOLERANCE_S => {}

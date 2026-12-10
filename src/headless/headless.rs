@@ -1,20 +1,13 @@
 //! Headless app harnesses for checking gameplay logic without a window or renderer.
 //! It also verifies that shipped GLB collision scenes create Avian colliders
 //! and that bed-save rollback restores the shipped world's gameplay state.
-
-mod cave;
-mod crossing;
-mod outpost;
-mod pickup_reachability;
-mod relay;
-mod worm_nest;
+use super::outpost;
 
 #[cfg(feature = "smoke")]
 pub(crate) use crate::headless_harness::app;
 pub(crate) use crate::headless_harness::step_until;
 use crate::headless_harness::{
-    encounter, gather_pickup, load_session, place_player, placed_pickups, queue_key, sleep_at_bed,
-    tap_key,
+    encounter, gather_pickup, load_session, place_player, placed_pickups, sleep_at_bed, tap_key,
 };
 use crate::{
     GameState,
@@ -39,7 +32,7 @@ use crate::{
 use avian3d::prelude::*;
 use bevy::prelude::*;
 
-fn game() -> App {
+pub(super) fn game() -> App {
     crate::headless_harness::game()
 }
 
@@ -526,7 +519,7 @@ fn toggle_holster(app: &mut App) {
 }
 
 /// Steer the controller toward one waypoint with forward and sprint already held.
-fn sprint_to_waypoint(app: &mut App, goal: Vec2, radius_m: f32, min_y: f32) {
+pub(super) fn sprint_to_waypoint(app: &mut App, goal: Vec2, radius_m: f32, min_y: f32) {
     const WAYPOINT_BUDGET: usize = 600;
     let mut position = app.world().actor_data::<Transform>().translation;
     for _ in 0..WAYPOINT_BUDGET {
@@ -1093,7 +1086,7 @@ fn assert_authored_pickups_grounded(world: &mut World) {
         .expect("the authored pickup grounding probe must run");
 }
 
-fn assert_pickup_grounded(
+pub(super) fn assert_pickup_grounded(
     spatial: &SpatialQuery,
     locations: &Locations,
     placement: PlacedPickup,
@@ -1189,7 +1182,7 @@ fn assert_pickup_on_area_ground(
 }
 
 fn shipped_locations() -> Locations {
-    ron::from_str(include_str!("../data/locations/catalog.location.ron"))
+    ron::from_str(include_str!("../../data/locations/catalog.location.ron"))
         .expect("shipped location catalog parses")
 }
 
@@ -1833,7 +1826,7 @@ fn assert_nest_approach(
     );
 }
 
-fn assert_nest_hidden_from_nivalis(
+pub(super) fn assert_nest_hidden_from_nivalis(
     spatial: &SpatialQuery,
     filter: &SpatialQueryFilter,
     target: Vec3,
@@ -2147,7 +2140,7 @@ impl PistolRigNodes {
     }
 }
 
-fn trigger_mouse_click(app: &mut App, button: MouseButton) {
+pub(super) fn trigger_mouse_click(app: &mut App, button: MouseButton) {
     use bevy::input::{ButtonState, mouse::MouseButtonInput};
     app.world_mut().write_message(MouseButtonInput {
         button,
@@ -2162,7 +2155,7 @@ fn trigger_mouse_click(app: &mut App, button: MouseButton) {
     });
 }
 
-fn hold_aim(app: &mut App, pressed: bool) {
+pub(super) fn hold_aim(app: &mut App, pressed: bool) {
     let mut buttons = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
     if pressed {
         buttons.press(MouseButton::Right);

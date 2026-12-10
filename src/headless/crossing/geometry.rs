@@ -1,8 +1,9 @@
-use super::{HOMES, place_player, step_until};
+use super::HOMES;
 use crate::{
     content::NpcId,
     crossing::GATE_CENTER,
     headless::{queue_key, sprint_to_waypoint},
+    headless_harness::{place_player, step_until},
     player::{PLAYER_GROUND_OFFSET, Player, PlayerWorldExt},
     route_probe::{check_route, segment_samples},
     terrain::{MAX_GROUND_STEP, walkable_height},

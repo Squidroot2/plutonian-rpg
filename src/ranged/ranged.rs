@@ -14,6 +14,7 @@
 //! of the player's hands: it is available only while the off hand holds no
 //! second weapon, so the musket and a lone pistol aim but dual-wielded hands
 //! always hip-fire through their own controls.
+use super::handling;
 
 use avian3d::prelude::*;
 use az::CheckedAs;
@@ -38,7 +39,6 @@ use crate::{
     world::{Area, SessionEntity},
 };
 
-mod handling;
 pub(crate) use handling::{ChamberAction, ChamberTarget, HandleChamber};
 
 /// Post-fire recovery before another ranged action can begin, at base Agility.
@@ -104,8 +104,8 @@ pub(crate) enum RangedPhase {
 /// order. Dual-wielded pistols fire and reload independently.
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub(crate) struct RangedCycle {
-    phases: [RangedPhase; 2],
-    bag_handling: Option<handling::BagHandling>,
+    pub(super) phases: [RangedPhase; 2],
+    pub(super) bag_handling: Option<handling::BagHandling>,
 }
 
 impl RangedCycle {

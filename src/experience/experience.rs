@@ -2,9 +2,6 @@
 //! and the XP award notices.
 use bevy::prelude::*;
 
-#[cfg(any(test, feature = "smoke"))]
-pub(crate) mod test_support;
-
 use crate::{
     GameState,
     combat::{ActorDefeated, CombatSystems, ConfirmedHit, Dead, Health},
@@ -478,7 +475,7 @@ mod tests {
     #[test]
     fn locations_award_once_at_any_level_and_do_nothing_outside() {
         let locations: Locations =
-            ron::from_str(include_str!("../data/locations/catalog.location.ron"))
+            ron::from_str(include_str!("../../data/locations/catalog.location.ron"))
                 .expect("shipped locations parse");
         let location = locations
             .locations
@@ -555,7 +552,7 @@ mod tests {
     #[test]
     fn fresh_surface_has_only_nivalis_and_the_old_relay_is_discovered_on_entry() {
         let locations: Locations =
-            ron::from_str(include_str!("../data/locations/catalog.location.ron"))
+            ron::from_str(include_str!("../../data/locations/catalog.location.ron"))
                 .expect("shipped locations parse");
         let relay = locations
             .locations

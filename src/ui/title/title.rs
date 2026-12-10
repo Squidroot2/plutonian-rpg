@@ -1,5 +1,4 @@
-pub(crate) mod picker;
-pub(crate) mod profession;
+use super::{picker, profession};
 
 use crate::{
     GameState,
@@ -50,7 +49,7 @@ impl MenuAction {
 }
 
 #[derive(Resource, Default)]
-pub(super) struct NameEntry {
+pub(crate) struct NameEntry {
     open: bool,
     text: String,
     error: bool,
@@ -58,11 +57,11 @@ pub(super) struct NameEntry {
 
 impl NameEntry {
     #[cfg(test)]
-    pub(super) fn is_open(&self) -> bool {
+    pub(crate) fn is_open(&self) -> bool {
         self.open
     }
 
-    pub(super) fn reopen(&mut self) {
+    pub(crate) fn reopen(&mut self) {
         self.open = true;
         self.error = false;
     }
