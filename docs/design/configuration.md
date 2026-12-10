@@ -2,7 +2,7 @@
 
 This document describes the general configuration file owned by `src/config.rs`,
 its location rule, its TOML format, and its failure contract.
-Keybinds and master volume share the same document.
+Keybinds, master volume, and VSync share the same document.
 
 ## Location
 
@@ -29,6 +29,12 @@ just as smoke save runs ignore the player's save directory.
 The file is one TOML document, chosen because it is easy to edit by hand.
 The top-level `master_volume` number is a linear level from `0.0` (mute)
 to `1.0` (full volume), defaulting to `1.0` when absent.
+The top-level `vsync` boolean paces presented frames to the display refresh when `true`
+and uncaps frame pacing when `false`,
+defaulting to `true` when absent.
+Window creation takes its present mode from this key,
+and toggling it in Settings applies the change to the open window immediately
+and rewrites the file at once, like the other settings.
 Keybinds live in a `[keybinds]` table mapping each `Control` to its binding.
 A control with only a primary binding maps to a single string;
 a control with a secondary maps to an array of two strings.
@@ -61,6 +67,7 @@ if they are omitted and their default key would conflict with an existing bindin
 Explicit entries load as written.
 An out-of-range master volume is clamped to `0.0`–`1.0`.
 An entry that is not a number is a broken config.
+A `vsync` entry that is not a boolean is a broken config too.
 Unknown top-level tables are ignored:
 sections this build does not know are not this build's business.
 Anything else is a broken config and panics:
@@ -75,7 +82,7 @@ clearing either slot with Delete, or Reset Bindings,
 the file is rewritten immediately with the full current `[keybinds]` table.
 The write is synchronous, never deferred to exit,
 so a crash right after a rebind cannot lose it.
-Rewriting either setting preserves the other setting and any other top-level tables,
+Rewriting any one setting preserves the others and any other top-level tables,
 and writes through a temporary file plus rename like game saves.
 Code paths that build `Keybinds` directly in tests and headless runs
 never touch the file.

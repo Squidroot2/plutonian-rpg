@@ -87,8 +87,9 @@ so the totals do not add up to elapsed frame time.
 Measure with tracing disabled, since spans add overhead of their own.
 
 1. Use a release build (`cargo run --locked --release`) with no `trace*` features.
-   Pass `--no-vsync` (`PresentMode::AutoNoVsync`) for uncapped frame times in manual runs;
-   the walk benchmark below sets that presentation mode itself.
+   For uncapped frame times in manual runs, turn VSync off in **Settings**;
+   the choice persists as `vsync` in `config.toml` and applies immediately.
+   The walk benchmark below runs with VSync off intrinsically, whatever that setting says.
    On Wayland compositors that still pace presented frames to display refresh,
    run with `MESA_VK_WSI_HEADLESS_SWAPCHAIN=1` to isolate engine and GPU frame times.
 2. Hold the save, camera route, resolution, and VSync setting constant on the same machine.

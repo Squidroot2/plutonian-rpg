@@ -35,7 +35,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<plutonian_rpg:
         } else if arg == "--no-screenshots" {
             options.no_screenshots = true;
         } else if arg == "--no-vsync" {
-            options.no_vsync = true;
+            return Err("--no-vsync was removed; turn VSync off in Settings instead (vsync = false in config.toml)".into());
         } else if arg == "--windowed" {
             options.windowed = true;
         } else if cfg!(not(feature = "smoke")) && arg.to_string_lossy().starts_with("--smoke-") {
@@ -132,9 +132,12 @@ mod tests {
     }
 
     #[test]
-    fn no_vsync_flag_sets_option() {
-        assert!(!parse(&[]).expect("default options").no_vsync);
-        assert!(parse(&["--no-vsync"]).expect("no-vsync options").no_vsync);
+    fn removed_no_vsync_flag_errors_with_the_settings_remedy() {
+        let message = parse(&["--no-vsync"])
+            .err()
+            .expect("the removed flag must be rejected");
+        assert!(message.contains("--no-vsync was removed"), "{message}");
+        assert!(message.contains("vsync = false"), "{message}");
     }
 
     #[test]

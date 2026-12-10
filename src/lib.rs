@@ -100,8 +100,6 @@ pub struct Options {
     /// Skip screenshot captures during the selected smoke scenario.
     pub no_screenshots: bool,
     pub windowed: bool,
-    /// Disable VSync (`PresentMode::AutoNoVsync`) for uncapped frame-time measurements.
-    pub no_vsync: bool,
     /// Show frame-time, GPU-pass, entity-count, CPU, and memory metrics in the FPS overlay.
     pub diagnostics: bool,
     /// Optional absolute save directory supplied at launch.
@@ -119,7 +117,6 @@ impl Default for Options {
             bench: false,
             no_screenshots: false,
             windowed: false,
-            no_vsync: false,
             diagnostics: cfg!(feature = "diagnostics"),
             save_dir: None,
             config_dir: None,
@@ -135,7 +132,6 @@ pub fn run(options: Options) {
         nemi,
         bench,
         windowed,
-        no_vsync,
         diagnostics,
         save_dir,
         config_dir,
@@ -147,13 +143,7 @@ pub fn run(options: Options) {
     } else {
         ui::settings::FULLSCREEN_MODE
     };
-    // The benchmark measures real-time frame pacing, so it is always uncapped;
-    // --no-vsync opts manual profiling runs out of the display refresh cap.
-    let present_mode = if bench || no_vsync {
-        PresentMode::AutoNoVsync
-    } else {
-        PresentMode::AutoVsync
-    };
+    let present_mode = initial_present_mode(bench, smoke, config_dir.as_deref());
 
     let mut app = App::new();
     app.register_asset_source("data", AssetSourceBuilder::platform_default("data", None));
@@ -180,6 +170,7 @@ pub fn run(options: Options) {
         config_dir,
         CombatAudio::Enabled,
         diagnostics && !smoke,
+        bench.then_some(false),
     );
     #[cfg(feature = "smoke")]
     if smoke {
@@ -191,6 +182,23 @@ pub fn run(options: Options) {
         });
     }
     app.run();
+}
+
+/// The present mode a fresh window starts with: the benchmark always runs
+/// uncapped, and every other run honors the loaded config's VSync setting
+/// (smoke runs load their isolated config, so they see the default).
+fn initial_present_mode(
+    bench: bool,
+    smoke: bool,
+    config_dir: Option<&std::path::Path>,
+) -> PresentMode {
+    if bench {
+        PresentMode::AutoNoVsync
+    } else {
+        let config_path =
+            config::select_config_file(smoke, config_dir.map(std::path::Path::to_path_buf));
+        ui::settings::vsync_present_mode(config::load_vsync(config_path.as_deref()))
+    }
 }
 
 fn add_desktop_rendering(app: &mut App, window: Window, render: RenderPlugin) {
@@ -217,6 +225,7 @@ fn add_game_plugins(
     config_dir: Option<std::path::PathBuf>,
     combat_audio: CombatAudio,
     diagnostics: bool,
+    vsync_override: Option<bool>,
 ) {
     let settings_smoke = save_plugin.smoke;
     app.add_plugins(content::ContentPlugin)
@@ -265,6 +274,7 @@ fn add_game_plugins(
                 smoke: settings_smoke,
                 diagnostics,
                 directory: config_dir,
+                vsync_override,
             },
             enemy::EnemyPlugin,
             attributes::AttributesPlugin,
@@ -284,4 +294,85 @@ enum CombatAudio {
     Enabled,
     #[cfg(any(test, feature = "headless"))]
     Disabled,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::CONFIG_FILE_NAME;
+    use std::fs;
+
+    struct TestDirectory(std::path::PathBuf);
+
+    impl TestDirectory {
+        fn new() -> Self {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default();
+            let dir = std::env::temp_dir().join(format!(
+                "plutonian-lib-test-{}-{}",
+                std::process::id(),
+                now.as_nanos()
+            ));
+            fs::create_dir_all(&dir).expect("create the test config directory");
+            Self(dir)
+        }
+
+        fn write_config(&self, text: &str) {
+            fs::write(self.0.join(CONFIG_FILE_NAME), text).expect("write the test config");
+        }
+
+        fn path(&self) -> &std::path::Path {
+            &self.0
+        }
+    }
+
+    impl Drop for TestDirectory {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn initial_present_mode_defaults_on_and_honors_the_configured_vsync() {
+        let dir = TestDirectory::new();
+        assert_eq!(
+            initial_present_mode(false, false, Some(dir.path())),
+            PresentMode::AutoVsync,
+            "a missing config file means VSync on"
+        );
+        assert_eq!(
+            initial_present_mode(false, false, None),
+            PresentMode::AutoVsync,
+            "no config directory means VSync on"
+        );
+        dir.write_config("vsync = false\n");
+        assert_eq!(
+            initial_present_mode(false, false, Some(dir.path())),
+            PresentMode::AutoNoVsync,
+            "the configured off setting reaches the window"
+        );
+        dir.write_config("vsync = true\n");
+        assert_eq!(
+            initial_present_mode(false, false, Some(dir.path())),
+            PresentMode::AutoVsync
+        );
+    }
+
+    #[test]
+    fn initial_present_mode_benchmark_and_smoke_isolation_win_over_the_config() {
+        let dir = TestDirectory::new();
+        dir.write_config("vsync = true\n");
+        assert_eq!(
+            initial_present_mode(true, true, Some(dir.path())),
+            PresentMode::AutoNoVsync,
+            "the benchmark runs uncapped whatever the config says"
+        );
+        dir.write_config("vsync = false\n");
+        assert_eq!(
+            initial_present_mode(false, true, Some(dir.path())),
+            PresentMode::AutoVsync,
+            "smoke runs load their isolated config, never the supplied directory"
+        );
+    }
 }

@@ -22,6 +22,8 @@ pub(crate) const CONFIG_FILE_NAME: &str = "config.toml";
 const KEYBINDS_TABLE: &str = "keybinds";
 const MASTER_VOLUME: &str = "master_volume";
 pub(crate) const DEFAULT_MASTER_VOLUME: f32 = 1.0;
+const VSYNC: &str = "vsync";
+const DEFAULT_VSYNC: bool = true;
 
 const CONFIG_HEADER: &str = "# Plutonian configuration. Safe to edit by hand.\n# Deleting this file resets everything to defaults.\n# An invalid file stops the game at startup with an error naming the problem.\n";
 
@@ -40,6 +42,10 @@ impl ConfigFile {
             MASTER_VOLUME,
             toml::Value::Float(f64::from(volume)),
         );
+    }
+
+    pub(crate) fn save_vsync(&self, enabled: bool) {
+        save_value(self.0.as_deref(), VSYNC, toml::Value::Boolean(enabled));
     }
 }
 
@@ -68,6 +74,26 @@ pub(crate) fn load_master_volume(path: Option<&Path>) -> f32 {
             .clamp(0.0, 1.0)
             .checked_as::<f32>()
             .expect("clamped volume fits in f32"))
+    })();
+    result.unwrap_or_else(|problem| broken_config(path, problem))
+}
+
+pub(crate) fn load_vsync(path: Option<&Path>) -> bool {
+    let Some(path) = path.filter(|path| path.exists()) else {
+        return DEFAULT_VSYNC;
+    };
+    let result: Result<bool, String> = (|| {
+        let text = fs::read_to_string(path)
+            .map_err(|error| format!("could not read the file: {error}"))?;
+        let document: toml::Table = text
+            .parse()
+            .map_err(|error| format!("TOML parse error: {error}"))?;
+        let Some(value) = document.get(VSYNC) else {
+            return Ok(DEFAULT_VSYNC);
+        };
+        value
+            .as_bool()
+            .ok_or_else(|| format!("{VSYNC} must be a boolean"))
     })();
     result.unwrap_or_else(|problem| broken_config(path, problem))
 }
@@ -471,6 +497,57 @@ mod tests {
     }
 
     #[test]
+    fn vsync_loads_default_when_absent_and_honors_boolean_values() {
+        let dir = TestDirectory::new();
+        assert_eq!(load_vsync(Some(&dir.file())), DEFAULT_VSYNC);
+        assert_eq!(load_vsync(None), DEFAULT_VSYNC);
+        fs::write(dir.file(), "master_volume = 0.5\n").expect("write config without vsync");
+        assert_eq!(load_vsync(Some(&dir.file())), DEFAULT_VSYNC);
+        fs::write(dir.file(), "vsync = false\n").expect("write vsync off");
+        assert!(!load_vsync(Some(&dir.file())));
+        fs::write(dir.file(), "vsync = true\n").expect("write vsync on");
+        assert!(load_vsync(Some(&dir.file())));
+    }
+
+    #[test]
+    fn vsync_rejects_non_boolean_values() {
+        let dir = TestDirectory::new();
+        for written in ["vsync = \"off\"\n", "vsync = 1\n"] {
+            fs::write(dir.file(), written).expect("write broken vsync value");
+            let message = panic_message(&dir.file(), || {
+                load_vsync(Some(&dir.file()));
+            });
+            assert!(
+                message.contains(&dir.file().display().to_string()),
+                "{message}"
+            );
+            assert!(message.contains("vsync must be a boolean"), "{message}");
+            assert!(message.contains("delete the file"), "{message}");
+        }
+    }
+
+    #[test]
+    fn hand_edited_vsync_round_trips_and_preserves_other_settings() {
+        let dir = TestDirectory::new();
+        fs::write(
+            dir.file(),
+            "vsync = false\nmaster_volume = 0.4\n[keybinds]\njump = \"KeyJ\"\n",
+        )
+        .expect("write the hand-edited config");
+        assert!(!load_vsync(Some(&dir.file())));
+        let config = ConfigFile(Some(dir.file()));
+        config.save_vsync(true);
+        assert!(load_vsync(Some(&dir.file())));
+        assert_eq!(load_master_volume(Some(&dir.file())), 0.4);
+        assert_eq!(
+            load_keybinds(Some(&dir.file())).get(Control::Jump),
+            Some(Binding::Key(KeyCode::KeyJ))
+        );
+        let text = fs::read_to_string(dir.file()).expect("read saved config");
+        assert!(text.contains("vsync = true"), "{text}");
+    }
+
+    #[test]
     fn saving_settings_preserves_each_other() {
         let dir = TestDirectory::new();
         let config = ConfigFile(Some(dir.file()));
@@ -479,9 +556,20 @@ mod tests {
         bindings.apply_config(Control::Jump, Some(Binding::Key(KeyCode::KeyJ)), None);
         config.save(&bindings);
         assert_eq!(load_master_volume(config.0.as_deref()), 0.4);
+        config.save_vsync(false);
+        assert!(!load_vsync(config.0.as_deref()));
+        assert_eq!(load_master_volume(config.0.as_deref()), 0.4);
+        assert_eq!(load_keybinds(config.0.as_deref()), bindings);
         config.save_master_volume(0.6);
         assert_eq!(load_keybinds(config.0.as_deref()), bindings);
         assert_eq!(load_master_volume(config.0.as_deref()), 0.6);
+        assert!(!load_vsync(config.0.as_deref()));
+        config.save(&bindings);
+        assert!(!load_vsync(config.0.as_deref()));
+        config.save_vsync(true);
+        assert!(load_vsync(config.0.as_deref()));
+        assert_eq!(load_master_volume(config.0.as_deref()), 0.6);
+        assert_eq!(load_keybinds(config.0.as_deref()), bindings);
     }
 
     #[test]

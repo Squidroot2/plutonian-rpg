@@ -65,6 +65,7 @@ pub(crate) fn game() -> App {
         None,
         crate::CombatAudio::Disabled,
         false,
+        None,
     );
     app.finish();
     app.cleanup();
