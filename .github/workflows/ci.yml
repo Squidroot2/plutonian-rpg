@@ -114,3 +114,6 @@ jobs:
       # Desktop smoke scenarios run on the nightly/release workflow; see smoke.yml.
       - name: Clippy
         run: cargo clippy --locked --workspace --all-targets --all-features
+
+      - name: Clippy (default features)
+        run: cargo clippy --locked --workspace --all-targets

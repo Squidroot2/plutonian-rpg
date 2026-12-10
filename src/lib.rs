@@ -109,6 +109,10 @@ pub struct Options {
     pub config_dir: Option<std::path::PathBuf>,
 }
 
+#[allow(
+    clippy::derivable_impls,
+    reason = "diagnostics defaults to the diagnostics feature's value, not the bool default"
+)]
 impl Default for Options {
     fn default() -> Self {
         Self {

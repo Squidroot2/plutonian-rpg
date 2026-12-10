@@ -12,6 +12,7 @@ cargo test --locked # runs Rust tests.
 cargo test --locked --features smoke,diagnostics --lib ui::settings # runs the diagnostics overlay tests.
 cargo build --locked --profile profiling --features trace-chrome # also `trace` and `trace-memory`; see profiling.md.
 cargo clippy --locked --workspace --all-targets --all-features # runs lint checks.
+cargo clippy --locked --workspace --all-targets # runs lint checks with default features.
 cargo run --locked --bin plutonian-sim > /tmp/plutonian-sim.md
 scripts/smoke.sh test
 scripts/smoke.sh world
