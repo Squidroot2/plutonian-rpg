@@ -21,17 +21,20 @@ use crate::{
     GameState,
     attributes::CarryLimits,
     camera::{FollowCamera, Orbit},
-    content::{BackgroundId, Backgrounds, Items},
+    content::{BackgroundId, Backgrounds, ContentId, Items},
     dialogue::{Dialogue, Page, Screen, Speaker},
     equipment::Equipment,
     interaction::{InteractionTarget, Nearby, Target, pointer_click},
-    inventory::{DropRequest, Inventory, ItemKind},
+    inventory::{DropRequest, Inventory, ItemKind, SelectConsumable},
     loading::LoadStatus,
     player::PlayerRead,
-    player::{DODGE_KEY, Dodge, Pace, Player},
+    player::{DODGE_KEY, Dodge, Pace, Player, PlayerWrite},
+    powers::KnownPowers,
     quest::{Beacon, LAST_LIGHT, QuestAction, QuestJournal, QuestStatus},
+    ui::consumable_hud::{ConsumableHudCount, ConsumableHudSlot},
     ui::inventory_ui::{InventoryAction, InventoryRow, InventoryUiState},
     ui::menu_ui::{MenuTab, PlayerMenu},
+    ui::power_hud::PowerHudSlot,
     ui::quest_ui::{QuestRow, QuestSelection},
     ui::title::TitleBackdrop,
     ui::title::profession::{ProfessionAction, ProfessionPicker},
@@ -57,6 +60,10 @@ use std::{
 const SMOKE_FRAME_STEP: Duration = Duration::from_millis(20);
 const TIMEOUT: Duration = Duration::from_secs(60);
 const DEFAULT_WALL_BACKSTOP: Duration = Duration::from_mins(10);
+const HEAL_POWER: ContentId = ContentId::new("heal");
+/// Potions equipped for the arena screenshot, so both flank icons show
+/// with a readable count before the smoke setup is removed again.
+const HUD_SMOKE_POTION_COUNT: u32 = 3;
 
 #[derive(Resource)]
 struct WallBackstop(Duration);
@@ -89,6 +96,7 @@ pub struct SmokePlugin {
 enum ArenaStep {
     #[default]
     CaptureArena,
+    CaptureHudIcons,
     Pause(Entity),
     Paused {
         position: Vec3,
@@ -556,8 +564,8 @@ fn drive(
         Res<SmokeRun>,
         Option<Res<Items>>,
     ),
-    (inventory, ui, actions): (
-        PlayerRead<Inventory>,
+    (bag, ui, actions): (
+        PlayerWrite<Inventory>,
         Res<InventoryUiState>,
         Query<(Entity, &InventoryAction)>,
     ),
@@ -568,7 +576,7 @@ fn drive(
         Res<Dialogue>,
         Res<Nearby>,
     ),
-    equipment: PlayerRead<Equipment>,
+    (equipment, known): (PlayerRead<Equipment>, PlayerWrite<KnownPowers>),
     (menu, selection, rows, tabs, texts): (
         Res<PlayerMenu>,
         Res<QuestSelection>,
@@ -583,7 +591,13 @@ fn drive(
     >,
     beacon: Query<&PointLight, With<Beacon>>,
     layout: Res<WorldLayout>,
-    (captures, preview_views): (Query<(), With<Screenshot>>, PreviewViews),
+    (captures, preview_views, power_slots, consumable_slots, consumable_counts): (
+        Query<(), With<Screenshot>>,
+        PreviewViews,
+        Query<&Node, With<PowerHudSlot>>,
+        Query<&Node, With<ConsumableHudSlot>>,
+        Query<(&Node, &Text), With<ConsumableHudCount>>,
+    ),
     orbit: ResMut<Orbit>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
     commands: SmokeCommands,
@@ -606,11 +620,26 @@ fn drive(
     };
     match *step {
         ArenaStep::CaptureArena
+        | ArenaStep::CaptureHudIcons
         | ArenaStep::Pause(..)
         | ArenaStep::Paused { .. }
         | ArenaStep::Strafe { .. }
         | ArenaStep::Backpedal { .. } => check_pause_and_movement(
-            step, fixed, state, captures, orbit, keys, commands, transform, controller,
+            step,
+            fixed,
+            state,
+            captures,
+            orbit,
+            keys,
+            commands,
+            transform,
+            controller,
+            bag,
+            known,
+            &items,
+            &power_slots,
+            &consumable_slots,
+            &consumable_counts,
         ),
         ArenaStep::SwitchToCharacter
         | ArenaStep::CloseCharacter(..)
@@ -620,7 +649,7 @@ fn drive(
         | ArenaStep::SelectJournal(..)
         | ArenaStep::CloseJournal => check_journal(
             inventory_smoke,
-            inventory,
+            &bag,
             step,
             state,
             dialogue,
@@ -644,7 +673,7 @@ fn drive(
         | ArenaStep::CaptureLevelUp(..)
         | ArenaStep::Fall(..)
         | ArenaStep::Recover => check_beacon_quest(
-            inventory,
+            &bag,
             ui,
             step,
             core_checked,
@@ -671,10 +700,78 @@ fn drive(
         | ArenaStep::CheckBurden { .. }
         | ArenaStep::DropBoulder(..)
         | ArenaStep::ResumeAfterDrop(..) => check_carrying_limits(
-            run, inventory, items, step, fixed, state, nearby, equipment, menu, orbit, keys,
-            commands, exit, transform, controller, dodge, limits,
+            run, &bag, items, step, fixed, state, nearby, equipment, menu, orbit, keys, commands,
+            exit, transform, controller, dodge, limits,
         ),
     }
+}
+
+/// Equip an active Power and some potions for the arena screenshot,
+/// so both flank icons show with a readable count.
+fn equip_hud_icons(
+    mut bag: PlayerWrite<Inventory>,
+    mut known: PlayerWrite<KnownPowers>,
+    items: &Items,
+    commands: &mut SmokeCommands,
+) {
+    known.learn(HEAL_POWER);
+    known
+        .set_active(Some(HEAL_POWER))
+        .expect("the smoke Heal power is learned");
+    assert!(
+        bag.add(ItemKind::HealingPotion, HUD_SMOKE_POTION_COUNT, items),
+        "the smoke potions fit in the arena bag"
+    );
+    commands
+        .ecs
+        .trigger(SelectConsumable(Some(ItemKind::HealingPotion)));
+}
+
+/// Remove the screenshot setup again, restoring the bag and active Power
+/// the later arena phases expect.
+fn unequip_hud_icons(
+    mut bag: PlayerWrite<Inventory>,
+    mut known: PlayerWrite<KnownPowers>,
+    commands: &mut SmokeCommands,
+) {
+    assert!(bag.remove(ItemKind::HealingPotion, HUD_SMOKE_POTION_COUNT));
+    commands.ecs.trigger(SelectConsumable(None));
+    known
+        .set_active(None)
+        .expect("clearing the smoke active power succeeds");
+}
+
+/// Check, a tick after equipping, that both flank icons are showing
+/// and the consumable icon carries the bag count.
+fn assert_hud_icons_flanking(
+    power_slots: &Query<&Node, With<PowerHudSlot>>,
+    consumable_slots: &Query<&Node, With<ConsumableHudSlot>>,
+    consumable_counts: &Query<(&Node, &Text), With<ConsumableHudCount>>,
+) {
+    let power = power_slots
+        .single()
+        .expect("the arena must have one Power HUD slot");
+    assert_eq!(
+        power.display,
+        Display::Flex,
+        "the active Power icon must show left of the pool bars"
+    );
+    let consumable = consumable_slots
+        .single()
+        .expect("the arena must have one consumable HUD slot");
+    assert_eq!(
+        consumable.display,
+        Display::Flex,
+        "the equipped consumable icon must show right of the pool bars"
+    );
+    let (_, count) = consumable_counts
+        .single()
+        .expect("the arena must have one consumable HUD count");
+    assert_eq!(
+        count.as_str(),
+        format!("×{HUD_SMOKE_POTION_COUNT}"),
+        "the consumable icon must carry the smoke bag count"
+    );
 }
 
 fn check_pause_and_movement(
@@ -687,12 +784,24 @@ fn check_pause_and_movement(
     mut commands: SmokeCommands,
     transform: Mut<Transform>,
     controller: &Player,
+    bag: PlayerWrite<Inventory>,
+    known: PlayerWrite<KnownPowers>,
+    items: &Items,
+    power_slots: &Query<&Node, With<PowerHudSlot>>,
+    consumable_slots: &Query<&Node, With<ConsumableHudSlot>>,
+    consumable_counts: &Query<(&Node, &Text), With<ConsumableHudCount>>,
 ) {
     match *step {
         ArenaStep::CaptureArena if *state.get() == GameState::Playing && controller.grounded => {
+            equip_hud_icons(bag, known, items, &mut commands);
+            *step = ArenaStep::CaptureHudIcons;
+        }
+        ArenaStep::CaptureHudIcons if *state.get() == GameState::Playing => {
+            assert_hud_icons_flanking(power_slots, consumable_slots, consumable_counts);
             *step = ArenaStep::Pause(capture(&mut commands, "smoke-arena"));
         }
         ArenaStep::Pause(capture) if captures.get(capture).is_err() => {
+            unequip_hud_icons(bag, known, &mut commands);
             keys.press(KeyCode::Escape);
             *step = ArenaStep::Paused {
                 position: transform.translation,
@@ -773,7 +882,7 @@ fn check_pause_and_movement(
 
 fn check_journal(
     inventory_smoke: Res<InventorySmoke>,
-    inventory: PlayerRead<Inventory>,
+    inventory: &Inventory,
     mut step: ResMut<ArenaStep>,
     state: Res<State<GameState>>,
     dialogue: Res<Dialogue>,
@@ -870,7 +979,7 @@ fn check_journal(
 }
 
 fn check_beacon_quest(
-    inventory: PlayerRead<Inventory>,
+    inventory: &Inventory,
     ui: Res<InventoryUiState>,
     mut step: ResMut<ArenaStep>,
     mut core_checked: Local<bool>,
@@ -971,7 +1080,7 @@ fn check_beacon_quest(
         ArenaStep::CheckCore => {
             assert_eq!(ui.selected_item(), Some(ItemKind::BeaconCore));
             assert_eq!(
-                ui.amount(&inventory),
+                ui.amount(inventory),
                 None,
                 "the core must be protected in inventory"
             );
@@ -1033,7 +1142,7 @@ fn check_beacon_quest(
 
 fn check_carrying_limits(
     run: Res<SmokeRun>,
-    inventory: PlayerRead<Inventory>,
+    inventory: &Inventory,
     items: Res<Items>,
     mut step: ResMut<ArenaStep>,
     fixed: Res<Time<Fixed>>,

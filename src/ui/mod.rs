@@ -1,5 +1,6 @@
 use strum::VariantArray;
 
+pub(crate) mod consumable_hud;
 pub(crate) mod crafting_ui;
 pub(crate) mod death_screen;
 pub(crate) mod dialogue_ui;
@@ -94,6 +95,13 @@ const UUMMA_BAR_BOTTOM_PX: f32 = HEALTH_BAR_BOTTOM_PX + STATUS_BAR_HEIGHT_PX + S
 pub(crate) const STATUS_BAR_STACK_HEIGHT_PX: f32 =
     UUMMA_BAR_BOTTOM_PX + STATUS_BAR_HEIGHT_PX - STATUS_BAR_BOTTOM_PX;
 pub(crate) const HUD_SLOT_BG_ALPHA: f32 = 0.90;
+/// Border for a flank HUD slot whose action can currently be taken.
+pub(crate) const HUD_SLOT_BORDER: Color = Color::srgb(0.36, 0.78, 0.88);
+/// Greyed-out treatment shared by flank HUD slots whose action cannot
+/// currently be taken, so both flank icons speak the same language.
+pub(crate) const HUD_SLOT_UNAVAILABLE_BG_ALPHA: f32 = 0.65;
+pub(crate) const HUD_SLOT_UNAVAILABLE_BORDER: Color = Color::srgb(0.34, 0.38, 0.42);
+pub(crate) const HUD_SLOT_UNAVAILABLE_GLYPH_TINT: Color = Color::srgba(0.42, 0.44, 0.48, 0.45);
 
 /// Spawn a full-width absolute bottom HUD row aligned with the stacked pool bars.
 pub(crate) fn spawn_bottom_hud_row(commands: &mut Commands) -> Entity {
@@ -257,6 +265,7 @@ impl Plugin for GameUiPlugin {
             )
             .expect("the title font asset ID must accept the title font");
         app.add_plugins((
+            consumable_hud::ConsumableHudPlugin,
             dialogue_ui::DialogueUiPlugin,
             death_screen::DeathScreenPlugin,
             power_hud::PowerHudPlugin,
