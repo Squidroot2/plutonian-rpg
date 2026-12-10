@@ -48,6 +48,8 @@
         behavior: Broodmother(
             speed_mps: 1.4,
             bite: (range_m: 4.8, windup_seconds: 1.25, recovery_seconds: 2.05, damage: 34),
+            regeneration_delay_seconds: 6.0,
+            regeneration_health_per_second: 4.0,
         ),
     ),
     (

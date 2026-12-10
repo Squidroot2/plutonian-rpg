@@ -186,6 +186,19 @@ and award level-scaled XP.
   - **Retaliation opening:**
     after impact, her head and forebody rest low against the chamber floor in a clear recovery pause,
     giving melee loadouts a safe window to step in and strike before she coils upright again.
+  - **Natural regeneration:**
+    while she lives in one continuous chamber visit,
+    she gradually regains health through the shared combat recovery system.
+    A confirmed damaging hit restarts the post-hit delay,
+    and healing then resumes up to her maximum health and no further.
+    The delay outlasts a normal slam-and-retaliation cycle,
+    so a player who keeps landing hits in her openings makes lasting progress,
+    while a longer disengagement gives her time to recover lost ground.
+    Lethal damage ends recovery permanently for that run state:
+    the defeated queen stays defeated under the consequential rules above,
+    and recovery never recreates loot, grants XP, or advances the quest.
+    The exact delay and rate are Broodmother tuning in `data/enemies/catalog.enemy.ron`;
+    other creatures' regeneration is unchanged.
 - **Drone interaction:**
   ordinary ice worms patrol the perimeter of the brood chamber as her disposable drones.
   Players can pull and thin drones back toward the approach bend,
