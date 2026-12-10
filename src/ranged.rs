@@ -31,7 +31,7 @@ use crate::{
     enemy::no_dialogue,
     equipment::{Equipment, EquipmentSlot, WeaponKind},
     interaction::InteractionSystems,
-    inventory::{Inventory, InventoryNotice, ItemKind},
+    inventory::{Inventory, ItemKind},
     player::{Dodge, Player},
     ui::{HUD_TEXT_BACKING, menu_ui::PlayerMenu, text_style},
     weapon::{Hand, WeaponStance},
@@ -476,7 +476,6 @@ fn cycle(
         ),
         Without<Dead>,
     >,
-    mut notice: ResMut<InventoryNotice>,
     mut commands: Commands,
 ) {
     let Ok((
@@ -550,7 +549,6 @@ fn cycle(
                     equipment,
                     bag,
                     &mut cycle,
-                    &mut notice,
                     hand,
                     aiming,
                     blocking || casting || drinking,
@@ -594,7 +592,6 @@ fn try_fire(
     equipment: &Equipment,
     bag: &Inventory,
     cycle: &mut RangedCycle,
-    notice: &mut InventoryNotice,
     hand: Hand,
     aiming: bool,
     blocking: bool,
@@ -621,7 +618,6 @@ fn try_fire(
             return;
         }
         if bag.count(ItemKind::MethanePouch) == 0 {
-            notice.0 = "No methane pouches left. Find more to reload.".into();
             return;
         }
         cycle.phases[usize::from(hand)] = RangedPhase::Reloading { elapsed: 0.0, item };
@@ -872,6 +868,7 @@ mod tests {
         attributes::AttributeId,
         content::test_items,
         dialogue::Dialogue,
+        inventory::InventoryNotice,
         test_app::{base_app, finish_app},
     };
     use std::time::Duration;
@@ -1285,6 +1282,8 @@ mod tests {
             .expect("loaded pistol")
             .key;
         let target = ChamberTarget::Bag { item, key };
+        world.init_resource::<PlayerMenu>();
+        world.resource_mut::<PlayerMenu>().show(MenuTab::Inventory);
         world.trigger(HandleChamber {
             target,
             action: ChamberAction::Unload,
@@ -1479,9 +1478,9 @@ mod tests {
             );
             tap_reload(&mut app);
             assert_crosshair_status(&app, label, Some("Empty!"));
-            assert_eq!(
-                app.world().resource::<InventoryNotice>().0,
-                "No methane pouches left. Find more to reload."
+            assert!(
+                app.world().resource::<InventoryNotice>().0.is_empty(),
+                "an in-play reload refusal writes no notice"
             );
 
             app.world_mut()
@@ -1738,7 +1737,7 @@ mod tests {
     }
 
     #[test]
-    fn reload_without_pouches_fails_with_feedback_and_stays_empty() {
+    fn reload_without_pouches_fails_silently_and_stays_empty() {
         let mut app = test_app();
         app.world_mut()
             .resource_mut::<NextState<GameState>>()
@@ -1767,10 +1766,9 @@ mod tests {
             RangedPhase::Idle,
             "no reload starts without pouches"
         );
-        assert_eq!(
-            app.world().resource::<InventoryNotice>().0,
-            "No methane pouches left. Find more to reload.",
-            "the bag notice reports the failure like other impossible actions"
+        assert!(
+            app.world().resource::<InventoryNotice>().0.is_empty(),
+            "an in-play reload refusal writes no notice"
         );
         assert!(
             !app.world()
@@ -2679,7 +2677,7 @@ mod tests {
     }
 
     #[test]
-    fn reload_press_without_pouches_reports_the_empty_bag() {
+    fn reload_press_without_pouches_fails_silently() {
         let mut app = playing_app();
         let player = spawn_shooter(
             &mut app,
@@ -2696,10 +2694,7 @@ mod tests {
             .remove(ItemKind::MethanePouch, 3);
         tap_reload(&mut app);
         assert_eq!(phase_of(&app, player, Hand::Main), RangedPhase::Idle);
-        assert_eq!(
-            app.world().resource::<InventoryNotice>().0,
-            "No methane pouches left. Find more to reload.",
-        );
+        assert!(app.world().resource::<InventoryNotice>().0.is_empty());
         assert!(!is_loaded(&app, player, EquipmentSlot::MainHand));
     }
 

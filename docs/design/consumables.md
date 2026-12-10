@@ -214,7 +214,7 @@ so a player who knows casting already knows drinking:
   is still paused by recent hits;
   it does not also reset that clock.
 - With nothing equipped, or the equipped stack empty,
-  Use gives the standard notice and no drink starts.
+  Use starts no drink.
 
 **A completed drink at full health still consumes the potion.**
 This is a deliberate break from the manual pattern,

@@ -197,8 +197,7 @@ is parameterized by a weapon's profile.
   with aiming, reloading,
   and attacking.
 - With insufficient Uumma,
-  Q gives the standard notice
-  and no cast starts.
+  Q starts no cast.
   Pressing Q during another action
   is ignored; there is no
   input buffering.
