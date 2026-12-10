@@ -13,7 +13,7 @@ use crate::{
     powers::KnownPowers,
     save::RunSave,
     ui::menu_ui::{MenuTab, PlayerMenu},
-    world::{SessionEntity, SpawnWorld, WorldLayout},
+    world::{Area, SessionEntity, SpawnWorld, WorldLayout},
 };
 
 pub use crate::content::ItemKind;
@@ -65,6 +65,16 @@ pub struct Pickup<I = ItemKind> {
     pub item: I,
     pub quantity: u32,
 }
+
+/// The Area that owns a loose pickup entity.
+///
+/// Assigned when the pickup is created — initial supplies seed on the
+/// Surface, a player drop takes the player's current Area, and a restored
+/// pickup takes its saved Area — so ownership never depends on inferring
+/// an Area from its position. Authored pickups carry the same marker
+/// alongside their [`PlacedPickup`] placement.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct PickupArea(pub(crate) Area);
 #[derive(Event)]
 pub struct DropRequest {
     pub key: InventoryKey,
@@ -197,12 +207,16 @@ fn spawn_initial_pickup(
     item: ItemKind,
     position: Vec3,
 ) {
+    // Fresh-run seed stock and arena loot both lie on the Surface; a
+    // checkpoint load replaces this seeding with the saved stacks instead
+    // of recreating them.
     let entity = spawn_pickup(
         items,
         commands,
         assets,
         gltfs,
         Pickup { item, quantity: 1 },
+        Area::Surface,
         position,
     );
     commands.entity(entity).insert(NeedsPickupGrounding);
@@ -255,6 +269,7 @@ fn spawn_loot(
                 &assets,
                 &gltfs,
                 pickup.stack,
+                pickup.area,
                 pickup.position.into(),
             );
         }
@@ -320,6 +335,7 @@ fn spawn_authored_pickups(
             assets,
             gltfs,
             placement.stack,
+            placement.area,
             placement.position.into(),
         );
         commands.entity(entity).insert((
@@ -338,6 +354,7 @@ pub fn spawn_pickup(
     assets: &GameAssets,
     gltfs: &Assets<Gltf>,
     pickup: Pickup,
+    area: Area,
     position: Vec3,
 ) -> Entity {
     commands
@@ -345,6 +362,7 @@ pub fn spawn_pickup(
             SessionEntity,
             Name::new(items[pickup.item].name().to_owned()),
             pickup,
+            PickupArea(area),
             PendingScene,
             WorldAssetRoot(gltfs.get(&assets.pickups[&pickup.item]).expect("pickup glTF assets must remain loaded after validation so initial and dropped pickups can be spawned").scenes[0].clone()),
             Transform::from_translation(position),
@@ -386,6 +404,7 @@ pub(crate) fn renew_pickups(
                 &assets,
                 &gltfs,
                 placement.stack,
+                placement.area,
                 ground_position(&spatial, placement.position.into()),
             );
             commands.entity(entity).insert(PlacedPickup {
@@ -461,7 +480,7 @@ fn drop_items(
     state: Res<State<GameState>>,
     menu: Res<PlayerMenu>,
     mut inventory: PlayerWrite<Inventory>,
-    players: Query<(Entity, &Transform), With<Player>>,
+    players: Query<(Entity, &Transform, &Player), With<Player>>,
     spatial: SpatialQuery,
     mut notice: ResMut<InventoryNotice>,
     mut commands: Commands,
@@ -471,7 +490,7 @@ fn drop_items(
     if *state.get() != GameState::Playing || !menu.accepts(MenuTab::Inventory) {
         return;
     }
-    let Ok((entity, transform)) = players.single() else {
+    let Ok((entity, transform, player)) = players.single() else {
         return;
     };
     let Some(item) = inventory.entry(request.key).map(|entry| entry.item) else {
@@ -487,6 +506,7 @@ fn drop_items(
             &assets,
             &gltfs,
             pickup,
+            player.area,
             placement.expect("a successful drop requires an accepted world placement"),
         );
         notice.0 = format!("Dropped {} x{}", items[item].name(), request.quantity);

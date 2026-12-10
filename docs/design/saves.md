@@ -270,7 +270,7 @@ Each entry has a container-local `key`, a catalog `item` ID,
 and `contents` of either `{"Stack": {"quantity": n}}` or `{"Individual": {"loaded": boolean}}`.
 Equipment maps slot names to item IDs.
 `equipped_consumable` is a consumable item ID or `null` if none is equipped.
-Pickups contain a stack and a three-coordinate position.
+Pickups contain a stack, their owning Area, and a three-coordinate position.
 Each encounter and persistent NPC records its position, quaternion rotation, and boolean `dead` flag,
 plus the NPC's flee state where it has one.
 Dead consequential corpses with unlooted stacks add an entry

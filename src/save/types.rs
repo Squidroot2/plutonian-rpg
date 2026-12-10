@@ -40,6 +40,8 @@ impl EncounterId {
 
 #[derive(
     Clone,
+    Debug,
+    PartialEq,
     bitcode::Encode,
     bitcode::Decode,
     serde::Serialize,
@@ -49,6 +51,7 @@ impl EncounterId {
 #[schemars(deny_unknown_fields)]
 pub(crate) struct SavedPickup<K = ItemKind> {
     pub(crate) stack: Pickup<K>,
+    pub(crate) area: Area,
     pub(crate) position: [f32; 3],
 }
 

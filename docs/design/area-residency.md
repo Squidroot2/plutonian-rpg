@@ -121,11 +121,12 @@ The save schema already covers the persistent quest and world flags,
 per-Area respawn days, authored pickup IDs, encounter and NPC records,
 and consequential corpse loot.
 Encounter and authored pickup ownership comes from their placement or owning feature.
-Loose pickups are the gap:
-[`SavedPickup`](../../src/save/types.rs) records a stack and position without an Area,
-and the player can drop items in an interior and later save at the Surface bed.
-Give saved loose pickups an explicit Area so their ownership does not depend on the map's coordinates.
-Make the corresponding save-version bump and update the schema and fixtures
+Loose pickups record their owning Area explicitly:
+[`SavedPickup`](../../src/save/types.rs) stores a stack, an Area, and a position,
+assigned when each pickup is created rather than inferred from the map's coordinates,
+so the player can drop items in an interior and later save at the Surface bed.
+The live Area records carry the same remaining stacks for absent Areas,
+and a bed save combines them with the resident Area's pickups
 under the [current-version-only save rules](saves.md#file-format).
 Live-only state such as wounded health, disposable corpse loot, and convoy route progress
 does not change what a bed save promises to restore.

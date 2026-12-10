@@ -75,6 +75,12 @@ pub(super) struct LiveNpc {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct LiveAreaState {
     pub(super) encounters: BTreeMap<EncounterId, LiveEncounter>,
+    /// Remaining loose pickup stacks in this Area, keyed by nothing but
+    /// their stack, owning Area, and pose: loose pickups have no stable
+    /// ID, so identical stacks at one pose stay distinct entries.
+    /// Authored pickups are excluded; they rebuild from the placement
+    /// catalog and the collected-ID set instead.
+    pub(super) pickups: Vec<SavedPickup>,
     pub(super) npcs: BTreeMap<NpcId, LiveNpc>,
     /// Full merchant clones, so a later restock keeps each trader's own
     /// baseline stock and purse.
@@ -209,6 +215,19 @@ impl LiveAreaRecords {
         (encounters, corpse_loot, contributions)
     }
 
+    /// The checkpoint view of absent loose pickups, in capture order.
+    /// Resident Areas contribute their entities at bed-save time, so
+    /// merging this with the resident capture cannot duplicate a stack.
+    pub(super) fn absent_pickups(&self) -> Vec<SavedPickup> {
+        let mut pickups = Vec::new();
+        for area in Area::VARIANTS.iter().copied() {
+            if self.is_absent(area) {
+                pickups.extend(self.state(area).pickups.iter().cloned());
+            }
+        }
+        pickups
+    }
+
     pub(super) fn absent_npcs(&self) -> BTreeMap<NpcId, SavedNpc> {
         let mut npcs = BTreeMap::new();
         for area in Area::VARIANTS.iter().copied() {
@@ -293,6 +312,18 @@ pub(super) fn capture_area_records(world: &mut World, area: Area) {
                         corpse_drop: drop.map(CorpseDrop::snapshot),
                     },
                 );
+            }
+        }
+    }
+    {
+        let mut query = world.query::<(&Pickup, &Transform, &PickupArea, Option<&PlacedPickup>)>();
+        for (stack, transform, owner, placed) in query.iter(world) {
+            if placed.is_none() && owner.0 == area {
+                state.pickups.push(SavedPickup {
+                    stack: *stack,
+                    area: owner.0,
+                    position: transform.translation.to_array(),
+                });
             }
         }
     }
@@ -382,6 +413,7 @@ pub(super) fn restore_area_records(world: &mut World, area: Area, mode: LiveRest
     restore_encounters(world, &state, mode);
     restore_npcs(world, &state, mode);
     restore_merchants(world, &state);
+    restore_pickups(world, area, &state);
     if let Some(saved) = &state.caravan {
         apply_saved_pose(world, saved);
     }
@@ -591,6 +623,64 @@ fn restore_merchants(world: &mut World, state: &LiveAreaState) {
             .expect("record found while collecting entities")
             .clone();
         world.entity_mut(entity).insert(merchant);
+    }
+}
+
+/// Reconcile freshly spawned loose pickups with this Area's record.
+///
+/// Unlike actors, loose pickups have no authored fresh spawn to mutate,
+/// so the rebuilt Area may arrive with checkpoint or seed stacks (or
+/// none at all). Keep only the stacks the record still holds — a pickup
+/// collected before leaving must not reappear — and spawn any recorded
+/// stack the fresh build missed, matching identical stacks one-to-one
+/// so duplicates in the record stay distinct. Authored pickups rebuild
+/// from the placement catalog and are left untouched. Restoring again
+/// matches every record entry and changes nothing.
+#[allow(
+    dead_code,
+    reason = "Area transfers in #537 call this; #534 exercises it headless"
+)]
+fn restore_pickups(world: &mut World, area: Area, state: &LiveAreaState) {
+    let mut remaining = state.pickups.clone();
+    let existing: Vec<(Entity, Pickup, Area, [f32; 3])> = {
+        let mut query = world.query::<(
+            Entity,
+            &Pickup,
+            &PickupArea,
+            &Transform,
+            Option<&PlacedPickup>,
+        )>();
+        query
+            .iter(world)
+            .filter_map(|(entity, stack, owner, transform, placed)| {
+                (placed.is_none() && owner.0 == area).then_some((
+                    entity,
+                    *stack,
+                    owner.0,
+                    transform.translation.to_array(),
+                ))
+            })
+            .collect()
+    };
+    for (entity, stack, owner, position) in existing {
+        match remaining.iter().position(|record| {
+            record.stack == stack && record.area == owner && record.position == position
+        }) {
+            Some(index) => {
+                remaining.remove(index);
+            }
+            None => {
+                world.despawn(entity);
+            }
+        }
+    }
+    for pickup in remaining {
+        world.spawn((
+            SessionEntity,
+            pickup.stack,
+            PickupArea(pickup.area),
+            Transform::from_translation(pickup.position.into()),
+        ));
     }
 }
 

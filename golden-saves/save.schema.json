@@ -156,6 +156,15 @@
     "npcs"
   ],
   "$defs": {
+    "Area": {
+      "description": "Identifies the part of the loaded world an actor or object occupies.",
+      "type": "string",
+      "enum": [
+        "Surface",
+        "OldRelay",
+        "WormNest"
+      ]
+    },
     "BackgroundId": {
       "description": "The eight starting professions a new character picks from after name entry.\nA background only decides starting state; it has no ongoing effects.",
       "type": "string",
@@ -778,6 +787,9 @@
     "SavedPickup": {
       "type": "object",
       "properties": {
+        "area": {
+          "$ref": "#/$defs/Area"
+        },
         "position": {
           "type": "array",
           "items": {
@@ -794,6 +806,7 @@
       "additionalProperties": false,
       "required": [
         "stack",
+        "area",
         "position"
       ]
     },

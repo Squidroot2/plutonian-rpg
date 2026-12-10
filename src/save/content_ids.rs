@@ -152,6 +152,7 @@ pub(super) fn wire_snapshot(snapshot: &Snapshot) -> WireSnapshot {
                     item: string_item(pickup.stack.item),
                     quantity: pickup.stack.quantity,
                 },
+                area: pickup.area,
                 position: pickup.position,
             })
             .collect(),
@@ -321,6 +322,7 @@ pub(super) fn into_snapshot(
                         item: parse_item(&pickup.stack.item)?,
                         quantity: pickup.stack.quantity,
                     },
+                    area: pickup.area,
                     position: pickup.position,
                 })
             })
