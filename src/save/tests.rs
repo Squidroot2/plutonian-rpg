@@ -3651,6 +3651,17 @@ fn validation_rejects_future_worm_nest_kill_day() {
     assert!(!snapshot.is_valid());
 }
 
+/// Catalogs and stub pickup assets so live restoration can spawn a
+/// recorded stack the fresh build missed, with its scene attached.
+fn insert_pickup_stubs(world: &mut World) {
+    let items = test_items().clone();
+    world.insert_resource(items.clone());
+    let mut gltfs = Assets::<bevy::gltf::Gltf>::default();
+    let pickup_handle = gltfs.add(crate::loading::test_gltf());
+    world.insert_resource(gltfs);
+    world.insert_resource(crate::loading::GameAssets::test_stub(&items, pickup_handle));
+}
+
 fn live_world() -> World {
     let mut world = World::new();
     world.insert_resource(crate::content::test_placements().clone());
@@ -3658,6 +3669,7 @@ fn live_world() -> World {
     world.init_resource::<OutpostSecurity>();
     world.init_resource::<Messages<ActorDefeated>>();
     world.insert_resource(test_journal());
+    insert_pickup_stubs(&mut world);
     world
 }
 
@@ -4970,19 +4982,12 @@ fn live_reentry_restores_only_the_requested_area_pickups_and_keeps_collected_sto
         world.despawn(entity);
     }
 
-    // A fresh build that naively replays checkpoint and seed stacks for
-    // both Areas at the shared pose, plus the collected supply.
+    // A fresh build that replays the Surface stack at the shared pose
+    // and re-seeds the collected supply, but misses the nest drop.
     let fresh_surface = world
         .spawn((
             shared_stack,
             PickupArea(Area::Surface),
-            Transform::from_translation(shared),
-        ))
-        .id();
-    let fresh_nest = world
-        .spawn((
-            shared_stack,
-            PickupArea(Area::WormNest),
             Transform::from_translation(shared),
         ))
         .id();
@@ -5012,6 +5017,7 @@ fn live_reentry_restores_only_the_requested_area_pickups_and_keeps_collected_sto
         .id();
 
     restore_area_records(&mut world, Area::WormNest, LiveRestoreMode::Reentry);
+    world.flush();
 
     let records = world.resource::<LiveAreaRecords>();
     assert_eq!(
@@ -5023,7 +5029,6 @@ fn live_reentry_restores_only_the_requested_area_pickups_and_keeps_collected_sto
         }],
         "only the nest drop at the shared pose was recorded for the nest"
     );
-    assert!(world.get_entity(fresh_nest).is_ok(), "nest drop kept");
     assert!(
         world.get_entity(fresh_supply).is_err(),
         "collected initial supply stays gone"
@@ -5036,9 +5041,25 @@ fn live_reentry_restores_only_the_requested_area_pickups_and_keeps_collected_sto
         world.get_entity(fresh_authored).is_ok(),
         "authored left alone"
     );
+    // The recorded nest drop the fresh build missed respawns as a full
+    // pickup entity under its owning Area, scene attached.
+    let restored_nest = {
+        let mut query = world.query::<(Entity, &Pickup, &PickupArea, Option<&PlacedPickup>)>();
+        query
+            .iter(&world)
+            .find_map(|(entity, stack, owner, placed)| {
+                (placed.is_none() && owner.0 == Area::WormNest && *stack == shared_stack)
+                    .then_some(entity)
+            })
+            .expect("recorded nest drop respawned")
+    };
     assert_eq!(
-        world.get::<PickupArea>(fresh_nest).map(|owner| owner.0),
+        world.get::<PickupArea>(restored_nest).map(|owner| owner.0),
         Some(Area::WormNest)
+    );
+    assert!(
+        world.get::<WorldAssetRoot>(restored_nest).is_some(),
+        "restored with its pickup scene"
     );
 
     restore_area_records(&mut world, Area::Surface, LiveRestoreMode::Reentry);

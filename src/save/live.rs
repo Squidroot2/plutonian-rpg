@@ -632,10 +632,13 @@ fn restore_merchants(world: &mut World, state: &LiveAreaState) {
 /// so the rebuilt Area may arrive with checkpoint or seed stacks (or
 /// none at all). Keep only the stacks the record still holds — a pickup
 /// collected before leaving must not reappear — and spawn any recorded
-/// stack the fresh build missed, matching identical stacks one-to-one
-/// so duplicates in the record stay distinct. Authored pickups rebuild
-/// from the placement catalog and are left untouched. Restoring again
-/// matches every record entry and changes nothing.
+/// stack the fresh build missed as a full pickup entity with its scene,
+/// matching identical stacks one-to-one so duplicates in the record
+/// stay distinct. Authored pickups rebuild from the placement catalog
+/// and are left untouched. Restoring again matches every record entry
+/// and changes nothing. Spawning a missed stack requires the `Items`,
+/// `GameAssets`, and `Assets<Gltf>` resources in the world, as the
+/// running game always has them.
 #[allow(
     dead_code,
     reason = "Area transfers in #537 call this; #534 exercises it headless"
@@ -675,12 +678,27 @@ fn restore_pickups(world: &mut World, area: Area, state: &LiveAreaState) {
         }
     }
     for pickup in remaining {
-        world.spawn((
-            SessionEntity,
+        // Resolve the display name and scene from catalogs before
+        // taking Commands from the world, so the restored stack spawns
+        // as a visible pickup exactly like a fresh one.
+        let (name, scene) = {
+            let items = world.resource::<Items>();
+            let assets = world.resource::<GameAssets>();
+            let gltfs = world.resource::<Assets<Gltf>>();
+            (
+                items[pickup.stack.item].name().to_owned(),
+                pickup_scene(assets, gltfs, pickup.stack.item),
+            )
+        };
+        let mut commands = world.commands();
+        spawn_pickup_with_scene(
+            &mut commands,
+            scene,
+            name,
             pickup.stack,
-            PickupArea(pickup.area),
-            Transform::from_translation(pickup.position.into()),
-        ));
+            pickup.area,
+            pickup.position.into(),
+        );
     }
 }
 

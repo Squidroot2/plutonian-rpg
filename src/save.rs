@@ -75,7 +75,11 @@ use crate::{
     interaction::{
         ActiveChest, ActiveRack, CorpseLoot, InteractionSystems, LootTarget, Nearby, Target,
     },
-    inventory::{Inventory, InventoryNotice, ItemKind, Pickup, PickupArea},
+    inventory::{
+        Inventory, InventoryNotice, ItemKind, Pickup, PickupArea, pickup_scene,
+        spawn_pickup_with_scene,
+    },
+    loading::GameAssets,
     nemi::{self, FleeState, Nemi, SavedFleeState},
     player::{CharacterProgress, MovementInput, Player, SavedProgress},
     powers::KnownPowers,
