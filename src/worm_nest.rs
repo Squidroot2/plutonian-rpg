@@ -97,17 +97,21 @@ pub(crate) fn spawn_surface_entrance(commands: &mut Commands) {
 }
 
 /// Activates the Worm Nest quest whenever `worm_nest` is in `discovered` during Outpost sessions.
+/// Returns `true` only when this pass recorded the discovery,
+/// so callers can mark the journal changed exactly then.
 pub(crate) fn sync_discovery_quest(
     journal: &mut QuestJournal,
     discovered: &DiscoveredLocations,
     layout: WorldLayout,
-) {
+) -> bool {
     if layout == WorldLayout::Campaign
         && discovered.0.contains(&LOCATION_ID)
         && !journal.has_occurred(QuestAction::DiscoveredWormNest)
     {
         journal.record(QuestAction::DiscoveredWormNest);
+        return true;
     }
+    false
 }
 
 pub(crate) struct WormNestPlugin;

@@ -21,7 +21,10 @@ use crate::{
         text_style,
     },
 };
-use bevy::{input::mouse::AccumulatedMouseScroll, prelude::*, ui::RelativeCursorPosition};
+use bevy::{
+    input::mouse::AccumulatedMouseScroll, picking::hover::PickingInteraction, prelude::*,
+    ui::RelativeCursorPosition,
+};
 
 pub(crate) struct DialogueUiPlugin;
 
@@ -33,7 +36,7 @@ struct Panel;
 struct ScrollPane;
 
 #[derive(Component)]
-struct ButtonChoice {
+pub(crate) struct ButtonChoice {
     revision: u64,
     choice: Choice,
 }
@@ -41,6 +44,8 @@ struct ButtonChoice {
 impl Plugin for DialogueUiPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<ShopUnlocks>()
+            .init_resource::<Hover>()
+            .add_systems(Update, select_hovered.before(render))
             .add_systems(
                 Update,
                 render.after(InteractionSystems).after(react_to_player_hit),
@@ -211,6 +216,52 @@ fn choose(
     }
 }
 
+/// Track hover changes so a stationary pointer does not override keyboard selection.
+#[derive(Resource, Default)]
+struct Hover(Option<Choice>);
+
+fn select_hovered(
+    mut hover: ResMut<Hover>,
+    mut dialogue: ResMut<Dialogue>,
+    state: Res<State<GameState>>,
+    buttons: Query<(&ButtonChoice, Option<&PickingInteraction>)>,
+) {
+    if *state.get() != GameState::Playing {
+        if hover.0.is_some() {
+            hover.0 = None;
+        }
+        return;
+    }
+    let hovered = buttons.iter().find_map(|(button, interaction)| {
+        matches!(
+            interaction,
+            Some(PickingInteraction::Hovered | PickingInteraction::Pressed)
+        )
+        .then_some(button.choice.clone())
+    });
+    if hovered == hover.0 {
+        return;
+    }
+    hover.0 = hovered.clone();
+    let Some(choice) = hovered else {
+        return;
+    };
+    if !matches!(
+        dialogue.screen(),
+        Some(Screen::Conversation {
+            page: Page::Topics,
+            ..
+        })
+    ) {
+        return;
+    }
+    match choice {
+        Choice::Topic(id) => dialogue.select_topic(Some(id)),
+        Choice::Goodbye => dialogue.select_topic(None),
+        Choice::Continue => {}
+    }
+}
+
 fn scroll(
     wheel: Res<AccumulatedMouseScroll>,
     mut panes: Query<(&RelativeCursorPosition, &mut ScrollPosition), With<ScrollPane>>,
@@ -219,5 +270,246 @@ fn scroll(
         for (cursor, mut position) in &mut panes {
             scroll_hovered(wheel.delta.y, cursor, &mut position);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{dialogue::test_catalog, player::Player, quest::QuestJournal};
+    use bevy::{
+        asset::AssetPlugin,
+        camera::NormalizedRenderTarget,
+        input::InputPlugin,
+        picking::{
+            hover::PickingInteraction,
+            pointer::{Location, PointerAction, PointerId, PointerInput},
+        },
+        state::app::StatesPlugin,
+        ui::{UiGlobalTransform, UiPlugin},
+        window::{Window, WindowRef, WindowResolution},
+    };
+
+    fn dialogue_app() -> App {
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            StatesPlugin,
+            AssetPlugin::default(),
+            bevy::image::ImagePlugin::default(),
+            InputPlugin,
+            bevy::picking::DefaultPickingPlugins,
+            UiPlugin,
+            bevy::text::TextPlugin,
+            bevy::camera::visibility::VisibilityPlugin,
+            bevy::transform::TransformPlugin,
+            bevy::mesh::MeshPlugin,
+            DialogueUiPlugin,
+        ))
+        .insert_state(GameState::Playing)
+        .init_asset::<Font>()
+        .init_asset::<bevy::image::Image>()
+        .init_asset::<bevy::image::TextureAtlasLayout>()
+        .init_resource::<DialogueRegistry>()
+        .init_resource::<DialogueClick>()
+        .init_resource::<Keybinds>()
+        .insert_resource(QuestJournal::default())
+        .insert_resource(test_catalog())
+        .add_message::<bevy::window::WindowEvent>();
+        let world = app.world_mut();
+        world.spawn((
+            Player::default(),
+            Inventory::<crate::inventory::ItemKind>::default(),
+            AttributeRanks::default(),
+        ));
+        let mut dialogue = Dialogue::default();
+        dialogue.show_notice_text("a notice");
+        world.insert_resource(dialogue);
+        world.spawn((
+            Window {
+                resolution: WindowResolution::new(1280, 800),
+                focused: true,
+                ..default()
+            },
+            bevy::window::PrimaryWindow,
+        ));
+        world.spawn((
+            Camera3d::default(),
+            Camera {
+                viewport: Some(bevy::camera::Viewport {
+                    physical_position: UVec2::ZERO,
+                    physical_size: UVec2::new(1280, 800),
+                    ..default()
+                }),
+                ..default()
+            },
+        ));
+        app
+    }
+
+    fn laid_out_button(app: &mut App) -> (Entity, Vec2) {
+        for _ in 0..30 {
+            app.update();
+            let world = app.world_mut();
+            let found = {
+                let mut query =
+                    world.query::<(Entity, &ButtonChoice, &ComputedNode, &UiGlobalTransform)>();
+                query
+                    .iter(world)
+                    .find(|(_, choice, layout, _)| {
+                        matches!(choice.choice, Choice::Continue)
+                            && layout.size().min_element() > 0.0
+                    })
+                    .map(|(entity, _, _, transform)| (entity, transform.translation))
+            };
+            if let Some((entity, translation)) = found {
+                let scale = world
+                    .query_filtered::<&Window, With<bevy::window::PrimaryWindow>>()
+                    .single(world)
+                    .expect("primary window for pointer location")
+                    .scale_factor();
+                return (entity, translation / scale);
+            }
+        }
+        panic!("dialogue Continue button never laid out");
+    }
+
+    fn send_pointer(app: &mut App, action: PointerAction, position: Vec2) {
+        let world = app.world_mut();
+        let window = world
+            .query_filtered::<Entity, With<bevy::window::PrimaryWindow>>()
+            .single(world)
+            .expect("primary window for pointer input");
+        let location = Location {
+            target: NormalizedRenderTarget::Window(
+                WindowRef::Primary
+                    .normalize(Some(window))
+                    .expect("primary window must normalize"),
+            ),
+            position,
+        };
+        world.write_message(PointerInput::new(PointerId::Mouse, location, action));
+    }
+
+    #[test]
+    fn window_coordinate_click_on_continue_sets_dialogue_click() {
+        let mut app = dialogue_app();
+        let (button, position) = laid_out_button(&mut app);
+        let revision = app.world().resource::<Dialogue>().revision();
+
+        send_pointer(
+            &mut app,
+            PointerAction::Move { delta: Vec2::ZERO },
+            position,
+        );
+        app.update();
+        app.update();
+        assert_eq!(
+            app.world().get::<PickingInteraction>(button),
+            Some(&PickingInteraction::Hovered),
+            "moving over the Continue button must hover it"
+        );
+
+        send_pointer(
+            &mut app,
+            PointerAction::Press(PointerButton::Primary),
+            position,
+        );
+        app.update();
+        send_pointer(
+            &mut app,
+            PointerAction::Release(PointerButton::Primary),
+            position,
+        );
+        app.update();
+        app.update();
+
+        let click = app.world().resource::<DialogueClick>().0.clone();
+        assert!(
+            matches!(click, Some((rev, Choice::Continue)) if rev == revision),
+            "window-coordinate click must choose Continue at the shown revision"
+        );
+    }
+
+    #[test]
+    fn hover_selects_topic_without_overriding_later_keyboard_selection() {
+        use crate::{dialogue::Speaker, world::Area};
+        use bevy::ecs::system::RunSystemOnce;
+
+        let catalog = test_catalog();
+        let profile = catalog
+            .profile("nemi")
+            .expect("the shipped catalogue must carry the Nemi profile");
+        let journal = QuestJournal::default();
+        let inventory = Inventory::<crate::inventory::ItemKind>::default();
+        let registry = DialogueRegistry::default();
+        let context = crate::dialogue::DialogueContextRef {
+            journal: &journal,
+            inventory: &inventory,
+            can_trade: false,
+        };
+        let topics: Vec<String> = profile
+            .available_topics(&registry, &context)
+            .map(|topic| topic.id.clone())
+            .collect();
+        assert!(
+            topics.len() >= 2,
+            "hover test needs two topics to move between"
+        );
+
+        let mut world = World::new();
+        world.insert_resource(State::new(GameState::Playing));
+        let speaker = Speaker::new("nemi", Area::Surface, 0.0);
+        let mut dialogue = Dialogue::default();
+        dialogue.start(Entity::PLACEHOLDER, &speaker, profile, None);
+        world.insert_resource(dialogue);
+        world.init_resource::<Hover>();
+        let first = world
+            .spawn((
+                ButtonChoice {
+                    revision: 0,
+                    choice: Choice::Topic(topics[0].clone()),
+                },
+                PickingInteraction::Hovered,
+            ))
+            .id();
+        let second = world
+            .spawn(ButtonChoice {
+                revision: 0,
+                choice: Choice::Topic(topics[1].clone()),
+            })
+            .id();
+
+        world
+            .run_system_once(select_hovered)
+            .expect("hover selects the hovered topic");
+        assert_eq!(
+            world.resource::<Dialogue>().selected_topic(),
+            Some(topics[0].as_str())
+        );
+
+        // Keyboard selection takes over while the pointer stays parked.
+        world
+            .resource_mut::<Dialogue>()
+            .select_topic(Some(topics[1].clone()));
+        world
+            .run_system_once(select_hovered)
+            .expect("stationary hover");
+        assert_eq!(
+            world.resource::<Dialogue>().selected_topic(),
+            Some(topics[1].as_str()),
+            "a stationary pointer must not override keyboard selection"
+        );
+
+        // Moving the pointer to the other row selects it again.
+        world.entity_mut(first).remove::<PickingInteraction>();
+        world.entity_mut(second).insert(PickingInteraction::Hovered);
+        world
+            .run_system_once(select_hovered)
+            .expect("hover the other topic");
+        assert_eq!(
+            world.resource::<Dialogue>().selected_topic(),
+            Some(topics[1].as_str())
+        );
     }
 }

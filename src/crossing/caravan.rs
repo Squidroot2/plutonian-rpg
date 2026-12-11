@@ -372,33 +372,46 @@ fn spawn_stationed_speaker(
     });
 }
 
+/// Outcome of one crossing-discovery sync pass.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct CrossingSync {
+    /// Any discovery was recorded this pass,
+    /// so callers can mark the journal changed exactly then.
+    pub(crate) recorded: bool,
+    /// The overlook discovery was recorded this pass,
+    /// so the caller can fire its one-time notice.
+    pub(crate) overlook_first: bool,
+}
+
 /// Record crossing, inn, and overlook discoveries during Campaign runs.
-/// Returns `true` only on the frame the overlook discovery is first recorded,
-/// so the caller can fire its one-time notice.
 pub(crate) fn sync_crossing_discoveries(
     journal: &mut QuestJournal,
     discovered: &DiscoveredLocations,
     layout: WorldLayout,
-) -> bool {
+) -> CrossingSync {
+    let mut sync = CrossingSync::default();
     if layout != WorldLayout::Campaign {
-        return false;
+        return sync;
     }
     if discovered.0.contains(&CROSSING_LOCATION_ID)
         && !journal.has_occurred(QuestAction::DiscoveredCrossing)
     {
         journal.record(QuestAction::DiscoveredCrossing);
+        sync.recorded = true;
     }
     if discovered.0.contains(&INN_LOCATION_ID) && !journal.has_occurred(QuestAction::DiscoveredInn)
     {
         journal.record(QuestAction::DiscoveredInn);
+        sync.recorded = true;
     }
     if discovered.0.contains(&OVERLOOK_LOCATION_ID)
         && !journal.has_occurred(QuestAction::DiscoveredOverlook)
     {
         journal.record(QuestAction::DiscoveredOverlook);
-        return true;
+        sync.recorded = true;
+        sync.overlook_first = true;
     }
-    false
+    sync
 }
 
 fn examine_samples(context: &mut DialogueContextMut<'_>) -> ReplyId {
