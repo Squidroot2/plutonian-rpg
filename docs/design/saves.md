@@ -1,21 +1,23 @@
 # Save and Recovery Design
 
-This document describes the bed checkpoint, save file, title loading, and
-combat death recovery implemented by the [`save` module](../../src/save/mod.rs)
+This document defines the multi-bed checkpoint design for bed saving,
+title loading, and combat death recovery.
+The existing single-bed implementation is owned by the [`save` module](../../src/save/mod.rs)
 and [`src/loading.rs`](../../src/loading.rs).
 The save system persists selected gameplay state and rebuilds the ECS session
 from it; it does not serialize the live Bevy world.
 
 ## Goals and boundaries
 
-- The starting tent bed is the only save point.
-  The crossing inn offers **Sleep** with the same day turnover,
-  healing, meal clearing, and renewal.
-  Its rest leaves the save files and the run checkpoint untouched,
-  so **Continue** after death still returns to the tent checkpoint.
+- Every bed offers **Sleep** and **Sleep and Save**, including beds in interior Areas.
+  The crossing inn bed is the first additional checkpoint.
+- **Sleep** changes the live day and world but leaves the checkpoint and files unchanged.
+  Only a successful **Sleep and Save** replaces the checkpoint.
 - Each bed save creates a separate file with no fixed save count.
 - Starting a fresh run does not erase the existing disk save.
-- Combat defeat rolls the current run back to its most recent bed checkpoint.
+- Combat defeat rolls the current run back to the selected file's checkpoint
+  or the latest successful bed save since loading it.
+  The player returns to that checkpoint's bed.
 - Falling recovery remains a separate path and preserves current progress.
 - Both sleep choices restore every living actor in every area to full health.
 - Combat recovery restores the player to full health.
@@ -25,6 +27,33 @@ from it; it does not serialize the live Bevy world.
 Keeping these separate lets a fresh run leave an older disk save available,
 while deaths in the new run still restart at its beginning until the player
 saves at a bed.
+
+## Checkpoint identity and decisions
+
+Each file contains one complete checkpoint and the stable identity of the bed
+where it was saved, not a separate snapshot for every bed.
+This keeps rollback unambiguous and avoids duplicating world state;
+older files remain independently loadable checkpoints.
+The bed identity resolves through authored content to its Area and a safe,
+grounded player arrival pose near that bed.
+It is not a transient entity ID or the player's arbitrary position at save time.
+The starting tent has its own stable identity;
+a fresh run or death before the first save still starts at the usual starting point.
+
+Loading a file and continuing after death use the same saved bed and world snapshot.
+A failed save changes neither the checkpoint, its origin, nor the live sleep effects.
+Sleeping without saving cannot move the rollback target, even at a different bed.
+If a saved bed identity is unknown or cannot be resolved,
+the file is unreadable and cannot be loaded;
+the game does not silently substitute another bed.
+Stable identities must therefore survive content changes unless invalidating the save is intended.
+
+The file-per-save layout and the title and pause load lists stay as they are:
+no per-bed slots, checkpoint picker, or list redesign is needed.
+The latest successful save is the rollback target,
+not the latest bed visited or slept in without saving.
+The existing one-checkpoint model is retained with an origin added,
+rather than storing a checkpoint per bed.
 
 ## Snapshot contents
 
@@ -64,7 +93,7 @@ saves at a bed.
 
 The checkpoint records whether each saved actor is dead.
 Living actors load at their current maximum health, and defeated actors remain defeated.
-The player is spawned at the configured starting point with the saved
+The player is spawned at the saved bed's arrival pose, in its Area, with the saved
 progression, inventory, equipment and experience restored as session state.
 After the Loading-to-Playing transition, the game applies saved poses,
 defeated state, contribution credit, and any saved corpse loot for Nemi, the auditor, the innkeeper, and encounters.
@@ -91,7 +120,7 @@ contribution credit, flee state, full merchant state, the guards' shared
 hostility, and the caravan's route progress.
 Loose pickups are part of the records too:
 each remaining stack is kept with its owning Area and position,
-so an absent interior's drops survive a bed save at the Surface bed
+so an absent Area's drops survive a bed save in another Area
 and return on re-entry.
 Starting or loading a run replaces the records,
 and combat-death rollback still restores only the checkpoint.
@@ -123,7 +152,7 @@ renewing authored pickups are forgotten without spawning,
 and absent merchants restock when due.
 A bed save assembles its snapshot from resident capture
 plus the checkpoint view of absent records,
-so an absent interior still contributes its durable defeats,
+so every absent Area still contributes its durable defeats,
 consequential corpse loot, loose pickup stacks, and contribution credit.
 Sleep effects commit to the live records only after a bed write succeeds,
 so a failed save leaves live state and the checkpoint untouched.
@@ -136,6 +165,10 @@ The current schema is the version defined by the save header in `src/save/save.r
 It stores the player name in the snapshot and restores it when the run is loaded.
 It encodes item, encounter, dungeon, pickup, and NPC IDs as strings.
 Persistent NPC state is stored alongside the snapshot payload.
+The wire snapshot also carries the checkpoint bed's stable string ID;
+the ID resolves to the authored Area and arrival pose on load.
+Validation rejects missing, unknown, or unresolvable bed IDs.
+The inspector JSON, creation tool, and schema expose the same required identity.
 
 There is no backward compatibility.
 When the schema changes,
@@ -181,8 +214,12 @@ The former `save.bin` is ignored.
 
 Interaction selects the bed through the shared nearby and line-of-sight
 interaction rules and emits `SaveAtBed`.
-The save system accepts the request only while playing, on the surface, with a
-living player, a unique Nemi actor and no pending state transition.
+The save system accepts a valid bed request while playing,
+with a living player in the bed's Area and no pending state transition.
+It captures the selected bed's stable identity with the snapshot.
+This applies to interior beds as well as Surface beds:
+world state belonging to absent Areas must come from their live records,
+including Nemi when she is not resident.
 It runs after interaction, combat resolution, the outpost and Nemi's reactions, and experience updates
 so the checkpoint includes that frame's consequences.
 
@@ -211,14 +248,16 @@ restores inventory, equipment, chests, weapon rack and dungeon resources from th
 checkpoint (or defaults for a fresh run), and clears transient session state.
 The loader waits for assets and scene instances, then constructs a quest
 journal from the checkpoint's stable IDs or creates a new journal.
-World and feature plugins spawn the session entities.
-When loading is ready, actors and quest effects are restored and play resumes.
+World and feature plugins construct the checkpoint bed's Area,
+spawn the player at its authored arrival pose, and rebuild the rest of the session.
+Loading waits for that Area's scenes, colliders and grounding before play resumes;
+actors, absent Area records and quest effects are restored from the same checkpoint.
 
 When the player becomes `Dead`, the shared death animation plays and the game enters `GameOver`,
 leaving the player and world in view while the screen fades to black.
 The **Continue** button appears at full black and requests `Loading` when clicked.
 The selected save or latest successful bed save in the session remains the `RunSave` checkpoint,
-so the loading lifecycle rebuilds the world at that checkpoint.
+so the loading lifecycle rebuilds the world and spawns at that checkpoint's bed.
 The player returns with full health, and defeated actors, loot, inventory,
 quest state and progression return to their saved values.
 With no checkpoint, loading uses fresh defaults, so death before the first bed
@@ -266,7 +305,8 @@ without applying catalog-dependent changes or modifying any file.
 
 The JSON object is the shared representation for `inspect --json` and `create`.
 Its top-level `format_version` is the binary save version.
-The remaining top-level fields are `player_name`, `background`, `journal`, `inventory`, `equipment`, `chests`,
+The intended multi-bed representation adds the required checkpoint bed ID.
+The current remaining top-level fields are `player_name`, `background`, `journal`, `inventory`, `equipment`, `chests`,
 `weapon_rack`, `dungeons`, `pickups`, `collected_pickups`, `cavern_defeats`, `npcs`,
 `encounters`, `corpse_loot`, `progression`, `experience`, `world`, `powers`, `equipped_consumable`, `recipes`, `meal`,
 `scrip`, `merchants`, and `discovered_locations`.
@@ -362,4 +402,25 @@ The game logs the resolved directory at startup.
 
 CI generates each fixture in a temporary directory
 and checks that inspecting the resulting save reproduces the fixture's parsed JSON.
+When the bed ID enters the wire format,
+update every existing golden fixture and `tests/fixtures/inspector.json`
+to identify the tent bed, regenerate the schema, and run the version-bump checks.
+Add a fixture or equivalent round-trip coverage for another bed,
+including an interior bed, when those paths are implemented.
 Update fixtures when a schema or catalog change invalidates them.
+
+
+## Implementation implications
+
+The current implementation offers **Sleep** at the crossing inn,
+but only the starting tent bed offers **Sleep and Save**.
+Inn rest applies the normal sleep effects while leaving the checkpoint untouched,
+so death still returns to the last tent checkpoint until the multi-bed design lands.
+
+The current sleep and save systems require the Surface,
+and checkpoint capture requires a resident Nemi.
+Startup and grounding also assume the Surface.
+Supporting interior beds requires those paths to reconstruct the selected Area
+and capture state from absent Area records.
+The [multi-checkpoint parent issue](https://github.com/Squidroot2/plutonian-rpg/issues/557)
+tracks the transition from the current single-bed implementation.
