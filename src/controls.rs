@@ -584,6 +584,7 @@ impl Default for Keybinds {
         bindings[usize::from(Control::MenuDown)].1 = Some(Binding::Key(ArrowDown));
         bindings[usize::from(Control::MenuLeft)].1 = Some(Binding::Key(ArrowLeft));
         bindings[usize::from(Control::MenuRight)].1 = Some(Binding::Key(ArrowRight));
+        bindings[usize::from(Control::MenuAction)].1 = Some(Binding::Key(Enter));
         Self(bindings)
     }
 }
@@ -611,6 +612,15 @@ impl Keybinds {
     pub(crate) fn just_pressed(&self, control: Control, keys: &ButtonInput<KeyCode>) -> bool {
         self.bindings(control)
             .any(|binding| Self::binding_just_pressed(binding, keys))
+    }
+
+    /// Whether a physical key matches one of the control's keyboard
+    /// bindings, ignoring mouse bindings.
+    /// For `KeyboardInput` event loops, which see key codes directly
+    /// rather than through `ButtonInput`.
+    pub(crate) fn keyboard_binding_matches(&self, control: Control, key: KeyCode) -> bool {
+        self.bindings(control)
+            .any(|binding| matches!(binding, Binding::Key(code) if code == key))
     }
 
     /// Either-slot press across keyboard and mouse, for controls such as
@@ -654,13 +664,7 @@ impl Keybinds {
             Binding::Key(KeyCode::Unidentified(_)) => {
                 return Err("That key could not be identified.".into());
             }
-            Binding::Key(
-                KeyCode::Escape
-                | KeyCode::Tab
-                | KeyCode::Enter
-                | KeyCode::NumpadEnter
-                | KeyCode::Delete,
-            ) => {
+            Binding::Key(KeyCode::Escape | KeyCode::Tab | KeyCode::Delete) => {
                 return Err("That key is reserved.".into());
             }
             Binding::Mouse(_) if !control.accepts_mouse() => {
@@ -964,5 +968,53 @@ mod tests {
             Control::from_config_key("use_consumable"),
             Some(Control::UseConsumable)
         );
+    }
+
+    #[test]
+    fn menu_action_defaults_to_e_with_enter_secondary() {
+        let keybinds = Keybinds::default();
+        assert_eq!(
+            keybinds.get(Control::MenuAction),
+            Some(Binding::Key(KeyCode::KeyE))
+        );
+        assert_eq!(
+            keybinds.get_secondary(Control::MenuAction),
+            Some(Binding::Key(KeyCode::Enter))
+        );
+        assert_eq!(keybinds.get_secondary(Control::Interact), None);
+    }
+
+    #[test]
+    fn enter_and_numpad_enter_are_assignable_bindings() {
+        let mut keybinds = Keybinds::default();
+        assert_eq!(
+            keybinds.assign(
+                Control::MenuAction,
+                KeybindSlot::Secondary,
+                Binding::Key(KeyCode::NumpadEnter)
+            ),
+            Ok(())
+        );
+        let mut keys = ButtonInput::default();
+        keys.press(KeyCode::NumpadEnter);
+        assert!(keybinds.just_pressed(Control::MenuAction, &keys));
+        assert_eq!(
+            keybinds.assign(
+                Control::Jump,
+                KeybindSlot::Secondary,
+                Binding::Key(KeyCode::Enter)
+            ),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn keyboard_binding_matches_either_slot_and_ignores_mouse_bindings() {
+        let keybinds = Keybinds::default();
+        assert!(keybinds.keyboard_binding_matches(Control::MenuAction, KeyCode::KeyE));
+        assert!(keybinds.keyboard_binding_matches(Control::MenuAction, KeyCode::Enter));
+        assert!(!keybinds.keyboard_binding_matches(Control::MenuAction, KeyCode::NumpadEnter));
+        assert!(!keybinds.keyboard_binding_matches(Control::Interact, KeyCode::Enter));
+        assert!(!keybinds.keyboard_binding_matches(Control::Attack, KeyCode::KeyE));
     }
 }

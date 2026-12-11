@@ -601,7 +601,7 @@ fn pause_menu_input(
     if direction != 0 {
         selection.0 = next_action(selection.0, direction);
     }
-    if keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter]) {
+    if bindings.just_pressed(Control::MenuAction, &keys) {
         activate(
             selection.0,
             &mut settings,
@@ -630,7 +630,7 @@ fn pause_confirm_input(
     if direction != 0 {
         confirm.selection = next_confirm_choice(confirm.selection, direction);
     }
-    if keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter]) {
+    if bindings.just_pressed(Control::MenuAction, keys) {
         activate_confirm(confirm.selection, confirm, picker, slot, next, exit);
     }
 }
@@ -1446,21 +1446,46 @@ mod tests {
     }
 
     #[test]
-    fn enter_activates_the_selected_pause_action_through_the_shared_handler() {
+    fn menu_action_activates_the_selected_pause_action_and_numpad_enter_is_inert_by_default() {
+        use crate::controls::{Binding, KeybindSlot};
+
         let dir = SaveDirGuard::new("pause-keyboard-load");
         let mut app = pause_input_app(&dir);
         dir.write_fixture_save("keyboard-save.save");
         app.world_mut().resource_mut::<PauseSelection>().0 = Action::Load;
 
+        // NumpadEnter is not bound to Menu Action by default.
         press_pause_key(&mut app, KeyCode::NumpadEnter);
         app.update();
+        assert!(!app.world().resource::<PauseConfirm>().is_open());
+        assert!(!app.world().resource::<SavePicker>().is_open());
 
+        // The Menu Action primary activates the selected action.
+        press_pause_key(&mut app, KeyCode::KeyE);
+        app.update();
         assert!(app.world().resource::<PauseConfirm>().is_open());
         assert_eq!(
             app.world().resource::<PauseConfirm>().selection,
             ConfirmChoice::Cancel
         );
         assert!(!app.world().resource::<SavePicker>().is_open());
+
+        press_pause_key(&mut app, KeyCode::Escape);
+        app.update();
+        assert!(!app.world().resource::<PauseConfirm>().is_open());
+
+        // Once bound as the Menu Action secondary, NumpadEnter activates.
+        app.world_mut()
+            .resource_mut::<Keybinds>()
+            .assign(
+                Control::MenuAction,
+                KeybindSlot::Secondary,
+                Binding::Key(KeyCode::NumpadEnter),
+            )
+            .expect("NumpadEnter is bindable");
+        press_pause_key(&mut app, KeyCode::NumpadEnter);
+        app.update();
+        assert!(app.world().resource::<PauseConfirm>().is_open());
 
         press_pause_key(&mut app, KeyCode::KeyA);
         app.update();

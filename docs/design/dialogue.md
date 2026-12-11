@@ -75,9 +75,9 @@ Interaction and dialogue share the same range, area, and line-of-sight rules.
 The dialogue input system runs at the start of the interaction chain.
   Opening a conversation later in that chain keeps the opening press from also selecting a topic.
   Pointer clicks carry a page revision, and keyboard focus tracks a topic ID.
-  The system rechecks availability before accepting a choice, so a disappearing row cannot redirect Enter to another action.
-  Menu Up and Menu Down move among topics, Enter selects the highlighted row, and a primary click selects a row directly.
-   Menu Action or Enter continues past a reply, refusal, or world notice.
+  The system rechecks availability before accepting a choice, so a disappearing row cannot redirect Menu Action to another action.
+  Menu Up and Menu Down move among topics, Menu Action selects the highlighted row, and a primary click selects a row directly.
+   Menu Action continues past a reply, refusal, or world notice.
   A notice raised while another notice is showing waits in a queue
   and appears when the showing notice is dismissed,
   so back-to-back beats keep their order.

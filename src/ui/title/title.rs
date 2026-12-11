@@ -315,6 +315,18 @@ fn spawn_backdrop(screen: &mut ChildSpawnerCommands, assets: &AssetServer) {
     ));
 }
 
+/// A Menu Action press confirms the name entry,
+/// unless the same press would insert a character the name accepts
+/// (so the default E still types, and Enter submits).
+fn menu_action_confirms_name(bindings: &Keybinds, event: &KeyboardInput) -> bool {
+    let inserts_name_character = event.text.as_deref().is_some_and(|text| {
+        !text.is_empty() && text.chars().all(|c| c.is_alphanumeric() || c == ' ')
+    });
+    !event.repeat
+        && bindings.keyboard_binding_matches(Control::MenuAction, event.key_code)
+        && !inserts_name_character
+}
+
 fn navigate(
     bindings: Res<Keybinds>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -339,6 +351,7 @@ fn navigate(
             if event.state != ButtonState::Pressed {
                 continue;
             }
+            let confirms = menu_action_confirms_name(&bindings, event);
             match &event.logical_key {
                 Key::Escape => {
                     *entry = NameEntry::default();
@@ -348,7 +361,7 @@ fn navigate(
                     entry.text.pop();
                     entry.error = false;
                 }
-                Key::Enter if !event.repeat => {
+                _ if confirms => {
                     let trimmed = entry.text.trim();
                     if crate::player::PlayerName::valid(trimmed) {
                         name.0 = trimmed.to_owned();
@@ -398,7 +411,7 @@ fn navigate(
     if direction != 0 {
         selection.0 = next_action(selection.0, direction, &slot);
     }
-    if keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter]) {
+    if bindings.just_pressed(Control::MenuAction, &keys) {
         activate(
             selection.0,
             &slot,
@@ -544,5 +557,61 @@ fn refresh_name_prompt(
         } else {
             String::new()
         };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::controls::{Binding, KeybindSlot};
+
+    fn key_event(key_code: KeyCode, logical_key: Key, text: Option<&str>) -> KeyboardInput {
+        KeyboardInput {
+            key_code,
+            logical_key,
+            state: ButtonState::Pressed,
+            text: text.map(Into::into),
+            repeat: false,
+            window: Entity::PLACEHOLDER,
+        }
+    }
+
+    #[test]
+    fn menu_action_key_confirms_the_name_unless_it_would_type_a_name_character() {
+        let bindings = Keybinds::default();
+        // The default Menu Action primary types into the name.
+        assert!(!menu_action_confirms_name(
+            &bindings,
+            &key_event(KeyCode::KeyE, Key::Character("e".into()), Some("e"))
+        ));
+        // The default secondary confirms.
+        assert!(menu_action_confirms_name(
+            &bindings,
+            &key_event(KeyCode::Enter, Key::Enter, None)
+        ));
+        let mut repeated = key_event(KeyCode::Enter, Key::Enter, None);
+        repeated.repeat = true;
+        assert!(!menu_action_confirms_name(&bindings, &repeated));
+    }
+
+    #[test]
+    fn rebound_menu_action_confirms_the_name_and_enter_no_longer_does() {
+        let mut bindings = Keybinds::default();
+        bindings
+            .assign(
+                Control::MenuAction,
+                KeybindSlot::Primary,
+                Binding::Key(KeyCode::F1),
+            )
+            .expect("F1 is available in the Menu category");
+        bindings.clear_slot(Control::MenuAction, KeybindSlot::Secondary);
+        assert!(menu_action_confirms_name(
+            &bindings,
+            &key_event(KeyCode::F1, Key::F1, None)
+        ));
+        assert!(!menu_action_confirms_name(
+            &bindings,
+            &key_event(KeyCode::Enter, Key::Enter, None)
+        ));
     }
 }

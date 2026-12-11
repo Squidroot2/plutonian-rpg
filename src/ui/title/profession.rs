@@ -2,7 +2,7 @@ use super::NameEntry;
 use crate::{
     GameState,
     content::{BackgroundId, Backgrounds},
-    controls::Keybinds,
+    controls::{Control, Keybinds},
     player::NewBackground,
     save::{RunSave, SaveSlot},
     ui::menu_ui,
@@ -109,7 +109,7 @@ pub(super) fn handle_keys(
                 usize::try_from(selected.clamp(0, count - 1))
                     .expect("the clamped selection is non-negative"),
             ));
-        } else if keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter]) {
+        } else if bindings.just_pressed(Control::MenuAction, keys) {
             picker.pending = Some(ProfessionAction::Confirm(picker.selected));
         }
     }
@@ -164,6 +164,7 @@ fn process(
 /// rebuilding the screen, so hovering stays stable under the pointer.
 fn render(
     mut commands: Commands,
+    bindings: Res<Keybinds>,
     picker: Res<ProfessionPicker>,
     backgrounds: Option<Res<Backgrounds>>,
     screens: Query<Entity, With<ProfessionScreen>>,
@@ -273,7 +274,10 @@ fn render(
                 TextColor(Color::srgb(0.81, 0.90, 0.96)),
             ));
             screen.spawn((
-                Text::new("Click or Enter confirms · Up/Down or hover chooses · Esc goes back"),
+                Text::new(format!(
+                    "Click or {} confirms · Up/Down or hover chooses · Esc goes back",
+                    menu_ui::binding_labels(&bindings, Control::MenuAction)
+                )),
                 TextFont {
                     font_size: 15.0.into(),
                     ..default()
@@ -455,6 +459,7 @@ mod tests {
         app.add_plugins((MinimalPlugins, StatesPlugin))
             .insert_state(GameState::Title)
             .init_resource::<NameEntry>()
+            .init_resource::<Keybinds>()
             .init_resource::<NewBackground>()
             .init_resource::<RunSave>()
             .insert_resource(SaveSlot::open(None))
