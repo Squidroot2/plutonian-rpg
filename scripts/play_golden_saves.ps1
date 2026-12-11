@@ -14,12 +14,20 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 $saveDir = 'target/golden-saves'
+$saveFiles = @(Get-ChildItem -LiteralPath $saveDir -Filter '*.save' -File)
+# Match the game's Load Game order: LastWriteTime descending, then path
+# descending with ordinal (not culture-aware) string comparison.
+$saveTimes = @($saveFiles.LastWriteTime | Sort-Object -Descending -Unique)
 $saves = @(
-    Get-ChildItem -LiteralPath $saveDir -Filter '*.save' -File |
-        Sort-Object -Property @(
-            @{ Expression = 'LastWriteTime'; Descending = $true }
-            @{ Expression = 'FullName'; Descending = $true }
-        )
+    foreach ($saveTime in $saveTimes) {
+        $group = @($saveFiles | Where-Object { $_.LastWriteTime -eq $saveTime })
+        $names = [string[]]($group.FullName)
+        [System.Array]::Sort($names, [System.StringComparer]::Ordinal)
+        [System.Array]::Reverse($names)
+        foreach ($name in $names) {
+            $group | Where-Object { $_.FullName -eq $name } | Select-Object -First 1
+        }
+    }
 )
 Write-Output 'Golden saves (match the number to the Load Game row):'
 for ($index = 0; $index -lt $saves.Count; $index++) {

@@ -1,6 +1,8 @@
 # Verification
 
 These commands can be run from the repository root with Rust 1.100 or newer.
+PowerShell 7 (`pwsh`) on `PATH` is required for the smoke scenarios and the golden-saves launcher;
+install PowerShell 7 for your platform if `pwsh` is not found.
 
 ```sh
 cargo run --locked # launches the game. The default build excludes the desktop smoke scenarios; they are behind the `smoke` Cargo feature.

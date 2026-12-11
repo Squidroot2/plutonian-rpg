@@ -21,7 +21,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-if ($Scenario -notin @('test', 'world', 'nemi')) {
+if ($Scenario -cnotin @('test', 'world', 'nemi')) {
     [Console]::Error.WriteLine("usage: scripts/smoke.ps1 <test|world|nemi> [game arguments...]")
     exit 2
 }
