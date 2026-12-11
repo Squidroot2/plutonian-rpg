@@ -1787,6 +1787,37 @@ fn checkpoint_round_trips_a_dead_auditor_at_the_overlook() {
         .expect("auditor checkpoint");
     assert_eq!(auditor.actor.position, position.to_array());
     assert!(auditor.actor.dead);
+
+    // Loading that checkpoint restores the dead auditor instead of
+    // leaving the freshly spawned living one standing at the overlook.
+    let (mut rebuilt, _, _, _) = bed_world(dir.path());
+    let restored = rebuilt
+        .spawn((
+            NpcId::Auditor,
+            Transform::from_translation(Vec3::ZERO),
+            Health::new(64.0),
+            FleeState::civilian(),
+        ))
+        .id();
+    rebuilt.insert_resource(RunSave(Some(Arc::new(checkpoint))));
+    rebuilt
+        .run_system_once(restore_actors)
+        .expect("restore auditor");
+    assert_eq!(
+        rebuilt
+            .get::<Transform>(restored)
+            .expect("auditor pose")
+            .translation,
+        position
+    );
+    assert_eq!(
+        rebuilt
+            .get::<Health>(restored)
+            .expect("auditor health")
+            .current(),
+        0.0
+    );
+    assert!(rebuilt.get::<Dead>(restored).is_some());
 }
 
 #[test]

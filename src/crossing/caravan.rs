@@ -64,6 +64,8 @@ const COOKING_REPORTED: ReplyId = ReplyId("cooking_reported");
 const WALK_OFFERED: ReplyId = ReplyId("walk_offered");
 const WALK_REPORTED: ReplyId = ReplyId("walk_reported");
 const AUDITOR_MET: ReplyId = ReplyId("auditor_met");
+/// Shared caravan-villager body size for colliders and settled poses.
+const VILLAGER_BODY_SIZE: Vec3 = Vec3::new(0.67, 1.66, 0.6);
 
 /// Build Tovan's baseline workshop stock and purse (never stocking Mycelium).
 pub(crate) fn tovan_merchant() -> Merchant {
@@ -220,7 +222,7 @@ pub(super) fn spawn_auditor(
             FleeState::civilian(),
             village::speaker(NpcId::Auditor),
             village::travel(),
-            settled_components(Vec3::new(0.67, 1.66, 0.6)),
+            settled_components(VILLAGER_BODY_SIZE),
             Transform::from_translation(OVERLOOK_AUDITOR_POST)
                 .with_rotation(ground_heading(Vec3::Z)),
             Visibility::default(),
@@ -664,7 +666,7 @@ fn spawn_villager(
         ..default()
     });
     let body = CaravanBody {
-        size: Vec3::new(0.67, 1.66, 0.6),
+        size: VILLAGER_BODY_SIZE,
         npc: Some(villager.id),
     };
     let (ranks, inventory, equipment) = npcs.loadout(villager.id, items);

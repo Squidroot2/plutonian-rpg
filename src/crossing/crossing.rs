@@ -1,5 +1,7 @@
 use super::{caravan, village};
 #[cfg(test)]
+pub(crate) use caravan::OVERLOOK_AUDITOR_POST;
+#[cfg(test)]
 pub(crate) use caravan::register_topics;
 #[cfg(test)]
 pub(crate) use caravan::tovan_merchant;

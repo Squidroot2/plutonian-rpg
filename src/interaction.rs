@@ -2249,11 +2249,13 @@ mod tests {
         let mut app = crate::headless::playing_game();
         let (_auditor, post) = auditor_in(&mut app);
         assert!(
-            post.xz().distance(Vec2::new(-115.0, 70.0)) < 0.01,
+            post.xz()
+                .distance(crate::crossing::OVERLOOK_AUDITOR_POST.xz())
+                < 0.01,
             "auditor post: {post}"
         );
         assert!(
-            post.y > 9.0 && post.y < 10.0,
+            (post.y - crate::crossing::OVERLOOK_AUDITOR_POST.y).abs() < 0.25,
             "auditor grounded on the terrace, not above it: {post}"
         );
         assert_eq!(
