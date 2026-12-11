@@ -3258,9 +3258,18 @@ fn title_mouse_and_keyboard_load_a_saved_run_and_start_leaves_the_slot_intact() 
 
 /// Type a name on the title screen, then confirm the profession question.
 /// The fresh run starts on confirmation, clearing any loaded checkpoint.
-/// Character events carry a typed key's code, not Enter's,
-/// so they exercise insertion and rejection rather than Menu Action confirmation.
+/// Menu Action's Enter secondary is cleared first,
+/// as in a stored config from before that default existed,
+/// so the name is pinned to plain Enter confirmation,
+/// independent of the bindings (E must stay typable);
+/// the profession question after it still confirms via Menu Action.
 fn submit_name_then_confirm_profession(app: &mut App) {
+    app.world_mut()
+        .resource_mut::<crate::controls::Keybinds>()
+        .clear_slot(
+            crate::controls::Control::MenuAction,
+            crate::controls::KeybindSlot::Secondary,
+        );
     let window = app.world_mut().spawn_empty().id();
     for (key_code, logical_key, text) in [
         (KeyCode::Enter, bevy::input::keyboard::Key::Enter, None),
@@ -3324,7 +3333,7 @@ fn submit_name_then_confirm_profession(app: &mut App) {
     assert!(app.world().resource::<RunSave>().checkpoint().is_some());
     app.world_mut()
         .resource_mut::<ButtonInput<KeyCode>>()
-        .press(KeyCode::Enter);
+        .press(KeyCode::KeyE);
     app.update();
     app.update();
     assert_eq!(

@@ -4,6 +4,8 @@
 
 Choose **Start Game** on the title screen and enter a name to begin a new run in Nivalis.
 Names contain 1–16 letters, numbers, or spaces.
+Press Enter to confirm the name on that screen:
+E stays typable there, whatever Menu Action is bound to.
 Then pick a profession with the mouse or with Menu Up / Menu Down and Menu Action (E or Enter by default),
 which sets your starting ranks, gear, Powers, recipes, and scrip.
 Choose **Load Game** to choose a save made at the bed in the starting tent.
