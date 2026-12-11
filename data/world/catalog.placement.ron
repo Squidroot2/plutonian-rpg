@@ -11,6 +11,7 @@
         (id: "barracks_methane", area: Surface, position: (-7.5, 0.0, -9.0), stack: (item: "methane_pouch", quantity: 4)),
         (id: "barracks_shield", area: Surface, position: (-8.3, 0.0, -8.4), stack: (item: "carapace_shield", quantity: 1)),
         (id: "worm_nest_survey_pike", area: Surface, position: (-53.8, 2.0, -66.4), stack: (item: "survey_pike", quantity: 1)),
+        (id: "worm_nest_trident", area: Surface, position: (-52.6, 2.0, -65.8), stack: (item: "trident", quantity: 1)),
         (id: "worm_nest_batteries", area: Surface, position: (-54.4, 2.0, -67.6), stack: (item: "battery", quantity: 3)),
         (id: "worm_nest_scrap", area: Surface, position: (-54.8, 2.0, -65.5), stack: (item: "scrap", quantity: 3)),
         (id: "worm_nest_methane", area: Surface, position: (-53.3, 2.0, -67.4), stack: (item: "methane_pouch", quantity: 2)),
@@ -19,6 +20,8 @@
         (id: "south_basin_tuber_bend", area: Surface, position: (-18.0, 2.0, 74.0), stack: (item: "tuber", quantity: 1), renews: true),
         (id: "south_basin_tuber_ridge", area: Surface, position: (-4.0, 2.0, 80.0), stack: (item: "tuber", quantity: 1), renews: true),
         (id: "south_basin_tuber_mouth", area: Surface, position: (16.0, 2.0, 79.0), stack: (item: "tuber", quantity: 1), renews: true),
+        (id: "core_trail_reinforced_armor", area: Surface, position: (-3.0, 2.0, -115.0), stack: (item: "reinforced_armor", quantity: 1)),
+        (id: "core_trail_reinforced_helmet", area: Surface, position: (3.0, 2.0, -120.0), stack: (item: "reinforced_helmet", quantity: 1)),
     ],
     encounters: [
         (id: "near_trail_worm", enemy: "ice_worm", area: Surface, position: (14.0, 2.0, -27.0), yaw_degrees: 0.0),

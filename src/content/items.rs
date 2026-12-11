@@ -46,7 +46,6 @@ impl ItemKind {
     pub const CrystalBoltManual: Self = Self(ContentId::new("crystal_bolt_manual"));
     pub const HealingPotion: Self = Self(ContentId::new("healing_potion"));
 
-    pub const MATERIALS: [Self; 3] = [Self::Battery, Self::Scrap, Self::MethanePouch];
     const REQUIRED: [Self; 24] = [
         Self::Battery,
         Self::Scrap,

@@ -84,8 +84,8 @@ An Area transfer neither writes a checkpoint nor restores one.
   does not apply to a round trip during the same outing.
 - **Pickups.**
   Build authored pickups from the placement catalog and the collected-ID set.
-  Keep each loose pickup stack and pose in its owning Area, including initial loose supplies and player drops.
-  Seed initial supplies once per new run.
+  Keep each loose pickup stack and pose in its owning Area for player drops.
+  A fresh run seeds no loose supplies; every pre-placed pickup is authored.
   Re-entry returns only the remaining stacks,
   so a pickup collected before leaving cannot reappear.
 - **Transient activity.**

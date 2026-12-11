@@ -16,7 +16,7 @@ use crate::{
     experience::{Experience, ExperienceNotice, LevelGained},
     guard::{GuardPost, OutpostSecurity},
     interaction::CorpseLoot,
-    inventory::{EquippedConsumable, Inventory, ItemKind, SelectConsumable},
+    inventory::{EquippedConsumable, Inventory, ItemKind, Pickup, SelectConsumable},
     level::Level,
     player::{CharacterProgress, NewBackground, NewPlayerName, Player, PlayerWorldExt},
     powers::KnownPowers,
@@ -1044,6 +1044,19 @@ fn authored_pickups_rest_on_walkable_ground() {
     assert_authored_pickups_grounded(app.world_mut());
 }
 
+#[test]
+fn fresh_campaign_seeds_no_loose_ground_loot() {
+    let mut app = playing_game();
+    let world = app.world_mut();
+    let mut loose = world.query_filtered::<&Pickup, Without<PlacedPickup>>();
+    let scattered: Vec<_> = loose.iter(world).copied().collect();
+    assert!(
+        scattered.is_empty(),
+        "a fresh campaign must not scatter loose ground loot; \
+         starting gear comes from the background and world pickups are authored, found {scattered:?}"
+    );
+}
+
 /// Assert every authored pickup is spawned, grounded, and resting on
 /// walkable terrain for its area.
 ///
@@ -1660,7 +1673,6 @@ fn assert_worm_nest_layout(world: &mut World) {
     use bevy::ecs::system::RunSystemOnce;
 
     const NEST_WORM_COUNT: usize = 10;
-    const NEST_PICKUP_COUNT: usize = 4;
     const MIN_TRAIL_DISTANCE_M: f32 = 25.0;
     const TRAIL_HALFWAY_X: f32 = -4.0;
     const TRAIL_WEST_WAYSTONE_X: f32 = -7.9;
@@ -1689,6 +1701,7 @@ fn assert_worm_nest_layout(world: &mut World) {
                 With<crate::worm::Worm>,
             >,
              pickups: Query<(&Transform, &crate::content::PlacedPickup)>,
+             placements: Res<Placements>,
              locations: Res<Locations>| {
                 let static_filter = SpatialQueryFilter::from_excluded_entities(actors.iter());
                 let nest_worms: Vec<_> = worms
@@ -1741,7 +1754,15 @@ fn assert_worm_nest_layout(world: &mut World) {
                     .iter()
                     .filter(|(_, placed)| placed.id.as_str().starts_with("worm_nest_"))
                     .collect();
-                assert_eq!(nest_pickups.len(), NEST_PICKUP_COUNT);
+                let authored_nest_pickups = placements
+                    .pickups()
+                    .filter(|entry| entry.id.as_str().starts_with("worm_nest_"))
+                    .count();
+                assert_eq!(
+                    nest_pickups.len(),
+                    authored_nest_pickups,
+                    "every authored worm nest pickup must be spawned"
+                );
                 for (transform, placed) in nest_pickups {
                     assert_eq!(
                         locations.hud_label(Area::Surface, transform.translation),

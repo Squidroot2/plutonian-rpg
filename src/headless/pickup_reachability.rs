@@ -52,6 +52,27 @@ const FIXTURES: &[PickupFixture] = &[
         approaches: &[Vec2::new(0.5, -0.55)],
         protected: &[],
     },
+    PickupFixture {
+        id: ContentId::new("core_trail_reinforced_armor"),
+        item: ItemKind::ReinforcedArmor,
+        // From the core trail east of the armor.
+        approaches: &[Vec2::new(1.2, 0.0), Vec2::new(0.0, 1.2)],
+        protected: &[],
+    },
+    PickupFixture {
+        id: ContentId::new("core_trail_reinforced_helmet"),
+        item: ItemKind::ReinforcedHelmet,
+        // From the core trail west of the helmet.
+        approaches: &[Vec2::new(-1.2, 0.0), Vec2::new(0.0, 1.2)],
+        protected: &[],
+    },
+    PickupFixture {
+        id: ContentId::new("worm_nest_trident"),
+        item: ItemKind::Trident,
+        // Open nest floor beside the survey pike cache.
+        approaches: &[Vec2::new(1.2, 0.0), Vec2::new(0.0, 1.2)],
+        protected: &[],
+    },
 ];
 
 #[test]

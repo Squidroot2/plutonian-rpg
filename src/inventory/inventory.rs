@@ -1,6 +1,5 @@
 use super::entries;
 use avian3d::prelude::*;
-use az::CheckedAs;
 use bevy::{gltf::Gltf, prelude::*};
 
 use crate::{
@@ -67,7 +66,7 @@ pub struct Pickup<I = ItemKind> {
 
 /// The Area that owns a loose pickup entity.
 ///
-/// Assigned when the pickup is created — initial supplies seed on the
+/// Assigned when the pickup is created — arena loot seeds on the
 /// Surface, a player drop takes the player's current Area, and a restored
 /// pickup takes its saved Area — so ownership never depends on inferring
 /// an Area from its position. Authored pickups carry the same marker
@@ -206,9 +205,8 @@ fn spawn_initial_pickup(
     item: ItemKind,
     position: Vec3,
 ) {
-    // Fresh-run seed stock and arena loot both lie on the Surface; a
-    // checkpoint load replaces this seeding with the saved stacks instead
-    // of recreating them.
+    // Arena loot lies on the Surface; a checkpoint load replaces this
+    // seeding with the saved stacks instead of recreating them.
     let entity = spawn_pickup(
         items,
         commands,
@@ -219,24 +217,6 @@ fn spawn_initial_pickup(
         position,
     );
     commands.entity(entity).insert(NeedsPickupGrounding);
-}
-
-fn spawn_shortswords(
-    items: &Items,
-    commands: &mut Commands,
-    assets: &GameAssets,
-    gltfs: &Assets<Gltf>,
-) {
-    for x in [3.25, 5.25] {
-        spawn_initial_pickup(
-            items,
-            commands,
-            assets,
-            gltfs,
-            ItemKind::Shortsword,
-            Vec3::new(x, 2.0, 6.5),
-        );
-    }
 }
 
 fn spawn_loot(
@@ -265,12 +245,21 @@ fn spawn_loot(
         return;
     }
     if let Some(save) = run.checkpoint() {
+        // A loose stack saved before a pickup became authored would
+        // duplicate the authored copy spawning above, so the authored
+        // entry supersedes it while it remains uncollected.
+        let remaining: Vec<SavedPickup> = save
+            .pickups
+            .iter()
+            .filter(|pickup| !superseded_by_authored(&placements, &collected, pickup))
+            .cloned()
+            .collect();
         spawn_saved_pickups_for_area(
             &items,
             &mut commands,
             &assets,
             &gltfs,
-            &save.pickups,
+            &remaining,
             event.area,
         );
         return;
@@ -289,37 +278,29 @@ fn spawn_loot(
                 Vec3::new(x, 2.0, z),
             );
         }
-        return;
     }
-    // Two of each material in each region; all positions stay inside the traversable corridor.
-    for region_z in [-2.0, -55.0, -110.0] {
-        for (index, item) in ItemKind::MATERIALS.into_iter().enumerate() {
-            for side in [-1.0, 1.0] {
-                let position = Vec3::new(
-                    side * 2.0,
-                    2.0,
-                    // CheckedAs checks range, not precision; region loot counts are below 2^24.
-                    region_z
-                        - index
-                            .checked_as::<f32>()
-                            .expect("loot index is small within a region")
-                            * 4.0
-                        - if side > 0.0 { 1.5 } else { 0.0 },
-                );
-                spawn_initial_pickup(&items, &mut commands, &assets, &gltfs, item, position);
-            }
-        }
-    }
-    for (item, position) in [
-        (ItemKind::FieldSpear, Vec3::new(6.0, 2.0, 5.0)),
-        (ItemKind::Trident, Vec3::new(1.5, 2.0, 5.0)),
-        (ItemKind::ReinforcedArmor, Vec3::new(-3.0, 2.0, -115.0)),
-        (ItemKind::ReinforcedHelmet, Vec3::new(3.0, 2.0, -120.0)),
-    ] {
-        spawn_initial_pickup(&items, &mut commands, &assets, &gltfs, item, position);
-    }
-    spawn_shortswords(&items, &mut commands, &assets, &gltfs);
+    // A fresh campaign run seeds no loose ground loot: starting weapons
+    // come from the chosen background, and every world pickup is authored
+    // in the placement catalog so its location is deliberate.
 }
+/// Whether an uncollected authored pickup already provides this saved
+/// loose stack, matched on area, item, and ground position.
+/// The saved height is grounded while the authored height is provisional,
+/// so only the horizontal position can agree.
+fn superseded_by_authored(
+    placements: &Placements,
+    collected: &CollectedPickups,
+    pickup: &SavedPickup,
+) -> bool {
+    placements.pickups().any(|entry| {
+        entry.area == pickup.area
+            && entry.stack.item == pickup.stack.item
+            && entry.position[0] == pickup.position[0]
+            && entry.position[2] == pickup.position[2]
+            && !collected.0.contains(&entry.id)
+    })
+}
+
 fn spawn_authored_pickups(
     commands: &mut Commands,
     assets: &GameAssets,
@@ -839,6 +820,40 @@ mod tests {
         assert!(!bag.add(ItemKind::Scrap, u32::MAX, test_items()));
         assert_eq!(bag.count(ItemKind::Scrap), 3);
     }
+    #[test]
+    fn authored_pickups_supersede_saved_loose_copies_at_the_same_ground_position() {
+        use crate::save::SavedPickup as Saved;
+        let placements = crate::content::test_placements();
+        let authored = placements
+            .pickups()
+            .find(|entry| entry.stack.item == ItemKind::ReinforcedArmor)
+            .expect("the reinforced armor is authored");
+        let saved = Saved {
+            stack: authored.stack,
+            area: authored.area,
+            position: [authored.position[0], 0.75, authored.position[2]],
+        };
+        let collected = CollectedPickups::default();
+        assert!(superseded_by_authored(placements, &collected, &saved));
+
+        let mut gathered = CollectedPickups::default();
+        gathered.0.insert(authored.id);
+        assert!(
+            !superseded_by_authored(placements, &gathered, &saved),
+            "a collected authored pickup must not supersede a dropped copy"
+        );
+
+        let dropped_elsewhere = Saved {
+            position: [authored.position[0] + 1.0, 0.75, authored.position[2]],
+            ..saved
+        };
+        assert!(!superseded_by_authored(
+            placements,
+            &collected,
+            &dropped_elsewhere
+        ));
+    }
+
     #[test]
     fn saved_pickups_spawn_only_for_the_requested_area_with_their_ownership() {
         use crate::save::SavedPickup as Saved;
