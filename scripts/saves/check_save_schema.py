@@ -11,7 +11,6 @@ from jsonschema.validators import validator_for
 
 
 ROOT = Path(__file__).resolve().parents[2]
-SCHEMA_PATH = ROOT / "golden-saves" / "save.schema.json"
 
 
 def main():
@@ -28,7 +27,14 @@ def main():
         )
     print("tests/fixtures/ holds only inspector.json")
 
-    schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+    generated = subprocess.run(
+        [str(args.binary), "schema"],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    schema = json.loads(generated.stdout)
     validator_type = validator_for(schema)
     validator_type.check_schema(schema)
     validator = validator_type(schema)
@@ -44,7 +50,7 @@ def main():
         errors = sorted(validator.iter_errors(document), key=lambda error: list(error.path))
         if errors:
             details = "\n".join(f"  {error.message}" for error in errors)
-            raise ValueError(f"{fixture.name} does not match save.schema.json:\n{details}")
+            raise ValueError(f"{fixture.name} does not match the generated save schema:\n{details}")
         print(f"Schema validation passed for {fixture.name}")
 
     if fixtures:

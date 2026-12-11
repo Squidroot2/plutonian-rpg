@@ -350,12 +350,12 @@ Use the values and array ordering emitted by `inspect --json`,
 including the saved precision of positions and rotations.
 
 The `schema` subcommand prints the JSON Schema for this inspection document.
-The committed schema is `golden-saves/save.schema.json`;
-see [Version bump](../contributing/save_version_bump.md) for regenerating it when save types change.
-Point an editor's JSON Schema setting for fixtures under `golden-saves/<scenario>/` at this file
+The schema is generated on demand and is not committed;
+generate it locally when needed, for example with
+`cargo run --locked --bin plutonian-save -- schema > target/save.schema.json`.
+Point an editor's JSON Schema setting for fixtures under `golden-saves/<scenario>/` at that local file
 to get completion and structural errors while editing fixtures.
-CI checks that the committed schema matches fresh output
-and validates each golden save fixture against it.
+CI validates each golden save fixture against schema generated from the current binary in the same run.
 
 ### Inspector fixtures
 

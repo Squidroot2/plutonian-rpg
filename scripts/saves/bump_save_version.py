@@ -1,11 +1,9 @@
 """Automate the mechanical steps of a save-format version bump.
 
 Runs in checklist order:
-1. Regenerate `golden-saves/save.schema.json`.
-2. Update `format_version` in `tests/fixtures/inspector.json` and
+1. Update `format_version` in `tests/fixtures/inspector.json` and
    every `golden-saves/<scenario>/<scenario>.json` fixture without altering other fields.
-3. Run the save-inspector tests, golden-save round trip, and schema check,
-   reporting any remaining manual fixture work.
+2. Run the save-inspector tests, golden-save round trip, and schema check.
 """
 
 import re
@@ -15,7 +13,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SAVE_RS = ROOT / "src" / "save" / "save.rs"
 INSPECTOR_JSON = ROOT / "tests" / "fixtures" / "inspector.json"
-SCHEMA_JSON = ROOT / "golden-saves" / "save.schema.json"
 
 
 def golden_fixtures() -> list[Path]:
@@ -51,23 +48,14 @@ def rewrite_format_version(path: Path, version: int) -> bool:
     return True
 
 
-def regenerate_schema() -> Path:
-    print("Building plutonian-save and regenerating golden-saves/save.schema.json...")
+def build_binary() -> Path:
+    print("Building plutonian-save...")
     subprocess.run(
         ["cargo", "build", "--locked", "--bin", "plutonian-save"],
         cwd=ROOT,
         check=True,
     )
-    binary = ROOT / "target" / "debug" / "plutonian-save"
-    schema = subprocess.run(
-        [str(binary), "schema"],
-        cwd=ROOT,
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    SCHEMA_JSON.write_text(schema.stdout, encoding="utf-8")
-    return binary
+    return ROOT / "target" / "debug" / "plutonian-save"
 
 
 def run_checks(binary: Path) -> list[str]:
@@ -99,7 +87,7 @@ def main() -> int:
     target_version = parse_header_version(SAVE_RS.read_text(encoding="utf-8"))
     print(f"Current save format version in src/save/save.rs: v{target_version}")
 
-    binary = regenerate_schema()
+    binary = build_binary()
 
     for fixture in (INSPECTOR_JSON, *golden_fixtures()):
         if rewrite_format_version(fixture, target_version):
@@ -109,13 +97,6 @@ def main() -> int:
 
     failures = run_checks(binary)
     if failures:
-        print("\nRemaining manual work:")
-        print(
-            "  Update new or changed fields with representative content in "
-            "tests/fixtures/inspector.json and every golden-saves/<scenario>/<scenario>.json fixture, "
-            "then re-run `cargo test --locked`, `python3 scripts/saves/golden_saves.py`, "
-            "and `python3 scripts/saves/check_save_schema.py --binary target/debug/plutonian-save`."
-        )
         return 1
 
     print("\nAll save version bump checks passed.")
