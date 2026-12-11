@@ -7,8 +7,9 @@ Only the player's current Area is spawned during play:
 its terrain, props, lights, colliders, encounters, interactions, and local effects.
 An absent Area has no entities and no gameplay simulation.
 Transfers replace the resident Area at discrete entrances and exits.
-New runs, checkpoint loads, and combat death recovery build only the starting Area.
-Today's checkpoints are all at the Surface bed.
+New runs build only the starting Area;
+checkpoint loads and combat death recovery build the checkpoint bed's Area.
+In shipped gameplay every checkpoint bed is on the Surface.
 
 Surface remains one Area, including Hushcap Caverns, South Basin, the Crossing,
 and the surface approach to the Worm Nest.
@@ -193,7 +194,9 @@ Measure first entry, warm re-entry, and the Surface rebuild before changing the 
   Keep world sight, reach, life state, and quest availability checks.
   At action dispatch and in open panels, retain validation that referenced targets are still live
   and belong to the current Area; a stale request must not act on a different visit.
-  Keep the Surface-only bed policy and verify the source when handling a `DungeonTarget` request.
+  Keep bed Area validation at sleep dispatch
+  (the bed must belong to the player's current Area)
+  and verify the source when handling a `DungeonTarget` request.
 - **Encounter quest triggers:** rely on residency for the player and the encounter sharing an Area.
   Keep checks for the stable encounter identity, sight range and physics occlusion,
   and confirmed player hits where the quest requires them.

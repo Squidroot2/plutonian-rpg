@@ -70,13 +70,13 @@ pub(super) fn capture_corpse_loot(
 
 pub(super) fn capture_experience(
     player: Experience,
-    nemi_dead: bool,
-    nemi_reward: &ExperienceReward,
+    nemi: Option<(bool, &ExperienceReward)>,
     encounters: &Query<EncounterToSave>,
 ) -> SavedExperience {
     SavedExperience {
         player,
-        npc_contributions: (!nemi_dead && nemi_reward.player_contributed)
+        npc_contributions: nemi
+            .is_some_and(|(dead, reward)| !dead && reward.player_contributed)
             .then_some(NpcId::Nemi)
             .into_iter()
             .collect(),
@@ -92,16 +92,11 @@ pub(super) fn capture_experience(
 
 pub(super) fn capture_npcs(
     caravan: &Query<(&NpcId, &Transform, &FleeState, Has<Dead>), (Without<Nemi>, Without<Player>)>,
-    (nemi_pose, nemi_flee, nemi_dead): (&Transform, &FleeState, bool),
+    nemi: Option<(&Transform, &FleeState, bool)>,
 ) -> BTreeMap<NpcId, SavedNpc> {
     caravan
         .iter()
-        .chain(std::iter::once((
-            &NpcId::Nemi,
-            nemi_pose,
-            nemi_flee,
-            nemi_dead,
-        )))
+        .chain(nemi.map(|(pose, flee, dead)| (&NpcId::Nemi, pose, flee, dead)))
         .filter(|(id, ..)| id.persists_in_checkpoint())
         .map(|(&id, pose, flee, dead)| {
             (

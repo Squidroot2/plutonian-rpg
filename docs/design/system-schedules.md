@@ -287,11 +287,16 @@ flowchart TD
    Cancel returns to `Playing`; **Sleep** and **Sleep and Save** both request `Sleeping` ([`src/ui/sleep.rs`](../../src/ui/sleep.rs)).
 2. `begin_fade` runs on entry to `Sleeping`.
    While the screen is dark, `advance_fade` in `SleepFadeSet` sends the selected request ([`src/ui/sleep.rs`](../../src/ui/sleep.rs)).
-3. Only the starting tent offers **Sleep and Save**,
+3. Only checkpoint beds offer **Sleep and Save**
+   (the starting tent in shipped gameplay),
    which sends `SaveAtBed` for the active bed.
-   `save_at_bed` in `BedSaveSet` commits the snapshot and applies sleep effects after a successful write.
+   `save_at_bed` in `BedSaveSet` accepts the request only when the bed's
+   authored Area is the player's current Area,
+   commits the snapshot assembled from resident capture plus absent Area records,
+   and applies sleep effects after a successful write.
    **Sleep** sends `SleepWithoutSaving`;
-   `sleep_without_saving` in `SleepEffectsSet` applies the effects without saving.
+   `sleep_without_saving` in `SleepEffectsSet` applies the effects without saving
+   when the bed belongs to the player's current Area.
    Both paths clear the day's meal and recompute the player pools at the same time they advance the clock.
    `content::renew_encounters` and `inventory::renew_pickups` consume `RenewArea`
    after both sets in `Playing` or `Sleeping`

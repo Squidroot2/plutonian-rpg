@@ -130,9 +130,19 @@ impl LiveAreaRecords {
         self.absent[area_index(area)]
     }
 
-    #[cfg(test)]
     pub(super) fn guards_hostile(&self) -> bool {
         self.guards_hostile
+    }
+
+    /// The hostility a bed checkpoint records: the absent Surface
+    /// record while the Surface is absent, otherwise the resident
+    /// security resource.
+    pub(super) fn checkpoint_guards_hostile(&self, resident_hostile: bool) -> bool {
+        if self.is_absent(Area::Surface) {
+            self.guards_hostile()
+        } else {
+            resident_hostile
+        }
     }
 
     pub(crate) fn crossing_gate_elapsed(&self) -> Option<f32> {
