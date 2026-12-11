@@ -1,6 +1,6 @@
 use super::{
     super::{playing_game, queue_key, sprint_to_waypoint},
-    crossing::{defeat, save_at_cot},
+    crossing::defeat,
 };
 use crate::{
     GameState,
@@ -9,7 +9,10 @@ use crate::{
     dialogue::{Dialogue, Page, Screen},
     experience::{DiscoveredLocations, Experience},
     food::{EatFood, Meal},
-    headless_harness::{place_player, step_until, tap_key},
+    headless_harness::{
+        SleepMenuChoice, confirm_sleep_choice, open_sleep_menu, place_player, sleep_through_menu,
+        step_until, tap_key,
+    },
     interaction::{InteractionTarget, Nearby},
     inventory::{Inventory, ItemKind},
     player::{PLAYER_GROUND_OFFSET, Player, PlayerName, PlayerWorldExt},
@@ -31,7 +34,12 @@ use std::{
 fn crossing_inn_discovers_once_and_sleep_preserves_the_tent_checkpoint() {
     let mut app = playing_game();
     app.world_mut().actor_data_mut::<PlayerName>().0 = "Inn Test".into();
-    save_at_cot(&mut app);
+    sleep_through_menu(
+        &mut app,
+        Vec3::new(9.45, 0.08, -3.55),
+        "tent cot",
+        SleepMenuChoice::SleepAndSave,
+    );
     let world = app.world();
     let directory = world
         .resource::<SaveSlot>()
@@ -130,7 +138,12 @@ fn tent_checkpoint_restores_the_innkeepers_defeated_state() {
     app.world_mut().actor_data_mut::<PlayerName>().0 = "Keeper Test".into();
     let keeper = innkeeper(app.world_mut());
     defeat(&mut app, keeper);
-    save_at_cot(&mut app);
+    sleep_through_menu(
+        &mut app,
+        Vec3::new(9.45, 0.08, -3.55),
+        "tent cot",
+        SleepMenuChoice::SleepAndSave,
+    );
 
     let world = app.world_mut();
     let directory = world
@@ -423,7 +436,8 @@ fn sleep_at_inn(app: &mut App) {
     world.trigger(EatFood(key));
     assert!(world.actor_data::<Meal>().has_eaten());
     world.actor_data_mut::<Health>().set_current(1.0);
-    place_player(app, Vec3::new(-110.1, -0.24, 151.3));
+    let approach = Vec3::new(-110.1, -0.24, 151.3);
+    place_player(app, approach);
     let Some((bed, InteractionTarget::Bed)) = app.world().resource::<Nearby>().0 else {
         panic!("inn bed must be reachable from the aisle");
     };
@@ -433,29 +447,29 @@ fn sleep_at_inn(app: &mut App) {
     app.update();
     assert_eq!(app.world().resource::<RespawnClock>().day(), day);
 
-    tap_key(app, KeyCode::KeyE, "e");
-    assert_eq!(
-        *app.world().resource::<State<GameState>>().get(),
-        GameState::SleepMenu
-    );
+    let day_before = open_sleep_menu(app, approach, "inn bed");
+    assert_eq!(day_before, day);
     let world = app.world_mut();
     assert!(
         !world
             .query::<&Text>()
             .iter(world)
-            .any(|text| text.0 == "Sleep and Save")
+            .any(|text| text.0 == "Sleep and Save"),
+        "the inn bed menu must not offer Sleep and Save"
     );
-    // Keyboard wrapping can reach only Cancel and Sleep.
-    tap_key(app, KeyCode::ArrowUp, "");
-    tap_key(app, KeyCode::ArrowUp, "");
-    tap_key(app, KeyCode::Enter, "");
-    assert_eq!(
-        *app.world().resource::<State<GameState>>().get(),
-        GameState::Sleeping
+    confirm_sleep_choice(app, "inn bed", SleepMenuChoice::Sleep, day_before);
+}
+
+#[test]
+#[should_panic(expected = "Sleep and Save is not offered at the inn bed")]
+fn sleep_and_save_at_the_inn_bed_fails_loudly() {
+    let mut app = playing_game();
+    sleep_through_menu(
+        &mut app,
+        Vec3::new(-110.1, -0.24, 151.3),
+        "inn bed",
+        SleepMenuChoice::SleepAndSave,
     );
-    step_until(app, 250, |world| {
-        *world.resource::<State<GameState>>().get() == GameState::Playing
-    });
 }
 
 fn assert_death_restores_tent(app: &mut App, day: u32) {

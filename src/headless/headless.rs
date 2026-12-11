@@ -4,7 +4,8 @@ use super::outpost;
 pub(crate) use crate::headless_harness::app;
 pub(crate) use crate::headless_harness::step_until;
 use crate::headless_harness::{
-    encounter, gather_pickup, load_session, place_player, placed_pickups, sleep_at_bed, tap_key,
+    encounter, gather_pickup, load_session, place_player, placed_pickups, save_at_checkpoint_bed,
+    tap_key,
 };
 use crate::{
     GameState,
@@ -185,7 +186,7 @@ fn rogue_and_trapper_spawn_knowing_the_pouch_recipe_and_can_craft_pouches() {
                 "{id:?} spawns knowing the methane pouch recipe"
             );
         }
-        sleep_at_bed(&mut app);
+        save_at_checkpoint_bed(&mut app);
         assert!(
             app.world()
                 .resource::<RunSave>()
@@ -960,7 +961,7 @@ fn gathered_tuber_plants_stay_gathered_across_a_save_and_return_when_the_basin_r
         gathered
     );
 
-    sleep_at_bed(&mut app);
+    save_at_checkpoint_bed(&mut app);
     let checkpoint = app
         .world()
         .resource::<RunSave>()
@@ -1009,7 +1010,7 @@ fn gathered_tuber_plants_stay_gathered_across_a_save_and_return_when_the_basin_r
             sleeps < max_sleeps,
             "gathered plants must return once the basin renews"
         );
-        sleep_at_bed(&mut app);
+        save_at_checkpoint_bed(&mut app);
         sleeps += 1;
     }
     let world = app.world_mut();

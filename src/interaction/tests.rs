@@ -16,7 +16,7 @@ use crate::{
     dialogue::{self, Dialogue, DialogueCatalog, DialogueClick, DialogueRegistry, Speaker},
     experience::{Experience, ExperiencePlugin},
     food::{EatFood, Meal},
-    headless_harness::{place_player, step_until, tap_key},
+    headless_harness::{SleepMenuChoice, place_player, sleep_through_menu, step_until, tap_key},
     inventory::{Inventory, ItemKind, Pickup},
     nemi::{
         self,
@@ -2254,43 +2254,6 @@ fn auditor_at(app: &App, auditor: Entity, post: Vec3) -> bool {
         .is_some_and(|transform| transform.translation.xz().distance(post.xz()) < 0.01)
 }
 
-fn sleep_at_cot_plain(app: &mut App) {
-    let before = app.world().resource::<RespawnClock>().day();
-    place_player(app, Vec3::new(9.45, 0.08, -3.55));
-    tap_key(app, KeyCode::KeyE, "e");
-    assert_eq!(
-        *app.world().resource::<State<GameState>>().get(),
-        GameState::SleepMenu
-    );
-    // The cot defaults to Sleep and Save; one step up wraps to plain Sleep.
-    tap_key(app, KeyCode::ArrowUp, "");
-    tap_key(app, KeyCode::Enter, "");
-    step_until(app, 250, |world| {
-        *world.resource::<State<GameState>>().get() == GameState::Playing
-    });
-    assert_eq!(app.world().resource::<RespawnClock>().day(), before + 1);
-}
-
-fn sleep_and_save_at_cot(app: &mut App) {
-    let before = app.world().resource::<RespawnClock>().day();
-    place_player(app, Vec3::new(9.45, 0.08, -3.55));
-    tap_key(app, KeyCode::KeyE, "e");
-    assert_eq!(
-        *app.world().resource::<State<GameState>>().get(),
-        GameState::SleepMenu
-    );
-    tap_key(app, KeyCode::Enter, "");
-    step_until(app, 250, |world| {
-        *world.resource::<State<GameState>>().get() == GameState::Playing
-    });
-    assert_eq!(
-        app.world().resource::<RespawnClock>().day(),
-        before + 1,
-        "sleep must save a new checkpoint: {:?}",
-        app.world().resource::<crate::save::SaveNotice>().text,
-    );
-}
-
 fn reload_checkpoint(app: &mut App) {
     app.world_mut()
         .resource_mut::<NextState<GameState>>()
@@ -2352,7 +2315,12 @@ fn auditor_moves_to_the_inn_after_sleep_and_the_debrief_pays_once() {
         "the debrief waits for the day boundary"
     );
 
-    sleep_at_cot_plain(&mut app);
+    sleep_through_menu(
+        &mut app,
+        Vec3::new(9.45, 0.08, -3.55),
+        "tent cot",
+        SleepMenuChoice::Sleep,
+    );
     assert_eq!(
         app.world().resource::<RespawnClock>().day(),
         meeting_day + 1
@@ -2443,7 +2411,12 @@ fn a_bed_save_reload_keeps_the_auditor_at_the_inn() {
     });
     // Sleep and Save captures the courtyard pose with the next day;
     // the persisted meeting day must still place the auditor at the inn.
-    sleep_and_save_at_cot(&mut app);
+    sleep_through_menu(
+        &mut app,
+        Vec3::new(9.45, 0.08, -3.55),
+        "tent cot",
+        SleepMenuChoice::SleepAndSave,
+    );
     reload_checkpoint(&mut app);
     let (auditor, _) = auditor_in(&mut app);
     step_until(&mut app, 200, |world| {
@@ -2512,7 +2485,12 @@ fn auditor_death_after_the_meeting_fails_the_debrief_without_doom() {
         .get::<Transform>(auditor)
         .expect("auditor corpse")
         .translation;
-    sleep_at_cot_plain(&mut app);
+    sleep_through_menu(
+        &mut app,
+        Vec3::new(9.45, 0.08, -3.55),
+        "tent cot",
+        SleepMenuChoice::Sleep,
+    );
     for _ in 0..10 {
         app.update();
     }
