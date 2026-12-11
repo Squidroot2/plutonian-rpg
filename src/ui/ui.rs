@@ -23,7 +23,12 @@ use crate::{
     world::{Area, WorldLayout},
 };
 use az::CheckedAs;
-use bevy::{app::AppExit, asset::AssetId, picking::hover::PickingInteraction, prelude::*};
+use bevy::{
+    app::AppExit,
+    asset::{AssetId, uuid_handle},
+    picking::hover::PickingInteraction,
+    prelude::*,
+};
 
 pub struct GameUiPlugin;
 #[derive(Component)]
@@ -223,15 +228,17 @@ impl PauseConfirm {
 
 impl Plugin for GameUiPlugin {
     fn build(&self, app: &mut App) {
-        // Font constraint: neither shipped font — Exo 2 (the default font
-        // below) nor Michroma (the title font) — contains arrow glyphs or
-        // other symbol/dingbat ranges, so UI text must stick to Latin
-        // letters, digits, and common punctuation. The punctuation verified
-        // present in Exo 2 is the em dash, en dash, middle dot, bullet,
-        // › (U+203A), and the curly apostrophe. A future UI string that
-        // needs a new non-ASCII character should be checked against the
-        // font's character map before it ships, not discovered as a
-        // missing glyph in game.
+        // Font constraint: neither Exo 2 (the default font below) nor
+        // Michroma (the title font) contains arrow glyphs or other
+        // symbol/dingbat ranges, so UI text in those faces must stick to
+        // Latin letters, digits, and common punctuation. The punctuation
+        // verified present in Exo 2 is the em dash, en dash, middle dot,
+        // bullet, › (U+203A), and the curly apostrophe. IBM Plex Mono (the
+        // monospace face below, #494) does cover the Arrows block and the
+        // punctuation above. A future UI string that needs a new
+        // non-ASCII character should be checked against its font's
+        // character map before it ships, not discovered as a missing
+        // glyph in game.
         // Replace Bevy's default face before text layout starts, including for
         // text spawned with an implicit TextFont.
         let mut fonts = app.world_mut().resource_mut::<Assets<Font>>();
@@ -249,6 +256,14 @@ impl Plugin for GameUiPlugin {
                 ),
             )
             .expect("the title font asset ID must accept the title font");
+        fonts
+            .insert(
+                MONO_FONT.id(),
+                Font::from_bytes(
+                    include_bytes!("../../assets/fonts/IBMPlexMono-Regular.ttf").to_vec(),
+                ),
+            )
+            .expect("the monospace font asset ID must accept the monospace font");
         app.add_plugins((
             consumable_hud::ConsumableHudPlugin,
             dialogue_ui::DialogueUiPlugin,
@@ -306,6 +321,16 @@ pub(crate) fn text_style(size: f32) -> (TextFont, TextColor) {
         },
         TextColor(Color::srgb(0.78, 0.9, 0.94)),
     )
+}
+
+/// IBM Plex Mono, the monospace face for numeric readouts (`#494`).
+pub(crate) const MONO_FONT: Handle<Font> = uuid_handle!("1849d73f-b2a3-4b7c-bfc8-bae4c142fbe9");
+
+/// [`text_style`] in IBM Plex Mono instead of the default face.
+pub(crate) fn mono_text_style(size: f32) -> (TextFont, TextColor) {
+    let (mut font, color) = text_style(size);
+    font.font = MONO_FONT.into();
+    (font, color)
 }
 
 /// Format hectograms as kilograms without rounding or adding a unit suffix.

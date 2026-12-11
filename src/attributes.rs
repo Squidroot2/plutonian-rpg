@@ -651,7 +651,10 @@ impl SpendFlash {
 struct AttributeDetails(AttributeId);
 
 pub(crate) fn spawn_character(page: &mut ChildSpawnerCommands) {
-    use crate::{ui::menu_ui, ui::text_style};
+    use crate::{
+        ui::menu_ui,
+        ui::{mono_text_style, text_style},
+    };
 
     page.spawn(menu_ui::scroll_pane(MenuTab::Character, percent(100)))
         .with_children(|pane| {
@@ -703,7 +706,7 @@ pub(crate) fn spawn_character(page: &mut ChildSpawnerCommands) {
                             row.spawn((
                                 CharacterText::AttributeRank(*id),
                                 Text::default(),
-                                text_style(15.0),
+                                mono_text_style(15.0),
                                 TextLayout::justify(Justify::Right),
                                 Node {
                                     width: px(ATTRIBUTE_RANK_WIDTH_PX),
@@ -1474,6 +1477,28 @@ mod tests {
             assert!(
                 rank_found,
                 "missing right-aligned AttributeRank cell for {}",
+                id.name()
+            );
+        }
+
+        let mut fonts = app.world_mut().query::<(&CharacterText, &TextFont)>();
+        for id in AttributeId::VARIANTS {
+            let rank_mono = fonts.iter(app.world()).any(|(label, font)| {
+                matches!(*label, CharacterText::AttributeRank(entry) if entry == *id)
+                    && font.font == crate::ui::MONO_FONT.into()
+            });
+            assert!(
+                rank_mono,
+                "AttributeRank for {} must use the monospace font",
+                id.name()
+            );
+            let name_not_mono = fonts.iter(app.world()).any(|(label, font)| {
+                matches!(*label, CharacterText::AttributeName(entry) if entry == *id)
+                    && font.font != crate::ui::MONO_FONT.into()
+            });
+            assert!(
+                name_not_mono,
+                "AttributeName for {} must keep the default font",
                 id.name()
             );
         }
