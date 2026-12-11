@@ -30,7 +30,7 @@ the sections below identify the files that register their incoming and outgoing 
 | --- | --- | --- |
 | `TitleInput` | `PreUpdate`: `title::navigate` in [`src/ui/title/title.rs`](../../src/ui/title/title.rs). | `settings::navigate`; the save picker's `keyboard` feeds title navigation from before the set. |
 | `CaravanArrivalSystems` | `FixedUpdate`: `lift_gate` → `caravan::stage_caravan` → `caravan::move_caravan` → `caravan::settle_villagers` → `caravan::place_auditor` in [`src/crossing/crossing.rs`](../../src/crossing/crossing.rs). | `plan_guard_actions` follows the set; `walk_home` follows its final member. |
-| `InteractionSystems` | `Update`: `dialogue::handle_input` → `find_target` → `interact` in [`src/interaction.rs`](../../src/interaction.rs). | Player facing and blocking, individual Detect producers, experience, quest effects, save processing, cursor, dialogue UI, game HUD and prompts, ranged HUD, and settings hover styling. |
+| `InteractionSystems` | `Update`: `dialogue::handle_input` → `find_target` → `interact` in [`src/interaction/interaction.rs`](../../src/interaction/interaction.rs). | Player facing and blocking, individual Detect producers, experience, quest effects, save processing, cursor, dialogue UI, game HUD and prompts, ranged HUD, and settings hover styling. |
 | `AttributeUpdates` | `Update`: `apply_spends` → `sync_capabilities` → `sync_focus` in [`src/attributes.rs`](../../src/attributes.rs). | `CombatSystems::Detect`, character UI, inventory UI. |
 | `CombatSystems::Detect` | `Update`: `weapon::attack`, `guard::strike`, player `advance_shots`, and enemy `advance_spit` → `plan_shots` in [`src/weapon.rs`](../../src/weapon.rs), [`src/guard.rs`](../../src/guard.rs), [`src/ranged/ranged.rs`](../../src/ranged/ranged.rs), and [`src/enemy/ranged.rs`](../../src/enemy/ranged.rs). | `player::sync_defense`, `equipment::sync_worn`, and `CombatSystems::Resolve`; [`src/combat.rs`](../../src/combat.rs) chains the combat sets. |
 | `CombatSystems::Resolve` | `Update`: `resolve_hits` → `delay_recovery_on_hit` → `mark_deaths` → `release_dead_colliders` → `update_hit_reactions` → `fade_looted_corpses` in [`src/combat.rs`](../../src/combat.rs). | Reactions, animations, audio and visual feedback, defeated-shot cleanup, corpse loot, quest credit, experience, save processing, and ranged HUD. |
@@ -70,11 +70,11 @@ the normal UI sends that request only from `Sleeping`.
 | `Transferring` | An accepted portal or interior fall request starts after the departure frame's gameplay consequences settle. An Area fades out while the player and session stay resident ([`src/world/transfer.rs`](../../src/world/transfer.rs)). | Returns to `Playing` after the destination commits or the source is restored. A failed source recovery offers retry or an explicit return to `Loading`. | Yes / No |
 | `GameOver` | `SavePlugin` schedules `request_game_over` to detect a newly dead player; `DeathScreenPlugin` spawns and fades in the death UI ([`src/save/plugin.rs`](../../src/save/plugin.rs), [`src/ui/death_screen.rs`](../../src/ui/death_screen.rs)). | After the fade, Continue requests `Loading`; the death screen despawns on exit. | No / No |
 | `Paused` | Pause input in `Playing`. `GameUiPlugin` resets selection and enables pause UI; settings and the save picker can open here ([`src/ui/ui.rs`](../../src/ui/ui.rs), [`src/ui/settings.rs`](../../src/ui/settings.rs), [`src/ui/title/picker.rs`](../../src/ui/title/picker.rs)). | Resume requests `Playing`, loading a save requests `Loading`, and Quit to Title requests `Title`. `close_pause_confirm` and `despawn_picker_screen` clean up on exit. | Yes / No |
-| `Looting` | Corpse interaction. `LootUiPlugin` opens the modal for the active `LootTarget` ([`src/interaction.rs`](../../src/interaction.rs), [`src/ui/loot_ui.rs`](../../src/ui/loot_ui.rs)). | Closing or finding an invalid target returns to `Playing`; the modal despawns and `LootTarget` is cleared. | Yes / No |
-| `Storage` | Chest or weapon-rack interaction. `StorageUiPlugin` opens, refreshes, navigates and scrolls the panel ([`src/interaction.rs`](../../src/interaction.rs), [`src/ui/storage_ui.rs`](../../src/ui/storage_ui.rs)). | Close or an invalid target returns to `Playing`; the modal despawns and `ActiveChest` and `ActiveRack` are cleared. | Yes / No |
+| `Looting` | Corpse interaction. `LootUiPlugin` opens the modal for the active `LootTarget` ([`src/interaction/interaction.rs`](../../src/interaction/interaction.rs), [`src/ui/loot_ui.rs`](../../src/ui/loot_ui.rs)). | Closing or finding an invalid target returns to `Playing`; the modal despawns and `LootTarget` is cleared. | Yes / No |
+| `Storage` | Chest or weapon-rack interaction. `StorageUiPlugin` opens, refreshes, navigates and scrolls the panel ([`src/interaction/interaction.rs`](../../src/interaction/interaction.rs), [`src/ui/storage_ui.rs`](../../src/ui/storage_ui.rs)). | Close or an invalid target returns to `Playing`; the modal despawns and `ActiveChest` and `ActiveRack` are cleared. | Yes / No |
 | `Trading` | Dialogue selects Trade for an available merchant. `TradeUiPlugin` resets, opens and updates the trade panel ([`src/dialogue.rs`](../../src/dialogue.rs), [`src/ui/trade_ui.rs`](../../src/ui/trade_ui.rs)). | Close or an invalid merchant returns to `Playing`; the modal despawns and `ActiveMerchant` is cleared. | Yes / No |
-| `Crafting` | Cooking-pot or crafting-station interaction. `CraftingUiPlugin` opens the station's known recipe list ([`src/interaction.rs`](../../src/interaction.rs), [`src/ui/crafting_ui.rs`](../../src/ui/crafting_ui.rs)). | Closing or losing reach returns to `Playing`; the modal despawns and `ActiveCraftingStation` is cleared. | Yes / No |
-| `SleepMenu` | Bed interaction. `SleepPlugin` resets selection, opens the modal and handles sleep choices ([`src/interaction.rs`](../../src/interaction.rs), [`src/ui/sleep.rs`](../../src/ui/sleep.rs)). | Cancel requests `Playing`; either sleep action requests `Sleeping`. The modal despawns on exit. | Yes / No |
+| `Crafting` | Cooking-pot or crafting-station interaction. `CraftingUiPlugin` opens the station's known recipe list ([`src/interaction/interaction.rs`](../../src/interaction/interaction.rs), [`src/ui/crafting_ui.rs`](../../src/ui/crafting_ui.rs)). | Closing or losing reach returns to `Playing`; the modal despawns and `ActiveCraftingStation` is cleared. | Yes / No |
+| `SleepMenu` | Bed interaction. `SleepPlugin` resets selection, opens the modal and handles sleep choices ([`src/interaction/interaction.rs`](../../src/interaction/interaction.rs), [`src/ui/sleep.rs`](../../src/ui/sleep.rs)). | Cancel requests `Playing`; either sleep action requests `Sleeping`. The modal despawns on exit. | Yes / No |
 | `Sleeping` | Either sleep choice from `SleepMenu`. `SleepPlugin` starts the fade; the fade gates sleep effects and the optional checkpoint ([`src/ui/sleep.rs`](../../src/ui/sleep.rs), [`src/save/systems.rs`](../../src/save/systems.rs)). | Fade completion requests `Playing`; the fade overlay despawns. The `SleepMenu` → `Sleeping` transition resumes on exit from the former and freezes on entry to the latter. | Yes / Yes, for Sleep and Save |
 | `Failed` | Catalog or world-loading failure. `refresh_prompt` displays the error; normal gameplay stays gated out ([`src/content/content.rs`](../../src/content/content.rs), [`src/loading.rs`](../../src/loading.rs), [`src/ui/ui.rs`](../../src/ui/ui.rs)). | No in-game exit transition or exit hook; the prompt calls for a restart. | No / No |
 
@@ -199,7 +199,7 @@ flowchart TD
 Boxes with multiple systems group parallel branches unless an arrow orders them.
 
 `NemiPlugin` synchronizes speaker availability before `InteractionSystems` ([`src/nemi/nemi.rs`](../../src/nemi/nemi.rs)).
-`InteractionPlugin` chains dialogue input, target selection and interaction ([`src/interaction.rs`](../../src/interaction.rs)),
+`InteractionPlugin` chains dialogue input, target selection and interaction ([`src/interaction/interaction.rs`](../../src/interaction/interaction.rs)),
 so the press that opens a conversation cannot also choose a topic.
 Interaction dispatches requests for speakers, pickups, quest and dungeon targets,
 chests, corpses, weapon racks, crafting stations, cooking pots, and beds.
@@ -281,7 +281,7 @@ flowchart TD
     Fade -->|When the fade finishes| Playing
 ```
 
-1. `interact` records the active bed and requests `SleepMenu` on bed use ([`src/interaction.rs`](../../src/interaction.rs)).
+1. `interact` records the active bed and requests `SleepMenu` on bed use ([`src/interaction/interaction.rs`](../../src/interaction/interaction.rs)).
    `SleepPlugin` opens the modal on entry and chains `navigate` → `select_hovered_button` → `style_buttons` in `Update`.
    Cancel returns to `Playing`; **Sleep** and **Sleep and Save** both request `Sleeping` ([`src/ui/sleep.rs`](../../src/ui/sleep.rs)).
 2. `begin_fade` runs on entry to `Sleeping`.
@@ -399,7 +399,7 @@ so it can bring the selected binding into view using the current pane and button
 
 In `Last`, `menu_ui::close` and `dialogue::finish_close` finalize dismissal
 after other systems have had a chance to respect the open UI
-([`src/ui/menu_ui.rs`](../../src/ui/menu_ui.rs), [`src/interaction.rs`](../../src/interaction.rs)).
+([`src/ui/menu_ui.rs`](../../src/ui/menu_ui.rs), [`src/interaction/interaction.rs`](../../src/interaction/interaction.rs)).
 `dismiss_prompt`, `close_strength_warning` and `close_marksmanship_warning` explicitly follow `menu_ui::close`
 ([`src/ui/inventory_ui/inventory_ui.rs`](../../src/ui/inventory_ui/inventory_ui.rs)).
 The item popup's `cleanup` follows `dismiss_prompt`
