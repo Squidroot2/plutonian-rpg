@@ -245,12 +245,21 @@ fn spawn_loot(
         return;
     }
     if let Some(save) = run.checkpoint() {
+        // A loose stack saved before a pickup became authored would
+        // duplicate the authored copy spawning above, so the authored
+        // entry supersedes it while it remains uncollected.
+        let remaining: Vec<SavedPickup> = save
+            .pickups
+            .iter()
+            .filter(|pickup| !superseded_by_authored(&placements, &collected, pickup))
+            .cloned()
+            .collect();
         spawn_saved_pickups_for_area(
             &items,
             &mut commands,
             &assets,
             &gltfs,
-            &save.pickups,
+            &remaining,
             event.area,
         );
         return;
@@ -274,6 +283,24 @@ fn spawn_loot(
     // come from the chosen background, and every world pickup is authored
     // in the placement catalog so its location is deliberate.
 }
+/// Whether an uncollected authored pickup already provides this saved
+/// loose stack, matched on area, item, and ground position.
+/// The saved height is grounded while the authored height is provisional,
+/// so only the horizontal position can agree.
+fn superseded_by_authored(
+    placements: &Placements,
+    collected: &CollectedPickups,
+    pickup: &SavedPickup,
+) -> bool {
+    placements.pickups().any(|entry| {
+        entry.area == pickup.area
+            && entry.stack.item == pickup.stack.item
+            && entry.position[0] == pickup.position[0]
+            && entry.position[2] == pickup.position[2]
+            && !collected.0.contains(&entry.id)
+    })
+}
+
 fn spawn_authored_pickups(
     commands: &mut Commands,
     assets: &GameAssets,
@@ -793,6 +820,40 @@ mod tests {
         assert!(!bag.add(ItemKind::Scrap, u32::MAX, test_items()));
         assert_eq!(bag.count(ItemKind::Scrap), 3);
     }
+    #[test]
+    fn authored_pickups_supersede_saved_loose_copies_at_the_same_ground_position() {
+        use crate::save::SavedPickup as Saved;
+        let placements = crate::content::test_placements();
+        let authored = placements
+            .pickups()
+            .find(|entry| entry.stack.item == ItemKind::ReinforcedArmor)
+            .expect("the reinforced armor is authored");
+        let saved = Saved {
+            stack: authored.stack,
+            area: authored.area,
+            position: [authored.position[0], 0.75, authored.position[2]],
+        };
+        let collected = CollectedPickups::default();
+        assert!(superseded_by_authored(placements, &collected, &saved));
+
+        let mut gathered = CollectedPickups::default();
+        gathered.0.insert(authored.id);
+        assert!(
+            !superseded_by_authored(placements, &gathered, &saved),
+            "a collected authored pickup must not supersede a dropped copy"
+        );
+
+        let dropped_elsewhere = Saved {
+            position: [authored.position[0] + 1.0, 0.75, authored.position[2]],
+            ..saved
+        };
+        assert!(!superseded_by_authored(
+            placements,
+            &collected,
+            &dropped_elsewhere
+        ));
+    }
+
     #[test]
     fn saved_pickups_spawn_only_for_the_requested_area_with_their_ownership() {
         use crate::save::SavedPickup as Saved;

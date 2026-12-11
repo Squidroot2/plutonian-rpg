@@ -227,7 +227,7 @@ and a survey pike guarded by a pack of worms in the hidden nest west of the core
 The Equipment tab shows each slot and its defense.
 Choose **Equip** beside an empty slot and select the compatible copy you want to wear,
 or double-click a gear row in Inventory.
-Reinforced Helmet, Reinforced Armor, and Survey Pike require Strength ranks 7, 10, and 10.
+Reinforced Helmet, Trident, Reinforced Armor, and Survey Pike require Strength ranks 7, 8, 10, and 10.
 If Strength is too low, the game displays a warning.
 Equipping one copy returns displaced gear to your bag.
 Choose **Unequip** to put equipped gear back in your bag before storing or dropping it.
@@ -235,13 +235,14 @@ Choose **Unequip** to put equipped gear back in your bag before storing or dropp
 Each defense point reduces incoming damage by one, to a minimum of one damage per hit.
 Equipped gear persists through defeat recovery and is included in bed saves.
 
-The field spear thrusts up to 2.5 m and uses both hands.
-Equipping it returns both currently equipped weapons to your bag.
+The field spear and trident thrust up to 2.5 m and use both hands.
+Equipping either returns both currently equipped weapons to your bag.
 Shortswords slash up to 1.4 m and can be equipped in either hand.
 The Hushcap Staff sweeps up to 2.0 m, uses both hands, and needs only Strength rank 1.
 It is ordinary melee and does not interact with Powers.
 Your background decides the weapon you start with,
 so no test weapons wait in the outpost courtyard.
+A trident waits in the worm nest beside the survey pike.
 
 Attack with the main-hand or off-hand attack button while grounded and facing a target.
 Dual-wielded hands recover independently; you can start one swing while the other is still attacking.

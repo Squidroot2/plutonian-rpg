@@ -1673,7 +1673,6 @@ fn assert_worm_nest_layout(world: &mut World) {
     use bevy::ecs::system::RunSystemOnce;
 
     const NEST_WORM_COUNT: usize = 10;
-    const NEST_PICKUP_COUNT: usize = 4;
     const MIN_TRAIL_DISTANCE_M: f32 = 25.0;
     const TRAIL_HALFWAY_X: f32 = -4.0;
     const TRAIL_WEST_WAYSTONE_X: f32 = -7.9;
@@ -1702,6 +1701,7 @@ fn assert_worm_nest_layout(world: &mut World) {
                 With<crate::worm::Worm>,
             >,
              pickups: Query<(&Transform, &crate::content::PlacedPickup)>,
+             placements: Res<Placements>,
              locations: Res<Locations>| {
                 let static_filter = SpatialQueryFilter::from_excluded_entities(actors.iter());
                 let nest_worms: Vec<_> = worms
@@ -1754,7 +1754,15 @@ fn assert_worm_nest_layout(world: &mut World) {
                     .iter()
                     .filter(|(_, placed)| placed.id.as_str().starts_with("worm_nest_"))
                     .collect();
-                assert_eq!(nest_pickups.len(), NEST_PICKUP_COUNT);
+                let authored_nest_pickups = placements
+                    .pickups()
+                    .filter(|entry| entry.id.as_str().starts_with("worm_nest_"))
+                    .count();
+                assert_eq!(
+                    nest_pickups.len(),
+                    authored_nest_pickups,
+                    "every authored worm nest pickup must be spawned"
+                );
                 for (transform, placed) in nest_pickups {
                     assert_eq!(
                         locations.hud_label(Area::Surface, transform.translation),
