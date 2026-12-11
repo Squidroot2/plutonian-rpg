@@ -1196,6 +1196,7 @@ mod tests {
     fn iseras_death_hides_an_untaken_walk_and_fails_an_active_one_without_doom() {
         let mut untaken = test_journal();
         untaken.record(QuestAction::CaravanArrived);
+        assert!(untaken.can_start(WALK_THE_LOOP, QuestAction::AcceptedIseraWalk));
         assert!(!untaken.record_npc_death(NpcId::Isera));
         assert!(!untaken.can_start(WALK_THE_LOOP, QuestAction::AcceptedIseraWalk));
         assert_eq!(untaken.status(WALK_THE_LOOP), None);

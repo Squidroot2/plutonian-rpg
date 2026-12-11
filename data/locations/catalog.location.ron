@@ -6,7 +6,7 @@
         (id: "south_basin", name: "South Basin", position: (0.0, 0.0, 60.0), radius_m: 60.0, xp: 40),
         (id: "worm_nest", name: "The worm nest", position: (-47.0, 0.0, -66.5), radius_m: 18.0, xp: 40),
         (id: "crossing", name: "The crossing", position: (-30.0, -1.46, 28.0), radius_m: 20.0, xp: 25),
-        (id: "overlook", name: "The overlook", position: (-117.0, 9.45, 69.5), radius_m: 10.0, xp: 25),
+        (id: "overlook", name: "The overlook", position: (-117.0, 9.45, 69.5), radius_m: 4.0, xp: 25),
     ],
     landmarks: [
         (id: "beacon", kind: Beacon((0.0, 7.5, 5.0))),
