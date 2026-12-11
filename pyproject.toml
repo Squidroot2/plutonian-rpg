@@ -18,3 +18,22 @@ quote-style = "single"
 # Ruff's default rules at the pinned version, plus pycodestyle's
 # import-placement errors (E4, which includes E402) and import sorting.
 extend-select = ["E4", "I"]
+
+[tool.pyright]
+# Basic mode, recorded explicitly so a future Pyright default
+# change cannot tighten or loosen the check unannounced.
+# Pyright to start; adopting the stricter basedpyright fork
+# is a later decision.
+typeCheckingMode = "basic"
+# Same lowest runtime as the Ruff target above:
+# the checked scripts run under system python3 in CI.
+pythonVersion = "3.12"
+include = [
+    "scripts/saves",
+    "scripts/ui",
+    "scripts/trace_summary.py",
+]
+# scripts/blender is deliberately excluded: those scripts run inside
+# Blender and import bpy/mathutils, which have no standard type stubs.
+# Ruff linting still covers them.
+exclude = ["scripts/blender"]
