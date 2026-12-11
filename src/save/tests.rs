@@ -6055,6 +6055,37 @@ fn failed_interior_save_leaves_live_records_checkpoint_and_files_unchanged() {
 }
 
 #[test]
+fn bed_save_without_any_nemi_record_shows_the_failure_notice() {
+    let dir = TestDirectory::new();
+    let (mut world, bed, player, _) = bed_world(dir.path());
+    let nemi = world
+        .query_filtered::<Entity, With<Nemi>>()
+        .single(&world)
+        .expect("fixture Nemi");
+    world.despawn(nemi);
+    world
+        .get_mut::<Health>(player)
+        .expect("player health")
+        .set_current(1.0);
+
+    interact_with(&mut world, bed);
+
+    // Neither a resident capture nor an absent record has Nemi, so
+    // snapshot validation rejects the save: the player gets the
+    // failure notice and live state is untouched, never a silent fade.
+    assert_eq!(world.resource::<SaveNotice>().text, Some("Could not save."));
+    assert_eq!(world.resource::<RespawnClock>().day, 0);
+    assert!(world.resource::<RunSave>().checkpoint().is_none());
+    assert_eq!(
+        world
+            .get::<Health>(player)
+            .expect("player health")
+            .current(),
+        1.0
+    );
+}
+
+#[test]
 fn mismatched_or_invalid_bed_requests_never_sleep_or_save() {
     let dir = TestDirectory::new();
     let mut fixture = interior_bed_world(dir.path());
