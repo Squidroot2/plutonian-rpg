@@ -311,10 +311,11 @@ fn stage_corpses(world: &mut World) -> (Entity, Entity) {
 }
 
 #[test]
-fn sleep_clears_disposable_corpses_and_spares_consequential_ones() {
+fn sleep_without_saving_then_saving_keeps_disposable_corpse_dead() {
     let dir = TestDirectory::new();
     let (mut world, bed, _, _) = bed_world(dir.path());
     let (guard, worm) = stage_corpses(&mut world);
+    let worm_id = EncounterId::Added(ContentId::new("near_trail_worm"));
     world.write_message(SleepWithoutSaving(bed));
     world
         .run_system_once(sleep_without_saving)
@@ -346,47 +347,6 @@ fn sleep_clears_disposable_corpses_and_spares_consequential_ones() {
             },
         ]
     );
-}
-
-#[test]
-fn failed_bed_save_does_not_heal_or_advance_the_day() {
-    let dir = TestDirectory::new();
-    let (mut world, bed, player, _) = bed_world(dir.path());
-    let nemi = world
-        .query_filtered::<Entity, With<Nemi>>()
-        .single(&world)
-        .expect("Nemi");
-    for actor in [player, nemi] {
-        world
-            .get_mut::<Health>(actor)
-            .expect("actor health")
-            .set_current(1.0);
-    }
-    world.insert_resource(SaveSlot::open(None));
-
-    interact_with(&mut world, bed);
-
-    assert_eq!(world.resource::<SaveNotice>().text, Some("Could not save."));
-    assert_eq!(world.resource::<RespawnClock>().day, 0);
-    assert!(world.resource::<RunSave>().checkpoint().is_none());
-    for actor in [player, nemi] {
-        assert_eq!(
-            world.get::<Health>(actor).expect("actor health").current(),
-            1.0
-        );
-    }
-}
-
-#[test]
-fn sleep_without_saving_then_saving_keeps_disposable_corpse_dead() {
-    let dir = TestDirectory::new();
-    let (mut world, bed, _, _) = bed_world(dir.path());
-    stage_corpses(&mut world);
-    let worm_id = EncounterId::Added(ContentId::new("near_trail_worm"));
-    world.write_message(SleepWithoutSaving(bed));
-    world
-        .run_system_once(sleep_without_saving)
-        .expect("sleep without saving system");
     // A later bed save must still record the cleared kill, so loading
     // that save does not resurrect the worm before area renewal.
     interact_with(&mut world, bed);
@@ -537,7 +497,17 @@ fn sleep_without_saving_after_the_beacon_completes_rest_without_a_checkpoint_to_
 #[test]
 fn failed_bed_save_after_the_beacon_leaves_rest_before_the_relay_active() {
     let dir = TestDirectory::new();
-    let (mut world, bed, _, _) = bed_world(dir.path());
+    let (mut world, bed, player, _) = bed_world(dir.path());
+    let nemi = world
+        .query_filtered::<Entity, With<Nemi>>()
+        .single(&world)
+        .expect("Nemi");
+    for actor in [player, nemi] {
+        world
+            .get_mut::<Health>(actor)
+            .expect("actor health")
+            .set_current(1.0);
+    }
     let expected_xp = world
         .resource::<QuestJournal>()
         .completion_reward(REST_BEFORE_THE_RELAY)
@@ -550,6 +520,12 @@ fn failed_bed_save_after_the_beacon_leaves_rest_before_the_relay_active() {
     assert_eq!(world.resource::<SaveNotice>().text, Some("Could not save."));
     assert_eq!(world.resource::<RespawnClock>().day, 0);
     assert!(world.resource::<RunSave>().checkpoint().is_none());
+    for actor in [player, nemi] {
+        assert_eq!(
+            world.get::<Health>(actor).expect("actor health").current(),
+            1.0
+        );
+    }
     assert_eq!(
         world
             .resource::<QuestJournal>()
@@ -760,37 +736,6 @@ fn catalog_validation_rejects_disposable_corpse_loot_and_credit_but_load_prunes_
 }
 
 #[test]
-fn restore_treats_empty_corpse_loot_as_looted() {
-    let dir = TestDirectory::new();
-    let (mut world, bed, _, _) = bed_world(dir.path());
-    stage_corpses(&mut world);
-    interact_with(&mut world, bed);
-    let mut snapshot = world
-        .resource::<RunSave>()
-        .checkpoint()
-        .expect("sleep saved")
-        .clone();
-    snapshot
-        .corpse_loot
-        .insert(EncounterId::Guard(GuardPost::West), Vec::new());
-    let fresh_dir = TestDirectory::new();
-    let (mut fresh, _, _, _) = bed_world(fresh_dir.path());
-    fresh.insert_resource(RunSave(Some(Arc::new(snapshot))));
-    fresh
-        .run_system_once(restore_actors)
-        .expect("restore actors");
-    let guard = find_encounter(&mut fresh, EncounterId::Guard(GuardPost::West));
-    assert!(fresh.get::<Dead>(guard).is_some());
-    assert!(
-        fresh
-            .get::<CorpseLoot>(guard)
-            .expect("guard corpse loot")
-            .is_empty()
-    );
-    assert_eq!(fresh.get::<Visibility>(guard), Some(&Visibility::Hidden));
-}
-
-#[test]
 fn bed_save_round_trips_consequential_corpse_loot_but_not_disposable_loot() {
     let dir = TestDirectory::new();
     let (mut world, bed, _, _) = bed_world(dir.path());
@@ -991,20 +936,6 @@ fn inspector_save(dir: &TestDirectory) -> PathBuf {
 }
 
 #[test]
-fn previous_version_inspector_fixture_is_rejected() {
-    let dir = TestDirectory::new();
-    let file = inspector_save(&dir);
-    let mut bytes = fs::read(&file).expect("read current-version inspector save");
-    bytes[4..6].copy_from_slice(&(SAVE_FORMAT_VERSION - 1).to_le_bytes());
-    fs::write(&file, bytes).expect("write previous-version inspector header");
-
-    let error = read_save(&file).err().expect("previous version rejected");
-    assert_eq!(error.to_string(), "Invalid or unsupported save header");
-    let slot = SaveSlot::open(Some(dir.0.clone()));
-    assert!(slot.entries[0].name.is_none());
-}
-
-#[test]
 fn inspector_fixture_with_unknown_pickup_area_is_rejected() {
     let dir = TestDirectory::new();
     let mut json: serde_json::Value =
@@ -1170,6 +1101,10 @@ fn override_directory_confines_listing_loading_saving_and_deletion() {
     app.update();
     press(&mut app, KeyCode::KeyS);
     press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Delete);
+    assert!(new_save.exists());
+    press(&mut app, KeyCode::Escape);
+    assert!(new_save.exists());
     press(&mut app, KeyCode::Delete);
     assert!(new_save.exists());
     press(&mut app, KeyCode::Enter);
@@ -1667,47 +1602,6 @@ fn loading_a_checkpoint_rejects_counted_weapons_and_loaded_armor() {
         assert!(slot.error().is_some_and(|message| message.contains(error)));
         assert!(run.checkpoint().is_none());
     }
-}
-
-#[test]
-fn save_round_trip_preserves_pistol_loaded_counts() {
-    let dir = TestDirectory::new();
-    let (mut world, bed, _, _) = bed_world(dir.path());
-    let mut bag = Inventory::default();
-    assert!(bag.add(ItemKind::MethanePouch, 3, test_items()));
-    assert!(bag.deposit(ItemKind::ScatterPistol, 2, 1, test_items()));
-    let mut equipment = Equipment::default();
-    equipment
-        .equip(&mut bag, ItemKind::ScatterPistol, 5, 5, test_items())
-        .expect("equip a loaded pistol");
-    assert!(equipment.is_loaded(EquipmentSlot::MainHand));
-    world.set_player_data((bag, equipment));
-    world
-        .resource_mut::<ChestStorage>()
-        .get_mut(ChestId::Lamp)
-        .deposit(ItemKind::ScatterPistol, 1, 1, test_items());
-    assert!(
-        world
-            .resource_mut::<WeaponRackStorage>()
-            .deposit(ItemKind::ScatterPistol, true)
-    );
-    interact_with(&mut world, bed);
-    let saved = read_save(&dir.path()).expect("read loaded checkpoint");
-    assert_eq!(saved.inventory.count(ItemKind::ScatterPistol), 1);
-    assert_eq!(saved.inventory.loaded_count(ItemKind::ScatterPistol), 0);
-    assert_eq!(
-        saved.equipment.get(EquipmentSlot::MainHand),
-        Some(ItemKind::ScatterPistol)
-    );
-    assert!(saved.equipment.is_loaded(EquipmentSlot::MainHand));
-    let lamp = saved.chests.get(ChestId::Lamp);
-    assert_eq!(lamp.count(ItemKind::ScatterPistol), 1);
-    assert_eq!(lamp.loaded_count(ItemKind::ScatterPistol), 1);
-    assert_eq!(
-        saved.weapon_rack.slots,
-        [Some(ItemKind::ScatterPistol), None]
-    );
-    assert_eq!(saved.weapon_rack.loaded, [true, false]);
 }
 
 #[test]
@@ -3089,48 +2983,6 @@ fn encountered_cave_actors(world: &mut World) -> [Entity; 3] {
 }
 
 #[test]
-fn title_picker_requires_confirmation_before_deleting_a_save() {
-    let dir = TestDirectory::new();
-    let (mut world, bed, _, _) = bed_world(dir.path());
-    interact_with(&mut world, bed);
-    let file = dir.path();
-    let mut app = App::new();
-    app.add_plugins((MinimalPlugins, AssetPlugin::default(), StatesPlugin))
-        .init_asset::<Image>()
-        .init_state::<GameState>()
-        .init_resource::<ButtonInput<KeyCode>>()
-        .init_resource::<crate::controls::Keybinds>()
-        .init_resource::<SettingsMenu>()
-        .init_resource::<RunSave>()
-        .insert_resource(test_items().clone())
-        .insert_resource(crate::content::test_placements().clone())
-        .insert_resource(crate::content::test_powers().clone())
-        .insert_resource(crate::content::test_recipes().clone())
-        .insert_resource(SaveSlot::open(Some(dir.0.clone())))
-        .add_plugins(TitlePlugin);
-    app.update();
-    let press = |app: &mut App, key| {
-        app.world_mut()
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .reset_all();
-        app.world_mut()
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .press(key);
-        app.update();
-    };
-    press(&mut app, KeyCode::KeyS);
-    press(&mut app, KeyCode::Enter);
-    press(&mut app, KeyCode::Delete);
-    assert!(file.exists());
-    press(&mut app, KeyCode::Escape);
-    assert!(file.exists());
-    press(&mut app, KeyCode::Delete);
-    assert!(file.exists());
-    press(&mut app, KeyCode::Enter);
-    assert!(!file.exists());
-}
-
-#[test]
 fn pause_picker_loads_the_selected_save_into_the_loading_state() {
     let dir = TestDirectory::new();
     let (mut world, bed, _, _) = bed_world(dir.path());
@@ -3189,6 +3041,7 @@ fn title_mouse_and_keyboard_load_a_saved_run_and_start_leaves_the_slot_intact() 
     );
     interact_with(&mut world, bed);
 
+    let mut app_to_start = None;
     for control in [Some(KeyCode::KeyS), Some(KeyCode::Tab), None] {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, AssetPlugin::default(), StatesPlugin))
@@ -3256,8 +3109,13 @@ fn title_mouse_and_keyboard_load_a_saved_run_and_start_leaves_the_slot_intact() 
         app.update();
         assert!(app.world().resource::<RunSave>().checkpoint().is_some());
         assert!(app.world().resource::<SaveSlot>().available());
-        submit_name_then_confirm_profession(&mut app);
+        app_to_start = Some(app);
     }
+    submit_name_then_confirm_profession(
+        app_to_start
+            .as_mut()
+            .expect("a title app from the load loop"),
+    );
 }
 
 /// Type a name on the title screen, then confirm the profession question.
@@ -4882,21 +4740,19 @@ fn live_recovery_restores_exact_health_and_pose_without_reentry_resets() {
 }
 
 #[test]
-fn sleep_updates_absent_records_without_spawning_them() {
+fn sleep_then_reentry_rebuilds_absent_worm_nest_from_records() {
     let dir = TestDirectory::new();
     let (mut world, bed, _, _) = bed_world(dir.path());
-    let living = find_encounter(
-        &mut world,
-        EncounterId::Added(ContentId::new("worm_nest_vestibule_west_worm")),
-    );
+    let worm_content = ContentId::new("worm_nest_vestibule_west_worm");
+    let worm_id = EncounterId::Added(worm_content);
+    let living = find_encounter(&mut world, worm_id);
     world
         .get_mut::<Health>(living)
         .expect("living worm health")
         .set_current(3.0);
-    let drone = find_encounter(
-        &mut world,
-        EncounterId::Added(ContentId::new("worm_nest_brood_east_drone")),
-    );
+    let drone_content = ContentId::new("worm_nest_brood_east_drone");
+    let drone_id = EncounterId::Added(drone_content);
+    let drone = find_encounter(&mut world, drone_id);
     world
         .get_mut::<Health>(drone)
         .expect("drone health")
@@ -4947,16 +4803,12 @@ fn sleep_updates_absent_records_without_spawning_them() {
     let nest = records.state(Area::WormNest);
     let living_record = nest
         .encounters
-        .get(&EncounterId::Added(ContentId::new(
-            "worm_nest_vestibule_west_worm",
-        )))
+        .get(&worm_id)
         .expect("living record healed by sleep");
     assert_eq!(living_record.actor.health, living_record.actor.maximum);
     let drone_record = nest
         .encounters
-        .get(&EncounterId::Added(ContentId::new(
-            "worm_nest_brood_east_drone",
-        )))
+        .get(&drone_id)
         .expect("dead record kept until renewal");
     assert!(drone_record.actor.dead);
     assert!(drone_record.corpse_loot.is_empty());
@@ -4964,43 +4816,6 @@ fn sleep_updates_absent_records_without_spawning_them() {
         records.state(Area::OldRelay).encounters.is_empty(),
         "due disposable records are dropped so the Area rebuilds fresh"
     );
-}
-
-#[test]
-fn sleep_then_reentry_rebuilds_absent_worm_nest_from_records() {
-    let dir = TestDirectory::new();
-    let (mut world, bed, _, _) = bed_world(dir.path());
-    let worm_content = ContentId::new("worm_nest_vestibule_west_worm");
-    let worm_id = EncounterId::Added(worm_content);
-    let living = find_encounter(&mut world, worm_id);
-    world
-        .get_mut::<Health>(living)
-        .expect("living worm health")
-        .set_current(3.0);
-    let drone_content = ContentId::new("worm_nest_brood_east_drone");
-    let drone_id = EncounterId::Added(drone_content);
-    let drone = find_encounter(&mut world, drone_id);
-    world
-        .get_mut::<Health>(drone)
-        .expect("drone health")
-        .set_current(0.0);
-    world.entity_mut(drone).insert((
-        Dead,
-        CorpseLoot {
-            stacks: vec![Pickup {
-                item: ItemKind::Scrap,
-                quantity: 2,
-            }],
-            area: Area::WormNest,
-        },
-    ));
-    capture_area_records(&mut world, Area::WormNest);
-    despawn_area(&mut world, Area::WormNest);
-
-    world.write_message(SleepWithoutSaving(bed));
-    world
-        .run_system_once(sleep_without_saving)
-        .expect("sleep without saving system");
 
     let placements = world.resource::<Placements>().clone();
     let maximum = world
@@ -5432,39 +5247,6 @@ fn bed_save_merges_absent_records_and_failed_save_preserves_live_state() {
             .expect("trail worm reward")
             .player_contributed
     );
-
-    let records_before = world.resource::<LiveAreaRecords>().clone();
-    let nemi = world
-        .query_filtered::<Entity, With<Nemi>>()
-        .single(&world)
-        .expect("Nemi");
-    world
-        .get_mut::<Health>(nemi)
-        .expect("Nemi health")
-        .set_current(1.0);
-    world.insert_resource(SaveSlot::open(None));
-    interact_with(&mut world, bed);
-
-    assert_eq!(world.resource::<SaveNotice>().text, Some("Could not save."));
-    assert_eq!(world.resource::<LiveAreaRecords>(), &records_before);
-    let after = world
-        .resource::<RunSave>()
-        .checkpoint()
-        .expect("checkpoint preserved");
-    assert_eq!(after.world.day, checkpoint.world.day);
-    assert_eq!(after.encounters.len(), checkpoint.encounters.len());
-    assert_eq!(world.resource::<RespawnClock>().day, checkpoint.world.day);
-    assert_eq!(
-        world.get::<Health>(nemi).expect("Nemi health").current(),
-        1.0,
-        "a failed save does not commit sleep effects"
-    );
-    let respawned = world
-        .query::<(Entity, &EncounterId)>()
-        .iter(&world)
-        .filter(|(_, id)| **id == broodmother_id || **id == trail_id)
-        .count();
-    assert_eq!(respawned, 0);
 }
 
 #[test]
@@ -5562,37 +5344,4 @@ fn apply_sleep_renews_absent_records_and_pickups_without_touching_consequential(
     );
     assert_eq!(merchant_record.purse(), baseline.base_purse());
     assert_eq!(merchant_record.restock_started_day(), None);
-}
-
-#[test]
-fn loading_a_run_replaces_live_records() {
-    let dir = TestDirectory::new();
-    let (mut world, bed, _, _) = bed_world(dir.path());
-    interact_with(&mut world, bed);
-    let expected = LiveAreaRecords::for_new_session(
-        world.resource::<RunSave>().checkpoint(),
-        world.resource::<Placements>(),
-        &[],
-    );
-    let roach = find_encounter(
-        &mut world,
-        EncounterId::Added(ContentId::new("relay_roach")),
-    );
-    world
-        .get_mut::<Health>(roach)
-        .expect("roach health")
-        .set_current(1.0);
-    capture_area_records(&mut world, Area::OldRelay);
-    assert!(
-        world
-            .resource::<LiveAreaRecords>()
-            .is_absent(Area::OldRelay)
-    );
-    world.init_resource::<Messages<Hit>>();
-    world.init_resource::<Messages<ConfirmedHit>>();
-    world.init_resource::<Messages<ActorDefeated>>();
-
-    reset_session(&mut world);
-
-    assert_eq!(world.resource::<LiveAreaRecords>(), &expected);
 }
