@@ -16,27 +16,27 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-OUT_DIR = ROOT / "assets" / "ui"
+OUT_DIR = ROOT / 'assets' / 'ui'
 
 SCALE = 4
 SIZE = 38 * SCALE  # 152
 
 # Shared recessed slate tones (aligned with scripts/ui/ranged_icons.py)
-SLATE_RECESS = "#091119"
+SLATE_RECESS = '#091119'
 
 # Heal palette: luminous emerald / mint-jade
-HEAL_CORE = "#e6fff4"
-HEAL_BRIGHT = "#72f5b8"
-HEAL_MID = "#2bc47d"
-HEAL_DARK = "#126641"
-HEAL_GLOW = "#52eb9e"
+HEAL_CORE = '#e6fff4'
+HEAL_BRIGHT = '#72f5b8'
+HEAL_MID = '#2bc47d'
+HEAL_DARK = '#126641'
+HEAL_GLOW = '#52eb9e'
 
 # Crystal Bolt palette: electric frost / crystalline cyan-azure
-BOLT_CORE = "#eefcff"
-BOLT_BRIGHT = "#84e8ff"
-BOLT_MID = "#2fa8e8"
-BOLT_DEEP = "#195a96"
-BOLT_GLOW = "#5ccfff"
+BOLT_CORE = '#eefcff'
+BOLT_BRIGHT = '#84e8ff'
+BOLT_MID = '#2fa8e8'
+BOLT_DEEP = '#195a96'
+BOLT_GLOW = '#5ccfff'
 
 
 def svg_wrap(width: int, height: int, defs: str, body: str) -> str:
@@ -84,11 +84,11 @@ def power_heal() -> str:
     """
     # Bold faceted plus/cross silhouette with beveled outer tips
     cross_pts = (
-        "64,34 88,34 94,40 94,58 "
-        "112,58 118,64 118,88 112,94 "
-        "94,94 94,112 88,118 64,118 "
-        "58,112 58,94 40,94 34,88 "
-        "34,64 40,58 58,58 58,40"
+        '64,34 88,34 94,40 94,58 '
+        '112,58 118,64 118,88 112,94 '
+        '94,94 94,112 88,118 64,118 '
+        '58,112 58,94 40,94 34,88 '
+        '34,64 40,58 58,58 58,40'
     )
     body = f"""
     <!-- Soft emerald bloom behind the emblem -->
@@ -172,8 +172,8 @@ def power_crystal_bolt() -> str:
 
 
 ICONS = [
-    ("power_heal.png", SIZE, SIZE, power_heal),
-    ("power_crystal_bolt.png", SIZE, SIZE, power_crystal_bolt),
+    ('power_heal.png', SIZE, SIZE, power_heal),
+    ('power_crystal_bolt.png', SIZE, SIZE, power_crystal_bolt),
 ]
 
 
@@ -182,24 +182,24 @@ def main() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         tmp_path = Path(tmp)
         for filename, width, height, builder in ICONS:
-            svg_path = tmp_path / f"{filename}.svg"
+            svg_path = tmp_path / f'{filename}.svg'
             png_path = OUT_DIR / filename
-            svg_path.write_text(builder(), encoding="utf-8")
+            svg_path.write_text(builder(), encoding='utf-8')
             subprocess.run(
                 [
-                    "rsvg-convert",
-                    "--width",
+                    'rsvg-convert',
+                    '--width',
                     str(width),
-                    "--height",
+                    '--height',
                     str(height),
-                    "--output",
+                    '--output',
                     str(png_path),
                     str(svg_path),
                 ],
                 check=True,
             )
-            print(f"Wrote {png_path.relative_to(ROOT)} ({width}x{height})")
+            print(f'Wrote {png_path.relative_to(ROOT)} ({width}x{height})')
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     main()

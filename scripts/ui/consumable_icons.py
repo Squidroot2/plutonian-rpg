@@ -17,25 +17,25 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-OUT_DIR = ROOT / "assets" / "ui"
+OUT_DIR = ROOT / 'assets' / 'ui'
 
 SCALE = 4
 SIZE = 38 * SCALE  # 152
 
 # Shared recessed slate tone (aligned with scripts/ui/power_icons.py)
-SLATE_RECESS = "#091119"
+SLATE_RECESS = '#091119'
 
 # Cork palette: warm amber (aligned with scripts/ui/ranged_icons.py)
-CORK_BRIGHT = "#f5b856"
-CORK_DARK = "#593610"
+CORK_BRIGHT = '#f5b856'
+CORK_DARK = '#593610'
 
 # Glass and remedy palette: pale cyan glass over a warm red liquid
-GLASS_LIGHT = "#d9f6f8"
-GLASS_MID = "#8fd4de"
-LIQUID_CORE = "#ffe3d6"
-LIQUID_BRIGHT = "#ff8a7a"
-LIQUID_MID = "#e34a5a"
-LIQUID_DARK = "#8f2333"
+GLASS_LIGHT = '#d9f6f8'
+GLASS_MID = '#8fd4de'
+LIQUID_CORE = '#ffe3d6'
+LIQUID_BRIGHT = '#ff8a7a'
+LIQUID_MID = '#e34a5a'
+LIQUID_DARK = '#8f2333'
 
 
 def svg_wrap(width: int, height: int, defs: str, body: str) -> str:
@@ -115,7 +115,7 @@ def healing_potion() -> str:
 
 
 ICONS = [
-    ("consumable_healing_potion.png", SIZE, SIZE, healing_potion),
+    ('consumable_healing_potion.png', SIZE, SIZE, healing_potion),
 ]
 
 
@@ -124,24 +124,24 @@ def main() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         tmp_path = Path(tmp)
         for filename, width, height, builder in ICONS:
-            svg_path = tmp_path / f"{filename}.svg"
+            svg_path = tmp_path / f'{filename}.svg'
             png_path = OUT_DIR / filename
-            svg_path.write_text(builder(), encoding="utf-8")
+            svg_path.write_text(builder(), encoding='utf-8')
             subprocess.run(
                 [
-                    "rsvg-convert",
-                    "--width",
+                    'rsvg-convert',
+                    '--width',
                     str(width),
-                    "--height",
+                    '--height',
                     str(height),
-                    "--output",
+                    '--output',
                     str(png_path),
                     str(svg_path),
                 ],
                 check=True,
             )
-            print(f"Wrote {png_path.relative_to(ROOT)} ({width}x{height})")
+            print(f'Wrote {png_path.relative_to(ROOT)} ({width}x{height})')
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     main()

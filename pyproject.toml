@@ -3,6 +3,16 @@
 # Ubuntu 24.04's python3 (3.12) - the lowest runtime in use.
 # Target 3.12 so Ruff never suggests syntax either runtime cannot run.
 target-version = "py312"
+# Measured against the tree as found: most lines are 100 characters
+# or shorter, so 100 preserves the existing layout where possible
+# while still rewrapping the longest lines.
+line-length = 100
+
+[tool.ruff.format]
+# The Blender builders (the bulk of the Python) use single-quoted
+# strings throughout, so single quotes keep the formatter's
+# one-time diff smaller than the double-quote default.
+quote-style = "single"
 
 [tool.ruff.lint]
 # Ruff's default rules at the pinned version, plus pycodestyle's

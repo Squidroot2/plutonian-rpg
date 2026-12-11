@@ -141,7 +141,9 @@ def _build_body(rig, mats):
 
     # Glowing mouth, dark cavity, and ringed fangs reused from WormPlugin's fade contract.
     _skin(ico('Recessed throat', (0.0, -0.845, 0.05), (0.20, 0.04, 0.185), dark, 2), rig, 'Head')
-    _skin(ico('Inner mouth glow', (0.0, -0.882, 0.05), (0.098, 0.022, 0.092), mouth, 2), rig, 'Head')
+    _skin(
+        ico('Inner mouth glow', (0.0, -0.882, 0.05), (0.098, 0.022, 0.092), mouth, 2), rig, 'Head'
+    )
     bpy.ops.mesh.primitive_torus_add(
         major_segments=16,
         minor_segments=6,
@@ -161,7 +163,9 @@ def _build_body(rig, mats):
             0.135,
             fang,
         )
-        tooth.rotation_euler = (-radial + Vector((0.0, -0.38, 0.0))).to_track_quat('Z', 'Y').to_euler()
+        tooth.rotation_euler = (
+            (-radial + Vector((0.0, -0.38, 0.0))).to_track_quat('Z', 'Y').to_euler()
+        )
         _skin(tooth, rig, 'Head')
 
     # Anterior sensory antennae sweeping forward around the jaws.
@@ -217,7 +221,12 @@ def _build_legs(rig, mats):
             _skin(tibia, rig, f'Foot{pair_idx}{suffix}')
 
             # Bright joint cap accentuates the articulated insectoid silhouette in low light.
-            cap = ico(f'Knee cap {pair_idx}{suffix}', (side * knee_x, knee_y, knee_z), (0.052, 0.046, 0.046), leg_pale)
+            cap = ico(
+                f'Knee cap {pair_idx}{suffix}',
+                (side * knee_x, knee_y, knee_z),
+                (0.052, 0.046, 0.046),
+                leg_pale,
+            )
             _skin(cap, rig, f'Leg{pair_idx}{suffix}')
 
 
@@ -230,7 +239,13 @@ def _add_idle_and_skitter(rig):
             for seg_idx, (seg_name, _, _, _) in enumerate(SPINE_SEGMENTS):
                 amp = 0.095 if moving else 0.022
                 wave = math.sin(phase - seg_idx * 0.95)
-                offset = Vector((wave * amp, 0.0, math.cos(phase * 2.0 - seg_idx) * (0.022 if moving else 0.008)))
+                offset = Vector(
+                    (
+                        wave * amp,
+                        0.0,
+                        math.cos(phase * 2.0 - seg_idx) * (0.022 if moving else 0.008),
+                    )
+                )
                 rot = Matrix.Rotation(wave * (0.18 if moving else 0.05), 3, 'Z')
                 _key_pose(rig.pose.bones[seg_name], offset, rot, frame)
 
@@ -242,9 +257,19 @@ def _add_idle_and_skitter(rig):
                     yaw = swing * (0.64 if moving else 0.045)
                     roll = side * lift * (0.42 if moving else 0.03)
                     rot_femur = Matrix.Rotation(yaw, 3, 'Z') @ Matrix.Rotation(roll, 3, 'Y')
-                    _key_pose(rig.pose.bones[f'Leg{pair_idx}{suffix}'], Vector((0.0, 0.0, 0.0)), rot_femur, frame)
+                    _key_pose(
+                        rig.pose.bones[f'Leg{pair_idx}{suffix}'],
+                        Vector((0.0, 0.0, 0.0)),
+                        rot_femur,
+                        frame,
+                    )
                     rot_tibia = Matrix.Rotation(-side * lift * (0.34 if moving else 0.02), 3, 'Y')
-                    _key_pose(rig.pose.bones[f'Foot{pair_idx}{suffix}'], Vector((0.0, 0.0, 0.0)), rot_tibia, frame)
+                    _key_pose(
+                        rig.pose.bones[f'Foot{pair_idx}{suffix}'],
+                        Vector((0.0, 0.0, 0.0)),
+                        rot_tibia,
+                        frame,
+                    )
 
 
 def _add_attack(rig):
@@ -278,9 +303,13 @@ def _add_attack(rig):
                 splay = side * (-0.68 * rear + 0.14 * snap) * front_w
                 forward_rake = -side * (0.48 * rear - 0.60 * snap) * front_w
                 rot_f = Matrix.Rotation(forward_rake, 3, 'Z') @ Matrix.Rotation(splay, 3, 'Y')
-                _key_pose(rig.pose.bones[f'Leg{pair_idx}{suffix}'], Vector((0.0, 0.0, 0.0)), rot_f, frame)
+                _key_pose(
+                    rig.pose.bones[f'Leg{pair_idx}{suffix}'], Vector((0.0, 0.0, 0.0)), rot_f, frame
+                )
                 rot_t = Matrix.Rotation(side * (-0.42 * rear + 0.26 * snap) * front_w, 3, 'Y')
-                _key_pose(rig.pose.bones[f'Foot{pair_idx}{suffix}'], Vector((0.0, 0.0, 0.0)), rot_t, frame)
+                _key_pose(
+                    rig.pose.bones[f'Foot{pair_idx}{suffix}'], Vector((0.0, 0.0, 0.0)), rot_t, frame
+                )
 
 
 def _add_death(rig):
@@ -300,7 +329,9 @@ def _add_death(rig):
                 curl = side * (-0.72 * ease)
                 sweep = side * (0.30 + (pair_idx % 2) * 0.14) * ease
                 rot_f = Matrix.Rotation(sweep, 3, 'Z') @ Matrix.Rotation(curl, 3, 'Y')
-                _key_pose(rig.pose.bones[f'Leg{pair_idx}{suffix}'], Vector((0.0, 0.0, 0.0)), rot_f, frame)
+                _key_pose(
+                    rig.pose.bones[f'Leg{pair_idx}{suffix}'], Vector((0.0, 0.0, 0.0)), rot_f, frame
+                )
                 _key_pose(
                     rig.pose.bones[f'Foot{pair_idx}{suffix}'],
                     Vector((0.0, 0.0, 0.0)),

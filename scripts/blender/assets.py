@@ -3,6 +3,7 @@
 With no script arguments (or -- --help) this prints usage and exits;
 -- --rebuild-all is the explicit full rebuild that overwrites the editable
 .blend sources under art/ as well as regenerating the GLB exports."""
+
 import json
 import math
 import random
@@ -15,7 +16,7 @@ from pathlib import Path
 import bpy
 from mathutils import Matrix, Quaternion, Vector
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "blender"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts' / 'blender'))
 import background_armor
 import background_gear
 import broodmother
@@ -48,39 +49,45 @@ def reset():
 
 def character():
     reset()
-    skin = material('Obsidian blue skin', (.055, .13, .18), metal=.15)
-    cloth = material('Woven basalt cloak', (.07, .065, .095))
-    glow = material('Living phosphor', (.18, .85, .78), 3)
-    eye = material('Pale eyes', (.7, .95, 1), 5)
+    skin = material('Obsidian blue skin', (0.055, 0.13, 0.18), metal=0.15)
+    cloth = material('Woven basalt cloak', (0.07, 0.065, 0.095))
+    glow = material('Living phosphor', (0.18, 0.85, 0.78), 3)
+    eye = material('Pale eyes', (0.7, 0.95, 1), 5)
     parts = []
+
     def part(o, bone):
         parts.append((o, bone))
-    part(ico('Torso', (0, 0, .95), (.28, .19, .39), skin, 2), 'spine')
-    part(cone('Mantle', (0, 0, .94), .37, .57, cloth, .23), 'spine')
-    part(ico('Cranium', (0, 0, 1.55), (.38, .26, .4), skin, 2), 'head')
+
+    part(ico('Torso', (0, 0, 0.95), (0.28, 0.19, 0.39), skin, 2), 'spine')
+    part(cone('Mantle', (0, 0, 0.94), 0.37, 0.57, cloth, 0.23), 'spine')
+    part(ico('Cranium', (0, 0, 1.55), (0.38, 0.26, 0.4), skin, 2), 'head')
     # Alien faces Blender -Y, exported as Bevy +Z.
     for side in [-1, 1]:
-        part(ico('Eye', (side*.155, -.239, 1.59), (.085, .045, .12), eye, 2), 'head')
-        part(cone('Sensory horn', (side*.28, .015, 1.93), .085, .38, skin), 'head')
-        part(ico('Horn light', (side*.28, .015, 2.12), (.035, .035, .055), glow), 'head')
-        part(ico('Arm', (side*.39, 0, 1.0), (.105, .105, .36), skin, 2), f'arm{side}')
-        part(ico('Hand', (side*.42, -.02, .65), (.1, .11, .12), glow), f'arm{side}')
-        part(ico('Leg', (side*.15, 0, .38), (.115, .13, .33), skin, 2), f'leg{side}')
-        part(ico('Foot', (side*.15, -.09, .10), (.14, .22, .10), cloth, 2), f'leg{side}')
-    for z in [.92, 1.06, 1.2]:
-        part(ico('Chest rune', (0, -.21, z), (.045, .025, .035), glow), 'spine')
+        part(ico('Eye', (side * 0.155, -0.239, 1.59), (0.085, 0.045, 0.12), eye, 2), 'head')
+        part(cone('Sensory horn', (side * 0.28, 0.015, 1.93), 0.085, 0.38, skin), 'head')
+        part(ico('Horn light', (side * 0.28, 0.015, 2.12), (0.035, 0.035, 0.055), glow), 'head')
+        part(ico('Arm', (side * 0.39, 0, 1.0), (0.105, 0.105, 0.36), skin, 2), f'arm{side}')
+        part(ico('Hand', (side * 0.42, -0.02, 0.65), (0.1, 0.11, 0.12), glow), f'arm{side}')
+        part(ico('Leg', (side * 0.15, 0, 0.38), (0.115, 0.13, 0.33), skin, 2), f'leg{side}')
+        part(ico('Foot', (side * 0.15, -0.09, 0.10), (0.14, 0.22, 0.10), cloth, 2), f'leg{side}')
+    for z in [0.92, 1.06, 1.2]:
+        part(ico('Chest rune', (0, -0.21, z), (0.045, 0.025, 0.035), glow), 'spine')
     bpy.ops.object.armature_add(location=(0, 0, 0))
     rig = bpy.context.object
     rig.name = 'PlutonianRig'
     bpy.ops.object.mode_set(mode='EDIT')
     bones = rig.data.edit_bones
     bones.remove(bones[0])
-    specs = [('root', (0,0,0), (0,0,.2), None),
-        ('spine', (0,0,.7), (0,0,1.3), 'root'),
-        ('head', (0,0,1.3), (0,0,1.95), 'spine')]
+    specs = [
+        ('root', (0, 0, 0), (0, 0, 0.2), None),
+        ('spine', (0, 0, 0.7), (0, 0, 1.3), 'root'),
+        ('head', (0, 0, 1.3), (0, 0, 1.95), 'spine'),
+    ]
     for side in [-1, 1]:
-        specs += [(f'arm{side}', (side*.34,0,1.3), (side*.42,0,.65), 'spine'),
-                  (f'leg{side}', (side*.15,0,.7), (side*.15,0,.1), 'root')]
+        specs += [
+            (f'arm{side}', (side * 0.34, 0, 1.3), (side * 0.42, 0, 0.65), 'spine'),
+            (f'leg{side}', (side * 0.15, 0, 0.7), (side * 0.15, 0, 0.1), 'root'),
+        ]
     for name, head, tail, parent in specs:
         b = bones.new(name)
         b.head, b.tail = head, tail
@@ -93,24 +100,32 @@ def character():
         mod = o.modifiers.new('Rig', 'ARMATURE')
         mod.object = rig
         o.parent = rig
-    for name, frames, swing, bob in [('Idle', 48, .035, .025), ('Walk', 24, .55, .04),
-                                      ('Run', 16, .85, .08), ('Jump', 24, .2, .025)]:
+    for name, frames, swing, bob in [
+        ('Idle', 48, 0.035, 0.025),
+        ('Walk', 24, 0.55, 0.04),
+        ('Run', 16, 0.85, 0.08),
+        ('Jump', 24, 0.2, 0.025),
+    ]:
         rig.animation_data_create()
         rig.animation_data.action = bpy.data.actions.new(name)
-        for f in range(1, frames+2):
-            phase = (f-1)/frames * math.tau
+        for f in range(1, frames + 2):
+            phase = (f - 1) / frames * math.tau
             for bone in rig.pose.bones:
                 bone.rotation_mode = 'XYZ'
-                bone.rotation_euler = (0,0,0)
-                bone.location = (0,0,0)
+                bone.rotation_euler = (0, 0, 0)
+                bone.location = (0, 0, 0)
                 if bone.name.startswith('leg'):
                     sign = -1 if bone.name.endswith('-1') else 1
-                    bone.rotation_euler.x = math.sin(phase)*swing*sign if name != 'Jump' else -.35
+                    bone.rotation_euler.x = (
+                        math.sin(phase) * swing * sign if name != 'Jump' else -0.35
+                    )
                 if bone.name.startswith('arm'):
                     sign = -1 if bone.name.endswith('-1') else 1
-                    bone.rotation_euler.x = -math.sin(phase)*swing*sign if name != 'Jump' else -.8
+                    bone.rotation_euler.x = (
+                        -math.sin(phase) * swing * sign if name != 'Jump' else -0.8
+                    )
                 if bone.name == 'spine':
-                    bone.location.y = math.sin(phase*2)*bob
+                    bone.location.y = math.sin(phase * 2) * bob
                 bone.keyframe_insert('rotation_euler', frame=f, group=bone.name)
                 bone.keyframe_insert('location', frame=f, group=bone.name)
         rig.animation_data.action.use_fake_user = True
@@ -128,8 +143,8 @@ def character():
 
 
 # Carry the shaft at the right hip. The alien's right is Blender -X.
-SPEAR_GRIP = (-.40, -.42, .84)
-SPEAR_HAND_SPACING = .23
+SPEAR_GRIP = (-0.40, -0.42, 0.84)
+SPEAR_HAND_SPACING = 0.23
 SPEAR_CARRY_ANGLE = math.radians(-16)
 
 # The rig faces -Y and its right side is -X in Blender.
@@ -167,10 +182,10 @@ def add_plutonian_death(rig):
     new_action(rig, 'PlutonianDeath')
     for frame, height, roll, brace, bend in [
         (0, 0, 0, 0, 0),
-        (4, -.05, 12, 30, 18),
-        (10, -.23, 36, 55, 35),
-        (17, .20, 84, 20, 12),
-        (24, .25, 89, 12, 8),
+        (4, -0.05, 12, 30, 18),
+        (10, -0.23, 36, 55, 35),
+        (17, 0.20, 84, 20, 12),
+        (24, 0.25, 89, 12, 8),
     ]:
         root_rotation = Matrix.Rotation(math.radians(roll), 3, 'Y')
         for bone in rig.pose.bones:
@@ -182,15 +197,17 @@ def add_plutonian_death(rig):
             if bone.name == 'root':
                 rotation = root_rotation
             elif bone.name == 'spine':
-                rotation = Matrix.Rotation(math.radians(bend * .6), 3, 'X')
+                rotation = Matrix.Rotation(math.radians(bend * 0.6), 3, 'X')
             elif bone.name == 'head':
-                rotation = Matrix.Rotation(math.radians(-bend * .5), 3, 'Y')
+                rotation = Matrix.Rotation(math.radians(-bend * 0.5), 3, 'Y')
             elif bone.name in ('arm-1', 'arm1'):
                 side = -1 if bone.name == 'arm-1' else 1
                 rotation = Matrix.Rotation(math.radians(-brace), 3, 'X')
-                rotation = Matrix.Rotation(math.radians(-side * brace * .45), 3, 'Y') @ rotation
+                rotation = Matrix.Rotation(math.radians(-side * brace * 0.45), 3, 'Y') @ rotation
             elif bone.name in ('leg-1', 'leg1'):
-                rotation = Matrix.Rotation(math.radians(bend if bone.name == 'leg-1' else -bend * .5), 3, 'X')
+                rotation = Matrix.Rotation(
+                    math.radians(bend if bone.name == 'leg-1' else -bend * 0.5), 3, 'X'
+                )
             key_pose(bone, offset, rotation, frame)
     rig.animation_data.action = None
     for bone in rig.pose.bones:
@@ -206,28 +223,40 @@ def add_directional_walks(rig):
         new_action(rig, name)
         for frame in range(frames + 1):
             cycle = (frame % frames) / frames
-            key_pose(rig.pose.bones['spine'], Vector((0, 0, -.022 * math.sin(math.tau * cycle)**2)),
-                     Matrix.Identity(3), frame)
-            for side, shift in [(-1, 0), (1, .5)]:
+            key_pose(
+                rig.pose.bones['spine'],
+                Vector((0, 0, -0.022 * math.sin(math.tau * cycle) ** 2)),
+                Matrix.Identity(3),
+                frame,
+            )
+            for side, shift in [(-1, 0), (1, 0.5)]:
                 phase = (cycle + shift) % 1.0
                 # The planted foot sweeps against motion, then lifts and recovers.
                 swing = max(0.0, 2 * phase - 1)
-                stride = 1 - 4 * phase if phase < .5 else 2 * swing**2 * (3 - 2 * swing) - 1
-                lift = .10 * math.sin(math.pi * swing)**2
-                lateral = direction.x * .13 * stride + side * abs(direction.x) * .11
-                forward = direction.y * .24 * stride
-                rotation = Vector((0, 0, -1)).rotation_difference(
-                    Vector((lateral, forward, -.60))).to_matrix()
+                stride = 1 - 4 * phase if phase < 0.5 else 2 * swing**2 * (3 - 2 * swing) - 1
+                lift = 0.10 * math.sin(math.pi * swing) ** 2
+                lateral = direction.x * 0.13 * stride + side * abs(direction.x) * 0.11
+                forward = direction.y * 0.24 * stride
+                rotation = (
+                    Vector((0, 0, -1))
+                    .rotation_difference(Vector((lateral, forward, -0.60)))
+                    .to_matrix()
+                )
                 # Account for the shoe's extent so the planted foot stays at floor height.
-                shoe_center = rotation @ Vector((0, -.09, -.60))
-                shoe_extent = Vector((.14 * rotation[2][0], .22 * rotation[2][1],
-                                      .10 * rotation[2][2])).length
+                shoe_center = rotation @ Vector((0, -0.09, -0.60))
+                shoe_extent = Vector(
+                    (0.14 * rotation[2][0], 0.22 * rotation[2][1], 0.10 * rotation[2][2])
+                ).length
                 leg = rig.pose.bones[f'leg{side}']
                 height = shoe_extent - shoe_center.z - leg.bone.head_local.z + lift
                 key_pose(leg, Vector((0, 0, height)), rotation, frame)
-                arm_swing = -.24 * stride * direction.y
-                key_pose(rig.pose.bones[f'arm{side}'], Vector((0, 0, 0)),
-                         Matrix.Rotation(arm_swing, 3, 'X'), frame)
+                arm_swing = -0.24 * stride * direction.y
+                key_pose(
+                    rig.pose.bones[f'arm{side}'],
+                    Vector((0, 0, 0)),
+                    Matrix.Rotation(arm_swing, 3, 'X'),
+                    frame,
+                )
     rig.animation_data.action = None
 
 
@@ -247,12 +276,12 @@ def add_spear_joints(rig):
     bones = rig.data.edit_bones
     grip = bones.get('spear_grip') or bones.new('spear_grip')
     grip.head = SPEAR_GRIP
-    grip.tail = Vector(SPEAR_GRIP) + Vector((0, 0, .15))
+    grip.tail = Vector(SPEAR_GRIP) + Vector((0, 0, 0.15))
     grip.parent = bones['spine']
     for side in [-1, 1]:
         forearm = bones.get(f'forearm{side}') or bones.new(f'forearm{side}')
-        forearm.head = (side*.39, 0, .92)
-        forearm.tail = (side*.42, -.02, .65)
+        forearm.head = (side * 0.39, 0, 0.92)
+        forearm.tail = (side * 0.42, -0.02, 0.65)
         forearm.parent = bones[f'arm{side}']
     bpy.ops.object.mode_set(mode='OBJECT')
     bpy.context.view_layer.update()
@@ -267,15 +296,17 @@ def add_spear_joints(rig):
             upper = obj.vertex_groups.get(f'arm{side}')
             if upper is None:
                 continue
-            lower = obj.vertex_groups.get(f'forearm{side}') or obj.vertex_groups.new(name=f'forearm{side}')
+            lower = obj.vertex_groups.get(f'forearm{side}') or obj.vertex_groups.new(
+                name=f'forearm{side}'
+            )
             if obj.name.startswith('Hand'):
                 lower.add(list(range(len(obj.data.vertices))), 1, 'REPLACE')
                 upper.remove(list(range(len(obj.data.vertices))))
             elif obj.name.startswith('Arm'):
                 for vertex in obj.data.vertices:
                     height = (obj.matrix_local @ vertex.co).z
-                    bend = min(1.0, max(0.0, (.985-height)/.13))
-                    upper.add([vertex.index], 1-bend, 'REPLACE')
+                    bend = min(1.0, max(0.0, (0.985 - height) / 0.13))
+                    upper.add([vertex.index], 1 - bend, 'REPLACE')
                     lower.add([vertex.index], bend, 'REPLACE')
 
 
@@ -289,32 +320,44 @@ def bend_arm(rig, side, target, shoulder_offset=None):
     lower = rest_hand - rest_elbow
     # Bring the supporting shoulder forward to let the left arm reach across.
     if shoulder_offset is None:
-        shoulder_offset = Vector((-.065, -.15, -.045)) if side == 1 else Vector((-.02, -.04, 0))
+        shoulder_offset = (
+            Vector((-0.065, -0.15, -0.045)) if side == 1 else Vector((-0.02, -0.04, 0))
+        )
     posed_shoulder = shoulder + shoulder_offset
     reach = target - posed_shoulder
     direction = reach.normalized()
     # Keep a bend even at full extension. Both segments stretch by the same
     # small amount so the wrist meets the grip without moving the shoulder.
-    stretch = max(1.0, reach.length / (.94 * (upper.length + lower.length)))
+    stretch = max(1.0, reach.length / (0.94 * (upper.length + lower.length)))
     upper_length = upper.length * stretch
     lower_length = lower.length * stretch
     along = (upper_length**2 - lower_length**2 + reach.length_squared) / (2 * reach.length)
-    outward = Vector((side, -.58, .22))
-    pole = (outward - outward.dot(direction)*direction).normalized()
-    elbow = posed_shoulder + along*direction + math.sqrt(max(0, upper_length**2 - along**2))*pole
+    outward = Vector((side, -0.58, 0.22))
+    pole = (outward - outward.dot(direction) * direction).normalized()
+    elbow = (
+        posed_shoulder + along * direction + math.sqrt(max(0, upper_length**2 - along**2)) * pole
+    )
 
     def posed_bone(bone, start, end, target_start, target_end):
-        rotation = (end-start).rotation_difference(target_end-target_start)
-        return (Matrix.Translation(target_start) @ rotation.to_matrix().to_4x4()
-                @ Matrix.Scale(stretch, 4) @ Matrix.Translation(-start)
-                @ bone.bone.matrix_local)
+        rotation = (end - start).rotation_difference(target_end - target_start)
+        return (
+            Matrix.Translation(target_start)
+            @ rotation.to_matrix().to_4x4()
+            @ Matrix.Scale(stretch, 4)
+            @ Matrix.Translation(-start)
+            @ bone.bone.matrix_local
+        )
 
     upper_pose = posed_bone(arm, shoulder, rest_elbow, posed_shoulder, elbow)
     lower_pose = posed_bone(forearm, rest_elbow, rest_hand, elbow, target)
     arm.rotation_mode = forearm.rotation_mode = 'XYZ'
     arm.matrix_basis = arm.bone.matrix_local.inverted() @ upper_pose
-    forearm.matrix_basis = (forearm.bone.matrix_local.inverted() @ arm.bone.matrix_local
-                            @ upper_pose.inverted() @ lower_pose)
+    forearm.matrix_basis = (
+        forearm.bone.matrix_local.inverted()
+        @ arm.bone.matrix_local
+        @ upper_pose.inverted()
+        @ lower_pose
+    )
     return arm, forearm, lower_pose
 
 
@@ -380,20 +423,31 @@ def add_weapon_holsters(rig):
     bpy.ops.object.mode_set(mode='EDIT')
     bones = rig.data.edit_bones
     mounts = [
-        ('polearm_holster', 'spine',
-         Vector((0, .40, 1.33)) - .86 * Vector((.62, 0, .78)).normalized(),
-         Vector((.62, 0, .78)).normalized(), 0),
+        (
+            'polearm_holster',
+            'spine',
+            Vector((0, 0.40, 1.33)) - 0.86 * Vector((0.62, 0, 0.78)).normalized(),
+            Vector((0.62, 0, 0.78)).normalized(),
+            0,
+        ),
     ]
     # Tuck the hip holsters onto the rear torso of `spine` and roll the wide crossguard
     # and pickaxe head behind the hip so swinging arms clear them through a sprint.
     for side, name in [(-1, 'right_hip_holster'), (1, 'left_hip_holster')]:
-        mounts.append((name, 'spine', Vector((side * .23, .35, 1.15)),
-                       Vector((side * .08, .26, -.96)).normalized(), side * 90))
+        mounts.append(
+            (
+                name,
+                'spine',
+                Vector((side * 0.23, 0.35, 1.15)),
+                Vector((side * 0.08, 0.26, -0.96)).normalized(),
+                side * 90,
+            )
+        )
     for name, parent, position, direction, roll_deg in mounts:
         holster = bones.get(name) or bones.new(name)
         holster.parent = bones[parent]
         holster.head = (0, 0, 0)
-        holster.tail = (0, 0, .15)
+        holster.tail = (0, 0, 0.15)
         holster.roll = 0
         holster.use_deform = False
         rotation = Vector((0, -1, 0)).rotation_difference(direction).to_matrix().to_4x4()
@@ -406,12 +460,12 @@ def add_weapon_holsters(rig):
 
 
 STAFF_NAME = 'hushcap_staff'
-STAFF_HAND_SPACING = .34
+STAFF_HAND_SPACING = 0.34
 STAFF_HOLSTER = 'staff_holster'
 # Midpoint of the [-0.65, +1.26] m shaft along +Z, centering the staff across the back like polearm_holster centers spears.
-STAFF_HOLSTER_MIDPOINT = .305
+STAFF_HOLSTER_MIDPOINT = 0.305
 # Rear grip in chest space, shaft yaw and upward tilt, then chest twist (degrees).
-STAFF_READY = (-.22, -.33, .91, 75, 28, 0)
+STAFF_READY = (-0.22, -0.33, 0.91, 75, 28, 0)
 
 
 def add_staff_holster(rig):
@@ -423,12 +477,12 @@ def add_staff_holster(rig):
     holster = bones.get(STAFF_HOLSTER) or bones.new(STAFF_HOLSTER)
     holster.parent = bones['spine']
     holster.head = (0, 0, 0)
-    holster.tail = (0, 0, .15)
+    holster.tail = (0, 0, 0.15)
     holster.roll = 0
     holster.use_deform = False
-    direction = Vector((.62, 0, .78)).normalized()
+    direction = Vector((0.62, 0, 0.78)).normalized()
     rotation = Vector((0, -1, 0)).rotation_difference(direction).to_matrix().to_4x4()
-    back = Vector((0, .40, 1.13))
+    back = Vector((0, 0.40, 1.13))
     holster_frame = rotation @ grip.matrix
     holster_frame.translation = back - STAFF_HOLSTER_MIDPOINT * direction
     holster.matrix = holster_frame
@@ -439,7 +493,8 @@ def add_staff_holster(rig):
 def key_staff_pose(rig, frame, pose):
     x, y, z, yaw, tilt, _twist = pose
     rotation = Matrix.Rotation(math.radians(yaw), 3, 'Z') @ Matrix.Rotation(
-        math.radians(-tilt), 3, 'X')
+        math.radians(-tilt), 3, 'X'
+    )
     key_shaft_pose(rig, frame, Vector((x, y, z)), rotation, STAFF_HAND_SPACING)
 
 
@@ -456,14 +511,15 @@ def add_staff_animations(rig):
     new_action(rig, 'StaffSweep')
     poses = [
         (0, STAFF_READY),
-        (4, (-.13, -.28, 1.03, 99, 35, 16)),
-        (8, (-.06, -.52, .99, 12, 4, -12)),
-        (11, (.08, -.39, .93, -44, -9, -24)),
+        (4, (-0.13, -0.28, 1.03, 99, 35, 16)),
+        (8, (-0.06, -0.52, 0.99, 12, 4, -12)),
+        (11, (0.08, -0.39, 0.93, -44, -9, -24)),
         (20, STAFF_READY),
     ]
     for frame in range(21):
         (start, before), (end, after) = next(
-            pair for pair in pairwise(poses) if pair[0][0] <= frame <= pair[1][0])
+            pair for pair in pairwise(poses) if pair[0][0] <= frame <= pair[1][0]
+        )
         blend = (frame - start) / (end - start)
         blend = blend * blend * (3 - 2 * blend)
         pose = tuple(a + (b - a) * blend for a, b in zip(before, after))
@@ -474,7 +530,7 @@ def add_staff_animations(rig):
 
 
 SWORD_GRIPS = {-1: 'sword_grip_right', 1: 'sword_grip_left'}
-SWORD_GUARD = (.42, -.27, .78, 16, -20, 0)
+SWORD_GUARD = (0.42, -0.27, 0.78, 16, -20, 0)
 
 
 def add_sword_joints(rig):
@@ -486,7 +542,7 @@ def add_sword_joints(rig):
         grip = bones.get(name) or bones.new(name)
         grip.parent = forearm
         grip.head = forearm.tail
-        grip.tail = grip.head + Vector((0, 0, .12))
+        grip.tail = grip.head + Vector((0, 0, 0.12))
         grip.roll = 0
     bpy.ops.object.mode_set(mode='OBJECT')
     bpy.context.view_layer.update()
@@ -496,14 +552,15 @@ def add_sword_joints(rig):
 def set_sword_pose(rig, side, pose, frame):
     width, depth, height, yaw, pitch, _ = pose
     target = Vector((side * width, depth, height))
-    rotation = (Matrix.Rotation(math.radians(side * yaw), 3, 'Z')
-                @ Matrix.Rotation(math.radians(pitch), 3, 'X'))
+    rotation = Matrix.Rotation(math.radians(side * yaw), 3, 'Z') @ Matrix.Rotation(
+        math.radians(pitch), 3, 'X'
+    )
     key_wrist_pose(rig, side, target, rotation, frame)
 
 
 def key_wrist_pose(rig, side, target, rotation, frame, shoulder_offset=None):
     if shoulder_offset is None:
-        shoulder_offset = Vector((side * .015, -.025, 0))
+        shoulder_offset = Vector((side * 0.015, -0.025, 0))
     arm, forearm, lower_pose = bend_arm(rig, side, target, shoulder_offset)
     key_arm(arm, forearm, frame)
     key_wrist_rotation(rig, side, forearm, lower_pose, rotation, frame)
@@ -536,16 +593,17 @@ def add_sword_animations(rig):
     add_sword_locomotion(rig, ['Idle', 'Walk', 'Run', 'Jump', *DIRECTIONAL_WALKS])
     poses = [
         (0, SWORD_GUARD),
-        (2, (.54, .015, 1.10, 85, -30, 12)),
-        (5, (.33, -.52, .87, 9, -5, -10)),
-        (7, (.14, -.42, .78, -58, 18, -16)),
+        (2, (0.54, 0.015, 1.10, 85, -30, 12)),
+        (5, (0.33, -0.52, 0.87, 9, -5, -10)),
+        (7, (0.14, -0.42, 0.78, -58, 18, -16)),
         (12, SWORD_GUARD),
     ]
     for side, name in [(-1, 'SwordMainSlash'), (1, 'SwordOffSlash')]:
         new_action(rig, name)
         for frame in range(13):
             (start, before), (end, after) = next(
-                (a, b) for a, b in pairwise(poses) if a[0] <= frame <= b[0])
+                (a, b) for a, b in pairwise(poses) if a[0] <= frame <= b[0]
+            )
             blend = (frame - start) / (end - start)
             blend = blend * blend * (3 - 2 * blend)
             pose = tuple(a + (b - a) * blend for a, b in zip(before, after))
@@ -568,20 +626,21 @@ def add_spear_animations(rig):
     # Columns after frame: grip advance/lift/yaw, chest drive/dip/lean,
     # lead leg pitch/step lift, rear leg pitch. Angles are in degrees.
     carry = (0, 0, math.degrees(SPEAR_CARRY_ANGLE), 0, 0, 0, 0, 0, 0)
-    contact = (.09, .155, 0, .01, .04, 11, -28, 0, 16)
+    contact = (0.09, 0.155, 0, 0.01, 0.04, 11, -28, 0, 16)
     poses = [
         (0, *carry),
-        (2, -.15, .015, -17, -.045, .045, -4, -12, .075, 9),
-        (3, -.22, .02, -10, -.065, .07, -7, -21, .055, 16),
+        (2, -0.15, 0.015, -17, -0.045, 0.045, -4, -12, 0.075, 9),
+        (3, -0.22, 0.02, -10, -0.065, 0.07, -7, -21, 0.055, 16),
         (6, *contact),
         (7, *contact),
-        (11, -.04, .055, -12, -.015, .025, 3, -25, 0, 14),
-        (13, -.035, .012, -18, -.01, .01, 0, -12, .065, 7),
+        (11, -0.04, 0.055, -12, -0.015, 0.025, 3, -25, 0, 14),
+        (13, -0.035, 0.012, -18, -0.01, 0.01, 0, -12, 0.065, 7),
         (16, *carry),
     ]
     for frame in range(17):
-        start, end = next((start, end) for start, end in pairwise(poses)
-                          if start[0] <= frame <= end[0])
+        start, end = next(
+            (start, end) for start, end in pairwise(poses) if start[0] <= frame <= end[0]
+        )
         blend = (frame - start[0]) / (end[0] - start[0])
         blend = blend * blend * (3 - 2 * blend)
         advance, lift, yaw, drive, dip, lean, lead, step_lift, rear = (
@@ -593,19 +652,19 @@ def add_spear_animations(rig):
         for name, angle, foot_lift in [('leg1', lead, step_lift), ('leg-1', rear, 0)]:
             pitch = math.radians(angle)
             # Offset each leg by the change in its shoe's lowest point.
-            shoe_center = Matrix.Rotation(pitch, 3, 'X') @ Vector((0, -.09, -.60))
-            shoe_extent = math.hypot(.22 * math.sin(pitch), .10 * math.cos(pitch))
-            height = shoe_extent - shoe_center.z - .70 + foot_lift
+            shoe_center = Matrix.Rotation(pitch, 3, 'X') @ Vector((0, -0.09, -0.60))
+            shoe_extent = math.hypot(0.22 * math.sin(pitch), 0.10 * math.cos(pitch))
+            height = shoe_extent - shoe_center.z - 0.70 + foot_lift
             key_pitch(name, Vector((0, 0, height)), pitch, frame)
 
     reset_character_pose(rig)
 
 
-MUSKET_READY = (-.32, -.43, .91, 14, 14)
+MUSKET_READY = (-0.32, -0.43, 0.91, 14, 14)
 MUSKET_AIM = (*musket.GRIP_REST, 0, 0)
-MUSKET_RELOAD = (-.30, -.43, .99, 12, 18)
-MUSKET_POUCH = (.58, .28, -.15)
-MUSKET_PRESS = (.032, -.094, .202)
+MUSKET_RELOAD = (-0.30, -0.43, 0.99, 12, 18)
+MUSKET_POUCH = (0.58, 0.28, -0.15)
+MUSKET_PRESS = (0.032, -0.094, 0.202)
 
 
 def add_musket_grip(rig):
@@ -615,7 +674,7 @@ def add_musket_grip(rig):
     grip = bones.get(musket.GRIP_BONE) or bones.new(musket.GRIP_BONE)
     grip.parent = bones['spine']
     grip.head = musket.GRIP_REST
-    grip.tail = grip.head + Vector((0, 0, .15))
+    grip.tail = grip.head + Vector((0, 0, 0.15))
     grip.roll = 0
     grip.use_deform = False
 
@@ -623,14 +682,14 @@ def add_musket_grip(rig):
     holster = bones.get('musket_holster') or bones.new('musket_holster')
     holster.parent = bones['spine']
     holster.head = (0, 0, 0)
-    holster.tail = (0, 0, .15)
+    holster.tail = (0, 0, 0.15)
     holster.roll = 0
     holster.use_deform = False
-    direction = Vector((.62, 0, .78)).normalized()
+    direction = Vector((0.62, 0, 0.78)).normalized()
     rotation = Vector((0, -1, 0)).rotation_difference(direction).to_matrix().to_4x4()
-    back = Vector((0, .32, 1.15))
+    back = Vector((0, 0.32, 1.15))
     holster_frame = rotation @ grip.matrix
-    holster_frame.translation = back - .36 * direction
+    holster_frame.translation = back - 0.36 * direction
     holster.matrix = holster_frame
     bpy.ops.object.mode_set(mode='OBJECT')
 
@@ -638,14 +697,15 @@ def add_musket_grip(rig):
 def key_musket_pose(rig, pose, support, frame):
     x, y, z, pitch, yaw = pose
     rear = Vector((x, y, z))
-    rotation = (Matrix.Rotation(math.radians(yaw), 3, 'Z')
-                @ Matrix.Rotation(math.radians(pitch), 3, 'X'))
+    rotation = Matrix.Rotation(math.radians(yaw), 3, 'Z') @ Matrix.Rotation(
+        math.radians(pitch), 3, 'X'
+    )
     grip = rig.pose.bones[musket.GRIP_BONE]
     key_pose(grip, rear - Vector(musket.GRIP_REST), rotation, frame)
     # The shoulders reach forward under the mantle; the support arm crosses the chest.
     for side, target, shoulder in [
-        (-1, rear, (-.03, -.03, 0)),
-        (1, rear + rotation @ support, (-.16, -.24, -.02)),
+        (-1, rear, (-0.03, -0.03, 0)),
+        (1, rear + rotation @ support, (-0.16, -0.24, -0.02)),
     ]:
         arm, forearm, _ = bend_arm(rig, side, target, Vector(shoulder))
         key_arm(arm, forearm, frame)
@@ -668,34 +728,55 @@ def musket_action(rig, name, keyframes):
 def add_musket_animations(rig):
     add_musket_grip(rig)
     hand = musket.SUPPORT
-    musket_action(rig, 'MusketIdle', [
-        (0, MUSKET_READY, hand),
-        (24, (-.32, -.43, .928, 13, 14), hand),
-        (48, MUSKET_READY, hand),
-    ])
-    musket_action(rig, 'MusketAim', [
-        (0, MUSKET_AIM, hand),
-        (12, (-.34, -.38, 1.198, 0, 0), hand),
-        (24, MUSKET_AIM, hand),
-    ])
+    musket_action(
+        rig,
+        'MusketIdle',
+        [
+            (0, MUSKET_READY, hand),
+            (24, (-0.32, -0.43, 0.928, 13, 14), hand),
+            (48, MUSKET_READY, hand),
+        ],
+    )
+    musket_action(
+        rig,
+        'MusketAim',
+        [
+            (0, MUSKET_AIM, hand),
+            (12, (-0.34, -0.38, 1.198, 0, 0), hand),
+            (24, MUSKET_AIM, hand),
+        ],
+    )
     # The muzzle is level when the shot leaves at frame 1, before the recoil peaks.
-    musket_action(rig, 'MusketFire', [
-        (0, MUSKET_AIM, hand), (1, MUSKET_AIM, hand),
-        (3, (-.34, -.321, 1.214, -9, -2), hand),
-        (6, (-.34, -.366, 1.199, -4, -1), hand),
-        (9, (-.34, -.387, 1.183, 1, 0), hand),
-        (12, MUSKET_AIM, hand),
-    ])
+    musket_action(
+        rig,
+        'MusketFire',
+        [
+            (0, MUSKET_AIM, hand),
+            (1, MUSKET_AIM, hand),
+            (3, (-0.34, -0.321, 1.214, -9, -2), hand),
+            (6, (-0.34, -0.366, 1.199, -4, -1), hand),
+            (9, (-0.34, -0.387, 1.183, 1, 0), hand),
+            (12, MUSKET_AIM, hand),
+        ],
+    )
     # The right hand anchors the weapon through the left-hand fetch, seat, and return.
-    musket_action(rig, 'MusketReload', [
-        (0, MUSKET_READY, hand), (8, MUSKET_RELOAD, hand),
-        (15, MUSKET_RELOAD, (.37, .08, .06)),
-        (20, MUSKET_RELOAD, MUSKET_POUCH), (24, MUSKET_RELOAD, MUSKET_POUCH),
-        (32, MUSKET_RELOAD, (.23, -.055, .32)),
-        (39, MUSKET_RELOAD, musket.BREECH), (44, MUSKET_RELOAD, MUSKET_PRESS),
-        (48, MUSKET_RELOAD, (.09, -.21, .14)),
-        (54, MUSKET_READY, hand), (60, MUSKET_READY, hand),
-    ])
+    musket_action(
+        rig,
+        'MusketReload',
+        [
+            (0, MUSKET_READY, hand),
+            (8, MUSKET_RELOAD, hand),
+            (15, MUSKET_RELOAD, (0.37, 0.08, 0.06)),
+            (20, MUSKET_RELOAD, MUSKET_POUCH),
+            (24, MUSKET_RELOAD, MUSKET_POUCH),
+            (32, MUSKET_RELOAD, (0.23, -0.055, 0.32)),
+            (39, MUSKET_RELOAD, musket.BREECH),
+            (44, MUSKET_RELOAD, MUSKET_PRESS),
+            (48, MUSKET_RELOAD, (0.09, -0.21, 0.14)),
+            (54, MUSKET_READY, hand),
+            (60, MUSKET_READY, hand),
+        ],
+    )
 
 
 def interpolate_track(keyframes):
@@ -719,7 +800,9 @@ def pistol_action(rig, name, keyframes, sides, support=None):
                     support_target, support_rotation, shoulder_offset = scatter_pistol.support_pose(
                         side, target, rotation
                     )
-                    key_wrist_pose(rig, -side, support_target, support_rotation, frame, shoulder_offset)
+                    key_wrist_pose(
+                        rig, -side, support_target, support_rotation, frame, shoulder_offset
+                    )
     else:
         for (frame, pose), (support_frame, support_pose) in zip(
             interpolate_track(keyframes), interpolate_track(support)
@@ -758,7 +841,7 @@ def add_shield_animations(rig):
 def key_shield_pose(rig, frame, pose):
     *position, cant = pose
     wrist = Vector(position)
-    arm, forearm, lower_pose = bend_arm(rig, 1, wrist, Vector((.015, -.025, 0)))
+    arm, forearm, lower_pose = bend_arm(rig, 1, wrist, Vector((0.015, -0.025, 0)))
     key_arm(arm, forearm, frame)
     # The shield's X axis goes through the wrist and forearm strap.
     across = (lower_pose.translation - wrist).normalized()
@@ -787,23 +870,23 @@ def starting_tent():
     ceramic = bpy.data.materials['Ceramic shell']
     basalt = bpy.data.materials['Basalt']
     amber = bpy.data.materials['Amber habitation']
-    lining = material('Shelter ceramic lining', (.19, .225, .24), metal=.2)
-    frame = material('Shelter graphite frame', (.065, .092, .108), metal=.5)
-    floor = material('Shelter rubber decking', (.12, .14, .15))
-    stripe = material('Shelter aisle edging', (.32, .23, .105))
-    mattress = material('Shelter mattress', (.17, .21, .23))
-    blanket = material('Shelter rust wool', (.40, .135, .065))
-    pillow = material('Shelter wool pillow', (.38, .37, .30))
-    crate = material('Shelter enamel green', (.13, .23, .205), metal=.25)
+    lining = material('Shelter ceramic lining', (0.19, 0.225, 0.24), metal=0.2)
+    frame = material('Shelter graphite frame', (0.065, 0.092, 0.108), metal=0.5)
+    floor = material('Shelter rubber decking', (0.12, 0.14, 0.15))
+    stripe = material('Shelter aisle edging', (0.32, 0.23, 0.105))
+    mattress = material('Shelter mattress', (0.17, 0.21, 0.23))
+    blanket = material('Shelter rust wool', (0.40, 0.135, 0.065))
+    pillow = material('Shelter wool pillow', (0.38, 0.37, 0.30))
+    crate = material('Shelter enamel green', (0.13, 0.23, 0.205), metal=0.25)
 
     # Local X follows the aisle. The floor surface is Z = 0 in this frame.
-    origin = Vector((10, 3, -.825))
+    origin = Vector((10, 3, -0.825))
     base_radius = 3.6
     shoulder_radius = 2.98
     shoulder_height = 3.28
     crown_radius = 1.52
     crown_height = 4.55
-    wall_thickness = .16
+    wall_thickness = 0.16
     corner = math.sqrt(2) - 1
 
     def block(name, location, dimensions, mat):
@@ -832,10 +915,19 @@ def starting_tent():
 
     def octagon(radius, z):
         bevel = radius * corner
-        return [Vector((x, y, z)) for x, y in [
-            (-radius, -bevel), (-bevel, -radius), (bevel, -radius), (radius, -bevel),
-            (radius, bevel), (bevel, radius), (-bevel, radius), (-radius, bevel),
-        ]]
+        return [
+            Vector((x, y, z))
+            for x, y in [
+                (-radius, -bevel),
+                (-bevel, -radius),
+                (bevel, -radius),
+                (radius, -bevel),
+                (radius, bevel),
+                (bevel, radius),
+                (-bevel, radius),
+                (-radius, bevel),
+            ]
+        ]
 
     def radius_at(height):
         return base_radius + (shoulder_radius - base_radius) * height / shoulder_height
@@ -848,120 +940,197 @@ def starting_tent():
 
     def beam(name, start, end, width, mat):
         direction = end - start
-        obj = block(name, (start + end) / 2, (width, width, direction.length + .035), mat)
+        obj = block(name, (start + end) / 2, (width, width, direction.length + 0.035), mat)
         obj.rotation_mode = 'QUATERNION'
         obj.rotation_quaternion = direction.to_track_quat('Z', 'Y')
 
-    shell_panel('deck', octagon(base_radius, 0), octagon(base_radius, -.18), floor)
-    mesh(TENT_SOLID + 'threshold ramp',
-         [(-4.23, -.78, -.22), (-3.58, -.78, -.22), (-3.58, .78, -.22), (-4.23, .78, -.22),
-          (-4.23, -.78, -.15), (-3.58, -.78, 0), (-3.58, .78, 0), (-4.23, .78, -.15)],
-         [(3, 2, 1, 0), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5),
-          (2, 3, 7, 6), (3, 0, 4, 7)], frame)
+    shell_panel('deck', octagon(base_radius, 0), octagon(base_radius, -0.18), floor)
+    mesh(
+        TENT_SOLID + 'threshold ramp',
+        [
+            (-4.23, -0.78, -0.22),
+            (-3.58, -0.78, -0.22),
+            (-3.58, 0.78, -0.22),
+            (-4.23, 0.78, -0.22),
+            (-4.23, -0.78, -0.15),
+            (-3.58, -0.78, 0),
+            (-3.58, 0.78, 0),
+            (-4.23, 0.78, -0.15),
+        ],
+        [(3, 2, 1, 0), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)],
+        frame,
+    )
     for edge in range(7):
         name = 'rear wall' if edge == 3 else 'sidewall'
-        shell_panel(name, facet(edge, 0, shoulder_height),
-                    facet(edge, 0, shoulder_height, wall_thickness), ceramic, lining)
+        shell_panel(
+            name,
+            facet(edge, 0, shoulder_height),
+            facet(edge, 0, shoulder_height, wall_thickness),
+            ceramic,
+            lining,
+        )
 
     # The western facet is split around a walk-through hatch with clipped corners.
-    jamb = .86
+    jamb = 0.86
     opening_top = 2.46
     opening_shoulder = 1.92
-    opening_corner = .61
+    opening_corner = 0.61
 
     def hatch_point(y, height, inset=0):
         return Vector((-radius_at(height) + inset, y, height))
 
     for side in (-1, 1):
-        outline = [(jamb, 0), (base_radius*corner, 0),
-                   (shoulder_radius*corner, shoulder_height), (opening_corner, shoulder_height),
-                   (opening_corner, opening_top), (jamb, opening_shoulder)]
+        outline = [
+            (jamb, 0),
+            (base_radius * corner, 0),
+            (shoulder_radius * corner, shoulder_height),
+            (opening_corner, shoulder_height),
+            (opening_corner, opening_top),
+            (jamb, opening_shoulder),
+        ]
         if side > 0:
             outline.reverse()
-        shell_panel('hatch jamb',
-                    [hatch_point(side*y, z) for y, z in outline],
-                    [hatch_point(side*y, z, wall_thickness) for y, z in outline], ceramic, lining)
-        block('aisle stripe', (-.05, side*.65, .007), (6.94, .042, .012), stripe)
+        shell_panel(
+            'hatch jamb',
+            [hatch_point(side * y, z) for y, z in outline],
+            [hatch_point(side * y, z, wall_thickness) for y, z in outline],
+            ceramic,
+            lining,
+        )
+        block('aisle stripe', (-0.05, side * 0.65, 0.007), (6.94, 0.042, 0.012), stripe)
 
-    lintel = [(opening_corner, opening_top), (-opening_corner, opening_top),
-              (-opening_corner, shoulder_height), (opening_corner, shoulder_height)]
-    shell_panel('hatch lintel',
-                [hatch_point(y, z) for y, z in lintel],
-                [hatch_point(y, z, wall_thickness) for y, z in lintel], ceramic, lining)
-    surround = [(-.94, .02), (-.94, 1.94), (-.66, 2.53),
-                (.66, 2.53), (.94, 1.94), (.94, .02)]
-    for inset in (-.065, wall_thickness + .065):
+    lintel = [
+        (opening_corner, opening_top),
+        (-opening_corner, opening_top),
+        (-opening_corner, shoulder_height),
+        (opening_corner, shoulder_height),
+    ]
+    shell_panel(
+        'hatch lintel',
+        [hatch_point(y, z) for y, z in lintel],
+        [hatch_point(y, z, wall_thickness) for y, z in lintel],
+        ceramic,
+        lining,
+    )
+    surround = [
+        (-0.94, 0.02),
+        (-0.94, 1.94),
+        (-0.66, 2.53),
+        (0.66, 2.53),
+        (0.94, 1.94),
+        (0.94, 0.02),
+    ]
+    for inset in (-0.065, wall_thickness + 0.065):
         for (y0, z0), (y1, z1) in pairwise(surround):
             start, end = hatch_point(y0, z0, inset), hatch_point(y1, z1, inset)
-            beam('hatch frame', start, end, .17, basalt)
-            if z0 > .02 and z1 > .02:
-                lip = Vector((math.copysign(.091, inset), 0, 0))
-                beam('hatch amber inlay', start.lerp(end, .12) + lip,
-                     start.lerp(end, .88) + lip, .047, amber)
+            beam('hatch frame', start, end, 0.17, basalt)
+            if z0 > 0.02 and z1 > 0.02:
+                lip = Vector((math.copysign(0.091, inset), 0, 0))
+                beam(
+                    'hatch amber inlay',
+                    start.lerp(end, 0.12) + lip,
+                    start.lerp(end, 0.88) + lip,
+                    0.047,
+                    amber,
+                )
 
     # A basalt collar and faceted cap echo the other shelters around the beacon.
-    roof_base = octagon(shoulder_radius + .23, shoulder_height - .08)
+    roof_base = octagon(shoulder_radius + 0.23, shoulder_height - 0.08)
     roof_top = octagon(crown_radius, crown_height)
-    roof_inside = octagon(shoulder_radius - wall_thickness, shoulder_height - .12)
-    roof_top_inside = octagon(crown_radius, crown_height - .17)
+    roof_inside = octagon(shoulder_radius - wall_thickness, shoulder_height - 0.12)
+    roof_top_inside = octagon(crown_radius, crown_height - 0.17)
     for edge in range(8):
         following = (edge + 1) % 8
-        shell_panel('roof facet',
-                    [roof_base[edge], roof_base[following], roof_top[following], roof_top[edge]],
-                    [roof_inside[edge], roof_inside[following],
-                     roof_top_inside[following], roof_top_inside[edge]], basalt, lining)
-        beam('roof collar', roof_base[edge], roof_base[following], .18, frame)
+        shell_panel(
+            'roof facet',
+            [roof_base[edge], roof_base[following], roof_top[following], roof_top[edge]],
+            [
+                roof_inside[edge],
+                roof_inside[following],
+                roof_top_inside[following],
+                roof_top_inside[edge],
+            ],
+            basalt,
+            lining,
+        )
+        beam('roof collar', roof_base[edge], roof_base[following], 0.18, frame)
     shell_panel('roof crown', roof_top, roof_top_inside, basalt, lining)
 
-    inner_base = octagon(base_radius - wall_thickness - .035, .1)
-    inner_shoulder = octagon(shoulder_radius - wall_thickness - .035, shoulder_height - .08)
+    inner_base = octagon(base_radius - wall_thickness - 0.035, 0.1)
+    inner_shoulder = octagon(shoulder_radius - wall_thickness - 0.035, shoulder_height - 0.08)
     for edge in range(8):
-        beam('interior rib', inner_base[edge], inner_shoulder[edge], .11, frame)
-        beam('vault rib', inner_shoulder[edge], roof_top_inside[edge], .085, frame)
+        beam('interior rib', inner_base[edge], inner_shoulder[edge], 0.11, frame)
+        beam('vault rib', inner_shoulder[edge], roof_top_inside[edge], 0.085, frame)
 
     # Amber viewports sit on the two angled facets beside the entrance.
-    for edge, center in ((0, .32), (6, .68)):
+    for edge, center in ((0, 0.32), (6, 0.68)):
         for inset, mat, width, low, high in [
-            (-.025, basalt, .22, 1.92, 2.34), (-.043, amber, .16, 2.0, 2.26),
-            (wall_thickness + .025, basalt, .22, 1.92, 2.34),
-            (wall_thickness + .043, amber, .16, 2.0, 2.26),
+            (-0.025, basalt, 0.22, 1.92, 2.34),
+            (-0.043, amber, 0.16, 2.0, 2.26),
+            (wall_thickness + 0.025, basalt, 0.22, 1.92, 2.34),
+            (wall_thickness + 0.043, amber, 0.16, 2.0, 2.26),
         ]:
             a, b, c, d = facet(edge, low, high, inset)
-            vertices = [a.lerp(b, center-width), a.lerp(b, center+width),
-                        d.lerp(c, center+width), d.lerp(c, center-width)]
+            vertices = [
+                a.lerp(b, center - width),
+                a.lerp(b, center + width),
+                d.lerp(c, center + width),
+                d.lerp(c, center - width),
+            ]
             face = (3, 2, 1, 0) if inset > 0 else (0, 1, 2, 3)
             mesh('Starting tent viewport', vertices, [face], mat)
 
     # The large furnishings have matching collision bodies. Small details sit on top.
-    block('solid cot base', (-.55, 1.72, .19), (2.5, 1.19, .38), frame)
-    block('solid mattress', (-.55, 1.72, .435), (2.38, 1.11, .18), mattress)
-    block('folded blanket', (-.16, 1.72, .548), (1.36, 1.12, .05), blanket)
-    block('blanket fold', (-.72, 1.72, .582), (.22, 1.13, .036), blanket)
-    for offset in (-.025, .025):
-        block('blanket seam', (.41+offset, 1.72, .577), (.012, 1.1, .012), pillow)
-    ico('Starting tent pillow', origin + Vector((-1.43, 1.73, .57)), (.29, .45, .12), pillow, 2)
-    for x in (-1.55, .45):
-        block('cot frame trim', (x, 1.12, .28), (.09, .05, .23), stripe)
+    block('solid cot base', (-0.55, 1.72, 0.19), (2.5, 1.19, 0.38), frame)
+    block('solid mattress', (-0.55, 1.72, 0.435), (2.38, 1.11, 0.18), mattress)
+    block('folded blanket', (-0.16, 1.72, 0.548), (1.36, 1.12, 0.05), blanket)
+    block('blanket fold', (-0.72, 1.72, 0.582), (0.22, 1.13, 0.036), blanket)
+    for offset in (-0.025, 0.025):
+        block('blanket seam', (0.41 + offset, 1.72, 0.577), (0.012, 1.1, 0.012), pillow)
+    ico('Starting tent pillow', origin + Vector((-1.43, 1.73, 0.57)), (0.29, 0.45, 0.12), pillow, 2)
+    for x in (-1.55, 0.45):
+        block('cot frame trim', (x, 1.12, 0.28), (0.09, 0.05, 0.23), stripe)
 
     lamp_x, lamp_y = -2.16, 1.75
-    for x, y, width, depth, height in [(lamp_x, lamp_y, .75, .66, .58),
-                                       (-1.85, -1.69, 1.2, .81, .67),
-                                       (-.57, -2.02, .9, .73, .45)]:
-        block('solid supply crate', (x, y, height/2), (width, depth, height), crate)
-        block('crate lid', (x, y, height-.046), (width+.05, depth+.05, .09), frame)
+    for x, y, width, depth, height in [
+        (lamp_x, lamp_y, 0.75, 0.66, 0.58),
+        (-1.85, -1.69, 1.2, 0.81, 0.67),
+        (-0.57, -2.02, 0.9, 0.73, 0.45),
+    ]:
+        block('solid supply crate', (x, y, height / 2), (width, depth, height), crate)
+        block('crate lid', (x, y, height - 0.046), (width + 0.05, depth + 0.05, 0.09), frame)
         # Keep the latch embedded in the chest with its face proud of the lid overhang.
-        latch_y = y - math.copysign(depth/2 + .015, y)
+        latch_y = y - math.copysign(depth / 2 + 0.015, y)
         for side in (-1, 1):
-            block('crate latch', (x+side*width*.27, latch_y, height-.105),
-                  (.09, .05, .12), stripe)
-    cone('Starting tent heat lamp base', origin + Vector((lamp_x, lamp_y, .64)),
-         .16, .12, basalt, .09)
-    ico('Starting tent heat lamp crystal', origin + Vector((lamp_x, lamp_y, .85)),
-        (.11, .11, .20), amber)
+            block(
+                'crate latch',
+                (x + side * width * 0.27, latch_y, height - 0.105),
+                (0.09, 0.05, 0.12),
+                stripe,
+            )
+    cone(
+        'Starting tent heat lamp base',
+        origin + Vector((lamp_x, lamp_y, 0.64)),
+        0.16,
+        0.12,
+        basalt,
+        0.09,
+    )
+    ico(
+        'Starting tent heat lamp crystal',
+        origin + Vector((lamp_x, lamp_y, 0.85)),
+        (0.11, 0.11, 0.20),
+        amber,
+    )
     for angle in (0, math.tau / 3, 2 * math.tau / 3):
         x, y = math.cos(angle), math.sin(angle)
-        beam('heat lamp guard', Vector((lamp_x + x*.14, lamp_y + y*.14, .66)),
-             Vector((lamp_x + x*.18, lamp_y + y*.18, .96)), .039, frame)
+        beam(
+            'heat lamp guard',
+            Vector((lamp_x + x * 0.14, lamp_y + y * 0.14, 0.66)),
+            Vector((lamp_x + x * 0.18, lamp_y + y * 0.18, 0.96)),
+            0.039,
+            frame,
+        )
 
 
 def star_field(material, count=1600):
@@ -977,12 +1146,14 @@ def star_field(material, count=1600):
     vertices = []
     faces = []
     for _ in range(count):
-        position = Vector((
-            rng.uniform(-220, 220),
-            rng.uniform(-100, 250),
-            rng.uniform(45, 190),
-        ))
-        radius = rng.triangular(.045, .14, .065)
+        position = Vector(
+            (
+                rng.uniform(-220, 220),
+                rng.uniform(-100, 250),
+                rng.uniform(45, 190),
+            )
+        )
+        radius = rng.triangular(0.045, 0.14, 0.065)
         offset = len(vertices)
         vertices.extend(position + vertex * radius for vertex in base_vertices)
         faces.extend(tuple(offset + index for index in face) for face in base_faces)
@@ -1010,9 +1181,9 @@ def power_core_cavern(ice, stone, solid):
     (|x| < 2.5), the ground in front of the plinth, and the cavern worm's
     perch at Blender (3.4, 110) stay clear of crystal clusters and aprons.
     """
-    frost = material('Cavern frost', (.135, .225, .315), metal=.18)
-    crystal = material('Cavern crystal', (.02, .17, .44), .6, metal=.05)
-    pale = material('Cavern crystal pale', (.06, .28, .52), .35)
+    frost = material('Cavern frost', (0.135, 0.225, 0.315), metal=0.18)
+    crystal = material('Cavern crystal', (0.02, 0.17, 0.44), 0.6, metal=0.05)
+    pale = material('Cavern crystal pale', (0.06, 0.28, 0.52), 0.35)
     rng = random.Random(566)
 
     def slab(name, pos, scale, mat, rotation=(0, 0, 0)):
@@ -1032,14 +1203,14 @@ def power_core_cavern(ice, stone, solid):
     # by side, so no two stretches of wall line up as a built corridor.
     # (name, centre, size, material, yaw, lean of the top toward the route)
     walls = [
-        ('Cavern wall east mouth', (8.0, 106.5, 3.4), (3.8, 7.5, 9.8), ice, .14, -.08),
-        ('Cavern wall east mid', (8.6, 112.5, 3.0), (4.4, 6.8, 9.2), frost, -.06, -.13),
-        ('Cavern wall east deep', (9.2, 118.5, 3.5), (4.6, 7.2, 10.2), ice, .05, -.07),
-        ('Cavern wall east back', (8.8, 124.8, 3.2), (5.0, 6.8, 9.6), frost, -.10, -.15),
-        ('Cavern wall west mouth', (-8.6, 106.0, 3.1), (4.2, 7.0, 9.4), ice, -.16, .10),
-        ('Cavern wall west mid', (-9.0, 112.0, 3.6), (4.8, 6.8, 10.4), frost, .07, .05),
-        ('Cavern wall west deep', (-8.2, 118.8, 3.0), (4.4, 7.2, 9.2), ice, -.04, .14),
-        ('Cavern wall west back', (-9.4, 124.8, 3.4), (5.2, 6.8, 10.0), frost, .11, .07),
+        ('Cavern wall east mouth', (8.0, 106.5, 3.4), (3.8, 7.5, 9.8), ice, 0.14, -0.08),
+        ('Cavern wall east mid', (8.6, 112.5, 3.0), (4.4, 6.8, 9.2), frost, -0.06, -0.13),
+        ('Cavern wall east deep', (9.2, 118.5, 3.5), (4.6, 7.2, 10.2), ice, 0.05, -0.07),
+        ('Cavern wall east back', (8.8, 124.8, 3.2), (5.0, 6.8, 9.6), frost, -0.10, -0.15),
+        ('Cavern wall west mouth', (-8.6, 106.0, 3.1), (4.2, 7.0, 9.4), ice, -0.16, 0.10),
+        ('Cavern wall west mid', (-9.0, 112.0, 3.6), (4.8, 6.8, 10.4), frost, 0.07, 0.05),
+        ('Cavern wall west deep', (-8.2, 118.8, 3.0), (4.4, 7.2, 9.2), ice, -0.04, 0.14),
+        ('Cavern wall west back', (-9.4, 124.8, 3.4), (5.2, 6.8, 10.0), frost, 0.11, 0.07),
     ]
     for name, pos, scale, mat, yaw, lean in walls:
         slab(name, pos, scale, mat, (0, lean, yaw))
@@ -1047,87 +1218,87 @@ def power_core_cavern(ice, stone, solid):
     # sloped rock spilling from the walls onto the floor, breaking the hard
     # floor-to-wall corner. Kept between crystal clusters and off the route.
     for name, pos, scale, mat, yaw in [
-        ('Cavern apron', (-6.1, 108.5, 1.15), (2.0, 2.5, 1.7), stone, .35),
-        ('Cavern apron', (-6.4, 115.0, 1.0), (1.8, 2.4, 1.5), ice, -.25),
-        ('Cavern apron', (-6.0, 121.8, 1.25), (2.1, 2.6, 1.9), frost, .5),
-        ('Cavern apron', (6.3, 110.0, 1.1), (2.0, 2.5, 1.7), ice, -.3),
-        ('Cavern apron', (6.8, 116.2, 1.2), (1.9, 2.5, 1.8), frost, .22),
-        ('Cavern apron', (6.6, 122.6, 1.05), (2.2, 2.7, 1.6), stone, -.45),
+        ('Cavern apron', (-6.1, 108.5, 1.15), (2.0, 2.5, 1.7), stone, 0.35),
+        ('Cavern apron', (-6.4, 115.0, 1.0), (1.8, 2.4, 1.5), ice, -0.25),
+        ('Cavern apron', (-6.0, 121.8, 1.25), (2.1, 2.6, 1.9), frost, 0.5),
+        ('Cavern apron', (6.3, 110.0, 1.1), (2.0, 2.5, 1.7), ice, -0.3),
+        ('Cavern apron', (6.8, 116.2, 1.2), (1.9, 2.5, 1.8), frost, 0.22),
+        ('Cavern apron', (6.6, 122.6, 1.05), (2.2, 2.7, 1.6), stone, -0.45),
     ]:
         facet(name, pos, scale, mat, yaw)
     # Exterior rock masses extending the walls outward into the escarpment
     # field, plus enlarged mouth shoulders and approach rocks flanking the
     # trail, so the cavern grows out of the landscape instead of sitting on it.
     for name, pos, scale, mat, yaw in [
-        ('Cavern outer rock', (-11.5, 108, 2.6), (4.2, 5.0, 4.6), ice, .3),
-        ('Cavern outer rock', (-12.5, 120, 3.0), (4.6, 5.5, 5.2), stone, -.2),
-        ('Cavern outer rock', (11.8, 110, 2.8), (4.4, 5.2, 4.8), stone, -.35),
-        ('Cavern outer rock', (12.6, 122, 3.2), (4.8, 5.6, 5.4), ice, .25),
+        ('Cavern outer rock', (-11.5, 108, 2.6), (4.2, 5.0, 4.6), ice, 0.3),
+        ('Cavern outer rock', (-12.5, 120, 3.0), (4.6, 5.5, 5.2), stone, -0.2),
+        ('Cavern outer rock', (11.8, 110, 2.8), (4.4, 5.2, 4.8), stone, -0.35),
+        ('Cavern outer rock', (12.6, 122, 3.2), (4.8, 5.6, 5.4), ice, 0.25),
     ]:
         facet(name, pos, scale, mat, yaw)
-    facet('Cavern shoulder west', (-8.4, 102.2, 2.35), (3.5, 3.6, 4.3), ice, -.3)
-    facet('Cavern shoulder east', (8.4, 102.5, 2.45), (3.7, 3.8, 4.5), stone, .35)
-    facet('Cavern approach rock west', (-10.2, 97.8, 1.9), (3.3, 3.7, 3.7), ice, .5)
-    facet('Cavern approach rock east', (10.4, 98.6, 2.1), (3.5, 3.9, 3.9), stone, -.4)
+    facet('Cavern shoulder west', (-8.4, 102.2, 2.35), (3.5, 3.6, 4.3), ice, -0.3)
+    facet('Cavern shoulder east', (8.4, 102.5, 2.45), (3.7, 3.8, 4.5), stone, 0.35)
+    facet('Cavern approach rock west', (-10.2, 97.8, 1.9), (3.3, 3.7, 3.7), ice, 0.5)
+    facet('Cavern approach rock east', (10.4, 98.6, 2.1), (3.5, 3.9, 3.9), stone, -0.4)
     # Broken entrance brow: two stepped slabs drooping over the mouth,
     # with short teeth hanging off-centre so the route stays open.
-    slab('Cavern brow west', (-4.0, 104.0, 6.2), (9.6, 3.4, 1.7), stone, (-.12, .08, .10))
-    slab('Cavern brow east', (4.2, 104.4, 6.5), (9.2, 3.8, 1.5), ice, (-.07, -.06, -.13))
-    facet('Cavern brow tooth', (-1.7, 104.8, 5.3), (0.95, 1.15, 1.2), frost, .3)
-    facet('Cavern brow tooth', (2.6, 105.2, 5.6), (0.7, 0.9, 0.9), ice, -.2)
+    slab('Cavern brow west', (-4.0, 104.0, 6.2), (9.6, 3.4, 1.7), stone, (-0.12, 0.08, 0.10))
+    slab('Cavern brow east', (4.2, 104.4, 6.5), (9.2, 3.8, 1.5), ice, (-0.07, -0.06, -0.13))
+    facet('Cavern brow tooth', (-1.7, 104.8, 5.3), (0.95, 1.15, 1.2), frost, 0.3)
+    facet('Cavern brow tooth', (2.6, 105.2, 5.6), (0.7, 0.9, 0.9), ice, -0.2)
     # Back wall: three stepped slabs, the centre one recessed behind the plinth.
-    slab('Cavern back west', (-6.4, 129.2, 3.2), (8.4, 3.2, 9.8), ice, (.07, 0, .06))
-    slab('Cavern back centre', (0, 129.9, 3.4), (7.2, 3.2, 10.2), ice, (.04, 0, -.05))
-    slab('Cavern back east', (6.4, 129.2, 3.15), (8.6, 3.4, 9.6), frost, (.09, 0, -.08))
-    facet('Cavern corner west', (-7.2, 127.3, 2.7), (1.8, 1.8, 3.6), stone, .4)
-    facet('Cavern corner east', (7.2, 127.3, 2.7), (1.8, 1.8, 3.6), ice, -.4)
+    slab('Cavern back west', (-6.4, 129.2, 3.2), (8.4, 3.2, 9.8), ice, (0.07, 0, 0.06))
+    slab('Cavern back centre', (0, 129.9, 3.4), (7.2, 3.2, 10.2), ice, (0.04, 0, -0.05))
+    slab('Cavern back east', (6.4, 129.2, 3.15), (8.6, 3.4, 9.6), frost, (0.09, 0, -0.08))
+    facet('Cavern corner west', (-7.2, 127.3, 2.7), (1.8, 1.8, 3.6), stone, 0.4)
+    facet('Cavern corner east', (7.2, 127.3, 2.7), (1.8, 1.8, 3.6), ice, -0.4)
     # Ceiling of three overlapping slabs at varied pitch and height,
     # widened to cap the pushed-out walls and offset asymmetrically,
     # so no single flat lid reads from below or from the trail.
-    slab('Cavern ceiling mouth', (-0.4, 108.5, 7.6), (22, 10.5, 1.9), ice, (.06, .05, .05))
-    slab('Cavern ceiling mid', (0.6, 117.5, 7.85), (21.5, 11.5, 1.7), frost, (-.05, -.05, -.04))
-    slab('Cavern ceiling back', (-0.8, 125.8, 7.7), (22.5, 11, 2.0), ice, (.07, .03, .06))
+    slab('Cavern ceiling mouth', (-0.4, 108.5, 7.6), (22, 10.5, 1.9), ice, (0.06, 0.05, 0.05))
+    slab('Cavern ceiling mid', (0.6, 117.5, 7.85), (21.5, 11.5, 1.7), frost, (-0.05, -0.05, -0.04))
+    slab('Cavern ceiling back', (-0.8, 125.8, 7.7), (22.5, 11, 2.0), ice, (0.07, 0.03, 0.06))
     # Ice teeth hanging from the ceiling near the walls, clear of the route.
     for pos, top, depth, mat in [
-        ((-5.8, 112, 5.9), .5, 1.9, ice),
-        ((5.9, 118, 6.1), .45, 1.7, frost),
-        ((-5.4, 124, 6.0), .55, 2.1, ice),
-        ((6.1, 124.5, 6.2), .4, 1.6, stone),
+        ((-5.8, 112, 5.9), 0.5, 1.9, ice),
+        ((5.9, 118, 6.1), 0.45, 1.7, frost),
+        ((-5.4, 124, 6.0), 0.55, 2.1, ice),
+        ((6.1, 124.5, 6.2), 0.4, 1.6, stone),
     ]:
-        tooth = cone('Cavern ceiling tooth', pos, .05, depth, mat, top)
-        tooth.rotation_euler = (rng.uniform(-.08, .08), rng.uniform(-.08, .08), 0)
+        tooth = cone('Cavern ceiling tooth', pos, 0.05, depth, mat, top)
+        tooth.rotation_euler = (rng.uniform(-0.08, 0.08), rng.uniform(-0.08, 0.08), 0)
         solid(tooth)
     # Rubble beside the route for scale, kept off the worm perch and plinth front.
-    facet('Cavern rubble', (-3.5, 109.5, 0.85), (0.7, 0.9, 0.5), stone, .3)
-    facet('Cavern rubble', (-3.5, 116.5, 0.9), (0.8, 1.0, 0.55), ice, -.2)
-    facet('Cavern rubble', (3.5, 121.0, 0.85), (0.7, 0.9, 0.5), stone, .15)
+    facet('Cavern rubble', (-3.5, 109.5, 0.85), (0.7, 0.9, 0.5), stone, 0.3)
+    facet('Cavern rubble', (-3.5, 116.5, 0.9), (0.8, 1.0, 0.55), ice, -0.2)
+    facet('Cavern rubble', (3.5, 121.0, 0.85), (0.7, 0.9, 0.5), stone, 0.15)
     # The plinth keeps its authored cone, stepped on a wider grounded foot.
-    solid(cone('Core plinth step', (0, 122, .5), 1.55, .5, stone, 1.3))
-    solid(cone('Core plinth', (0, 122, .95), 1.2, 1.6, stone, .9))
+    solid(cone('Core plinth step', (0, 122, 0.5), 1.55, 0.5, stone, 1.3))
+    solid(cone('Core plinth', (0, 122, 0.95), 1.2, 1.6, stone, 0.9))
 
     def cluster(cx, cy, hero_height):
         # A dark rock mound roots the cluster; shards are grounded to the
         # shelf individually, so their feet disappear into the mound.
-        facet('Cavern cluster base', (cx, cy, .75), (1.05, .95, .42), stone,
-              rng.uniform(-.4, .4))
+        facet(
+            'Cavern cluster base', (cx, cy, 0.75), (1.05, 0.95, 0.42), stone, rng.uniform(-0.4, 0.4)
+        )
         side = 1 if cx >= 0 else -1
         for index in range(rng.randint(4, 6)):
             if index == 0:
                 x, y, height = cx, cy, hero_height
-                lean_x, lean_y = rng.uniform(-.16, .16), side*rng.uniform(.04, .20)
+                lean_x, lean_y = rng.uniform(-0.16, 0.16), side * rng.uniform(0.04, 0.20)
             else:
-                height = hero_height*rng.uniform(.32, .72)
-                x, y = cx+rng.uniform(-.85, .85), cy+rng.uniform(-.85, .85)
-                lean_x, lean_y = (rng.uniform(-.38, .38)
-                                  for _ in range(2))
+                height = hero_height * rng.uniform(0.32, 0.72)
+                x, y = cx + rng.uniform(-0.85, 0.85), cy + rng.uniform(-0.85, 0.85)
+                lean_x, lean_y = (rng.uniform(-0.38, 0.38) for _ in range(2))
                 if abs(cx) >= 3.9:
-                    x = side*max(abs(x), 3.05)
+                    x = side * max(abs(x), 3.05)
                 else:
-                    x = side*min(max(abs(x), 1.05), 2.75)
+                    x = side * min(max(abs(x), 1.05), 2.75)
                 y = min(max(y, 102.9), 127.45)
-            radius = height*rng.uniform(.15, .21)
-            top = radius*(.12 if index == 0 or rng.random() < .65 else .30)
-            mat = crystal if index == 0 or rng.random() < .7 else pale
+            radius = height * rng.uniform(0.15, 0.21)
+            top = radius * (0.12 if index == 0 or rng.random() < 0.65 else 0.30)
+            mat = crystal if index == 0 or rng.random() < 0.7 else pale
             shard = cone('Cave crystal', (x, y, 1.55), radius, height, mat, top)
             shard.rotation_euler = (lean_x, lean_y, rng.uniform(0, 3.14))
             solid(shard)
@@ -1135,77 +1306,103 @@ def power_core_cavern(ice, stone, solid):
     # Mouth shoulders, mid-wall groups, deep groups framing the plinth,
     # and low backdrop groups behind it against the back wall.
     for cx, cy, hero in [
-        (-5.4, 105.2, 1.9), (5.4, 105.6, 2.2),
-        (-6.2, 111.5, 2.6), (6.2, 113.0, 2.4),
-        (-5.7, 118.5, 2.9), (6.4, 119.5, 2.7),
-        (-6.1, 124.8, 2.3), (6.2, 125.2, 2.5),
-        (-5.2, 127.2, 2.8), (5.2, 127.4, 3.0),
-        (-1.9, 127.6, 1.5), (2.0, 127.7, 1.7),
+        (-5.4, 105.2, 1.9),
+        (5.4, 105.6, 2.2),
+        (-6.2, 111.5, 2.6),
+        (6.2, 113.0, 2.4),
+        (-5.7, 118.5, 2.9),
+        (6.4, 119.5, 2.7),
+        (-6.1, 124.8, 2.3),
+        (6.2, 125.2, 2.5),
+        (-5.2, 127.2, 2.8),
+        (5.2, 127.4, 3.0),
+        (-1.9, 127.6, 1.5),
+        (2.0, 127.7, 1.7),
     ]:
         cluster(cx, cy, hero)
 
 
 def world():
     reset()
-    ice = material('Blue graphite ice', (.075,.13,.19), metal=.25)
-    stone = material('Basalt', (.035,.05,.075))
-    wall = material('Ceramic shell', (.11,.13,.16), metal=.35)
-    _warm = material('Amber habitation', (.95,.34,.065), 5)
-    teal = material('Trail phosphor', (.08,.65,.7), 4)
-    path = material('Wind polished ice', (.13,.22,.28), metal=.4)
+    ice = material('Blue graphite ice', (0.075, 0.13, 0.19), metal=0.25)
+    stone = material('Basalt', (0.035, 0.05, 0.075))
+    wall = material('Ceramic shell', (0.11, 0.13, 0.16), metal=0.35)
+    _warm = material('Amber habitation', (0.95, 0.34, 0.065), 5)
+    teal = material('Trail phosphor', (0.08, 0.65, 0.7), 4)
+    path = material('Wind polished ice', (0.13, 0.22, 0.28), metal=0.4)
     collision = []
+
     def solid(o):
         collision.append(o)
         return o
+
     # A single gently inclined ice sheet, with a safe central route and western nest shelf.
-    floor = solid(box('Ice shelf', (-12,52,-.95), (120,160,1.5), ice))
-    floor.rotation_euler.x = .015
+    floor = solid(box('Ice shelf', (-12, 52, -0.95), (120, 160, 1.5), ice))
+    floor.rotation_euler.x = 0.015
     # Low ramp provides a grounded traversal test along the trail.
     vertices = []
     faces = []
     for i in range(17):
-        y = 39+i
-        h = .015*y-.98 + .6*math.sin(math.pi*i/16)+.012
-        vertices.extend([(-4.5,y,h), (4.5,y,h), (-4.5,y,h-.8), (4.5,y,h-.8)])
+        y = 39 + i
+        h = 0.015 * y - 0.98 + 0.6 * math.sin(math.pi * i / 16) + 0.012
+        vertices.extend([(-4.5, y, h), (4.5, y, h), (-4.5, y, h - 0.8), (4.5, y, h - 0.8)])
         if i:
-            j = (i-1)*4
-            faces.extend([(j,j+1,j+5,j+4), (j+2,j+6,j+7,j+3),
-                          (j,j+4,j+6,j+2), (j+1,j+3,j+7,j+5)])
-    faces.extend([(0,2,3,1), (64,65,67,66)])
+            j = (i - 1) * 4
+            faces.extend(
+                [
+                    (j, j + 1, j + 5, j + 4),
+                    (j + 2, j + 6, j + 7, j + 3),
+                    (j, j + 4, j + 6, j + 2),
+                    (j + 1, j + 3, j + 7, j + 5),
+                ]
+            )
+    faces.extend([(0, 2, 3, 1), (64, 65, 67, 66)])
     mesh = bpy.data.meshes.new('Trail rise')
     mesh.from_pydata(vertices, [], faces)
     ramp = bpy.data.objects.new('Trail rise', mesh)
     bpy.context.collection.objects.link(ramp)
     ramp.data.materials.append(path)
     solid(ramp)
-    solid(cone('Beacon foundation', (0,-5,.55), 2.5, 1.3, stone, 2))
-    solid(cone('Beacon spindle', (0,-5,4), .65, 6, wall, .38))
-    for h in [3,4.3,5.6]:
-        bpy.ops.mesh.primitive_torus_add(major_radius=1.1, minor_radius=.12, major_segments=16, minor_segments=6, location=(0,-5,h))
-        finish('Beacon ring', stone, (1,1,1))
+    solid(cone('Beacon foundation', (0, -5, 0.55), 2.5, 1.3, stone, 2))
+    solid(cone('Beacon spindle', (0, -5, 4), 0.65, 6, wall, 0.38))
+    for h in [3, 4.3, 5.6]:
+        bpy.ops.mesh.primitive_torus_add(
+            major_radius=1.1,
+            minor_radius=0.12,
+            major_segments=16,
+            minor_segments=6,
+            location=(0, -5, h),
+        )
+        finish('Beacon ring', stone, (1, 1, 1))
     # Landmark ribs on the trail.
     # Stop before the cavern mouth: the y=107 pair stood on the entrance
     # route and inside the east wall.
-    for y in range(17,100,15):
-        x = math.sin(y*.08)*4
-        for side in [-1,1]:
-            cone('Waystone', (x+side*4,y,1.15), .45, 2.8, stone, .25)
-            ico('Waystone lamp', (x+side*4,y,2.6), (.22,.22,.3), teal)
+    for y in range(17, 100, 15):
+        x = math.sin(y * 0.08) * 4
+        for side in [-1, 1]:
+            cone('Waystone', (x + side * 4, y, 1.15), 0.45, 2.8, stone, 0.25)
+            ico('Waystone lamp', (x + side * 4, y, 2.6), (0.22, 0.22, 0.3), teal)
     # Ice cliffs leave a broad route between them.
     for i in range(64):
-        y = random.uniform(-20,122)
-        side = random.choice([-1,1])
-        x = side*random.uniform(17,39)
-        o = ico('Ice escarpment', (x,y,1.2), (random.uniform(3,8), random.uniform(4,10), random.uniform(4,13)), ice, 1)
+        y = random.uniform(-20, 122)
+        side = random.choice([-1, 1])
+        x = side * random.uniform(17, 39)
+        o = ico(
+            'Ice escarpment',
+            (x, y, 1.2),
+            (random.uniform(3, 8), random.uniform(4, 10), random.uniform(4, 13)),
+            ice,
+            1,
+        )
         solid(o)
     # Shallow blue-crystal cavern, entering from the south;
     # the core plinth sits beneath its ceiling slabs.
     power_core_cavern(ice, stone, solid)
     # One combined mesh keeps the abundant star field inexpensive to draw.
-    stars = material('Distant stars', (.82,.9,1), 4)
+    stars = material('Distant stars', (0.82, 0.9, 1), 4)
     star_field(stars)
     # A small distant Charon, away from the route.
-    ico('Charon', (-72,100,65), (13,13,13), material('Charon rock', (.23,.26,.32)), 3)
+    ico('Charon', (-72, 100, 65), (13, 13, 13), material('Charon rock', (0.23, 0.26, 0.32)), 3)
     ground_outpost()
     starting_tent()
     village.build()
@@ -1216,10 +1413,22 @@ def world():
 
 
 def collision_from_world():
-    bpy.ops.wm.open_mainfile(filepath=str(ROOT/'art/outpost.blend'))
-    prefixes = ('Ice shelf', 'Trail rise', 'Beacon foundation', 'Beacon spindle',
-                'Ice escarpment', 'Cavern ', 'Cave crystal', 'Core plinth', 'Waystone', TENT_SOLID,
-                perimeter.SOLID_PREFIX, village.SOLID, worm_nest.SOLID_PREFIX)
+    bpy.ops.wm.open_mainfile(filepath=str(ROOT / 'art/outpost.blend'))
+    prefixes = (
+        'Ice shelf',
+        'Trail rise',
+        'Beacon foundation',
+        'Beacon spindle',
+        'Ice escarpment',
+        'Cavern ',
+        'Cave crystal',
+        'Core plinth',
+        'Waystone',
+        TENT_SOLID,
+        perimeter.SOLID_PREFIX,
+        village.SOLID,
+        worm_nest.SOLID_PREFIX,
+    )
     for o in list(bpy.data.objects):
         if not o.name.startswith(prefixes) or o.name.startswith('Waystone lamp'):
             bpy.data.objects.remove(o, do_unlink=True)
@@ -1256,7 +1465,9 @@ def rebuild_perimeter():
     bpy.ops.wm.open_mainfile(filepath=str(ROOT / 'art/collision.blend'))
     perimeter.clear()
     with bpy.data.libraries.load(outpost, link=False) as (source, target):
-        target.objects = [name for name in source.objects if name.startswith(perimeter.SOLID_PREFIX)]
+        target.objects = [
+            name for name in source.objects if name.startswith(perimeter.SOLID_PREFIX)
+        ]
     for obj in target.objects:
         bpy.context.scene.collection.objects.link(obj)
     bpy.context.view_layer.update()
@@ -1279,7 +1490,9 @@ def rebuild_worm_nest():
     worm_nest.reposition_escarpments()
     worm_nest.clear()
     with bpy.data.libraries.load(outpost, link=False) as (source, target):
-        target.objects = [name for name in source.objects if name.startswith(worm_nest.SOLID_PREFIX)]
+        target.objects = [
+            name for name in source.objects if name.startswith(worm_nest.SOLID_PREFIX)
+        ]
     for obj in target.objects:
         bpy.context.scene.collection.objects.link(obj)
     bpy.context.view_layer.update()
@@ -1299,11 +1512,13 @@ def build_listening_flats():
 def build_crossing():
     build_listening_flats()
     reset()
-    perimeter.gate_leaf((
-        material('Rim ceramic', (.096, .122, .153), metal=.25),
-        material('Rim aged alloy', (.169, .237, .268), metal=.46),
-        material('Rim graphite panels', (.092, .139, .170), metal=.32),
-    ))
+    perimeter.gate_leaf(
+        (
+            material('Rim ceramic', (0.096, 0.122, 0.153), metal=0.25),
+            material('Rim aged alloy', (0.169, 0.237, 0.268), metal=0.46),
+            material('Rim graphite panels', (0.092, 0.139, 0.170), metal=0.32),
+        )
+    )
     save_export('nivalis_gate')
 
     reset()
@@ -1326,9 +1541,13 @@ def add_pillar_collision():
     bpy.ops.wm.open_mainfile(filepath=str(ROOT / 'art/collision.blend'))
     existing = {obj.name for obj in bpy.context.scene.objects}
     with bpy.data.libraries.load(str(ROOT / 'art/outpost.blend'), link=False) as (source, target):
-        target.objects = [name for name in source.objects
-                          if name.startswith('Waystone') and not name.startswith('Waystone lamp')
-                          and name not in existing]
+        target.objects = [
+            name
+            for name in source.objects
+            if name.startswith('Waystone')
+            and not name.startswith('Waystone lamp')
+            and name not in existing
+        ]
     for obj in target.objects:
         bpy.context.scene.collection.objects.link(obj)
     bpy.context.view_layer.update()
@@ -1338,25 +1557,25 @@ def add_pillar_collision():
 
 def core():
     reset()
-    metal = material('Core casing', (.15,.2,.24), metal=.8)
-    light = material('Core heart', (.2,.9,1), 7)
-    ico('Core heart', (0,0,0), (.26,.26,.45), light, 2)
-    for z in [-.35,.35]:
-        cone('Core casing', (0,0,z), .34,.18,metal,.28)
+    metal = material('Core casing', (0.15, 0.2, 0.24), metal=0.8)
+    light = material('Core heart', (0.2, 0.9, 1), 7)
+    ico('Core heart', (0, 0, 0), (0.26, 0.26, 0.45), light, 2)
+    for z in [-0.35, 0.35]:
+        cone('Core casing', (0, 0, z), 0.34, 0.18, metal, 0.28)
     save_export('core')
 
 
 def power_manual():
     """Build the shared, base-origin Power manual pickup."""
     reset()
-    cover = material('Manual cover', (.065, .12, .16), metal=.15)
-    pages = material('Manual leaves', (.35, .42, .44))
-    marking = material('Manual marking', (.12, .48, .55), 1)
-    box('Lower cover', (0, 0, .012), (.38, .30, .024), cover)
-    box('Leaves', (0, 0, .042), (.35, .28, .036), pages)
-    box('Upper cover', (0, 0, .072), (.38, .30, .024), cover)
-    box('Spine', (-.175, 0, .042), (.03, .30, .08), cover)
-    box('Cover marking', (.02, 0, .086), (.14, .035, .004), marking)
+    cover = material('Manual cover', (0.065, 0.12, 0.16), metal=0.15)
+    pages = material('Manual leaves', (0.35, 0.42, 0.44))
+    marking = material('Manual marking', (0.12, 0.48, 0.55), 1)
+    box('Lower cover', (0, 0, 0.012), (0.38, 0.30, 0.024), cover)
+    box('Leaves', (0, 0, 0.042), (0.35, 0.28, 0.036), pages)
+    box('Upper cover', (0, 0, 0.072), (0.38, 0.30, 0.024), cover)
+    box('Spine', (-0.175, 0, 0.042), (0.03, 0.30, 0.08), cover)
+    box('Cover marking', (0.02, 0, 0.086), (0.14, 0.035, 0.004), marking)
     save_export('power_manual')
 
 
@@ -1364,28 +1583,39 @@ def items():
     """Build only material pickups, preserving existing world and character source art."""
     for name in ['battery', 'scrap', 'methane_pouch']:
         reset()
-        metal = material('Salvaged alloy', (.13,.2,.24), metal=.7)
-        dark = material('Insulated shell', (.035,.06,.07))
-        glow = material('Identification phosphor', (.12,.85,.62) if name == 'battery' else (.9,.45,.13), 2)
+        metal = material('Salvaged alloy', (0.13, 0.2, 0.24), metal=0.7)
+        dark = material('Insulated shell', (0.035, 0.06, 0.07))
+        glow = material(
+            'Identification phosphor',
+            (0.12, 0.85, 0.62) if name == 'battery' else (0.9, 0.45, 0.13),
+            2,
+        )
         if name == 'battery':
-            box('Battery cell', (0,0,.22), (.27,.21,.4), metal)
-            for z in [.06,.39]:
-                box('Cell band', (0,0,z), (.3,.24,.06), dark)
-            box('Charge strip', (0,-.113,.25), (.12,.02,.2), glow)
-            cone('Terminal', (0,0,.46), .055,.08,metal,.055)
+            box('Battery cell', (0, 0, 0.22), (0.27, 0.21, 0.4), metal)
+            for z in [0.06, 0.39]:
+                box('Cell band', (0, 0, z), (0.3, 0.24, 0.06), dark)
+            box('Charge strip', (0, -0.113, 0.25), (0.12, 0.02, 0.2), glow)
+            cone('Terminal', (0, 0, 0.46), 0.055, 0.08, metal, 0.055)
         elif name == 'scrap':
             for i in range(3):
-                part = box('Scrap plate', (0,(i-1)*.09,.045+i*.055), (.44-i*.05,.14,.07), metal)
-                part.rotation_euler.z = (i-1)*.45
-            box('Salvage marking', (0,-.15,.09), (.13,.025,.05), glow)
+                part = box(
+                    'Scrap plate',
+                    (0, (i - 1) * 0.09, 0.045 + i * 0.055),
+                    (0.44 - i * 0.05, 0.14, 0.07),
+                    metal,
+                )
+                part.rotation_euler.z = (i - 1) * 0.45
+            box('Salvage marking', (0, -0.15, 0.09), (0.13, 0.025, 0.05), glow)
         else:
-            pouch = material('Methane membrane', (.14,.3,.38), metal=.15)
-            ico('Methane pouch', (0,0,.22), (.25,.15,.22), pouch, 2)
-            cone('Sealed neck', (0,0,.44), .065,.12,metal,.05)
-            box('Seal', (0,0,.51), (.15,.1,.035), dark)
-            box('Pouch marking', (0,-.15,.23), (.12,.02,.09), glow)
+            pouch = material('Methane membrane', (0.14, 0.3, 0.38), metal=0.15)
+            ico('Methane pouch', (0, 0, 0.22), (0.25, 0.15, 0.22), pouch, 2)
+            cone('Sealed neck', (0, 0, 0.44), 0.065, 0.12, metal, 0.05)
+            box('Seal', (0, 0, 0.51), (0.15, 0.1, 0.035), dark)
+            box('Pouch marking', (0, -0.15, 0.23), (0.12, 0.02, 0.09), glow)
         bpy.context.view_layer.update()
-        bottom = min((o.matrix_world @ Vector(c)).z for o in bpy.context.scene.objects for c in o.bound_box)
+        bottom = min(
+            (o.matrix_world @ Vector(c)).z for o in bpy.context.scene.objects for c in o.bound_box
+        )
         for obj in bpy.context.scene.objects:
             obj.location.z -= bottom
         bpy.context.view_layer.update()
@@ -1397,60 +1627,76 @@ MEAT_NAMES = ['worm_meat', 'roach_meat']
 
 def meat_pickups():
     reset()
-    flesh = material('Worm flesh', (.32, .09, .20))
-    skin = material('Worm skin', (.14, .07, .14))
-    for y, width in [(-.14, .15), (0, .17), (.14, .15)]:
-        ico('Worm cut', (0, y, .082), (width, .093, .082), flesh, 2)
-    ico('Ribbed skin', (0, 0, .071), (.177, .20, .07), skin, 2)
+    flesh = material('Worm flesh', (0.32, 0.09, 0.20))
+    skin = material('Worm skin', (0.14, 0.07, 0.14))
+    for y, width in [(-0.14, 0.15), (0, 0.17), (0.14, 0.15)]:
+        ico('Worm cut', (0, y, 0.082), (width, 0.093, 0.082), flesh, 2)
+    ico('Ribbed skin', (0, 0, 0.071), (0.177, 0.20, 0.07), skin, 2)
     save_export('worm_meat')
 
     reset()
-    flesh = material('Roach flesh', (.57, .29, .11))
-    shell = material('Roach shell', (.23, .091, .032), metal=.15)
-    ico('Roach cut', (0, 0, .073), (.19, .23, .073), flesh, 2)
-    for y, width in [(-.10, .15), (0, .20), (.10, .15)]:
-        ico('Shell plate', (0, y, .12), (width, .067, .049), shell, 2)
+    flesh = material('Roach flesh', (0.57, 0.29, 0.11))
+    shell = material('Roach shell', (0.23, 0.091, 0.032), metal=0.15)
+    ico('Roach cut', (0, 0, 0.073), (0.19, 0.23, 0.073), flesh, 2)
+    for y, width in [(-0.10, 0.15), (0, 0.20), (0.10, 0.15)]:
+        ico('Shell plate', (0, y, 0.12), (width, 0.067, 0.049), shell, 2)
     save_export('roach_meat')
 
 
 def large_boulder():
     reset()
-    stone = material('Icebound rock', (.16, .21, .25), metal=.12)
-    rock = ico('Large Boulder', (0, 0, .40), (.54, .47, .40), stone, 2)
+    stone = material('Icebound rock', (0.16, 0.21, 0.25), metal=0.12)
+    rock = ico('Large Boulder', (0, 0, 0.40), (0.54, 0.47, 0.40), stone, 2)
     for vertex in rock.data.vertices:
-        vertex.co *= random.uniform(.87, 1.0)
+        vertex.co *= random.uniform(0.87, 1.0)
     rock.location.z = -min(vertex.co.z for vertex in rock.data.vertices)
     save_export('large_boulder')
 
 
 SPEAR_NAMES = ['field_spear', 'trident']
 SHORTSWORD_NAME = 'shortsword'
-GEAR_NAMES = ['field_armor', 'reinforced_armor', 'field_helmet', 'reinforced_helmet',
-              *SPEAR_NAMES, SHORTSWORD_NAME, musket.NAME, scatter_pistol.NAME,
-              carapace_shield.NAME, STAFF_NAME, *background_gear.NAMES,
-              *background_armor.NAMES]
+GEAR_NAMES = [
+    'field_armor',
+    'reinforced_armor',
+    'field_helmet',
+    'reinforced_helmet',
+    *SPEAR_NAMES,
+    SHORTSWORD_NAME,
+    musket.NAME,
+    scatter_pistol.NAME,
+    carapace_shield.NAME,
+    STAFF_NAME,
+    *background_gear.NAMES,
+    *background_armor.NAMES,
+]
 
 
 def attachment_frames(bones=('spine', 'head', 'spear_grip')):
     """Read the exported rig's actual rest frames; do not guess Blender bone axis conversion."""
     data = (ROOT / 'assets/models/plutonian.glb').read_bytes()
-    document = json.loads(data[20:20+struct.unpack_from('<I', data, 12)[0]])
+    document = json.loads(data[20 : 20 + struct.unpack_from('<I', data, 12)[0]])
     nodes = document['nodes']
     parents = {child: i for i, node in enumerate(nodes) for child in node.get('children', [])}
+
     def world(index):
         node = nodes[index]
         if 'matrix' in node:
-            matrix = Matrix([[node['matrix'][row+4*col] for col in range(4)] for row in range(4)])
+            matrix = Matrix(
+                [[node['matrix'][row + 4 * col] for col in range(4)] for row in range(4)]
+            )
         else:
-            x,y,z,w = node.get('rotation', [0,0,0,1])
-            matrix = (Matrix.Translation(Vector(node.get('translation', [0,0,0]))) @
-                      Quaternion((w,x,y,z)).to_matrix().to_4x4() @
-                      Matrix.Diagonal((*node.get('scale', [1,1,1]),1)))
+            x, y, z, w = node.get('rotation', [0, 0, 0, 1])
+            matrix = (
+                Matrix.Translation(Vector(node.get('translation', [0, 0, 0])))
+                @ Quaternion((w, x, y, z)).to_matrix().to_4x4()
+                @ Matrix.Diagonal((*node.get('scale', [1, 1, 1]), 1))
+            )
         return world(parents[index]) @ matrix if index in parents else matrix
-    convert = Matrix.Rotation(-math.pi/2, 4, 'X')
+
+    convert = Matrix.Rotation(-math.pi / 2, 4, 'X')
     result = {}
     for bone in bones:
-        index = next(i for i,node in enumerate(nodes) if node.get('name') == bone)
+        index = next(i for i, node in enumerate(nodes) if node.get('name') == bone)
         result[bone] = convert.inverted() @ world(index).inverted() @ convert
     return result
 
@@ -1464,8 +1710,11 @@ def export_equipment(name):
     """Export bone-local worn geometry and a base-origin pickup from one editable source."""
     export(name + '_worn')
     bpy.context.view_layer.update()
-    roots = [obj for obj in bpy.context.scene.objects
-             if obj.parent is None and obj.type in {'MESH', 'EMPTY'}]
+    roots = [
+        obj
+        for obj in bpy.context.scene.objects
+        if obj.parent is None and obj.type in {'MESH', 'EMPTY'}
+    ]
     matrices = {obj: obj.matrix_world.copy() for obj in roots}
     # Convert the worn mesh to character space before grounding the pickup.
     frame = None
@@ -1487,12 +1736,15 @@ def export_equipment(name):
             obj.matrix_world = frame @ matrices[obj]
         bpy.context.view_layer.update()
     placement = {obj: obj.matrix_world.copy() for obj in roots}
-    corners = [obj.matrix_world @ Vector(corner)
-               for obj in bpy.context.scene.objects if obj.type == 'MESH'
-               for corner in obj.bound_box]
+    corners = [
+        obj.matrix_world @ Vector(corner)
+        for obj in bpy.context.scene.objects
+        if obj.type == 'MESH'
+        for corner in obj.bound_box
+    ]
     low = Vector(tuple(min(p[axis] for p in corners) for axis in range(3)))
     high = Vector(tuple(max(p[axis] for p in corners) for axis in range(3)))
-    offset = Vector((-(low.x+high.x)/2, -(low.y+high.y)/2, -low.z))
+    offset = Vector((-(low.x + high.x) / 2, -(low.y + high.y) / 2, -low.z))
     for obj in roots:
         obj.matrix_world = Matrix.Translation(offset) @ placement[obj]
     bpy.context.view_layer.update()
@@ -1531,39 +1783,48 @@ def equipment():
             continue
         reset()
         reinforced = name.startswith('reinforced')
-        plate = material('Plutonian field plate', (.10,.19,.23), metal=.65)
-        edge = material('Basalt edging', (.025,.045,.065), metal=.3)
-        phosphor = material('Equipment identification', (.95,.43,.10) if reinforced else (.15,.8,.68), 2.4)
+        plate = material('Plutonian field plate', (0.10, 0.19, 0.23), metal=0.65)
+        edge = material('Basalt edging', (0.025, 0.045, 0.065), metal=0.3)
+        phosphor = material(
+            'Equipment identification', (0.95, 0.43, 0.10) if reinforced else (0.15, 0.8, 0.68), 2.4
+        )
         if name.endswith('armor'):
             # Fitted cuirass over the mantle; no arm pieces to obstruct limb animation.
-            box('Chest plate', (0,-.31,1.0), (.54,.13,.51), plate)
-            box('Back plate', (0,.28,1.0), (.53,.12,.5), plate)
-            for side in [-1,1]:
-                box('Side plate', (side*.29,0,1.0), (.12,.55,.47), edge)
-                ico('Shoulder plate', (side*.3,0,1.24), (.11,.25,.085), plate, 2)
-            for z in [.88,1.0,1.12]:
-                box('Chest marking', (0,-.383,z), (.11,.025,.045), phosphor)
+            box('Chest plate', (0, -0.31, 1.0), (0.54, 0.13, 0.51), plate)
+            box('Back plate', (0, 0.28, 1.0), (0.53, 0.12, 0.5), plate)
+            for side in [-1, 1]:
+                box('Side plate', (side * 0.29, 0, 1.0), (0.12, 0.55, 0.47), edge)
+                ico('Shoulder plate', (side * 0.3, 0, 1.24), (0.11, 0.25, 0.085), plate, 2)
+            for z in [0.88, 1.0, 1.12]:
+                box('Chest marking', (0, -0.383, z), (0.11, 0.025, 0.045), phosphor)
             if reinforced:
-                for side in [-1,1]:
-                    ico('Reinforced shoulder', (side*.32,0,1.26), (.17,.29,.105), plate, 2)
-                    box('Outer brace', (side*.3,-.22,1.0), (.09,.22,.54), plate)
-                box('Sternum guard', (0,-.40,1.0), (.19,.055,.42), edge)
-                box('Guard marking', (0,-.433,1.07), (.08,.015,.15), phosphor)
+                for side in [-1, 1]:
+                    ico(
+                        'Reinforced shoulder', (side * 0.32, 0, 1.26), (0.17, 0.29, 0.105), plate, 2
+                    )
+                    box('Outer brace', (side * 0.3, -0.22, 1.0), (0.09, 0.22, 0.54), plate)
+                box('Sternum guard', (0, -0.40, 1.0), (0.19, 0.055, 0.42), edge)
+                box('Guard marking', (0, -0.433, 1.07), (0.08, 0.015, 0.15), phosphor)
             bone = 'spine'
         else:
             # Open face and narrow crown: the large eyes and both sensory horns stay visible.
-            for side in [-1,1]:
-                box('Helmet side', (side*.39,0,1.65), (.08,.48,.4), plate)
-                box('Side identification', (side*.437,0,1.68), (.018,.2,.06), phosphor)
-            box('Helmet back', (0,.26,1.66), (.64,.1,.4), plate)
-            box('Brow guard', (0,-.26,1.81), (.73,.11,.1), edge)
-            box('Crown between horns', (0,0,1.9), (.37,.59,.075), plate)
-            box('Brow identification', (0,-.323,1.81), (.22,.015,.035), phosphor)
+            for side in [-1, 1]:
+                box('Helmet side', (side * 0.39, 0, 1.65), (0.08, 0.48, 0.4), plate)
+                box('Side identification', (side * 0.437, 0, 1.68), (0.018, 0.2, 0.06), phosphor)
+            box('Helmet back', (0, 0.26, 1.66), (0.64, 0.1, 0.4), plate)
+            box('Brow guard', (0, -0.26, 1.81), (0.73, 0.11, 0.1), edge)
+            box('Crown between horns', (0, 0, 1.9), (0.37, 0.59, 0.075), plate)
+            box('Brow identification', (0, -0.323, 1.81), (0.22, 0.015, 0.035), phosphor)
             if reinforced:
-                for side in [-1,1]:
-                    box('Helmet reinforcement', (side*.438,.02,1.65), (.065,.42,.42), edge)
-                box('Rear reinforcement', (0,.325,1.67), (.57,.055,.35), edge)
-                box('Crown stripe', (0,0,1.947), (.09,.5,.025), phosphor)
+                for side in [-1, 1]:
+                    box(
+                        'Helmet reinforcement',
+                        (side * 0.438, 0.02, 1.65),
+                        (0.065, 0.42, 0.42),
+                        edge,
+                    )
+                box('Rear reinforcement', (0, 0.325, 1.67), (0.57, 0.055, 0.35), edge)
+                box('Crown stripe', (0, 0, 1.947), (0.09, 0.5, 0.025), phosphor)
             bone = 'head'
         bpy.context.view_layer.update()
         for obj in list(bpy.context.scene.objects):
@@ -1577,25 +1838,26 @@ def equipment():
 
 def staff_model(frame):
     reset()
-    stalk = material('Cut cavern stalk', (.29, .39, .38))
-    rind = material('Blue slate rind', (.12, .18, .23))
-    wrap = material('Woven grip binding', (.052, .073, .088))
-    gill = material('Exposed gill tissue', (.17, .53, .41), emission=.45)
+    stalk = material('Cut cavern stalk', (0.29, 0.39, 0.38))
+    rind = material('Blue slate rind', (0.12, 0.18, 0.23))
+    wrap = material('Woven grip binding', (0.052, 0.073, 0.088))
+    gill = material('Exposed gill tissue', (0.17, 0.53, 0.41), emission=0.45)
     x, y, z = SPEAR_GRIP
 
     def segment(name, start, end, base, tip, mat, offset=0):
-        obj = cone(name, (x + offset, y - (start + end)/2, z), base, end-start, mat, tip)
-        obj.rotation_euler.x = math.pi/2
+        obj = cone(name, (x + offset, y - (start + end) / 2, z), base, end - start, mat, tip)
+        obj.rotation_euler.x = math.pi / 2
 
-    segment('Cut heel', -.65, -.52, .065, .043, rind)
-    segment('Fibrous stalk', -.52, 1.11, .043, .059, stalk)
+    segment('Cut heel', -0.65, -0.52, 0.065, 0.043, rind)
+    segment('Fibrous stalk', -0.52, 1.11, 0.043, 0.059, stalk)
     for center in [0, STAFF_HAND_SPACING]:
-        segment('Grip binding', center-.075, center+.075, .052, .054, wrap)
+        segment('Grip binding', center - 0.075, center + 0.075, 0.052, 0.054, wrap)
     # Shelf-like fruiting bodies stagger up the stalk towards the terminal crown.
-    for i, (offset, start, radius) in enumerate([(-.037, .91, .087), (.042, 1.01, .105),
-                                                  (0, 1.10, .145)]):
-        segment(f'Gill fan {i}', start, start+.066, .039, radius, gill, offset)
-        segment(f'Slate cap {i}', start+.066, start+.16, radius, radius*.32, rind, offset)
+    for i, (offset, start, radius) in enumerate(
+        [(-0.037, 0.91, 0.087), (0.042, 1.01, 0.105), (0, 1.10, 0.145)]
+    ):
+        segment(f'Gill fan {i}', start, start + 0.066, 0.039, radius, gill, offset)
+        segment(f'Slate cap {i}', start + 0.066, start + 0.16, radius, radius * 0.32, rind, offset)
     bpy.context.view_layer.update()
     for obj in bpy.context.scene.objects:
         obj.matrix_world = frame @ obj.matrix_world
@@ -1607,31 +1869,36 @@ def staff_model(frame):
 
 def spear_model(frame, name):
     reset()
-    shaft = material('Dark alloy shaft', (.13,.23,.26), metal=.65)
-    grip = material('Insulated grip', (.035,.055,.065))
-    blade = material('Pale ice alloy', (.32,.52,.57), metal=.75)
-    tint = (.63,.28,.95) if name == 'trident' else (.12,.87,.7)
+    shaft = material('Dark alloy shaft', (0.13, 0.23, 0.26), metal=0.65)
+    grip = material('Insulated grip', (0.035, 0.055, 0.065))
+    blade = material('Pale ice alloy', (0.32, 0.52, 0.57), metal=0.75)
+    tint = (0.63, 0.28, 0.95) if name == 'trident' else (0.12, 0.87, 0.7)
     glow = material('Spear identification', tint, emission=3)
     x, rear, z = SPEAR_GRIP
-    box('Octagonal shaft core', (x,rear-.72,z), (.065,1.8,.061), shaft)
-    box('Rear hand wrap', (x,rear,z), (.094,.20,.088), grip)
-    box('Forward hand wrap', (x,rear-SPEAR_HAND_SPACING,z), (.094,.20,.088), grip)
-    box('End cap', (x,rear+.18,z), (.106,.085,.095), blade)
+    box('Octagonal shaft core', (x, rear - 0.72, z), (0.065, 1.8, 0.061), shaft)
+    box('Rear hand wrap', (x, rear, z), (0.094, 0.20, 0.088), grip)
+    box('Forward hand wrap', (x, rear - SPEAR_HAND_SPACING, z), (0.094, 0.20, 0.088), grip)
+    box('End cap', (x, rear + 0.18, z), (0.106, 0.085, 0.095), blade)
     if name == 'trident':
-        box('Fork crosspiece', (x,rear-1.55,z), (.47,.11,.09), shaft)
-        box('Fork inlay', (x,rear-1.55,z+.048), (.38,.045,.012), glow)
+        box('Fork crosspiece', (x, rear - 1.55, z), (0.47, 0.11, 0.09), shaft)
+        box('Fork inlay', (x, rear - 1.55, z + 0.048), (0.38, 0.045, 0.012), glow)
         for side, label in [(-1, 'Right'), (1, 'Left')]:
-            tine_x = x + side*.195
-            box(f'{label} tine base', (tine_x,rear-1.61,z), (.086,.17,.071), blade)
-            tine = cone(f'{label} tine', (tine_x,rear-1.765,z), .062, .24, blade)
-            tine.rotation_euler.x = math.pi/2
-            tine.scale.y = .64
+            tine_x = x + side * 0.195
+            box(f'{label} tine base', (tine_x, rear - 1.61, z), (0.086, 0.17, 0.071), blade)
+            tine = cone(f'{label} tine', (tine_x, rear - 1.765, z), 0.062, 0.24, blade)
+            tine.rotation_euler.x = math.pi / 2
+            tine.scale.y = 0.64
     else:
-        box('Glowing collar', (x,rear-1.57,z), (.115,.095,.096), glow)
-    point = cone('Center tine' if name == 'trident' else 'Spear point',
-                 (x,rear-1.755,z), .095, .38, blade)
-    point.rotation_euler.x = math.pi/2
-    point.scale.y = .64
+        box('Glowing collar', (x, rear - 1.57, z), (0.115, 0.095, 0.096), glow)
+    point = cone(
+        'Center tine' if name == 'trident' else 'Spear point',
+        (x, rear - 1.755, z),
+        0.095,
+        0.38,
+        blade,
+    )
+    point.rotation_euler.x = math.pi / 2
+    point.scale.y = 0.64
     bpy.context.view_layer.update()
     for obj in bpy.context.scene.objects:
         obj.matrix_world = frame @ obj.matrix_world
@@ -1643,15 +1910,15 @@ def spear_model(frame, name):
 
 def shortsword_model():
     reset()
-    steel = material('Frosted blade alloy', (.40, .57, .61), metal=.7)
-    hilt = material('Basalt hilt', (.06, .10, .13), metal=.55)
-    wrap = material('Insulated grip', (.04, .07, .08))
-    inlay = material('Shortsword identification', (.16, .83, .70), emission=2.4)
+    steel = material('Frosted blade alloy', (0.40, 0.57, 0.61), metal=0.7)
+    hilt = material('Basalt hilt', (0.06, 0.10, 0.13), metal=0.55)
+    wrap = material('Insulated grip', (0.04, 0.07, 0.08))
+    inlay = material('Shortsword identification', (0.16, 0.83, 0.70), emission=2.4)
 
     vertices = []
-    for y, width, ridge in [(-.105, .077, .024), (-.48, .066, .020), (-.58, .043, .016)]:
+    for y, width, ridge in [(-0.105, 0.077, 0.024), (-0.48, 0.066, 0.020), (-0.58, 0.043, 0.016)]:
         vertices.extend([(0, y, ridge), (-width, y, 0), (0, y, -ridge), (width, y, 0)])
-    vertices.append((0, -.675, 0))
+    vertices.append((0, -0.675, 0))
     faces = [(3, 2, 1, 0)]
     for ring in (0, 4):
         for index in range(4):
@@ -1665,12 +1932,12 @@ def shortsword_model():
     bpy.context.collection.objects.link(blade)
     blade.data.materials.append(steel)
 
-    box('Guard', (0, -.096, 0), (.23, .053, .065), hilt)
-    box('Guard inlay', (0, -.096, .032), (.12, .020, .010), inlay)
-    box('Hand wrap', (0, 0, 0), (.083, .16, .077), wrap)
-    for y in [-.054, -.027, 0, .027, .054]:
-        box('Grip rib', (0, y, 0), (.089, .012, .083), hilt)
-    ico('Pommel', (0, .094, 0), (.055, .033, .046), steel, 2)
+    box('Guard', (0, -0.096, 0), (0.23, 0.053, 0.065), hilt)
+    box('Guard inlay', (0, -0.096, 0.032), (0.12, 0.020, 0.010), inlay)
+    box('Hand wrap', (0, 0, 0), (0.083, 0.16, 0.077), wrap)
+    for y in [-0.054, -0.027, 0, 0.027, 0.054]:
+        box('Grip rib', (0, y, 0), (0.089, 0.012, 0.083), hilt)
+    ico('Pommel', (0, 0.094, 0), (0.055, 0.033, 0.046), steel, 2)
 
     frame = sword_attachment_rotation()
     bpy.context.view_layer.update()
@@ -1683,19 +1950,24 @@ def shortsword_model():
 
 def practice_dummy():
     reset()
-    stand = material('Training stand alloy', (.055,.12,.16), metal=.58)
-    pad = material('Woven target pad', (.34,.14,.085))
-    paint = material('Training target bands', (.95,.44,.11), emission=1.0)
-    box('Pedestal', (0,0,.075), (.72,.55,.15), stand)
-    box('Spring post', (0,0,.53), (.16,.16,.9), stand)
-    box('Target pad', (0,0,1.05), (.68,.32,.75), pad)
-    for side in [-1,1]:
-        for size, radius, y in [(0.04,.26,.175),(0.035,.16,.196),(0.028,.068,.216)]:
-            bpy.ops.mesh.primitive_torus_add(major_segments=16, minor_segments=6,
-                major_radius=radius, minor_radius=size, location=(0,side*y,1.04),
-                rotation=(math.pi/2,0,0))
-            finish('Target ring', paint, (1,1,1))
-    box('Top marker', (0,0,1.46), (.31,.33,.08), stand)
+    stand = material('Training stand alloy', (0.055, 0.12, 0.16), metal=0.58)
+    pad = material('Woven target pad', (0.34, 0.14, 0.085))
+    paint = material('Training target bands', (0.95, 0.44, 0.11), emission=1.0)
+    box('Pedestal', (0, 0, 0.075), (0.72, 0.55, 0.15), stand)
+    box('Spring post', (0, 0, 0.53), (0.16, 0.16, 0.9), stand)
+    box('Target pad', (0, 0, 1.05), (0.68, 0.32, 0.75), pad)
+    for side in [-1, 1]:
+        for size, radius, y in [(0.04, 0.26, 0.175), (0.035, 0.16, 0.196), (0.028, 0.068, 0.216)]:
+            bpy.ops.mesh.primitive_torus_add(
+                major_segments=16,
+                minor_segments=6,
+                major_radius=radius,
+                minor_radius=size,
+                location=(0, side * y, 1.04),
+                rotation=(math.pi / 2, 0, 0),
+            )
+            finish('Target ring', paint, (1, 1, 1))
+    box('Top marker', (0, 0, 1.46), (0.31, 0.33, 0.08), stand)
     save_export('practice_dummy')
 
 
@@ -1703,20 +1975,20 @@ def ice_worm():
     reset()
     scene = bpy.context.scene
     scene.render.fps = 60
-    shell = material('Glacial chitin', (.09, .25, .30), metal=.16)
-    ridge = material('Ice-crusted plates', (.25, .49, .52))
-    belly = material('Deep blue tissue', (.045, .105, .15))
-    mouth = material('Warm throat', (1.0, .25, .045), 4)
-    dark = material('Mouth cavity', (.026, .012, .016))
-    fang = material('Frost fangs', (.66, .9, .92))
+    shell = material('Glacial chitin', (0.09, 0.25, 0.30), metal=0.16)
+    ridge = material('Ice-crusted plates', (0.25, 0.49, 0.52))
+    belly = material('Deep blue tissue', (0.045, 0.105, 0.15))
+    mouth = material('Warm throat', (1.0, 0.25, 0.045), 4)
+    dark = material('Mouth cavity', (0.026, 0.012, 0.016))
+    fang = material('Frost fangs', (0.66, 0.9, 0.92))
 
     # The origin is the collision center, 0.56 m above the ground. Forward is -Y.
     segments = [
-        ('Head', -.40, .05, (.39, .37, .41)),
-        ('Collar', -.06, -.07, (.40, .36, .36)),
-        ('Body', .27, -.15, (.36, .34, .32)),
-        ('Hindbody', .56, -.23, (.28, .29, .25)),
-        ('Tail', .81, -.34, (.18, .25, .16)),
+        ('Head', -0.40, 0.05, (0.39, 0.37, 0.41)),
+        ('Collar', -0.06, -0.07, (0.40, 0.36, 0.36)),
+        ('Body', 0.27, -0.15, (0.36, 0.34, 0.32)),
+        ('Hindbody', 0.56, -0.23, (0.28, 0.29, 0.25)),
+        ('Tail', 0.81, -0.34, (0.18, 0.25, 0.16)),
     ]
     bpy.ops.object.armature_add()
     rig = bpy.context.object
@@ -1726,7 +1998,7 @@ def ice_worm():
     bones.remove(bones[0])
     for name, y, z, _ in segments:
         bone = bones.new(name)
-        bone.head, bone.tail = (0, y, z), (0, y, z + .25)
+        bone.head, bone.tail = (0, y, z), (0, y, z + 0.25)
     bpy.ops.object.mode_set(mode='OBJECT')
 
     def skin(obj, bone):
@@ -1737,23 +2009,44 @@ def ice_worm():
 
     for name, y, z, (width, length, height) in segments:
         skin(ico(name + ' shell', (0, y, z), (width, length, height), shell, 2), name)
-        skin(ico(name + ' plating', (0, y+.06, z+height*.49),
-                 (width*.85, length*.63, height*.64), ridge), name)
+        skin(
+            ico(
+                name + ' plating',
+                (0, y + 0.06, z + height * 0.49),
+                (width * 0.85, length * 0.63, height * 0.64),
+                ridge,
+            ),
+            name,
+        )
         if name != 'Head':
-            skin(ico(name + ' underside', (0, y-.05, z-height*.45),
-                     (width*.65, length*.76, height*.60), belly), name)
+            skin(
+                ico(
+                    name + ' underside',
+                    (0, y - 0.05, z - height * 0.45),
+                    (width * 0.65, length * 0.76, height * 0.60),
+                    belly,
+                ),
+                name,
+            )
 
-    skin(ico('Recessed throat', (0, -.743, .05), (.235, .045, .215), dark, 2), 'Head')
-    skin(ico('Inner mouth glow', (0, -.781, .05), (.108, .024, .100), mouth, 2), 'Head')
-    bpy.ops.mesh.primitive_torus_add(major_segments=16, minor_segments=6, major_radius=.22,
-                                    minor_radius=.045, location=(0,-.783,.05),
-                                    rotation=(math.pi/2,0,0))
+    skin(ico('Recessed throat', (0, -0.743, 0.05), (0.235, 0.045, 0.215), dark, 2), 'Head')
+    skin(ico('Inner mouth glow', (0, -0.781, 0.05), (0.108, 0.024, 0.100), mouth, 2), 'Head')
+    bpy.ops.mesh.primitive_torus_add(
+        major_segments=16,
+        minor_segments=6,
+        major_radius=0.22,
+        minor_radius=0.045,
+        location=(0, -0.783, 0.05),
+        rotation=(math.pi / 2, 0, 0),
+    )
     skin(finish('Luminous jaws', mouth, (1, 1, 1)), 'Head')
     for index in range(8):
         angle = index * math.tau / 8
         radial = Vector((math.cos(angle), 0, math.sin(angle)))
-        tooth = cone(f'Tooth {index+1}', Vector((0,-.822,.05)) + radial*.196, .045, .14, fang)
-        tooth.rotation_euler = (-radial + Vector((0,-.38,0))).to_track_quat('Z', 'Y').to_euler()
+        tooth = cone(
+            f'Tooth {index + 1}', Vector((0, -0.822, 0.05)) + radial * 0.196, 0.045, 0.14, fang
+        )
+        tooth.rotation_euler = (-radial + Vector((0, -0.38, 0))).to_track_quat('Z', 'Y').to_euler()
         skin(tooth, 'Head')
 
     for name, frames in [('WormIdle', 120), ('WormCrawl', 54), ('WormBite', 84), ('WormDeath', 42)]:
@@ -1763,27 +2056,27 @@ def ice_worm():
         rig.animation_data.action = action
         for frame in range(frames + 1):
             phase = frame / frames * math.tau
-            rear = max(0, 1 - abs(frame-26)/26)
-            snap = max(0, 1 - abs(frame-33)/7)
+            rear = max(0, 1 - abs(frame - 26) / 26)
+            snap = max(0, 1 - abs(frame - 33) / 7)
             collapse = frame / frames
             for index, bone in enumerate(rig.pose.bones):
                 bone.rotation_mode = 'XYZ'
-                bone.location = (0,0,0)
-                bone.rotation_euler = (0,0,0)
+                bone.location = (0, 0, 0)
+                bone.rotation_euler = (0, 0, 0)
                 if name in ('WormIdle', 'WormCrawl'):
-                    amplitude = .13 if name == 'WormCrawl' else .026
-                    wave = math.sin(phase-index*.9)
+                    amplitude = 0.13 if name == 'WormCrawl' else 0.026
+                    wave = math.sin(phase - index * 0.9)
                     bone.location.x = wave * amplitude
-                    bone.location.y = abs(wave) * amplitude * .24
-                    bone.rotation_euler.y = wave*amplitude*1.4
+                    bone.location.y = abs(wave) * amplitude * 0.24
+                    bone.rotation_euler.y = wave * amplitude * 1.4
                 elif name == 'WormBite' and index < 3:
-                    weight = 1 - index*.32
-                    bone.location.y = (.36*rear - .07*snap)*weight
-                    bone.location.z = (.20*snap - .13*rear)*weight
-                    bone.rotation_euler.x = (.21*snap - .42*rear)*weight
+                    weight = 1 - index * 0.32
+                    bone.location.y = (0.36 * rear - 0.07 * snap) * weight
+                    bone.location.z = (0.20 * snap - 0.13 * rear) * weight
+                    bone.rotation_euler.x = (0.21 * snap - 0.42 * rear) * weight
                 elif name == 'WormDeath':
-                    bone.location.y = -.18*collapse*(1-index*.19)
-                    bone.rotation_euler.z = collapse*(.72+index*.08)
+                    bone.location.y = -0.18 * collapse * (1 - index * 0.19)
+                    bone.rotation_euler.z = collapse * (0.72 + index * 0.08)
                 bone.keyframe_insert('location', frame=frame, group=bone.name)
                 bone.keyframe_insert('rotation_euler', frame=frame, group=bone.name)
     rig.animation_data.action = None
@@ -1794,14 +2087,13 @@ def ice_worm():
     save_export('ice_worm')
 
 
-
 def relay_roach():
     reset()
     scene = bpy.context.scene
     scene.render.fps = 60
-    shell = material('Roach carapace', (.18, .12, .09), metal=.25)
-    dark = material('Roach limbs', (.065, .045, .035))
-    eye = material('Amber eyes', (1, .38, .08), 3)
+    shell = material('Roach carapace', (0.18, 0.12, 0.09), metal=0.25)
+    dark = material('Roach limbs', (0.065, 0.045, 0.035))
+    eye = material('Amber eyes', (1, 0.38, 0.08), 3)
     bpy.ops.object.armature_add()
     rig = bpy.context.object
     rig.name = 'RoachRig'
@@ -1809,48 +2101,57 @@ def relay_roach():
     bones = rig.data.edit_bones
     bones.remove(bones[0])
     root = bones.new('Body')
-    root.head, root.tail = (0,0,0), (0,0,.2)
+    root.head, root.tail = (0, 0, 0), (0, 0, 0.2)
     for side in [-1, 1]:
         for index in range(3):
             bone = bones.new(f'Leg{side}_{index}')
-            bone.head = (side*.35, (index-1)*.3, 0)
-            bone.tail = (side*.75, (index-1)*.42, -.25)
+            bone.head = (side * 0.35, (index - 1) * 0.3, 0)
+            bone.tail = (side * 0.75, (index - 1) * 0.42, -0.25)
             bone.parent = root
     bpy.ops.object.mode_set(mode='OBJECT')
+
     def skin(obj, name):
         group = obj.vertex_groups.new(name=name)
         group.add(list(range(len(obj.data.vertices))), 1, 'REPLACE')
         obj.modifiers.new('Skeleton', 'ARMATURE').object = rig
         obj.parent = rig
-    skin(ico('Armored abdomen', (0,.15,.02), (.48,.68,.24), shell, 2), 'Body')
-    skin(ico('Head', (0,-.50,-.02), (.29,.25,.18), dark, 2), 'Body')
+
+    skin(ico('Armored abdomen', (0, 0.15, 0.02), (0.48, 0.68, 0.24), shell, 2), 'Body')
+    skin(ico('Head', (0, -0.50, -0.02), (0.29, 0.25, 0.18), dark, 2), 'Body')
     for side in [-1, 1]:
-        skin(ico('Eye', (side*.20,-.68,.02), (.07,.05,.06), eye), 'Body')
-        antenna = cone('Antenna', (side*.23,-.85,.20), .018,.65,dark)
-        antenna.rotation_euler.x = -.8
-        antenna.rotation_euler.y = side*.3
+        skin(ico('Eye', (side * 0.20, -0.68, 0.02), (0.07, 0.05, 0.06), eye), 'Body')
+        antenna = cone('Antenna', (side * 0.23, -0.85, 0.20), 0.018, 0.65, dark)
+        antenna.rotation_euler.x = -0.8
+        antenna.rotation_euler.y = side * 0.3
         skin(antenna, 'Body')
         for index in range(3):
-            limb = ico('Leg', (side*.57,(index-1)*.35,-.16), (.30,.055,.055), dark)
-            limb.rotation_euler.y = side*.45
+            limb = ico('Leg', (side * 0.57, (index - 1) * 0.35, -0.16), (0.30, 0.055, 0.055), dark)
+            limb.rotation_euler.y = side * 0.45
             skin(limb, f'Leg{side}_{index}')
-    for name, frames in [('RoachIdle', 120), ('RoachCrawl', 36), ('RoachBite', 72), ('RoachDeath', 42)]:
+    for name, frames in [
+        ('RoachIdle', 120),
+        ('RoachCrawl', 36),
+        ('RoachBite', 72),
+        ('RoachDeath', 42),
+    ]:
         rig.animation_data_create()
         action = bpy.data.actions.new(name)
         action.use_fake_user = True
         rig.animation_data.action = action
-        for frame in range(frames+1):
+        for frame in range(frames + 1):
             phase = frame / frames * math.tau
             for bone in rig.pose.bones:
                 bone.rotation_mode = 'XYZ'
-                bone.rotation_euler = (0,0,0)
-                bone.location = (0,0,0)
+                bone.rotation_euler = (0, 0, 0)
+                bone.location = (0, 0, 0)
                 if bone.name.startswith('Leg') and name in ('RoachIdle', 'RoachCrawl'):
                     side = -1 if '-1' in bone.name else 1
                     index = int(bone.name[-1])
-                    bone.rotation_euler.z = math.sin(phase + index*math.pi + (side+1)*math.pi/2) * (.35 if name == 'RoachCrawl' else .025)
+                    bone.rotation_euler.z = math.sin(
+                        phase + index * math.pi + (side + 1) * math.pi / 2
+                    ) * (0.35 if name == 'RoachCrawl' else 0.025)
                 if bone.name == 'Body' and name == 'RoachBite':
-                    bone.rotation_euler.x = -.4 * max(0, 1-abs(frame-24)/24)
+                    bone.rotation_euler.x = -0.4 * max(0, 1 - abs(frame - 24) / 24)
                 if bone.name == 'Body' and name == 'RoachDeath':
                     bone.rotation_euler.y = math.pi * frame / frames
                 bone.keyframe_insert('location', frame=frame, group=bone.name)
@@ -1869,10 +2170,10 @@ def fungal_thread(name, points, width, mat):
     curve.bevel_depth = width
     curve.bevel_resolution = 0
     spline = curve.splines.new('POLY')
-    spline.points.add(len(points)-1)
+    spline.points.add(len(points) - 1)
     for index, (point, position) in enumerate(zip(spline.points, points)):
         point.co = (*position, 1)
-        point.radius = 1-.82*index/(len(points)-1)
+        point.radius = 1 - 0.82 * index / (len(points) - 1)
     strand = bpy.data.objects.new(name, curve)
     bpy.context.collection.objects.link(strand)
     curve.materials.append(mat)
@@ -1885,23 +2186,40 @@ def fungal_thread(name, points, width, mat):
 
 def hushcap_crown(dark, slate, frost, gill):
     segments = 42
-    rings = [(.072, 1.61), (.29, 1.57), (.56, 1.46), (.73, 1.31),
-             (.75, 1.24), (.68, 1.19), (.22, 1.15)]
+    rings = [
+        (0.072, 1.61),
+        (0.29, 1.57),
+        (0.56, 1.46),
+        (0.73, 1.31),
+        (0.75, 1.24),
+        (0.68, 1.19),
+        (0.22, 1.15),
+    ]
     vertices = []
     for radius, height in rings:
         for index in range(segments):
-            a = math.tau*index/segments
-            wave = math.sin(a*5+.8)*.04 + math.cos(a*9)*.023
-            vertices.append((math.cos(a)*(radius+wave),
-                             math.sin(a)*(radius+wave)*.91+.045,
-                             height + wave*.72))
+            a = math.tau * index / segments
+            wave = math.sin(a * 5 + 0.8) * 0.04 + math.cos(a * 9) * 0.023
+            vertices.append(
+                (
+                    math.cos(a) * (radius + wave),
+                    math.sin(a) * (radius + wave) * 0.91 + 0.045,
+                    height + wave * 0.72,
+                )
+            )
     faces = [tuple(range(segments))]
-    for row in range(len(rings)-1):
+    for row in range(len(rings) - 1):
         for index in range(segments):
-            next_index = (index+1) % segments
-            faces.append((row*segments+index, (row+1)*segments+index,
-                          (row+1)*segments+next_index, row*segments+next_index))
-    faces.append(tuple(reversed(range(len(vertices)-segments, len(vertices)))))
+            next_index = (index + 1) % segments
+            faces.append(
+                (
+                    row * segments + index,
+                    (row + 1) * segments + index,
+                    (row + 1) * segments + next_index,
+                    row * segments + next_index,
+                )
+            )
+    faces.append(tuple(reversed(range(len(vertices) - segments, len(vertices)))))
     mesh = bpy.data.meshes.new('Layered Hushcap crown')
     mesh.from_pydata(vertices, [], faces)
     mesh.update()
@@ -1910,11 +2228,17 @@ def hushcap_crown(dark, slate, frost, gill):
     for mat in (dark, slate, frost, gill):
         mesh.materials.append(mat)
     for face in mesh.polygons[1:-1]:
-        row, sector = divmod(face.index-1, segments)
-        veins = math.sin(sector*.79+row*.65) + math.sin(sector*1.61)
-        face.material_index = (3 if row == 5 else
-                               2 if row == 4 or veins > 1.44 else
-                               1 if row == 3 or veins > .10 else 0)
+        row, sector = divmod(face.index - 1, segments)
+        veins = math.sin(sector * 0.79 + row * 0.65) + math.sin(sector * 1.61)
+        face.material_index = (
+            3
+            if row == 5
+            else 2
+            if row == 4 or veins > 1.44
+            else 1
+            if row == 3 or veins > 0.10
+            else 0
+        )
     return cap
 
 
@@ -1924,13 +2248,27 @@ def hushcap_actions(rig):
     # Frame 51 at 60 fps is the point the glob leaves the mouth in the game.
     # Each key specifies drop, pitch, and compression around the base of the crown.
     actions = {
-        'HushcapIdle': [(0, 0, 0, 1), (30, .014, .031, 1.015),
-                        (90, -.018, -.023, .99), (120, 0, 0, 1)],
-        'HushcapSpit': [(0, 0, 0, 1), (27, -.045, .14, .95), (49, -.11, .29, .85),
-                        (51, .02, -.11, 1.06), (57, .025, -.20, 1.035),
-                        (78, -.032, .10, .98), (126, 0, 0, 1)],
-        'HushcapDeath': [(0, 0, 0, 1), (9, -.18, .27, .88),
-                         (33, -.63, -.74, .72), (48, -.67, -.83, .72)],
+        'HushcapIdle': [
+            (0, 0, 0, 1),
+            (30, 0.014, 0.031, 1.015),
+            (90, -0.018, -0.023, 0.99),
+            (120, 0, 0, 1),
+        ],
+        'HushcapSpit': [
+            (0, 0, 0, 1),
+            (27, -0.045, 0.14, 0.95),
+            (49, -0.11, 0.29, 0.85),
+            (51, 0.02, -0.11, 1.06),
+            (57, 0.025, -0.20, 1.035),
+            (78, -0.032, 0.10, 0.98),
+            (126, 0, 0, 1),
+        ],
+        'HushcapDeath': [
+            (0, 0, 0, 1),
+            (9, -0.18, 0.27, 0.88),
+            (33, -0.63, -0.74, 0.72),
+            (48, -0.67, -0.83, 0.72),
+        ],
     }
     rig.animation_data_create()
     for name, keys in actions.items():
@@ -1952,13 +2290,13 @@ def hushcap_actions(rig):
 def hushcap():
     reset()
     bpy.context.scene.render.fps = 60
-    charcoal = material('Charcoal rind', (.057, .070, .095))
-    slate = material('Blue slate laminae', (.16, .24, .29))
-    frost = material('Deposited frost', (.52, .68, .71))
-    stalk = material('Pale fibrous stalk', (.29, .39, .38))
-    gill = material('Luminous gill tissue', (.17, .53, .41), .55)
-    throat = material('Dark vent', (.021, .044, .048))
-    charge = material('Phosphor in vent', (.32, .83, .57), 1.25)
+    charcoal = material('Charcoal rind', (0.057, 0.070, 0.095))
+    slate = material('Blue slate laminae', (0.16, 0.24, 0.29))
+    frost = material('Deposited frost', (0.52, 0.68, 0.71))
+    stalk = material('Pale fibrous stalk', (0.29, 0.39, 0.38))
+    gill = material('Luminous gill tissue', (0.17, 0.53, 0.41), 0.55)
+    throat = material('Dark vent', (0.021, 0.044, 0.048))
+    charge = material('Phosphor in vent', (0.32, 0.83, 0.57), 1.25)
 
     bpy.ops.object.armature_add()
     rig = bpy.context.object
@@ -1966,9 +2304,9 @@ def hushcap():
     bpy.ops.object.mode_set(mode='EDIT')
     root = rig.data.edit_bones[0]
     root.name = 'Roots'
-    root.head, root.tail = (0, 0, 0), (0, 0, .44)
+    root.head, root.tail = (0, 0, 0), (0, 0, 0.44)
     crown = rig.data.edit_bones.new('Crown')
-    crown.head, crown.tail = (0, 0, .88), (0, 0, 1.38)
+    crown.head, crown.tail = (0, 0, 0.88), (0, 0, 1.38)
     crown.parent = root
     bpy.ops.object.mode_set(mode='OBJECT')
 
@@ -1978,29 +2316,50 @@ def hushcap():
         obj.modifiers.new('Hushcap skeleton', 'ARMATURE').object = rig
         obj.parent = rig
 
-    skin(ico('Root knot', (0, .04, .17), (.44, .36, .26), stalk, 2), 'Roots')
-    skin(ico('Pleated stalk', (0, .05, .53), (.30, .28, .53), stalk, 2), 'Roots')
+    skin(ico('Root knot', (0, 0.04, 0.17), (0.44, 0.36, 0.26), stalk, 2), 'Roots')
+    skin(ico('Pleated stalk', (0, 0.05, 0.53), (0.30, 0.28, 0.53), stalk, 2), 'Roots')
     for index in range(12):
-        a = index*math.tau/12
+        a = index * math.tau / 12
         s, c = math.sin(a), math.cos(a)
-        radius = .48 + (index % 4)*.067
-        skin(fungal_thread('Root filament', [(c*.12, s*.12, .34),
-                            (c*.31, s*.31, .13), (c*.47, s*.42, .037),
-                            (c*radius, s*radius, .022)], .052, frost), 'Roots')
-    skin(ico('Collar', (0, .027, .95), (.38, .37, .30), slate, 2), 'Crown')
+        radius = 0.48 + (index % 4) * 0.067
+        skin(
+            fungal_thread(
+                'Root filament',
+                [
+                    (c * 0.12, s * 0.12, 0.34),
+                    (c * 0.31, s * 0.31, 0.13),
+                    (c * 0.47, s * 0.42, 0.037),
+                    (c * radius, s * radius, 0.022),
+                ],
+                0.052,
+                frost,
+            ),
+            'Roots',
+        )
+    skin(ico('Collar', (0, 0.027, 0.95), (0.38, 0.37, 0.30), slate, 2), 'Crown')
     skin(hushcap_crown(charcoal, slate, frost, gill), 'Crown')
     for index in range(34):
-        a = math.tau*index/34
+        a = math.tau * index / 34
         c, s = math.cos(a), math.sin(a)
-        skin(fungal_thread('Radial gill', [(c*.24, s*.21+.045, 1.085),
-                            (c*.38, s*.35+.045, 1.072),
-                            (c*.56, s*.51+.045, 1.12), (c*.70, s*.63+.045, 1.216)],
-                           .030, gill if index % 3 else frost), 'Crown')
-    skin(ico('Spit vent cavity', (0, -.358, 1.005), (.22, .10, .14), throat, 2), 'Crown')
-    skin(ico('Glowing throat', (0, -.434, 1.01), (.095, .031, .063), charge, 2), 'Crown')
+        skin(
+            fungal_thread(
+                'Radial gill',
+                [
+                    (c * 0.24, s * 0.21 + 0.045, 1.085),
+                    (c * 0.38, s * 0.35 + 0.045, 1.072),
+                    (c * 0.56, s * 0.51 + 0.045, 1.12),
+                    (c * 0.70, s * 0.63 + 0.045, 1.216),
+                ],
+                0.030,
+                gill if index % 3 else frost,
+            ),
+            'Crown',
+        )
+    skin(ico('Spit vent cavity', (0, -0.358, 1.005), (0.22, 0.10, 0.14), throat, 2), 'Crown')
+    skin(ico('Glowing throat', (0, -0.434, 1.01), (0.095, 0.031, 0.063), charge, 2), 'Crown')
     for side in [-1, 1]:
-        lip = ico('Split vent lip', (side*.154, -.399, .99), (.079, .119, .142), slate, 2)
-        lip.rotation_euler.y = side*.23
+        lip = ico('Split vent lip', (side * 0.154, -0.399, 0.99), (0.079, 0.119, 0.142), slate, 2)
+        lip.rotation_euler.y = side * 0.23
         skin(lip, 'Crown')
     hushcap_actions(rig)
     save_export('hushcap')
@@ -2008,28 +2367,38 @@ def hushcap():
 
 def mycelium():
     reset()
-    pale = material('Mycelium fibers', (.57, .69, .63))
-    living = material('Mycelium phosphor', (.27, .58, .41), .75)
-    ico('Root sample', (0, 0, .075), (.143, .11, .075), pale, 2)
+    pale = material('Mycelium fibers', (0.57, 0.69, 0.63))
+    living = material('Mycelium phosphor', (0.27, 0.58, 0.41), 0.75)
+    ico('Root sample', (0, 0, 0.075), (0.143, 0.11, 0.075), pale, 2)
     for index in range(21):
-        a = index*math.tau/21
-        radius = .115+.012*(index % 9)
-        lift = (index % 5)*.025
-        points = [(0, 0, .09), (math.cos(a)*.08, math.sin(a)*.08, .13+lift),
-                  (math.cos(a+.5)*radius, math.sin(a+.5)*radius, .072+lift),
-                  (math.cos(a+.8)*radius*1.19, math.sin(a+.8)*radius*1.19, .035+lift)]
-        fungal_thread('Mycelium strand', points, .024, pale if index % 4 else living)
+        a = index * math.tau / 21
+        radius = 0.115 + 0.012 * (index % 9)
+        lift = (index % 5) * 0.025
+        points = [
+            (0, 0, 0.09),
+            (math.cos(a) * 0.08, math.sin(a) * 0.08, 0.13 + lift),
+            (math.cos(a + 0.5) * radius, math.sin(a + 0.5) * radius, 0.072 + lift),
+            (math.cos(a + 0.8) * radius * 1.19, math.sin(a + 0.8) * radius * 1.19, 0.035 + lift),
+        ]
+        fungal_thread('Mycelium strand', points, 0.024, pale if index % 4 else living)
     save_export('mycelium')
 
 
 def center_on_ground():
     """Move every object so the scene's bounding box sits centered on a base origin."""
     bpy.context.view_layer.update()
-    corners = [obj.matrix_world @ Vector(corner)
-               for obj in bpy.context.scene.objects for corner in obj.bound_box]
-    shift = Vector((-(min(corner.x for corner in corners)+max(corner.x for corner in corners))/2,
-                    -(min(corner.y for corner in corners)+max(corner.y for corner in corners))/2,
-                    -min(corner.z for corner in corners)))
+    corners = [
+        obj.matrix_world @ Vector(corner)
+        for obj in bpy.context.scene.objects
+        for corner in obj.bound_box
+    ]
+    shift = Vector(
+        (
+            -(min(corner.x for corner in corners) + max(corner.x for corner in corners)) / 2,
+            -(min(corner.y for corner in corners) + max(corner.y for corner in corners)) / 2,
+            -min(corner.z for corner in corners),
+        )
+    )
     for obj in bpy.context.scene.objects:
         obj.location += shift
     bpy.context.view_layer.update()
@@ -2039,55 +2408,65 @@ def tuber_plant():
     """Build the base-origin tuber plant gatherable that grows on the South Basin shelf."""
     reset()
     rng = random.Random(31)
-    rind = material('Tuber rind', (.30, .22, .13))
-    flesh = material('Starchy tuber flesh', (.88, .72, .42), .5)
-    leaf = material('Frost-hardened leaf', (.11, .33, .30))
-    midrib = material('Pale leaf midrib', (.50, .66, .62), .45)
-    frost = material('Deposited frost', (.52, .68, .71))
+    rind = material('Tuber rind', (0.30, 0.22, 0.13))
+    flesh = material('Starchy tuber flesh', (0.88, 0.72, 0.42), 0.5)
+    leaf = material('Frost-hardened leaf', (0.11, 0.33, 0.30))
+    midrib = material('Pale leaf midrib', (0.50, 0.66, 0.62), 0.45)
+    frost = material('Deposited frost', (0.52, 0.68, 0.71))
 
-    tuber = ico('Tuber', (0, 0, .075), (.135, .115, .085), rind, 2)
+    tuber = ico('Tuber', (0, 0, 0.075), (0.135, 0.115, 0.085), rind, 2)
     for vertex in tuber.data.vertices:
-        vertex.co *= rng.uniform(.87, 1.0)
+        vertex.co *= rng.uniform(0.87, 1.0)
     # The pale broken skin shows the starch the plant stores against the cold.
-    ico('Exposed tuber flesh', (0, -.04, .112), (.078, .062, .05), flesh, 2)
-    ico('Crown', (0, 0, .165), (.055, .055, .04), leaf, 2)
+    ico('Exposed tuber flesh', (0, -0.04, 0.112), (0.078, 0.062, 0.05), flesh, 2)
+    ico('Crown', (0, 0, 0.165), (0.055, 0.055, 0.04), leaf, 2)
 
     def leaf_ring(count, half_length, tilt, inner_radius, inner_height, phase):
-        radius = inner_radius + half_length*math.cos(tilt)
-        height = inner_height + half_length*math.sin(tilt)
+        radius = inner_radius + half_length * math.cos(tilt)
+        height = inner_height + half_length * math.sin(tilt)
         for index in range(count):
-            angle = math.tau*index/count + phase
-            center = (math.cos(angle)*radius, math.sin(angle)*radius, height)
-            blade = ico('Leaf blade', center, (half_length, half_length*.42, .011), leaf, 2)
+            angle = math.tau * index / count + phase
+            center = (math.cos(angle) * radius, math.sin(angle) * radius, height)
+            blade = ico('Leaf blade', center, (half_length, half_length * 0.42, 0.011), leaf, 2)
             blade.rotation_euler = (0, -tilt, angle)
-            rib = ico('Leaf midrib', center, (half_length*.86, .009, .016), midrib, 2)
+            rib = ico('Leaf midrib', center, (half_length * 0.86, 0.009, 0.016), midrib, 2)
             rib.rotation_euler = (0, -tilt, angle)
 
-    leaf_ring(7, .15, .5, .04, .17, .2)
-    leaf_ring(4, .10, 1.0, .03, .19, .6)
+    leaf_ring(7, 0.15, 0.5, 0.04, 0.17, 0.2)
+    leaf_ring(4, 0.10, 1.0, 0.03, 0.19, 0.6)
     for index in range(6):
-        a = math.tau*index/6 + .35
+        a = math.tau * index / 6 + 0.35
         c, s = math.cos(a), math.sin(a)
-        fungal_thread('Root filament', [(c*.05, s*.05, .055), (c*.15, s*.15, .034),
-                                        (c*.26, s*.26, .018), (c*.33, s*.33, .009)],
-                      .022, rind)
+        fungal_thread(
+            'Root filament',
+            [
+                (c * 0.05, s * 0.05, 0.055),
+                (c * 0.15, s * 0.15, 0.034),
+                (c * 0.26, s * 0.26, 0.018),
+                (c * 0.33, s * 0.33, 0.009),
+            ],
+            0.022,
+            rind,
+        )
     for index in range(5):
-        a = math.tau*index/5 + .9
-        shard = cone('Frost shard', (math.cos(a)*.25, math.sin(a)*.25, .04), .028, .08, frost)
-        shard.rotation_euler = (math.sin(a)*.3, -math.cos(a)*.3, 0)
+        a = math.tau * index / 5 + 0.9
+        shard = cone(
+            'Frost shard', (math.cos(a) * 0.25, math.sin(a) * 0.25, 0.04), 0.028, 0.08, frost
+        )
+        shard.rotation_euler = (math.sin(a) * 0.3, -math.cos(a) * 0.3, 0)
     center_on_ground()
     save_export('tuber_plant')
 
 
 def old_relay():
     reset()
-    rock = material('Relay basalt', (.092, .148, .19))
-    floor = material('Worn slate', (.13, .22, .26), metal=.2)
-    rib = material('Old relay alloy', (.20, .31, .36), metal=.52)
-    etched = material('Inlaid tracks', (.13, .25, .30), metal=.25)
-    amber = material('Maintenance amber', (1.0, .41, .10), 3.2)
-    cyan = material('Archive cyan', (.15, .76, .86), 3.3)
-    ice = material('Blue cave crystal', (.13, .31, .45), .16, .26)
+    rock = material('Relay basalt', (0.092, 0.148, 0.19))
+    floor = material('Worn slate', (0.13, 0.22, 0.26), metal=0.2)
+    rib = material('Old relay alloy', (0.20, 0.31, 0.36), metal=0.52)
+    etched = material('Inlaid tracks', (0.13, 0.25, 0.30), metal=0.25)
+    amber = material('Maintenance amber', (1.0, 0.41, 0.10), 3.2)
+    cyan = material('Archive cyan', (0.15, 0.76, 0.86), 3.3)
+    ice = material('Blue cave crystal', (0.13, 0.31, 0.45), 0.16, 0.26)
 
     # +Y is deeper into the relay. World placement subtracts this from Bevy Z.
     collision = set()
@@ -2098,20 +2477,20 @@ def old_relay():
         return obj
 
     def shell(name, left, right, near, far):
-        width, length = right-left, far-near
-        x, y = (right+left)/2, (far+near)/2
-        solid(name+' floor', (x, y, -.25), (width, length, .5), floor)
-        solid(name+' ceiling', (x, y, 4.95), (width, length, .5))
+        width, length = right - left, far - near
+        x, y = (right + left) / 2, (far + near) / 2
+        solid(name + ' floor', (x, y, -0.25), (width, length, 0.5), floor)
+        solid(name + ' ceiling', (x, y, 4.95), (width, length, 0.5))
         # Subtle panels along the seam keep the low-lit rooms legible.
         for lane in [-1, 1]:
-            edge = x + lane * (width/2-.36)
-            box(name+' floor trim', (edge, y, .008), (.12, length-.14, .016), etched)
+            edge = x + lane * (width / 2 - 0.36)
+            box(name + ' floor trim', (edge, y, 0.008), (0.12, length - 0.14, 0.016), etched)
 
     def length_wall(name, x, near, far):
-        solid(name, (x, (near+far)/2, 2.35), (.28, far-near, 4.7))
+        solid(name, (x, (near + far) / 2, 2.35), (0.28, far - near, 4.7))
 
     def end_wall(name, y, left, right):
-        solid(name, ((left+right)/2, y, 2.35), (right-left, .28, 4.7))
+        solid(name, ((left + right) / 2, y, 2.35), (right - left, 0.28, 4.7))
 
     shell('Vestibule', -2.6, 2.6, -2, 6)
     length_wall('Vestibule west wall', -2.6, -2, 6)
@@ -2123,70 +2502,96 @@ def old_relay():
     length_wall('Junction east bounds', 5.25, 6, 9)
     length_wall('Junction east return', 5.25, 12.5, 15)
     for side in [-1, 1]:
-        left, right = sorted((side*2.6, side*5.25))
+        left, right = sorted((side * 2.6, side * 5.25))
         end_wall('Junction entry shoulder', 6, left, right)
-        left, right = sorted((side*2, side*5.25))
+        left, right = sorted((side * 2, side * 5.25))
         end_wall('Junction gate shoulder', 15, left, right)
 
     shell('Maintenance', 5.25, 11.25, 8, 14)
     length_wall('Maintenance back wall', 11.25, 8, 14)
     end_wall('Maintenance near wall', 8, 5.25, 11.25)
     end_wall('Maintenance far wall', 14, 5.25, 11.25)
-    solid('Switch plinth', (10.45, 10.75, .48), (.64, .82, .96), rib)
-    box('Switch housing inlay', (10.10, 10.75, .70), (.055, .43, .19), amber)
-    for level in (.42, 1.55):
-        box('Maintenance service conduit', (11.02, 10.75, level), (.16, 4.1, .14), rib)
+    solid('Switch plinth', (10.45, 10.75, 0.48), (0.64, 0.82, 0.96), rib)
+    box('Switch housing inlay', (10.10, 10.75, 0.70), (0.055, 0.43, 0.19), amber)
+    for level in (0.42, 1.55):
+        box('Maintenance service conduit', (11.02, 10.75, level), (0.16, 4.1, 0.14), rib)
     for y in (9.3, 10.0, 11.5, 12.2):
-        box('Maintenance conduit clamp', (10.93, y, 1.55), (.09, .12, .27), etched)
+        box('Maintenance conduit clamp', (10.93, y, 1.55), (0.09, 0.12, 0.27), etched)
     for x in (3.1, 4.4, 5.7, 7.0, 8.3, 9.6):
-        box('Maintenance guide light', (x, 12.01, .018), (.54, .12, .035), amber)
+        box('Maintenance guide light', (x, 12.01, 0.018), (0.54, 0.12, 0.035), amber)
 
     shell('Gate passage', -2, 2, 15, 20)
     length_wall('Gate passage west wall', -2, 15, 20)
     length_wall('Gate passage east wall', 2, 15, 20)
     for side in [-1, 1]:
-        box('Gate guide rail', (side*1.92, 17.4, 2.35), (.16, .48, 4.7), rib)
-        box('Gate guide light', (side*1.80, 17.0, 2.2), (.08, .15, 2.9), cyan)
-    box('Gate header', (0, 17.4, 4.48), (4.0, .52, .42), rib)
+        box('Gate guide rail', (side * 1.92, 17.4, 2.35), (0.16, 0.48, 4.7), rib)
+        box('Gate guide light', (side * 1.80, 17.0, 2.2), (0.08, 0.15, 2.9), cyan)
+    box('Gate header', (0, 17.4, 4.48), (4.0, 0.52, 0.42), rib)
 
     shell('Archive', -5.5, 5.5, 20, 30)
     length_wall('Archive west wall', -5.5, 20, 30)
     length_wall('Archive east wall', 5.5, 20, 30)
     end_wall('Archive far wall', 30, -5.5, 5.5)
     for side in [-1, 1]:
-        left, right = sorted((side*2, side*5.5))
+        left, right = sorted((side * 2, side * 5.5))
         end_wall('Archive entry shoulder', 20, left, right)
         for y in (22.0, 25.0, 28.4):
-            solid('Archive data cabinet', (side*4.75, y, 1.12), (.92, 1.28, 2.24), rib)
+            solid('Archive data cabinet', (side * 4.75, y, 1.12), (0.92, 1.28, 2.24), rib)
             for z in (1.28, 1.52, 1.76):
-                box('Archive status slit', (side*4.26, y, z), (.065, .62, .065), cyan)
-    solid('Survey log pedestal', (0, 27.30, .53), (1.36, .95, 1.06), rib)
+                box('Archive status slit', (side * 4.26, y, z), (0.065, 0.62, 0.065), cyan)
+    solid('Survey log pedestal', (0, 27.30, 0.53), (1.36, 0.95, 1.06), rib)
     console = (1.77, 23.55)
-    solid('Archive service console', (*console, .69), (1.26, .72, 1.38), rib)
-    box('Service console dark panel', (console[0], console[1]-.366, .93),
-        (1.06, .04, .46), etched)
+    solid('Archive service console', (*console, 0.69), (1.26, 0.72, 1.38), rib)
+    box(
+        'Service console dark panel',
+        (console[0], console[1] - 0.366, 0.93),
+        (1.06, 0.04, 0.46),
+        etched,
+    )
     for x in (1.42, 1.62, 1.82):
-        box('Service console indicator', (x, console[1]-.394, 1.02), (.096, .02, .042), amber)
-    box('Archive conduit from east wall', (4.52, 26.45, .125), (1.8, .24, .24), rib)
-    crack = box('Dislodged conduit end', (3.61, 26.33, .083), (.54, .26, .16), etched)
-    crack.rotation_euler.z = -.44
-    box('Archive map backdrop', (0, 29.78, 2.65), (5.3, .21, 2.23), rib)
-    landmarks = [(-1.95, 2.15), (-1.25, 2.48), (-.52, 2.78), (.31, 2.58), (1.05, 3.06), (1.85, 3.30)]
+        box('Service console indicator', (x, console[1] - 0.394, 1.02), (0.096, 0.02, 0.042), amber)
+    box('Archive conduit from east wall', (4.52, 26.45, 0.125), (1.8, 0.24, 0.24), rib)
+    crack = box('Dislodged conduit end', (3.61, 26.33, 0.083), (0.54, 0.26, 0.16), etched)
+    crack.rotation_euler.z = -0.44
+    box('Archive map backdrop', (0, 29.78, 2.65), (5.3, 0.21, 2.23), rib)
+    landmarks = [
+        (-1.95, 2.15),
+        (-1.25, 2.48),
+        (-0.52, 2.78),
+        (0.31, 2.58),
+        (1.05, 3.06),
+        (1.85, 3.30),
+    ]
     for x, z in landmarks:
-        box('Survey route landmark', (x, 29.63, z), (.18, .08, .18), cyan)
+        box('Survey route landmark', (x, 29.63, z), (0.18, 0.08, 0.18), cyan)
     for (x, z), (next_x, next_z) in pairwise(landmarks):
-        path = box('Survey route trace', ((x+next_x)/2, 29.65, (z+next_z)/2),
-                   (math.hypot(next_x-x, next_z-z), .05, .035), cyan)
-        path.rotation_euler.y = -math.atan2(next_z-z, next_x-x)
+        path = box(
+            'Survey route trace',
+            ((x + next_x) / 2, 29.65, (z + next_z) / 2),
+            (math.hypot(next_x - x, next_z - z), 0.05, 0.035),
+            cyan,
+        )
+        path.rotation_euler.y = -math.atan2(next_z - z, next_x - x)
 
-    for x, y, tint in [(-2.35, 3.8, cyan), (2.35, 3.8, cyan),
-                       (-5.0, 9.0, cyan), (-5.0, 13.1, amber), (10.99, 10.7, amber),
-                       (-5.23, 23.6, cyan), (5.23, 23.6, cyan), (0, 29.6, cyan)]:
-        box('Relay lamp housing', (x, y, 3.52), (.35, .58, .9), rib)
-        box('Relay lamp tube', (x, y-.16, 3.52), (.38, .27, .69), tint)
-    for x, y, z, pitch in [(-4.68, 7.5, .44, .2), (-4.95, 8.15, .62, -.30),
-                            (4.75, 13.9, .45, -.22), (5.0, 13.55, .61, .18)]:
-        crystal = cone('Ice along wall', (x, y, z), .27, z*1.9, ice)
+    for x, y, tint in [
+        (-2.35, 3.8, cyan),
+        (2.35, 3.8, cyan),
+        (-5.0, 9.0, cyan),
+        (-5.0, 13.1, amber),
+        (10.99, 10.7, amber),
+        (-5.23, 23.6, cyan),
+        (5.23, 23.6, cyan),
+        (0, 29.6, cyan),
+    ]:
+        box('Relay lamp housing', (x, y, 3.52), (0.35, 0.58, 0.9), rib)
+        box('Relay lamp tube', (x, y - 0.16, 3.52), (0.38, 0.27, 0.69), tint)
+    for x, y, z, pitch in [
+        (-4.68, 7.5, 0.44, 0.2),
+        (-4.95, 8.15, 0.62, -0.30),
+        (4.75, 13.9, 0.45, -0.22),
+        (5.0, 13.55, 0.61, 0.18),
+    ]:
+        crystal = cone('Ice along wall', (x, y, z), 0.27, z * 1.9, ice)
         crystal.rotation_euler.y = pitch
 
     save_export('old_relay')
@@ -2204,15 +2609,15 @@ def south_basin_mesh(name, sections, materials, cap_start=True, cap_end=True):
     count = len(sections[0])
     vertices = [(x, -z, y) for section in sections for x, y, z in section]
     faces = []
-    for index in range(len(sections)-1):
+    for index in range(len(sections) - 1):
         start = index * count
         for side in range(count):
-            a, b = start + side, start + (side+1) % count
-            faces.extend([(a, a+count, b+count), (a, b+count, b)])
+            a, b = start + side, start + (side + 1) % count
+            faces.extend([(a, a + count, b + count), (a, b + count, b)])
     if cap_start:
         faces.append(tuple(range(count)))
     if cap_end:
-        faces.append(tuple(range(len(vertices)-1, len(vertices)-count-1, -1)))
+        faces.append(tuple(range(len(vertices) - 1, len(vertices) - count - 1, -1)))
     mesh = bpy.data.meshes.new(name)
     mesh.from_pydata(vertices, [], faces)
     obj = bpy.data.objects.new(name, mesh)
@@ -2225,40 +2630,70 @@ def south_basin_mesh(name, sections, materials, cap_start=True, cap_end=True):
 def south_basin_exterior(ice, frost, rock, rng):
     sections = []
     # The inlet slips just under the existing shelf where its southern edge meets the basin.
-    for z, y, left, right in [(27.3, -1.43, -20, 20), (30, -1.44, -21, 21),
-                              (41, -1.75, -26, 27), (51, -2.35, -29, 31),
-                              (62, -2.05, -27, 31), (74, -1.82, -24, 30),
-                              (84.05, -1.86, -16, 28)]:
-        sections.append([(left, y-.2, z), (left*.53, y, z), (0, y-.19, z),
-                         (right*.53, y, z), (right, y-.18, z), (right, y-3, z),
-                         (left, y-3, z)])
+    for z, y, left, right in [
+        (27.3, -1.43, -20, 20),
+        (30, -1.44, -21, 21),
+        (41, -1.75, -26, 27),
+        (51, -2.35, -29, 31),
+        (62, -2.05, -27, 31),
+        (74, -1.82, -24, 30),
+        (84.05, -1.86, -16, 28),
+    ]:
+        sections.append(
+            [
+                (left, y - 0.2, z),
+                (left * 0.53, y, z),
+                (0, y - 0.19, z),
+                (right * 0.53, y, z),
+                (right, y - 0.18, z),
+                (right, y - 3, z),
+                (left, y - 3, z),
+            ]
+        )
     shelf = south_basin_mesh('South Basin shelf', sections, [ice, frost])
     for face in shelf.data.polygons:
-        if face.index % 14 < 8 and rng.random() < .34:
+        if face.index % 14 < 8 and rng.random() < 0.34:
             face.material_index = 1
 
     # The crest spans every ray from the settlement to the cave mouth.
     ridge_profiles = [
-        (58, -6, 27, 6.0), (62, -9, 31, 11.0), (68, -10, 31, 12.5),
-        (73, -8, 30, 10.5), (76, -2, 27, 5.5),
+        (58, -6, 27, 6.0),
+        (62, -9, 31, 11.0),
+        (68, -10, 31, 12.5),
+        (73, -8, 30, 10.5),
+        (76, -2, 27, 5.5),
     ]
-    ridge = south_basin_mesh('South Basin blind ridge', [
-        [(left, -3, z), (left+1.5, height*.7, z), (left+6, height, z),
-         ((left+right)/2+3, height+.8, z), (right-3, height*.79, z),
-         (right, -3, z)] for z, left, right, height in ridge_profiles
-    ], [rock, ice, frost])
+    ridge = south_basin_mesh(
+        'South Basin blind ridge',
+        [
+            [
+                (left, -3, z),
+                (left + 1.5, height * 0.7, z),
+                (left + 6, height, z),
+                ((left + right) / 2 + 3, height + 0.8, z),
+                (right - 3, height * 0.79, z),
+                (right, -3, z),
+            ]
+            for z, left, right, height in ridge_profiles
+        ],
+        [rock, ice, frost],
+    )
     for face in ridge.data.polygons:
         face.material_index = [0, 1, 0, 2, 1, 0][face.index % 6]
 
     solids = {shelf.name, ridge.name}
     for x, z, width, depth, height in [
-        (-6, 43, 2.4, 3.1, 3.9), (-2, 48, 2.3, 4.7, 4.0), (2, 51.3, 2.0, 3.1, 2.7),
-        (-23, 50, 4.1, 9.0, 4.9), (25, 45, 5.4, 8.2, 4.5),
-        (-21, 66, 3.7, 7.0, 4.2), (4, 83, 8.0, 4.0, 5.9),
+        (-6, 43, 2.4, 3.1, 3.9),
+        (-2, 48, 2.3, 4.7, 4.0),
+        (2, 51.3, 2.0, 3.1, 2.7),
+        (-23, 50, 4.1, 9.0, 4.9),
+        (25, 45, 5.4, 8.2, 4.5),
+        (-21, 66, 3.7, 7.0, 4.2),
+        (4, 83, 8.0, 4.0, 5.9),
         (25, 83, 7.1, 4.4, 6.6),
     ]:
         rock_fin = ico('South Basin ice fin', (x, -1.3, -z), (width, depth, height), frost, 2)
-        rock_fin.rotation_euler.y = rng.uniform(-.4, .4)
+        rock_fin.rotation_euler.y = rng.uniform(-0.4, 0.4)
         solids.add(rock_fin.name)
     return solids
 
@@ -2266,18 +2701,30 @@ def south_basin_exterior(ice, frost, rock, rng):
 def south_basin_tunnel(rock, ice, frost, rng):
     # (depth, center, half width, floor height, vault height), all in meters.
     profiles = [
-        perimeter.CAVE_MOUTH, perimeter.CAVE_APPROACH,
-        (94, 11, 3.6, -3.75, 5.1), (100, 13, 7, -5.50, 7.1),
-        (104, 14, 12, -5.50, 8.2), (113, 14, 12, -5.50, 8.7),
-        (117, 13, 4.5, -5.50, 5.8), (121, 12, 12, -5.50, 9.5),
-        (132, 12, 12, -5.50, 9.4), (138, 14, 4.6, -5.50, 6.0),
-        (142, 15, 12, -5.50, 10.6), (151, 14, 14, -5.50, 13.4),
-        (158, 14, 11, -5.50, 11.2), (161, 14, 7, -5.50, 6.7),
+        perimeter.CAVE_MOUTH,
+        perimeter.CAVE_APPROACH,
+        (94, 11, 3.6, -3.75, 5.1),
+        (100, 13, 7, -5.50, 7.1),
+        (104, 14, 12, -5.50, 8.2),
+        (113, 14, 12, -5.50, 8.7),
+        (117, 13, 4.5, -5.50, 5.8),
+        (121, 12, 12, -5.50, 9.5),
+        (132, 12, 12, -5.50, 9.4),
+        (138, 14, 4.6, -5.50, 6.0),
+        (142, 15, 12, -5.50, 10.6),
+        (151, 14, 14, -5.50, 13.4),
+        (158, 14, 11, -5.50, 11.2),
+        (161, 14, 7, -5.50, 6.7),
     ]
-    tunnel = south_basin_mesh('Hushcap Caverns shell', [
-        [(x+dx*w, floor+height*h, z) for dx, height in perimeter.TUNNEL_RING]
-        for z, x, w, floor, h in profiles
-    ], [rock, ice, frost], cap_start=False)
+    tunnel = south_basin_mesh(
+        'Hushcap Caverns shell',
+        [
+            [(x + dx * w, floor + height * h, z) for dx, height in perimeter.TUNNEL_RING]
+            for z, x, w, floor, h in profiles
+        ],
+        [rock, ice, frost],
+        cap_start=False,
+    )
     for face in tunnel.data.polygons:
         face.material_index = rng.choices([0, 1, 2], [6, 4, 1])[0]
 
@@ -2291,31 +2738,57 @@ def south_basin_tunnel(rock, ice, frost, rng):
         ('Gallery low cover', 10.8, 149.4, 1.65, 1.9, 1.8),
         ('Gallery vault pillar', 22.2, 153.4, 3.05, 4.0, 8.0),
     ]:
-        formation = ico(label, (x, -z, -5.7+height*.53), (width, depth, height*.67), rock, 2)
-        formation.rotation_euler.y = rng.uniform(-.23, .23)
+        formation = ico(
+            label, (x, -z, -5.7 + height * 0.53), (width, depth, height * 0.67), rock, 2
+        )
+        formation.rotation_euler.y = rng.uniform(-0.23, 0.23)
         solids.add(formation.name)
     return solids
 
 
 def south_basin_growth(ice, chalk, glow, rng):
-    for x, z in [(7, 102), (23, 105), (4.3, 110), (20, 114), (2, 122), (22, 129),
-                 (8.5, 134), (5, 144), (24, 147), (4.5, 152), (20, 156), (12, 159)]:
+    for x, z in [
+        (7, 102),
+        (23, 105),
+        (4.3, 110),
+        (20, 114),
+        (2, 122),
+        (22, 129),
+        (8.5, 134),
+        (5, 144),
+        (24, 147),
+        (4.5, 152),
+        (20, 156),
+        (12, 159),
+    ]:
         for _ in range(5):
-            px, pz = x+rng.uniform(-.9, .9), -z+rng.uniform(-1.1, 1.1)
-            height = rng.uniform(.15, .65)
-            radius = rng.uniform(.12, .36)
-            cone('Pale fungal stalk', (px, pz, -5.5+height/2), radius*.24, height, chalk)
-            ico('Phosphorescent cup', (px, pz, -5.5+height),
-                (radius, radius*.83, radius*.27), glow, 2)
+            px, pz = x + rng.uniform(-0.9, 0.9), -z + rng.uniform(-1.1, 1.1)
+            height = rng.uniform(0.15, 0.65)
+            radius = rng.uniform(0.12, 0.36)
+            cone('Pale fungal stalk', (px, pz, -5.5 + height / 2), radius * 0.24, height, chalk)
+            ico(
+                'Phosphorescent cup',
+                (px, pz, -5.5 + height),
+                (radius, radius * 0.83, radius * 0.27),
+                glow,
+                2,
+            )
             side = rng.choice((-1, 1))
-            fungal_thread('Mycelium on the floor',
-                          [(px, pz, -5.47), (px+side*.24, pz+.08, -5.47),
-                           (px+side*.42, pz+.31, -5.47), (px+side*.69, pz+.41, -5.47)],
-                          .028, chalk)
+            fungal_thread(
+                'Mycelium on the floor',
+                [
+                    (px, pz, -5.47),
+                    (px + side * 0.24, pz + 0.08, -5.47),
+                    (px + side * 0.42, pz + 0.31, -5.47),
+                    (px + side * 0.69, pz + 0.41, -5.47),
+                ],
+                0.028,
+                chalk,
+            )
         for _ in range(3):
-            px, pz = x+rng.uniform(-1.2, 1.2), -z+rng.uniform(-1.3, 1.3)
-            shard = cone('Ice needles', (px, pz, -5.31), rng.uniform(.07, .17), .44, ice)
-            shard.rotation_euler.y = rng.uniform(-.45, .45)
+            px, pz = x + rng.uniform(-1.2, 1.2), -z + rng.uniform(-1.3, 1.3)
+            shard = cone('Ice needles', (px, pz, -5.31), rng.uniform(0.07, 0.17), 0.44, ice)
+            shard.rotation_euler.y = rng.uniform(-0.45, 0.45)
 
 
 def south_basin_guide_mushroom(shelf, chalk, beacon_glow, beacon_crown):
@@ -2339,9 +2812,11 @@ def south_basin_guide_mushroom(shelf, chalk, beacon_glow, beacon_crown):
         for cx, cy, z, radius, wave_amp in rings:
             for index in range(segments):
                 angle = math.tau * index / segments
-                wave = (math.sin(angle * 7 + .5) * .65 + math.cos(angle * 11) * .35) * wave_amp
+                wave = (math.sin(angle * 7 + 0.5) * 0.65 + math.cos(angle * 11) * 0.35) * wave_amp
                 r = radius + wave
-                vertices.append((cx + math.cos(angle) * r, cy + math.sin(angle) * r, z + wave * .45))
+                vertices.append(
+                    (cx + math.cos(angle) * r, cy + math.sin(angle) * r, z + wave * 0.45)
+                )
         faces = [tuple(range(segments))]
         for row in range(len(rings) - 1):
             for index in range(segments):
@@ -2373,8 +2848,13 @@ def south_basin_guide_mushroom(shelf, chalk, beacon_glow, beacon_crown):
     stalk_rings = [
         (bx + lean_x * t, by + lean_y * t, gz + h, r, 0.0)
         for h, r, t in [
-            (-.20, .64, 0.0), (.02, .56, 0.0), (.40, .40, .08), (1.15, .28, .34),
-            (1.95, .25, .66), (2.60, .32, .90), (2.98, .48, 1.0),
+            (-0.20, 0.64, 0.0),
+            (0.02, 0.56, 0.0),
+            (0.40, 0.40, 0.08),
+            (1.15, 0.28, 0.34),
+            (1.95, 0.25, 0.66),
+            (2.60, 0.32, 0.90),
+            (2.98, 0.48, 1.0),
         ]
     ]
     stalk = revolved_mesh(
@@ -2389,8 +2869,14 @@ def south_basin_guide_mushroom(shelf, chalk, beacon_glow, beacon_crown):
     cap_rings = [
         (cap_x, cap_y, gz + h, r, amp)
         for r, h, amp in [
-            (.08, 3.66, 0.0), (.52, 3.56, .02), (1.04, 3.34, .05), (1.44, 3.04, .07),
-            (1.62, 2.80, .08), (1.50, 2.66, .06), (.94, 2.80, .02), (.42, 2.70, 0.0),
+            (0.08, 3.66, 0.0),
+            (0.52, 3.56, 0.02),
+            (1.04, 3.34, 0.05),
+            (1.44, 3.04, 0.07),
+            (1.62, 2.80, 0.08),
+            (1.50, 2.66, 0.06),
+            (0.94, 2.80, 0.02),
+            (0.42, 2.70, 0.0),
         ]
     ]
     revolved_mesh(
@@ -2407,27 +2893,29 @@ def south_basin_guide_mushroom(shelf, chalk, beacon_glow, beacon_crown):
         fungal_thread(
             'Guide mushroom gill',
             [
-                (cap_x + c * .40, cap_y + s * .40, gz + 2.70),
-                (cap_x + c * .92, cap_y + s * .92, gz + 2.77),
+                (cap_x + c * 0.40, cap_y + s * 0.40, gz + 2.70),
+                (cap_x + c * 0.92, cap_y + s * 0.92, gz + 2.77),
                 (cap_x + c * 1.46, cap_y + s * 1.46, gz + 2.68),
             ],
-            .036,
+            0.036,
             beacon_glow,
         )
 
     for index in range(9):
-        angle = math.tau * index / 9 + .22
+        angle = math.tau * index / 9 + 0.22
         c, s = math.cos(angle), math.sin(angle)
-        reach = 1.35 + (index % 3) * .26
+        reach = 1.35 + (index % 3) * 0.26
         pts = [
-            (bx + c * .42, by + s * .42, gz + .28),
-            (bx + c * .76, by + s * .76, floor_z(bx + c * .76, by + s * .76) + .06),
-            (bx + c * (reach * .78), by + s * (reach * .78),
-             floor_z(bx + c * (reach * .78), by + s * (reach * .78)) + .038),
-            (bx + c * reach, by + s * reach,
-             floor_z(bx + c * reach, by + s * reach) + .024),
+            (bx + c * 0.42, by + s * 0.42, gz + 0.28),
+            (bx + c * 0.76, by + s * 0.76, floor_z(bx + c * 0.76, by + s * 0.76) + 0.06),
+            (
+                bx + c * (reach * 0.78),
+                by + s * (reach * 0.78),
+                floor_z(bx + c * (reach * 0.78), by + s * (reach * 0.78)) + 0.038,
+            ),
+            (bx + c * reach, by + s * reach, floor_z(bx + c * reach, by + s * reach) + 0.024),
         ]
-        fungal_thread('Guide mushroom root', pts, .058, chalk)
+        fungal_thread('Guide mushroom root', pts, 0.058, chalk)
 
     return {stalk.name}
 
@@ -2435,13 +2923,13 @@ def south_basin_guide_mushroom(shelf, chalk, beacon_glow, beacon_crown):
 def south_basin():
     reset()
     rng = random.Random(47)
-    ice = material('Blue graphite ice', (.075, .13, .19), metal=.25)
-    frost = material('Layered silvery frost', (.15, .24, .31), metal=.22)
-    rock = material('Violet basalt', (.071, .068, .105), metal=.08)
-    chalk = material('Pale mycelium', (.52, .62, .51), .12)
-    glow = material('Fungal phosphor', (.24, .86, .61), 2.4)
-    beacon_glow = material('Guide fungal phosphor', (.24, .92, .66), 7.5)
-    beacon_crown = material('Guide fungal crown', (.18, .72, .56), 3.4)
+    ice = material('Blue graphite ice', (0.075, 0.13, 0.19), metal=0.25)
+    frost = material('Layered silvery frost', (0.15, 0.24, 0.31), metal=0.22)
+    rock = material('Violet basalt', (0.071, 0.068, 0.105), metal=0.08)
+    chalk = material('Pale mycelium', (0.52, 0.62, 0.51), 0.12)
+    glow = material('Fungal phosphor', (0.24, 0.86, 0.61), 2.4)
+    beacon_glow = material('Guide fungal phosphor', (0.24, 0.92, 0.66), 7.5)
+    beacon_crown = material('Guide fungal crown', (0.18, 0.72, 0.56), 3.4)
     solids = south_basin_exterior(ice, frost, rock, rng)
     solids.update(south_basin_tunnel(rock, ice, frost, rng))
     south_basin_growth(frost, chalk, glow, rng)
@@ -2753,77 +3241,213 @@ class AssetEntry:
 # precede equipment: equipment builders read attachment frames from plutonian.glb.
 ASSET_REGISTRY = (
     AssetEntry('--character', ('plutonian',), character, export_order=0, rebuild_order=0),
-    AssetEntry('--build-outpost', ('outpost', 'collision'), build_outpost, export_order=1, rebuild_order=1),
+    AssetEntry(
+        '--build-outpost', ('outpost', 'collision'), build_outpost, export_order=1, rebuild_order=1
+    ),
     AssetEntry('--core', ('core',), core, export_order=3, rebuild_order=3),
-    AssetEntry('--items', ('battery', 'scrap', 'methane_pouch'), items,
-               export_order=4, rebuild_order=4),
-    AssetEntry('--power-manual', ('power_manual',), power_manual,
-               export_selector=True, export_order=5, rebuild_order=18),
+    AssetEntry(
+        '--items', ('battery', 'scrap', 'methane_pouch'), items, export_order=4, rebuild_order=4
+    ),
+    AssetEntry(
+        '--power-manual',
+        ('power_manual',),
+        power_manual,
+        export_selector=True,
+        export_order=5,
+        rebuild_order=18,
+    ),
     AssetEntry('--boulder', ('large_boulder',), large_boulder, export_order=7, rebuild_order=6),
-    AssetEntry('--equipment', tuple(GEAR_NAMES), equipment, equipment=True,
-               export_order=24, rebuild_order=7),
-    AssetEntry('--practice-dummy', ('practice_dummy',), practice_dummy,
-               export_order=8, rebuild_order=8),
+    AssetEntry(
+        '--equipment',
+        tuple(GEAR_NAMES),
+        equipment,
+        equipment=True,
+        export_order=24,
+        rebuild_order=7,
+    ),
+    AssetEntry(
+        '--practice-dummy', ('practice_dummy',), practice_dummy, export_order=8, rebuild_order=8
+    ),
     AssetEntry('--worm', ('ice_worm',), ice_worm, export_order=9, rebuild_order=9),
     AssetEntry('--roach', ('relay_roach',), relay_roach, export_order=10, rebuild_order=10),
-    AssetEntry('--hushcap', ('hushcap', 'mycelium'), build_hushcap_group,
-               export_selector=True, export_order=11, rebuild_order=11),
-    AssetEntry('--gullet-moth', ('gullet_moth', 'gullet_membrane'), build_gullet_moth_group,
-               export_selector=True, export_order=12, rebuild_order=21),
-    AssetEntry('--centiworm', ('centiworm', 'centiworm_chitin'), build_centiworm_group,
-               export_selector=True, export_order=28, rebuild_order=22),
-    AssetEntry('--broodmother', ('broodmother',), build_broodmother,
-               export_selector=True, export_order=29, rebuild_order=23),
-    AssetEntry('--relay', ('old_relay', 'old_relay_collision'), old_relay,
-               export_selector=True, export_order=13, rebuild_order=12),
-    AssetEntry('--south-basin', tuple(SOUTH_BASIN_MODELS), south_basin,
-               export_selector=True, export_order=15, rebuild_order=13),
-    AssetEntry('--worm-nest-interior', ('worm_nest_interior', 'worm_nest_interior_collision'),
-               build_worm_nest_interior, export_selector=True, export_order=16, rebuild_order=20),
-    AssetEntry('--listening-flats', ('listening_flats', 'listening_flats_collision'),
-               build_listening_flats, export_selector=True, export_all=False),
-    AssetEntry('--build-crossing', tuple(crossing.MODELS), build_crossing_and_perimeter,
-               export_order=17, rebuild_order=14, rebuild_builder=build_crossing),
+    AssetEntry(
+        '--hushcap',
+        ('hushcap', 'mycelium'),
+        build_hushcap_group,
+        export_selector=True,
+        export_order=11,
+        rebuild_order=11,
+    ),
+    AssetEntry(
+        '--gullet-moth',
+        ('gullet_moth', 'gullet_membrane'),
+        build_gullet_moth_group,
+        export_selector=True,
+        export_order=12,
+        rebuild_order=21,
+    ),
+    AssetEntry(
+        '--centiworm',
+        ('centiworm', 'centiworm_chitin'),
+        build_centiworm_group,
+        export_selector=True,
+        export_order=28,
+        rebuild_order=22,
+    ),
+    AssetEntry(
+        '--broodmother',
+        ('broodmother',),
+        build_broodmother,
+        export_selector=True,
+        export_order=29,
+        rebuild_order=23,
+    ),
+    AssetEntry(
+        '--relay',
+        ('old_relay', 'old_relay_collision'),
+        old_relay,
+        export_selector=True,
+        export_order=13,
+        rebuild_order=12,
+    ),
+    AssetEntry(
+        '--south-basin',
+        tuple(SOUTH_BASIN_MODELS),
+        south_basin,
+        export_selector=True,
+        export_order=15,
+        rebuild_order=13,
+    ),
+    AssetEntry(
+        '--worm-nest-interior',
+        ('worm_nest_interior', 'worm_nest_interior_collision'),
+        build_worm_nest_interior,
+        export_selector=True,
+        export_order=16,
+        rebuild_order=20,
+    ),
+    AssetEntry(
+        '--listening-flats',
+        ('listening_flats', 'listening_flats_collision'),
+        build_listening_flats,
+        export_selector=True,
+        export_all=False,
+    ),
+    AssetEntry(
+        '--build-crossing',
+        tuple(crossing.MODELS),
+        build_crossing_and_perimeter,
+        export_order=17,
+        rebuild_order=14,
+        rebuild_builder=build_crossing,
+    ),
     AssetEntry('--meat', tuple(MEAT_NAMES), meat_pickups, export_order=22, rebuild_order=5),
-    AssetEntry('--tuber', ('tuber_plant',), tuber_plant, export_selector=True,
-               export_order=23, rebuild_order=19),
-    AssetEntry('--spear', ('plutonian', *SPEAR_NAMES, 'practice_dummy'),
-               spear_assets, export_all=False),
+    AssetEntry(
+        '--tuber',
+        ('tuber_plant',),
+        tuber_plant,
+        export_selector=True,
+        export_order=23,
+        rebuild_order=19,
+    ),
+    AssetEntry(
+        '--spear', ('plutonian', *SPEAR_NAMES, 'practice_dummy'), spear_assets, export_all=False
+    ),
     AssetEntry('--build-village', ('outpost', 'collision'), rebuild_village, export_all=False),
     AssetEntry('--build-perimeter', ('outpost', 'collision'), rebuild_perimeter, export_all=False),
     AssetEntry('--build-worm-nest', ('outpost', 'collision'), rebuild_worm_nest, export_all=False),
     AssetEntry('--build-wagon', ('crossing_wagon',), build_wagon, export_all=False),
-    AssetEntry('--shortsword', ('plutonian', SHORTSWORD_NAME), build_shortsword,
-               export_selector=True, export_all=False),
-    AssetEntry('--musket', ('plutonian', musket.NAME, musket.SLUG, musket.FLASH), build_musket,
-               export_selector=True, export_order=25, rebuild_order=15,
-               rebuild_builder=build_musket_effects),
-    AssetEntry('--scatter-pistol', ('plutonian', scatter_pistol.NAME, scatter_pistol.SHARD),
-               build_pistol, export_selector=True, export_order=26, rebuild_order=16,
-               rebuild_builder=build_pistol_shard),
-    AssetEntry('--carapace-shield', ('plutonian', carapace_shield.NAME),
-               build_shield, export_selector=True, export_all=False),
-    AssetEntry('--hushcap-staff', ('plutonian', STAFF_NAME),
-               build_staff, export_selector=True, export_all=False),
-    AssetEntry('--background-gear', background_gear.NAMES,
-               build_background_gear, export_selector=True, export_all=False),
-    AssetEntry('--background-armor', background_armor.NAMES,
-               build_background_armor, export_selector=True, export_all=False),
-    AssetEntry('--powers', ('plutonian', powers.HEAL_GLOW, powers.BOLT, powers.BOLT_FLASH),
-               build_powers, export_selector=True, export_order=27, rebuild_order=17,
-               rebuild_builder=build_power_effects),
+    AssetEntry(
+        '--shortsword',
+        ('plutonian', SHORTSWORD_NAME),
+        build_shortsword,
+        export_selector=True,
+        export_all=False,
+    ),
+    AssetEntry(
+        '--musket',
+        ('plutonian', musket.NAME, musket.SLUG, musket.FLASH),
+        build_musket,
+        export_selector=True,
+        export_order=25,
+        rebuild_order=15,
+        rebuild_builder=build_musket_effects,
+    ),
+    AssetEntry(
+        '--scatter-pistol',
+        ('plutonian', scatter_pistol.NAME, scatter_pistol.SHARD),
+        build_pistol,
+        export_selector=True,
+        export_order=26,
+        rebuild_order=16,
+        rebuild_builder=build_pistol_shard,
+    ),
+    AssetEntry(
+        '--carapace-shield',
+        ('plutonian', carapace_shield.NAME),
+        build_shield,
+        export_selector=True,
+        export_all=False,
+    ),
+    AssetEntry(
+        '--hushcap-staff',
+        ('plutonian', STAFF_NAME),
+        build_staff,
+        export_selector=True,
+        export_all=False,
+    ),
+    AssetEntry(
+        '--background-gear',
+        background_gear.NAMES,
+        build_background_gear,
+        export_selector=True,
+        export_all=False,
+    ),
+    AssetEntry(
+        '--background-armor',
+        background_armor.NAMES,
+        build_background_armor,
+        export_selector=True,
+        export_all=False,
+    ),
+    AssetEntry(
+        '--powers',
+        ('plutonian', powers.HEAL_GLOW, powers.BOLT, powers.BOLT_FLASH),
+        build_powers,
+        export_selector=True,
+        export_order=27,
+        rebuild_order=17,
+        rebuild_builder=build_power_effects,
+    ),
     AssetEntry('--locomotion', ('plutonian',), build_locomotion, export_all=False),
     AssetEntry('--pillars', ('collision',), add_pillar_collision, export_all=False),
     AssetEntry('--ground', ('outpost', 'collision'), build_grounded_sources, export_all=False),
-    AssetEntry('--plutonian-death', ('plutonian',), None, export_only=True,
-               export_all=False),
+    AssetEntry('--plutonian-death', ('plutonian',), None, export_only=True, export_all=False),
     # Export selectors preserve the historical --export subsets.
-    AssetEntry('--outpost', ('outpost', 'collision'), None, export_only=True,
-               export_selector=True, export_all=False),
-    AssetEntry('--crossing', tuple(crossing.MODELS), None, export_only=True,
-               export_selector=True, export_all=False),
-    AssetEntry('--wagon', ('crossing_wagon',), None, export_only=True,
-               export_selector=True, export_all=False),
+    AssetEntry(
+        '--outpost',
+        ('outpost', 'collision'),
+        None,
+        export_only=True,
+        export_selector=True,
+        export_all=False,
+    ),
+    AssetEntry(
+        '--crossing',
+        tuple(crossing.MODELS),
+        None,
+        export_only=True,
+        export_selector=True,
+        export_all=False,
+    ),
+    AssetEntry(
+        '--wagon',
+        ('crossing_wagon',),
+        None,
+        export_only=True,
+        export_selector=True,
+        export_all=False,
+    ),
 )
 
 
@@ -2833,7 +3457,7 @@ def script_flags():
     Bare words count as arguments so a stray token cannot silently opt into a
     rebuild, and `--rebuild-all` can reject any mix with them.
     """
-    args = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
+    args = sys.argv[sys.argv.index('--') + 1 :] if '--' in sys.argv else []
     return set(args)
 
 
@@ -2869,21 +3493,22 @@ def list_assets():
 
 
 def export_names_for(flags):
-    selectors = [entry for entry in ASSET_REGISTRY
-                 if entry.export_selector and entry.flag in flags]
+    selectors = [entry for entry in ASSET_REGISTRY if entry.export_selector and entry.flag in flags]
     if selectors:
         return tuple(dict.fromkeys(name for entry in selectors for name in entry.export_names))
-    ordered = sorted((entry for entry in ASSET_REGISTRY
-                      if entry.export_all and entry.export_order is not None),
-                     key=lambda entry: entry.export_order)
-    return tuple(dict.fromkeys(name for entry in ordered
-                               for name in entry.export_names))
+    ordered = sorted(
+        (entry for entry in ASSET_REGISTRY if entry.export_all and entry.export_order is not None),
+        key=lambda entry: entry.export_order,
+    )
+    return tuple(dict.fromkeys(name for entry in ordered for name in entry.export_names))
 
 
 def rebuild_all():
     """Rebuild every registered asset in registry order, overwriting sources."""
-    ordered = sorted((entry for entry in ASSET_REGISTRY if entry.rebuild_order is not None),
-                     key=lambda entry: entry.rebuild_order)
+    ordered = sorted(
+        (entry for entry in ASSET_REGISTRY if entry.rebuild_order is not None),
+        key=lambda entry: entry.rebuild_order,
+    )
     for entry in ordered:
         builder = entry.rebuild_builder or entry.builder
         if builder is not None:
@@ -2899,20 +3524,23 @@ def dispatch(flags):
         return True
     if '--rebuild-all' in flags:
         if len(flags) > 1:
-            raise SystemExit('--rebuild-all must be the only script argument: '
-                             f"{sorted(flags - {'--rebuild-all'})}")
+            raise SystemExit(
+                '--rebuild-all must be the only script argument: '
+                f'{sorted(flags - {"--rebuild-all"})}'
+            )
         rebuild_all()
         return True
     known = {'--export', '--list'} | {entry.flag for entry in ASSET_REGISTRY}
     unknown = sorted(flags - known)
     if unknown:
-        raise SystemExit(f"Unknown asset flag: {unknown[0]}")
+        raise SystemExit(f'Unknown asset flag: {unknown[0]}')
     if '--export' in flags:
         if '--plutonian-death' in flags:
             export_plutonian_death()
             return True
-        equipment_names = {name for entry in ASSET_REGISTRY if entry.equipment
-                           for name in entry.export_names}
+        equipment_names = {
+            name for entry in ASSET_REGISTRY if entry.equipment for name in entry.export_names
+        }
         for name in export_names_for(flags):
             bpy.ops.wm.open_mainfile(filepath=str(ROOT / 'art' / f'{name}.blend'))
             if name in equipment_names:
@@ -2920,13 +3548,18 @@ def dispatch(flags):
             else:
                 export(name)
         return True
-    selected = next((entry for entry in ASSET_REGISTRY
-                     if entry.flag in flags and entry.builder is not None
-                     and not entry.export_only), None)
+    selected = next(
+        (
+            entry
+            for entry in ASSET_REGISTRY
+            if entry.flag in flags and entry.builder is not None and not entry.export_only
+        ),
+        None,
+    )
     if selected:
         selected.builder()
         return True
-    raise SystemExit(f"Asset flag has no builder: {min(flags)}")
+    raise SystemExit(f'Asset flag has no builder: {min(flags)}')
 
 
 if dispatch(script_flags()):

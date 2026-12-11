@@ -86,16 +86,28 @@ def _build_rig():
         ('Abdomen', (0.0, 0.40, -0.14), (0.0, 0.40, 0.10), 'Thorax'),
     ]
     for side, suffix in ((-1, 'R'), (1, 'L')):
-        specs.extend([
-            (f'WingInner{suffix}', (side * 0.28, -0.02, 0.14), (side * 0.78, 0.04, 0.26), 'Thorax'),
-            (
-                f'WingOuter{suffix}',
-                (side * 0.78, 0.04, 0.26),
-                (side * 1.26, 0.12, 0.34),
-                f'WingInner{suffix}',
-            ),
-            (f'HindWing{suffix}', (side * 0.24, 0.24, 0.04), (side * 0.72, 0.44, -0.06), 'Thorax'),
-        ])
+        specs.extend(
+            [
+                (
+                    f'WingInner{suffix}',
+                    (side * 0.28, -0.02, 0.14),
+                    (side * 0.78, 0.04, 0.26),
+                    'Thorax',
+                ),
+                (
+                    f'WingOuter{suffix}',
+                    (side * 0.78, 0.04, 0.26),
+                    (side * 1.26, 0.12, 0.34),
+                    f'WingInner{suffix}',
+                ),
+                (
+                    f'HindWing{suffix}',
+                    (side * 0.24, 0.24, 0.04),
+                    (side * 0.72, 0.44, -0.06),
+                    'Thorax',
+                ),
+            ]
+        )
 
     for name, head, tail, parent in specs:
         bone = bones.new(name)
@@ -184,7 +196,9 @@ def _build_torso(rig, mats):
             0.145,
             fang,
         )
-        tooth.rotation_euler = (-radial + Vector((0.0, -0.36, 0.0))).to_track_quat('Z', 'Y').to_euler()
+        tooth.rotation_euler = (
+            (-radial + Vector((0.0, -0.36, 0.0))).to_track_quat('Z', 'Y').to_euler()
+        )
         _skin(tooth, rig, 'Gullet')
 
 
@@ -330,8 +344,10 @@ def _animate_idle_and_flight(rig):
             x_weave = math.sin(phase * 0.5 if name == 'MothIdle' else phase) * weave_x
             roll = -math.cos(phase) * bank
             yaw = math.sin(phase) * (0.14 if name == 'MothFlight' else 0.03)
-            root_rot = Matrix.Rotation(yaw, 3, 'Z') @ Matrix.Rotation(roll, 3, 'Y') @ Matrix.Rotation(
-                speed_tilt, 3, 'X'
+            root_rot = (
+                Matrix.Rotation(yaw, 3, 'Z')
+                @ Matrix.Rotation(roll, 3, 'Y')
+                @ Matrix.Rotation(speed_tilt, 3, 'X')
             )
             _key_pose(rig.pose.bones['Root'], Vector((x_weave, 0.0, z_bob)), root_rot, frame)
             _key_pose(

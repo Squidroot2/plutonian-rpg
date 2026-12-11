@@ -11,13 +11,13 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SAVE_RS = ROOT / "src" / "save" / "save.rs"
-INSPECTOR_JSON = ROOT / "tests" / "fixtures" / "inspector.json"
+SAVE_RS = ROOT / 'src' / 'save' / 'save.rs'
+INSPECTOR_JSON = ROOT / 'tests' / 'fixtures' / 'inspector.json'
 
 
 def golden_fixtures() -> list[Path]:
     """Every tracked golden-save fixture: golden-saves/<scenario>/<scenario>.json."""
-    return sorted((ROOT / "golden-saves").glob("*/*.json"))
+    return sorted((ROOT / 'golden-saves').glob('*/*.json'))
 
 
 def parse_header_version(save_rs_text: str) -> int:
@@ -26,82 +26,82 @@ def parse_header_version(save_rs_text: str) -> int:
         save_rs_text,
     )
     if not match:
-        raise RuntimeError("Could not parse HEADER version from src/save/save.rs")
+        raise RuntimeError('Could not parse HEADER version from src/save/save.rs')
     lo = int(match.group(1), 16)
     hi = int(match.group(2), 16)
     return lo | (hi << 8)
 
 
 def rewrite_format_version(path: Path, version: int) -> bool:
-    text = path.read_text(encoding="utf-8")
+    text = path.read_text(encoding='utf-8')
     updated, count = re.subn(
         r'("format_version":\s*)\d+',
-        rf"\g<1>{version}",
+        rf'\g<1>{version}',
         text,
         count=1,
     )
     if count != 1:
-        raise RuntimeError(f"Could not find format_version field in {path}")
+        raise RuntimeError(f'Could not find format_version field in {path}')
     if updated == text:
         return False
-    path.write_text(updated, encoding="utf-8")
+    path.write_text(updated, encoding='utf-8')
     return True
 
 
 def build_binary() -> Path:
-    print("Building plutonian-save...")
+    print('Building plutonian-save...')
     subprocess.run(
-        ["cargo", "build", "--locked", "--bin", "plutonian-save"],
+        ['cargo', 'build', '--locked', '--bin', 'plutonian-save'],
         cwd=ROOT,
         check=True,
     )
-    return ROOT / "target" / "debug" / "plutonian-save"
+    return ROOT / 'target' / 'debug' / 'plutonian-save'
 
 
 def run_checks(binary: Path) -> list[str]:
     checks = [
-        ("plutonian-save tests", ["cargo", "test", "--locked", "-p", "plutonian-save"]),
-        ("golden save round trip", ["python3", "scripts/saves/golden_saves.py"]),
+        ('plutonian-save tests', ['cargo', 'test', '--locked', '-p', 'plutonian-save']),
+        ('golden save round trip', ['python3', 'scripts/saves/golden_saves.py']),
         (
-            "save schema validation",
-            ["python3", "scripts/saves/check_save_schema.py", "--binary", str(binary)],
+            'save schema validation',
+            ['python3', 'scripts/saves/check_save_schema.py', '--binary', str(binary)],
         ),
     ]
     failures: list[str] = []
     for label, cmd in checks:
-        print(f"Running {label}...")
+        print(f'Running {label}...')
         result = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, check=False)
         if result.returncode != 0:
             failures.append(label)
-            print(f"FAILED: {label}")
+            print(f'FAILED: {label}')
             if result.stdout:
                 print(result.stdout.rstrip())
             if result.stderr:
                 print(result.stderr.rstrip())
         else:
-            print(f"PASSED: {label}")
+            print(f'PASSED: {label}')
     return failures
 
 
 def main() -> int:
-    target_version = parse_header_version(SAVE_RS.read_text(encoding="utf-8"))
-    print(f"Current save format version in src/save/save.rs: v{target_version}")
+    target_version = parse_header_version(SAVE_RS.read_text(encoding='utf-8'))
+    print(f'Current save format version in src/save/save.rs: v{target_version}')
 
     binary = build_binary()
 
     for fixture in (INSPECTOR_JSON, *golden_fixtures()):
         if rewrite_format_version(fixture, target_version):
-            print(f"Updated format_version to {target_version} in {fixture.relative_to(ROOT)}.")
+            print(f'Updated format_version to {target_version} in {fixture.relative_to(ROOT)}.')
         else:
-            print(f"{fixture.relative_to(ROOT)} already has format_version {target_version}.")
+            print(f'{fixture.relative_to(ROOT)} already has format_version {target_version}.')
 
     failures = run_checks(binary)
     if failures:
         return 1
 
-    print("\nAll save version bump checks passed.")
+    print('\nAll save version bump checks passed.')
     return 0
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     raise SystemExit(main())
