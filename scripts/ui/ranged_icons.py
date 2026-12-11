@@ -15,33 +15,33 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-OUT_DIR = ROOT / "assets" / "ui"
+OUT_DIR = ROOT / 'assets' / 'ui'
 
 SCALE = 4
 ONE_HAND_W = 38 * SCALE  # 152
 TWO_HAND_W = 82 * SCALE  # 328
-HEIGHT = 38 * SCALE      # 152
+HEIGHT = 38 * SCALE  # 152
 
 # Palette aligned with docs/design/art-style.md and src/ui/ui.rs
-CYAN_CORE = "#d4fbff"
-CYAN_BRIGHT = "#72edf8"
-CYAN_MID = "#2fb8d4"
-CYAN_DARK = "#175e73"
-CYAN_GLOW = "#5ce6f5"
+CYAN_CORE = '#d4fbff'
+CYAN_BRIGHT = '#72edf8'
+CYAN_MID = '#2fb8d4'
+CYAN_DARK = '#175e73'
+CYAN_GLOW = '#5ce6f5'
 
-SLATE_LINE = "#587082"
-SLATE_DIM = "#384b59"
-SLATE_RECESS = "#091119"
-SLATE_RECESS_ALT = "#0f1c28"
+SLATE_LINE = '#587082'
+SLATE_DIM = '#384b59'
+SLATE_RECESS = '#091119'
+SLATE_RECESS_ALT = '#0f1c28'
 
-EMPTY_ACCENT = "#cf6a6a"
-EMPTY_MUTED = "#7d4045"
-EMPTY_DARK = "#241318"
+EMPTY_ACCENT = '#cf6a6a'
+EMPTY_MUTED = '#7d4045'
+EMPTY_DARK = '#241318'
 
-AMBER_CORE = "#ffe39e"
-AMBER_BRIGHT = "#f5b856"
-AMBER_MID = "#c98229"
-AMBER_DARK = "#593610"
+AMBER_CORE = '#ffe39e'
+AMBER_BRIGHT = '#f5b856'
+AMBER_MID = '#c98229'
+AMBER_DARK = '#593610'
 
 
 def svg_wrap(width: int, height: int, defs: str, body: str) -> str:
@@ -137,7 +137,7 @@ def one_hand_empty() -> str:
     <line x1="48" y1="104" x2="104" y2="48"
           stroke="{EMPTY_ACCENT}" stroke-width="7" stroke-linecap="square" />
     """
-    return svg_wrap(w, h, "", body)
+    return svg_wrap(w, h, '', body)
 
 
 def one_hand_reloading() -> str:
@@ -242,7 +242,7 @@ def two_hand_empty() -> str:
     <line x1="126" y1="108" x2="202" y2="44"
           stroke="{EMPTY_ACCENT}" stroke-width="7.5" stroke-linecap="square" />
     """
-    return svg_wrap(w, h, "", body)
+    return svg_wrap(w, h, '', body)
 
 
 def two_hand_reloading() -> str:
@@ -286,12 +286,12 @@ def two_hand_reloading() -> str:
 
 
 ICONS = [
-    ("ranged_1h_loaded.png", ONE_HAND_W, HEIGHT, one_hand_loaded),
-    ("ranged_1h_empty.png", ONE_HAND_W, HEIGHT, one_hand_empty),
-    ("ranged_1h_reloading.png", ONE_HAND_W, HEIGHT, one_hand_reloading),
-    ("ranged_2h_loaded.png", TWO_HAND_W, HEIGHT, two_hand_loaded),
-    ("ranged_2h_empty.png", TWO_HAND_W, HEIGHT, two_hand_empty),
-    ("ranged_2h_reloading.png", TWO_HAND_W, HEIGHT, two_hand_reloading),
+    ('ranged_1h_loaded.png', ONE_HAND_W, HEIGHT, one_hand_loaded),
+    ('ranged_1h_empty.png', ONE_HAND_W, HEIGHT, one_hand_empty),
+    ('ranged_1h_reloading.png', ONE_HAND_W, HEIGHT, one_hand_reloading),
+    ('ranged_2h_loaded.png', TWO_HAND_W, HEIGHT, two_hand_loaded),
+    ('ranged_2h_empty.png', TWO_HAND_W, HEIGHT, two_hand_empty),
+    ('ranged_2h_reloading.png', TWO_HAND_W, HEIGHT, two_hand_reloading),
 ]
 
 
@@ -300,24 +300,24 @@ def main() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         tmp_path = Path(tmp)
         for filename, width, height, builder in ICONS:
-            svg_path = tmp_path / f"{filename}.svg"
+            svg_path = tmp_path / f'{filename}.svg'
             png_path = OUT_DIR / filename
-            svg_path.write_text(builder(), encoding="utf-8")
+            svg_path.write_text(builder(), encoding='utf-8')
             subprocess.run(
                 [
-                    "rsvg-convert",
-                    "--width",
+                    'rsvg-convert',
+                    '--width',
                     str(width),
-                    "--height",
+                    '--height',
                     str(height),
-                    "--output",
+                    '--output',
                     str(png_path),
                     str(svg_path),
                 ],
                 check=True,
             )
-            print(f"Wrote {png_path.relative_to(ROOT)} ({width}x{height})")
+            print(f'Wrote {png_path.relative_to(ROOT)} ({width}x{height})')
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     main()

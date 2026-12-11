@@ -91,13 +91,15 @@ def _south_ridge(materials):
     """Screen the nest from settlement cameras with a continuous faceted ridge."""
     vertices = []
     for x, south, crest, north, height in SOUTH_RIDGE_PROFILES:
-        vertices.extend([
-            (x, -.8, south),
-            (x, height * .58, south + (crest - south) * .40),
-            (x, height, crest),
-            (x, height * .73, north + (crest - north) * .50),
-            (x, -.8, north),
-        ])
+        vertices.extend(
+            [
+                (x, -0.8, south),
+                (x, height * 0.58, south + (crest - south) * 0.40),
+                (x, height, crest),
+                (x, height * 0.73, north + (crest - north) * 0.50),
+                (x, -0.8, north),
+            ]
+        )
 
     width = 5
     faces = [tuple(range(width))]
@@ -193,15 +195,17 @@ def _descent_burrow(shelf, inv, down, materials, rng):
             # from SURFACE_RETURN_LEDGE (-57.2, -65.5) so RNG shifts never block approach.
             east_open = max(0.0, math.cos(angle))
             if ring_idx in (1, 2):
-                rim_scale = 1.0 - 0.84 * (east_open ** 1.4)
+                rim_scale = 1.0 - 0.84 * (east_open**1.4)
             elif ring_idx == 3:
                 rim_scale = 1.0 - 0.72 * east_open
             else:
                 rim_scale = 1.0
-            east_tuck = 1.0 - 0.22 * (east_open ** 1.4) if ring_idx in (0, 1, 2) else 1.0
+            east_tuck = 1.0 - 0.22 * (east_open**1.4) if ring_idx in (0, 1, 2) else 1.0
             r_jitter = 0.0 if east_open > 0.35 else rng.uniform(-jitter, jitter)
             r = r_base * east_tuck * (1.0 + r_jitter)
-            z_jitter = rng.uniform(-0.07, 0.10) * (1 if ring_idx in (1, 2) and east_open < 0.5 else 0)
+            z_jitter = rng.uniform(-0.07, 0.10) * (
+                1 if ring_idx in (1, 2) and east_open < 0.5 else 0
+            )
             z = gz + z_base * rim_scale + z_jitter
             vertices.append((cx + math.cos(angle) * r, cy + math.sin(angle) * r, z))
 
@@ -282,8 +286,14 @@ def build():
         gz = _shelf_height(shelf, inv, down, cx, cy)
         _burrow_mound(
             f'{SOLID_PREFIX}burrow mound {index}',
-            cx, cy, gz, radius, height, yaw_deg,
-            (ice, frost, basalt), rng,
+            cx,
+            cy,
+            gz,
+            radius,
+            height,
+            yaw_deg,
+            (ice, frost, basalt),
+            rng,
         )
         # Decorative frost needles around the burrow lip.
         for shard_idx in range(3):
@@ -342,7 +352,9 @@ def build():
     lz = _shelf_height(shelf, inv, down, lx, ly)
     base = cone(f'{TRIM_PREFIX}scout lantern base', (lx, ly, lz + 0.08), 0.16, 0.14, basalt, 0.09)
     base.rotation_euler = (0.38, 0.18, 0.2)
-    crystal = ico(f'{TRIM_PREFIX}scout lantern crystal', (lx, ly - 0.06, lz + 0.22), (0.10, 0.10, 0.18), amber)
+    crystal = ico(
+        f'{TRIM_PREFIX}scout lantern crystal', (lx, ly - 0.06, lz + 0.22), (0.10, 0.10, 0.18), amber
+    )
     crystal.rotation_euler = base.rotation_euler
 
     _descent_burrow(shelf, inv, down, (ice, frost, basalt), rng)

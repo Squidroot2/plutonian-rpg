@@ -15,8 +15,16 @@ TRIM_PREFIX = 'Perimeter trim '
 CAVE_MOUTH = (83.95, 14, 3.5, -1.83, 4.7)
 CAVE_APPROACH = (89, 14, 3.3, -2.48, 4.6)
 TUNNEL_RING = (
-    (-1, 0), (-.37, 0), (.29, 0), (1, 0), (1.04, .38), (.81, .82),
-    (.18, 1), (-.46, .94), (-.91, .69), (-1.03, .31),
+    (-1, 0),
+    (-0.37, 0),
+    (0.29, 0),
+    (1, 0),
+    (1.04, 0.38),
+    (0.81, 0.82),
+    (0.18, 1),
+    (-0.46, 0.94),
+    (-0.91, 0.69),
+    (-1.03, 0.31),
 )
 
 
@@ -43,13 +51,13 @@ def sample_path(path):
     points = [Vector(point) for point in path]
     sampled = [points[0]]
     for start, end in pairwise(points):
-        count = math.ceil((end-start).length / 8.0)
-        sampled.extend(start.lerp(end, step/count) for step in range(1, count+1))
+        count = math.ceil((end - start).length / 8.0)
+        sampled.extend(start.lerp(end, step / count) for step in range(1, count + 1))
     return sampled
 
 
 def outward_edge(a, b):
-    direction = (b-a).normalized()
+    direction = (b - a).normalized()
     return Vector((direction.y, -direction.x))
 
 
@@ -58,37 +66,40 @@ def cliff(name, path, materials, rng, depth_scale=None, crest_limit=None):
     vertices, faces, indices = [], [], []
     points = sample_path(path)
     for index, point in enumerate(points):
-        incoming = outward_edge(points[index-1], point) if index else None
-        outgoing = outward_edge(point, points[index+1]) if index+1 < len(points) else None
+        incoming = outward_edge(points[index - 1], point) if index else None
+        outgoing = outward_edge(point, points[index + 1]) if index + 1 < len(points) else None
         if incoming is None or outgoing is None:
             outward = outgoing if incoming is None else incoming
         else:
             # Offset in the bisector so the profiles meet without a wedge at bends.
-            outward = (incoming+outgoing) / (1+incoming.dot(outgoing))
+            outward = (incoming + outgoing) / (1 + incoming.dot(outgoing))
         peak = rng.uniform(18, 31)
         if crest_limit is not None:
             peak = min(peak, crest_limit(point))
         profile = [
-            (0, -8), (0, rng.uniform(4, 9)), (1.1, peak*.69),
+            (0, -8),
+            (0, rng.uniform(4, 9)),
+            (1.1, peak * 0.69),
             (rng.uniform(2.2, 4.4), peak),
-            (rng.uniform(7, 11), peak*rng.uniform(.72, .96)),
-            (rng.uniform(14, 19), rng.uniform(1, 6)), (17, -8),
+            (rng.uniform(7, 11), peak * rng.uniform(0.72, 0.96)),
+            (rng.uniform(14, 19), rng.uniform(1, 6)),
+            (17, -8),
         ]
         scale = depth_scale(point) if depth_scale is not None else 1.0
         for setback, height in profile:
-            x, z = point + outward*setback*scale
+            x, z = point + outward * setback * scale
             vertices.append((x, height, z))
 
     width = len(profile)
-    faces.append(tuple(range(width-1, -1, -1)))
+    faces.append(tuple(range(width - 1, -1, -1)))
     indices.append(0)
-    for start in range(0, len(vertices)-width, width):
+    for start in range(0, len(vertices) - width, width):
         for j in range(width):
-            a, b = start+j, start+(j+1) % width
-            faces.extend([(a, b, a+width), (b, b+width, a+width)])
+            a, b = start + j, start + (j + 1) % width
+            faces.extend([(a, b, a + width), (b, b + width, a + width)])
             choices = (0, 0, 1, 1, 2) if 1 <= j <= 4 else (0, 0, 1)
             indices.extend(rng.choices(choices, k=2))
-    faces.append(tuple(range(len(vertices)-width, len(vertices))))
+    faces.append(tuple(range(len(vertices) - width, len(vertices))))
     indices.append(0)
     return mesh(SOLID_PREFIX + name, vertices, [face[::-1] for face in faces], materials, indices)
 
@@ -96,27 +107,35 @@ def cliff(name, path, materials, rng, depth_scale=None, crest_limit=None):
 def cave_collar(materials):
     """Collide around the authored cave opening, overlapping the tunnel shell."""
     outer = [
-        (7.6, -8), (12, -8), (16, -8), (20.4, -8), (20.4, -.6),
-        (20.4, 16), (16, 23), (11.5, 20), (7.6, 15), (7.6, 0),
+        (7.6, -8),
+        (12, -8),
+        (16, -8),
+        (20.4, -8),
+        (20.4, -0.6),
+        (20.4, 16),
+        (16, 23),
+        (11.5, 20),
+        (7.6, 15),
+        (7.6, 0),
     ]
     vertices = []
     for depth in (83.85, 85.15):
-        t = (depth-CAVE_MOUTH[0]) / (CAVE_APPROACH[0]-CAVE_MOUTH[0])
+        t = (depth - CAVE_MOUTH[0]) / (CAVE_APPROACH[0] - CAVE_MOUTH[0])
         center, width, floor, height = [
-            a+(b-a)*t for a, b in zip(CAVE_MOUTH[1:], CAVE_APPROACH[1:])
+            a + (b - a) * t for a, b in zip(CAVE_MOUTH[1:], CAVE_APPROACH[1:])
         ]
         vertices.extend((x, y, depth) for x, y in outer)
         vertices.extend(
-            (center+dx*(width-.055), floor+v*(height-.055)-.025, depth)
+            (center + dx * (width - 0.055), floor + v * (height - 0.055) - 0.025, depth)
             for dx, v in TUNNEL_RING
         )
 
     count = len(outer)
     faces, indices = [], []
     for i in range(count):
-        j = (i+1) % count
-        front = (i, j, j+count, i+count)
-        back = tuple(k+2*count for k in front)
+        j = (i + 1) % count
+        front = (i, j, j + count, i + count)
+        back = tuple(k + 2 * count for k in front)
         for strip, mat_index in [
             (front, [0, 1, 0, 1, 2][i % 5]),
             (back[::-1], 0),
@@ -125,9 +144,14 @@ def cave_collar(materials):
         ]:
             a, b, c, d = strip
             faces.extend([(a, b, c), (a, c, d)])
-            indices.extend([mat_index]*2)
-    return mesh(SOLID_PREFIX + 'Cavern headwall', vertices, [face[::-1] for face in faces],
-                materials, indices)
+            indices.extend([mat_index] * 2)
+    return mesh(
+        SOLID_PREFIX + 'Cavern headwall',
+        vertices,
+        [face[::-1] for face in faces],
+        materials,
+        indices,
+    )
 
 
 def gate(materials):
@@ -136,37 +160,39 @@ def gate(materials):
     def part(name, at, size, material, solid=True):
         x, y, z = at
         width, height, depth = size
-        return box((SOLID_PREFIX if solid else TRIM_PREFIX) + name,
-                   (x, -z, y), (width, depth, height), material)
+        return box(
+            (SOLID_PREFIX if solid else TRIM_PREFIX) + name,
+            (x, -z, y),
+            (width, depth, height),
+            material,
+        )
 
     center = -30
     for side, label in [(-1, 'west'), (1, 'east')]:
-        x = center+side*6.55
+        x = center + side * 6.55
         part(f'Gate {label} buttress', (x, 3.1, 27.65), (4.3, 12.4, 5.1), ceramic)
-        part(f'Gate {label} infill', (center+side*7.35, 5.4, 28.2),
-             (4.1, 18.4, 3.4), ceramic)
-        part(f'Gate {label} jamb', (center+side*5.12, 2.45, 26.2),
-             (.75, 9.9, 2.2), alloy)
-        part('Gate lamp housing', (x, 3.6, 25.03), (.8, 3.5, .32), alloy, False)
-        part('Gate amber lamp', (x, 3.6, 24.85), (.19, 2.3, .10), amber, False)
+        part(f'Gate {label} infill', (center + side * 7.35, 5.4, 28.2), (4.1, 18.4, 3.4), ceramic)
+        part(f'Gate {label} jamb', (center + side * 5.12, 2.45, 26.2), (0.75, 9.9, 2.2), alloy)
+        part('Gate lamp housing', (x, 3.6, 25.03), (0.8, 3.5, 0.32), alloy, False)
+        part('Gate amber lamp', (x, 3.6, 24.85), (0.19, 2.3, 0.10), amber, False)
     part('Gate header', (center, 8.45, 27.0), (13.4, 4.2, 4.0), ceramic)
-    part('Gate header trim', (center, 7.06, 24.91), (11.0, .28, .22), alloy, False)
+    part('Gate header trim', (center, 7.06, 24.91), (11.0, 0.28, 0.22), alloy, False)
     for offset in (-1.0, 0, 1.0):
-        part('Gate lintel lamp', (center+offset, 8.85, 24.95), (.24, .34, .12), amber, False)
+        part('Gate lintel lamp', (center + offset, 8.85, 24.95), (0.24, 0.34, 0.12), amber, False)
 
     part('Gate lift housing', (center, 12.9, 27.0), (11.5, 5.0, 3.4), ceramic)
     for side in (-1, 1):
-        part('Gate lift rail', (center+side*4.85, 12.7, 25.22), (.26, 4.6, .2), alloy, False)
+        part('Gate lift rail', (center + side * 4.85, 12.7, 25.22), (0.26, 4.6, 0.2), alloy, False)
 
 
 def gate_leaf(materials):
     ceramic, alloy, enamel = materials
     leaf = box('Nivalis gate leaf', (0, 0, 0), (10.05, 1.10, 8.7), alloy)
     for offset in (-4.0, -2.0, 0, 2.0, 4.0):
-        panel = box('Gate leaf panel', (offset, .59, .05), (1.68, .12, 7.35), enamel)
+        panel = box('Gate leaf panel', (offset, 0.59, 0.05), (1.68, 0.12, 7.35), enamel)
         panel.parent = leaf
     for height in (-1.3, 2.0):
-        band = box('Gate leaf band', (0, .67, height), (9.7, .14, .20), ceramic)
+        band = box('Gate leaf band', (0, 0.67, height), (9.7, 0.14, 0.20), ceramic)
         band.parent = leaf
 
 
@@ -184,36 +210,76 @@ def clear():
 
 def build():
     clear()
-    rock = material('Rim basalt', (.045, .060, .088))
-    ice = material('Rim blue ice', (.079, .137, .197), metal=.25)
-    frost = material('Rim frost seams', (.115, .185, .237), metal=.2)
+    rock = material('Rim basalt', (0.045, 0.060, 0.088))
+    ice = material('Rim blue ice', (0.079, 0.137, 0.197), metal=0.25)
+    frost = material('Rim frost seams', (0.115, 0.185, 0.237), metal=0.2)
     rng = random.Random(137)
 
     # Follow the playable shelf on the inside and build the ridges outward from it.
     # The southwestern wall and the cavern collar connect the ends of the cliffs.
     shelf = [
-        (-37.3, 27), (-46, 27), (-46.5, 8), (-45.5, -18), (-47, -48),
-        (-55, -53), (-62, -60), (-63, -70), (-57, -79), (-47, -85),
-        (-46, -94), (-47, -108), (-46, -125), (-40, -130.7), (-13, -130.8),
-        (13, -130.8), (40, -130.7), (46, -125), (47, -104), (46.5, -78),
-        (47, -50), (46, -22), (47, 9), (46, 27), (19.3, 27),
+        (-37.3, 27),
+        (-46, 27),
+        (-46.5, 8),
+        (-45.5, -18),
+        (-47, -48),
+        (-55, -53),
+        (-62, -60),
+        (-63, -70),
+        (-57, -79),
+        (-47, -85),
+        (-46, -94),
+        (-47, -108),
+        (-46, -125),
+        (-40, -130.7),
+        (-13, -130.8),
+        (13, -130.8),
+        (40, -130.7),
+        (46, -125),
+        (47, -104),
+        (46.5, -78),
+        (47, -50),
+        (46, -22),
+        (47, 9),
+        (46, 27),
+        (19.3, 27),
     ]
     east = [
-        (19.3, 27), (20.2, 30), (26.3, 41), (30.2, 51), (30.2, 62),
-        (29.2, 74), (27.2, 83.85), (19.7, 83.85),
+        (19.3, 27),
+        (20.2, 30),
+        (26.3, 41),
+        (30.2, 51),
+        (30.2, 62),
+        (29.2, 74),
+        (27.2, 83.85),
+        (19.7, 83.85),
     ]
     west = [
-        (8.3, 83.85), (-15.3, 83.85), (-23.2, 74), (-26.2, 62),
-        (-28.2, 51), (-25.2, 41), (-20.2, 30), (-19.3, 27), (-22.7, 27),
+        (8.3, 83.85),
+        (-15.3, 83.85),
+        (-23.2, 74),
+        (-26.2, 62),
+        (-28.2, 51),
+        (-25.2, 41),
+        (-20.2, 30),
+        (-19.3, 27),
+        (-22.7, 27),
     ]
     materials = (rock, ice, frost)
-    cliff('Shelf cliffs', shelf+east[1:], materials, rng)
+    cliff('Shelf cliffs', shelf + east[1:], materials, rng)
     # Leave a clear crossing road behind the basin rim, before the road bends west.
-    cliff('Basin west cliffs', west, materials, rng,
-          depth_scale=lambda point: .18+.82*max(0, min(1, (point.y-50)/19)))
+    cliff(
+        'Basin west cliffs',
+        west,
+        materials,
+        rng,
+        depth_scale=lambda point: 0.18 + 0.82 * max(0, min(1, (point.y - 50) / 19)),
+    )
     cave_collar(materials)
-    gate((
-        material('Rim ceramic', (.096, .122, .153), metal=.25),
-        material('Rim aged alloy', (.169, .237, .268), metal=.46),
-        material('Rim amber signal', (.95, .36, .10), emission=3.0),
-    ))
+    gate(
+        (
+            material('Rim ceramic', (0.096, 0.122, 0.153), metal=0.25),
+            material('Rim aged alloy', (0.169, 0.237, 0.268), metal=0.46),
+            material('Rim amber signal', (0.95, 0.36, 0.10), emission=3.0),
+        )
+    )

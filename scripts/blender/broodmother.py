@@ -200,7 +200,9 @@ def _build_body(rig, mats):
             fang,
             top=0.015,
         )
-        tooth.rotation_euler = (-radial + Vector((0.0, -0.45, 0.0))).to_track_quat('Z', 'Y').to_euler()
+        tooth.rotation_euler = (
+            (-radial + Vector((0.0, -0.45, 0.0))).to_track_quat('Z', 'Y').to_euler()
+        )
         _skin(tooth, rig, 'Head')
 
     for index in range(6):
@@ -214,7 +216,9 @@ def _build_body(rig, mats):
             fang,
             top=0.01,
         )
-        inner.rotation_euler = (-radial * 0.65 + Vector((0.0, -0.75, 0.0))).to_track_quat('Z', 'Y').to_euler()
+        inner.rotation_euler = (
+            (-radial * 0.65 + Vector((0.0, -0.75, 0.0))).to_track_quat('Z', 'Y').to_euler()
+        )
         _skin(inner, rig, 'Head')
 
     for side, suffix in ((-1, 'R'), (1, 'L')):
@@ -240,7 +244,13 @@ def _add_idle_and_shift(rig):
                 amp_x = 0.22 if moving else 0.075
                 amp_z = 0.08 if seg_idx < 2 else 0.025
                 wave = math.sin(phase - seg_idx * 0.72)
-                offset = Vector((wave * amp_x, math.sin(phase * 2.0) * 0.03, math.cos(phase - seg_idx * 0.5) * amp_z))
+                offset = Vector(
+                    (
+                        wave * amp_x,
+                        math.sin(phase * 2.0) * 0.03,
+                        math.cos(phase - seg_idx * 0.5) * amp_z,
+                    )
+                )
                 yaw = wave * (0.14 if moving else 0.05)
                 pitch = math.cos(phase) * (0.04 if seg_idx < 2 else 0.01)
                 rot = Matrix.Rotation(yaw, 3, 'Z') @ Matrix.Rotation(pitch, 3, 'X')
@@ -248,7 +258,9 @@ def _add_idle_and_shift(rig):
 
             flare = math.sin(phase) * (0.14 if moving else 0.07)
             for side, suffix in ((-1, 'R'), (1, 'L')):
-                rot = Matrix.Rotation(side * flare, 3, 'Y') @ Matrix.Rotation(-side * flare * 0.4, 3, 'Z')
+                rot = Matrix.Rotation(side * flare, 3, 'Y') @ Matrix.Rotation(
+                    -side * flare * 0.4, 3, 'Z'
+                )
                 _key_pose(rig.pose.bones[f'HoodCrest{suffix}'], Vector((0.0, 0.0, 0.0)), rot, frame)
 
 

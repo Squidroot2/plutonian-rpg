@@ -19,25 +19,25 @@ scene.camera = camera
 
 charon = bpy.data.objects['Charon']
 charon.location = (-21, 79, 25)
-charon.scale *= .53
+charon.scale *= 0.53
 
 world = bpy.data.worlds.new('Plutonian twilight')
 world.use_nodes = True
-world.node_tree.nodes['Background'].inputs['Color'].default_value = (.027, .044, .088, 1)
-world.node_tree.nodes['Background'].inputs['Strength'].default_value = .36
+world.node_tree.nodes['Background'].inputs['Color'].default_value = (0.027, 0.044, 0.088, 1)
+world.node_tree.nodes['Background'].inputs['Strength'].default_value = 0.36
 scene.world = world
 
 bpy.ops.object.light_add(type='SUN', location=(12, -18, 28))
 sun = bpy.context.object
 aim(sun, (0, 2, 0))
 sun.data.energy = 1.35
-sun.data.angle = .12
-sun.data.color = (.44, .64, 1.0)
+sun.data.angle = 0.12
+sun.data.color = (0.44, 0.64, 1.0)
 
 for position, color, power, size in [
-    ((2, -13, 4), (.31, .65, 1.0), 2300, 8),
-    ((1, -4, 5.8), (.17, .78, 1.0), 1450, 3),
-    ((-10, -5, 2), (1.0, .42, .10), 1200, 2),
+    ((2, -13, 4), (0.31, 0.65, 1.0), 2300, 8),
+    ((1, -4, 5.8), (0.17, 0.78, 1.0), 1450, 3),
+    ((-10, -5, 2), (1.0, 0.42, 0.10), 1200, 2),
 ]:
     bpy.ops.object.light_add(type='AREA', location=position)
     lamp = bpy.context.object
@@ -56,8 +56,8 @@ noise.inputs['Detail'].default_value = 4.0
 coordinates = nodes.new('ShaderNodeTexCoord')
 links.new(coordinates.outputs['Object'], noise.inputs['Vector'])
 bump = nodes.new('ShaderNodeBump')
-bump.inputs['Strength'].default_value = .28
-bump.inputs['Distance'].default_value = .12
+bump.inputs['Strength'].default_value = 0.28
+bump.inputs['Distance'].default_value = 0.12
 links.new(noise.outputs['Fac'], bump.inputs['Height'])
 links.new(bump.outputs['Normal'], surface.inputs['Normal'])
 
