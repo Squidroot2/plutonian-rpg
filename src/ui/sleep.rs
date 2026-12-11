@@ -2,10 +2,9 @@ use super::{menu_ui, text_style};
 use crate::{
     GameState,
     controls::Keybinds,
-    save::{Bed, SaveAtBed, SleepWithoutSaving},
+    save::{ActiveBed, Bed, CheckpointBed, SaveAtBed, SleepWithoutSaving},
 };
 use bevy::{picking::hover::PickingInteraction, prelude::*};
-use strum::VariantArray;
 
 const FADE_OUT_SECONDS: f32 = 0.8;
 const HOLD_SECONDS: f32 = 0.4;
@@ -15,7 +14,7 @@ const FADE_TOTAL_SECONDS: f32 = FADE_OUT_SECONDS + HOLD_SECONDS + FADE_IN_SECOND
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct SleepFadeSet;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, VariantArray)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum SleepAction {
     Sleep,
     #[default]
@@ -24,6 +23,14 @@ enum SleepAction {
 }
 
 impl SleepAction {
+    fn options(can_save: bool) -> &'static [Self] {
+        if can_save {
+            &[Self::Sleep, Self::SleepAndSave, Self::Cancel]
+        } else {
+            &[Self::Sleep, Self::Cancel]
+        }
+    }
+
     fn label(self) -> &'static str {
         match self {
             Self::Sleep => "Sleep",
@@ -63,6 +70,7 @@ impl Plugin for SleepPlugin {
                     .chain()
                     .run_if(in_state(GameState::SleepMenu)),
             )
+            .add_systems(OnEnter(GameState::Playing), clear_bed)
             .add_systems(OnEnter(GameState::Sleeping), begin_fade)
             .add_systems(
                 Update,
@@ -73,12 +81,22 @@ impl Plugin for SleepPlugin {
     }
 }
 
-fn reset_selection(mut selection: ResMut<Selection>, mut hover: ResMut<Hover>) {
-    selection.0 = SleepAction::default();
+fn reset_selection(
+    bed: Res<ActiveBed>,
+    checkpoints: Query<(), With<CheckpointBed>>,
+    mut selection: ResMut<Selection>,
+    mut hover: ResMut<Hover>,
+) {
+    selection.0 = if bed.0.is_some_and(|entity| checkpoints.contains(entity)) {
+        SleepAction::SleepAndSave
+    } else {
+        SleepAction::Sleep
+    };
     hover.0 = None;
 }
 
-fn open(mut commands: Commands) {
+fn open(mut commands: Commands, bed: Res<ActiveBed>, checkpoints: Query<(), With<CheckpointBed>>) {
+    let options = SleepAction::options(bed.0.is_some_and(|entity| checkpoints.contains(entity)));
     commands
         .spawn((menu_ui::interaction_modal(GameState::SleepMenu),))
         .with_children(|overlay| {
@@ -95,7 +113,7 @@ fn open(mut commands: Commands) {
                 ))
                 .with_children(|panel| {
                     panel.spawn((Text::new("Rest for the night?"), text_style(26.0)));
-                    for &action in SleepAction::VARIANTS {
+                    for &action in options {
                         panel
                             .spawn((
                                 SleepButton(action),
@@ -126,6 +144,8 @@ fn navigate(
     bindings: Res<Keybinds>,
     state: Res<State<GameState>>,
     mut next: ResMut<NextState<GameState>>,
+    bed: Res<ActiveBed>,
+    checkpoints: Query<(), With<CheckpointBed>>,
     mut selection: ResMut<Selection>,
     mut chosen: ResMut<ChosenAction>,
 ) {
@@ -138,23 +158,24 @@ fn navigate(
     }
     let direction = menu_ui::menu_direction(&bindings, &keys);
     if direction != 0 {
-        selection.0 = adjacent(selection.0, direction);
+        let options =
+            SleepAction::options(bed.0.is_some_and(|entity| checkpoints.contains(entity)));
+        selection.0 = adjacent(options, selection.0, direction);
     }
     if keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter]) {
         activate(selection.0, &mut chosen, &mut next);
     }
 }
 
-fn adjacent(current: SleepAction, direction: isize) -> SleepAction {
-    let index = SleepAction::VARIANTS
+fn adjacent(options: &[SleepAction], current: SleepAction, direction: isize) -> SleepAction {
+    let index = options
         .iter()
         .position(|&action| action == current)
-        .expect("sleep action is listed");
+        .unwrap_or(0);
     let index = isize::try_from(index).expect("sleep action count fits in isize");
-    let len =
-        isize::try_from(SleepAction::VARIANTS.len()).expect("sleep action count fits in isize");
+    let len = isize::try_from(options.len()).expect("sleep action count fits in isize");
     let index = (index + direction).rem_euclid(len);
-    SleepAction::VARIANTS[usize::try_from(index).expect("remainder is non-negative")]
+    options[usize::try_from(index).expect("remainder is non-negative")]
 }
 
 fn click(
@@ -237,7 +258,8 @@ fn advance_fade(
     time: Res<Time>,
     fade: Single<(&mut Fade, &mut BackgroundColor)>,
     choice: Res<ChosenAction>,
-    beds: Query<Entity, With<Bed>>,
+    bed: Res<ActiveBed>,
+    beds: Query<(), With<Bed>>,
     mut saving: MessageWriter<SaveAtBed>,
     mut sleeping: MessageWriter<SleepWithoutSaving>,
     mut next: ResMut<NextState<GameState>>,
@@ -257,7 +279,7 @@ fn advance_fade(
 
     let effects_at = FADE_OUT_SECONDS + HOLD_SECONDS * 0.5;
     if !fade.1 && elapsed_before < effects_at && elapsed >= effects_at {
-        if let Ok(bed) = beds.single() {
+        if let Some(bed) = bed.0.filter(|&entity| beds.contains(entity)) {
             match choice.0 {
                 SleepAction::Sleep => {
                     sleeping.write(SleepWithoutSaving(bed));
@@ -275,6 +297,10 @@ fn advance_fade(
     }
 }
 
+fn clear_bed(mut bed: ResMut<ActiveBed>) {
+    bed.0 = None;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -287,6 +313,8 @@ mod tests {
         world.init_resource::<NextState<GameState>>();
         world.init_resource::<ButtonInput<KeyCode>>();
         world.init_resource::<Keybinds>();
+        let bed = world.spawn(CheckpointBed).id();
+        world.insert_resource(ActiveBed(Some(bed)));
         world.init_resource::<Selection>();
         world.init_resource::<Hover>();
         world.init_resource::<ChosenAction>();
@@ -296,8 +324,14 @@ mod tests {
     #[test]
     fn selection_wraps_and_starts_on_sleep_and_save() {
         assert_eq!(Selection::default().0, SleepAction::SleepAndSave);
-        assert_eq!(adjacent(SleepAction::Sleep, -1), SleepAction::Cancel);
-        assert_eq!(adjacent(SleepAction::Cancel, 1), SleepAction::Sleep);
+        assert_eq!(
+            adjacent(SleepAction::options(true), SleepAction::Sleep, -1),
+            SleepAction::Cancel
+        );
+        assert_eq!(
+            adjacent(SleepAction::options(true), SleepAction::Cancel, 1),
+            SleepAction::Sleep
+        );
     }
 
     #[test]

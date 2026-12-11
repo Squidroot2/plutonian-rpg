@@ -74,7 +74,7 @@ fn bed_world_with_placements(
     world.insert_resource(placements.clone());
     world.init_resource::<DungeonProgress>();
 
-    let bed = world.spawn(Bed).id();
+    let bed = world.spawn(CheckpointBed).id();
     let player = world
         .spawn((
             Player::default(),
@@ -2068,7 +2068,7 @@ fn a_meal_benefits_both_pools_survives_loading_and_ends_on_sleep() {
             .add(ItemKind::Mycelium, 2, test_items())
     );
     let bed = world
-        .query_filtered::<Entity, With<Bed>>()
+        .query_filtered::<Entity, With<CheckpointBed>>()
         .single(world)
         .expect("outpost bed");
     world.write_message(SaveAtBed(bed));
@@ -2267,11 +2267,15 @@ fn load_meal_fixture(app: &mut App, dir: &TestDirectory, path: &Path) {
 }
 
 fn sleep_via_menu(app: &mut App, label: &str) {
-    app.world_mut()
-        .resource_mut::<NextState<GameState>>()
-        .set(GameState::SleepMenu);
-    app.update();
+    crate::headless_harness::tap_key(app, KeyCode::Escape, "");
+    assert!(!app.world().resource::<PlayerMenu>().is_open());
+    crate::headless_harness::place_player(app, Vec3::new(9.45, 0.08, -3.55));
+    crate::headless_harness::tap_key(app, KeyCode::KeyE, "e");
     let world = app.world_mut();
+    assert_eq!(
+        *world.resource::<State<GameState>>().get(),
+        GameState::SleepMenu
+    );
     let button = world
         .query::<(&Text, &ChildOf)>()
         .iter(world)
@@ -3819,7 +3823,7 @@ fn worm_nest_renewal_threshold_for_sleep_save_title_load_and_death_rollback() {
         .resource::<Messages<RenewArea>>()
         .get_cursor_current();
     let rolled_bed = rolled_back
-        .query_filtered::<Entity, With<Bed>>()
+        .query_filtered::<Entity, With<CheckpointBed>>()
         .single(&rolled_back)
         .expect("rolled-back bed");
     interact_with(&mut rolled_back, rolled_bed);

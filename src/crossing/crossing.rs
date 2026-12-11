@@ -21,6 +21,7 @@ use crate::{
     dialogue::DialogueRegistry,
     loading::{GameAssets, PendingScene, scene_ready, spawn_static_scenes},
     quest::{QuestAction, QuestJournal},
+    save::Bed,
     world::{SessionEntity, SpawnAreaContent},
 };
 use avian3d::prelude::*;
@@ -34,6 +35,14 @@ pub(crate) const GATE_MODEL: &str = "models/nivalis_gate.glb";
 pub(crate) const VELLIK_MODEL: &str = "models/vellik.glb";
 pub(crate) const WAGON_MODEL: &str = "models/crossing_wagon.glb";
 pub(crate) const GATE_ENTITY_NAME: &str = "Perimeter solid Gate leaf";
+
+pub(super) const INNKEEPER_POST: Vec3 = Vec3::new(-107.2, -1.46, 150.4);
+const INN_BED: Vec3 = Vec3::new(-111.0, -0.87, 151.3);
+const INN_AUDITOR_POST: Vec3 = Vec3::new(-110.0, -1.46, 149.0);
+
+/// Station reserved for the auditor's future residency at the inn.
+#[derive(Component)]
+pub(crate) struct InnAuditorStation;
 
 const GATE_LIFT_M: f32 = 8.7;
 const GATE_TRAVEL_SECONDS: f32 = 3.0;
@@ -115,7 +124,7 @@ impl Plugin for CrossingPlugin {
             .resource_mut::<DialogueRegistry>()
             .require_notices(caravan::CROSSING_NOTICES);
         app.add_observer(spawn_crossing)
-            .add_observer(caravan::spawn_auditor)
+            .add_observer(caravan::spawn_stationed_speakers)
             .add_systems(
                 crate::world::GroundArea,
                 caravan::stage_caravan
@@ -163,6 +172,8 @@ fn spawn_crossing(
         Vec3::ZERO,
     );
 
+    spawn_inn_fixtures(&mut commands);
+
     let model = models
         .get(&crossing.gate)
         .expect("the validated gate model is loaded");
@@ -207,6 +218,33 @@ fn spawn_crossing(
             },
         ));
     }
+}
+
+fn spawn_inn_fixtures(commands: &mut Commands) {
+    commands.spawn((
+        SessionEntity,
+        Bed,
+        Name::new("Inn bed"),
+        Transform::from_translation(INN_BED),
+    ));
+    commands.spawn((
+        SessionEntity,
+        InnAuditorStation,
+        Name::new("Inn auditor station"),
+        Transform::from_translation(INN_AUDITOR_POST)
+            .with_rotation(crate::terrain::ground_heading(Vec3::NEG_Z)),
+    ));
+    commands.spawn((
+        SessionEntity,
+        Name::new("Inn lamp"),
+        Transform::from_xyz(-109.0, 1.0, 148.0),
+        PointLight {
+            color: Color::srgb(1.0, 0.57, 0.28),
+            range: 12.0,
+            intensity: 28_000.0,
+            ..default()
+        },
+    ));
 }
 
 fn lift_gate(

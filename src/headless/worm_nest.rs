@@ -2677,7 +2677,7 @@ fn sleep_days_at_outpost_bed(app: &mut App, days: u32) {
     for _ in 0..days {
         let bed = app
             .world_mut()
-            .query_filtered::<Entity, With<Bed>>()
+            .query_filtered::<Entity, With<CheckpointBed>>()
             .single(app.world())
             .expect("outpost bed");
         app.world_mut().write_message(SaveAtBed(bed));

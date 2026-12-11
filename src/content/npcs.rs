@@ -22,6 +22,7 @@ pub(crate) enum NpcId {
     Tovan,
     Orla,
     Auditor,
+    Innkeeper,
 }
 
 impl NpcId {
@@ -37,6 +38,7 @@ impl NpcId {
             Self::Tovan => "tovan",
             Self::Orla => "orla",
             Self::Auditor => "auditor",
+            Self::Innkeeper => "innkeeper",
         }
     }
 
@@ -50,6 +52,7 @@ impl NpcId {
             Self::Tovan => "Tovan",
             Self::Orla => "Orla",
             Self::Auditor => "Auditor",
+            Self::Innkeeper => "Innkeeper",
         }
     }
 
@@ -57,11 +60,12 @@ impl NpcId {
         Self::VARIANTS.iter().copied().find(|id| id.key() == key)
     }
 
+    pub(crate) fn persists_in_checkpoint(self) -> bool {
+        matches!(self, Self::Nemi | Self::Auditor) || Self::CARAVAN.contains(&self)
+    }
+
     pub(crate) fn persistent_id(key: &str) -> Option<Self> {
-        std::iter::once(Self::Nemi)
-            .chain(Self::CARAVAN)
-            .chain(std::iter::once(Self::Auditor))
-            .find(|id| id.key() == key)
+        Self::from_key(key).filter(|id| id.persists_in_checkpoint())
     }
 }
 
@@ -192,9 +196,15 @@ impl Npcs {
             npc.build(items)
                 .map_err(|error| format!("{} entry {key}: {error}", Self::PATH))?;
         }
-        for id in [NpcId::Sella, NpcId::Orren, NpcId::Nemi, NpcId::Auditor]
-            .into_iter()
-            .chain(NpcId::CARAVAN)
+        for id in [
+            NpcId::Sella,
+            NpcId::Orren,
+            NpcId::Nemi,
+            NpcId::Auditor,
+            NpcId::Innkeeper,
+        ]
+        .into_iter()
+        .chain(NpcId::CARAVAN)
         {
             if !seen.contains(&id) {
                 return Err(format!("{}: missing NPC {}", Self::PATH, id.key()));

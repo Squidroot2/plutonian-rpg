@@ -281,12 +281,13 @@ flowchart TD
     Fade -->|When the fade finishes| Playing
 ```
 
-1. `interact` requests `SleepMenu` on bed use ([`src/interaction.rs`](../../src/interaction.rs)).
+1. `interact` records the active bed and requests `SleepMenu` on bed use ([`src/interaction.rs`](../../src/interaction.rs)).
    `SleepPlugin` opens the modal on entry and chains `navigate` → `select_hovered_button` → `style_buttons` in `Update`.
    Cancel returns to `Playing`; **Sleep** and **Sleep and Save** both request `Sleeping` ([`src/ui/sleep.rs`](../../src/ui/sleep.rs)).
 2. `begin_fade` runs on entry to `Sleeping`.
    While the screen is dark, `advance_fade` in `SleepFadeSet` sends the selected request ([`src/ui/sleep.rs`](../../src/ui/sleep.rs)).
-3. **Sleep and Save** sends `SaveAtBed`.
+3. Only the starting tent offers **Sleep and Save**,
+   which sends `SaveAtBed` for the active bed.
    `save_at_bed` in `BedSaveSet` commits the snapshot and applies sleep effects after a successful write.
    **Sleep** sends `SleepWithoutSaving`;
    `sleep_without_saving` in `SleepEffectsSet` applies the effects without saving.

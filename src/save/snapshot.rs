@@ -71,9 +71,7 @@ impl Snapshot {
             && (self.npcs.keys().all(|id| !NpcId::CARAVAN.contains(id))
                 || self.journal.has_occurred(QuestAction::CaravanArrived))
             && self.npcs.iter().all(|(&id, actor)| {
-                (id == NpcId::Nemi || id == NpcId::Auditor || NpcId::CARAVAN.contains(&id))
-                    && actor.actor.is_valid()
-                    && actor.flee.is_valid()
+                id.persists_in_checkpoint() && actor.actor.is_valid() && actor.flee.is_valid()
             })
             && GuardPost::VARIANTS
                 .iter()

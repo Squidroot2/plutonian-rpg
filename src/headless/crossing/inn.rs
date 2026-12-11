@@ -1,0 +1,225 @@
+use super::{
+    super::{playing_game, queue_key, sprint_to_waypoint},
+    crossing::{defeat, save_at_cot},
+};
+use crate::{
+    GameState,
+    combat::Health,
+    content::{ContentId, Locations, NpcId},
+    dialogue::{Dialogue, Page, Screen},
+    experience::{DiscoveredLocations, Experience},
+    food::{EatFood, Meal},
+    headless_harness::{place_player, step_until, tap_key},
+    interaction::{InteractionTarget, Nearby},
+    inventory::{Inventory, ItemKind},
+    player::{PLAYER_GROUND_OFFSET, Player, PlayerName, PlayerWorldExt},
+    save::{RespawnClock, RunSave, SaveAtBed, SaveSlot},
+    trading::Merchant,
+    world::WorldLayout,
+};
+use bevy::{input::ButtonState, prelude::*};
+use std::{fs, ptr};
+
+#[test]
+fn crossing_inn_discovers_once_and_sleep_preserves_the_tent_checkpoint() {
+    let mut app = playing_game();
+    app.world_mut().actor_data_mut::<PlayerName>().0 = "Inn Test".into();
+    save_at_cot(&mut app);
+    let world = app.world();
+    let directory = world
+        .resource::<SaveSlot>()
+        .directory()
+        .expect("test save directory")
+        .to_owned();
+    let checkpoint = ptr::from_ref(
+        world
+            .resource::<RunSave>()
+            .checkpoint()
+            .expect("tent checkpoint"),
+    );
+    let day = world.resource::<RespawnClock>().day();
+    let mut files = fs::read_dir(&directory).expect("tent save directory");
+    let save_path = files
+        .next()
+        .expect("one tent save")
+        .expect("save entry")
+        .path();
+    assert!(files.next().is_none());
+    let save_bytes = fs::read(&save_path).expect("tent save file");
+
+    discover_inn(&mut app);
+    talk_to_keeper(&mut app);
+    sleep_at_inn(&mut app);
+    let world = app.world();
+    assert_eq!(world.resource::<RespawnClock>().day(), day + 1);
+    assert!(world.actor_data::<Health>().is_full());
+    assert!(!world.actor_data::<Meal>().has_eaten());
+    assert!(ptr::eq(
+        world
+            .resource::<RunSave>()
+            .checkpoint()
+            .expect("tent checkpoint"),
+        checkpoint
+    ));
+    assert_eq!(fs::read_dir(&directory).expect("save directory").count(), 1);
+    assert_eq!(fs::read(&save_path).expect("tent save file"), save_bytes);
+    assert_death_restores_tent(&mut app, day);
+    fs::remove_dir_all(directory).expect("remove test saves");
+}
+
+fn discover_inn(app: &mut App) {
+    let inn = app
+        .world()
+        .resource::<Locations>()
+        .locations
+        .iter()
+        .find(|location| location.id == ContentId::new("inn"))
+        .expect("shipped inn")
+        .clone();
+    let entrance = Vec3::from(inn.position);
+    let ground_offset = Vec3::Y * PLAYER_GROUND_OFFSET;
+    place_player(app, Vec3::new(-107.5, -1.46, 89.0) + ground_offset);
+    let world = app.world();
+    assert!(
+        !world
+            .actor_data::<DiscoveredLocations>()
+            .0
+            .contains(&inn.id)
+    );
+    let xp = world.actor_data::<Experience>().0;
+    queue_key(app, KeyCode::KeyW, "w", ButtonState::Pressed);
+    queue_key(app, KeyCode::ShiftLeft, "", ButtonState::Pressed);
+    for waypoint in [
+        (-104.0, 103.0),
+        (-103.0, 114.0),
+        (-104.0, 126.0),
+        (-106.0, 138.0),
+    ] {
+        sprint_to_waypoint(app, Vec2::from(waypoint), 0.55, entrance.y);
+    }
+    sprint_to_waypoint(app, entrance.xz(), 0.55, entrance.y);
+    queue_key(app, KeyCode::KeyW, "w", ButtonState::Released);
+    queue_key(app, KeyCode::ShiftLeft, "", ButtonState::Released);
+    app.update();
+    let world = app.world();
+    assert!(
+        world
+            .actor_data::<DiscoveredLocations>()
+            .0
+            .contains(&inn.id)
+    );
+    assert_eq!(world.actor_data::<Experience>().0, xp + u64::from(inn.xp));
+    place_player(app, Vec3::new(-104.0, entrance.y, 126.0) + ground_offset);
+    place_player(app, entrance + ground_offset);
+    assert_eq!(
+        app.world().actor_data::<Experience>().0,
+        xp + u64::from(inn.xp)
+    );
+}
+
+fn talk_to_keeper(app: &mut App) {
+    let world = app.world_mut();
+    let keeper = world
+        .query::<(Entity, &NpcId)>()
+        .iter(world)
+        .find_map(|(entity, id)| (*id == NpcId::Innkeeper).then_some(entity))
+        .expect("shipped innkeeper");
+    assert!(world.get::<Merchant>(keeper).is_none());
+    world
+        .query_filtered::<Entity, With<crate::crossing::InnAuditorStation>>()
+        .single(world)
+        .expect("one station reserved for the auditor");
+    place_player(app, Vec3::new(-108.1, -0.24, 149.8));
+    for _ in 0..2 {
+        tap_key(app, KeyCode::KeyE, "e");
+        assert_eq!(
+            app.world().resource::<Dialogue>().selected_topic(),
+            Some("sightings")
+        );
+        tap_key(app, KeyCode::Enter, "");
+        assert!(matches!(
+            app.world().resource::<Dialogue>().screen(),
+            Some(Screen::Conversation { speaker, page: Page::Reply(_), .. }) if *speaker == keeper
+        ));
+        tap_key(app, KeyCode::Escape, "");
+    }
+}
+
+fn sleep_at_inn(app: &mut App) {
+    let world = app.world_mut();
+    let food = ItemKind::Tuber;
+    let items = crate::content::test_items();
+    assert!(world.actor_data_mut::<Inventory>().add(food, 1, items));
+    let key = world
+        .actor_data::<Inventory>()
+        .entries_of(food)
+        .next()
+        .expect("tuber")
+        .key;
+    world.trigger(EatFood(key));
+    assert!(world.actor_data::<Meal>().has_eaten());
+    world.actor_data_mut::<Health>().set_current(1.0);
+    place_player(app, Vec3::new(-110.1, -0.24, 151.3));
+    let Some((bed, InteractionTarget::Bed)) = app.world().resource::<Nearby>().0 else {
+        panic!("inn bed must be reachable from the aisle");
+    };
+
+    let day = app.world().resource::<RespawnClock>().day();
+    app.world_mut().write_message(SaveAtBed(bed));
+    app.update();
+    assert_eq!(app.world().resource::<RespawnClock>().day(), day);
+
+    tap_key(app, KeyCode::KeyE, "e");
+    assert_eq!(
+        *app.world().resource::<State<GameState>>().get(),
+        GameState::SleepMenu
+    );
+    let world = app.world_mut();
+    assert!(
+        !world
+            .query::<&Text>()
+            .iter(world)
+            .any(|text| text.0 == "Sleep and Save")
+    );
+    // Keyboard wrapping can reach only Cancel and Sleep.
+    tap_key(app, KeyCode::ArrowUp, "");
+    tap_key(app, KeyCode::ArrowUp, "");
+    tap_key(app, KeyCode::Enter, "");
+    assert_eq!(
+        *app.world().resource::<State<GameState>>().get(),
+        GameState::Sleeping
+    );
+    step_until(app, 250, |world| {
+        *world.resource::<State<GameState>>().get() == GameState::Playing
+    });
+}
+
+fn assert_death_restores_tent(app: &mut App, day: u32) {
+    let player = app.world().player_entity();
+    defeat(app, player);
+    step_until(app, 50, |world| {
+        *world.resource::<State<GameState>>().get() == GameState::GameOver
+    });
+    app.world_mut()
+        .resource_mut::<NextState<GameState>>()
+        .set(GameState::Loading);
+    step_until(app, 20_000, |world| {
+        *world.resource::<State<GameState>>().get() == GameState::Playing
+            && world.actor_data::<Player>().grounded
+    });
+    let world = app.world();
+    assert_eq!(world.resource::<RespawnClock>().day(), day);
+    assert!(
+        !world
+            .actor_data::<DiscoveredLocations>()
+            .0
+            .contains(&ContentId::new("inn"))
+    );
+    assert!(
+        world
+            .actor_data::<Transform>()
+            .translation
+            .distance(WorldLayout::Campaign.initial_spawn())
+            < 0.1
+    );
+}

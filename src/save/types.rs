@@ -1,13 +1,20 @@
 use super::*;
 
-#[derive(Component)]
+#[derive(Component, Default)]
 pub(crate) struct Bed;
+
+#[derive(Component)]
+#[require(Bed)]
+pub(crate) struct CheckpointBed;
+
+#[derive(Resource, Default)]
+pub(crate) struct ActiveBed(pub(crate) Option<Entity>);
 
 #[derive(Message)]
 /// Request saving the current run at the bed identified by this entity.
 ///
 /// The entity is the bed's runtime Bevy entity, not the player or save-slot
-/// entity; the save system checks that it has the [`Bed`] component.
+/// entity; the save system checks that it has the [`CheckpointBed`] component.
 pub(crate) struct SaveAtBed(pub(crate) Entity);
 
 #[derive(Message)]

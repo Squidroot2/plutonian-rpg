@@ -14,8 +14,8 @@ pub(crate) use slot::{RunSave, SaveSlot};
 pub(crate) use snapshot::Snapshot;
 pub(crate) use systems::{reset_session, save_at_bed};
 pub(crate) use types::{
-    Bed, BedSaveSet, EncounterId, SaveAtBed, SavedExperience, SavedNpc, SavedPickup,
-    SleepEffectsSet, SleepWithoutSaving,
+    ActiveBed, Bed, BedSaveSet, CheckpointBed, EncounterId, SaveAtBed, SavedExperience, SavedNpc,
+    SavedPickup, SleepEffectsSet, SleepWithoutSaving,
 };
 
 use crate::{content::ContentId, trading::RESTOCK_DAYS};

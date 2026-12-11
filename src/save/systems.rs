@@ -18,7 +18,7 @@ pub(super) fn record_disposable_deaths(
 
 pub(crate) fn save_at_bed(
     mut requests: MessageReader<SaveAtBed>,
-    beds: Query<(), With<Bed>>,
+    beds: Query<(), With<CheckpointBed>>,
     mut player: Query<
         (
             &Player,

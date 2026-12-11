@@ -102,6 +102,7 @@ pub(super) fn capture_npcs(
             nemi_flee,
             nemi_dead,
         )))
+        .filter(|(id, ..)| id.persists_in_checkpoint())
         .map(|(&id, pose, flee, dead)| {
             (
                 id,

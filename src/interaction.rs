@@ -15,7 +15,7 @@ use crate::{
     inventory::{Inventory, ItemKind, Pickup},
     player::{Player, PlayerRead, PlayerWrite},
     quest::{QuestAction, QuestJournal},
-    save::Bed,
+    save::{ActiveBed, Bed},
     storage::{ChestId, WeaponRack},
     trading::{ActiveMerchant, Merchant, ShopUnlocks},
     ui::menu_ui::PlayerMenu,
@@ -151,6 +151,7 @@ impl Plugin for InteractionPlugin {
             .init_resource::<LootTarget>()
             .init_resource::<ActiveChest>()
             .init_resource::<ActiveRack>()
+            .init_resource::<ActiveBed>()
             .init_resource::<ActiveMerchant>()
             .init_resource::<ActiveCraftingStation>()
             .init_resource::<ShopUnlocks>()
@@ -389,11 +390,12 @@ fn interact(
         Res<DialogueRegistry>,
         Res<ShopUnlocks>,
     ),
-    (mut loot, mut chest, mut rack, mut station): (
+    (mut loot, mut chest, mut rack, mut station, mut bed): (
         ResMut<LootTarget>,
         ResMut<ActiveChest>,
         ResMut<ActiveRack>,
         ResMut<ActiveCraftingStation>,
+        ResMut<ActiveBed>,
     ),
     mut next: ResMut<NextState<GameState>>,
     log: Option<Res<PlayerMenu>>,
@@ -495,6 +497,7 @@ fn interact(
                 next.set(GameState::Crafting);
             }
             InteractionTarget::Bed if interact_pressed && matches!(*next, NextState::Unchanged) => {
+                bed.0 = Some(entity);
                 next.set(GameState::SleepMenu);
             }
             _ => (),
@@ -2489,7 +2492,14 @@ mod tests {
     }
 
     fn sleep_during_cooking_lesson(app: &mut App) {
-        app.world_mut()
+        let world = app.world_mut();
+        world.resource_mut::<ActiveBed>().0 = Some(
+            world
+                .query_filtered::<Entity, With<crate::save::CheckpointBed>>()
+                .single(world)
+                .expect("starting tent bed"),
+        );
+        world
             .resource_mut::<NextState<GameState>>()
             .set(GameState::SleepMenu);
         app.update();

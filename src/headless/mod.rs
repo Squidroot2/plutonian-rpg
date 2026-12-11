@@ -24,7 +24,7 @@ use crate::{
     inventory::{Inventory, ItemKind},
     player::{CharacterProgress, Player, PlayerWorldExt},
     quest::{QuestAction, QuestJournal, QuestStatus},
-    save::{Bed, EncounterId, RunSave, SaveAtBed},
+    save::{CheckpointBed, EncounterId, RunSave, SaveAtBed},
     world::{Area, WorldLayout},
 };
 use avian3d::prelude::*;

@@ -24,7 +24,7 @@ use crate::{
         CONTAIN_THE_HUSHCAPS, OLD_RELAY, QuestAction, QuestJournal, QuestStatus,
         REST_BEFORE_THE_RELAY,
     },
-    save::{Bed, EncounterId, RunSave, SaveAtBed},
+    save::{CheckpointBed, EncounterId, RunSave, SaveAtBed},
     storage::{ChestId, ChestStorage, WeaponRackStorage},
     trading::Scrip,
     world::{Area, WorldLayout},
@@ -809,7 +809,7 @@ fn sleeping_heals_in_place_until_disposable_encounters_are_due_for_renewal() {
     let bed = {
         let world = app.world_mut();
         world
-            .query_filtered::<Entity, With<Bed>>()
+            .query_filtered::<Entity, With<CheckpointBed>>()
             .single(world)
             .expect("bed")
     };
@@ -1301,7 +1301,7 @@ fn bed_save_death_and_reload_restore_the_world() {
     assert_eq!(world.actor_data::<Player>().area, Area::Surface);
     assert!(world.get::<Dead>(world.player_entity()).is_none());
     let bed = world
-        .query_filtered::<Entity, With<Bed>>()
+        .query_filtered::<Entity, With<CheckpointBed>>()
         .single(world)
         .expect("outpost has a bed");
     world.write_message(SaveAtBed(bed));

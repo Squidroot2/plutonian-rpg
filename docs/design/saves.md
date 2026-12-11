@@ -9,6 +9,10 @@ from it; it does not serialize the live Bevy world.
 ## Goals and boundaries
 
 - The starting tent bed is the only save point.
+  The crossing inn offers **Sleep** with the same day turnover,
+  healing, meal clearing, and renewal.
+  Its rest leaves the save files and the run checkpoint untouched,
+  so **Continue** after death still returns to the tent checkpoint.
 - Each bed save creates a separate file with no fixed save count.
 - Starting a fresh run does not erase the existing disk save.
 - Combat defeat rolls the current run back to its most recent bed checkpoint.
