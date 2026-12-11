@@ -294,8 +294,7 @@ fn keyboard(
     let Some(actions) = context.row(popup.row) else {
         return;
     };
-    let activate_pressed =
-        menu_action || keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter]);
+    let activate_pressed = menu_action;
     let direction = if activate_pressed {
         0
     } else {
@@ -1035,7 +1034,7 @@ mod tests {
             world
                 .query::<&Text>()
                 .iter(world)
-                .any(|text| text.0 == "Actions [F]")
+                .any(|text| text.0 == "Actions [F / Enter]")
         );
         tap(&mut app, KeyCode::KeyF);
         assert!(app.world().resource::<InventoryUiState>().popup_is_open());

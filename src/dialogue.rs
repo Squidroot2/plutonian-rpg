@@ -597,8 +597,7 @@ pub(crate) fn handle_input(
     if dialogue.closing {
         return;
     }
-    let enter = keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter]);
-    let advance = enter || bindings.just_pressed(Control::MenuAction, &keys);
+    let advance = bindings.just_pressed(Control::MenuAction, &keys);
     let Some(screen) = dialogue.screen() else {
         return;
     };
@@ -704,7 +703,7 @@ pub(crate) fn handle_input(
                 &keys,
                 &bindings,
                 clicked,
-                enter,
+                advance,
                 &mut active_merchant,
                 &mut next_state,
             );
@@ -723,7 +722,7 @@ fn handle_topics(
     keys: &ButtonInput<KeyCode>,
     bindings: &Keybinds,
     clicked: Option<Choice>,
-    enter: bool,
+    activate: bool,
     active_merchant: &mut ActiveMerchant,
     next_state: &mut NextState<GameState>,
 ) {
@@ -734,10 +733,10 @@ fn handle_topics(
     let selected = selection.map_or(Some(topics.len()), |id| {
         topics.iter().position(|topic| topic.id == id)
     });
-    // Enter refers to the highlighted topic ID even if the available rows just changed.
-    if let Some(choice) = clicked
-        .or_else(|| enter.then(|| selection.map_or(Choice::Goodbye, |id| Choice::Topic(id.into()))))
-    {
+    // Menu Action refers to the highlighted topic ID even if the available rows just changed.
+    if let Some(choice) = clicked.or_else(|| {
+        activate.then(|| selection.map_or(Choice::Goodbye, |id| Choice::Topic(id.into())))
+    }) {
         match choice {
             Choice::Goodbye => {
                 dialogue.request_close();
@@ -794,7 +793,7 @@ fn handle_topics(
         dialogue.selected_topic = topics.get(first).map(|topic| topic.id.clone());
         return;
     };
-    if enter || (!up && !down) {
+    if activate || (!up && !down) {
         return;
     }
     let step = if up { count - 1 } else { 1 };

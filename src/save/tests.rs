@@ -3262,23 +3262,36 @@ fn title_mouse_and_keyboard_load_a_saved_run_and_start_leaves_the_slot_intact() 
 
 /// Type a name on the title screen, then confirm the profession question.
 /// The fresh run starts on confirmation, clearing any loaded checkpoint.
+/// Menu Action's Enter secondary is cleared first,
+/// as in a stored config from before that default existed,
+/// so the name is pinned to plain Enter confirmation,
+/// independent of the bindings (E must stay typable);
+/// the profession question after it still confirms via Menu Action.
 fn submit_name_then_confirm_profession(app: &mut App) {
+    app.world_mut()
+        .resource_mut::<crate::controls::Keybinds>()
+        .clear_slot(
+            crate::controls::Control::MenuAction,
+            crate::controls::KeybindSlot::Secondary,
+        );
     let window = app.world_mut().spawn_empty().id();
-    for (logical_key, text) in [
-        (bevy::input::keyboard::Key::Enter, None),
+    for (key_code, logical_key, text) in [
+        (KeyCode::Enter, bevy::input::keyboard::Key::Enter, None),
         (
+            KeyCode::KeyI,
             bevy::input::keyboard::Key::Character("invalid!".into()),
             Some("invalid!".into()),
         ),
         (
+            KeyCode::KeyA,
             bevy::input::keyboard::Key::Character("abcdefghijklmnopq".into()),
             Some("abcdefghijklmnopq".into()),
         ),
-        (bevy::input::keyboard::Key::Enter, None),
+        (KeyCode::Enter, bevy::input::keyboard::Key::Enter, None),
     ] {
         app.world_mut()
             .write_message(bevy::input::keyboard::KeyboardInput {
-                key_code: KeyCode::Enter,
+                key_code,
                 logical_key,
                 state: bevy::input::ButtonState::Pressed,
                 text,
@@ -3297,16 +3310,17 @@ fn submit_name_then_confirm_profession(app: &mut App) {
                 .is_empty()
         );
     }
-    for (logical_key, text) in [
+    for (key_code, logical_key, text) in [
         (
+            KeyCode::KeyN,
             bevy::input::keyboard::Key::Character("New Name".into()),
             Some("New Name".into()),
         ),
-        (bevy::input::keyboard::Key::Enter, None),
+        (KeyCode::Enter, bevy::input::keyboard::Key::Enter, None),
     ] {
         app.world_mut()
             .write_message(bevy::input::keyboard::KeyboardInput {
-                key_code: KeyCode::Enter,
+                key_code,
                 logical_key,
                 state: bevy::input::ButtonState::Pressed,
                 text,
@@ -3323,7 +3337,7 @@ fn submit_name_then_confirm_profession(app: &mut App) {
     assert!(app.world().resource::<RunSave>().checkpoint().is_some());
     app.world_mut()
         .resource_mut::<ButtonInput<KeyCode>>()
-        .press(KeyCode::Enter);
+        .press(KeyCode::KeyE);
     app.update();
     app.update();
     assert_eq!(

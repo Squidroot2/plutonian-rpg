@@ -1122,6 +1122,20 @@ fn navigate_items(
     }
 }
 
+/// A Menu Action press confirms the drop,
+/// unless the same press would insert a digit into the quantity
+/// while it is being edited.
+fn menu_action_confirms_drop(bindings: &Keybinds, event: &KeyboardInput, editing: bool) -> bool {
+    let inserts_digit = editing
+        && event
+            .text
+            .as_deref()
+            .is_some_and(|text| !text.is_empty() && text.chars().all(|c| c.is_ascii_digit()));
+    !event.repeat
+        && bindings.keyboard_binding_matches(Control::MenuAction, event.key_code)
+        && !inserts_digit
+}
+
 pub(super) fn edit_quantity(
     mut events: MessageReader<KeyboardInput>,
     mut ui: ResMut<InventoryUiState>,
@@ -1156,10 +1170,8 @@ pub(super) fn edit_quantity(
         if event.state != ButtonState::Pressed || !ui.drop_is_open() {
             continue;
         }
+        let confirms = menu_action_confirms_drop(&bindings, event, ui.editing);
         match &event.logical_key {
-            Key::Enter if !event.repeat => {
-                confirm_drop(&mut ui, &inventory, &mut commands);
-            }
             Key::ArrowUp => ui.step(&inventory, 1),
             Key::ArrowDown => ui.step(&inventory, -1),
             Key::Backspace if ui.editing => {
@@ -1173,6 +1185,9 @@ pub(super) fn edit_quantity(
             Key::Delete if ui.editing => {
                 ui.quantity.clear();
                 ui.replace = false;
+            }
+            _ if confirms => {
+                confirm_drop(&mut ui, &inventory, &mut commands);
             }
             _ if ui.editing => {
                 if let Some(text) = &event.text
@@ -1407,7 +1422,7 @@ fn refresh_labels(
             ),
             PanelText::ActionsLabel => format!(
                 "Actions [{}]",
-                menu_ui::binding_label(&bindings, Control::MenuAction)
+                menu_ui::binding_labels(&bindings, Control::MenuAction)
             ),
             PanelText::BagChamber(key) => inventory
                 .entry(key)
@@ -2141,5 +2156,59 @@ mod tests {
             assert!(!ui.drop_is_open());
             assert_eq!(ui.amount(&inventory), None);
         }
+    }
+
+    #[test]
+    fn menu_action_key_confirms_the_drop_unless_it_would_type_a_quantity_digit() {
+        use crate::controls::{Binding, KeybindSlot};
+
+        fn key_event(key_code: KeyCode, text: Option<&str>) -> KeyboardInput {
+            KeyboardInput {
+                key_code,
+                logical_key: Key::Character(text.unwrap_or_default().into()),
+                state: ButtonState::Pressed,
+                text: text.map(Into::into),
+                repeat: false,
+                window: Entity::PLACEHOLDER,
+            }
+        }
+
+        let bindings = Keybinds::default();
+        // The default secondary confirms the drop while editing.
+        assert!(menu_action_confirms_drop(
+            &bindings,
+            &key_event(KeyCode::Enter, None),
+            true
+        ));
+        // A letter is not a quantity digit, so the primary confirms too.
+        assert!(menu_action_confirms_drop(
+            &bindings,
+            &key_event(KeyCode::KeyE, Some("e")),
+            true
+        ));
+
+        let mut bindings = Keybinds::default();
+        bindings
+            .assign(
+                Control::MenuAction,
+                KeybindSlot::Primary,
+                Binding::Key(KeyCode::Digit2),
+            )
+            .expect("Digit2 is available in the Menu category");
+        // A bound digit types into the quantity while editing...
+        assert!(!menu_action_confirms_drop(
+            &bindings,
+            &key_event(KeyCode::Digit2, Some("2")),
+            true
+        ));
+        // ...but confirms when the quantity is not being edited.
+        assert!(menu_action_confirms_drop(
+            &bindings,
+            &key_event(KeyCode::Digit2, Some("2")),
+            false
+        ));
+        let mut repeated = key_event(KeyCode::Enter, None);
+        repeated.repeat = true;
+        assert!(!menu_action_confirms_drop(&bindings, &repeated, true));
     }
 }

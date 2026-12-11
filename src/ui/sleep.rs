@@ -1,7 +1,7 @@
 use super::{menu_ui, text_style};
 use crate::{
     GameState,
-    controls::Keybinds,
+    controls::{Control, Keybinds},
     save::{ActiveBed, Bed, CheckpointBed, SaveAtBed, SleepWithoutSaving},
 };
 use bevy::{picking::hover::PickingInteraction, prelude::*};
@@ -162,7 +162,7 @@ fn navigate(
             SleepAction::options(bed.0.is_some_and(|entity| checkpoints.contains(entity)));
         selection.0 = adjacent(options, selection.0, direction);
     }
-    if keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter]) {
+    if bindings.just_pressed(Control::MenuAction, &keys) {
         activate(selection.0, &mut chosen, &mut next);
     }
 }

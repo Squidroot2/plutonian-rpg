@@ -19,13 +19,16 @@ Under **Keybinds**, each gameplay action, menu control, or menu shortcut has a p
   Press Esc to cancel, or choose **Restore defaults** to reset all bindings.
   Changes apply immediately for the current session.
   **Menu Action** and gameplay **Interact** can be rebound independently;
-  both default to E.
+  **Interact** defaults to E,
+  and **Menu Action** defaults to E with Enter as its secondary binding,
+  so either key activates menus out of the box.
+  A stored **Menu Action** entry keeps its recorded bindings.
   An existing menu binding to E takes priority over the new default.
   If an older config already uses U, H, or P,
   the corresponding new shortcut stays unbound until you bind it or restore defaults.
 
 Choose **Start Game** on the title screen to begin a fresh run in Nivalis, or **Load Game** to choose a bed save.
-  Click a button or select it with the Menu Up and Menu Down keys (W and S by default, with the arrow keys as secondary bindings) or Tab and activate it with Enter.
+  Click a button or select it with the Menu Up and Menu Down keys (W and S by default, with the arrow keys as secondary bindings) or Tab and activate it with Menu Action.
 
 | Control | Action |
 | --- | --- |
@@ -41,9 +44,9 @@ Choose **Start Game** on the title screen to begin a fresh run in Nivalis, or **
 | R | Reload every empty ranged weapon you have drawn |
 | Space | Jump (grounded only) |
 | Left Ctrl | Dodge hop in the WASD direction, or backward with no movement input (grounded only) |
-| E (Interact) | Interact with a nearby target during gameplay |
-| E (Menu Action) | Open the selected Inventory item's actions or activate the highlighted action; continue past a dialogue reply or notice |
-| Enter | Quest interaction, select a dialogue topic, or continue past a reply or notice |
+| E (Interact) | Interact with a nearby target during gameplay: pick up items, loot corpses, open chests and crafting stations, use the bed |
+| E / Enter (Menu Action) | Activate the highlighted menu action; open the selected Inventory item's actions; select a dialogue topic or continue past a reply or notice; talk, use quest targets, and use dungeon entrances in play |
+| Enter | Confirm the name on the character creation screen. This one screen ignores keybinds, so E stays typable whatever Menu Action is bound to |
 | W / S | Move between dialogue topics (Menu Up / Menu Down) |
 | I | Open or switch to Inventory / close the player menu from Inventory |
 | L | Open or switch to Quest / close the player menu from Quest |

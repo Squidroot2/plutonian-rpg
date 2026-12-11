@@ -860,7 +860,7 @@ fn navigate(
             config.save_master_volume(volume.0);
         }
     }
-    if keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter])
+    if bindings.just_pressed(Control::MenuAction, &keys)
         && let SelectionTarget::Action(action) = selection.0
     {
         activate(

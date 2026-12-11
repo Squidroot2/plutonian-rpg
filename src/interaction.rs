@@ -407,7 +407,7 @@ fn interact(
         return;
     }
     let interact_pressed = bindings.just_pressed_any(Control::Interact, &keys, &mouse);
-    if !interact_pressed && !keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter]) {
+    if !interact_pressed && !bindings.just_pressed(Control::MenuAction, &keys) {
         return;
     }
     if let Some((entity, target)) = nearby.0 {
@@ -768,6 +768,73 @@ mod tests {
             *app.world().resource::<State<GameState>>().get(),
             GameState::SleepMenu
         );
+    }
+
+    #[test]
+    fn menu_action_alone_starts_dialogue_but_does_not_collect_pickups_or_loot_corpses() {
+        // Talk responds to Menu Action alone (Enter is its default secondary).
+        let mut app = test_app();
+        app.world_mut()
+            .spawn((nemi::speaker(), Transform::from_xyz(0.0, 0.0, -2.0)));
+        press_key(&mut app, KeyCode::Enter);
+        assert!(
+            app.world()
+                .resource::<QuestJournal>()
+                .expects(QuestAction::TalkedToNemi)
+        );
+        // The Menu Action primary selects the highlighted topic,
+        // and advances past the reply back to the topics.
+        assert!(app.world().resource::<Dialogue>().text().is_none());
+        press_key(&mut app, KeyCode::KeyE);
+        assert!(app.world().resource::<Dialogue>().text().is_some());
+        press_key(&mut app, KeyCode::KeyE);
+        assert!(app.world().resource::<Dialogue>().text().is_none());
+
+        // A ground pickup needs the Interact binding, not Menu Action alone.
+        let mut app = test_app();
+        let pickup = app
+            .world_mut()
+            .spawn((
+                Pickup {
+                    item: ItemKind::Battery,
+                    quantity: 2,
+                },
+                Transform::from_xyz(0.0, 0.0, -1.0),
+            ))
+            .id();
+        press_key(&mut app, KeyCode::Enter);
+        assert_eq!(
+            app.world()
+                .actor_data::<Inventory>()
+                .count(ItemKind::Battery),
+            0
+        );
+        assert!(app.world().get_entity(pickup).is_ok());
+        press_interact(&mut app);
+        assert_eq!(
+            app.world()
+                .actor_data::<Inventory>()
+                .count(ItemKind::Battery),
+            2
+        );
+        assert!(app.world().get_entity(pickup).is_err());
+
+        // A corpse needs the Interact binding, not Menu Action alone.
+        let mut app = test_app();
+        app.world_mut().spawn((
+            Name::new("Ice worm"),
+            Transform::from_xyz(0.0, 0.0, -2.0),
+            CorpseLoot::new(ItemKind::WormMeat, Area::Surface),
+            Dead,
+        ));
+        press_key(&mut app, KeyCode::Enter);
+        assert!(app.world().resource::<LootTarget>().0.is_none());
+        assert_eq!(
+            *app.world().resource::<State<GameState>>().get(),
+            GameState::Playing
+        );
+        press_interact(&mut app);
+        assert!(app.world().resource::<LootTarget>().0.is_some());
     }
 
     #[test]
