@@ -15,9 +15,6 @@ pub(crate) const STARTING_TENT_BED: ContentId = ContentId::new("starting_tent_be
 /// checkpoint naming it resolves to the inn's aisle.
 pub(crate) const CROSSING_INN_BED: ContentId = ContentId::new("crossing_inn_bed");
 
-/// Safe arrival pose on the aisle beside the inn bed.
-pub(crate) const CROSSING_INN_ARRIVAL: Vec3 = Vec3::new(-110.1, -0.24, 151.3);
-
 /// Test-only bed inside the Worm Nest, for checkpoint loading coverage
 /// without exposing a new save point in the shipped world.
 #[cfg(test)]
@@ -42,9 +39,11 @@ pub(crate) fn checkpoint_origin(bed: ContentId) -> Option<CheckpointOrigin> {
         });
     }
     if bed == CROSSING_INN_BED {
+        // Derive the arrival from the authored inn bed so the two move
+        // together: the safe pose is on the aisle just east of the bed.
         return Some(CheckpointOrigin {
             area: Area::Surface,
-            arrival: CROSSING_INN_ARRIVAL,
+            arrival: crate::crossing::INN_BED + Vec3::new(0.9, 0.63, 0.0),
         });
     }
     #[cfg(test)]

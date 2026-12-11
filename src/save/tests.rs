@@ -975,6 +975,45 @@ fn tent_bed_save_round_trips_its_stable_identity() {
 }
 
 #[test]
+fn new_session_records_seed_the_absent_surface_from_the_checkpoint() {
+    let dir = TestDirectory::new();
+    let (mut world, bed, _, _) = bed_world(dir.path());
+    interact_with(&mut world, bed);
+    let mut snapshot = read_save(&dir.path()).expect("tent checkpoint");
+    snapshot.world.guards_hostile = true;
+    snapshot
+        .npcs
+        .get_mut(&NpcId::Nemi)
+        .expect("checkpointed Nemi")
+        .actor
+        .dead = true;
+    let merchant_id = ContentId::new("tovan");
+    snapshot.merchants.insert(
+        merchant_id,
+        crate::trading::SavedMerchant {
+            stock: BTreeMap::from([(ItemKind::Scrap, 3)]),
+            purse: 77,
+            restock_started_day: Some(1),
+        },
+    );
+
+    let records = LiveAreaRecords::for_new_session(
+        Some(&snapshot),
+        crate::content::test_placements(),
+        &[],
+        Area::WormNest,
+    );
+    assert!(records.is_absent(Area::Surface));
+    assert!(!records.is_absent(Area::WormNest));
+    assert!(records.guards_hostile());
+    let surface = records.state(Area::Surface);
+    assert!(surface.npcs[&NpcId::Nemi].actor.dead);
+    let merchant = surface.merchants[&merchant_id].clone();
+    assert_eq!(merchant.purse(), 77);
+    assert_eq!(merchant.stock_of(ItemKind::Scrap), 3);
+}
+
+#[test]
 fn inspector_fixture_with_missing_or_unknown_checkpoint_bed_is_rejected() {
     let dir = TestDirectory::new();
     let mut missing: serde_json::Value =
