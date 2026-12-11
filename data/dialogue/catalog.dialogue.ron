@@ -146,8 +146,11 @@
         ),
     ],
     notices: [
-        // Notice IDs must exactly match the strings in the NoticeId constants in
-        // src/interaction.rs (beacon) and src/dungeon.rs (Old Relay).
+        // Notice IDs must match the registered NoticeId constants in the game.
+        (
+            id: "area.fall_recovery_unavailable",
+            text: "SURFACE UNAVAILABLE\n\nYou’re back on solid ground underground.",
+        ),
         (
             id: "beacon.core_recovered_solo",
             text: "POWER CORE RECOVERED\n\nInstall it in the socket at the south side of the beacon tower.",

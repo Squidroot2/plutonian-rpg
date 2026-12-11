@@ -373,7 +373,7 @@ pub(crate) fn reset_session(world: &mut World) {
         *clock.last_kill_mut(area) = None;
     }
     world.insert_resource(clock);
-    if let Some(save) = checkpoint {
+    if let Some(save) = &checkpoint {
         // Collected pickups come straight from the checkpoint: a bed save
         // already drops renewing pickups in areas that renewed, and no
         // checkpoint written by save_at_bed is due on load.
@@ -396,9 +396,11 @@ pub(crate) fn reset_session(world: &mut World) {
         world.insert_resource(CollectedPickups::default());
         world.insert_resource(DungeonProgress::default());
     }
-    // Starting or loading a run replaces its live records; the
-    // checkpoint path in restore_actors governs the fresh spawn.
-    world.insert_resource(LiveAreaRecords::default());
+    world.insert_resource(LiveAreaRecords::for_new_session(
+        checkpoint.as_deref(),
+        world.resource::<Placements>(),
+        &due,
+    ));
     world.insert_resource(OutpostSecurity::default());
     world.insert_resource(ShopUnlocks::default());
     world.insert_resource(ActiveMerchant::default());

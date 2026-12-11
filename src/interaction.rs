@@ -19,7 +19,7 @@ use crate::{
     storage::{ChestId, WeaponRack},
     trading::{ActiveMerchant, Merchant, ShopUnlocks},
     ui::menu_ui::PlayerMenu,
-    world::Area,
+    world::{Area, AreaInstance, AreaMember},
 };
 use avian3d::prelude::*;
 #[cfg(any(test, feature = "smoke", feature = "headless"))]
@@ -168,6 +168,7 @@ impl Plugin for InteractionPlugin {
 #[derive(QueryData)]
 struct Candidate {
     entity: Entity,
+    owner: Option<&'static AreaMember>,
     transform: &'static Transform,
     quest: Option<&'static Target>,
     pickup: Option<&'static Pickup>,
@@ -191,7 +192,6 @@ impl CandidateItem<'_, '_> {
     ) -> Option<(InteractionTarget, Vec3)> {
         if let Some(speaker) = self.speaker.filter(|speaker| {
             !self.dead
-                && speaker.area == area
                 && catalog
                     .profile(speaker.profile)
                     .is_some_and(|profile| speaker.can_interact(profile))
@@ -199,9 +199,6 @@ impl CandidateItem<'_, '_> {
             return Some((InteractionTarget::Talk, speaker.point(self.transform)));
         }
         let (interaction, height) = if let Some(&target) = self.quest {
-            if area != Area::Surface {
-                return None;
-            }
             let height = match target {
                 Target::Core if !quest.has_occurred(QuestAction::RecoveredCore) => 0.0,
                 Target::BeaconSocket if quest.expects(QuestAction::InstalledCore) => 0.0,
@@ -209,17 +206,8 @@ impl CandidateItem<'_, '_> {
             };
             (InteractionTarget::Quest(target), height)
         } else if let Some(&pickup) = self.pickup {
-            if self
-                .placement
-                .is_some_and(|placement| placement.area != area)
-            {
-                return None;
-            }
             (InteractionTarget::Pickup(pickup), PICKUP_INTERACTION_OFFSET)
         } else if let Some(&dungeon) = self.dungeon {
-            if area != dungeon.area() {
-                return None;
-            }
             let height = match dungeon {
                 DungeonTarget::Hatch
                 | DungeonTarget::Exit
@@ -230,14 +218,14 @@ impl CandidateItem<'_, '_> {
             (InteractionTarget::Dungeon(dungeon), height)
         } else if self
             .corpse
-            .is_some_and(|loot| self.dead && loot.area == area && !loot.is_empty())
+            .is_some_and(|loot| self.dead && !loot.is_empty())
         {
             (InteractionTarget::Corpse, 0.0)
-        } else if let Some(&chest) = self.chest.filter(|_| area == Area::Surface) {
+        } else if let Some(&chest) = self.chest {
             (InteractionTarget::Chest(chest), 0.0)
-        } else if self.rack && area == Area::Surface {
+        } else if self.rack {
             (InteractionTarget::WeaponRack, 0.0)
-        } else if let Some(&station) = self.station.filter(|_| area == Area::Surface) {
+        } else if let Some(&station) = self.station {
             (InteractionTarget::Craft(station), 0.0)
         } else if self.bed && area == Area::Surface {
             (InteractionTarget::Bed, 0.0)
@@ -245,6 +233,20 @@ impl CandidateItem<'_, '_> {
             return None;
         };
         Some((interaction, self.transform.translation + Vec3::Y * height))
+    }
+
+    fn belongs_to(&self, area: Area, instances: &Query<&AreaInstance>) -> bool {
+        self.owner.map_or_else(
+            // Isolated systems can run without a world instance.
+            || instances.is_empty(),
+            |owner| {
+                instances
+                    .get(owner.0)
+                    .is_ok_and(|instance| instance.area == area && instance.ready())
+            },
+        ) && self.placement.is_none_or(|pickup| pickup.area == area)
+            && self.speaker.is_none_or(|speaker| speaker.area == area)
+            && self.corpse.is_none_or(|loot| loot.area == area)
     }
 }
 
@@ -377,6 +379,11 @@ fn interact(
     mut commands: Commands,
     pickups: Query<(&Pickup, Option<&PlacedPickup>)>,
     speakers: Query<(&Speaker, Option<&Merchant>), Without<Dead>>,
+    (player, targets, instances): (
+        Query<&Player, Without<Dead>>,
+        Query<Candidate>,
+        Query<&AreaInstance>,
+    ),
     (catalog, handlers, shop_unlocks): (
         Res<DialogueCatalog>,
         Res<DialogueRegistry>,
@@ -402,6 +409,16 @@ fn interact(
         return;
     }
     if let Some((entity, target)) = nearby.0 {
+        let (Ok(player), Ok(candidate)) = (player.single(), targets.get(entity)) else {
+            return;
+        };
+        if !candidate.belongs_to(player.area, &instances)
+            || candidate
+                .interaction(player.area, &quest, &catalog)
+                .is_none_or(|(current, _)| current != target)
+        {
+            return;
+        }
         match target {
             InteractionTarget::Talk => {
                 if let Ok((speaker, merchant)) = speakers.get(entity)
@@ -452,7 +469,7 @@ fn interact(
                     finish_pickup(&mut commands, entity);
                 }
             }
-            InteractionTarget::Dungeon(target) => commands.trigger(UseDungeonTarget(target)),
+            InteractionTarget::Dungeon(_) => commands.trigger(UseDungeonTarget(entity)),
             InteractionTarget::Corpse
                 if interact_pressed && matches!(*next, NextState::Unchanged) =>
             {
@@ -1373,7 +1390,7 @@ mod tests {
     }
 
     #[test]
-    fn only_dead_unobstructed_corpses_in_the_same_area_and_in_range_are_targeted() {
+    fn corpse_selection_checks_sight_and_reach_and_looting_rejects_the_wrong_area() {
         let mut app = test_app();
         let corpse = app
             .world_mut()
@@ -1393,7 +1410,7 @@ mod tests {
             .expect("loot")
             .area = Area::OldRelay;
         press_interact(&mut app);
-        assert!(app.world().resource::<Nearby>().0.is_none());
+        assert!(app.world().resource::<LootTarget>().0.is_none());
 
         app.world_mut()
             .get_mut::<CorpseLoot>(corpse)
@@ -1943,11 +1960,15 @@ mod tests {
         let item = recipe.output.item;
         let world = app.world_mut();
         let origin = world.actor_data::<Transform>().translation + Vec3::Y * INTERACT_HEIGHT;
-        world.spawn((
-            NpcId::Orla,
-            Speaker::new(NpcId::Orla.key(), Area::Surface, 0.0),
-            Transform::from_translation(origin + Vec3::X * 0.3),
-        ));
+        let orla = world
+            .spawn((
+                NpcId::Orla,
+                Speaker::new(NpcId::Orla.key(), Area::Surface, 0.0),
+                Transform::from_translation(origin + Vec3::X * 0.3),
+            ))
+            .id();
+        crate::world::own_in_area(&mut world.commands(), orla, Area::Surface);
+        world.flush();
         tap_key(&mut app, KeyCode::KeyE, "e");
         assert!(app.world().resource::<Dialogue>().is_open());
         choose_topic(&mut app, "learn_cooking");

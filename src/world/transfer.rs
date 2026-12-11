@@ -1,0 +1,484 @@
+use super::{
+    Area, AreaInstance, AreaMember, AreaTerrain, WorldLayout, build_area, find_instance,
+    remove_area,
+};
+use crate::{
+    GameState,
+    camera::Orbit,
+    combat::{ActorDefeated, ConfirmedHit, Dead, Hit},
+    dialogue::{Dialogue, DialogueCatalog, DialogueClick, DialogueRegistry, NoticeId},
+    dungeon::{DungeonTarget, LANDING_CAMERA_PITCH},
+    interaction::{ActiveChest, ActiveRack, LootTarget, Nearby},
+    loading::GameAssets,
+    player::{Dodge, MovementInput, PLAYER_GROUND_OFFSET, Player},
+    quest::{QuestAction, QuestJournal},
+    save::{LiveAreaRecords, LiveRestoreMode, capture_area_records},
+    weapon::WeaponAttack,
+};
+use avian3d::prelude::*;
+use bevy::{ecs::system::RunSystemOnce, gltf::Gltf, prelude::*};
+use std::time::{Duration, Instant};
+
+const FADE_SECONDS: f32 = 0.16;
+const BUILD_TIMEOUT: Duration = Duration::from_secs(30);
+const LANDING_RANGE_M: f32 = 6.0;
+pub(crate) const FALL_RECOVERY_UNAVAILABLE: NoticeId = NoticeId("area.fall_recovery_unavailable");
+
+/// PreUpdate runs before Bevy applies state transitions. Close that input
+/// window after a transfer has settled its departure frame in Last.
+pub(crate) fn input_unlocked(next: Option<Res<NextState<GameState>>>) -> bool {
+    !next.is_some_and(|next| matches!(*next, NextState::Pending(GameState::Transferring)))
+}
+
+pub(crate) struct TransferPlugin;
+
+impl Plugin for TransferPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<DialogueRegistry>()
+            .world_mut()
+            .resource_mut::<DialogueRegistry>()
+            .require_notices(&[FALL_RECOVERY_UNAVAILABLE]);
+        app.init_resource::<Transfer>()
+            .add_systems(
+                Last,
+                drive.run_if(|transfer: Res<Transfer>| transfer.busy()),
+            )
+            .add_systems(OnEnter(GameState::Transferring), spawn_overlay)
+            .add_systems(
+                OnEnter(GameState::Loading),
+                |mut transfer: ResMut<Transfer>| {
+                    *transfer = Transfer::default();
+                },
+            );
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Arrival {
+    pub(crate) area: Area,
+    pub(crate) probe: Vec3,
+    pub(crate) yaw: Option<f32>,
+    pub(crate) notice: NoticeId,
+    pub(crate) portal: Option<DungeonTarget>,
+}
+
+#[derive(Clone, Copy)]
+struct Departure {
+    area: Area,
+    pose: Transform,
+}
+
+#[derive(Resource, Default)]
+pub(crate) enum Transfer {
+    #[default]
+    Idle,
+    Requested(Arrival),
+    InProgress(Transaction),
+}
+
+pub(crate) struct Transaction {
+    arrival: Arrival,
+    departure: Departure,
+    started: Instant,
+    phase: Phase,
+}
+
+enum Phase {
+    FadeOut(f32),
+    Build {
+        instance: Entity,
+        deadline: Instant,
+        recovery: bool,
+    },
+    Failed,
+    FadeIn(f32),
+}
+
+impl Transfer {
+    pub(crate) fn request(&mut self, arrival: Arrival) {
+        if matches!(self, Self::Idle) {
+            *self = Self::Requested(arrival);
+        }
+    }
+
+    pub(crate) fn busy(&self) -> bool {
+        !matches!(self, Self::Idle)
+    }
+
+    pub(crate) fn revealing(&self) -> bool {
+        matches!(self, Self::InProgress(transaction) if matches!(transaction.phase, Phase::FadeIn(_)))
+    }
+
+    pub(crate) fn request_fall(&mut self, layout: WorldLayout) {
+        self.request(Arrival {
+            area: Area::Surface,
+            probe: layout.start(),
+            yaw: None,
+            notice: FALL_RECOVERY_UNAVAILABLE,
+            portal: None,
+        });
+    }
+}
+
+fn drive(world: &mut World) {
+    let mut transfer = std::mem::take(&mut *world.resource_mut::<Transfer>());
+    match &mut transfer {
+        Transfer::Idle => {}
+        Transfer::Requested(arrival) => {
+            transfer = begin(world, *arrival).map_or(Transfer::Idle, Transfer::InProgress);
+        }
+        Transfer::InProgress(transaction) => {
+            if *world.resource::<State<GameState>>().get() == GameState::Transferring {
+                if transaction.advance(world) {
+                    transfer = Transfer::Idle;
+                }
+            }
+        }
+    }
+    *world.resource_mut::<Transfer>() = transfer;
+}
+
+fn begin(world: &mut World, arrival: Arrival) -> Option<Transaction> {
+    if *world.resource::<State<GameState>>().get() != GameState::Playing
+        || matches!(
+            *world.resource::<NextState<GameState>>(),
+            NextState::Pending(_)
+        )
+    {
+        return None;
+    }
+    let (entity, player, pose) = world
+        .query_filtered::<(Entity, &Player, &Transform), Without<Dead>>()
+        .single(world)
+        .ok()?;
+    let departure = Departure {
+        area: player.area,
+        pose: if arrival.portal.is_none() {
+            player
+                .interior_ground
+                .expect("interior entry seeds a grounded recovery pose")
+        } else {
+            *pose
+        },
+    };
+    let source = find_instance(world, departure.area)?;
+    if departure.area == arrival.area || !world.get::<AreaInstance>(source)?.ready() {
+        return None;
+    }
+    clear_transients(world, entity);
+    world
+        .resource_mut::<NextState<GameState>>()
+        .set(GameState::Transferring);
+    Some(Transaction {
+        arrival,
+        departure,
+        started: Instant::now(),
+        phase: Phase::FadeOut(0.0),
+    })
+}
+
+fn clear_transients(world: &mut World, entity: Entity) {
+    world.resource_mut::<Dialogue>().clear();
+    world.insert_resource(DialogueClick::default());
+    world.insert_resource(Nearby::default());
+    world.insert_resource(LootTarget::default());
+    world.insert_resource(ActiveChest::default());
+    world.insert_resource(ActiveRack::default());
+    world.insert_resource(crate::crafting::ActiveCraftingStation::default());
+    world.insert_resource(crate::trading::ActiveMerchant::default());
+    world.insert_resource(MovementInput::default());
+    world.resource_mut::<Messages<Hit>>().clear();
+    world.resource_mut::<Messages<ConfirmedHit>>().clear();
+    world.resource_mut::<Messages<ActorDefeated>>().clear();
+    let mut crosshairs = world.query_filtered::<Entity, With<crate::ranged::CrosshairMarker>>();
+    if let Ok(crosshair) = crosshairs.single(world) {
+        world.despawn(crosshair);
+    }
+    let mut player = world.entity_mut(entity);
+    player.remove::<crate::ranged::Aiming>();
+    player
+        .get_mut::<Dodge>()
+        .expect("player can dodge")
+        .cancel_motion();
+    player
+        .get_mut::<WeaponAttack>()
+        .expect("player can attack")
+        .cancel();
+    player
+        .get_mut::<crate::ranged::RangedCycle>()
+        .expect("player has weapon handling")
+        .cancel();
+    player
+        .get_mut::<crate::powers::CastCycle>()
+        .expect("player can cast")
+        .cancel();
+    player
+        .get_mut::<crate::consumables::DrinkCycle>()
+        .expect("player can drink")
+        .cancel();
+}
+
+impl Transaction {
+    fn advance(&mut self, world: &mut World) -> bool {
+        let delta = world.resource::<Time<Real>>().delta_secs();
+        match self.phase {
+            Phase::FadeOut(elapsed) if elapsed + delta < FADE_SECONDS => {
+                self.phase = Phase::FadeOut(elapsed + delta);
+            }
+            Phase::FadeOut(_) => self.prepare(world),
+            Phase::Build {
+                instance,
+                deadline,
+                recovery,
+            } => {
+                self.finish_build(world, instance, deadline, recovery);
+            }
+            Phase::Failed => self.failure_input(world),
+            Phase::FadeIn(elapsed) if elapsed + delta < FADE_SECONDS => {
+                self.phase = Phase::FadeIn(elapsed + delta);
+            }
+            Phase::FadeIn(_) => {
+                world
+                    .resource_mut::<NextState<GameState>>()
+                    .set(GameState::Playing);
+                return true;
+            }
+        }
+        sync_overlay(world, &self.phase);
+        false
+    }
+
+    fn prepare(&mut self, world: &mut World) {
+        if !assets_ready(world, self.arrival.area) {
+            warn!("Could not prepare {:?} transfer assets", self.arrival.area);
+            self.report_failure(world);
+            return;
+        }
+        let source = find_instance(world, self.departure.area)
+            .expect("the source remains resident until destination preparation succeeds");
+        capture_area_records(world, self.departure.area);
+        remove_area(world, source);
+        self.build(world, self.arrival.area, false);
+    }
+
+    fn build(&mut self, world: &mut World, area: Area, recovery: bool) {
+        let mode = if recovery {
+            LiveRestoreMode::Recovery
+        } else {
+            LiveRestoreMode::Reentry
+        };
+        self.phase = if assets_ready(world, area)
+            && let Some(instance) = build_area(world, area, mode)
+        {
+            Phase::Build {
+                instance,
+                deadline: Instant::now() + BUILD_TIMEOUT,
+                recovery,
+            }
+        } else {
+            Phase::Failed
+        };
+    }
+
+    fn finish_build(
+        &mut self,
+        world: &mut World,
+        instance: Entity,
+        deadline: Instant,
+        recovery: bool,
+    ) {
+        let area = if recovery {
+            self.departure.area
+        } else {
+            self.arrival.area
+        };
+        if world
+            .get::<AreaInstance>(instance)
+            .is_some_and(AreaInstance::ready)
+        {
+            if recovery {
+                self.report_failure(world);
+                return;
+            }
+            if let Some(position) = probe_landing(world, instance, self.arrival.probe) {
+                commit(world, self.arrival, position);
+                info!(
+                    "AREA TRANSFER {:?} -> {:?}: {:.1} ms to commit",
+                    self.departure.area,
+                    area,
+                    self.started.elapsed().as_secs_f64() * 1000.0
+                );
+                self.phase = Phase::FadeIn(0.0);
+                return;
+            }
+        } else if Instant::now() < deadline {
+            return;
+        }
+        warn!("Could not finish building or find a clear landing in {area:?}");
+        remove_area(world, instance);
+        world
+            .resource_mut::<LiveAreaRecords>()
+            .set_absent(area, true);
+        if recovery {
+            self.phase = Phase::Failed;
+        } else {
+            self.build(world, self.departure.area, true);
+        }
+    }
+
+    fn report_failure(&mut self, world: &mut World) {
+        let mut players = world.query::<(&mut Player, &mut Dodge, &mut Transform)>();
+        let (mut player, mut dodge, mut pose) = players
+            .single_mut(world)
+            .expect("departure keeps the player resident");
+        if self.arrival.portal.is_none() {
+            player.respawn(&mut dodge, &mut pose, self.departure.pose.translation);
+            player.area = self.departure.area;
+            player.interior_ground = Some(self.departure.pose);
+            player.grounded = true;
+        }
+        *pose = self.departure.pose;
+        world.resource_scope(|world, catalog: Mut<DialogueCatalog>| {
+            world
+                .resource_mut::<Dialogue>()
+                .show_notice(&catalog, self.arrival.notice);
+        });
+        self.phase = Phase::FadeIn(0.0);
+    }
+
+    fn failure_input(&mut self, world: &mut World) {
+        let keys = world.resource::<ButtonInput<KeyCode>>();
+        if keys.just_pressed(KeyCode::Escape) {
+            world
+                .resource_mut::<NextState<GameState>>()
+                .set(GameState::Loading);
+        } else if keys.just_pressed(KeyCode::Enter) {
+            self.build(world, self.departure.area, true);
+        }
+    }
+}
+
+fn assets_ready(world: &World, area: Area) -> bool {
+    world.resource::<GameAssets>().area_assets_ready(
+        area,
+        world.resource::<AssetServer>(),
+        world.resource::<Assets<Gltf>>(),
+    )
+}
+
+fn probe_landing(world: &mut World, instance: Entity, probe: Vec3) -> Option<Vec3> {
+    world
+        .run_system_once(
+            move |player: Single<(Entity, &Collider), With<Player>>,
+                  colliders: Query<
+                (Entity, Option<&AreaMember>, Option<&ColliderOf>),
+                With<Collider>,
+            >,
+                  terrain: Query<(), With<AreaTerrain>>,
+                  spatial: SpatialQuery| {
+                let (entity, capsule) = *player;
+                let owner = AreaMember(instance);
+                let terrain_filter = SpatialQueryFilter::from_excluded_entities(
+                    colliders.iter().filter_map(|(candidate, member, body)| {
+                        let support = member == Some(&owner)
+                            && terrain.contains(body.map_or(candidate, |body| body.body));
+                        (!support).then_some(candidate)
+                    }),
+                );
+                let height = crate::terrain::walkable_height(
+                    &spatial,
+                    &terrain_filter,
+                    probe,
+                    LANDING_RANGE_M,
+                    PLAYER_GROUND_OFFSET,
+                )?;
+                let position = probe.with_y(height);
+                let clearance = SpatialQueryFilter::from_excluded_entities([entity]);
+                spatial
+                    .shape_intersections(capsule, position, Quat::IDENTITY, &clearance)
+                    .is_empty()
+                    .then_some(position)
+            },
+        )
+        .expect("a landing probe needs the resident player and physics")
+}
+
+fn commit(world: &mut World, arrival: Arrival, position: Vec3) {
+    let mut players = world.query::<(&mut Player, &mut Dodge, &mut Transform)>();
+    let (mut player, mut dodge, mut pose) = players
+        .single_mut(world)
+        .expect("transfer keeps the player resident");
+    player.respawn(&mut dodge, &mut pose, position);
+    player.area = arrival.area;
+    player.grounded = true;
+    if arrival.area != Area::Surface {
+        player.interior_ground = Some(*pose);
+    }
+    if let Some(yaw) = arrival.yaw {
+        let mut orbit = world.resource_mut::<Orbit>();
+        orbit.yaw = yaw;
+        orbit.pitch = LANDING_CAMERA_PITCH;
+    }
+    let mut journal = world.resource_mut::<QuestJournal>();
+    match arrival.portal {
+        Some(DungeonTarget::Hatch) => journal.record(QuestAction::EnteredRelay),
+        Some(DungeonTarget::Exit) => journal.offer_cavern_report(),
+        Some(DungeonTarget::WormNestEntrance) => journal.record(QuestAction::EnteredWormNest),
+        _ => {}
+    }
+}
+
+#[derive(Component)]
+pub(crate) struct TransferOverlay;
+
+#[derive(Component)]
+struct TransferLabel;
+
+fn spawn_overlay(mut commands: Commands) {
+    commands
+        .spawn((
+            TransferOverlay,
+            DespawnOnExit(GameState::Transferring),
+            GlobalZIndex(120),
+            BackgroundColor(Color::NONE),
+            Node {
+                position_type: PositionType::Absolute,
+                width: percent(100),
+                height: percent(100),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+        ))
+        .with_child((
+            TransferLabel,
+            Text::default(),
+            Visibility::Hidden,
+            crate::ui::text_style(22.0),
+        ));
+}
+
+fn sync_overlay(world: &mut World, phase: &Phase) {
+    let (alpha, label) = match phase {
+        Phase::FadeOut(elapsed) => (elapsed / FADE_SECONDS, ""),
+        Phase::Build { .. } => (1.0, "Preparing area…"),
+        Phase::Failed => (
+            1.0,
+            "Area unavailable. Enter: Retry · Esc: Restore checkpoint",
+        ),
+        Phase::FadeIn(elapsed) => (1.0 - elapsed / FADE_SECONDS, ""),
+    };
+    let mut overlay = world.query_filtered::<&mut BackgroundColor, With<TransferOverlay>>();
+    if let Ok(mut background) = overlay.single_mut(world) {
+        background.0 = Color::BLACK.with_alpha(alpha);
+    }
+    let mut labels = world.query_filtered::<(&mut Text, &mut Visibility), With<TransferLabel>>();
+    if let Ok((mut text, mut visibility)) = labels.single_mut(world) {
+        text.set_if_neq(Text::new(label));
+        visibility.set_if_neq(if label.is_empty() {
+            Visibility::Hidden
+        } else {
+            Visibility::Inherited
+        });
+    }
+}

@@ -263,7 +263,12 @@ impl Plugin for GameUiPlugin {
         .init_resource::<PauseConfirm>()
         .add_systems(OnEnter(GameState::Paused), reset_pause_selection)
         .add_systems(OnExit(GameState::Paused), close_pause_confirm)
-        .add_systems(PreUpdate, pause.after(bevy::input::InputSystems))
+        .add_systems(
+            PreUpdate,
+            pause
+                .after(bevy::input::InputSystems)
+                .run_if(crate::world::transfer::input_unlocked),
+        )
         .add_systems(
             PreUpdate,
             pause_menu_input
@@ -985,6 +990,7 @@ fn refresh_compass(
     let visible = matches!(
         state.get(),
         GameState::Playing
+            | GameState::Transferring
             | GameState::Paused
             | GameState::Looting
             | GameState::Storage
@@ -1042,6 +1048,7 @@ pub(super) fn refresh_status_bars(
     let show_bars = matches!(
         state.get(),
         GameState::Playing
+            | GameState::Transferring
             | GameState::Paused
             | GameState::Looting
             | GameState::Storage

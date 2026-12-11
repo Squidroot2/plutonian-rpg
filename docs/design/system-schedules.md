@@ -53,7 +53,7 @@ the player menu and dialogue are separate from `GameState`.
 The world can continue with the player menu open,
 while open dialogue suppresses the systems that explicitly check for it.
 
-[`PlayerPlugin`](../../src/player/player.rs) registers `freeze` on entry to the seven modal states marked below
+[`PlayerPlugin`](../../src/player/player.rs) registers `freeze` on entry to the states marked below
 and `resume` on exit.
 `freeze` clears movement input and pauses animation players;
 `resume` resumes their playback.
@@ -66,7 +66,8 @@ the normal UI sends that request only from `Sleeping`.
 | `Boot` | Desktop launch. `ContentPlugin` requests the catalogs on entry; `prepare_catalogs` waits for them, validates them, and inserts them as resources ([`src/content/content.rs`](../../src/content/content.rs)). | Requests `Title` on success or `Failed` on error; no exit hook. | No / No |
 | `Title` | Successful boot, pause's Quit to Title, or a rejected checkpoint during loading. `TitlePlugin` builds the screen on entry and enables title, name, profession, and save-picker UI ([`src/ui/title/title.rs`](../../src/ui/title/title.rs), [`src/ui/title/profession.rs`](../../src/ui/title/profession.rs), [`src/ui/title/picker.rs`](../../src/ui/title/picker.rs)). | Confirming a new character or loading a selected save requests `Loading`; title entities despawn on exit. | No / No |
 | `Loading` | New game, save picked in `Title` or `Paused`, or Continue from `GameOver`. `LoadingPlugin` waits for assets, scenes and collision readiness ([`src/loading.rs`](../../src/loading.rs)). | Requests `Playing` when ready, `Failed` on load error, or `Title` for a rejected checkpoint. Grounding and successful restoration are described [below](#startup-and-world-construction). | No / No |
-| `Playing` | Successful loading, closing or cancelling a modal, or finishing the sleep fade. Enables gameplay input, simulation, interactions, combat, progression and the player menu. | `cancel_attacks`, `cancel_blocking`, `clear_effects` and player-menu hiding run on exit ([`src/weapon.rs`](../../src/weapon.rs), [`src/blocking.rs`](../../src/blocking.rs), [`src/combat_feedback.rs`](../../src/combat_feedback.rs), [`src/ui/menu_ui.rs`](../../src/ui/menu_ui.rs)). | No / Yes, if a valid request exists and no transition is pending |
+| `Playing` | Successful loading, finishing an Area transfer, closing or cancelling a modal, or finishing the sleep fade. Enables gameplay input, simulation, interactions, combat, progression and the player menu. | `cancel_attacks`, `cancel_blocking`, `clear_effects` and player-menu hiding run on exit ([`src/weapon.rs`](../../src/weapon.rs), [`src/blocking.rs`](../../src/blocking.rs), [`src/combat_feedback.rs`](../../src/combat_feedback.rs), [`src/ui/menu_ui.rs`](../../src/ui/menu_ui.rs)). | No / Yes, if a valid request exists and no transition is pending |
+| `Transferring` | An accepted portal or interior fall request starts after the departure frame's gameplay consequences settle. An Area fades out while the player and session stay resident ([`src/world/transfer.rs`](../../src/world/transfer.rs)). | Returns to `Playing` after the destination commits or the source is restored. A failed source recovery offers retry or an explicit return to `Loading`. | Yes / No |
 | `GameOver` | `SavePlugin` schedules `request_game_over` to detect a newly dead player; `DeathScreenPlugin` spawns and fades in the death UI ([`src/save/plugin.rs`](../../src/save/plugin.rs), [`src/ui/death_screen.rs`](../../src/ui/death_screen.rs)). | After the fade, Continue requests `Loading`; the death screen despawns on exit. | No / No |
 | `Paused` | Pause input in `Playing`. `GameUiPlugin` resets selection and enables pause UI; settings and the save picker can open here ([`src/ui/ui.rs`](../../src/ui/ui.rs), [`src/ui/settings.rs`](../../src/ui/settings.rs), [`src/ui/title/picker.rs`](../../src/ui/title/picker.rs)). | Resume requests `Playing`, loading a save requests `Loading`, and Quit to Title requests `Title`. `close_pause_confirm` and `despawn_picker_screen` clean up on exit. | Yes / No |
 | `Looting` | Corpse interaction. `LootUiPlugin` opens the modal for the active `LootTarget` ([`src/interaction.rs`](../../src/interaction.rs), [`src/ui/loot_ui.rs`](../../src/ui/loot_ui.rs)). | Closing or finding an invalid target returns to `Playing`; the modal despawns and `LootTarget` is cleared. | Yes / No |
@@ -88,7 +89,7 @@ and the player-shot and enemy-spit resources ([`src/ranged/ranged.rs`](../../src
 On entering `Loading`, `loading::load` runs after `save::reset_session`,
 so world construction sees the newly selected session ([`src/loading.rs`](../../src/loading.rs), [`src/save/systems.rs`](../../src/save/systems.rs)).
 `loading::check` triggers `SpawnWorld` once assets and catalogs are ready.
-The session creates the player and requests its startup Areas.
+The session creates the player and builds only the Surface Area.
 Each Area dispatches `SpawnAreaContent` to the feature observers that populate it.
 The smoke arena uses the same Surface builder with its alternative layout.
 Shared handles stay in `GameAssets` while Area instances come and go
@@ -100,12 +101,16 @@ then runs `GroundArea` to place its actors and fixtures against local collision.
 Initial Surface grounding also places the player.
 A live rebuild restores its records after grounding
 and waits for any scenes those records add.
-Startup waits for its Area instances and the player scene before requesting `Playing`.
+Startup waits for the Surface instance and the player scene before requesting `Playing`.
 
-The `Loading` → `Playing` transition runs `save::restore_actors` for checkpoint state
+The `Loading` → `Playing` transition runs `save::restore_actors` for resident checkpoint state
 and `quest::sync_dead_npcs` → `quest::effects` for journal presentation
 ([`src/save/systems.rs`](../../src/save/systems.rs), [`src/quest.rs`](../../src/quest.rs)).
 Only the quest pair is chained on that transition.
+Checkpoint records for absent interiors are initialized during session reset
+and applied when those Areas are first built.
+During a transfer, fixed gameplay systems stay gated
+while Avian registers destination colliders on its normal schedule.
 `WorldPlugin` runs `configure_sky_meshes` in `Update` as sky meshes arrive
 ([`src/world/world.rs`](../../src/world/world.rs)).
 `GulletMothPlugin` anchors renewed moths in `Playing` `Update` before `enemy::ground_new_encounters`,
@@ -118,6 +123,9 @@ and settles defeated corpses onto walkable cavern floor after `CombatSystems::Re
 - `InputSystems` makes current input available to `ui::pause` and `ui::pause_menu_input`;
   the latter also follows `pause` ([`src/ui/ui.rs`](../../src/ui/ui.rs)).
   `player::input` and `camera::look` follow `pause` in `Playing` ([`src/player/player.rs`](../../src/player/player.rs), [`src/camera.rs`](../../src/camera.rs)).
+  [`input_unlocked`](../../src/world/transfer.rs) gates pause, movement input, camera look, casting, drinking, and ranged input
+  while `Transferring` is pending,
+  because `PreUpdate` runs before Bevy applies the transition.
   `powers_ui::navigate` also follows `pause` so the tab switch and close shortcuts take effect before row navigation.
   Keyboard and pointer selection both request `SelectPower`;
   the observer updates the player before the menu and HUD refresh ([`src/ui/powers_ui.rs`](../../src/ui/powers_ui.rs), [`src/powers.rs`](../../src/powers.rs)).

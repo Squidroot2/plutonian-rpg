@@ -4,6 +4,7 @@ use crate::{
     inventory::{Pickup, PickupArea, pickup_scene, spawn_pickup_with_scene},
     loading::{GameAssets, PendingScene},
     quest::Beacon,
+    save::{LiveRestoreMode, capture_area_records},
     storage::{RackDisplay, WeaponRackStorage},
     world::{AreaInstance, AreaMember, SessionEntity, build_area, own_in_area, remove_area},
 };
@@ -35,7 +36,7 @@ fn instance(world: &mut World, area: Area) -> Entity {
         .query::<(Entity, &AreaInstance)>()
         .iter(world)
         .find_map(|(entity, instance)| (instance.area == area).then_some(entity))
-        .expect("startup builds every campaign Area")
+        .expect("the requested Area is built")
 }
 
 fn wait_for_area(app: &mut App, instance: Entity) {
@@ -54,23 +55,24 @@ fn relay_builds_independently_and_owns_detached_children_and_loose_pickups() {
         .query_filtered::<Entity, With<Player>>()
         .single(world)
         .expect("player");
-    let relay = instance(world, Area::OldRelay);
-    let nest = instance(world, Area::WormNest);
     let surface = instance(world, Area::Surface);
-    remove_area(world, relay);
-    remove_area(world, nest);
     // Leave an unrelated scene permanently pending to exercise the local wait.
     let pending = world
         .spawn((PendingScene, SessionEntity, AreaMember(surface)))
         .id();
-    let canceled = build_area(world, Area::OldRelay).expect("Relay can build with warm assets");
+    let canceled = build_area(world, Area::OldRelay, LiveRestoreMode::Reentry)
+        .expect("Relay can build with warm assets");
     remove_area(world, canceled);
-    let relay = build_area(world, Area::OldRelay).expect("Relay can build after cancellation");
+    let relay = build_area(world, Area::OldRelay, LiveRestoreMode::Reentry)
+        .expect("Relay can build after cancellation");
     assert_ne!(relay, canceled);
     wait_for_area(&mut app, relay);
 
     let world = app.world_mut();
-    assert_eq!(build_area(world, Area::OldRelay), Some(relay));
+    assert_eq!(
+        build_area(world, Area::OldRelay, LiveRestoreMode::Reentry),
+        Some(relay)
+    );
     let (child, light, collider, actor) = relay_members(world, relay);
     world.entity_mut(child).remove::<ChildOf>();
     let loose = spawn_loose_stack(world);
@@ -80,6 +82,7 @@ fn relay_builds_independently_and_owns_detached_children_and_loose_pickups() {
         .id();
     own_in_area(&mut world.commands(), transient, Area::OldRelay);
     world.flush();
+    capture_area_records(world, Area::OldRelay);
     remove_area(world, relay);
     for removed in [relay, child, light, collider, actor, loose, transient] {
         assert!(world.get_entity(removed).is_err());
@@ -88,7 +91,8 @@ fn relay_builds_independently_and_owns_detached_children_and_loose_pickups() {
     assert!(world.get::<PendingScene>(pending).is_some());
     assert!(world.get::<AreaInstance>(surface).is_some());
 
-    let rebuilt = build_area(world, Area::OldRelay).expect("Relay can rebuild");
+    let rebuilt =
+        build_area(world, Area::OldRelay, LiveRestoreMode::Reentry).expect("Relay can rebuild");
     wait_for_area(&mut app, rebuilt);
     let world = app.world_mut();
     let mut pickups = world.query::<(&Pickup, &PickupArea, &AreaMember)>();
@@ -187,8 +191,10 @@ fn rebuilding_surface_restores_the_rack_and_existing_quest_effects() {
     journal.record(QuestAction::RecoveredCore);
     journal.record(QuestAction::ReturnedCore);
     assert!(journal.beacon_powered());
+    capture_area_records(world, Area::Surface);
     remove_area(world, surface);
-    let rebuilt = build_area(world, Area::Surface).expect("Surface can rebuild");
+    let rebuilt =
+        build_area(world, Area::Surface, LiveRestoreMode::Reentry).expect("Surface can rebuild");
     wait_for_area(&mut app, rebuilt);
     let world = app.world_mut();
     assert_racked_spear(world, Some(AreaMember(rebuilt)));
@@ -220,10 +226,17 @@ fn assert_racked_spear(world: &mut World, expected_owner: Option<AreaMember>) {
 }
 
 #[test]
-fn first_on_demand_build_seeds_checkpoint_pickups_after_startup_cancellation() {
+fn first_entry_after_checkpoint_load_restores_absent_pickups() {
     let mut app = playing_campaign();
     let world = app.world_mut();
     spawn_loose_stack(world);
+    capture_area_records(world, Area::OldRelay);
+    let pickup = world
+        .query::<(Entity, &PickupArea)>()
+        .iter(world)
+        .find_map(|(entity, area)| (area.0 == Area::OldRelay).then_some(entity))
+        .expect("one Relay loose stack");
+    world.despawn(pickup);
     let bed = world
         .query_filtered::<Entity, With<Bed>>()
         .single(world)
@@ -243,38 +256,114 @@ fn first_on_demand_build_seeds_checkpoint_pickups_after_startup_cancellation() {
             .iter()
             .any(|pickup| pickup.area == Area::OldRelay)
     );
-    world
-        .resource_mut::<NextState<GameState>>()
-        .set(GameState::Loading);
-    let mut loading_relay = None;
-    step_until(&mut app, 10_000, |world| {
-        loading_relay = world
-            .query::<(Entity, &AreaInstance)>()
-            .iter(world)
-            .find_map(|(entity, area)| (area.area == Area::OldRelay).then_some(entity));
-        loading_relay.is_some()
-    });
+    load_session(&mut app);
+    assert_resident(app.world_mut(), Area::Surface);
+    for action in [
+        QuestAction::TalkedToNemi,
+        QuestAction::RecoveredCore,
+        QuestAction::ReturnedCore,
+    ] {
+        app.world_mut()
+            .resource_mut::<QuestJournal>()
+            .record(action);
+    }
+    use_dungeon(&mut app, DungeonTarget::Hatch);
+    wait_for_transfer(&mut app, Area::OldRelay);
     let world = app.world_mut();
-    let canceled = loading_relay.expect("startup created the Relay instance");
-    assert!(
-        !world
-            .get::<AreaInstance>(canceled)
-            .expect("Relay instance")
-            .ready()
-    );
-    remove_area(world, canceled);
-    assert!(
-        !world
-            .resource::<crate::save::LiveAreaRecords>()
-            .is_absent(Area::OldRelay)
-    );
-    let relay = build_area(world, Area::OldRelay).expect("warm Relay assets");
-    wait_for_area(&mut app, relay);
-    let world = app.world_mut();
+    let relay = instance(world, Area::OldRelay);
     let mut pickups = world.query::<(&Pickup, &AreaMember)>();
     let (stack, _) = pickups
         .iter(world)
         .find(|(stack, owner)| stack.item == ItemKind::Battery && owner.0 == relay)
         .expect("first build restores the Relay checkpoint stack");
     assert_eq!(stack.quantity, 2);
+}
+
+#[test]
+fn failed_preparation_and_duplicate_requests_keep_the_resident_run_consistent() {
+    let mut app = playing_campaign();
+    let world = app.world_mut();
+    power_relay(world);
+    let source = instance(world, Area::Surface);
+    let hatch = dungeon_entity(world, DungeonTarget::Hatch);
+    let relay = world.resource_mut::<GameAssets>().relay.take();
+    world.trigger(UseDungeonTarget(hatch));
+    wait_for_transfer(&mut app, Area::Surface);
+    let world = app.world_mut();
+    assert_eq!(instance(world, Area::Surface), source);
+    assert!(
+        !world
+            .resource::<QuestJournal>()
+            .has_occurred(QuestAction::EnteredRelay)
+    );
+    assert_eq!(
+        world.resource::<crate::dialogue::Dialogue>().text(),
+        Some(
+            world
+                .resource::<crate::dialogue::DialogueCatalog>()
+                .notice_text(crate::dungeon::HATCH_OBSTRUCTED)
+        ),
+    );
+    world.resource_mut::<GameAssets>().relay = relay;
+    tap_key(&mut app, KeyCode::KeyE, "e");
+    let shot = outgoing_shot(app.world_mut());
+    app.world_mut().trigger(UseDungeonTarget(hatch));
+    app.world_mut().trigger(UseDungeonTarget(hatch));
+    wait_for_transfer(&mut app, Area::OldRelay);
+    assert!(app.world().get_entity(source).is_err());
+    assert!(app.world().get_entity(shot).is_err());
+    assert!(
+        app.world()
+            .resource::<QuestJournal>()
+            .has_occurred(QuestAction::EnteredRelay)
+    );
+    app.world_mut().trigger(UseDungeonTarget(hatch));
+    app.update();
+    assert!(
+        !app.world()
+            .resource::<crate::world::transfer::Transfer>()
+            .busy()
+    );
+    use_dungeon(&mut app, DungeonTarget::Exit);
+    let player = app.world().player_entity();
+    app.world_mut().write_message(Hit {
+        source: player,
+        target: player,
+        damage: u16::MAX,
+        contact: None,
+    });
+    step_until(&mut app, 10, |world| {
+        *world.resource::<State<GameState>>().get() == GameState::GameOver
+    });
+    assert_resident(app.world_mut(), Area::OldRelay);
+}
+
+fn outgoing_shot(world: &mut World) -> Entity {
+    use bevy::ecs::system::RunSystemOnce;
+    world
+        .run_system_once(
+            |mut commands: Commands,
+             spatial: SpatialQuery,
+             cameras: Query<&Transform, With<crate::camera::FollowCamera>>,
+             player: Single<(Entity, &Player, &Transform)>| {
+                let (source, player, pose) = *player;
+                crate::ranged::spawn_power_projectile(
+                    &mut commands,
+                    &spatial,
+                    &cameras,
+                    None,
+                    source,
+                    player.area,
+                    pose,
+                    1,
+                    0.0,
+                    10.0,
+                );
+            },
+        )
+        .expect("spawn a player-owned projectile through the real shot path");
+    world
+        .query_filtered::<Entity, With<crate::ranged::RangedShot>>()
+        .single(world)
+        .expect("one outgoing projectile")
 }

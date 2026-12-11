@@ -53,6 +53,7 @@ impl Plugin for PlayerPlugin {
             .add_systems(OnEnter(GameState::Crafting), freeze)
             .add_systems(OnEnter(GameState::SleepMenu), freeze)
             .add_systems(OnEnter(GameState::Sleeping), freeze)
+            .add_systems(OnEnter(GameState::Transferring), freeze)
             .add_systems(OnExit(GameState::Paused), resume)
             .add_systems(OnExit(GameState::Looting), resume)
             .add_systems(OnExit(GameState::Storage), resume)
@@ -60,10 +61,12 @@ impl Plugin for PlayerPlugin {
             .add_systems(OnExit(GameState::Crafting), resume)
             .add_systems(OnExit(GameState::SleepMenu), resume)
             .add_systems(OnExit(GameState::Sleeping), resume)
+            .add_systems(OnExit(GameState::Transferring), resume)
             .add_systems(
                 PreUpdate,
                 input
                     .after(crate::ui::pause)
+                    .run_if(crate::world::transfer::input_unlocked)
                     .run_if(in_state(GameState::Playing)),
             )
             .add_systems(FixedUpdate, movement.run_if(in_state(GameState::Playing)))
@@ -153,6 +156,8 @@ pub(crate) struct NewBackground(pub(crate) Option<crate::content::BackgroundId>)
 )]
 pub struct Player {
     pub(crate) area: Area,
+    /// Safe departure pose for rolling back an interior fall.
+    pub(crate) interior_ground: Option<Transform>,
     pub velocity: Vec3,
     pub grounded: bool,
     pub(crate) pace: Pace,
@@ -207,6 +212,7 @@ impl PlayerWorldExt for World {
 impl Player {
     pub(crate) fn respawn(&mut self, dodge: &mut Dodge, transform: &mut Transform, start: Vec3) {
         self.area = Area::Surface;
+        self.interior_ground = None;
         transform.translation = start;
         self.velocity = Vec3::ZERO;
         self.jumping = false;

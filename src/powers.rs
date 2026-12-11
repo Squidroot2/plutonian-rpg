@@ -124,6 +124,7 @@ impl Plugin for PowersPlugin {
         app.add_systems(
             PreUpdate,
             cast.after(crate::ui::pause)
+                .run_if(crate::world::transfer::input_unlocked)
                 .run_if(in_state(GameState::Playing))
                 .run_if(no_dialogue),
         )

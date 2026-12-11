@@ -7,6 +7,7 @@ use crate::{
     inventory::Pickup,
     player::{PLAYER_GROUND_OFFSET, Player, PlayerWorldExt},
     save::{Bed, EncounterId, SaveAtBed},
+    world::{Area, transfer::Transfer},
 };
 use bevy::{
     asset::{AssetApp, AssetPlugin, io::AssetSourceBuilder},
@@ -154,6 +155,22 @@ pub(crate) fn step_until(
         std::thread::yield_now();
     }
     panic!("condition did not hold within {budget} steps");
+}
+
+/// A ready collider or new player Area alone does not mean input has unlocked.
+pub(crate) fn wait_for_playable_area(app: &mut App, area: Area) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    step_until(app, 10_000, |world| {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "transfer to {area:?} timed out"
+        );
+        let player = world.actor_data::<Player>();
+        *world.resource::<State<crate::GameState>>().get() == crate::GameState::Playing
+            && !world.resource::<Transfer>().busy()
+            && player.area == area
+            && player.grounded
+    });
 }
 
 /// Tap a key through the keyboard events the headless app reads each frame.

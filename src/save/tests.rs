@@ -3586,6 +3586,11 @@ fn reload_with_placements(dir: &TestDirectory, placements: &Placements, save: Sn
     fresh
         .run_system_once(restore_actors)
         .expect("restore actors after reset_session");
+    // This fixture constructs all its actors in one pass; initialize the
+    // interior actors as the in-game builder would on first entry.
+    for area in [Area::OldRelay, Area::WormNest] {
+        restore_area_records(&mut fresh, area, LiveRestoreMode::Reentry);
+    }
     fresh
 }
 
@@ -3888,7 +3893,6 @@ fn contributed_reward(amount: u16) -> ExperienceReward {
 fn moth_flight(home: Transform) -> crate::gullet_moth::BoundedFlight {
     crate::gullet_moth::BoundedFlight::new(
         home,
-        Area::WormNest,
         crate::enemy::Bite {
             range: 1.0,
             windup: 0.5,
@@ -5489,6 +5493,19 @@ fn loading_a_run_replaces_live_records() {
     let dir = TestDirectory::new();
     let (mut world, bed, _, _) = bed_world(dir.path());
     interact_with(&mut world, bed);
+    let expected = LiveAreaRecords::for_new_session(
+        world.resource::<RunSave>().checkpoint(),
+        world.resource::<Placements>(),
+        &[],
+    );
+    let roach = find_encounter(
+        &mut world,
+        EncounterId::Added(ContentId::new("relay_roach")),
+    );
+    world
+        .get_mut::<Health>(roach)
+        .expect("roach health")
+        .set_current(1.0);
     capture_area_records(&mut world, Area::OldRelay);
     assert!(
         world
@@ -5501,8 +5518,5 @@ fn loading_a_run_replaces_live_records() {
 
     reset_session(&mut world);
 
-    assert_eq!(
-        world.resource::<LiveAreaRecords>(),
-        &LiveAreaRecords::default()
-    );
+    assert_eq!(world.resource::<LiveAreaRecords>(), &expected);
 }
