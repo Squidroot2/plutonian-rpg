@@ -394,7 +394,7 @@ Run `python3 scripts/saves/golden_saves.py` to build each fixture as `<scenario>
 directly under the disposable, Git-ignored `target/golden-saves/` directory.
 The generator validates the complete new set before replacing its direct `.save` entries,
 so a failed fixture leaves the previous successful set available.
-Use `scripts/play_golden_saves.sh` to build the set and launch the game with that directory;
+Use `scripts/play_golden_saves.ps1` to build the set and launch the game with that directory;
 its numbered scenario list matches the **Load Game** order.
 The override applies to listing, loading, saving, and deletion.
 Keep captures in a separate directory so rebuilding fixtures does not remove them.

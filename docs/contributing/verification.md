@@ -1,6 +1,8 @@
 # Verification
 
 These commands can be run from the repository root with Rust 1.100 or newer.
+PowerShell 7 (`pwsh`) on `PATH` is required for the smoke scenarios and the golden-saves launcher;
+install PowerShell 7 for your platform if `pwsh` is not found.
 
 ```sh
 cargo run --locked # launches the game. The default build excludes the desktop smoke scenarios; they are behind the `smoke` Cargo feature.
@@ -14,9 +16,9 @@ cargo build --locked --profile profiling --features trace-chrome # also `trace` 
 cargo clippy --locked --workspace --all-targets --all-features # runs lint checks.
 cargo clippy --locked --workspace --all-targets # runs lint checks with default features.
 cargo run --locked --bin plutonian-sim > /tmp/plutonian-sim.md
-scripts/smoke.sh test
-scripts/smoke.sh world
-scripts/smoke.sh nemi
+pwsh scripts/smoke.ps1 test
+pwsh scripts/smoke.ps1 world
+pwsh scripts/smoke.ps1 nemi
 cargo run --locked -p plutonian-assets # validates the checked-in GLBs and their gameplay contracts.
 ```
 
@@ -107,8 +109,8 @@ especially when you need screenshots.
 Run one scenario at a time from the repository root:
 
 ```sh
-scripts/smoke.sh world
-scripts/smoke.sh world --windowed --no-screenshots
+pwsh scripts/smoke.ps1 world
+pwsh scripts/smoke.ps1 world --windowed --no-screenshots
 ```
 
 The wrapper forwards game arguments after the scenario name.
@@ -123,7 +125,7 @@ so use `--windowed` on a shared desktop.
 You can switch away from the window or close it through the window manager.
 
 Run the wrapper outside the agent sandbox.
-It checks for `/dev/dri` before launching, even for a software Vulkan run.
+On Linux it checks for `/dev/dri` before launching, even for a software Vulkan run.
 Sandboxes that hide those devices can cause a missing-GPU error on a working host;
 rerun outside the sandbox before diagnosing the host.
 
@@ -145,7 +147,7 @@ lavapipe_icd=/usr/share/vulkan/icd.d/lvp_icd.json
 VK_DRIVER_FILES="$lavapipe_icd" vulkaninfo --summary
 env -u WAYLAND_DISPLAY VK_DRIVER_FILES="$lavapipe_icd" WGPU_BACKEND=vulkan \
   xvfb-run -a -s '-screen 0 1280x800x24' \
-  scripts/smoke.sh test --windowed --no-screenshots
+  pwsh scripts/smoke.ps1 test --windowed --no-screenshots
 ```
 
 `vulkaninfo` and the game's adapter log should identify `llvmpipe`.

@@ -12,7 +12,7 @@ The launcher resolves the repository root and can be called by path from any dir
 ## Launch all scenarios
 
 ```sh
-scripts/play_golden_saves.sh
+pwsh scripts/play_golden_saves.ps1
 ```
 
 The script builds the fixtures and launches the normal game with
@@ -122,7 +122,7 @@ cargo run --locked --features headless --bin plutonian-golden-capture -- after-b
        mv "$capture_dir/fixture.json" golden-saves/before-caverns/before-caverns.json
    ```
 
-4. Run `scripts/play_golden_saves.sh` to build the saves and launch the full set.
+4. Run `pwsh scripts/play_golden_saves.ps1` to build the saves and launch the full set.
    Verify the `before-caverns` row opens at the expected state.
    Commit the JSON fixture.
 
