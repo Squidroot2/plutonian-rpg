@@ -13,7 +13,7 @@ use crate::{
     inventory::{Inventory, ItemKind, Pickup},
     player::{Player, PlayerRead, PlayerWrite},
     quest::{QuestAction, QuestJournal},
-    save::{ActiveBed, Bed},
+    save::{ActiveBed, Bed, CheckpointBed, checkpoint_origin},
     storage::{ChestId, WeaponRack},
     trading::{ActiveMerchant, Merchant, ShopUnlocks},
     ui::menu_ui::PlayerMenu,
@@ -180,12 +180,13 @@ struct Candidate {
     rack: Has<WeaponRack>,
     station: Option<&'static RecipeStation>,
     bed: Has<Bed>,
+    checkpoint: Option<&'static CheckpointBed>,
 }
 
 impl CandidateItem<'_, '_> {
     fn interaction(
         &self,
-        _area: Area,
+        area: Area,
         quest: &QuestJournal,
         catalog: &DialogueCatalog,
     ) -> Option<(InteractionTarget, Vec3)> {
@@ -226,7 +227,15 @@ impl CandidateItem<'_, '_> {
             (InteractionTarget::WeaponRack, 0.0)
         } else if let Some(&station) = self.station {
             (InteractionTarget::Craft(station), 0.0)
-        } else if self.bed {
+        // A checkpoint bed is a candidate only in the Area its identity
+        // resolves to, matching the sleep systems' dispatch check, so
+        // the menu never opens for a bed that would refuse both choices.
+        // Plain beds belong to the resident instance via `belongs_to`.
+        } else if self.bed
+            && self.checkpoint.is_none_or(|bed| {
+                checkpoint_origin(bed.0).is_some_and(|origin| origin.area == area)
+            })
+        {
             (InteractionTarget::Bed, 0.0)
         } else {
             return None;

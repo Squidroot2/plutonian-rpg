@@ -113,12 +113,11 @@ pub(crate) fn save_at_bed(
         return;
     };
     // Nemi may be absent with her Area; her checkpoint state then comes
-    // from the absent records below instead of a resident capture.
+    // from the absent records below instead of a resident capture. When
+    // neither source has her, snapshot validation rejects the save and
+    // the player gets the normal "Could not save." notice below.
     let resident_nemi = nemi.single().ok();
     let mut merged_npcs = live.absent_npcs();
-    if resident_nemi.is_none() && !merged_npcs.contains_key(&NpcId::Nemi) {
-        return;
-    }
     // Record the rest on a journal clone so the checkpoint includes the
     // outcome without mutating live state: if the write below fails, the
     // clone is dropped and the live journal still shows the quest active.

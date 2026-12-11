@@ -32,7 +32,7 @@ use crate::{
         REST_BEFORE_THE_RELAY, TOVANS_CRAFTING, TOVANS_MYCELIUM, WALK_THE_LOOP,
         restore_test_journal, test_relay_journal,
     },
-    save::{ActiveBed, Bed, RespawnClock},
+    save::{ActiveBed, Bed, CheckpointBed, RespawnClock, STARTING_TENT_BED, TEST_WORM_NEST_BED},
     storage::{ChestId, ChestStorage, StoragePlugin},
     test_app::finish_app,
     trading::{ActiveMerchant, BuyFromMerchant, Scrip, ShopUnlocks, TradingPlugin, item_prices},
@@ -257,6 +257,38 @@ fn bed_requires_the_interact_key_and_clear_reach() {
     assert_eq!(
         *app.world().resource::<State<GameState>>().get(),
         GameState::SleepMenu
+    );
+}
+
+#[test]
+fn checkpoint_beds_from_other_areas_are_not_interaction_candidates() {
+    let mut app = test_app();
+    // The player stands on the Surface: an interior checkpoint bed and
+    // a bed with an unknown identity must never be offered, matching
+    // the sleep systems' refusal, while the tent bed still is.
+    app.world_mut().spawn((
+        CheckpointBed(TEST_WORM_NEST_BED),
+        Transform::from_xyz(0.0, 0.45, -2.0),
+    ));
+    app.world_mut().spawn((
+        CheckpointBed(ContentId::new("no_such_bed")),
+        Transform::from_xyz(2.0, 0.45, 0.0),
+    ));
+    let tent_bed = app
+        .world_mut()
+        .spawn((
+            CheckpointBed(STARTING_TENT_BED),
+            Transform::from_xyz(-2.0, 0.45, 0.0),
+        ))
+        .id();
+    for _ in 0..3 {
+        app.update();
+    }
+
+    assert_eq!(
+        app.world().resource::<Nearby>().0,
+        Some((tent_bed, InteractionTarget::Bed)),
+        "only the bed resolving to the player's Area is offered"
     );
 }
 
