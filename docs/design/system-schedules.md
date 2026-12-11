@@ -362,7 +362,13 @@ and [Respawning](respawning.md) and [Shops](shops.md) for sleep's effects.
   The deferred flush makes navigation's queued changes available before the remaining UI work;
   `TradingPlugin` applies buy and sell requests through `apply_buy` and `apply_sell` observers
   ([`src/ui/trade_ui.rs`](../../src/ui/trade_ui.rs), [`src/trading.rs`](../../src/trading.rs)).
-  `StorageUiPlugin` refreshes and scrolls in `Storage`;
+  `StorageUiPlugin` chains `refresh` → `ApplyDeferred` → `reconcile_selection` → `navigate` →
+  `select_hovered` → `reconcile_selection` → `scroll_selected_into_view` → `style_buttons` → `scroll`
+  in `Storage`, resetting the selection as the panel opens.
+  The deferred flush makes `refresh`'s queued row spawns queryable by `select_hovered` in the same frame,
+  and pointer clicks and keyboard activation both send `StorageTransfer` requests
+  that the `apply_storage_transfer` observer applies
+  ([`src/ui/storage_ui.rs`](../../src/ui/storage_ui.rs)).
   `StoragePlugin` also runs `sync_rack_display` in `Update` without a modal-state gate
   ([`src/ui/storage_ui.rs`](../../src/ui/storage_ui.rs), [`src/storage.rs`](../../src/storage.rs)).
 - `CraftingUiPlugin` processes keyboard actions before refreshing recipe counts and button styles.

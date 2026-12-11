@@ -1196,6 +1196,7 @@ mod tests {
                 .expect("storage action")
                 .0;
             world.trigger(crate::interaction::pointer_click(button, window, camera));
+            world.flush();
         };
         press_interact(&mut app);
         assert_eq!(app.world().resource::<ActiveChest>().0, Some(lamp));
@@ -1315,6 +1316,7 @@ mod tests {
                 Entity::PLACEHOLDER,
                 Entity::PLACEHOLDER,
             ));
+            world.flush();
         };
         let chest_row = |item, key| StorageRow::Entry(StorageSide::Chest, item, key);
         press_interact(&mut app);
@@ -1384,6 +1386,7 @@ mod tests {
                 .expect("storage action")
                 .0;
             world.trigger(crate::interaction::pointer_click(button, window, camera));
+            world.flush();
         };
         let store = |app: &App, item| {
             let key = app
@@ -1645,6 +1648,79 @@ mod tests {
                 .count(ItemKind::WormMeat),
             1
         );
+    }
+
+    #[test]
+    fn storage_hover_does_not_steal_focus_when_the_hovered_row_leaves_the_list() {
+        let mut app = test_app();
+        let items = crate::content::test_items();
+        app.world_mut()
+            .spawn((ChestId::Lamp, Transform::from_xyz(0.0, 0.0, -1.0)));
+        {
+            let mut chest = app.world_mut().resource_mut::<ChestStorage>();
+            let lamp = chest.get_mut(ChestId::Lamp);
+            *lamp = Inventory::default();
+            assert!(lamp.add(ItemKind::Mycelium, 2, items));
+            assert!(lamp.add(ItemKind::Scrap, 1, items));
+            assert!(lamp.add(ItemKind::MethanePouch, 1, items));
+        }
+        let chest_row = |app: &App, index: usize| {
+            app.world()
+                .resource::<ChestStorage>()
+                .get(ChestId::Lamp)
+                .entries()
+                .nth(index)
+                .map(|entry| StorageRow::Entry(StorageSide::Chest, entry.item, entry.key))
+                .expect("chest row")
+        };
+        let selected = |app: &App| app.world().resource::<StorageUiState>().selected();
+        let button = |app: &mut App, row: StorageRow| {
+            let world = app.world_mut();
+            world
+                .query::<(Entity, &StorageAction)>()
+                .iter(world)
+                .find_map(|(entity, &action)| {
+                    (action == StorageAction::Transfer(row, TransferAmount::One)).then_some(entity)
+                })
+                .expect("storage button")
+        };
+
+        press_interact(&mut app);
+        let first = chest_row(&app, 0);
+        let second = chest_row(&app, 1);
+        let third = chest_row(&app, 2);
+        let second_button = button(&mut app, second);
+        app.world_mut()
+            .entity_mut(second_button)
+            .insert(bevy::picking::hover::PickingInteraction::Hovered);
+        app.update();
+        assert_eq!(selected(&app), Some(second));
+
+        // The hovered row leaves the container and the first row's button
+        // is the one under the stationary pointer now. Reconciliation
+        // lands focus on the row taking the second row's place, and the
+        // row under the pointer must not steal it.
+        let second_key = {
+            let chest = app.world().resource::<ChestStorage>();
+            chest
+                .get(ChestId::Lamp)
+                .entries_of(ItemKind::Scrap)
+                .next()
+                .expect("scrap row")
+                .key
+        };
+        app.world_mut()
+            .resource_mut::<ChestStorage>()
+            .get_mut(ChestId::Lamp)
+            .take_entry(second_key, 1)
+            .expect("scrap entry");
+        let first_button = button(&mut app, first);
+        app.world_mut()
+            .entity_mut(first_button)
+            .insert(bevy::picking::hover::PickingInteraction::Hovered);
+        app.update();
+        app.update();
+        assert_eq!(selected(&app), Some(third));
     }
 
     #[test]

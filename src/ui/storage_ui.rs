@@ -45,6 +45,16 @@ pub(crate) enum StorageAction {
     Close,
 }
 
+/// Request moving `amount` of one row between the backpack and the
+/// destination container. Pointer clicks and keyboard activation both
+/// send it; `apply_storage_transfer` is the only writer of the
+/// backpack and container inventories.
+#[derive(Event)]
+pub(crate) struct StorageTransfer {
+    pub(crate) row: StorageRow,
+    pub(crate) amount: TransferAmount,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum StorageRow {
     Entry(StorageSide, ItemKind, InventoryKey),
@@ -127,38 +137,58 @@ impl StorageUiState {
         }
     }
 
-    fn reconcile_selection(&mut self, chest_rows: &[StorageRow], backpack_rows: &[StorageRow]) {
+    /// The selection these rows imply, as `(active side, row, index)`.
+    /// Computed through a shared borrow so callers can compare before
+    /// writing: a no-op mutable write would mark `StorageUiState`
+    /// changed every frame and defeat the guard in
+    /// `scroll_selected_into_view`.
+    fn desired_selection(
+        &self,
+        chest_rows: &[StorageRow],
+        backpack_rows: &[StorageRow],
+    ) -> (StorageSide, Option<StorageRow>, usize) {
         if let Some(row) = self.selected {
             let rows = rows_for(row.side(), chest_rows, backpack_rows);
             if let Some(index) = rows.iter().position(|&current| current == row) {
-                if self.active_side != row.side() {
-                    self.active_side = row.side();
-                }
-                if self.selected_index != index {
-                    self.selected_index = index;
-                }
-                return;
+                return (row.side(), Some(row), index);
             }
             if !rows.is_empty() {
                 let index = self.selected_index.min(rows.len() - 1);
-                self.select(rows[index], index);
-                return;
+                return (row.side(), Some(rows[index]), index);
             }
             if let Some(&next) = rows_for(other_side(row.side()), chest_rows, backpack_rows).first()
             {
-                self.select(next, 0);
-                return;
+                return (next.side(), Some(next), 0);
             }
-            self.selected = None;
-            return;
+            return (row.side(), None, self.selected_index);
         }
         if let Some(&row) = rows_for(self.active_side, chest_rows, backpack_rows)
             .first()
             .or_else(|| rows_for(other_side(self.active_side), chest_rows, backpack_rows).first())
         {
-            self.select(row, 0);
+            return (row.side(), Some(row), 0);
         }
+        (self.active_side, None, self.selected_index)
     }
+
+    fn reconcile_selection(&mut self, chest_rows: &[StorageRow], backpack_rows: &[StorageRow]) {
+        let desired = self.desired_selection(chest_rows, backpack_rows);
+        self.active_side = desired.0;
+        self.selected = desired.1;
+        self.selected_index = desired.2;
+    }
+}
+
+/// The reconciled selection when it differs from the current one.
+/// Systems write it back only on `Some`, so an idle frame leaves
+/// `StorageUiState` unchanged.
+fn reconciled_selection(
+    ui: &StorageUiState,
+    chest_rows: &[StorageRow],
+    backpack_rows: &[StorageRow],
+) -> Option<(StorageSide, Option<StorageRow>, usize)> {
+    let desired = ui.desired_selection(chest_rows, backpack_rows);
+    (desired != (ui.active_side, ui.selected, ui.selected_index)).then_some(desired)
 }
 
 fn other_side(side: StorageSide) -> StorageSide {
@@ -206,6 +236,7 @@ struct StorageNotice;
 impl Plugin for StorageUiPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<StorageUiState>()
+            .add_observer(apply_storage_transfer)
             .add_systems(OnEnter(GameState::Storage), (reset_selection, open).chain())
             .add_systems(
                 OnExit(GameState::Storage),
@@ -265,6 +296,23 @@ fn current_destination(
         })
 }
 
+/// The one side-to-entries mapping shared by `refresh` (which needs
+/// the quantity/stack/loaded details) and the selection systems
+/// (which only need the row identities).
+fn side_entries(
+    side: StorageSide,
+    destination: Destination,
+    storage: &ChestStorage,
+    rack_storage: &WeaponRackStorage,
+    backpack: &Inventory,
+) -> Vec<RowEntry> {
+    match (side, destination) {
+        (StorageSide::Backpack, _) => inventory_rows(backpack, side),
+        (StorageSide::Chest, Destination::Chest(chest)) => inventory_rows(storage.get(chest), side),
+        (StorageSide::Chest, Destination::Rack) => rack_rows(rack_storage),
+    }
+}
+
 fn side_rows(
     side: StorageSide,
     destination: Destination,
@@ -272,12 +320,10 @@ fn side_rows(
     rack_storage: &WeaponRackStorage,
     backpack: &Inventory,
 ) -> Vec<StorageRow> {
-    let entries = match (side, destination) {
-        (StorageSide::Backpack, _) => inventory_rows(backpack, side),
-        (StorageSide::Chest, Destination::Chest(chest)) => inventory_rows(storage.get(chest), side),
-        (StorageSide::Chest, Destination::Rack) => rack_rows(rack_storage),
-    };
-    entries.into_iter().map(|entry| entry.row).collect()
+    side_entries(side, destination, storage, rack_storage, backpack)
+        .into_iter()
+        .map(|entry| entry.row)
+        .collect()
 }
 
 fn reset_selection(
@@ -492,12 +538,11 @@ fn click(
     active_rack: Res<ActiveRack>,
     chests: Query<&ChestId>,
     racks: Query<(), With<WeaponRack>>,
-    items: Res<Items>,
-    mut storage: ResMut<ChestStorage>,
-    mut rack_storage: ResMut<WeaponRackStorage>,
-    mut backpack: PlayerWrite<Inventory>,
-    mut notice: Query<&mut Text, With<StorageNotice>>,
+    storage: Res<ChestStorage>,
+    rack_storage: Res<WeaponRackStorage>,
+    backpack: PlayerRead<Inventory>,
     mut ui: ResMut<StorageUiState>,
+    mut commands: Commands,
 ) {
     if *state.get() != GameState::Storage
         || !matches!(*next, NextState::Unchanged)
@@ -537,10 +582,34 @@ fn click(
         .position(|&current| current == row)
         .unwrap_or(0);
     ui.select(row, index);
+    commands.trigger(StorageTransfer { row, amount });
+}
+
+fn apply_storage_transfer(
+    event: On<StorageTransfer>,
+    state: Res<State<GameState>>,
+    mut next: ResMut<NextState<GameState>>,
+    active: Res<ActiveChest>,
+    active_rack: Res<ActiveRack>,
+    chests: Query<&ChestId>,
+    racks: Query<(), With<WeaponRack>>,
+    items: Res<Items>,
+    mut storage: ResMut<ChestStorage>,
+    mut rack_storage: ResMut<WeaponRackStorage>,
+    mut backpack: PlayerWrite<Inventory>,
+    mut notice: Query<&mut Text, With<StorageNotice>>,
+) {
+    if *state.get() != GameState::Storage || !matches!(*next, NextState::Unchanged) {
+        return;
+    }
+    let Some(destination) = current_destination(&active, &active_rack, &chests, &racks) else {
+        next.set(GameState::Playing);
+        return;
+    };
     let Some(message) = apply_transfer(
         destination,
-        row,
-        amount,
+        event.row,
+        event.amount,
         &items,
         &mut storage,
         &mut rack_storage,
@@ -596,6 +665,17 @@ fn reconcile_selection(
         next.set(GameState::Playing);
         return;
     };
+    // Rebuilding both row lists only matters when an input that can
+    // change the selection changed; an idle panel stays untouched.
+    let inputs_changed = active.is_changed()
+        || active_rack.is_changed()
+        || storage.is_changed()
+        || rack_storage.is_changed()
+        || backpack.is_changed()
+        || ui.is_changed();
+    if !inputs_changed {
+        return;
+    }
     let chest_rows = side_rows(
         StorageSide::Chest,
         destination,
@@ -610,7 +690,11 @@ fn reconcile_selection(
         &rack_storage,
         &backpack,
     );
-    ui.reconcile_selection(&chest_rows, &backpack_rows);
+    if let Some((side, row, index)) = reconciled_selection(&ui, &chest_rows, &backpack_rows) {
+        ui.active_side = side;
+        ui.selected = row;
+        ui.selected_index = index;
+    }
 }
 
 fn navigate(
@@ -620,15 +704,21 @@ fn navigate(
     active_rack: Res<ActiveRack>,
     chests: Query<&ChestId>,
     racks: Query<(), With<WeaponRack>>,
-    items: Res<Items>,
-    mut storage: ResMut<ChestStorage>,
-    mut rack_storage: ResMut<WeaponRackStorage>,
-    mut backpack: PlayerWrite<Inventory>,
+    storage: Res<ChestStorage>,
+    rack_storage: Res<WeaponRackStorage>,
+    backpack: PlayerRead<Inventory>,
     mut ui: ResMut<StorageUiState>,
     mut next: ResMut<NextState<GameState>>,
-    mut notice: Query<&mut Text, With<StorageNotice>>,
+    mut commands: Commands,
 ) {
     if !matches!(*next, NextState::Unchanged) {
+        return;
+    }
+    let direction = menu_direction(&bindings, &keys);
+    let left = bindings.just_pressed(Control::MenuLeft, &keys);
+    let right = bindings.just_pressed(Control::MenuRight, &keys);
+    let action = bindings.just_pressed(Control::MenuAction, &keys);
+    if direction == 0 && !left && !right && !action {
         return;
     }
     let Some(destination) = current_destination(&active, &active_rack, &chests, &racks) else {
@@ -649,31 +739,25 @@ fn navigate(
         &rack_storage,
         &backpack,
     );
-    ui.reconcile_selection(&chest_rows, &backpack_rows);
-    let direction = menu_direction(&bindings, &keys);
+    if let Some((side, row, index)) = reconciled_selection(&ui, &chest_rows, &backpack_rows) {
+        ui.active_side = side;
+        ui.selected = row;
+        ui.selected_index = index;
+    }
     if direction != 0 {
         ui.move_vertical(&chest_rows, &backpack_rows, direction);
-    } else if bindings.just_pressed(Control::MenuLeft, &keys) {
+    } else if left {
         ui.switch_side(StorageSide::Backpack, &chest_rows, &backpack_rows);
-    } else if bindings.just_pressed(Control::MenuRight, &keys) {
+    } else if right {
         ui.switch_side(StorageSide::Chest, &chest_rows, &backpack_rows);
     }
     // Menu Action is the focused row's one-at-a-time transfer button:
     // Take 1 from the container, Store 1 from the backpack.
-    if bindings.just_pressed(Control::MenuAction, &keys)
-        && let Some(row) = ui.selected
-        && let Some(message) = apply_transfer(
-            destination,
+    if action && let Some(row) = ui.selected {
+        commands.trigger(StorageTransfer {
             row,
-            TransferAmount::One,
-            &items,
-            &mut storage,
-            &mut rack_storage,
-            &mut backpack,
-        )
-        && let Ok(mut notice) = notice.single_mut()
-    {
-        **notice = message;
+            amount: TransferAmount::One,
+        });
     }
 }
 
@@ -693,7 +777,16 @@ fn select_hovered(
         }
     });
     if hovered != ui.last_hovered {
-        if let Some(row) = hovered {
+        // A transfer can despawn the hovered row and slide a sibling
+        // under the stationary pointer. That sibling is not a pointer
+        // move, so re-baseline to it without stealing keyboard focus.
+        let previous_gone = ui.last_hovered.is_some_and(|previous| {
+            lists
+                .iter()
+                .find(|list| list.side == previous.side())
+                .is_none_or(|list| !list.rows.iter().any(|&(row, _, _)| row == previous))
+        });
+        if !previous_gone && let Some(row) = hovered {
             let index = lists
                 .iter()
                 .find(|list| list.side == row.side())
@@ -864,13 +957,7 @@ fn refresh(
         if !changed && !list.is_added() {
             continue;
         }
-        let entries = match (list.side, destination) {
-            (StorageSide::Backpack, _) => inventory_rows(&backpack, list.side),
-            (StorageSide::Chest, Destination::Chest(chest)) => {
-                inventory_rows(storage.get(chest), list.side)
-            }
-            (StorageSide::Chest, Destination::Rack) => rack_rows(&rack_storage),
-        };
+        let entries = side_entries(list.side, destination, &storage, &rack_storage, &backpack);
         for (&EmptyPane(side), mut node) in &mut empty {
             if side == list.side {
                 set_display(&mut node, entries.is_empty());
@@ -1157,5 +1244,20 @@ mod tests {
 
         ui.reconcile_selection(&[], &[]);
         assert_eq!(ui.selected(), None);
+    }
+
+    #[test]
+    fn reconciled_selection_is_none_when_the_focus_already_matches_the_rows() {
+        let chest = [entry(StorageSide::Chest, 1), entry(StorageSide::Chest, 2)];
+        let backpack = [entry(StorageSide::Backpack, 1)];
+        let mut ui = StorageUiState::default();
+        ui.select(chest[1], 1);
+        // No write is owed, so systems leave the resource unchanged and
+        // the scroll guard in `scroll_selected_into_view` stays live.
+        assert_eq!(reconciled_selection(&ui, &chest, &backpack), None);
+        assert_eq!(
+            reconciled_selection(&ui, &chest[..1], &backpack),
+            Some((StorageSide::Chest, Some(chest[0]), 0))
+        );
     }
 }
