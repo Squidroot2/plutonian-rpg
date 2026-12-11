@@ -107,6 +107,11 @@ impl MealEffects {
 pub(crate) struct Meal(Option<MealEffects>);
 
 impl Meal {
+    #[cfg(test)]
+    pub(crate) fn eaten(effects: MealEffects) -> Self {
+        Self(Some(effects))
+    }
+
     pub(crate) fn has_eaten(self) -> bool {
         self.0.is_some()
     }

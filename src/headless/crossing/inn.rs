@@ -4,23 +4,23 @@ use super::{
 };
 use crate::{
     GameState,
-    combat::{Dead, Health},
+    combat::{Dead, Health, Hit},
     content::{ContentId, Locations, NpcId},
     dialogue::{Dialogue, Page, Screen},
     experience::{DiscoveredLocations, Experience},
     food::{EatFood, Meal},
     headless_harness::{
-        SleepMenuChoice, confirm_sleep_choice, open_sleep_menu, place_player, sleep_through_menu,
-        step_until, tap_key,
+        SleepMenuChoice, confirm_sleep_choice, encounter, open_sleep_menu, place_player,
+        sleep_through_menu, step_until, tap_key, wait_for_playable_area,
     },
     interaction::{InteractionTarget, Nearby},
     inventory::{Inventory, ItemKind},
     player::{PLAYER_GROUND_OFFSET, Player, PlayerName, PlayerWorldExt},
     save::{
-        Bed, CROSSING_INN_BED, CheckpointBed, LiveAreaRecords, RespawnClock, RunSave,
+        Bed, CROSSING_INN_BED, CheckpointBed, EncounterId, LiveAreaRecords, RespawnClock, RunSave,
         STARTING_TENT_BED, SaveAtBed, SaveSlot, TEST_WORM_NEST_BED, checkpoint_origin,
     },
-    trading::Merchant,
+    trading::{Merchant, Scrip},
     world::{Area, WorldLayout},
 };
 use bevy::{input::ButtonState, prelude::*};
@@ -198,7 +198,12 @@ fn fresh_run_death_before_first_save_reloads_at_the_starting_point() {
 fn checkpoint_at_the_inn_bed_loads_and_recovers_at_the_inn_without_a_new_save_point() {
     let mut app = playing_game();
     app.world_mut().actor_data_mut::<PlayerName>().0 = "Inn Checkpoint".into();
-    save_at_cot(&mut app);
+    sleep_through_menu(
+        &mut app,
+        Vec3::new(9.45, 0.08, -3.55),
+        "tent cot",
+        SleepMenuChoice::SleepAndSave,
+    );
     let day = app.world().resource::<RespawnClock>().day();
     let directory = app
         .world()
@@ -245,7 +250,12 @@ fn checkpoint_at_an_interior_bed_loads_and_recovers_in_its_area() {
     app.world_mut()
         .resource_mut::<crate::guard::OutpostSecurity>()
         .hostile = true;
-    save_at_cot(&mut app);
+    sleep_through_menu(
+        &mut app,
+        Vec3::new(9.45, 0.08, -3.55),
+        "tent cot",
+        SleepMenuChoice::SleepAndSave,
+    );
     let day = app.world().resource::<RespawnClock>().day();
     let directory = app
         .world()
@@ -313,6 +323,243 @@ fn checkpoint_at_an_interior_bed_loads_and_recovers_in_its_area() {
         "checkpointed guard hostility survives the interior load"
     );
     fs::remove_dir_all(directory).expect("remove test saves");
+}
+
+#[test]
+fn interior_bed_sleep_save_load_and_death_recovery_preserve_the_absent_surface() {
+    let mut app = playing_game();
+    app.world_mut().actor_data_mut::<PlayerName>().0 = "Interior Test".into();
+    let directory = app
+        .world()
+        .resource::<SaveSlot>()
+        .directory()
+        .expect("test save directory")
+        .to_owned();
+    let (keeper, nemi) = stage_defeated_surface(&mut app);
+
+    // Enter the Worm Nest through the cove burrow, leaving the Surface
+    // absent, and clear the vestibule worms so the landing stays quiet
+    // for the sleep menu.
+    place_player(
+        &mut app,
+        crate::worm_nest::SURFACE_RETURN_LEDGE + Vec3::Y * PLAYER_GROUND_OFFSET,
+    );
+    assert_eq!(
+        app.world().resource::<Nearby>().0.map(|(_, target)| target),
+        Some(InteractionTarget::Dungeon(
+            crate::dungeon::DungeonTarget::WormNestEntrance
+        ))
+    );
+    tap_key(&mut app, KeyCode::KeyE, "e");
+    wait_for_playable_area(&mut app, Area::WormNest);
+    assert!(
+        app.world()
+            .resource::<LiveAreaRecords>()
+            .is_absent(Area::Surface)
+    );
+    assert_eq!(
+        app.world_mut()
+            .query_filtered::<Entity, With<crate::nemi::Nemi>>()
+            .iter(app.world())
+            .count(),
+        0,
+        "Nemi is absent with the Surface"
+    );
+    for id in [
+        "worm_nest_vestibule_west_worm",
+        "worm_nest_vestibule_east_worm",
+    ] {
+        let worm = encounter(app.world_mut(), EncounterId::Added(ContentId::new(id)));
+        defeat_eventually(&mut app, worm);
+    }
+    app.world_mut().actor_data_mut::<Health>().set_current(1.0);
+
+    // Plain Sleep at the interior bed advances the day and heals
+    // without creating a checkpoint or a file.
+    let day = app.world().resource::<RespawnClock>().day();
+    let approach = spawn_interior_test_bed(app.world_mut());
+    sleep_through_menu(
+        &mut app,
+        approach,
+        "interior test bed",
+        SleepMenuChoice::Sleep,
+    );
+    let world = app.world();
+    assert_eq!(world.resource::<RespawnClock>().day(), day + 1);
+    assert!(world.actor_data::<Health>().is_full());
+    assert!(!world.actor_data::<Meal>().has_eaten());
+    assert!(world.resource::<RunSave>().checkpoint().is_none());
+    // The smoke directory is created lazily by the first write, so a
+    // missing directory also proves plain sleep wrote nothing.
+    let save_files = fs::read_dir(&directory)
+        .map(|entries| {
+            entries
+                .filter_map(Result::ok)
+                .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "save"))
+                .count()
+        })
+        .unwrap_or(0);
+    assert_eq!(save_files, 0, "plain interior sleep writes no save file");
+
+    // Sleep and Save captures the full world, absent Surface included.
+    sleep_through_menu(
+        &mut app,
+        approach,
+        "interior test bed",
+        SleepMenuChoice::SleepAndSave,
+    );
+    let saved_day = app.world().resource::<RespawnClock>().day();
+    assert_eq!(saved_day, day + 2);
+    let checkpoint = app
+        .world()
+        .resource::<RunSave>()
+        .checkpoint()
+        .expect("interior checkpoint")
+        .clone();
+    assert_eq!(checkpoint.checkpoint_bed, TEST_WORM_NEST_BED);
+    assert_eq!(checkpoint.player_scrip(), Scrip(42));
+    assert!(checkpoint.player_loadout().0.count(ItemKind::Scrap) >= 2);
+    let dead_npcs: Vec<_> = checkpoint.dead_npcs().collect();
+    assert!(dead_npcs.contains(&NpcId::Nemi), "absent Nemi defeat saved");
+    assert!(
+        dead_npcs.contains(&NpcId::Innkeeper),
+        "absent innkeeper defeat saved"
+    );
+
+    // Loading the interior checkpoint returns to the interior bed, and
+    // combat death recovers there too, with the Surface still absent.
+    reload_checkpoint(&mut app);
+    assert_at_origin(&app, TEST_WORM_NEST_BED);
+    assert_eq!(app.world().resource::<RespawnClock>().day(), saved_day);
+    let records = app.world().resource::<LiveAreaRecords>();
+    assert!(records.is_absent(Area::Surface));
+    assert!(!records.is_absent(Area::WormNest));
+    assert_eq!(app.world().actor_data::<Scrip>().0, 42);
+    assert!(app.world().actor_data::<Inventory>().count(ItemKind::Scrap) >= 2);
+    let player = app.world().player_entity();
+    defeat(&mut app, player);
+    step_until(&mut app, 50, |world| {
+        *world.resource::<State<GameState>>().get() == GameState::GameOver
+    });
+    reload_checkpoint(&mut app);
+    assert_at_origin(&app, TEST_WORM_NEST_BED);
+    assert_eq!(app.world().resource::<RespawnClock>().day(), saved_day);
+
+    // Returning to the Surface rebuilds it from the absent records the
+    // interior checkpoint carried.
+    transfer_to_area(
+        &mut app,
+        Area::Surface,
+        crate::worm_nest::surface_return_probe(),
+    );
+    let restored_keeper = innkeeper(app.world_mut());
+    assert_ne!(restored_keeper, keeper);
+    assert!(
+        app.world().get::<Dead>(restored_keeper).is_some(),
+        "innkeeper defeat survives the interior checkpoint"
+    );
+    let restored_nemi = nemi_entity(app.world_mut());
+    assert_ne!(restored_nemi, nemi);
+    assert!(
+        app.world().get::<Dead>(restored_nemi).is_some(),
+        "Nemi defeat survives the interior checkpoint"
+    );
+    assert!(
+        app.world()
+            .resource::<crate::guard::OutpostSecurity>()
+            .hostile,
+        "guard hostility survives the interior checkpoint"
+    );
+    fs::remove_dir_all(directory).expect("remove test saves");
+}
+
+/// Defeat a moving encounter, stepping until the lethal Hit resolves
+/// instead of requiring it to land in a single frame.
+fn defeat_eventually(app: &mut App, target: Entity) {
+    let attacker = app.world().player_entity();
+    app.world_mut().write_message(Hit {
+        source: attacker,
+        target,
+        damage: u16::MAX,
+        contact: None,
+    });
+    step_until(app, 50, |world| world.get::<Dead>(target).is_some());
+}
+
+/// Durable Surface state that must survive as absent records while the
+/// player sleeps in the Worm Nest: a dead innkeeper and Nemi, hostile
+/// guards, scrip, and a fed player carrying scrap. Returns the
+/// innkeeper and Nemi entities defeated here.
+fn stage_defeated_surface(app: &mut App) -> (Entity, Entity) {
+    let keeper = innkeeper(app.world_mut());
+    defeat(app, keeper);
+    let nemi = nemi_entity(app.world_mut());
+    defeat(app, nemi);
+    app.world_mut()
+        .resource_mut::<crate::guard::OutpostSecurity>()
+        .hostile = true;
+    app.world_mut().actor_data_mut::<Scrip>().0 = 42;
+    let world = app.world_mut();
+    assert!(world.actor_data_mut::<Inventory>().add(
+        ItemKind::Scrap,
+        2,
+        crate::content::test_items()
+    ));
+    let food = ItemKind::Tuber;
+    assert!(
+        world
+            .actor_data_mut::<Inventory>()
+            .add(food, 1, crate::content::test_items())
+    );
+    let key = world
+        .actor_data::<Inventory>()
+        .entries_of(food)
+        .next()
+        .expect("staged tuber")
+        .key;
+    world.trigger(EatFood(key));
+    assert!(world.actor_data::<Meal>().has_eaten());
+    (keeper, nemi)
+}
+
+fn transfer_to_area(app: &mut App, area: Area, probe: Vec3) {
+    app.world_mut()
+        .resource_mut::<crate::world::transfer::Transfer>()
+        .request(crate::world::transfer::Arrival {
+            area,
+            probe,
+            yaw: None,
+            notice: crate::world::transfer::FALL_RECOVERY_UNAVAILABLE,
+            portal: None,
+        });
+    wait_for_playable_area(app, area);
+}
+
+/// Spawn the test-only interior checkpoint bed on the Worm Nest landing
+/// and return the player approach beside it. The shipped world exposes
+/// no interior bed; this entity exists only for the test.
+fn spawn_interior_test_bed(world: &mut World) -> Vec3 {
+    let instance = world
+        .query::<(Entity, &crate::world::AreaInstance)>()
+        .iter(world)
+        .find_map(|(entity, instance)| (instance.area == Area::WormNest).then_some(entity))
+        .expect("the Worm Nest instance is built");
+    let bed_point =
+        crate::worm_nest::ORIGIN + crate::worm_nest::INTERIOR_LANDING_LOCAL + Vec3::Y * 0.45;
+    world.spawn((
+        CheckpointBed(TEST_WORM_NEST_BED),
+        crate::world::AreaMember(instance),
+        Name::new("Interior test bed"),
+        Transform::from_translation(bed_point),
+    ));
+    bed_point + Vec3::new(1.2, 0.0, 0.0)
+}
+
+fn nemi_entity(world: &mut World) -> Entity {
+    world
+        .query_filtered::<Entity, With<crate::nemi::Nemi>>()
+        .single(world)
+        .expect("shipped Nemi")
 }
 
 /// Rewrite the tent save with another bed identity, through the save

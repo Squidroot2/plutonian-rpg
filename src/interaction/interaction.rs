@@ -185,7 +185,7 @@ struct Candidate {
 impl CandidateItem<'_, '_> {
     fn interaction(
         &self,
-        area: Area,
+        _area: Area,
         quest: &QuestJournal,
         catalog: &DialogueCatalog,
     ) -> Option<(InteractionTarget, Vec3)> {
@@ -226,7 +226,7 @@ impl CandidateItem<'_, '_> {
             (InteractionTarget::WeaponRack, 0.0)
         } else if let Some(&station) = self.station {
             (InteractionTarget::Craft(station), 0.0)
-        } else if self.bed && area == Area::Surface {
+        } else if self.bed {
             (InteractionTarget::Bed, 0.0)
         } else {
             return None;

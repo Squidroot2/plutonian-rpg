@@ -5482,3 +5482,641 @@ fn apply_sleep_renews_absent_records_and_pickups_without_touching_consequential(
     assert_eq!(merchant_record.purse(), baseline.base_purse());
     assert_eq!(merchant_record.restock_started_day(), None);
 }
+
+fn stage_dead(world: &mut World, entity: Entity, area: Area, stacks: Vec<Pickup>) {
+    world
+        .get_mut::<Health>(entity)
+        .expect("staged health")
+        .set_current(0.0);
+    world
+        .entity_mut(entity)
+        .insert((Dead, CorpseLoot { stacks, area }));
+}
+
+struct SurfaceStaging {
+    nemi: Entity,
+    innkeeper: Entity,
+    merchant: Entity,
+    surface_drop: Entity,
+    relay_victim: EncounterId,
+    surface_disposable: EncounterId,
+    renewing_pickup: ContentId,
+    merchant_id: ContentId,
+    experience: Experience,
+    level: crate::level::Level,
+}
+
+/// Durable Surface state worth preserving across an interior bed save:
+/// a wounded, credited Nemi; a dead innkeeper; a restock-due merchant;
+/// hostile guards; a dead consequential worm with loot; a dead Relay
+/// disposable with loot; and a loose Surface pickup.
+fn stage_surface_state(world: &mut World) -> SurfaceStaging {
+    let placements = world.resource::<Placements>().clone();
+    let disposable_in = |area: Area| {
+        placements
+            .encounters()
+            .find(|entry| entry.area == area && entry.class().is_disposable())
+            .map(|entry| EncounterId::Added(entry.id))
+            .expect("staged disposable encounter exists")
+    };
+    let relay_victim = disposable_in(Area::OldRelay);
+    let surface_disposable = disposable_in(Area::Surface);
+    let renewing_pickup = placements
+        .renewing_pickups(Area::Surface)
+        .next()
+        .expect("a renewing Surface pickup")
+        .id;
+    world.resource_mut::<OutpostSecurity>().hostile = true;
+    world.resource_mut::<ShopUnlocks>().tovan = true;
+    world.actor_data_mut::<Scrip>().0 = 42;
+    let mut experience = *world.actor_data::<Experience>();
+    let mut progress = *world.actor_data::<CharacterProgress>();
+    let _ = experience.gain(500, &mut progress);
+    *world.actor_data_mut::<Experience>() = experience;
+    *world.actor_data_mut::<CharacterProgress>() = progress;
+    assert!(
+        world
+            .actor_data_mut::<Inventory>()
+            .add(ItemKind::Scrap, 2, test_items())
+    );
+    *world.actor_data_mut::<Meal>() = Meal::eaten(crate::food::MealEffects {
+        health: Some(crate::food::PoolBonus::Fortify(5)),
+        stamina: None,
+        uumma: None,
+    });
+    let nemi = world
+        .query_filtered::<Entity, With<Nemi>>()
+        .single(world)
+        .expect("fixture Nemi");
+    world.entity_mut(nemi).insert(NpcId::Nemi);
+    world
+        .get_mut::<Transform>(nemi)
+        .expect("Nemi pose")
+        .translation = Vec3::new(1.0, 2.0, 3.0);
+    world
+        .get_mut::<Health>(nemi)
+        .expect("Nemi health")
+        .set_current(5.0);
+    world
+        .get_mut::<ExperienceReward>(nemi)
+        .expect("Nemi reward")
+        .player_contributed = true;
+    let innkeeper = world
+        .spawn((
+            NpcId::Innkeeper,
+            Transform::from_xyz(4.0, 5.0, 6.0),
+            Health::new(10.0),
+            FleeState::civilian(),
+        ))
+        .id();
+    world
+        .get_mut::<Health>(innkeeper)
+        .expect("innkeeper health")
+        .set_current(0.0);
+    world.entity_mut(innkeeper).insert(Dead);
+    let merchant_id = ContentId::new("tovan");
+    let merchant = world
+        .spawn(Merchant::new(
+            merchant_id,
+            BTreeMap::from([(ItemKind::Scrap, 3)]),
+            77,
+        ))
+        .id();
+    world
+        .get_mut::<Merchant>(merchant)
+        .expect("staged merchant")
+        .apply_saved(&SavedMerchant {
+            stock: BTreeMap::from([(ItemKind::Scrap, 9)]),
+            purse: 5,
+            restock_started_day: Some(0),
+        });
+    let surface_drop = world
+        .spawn((
+            Pickup {
+                item: ItemKind::Scrap,
+                quantity: 2,
+            },
+            PickupArea(Area::Surface),
+            Transform::from_xyz(7.0, 8.0, 9.0),
+        ))
+        .id();
+    let guard = guard_entity(world, GuardPost::West);
+    world
+        .get_mut::<Health>(guard)
+        .expect("guard health")
+        .set_current(1.0);
+    world
+        .get_mut::<ExperienceReward>(guard)
+        .expect("guard reward")
+        .player_contributed = true;
+    let worm = find_encounter(world, EncounterId::Added(ContentId::new("near_trail_worm")));
+    stage_dead(
+        world,
+        worm,
+        Area::Surface,
+        vec![Pickup {
+            item: ItemKind::WormMeat,
+            quantity: 3,
+        }],
+    );
+    let relay = find_encounter(world, relay_victim);
+    stage_dead(
+        world,
+        relay,
+        Area::OldRelay,
+        vec![Pickup {
+            item: ItemKind::Scrap,
+            quantity: 1,
+        }],
+    );
+    SurfaceStaging {
+        nemi,
+        innkeeper,
+        merchant,
+        surface_drop,
+        relay_victim,
+        surface_disposable,
+        renewing_pickup,
+        merchant_id,
+        experience,
+        level: progress.level,
+    }
+}
+
+struct InteriorBedFixture {
+    world: World,
+    tent_bed: Entity,
+    interior_bed: Entity,
+    player: Entity,
+    resident_worm: Entity,
+    staging: SurfaceStaging,
+}
+
+/// A WormNest-resident world whose Surface and Old Relay exist only as
+/// absent live records, with the clock one sleep short of Surface
+/// renewal and merchant restock.
+fn interior_bed_world(path: PathBuf) -> InteriorBedFixture {
+    let (mut world, tent_bed, player, _) =
+        bed_world_with_placements(path, crate::content::test_consequential_placements());
+    let staging = stage_surface_state(&mut world);
+    capture_area_records(&mut world, Area::Surface);
+    capture_area_records(&mut world, Area::OldRelay);
+    despawn_area(&mut world, Area::Surface);
+    despawn_area(&mut world, Area::OldRelay);
+    for entity in [
+        staging.nemi,
+        staging.innkeeper,
+        staging.merchant,
+        staging.surface_drop,
+    ] {
+        world.despawn(entity);
+    }
+    // The absent record, not the resident resource, is authoritative
+    // for guard hostility while the Surface is absent.
+    world.resource_mut::<OutpostSecurity>().hostile = false;
+    world
+        .get_mut::<Player>(player)
+        .expect("fixture player")
+        .area = Area::WormNest;
+    world
+        .get_mut::<Health>(player)
+        .expect("player health")
+        .set_current(1.0);
+    world.actor_data_mut::<LastDiscovery>().0 = Some(ContentId::new("south_basin"));
+    let resident_worm = find_encounter(
+        &mut world,
+        EncounterId::Added(ContentId::new("worm_nest_vestibule_west_worm")),
+    );
+    world
+        .get_mut::<Health>(resident_worm)
+        .expect("resident worm health")
+        .set_current(1.0);
+    let broodmother = find_encounter(
+        &mut world,
+        EncounterId::Added(crate::broodmother::ENCOUNTER_ID),
+    );
+    stage_dead(
+        &mut world,
+        broodmother,
+        Area::WormNest,
+        vec![Pickup {
+            item: ItemKind::WormMeat,
+            quantity: 2,
+        }],
+    );
+    world.spawn((
+        Pickup {
+            item: ItemKind::Scrap,
+            quantity: 1,
+        },
+        PickupArea(Area::WormNest),
+        Transform::from_xyz(-101.0, -11.0, -75.0),
+    ));
+    let interior_bed = world.spawn(CheckpointBed(TEST_WORM_NEST_BED)).id();
+    world
+        .resource_mut::<CollectedPickups>()
+        .0
+        .insert(staging.renewing_pickup);
+    {
+        let mut clock = world.resource_mut::<RespawnClock>();
+        clock.day = RESTOCK_DAYS - 1;
+        clock.surface_last_kill = Some(0);
+        clock.relay_last_kill = Some(RESTOCK_DAYS - 2);
+        clock.worm_nest_last_kill = Some(RESTOCK_DAYS - 1);
+    }
+    InteriorBedFixture {
+        world,
+        tent_bed,
+        interior_bed,
+        player,
+        resident_worm,
+        staging,
+    }
+}
+
+#[test]
+fn interior_bed_save_captures_resident_and_absent_world_state() {
+    let dir = TestDirectory::new();
+    let mut fixture = interior_bed_world(dir.path());
+    let world = &mut fixture.world;
+
+    interact_with(world, fixture.interior_bed);
+
+    assert_eq!(world.resource::<SaveNotice>().text, Some("Game saved."));
+    let clock = world.resource::<RespawnClock>();
+    assert_eq!(clock.day, RESTOCK_DAYS);
+    assert_eq!(clock.surface_last_kill, None);
+    assert_eq!(clock.relay_last_kill, Some(RESTOCK_DAYS - 2));
+    assert!(
+        world
+            .get::<Health>(fixture.resident_worm)
+            .expect("resident worm health")
+            .is_full(),
+        "sleep healed the resident interior actor"
+    );
+    assert!(
+        world
+            .get::<Health>(fixture.player)
+            .expect("player health")
+            .is_full()
+    );
+    assert!(!world.actor_data::<Meal>().has_eaten());
+    let checkpoint = world
+        .resource::<RunSave>()
+        .checkpoint()
+        .expect("interior checkpoint")
+        .clone();
+    assert_eq!(checkpoint.checkpoint_bed, TEST_WORM_NEST_BED);
+    assert_eq!(checkpoint.world.day, RESTOCK_DAYS);
+    assert!(checkpoint.world.guards_hostile, "absent record hostility");
+    assert!(checkpoint.world.tovan_shop_unlocked);
+    assert_eq!(checkpoint.scrip.0, 42);
+    assert!(checkpoint.inventory.count(ItemKind::Scrap) >= 2);
+    assert_eq!(checkpoint.player_experience(), fixture.staging.experience);
+    assert_eq!(checkpoint.progression.level(), fixture.staging.level);
+    assert_eq!(checkpoint.meal, Meal::default());
+    assert!(
+        !checkpoint
+            .collected_pickups
+            .contains(&fixture.staging.renewing_pickup)
+    );
+    let nemi = checkpoint.npcs.get(&NpcId::Nemi).expect("absent Nemi");
+    assert!(!nemi.actor.dead);
+    assert_eq!(nemi.actor.position, [1.0, 2.0, 3.0]);
+    assert!(
+        checkpoint
+            .npcs
+            .get(&NpcId::Innkeeper)
+            .expect("absent innkeeper")
+            .actor
+            .dead
+    );
+    assert!(
+        checkpoint
+            .experience
+            .npc_contributions
+            .contains(&NpcId::Nemi)
+    );
+    let guard_id = EncounterId::Guard(GuardPost::West);
+    assert!(
+        checkpoint
+            .experience
+            .encounter_contributions
+            .contains(&guard_id),
+        "absent guard contribution survives"
+    );
+    assert!(
+        !checkpoint
+            .encounters
+            .get(&guard_id)
+            .expect("absent guard")
+            .actor
+            .dead
+    );
+    let worm_id = EncounterId::Added(ContentId::new("near_trail_worm"));
+    assert!(checkpoint.encounters[&worm_id].actor.dead);
+    assert_eq!(
+        checkpoint.corpse_loot[&worm_id],
+        vec![Pickup {
+            item: ItemKind::WormMeat,
+            quantity: 3,
+        }]
+    );
+    assert!(
+        !checkpoint
+            .encounters
+            .contains_key(&fixture.staging.surface_disposable),
+        "due disposable Surface records are omitted"
+    );
+    assert!(
+        checkpoint.encounters[&fixture.staging.relay_victim]
+            .actor
+            .dead
+    );
+    assert!(
+        !checkpoint
+            .corpse_loot
+            .contains_key(&fixture.staging.relay_victim)
+    );
+    let broodmother_id = EncounterId::Added(crate::broodmother::ENCOUNTER_ID);
+    assert!(checkpoint.encounters[&broodmother_id].actor.dead);
+    assert_eq!(
+        checkpoint.corpse_loot[&broodmother_id],
+        vec![Pickup {
+            item: ItemKind::WormMeat,
+            quantity: 2,
+        }]
+    );
+    let surface_drop = SavedPickup {
+        stack: Pickup {
+            item: ItemKind::Scrap,
+            quantity: 2,
+        },
+        area: Area::Surface,
+        position: [7.0, 8.0, 9.0],
+    };
+    let nest_drop = SavedPickup {
+        stack: Pickup {
+            item: ItemKind::Scrap,
+            quantity: 1,
+        },
+        area: Area::WormNest,
+        position: [-101.0, -11.0, -75.0],
+    };
+    assert_eq!(checkpoint.pickups.len(), 2, "no duplicated loose stacks");
+    assert!(checkpoint.pickups.contains(&surface_drop));
+    assert!(checkpoint.pickups.contains(&nest_drop));
+    let merchant = checkpoint
+        .merchant(fixture.staging.merchant_id)
+        .expect("absent merchant");
+    assert_eq!(merchant.stock.get(&ItemKind::Scrap), Some(&3));
+    assert_eq!(merchant.purse, 77);
+    assert_eq!(merchant.restock_started_day, None);
+    let loaded = read_save(&dir.path()).expect("disk checkpoint reloads");
+    assert_eq!(loaded.checkpoint_bed, TEST_WORM_NEST_BED);
+    assert_eq!(loaded.world.day, RESTOCK_DAYS);
+}
+
+#[test]
+fn interior_plain_sleep_turns_over_absent_records_without_checkpoint_or_files() {
+    let dir = TestDirectory::new();
+    let mut fixture = interior_bed_world(dir.path());
+    let world = &mut fixture.world;
+    let mut renewals = world.resource::<Messages<RenewArea>>().get_cursor_current();
+
+    world.write_message(SleepWithoutSaving(fixture.interior_bed));
+    world
+        .run_system_once(sleep_without_saving)
+        .expect("interior plain sleep system");
+
+    assert_eq!(
+        world.resource::<SaveNotice>().text,
+        Some("A new day dawns.")
+    );
+    let clock = world.resource::<RespawnClock>();
+    assert_eq!(clock.day, RESTOCK_DAYS);
+    assert_eq!(clock.surface_last_kill, None);
+    assert_eq!(clock.relay_last_kill, Some(RESTOCK_DAYS - 2));
+    assert_eq!(
+        renewals
+            .read(world.resource::<Messages<RenewArea>>())
+            .count(),
+        0,
+        "absent areas renew through their records, not RenewArea"
+    );
+    assert!(
+        world
+            .get::<Health>(fixture.resident_worm)
+            .expect("resident worm health")
+            .is_full()
+    );
+    assert!(
+        world
+            .get::<Health>(fixture.player)
+            .expect("player health")
+            .is_full()
+    );
+    assert!(!world.actor_data::<Meal>().has_eaten());
+    assert_eq!(world.actor_data::<LastDiscovery>().0, None);
+    assert!(world.resource::<RunSave>().checkpoint().is_none());
+    assert_eq!(
+        fs::read_dir(&dir.0).expect("save directory").count(),
+        0,
+        "plain sleep writes no save file"
+    );
+    let records = world.resource::<LiveAreaRecords>();
+    let surface = records.state(Area::Surface);
+    let guard = surface
+        .encounters
+        .get(&EncounterId::Guard(GuardPost::West))
+        .expect("absent guard record");
+    assert_eq!(guard.actor.health, guard.actor.maximum, "absent heal");
+    let nemi = surface.npcs.get(&NpcId::Nemi).expect("absent Nemi record");
+    assert_eq!(nemi.actor.health, nemi.actor.maximum, "absent Nemi heal");
+    assert!(
+        surface
+            .npcs
+            .get(&NpcId::Innkeeper)
+            .expect("absent innkeeper record")
+            .actor
+            .dead
+    );
+    let worm_id = EncounterId::Added(ContentId::new("near_trail_worm"));
+    let worm = surface
+        .encounters
+        .get(&worm_id)
+        .expect("consequential record");
+    assert!(worm.actor.dead);
+    assert_eq!(worm.corpse_loot.len(), 1, "consequential loot is kept");
+    assert!(
+        !surface
+            .encounters
+            .contains_key(&fixture.staging.surface_disposable),
+        "due disposable records drop"
+    );
+    let relay = records
+        .state(Area::OldRelay)
+        .encounters
+        .get(&fixture.staging.relay_victim)
+        .expect("non-due Relay record kept");
+    assert!(relay.actor.dead);
+    assert!(relay.corpse_loot.is_empty(), "disposable loot swept");
+    let merchant = surface
+        .merchants
+        .get(&fixture.staging.merchant_id)
+        .expect("absent merchant record");
+    assert_eq!(merchant.stock_of(ItemKind::Scrap), 3, "absent restock");
+    assert_eq!(merchant.purse(), 77);
+    assert_eq!(merchant.restock_started_day(), None);
+    assert!(
+        !world
+            .resource::<CollectedPickups>()
+            .0
+            .contains(&fixture.staging.renewing_pickup),
+        "renewing absent pickups are forgotten"
+    );
+}
+
+#[test]
+fn failed_interior_save_leaves_live_records_checkpoint_and_files_unchanged() {
+    let dir = TestDirectory::new();
+    let mut fixture = interior_bed_world(dir.path());
+    let world = &mut fixture.world;
+    world.insert_resource(SaveSlot::open(None));
+
+    interact_with(world, fixture.interior_bed);
+
+    assert_eq!(world.resource::<SaveNotice>().text, Some("Could not save."));
+    assert_eq!(world.resource::<RespawnClock>().day, RESTOCK_DAYS - 1);
+    assert_eq!(
+        world
+            .get::<Health>(fixture.resident_worm)
+            .expect("resident worm health")
+            .current(),
+        1.0
+    );
+    assert_eq!(
+        world
+            .get::<Health>(fixture.player)
+            .expect("player health")
+            .current(),
+        1.0
+    );
+    assert!(world.actor_data::<Meal>().has_eaten());
+    assert!(
+        !world
+            .resource::<QuestJournal>()
+            .has_occurred(QuestAction::RestedAtBed)
+    );
+    assert!(world.resource::<RunSave>().checkpoint().is_none());
+    assert_eq!(fs::read_dir(&dir.0).expect("save directory").count(), 0);
+    let records = world.resource::<LiveAreaRecords>();
+    let surface = records.state(Area::Surface);
+    let guard = surface
+        .encounters
+        .get(&EncounterId::Guard(GuardPost::West))
+        .expect("absent guard record");
+    assert_eq!(guard.actor.health, 1.0, "absent record not healed");
+    let merchant = surface
+        .merchants
+        .get(&fixture.staging.merchant_id)
+        .expect("absent merchant record");
+    assert_eq!(
+        merchant.stock_of(ItemKind::Scrap),
+        9,
+        "no restock on failure"
+    );
+    assert_eq!(merchant.purse(), 5);
+    let relay = records
+        .state(Area::OldRelay)
+        .encounters
+        .get(&fixture.staging.relay_victim)
+        .expect("Relay record kept");
+    assert_eq!(relay.corpse_loot.len(), 1, "loot not swept on failure");
+    assert!(
+        surface
+            .encounters
+            .contains_key(&fixture.staging.surface_disposable)
+    );
+
+    // Live state survived the failure, so a working slot saves cleanly.
+    world.insert_resource(SaveSlot::open(Some(dir.0.clone())));
+    interact_with(world, fixture.interior_bed);
+    assert_eq!(world.resource::<SaveNotice>().text, Some("Game saved."));
+    assert_eq!(world.resource::<RespawnClock>().day, RESTOCK_DAYS);
+    assert_eq!(
+        world
+            .resource::<RunSave>()
+            .checkpoint()
+            .expect("retry checkpoint")
+            .checkpoint_bed,
+        TEST_WORM_NEST_BED
+    );
+}
+
+#[test]
+fn mismatched_or_invalid_bed_requests_never_sleep_or_save() {
+    let dir = TestDirectory::new();
+    let mut fixture = interior_bed_world(dir.path());
+    let (tent_bed, interior_bed, player, resident_worm) = (
+        fixture.tent_bed,
+        fixture.interior_bed,
+        fixture.player,
+        fixture.resident_worm,
+    );
+    let world = &mut fixture.world;
+    let unknown_bed = world
+        .spawn(CheckpointBed(ContentId::new("no_such_bed")))
+        .id();
+    let sleep_attempt = |world: &mut World, entity: Entity| {
+        // Each run_system_once builds a fresh reader, so clear messages
+        // from earlier attempts out of the buffer first.
+        world.resource_mut::<Messages<SleepWithoutSaving>>().clear();
+        world.write_message(SleepWithoutSaving(entity));
+        world
+            .run_system_once(sleep_without_saving)
+            .expect("plain sleep attempt");
+    };
+    let assert_untouched = |world: &World, dir: &TestDirectory, phase: &str| {
+        assert_eq!(
+            world.resource::<RespawnClock>().day,
+            RESTOCK_DAYS - 1,
+            "day advanced during {phase}"
+        );
+        assert_eq!(
+            world
+                .get::<Health>(resident_worm)
+                .expect("resident worm health")
+                .current(),
+            1.0
+        );
+        assert!(
+            !world
+                .resource::<QuestJournal>()
+                .has_occurred(QuestAction::RestedAtBed)
+        );
+        assert!(world.resource::<RunSave>().checkpoint().is_none());
+        assert_eq!(world.resource::<SaveNotice>().text, None);
+        assert_eq!(fs::read_dir(&dir.0).expect("save directory").count(), 0);
+    };
+
+    // A Surface checkpoint bed while the player is in the Worm Nest.
+    interact_with(world, tent_bed);
+    assert_untouched(world, &dir, "tent save");
+    sleep_attempt(world, tent_bed);
+    assert_untouched(world, &dir, "tent sleep");
+    // Unknown bed identities and missing entities.
+    interact_with(world, unknown_bed);
+    sleep_attempt(world, unknown_bed);
+    interact_with(world, Entity::PLACEHOLDER);
+    sleep_attempt(world, Entity::PLACEHOLDER);
+    assert_untouched(world, &dir, "unknown and placeholder");
+    // The interior bed while the player is back on the Surface.
+    world
+        .get_mut::<Player>(player)
+        .expect("fixture player")
+        .area = Area::Surface;
+    interact_with(world, interior_bed);
+    sleep_attempt(world, interior_bed);
+    assert_untouched(world, &dir, "interior bed from surface");
+}

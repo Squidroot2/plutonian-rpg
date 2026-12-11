@@ -16,6 +16,22 @@ pub(super) fn record_disposable_deaths(
     }
 }
 
+/// The first requested bed whose stable identity resolves to the
+/// player's Area. Mismatched and unknown beds never match, so they
+/// never apply sleep effects.
+fn select_checkpoint_bed(
+    requested: &[Entity],
+    beds: &Query<&CheckpointBed>,
+    area: Area,
+) -> Option<ContentId> {
+    requested.iter().find_map(|&entity| {
+        beds.get(entity)
+            .ok()
+            .map(|bed| bed.0)
+            .filter(|id| checkpoint_origin(*id).is_some_and(|origin| origin.area == area))
+    })
+}
+
 pub(crate) fn save_at_bed(
     mut requests: MessageReader<SaveAtBed>,
     beds: Query<&CheckpointBed>,
@@ -69,15 +85,10 @@ pub(crate) fn save_at_bed(
     corpses: Query<(Entity, &CorpseLoot, &EncounterClass), With<Dead>>,
     mut living_npcs: Query<&mut Health, (Without<Dead>, Without<Player>)>,
 ) {
-    let selected_bed = requests
-        .read()
-        .find_map(|request| beds.get(request.0).ok().map(|bed| bed.0));
+    let requested: Vec<Entity> = requests.read().map(|request| request.0).collect();
     if !matches!(*next, NextState::Unchanged) {
         return;
     }
-    let Some(checkpoint_bed) = selected_bed else {
-        return;
-    };
     let Ok((
         player,
         name,
@@ -98,10 +109,14 @@ pub(crate) fn save_at_bed(
     else {
         return;
     };
-    let Ok((pose, nemi, nemi_reward, nemi_dead)) = nemi.single() else {
+    let Some(checkpoint_bed) = select_checkpoint_bed(&requested, &beds, player.area) else {
         return;
     };
-    if player.area != Area::Surface {
+    // Nemi may be absent with her Area; her checkpoint state then comes
+    // from the absent records below instead of a resident capture.
+    let resident_nemi = nemi.single().ok();
+    let mut merged_npcs = live.absent_npcs();
+    if resident_nemi.is_none() && !merged_npcs.contains_key(&NpcId::Nemi) {
         return;
     }
     // Record the rest on a journal clone so the checkpoint includes the
@@ -131,10 +146,15 @@ pub(crate) fn save_at_bed(
     merged_encounters.extend(saved_encounters);
     let mut merged_loot = absent_loot;
     merged_loot.extend(saved_corpse_loot);
-    let mut merged_npcs = live.absent_npcs();
-    merged_npcs.extend(capture_npcs(&caravan, (pose, nemi, nemi_dead)));
-    let mut merged_experience =
-        capture_experience(*experience, nemi_dead, nemi_reward, &encounters);
+    merged_npcs.extend(capture_npcs(
+        &caravan,
+        resident_nemi.map(|(pose, flee, _, dead)| (pose, flee, dead)),
+    ));
+    let mut merged_experience = capture_experience(
+        *experience,
+        resident_nemi.map(|(_, _, reward, dead)| (dead, reward)),
+        &encounters,
+    );
     merged_experience
         .encounter_contributions
         .extend(absent_contributions);
@@ -183,7 +203,7 @@ pub(crate) fn save_at_bed(
         experience: merged_experience,
         scrip: *scrip,
         world: SavedWorld {
-            guards_hostile: security.hostile,
+            guards_hostile: live.checkpoint_guards_hostile(security.hostile),
             tovan_shop_unlocked: shop_unlocks.tovan,
             day: next_clock.day,
             surface_last_kill: next_clock.surface_last_kill,
@@ -304,9 +324,27 @@ fn commit_sleep_effects(
     }
 }
 
+/// The Area a bed belongs to: from its stable checkpoint identity when
+/// it has one, otherwise from the Area instance that owns it. Unknown
+/// checkpoint identities belong nowhere, so they never match.
+fn bed_area(
+    entity: Entity,
+    beds: &Query<(Option<&CheckpointBed>, Option<&AreaMember>), With<Bed>>,
+    instances: &Query<&AreaInstance>,
+) -> Option<Area> {
+    let (checkpoint, member) = beds.get(entity).ok()?;
+    if let Some(checkpoint) = checkpoint {
+        return checkpoint_origin(checkpoint.0).map(|origin| origin.area);
+    }
+    member
+        .and_then(|member| instances.get(member.0).ok())
+        .map(|instance| instance.area)
+}
+
 pub(super) fn sleep_without_saving(
     mut requests: MessageReader<SleepWithoutSaving>,
-    beds: Query<(), With<Bed>>,
+    beds: Query<(Option<&CheckpointBed>, Option<&AreaMember>), With<Bed>>,
+    instances: Query<&AreaInstance>,
     mut player: Query<
         (
             &Player,
@@ -331,15 +369,17 @@ pub(super) fn sleep_without_saving(
     ),
     mut journal: ResMut<QuestJournal>,
 ) {
-    let Some(_request) = requests.read().find(|request| beds.contains(request.0)) else {
-        return;
-    };
+    let requested: Vec<Entity> = requests.read().map(|request| request.0).collect();
     let Ok((player, pools, ranks, meal, mut last_discovery)) = player.single_mut() else {
         return;
     };
-    if player.area != Area::Surface {
+    // Only a bed in the player's current Area may apply sleep effects.
+    let Some(_request) = requested
+        .iter()
+        .find(|&&entity| bed_area(entity, &beds, &instances) == Some(player.area))
+    else {
         return;
-    }
+    };
     let (next, due) = next_sleep_clock(&clock);
     commit_sleep_effects(
         &mut clock,

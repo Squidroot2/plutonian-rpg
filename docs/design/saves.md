@@ -414,17 +414,22 @@ Update fixtures when a schema or catalog change invalidates them.
 
 ## Implementation implications
 
-The current implementation offers **Sleep** at the crossing inn,
-but only the starting tent bed offers **Sleep and Save**.
-Inn rest applies the normal sleep effects while leaving the checkpoint untouched,
-so death still returns to the last tent checkpoint until the multi-bed design lands.
+The starting tent bed is the only checkpoint bed in shipped gameplay.
+The crossing inn bed remains sleep-only until saving is enabled there,
+so inn rest applies the normal sleep effects while leaving the checkpoint untouched.
+No interior bed is exposed in the shipped world yet;
+the Worm Nest test bed exists only in tests.
 
 Loading and death recovery build and ground the checkpoint bed's Area
 and spawn the player at its arrival pose,
 with the other Areas reconstructed as absent records from the checkpoint.
-The current sleep and save systems still require the Surface,
-and checkpoint capture still requires a resident Nemi,
-so interior beds cannot save yet:
-supporting them requires capture from absent Area records.
+Both sleep systems accept a valid bed in the player's current Area:
+**Sleep and Save** requires the bed's stable identity to resolve to that Area,
+and **Sleep** resolves the bed's Area from its identity or owning Area instance.
+A bed save merges resident capture with the checkpoint view of absent Area records,
+including Nemi, guard hostility, and merchants when the Surface is absent,
+and commits sleep effects to resident entities and absent records
+only after the file write succeeds.
 The [multi-checkpoint parent issue](https://github.com/Squidroot2/plutonian-rpg/issues/557)
-tracks the transition from the current single-bed implementation.
+tracks the remaining transition,
+including enabling saving at the inn bed.

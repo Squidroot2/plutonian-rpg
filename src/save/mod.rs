@@ -71,7 +71,7 @@ use crate::{
     ui::inventory_ui::InventoryUiState,
     ui::menu_ui::PlayerMenu,
     ui::quest_ui::{QuestSelection, QuestSubtab},
-    world::{Area, SessionEntity},
+    world::{Area, AreaInstance, AreaMember, SessionEntity},
 };
 use avian3d::prelude::Collider;
 use bevy::prelude::*;
