@@ -3,9 +3,8 @@
 import math
 
 import bpy
-from mathutils import Matrix, Vector
-
 from asset_helpers import box, material
+from mathutils import Matrix
 
 NAME = 'carapace_shield'
 HOLSTER = 'shield_holster'

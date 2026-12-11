@@ -1,14 +1,13 @@
 """Procedural art and cast animation data for Powers."""
 import math
+from itertools import pairwise
 
 import bmesh
 import bpy
-from mathutils import Matrix, Vector
-
 from asset_helpers import cone, ico, material
+from mathutils import Matrix, Vector
 from musket import effect_group, key_effect
 from scatter_pistol import crystal_materials, sliver
-
 
 CAST_CLIP = 'PowerCast'
 CAST_FRAMES = 24
@@ -53,7 +52,7 @@ def hand_pose(side, pose):
 
 def sample_track(keyframes, frame):
     (first, before), (last, after) = next(
-        (a, b) for a, b in zip(keyframes, keyframes[1:]) if a[0] <= frame <= b[0]
+        (a, b) for a, b in pairwise(keyframes) if a[0] <= frame <= b[0]
     )
     if frame == first:
         return before

@@ -12,9 +12,9 @@ never Powers, so the glyph must not reuse a Power's faceted shape
 Requires `rsvg-convert` on PATH.
 """
 
-from pathlib import Path
 import subprocess
 import tempfile
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT_DIR = ROOT / "assets" / "ui"

@@ -9,7 +9,6 @@ from pathlib import Path
 
 from jsonschema.validators import validator_for
 
-
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -94,6 +93,7 @@ def main():
                 ],
                 capture_output=True,
                 text=True,
+                check=False,
                 env={**os.environ, "BEVY_ASSET_ROOT": str(ROOT)},
             )
             if created.returncode != 0:

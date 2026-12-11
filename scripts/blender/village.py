@@ -1,12 +1,12 @@
 """Build Nivalis's inhabited ceramic shelters in the outpost scene."""
 
-from dataclasses import dataclass
 import math
+from dataclasses import dataclass
+from itertools import pairwise
 
 import bpy
-from mathutils import Vector
-
 from asset_helpers import box, cone, ico, material
+from mathutils import Vector
 
 SOLID = 'Village solid '
 TRIM = 'Village trim '
@@ -188,7 +188,7 @@ class Shelter:
         wall('right jamb', [door[-1], (extent, 0), (extent, h.shoulder),
                             (.68, h.shoulder), *door[3:5]])
         wall('lintel', [door[2], door[3], (.68, h.shoulder), (-.68, h.shoulder)])
-        for (a, y), (b, z) in zip(door, door[1:]):
+        for (a, y), (b, z) in pairwise(door):
             self.beam('hatch collar', (a, front-.02, y), (b, front-.02, z), .13, 'frame')
         self.beam('hatch tracer', (-.46, front-.1, 2.49), (.46, front-.1, 2.49),
                   .047, 'amber')

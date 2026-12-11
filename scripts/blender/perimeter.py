@@ -2,11 +2,12 @@
 
 import math
 import random
+from itertools import pairwise
 
 import bpy
+from asset_helpers import box, material
 from mathutils import Vector
 
-from asset_helpers import box, material
 SOLID_PREFIX = 'Perimeter solid '
 TRIM_PREFIX = 'Perimeter trim '
 
@@ -41,7 +42,7 @@ def sample_path(path):
     """Keep the corner vertices and subdivide long runs for the changing crest."""
     points = [Vector(point) for point in path]
     sampled = [points[0]]
-    for start, end in zip(points, points[1:]):
+    for start, end in pairwise(points):
         count = math.ceil((end-start).length / 8.0)
         sampled.extend(start.lerp(end, step/count) for step in range(1, count+1))
     return sampled
@@ -116,7 +117,7 @@ def cave_collar(materials):
         j = (i+1) % count
         front = (i, j, j+count, i+count)
         back = tuple(k+2*count for k in front)
-        for strip, material in [
+        for strip, mat_index in [
             (front, [0, 1, 0, 1, 2][i % 5]),
             (back[::-1], 0),
             ((front[0], back[0], back[1], front[1]), 0),
@@ -124,7 +125,7 @@ def cave_collar(materials):
         ]:
             a, b, c, d = strip
             faces.extend([(a, b, c), (a, c, d)])
-            indices.extend([material]*2)
+            indices.extend([mat_index]*2)
     return mesh(SOLID_PREFIX + 'Cavern headwall', vertices, [face[::-1] for face in faces],
                 materials, indices)
 

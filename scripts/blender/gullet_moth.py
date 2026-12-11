@@ -4,9 +4,8 @@ import math
 
 import bmesh
 import bpy
-from mathutils import Matrix, Vector
-
 from asset_helpers import cone, finish, ico, material, save_export
+from mathutils import Matrix, Vector
 
 
 def _skin(obj, rig, bone):

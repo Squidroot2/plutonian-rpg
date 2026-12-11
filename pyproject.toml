@@ -1,0 +1,10 @@
+[tool.ruff]
+# Blender 5.3 embeds Python 3.14, but CI runs the saves scripts under
+# Ubuntu 24.04's python3 (3.12) - the lowest runtime in use.
+# Target 3.12 so Ruff never suggests syntax either runtime cannot run.
+target-version = "py312"
+
+[tool.ruff.lint]
+# Ruff's default rules at the pinned version, plus pycodestyle's
+# import-placement errors (E4, which includes E402) and import sorting.
+extend-select = ["E4", "I"]

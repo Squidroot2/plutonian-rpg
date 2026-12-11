@@ -11,9 +11,9 @@ belong to the same HUD family while staying distinct at 38x38 logical pixels.
 Requires `rsvg-convert` on PATH.
 """
 
-from pathlib import Path
 import subprocess
 import tempfile
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT_DIR = ROOT / "assets" / "ui"

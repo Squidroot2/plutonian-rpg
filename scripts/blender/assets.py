@@ -3,34 +3,38 @@
 With no script arguments (or -- --help) this prints usage and exits;
 -- --rebuild-all is the explicit full rebuild that overwrites the editable
 .blend sources under art/ as well as regenerating the GLB exports."""
-import bpy
+import json
 import math
 import random
-import sys
-import json
 import struct
+import sys
 from dataclasses import dataclass
+from itertools import pairwise
 from pathlib import Path
-from mathutils import Vector, Matrix, Quaternion
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "scripts" / "blender"))
-from asset_helpers import box, cone, export, finish, ico, material, save_export
-from grounding import ground_outpost
+import bpy
+from mathutils import Matrix, Quaternion, Vector
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "blender"))
 import background_armor
 import background_gear
 import broodmother
 import carapace_shield
 import centiworm
-import perimeter
-import crossing
 import gullet_moth
 import musket
+import perimeter
 import powers
 import scatter_pistol
 import village
 import worm_nest
 import worm_nest_interior
+from asset_helpers import box, cone, export, finish, ico, material, save_export
+from grounding import ground_outpost
+
+import crossing
+
+ROOT = Path(__file__).resolve().parents[2]
 random.seed(19)
 
 
@@ -433,7 +437,7 @@ def add_staff_holster(rig):
 
 
 def key_staff_pose(rig, frame, pose):
-    x, y, z, yaw, tilt, twist = pose
+    x, y, z, yaw, tilt, _twist = pose
     rotation = Matrix.Rotation(math.radians(yaw), 3, 'Z') @ Matrix.Rotation(
         math.radians(-tilt), 3, 'X')
     key_shaft_pose(rig, frame, Vector((x, y, z)), rotation, STAFF_HAND_SPACING)
@@ -459,7 +463,7 @@ def add_staff_animations(rig):
     ]
     for frame in range(21):
         (start, before), (end, after) = next(
-            pair for pair in zip(poses, poses[1:]) if pair[0][0] <= frame <= pair[1][0])
+            pair for pair in pairwise(poses) if pair[0][0] <= frame <= pair[1][0])
         blend = (frame - start) / (end - start)
         blend = blend * blend * (3 - 2 * blend)
         pose = tuple(a + (b - a) * blend for a, b in zip(before, after))
@@ -541,7 +545,7 @@ def add_sword_animations(rig):
         new_action(rig, name)
         for frame in range(13):
             (start, before), (end, after) = next(
-                (a, b) for a, b in zip(poses, poses[1:]) if a[0] <= frame <= b[0])
+                (a, b) for a, b in pairwise(poses) if a[0] <= frame <= b[0])
             blend = (frame - start) / (end - start)
             blend = blend * blend * (3 - 2 * blend)
             pose = tuple(a + (b - a) * blend for a, b in zip(before, after))
@@ -576,7 +580,7 @@ def add_spear_animations(rig):
         (16, *carry),
     ]
     for frame in range(17):
-        start, end = next((start, end) for start, end in zip(poses, poses[1:])
+        start, end = next((start, end) for start, end in pairwise(poses)
                           if start[0] <= frame <= end[0])
         blend = (frame - start[0]) / (end[0] - start[0])
         blend = blend * blend * (3 - 2 * blend)
@@ -649,9 +653,7 @@ def key_musket_pose(rig, pose, support, frame):
 
 def musket_action(rig, name, keyframes):
     new_action(rig, name)
-    for (first, pose_from, support_from), (last, pose_to, support_to) in zip(
-        keyframes, keyframes[1:]
-    ):
+    for (first, pose_from, support_from), (last, pose_to, support_to) in pairwise(keyframes):
         for frame in range(first, last):
             blend = (frame - first) / (last - first)
             blend = blend * blend * (3 - 2 * blend)
@@ -697,7 +699,7 @@ def add_musket_animations(rig):
 
 
 def interpolate_track(keyframes):
-    for (first, before), (last, after) in zip(keyframes, keyframes[1:]):
+    for (first, before), (last, after) in pairwise(keyframes):
         for frame in range(first, last):
             blend = (frame - first) / (last - first)
             blend = blend * blend * (3 - 2 * blend)
@@ -743,7 +745,7 @@ def add_shield_animations(rig):
     carapace_shield.add_holster(rig, SWORD_GRIPS[1])
     for name, keyframes in carapace_shield.ACTIONS:
         new_action(rig, name)
-        for (first, before), (last, after) in zip(keyframes, keyframes[1:]):
+        for (first, before), (last, after) in pairwise(keyframes):
             for frame in range(first, last):
                 blend = (frame - first) / (last - first)
                 blend = blend * blend * (3 - 2 * blend)
@@ -889,7 +891,7 @@ def starting_tent():
     surround = [(-.94, .02), (-.94, 1.94), (-.66, 2.53),
                 (.66, 2.53), (.94, 1.94), (.94, .02)]
     for inset in (-.065, wall_thickness + .065):
-        for (y0, z0), (y1, z1) in zip(surround, surround[1:]):
+        for (y0, z0), (y1, z1) in pairwise(surround):
             start, end = hatch_point(y0, z0, inset), hatch_point(y1, z1, inset)
             beam('hatch frame', start, end, .17, basalt)
             if z0 > .02 and z1 > .02:
@@ -1148,7 +1150,7 @@ def world():
     ice = material('Blue graphite ice', (.075,.13,.19), metal=.25)
     stone = material('Basalt', (.035,.05,.075))
     wall = material('Ceramic shell', (.11,.13,.16), metal=.35)
-    warm = material('Amber habitation', (.95,.34,.065), 5)
+    _warm = material('Amber habitation', (.95,.34,.065), 5)
     teal = material('Trail phosphor', (.08,.65,.7), 4)
     path = material('Wind polished ice', (.13,.22,.28), metal=.4)
     collision = []
@@ -2172,7 +2174,7 @@ def old_relay():
     landmarks = [(-1.95, 2.15), (-1.25, 2.48), (-.52, 2.78), (.31, 2.58), (1.05, 3.06), (1.85, 3.30)]
     for x, z in landmarks:
         box('Survey route landmark', (x, 29.63, z), (.18, .08, .18), cyan)
-    for (x, z), (next_x, next_z) in zip(landmarks, landmarks[1:]):
+    for (x, z), (next_x, next_z) in pairwise(landmarks):
         path = box('Survey route trace', ((x+next_x)/2, 29.65, (z+next_z)/2),
                    (math.hypot(next_x-x, next_z-z), .05, .035), cyan)
         path.rotation_euler.y = -math.atan2(next_z-z, next_x-x)
@@ -2924,7 +2926,7 @@ def dispatch(flags):
     if selected:
         selected.builder()
         return True
-    raise SystemExit(f"Asset flag has no builder: {sorted(flags)[0]}")
+    raise SystemExit(f"Asset flag has no builder: {min(flags)}")
 
 
 if dispatch(script_flags()):

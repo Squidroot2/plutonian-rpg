@@ -9,7 +9,6 @@ import math
 
 import bmesh
 import bpy
-
 from asset_helpers import box, cone, material
 from carapace_shield import forearm_strap
 from musket import chamfered_plate

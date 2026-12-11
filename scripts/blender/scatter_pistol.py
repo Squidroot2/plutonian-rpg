@@ -2,11 +2,9 @@
 import math
 
 import bpy
-from mathutils import Matrix, Vector
-
 from asset_helpers import cone, material
+from mathutils import Matrix, Vector
 from musket import chamfered_plate
-
 
 NAME = 'scatter_pistol'
 SHARD = 'scatter_shard'
