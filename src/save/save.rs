@@ -21,7 +21,7 @@ pub(crate) use types::{
 use crate::{content::ContentId, trading::RESTOCK_DAYS};
 
 // Four magic bytes followed by the little-endian save schema version.
-pub(super) const HEADER: &[u8; 6] = b"PLUT\x24\x00";
+pub(super) const HEADER: &[u8; 6] = b"PLUT\x25\x00";
 pub(crate) const SAVE_FORMAT_VERSION: u16 = u16::from_le_bytes([HEADER[4], HEADER[5]]);
 pub(super) const MAX_SAVE_BYTES: usize = 1024 * 1024;
 

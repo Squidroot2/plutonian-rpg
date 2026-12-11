@@ -4,22 +4,24 @@ use std::collections::BTreeMap;
 use super::{CrossingGate, GATE_CENTER, village};
 use crate::{
     combat::{Health, HitReaction, RemoveColliderOnDeath},
-    content::{ContentId, Items, NpcId, Npcs},
+    content::{ContentId, Items, LocationId, NpcId, Npcs},
     crafting::{BRAISED_WORM_RECIPE, HEALING_POTION_RECIPE},
-    dialogue::{DialogueContextMut, DialogueRegistry, ReplyId},
+    dialogue::{DialogueContextMut, DialogueRegistry, NoticeId, ReplyId},
     equipment::bind_equipment_attachments,
+    experience::DiscoveredLocations,
     inventory::ItemKind,
     loading::GameAssets,
     nemi::FleeState,
     player::{ActorVisual, NpcGait, Player, bind_actor_animation},
     quest::{
         LEARN_TO_COOK, MYCELIUM_GOAL, QuestAction, QuestJournal, TOVANS_CRAFTING, TOVANS_MYCELIUM,
+        WALK_THE_LOOP,
     },
     save::RunSave,
     terrain::{ground_heading, walkable_height},
     trading::{Merchant, item_prices},
     weapon::{WeaponAttack, WeaponStance},
-    world::{Area, SessionEntity},
+    world::{Area, SessionEntity, WorldLayout},
 };
 use avian3d::prelude::*;
 use bevy::{
@@ -37,6 +39,12 @@ pub(crate) const WAGON_WHEEL_PREFIX: &str = "Wagon Wheel ";
 
 const TOVAN: &str = NpcId::Tovan.key();
 const ORLA: &str = NpcId::Orla.key();
+const ISERA: &str = NpcId::Isera.key();
+pub(crate) const CROSSING_LOCATION_ID: LocationId = LocationId::new("crossing");
+pub(crate) const OVERLOOK_LOCATION_ID: LocationId = LocationId::new("overlook");
+// Match the overlook notice ID in data/dialogue/catalog.dialogue.ron.
+pub(crate) const OVERLOOK_NOTICE: NoticeId = NoticeId("crossing.overlook");
+pub(crate) const CROSSING_NOTICES: &[NoticeId] = &[OVERLOOK_NOTICE];
 const TOVAN_PURSE: u64 = 300;
 const SHOW_MYCELIUM: &str = "show_mycelium";
 const SAMPLES_NEEDED: ReplyId = ReplyId("samples_needed");
@@ -48,6 +56,8 @@ const CRAFTING_REPORTED: ReplyId = ReplyId("crafting_reported");
 
 const COOKING_TAUGHT: ReplyId = ReplyId("cooking_taught");
 const COOKING_REPORTED: ReplyId = ReplyId("cooking_reported");
+const WALK_OFFERED: ReplyId = ReplyId("walk_offered");
+const WALK_REPORTED: ReplyId = ReplyId("walk_reported");
 
 /// Build Tovan's baseline workshop stock and purse (never stocking Mycelium).
 pub(crate) fn tovan_merchant() -> Merchant {
@@ -134,6 +144,56 @@ pub(crate) fn register_topics(handlers: &mut DialogueRegistry) {
             COOKING_REPORTED
         },
     );
+    handlers.register(
+        ISERA,
+        "walk_the_loop",
+        |context| {
+            context.journal.has_occurred(QuestAction::CaravanArrived)
+                && context
+                    .journal
+                    .can_start(WALK_THE_LOOP, QuestAction::AcceptedIseraWalk)
+        },
+        &[WALK_OFFERED],
+        |context| {
+            context.journal.record(QuestAction::AcceptedIseraWalk);
+            WALK_OFFERED
+        },
+    );
+    handlers.register(
+        ISERA,
+        "report_walk_the_loop",
+        |context| context.journal.expects(QuestAction::ReportedIseraWalk),
+        &[WALK_REPORTED],
+        |context| {
+            context.journal.record(QuestAction::ReportedIseraWalk);
+            WALK_REPORTED
+        },
+    );
+}
+
+/// Record crossing and overlook discoveries for the walk during Campaign runs.
+/// Returns `true` only on the frame the overlook discovery is first recorded,
+/// so the caller can fire its one-time notice.
+pub(crate) fn sync_loop_discoveries(
+    journal: &mut QuestJournal,
+    discovered: &DiscoveredLocations,
+    layout: WorldLayout,
+) -> bool {
+    if layout != WorldLayout::Campaign {
+        return false;
+    }
+    if discovered.0.contains(&CROSSING_LOCATION_ID)
+        && !journal.has_occurred(QuestAction::DiscoveredCrossing)
+    {
+        journal.record(QuestAction::DiscoveredCrossing);
+    }
+    if discovered.0.contains(&OVERLOOK_LOCATION_ID)
+        && !journal.has_occurred(QuestAction::DiscoveredOverlook)
+    {
+        journal.record(QuestAction::DiscoveredOverlook);
+        return true;
+    }
+    false
 }
 
 fn examine_samples(context: &mut DialogueContextMut<'_>) -> ReplyId {
