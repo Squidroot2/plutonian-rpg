@@ -13,7 +13,7 @@ use crate::{
         PLAYER_GROUND_OFFSET, Player, SavedProgress, bind_actor_animation,
     },
     quest::Beacon,
-    save::{CheckpointBed, RunSave},
+    save::{CheckpointBed, RunSave, STARTING_TENT_BED},
 };
 use avian3d::prelude::*;
 use bevy::{gltf::Gltf, prelude::*};
@@ -363,7 +363,7 @@ fn spawn_outpost(
     );
     commands.spawn((
         SessionEntity,
-        CheckpointBed,
+        CheckpointBed(STARTING_TENT_BED),
         Name::new("Starting tent bed"),
         // The interaction point sits just above the mattress on its aisle side.
         Transform::from_xyz(9.45, -0.12, -4.40),

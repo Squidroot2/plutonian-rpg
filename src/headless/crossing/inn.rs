@@ -13,7 +13,7 @@ use crate::{
     interaction::{InteractionTarget, Nearby},
     inventory::{Inventory, ItemKind},
     player::{PLAYER_GROUND_OFFSET, Player, PlayerName, PlayerWorldExt},
-    save::{RespawnClock, RunSave, SaveAtBed, SaveSlot},
+    save::{RespawnClock, RunSave, STARTING_TENT_BED, SaveAtBed, SaveSlot},
     trading::Merchant,
     world::WorldLayout,
 };
@@ -31,12 +31,12 @@ fn crossing_inn_discovers_once_and_sleep_preserves_the_tent_checkpoint() {
         .directory()
         .expect("test save directory")
         .to_owned();
-    let checkpoint = ptr::from_ref(
-        world
-            .resource::<RunSave>()
-            .checkpoint()
-            .expect("tent checkpoint"),
-    );
+    let saved = world
+        .resource::<RunSave>()
+        .checkpoint()
+        .expect("tent checkpoint");
+    assert_eq!(saved.checkpoint_bed, STARTING_TENT_BED);
+    let checkpoint = ptr::from_ref(saved);
     let day = world.resource::<RespawnClock>().day();
     let mut files = fs::read_dir(&directory).expect("tent save directory");
     let save_path = files

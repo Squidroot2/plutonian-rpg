@@ -18,7 +18,7 @@ pub(super) fn record_disposable_deaths(
 
 pub(crate) fn save_at_bed(
     mut requests: MessageReader<SaveAtBed>,
-    beds: Query<(), With<CheckpointBed>>,
+    beds: Query<&CheckpointBed>,
     mut player: Query<
         (
             &Player,
@@ -69,11 +69,15 @@ pub(crate) fn save_at_bed(
     corpses: Query<(Entity, &CorpseLoot, &EncounterClass), With<Dead>>,
     mut living_npcs: Query<&mut Health, (Without<Dead>, Without<Player>)>,
 ) {
-    if !requests.read().any(|request| beds.contains(request.0))
-        || !matches!(*next, NextState::Unchanged)
-    {
+    let selected_bed = requests
+        .read()
+        .find_map(|request| beds.get(request.0).ok().map(|bed| bed.0));
+    if !matches!(*next, NextState::Unchanged) {
         return;
     }
+    let Some(checkpoint_bed) = selected_bed else {
+        return;
+    };
     let Ok((
         player,
         name,
@@ -149,25 +153,7 @@ pub(crate) fn save_at_bed(
     {
         merged_experience.npc_contributions.insert(NpcId::Nemi);
     }
-    // Loose pickups follow the same resident-plus-absent merge as the
-    // keyed records above, except stacks carry no key: absent Areas
-    // contribute their live records, then each resident capture removes
-    // one matching absent entry (resident capture supersedes a stale
-    // record, as the map merges above do) before being appended, so a
-    // stack is never counted twice. Matching is one-to-one, so two
-    // identical stacks at one pose stay two stacks.
-    let mut merged_pickups = live.absent_pickups();
-    for (&stack, transform, owner) in pickups.iter() {
-        let resident = SavedPickup {
-            stack,
-            area: owner.0,
-            position: transform.translation.to_array(),
-        };
-        if let Some(index) = merged_pickups.iter().position(|saved| saved == &resident) {
-            merged_pickups.remove(index);
-        }
-        merged_pickups.push(resident);
-    }
+    let merged_pickups = merge_loose_pickups(&live, &pickups);
     let mut merged_merchants = live.absent_merchants(next_clock.day);
     merged_merchants.extend(
         merchants
@@ -176,6 +162,7 @@ pub(crate) fn save_at_bed(
     );
     let snapshot = Snapshot {
         player_name: name.0.clone(),
+        checkpoint_bed,
         background: background.copied(),
         journal: snapshot_journal.snapshot(),
         inventory: inventory.clone(),
@@ -240,6 +227,30 @@ pub(crate) fn save_at_bed(
         text: Some(text),
         remaining: 2.0,
     };
+}
+
+/// Merge resident loose pickups into the absent Areas' live records.
+/// Stacks carry no key, so each resident capture removes one matching
+/// absent entry (resident capture supersedes a stale record) before being
+/// appended, and a stack is never counted twice. Matching is one-to-one,
+/// so two identical stacks at one pose stay two stacks.
+fn merge_loose_pickups(
+    live: &LiveAreaRecords,
+    pickups: &Query<(&Pickup, &Transform, &PickupArea), Without<PlacedPickup>>,
+) -> Vec<SavedPickup> {
+    let mut merged = live.absent_pickups();
+    for (&stack, transform, owner) in pickups.iter() {
+        let resident = SavedPickup {
+            stack,
+            area: owner.0,
+            position: transform.translation.to_array(),
+        };
+        if let Some(index) = merged.iter().position(|saved| saved == &resident) {
+            merged.remove(index);
+        }
+        merged.push(resident);
+    }
+    merged
 }
 
 /// Shared sleep turnover used by both Sleep and Sleep and Save, alongside

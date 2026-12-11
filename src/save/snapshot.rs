@@ -5,6 +5,8 @@ use super::*;
 #[derive(Clone)]
 pub(crate) struct Snapshot {
     pub(crate) player_name: String,
+    /// Stable identity of the bed this checkpoint was saved at.
+    pub(crate) checkpoint_bed: ContentId,
     /// The profession chosen at creation, if the run started through it.
     pub(crate) background: Option<BackgroundId>,
     pub(crate) journal: SavedJournal,
@@ -66,7 +68,8 @@ impl Snapshot {
     }
 
     pub(super) fn is_valid(&self) -> bool {
-        self.valid_state()
+        checkpoint_origin(self.checkpoint_bed).is_some()
+            && self.valid_state()
             && self.npcs.contains_key(&NpcId::Nemi)
             && (self.npcs.keys().all(|id| !NpcId::CARAVAN.contains(id))
                 || self.journal.has_occurred(QuestAction::CaravanArrived))

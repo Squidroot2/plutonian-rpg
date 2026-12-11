@@ -305,6 +305,13 @@ fn malformed_and_invalid_fixtures_create_no_output() {
     disposable_corpse["corpse_loot"]["relay_roach"] = json!([{"item": "scrap", "quantity": 1}]);
     let mut future_nest_kill = fixture.clone();
     future_nest_kill["world"]["worm_nest_last_kill"] = json!(1);
+    let mut missing_bed = fixture.clone();
+    missing_bed
+        .as_object_mut()
+        .expect("fixture object")
+        .remove("checkpoint_bed");
+    let mut unknown_bed = fixture.clone();
+    unknown_bed["checkpoint_bed"] = json!("no_such_bed");
 
     let mut cases = vec![("{".to_owned(), "EOF")];
     cases.extend(
@@ -327,6 +334,8 @@ fn malformed_and_invalid_fixtures_create_no_output() {
                 "Corpse loot for non-consequential encounter relay_roach",
             ),
             (future_nest_kill, "Invalid save contents"),
+            (missing_bed, "checkpoint_bed"),
+            (unknown_bed, "Unknown checkpoint bed no_such_bed"),
         ]
         .map(|(data, message)| (data.to_string(), message)),
     );
@@ -371,6 +380,15 @@ fn schema_subcommand_describes_the_inspection_document() {
         "https://json-schema.org/draft/2020-12/schema"
     );
     assert_eq!(schema["properties"]["format_version"]["type"], "integer");
+    assert_eq!(schema["properties"]["checkpoint_bed"]["type"], "string");
+    assert!(
+        schema["required"]
+            .as_array()
+            .expect("schema required list")
+            .iter()
+            .any(|field| field == "checkpoint_bed"),
+        "checkpoint_bed is required by the schema"
+    );
     assert_eq!(schema["additionalProperties"], false);
 
     let fixture: serde_json::Value =
