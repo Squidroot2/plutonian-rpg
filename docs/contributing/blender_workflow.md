@@ -363,7 +363,7 @@ and exits.
 Pass a third argument to choose another PNG path with an existing parent directory.
 If the local display needs software Vulkan,
 use the environment and `xvfb-run` prefix from [desktop smoke setups](verification.md#desktop-smoke-setups)
-with the preview command in place of `scripts/smoke.sh`.
+with the preview command in place of `pwsh scripts/smoke.ps1`.
 
 The [musket recipe](previews/musket.ron) recreates the review views for #163.
 To capture the comparisons and detail shots:
