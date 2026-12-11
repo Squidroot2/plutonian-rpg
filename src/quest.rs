@@ -28,6 +28,7 @@ pub(crate) const WORM_NEST: &str = "worm_nest";
 pub(crate) const WALK_THE_LOOP: &str = "walk_the_loop";
 pub(crate) const REST_BEFORE_THE_RELAY: &str = "rest_before_the_relay";
 pub(crate) const AUDITOR_MEETING: &str = "auditor_meeting";
+pub(crate) const INN_DEBRIEF: &str = "inn_debrief";
 /// Encounter IDs eligible for the cavern quest.
 pub(crate) const CAVERN_HUSHCAP_IDS: [ContentId; 8] = [
     ContentId::new("cave_first_west_hushcap"),
@@ -92,6 +93,9 @@ pub(crate) enum QuestAction {
     ReportedIseraWalk,
     RestedAtBed,
     SpokeToAuditor,
+    DiscoveredInn,
+    DebriefedAuditor,
+    AuditorAtInn,
 }
 
 #[derive(Clone, Deserialize, PartialEq, Eq)]
@@ -377,6 +381,7 @@ impl QuestCatalog {
             WALK_THE_LOOP,
             REST_BEFORE_THE_RELAY,
             AUDITOR_MEETING,
+            INN_DEBRIEF,
         ] {
             if !ids.contains(required) {
                 return Err(format!("The quest catalog is missing {required}"));
@@ -1107,11 +1112,14 @@ mod tests {
             ReportedIseraWalk,
             RestedAtBed,
             SpokeToAuditor,
+            DiscoveredInn,
+            DebriefedAuditor,
+            AuditorAtInn,
         ];
         // With more than 16 variants, bitcode stores one byte per action.
         let encoded = [
-            30, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
-            23, 24, 25, 26, 27, 28, 29,
+            33, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
+            23, 24, 25, 26, 27, 28, 29, 30, 31, 32,
         ];
         assert_eq!(bitcode::encode(&current), encoded);
         assert_eq!(
@@ -1261,6 +1269,83 @@ mod tests {
         assert_eq!(journal.take_completion_xp(), reward);
         journal.record(QuestAction::SpokeToAuditor);
         assert_eq!(journal.take_completion_xp(), 0);
+    }
+
+    #[test]
+    fn the_meeting_starts_the_inn_debrief_at_finding_the_inn() {
+        let mut journal = test_journal();
+        journal.record(QuestAction::DiscoveredOverlook);
+        assert_eq!(journal.status(INN_DEBRIEF), None);
+        journal.record(QuestAction::SpokeToAuditor);
+        assert_eq!(journal.status(INN_DEBRIEF), Some(QuestStatus::Active));
+        assert!(!journal.expects(QuestAction::DebriefedAuditor));
+        journal.record(QuestAction::DiscoveredInn);
+        assert!(
+            !journal.expects(QuestAction::DebriefedAuditor),
+            "finding the inn alone does not open the debrief before the day boundary"
+        );
+        journal.record(QuestAction::AuditorAtInn);
+        assert!(journal.expects(QuestAction::DebriefedAuditor));
+    }
+
+    #[test]
+    fn an_inn_found_before_the_meeting_settles_the_first_debrief_objective_on_start() {
+        let mut journal = test_journal();
+        journal.record(QuestAction::DiscoveredInn);
+        journal.record(QuestAction::DiscoveredOverlook);
+        journal.record(QuestAction::SpokeToAuditor);
+        assert_eq!(journal.status(INN_DEBRIEF), Some(QuestStatus::Active));
+        assert!(
+            !journal.expects(QuestAction::DebriefedAuditor),
+            "the debrief still waits for the auditor to stand at the inn"
+        );
+        journal.record(QuestAction::AuditorAtInn);
+        assert!(journal.expects(QuestAction::DebriefedAuditor));
+        let debrief = journal
+            .entries()
+            .find(|(quest, _)| quest.id == INN_DEBRIEF)
+            .expect("started debrief")
+            .1;
+        assert_eq!(debrief.completed, [0, 1]);
+    }
+
+    #[test]
+    fn debriefing_the_auditor_completes_the_inn_debrief_and_pays_once() {
+        let mut journal = test_journal();
+        journal.record(QuestAction::DiscoveredOverlook);
+        journal.record(QuestAction::SpokeToAuditor);
+        journal.record(QuestAction::DiscoveredInn);
+        journal.record(QuestAction::AuditorAtInn);
+        journal.take_completion_xp();
+        journal.record(QuestAction::DebriefedAuditor);
+        assert!(journal.is_complete(INN_DEBRIEF));
+        let reward: u64 = u64::from(
+            journal
+                .catalog
+                .completion_xp(INN_DEBRIEF)
+                .expect("inn debrief reward"),
+        );
+        assert_eq!(journal.take_completion_xp(), reward);
+        journal.record(QuestAction::DebriefedAuditor);
+        assert_eq!(journal.take_completion_xp(), 0);
+    }
+
+    #[test]
+    fn auditors_death_fails_an_active_debrief_and_hides_an_unstarted_one_without_doom() {
+        let mut untaken = test_journal();
+        assert!(!untaken.record_npc_death(NpcId::Auditor));
+        untaken.record(QuestAction::DiscoveredOverlook);
+        untaken.record(QuestAction::SpokeToAuditor);
+        assert_eq!(untaken.status(INN_DEBRIEF), None);
+
+        let mut active = test_journal();
+        active.record(QuestAction::DiscoveredOverlook);
+        active.record(QuestAction::SpokeToAuditor);
+        assert_eq!(active.status(INN_DEBRIEF), Some(QuestStatus::Active));
+        active.take_completion_xp();
+        assert!(!active.record_npc_death(NpcId::Auditor));
+        assert_eq!(active.status(INN_DEBRIEF), Some(QuestStatus::Failed));
+        assert_eq!(active.take_completion_xp(), 0);
     }
 
     #[test]

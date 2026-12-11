@@ -303,4 +303,35 @@
         ],
         completion: "You met the Gelida Survey auditor keeping watch at the overlook. They took your account of the pacing light and are headed to Nivalis to interview the caravan.",
     ),
+    (
+        id: "inn_debrief",
+        title: "Debrief at the Inn",
+        completion_xp: 40,
+        summary: "The Gelida Survey auditor keeps a room at the inn down the crossing road. Find the inn, then go over your account of the pacing light with them properly.",
+        outpost_only: true,
+        depends_on: ["auditor"],
+        starts_when: [QuestCompleted("auditor_meeting")],
+        first_objective: "find_inn",
+        objectives: [
+            (
+                id: "find_inn",
+                title: "Find the inn",
+                directions: "Follow the crossing road west from the loop to the inn the auditor named. The building stands apart from the road ahead, and reaching it counts as finding your way.",
+                transitions: [(when: Occurred(DiscoveredInn), to: Objective("meet_at_inn"))],
+            ),
+            (
+                id: "meet_at_inn",
+                title: "Meet the auditor at the inn",
+                directions: "The auditor interviews the caravan in Nivalis today and keeps post at the inn from tomorrow. Sleep, then find them standing at the inn.",
+                transitions: [(when: Occurred(AuditorAtInn), to: Objective("debrief_auditor"))],
+            ),
+            (
+                id: "debrief_auditor",
+                title: "Debrief the auditor",
+                directions: "The auditor keeps a post at the inn. Find them there, then tell them what kept pace with you out on the ice and hear how it stands against the caravan's account.",
+                transitions: [(when: Action(DebriefedAuditor), to: Complete)],
+            ),
+        ],
+        completion: "You debriefed the auditor at the inn. They entered your account beside the caravan's, and what kept pace with you on the loop now stands in the Gelida Survey's record too.",
+    ),
 ]

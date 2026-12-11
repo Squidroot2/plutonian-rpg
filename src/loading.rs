@@ -421,7 +421,7 @@ fn check(
                     &save.discovered_locations,
                     *layout,
                 );
-                crate::crossing::sync_loop_discoveries(
+                crate::crossing::sync_crossing_discoveries(
                     &mut journal,
                     &save.discovered_locations,
                     *layout,
