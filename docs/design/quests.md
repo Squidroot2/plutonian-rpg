@@ -414,6 +414,6 @@ so the action is recorded only after the underlying event succeeds.
 - `src/loading.rs`: catalog asset request and fresh/save-backed journal setup.
 - `src/ui/quest_ui.rs`, `src/ui/menu_ui.rs`, `src/controls.rs`: Quest Log display,
   menu tab, and shortcut.
-- `src/interaction.rs`, `src/dungeon.rs`, `src/worm_nest.rs`, and `src/nemi/dialogue.rs` produce quest actions and handle quest-dependent interactions.
+- `src/interaction/interaction.rs`, `src/dungeon.rs`, `src/worm_nest.rs`, and `src/nemi/dialogue.rs` produce quest actions and handle quest-dependent interactions.
   See [NPC dialogue](dialogue.md) for topic authoring and quest handler registration.
 - [`src/save/systems.rs`](../../src/save/systems.rs): bed-save snapshot and world restoration that consults journal history.

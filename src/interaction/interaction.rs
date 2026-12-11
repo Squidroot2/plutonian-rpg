@@ -1,5 +1,3 @@
-#[cfg(test)]
-use crate::player::PlayerWorldExt as _;
 use crate::{
     GameState,
     attributes::{AttributeId, AttributeRanks},
@@ -510,7 +508,7 @@ fn finish_pickup(commands: &mut Commands, entity: Entity) {
     commands.trigger(crate::combat_audio::ItemPickedUp);
 }
 
-fn install_core(quest: &mut QuestJournal, inventory: &mut Inventory) -> NoticeId {
+pub(super) fn install_core(quest: &mut QuestJournal, inventory: &mut Inventory) -> NoticeId {
     if quest.expects(QuestAction::InstalledCore) && inventory.consume_core() {
         quest.record(QuestAction::InstalledCore);
         BEACON_RESTORED
@@ -518,10 +516,3 @@ fn install_core(quest: &mut QuestJournal, inventory: &mut Inventory) -> NoticeId
         BEACON_SOCKET_EMPTY
     }
 }
-
-#[cfg(test)]
-#[allow(
-    clippy::self_named_module_files,
-    reason = "the tests live beside this file module, following the save tests precedent"
-)]
-mod tests;
