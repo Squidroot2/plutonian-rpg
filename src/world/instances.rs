@@ -100,6 +100,13 @@ fn build(world: &mut World, area: Area, mode: Option<LiveRestoreMode>) -> Option
             .resource::<crate::save::LiveAreaRecords>()
             .is_absent(area)
     });
+    // A startup build makes its Area the resident one; absent records for
+    // the other Areas were seeded from the checkpoint at session reset.
+    if mode.is_none() {
+        world
+            .resource_mut::<crate::save::LiveAreaRecords>()
+            .set_absent(area, false);
+    }
     let instance = world
         .spawn((
             SessionEntity,
@@ -254,7 +261,7 @@ fn finish_build(world: &mut World, entity: Entity) {
     let (area, startup, restore) = (instance.area, instance.startup, instance.restore_live);
     world.insert_resource(GroundingArea {
         member: AreaMember(entity),
-        player: startup && area == Area::Surface,
+        player: startup,
         rebuild_surface: restore.is_some() && area == Area::Surface,
     });
     world.run_schedule(GroundArea);

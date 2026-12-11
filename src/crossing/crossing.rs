@@ -38,7 +38,7 @@ pub(crate) const WAGON_MODEL: &str = "models/crossing_wagon.glb";
 pub(crate) const GATE_ENTITY_NAME: &str = "Perimeter solid Gate leaf";
 
 pub(super) const INNKEEPER_POST: Vec3 = Vec3::new(-107.2, -1.46, 150.4);
-const INN_BED: Vec3 = Vec3::new(-111.0, -0.87, 151.3);
+pub(crate) const INN_BED: Vec3 = Vec3::new(-111.0, -0.87, 151.3);
 pub(crate) const INN_AUDITOR_POST: Vec3 = Vec3::new(-110.0, -1.46, 149.0);
 
 /// Station reserved for the auditor's future residency at the inn.

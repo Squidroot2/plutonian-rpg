@@ -968,7 +968,49 @@ fn tent_bed_save_round_trips_its_stable_identity() {
     let origin = checkpoint_origin(STARTING_TENT_BED).expect("tent bed resolves");
     assert_eq!(origin.area, Area::Surface);
     assert_eq!(origin.arrival, WorldLayout::Campaign.initial_spawn());
+    let inn = checkpoint_origin(CROSSING_INN_BED).expect("inn bed resolves");
+    assert_eq!(inn.area, Area::Surface);
+    assert!(inn.arrival.is_finite());
     assert!(checkpoint_origin(ContentId::new("no_such_bed")).is_none());
+}
+
+#[test]
+fn new_session_records_seed_the_absent_surface_from_the_checkpoint() {
+    let dir = TestDirectory::new();
+    let (mut world, bed, _, _) = bed_world(dir.path());
+    interact_with(&mut world, bed);
+    let mut snapshot = read_save(&dir.path()).expect("tent checkpoint");
+    snapshot.world.guards_hostile = true;
+    snapshot
+        .npcs
+        .get_mut(&NpcId::Nemi)
+        .expect("checkpointed Nemi")
+        .actor
+        .dead = true;
+    let merchant_id = ContentId::new("tovan");
+    snapshot.merchants.insert(
+        merchant_id,
+        crate::trading::SavedMerchant {
+            stock: BTreeMap::from([(ItemKind::Scrap, 3)]),
+            purse: 77,
+            restock_started_day: Some(1),
+        },
+    );
+
+    let records = LiveAreaRecords::for_new_session(
+        Some(&snapshot),
+        crate::content::test_placements(),
+        &[],
+        Area::WormNest,
+    );
+    assert!(records.is_absent(Area::Surface));
+    assert!(!records.is_absent(Area::WormNest));
+    assert!(records.guards_hostile());
+    let surface = records.state(Area::Surface);
+    assert!(surface.npcs[&NpcId::Nemi].actor.dead);
+    let merchant = surface.merchants[&merchant_id].clone();
+    assert_eq!(merchant.purse(), 77);
+    assert_eq!(merchant.stock_of(ItemKind::Scrap), 3);
 }
 
 #[test]
@@ -1021,10 +1063,26 @@ fn save_with_unknown_checkpoint_bed_is_unreadable() {
         .err()
         .expect("unknown checkpoint bed is rejected");
     assert!(error.to_string().contains("no_such_bed"), "{error}");
-    let slot = SaveSlot::open(Some(dir.0.clone()));
+    let mut slot = SaveSlot::open(Some(dir.0.clone()));
     assert!(
         slot.entries[0].name.is_none(),
         "unknown checkpoint bed is listed as unreadable"
+    );
+    let mut run = RunSave::default();
+    assert!(
+        !slot.load_into(
+            0,
+            &mut run,
+            test_items(),
+            crate::content::test_placements(),
+            crate::content::test_powers(),
+            crate::content::test_recipes(),
+        ),
+        "unknown checkpoint bed cannot be loaded through the slot"
+    );
+    assert!(
+        run.checkpoint().is_none(),
+        "no fallback checkpoint is loaded"
     );
 }
 

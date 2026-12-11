@@ -10,13 +10,20 @@ pub(crate) struct CheckpointBed(pub(crate) ContentId);
 /// The stable authored identity of the starting tent's checkpoint bed.
 pub(crate) const STARTING_TENT_BED: ContentId = ContentId::new("starting_tent_bed");
 
+/// The stable authored identity of the crossing inn's bed. The inn bed is
+/// sleep-only until checkpoint saving is enabled there (#579), but a
+/// checkpoint naming it resolves to the inn's aisle.
+pub(crate) const CROSSING_INN_BED: ContentId = ContentId::new("crossing_inn_bed");
+
+/// Test-only bed inside the Worm Nest, for checkpoint loading coverage
+/// without exposing a new save point in the shipped world.
+#[cfg(test)]
+pub(crate) const TEST_WORM_NEST_BED: ContentId = ContentId::new("test_worm_nest_bed");
+
 /// Where a checkpoint bed returns the player: its Area and a safe,
 /// grounded arrival pose near the bed, resolved from the bed's stable
 /// identity rather than any position captured at save time.
-#[allow(
-    dead_code,
-    reason = "Loading at the checkpoint bed (#577) reads the origin; validation only checks that one exists"
-)]
+#[derive(Clone, Copy)]
 pub(crate) struct CheckpointOrigin {
     pub(crate) area: Area,
     pub(crate) arrival: Vec3,
@@ -25,10 +32,28 @@ pub(crate) struct CheckpointOrigin {
 /// Resolve a bed identity to its checkpoint origin.
 /// Unknown identities have no origin, so saves naming one are unreadable.
 pub(crate) fn checkpoint_origin(bed: ContentId) -> Option<CheckpointOrigin> {
-    (bed == STARTING_TENT_BED).then_some(CheckpointOrigin {
-        area: Area::Surface,
-        arrival: crate::world::WorldLayout::Campaign.initial_spawn(),
-    })
+    if bed == STARTING_TENT_BED {
+        return Some(CheckpointOrigin {
+            area: Area::Surface,
+            arrival: crate::world::WorldLayout::Campaign.initial_spawn(),
+        });
+    }
+    if bed == CROSSING_INN_BED {
+        // Derive the arrival from the authored inn bed so the two move
+        // together: the safe pose is on the aisle just east of the bed.
+        return Some(CheckpointOrigin {
+            area: Area::Surface,
+            arrival: crate::crossing::INN_BED + Vec3::new(0.9, 0.63, 0.0),
+        });
+    }
+    #[cfg(test)]
+    if bed == TEST_WORM_NEST_BED {
+        return Some(CheckpointOrigin {
+            area: Area::WormNest,
+            arrival: crate::worm_nest::interior_landing_probe(),
+        });
+    }
+    None
 }
 
 #[derive(Resource, Default)]

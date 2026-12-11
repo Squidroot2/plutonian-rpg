@@ -13,7 +13,7 @@ use crate::{
         PLAYER_GROUND_OFFSET, Player, SavedProgress, bind_actor_animation,
     },
     quest::Beacon,
-    save::{CheckpointBed, RunSave, STARTING_TENT_BED},
+    save::{CheckpointBed, CheckpointOrigin, RunSave, STARTING_TENT_BED, checkpoint_origin},
 };
 use avian3d::prelude::*;
 use bevy::{gltf::Gltf, prelude::*};
@@ -281,11 +281,23 @@ fn spawn_world(
         },
         |save| save.recipes.clone(),
     );
+    // A checkpoint returns the player to its bed's Area and arrival pose;
+    // a fresh run starts at the layout's starting point. The arena has no
+    // checkpoint beds, so it keeps its fixed start either way.
+    let origin = match (*layout, checkpoint) {
+        (WorldLayout::Campaign, Some(save)) => checkpoint_origin(save.checkpoint_bed)
+            .expect("validated checkpoint bed resolves to an origin"),
+        _ => CheckpointOrigin {
+            area: Area::Surface,
+            arrival: layout.initial_spawn(),
+        },
+    };
     spawn_player(
         &mut commands,
         &gltfs,
         &assets,
-        *layout,
+        origin.area,
+        origin.arrival,
         progress,
         checkpoint.map(|save| save.meal).unwrap_or_default(),
         experience,
@@ -309,7 +321,7 @@ fn spawn_world(
         discovered_locations,
         background,
     );
-    commands.queue(|world: &mut World| super::build_startup_area(world, Area::Surface));
+    commands.queue(move |world: &mut World| super::build_startup_area(world, origin.area));
 }
 
 fn spawn_surface(
@@ -414,7 +426,8 @@ fn spawn_player(
     commands: &mut Commands,
     gltfs: &Assets<Gltf>,
     assets: &GameAssets,
-    layout: WorldLayout,
+    area: Area,
+    arrival: Vec3,
     progress: &SavedProgress,
     meal: crate::food::Meal,
     experience: Experience,
@@ -432,16 +445,23 @@ fn spawn_player(
         .expect("the validated character glTF must remain loaded when spawning the world")
         .scenes[0]
         .clone();
+    // An interior arrival seeds the fall-recovery pose the way a transfer
+    // landing does; grounding adjusts the height once the Area is ready.
+    let mut player_state = Player::default();
+    player_state.area = area;
+    if area != Area::Surface {
+        player_state.interior_ground = Some(Transform::from_translation(arrival));
+    }
     let mut player = commands.spawn((
         SessionEntity,
         Name::new("Player"),
-        Player::default(),
+        player_state,
         player_name,
         Visibility::default(),
         RigidBody::Kinematic,
         CustomPositionIntegration,
         Collider::capsule(PLAYER_COLLIDER_RADIUS, PLAYER_COLLIDER_LENGTH),
-        Transform::from_translation(layout.initial_spawn()),
+        Transform::from_translation(arrival),
         progress.player_components(meal),
         experience,
         scrip,

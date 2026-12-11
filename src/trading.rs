@@ -150,6 +150,16 @@ impl Merchant {
         }
     }
 
+    /// Rebuild a merchant from checkpoint state for an absent Area record.
+    /// The snapshot stores no restock baseline,
+    /// so the saved stock and purse become the baseline;
+    /// a resident spawn instead keeps its catalog baseline via `apply_saved`.
+    pub(crate) fn from_saved(id: ContentId, saved: &SavedMerchant) -> Self {
+        let mut merchant = Self::new(id, saved.stock.clone(), saved.purse);
+        merchant.apply_saved(saved);
+        merchant
+    }
+
     pub(crate) fn id(&self) -> ContentId {
         self.id
     }

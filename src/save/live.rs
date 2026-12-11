@@ -77,6 +77,9 @@ pub(super) struct LiveAreaState {
     pub(super) encounters: BTreeMap<EncounterId, LiveEncounter>,
     /// These records still use checkpoint pose and full-health semantics.
     checkpoint_encounters: BTreeSet<EncounterId>,
+    /// NPC records seeded from a checkpoint rather than captured live;
+    /// restored living at full health like checkpoint encounters.
+    checkpoint_npcs: BTreeSet<NpcId>,
     /// Remaining loose pickup stacks in this Area, keyed by nothing but
     /// their stack, owning Area, and pose: loose pickups have no stable
     /// ID, so identical stacks at one pose stay distinct entries.
@@ -127,6 +130,11 @@ impl LiveAreaRecords {
         self.absent[area_index(area)]
     }
 
+    #[cfg(test)]
+    pub(super) fn guards_hostile(&self) -> bool {
+        self.guards_hostile
+    }
+
     pub(crate) fn crossing_gate_elapsed(&self) -> Option<f32> {
         self.state(Area::Surface).gate_elapsed
     }
@@ -139,32 +147,41 @@ impl LiveAreaRecords {
         checkpoint: Option<&Snapshot>,
         placements: &Placements,
         due: &[Area],
+        startup: Area,
     ) -> Self {
         let mut records = Self::default();
-        for area in [Area::OldRelay, Area::WormNest] {
-            records.set_absent(area, true);
+        for area in Area::VARIANTS.iter().copied() {
+            if area != startup {
+                records.set_absent(area, true);
+            }
         }
         let Some(save) = checkpoint else {
             return records;
         };
         for pickup in &save.pickups {
-            if pickup.area != Area::Surface {
+            if pickup.area != startup {
                 records.state_mut(pickup.area).pickups.push(pickup.clone());
             }
         }
-        for placement in placements
+        for (id, class, area) in placements
             .encounters()
-            .filter(|entry| entry.area != Area::Surface)
+            .map(|entry| (EncounterId::Added(entry.id), entry.class(), entry.area))
+            .chain(placements.guard_posts().map(|entry| {
+                (
+                    EncounterId::Guard(entry.post()),
+                    entry.class(),
+                    Area::Surface,
+                )
+            }))
+            .filter(|(_, _, area)| *area != startup)
         {
-            let id = EncounterId::Added(placement.id);
-            let class = placement.class();
             let Some(saved) = save.encounters.get(&id) else {
                 continue;
             };
-            if class.is_disposable() && due.contains(&placement.area) {
+            if class.is_disposable() && due.contains(&area) {
                 continue;
             }
-            let state = records.state_mut(placement.area);
+            let state = records.state_mut(area);
             state.checkpoint_encounters.insert(id);
             state.encounters.insert(
                 id,
@@ -183,6 +200,38 @@ impl LiveAreaRecords {
                     corpse_drop: None,
                 },
             );
+        }
+        records.guards_hostile = save.world.guards_hostile;
+        if startup != Area::Surface {
+            // Named NPCs and merchants live on the Surface, so an interior
+            // startup seeds their checkpoint state as absent records for
+            // the first Surface build to restore, exactly as a departure
+            // capture would. The caravan's route state and the gate's
+            // elapsed lift are live-only and rebuild from authored content
+            // and the journal, as they do for a tent load.
+            let state = records.state_mut(Area::Surface);
+            for (&id, saved) in &save.npcs {
+                state.checkpoint_npcs.insert(id);
+                state.npcs.insert(
+                    id,
+                    LiveNpc {
+                        actor: LiveActor {
+                            position: saved.actor.position,
+                            rotation: saved.actor.rotation,
+                            scale: Vec3::ONE.to_array(),
+                            health: 0.0,
+                            maximum: 0.0,
+                            dead: saved.actor.dead,
+                        },
+                        flee: saved.flee.clone(),
+                        player_contributed: save.experience.npc_contributions.contains(&id),
+                        homebound: None,
+                    },
+                );
+            }
+            for (&id, saved) in &save.merchants {
+                state.merchants.insert(id, Merchant::from_saved(id, saved));
+            }
         }
         records
     }
@@ -575,13 +624,14 @@ fn restore_npcs(world: &mut World, state: &LiveAreaState, mode: LiveRestoreMode)
             .get(&id)
             .expect("record found while collecting entities");
         let actor = &record.actor;
+        let checkpoint = state.checkpoint_npcs.contains(&id);
         if let Some(mut transform) = world.get_mut::<Transform>(entity) {
             *transform = actor_transform(actor);
         }
         if let Some(mut health) = world.get_mut::<Health>(entity) {
             if actor.dead {
                 health.set_current(0.0);
-            } else if mode == LiveRestoreMode::Reentry && regenerates {
+            } else if checkpoint || (mode == LiveRestoreMode::Reentry && regenerates) {
                 health.restore();
             } else {
                 health.set_current(actor.health);

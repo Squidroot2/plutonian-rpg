@@ -89,7 +89,8 @@ and the player-shot and enemy-spit resources ([`src/ranged/ranged.rs`](../../src
 On entering `Loading`, `loading::load` runs after `save::reset_session`,
 so world construction sees the newly selected session ([`src/loading.rs`](../../src/loading.rs), [`src/save/systems.rs`](../../src/save/systems.rs)).
 `loading::check` triggers `SpawnWorld` once assets and catalogs are ready.
-The session creates the player and builds only the Surface Area.
+The session creates the player at the checkpoint bed's arrival pose
+and builds that bed's Area (the Surface for a fresh run).
 Each Area dispatches `SpawnAreaContent` to the feature observers that populate it.
 The smoke arena uses the same Surface builder with its alternative layout.
 Shared handles stay in `GameAssets` while Area instances come and go
@@ -98,16 +99,16 @@ Shared handles stay in `GameAssets` while Area instances come and go
 Scene callbacks bind animation and equipment sockets.
 Each instance waits for its own scenes and physics registration,
 then runs `GroundArea` to place its actors and fixtures against local collision.
-Initial Surface grounding also places the player.
+Initial grounding also places the player.
 A live rebuild restores its records after grounding
 and waits for any scenes those records add.
-Startup waits for the Surface instance and the player scene before requesting `Playing`.
+Startup waits for the startup Area instance and the player scene before requesting `Playing`.
 
 The `Loading` → `Playing` transition runs `save::restore_actors` for resident checkpoint state
 and `quest::sync_dead_npcs` → `quest::effects` for journal presentation
 ([`src/save/systems.rs`](../../src/save/systems.rs), [`src/quest.rs`](../../src/quest.rs)).
 Only the quest pair is chained on that transition.
-Checkpoint records for absent interiors are initialized during session reset
+Checkpoint records for absent Areas are initialized during session reset
 and applied when those Areas are first built.
 During a transfer, fixed gameplay systems stay gated
 while Avian registers destination colliders on its normal schedule.
