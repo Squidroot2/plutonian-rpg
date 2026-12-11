@@ -48,8 +48,8 @@ pub(crate) fn save_at_bed(
         ResMut<CollectedPickups>,
         Res<Placements>,
     ),
-    (journal, chests, weapon_rack, dungeon, security, shop_unlocks): (
-        Res<QuestJournal>,
+    (mut journal, chests, weapon_rack, dungeon, security, shop_unlocks): (
+        ResMut<QuestJournal>,
         Res<ChestStorage>,
         Res<WeaponRackStorage>,
         Res<DungeonProgress>,
@@ -100,6 +100,23 @@ pub(crate) fn save_at_bed(
     if player.area != Area::Surface {
         return;
     }
+    // Record the rest on a journal clone so the checkpoint includes the
+    // outcome without mutating live state: if the write below fails, the
+    // clone is dropped and the live journal still shows the quest active.
+    // The experience system awards queued XP live only once the live record
+    // commits in the success branch, so also apply the clone's pending XP
+    // to the snapshot copy: a death rollback then restores the completion
+    // and its XP together, exactly once.
+    let mut snapshot_journal = journal.clone();
+    snapshot_journal.record(QuestAction::RestedAtBed);
+    let mut saved_experience = *experience;
+    let mut saved_progress = *progress;
+    if Experience::required(saved_progress.level).is_some() {
+        let _ = saved_experience.gain(
+            snapshot_journal.pending_completion_xp(),
+            &mut saved_progress,
+        );
+    }
     let (next_clock, due) = next_sleep_clock(&clock);
     let saved_encounters = capture_encounters(&encounters, &due);
     let saved_corpse_loot = capture_corpse_loot(&encounters, &saved_encounters);
@@ -117,6 +134,7 @@ pub(crate) fn save_at_bed(
     merged_experience
         .encounter_contributions
         .extend(absent_contributions);
+    merged_experience.player = saved_experience;
     // Resident capture supersedes absent records, so credit for an actor
     // the merged view shows defeated must not leak into the checkpoint.
     merged_experience.encounter_contributions.retain(|id| {
@@ -159,7 +177,7 @@ pub(crate) fn save_at_bed(
     let snapshot = Snapshot {
         player_name: name.0.clone(),
         background: background.copied(),
-        journal: journal.snapshot(),
+        journal: snapshot_journal.snapshot(),
         inventory: inventory.clone(),
         equipment: equipment.clone(),
         chests: chests.clone(),
@@ -174,7 +192,7 @@ pub(crate) fn save_at_bed(
         pickups: merged_pickups,
         encounters: merged_encounters,
         corpse_loot: merged_loot,
-        progression: SavedProgress::capture(ranks, *progress),
+        progression: SavedProgress::capture(ranks, saved_progress),
         experience: merged_experience,
         scrip: *scrip,
         world: SavedWorld {
@@ -206,6 +224,10 @@ pub(crate) fn save_at_bed(
                 &placements,
                 &mut collected,
             );
+            // The write succeeded, so commit the rest record live; the
+            // experience system awards its queued XP on the next Playing
+            // frame, exactly once.
+            journal.record(QuestAction::RestedAtBed);
             "Game saved."
         }
         Err(error) => {
@@ -295,6 +317,7 @@ pub(super) fn sleep_without_saving(
         ResMut<CollectedPickups>,
         ResMut<LiveAreaRecords>,
     ),
+    mut journal: ResMut<QuestJournal>,
 ) {
     let Some(_request) = requests.read().find(|request| beds.contains(request.0)) else {
         return;
@@ -321,6 +344,7 @@ pub(super) fn sleep_without_saving(
         &placements,
         &mut collected,
     );
+    journal.record(QuestAction::RestedAtBed);
     *notice = SaveNotice {
         text: Some("A new day dawns."),
         remaining: 2.0,

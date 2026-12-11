@@ -26,6 +26,7 @@ pub(crate) const TOVANS_CRAFTING: &str = "tovans_crafting";
 pub(crate) const LEARN_TO_COOK: &str = "learn_to_cook";
 pub(crate) const WORM_NEST: &str = "worm_nest";
 pub(crate) const WALK_THE_LOOP: &str = "walk_the_loop";
+pub(crate) const REST_BEFORE_THE_RELAY: &str = "rest_before_the_relay";
 /// Encounter IDs eligible for the cavern quest.
 pub(crate) const CAVERN_HUSHCAP_IDS: [ContentId; 8] = [
     ContentId::new("cave_first_west_hushcap"),
@@ -88,6 +89,7 @@ pub(crate) enum QuestAction {
     DiscoveredOverlook,
     AcceptedIseraWalk,
     ReportedIseraWalk,
+    RestedAtBed,
 }
 
 #[derive(Clone, Deserialize, PartialEq, Eq)]
@@ -371,6 +373,7 @@ impl QuestCatalog {
             LEARN_TO_COOK,
             WORM_NEST,
             WALK_THE_LOOP,
+            REST_BEFORE_THE_RELAY,
         ] {
             if !ids.contains(required) {
                 return Err(format!("The quest catalog is missing {required}"));
@@ -423,6 +426,7 @@ pub(crate) enum QuestStatus {
     Failed,
 }
 
+#[derive(Clone)]
 pub(crate) struct QuestProgress {
     pub(crate) outcome: QuestOutcome,
     pub(crate) completed: Vec<usize>,
@@ -475,7 +479,7 @@ impl QuestProgress {
     }
 }
 
-#[derive(Resource, Default)]
+#[derive(Resource, Default, Clone)]
 pub(crate) struct QuestJournal {
     catalog: QuestCatalog,
     layout: WorldLayout,
@@ -713,6 +717,11 @@ impl QuestJournal {
     /// Drain XP from new completions. Checkpoints store the resulting player XP.
     pub(crate) fn take_completion_xp(&mut self) -> u64 {
         std::mem::take(&mut self.pending_completion_xp)
+    }
+
+    /// XP queued by new completions that the experience system has not awarded yet.
+    pub(crate) fn pending_completion_xp(&self) -> u64 {
+        self.pending_completion_xp
     }
 
     /// Record an NPC death and fail any active quests that depend on them.
@@ -1093,11 +1102,12 @@ mod tests {
             DiscoveredOverlook,
             AcceptedIseraWalk,
             ReportedIseraWalk,
+            RestedAtBed,
         ];
         // With more than 16 variants, bitcode stores one byte per action.
         let encoded = [
-            28, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
-            23, 24, 25, 26, 27,
+            29, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
+            23, 24, 25, 26, 27, 28,
         ];
         assert_eq!(bitcode::encode(&current), encoded);
         assert_eq!(
@@ -1466,7 +1476,7 @@ mod tests {
         journal.record(QuestAction::ReadSurveyLog);
         journal.record(QuestAction::ReadSurveyLog);
         assert!(journal.is_complete(OLD_RELAY));
-        assert_eq!(journal.entries().count(), 2);
+        assert_eq!(journal.entries().count(), 3);
     }
 
     #[test]
@@ -1476,9 +1486,69 @@ mod tests {
         journal.record(QuestAction::TalkedToNemi);
         journal.record(QuestAction::RecoveredCore);
         journal.record(QuestAction::ReturnedCore);
-        assert_eq!(journal.entries().count(), 2);
+        assert_eq!(journal.entries().count(), 3);
         assert!(journal.expects(QuestAction::EnteredRelay));
+        assert_eq!(
+            journal.status(REST_BEFORE_THE_RELAY),
+            Some(QuestStatus::Active)
+        );
     }
+
+    #[test]
+    fn resting_before_the_beacon_does_not_complete_the_rest_quest_once_it_opens() {
+        let expected_xp = u64::from(
+            test_journal()
+                .catalog
+                .completion_xp(REST_BEFORE_THE_RELAY)
+                .expect("rest quest XP"),
+        );
+
+        let mut journal = test_journal();
+        journal.record(QuestAction::RestedAtBed);
+        assert_eq!(journal.status(REST_BEFORE_THE_RELAY), None);
+        for action in [
+            QuestAction::TalkedToNemi,
+            QuestAction::RecoveredCore,
+            QuestAction::ReturnedCore,
+        ] {
+            journal.record(action);
+        }
+        journal.take_completion_xp();
+        assert_eq!(
+            journal.status(REST_BEFORE_THE_RELAY),
+            Some(QuestStatus::Active)
+        );
+        assert!(journal.expects(QuestAction::EnteredRelay));
+        journal.record(QuestAction::RestedAtBed);
+        assert!(journal.is_complete(REST_BEFORE_THE_RELAY));
+        assert_eq!(journal.take_completion_xp(), expected_xp);
+        journal.record(QuestAction::RestedAtBed);
+        assert_eq!(journal.take_completion_xp(), 0);
+
+        let mut solo = test_journal();
+        solo.record(QuestAction::AttackedNemi);
+        solo.record(QuestAction::RecoveredCore);
+        solo.record(QuestAction::InstalledCore);
+        solo.take_completion_xp();
+        assert_eq!(
+            solo.status(REST_BEFORE_THE_RELAY),
+            Some(QuestStatus::Active)
+        );
+        solo.record(QuestAction::RestedAtBed);
+        assert!(solo.is_complete(REST_BEFORE_THE_RELAY));
+        assert_eq!(solo.take_completion_xp(), expected_xp);
+
+        let mut arena = QuestJournal::new(test_journal().catalog, WorldLayout::SmokeArena);
+        for action in [
+            QuestAction::TalkedToNemi,
+            QuestAction::RecoveredCore,
+            QuestAction::ReturnedCore,
+        ] {
+            arena.record(action);
+        }
+        assert_eq!(arena.status(REST_BEFORE_THE_RELAY), None);
+    }
+
     #[test]
     fn attack_before_conversation_opens_the_solo_route_and_keeps_relay_waiting() {
         let mut journal = test_journal();

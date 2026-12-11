@@ -3,7 +3,10 @@ use crate::trading::RESTOCK_DAYS;
 use crate::{
     content::{test_items, test_placements, test_powers, test_recipes},
     equipment::EquipmentSlot,
-    quest::{CONTAIN_THE_HUSHCAPS, restore_test_journal, test_journal, test_relay_journal},
+    quest::{
+        CONTAIN_THE_HUSHCAPS, LAST_LIGHT, QuestAction, QuestStatus, REST_BEFORE_THE_RELAY,
+        restore_test_journal, test_journal, test_relay_journal,
+    },
     storage::ChestId,
     ui::settings::SettingsMenu,
     ui::title::TitlePlugin,
@@ -412,6 +415,167 @@ fn sleep_without_saving_then_saving_keeps_disposable_corpse_dead() {
         fresh.get::<Visibility>(fresh_worm),
         Some(&Visibility::Hidden)
     );
+}
+
+/// Complete `last_light` in the world's journal and drain its XP, as the
+/// experience system would before a bed interaction in the real schedule.
+fn complete_last_light(world: &mut World) -> u64 {
+    let beacon_xp = world
+        .resource::<QuestJournal>()
+        .completion_reward(LAST_LIGHT)
+        .expect("last light reward");
+    let mut journal = world.resource_mut::<QuestJournal>();
+    for action in [
+        QuestAction::TalkedToNemi,
+        QuestAction::RecoveredCore,
+        QuestAction::ReturnedCore,
+    ] {
+        journal.record(action);
+    }
+    assert!(journal.beacon_powered());
+    assert_eq!(
+        journal.status(REST_BEFORE_THE_RELAY),
+        Some(QuestStatus::Active)
+    );
+    assert!(journal.expects(QuestAction::EnteredRelay));
+    assert_eq!(journal.take_completion_xp(), beacon_xp);
+    beacon_xp
+}
+
+#[test]
+fn sleep_and_save_after_the_beacon_completes_rest_before_the_relay_in_the_checkpoint() {
+    let dir = TestDirectory::new();
+    let (mut world, bed, _, _) = bed_world(dir.path());
+    let expected_xp = world
+        .resource::<QuestJournal>()
+        .completion_reward(REST_BEFORE_THE_RELAY)
+        .expect("rest quest reward");
+    complete_last_light(&mut world);
+
+    interact_with(&mut world, bed);
+
+    let journal = world.resource::<QuestJournal>();
+    assert!(journal.is_complete(REST_BEFORE_THE_RELAY));
+    assert_eq!(
+        world.resource_mut::<QuestJournal>().take_completion_xp(),
+        expected_xp
+    );
+    assert_eq!(world.resource_mut::<QuestJournal>().take_completion_xp(), 0);
+
+    let checkpoint = world
+        .resource::<RunSave>()
+        .checkpoint()
+        .expect("sleep and save checkpoint")
+        .clone();
+    let mut restored = restore_test_journal(&checkpoint.journal);
+    assert!(restored.is_complete(REST_BEFORE_THE_RELAY));
+    assert_eq!(restored.take_completion_xp(), 0);
+    assert!(restored.expects(QuestAction::EnteredRelay));
+    let mut expected_experience = Experience::default();
+    let mut expected_progress = CharacterProgress::default();
+    let _ = expected_experience.gain(expected_xp, &mut expected_progress);
+    assert_eq!(checkpoint.player_experience(), expected_experience);
+    assert_eq!(checkpoint.progression.level(), expected_progress.level);
+
+    interact_with(&mut world, bed);
+    assert!(
+        world
+            .resource::<QuestJournal>()
+            .is_complete(REST_BEFORE_THE_RELAY)
+    );
+    assert_eq!(world.resource_mut::<QuestJournal>().take_completion_xp(), 0);
+}
+
+#[test]
+fn sleep_without_saving_after_the_beacon_completes_rest_without_a_checkpoint_to_roll_back_to() {
+    let dir = TestDirectory::new();
+    let (mut world, bed, _, _) = bed_world(dir.path());
+    let expected_xp = world
+        .resource::<QuestJournal>()
+        .completion_reward(REST_BEFORE_THE_RELAY)
+        .expect("rest quest reward");
+    complete_last_light(&mut world);
+    assert!(world.resource::<RunSave>().checkpoint().is_none());
+
+    world.write_message(SleepWithoutSaving(bed));
+    world
+        .run_system_once(sleep_without_saving)
+        .expect("sleep without saving system");
+
+    assert!(
+        world
+            .resource::<QuestJournal>()
+            .is_complete(REST_BEFORE_THE_RELAY)
+    );
+    assert_eq!(
+        world.resource_mut::<QuestJournal>().take_completion_xp(),
+        expected_xp
+    );
+    assert_eq!(world.resource_mut::<QuestJournal>().take_completion_xp(), 0);
+    assert!(world.resource::<RunSave>().checkpoint().is_none());
+    assert_eq!(
+        fs::read_dir(&dir.0)
+            .expect("save directory")
+            .filter_map(Result::ok)
+            .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "save"))
+            .count(),
+        0
+    );
+    // Death with no bed checkpoint restarts the run: a fresh journal has
+    // neither beacon nor rest progress, exactly as loading defaults does.
+    let fresh = test_journal();
+    assert_eq!(fresh.status(REST_BEFORE_THE_RELAY), None);
+    assert!(!fresh.beacon_powered());
+
+    world.write_message(SleepWithoutSaving(bed));
+    world
+        .run_system_once(sleep_without_saving)
+        .expect("repeated sleep without saving system");
+    assert_eq!(world.resource_mut::<QuestJournal>().take_completion_xp(), 0);
+}
+
+#[test]
+fn failed_bed_save_after_the_beacon_leaves_rest_before_the_relay_active() {
+    let dir = TestDirectory::new();
+    let (mut world, bed, _, _) = bed_world(dir.path());
+    let expected_xp = world
+        .resource::<QuestJournal>()
+        .completion_reward(REST_BEFORE_THE_RELAY)
+        .expect("rest quest reward");
+    complete_last_light(&mut world);
+    world.insert_resource(SaveSlot::open(None));
+
+    interact_with(&mut world, bed);
+
+    assert_eq!(world.resource::<SaveNotice>().text, Some("Could not save."));
+    assert_eq!(world.resource::<RespawnClock>().day, 0);
+    assert!(world.resource::<RunSave>().checkpoint().is_none());
+    assert_eq!(
+        world
+            .resource::<QuestJournal>()
+            .status(REST_BEFORE_THE_RELAY),
+        Some(QuestStatus::Active)
+    );
+    assert_eq!(world.resource_mut::<QuestJournal>().take_completion_xp(), 0);
+
+    // The failed attempt left live state untouched, so retrying the bed
+    // save with a working slot completes the quest in the checkpoint.
+    world.insert_resource(SaveSlot::open(Some(dir.0.clone())));
+    interact_with(&mut world, bed);
+    assert!(
+        world
+            .resource::<QuestJournal>()
+            .is_complete(REST_BEFORE_THE_RELAY)
+    );
+    assert_eq!(
+        world.resource_mut::<QuestJournal>().take_completion_xp(),
+        expected_xp
+    );
+    let checkpoint = world
+        .resource::<RunSave>()
+        .checkpoint()
+        .expect("retry bed save checkpoint");
+    assert!(restore_test_journal(&checkpoint.journal).is_complete(REST_BEFORE_THE_RELAY));
 }
 
 #[test]

@@ -100,6 +100,24 @@
         completion: "The first survey log records how the beacon once guided survey crews to shelter. Head south through the archive gate and junction to the round hatch in the entry vestibule, then tell Nemi you saw a mushroom creature in the archive.",
     ),
     (
+        id: "rest_before_the_relay",
+        title: "Rest Before the Relay",
+        completion_xp: 20,
+        summary: "The beacon is lit and the Old Relay hatch has power. Rest at your cot before descending.",
+        outpost_only: true,
+        starts_when: [QuestCompleted("last_light"), QuestCompleted("relight_beacon")],
+        first_objective: "sleep_at_cot",
+        objectives: [
+            (
+                id: "sleep_at_cot",
+                title: "Sleep at your cot",
+                directions: "Return to the cot in your starting tent and rest. Either sleep choice completes this; only Sleep and Save writes a checkpoint.",
+                transitions: [(when: Action(RestedAtBed), to: Complete)],
+            ),
+        ],
+        completion: "You rested at your cot. Sleeping saves the run only with Sleep and Save; plain Sleep does not write a checkpoint. If you die, you return to your latest bed checkpoint, and with no bed save yet the run starts over. The powered hatch northwest of the beacon tower is ready when you are.",
+    ),
+    (
         id: "contain_the_hushcaps",
         title: "Contain the Hushcaps",
         completion_xp: 150,

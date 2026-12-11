@@ -539,8 +539,8 @@ mod tests {
         player::CharacterProgress,
         quest::{
             LAST_LIGHT, LEARN_TO_COOK, MYCELIUM_GOAL, QuestDefinition, QuestPlugin, QuestProgress,
-            QuestStatus, TOVANS_CRAFTING, TOVANS_MYCELIUM, WALK_THE_LOOP, restore_test_journal,
-            test_relay_journal,
+            QuestStatus, REST_BEFORE_THE_RELAY, TOVANS_CRAFTING, TOVANS_MYCELIUM, WALK_THE_LOOP,
+            restore_test_journal, test_relay_journal,
         },
         save::RespawnClock,
         storage::{ChestStorage, StoragePlugin},
@@ -2014,6 +2014,19 @@ mod tests {
         );
         sleep_during_cooking_lesson(&mut app);
         assert!(!app.world().actor_data::<Meal>().has_eaten());
+        // The sleep also completes Rest Before the Relay, whose prerequisite
+        // relay journal has a lit beacon; account for its live XP award.
+        assert!(
+            app.world()
+                .resource::<QuestJournal>()
+                .is_complete(REST_BEFORE_THE_RELAY)
+        );
+        let rest_reward = app
+            .world()
+            .resource::<QuestJournal>()
+            .completion_reward(REST_BEFORE_THE_RELAY)
+            .expect("rest quest XP reward");
+        xp.gain(rest_reward, &mut progress);
         eat_cooking_item(&mut app, item);
         eat_cooking_item(&mut app, item);
         assert_eq!(

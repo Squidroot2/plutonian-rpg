@@ -587,7 +587,8 @@
         "DiscoveredCrossing",
         "DiscoveredOverlook",
         "AcceptedIseraWalk",
-        "ReportedIseraWalk"
+        "ReportedIseraWalk",
+        "RestedAtBed"
       ]
     },
     "SavedActor": {
