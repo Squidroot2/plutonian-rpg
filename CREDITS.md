@@ -7,6 +7,12 @@ The following fonts are from [Google Fonts](https://fonts.google.com/):
 - `assets/fonts/Exo2-Regular.ttf` — Exo 2
 - `assets/fonts/Michroma-Regular.ttf` — Michroma
 
+IBM Plex Mono is from the [IBM/plex](https://github.com/IBM/plex) repository:
+
+- `assets/fonts/IBMPlexMono-Regular.ttf` — IBM Plex Mono Regular
+- `assets/fonts/IBMPlexMono-Medium.ttf` — IBM Plex Mono Medium
+- `assets/fonts/IBMPlexMono-SemiBold.ttf` — IBM Plex Mono SemiBold
+
 Font software is licensed under the SIL Open Font License, Version 1.1;
 see `assets/fonts/OFL.txt`.
 
