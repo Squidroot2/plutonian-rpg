@@ -17,6 +17,7 @@ cargo clippy --locked --workspace --all-targets --all-features # runs lint check
 cargo clippy --locked --workspace --all-targets # runs lint checks with default features.
 ruff check scripts/ # lints the Python scripts with Ruff 0.17.7 (see below).
 ruff format --check scripts/ # checks Python formatting with the same pinned Ruff (see below).
+pyright # type-checks the non-Blender Python scripts with Pyright 1.1.414 (see below).
 cargo run --locked --bin plutonian-sim > /tmp/plutonian-sim.md
 pwsh scripts/smoke.ps1 test
 pwsh scripts/smoke.ps1 world
@@ -44,6 +45,22 @@ Run the same pinned checks locally with
 (the latter applies formatting),
 or by installing the pinned version
 (`python3 -m pip install ruff==0.17.7`).
+Pyright 1.1.414 in basic mode type-checks the non-Blender Python
+(`scripts/saves/`, `scripts/ui/`, and `scripts/trace_summary.py`)
+in CI,
+configured in the same `pyproject.toml`
+under target Python 3.12.
+The Blender builders in `scripts/blender/` are excluded
+because they run inside Blender and import `bpy`/`mathutils`,
+which have no standard type stubs;
+Ruff linting still covers them.
+The Pyright step runs after CI installs `jsonschema==4.26.0`,
+so the `jsonschema` import resolves.
+Run the same pinned check locally with
+`uvx --from pyright==1.1.414 --with jsonschema==4.26.0 pyright`
+from the repository root
+(the bare `pyright` command reads `pyproject.toml`),
+or install both pinned packages into the environment you run it from.
 Diagnostics overlay tests are gated behind the `diagnostics` Cargo feature.
 GitHub Actions builds, tests, and runs Clippy for pushes and pull requests to `master`
 when any non-Markdown file changes;

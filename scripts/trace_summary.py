@@ -136,7 +136,7 @@ def summarize(intervals, skip_frames, substring):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description=(__doc__ or '').splitlines()[0])
     parser.add_argument('trace')
     parser.add_argument('--top', type=int, default=30)
     parser.add_argument('--sort', choices=['total', 'mean', 'max', 'count'], default='total')

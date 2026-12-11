@@ -111,6 +111,19 @@ jobs:
           python3 -m pip install --disable-pip-version-check jsonschema==4.26.0
           python3 scripts/saves/check_save_schema.py --binary target/debug/plutonian-save
 
+      - name: Set up Node.js for Pyright
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+
+      # Runs after the jsonschema install above so Pyright can
+      # resolve the jsonschema import in check_save_schema.py.
+      - name: Type-check Python scripts
+        run: |
+          npm install -g pyright@1.1.414
+          pyright
+
       - name: Test
         run: cargo test --locked
 
