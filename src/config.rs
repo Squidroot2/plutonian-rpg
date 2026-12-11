@@ -437,6 +437,11 @@ mod tests {
             Some(Binding::Key(KeyCode::KeyE))
         );
         assert_eq!(bindings.get(Control::MenuAction), None);
+        // Only the conflicting slot is cleared; the Enter secondary survives.
+        assert_eq!(
+            bindings.get_secondary(Control::MenuAction),
+            Some(Binding::Key(KeyCode::Enter))
+        );
         let bindings = parse_keybinds("[keybinds]\nmenu_up = 'KeyE'\nmenu_action = 'KeyF'")
             .expect("a separately configured Menu Action loads");
         assert_eq!(

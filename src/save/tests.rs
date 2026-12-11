@@ -3258,23 +3258,27 @@ fn title_mouse_and_keyboard_load_a_saved_run_and_start_leaves_the_slot_intact() 
 
 /// Type a name on the title screen, then confirm the profession question.
 /// The fresh run starts on confirmation, clearing any loaded checkpoint.
+/// Character events carry a typed key's code, not Enter's,
+/// so they exercise insertion and rejection rather than Menu Action confirmation.
 fn submit_name_then_confirm_profession(app: &mut App) {
     let window = app.world_mut().spawn_empty().id();
-    for (logical_key, text) in [
-        (bevy::input::keyboard::Key::Enter, None),
+    for (key_code, logical_key, text) in [
+        (KeyCode::Enter, bevy::input::keyboard::Key::Enter, None),
         (
+            KeyCode::KeyI,
             bevy::input::keyboard::Key::Character("invalid!".into()),
             Some("invalid!".into()),
         ),
         (
+            KeyCode::KeyA,
             bevy::input::keyboard::Key::Character("abcdefghijklmnopq".into()),
             Some("abcdefghijklmnopq".into()),
         ),
-        (bevy::input::keyboard::Key::Enter, None),
+        (KeyCode::Enter, bevy::input::keyboard::Key::Enter, None),
     ] {
         app.world_mut()
             .write_message(bevy::input::keyboard::KeyboardInput {
-                key_code: KeyCode::Enter,
+                key_code,
                 logical_key,
                 state: bevy::input::ButtonState::Pressed,
                 text,
@@ -3293,16 +3297,17 @@ fn submit_name_then_confirm_profession(app: &mut App) {
                 .is_empty()
         );
     }
-    for (logical_key, text) in [
+    for (key_code, logical_key, text) in [
         (
+            KeyCode::KeyN,
             bevy::input::keyboard::Key::Character("New Name".into()),
             Some("New Name".into()),
         ),
-        (bevy::input::keyboard::Key::Enter, None),
+        (KeyCode::Enter, bevy::input::keyboard::Key::Enter, None),
     ] {
         app.world_mut()
             .write_message(bevy::input::keyboard::KeyboardInput {
-                key_code: KeyCode::Enter,
+                key_code,
                 logical_key,
                 state: bevy::input::ButtonState::Pressed,
                 text,
