@@ -61,7 +61,8 @@ impl NpcId {
     }
 
     pub(crate) fn persists_in_checkpoint(self) -> bool {
-        matches!(self, Self::Nemi | Self::Auditor) || Self::CARAVAN.contains(&self)
+        matches!(self, Self::Nemi | Self::Auditor | Self::Innkeeper)
+            || Self::CARAVAN.contains(&self)
     }
 
     pub(crate) fn persistent_id(key: &str) -> Option<Self> {

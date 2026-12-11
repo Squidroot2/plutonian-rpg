@@ -56,8 +56,8 @@ saves at a bed.
 - The outpost guards' shared hostility.
 - The current day and the most recent disposable kill day in each area.
 - Caravan residents’ defeated state, poses, and flee state after the wagons park, keyed by NPC ID.
-- The auditor’s defeated state, pose, and flee state, keyed by NPC ID like the caravan residents,
-  recorded from the start of the run.
+- The auditor and innkeeper’s defeated state, pose, and flee state,
+  keyed by NPC ID like the caravan residents and recorded from the start of the run.
 - XP contribution credit for living consequential encounters and Nemi, keyed by stable encounter
   identifiers because world loading recreates those actors.
   Disposable placements never record contribution credit.
@@ -67,7 +67,7 @@ Living actors load at their current maximum health, and defeated actors remain d
 The player is spawned at the configured starting point with the saved
 progression, inventory, equipment and experience restored as session state.
 After the Loading-to-Playing transition, the game applies saved poses,
-defeated state, contribution credit, and any saved corpse loot for Nemi, the auditor, and encounters.
+defeated state, contribution credit, and any saved corpse loot for Nemi, the auditor, the innkeeper, and encounters.
   Living guards regroup at their authored posts so the restored player has room to leave the tent.
   After the caravan parks, their posts are outside the barracks.
   Peaceful caravan residents restore at their homes, and residents who were fleeing keep their saved position and return home when safe.

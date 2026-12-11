@@ -4,7 +4,7 @@ use super::{
 };
 use crate::{
     GameState,
-    combat::Health,
+    combat::{Dead, Health},
     content::{ContentId, Locations, NpcId},
     dialogue::{Dialogue, Page, Screen},
     experience::{DiscoveredLocations, Experience},
@@ -117,13 +117,47 @@ fn discover_inn(app: &mut App) {
     );
 }
 
-fn talk_to_keeper(app: &mut App) {
+#[test]
+fn tent_checkpoint_restores_the_innkeepers_defeated_state() {
+    let mut app = playing_game();
+    app.world_mut().actor_data_mut::<PlayerName>().0 = "Keeper Test".into();
+    let keeper = innkeeper(app.world_mut());
+    defeat(&mut app, keeper);
+    save_at_cot(&mut app);
+
     let world = app.world_mut();
-    let keeper = world
+    let directory = world
+        .resource::<SaveSlot>()
+        .directory()
+        .expect("test save directory")
+        .to_owned();
+    let mut slot = SaveSlot::open(Some(directory.clone()));
+    assert!(slot.load_into(
+        0,
+        &mut world.resource_mut::<RunSave>(),
+        crate::content::test_items(),
+        crate::content::test_placements(),
+        crate::content::test_powers(),
+        crate::content::test_recipes(),
+    ));
+    reload_checkpoint(&mut app);
+    let restored = innkeeper(app.world_mut());
+    assert_ne!(restored, keeper);
+    assert!(app.world().get::<Dead>(restored).is_some());
+    fs::remove_dir_all(directory).expect("remove test saves");
+}
+
+fn innkeeper(world: &mut World) -> Entity {
+    world
         .query::<(Entity, &NpcId)>()
         .iter(world)
         .find_map(|(entity, id)| (*id == NpcId::Innkeeper).then_some(entity))
-        .expect("shipped innkeeper");
+        .expect("shipped innkeeper")
+}
+
+fn talk_to_keeper(app: &mut App) {
+    let world = app.world_mut();
+    let keeper = innkeeper(world);
     assert!(world.get::<Merchant>(keeper).is_none());
     world
         .query_filtered::<Entity, With<crate::crossing::InnAuditorStation>>()
@@ -200,13 +234,7 @@ fn assert_death_restores_tent(app: &mut App, day: u32) {
     step_until(app, 50, |world| {
         *world.resource::<State<GameState>>().get() == GameState::GameOver
     });
-    app.world_mut()
-        .resource_mut::<NextState<GameState>>()
-        .set(GameState::Loading);
-    step_until(app, 20_000, |world| {
-        *world.resource::<State<GameState>>().get() == GameState::Playing
-            && world.actor_data::<Player>().grounded
-    });
+    reload_checkpoint(app);
     let world = app.world();
     assert_eq!(world.resource::<RespawnClock>().day(), day);
     assert!(
@@ -222,4 +250,14 @@ fn assert_death_restores_tent(app: &mut App, day: u32) {
             .distance(WorldLayout::Campaign.initial_spawn())
             < 0.1
     );
+}
+
+fn reload_checkpoint(app: &mut App) {
+    app.world_mut()
+        .resource_mut::<NextState<GameState>>()
+        .set(GameState::Loading);
+    step_until(app, 20_000, |world| {
+        *world.resource::<State<GameState>>().get() == GameState::Playing
+            && world.actor_data::<Player>().grounded
+    });
 }

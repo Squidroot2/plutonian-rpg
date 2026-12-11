@@ -11,7 +11,7 @@ Disposable enemies respawn.
 An area's disposable enemies are fully reset once enough days have passed
 with no disposable kill in that area.
 The period is a named constant (see Implementation notes).
-The day counter advances by one when the player sleeps at the tent bed.
+The day counter advances by one when the player sleeps at the starting tent or the crossing inn.
 Respawning replaces bodies; it never erases records.
 A renewing pickup is the exception:
 renewal forgets that it was gathered,
@@ -48,9 +48,9 @@ Its death does not start or reset the area's renewal clock.
 ## The clock
 
 The snapshot carries a day counter that starts at zero.
-Sleeping at the tent bed advances it by one.
+Sleeping at either bed advances it by one.
 Both sleep choices restore every living actor in every area to full health.
-Sleep and Save also writes a checkpoint,
+Sleep and Save at the starting tent also writes a checkpoint,
 which restores living actors at full health when loaded.
 There is no real-time clock,
 and nothing respawns from play time alone.
