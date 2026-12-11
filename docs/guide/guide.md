@@ -4,7 +4,9 @@
 
 Choose **Start Game** on the title screen and enter a name to begin a new run in Nivalis.
 Names contain 1–16 letters, numbers, or spaces.
-Then pick a profession with the mouse or with Menu Up / Menu Down and Enter,
+Press Enter to confirm the name on that screen:
+E stays typable there, whatever Menu Action is bound to.
+Then pick a profession with the mouse or with Menu Up / Menu Down and Menu Action (E or Enter by default),
 which sets your starting ranks, gear, Powers, recipes, and scrip.
 Choose **Load Game** to choose a save made at the bed in the starting tent.
 You can also choose **Load Game** from the pause menu to replace the current run with a save.
@@ -62,7 +64,7 @@ The core is a protected quest item and cannot be dropped.
 With the core in your backpack, speak to Nemi and choose **I found the beacon core** to hand it over and relight the beacon.
 If you cannot get help from Nemi, the quest log records your current direction.
 You can ask Nemi about Nemi or Nivalis by clicking a topic,
-or moving through topics with Menu Up and Menu Down and pressing Enter.
+or moving through topics with Menu Up and Menu Down and pressing Menu Action.
 
 The sealed hatch at the Old Relay northwest of the beacon can be inspected to add that quest.
 Restoring the beacon also adds it if you missed the hatch.
@@ -120,7 +122,7 @@ or near the cooking pot to make food.
 Each only lists recipes you have learned for that station.
 Ingredient counts show how many you carry and how many one batch needs.
 Choose **Craft one** for a single batch or **Craft as many** to make all the whole batches your ingredients allow.
-Use Menu Up / Menu Down and Enter to choose either action with the keyboard,
+Use Menu Up / Menu Down and Menu Action to choose either action with the keyboard,
 or Escape to return to the world.
 
 ## Food and the daily meal
@@ -169,7 +171,7 @@ The popup shows a rotating model,
 the item's description, per-unit weight, stack weight for multiple copies,
 and its scrip value when it has one.
 Use Menu Up and Menu Down (W/S by default) to highlight an action,
-then press Menu Action or Enter to use it.
+then press Menu Action to use it.
 You can also point at an action and click it.
 Choose **Close** or press Escape to return to the list.
 

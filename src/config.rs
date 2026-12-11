@@ -201,6 +201,16 @@ fn parse_keybinds(text: &str) -> Result<Keybinds, String> {
             bindings.clear_slot(control, KeybindSlot::Primary);
         }
     }
+    // The Enter secondary default for Menu Action yields the same way:
+    // an older config that already holds Enter keeps it.
+    if !table.contains_key(Control::MenuAction.config_key())
+        && let Some(default) = bindings.get_secondary(Control::MenuAction)
+        && bindings
+            .assign(Control::MenuAction, KeybindSlot::Secondary, default)
+            .is_err()
+    {
+        bindings.clear_slot(Control::MenuAction, KeybindSlot::Secondary);
+    }
     Ok(bindings)
 }
 
@@ -403,6 +413,17 @@ mod tests {
         for control in [Control::Interact, Control::MenuAction] {
             assert_eq!(defaults.get(control), Some(Binding::Key(KeyCode::KeyE)));
         }
+        assert_eq!(
+            defaults.get_secondary(Control::MenuAction),
+            Some(Binding::Key(KeyCode::Enter))
+        );
+        assert_eq!(defaults.get_secondary(Control::Interact), None);
+        let table = keybinds_table(&defaults);
+        let stored = table["menu_action"]
+            .as_array()
+            .expect("defaults store both Menu Action bindings");
+        let stored: Vec<&str> = stored.iter().filter_map(toml::Value::as_str).collect();
+        assert_eq!(stored, ["KeyE", "Enter"]);
         let bindings = parse_keybinds("[keybinds]\ninteract = 'MouseMiddle'")
             .expect("existing gameplay bindings still load");
         assert_eq!(
@@ -416,6 +437,11 @@ mod tests {
             Some(Binding::Key(KeyCode::KeyE))
         );
         assert_eq!(bindings.get(Control::MenuAction), None);
+        // Only the conflicting slot is cleared; the Enter secondary survives.
+        assert_eq!(
+            bindings.get_secondary(Control::MenuAction),
+            Some(Binding::Key(KeyCode::Enter))
+        );
         let bindings = parse_keybinds("[keybinds]\nmenu_up = 'KeyE'\nmenu_action = 'KeyF'")
             .expect("a separately configured Menu Action loads");
         assert_eq!(
@@ -426,6 +452,28 @@ mod tests {
             keybinds_table(&bindings)["menu_action"].as_str(),
             Some("KeyF")
         );
+    }
+
+    #[test]
+    fn stored_menu_action_without_secondary_does_not_gain_enter() {
+        let bindings = parse_keybinds("[keybinds]\nmenu_action = 'KeyF'")
+            .expect("a stored Menu Action binding loads");
+        assert_eq!(
+            bindings.get(Control::MenuAction),
+            Some(Binding::Key(KeyCode::KeyF))
+        );
+        assert_eq!(bindings.get_secondary(Control::MenuAction), None);
+    }
+
+    #[test]
+    fn menu_action_enter_secondary_yields_to_an_existing_enter_binding() {
+        let bindings = parse_keybinds("[keybinds]\ninventory = 'Enter'")
+            .expect("an existing Enter binding still loads");
+        assert_eq!(
+            bindings.get(Control::MenuAction),
+            Some(Binding::Key(KeyCode::KeyE))
+        );
+        assert_eq!(bindings.get_secondary(Control::MenuAction), None);
     }
 
     #[test]

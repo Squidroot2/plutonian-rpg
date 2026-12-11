@@ -5,6 +5,12 @@
 After the player enters their name,
 on the same black screen, the game
 asks: **"What was your profession?"**
+The name itself is confirmed with Enter,
+hard-coded on that one screen:
+it is text entry, so Menu Action's default E has to type,
+no keybind is consumed there,
+and a stored config without the Enter secondary must still proceed.
+See the Loading section of the configuration design.
 The player picks one background.
 The choice is made once, at
 creation, and never changes.

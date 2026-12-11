@@ -4,7 +4,7 @@ use crate::{
     content::{Items, Placements},
     controls::{Control, Keybinds},
     save::{RunSave, SaveSlot},
-    ui::menu_ui::{modal_overlay, scroll_hovered},
+    ui::menu_ui::{binding_labels, modal_overlay, scroll_hovered},
 };
 use az::CheckedAs;
 use bevy::{
@@ -105,7 +105,7 @@ fn keyboard(
             PickerAction::Close
         });
     } else if picker.confirming {
-        if keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter]) {
+        if bindings.just_pressed(Control::MenuAction, &keys) {
             picker.pending = Some(PickerAction::Confirm);
         }
     } else if bindings.just_pressed(Control::MenuUp, &keys) && !slot.entries.is_empty() {
@@ -116,9 +116,7 @@ fn keyboard(
         ));
     } else if keys.just_pressed(KeyCode::Delete) && !slot.entries.is_empty() {
         picker.pending = Some(PickerAction::Delete(picker.selected));
-    } else if keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter])
-        && !slot.entries.is_empty()
-    {
+    } else if bindings.just_pressed(Control::MenuAction, &keys) && !slot.entries.is_empty() {
         picker.pending = Some(PickerAction::Load(picker.selected));
     }
 }
@@ -172,6 +170,7 @@ fn process(
 
 fn render(
     mut commands: Commands,
+    bindings: Res<Keybinds>,
     picker: Res<SavePicker>,
     slot: Res<SaveSlot>,
     screens: Query<Entity, With<PickerScreen>>,
@@ -292,7 +291,10 @@ fn render(
                                 row_button(row, "Cancel", PickerAction::Cancel, true, false);
                             });
                     } else {
-                        panel.spawn(Text::new("Enter load · Delete removes · Esc closes"));
+                        panel.spawn(Text::new(format!(
+                            "{} load · Delete removes · Esc closes",
+                            binding_labels(&bindings, Control::MenuAction)
+                        )));
                         row_button(panel, "Back", PickerAction::Close, true, false);
                     }
                 });

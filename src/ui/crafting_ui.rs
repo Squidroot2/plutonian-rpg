@@ -16,8 +16,8 @@ use crate::{
     ui::{
         menu_ui::{
             BUTTON, DISABLED, MENU_IDLE_BORDER, MENU_SELECTED_BORDER, PANEL, SELECTED,
-            binding_label, button, column, interaction_modal, menu_direction, scroll_hovered,
-            scroll_row_into_view, scrollable_pane,
+            binding_label, binding_labels, button, column, interaction_modal, menu_direction,
+            scroll_hovered, scroll_row_into_view, scrollable_pane,
         },
         text_style,
     },
@@ -82,6 +82,7 @@ fn open(
     menu.focus = 0;
     let up = binding_label(&bindings, Control::MenuUp);
     let down = binding_label(&bindings, Control::MenuDown);
+    let action = binding_labels(&bindings, Control::MenuAction);
     commands
         .spawn(interaction_modal(GameState::Crafting))
         .with_children(|screen| {
@@ -144,7 +145,7 @@ fn open(
                     ));
                     panel.spawn((
                         Text::new(format!(
-                            "[{up} / {down}] Move   [Enter] Select   [Esc] Close"
+                            "[{up} / {down}] Move   [{action}] Select   [Esc] Close"
                         )),
                         text_style(14.0),
                         Pickable::IGNORE,
@@ -300,7 +301,7 @@ fn navigate(
             scroll_row_into_view(list, list_transform, &mut position, node, transform);
         }
     }
-    if keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter])
+    if bindings.just_pressed(Control::MenuAction, &keys)
         && let Some(&control) = menu.controls.get(menu.focus)
     {
         activate(control, &mut next, &mut commands);

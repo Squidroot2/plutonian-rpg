@@ -20,8 +20,8 @@ use crate::{
     ui::{
         menu_ui::{
             BUTTON, DISABLED, MENU_IDLE_BORDER, MENU_SELECTED_BORDER, SELECTED, binding_label,
-            button, interaction_modal, menu_direction, scroll_hovered, scrollable_pane,
-            set_display, wide_panel,
+            binding_labels, button, interaction_modal, menu_direction, scroll_hovered,
+            scrollable_pane, set_display, wide_panel,
         },
         text_style,
     },
@@ -406,9 +406,10 @@ fn spawn_trade_bar(panel: &mut ChildSpawnerCommands, bindings: &Keybinds) {
             let down = binding_label(bindings, Control::MenuDown);
             let left = binding_label(bindings, Control::MenuLeft);
             let right = binding_label(bindings, Control::MenuRight);
+            let action = binding_labels(bindings, Control::MenuAction);
             bar.spawn((
                 Text::new(format!(
-                    "[{up} / {down}] Move   [{left} / {right}] Switch pane / Qty   [Enter] Select   [Esc] Close"
+                    "[{up} / {down}] Move   [{left} / {right}] Switch pane / Qty   [{action}] Select   [Esc] Close"
                 )),
                 text_style(14.0),
                 Pickable::IGNORE,
@@ -694,7 +695,7 @@ fn navigate(
         }
     }
 
-    if keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter]) {
+    if bindings.just_pressed(Control::MenuAction, &keys) {
         activate_control(
             ui.focus,
             (merchant_entity, merchant),

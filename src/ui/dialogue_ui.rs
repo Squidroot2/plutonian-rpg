@@ -15,7 +15,7 @@ use crate::{
     trading::{Merchant, ShopUnlocks},
     ui::{
         menu_ui::{
-            DISABLED, SELECTED, binding_label, button, modal_overlay, scroll_hovered,
+            DISABLED, SELECTED, binding_labels, button, modal_overlay, scroll_hovered,
             scrollable_pane,
         },
         text_style,
@@ -146,10 +146,10 @@ fn render(
                             }
                         });
                     if dialogue.text().is_some() {
-                        let key = binding_label(&bindings, Control::MenuAction);
+                        let key = binding_labels(&bindings, Control::MenuAction);
                         spawn_button(
                             panel,
-                            &format!("Continue [{key} / Enter]"),
+                            &format!("Continue [{key}]"),
                             Choice::Continue,
                             dialogue.revision(),
                             false,
@@ -162,9 +162,10 @@ fn render(
                         let down = bindings
                             .get(Control::MenuDown)
                             .map_or_else(|| "None".into(), |binding| binding.label());
+                        let action = binding_labels(&bindings, Control::MenuAction);
                         panel.spawn((
                             Text::new(format!(
-                                "[{up} / {down}] Move   [Enter] Select   [Esc] Leave"
+                                "[{up} / {down}] Move   [{action}] Select   [Esc] Leave"
                             )),
                             text_style(15.0),
                         ));

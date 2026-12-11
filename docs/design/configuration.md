@@ -62,10 +62,22 @@ so every consumer reads the configured bindings from the first frame.
 A missing file is a first run, not an error, and loads defaults.
 Omitted controls normally keep their defaults,
 so hand edits and new controls stay forgiving.
-Menu Action, the Equipment, Character, and Powers shortcuts,
+The Equipment, Character, and Powers shortcuts,
 and Use consumable stay unbound
 if they are omitted and their default key would conflict with an existing binding.
+Menu Action's slots yield independently:
+an omitted entry whose default E conflicts loses only its primary,
+leaving Enter bound,
+and one whose default Enter conflicts loses only its secondary,
+leaving E bound.
 Explicit entries load as written.
+The name-entry screen is the one deliberate exception to binding-driven activation.
+It confirms on Enter itself, whatever Menu Action is bound to,
+because it is text entry:
+Menu Action's default primary (E) has to stay typable,
+and a stored config without the Enter secondary must still be able to proceed.
+No keybind is consumed on that screen,
+so the hard-coded Enter conflicts with nothing.
 An out-of-range master volume is clamped to `0.0`–`1.0`.
 An entry that is not a number is a broken config.
 A `vsync` entry that is not a boolean is a broken config too.

@@ -6,6 +6,7 @@ use crate::{
     GameState,
     camera::Orbit,
     combat::{ActorDefeated, ConfirmedHit, Dead, Hit},
+    controls::{Control, Keybinds},
     dialogue::{Dialogue, DialogueCatalog, DialogueClick, DialogueRegistry, NoticeId},
     dungeon::{DungeonTarget, LANDING_CAMERA_PITCH},
     interaction::{ActiveChest, ActiveRack, LootTarget, Nearby},
@@ -348,11 +349,12 @@ impl Transaction {
 
     fn failure_input(&mut self, world: &mut World) {
         let keys = world.resource::<ButtonInput<KeyCode>>();
+        let bindings = world.resource::<Keybinds>();
         if keys.just_pressed(KeyCode::Escape) {
             world
                 .resource_mut::<NextState<GameState>>()
                 .set(GameState::Loading);
-        } else if keys.just_pressed(KeyCode::Enter) {
+        } else if bindings.just_pressed(Control::MenuAction, keys) {
             self.build(world, self.departure.area, true);
         }
     }
@@ -459,14 +461,20 @@ fn spawn_overlay(mut commands: Commands) {
 }
 
 fn sync_overlay(world: &mut World, phase: &Phase) {
-    let (alpha, label) = match phase {
-        Phase::FadeOut(elapsed) => (elapsed / FADE_SECONDS, ""),
-        Phase::Build { .. } => (1.0, "Preparing area…"),
+    let (alpha, label): (f32, String) = match phase {
+        Phase::FadeOut(elapsed) => (elapsed / FADE_SECONDS, String::new()),
+        Phase::Build { .. } => (1.0, "Preparing area…".into()),
         Phase::Failed => (
             1.0,
-            "Area unavailable. Enter: Retry · Esc: Restore checkpoint",
+            format!(
+                "Area unavailable. {}: Retry · Esc: Restore checkpoint",
+                crate::ui::menu_ui::binding_labels(
+                    world.resource::<Keybinds>(),
+                    Control::MenuAction
+                )
+            ),
         ),
-        Phase::FadeIn(elapsed) => (1.0 - elapsed / FADE_SECONDS, ""),
+        Phase::FadeIn(elapsed) => (1.0 - elapsed / FADE_SECONDS, String::new()),
     };
     let mut overlay = world.query_filtered::<&mut BackgroundColor, With<TransferOverlay>>();
     if let Ok(mut background) = overlay.single_mut(world) {
@@ -474,11 +482,12 @@ fn sync_overlay(world: &mut World, phase: &Phase) {
     }
     let mut labels = world.query_filtered::<(&mut Text, &mut Visibility), With<TransferLabel>>();
     if let Ok((mut text, mut visibility)) = labels.single_mut(world) {
+        let visible = !label.is_empty();
         text.set_if_neq(Text::new(label));
-        visibility.set_if_neq(if label.is_empty() {
-            Visibility::Hidden
-        } else {
+        visibility.set_if_neq(if visible {
             Visibility::Inherited
+        } else {
+            Visibility::Hidden
         });
     }
 }

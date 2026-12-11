@@ -252,6 +252,20 @@ pub(crate) fn binding_label(bindings: &Keybinds, control: Control) -> String {
         .map_or_else(|| "None".into(), |binding| binding.label())
 }
 
+/// Every binding of a control joined for display,
+/// for hints that name the key that activates a menu.
+pub(crate) fn binding_labels(bindings: &Keybinds, control: Control) -> String {
+    let labels: Vec<String> = bindings
+        .bindings(control)
+        .map(|binding| binding.label())
+        .collect();
+    if labels.is_empty() {
+        "None".into()
+    } else {
+        labels.join(" / ")
+    }
+}
+
 /// A centered modal that follows the lifetime of an interaction state.
 pub(crate) fn interaction_modal(state: GameState) -> impl Bundle {
     (DespawnOnExit(state), modal_overlay())

@@ -348,6 +348,9 @@ fn navigate(
                     entry.text.pop();
                     entry.error = false;
                 }
+                // Enter confirms the name unconditionally:
+                // this screen is text entry with no keybind consumers,
+                // and Menu Action's default primary (E) must remain typable.
                 Key::Enter if !event.repeat => {
                     let trimmed = entry.text.trim();
                     if crate::player::PlayerName::valid(trimmed) {
@@ -398,7 +401,7 @@ fn navigate(
     if direction != 0 {
         selection.0 = next_action(selection.0, direction, &slot);
     }
-    if keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter]) {
+    if bindings.just_pressed(Control::MenuAction, &keys) {
         activate(
             selection.0,
             &slot,
