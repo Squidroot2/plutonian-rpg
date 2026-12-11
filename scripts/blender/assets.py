@@ -963,6 +963,9 @@ def starting_tent():
 
 
 def star_field(material, count=1600):
+    # Seeded independently of the global stream, so adding or removing
+    # random draws elsewhere in world() cannot reshuffle the sky.
+    rng = random.Random(2024)
     bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=1)
     template = bpy.context.object.data
     base_vertices = [vertex.co.copy() for vertex in template.vertices]
@@ -973,11 +976,11 @@ def star_field(material, count=1600):
     faces = []
     for _ in range(count):
         position = Vector((
-            random.uniform(-220, 220),
-            random.uniform(-100, 250),
-            random.uniform(45, 190),
+            rng.uniform(-220, 220),
+            rng.uniform(-100, 250),
+            rng.uniform(45, 190),
         ))
-        radius = random.triangular(.045, .14, .065)
+        radius = rng.triangular(.045, .14, .065)
         offset = len(vertices)
         vertices.extend(position + vertex * radius for vertex in base_vertices)
         faces.extend(tuple(offset + index for index in face) for face in base_faces)
@@ -989,6 +992,155 @@ def star_field(material, count=1600):
     bpy.context.collection.objects.link(stars)
     stars.data.materials.append(material)
     return stars
+
+
+def power_core_cavern(ice, stone, solid):
+    """Build the blue-crystal cavern around the campaign core plinth.
+
+    Blender coordinates: the mouth opens south at y=105, the plinth rests at
+    (0, 122), and the back wall inner face sits near y=128. The side walls
+    bow in and out asymmetrically (the east side opens wider toward the back,
+    the west side pinches deeper in) and run outward into exterior rock
+    masses, so the shell reads as part of the surrounding ice rather than a
+    built corridor; talus aprons break the floor-to-wall junction. Solids
+    keep the ``Cavern ``, ``Core plinth`` and ``Cave crystal`` prefixes that
+    ``collision_from_world`` and ``grounding`` key on. The central route
+    (|x| < 2.5), the ground in front of the plinth, and the cavern worm's
+    perch at Blender (3.4, 110) stay clear of crystal clusters and aprons.
+    """
+    frost = material('Cavern frost', (.135, .225, .315), metal=.18)
+    crystal = material('Cavern crystal', (.02, .17, .44), .6, metal=.05)
+    pale = material('Cavern crystal pale', (.06, .28, .52), .35)
+    rng = random.Random(566)
+
+    def slab(name, pos, scale, mat, rotation=(0, 0, 0)):
+        obj = box(name, pos, scale, mat)
+        obj.rotation_euler = rotation
+        return solid(obj)
+
+    def facet(name, pos, scale, mat, yaw=0):
+        obj = ico(name, pos, scale, mat, 1)
+        obj.rotation_euler.z = yaw
+        return solid(obj)
+
+    # Stepped side walls pushed outward into an asymmetric bowed plan: four
+    # leaning segments a side, each overlapping the next along y, tops buried
+    # into the widened ceiling slabs, feet below the shelf. Inner faces sit
+    # 6.0-6.9 m from the centreline, varying along the cavern and differing
+    # by side, so no two stretches of wall line up as a built corridor.
+    # (name, centre, size, material, yaw, lean of the top toward the route)
+    walls = [
+        ('Cavern wall east mouth', (8.0, 106.5, 3.4), (3.8, 7.5, 9.8), ice, .14, -.08),
+        ('Cavern wall east mid', (8.6, 112.5, 3.0), (4.4, 6.8, 9.2), frost, -.06, -.13),
+        ('Cavern wall east deep', (9.2, 118.5, 3.5), (4.6, 7.2, 10.2), ice, .05, -.07),
+        ('Cavern wall east back', (8.8, 124.8, 3.2), (5.0, 6.8, 9.6), frost, -.10, -.15),
+        ('Cavern wall west mouth', (-8.6, 106.0, 3.1), (4.2, 7.0, 9.4), ice, -.16, .10),
+        ('Cavern wall west mid', (-9.0, 112.0, 3.6), (4.8, 6.8, 10.4), frost, .07, .05),
+        ('Cavern wall west deep', (-8.2, 118.8, 3.0), (4.4, 7.2, 9.2), ice, -.04, .14),
+        ('Cavern wall west back', (-9.4, 124.8, 3.4), (5.2, 6.8, 10.0), frost, .11, .07),
+    ]
+    for name, pos, scale, mat, yaw, lean in walls:
+        slab(name, pos, scale, mat, (0, lean, yaw))
+    # Talus aprons half-buried along the wall feet at the segment joints:
+    # sloped rock spilling from the walls onto the floor, breaking the hard
+    # floor-to-wall corner. Kept between crystal clusters and off the route.
+    for name, pos, scale, mat, yaw in [
+        ('Cavern apron', (-6.1, 108.5, 1.15), (2.0, 2.5, 1.7), stone, .35),
+        ('Cavern apron', (-6.4, 115.0, 1.0), (1.8, 2.4, 1.5), ice, -.25),
+        ('Cavern apron', (-6.0, 121.8, 1.25), (2.1, 2.6, 1.9), frost, .5),
+        ('Cavern apron', (6.3, 110.0, 1.1), (2.0, 2.5, 1.7), ice, -.3),
+        ('Cavern apron', (6.8, 116.2, 1.2), (1.9, 2.5, 1.8), frost, .22),
+        ('Cavern apron', (6.6, 122.6, 1.05), (2.2, 2.7, 1.6), stone, -.45),
+    ]:
+        facet(name, pos, scale, mat, yaw)
+    # Exterior rock masses extending the walls outward into the escarpment
+    # field, plus enlarged mouth shoulders and approach rocks flanking the
+    # trail, so the cavern grows out of the landscape instead of sitting on it.
+    for name, pos, scale, mat, yaw in [
+        ('Cavern outer rock', (-11.5, 108, 2.6), (4.2, 5.0, 4.6), ice, .3),
+        ('Cavern outer rock', (-12.5, 120, 3.0), (4.6, 5.5, 5.2), stone, -.2),
+        ('Cavern outer rock', (11.8, 110, 2.8), (4.4, 5.2, 4.8), stone, -.35),
+        ('Cavern outer rock', (12.6, 122, 3.2), (4.8, 5.6, 5.4), ice, .25),
+    ]:
+        facet(name, pos, scale, mat, yaw)
+    facet('Cavern shoulder west', (-8.4, 102.2, 2.35), (3.5, 3.6, 4.3), ice, -.3)
+    facet('Cavern shoulder east', (8.4, 102.5, 2.45), (3.7, 3.8, 4.5), stone, .35)
+    facet('Cavern approach rock west', (-10.2, 97.8, 1.9), (3.3, 3.7, 3.7), ice, .5)
+    facet('Cavern approach rock east', (10.4, 98.6, 2.1), (3.5, 3.9, 3.9), stone, -.4)
+    # Broken entrance brow: two stepped slabs drooping over the mouth,
+    # with short teeth hanging off-centre so the route stays open.
+    slab('Cavern brow west', (-4.0, 104.0, 6.2), (9.6, 3.4, 1.7), stone, (-.12, .08, .10))
+    slab('Cavern brow east', (4.2, 104.4, 6.5), (9.2, 3.8, 1.5), ice, (-.07, -.06, -.13))
+    facet('Cavern brow tooth', (-1.7, 104.8, 5.3), (0.95, 1.15, 1.2), frost, .3)
+    facet('Cavern brow tooth', (2.6, 105.2, 5.6), (0.7, 0.9, 0.9), ice, -.2)
+    # Back wall: three stepped slabs, the centre one recessed behind the plinth.
+    slab('Cavern back west', (-6.4, 129.2, 3.2), (8.4, 3.2, 9.8), ice, (.07, 0, .06))
+    slab('Cavern back centre', (0, 129.9, 3.4), (7.2, 3.2, 10.2), ice, (.04, 0, -.05))
+    slab('Cavern back east', (6.4, 129.2, 3.15), (8.6, 3.4, 9.6), frost, (.09, 0, -.08))
+    facet('Cavern corner west', (-7.2, 127.3, 2.7), (1.8, 1.8, 3.6), stone, .4)
+    facet('Cavern corner east', (7.2, 127.3, 2.7), (1.8, 1.8, 3.6), ice, -.4)
+    # Ceiling of three overlapping slabs at varied pitch and height,
+    # widened to cap the pushed-out walls and offset asymmetrically,
+    # so no single flat lid reads from below or from the trail.
+    slab('Cavern ceiling mouth', (-0.4, 108.5, 7.6), (22, 10.5, 1.9), ice, (.06, .05, .05))
+    slab('Cavern ceiling mid', (0.6, 117.5, 7.85), (21.5, 11.5, 1.7), frost, (-.05, -.05, -.04))
+    slab('Cavern ceiling back', (-0.8, 125.8, 7.7), (22.5, 11, 2.0), ice, (.07, .03, .06))
+    # Ice teeth hanging from the ceiling near the walls, clear of the route.
+    for pos, top, depth, mat in [
+        ((-5.8, 112, 5.9), .5, 1.9, ice),
+        ((5.9, 118, 6.1), .45, 1.7, frost),
+        ((-5.4, 124, 6.0), .55, 2.1, ice),
+        ((6.1, 124.5, 6.2), .4, 1.6, stone),
+    ]:
+        tooth = cone('Cavern ceiling tooth', pos, .05, depth, mat, top)
+        tooth.rotation_euler = (rng.uniform(-.08, .08), rng.uniform(-.08, .08), 0)
+        solid(tooth)
+    # Rubble beside the route for scale, kept off the worm perch and plinth front.
+    facet('Cavern rubble', (-3.5, 109.5, 0.85), (0.7, 0.9, 0.5), stone, .3)
+    facet('Cavern rubble', (-3.5, 116.5, 0.9), (0.8, 1.0, 0.55), ice, -.2)
+    facet('Cavern rubble', (3.5, 121.0, 0.85), (0.7, 0.9, 0.5), stone, .15)
+    # The plinth keeps its authored cone, stepped on a wider grounded foot.
+    solid(cone('Core plinth step', (0, 122, .5), 1.55, .5, stone, 1.3))
+    solid(cone('Core plinth', (0, 122, .95), 1.2, 1.6, stone, .9))
+
+    def cluster(cx, cy, hero_height):
+        # A dark rock mound roots the cluster; shards are grounded to the
+        # shelf individually, so their feet disappear into the mound.
+        facet('Cavern cluster base', (cx, cy, .75), (1.05, .95, .42), stone,
+              rng.uniform(-.4, .4))
+        side = 1 if cx >= 0 else -1
+        for index in range(rng.randint(4, 6)):
+            if index == 0:
+                x, y, height = cx, cy, hero_height
+                lean_x, lean_y = rng.uniform(-.16, .16), side*rng.uniform(.04, .20)
+            else:
+                height = hero_height*rng.uniform(.32, .72)
+                x, y = cx+rng.uniform(-.85, .85), cy+rng.uniform(-.85, .85)
+                lean_x, lean_y = (rng.uniform(-.38, .38)
+                                  for _ in range(2))
+                if abs(cx) >= 3.9:
+                    x = side*max(abs(x), 3.05)
+                else:
+                    x = side*min(max(abs(x), 1.05), 2.75)
+                y = min(max(y, 102.9), 127.45)
+            radius = height*rng.uniform(.15, .21)
+            top = radius*(.12 if index == 0 or rng.random() < .65 else .30)
+            mat = crystal if index == 0 or rng.random() < .7 else pale
+            shard = cone('Cave crystal', (x, y, 1.55), radius, height, mat, top)
+            shard.rotation_euler = (lean_x, lean_y, rng.uniform(0, 3.14))
+            solid(shard)
+
+    # Mouth shoulders, mid-wall groups, deep groups framing the plinth,
+    # and low backdrop groups behind it against the back wall.
+    for cx, cy, hero in [
+        (-5.4, 105.2, 1.9), (5.4, 105.6, 2.2),
+        (-6.2, 111.5, 2.6), (6.2, 113.0, 2.4),
+        (-5.7, 118.5, 2.9), (6.4, 119.5, 2.7),
+        (-6.1, 124.8, 2.3), (6.2, 125.2, 2.5),
+        (-5.2, 127.2, 2.8), (5.2, 127.4, 3.0),
+        (-1.9, 127.6, 1.5), (2.0, 127.7, 1.7),
+    ]:
+        cluster(cx, cy, hero)
 
 
 def world():
@@ -1030,7 +1182,9 @@ def world():
         bpy.ops.mesh.primitive_torus_add(major_radius=1.1, minor_radius=.12, major_segments=16, minor_segments=6, location=(0,-5,h))
         finish('Beacon ring', stone, (1,1,1))
     # Landmark ribs on the trail.
-    for y in range(17,108,15):
+    # Stop before the cavern mouth: the y=107 pair stood on the entrance
+    # route and inside the east wall.
+    for y in range(17,100,15):
         x = math.sin(y*.08)*4
         for side in [-1,1]:
             cone('Waystone', (x+side*4,y,1.15), .45, 2.8, stone, .25)
@@ -1042,16 +1196,9 @@ def world():
         x = side*random.uniform(17,39)
         o = ico('Ice escarpment', (x,y,1.2), (random.uniform(3,8), random.uniform(4,10), random.uniform(4,13)), ice, 1)
         solid(o)
-    # Shallow cave, entering from the south; core sits beneath its ceiling.
-    for x in [-7,7]:
-        solid(box('Cavern wall', (x,117,3), (3,24,9), ice))
-    solid(box('Cavern back', (0,129,3), (17,3,9), ice))
-    solid(box('Cavern ceiling', (0,117,7.7), (17,25,2), ice))
-    solid(cone('Core plinth', (0,122,.95), 1.2, 1.6, stone, .9))
-    for i in range(20):
-        x = random.choice([-1,1])*random.uniform(4.7,5.4)
-        y = random.uniform(106,127)
-        cone('Cave crystal', (x,y,1.5), .3, random.uniform(1,3), teal)
+    # Shallow blue-crystal cavern, entering from the south;
+    # the core plinth sits beneath its ceiling slabs.
+    power_core_cavern(ice, stone, solid)
     # One combined mesh keeps the abundant star field inexpensive to draw.
     stars = material('Distant stars', (.82,.9,1), 4)
     star_field(stars)
@@ -1069,7 +1216,7 @@ def world():
 def collision_from_world():
     bpy.ops.wm.open_mainfile(filepath=str(ROOT/'art/outpost.blend'))
     prefixes = ('Ice shelf', 'Trail rise', 'Beacon foundation', 'Beacon spindle',
-                'Ice escarpment', 'Cavern ', 'Core plinth', 'Waystone', TENT_SOLID,
+                'Ice escarpment', 'Cavern ', 'Cave crystal', 'Core plinth', 'Waystone', TENT_SOLID,
                 perimeter.SOLID_PREFIX, village.SOLID, worm_nest.SOLID_PREFIX)
     for o in list(bpy.data.objects):
         if not o.name.startswith(prefixes) or o.name.startswith('Waystone lamp'):
