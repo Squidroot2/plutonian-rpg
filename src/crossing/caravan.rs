@@ -252,9 +252,15 @@ const AUDITOR_PROBE_RANGE_M: f32 = 5.0;
 /// left where they are; a deferred move retries once they are calm.
 pub(super) fn place_auditor(
     mut clock: ResMut<RespawnClock>,
-    journal: Res<QuestJournal>,
+    mut journal: ResMut<QuestJournal>,
     layout: Res<WorldLayout>,
-    mut auditors: Query<(&mut Transform, &FleeState, &mut AuditorPlacement, Has<Dead>)>,
+    mut auditors: Query<(
+        Entity,
+        &mut Transform,
+        &FleeState,
+        &mut AuditorPlacement,
+        Has<Dead>,
+    )>,
     players: Query<Entity, With<Player>>,
     spatial: SpatialQuery,
 ) {
@@ -268,19 +274,24 @@ pub(super) fn place_auditor(
     let desired = auditor_post_for(meeting_complete, clock.auditor_meeting_day(), clock.day());
     let (post, facing) = desired.pose();
     let player = players.iter().next();
-    for (mut transform, flee, mut placement, dead) in &mut auditors {
+    for (entity, mut transform, flee, mut placement, dead) in &mut auditors {
         if placement.applied == Some(desired) || dead || !flee.can_talk() {
             continue;
         }
         // Probe downward from just above the authored post height so
         // raised posts (the overlook terrace) ground on their own surface.
+        // Exclude the auditor too: after a restore it may already stand at
+        // this post, and the ray would otherwise land on its own capsule.
         let origin = Vec3::new(post.x, post.y.max(0.0) + AUDITOR_PROBE_LIFT_M, post.z);
-        let filter = SpatialQueryFilter::from_excluded_entities(player);
+        let filter = SpatialQueryFilter::from_excluded_entities(player.into_iter().chain([entity]));
         let y = walkable_height(&spatial, &filter, origin, AUDITOR_PROBE_RANGE_M, 0.0)
             .unwrap_or(transform.translation.y);
         transform.translation = Vec3::new(post.x, y, post.z);
         transform.rotation = ground_heading(facing);
         placement.applied = Some(desired);
+        if desired == AuditorPost::Inn {
+            journal.record(QuestAction::AuditorAtInn);
+        }
     }
 }
 

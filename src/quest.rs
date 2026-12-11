@@ -95,6 +95,7 @@ pub(crate) enum QuestAction {
     SpokeToAuditor,
     DiscoveredInn,
     DebriefedAuditor,
+    AuditorAtInn,
 }
 
 #[derive(Clone, Deserialize, PartialEq, Eq)]
@@ -1113,11 +1114,12 @@ mod tests {
             SpokeToAuditor,
             DiscoveredInn,
             DebriefedAuditor,
+            AuditorAtInn,
         ];
         // With more than 16 variants, bitcode stores one byte per action.
         let encoded = [
-            32, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
-            23, 24, 25, 26, 27, 28, 29, 30, 31,
+            33, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
+            23, 24, 25, 26, 27, 28, 29, 30, 31, 32,
         ];
         assert_eq!(bitcode::encode(&current), encoded);
         assert_eq!(
@@ -1278,6 +1280,11 @@ mod tests {
         assert_eq!(journal.status(INN_DEBRIEF), Some(QuestStatus::Active));
         assert!(!journal.expects(QuestAction::DebriefedAuditor));
         journal.record(QuestAction::DiscoveredInn);
+        assert!(
+            !journal.expects(QuestAction::DebriefedAuditor),
+            "finding the inn alone does not open the debrief before the day boundary"
+        );
+        journal.record(QuestAction::AuditorAtInn);
         assert!(journal.expects(QuestAction::DebriefedAuditor));
     }
 
@@ -1288,13 +1295,18 @@ mod tests {
         journal.record(QuestAction::DiscoveredOverlook);
         journal.record(QuestAction::SpokeToAuditor);
         assert_eq!(journal.status(INN_DEBRIEF), Some(QuestStatus::Active));
+        assert!(
+            !journal.expects(QuestAction::DebriefedAuditor),
+            "the debrief still waits for the auditor to stand at the inn"
+        );
+        journal.record(QuestAction::AuditorAtInn);
         assert!(journal.expects(QuestAction::DebriefedAuditor));
         let debrief = journal
             .entries()
             .find(|(quest, _)| quest.id == INN_DEBRIEF)
             .expect("started debrief")
             .1;
-        assert_eq!(debrief.completed, [0]);
+        assert_eq!(debrief.completed, [0, 1]);
     }
 
     #[test]
@@ -1303,6 +1315,7 @@ mod tests {
         journal.record(QuestAction::DiscoveredOverlook);
         journal.record(QuestAction::SpokeToAuditor);
         journal.record(QuestAction::DiscoveredInn);
+        journal.record(QuestAction::AuditorAtInn);
         journal.take_completion_xp();
         journal.record(QuestAction::DebriefedAuditor);
         assert!(journal.is_complete(INN_DEBRIEF));

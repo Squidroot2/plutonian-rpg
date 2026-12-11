@@ -2848,6 +2848,25 @@ mod tests {
             "the inn has not been found yet"
         );
 
+        // Finding the inn on the meeting day does not open the debrief
+        // while the auditor is still standing in the courtyard.
+        let (inn, _) = catalog_location(&app, "inn");
+        place_player(
+            &mut app,
+            inn + Vec3::Y * crate::player::PLAYER_GROUND_OFFSET,
+        );
+        step_until(&mut app, 50, |world| {
+            world
+                .resource::<QuestJournal>()
+                .has_occurred(QuestAction::DiscoveredInn)
+        });
+        assert!(
+            !app.world()
+                .resource::<QuestJournal>()
+                .expects(QuestAction::DebriefedAuditor),
+            "the debrief waits for the day boundary"
+        );
+
         sleep_at_cot_plain(&mut app);
         assert_eq!(
             app.world().resource::<RespawnClock>().day(),
@@ -2954,6 +2973,15 @@ mod tests {
         assert!(
             auditor_at(&app, auditor, crate::crossing::INN_AUDITOR_POST),
             "across reloads the auditor stands at the inn once the meeting day has passed"
+        );
+        let grounded = app
+            .world()
+            .get::<Transform>(auditor)
+            .expect("restored auditor")
+            .translation;
+        assert!(
+            (grounded.y - crate::crossing::INN_AUDITOR_POST.y).abs() < 0.25,
+            "auditor grounded at the inn station height, not lifted: {grounded}"
         );
         assert_eq!(
             app.world().resource::<RespawnClock>().auditor_meeting_day(),

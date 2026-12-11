@@ -20,7 +20,7 @@ completes their meeting quest.
 They then stand in the Nivalis courtyard for the rest of the meeting day
 and at the inn from the next day on,
 where their debrief topic completes *Debrief at the Inn*
-once the inn has been found;
+once the inn has been found and a day has turned;
 their remaining topic is a repeatable account of the watch.
   Isera, Vey, and Orla also have repeatable topics about the crossing, velliks, and home.
   Each quest's choices disappear when that quest is complete.

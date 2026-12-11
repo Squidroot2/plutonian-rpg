@@ -216,7 +216,11 @@ including a Sleep and Save checkpoint written on the meeting day itself.
 The first objective, *Find the inn*,
 settles when the inn Location is discovered,
 including when the inn was found before the meeting happened.
-The second objective, *Debrief the auditor*,
+The debrief itself stays gated on the day boundary:
+the *Meet the auditor at the inn* objective settles only once the auditor
+actually stands at the inn station point,
+so finding the inn early cannot open the debrief in the courtyard.
+The final objective, *Debrief the auditor*,
 completes through dialogue at the inn:
 the player reports what kept pace with them,
 and the auditor interprets it against the caravan's account,

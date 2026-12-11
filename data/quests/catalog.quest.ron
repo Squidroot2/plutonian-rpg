@@ -317,7 +317,13 @@
                 id: "find_inn",
                 title: "Find the inn",
                 directions: "Follow the crossing road west from the loop to the inn the auditor named. The building stands apart from the road ahead, and reaching it counts as finding your way.",
-                transitions: [(when: Occurred(DiscoveredInn), to: Objective("debrief_auditor"))],
+                transitions: [(when: Occurred(DiscoveredInn), to: Objective("meet_at_inn"))],
+            ),
+            (
+                id: "meet_at_inn",
+                title: "Meet the auditor at the inn",
+                directions: "The auditor interviews the caravan in Nivalis today and keeps post at the inn from tomorrow. Sleep, then find them standing at the inn.",
+                transitions: [(when: Occurred(AuditorAtInn), to: Objective("debrief_auditor"))],
             ),
             (
                 id: "debrief_auditor",
