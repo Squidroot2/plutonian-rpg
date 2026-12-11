@@ -1,0 +1,117 @@
+use super::{OutputDir, SETTLE_FRAMES, ShotStep, capture_to, place_player};
+use crate::{
+    player::{Dodge, Player},
+    world::Area,
+};
+use avian3d::prelude::{SpatialQuery, SpatialQueryFilter};
+use bevy::{
+    app::AppExit, ecs::system::SystemParam, input::ButtonInput, input::keyboard::KeyCode,
+    prelude::*, render::view::screenshot::Screenshot,
+};
+
+/// The south-entrance approach and the plinth framing inside the power-core
+/// cavern, in Bevy coordinates (the plinth rests at z=-122).
+const SHOTS: [(&str, Vec3, Vec3, f32, f32); 2] = [
+    (
+        "power-cavern-entrance.png",
+        Vec3::new(2.0, 2.0, -96.0),
+        Vec3::new(0.0, 2.2, -122.0),
+        0.18,
+        7.0,
+    ),
+    (
+        "power-cavern-plinth.png",
+        Vec3::new(0.8, 2.0, -113.0),
+        Vec3::new(0.0, 2.3, -122.0),
+        0.18,
+        4.2,
+    ),
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Step {
+    Settle { index: usize, remaining: u8 },
+    WaitCapture { index: usize, entity: Entity },
+}
+
+#[derive(SystemParam)]
+pub(super) struct PowerCavernShotDrive<'w, 's> {
+    step: ResMut<'w, ShotStep>,
+    keys: ResMut<'w, ButtonInput<KeyCode>>,
+    orbit: ResMut<'w, crate::camera::Orbit>,
+    spatial: SpatialQuery<'w, 's>,
+    captures: Query<'w, 's, (), With<Screenshot>>,
+    out_dir: Res<'w, OutputDir>,
+    player: Single<
+        'w,
+        's,
+        (
+            Entity,
+            &'static mut Player,
+            &'static mut Dodge,
+            &'static mut Transform,
+        ),
+    >,
+    commands: Commands<'w, 's>,
+    exit: MessageWriter<'w, AppExit>,
+}
+
+pub(super) fn drive(mut drive: PowerCavernShotDrive) {
+    let filter = SpatialQueryFilter::from_excluded_entities([drive.player.0]);
+    match *drive.step {
+        ShotStep::WaitPlaying => {
+            drive.keys.release(KeyCode::Enter);
+            place_shot(&mut drive, &filter, 0);
+            *drive.step = ShotStep::PowerCavern(Step::Settle {
+                index: 0,
+                remaining: SETTLE_FRAMES,
+            });
+        }
+        ShotStep::PowerCavern(Step::Settle { index, remaining }) if remaining > 0 => {
+            *drive.step = ShotStep::PowerCavern(Step::Settle {
+                index,
+                remaining: remaining - 1,
+            });
+        }
+        ShotStep::PowerCavern(Step::Settle {
+            index,
+            remaining: 0,
+        }) => {
+            let entity = capture_to(&mut drive.commands, &drive.out_dir.0, SHOTS[index].0);
+            *drive.step = ShotStep::PowerCavern(Step::WaitCapture { index, entity });
+        }
+        ShotStep::PowerCavern(Step::WaitCapture { index, entity })
+            if drive.captures.get(entity).is_err() =>
+        {
+            if index + 1 < SHOTS.len() {
+                let next = index + 1;
+                place_shot(&mut drive, &filter, next);
+                *drive.step = ShotStep::PowerCavern(Step::Settle {
+                    index: next,
+                    remaining: SETTLE_FRAMES,
+                });
+            } else {
+                drive.exit.write(AppExit::Success);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn place_shot(drive: &mut PowerCavernShotDrive, filter: &SpatialQueryFilter, index: usize) {
+    let (_, spot, target, pitch, distance) = SHOTS[index];
+    let (_, player, dodge, transform) = &mut *drive.player;
+    place_player(
+        &drive.spatial,
+        filter,
+        player,
+        dodge,
+        transform,
+        &mut drive.orbit,
+        Area::Surface,
+        spot,
+        target,
+        pitch,
+        distance,
+    );
+}

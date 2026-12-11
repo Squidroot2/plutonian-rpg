@@ -277,6 +277,15 @@ This writes `worm-nest-surface-entrance.png`, `worm-nest-vestibule.png`, `worm-n
 `worm-nest-vaulted.png`, `worm-nest-brood-reveal.png`, `worm-nest-quest-log.png`,
 and `worm-nest-escape-route.png`.
 
+For power-core cavern art review,
+capture the south entrance approach and the plinth framing under game lighting:
+
+```sh
+cargo run --locked --bin plutonian-shots --features smoke -- --power-cavern --out /tmp/plutonian-cavern-shots
+```
+
+This writes `power-cavern-entrance.png` and `power-cavern-plinth.png`.
+
 Manual acceptance: walk and sprint, jump and land, traverse the trail rise, push against habitat/cavern walls, orbit the camera near obstructions, try interacting out of range or through a wall, read/dismiss each dialogue, collect the core once, return to Nemi, confirm the lit beacon, pause/resume using keys and buttons, fall off the ice shelf, pick up materials on the trail and in the cavern, use the inventory quantity field and buttons, drop and recollect stacks near slopes and walls, equip and swap both gear sets, unequip/drop/recollect gear, inspect its fit during animation, and choose **Start Game** after relaunching to confirm fresh quest, inventory, and equipment state.
 Automated checks cannot establish how comfortable the movement or composition feels.
 

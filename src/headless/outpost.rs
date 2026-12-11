@@ -1,4 +1,4 @@
-use super::{playing_game, queue_key, step_until, tap_key};
+use super::{playing_game, queue_key, sprint_to_waypoint, step_until, tap_key};
 use crate::{
     GameState,
     combat::Hit,
@@ -269,6 +269,53 @@ fn sprinting_and_jumping_into_the_sealed_gate_stays_on_the_shelf() {
         }
     }
     panic!("the player did not jump and land against the gate");
+}
+
+#[test]
+fn power_core_cavern_route_reaches_the_plinth_and_the_east_wall_blocks() {
+    use bevy::input::ButtonState::{Pressed, Released};
+
+    let mut app = playing_game();
+    // The east wall and its facet stop a sprint between crystal clusters.
+    place_player(&mut app, Vec3::new(3.4, 1.6, -115.0));
+    app.world_mut().resource_mut::<crate::camera::Orbit>().yaw = -std::f32::consts::FRAC_PI_2;
+    queue_key(&mut app, KeyCode::ShiftLeft, "", Pressed);
+    queue_key(&mut app, KeyCode::KeyW, "w", Pressed);
+    step_until(&mut app, 150, |world| {
+        let position = world.actor_data::<Transform>().translation;
+        assert!(
+            position.x < 5.6,
+            "sprinting crossed the cavern east wall at {position}"
+        );
+        world.actor_data::<Player>().grounded && position.x > 4.3
+    });
+    queue_key(&mut app, KeyCode::ShiftLeft, "", Released);
+    queue_key(&mut app, KeyCode::KeyW, "w", Released);
+    app.update();
+
+    // The central route from the south trail reaches the plinth front, west
+    // of the cavern worm's perch, and the core can be taken there.
+    place_player(&mut app, Vec3::new(0.0, 1.6, -96.0));
+    queue_key(&mut app, KeyCode::ShiftLeft, "", Pressed);
+    queue_key(&mut app, KeyCode::KeyW, "w", Pressed);
+    for waypoint in [
+        Vec2::new(-1.5, -104.0),
+        Vec2::new(-1.5, -112.0),
+        Vec2::new(-0.5, -118.0),
+        Vec2::new(0.0, -120.2),
+    ] {
+        sprint_to_waypoint(&mut app, waypoint, 0.45, 0.0);
+    }
+    queue_key(&mut app, KeyCode::ShiftLeft, "", Released);
+    queue_key(&mut app, KeyCode::KeyW, "w", Released);
+    app.update();
+    tap_key(&mut app, KeyCode::KeyE, "e");
+    assert!(
+        app.world()
+            .resource::<QuestJournal>()
+            .has_occurred(QuestAction::RecoveredCore),
+        "the core must be collectible from the plinth front"
+    );
 }
 
 pub(super) fn provoke_guards_and_wait_for_defeat(app: &mut App) {

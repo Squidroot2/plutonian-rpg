@@ -1,4 +1,4 @@
-use super::{cast, crafting, map, worm_nest};
+use super::{cast, crafting, map, power_cavern, worm_nest};
 
 use crate::{
     CombatAudio, GameState, add_desktop_rendering, add_game_plugins,
@@ -44,11 +44,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-const USAGE: &str = "Usage: plutonian-shots [--map | --cast | --crafting | --worm-nest] --out <dir>\n\
+const USAGE: &str = "Usage: plutonian-shots [--map | --cast | --crafting | --worm-nest | --power-cavern] --out <dir>\n\
     --map   Capture only the Map tab: map-fresh.png, map-partly-explored.png, map-relay-loaded.png.\n\
     --cast  Capture Crystal Bolt: cast-before-release.png, cast-release.png, cast-in-flight.png.\n\
     --crafting  Check and capture the crafting station and cooking pot menus.\n\
-    --worm-nest Capture the Worm Nest surface entrance and staged interior rooms.";
+    --worm-nest Capture the Worm Nest surface entrance and staged interior rooms.\n\
+    --power-cavern Capture the power-core cavern entrance and plinth under game lighting.";
 const SHOT_WIDTH: u32 = 1280;
 const SHOT_HEIGHT: u32 = 800;
 pub(super) const FRAME_STEP: Duration = Duration::from_millis(20);
@@ -75,6 +76,7 @@ enum ShotSuite {
     Cast,
     Crafting,
     WormNest,
+    PowerCavern,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -113,6 +115,7 @@ pub(super) enum ShotStep {
     Cast(cast::Step),
     Crafting(crafting::Step),
     WormNest(worm_nest::Step),
+    PowerCavern(power_cavern::Step),
 }
 
 /// Capture scripted desktop screenshots for documentation and README assets.
@@ -197,6 +200,7 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
                 map::drive.run_if(resource_equals(ShotSuite::Map)),
                 cast::drive_input.run_if(resource_equals(ShotSuite::Cast)),
                 worm_nest::drive.run_if(resource_equals(ShotSuite::WormNest)),
+                power_cavern::drive.run_if(resource_equals(ShotSuite::PowerCavern)),
             )
                 .after(InputSystems)
                 .before(crate::player::input)
@@ -220,11 +224,17 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Option<ShotOpt
     while let Some(arg) = args.next() {
         if arg == "--help" || arg == "-h" {
             return Ok(None);
-        } else if arg == "--map" || arg == "--cast" || arg == "--crafting" || arg == "--worm-nest" {
+        } else if arg == "--map"
+            || arg == "--cast"
+            || arg == "--crafting"
+            || arg == "--worm-nest"
+            || arg == "--power-cavern"
+        {
             let requested = match arg.to_str() {
                 Some("--map") => ShotSuite::Map,
                 Some("--cast") => ShotSuite::Cast,
                 Some("--worm-nest") => ShotSuite::WormNest,
+                Some("--power-cavern") => ShotSuite::PowerCavern,
                 _ => ShotSuite::Crafting,
             };
             if suite != ShotSuite::Documentation && suite != requested {
@@ -312,7 +322,8 @@ fn drive_title(
                         ShotSuite::Map
                         | ShotSuite::Cast
                         | ShotSuite::Crafting
-                        | ShotSuite::WormNest => {
+                        | ShotSuite::WormNest
+                        | ShotSuite::PowerCavern => {
                             keys.press(KeyCode::Enter);
                             ShotStep::OpenNameEntry
                         }
@@ -758,6 +769,30 @@ mod tests {
             }))
         );
         for flags in [["--map", "--cast"], ["--cast", "--map"]] {
+            assert!(
+                parse_args(flags.into_iter().chain(["--out", "shots"]).map(Into::into)).is_err()
+            );
+        }
+    }
+
+    #[test]
+    fn power_cavern_mode_is_opt_in_and_cannot_be_combined_with_other_suites() {
+        assert!(parse_args(["--power-cavern".into()]).is_err());
+        assert_eq!(
+            parse_args([
+                "--power-cavern".into(),
+                "--out".into(),
+                "cavern-shots".into()
+            ]),
+            Ok(Some(ShotOptions {
+                out_dir: PathBuf::from("cavern-shots"),
+                suite: ShotSuite::PowerCavern,
+            }))
+        );
+        for flags in [
+            ["--map", "--power-cavern"],
+            ["--power-cavern", "--worm-nest"],
+        ] {
             assert!(
                 parse_args(flags.into_iter().chain(["--out", "shots"]).map(Into::into)).is_err()
             );
