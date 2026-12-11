@@ -272,27 +272,16 @@ fn sprinting_and_jumping_into_the_sealed_gate_stays_on_the_shelf() {
 }
 
 #[test]
-fn power_core_cavern_route_reaches_the_plinth_and_the_east_wall_blocks() {
+fn power_core_cavern_route_reaches_the_plinth_and_the_east_side_blocks() {
     use bevy::input::ButtonState::{Pressed, Released};
 
     let mut app = playing_game();
-    // The east talus apron and wall stop a sprint between crystal clusters,
-    // well inside the widened wall face.
-    place_player(&mut app, Vec3::new(3.4, 1.6, -115.0));
-    app.world_mut().resource_mut::<crate::camera::Orbit>().yaw = -std::f32::consts::FRAC_PI_2;
-    queue_key(&mut app, KeyCode::ShiftLeft, "", Pressed);
-    queue_key(&mut app, KeyCode::KeyW, "w", Pressed);
-    step_until(&mut app, 150, |world| {
-        let position = world.actor_data::<Transform>().translation;
-        assert!(
-            position.x < 5.6,
-            "sprinting crossed the cavern east wall at {position}"
-        );
-        world.actor_data::<Player>().grounded && position.x > 4.2
-    });
-    queue_key(&mut app, KeyCode::ShiftLeft, "", Released);
-    queue_key(&mut app, KeyCode::KeyW, "w", Released);
-    app.update();
+    // Probe the talus apron and the wall behind it in isolation, the same
+    // way the waystone pillars are probed: a held sprint would slide around
+    // the curved apron face and never settle against it.
+    app.world_mut()
+        .run_system_once(check_cavern_east_side)
+        .expect("the shipped cavern east side must be ready to probe");
 
     // The central route from the south trail reaches the plinth front, west
     // of the cavern worm's perch, and the core can be taken there.
@@ -317,6 +306,71 @@ fn power_core_cavern_route_reaches_the_plinth_and_the_east_wall_blocks() {
             .has_occurred(QuestAction::RecoveredCore),
         "the core must be collectible from the plinth front"
     );
+}
+
+/// Probe the cavern's east apron and wall as isolated collider sets.
+///
+/// Each probe starts the player capsule west of the obstacle and slides it
+/// east for a full second; the stop bands document the authored faces at
+/// the probe lines (apron face near x=5.0 at its centre z=-116.2, east wall
+/// inner face near x=6.7 at z=-115, capsule radius off each), wide enough
+/// for the slanted faces and capsule shape without pinning them exactly.
+/// The apron band extends past first contact because the capsule slides up
+/// the sloped face during the sweep; with the apron missing it would travel
+/// the full attempted distance instead. Isolating one set at a time keeps
+/// the apron from masking a missing wall and vice versa, the same trick
+/// the waystone probe uses.
+fn check_cavern_east_side(
+    nodes: Query<(&Name, &GlobalTransform)>,
+    parents: Query<&ChildOf>,
+    colliders: Query<Entity, With<Collider>>,
+    capsule: Single<&Collider, With<Player>>,
+    mover: MoveAndSlide,
+) {
+    const APRON_STOP_MIN_X_M: f32 = 4.3;
+    const APRON_STOP_MAX_X_M: f32 = 5.3;
+    const WALL_STOP_MIN_X_M: f32 = 6.0;
+    const WALL_STOP_MAX_X_M: f32 = 6.7;
+    for (prefix, start_z, min_x, max_x) in [
+        (
+            "Cavern apron",
+            -116.2,
+            APRON_STOP_MIN_X_M,
+            APRON_STOP_MAX_X_M,
+        ),
+        (
+            "Cavern wall east",
+            -115.0,
+            WALL_STOP_MIN_X_M,
+            WALL_STOP_MAX_X_M,
+        ),
+    ] {
+        let filter =
+            SpatialQueryFilter::from_excluded_entities(colliders.iter().filter(|entity| {
+                !std::iter::once(*entity)
+                    .chain(parents.iter_ancestors(*entity))
+                    .any(|ancestor| {
+                        nodes
+                            .get(ancestor)
+                            .is_ok_and(|(node, _)| node.as_str().starts_with(prefix))
+                    })
+            }));
+        let output = mover.move_and_slide(
+            *capsule,
+            Vec3::new(3.4, 1.7, start_z),
+            Quat::IDENTITY,
+            Vec3::X * 5.0,
+            Duration::from_secs(1),
+            &MoveAndSlideConfig::default(),
+            &filter,
+            |_| MoveAndSlideHitResponse::Accept,
+        );
+        assert!(
+            (min_x..max_x).contains(&output.position.x),
+            "{prefix}: capsule must stop at the cavern east side; final position {:?}",
+            output.position
+        );
+    }
 }
 
 pub(super) fn provoke_guards_and_wait_for_defeat(app: &mut App) {

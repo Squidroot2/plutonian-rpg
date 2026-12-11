@@ -963,6 +963,9 @@ def starting_tent():
 
 
 def star_field(material, count=1600):
+    # Seeded independently of the global stream, so adding or removing
+    # random draws elsewhere in world() cannot reshuffle the sky.
+    rng = random.Random(2024)
     bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=1)
     template = bpy.context.object.data
     base_vertices = [vertex.co.copy() for vertex in template.vertices]
@@ -973,11 +976,11 @@ def star_field(material, count=1600):
     faces = []
     for _ in range(count):
         position = Vector((
-            random.uniform(-220, 220),
-            random.uniform(-100, 250),
-            random.uniform(45, 190),
+            rng.uniform(-220, 220),
+            rng.uniform(-100, 250),
+            rng.uniform(45, 190),
         ))
-        radius = random.triangular(.045, .14, .065)
+        radius = rng.triangular(.045, .14, .065)
         offset = len(vertices)
         vertices.extend(position + vertex * radius for vertex in base_vertices)
         faces.extend(tuple(offset + index for index in face) for face in base_faces)
