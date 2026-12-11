@@ -16,6 +16,7 @@ cargo build --locked --profile profiling --features trace-chrome # also `trace` 
 cargo clippy --locked --workspace --all-targets --all-features # runs lint checks.
 cargo clippy --locked --workspace --all-targets # runs lint checks with default features.
 ruff check scripts/ # lints the Python scripts with Ruff 0.17.7 (see below).
+ruff format --check scripts/ # checks Python formatting with the same pinned Ruff (see below).
 cargo run --locked --bin plutonian-sim > /tmp/plutonian-sim.md
 pwsh scripts/smoke.ps1 test
 pwsh scripts/smoke.ps1 world
@@ -30,10 +31,17 @@ with target Python 3.12,
 the lowest Python runtime in use
 (CI runs the saves scripts under Ubuntu 24.04's `python3`;
 Blender 5.3 embeds a newer Python for the asset builders).
-Ruff is not a formatter here:
-`ruff format` is not run and must not be folded into lint fixes.
-Run the same pinned check locally with
-`uvx ruff@0.17.7 check scripts/`
+The same pinned Ruff also enforces formatting:
+CI runs `ruff format --check scripts/`,
+with style recorded in `pyproject.toml`
+(line length 100 and single-quoted strings,
+matching the bulk of the existing Blender scripts).
+Reformatting is its own mechanical change;
+do not fold format churn into lint or behaviour fixes.
+Run the same pinned checks locally with
+`uvx ruff@0.17.7 check scripts/` and
+`uvx ruff@0.17.7 format scripts/`
+(the latter applies formatting),
 or by installing the pinned version
 (`python3 -m pip install ruff==0.17.7`).
 Diagnostics overlay tests are gated behind the `diagnostics` Cargo feature.
