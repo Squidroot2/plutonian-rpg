@@ -405,7 +405,7 @@ CI generates each fixture in a temporary directory
 and checks that inspecting the resulting save reproduces the fixture's parsed JSON.
 When the bed ID enters the wire format,
 update every existing golden fixture and `tests/fixtures/inspector.json`
-to identify the tent bed, regenerate the schema, and run the version-bump checks.
+to identify the tent bed and run the version-bump checks.
 Add a fixture or equivalent round-trip coverage for another bed,
 including an interior bed, when those paths are implemented.
 Update fixtures when a schema or catalog change invalidates them.

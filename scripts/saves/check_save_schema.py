@@ -17,6 +17,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, required=True)
     args = parser.parse_args()
+    binary = args.binary.resolve()
 
     fixtures_dir = ROOT / "tests" / "fixtures"
     expected = {"inspector.json"}
@@ -28,7 +29,7 @@ def main():
     print("tests/fixtures/ holds only inspector.json")
 
     generated = subprocess.run(
-        [str(args.binary), "schema"],
+        [str(binary), "schema"],
         cwd=ROOT,
         check=True,
         capture_output=True,
@@ -85,7 +86,7 @@ def main():
             saved_game = Path(tmp) / "inspector.save"
             created = subprocess.run(
                 [
-                    str(args.binary),
+                    str(binary),
                     "create",
                     str(inspector_json),
                     "--output",
@@ -100,7 +101,7 @@ def main():
                     f"could not create a save from inspector.json:\n{created.stderr}"
                 )
             inspected = subprocess.run(
-                [str(args.binary), "inspect", "--json", str(saved_game)],
+                [str(binary), "inspect", "--json", str(saved_game)],
                 check=True,
                 capture_output=True,
                 text=True,

@@ -1,6 +1,6 @@
 # Save Version Bump
 
-Run `python3 scripts/saves/bump_save_version.py` after bumping `HEADER` in `src/save/save.rs` to execute the mechanical steps below in order and report any remaining manual work,
+Run `python3 scripts/saves/bump_save_version.py` after bumping `HEADER` in `src/save/save.rs` to execute the mechanical steps below in order,
 or perform the steps directly:
 
 1. **Update `tests/fixtures/inspector.json` and all golden save fixtures**:
