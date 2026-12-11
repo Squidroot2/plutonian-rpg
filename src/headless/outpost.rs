@@ -276,7 +276,8 @@ fn power_core_cavern_route_reaches_the_plinth_and_the_east_wall_blocks() {
     use bevy::input::ButtonState::{Pressed, Released};
 
     let mut app = playing_game();
-    // The east wall and its facet stop a sprint between crystal clusters.
+    // The east talus apron and wall stop a sprint between crystal clusters,
+    // well inside the widened wall face.
     place_player(&mut app, Vec3::new(3.4, 1.6, -115.0));
     app.world_mut().resource_mut::<crate::camera::Orbit>().yaw = -std::f32::consts::FRAC_PI_2;
     queue_key(&mut app, KeyCode::ShiftLeft, "", Pressed);
@@ -287,7 +288,7 @@ fn power_core_cavern_route_reaches_the_plinth_and_the_east_wall_blocks() {
             position.x < 5.6,
             "sprinting crossed the cavern east wall at {position}"
         );
-        world.actor_data::<Player>().grounded && position.x > 4.3
+        world.actor_data::<Player>().grounded && position.x > 4.2
     });
     queue_key(&mut app, KeyCode::ShiftLeft, "", Released);
     queue_key(&mut app, KeyCode::KeyW, "w", Released);
