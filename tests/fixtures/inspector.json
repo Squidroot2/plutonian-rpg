@@ -408,7 +408,7 @@
   "experience": {
     "encounter_contributions": [],
     "npc_contributions": [],
-    "player": 70
+    "player": 90
   },
   "format_version": 37,
   "inventory": {
@@ -471,7 +471,8 @@
       "OpenedArchiveGate",
       "ReadSurveyLog",
       "ReturnedThroughRelayHatch",
-      "ReportedArchiveHushcap"
+      "ReportedArchiveHushcap",
+      "RestedAtBed"
     ],
     "progress": {
       "contain_the_hushcaps": {
@@ -498,6 +499,13 @@
           "enter_relay",
           "open_gate",
           "read_log"
+        ],
+        "crafted": 0,
+        "outcome": "Completed"
+      },
+      "rest_before_the_relay": {
+        "completed": [
+          "sleep_at_cot"
         ],
         "crafted": 0,
         "outcome": "Completed"

@@ -100,16 +100,22 @@ pub(crate) fn save_at_bed(
     if player.area != Area::Surface {
         return;
     }
-    // Record the rest before snapshot capture so the checkpoint includes the
-    // outcome. The experience system awards queued XP live on the next
-    // Playing frame, so also apply it to the snapshot copy: a death rollback
-    // then restores the completion and its XP together, exactly once. The
-    // live pending award is left for the experience system to drain.
-    journal.record(QuestAction::RestedAtBed);
+    // Record the rest on a journal clone so the checkpoint includes the
+    // outcome without mutating live state: if the write below fails, the
+    // clone is dropped and the live journal still shows the quest active.
+    // The experience system awards queued XP live only once the live record
+    // commits in the success branch, so also apply the clone's pending XP
+    // to the snapshot copy: a death rollback then restores the completion
+    // and its XP together, exactly once.
+    let mut snapshot_journal = journal.clone();
+    snapshot_journal.record(QuestAction::RestedAtBed);
     let mut saved_experience = *experience;
     let mut saved_progress = *progress;
     if Experience::required(saved_progress.level).is_some() {
-        let _ = saved_experience.gain(journal.pending_completion_xp(), &mut saved_progress);
+        let _ = saved_experience.gain(
+            snapshot_journal.pending_completion_xp(),
+            &mut saved_progress,
+        );
     }
     let (next_clock, due) = next_sleep_clock(&clock);
     let saved_encounters = capture_encounters(&encounters, &due);
@@ -171,7 +177,7 @@ pub(crate) fn save_at_bed(
     let snapshot = Snapshot {
         player_name: name.0.clone(),
         background: background.copied(),
-        journal: journal.snapshot(),
+        journal: snapshot_journal.snapshot(),
         inventory: inventory.clone(),
         equipment: equipment.clone(),
         chests: chests.clone(),
@@ -218,6 +224,10 @@ pub(crate) fn save_at_bed(
                 &placements,
                 &mut collected,
             );
+            // The write succeeded, so commit the rest record live; the
+            // experience system awards its queued XP on the next Playing
+            // frame, exactly once.
+            journal.record(QuestAction::RestedAtBed);
             "Game saved."
         }
         Err(error) => {

@@ -758,7 +758,7 @@
   "experience": {
     "encounter_contributions": [],
     "npc_contributions": [],
-    "player": 196
+    "player": 216
   },
   "format_version": 37,
   "inventory": {
@@ -777,7 +777,8 @@
       "ReportedArchiveHushcap",
       "DefeatedFiveCavernHushcaps",
       "CaravanArrived",
-      "ShowedTovanMycelium"
+      "ShowedTovanMycelium",
+      "RestedAtBed"
     ],
     "progress": {
       "contain_the_hushcaps": {
@@ -803,6 +804,13 @@
           "enter_relay",
           "open_gate",
           "read_log"
+        ],
+        "crafted": 0,
+        "outcome": "Completed"
+      },
+      "rest_before_the_relay": {
+        "completed": [
+          "sleep_at_cot"
         ],
         "crafted": 0,
         "outcome": "Completed"

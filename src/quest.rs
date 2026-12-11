@@ -420,6 +420,7 @@ pub(crate) enum QuestStatus {
     Failed,
 }
 
+#[derive(Clone)]
 pub(crate) struct QuestProgress {
     pub(crate) outcome: QuestOutcome,
     pub(crate) completed: Vec<usize>,
@@ -472,7 +473,7 @@ impl QuestProgress {
     }
 }
 
-#[derive(Resource, Default)]
+#[derive(Resource, Default, Clone)]
 pub(crate) struct QuestJournal {
     catalog: QuestCatalog,
     layout: WorldLayout,

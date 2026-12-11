@@ -535,6 +535,50 @@ fn sleep_without_saving_after_the_beacon_completes_rest_without_a_checkpoint_to_
 }
 
 #[test]
+fn failed_bed_save_after_the_beacon_leaves_rest_before_the_relay_active() {
+    let dir = TestDirectory::new();
+    let (mut world, bed, _, _) = bed_world(dir.path());
+    let expected_xp = world
+        .resource::<QuestJournal>()
+        .completion_reward(REST_BEFORE_THE_RELAY)
+        .expect("rest quest reward");
+    complete_last_light(&mut world);
+    world.insert_resource(SaveSlot::open(None));
+
+    interact_with(&mut world, bed);
+
+    assert_eq!(world.resource::<SaveNotice>().text, Some("Could not save."));
+    assert_eq!(world.resource::<RespawnClock>().day, 0);
+    assert!(world.resource::<RunSave>().checkpoint().is_none());
+    assert_eq!(
+        world
+            .resource::<QuestJournal>()
+            .status(REST_BEFORE_THE_RELAY),
+        Some(QuestStatus::Active)
+    );
+    assert_eq!(world.resource_mut::<QuestJournal>().take_completion_xp(), 0);
+
+    // The failed attempt left live state untouched, so retrying the bed
+    // save with a working slot completes the quest in the checkpoint.
+    world.insert_resource(SaveSlot::open(Some(dir.0.clone())));
+    interact_with(&mut world, bed);
+    assert!(
+        world
+            .resource::<QuestJournal>()
+            .is_complete(REST_BEFORE_THE_RELAY)
+    );
+    assert_eq!(
+        world.resource_mut::<QuestJournal>().take_completion_xp(),
+        expected_xp
+    );
+    let checkpoint = world
+        .resource::<RunSave>()
+        .checkpoint()
+        .expect("retry bed save checkpoint");
+    assert!(restore_test_journal(&checkpoint.journal).is_complete(REST_BEFORE_THE_RELAY));
+}
+
+#[test]
 fn corpse_loot_validation_rejects_bad_stacks_and_stray_keys() {
     let dir = TestDirectory::new();
     let (mut world, bed, _, _) = bed_world(dir.path());

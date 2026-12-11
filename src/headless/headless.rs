@@ -1297,9 +1297,15 @@ fn bed_save_death_and_reload_restore_the_world() {
     world
         .actor_data_mut::<crate::crafting::KnownRecipes>()
         .learn(crate::content::ContentId::new("unlearned_recipe"));
+    // Diverge from the checkpoint XP by a margin derived from the catalog
+    // reward, so the restored assertion below stays meaningful under tuning.
+    let rest_reward = world
+        .resource::<QuestJournal>()
+        .completion_reward(REST_BEFORE_THE_RELAY)
+        .expect("rest quest reward");
     world.set_player_data((
         AttributeRanks::default().with_rank(AttributeId::Vitality, 8),
-        Experience(95),
+        Experience(70 + rest_reward + 5),
     ));
     assert!(
         world
@@ -1491,7 +1497,14 @@ fn assert_restored_state(world: &mut World, old_player: Entity) {
     );
     // Staged at 70 XP; the Sleep and Save checkpoint also records the
     // Rest Before the Relay completion XP staged by that bed save.
-    assert_eq!(*world.actor_data::<Experience>(), Experience(90));
+    let rest_reward = world
+        .resource::<QuestJournal>()
+        .completion_reward(REST_BEFORE_THE_RELAY)
+        .expect("rest quest reward");
+    assert_eq!(
+        *world.actor_data::<Experience>(),
+        Experience(70 + rest_reward)
+    );
     assert_eq!(
         *world.actor_data::<CharacterProgress>(),
         CharacterProgress {
@@ -1529,6 +1542,10 @@ fn assert_restored_state(world: &mut World, old_player: Entity) {
     assert!(quest.has_occurred(QuestAction::ReportedArchiveHushcap));
     assert!(!quest.has_occurred(QuestAction::AttackedNemi));
     assert!(world.resource::<DungeonProgress>().gate_open());
+    assert_restored_encounters(world);
+}
+
+fn assert_restored_encounters(world: &mut World) {
     for id in [
         EncounterId::Added(crate::content::ContentId::new("relay_roach")),
         EncounterId::Added(crate::content::ContentId::new("relay_archive_hushcap")),

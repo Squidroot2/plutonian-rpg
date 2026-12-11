@@ -66,6 +66,11 @@ or moving through topics with Menu Up and Menu Down and pressing Enter.
 
 The sealed hatch at the Old Relay northwest of the beacon can be inspected to add that quest.
 Restoring the beacon also adds it if you missed the hatch.
+Restoring the beacon also opens **Rest Before the Relay**:
+return to the cot in your starting tent and sleep.
+Either sleep choice completes it,
+but only **Sleep and Save** writes a checkpoint;
+if you die, you return to your latest bed checkpoint.
 Once the beacon is lit, use E at the round hatch to enter the Relay.
 Follow the amber lamps to the maintenance switch, pass through the raised gate,
 and discover the archive survey log.
