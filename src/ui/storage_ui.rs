@@ -1,18 +1,24 @@
 use std::collections::BTreeMap;
 
 use avian3d::prelude::SpatialQuery;
-use bevy::{input::mouse::AccumulatedMouseScroll, prelude::*, ui::RelativeCursorPosition};
+use bevy::{
+    ecs::schedule::ApplyDeferred, input::mouse::AccumulatedMouseScroll,
+    picking::hover::PickingInteraction, prelude::*, ui::RelativeCursorPosition,
+};
 
 use crate::{
     GameState,
     content::Items,
+    controls::{Control, Keybinds},
     interaction::{ActiveChest, ActiveRack, INTERACT_HEIGHT, INTERACT_RANGE, unobstructed},
     inventory::{Inventory, InventoryKey, ItemKind},
     player::Player,
     player::{PlayerRead, PlayerWrite},
     storage::{ChestId, ChestStorage, RACK_NAME, WeaponRack, WeaponRackStorage},
     ui::menu_ui::{
-        button, interaction_modal, scroll_hovered, scrollable_pane, set_display, wide_panel,
+        BUTTON, MENU_IDLE_BORDER, MENU_SELECTED_BORDER, SELECTED, binding_label, binding_labels,
+        button, interaction_modal, menu_direction, scroll_hovered, scroll_row_into_view,
+        scrollable_pane, set_display, wide_panel,
     },
     ui::{format_weight_kg, inventory_ui::chamber_label, text_style},
     world::Area,
@@ -20,9 +26,10 @@ use crate::{
 
 pub(crate) struct StorageUiPlugin;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum StorageSide {
     Backpack,
+    #[default]
     Chest,
 }
 
@@ -59,8 +66,127 @@ impl StorageRow {
     }
 }
 
+/// Keyboard and pointer focus over the two storage lists.
+///
+/// `selected_index` is the selected row's index in its side's list,
+/// remembered so that losing the selected row (a transfer that moves
+/// its last unit) lands on the row that takes its place instead of
+/// jumping back to the start of the list.
+#[derive(Resource, Default)]
+pub(crate) struct StorageUiState {
+    active_side: StorageSide,
+    selected: Option<StorageRow>,
+    selected_index: usize,
+    // Track hover changes so a stationary pointer does not override
+    // keyboard selection, mirroring the other menus.
+    last_hovered: Option<StorageRow>,
+}
+
+impl StorageUiState {
+    #[cfg(test)]
+    pub(crate) fn selected(&self) -> Option<StorageRow> {
+        self.selected
+    }
+
+    fn select(&mut self, row: StorageRow, index: usize) {
+        self.active_side = row.side();
+        self.selected = Some(row);
+        self.selected_index = index;
+    }
+
+    fn move_vertical(
+        &mut self,
+        chest_rows: &[StorageRow],
+        backpack_rows: &[StorageRow],
+        direction: isize,
+    ) {
+        let rows = rows_for(self.active_side, chest_rows, backpack_rows);
+        if rows.is_empty() {
+            return;
+        }
+        let current = rows
+            .iter()
+            .position(|&row| Some(row) == self.selected)
+            .unwrap_or_else(|| self.selected_index.min(rows.len() - 1));
+        let index = wrapped_index(current, rows.len(), direction);
+        self.select(rows[index], index);
+    }
+
+    fn switch_side(
+        &mut self,
+        target: StorageSide,
+        chest_rows: &[StorageRow],
+        backpack_rows: &[StorageRow],
+    ) {
+        if target == self.active_side {
+            return;
+        }
+        let rows = rows_for(target, chest_rows, backpack_rows);
+        if let Some(&row) = rows.first() {
+            self.select(row, 0);
+        }
+    }
+
+    fn reconcile_selection(&mut self, chest_rows: &[StorageRow], backpack_rows: &[StorageRow]) {
+        if let Some(row) = self.selected {
+            let rows = rows_for(row.side(), chest_rows, backpack_rows);
+            if let Some(index) = rows.iter().position(|&current| current == row) {
+                if self.active_side != row.side() {
+                    self.active_side = row.side();
+                }
+                if self.selected_index != index {
+                    self.selected_index = index;
+                }
+                return;
+            }
+            if !rows.is_empty() {
+                let index = self.selected_index.min(rows.len() - 1);
+                self.select(rows[index], index);
+                return;
+            }
+            if let Some(&next) = rows_for(other_side(row.side()), chest_rows, backpack_rows).first()
+            {
+                self.select(next, 0);
+                return;
+            }
+            self.selected = None;
+            return;
+        }
+        if let Some(&row) = rows_for(self.active_side, chest_rows, backpack_rows)
+            .first()
+            .or_else(|| rows_for(other_side(self.active_side), chest_rows, backpack_rows).first())
+        {
+            self.select(row, 0);
+        }
+    }
+}
+
+fn other_side(side: StorageSide) -> StorageSide {
+    match side {
+        StorageSide::Backpack => StorageSide::Chest,
+        StorageSide::Chest => StorageSide::Backpack,
+    }
+}
+
+fn rows_for<'a>(
+    side: StorageSide,
+    chest_rows: &'a [StorageRow],
+    backpack_rows: &'a [StorageRow],
+) -> &'a [StorageRow] {
+    match side {
+        StorageSide::Backpack => backpack_rows,
+        StorageSide::Chest => chest_rows,
+    }
+}
+
+fn wrapped_index(index: usize, len: usize, direction: isize) -> usize {
+    let index = isize::try_from(index).expect("storage row index fits in isize");
+    let len = isize::try_from(len).expect("storage row count fits in isize");
+    usize::try_from((index + direction).rem_euclid(len)).expect("remainder is non-negative")
+}
+
 #[derive(Component)]
-struct StoragePane;
+struct StoragePane(StorageSide);
 
 #[derive(Component)]
 struct StorageList {
@@ -79,7 +205,8 @@ struct StorageNotice;
 
 impl Plugin for StorageUiPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(OnEnter(GameState::Storage), open)
+        app.init_resource::<StorageUiState>()
+            .add_systems(OnEnter(GameState::Storage), (reset_selection, open).chain())
             .add_systems(
                 OnExit(GameState::Storage),
                 |mut chest: ResMut<ActiveChest>, mut rack: ResMut<ActiveRack>| {
@@ -89,7 +216,19 @@ impl Plugin for StorageUiPlugin {
             )
             .add_systems(
                 Update,
-                (refresh, scroll).run_if(in_state(GameState::Storage)),
+                (
+                    refresh,
+                    ApplyDeferred,
+                    reconcile_selection,
+                    navigate,
+                    select_hovered,
+                    reconcile_selection,
+                    scroll_selected_into_view,
+                    style_buttons,
+                    scroll,
+                )
+                    .chain()
+                    .run_if(in_state(GameState::Storage)),
             );
     }
 }
@@ -110,9 +249,74 @@ impl Destination {
     }
 }
 
+fn current_destination(
+    active: &Res<ActiveChest>,
+    active_rack: &Res<ActiveRack>,
+    chests: &Query<&ChestId>,
+    racks: &Query<(), With<WeaponRack>>,
+) -> Option<Destination> {
+    active
+        .0
+        .and_then(|entity| chests.get(entity).ok().copied().map(Destination::Chest))
+        .or_else(|| {
+            active_rack
+                .0
+                .and_then(|entity| racks.get(entity).ok().map(|()| Destination::Rack))
+        })
+}
+
+fn side_rows(
+    side: StorageSide,
+    destination: Destination,
+    storage: &ChestStorage,
+    rack_storage: &WeaponRackStorage,
+    backpack: &Inventory,
+) -> Vec<StorageRow> {
+    let entries = match (side, destination) {
+        (StorageSide::Backpack, _) => inventory_rows(backpack, side),
+        (StorageSide::Chest, Destination::Chest(chest)) => inventory_rows(storage.get(chest), side),
+        (StorageSide::Chest, Destination::Rack) => rack_rows(rack_storage),
+    };
+    entries.into_iter().map(|entry| entry.row).collect()
+}
+
+fn reset_selection(
+    active: Res<ActiveChest>,
+    active_rack: Res<ActiveRack>,
+    chests: Query<&ChestId>,
+    racks: Query<(), With<WeaponRack>>,
+    storage: Res<ChestStorage>,
+    rack_storage: Res<WeaponRackStorage>,
+    backpack: PlayerRead<Inventory>,
+    mut ui: ResMut<StorageUiState>,
+) {
+    *ui = StorageUiState::default();
+    let Some(destination) = current_destination(&active, &active_rack, &chests, &racks) else {
+        return;
+    };
+    let chest_rows = side_rows(
+        StorageSide::Chest,
+        destination,
+        &storage,
+        &rack_storage,
+        &backpack,
+    );
+    let backpack_rows = side_rows(
+        StorageSide::Backpack,
+        destination,
+        &storage,
+        &rack_storage,
+        &backpack,
+    );
+    // Opening a container focuses its first item, falling back to the
+    // backpack when the container holds nothing to take.
+    ui.reconcile_selection(&chest_rows, &backpack_rows);
+}
+
 fn open(
     active: Res<ActiveChest>,
     active_rack: Res<ActiveRack>,
+    bindings: Res<Keybinds>,
     players: Query<(Entity, &Player, &Transform)>,
     chests: Query<(&ChestId, &Transform)>,
     racks: Query<&Transform, With<WeaponRack>>,
@@ -175,13 +379,25 @@ fn open(
                     text_style(14.0),
                     Pickable::IGNORE,
                 ));
+                let up = binding_label(&bindings, Control::MenuUp);
+                let down = binding_label(&bindings, Control::MenuDown);
+                let left = binding_label(&bindings, Control::MenuLeft);
+                let right = binding_label(&bindings, Control::MenuRight);
+                let action = binding_labels(&bindings, Control::MenuAction);
+                panel.spawn((
+                    Text::new(format!(
+                        "[{up} / {down}] Move   [{left} / {right}] Switch pane   [{action}] Transfer   [Esc] Close"
+                    )),
+                    text_style(14.0),
+                    Pickable::IGNORE,
+                ));
             });
         });
 }
 
 fn spawn_pane(parent: &mut ChildSpawnerCommands, side: StorageSide, title: &'static str) {
     parent
-        .spawn((StoragePane, scrollable_pane(percent(49))))
+        .spawn((StoragePane(side), scrollable_pane(percent(49))))
         .with_children(|pane| {
             pane.spawn((Text::new(title), text_style(21.0), Pickable::IGNORE));
             pane.spawn((
@@ -254,11 +470,17 @@ fn spawn_row(
 }
 
 fn action_button(parent: &mut ChildSpawnerCommands, action: StorageAction, label: &'static str) {
-    parent.spawn((action, button())).observe(click).with_child((
-        Text::new(label),
-        text_style(14.0),
-        Pickable::IGNORE,
-    ));
+    parent
+        .spawn((action, button(), BorderColor::all(MENU_IDLE_BORDER)))
+        .insert(Node {
+            min_height: px(34),
+            padding: UiRect::axes(px(12), px(8)),
+            border: UiRect::all(px(1)),
+            flex_shrink: 0.0,
+            ..default()
+        })
+        .observe(click)
+        .with_child((Text::new(label), text_style(14.0), Pickable::IGNORE));
 }
 
 fn click(
@@ -275,6 +497,7 @@ fn click(
     mut rack_storage: ResMut<WeaponRackStorage>,
     mut backpack: PlayerWrite<Inventory>,
     mut notice: Query<&mut Text, With<StorageNotice>>,
+    mut ui: ResMut<StorageUiState>,
 ) {
     if *state.get() != GameState::Storage
         || !matches!(*next, NextState::Unchanged)
@@ -285,15 +508,7 @@ fn click(
     let Ok(&action) = actions.get(event.entity) else {
         return;
     };
-    let destination = active
-        .0
-        .and_then(|entity| chests.get(entity).ok().copied().map(Destination::Chest))
-        .or_else(|| {
-            active_rack
-                .0
-                .and_then(|entity| racks.get(entity).ok().map(|()| Destination::Rack))
-        });
-    let Some(destination) = destination else {
+    let Some(destination) = current_destination(&active, &active_rack, &chests, &racks) else {
         next.set(GameState::Playing);
         return;
     };
@@ -301,22 +516,258 @@ fn click(
         next.set(GameState::Playing);
         return;
     };
-    let message = match (destination, row) {
-        (Destination::Chest(chest), StorageRow::Entry(side, item, key)) => transfer_chest(
+    // Clicking a row's button focuses that row, like the other menus:
+    // the next keyboard activation continues from the clicked item.
+    let chest_rows = side_rows(
+        StorageSide::Chest,
+        destination,
+        &storage,
+        &rack_storage,
+        &backpack,
+    );
+    let backpack_rows = side_rows(
+        StorageSide::Backpack,
+        destination,
+        &storage,
+        &rack_storage,
+        &backpack,
+    );
+    let index = rows_for(row.side(), &chest_rows, &backpack_rows)
+        .iter()
+        .position(|&current| current == row)
+        .unwrap_or(0);
+    ui.select(row, index);
+    let Some(message) = apply_transfer(
+        destination,
+        row,
+        amount,
+        &items,
+        &mut storage,
+        &mut rack_storage,
+        &mut backpack,
+    ) else {
+        return;
+    };
+    if let Ok(mut notice) = notice.single_mut() {
+        **notice = message;
+    }
+}
+
+/// Move one row between the backpack and the destination container,
+/// returning the notice to show. `None` is a transfer the destination
+/// cannot perform at all (a whole stack onto the weapon rack).
+fn apply_transfer(
+    destination: Destination,
+    row: StorageRow,
+    amount: TransferAmount,
+    items: &Items,
+    storage: &mut ChestStorage,
+    rack_storage: &mut WeaponRackStorage,
+    backpack: &mut Inventory,
+) -> Option<String> {
+    match (destination, row) {
+        (Destination::Chest(chest), StorageRow::Entry(side, item, key)) => Some(transfer_chest(
             storage.get_mut(chest),
-            &mut backpack,
+            backpack,
             side,
             item,
             key,
             amount,
-        ),
+        )),
         (Destination::Rack, _) if amount == TransferAmount::One => {
-            transfer_rack(&items, &mut rack_storage, &mut backpack, row)
+            Some(transfer_rack(items, rack_storage, backpack, row))
         }
-        _ => return,
+        _ => None,
+    }
+}
+
+fn reconcile_selection(
+    active: Res<ActiveChest>,
+    active_rack: Res<ActiveRack>,
+    chests: Query<&ChestId>,
+    racks: Query<(), With<WeaponRack>>,
+    storage: Res<ChestStorage>,
+    rack_storage: Res<WeaponRackStorage>,
+    backpack: PlayerRead<Inventory>,
+    mut ui: ResMut<StorageUiState>,
+    mut next: ResMut<NextState<GameState>>,
+) {
+    let Some(destination) = current_destination(&active, &active_rack, &chests, &racks) else {
+        next.set(GameState::Playing);
+        return;
     };
-    if let Ok(mut notice) = notice.single_mut() {
+    let chest_rows = side_rows(
+        StorageSide::Chest,
+        destination,
+        &storage,
+        &rack_storage,
+        &backpack,
+    );
+    let backpack_rows = side_rows(
+        StorageSide::Backpack,
+        destination,
+        &storage,
+        &rack_storage,
+        &backpack,
+    );
+    ui.reconcile_selection(&chest_rows, &backpack_rows);
+}
+
+fn navigate(
+    keys: Res<ButtonInput<KeyCode>>,
+    bindings: Res<Keybinds>,
+    active: Res<ActiveChest>,
+    active_rack: Res<ActiveRack>,
+    chests: Query<&ChestId>,
+    racks: Query<(), With<WeaponRack>>,
+    items: Res<Items>,
+    mut storage: ResMut<ChestStorage>,
+    mut rack_storage: ResMut<WeaponRackStorage>,
+    mut backpack: PlayerWrite<Inventory>,
+    mut ui: ResMut<StorageUiState>,
+    mut next: ResMut<NextState<GameState>>,
+    mut notice: Query<&mut Text, With<StorageNotice>>,
+) {
+    if !matches!(*next, NextState::Unchanged) {
+        return;
+    }
+    let Some(destination) = current_destination(&active, &active_rack, &chests, &racks) else {
+        next.set(GameState::Playing);
+        return;
+    };
+    let chest_rows = side_rows(
+        StorageSide::Chest,
+        destination,
+        &storage,
+        &rack_storage,
+        &backpack,
+    );
+    let backpack_rows = side_rows(
+        StorageSide::Backpack,
+        destination,
+        &storage,
+        &rack_storage,
+        &backpack,
+    );
+    ui.reconcile_selection(&chest_rows, &backpack_rows);
+    let direction = menu_direction(&bindings, &keys);
+    if direction != 0 {
+        ui.move_vertical(&chest_rows, &backpack_rows, direction);
+    } else if bindings.just_pressed(Control::MenuLeft, &keys) {
+        ui.switch_side(StorageSide::Backpack, &chest_rows, &backpack_rows);
+    } else if bindings.just_pressed(Control::MenuRight, &keys) {
+        ui.switch_side(StorageSide::Chest, &chest_rows, &backpack_rows);
+    }
+    // Menu Action is the focused row's one-at-a-time transfer button:
+    // Take 1 from the container, Store 1 from the backpack.
+    if bindings.just_pressed(Control::MenuAction, &keys)
+        && let Some(row) = ui.selected
+        && let Some(message) = apply_transfer(
+            destination,
+            row,
+            TransferAmount::One,
+            &items,
+            &mut storage,
+            &mut rack_storage,
+            &mut backpack,
+        )
+        && let Ok(mut notice) = notice.single_mut()
+    {
         **notice = message;
+    }
+}
+
+fn select_hovered(
+    mut ui: ResMut<StorageUiState>,
+    buttons: Query<(&StorageAction, Option<&PickingInteraction>)>,
+    lists: Query<&StorageList>,
+) {
+    let hovered = buttons.iter().find_map(|(action, interaction)| {
+        let hovered = matches!(
+            interaction,
+            Some(PickingInteraction::Hovered | PickingInteraction::Pressed)
+        );
+        match (hovered, action) {
+            (true, StorageAction::Transfer(row, _)) => Some(*row),
+            _ => None,
+        }
+    });
+    if hovered != ui.last_hovered {
+        if let Some(row) = hovered {
+            let index = lists
+                .iter()
+                .find(|list| list.side == row.side())
+                .and_then(|list| list.rows.iter().position(|&(current, _, _)| current == row))
+                .unwrap_or(0);
+            ui.select(row, index);
+        }
+        ui.last_hovered = hovered;
+    }
+}
+
+fn style_buttons(
+    ui: Res<StorageUiState>,
+    mut buttons: Query<(
+        &StorageAction,
+        Option<&PickingInteraction>,
+        &mut BackgroundColor,
+        &mut BorderColor,
+    )>,
+) {
+    for (action, interaction, mut background, mut border) in &mut buttons {
+        let focused = matches!(
+            action,
+            StorageAction::Transfer(row, TransferAmount::One) if ui.selected == Some(*row)
+        );
+        let hovered = matches!(
+            interaction,
+            Some(PickingInteraction::Hovered | PickingInteraction::Pressed)
+        );
+        border.set_if_neq(BorderColor::all(if focused {
+            MENU_SELECTED_BORDER
+        } else {
+            MENU_IDLE_BORDER
+        }));
+        background.set_if_neq(BackgroundColor(if hovered { SELECTED } else { BUTTON }));
+    }
+}
+
+fn scroll_selected_into_view(
+    ui: Res<StorageUiState>,
+    lists: Query<&StorageList>,
+    rows: Query<(&ComputedNode, &UiGlobalTransform)>,
+    mut panes: Query<(
+        &StoragePane,
+        &ComputedNode,
+        &UiGlobalTransform,
+        &mut ScrollPosition,
+    )>,
+) {
+    if !ui.is_changed() {
+        return;
+    }
+    let Some(selected) = ui.selected else {
+        return;
+    };
+    let Some(entity) = lists
+        .iter()
+        .find(|list| list.side == ui.active_side)
+        .and_then(|list| {
+            list.rows
+                .iter()
+                .find(|&&(row, _, _)| row == selected)
+                .map(|&(_, entity, _)| entity)
+        })
+    else {
+        return;
+    };
+    let Ok((row_node, row_transform)) = rows.get(entity) else {
+        return;
+    };
+    for (pane, node, transform, mut position) in &mut panes {
+        if pane.0 == ui.active_side {
+            scroll_row_into_view(node, transform, &mut position, row_node, row_transform);
+        }
     }
 }
 
@@ -400,15 +851,7 @@ fn refresh(
     mut next: ResMut<NextState<GameState>>,
     mut commands: Commands,
 ) {
-    let destination = active
-        .0
-        .and_then(|entity| chests.get(entity).ok().copied().map(Destination::Chest))
-        .or_else(|| {
-            active_rack
-                .0
-                .and_then(|entity| racks.get(entity).ok().map(|()| Destination::Rack))
-        });
-    let Some(destination) = destination else {
+    let Some(destination) = current_destination(&active, &active_rack, &chests, &racks) else {
         next.set(GameState::Playing);
         return;
     };
@@ -629,5 +1072,90 @@ mod tests {
         assert_eq!(rack.get(0), Some((ItemKind::MethaneMusket, true)));
         assert_eq!(backpack.count(ItemKind::MethaneMusket), 0);
         assert_eq!(backpack.loaded_count(ItemKind::MethaneMusket), 0);
+    }
+
+    fn entry(side: StorageSide, key: u32) -> StorageRow {
+        StorageRow::Entry(side, ItemKind::Battery, InventoryKey(key))
+    }
+
+    #[test]
+    fn opening_selection_prefers_the_first_container_row_then_the_backpack() {
+        let chest = [entry(StorageSide::Chest, 1), entry(StorageSide::Chest, 2)];
+        let backpack = [entry(StorageSide::Backpack, 1)];
+        let mut ui = StorageUiState::default();
+        ui.reconcile_selection(&chest, &backpack);
+        assert_eq!(ui.selected(), Some(chest[0]));
+        assert_eq!(ui.active_side, StorageSide::Chest);
+
+        let mut ui = StorageUiState::default();
+        ui.reconcile_selection(&[], &backpack);
+        assert_eq!(ui.selected(), Some(backpack[0]));
+        assert_eq!(ui.active_side, StorageSide::Backpack);
+
+        let mut ui = StorageUiState::default();
+        ui.reconcile_selection(&[], &[]);
+        assert_eq!(ui.selected(), None);
+    }
+
+    #[test]
+    fn vertical_movement_wraps_within_the_active_side() {
+        let chest = [entry(StorageSide::Chest, 1), entry(StorageSide::Chest, 2)];
+        let backpack = [entry(StorageSide::Backpack, 1)];
+        let mut ui = StorageUiState::default();
+        ui.reconcile_selection(&chest, &backpack);
+        ui.move_vertical(&chest, &backpack, 1);
+        assert_eq!(ui.selected(), Some(chest[1]));
+        ui.move_vertical(&chest, &backpack, 1);
+        assert_eq!(ui.selected(), Some(chest[0]));
+        ui.move_vertical(&chest, &backpack, -1);
+        assert_eq!(ui.selected(), Some(chest[1]));
+        assert_eq!(ui.active_side, StorageSide::Chest);
+    }
+
+    #[test]
+    fn horizontal_movement_selects_the_first_row_of_the_target_side() {
+        let chest = [entry(StorageSide::Chest, 1)];
+        let backpack = [
+            entry(StorageSide::Backpack, 1),
+            entry(StorageSide::Backpack, 2),
+        ];
+        let mut ui = StorageUiState::default();
+        ui.reconcile_selection(&chest, &backpack);
+        ui.switch_side(StorageSide::Backpack, &chest, &backpack);
+        assert_eq!(ui.selected(), Some(backpack[0]));
+        // Already on the backpack: switching there again stays put.
+        ui.switch_side(StorageSide::Backpack, &chest, &backpack);
+        assert_eq!(ui.selected(), Some(backpack[0]));
+        ui.switch_side(StorageSide::Chest, &chest, &backpack);
+        assert_eq!(ui.selected(), Some(chest[0]));
+        // An empty target side has nothing to focus, so focus stays.
+        ui.switch_side(StorageSide::Backpack, &chest, &[]);
+        assert_eq!(ui.selected(), Some(chest[0]));
+        assert_eq!(ui.active_side, StorageSide::Chest);
+    }
+
+    #[test]
+    fn losing_the_selected_row_lands_on_the_row_taking_its_place() {
+        let first = entry(StorageSide::Chest, 1);
+        let second = entry(StorageSide::Chest, 2);
+        let third = entry(StorageSide::Chest, 3);
+        let backpack = [entry(StorageSide::Backpack, 1)];
+        let mut ui = StorageUiState::default();
+        ui.select(second, 1);
+        ui.reconcile_selection(&[first, third], &backpack);
+        assert_eq!(ui.selected(), Some(third));
+        assert_eq!(ui.selected_index, 1);
+
+        ui.reconcile_selection(&[first], &backpack);
+        assert_eq!(ui.selected(), Some(first));
+        assert_eq!(ui.selected_index, 0);
+
+        // The container emptied: focus falls back to the backpack.
+        ui.reconcile_selection(&[], &backpack);
+        assert_eq!(ui.selected(), Some(backpack[0]));
+        assert_eq!(ui.active_side, StorageSide::Backpack);
+
+        ui.reconcile_selection(&[], &[]);
+        assert_eq!(ui.selected(), None);
     }
 }
