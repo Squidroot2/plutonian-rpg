@@ -826,6 +826,7 @@ mod tests {
         registry.require_notices(crate::dungeon::RELAY_NOTICES);
         registry.require_notices(crate::worm_nest::WORM_NEST_NOTICES);
         registry.require_notices(crate::quest::QUEST_NOTICES);
+        registry.require_notices(&[crate::crossing::OVERLOOK_NOTICE]);
         registry
     }
 

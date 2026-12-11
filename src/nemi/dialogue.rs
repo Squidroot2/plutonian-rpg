@@ -26,6 +26,7 @@ pub(crate) const CORE_DIRECTIONS: ReplyId = ReplyId("core_directions");
 pub(crate) const CARAVAN_DIRECTIONS: ReplyId = ReplyId("caravan_directions");
 pub(crate) const CAVERN_BRIEFING: ReplyId = ReplyId("cavern_briefing");
 pub(crate) const CAVERN_DIRECTIONS: ReplyId = ReplyId("cavern_directions");
+pub(crate) const ICE_RETURNS: ReplyId = ReplyId("ice_returns");
 const RELAY_REPLIES: &[ReplyId] = &[RELAY_SEALED, RELAY_HATCH, RELAY_SWITCH, RELAY_SURVEY_LOG];
 const BEACON_REPLIES: &[ReplyId] = &[
     EARLY_CORE_RETURNED,
@@ -76,6 +77,17 @@ pub(crate) fn register_topics(handlers: &mut DialogueRegistry) {
         },
         CAVERN_REPLIES,
         speak_about_cavern,
+    );
+    handlers.register(
+        PROFILE,
+        "footsteps_ahead",
+        |context| {
+            context
+                .journal
+                .has_occurred(QuestAction::DiscoveredOverlook)
+        },
+        &[ICE_RETURNS],
+        |_context| ICE_RETURNS,
     );
 }
 

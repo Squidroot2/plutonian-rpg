@@ -4,6 +4,7 @@ use crate::{
     GameState,
     combat::{ActorDefeated, CombatSystems, ConfirmedHit, Dead, Health},
     content::{LocationId, Locations},
+    dialogue::{Dialogue, DialogueCatalog},
     interaction::InteractionSystems,
     level::Level,
     nemi::react_to_player_hit,
@@ -198,6 +199,8 @@ fn award_experience(
     mut notice: ResMut<ExperienceNotice>,
     locations: Option<Res<Locations>>,
     layout: Option<Res<WorldLayout>>,
+    dialogue_catalog: Option<Res<DialogueCatalog>>,
+    mut dialogue: Option<ResMut<Dialogue>>,
 ) {
     // Draining the transient reward does not change journal progress or world effects.
     let quest_xp = journal.bypass_change_detection().take_completion_xp();
@@ -244,6 +247,11 @@ fn award_experience(
             }
         }
         crate::worm_nest::sync_discovery_quest(&mut journal, &discovered, active_layout);
+        if crate::crossing::sync_loop_discoveries(&mut journal, &discovered, active_layout)
+            && let (Some(catalog), Some(dialogue)) = (dialogue_catalog, dialogue.as_deref_mut())
+        {
+            dialogue.show_notice(&catalog, crate::crossing::OVERLOOK_NOTICE);
+        }
     }
     // Like quest XP, gains stop at the level cap; discoveries still get a notice.
     let earned = if Experience::required(progress.level).is_some() {

@@ -583,7 +583,11 @@
         "DefeatedBroodmother",
         "AcceptedOrlaCooking",
         "AteBraisedWorm",
-        "ReportedOrlaCooking"
+        "ReportedOrlaCooking",
+        "DiscoveredCrossing",
+        "DiscoveredOverlook",
+        "AcceptedIseraWalk",
+        "ReportedIseraWalk"
       ]
     },
     "SavedActor": {

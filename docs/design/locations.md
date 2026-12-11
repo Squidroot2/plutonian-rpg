@@ -54,7 +54,9 @@ Two pairs illustrate why these roles stay separate:
 
 A location is a destination you travel to, not a building inside a settlement.
 The first roster is Nivalis, the Old Relay, Hushcap Caverns,
-South Basin, the worm nest, and the crossing.
+South Basin, the worm nest, the crossing, and the overlook.
+The overlook is a Location on the Listening Flats shelf,
+standing above the crossing loop's road.
 Buildings inside a settlement — the Barracks, for example — are not separate discoveries.
 
 ## HUD current-place labels and Regions

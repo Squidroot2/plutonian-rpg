@@ -235,4 +235,35 @@
         ],
         completion: "You brought down the Broodmother in the depths of the Worm Nest. Smaller burrowers may return in time, but the nest's queen is dead.",
     ),
+    (
+        id: "walk_the_loop",
+        title: "Walk the Loop",
+        completion_xp: 40,
+        summary: "Isera crossed behind a second light that kept pace on the right. She asks you to walk the loop west of the gate and stand the overlook above the route.",
+        outpost_only: true,
+        depends_on: ["isera"],
+        starts_when: [Action(AcceptedIseraWalk)],
+        first_objective: "walk_crossing",
+        objectives: [
+            (
+                id: "walk_crossing",
+                title: "Walk the crossing loop",
+                directions: "Go west through the southwest gate into the Listening Flats. Follow the wagon road as it loops around the ice formations past the cairn of wagon bells.",
+                transitions: [(when: Occurred(DiscoveredCrossing), to: Objective("stand_overlook"))],
+            ),
+            (
+                id: "stand_overlook",
+                title: "Stand the overlook",
+                directions: "Take the track west from the loop's far bend up the grade to the raised overlook terrace, and stand above the road.",
+                transitions: [(when: Occurred(DiscoveredOverlook), to: Objective("report_isera"))],
+            ),
+            (
+                id: "report_isera",
+                title: "Report back to Isera",
+                directions: "Return to Isera in Nivalis and tell her what kept pace on the loop.",
+                transitions: [(when: Action(ReportedIseraWalk), to: Complete)],
+            ),
+        ],
+        completion: "You walked the loop and stood the overlook, and told Isera what kept pace out there. A second light had paced her crossing too.",
+    ),
 ]
