@@ -626,7 +626,15 @@ fn ground_encounters(
     scope: Res<crate::world::GroundingArea>,
     colliders: Query<(Entity, Option<&crate::world::AreaMember>), With<Collider>>,
     spatial: SpatialQuery,
-    actors: Query<Entity, Or<(With<Player>, With<Enemy>, With<crate::nemi::Nemi>)>>,
+    actors: Query<
+        Entity,
+        Or<(
+            With<Player>,
+            With<Enemy>,
+            With<crate::nemi::Nemi>,
+            With<crate::nemi::FleeState>,
+        )>,
+    >,
     mut enemies: Query<(
         &crate::world::AreaMember,
         &GroundMovement,
@@ -649,7 +657,15 @@ fn ground_encounters(
 
 pub(crate) fn ground_new_encounters(
     spatial: SpatialQuery,
-    actors: Query<Entity, Or<(With<Player>, With<Enemy>, With<crate::nemi::Nemi>)>>,
+    actors: Query<
+        Entity,
+        Or<(
+            With<Player>,
+            With<Enemy>,
+            With<crate::nemi::Nemi>,
+            With<crate::nemi::FleeState>,
+        )>,
+    >,
     mut enemies: Query<
         (&GroundMovement, &mut Transform, Option<&mut MeleePursuit>),
         With<RenewedEncounter>,

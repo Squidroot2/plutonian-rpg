@@ -1764,6 +1764,32 @@ fn checkpoint_round_trips_caravan_casualties_and_poses() {
 }
 
 #[test]
+fn checkpoint_round_trips_a_dead_auditor_at_the_overlook() {
+    let dir = TestDirectory::new();
+    let (mut world, bed, _, _) = bed_world(dir.path());
+    let position = Vec3::new(-115.0, 9.5, 70.0);
+    world.spawn((
+        NpcId::Auditor,
+        Transform::from_translation(position),
+        Health::new(0.0),
+        Dead,
+        FleeState::civilian(),
+    ));
+    interact_with(&mut world, bed);
+    let checkpoint = read_save(&dir.path()).expect("read checkpoint");
+    let inspection = crate::save_inspector::inspect(Some(&dir.path())).expect("inspect auditor");
+    assert_eq!(
+        inspection["npcs"][NpcId::Auditor.key()]["actor"]["dead"],
+        true
+    );
+    let auditor = checkpoint
+        .caravan_speaker(NpcId::Auditor)
+        .expect("auditor checkpoint");
+    assert_eq!(auditor.actor.position, position.to_array());
+    assert!(auditor.actor.dead);
+}
+
+#[test]
 fn bed_is_the_only_save_target_and_the_latest_save_restores_world_progress() {
     let dir = TestDirectory::new();
     let (mut world, bed, player, corpse) = bed_world(dir.path());

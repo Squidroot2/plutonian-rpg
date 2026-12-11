@@ -14,6 +14,10 @@ Nemi offers two repeatable lore topics and conversational choices for the beacon
   Isera offers the crossing-loop walk once the caravan has parked,
   and takes the report after the overlook has been stood.
   Once the overlook has been stood, Nemi can be asked about footsteps returning from ahead.
+The auditor waits at the overlook from the start of a run;
+speaking with them once the overlook has been discovered
+completes their meeting quest,
+and their remaining topic is a repeatable account of the watch.
   Isera, Vey, and Orla also have repeatable topics about the crossing, velliks, and home.
   Each quest's choices disappear when that quest is complete.
   Opening the conversation and reading lore leave the journal and backpack as they were.

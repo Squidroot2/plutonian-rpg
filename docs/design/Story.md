@@ -44,6 +44,26 @@ and asks them to eat their dish before coming back to her.
 After the meal, Orla explains how a cooked dish can nourish several pools
 and mentions how different the ice sounds now that the wagons have stopped.
 
+## The traveler on the overlook
+
+Walking the loop west of the gate,
+the player stands the overlook above the road
+and hears their own footsteps return from ahead —
+the second light Isera described,
+keeping its distance beyond the bells.
+Behind them on the terrace stands a traveler
+who has been watching the road from the start:
+the Gelida Survey's auditor,
+heir to the first survey crews,
+in Nivalis's country to investigate the phenomenon itself.
+They apologize for the startle,
+take the player's account,
+and say they are headed to Nivalis to interview the caravan,
+naming an inn down the crossing road
+as the place to meet again tomorrow.
+No one in the caravan has met them yet,
+so their questions will arrive in Nivalis as a stranger's.
+
 ## Beyond the crossing
 
 The story beyond Orla's lesson is still open.

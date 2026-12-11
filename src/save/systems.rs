@@ -450,6 +450,10 @@ pub(super) fn restore_actors(
         ),
         Without<Nemi>,
     >,
+    mut auditors: Query<
+        (Entity, &NpcId, &mut Transform, &mut Health, &mut FleeState),
+        (With<NpcId>, Without<Nemi>, Without<EncounterId>),
+    >,
     quest_targets: Query<(Entity, &Target)>,
     mut merchants: Query<&mut Merchant>,
     mut shop_unlocks: ResMut<ShopUnlocks>,
@@ -470,6 +474,18 @@ pub(super) fn restore_actors(
             );
         }
         reward.player_contributed = save.experience.npc_contributions.contains(&NpcId::Nemi);
+    }
+    for (entity, &id, mut transform, mut health, mut flee) in &mut auditors {
+        if id == NpcId::Auditor
+            && let Some(saved) = save.npcs.get(&NpcId::Auditor)
+        {
+            saved.restore(
+                &mut transform,
+                &mut health,
+                &mut flee,
+                &mut commands.entity(entity),
+            );
+        }
     }
     let clock = RespawnClock::from_world(&save.world);
     for (entity, id, mut transform, mut health, mut loot, mut reward, class) in &mut encounters {

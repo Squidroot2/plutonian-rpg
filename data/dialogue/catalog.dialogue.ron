@@ -155,6 +155,17 @@
                 (id: "cooking_reported", text: "A raw bite gives you a little, and it still costs you your meal for the day. A cooked dish does more and can carry the benefits of several ingredients. Meat fortifies your health, fungus feeds your Uumma, and starchy tubers feed your stamina. Those benefits last until you sleep.\n\nTake a hot meal next time you go beyond the gate. The ice sounds different now that the wagons have stopped.\n\nQUEST COMPLETE / LEARN TO COOK"),
             ],
         ),
+        (
+            id: "auditor",
+            name: "Auditor",
+            topics: [
+                (id: "auditor_meeting", label: "Who are you, watching from the overlook?", reply: Quest),
+                (id: "overlook_watch", label: "What are you watching for?", reply: Text("The same light that kept its distance from you — and from every crossing crew that came before. I log what people hear out here. I don't explain it away.")),
+            ],
+            replies: [
+                (id: "auditor_met", text: "Sorry — I should have called out before you reached the top. I didn't mean to startle you. I'm the auditor for the Gelida Survey, heir to the first crews who lit beacons like Nivalis's. I stake out places like this overlook and take travelers' accounts of what keeps pace with them out on the ice, so tell me yours. Now I'm headed down to Nivalis to interview the caravan. I keep a room at the inn down the crossing road — meet me there tomorrow, and we'll go over your account properly.\n\nQUEST COMPLETE / THE TRAVELER ON THE OVERLOOK"),
+            ],
+        ),
     ],
     notices: [
         // Notice IDs must match the registered NoticeId constants in the game.
@@ -209,6 +220,10 @@
         (
             id: "crossing.overlook",
             text: "FOOTSTEPS AHEAD\n\nYour footsteps return from somewhere ahead of you on the road, and a light keeps its distance beyond the bells.",
+        ),
+        (
+            id: "crossing.overlook_figure",
+            text: "BEHIND YOU\n\nAs the echoes fade, you notice a figure standing behind you on the terrace, watching the road you climbed.",
         ),
     ],
 )

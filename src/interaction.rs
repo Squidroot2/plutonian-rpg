@@ -520,7 +520,7 @@ fn install_core(quest: &mut QuestJournal, inventory: &mut Inventory) -> NoticeId
 mod tests {
     use super::*;
     use crate::{
-        combat::{ActorDefeated, ConfirmedHit},
+        combat::{ActorDefeated, ConfirmedHit, Hit},
         content::{ContentId, Locations, NpcId, Recipe, Recipes, test_recipes},
         crafting::{
             BRAISED_WORM_RECIPE, CraftAmount, CraftRequest, Crafted, CraftingPlugin,
@@ -538,9 +538,9 @@ mod tests {
         },
         player::CharacterProgress,
         quest::{
-            LAST_LIGHT, LEARN_TO_COOK, MYCELIUM_GOAL, QuestDefinition, QuestPlugin, QuestProgress,
-            QuestStatus, REST_BEFORE_THE_RELAY, TOVANS_CRAFTING, TOVANS_MYCELIUM, WALK_THE_LOOP,
-            restore_test_journal, test_relay_journal,
+            AUDITOR_MEETING, LAST_LIGHT, LEARN_TO_COOK, MYCELIUM_GOAL, QuestDefinition,
+            QuestPlugin, QuestProgress, QuestStatus, REST_BEFORE_THE_RELAY, TOVANS_CRAFTING,
+            TOVANS_MYCELIUM, WALK_THE_LOOP, restore_test_journal, test_relay_journal,
         },
         save::RespawnClock,
         storage::{ChestStorage, StoragePlugin},
@@ -2176,6 +2176,14 @@ mod tests {
             );
         }
         tap_key(&mut app, KeyCode::Enter, "");
+        assert!(
+            app.world()
+                .resource::<Dialogue>()
+                .text()
+                .is_some_and(|text| text.starts_with("BEHIND YOU")),
+            "the figure notice must follow the scare notice"
+        );
+        tap_key(&mut app, KeyCode::Enter, "");
         step_until(&mut app, 20, |world| {
             !world.resource::<Dialogue>().is_open()
         });
@@ -2221,6 +2229,167 @@ mod tests {
         app.update();
         assert_eq!(*app.world().actor_data::<Experience>(), xp);
         assert_eq!(*app.world().actor_data::<CharacterProgress>(), progress);
+    }
+
+    fn auditor_in(app: &mut App) -> (Entity, Vec3) {
+        let mut query = app
+            .world_mut()
+            .query::<(Entity, &NpcId, &Speaker, &Transform)>();
+        query
+            .iter(app.world())
+            .find_map(|(entity, id, speaker, transform)| {
+                (*id == NpcId::Auditor && speaker.profile == NpcId::Auditor.key())
+                    .then_some((entity, transform.translation))
+            })
+            .expect("the shipped world stations the auditor with a speaker profile")
+    }
+
+    #[test]
+    fn the_auditor_meets_the_player_on_the_overlook_after_the_scare_notice() {
+        let mut app = crate::headless::playing_game();
+        let (_auditor, post) = auditor_in(&mut app);
+        assert!(
+            post.xz().distance(Vec2::new(-115.0, 70.0)) < 0.01,
+            "auditor post: {post}"
+        );
+        assert!(
+            post.y > 9.0 && post.y < 10.0,
+            "auditor grounded on the terrace, not above it: {post}"
+        );
+        assert_eq!(
+            app.world()
+                .resource::<QuestJournal>()
+                .status(AUDITOR_MEETING),
+            None
+        );
+
+        // Standing the overlook starts the meeting after the scare notice,
+        // and the figure behind the player is a second, queued notice.
+        let (overlook, overlook_xp) = catalog_location(&app, "overlook");
+        let mut xp = *app.world().actor_data::<Experience>();
+        let mut progress = *app.world().actor_data::<CharacterProgress>();
+        xp.gain(overlook_xp, &mut progress);
+        place_player(
+            &mut app,
+            overlook + Vec3::Y * crate::player::PLAYER_GROUND_OFFSET,
+        );
+        {
+            let world = app.world();
+            let journal = world.resource::<QuestJournal>();
+            assert!(journal.has_occurred(QuestAction::DiscoveredOverlook));
+            assert_eq!(journal.status(AUDITOR_MEETING), Some(QuestStatus::Active));
+            assert!(journal.expects(QuestAction::SpokeToAuditor));
+            assert_eq!(*world.actor_data::<Experience>(), xp);
+            assert_eq!(*world.actor_data::<CharacterProgress>(), progress);
+            assert!(
+                world
+                    .resource::<Dialogue>()
+                    .text()
+                    .is_some_and(|text| text.starts_with("FOOTSTEPS AHEAD")),
+                "the scare notice fires first"
+            );
+        }
+        tap_key(&mut app, KeyCode::Enter, "");
+        assert!(
+            app.world()
+                .resource::<Dialogue>()
+                .text()
+                .is_some_and(|text| text.starts_with("BEHIND YOU")),
+            "the figure notice follows the scare notice"
+        );
+        tap_key(&mut app, KeyCode::Enter, "");
+        step_until(&mut app, 20, |world| {
+            !world.resource::<Dialogue>().is_open()
+        });
+        // Nothing auto-opens: the player must initiate the conversation.
+        assert!(!app.world().resource::<Dialogue>().is_open());
+        assert_eq!(
+            app.world()
+                .resource::<QuestJournal>()
+                .status(AUDITOR_MEETING),
+            Some(QuestStatus::Active)
+        );
+
+        // Speaking with the auditor completes the meeting for the catalog XP, once.
+        let reward = app
+            .world()
+            .resource::<QuestJournal>()
+            .completion_reward(AUDITOR_MEETING)
+            .expect("auditor meeting catalog reward");
+        xp.gain(reward, &mut progress);
+        let (_, post) = auditor_in(&mut app);
+        place_player(
+            &mut app,
+            post + Vec3::new(0.5, crate::player::PLAYER_GROUND_OFFSET, 0.0),
+        );
+        tap_key(&mut app, KeyCode::KeyE, "e");
+        choose_topic(&mut app, "auditor_meeting");
+        {
+            let world = app.world();
+            let text = world.resource::<Dialogue>().text().expect("auditor reply");
+            assert!(text.starts_with("Sorry"), "first line: {text}");
+            assert!(text.contains("Gelida Survey"), "reply: {text}");
+            assert!(text.contains("Nivalis"), "reply: {text}");
+            assert!(text.contains("inn down the crossing road"), "reply: {text}");
+            assert!(text.contains("tomorrow"), "reply: {text}");
+            assert!(
+                world
+                    .resource::<QuestJournal>()
+                    .is_complete(AUDITOR_MEETING)
+            );
+            assert_eq!(*world.actor_data::<Experience>(), xp);
+            assert_eq!(*world.actor_data::<CharacterProgress>(), progress);
+        }
+        tap_key(&mut app, KeyCode::Enter, "");
+        choose_topic(&mut app, "auditor_meeting");
+        app.update();
+        assert_eq!(*app.world().actor_data::<Experience>(), xp);
+        assert_eq!(*app.world().actor_data::<CharacterProgress>(), progress);
+    }
+
+    #[test]
+    fn a_dead_auditor_hides_the_meeting_but_not_the_scare_notice() {
+        let mut app = crate::headless::playing_game();
+        let (auditor, _) = auditor_in(&mut app);
+        let player = app.world().player_entity();
+        app.world_mut().write_message(Hit {
+            source: player,
+            target: auditor,
+            damage: u16::MAX,
+            contact: None,
+        });
+        app.update();
+        step_until(&mut app, 50, |world| world.get::<Dead>(auditor).is_some());
+        assert_eq!(
+            app.world()
+                .resource::<QuestJournal>()
+                .status(AUDITOR_MEETING),
+            None
+        );
+
+        let (overlook, _) = catalog_location(&app, "overlook");
+        place_player(
+            &mut app,
+            overlook + Vec3::Y * crate::player::PLAYER_GROUND_OFFSET,
+        );
+        assert!(
+            app.world()
+                .resource::<Dialogue>()
+                .text()
+                .is_some_and(|text| text.starts_with("FOOTSTEPS AHEAD")),
+            "the Walk the Loop scare notice still fires"
+        );
+        tap_key(&mut app, KeyCode::Enter, "");
+        step_until(&mut app, 20, |world| {
+            !world.resource::<Dialogue>().is_open()
+        });
+        assert_eq!(
+            app.world()
+                .resource::<QuestJournal>()
+                .status(AUDITOR_MEETING),
+            None,
+            "no figure waits behind the player, and the quest never starts"
+        );
     }
 
     fn cook_braised_worm(app: &mut App, recipe: &Recipe) -> u32 {

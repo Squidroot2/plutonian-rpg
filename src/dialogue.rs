@@ -18,7 +18,7 @@ use bevy::{
     prelude::*,
 };
 use serde::Deserialize;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 pub(crate) struct DialoguePlugin;
 
@@ -409,6 +409,7 @@ impl Speaker {
 #[derive(Resource, Default)]
 pub(crate) struct Dialogue {
     screen: Option<Screen>,
+    queued_notices: VecDeque<String>,
     selected_topic: Option<String>,
     closing: bool,
     revision: u64,
@@ -457,6 +458,7 @@ impl Dialogue {
     }
 
     pub(crate) fn clear(&mut self) {
+        self.queued_notices.clear();
         self.replace(None);
         self.closing = false;
         self.selected_topic = None;
@@ -492,7 +494,14 @@ impl Dialogue {
     }
 
     pub(crate) fn show_notice(&mut self, catalog: &DialogueCatalog, id: NoticeId) {
-        self.replace(Some(Screen::Notice(catalog.notice_text(id).to_owned())));
+        let text = catalog.notice_text(id).to_owned();
+        // A notice raised while another notice is showing waits its turn,
+        // so back-to-back beats (the scare, then the figure) keep their order.
+        if matches!(self.screen, Some(Screen::Notice(_))) {
+            self.queued_notices.push_back(text);
+        } else {
+            self.replace(Some(Screen::Notice(text)));
+        }
     }
 
     #[cfg(test)]
@@ -542,8 +551,11 @@ impl Dialogue {
 
 pub(crate) fn finish_close(mut dialogue: ResMut<Dialogue>) {
     if dialogue.closing {
-        dialogue.replace(None);
         dialogue.closing = false;
+        match dialogue.queued_notices.pop_front() {
+            Some(text) => dialogue.replace(Some(Screen::Notice(text))),
+            None => dialogue.replace(None),
+        }
     }
 }
 
@@ -826,7 +838,10 @@ mod tests {
         registry.require_notices(crate::dungeon::RELAY_NOTICES);
         registry.require_notices(crate::worm_nest::WORM_NEST_NOTICES);
         registry.require_notices(crate::quest::QUEST_NOTICES);
-        registry.require_notices(&[crate::crossing::OVERLOOK_NOTICE]);
+        registry.require_notices(&[
+            crate::crossing::OVERLOOK_NOTICE,
+            crate::crossing::OVERLOOK_FIGURE_NOTICE,
+        ]);
         registry
     }
 
@@ -868,6 +883,32 @@ mod tests {
             .validate_content()
             .expect_err("blank reply text must fail loading");
         assert!(error.contains("nemi") && error.contains(&id));
+    }
+
+    #[test]
+    fn queued_notices_follow_the_showing_one_in_order() {
+        use bevy::ecs::system::RunSystemOnce;
+
+        let catalog = test_catalog();
+        let mut dialogue = Dialogue::default();
+        dialogue.show_notice(&catalog, crate::crossing::OVERLOOK_NOTICE);
+        dialogue.show_notice(&catalog, crate::crossing::OVERLOOK_FIGURE_NOTICE);
+        assert!(
+            dialogue
+                .text()
+                .is_some_and(|text| text.starts_with("FOOTSTEPS AHEAD"))
+        );
+        dialogue.request_close();
+        // finish_close advances the queue instead of closing outright.
+        let mut world = World::new();
+        world.insert_resource(dialogue);
+        world.run_system_once(finish_close).expect("finish close");
+        let dialogue = world.resource::<Dialogue>();
+        assert!(
+            dialogue
+                .text()
+                .is_some_and(|text| text.starts_with("BEHIND YOU"))
+        );
     }
 
     fn profile_mut<'a>(catalog: &'a mut DialogueCatalog, id: &str) -> &'a mut Profile {

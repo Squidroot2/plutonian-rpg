@@ -284,4 +284,23 @@
         ],
         completion: "You walked the loop and stood the overlook, and told Isera what kept pace out there. A second light had paced her crossing too.",
     ),
+    (
+        id: "auditor_meeting",
+        title: "The Traveler on the Overlook",
+        completion_xp: 30,
+        summary: "A traveler from the Gelida Survey has staked out the overlook above the crossing loop, watching for whatever keeps pace out on the Flats.",
+        outpost_only: true,
+        depends_on: ["auditor"],
+        starts_when: [Occurred(DiscoveredOverlook)],
+        first_objective: "speak_with_traveler",
+        objectives: [
+            (
+                id: "speak_with_traveler",
+                title: "Speak with the traveler",
+                directions: "Stand on the raised overlook terrace above the crossing loop and speak with the traveler waiting there.",
+                transitions: [(when: Action(SpokeToAuditor), to: Complete)],
+            ),
+        ],
+        completion: "You met the Gelida Survey auditor keeping watch at the overlook. They took your account of the pacing light and are headed to Nivalis to interview the caravan.",
+    ),
 ]
