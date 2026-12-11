@@ -70,7 +70,7 @@ def run_checks(binary: Path) -> list[str]:
     failures: list[str] = []
     for label, cmd in checks:
         print(f"Running {label}...")
-        result = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
+        result = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, check=False)
         if result.returncode != 0:
             failures.append(label)
             print(f"FAILED: {label}")

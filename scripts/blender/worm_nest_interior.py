@@ -5,7 +5,6 @@ import random
 
 import bmesh
 import bpy
-
 from asset_helpers import box, cone, ico, material
 
 SOLID_PREFIX = 'Worm nest interior solid '
@@ -34,7 +33,7 @@ def _solid_box(name, x0, x1, y0, y1, z0, z1, mat, solids):
 
 def _room_shell(prefix, x0, x1, z0, z1, ceiling_y, mats, solids):
     """Add solid overlapping floor and thick faceted ceiling slab for one room."""
-    basalt, ice, frost, slate = mats
+    basalt, _ice, frost, slate = mats
     _solid_box(
         f'{prefix} floor',
         x0 - DOOR_OVERLAP,
@@ -90,7 +89,7 @@ def _wall_z(name, z_inner, outward_sign, y_top, x0, x1, mat, solids):
 
 
 def _build_vestibule(mats, solids):
-    basalt, ice, frost, _ = mats
+    basalt, ice, _frost, _ = mats
     _room_shell('Vestibule', -4.5, 4.5, -10.0, 2.5, 4.8, mats, solids)
     _wall_x('Vestibule west wall', -4.5, -1, 5.2, -10.5, 3.0, basalt, solids)
     _wall_x('Vestibule east wall', 4.5, 1, 5.2, -10.5, 3.0, ice, solids)
@@ -101,7 +100,7 @@ def _build_vestibule(mats, solids):
 
 
 def _build_burrow_gallery(mats, solids):
-    basalt, ice, frost, _ = mats
+    basalt, ice, _frost, _ = mats
     _room_shell('Burrow gallery', -2.8, 2.8, -26.0, -10.0, 4.2, mats, solids)
     # West wall leaves an opening into the ambush alcove at z in [-18.5, -13.5].
     _wall_x('Burrow gallery west-south wall', -2.8, -1, 4.6, -13.5, -9.8, basalt, solids)
@@ -124,7 +123,7 @@ def _build_burrow_gallery(mats, solids):
 
 
 def _build_vaulted_cavern(mats, solids):
-    basalt, ice, frost, _ = mats
+    basalt, ice, _frost, _ = mats
     _room_shell('Vaulted cavern', -8.0, 8.0, -42.0, -26.0, 7.8, mats, solids)
     _wall_z('Vaulted cavern south-west shoulder', -26.0, 1, 8.0, -8.5, -2.8, ice, solids)
     _wall_z('Vaulted cavern south-east shoulder', -26.0, 1, 8.0, 2.8, 8.5, basalt, solids)
@@ -138,7 +137,7 @@ def _build_vaulted_cavern(mats, solids):
 
 
 def _build_approach_and_brood_chamber(mats, solids):
-    basalt, ice, frost, _ = mats
+    basalt, ice, _frost, _ = mats
     # Stage 4a: West leg of occluded approach bend.
     _room_shell('Approach bend', -19.0, -8.0, -37.0, -31.0, 4.8, mats, solids)
     _wall_z('Approach bend south wall', -31.0, 1, 5.4, -19.5, -7.8, basalt, solids)

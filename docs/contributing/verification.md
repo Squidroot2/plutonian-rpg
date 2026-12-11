@@ -15,6 +15,7 @@ cargo test --locked --features smoke,diagnostics --lib ui::settings # runs the d
 cargo build --locked --profile profiling --features trace-chrome # also `trace` and `trace-memory`; see profiling.md.
 cargo clippy --locked --workspace --all-targets --all-features # runs lint checks.
 cargo clippy --locked --workspace --all-targets # runs lint checks with default features.
+ruff check scripts/ # lints the Python scripts with Ruff 0.17.7 (see below).
 cargo run --locked --bin plutonian-sim > /tmp/plutonian-sim.md
 pwsh scripts/smoke.ps1 test
 pwsh scripts/smoke.ps1 world
@@ -23,6 +24,18 @@ cargo run --locked -p plutonian-assets # validates the checked-in GLBs and their
 ```
 
 Clippy enforces a 150-line function limit, including smoke drivers.
+Ruff 0.17.7 lints the Python under `scripts/` in CI,
+configured by `pyproject.toml` at the repository root
+with target Python 3.12,
+the lowest Python runtime in use
+(CI runs the saves scripts under Ubuntu 24.04's `python3`;
+Blender 5.3 embeds a newer Python for the asset builders).
+Ruff is not a formatter here:
+`ruff format` is not run and must not be folded into lint fixes.
+Run the same pinned check locally with
+`uvx ruff@0.17.7 check scripts/`
+or by installing the pinned version
+(`python3 -m pip install ruff==0.17.7`).
 Diagnostics overlay tests are gated behind the `diagnostics` Cargo feature.
 GitHub Actions builds, tests, and runs Clippy for pushes and pull requests to `master`
 when any non-Markdown file changes;

@@ -10,9 +10,9 @@ geometry) so future one-handed and two-handed ranged weapons fit naturally.
 Requires `rsvg-convert` on PATH.
 """
 
-from pathlib import Path
 import subprocess
 import tempfile
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT_DIR = ROOT / "assets" / "ui"

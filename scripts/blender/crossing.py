@@ -2,12 +2,12 @@
 
 import math
 import random
+from itertools import pairwise
 
 import bpy
-from mathutils import Vector
-
-from asset_helpers import box, ico, material
 import perimeter
+from asset_helpers import box, ico, material
+from mathutils import Vector
 
 MODELS = ['listening_flats', 'listening_flats_collision', 'nivalis_gate', 'vellik', 'crossing_wagon']
 RIM = [
@@ -265,7 +265,7 @@ def wagon_canopy(box, alloy, cloth, seam):
     perimeter.mesh('Basalt fibre canopy', vertices, [face[::-1] for face in faces], [cloth])
 
     for y in stations:
-        for a, b in zip(profile, profile[1:]):
+        for a, b in pairwise(profile):
             start, end = Vector((a[0], y, a[1])), Vector((b[0], y, b[1]))
             delta = end-start
             rib = box('Folded canopy rib', (start+end)*.5, (.048, .060, delta.length+.022),

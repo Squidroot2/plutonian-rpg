@@ -7,10 +7,7 @@ fired stone, and restrained amber/cyan accents) rather than medieval Earth forms
 
 import math
 
-import bmesh
-import bpy
-
-from asset_helpers import box, cone, ico, material
+from asset_helpers import box, cone, material
 from background_gear import solid_mesh
 from musket import chamfered_plate
 from scatter_pistol import crystal_materials, sliver

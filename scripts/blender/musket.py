@@ -2,10 +2,8 @@
 import math
 
 import bpy
-from mathutils import Vector
-
 from asset_helpers import box, cone, ico, material
-
+from mathutils import Vector
 
 NAME = 'methane_musket'
 SLUG = 'methane_slug'

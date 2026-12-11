@@ -5,9 +5,8 @@ import random
 
 import bmesh
 import bpy
-from mathutils import Vector
-
 from asset_helpers import box, cone, ico
+from mathutils import Vector
 from perimeter import mesh
 
 SOLID_PREFIX = 'Worm nest solid '
