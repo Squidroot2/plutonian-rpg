@@ -584,6 +584,10 @@
         "AcceptedOrlaCooking",
         "AteBraisedWorm",
         "ReportedOrlaCooking",
+        "DiscoveredCrossing",
+        "DiscoveredOverlook",
+        "AcceptedIseraWalk",
+        "ReportedIseraWalk",
         "RestedAtBed"
       ]
     },

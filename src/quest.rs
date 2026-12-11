@@ -25,6 +25,7 @@ pub(crate) const TOVANS_MYCELIUM: &str = "tovans_mycelium";
 pub(crate) const TOVANS_CRAFTING: &str = "tovans_crafting";
 pub(crate) const LEARN_TO_COOK: &str = "learn_to_cook";
 pub(crate) const WORM_NEST: &str = "worm_nest";
+pub(crate) const WALK_THE_LOOP: &str = "walk_the_loop";
 pub(crate) const REST_BEFORE_THE_RELAY: &str = "rest_before_the_relay";
 /// Encounter IDs eligible for the cavern quest.
 pub(crate) const CAVERN_HUSHCAP_IDS: [ContentId; 8] = [
@@ -84,6 +85,10 @@ pub(crate) enum QuestAction {
     AcceptedOrlaCooking,
     AteBraisedWorm,
     ReportedOrlaCooking,
+    DiscoveredCrossing,
+    DiscoveredOverlook,
+    AcceptedIseraWalk,
+    ReportedIseraWalk,
     RestedAtBed,
 }
 
@@ -367,6 +372,7 @@ impl QuestCatalog {
             TOVANS_CRAFTING,
             LEARN_TO_COOK,
             WORM_NEST,
+            WALK_THE_LOOP,
             REST_BEFORE_THE_RELAY,
         ] {
             if !ids.contains(required) {
@@ -1092,12 +1098,16 @@ mod tests {
             AcceptedOrlaCooking,
             AteBraisedWorm,
             ReportedOrlaCooking,
+            DiscoveredCrossing,
+            DiscoveredOverlook,
+            AcceptedIseraWalk,
+            ReportedIseraWalk,
             RestedAtBed,
         ];
         // With more than 16 variants, bitcode stores one byte per action.
         let encoded = [
-            25, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
-            23, 24,
+            29, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
+            23, 24, 25, 26, 27, 28,
         ];
         assert_eq!(bitcode::encode(&current), encoded);
         assert_eq!(
@@ -1190,6 +1200,54 @@ mod tests {
         assert!(!active.record_npc_death(NpcId::Orla));
         assert_eq!(active.status(LEARN_TO_COOK), Some(QuestStatus::Failed));
         assert_eq!(active.take_completion_xp(), 0);
+    }
+
+    #[test]
+    fn iseras_death_hides_an_untaken_walk_and_fails_an_active_one_without_doom() {
+        let mut untaken = test_journal();
+        untaken.record(QuestAction::CaravanArrived);
+        assert!(untaken.can_start(WALK_THE_LOOP, QuestAction::AcceptedIseraWalk));
+        assert!(!untaken.record_npc_death(NpcId::Isera));
+        assert!(!untaken.can_start(WALK_THE_LOOP, QuestAction::AcceptedIseraWalk));
+        assert_eq!(untaken.status(WALK_THE_LOOP), None);
+
+        let mut active = test_journal();
+        active.record(QuestAction::CaravanArrived);
+        active.record(QuestAction::AcceptedIseraWalk);
+        assert_eq!(active.status(WALK_THE_LOOP), Some(QuestStatus::Active));
+        assert!(!active.record_npc_death(NpcId::Isera));
+        assert_eq!(active.status(WALK_THE_LOOP), Some(QuestStatus::Failed));
+        assert_eq!(active.take_completion_xp(), 0);
+    }
+
+    #[test]
+    fn pre_quest_discoveries_settle_the_walk_objectives_on_acceptance() {
+        let mut journal = test_journal();
+        journal.record(QuestAction::DiscoveredCrossing);
+        journal.record(QuestAction::DiscoveredOverlook);
+        journal.record(QuestAction::CaravanArrived);
+        assert_eq!(journal.status(WALK_THE_LOOP), None);
+
+        journal.record(QuestAction::AcceptedIseraWalk);
+        assert!(journal.expects(QuestAction::ReportedIseraWalk));
+        let walk = journal
+            .entries()
+            .find(|(quest, _)| quest.id == WALK_THE_LOOP)
+            .expect("accepted walk")
+            .1;
+        assert_eq!(walk.completed, [0, 1]);
+
+        journal.record(QuestAction::ReportedIseraWalk);
+        assert!(journal.is_complete(WALK_THE_LOOP));
+        let reward: u64 = u64::from(
+            journal
+                .catalog
+                .completion_xp(WALK_THE_LOOP)
+                .expect("walk reward"),
+        );
+        assert_eq!(journal.take_completion_xp(), reward);
+        journal.record(QuestAction::ReportedIseraWalk);
+        assert_eq!(journal.take_completion_xp(), 0);
     }
 
     #[test]

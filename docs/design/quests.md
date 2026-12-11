@@ -160,6 +160,20 @@ Orla's death hides the quest before acceptance or fails it while active.
 Her death triggers no doom notice.
 Her closing dialogue hints at life beyond the outpost.
 
+## Walk the Loop
+
+After the caravan parks, Isera offers *Walk the Loop* by dialogue.
+The journal does not show it before she is asked, and her death hides it before acceptance or fails it while active, with no doom notice.
+Walking the crossing loop settles the first objective when the `crossing` Location is discovered,
+including when the crossing was discovered before the quest was accepted.
+Standing the overlook above the route settles the second objective the same way,
+pays the overlook's one-time discovery XP,
+and fires a one-time notice of footsteps returning from ahead and a light keeping its distance.
+Reporting back to Isera awards the catalog XP and changes no other world state.
+Isera's reply confirms a second light paced her crossing too.
+Once the overlook has been stood, Nemi can be asked about the returning footsteps;
+his framing leaves what the light is unexplained.
+
 ## The Worm Nest
 
 Discovering the surface `worm_nest` cove activates `worm_nest` (`The Worm Nest`) in Outpost runs
@@ -206,7 +220,8 @@ invalid quest references, unknown NPC dependencies, missing or zero `completion_
 `credit_early` combinations, and cycles made
 of persistent transitions.
 The shipped catalog also requires the IDs `last_light`, `old_relay`, `relight_beacon`,
-`contain_the_hushcaps`, `tovans_mycelium`, `tovans_crafting`, `learn_to_cook`, `worm_nest`, and `rest_before_the_relay`.
+`contain_the_hushcaps`, `tovans_mycelium`, `tovans_crafting`, `learn_to_cook`, `worm_nest`,
+`walk_the_loop`, and `rest_before_the_relay`.
 Keep these definitions unless the runtime's required-ID check is deliberately changed.
 
 `outpost_only: true` prevents a quest from activating or settling outside the

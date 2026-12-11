@@ -10,7 +10,7 @@ pub(crate) use caravan::tovan_merchant;
 pub(crate) use caravan::{
     Arrival, Caravan, CaravanBody, SavedCaravan, WagonUnit, apply_saved_pose, settled_components,
 };
-pub(crate) use caravan::{VELLIK_LEGS, WAGON_WHEEL_PREFIX};
+pub(crate) use caravan::{OVERLOOK_NOTICE, VELLIK_LEGS, WAGON_WHEEL_PREFIX, sync_loop_discoveries};
 
 use crate::{
     GameState,
@@ -107,6 +107,9 @@ pub(crate) struct CrossingPlugin;
 impl Plugin for CrossingPlugin {
     fn build(&self, app: &mut App) {
         caravan::register_topics(&mut app.world_mut().resource_mut::<DialogueRegistry>());
+        app.world_mut()
+            .resource_mut::<DialogueRegistry>()
+            .require_notices(caravan::CROSSING_NOTICES);
         app.add_observer(spawn_crossing)
             .add_systems(
                 crate::world::GroundArea,

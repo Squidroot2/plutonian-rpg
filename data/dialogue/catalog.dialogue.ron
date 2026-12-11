@@ -32,6 +32,7 @@
                 (id: "old_relay", label: "Tell me about the Old Relay", reply: Quest),
                 (id: "report_archive_hushcap", label: "I saw a mushroom creature in the archive", reply: Quest),
                 (id: "contain_the_hushcaps", label: "What should I do about the Hushcaps?", reply: Quest),
+                (id: "footsteps_ahead", label: "On the Flats, my footsteps came back from ahead.", reply: Quest),
                 (
                     id: "about_nemi",
                     label: "Tell me about yourself",
@@ -98,6 +99,10 @@
                     id: "cavern_directions",
                     text: "The caverns lie south, behind the ridge in South Basin. Defeat five Hushcaps inside. The southwest gate will open for the families.",
                 ),
+                (
+                    id: "ice_returns",
+                    text: "The ice returns what it hears. Out on the Flats it gives your own sounds back from ahead of you, as if something out there is keeping the pace with you. I don't ask what it is. I keep the beacon lit, and I listen for the knock that means somebody made it home.",
+                ),
             ],
         ),
         (
@@ -105,6 +110,12 @@
             name: "Isera",
             topics: [
                 (id: "crossing", label: "How did you find Nivalis?", reply: Text("We kept the beacon to our left. Halfway across, a second light kept pace on our right. Nobody looked at it twice.")),
+                (id: "walk_the_loop", label: "Tell me about the road west of the gate.", reply: Quest),
+                (id: "report_walk_the_loop", label: "I stood the overlook. Something kept pace.", reply: Quest),
+            ],
+            replies: [
+                (id: "walk_offered", text: "The road west of the gate loops past the cairn of wagon bells to a raised overlook above the route. On our crossing, a second light kept pace on our right and nobody looked at it twice. Walk the loop. Stand the overlook. Then come back and tell me whether anything kept pace with you.\n\nQUEST STARTED / WALK THE LOOP"),
+                (id: "walk_reported", text: "You heard it too. Halfway across, a second light kept pace on our right. Nobody looked at it twice, but I have never stopped listening for it. It paced my crossing too. Thank you for walking the loop and coming back to say so.\n\nQUEST COMPLETE / WALK THE LOOP"),
             ],
         ),
         (
@@ -194,6 +205,10 @@
         (
             id: "quest.main_thread_broken",
             text: "THE THREAD IS BROKEN\n\nSomeone essential to Nivalis has died. The main thread has broken, though the world endures.",
+        ),
+        (
+            id: "crossing.overlook",
+            text: "FOOTSTEPS AHEAD\n\nYour footsteps return from somewhere ahead of you on the road, and a light keeps its distance beyond the bells.",
         ),
     ],
 )

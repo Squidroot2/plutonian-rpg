@@ -521,14 +521,14 @@ mod tests {
     use super::*;
     use crate::{
         combat::{ActorDefeated, ConfirmedHit},
-        content::{NpcId, Recipe, Recipes, test_recipes},
+        content::{ContentId, Locations, NpcId, Recipe, Recipes, test_recipes},
         crafting::{
             BRAISED_WORM_RECIPE, CraftAmount, CraftRequest, Crafted, CraftingPlugin,
             HEALING_POTION_RECIPE, KnownRecipes, METHANE_POUCH_RECIPE,
         },
         experience::{Experience, ExperiencePlugin},
         food::{EatFood, Meal},
-        headless_harness::{step_until, tap_key},
+        headless_harness::{place_player, step_until, tap_key},
         nemi::{
             self,
             dialogue::{
@@ -539,7 +539,7 @@ mod tests {
         player::CharacterProgress,
         quest::{
             LAST_LIGHT, LEARN_TO_COOK, MYCELIUM_GOAL, QuestDefinition, QuestPlugin, QuestProgress,
-            QuestStatus, REST_BEFORE_THE_RELAY, TOVANS_CRAFTING, TOVANS_MYCELIUM,
+            QuestStatus, REST_BEFORE_THE_RELAY, TOVANS_CRAFTING, TOVANS_MYCELIUM, WALK_THE_LOOP,
             restore_test_journal, test_relay_journal,
         },
         save::RespawnClock,
@@ -2062,6 +2062,165 @@ mod tests {
             app.world().actor_data::<Inventory>().count(item),
             before_eating - 1
         );
+    }
+
+    fn catalog_location(app: &App, id: &str) -> (Vec3, u64) {
+        let location = app
+            .world()
+            .resource::<Locations>()
+            .locations
+            .iter()
+            .find(|location| location.id == ContentId::new(id))
+            .unwrap_or_else(|| panic!("shipped {id} location"));
+        (Vec3::from_array(location.position), u64::from(location.xp))
+    }
+
+    fn walk_entry_completed(app: &App) -> Vec<usize> {
+        app.world()
+            .resource::<QuestJournal>()
+            .entries()
+            .find(|(quest, _)| quest.id == WALK_THE_LOOP)
+            .expect("accepted walk")
+            .1
+            .completed
+            .clone()
+    }
+
+    #[test]
+    fn isera_sends_the_player_around_the_loop_and_rewards_the_report_once() {
+        let mut app = crate::headless::playing_game();
+        let home = app.world().actor_data::<Transform>().translation;
+        let spawn_speaker = |app: &mut App, npc: NpcId| {
+            let world = app.world_mut();
+            let entity = world
+                .spawn((
+                    npc,
+                    Speaker::new(npc.key(), Area::Surface, 0.0),
+                    Transform::from_translation(home + Vec3::Y * INTERACT_HEIGHT + Vec3::X * 0.3),
+                ))
+                .id();
+            crate::world::own_in_area(&mut world.commands(), entity, Area::Surface);
+            world.flush();
+            entity
+        };
+        let isera = spawn_speaker(&mut app, NpcId::Isera);
+
+        // Before the caravan parks the walk is not offered.
+        tap_key(&mut app, KeyCode::KeyE, "e");
+        choose_topic(&mut app, "walk_the_loop");
+        assert_eq!(
+            app.world().resource::<QuestJournal>().status(WALK_THE_LOOP),
+            None
+        );
+        app.world_mut().resource_mut::<Dialogue>().clear();
+
+        // Discovering the crossing before the quest starts still records it.
+        let (crossing, _) = catalog_location(&app, "crossing");
+        place_player(
+            &mut app,
+            crossing + Vec3::Y * crate::player::PLAYER_GROUND_OFFSET,
+        );
+        {
+            let journal = app.world().resource::<QuestJournal>();
+            assert!(journal.has_occurred(QuestAction::DiscoveredCrossing));
+            assert_eq!(journal.status(WALK_THE_LOOP), None);
+        }
+
+        app.world_mut()
+            .resource_mut::<QuestJournal>()
+            .record(QuestAction::CaravanArrived);
+        place_player(&mut app, home);
+        tap_key(&mut app, KeyCode::KeyE, "e");
+        choose_topic(&mut app, "walk_the_loop");
+        assert_eq!(
+            app.world().resource::<QuestJournal>().status(WALK_THE_LOOP),
+            Some(QuestStatus::Active)
+        );
+        assert_eq!(walk_entry_completed(&app), [0]);
+        tap_key(&mut app, KeyCode::Enter, "");
+        choose_topic(&mut app, "report_walk_the_loop");
+        assert!(
+            !app.world()
+                .resource::<QuestJournal>()
+                .has_occurred(QuestAction::ReportedIseraWalk)
+        );
+        assert!(
+            !app.world()
+                .resource::<QuestJournal>()
+                .is_complete(WALK_THE_LOOP)
+        );
+        app.world_mut().resource_mut::<Dialogue>().clear();
+
+        // Standing the overlook pays its discovery XP and fires the notice once.
+        let (overlook, overlook_xp) = catalog_location(&app, "overlook");
+        let mut xp = *app.world().actor_data::<Experience>();
+        let mut progress = *app.world().actor_data::<CharacterProgress>();
+        xp.gain(overlook_xp, &mut progress);
+        place_player(
+            &mut app,
+            overlook + Vec3::Y * crate::player::PLAYER_GROUND_OFFSET,
+        );
+        {
+            let world = app.world();
+            let journal = world.resource::<QuestJournal>();
+            assert!(journal.has_occurred(QuestAction::DiscoveredOverlook));
+            assert!(journal.expects(QuestAction::ReportedIseraWalk));
+            assert_eq!(*world.actor_data::<Experience>(), xp);
+            assert_eq!(*world.actor_data::<CharacterProgress>(), progress);
+            assert!(
+                world
+                    .resource::<Dialogue>()
+                    .text()
+                    .is_some_and(|text| text.contains("FOOTSTEPS AHEAD")),
+                "overlook notice must fire on first standing it"
+            );
+        }
+        tap_key(&mut app, KeyCode::Enter, "");
+        step_until(&mut app, 20, |world| {
+            !world.resource::<Dialogue>().is_open()
+        });
+        app.update();
+        assert!(!app.world().resource::<Dialogue>().is_open());
+        assert_eq!(*app.world().actor_data::<Experience>(), xp);
+
+        // Nemi frames the echoes once the overlook has been stood.
+        app.world_mut().despawn(isera);
+        let nemi = spawn_speaker(&mut app, NpcId::Nemi);
+        place_player(&mut app, home);
+        tap_key(&mut app, KeyCode::KeyE, "e");
+        choose_topic(&mut app, "footsteps_ahead");
+        assert!(
+            app.world()
+                .resource::<Dialogue>()
+                .text()
+                .is_some_and(|text| text.contains("returns what it hears"))
+        );
+        app.world_mut().resource_mut::<Dialogue>().clear();
+        app.world_mut().despawn(nemi);
+        let _isera = spawn_speaker(&mut app, NpcId::Isera);
+
+        // Reporting completes the walk and pays the catalog reward once.
+        let reward = app
+            .world()
+            .resource::<QuestJournal>()
+            .completion_reward(WALK_THE_LOOP)
+            .expect("walk catalog reward");
+        xp.gain(reward, &mut progress);
+        place_player(&mut app, home);
+        tap_key(&mut app, KeyCode::KeyE, "e");
+        choose_topic(&mut app, "report_walk_the_loop");
+        assert!(
+            app.world()
+                .resource::<QuestJournal>()
+                .is_complete(WALK_THE_LOOP)
+        );
+        assert_eq!(*app.world().actor_data::<Experience>(), xp);
+        assert_eq!(*app.world().actor_data::<CharacterProgress>(), progress);
+        tap_key(&mut app, KeyCode::Enter, "");
+        choose_topic(&mut app, "report_walk_the_loop");
+        app.update();
+        assert_eq!(*app.world().actor_data::<Experience>(), xp);
+        assert_eq!(*app.world().actor_data::<CharacterProgress>(), progress);
     }
 
     fn cook_braised_worm(app: &mut App, recipe: &Recipe) -> u32 {

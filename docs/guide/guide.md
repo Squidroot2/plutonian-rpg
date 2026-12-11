@@ -86,6 +86,9 @@ The fifth credited defeat clears the quest, raises the southwest gate, and lets 
 Once the caravan returns home, Tovan asks for five Mycelium in **Mycelium for the Workshop**.
 Bring five Mycelium in your backpack to Tovan in the tall-roofed workshop southwest of the beacon.
 He buys the five samples for scrip and opens his workshop supplies for trade.
+Once the caravan has parked, Isera can also send you on **Walk the Loop**.
+Follow the road west of the gate around the loop to the raised overlook,
+then return and tell her what you heard out there.
 
 ## Scrip and trading
 
