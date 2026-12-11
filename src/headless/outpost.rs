@@ -214,6 +214,7 @@ fn transfer(app: &mut App, side: StorageSide, item: ItemKind) {
         Entity::PLACEHOLDER,
         Entity::PLACEHOLDER,
     ));
+    world.flush();
 }
 
 fn rack_displays(world: &mut World, rack: Entity) -> Vec<(usize, ItemKind)> {

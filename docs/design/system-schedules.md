@@ -71,7 +71,7 @@ the normal UI sends that request only from `Sleeping`.
 | `GameOver` | `SavePlugin` schedules `request_game_over` to detect a newly dead player; `DeathScreenPlugin` spawns and fades in the death UI ([`src/save/plugin.rs`](../../src/save/plugin.rs), [`src/ui/death_screen.rs`](../../src/ui/death_screen.rs)). | After the fade, Continue requests `Loading`; the death screen despawns on exit. | No / No |
 | `Paused` | Pause input in `Playing`. `GameUiPlugin` resets selection and enables pause UI; settings and the save picker can open here ([`src/ui/ui.rs`](../../src/ui/ui.rs), [`src/ui/settings.rs`](../../src/ui/settings.rs), [`src/ui/title/picker.rs`](../../src/ui/title/picker.rs)). | Resume requests `Playing`, loading a save requests `Loading`, and Quit to Title requests `Title`. `close_pause_confirm` and `despawn_picker_screen` clean up on exit. | Yes / No |
 | `Looting` | Corpse interaction. `LootUiPlugin` opens the modal for the active `LootTarget` ([`src/interaction.rs`](../../src/interaction.rs), [`src/ui/loot_ui.rs`](../../src/ui/loot_ui.rs)). | Closing or finding an invalid target returns to `Playing`; the modal despawns and `LootTarget` is cleared. | Yes / No |
-| `Storage` | Chest or weapon-rack interaction. `StorageUiPlugin` opens, refreshes and scrolls the panel ([`src/interaction.rs`](../../src/interaction.rs), [`src/ui/storage_ui.rs`](../../src/ui/storage_ui.rs)). | Close or an invalid target returns to `Playing`; the modal despawns and `ActiveChest` and `ActiveRack` are cleared. | Yes / No |
+| `Storage` | Chest or weapon-rack interaction. `StorageUiPlugin` opens, refreshes, navigates and scrolls the panel ([`src/interaction.rs`](../../src/interaction.rs), [`src/ui/storage_ui.rs`](../../src/ui/storage_ui.rs)). | Close or an invalid target returns to `Playing`; the modal despawns and `ActiveChest` and `ActiveRack` are cleared. | Yes / No |
 | `Trading` | Dialogue selects Trade for an available merchant. `TradeUiPlugin` resets, opens and updates the trade panel ([`src/dialogue.rs`](../../src/dialogue.rs), [`src/ui/trade_ui.rs`](../../src/ui/trade_ui.rs)). | Close or an invalid merchant returns to `Playing`; the modal despawns and `ActiveMerchant` is cleared. | Yes / No |
 | `Crafting` | Cooking-pot or crafting-station interaction. `CraftingUiPlugin` opens the station's known recipe list ([`src/interaction.rs`](../../src/interaction.rs), [`src/ui/crafting_ui.rs`](../../src/ui/crafting_ui.rs)). | Closing or losing reach returns to `Playing`; the modal despawns and `ActiveCraftingStation` is cleared. | Yes / No |
 | `SleepMenu` | Bed interaction. `SleepPlugin` resets selection, opens the modal and handles sleep choices ([`src/interaction.rs`](../../src/interaction.rs), [`src/ui/sleep.rs`](../../src/ui/sleep.rs)). | Cancel requests `Playing`; either sleep action requests `Sleeping`. The modal despawns on exit. | Yes / No |
@@ -363,7 +363,13 @@ and [Respawning](respawning.md) and [Shops](shops.md) for sleep's effects.
   The deferred flush makes navigation's queued changes available before the remaining UI work;
   `TradingPlugin` applies buy and sell requests through `apply_buy` and `apply_sell` observers
   ([`src/ui/trade_ui.rs`](../../src/ui/trade_ui.rs), [`src/trading.rs`](../../src/trading.rs)).
-  `StorageUiPlugin` refreshes and scrolls in `Storage`;
+  `StorageUiPlugin` chains `refresh` → `ApplyDeferred` → `reconcile_selection` → `navigate` →
+  `select_hovered` → `reconcile_selection` → `scroll_selected_into_view` → `style_buttons` → `scroll`
+  in `Storage`, resetting the selection as the panel opens.
+  The deferred flush makes `refresh`'s queued row spawns queryable by `select_hovered` in the same frame,
+  and pointer clicks and keyboard activation both send `StorageTransfer` requests
+  that the `apply_storage_transfer` observer applies
+  ([`src/ui/storage_ui.rs`](../../src/ui/storage_ui.rs)).
   `StoragePlugin` also runs `sync_rack_display` in `Update` without a modal-state gate
   ([`src/ui/storage_ui.rs`](../../src/ui/storage_ui.rs), [`src/storage.rs`](../../src/storage.rs)).
 - `CraftingUiPlugin` processes keyboard actions before refreshing recipe counts and button styles.

@@ -203,6 +203,12 @@ Press E near a chest in the starting tent to open it.
 The backpack and chest show individual items separately and counted stacks with their quantity and total weight.
 Use **Store 1** or **Take 1** on the row you want to move.
 For a counted stack, **Store stack** or **Take stack** moves the whole row.
+The keyboard works too:
+Menu Left and Menu Right switch between the backpack and the chest,
+Menu Up and Menu Down move within the focused list,
+and Menu Action transfers one from the focused row,
+which starts on the chest's first item when the panel opens.
+Moving the mouse over a row or clicking its button focuses that row instead.
 Each chest keeps its own contents, and stored items do not add carried weight.
 Close the panel with **Close** or Escape.
 
@@ -218,6 +224,7 @@ Press E near the weapon rack just inside the Barracks hatch to open it.
 The rack holds two weapons, one per slot,
 and racked weapons are visible in the rack.
 Use **Store 1** on the backpack weapon you want to move and **Take 1** on the rack slot you want to empty.
+The same keyboard navigation as chest storage applies to the rack panel.
 Identical weapons occupy separate rows and keep their own chamber states.
 Only weapons fit in the rack,
 and a third weapon cannot be added while both slots are full.
