@@ -305,6 +305,7 @@ fn clear_bed(mut bed: ResMut<ActiveBed>) {
 mod tests {
     use super::*;
     use crate::controls::{Binding, Control, Keybinds};
+    use crate::save::STARTING_TENT_BED;
     use bevy::ecs::system::RunSystemOnce;
 
     fn menu_world() -> World {
@@ -313,7 +314,7 @@ mod tests {
         world.init_resource::<NextState<GameState>>();
         world.init_resource::<ButtonInput<KeyCode>>();
         world.init_resource::<Keybinds>();
-        let bed = world.spawn(CheckpointBed).id();
+        let bed = world.spawn(CheckpointBed(STARTING_TENT_BED)).id();
         world.insert_resource(ActiveBed(Some(bed)));
         world.init_resource::<Selection>();
         world.init_resource::<Hover>();

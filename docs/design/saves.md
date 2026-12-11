@@ -59,6 +59,7 @@ rather than storing a checkpoint per bed.
 
 `Snapshot` records the data needed to reconstruct the supported game state:
 
+- The checkpoint bed's stable identity, resolved to its Area and arrival pose on load.
 - Quest journal state, encoded through stable quest and objective identifiers.
 - Player inventory, equipment, attribute progression and experience.
 - Learned Powers, the active Power, and known recipe IDs.
@@ -306,8 +307,8 @@ without applying catalog-dependent changes or modifying any file.
 
 The JSON object is the shared representation for `inspect --json` and `create`.
 Its top-level `format_version` is the binary save version.
-The intended multi-bed representation adds the required checkpoint bed ID.
-The current remaining top-level fields are `player_name`, `background`, `journal`, `inventory`, `equipment`, `chests`,
+The checkpoint bed's stable identity is the required top-level `checkpoint_bed` string.
+The remaining top-level fields are `player_name`, `background`, `journal`, `inventory`, `equipment`, `chests`,
 `weapon_rack`, `dungeons`, `pickups`, `collected_pickups`, `cavern_defeats`, `npcs`,
 `encounters`, `corpse_loot`, `progression`, `experience`, `world`, `powers`, `equipped_consumable`, `recipes`, `meal`,
 `scrip`, `merchants`, and `discovered_locations`.
@@ -403,9 +404,9 @@ The game logs the resolved directory at startup.
 
 CI generates each fixture in a temporary directory
 and checks that inspecting the resulting save reproduces the fixture's parsed JSON.
-When the bed ID enters the wire format,
-update every existing golden fixture and `tests/fixtures/inspector.json`
-to identify the tent bed and run the version-bump checks.
+Existing golden fixtures and `tests/fixtures/inspector.json`
+identify the tent bed;
+update them on a version bump and run the version-bump checks.
 Add a fixture or equivalent round-trip coverage for another bed,
 including an interior bed, when those paths are implemented.
 Update fixtures when a schema or catalog change invalidates them.

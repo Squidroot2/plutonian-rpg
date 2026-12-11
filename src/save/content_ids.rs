@@ -17,6 +17,7 @@ use crate::inventory::InventoryEntry;
 #[schemars(deny_unknown_fields)]
 pub(super) struct WireSnapshot {
     player_name: String,
+    checkpoint_bed: String,
     background: Option<BackgroundId>,
     journal: SavedJournal,
     inventory: Inventory<String>,
@@ -75,6 +76,12 @@ fn parse_recipes(ids: BTreeSet<String>) -> io::Result<crate::crafting::KnownReci
     ))
 }
 
+fn parse_checkpoint_bed(id: &str) -> io::Result<ContentId> {
+    let bed = ContentId::parse(id).map_err(invalid_save)?;
+    checkpoint_origin(bed).ok_or_else(|| invalid_save(format!("Unknown checkpoint bed {bed}")))?;
+    Ok(bed)
+}
+
 fn parse_encounter(id: &str) -> io::Result<EncounterId> {
     ContentId::parse(id)
         .map(EncounterId::from_key)
@@ -115,6 +122,7 @@ fn parse_inventory(inventory: Inventory<String>) -> io::Result<Inventory> {
 pub(super) fn wire_snapshot(snapshot: &Snapshot) -> WireSnapshot {
     WireSnapshot {
         player_name: snapshot.player_name.clone(),
+        checkpoint_bed: snapshot.checkpoint_bed.as_str().to_owned(),
         background: snapshot.background,
         journal: snapshot.journal.clone(),
         inventory: string_inventory(&snapshot.inventory),
@@ -276,6 +284,7 @@ pub(super) fn into_snapshot(
     set_cavern_defeats(&mut journal, defeats)?;
     Ok(Snapshot {
         player_name: wire.player_name,
+        checkpoint_bed: parse_checkpoint_bed(&wire.checkpoint_bed)?,
         background: wire.background,
         journal,
         inventory: parse_inventory(wire.inventory)?,

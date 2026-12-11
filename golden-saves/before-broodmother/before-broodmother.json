@@ -1,6 +1,7 @@
 {
   "background": "guard",
   "cavern_defeats": [],
+  "checkpoint_bed": "starting_tent_bed",
   "chests": {
     "Gear": {
       "entries": [
@@ -756,7 +757,7 @@
     "npc_contributions": [],
     "player": 10
   },
-  "format_version": 40,
+  "format_version": 41,
   "inventory": {
     "entries": [],
     "next_key": 1

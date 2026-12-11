@@ -74,7 +74,7 @@ fn bed_world_with_placements(
     world.insert_resource(placements.clone());
     world.init_resource::<DungeonProgress>();
 
-    let bed = world.spawn(CheckpointBed).id();
+    let bed = world.spawn(CheckpointBed(STARTING_TENT_BED)).id();
     let player = world
         .spawn((
             Player::default(),
@@ -879,6 +879,7 @@ fn inspection_reports_complete_current_snapshot_without_changing_the_save() {
     let data = crate::save_inspector::inspect(Some(&file)).expect("inspect game save");
     assert_eq!(data["format_version"], u64::from(SAVE_FORMAT_VERSION));
     assert_eq!(data["player_name"], "Test Player");
+    assert_eq!(data["checkpoint_bed"], STARTING_TENT_BED.as_str());
     assert!(data["journal"]["progress"].get("last_light").is_some());
     assert_eq!(data["encounters"]["relay_roach"]["actor"]["dead"], true);
     for field in [
@@ -951,6 +952,79 @@ fn inspector_fixture_with_unknown_pickup_area_is_rejected() {
     assert!(
         !output.exists(),
         "no save is written for a rejected fixture"
+    );
+}
+
+#[test]
+fn tent_bed_save_round_trips_its_stable_identity() {
+    let dir = TestDirectory::new();
+    let (mut world, bed, _, _) = bed_world(dir.path());
+    interact_with(&mut world, bed);
+    let file = dir.path();
+    let saved = read_save(&file).expect("tent checkpoint");
+    assert_eq!(saved.checkpoint_bed, STARTING_TENT_BED);
+    let data = crate::save_inspector::inspect(Some(&file)).expect("inspect tent save");
+    assert_eq!(data["checkpoint_bed"], STARTING_TENT_BED.as_str());
+    let origin = checkpoint_origin(STARTING_TENT_BED).expect("tent bed resolves");
+    assert_eq!(origin.area, Area::Surface);
+    assert_eq!(origin.arrival, WorldLayout::Campaign.initial_spawn());
+    assert!(checkpoint_origin(ContentId::new("no_such_bed")).is_none());
+}
+
+#[test]
+fn inspector_fixture_with_missing_or_unknown_checkpoint_bed_is_rejected() {
+    let dir = TestDirectory::new();
+    let mut missing: serde_json::Value =
+        serde_json::from_str(INSPECTOR_JSON).expect("inspector fixture parses");
+    missing
+        .as_object_mut()
+        .expect("fixture object")
+        .remove("checkpoint_bed");
+    let mut unknown: serde_json::Value =
+        serde_json::from_str(INSPECTOR_JSON).expect("inspector fixture parses");
+    unknown["checkpoint_bed"] = serde_json::json!("no_such_bed");
+    for (label, json, expected) in [
+        ("missing", &missing, "checkpoint_bed"),
+        ("unknown", &unknown, "no_such_bed"),
+    ] {
+        let input = dir.0.join(format!("{label}-bed.json"));
+        let output = dir.0.join(format!("{label}-bed.save"));
+        fs::write(&input, json.to_string()).expect("write bed fixture");
+        let error = crate::save_inspector::create(&input, &output)
+            .expect_err("fixture without a resolvable bed is rejected");
+        assert!(error.to_string().contains(expected), "{error}");
+        assert!(
+            !output.exists(),
+            "no save is written for a rejected fixture"
+        );
+    }
+}
+
+#[test]
+fn save_with_unknown_checkpoint_bed_is_unreadable() {
+    let dir = TestDirectory::new();
+    let (mut world, bed, _, _) = bed_world(dir.path());
+    interact_with(&mut world, bed);
+    let file = dir.path();
+    let mut snapshot = read_save(&file).expect("valid checkpoint");
+    snapshot.checkpoint_bed = ContentId::new("no_such_bed");
+    let npcs: BTreeMap<_, _> = snapshot
+        .npcs
+        .iter()
+        .map(|(id, npc)| (id.key(), npc.clone()))
+        .collect();
+    let mut bytes = HEADER.to_vec();
+    bytes.extend(bitcode::encode(&(content_ids::encode(&snapshot), npcs)));
+    fs::write(&file, bytes).expect("write snapshot naming an unknown bed");
+
+    let error = read_save(&file)
+        .err()
+        .expect("unknown checkpoint bed is rejected");
+    assert!(error.to_string().contains("no_such_bed"), "{error}");
+    let slot = SaveSlot::open(Some(dir.0.clone()));
+    assert!(
+        slot.entries[0].name.is_none(),
+        "unknown checkpoint bed is listed as unreadable"
     );
 }
 
@@ -1165,6 +1239,10 @@ fn bed_saves_coexist_and_loading_an_older_save_preserves_its_checkpoint() {
         crate::content::test_recipes(),
     ));
     assert_eq!(slot.active.as_ref(), Some(&first));
+    assert_eq!(
+        run.checkpoint().expect("loaded save").checkpoint_bed,
+        STARTING_TENT_BED
+    );
     assert_eq!(
         run.checkpoint()
             .expect("loaded save")
@@ -1858,6 +1936,7 @@ fn failed_write_preserves_slot_checkpoint_and_health() {
         .as_ref()
         .expect("retained checkpoint");
     assert!(Arc::ptr_eq(active, &previous_checkpoint));
+    assert_eq!(active.checkpoint_bed, STARTING_TENT_BED);
     assert_eq!(world.resource::<RespawnClock>().day, previous_day);
     assert_eq!(fs::read(dir.path()).expect("previous save"), previous_file);
     assert_eq!(

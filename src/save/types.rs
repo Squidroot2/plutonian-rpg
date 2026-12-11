@@ -5,7 +5,31 @@ pub(crate) struct Bed;
 
 #[derive(Component)]
 #[require(Bed)]
-pub(crate) struct CheckpointBed;
+pub(crate) struct CheckpointBed(pub(crate) ContentId);
+
+/// The stable authored identity of the starting tent's checkpoint bed.
+pub(crate) const STARTING_TENT_BED: ContentId = ContentId::new("starting_tent_bed");
+
+/// Where a checkpoint bed returns the player: its Area and a safe,
+/// grounded arrival pose near the bed, resolved from the bed's stable
+/// identity rather than any position captured at save time.
+#[allow(
+    dead_code,
+    reason = "Loading at the checkpoint bed (#577) reads the origin; validation only checks that one exists"
+)]
+pub(crate) struct CheckpointOrigin {
+    pub(crate) area: Area,
+    pub(crate) arrival: Vec3,
+}
+
+/// Resolve a bed identity to its checkpoint origin.
+/// Unknown identities have no origin, so saves naming one are unreadable.
+pub(crate) fn checkpoint_origin(bed: ContentId) -> Option<CheckpointOrigin> {
+    (bed == STARTING_TENT_BED).then_some(CheckpointOrigin {
+        area: Area::Surface,
+        arrival: crate::world::WorldLayout::Campaign.initial_spawn(),
+    })
+}
 
 #[derive(Resource, Default)]
 pub(crate) struct ActiveBed(pub(crate) Option<Entity>);
