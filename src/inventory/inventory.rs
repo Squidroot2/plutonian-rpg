@@ -1,6 +1,5 @@
 use super::entries;
 use avian3d::prelude::*;
-use az::CheckedAs;
 use bevy::{gltf::Gltf, prelude::*};
 
 use crate::{
@@ -67,7 +66,7 @@ pub struct Pickup<I = ItemKind> {
 
 /// The Area that owns a loose pickup entity.
 ///
-/// Assigned when the pickup is created — initial supplies seed on the
+/// Assigned when the pickup is created — arena loot seeds on the
 /// Surface, a player drop takes the player's current Area, and a restored
 /// pickup takes its saved Area — so ownership never depends on inferring
 /// an Area from its position. Authored pickups carry the same marker
@@ -206,9 +205,8 @@ fn spawn_initial_pickup(
     item: ItemKind,
     position: Vec3,
 ) {
-    // Fresh-run seed stock and arena loot both lie on the Surface; a
-    // checkpoint load replaces this seeding with the saved stacks instead
-    // of recreating them.
+    // Arena loot lies on the Surface; a checkpoint load replaces this
+    // seeding with the saved stacks instead of recreating them.
     let entity = spawn_pickup(
         items,
         commands,
@@ -219,24 +217,6 @@ fn spawn_initial_pickup(
         position,
     );
     commands.entity(entity).insert(NeedsPickupGrounding);
-}
-
-fn spawn_shortswords(
-    items: &Items,
-    commands: &mut Commands,
-    assets: &GameAssets,
-    gltfs: &Assets<Gltf>,
-) {
-    for x in [3.25, 5.25] {
-        spawn_initial_pickup(
-            items,
-            commands,
-            assets,
-            gltfs,
-            ItemKind::Shortsword,
-            Vec3::new(x, 2.0, 6.5),
-        );
-    }
 }
 
 fn spawn_loot(
@@ -289,36 +269,10 @@ fn spawn_loot(
                 Vec3::new(x, 2.0, z),
             );
         }
-        return;
     }
-    // Two of each material in each region; all positions stay inside the traversable corridor.
-    for region_z in [-2.0, -55.0, -110.0] {
-        for (index, item) in ItemKind::MATERIALS.into_iter().enumerate() {
-            for side in [-1.0, 1.0] {
-                let position = Vec3::new(
-                    side * 2.0,
-                    2.0,
-                    // CheckedAs checks range, not precision; region loot counts are below 2^24.
-                    region_z
-                        - index
-                            .checked_as::<f32>()
-                            .expect("loot index is small within a region")
-                            * 4.0
-                        - if side > 0.0 { 1.5 } else { 0.0 },
-                );
-                spawn_initial_pickup(&items, &mut commands, &assets, &gltfs, item, position);
-            }
-        }
-    }
-    for (item, position) in [
-        (ItemKind::FieldSpear, Vec3::new(6.0, 2.0, 5.0)),
-        (ItemKind::Trident, Vec3::new(1.5, 2.0, 5.0)),
-        (ItemKind::ReinforcedArmor, Vec3::new(-3.0, 2.0, -115.0)),
-        (ItemKind::ReinforcedHelmet, Vec3::new(3.0, 2.0, -120.0)),
-    ] {
-        spawn_initial_pickup(&items, &mut commands, &assets, &gltfs, item, position);
-    }
-    spawn_shortswords(&items, &mut commands, &assets, &gltfs);
+    // A fresh campaign run seeds no loose ground loot: starting weapons
+    // come from the chosen background, and every world pickup is authored
+    // in the placement catalog so its location is deliberate.
 }
 fn spawn_authored_pickups(
     commands: &mut Commands,

@@ -16,7 +16,7 @@ use crate::{
     experience::{Experience, ExperienceNotice, LevelGained},
     guard::{GuardPost, OutpostSecurity},
     interaction::CorpseLoot,
-    inventory::{EquippedConsumable, Inventory, ItemKind, SelectConsumable},
+    inventory::{EquippedConsumable, Inventory, ItemKind, Pickup, SelectConsumable},
     level::Level,
     player::{CharacterProgress, NewBackground, NewPlayerName, Player, PlayerWorldExt},
     powers::KnownPowers,
@@ -1042,6 +1042,19 @@ fn gathered_tuber_plants_stay_gathered_across_a_save_and_return_when_the_basin_r
 fn authored_pickups_rest_on_walkable_ground() {
     let mut app = playing_game();
     assert_authored_pickups_grounded(app.world_mut());
+}
+
+#[test]
+fn fresh_campaign_seeds_no_loose_ground_loot() {
+    let mut app = playing_game();
+    let world = app.world_mut();
+    let mut loose = world.query_filtered::<&Pickup, Without<PlacedPickup>>();
+    let scattered: Vec<_> = loose.iter(world).copied().collect();
+    assert!(
+        scattered.is_empty(),
+        "a fresh campaign must not scatter loose ground loot; \
+         starting gear comes from the background and world pickups are authored, found {scattered:?}"
+    );
 }
 
 /// Assert every authored pickup is spawned, grounded, and resting on
