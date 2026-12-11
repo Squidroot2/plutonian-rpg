@@ -619,6 +619,9 @@ const SPEND_DISABLED_BORDER: Color = Color::srgba(0.35, 0.42, 0.48, 0.28);
 const SPEND_ENABLED_TEXT: Color = Color::WHITE;
 const SPEND_DISABLED_TEXT: Color = Color::srgba(0.55, 0.60, 0.65, 0.45);
 const RANK_FLASH_TEXT: Color = Color::srgb(1.0, 0.88, 0.45);
+/// Matches the `text_style` color in `ui.rs` so the ranks sit at the same
+/// tone as the attribute names.
+const RANK_TEXT: Color = Color::srgb(0.78, 0.90, 0.94);
 
 #[derive(Component)]
 enum CharacterText {
@@ -984,7 +987,7 @@ fn style_spend_buttons(
             let target = if flashing_ranks[usize::from(id)] {
                 RANK_FLASH_TEXT
             } else {
-                Color::WHITE
+                RANK_TEXT
             };
             color.set_if_neq(TextColor(target));
         }
@@ -1614,7 +1617,7 @@ mod tests {
         );
         assert_eq!(
             app.world().get::<TextColor>(vitality_rank),
-            Some(&TextColor(Color::WHITE))
+            Some(&TextColor(RANK_TEXT))
         );
     }
 }
