@@ -1,6 +1,8 @@
 use super::super::{outpost::place_player, playing_game};
 use super::geometry;
-use crate::headless_harness::{encounter, step_until, tap_key};
+use crate::headless_harness::{
+    SleepMenuChoice, encounter, sleep_through_menu, step_until, tap_key,
+};
 use crate::{
     GameState,
     combat::{Dead, Health, Hit},
@@ -9,14 +11,13 @@ use crate::{
     dialogue::{Dialogue, Screen, Speaker},
     dungeon::DungeonTarget,
     guard::GuardPost,
-    interaction::{InteractionTarget, Nearby},
     inventory::{Inventory, ItemKind},
     player::{NpcGait, Player, PlayerName, PlayerWorldExt},
     quest::{
         CONTAIN_THE_HUSHCAPS, MYCELIUM_GOAL, QuestAction, QuestJournal, QuestStatus,
         TOVANS_MYCELIUM,
     },
-    save::{EncounterId, RespawnClock, RunSave, SaveNotice},
+    save::{EncounterId, RunSave},
     trading::{ActiveMerchant, Merchant, Scrip, ShopUnlocks},
     ui::trade_ui::{TradeSide, TradeUiState},
     world::WorldLayout,
@@ -52,7 +53,12 @@ fn shipped_crossing_opens_settles_and_restores_from_a_bed_checkpoint() {
     round_trip_during_convoy_movement(&mut app);
     wait_for_caravan(&mut app);
 
-    save_at_cot(&mut app);
+    sleep_through_menu(
+        &mut app,
+        Vec3::new(9.45, 0.08, -3.55),
+        "tent cot",
+        SleepMenuChoice::SleepAndSave,
+    );
     let world = app.world_mut();
     assert!(
         world
@@ -411,31 +417,6 @@ fn trade_with_tovan(app: &mut App) {
     );
 }
 
-pub(super) fn save_at_cot(app: &mut App) {
-    place_player(app, Vec3::new(9.45, 0.08, -3.55));
-    let before = app.world().resource::<RespawnClock>().day();
-    let nearby = app.world().resource::<Nearby>().0;
-    assert!(
-        matches!(nearby, Some((_, InteractionTarget::Bed))),
-        "the cot must be reachable from the tent aisle: {nearby:?}"
-    );
-    tap_key(app, KeyCode::KeyE, "e");
-    assert_eq!(
-        *app.world().resource::<State<GameState>>().get(),
-        GameState::SleepMenu
-    );
-    tap_key(app, KeyCode::Enter, "");
-    step_until(app, 250, |world| {
-        *world.resource::<State<GameState>>().get() == GameState::Playing
-    });
-    assert_eq!(
-        app.world().resource::<RespawnClock>().day(),
-        before + 1,
-        "sleep must save a new checkpoint: {:?}",
-        app.world().resource::<SaveNotice>().text,
-    );
-}
-
 fn save_casualty_and_reload(app: &mut App) {
     let [isera, _, tovan, _] = residents(app.world_mut());
     defeat(app, isera);
@@ -443,7 +424,12 @@ fn save_casualty_and_reload(app: &mut App) {
         .get_mut::<Health>(tovan)
         .expect("Tovan health")
         .set_current(1.0);
-    save_at_cot(app);
+    sleep_through_menu(
+        app,
+        Vec3::new(9.45, 0.08, -3.55),
+        "tent cot",
+        SleepMenuChoice::SleepAndSave,
+    );
     let world = app.world_mut();
     let player = world.player_entity();
     let expected_merchant = world.get::<Merchant>(tovan).expect("live merchant").clone();

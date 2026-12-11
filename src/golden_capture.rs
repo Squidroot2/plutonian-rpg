@@ -11,8 +11,8 @@ use crate::{
     combat::{Dead, Hit},
     content::{BackgroundId, ContentId},
     headless_harness::{
-        encounter, game, gather_pickup, load_session, place_player, sleep_at_bed, step_until,
-        tap_key, wait_for_playable_area,
+        encounter, game, gather_pickup, load_session, place_player, save_at_checkpoint_bed,
+        step_until, tap_key, wait_for_playable_area,
     },
     interaction::{CorpseLoot, InteractionTarget, Nearby, pointer_click},
     player::{NewBackground, NewPlayerName, PLAYER_GROUND_OFFSET, PlayerWorldExt},
@@ -192,7 +192,7 @@ fn capture_after_broodmother(save_dir: &Path) -> Result<(), String> {
 
     place_player(&mut app, WorldLayout::Campaign.start());
     for _ in 0..crate::save::RESPAWN_DAYS {
-        sleep_at_bed(&mut app);
+        save_at_checkpoint_bed(&mut app);
     }
     if app.world().resource::<RunSave>().checkpoint().is_none() {
         return Err("bed save did not record a checkpoint".to_owned());

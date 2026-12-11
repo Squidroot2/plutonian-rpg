@@ -4,9 +4,10 @@ use std::time::Duration;
 
 use crate::{
     content::{ContentId, PlacedPickup},
+    interaction::{InteractionTarget, Nearby},
     inventory::Pickup,
     player::{PLAYER_GROUND_OFFSET, Player, PlayerWorldExt},
-    save::{CheckpointBed, EncounterId, SaveAtBed},
+    save::{CheckpointBed, EncounterId, RespawnClock, SaveAtBed, SaveNotice},
     world::{Area, transfer::Transfer},
 };
 use bevy::{
@@ -252,7 +253,10 @@ pub(crate) fn gather_pickup(app: &mut App, id: ContentId, horizontal_offset_m: f
     );
 }
 
-pub(crate) fn sleep_at_bed(app: &mut App) {
+/// Request a checkpoint save at the outpost bed without opening the sleep
+/// menu or entering `Sleeping`. Tests that need the menu itself use
+/// [`sleep_through_menu`] instead.
+pub(crate) fn save_at_checkpoint_bed(app: &mut App) {
     let world = app.world_mut();
     let bed = world
         .query_filtered::<Entity, With<CheckpointBed>>()
@@ -260,4 +264,118 @@ pub(crate) fn sleep_at_bed(app: &mut App) {
         .expect("outpost bed");
     world.write_message(SaveAtBed(bed));
     app.update();
+}
+
+/// Which choice to confirm in the sleep menu.
+#[allow(dead_code, reason = "used by headless unit tests")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SleepMenuChoice {
+    Sleep,
+    SleepAndSave,
+}
+
+impl SleepMenuChoice {
+    #[allow(dead_code, reason = "used by headless unit tests")]
+    fn label(self) -> &'static str {
+        match self {
+            Self::Sleep => "Sleep",
+            Self::SleepAndSave => "Sleep and Save",
+        }
+    }
+}
+
+/// Place the player at `approach`, assert a bed is the nearby interaction,
+/// and open its sleep menu with the interact key.
+///
+/// Returns the respawn day before sleeping, for [`confirm_sleep_choice`]
+/// to assert the day advanced by exactly one.
+#[allow(dead_code, reason = "used by headless unit tests")]
+pub(crate) fn open_sleep_menu(app: &mut App, approach: Vec3, bed: &str) -> u32 {
+    let before = app.world().resource::<RespawnClock>().day();
+    place_player(app, approach);
+    let nearby = app.world().resource::<Nearby>().0;
+    assert!(
+        matches!(nearby, Some((_, InteractionTarget::Bed))),
+        "the {bed} must be reachable from its approach at {approach:?}: {nearby:?}"
+    );
+    tap_key(app, KeyCode::KeyE, "e");
+    assert_eq!(
+        *app.world().resource::<State<crate::GameState>>().get(),
+        crate::GameState::SleepMenu,
+        "interacting with the {bed} from {approach:?} must open the sleep menu"
+    );
+    before
+}
+
+#[allow(dead_code, reason = "used by headless unit tests")]
+fn sleep_menu_offers(app: &mut App, label: &str) -> bool {
+    let world = app.world_mut();
+    let mut texts = world.query::<&Text>();
+    texts.iter(world).any(|text| text.0 == label)
+}
+
+/// Confirm `choice` in a sleep menu opened by [`open_sleep_menu`], wait
+/// through `Sleeping` back to `Playing`, and assert the respawn day
+/// advanced by exactly one from `day_before`.
+///
+/// Checkpoint beds preselect Sleep and Save; other beds preselect Sleep
+/// and offer no Sleep and Save option, so requesting it there fails
+/// loudly naming the choice and the bed.
+#[allow(dead_code, reason = "used by headless unit tests")]
+pub(crate) fn confirm_sleep_choice(
+    app: &mut App,
+    bed: &str,
+    choice: SleepMenuChoice,
+    day_before: u32,
+) {
+    let offers_save = sleep_menu_offers(app, SleepMenuChoice::SleepAndSave.label());
+    match choice {
+        SleepMenuChoice::SleepAndSave if !offers_save => {
+            panic!(
+                "{} is not offered at the {bed}: its menu offers only Sleep and Cancel",
+                choice.label()
+            );
+        }
+        // The checkpoint menu preselects Sleep and Save, so plain Sleep is
+        // one step up; the plain-bed menu already preselects Sleep.
+        SleepMenuChoice::Sleep if offers_save => tap_key(app, KeyCode::ArrowUp, ""),
+        _ => {}
+    }
+    tap_key(app, KeyCode::Enter, "");
+    assert_eq!(
+        *app.world().resource::<State<crate::GameState>>().get(),
+        crate::GameState::Sleeping,
+        "confirming {} at the {bed} must enter Sleeping",
+        choice.label()
+    );
+    step_until(app, 250, |world| {
+        *world.resource::<State<crate::GameState>>().get() == crate::GameState::Playing
+    });
+    match choice {
+        SleepMenuChoice::SleepAndSave => assert_eq!(
+            app.world().resource::<RespawnClock>().day(),
+            day_before + 1,
+            "sleep must save a new checkpoint at the {bed}: {:?}",
+            app.world().resource::<SaveNotice>().text,
+        ),
+        SleepMenuChoice::Sleep => assert_eq!(
+            app.world().resource::<RespawnClock>().day(),
+            day_before + 1,
+            "sleep at the {bed} must advance the day by exactly one"
+        ),
+    }
+}
+
+/// Drive the real sleep menu at the bed approached from `approach`:
+/// place the player, open the menu, confirm `choice`, and assert the
+/// respawn day advanced by exactly one on return to `Playing`.
+#[allow(dead_code, reason = "used by headless unit tests")]
+pub(crate) fn sleep_through_menu(
+    app: &mut App,
+    approach: Vec3,
+    bed: &str,
+    choice: SleepMenuChoice,
+) {
+    let day_before = open_sleep_menu(app, approach, bed);
+    confirm_sleep_choice(app, bed, choice, day_before);
 }
