@@ -16,6 +16,8 @@ Pass `-- --worm-nest-interior` to regenerate the underground Worm Nest interior 
 Use `-- --export --worm-nest-interior` to re-export their edited Blender sources.
 Use `-- --build-worm-nest` to regenerate the surface Worm Nest cove, descent burrow, and mounds in `outpost` and `collision`.
 Use `-- --build-crossing` to generate the Listening Flats, the moving gate, the vellik, and the crossing wagon.
+Use `-- --listening-flats` to rebuild only the Flats terrain, crossing inn, and their collision pair.
+Use `-- --export --listening-flats` to re-export those two sources.
 Use `-- --export --crossing` to re-export their edited Blender sources.
 Use `-- --build-wagon` to regenerate just the crossing wagon.
 Use `-- --export --wagon` to re-export its edited Blender source.

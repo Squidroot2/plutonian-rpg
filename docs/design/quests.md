@@ -198,8 +198,8 @@ The first reply apologizes for the startle,
 introduces the Gelida Survey as heir to the first crews,
 takes the player's account,
 and names the inn down the crossing road
-as the place to meet again tomorrow —
-a pointer kept as flavor text until the inn itself exists.
+as the place to meet again tomorrow.
+The [crossing inn](locations.md) is a discoverable stop beyond the Listening Flats loop.
 
 ## The Worm Nest
 

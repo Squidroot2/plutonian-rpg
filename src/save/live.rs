@@ -296,6 +296,9 @@ impl LiveAreaRecords {
                 continue;
             }
             for (&id, record) in &self.state(area).npcs {
+                if !id.persists_in_checkpoint() {
+                    continue;
+                }
                 npcs.insert(
                     id,
                     SavedNpc {

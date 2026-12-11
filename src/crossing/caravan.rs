@@ -189,10 +189,9 @@ pub(crate) fn register_topics(handlers: &mut DialogueRegistry) {
     );
 }
 
-/// Station the auditor on the overlook terrace from run start in Campaign
-/// runs, settled like a parked villager so flee, grounding, and checkpoint
-/// capture treat them as a resident speaker.
-pub(super) fn spawn_auditor(
+/// Spawn stationary Surface speakers as settled villagers so they share
+/// the normal grounding, dialogue, and flee behavior.
+pub(super) fn spawn_stationed_speakers(
     event: On<SpawnAreaContent>,
     layout: Res<WorldLayout>,
     assets: Res<GameAssets>,
@@ -209,22 +208,38 @@ pub(super) fn spawn_auditor(
         .expect("the validated character rig must remain loaded")
         .scenes[0]
         .clone();
-    let (ranks, inventory, equipment) = npcs.loadout(NpcId::Auditor, &items);
+    for (id, post, facing) in [
+        (NpcId::Auditor, OVERLOOK_AUDITOR_POST, Vec3::Z),
+        (NpcId::Innkeeper, super::INNKEEPER_POST, Vec3::NEG_Z),
+    ] {
+        spawn_stationed_speaker(&mut commands, &npcs, &items, &character, id, post, facing);
+    }
+}
+
+fn spawn_stationed_speaker(
+    commands: &mut Commands,
+    npcs: &Npcs,
+    items: &Items,
+    character: &Handle<WorldAsset>,
+    id: NpcId,
+    post: Vec3,
+    facing: Vec3,
+) {
+    let (ranks, inventory, equipment) = npcs.loadout(id, items);
     commands
         .spawn((
-            NpcId::Auditor,
-            Name::new("Auditor"),
+            id,
+            Name::new(id.display_name()),
             ranks.actor_components(),
             inventory,
             equipment,
             WeaponStance::Holstered,
             WeaponAttack::default(),
             FleeState::civilian(),
-            village::speaker(NpcId::Auditor),
+            village::speaker(id),
             village::travel(),
             settled_components(VILLAGER_BODY_SIZE),
-            Transform::from_translation(OVERLOOK_AUDITOR_POST)
-                .with_rotation(ground_heading(Vec3::Z)),
+            Transform::from_translation(post).with_rotation(ground_heading(facing)),
             Visibility::default(),
         ))
         .with_children(|parent| {
@@ -232,7 +247,7 @@ pub(super) fn spawn_auditor(
                 .spawn((
                     ActorVisual::Npc,
                     crate::loading::PendingScene,
-                    WorldAssetRoot(character),
+                    WorldAssetRoot(character.clone()),
                     Transform::default(),
                 ))
                 .observe(crate::loading::scene_ready)

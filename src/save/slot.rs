@@ -41,7 +41,7 @@ impl SaveSlot {
         }
     }
 
-    #[cfg(feature = "smoke")]
+    #[cfg(any(test, feature = "smoke"))]
     pub(crate) fn directory(&self) -> Option<&Path> {
         self.directory.as_deref()
     }

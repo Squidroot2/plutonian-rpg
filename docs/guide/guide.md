@@ -10,9 +10,11 @@ Then pick a profession with the mouse or with Menu Up / Menu Down and Menu Actio
 which sets your starting ranks, gear, Powers, recipes, and scrip.
 Choose **Load Game** to choose a save made at the bed in the starting tent.
 You can also choose **Load Game** from the pause menu to replace the current run with a save.
-Press E near the bed to open the sleep menu.
+Use Interact (E by default) near a bed to open the sleep menu.
 **Sleep** advances the day without saving.
-**Sleep and Save** also creates a new save for the current run.
+At the starting tent, **Sleep and Save** also creates a new save for the current run.
+Follow the road beyond the Listening Flats loop to reach the crossing inn,
+where the keeper shares travelers’ sightings and the bed offers **Sleep**.
 Both choices fully heal you and every living character and creature in every area.
 Loading a save also restores living characters and creatures to full health.
 Sleeping does not revive defeated foes.
@@ -103,7 +105,8 @@ His stock holds methane pouches, scrap, and methane ice, and his purse funds pur
 Prices scale deterministically with your **Charm** rank (higher Charm lowers buy prices and raises sell values).
 Use the quantity buttons to adjust stacked amounts before buying or selling,
 and check the status line when an action is unavailable because of low scrip, stock, or merchant purse.
-Stock and purse refresh together after six days of sleep at the tent bed.
+Stock and purse refresh together after six days.
+Sleeping at either bed advances that clock.
 
 ## Crafting and cooking
 

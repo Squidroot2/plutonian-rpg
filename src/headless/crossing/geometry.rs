@@ -138,13 +138,18 @@ pub(super) fn check_rim(
     capsule: Single<&Collider, With<Player>>,
 ) {
     // Sample the authored rim from the east side of the gate around to the west.
-    const RIM: [(f32, f32); 15] = [
+    const RIM: [(f32, f32); 20] = [
         (-25.0, 26.8),
         (-25.0, 45.0),
         (-37.5, 54.0),
         (-37.0, 73.0),
         (-43.0, 98.0),
         (-62.0, 112.0),
+        (-91.0, 112.0),
+        (-95.0, 129.0),
+        (-97.0, 157.0),
+        (-117.0, 157.0),
+        (-115.0, 126.0),
         (-111.0, 112.0),
         (-126.0, 97.0),
         (-128.0, 57.0),

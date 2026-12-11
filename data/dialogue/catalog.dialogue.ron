@@ -166,6 +166,13 @@
                 (id: "auditor_met", text: "Sorry — I should have called out before you reached the top. I didn't mean to startle you. I'm the auditor for the Gelida Survey, heir to the first crews who lit beacons like Nivalis's. I stake out places like this overlook and take travelers' accounts of what keeps pace with them out on the ice, so tell me yours. Now I'm headed down to Nivalis to interview the caravan. I keep a room at the inn down the crossing road — meet me there tomorrow, and we'll go over your account properly.\n\nQUEST COMPLETE / THE TRAVELER ON THE OVERLOOK"),
             ],
         ),
+        (
+            id: "innkeeper",
+            name: "Innkeeper",
+            topics: [
+                (id: "sightings", label: "What have travelers seen out on the ice?", reply: Text("A drover saw a light matching her pace, even when she stopped to listen. The next party swore they heard wagon bells with nobody ahead of them. I keep their accounts. If you saw something on the way here, tell me while it’s fresh.")),
+            ],
+        ),
     ],
     notices: [
         // Notice IDs must match the registered NoticeId constants in the game.

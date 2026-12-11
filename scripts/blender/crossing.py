@@ -12,7 +12,8 @@ import perimeter
 MODELS = ['listening_flats', 'listening_flats_collision', 'nivalis_gate', 'vellik', 'crossing_wagon']
 RIM = [
     (-25, 26.8), (-25, 45), (-37.5, 54), (-37, 73), (-43, 98),
-    (-62, 112), (-111, 112), (-126, 97), (-128, 57), (-114, 38),
+    (-62, 112), (-91, 112), (-95, 129), (-97, 157), (-117, 157),
+    (-115, 126), (-111, 112), (-126, 97), (-128, 57), (-114, 38),
     (-77, 36), (-57, 45), (-43, 54), (-35, 48), (-35, 26.8),
 ]
 FLOOR = -1.46
@@ -69,6 +70,12 @@ def flats():
                     rng.choice([ice, frost, basalt]), 1)
         shard.rotation_euler.y = rng.uniform(-.2, .2)
 
+    road_mesh(
+        [(-107.5, 89), (-104, 103), (-103, 114), (-104, 126),
+         (-106, 138), (-109, 147)],
+        track_ice, name='Track to the crossing inn',
+    )
+    inn(basalt, frost, bronze)
     cairn(box, ico, basalt, bronze, pale)
     overlook(basalt, frost, box)
 
@@ -87,6 +94,24 @@ def road_mesh(road, material, name='Polished wagon track'):
             k = 2*i
             faces.append((k-2, k, k+1, k-1))
     perimeter.mesh(name, vertices, faces, [material])
+
+
+def inn(basalt, frost, bronze):
+    amber = material('Inn amber glass', (.71, .34, .10), emission=2.5)
+    fabric = material('Inn quilt', (.22, .15, .14))
+    for name, at, size, mat in [
+        ('west wall', (-112.5, FLOOR+1.55, 150.5), (.4, 3.1, 6.2), basalt),
+        ('east wall', (-105.5, FLOOR+1.55, 150.5), (.4, 3.1, 6.2), basalt),
+        ('back wall', (-109, FLOOR+1.55, 153.5), (7.4, 3.1, .4), basalt),
+        ('front pier', (-111.5, FLOOR+1.55, 147.5), (2.4, 3.1, .4), bronze),
+        ('front pier', (-106.5, FLOOR+1.55, 147.5), (2.4, 3.1, .4), bronze),
+        ('door lintel', (-109, FLOOR+2.9, 147.5), (3.0, .4, .5), bronze),
+        ('roof', (-109, FLOOR+3.3, 150.5), (7.9, .4, 6.7), frost),
+        ('bed frame', (-111.5, FLOOR+.22, 151.3), (1.1, .44, 2.1), bronze),
+    ]:
+        block(box, 'Flats solid Inn ' + name, at, size, mat)
+    block(box, 'Inn quilt', (-111.5, FLOOR+.49, 151.3), (1.06, .15, 2), fabric)
+    block(box, 'Inn door lamp', (-109, FLOOR+2.7, 147.2), (1.18, .16, .15), amber)
 
 
 def cairn(box, ico, basalt, bronze, pale):

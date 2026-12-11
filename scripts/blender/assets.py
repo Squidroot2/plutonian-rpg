@@ -1284,7 +1284,7 @@ def rebuild_worm_nest():
     save_export('collision')
 
 
-def build_crossing():
+def build_listening_flats():
     reset()
     crossing.flats()
     save_export('listening_flats')
@@ -1293,6 +1293,9 @@ def build_crossing():
             bpy.data.objects.remove(obj, do_unlink=True)
     save_export('listening_flats_collision')
 
+
+def build_crossing():
+    build_listening_flats()
     reset()
     perimeter.gate_leaf((
         material('Rim ceramic', (.096, .122, .153), metal=.25),
@@ -2775,6 +2778,8 @@ ASSET_REGISTRY = (
                export_selector=True, export_order=15, rebuild_order=13),
     AssetEntry('--worm-nest-interior', ('worm_nest_interior', 'worm_nest_interior_collision'),
                build_worm_nest_interior, export_selector=True, export_order=16, rebuild_order=20),
+    AssetEntry('--listening-flats', ('listening_flats', 'listening_flats_collision'),
+               build_listening_flats, export_selector=True, export_all=False),
     AssetEntry('--build-crossing', tuple(crossing.MODELS), build_crossing_and_perimeter,
                export_order=17, rebuild_order=14, rebuild_builder=build_crossing),
     AssetEntry('--meat', tuple(MEAT_NAMES), meat_pickups, export_order=22, rebuild_order=5),

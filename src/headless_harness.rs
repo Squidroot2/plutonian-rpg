@@ -6,7 +6,7 @@ use crate::{
     content::{ContentId, PlacedPickup},
     inventory::Pickup,
     player::{PLAYER_GROUND_OFFSET, Player, PlayerWorldExt},
-    save::{Bed, EncounterId, SaveAtBed},
+    save::{CheckpointBed, EncounterId, SaveAtBed},
     world::{Area, transfer::Transfer},
 };
 use bevy::{
@@ -255,7 +255,7 @@ pub(crate) fn gather_pickup(app: &mut App, id: ContentId, horizontal_offset_m: f
 pub(crate) fn sleep_at_bed(app: &mut App) {
     let world = app.world_mut();
     let bed = world
-        .query_filtered::<Entity, With<Bed>>()
+        .query_filtered::<Entity, With<CheckpointBed>>()
         .single(world)
         .expect("outpost bed");
     world.write_message(SaveAtBed(bed));
