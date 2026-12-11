@@ -201,6 +201,39 @@ and names the inn down the crossing road
 as the place to meet again tomorrow.
 The [crossing inn](locations.md) is a discoverable stop beyond the Listening Flats loop.
 
+## Debrief at the Inn
+
+Completing *The Traveler on the Overlook* starts *Debrief at the Inn* at once,
+with no other prerequisite beyond the meeting itself.
+The auditor's residency follows the meeting day, not the player's position:
+on the meeting day they stand in the Nivalis courtyard among the parked wagons,
+interviewing the caravan,
+and from the next day on they stand at the inn station point,
+after any sleep anywhere.
+The meeting day is persisted in the checkpoint's world state,
+so the placement survives reloads,
+including a Sleep and Save checkpoint written on the meeting day itself.
+The first objective, *Find the inn*,
+settles when the inn Location is discovered,
+including when the inn was found before the meeting happened.
+The second objective, *Debrief the auditor*,
+completes through dialogue at the inn:
+the player reports what kept pace with them,
+and the auditor interprets it against the caravan's account,
+entering it in the Gelida Survey's record.
+That exchange is the standing briefing shape —
+the player walks the ice and reports,
+the auditor records and compares —
+which future legs of the survey thread will reuse.
+Completing the debrief awards the catalog XP once;
+repeated talks grant nothing further.
+The auditor is an ordinary depended-on NPC here as well, not critical:
+their death fails an active debrief,
+hides an unstarted one,
+and no doom notice fires.
+The in-world placement is ambient only:
+the caravan's own dialogue is unchanged by the auditor's presence among them.
+
 ## The Worm Nest
 
 Discovering the surface `worm_nest` cove activates `worm_nest` (`The Worm Nest`) in Outpost runs
@@ -248,7 +281,7 @@ invalid quest references, unknown NPC dependencies, missing or zero `completion_
 of persistent transitions.
 The shipped catalog also requires the IDs `last_light`, `old_relay`, `relight_beacon`,
 `contain_the_hushcaps`, `tovans_mycelium`, `tovans_crafting`, `learn_to_cook`, `worm_nest`,
-`walk_the_loop`, `rest_before_the_relay`, and `auditor_meeting`.
+`walk_the_loop`, `rest_before_the_relay`, `auditor_meeting`, and `inn_debrief`.
 Keep these definitions unless the runtime's required-ID check is deliberately changed.
 
 `outpost_only: true` prevents a quest from activating or settling outside the

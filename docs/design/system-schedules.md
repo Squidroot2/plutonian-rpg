@@ -29,7 +29,7 @@ the sections below identify the files that register their incoming and outgoing 
 | Set | Schedule and producers | Ordered consumers |
 | --- | --- | --- |
 | `TitleInput` | `PreUpdate`: `title::navigate` in [`src/ui/title/title.rs`](../../src/ui/title/title.rs). | `settings::navigate`; the save picker's `keyboard` feeds title navigation from before the set. |
-| `CaravanArrivalSystems` | `FixedUpdate`: `lift_gate` → `caravan::stage_caravan` → `caravan::move_caravan` → `caravan::settle_villagers` in [`src/crossing/crossing.rs`](../../src/crossing/crossing.rs). | `plan_guard_actions` follows the set; `walk_home` follows its final member. |
+| `CaravanArrivalSystems` | `FixedUpdate`: `lift_gate` → `caravan::stage_caravan` → `caravan::move_caravan` → `caravan::settle_villagers` → `caravan::place_auditor` in [`src/crossing/crossing.rs`](../../src/crossing/crossing.rs). | `plan_guard_actions` follows the set; `walk_home` follows its final member. |
 | `InteractionSystems` | `Update`: `dialogue::handle_input` → `find_target` → `interact` in [`src/interaction.rs`](../../src/interaction.rs). | Player facing and blocking, individual Detect producers, experience, quest effects, save processing, cursor, dialogue UI, game HUD and prompts, ranged HUD, and settings hover styling. |
 | `AttributeUpdates` | `Update`: `apply_spends` → `sync_capabilities` → `sync_focus` in [`src/attributes.rs`](../../src/attributes.rs). | `CombatSystems::Detect`, character UI, inventory UI. |
 | `CombatSystems::Detect` | `Update`: `weapon::attack`, `guard::strike`, player `advance_shots`, and enemy `advance_spit` → `plan_shots` in [`src/weapon.rs`](../../src/weapon.rs), [`src/guard.rs`](../../src/guard.rs), [`src/ranged/ranged.rs`](../../src/ranged/ranged.rs), and [`src/enemy/ranged.rs`](../../src/enemy/ranged.rs). | `player::sync_defense`, `equipment::sync_worn`, and `CombatSystems::Resolve`; [`src/combat.rs`](../../src/combat.rs) chains the combat sets. |
@@ -154,7 +154,7 @@ and settles defeated corpses onto walkable cavern floor after `CombatSystems::Re
   `guard::plan_guard_actions` also follows player movement and `CaravanArrivalSystems`
   and runs before shared ground movement;
   `guard::sync_gait` follows shared ground movement ([`src/guard.rs`](../../src/guard.rs)).
-- `CrossingPlugin` chains gate lift, staging, caravan movement and villager settlement in `CaravanArrivalSystems`,
+- `CrossingPlugin` chains gate lift, staging, caravan movement, villager settlement and auditor placement in `CaravanArrivalSystems`,
   so the caravan parks before villagers start heading home ([`src/crossing/crossing.rs`](../../src/crossing/crossing.rs)).
   `walk_home` follows `caravan::settle_villagers` and precedes `enemy::move_ground_enemies`.
   `animate_homeward` follows shared ground movement and precedes `nemi::move_fleeing_actors` ([`src/crossing/village.rs`](../../src/crossing/village.rs)),

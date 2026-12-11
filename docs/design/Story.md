@@ -63,12 +63,27 @@ naming an inn down the crossing road
 as the place to meet again tomorrow.
 No one in the caravan has met them yet,
 so their questions will arrive in Nivalis as a stranger's.
+On the day of the meeting the auditor stands among the parked wagons in Nivalis,
+interviewing the caravan,
+and from the next day on they keep their post at the inn down the crossing road.
+There the player debriefs them properly:
+the player reports what kept pace on the loop,
+and the auditor enters the account beside the caravan's own,
+interpreting the two against each other without explaining either away.
+That is where the auditor settles into their standing role:
+the Survey's handler in this country,
+the one who takes travelers' accounts of the ice
+and keeps the record future reports will be compared against.
+Whatever the player next brings back from beyond the crossing
+will be brought, first, to that room at the inn.
 
 ## Beyond the crossing
 
-The story beyond Orla's lesson is still open.
+The story beyond the inn debrief is still open.
 The strange sounds on the ice and the broader significance of the Relay
-remain possibilities rather than resolved plot points.
+remain possibilities rather than resolved plot points,
+now carried by an established pattern rather than a single meeting:
+walk the ice, return, and debrief the auditor on what walked with you.
 The current sequence is implemented in the
 [quest catalog](../../data/quests/catalog.quest.ron) and
 [dialogue catalog](../../data/dialogue/catalog.dialogue.ron);

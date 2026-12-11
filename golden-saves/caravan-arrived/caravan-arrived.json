@@ -760,7 +760,7 @@
     "npc_contributions": [],
     "player": 216
   },
-  "format_version": 39,
+  "format_version": 40,
   "inventory": {
     "entries": [],
     "next_key": 2
@@ -1008,6 +1008,7 @@
     ]
   },
   "world": {
+    "auditor_meeting_day": null,
     "day": 1,
     "guards_hostile": false,
     "relay_last_kill": null,

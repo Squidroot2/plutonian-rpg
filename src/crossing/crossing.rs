@@ -1,7 +1,5 @@
 use super::{caravan, village};
 #[cfg(test)]
-pub(crate) use caravan::OVERLOOK_AUDITOR_POST;
-#[cfg(test)]
 pub(crate) use caravan::register_topics;
 #[cfg(test)]
 pub(crate) use caravan::tovan_merchant;
@@ -12,8 +10,11 @@ pub(crate) use caravan::tovan_merchant;
 pub(crate) use caravan::{
     Arrival, Caravan, CaravanBody, SavedCaravan, WagonUnit, apply_saved_pose, settled_components,
 };
+#[cfg(test)]
+pub(crate) use caravan::{COURTYARD_AUDITOR_POST, OVERLOOK_AUDITOR_POST};
 pub(crate) use caravan::{
-    OVERLOOK_FIGURE_NOTICE, OVERLOOK_NOTICE, VELLIK_LEGS, WAGON_WHEEL_PREFIX, sync_loop_discoveries,
+    OVERLOOK_FIGURE_NOTICE, OVERLOOK_NOTICE, VELLIK_LEGS, WAGON_WHEEL_PREFIX,
+    sync_crossing_discoveries,
 };
 
 use crate::{
@@ -38,7 +39,7 @@ pub(crate) const GATE_ENTITY_NAME: &str = "Perimeter solid Gate leaf";
 
 pub(super) const INNKEEPER_POST: Vec3 = Vec3::new(-107.2, -1.46, 150.4);
 const INN_BED: Vec3 = Vec3::new(-111.0, -0.87, 151.3);
-const INN_AUDITOR_POST: Vec3 = Vec3::new(-110.0, -1.46, 149.0);
+pub(crate) const INN_AUDITOR_POST: Vec3 = Vec3::new(-110.0, -1.46, 149.0);
 
 /// Station reserved for the auditor's future residency at the inn.
 #[derive(Component)]
@@ -137,6 +138,7 @@ impl Plugin for CrossingPlugin {
                     caravan::stage_caravan,
                     caravan::move_caravan,
                     caravan::settle_villagers,
+                    caravan::place_auditor,
                 )
                     .chain()
                     .in_set(CaravanArrivalSystems)

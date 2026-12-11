@@ -16,8 +16,12 @@ Nemi offers two repeatable lore topics and conversational choices for the beacon
   Once the overlook has been stood, Nemi can be asked about footsteps returning from ahead.
 The auditor waits at the overlook from the start of a run;
 speaking with them once the overlook has been discovered
-completes their meeting quest,
-and their remaining topic is a repeatable account of the watch.
+completes their meeting quest.
+They then stand in the Nivalis courtyard for the rest of the meeting day
+and at the inn from the next day on,
+where their debrief topic completes *Debrief at the Inn*
+once the inn has been found;
+their remaining topic is a repeatable account of the watch.
   Isera, Vey, and Orla also have repeatable topics about the crossing, velliks, and home.
   Each quest's choices disappear when that quest is complete.
   Opening the conversation and reading lore leave the journal and backpack as they were.

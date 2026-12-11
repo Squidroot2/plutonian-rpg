@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 
 use super::{CrossingGate, GATE_CENTER, village};
 use crate::{
-    combat::{Health, HitReaction, RemoveColliderOnDeath},
+    combat::{Dead, Health, HitReaction, RemoveColliderOnDeath},
     content::{ContentId, Items, LocationId, NpcId, Npcs},
     crafting::{BRAISED_WORM_RECIPE, HEALING_POTION_RECIPE},
     dialogue::{DialogueContextMut, DialogueRegistry, NoticeId, ReplyId},
@@ -14,10 +14,10 @@ use crate::{
     nemi::FleeState,
     player::{ActorVisual, NpcGait, Player, bind_actor_animation},
     quest::{
-        LEARN_TO_COOK, MYCELIUM_GOAL, QuestAction, QuestJournal, TOVANS_CRAFTING, TOVANS_MYCELIUM,
-        WALK_THE_LOOP,
+        AUDITOR_MEETING, LEARN_TO_COOK, MYCELIUM_GOAL, QuestAction, QuestJournal, TOVANS_CRAFTING,
+        TOVANS_MYCELIUM, WALK_THE_LOOP,
     },
-    save::RunSave,
+    save::{RespawnClock, RunSave},
     terrain::{ground_heading, walkable_height},
     trading::{Merchant, item_prices},
     weapon::{WeaponAttack, WeaponStance},
@@ -43,6 +43,7 @@ const ISERA: &str = NpcId::Isera.key();
 const AUDITOR: &str = NpcId::Auditor.key();
 pub(crate) const CROSSING_LOCATION_ID: LocationId = LocationId::new("crossing");
 pub(crate) const OVERLOOK_LOCATION_ID: LocationId = LocationId::new("overlook");
+pub(crate) const INN_LOCATION_ID: LocationId = LocationId::new("inn");
 // Match the overlook notice IDs in data/dialogue/catalog.dialogue.ron.
 pub(crate) const OVERLOOK_NOTICE: NoticeId = NoticeId("crossing.overlook");
 pub(crate) const OVERLOOK_FIGURE_NOTICE: NoticeId = NoticeId("crossing.overlook_figure");
@@ -50,6 +51,9 @@ pub(crate) const CROSSING_NOTICES: &[NoticeId] = &[OVERLOOK_NOTICE, OVERLOOK_FIG
 /// The auditor's authored post on the overlook terrace (feet origin;
 /// `GroundArea` grounding snaps it onto the terrace at build time).
 pub(crate) const OVERLOOK_AUDITOR_POST: Vec3 = Vec3::new(-115.0, 9.5, 70.0);
+/// The auditor's post among the parked wagons in the Nivalis courtyard on
+/// the meeting day, interviewing the caravan (feet origin, grounded by probe).
+pub(crate) const COURTYARD_AUDITOR_POST: Vec3 = Vec3::new(-30.0, 2.0, 22.6);
 const TOVAN_PURSE: u64 = 300;
 const SHOW_MYCELIUM: &str = "show_mycelium";
 const SAMPLES_NEEDED: ReplyId = ReplyId("samples_needed");
@@ -64,6 +68,7 @@ const COOKING_REPORTED: ReplyId = ReplyId("cooking_reported");
 const WALK_OFFERED: ReplyId = ReplyId("walk_offered");
 const WALK_REPORTED: ReplyId = ReplyId("walk_reported");
 const AUDITOR_MET: ReplyId = ReplyId("auditor_met");
+const AUDITOR_DEBRIEFED: ReplyId = ReplyId("auditor_debriefed");
 /// Shared caravan-villager body size for colliders and settled poses.
 const VILLAGER_BODY_SIZE: Vec3 = Vec3::new(0.67, 1.66, 0.6);
 
@@ -187,6 +192,96 @@ pub(crate) fn register_topics(handlers: &mut DialogueRegistry) {
             AUDITOR_MET
         },
     );
+    handlers.register(
+        AUDITOR,
+        "inn_debrief",
+        |context| context.journal.expects(QuestAction::DebriefedAuditor),
+        &[AUDITOR_DEBRIEFED],
+        |context| {
+            context.journal.record(QuestAction::DebriefedAuditor);
+            AUDITOR_DEBRIEFED
+        },
+    );
+}
+
+/// Where the auditor stands: the overlook before the meeting, the Nivalis
+/// courtyard among the parked wagons on the meeting day, and the inn
+/// station point from the next day on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AuditorPost {
+    Overlook,
+    Courtyard,
+    Inn,
+}
+
+impl AuditorPost {
+    fn pose(self) -> (Vec3, Vec3) {
+        match self {
+            Self::Overlook => (OVERLOOK_AUDITOR_POST, Vec3::Z),
+            Self::Courtyard => (COURTYARD_AUDITOR_POST, Vec3::NEG_Z),
+            Self::Inn => (super::INN_AUDITOR_POST, Vec3::NEG_Z),
+        }
+    }
+}
+
+/// The post [`place_auditor`] last applied to the auditor. Spawning leaves
+/// it unset so checkpoint and live-area restore, which may overwrite the
+/// freshly spawned pose afterwards, cannot leave a stale post in place.
+#[derive(Component)]
+pub(super) struct AuditorPlacement {
+    applied: Option<AuditorPost>,
+}
+
+/// Pure residency rule: the meeting day gates on days slept, so any sleep
+/// after the meeting day moves the auditor to the inn.
+fn auditor_post_for(meeting_complete: bool, meeting_day: Option<u32>, day: u32) -> AuditorPost {
+    if !meeting_complete {
+        AuditorPost::Overlook
+    } else if meeting_day.is_some_and(|meeting| day > meeting) {
+        AuditorPost::Inn
+    } else {
+        AuditorPost::Courtyard
+    }
+}
+
+const AUDITOR_PROBE_LIFT_M: f32 = 1.0;
+const AUDITOR_PROBE_RANGE_M: f32 = 5.0;
+
+/// Stamp the meeting day once the meeting completes, then stand the
+/// auditor at the post that day implies. Dead or fleeing auditors are
+/// left where they are; a deferred move retries once they are calm.
+pub(super) fn place_auditor(
+    mut clock: ResMut<RespawnClock>,
+    journal: Res<QuestJournal>,
+    layout: Res<WorldLayout>,
+    mut auditors: Query<(&mut Transform, &FleeState, &mut AuditorPlacement, Has<Dead>)>,
+    players: Query<Entity, With<Player>>,
+    spatial: SpatialQuery,
+) {
+    if *layout != WorldLayout::Campaign {
+        return;
+    }
+    let meeting_complete = journal.is_complete(AUDITOR_MEETING);
+    if meeting_complete {
+        clock.record_auditor_meeting();
+    }
+    let desired = auditor_post_for(meeting_complete, clock.auditor_meeting_day(), clock.day());
+    let (post, facing) = desired.pose();
+    let player = players.iter().next();
+    for (mut transform, flee, mut placement, dead) in &mut auditors {
+        if placement.applied == Some(desired) || dead || !flee.can_talk() {
+            continue;
+        }
+        // Probe downward from just above the authored post height so
+        // raised posts (the overlook terrace) ground on their own surface.
+        let origin = Vec3::new(post.x, post.y.max(0.0) + AUDITOR_PROBE_LIFT_M, post.z);
+        let filter = SpatialQueryFilter::from_excluded_entities(player);
+        let y = walkable_height(&spatial, &filter, origin, AUDITOR_PROBE_RANGE_M, 0.0)
+            .unwrap_or(transform.translation.y);
+        transform.translation = Vec3::new(post.x, y, post.z);
+        transform.rotation = ground_heading(facing);
+        placement.applied = Some(desired);
+    }
 }
 
 /// Spawn stationary Surface speakers as settled villagers so they share
@@ -198,6 +293,8 @@ pub(super) fn spawn_stationed_speakers(
     models: Res<Assets<Gltf>>,
     npcs: Res<Npcs>,
     items: Res<Items>,
+    journal: Res<QuestJournal>,
+    clock: Res<RespawnClock>,
     mut commands: Commands,
 ) {
     if event.area != Area::Surface || *layout != WorldLayout::Campaign {
@@ -208,8 +305,14 @@ pub(super) fn spawn_stationed_speakers(
         .expect("the validated character rig must remain loaded")
         .scenes[0]
         .clone();
+    let (auditor_post, auditor_facing) = auditor_post_for(
+        journal.is_complete(AUDITOR_MEETING),
+        clock.auditor_meeting_day(),
+        clock.day(),
+    )
+    .pose();
     for (id, post, facing) in [
-        (NpcId::Auditor, OVERLOOK_AUDITOR_POST, Vec3::Z),
+        (NpcId::Auditor, auditor_post, auditor_facing),
         (NpcId::Innkeeper, super::INNKEEPER_POST, Vec3::NEG_Z),
     ] {
         spawn_stationed_speaker(&mut commands, &npcs, &items, &character, id, post, facing);
@@ -226,40 +329,42 @@ fn spawn_stationed_speaker(
     facing: Vec3,
 ) {
     let (ranks, inventory, equipment) = npcs.loadout(id, items);
-    commands
-        .spawn((
-            id,
-            Name::new(id.display_name()),
-            ranks.actor_components(),
-            inventory,
-            equipment,
-            WeaponStance::Holstered,
-            WeaponAttack::default(),
-            FleeState::civilian(),
-            village::speaker(id),
-            village::travel(),
-            settled_components(VILLAGER_BODY_SIZE),
-            Transform::from_translation(post).with_rotation(ground_heading(facing)),
-            Visibility::default(),
-        ))
-        .with_children(|parent| {
-            parent
-                .spawn((
-                    ActorVisual::Npc,
-                    crate::loading::PendingScene,
-                    WorldAssetRoot(character.clone()),
-                    Transform::default(),
-                ))
-                .observe(crate::loading::scene_ready)
-                .observe(bind_actor_animation)
-                .observe(bind_equipment_attachments);
-        });
+    let mut speaker = commands.spawn((
+        id,
+        Name::new(id.display_name()),
+        ranks.actor_components(),
+        inventory,
+        equipment,
+        WeaponStance::Holstered,
+        WeaponAttack::default(),
+        FleeState::civilian(),
+        village::speaker(id),
+        village::travel(),
+        settled_components(VILLAGER_BODY_SIZE),
+        Transform::from_translation(post).with_rotation(ground_heading(facing)),
+        Visibility::default(),
+    ));
+    if id == NpcId::Auditor {
+        speaker.insert(AuditorPlacement { applied: None });
+    }
+    speaker.with_children(|parent| {
+        parent
+            .spawn((
+                ActorVisual::Npc,
+                crate::loading::PendingScene,
+                WorldAssetRoot(character.clone()),
+                Transform::default(),
+            ))
+            .observe(crate::loading::scene_ready)
+            .observe(bind_actor_animation)
+            .observe(bind_equipment_attachments);
+    });
 }
 
-/// Record crossing and overlook discoveries for the walk during Campaign runs.
+/// Record crossing, inn, and overlook discoveries during Campaign runs.
 /// Returns `true` only on the frame the overlook discovery is first recorded,
 /// so the caller can fire its one-time notice.
-pub(crate) fn sync_loop_discoveries(
+pub(crate) fn sync_crossing_discoveries(
     journal: &mut QuestJournal,
     discovered: &DiscoveredLocations,
     layout: WorldLayout,
@@ -271,6 +376,10 @@ pub(crate) fn sync_loop_discoveries(
         && !journal.has_occurred(QuestAction::DiscoveredCrossing)
     {
         journal.record(QuestAction::DiscoveredCrossing);
+    }
+    if discovered.0.contains(&INN_LOCATION_ID) && !journal.has_occurred(QuestAction::DiscoveredInn)
+    {
+        journal.record(QuestAction::DiscoveredInn);
     }
     if discovered.0.contains(&OVERLOOK_LOCATION_ID)
         && !journal.has_occurred(QuestAction::DiscoveredOverlook)
@@ -988,6 +1097,16 @@ mod tests {
         quest::{CONTAIN_THE_HUSHCAPS, test_relay_journal},
         trading::{Scrip, ShopUnlocks},
     };
+
+    #[test]
+    fn auditor_post_gates_on_the_meeting_day() {
+        assert_eq!(auditor_post_for(false, None, 0), AuditorPost::Overlook);
+        assert_eq!(auditor_post_for(false, None, 9), AuditorPost::Overlook);
+        assert_eq!(auditor_post_for(true, Some(3), 3), AuditorPost::Courtyard);
+        assert_eq!(auditor_post_for(true, Some(3), 4), AuditorPost::Inn);
+        assert_eq!(auditor_post_for(true, Some(3), 9), AuditorPost::Inn);
+        assert_eq!(auditor_post_for(true, None, 9), AuditorPost::Courtyard);
+    }
 
     #[test]
     fn tovan_buys_five_samples_unlocks_his_shop_and_never_stocks_mycelium() {

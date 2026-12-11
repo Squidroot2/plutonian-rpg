@@ -541,9 +541,10 @@ mod tests {
         },
         player::CharacterProgress,
         quest::{
-            AUDITOR_MEETING, LAST_LIGHT, LEARN_TO_COOK, MYCELIUM_GOAL, QuestDefinition,
-            QuestPlugin, QuestProgress, QuestStatus, REST_BEFORE_THE_RELAY, TOVANS_CRAFTING,
-            TOVANS_MYCELIUM, WALK_THE_LOOP, restore_test_journal, test_relay_journal,
+            AUDITOR_MEETING, INN_DEBRIEF, LAST_LIGHT, LEARN_TO_COOK, MYCELIUM_GOAL,
+            QuestDefinition, QuestPlugin, QuestProgress, QuestStatus, REST_BEFORE_THE_RELAY,
+            TOVANS_CRAFTING, TOVANS_MYCELIUM, WALK_THE_LOOP, restore_test_journal,
+            test_relay_journal,
         },
         save::RespawnClock,
         storage::{ChestStorage, StoragePlugin},
@@ -2728,6 +2729,287 @@ mod tests {
                 .status(AUDITOR_MEETING),
             None,
             "no figure waits behind the player, and the quest never starts"
+        );
+    }
+
+    fn meet_the_auditor(app: &mut App) -> (Entity, u32) {
+        let (overlook, _) = catalog_location(app, "overlook");
+        place_player(
+            app,
+            overlook + Vec3::Y * crate::player::PLAYER_GROUND_OFFSET,
+        );
+        assert_eq!(
+            app.world()
+                .resource::<QuestJournal>()
+                .status(AUDITOR_MEETING),
+            Some(QuestStatus::Active)
+        );
+        tap_key(app, KeyCode::Enter, "");
+        tap_key(app, KeyCode::Enter, "");
+        step_until(app, 20, |world| !world.resource::<Dialogue>().is_open());
+        let (auditor, post) = auditor_in(app);
+        place_player(
+            app,
+            post + Vec3::new(0.5, crate::player::PLAYER_GROUND_OFFSET, 0.0),
+        );
+        tap_key(app, KeyCode::KeyE, "e");
+        choose_topic(app, "auditor_meeting");
+        assert!(
+            app.world()
+                .resource::<QuestJournal>()
+                .is_complete(AUDITOR_MEETING)
+        );
+        tap_key(app, KeyCode::Escape, "");
+        (auditor, app.world().resource::<RespawnClock>().day())
+    }
+
+    fn auditor_at(app: &App, auditor: Entity, post: Vec3) -> bool {
+        app.world()
+            .get::<Transform>(auditor)
+            .is_some_and(|transform| transform.translation.xz().distance(post.xz()) < 0.01)
+    }
+
+    fn sleep_at_cot_plain(app: &mut App) {
+        let before = app.world().resource::<RespawnClock>().day();
+        place_player(app, Vec3::new(9.45, 0.08, -3.55));
+        tap_key(app, KeyCode::KeyE, "e");
+        assert_eq!(
+            *app.world().resource::<State<GameState>>().get(),
+            GameState::SleepMenu
+        );
+        // The cot defaults to Sleep and Save; one step up wraps to plain Sleep.
+        tap_key(app, KeyCode::ArrowUp, "");
+        tap_key(app, KeyCode::Enter, "");
+        step_until(app, 250, |world| {
+            *world.resource::<State<GameState>>().get() == GameState::Playing
+        });
+        assert_eq!(app.world().resource::<RespawnClock>().day(), before + 1);
+    }
+
+    fn sleep_and_save_at_cot(app: &mut App) {
+        let before = app.world().resource::<RespawnClock>().day();
+        place_player(app, Vec3::new(9.45, 0.08, -3.55));
+        tap_key(app, KeyCode::KeyE, "e");
+        assert_eq!(
+            *app.world().resource::<State<GameState>>().get(),
+            GameState::SleepMenu
+        );
+        tap_key(app, KeyCode::Enter, "");
+        step_until(app, 250, |world| {
+            *world.resource::<State<GameState>>().get() == GameState::Playing
+        });
+        assert_eq!(
+            app.world().resource::<RespawnClock>().day(),
+            before + 1,
+            "sleep must save a new checkpoint: {:?}",
+            app.world().resource::<crate::save::SaveNotice>().text,
+        );
+    }
+
+    fn reload_checkpoint(app: &mut App) {
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Loading);
+        step_until(app, 20_000, |world| {
+            *world.resource::<State<GameState>>().get() == GameState::Playing
+                && world.actor_data::<Player>().grounded
+        });
+    }
+
+    #[test]
+    fn auditor_moves_to_the_inn_after_sleep_and_the_debrief_pays_once() {
+        let mut app = crate::headless::playing_game();
+        let (auditor, meeting_day) = meet_the_auditor(&mut app);
+        step_until(&mut app, 100, |world| {
+            world.get::<Transform>(auditor).is_some_and(|transform| {
+                transform
+                    .translation
+                    .xz()
+                    .distance(crate::crossing::COURTYARD_AUDITOR_POST.xz())
+                    < 0.01
+            })
+        });
+        assert!(
+            auditor_at(&app, auditor, crate::crossing::COURTYARD_AUDITOR_POST),
+            "on the meeting day the auditor stands among the caravan wagons"
+        );
+        assert_eq!(
+            app.world().resource::<RespawnClock>().auditor_meeting_day(),
+            Some(meeting_day)
+        );
+        assert_eq!(
+            app.world().resource::<QuestJournal>().status(INN_DEBRIEF),
+            Some(QuestStatus::Active)
+        );
+        assert!(
+            !app.world()
+                .resource::<QuestJournal>()
+                .expects(QuestAction::DebriefedAuditor),
+            "the inn has not been found yet"
+        );
+
+        sleep_at_cot_plain(&mut app);
+        assert_eq!(
+            app.world().resource::<RespawnClock>().day(),
+            meeting_day + 1
+        );
+        step_until(&mut app, 100, |world| {
+            world.get::<Transform>(auditor).is_some_and(|transform| {
+                transform
+                    .translation
+                    .xz()
+                    .distance(crate::crossing::INN_AUDITOR_POST.xz())
+                    < 0.01
+            })
+        });
+        assert!(
+            auditor_at(&app, auditor, crate::crossing::INN_AUDITOR_POST),
+            "after sleeping anywhere the auditor stands at the inn station"
+        );
+
+        let (inn, _) = catalog_location(&app, "inn");
+        place_player(
+            &mut app,
+            inn + Vec3::Y * crate::player::PLAYER_GROUND_OFFSET,
+        );
+        step_until(&mut app, 50, |world| {
+            world
+                .resource::<QuestJournal>()
+                .expects(QuestAction::DebriefedAuditor)
+        });
+
+        let reward = app
+            .world()
+            .resource::<QuestJournal>()
+            .completion_reward(INN_DEBRIEF)
+            .expect("inn debrief catalog reward");
+        let mut xp = *app.world().actor_data::<Experience>();
+        let mut progress = *app.world().actor_data::<CharacterProgress>();
+        xp.gain(reward, &mut progress);
+        let (_, post) = auditor_in(&mut app);
+        place_player(
+            &mut app,
+            post + Vec3::new(0.5, crate::player::PLAYER_GROUND_OFFSET, 0.0),
+        );
+        tap_key(&mut app, KeyCode::KeyE, "e");
+        choose_topic(&mut app, "inn_debrief");
+        {
+            let world = app.world();
+            let text = world.resource::<Dialogue>().text().expect("debrief reply");
+            assert!(
+                text.contains("caravan"),
+                "the auditor interprets the account against the caravan's: {text}"
+            );
+            assert!(
+                text.contains("QUEST COMPLETE / DEBRIEF AT THE INN"),
+                "reply: {text}"
+            );
+            assert!(world.resource::<QuestJournal>().is_complete(INN_DEBRIEF));
+            assert_eq!(*world.actor_data::<Experience>(), xp);
+            assert_eq!(*world.actor_data::<CharacterProgress>(), progress);
+        }
+        tap_key(&mut app, KeyCode::Escape, "");
+        let (_, post) = auditor_in(&mut app);
+        place_player(
+            &mut app,
+            post + Vec3::new(0.5, crate::player::PLAYER_GROUND_OFFSET, 0.0),
+        );
+        tap_key(&mut app, KeyCode::KeyE, "e");
+        choose_topic(&mut app, "inn_debrief");
+        app.update();
+        assert_eq!(*app.world().actor_data::<Experience>(), xp);
+        assert_eq!(*app.world().actor_data::<CharacterProgress>(), progress);
+    }
+
+    #[test]
+    fn a_bed_save_reload_keeps_the_auditor_at_the_inn() {
+        let mut app = crate::headless::playing_game();
+        app.world_mut()
+            .actor_data_mut::<crate::player::PlayerName>()
+            .0 = "Auditor Test".into();
+        let (auditor, meeting_day) = meet_the_auditor(&mut app);
+        step_until(&mut app, 100, |world| {
+            world.get::<Transform>(auditor).is_some_and(|transform| {
+                transform
+                    .translation
+                    .xz()
+                    .distance(crate::crossing::COURTYARD_AUDITOR_POST.xz())
+                    < 0.01
+            })
+        });
+        // Sleep and Save captures the courtyard pose with the next day;
+        // the persisted meeting day must still place the auditor at the inn.
+        sleep_and_save_at_cot(&mut app);
+        reload_checkpoint(&mut app);
+        let (auditor, _) = auditor_in(&mut app);
+        step_until(&mut app, 200, |world| {
+            world.get::<Transform>(auditor).is_some_and(|transform| {
+                transform
+                    .translation
+                    .xz()
+                    .distance(crate::crossing::INN_AUDITOR_POST.xz())
+                    < 0.01
+            })
+        });
+        assert!(
+            auditor_at(&app, auditor, crate::crossing::INN_AUDITOR_POST),
+            "across reloads the auditor stands at the inn once the meeting day has passed"
+        );
+        assert_eq!(
+            app.world().resource::<RespawnClock>().auditor_meeting_day(),
+            Some(meeting_day)
+        );
+        assert!(app.world().resource::<RespawnClock>().day() > meeting_day);
+        assert_eq!(
+            app.world().resource::<QuestJournal>().status(INN_DEBRIEF),
+            Some(QuestStatus::Active)
+        );
+    }
+
+    #[test]
+    fn auditor_death_after_the_meeting_fails_the_debrief_without_doom() {
+        let mut app = crate::headless::playing_game();
+        let (auditor, _) = meet_the_auditor(&mut app);
+        assert_eq!(
+            app.world().resource::<QuestJournal>().status(INN_DEBRIEF),
+            Some(QuestStatus::Active)
+        );
+        let player = app.world().player_entity();
+        app.world_mut().write_message(Hit {
+            source: player,
+            target: auditor,
+            damage: u16::MAX,
+            contact: None,
+        });
+        app.update();
+        step_until(&mut app, 50, |world| world.get::<Dead>(auditor).is_some());
+        assert_eq!(
+            app.world().resource::<QuestJournal>().status(INN_DEBRIEF),
+            Some(QuestStatus::Failed)
+        );
+        assert!(
+            !app.world()
+                .resource::<Dialogue>()
+                .text()
+                .is_some_and(|text| text.contains("THREAD IS BROKEN")),
+            "an ordinary depended-on death fires no doom notice"
+        );
+        let corpse = app
+            .world()
+            .get::<Transform>(auditor)
+            .expect("auditor corpse")
+            .translation;
+        sleep_at_cot_plain(&mut app);
+        for _ in 0..10 {
+            app.update();
+        }
+        assert_eq!(
+            app.world()
+                .get::<Transform>(auditor)
+                .expect("auditor corpse")
+                .translation,
+            corpse,
+            "sleep does not move a dead auditor"
         );
     }
 

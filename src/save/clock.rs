@@ -7,6 +7,7 @@ pub(crate) struct RespawnClock {
     pub(super) surface_last_kill: Option<u32>,
     pub(super) relay_last_kill: Option<u32>,
     pub(super) worm_nest_last_kill: Option<u32>,
+    pub(super) auditor_meeting_day: Option<u32>,
 }
 
 impl RespawnClock {
@@ -16,11 +17,24 @@ impl RespawnClock {
             surface_last_kill: world.surface_last_kill,
             relay_last_kill: world.relay_last_kill,
             worm_nest_last_kill: world.worm_nest_last_kill,
+            auditor_meeting_day: world.auditor_meeting_day,
         }
     }
 
     pub(crate) fn day(&self) -> u32 {
         self.day
+    }
+
+    pub(crate) fn auditor_meeting_day(&self) -> Option<u32> {
+        self.auditor_meeting_day
+    }
+
+    /// Stamp the day the auditor meeting completed, once; later calls keep
+    /// the first day so the residency gate stays anchored to the meeting.
+    pub(crate) fn record_auditor_meeting(&mut self) {
+        if self.auditor_meeting_day.is_none() {
+            self.auditor_meeting_day = Some(self.day);
+        }
     }
 
     #[cfg(test)]

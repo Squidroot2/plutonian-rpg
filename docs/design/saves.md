@@ -83,7 +83,8 @@ rather than storing a checkpoint per bed.
   recorded only for dead consequential corpses with unlooted stacks.
   Consequential placements share this path with the outpost guards.
 - The outpost guards' shared hostility.
-- The current day and the most recent disposable kill day in each area.
+- The current day, the most recent disposable kill day in each area,
+  and the day the auditor meeting completed, which gates the auditor's residency post.
 - Caravan residents’ defeated state, poses, and flee state after the wagons park, keyed by NPC ID.
 - The auditor and innkeeper’s defeated state, pose, and flee state,
   keyed by NPC ID like the caravan residents and recorded from the start of the run.

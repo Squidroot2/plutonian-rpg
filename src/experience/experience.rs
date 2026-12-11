@@ -247,7 +247,7 @@ fn award_experience(
             }
         }
         crate::worm_nest::sync_discovery_quest(&mut journal, &discovered, active_layout);
-        if crate::crossing::sync_loop_discoveries(&mut journal, &discovered, active_layout)
+        if crate::crossing::sync_crossing_discoveries(&mut journal, &discovered, active_layout)
             && let (Some(catalog), Some(dialogue)) = (dialogue_catalog, dialogue.as_deref_mut())
         {
             // The scare lands first; the figure behind the player follows

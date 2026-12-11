@@ -589,7 +589,9 @@
         "AcceptedIseraWalk",
         "ReportedIseraWalk",
         "RestedAtBed",
-        "SpokeToAuditor"
+        "SpokeToAuditor",
+        "DiscoveredInn",
+        "DebriefedAuditor"
       ]
     },
     "SavedActor": {
@@ -869,6 +871,14 @@
     "SavedWorld": {
       "type": "object",
       "properties": {
+        "auditor_meeting_day": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
         "day": {
           "type": "integer",
           "format": "uint32",
