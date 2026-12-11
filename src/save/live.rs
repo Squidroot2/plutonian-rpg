@@ -139,32 +139,41 @@ impl LiveAreaRecords {
         checkpoint: Option<&Snapshot>,
         placements: &Placements,
         due: &[Area],
+        startup: Area,
     ) -> Self {
         let mut records = Self::default();
-        for area in [Area::OldRelay, Area::WormNest] {
-            records.set_absent(area, true);
+        for area in Area::VARIANTS.iter().copied() {
+            if area != startup {
+                records.set_absent(area, true);
+            }
         }
         let Some(save) = checkpoint else {
             return records;
         };
         for pickup in &save.pickups {
-            if pickup.area != Area::Surface {
+            if pickup.area != startup {
                 records.state_mut(pickup.area).pickups.push(pickup.clone());
             }
         }
-        for placement in placements
+        for (id, class, area) in placements
             .encounters()
-            .filter(|entry| entry.area != Area::Surface)
+            .map(|entry| (EncounterId::Added(entry.id), entry.class(), entry.area))
+            .chain(placements.guard_posts().map(|entry| {
+                (
+                    EncounterId::Guard(entry.post()),
+                    entry.class(),
+                    Area::Surface,
+                )
+            }))
+            .filter(|(_, _, area)| *area != startup)
         {
-            let id = EncounterId::Added(placement.id);
-            let class = placement.class();
             let Some(saved) = save.encounters.get(&id) else {
                 continue;
             };
-            if class.is_disposable() && due.contains(&placement.area) {
+            if class.is_disposable() && due.contains(&area) {
                 continue;
             }
-            let state = records.state_mut(placement.area);
+            let state = records.state_mut(area);
             state.checkpoint_encounters.insert(id);
             state.encounters.insert(
                 id,

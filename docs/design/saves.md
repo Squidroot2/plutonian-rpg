@@ -419,10 +419,12 @@ but only the starting tent bed offers **Sleep and Save**.
 Inn rest applies the normal sleep effects while leaving the checkpoint untouched,
 so death still returns to the last tent checkpoint until the multi-bed design lands.
 
-The current sleep and save systems require the Surface,
-and checkpoint capture requires a resident Nemi.
-Startup and grounding also assume the Surface.
-Supporting interior beds requires those paths to reconstruct the selected Area
-and capture state from absent Area records.
+Loading and death recovery build and ground the checkpoint bed's Area
+and spawn the player at its arrival pose,
+with the other Areas reconstructed as absent records from the checkpoint.
+The current sleep and save systems still require the Surface,
+and checkpoint capture still requires a resident Nemi,
+so interior beds cannot save yet:
+supporting them requires capture from absent Area records.
 The [multi-checkpoint parent issue](https://github.com/Squidroot2/plutonian-rpg/issues/557)
 tracks the transition from the current single-bed implementation.

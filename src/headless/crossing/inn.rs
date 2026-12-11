@@ -13,9 +13,12 @@ use crate::{
     interaction::{InteractionTarget, Nearby},
     inventory::{Inventory, ItemKind},
     player::{PLAYER_GROUND_OFFSET, Player, PlayerName, PlayerWorldExt},
-    save::{RespawnClock, RunSave, STARTING_TENT_BED, SaveAtBed, SaveSlot},
+    save::{
+        Bed, CROSSING_INN_BED, CheckpointBed, LiveAreaRecords, RespawnClock, RunSave,
+        STARTING_TENT_BED, SaveAtBed, SaveSlot, TEST_WORM_NEST_BED, checkpoint_origin,
+    },
     trading::Merchant,
-    world::WorldLayout,
+    world::{Area, WorldLayout},
 };
 use bevy::{input::ButtonState, prelude::*};
 use std::{fs, ptr};
@@ -144,7 +147,153 @@ fn tent_checkpoint_restores_the_innkeepers_defeated_state() {
     let restored = innkeeper(app.world_mut());
     assert_ne!(restored, keeper);
     assert!(app.world().get::<Dead>(restored).is_some());
+    assert_at_origin(&app, STARTING_TENT_BED);
     fs::remove_dir_all(directory).expect("remove test saves");
+}
+
+#[test]
+fn fresh_run_death_before_first_save_reloads_at_the_starting_point() {
+    let mut app = playing_game();
+    assert!(
+        app.world().resource::<RunSave>().checkpoint().is_none(),
+        "fresh run has no checkpoint"
+    );
+    let player = app.world().player_entity();
+    defeat(&mut app, player);
+    step_until(&mut app, 50, |world| {
+        *world.resource::<State<GameState>>().get() == GameState::GameOver
+    });
+    reload_checkpoint(&mut app);
+    let world = app.world();
+    assert_eq!(world.resource::<RespawnClock>().day(), 0);
+    assert_eq!(world.actor_data::<Player>().area, Area::Surface);
+    assert!(world.actor_data::<Player>().grounded);
+    assert!(
+        world
+            .actor_data::<Transform>()
+            .translation
+            .distance(WorldLayout::Campaign.initial_spawn())
+            < 0.1
+    );
+}
+
+#[test]
+fn checkpoint_at_the_inn_bed_loads_and_recovers_at_the_inn_without_a_new_save_point() {
+    let mut app = playing_game();
+    app.world_mut().actor_data_mut::<PlayerName>().0 = "Inn Checkpoint".into();
+    save_at_cot(&mut app);
+    let day = app.world().resource::<RespawnClock>().day();
+    let directory = app
+        .world()
+        .resource::<SaveSlot>()
+        .directory()
+        .expect("test save directory")
+        .to_owned();
+    checkpoint_at_bed(&mut app, CROSSING_INN_BED);
+
+    reload_checkpoint(&mut app);
+    assert_at_origin(&app, CROSSING_INN_BED);
+    assert_eq!(app.world().resource::<RespawnClock>().day(), day);
+    let checkpoints: Vec<_> = app
+        .world_mut()
+        .query::<&CheckpointBed>()
+        .iter(app.world())
+        .map(|bed| bed.0)
+        .collect();
+    assert_eq!(checkpoints, [STARTING_TENT_BED]);
+    let sleep_only_beds = app
+        .world_mut()
+        .query_filtered::<Entity, (With<Bed>, Without<CheckpointBed>)>()
+        .iter(app.world())
+        .count();
+    assert_eq!(sleep_only_beds, 1, "the inn bed stays sleep-only");
+
+    let player = app.world().player_entity();
+    defeat(&mut app, player);
+    step_until(&mut app, 50, |world| {
+        *world.resource::<State<GameState>>().get() == GameState::GameOver
+    });
+    reload_checkpoint(&mut app);
+    assert_at_origin(&app, CROSSING_INN_BED);
+    assert_eq!(app.world().resource::<RespawnClock>().day(), day);
+    fs::remove_dir_all(directory).expect("remove test saves");
+}
+
+#[test]
+fn checkpoint_at_an_interior_bed_loads_and_recovers_in_its_area() {
+    let mut app = playing_game();
+    app.world_mut().actor_data_mut::<PlayerName>().0 = "Interior Test".into();
+    save_at_cot(&mut app);
+    let day = app.world().resource::<RespawnClock>().day();
+    let directory = app
+        .world()
+        .resource::<SaveSlot>()
+        .directory()
+        .expect("test save directory")
+        .to_owned();
+    checkpoint_at_bed(&mut app, TEST_WORM_NEST_BED);
+
+    reload_checkpoint(&mut app);
+    assert_at_origin(&app, TEST_WORM_NEST_BED);
+    assert_eq!(app.world().resource::<RespawnClock>().day(), day);
+    let records = app.world().resource::<LiveAreaRecords>();
+    assert!(
+        !records.is_absent(Area::WormNest),
+        "startup Area is resident"
+    );
+    assert!(
+        records.is_absent(Area::Surface),
+        "Surface reconstructs as absent"
+    );
+    let checkpoint_beds = app
+        .world_mut()
+        .query_filtered::<Entity, With<CheckpointBed>>()
+        .iter(app.world())
+        .count();
+    assert_eq!(
+        checkpoint_beds, 0,
+        "no save point is exposed in the test Area"
+    );
+
+    let player = app.world().player_entity();
+    defeat(&mut app, player);
+    step_until(&mut app, 50, |world| {
+        *world.resource::<State<GameState>>().get() == GameState::GameOver
+    });
+    reload_checkpoint(&mut app);
+    assert_at_origin(&app, TEST_WORM_NEST_BED);
+    assert_eq!(app.world().resource::<RespawnClock>().day(), day);
+    fs::remove_dir_all(directory).expect("remove test saves");
+}
+
+fn checkpoint_at_bed(app: &mut App, bed: ContentId) {
+    let mut snapshot = app
+        .world()
+        .resource::<RunSave>()
+        .checkpoint()
+        .expect("tent checkpoint")
+        .clone();
+    snapshot.checkpoint_bed = bed;
+    app.world_mut()
+        .resource_mut::<RunSave>()
+        .set_checkpoint(snapshot);
+}
+
+fn assert_at_origin(app: &App, bed: ContentId) {
+    let origin = checkpoint_origin(bed).expect("checkpoint bed resolves");
+    let world = app.world();
+    assert_eq!(world.actor_data::<Player>().area, origin.area);
+    assert!(
+        world.actor_data::<Player>().grounded,
+        "player is grounded at the checkpoint bed in {:?}",
+        origin.area
+    );
+    let translation = world.actor_data::<Transform>().translation;
+    assert!(
+        (translation.xz() - origin.arrival.xz()).length() < 0.1,
+        "{bed} arrival should place the player at {:?}, got {translation:?}",
+        origin.arrival
+    );
 }
 
 fn innkeeper(world: &mut World) -> Entity {

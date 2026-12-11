@@ -408,10 +408,16 @@ pub(crate) fn reset_session(world: &mut World) {
         world.insert_resource(CollectedPickups::default());
         world.insert_resource(DungeonProgress::default());
     }
+    let startup = checkpoint.as_deref().map_or(Area::Surface, |save| {
+        checkpoint_origin(save.checkpoint_bed)
+            .expect("validated checkpoint bed resolves to an origin")
+            .area
+    });
     world.insert_resource(LiveAreaRecords::for_new_session(
         checkpoint.as_deref(),
         world.resource::<Placements>(),
         &due,
+        startup,
     ));
     world.insert_resource(OutpostSecurity::default());
     world.insert_resource(ShopUnlocks::default());

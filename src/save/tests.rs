@@ -968,6 +968,9 @@ fn tent_bed_save_round_trips_its_stable_identity() {
     let origin = checkpoint_origin(STARTING_TENT_BED).expect("tent bed resolves");
     assert_eq!(origin.area, Area::Surface);
     assert_eq!(origin.arrival, WorldLayout::Campaign.initial_spawn());
+    let inn = checkpoint_origin(CROSSING_INN_BED).expect("inn bed resolves");
+    assert_eq!(inn.area, Area::Surface);
+    assert!(inn.arrival.is_finite());
     assert!(checkpoint_origin(ContentId::new("no_such_bed")).is_none());
 }
 
@@ -1021,10 +1024,26 @@ fn save_with_unknown_checkpoint_bed_is_unreadable() {
         .err()
         .expect("unknown checkpoint bed is rejected");
     assert!(error.to_string().contains("no_such_bed"), "{error}");
-    let slot = SaveSlot::open(Some(dir.0.clone()));
+    let mut slot = SaveSlot::open(Some(dir.0.clone()));
     assert!(
         slot.entries[0].name.is_none(),
         "unknown checkpoint bed is listed as unreadable"
+    );
+    let mut run = RunSave::default();
+    assert!(
+        !slot.load_into(
+            0,
+            &mut run,
+            test_items(),
+            crate::content::test_placements(),
+            crate::content::test_powers(),
+            crate::content::test_recipes(),
+        ),
+        "unknown checkpoint bed cannot be loaded through the slot"
+    );
+    assert!(
+        run.checkpoint().is_none(),
+        "no fallback checkpoint is loaded"
     );
 }
 
