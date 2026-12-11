@@ -9,7 +9,7 @@ use crate::{
     level::Level,
     nemi::react_to_player_hit,
     player::{CharacterProgress, Player},
-    quest::QuestJournal,
+    quest::{AUDITOR_MEETING, QuestJournal, QuestStatus},
     world::WorldLayout,
 };
 use std::collections::BTreeSet;
@@ -250,7 +250,13 @@ fn award_experience(
         if crate::crossing::sync_loop_discoveries(&mut journal, &discovered, active_layout)
             && let (Some(catalog), Some(dialogue)) = (dialogue_catalog, dialogue.as_deref_mut())
         {
+            // The scare lands first; the figure behind the player follows
+            // it only when the meeting actually started (a dead auditor
+            // hides the quest, so there is no figure to notice).
             dialogue.show_notice(&catalog, crate::crossing::OVERLOOK_NOTICE);
+            if journal.status(AUDITOR_MEETING) == Some(QuestStatus::Active) {
+                dialogue.show_notice(&catalog, crate::crossing::OVERLOOK_FIGURE_NOTICE);
+            }
         }
     }
     // Like quest XP, gains stop at the level cap; discoveries still get a notice.

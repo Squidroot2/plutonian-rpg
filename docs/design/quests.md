@@ -174,6 +174,33 @@ Isera's reply confirms a second light paced her crossing too.
 Once the overlook has been stood, Nemi can be asked about the returning footsteps;
 his framing leaves what the light is unexplained.
 
+## The Traveler on the Overlook
+
+The auditor has staked out the overlook since the run began,
+whether or not *Walk the Loop* has been accepted.
+Standing the overlook discovers the Location
+and starts *The Traveler on the Overlook* with no other prerequisite,
+so the thread settles from the same discovery either way.
+The scare notice fires first;
+a second notice then notes the figure standing behind the player,
+and the player chooses when to speak — dialogue never opens on its own.
+The beat lands in text,
+with no camera or facing requirement.
+Speaking with the auditor completes the quest
+and awards the catalog XP once;
+repeated talks grant nothing further.
+The auditor is an ordinary depended-on NPC, not critical:
+their death while the quest is active fails it,
+their death before it starts hides it,
+and later legs that require its completion never start,
+so the thread ends quietly with no doom notice.
+The first reply apologizes for the startle,
+introduces the Gelida Survey as heir to the first crews,
+takes the player's account,
+and names the inn down the crossing road
+as the place to meet again tomorrow —
+a pointer kept as flavor text until the inn itself exists.
+
 ## The Worm Nest
 
 Discovering the surface `worm_nest` cove activates `worm_nest` (`The Worm Nest`) in Outpost runs
@@ -221,7 +248,7 @@ invalid quest references, unknown NPC dependencies, missing or zero `completion_
 of persistent transitions.
 The shipped catalog also requires the IDs `last_light`, `old_relay`, `relight_beacon`,
 `contain_the_hushcaps`, `tovans_mycelium`, `tovans_crafting`, `learn_to_cook`, `worm_nest`,
-`walk_the_loop`, and `rest_before_the_relay`.
+`walk_the_loop`, `rest_before_the_relay`, and `auditor_meeting`.
 Keep these definitions unless the runtime's required-ID check is deliberately changed.
 
 `outpost_only: true` prevents a quest from activating or settling outside the

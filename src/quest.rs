@@ -27,6 +27,7 @@ pub(crate) const LEARN_TO_COOK: &str = "learn_to_cook";
 pub(crate) const WORM_NEST: &str = "worm_nest";
 pub(crate) const WALK_THE_LOOP: &str = "walk_the_loop";
 pub(crate) const REST_BEFORE_THE_RELAY: &str = "rest_before_the_relay";
+pub(crate) const AUDITOR_MEETING: &str = "auditor_meeting";
 /// Encounter IDs eligible for the cavern quest.
 pub(crate) const CAVERN_HUSHCAP_IDS: [ContentId; 8] = [
     ContentId::new("cave_first_west_hushcap"),
@@ -90,6 +91,7 @@ pub(crate) enum QuestAction {
     AcceptedIseraWalk,
     ReportedIseraWalk,
     RestedAtBed,
+    SpokeToAuditor,
 }
 
 #[derive(Clone, Deserialize, PartialEq, Eq)]
@@ -374,6 +376,7 @@ impl QuestCatalog {
             WORM_NEST,
             WALK_THE_LOOP,
             REST_BEFORE_THE_RELAY,
+            AUDITOR_MEETING,
         ] {
             if !ids.contains(required) {
                 return Err(format!("The quest catalog is missing {required}"));
@@ -1103,11 +1106,12 @@ mod tests {
             AcceptedIseraWalk,
             ReportedIseraWalk,
             RestedAtBed,
+            SpokeToAuditor,
         ];
         // With more than 16 variants, bitcode stores one byte per action.
         let encoded = [
-            29, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
-            23, 24, 25, 26, 27, 28,
+            30, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
+            23, 24, 25, 26, 27, 28, 29,
         ];
         assert_eq!(bitcode::encode(&current), encoded);
         assert_eq!(
@@ -1217,6 +1221,60 @@ mod tests {
         assert_eq!(active.status(WALK_THE_LOOP), Some(QuestStatus::Active));
         assert!(!active.record_npc_death(NpcId::Isera));
         assert_eq!(active.status(WALK_THE_LOOP), Some(QuestStatus::Failed));
+        assert_eq!(active.take_completion_xp(), 0);
+    }
+
+    #[test]
+    fn overlook_discovery_starts_the_auditor_meeting_with_or_without_the_walk() {
+        let mut without_walk = test_journal();
+        assert_eq!(without_walk.status(AUDITOR_MEETING), None);
+        without_walk.record(QuestAction::DiscoveredOverlook);
+        assert_eq!(
+            without_walk.status(AUDITOR_MEETING),
+            Some(QuestStatus::Active)
+        );
+        assert!(without_walk.expects(QuestAction::SpokeToAuditor));
+        assert_eq!(without_walk.status(WALK_THE_LOOP), None);
+
+        let mut with_walk = test_journal();
+        with_walk.record(QuestAction::CaravanArrived);
+        with_walk.record(QuestAction::AcceptedIseraWalk);
+        with_walk.record(QuestAction::DiscoveredOverlook);
+        assert_eq!(with_walk.status(AUDITOR_MEETING), Some(QuestStatus::Active));
+        assert!(with_walk.expects(QuestAction::SpokeToAuditor));
+        assert_eq!(with_walk.status(WALK_THE_LOOP), Some(QuestStatus::Active));
+    }
+
+    #[test]
+    fn speaking_to_the_auditor_completes_the_meeting_and_pays_once() {
+        let mut journal = test_journal();
+        journal.record(QuestAction::DiscoveredOverlook);
+        journal.take_completion_xp();
+        journal.record(QuestAction::SpokeToAuditor);
+        assert!(journal.is_complete(AUDITOR_MEETING));
+        let reward: u64 = u64::from(
+            journal
+                .catalog
+                .completion_xp(AUDITOR_MEETING)
+                .expect("auditor meeting reward"),
+        );
+        assert_eq!(journal.take_completion_xp(), reward);
+        journal.record(QuestAction::SpokeToAuditor);
+        assert_eq!(journal.take_completion_xp(), 0);
+    }
+
+    #[test]
+    fn auditors_death_hides_an_unstarted_meeting_and_fails_an_active_one_without_doom() {
+        let mut untaken = test_journal();
+        assert!(!untaken.record_npc_death(NpcId::Auditor));
+        untaken.record(QuestAction::DiscoveredOverlook);
+        assert_eq!(untaken.status(AUDITOR_MEETING), None);
+
+        let mut active = test_journal();
+        active.record(QuestAction::DiscoveredOverlook);
+        assert_eq!(active.status(AUDITOR_MEETING), Some(QuestStatus::Active));
+        assert!(!active.record_npc_death(NpcId::Auditor));
+        assert_eq!(active.status(AUDITOR_MEETING), Some(QuestStatus::Failed));
         assert_eq!(active.take_completion_xp(), 0);
     }
 

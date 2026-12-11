@@ -248,7 +248,8 @@ so their journal credit is available for the reward pass
 `award_experience` also records location discoveries for the Map tab,
 activates the Worm Nest quest once `worm_nest` is discovered,
 records the crossing and overlook discoveries for Walk the Loop in Campaign runs,
-and shows the one-time overlook notice through `Dialogue` when the overlook is first stood,
+shows the one-time overlook scare notice through `Dialogue` when the overlook is first stood,
+and queues the figure notice behind it when that discovery starts the auditor meeting,
 while `loading::check` activates the Worm Nest quest and records any crossing or overlook discoveries from the checkpoint,
 without repaying discovery XP when loading a checkpoint where they were already discovered
 ([`src/experience/experience.rs`](../../src/experience/experience.rs), [`src/loading.rs`](../../src/loading.rs)).

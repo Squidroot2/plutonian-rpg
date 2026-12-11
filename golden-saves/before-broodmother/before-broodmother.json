@@ -756,7 +756,7 @@
     "npc_contributions": [],
     "player": 10
   },
-  "format_version": 37,
+  "format_version": 38,
   "inventory": {
     "entries": [],
     "next_key": 1
@@ -790,6 +790,26 @@
   "meal": null,
   "merchants": {},
   "npcs": {
+    "auditor": {
+      "actor": {
+        "dead": false,
+        "position": [
+          -115.0,
+          9.5,
+          70.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      "flee": {
+        "behavior": "Peaceful",
+        "home": null
+      }
+    },
     "nemi": {
       "actor": {
         "dead": false,

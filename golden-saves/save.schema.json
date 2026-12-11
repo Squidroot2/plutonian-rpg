@@ -588,7 +588,8 @@
         "DiscoveredOverlook",
         "AcceptedIseraWalk",
         "ReportedIseraWalk",
-        "RestedAtBed"
+        "RestedAtBed",
+        "SpokeToAuditor"
       ]
     },
     "SavedActor": {

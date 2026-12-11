@@ -89,6 +89,9 @@ He buys the five samples for scrip and opens his workshop supplies for trade.
 Once the caravan has parked, Isera can also send you on **Walk the Loop**.
 Follow the road west of the gate around the loop to the raised overlook,
 then return and tell her what you heard out there.
+A traveler from the Gelida Survey is keeping watch at the overlook;
+standing there and speaking with them begins **The Traveler on the Overlook**,
+whether or not Isera has sent you.
 
 ## Scrip and trading
 

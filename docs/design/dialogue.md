@@ -14,6 +14,10 @@ Nemi offers two repeatable lore topics and conversational choices for the beacon
   Isera offers the crossing-loop walk once the caravan has parked,
   and takes the report after the overlook has been stood.
   Once the overlook has been stood, Nemi can be asked about footsteps returning from ahead.
+The auditor waits at the overlook from the start of a run;
+speaking with them once the overlook has been discovered
+completes their meeting quest,
+and their remaining topic is a repeatable account of the watch.
   Isera, Vey, and Orla also have repeatable topics about the crossing, velliks, and home.
   Each quest's choices disappear when that quest is complete.
   Opening the conversation and reading lore leave the journal and backpack as they were.
@@ -74,6 +78,9 @@ The dialogue input system runs at the start of the interaction chain.
   The system rechecks availability before accepting a choice, so a disappearing row cannot redirect Enter to another action.
   Menu Up and Menu Down move among topics, Enter selects the highlighted row, and a primary click selects a row directly.
    Menu Action or Enter continues past a reply, refusal, or world notice.
+  A notice raised while another notice is showing waits in a queue
+  and appears when the showing notice is dismissed,
+  so back-to-back beats keep their order.
   Goodbye and Escape end the conversation.
   Dismissal takes effect in `Last` so the closing input stays captured for the rest of the frame.
 

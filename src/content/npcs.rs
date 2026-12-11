@@ -21,6 +21,7 @@ pub(crate) enum NpcId {
     Vey,
     Tovan,
     Orla,
+    Auditor,
 }
 
 impl NpcId {
@@ -35,6 +36,7 @@ impl NpcId {
             Self::Vey => "vey",
             Self::Tovan => "tovan",
             Self::Orla => "orla",
+            Self::Auditor => "auditor",
         }
     }
 
@@ -47,6 +49,7 @@ impl NpcId {
             Self::Vey => "Vey",
             Self::Tovan => "Tovan",
             Self::Orla => "Orla",
+            Self::Auditor => "Auditor",
         }
     }
 
@@ -57,6 +60,7 @@ impl NpcId {
     pub(crate) fn persistent_id(key: &str) -> Option<Self> {
         std::iter::once(Self::Nemi)
             .chain(Self::CARAVAN)
+            .chain(std::iter::once(Self::Auditor))
             .find(|id| id.key() == key)
     }
 }
@@ -188,7 +192,7 @@ impl Npcs {
             npc.build(items)
                 .map_err(|error| format!("{} entry {key}: {error}", Self::PATH))?;
         }
-        for id in [NpcId::Sella, NpcId::Orren, NpcId::Nemi]
+        for id in [NpcId::Sella, NpcId::Orren, NpcId::Nemi, NpcId::Auditor]
             .into_iter()
             .chain(NpcId::CARAVAN)
         {

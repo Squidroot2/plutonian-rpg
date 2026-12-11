@@ -21,7 +21,7 @@ use crate::{
     terrain::{ground_heading, walkable_height},
     trading::{Merchant, item_prices},
     weapon::{WeaponAttack, WeaponStance},
-    world::{Area, SessionEntity, WorldLayout},
+    world::{Area, SessionEntity, SpawnAreaContent, WorldLayout},
 };
 use avian3d::prelude::*;
 use bevy::{
@@ -40,11 +40,16 @@ pub(crate) const WAGON_WHEEL_PREFIX: &str = "Wagon Wheel ";
 const TOVAN: &str = NpcId::Tovan.key();
 const ORLA: &str = NpcId::Orla.key();
 const ISERA: &str = NpcId::Isera.key();
+const AUDITOR: &str = NpcId::Auditor.key();
 pub(crate) const CROSSING_LOCATION_ID: LocationId = LocationId::new("crossing");
 pub(crate) const OVERLOOK_LOCATION_ID: LocationId = LocationId::new("overlook");
-// Match the overlook notice ID in data/dialogue/catalog.dialogue.ron.
+// Match the overlook notice IDs in data/dialogue/catalog.dialogue.ron.
 pub(crate) const OVERLOOK_NOTICE: NoticeId = NoticeId("crossing.overlook");
-pub(crate) const CROSSING_NOTICES: &[NoticeId] = &[OVERLOOK_NOTICE];
+pub(crate) const OVERLOOK_FIGURE_NOTICE: NoticeId = NoticeId("crossing.overlook_figure");
+pub(crate) const CROSSING_NOTICES: &[NoticeId] = &[OVERLOOK_NOTICE, OVERLOOK_FIGURE_NOTICE];
+/// The auditor's authored post on the overlook terrace (feet origin;
+/// `GroundArea` grounding snaps it onto the terrace at build time).
+pub(crate) const OVERLOOK_AUDITOR_POST: Vec3 = Vec3::new(-115.0, 9.5, 70.0);
 const TOVAN_PURSE: u64 = 300;
 const SHOW_MYCELIUM: &str = "show_mycelium";
 const SAMPLES_NEEDED: ReplyId = ReplyId("samples_needed");
@@ -58,6 +63,9 @@ const COOKING_TAUGHT: ReplyId = ReplyId("cooking_taught");
 const COOKING_REPORTED: ReplyId = ReplyId("cooking_reported");
 const WALK_OFFERED: ReplyId = ReplyId("walk_offered");
 const WALK_REPORTED: ReplyId = ReplyId("walk_reported");
+const AUDITOR_MET: ReplyId = ReplyId("auditor_met");
+/// Shared caravan-villager body size for colliders and settled poses.
+const VILLAGER_BODY_SIZE: Vec3 = Vec3::new(0.67, 1.66, 0.6);
 
 /// Build Tovan's baseline workshop stock and purse (never stocking Mycelium).
 pub(crate) fn tovan_merchant() -> Merchant {
@@ -169,6 +177,68 @@ pub(crate) fn register_topics(handlers: &mut DialogueRegistry) {
             WALK_REPORTED
         },
     );
+    handlers.register(
+        AUDITOR,
+        "auditor_meeting",
+        |context| context.journal.expects(QuestAction::SpokeToAuditor),
+        &[AUDITOR_MET],
+        |context| {
+            context.journal.record(QuestAction::SpokeToAuditor);
+            AUDITOR_MET
+        },
+    );
+}
+
+/// Station the auditor on the overlook terrace from run start in Campaign
+/// runs, settled like a parked villager so flee, grounding, and checkpoint
+/// capture treat them as a resident speaker.
+pub(super) fn spawn_auditor(
+    event: On<SpawnAreaContent>,
+    layout: Res<WorldLayout>,
+    assets: Res<GameAssets>,
+    models: Res<Assets<Gltf>>,
+    npcs: Res<Npcs>,
+    items: Res<Items>,
+    mut commands: Commands,
+) {
+    if event.area != Area::Surface || *layout != WorldLayout::Campaign {
+        return;
+    }
+    let character = models
+        .get(&assets.character)
+        .expect("the validated character rig must remain loaded")
+        .scenes[0]
+        .clone();
+    let (ranks, inventory, equipment) = npcs.loadout(NpcId::Auditor, &items);
+    commands
+        .spawn((
+            NpcId::Auditor,
+            Name::new("Auditor"),
+            ranks.actor_components(),
+            inventory,
+            equipment,
+            WeaponStance::Holstered,
+            WeaponAttack::default(),
+            FleeState::civilian(),
+            village::speaker(NpcId::Auditor),
+            village::travel(),
+            settled_components(VILLAGER_BODY_SIZE),
+            Transform::from_translation(OVERLOOK_AUDITOR_POST)
+                .with_rotation(ground_heading(Vec3::Z)),
+            Visibility::default(),
+        ))
+        .with_children(|parent| {
+            parent
+                .spawn((
+                    ActorVisual::Npc,
+                    crate::loading::PendingScene,
+                    WorldAssetRoot(character),
+                    Transform::default(),
+                ))
+                .observe(crate::loading::scene_ready)
+                .observe(bind_actor_animation)
+                .observe(bind_equipment_attachments);
+        });
 }
 
 /// Record crossing and overlook discoveries for the walk during Campaign runs.
@@ -596,7 +666,7 @@ fn spawn_villager(
         ..default()
     });
     let body = CaravanBody {
-        size: Vec3::new(0.67, 1.66, 0.6),
+        size: VILLAGER_BODY_SIZE,
         npc: Some(villager.id),
     };
     let (ranks, inventory, equipment) = npcs.loadout(villager.id, items);

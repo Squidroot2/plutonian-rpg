@@ -1,5 +1,7 @@
 use super::{caravan, village};
 #[cfg(test)]
+pub(crate) use caravan::OVERLOOK_AUDITOR_POST;
+#[cfg(test)]
 pub(crate) use caravan::register_topics;
 #[cfg(test)]
 pub(crate) use caravan::tovan_merchant;
@@ -10,7 +12,9 @@ pub(crate) use caravan::tovan_merchant;
 pub(crate) use caravan::{
     Arrival, Caravan, CaravanBody, SavedCaravan, WagonUnit, apply_saved_pose, settled_components,
 };
-pub(crate) use caravan::{OVERLOOK_NOTICE, VELLIK_LEGS, WAGON_WHEEL_PREFIX, sync_loop_discoveries};
+pub(crate) use caravan::{
+    OVERLOOK_FIGURE_NOTICE, OVERLOOK_NOTICE, VELLIK_LEGS, WAGON_WHEEL_PREFIX, sync_loop_discoveries,
+};
 
 use crate::{
     GameState,
@@ -111,6 +115,7 @@ impl Plugin for CrossingPlugin {
             .resource_mut::<DialogueRegistry>()
             .require_notices(caravan::CROSSING_NOTICES);
         app.add_observer(spawn_crossing)
+            .add_observer(caravan::spawn_auditor)
             .add_systems(
                 crate::world::GroundArea,
                 caravan::stage_caravan
