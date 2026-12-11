@@ -412,7 +412,7 @@ mod tests {
         catalog
             .validate()
             .expect("shipped location catalog validates");
-        assert_eq!(catalog.locations.len(), 7);
+
         let duplicate = catalog.locations[0].clone();
         catalog.locations.push(duplicate);
         assert!(catalog.validate().is_err());

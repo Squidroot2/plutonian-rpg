@@ -10,9 +10,11 @@ Then pick a profession with the mouse or with Menu Up / Menu Down and Menu Actio
 which sets your starting ranks, gear, Powers, recipes, and scrip.
 Choose **Load Game** to choose a save made at the bed in the starting tent.
 You can also choose **Load Game** from the pause menu to replace the current run with a save.
-Press E near the bed to open the sleep menu.
+Use Interact (E by default) near a bed to open the sleep menu.
 **Sleep** advances the day without saving.
-**Sleep and Save** also creates a new save for the current run.
+At the starting tent, **Sleep and Save** also creates a new save for the current run.
+Follow the road beyond the Listening Flats loop to reach the crossing inn,
+where the keeper shares travelers’ sightings and the bed offers **Sleep**.
 Both choices fully heal you and every living character and creature in every area.
 Loading a save also restores living characters and creatures to full health.
 Sleeping does not revive defeated foes.
@@ -103,7 +105,8 @@ His stock holds methane pouches, scrap, and methane ice, and his purse funds pur
 Prices scale deterministically with your **Charm** rank (higher Charm lowers buy prices and raises sell values).
 Use the quantity buttons to adjust stacked amounts before buying or selling,
 and check the status line when an action is unavailable because of low scrip, stock, or merchant purse.
-Stock and purse refresh together after six days of sleep at the tent bed.
+Stock and purse refresh together after six days.
+Sleeping at either bed advances that clock.
 
 ## Crafting and cooking
 
@@ -200,6 +203,12 @@ Press E near a chest in the starting tent to open it.
 The backpack and chest show individual items separately and counted stacks with their quantity and total weight.
 Use **Store 1** or **Take 1** on the row you want to move.
 For a counted stack, **Store stack** or **Take stack** moves the whole row.
+The keyboard works too:
+Menu Left and Menu Right switch between the backpack and the chest,
+Menu Up and Menu Down move within the focused list,
+and Menu Action transfers one from the focused row,
+which starts on the chest's first item when the panel opens.
+Moving the mouse over a row or clicking its button focuses that row instead.
 Each chest keeps its own contents, and stored items do not add carried weight.
 Close the panel with **Close** or Escape.
 
@@ -215,6 +224,7 @@ Press E near the weapon rack just inside the Barracks hatch to open it.
 The rack holds two weapons, one per slot,
 and racked weapons are visible in the rack.
 Use **Store 1** on the backpack weapon you want to move and **Take 1** on the rack slot you want to empty.
+The same keyboard navigation as chest storage applies to the rack panel.
 Identical weapons occupy separate rows and keep their own chamber states.
 Only weapons fit in the rack,
 and a third weapon cannot be added while both slots are full.

@@ -154,7 +154,7 @@ fn defeat_hushcap(app: &mut App, id: &'static str) {
     defeat(app, target);
 }
 
-fn defeat(app: &mut App, target: Entity) {
+pub(super) fn defeat(app: &mut App, target: Entity) {
     let world = app.world_mut();
     assert!(world.get::<Dead>(target).is_none());
     world.write_message(Hit {
@@ -411,7 +411,7 @@ fn trade_with_tovan(app: &mut App) {
     );
 }
 
-fn save_at_cot(app: &mut App) {
+pub(super) fn save_at_cot(app: &mut App) {
     place_player(app, Vec3::new(9.45, 0.08, -3.55));
     let before = app.world().resource::<RespawnClock>().day();
     let nearby = app.world().resource::<Nearby>().0;

@@ -14,14 +14,14 @@ pub(crate) use slot::{RunSave, SaveSlot};
 pub(crate) use snapshot::Snapshot;
 pub(crate) use systems::{reset_session, save_at_bed};
 pub(crate) use types::{
-    Bed, BedSaveSet, EncounterId, SaveAtBed, SavedExperience, SavedNpc, SavedPickup,
-    SleepEffectsSet, SleepWithoutSaving,
+    ActiveBed, Bed, BedSaveSet, CheckpointBed, EncounterId, SaveAtBed, SavedExperience, SavedNpc,
+    SavedPickup, SleepEffectsSet, SleepWithoutSaving,
 };
 
 use crate::{content::ContentId, trading::RESTOCK_DAYS};
 
 // Four magic bytes followed by the little-endian save schema version.
-pub(super) const HEADER: &[u8; 6] = b"PLUT\x26\x00";
+pub(super) const HEADER: &[u8; 6] = b"PLUT\x27\x00";
 pub(crate) const SAVE_FORMAT_VERSION: u16 = u16::from_le_bytes([HEADER[4], HEADER[5]]);
 pub(super) const MAX_SAVE_BYTES: usize = 1024 * 1024;
 

@@ -365,8 +365,8 @@ mod tests {
         let surface = locations
             .locations
             .iter()
-            .find(|location| location.area == Area::Surface && location.xp > 0)
-            .expect("a discoverable surface location")
+            .find(|location| location.id.as_str() == "inn")
+            .expect("the inn is a discoverable surface location")
             .clone();
         let relay = locations
             .locations

@@ -72,6 +72,8 @@ pub(super) const AREAS: &[AreaRequirements] = &[
         bodies: &[
             "Flats solid Floor",
             "Flats solid Charon overlook",
+            "Flats solid Inn roof",
+            "Flats solid Inn bed frame",
             "Perimeter solid Listening Flats cliffs",
         ],
         homes: &[],

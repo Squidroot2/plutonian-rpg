@@ -18,7 +18,7 @@ pub(super) fn record_disposable_deaths(
 
 pub(crate) fn save_at_bed(
     mut requests: MessageReader<SaveAtBed>,
-    beds: Query<(), With<Bed>>,
+    beds: Query<(), With<CheckpointBed>>,
     mut player: Query<
         (
             &Player,
@@ -450,7 +450,7 @@ pub(super) fn restore_actors(
         ),
         Without<Nemi>,
     >,
-    mut auditors: Query<
+    mut stationed_speakers: Query<
         (Entity, &NpcId, &mut Transform, &mut Health, &mut FleeState),
         (With<NpcId>, Without<Nemi>, Without<EncounterId>),
     >,
@@ -475,9 +475,9 @@ pub(super) fn restore_actors(
         }
         reward.player_contributed = save.experience.npc_contributions.contains(&NpcId::Nemi);
     }
-    for (entity, &id, mut transform, mut health, mut flee) in &mut auditors {
-        if id == NpcId::Auditor
-            && let Some(saved) = save.npcs.get(&NpcId::Auditor)
+    for (entity, &id, mut transform, mut health, mut flee) in &mut stationed_speakers {
+        if matches!(id, NpcId::Auditor | NpcId::Innkeeper)
+            && let Some(saved) = save.npcs.get(&id)
         {
             saved.restore(
                 &mut transform,

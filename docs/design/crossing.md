@@ -22,6 +22,9 @@ The gate leaf rises with its kinematic collider and the caravan stages on suppor
 
 The Listening Flats form a separate shelf beyond the gate.
   The main road reaches a loop around ice formations, a cairn made from old wagon bells, and a raised overlook.
+  A road branches off the loop
+  and follows the extended shelf to the crossing inn,
+  where travelers can talk to the keeper and rest.
   Solid cliff meshes extend around the shelf and join the gate shoulders.
   The terrain and its collider scene load together with the outpost before play begins.
 

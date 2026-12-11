@@ -238,7 +238,7 @@ fn first_entry_after_checkpoint_load_restores_absent_pickups() {
         .expect("one Relay loose stack");
     world.despawn(pickup);
     let bed = world
-        .query_filtered::<Entity, With<Bed>>()
+        .query_filtered::<Entity, With<CheckpointBed>>()
         .single(world)
         .expect("starting bed");
     world.write_message(SaveAtBed(bed));
