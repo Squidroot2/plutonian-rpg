@@ -172,7 +172,8 @@ def gate(materials):
         x = center + side * 6.55
         part(f'Gate {label} buttress', (x, 3.1, 27.65), (4.3, 12.4, 5.1), ceramic)
         part(f'Gate {label} infill', (center + side * 7.35, 5.4, 28.2), (4.1, 18.4, 3.4), ceramic)
-        part(f'Gate {label} jamb', (center + side * 5.12, 2.45, 26.2), (0.75, 9.9, 2.2), alloy)
+        # Keep the jamb face proud of the buttress face (z=25.1) so the two never share a plane.
+        part(f'Gate {label} jamb', (center + side * 5.12, 2.45, 26.0), (0.75, 9.9, 2.2), alloy)
         part('Gate lamp housing', (x, 3.6, 25.03), (0.8, 3.5, 0.32), alloy, False)
         part('Gate amber lamp', (x, 3.6, 24.85), (0.19, 2.3, 0.10), amber, False)
     part('Gate header', (center, 8.45, 27.0), (13.4, 4.2, 4.0), ceramic)
