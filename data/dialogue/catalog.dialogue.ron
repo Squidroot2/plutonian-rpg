@@ -101,6 +101,10 @@
                     text: "Five down. Then the drift is clearing and the families can come home — Isera and Vey with the first wagon, Tovan and Orla with the second. When they have settled, speak to each of them and let them know the light was kept for them.\n\nQUEST COMPLETE / CONTAIN THE HUSHCAPS\nQUEST STARTED / GREET THE CARAVAN",
                 ),
                 (
+                    id: "cavern_reported_no_greeting",
+                    text: "Five down, and the gate is clear. But someone who should have come home under that light did not — there will be no greeting to make, only a homecoming with a name missing from it. Rest now. Nivalis will keep account of who made it, and who did not.\n\nQUEST COMPLETE / CONTAIN THE HUSHCAPS",
+                ),
+                (
                     id: "cavern_directions",
                     text: "The caverns lie south, behind the ridge in South Basin. Defeat five Hushcaps inside. The southwest gate will open for the families.",
                 ),

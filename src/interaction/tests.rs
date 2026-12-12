@@ -25,8 +25,9 @@ use crate::{
     nemi::{
         self,
         dialogue::{
-            CAVERN_REPORTED, CORE_MISSING, CORE_RETURNED, EARLY_CORE_RETURNED, EARLY_CORE_STORED,
-            PROFILE, REPORT_CAVERN_HUSHCAPS, RETURN_BEACON_CORE, register_topics,
+            CAVERN_REPORTED, CAVERN_REPORTED_NO_GREETING, CORE_MISSING, CORE_RETURNED,
+            EARLY_CORE_RETURNED, EARLY_CORE_STORED, PROFILE, REPORT_CAVERN_HUSHCAPS,
+            RETURN_BEACON_CORE, register_topics,
         },
     },
     player::{CharacterProgress, Player, PlayerWorldExt as _},
@@ -1642,9 +1643,16 @@ fn greet_member(app: &mut App, npc: NpcId, action: QuestAction, reply: ReplyId) 
         );
         assert!(world.resource::<QuestJournal>().has_occurred(action));
     }
-    // Back at the topics, the greeting is gone: choosing it again changes nothing.
+    // Back at the topics, greetings has disappeared from the list:
+    // it is no longer the selected (first) topic, and choosing it again
+    // shows no reply. Both fail if the topic lingers after greeting.
     press_key(app, KeyCode::Enter);
+    assert_ne!(
+        app.world().resource::<Dialogue>().selected_topic(),
+        Some("greetings")
+    );
     choose_topic(app, "greetings");
+    assert!(app.world().resource::<Dialogue>().text().is_none());
     assert!(app.world().resource::<QuestJournal>().has_occurred(action));
     app.world_mut().resource_mut::<Dialogue>().clear();
     app.world_mut().despawn(speaker);
@@ -1668,12 +1676,36 @@ fn reporting_the_cavern_hushcaps_to_nemi_starts_greeting_the_caravan() {
         assert!(journal.expects(QuestAction::GreetedIsera));
     }
     press_key(&mut app, KeyCode::Enter);
+    // The report topic has disappeared with the completed quest.
+    assert_ne!(
+        app.world().resource::<Dialogue>().selected_topic(),
+        Some(REPORT_CAVERN_HUSHCAPS)
+    );
     choose_topic(&mut app, REPORT_CAVERN_HUSHCAPS);
+    assert!(app.world().resource::<Dialogue>().text().is_none());
     let mut journal = app.world_mut().resource_mut::<QuestJournal>();
     let reward = journal
         .completion_reward(CONTAIN_THE_HUSHCAPS)
         .expect("contain reward");
     assert_eq!(journal.take_completion_xp(), reward);
+}
+
+#[test]
+fn reporting_after_a_caravan_death_does_not_announce_greeting_the_caravan() {
+    let mut app = test_app();
+    let mut journal = cavern_return_journal();
+    assert!(!journal.record_npc_death(NpcId::Orla));
+    app.insert_resource(journal);
+    app.world_mut()
+        .spawn((nemi::speaker(), Transform::from_xyz(0.0, 0.0, -2.0)));
+    press_interact(&mut app);
+    choose_topic(&mut app, REPORT_CAVERN_HUSHCAPS);
+    assert_nemi_reply(app.world(), CAVERN_REPORTED_NO_GREETING);
+    let journal = app.world().resource::<QuestJournal>();
+    assert!(journal.is_complete(CONTAIN_THE_HUSHCAPS));
+    assert_eq!(journal.status(GREET_THE_CARAVAN), None);
+    assert!(journal.has_occurred(QuestAction::ReportedCavernHushcaps));
+    assert!(!journal.has_occurred(QuestAction::AcceptedGreetCaravan));
 }
 
 #[test]

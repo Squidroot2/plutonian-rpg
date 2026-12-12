@@ -5,7 +5,10 @@
 use crate::{
     dialogue::{DialogueContextMut, DialogueContextRef, DialogueRegistry, ReplyId},
     inventory::ItemKind,
-    quest::{CONTAIN_THE_HUSHCAPS, LAST_LIGHT, OLD_RELAY, QuestAction, QuestJournal, QuestStatus},
+    quest::{
+        CONTAIN_THE_HUSHCAPS, GREET_THE_CARAVAN, LAST_LIGHT, OLD_RELAY, QuestAction, QuestJournal,
+        QuestStatus,
+    },
 };
 
 pub(crate) const PROFILE: &str = "nemi";
@@ -28,6 +31,7 @@ pub(crate) const CARAVAN_DIRECTIONS: ReplyId = ReplyId("caravan_directions");
 pub(crate) const CAVERN_BRIEFING: ReplyId = ReplyId("cavern_briefing");
 pub(crate) const CAVERN_DIRECTIONS: ReplyId = ReplyId("cavern_directions");
 pub(crate) const CAVERN_REPORTED: ReplyId = ReplyId("cavern_reported");
+pub(crate) const CAVERN_REPORTED_NO_GREETING: ReplyId = ReplyId("cavern_reported_no_greeting");
 pub(crate) const ICE_RETURNS: ReplyId = ReplyId("ice_returns");
 const RELAY_REPLIES: &[ReplyId] = &[RELAY_SEALED, RELAY_HATCH, RELAY_SWITCH, RELAY_SURVEY_LOG];
 const BEACON_REPLIES: &[ReplyId] = &[
@@ -84,7 +88,7 @@ pub(crate) fn register_topics(handlers: &mut DialogueRegistry) {
         PROFILE,
         REPORT_CAVERN_HUSHCAPS,
         |context| context.journal.expects(QuestAction::ReportedCavernHushcaps),
-        &[CAVERN_REPORTED],
+        &[CAVERN_REPORTED, CAVERN_REPORTED_NO_GREETING],
         speak_about_cavern_report,
     );
     handlers.register(
@@ -153,9 +157,16 @@ fn speak_about_beacon(context: &mut DialogueContextMut<'_>) -> ReplyId {
 
 fn speak_about_cavern_report(context: &mut DialogueContextMut<'_>) -> ReplyId {
     let quest = &mut context.journal;
+    // A caravan member who died before this report keeps *Greet the
+    // Caravan* from ever starting; announcing its start would be false.
+    let greet = quest.can_start(GREET_THE_CARAVAN, QuestAction::AcceptedGreetCaravan);
     quest.record(QuestAction::ReportedCavernHushcaps);
-    quest.record(QuestAction::AcceptedGreetCaravan);
-    CAVERN_REPORTED
+    if greet {
+        quest.record(QuestAction::AcceptedGreetCaravan);
+        CAVERN_REPORTED
+    } else {
+        CAVERN_REPORTED_NO_GREETING
+    }
 }
 
 fn speak_about_cavern(context: &mut DialogueContextMut<'_>) -> ReplyId {
