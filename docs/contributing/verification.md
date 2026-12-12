@@ -285,6 +285,16 @@ The remaining captures cover the overlook encounter, the north trail and the cro
 - `north-trail.png` shows the aurora and the separation between successive rows of waystones.
 - `crossing-inn.png` shows the porch and amber windows from the road.
 
+The same run captures four views along the approach to the overlook.
+To refresh the [crossing design image](../design/crossing.md),
+combine those views in travel order with ImageMagick from the repository root.
+
+```sh
+magick docs/images/overlook-rim.png docs/images/overlook-fins.png \
+  docs/images/overlook-spur.png docs/images/overlook-waystone.png \
+  -append -quality 90 docs/design/images/overlook-approach.jpg
+```
+
 For Map tab work, capture only the map views:
 
 ```sh

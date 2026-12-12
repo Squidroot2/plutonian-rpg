@@ -6,7 +6,7 @@ from itertools import pairwise
 
 import bpy
 import perimeter
-from asset_helpers import box, ico, material
+from asset_helpers import box, cone, ico, material
 from mathutils import Vector
 
 MODELS = [
@@ -296,7 +296,70 @@ def cairn(box, ico, basalt, bronze, pale):
     block(box, 'Cairn lamp', (-101, FLOOR + 2.10, 86.6), (0.28, 0.27, 0.28), pale)
 
 
+def ice_ridge(name, sections, basalt, frost):
+    """Sweep a solid ridge westward, with a broken frost cap above steep basalt faces."""
+    vertices, faces, materials = [], [], []
+    for x, z, half_width, height, tilt in sections:
+        base = FLOOR - 0.5
+        crest = FLOOR + height
+        shoulder = half_width * 0.55
+        vertices.extend(
+            [
+                (x, base, z - half_width),
+                (x, crest - tilt, z - shoulder),
+                (x, crest + tilt, z + shoulder),
+                (x, base, z + half_width),
+            ]
+        )
+    for start in range(0, len(vertices) - 4, 4):
+        for side in range(4):
+            a, b = start + side, start + (side + 1) % 4
+            faces.extend([(a, a + 4, b), (b, a + 4, b + 4)])
+            materials.extend([1 if side == 1 else 0] * 2)
+    end = len(vertices) - 1
+    faces.extend([(0, 1, 2, 3), (end, end - 1, end - 2, end - 3)])
+    perimeter.mesh(name, vertices, faces, [basalt, frost], materials + [0, 0])
+
+
 def overlook(basalt, frost, box, bronze, pale):
+    # Tie the roadside ridge into the rim so there is no lane behind the first ice fins.
+    ice_ridge(
+        'Flats solid Roadside ridge',
+        [
+            (-58, 42, 3.5, 8, 1),
+            (-62, 49, 4, 7, -1.4),
+            (-67, 52, 3, 5, 0.8),
+            (-73, 56, 4, 8, -0.7),
+            (-79, 57, 4, 6, 1.2),
+            (-87, 61, 4, 7, -1),
+            (-94, 64, 3, 9, 1.5),
+            (-100, 68, 3.5, 5, -0.6),
+            (-104, 70, 3, 7, 1),
+            (-106.5, 71, 2, 5, -0.8),
+        ],
+        basalt,
+        frost,
+    )
+    # Overlap the ridge from the opposite bank. The return walk turns between the two ends.
+    ice_ridge(
+        'Flats solid Overlook spur',
+        [
+            (-104, 61, 1.6, 5, 0.7),
+            (-107, 61.5, 2, 8, -1),
+            (-110, 63, 2.5, 7, 1),
+            (-114, 66, 3, 10, -1),
+        ],
+        basalt,
+        frost,
+    )
+
+    # A taller trail light picks out the turn onto the grade beyond the low road lamps.
+    x, z = -112, 98
+    cone('Flats solid Overlook waystone', (x, -z, FLOOR + 1.3), 0.56, 2.8, basalt, 0.30)
+    for height in (2.48, 3.36):
+        cone('Trail lamp band', (x, -z, FLOOR + height), 0.39, 0.14, bronze, 0.36)
+    ico('Waystone lamp', (x, -z, FLOOR + 2.92), (0.32, 0.32, 0.48), pale, 2)
+
     # Leave a continuous path beneath the east face from the valley to the grade.
     sections = [
         (-115, 100, FLOOR - 0.05, 3),

@@ -172,15 +172,22 @@ pub(super) fn check_rim(
         .expect("mapped Listening Flats rim")
         .kind
         .points();
-    let filter = SpatialQueryFilter::from_excluded_entities(colliders.iter().filter(|entity| {
-        !std::iter::once(*entity)
-            .chain(parents.iter_ancestors(*entity))
-            .any(|ancestor| {
-                names
-                    .get(ancestor)
-                    .is_ok_and(|name| name.as_str() == "Perimeter solid Listening Flats cliffs")
-            })
-    }));
+    let terrain_filter = |meshes: &[&str]| {
+        SpatialQueryFilter::from_excluded_entities(colliders.iter().filter(|entity| {
+            !std::iter::once(*entity)
+                .chain(parents.iter_ancestors(*entity))
+                .any(|ancestor| {
+                    names
+                        .get(ancestor)
+                        .is_ok_and(|name| meshes.contains(&name.as_str()))
+                })
+        }))
+    };
+    check_valley_sightlines(
+        &spatial,
+        &terrain_filter(&["Flats solid Roadside ridge", "Flats solid Overlook spur"]),
+    );
+    let filter = terrain_filter(&["Perimeter solid Listening Flats cliffs"]);
     for [a, b] in rim.array_windows::<2>() {
         let (a, b) = (Vec3::from(*a).xz(), Vec3::from(*b).xz());
         let edge = b - a;
@@ -199,6 +206,26 @@ pub(super) fn check_rim(
     }
 }
 
+fn check_valley_sightlines(spatial: &SpatialQuery, filter: &SpatialQueryFilter) {
+    const MAX_VIEW_M: f32 = 20.0;
+    // Eye-level views along the old gaps at the rim, between the fins and beside the cliff.
+    for (x, z, bearing) in [
+        (-57.705, 50.127, 291.0_f32),
+        (-66.671, 61.612, 314.0),
+        (-105.668, 77.450, 347.0),
+    ] {
+        let eye = Vec3::new(x, FLATS_FLOOR + PLAYER_GROUND_OFFSET + 0.65, z);
+        for angle in [bearing - 10.0, bearing, bearing + 10.0] {
+            let forward = Quat::from_rotation_y(-angle.to_radians()) * Dir3::NEG_Z;
+            let hit = spatial.cast_ray(eye, forward, MAX_VIEW_M, true, filter);
+            assert!(
+                hit.is_some(),
+                "open valley approach from {eye} facing {angle} degrees"
+            );
+        }
+    }
+}
+
 #[test]
 fn the_east_flank_leads_from_the_valley_floor_back_to_the_lip() {
     let mut app = crate::headless::playing_game();
@@ -209,8 +236,11 @@ fn the_east_flank_leads_from_the_valley_floor_back_to_the_lip() {
     queue_key(&mut app, KeyCode::KeyW, "w", ButtonState::Pressed);
     queue_key(&mut app, KeyCode::ShiftLeft, "", ButtonState::Pressed);
     for point in [
-        (-109.0, 60.0),
-        (-107.5, 71.0),
+        (-103.0, 58.0),
+        (-102.5, 61.5),
+        (-103.0, 64.5),
+        (-107.8, 67.0),
+        (-108.0, 71.0),
         (-107.5, 89.0),
         (-109.0, 101.5),
         (-115.0, 101.5),

@@ -120,6 +120,8 @@ pub(super) enum ShotStep {
     WaitTrailCapture(Entity),
     SettleInn(u8),
     WaitInnCapture(Entity),
+    SettleApproach(usize, u8),
+    WaitApproachCapture(usize, Entity),
     OpenMap(map::View),
     SettleMap(map::View, u8),
     WaitMapCapture(map::View, Entity),
@@ -426,6 +428,7 @@ struct WorldDrive<'w, 's> {
     keys: ResMut<'w, ButtonInput<KeyCode>>,
     dialogue: Res<'w, Dialogue>,
     notice: Res<'w, crate::experience::ExperienceNotice>,
+    level_banners: Query<'w, 's, (), With<crate::level_up::LevelBanner>>,
     nearby: Res<'w, Nearby>,
     menu: Res<'w, PlayerMenu>,
     spatial: SpatialQuery<'w, 's>,
@@ -553,6 +556,22 @@ fn drive_world(mut drive: WorldDrive) {
     }
 }
 
+// Road to the overlook, in the order used by the crossing design image.
+const APPROACH_VIEWS: [(&str, f32, f32, f32); 4] = [
+    ("overlook-rim.png", -57.705, 50.127, 291.0),
+    ("overlook-fins.png", -66.671, 61.612, 314.0),
+    ("overlook-spur.png", -105.668, 77.450, 347.0),
+    ("overlook-waystone.png", -107.5, 89.0, 195.0),
+];
+
+fn approach_view(drive: &mut WorldDrive, index: usize) -> (Vec3, Vec3, f32) {
+    let (_, x, z, bearing) = APPROACH_VIEWS[index];
+    let probe = Vec3::new(x, 3.0, z);
+    let forward = Quat::from_rotation_y(-bearing.to_radians()) * Vec3::NEG_Z;
+    *drive.step = ShotStep::SettleApproach(index, SETTLE_FRAMES);
+    (probe, probe + forward * 10.0, 0.12)
+}
+
 fn drive_landscapes(drive: &mut WorldDrive) {
     let (probe, target, pitch) = match *drive.step {
         ShotStep::WaitCavernCapture(entity) if drive.captures.get(entity).is_err() => {
@@ -654,8 +673,30 @@ fn drive_landscapes(drive: &mut WorldDrive) {
             );
         }
         ShotStep::WaitInnCapture(entity) if drive.captures.get(entity).is_err() => {
-            drive.exit.write(AppExit::Success);
+            approach_view(drive, 0)
+        }
+        ShotStep::SettleApproach(index, remaining) => {
+            if drive.notice.text.is_some() || !drive.level_banners.is_empty() {
+                return;
+            }
+            if remaining > 0 {
+                *drive.step = ShotStep::SettleApproach(index, remaining - 1);
+            } else {
+                let entity = capture_to(
+                    &mut drive.commands,
+                    &drive.out_dir.0,
+                    APPROACH_VIEWS[index].0,
+                );
+                *drive.step = ShotStep::WaitApproachCapture(index, entity);
+            }
             return;
+        }
+        ShotStep::WaitApproachCapture(index, entity) if drive.captures.get(entity).is_err() => {
+            if index + 1 == APPROACH_VIEWS.len() {
+                drive.exit.write(AppExit::Success);
+                return;
+            }
+            approach_view(drive, index + 1)
         }
         _ => return drive_ui_steps(drive),
     };

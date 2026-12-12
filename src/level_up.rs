@@ -34,7 +34,7 @@ const SPARK_HEIGHT_M: f32 = 1.95;
 const SPARK_HEIGHT_VARIATION_M: f32 = 0.38;
 
 #[derive(Component)]
-struct LevelBanner {
+pub(crate) struct LevelBanner {
     elapsed: f32,
 }
 
