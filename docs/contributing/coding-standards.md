@@ -155,6 +155,80 @@ and skip a component write
 when the value is already
 current.**
 
+## Change-detection hygiene for per-frame systems
+
+**A per-frame system must not take `&mut` on a shared
+resource it does not mutate in that call.
+Taking `&mut` — including passing `&mut res` to a helper
+that takes `&mut T`, or any `DerefMut` of a `ResMut` —
+bumps the resource's change tick
+whether or not anything changed.
+Every downstream `is_changed()` or `Changed<T>` gate
+then reruns on idle frames.**
+
+#610 shipped exactly this way, fixed by #612:
+`award_experience` passed `&mut journal` to the discovery
+syncs every frame,
+so the quest journal marked changed
+on every idle frame,
+journal-gated refreshes reran,
+and dialogue mouse input broke
+while keyboard kept working.
+
+So, per frame:
+
+- take `&mut` only when the call actually mutates;
+- if a helper mutates only sometimes,
+  make "did it record" observable at the call site —
+  return whether it recorded,
+  or bump a semantic revision only on a real change;
+- run such helpers under `bypass_change_detection()`,
+  and, where consumers still key on the tick,
+  call `set_changed()` only on a recorded change —
+  never mark a resource that was merely probed,
+  drained, or already current.
+
+Spurious marking is not only wasted work.
+UI gates keyed on `is_changed()`/`Changed<T>` refresh work
+that may despawn and respawn entities,
+so an idle frame can break picking identity
+and scroll state, not just cost a rebuild.
+The dialogue panel tests pin this:
+idle award frames must leave the panel, its buttons,
+and the journal's change tick untouched
+([`src/ui/dialogue_ui.rs`](../../src/ui/dialogue_ui.rs)).
+
+Prefer a semantic version over the change tick
+where a gate decides rebuilds:
+
+- a revision counter compared against a `Local` copy —
+  `QuestJournal::revision()` in
+  [`src/quest.rs`](../../src/quest.rs)
+  is bumped by `record()` only when progress changed,
+  and `take_completion_xp()` deliberately never bumps it;
+- or an availability signature compared for equality —
+  `TopicsSignature` in
+  [`src/ui/dialogue_ui.rs`](../../src/ui/dialogue_ui.rs)
+  (dialogue revision, ordered available topics,
+  trade availability, charm rank),
+  where a signature-identical record leaves the panel,
+  scroll pane, and buttons untouched.
+
+The working precedents sit in `award_experience`
+([`src/experience/experience.rs`](../../src/experience/experience.rs)):
+
+- `journal.bypass_change_detection().take_completion_xp()` —
+  draining the transient completion reward is not a change;
+- the discovery syncs, called on the bypassed journal:
+  `sync_discovery_quest` in
+  [`src/worm_nest.rs`](../../src/worm_nest.rs)
+  and `sync_crossing_discoveries` in
+  [`src/crossing/caravan.rs`](../../src/crossing/caravan.rs).
+  Both record only on first discovery,
+  so `record()` — and the revision bump —
+  fire exactly then,
+  and idle frames record nothing.
+
 ## Reuse before adding
 
 **Look for an existing helper,
