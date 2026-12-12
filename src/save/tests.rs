@@ -3004,6 +3004,8 @@ fn the_cavern_quest_restores_its_current_step_and_completion_without_repeating_x
     assert!(restored.is_complete(CONTAIN_THE_HUSHCAPS));
     assert_eq!(restored.take_completion_xp(), 150);
     restored.record(QuestAction::CaravanArrived);
+    assert!(!restored.expects(QuestAction::ShowedTovanMycelium));
+    restored.record(QuestAction::AcceptedTovanMycelium);
     assert!(restored.expects(QuestAction::ShowedTovanMycelium));
     restored.record(QuestAction::ShowedTovanMycelium);
     assert!(restored.is_complete(crate::quest::TOVANS_MYCELIUM));

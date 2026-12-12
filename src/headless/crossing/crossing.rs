@@ -239,10 +239,8 @@ fn wait_for_caravan(app: &mut App) {
         let journal = world.resource::<QuestJournal>();
         let arrived = journal.has_occurred(QuestAction::CaravanArrived);
         assert_eq!(caravan.is_parked(), arrived);
-        assert_eq!(
-            journal.status(TOVANS_MYCELIUM),
-            arrived.then_some(QuestStatus::Active)
-        );
+        // Arrival alone no longer starts the quest; Tovan's greeting does.
+        assert_eq!(journal.status(TOVANS_MYCELIUM), None);
         arrived
     });
     assert_waiting_residents(app.world_mut());
@@ -361,7 +359,16 @@ fn trade_with_tovan(app: &mut App) {
             ..
         })
     ));
-    tap_key(app, KeyCode::Enter, "");
+    tap_key(app, KeyCode::Enter, ""); // Greetings: accept the quest.
+    {
+        let world = app.world();
+        let journal = world.resource::<QuestJournal>();
+        assert_eq!(journal.status(TOVANS_MYCELIUM), Some(QuestStatus::Active));
+        assert!(world.actor_data::<Inventory>().count(ItemKind::Mycelium) > 0);
+        assert!(!world.resource::<ShopUnlocks>().tovan);
+    }
+    tap_key(app, KeyCode::Enter, ""); // Back to topics.
+    tap_key(app, KeyCode::Enter, ""); // Show the samples.
     let world = app.world();
     assert!(
         world

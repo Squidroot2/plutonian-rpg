@@ -10,7 +10,8 @@ Nemi offers two repeatable lore topics and conversational choices for the beacon
   Quest choices reflect the current objective and the contents of the backpack.
   The offer to help gives way to an offer to hand over the core when it is carried.
   The Hushcap report gives way to directions to the caverns or the caravan.
-  Tovan examines five samples once he reaches his workshop.
+  Tovan's greeting, once he reaches his workshop, starts his Mycelium quest,
+  and he examines five samples once they are brought to him.
   Isera offers the crossing-loop walk once the caravan has parked,
   and takes the report after the overlook has been stood.
   Once the overlook has been stood, Nemi can be asked about footsteps returning from ahead.

@@ -147,7 +147,8 @@ and prepares the player for the next outing.
 
 1. *Contain the Hushcaps* asks for cavern defeats.
    The final defeat opens the southwest gate and the caravan comes in.
-2. *Mycelium for the Workshop* asks the player to bring Tovan the Mycelium the Hushcaps drop.
+2. Greeting Tovan starts *Mycelium for the Workshop*,
+   which asks the player to bring Tovan the Mycelium the Hushcaps drop.
    Players who need more can return to the caverns after the Hushcaps respawn.
    Tovan examines and buys the samples,
    then permanently opens his shop for trade.

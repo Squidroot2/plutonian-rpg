@@ -122,6 +122,7 @@
             id: "tovan",
             name: "Tovan",
             topics: [
+                (id: "greetings", label: "Greetings", reply: Quest),
                 (id: "show_mycelium", label: "I brought five Mycelium samples.", reply: Quest),
                 (id: "trade", label: "Trade", reply: Trade),
                 (id: "learn_crafting", label: "Can you teach me to make healing potions?", reply: Quest),
@@ -129,6 +130,7 @@
                 (id: "craft", label: "What do you make?", reply: Text("I fit fired stone over old Relay alloy. The panels ring when I tap them. I know by ear which ones will hold through the long dark.")),
             ],
             replies: [
+                (id: "mycelium_offered", text: "I have heard that you have put down some hushcap. I hope you collected their mycellium. It is useful materials. I would be willing to pay, if you were willing to trade."),
                 (id: "samples_needed", text: "I need five together in your pack before I can buy the lot and inspect them."),
                 (id: "samples_examined", text: "See where the pale threads turn inward? They were growing toward the warm gate channels. I know which seams to watch now.\n\nHere is your scrip for the five samples. My workshop stock is open whenever you need pouches, scrap, or methane ice. If you'd rather make your own healing potions, ask me how.\n\nQUEST COMPLETE / MYCELIUM FOR THE WORKSHOP"),
                 (id: "crafting_taught", text: "Here's my healing potion recipe. I sell methane ice, but you'll need to gather Mycelium from the Hushcaps. Use the station here in my workshop and tell me when you've made the potions.\n\nQUEST STARTED / LEARN TO CRAFT\nRECIPE LEARNED / HEALING POTION"),

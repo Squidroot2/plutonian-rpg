@@ -55,6 +55,8 @@ pub(crate) const OVERLOOK_AUDITOR_POST: Vec3 = Vec3::new(-115.0, 9.5, 70.0);
 /// the meeting day, interviewing the caravan (feet origin, grounded by probe).
 pub(crate) const COURTYARD_AUDITOR_POST: Vec3 = Vec3::new(-30.0, 2.0, 22.6);
 const TOVAN_PURSE: u64 = 300;
+const GREETINGS: &str = "greetings";
+const MYCELIUM_OFFERED: ReplyId = ReplyId("mycelium_offered");
 const SHOW_MYCELIUM: &str = "show_mycelium";
 const SAMPLES_NEEDED: ReplyId = ReplyId("samples_needed");
 const SAMPLES_EXAMINED: ReplyId = ReplyId("samples_examined");
@@ -97,6 +99,21 @@ const SUPPORT_PROBE_Y: f32 = 2.0;
 const SUPPORT_PROBE_RANGE_M: f32 = 5.0;
 
 pub(crate) fn register_topics(handlers: &mut DialogueRegistry) {
+    handlers.register(
+        TOVAN,
+        GREETINGS,
+        |context| {
+            context.journal.has_occurred(QuestAction::CaravanArrived)
+                && context
+                    .journal
+                    .can_start(TOVANS_MYCELIUM, QuestAction::AcceptedTovanMycelium)
+        },
+        &[MYCELIUM_OFFERED],
+        |context| {
+            context.journal.record(QuestAction::AcceptedTovanMycelium);
+            MYCELIUM_OFFERED
+        },
+    );
     handlers.register(
         TOVAN,
         SHOW_MYCELIUM,
@@ -1137,6 +1154,8 @@ mod tests {
         assert_eq!(journal.status(TOVANS_MYCELIUM), None);
 
         journal.record(QuestAction::CaravanArrived);
+        assert_eq!(journal.status(TOVANS_MYCELIUM), None);
+        journal.record(QuestAction::AcceptedTovanMycelium);
         assert!(journal.expects(QuestAction::ShowedTovanMycelium));
 
         let items = test_items();

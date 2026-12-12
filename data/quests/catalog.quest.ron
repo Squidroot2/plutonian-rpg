@@ -153,7 +153,7 @@
         outpost_only: true,
         requires_beacon: true,
         depends_on: ["tovan"],
-        starts_when: [Action(CaravanArrived)],
+        starts_when: [Action(AcceptedTovanMycelium)],
         first_objective: "bring_mycelium",
         objectives: [
             (
