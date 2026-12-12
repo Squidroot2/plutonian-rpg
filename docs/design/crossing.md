@@ -22,7 +22,8 @@ The gate leaf rises with its kinematic collider and the caravan stages on suppor
 
 The Listening Flats form a separate shelf beyond the gate.
   The main road loops around ice formations and a cairn made from old wagon bells.
-  Ice fins screen the valley from the wagon road.
+  A ridge joins the outer cliffs and screens the valley from the wagon road.
+  A spur overlaps its far end so the return path bends out of sight from the road.
   A [tall cyan waystone](images/overlook-approach.jpg) draws the eye to the foot of the climb.
   The track leads up to a pair of markers above a long valley.
   The near cliff drops straight to the ice,
