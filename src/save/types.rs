@@ -184,6 +184,12 @@ pub(crate) struct SavedNpc {
 }
 
 impl SavedNpc {
+    /// An undisturbed keeper belongs at the authored counter even when the
+    /// inn moves. Preserve explicit poses for corpses and flee histories.
+    pub(super) fn use_inn_post(&self, id: NpcId) -> bool {
+        id == NpcId::Innkeeper && !self.actor.dead && self.flee == FleeState::civilian().snapshot()
+    }
+
     pub(crate) fn restore(
         &self,
         pose: &mut Transform,

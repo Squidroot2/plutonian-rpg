@@ -28,6 +28,7 @@ use crate::{
 use avian3d::prelude::*;
 use bevy::{gltf::Gltf, prelude::*};
 
+pub(crate) const FLATS_FAR_WALL_Z: f32 = 532.0;
 pub(crate) const WEST_RECOVERY_X: f32 = -135.0;
 pub(crate) const GATE_CENTER: Vec3 = Vec3::new(-30.0, 2.30, 27.2);
 pub(crate) const GATE_SIZE: Vec3 = Vec3::new(10.05, 8.7, 1.1);
@@ -37,9 +38,9 @@ pub(crate) const VELLIK_MODEL: &str = "models/vellik.glb";
 pub(crate) const WAGON_MODEL: &str = "models/crossing_wagon.glb";
 pub(crate) const GATE_ENTITY_NAME: &str = "Perimeter solid Gate leaf";
 
-pub(super) const INNKEEPER_POST: Vec3 = Vec3::new(-107.2, -1.46, 150.4);
-pub(crate) const INN_BED: Vec3 = Vec3::new(-111.0, -0.87, 151.3);
-pub(crate) const INN_AUDITOR_POST: Vec3 = Vec3::new(-110.0, -1.46, 149.0);
+pub(crate) const INNKEEPER_POST: Vec3 = Vec3::new(-105.0, -1.46, 507.0);
+pub(crate) const INN_BED: Vec3 = Vec3::new(-115.0, -0.87, 511.5);
+pub(crate) const INN_AUDITOR_POST: Vec3 = Vec3::new(-110.0, -1.46, 502.0);
 
 /// Station reserved for the auditor's future residency at the inn.
 #[derive(Component)]
@@ -237,7 +238,7 @@ fn spawn_inn_fixtures(commands: &mut Commands) {
     commands.spawn((
         SessionEntity,
         Name::new("Inn lamp"),
-        Transform::from_xyz(-109.0, 1.0, 148.0),
+        Transform::from_xyz(-109.0, 1.8, 504.0),
         PointLight {
             color: Color::srgb(1.0, 0.57, 0.28),
             range: 12.0,

@@ -89,6 +89,9 @@ rather than storing a checkpoint per bed.
 - Caravan residents’ defeated state, poses, and flee state after the wagons park, keyed by NPC ID.
 - The auditor and innkeeper’s defeated state, pose, and flee state,
   keyed by NPC ID like the caravan residents and recorded from the start of the run.
+  An undisturbed innkeeper loads at the current inn counter
+  so a change to the road cannot strand the keeper at a former site.
+  Defeated keepers and those with a flee history retain their saved poses.
 - XP contribution credit for living consequential encounters and Nemi, keyed by stable encounter
   identifiers because world loading recreates those actors.
   Disposable placements never record contribution credit.

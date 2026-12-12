@@ -226,7 +226,11 @@ impl LiveAreaRecords {
                     id,
                     LiveNpc {
                         actor: LiveActor {
-                            position: saved.actor.position,
+                            position: if saved.use_inn_post(id) {
+                                crate::crossing::INNKEEPER_POST.to_array()
+                            } else {
+                                saved.actor.position
+                            },
                             rotation: saved.actor.rotation,
                             scale: Vec3::ONE.to_array(),
                             health: 0.0,

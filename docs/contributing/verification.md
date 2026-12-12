@@ -244,7 +244,7 @@ Plain waits for elapsed time remain appropriate when no reaction deadline is ass
   plain Sleep leaves the tent checkpoint current,
   and Sleep and Save makes the inn the checkpoint,
   so a second death continues back at the inn with the saved state.
-  With screenshots enabled, it captures the tent, outpost, and death screen.
+  With screenshots enabled, it captures the tent, outpost, crossing inn exterior, and death screen.
   It prints `WORLD SMOKE PASS` on success.
   The shipped collision, chest and rack interactions, Old Relay progression and encounters,
   and checkpoint rollback run in `cargo test --locked`.

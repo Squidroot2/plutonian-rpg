@@ -135,7 +135,9 @@ fn save_at_inn_and_die_to_it(
     ));
     sleep_through_menu(
         app,
-        Vec3::new(-110.1, -0.24, 151.3),
+        checkpoint_origin(CROSSING_INN_BED)
+            .expect("inn checkpoint")
+            .arrival,
         "inn bed",
         SleepMenuChoice::SleepAndSave,
     );
@@ -233,15 +235,47 @@ fn discover_inn(app: &mut App) {
     let xp = world.actor_data::<Experience>().0;
     queue_key(app, KeyCode::KeyW, "w", ButtonState::Pressed);
     queue_key(app, KeyCode::ShiftLeft, "", ButtonState::Pressed);
+    // Keep each target within the frame budget even after sprint stamina runs out.
+    const MAX_LEG_M: f32 = 20.0;
     for waypoint in [
         (-104.0, 103.0),
         (-103.0, 114.0),
         (-104.0, 126.0),
-        (-106.0, 138.0),
+        (-104.0, 150.0),
+        (-94.0, 171.0),
+        (-70.0, 189.0),
+        (-48.0, 210.0),
+        (-39.0, 233.0),
+        (-50.0, 253.0),
+        (-74.0, 271.0),
+        (-95.0, 291.0),
+        (-104.0, 315.0),
+        (-102.0, 339.0),
+        (-87.0, 359.0),
+        (-63.0, 375.0),
+        (-51.0, 395.0),
+        (-57.0, 415.0),
+        (-77.0, 433.0),
+        (-98.0, 453.0),
+        (-109.0, 474.0),
+        (entrance.x, entrance.z),
     ] {
-        sprint_to_waypoint(app, Vec2::from(waypoint), 0.55, entrance.y);
+        let start = app.world().actor_data::<Transform>().translation.xz();
+        for target in crate::route_probe::segment_samples(start, waypoint.into(), MAX_LEG_M).skip(1)
+        {
+            sprint_to_waypoint(app, target, 0.55, entrance.y);
+        }
+        let world = app.world();
+        let position = world.actor_data::<Transform>().translation;
+        assert_eq!(
+            world
+                .resource::<Locations>()
+                .region_at(Area::Surface, position)
+                .map(|region| region.id),
+            Some(ContentId::new("listening_flats")),
+            "the inn road left the Flats at {position}"
+        );
     }
-    sprint_to_waypoint(app, entrance.xz(), 0.55, entrance.y);
     queue_key(app, KeyCode::KeyW, "w", ButtonState::Released);
     queue_key(app, KeyCode::ShiftLeft, "", ButtonState::Released);
     app.update();
@@ -327,6 +361,18 @@ fn fresh_run_death_before_first_save_reloads_at_the_starting_point() {
 fn checkpoint_at_the_inn_bed_loads_and_recovers_at_the_inn_bed() {
     let mut app = playing_game();
     app.world_mut().actor_data_mut::<PlayerName>().0 = "Inn Checkpoint".into();
+    // Simulate a saved post that no longer matches the authored inn.
+    let keeper = innkeeper(app.world_mut());
+    let post = app
+        .world()
+        .get::<Transform>(keeper)
+        .expect("keeper pose")
+        .translation;
+    app.world_mut()
+        .get_mut::<Transform>(keeper)
+        .expect("keeper pose")
+        .translation
+        .x += 2.0;
     sleep_through_menu(
         &mut app,
         Vec3::new(9.45, 0.08, -3.55),
@@ -344,6 +390,12 @@ fn checkpoint_at_the_inn_bed_loads_and_recovers_at_the_inn_bed() {
 
     reload_checkpoint(&mut app);
     assert_at_origin(&app, CROSSING_INN_BED);
+    let restored = innkeeper(app.world_mut());
+    let pose = app
+        .world()
+        .get::<Transform>(restored)
+        .expect("restored keeper");
+    assert!(pose.translation.xz().distance(post.xz()) < 0.1);
     assert_eq!(app.world().resource::<RespawnClock>().day(), day);
     let mut checkpoints: Vec<_> = app
         .world_mut()
@@ -783,7 +835,7 @@ fn talk_to_keeper(app: &mut App) {
         .query_filtered::<Entity, With<crate::crossing::InnAuditorStation>>()
         .single(world)
         .expect("one station reserved for the auditor");
-    place_player(app, Vec3::new(-108.1, -0.24, 149.8));
+    place_player(app, Vec3::new(-105.0, -0.24, 506.0));
     for _ in 0..2 {
         tap_key(app, KeyCode::KeyE, "e");
         assert_eq!(
@@ -813,7 +865,9 @@ fn sleep_at_inn(app: &mut App) {
     world.trigger(EatFood(key));
     assert!(world.actor_data::<Meal>().has_eaten());
     world.actor_data_mut::<Health>().set_current(1.0);
-    let approach = Vec3::new(-110.1, -0.24, 151.3);
+    let approach = checkpoint_origin(CROSSING_INN_BED)
+        .expect("inn checkpoint")
+        .arrival;
     place_player(app, approach);
     assert!(
         matches!(
