@@ -2,12 +2,16 @@
 
 ## Project Structure & Module Organization
 
-This Linux desktop RPG uses Rust 2024, Bevy 0.20, and Avian 0.8.
+This Linux desktop open-world RPG uses Rust 2024, Bevy 0.20, and Avian 0.8.
   The root package is the game crate: `src/lib.rs` constructs the game and
   registers feature plugins, while `src/main.rs` parses process arguments.
   Tool crates live under `crates/`, including `crates/plutonian-assets`, `crates/plutonian-save`, and `crates/plutonian-validate`.
   Unit tests live beside their systems, and `src/smoke/` holds desktop scenarios.
   Keep Blender sources in `art/`, runtime GLBs in `assets/models/`, and asset tooling in `scripts/`.
+
+This game is early in development.
+Make sure code is architected in a way that scales.
+Do not be afraid to change things including breaking old saves and configs.
 
 ## Build, Test, and Development Commands
 
@@ -49,11 +53,12 @@ Use rustfmt, four-space indentation, `snake_case` functions and modules, and `Pa
 ## Documentation
 
 Design documents are stored in `./docs/design`.
-  What belongs in a design document — and what does not — is defined in `docs/contributing/design_docs.md`.
-  Read it before writing or editing a design document.
+Design documents should include the high level decisions, the reasoning behind those decisions, and how those features are implemented
+What belongs in a design document — and what does not — is defined in `docs/contributing/design_docs.md`.
+Read it before writing or editing a design document.
+
 How an issue is written — its structure, its labels, and its sequencing — is defined in `docs/contributing/creating_issues.md`.
   Read it before creating or editing an issue.
-  Design documents should include the high level decisions, the reasoning behind those decisions, and how those features are implemented 
 
 Documentation for players is put in Markdown files inside of `./docs/guide`
 
