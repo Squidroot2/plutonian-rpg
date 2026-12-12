@@ -25,6 +25,11 @@ def fixture_data(path):
         raise ValueError(f'{path.name} has an invalid player_name')
     if name != name.strip() or not all(char.isalnum() or char == ' ' for char in name):
         raise ValueError(f'{path.name} has an invalid player_name')
+    equipment = data.get('equipment') if isinstance(data, dict) else None
+    slots = equipment.get('slots') if isinstance(equipment, dict) else None
+    main_hand = slots.get('MainHand') if isinstance(slots, dict) else None
+    if not isinstance(main_hand, str) or not main_hand:
+        raise ValueError(f'{path.name} has no weapon equipped in MainHand')
     return data
 
 

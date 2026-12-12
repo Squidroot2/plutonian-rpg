@@ -33,7 +33,7 @@ The `caravan-arrived` scenario starts from a bed save made after the caravan has
 and Tovan's Mycelium quest is turned in.
 The Last Light, Contain the Hushcaps, and the Old Relay are complete.
 Tovan's shop is unlocked, every named NPC is alive and back at home,
-and the player has the Guard background but no gear or items.
+and the player has the Guard background and its halberd, but no other gear or items.
 It was derived from a scripted headless run rather than played by hand.
 It is the starting point for testing what follows the caravan's arrival.
 
