@@ -61,7 +61,7 @@ impl AttributeId {
         }
     }
 
-    fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Vitality => "Vitality",
             Self::Endurance => "Endurance",

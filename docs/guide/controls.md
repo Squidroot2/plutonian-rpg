@@ -66,3 +66,21 @@ The pause menu also has Resume, Load Game, Settings, Quit to Start, and Quit to 
   Quit to Start returns to the title screen, discarding progress since the last bed save.
   Losing window focus pauses the game.
   Emergency fall recovery returns you to the outpost and preserves current progress.
+
+## Developer menu
+
+Press **backtick** (`` ` ``) during play to open or close the developer menu.
+The game keeps running while you check your Area and live X, Y, Z coordinates.
+
+Use **Up/Down** to select a row.
+
+- **God mode** — Press **Enter** to toggle protection.
+  You still take damage and can fight at zero health.
+  Turning protection off at zero kills your character.
+- **Base attributes** — Press **Left/Right** to subtract or add a rank
+  without spending or refunding points.
+- **Item** — Browse the catalog with **Left/Right**.
+  Press **Enter** to add one copy to your inventory.
+
+Your next save includes item and attribute changes.
+God mode switches off when you load a character.

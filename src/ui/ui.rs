@@ -266,6 +266,7 @@ impl Plugin for GameUiPlugin {
             .expect("the monospace font asset ID must accept the monospace font");
         app.add_plugins((
             consumable_hud::ConsumableHudPlugin,
+            super::developer::DeveloperPlugin,
             dialogue_ui::DialogueUiPlugin,
             death_screen::DeathScreenPlugin,
             power_hud::PowerHudPlugin,
