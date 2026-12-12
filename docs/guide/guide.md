@@ -87,7 +87,8 @@ Head south from the outpost toward the lone glowing mushroom in South Basin,
 and follow the bend behind the ridge to Hushcap Caverns.
 Defeat five distinct cavern Hushcaps after **Contain the Hushcaps** begins.
 The fifth credited defeat clears the quest, raises the southwest gate, and lets the crossing caravan pass.
-Once the caravan returns home, Tovan asks for five Mycelium in **Mycelium for the Workshop**.
+Once the caravan returns home, greet Tovan at his workshop to begin **Mycelium for the Workshop**.
+He asks for five Mycelium samples.
 Bring five Mycelium in your backpack to Tovan in the tall-roofed workshop southwest of the beacon.
 He buys the five samples for scrip and opens his workshop supplies for trade.
 Once the caravan has parked, Isera can also send you on **Walk the Loop**.

@@ -1544,8 +1544,34 @@ fn living_tovan_unlocks_trade_after_buying_five_samples() {
     let tovan = setup_tovan_tutorial(app.world_mut());
     app.update();
 
-    // Speak to Tovan -> first eligible topic is show_mycelium (Trade is locked).
+    // Speak to Tovan -> first eligible topic is greetings, which starts the quest.
     press_interact(&mut app);
+    assert_eq!(
+        app.world().resource::<Dialogue>().selected_topic(),
+        Some("greetings")
+    );
+    assert_eq!(
+        app.world()
+            .resource::<QuestJournal>()
+            .status(TOVANS_MYCELIUM),
+        None
+    );
+    press_key(&mut app, KeyCode::Enter);
+    assert_eq!(
+        app.world().resource::<Dialogue>().text(),
+        Some(
+            "I have heard that you have put down some hushcap. I hope you collected their mycellium. It is useful materials. I would be willing to pay, if you were willing to trade."
+        )
+    );
+    {
+        let journal = app.world().resource::<QuestJournal>();
+        assert_eq!(journal.status(TOVANS_MYCELIUM), Some(QuestStatus::Active));
+        assert!(journal.expects(QuestAction::ShowedTovanMycelium));
+    }
+    assert!(!app.world().resource::<ShopUnlocks>().tovan);
+
+    // Advance past the reply back to topics -> greetings is gone, show_mycelium is first.
+    press_key(&mut app, KeyCode::Enter);
     assert_eq!(
         app.world().resource::<Dialogue>().selected_topic(),
         Some("show_mycelium")
@@ -1557,10 +1583,6 @@ fn living_tovan_unlocks_trade_after_buying_five_samples() {
             .is_complete(TOVANS_MYCELIUM)
     );
     assert!(app.world().resource::<ShopUnlocks>().tovan);
-    assert_eq!(
-        app.world().resource::<Dialogue>().selected_topic(),
-        Some("show_mycelium")
-    );
 
     // Advance past the reply back to topics -> Trade is now first eligible topic.
     press_key(&mut app, KeyCode::Enter);
@@ -1708,6 +1730,8 @@ fn tovan_teaches_crafting_and_rewards_crafted_potions_once_at_turn_in() {
         None
     );
 
+    press_key(&mut app, KeyCode::Enter); // Accept the greeting, starting the quest.
+    press_key(&mut app, KeyCode::Enter); // Continue to topics.
     press_key(&mut app, KeyCode::Enter); // Sell the samples.
     press_key(&mut app, KeyCode::Enter); // Continue to topics.
     assert!(app.world().resource::<ShopUnlocks>().tovan);
@@ -2595,6 +2619,7 @@ fn complete_crafting_prerequisite(app: &mut App) {
     let mut journal = test_relay_journal();
     for action in [
         QuestAction::CaravanArrived,
+        QuestAction::AcceptedTovanMycelium,
         QuestAction::ShowedTovanMycelium,
         QuestAction::AcceptedTovanCrafting,
     ] {
@@ -2675,7 +2700,8 @@ fn killing_tovan_before_trade_unlock_never_offers_crafting() {
     assert!(!app.world().resource::<Dialogue>().is_open());
     assert!(!app.world().resource::<ShopUnlocks>().tovan);
     let journal = app.world().resource::<QuestJournal>();
-    assert_eq!(journal.status(TOVANS_MYCELIUM), Some(QuestStatus::Failed));
+    // The greeting was never accepted, so the mycelium quest never started.
+    assert_eq!(journal.status(TOVANS_MYCELIUM), None);
     assert_eq!(journal.status(TOVANS_CRAFTING), None);
     assert!(!journal.can_start(TOVANS_CRAFTING, QuestAction::AcceptedTovanCrafting));
     assert!(

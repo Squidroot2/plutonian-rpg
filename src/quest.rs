@@ -96,6 +96,7 @@ pub(crate) enum QuestAction {
     DiscoveredInn,
     DebriefedAuditor,
     AuditorAtInn,
+    AcceptedTovanMycelium,
 }
 
 #[derive(Clone, Deserialize, PartialEq, Eq)]
@@ -1172,11 +1173,12 @@ mod tests {
             DiscoveredInn,
             DebriefedAuditor,
             AuditorAtInn,
+            AcceptedTovanMycelium,
         ];
         // With more than 16 variants, bitcode stores one byte per action.
         let encoded = [
-            33, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
-            23, 24, 25, 26, 27, 28, 29, 30, 31, 32,
+            34, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
+            23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33,
         ];
         assert_eq!(bitcode::encode(&current), encoded);
         assert_eq!(
@@ -1451,7 +1453,7 @@ mod tests {
     }
 
     #[test]
-    fn tovans_mycelium_requires_caravan_arrival_and_fails_only_when_tovan_dies_active() {
+    fn tovans_mycelium_starts_on_the_greeting_and_fails_only_when_tovan_dies_active() {
         let mut journal = test_relay_journal();
         journal.offer_cavern_report();
         journal.record(QuestAction::ReportedArchiveHushcap);
@@ -1467,14 +1469,20 @@ mod tests {
         assert!(journal.is_complete(CONTAIN_THE_HUSHCAPS));
         assert_eq!(journal.status(TOVANS_MYCELIUM), None);
 
-        // If Tovan dies before the caravan arrives, the quest is never offered.
+        // If Tovan dies before the caravan arrives, the quest can never start.
         let mut dead_before = test_journal();
         assert!(!dead_before.record_npc_death(NpcId::Tovan));
         dead_before.record(QuestAction::CaravanArrived);
+        assert!(!dead_before.can_start(TOVANS_MYCELIUM, QuestAction::AcceptedTovanMycelium));
+        dead_before.record(QuestAction::AcceptedTovanMycelium);
         assert_eq!(dead_before.status(TOVANS_MYCELIUM), None);
 
-        // Once the caravan arrives with Tovan alive, the quest starts and fails without doom if he dies.
+        // The caravan arriving does not start the quest;
+        // accepting Tovan's greeting does, and the quest then fails without doom if he dies.
         journal.record(QuestAction::CaravanArrived);
+        assert_eq!(journal.status(TOVANS_MYCELIUM), None);
+        assert!(!journal.expects(QuestAction::ShowedTovanMycelium));
+        journal.record(QuestAction::AcceptedTovanMycelium);
         assert_eq!(journal.status(TOVANS_MYCELIUM), Some(QuestStatus::Active));
         assert!(journal.expects(QuestAction::ShowedTovanMycelium));
         assert!(!journal.record_npc_death(NpcId::Tovan));

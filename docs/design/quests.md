@@ -144,7 +144,7 @@ Restoring the beacon and leaving through the Relay hatch after reading the surve
   Defeats credited during the report step stay recorded while the report remains current.
   The fifth credited defeat opens the southwest gate for the caravan, and completion awards the quest's catalog XP.
   The quest asks only for the defeats; it does not mention Mycelium.
-  The Mycelium ask is Tovan's own follow-on quest once the caravan arrives — see [Shops, Scrip, and Charm](shops.md).
+  The Mycelium ask is Tovan's own follow-on quest, started by greeting him once the caravan arrives — see [Shops, Scrip, and Charm](shops.md).
   Tovan is a depended-on NPC for that follow-on quest: if he dies it cannot be completed, and there is no alternative examiner.
 
 ## Learn to Cook
