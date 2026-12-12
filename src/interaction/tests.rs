@@ -16,7 +16,9 @@ use crate::{
     dialogue::{self, Dialogue, DialogueCatalog, DialogueClick, DialogueRegistry, Speaker},
     experience::{Experience, ExperiencePlugin},
     food::{EatFood, Meal},
-    headless_harness::{SleepMenuChoice, place_player, sleep_through_menu, step_until, tap_key},
+    headless_harness::{
+        SleepMenuChoice, place_player, sleep_through_menu, step_until, tap_key, tent_bed,
+    },
     inventory::{Inventory, ItemKind, Pickup},
     nemi::{
         self,
@@ -2657,12 +2659,7 @@ fn request_braised_worm(app: &mut App) {
 
 fn sleep_during_cooking_lesson(app: &mut App) {
     let world = app.world_mut();
-    world.resource_mut::<ActiveBed>().0 = Some(
-        world
-            .query_filtered::<Entity, With<crate::save::CheckpointBed>>()
-            .single(world)
-            .expect("starting tent bed"),
-    );
+    world.resource_mut::<ActiveBed>().0 = Some(tent_bed(world));
     world
         .resource_mut::<NextState<GameState>>()
         .set(GameState::SleepMenu);

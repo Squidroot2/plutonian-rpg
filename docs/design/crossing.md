@@ -52,7 +52,8 @@ Amber overhead lamps light the rack and the bunks in separate pools,
   echoing the amber panes behind the viewport grilles.
 Both rack slots hold a weapon upright by its grip,
   so a guard can reach a shortsword or a polearm at the same height.
-The player’s own cot is the save point.
+The player’s own cot in the starting tent is a save point,
+as is the inn bed.
 
 The bed checkpoint preserves defeated state, defeated poses, and active flee state.
 Living caravan residents load at full health.

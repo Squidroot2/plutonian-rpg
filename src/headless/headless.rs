@@ -5,7 +5,7 @@ pub(crate) use crate::headless_harness::app;
 pub(crate) use crate::headless_harness::step_until;
 use crate::headless_harness::{
     encounter, gather_pickup, load_session, place_player, placed_pickups, save_at_checkpoint_bed,
-    tap_key,
+    tap_key, tent_bed,
 };
 use crate::{
     GameState,
@@ -25,7 +25,7 @@ use crate::{
         CONTAIN_THE_HUSHCAPS, OLD_RELAY, QuestAction, QuestJournal, QuestStatus,
         REST_BEFORE_THE_RELAY,
     },
-    save::{CheckpointBed, EncounterId, RunSave, SaveAtBed},
+    save::{EncounterId, RunSave, SaveAtBed},
     storage::{ChestId, ChestStorage, WeaponRackStorage},
     trading::Scrip,
     world::{Area, WorldLayout},
@@ -807,13 +807,7 @@ fn sleeping_heals_in_place_until_disposable_encounters_are_due_for_renewal() {
     });
     app.update();
     assert!(app.world().get::<Dead>(worm).is_some());
-    let bed = {
-        let world = app.world_mut();
-        world
-            .query_filtered::<Entity, With<CheckpointBed>>()
-            .single(world)
-            .expect("bed")
-    };
+    let bed = tent_bed(app.world_mut());
     for day in 1..=6 {
         let world = app.world_mut();
         world
@@ -1301,10 +1295,7 @@ fn bed_save_death_and_reload_restore_the_world() {
     ));
     assert_eq!(world.actor_data::<Player>().area, Area::Surface);
     assert!(world.get::<Dead>(world.player_entity()).is_none());
-    let bed = world
-        .query_filtered::<Entity, With<CheckpointBed>>()
-        .single(world)
-        .expect("outpost has a bed");
+    let bed = tent_bed(world);
     world.write_message(SaveAtBed(bed));
     app.update();
     assert!(

@@ -2098,10 +2098,7 @@ fn a_meal_benefits_both_pools_survives_loading_and_ends_on_sleep() {
             .actor_data_mut::<Inventory>()
             .add(ItemKind::Mycelium, 2, test_items())
     );
-    let bed = world
-        .query_filtered::<Entity, With<CheckpointBed>>()
-        .single(world)
-        .expect("outpost bed");
+    let bed = crate::headless_harness::tent_bed(world);
     world.write_message(SaveAtBed(bed));
     app.update();
 
@@ -3255,6 +3252,117 @@ fn title_mouse_and_keyboard_load_a_saved_run_and_start_leaves_the_slot_intact() 
             .as_mut()
             .expect("a title app from the load loop"),
     );
+}
+
+#[test]
+fn title_and_pause_pickers_load_older_and_newer_files_at_their_own_beds() {
+    let dir = TestDirectory::new();
+    let (mut world, tent_bed, _, _) = bed_world(dir.path());
+    assert!(
+        world
+            .actor_data_mut::<Inventory>()
+            .add(ItemKind::Battery, 3, test_items())
+    );
+    interact_with(&mut world, tent_bed);
+    let tent_path = dir.path();
+    set_save_modified(&tent_path, 100);
+
+    let inn_bed = world.spawn(CheckpointBed(CROSSING_INN_BED)).id();
+    assert!(
+        world
+            .actor_data_mut::<Inventory>()
+            .remove(ItemKind::Battery, 3)
+    );
+    assert!(
+        world
+            .actor_data_mut::<Inventory>()
+            .add(ItemKind::Scrap, 2, test_items())
+    );
+    interact_with(&mut world, inn_bed);
+    let inn_path = dir.path();
+    set_save_modified(&inn_path, 200);
+    assert_ne!(tent_path, inn_path);
+
+    // The pause picker opens on the newest file: the inn checkpoint.
+    let newer = picker_loaded_checkpoint(&dir.0, false, false);
+    assert_eq!(newer.checkpoint_bed, CROSSING_INN_BED);
+    assert_eq!(newer.inventory.count(ItemKind::Battery), 0);
+    assert!(newer.inventory.count(ItemKind::Scrap) >= 2);
+
+    // The title picker steps down to the older file: the tent checkpoint.
+    let older = picker_loaded_checkpoint(&dir.0, true, true);
+    assert_eq!(older.checkpoint_bed, STARTING_TENT_BED);
+    assert_eq!(older.inventory.count(ItemKind::Battery), 3);
+    assert_eq!(older.inventory.count(ItemKind::Scrap), 0);
+}
+
+fn set_save_modified(path: &Path, seconds: u64) {
+    File::options()
+        .write(true)
+        .open(path)
+        .expect("open save to set its time")
+        .set_times(
+            fs::FileTimes::new().set_modified(UNIX_EPOCH + std::time::Duration::from_secs(seconds)),
+        )
+        .expect("set save modified time");
+}
+
+/// Open the save picker on the title or pause screen, optionally step
+/// down to the older file, confirm with Menu Action, and return the
+/// checkpoint the picker loaded.
+fn picker_loaded_checkpoint(dir: &Path, title: bool, older: bool) -> Snapshot {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default(), StatesPlugin))
+        .init_asset::<Image>()
+        .insert_state(if title {
+            GameState::Title
+        } else {
+            GameState::Paused
+        })
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<crate::controls::Keybinds>()
+        .init_resource::<SettingsMenu>()
+        .init_resource::<RunSave>()
+        .insert_resource(test_items().clone())
+        .insert_resource(crate::content::test_placements().clone())
+        .insert_resource(crate::content::test_powers().clone())
+        .insert_resource(crate::content::test_recipes().clone())
+        .insert_resource(SaveSlot::open(Some(dir.to_owned())))
+        .add_plugins(TitlePlugin);
+    if title {
+        app.world_mut()
+            .insert_resource(crate::content::test_backgrounds().clone());
+    }
+    app.update();
+    app.world_mut()
+        .resource_mut::<crate::ui::title::picker::SavePicker>()
+        .open();
+    app.update();
+    if older {
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::ArrowDown);
+        app.update();
+        app.update();
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset_all();
+    }
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::Enter);
+    app.update();
+    app.update();
+    assert_eq!(
+        *app.world().resource::<State<GameState>>().get(),
+        GameState::Loading,
+        "the picker must load the selected save"
+    );
+    app.world()
+        .resource::<RunSave>()
+        .checkpoint()
+        .expect("picker loaded checkpoint")
+        .clone()
 }
 
 /// Type a name on the title screen, then confirm the profession question.

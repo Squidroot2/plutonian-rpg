@@ -7,7 +7,7 @@ use crate::{
     interaction::{InteractionTarget, Nearby},
     inventory::Pickup,
     player::{PLAYER_GROUND_OFFSET, Player, PlayerWorldExt},
-    save::{CheckpointBed, EncounterId, RespawnClock, SaveAtBed, SaveNotice},
+    save::{CheckpointBed, EncounterId, RespawnClock, STARTING_TENT_BED, SaveAtBed, SaveNotice},
     world::{Area, transfer::Transfer},
 };
 use bevy::{
@@ -253,15 +253,23 @@ pub(crate) fn gather_pickup(app: &mut App, id: ContentId, horizontal_offset_m: f
     );
 }
 
+/// The starting tent's checkpoint bed entity. The shipped world has
+/// other checkpoint beds too, so callers that mean the tent bed must
+/// select it by its stable identity rather than assuming it is alone.
+pub(crate) fn tent_bed(world: &mut World) -> Entity {
+    world
+        .query::<(Entity, &CheckpointBed)>()
+        .iter(world)
+        .find_map(|(entity, bed)| (bed.0 == STARTING_TENT_BED).then_some(entity))
+        .expect("starting tent bed")
+}
+
 /// Request a checkpoint save at the outpost bed without opening the sleep
 /// menu or entering `Sleeping`. Tests that need the menu itself use
 /// [`sleep_through_menu`] instead.
 pub(crate) fn save_at_checkpoint_bed(app: &mut App) {
     let world = app.world_mut();
-    let bed = world
-        .query_filtered::<Entity, With<CheckpointBed>>()
-        .single(world)
-        .expect("outpost bed");
+    let bed = tent_bed(world);
     world.write_message(SaveAtBed(bed));
     app.update();
 }

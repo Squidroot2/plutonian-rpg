@@ -13,7 +13,7 @@ mod worm_nest;
 pub(crate) use headless::*;
 use transfer::*;
 
-use crate::headless_harness::{encounter, load_session, queue_key, tap_key};
+use crate::headless_harness::{encounter, load_session, queue_key, tap_key, tent_bed};
 use crate::{
     GameState,
     combat::{Dead, Health, Hit},
@@ -24,7 +24,7 @@ use crate::{
     inventory::{Inventory, ItemKind},
     player::{CharacterProgress, Player, PlayerWorldExt},
     quest::{QuestAction, QuestJournal, QuestStatus},
-    save::{CheckpointBed, EncounterId, RunSave, SaveAtBed},
+    save::{EncounterId, RunSave, SaveAtBed},
     world::{Area, WorldLayout},
 };
 use avian3d::prelude::*;

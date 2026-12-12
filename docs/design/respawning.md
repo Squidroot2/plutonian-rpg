@@ -50,8 +50,9 @@ Its death does not start or reset the area's renewal clock.
 The snapshot carries a day counter that starts at zero.
 Sleeping at either bed advances it by one.
 Both sleep choices restore every living actor in every area to full health.
-Sleep and Save at the starting tent also writes a checkpoint,
-which restores living actors at full health when loaded.
+Sleep and Save at any bed also writes a checkpoint at that bed,
+which restores living actors at full health when loaded,
+with the player spawned at that bed.
 There is no real-time clock,
 and nothing respawns from play time alone.
 
