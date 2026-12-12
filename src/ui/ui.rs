@@ -1156,10 +1156,12 @@ fn refresh_prompt(
     log: Res<PlayerMenu>,
     notice: Res<SaveNotice>,
     mut prompts: Query<&mut Text, With<StatusText>>,
+    mut seen_journal: Local<Option<u64>>,
 ) {
+    let journal_changed = *seen_journal != Some(quest.revision());
     if !(state.is_changed()
         || status.is_changed()
-        || quest.is_changed()
+        || journal_changed
         || log.is_changed()
         || dungeon.is_changed()
         || dialogue.is_changed()
@@ -1182,6 +1184,7 @@ fn refresh_prompt(
         GameState::Playing if !dialogue.is_open() && !log.is_open() => {
             if let Some(notice) = notice.text {
                 **text = notice.into();
+                *seen_journal = Some(quest.revision());
                 return;
             }
             let key = bindings
@@ -1238,6 +1241,7 @@ fn refresh_prompt(
         }
         _ => String::new(),
     };
+    *seen_journal = Some(quest.revision());
 }
 
 fn refresh_pause(

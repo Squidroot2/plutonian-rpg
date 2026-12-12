@@ -487,6 +487,11 @@ impl QuestProgress {
     }
 }
 
+/// Starting revision for a fresh or restored journal.
+/// Tuning detail: consumers compare against a `Local<Option<u64>>` copy,
+/// so any starting value behaves (the first comparison always refreshes).
+const INITIAL_REVISION: u64 = 0;
+
 #[derive(Resource, Default, Clone)]
 pub(crate) struct QuestJournal {
     catalog: QuestCatalog,
@@ -496,6 +501,11 @@ pub(crate) struct QuestJournal {
     dead_npcs: BTreeSet<NpcId>,
     pending_completion_xp: u64,
     cavern_defeats: BTreeSet<ContentId>,
+    /// Transient runtime counter, never serialized.
+    /// Bumped by the mutators only when journal progress actually changes,
+    /// so UI gates can compare it against a `Local` copy
+    /// instead of Bevy change ticks.
+    revision: u64,
 }
 
 #[derive(
@@ -639,10 +649,14 @@ impl QuestJournal {
             dead_npcs: BTreeSet::new(),
             pending_completion_xp: 0,
             cavern_defeats: snapshot.cavern_defeats.clone(),
+            revision: INITIAL_REVISION,
         };
         if journal.has_occurred(QuestAction::ReturnedThroughRelayHatch) {
             journal.offer_cavern_report();
         }
+        // Loading refreshes journal-driven UI through state changes,
+        // so a restored journal starts at the initial revision.
+        journal.revision = INITIAL_REVISION;
         Ok(journal)
     }
 
@@ -722,6 +736,17 @@ impl QuestJournal {
         self.occurred.contains(&action)
     }
 
+    /// Monotonic counter bumped when journal progress changes.
+    /// Consumers compare it against a `Local` copy to gate refreshes;
+    /// `take_completion_xp` deliberately never bumps it.
+    pub(crate) fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    fn bump_revision(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
+    }
+
     /// Drain XP from new completions. Checkpoints store the resulting player XP.
     pub(crate) fn take_completion_xp(&mut self) -> u64 {
         std::mem::take(&mut self.pending_completion_xp)
@@ -764,16 +789,24 @@ impl QuestJournal {
         if changed {
             self.settle(None);
         }
+        // The new dead NPC can hide unstarted quests even when none failed.
+        self.bump_revision();
         doom
     }
 
     /// Record NPCs that are already dead when restoring a saved session without firing doom notices.
     pub(crate) fn sync_dead_npcs(&mut self, dead: impl IntoIterator<Item = NpcId>) {
-        self.dead_npcs.extend(dead);
+        let mut changed = false;
+        for npc in dead {
+            changed |= self.dead_npcs.insert(npc);
+        }
+        if changed {
+            self.bump_revision();
+        }
     }
 
     pub(crate) fn record(&mut self, action: QuestAction) {
-        self.occurred.insert(action);
+        let mut changed = self.occurred.insert(action);
         let condition = Condition::Action(action);
         for quest in &self.catalog.0 {
             let Some(progress) = self.progress.get_mut(&quest.id) else {
@@ -788,19 +821,25 @@ impl QuestJournal {
                 .find(|interrupt| interrupt.on == action)
             {
                 progress.fail(&interrupt.reason);
+                changed = true;
             } else if let Some(transition) = quest.objectives[index]
                 .transitions
                 .iter()
                 .find(|transition| transition.when == condition)
             {
                 self.pending_completion_xp += u64::from(progress.advance(quest, transition));
+                changed = true;
             }
         }
-        self.settle(Some(condition));
+        changed |= self.settle(Some(condition));
+        if changed {
+            self.bump_revision();
+        }
     }
 
     fn record_craft(&mut self, item: ItemKind, quantity: u32) {
         let mut advanced = false;
+        let mut changed = false;
         for quest in &self.catalog.0 {
             let Some(progress) = self.progress.get_mut(&quest.id) else {
                 continue;
@@ -814,15 +853,21 @@ impl QuestJournal {
                 continue;
             };
             if goal_item == item {
+                let crafted_before = progress.crafted;
                 progress.crafted = progress.crafted.saturating_add(quantity);
+                changed |= progress.crafted != crafted_before;
                 if progress.crafted >= goal_quantity {
                     self.pending_completion_xp += u64::from(progress.advance(quest, transition));
                     advanced = true;
+                    changed = true;
                 }
             }
         }
         if advanced {
-            self.settle(None);
+            changed |= self.settle(None);
+        }
+        if changed {
+            self.bump_revision();
         }
     }
 
@@ -837,7 +882,9 @@ impl QuestJournal {
 
     // Resolve persistent conditions against a snapshot each pass so a catalog's
     // file order does not change which edge wins.
-    fn settle(&mut self, trigger: Option<Condition>) {
+    // Returns whether any quest started, was credited, or advanced.
+    fn settle(&mut self, trigger: Option<Condition>) -> bool {
+        let mut changed = false;
         loop {
             let mut starts = Vec::new();
             let mut credits = Vec::new();
@@ -883,11 +930,13 @@ impl QuestJournal {
                     .get_mut(id)
                     .expect("active quest")
                     .credit(objective);
+                changed = true;
             }
             if starts.is_empty() && advances.is_empty() {
                 break;
             }
             for quest in starts {
+                changed = true;
                 self.progress.insert(
                     quest.id.clone(),
                     QuestProgress {
@@ -902,6 +951,7 @@ impl QuestJournal {
                 );
             }
             for (quest, transition) in advances {
+                changed = true;
                 let earned = self
                     .progress
                     .get_mut(&quest.id)
@@ -910,6 +960,7 @@ impl QuestJournal {
                 self.pending_completion_xp += u64::from(earned);
             }
         }
+        changed
     }
 }
 
@@ -977,7 +1028,6 @@ impl Plugin for QuestPlugin {
                         .run_if(in_state(GameState::Playing)),
                     effects
                         .run_if(in_state(GameState::Playing))
-                        .run_if(resource_changed::<QuestJournal>)
                         .after(crate::interaction::InteractionSystems),
                 ),
             );
@@ -1062,7 +1112,11 @@ fn effects(
     mut beacons: Query<&mut PointLight, With<Beacon>>,
     lens: Query<&MeshMaterial3d<StandardMaterial>, With<BeaconLens>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    mut seen_revision: Local<Option<u64>>,
 ) {
+    if *seen_revision == Some(quest.revision()) {
+        return;
+    }
     let powered = quest.beacon_powered();
     for mut light in &mut beacons {
         light.intensity = beacon_intensity(powered);
@@ -1072,6 +1126,7 @@ fn effects(
             material.emissive = beacon_emissive(powered);
         }
     }
+    *seen_revision = Some(quest.revision());
 }
 
 #[cfg(test)]
@@ -2083,5 +2138,151 @@ mod tests {
 
         fresh.record(QuestAction::DefeatedBroodmother);
         assert_eq!(fresh.take_completion_xp(), 0);
+    }
+
+    #[test]
+    fn beacon_effects_track_the_journal_revision() {
+        let mut app = App::new();
+        app.add_message::<ActorDefeated>();
+        app.add_plugins((
+            MinimalPlugins,
+            bevy::state::app::StatesPlugin,
+            bevy::asset::AssetPlugin::default(),
+            QuestPlugin,
+        ))
+        .insert_state(GameState::Playing)
+        .init_asset::<StandardMaterial>()
+        .insert_resource(test_journal());
+        let beacon = app
+            .world_mut()
+            .spawn((
+                Beacon,
+                PointLight {
+                    intensity: 0.0,
+                    ..default()
+                },
+            ))
+            .id();
+        app.update();
+
+        // Drift introduced without a journal change is left alone.
+        app.world_mut()
+            .get_mut::<PointLight>(beacon)
+            .expect("beacon light")
+            .intensity = 999.0;
+        app.update();
+        assert_eq!(
+            app.world()
+                .get::<PointLight>(beacon)
+                .expect("beacon light")
+                .intensity,
+            999.0,
+            "an unchanged revision must not rerun the beacon effects"
+        );
+
+        for action in [
+            QuestAction::TalkedToNemi,
+            QuestAction::RecoveredCore,
+            QuestAction::ReturnedCore,
+        ] {
+            app.world_mut()
+                .resource_mut::<QuestJournal>()
+                .bypass_change_detection()
+                .record(action);
+        }
+        app.update();
+        assert!(app.world().resource::<QuestJournal>().beacon_powered());
+        assert_eq!(
+            app.world()
+                .get::<PointLight>(beacon)
+                .expect("beacon light")
+                .intensity,
+            beacon_intensity(true),
+            "a revision bump must rerun the beacon effects"
+        );
+    }
+
+    #[test]
+    fn revision_bumps_on_record_and_npc_death_only_when_progress_changes() {
+        let mut journal = test_journal();
+        let initial = journal.revision();
+
+        journal.record(QuestAction::TalkedToNemi);
+        assert_eq!(journal.revision(), initial.wrapping_add(1));
+
+        // A duplicate record changes neither the occurred set nor any quest.
+        journal.record(QuestAction::TalkedToNemi);
+        assert_eq!(journal.revision(), initial.wrapping_add(1));
+
+        // Draining completion XP is transient and never bumps.
+        journal.take_completion_xp();
+        assert_eq!(journal.revision(), initial.wrapping_add(1));
+
+        journal.record_npc_death(NpcId::Orla);
+        assert_eq!(journal.revision(), initial.wrapping_add(2));
+        journal.record_npc_death(NpcId::Orla);
+        assert_eq!(
+            journal.revision(),
+            initial.wrapping_add(2),
+            "a repeated death changes nothing"
+        );
+    }
+
+    #[test]
+    fn revision_bumps_on_craft_progress_and_on_new_dead_npc_insertions_only() {
+        let mut catalog = test_journal().catalog;
+        let id = "partial_craft";
+        let mut quest = quest_with_dependency(id, vec![Condition::SessionStart], false);
+        quest.objectives[0].transitions[0].when = Condition::Crafted {
+            item: ItemKind::MethanePouch,
+            quantity: 2,
+        };
+        catalog.0.push(quest);
+        catalog.validate().expect("valid crafting quest");
+        let mut journal = QuestJournal::new(catalog, WorldLayout::Campaign);
+        let initial = journal.revision();
+
+        journal.record_craft(ItemKind::Mycelium, 1);
+        assert_eq!(
+            journal.revision(),
+            initial,
+            "crafting an untracked item changes no progress"
+        );
+
+        journal.record_craft(ItemKind::MethanePouch, 1);
+        assert_eq!(journal.revision(), initial.wrapping_add(1));
+
+        journal.sync_dead_npcs([NpcId::Orla]);
+        assert_eq!(journal.revision(), initial.wrapping_add(2));
+
+        journal.sync_dead_npcs([NpcId::Orla]);
+        assert_eq!(
+            journal.revision(),
+            initial.wrapping_add(2),
+            "a sync pass with no new insertion must not bump"
+        );
+
+        journal.record_craft(ItemKind::MethanePouch, 1);
+        assert_eq!(journal.revision(), initial.wrapping_add(3));
+        assert_eq!(journal.status(id), Some(QuestStatus::Completed));
+
+        journal.record_craft(ItemKind::MethanePouch, 1);
+        assert_eq!(
+            journal.revision(),
+            initial.wrapping_add(3),
+            "crafting after completion changes no progress"
+        );
+
+        let restored = QuestJournal::from_snapshot(
+            journal.catalog.clone(),
+            WorldLayout::Campaign,
+            &journal.snapshot(),
+        )
+        .expect("snapshot restores");
+        assert_eq!(
+            restored.revision(),
+            QuestJournal::new(journal.catalog, WorldLayout::Campaign).revision(),
+            "snapshot restore starts at the initial revision"
+        );
     }
 }

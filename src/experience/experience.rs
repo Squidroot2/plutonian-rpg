@@ -246,20 +246,16 @@ fn award_experience(
                 discoveries.push(location.name.clone());
             }
         }
-        // The syncs record only on first discovery. Bypassing change
-        // detection until one does keeps idle frames from marking the
-        // journal, which would rerun every journal-gated refresh
-        // (quest log, dialogue) and churn the dialogue's buttons.
-        let (recorded, overlook_first) = {
+        // The syncs record only on first discovery, and `record` bumps
+        // the journal revision exactly then, so journal-gated refreshes
+        // (quest log, dialogue) rerun only on a genuine discovery.
+        // Bypassing change detection keeps idle frames from marking
+        // the journal's change tick as well.
+        let overlook_first = {
             let journal = journal.bypass_change_detection();
-            let nest = crate::worm_nest::sync_discovery_quest(journal, &discovered, active_layout);
-            let crossing =
-                crate::crossing::sync_crossing_discoveries(journal, &discovered, active_layout);
-            (nest || crossing.recorded, crossing.overlook_first)
+            crate::worm_nest::sync_discovery_quest(journal, &discovered, active_layout);
+            crate::crossing::sync_crossing_discoveries(journal, &discovered, active_layout)
         };
-        if recorded {
-            journal.set_changed();
-        }
         if overlook_first
             && let (Some(catalog), Some(dialogue)) = (dialogue_catalog, dialogue.as_deref_mut())
         {
@@ -454,71 +450,48 @@ mod tests {
     }
 
     #[test]
-    fn idle_award_does_not_mark_the_journal_changed() {
-        #[derive(Resource, Default)]
-        struct JournalChanged(bool);
-
-        fn record_journal_changed(journal: Res<QuestJournal>, mut changed: ResMut<JournalChanged>) {
-            changed.0 = journal.is_changed();
-        }
-
+    fn idle_award_frames_do_not_bump_the_journal_revision() {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, StatesPlugin, CombatPlugin, ExperiencePlugin))
             .insert_state(GameState::Playing)
             .init_resource::<QuestJournal>()
             .init_resource::<Dialogue>()
-            .init_resource::<JournalChanged>()
             .insert_resource(crate::content::Locations {
                 locations: Vec::new(),
                 landmarks: Vec::new(),
                 regions: Vec::new(),
-            })
-            .add_systems(Update, record_journal_changed.after(ExperienceUpdates));
+            });
         let world = app.world_mut();
         world.spawn((Player::default(), Transform::default()));
-        // The first update can still see the journal's insertion;
-        // idle frames after that must not mark it changed again,
-        // or every journal-gated refresh reruns each frame.
+        let before = app.world().resource::<QuestJournal>().revision();
         for _ in 0..3 {
             app.update();
         }
-        assert!(
-            !app.world().resource::<JournalChanged>().0,
-            "an idle award frame must not mark the journal changed"
+        assert_eq!(
+            app.world().resource::<QuestJournal>().revision(),
+            before,
+            "an idle award frame must not bump the journal revision"
         );
     }
 
     #[test]
-    fn recording_a_discovery_marks_the_journal_changed_for_one_frame() {
-        #[derive(Resource, Default)]
-        struct JournalChanged(bool);
-
-        fn record_journal_changed(journal: Res<QuestJournal>, mut changed: ResMut<JournalChanged>) {
-            changed.0 = journal.is_changed();
-        }
-
+    fn recording_a_discovery_bumps_the_journal_revision_once() {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, StatesPlugin, CombatPlugin, ExperiencePlugin))
             .insert_state(GameState::Playing)
             .init_resource::<QuestJournal>()
             .init_resource::<Dialogue>()
-            .init_resource::<JournalChanged>()
             .insert_resource(crate::content::Locations {
                 locations: Vec::new(),
                 landmarks: Vec::new(),
                 regions: Vec::new(),
-            })
-            .add_systems(Update, record_journal_changed.after(ExperienceUpdates));
+            });
         let world = app.world_mut();
         let player = world.spawn((Player::default(), Transform::default())).id();
-        // Warm up idle so insertion ticks settle, as in the idle test.
         for _ in 0..3 {
             app.update();
         }
-        assert!(
-            !app.world().resource::<JournalChanged>().0,
-            "warmup frames must be clean before the discovery"
-        );
+        let before = app.world().resource::<QuestJournal>().revision();
 
         app.world_mut()
             .get_mut::<DiscoveredLocations>(player)
@@ -526,9 +499,10 @@ mod tests {
             .0
             .insert(crate::worm_nest::LOCATION_ID);
         app.update();
-        assert!(
-            app.world().resource::<JournalChanged>().0,
-            "the frame that records a discovery must mark the journal changed"
+        assert_eq!(
+            app.world().resource::<QuestJournal>().revision(),
+            before.wrapping_add(1),
+            "the frame that records a discovery must bump the revision"
         );
         assert!(
             app.world()
@@ -537,9 +511,10 @@ mod tests {
             "the discovery sync must record through the bypass"
         );
         app.update();
-        assert!(
-            !app.world().resource::<JournalChanged>().0,
-            "the next idle frame must be clean again"
+        assert_eq!(
+            app.world().resource::<QuestJournal>().revision(),
+            before.wrapping_add(1),
+            "a sync pass with nothing new to record must not bump again"
         );
     }
 
