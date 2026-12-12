@@ -71,7 +71,13 @@ leaving Enter bound,
 and one whose default Enter conflicts loses only its secondary,
 leaving E bound.
 Explicit entries load as written.
-The name-entry screen is the one deliberate exception to binding-driven activation.
+Two screens deliberately use fixed keys.
+The [developer menu](developer-menu.md#fixed-keys-are-a-developer-exception) keeps gameplay active,
+so it avoids the default movement and interaction keys.
+Its shortcuts can overlap custom gameplay bindings.
+Ordinary menus must use configured bindings for both input and prompts.
+
+The name-entry screen also handles input directly.
 It confirms on Enter itself, whatever Menu Action is bound to,
 because it is text entry:
 Menu Action's default primary (E) has to stay typable,
