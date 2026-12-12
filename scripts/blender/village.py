@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from itertools import pairwise
 
 import bpy
+import facets
 from asset_helpers import box, cone, ico, material
 from mathutils import Vector
 
@@ -394,3 +395,4 @@ def build():
     # A low side lamp marks the turn from the parking road into the courtyard.
     workshop.cup('Approach lamp pedestal', (-4.60, -1.30, 0.43), 0.13, 1.05, 'frame', 0.075)
     workshop.crystal('Approach lamp glass', (-4.60, -1.30, 1.10), (0.115, 0.115, 0.21), 'amber')
+    facets.bevel_trim(TRIM)

@@ -138,6 +138,24 @@ def escarpment(obj, rng):
         color.color = (0.057 + 0.16 * t, 0.051 + 0.19 * t, 0.072 + 0.19 * t, 1)
 
 
+def bevel_trim(prefixes):
+    """Chamfer box trim once, after its final dimensions are available."""
+    bpy.context.view_layer.update()
+    for obj in bpy.context.scene.objects:
+        if obj.name.startswith(prefixes) and len(obj.data.vertices) == 8:
+            mesh = bmesh.new()
+            mesh.from_mesh(obj.data)
+            bmesh.ops.bevel(
+                mesh,
+                geom=list(mesh.edges),
+                offset=min(0.028, min(obj.dimensions) * 0.18),
+                segments=2,
+                affect='EDGES',
+            )
+            mesh.to_mesh(obj.data)
+            mesh.free()
+
+
 def outpost():
     rng = random.Random(882)
     alloy = material('Beacon nickel', (0.25, 0.24, 0.23), metal=0.57)
@@ -171,23 +189,7 @@ def outpost():
                 ],
                 [alloy, phosphor, copper],
             )
-        elif (
-            obj.name.startswith(
-                ('Village trim', 'Starting tent solid supply crate', 'Starting tent hatch frame')
-            )
-            and len(obj.data.vertices) == 8
-        ):
-            mesh = bmesh.new()
-            mesh.from_mesh(obj.data)
-            bmesh.ops.bevel(
-                mesh,
-                geom=list(mesh.edges),
-                offset=min(0.028, min(obj.dimensions) * 0.18),
-                segments=2,
-                affect='EDGES',
-            )
-            mesh.to_mesh(obj.data)
-            mesh.free()
+    bevel_trim(('Starting tent solid supply crate', 'Starting tent hatch frame'))
     spindle = bpy.data.objects['Beacon spindle']
     for i in range(4):
         r = 0.67 - 0.059 * i

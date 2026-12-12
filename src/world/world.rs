@@ -700,7 +700,7 @@ fn fixture_light(name: &str) -> Option<PointLight> {
 }
 
 /// Bind lights to the imported nodes so they follow placement edits and
-/// despawn with their area. Only the sky escapes the terrain fog.
+/// despawn with their area. Both Charon and the panorama bypass terrain fog.
 pub(crate) fn configure_scene_lighting(
     mut commands: Commands,
     meshes: Query<(Entity, &MeshMaterial3d<StandardMaterial>, &ChildOf), Added<Mesh3d>>,
