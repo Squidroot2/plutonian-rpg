@@ -57,7 +57,8 @@ For a gameplay topic, use `reply: Quest` and register its profile and topic IDs 
   Reply functions take `&mut DialogueContextMut<'_>`, apply gameplay effects, and return a `ReplyId` from the set declared at registration.
   Both forms of `DialogueContext` borrow the live journal and player inventory.
   To make more game state available to handlers, extend the context and supply the new field when opening, processing, and rendering dialogue.
-  If the field affects topic visibility, include it in the UI's change detection.
+  If the field affects topic visibility, include it in the UI's refresh gate
+  (the journal gates on its revision counter, not on a change tick).
   Choices that share an outcome can reuse the same reply ID and wording from the profile's `replies` list.
 
 Edit the `text` field to revise wording for an existing outcome or notice.

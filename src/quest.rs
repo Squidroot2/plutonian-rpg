@@ -565,6 +565,7 @@ impl QuestJournal {
         let mut journal = Self {
             catalog,
             layout,
+            revision: INITIAL_REVISION,
             ..default()
         };
         journal.settle(Some(Condition::SessionStart));
@@ -649,13 +650,14 @@ impl QuestJournal {
             dead_npcs: BTreeSet::new(),
             pending_completion_xp: 0,
             cavern_defeats: snapshot.cavern_defeats.clone(),
-            revision: INITIAL_REVISION,
+            ..default()
         };
         if journal.has_occurred(QuestAction::ReturnedThroughRelayHatch) {
             journal.offer_cavern_report();
         }
-        // Loading refreshes journal-driven UI through state changes,
-        // so a restored journal starts at the initial revision.
+        // The single INITIAL_REVISION assignment, after the restore-time
+        // record above may have bumped it: loading refreshes journal-driven
+        // UI through state changes, so a restored journal starts initial.
         journal.revision = INITIAL_REVISION;
         Ok(journal)
     }
