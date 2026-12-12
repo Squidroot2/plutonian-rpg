@@ -71,10 +71,12 @@ fn render(
     merchants: Query<&Merchant, Without<Dead>>,
     bindings: Res<Keybinds>,
     panels: Query<Entity, With<Panel>>,
+    mut seen_journal: Local<Option<u64>>,
 ) {
+    let journal_changed = *seen_journal != Some(journal.revision());
     if !(state.is_changed()
         || dialogue.is_changed()
-        || journal.is_changed()
+        || journal_changed
         || inventory.is_changed()
         || ranks.is_changed()
         || shop_unlocks.is_changed()
@@ -85,6 +87,8 @@ fn render(
     for panel in &panels {
         commands.entity(panel).despawn();
     }
+    // The panel is cleared; record the revision this refresh accounts for.
+    *seen_journal = Some(journal.revision());
     if *state.get() != GameState::Playing {
         return;
     }
@@ -582,6 +586,113 @@ mod tests {
         assert_eq!(
             world.get::<BackgroundColor>(second).map(|color| color.0),
             Some(BUTTON)
+        );
+    }
+
+    #[test]
+    fn idle_experience_frames_keep_the_panel_stable_until_the_journal_records() {
+        use crate::{
+            combat::{ActorDefeated, ConfirmedHit},
+            dialogue::Speaker,
+            experience::ExperiencePlugin,
+            quest::{QuestAction, test_journal},
+            world::Area,
+        };
+
+        fn panel_state(app: &mut App) -> (Entity, Vec<(Entity, Choice)>) {
+            let world = app.world_mut();
+            let panel = {
+                let mut panels = world.query_filtered::<Entity, With<Panel>>();
+                panels.single(world).expect("the dialogue panel is showing")
+            };
+            let mut buttons = world.query::<(Entity, &ButtonChoice)>();
+            let buttons = buttons
+                .iter(world)
+                .map(|(entity, choice)| (entity, choice.choice.clone()))
+                .collect();
+            (panel, buttons)
+        }
+
+        fn is_topic(choice: &Choice, id: &str) -> bool {
+            matches!(choice, Choice::Topic(topic) if topic == id)
+        }
+
+        let mut app = dialogue_app();
+        app.add_message::<ConfirmedHit>()
+            .add_message::<ActorDefeated>()
+            .add_plugins(ExperiencePlugin)
+            .insert_resource(test_journal())
+            .insert_resource(crate::content::Locations {
+                locations: Vec::new(),
+                landmarks: Vec::new(),
+                regions: Vec::new(),
+            });
+        {
+            let mut registry = app.world_mut().resource_mut::<DialogueRegistry>();
+            crate::nemi::dialogue::register_topics(&mut registry);
+        }
+        let catalog = test_catalog();
+        let profile = catalog
+            .profile("nemi")
+            .expect("the shipped catalogue must carry the Nemi profile");
+        let speaker = Speaker::new("nemi", Area::Surface, 0.0);
+        let mut dialogue = Dialogue::default();
+        dialogue.start(Entity::PLACEHOLDER, &speaker, profile, None);
+        app.world_mut().insert_resource(dialogue);
+        let player = {
+            let world = app.world_mut();
+            let mut players = world.query_filtered::<Entity, With<Player>>();
+            players
+                .single(world)
+                .expect("the dialogue app spawns a player")
+        };
+        app.world_mut()
+            .entity_mut(player)
+            .insert(Transform::default());
+
+        for _ in 0..3 {
+            app.update();
+        }
+        let (panel, buttons) = panel_state(&mut app);
+        assert!(
+            !buttons
+                .iter()
+                .any(|(_, choice)| is_topic(choice, "footsteps_ahead")),
+            "the overlook topic starts unavailable"
+        );
+
+        // Idle award frames run the discovery syncs with nothing new
+        // to record, so the panel and its buttons must not churn.
+        for _ in 0..3 {
+            app.update();
+        }
+        assert_eq!(
+            panel_state(&mut app),
+            (panel, buttons.clone()),
+            "idle frames must leave the dialogue panel stable"
+        );
+
+        // Record through the bypass so only the revision bump can
+        // refresh the panel; a change tick would not fire here.
+        app.world_mut()
+            .resource_mut::<QuestJournal>()
+            .bypass_change_detection()
+            .record(QuestAction::DiscoveredOverlook);
+        app.update();
+        let (new_panel, new_buttons) = panel_state(&mut app);
+        assert_ne!(new_panel, panel, "a journal record must respawn the panel");
+        assert!(
+            new_buttons
+                .iter()
+                .any(|(_, choice)| is_topic(choice, "footsteps_ahead")),
+            "the overlooked topic must appear after the record"
+        );
+
+        app.update();
+        assert_eq!(
+            panel_state(&mut app),
+            (new_panel, new_buttons),
+            "the refreshed panel is stable on idle frames again"
         );
     }
 }

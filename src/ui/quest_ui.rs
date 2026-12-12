@@ -217,13 +217,15 @@ fn sync(
     mut rows: Query<(&QuestRow, &mut BackgroundColor), Without<QuestSubtabButton>>,
     mut buttons: Query<(&QuestSubtabButton, &mut BackgroundColor)>,
     mut previous: Local<Option<String>>,
+    mut seen_journal: Local<Option<u64>>,
 ) {
+    let journal_changed = *seen_journal != Some(journal.revision());
     if subtab.is_changed() {
         for (button, mut background) in &mut buttons {
             background.set_if_neq(row_background(button.0 == *subtab));
         }
     }
-    if !(selection.is_changed() || journal.is_changed() || subtab.is_changed()) {
+    if !(selection.is_changed() || journal_changed || subtab.is_changed()) {
         return;
     }
     let visible = visible_entries(&journal, *subtab);
@@ -233,7 +235,7 @@ fn sync(
     {
         selection.0 = visible.first().map(|(quest, _)| quest.id.clone());
     }
-    if (journal.is_changed() || subtab.is_changed())
+    if (journal_changed || subtab.is_changed())
         && let Ok((entity, children)) = list.single()
     {
         rebuild_list(&mut commands, entity, children, &visible, &selection);
@@ -245,7 +247,7 @@ fn sync(
         }
         previous.clone_from(&selection.0);
     }
-    if !(selection_changed || journal.is_changed() || subtab.is_changed()) {
+    if !(selection_changed || journal_changed || subtab.is_changed()) {
         return;
     }
     if let Ok((entity, children, mut scroll)) = details.single_mut() {
@@ -320,6 +322,7 @@ fn sync(
             }
         });
     }
+    *seen_journal = Some(journal.revision());
 }
 
 fn refresh_quest_counts(
@@ -564,6 +567,49 @@ mod tests {
         assert!(
             detail_texts(&mut app).contains(&format!("Hushcaps defeated  0/{CAVERN_HUSHCAP_GOAL}"))
         );
+    }
+
+    #[test]
+    fn recording_through_the_bypass_rebuilds_the_rows_and_details() {
+        fn row_ids(app: &mut App) -> Vec<Entity> {
+            let world = app.world_mut();
+            let mut query = world.query_filtered::<Entity, With<QuestRow>>();
+            query.iter(world).collect()
+        }
+
+        let mut app = quest_log_app(test_journal());
+        assert_eq!(rows(&mut app), [(LAST_LIGHT.into(), QuestStatus::Active)]);
+        let before = row_ids(&mut app);
+
+        app.update();
+        assert_eq!(
+            row_ids(&mut app),
+            before,
+            "idle frames must leave the quest rows stable"
+        );
+
+        // Record through the bypass so only the revision bump can
+        // refresh the log; a change tick would not fire here.
+        {
+            let mut journal = app.world_mut().resource_mut::<QuestJournal>();
+            for action in [
+                QuestAction::TalkedToNemi,
+                QuestAction::RecoveredCore,
+                QuestAction::ReturnedCore,
+            ] {
+                journal.bypass_change_detection().record(action);
+            }
+        }
+        app.update();
+        assert_eq!(
+            rows(&mut app),
+            [
+                (OLD_RELAY.into(), QuestStatus::Active),
+                (REST_BEFORE_THE_RELAY.into(), QuestStatus::Active),
+            ]
+        );
+        assert_ne!(row_ids(&mut app), before, "the rows must be rebuilt");
+        assert_eq!(selection(&app), Some(OLD_RELAY.into()));
     }
 
     #[test]

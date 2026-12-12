@@ -204,7 +204,8 @@ Boxes with multiple systems group parallel branches unless an arrow orders them.
 so the press that opens a conversation cannot also choose a topic.
 Interaction dispatches requests for speakers, pickups, quest and dungeon targets,
 chests, corpses, weapon racks, crafting stations, cooking pots, and beds.
-`quest::effects` follows the interaction set when `QuestJournal` changes,
+`quest::effects` follows the interaction set
+and reruns only when the `QuestJournal` revision changes,
 and `camera::cursor` follows it to observe the resulting UI state
 ([`src/quest.rs`](../../src/quest.rs), [`src/camera.rs`](../../src/camera.rs)).
 There is no general ordering from every journal writer to `effects` in `Update`;
@@ -368,6 +369,10 @@ and [Respawning](respawning.md) and [Shops](shops.md) for sleep's effects.
   which would drop a click pressed on the row just entered
   and reset the scroll pane;
   page, revision, and availability changes still rebuild through `render`.
+  Journal-driven rebuilds gate on the `QuestJournal` revision
+  (compared against a `Local` copy),
+  not on Bevy change ticks,
+  so idle frames that merely borrow the journal mutably do not respawn the panel.
   The dialogue UI also schedules `scroll` in `Update` without an explicit render edge ([`src/ui/dialogue_ui.rs`](../../src/ui/dialogue_ui.rs)).
   Settings chains `select_hovered_target` → `style_selected_target` after interaction;
   its panel, labels, colors, FPS, volume, and VSync (`Window.present_mode`) updates have no explicit ordering edge in `Update`
