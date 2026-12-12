@@ -22,6 +22,8 @@ import background_gear
 import broodmother
 import carapace_shield
 import centiworm
+import facets
+import firmament
 import gullet_moth
 import musket
 import perimeter
@@ -59,19 +61,18 @@ def character():
         parts.append((o, bone))
 
     part(ico('Torso', (0, 0, 0.95), (0.28, 0.19, 0.39), skin, 2), 'spine')
-    part(cone('Mantle', (0, 0, 0.94), 0.37, 0.57, cloth, 0.23), 'spine')
-    part(ico('Cranium', (0, 0, 1.55), (0.38, 0.26, 0.4), skin, 2), 'head')
+    part(ico('Cranium', (0, 0, 1.55), (0.38, 0.26, 0.4), skin, 3), 'head')
     # Alien faces Blender -Y, exported as Bevy +Z.
     for side in [-1, 1]:
         part(ico('Eye', (side * 0.155, -0.239, 1.59), (0.085, 0.045, 0.12), eye, 2), 'head')
-        part(cone('Sensory horn', (side * 0.28, 0.015, 1.93), 0.085, 0.38, skin), 'head')
-        part(ico('Horn light', (side * 0.28, 0.015, 2.12), (0.035, 0.035, 0.055), glow), 'head')
-        part(ico('Arm', (side * 0.39, 0, 1.0), (0.105, 0.105, 0.36), skin, 2), f'arm{side}')
-        part(ico('Hand', (side * 0.42, -0.02, 0.65), (0.1, 0.11, 0.12), glow), f'arm{side}')
-        part(ico('Leg', (side * 0.15, 0, 0.38), (0.115, 0.13, 0.33), skin, 2), f'leg{side}')
-        part(ico('Foot', (side * 0.15, -0.09, 0.10), (0.14, 0.22, 0.10), cloth, 2), f'leg{side}')
+        part(ico('Horn light', (side * 0.28, 0.015, 2.12), (0.035, 0.035, 0.055), glow, 2), 'head')
+        part(ico('Arm', (side * 0.39, 0, 1.0), (0.105, 0.105, 0.36), skin, 3), f'arm{side}')
+        part(ico('Hand', (side * 0.42, -0.02, 0.65), (0.1, 0.11, 0.12), glow, 2), f'arm{side}')
+        part(ico('Leg', (side * 0.15, 0, 0.38), (0.115, 0.13, 0.33), skin, 3), f'leg{side}')
+        part(ico('Foot', (side * 0.15, -0.09, 0.10), (0.14, 0.22, 0.10), cloth, 3), f'leg{side}')
     for z in [0.92, 1.06, 1.2]:
         part(ico('Chest rune', (0, -0.21, z), (0.045, 0.025, 0.035), glow), 'spine')
+    facets.character(part, skin, glow, cloth)
     bpy.ops.object.armature_add(location=(0, 0, 0))
     rig = bpy.context.object
     rig.name = 'PlutonianRig'
@@ -1133,40 +1134,6 @@ def starting_tent():
         )
 
 
-def star_field(material, count=1600):
-    # Seeded independently of the global stream, so adding or removing
-    # random draws elsewhere in world() cannot reshuffle the sky.
-    rng = random.Random(2024)
-    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=1)
-    template = bpy.context.object.data
-    base_vertices = [vertex.co.copy() for vertex in template.vertices]
-    base_faces = [tuple(polygon.vertices) for polygon in template.polygons]
-    bpy.data.objects.remove(bpy.context.object, do_unlink=True)
-
-    vertices = []
-    faces = []
-    for _ in range(count):
-        position = Vector(
-            (
-                rng.uniform(-220, 220),
-                rng.uniform(-100, 250),
-                rng.uniform(45, 190),
-            )
-        )
-        radius = rng.triangular(0.045, 0.14, 0.065)
-        offset = len(vertices)
-        vertices.extend(position + vertex * radius for vertex in base_vertices)
-        faces.extend(tuple(offset + index for index in face) for face in base_faces)
-
-    mesh = bpy.data.meshes.new('Distant star field')
-    mesh.from_pydata(vertices, [], faces)
-    mesh.update()
-    stars = bpy.data.objects.new('Distant star field', mesh)
-    bpy.context.collection.objects.link(stars)
-    stars.data.materials.append(material)
-    return stars
-
-
 def power_core_cavern(ice, stone, solid):
     """Build the blue-crystal cavern around the campaign core plinth.
 
@@ -1398,18 +1365,13 @@ def world():
     # Shallow blue-crystal cavern, entering from the south;
     # the core plinth sits beneath its ceiling slabs.
     power_core_cavern(ice, stone, solid)
-    # One combined mesh keeps the abundant star field inexpensive to draw.
-    stars = material('Distant stars', (0.82, 0.9, 1), 4)
-    star_field(stars)
-    # A small distant Charon, away from the route.
-    ico('Charon', (-72, 100, 65), (13, 13, 13), material('Charon rock', (0.23, 0.26, 0.32)), 3)
     ground_outpost()
     starting_tent()
     village.build()
     perimeter.build()
     worm_nest.reposition_escarpments()
     worm_nest.build()
-    save_export('outpost')
+    bpy.ops.wm.save_as_mainfile(filepath=str(ROOT / 'art/outpost.blend'))
 
 
 def collision_from_world():
@@ -1502,11 +1464,14 @@ def rebuild_worm_nest():
 def build_listening_flats():
     reset()
     crossing.flats()
-    save_export('listening_flats')
+    bpy.ops.wm.save_as_mainfile(filepath=str(ROOT / 'art/listening_flats.blend'))
     for obj in list(bpy.context.scene.objects):
         if not obj.name.startswith(('Flats solid ', perimeter.SOLID_PREFIX)):
             bpy.data.objects.remove(obj, do_unlink=True)
     save_export('listening_flats_collision')
+    bpy.ops.wm.open_mainfile(filepath=str(ROOT / 'art/listening_flats.blend'))
+    firmament.listening_flats()
+    save_export('listening_flats')
 
 
 def build_crossing():
@@ -1975,8 +1940,8 @@ def ice_worm():
     reset()
     scene = bpy.context.scene
     scene.render.fps = 60
-    shell = material('Glacial chitin', (0.09, 0.25, 0.30), metal=0.16)
-    ridge = material('Ice-crusted plates', (0.25, 0.49, 0.52))
+    shell = material('Glacial chitin', (0.095, 0.185, 0.195), metal=0.16)
+    ridge = material('Ice-crusted plates', (0.37, 0.47, 0.44))
     belly = material('Deep blue tissue', (0.045, 0.105, 0.15))
     mouth = material('Warm throat', (1.0, 0.25, 0.045), 4)
     dark = material('Mouth cavity', (0.026, 0.012, 0.016))
@@ -2008,13 +1973,14 @@ def ice_worm():
         obj.parent = rig
 
     for name, y, z, (width, length, height) in segments:
-        skin(ico(name + ' shell', (0, y, z), (width, length, height), shell, 2), name)
+        skin(ico(name + ' shell', (0, y, z), (width, length, height), shell, 3), name)
         skin(
             ico(
                 name + ' plating',
                 (0, y + 0.06, z + height * 0.49),
                 (width * 0.85, length * 0.63, height * 0.64),
                 ridge,
+                2,
             ),
             name,
         )
@@ -2025,17 +1991,51 @@ def ice_worm():
                     (0, y - 0.05, z - height * 0.45),
                     (width * 0.65, length * 0.76, height * 0.60),
                     belly,
+                    2,
                 ),
                 name,
             )
 
+    gill = material('Thermal gill', (0.94, 0.34, 0.085), 0.85)
+    for name, y, z, (width, length, height) in segments:
+        # A recessed luminous slit sits beneath each swept cheek plate.
+        for side in (-1, 1):
+            plate = ico(
+                name + ' cheek',
+                (side * width * 0.77, y + 0.045, z + height * 0.36),
+                (width * 0.28, length * 0.8, height * 0.44),
+                ridge,
+                2,
+            )
+            plate.rotation_euler = (0.36, side * 0.32, side * 0.22)
+            skin(plate, name)
+            slit = ico(
+                name + ' gill',
+                (side * width * 0.99, y, z + height * 0.08),
+                (width * 0.046, length * 0.50, height * 0.057),
+                gill,
+                2,
+            )
+            slit.rotation_euler.x = 0.32
+            skin(slit, name)
+            spine = cone(
+                name + ' dorsal barb',
+                (side * width * 0.53, y + length * 0.32, z + height * 0.88),
+                width * 0.19,
+                height * 0.84,
+                fang,
+                0.006,
+            )
+            spine.rotation_euler = (-0.91, side * 0.43, 0)
+            skin(spine, name)
+
     skin(ico('Recessed throat', (0, -0.743, 0.05), (0.235, 0.045, 0.215), dark, 2), 'Head')
     skin(ico('Inner mouth glow', (0, -0.781, 0.05), (0.108, 0.024, 0.100), mouth, 2), 'Head')
     bpy.ops.mesh.primitive_torus_add(
-        major_segments=16,
-        minor_segments=6,
+        major_segments=32,
+        minor_segments=8,
         major_radius=0.22,
-        minor_radius=0.045,
+        minor_radius=0.029,
         location=(0, -0.783, 0.05),
         rotation=(math.pi / 2, 0, 0),
     )
@@ -3158,6 +3158,13 @@ def build_crossing_and_perimeter():
 def build_outpost():
     world()
     collision_from_world()
+    # Only the visual scene receives the high-detail surfaces and packed maps.
+    bpy.ops.wm.open_mainfile(filepath=str(ROOT / 'art/outpost.blend'))
+    facets.outpost()
+    firmament.sky()
+    firmament.charon()
+    firmament.ice_sheet('Ice shelf')
+    save_export('outpost')
 
 
 def build_grounded_sources():
@@ -3240,7 +3247,14 @@ class AssetEntry:
 # Export and rebuild orders are explicit because they differ. Character must
 # precede equipment: equipment builders read attachment frames from plutonian.glb.
 ASSET_REGISTRY = (
-    AssetEntry('--character', ('plutonian',), character, export_order=0, rebuild_order=0),
+    AssetEntry(
+        '--character',
+        ('plutonian',),
+        character,
+        export_selector=True,
+        export_order=0,
+        rebuild_order=0,
+    ),
     AssetEntry(
         '--build-outpost', ('outpost', 'collision'), build_outpost, export_order=1, rebuild_order=1
     ),
@@ -3268,7 +3282,9 @@ ASSET_REGISTRY = (
     AssetEntry(
         '--practice-dummy', ('practice_dummy',), practice_dummy, export_order=8, rebuild_order=8
     ),
-    AssetEntry('--worm', ('ice_worm',), ice_worm, export_order=9, rebuild_order=9),
+    AssetEntry(
+        '--worm', ('ice_worm',), ice_worm, export_selector=True, export_order=9, rebuild_order=9
+    ),
     AssetEntry('--roach', ('relay_roach',), relay_roach, export_order=10, rebuild_order=10),
     AssetEntry(
         '--hushcap',

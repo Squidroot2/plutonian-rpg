@@ -42,7 +42,7 @@ def support_groups():
         lamps = [
             o
             for o in objects
-            if o.name.startswith('Waystone lamp')
+            if o.name.startswith(('Waystone lamp', 'Trail ferrule'))
             and min(stones, key=lambda s: (s.location.xy - o.location.xy).length_squared) == stone
         ]
         groups.append((stone, [stone, *lamps]))

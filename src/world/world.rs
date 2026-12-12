@@ -613,19 +613,32 @@ pub(crate) fn spawn_lights(commands: &mut Commands, layout: WorldLayout) {
     commands.spawn((
         SessionEntity,
         DirectionalLight {
-            illuminance: 1800.0,
-            color: Color::srgb(0.45, 0.64, 0.9),
+            illuminance: 1550.0,
+            color: Color::srgb(0.82, 0.89, 0.95),
             shadow_maps_enabled: true,
             ..default()
         },
-        Transform::from_rotation(Quat::from_euler(EulerRot::XYZ, -0.65, -0.5, 0.0)),
+        Transform::from_rotation(Quat::from_euler(EulerRot::XYZ, -0.64, 0.74, 0.0)),
+    ));
+    // Grazing light from the aurora separates profiles inside the key light's
+    // shadow. Only the key needs a cascade of shadow maps.
+    commands.spawn((
+        SessionEntity,
+        Name::new("Aurora fill"),
+        DirectionalLight {
+            illuminance: 340.0,
+            color: Color::srgb(0.56, 0.83, 0.80),
+            shadow_maps_enabled: false,
+            ..default()
+        },
+        Transform::from_xyz(-0.85, 0.18, -0.52).looking_at(Vec3::ZERO, Vec3::Y),
     ));
     for (position, color, intensity, range) in [
         (
             Vec3::new(-7.0, 3.0, 2.0),
-            Color::srgb(1.0, 0.45, 0.15),
-            60000.0,
-            20.0,
+            Color::srgb(1.0, 0.63, 0.33),
+            52000.0,
+            13.0,
         ),
         (
             if layout == WorldLayout::Campaign {
@@ -633,9 +646,9 @@ pub(crate) fn spawn_lights(commands: &mut Commands, layout: WorldLayout) {
             } else {
                 Vec3::new(8.0, 3.0, -2.0)
             },
-            Color::srgb(1.0, 0.45, 0.15),
-            60000.0,
-            20.0,
+            Color::srgb(1.0, 0.63, 0.33),
+            52000.0,
+            13.0,
         ),
         (
             Vec3::new(0.0, 4.5, -117.0),
@@ -660,33 +673,27 @@ pub(crate) fn spawn_lights(commands: &mut Commands, layout: WorldLayout) {
     }
 }
 
-/// Charon stays visible beyond the terrain fog, including from the Flats overlook.
+/// Both pieces of the Surface sky sit beyond the terrain fog. Charon catches
+/// directional light while the panorama carries its own baked illumination.
 pub(crate) fn configure_sky_meshes(
     mut commands: Commands,
-    meshes: Query<
-        (
-            Entity,
-            &Name,
-            &MeshMaterial3d<StandardMaterial>,
-            Option<&ChildOf>,
-        ),
-        Added<Mesh3d>,
-    >,
+    meshes: Query<(Entity, &MeshMaterial3d<StandardMaterial>, &ChildOf), Added<Mesh3d>>,
     names: Query<&Name>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    for (entity, name, material, parent) in &meshes {
-        let charon = parent
-            .and_then(|parent| names.get(parent.parent()).ok())
-            .is_some_and(|name| name.as_str() == "Charon");
-        if charon || name.as_str().starts_with("Distant star field.") {
-            commands.entity(entity).insert(bevy::light::NotShadowCaster);
-        }
-        if charon
-            && let Some(mut material) = materials.get_mut(material)
-            && material.fog_enabled
-        {
+    for (entity, material, parent) in &meshes {
+        let Ok(name) = names.get(parent.parent()) else {
+            continue;
+        };
+        let unlit = match name.as_str() {
+            "Charon" => false,
+            "Polar night" => true,
+            _ => continue,
+        };
+        commands.entity(entity).insert(bevy::light::NotShadowCaster);
+        if let Some(mut material) = materials.get_mut(material) {
             material.fog_enabled = false;
+            material.unlit = unlit;
         }
     }
 }

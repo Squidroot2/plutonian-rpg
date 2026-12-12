@@ -22,6 +22,17 @@ Use `-- --export --crossing` to re-export their edited Blender sources.
 Use `-- --build-wagon` to regenerate just the crossing wagon.
 Use `-- --export --wagon` to re-export its edited Blender source.
 
+The outpost and Listening Flats builders make their collision scenes before adding the visual finishes.
+The generators in [firmament.py](../../scripts/blender/firmament.py) use Blender’s bundled NumPy to bake the panorama, Charon, wind-scoured ice and layered cliff materials.
+These images are packed into the Blender source and embedded in the GLB.
+Keep the object names `Polar night` and `Charon` intact so the renderer can exempt them from terrain fog.
+
+Use `-- --export --character` or `-- --export --worm` to export the respective rig.
+The exporter joins their skinned parts in memory after the editable source is saved.
+This lets plates that share a material render as one primitive while retaining the individual bone weights.
+The worm’s jaws and inner glow stay separate for the attack and death effects.
+Use the in-engine previews below to check a moving pose after changing either rig.
+
 The title screen uses a render of the outpost.
 To refresh it after editing the scenery, run `blender --background -noaudio art/outpost.blend --python scripts/blender/render_title.py`.
 
