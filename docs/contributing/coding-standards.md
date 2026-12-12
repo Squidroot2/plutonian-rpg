@@ -155,6 +155,30 @@ and skip a component write
 when the value is already
 current.**
 
+## Change-detection hygiene for per-frame systems
+
+**A per-frame system must not take `&mut` on a shared
+resource it does not mutate in that call.
+Taking `&mut` — including passing `&mut res` to a helper
+that takes `&mut T`, or any `DerefMut` of a `ResMut` —
+bumps the resource's change tick
+whether or not anything changed.
+Every downstream `is_changed()` or `Changed<T>` gate
+then reruns on idle frames.**
+
+Spurious marking is not only wasted work.
+UI gates keyed on `is_changed()`/`Changed<T>` refresh work
+that may despawn and respawn entities,
+so an idle frame can break picking identity
+and scroll state, not just cost a rebuild.
+The dialogue panel tests pin this:
+idle award frames must leave the panel, its buttons,
+and the journal's change tick untouched
+([`src/ui/dialogue_ui.rs`](../../src/ui/dialogue_ui.rs)).
+
+Prefer a semantic version over the change tick
+where a gate decides rebuilds
+
 ## Reuse before adding
 
 **Look for an existing helper,
