@@ -1,6 +1,7 @@
 pub(crate) mod consumable_hud;
 pub(crate) mod crafting_ui;
 pub(crate) mod death_screen;
+mod developer;
 pub(crate) mod dialogue_ui;
 pub(crate) mod inventory_ui;
 pub(crate) mod loot_ui;

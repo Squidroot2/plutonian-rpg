@@ -13,6 +13,7 @@ use std::time::Duration;
 /// even though hits and heals land as whole points.
 #[derive(Component)]
 pub(crate) struct Health {
+    pub(crate) god_mode: bool,
     pool: Pool,
 }
 
@@ -20,6 +21,7 @@ impl Health {
     pub(crate) fn new(maximum: f64) -> Self {
         Self {
             pool: Pool::new(maximum),
+            god_mode: false,
         }
     }
 
@@ -37,6 +39,11 @@ impl Health {
 
     pub(crate) fn is_empty(&self) -> bool {
         self.pool.is_empty()
+    }
+
+    // Keep zero-HP actors in combat and eligible for recovery while protected.
+    fn defeated(&self) -> bool {
+        self.is_empty() && !self.god_mode
     }
 
     pub(crate) fn is_full(&self) -> bool {
@@ -326,7 +333,7 @@ fn resolve_hits(
         // any later attack from that actor, even before the death marker is applied.
         if health
             .get(hit.source)
-            .is_ok_and(|(source, ..)| source.is_empty())
+            .is_ok_and(|(source, ..)| source.defeated())
         {
             continue;
         }
@@ -341,7 +348,7 @@ fn resolve_hits(
         )) = health.get_mut(hit.target)
         {
             if hit.damage == 0
-                || target.is_empty()
+                || target.defeated()
                 || protection
                     .as_ref()
                     .is_some_and(|window| window.remaining > 0.0)
@@ -450,7 +457,7 @@ fn recover_health(
 ) {
     let delta = time.delta();
     for (mut health, recovery) in &mut actors {
-        if health.is_empty() || health.is_full() {
+        if health.defeated() || health.is_full() {
             continue;
         }
         let active = recovery.active_delta(delta);
@@ -494,7 +501,7 @@ fn mark_deaths(
     mut defeats: MessageWriter<ActorDefeated>,
 ) {
     for (entity, health) in &health {
-        if health.is_empty() {
+        if health.defeated() {
             commands.entity(entity).insert(Dead);
             defeats.write(ActorDefeated(entity));
         }
