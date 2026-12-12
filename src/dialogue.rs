@@ -500,7 +500,7 @@ impl Dialogue {
     pub(crate) fn show_notice(&mut self, catalog: &DialogueCatalog, id: NoticeId) {
         let text = catalog.notice_text(id).to_owned();
         // A notice raised while another notice is showing waits its turn,
-        // so back-to-back beats (the scare, then the figure) keep their order.
+        // so back-to-back notices keep their order.
         if matches!(self.screen, Some(Screen::Notice(_))) {
             self.queued_notices.push_back(text);
         } else {
@@ -841,10 +841,6 @@ mod tests {
         registry.require_notices(crate::dungeon::RELAY_NOTICES);
         registry.require_notices(crate::worm_nest::WORM_NEST_NOTICES);
         registry.require_notices(crate::quest::QUEST_NOTICES);
-        registry.require_notices(&[
-            crate::crossing::OVERLOOK_NOTICE,
-            crate::crossing::OVERLOOK_FIGURE_NOTICE,
-        ]);
         registry
     }
 
@@ -894,12 +890,12 @@ mod tests {
 
         let catalog = test_catalog();
         let mut dialogue = Dialogue::default();
-        dialogue.show_notice(&catalog, crate::crossing::OVERLOOK_NOTICE);
-        dialogue.show_notice(&catalog, crate::crossing::OVERLOOK_FIGURE_NOTICE);
+        dialogue.show_notice(&catalog, crate::interaction::CORE_RECOVERED_SOLO);
+        dialogue.show_notice(&catalog, crate::interaction::BEACON_RESTORED);
         assert!(
             dialogue
                 .text()
-                .is_some_and(|text| text.starts_with("FOOTSTEPS AHEAD"))
+                .is_some_and(|text| text.starts_with("POWER CORE RECOVERED"))
         );
         dialogue.request_close();
         // finish_close advances the queue instead of closing outright.
@@ -910,7 +906,7 @@ mod tests {
         assert!(
             dialogue
                 .text()
-                .is_some_and(|text| text.starts_with("BEHIND YOU"))
+                .is_some_and(|text| text.starts_with("BEACON RESTORED"))
         );
     }
 

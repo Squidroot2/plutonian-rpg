@@ -175,12 +175,12 @@
             id: "auditor",
             name: "Auditor",
             topics: [
-                (id: "auditor_meeting", label: "Who are you, watching from the overlook?", reply: Quest),
+                (id: "auditor_meeting", label: "Who are you? Did you hear that too?", reply: Quest),
                 (id: "inn_debrief", label: "Here is my account from the overlook.", reply: Quest),
                 (id: "overlook_watch", label: "What are you watching for?", reply: Text("The same light that kept its distance from you — and from every crossing crew that came before. I log what people hear out here. I don't explain it away.")),
             ],
             replies: [
-                (id: "auditor_met", text: "Sorry — I should have called out before you reached the top. I didn't mean to startle you. I'm the auditor for the Gelida Survey, heir to the first crews who lit beacons like Nivalis's. I stake out places like this overlook and take travelers' accounts of what keeps pace with them out on the ice, so tell me yours. Now I'm headed down to Nivalis to interview the caravan. I keep a room at the inn down the crossing road — meet me there tomorrow, and we'll go over your account properly.\n\nQUEST COMPLETE / THE TRAVELER ON THE OVERLOOK"),
+                (id: "auditor_met", text: "Sorry — I should have called out sooner. I didn't mean to startle you. I'm the auditor for the Gelida Survey, heir to the first crews who lit beacons like Nivalis's. I stake out places like this overlook and take travelers' accounts of what keeps pace with them out on the ice, so tell me yours. Now I'm headed down to Nivalis to interview the caravan. I keep a room at the inn down the crossing road — meet me there tomorrow, and we'll go over your account properly.\n\nQUEST COMPLETE / THE TRAVELER ON THE OVERLOOK"),
                 (id: "auditor_debriefed", text: "There. Your account, in your own words, entered beside the caravan's — and I will tell you plainly what I told them: whatever kept pace with you kept its distance, and it kept the same distance from them. That is not a frightened person's fancy; it is a measurement repeated. I don't explain it away, and I don't dress it up. I record it, and I compare it, and when the next traveler comes off the ice with a story that matches yours, this room is where it will be heard. That is the work, so long as the Survey keeps me at it: you walk the ice, you come back, and we go over what walked with you.\n\nQUEST COMPLETE / DEBRIEF AT THE INN"),
             ],
         ),
@@ -241,14 +241,6 @@
         (
             id: "quest.main_thread_broken",
             text: "THE THREAD IS BROKEN\n\nSomeone essential to Nivalis has died. The main thread has broken, though the world endures.",
-        ),
-        (
-            id: "crossing.overlook",
-            text: "FOOTSTEPS AHEAD\n\nYour footsteps return from somewhere ahead of you on the road, and a light keeps its distance beyond the bells.",
-        ),
-        (
-            id: "crossing.overlook_figure",
-            text: "BEHIND YOU\n\nAs the echoes fade, you notice a figure standing behind you on the terrace, watching the road you climbed.",
         ),
     ],
 )

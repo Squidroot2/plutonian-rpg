@@ -6,7 +6,7 @@ use crate::{
     combat::{Dead, Health, HitReaction, RemoveColliderOnDeath},
     content::{ContentId, Items, LocationId, NpcId, Npcs},
     crafting::{BRAISED_WORM_RECIPE, HEALING_POTION_RECIPE},
-    dialogue::{DialogueContextMut, DialogueRegistry, NoticeId, ReplyId},
+    dialogue::{Dialogue, DialogueContextMut, DialogueRegistry, ReplyId},
     equipment::bind_equipment_attachments,
     experience::DiscoveredLocations,
     inventory::ItemKind,
@@ -45,13 +45,8 @@ const AUDITOR: &str = NpcId::Auditor.key();
 pub(crate) const CROSSING_LOCATION_ID: LocationId = LocationId::new("crossing");
 pub(crate) const OVERLOOK_LOCATION_ID: LocationId = LocationId::new("overlook");
 pub(crate) const INN_LOCATION_ID: LocationId = LocationId::new("inn");
-// Match the overlook notice IDs in data/dialogue/catalog.dialogue.ron.
-pub(crate) const OVERLOOK_NOTICE: NoticeId = NoticeId("crossing.overlook");
-pub(crate) const OVERLOOK_FIGURE_NOTICE: NoticeId = NoticeId("crossing.overlook_figure");
-pub(crate) const CROSSING_NOTICES: &[NoticeId] = &[OVERLOOK_NOTICE, OVERLOOK_FIGURE_NOTICE];
-/// The auditor's authored post on the overlook terrace (feet origin;
-/// `GroundArea` grounding snaps it onto the terrace at build time).
-pub(crate) const OVERLOOK_AUDITOR_POST: Vec3 = Vec3::new(-115.0, 9.5, 70.0);
+// Keep a saveable actor outside the playable surface until the echoes finish.
+pub(super) const OFFSTAGE: Vec3 = Vec3::new(-145.0, 0.0, 70.0);
 /// The auditor's post among the parked wagons in the Nivalis courtyard on
 /// the meeting day, interviewing the caravan (feet origin, grounded by probe).
 pub(crate) const COURTYARD_AUDITOR_POST: Vec3 = Vec3::new(-30.0, 2.0, 22.6);
@@ -270,12 +265,12 @@ fn greet_tovan(context: &mut DialogueContextMut<'_>) -> ReplyId {
     }
 }
 
-/// Where the auditor stands: the overlook before the meeting, the Nivalis
+/// Where the auditor stands: offstage before the meeting, the Nivalis
 /// courtyard among the parked wagons on the meeting day, and the inn
 /// station point from the next day on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum AuditorPost {
-    Overlook,
+    Offstage,
     Courtyard,
     Inn,
 }
@@ -283,7 +278,7 @@ pub(crate) enum AuditorPost {
 impl AuditorPost {
     fn pose(self) -> (Vec3, Vec3) {
         match self {
-            Self::Overlook => (OVERLOOK_AUDITOR_POST, Vec3::Z),
+            Self::Offstage => (OFFSTAGE, Vec3::Z),
             Self::Courtyard => (COURTYARD_AUDITOR_POST, Vec3::NEG_Z),
             Self::Inn => (super::INN_AUDITOR_POST, Vec3::NEG_Z),
         }
@@ -302,7 +297,7 @@ pub(super) struct AuditorPlacement {
 /// after the meeting day moves the auditor to the inn.
 fn auditor_post_for(meeting_complete: bool, meeting_day: Option<u32>, day: u32) -> AuditorPost {
     if !meeting_complete {
-        AuditorPost::Overlook
+        AuditorPost::Offstage
     } else if meeting_day.is_some_and(|meeting| day > meeting) {
         AuditorPost::Inn
     } else {
@@ -317,6 +312,7 @@ const AUDITOR_PROBE_RANGE_M: f32 = 5.0;
 /// auditor at the post that day implies. Dead or fleeing auditors are
 /// left where they are; a deferred move retries once they are calm.
 pub(super) fn place_auditor(
+    dialogue: Res<Dialogue>,
     mut clock: ResMut<RespawnClock>,
     mut journal: ResMut<QuestJournal>,
     layout: Res<WorldLayout>,
@@ -336,6 +332,10 @@ pub(super) fn place_auditor(
     let meeting_complete = journal.is_complete(AUDITOR_MEETING);
     if meeting_complete {
         clock.record_auditor_meeting();
+        // Keep the speaker in reach until the last page closes.
+        if dialogue.is_open() {
+            return;
+        }
     }
     let desired = auditor_post_for(meeting_complete, clock.auditor_meeting_day(), clock.day());
     let (post, facing) = desired.pose();
@@ -344,8 +344,11 @@ pub(super) fn place_auditor(
         if placement.applied == Some(desired) || dead || !flee.can_talk() {
             continue;
         }
-        // Probe downward from just above the authored post height so
-        // raised posts (the overlook terrace) ground on their own surface.
+        if desired == AuditorPost::Offstage {
+            transform.translation = OFFSTAGE;
+            placement.applied = Some(desired);
+            continue;
+        }
         // Exclude the auditor too: after a restore it may already stand at
         // this post, and the ray would otherwise land on its own capsule.
         let origin = Vec3::new(post.x, post.y.max(0.0) + AUDITOR_PROBE_LIFT_M, post.z);
@@ -415,14 +418,19 @@ fn spawn_stationed_speaker(
         WeaponStance::Holstered,
         WeaponAttack::default(),
         FleeState::civilian(),
-        village::speaker(id),
         village::travel(),
         settled_components(VILLAGER_BODY_SIZE),
         Transform::from_translation(post).with_rotation(ground_heading(facing)),
         Visibility::default(),
     ));
+    if post != OFFSTAGE {
+        speaker.insert(village::speaker(id));
+    }
     if id == NpcId::Auditor {
         speaker.insert(AuditorPlacement { applied: None });
+        if post == OFFSTAGE {
+            speaker.insert(Visibility::Hidden);
+        }
     }
     speaker.with_children(|parent| {
         parent
@@ -439,17 +447,14 @@ fn spawn_stationed_speaker(
 }
 
 /// Record crossing, inn, and overlook discoveries during Campaign runs.
-/// Returns `true` only on the pass that first records the overlook discovery,
-/// so the caller can fire its one-time notice.
 pub(crate) fn sync_crossing_discoveries(
     journal: &mut QuestJournal,
     discovered: &DiscoveredLocations,
     layout: WorldLayout,
-) -> bool {
+) {
     if layout != WorldLayout::Campaign {
-        return false;
+        return;
     }
-    let mut overlook_first = false;
     if discovered.0.contains(&CROSSING_LOCATION_ID)
         && !journal.has_occurred(QuestAction::DiscoveredCrossing)
     {
@@ -463,9 +468,7 @@ pub(crate) fn sync_crossing_discoveries(
         && !journal.has_occurred(QuestAction::DiscoveredOverlook)
     {
         journal.record(QuestAction::DiscoveredOverlook);
-        overlook_first = true;
     }
-    overlook_first
 }
 
 fn examine_samples(context: &mut DialogueContextMut<'_>) -> ReplyId {
@@ -1178,8 +1181,8 @@ mod tests {
 
     #[test]
     fn auditor_post_gates_on_the_meeting_day() {
-        assert_eq!(auditor_post_for(false, None, 0), AuditorPost::Overlook);
-        assert_eq!(auditor_post_for(false, None, 9), AuditorPost::Overlook);
+        assert_eq!(auditor_post_for(false, None, 0), AuditorPost::Offstage);
+        assert_eq!(auditor_post_for(false, None, 9), AuditorPost::Offstage);
         assert_eq!(auditor_post_for(true, Some(3), 3), AuditorPost::Courtyard);
         assert_eq!(auditor_post_for(true, Some(3), 4), AuditorPost::Inn);
         assert_eq!(auditor_post_for(true, Some(3), 9), AuditorPost::Inn);

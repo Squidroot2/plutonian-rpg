@@ -97,11 +97,15 @@ He asks for five Mycelium samples.
 Bring five Mycelium in your backpack to Tovan in the tall-roofed workshop southwest of the beacon.
 He buys the five samples for scrip and opens his workshop supplies for trade.
 Once the caravan has parked, Isera can also send you on **Walk the Loop**.
-Follow the road west of the gate around the loop to the raised overlook,
-then return and tell her what you heard out there.
-A traveler from the Gelida Survey is keeping watch at the overlook;
-standing there and speaking with them begins **The Traveler on the Overlook**,
-whether or not Isera has sent you.
+Follow the road west of the gate around the loop and climb the track to the cliff.
+Look out between the two markers for a light across the valley.
+Listen for your own footsteps coming back from it.
+A traveler will approach and speak to you.
+Ask who they are to complete **The Traveler on the Overlook**,
+whether or not Isera sent you.
+If you jump down first,
+you can still spot the light from the valley floor.
+Follow the eastern side of the near cliff back to the track.
 
 ## Scrip and trading
 

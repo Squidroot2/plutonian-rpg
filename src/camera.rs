@@ -10,6 +10,10 @@ use bevy::{
     window::{CursorGrabMode, CursorOptions, PrimaryWindow},
 };
 
+const MIN_PITCH_RAD: f32 = -0.15;
+const VALLEY_MIN_PITCH_RAD: f32 = -1.5;
+const MAX_PITCH_RAD: f32 = 1.15;
+
 pub struct FollowCameraPlugin;
 #[derive(Resource)]
 pub struct Orbit {
@@ -64,6 +68,7 @@ impl Plugin for FollowCameraPlugin {
 fn setup(mut commands: Commands) {
     commands.spawn((
         FollowCamera,
+        bevy::audio::SpatialListener::default(),
         world_camera(),
         Transform::from_xyz(0.0, 2.5, 10.5).looking_at(Vec3::ZERO, Vec3::Y),
     ));
@@ -87,6 +92,7 @@ pub(crate) fn world_camera() -> (Camera3d, Bloom, DistanceFog) {
     )
 }
 fn look(
+    player: Query<(&Player, &Transform)>,
     motion: Res<AccumulatedMouseMotion>,
     scroll: Res<AccumulatedMouseScroll>,
     dialogue: Res<Dialogue>,
@@ -101,9 +107,24 @@ fn look(
         return;
     }
     orbit.yaw -= motion.delta.x * 0.003;
-    orbit.pitch = (orbit.pitch + motion.delta.y * 0.003).clamp(-0.15, 1.15);
+    let in_valley = player.single().is_ok_and(|(player, pose)| {
+        player.area == crate::world::Area::Surface && crate::crossing::in_valley(pose.translation)
+    });
+    orbit.pitch = adjusted_pitch(orbit.pitch, motion.delta.y * 0.003, in_valley);
     orbit.distance = (orbit.distance - scroll.delta.y * 0.4).clamp(2.0, 8.0);
 }
+
+/// Leaving the valley limits further upward input without moving the view.
+/// As the player looks down, the usual limit takes over again.
+fn adjusted_pitch(current: f32, delta: f32, in_valley: bool) -> f32 {
+    let minimum = if in_valley {
+        VALLEY_MIN_PITCH_RAD
+    } else {
+        MIN_PITCH_RAD.min(current)
+    };
+    (current + delta).clamp(minimum, MAX_PITCH_RAD)
+}
+
 fn cursor(
     state: Res<State<GameState>>,
     dialogue: Res<Dialogue>,
@@ -176,5 +197,24 @@ pub(crate) fn follow(
         } else if let Some(base) = base_fov.take() {
             perspective.fov = base;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn leaving_the_valley_preserves_the_view_until_the_player_looks_down() {
+        let high = adjusted_pitch(0.0, -std::f32::consts::PI, true);
+        assert!(high < MIN_PITCH_RAD);
+        assert_eq!(adjusted_pitch(high, 0.0, false), high);
+        assert_eq!(adjusted_pitch(high, -0.1, false), high);
+        let midway = (MIN_PITCH_RAD + high) / 2.0;
+        let lower = adjusted_pitch(high, midway - high, false);
+        assert!(lower > high && lower < MIN_PITCH_RAD);
+        assert_eq!(adjusted_pitch(lower, -0.1, false), lower);
+        let level = adjusted_pitch(lower, -lower, false);
+        assert_eq!(adjusted_pitch(level, high, false), MIN_PITCH_RAD);
     }
 }

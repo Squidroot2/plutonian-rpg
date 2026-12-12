@@ -50,13 +50,14 @@ and mentions how different the ice sounds now that the wagons have stopped.
 ## The traveler on the overlook
 
 Walking the loop west of the gate,
-the player stands the overlook above the road
-and hears their own footsteps return from ahead —
-the second light Isera described,
-keeping its distance beyond the bells.
-Behind them on the terrace stands a traveler
-who has been watching the road from the start:
-the Gelida Survey's auditor,
+the player reaches a cliff above a long valley.
+Out on the ice the second light Isera described keeps its distance.
+When the player looks toward it,
+their footsteps come back from the light.
+As the echoes fade,
+a traveler walks up behind them and speaks.
+The light is gone when they turn back.
+The stranger is the Gelida Survey's auditor,
 heir to the first survey crews,
 in Nivalis's country to investigate the phenomenon itself.
 They apologize for the startle,

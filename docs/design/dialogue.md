@@ -22,9 +22,14 @@ Nemi offers two repeatable lore topics and conversational choices for the beacon
   Isera offers the crossing-loop walk once the caravan has parked,
   and takes the report after the overlook has been stood.
   Once the overlook has been stood, Nemi can be asked about footsteps returning from ahead.
-The auditor waits at the overlook from the start of a run;
-speaking with them once the overlook has been discovered
-completes their meeting quest.
+After the player sees the second light and hears their steps return,
+the auditor walks up from behind.
+The camera turns to them and their topics open automatically,
+with the question about the encounter selected.
+The first conversation sits at the bottom of the view
+so the player can see who walked up.
+Asking it completes the meeting.
+The auditor stays in reach until the player closes the conversation.
 They then stand in the Nivalis courtyard for the rest of the meeting day
 and at the inn from the next day on,
 where their debrief topic completes *Debrief at the Inn*

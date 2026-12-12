@@ -4,12 +4,11 @@ use crate::{
     GameState,
     combat::{ActorDefeated, CombatSystems, ConfirmedHit, Dead, Health},
     content::{LocationId, Locations},
-    dialogue::{Dialogue, DialogueCatalog},
     interaction::InteractionSystems,
     level::Level,
     nemi::react_to_player_hit,
     player::{CharacterProgress, Player},
-    quest::{AUDITOR_MEETING, QuestJournal, QuestStatus},
+    quest::QuestJournal,
     world::WorldLayout,
 };
 use std::collections::BTreeSet;
@@ -199,8 +198,6 @@ fn award_experience(
     mut notice: ResMut<ExperienceNotice>,
     locations: Option<Res<Locations>>,
     layout: Option<Res<WorldLayout>>,
-    dialogue_catalog: Option<Res<DialogueCatalog>>,
-    mut dialogue: Option<ResMut<Dialogue>>,
 ) {
     // Draining the transient reward does not change journal progress or world effects.
     let quest_xp = journal.bypass_change_detection().take_completion_xp();
@@ -238,7 +235,9 @@ fn award_experience(
             let delta = transform.translation - position;
             if controller.area == location.area
                 && !discovered.0.contains(&location.id)
-                && delta.x * delta.x + delta.z * delta.z <= location.radius_m * location.radius_m
+                && (delta.x * delta.x + delta.z * delta.z <= location.radius_m * location.radius_m
+                    || (location.id == crate::crossing::OVERLOOK_LOCATION_ID
+                        && crate::crossing::in_valley(transform.translation)))
             {
                 discovered.0.insert(location.id);
                 last.0 = Some(location.id);
@@ -251,22 +250,9 @@ fn award_experience(
         // (quest log, dialogue) rerun only on a genuine discovery.
         // Bypassing change detection keeps idle frames from marking
         // the journal's change tick as well.
-        let overlook_first = {
-            let journal = journal.bypass_change_detection();
-            crate::worm_nest::sync_discovery_quest(journal, &discovered, active_layout);
-            crate::crossing::sync_crossing_discoveries(journal, &discovered, active_layout)
-        };
-        if overlook_first
-            && let (Some(catalog), Some(dialogue)) = (dialogue_catalog, dialogue.as_deref_mut())
-        {
-            // The scare lands first; the figure behind the player follows
-            // it only when the meeting actually started (a dead auditor
-            // hides the quest, so there is no figure to notice).
-            dialogue.show_notice(&catalog, crate::crossing::OVERLOOK_NOTICE);
-            if journal.status(AUDITOR_MEETING) == Some(QuestStatus::Active) {
-                dialogue.show_notice(&catalog, crate::crossing::OVERLOOK_FIGURE_NOTICE);
-            }
-        }
+        let journal = journal.bypass_change_detection();
+        crate::worm_nest::sync_discovery_quest(journal, &discovered, active_layout);
+        crate::crossing::sync_crossing_discoveries(journal, &discovered, active_layout);
     }
     // Like quest XP, gains stop at the level cap; discoveries still get a notice.
     let earned = if Experience::required(progress.level).is_some() {

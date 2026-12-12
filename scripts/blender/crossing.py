@@ -31,7 +31,11 @@ RIM = [
     (-111, 112),
     (-126, 97),
     (-128, 57),
-    (-114, 38),
+    (-132, 23),
+    (-129, -17),
+    (-115, -34),
+    (-88, -29),
+    (-73, -7),
     (-77, 36),
     (-57, 45),
     (-43, 54),
@@ -60,7 +64,7 @@ def flats():
 
     # Keep a notch low enough to see Charon from the overlook across the shelf.
     def crest_limit(at):
-        return 19 if -116 <= at.x <= -98 and at.y <= 40 else 31
+        return 19 if -116 <= at.x <= -98 and at.y < 0 else 31
 
     perimeter.cliff(
         'Listening Flats cliffs',
@@ -91,7 +95,11 @@ def flats():
     ]
     track_ice = material('Compressed crossing ice', (0.105, 0.182, 0.237), metal=0.30)
     road_mesh(road, track_ice)
-    road_mesh([(-107.5, 89), (-112, 91)], track_ice, name='Track to the overlook')
+    road_mesh(
+        [(-107.5, 89), (-109, 99), (-112, 102), (-115, 100)],
+        track_ice,
+        name='Track to the overlook',
+    )
     for j, (x, z) in enumerate(road[:-1]):
         if j % 2:
             continue
@@ -117,14 +125,17 @@ def flats():
         (-80, 57, 6, 4, 4.1),
         (-84, 81, 8, 5, 4.6),
         (-71, 85, 5, 4, 3.4),
-        (-103, 58, 8, 8, 6.0),
-        (-111, 68, 6, 4, 3.4),
+        (-98, 54, 5, 7, 6.0),
+        (-89, 19, 6, 4, 9.4),
         (-63, 98, 6, 4, 4.2),
         (-54, 74, 6, 4, 5.1),
-        (-115, 100, 3, 3, 3.2),
+        (-120, 102, 3, 3, 3.2),
         (-97, 103, 4, 4, 3.4),
         (-92, 47, 3, 3, 2.5),
-        (-117, 58, 3, 3, 3.0),
+        (-126, 37, 4, 8, 6.0),
+        (-99, 2, 5, 7, 4.4),
+        (-82, -7, 6, 9, 12),
+        (-123, -17, 5, 7, 10),
     ]:
         shard = ico(
             'Flats solid Ice fin',
@@ -212,13 +223,11 @@ def cairn(box, ico, basalt, bronze, pale):
 
 
 def overlook(basalt, frost, box, bronze, pale):
-    # A broad grade and raised viewing terrace on the west branch.
+    # Leave a continuous path beneath the east face from the valley to the grade.
     sections = [
-        (-112, 91, FLOOR - 0.05, 3),
-        (-115, 83, 2.4, 4),
-        (-117, 77, 6.3, 4),
-        (-117, 72, 9.4, 4),
-        (-117, 67, 9.45, 4),
+        (-115, 100, FLOOR - 0.05, 3),
+        (-118, 76, 15, 6),
+        (-118, 67, 15, 8),
     ]
     vertices, faces = [], []
     for x, z, y, half in sections:
@@ -226,8 +235,8 @@ def overlook(basalt, frost, box, bronze, pale):
             (
                 (x - half, y, z),
                 (x + half, y, z),
-                (x - half, FLOOR - 0.4, z),
-                (x + half, FLOOR - 0.4, z),
+                (x - half - 1, FLOOR - 0.4, z),
+                (x + half + 1, FLOOR - 0.4, z),
             )
         )
     for i in range(0, len(vertices) - 4, 4):
@@ -235,14 +244,23 @@ def overlook(basalt, frost, box, bronze, pale):
             ((i + 1, i + 5, i + 4, i), (i + 4, i + 6, i + 2, i), (i + 3, i + 7, i + 5, i + 1))
         )
     n = len(vertices)
-    faces.append((n - 4, n - 2, n - 1, n - 3))
-    perimeter.mesh('Flats solid Charon overlook', vertices, faces, [frost])
-    for x in (-120.2, -113.8):
-        block(box, 'Flats solid Overlook pillars', (x, 10.43, 67.5), (0.64, 2.0, 0.7), basalt)
-        for height in (9.65, 11.12, 11.37):
+    faces.append((n - 3, n - 1, n - 2, n - 4))
+    perimeter.mesh(
+        'Flats solid Charon overlook',
+        vertices,
+        faces,
+        [frost, basalt],
+        [0, 1, 1] * (len(sections) - 1) + [1],
+    )
+    # Fractured buttresses break up the sheer front below the ice cap.
+    for x, width, height in [(-124, 3, 15), (-120, 2, 11), (-116, 3, 13), (-112, 2, 9)]:
+        ico('Flats solid Basalt spur', (x, -67, FLOOR), (width, width, height), basalt, 1)
+    for x in (-122, -112):
+        block(box, 'Flats solid Overlook pillars', (x, 16, 67.5), (0.64, 2.0, 0.7), basalt)
+        for height in (15.2, 16.67, 16.92):
             block(box, 'Overlook collar', (x, height, 67.5), (0.69, 0.095, 0.75), bronze)
-        block(box, 'Overlook marker', (x, 11.24, 67.5), (0.65, 0.054, 0.71), pale)
-        block(box, 'Overlook inlay', (x, 10.7, 67.86), (0.055, 0.64, 0.03), bronze)
+        block(box, 'Overlook marker', (x, 16.79, 67.5), (0.65, 0.054, 0.71), pale)
+        block(box, 'Overlook inlay', (x, 16.25, 67.86), (0.055, 0.64, 0.03), bronze)
 
 
 def local_parent(name, at, parent=None):

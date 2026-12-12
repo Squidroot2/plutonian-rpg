@@ -21,7 +21,12 @@ The gate leaf rises with its kinematic collider and the caravan stages on suppor
   Each villager’s dialogue opens when they reach their home.
 
 The Listening Flats form a separate shelf beyond the gate.
-  The main road reaches a loop around ice formations, a cairn made from old wagon bells, and a raised overlook.
+  The main road loops around ice formations and a cairn made from old wagon bells.
+  A climbing track reaches a pair of markers above a long valley.
+  The near cliff drops straight to the ice,
+  with a walkable route around its eastern flank back to the track.
+  This lets travelers return after a low-gravity jump.
+  The opposite wall rises too steeply to follow the second light up it.
   A road branches off the loop
   and follows the extended shelf to the crossing inn,
   where travelers can talk to the keeper and rest.
