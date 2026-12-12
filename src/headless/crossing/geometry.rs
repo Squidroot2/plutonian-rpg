@@ -57,7 +57,7 @@ pub(super) fn check_flats_route_and_lookout(
     let filter = SpatialQueryFilter::from_excluded_entities([player]);
     check_route(&spatial, &filter, capsule, &FLATS_ROUTE, FLATS_FLOOR, 0.24);
 
-    let probe = Vec3::new(-117.0, 12.0, 70.0);
+    let probe = Vec3::new(-117.0, 17.0, 70.0);
     let y = walkable_height(&spatial, &filter, probe, 3.0, PLAYER_GROUND_OFFSET)
         .expect("the lookout has solid footing");
     let eye = probe.with_y(y) + Vec3::Y * 0.65;
@@ -138,7 +138,7 @@ pub(super) fn check_rim(
     capsule: Single<&Collider, With<Player>>,
 ) {
     // Sample the authored rim from the east side of the gate around to the west.
-    const RIM: [(f32, f32); 20] = [
+    const RIM: [(f32, f32); 24] = [
         (-25.0, 26.8),
         (-25.0, 45.0),
         (-37.5, 54.0),
@@ -153,7 +153,11 @@ pub(super) fn check_rim(
         (-111.0, 112.0),
         (-126.0, 97.0),
         (-128.0, 57.0),
-        (-114.0, 38.0),
+        (-132.0, 23.0),
+        (-129.0, -17.0),
+        (-115.0, -34.0),
+        (-88.0, -29.0),
+        (-73.0, -7.0),
         (-77.0, 36.0),
         (-57.0, 45.0),
         (-43.0, 54.0),
@@ -185,4 +189,28 @@ pub(super) fn check_rim(
             }
         }
     }
+}
+
+#[test]
+fn the_east_flank_leads_from_the_valley_floor_back_to_the_lip() {
+    let mut app = crate::headless::playing_game();
+    place_player(
+        &mut app,
+        Vec3::new(-117.0, FLATS_FLOOR + PLAYER_GROUND_OFFSET, 51.0),
+    );
+    queue_key(&mut app, KeyCode::KeyW, "w", ButtonState::Pressed);
+    queue_key(&mut app, KeyCode::ShiftLeft, "", ButtonState::Pressed);
+    for point in [
+        (-109.0, 60.0),
+        (-107.5, 71.0),
+        (-107.5, 89.0),
+        (-109.0, 101.5),
+        (-115.0, 101.5),
+        (-116.0, 89.0),
+        (-117.0, 78.0),
+        (-117.0, 70.0),
+    ] {
+        sprint_to_waypoint(&mut app, Vec2::from(point), 0.6, FLATS_FLOOR);
+    }
+    assert!(app.world().actor_data::<Transform>().translation.y > 10.0);
 }

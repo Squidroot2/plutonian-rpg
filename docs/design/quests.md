@@ -166,9 +166,8 @@ After the caravan parks, Isera offers *Walk the Loop* by dialogue.
 The journal does not show it before she is asked, and her death hides it before acceptance or fails it while active, with no doom notice.
 Walking the crossing loop settles the first objective when the `crossing` Location is discovered,
 including when the crossing was discovered before the quest was accepted.
-Standing the overlook above the route settles the second objective the same way,
-pays the overlook's one-time discovery XP,
-and fires a one-time notice of footsteps returning from ahead and a light keeping its distance.
+Discovering the overlook settles the second objective the same way
+and pays the overlook's one-time discovery XP.
 Reporting back to Isera awards the catalog XP and changes no other world state.
 Isera's reply confirms a second light paced her crossing too.
 Once the overlook has been stood, Nemi can be asked about the returning footsteps;
@@ -176,16 +175,24 @@ his framing leaves what the light is unexplained.
 
 ## The Traveler on the Overlook
 
-The auditor has staked out the overlook since the run began,
-whether or not *Walk the Loop* has been accepted.
-Standing the overlook discovers the Location
-and starts *The Traveler on the Overlook* with no other prerequisite,
-so the thread settles from the same discovery either way.
-The scare notice fires first;
-a second notice then notes the figure standing behind the player,
-and the player chooses when to speak — dialogue never opens on its own.
-The beat lands in text,
-with no camera or facing requirement.
+Discovering the cliff or descending into its valley starts *The Traveler on the Overlook*,
+whether or not Isera has offered *Walk the Loop*.
+The player keeps control of the view and movement.
+Looking toward the distant light with a clear sightline
+brings back the sound of the player's steps from the light,
+at the pace the player was moving when they saw it.
+The light retreats across the valley and up the far wall
+so jumping down never lets the player catch it.
+
+Only after the echoes fade does the auditor walk up from behind.
+They approach on the player's side of the drop,
+even if the player jumped during the echoes.
+Once they reach speaking distance,
+the camera turns toward them and their topic list opens automatically.
+The light stays until the meeting is complete and the conversation closes.
+The sightline, echoes and approach are handled by
+[the overlook encounter](../../src/crossing/overlook.rs).
+
 Speaking with the auditor completes the quest
 and awards the catalog XP once;
 repeated talks grant nothing further.

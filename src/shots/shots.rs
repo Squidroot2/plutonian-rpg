@@ -111,6 +111,11 @@ pub(super) enum ShotStep {
     WaitCavernCapture(Entity),
     SettleLookout(u8),
     WaitLookoutCapture(Entity),
+    SettleLight(u8),
+    WaitLightCapture(Entity),
+    SettleAuditor(u8),
+    WaitAuditorCapture(Entity),
+    CloseAuditor,
     SettleTrail(u8),
     WaitTrailCapture(Entity),
     OpenMap(map::View),
@@ -551,22 +556,12 @@ fn drive_landscapes(drive: &mut WorldDrive) {
         ShotStep::WaitCavernCapture(entity) if drive.captures.get(entity).is_err() => {
             *drive.step = ShotStep::SettleLookout(SETTLE_FRAMES);
             (
-                Vec3::new(-117.0, 12.0, 70.0),
+                Vec3::new(-117.0, 18.0, 70.0),
                 Vec3::new(-114.0, 65.0, -100.0),
                 -0.14,
             )
         }
         ShotStep::SettleLookout(remaining) => {
-            // The overlook queues two notices. Give each a fresh key press.
-            if drive.keys.pressed(KeyCode::Enter) {
-                drive.keys.release(KeyCode::Enter);
-                return;
-            }
-            if drive.dialogue.is_open() {
-                drive.keys.press(KeyCode::Enter);
-                *drive.step = ShotStep::SettleLookout(SETTLE_FRAMES);
-                return;
-            }
             if drive.notice.text.is_some() {
                 return;
             }
@@ -579,6 +574,44 @@ fn drive_landscapes(drive: &mut WorldDrive) {
             );
         }
         ShotStep::WaitLookoutCapture(entity) if drive.captures.get(entity).is_err() => {
+            drive.orbit.pitch = 0.22;
+            *drive.step = ShotStep::SettleLight(SETTLE_FRAMES);
+            return;
+        }
+        ShotStep::SettleLight(remaining) => {
+            return settle_or_capture(
+                drive,
+                remaining,
+                "second-light.png",
+                ShotStep::SettleLight,
+                ShotStep::WaitLightCapture,
+            );
+        }
+        ShotStep::WaitLightCapture(entity) if drive.captures.get(entity).is_err() => {
+            if drive.dialogue.selected_topic() == Some(crate::quest::AUDITOR_MEETING) {
+                *drive.step = ShotStep::SettleAuditor(SETTLE_FRAMES);
+            }
+            return;
+        }
+        ShotStep::SettleAuditor(remaining) => {
+            return settle_or_capture(
+                drive,
+                remaining,
+                "auditor.png",
+                ShotStep::SettleAuditor,
+                ShotStep::WaitAuditorCapture,
+            );
+        }
+        ShotStep::WaitAuditorCapture(entity) if drive.captures.get(entity).is_err() => {
+            drive.keys.press(KeyCode::Escape);
+            *drive.step = ShotStep::CloseAuditor;
+            return;
+        }
+        ShotStep::CloseAuditor => {
+            drive.keys.release(KeyCode::Escape);
+            if drive.dialogue.is_open() {
+                return;
+            }
             *drive.step = ShotStep::SettleTrail(SETTLE_FRAMES);
             (
                 Vec3::new(2.5, 4.0, -26.0),

@@ -302,7 +302,10 @@ fn render(
     );
     let has_panel = panels.iter().any(|(_, panel, _)| panel.is_some());
     if !has_panel {
-        spawn_panel(&mut commands, &desired, dialogue.revision());
+        let overlook = matches!(dialogue.screen(), Some(Screen::Conversation { profile, .. })
+            if *profile == crate::content::NpcId::Auditor.key()
+                && journal.expects(crate::quest::QuestAction::SpokeToAuditor));
+        spawn_panel(&mut commands, &desired, dialogue.revision(), overlook);
     } else {
         let mut entities = PanelEntities {
             body: None,
@@ -492,31 +495,45 @@ fn sync_footer(
     }
 }
 
-fn spawn_panel(commands: &mut Commands, desired: &Desired, revision: u64) {
-    commands
-        .spawn((Panel, modal_overlay()))
-        .with_children(|overlay| {
-            overlay
-                .spawn((
-                    PanelBody,
-                    Node {
-                        width: percent(90),
-                        max_width: px(680),
-                        max_height: percent(80),
-                        padding: UiRect::all(px(16)),
-                        ..crate::ui::menu_ui::column()
-                    },
-                    BackgroundColor(crate::ui::menu_ui::PANEL),
-                ))
-                .with_children(|body| {
-                    if let Some(name) = &desired.name {
-                        spawn_text(body, TextKind::SpeakerName, name, 25.0);
-                    }
-                    body.spawn((ScrollPane, scrollable_pane(percent(100))))
-                        .with_children(|pane| fill_pane(pane, &desired.pane, revision));
-                    fill_footer(body, &desired.footer, revision);
-                });
-        });
+fn spawn_panel(commands: &mut Commands, desired: &Desired, revision: u64, overlook: bool) {
+    let mut root = commands.spawn((Panel, modal_overlay()));
+    if overlook {
+        // Leave the arriving traveler visible above the opening choices.
+        root.insert((
+            Node {
+                position_type: PositionType::Absolute,
+                width: percent(100),
+                height: percent(100),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::End,
+                padding: UiRect::bottom(px(18)),
+                ..default()
+            },
+            BackgroundColor(Color::NONE),
+        ));
+    }
+    root.with_children(|overlay| {
+        overlay
+            .spawn((
+                PanelBody,
+                Node {
+                    width: percent(90),
+                    max_width: px(680),
+                    max_height: percent(80),
+                    padding: UiRect::all(px(16)),
+                    ..crate::ui::menu_ui::column()
+                },
+                BackgroundColor(crate::ui::menu_ui::PANEL),
+            ))
+            .with_children(|body| {
+                if let Some(name) = &desired.name {
+                    spawn_text(body, TextKind::SpeakerName, name, 25.0);
+                }
+                body.spawn((ScrollPane, scrollable_pane(percent(100))))
+                    .with_children(|pane| fill_pane(pane, &desired.pane, revision));
+                fill_footer(body, &desired.footer, revision);
+            });
+    });
 }
 
 fn spawn_text(parent: &mut ChildSpawnerCommands, kind: TextKind, value: &str, size: f32) {

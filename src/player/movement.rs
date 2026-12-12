@@ -169,6 +169,14 @@ pub(crate) enum Pace {
 }
 
 impl Pace {
+    pub(crate) fn footstep_interval(self) -> f32 {
+        match self {
+            Self::Walk => WALK_FOOTSTEP_SECONDS,
+            Self::Run => RUN_FOOTSTEP_SECONDS,
+            Self::Sprint => SPRINT_FOOTSTEP_SECONDS,
+        }
+    }
+
     pub(crate) fn speed(self) -> f32 {
         match self {
             Self::Walk => WALK_SPEED,
@@ -331,11 +339,7 @@ pub(super) fn footsteps(
                         .with_volume(bevy::audio::Volume::Linear(FOOTSTEP_VOLUME)),
                 ));
             }
-            elapsed.0 = match player.pace {
-                Pace::Walk => WALK_FOOTSTEP_SECONDS,
-                Pace::Run => RUN_FOOTSTEP_SECONDS,
-                Pace::Sprint => SPRINT_FOOTSTEP_SECONDS,
-            };
+            elapsed.0 = player.pace.footstep_interval();
         }
     }
 }

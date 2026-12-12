@@ -2048,28 +2048,9 @@ fn isera_sends_the_player_around_the_loop_and_rewards_the_report_once() {
         assert!(journal.expects(QuestAction::ReportedIseraWalk));
         assert_eq!(*world.actor_data::<Experience>(), xp);
         assert_eq!(*world.actor_data::<CharacterProgress>(), progress);
-        assert!(
-            world
-                .resource::<Dialogue>()
-                .text()
-                .is_some_and(|text| text.contains("FOOTSTEPS AHEAD")),
-            "overlook notice must fire on first standing it"
-        );
+        assert!(!world.resource::<Dialogue>().is_open());
     }
-    tap_key(&mut app, KeyCode::Enter, "");
-    assert!(
-        app.world()
-            .resource::<Dialogue>()
-            .text()
-            .is_some_and(|text| text.starts_with("BEHIND YOU")),
-        "the figure notice must follow the scare notice"
-    );
-    tap_key(&mut app, KeyCode::Enter, "");
-    step_until(&mut app, 20, |world| {
-        !world.resource::<Dialogue>().is_open()
-    });
     app.update();
-    assert!(!app.world().resource::<Dialogue>().is_open());
     assert_eq!(*app.world().actor_data::<Experience>(), xp);
 
     // Nemi frames the echoes once the overlook has been stood.
@@ -2113,41 +2094,34 @@ fn isera_sends_the_player_around_the_loop_and_rewards_the_report_once() {
 }
 
 fn auditor_in(app: &mut App) -> (Entity, Vec3) {
-    let mut query = app
-        .world_mut()
-        .query::<(Entity, &NpcId, &Speaker, &Transform)>();
+    let mut query = app.world_mut().query::<(Entity, &NpcId, &Transform)>();
     query
         .iter(app.world())
-        .find_map(|(entity, id, speaker, transform)| {
-            (*id == NpcId::Auditor && speaker.profile == NpcId::Auditor.key())
-                .then_some((entity, transform.translation))
+        .find_map(|(entity, id, transform)| {
+            (*id == NpcId::Auditor).then_some((entity, transform.translation))
         })
-        .expect("the shipped world stations the auditor with a speaker profile")
+        .expect("the surface owns the auditor")
+}
+
+fn second_light(world: &mut World) -> (Vec3, Visibility) {
+    world
+        .query::<(&Name, &Transform, &Visibility, &PointLight)>()
+        .iter(world)
+        .find_map(|(name, pose, visibility, _)| {
+            (name.as_str() == "Second light").then_some((pose.translation, *visibility))
+        })
+        .expect("the Surface owns a single second light")
 }
 
 #[test]
-fn the_auditor_meets_the_player_on_the_overlook_after_the_scare_notice() {
+fn the_auditor_walks_up_only_after_the_player_looks_and_the_echoes_return() {
     let mut app = crate::headless::playing_game();
-    let (_auditor, post) = auditor_in(&mut app);
-    assert!(
-        post.xz()
-            .distance(crate::crossing::OVERLOOK_AUDITOR_POST.xz())
-            < 0.01,
-        "auditor post: {post}"
-    );
-    assert!(
-        (post.y - crate::crossing::OVERLOOK_AUDITOR_POST.y).abs() < 0.25,
-        "auditor grounded on the terrace, not above it: {post}"
-    );
+    let (auditor, _) = auditor_in(&mut app);
     assert_eq!(
-        app.world()
-            .resource::<QuestJournal>()
-            .status(AUDITOR_MEETING),
-        None
+        app.world().get::<Visibility>(auditor),
+        Some(&Visibility::Hidden)
     );
-
-    // Standing the overlook starts the meeting after the scare notice,
-    // and the figure behind the player is a second, queued notice.
+    app.world_mut().resource_mut::<crate::camera::Orbit>().yaw = std::f32::consts::PI;
     let (overlook, overlook_xp) = catalog_location(&app, "overlook");
     let mut xp = *app.world().actor_data::<Experience>();
     let mut progress = *app.world().actor_data::<CharacterProgress>();
@@ -2164,33 +2138,65 @@ fn the_auditor_meets_the_player_on_the_overlook_after_the_scare_notice() {
         assert!(journal.expects(QuestAction::SpokeToAuditor));
         assert_eq!(*world.actor_data::<Experience>(), xp);
         assert_eq!(*world.actor_data::<CharacterProgress>(), progress);
-        assert!(
-            world
-                .resource::<Dialogue>()
-                .text()
-                .is_some_and(|text| text.starts_with("FOOTSTEPS AHEAD")),
-            "the scare notice fires first"
-        );
     }
-    tap_key(&mut app, KeyCode::Enter, "");
-    assert!(
-        app.world()
-            .resource::<Dialogue>()
-            .text()
-            .is_some_and(|text| text.starts_with("BEHIND YOU")),
-        "the figure notice follows the scare notice"
-    );
-    tap_key(&mut app, KeyCode::Enter, "");
-    step_until(&mut app, 20, |world| {
-        !world.resource::<Dialogue>().is_open()
-    });
-    // Nothing auto-opens: the player must initiate the conversation.
+    for _ in 0..250 {
+        app.update();
+    }
     assert!(!app.world().resource::<Dialogue>().is_open());
     assert_eq!(
-        app.world()
-            .resource::<QuestJournal>()
-            .status(AUDITOR_MEETING),
-        Some(QuestStatus::Active)
+        app.world().get::<Visibility>(auditor),
+        Some(&Visibility::Hidden)
+    );
+    let (source, visibility) = second_light(app.world_mut());
+    assert_ne!(visibility, Visibility::Hidden);
+    let obstruction = app
+        .world_mut()
+        .spawn((
+            RigidBody::Static,
+            Collider::cuboid(12.0, 12.0, 1.0),
+            Transform::from_translation(overlook.lerp(source, 0.5)),
+        ))
+        .id();
+    app.world_mut().resource_mut::<crate::camera::Orbit>().yaw = 0.0;
+    for _ in 0..150 {
+        app.update();
+    }
+    assert!(
+        !app.world_mut()
+            .query::<&PlaybackSettings>()
+            .iter(app.world())
+            .any(|sound| sound.spatial)
+    );
+    app.world_mut().despawn(obstruction);
+    step_until(&mut app, 100, |world| {
+        world
+            .query::<(&PlaybackSettings, &Transform, &AudioPlayer)>()
+            .iter(world)
+            .any(|(sound, pose, clip)| {
+                sound.spatial
+                    && pose.translation.distance(source) < 0.01
+                    && clip.0
+                        == world
+                            .resource::<crate::loading::GameAssets>()
+                            .footstep_sound
+            })
+    });
+    assert_eq!(
+        app.world().get::<Visibility>(auditor),
+        Some(&Visibility::Hidden)
+    );
+    step_until(&mut app, 150, |world| {
+        world.get::<Visibility>(auditor) != Some(&Visibility::Hidden)
+    });
+    let (_, start) = auditor_in(&mut app);
+    assert!(start.z > overlook.z);
+    wait_for_auditor(&mut app);
+    let (_, end) = auditor_in(&mut app);
+    assert!(end.distance(overlook) < start.distance(overlook));
+    assert!(
+        crate::camera::orbit_forward(app.world().resource::<crate::camera::Orbit>().yaw)
+            .dot((end - overlook).normalize())
+            > 0.8
     );
 
     // Speaking with the auditor completes the meeting for the catalog XP, once.
@@ -2200,12 +2206,6 @@ fn the_auditor_meets_the_player_on_the_overlook_after_the_scare_notice() {
         .completion_reward(AUDITOR_MEETING)
         .expect("auditor meeting catalog reward");
     xp.gain(reward, &mut progress);
-    let (_, post) = auditor_in(&mut app);
-    place_player(
-        &mut app,
-        post + Vec3::new(0.5, crate::player::PLAYER_GROUND_OFFSET, 0.0),
-    );
-    tap_key(&mut app, KeyCode::KeyE, "e");
     choose_topic(&mut app, "auditor_meeting");
     {
         let world = app.world();
@@ -2228,10 +2228,16 @@ fn the_auditor_meets_the_player_on_the_overlook_after_the_scare_notice() {
     app.update();
     assert_eq!(*app.world().actor_data::<Experience>(), xp);
     assert_eq!(*app.world().actor_data::<CharacterProgress>(), progress);
+    assert_ne!(second_light(app.world_mut()).1, Visibility::Hidden);
+    tap_key(&mut app, KeyCode::Escape, "");
+    step_until(&mut app, 10, |world| {
+        second_light(world).1 == Visibility::Hidden
+    });
+    assert!(!app.world().resource::<Dialogue>().is_open());
 }
 
 #[test]
-fn a_dead_auditor_hides_the_meeting_but_not_the_scare_notice() {
+fn a_dead_auditor_does_not_force_dialogue() {
     let mut app = crate::headless::playing_game();
     let (auditor, _) = auditor_in(&mut app);
     let player = app.world().player_entity();
@@ -2255,17 +2261,10 @@ fn a_dead_auditor_hides_the_meeting_but_not_the_scare_notice() {
         &mut app,
         overlook + Vec3::Y * crate::player::PLAYER_GROUND_OFFSET,
     );
-    assert!(
-        app.world()
-            .resource::<Dialogue>()
-            .text()
-            .is_some_and(|text| text.starts_with("FOOTSTEPS AHEAD")),
-        "the Walk the Loop scare notice still fires"
-    );
-    tap_key(&mut app, KeyCode::Enter, "");
-    step_until(&mut app, 20, |world| {
-        !world.resource::<Dialogue>().is_open()
-    });
+    for _ in 0..250 {
+        app.update();
+    }
+    assert!(!app.world().resource::<Dialogue>().is_open());
     assert_eq!(
         app.world()
             .resource::<QuestJournal>()
@@ -2275,7 +2274,39 @@ fn a_dead_auditor_hides_the_meeting_but_not_the_scare_notice() {
     );
 }
 
+fn wait_for_auditor(app: &mut App) {
+    step_until(app, 400, |world| {
+        world.resource::<Dialogue>().selected_topic() == Some(AUDITOR_MEETING)
+    });
+}
+
+#[test]
+fn dropping_into_the_valley_before_looking_still_brings_the_auditor() {
+    let mut app = crate::headless::playing_game();
+    app.world_mut().resource_mut::<crate::camera::Orbit>().yaw = std::f32::consts::PI;
+    let (overlook, _) = catalog_location(&app, "overlook");
+    place_player(
+        &mut app,
+        overlook + Vec3::Y * crate::player::PLAYER_GROUND_OFFSET,
+    );
+    app.world_mut().actor_data_mut::<Player>().grounded = false;
+    app.world_mut().actor_data_mut::<Transform>().translation = Vec3::new(-117.0, 15.0, 51.0);
+    step_until(&mut app, 250, |world| world.actor_data::<Player>().grounded);
+    let floor = app.world().actor_data::<Transform>().translation;
+    assert!(floor.y < 0.0);
+    assert!(!app.world().resource::<Dialogue>().is_open());
+    {
+        let mut orbit = app.world_mut().resource_mut::<crate::camera::Orbit>();
+        orbit.yaw = -0.15;
+        orbit.pitch = -0.1;
+    }
+    wait_for_auditor(&mut app);
+    let (_, post) = auditor_in(&mut app);
+    assert!(post.z > floor.z && post.y < floor.y);
+}
+
 fn meet_the_auditor(app: &mut App) -> (Entity, u32) {
+    app.world_mut().resource_mut::<crate::camera::Orbit>().yaw = 0.0;
     let (overlook, _) = catalog_location(app, "overlook");
     place_player(
         app,
@@ -2287,15 +2318,8 @@ fn meet_the_auditor(app: &mut App) -> (Entity, u32) {
             .status(AUDITOR_MEETING),
         Some(QuestStatus::Active)
     );
-    tap_key(app, KeyCode::Enter, "");
-    tap_key(app, KeyCode::Enter, "");
-    step_until(app, 20, |world| !world.resource::<Dialogue>().is_open());
-    let (auditor, post) = auditor_in(app);
-    place_player(
-        app,
-        post + Vec3::new(0.5, crate::player::PLAYER_GROUND_OFFSET, 0.0),
-    );
-    tap_key(app, KeyCode::KeyE, "e");
+    wait_for_auditor(app);
+    let (auditor, _) = auditor_in(app);
     choose_topic(app, "auditor_meeting");
     assert!(
         app.world()

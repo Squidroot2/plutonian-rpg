@@ -1,4 +1,7 @@
+pub(crate) use super::overlook::in_valley;
 use super::{caravan, village};
+#[cfg(test)]
+pub(crate) use caravan::COURTYARD_AUDITOR_POST;
 #[cfg(test)]
 pub(crate) use caravan::register_topics;
 #[cfg(test)]
@@ -10,11 +13,8 @@ pub(crate) use caravan::tovan_merchant;
 pub(crate) use caravan::{
     Arrival, Caravan, CaravanBody, SavedCaravan, WagonUnit, apply_saved_pose, settled_components,
 };
-#[cfg(test)]
-pub(crate) use caravan::{COURTYARD_AUDITOR_POST, OVERLOOK_AUDITOR_POST};
 pub(crate) use caravan::{
-    OVERLOOK_FIGURE_NOTICE, OVERLOOK_NOTICE, VELLIK_LEGS, WAGON_WHEEL_PREFIX,
-    sync_crossing_discoveries,
+    OVERLOOK_LOCATION_ID, VELLIK_LEGS, WAGON_WHEEL_PREFIX, sync_crossing_discoveries,
 };
 
 use crate::{
@@ -121,9 +121,7 @@ pub(crate) struct CrossingPlugin;
 impl Plugin for CrossingPlugin {
     fn build(&self, app: &mut App) {
         caravan::register_topics(&mut app.world_mut().resource_mut::<DialogueRegistry>());
-        app.world_mut()
-            .resource_mut::<DialogueRegistry>()
-            .require_notices(caravan::CROSSING_NOTICES);
+        super::overlook::register(app);
         app.add_observer(spawn_crossing)
             .add_observer(caravan::spawn_stationed_speakers)
             .add_systems(
