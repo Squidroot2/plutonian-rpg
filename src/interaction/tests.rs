@@ -2945,3 +2945,146 @@ fn drop_requires_support_and_cannot_pass_through_walls() {
             .is_none()
     );
 }
+
+#[test]
+fn dialogue_panel_persists_through_hover_click_reply_continue_and_goodbye() {
+    use bevy::picking::hover::PickingInteraction;
+
+    fn panel_state(app: &mut App) -> (Entity, Entity, Vec<(Entity, dialogue::Choice)>) {
+        let world = app.world_mut();
+        let panel = {
+            let mut panels = world.query_filtered::<Entity, With<crate::ui::dialogue_ui::Panel>>();
+            panels.single(world).expect("the dialogue panel is showing")
+        };
+        let pane = {
+            let mut panes =
+                world.query_filtered::<Entity, With<crate::ui::dialogue_ui::ScrollPane>>();
+            panes.single(world).expect("the scroll pane is showing")
+        };
+        let mut buttons = world.query::<(Entity, &crate::ui::dialogue_ui::ButtonChoice)>();
+        let mut buttons: Vec<(Entity, dialogue::Choice)> = buttons
+            .iter(world)
+            .map(|(entity, choice)| (entity, choice.choice.clone()))
+            .collect();
+        buttons.sort_by_key(|(entity, _)| entity.to_bits());
+        (panel, pane, buttons)
+    }
+
+    fn choice_names(buttons: &[(Entity, dialogue::Choice)]) -> Vec<String> {
+        let mut names: Vec<String> = buttons
+            .iter()
+            .map(|(_, choice)| format!("{choice:?}"))
+            .collect();
+        names.sort();
+        names
+    }
+
+    let mut app = test_app();
+    app.world_mut()
+        .spawn((nemi::speaker(), Transform::from_xyz(0.0, 0.0, -2.0)));
+    press_interact(&mut app);
+    assert!(
+        app.world().resource::<Dialogue>().is_open(),
+        "interacting must open the conversation"
+    );
+    assert!(app.world().resource::<Dialogue>().text().is_none());
+    let (panel, pane, buttons) = panel_state(&mut app);
+    let topic = dialogue::Choice::Topic("about_nemi".into());
+    let (topic_entity, _) = buttons
+        .iter()
+        .find(|(_, choice)| *choice == topic)
+        .map(|(entity, choice)| (*entity, choice.clone()))
+        .expect("the about-Nemi topic must be offered");
+    let initial_choices = choice_names(&buttons);
+    let window = app.world_mut().spawn_empty().id();
+    let camera = app.world_mut().spawn_empty().id();
+
+    // Hover the topic: the highlight follows, and neither the panel,
+    // the scroll pane, nor any button entity changes.
+    app.world_mut()
+        .entity_mut(topic_entity)
+        .insert(PickingInteraction::Hovered);
+    app.update();
+    assert_eq!(
+        app.world().resource::<Dialogue>().selected_topic(),
+        Some("about_nemi")
+    );
+    assert_eq!(
+        app.world()
+            .get::<BackgroundColor>(topic_entity)
+            .map(|c| c.0),
+        Some(crate::ui::menu_ui::SELECTED),
+        "the hovered topic must be highlighted"
+    );
+    assert_eq!(panel_state(&mut app), (panel, pane, buttons.clone()));
+
+    // Press in one update: nothing is chosen yet.
+    *app.world_mut()
+        .get_mut::<PickingInteraction>(topic_entity)
+        .expect("the topic interaction") = PickingInteraction::Pressed;
+    app.update();
+    assert!(
+        app.world().resource::<Dialogue>().text().is_none(),
+        "a press without a release must not choose the topic yet"
+    );
+    assert_eq!(panel_state(&mut app), (panel, pane, buttons.clone()));
+
+    // Release in the next update: the click lands on the same entity,
+    // the reply appears, and the panel and scroll pane persist onto it.
+    app.world_mut().trigger(crate::interaction::pointer_click(
+        topic_entity,
+        window,
+        camera,
+    ));
+    app.update();
+    app.update();
+    assert!(
+        app.world()
+            .resource::<Dialogue>()
+            .text()
+            .is_some_and(|text| text.contains("I keep the crossing light")),
+        "the release must choose the hovered topic and show its reply"
+    );
+    let (reply_panel, reply_pane, reply_buttons) = panel_state(&mut app);
+    assert_eq!((reply_panel, reply_pane), (panel, pane));
+    let (continue_entity, _) = reply_buttons
+        .iter()
+        .find(|(_, choice)| *choice == dialogue::Choice::Continue)
+        .map(|(entity, choice)| (*entity, choice.clone()))
+        .expect("the reply must offer Continue");
+
+    // Continue returns to a fresh topics page on the same panel.
+    app.world_mut().trigger(crate::interaction::pointer_click(
+        continue_entity,
+        window,
+        camera,
+    ));
+    app.update();
+    app.update();
+    assert!(app.world().resource::<Dialogue>().text().is_none());
+    let (topics_panel, topics_pane, topic_buttons) = panel_state(&mut app);
+    assert_eq!((topics_panel, topics_pane), (panel, pane));
+    assert_eq!(choice_names(&topic_buttons), initial_choices);
+
+    // Goodbye closes the dialogue and despawns the panel.
+    let (goodbye_entity, _) = topic_buttons
+        .iter()
+        .find(|(_, choice)| *choice == dialogue::Choice::Goodbye)
+        .map(|(entity, choice)| (*entity, choice.clone()))
+        .expect("the topics must offer Goodbye");
+    app.world_mut().trigger(crate::interaction::pointer_click(
+        goodbye_entity,
+        window,
+        camera,
+    ));
+    app.update();
+    app.update();
+    assert!(!app.world().resource::<Dialogue>().is_open());
+    let mut panels = app
+        .world_mut()
+        .query_filtered::<Entity, With<crate::ui::dialogue_ui::Panel>>();
+    assert!(
+        panels.single(app.world()).is_err(),
+        "closing the dialogue must despawn the panel"
+    );
+}

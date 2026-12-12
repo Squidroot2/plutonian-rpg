@@ -90,6 +90,12 @@ The dialogue input system runs at the start of the interaction chain.
   so back-to-back beats keep their order.
   Goodbye and Escape end the conversation.
   Dismissal takes effect in `Last` so the closing input stays captured for the rest of the frame.
+  The panel spawns once when a screen opens and persists across pages,
+  syncing the speaker name, body text, and footer in place,
+  so a pointer press and release stay on the same entities across refreshes
+  and the scroll position survives until fresh page content replaces it.
+  Only the topic rows rebuild,
+  when the dialogue revision or the available-topic signature changes.
 
 Topic handlers run before the journal's world effects, quest XP awards, and bed saving.
   The panel is hidden while paused and can resume with the same conversation after rechecking eligibility.
