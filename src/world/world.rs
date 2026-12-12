@@ -195,7 +195,7 @@ impl Plugin for WorldPlugin {
             .add_observer(spawn_world)
             .add_observer(spawn_surface)
             .add_plugins((super::AreaInstancesPlugin, super::transfer::TransferPlugin))
-            .add_systems(Update, configure_sky_meshes)
+            .add_systems(Update, configure_scene_lighting)
             .add_systems(super::GroundArea, ground_spawned_models);
     }
 }
@@ -613,7 +613,7 @@ pub(crate) fn spawn_lights(commands: &mut Commands, layout: WorldLayout) {
     commands.spawn((
         SessionEntity,
         DirectionalLight {
-            illuminance: 1550.0,
+            illuminance: 560.0,
             color: Color::srgb(0.82, 0.89, 0.95),
             shadow_maps_enabled: true,
             ..default()
@@ -626,7 +626,7 @@ pub(crate) fn spawn_lights(commands: &mut Commands, layout: WorldLayout) {
         SessionEntity,
         Name::new("Aurora fill"),
         DirectionalLight {
-            illuminance: 340.0,
+            illuminance: 145.0,
             color: Color::srgb(0.56, 0.83, 0.80),
             shadow_maps_enabled: false,
             ..default()
@@ -673,9 +673,35 @@ pub(crate) fn spawn_lights(commands: &mut Commands, layout: WorldLayout) {
     }
 }
 
-/// Both pieces of the Surface sky sit beyond the terrain fog. Charon catches
-/// directional light while the panorama carries its own baked illumination.
-pub(crate) fn configure_sky_meshes(
+/// A fixture's origin is the center of its luminous glass. Keep the spill
+/// local to each landmark so the route between them still falls into shadow.
+fn fixture_light(name: &str) -> Option<PointLight> {
+    // Blender numbers repeated objects with a .001 suffix.
+    let base = name.split('.').next()?;
+    let cyan = Color::srgb(0.36, 0.93, 0.88);
+    let amber = Color::srgb(1.0, 0.57, 0.24);
+    let (color, intensity, range) = match base {
+        "Waystone lamp" => (cyan, 85_000.0, 7.0),
+        "Crossing waystone glass" => (cyan, 26_000.0, 5.0),
+        "Overlook marker" | "Cairn lamp" => (cyan, 48_000.0, 6.0),
+        "Inn door lamp" => (amber, 38_000.0, 6.0),
+        hatch if hatch.starts_with("Village trim ") && hatch.ends_with(" hatch tracer") => {
+            (amber, 31_000.0, 5.0)
+        }
+        _ => return None,
+    };
+    Some(PointLight {
+        color,
+        intensity,
+        range,
+        shadow_maps_enabled: false,
+        ..default()
+    })
+}
+
+/// Bind lights to the imported nodes so they follow placement edits and
+/// despawn with their area. Only the sky escapes the terrain fog.
+pub(crate) fn configure_scene_lighting(
     mut commands: Commands,
     meshes: Query<(Entity, &MeshMaterial3d<StandardMaterial>, &ChildOf), Added<Mesh3d>>,
     names: Query<&Name>,
@@ -685,6 +711,10 @@ pub(crate) fn configure_sky_meshes(
         let Ok(name) = names.get(parent.parent()) else {
             continue;
         };
+        if let Some(light) = fixture_light(name.as_str()) {
+            commands.entity(parent.parent()).insert(light);
+            continue;
+        }
         let unlit = match name.as_str() {
             "Charon" => false,
             "Polar night" => true,

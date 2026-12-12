@@ -211,7 +211,7 @@ fn add_desktop_rendering(app: &mut App, window: Window, render: RenderPlugin) {
     app.insert_resource(ClearColor(Color::srgb(0.008, 0.014, 0.027)))
         .insert_resource(GlobalAmbientLight {
             color: Color::srgb(0.70, 0.68, 0.78),
-            brightness: 148.0,
+            brightness: 104.0,
             ..default()
         })
         .add_plugins(

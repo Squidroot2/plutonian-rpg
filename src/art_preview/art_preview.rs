@@ -4,7 +4,7 @@ use crate::{
     add_desktop_rendering,
     camera::world_camera,
     loading::PendingScene,
-    world::{WorldLayout, configure_sky_meshes, spawn_lights, spawn_outpost_lights},
+    world::{WorldLayout, configure_scene_lighting, spawn_lights, spawn_outpost_lights},
 };
 use bevy::{
     asset::io::AssetSourceBuilder,
@@ -83,7 +83,7 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
             Update,
             (spawn_loaded_scenes, capture_when_ready, capture_timeout).chain(),
         )
-        .add_systems(Update, configure_sky_meshes);
+        .add_systems(Update, configure_scene_lighting);
     Ok(app.run())
 }
 

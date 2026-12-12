@@ -1415,6 +1415,17 @@ def rebuild_village():
     save_export('collision')
 
 
+def rebuild_sky():
+    """Rebake only the panorama, preserving the authored mesh, moon and terrain."""
+    bpy.context.preferences.filepaths.save_version = 0
+    bpy.context.preferences.filepaths.file_preview_type = 'NONE'
+    bpy.ops.wm.open_mainfile(filepath=str(ROOT / 'art/outpost.blend'))
+    sky = bpy.data.objects['Polar night'].active_material
+    node = sky.node_tree.nodes['Image Texture']
+    node.image = firmament.packed_image(sky.name, firmament.sky_map())
+    save_export('outpost')
+
+
 def rebuild_perimeter():
     """Replace the perimeter in the authored scenes and preserve the rest of the map."""
     bpy.context.preferences.filepaths.save_version = 0
@@ -3370,6 +3381,7 @@ ASSET_REGISTRY = (
         '--spear', ('plutonian', *SPEAR_NAMES, 'practice_dummy'), spear_assets, export_all=False
     ),
     AssetEntry('--build-village', ('outpost', 'collision'), rebuild_village, export_all=False),
+    AssetEntry('--build-sky', ('outpost',), rebuild_sky, export_selector=True, export_all=False),
     AssetEntry('--build-perimeter', ('outpost', 'collision'), rebuild_perimeter, export_all=False),
     AssetEntry('--build-worm-nest', ('outpost', 'collision'), rebuild_worm_nest, export_all=False),
     AssetEntry('--build-wagon', ('crossing_wagon',), build_wagon, export_all=False),

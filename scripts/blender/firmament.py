@@ -28,16 +28,20 @@ def clouds(rng, u, v, columns, rows, octaves=6):
     return sum(noise(rng, u, v, columns << i, rows << i) * 0.57**i for i in range(octaves))
 
 
-def texture(mat, rgb):
+def packed_image(name, rgb):
     height, width, _ = rgb.shape
-    image = bpy.data.images.new(mat.name, width, height, alpha=False)
+    image = bpy.data.images.new(name, width, height, alpha=False)
     rgba = np.ones((height, width, 4), dtype=np.float32)
     rgba[:, :, :3] = np.clip(rgb / 255, 0, 1)
     image.pixels.foreach_set(rgba.ravel())
     image.pack()
+    return image
+
+
+def texture(mat, rgb):
     tree = mat.node_tree
     node = tree.nodes.new('ShaderNodeTexImage')
-    node.image = image
+    node.image = packed_image(mat.name, rgb)
     node.location = (-540, 300)
     tree.links.new(node.outputs['Color'], tree.nodes['Principled BSDF'].inputs['Base Color'])
 
@@ -50,7 +54,7 @@ def coordinates(width, height):
 
 
 def sky_map():
-    """One seamless panorama from -12 to 60 degrees, bright around the ice horizon."""
+    """One seamless panorama from -12 to 60 degrees, with a faint ice horizon."""
     rng = np.random.default_rng(917)
     width, height = 6144, 1229
     u, v = coordinates(width, height)
@@ -66,10 +70,10 @@ def sky_map():
     plume *= 1 - 0.86 * np.exp(-(((latitude - 2 * turbulence) / 1.85) ** 2))
     dusk = np.exp(-(((altitude - 3) / 12) ** 2))
     rgb = np.zeros((height, width, 3), dtype=np.float32)
-    rgb[:] = (8, 8, 19)
-    rgb += dusk[:, :, None] * (50, 39, 47)
-    rgb += plume[:, :, None] * (46, 34, 54)
-    rgb += (np.maximum(0, warp) * plume)[:, :, None] * (26, 14, 4)
+    rgb[:] = (2, 2, 6)
+    rgb += dusk[:, :, None] * (16, 12, 22)
+    rgb += plume[:, :, None] * (28, 19, 34)
+    rgb += (np.maximum(0, warp) * plume)[:, :, None] * (15, 8, 3)
     # Folded curtains with an ice-green lower edge and a fading violet crown.
     fold = az + 0.08 * np.sin(7 * az) + 0.03 * np.sin(17 * az + v * 2) + v * 0.16
     edge = 13 + 6 * np.sin(3 * fold) + 3 * np.sin(6 * fold + 0.8) + 1.2 * np.sin(14 * fold)
@@ -77,9 +81,10 @@ def sky_map():
     strength = (0.56 + 0.44 * np.cos(az * 2 + 0.4)) * np.maximum(0, 0.85 + 0.32 * rays)
     for offset, gain in [(0, 1), (3, 0.32)]:
         h = altitude - edge - offset
-        veil = strength * gain * np.exp(-np.maximum(h, 0) / 6 - np.maximum(-h, 0) ** 2 / 1.8)
-        rgb += veil[:, :, None] * (19, 86, 66)
-        rgb += (veil * np.maximum(0, h) / 8)[:, :, None] * (65, 0, 86)
+        veil = strength * gain * np.exp(-np.maximum(h, 0) / 4 - np.maximum(-h, 0) ** 2 / 1.8)
+        rgb += veil[:, :, None] * (12, 55, 46)
+        rgb += (veil * np.maximum(0, h) / 8)[:, :, None] * (36, 0, 58)
+    # Stars retain their full contrast even when the diffuse sky is faint.
     for _ in range(12500):
         y = rng.integers(210, height - 9)
         x = rng.integers(width)

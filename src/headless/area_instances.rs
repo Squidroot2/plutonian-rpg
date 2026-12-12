@@ -168,6 +168,32 @@ fn spawn_loose_stack(world: &mut World) -> Entity {
 }
 
 #[test]
+fn surface_lights_follow_the_imported_waystones_and_doors() {
+    let mut app = playing_campaign();
+    let world = app.world_mut();
+    let mut fixtures = world.query::<(&Name, Option<&PointLight>)>();
+    for prefix in [
+        "Waystone lamp",
+        "Crossing waystone glass",
+        "Overlook marker",
+        "Village trim Keeper hatch tracer",
+    ] {
+        let mut found = false;
+        for (name, light) in fixtures
+            .iter(world)
+            .filter(|(name, _)| name.starts_with(prefix))
+        {
+            found = true;
+            assert!(
+                light.is_some_and(|light| light.intensity > 0.0 && !light.shadow_maps_enabled),
+                "{name} should cast local light without a shadow map"
+            );
+        }
+        assert!(found, "missing Surface fixture {prefix}");
+    }
+}
+
+#[test]
 fn rebuilding_surface_restores_the_rack_and_existing_quest_effects() {
     let mut app = campaign();
     assert!(

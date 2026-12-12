@@ -33,6 +33,12 @@ This lets plates that share a material render as one primitive while retaining t
 The worm’s jaws and inner glow stay separate for the attack and death effects.
 Use the in-engine previews below to check a moving pose after changing either rig.
 
+Use `-- --build-sky` to rebake just the panorama into the existing outpost and export it.
+This preserves the authored terrain, sky mesh, Charon and collision scene.
+Keep the names and mesh origins of the waystone lamps, overlook markers and door lights intact.
+The game places their light at the imported node origin,
+including Blender’s numbered copies.
+
 The title screen uses a render of the outpost.
 To refresh it after editing the scenery, run `blender --background -noaudio art/outpost.blend --python scripts/blender/render_title.py`.
 

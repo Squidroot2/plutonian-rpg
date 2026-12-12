@@ -77,7 +77,7 @@ pub(crate) fn world_camera() -> (Camera3d, Bloom, DistanceFog) {
             ..Bloom::NATURAL
         },
         DistanceFog {
-            color: Color::srgb(0.20, 0.165, 0.23),
+            color: Color::srgb(0.092, 0.078, 0.126),
             falloff: FogFalloff::Linear {
                 start: 14.0,
                 end: 142.0,
