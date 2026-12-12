@@ -20,6 +20,9 @@ The perimeter solids ship with the outpost collision scene,
   so the existing terrain loading step prepares them before play.
   Headless tests sweep the perimeter colliders
   and exercise the gate with the movement controller.
-  The world smoke only walks from the starting tent into the courtyard,
-  then checks the collapse through the Game Over fade and **Continue**.
+  The world smoke walks from the starting tent into the courtyard,
+  saves at the tent bed through its menu,
+  checks the collapse through the Game Over fade and **Continue** back to the tent,
+  then exercises both inn bed choices
+  and a second collapse that continues back to the inn.
   Headless tests cover the cave entrance reveal and movement through the mouth in both directions.

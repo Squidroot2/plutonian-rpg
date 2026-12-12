@@ -289,7 +289,7 @@ flowchart TD
 2. `begin_fade` runs on entry to `Sleeping`.
    While the screen is dark, `advance_fade` in `SleepFadeSet` sends the selected request ([`src/ui/sleep.rs`](../../src/ui/sleep.rs)).
 3. Only checkpoint beds offer **Sleep and Save**
-   (the starting tent in shipped gameplay),
+   (the starting tent and the crossing inn in shipped gameplay),
    which sends `SaveAtBed` for the active bed.
    `save_at_bed` in `BedSaveSet` accepts the request only when the bed's
    authored Area is the player's current Area,

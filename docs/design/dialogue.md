@@ -106,8 +106,12 @@ Topic handlers run before the journal's world effects, quest XP awards, and bed 
 
 Renderer-free tests exercise definition validation, repeatable topics, entry and dismissal input, and stale choices.
   The arena smoke follows The Last Light through the topic list.
-  The shipped-world smoke only walks from the starting tent into the courtyard,
+  The shipped-world smoke walks from the starting tent into the courtyard,
+  saves at the tent bed through its menu,
   checks the collapse through the Game Over fade,
   and clicks **Continue** to return to the tent.
+  It then steps through the inn bed menu twice
+  (plain Sleep, then Sleep and Save)
+  and clicks **Continue** back to the inn after a second collapse.
   Nemi dialogue and Old Relay progression run in `cargo test --locked`.
   The Nemi smoke verifies refusal and the solo beacon route after an attack.
