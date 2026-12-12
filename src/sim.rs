@@ -588,9 +588,16 @@ fn route_steps() -> Vec<RouteStep> {
             quest: (index + 1 == quest::CAVERN_HUSHCAP_GOAL).then_some(quest::CONTAIN_THE_HUSHCAPS),
             note: if required {
                 format!(
-                    "Cavern Hushcap {}/{}",
-                    index + 1,
-                    quest::CAVERN_HUSHCAP_GOAL
+                    "Cavern Hushcap {index}/{goal}{report}",
+                    index = index + 1,
+                    goal = quest::CAVERN_HUSHCAP_GOAL,
+                    report = if index + 1 == quest::CAVERN_HUSHCAP_GOAL {
+                        // The quest completes at the report to Nemi that
+                        // follows this defeat, not at the defeat itself.
+                        ", then report to Nemi"
+                    } else {
+                        ""
+                    },
                 )
             } else {
                 format!("Optional cavern Hushcap {}", index + 1)
@@ -623,7 +630,7 @@ fn write_experience(out: &mut String, catalogs: &SimCatalogs) -> Result<(), Stri
 
     out.push_str(
         "\n### Main quest route XP\n\n\
-         The route covers the trail, Old Relay, and all eight cavern Hushcaps; the first five Hushcaps complete the required objective and the last three are optional.\n\
+         The route covers the trail, Old Relay, and all eight cavern Hushcaps; the first five Hushcaps complete the required defeat objective (the quest's completion XP is added there as shorthand for the report to Nemi that follows it in play) and the last three are optional.\n\
          Kills are counted as available along the route, whether or not a player must fight them.\n\
          Kill XP uses the level falloff at the level reached when each encounter dies, and quest completion XP is added at its route step.\n\n\
          | Step | Encounter | Enemy | Configured kill XP | Quest XP | Awarded kill XP | Level after | XP toward next |\n\

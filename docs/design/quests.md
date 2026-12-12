@@ -142,10 +142,34 @@ Restoring the beacon and leaving through the Relay hatch after reading the surve
   Nemi gives the briefing, and a warning in the log supplies it on the solo route.
   The journal credits combat defeat messages for distinct cavern Hushcaps after the quest activates.
   Defeats credited during the report step stay recorded while the report remains current.
-  The fifth credited defeat opens the southwest gate for the caravan, and completion awards the quest's catalog XP.
-  The quest asks only for the defeats; it does not mention Mycelium.
+  The fifth credited defeat opens the southwest gate for the caravan,
+  but the quest stays active with a final objective to return to Nemi and report the five defeats.
+  Completion — and the quest's catalog XP — lands at that report, not at the fifth defeat.
+  On the solo route, where Nemi has been attacked or killed and cannot be spoken to,
+  the return objective completes on its own as soon as it becomes current,
+  following the same precedent as the archive report step.
+  The quest asks only for the defeats and the report; it does not mention Mycelium.
   The Mycelium ask is Tovan's own follow-on quest, started by greeting him once the caravan arrives — see [Shops, Scrip, and Charm](shops.md).
   Tovan is a depended-on NPC for that follow-on quest: if he dies it cannot be completed, and there is no alternative examiner.
+
+## Greet the Caravan
+
+Reporting the five cavern defeats to Nemi completes *Contain the Hushcaps*
+and starts *Greet the Caravan*.
+Its objectives ask the player to choose the **Greetings** topic with each caravan member —
+Isera, Vey, Tovan, and Orla, in any order —
+once each has settled at home after the wagons park.
+A greeting recorded before the quest starts is credited when it is accepted,
+which matters for Tovan:
+his greeting also starts *Mycelium for the Workshop*,
+so a player who greeted him before reporting to Nemi is not asked to greet him twice.
+Each member is a depended-on NPC:
+their death before being greeted fails the quest with no doom notice,
+and their death before acceptance prevents the quest from starting.
+On the solo route the quest is never offered, because Nemi never gives it.
+Saves from before this quest existed restore by quest and objective ID:
+a completed *Contain the Hushcaps* stays completed,
+and *Greet the Caravan* never starts retroactively.
 
 ## Learn to Cook
 
@@ -292,7 +316,7 @@ invalid quest references, unknown NPC dependencies, missing or zero `completion_
 of persistent transitions.
 The shipped catalog also requires the IDs `last_light`, `old_relay`, `relight_beacon`,
 `contain_the_hushcaps`, `tovans_mycelium`, `tovans_crafting`, `learn_to_cook`, `worm_nest`,
-`walk_the_loop`, `rest_before_the_relay`, `auditor_meeting`, and `inn_debrief`.
+`walk_the_loop`, `rest_before_the_relay`, `auditor_meeting`, `inn_debrief`, and `greet_the_caravan`.
 Keep these definitions unless the runtime's required-ID check is deliberately changed.
 
 `outpost_only: true` prevents a quest from activating or settling outside the

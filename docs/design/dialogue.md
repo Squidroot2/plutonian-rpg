@@ -9,8 +9,15 @@ A conversation starts with the speaker's topic list.
 Nemi offers two repeatable lore topics and conversational choices for the beacon, the Old Relay, and the Hushcaps.
   Quest choices reflect the current objective and the contents of the backpack.
   The offer to help gives way to an offer to hand over the core when it is carried.
-  The Hushcap report gives way to directions to the caverns or the caravan.
-  Tovan's greeting, once he reaches his workshop, starts his Mycelium quest,
+  The Hushcap report gives way to directions to the caverns or the caravan,
+  and once the five cavern defeats are recorded,
+  a further topic reports them back to Nemi,
+  completing *Contain the Hushcaps* and starting *Greet the Caravan*.
+  Isera, Vey, Tovan, and Orla each offer a **Greetings** topic while *Greet the Caravan* is active
+  and that member has not yet been greeted;
+  choosing it records the greeting and the topic then disappears.
+  Tovan's greeting, once he reaches his workshop, also starts his Mycelium quest,
+  and still counts as his caravan greeting after that quest has turned in,
   and he examines five samples once they are brought to him.
   Isera offers the crossing-loop walk once the caravan has parked,
   and takes the report after the overlook has been stood.

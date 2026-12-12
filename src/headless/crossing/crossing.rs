@@ -12,10 +12,11 @@ use crate::{
     dungeon::DungeonTarget,
     guard::GuardPost,
     inventory::{Inventory, ItemKind},
+    nemi::dialogue::REPORT_CAVERN_HUSHCAPS,
     player::{NpcGait, Player, PlayerName, PlayerWorldExt},
     quest::{
-        CONTAIN_THE_HUSHCAPS, MYCELIUM_GOAL, QuestAction, QuestJournal, QuestStatus,
-        TOVANS_MYCELIUM,
+        CONTAIN_THE_HUSHCAPS, GREET_THE_CARAVAN, MYCELIUM_GOAL, QuestAction, QuestJournal,
+        QuestStatus, TOVANS_MYCELIUM,
     },
     save::{EncounterId, RunSave},
     trading::{ActiveMerchant, Merchant, Scrip, ShopUnlocks},
@@ -150,9 +151,41 @@ fn open_crossing(app: &mut App) {
     // Stay within the approach radius so the staged caravan starts moving.
     place_player(app, Vec3::new(-17.0, 0.2, 19.0));
     defeat_hushcap(app, fifth);
-    let journal = app.world().resource::<QuestJournal>();
-    assert_eq!(journal.cavern_defeat_count(), ELIGIBLE.len());
-    assert!(journal.is_complete(CONTAIN_THE_HUSHCAPS));
+    {
+        let journal = app.world().resource::<QuestJournal>();
+        assert_eq!(journal.cavern_defeat_count(), ELIGIBLE.len());
+        // The fifth defeat opens the gate but leaves the return to Nemi current.
+        assert_eq!(
+            journal.status(CONTAIN_THE_HUSHCAPS),
+            Some(QuestStatus::Active)
+        );
+        assert!(journal.expects(QuestAction::ReportedCavernHushcaps));
+    }
+    report_cavern_hushcaps_to_nemi(app);
+}
+
+fn report_cavern_hushcaps_to_nemi(app: &mut App) {
+    place_player(
+        app,
+        WorldLayout::Campaign.keeper() + Vec3::new(0.0, 0.905, 1.65),
+    );
+    tap_key(app, KeyCode::KeyE, "e");
+    // The directions topic precedes the report in Nemi's profile.
+    tap_key(app, KeyCode::ArrowDown, "");
+    assert_eq!(
+        app.world().resource::<Dialogue>().selected_topic(),
+        Some(REPORT_CAVERN_HUSHCAPS)
+    );
+    tap_key(app, KeyCode::Enter, "");
+    {
+        let journal = app.world().resource::<QuestJournal>();
+        assert!(journal.is_complete(CONTAIN_THE_HUSHCAPS));
+        assert_eq!(journal.status(GREET_THE_CARAVAN), Some(QuestStatus::Active));
+        assert!(journal.expects(QuestAction::GreetedIsera));
+    }
+    tap_key(app, KeyCode::Escape, "");
+    // Return to the gate approach so the staged caravan starts moving.
+    place_player(app, Vec3::new(-17.0, 0.2, 19.0));
 }
 
 fn defeat_hushcap(app: &mut App, id: &'static str) {

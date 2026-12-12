@@ -14,8 +14,8 @@ use crate::{
     nemi::FleeState,
     player::{ActorVisual, NpcGait, Player, bind_actor_animation},
     quest::{
-        AUDITOR_MEETING, LEARN_TO_COOK, MYCELIUM_GOAL, QuestAction, QuestJournal, TOVANS_CRAFTING,
-        TOVANS_MYCELIUM, WALK_THE_LOOP,
+        AUDITOR_MEETING, GREET_THE_CARAVAN, LEARN_TO_COOK, MYCELIUM_GOAL, QuestAction,
+        QuestJournal, QuestStatus, TOVANS_CRAFTING, TOVANS_MYCELIUM, WALK_THE_LOOP,
     },
     save::{RespawnClock, RunSave},
     terrain::{ground_heading, walkable_height},
@@ -40,6 +40,7 @@ pub(crate) const WAGON_WHEEL_PREFIX: &str = "Wagon Wheel ";
 const TOVAN: &str = NpcId::Tovan.key();
 const ORLA: &str = NpcId::Orla.key();
 const ISERA: &str = NpcId::Isera.key();
+const VEY: &str = NpcId::Vey.key();
 const AUDITOR: &str = NpcId::Auditor.key();
 pub(crate) const CROSSING_LOCATION_ID: LocationId = LocationId::new("crossing");
 pub(crate) const OVERLOOK_LOCATION_ID: LocationId = LocationId::new("overlook");
@@ -51,6 +52,10 @@ pub(super) const OFFSTAGE: Vec3 = Vec3::new(-145.0, 0.0, 70.0);
 pub(crate) const COURTYARD_AUDITOR_POST: Vec3 = Vec3::new(-30.0, 2.0, 22.6);
 const TOVAN_PURSE: u64 = 300;
 const GREETINGS: &str = "greetings";
+const TOVAN_GREETED: ReplyId = ReplyId("tovan_greeted");
+const ISERA_GREETED: ReplyId = ReplyId("isera_greeted");
+const VEY_GREETED: ReplyId = ReplyId("vey_greeted");
+const ORLA_GREETED: ReplyId = ReplyId("orla_greeted");
 const MYCELIUM_OFFERED: ReplyId = ReplyId("mycelium_offered");
 const SHOW_MYCELIUM: &str = "show_mycelium";
 const SAMPLES_NEEDED: ReplyId = ReplyId("samples_needed");
@@ -98,15 +103,42 @@ pub(crate) fn register_topics(handlers: &mut DialogueRegistry) {
         TOVAN,
         GREETINGS,
         |context| {
-            context.journal.has_occurred(QuestAction::CaravanArrived)
-                && context
-                    .journal
-                    .can_start(TOVANS_MYCELIUM, QuestAction::AcceptedTovanMycelium)
+            let journal = context.journal;
+            (journal.has_occurred(QuestAction::CaravanArrived)
+                && journal.can_start(TOVANS_MYCELIUM, QuestAction::AcceptedTovanMycelium))
+                || can_greet(journal, QuestAction::GreetedTovan)
         },
-        &[MYCELIUM_OFFERED],
+        &[MYCELIUM_OFFERED, TOVAN_GREETED],
+        greet_tovan,
+    );
+    handlers.register(
+        ISERA,
+        GREETINGS,
+        |context| can_greet(context.journal, QuestAction::GreetedIsera),
+        &[ISERA_GREETED],
         |context| {
-            context.journal.record(QuestAction::AcceptedTovanMycelium);
-            MYCELIUM_OFFERED
+            context.journal.record(QuestAction::GreetedIsera);
+            ISERA_GREETED
+        },
+    );
+    handlers.register(
+        VEY,
+        GREETINGS,
+        |context| can_greet(context.journal, QuestAction::GreetedVey),
+        &[VEY_GREETED],
+        |context| {
+            context.journal.record(QuestAction::GreetedVey);
+            VEY_GREETED
+        },
+    );
+    handlers.register(
+        ORLA,
+        GREETINGS,
+        |context| can_greet(context.journal, QuestAction::GreetedOrla),
+        &[ORLA_GREETED],
+        |context| {
+            context.journal.record(QuestAction::GreetedOrla);
+            ORLA_GREETED
         },
     );
     handlers.register(
@@ -214,6 +246,23 @@ pub(crate) fn register_topics(handlers: &mut DialogueRegistry) {
             AUDITOR_DEBRIEFED
         },
     );
+}
+
+fn can_greet(journal: &QuestJournal, action: QuestAction) -> bool {
+    journal.status(GREET_THE_CARAVAN) == Some(QuestStatus::Active) && !journal.has_occurred(action)
+}
+
+fn greet_tovan(context: &mut DialogueContextMut<'_>) -> ReplyId {
+    let journal = &mut context.journal;
+    let mycelium_offered = journal.has_occurred(QuestAction::CaravanArrived)
+        && journal.can_start(TOVANS_MYCELIUM, QuestAction::AcceptedTovanMycelium);
+    journal.record(QuestAction::GreetedTovan);
+    journal.record(QuestAction::AcceptedTovanMycelium);
+    if mycelium_offered {
+        MYCELIUM_OFFERED
+    } else {
+        TOVAN_GREETED
+    }
 }
 
 /// Where the auditor stands: offstage before the meeting, the Nivalis
@@ -1152,8 +1201,15 @@ mod tests {
         journal.offer_cavern_report();
         journal.record(QuestAction::ReportedArchiveHushcap);
         journal.record(QuestAction::DefeatedFiveCavernHushcaps);
+        assert!(!journal.is_complete(CONTAIN_THE_HUSHCAPS));
+        assert!(journal.expects(QuestAction::ReportedCavernHushcaps));
+        assert_eq!(journal.take_completion_xp(), 0);
+        journal.record(QuestAction::ReportedCavernHushcaps);
         assert!(journal.is_complete(CONTAIN_THE_HUSHCAPS));
-        assert_eq!(journal.take_completion_xp(), 150);
+        let contain_reward = journal
+            .completion_reward(CONTAIN_THE_HUSHCAPS)
+            .expect("contain reward");
+        assert_eq!(journal.take_completion_xp(), contain_reward);
         assert_eq!(journal.status(TOVANS_MYCELIUM), None);
 
         journal.record(QuestAction::CaravanArrived);

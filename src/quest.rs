@@ -29,6 +29,7 @@ pub(crate) const WALK_THE_LOOP: &str = "walk_the_loop";
 pub(crate) const REST_BEFORE_THE_RELAY: &str = "rest_before_the_relay";
 pub(crate) const AUDITOR_MEETING: &str = "auditor_meeting";
 pub(crate) const INN_DEBRIEF: &str = "inn_debrief";
+pub(crate) const GREET_THE_CARAVAN: &str = "greet_the_caravan";
 /// Encounter IDs eligible for the cavern quest.
 pub(crate) const CAVERN_HUSHCAP_IDS: [ContentId; 8] = [
     ContentId::new("cave_first_west_hushcap"),
@@ -97,6 +98,12 @@ pub(crate) enum QuestAction {
     DebriefedAuditor,
     AuditorAtInn,
     AcceptedTovanMycelium,
+    ReportedCavernHushcaps,
+    AcceptedGreetCaravan,
+    GreetedIsera,
+    GreetedVey,
+    GreetedTovan,
+    GreetedOrla,
 }
 
 #[derive(Clone, Deserialize, PartialEq, Eq)]
@@ -383,6 +390,7 @@ impl QuestCatalog {
             REST_BEFORE_THE_RELAY,
             AUDITOR_MEETING,
             INN_DEBRIEF,
+            GREET_THE_CARAVAN,
         ] {
             if !ids.contains(required) {
                 return Err(format!("The quest catalog is missing {required}"));
@@ -1174,11 +1182,17 @@ mod tests {
             DebriefedAuditor,
             AuditorAtInn,
             AcceptedTovanMycelium,
+            ReportedCavernHushcaps,
+            AcceptedGreetCaravan,
+            GreetedIsera,
+            GreetedVey,
+            GreetedTovan,
+            GreetedOrla,
         ];
         // With more than 16 variants, bitcode stores one byte per action.
         let encoded = [
-            34, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
-            23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33,
+            40, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
+            23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39,
         ];
         assert_eq!(bitcode::encode(&current), encoded);
         assert_eq!(
@@ -1254,8 +1268,25 @@ mod tests {
         assert!(journal.expects(QuestAction::ReportedArchiveHushcap));
         assert!(!journal.is_complete(CONTAIN_THE_HUSHCAPS));
         journal.record(QuestAction::ReportedArchiveHushcap);
+        // The early defeats carry through to the return objective;
+        // completion XP is paid at the report, not at the fifth defeat.
+        assert_eq!(
+            journal.status(CONTAIN_THE_HUSHCAPS),
+            Some(QuestStatus::Active)
+        );
+        assert!(journal.expects(QuestAction::ReportedCavernHushcaps));
+        assert_eq!(journal.take_completion_xp(), 0);
+        journal.record(QuestAction::ReportedCavernHushcaps);
         assert!(journal.is_complete(CONTAIN_THE_HUSHCAPS));
-        assert_eq!(journal.take_completion_xp(), 150);
+        let reward: u64 = u64::from(
+            journal
+                .catalog
+                .completion_xp(CONTAIN_THE_HUSHCAPS)
+                .expect("contain reward"),
+        );
+        assert_eq!(journal.take_completion_xp(), reward);
+        journal.record(QuestAction::ReportedCavernHushcaps);
+        assert_eq!(journal.take_completion_xp(), 0);
     }
 
     #[test]
@@ -1452,6 +1483,33 @@ mod tests {
         assert_eq!(journal.take_completion_xp(), 0);
     }
 
+    fn journal_at_cavern_return() -> QuestJournal {
+        let mut journal = test_relay_journal();
+        journal.offer_cavern_report();
+        journal.record(QuestAction::ReportedArchiveHushcap);
+        journal.record(QuestAction::DefeatedFiveCavernHushcaps);
+        assert!(journal.expects(QuestAction::ReportedCavernHushcaps));
+        assert_eq!(journal.take_completion_xp(), 0);
+        journal
+    }
+
+    fn journal_greeting_caravan() -> QuestJournal {
+        let mut journal = journal_at_cavern_return();
+        journal.record(QuestAction::ReportedCavernHushcaps);
+        journal.record(QuestAction::AcceptedGreetCaravan);
+        assert_eq!(journal.status(GREET_THE_CARAVAN), Some(QuestStatus::Active));
+        journal.take_completion_xp();
+        journal
+    }
+
+    fn greet_progress(journal: &QuestJournal) -> &QuestProgress {
+        journal
+            .entries()
+            .find(|(quest, _)| quest.id == GREET_THE_CARAVAN)
+            .expect("started greeting quest")
+            .1
+    }
+
     #[test]
     fn tovans_mycelium_starts_on_the_greeting_and_fails_only_when_tovan_dies_active() {
         let mut journal = test_relay_journal();
@@ -1466,7 +1524,11 @@ mod tests {
         ] {
             journal.credit_cavern_defeat(id);
         }
-        assert!(journal.is_complete(CONTAIN_THE_HUSHCAPS));
+        assert_eq!(
+            journal.status(CONTAIN_THE_HUSHCAPS),
+            Some(QuestStatus::Active)
+        );
+        assert!(journal.expects(QuestAction::ReportedCavernHushcaps));
         assert_eq!(journal.status(TOVANS_MYCELIUM), None);
 
         // If Tovan dies before the caravan arrives, the quest can never start.
@@ -1487,6 +1549,145 @@ mod tests {
         assert!(journal.expects(QuestAction::ShowedTovanMycelium));
         assert!(!journal.record_npc_death(NpcId::Tovan));
         assert_eq!(journal.status(TOVANS_MYCELIUM), Some(QuestStatus::Failed));
+    }
+
+    #[test]
+    fn reporting_the_cavern_hushcaps_completes_contain_and_starts_greeting_the_caravan() {
+        let mut journal = journal_at_cavern_return();
+        let reward: u64 = u64::from(
+            journal
+                .catalog
+                .completion_xp(CONTAIN_THE_HUSHCAPS)
+                .expect("contain reward"),
+        );
+        journal.record(QuestAction::ReportedCavernHushcaps);
+        assert!(journal.is_complete(CONTAIN_THE_HUSHCAPS));
+        assert_eq!(journal.status(GREET_THE_CARAVAN), None);
+        journal.record(QuestAction::AcceptedGreetCaravan);
+        assert_eq!(journal.status(GREET_THE_CARAVAN), Some(QuestStatus::Active));
+        assert!(journal.expects(QuestAction::GreetedIsera));
+        assert_eq!(journal.take_completion_xp(), reward);
+        journal.record(QuestAction::ReportedCavernHushcaps);
+        journal.record(QuestAction::AcceptedGreetCaravan);
+        assert_eq!(journal.take_completion_xp(), 0);
+    }
+
+    #[test]
+    fn greeting_the_caravan_credits_members_in_any_order() {
+        let mut journal = journal_greeting_caravan();
+        journal.record(QuestAction::GreetedOrla);
+        assert_eq!(journal.status(GREET_THE_CARAVAN), Some(QuestStatus::Active));
+        assert!(journal.expects(QuestAction::GreetedIsera));
+        assert!(greet_progress(&journal).completed.contains(&3));
+        journal.record(QuestAction::GreetedVey);
+        journal.record(QuestAction::GreetedTovan);
+        assert!(journal.expects(QuestAction::GreetedIsera));
+        journal.record(QuestAction::GreetedIsera);
+        assert!(journal.is_complete(GREET_THE_CARAVAN));
+        let reward: u64 = u64::from(
+            journal
+                .catalog
+                .completion_xp(GREET_THE_CARAVAN)
+                .expect("greeting reward"),
+        );
+        assert_eq!(journal.take_completion_xp(), reward);
+        journal.record(QuestAction::GreetedIsera);
+        assert_eq!(journal.take_completion_xp(), 0);
+    }
+
+    #[test]
+    fn a_greeting_recorded_before_acceptance_is_credited_when_the_quest_starts() {
+        let mut journal = journal_at_cavern_return();
+        journal.record(QuestAction::GreetedTovan);
+        journal.record(QuestAction::ReportedCavernHushcaps);
+        journal.record(QuestAction::AcceptedGreetCaravan);
+        assert!(journal.expects(QuestAction::GreetedIsera));
+        assert!(greet_progress(&journal).completed.contains(&2));
+        journal.record(QuestAction::GreetedIsera);
+        journal.record(QuestAction::GreetedVey);
+        assert!(journal.expects(QuestAction::GreetedOrla));
+        journal.record(QuestAction::GreetedOrla);
+        assert!(journal.is_complete(GREET_THE_CARAVAN));
+    }
+
+    #[test]
+    fn a_caravan_death_fails_greeting_the_caravan_without_doom_or_starting_it() {
+        let mut untaken = journal_at_cavern_return();
+        assert!(!untaken.record_npc_death(NpcId::Vey));
+        untaken.record(QuestAction::ReportedCavernHushcaps);
+        untaken.record(QuestAction::AcceptedGreetCaravan);
+        assert_eq!(untaken.status(GREET_THE_CARAVAN), None);
+        assert!(!untaken.can_start(GREET_THE_CARAVAN, QuestAction::AcceptedGreetCaravan));
+
+        let mut active = journal_greeting_caravan();
+        assert!(!active.record_npc_death(NpcId::Orla));
+        assert_eq!(active.status(GREET_THE_CARAVAN), Some(QuestStatus::Failed));
+        assert_eq!(active.take_completion_xp(), 0);
+    }
+
+    #[test]
+    fn the_solo_route_completes_contain_without_reporting_or_greeting() {
+        for attacked_before_report in [true, false] {
+            let mut journal = test_relay_journal();
+            journal.offer_cavern_report();
+            if attacked_before_report {
+                journal.record(QuestAction::AttackedNemi);
+            } else {
+                journal.record(QuestAction::ReportedArchiveHushcap);
+                journal.record(QuestAction::AttackedNemi);
+            }
+            journal.record(QuestAction::DefeatedFiveCavernHushcaps);
+            assert!(journal.is_complete(CONTAIN_THE_HUSHCAPS));
+            let reward: u64 = u64::from(
+                journal
+                    .catalog
+                    .completion_xp(CONTAIN_THE_HUSHCAPS)
+                    .expect("contain reward"),
+            );
+            assert_eq!(journal.take_completion_xp(), reward);
+            assert_eq!(journal.status(GREET_THE_CARAVAN), None);
+            assert!(!journal.has_occurred(QuestAction::AcceptedGreetCaravan));
+        }
+    }
+
+    #[test]
+    fn contain_snapshots_restore_at_defeat_and_return_without_starting_greeting() {
+        let mut journal = test_relay_journal();
+        journal.offer_cavern_report();
+        journal.record(QuestAction::ReportedArchiveHushcap);
+        let at_defeat = journal.snapshot();
+        let mut restored =
+            QuestJournal::from_snapshot(journal.catalog.clone(), WorldLayout::Campaign, &at_defeat)
+                .expect("active-at-defeat snapshot restores");
+        assert_eq!(
+            restored.status(CONTAIN_THE_HUSHCAPS),
+            Some(QuestStatus::Active)
+        );
+        assert!(!restored.expects(QuestAction::ReportedCavernHushcaps));
+        for id in CAVERN_HUSHCAP_IDS[..CAVERN_HUSHCAP_GOAL].iter().copied() {
+            restored.credit_cavern_defeat(id);
+        }
+        assert!(restored.expects(QuestAction::ReportedCavernHushcaps));
+
+        let at_return = restored.snapshot();
+        let mut restored =
+            QuestJournal::from_snapshot(journal.catalog.clone(), WorldLayout::Campaign, &at_return)
+                .expect("active-at-return snapshot restores");
+        assert_eq!(restored.take_completion_xp(), 0);
+        restored.record(QuestAction::ReportedCavernHushcaps);
+        assert!(restored.is_complete(CONTAIN_THE_HUSHCAPS));
+        assert_eq!(restored.status(GREET_THE_CARAVAN), None);
+
+        // A completed snapshot (the pre-change save shape) never starts
+        // greeting the caravan retroactively.
+        let completed = restored.snapshot();
+        let mut restored =
+            QuestJournal::from_snapshot(journal.catalog, WorldLayout::Campaign, &completed)
+                .expect("completed snapshot restores");
+        assert!(restored.is_complete(CONTAIN_THE_HUSHCAPS));
+        assert_eq!(restored.status(GREET_THE_CARAVAN), None);
+        restored.record(QuestAction::ReportedCavernHushcaps);
+        assert_eq!(restored.take_completion_xp(), 0);
     }
 
     #[test]
