@@ -47,6 +47,10 @@ enum Edit {
     Grant(ItemKind),
 }
 
+/// Developer-only exception: MenuUp/Down and MenuAction normally share W/S/E
+/// with movement and interaction. Fixed keys let testers walk with the panel
+/// open. Custom gameplay bindings can still fire alongside these shortcuts.
+/// Use Keybinds and binding_label for ordinary menus, never copy this pattern.
 fn input(
     mut commands: Commands,
     keys: Res<ButtonInput<KeyCode>>,
@@ -150,6 +154,7 @@ fn apply_edit(
 }
 
 fn display(
+    mut body: Local<String>,
     mut panels: Query<(&Panel, &mut Text)>,
     players: Query<(&Player, &Transform, &Health, &AttributeRanks)>,
     items: Option<Res<Items>>,
@@ -162,7 +167,9 @@ fn display(
     };
     let marker = |row| if panel.row == row { ">" } else { " " };
     let p = pose.translation;
-    let mut body = format!(
+    body.clear();
+    write!(
+        body,
         "DEVELOPER                 [`] Close\n\n{:?}   X / Y / Z\n({:.3}, {:.3}, {:.3})\n\n{} God mode        {}   [Enter]\n\n  BASE ATTRIBUTES\n",
         player.area,
         p.x,
@@ -170,7 +177,7 @@ fn display(
         p.z,
         marker(GOD),
         if health.god_mode { "ON" } else { "OFF" }
-    );
+    ).expect("writing to a String");
     for (index, &id) in AttributeId::VARIANTS.iter().enumerate() {
         writeln!(
             body,
@@ -194,8 +201,8 @@ fn display(
         )
         .expect("writing to a String");
     }
-    if text.0 != body {
-        text.0 = body;
+    if text.0 != *body {
+        std::mem::swap(&mut text.0, &mut *body);
     }
 }
 

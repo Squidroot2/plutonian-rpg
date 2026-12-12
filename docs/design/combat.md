@@ -89,7 +89,10 @@ The projectile sweeps its radius against colliders over a limited range.
 
 ## Damage resolution
 
-For a hit against an actor with health, resolution rejects it if the damage is zero, the target is already at zero health, the target's hit-protection window is active, or the source is already dead.
+For a hit against an actor with health, resolution rejects zero damage,
+  an active hit-protection window on the target,
+  or a defeated source or target.
+  A player in [god mode](developer-menu.md#editing-a-character) can still deal and receive hits at zero health.
   Otherwise defense is subtracted with saturation, but a valid hit always deals at least one point:
 
 `applied damage = max(1, saturating_sub(incoming damage, defense))`
@@ -107,7 +110,9 @@ Health is reduced by that amount and saturates at zero.
 
 ## Death and recovery
 
-Changed health at zero marks an actor `Dead` and emits `ActorDefeated`.
+When health changes, zero health marks an actor `Dead` and emits `ActorDefeated` unless god mode is active.
+  God mode permits recovery from zero and confirmed hits still restart the recovery delay.
+  Turning god mode off at zero triggers the same defeat check immediately.
   Components opt actors into collider removal and optional corpse lifetime.
   Player health recovery waits after a confirmed damaging hit, then restores fractional-rate health in whole points; any new hit restarts the delay and clears fractional progress.
   Recovery belongs to the actor, not the player alone:

@@ -12,6 +12,22 @@ The readout pairs the current Area with the player's transform in catalog X, Y, 
 The height is the player's origin,
 which can differ from a pickup's final height after grounding.
 
+## Fixed keys are a developer exception
+
+The overlay deliberately reads backtick, the arrow keys and Enter directly.
+Ordinary menu navigation defaults to WASD and activation defaults to E.
+Those keys still move the character and interact with the world here.
+Using them for the overlay could change an attribute while walking
+or toggle god mode while talking to someone.
+
+The fixed shortcuts stay available across different tester configurations.
+They do not reserve keys or consume gameplay input.
+A custom binding can therefore trigger both actions on one press.
+Keep this shortcut handling local to the developer overlay.
+For player menus, use `Keybinds` with the appropriate `Control`
+and render prompts with `menu_ui::binding_label`
+so rebinding changes both the action and its label.
+
 ## Editing a character
 
 God mode lets testers observe damage and recovery

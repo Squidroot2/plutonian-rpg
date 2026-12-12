@@ -17,7 +17,7 @@ and do not form an independent frame stage.
 | [`PreUpdate`](#input-before-simulation) | Title and save-picker input, pause and settings navigation, player movement input, camera look, casting, drinking, ranged aim and firing cycle. | Read Bevy's current input before fixed simulation and frame combat. |
 | [`FixedUpdate`](#fixed-step-movement-and-timers) | Gates, player motion, enemy and guard AI and movement, caravan arrival, homeward and fleeing NPC movement, combat timers. | Run movement, AI and gameplay timers on the fixed clock. |
 | [`Update`](#interactions-combat-and-progression) | Boot and loading checks, interaction, combat, progression, saving and renewal, modal and in-game UI, animation and feedback, scene presentation. | Process frame-based actions and let their explicit consumers see the results in the same frame. |
-| [`PostUpdate`](#postupdate-and-last) | Camera follow, combat feedback facing, worm mouth fade, Keybinds scrolling. | Use the updated camera before transform propagation, the current death animation before asset events, and current UI bounds for scrolling. |
+| [`PostUpdate`](#postupdate-and-last) | Camera follow, combat feedback facing, worm mouth fade, Keybinds scrolling, developer menu readout. | Use the updated camera before transform propagation, the current death animation before asset events, and current UI bounds for scrolling. |
 | [`Last`](#postupdate-and-last) | `menu_ui::close`, inventory prompt and warning dismissal, `dialogue::finish_close`, `powers::maintain`, `consumables::maintain`, `ranged::maintain`. | Keep closing input captured through the frame and let action maintenance see dialogue opened in `Update`. |
 
 ## System sets
@@ -31,7 +31,6 @@ the sections below identify the files that register their incoming and outgoing 
 | `TitleInput` | `PreUpdate`: `title::navigate` in [`src/ui/title/title.rs`](../../src/ui/title/title.rs). | `settings::navigate`; the save picker's `keyboard` feeds title navigation from before the set. |
 | `CaravanArrivalSystems` | `FixedUpdate`: `lift_gate` → `caravan::stage_caravan` → `caravan::move_caravan` → `caravan::settle_villagers` → `caravan::place_auditor` in [`src/crossing/crossing.rs`](../../src/crossing/crossing.rs). | `plan_guard_actions` follows the set; `walk_home` follows its final member. |
 | `InteractionSystems` | `Update`: `dialogue::handle_input` → `find_target` → `interact` in [`src/interaction/interaction.rs`](../../src/interaction/interaction.rs). | Player facing and blocking, individual Detect producers, experience, quest effects, save processing, cursor, dialogue UI, game HUD and prompts, ranged HUD, and settings hover styling. |
-| Developer menu | `Update` applies [developer edits](developer-menu.md) before `AttributeUpdates`. | Derived capabilities and combat use the edited ranks that frame. The overlay reads position in `PostUpdate`. |
 | `AttributeUpdates` | `Update`: `apply_spends` → `sync_capabilities` → `sync_focus` in [`src/attributes.rs`](../../src/attributes.rs). | `CombatSystems::Detect`, character UI, inventory UI. |
 | `CombatSystems::Detect` | `Update`: `weapon::attack`, `guard::strike`, player `advance_shots`, and enemy `advance_spit` → `plan_shots` in [`src/weapon.rs`](../../src/weapon.rs), [`src/guard.rs`](../../src/guard.rs), [`src/ranged/ranged.rs`](../../src/ranged/ranged.rs), and [`src/enemy/ranged.rs`](../../src/enemy/ranged.rs). | `player::sync_defense`, `equipment::sync_worn`, and `CombatSystems::Resolve`; [`src/combat.rs`](../../src/combat.rs) chains the combat sets. |
 | `CombatSystems::Resolve` | `Update`: `resolve_hits` → `delay_recovery_on_hit` → `mark_deaths` → `release_dead_colliders` → `update_hit_reactions` → `fade_looted_corpses` in [`src/combat.rs`](../../src/combat.rs). | Reactions, animations, audio and visual feedback, defeated-shot cleanup, corpse loot, quest credit, experience, save processing, and ranged HUD. |
@@ -216,6 +215,8 @@ some writes may be observed on the next frame.
 so detection sees current facing and shield stance.
 `player::sync_defense` runs between Detect and Resolve when `Items` is available,
 so resolution sees the resulting defense state ([`src/player/player.rs`](../../src/player/player.rs), [`src/blocking.rs`](../../src/blocking.rs)).
+[Developer menu input](../../src/ui/developer.rs) applies edits before `AttributeUpdates`
+so rank changes affect combat in the same frame.
 `AttributesPlugin` puts `AttributeUpdates` before Detect so combat reads the synchronized capabilities
 ([`src/attributes.rs`](../../src/attributes.rs)).
 The same pass applies pool bonuses when the day's meal changes.
@@ -417,6 +418,9 @@ and [Respawning](respawning.md) and [Shops](shops.md) for sleep's effects.
   ([`src/ui/title/title.rs`](../../src/ui/title/title.rs), [`src/ui/title/profession.rs`](../../src/ui/title/profession.rs), [`src/ui/title/picker.rs`](../../src/ui/title/picker.rs)).
 
 ## PostUpdate and Last
+
+During play, [`developer::display`](../../src/ui/developer.rs) refreshes the open overlay
+with the player position and character values after `Update`.
 
 In `Playing`, `FollowCameraPlugin` puts `camera::follow` before `TransformSystems::Propagate`.
 `CombatFeedbackPlugin` puts `combat_feedback::face_camera` after follow and before propagation,

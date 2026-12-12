@@ -296,6 +296,35 @@ fn discover_inn(app: &mut App) {
 }
 
 #[test]
+fn tent_checkpoint_restores_full_health_without_god_mode() {
+    let mut app = playing_game();
+    app.world_mut().actor_data_mut::<PlayerName>().0 = "God Mode Test".into();
+    let day = open_sleep_menu(&mut app, Vec3::new(9.45, 0.08, -3.55), "tent cot");
+    // Set this after opening the menu so passive recovery cannot tick before saving.
+    {
+        let mut health = app.world_mut().actor_data_mut::<Health>();
+        health.god_mode = true;
+        health.set_current(0.0);
+    }
+    confirm_sleep_choice(&mut app, "tent cot", SleepMenuChoice::SleepAndSave, day);
+    assert!(app.world().actor_data::<Health>().god_mode);
+
+    let directory = app
+        .world()
+        .resource::<SaveSlot>()
+        .directory()
+        .expect("save directory")
+        .to_owned();
+    let slot = SaveSlot::open(Some(directory.clone()));
+    load_save_file(&mut app, &directory, &slot.entries[0].path);
+    let world = app.world();
+    let health = world.actor_data::<Health>();
+    assert!(health.is_full());
+    assert!(!health.god_mode);
+    assert!(world.get::<Dead>(world.player_entity()).is_none());
+}
+
+#[test]
 fn tent_checkpoint_restores_the_innkeepers_defeated_state() {
     let mut app = playing_game();
     app.world_mut().actor_data_mut::<PlayerName>().0 = "Keeper Test".into();

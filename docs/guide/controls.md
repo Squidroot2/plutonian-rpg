@@ -46,7 +46,7 @@ Choose **Start Game** on the title screen to begin a fresh run in Nivalis, or **
 | Left Ctrl | Dodge hop in the WASD direction, or backward with no movement input (grounded only) |
 | E (Interact) | Interact with a nearby target during gameplay: pick up items, loot corpses, open chests and crafting stations, use the bed |
 | E / Enter (Menu Action) | Activate the highlighted menu action; open the selected Inventory item's actions; select a dialogue topic or continue past a reply or notice; talk, use quest targets, and use dungeon entrances in play |
-| Enter | Confirm the name on the character creation screen. This one screen ignores keybinds, so E stays typable whatever Menu Action is bound to |
+| Enter | Confirm the name on the character creation screen. Name entry ignores keybinds, so E stays typable whatever Menu Action is bound to |
 | W / S | Move between dialogue topics (Menu Up / Menu Down) |
 | Mouse hover / Left click | Highlight a dialogue topic, or select it; click to continue past a reply, refusal, or notice |
 | I | Open or switch to Inventory / close the player menu from Inventory |
@@ -71,6 +71,11 @@ The pause menu also has Resume, Load Game, Settings, Quit to Start, and Quit to 
 
 Press **backtick** (`` ` ``) during play to open or close the developer menu.
 The game keeps running while you check your Area and live X, Y, Z coordinates.
+
+Backtick, the arrow keys and Enter are fixed for this menu.
+Changing your menu bindings leaves these shortcuts unchanged.
+If you bind a gameplay action to the same key,
+one press can trigger both actions.
 
 Use **Up/Down** to select a row.
 
