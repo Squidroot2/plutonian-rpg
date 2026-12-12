@@ -55,8 +55,9 @@ Two pairs illustrate why these roles stay separate:
 A location is a destination you travel to, not a building inside a settlement.
 The first roster is Nivalis, the Old Relay, Hushcap Caverns,
 South Basin, the worm nest, the crossing, the overlook, and the crossing inn.
-The overlook is a Location on the Listening Flats shelf,
-standing above the crossing loop's road.
+The overlook stands on a cliff above the Listening Flats valley.
+The cliff lip and the valley below share a discovery
+so a jump past the markers cannot skip the encounter.
 Buildings inside a settlement — the Barracks, for example — are not separate discoveries.
 The crossing inn is a second Surface stop reached by a long stretch of road beyond the loop.
 It awards discovery XP and appears on the Surface map after the player reaches it.

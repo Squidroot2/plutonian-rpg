@@ -64,6 +64,7 @@ impl Plugin for FollowCameraPlugin {
 fn setup(mut commands: Commands) {
     commands.spawn((
         FollowCamera,
+        bevy::audio::SpatialListener::default(),
         world_camera(),
         Transform::from_xyz(0.0, 2.5, 10.5).looking_at(Vec3::ZERO, Vec3::Y),
     ));
@@ -87,6 +88,7 @@ pub(crate) fn world_camera() -> (Camera3d, Bloom, DistanceFog) {
     )
 }
 fn look(
+    player: Query<(&Player, &Transform)>,
     motion: Res<AccumulatedMouseMotion>,
     scroll: Res<AccumulatedMouseScroll>,
     dialogue: Res<Dialogue>,
@@ -101,7 +103,15 @@ fn look(
         return;
     }
     orbit.yaw -= motion.delta.x * 0.003;
-    orbit.pitch = (orbit.pitch + motion.delta.y * 0.003).clamp(-0.15, 1.15);
+    // In the valley the second light can climb almost directly overhead.
+    let min_pitch = if player.single().is_ok_and(|(player, pose)| {
+        player.area == crate::world::Area::Surface && crate::crossing::in_valley(pose.translation)
+    }) {
+        -1.5
+    } else {
+        -0.15
+    };
+    orbit.pitch = (orbit.pitch + motion.delta.y * 0.003).clamp(min_pitch, 1.15);
     orbit.distance = (orbit.distance - scroll.delta.y * 0.4).clamp(2.0, 8.0);
 }
 fn cursor(

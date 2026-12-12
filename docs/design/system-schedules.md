@@ -249,13 +249,17 @@ so their journal credit is available for the reward pass
 ([`src/quest.rs`](../../src/quest.rs), [`src/cave.rs`](../../src/cave.rs), [`src/worm_nest.rs`](../../src/worm_nest.rs)).
 `award_experience` also records location discoveries for the Map tab,
 activates the Worm Nest quest once `worm_nest` is discovered,
-records the crossing and overlook discoveries for Walk the Loop in Campaign runs,
-shows the one-time overlook scare notice through `Dialogue` when the overlook is first stood,
-and queues the figure notice behind it when that discovery starts the auditor meeting,
+and records the crossing and overlook discoveries for Walk the Loop in Campaign runs,
 while `loading::check` activates the Worm Nest quest and records any crossing or overlook discoveries from the checkpoint,
 without repaying discovery XP when loading a checkpoint where they were already discovered
 ([`src/experience/experience.rs`](../../src/experience/experience.rs), [`src/loading.rs`](../../src/loading.rs)).
-It triggers `LevelGained` only when the award advances the player,
+After `ExperienceUpdates`,
+[the overlook encounter](../../src/crossing/overlook.rs) checks sightlines,
+plays spatial echoes and directs the auditor's ground movement.
+Opening dialogue after interaction keeps the triggering frame's input out of the new conversation.
+The fixed placement pass waits for dialogue to close before moving the auditor to the courtyard.
+
+The experience award triggers `LevelGained` only when the award advances the player,
 driving the banner and burst in [`src/level_up.rs`](../../src/level_up.rs)
 and the chime in [`src/combat_audio.rs`](../../src/combat_audio.rs).
 See [Combat](combat.md), [Shields](shields.md), [Ranged weapons](ranged-weapons.md), [Powers](powers.md),

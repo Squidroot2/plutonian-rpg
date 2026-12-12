@@ -272,7 +272,7 @@
             (
                 id: "stand_overlook",
                 title: "Stand the overlook",
-                directions: "Take the track west from the loop's far bend up the grade to the raised overlook terrace, and stand above the road.",
+                directions: "Take the track west from the loop's far bend up the grade to the cliff overlooking the valley.",
                 transitions: [(when: Occurred(DiscoveredOverlook), to: Objective("report_isera"))],
             ),
             (
@@ -288,7 +288,7 @@
         id: "auditor_meeting",
         title: "The Traveler on the Overlook",
         completion_xp: 30,
-        summary: "A traveler from the Gelida Survey has staked out the overlook above the crossing loop, watching for whatever keeps pace out on the Flats.",
+        summary: "Beyond the cliff, something keeps its distance out on the Flats.",
         outpost_only: true,
         depends_on: ["auditor"],
         starts_when: [Occurred(DiscoveredOverlook)],
@@ -297,7 +297,7 @@
             (
                 id: "speak_with_traveler",
                 title: "Speak with the traveler",
-                directions: "Stand on the raised overlook terrace above the crossing loop and speak with the traveler waiting there.",
+                directions: "Look out between the markers into the valley. Follow the distant light with your eyes and listen.",
                 transitions: [(when: Action(SpokeToAuditor), to: Complete)],
             ),
         ],
