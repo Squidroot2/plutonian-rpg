@@ -277,8 +277,12 @@ It runs on a desktop with GPU access at a fixed 1280×800 windowed resolution,
 uses isolated temporary save and config directories so player files are untouched,
 and writes the scripted PNGs to the `--out` directory.
 The sequence captures `title.png`, `tent-bed.png`, `nivalis-courtyard.png`, `nemi-dialogue.png`, `character-menu.png` and `hushcap-caverns.png`.
-Use `charon-overlook.png` to check the moon against the distant rim
-and `north-trail.png` to check the aurora and the separation between successive rows of waystones.
+The remaining captures follow the overlook encounter and the north trail.
+
+- `charon-overlook.png` shows the moon above the distant rim.
+- `second-light.png` shows the light across the valley between the cliff markers.
+- `auditor.png` shows the camera turned toward the auditor with the opening choices below the speaker.
+- `north-trail.png` shows the aurora and the separation between successive rows of waystones.
 
 For Map tab work, capture only the map views:
 
