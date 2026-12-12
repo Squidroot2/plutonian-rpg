@@ -118,6 +118,8 @@ pub(super) enum ShotStep {
     CloseAuditor,
     SettleTrail(u8),
     WaitTrailCapture(Entity),
+    SettleInn(u8),
+    WaitInnCapture(Entity),
     OpenMap(map::View),
     SettleMap(map::View, u8),
     WaitMapCapture(map::View, Entity),
@@ -629,6 +631,29 @@ fn drive_landscapes(drive: &mut WorldDrive) {
             );
         }
         ShotStep::WaitTrailCapture(entity) if drive.captures.get(entity).is_err() => {
+            let inn = drive
+                .locations
+                .locations
+                .iter()
+                .find(|location| location.id == crate::content::ContentId::new("inn"))
+                .expect("shipped inn");
+            let entrance = Vec3::from(inn.position);
+            *drive.step = ShotStep::SettleInn(SETTLE_FRAMES);
+            (entrance + Vec3::new(0.0, 4.0, -14.0), entrance, 0.08)
+        }
+        ShotStep::SettleInn(remaining) => {
+            if drive.notice.text.is_some() {
+                return;
+            }
+            return settle_or_capture(
+                drive,
+                remaining,
+                "crossing-inn.png",
+                ShotStep::SettleInn,
+                ShotStep::WaitInnCapture,
+            );
+        }
+        ShotStep::WaitInnCapture(entity) if drive.captures.get(entity).is_err() => {
             drive.exit.write(AppExit::Success);
             return;
         }

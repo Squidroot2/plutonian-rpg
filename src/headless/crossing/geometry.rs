@@ -6,6 +6,7 @@ use crate::{
     headless_harness::{place_player, step_until},
     player::{PLAYER_GROUND_OFFSET, Player, PlayerWorldExt},
     route_probe::{check_route, segment_samples},
+    save::{CROSSING_INN_BED, checkpoint_origin},
     terrain::{MAX_GROUND_STEP, walkable_height},
     world::perimeter::assert_blocked,
 };
@@ -50,12 +51,37 @@ pub(super) fn gate_obstruction(
 }
 
 pub(super) fn check_flats_route_and_lookout(
+    locations: Res<Locations>,
     spatial: SpatialQuery,
     player: Single<(Entity, &Collider), With<Player>>,
 ) {
     let (player, capsule) = *player;
     let filter = SpatialQueryFilter::from_excluded_entities([player]);
     check_route(&spatial, &filter, capsule, &FLATS_ROUTE, FLATS_FLOOR, 0.24);
+
+    let door = locations
+        .locations
+        .iter()
+        .find(|location| location.id == ContentId::new("inn"))
+        .expect("shipped inn")
+        .position;
+    let aisle = checkpoint_origin(CROSSING_INN_BED)
+        .expect("inn checkpoint")
+        .arrival;
+    // Enter from beyond the porch and turn behind the bunk screen.
+    let inn_route = [
+        (door[0], door[2] - 5.0),
+        (door[0], aisle.z),
+        (aisle.x, aisle.z),
+    ];
+    check_route(
+        &spatial,
+        &filter,
+        capsule,
+        &inn_route,
+        FLATS_FLOOR,
+        MAX_GROUND_STEP,
+    );
 
     let probe = Vec3::new(-117.0, 17.0, 70.0);
     let y = walkable_height(&spatial, &filter, probe, 3.0, PLAYER_GROUND_OFFSET)

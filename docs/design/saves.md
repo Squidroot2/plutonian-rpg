@@ -89,9 +89,6 @@ rather than storing a checkpoint per bed.
 - Caravan residents’ defeated state, poses, and flee state after the wagons park, keyed by NPC ID.
 - The auditor and innkeeper’s defeated state, pose, and flee state,
   keyed by NPC ID like the caravan residents and recorded from the start of the run.
-  An undisturbed innkeeper loads at the current inn counter
-  so a change to the road cannot strand the keeper at a former site.
-  Defeated keepers and those with a flee history retain their saved poses.
 - XP contribution credit for living consequential encounters and Nemi, keyed by stable encounter
   identifiers because world loading recreates those actors.
   Disposable placements never record contribution credit.
@@ -100,8 +97,12 @@ The checkpoint records whether each saved actor is dead.
 Living actors load at their current maximum health, and defeated actors remain defeated.
 The player is spawned at the saved bed's arrival pose, in its Area, with the saved
 progression, inventory, equipment and experience restored as session state.
-After the Loading-to-Playing transition, the game applies saved poses,
-defeated state, contribution credit, and any saved corpse loot for Nemi, the auditor, the innkeeper, and encounters.
+After the Loading-to-Playing transition,
+the game restores defeated state, contribution credit and any saved corpse loot for Nemi, the auditor, the innkeeper and encounters.
+It normally restores each actor’s saved pose.
+  An undisturbed innkeeper loads at the current inn counter
+  so a change to the road cannot strand the keeper at a former site.
+  Defeated keepers and those with a flee history retain their saved poses.
   Living guards regroup at their authored posts so the restored player has room to leave the tent.
   After the caravan parks, their posts are outside the barracks.
   Peaceful caravan residents restore at their homes, and residents who were fleeing keep their saved position and return home when safe.

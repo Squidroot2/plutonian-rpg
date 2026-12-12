@@ -357,10 +357,7 @@ fn fresh_run_death_before_first_save_reloads_at_the_starting_point() {
     );
 }
 
-#[test]
-fn checkpoint_at_the_inn_bed_loads_and_recovers_at_the_inn_bed() {
-    let mut app = playing_game();
-    app.world_mut().actor_data_mut::<PlayerName>().0 = "Inn Checkpoint".into();
+fn save_with_displaced_keeper(app: &mut App) -> (Vec3, PathBuf) {
     // Simulate a saved post that no longer matches the authored inn.
     let keeper = innkeeper(app.world_mut());
     let post = app
@@ -374,28 +371,62 @@ fn checkpoint_at_the_inn_bed_loads_and_recovers_at_the_inn_bed() {
         .translation
         .x += 2.0;
     sleep_through_menu(
-        &mut app,
+        app,
         Vec3::new(9.45, 0.08, -3.55),
         "tent cot",
         SleepMenuChoice::SleepAndSave,
     );
-    let day = app.world().resource::<RespawnClock>().day();
     let directory = app
         .world()
         .resource::<SaveSlot>()
         .directory()
         .expect("test save directory")
         .to_owned();
-    checkpoint_at_bed(&mut app, CROSSING_INN_BED);
+    (post, directory)
+}
 
-    reload_checkpoint(&mut app);
-    assert_at_origin(&app, CROSSING_INN_BED);
+fn assert_keeper_at_post(app: &mut App, post: Vec3) {
     let restored = innkeeper(app.world_mut());
     let pose = app
         .world()
         .get::<Transform>(restored)
         .expect("restored keeper");
     assert!(pose.translation.xz().distance(post.xz()) < 0.1);
+}
+
+#[test]
+fn interior_checkpoint_returns_an_undisturbed_keeper_to_the_current_inn() {
+    let mut app = playing_game();
+    app.world_mut().actor_data_mut::<PlayerName>().0 = "Interior Keeper".into();
+    let (post, directory) = save_with_displaced_keeper(&mut app);
+    checkpoint_at_bed(&mut app, TEST_WORM_NEST_BED);
+    reload_checkpoint(&mut app);
+    assert_at_origin(&app, TEST_WORM_NEST_BED);
+    assert!(
+        app.world()
+            .resource::<LiveAreaRecords>()
+            .is_absent(Area::Surface)
+    );
+    transfer_to_area(
+        &mut app,
+        Area::Surface,
+        crate::worm_nest::surface_return_probe(),
+    );
+    assert_keeper_at_post(&mut app, post);
+    fs::remove_dir_all(directory).expect("remove test saves");
+}
+
+#[test]
+fn checkpoint_at_the_inn_bed_loads_and_recovers_at_the_inn_bed() {
+    let mut app = playing_game();
+    app.world_mut().actor_data_mut::<PlayerName>().0 = "Inn Checkpoint".into();
+    let (post, directory) = save_with_displaced_keeper(&mut app);
+    let day = app.world().resource::<RespawnClock>().day();
+    checkpoint_at_bed(&mut app, CROSSING_INN_BED);
+
+    reload_checkpoint(&mut app);
+    assert_at_origin(&app, CROSSING_INN_BED);
+    assert_keeper_at_post(&mut app, post);
     assert_eq!(app.world().resource::<RespawnClock>().day(), day);
     let mut checkpoints: Vec<_> = app
         .world_mut()
