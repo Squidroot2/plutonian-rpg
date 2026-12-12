@@ -407,18 +407,22 @@ and checks that inspecting the resulting save reproduces the fixture's parsed JS
 Existing golden fixtures and `tests/fixtures/inspector.json`
 identify the tent bed;
 update them on a version bump and run the version-bump checks.
-Add a fixture or equivalent round-trip coverage for another bed,
-including an interior bed, when those paths are implemented.
+Round-trip coverage for another bed,
+including an interior bed,
+lives in the headless tests rather than a golden fixture;
+the golden fixtures remain tent checkpoints.
 Update fixtures when a schema or catalog change invalidates them.
 
 
 ## Implementation implications
 
-The starting tent bed is the only checkpoint bed in shipped gameplay.
-The crossing inn bed remains sleep-only until saving is enabled there,
-so inn rest applies the normal sleep effects while leaving the checkpoint untouched.
+The starting tent bed and the crossing inn bed are checkpoint beds in shipped gameplay,
+so every shipped bed offers both sleep choices.
+Plain **Sleep** at either bed applies the normal sleep effects
+while leaving the checkpoint and save files untouched.
 No interior bed is exposed in the shipped world yet;
-the Worm Nest test bed exists only in tests.
+the Worm Nest test bed exists only in tests,
+where it exercises the same choices in an interior Area.
 
 Loading and death recovery build and ground the checkpoint bed's Area
 and spawn the player at its arrival pose,
@@ -431,5 +435,4 @@ including Nemi, guard hostility, and merchants when the Surface is absent,
 and commits sleep effects to resident entities and absent records
 only after the file write succeeds.
 The [multi-checkpoint parent issue](https://github.com/Squidroot2/plutonian-rpg/issues/557)
-tracks the remaining transition,
-including enabling saving at the inn bed.
+tracks the multi-bed checkpoint design this implementation follows.

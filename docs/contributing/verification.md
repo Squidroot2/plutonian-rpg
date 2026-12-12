@@ -237,8 +237,13 @@ Plain waits for elapsed time remain appropriate when no reaction deadline is ass
   With screenshots enabled, it captures the level-up banner and sparks after the beacon turn-in in `/tmp/plutonian-level-up.png`.
   The run prints `SMOKE PASS` and its duration, or reports the current phase if it reaches 60 virtual seconds.
 - `--smoke-world` loads the shipped outpost and walks from the starting tent into the courtyard.
-  It checks that the player collapse plays through the Game Over fade,
+  It saves at the tent bed through the real sleep menu,
+  checks that the player collapse plays through the Game Over fade,
   then sends window-coordinate pointer input through Bevy picking to click **Continue** and return to the tent.
+  It then steps through the inn bed menu twice:
+  plain Sleep leaves the tent checkpoint current,
+  and Sleep and Save makes the inn the checkpoint,
+  so a second death continues back at the inn with the saved state.
   With screenshots enabled, it captures the tent, outpost, and death screen.
   It prints `WORLD SMOKE PASS` on success.
   The shipped collision, chest and rack interactions, Old Relay progression and encounters,

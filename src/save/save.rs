@@ -14,13 +14,11 @@ pub(crate) use slot::{RunSave, SaveSlot};
 pub(crate) use snapshot::Snapshot;
 pub(crate) use systems::{reset_session, save_at_bed};
 #[cfg(test)]
-pub(crate) use types::CROSSING_INN_BED;
-#[cfg(test)]
 pub(crate) use types::TEST_WORM_NEST_BED;
 pub(crate) use types::{
-    ActiveBed, Bed, BedSaveSet, CheckpointBed, CheckpointOrigin, EncounterId, STARTING_TENT_BED,
-    SaveAtBed, SavedExperience, SavedNpc, SavedPickup, SleepEffectsSet, SleepWithoutSaving,
-    checkpoint_origin,
+    ActiveBed, Bed, BedSaveSet, CROSSING_INN_BED, CheckpointBed, CheckpointOrigin, EncounterId,
+    STARTING_TENT_BED, SaveAtBed, SavedExperience, SavedNpc, SavedPickup, SleepEffectsSet,
+    SleepWithoutSaving, checkpoint_origin,
 };
 
 use crate::{content::ContentId, trading::RESTOCK_DAYS};

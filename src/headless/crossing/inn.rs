@@ -18,7 +18,7 @@ use crate::{
     player::{PLAYER_GROUND_OFFSET, Player, PlayerName, PlayerWorldExt},
     save::{
         Bed, CROSSING_INN_BED, CheckpointBed, EncounterId, LiveAreaRecords, RespawnClock, RunSave,
-        STARTING_TENT_BED, SaveAtBed, SaveSlot, TEST_WORM_NEST_BED, checkpoint_origin,
+        STARTING_TENT_BED, SaveSlot, TEST_WORM_NEST_BED, checkpoint_origin,
     },
     trading::{Merchant, Scrip},
     world::{Area, WorldLayout},
@@ -31,7 +31,7 @@ use std::{
 };
 
 #[test]
-fn crossing_inn_discovers_once_and_sleep_preserves_the_tent_checkpoint() {
+fn tent_save_inn_plain_sleep_death_then_inn_save_and_death_recovery() {
     let mut app = playing_game();
     app.world_mut().actor_data_mut::<PlayerName>().0 = "Inn Test".into();
     sleep_through_menu(
@@ -79,7 +79,136 @@ fn crossing_inn_discovers_once_and_sleep_preserves_the_tent_checkpoint() {
     assert_eq!(fs::read_dir(&directory).expect("save directory").count(), 1);
     assert_eq!(fs::read(&save_path).expect("tent save file"), save_bytes);
     assert_death_restores_tent(&mut app, day);
+
+    // A successful save at the inn makes it the rollback target, in its
+    // own file, without touching the tent save.
+    let inn_save = save_at_inn_and_die_to_it(&mut app, &directory, &save_path, &save_bytes, day);
+    let inn_day = app.world().resource::<RespawnClock>().day();
+
+    // Loading the older tent file and then the newer inn file each
+    // selects that file's own bed and snapshot.
+    load_save_file(&mut app, &directory, &save_path);
+    assert_at_origin(&app, STARTING_TENT_BED);
+    let world = app.world();
+    assert_eq!(world.resource::<RespawnClock>().day(), day);
+    assert_ne!(world.actor_data::<Scrip>().0, 77);
+    assert_eq!(
+        world
+            .resource::<RunSave>()
+            .checkpoint()
+            .expect("tent checkpoint")
+            .checkpoint_bed,
+        STARTING_TENT_BED
+    );
+    load_save_file(&mut app, &directory, &inn_save);
+    assert_at_origin(&app, CROSSING_INN_BED);
+    let world = app.world();
+    assert_eq!(world.resource::<RespawnClock>().day(), inn_day);
+    assert_eq!(world.actor_data::<Scrip>().0, 77);
+    assert_eq!(
+        world
+            .resource::<RunSave>()
+            .checkpoint()
+            .expect("inn checkpoint")
+            .checkpoint_bed,
+        CROSSING_INN_BED
+    );
     fs::remove_dir_all(directory).expect("remove test saves");
+}
+
+/// Rediscover the inn after the tent rollback, stage distinctive state,
+/// save it at the inn bed, diverge live, then die and recover at the inn
+/// with the saved state. Returns the inn save file.
+fn save_at_inn_and_die_to_it(
+    app: &mut App,
+    directory: &Path,
+    tent_save: &Path,
+    tent_bytes: &[u8],
+    tent_day: u32,
+) -> PathBuf {
+    discover_inn(app);
+    app.world_mut().actor_data_mut::<Scrip>().0 = 77;
+    assert!(app.world_mut().actor_data_mut::<Inventory>().add(
+        ItemKind::Scrap,
+        2,
+        crate::content::test_items(),
+    ));
+    sleep_through_menu(
+        app,
+        Vec3::new(-110.1, -0.24, 151.3),
+        "inn bed",
+        SleepMenuChoice::SleepAndSave,
+    );
+    let saved_day = app.world().resource::<RespawnClock>().day();
+    assert_eq!(saved_day, tent_day + 1);
+    let checkpoint = app
+        .world()
+        .resource::<RunSave>()
+        .checkpoint()
+        .expect("inn checkpoint")
+        .clone();
+    assert_eq!(checkpoint.checkpoint_bed, CROSSING_INN_BED);
+    assert_eq!(checkpoint.player_scrip(), Scrip(77));
+    assert_eq!(fs::read(tent_save).expect("tent save file"), tent_bytes);
+    let inn_save = fs::read_dir(directory)
+        .expect("save directory")
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "save"))
+        .find(|path| path != tent_save)
+        .expect("one inn save beside the tent save");
+
+    // Diverge live state after the save; death must discard it.
+    app.world_mut().actor_data_mut::<Scrip>().0 = 999;
+    assert!(app.world_mut().actor_data_mut::<Inventory>().add(
+        ItemKind::Battery,
+        1,
+        crate::content::test_items(),
+    ));
+    let player = app.world().player_entity();
+    defeat(app, player);
+    step_until(app, 50, |world| {
+        *world.resource::<State<GameState>>().get() == GameState::GameOver
+    });
+    reload_checkpoint(app);
+    assert_at_origin(app, CROSSING_INN_BED);
+    let world = app.world();
+    assert_eq!(world.resource::<RespawnClock>().day(), saved_day);
+    assert_eq!(world.actor_data::<Scrip>().0, 77);
+    assert!(world.actor_data::<Inventory>().count(ItemKind::Scrap) >= 2);
+    assert_eq!(world.actor_data::<Inventory>().count(ItemKind::Battery), 0);
+    assert!(
+        world
+            .actor_data::<DiscoveredLocations>()
+            .0
+            .contains(&ContentId::new("inn"))
+    );
+    inn_save
+}
+
+/// Load `path` through a freshly opened slot and reload the session
+/// from it, the way the title and pause pickers load a selected file.
+fn load_save_file(app: &mut App, directory: &Path, path: &Path) {
+    let mut slot = SaveSlot::open(Some(directory.to_owned()));
+    let index = slot
+        .entries
+        .iter()
+        .position(|entry| entry.path == path)
+        .expect("save file is listed");
+    let mut run = std::mem::take(&mut *app.world_mut().resource_mut::<RunSave>());
+    assert!(
+        slot.load_into(
+            index,
+            &mut run,
+            crate::content::test_items(),
+            crate::content::test_placements(),
+            crate::content::test_powers(),
+            crate::content::test_recipes(),
+        ),
+        "saved file loads through the slot"
+    );
+    *app.world_mut().resource_mut::<RunSave>() = run;
+    reload_checkpoint(app);
 }
 
 fn discover_inn(app: &mut App) {
@@ -195,7 +324,7 @@ fn fresh_run_death_before_first_save_reloads_at_the_starting_point() {
 }
 
 #[test]
-fn checkpoint_at_the_inn_bed_loads_and_recovers_at_the_inn_without_a_new_save_point() {
+fn checkpoint_at_the_inn_bed_loads_and_recovers_at_the_inn_bed() {
     let mut app = playing_game();
     app.world_mut().actor_data_mut::<PlayerName>().0 = "Inn Checkpoint".into();
     sleep_through_menu(
@@ -216,19 +345,20 @@ fn checkpoint_at_the_inn_bed_loads_and_recovers_at_the_inn_without_a_new_save_po
     reload_checkpoint(&mut app);
     assert_at_origin(&app, CROSSING_INN_BED);
     assert_eq!(app.world().resource::<RespawnClock>().day(), day);
-    let checkpoints: Vec<_> = app
+    let mut checkpoints: Vec<_> = app
         .world_mut()
         .query::<&CheckpointBed>()
         .iter(app.world())
         .map(|bed| bed.0)
         .collect();
-    assert_eq!(checkpoints, [STARTING_TENT_BED]);
+    checkpoints.sort();
+    assert_eq!(checkpoints, [CROSSING_INN_BED, STARTING_TENT_BED]);
     let sleep_only_beds = app
         .world_mut()
         .query_filtered::<Entity, (With<Bed>, Without<CheckpointBed>)>()
         .iter(app.world())
         .count();
-    assert_eq!(sleep_only_beds, 1, "the inn bed stays sleep-only");
+    assert_eq!(sleep_only_beds, 0, "every shipped bed is a checkpoint bed");
 
     let player = app.world().player_entity();
     defeat(&mut app, player);
@@ -685,38 +815,24 @@ fn sleep_at_inn(app: &mut App) {
     world.actor_data_mut::<Health>().set_current(1.0);
     let approach = Vec3::new(-110.1, -0.24, 151.3);
     place_player(app, approach);
-    let Some((bed, InteractionTarget::Bed)) = app.world().resource::<Nearby>().0 else {
-        panic!("inn bed must be reachable from the aisle");
-    };
-
-    let day = app.world().resource::<RespawnClock>().day();
-    app.world_mut().write_message(SaveAtBed(bed));
-    app.update();
-    assert_eq!(app.world().resource::<RespawnClock>().day(), day);
+    assert!(
+        matches!(
+            app.world().resource::<Nearby>().0,
+            Some((_, InteractionTarget::Bed))
+        ),
+        "inn bed must be reachable from the aisle"
+    );
 
     let day_before = open_sleep_menu(app, approach, "inn bed");
-    assert_eq!(day_before, day);
     let world = app.world_mut();
     assert!(
-        !world
+        world
             .query::<&Text>()
             .iter(world)
             .any(|text| text.0 == "Sleep and Save"),
-        "the inn bed menu must not offer Sleep and Save"
+        "the inn bed menu must offer Sleep and Save"
     );
     confirm_sleep_choice(app, "inn bed", SleepMenuChoice::Sleep, day_before);
-}
-
-#[test]
-#[should_panic(expected = "Sleep and Save is not offered at the inn bed")]
-fn sleep_and_save_at_the_inn_bed_fails_loudly() {
-    let mut app = playing_game();
-    sleep_through_menu(
-        &mut app,
-        Vec3::new(-110.1, -0.24, 151.3),
-        "inn bed",
-        SleepMenuChoice::SleepAndSave,
-    );
 }
 
 fn assert_death_restores_tent(app: &mut App, day: u32) {

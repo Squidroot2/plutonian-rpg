@@ -2675,11 +2675,7 @@ fn sleep_days_at_outpost_bed(app: &mut App, days: u32) {
     assert_resident(app.world_mut(), Area::Surface);
     super::outpost::place_player(app, WorldLayout::Campaign.start());
     for _ in 0..days {
-        let bed = app
-            .world_mut()
-            .query_filtered::<Entity, With<CheckpointBed>>()
-            .single(app.world())
-            .expect("outpost bed");
+        let bed = tent_bed(app.world_mut());
         app.world_mut().write_message(SaveAtBed(bed));
         app.update();
     }

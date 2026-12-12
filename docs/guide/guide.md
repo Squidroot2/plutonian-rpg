@@ -8,13 +8,15 @@ Press Enter to confirm the name on that screen:
 E stays typable there, whatever Menu Action is bound to.
 Then pick a profession with the mouse or with Menu Up / Menu Down and Menu Action (E or Enter by default),
 which sets your starting ranks, gear, Powers, recipes, and scrip.
-Choose **Load Game** to choose a save made at the bed in the starting tent.
+Choose **Load Game** to choose a save made at a bed.
 You can also choose **Load Game** from the pause menu to replace the current run with a save.
 Use Interact (E by default) near a bed to open the sleep menu.
 **Sleep** advances the day without saving.
-At the starting tent, **Sleep and Save** also creates a new save for the current run.
+**Sleep and Save** also creates a new save for the current run
+and makes that bed your checkpoint,
+whether the bed is in the starting tent or at the crossing inn.
 Follow the road beyond the Listening Flats loop to reach the crossing inn,
-where the keeper shares travelers’ sightings and the bed offers **Sleep**.
+where the keeper shares travelers’ sightings.
 Both choices fully heal you and every living character and creature in every area.
 Loading a save also restores living characters and creatures to full health.
 Sleeping does not revive defeated foes.
@@ -29,7 +31,7 @@ those creatures return there at full health with fresh loot.
 This replaces ordinary creatures and removes their unlooted corpses in that area.
 
 When you are defeated, your character collapses and the screen fades to black.
-Click **Continue** on the **Game Over** screen to return to the tent at full health.
+Click **Continue** on the **Game Over** screen to return to your checkpoint bed at full health.
 The game restores the save you loaded or the last bed save you made in that run,
 including its quests, equipment, inventory, chest contents, pickups, and encounters.
 If you have yet to save during a new run, Continue restarts that run from the beginning.

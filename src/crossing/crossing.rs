@@ -22,7 +22,7 @@ use crate::{
     dialogue::DialogueRegistry,
     loading::{GameAssets, PendingScene, scene_ready, spawn_static_scenes},
     quest::{QuestAction, QuestJournal},
-    save::Bed,
+    save::{CROSSING_INN_BED, CheckpointBed},
     world::{SessionEntity, SpawnAreaContent},
 };
 use avian3d::prelude::*;
@@ -225,7 +225,7 @@ fn spawn_crossing(
 fn spawn_inn_fixtures(commands: &mut Commands) {
     commands.spawn((
         SessionEntity,
-        Bed,
+        CheckpointBed(CROSSING_INN_BED),
         Name::new("Inn bed"),
         Transform::from_translation(INN_BED),
     ));

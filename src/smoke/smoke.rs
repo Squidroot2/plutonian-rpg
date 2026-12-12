@@ -206,6 +206,13 @@ impl Plugin for SmokePlugin {
                         .before(crate::player::input)
                         .before(crate::ui::pause)
                         .run_if(in_state(GameState::Playing)),
+                )
+                .add_systems(
+                    PreUpdate,
+                    world::check_bed_menu
+                        .after(InputSystems)
+                        .before(PickingSystems::ProcessInput)
+                        .run_if(in_state(GameState::SleepMenu)),
                 );
         }
     }
