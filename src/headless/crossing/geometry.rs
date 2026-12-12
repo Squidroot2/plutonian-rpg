@@ -59,8 +59,6 @@ pub(super) fn check_flats_route_and_lookout(
     let filter = SpatialQueryFilter::from_excluded_entities([player]);
     check_route(&spatial, &filter, capsule, &FLATS_ROUTE, FLATS_FLOOR, 0.24);
 
-    check_valley_sightlines(&spatial, &filter);
-
     let door = locations
         .locations
         .iter()
@@ -174,15 +172,22 @@ pub(super) fn check_rim(
         .expect("mapped Listening Flats rim")
         .kind
         .points();
-    let filter = SpatialQueryFilter::from_excluded_entities(colliders.iter().filter(|entity| {
-        !std::iter::once(*entity)
-            .chain(parents.iter_ancestors(*entity))
-            .any(|ancestor| {
-                names
-                    .get(ancestor)
-                    .is_ok_and(|name| name.as_str() == "Perimeter solid Listening Flats cliffs")
-            })
-    }));
+    let terrain_filter = |meshes: &[&str]| {
+        SpatialQueryFilter::from_excluded_entities(colliders.iter().filter(|entity| {
+            !std::iter::once(*entity)
+                .chain(parents.iter_ancestors(*entity))
+                .any(|ancestor| {
+                    names
+                        .get(ancestor)
+                        .is_ok_and(|name| meshes.contains(&name.as_str()))
+                })
+        }))
+    };
+    check_valley_sightlines(
+        &spatial,
+        &terrain_filter(&["Flats solid Roadside ridge", "Flats solid Overlook spur"]),
+    );
+    let filter = terrain_filter(&["Perimeter solid Listening Flats cliffs"]);
     for [a, b] in rim.array_windows::<2>() {
         let (a, b) = (Vec3::from(*a).xz(), Vec3::from(*b).xz());
         let edge = b - a;
