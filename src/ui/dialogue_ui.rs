@@ -840,6 +840,121 @@ mod tests {
             .0
     }
 
+    /// The shipped locations, parsed the same way the experience tests
+    /// parse them, so the discovery syncs run against the real catalog.
+    fn shipped_locations() -> crate::content::Locations {
+        ron::from_str(include_str!("../../data/locations/catalog.location.ron"))
+            .expect("the shipped locations must parse")
+    }
+
+    /// A point farther than every catalogued location's discovery radius
+    /// from the origin, so no location can be discovered from there.
+    fn far_from_all_locations(locations: &crate::content::Locations) -> Vec3 {
+        const MARGIN_M: f32 = 100.0;
+        let reach = locations
+            .locations
+            .iter()
+            .map(|location| {
+                let position = Vec3::from_array(location.position);
+                position.x.abs().max(position.z.abs()) + location.radius_m
+            })
+            .fold(0.0, f32::max);
+        Vec3::new(reach + MARGIN_M, 0.0, reach + MARGIN_M)
+    }
+
+    /// The picking composition plus `ExperiencePlugin`: a topics dialogue
+    /// with Nemi, the shipped locations, and the player (with a speaker
+    /// standing beside them) far from every location, so each idle frame
+    /// runs `award_experience`'s discovery syncs with nothing to record.
+    fn topics_app() -> (App, Entity) {
+        use crate::{dialogue::Speaker, experience::ExperiencePlugin, world::Area};
+
+        let locations = shipped_locations();
+        let far = far_from_all_locations(&locations);
+        let mut app = dialogue_app();
+        app.add_message::<crate::combat::ConfirmedHit>()
+            .add_message::<crate::combat::ActorDefeated>()
+            .add_plugins(ExperiencePlugin)
+            .insert_resource(crate::quest::test_journal())
+            .insert_resource(locations);
+        {
+            let mut registry = app.world_mut().resource_mut::<DialogueRegistry>();
+            crate::nemi::dialogue::register_topics(&mut registry);
+        }
+        let world = app.world_mut();
+        let player = {
+            let mut players = world.query_filtered::<Entity, With<Player>>();
+            players
+                .single(world)
+                .expect("the dialogue app spawns a player")
+        };
+        world
+            .entity_mut(player)
+            .insert(Transform::from_translation(far));
+        let speaker = Speaker::new("nemi", Area::Surface, 0.0);
+        let speaker_entity = world
+            .spawn((
+                Speaker::new("nemi", Area::Surface, 0.0),
+                Transform::from_translation(far + Vec3::new(0.0, 0.0, -2.0)),
+            ))
+            .id();
+        let catalog = test_catalog();
+        let profile = catalog
+            .profile("nemi")
+            .expect("the shipped catalogue must carry the Nemi profile");
+        let mut dialogue = Dialogue::default();
+        dialogue.start(speaker_entity, &speaker, profile, None);
+        world.insert_resource(dialogue);
+        (app, speaker_entity)
+    }
+
+    /// Per-frame journal change-tick probe for the idle-marker check.
+    #[derive(Resource, Default)]
+    struct JournalChangedFrames(Vec<bool>);
+
+    fn record_journal_changed(
+        journal: Res<QuestJournal>,
+        mut frames: ResMut<JournalChangedFrames>,
+    ) {
+        frames.0.push(journal.is_changed());
+    }
+
+    /// Bounded updates until `done` holds, for frame-lagged state changes.
+    fn updates_until(app: &mut App, done: impl Fn(&App) -> bool) {
+        for _ in 0..30 {
+            if done(app) {
+                return;
+            }
+            app.update();
+        }
+        assert!(done(app), "the expected dialogue state never arrived");
+    }
+
+    /// Window-coordinate Move then Press on separate updates, mirroring
+    /// the smoke driver's staging: the release is sent only afterwards.
+    fn window_hover_and_press(app: &mut App, button: Entity, position: Vec2) {
+        send_pointer(app, PointerAction::Move { delta: Vec2::ZERO }, position);
+        app.update();
+        app.update();
+        assert_eq!(
+            app.world().get::<PickingInteraction>(button),
+            Some(&PickingInteraction::Hovered),
+            "moving over the button must hover it"
+        );
+        send_pointer(app, PointerAction::Press(PointerButton::Primary), position);
+        app.update();
+    }
+
+    fn window_release(app: &mut App, position: Vec2) {
+        send_pointer(
+            app,
+            PointerAction::Release(PointerButton::Primary),
+            position,
+        );
+        app.update();
+        app.update();
+    }
+
     fn send_pointer(app: &mut App, action: PointerAction, position: Vec2) {
         let world = app.world_mut();
         let window = world
@@ -1029,51 +1144,15 @@ mod tests {
 
     #[test]
     fn idle_experience_frames_keep_the_panel_stable_until_the_journal_records() {
-        use crate::{
-            combat::{ActorDefeated, ConfirmedHit},
-            dialogue::Speaker,
-            experience::ExperiencePlugin,
-            quest::{QuestAction, test_journal},
-            world::Area,
-        };
+        use crate::{experience::ExperienceUpdates, quest::QuestAction};
 
         fn is_topic(choice: &Choice, id: &str) -> bool {
             matches!(choice, Choice::Topic(topic) if topic == id)
         }
 
-        let mut app = dialogue_app();
-        app.add_message::<ConfirmedHit>()
-            .add_message::<ActorDefeated>()
-            .add_plugins(ExperiencePlugin)
-            .insert_resource(test_journal())
-            .insert_resource(crate::content::Locations {
-                locations: Vec::new(),
-                landmarks: Vec::new(),
-                regions: Vec::new(),
-            });
-        {
-            let mut registry = app.world_mut().resource_mut::<DialogueRegistry>();
-            crate::nemi::dialogue::register_topics(&mut registry);
-        }
-        let catalog = test_catalog();
-        let profile = catalog
-            .profile("nemi")
-            .expect("the shipped catalogue must carry the Nemi profile");
-        let speaker = Speaker::new("nemi", Area::Surface, 0.0);
-        let mut dialogue = Dialogue::default();
-        dialogue.start(Entity::PLACEHOLDER, &speaker, profile, None);
-        app.world_mut().insert_resource(dialogue);
-        let player = {
-            let world = app.world_mut();
-            let mut players = world.query_filtered::<Entity, With<Player>>();
-            players
-                .single(world)
-                .expect("the dialogue app spawns a player")
-        };
-        app.world_mut()
-            .entity_mut(player)
-            .insert(Transform::default());
-
+        let (mut app, _speaker) = topics_app();
+        app.init_resource::<JournalChangedFrames>()
+            .add_systems(Update, record_journal_changed.after(ExperienceUpdates));
         for _ in 0..3 {
             app.update();
         }
@@ -1086,7 +1165,14 @@ mod tests {
         );
 
         // Idle award frames run the discovery syncs with nothing new
-        // to record, so the panel and its buttons must not churn.
+        // to record, so the panel and its buttons must not churn, and
+        // the journal's change tick must stay unmarked: the syncs run
+        // under `bypass_change_detection()` precisely so an idle frame
+        // cannot look like a journal change to any tick-gated refresh.
+        app.world_mut()
+            .resource_mut::<JournalChangedFrames>()
+            .0
+            .clear();
         for _ in 0..3 {
             app.update();
         }
@@ -1094,6 +1180,14 @@ mod tests {
             panel_state(&mut app),
             (panel, pane, buttons.clone()),
             "idle frames must leave the dialogue panel stable"
+        );
+        assert!(
+            app.world()
+                .resource::<JournalChangedFrames>()
+                .0
+                .iter()
+                .all(|&changed| !changed),
+            "idle award frames must not mark the journal changed"
         );
 
         // A journal record whose topic signature is unchanged leaves
@@ -1139,6 +1233,120 @@ mod tests {
             panel_state(&mut app),
             (new_panel, new_pane, new_buttons),
             "the refreshed panel is stable on idle frames again"
+        );
+    }
+
+    #[test]
+    fn window_coordinate_topic_click_shows_its_reply_and_continue_returns_to_topics() {
+        use crate::dialogue::{Page, Screen};
+
+        let (mut app, _speaker) = topics_app();
+        // `handle_input` needs the physics spatial query for its
+        // line-of-sight check; an empty world cannot obstruct anyone.
+        // Manual time keeps the fixed-step physics schedule
+        // deterministic under load, as in the interaction test app.
+        app.add_plugins(avian3d::prelude::PhysicsPlugins::default())
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+                std::time::Duration::from_secs_f32(1.0 / 60.0),
+            ))
+            .insert_resource(crate::content::test_items().clone())
+            .init_resource::<crate::trading::ActiveMerchant>()
+            .add_systems(
+                Update,
+                crate::dialogue::handle_input.in_set(InteractionSystems),
+            )
+            .add_systems(Last, crate::dialogue::finish_close);
+        app.finish();
+        app.cleanup();
+        for _ in 0..3 {
+            app.update();
+        }
+
+        let (panel, pane, buttons) = panel_state(&mut app);
+        let topic_id = buttons
+            .iter()
+            .find_map(|(_, choice)| match choice {
+                Choice::Topic(id) => Some(id.clone()),
+                _ => None,
+            })
+            .expect("the topics page must offer a topic button");
+        let want = Choice::Topic(topic_id.clone());
+        let (button, position) = laid_out_choice(&mut app, &want);
+
+        // Press on one update: nothing is chosen yet, and the idle
+        // experience frames in between must not churn the panel, or
+        // the release would land on a different entity than the press.
+        window_hover_and_press(&mut app, button, position);
+        assert!(
+            app.world().resource::<DialogueClick>().0.is_none(),
+            "a press without a release must not choose the topic"
+        );
+        assert!(
+            app.world().resource::<Dialogue>().text().is_none(),
+            "a press without a release must not show a reply"
+        );
+        assert_eq!(
+            panel_state(&mut app),
+            (panel, pane, buttons.clone()),
+            "idle frames during the press must leave the panel stable"
+        );
+
+        // Release on a later update: the click registers as the topic
+        // at the shown revision, and `handle_input` shows its reply
+        // on the same panel and scroll pane.
+        window_release(&mut app, position);
+        updates_until(&mut app, |app| {
+            app.world().resource::<Dialogue>().text().is_some()
+        });
+        assert_eq!(
+            app.world().resource::<Dialogue>().selected_topic(),
+            Some(topic_id.as_str()),
+            "the clicked topic must become the reply's topic"
+        );
+        assert!(
+            matches!(
+                app.world().resource::<Dialogue>().screen(),
+                Some(Screen::Conversation {
+                    page: Page::Reply(_),
+                    ..
+                })
+            ),
+            "the topic click must land on the reply page, not just the click resource"
+        );
+        let (reply_panel, reply_pane, reply_buttons) = panel_state(&mut app);
+        assert_eq!((reply_panel, reply_pane), (panel, pane));
+        assert!(
+            reply_buttons
+                .iter()
+                .any(|(_, choice)| *choice == Choice::Continue),
+            "the reply must offer Continue"
+        );
+
+        // Continue, again through real picking on separate updates,
+        // returns to the topics page on the same panel.
+        let (continue_button, continue_position) = laid_out_button(&mut app);
+        window_hover_and_press(&mut app, continue_button, continue_position);
+        window_release(&mut app, continue_position);
+        updates_until(&mut app, |app| {
+            matches!(
+                app.world().resource::<Dialogue>().screen(),
+                Some(Screen::Conversation {
+                    page: Page::Topics,
+                    ..
+                })
+            )
+        });
+        let (topics_panel, topics_pane, topic_buttons) = panel_state(&mut app);
+        assert_eq!((topics_panel, topics_pane), (panel, pane));
+        assert!(
+            topic_buttons.iter().any(|(_, choice)| *choice == want),
+            "returning to topics must offer the clicked topic again"
+        );
+        assert!(
+            topic_buttons
+                .iter()
+                .any(|(_, choice)| *choice == Choice::Goodbye),
+            "returning to topics must offer Goodbye again"
         );
     }
 
