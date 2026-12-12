@@ -368,11 +368,17 @@ and [Respawning](respawning.md) and [Shops](shops.md) for sleep's effects.
   instead of respawning the panel,
   which would drop a click pressed on the row just entered
   and reset the scroll pane;
-  page, revision, and availability changes still rebuild through `render`.
-  Journal-driven rebuilds gate on the `QuestJournal` revision
+  The panel spawns when a screen opens and despawns when it closes,
+  syncing the speaker name, body text, and footer in place across pages.
+  Only the scroll pane's children rebuild,
+  when the page content changes or the topics signature
+  (dialogue revision, available ids and charm eligibility, trade availability, charm rank) changes;
+  a signature-identical refresh touches no entities,
+  and the scroll offset resets only on fresh page content.
+  Journal-driven refreshes gate on the `QuestJournal` revision
   (compared against a `Local` copy),
   not on Bevy change ticks,
-  so idle frames that merely borrow the journal mutably do not respawn the panel.
+  so idle frames that merely borrow the journal mutably do not touch the panel.
   The dialogue UI also schedules `scroll` in `Update` without an explicit render edge ([`src/ui/dialogue_ui.rs`](../../src/ui/dialogue_ui.rs)).
   Settings chains `select_hovered_target` → `style_selected_target` after interaction;
   its panel, labels, colors, FPS, volume, and VSync (`Window.present_mode`) updates have no explicit ordering edge in `Update`
