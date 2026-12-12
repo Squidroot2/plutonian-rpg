@@ -9,7 +9,9 @@ Let a place suggest a history without explaining every detail.
 
 ## Shape and construction
 
-Use stylized low-poly geometry with visible, deliberate facets and clear silhouettes.
+Use stylized geometry with visible, deliberate facets and clear silhouettes.
+Give curved anatomy, joints and mechanical collars enough planes to catch a narrow highlight as the camera moves.
+Keep larger, irregular facets on fractured rock.
 Build forms from broad planes and simple volumes, adding detail where it explains construction, scale, or function.
 Avoid fine surface noise and photorealistic ornament that disappear at the normal third-person camera distance.
 Keep characters, creatures, and interactable objects recognizable against their surroundings.
@@ -26,15 +28,35 @@ Draw equipment from this world's materials and construction, not from Earth's me
 
 ## Color, materials and light
 
-Build the world around subdued cold blues, blue-gray, near-black and muted stone tones.
+Build the world around graphite, mineral gray, muted violet and cold sea green.
+Keep blue in deep ice and distant shadows.
+Keep the overhead light low enough for distant slopes to fall into shadow.
+Use a faint grazing light to separate silhouettes,
+then let light from nearby fixtures reveal the color of stone, fabric and skin.
 Use restrained warm amber light for inhabited spaces and machinery, and cyan light for waystones and other luminous features.
 These accents provide landmarks and contrast against the dark environment; keep them concentrated so that they retain their meaning and do not wash out nearby shapes.
-The relay's cyan bars and warm mechanical lights, and Nivalis's warm door lights against the blue surroundings, are existing examples.
+At ground level, let waystones cast small pools of teal on the ice
+and let amber light reach the thresholds of occupied homes.
+Attach these lights to the imported fixtures so the glow follows the glass when a model moves.
+Keep their ranges short and reserve shadow maps for the main directional light.
 
 Favor simple, mostly matte material regions and readable value changes across facets.
 Suggest wear through construction and selective color variation rather than covering every surface with scratches or texture.
 Darkness should create atmosphere while preserving enough separation to read paths, obstacles, characters and gameplay cues.
 Judge colors under the actual in-game lighting, not only in a neutral modeling viewport.
+
+## Polar night
+
+The sky should draw the eye beyond the settlement.
+Leave stretches of near-black space between narrow green curtains and a broken violet dust lane.
+Keep the stars bright against that darkness by adding them after the diffuse layers.
+Keep the dark side of Charon distinct against the sky.
+Its cratered surface catches the same light as the cliffs.
+
+Bake the panorama into a single unlit mesh in the Surface scene.
+Keep it and Charon clear of terrain fog and shadow casting,
+so haze separates the ridgelines without erasing the sky.
+The sky leaves with the Surface when the player goes underground.
 
 ## Characters and creatures
 

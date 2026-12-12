@@ -112,7 +112,7 @@ Checkpoint records for absent Areas are initialized during session reset
 and applied when those Areas are first built.
 During a transfer, fixed gameplay systems stay gated
 while Avian registers destination colliders on its normal schedule.
-`WorldPlugin` runs `configure_sky_meshes` in `Update` as sky meshes arrive
+`WorldPlugin` runs `configure_scene_lighting` in `Update` as sky meshes and local light fixtures arrive
 ([`src/world/world.rs`](../../src/world/world.rs)).
 `GulletMothPlugin` anchors renewed moths in `Playing` `Update` before `enemy::ground_new_encounters`,
 runs `plan_moth_actions` → `move_moths` after `player::movement` in `FixedUpdate` when dialogue is closed,

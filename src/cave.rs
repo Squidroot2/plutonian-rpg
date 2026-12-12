@@ -11,7 +11,7 @@ use crate::{
 use bevy::{gltf::Gltf, prelude::*};
 
 pub(crate) const FAR_WALL_Z: f32 = 161.0;
-const CAVE_LIGHT_LUMENS: f32 = 40_000.0;
+const CAVE_LIGHT_LUMENS: f32 = 65_000.0;
 /// Solid stalk collider name of the single glowing mushroom beside the South Basin ridge bend.
 #[cfg(test)]
 pub(crate) const GUIDE_MUSHROOM_STALK_NAME: &str = "South Basin solid Guide mushroom stalk";

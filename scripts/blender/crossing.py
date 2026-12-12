@@ -142,7 +142,7 @@ def flats():
     )
     inn(basalt, frost, bronze)
     cairn(box, ico, basalt, bronze, pale)
-    overlook(basalt, frost, box)
+    overlook(basalt, frost, box, bronze, pale)
 
 
 def road_normal(road, index):
@@ -211,7 +211,7 @@ def cairn(box, ico, basalt, bronze, pale):
     block(box, 'Cairn lamp', (-101, FLOOR + 2.10, 86.6), (0.28, 0.27, 0.28), pale)
 
 
-def overlook(basalt, frost, box):
+def overlook(basalt, frost, box, bronze, pale):
     # A broad grade and raised viewing terrace on the west branch.
     sections = [
         (-112, 91, FLOOR - 0.05, 3),
@@ -239,6 +239,10 @@ def overlook(basalt, frost, box):
     perimeter.mesh('Flats solid Charon overlook', vertices, faces, [frost])
     for x in (-120.2, -113.8):
         block(box, 'Flats solid Overlook pillars', (x, 10.43, 67.5), (0.64, 2.0, 0.7), basalt)
+        for height in (9.65, 11.12, 11.37):
+            block(box, 'Overlook collar', (x, height, 67.5), (0.69, 0.095, 0.75), bronze)
+        block(box, 'Overlook marker', (x, 11.24, 67.5), (0.65, 0.054, 0.71), pale)
+        block(box, 'Overlook inlay', (x, 10.7, 67.86), (0.055, 0.64, 0.03), bronze)
 
 
 def local_parent(name, at, parent=None):

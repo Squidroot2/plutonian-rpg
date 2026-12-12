@@ -13,13 +13,23 @@ def aim(obj, destination):
 scene = bpy.context.scene
 bpy.ops.object.camera_add(location=(10, -25, 6.0))
 camera = bpy.context.object
-aim(camera, (-6, -2, 5.5))
+aim(camera, (-6, -2, 6.5))
 camera.data.lens = 37
 scene.camera = camera
 
 charon = bpy.data.objects['Charon']
 charon.location = (-21, 79, 25)
-charon.scale *= 0.53
+charon.scale *= 0.34
+
+# Show the same baked sky as the unlit Surface mesh without blocking the key light.
+sky = bpy.data.objects['Polar night']
+sky.visible_shadow = False
+sky.visible_diffuse = False
+sky.visible_glossy = False
+tree = sky.active_material.node_tree
+emission = tree.nodes.new('ShaderNodeEmission')
+tree.links.new(tree.nodes.get('Image Texture').outputs['Color'], emission.inputs['Color'])
+tree.links.new(emission.outputs[0], tree.nodes['Material Output'].inputs['Surface'])
 
 world = bpy.data.worlds.new('Plutonian twilight')
 world.use_nodes = True
@@ -32,10 +42,10 @@ sun = bpy.context.object
 aim(sun, (0, 2, 0))
 sun.data.energy = 1.35
 sun.data.angle = 0.12
-sun.data.color = (0.44, 0.64, 1.0)
+sun.data.color = (0.82, 0.89, 0.95)
 
 for position, color, power, size in [
-    ((2, -13, 4), (0.31, 0.65, 1.0), 2300, 8),
+    ((2, -13, 4), (0.57, 0.55, 0.72), 2300, 8),
     ((1, -4, 5.8), (0.17, 0.78, 1.0), 1450, 3),
     ((-10, -5, 2), (1.0, 0.42, 0.10), 1200, 2),
 ]:
@@ -46,7 +56,7 @@ for position, color, power, size in [
     lamp.data.energy = power
     lamp.data.size = size
 
-ice = bpy.data.materials['Blue graphite ice']
+ice = bpy.data.materials['Scoured ice']
 nodes = ice.node_tree.nodes
 links = ice.node_tree.links
 surface = nodes.get('Principled BSDF')

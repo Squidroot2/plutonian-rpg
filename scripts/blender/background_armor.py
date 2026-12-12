@@ -148,6 +148,23 @@ def heavy_armor():
     chamfered_plate('Lower back slab', (0, 0.290, 0.85), (0.48, 0.095, 0.24), ceramic, 0.018)
     box('Rear unit amber slit', (0, 0.332, 1.11), (0.16, 0.014, 0.024), amber)
 
+    # The harness runs down either side of the battery and closes under it.
+    for side in (-1, 1):
+        chamfered_plate(
+            'Dorsal runner', (side * 0.195, 0.326, 1.085), (0.046, 0.024, 0.204), chassis, 0.008
+        )
+        box('Runner enamel', (side * 0.195, 0.339, 1.10), (0.022, 0.006, 0.093), ochre)
+        for z in (0.795, 0.847, 0.899):
+            louvre = chamfered_plate(
+                'Heat sink vane', (side * 0.106, 0.338, z), (0.162, 0.017, 0.032), chassis, 0.006
+            )
+            louvre.rotation_euler.y = -side * 0.18
+        chamfered_plate(
+            'Shoulder inlay', (side * 0.35, 0.172, 1.269), (0.12, 0.018, 0.032), ochre, 0.007
+        )
+    chamfered_plate('Power cell bezel', (0, 0.324, 1.11), (0.257, 0.019, 0.094), chassis, 0.009)
+    chamfered_plate('Spine lock', (0, 0.339, 0.855), (0.048, 0.024, 0.174), edge, 0.008)
+
     # Broad angular shoulder cowls & segmented hip tasset plates.
     for side in (-1, 1):
         cowl = chamfered_plate(
@@ -205,7 +222,38 @@ def heavy_helmet():
     # Layered rear cranial armor shell with subtle rear unit beacon bar.
     chamfered_plate('Occipital armor plate', (0, 0.285, 1.66), (0.64, 0.125, 0.42), ceramic, 0.022)
     chamfered_plate('Rear ridge cap', (0, 0.335, 1.74), (0.46, 0.065, 0.24), chassis, 0.014)
-    box('Rear helmet amber bar', (0, 0.372, 1.76), (0.18, 0.012, 0.024), amber)
+    # A central lens and stepped cooling fins echo the paired dorsal runners.
+    bronze = material('Hammered seal', (0.56, 0.28, 0.095), metal=0.53)
+    for radius, depth, y, mat in [
+        (0.098, 0.018, 0.367, edge),
+        (0.076, 0.012, 0.377, chassis),
+        (0.052, 0.012, 0.385, bronze),
+        (0.032, 0.010, 0.393, amber),
+    ]:
+        lens = cone('Occipital lens', (0, y, 1.745), radius, depth, mat, top=radius * 0.90)
+        lens.rotation_euler.x = -math.pi / 2
+    for side in (-1, 1):
+        for i in range(3):
+            vane = chamfered_plate(
+                'Cooling fin',
+                (side * (0.13 + 0.034 * i), 0.371, 1.745),
+                (0.019, 0.016, 0.105 + i * 0.024),
+                upper,
+                0.004,
+            )
+            vane.rotation_euler.y = side * 0.22
+        chamfered_plate(
+            'Rear temple band', (side * 0.273, 0.345, 1.68), (0.047, 0.021, 0.294), chassis, 0.008
+        )
+        box('Temple tally', (side * 0.273, 0.357, 1.71), (0.024, 0.006, 0.082), bronze)
+    for i in range(3):
+        chamfered_plate(
+            'Neck lamella',
+            (0, 0.348, 1.477 + i * 0.055),
+            (0.36 + 0.034 * i, 0.028, 0.05),
+            upper,
+            0.009,
+        )
 
 
 def mining_gear():

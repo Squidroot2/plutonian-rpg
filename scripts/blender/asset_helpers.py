@@ -52,7 +52,30 @@ def save_export(name):
     export(name)
 
 
+def join_skin():
+    """Batch rigid plates under one skin, preserving bone weights and material slots.
+
+    Only run on the export scene after saving the editable, separate parts.
+    """
+    # The worm's jaws and inner glow must remain separately addressable during
+    # windup and death. Both use the same per-worm Warm throat material.
+    parts = [
+        obj
+        for obj in bpy.context.scene.objects
+        if obj.type == 'MESH' and obj.find_armature() and 'Warm throat' not in obj.data.materials
+    ]
+    if len(parts) < 2:
+        return
+    if any(obj.find_armature() != parts[0].find_armature() for obj in parts):
+        raise ValueError('Cannot combine parts from different armatures')
+    bpy.context.view_layer.update()
+    with bpy.context.temp_override(active_object=parts[0], selected_editable_objects=parts):
+        bpy.ops.object.join()
+
+
 def export(name):
+    if name in ('plutonian', 'ice_worm'):
+        join_skin()
     bpy.ops.export_scene.gltf(
         filepath=str(ROOT / 'assets/models' / f'{name}.glb'),
         export_format='GLB',

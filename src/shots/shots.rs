@@ -109,6 +109,10 @@ pub(super) enum ShotStep {
     CloseCharacterMenu,
     SettleCavern(u8),
     WaitCavernCapture(Entity),
+    SettleLookout(u8),
+    WaitLookoutCapture(Entity),
+    SettleTrail(u8),
+    WaitTrailCapture(Entity),
     OpenMap(map::View),
     SettleMap(map::View, u8),
     WaitMapCapture(map::View, Entity),
@@ -414,6 +418,7 @@ struct WorldDrive<'w, 's> {
     orbit: ResMut<'w, Orbit>,
     keys: ResMut<'w, ButtonInput<KeyCode>>,
     dialogue: Res<'w, Dialogue>,
+    notice: Res<'w, crate::experience::ExperienceNotice>,
     nearby: Res<'w, Nearby>,
     menu: Res<'w, PlayerMenu>,
     spatial: SpatialQuery<'w, 's>,
@@ -537,11 +542,81 @@ fn drive_world(mut drive: WorldDrive) {
                 ShotStep::WaitCavernCapture,
             );
         }
-        ShotStep::WaitCavernCapture(entity) if drive.captures.get(entity).is_err() => {
-            drive.exit.write(AppExit::Success);
-        }
-        _ => drive_ui_steps(&mut drive),
+        _ => drive_landscapes(&mut drive),
     }
+}
+
+fn drive_landscapes(drive: &mut WorldDrive) {
+    let (probe, target, pitch) = match *drive.step {
+        ShotStep::WaitCavernCapture(entity) if drive.captures.get(entity).is_err() => {
+            *drive.step = ShotStep::SettleLookout(SETTLE_FRAMES);
+            (
+                Vec3::new(-117.0, 12.0, 70.0),
+                Vec3::new(-114.0, 65.0, -100.0),
+                -0.14,
+            )
+        }
+        ShotStep::SettleLookout(remaining) => {
+            // The overlook queues two notices. Give each a fresh key press.
+            if drive.keys.pressed(KeyCode::Enter) {
+                drive.keys.release(KeyCode::Enter);
+                return;
+            }
+            if drive.dialogue.is_open() {
+                drive.keys.press(KeyCode::Enter);
+                *drive.step = ShotStep::SettleLookout(SETTLE_FRAMES);
+                return;
+            }
+            if drive.notice.text.is_some() {
+                return;
+            }
+            return settle_or_capture(
+                drive,
+                remaining,
+                "charon-overlook.png",
+                ShotStep::SettleLookout,
+                ShotStep::WaitLookoutCapture,
+            );
+        }
+        ShotStep::WaitLookoutCapture(entity) if drive.captures.get(entity).is_err() => {
+            *drive.step = ShotStep::SettleTrail(SETTLE_FRAMES);
+            (
+                Vec3::new(2.5, 4.0, -26.0),
+                Vec3::new(1.0, 2.0, -50.0),
+                -0.045,
+            )
+        }
+        ShotStep::SettleTrail(remaining) => {
+            return settle_or_capture(
+                drive,
+                remaining,
+                "north-trail.png",
+                ShotStep::SettleTrail,
+                ShotStep::WaitTrailCapture,
+            );
+        }
+        ShotStep::WaitTrailCapture(entity) if drive.captures.get(entity).is_err() => {
+            drive.exit.write(AppExit::Success);
+            return;
+        }
+        _ => return drive_ui_steps(drive),
+    };
+    let Ok((entity, mut transform, mut player, mut dodge)) = drive.player.single_mut() else {
+        return;
+    };
+    place_player(
+        &drive.spatial,
+        &SpatialQueryFilter::from_excluded_entities([entity]),
+        &mut player,
+        &mut dodge,
+        &mut transform,
+        &mut drive.orbit,
+        Area::Surface,
+        probe,
+        target,
+        pitch,
+        7.5,
+    );
 }
 
 fn settle_or_capture(

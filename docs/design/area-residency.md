@@ -173,7 +173,7 @@ The HUD resolves its place label from the committed Area and player position,
 and the map retains discoveries from all Areas.
 Time-of-day and sun settings are session-wide;
 an Area applies its intended lighting when it becomes active.
-Surface sky meshes, including Charon and the star field, belong to the Surface scene.
+Charon and the baked `Polar night` panorama belong to the Surface scene.
 Local light entities belong to their respective Areas.
 
 Keep the existing asset handles warm in the [loading layer](../../src/loading.rs) initially.
