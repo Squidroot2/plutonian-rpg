@@ -15,7 +15,7 @@ use crate::{
     trading::{Merchant, ShopUnlocks},
     ui::{
         menu_ui::{
-            DISABLED, SELECTED, binding_labels, button, modal_overlay, scroll_hovered,
+            BUTTON, DISABLED, SELECTED, binding_labels, button, modal_overlay, scroll_hovered,
             scrollable_pane,
         },
         text_style,
@@ -45,11 +45,15 @@ impl Plugin for DialogueUiPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<ShopUnlocks>()
             .init_resource::<Hover>()
-            .add_systems(Update, select_hovered.before(render))
+            .add_systems(
+                Update,
+                select_hovered.after(InteractionSystems).before(render),
+            )
             .add_systems(
                 Update,
                 render.after(InteractionSystems).after(react_to_player_hit),
             )
+            .add_systems(Update, style_buttons.after(render))
             .add_systems(Update, scroll);
     }
 }
@@ -237,12 +241,12 @@ fn select_hovered(
             interaction,
             Some(PickingInteraction::Hovered | PickingInteraction::Pressed)
         )
-        .then_some(button.choice.clone())
+        .then_some(&button.choice)
     });
-    if hovered == hover.0 {
+    if hovered == hover.0.as_ref() {
         return;
     }
-    hover.0 = hovered.clone();
+    hover.0 = hovered.cloned();
     let Some(choice) = hovered else {
         return;
     };
@@ -255,10 +259,30 @@ fn select_hovered(
     ) {
         return;
     }
+    // Bypass change detection: a hover-only selection change restyles
+    // the existing buttons (`style_buttons`) instead of respawning the
+    // panel, which would drop a click pressed on the row just entered
+    // and reset the scroll pane.
+    let dialogue = dialogue.bypass_change_detection();
     match choice {
-        Choice::Topic(id) => dialogue.select_topic(Some(id)),
+        Choice::Topic(id) => dialogue.select_topic(Some(id.clone())),
         Choice::Goodbye => dialogue.select_topic(None),
         Choice::Continue => {}
+    }
+}
+
+fn style_buttons(
+    dialogue: Res<Dialogue>,
+    mut buttons: Query<(&ButtonChoice, &mut BackgroundColor)>,
+) {
+    let selected = dialogue.selected_topic();
+    for (button, mut background) in &mut buttons {
+        let fill = match &button.choice {
+            Choice::Topic(id) if selected == Some(id.as_str()) => SELECTED,
+            Choice::Goodbye if selected.is_none() => SELECTED,
+            _ => BUTTON,
+        };
+        background.set_if_neq(BackgroundColor(fill));
     }
 }
 
@@ -470,14 +494,18 @@ mod tests {
                     revision: 0,
                     choice: Choice::Topic(topics[0].clone()),
                 },
+                BackgroundColor(BUTTON),
                 PickingInteraction::Hovered,
             ))
             .id();
         let second = world
-            .spawn(ButtonChoice {
-                revision: 0,
-                choice: Choice::Topic(topics[1].clone()),
-            })
+            .spawn((
+                ButtonChoice {
+                    revision: 0,
+                    choice: Choice::Topic(topics[1].clone()),
+                },
+                BackgroundColor(BUTTON),
+            ))
             .id();
 
         world
@@ -486,6 +514,17 @@ mod tests {
         assert_eq!(
             world.resource::<Dialogue>().selected_topic(),
             Some(topics[0].as_str())
+        );
+        world
+            .run_system_once(style_buttons)
+            .expect("style the hovered selection");
+        assert_eq!(
+            world.get::<BackgroundColor>(first).map(|color| color.0),
+            Some(SELECTED)
+        );
+        assert_eq!(
+            world.get::<BackgroundColor>(second).map(|color| color.0),
+            Some(BUTTON)
         );
 
         // Keyboard selection takes over while the pointer stays parked.
@@ -501,7 +540,12 @@ mod tests {
             "a stationary pointer must not override keyboard selection"
         );
 
-        // Moving the pointer to the other row selects it again.
+        // Keyboard moves back, then moving the pointer to the other
+        // row selects it again (starting from a different selection
+        // is what makes this phase able to fail).
+        world
+            .resource_mut::<Dialogue>()
+            .select_topic(Some(topics[0].clone()));
         world.entity_mut(first).remove::<PickingInteraction>();
         world.entity_mut(second).insert(PickingInteraction::Hovered);
         world
@@ -510,6 +554,34 @@ mod tests {
         assert_eq!(
             world.resource::<Dialogue>().selected_topic(),
             Some(topics[1].as_str())
+        );
+
+        // Hovering Goodbye clears the topic selection.
+        let goodbye = world
+            .spawn((
+                ButtonChoice {
+                    revision: 0,
+                    choice: Choice::Goodbye,
+                },
+                BackgroundColor(BUTTON),
+                PickingInteraction::Hovered,
+            ))
+            .id();
+        world.entity_mut(second).remove::<PickingInteraction>();
+        world
+            .run_system_once(select_hovered)
+            .expect("hover Goodbye");
+        assert_eq!(world.resource::<Dialogue>().selected_topic(), None);
+        world
+            .run_system_once(style_buttons)
+            .expect("style Goodbye selected");
+        assert_eq!(
+            world.get::<BackgroundColor>(goodbye).map(|color| color.0),
+            Some(SELECTED)
+        );
+        assert_eq!(
+            world.get::<BackgroundColor>(second).map(|color| color.0),
+            Some(BUTTON)
         );
     }
 }

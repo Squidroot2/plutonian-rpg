@@ -489,6 +489,61 @@ mod tests {
     }
 
     #[test]
+    fn recording_a_discovery_marks_the_journal_changed_for_one_frame() {
+        #[derive(Resource, Default)]
+        struct JournalChanged(bool);
+
+        fn record_journal_changed(journal: Res<QuestJournal>, mut changed: ResMut<JournalChanged>) {
+            changed.0 = journal.is_changed();
+        }
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin, CombatPlugin, ExperiencePlugin))
+            .insert_state(GameState::Playing)
+            .init_resource::<QuestJournal>()
+            .init_resource::<Dialogue>()
+            .init_resource::<JournalChanged>()
+            .insert_resource(crate::content::Locations {
+                locations: Vec::new(),
+                landmarks: Vec::new(),
+                regions: Vec::new(),
+            })
+            .add_systems(Update, record_journal_changed.after(ExperienceUpdates));
+        let world = app.world_mut();
+        let player = world.spawn((Player::default(), Transform::default())).id();
+        // Warm up idle so insertion ticks settle, as in the idle test.
+        for _ in 0..3 {
+            app.update();
+        }
+        assert!(
+            !app.world().resource::<JournalChanged>().0,
+            "warmup frames must be clean before the discovery"
+        );
+
+        app.world_mut()
+            .get_mut::<DiscoveredLocations>(player)
+            .expect("player discoveries")
+            .0
+            .insert(crate::worm_nest::LOCATION_ID);
+        app.update();
+        assert!(
+            app.world().resource::<JournalChanged>().0,
+            "the frame that records a discovery must mark the journal changed"
+        );
+        assert!(
+            app.world()
+                .resource::<QuestJournal>()
+                .has_occurred(QuestAction::DiscoveredWormNest),
+            "the discovery sync must record through the bypass"
+        );
+        app.update();
+        assert!(
+            !app.world().resource::<JournalChanged>().0,
+            "the next idle frame must be clean again"
+        );
+    }
+
+    #[test]
     fn a_multi_level_award_celebrates_once_with_the_total_points() {
         #[derive(Resource, Default)]
         struct Gains(Vec<LevelGained>);
