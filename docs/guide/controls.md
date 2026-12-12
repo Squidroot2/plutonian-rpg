@@ -48,6 +48,7 @@ Choose **Start Game** on the title screen to begin a fresh run in Nivalis, or **
 | E / Enter (Menu Action) | Activate the highlighted menu action; open the selected Inventory item's actions; select a dialogue topic or continue past a reply or notice; talk, use quest targets, and use dungeon entrances in play |
 | Enter | Confirm the name on the character creation screen. This one screen ignores keybinds, so E stays typable whatever Menu Action is bound to |
 | W / S | Move between dialogue topics (Menu Up / Menu Down) |
+| Mouse hover / Left click | Highlight a dialogue topic, or select it; click to continue past a reply, refusal, or notice |
 | I | Open or switch to Inventory / close the player menu from Inventory |
 | L | Open or switch to Quest / close the player menu from Quest |
 | M | Open or switch to Map / close the player menu from Map |

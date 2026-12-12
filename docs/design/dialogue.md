@@ -81,6 +81,8 @@ The dialogue input system runs at the start of the interaction chain.
   Pointer clicks carry a page revision, and keyboard focus tracks a topic ID.
   The system rechecks availability before accepting a choice, so a disappearing row cannot redirect Menu Action to another action.
   Menu Up and Menu Down move among topics, Menu Action selects the highlighted row, and a primary click selects a row directly.
+  Moving the pointer over a topic row highlights it and moves the same selection,
+  while a stationary pointer leaves later keyboard navigation in charge.
    Menu Action continues past a reply, refusal, or world notice.
   A notice raised while another notice is showing waits in a queue
   and appears when the showing notice is dismissed,

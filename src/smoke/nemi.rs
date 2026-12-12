@@ -32,7 +32,7 @@ use std::time::{Duration, Instant};
 
 const RELAY_BACKSTOP: Duration = Duration::from_secs(45);
 
-#[derive(Resource, Debug, Default)]
+#[derive(Resource, Clone, Copy, Debug, Default)]
 pub(super) enum Check {
     #[default]
     Start,
@@ -46,6 +46,10 @@ pub(super) enum Check {
     Return,
     Talk,
     Refusal,
+    ClickRefusalMove,
+    ClickRefusalPress,
+    ClickRefusalRelease,
+    VerifyRefusalDismissed,
     OpenLog,
     MoveToSubtab(QuestSubtab),
     PressSubtab(QuestSubtab),
@@ -127,6 +131,12 @@ pub(super) fn drive(
         Query<(&QuestSubtabButton, &ComputedNode, &UiGlobalTransform)>,
         MessageWriter<PointerInput>,
     ),
+    dialogue_buttons: Query<(
+        Entity,
+        &crate::ui::dialogue_ui::ButtonChoice,
+        &ComputedNode,
+        &UiGlobalTransform,
+    )>,
     (mut keys, mut mouse, orbit): (
         ResMut<ButtonInput<KeyCode>>,
         ResMut<ButtonInput<MouseButton>>,
@@ -187,6 +197,10 @@ pub(super) fn drive(
         | Check::Return
         | Check::Talk
         | Check::Refusal
+        | Check::ClickRefusalMove
+        | Check::ClickRefusalPress
+        | Check::ClickRefusalRelease
+        | Check::VerifyRefusalDismissed
         | Check::OpenLog
         | Check::MoveToSubtab(..)
         | Check::PressSubtab(..)
@@ -194,10 +208,42 @@ pub(super) fn drive(
         | Check::VerifySubtab(..)
         | Check::CaptureFailedSubtab
         | Check::CloseLog => check_nemi_reactions(
-            &items, stage, home, nemi, quest, dialogue, &catalog, log, selection, bag, equipment,
-            rows, window, subtabs, pointer, keys, mouse, orbit, commands, player, dodge, transform,
-            thrust, health, position, dead, collider, reward, xp, progress, discovered, &locations,
-            fixture, aim, near,
+            &items,
+            stage,
+            home,
+            nemi,
+            quest,
+            dialogue,
+            &catalog,
+            log,
+            selection,
+            bag,
+            equipment,
+            rows,
+            window,
+            subtabs,
+            pointer,
+            keys,
+            mouse,
+            orbit,
+            commands,
+            player,
+            dodge,
+            transform,
+            thrust,
+            health,
+            position,
+            dead,
+            collider,
+            reward,
+            xp,
+            progress,
+            discovered,
+            &locations,
+            fixture,
+            aim,
+            near,
+            dialogue_buttons,
         ),
         Check::FinishRecovering
         | Check::Collapse
@@ -273,7 +319,20 @@ fn check_nemi_reactions(
     fixture: impl Fn(Vec3, &mut Player, &mut Dodge, &mut Transform),
     aim: impl Fn(&mut Orbit, Vec3, Vec3),
     near: impl Fn(InteractionTarget) -> bool,
+    dialogue_buttons: Query<(
+        Entity,
+        &crate::ui::dialogue_ui::ButtonChoice,
+        &ComputedNode,
+        &UiGlobalTransform,
+    )>,
 ) {
+    if matches!(
+        *stage,
+        Check::ClickRefusalMove | Check::ClickRefusalPress | Check::ClickRefusalRelease
+    ) {
+        *stage = advance_refusal_click(*stage, &dialogue_buttons, *window, &mut pointer);
+        return;
+    }
     match *stage {
         Check::Start if player.grounded => {
             assert!(bag.add(ItemKind::FieldSpear, 1, items));
@@ -362,7 +421,15 @@ fn check_nemi_reactions(
                     .profile(PROFILE)
                     .and_then(|profile| profile.refusal())
             );
-            keys.press(KeyCode::KeyE);
+            // Dismiss the refusal with a real pointer click on Continue,
+            // so the dialogue's mouse input is exercised end to end.
+            *stage = Check::ClickRefusalMove;
+        }
+        Check::VerifyRefusalDismissed => {
+            assert!(
+                !dialogue.is_open(),
+                "clicking the refusal's Continue button must dismiss it"
+            );
             *stage = Check::OpenLog;
         }
         Check::OpenLog if !dialogue.is_open() => {
@@ -441,6 +508,56 @@ fn check_clicked_subtab(
         "unexpected quest rows after clicking {tab:?}"
     );
     next
+}
+
+fn advance_refusal_click(
+    stage: Check,
+    buttons: &Query<(
+        Entity,
+        &crate::ui::dialogue_ui::ButtonChoice,
+        &ComputedNode,
+        &UiGlobalTransform,
+    )>,
+    window: (Entity, &Window),
+    pointer: &mut MessageWriter<PointerInput>,
+) -> Check {
+    let (action, next) = match stage {
+        Check::ClickRefusalMove => (
+            PointerAction::Move { delta: Vec2::ZERO },
+            Check::ClickRefusalPress,
+        ),
+        Check::ClickRefusalPress => (
+            PointerAction::Press(PointerButton::Primary),
+            Check::ClickRefusalRelease,
+        ),
+        Check::ClickRefusalRelease => (
+            PointerAction::Release(PointerButton::Primary),
+            Check::VerifyRefusalDismissed,
+        ),
+        other => return other,
+    };
+    pointer.write(dialogue_button_input(buttons, window, action));
+    next
+}
+
+fn dialogue_button_input(
+    buttons: &Query<(
+        Entity,
+        &crate::ui::dialogue_ui::ButtonChoice,
+        &ComputedNode,
+        &UiGlobalTransform,
+    )>,
+    window: (Entity, &Window),
+    action: PointerAction,
+) -> PointerInput {
+    let (_, _, layout, transform) = buttons
+        .single()
+        .expect("the showing dialogue must have exactly one button");
+    PointerInput::new(
+        PointerId::Mouse,
+        ui_pointer_location(window, layout, transform),
+        action,
+    )
 }
 
 fn subtab_input(

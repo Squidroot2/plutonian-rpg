@@ -430,7 +430,7 @@ pub(crate) enum Page {
     Refusal(String),
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Choice {
     Topic(String),
     Continue,
@@ -451,6 +451,10 @@ impl Dialogue {
 
     pub(crate) fn selected_topic(&self) -> Option<&str> {
         self.selected_topic.as_deref()
+    }
+
+    pub(crate) fn select_topic(&mut self, topic: Option<String>) {
+        self.selected_topic = topic;
     }
 
     pub(crate) fn revision(&self) -> u64 {

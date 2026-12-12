@@ -244,6 +244,8 @@ Plain waits for elapsed time remain appropriate when no reaction deadline is ass
   The shipped collision, chest and rack interactions, Old Relay progression and encounters,
   and checkpoint rollback run in `cargo test --locked`.
 - `--smoke-nemi` isolates Nemi from the guards and checks spear damage, fleeing and returning,
+  dismisses Nemi's refusal by clicking the dialogue's **Continue** button
+  through window-coordinate picking,
   clicks all three Quest log status tabs through window-coordinate picking and checks the filtered entries,
   then checks Nemi’s collapse and XP reward and the XP for opening the relay by completing Relight the Beacon.
   It prints `NEMI SMOKE PASS` on success.

@@ -357,8 +357,17 @@ and [Respawning](respawning.md) and [Shops](shops.md) for sleep's effects.
   `RangedHudPlugin` puts `ranged_hud::refresh` and `ranged_hud::refresh_crosshair_status`
   after `InteractionSystems`, `CombatSystems::Resolve` and `BedSaveSet`
   ([`src/ui/ranged_hud.rs`](../../src/ui/ranged_hud.rs)).
-- `DialogueUiPlugin` puts `dialogue_ui::render` after interaction and Nemi's reaction
+- `DialogueUiPlugin` chains `select_hovered` after interaction and before `dialogue_ui::render`,
+  and `style_buttons` after `render`
+  ([`src/ui/dialogue_ui.rs`](../../src/ui/dialogue_ui.rs)).
+  `render` itself runs after interaction and Nemi's reaction
   so it can display the current conversation or its interruption.
+  Hover writes the topic selection without marking `Dialogue` changed,
+  so a selection-only change restyles the existing buttons in place
+  instead of respawning the panel,
+  which would drop a click pressed on the row just entered
+  and reset the scroll pane;
+  page, revision, and availability changes still rebuild through `render`.
   The dialogue UI also schedules `scroll` in `Update` without an explicit render edge ([`src/ui/dialogue_ui.rs`](../../src/ui/dialogue_ui.rs)).
   Settings chains `select_hovered_target` → `style_selected_target` after interaction;
   its panel, labels, colors, FPS, volume, and VSync (`Window.present_mode`) updates have no explicit ordering edge in `Update`
