@@ -27,9 +27,12 @@ The Listening Flats form a separate shelf beyond the gate.
   with a walkable route around its eastern flank back to the track.
   This lets travelers return after a low-gravity jump.
   The opposite wall rises too steeply to follow the second light up it.
-  A road branches off the loop
-  and follows the extended shelf to the crossing inn,
-  where travelers can talk to the keeper and rest.
+  Beyond the loop the crossing road winds through a succession of broad ice basins.
+  The bends hide the next shelter until the final approach,
+  giving travelers time to feel the distance from Nivalis.
+  The inn’s amber panes and covered porch mark the end of the road.
+  A wide aisle separates the common table from the keeper’s counter
+  and leads to a screened sleeping alcove.
   Solid cliff meshes extend around the shelf and join the gate shoulders.
   The terrain and its collider scene load together with the outpost before play begins.
 

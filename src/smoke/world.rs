@@ -25,7 +25,6 @@ use std::time::Duration;
 
 const CONTINUE_RESPONSE_DEADLINE: Duration = Duration::from_millis(500);
 const TENT_APPROACH: Vec3 = Vec3::new(9.45, 0.08, -3.55);
-const INN_APPROACH: Vec3 = Vec3::new(-110.1, -0.24, 151.3);
 /// Scrip staged before the inn save, then diverged live after it, so the
 /// inn death recovery can prove it restored the saved snapshot.
 const STAGED_SCRIP: u64 = 77;
@@ -46,6 +45,8 @@ pub(super) enum WorldCheck {
     },
     WalkOutside,
     OutpostPhoto(Entity),
+    InnExterior,
+    InnPhoto(Entity),
     InnTeleport,
     InnApproach,
     InnPlainMenu {
@@ -136,8 +137,14 @@ pub(super) fn drive(
                 scrip: None,
             };
         }
+        WorldCheck::InnExterior if controller.grounded => {
+            *phase = WorldCheck::InnPhoto(capture(&mut commands, "crossing-inn"));
+        }
+        WorldCheck::InnPhoto(photo) if !captures.contains(photo) => {
+            *phase = WorldCheck::InnTeleport;
+        }
         WorldCheck::InnTeleport => {
-            transform.translation = INN_APPROACH;
+            transform.translation = inn_approach();
             scrip.0 = STAGED_SCRIP;
             *phase = WorldCheck::InnApproach;
         }
@@ -157,7 +164,7 @@ pub(super) fn drive(
             *phase = WorldCheck::InnSaveTeleport;
         }
         WorldCheck::InnSaveTeleport => {
-            transform.translation = INN_APPROACH;
+            transform.translation = inn_approach();
             *phase = WorldCheck::InnSaveApproach;
         }
         WorldCheck::InnSaveApproach if controller.grounded && at_bed(&nearby) => {
@@ -167,27 +174,9 @@ pub(super) fn drive(
             };
         }
         WorldCheck::InnSavingSleep { day_before } => {
-            assert_checkpoint_bed(&run_save, CROSSING_INN_BED);
-            assert_eq!(clock.day(), day_before + 1, "inn save must advance the day");
-            assert_eq!(
-                run_save
-                    .checkpoint()
-                    .expect("inn checkpoint")
-                    .player_scrip(),
-                Scrip(STAGED_SCRIP),
-                "the inn checkpoint must carry the staged scrip"
+            *phase = verify_inn_save_and_defeat(
+                &run_save, &clock, day_before, &mut scrip, &mut hits, entity,
             );
-            scrip.0 = DIVERGED_SCRIP;
-            defeat(&mut hits, entity);
-            *phase = WorldCheck::ContinueAfterDeath {
-                defeated: entity,
-                origin: checkpoint_origin(CROSSING_INN_BED)
-                    .expect("inn bed resolves")
-                    .arrival,
-                bed: CROSSING_INN_BED,
-                day: day_before + 1,
-                scrip: Some(STAGED_SCRIP),
-            };
         }
         WorldCheck::ContinueAfterDeath {
             defeated,
@@ -210,7 +199,10 @@ pub(super) fn drive(
                 assert_eq!(scrip.0, expected, "death must restore the saved scrip");
             }
             if bed == STARTING_TENT_BED {
-                *phase = WorldCheck::InnTeleport;
+                transform.translation = Vec3::new(-109.0, -0.24, 487.0);
+                orbit.yaw = std::f32::consts::PI;
+                orbit.pitch = 0.08;
+                *phase = WorldCheck::InnExterior;
             } else {
                 info!(
                     "WORLD SMOKE PASS: tent and inn bed menus saved checkpoints and death continued through the death screen in {:.2}s",
@@ -242,6 +234,41 @@ pub(super) fn drive(
         }
         _ => {}
     }
+}
+
+fn verify_inn_save_and_defeat(
+    run_save: &RunSave,
+    clock: &RespawnClock,
+    day_before: u32,
+    scrip: &mut Scrip,
+    hits: &mut MessageWriter<Hit>,
+    entity: Entity,
+) -> WorldCheck {
+    assert_checkpoint_bed(run_save, CROSSING_INN_BED);
+    assert_eq!(clock.day(), day_before + 1, "inn save must advance the day");
+    assert_eq!(
+        run_save
+            .checkpoint()
+            .expect("inn checkpoint")
+            .player_scrip(),
+        Scrip(STAGED_SCRIP),
+        "the inn checkpoint must carry the staged scrip"
+    );
+    scrip.0 = DIVERGED_SCRIP;
+    defeat(hits, entity);
+    WorldCheck::ContinueAfterDeath {
+        defeated: entity,
+        origin: inn_approach(),
+        bed: CROSSING_INN_BED,
+        day: day_before + 1,
+        scrip: Some(STAGED_SCRIP),
+    }
+}
+
+fn inn_approach() -> Vec3 {
+    checkpoint_origin(CROSSING_INN_BED)
+        .expect("inn checkpoint")
+        .arrival
 }
 
 fn at_bed(nearby: &Nearby) -> bool {

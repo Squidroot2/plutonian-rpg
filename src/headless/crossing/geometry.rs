@@ -1,11 +1,12 @@
 use super::HOMES;
 use crate::{
-    content::NpcId,
+    content::{ContentId, Locations, NpcId},
     crossing::GATE_CENTER,
     headless::{queue_key, sprint_to_waypoint},
     headless_harness::{place_player, step_until},
     player::{PLAYER_GROUND_OFFSET, Player, PlayerWorldExt},
     route_probe::{check_route, segment_samples},
+    save::{CROSSING_INN_BED, checkpoint_origin},
     terrain::{MAX_GROUND_STEP, walkable_height},
     world::perimeter::assert_blocked,
 };
@@ -50,12 +51,37 @@ pub(super) fn gate_obstruction(
 }
 
 pub(super) fn check_flats_route_and_lookout(
+    locations: Res<Locations>,
     spatial: SpatialQuery,
     player: Single<(Entity, &Collider), With<Player>>,
 ) {
     let (player, capsule) = *player;
     let filter = SpatialQueryFilter::from_excluded_entities([player]);
     check_route(&spatial, &filter, capsule, &FLATS_ROUTE, FLATS_FLOOR, 0.24);
+
+    let door = locations
+        .locations
+        .iter()
+        .find(|location| location.id == ContentId::new("inn"))
+        .expect("shipped inn")
+        .position;
+    let aisle = checkpoint_origin(CROSSING_INN_BED)
+        .expect("inn checkpoint")
+        .arrival;
+    // Enter from beyond the porch and turn behind the bunk screen.
+    let inn_route = [
+        (door[0], door[2] - 5.0),
+        (door[0], aisle.z),
+        (aisle.x, aisle.z),
+    ];
+    check_route(
+        &spatial,
+        &filter,
+        capsule,
+        &inn_route,
+        FLATS_FLOOR,
+        MAX_GROUND_STEP,
+    );
 
     let probe = Vec3::new(-117.0, 17.0, 70.0);
     let y = walkable_height(&spatial, &filter, probe, 3.0, PLAYER_GROUND_OFFSET)
@@ -131,39 +157,21 @@ pub(super) fn check_village_rooms(
 }
 
 pub(super) fn check_rim(
+    locations: Res<Locations>,
     spatial: SpatialQuery,
     names: Query<&Name>,
     parents: Query<&ChildOf>,
     colliders: Query<Entity, With<Collider>>,
     capsule: Single<&Collider, With<Player>>,
 ) {
-    // Sample the authored rim from the east side of the gate around to the west.
-    const RIM: [(f32, f32); 24] = [
-        (-25.0, 26.8),
-        (-25.0, 45.0),
-        (-37.5, 54.0),
-        (-37.0, 73.0),
-        (-43.0, 98.0),
-        (-62.0, 112.0),
-        (-91.0, 112.0),
-        (-95.0, 129.0),
-        (-97.0, 157.0),
-        (-117.0, 157.0),
-        (-115.0, 126.0),
-        (-111.0, 112.0),
-        (-126.0, 97.0),
-        (-128.0, 57.0),
-        (-132.0, 23.0),
-        (-129.0, -17.0),
-        (-115.0, -34.0),
-        (-88.0, -29.0),
-        (-73.0, -7.0),
-        (-77.0, 36.0),
-        (-57.0, 45.0),
-        (-43.0, 54.0),
-        (-35.0, 48.0),
-        (-35.0, 26.8),
-    ];
+    // The map should trace the actual collision wall all the way around the shelf.
+    let rim = locations
+        .landmarks
+        .iter()
+        .find(|mark| mark.id == ContentId::new("listening_flats_escarpment"))
+        .expect("mapped Listening Flats rim")
+        .kind
+        .points();
     let filter = SpatialQueryFilter::from_excluded_entities(colliders.iter().filter(|entity| {
         !std::iter::once(*entity)
             .chain(parents.iter_ancestors(*entity))
@@ -173,8 +181,8 @@ pub(super) fn check_rim(
                     .is_ok_and(|name| name.as_str() == "Perimeter solid Listening Flats cliffs")
             })
     }));
-    for [a, b] in RIM.array_windows::<2>() {
-        let (a, b) = (Vec2::from(*a), Vec2::from(*b));
+    for [a, b] in rim.array_windows::<2>() {
+        let (a, b) = (Vec3::from(*a).xz(), Vec3::from(*b).xz());
         let edge = b - a;
         let outward = Dir3::new(Vec3::new(edge.y, 0.0, -edge.x)).expect("distinct rim corners");
         for point in segment_samples(a, b, 1.0) {

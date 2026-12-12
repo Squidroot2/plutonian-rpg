@@ -15,8 +15,10 @@ Use Interact (E by default) near a bed to open the sleep menu.
 **Sleep and Save** also creates a new save for the current run
 and makes that bed your checkpoint,
 whether the bed is in the starting tent or at the crossing inn.
-Follow the road beyond the Listening Flats loop to reach the crossing inn,
-where the keeper shares travelers’ sightings.
+Follow the long winding road beyond the Listening Flats loop.
+Look for [the crossing inn’s amber windows](../images/crossing-inn.png) past the last bend.
+Inside, the keeper shares travelers’ sightings.
+The bed is behind the screen beyond the common table.
 Both choices fully heal you and every living character and creature in every area.
 Loading a save also restores living characters and creatures to full health.
 Sleeping does not revive defeated foes.

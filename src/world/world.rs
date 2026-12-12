@@ -41,7 +41,9 @@ impl WorldLayout {
     pub(crate) fn recovery_max_z(self) -> f32 {
         const EDGE_MARGIN_M: f32 = 7.0;
         match self {
-            Self::Campaign => crate::cave::FAR_WALL_Z + EDGE_MARGIN_M,
+            Self::Campaign => {
+                crate::cave::FAR_WALL_Z.max(crate::crossing::FLATS_FAR_WALL_Z) + EDGE_MARGIN_M
+            }
             Self::SmokeArena => 35.0,
         }
     }
@@ -684,6 +686,7 @@ fn fixture_light(name: &str) -> Option<PointLight> {
         "Waystone lamp" => (cyan, 85_000.0, 7.0),
         "Crossing waystone glass" => (cyan, 26_000.0, 5.0),
         "Overlook marker" | "Cairn lamp" => (cyan, 48_000.0, 6.0),
+        "Inn hall lamp" => (amber, 40_000.0, 8.0),
         "Inn door lamp" => (amber, 38_000.0, 6.0),
         hatch if hatch.starts_with("Village trim ") && hatch.ends_with(" hatch tracer") => {
             (amber, 31_000.0, 5.0)

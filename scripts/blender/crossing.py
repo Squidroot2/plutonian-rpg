@@ -25,8 +25,30 @@ RIM = [
     (-62, 112),
     (-91, 112),
     (-95, 129),
-    (-97, 157),
-    (-117, 157),
+    (-84, 156),
+    (-36, 194),
+    (-16, 236),
+    (-26, 268),
+    (-70, 300),
+    (-76, 332),
+    (-49, 365),
+    (-22, 392),
+    (-31, 427),
+    (-79, 466),
+    (-80, 514),
+    (-92, 532),
+    (-126, 528),
+    (-132, 484),
+    (-111, 443),
+    (-76, 407),
+    (-90, 389),
+    (-126, 364),
+    (-130, 315),
+    (-111, 273),
+    (-65, 235),
+    (-76, 219),
+    (-119, 190),
+    (-131, 157),
     (-115, 126),
     (-111, 112),
     (-126, 97),
@@ -147,7 +169,30 @@ def flats():
         shard.rotation_euler.y = rng.uniform(-0.2, 0.2)
 
     road_mesh(
-        [(-107.5, 89), (-104, 103), (-103, 114), (-104, 126), (-106, 138), (-109, 147)],
+        [
+            (-107.5, 89),
+            (-104, 103),
+            (-103, 114),
+            (-104, 126),
+            (-104, 150),
+            (-94, 171),
+            (-70, 189),
+            (-48, 210),
+            (-39, 233),
+            (-50, 253),
+            (-74, 271),
+            (-95, 291),
+            (-104, 315),
+            (-102, 339),
+            (-87, 359),
+            (-63, 375),
+            (-51, 395),
+            (-57, 415),
+            (-77, 433),
+            (-98, 453),
+            (-109, 474),
+            (-109, 500),
+        ],
         track_ice,
         name='Track to the crossing inn',
     )
@@ -180,19 +225,48 @@ def road_mesh(road, material, name='Polished wagon track'):
 def inn(basalt, frost, bronze):
     amber = material('Inn amber glass', (0.71, 0.34, 0.10), emission=2.5)
     fabric = material('Inn quilt', (0.22, 0.15, 0.14))
-    for name, at, size, mat in [
-        ('west wall', (-112.5, FLOOR + 1.55, 150.5), (0.4, 3.1, 6.2), basalt),
-        ('east wall', (-105.5, FLOOR + 1.55, 150.5), (0.4, 3.1, 6.2), basalt),
-        ('back wall', (-109, FLOOR + 1.55, 153.5), (7.4, 3.1, 0.4), basalt),
-        ('front pier', (-111.5, FLOOR + 1.55, 147.5), (2.4, 3.1, 0.4), bronze),
-        ('front pier', (-106.5, FLOOR + 1.55, 147.5), (2.4, 3.1, 0.4), bronze),
-        ('door lintel', (-109, FLOOR + 2.9, 147.5), (3.0, 0.4, 0.5), bronze),
-        ('roof', (-109, FLOOR + 3.3, 150.5), (7.9, 0.4, 6.7), frost),
-        ('bed frame', (-111.5, FLOOR + 0.22, 151.3), (1.1, 0.44, 2.1), bronze),
-    ]:
-        block(box, 'Flats solid Inn ' + name, at, size, mat)
-    block(box, 'Inn quilt', (-111.5, FLOOR + 0.49, 151.3), (1.06, 0.15, 2), fabric)
-    block(box, 'Inn door lamp', (-109, FLOOR + 2.7, 147.2), (1.18, 0.16, 0.15), amber)
+
+    # Local coordinates start at the threshold, with a clear central aisle.
+    def part(name, x, y, z, width, height, depth, mat):
+        block(
+            box,
+            name,
+            (-109 + x, FLOOR + y, 500 + z),
+            (width, height, depth),
+            mat,
+        )
+
+    def solid(name, *args):
+        part('Flats solid Inn ' + name, *args)
+
+    for side in (-1, 1):
+        solid('side wall', side * 8, 2, 7, 0.5, 4, 14, basalt)
+        solid('front pier', side * 5, 2, 0, 6.5, 4, 0.5, basalt)
+        solid('hatch jamb', side * 1.75, 1.6, 0, 0.4, 3.2, 0.9, bronze)
+        solid('porch column', side * 3, 1.6, -2.8, 0.55, 3.2, 0.55, bronze)
+        solid('roof shoulder', side * 5.8, 4.25, 7, 5.6, 0.5, 15, frost)
+        for z in (0, 7, 14):
+            solid('buttress', side * 8, 2, z, 1.2, 4, 0.9, bronze)
+        for y in (1.5, 1.85):
+            part('Inn amber pane', side * 5.7, y, -0.28, 2.8, 0.23, 0.1, amber)
+        part('Inn hall lamp', side * 4, 3.86, 9, 1.6, 0.28, 0.6, amber)
+
+    solid('back wall', 0, 2, 14, 16.5, 4, 0.5, basalt)
+    solid('door lintel', 0, 3.5, 0, 4, 1, 0.5, bronze)
+    solid('canopy', 0, 3.3, -1.6, 7.4, 0.35, 3.8, frost)
+    solid('roof', 0, 4.6, 7, 6.2, 1.2, 15.6, basalt)
+    solid('ridge cap', 0, 5.3, 7, 6.8, 0.3, 16, frost)
+    part('Inn door lamp', 0, 2.95, -0.38, 1.8, 0.22, 0.2, amber)
+
+    # A sheltered bunk behind the common table, opposite the keeper's counter.
+    solid('counter', 5, 0.55, 9, 4.6, 1.1, 1, bronze)
+    solid('counter slab', 5, 1.15, 9, 4.8, 0.12, 1.15, frost)
+    solid('table', -5, 0.44, 4, 3.6, 0.88, 1.3, bronze)
+    for z in (2.6, 5.4):
+        solid('bench', -5, 0.24, z, 3.2, 0.48, 0.55, frost)
+    solid('bunk screen', -5.5, 1.25, 8, 4.5, 2.5, 0.35, basalt)
+    solid('bed frame', -6.5, 0.22, 11.5, 1.1, 0.44, 2.1, bronze)
+    part('Inn quilt', -6.5, 0.49, 11.5, 1.06, 0.15, 2, fabric)
 
 
 def cairn(box, ico, basalt, bronze, pale):

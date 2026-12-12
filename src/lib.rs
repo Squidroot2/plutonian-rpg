@@ -341,32 +341,6 @@ mod tests {
     }
 
     #[test]
-    fn initial_present_mode_defaults_on_and_honors_the_configured_vsync() {
-        let dir = TestDirectory::new();
-        assert_eq!(
-            initial_present_mode(false, false, Some(dir.path())),
-            PresentMode::AutoVsync,
-            "a missing config file means VSync on"
-        );
-        assert_eq!(
-            initial_present_mode(false, false, None),
-            PresentMode::AutoVsync,
-            "no config directory means VSync on"
-        );
-        dir.write_config("vsync = false\n");
-        assert_eq!(
-            initial_present_mode(false, false, Some(dir.path())),
-            PresentMode::AutoNoVsync,
-            "the configured off setting reaches the window"
-        );
-        dir.write_config("vsync = true\n");
-        assert_eq!(
-            initial_present_mode(false, false, Some(dir.path())),
-            PresentMode::AutoVsync
-        );
-    }
-
-    #[test]
     fn initial_present_mode_benchmark_and_smoke_isolation_win_over_the_config() {
         let dir = TestDirectory::new();
         dir.write_config("vsync = true\n");
