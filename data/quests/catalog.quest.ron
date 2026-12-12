@@ -140,10 +140,69 @@
                 id: "defeat_hushcaps",
                 title: "Defeat five Hushcaps in the caverns",
                 directions: "Head south from the courtyard into South Basin. Go around the ice fins and follow the bend behind the ridge to Hushcap Caverns. Defeat five Hushcaps there to clear the spore drift blocking the southwest gate.",
-                transitions: [(when: Occurred(DefeatedFiveCavernHushcaps), to: Complete, credit_early: true)],
+                transitions: [(when: Occurred(DefeatedFiveCavernHushcaps), to: Objective("report_hushcaps"), credit_early: true)],
+            ),
+            (
+                id: "report_hushcaps",
+                title: "Return to Nemi",
+                directions: "Tell Nemi the five cavern Hushcaps are defeated and the southwest gate is clear.",
+                transitions: [
+                    (when: Action(ReportedCavernHushcaps), to: Complete),
+                    (when: Occurred(AttackedNemi), to: Complete),
+                ],
             ),
         ],
-        completion: "Five Hushcaps have fallen in the caverns, and the southwest gate is open for the crossing families.",
+        completion: "Five Hushcaps have fallen in the caverns, the southwest gate is open for the crossing families, and Nemi has been told.",
+    ),
+    (
+        id: "greet_the_caravan",
+        title: "Greet the Caravan",
+        completion_xp: 40,
+        summary: "The families are home. Nemi kept the light for them; speak to each of the four who crossed and let them know.",
+        outpost_only: true,
+        requires_beacon: true,
+        depends_on: ["isera", "vey", "tovan", "orla"],
+        starts_when: [Action(AcceptedGreetCaravan)],
+        first_objective: "greet_isera",
+        objectives: [
+            (
+                id: "greet_isera",
+                title: "Greet Isera",
+                directions: "Find Isera in Nivalis now the caravan has parked and choose Greetings when you speak with her.",
+                transitions: [
+                    (when: Action(GreetedIsera), to: Objective("greet_vey")),
+                    (when: Occurred(GreetedIsera), to: Objective("greet_vey"), credit_early: true),
+                ],
+            ),
+            (
+                id: "greet_vey",
+                title: "Greet Vey",
+                directions: "Find Vey in Nivalis now the caravan has parked and choose Greetings when you speak with her.",
+                transitions: [
+                    (when: Action(GreetedVey), to: Objective("greet_tovan")),
+                    (when: Occurred(GreetedVey), to: Objective("greet_tovan"), credit_early: true),
+                ],
+            ),
+            (
+                id: "greet_tovan",
+                title: "Greet Tovan",
+                directions: "Find Tovan in Nivalis now the caravan has parked and choose Greetings when you speak with him.",
+                transitions: [
+                    (when: Action(GreetedTovan), to: Objective("greet_orla")),
+                    (when: Occurred(GreetedTovan), to: Objective("greet_orla"), credit_early: true),
+                ],
+            ),
+            (
+                id: "greet_orla",
+                title: "Greet Orla",
+                directions: "Find Orla in Nivalis now the caravan has parked and choose Greetings when you speak with her.",
+                transitions: [
+                    (when: Action(GreetedOrla), to: Complete),
+                    (when: Occurred(GreetedOrla), to: Complete, credit_early: true),
+                ],
+            ),
+        ],
+        completion: "The families are home, and each of the four who crossed — Isera, Vey, Tovan, and Orla — has been greeted in Nivalis.",
     ),
     (
         id: "tovans_mycelium",

@@ -32,6 +32,7 @@
                 (id: "old_relay", label: "Tell me about the Old Relay", reply: Quest),
                 (id: "report_archive_hushcap", label: "I saw a mushroom creature in the archive", reply: Quest),
                 (id: "contain_the_hushcaps", label: "What should I do about the Hushcaps?", reply: Quest),
+                (id: "report_cavern_hushcaps", label: "I defeated five Hushcaps in the caverns.", reply: Quest),
                 (id: "footsteps_ahead", label: "On the Flats, my footsteps came back from ahead.", reply: Quest),
                 (
                     id: "about_nemi",
@@ -96,6 +97,10 @@
                     text: "The lamp over the southwest gate has changed. The families can come in. Once they’re home, look for Tovan at his tall-roofed workshop southwest of the beacon.",
                 ),
                 (
+                    id: "cavern_reported",
+                    text: "Five down. Then the drift is clearing and the families can come home — Isera and Vey with the first wagon, Tovan and Orla with the second. When they have settled, speak to each of them and let them know the light was kept for them.\n\nQUEST COMPLETE / CONTAIN THE HUSHCAPS\nQUEST STARTED / GREET THE CARAVAN",
+                ),
+                (
                     id: "cavern_directions",
                     text: "The caverns lie south, behind the ridge in South Basin. Defeat five Hushcaps inside. The southwest gate will open for the families.",
                 ),
@@ -109,11 +114,13 @@
             id: "isera",
             name: "Isera",
             topics: [
+                (id: "greetings", label: "Greetings", reply: Quest),
                 (id: "crossing", label: "How did you find Nivalis?", reply: Text("We kept the beacon to our left. Halfway across, a second light kept pace on our right. Nobody looked at it twice.")),
                 (id: "walk_the_loop", label: "Tell me about the road west of the gate.", reply: Quest),
                 (id: "report_walk_the_loop", label: "I stood the overlook. Something kept pace.", reply: Quest),
             ],
             replies: [
+                (id: "isera_greeted", text: "You kept the beacon lit. We walked behind that light the whole way home."),
                 (id: "walk_offered", text: "The road west of the gate loops past the cairn of wagon bells to a raised overlook above the route. On our crossing, a second light kept pace on our right and nobody looked at it twice. Walk the loop. Stand the overlook. Then come back and tell me whether anything kept pace with you.\n\nQUEST STARTED / WALK THE LOOP"),
                 (id: "walk_reported", text: "You heard it too. Halfway across, a second light kept pace on our right. Nobody looked at it twice, but I have never stopped listening for it. It paced my crossing too. Thank you for walking the loop and coming back to say so.\n\nQUEST COMPLETE / WALK THE LOOP"),
             ],
@@ -130,6 +137,7 @@
                 (id: "craft", label: "What do you make?", reply: Text("I fit fired stone over old Relay alloy. The panels ring when I tap them. I know by ear which ones will hold through the long dark.")),
             ],
             replies: [
+                (id: "tovan_greeted", text: "Home, and the workshop standing. Thank you for keeping the light — and for clearing the gate our wheels came through."),
                 (id: "mycelium_offered", text: "I have heard that you have put down some hushcap. I hope you collected their mycellium. It is useful materials. I would be willing to pay, if you were willing to trade."),
                 (id: "samples_needed", text: "I need five together in your pack before I can buy the lot and inspect them."),
                 (id: "samples_examined", text: "See where the pale threads turn inward? They were growing toward the warm gate channels. I know which seams to watch now.\n\nHere is your scrip for the five samples. My workshop stock is open whenever you need pouches, scrap, or methane ice. If you'd rather make your own healing potions, ask me how.\n\nQUEST COMPLETE / MYCELIUM FOR THE WORKSHOP"),
@@ -141,18 +149,24 @@
             id: "vey",
             name: "Vey",
             topics: [
+                (id: "greetings", label: "Greetings", reply: Quest),
                 (id: "velliks", label: "How do velliks find their footing?", reply: Text("Watch the forks above their heads. They lean toward sound ice. If they lean back toward you, hold still.")),
+            ],
+            replies: [
+                (id: "vey_greeted", text: "The velliks came through the gate by sound alone. Thank you for clearing the way."),
             ],
         ),
         (
             id: "orla",
             name: "Orla",
             topics: [
+                (id: "greetings", label: "Greetings", reply: Quest),
                 (id: "learn_cooking", label: "Can you teach me to cook?", reply: Quest),
                 (id: "report_cooking", label: "I cooked and ate the braised worm.", reply: Quest),
                 (id: "home", label: "What did you miss about home?", reply: Text("Cloth in the wind. The click of a cup on fired stone. Out on the crossing, every sound tried to be a voice.")),
             ],
             replies: [
+                (id: "orla_greeted", text: "Home, at last. The kettle is already missed less than the quiet is."),
                 (id: "cooking_taught", text: "Start with worm meat and a cooking pot. There’s a pot in your tent and another at Tovan’s workshop. Make some braised worm, eat it, and come tell me how it turned out. If you’ve eaten today, sleep first. You get one meal until you sleep again.\n\nQUEST STARTED / LEARN TO COOK\nRECIPE LEARNED / BRAISED WORM"),
                 (id: "cooking_reported", text: "A raw bite gives you a little, and it still costs you your meal for the day. A cooked dish does more and can carry the benefits of several ingredients. Meat fortifies your health, fungus feeds your Uumma, and starchy tubers feed your stamina. Those benefits last until you sleep.\n\nTake a hot meal next time you go beyond the gate. The ice sounds different now that the wagons have stopped.\n\nQUEST COMPLETE / LEARN TO COOK"),
             ],

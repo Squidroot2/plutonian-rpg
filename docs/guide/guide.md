@@ -88,7 +88,10 @@ If Nemi is unavailable, the survey log gives the warning.
 Head south from the outpost toward the lone glowing mushroom in South Basin,
 and follow the bend behind the ridge to Hushcap Caverns.
 Defeat five distinct cavern Hushcaps after **Contain the Hushcaps** begins.
-The fifth credited defeat clears the quest, raises the southwest gate, and lets the crossing caravan pass.
+The fifth credited defeat raises the southwest gate and lets the crossing caravan pass,
+but the quest is not done: return to Nemi and report the five defeats to complete it.
+Nemi then asks you to greet each member of the caravan once they have settled in Nivalis,
+beginning **Greet the Caravan** — choose **Greetings** with Isera, Vey, Tovan, and Orla, in any order.
 Once the caravan returns home, greet Tovan at his workshop to begin **Mycelium for the Workshop**.
 He asks for five Mycelium samples.
 Bring five Mycelium in your backpack to Tovan in the tall-roofed workshop southwest of the beacon.
@@ -406,7 +409,8 @@ while the nest's worms, Centiworms, Gullet Moths, and chamber drones replenish a
 The Old Relay contains an ice worm and a fast biting relay roach.
 In its archive, a rooted Hushcap spits from beside a cracked conduit;
 the service console provides cover, and the survey log can be read while the Hushcap is alive.
-Five Hushcaps in Hushcap Caverns must be defeated for **Contain the Hushcaps**.
+Five Hushcaps in Hushcap Caverns must be defeated for **Contain the Hushcaps**,
+and the five defeats are then reported back to Nemi to finish the quest.
 Rock formations provide cover from their spit.
 
 Defeated worms and relay roaches leave lootable corpses.

@@ -13,7 +13,9 @@ use crate::{
         ActiveCraftingStation, BRAISED_WORM_RECIPE, CraftAmount, CraftRequest, Crafted,
         CraftingPlugin, HEALING_POTION_RECIPE, KnownRecipes, METHANE_POUCH_RECIPE,
     },
-    dialogue::{self, Dialogue, DialogueCatalog, DialogueClick, DialogueRegistry, Speaker},
+    dialogue::{
+        self, Dialogue, DialogueCatalog, DialogueClick, DialogueRegistry, ReplyId, Speaker,
+    },
     experience::{Experience, ExperiencePlugin},
     food::{EatFood, Meal},
     headless_harness::{
@@ -23,16 +25,16 @@ use crate::{
     nemi::{
         self,
         dialogue::{
-            CORE_MISSING, CORE_RETURNED, EARLY_CORE_RETURNED, EARLY_CORE_STORED, PROFILE,
-            RETURN_BEACON_CORE, register_topics,
+            CAVERN_REPORTED, CORE_MISSING, CORE_RETURNED, EARLY_CORE_RETURNED, EARLY_CORE_STORED,
+            PROFILE, REPORT_CAVERN_HUSHCAPS, RETURN_BEACON_CORE, register_topics,
         },
     },
     player::{CharacterProgress, Player, PlayerWorldExt as _},
     quest::{
-        AUDITOR_MEETING, INN_DEBRIEF, LAST_LIGHT, LEARN_TO_COOK, MYCELIUM_GOAL, QuestAction,
-        QuestDefinition, QuestJournal, QuestPlugin, QuestProgress, QuestStatus,
-        REST_BEFORE_THE_RELAY, TOVANS_CRAFTING, TOVANS_MYCELIUM, WALK_THE_LOOP,
-        restore_test_journal, test_relay_journal,
+        AUDITOR_MEETING, CONTAIN_THE_HUSHCAPS, GREET_THE_CARAVAN, INN_DEBRIEF, LAST_LIGHT,
+        LEARN_TO_COOK, MYCELIUM_GOAL, QuestAction, QuestDefinition, QuestJournal, QuestPlugin,
+        QuestProgress, QuestStatus, REST_BEFORE_THE_RELAY, TOVANS_CRAFTING, TOVANS_MYCELIUM,
+        WALK_THE_LOOP, restore_test_journal, test_relay_journal,
     },
     save::{ActiveBed, Bed, CheckpointBed, RespawnClock, STARTING_TENT_BED, TEST_WORM_NEST_BED},
     storage::{ChestId, ChestStorage, StoragePlugin},
@@ -1600,6 +1602,191 @@ fn living_tovan_unlocks_trade_after_buying_five_samples() {
     assert_eq!(
         *app.world().resource::<State<GameState>>().get(),
         GameState::Trading
+    );
+}
+
+fn cavern_return_journal() -> QuestJournal {
+    let mut journal = test_relay_journal();
+    journal.offer_cavern_report();
+    journal.record(QuestAction::ReportedArchiveHushcap);
+    journal.record(QuestAction::DefeatedFiveCavernHushcaps);
+    assert!(journal.expects(QuestAction::ReportedCavernHushcaps));
+    journal.take_completion_xp();
+    journal
+}
+
+fn spawn_named_speaker(app: &mut App, npc: NpcId) -> Entity {
+    app.world_mut()
+        .spawn((
+            npc,
+            Speaker::new(npc.key(), Area::Surface, 1.0),
+            Transform::from_xyz(0.0, 0.0, -1.0),
+        ))
+        .id()
+}
+
+fn greet_member(app: &mut App, npc: NpcId, action: QuestAction, reply: ReplyId) {
+    let speaker = spawn_named_speaker(app, npc);
+    app.update();
+    press_interact(app);
+    choose_topic(app, "greetings");
+    {
+        let world = app.world();
+        let profile = world
+            .resource::<DialogueCatalog>()
+            .profile(npc.key())
+            .unwrap_or_else(|| panic!("{npc:?} profile must be loaded"));
+        assert_eq!(
+            world.resource::<Dialogue>().text(),
+            Some(profile.reply_text(reply))
+        );
+        assert!(world.resource::<QuestJournal>().has_occurred(action));
+    }
+    // Back at the topics, the greeting is gone: choosing it again changes nothing.
+    press_key(app, KeyCode::Enter);
+    choose_topic(app, "greetings");
+    assert!(app.world().resource::<QuestJournal>().has_occurred(action));
+    app.world_mut().resource_mut::<Dialogue>().clear();
+    app.world_mut().despawn(speaker);
+}
+
+#[test]
+fn reporting_the_cavern_hushcaps_to_nemi_starts_greeting_the_caravan() {
+    let mut app = test_app();
+    app.insert_resource(cavern_return_journal());
+    app.world_mut()
+        .spawn((nemi::speaker(), Transform::from_xyz(0.0, 0.0, -2.0)));
+    press_interact(&mut app);
+    choose_topic(&mut app, REPORT_CAVERN_HUSHCAPS);
+    assert_nemi_reply(app.world(), CAVERN_REPORTED);
+    {
+        let journal = app.world().resource::<QuestJournal>();
+        assert!(journal.is_complete(CONTAIN_THE_HUSHCAPS));
+        assert_eq!(journal.status(GREET_THE_CARAVAN), Some(QuestStatus::Active));
+        assert!(journal.has_occurred(QuestAction::ReportedCavernHushcaps));
+        assert!(journal.has_occurred(QuestAction::AcceptedGreetCaravan));
+        assert!(journal.expects(QuestAction::GreetedIsera));
+    }
+    press_key(&mut app, KeyCode::Enter);
+    choose_topic(&mut app, REPORT_CAVERN_HUSHCAPS);
+    let mut journal = app.world_mut().resource_mut::<QuestJournal>();
+    let reward = journal
+        .completion_reward(CONTAIN_THE_HUSHCAPS)
+        .expect("contain reward");
+    assert_eq!(journal.take_completion_xp(), reward);
+}
+
+#[test]
+fn caravan_greetings_credit_each_member_in_any_order_and_pay_once() {
+    let mut app = test_app();
+    let mut journal = cavern_return_journal();
+    journal.record(QuestAction::ReportedCavernHushcaps);
+    journal.record(QuestAction::AcceptedGreetCaravan);
+    journal.record(QuestAction::CaravanArrived);
+    journal.take_completion_xp();
+    app.insert_resource(journal);
+
+    greet_member(
+        &mut app,
+        NpcId::Orla,
+        QuestAction::GreetedOrla,
+        ReplyId("orla_greeted"),
+    );
+    greet_member(
+        &mut app,
+        NpcId::Isera,
+        QuestAction::GreetedIsera,
+        ReplyId("isera_greeted"),
+    );
+    greet_member(
+        &mut app,
+        NpcId::Tovan,
+        QuestAction::GreetedTovan,
+        ReplyId("mycelium_offered"),
+    );
+    assert_eq!(
+        app.world()
+            .resource::<QuestJournal>()
+            .status(TOVANS_MYCELIUM),
+        Some(QuestStatus::Active)
+    );
+    greet_member(
+        &mut app,
+        NpcId::Vey,
+        QuestAction::GreetedVey,
+        ReplyId("vey_greeted"),
+    );
+    let mut journal = app.world_mut().resource_mut::<QuestJournal>();
+    assert!(journal.is_complete(GREET_THE_CARAVAN));
+    let reward = journal
+        .completion_reward(GREET_THE_CARAVAN)
+        .expect("greeting reward");
+    assert_eq!(journal.take_completion_xp(), reward);
+    assert_eq!(journal.take_completion_xp(), 0);
+}
+
+#[test]
+fn tovans_late_greeting_still_counts_after_his_mycelium_quest_turns_in() {
+    let mut app = test_app();
+    let mut journal = cavern_return_journal();
+    journal.record(QuestAction::ReportedCavernHushcaps);
+    journal.record(QuestAction::AcceptedGreetCaravan);
+    journal.record(QuestAction::CaravanArrived);
+    journal.record(QuestAction::AcceptedTovanMycelium);
+    journal.record(QuestAction::ShowedTovanMycelium);
+    assert!(journal.is_complete(TOVANS_MYCELIUM));
+    journal.take_completion_xp();
+    app.insert_resource(journal);
+
+    greet_member(
+        &mut app,
+        NpcId::Tovan,
+        QuestAction::GreetedTovan,
+        ReplyId("tovan_greeted"),
+    );
+    let journal = app.world().resource::<QuestJournal>();
+    assert_eq!(journal.status(GREET_THE_CARAVAN), Some(QuestStatus::Active));
+    assert!(journal.expects(QuestAction::GreetedIsera));
+}
+
+#[test]
+fn tovans_early_greeting_is_credited_when_greet_the_caravan_starts() {
+    let mut app = test_app();
+    let mut journal = cavern_return_journal();
+    journal.record(QuestAction::CaravanArrived);
+    app.insert_resource(journal);
+
+    greet_member(
+        &mut app,
+        NpcId::Tovan,
+        QuestAction::GreetedTovan,
+        ReplyId("mycelium_offered"),
+    );
+    assert_eq!(
+        app.world()
+            .resource::<QuestJournal>()
+            .status(GREET_THE_CARAVAN),
+        None
+    );
+
+    app.world_mut()
+        .spawn((nemi::speaker(), Transform::from_xyz(0.0, 0.0, -2.0)));
+    app.update();
+    press_interact(&mut app);
+    choose_topic(&mut app, REPORT_CAVERN_HUSHCAPS);
+    let journal = app.world().resource::<QuestJournal>();
+    assert_eq!(journal.status(GREET_THE_CARAVAN), Some(QuestStatus::Active));
+    assert!(journal.expects(QuestAction::GreetedIsera));
+    let completed = journal
+        .entries()
+        .find(|(quest, _)| quest.id == GREET_THE_CARAVAN)
+        .expect("started greeting quest")
+        .1
+        .completed
+        .clone();
+    assert!(
+        completed.contains(&2),
+        "Tovan's objective was credited early"
     );
 }
 

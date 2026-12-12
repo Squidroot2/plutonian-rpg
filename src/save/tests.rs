@@ -2998,8 +2998,21 @@ fn the_cavern_quest_restores_its_current_step_and_completion_without_repeating_x
     assert!(!restored.has_occurred(QuestAction::DefeatedFiveCavernHushcaps));
     restored.credit_cavern_defeat(crate::content::ContentId::new("cave_split_far_hushcap"));
     assert_eq!(restored.cavern_defeat_count(), 5);
+    // The fifth defeat restores onto the return objective with XP unpaid.
+    assert!(!restored.is_complete(CONTAIN_THE_HUSHCAPS));
+    assert!(restored.expects(QuestAction::ReportedCavernHushcaps));
+    assert_eq!(restored.take_completion_xp(), 0);
+    restored.record(QuestAction::ReportedCavernHushcaps);
+    restored.record(QuestAction::AcceptedGreetCaravan);
     assert!(restored.is_complete(CONTAIN_THE_HUSHCAPS));
-    assert_eq!(restored.take_completion_xp(), 150);
+    let contain_reward = restored
+        .completion_reward(CONTAIN_THE_HUSHCAPS)
+        .expect("contain reward");
+    assert_eq!(restored.take_completion_xp(), contain_reward);
+    assert_eq!(
+        restored.status(crate::quest::GREET_THE_CARAVAN),
+        Some(QuestStatus::Active)
+    );
     restored.record(QuestAction::CaravanArrived);
     assert!(!restored.expects(QuestAction::ShowedTovanMycelium));
     restored.record(QuestAction::AcceptedTovanMycelium);
@@ -3014,6 +3027,10 @@ fn the_cavern_quest_restores_its_current_step_and_completion_without_repeating_x
     let mut restored = restore_test_journal(&checkpoint.journal);
     assert!(restored.is_complete(CONTAIN_THE_HUSHCAPS));
     assert!(restored.is_complete(crate::quest::TOVANS_MYCELIUM));
+    assert_eq!(
+        restored.status(crate::quest::GREET_THE_CARAVAN),
+        Some(QuestStatus::Active)
+    );
     assert!(restored.has_occurred(QuestAction::CaravanArrived));
     assert_eq!(restored.cavern_defeat_count(), 5);
     assert_eq!(restored.take_completion_xp(), 0);

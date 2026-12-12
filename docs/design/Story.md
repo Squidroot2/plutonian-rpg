@@ -30,6 +30,9 @@ Nemi can explain the danger;
 the survey log's warning provides a direction when Nemi is unavailable.
 After the player defeats five Hushcaps in the basin caverns,
 the gate opens and the families return to Nivalis.
+The player reports the five defeats back to Nemi,
+who closes *Contain the Hushcaps* and asks the player to greet each of the four
+who crossed now that they are home.
 Tovan examines five Mycelium samples and finds that their threads
 grew toward the warm gate channels.
 

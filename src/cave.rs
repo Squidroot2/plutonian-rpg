@@ -254,14 +254,28 @@ mod tests {
         world
             .run_system_once(record_cavern_defeats)
             .expect("settle the fifth defeat");
+        let journal = world.resource::<QuestJournal>();
+        assert!(
+            !journal.is_complete(crate::quest::CONTAIN_THE_HUSHCAPS),
+            "the fifth defeat leaves the return to Nemi current"
+        );
+        assert!(journal.expects(QuestAction::ReportedCavernHushcaps));
+        assert_eq!(world.resource_mut::<QuestJournal>().take_completion_xp(), 0);
+        world
+            .resource_mut::<QuestJournal>()
+            .record(QuestAction::ReportedCavernHushcaps);
         assert!(
             world
                 .resource::<QuestJournal>()
                 .is_complete(crate::quest::CONTAIN_THE_HUSHCAPS)
         );
+        let reward = world
+            .resource::<QuestJournal>()
+            .completion_reward(crate::quest::CONTAIN_THE_HUSHCAPS)
+            .expect("contain reward");
         assert_eq!(
             world.resource_mut::<QuestJournal>().take_completion_xp(),
-            150
+            reward
         );
     }
 }

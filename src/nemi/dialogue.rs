@@ -12,6 +12,7 @@ pub(crate) const PROFILE: &str = "nemi";
 
 pub(crate) const RETURN_BEACON_CORE: &str = "return_beacon_core";
 pub(crate) const REPORT_ARCHIVE_HUSHCAP: &str = "report_archive_hushcap";
+pub(crate) const REPORT_CAVERN_HUSHCAPS: &str = "report_cavern_hushcaps";
 
 pub(crate) const RELAY_SEALED: ReplyId = ReplyId("relay_sealed");
 pub(crate) const RELAY_HATCH: ReplyId = ReplyId("relay_hatch");
@@ -26,6 +27,7 @@ pub(crate) const CORE_DIRECTIONS: ReplyId = ReplyId("core_directions");
 pub(crate) const CARAVAN_DIRECTIONS: ReplyId = ReplyId("caravan_directions");
 pub(crate) const CAVERN_BRIEFING: ReplyId = ReplyId("cavern_briefing");
 pub(crate) const CAVERN_DIRECTIONS: ReplyId = ReplyId("cavern_directions");
+pub(crate) const CAVERN_REPORTED: ReplyId = ReplyId("cavern_reported");
 pub(crate) const ICE_RETURNS: ReplyId = ReplyId("ice_returns");
 const RELAY_REPLIES: &[ReplyId] = &[RELAY_SEALED, RELAY_HATCH, RELAY_SWITCH, RELAY_SURVEY_LOG];
 const BEACON_REPLIES: &[ReplyId] = &[
@@ -77,6 +79,13 @@ pub(crate) fn register_topics(handlers: &mut DialogueRegistry) {
         },
         CAVERN_REPLIES,
         speak_about_cavern,
+    );
+    handlers.register(
+        PROFILE,
+        REPORT_CAVERN_HUSHCAPS,
+        |context| context.journal.expects(QuestAction::ReportedCavernHushcaps),
+        &[CAVERN_REPORTED],
+        speak_about_cavern_report,
     );
     handlers.register(
         PROFILE,
@@ -140,6 +149,13 @@ fn speak_about_beacon(context: &mut DialogueContextMut<'_>) -> ReplyId {
     } else {
         CORE_DIRECTIONS
     }
+}
+
+fn speak_about_cavern_report(context: &mut DialogueContextMut<'_>) -> ReplyId {
+    let quest = &mut context.journal;
+    quest.record(QuestAction::ReportedCavernHushcaps);
+    quest.record(QuestAction::AcceptedGreetCaravan);
+    CAVERN_REPORTED
 }
 
 fn speak_about_cavern(context: &mut DialogueContextMut<'_>) -> ReplyId {
