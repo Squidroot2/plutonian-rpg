@@ -6,7 +6,7 @@ from itertools import pairwise
 
 import bpy
 import perimeter
-from asset_helpers import box, ico, material
+from asset_helpers import box, cone, ico, material
 from mathutils import Vector
 
 MODELS = [
@@ -297,6 +297,23 @@ def cairn(box, ico, basalt, bronze, pale):
 
 
 def overlook(basalt, frost, box, bronze, pale):
+    # Overlap the fins from the wagon road, leaving a passage against the east cliff face.
+    for x, z, width, depth, height, lean, mat in [
+        (-87, 61, 7, 4, 4.5, -0.18, basalt),
+        (-94, 64, 6, 4, 6.8, -0.25, frost),
+        (-100, 68, 6, 4, 5.6, -0.19, basalt),
+        (-103, 71, 3, 3, 3.1, -0.32, frost),
+    ]:
+        fin = ico('Flats solid Ice fin', (x, -z, FLOOR), (width, depth, height), mat)
+        fin.rotation_euler.y = lean
+
+    # A taller trail light picks out the turn onto the grade beyond the low road lamps.
+    x, z = -112, 98
+    cone('Flats solid Overlook waystone', (x, -z, FLOOR + 1.3), 0.56, 2.8, basalt, 0.30)
+    for height in (2.48, 3.36):
+        cone('Trail lamp band', (x, -z, FLOOR + height), 0.39, 0.14, bronze, 0.36)
+    ico('Waystone lamp', (x, -z, FLOOR + 2.92), (0.32, 0.32, 0.48), pale, 2)
+
     # Leave a continuous path beneath the east face from the valley to the grade.
     sections = [
         (-115, 100, FLOOR - 0.05, 3),
