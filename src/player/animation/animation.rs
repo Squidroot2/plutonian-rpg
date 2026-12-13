@@ -12,7 +12,7 @@ use crate::{
     player::Player,
     powers::CastCycle,
     ranged::{AIM_SPEED_MPS, Aiming, RangedCycle},
-    weapon::{Hand, WeaponAttack, WeaponStance},
+    weapon::{Hand, WeaponAttack, WeaponStance, hands_empty},
 };
 use az::CheckedAs;
 use bevy::{animation::AnimationTargetId, prelude::*, world_serialization::WorldInstanceReady};
@@ -166,6 +166,9 @@ fn locomotion_set(clip: usize) -> usize {
     if clip < LOCOMOTION_LEN {
         return 0;
     }
+    if (FIST_LOCOMOTION_START..FIST_LOCOMOTION_START + LOCOMOTION_LEN).contains(&clip) {
+        return FIST_LOCOMOTION_START;
+    }
     PROFILE_CLIPS
         .iter()
         .filter_map(ProfileClips::locomotion)
@@ -285,8 +288,12 @@ pub(crate) const SHIELD_BLOCK_IDLE_CLIP: usize = SHIELD_LOWER_CLIP + 1;
 pub(crate) const POWER_CAST_CLIP: usize = SHIELD_BLOCK_IDLE_CLIP + 1;
 const STAFF_LOCOMOTION_START: usize = POWER_CAST_CLIP + 1;
 const STAFF_SWEEP_CLIP: usize = STAFF_LOCOMOTION_START + LOCOMOTION_LEN;
+const FIST_LOCOMOTION_START: usize = STAFF_SWEEP_CLIP + 1;
+const FIST_MAIN_PUNCH_CLIP: usize = FIST_LOCOMOTION_START + LOCOMOTION_LEN;
+const FIST_OFF_PUNCH_CLIP: usize = FIST_MAIN_PUNCH_CLIP + 1;
+pub(crate) const FIST_PUNCH_CLIPS: [usize; 2] = [FIST_MAIN_PUNCH_CLIP, FIST_OFF_PUNCH_CLIP];
 pub(crate) const POWER_CAST_DURATION_S: f32 = 1.0;
-pub const CLIPS: [&str; STAFF_SWEEP_CLIP + 1] = [
+pub const CLIPS: [&str; FIST_OFF_PUNCH_CLIP + 1] = [
     "Idle",
     "Walk",
     "Run",
@@ -351,6 +358,19 @@ pub const CLIPS: [&str; STAFF_SWEEP_CLIP + 1] = [
     "StaffWalkBackLeft",
     "StaffWalkBackRight",
     "StaffSweep",
+    "FistIdle",
+    "FistWalk",
+    "FistRun",
+    "FistJump",
+    "FistWalkBack",
+    "FistStrafeLeft",
+    "FistStrafeRight",
+    "FistWalkForwardLeft",
+    "FistWalkForwardRight",
+    "FistWalkBackLeft",
+    "FistWalkBackRight",
+    "FistMainPunch",
+    "FistOffPunch",
 ];
 
 /// Directional walks are contiguous within the unarmed set and each
@@ -362,6 +382,7 @@ pub(crate) fn directional_walk_clips() -> impl Iterator<Item = &'static str> {
                 .iter()
                 .filter_map(ProfileClips::locomotion_start),
         )
+        .chain(std::iter::once(FIST_LOCOMOTION_START))
         .flat_map(|start| &CLIPS[start + usize::from(Gait::WalkBack)..start + LOCOMOTION_LEN])
         .copied()
 }
@@ -378,6 +399,7 @@ pub struct AnimationLibrary {
 
 pub(crate) struct WeaponAnimations {
     sword_guards: [AnimationNodeIndex; 2],
+    fist_guards: [AnimationNodeIndex; 2],
     pub(super) ranged: ranged_pose::RangedAnimations,
 }
 
@@ -532,8 +554,25 @@ pub(crate) fn add_weapon_animation_masks(
         let non_arm = (1 << BODY_GROUP) | (1 << MUSKET_GRIP_GROUP);
         graph.add_clip_with_mask(idle.clone(), other_arm | non_arm, 1.0, graph.root)
     });
+    let fist_guards = [0, 1].map(|side| {
+        let other_arm = ARM_MASKS[1 - side];
+        // Each punch drives only its own arm; the guard layer holds the
+        // other arm and the torso in the drawn-fist guard.
+        graph
+            .get_mut(nodes[FIST_PUNCH_CLIPS[side]])
+            .expect("fist punch nodes are registered with the player clips")
+            .add_mask(other_arm);
+        let non_arm = (1 << BODY_GROUP) | (1 << MUSKET_GRIP_GROUP);
+        graph.add_clip_with_mask(
+            handles[FIST_LOCOMOTION_START].clone(),
+            other_arm | non_arm,
+            1.0,
+            graph.root,
+        )
+    });
     Ok(WeaponAnimations {
         sword_guards,
+        fist_guards,
         ranged: ranged_pose::RangedAnimations::add(graph, nodes, handles),
     })
 }
@@ -615,9 +654,13 @@ pub(crate) fn animate(
         let [main, off] = weapons;
         let carry = main.or(off);
         let has_shield = *stance == WeaponStance::Drawn && equipment.has_shield(&items);
+        // Drawn fists are the player's empty-loadout carry: they take the
+        // combat-facing directional gait like a drawn weapon, never NPCs.
+        let fists_drawn =
+            player.is_some() && *stance == WeaponStance::Drawn && hands_empty(equipment);
         let blocking = block.is_some_and(|b| b.is_raising_or_blocking());
         let (gait, speed, dodging) = if let Some((player, dodge)) = player {
-            let gait = Gait::for_player(player, carry.is_none() && !has_shield);
+            let gait = Gait::for_player(player, carry.is_none() && !has_shield && !fists_drawn);
             (
                 gait,
                 gait.playback_speed(player.pace, aiming, blocking),
@@ -627,16 +670,40 @@ pub(crate) fn animate(
             let (gait, speed) = npc_gait.copied().unwrap_or_default().playback();
             (gait, speed, false)
         };
-        let sword_times = Hand::each(|hand| {
-            attack
-                .current(hand)
-                .filter(|swing| {
-                    matches!(
-                        profile_clips(swing.weapon).attack(),
-                        AttackClips::PerHand(_)
-                    )
-                })
-                .map(|swing| swing.elapsed)
+        // Per-hand swings seek their clip from the elapsed time that drives
+        // impact: sword slashes over the sword guard, punches over the
+        // drawn-fist guard, each hand independent of the other. A loadout
+        // is either wholly empty (fists) or occupied (weapons), so one
+        // guard set serves both hands; the other set's strike clip is
+        // stopped so a stale swing can never keep posing an arm.
+        let punching = Hand::each(|hand| attack.current(hand).is_some_and(|swing| swing.is_fist()))
+            .contains(&true);
+        let per_hand_swings = Hand::each(|hand| {
+            let side = usize::from(hand);
+            let (clip, other_clip, guard) = if punching {
+                (
+                    FIST_PUNCH_CLIPS[side],
+                    SWORD_SLASH_CLIPS[side],
+                    library.masks.fist_guards[side],
+                )
+            } else {
+                (
+                    SWORD_SLASH_CLIPS[side],
+                    FIST_PUNCH_CLIPS[side],
+                    library.masks.sword_guards[side],
+                )
+            };
+            let elapsed = attack.current(hand).and_then(|swing| {
+                if punching {
+                    swing.is_fist().then_some(swing.elapsed)
+                } else {
+                    swing.weapon().and_then(|weapon| {
+                        matches!(profile_clips(weapon).attack(), AttackClips::PerHand(_))
+                            .then_some(swing.elapsed)
+                    })
+                }
+            });
+            (clip, other_clip, guard, elapsed)
         });
         let aiming_ranged = aiming && weapons[usize::from(Hand::Off)].is_none() && !has_shield;
         let ranged_poses = Hand::each(|hand| {
@@ -650,29 +717,38 @@ pub(crate) fn animate(
                 cast_cycle.copied(),
             )
         });
-        if sword_times.iter().any(Option::is_some) {
+        if per_hand_swings
+            .iter()
+            .any(|(_, _, _, elapsed)| elapsed.is_some())
+        {
             if actor.current.take().is_some() {
                 clear_playback(&mut animation, &mut transitions, &mut actor);
             }
-            animate_sword_swings(&library, &mut animation, sword_times, ranged_poses);
+            animate_per_hand_swings(&library, &mut animation, per_hand_swings, ranged_poses);
             RangedPose::apply(ranged_poses, &mut animation, &mut actor.ranged_nodes);
             continue;
         }
 
         let thrust = attack.current(Hand::Main).and_then(|swing| {
-            match profile_clips(swing.weapon).attack() {
-                AttackClips::Shared(clip) => Some((clip, swing.elapsed)),
-                AttackClips::None | AttackClips::PerHand(_) => None,
-            }
+            swing
+                .weapon()
+                .and_then(|weapon| match profile_clips(weapon).attack() {
+                    AttackClips::Shared(clip) => Some((clip, swing.elapsed)),
+                    AttackClips::None | AttackClips::PerHand(_) => None,
+                })
         });
         let pose = if let Some((clip, _)) = thrust {
             BasePose::Clip(clip)
         } else if let Some(ranged) = RangedCarry::from_weapons(weapons, aiming_ranged) {
             BasePose::Ranged(ranged, gait)
         } else {
-            let start = carry
-                .and_then(|weapon| profile_clips(weapon).locomotion_start())
-                .unwrap_or(0);
+            let start = if fists_drawn {
+                FIST_LOCOMOTION_START
+            } else {
+                carry
+                    .and_then(|weapon| profile_clips(weapon).locomotion_start())
+                    .unwrap_or(0)
+            };
             BasePose::Clip(start + usize::from(gait))
         };
         play_base(
@@ -699,23 +775,24 @@ fn clear_playback(
     actor.ranged_nodes = [None; 2];
 }
 
-fn animate_sword_swings(
+fn animate_per_hand_swings(
     library: &AnimationLibrary,
     animation: &mut AnimationPlayer,
-    sword_times: [Option<f32>; 2],
+    swings: [(usize, usize, AnimationNodeIndex, Option<f32>); 2],
     ranged_poses: [Option<RangedPose>; 2],
 ) {
-    for (side, (elapsed, ranged)) in sword_times.into_iter().zip(ranged_poses).enumerate() {
-        let slash = library.nodes[SWORD_SLASH_CLIPS[side]];
-        let guard = library.masks.sword_guards[side];
+    for ((clip, other_clip, guard, elapsed), ranged) in swings.into_iter().zip(ranged_poses) {
+        let strike = library.nodes[clip];
+        let other_strike = library.nodes[other_clip];
         if let Some(elapsed) = elapsed {
             animation
                 .stop(guard)
-                .play(slash)
+                .stop(other_strike)
+                .play(strike)
                 .pause()
                 .set_seek_time(elapsed);
         } else {
-            animation.stop(slash);
+            animation.stop(strike).stop(other_strike);
             if ranged.is_none() {
                 animation.play(guard).pause().set_seek_time(0.0);
             } else {

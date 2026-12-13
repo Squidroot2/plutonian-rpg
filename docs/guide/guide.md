@@ -275,6 +275,14 @@ Walls stop attacks.
 Press X to holster equipped weapons and press it again to draw them.
 Both hands must finish recovering before you can holster.
 Rebind this action in **Settings → Keybinds → Gameplay → Holster / Draw Weapons**.
+With both hands empty, X instead holsters or draws your fists:
+an empty-handed player starts holstered,
+and drawing your fists puts you in a raised guard
+where left click punches with the main hand and right click with the off hand.
+Each fist punches, lands, and recovers on its own,
+dealing a small amount of damage (Strength raises it a little, Agility makes punches faster).
+One occupied hand slot, even a shield, means no punching with the empty hand.
+Holster your fists to return to normal, relaxed movement.
 
 ## Ranged weapons
 

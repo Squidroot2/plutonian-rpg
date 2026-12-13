@@ -38,9 +38,9 @@ Choose **Start Game** on the title screen to begin a fresh run in Nivalis, or **
 | Scroll | Adjust camera distance |
 | Caps Lock | Toggle between walking and running |
 | Left Shift | Sprint while moving straight forward |
-| Left click | Attack with the main-hand weapon |
-| Right click | Attack with the off-hand weapon |
-| X | Holster or draw all equipped weapons |
+| Left click | Attack with the main-hand weapon, or punch with the main fist when fists are drawn |
+| Right click | Attack with the off-hand weapon, or punch with the off fist when fists are drawn |
+| X | Holster or draw all equipped weapons; with both hands empty, holster or draw your fists |
 | R | Reload every empty ranged weapon you have drawn |
 | Space | Jump (grounded only) |
 | Left Ctrl | Dodge hop in the WASD direction, or backward with no movement input (grounded only) |

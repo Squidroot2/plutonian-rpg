@@ -699,10 +699,12 @@ mod tests {
             let (mut app, player) = test_app();
             if armed {
                 equip_spear(&mut app);
-                app.world_mut()
-                    .entity_mut(player)
-                    .insert(WeaponStance::Holstered);
             }
+            // Holstered is the travel-facing stance for both an armed
+            // player and an empty-handed one (fists holstered, as spawned).
+            app.world_mut()
+                .entity_mut(player)
+                .insert(WeaponStance::Holstered);
             app.world_mut().resource_mut::<Orbit>().yaw = std::f32::consts::FRAC_PI_2;
             let cases: &[(&[KeyCode], Vec3)] = &[
                 (&[KeyCode::KeyW], Vec3::NEG_X),
@@ -1046,17 +1048,26 @@ mod tests {
     }
 
     #[test]
-    fn unarmed_drawn_frees_the_camera_like_holstered() {
+    fn unarmed_drawn_locks_to_the_camera_and_holstered_frees_it() {
         let (mut app, player) = test_app();
         app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
         tick(&mut app, 1);
-        let idle = transform(&app, player).rotation;
         app.world_mut().resource_mut::<Orbit>().yaw = std::f32::consts::FRAC_PI_2;
+        tick(&mut app, 1);
+        assert!(
+            (transform(&app, player).rotation * Vec3::Z).abs_diff_eq(Vec3::NEG_X, 0.001),
+            "empty hands with fists drawn must lock to the camera like a weapon"
+        );
+        let drawn = transform(&app, player).rotation;
+        app.world_mut()
+            .entity_mut(player)
+            .insert(WeaponStance::Holstered);
+        app.world_mut().resource_mut::<Orbit>().yaw = 0.5;
         tick(&mut app, 1);
         assert_eq!(
             transform(&app, player).rotation,
-            idle,
-            "unarmed Drawn must not lock to the camera"
+            drawn,
+            "holstering fists must free the idle facing again"
         );
     }
 

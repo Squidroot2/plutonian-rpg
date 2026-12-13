@@ -454,6 +454,10 @@ fn spawn_player(
     if area != Area::Surface {
         player_state.interior_ground = Some(Transform::from_translation(arrival));
     }
+    // An empty-handed player starts holstered and draws fists with the
+    // Holster binding; an armed loadout keeps the drawn spawn stance.
+    // Stance stays transient and is never saved.
+    let start_holstered = crate::weapon::hands_empty(&loadout.1);
     let mut player = commands.spawn((
         SessionEntity,
         Name::new("Player"),
@@ -471,6 +475,9 @@ fn spawn_player(
         (known_powers, equipped_consumable, known_recipes),
         discovered_locations,
     ));
+    if start_holstered {
+        player.insert(crate::weapon::WeaponStance::Holstered);
+    }
     if let Some(id) = background {
         player.insert(id);
     }

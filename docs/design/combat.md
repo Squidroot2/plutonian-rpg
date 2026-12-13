@@ -19,6 +19,28 @@ Player weapon damage is scaled by the Strength derived multiplier before a `Hit`
   mild scaling around the baseline,
   since damage grows primarily through better equipment.
 
+### Drawn fists
+
+With both hand slots empty, the Holster binding draws and holsters fists instead of weapons.
+New and restored empty-handed players start holstered;
+an armed loadout keeps the drawn spawn stance,
+and stance is never saved.
+Fists are a player-only fallback for a wholly empty loadout:
+one occupied hand slot, including a shield, keeps the current equipment actions and never punches.
+Fists need no inventory item, equipment socket, or save-format change.
+Drawing fists uses the same one-handed combat facing and movement as a drawn weapon,
+the drawn-fist locomotion block, and the normal main- and off-hand attack bindings,
+with each hand winding up, hitting, and recovering independently.
+A punch follows the existing melee input gates and toggle-frame precedence,
+seeks its clip from the same elapsed time that drives impact (impact frame 5, recovery frame 12 at 24 fps),
+and is cancelled if the loadout stops qualifying before impact.
+Punch damage is the named base constant `FIST_BASE_DAMAGE` (starting at 1)
+through the shared integer Strength rounding,
+so neighboring Strength ranks can deal equal damage;
+Agility advances impact and recovery through the usual weapon-speed scaling.
+Contact is a short forward shape cast from the striking hand's side (`FIST_REACH_M`).
+Holstering restores neutral locomotion and travel facing.
+
 ## Melee types
 
 Field spear and trident use the two-handed spear animation profile, with a polearm's long reach.

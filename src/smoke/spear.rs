@@ -30,6 +30,7 @@ pub enum SpearSmoke {
     Close,
     CaptureInventory,
     Holster,
+    DrawEquipped,
     CaptureHolstered,
     Draw,
     Approach,
@@ -144,6 +145,7 @@ pub(super) fn drive(
         | SpearSmoke::Close
         | SpearSmoke::CaptureInventory
         | SpearSmoke::Holster
+        | SpearSmoke::DrawEquipped
         | SpearSmoke::CaptureHolstered
         | SpearSmoke::Draw => check_spear_equipment(
             smoke,
@@ -320,6 +322,18 @@ fn check_spear_equipment(
                 .iter()
                 .find_map(|(entity, piece, _)| (piece.item == weapon).then_some(entity));
             assert!(holstered_weapon.is_some());
+            if *stance == WeaponStance::Holstered {
+                // An empty-handed spawn starts holstered, so the freshly
+                // equipped weapon must be drawn before it can holster.
+                keys.press(KeyCode::KeyX);
+                *smoke = SpearSmoke::DrawEquipped;
+            } else {
+                keys.press(KeyCode::KeyX);
+                *smoke = SpearSmoke::CaptureHolstered;
+            }
+        }
+        SpearSmoke::DrawEquipped => {
+            assert_eq!(*stance, WeaponStance::Drawn);
             keys.press(KeyCode::KeyX);
             *smoke = SpearSmoke::CaptureHolstered;
         }

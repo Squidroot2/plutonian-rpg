@@ -57,6 +57,14 @@ pub(super) enum ShortswordStep {
         dropped: InventoryKey,
         remaining: u32,
     },
+    FistApproach,
+    FistPunch {
+        hand: Hand,
+        landed: bool,
+    },
+    FistDual,
+    FistDualRecovery,
+    FistReholstered,
     Done,
 }
 
@@ -385,6 +393,26 @@ fn drive_shortswords(
         | ShortswordStep::CheckDrop { .. } => drop_swords(
             step, menu, bag, equipment, &view, keys, commands, player, window, camera,
         ),
+        ShortswordStep::FistApproach
+        | ShortswordStep::FistPunch { .. }
+        | ShortswordStep::FistDual
+        | ShortswordStep::FistDualRecovery
+        | ShortswordStep::FistReholstered => check_fist_combat(
+            step,
+            menu,
+            equipment,
+            dummy,
+            impacts,
+            keys,
+            buttons,
+            orbit,
+            commands,
+            transform,
+            controller,
+            stance,
+            attack,
+            dummy_transform,
+        ),
         ShortswordStep::Done => {}
     }
 }
@@ -617,6 +645,117 @@ fn check_sword_combat(
     }
 }
 
+fn check_fist_combat(
+    mut step: ResMut<ShortswordStep>,
+    menu: Res<PlayerMenu>,
+    equipment: PlayerRead<Equipment>,
+    dummy: &HitReaction,
+    impacts: Query<(), With<AttackImpact>>,
+    mut keys: ResMut<ButtonInput<KeyCode>>,
+    mut buttons: ResMut<ButtonInput<MouseButton>>,
+    mut orbit: ResMut<Orbit>,
+    mut commands: SmokeCommands,
+    transform: &Transform,
+    controller: &Player,
+    stance: &WeaponStance,
+    attack: &WeaponAttack,
+    dummy_transform: &Transform,
+) {
+    // Both swords are dropped, so the drawn stance now draws fists.
+    assert!(
+        crate::weapon::hands_empty(&equipment),
+        "the fist phase requires empty hands"
+    );
+    match *step {
+        ShortswordStep::FistApproach if !menu.is_open() => {
+            if *stance == WeaponStance::Holstered {
+                keys.press(KeyCode::KeyX);
+                return;
+            }
+            assert_eq!(*stance, WeaponStance::Drawn);
+            let position = dummy_transform.translation - Vec3::Z * 1.2;
+            if transform.translation.xz().distance(position.xz()) > 0.17 {
+                walk(&mut keys, &mut orbit, transform.translation, position);
+            } else if controller.grounded {
+                orbit.yaw = std::f32::consts::PI;
+                orbit.distance = 3.5;
+                // Retry the click until the swing gate opens (grounded
+                // this frame is checked by the attack system later).
+                buttons.press(MouseButton::Left);
+                if attack
+                    .current(Hand::Main)
+                    .is_some_and(|swing| swing.is_fist())
+                {
+                    super::capture(&mut commands, "fist-guard");
+                    *step = ShortswordStep::FistPunch {
+                        hand: Hand::Main,
+                        landed: false,
+                    };
+                }
+            }
+        }
+        ShortswordStep::FistPunch {
+            hand,
+            landed: false,
+        } => {
+            let swing = attack
+                .current(hand)
+                .expect("mouse click must start a punch");
+            assert!(
+                swing.is_fist(),
+                "empty hands must punch, not swing a weapon"
+            );
+            if dummy.remaining > 0.0 {
+                let side = if hand == Hand::Main { "main" } else { "off" };
+                super::capture(&mut commands, &format!("fist-{side}-hit"));
+                *step = ShortswordStep::FistPunch { hand, landed: true };
+            }
+        }
+        ShortswordStep::FistPunch { hand, landed: true }
+            if !attack.active() && dummy.remaining == 0.0 =>
+        {
+            if hand == Hand::Main {
+                buttons.press(MouseButton::Right);
+                *step = ShortswordStep::FistPunch {
+                    hand: Hand::Off,
+                    landed: false,
+                };
+            } else {
+                buttons.press(MouseButton::Left);
+                buttons.press(MouseButton::Right);
+                *step = ShortswordStep::FistDual;
+            }
+        }
+        ShortswordStep::FistDual => {
+            assert!(
+                Hand::VARIANTS
+                    .iter()
+                    .all(|&hand| attack.current(hand).is_some_and(|swing| swing.is_fist())),
+                "both fists must punch together"
+            );
+            if dummy.remaining > 0.0 {
+                assert_eq!(impacts.iter().count(), 2, "both punches must hit the dummy");
+                super::capture(&mut commands, "fist-dual-hit");
+                *step = ShortswordStep::FistDualRecovery;
+            }
+        }
+        ShortswordStep::FistDualRecovery if !attack.active() && dummy.remaining == 0.0 => {
+            keys.press(KeyCode::KeyX);
+            *step = ShortswordStep::FistReholstered;
+        }
+        ShortswordStep::FistReholstered => {
+            assert_eq!(*stance, WeaponStance::Holstered);
+            assert!(!attack.active(), "holstered fists cannot punch");
+            super::capture(&mut commands, "fist-holstered");
+            info!(
+                "FIST SMOKE PASS: drew fists, guarded, punched solo and together, and reholstered"
+            );
+            *step = ShortswordStep::Done;
+        }
+        _ => {}
+    }
+}
+
 fn drop_swords(
     mut step: ResMut<ShortswordStep>,
     menu: Res<PlayerMenu>,
@@ -713,7 +852,8 @@ fn drop_swords(
             info!(
                 "SHORTSWORD SMOKE PASS: collected, equipped and dropped both swords, and landed solo and simultaneous strikes"
             );
-            *step = ShortswordStep::Done;
+            // Empty hands with the stance still drawn: the fist phase.
+            *step = ShortswordStep::FistApproach;
         }
         _ => {}
     }
@@ -1363,6 +1503,12 @@ fn check_worn_armor_in_motion(
     }
     match smoke.stage {
         49 if *state.get() == GameState::Playing && !menu.is_open() => {
+            if smoke.heavy && *stance == WeaponStance::Drawn {
+                // The holster press from the equip stage may have drawn
+                // instead (the fist phase ends holstered); holster now.
+                keys.press(KeyCode::KeyX);
+                return;
+            }
             if smoke.heavy {
                 assert_eq!(*stance, WeaponStance::Holstered);
             }
