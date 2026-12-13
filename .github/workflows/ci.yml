@@ -41,6 +41,7 @@ jobs:
             code:
               - '**'
               - '!**/*.md'
+              - '!art/concepts/**'
 
   markdown:
     name: Markdown
