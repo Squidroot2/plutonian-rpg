@@ -15,7 +15,7 @@ Use Interact (E by default) near a bed to open the sleep menu.
 **Sleep and Save** also creates a new save for the current run
 and makes that bed your checkpoint,
 whether the bed is in the starting tent or at the crossing inn.
-Follow the long winding road beyond the Listening Flats loop.
+Follow the long winding road past the overlook spur.
 Look for [the crossing inn’s amber windows](../images/crossing-inn.png) past the last bend.
 Inside, the keeper shares travelers’ sightings.
 The bed is behind the screen beyond the common table.
@@ -98,8 +98,8 @@ Once the caravan returns home, greet Tovan at his workshop to begin **Mycelium f
 He asks for five Mycelium samples.
 Bring five Mycelium in your backpack to Tovan in the tall-roofed workshop southwest of the beacon.
 He buys the five samples for scrip and opens his workshop supplies for trade.
-Once the caravan has parked, Isera can also send you on **Walk the Loop**.
-Follow the road west of the gate around the loop and climb the track to the cliff.
+Once the caravan has parked, Isera can also send you on **The Second Light**.
+Follow the road west of the gate past the cairn of wagon bells and climb the track to the cliff.
 Look out between the two markers for a light across the valley.
 Listen for your own footsteps coming back from it.
 A traveler will approach and speak to you.

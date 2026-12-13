@@ -21,7 +21,7 @@ The gate leaf rises with its kinematic collider and the caravan stages on suppor
   Each villager’s dialogue opens when they reach their home.
 
 The Listening Flats form a separate shelf beyond the gate.
-  The main road loops around ice formations and a cairn made from old wagon bells.
+  The main road bends around ice formations and a cairn made from old wagon bells.
   A ridge joins the outer cliffs and screens the valley from the wagon road.
   A spur overlaps its far end so the return path bends out of sight from the road.
   A [tall cyan waystone](images/overlook-approach.jpg) draws the eye to the foot of the climb.
@@ -30,7 +30,7 @@ The Listening Flats form a separate shelf beyond the gate.
   with a walkable route around its eastern flank back to the track.
   This lets travelers return after a low-gravity jump.
   The opposite wall rises too steeply to follow the second light up it.
-  Beyond the loop the crossing road winds through a succession of broad ice basins.
+  Beyond the overlook spur the crossing road winds through a succession of broad ice basins.
   The bends hide the next shelter until the final approach,
   giving travelers time to feel the distance from Nivalis.
   The inn’s amber panes and covered porch mark the end of the road.

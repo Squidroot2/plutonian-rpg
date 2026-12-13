@@ -113,7 +113,7 @@ run its headless tests with `cargo test --locked --features smoke`.
 The Crossing scenario runs under `cargo test --locked`.
 Run just that integration test with `cargo test --locked headless::crossing`.
 It checks the gate, caravan arrival, village doorways, and Listening Flats collision,
-drives the player through the Flats loop,
+drives the player along the Flats road,
 and exercises Tovan's shop and bed-checkpoint recovery.
 
 The Cave checks also run under `cargo test --locked`.

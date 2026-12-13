@@ -15,7 +15,7 @@ use crate::{
     player::{ActorVisual, NpcGait, Player, bind_actor_animation},
     quest::{
         AUDITOR_MEETING, GREET_THE_CARAVAN, LEARN_TO_COOK, MYCELIUM_GOAL, QuestAction,
-        QuestJournal, QuestStatus, TOVANS_CRAFTING, TOVANS_MYCELIUM, WALK_THE_LOOP,
+        QuestJournal, QuestStatus, SECOND_LIGHT, TOVANS_CRAFTING, TOVANS_MYCELIUM,
     },
     save::{RespawnClock, RunSave},
     terrain::{ground_heading, walkable_height},
@@ -67,8 +67,8 @@ const CRAFTING_REPORTED: ReplyId = ReplyId("crafting_reported");
 
 const COOKING_TAUGHT: ReplyId = ReplyId("cooking_taught");
 const COOKING_REPORTED: ReplyId = ReplyId("cooking_reported");
-const WALK_OFFERED: ReplyId = ReplyId("walk_offered");
-const WALK_REPORTED: ReplyId = ReplyId("walk_reported");
+const SECOND_LIGHT_OFFERED: ReplyId = ReplyId("second_light_offered");
+const SECOND_LIGHT_REPORTED: ReplyId = ReplyId("second_light_reported");
 const AUDITOR_MET: ReplyId = ReplyId("auditor_met");
 const AUDITOR_DEBRIEFED: ReplyId = ReplyId("auditor_debriefed");
 /// Shared caravan-villager body size for colliders and settled poses.
@@ -203,27 +203,27 @@ pub(crate) fn register_topics(handlers: &mut DialogueRegistry) {
     );
     handlers.register(
         ISERA,
-        "walk_the_loop",
+        "second_light",
         |context| {
             context.journal.has_occurred(QuestAction::CaravanArrived)
                 && context
                     .journal
-                    .can_start(WALK_THE_LOOP, QuestAction::AcceptedIseraWalk)
+                    .can_start(SECOND_LIGHT, QuestAction::AcceptedIseraWalk)
         },
-        &[WALK_OFFERED],
+        &[SECOND_LIGHT_OFFERED],
         |context| {
             context.journal.record(QuestAction::AcceptedIseraWalk);
-            WALK_OFFERED
+            SECOND_LIGHT_OFFERED
         },
     );
     handlers.register(
         ISERA,
-        "report_walk_the_loop",
+        "report_second_light",
         |context| context.journal.expects(QuestAction::ReportedIseraWalk),
-        &[WALK_REPORTED],
+        &[SECOND_LIGHT_REPORTED],
         |context| {
             context.journal.record(QuestAction::ReportedIseraWalk);
-            WALK_REPORTED
+            SECOND_LIGHT_REPORTED
         },
     );
     handlers.register(

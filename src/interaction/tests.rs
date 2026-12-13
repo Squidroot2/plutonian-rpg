@@ -34,8 +34,8 @@ use crate::{
     quest::{
         AUDITOR_MEETING, CONTAIN_THE_HUSHCAPS, GREET_THE_CARAVAN, INN_DEBRIEF, LAST_LIGHT,
         LEARN_TO_COOK, MYCELIUM_GOAL, QuestAction, QuestDefinition, QuestJournal, QuestPlugin,
-        QuestProgress, QuestStatus, REST_BEFORE_THE_RELAY, TOVANS_CRAFTING, TOVANS_MYCELIUM,
-        WALK_THE_LOOP, restore_test_journal, test_relay_journal,
+        QuestProgress, QuestStatus, REST_BEFORE_THE_RELAY, SECOND_LIGHT, TOVANS_CRAFTING,
+        TOVANS_MYCELIUM, restore_test_journal, test_relay_journal,
     },
     save::{ActiveBed, Bed, CheckpointBed, RespawnClock, STARTING_TENT_BED, TEST_WORM_NEST_BED},
     storage::{ChestId, ChestStorage, StoragePlugin},
@@ -2179,7 +2179,7 @@ fn walk_entry_completed(app: &App) -> Vec<usize> {
     app.world()
         .resource::<QuestJournal>()
         .entries()
-        .find(|(quest, _)| quest.id == WALK_THE_LOOP)
+        .find(|(quest, _)| quest.id == SECOND_LIGHT)
         .expect("accepted walk")
         .1
         .completed
@@ -2187,7 +2187,7 @@ fn walk_entry_completed(app: &App) -> Vec<usize> {
 }
 
 #[test]
-fn isera_sends_the_player_around_the_loop_and_rewards_the_report_once() {
+fn isera_sends_the_player_west_to_the_overlook_and_rewards_the_report_once() {
     let mut app = crate::headless::playing_game();
     let home = app.world().actor_data::<Transform>().translation;
     let spawn_speaker = |app: &mut App, npc: NpcId| {
@@ -2207,9 +2207,9 @@ fn isera_sends_the_player_around_the_loop_and_rewards_the_report_once() {
 
     // Before the caravan parks the walk is not offered.
     tap_key(&mut app, KeyCode::KeyE, "e");
-    choose_topic(&mut app, "walk_the_loop");
+    choose_topic(&mut app, "second_light");
     assert_eq!(
-        app.world().resource::<QuestJournal>().status(WALK_THE_LOOP),
+        app.world().resource::<QuestJournal>().status(SECOND_LIGHT),
         None
     );
     app.world_mut().resource_mut::<Dialogue>().clear();
@@ -2223,7 +2223,7 @@ fn isera_sends_the_player_around_the_loop_and_rewards_the_report_once() {
     {
         let journal = app.world().resource::<QuestJournal>();
         assert!(journal.has_occurred(QuestAction::DiscoveredCrossing));
-        assert_eq!(journal.status(WALK_THE_LOOP), None);
+        assert_eq!(journal.status(SECOND_LIGHT), None);
     }
 
     app.world_mut()
@@ -2231,14 +2231,14 @@ fn isera_sends_the_player_around_the_loop_and_rewards_the_report_once() {
         .record(QuestAction::CaravanArrived);
     place_player(&mut app, home);
     tap_key(&mut app, KeyCode::KeyE, "e");
-    choose_topic(&mut app, "walk_the_loop");
+    choose_topic(&mut app, "second_light");
     assert_eq!(
-        app.world().resource::<QuestJournal>().status(WALK_THE_LOOP),
+        app.world().resource::<QuestJournal>().status(SECOND_LIGHT),
         Some(QuestStatus::Active)
     );
     assert_eq!(walk_entry_completed(&app), [0]);
     tap_key(&mut app, KeyCode::Enter, "");
-    choose_topic(&mut app, "report_walk_the_loop");
+    choose_topic(&mut app, "report_second_light");
     assert!(
         !app.world()
             .resource::<QuestJournal>()
@@ -2247,7 +2247,7 @@ fn isera_sends_the_player_around_the_loop_and_rewards_the_report_once() {
     assert!(
         !app.world()
             .resource::<QuestJournal>()
-            .is_complete(WALK_THE_LOOP)
+            .is_complete(SECOND_LIGHT)
     );
     app.world_mut().resource_mut::<Dialogue>().clear();
 
@@ -2292,21 +2292,21 @@ fn isera_sends_the_player_around_the_loop_and_rewards_the_report_once() {
     let reward = app
         .world()
         .resource::<QuestJournal>()
-        .completion_reward(WALK_THE_LOOP)
+        .completion_reward(SECOND_LIGHT)
         .expect("walk catalog reward");
     xp.gain(reward, &mut progress);
     place_player(&mut app, home);
     tap_key(&mut app, KeyCode::KeyE, "e");
-    choose_topic(&mut app, "report_walk_the_loop");
+    choose_topic(&mut app, "report_second_light");
     assert!(
         app.world()
             .resource::<QuestJournal>()
-            .is_complete(WALK_THE_LOOP)
+            .is_complete(SECOND_LIGHT)
     );
     assert_eq!(*app.world().actor_data::<Experience>(), xp);
     assert_eq!(*app.world().actor_data::<CharacterProgress>(), progress);
     tap_key(&mut app, KeyCode::Enter, "");
-    choose_topic(&mut app, "report_walk_the_loop");
+    choose_topic(&mut app, "report_second_light");
     app.update();
     assert_eq!(*app.world().actor_data::<Experience>(), xp);
     assert_eq!(*app.world().actor_data::<CharacterProgress>(), progress);

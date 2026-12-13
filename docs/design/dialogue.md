@@ -19,7 +19,7 @@ Nemi offers two repeatable lore topics and conversational choices for the beacon
   Tovan's greeting, once he reaches his workshop, also starts his Mycelium quest,
   and still counts as his caravan greeting after that quest has turned in,
   and he examines five samples once they are brought to him.
-  Isera offers the crossing-loop walk once the caravan has parked,
+  Isera offers the walk west of the gate once the caravan has parked,
   and takes the report after the overlook has been stood.
   Once the overlook has been stood, Nemi can be asked about footsteps returning from ahead.
 After the player sees the second light and hears their steps return,

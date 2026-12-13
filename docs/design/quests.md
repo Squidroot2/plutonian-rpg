@@ -184,11 +184,11 @@ Orla's death hides the quest before acceptance or fails it while active.
 Her death triggers no doom notice.
 Her closing dialogue hints at life beyond the outpost.
 
-## Walk the Loop
+## The Second Light
 
-After the caravan parks, Isera offers *Walk the Loop* by dialogue.
+After the caravan parks, Isera offers *The Second Light* by dialogue.
 The journal does not show it before she is asked, and her death hides it before acceptance or fails it while active, with no doom notice.
-Walking the crossing loop settles the first objective when the `crossing` Location is discovered,
+Walking the road west of the gate settles the first objective when the `crossing` Location is discovered,
 including when the crossing was discovered before the quest was accepted.
 Discovering the overlook settles the second objective the same way
 and pays the overlook's one-time discovery XP.
@@ -200,7 +200,7 @@ his framing leaves what the light is unexplained.
 ## The Traveler on the Overlook
 
 Discovering the cliff or descending into its valley starts *The Traveler on the Overlook*,
-whether or not Isera has offered *Walk the Loop*.
+whether or not Isera has offered *The Second Light*.
 The player keeps control of the view and movement.
 Looking toward the distant light with a clear sightline
 brings back the sound of the player's steps from the light,
@@ -230,7 +230,7 @@ introduces the Gelida Survey as heir to the first crews,
 takes the player's account,
 and names the inn down the crossing road
 as the place to meet again tomorrow.
-The [crossing inn](locations.md) is a discoverable stop beyond the Listening Flats loop.
+The [crossing inn](locations.md) is a discoverable stop beyond the overlook spur.
 
 ## Debrief at the Inn
 
@@ -316,7 +316,7 @@ invalid quest references, unknown NPC dependencies, missing or zero `completion_
 of persistent transitions.
 The shipped catalog also requires the IDs `last_light`, `old_relay`, `relight_beacon`,
 `contain_the_hushcaps`, `tovans_mycelium`, `tovans_crafting`, `learn_to_cook`, `worm_nest`,
-`walk_the_loop`, `rest_before_the_relay`, `auditor_meeting`, `inn_debrief`, and `greet_the_caravan`.
+`second_light`, `rest_before_the_relay`, `auditor_meeting`, `inn_debrief`, and `greet_the_caravan`.
 Keep these definitions unless the runtime's required-ID check is deliberately changed.
 
 `outpost_only: true` prevents a quest from activating or settling outside the

@@ -97,7 +97,7 @@ pub(super) fn check_flats_route_and_lookout(
     );
 }
 
-pub(super) fn walk_flats_loop(app: &mut App) {
+pub(super) fn walk_flats_road(app: &mut App) {
     let [(x, z), waypoints @ ..] = FLATS_ROUTE;
     place_player(app, Vec3::new(x, 0.2, z));
     queue_key(app, KeyCode::KeyW, "w", ButtonState::Pressed);
