@@ -76,7 +76,7 @@ fn shipped_crossing_opens_settles_and_restores_from_a_bed_checkpoint() {
         .expect("the five village rooms are ready for collision probes");
 
     trade_with_tovan(&mut app);
-    geometry::walk_flats_loop(&mut app);
+    geometry::walk_flats_road(&mut app);
     save_casualty_and_reload(&mut app);
 }
 

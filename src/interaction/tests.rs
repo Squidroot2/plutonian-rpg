@@ -2187,7 +2187,7 @@ fn walk_entry_completed(app: &App) -> Vec<usize> {
 }
 
 #[test]
-fn isera_sends_the_player_around_the_loop_and_rewards_the_report_once() {
+fn isera_sends_the_player_west_to_the_overlook_and_rewards_the_report_once() {
     let mut app = crate::headless::playing_game();
     let home = app.world().actor_data::<Transform>().translation;
     let spawn_speaker = |app: &mut App, npc: NpcId| {

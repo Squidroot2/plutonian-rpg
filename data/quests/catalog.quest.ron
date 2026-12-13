@@ -314,9 +314,9 @@
     ),
     (
         id: "walk_the_loop",
-        title: "Walk the Loop",
+        title: "The Second Light",
         completion_xp: 40,
-        summary: "Isera crossed behind a second light that kept pace on the right. She asks you to walk the loop west of the gate and stand the overlook above the route.",
+        summary: "Isera crossed behind a second light that kept pace on the right. She asks you to walk the road west of the gate and stand the overlook above the route.",
         outpost_only: true,
         depends_on: ["isera"],
         starts_when: [Action(AcceptedIseraWalk)],
@@ -324,24 +324,24 @@
         objectives: [
             (
                 id: "walk_crossing",
-                title: "Walk the crossing loop",
-                directions: "Go west through the southwest gate into the Listening Flats. Follow the wagon road as it loops around the ice formations past the cairn of wagon bells.",
+                title: "Walk the road west of the gate",
+                directions: "Go west through the southwest gate into the Listening Flats. Follow the wagon road as it bends around the ice formations past the cairn of wagon bells.",
                 transitions: [(when: Occurred(DiscoveredCrossing), to: Objective("stand_overlook"))],
             ),
             (
                 id: "stand_overlook",
                 title: "Stand the overlook",
-                directions: "Take the track west from the loop's far bend up the grade to the cliff overlooking the valley.",
+                directions: "Take the track west from the road's far bend up the grade to the cliff overlooking the valley.",
                 transitions: [(when: Occurred(DiscoveredOverlook), to: Objective("report_isera"))],
             ),
             (
                 id: "report_isera",
                 title: "Report back to Isera",
-                directions: "Return to Isera in Nivalis and tell her what kept pace on the loop.",
+                directions: "Return to Isera in Nivalis and tell her what kept pace on the road west.",
                 transitions: [(when: Action(ReportedIseraWalk), to: Complete)],
             ),
         ],
-        completion: "You walked the loop and stood the overlook, and told Isera what kept pace out there. A second light had paced her crossing too.",
+        completion: "You walked the road west of the gate and stood the overlook, and told Isera what kept pace out there. A second light had paced her crossing too.",
     ),
     (
         id: "auditor_meeting",
@@ -375,7 +375,7 @@
             (
                 id: "find_inn",
                 title: "Find the inn",
-                directions: "Follow the crossing road west from the loop to the inn the auditor named. The building stands apart from the road ahead, and reaching it counts as finding your way.",
+                directions: "Follow the crossing road past the overlook spur to the inn the auditor named. The building stands apart from the road ahead, and reaching it counts as finding your way.",
                 transitions: [(when: Occurred(DiscoveredInn), to: Objective("meet_at_inn"))],
             ),
             (
@@ -391,6 +391,6 @@
                 transitions: [(when: Action(DebriefedAuditor), to: Complete)],
             ),
         ],
-        completion: "You debriefed the auditor at the inn. They entered your account beside the caravan's, and what kept pace with you on the loop now stands in the Gelida Survey's record too.",
+        completion: "You debriefed the auditor at the inn. They entered your account beside the caravan's, and what kept pace with you out on the road west now stands in the Gelida Survey's record too.",
     ),
 ]

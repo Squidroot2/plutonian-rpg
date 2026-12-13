@@ -125,8 +125,8 @@
             ],
             replies: [
                 (id: "isera_greeted", text: "You kept the beacon lit. We walked behind that light the whole way home."),
-                (id: "walk_offered", text: "The road west of the gate loops past the cairn of wagon bells to a raised overlook above the route. On our crossing, a second light kept pace on our right and nobody looked at it twice. Walk the loop. Stand the overlook. Then come back and tell me whether anything kept pace with you.\n\nQUEST STARTED / WALK THE LOOP"),
-                (id: "walk_reported", text: "You heard it too. Halfway across, a second light kept pace on our right. Nobody looked at it twice, but I have never stopped listening for it. It paced my crossing too. Thank you for walking the loop and coming back to say so.\n\nQUEST COMPLETE / WALK THE LOOP"),
+                (id: "walk_offered", text: "The road west of the gate runs past the cairn of wagon bells to a raised overlook above the route. On our crossing, a second light kept pace on our right and nobody looked at it twice. Walk that road. Stand the overlook. Then come back and tell me whether anything kept pace with you.\n\nQUEST STARTED / THE SECOND LIGHT"),
+                (id: "walk_reported", text: "You heard it too. Halfway across, a second light kept pace on our right. Nobody looked at it twice, but I have never stopped listening for it. It paced my crossing too. Thank you for walking the road west and coming back to say so.\n\nQUEST COMPLETE / THE SECOND LIGHT"),
             ],
         ),
         (

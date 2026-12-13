@@ -251,7 +251,7 @@ so their journal credit is available for the reward pass
 ([`src/quest.rs`](../../src/quest.rs), [`src/cave.rs`](../../src/cave.rs), [`src/worm_nest.rs`](../../src/worm_nest.rs)).
 `award_experience` also records location discoveries for the Map tab,
 activates the Worm Nest quest once `worm_nest` is discovered,
-and records the crossing and overlook discoveries for Walk the Loop in Campaign runs,
+and records the crossing and overlook discoveries for The Second Light in Campaign runs,
 while `loading::check` activates the Worm Nest quest and records any crossing or overlook discoveries from the checkpoint,
 without repaying discovery XP when loading a checkpoint where they were already discovered
 ([`src/experience/experience.rs`](../../src/experience/experience.rs), [`src/loading.rs`](../../src/loading.rs)).
