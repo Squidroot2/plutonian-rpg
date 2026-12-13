@@ -2,7 +2,7 @@ use crate::{
     GameState,
     combat::Dead,
     content::NpcId,
-    dialogue::Speaker,
+    dialogue::{Dialogue, Speaker},
     enemy::{self, GroundMovement},
     nemi::{self, FleeState},
     player::NpcGait,
@@ -164,6 +164,75 @@ const ORLA: Residence = Residence {
     entrance: None,
 };
 
+const AUDITOR_ROAD_START: usize = 5;
+const AUDITOR_ROAD_TO_COURTYARD: [Vec2; 11] = [
+    Vec2::new(-107.5, 89.0),
+    Vec2::new(-103.0, 78.0),
+    Vec2::new(-89.0, 73.0),
+    Vec2::new(-75.0, 67.0),
+    Vec2::new(-61.0, 63.0),
+    Vec2::new(-53.0, 59.0),
+    Vec2::new(-42.0, 55.0),
+    Vec2::new(-34.5, 49.0),
+    Vec2::new(-30.0, 43.0),
+    Vec2::new(-30.0, 28.0),
+    Vec2::new(
+        super::caravan::COURTYARD_AUDITOR_POST.x,
+        super::caravan::COURTYARD_AUDITOR_POST.z,
+    ),
+];
+
+const fn auditor_route(prefix: [Vec2; AUDITOR_ROAD_START]) -> [Vec2; 16] {
+    [
+        prefix[0],
+        prefix[1],
+        prefix[2],
+        prefix[3],
+        prefix[4],
+        AUDITOR_ROAD_TO_COURTYARD[0],
+        AUDITOR_ROAD_TO_COURTYARD[1],
+        AUDITOR_ROAD_TO_COURTYARD[2],
+        AUDITOR_ROAD_TO_COURTYARD[3],
+        AUDITOR_ROAD_TO_COURTYARD[4],
+        AUDITOR_ROAD_TO_COURTYARD[5],
+        AUDITOR_ROAD_TO_COURTYARD[6],
+        AUDITOR_ROAD_TO_COURTYARD[7],
+        AUDITOR_ROAD_TO_COURTYARD[8],
+        AUDITOR_ROAD_TO_COURTYARD[9],
+        AUDITOR_ROAD_TO_COURTYARD[10],
+    ]
+}
+
+const AUDITOR_OVERLOOK_ROUTE: [Vec2; 16] = auditor_route([
+    Vec2::new(-117.0, 76.0),
+    Vec2::new(-116.0, 88.0),
+    Vec2::new(-115.0, 100.0),
+    Vec2::new(-111.5, 102.0),
+    Vec2::new(-109.0, 99.0),
+]);
+
+const AUDITOR_VALLEY_ROUTE: [Vec2; 16] = auditor_route([
+    Vec2::new(-103.0, 58.0),
+    Vec2::new(-102.5, 61.5),
+    Vec2::new(-103.0, 64.5),
+    Vec2::new(-107.8, 67.0),
+    Vec2::new(-108.0, 71.0),
+]);
+
+const AUDITOR_OVERLOOK: Residence = Residence {
+    route: &AUDITOR_OVERLOOK_ROUTE,
+    delay_seconds: 0.0,
+    facing: Vec3::NEG_Z,
+    entrance: None,
+};
+
+const AUDITOR_VALLEY: Residence = Residence {
+    route: &AUDITOR_VALLEY_ROUTE,
+    delay_seconds: 0.0,
+    facing: Vec3::NEG_Z,
+    entrance: None,
+};
+
 pub(super) fn residence(id: NpcId) -> &'static Residence {
     match id {
         NpcId::Isera => &ISERA,
@@ -171,6 +240,81 @@ pub(super) fn residence(id: NpcId) -> &'static Residence {
         NpcId::Tovan => &TOVAN,
         NpcId::Orla => &ORLA,
         _ => unreachable!("only caravan villagers have homeward routes"),
+    }
+}
+
+/// Choose the auditor's walk-in route back to Nivalis from the overlook,
+/// valley floor, or roadside meeting point.
+pub(super) fn auditor_homebound(position: Vec3) -> Homebound {
+    const FLAT_GROUND_MAX_Y: f32 = 1.0;
+    const ROADSIDE_WEST_X: f32 = -106.0;
+    const ROADSIDE_NORTH_Z: f32 = 92.0;
+    const VALLEY_GAP_EXIT_Z: f32 = 75.0;
+
+    let (residence, next) = if position.y < FLAT_GROUND_MAX_Y
+        && !super::overlook::in_valley(position)
+        && position.x > ROADSIDE_WEST_X
+        && position.z < ROADSIDE_NORTH_Z
+    {
+        let road_next = if position.x < -103.0 {
+            6
+        } else if position.x < -89.0 {
+            7
+        } else if position.x < -75.0 {
+            8
+        } else if position.x < -61.0 {
+            9
+        } else if position.x < -53.0 {
+            10
+        } else if position.x < -42.0 {
+            11
+        } else if position.x < -34.5 {
+            12
+        } else if position.x < -30.5 {
+            13
+        } else if position.z > 28.0 {
+            14
+        } else {
+            15
+        };
+        (&AUDITOR_OVERLOOK, road_next)
+    } else if position.y < FLAT_GROUND_MAX_Y
+        && (super::overlook::in_valley(position) || position.z < VALLEY_GAP_EXIT_Z)
+    {
+        let valley_next = if position.z >= 71.0 {
+            5
+        } else if position.z >= 67.0 {
+            4
+        } else if position.z >= 64.5 {
+            3
+        } else if position.z >= 61.5 {
+            2
+        } else if position.z >= 58.0 && position.x > ROADSIDE_WEST_X {
+            1
+        } else {
+            0
+        };
+        (&AUDITOR_VALLEY, valley_next)
+    } else {
+        let overlook_next = if position.y < FLAT_GROUND_MAX_Y && position.x >= -109.0 {
+            5
+        } else if position.y < FLAT_GROUND_MAX_Y && position.x >= -111.5 {
+            4
+        } else if position.y < FLAT_GROUND_MAX_Y && position.x >= -114.5 && position.z > 95.0 {
+            3
+        } else if position.z > 88.0 {
+            2
+        } else if position.z > 76.0 {
+            1
+        } else {
+            0
+        };
+        (&AUDITOR_OVERLOOK, overlook_next)
+    };
+    Homebound {
+        residence,
+        next,
+        delay_seconds: residence.delay_seconds,
     }
 }
 
@@ -199,8 +343,22 @@ impl Homebound {
 
     /// Rebuild a resident's remaining homeward walk from captured progress.
     pub(crate) fn for_npc(id: NpcId, saved: &SavedHomebound) -> Self {
+        Self::for_npc_at(id, Vec3::ZERO, saved)
+    }
+
+    /// Rebuild an NPC's remaining homeward walk from captured progress and pose.
+    pub(crate) fn for_npc_at(id: NpcId, position: Vec3, saved: &SavedHomebound) -> Self {
+        let residence = if id == NpcId::Auditor {
+            if saved.next < AUDITOR_ROAD_START && position.y < 5.0 && position.z < 75.0 {
+                &AUDITOR_VALLEY
+            } else {
+                &AUDITOR_OVERLOOK
+            }
+        } else {
+            residence(id)
+        };
         Self {
-            residence: residence(id),
+            residence,
             next: saved.next,
             delay_seconds: saved.delay_seconds,
         }
@@ -217,14 +375,14 @@ pub(crate) struct SavedHomebound {
 pub(super) fn movement_systems() -> ScheduleConfigs<ScheduleSystem> {
     (
         walk_home
-            .after(super::caravan::settle_villagers)
-            .before(enemy::move_ground_enemies),
+            .after(super::caravan::place_auditor)
+            .before(enemy::move_ground_enemies)
+            .run_if(enemy::no_dialogue),
         animate_homeward
             .after(enemy::move_ground_enemies)
             .before(nemi::move_fleeing_actors),
     )
         .run_if(in_state(GameState::Playing))
-        .run_if(enemy::no_dialogue)
 }
 
 fn walk_home(
@@ -278,11 +436,12 @@ fn walk_home(
 }
 
 fn animate_homeward(
+    dialogue: Res<Dialogue>,
     mut actors: Query<(&GroundMovement, &FleeState, &mut NpcGait), With<Homebound>>,
 ) {
     for (movement, flee, mut gait) in &mut actors {
         if flee.can_talk() {
-            gait.set_if_neq(if movement.moving {
+            gait.set_if_neq(if !dialogue.is_open() && movement.moving {
                 NpcGait::Walk(movement.speed)
             } else {
                 NpcGait::Idle

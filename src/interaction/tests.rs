@@ -2453,6 +2453,27 @@ fn the_auditor_walks_up_only_after_the_player_looks_and_the_echoes_return() {
         second_light(world).1 == Visibility::Hidden
     });
     assert!(!app.world().resource::<Dialogue>().is_open());
+    for _ in 0..10 {
+        app.update();
+    }
+    let (auditor, walking_pos) = auditor_in(&mut app);
+    assert_eq!(
+        app.world().get::<Visibility>(auditor),
+        Some(&Visibility::Inherited),
+        "the auditor stays visible after closing the meeting dialogue"
+    );
+    assert!(
+        app.world()
+            .get::<crate::crossing::village::Homebound>(auditor)
+            .is_some(),
+        "the auditor starts walking to Nivalis instead of disappearing"
+    );
+    assert!(
+        walking_pos
+            .xz()
+            .distance(crate::crossing::COURTYARD_AUDITOR_POST.xz())
+            > 20.0
+    );
 }
 
 #[test]
@@ -2549,10 +2570,66 @@ fn meet_the_auditor(app: &mut App) -> (Entity, u32) {
     (auditor, app.world().resource::<RespawnClock>().day())
 }
 
-fn auditor_at(app: &App, auditor: Entity, post: Vec3) -> bool {
+fn open_crossing_gate(app: &mut App) {
+    app.world_mut()
+        .resource_mut::<QuestJournal>()
+        .record(QuestAction::DefeatedFiveCavernHushcaps);
+    step_until(app, 200, |world| {
+        world
+            .query::<&crate::crossing::CrossingGate>()
+            .single(world)
+            .is_ok_and(crate::crossing::CrossingGate::open)
+    });
+}
+
+fn wait_for_auditor_at_courtyard(app: &mut App, auditor: Entity) {
+    for _ in 0..10 {
+        app.update();
+    }
+    assert_eq!(
+        app.world().get::<Visibility>(auditor),
+        Some(&Visibility::Inherited)
+    );
+    assert!(
+        app.world()
+            .get::<crate::crossing::village::Homebound>(auditor)
+            .is_some(),
+        "auditor walks back rather than teleporting to Nivalis"
+    );
+    assert!(
+        !auditor_within(app, auditor, crate::crossing::COURTYARD_AUDITOR_POST, 20.0),
+        "auditor must still be near the overlook right after the meeting"
+    );
+    step_until(app, 6_000, |world| {
+        world
+            .get::<crate::crossing::village::Homebound>(auditor)
+            .is_none()
+            && world.get::<Transform>(auditor).is_some_and(|transform| {
+                transform
+                    .translation
+                    .xz()
+                    .distance(crate::crossing::COURTYARD_AUDITOR_POST.xz())
+                    < 0.25
+            })
+    });
+    assert!(
+        auditor_within(app, auditor, crate::crossing::COURTYARD_AUDITOR_POST, 0.25),
+        "on the meeting day the auditor walks to the Nivalis courtyard"
+    );
+    assert_eq!(
+        app.world().get::<crate::player::NpcGait>(auditor),
+        Some(&crate::player::NpcGait::Idle)
+    );
+}
+
+fn auditor_within(app: &App, auditor: Entity, post: Vec3, radius_m: f32) -> bool {
     app.world()
         .get::<Transform>(auditor)
-        .is_some_and(|transform| transform.translation.xz().distance(post.xz()) < 0.01)
+        .is_some_and(|transform| transform.translation.xz().distance(post.xz()) < radius_m)
+}
+
+fn auditor_at(app: &App, auditor: Entity, post: Vec3) -> bool {
+    auditor_within(app, auditor, post, 0.01)
 }
 
 fn reload_checkpoint(app: &mut App) {
@@ -2568,20 +2645,9 @@ fn reload_checkpoint(app: &mut App) {
 #[test]
 fn auditor_moves_to_the_inn_after_sleep_and_the_debrief_pays_once() {
     let mut app = crate::headless::playing_game();
+    open_crossing_gate(&mut app);
     let (auditor, meeting_day) = meet_the_auditor(&mut app);
-    step_until(&mut app, 100, |world| {
-        world.get::<Transform>(auditor).is_some_and(|transform| {
-            transform
-                .translation
-                .xz()
-                .distance(crate::crossing::COURTYARD_AUDITOR_POST.xz())
-                < 0.01
-        })
-    });
-    assert!(
-        auditor_at(&app, auditor, crate::crossing::COURTYARD_AUDITOR_POST),
-        "on the meeting day the auditor stands among the caravan wagons"
-    );
+    wait_for_auditor_at_courtyard(&mut app, auditor);
     assert_eq!(
         app.world().resource::<RespawnClock>().auditor_meeting_day(),
         Some(meeting_day)
@@ -2700,16 +2766,9 @@ fn a_bed_save_reload_keeps_the_auditor_at_the_inn() {
     app.world_mut()
         .actor_data_mut::<crate::player::PlayerName>()
         .0 = "Auditor Test".into();
+    open_crossing_gate(&mut app);
     let (auditor, meeting_day) = meet_the_auditor(&mut app);
-    step_until(&mut app, 100, |world| {
-        world.get::<Transform>(auditor).is_some_and(|transform| {
-            transform
-                .translation
-                .xz()
-                .distance(crate::crossing::COURTYARD_AUDITOR_POST.xz())
-                < 0.01
-        })
-    });
+    wait_for_auditor_at_courtyard(&mut app, auditor);
     // Sleep and Save captures the courtyard pose with the next day;
     // the persisted meeting day must still place the auditor at the inn.
     sleep_through_menu(
@@ -2751,6 +2810,149 @@ fn a_bed_save_reload_keeps_the_auditor_at_the_inn() {
         app.world().resource::<QuestJournal>().status(INN_DEBRIEF),
         Some(QuestStatus::Active)
     );
+}
+
+#[test]
+fn auditor_walks_from_the_valley_to_nivalis_after_the_meeting() {
+    let mut app = crate::headless::playing_game();
+    open_crossing_gate(&mut app);
+    app.world_mut().resource_mut::<crate::camera::Orbit>().yaw = std::f32::consts::PI;
+    let (overlook, _) = catalog_location(&app, "overlook");
+    place_player(
+        &mut app,
+        overlook + Vec3::Y * crate::player::PLAYER_GROUND_OFFSET,
+    );
+    app.world_mut().actor_data_mut::<Player>().grounded = false;
+    app.world_mut().actor_data_mut::<Transform>().translation = Vec3::new(-117.0, 15.0, 51.0);
+    step_until(&mut app, 250, |world| world.actor_data::<Player>().grounded);
+    {
+        let mut orbit = app.world_mut().resource_mut::<crate::camera::Orbit>();
+        orbit.yaw = -0.15;
+        orbit.pitch = -0.1;
+    }
+    wait_for_auditor(&mut app);
+    let (auditor, _) = auditor_in(&mut app);
+    choose_topic(&mut app, "auditor_meeting");
+    tap_key(&mut app, KeyCode::Escape, "");
+    wait_for_auditor_at_courtyard(&mut app, auditor);
+}
+
+#[test]
+fn sleeping_mid_walk_moves_the_auditor_to_the_inn() {
+    let mut app = crate::headless::playing_game();
+    let (auditor, _) = meet_the_auditor(&mut app);
+    for _ in 0..100 {
+        app.update();
+    }
+    assert!(
+        app.world()
+            .get::<crate::crossing::village::Homebound>(auditor)
+            .is_some()
+    );
+    assert!(!auditor_within(
+        &app,
+        auditor,
+        crate::crossing::COURTYARD_AUDITOR_POST,
+        20.0
+    ));
+    sleep_through_menu(
+        &mut app,
+        Vec3::new(9.45, 0.08, -3.55),
+        "tent cot",
+        SleepMenuChoice::Sleep,
+    );
+    step_until(&mut app, 100, |world| {
+        world.get::<Transform>(auditor).is_some_and(|transform| {
+            transform
+                .translation
+                .xz()
+                .distance(crate::crossing::INN_AUDITOR_POST.xz())
+                < 0.01
+        })
+    });
+    assert!(auditor_at(&app, auditor, crate::crossing::INN_AUDITOR_POST));
+    assert!(
+        app.world()
+            .get::<crate::crossing::village::Homebound>(auditor)
+            .is_none()
+    );
+    assert_eq!(
+        app.world().get::<crate::player::NpcGait>(auditor),
+        Some(&crate::player::NpcGait::Idle)
+    );
+}
+
+#[test]
+fn auditor_resumes_walking_to_nivalis_after_an_area_round_trip() {
+    let mut app = crate::headless::playing_game();
+    open_crossing_gate(&mut app);
+    let (auditor, _) = meet_the_auditor(&mut app);
+    for _ in 0..250 {
+        app.update();
+    }
+    let (_, mid_walk) = auditor_in(&mut app);
+    assert!(
+        app.world()
+            .get::<crate::crossing::village::Homebound>(auditor)
+            .is_some()
+    );
+    assert!(
+        mid_walk
+            .xz()
+            .distance(crate::crossing::COURTYARD_AUDITOR_POST.xz())
+            > 20.0
+    );
+
+    app.world_mut()
+        .resource_mut::<crate::world::transfer::Transfer>()
+        .request(crate::world::transfer::Arrival {
+            area: Area::WormNest,
+            probe: crate::worm_nest::interior_landing_probe(),
+            yaw: None,
+            notice: crate::worm_nest::BURROW_OBSTRUCTED,
+            portal: Some(crate::dungeon::DungeonTarget::WormNestEntrance),
+        });
+    crate::headless_harness::wait_for_playable_area(&mut app, Area::WormNest);
+    app.world_mut()
+        .resource_mut::<crate::world::transfer::Transfer>()
+        .request(crate::world::transfer::Arrival {
+            area: Area::Surface,
+            probe: crate::world::WorldLayout::Campaign.initial_spawn(),
+            yaw: None,
+            notice: crate::worm_nest::BURROW_OBSTRUCTED,
+            portal: Some(crate::dungeon::DungeonTarget::WormNestExit),
+        });
+    crate::headless_harness::wait_for_playable_area(&mut app, Area::Surface);
+
+    let (restored, resumed) = auditor_in(&mut app);
+    assert_ne!(restored, auditor);
+    assert!(
+        app.world()
+            .get::<crate::crossing::village::Homebound>(restored)
+            .is_some()
+    );
+    assert!(
+        resumed.xz().distance(mid_walk.xz()) < 2.0,
+        "resumed at {resumed} near captured {mid_walk}, without teleporting"
+    );
+    step_until(&mut app, 6_000, |world| {
+        world
+            .get::<crate::crossing::village::Homebound>(restored)
+            .is_none()
+            && world.get::<Transform>(restored).is_some_and(|transform| {
+                transform
+                    .translation
+                    .xz()
+                    .distance(crate::crossing::COURTYARD_AUDITOR_POST.xz())
+                    < 0.25
+            })
+    });
+    assert!(auditor_within(
+        &app,
+        restored,
+        crate::crossing::COURTYARD_AUDITOR_POST,
+        0.25
+    ));
 }
 
 #[test]

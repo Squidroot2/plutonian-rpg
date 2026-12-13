@@ -7,6 +7,7 @@ use crate::{
     content::{ContentId, Items, LocationId, NpcId, Npcs},
     crafting::{BRAISED_WORM_RECIPE, HEALING_POTION_RECIPE},
     dialogue::{Dialogue, DialogueContextMut, DialogueRegistry, ReplyId},
+    enemy::GroundMovement,
     equipment::bind_equipment_attachments,
     experience::DiscoveredLocations,
     inventory::ItemKind,
@@ -307,10 +308,12 @@ fn auditor_post_for(meeting_complete: bool, meeting_day: Option<u32>, day: u32) 
 
 const AUDITOR_PROBE_LIFT_M: f32 = 1.0;
 const AUDITOR_PROBE_RANGE_M: f32 = 5.0;
+const COURTYARD_ARRIVAL_TOLERANCE_M: f32 = 0.5;
 
-/// Stamp the meeting day once the meeting completes, then stand the
-/// auditor at the post that day implies. Dead or fleeing auditors are
-/// left where they are; a deferred move retries once they are calm.
+/// Stamp the meeting day once the meeting completes, then walk the
+/// auditor to the courtyard on the meeting day or stand them at the inn
+/// from the next day on. Dead or fleeing auditors are left where they
+/// are; a deferred move retries once they are calm.
 pub(super) fn place_auditor(
     dialogue: Res<Dialogue>,
     mut clock: ResMut<RespawnClock>,
@@ -319,12 +322,17 @@ pub(super) fn place_auditor(
     mut auditors: Query<(
         Entity,
         &mut Transform,
-        &FleeState,
+        &mut Visibility,
+        &mut FleeState,
+        &mut NpcGait,
         &mut AuditorPlacement,
+        Option<&mut GroundMovement>,
+        Has<village::Homebound>,
         Has<Dead>,
     )>,
     players: Query<Entity, With<Player>>,
     spatial: SpatialQuery,
+    mut commands: Commands,
 ) {
     if *layout != WorldLayout::Campaign {
         return;
@@ -340,7 +348,18 @@ pub(super) fn place_auditor(
     let desired = auditor_post_for(meeting_complete, clock.auditor_meeting_day(), clock.day());
     let (post, facing) = desired.pose();
     let player = players.iter().next();
-    for (entity, mut transform, flee, mut placement, dead) in &mut auditors {
+    for (
+        entity,
+        mut transform,
+        mut visible,
+        mut flee,
+        mut gait,
+        mut placement,
+        movement,
+        has_homebound,
+        dead,
+    ) in &mut auditors
+    {
         if placement.applied == Some(desired) || dead || !flee.can_talk() {
             continue;
         }
@@ -348,6 +367,25 @@ pub(super) fn place_auditor(
             transform.translation = OFFSTAGE;
             placement.applied = Some(desired);
             continue;
+        }
+        if desired == AuditorPost::Courtyard {
+            if has_homebound {
+                placement.applied = Some(desired);
+                continue;
+            }
+            if transform.translation.xz().distance(post.xz()) > COURTYARD_ARRIVAL_TOLERANCE_M {
+                visible.set_if_neq(Visibility::Inherited);
+                if let Some(mut walk) = movement {
+                    walk.destination = None;
+                } else {
+                    commands.entity(entity).insert(village::travel());
+                }
+                commands
+                    .entity(entity)
+                    .insert(village::auditor_homebound(transform.translation));
+                placement.applied = Some(desired);
+                continue;
+            }
         }
         // Exclude the auditor too: after a restore it may already stand at
         // this post, and the ray would otherwise land on its own capsule.
@@ -357,6 +395,17 @@ pub(super) fn place_auditor(
             .unwrap_or(transform.translation.y);
         transform.translation = Vec3::new(post.x, y, post.z);
         transform.rotation = ground_heading(facing);
+        visible.set_if_neq(Visibility::Inherited);
+        flee.set_residence(transform.translation, None);
+        if let Some(mut walk) = movement {
+            walk.destination = None;
+        }
+        if has_homebound {
+            commands
+                .entity(entity)
+                .remove::<(village::Homebound, GroundMovement)>();
+        }
+        gait.set_if_neq(NpcGait::Idle);
         placement.applied = Some(desired);
         if desired == AuditorPost::Inn {
             journal.record(QuestAction::AuditorAtInn);

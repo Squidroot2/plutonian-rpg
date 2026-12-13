@@ -259,7 +259,8 @@ After `ExperienceUpdates`,
 [the overlook encounter](../../src/crossing/overlook.rs) checks sightlines,
 plays spatial echoes and directs the auditor's ground movement.
 Opening dialogue after interaction keeps the triggering frame's input out of the new conversation.
-The fixed placement pass waits for dialogue to close before moving the auditor to the courtyard.
+The fixed placement pass waits for dialogue to close before starting the auditor's walk to the courtyard,
+and places the auditor at the inn station after any sleep past the meeting day.
 
 The experience award triggers `LevelGained` only when the award advances the player,
 driving the banner and burst in [`src/level_up.rs`](../../src/level_up.rs)
