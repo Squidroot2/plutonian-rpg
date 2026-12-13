@@ -25,6 +25,11 @@ pwsh scripts/smoke.ps1 nemi
 cargo run --locked -p plutonian-assets # validates the checked-in GLBs and their gameplay contracts.
 ```
 
+For changes beyond Markdown, CI builds and tests the workspace in parallel
+on Ubuntu and Windows with MSVC.
+Ubuntu also runs formatting, Clippy, asset validation, and Python checks.
+Windows GPU smoke scenarios run manually.
+
 Clippy enforces a 150-line function limit, including smoke drivers.
 Ruff 0.17.7 lints the Python under `scripts/` in CI,
 configured by `pyproject.toml` at the repository root

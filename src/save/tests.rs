@@ -1325,6 +1325,49 @@ fn bed_saves_coexist_and_loading_an_older_save_preserves_its_checkpoint() {
 }
 
 #[test]
+fn settings_and_saves_can_share_a_directory_without_overwriting_each_other() {
+    use crate::config::{CONFIG_FILE_NAME, ConfigFile, load_vsync};
+
+    let dir = TestDirectory::new();
+    let path = dir.0.join(CONFIG_FILE_NAME);
+    let config = ConfigFile(Some(path.clone()));
+    config.save_vsync(true);
+    let original = fs::read(&path).expect("initial settings");
+
+    let (mut world, bed, _, _) = bed_world(dir.path());
+    interact_with(&mut world, bed);
+    assert_eq!(fs::read(&path).expect("settings after bed save"), original);
+    let save = dir.path();
+    let snapshot = fs::read(&save).expect("bed save");
+
+    config.save_vsync(false);
+    let updated = fs::read(&path).expect("updated settings");
+    assert_ne!(original, updated);
+    assert_eq!(
+        fs::read(&save).expect("save after settings change"),
+        snapshot
+    );
+    crate::save_inspector::inspect(Some(&dir.0)).expect("inspect save beside settings");
+
+    let mut slot = SaveSlot::open(Some(dir.0.clone()));
+    assert_eq!(slot.entries.len(), 1);
+    assert!(slot.load_into(
+        0,
+        &mut RunSave::default(),
+        test_items(),
+        test_placements(),
+        test_powers(),
+        test_recipes(),
+    ));
+    slot.delete(0).expect("delete the only save");
+    slot.refresh();
+    assert!(!slot.available());
+    assert!(!save.exists());
+    assert_eq!(fs::read(&path).expect("settings after deletion"), updated);
+    assert!(!load_vsync(Some(&path)));
+}
+
+#[test]
 fn unreadable_saves_can_be_deleted_without_touching_other_files() {
     let dir = TestDirectory::new();
     let (mut world, bed, _, _) = bed_world(dir.path());
