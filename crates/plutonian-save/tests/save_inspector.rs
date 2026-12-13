@@ -167,6 +167,23 @@ fn explicit_and_default_directories_select_the_newest_save() {
     assert!(String::from_utf8_lossy(&bad.stderr).contains("Invalid or unsupported save header"));
 }
 
+#[cfg(windows)]
+#[test]
+fn inspector_finds_windows_saves_without_a_unix_home() {
+    let dir = TestDirectory::new();
+    let saves = dir.0.join("plutonian-rpg");
+    fs::create_dir(&saves).expect("save directory");
+    inspector_save(&saves.join("player.save"));
+    let output = Command::new(env!("CARGO_BIN_EXE_plutonian-save"))
+        .arg("inspect")
+        .env_remove("XDG_DATA_HOME")
+        .env_remove("HOME")
+        .env("LOCALAPPDATA", &dir.0)
+        .output()
+        .expect("run inspector");
+    assert!(output.status.success(), "{output:?}");
+}
+
 #[test]
 fn invalid_and_missing_saves_fail_without_panicking() {
     let dir = TestDirectory::new();

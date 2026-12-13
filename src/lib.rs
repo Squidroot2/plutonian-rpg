@@ -40,6 +40,7 @@ mod level;
 mod level_up;
 mod loading;
 mod nemi;
+mod paths;
 mod player;
 mod pool;
 mod powers;
@@ -152,7 +153,6 @@ pub fn run(options: Options) {
     let present_mode = initial_present_mode(bench, smoke, config_dir.as_deref());
 
     let mut app = App::new();
-    app.register_asset_source("data", AssetSourceBuilder::platform_default("data", None));
     add_desktop_rendering(
         &mut app,
         Window {
@@ -208,6 +208,8 @@ fn initial_present_mode(
 }
 
 fn add_desktop_rendering(app: &mut App, window: Window, render: RenderPlugin) {
+    let (assets, data) = paths::desktop_roots();
+    app.register_asset_source("data", AssetSourceBuilder::platform_default(data, None));
     app.insert_resource(ClearColor(Color::srgb(0.008, 0.014, 0.027)))
         .insert_resource(GlobalAmbientLight {
             color: Color::srgb(0.70, 0.68, 0.78),
@@ -216,6 +218,10 @@ fn add_desktop_rendering(app: &mut App, window: Window, render: RenderPlugin) {
         })
         .add_plugins(
             DefaultPlugins
+                .set(AssetPlugin {
+                    file_path: assets.into(),
+                    ..default()
+                })
                 .set(WindowPlugin {
                     primary_window: Some(window),
                     ..default()

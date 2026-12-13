@@ -287,7 +287,7 @@ pub(super) fn select(
                 .bytes()
                 .all(|byte| byte.is_ascii_alphanumeric() || b"-_".contains(&byte)) =>
         {
-            PathBuf::from(format!("/tmp/plutonian-art-{name}.png"))
+            std::env::temp_dir().join(format!("plutonian-art-{name}.png"))
         }
         None => return Err("Supply an output path for a shot with spaces or punctuation".into()),
     };
@@ -474,7 +474,7 @@ mod tests {
                 .iter()
                 .all(|effect| effect.socket == "MusketMuzzle")
         );
-        assert_eq!(output, Path::new("/tmp/plutonian-art-shot.png"));
+        assert_eq!(output, std::env::temp_dir().join("plutonian-art-shot.png"));
     }
 
     #[test]

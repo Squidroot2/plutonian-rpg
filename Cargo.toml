@@ -77,6 +77,9 @@ opt-level = 1
 
 [profile.dev.package."*"]
 opt-level = 3
+# Keep workspace symbols, but avoid linking Bevy's full debug information
+# into a separate multi-gigabyte PDB for each MSVC executable and test.
+debug = false
 
 [profile.release]
 opt-level = 3
@@ -87,3 +90,7 @@ debug = false
 [profile.profiling]
 inherits = "release"
 debug = true
+
+[profile.profiling.package."*"]
+# Keep dependency call stacks readable while saving space on type and variable information.
+debug = "limited"

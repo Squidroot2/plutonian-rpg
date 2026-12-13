@@ -10,6 +10,7 @@ The config file is `config.toml` inside a `plutonian-rpg` directory under the co
 `config_path()` in `src/config.rs` resolves it as
 `$XDG_CONFIG_HOME/plutonian-rpg/config.toml` when `XDG_CONFIG_HOME` is absolute,
 else `~/.config/plutonian-rpg/config.toml` when `HOME` is absolute,
+else `%LOCALAPPDATA%\plutonian-rpg\config.toml` on Windows when `LOCALAPPDATA` is absolute,
 else configuration is unavailable.
 This mirrors how `data_path()` in [`src/save/io.rs`](../../src/save/io.rs) resolves saves under `$XDG_DATA_HOME`,
 with the same absolute-path posture:

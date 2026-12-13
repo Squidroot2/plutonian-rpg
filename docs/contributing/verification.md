@@ -263,7 +263,9 @@ Plain waits for elapsed time remain appropriate when no reaction deadline is ass
    It checks the full fade, the HUD and camera handoff, and grounding at the first playable frame.
   See [profiling](profiling.md) for the frame-time baseline workflow.
 
-The checks save screenshots in `/tmp/plutonian-*.png`, including the arena, outpost, inventory, beacon, and weapon and armor poses.
+The checks save `plutonian-*.png` in the system temporary directory
+(usually `/tmp` on Linux or `$env:TEMP` in Windows PowerShell),
+including the arena, outpost, inventory, beacon, and weapon and armor poses.
 
 ### Documentation screenshots
 

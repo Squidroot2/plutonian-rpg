@@ -98,23 +98,9 @@ pub(crate) fn load_vsync(path: Option<&Path>) -> bool {
     result.unwrap_or_else(|problem| broken_config(path, problem))
 }
 
-/// Resolve `$XDG_CONFIG_HOME/plutonian-rpg/config.toml` when
-/// `XDG_CONFIG_HOME` is absolute, else `~/.config/plutonian-rpg/config.toml`
-/// when `HOME` is absolute, else `None`.
-///
-/// This mirrors `data_path` in `src/save/io.rs`, which resolves the save
-/// directory under `$XDG_DATA_HOME` with the same absolute-path rules.
 pub(crate) fn config_path() -> Option<PathBuf> {
-    std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute())
-        .or_else(|| {
-            std::env::var_os("HOME")
-                .map(PathBuf::from)
-                .filter(|path| path.is_absolute())
-                .map(|home| home.join(".config"))
-        })
-        .map(|config| config.join("plutonian-rpg").join(CONFIG_FILE_NAME))
+    crate::paths::user_directory("XDG_CONFIG_HOME", ".config")
+        .map(|directory| directory.join(CONFIG_FILE_NAME))
 }
 
 /// Pick the config file for this run: a unique temporary file for smoke

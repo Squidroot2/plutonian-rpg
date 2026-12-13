@@ -21,7 +21,6 @@ use crate::{
 use avian3d::prelude::{SpatialQuery, SpatialQueryFilter};
 use bevy::{
     app::AppExit,
-    asset::io::AssetSourceBuilder,
     ecs::system::SystemParam,
     input::{
         ButtonState, InputSystems,
@@ -142,7 +141,6 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
     println!("Resolution: {SHOT_WIDTH}x{SHOT_HEIGHT}");
 
     let mut app = App::new();
-    app.register_asset_source("data", AssetSourceBuilder::platform_default("data", None));
     add_desktop_rendering(
         &mut app,
         Window {

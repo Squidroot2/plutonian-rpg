@@ -80,11 +80,15 @@ mod tests {
 
     #[test]
     fn save_dir_accepts_absolute_and_relative_paths() {
+        let absolute = std::env::temp_dir().join("golden");
         assert_eq!(
-            parse(&["--save-dir", "/tmp/golden"])
-                .expect("absolute path")
-                .save_dir,
-            Some(PathBuf::from("/tmp/golden"))
+            parse_args([
+                OsString::from("--save-dir"),
+                absolute.clone().into_os_string()
+            ])
+            .expect("absolute path")
+            .save_dir,
+            Some(absolute)
         );
         assert_eq!(
             parse(&["--save-dir", "golden-saves/test"])
@@ -158,11 +162,15 @@ mod tests {
 
     #[test]
     fn config_dir_accepts_absolute_and_relative_paths() {
+        let absolute = std::env::temp_dir().join("cfg");
         assert_eq!(
-            parse(&["--config-dir", "/tmp/cfg"])
-                .expect("absolute path")
-                .config_dir,
-            Some(PathBuf::from("/tmp/cfg"))
+            parse_args([
+                OsString::from("--config-dir"),
+                absolute.clone().into_os_string()
+            ])
+            .expect("absolute path")
+            .config_dir,
+            Some(absolute)
         );
         assert_eq!(
             parse(&["--config-dir", "config/test"])
