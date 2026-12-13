@@ -48,9 +48,10 @@ pub(crate) const OVERLOOK_LOCATION_ID: LocationId = LocationId::new("overlook");
 pub(crate) const INN_LOCATION_ID: LocationId = LocationId::new("inn");
 // Keep a saveable actor outside the playable surface until the echoes finish.
 pub(super) const OFFSTAGE: Vec3 = Vec3::new(-145.0, 0.0, 70.0);
-/// The auditor's post among the parked wagons in the Nivalis courtyard on
-/// the meeting day, interviewing the caravan (feet origin, grounded by probe).
-pub(crate) const COURTYARD_AUDITOR_POST: Vec3 = Vec3::new(-30.0, 2.0, 22.6);
+/// The auditor's standing post in Nivalis on the meeting day, facing Nemi
+/// at conversational distance (feet origin, grounded by probe).
+pub(crate) const COURTYARD_AUDITOR_POST: Vec3 = Vec3::new(3.86, 0.0, 0.58);
+pub(crate) const COURTYARD_AUDITOR_FACING: Vec3 = Vec3::new(-0.86, 0.0, -1.58);
 const TOVAN_PURSE: u64 = 300;
 const GREETINGS: &str = "greetings";
 const TOVAN_GREETED: ReplyId = ReplyId("tovan_greeted");
@@ -280,7 +281,7 @@ impl AuditorPost {
     fn pose(self) -> (Vec3, Vec3) {
         match self {
             Self::Offstage => (OFFSTAGE, Vec3::Z),
-            Self::Courtyard => (COURTYARD_AUDITOR_POST, Vec3::NEG_Z),
+            Self::Courtyard => (COURTYARD_AUDITOR_POST, COURTYARD_AUDITOR_FACING),
             Self::Inn => (super::INN_AUDITOR_POST, Vec3::NEG_Z),
         }
     }

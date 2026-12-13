@@ -2600,7 +2600,7 @@ fn wait_for_auditor_at_courtyard(app: &mut App, auditor: Entity) {
         !auditor_within(app, auditor, crate::crossing::COURTYARD_AUDITOR_POST, 20.0),
         "auditor must still be near the overlook right after the meeting"
     );
-    step_until(app, 6_000, |world| {
+    step_until(app, 8_000, |world| {
         world
             .get::<crate::crossing::village::Homebound>(auditor)
             .is_none()
@@ -2614,7 +2614,15 @@ fn wait_for_auditor_at_courtyard(app: &mut App, auditor: Entity) {
     });
     assert!(
         auditor_within(app, auditor, crate::crossing::COURTYARD_AUDITOR_POST, 0.25),
-        "on the meeting day the auditor walks to the Nivalis courtyard"
+        "on the meeting day the auditor walks to stand before Nemi"
+    );
+    let keeper = crate::world::WorldLayout::Campaign.keeper();
+    let auditor_pose = app.world().get::<Transform>(auditor).expect("auditor pose");
+    let to_nemi = (keeper - auditor_pose.translation).xz().normalize();
+    let facing = (auditor_pose.rotation * Vec3::Z).xz().normalize();
+    assert!(
+        facing.dot(to_nemi) > 0.98,
+        "auditor faces Nemi ({to_nemi}), got {facing}"
     );
     assert_eq!(
         app.world().get::<crate::player::NpcGait>(auditor),
@@ -2935,7 +2943,7 @@ fn auditor_resumes_walking_to_nivalis_after_an_area_round_trip() {
         resumed.xz().distance(mid_walk.xz()) < 2.0,
         "resumed at {resumed} near captured {mid_walk}, without teleporting"
     );
-    step_until(&mut app, 6_000, |world| {
+    step_until(&mut app, 8_000, |world| {
         world
             .get::<crate::crossing::village::Homebound>(restored)
             .is_none()

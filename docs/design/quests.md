@@ -239,8 +239,8 @@ with no other prerequisite beyond the meeting itself.
 The auditor's residency follows the meeting day, not the player's position:
 when the meeting dialogue closes on the meeting day,
 the auditor walks back from the overlook or valley floor along the road
-to stand in the Nivalis courtyard among the parked wagons,
-interviewing the caravan,
+to stand in front of Nemi in Nivalis,
+conferring with him,
 and from the next day on they stand at the inn station point,
 after any sleep anywhere.
 The meeting day is persisted in the checkpoint's world state,

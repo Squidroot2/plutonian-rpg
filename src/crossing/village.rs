@@ -165,7 +165,7 @@ const ORLA: Residence = Residence {
 };
 
 const AUDITOR_ROAD_START: usize = 5;
-const AUDITOR_ROAD_TO_COURTYARD: [Vec2; 11] = [
+const AUDITOR_ROAD_TO_COURTYARD: [Vec2; 17] = [
     Vec2::new(-107.5, 89.0),
     Vec2::new(-103.0, 78.0),
     Vec2::new(-89.0, 73.0),
@@ -176,34 +176,35 @@ const AUDITOR_ROAD_TO_COURTYARD: [Vec2; 11] = [
     Vec2::new(-34.5, 49.0),
     Vec2::new(-30.0, 43.0),
     Vec2::new(-30.0, 28.0),
+    Vec2::new(-30.0, 22.6),
+    Vec2::new(-29.8, 15.8),
+    Vec2::new(-18.0, 15.6),
+    Vec2::new(-7.0, 12.6),
+    Vec2::new(0.5, 11.9),
+    Vec2::new(3.5, 11.0),
     Vec2::new(
         super::caravan::COURTYARD_AUDITOR_POST.x,
         super::caravan::COURTYARD_AUDITOR_POST.z,
     ),
 ];
+const AUDITOR_ROUTE_LEN: usize = AUDITOR_ROAD_START + AUDITOR_ROAD_TO_COURTYARD.len();
 
-const fn auditor_route(prefix: [Vec2; AUDITOR_ROAD_START]) -> [Vec2; 16] {
-    [
-        prefix[0],
-        prefix[1],
-        prefix[2],
-        prefix[3],
-        prefix[4],
-        AUDITOR_ROAD_TO_COURTYARD[0],
-        AUDITOR_ROAD_TO_COURTYARD[1],
-        AUDITOR_ROAD_TO_COURTYARD[2],
-        AUDITOR_ROAD_TO_COURTYARD[3],
-        AUDITOR_ROAD_TO_COURTYARD[4],
-        AUDITOR_ROAD_TO_COURTYARD[5],
-        AUDITOR_ROAD_TO_COURTYARD[6],
-        AUDITOR_ROAD_TO_COURTYARD[7],
-        AUDITOR_ROAD_TO_COURTYARD[8],
-        AUDITOR_ROAD_TO_COURTYARD[9],
-        AUDITOR_ROAD_TO_COURTYARD[10],
-    ]
+const fn auditor_route(prefix: [Vec2; AUDITOR_ROAD_START]) -> [Vec2; AUDITOR_ROUTE_LEN] {
+    let mut route = [Vec2::ZERO; AUDITOR_ROUTE_LEN];
+    let mut i = 0;
+    while i < AUDITOR_ROAD_START {
+        route[i] = prefix[i];
+        i += 1;
+    }
+    let mut j = 0;
+    while j < AUDITOR_ROAD_TO_COURTYARD.len() {
+        route[AUDITOR_ROAD_START + j] = AUDITOR_ROAD_TO_COURTYARD[j];
+        j += 1;
+    }
+    route
 }
 
-const AUDITOR_OVERLOOK_ROUTE: [Vec2; 16] = auditor_route([
+const AUDITOR_OVERLOOK_ROUTE: [Vec2; AUDITOR_ROUTE_LEN] = auditor_route([
     Vec2::new(-117.0, 76.0),
     Vec2::new(-116.0, 88.0),
     Vec2::new(-115.0, 100.0),
@@ -211,7 +212,7 @@ const AUDITOR_OVERLOOK_ROUTE: [Vec2; 16] = auditor_route([
     Vec2::new(-109.0, 99.0),
 ]);
 
-const AUDITOR_VALLEY_ROUTE: [Vec2; 16] = auditor_route([
+const AUDITOR_VALLEY_ROUTE: [Vec2; AUDITOR_ROUTE_LEN] = auditor_route([
     Vec2::new(-103.0, 58.0),
     Vec2::new(-102.5, 61.5),
     Vec2::new(-103.0, 64.5),
@@ -222,14 +223,14 @@ const AUDITOR_VALLEY_ROUTE: [Vec2; 16] = auditor_route([
 const AUDITOR_OVERLOOK: Residence = Residence {
     route: &AUDITOR_OVERLOOK_ROUTE,
     delay_seconds: 0.0,
-    facing: Vec3::NEG_Z,
+    facing: super::caravan::COURTYARD_AUDITOR_FACING,
     entrance: None,
 };
 
 const AUDITOR_VALLEY: Residence = Residence {
     route: &AUDITOR_VALLEY_ROUTE,
     delay_seconds: 0.0,
-    facing: Vec3::NEG_Z,
+    facing: super::caravan::COURTYARD_AUDITOR_FACING,
     entrance: None,
 };
 
@@ -274,8 +275,20 @@ pub(super) fn auditor_homebound(position: Vec3) -> Homebound {
             13
         } else if position.z > 28.0 {
             14
-        } else {
+        } else if position.z > 22.6 {
             15
+        } else if position.z > 15.8 && position.x < -29.0 {
+            16
+        } else if position.x < -18.0 {
+            17
+        } else if position.x < -7.0 {
+            18
+        } else if position.x < 0.5 {
+            19
+        } else if position.z > 11.0 {
+            20
+        } else {
+            21
         };
         (&AUDITOR_OVERLOOK, road_next)
     } else if position.y < FLAT_GROUND_MAX_Y
