@@ -488,6 +488,9 @@ fn prepare_animations(
                 .locomotion
                 .map(|name| animation_node(&mut graph, model, name.name, definition.path))
                 .transpose()?;
+            for clip in definition.extra_clips {
+                animation_node(&mut graph, model, clip.name, definition.path)?;
+            }
             Ok((
                 definition.path,
                 (

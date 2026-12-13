@@ -19,6 +19,7 @@ pub(crate) const MODEL: EnemyModel = EnemyModel {
     ],
     visual_offset: Vec3::ZERO,
     locomotion: None,
+    extra_clips: &[],
 };
 const CHARGE_LUMENS: f32 = 2_600.0;
 const CHARGE_RANGE_M: f32 = 2.4;

@@ -49,6 +49,7 @@ pub(crate) const ENEMY_MODELS: &[EnemyModel] = &[
     crate::roach::MODEL,
     crate::hushcap::MODEL,
     crate::gullet_moth::MODEL,
+    crate::sawjaw::MODEL,
 ];
 
 #[derive(Clone, Copy)]
@@ -69,6 +70,8 @@ pub(crate) struct EnemyModel {
     /// Idle, attack, and death, in that order.
     pub(crate) clips: [EnemyClip; 3],
     pub(crate) locomotion: Option<EnemyClip>,
+    /// Additional named clips beyond idle/attack/death/locomotion (e.g. `SawjawRelease`).
+    pub(crate) extra_clips: &'static [EnemyClip],
     pub(crate) visual_offset: Vec3,
 }
 

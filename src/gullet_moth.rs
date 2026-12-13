@@ -37,6 +37,7 @@ pub(crate) const MODEL: EnemyModel = EnemyModel {
     ],
     visual_offset: Vec3::ZERO,
     locomotion: Some(EnemyClip::new("MothFlight", 0.8)),
+    extra_clips: &[],
 };
 
 pub(crate) const HOVER_OFFSET: f32 = 1.15;

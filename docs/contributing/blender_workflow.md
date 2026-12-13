@@ -9,7 +9,8 @@ Pass `-- --hushcap` to regenerate the Hushcap and Mycelium sources and exports.
 Pass `-- --gullet-moth` to regenerate the Gullet Moth source and its four animation clips.
 Pass `-- --centiworm` to regenerate the Centiworm and Centiworm chitin sources and exports.
 Pass `-- --broodmother` to regenerate the Broodmother source and its four animation clips.
-Use `-- --export --hushcap`, `-- --export --gullet-moth`, `-- --export --centiworm`, `-- --export --broodmother`, or `-- --export --relay` after editing those Blender sources by hand.
+Pass `-- --sawjaw` to regenerate the Sawjaw source and its five animation clips.
+Use `-- --export --hushcap`, `-- --export --gullet-moth`, `-- --export --centiworm`, `-- --export --broodmother`, `-- --export --sawjaw`, or `-- --export --relay` after editing those Blender sources by hand.
 Pass `-- --south-basin` to regenerate the basin and cave sources and exports.
 Use `-- --export --south-basin` to re-export their edited Blender sources.
 Pass `-- --worm-nest-interior` to regenerate the underground Worm Nest interior source and collision files.
@@ -59,6 +60,7 @@ Runtime exports are checked in under `assets/models/`, so Blender is not needed 
 | `gullet_moth` | Flying Worm Nest ice-worm caste with hover, flight, swoop-attack, and grounded death clips |
 | `centiworm` | Many-legged Worm Nest ambush caste with idle, skitter, attack, and grounded death clips |
 | `broodmother` | Giant Worm Nest queen with idle, shift, rear-and-slam attack, and collapse death clips |
+| `sawjaw` | Ceiling-roosting beetle-bat with roost, release, flight, swoop-bite attack, and grounded death clips |
 | `old_relay`, `old_relay_collision` | Old Relay scenery and its hidden collision geometry |
 | `south_basin`, `south_basin_collision` | South Basin and Hushcap Caverns scenery and collision geometry |
 | `worm_nest_interior`, `worm_nest_interior_collision` | Four-stage underground Worm Nest interior scenery and its hidden collision geometry |
@@ -504,6 +506,15 @@ The [broodmother recipe](previews/broodmother.ron) samples her idle, chamber shi
 for shot in idle shift windup slam recovery death; do
   cargo run --locked --features smoke --bin plutonian-art-preview -- \
     docs/contributing/previews/broodmother.ron "$shot" || break
+done
+```
+
+The [sawjaw recipe](previews/sawjaw.ron) samples its hanging roost, release unfold, looping flight, jaw-opening windup, swooping bite, recovery, and collapsed death poses:
+
+```sh
+for shot in roost release flight windup bite recovery death; do
+  cargo run --locked --features smoke --bin plutonian-art-preview -- \
+    docs/contributing/previews/sawjaw.ron "$shot" || break
 done
 ```
 

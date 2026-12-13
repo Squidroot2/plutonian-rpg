@@ -29,6 +29,7 @@ import gullet_moth
 import musket
 import perimeter
 import powers
+import sawjaw
 import scatter_pistol
 import village
 import worm_nest
@@ -3250,6 +3251,12 @@ def build_broodmother():
     broodmother.build()
 
 
+def build_sawjaw():
+    reset()
+    sawjaw.build()
+    save_export('sawjaw')
+
+
 def build_worm_nest_interior():
     reset()
     solids = worm_nest_interior.build()
@@ -3349,6 +3356,14 @@ ASSET_REGISTRY = (
         export_selector=True,
         export_order=29,
         rebuild_order=23,
+    ),
+    AssetEntry(
+        '--sawjaw',
+        ('sawjaw',),
+        build_sawjaw,
+        export_selector=True,
+        export_order=30,
+        rebuild_order=24,
     ),
     AssetEntry(
         '--relay',

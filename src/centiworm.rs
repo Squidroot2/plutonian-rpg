@@ -16,6 +16,7 @@ pub(crate) const MODEL: EnemyModel = EnemyModel {
     ],
     visual_offset: Vec3::ZERO,
     locomotion: Some(EnemyClip::new("CentiwormSkitter", 0.5)),
+    extra_clips: &[],
 };
 pub(crate) const GROUND_OFFSET: f32 = 0.42;
 const WINDUP_EMISSIVE_BOOST: f32 = 1.5;

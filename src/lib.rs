@@ -53,6 +53,7 @@ mod route_probe;
 mod save;
 /// Inspect and create current-version saves.
 pub mod save_inspector;
+mod sawjaw;
 /// Desktop screenshots of scripted game scenes for documentation.
 #[cfg(feature = "smoke")]
 pub mod shots;

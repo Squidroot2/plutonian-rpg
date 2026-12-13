@@ -19,6 +19,7 @@ pub(crate) const MODEL: EnemyModel = EnemyModel {
     ],
     visual_offset: Vec3::ZERO,
     locomotion: Some(EnemyClip::new("BroodmotherShift", 1.2)),
+    extra_clips: &[],
 };
 pub(crate) const GROUND_OFFSET: f32 = 1.45;
 const SIGHT_TARGET_OFFSET: Vec3 = Vec3::new(0.0, 1.15, 0.0);

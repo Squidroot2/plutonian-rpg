@@ -166,7 +166,11 @@ fn check_enemies(
             // The inventory reports missing or unreadable models.
             continue;
         };
-        let clips = enemy.clips.into_iter().chain(enemy.locomotion);
+        let clips = enemy
+            .clips
+            .into_iter()
+            .chain(enemy.locomotion)
+            .chain(enemy.extra_clips.iter().copied());
         check_clip_names(
             enemy.path,
             model,
@@ -238,6 +242,7 @@ mod tests {
                 EnemyClip::new("FixtureDeath", 1.0),
             ],
             locomotion: Some(EnemyClip::new("FixtureWalk", 1.0)),
+            extra_clips: &[],
             visual_offset: bevy::math::Vec3::ZERO,
         }];
         let model = Model {
