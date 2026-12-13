@@ -17,7 +17,7 @@ use std::{fs, path::PathBuf};
 const RELAY_FIXTURE: &str = "golden-saves/after-old-relay/after-old-relay.json";
 const CHECKPOINT_FILE: &str = "map-after-old-relay.save";
 const NIVALIS: LocationId = LocationId::new("nivalis");
-const SOUTH_BASIN: LocationId = LocationId::new("south_basin");
+const HUSHCAP_CAVERNS: LocationId = LocationId::new("hushcap_caverns");
 const OLD_RELAY: LocationId = LocationId::new("old_relay");
 const LAST_DISCOVERED_PREFIX: &str = "Last discovered: ";
 
@@ -63,14 +63,14 @@ impl View {
     fn discoveries(self) -> &'static [LocationId] {
         match self {
             Self::Fresh => &[NIVALIS],
-            Self::PartlyExplored => &[NIVALIS, SOUTH_BASIN],
+            Self::PartlyExplored => &[NIVALIS, HUSHCAP_CAVERNS],
             Self::RelayLoaded => &[NIVALIS, OLD_RELAY],
         }
     }
 
     fn latest(self) -> Option<LocationId> {
         match self {
-            Self::PartlyExplored => Some(SOUTH_BASIN),
+            Self::PartlyExplored => Some(HUSHCAP_CAVERNS),
             Self::Fresh | Self::RelayLoaded => None,
         }
     }

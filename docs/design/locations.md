@@ -45,16 +45,16 @@ Two pairs illustrate why these roles stay separate:
   so the player can orient toward it, with no discovery or XP.
   The Old Relay interior is a separate **Area** and a **Location** within that Area;
   entering it switches the active map context and triggers discovery and XP for the interior.
-- **The Listening Flats versus the crossing:**
+- **The Listening Flats versus the overlook:**
   the Listening Flats is a **Region** on the surface — a broad bounded zone
   whose name appears on the HUD while the player is inside it,
   with no map pin or XP of its own.
-  The crossing is a **Location** inside that space — a specific point of interest
+  The overlook is a **Location** inside that space — a specific point of interest
   that is discovered once, awards XP, and appears on the map sheet.
 
 A location is a destination you travel to, not a building inside a settlement.
 The first roster is Nivalis, the Old Relay, Hushcap Caverns,
-South Basin, the worm nest, the crossing, the overlook, and the crossing inn.
+the worm nest, the overlook, and the crossing inn.
 The overlook stands on a cliff above the Listening Flats valley.
 The cliff lip and the valley below share a discovery
 so a jump past the markers cannot skip the encounter.

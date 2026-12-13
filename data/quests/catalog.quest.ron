@@ -325,13 +325,7 @@
             (
                 id: "walk_crossing",
                 title: "Walk the road west of the gate",
-                directions: "Go west through the southwest gate into the Listening Flats. Follow the wagon road as it bends around the ice formations past the cairn of wagon bells.",
-                transitions: [(when: Occurred(DiscoveredCrossing), to: Objective("stand_overlook"))],
-            ),
-            (
-                id: "stand_overlook",
-                title: "Stand the overlook",
-                directions: "Take the track west from the road's far bend up the grade to the cliff overlooking the valley.",
+                directions: "Go west through the southwest gate into the Listening Flats. Follow the wagon road as it bends around the ice formations past the cairn of wagon bells. Take the track west from the road's far bend up the grade and stand the overlook above the valley.",
                 transitions: [(when: Occurred(DiscoveredOverlook), to: Objective("report_isera"))],
             ),
             (

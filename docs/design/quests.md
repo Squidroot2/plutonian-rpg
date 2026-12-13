@@ -188,9 +188,9 @@ Her closing dialogue hints at life beyond the outpost.
 
 After the caravan parks, Isera offers *The Second Light* by dialogue.
 The journal does not show it before she is asked, and her death hides it before acceptance or fails it while active, with no doom notice.
-Walking the road west of the gate settles the first objective when the `crossing` Location is discovered,
-including when the crossing was discovered before the quest was accepted.
-Discovering the overlook settles the second objective the same way
+Walking the road west of the gate and standing the overlook settles the first objective
+when the overlook is discovered,
+including when the overlook was discovered before the quest was accepted,
 and pays the overlook's one-time discovery XP.
 Reporting back to Isera awards the catalog XP and changes no other world state.
 Isera's reply confirms a second light paced her crossing too.

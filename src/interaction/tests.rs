@@ -2214,18 +2214,6 @@ fn isera_sends_the_player_west_to_the_overlook_and_rewards_the_report_once() {
     );
     app.world_mut().resource_mut::<Dialogue>().clear();
 
-    // Discovering the crossing before the quest starts still records it.
-    let (crossing, _) = catalog_location(&app, "crossing");
-    place_player(
-        &mut app,
-        crossing + Vec3::Y * crate::player::PLAYER_GROUND_OFFSET,
-    );
-    {
-        let journal = app.world().resource::<QuestJournal>();
-        assert!(journal.has_occurred(QuestAction::DiscoveredCrossing));
-        assert_eq!(journal.status(SECOND_LIGHT), None);
-    }
-
     app.world_mut()
         .resource_mut::<QuestJournal>()
         .record(QuestAction::CaravanArrived);
@@ -2236,7 +2224,7 @@ fn isera_sends_the_player_west_to_the_overlook_and_rewards_the_report_once() {
         app.world().resource::<QuestJournal>().status(SECOND_LIGHT),
         Some(QuestStatus::Active)
     );
-    assert_eq!(walk_entry_completed(&app), [0]);
+    assert!(walk_entry_completed(&app).is_empty());
     tap_key(&mut app, KeyCode::Enter, "");
     choose_topic(&mut app, "report_second_light");
     assert!(
