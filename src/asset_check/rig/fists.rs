@@ -2,13 +2,14 @@
 
 use super::super::require_node;
 use super::super::{Failures, Model, check_duration};
+use super::sample_frame;
 use super::{PoseTracks, parents};
 use crate::{
     asset_check::expectations::POSITION_TOLERANCE_M,
     equipment::{LEFT_SWORD_GRIP, RIGHT_SWORD_GRIP, SPINE_BONE},
     loading::CHARACTER_MODEL,
     player::WEAPON_ARM_BONES,
-    weapon::ATTACK_CLIP_FPS,
+    weapon::{ATTACK_CLIP_FPS, SwingKind},
 };
 use bevy::math::{Mat4, Vec3};
 
@@ -36,8 +37,14 @@ const IDLE_START_FRAME: u32 = 1;
 const MAIN_PUNCH: &str = "FistMainPunch";
 const OFF_PUNCH: &str = "FistOffPunch";
 const PUNCH_WINDUP_FRAME: u32 = 3;
-const PUNCH_IMPACT_FRAME: u32 = 5;
-const PUNCH_RECOVERY_FRAME: u32 = 12;
+
+/// Impact and recovery sample frames derive from the gameplay timing in
+/// `SwingKind::Fist::timing()`, the single contract both contact and clip
+/// validation read, as `attack_frames` does for weapons.
+fn punch_frames() -> (u32, u32) {
+    let (impact, recovery) = SwingKind::Fist.timing();
+    (sample_frame(impact), sample_frame(recovery))
+}
 
 const MIN_GUARD_HEIGHT_M: f32 = 0.95;
 const MIN_GUARD_FORWARD_M: f32 = 0.30;
@@ -177,13 +184,9 @@ fn check_punch(
         return;
     };
     let poses = PoseTracks::new(clip, failures);
-    let frames = [
-        0,
-        PUNCH_WINDUP_FRAME,
-        PUNCH_IMPACT_FRAME,
-        PUNCH_RECOVERY_FRAME,
-    ]
-    .map(|frame| poses.world_matrix(character, parent_map, active_arm[2], frame));
+    let (impact_frame, recovery_frame) = punch_frames();
+    let frames = [0, PUNCH_WINDUP_FRAME, impact_frame, recovery_frame]
+        .map(|frame| poses.world_matrix(character, parent_map, active_arm[2], frame));
     let [Ok(start), Ok(windup), Ok(impact), Ok(recovery)] = frames else {
         for result in frames {
             if let Err(error) = result {
@@ -247,7 +250,8 @@ fn check_mirrored_punches(
     };
     let main_poses = PoseTracks::new(main, failures);
     let off_poses = PoseTracks::new(off, failures);
-    for frame in 0..=PUNCH_RECOVERY_FRAME {
+    let (_, recovery_frame) = punch_frames();
+    for frame in 0..=recovery_frame {
         match (
             main_poses.world_matrix(character, parent_map, arms[0][2], frame),
             off_poses.world_matrix(character, parent_map, arms[1][2], frame),

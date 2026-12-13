@@ -5,7 +5,7 @@ use crate::{
     content::Items,
     controls::{Control, Keybinds},
     dialogue::Dialogue,
-    equipment::{Equipment, EquipmentSlot},
+    equipment::Equipment,
     inventory::Inventory,
     loading::GameAssets,
     pool::Pool,
@@ -425,26 +425,25 @@ fn camera_heading(direction: Vec2, yaw: f32) -> Vec3 {
     forward * direction.y + right * direction.x
 }
 
-fn is_drawn_and_armed(stance: WeaponStance, equipment: &Equipment) -> bool {
+/// Combat facing and movement apply while a stance is drawn.
+/// An occupied loadout draws its weapons and a wholly empty loadout
+/// draws fists, so the stance alone decides for the player.
+fn combat_drawn(stance: WeaponStance) -> bool {
     stance == WeaponStance::Drawn
-        && EquipmentSlot::HANDS
-            .into_iter()
-            .any(|hand| equipment.get(hand).is_some())
 }
 
 pub(crate) fn face_camera(
     orbit: Res<Orbit>,
     items: Option<Res<Items>>,
-    mut players: Query<(&mut Transform, &WeaponStance, &Player, &Equipment)>,
+    mut players: Query<(&mut Transform, &WeaponStance, &Player)>,
 ) {
-    // Drawn weapons lock the model to the camera, so combat always faces the camera.
-    // Holstered weapons free the camera: the model keeps its facing while idle and
-    // turns toward its camera-relative travel direction while moving.
-    // Being unarmed frees the camera the same way: with no weapon drawn there is
-    // no combat facing to preserve.
+    // A drawn stance locks the model to the camera, so combat always faces
+    // the camera: drawn weapons and drawn fists behave the same here.
+    // A holstered stance frees the camera: the model keeps its facing while
+    // idle and turns toward its camera-relative travel direction while moving.
     let drawn_facing = Quat::from_rotation_y(orbit.yaw + std::f32::consts::PI);
-    for (mut transform, stance, player, equipment) in &mut players {
-        let facing = if items.is_some() && is_drawn_and_armed(*stance, equipment) {
+    for (mut transform, stance, player) in &mut players {
+        let facing = if items.is_some() && combat_drawn(*stance) {
             Some(drawn_facing)
         } else {
             let heading = camera_heading(player.movement_direction, orbit.yaw);
@@ -597,7 +596,7 @@ pub(crate) fn movement(
                 orbit.yaw,
             );
         }
-        let drawn_and_armed = is_drawn_and_armed(*stance, &equipment);
+        let drawn_and_armed = combat_drawn(*stance);
         let (horizontal, gravity) = player.travel_velocity(
             &dodge,
             &mut stamina,
@@ -662,14 +661,8 @@ pub(crate) fn in_recovery_bounds(layout: WorldLayout, translation: Vec3) -> bool
 
 #[cfg(test)]
 mod tests {
-    use super::{Dodge, MovementInput, Pace, Stamina, is_drawn_and_armed, keyboard_axis};
-    use crate::{
-        content::{ItemKind, test_items},
-        equipment::Equipment,
-        inventory::Inventory,
-        player::Player,
-        weapon::WeaponStance,
-    };
+    use super::{Dodge, MovementInput, Pace, Stamina, combat_drawn, keyboard_axis};
+    use crate::{player::Player, weapon::WeaponStance};
     use bevy::prelude::Vec2;
 
     fn sprint_pace(
@@ -750,21 +743,11 @@ mod tests {
     }
 
     #[test]
-    fn is_drawn_and_armed_requires_drawn_stance_and_hand_weapon() {
-        let items = test_items();
-        let unarmed = Equipment::default();
-        assert!(!is_drawn_and_armed(WeaponStance::Holstered, &unarmed));
-        assert!(!is_drawn_and_armed(WeaponStance::Drawn, &unarmed));
-
-        let mut armed = Equipment::default();
-        let mut bag = Inventory::default();
-        assert!(bag.add(ItemKind::FieldSpear, 1, crate::content::test_items()));
-        assert_eq!(
-            armed.equip(&mut bag, ItemKind::FieldSpear, 10, 5, items),
-            Ok(true)
-        );
-        assert!(!is_drawn_and_armed(WeaponStance::Holstered, &armed));
-        assert!(is_drawn_and_armed(WeaponStance::Drawn, &armed));
+    fn combat_drawn_follows_the_stance_for_weapons_and_fists() {
+        // Weapons and fists share the drawn stance, so an empty-handed
+        // player with fists drawn gets combat facing and movement too.
+        assert!(combat_drawn(WeaponStance::Drawn));
+        assert!(!combat_drawn(WeaponStance::Holstered));
     }
 
     #[test]

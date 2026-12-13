@@ -31,6 +31,20 @@ const SWORD_IMPACT_FRAME: f32 = 5.0;
 const SWORD_RECOVERY_FRAME: f32 = 12.0;
 const SWORD_GRIP_OFFSET: f32 = 0.36;
 const SWORD_INWARD_SWEEP: f32 = 0.40;
+/// Punch timing follows the fist clip contract in
+/// `src/asset_check/rig/fists.rs`: impact frame 5, recovery frame 12.
+const FIST_IMPACT_FRAME: f32 = 5.0;
+const FIST_RECOVERY_FRAME: f32 = 12.0;
+/// Base damage of one punch before Strength scaling.
+/// Fists are a fallback, so this stays at the smallest useful value.
+pub(crate) const FIST_BASE_DAMAGE: u16 = 1;
+const FIST_REACH_M: f32 = 0.9;
+const FIST_CONTACT_RADIUS_M: f32 = 0.18;
+const FIST_STATS: WeaponStats = WeaponStats {
+    damage: FIST_BASE_DAMAGE,
+    reach_m: FIST_REACH_M,
+    contact_radius_m: FIST_CONTACT_RADIUS_M,
+};
 
 impl WeaponKind {
     pub(crate) const fn timing(self) -> (f32, f32) {
@@ -80,12 +94,45 @@ impl Hand {
     }
 }
 
+/// The form one swing takes: an equipped weapon, or a bare fist.
+/// Fists carry no item, so they never appear as a [`WeaponKind`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SwingKind {
+    Weapon(WeaponKind),
+    Fist,
+}
+
+impl SwingKind {
+    pub(crate) fn timing(self) -> (f32, f32) {
+        match self {
+            Self::Weapon(weapon) => weapon.timing(),
+            Self::Fist => (
+                FIST_IMPACT_FRAME / ATTACK_CLIP_FPS,
+                FIST_RECOVERY_FRAME / ATTACK_CLIP_FPS,
+            ),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Swing {
-    pub(crate) weapon: WeaponKind,
-    item: ItemKind,
+    pub(crate) kind: SwingKind,
+    item: Option<ItemKind>,
     stats: WeaponStats,
     pub(crate) elapsed: f32,
+}
+
+impl Swing {
+    pub(crate) fn weapon(self) -> Option<WeaponKind> {
+        match self.kind {
+            SwingKind::Weapon(weapon) => Some(weapon),
+            SwingKind::Fist => None,
+        }
+    }
+
+    pub(crate) fn is_fist(self) -> bool {
+        self.kind == SwingKind::Fist
+    }
 }
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -151,9 +198,25 @@ impl WeaponAttack {
             return false;
         };
         self.swings[usize::from(hand)] = Some(Swing {
-            weapon,
-            item,
+            kind: SwingKind::Weapon(weapon),
+            item: Some(item),
             stats,
+            elapsed: 0.0,
+        });
+        true
+    }
+
+    /// Start a punch on `hand`.
+    /// Fists are a player-only fallback for a wholly empty hand loadout:
+    /// any occupied hand slot, including a shield, disqualifies both hands.
+    pub(crate) fn begin_fist(&mut self, hand: Hand, equipment: &Equipment) -> bool {
+        if self.current(hand).is_some() || !hands_empty(equipment) {
+            return false;
+        }
+        self.swings[usize::from(hand)] = Some(Swing {
+            kind: SwingKind::Fist,
+            item: None,
+            stats: FIST_STATS,
             elapsed: 0.0,
         });
         true
@@ -169,13 +232,19 @@ impl WeaponAttack {
         entity: Entity,
         pose: &Transform,
     ) -> Option<Hit> {
-        if equipment.get(hand.slot()) != Some(self.current(hand)?.item) {
+        let swing = self.current(hand)?;
+        let still_valid = match swing.item {
+            Some(item) => equipment.get(hand.slot()) == Some(item),
+            // A punch survives only while the loadout still qualifies for fists.
+            None => hands_empty(equipment),
+        };
+        if !still_valid {
             self.swings[usize::from(hand)] = None;
             return None;
         }
-        let (weapon, stats) = self.advance(hand, delta)?;
-        let mut hit = weapon_contact(
-            weapon,
+        let (kind, stats) = self.advance(hand, delta)?;
+        let mut hit = contact_for(
+            kind,
             stats,
             hand,
             spatial,
@@ -187,19 +256,26 @@ impl WeaponAttack {
         Some(hit)
     }
 
-    fn advance(&mut self, hand: Hand, delta: f32) -> Option<(WeaponKind, WeaponStats)> {
+    fn advance(&mut self, hand: Hand, delta: f32) -> Option<(SwingKind, WeaponStats)> {
         let slot = &mut self.swings[usize::from(hand)];
         let swing = slot.as_mut()?;
-        let (weapon, stats) = (swing.weapon, swing.stats);
-        let (impact_at, recovery_at) = weapon.timing();
+        let (kind, stats) = (swing.kind, swing.stats);
+        let (impact_at, recovery_at) = kind.timing();
         let previous = swing.elapsed;
         swing.elapsed += delta;
         let impact = previous < impact_at && swing.elapsed >= impact_at;
         if swing.elapsed >= recovery_at {
             *slot = None;
         }
-        impact.then_some((weapon, stats))
+        impact.then_some((kind, stats))
     }
+}
+
+/// Whether both hand slots are empty, so the loadout qualifies for fists.
+pub(crate) fn hands_empty(equipment: &Equipment) -> bool {
+    EquipmentSlot::HANDS
+        .into_iter()
+        .all(|hand| equipment.get(hand).is_none())
 }
 
 fn attack(
@@ -266,13 +342,12 @@ fn attack(
         return;
     }
     let menu_open = log.is_some_and(|log| log.is_open());
+    // The toggle always applies to the player: an occupied loadout draws
+    // its weapons, and a wholly empty loadout draws fists instead.
     if bindings.just_pressed_any(Control::Holster, &keys, &buttons)
         && !menu_open
         && matches!(*next, NextState::Unchanged)
         && !swing.active()
-        && EquipmentSlot::HANDS
-            .into_iter()
-            .any(|hand| equipment.get(hand).is_some())
     {
         *stance = match *stance {
             WeaponStance::Drawn => {
@@ -315,7 +390,9 @@ fn attack(
                 hits.write(hit);
             }
         } else if can_start && bindings.just_pressed_any(hand.control(), &keys, &buttons) {
-            swing.begin(hand, &equipment, &items);
+            if !swing.begin(hand, &equipment, &items) {
+                swing.begin_fist(hand, &equipment);
+            }
         }
     }
 }
@@ -336,6 +413,17 @@ pub(crate) fn weapon_heading(profile: WeaponKind, hand: Hand, delta: Vec3) -> Qu
         - along;
     let contact = local_origin + ray * travel;
     crate::terrain::ground_heading(delta) * Quat::from_rotation_y(-contact.x.atan2(contact.y))
+}
+
+fn contact_geometry_for(kind: SwingKind, hand: Hand) -> (f32, Vec3) {
+    match kind {
+        SwingKind::Weapon(weapon) => contact_geometry(weapon, hand),
+        // A punch drives straight forward from the striking hand's side.
+        SwingKind::Fist => {
+            let sign = if hand == Hand::Main { -1.0 } else { 1.0 };
+            (SWORD_GRIP_OFFSET * sign, Vec3::Z)
+        }
+    }
 }
 
 fn contact_geometry(weapon: WeaponKind, hand: Hand) -> (f32, Vec3) {
@@ -363,7 +451,27 @@ pub(crate) fn weapon_contact(
     position: Vec3,
     facing: Quat,
 ) -> Option<Hit> {
-    let (side, local_direction) = contact_geometry(weapon, hand);
+    contact_for(
+        SwingKind::Weapon(weapon),
+        stats,
+        hand,
+        spatial,
+        player,
+        position,
+        facing,
+    )
+}
+
+fn contact_for(
+    kind: SwingKind,
+    stats: WeaponStats,
+    hand: Hand,
+    spatial: &SpatialQuery,
+    player: Entity,
+    position: Vec3,
+    facing: Quat,
+) -> Option<Hit> {
+    let (side, local_direction) = contact_geometry_for(kind, hand);
     let direction = Dir3::new(facing * local_direction).ok()?;
     let origin = position + facing * Vec3::new(side, GRIP_HEIGHT, 0.0);
     spatial
@@ -438,8 +546,8 @@ mod tests {
                 .weapon_speed();
             let mut attack = WeaponAttack::default();
             attack.swings[0] = Some(Swing {
-                weapon,
-                item,
+                kind: SwingKind::Weapon(weapon),
+                item: Some(item),
                 stats: test_stats(item),
                 elapsed: 0.0,
             });
@@ -482,15 +590,18 @@ mod tests {
     fn thrust_has_one_impact_and_ends_after_recovery() {
         let mut thrust = WeaponAttack::default();
         thrust.swings[usize::from(Hand::Main)] = Some(Swing {
-            weapon: WeaponKind::Spear,
-            item: ItemKind::FieldSpear,
+            kind: SwingKind::Weapon(WeaponKind::Spear),
+            item: Some(ItemKind::FieldSpear),
             stats: test_stats(ItemKind::FieldSpear),
             elapsed: 0.0,
         });
         assert_eq!(thrust.advance(Hand::Main, 0.2), None);
         assert_eq!(
             thrust.advance(Hand::Main, 0.06),
-            Some((WeaponKind::Spear, test_stats(ItemKind::FieldSpear))),
+            Some((
+                SwingKind::Weapon(WeaponKind::Spear),
+                test_stats(ItemKind::FieldSpear)
+            )),
             "crossing full extension must report an impact"
         );
         assert_eq!(thrust.advance(Hand::Main, 0.2), None);
@@ -737,6 +848,9 @@ mod tests {
         let mut player = Player::default();
         player.grounded = true;
         let player = world.spawn((player, Transform::default())).id();
+        // An empty-handed player spawns holstered, so its click cannot
+        // punch until fists are drawn with the Holster binding.
+        world.entity_mut(player).insert(WeaponStance::Holstered);
         world
             .resource_mut::<NextState<GameState>>()
             .set(GameState::Playing);
@@ -759,6 +873,7 @@ mod tests {
             ),
             Ok(true)
         );
+        world.entity_mut(player).insert(WeaponStance::Drawn);
         world.resource_mut::<Dialogue>().show_notice_text("Talking");
         app.update();
         assert!(!player_attack(&app, player).active());
@@ -992,7 +1107,10 @@ mod tests {
         let swing = player_attack(&app, player)
             .current(Hand::Main)
             .expect("pike swing starts");
-        assert_eq!((swing.weapon, swing.item), (WeaponKind::Spear, pike));
+        assert_eq!(
+            (swing.weapon(), swing.item),
+            (Some(WeaponKind::Spear), Some(pike))
+        );
         app.world_mut()
             .resource_mut::<ButtonInput<MouseButton>>()
             .reset_all();
@@ -1069,8 +1187,8 @@ mod tests {
             .current(Hand::Main)
             .expect("the staff swing starts");
         assert_eq!(
-            (swing.weapon, swing.item),
-            (WeaponKind::Staff, ItemKind::HushcapStaff)
+            (swing.weapon(), swing.item),
+            (Some(WeaponKind::Staff), Some(ItemKind::HushcapStaff))
         );
         app.world_mut()
             .resource_mut::<ButtonInput<MouseButton>>()
@@ -1209,7 +1327,9 @@ mod tests {
             Some(Binding::Key(KeyX))
         ));
         frame(&mut app, Some(KeyX), &[]);
-        assert_eq!(stance(&app), Drawn, "empty hands leave stance unchanged");
+        assert_eq!(stance(&app), Holstered, "empty hands holster their fists");
+        frame(&mut app, Some(KeyX), &[]);
+        assert_eq!(stance(&app), Drawn, "empty hands draw their fists");
 
         let mut bag = Inventory::default();
         assert!(bag.add(ItemKind::Shortsword, 1, test_items()));
@@ -1267,6 +1387,414 @@ mod tests {
         );
         frame(&mut app, None, &[Right]);
         assert!(player_attack(&app, player).current(Hand::Off).is_some());
+    }
+
+    #[test]
+    fn drawn_fists_punch_independently_hit_once_and_reholster() {
+        use crate::combat::Health;
+        use KeyCode::KeyX;
+        use MouseButton::{Left, Right};
+        use WeaponStance::{Drawn, Holstered};
+
+        fn click(app: &mut App, buttons: &[MouseButton]) {
+            // Release any key a previous frame pressed: without the real
+            // input plugin clearing it, a stale just-pressed holster key
+            // would toggle again on this click.
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .reset_all();
+            let mut input = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
+            input.reset_all();
+            for &button in buttons {
+                input.press(button);
+            }
+            app.update();
+            app.world_mut()
+                .resource_mut::<ButtonInput<MouseButton>>()
+                .reset_all();
+        }
+
+        fn frame(app: &mut App, key: Option<KeyCode>, buttons: &[MouseButton]) {
+            let world = app.world_mut();
+            let mut keys = world.resource_mut::<ButtonInput<KeyCode>>();
+            keys.reset_all();
+            if let Some(key) = key {
+                keys.press(key);
+            }
+            let mut input = world.resource_mut::<ButtonInput<MouseButton>>();
+            input.reset_all();
+            for &button in buttons {
+                input.press(button);
+            }
+            app.update();
+        }
+
+        fn run(app: &mut App, frames: usize) {
+            for _ in 0..frames {
+                app.update();
+            }
+        }
+
+        let mut app = test_app();
+        let world = app.world_mut();
+        world.spawn((
+            PrimaryWindow,
+            Window {
+                focused: true,
+                ..default()
+            },
+        ));
+        let mut player = Player::default();
+        player.grounded = true;
+        let player = world.spawn((player, Transform::default())).id();
+        // Empty-handed players spawn holstered with fists undrawn.
+        world.entity_mut(player).insert(Holstered);
+        let target = world
+            .spawn((
+                Health::new(60.0),
+                RigidBody::Static,
+                Collider::cuboid(0.7, 1.5, 0.3),
+                Transform::from_xyz(0.0, 0.0, 1.1),
+            ))
+            .id();
+        let health = |app: &App| {
+            app.world()
+                .get::<Health>(target)
+                .expect("the punch target must have health to take damage")
+                .current()
+        };
+        world.resource_mut::<Orbit>().yaw = std::f32::consts::PI;
+        world
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        let stance = |app: &App| {
+            *app.world()
+                .get::<WeaponStance>(player)
+                .expect("the player must have a weapon stance")
+        };
+        // One punch deals the shared Strength rounding of the fist base.
+        let punch_damage =
+            f64::from(crate::attributes::MeleeDamageMultiplier::default().scale(FIST_BASE_DAMAGE));
+        assert!(punch_damage > 0.0, "a punch must deal its base damage");
+
+        click(&mut app, &[Left, Right]);
+        assert!(
+            !player_attack(&app, player).active(),
+            "holstered clicks never punch"
+        );
+        frame(&mut app, Some(KeyX), &[Left]);
+        assert_eq!(stance(&app), Drawn, "X draws fists for empty hands");
+        assert!(
+            !player_attack(&app, player).active(),
+            "the drawing tick cannot start a punch"
+        );
+
+        let before = health(&app);
+        click(&mut app, &[Left]);
+        let swing = player_attack(&app, player)
+            .current(Hand::Main)
+            .expect("a drawn fist starts a main-hand punch");
+        assert!(swing.is_fist());
+        assert_eq!(swing.weapon(), None);
+        run(&mut app, 40);
+        assert_eq!(health(&app), before - punch_damage);
+        assert!(!player_attack(&app, player).active(), "the punch recovers");
+
+        click(&mut app, &[Left, Right]);
+        let attack = player_attack(&app, player);
+        assert!(
+            Hand::each(|hand| attack.current(hand).is_some_and(|swing| swing.is_fist()))
+                .iter()
+                .all(|fist| *fist),
+            "both fists can punch at once"
+        );
+        run(&mut app, 15);
+        assert_eq!(
+            health(&app),
+            before - 3.0 * punch_damage,
+            "each hand hits once at its impact frame"
+        );
+        run(&mut app, 40);
+        assert_eq!(
+            health(&app),
+            before - 3.0 * punch_damage,
+            "recovery must not hit a second time"
+        );
+        assert!(!player_attack(&app, player).active());
+
+        frame(&mut app, Some(KeyX), &[]);
+        assert_eq!(stance(&app), Holstered, "X holsters drawn fists");
+        click(&mut app, &[Left, Right]);
+        run(&mut app, 40);
+        assert_eq!(health(&app), before - 3.0 * punch_damage);
+
+        frame(&mut app, Some(KeyX), &[]);
+        assert_eq!(stance(&app), Drawn);
+        let mut menu = PlayerMenu::default();
+        menu.show(crate::ui::menu_ui::MenuTab::Inventory);
+        app.insert_resource(menu);
+        click(&mut app, &[Left]);
+        assert!(
+            !player_attack(&app, player).active(),
+            "an open menu blocks new punches"
+        );
+        app.world_mut().remove_resource::<PlayerMenu>();
+        app.world_mut()
+            .resource_mut::<Dialogue>()
+            .show_notice_text("Talking");
+        click(&mut app, &[Left]);
+        assert!(
+            !player_attack(&app, player).active(),
+            "dialogue blocks new punches"
+        );
+        app.world_mut().resource_mut::<Dialogue>().clear();
+        app.world_mut().actor_data_mut::<Dodge>().start_for_test();
+        click(&mut app, &[Left]);
+        assert!(
+            !player_attack(&app, player).active(),
+            "an active dodge blocks new punches"
+        );
+    }
+
+    #[test]
+    fn punch_misses_out_of_range_and_cancels_when_the_loadout_fills() {
+        use crate::combat::Health;
+        use MouseButton::Left;
+
+        fn click(app: &mut App) {
+            let mut input = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
+            input.reset_all();
+            input.press(Left);
+            app.update();
+            app.world_mut()
+                .resource_mut::<ButtonInput<MouseButton>>()
+                .reset_all();
+        }
+
+        let mut app = test_app();
+        let world = app.world_mut();
+        world.spawn((
+            PrimaryWindow,
+            Window {
+                focused: true,
+                ..default()
+            },
+        ));
+        let mut player = Player::default();
+        player.grounded = true;
+        let player = world.spawn((player, Transform::default())).id();
+        let target = world
+            .spawn((
+                Health::new(60.0),
+                RigidBody::Static,
+                Collider::cuboid(0.7, 1.5, 0.3),
+                Transform::from_xyz(0.0, 0.0, 3.0),
+            ))
+            .id();
+        let health = |app: &App| {
+            app.world()
+                .get::<Health>(target)
+                .expect("the punch target must have health")
+                .current()
+        };
+        world.resource_mut::<Orbit>().yaw = std::f32::consts::PI;
+        world
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        for _ in 0..3 {
+            app.update();
+        }
+
+        click(&mut app);
+        assert!(
+            player_attack(&app, player)
+                .current(Hand::Main)
+                .is_some_and(|swing| swing.is_fist()),
+            "drawn empty hands punch"
+        );
+        for _ in 0..40 {
+            app.update();
+        }
+        assert_eq!(health(&app), 60.0, "an out-of-range punch misses");
+        assert!(!player_attack(&app, player).active());
+
+        app.world_mut()
+            .entity_mut(target)
+            .insert(Transform::from_xyz(0.0, 0.0, 1.1));
+        for _ in 0..3 {
+            app.update();
+        }
+        click(&mut app);
+        assert!(player_attack(&app, player).active());
+        for _ in 0..2 {
+            app.update();
+        }
+        let mut bag = Inventory::default();
+        assert!(bag.add(ItemKind::FieldSpear, 1, test_items()));
+        let mut equipment = Equipment::default();
+        assert_eq!(
+            equipment.equip(&mut bag, ItemKind::FieldSpear, 10, 5, test_items()),
+            Ok(true)
+        );
+        app.world_mut().set_player_data(equipment);
+        for _ in 0..40 {
+            app.update();
+        }
+        assert_eq!(
+            health(&app),
+            60.0,
+            "filling a hand slot cancels the punch before impact"
+        );
+        assert!(!player_attack(&app, player).active());
+
+        click(&mut app);
+        let swing = player_attack(&app, player)
+            .current(Hand::Main)
+            .expect("the equipped spear starts a weapon swing");
+        assert_eq!(swing.weapon(), Some(WeaponKind::Spear));
+        assert!(!swing.is_fist(), "occupied hands never punch");
+    }
+
+    #[test]
+    fn fists_require_a_wholly_empty_hand_loadout() {
+        let items = test_items();
+        let empty = Equipment::default();
+        assert!(hands_empty(&empty));
+        let mut attack = WeaponAttack::default();
+        assert!(attack.begin_fist(Hand::Main, &empty));
+        assert!(!attack.begin_fist(Hand::Main, &empty), "one swing per hand");
+        assert!(
+            attack.begin_fist(Hand::Off, &empty),
+            "hands punch independently"
+        );
+
+        let mut bag = Inventory::default();
+        assert!(bag.add(ItemKind::Shortsword, 1, items));
+        let mut armed = Equipment::default();
+        assert_eq!(
+            armed.equip(&mut bag, ItemKind::Shortsword, 10, 5, items),
+            Ok(true)
+        );
+        assert!(!hands_empty(&armed));
+        let mut attack = WeaponAttack::default();
+        assert!(!attack.begin_fist(Hand::Main, &armed));
+        assert!(
+            !attack.begin_fist(Hand::Off, &armed),
+            "the empty slot never punches around a weapon"
+        );
+
+        let shield = ItemKind::parse("carapace_shield").expect("the shield is authored");
+        let mut bag = Inventory::default();
+        assert!(bag.add(shield, 1, items));
+        let mut shielded = Equipment::default();
+        assert_eq!(
+            shielded.equip_in(&mut bag, EquipmentSlot::OffHand, shield, 10, 5, items),
+            Ok(true)
+        );
+        let mut attack = WeaponAttack::default();
+        assert!(
+            !attack.begin_fist(Hand::Main, &shielded),
+            "a shield disqualifies fists in both hands"
+        );
+        assert!(!attack.begin_fist(Hand::Off, &shielded));
+    }
+
+    #[test]
+    fn agility_advances_punch_impact_and_recovery() {
+        use crate::{
+            attributes::{AttributeId, AttributeRanks},
+            combat::Health,
+            player::{CharacterProgress, SavedProgress},
+        };
+
+        // Drive the real attack system: it scales the frame delta by
+        // `weapon_speed`, so a high-Agility player's punch must land and
+        // finish recovering in fewer frames than a default player's.
+        // Removing that scaling would make the two runs identical.
+        fn frames_to_hit_and_recover(agility: u8) -> (usize, usize) {
+            let mut app = test_app();
+            let world = app.world_mut();
+            world.spawn((
+                PrimaryWindow,
+                Window {
+                    focused: true,
+                    ..default()
+                },
+            ));
+            let mut controller = Player::default();
+            controller.grounded = true;
+            let ranks = AttributeRanks::default().with_rank(AttributeId::Agility, agility);
+            let profile = SavedProgress::capture(&ranks, CharacterProgress::default());
+            let player = world
+                .spawn((
+                    controller,
+                    Transform::default(),
+                    profile.player_components(crate::food::Meal::default()),
+                ))
+                .id();
+            let target = world
+                .spawn((
+                    Health::new(60.0),
+                    RigidBody::Static,
+                    Collider::cuboid(0.7, 1.5, 0.3),
+                    Transform::from_xyz(0.0, 0.0, 1.1),
+                ))
+                .id();
+            world.resource_mut::<Orbit>().yaw = std::f32::consts::PI;
+            world
+                .resource_mut::<NextState<GameState>>()
+                .set(GameState::Playing);
+            for _ in 0..3 {
+                app.update();
+            }
+            let health = |app: &App| {
+                app.world()
+                    .get::<Health>(target)
+                    .expect("the punch target must have health")
+                    .current()
+            };
+            app.world_mut()
+                .resource_mut::<ButtonInput<MouseButton>>()
+                .press(MouseButton::Left);
+            app.update();
+            assert!(
+                player_attack(&app, player)
+                    .current(Hand::Main)
+                    .is_some_and(|swing| swing.is_fist()),
+                "the click must start a punch"
+            );
+            app.world_mut()
+                .resource_mut::<ButtonInput<MouseButton>>()
+                .reset_all();
+            let mut hit_frame = None;
+            let mut recovery_frame = None;
+            for frame in 1..=120 {
+                app.update();
+                if hit_frame.is_none() && health(&app) < 60.0 {
+                    hit_frame = Some(frame);
+                }
+                if !player_attack(&app, player).active() {
+                    recovery_frame = Some(frame);
+                    break;
+                }
+            }
+            (
+                hit_frame.expect("the punch must land within the frame budget"),
+                recovery_frame.expect("the punch must recover within the frame budget"),
+            )
+        }
+
+        let (base_hit, base_recovery) =
+            frames_to_hit_and_recover(AttributeRanks::default().rank(AttributeId::Agility));
+        let (fast_hit, fast_recovery) = frames_to_hit_and_recover(100);
+        assert!(
+            fast_hit < base_hit,
+            "higher Agility must reach punch impact sooner ({fast_hit} < {base_hit} frames)"
+        );
+        assert!(
+            fast_recovery < base_recovery,
+            "higher Agility must finish punch recovery sooner ({fast_recovery} < {base_recovery} frames)"
+        );
     }
 
     #[test]

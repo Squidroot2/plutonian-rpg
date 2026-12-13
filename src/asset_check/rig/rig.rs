@@ -619,7 +619,7 @@ pub(super) fn attack_frames(kind: WeaponKind) -> (u32, u32) {
     (sample_frame(impact), sample_frame(recovery))
 }
 
-fn sample_frame(seconds: f32) -> u32 {
+pub(super) fn sample_frame(seconds: f32) -> u32 {
     (seconds * ATTACK_CLIP_FPS)
         .round()
         .checked_as::<u32>()

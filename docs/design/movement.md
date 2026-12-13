@@ -34,6 +34,8 @@ Sprint engages through the sprint input
 while moving in an allowed direction
 and unslowed.
 Drawn weapons restrict the sprint direction;
+drawn fists (both hands empty, drawn with the Holster binding) restrict it the same way,
+with combat facing locked to the camera and the drawn-fist gait selected;
 holstered movement sprints in any direction.
 Aiming, blocking, casting, and drinking each suppress sprint and the run toggle
 in their own way.

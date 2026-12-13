@@ -271,6 +271,10 @@ fn spear_archive_hushcap(app: &mut App, hushcap: Entity) {
         equipment.equip(&mut bag, ItemKind::FieldSpear, 5, 5, &items),
         Ok(true)
     );
+    // An empty-handed spawn starts holstered, so drawing the spear is
+    // the player's next action before it can thrust.
+    app.world_mut()
+        .set_player_data(crate::weapon::WeaponStance::Drawn);
     place_player(app, home + Vec3::new(-1.8, 0.905, 0.0));
     let delta = home - app.world().actor_data::<Transform>().translation;
     app.world_mut().resource_mut::<Orbit>().yaw =

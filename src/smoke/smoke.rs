@@ -31,6 +31,7 @@ use crate::{
     ui::quest_ui::{QuestRow, QuestSelection},
     ui::title::TitleBackdrop,
     ui::title::profession::{ProfessionAction, ProfessionPicker},
+    weapon::WeaponStance,
     world::{ARENA_BOULDER_SITES, ARENA_WALL, SmokeRun, WorldLayout},
 };
 use avian3d::prelude::*;
@@ -588,7 +589,7 @@ fn drive(
         Query<(Entity, &MenuTab)>,
         Query<&Text>,
     ),
-    mut player: Query<(&mut Transform, &Player, &Dodge, &CarryLimits)>,
+    mut player: Query<(&mut Transform, &Player, &Dodge, &CarryLimits, &WeaponStance)>,
     targets: Query<
         (Option<&Target>, &Transform),
         (Without<Player>, Or<(With<Target>, With<Speaker>)>),
@@ -613,7 +614,7 @@ fn drive(
     if !armor.done() {
         return;
     }
-    let (transform, controller, dodge, limits) =
+    let (transform, controller, dodge, limits, stance) =
         player.single_mut().expect("the arena must have one player");
     keys.reset_all();
     let click_action = |commands: &mut Commands, action| {
@@ -638,6 +639,7 @@ fn drive(
             commands,
             transform,
             controller,
+            stance,
             bag,
             known,
             &items,
@@ -788,6 +790,7 @@ fn check_pause_and_movement(
     mut commands: SmokeCommands,
     transform: Mut<Transform>,
     controller: &Player,
+    stance: &WeaponStance,
     bag: PlayerWrite<Inventory>,
     known: PlayerWrite<KnownPowers>,
     items: &Items,
@@ -828,6 +831,11 @@ fn check_pause_and_movement(
         }
         ArenaStep::Strafe { position, started } if *state.get() == GameState::Playing => {
             orbit.yaw = 0.0;
+            // The equipment phases can leave an empty-handed player with
+            // fists drawn; neutral travel movement requires them holstered.
+            if *stance == WeaponStance::Drawn {
+                keys.press(KeyCode::KeyX);
+            }
             keys.press(KeyCode::KeyD);
             keys.press(KeyCode::ShiftLeft);
             if fixed.elapsed() - started >= fixed.timestep() * 12 {
