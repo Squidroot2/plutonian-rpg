@@ -9,7 +9,9 @@ When `diagnostics` is enabled, `RenderDiagnosticsPlugin` also records per-pass G
 for the overlay and for smoke exit logs (`SMOKE FRAME STATS` and `SMOKE GPU PASS`).
 
 None of the profiling features is on by default,
-so `cargo build --locked` and the release profile are unchanged.
+so the release profile is unchanged.
+Dependency debug information is off in the default dev build,
+while workspace crates keep theirs.
 
 ## Cargo features and profile
 
@@ -20,7 +22,8 @@ so `cargo build --locked` and the release profile are unchanged.
 | `trace-chrome` | `bevy/trace_chrome` | File-based capture and text triage |
 
 `[profile.profiling]` inherits `release` and adds `debug = true`.
-It keeps release optimization and retains symbols.
+It keeps release optimizations and full debug information for workspace crates.
+External dependencies use `debug = "limited"` to keep call stacks readable with smaller debug files.
 Bevy's own `debug` Cargo feature is a different thing from Cargo profile debug info;
 Tracy works in `--release`, and the profiling profile only adds the symbols.
 
@@ -49,7 +52,9 @@ cargo build --locked --profile profiling --features trace-chrome
 BEVY_ASSET_ROOT=. TRACE_CHROME=/tmp/plutonian-trace.json target/profiling/plutonian-rpg
 ```
 
-Run from the repository root: the binary under `target/profiling/` resolves assets next to itself unless `BEVY_ASSET_ROOT` points at the checkout.
+Run from the repository root so `BEVY_ASSET_ROOT=.` selects this checkout explicitly.
+Without that override, the binary looks beside itself first,
+then in a checkout above its build directory.
 Quit the game normally so Bevy's trace writer can finish the JSON.
 Do not end the capture with `timeout` or a signal.
 Open the file in [Perfetto](https://ui.perfetto.dev) or summarize it as text.

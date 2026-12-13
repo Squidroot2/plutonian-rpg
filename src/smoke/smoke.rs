@@ -558,7 +558,9 @@ pub(super) fn capture(commands: &mut SmokeCommands, name: &str) -> Entity {
     commands
         .ecs
         .spawn(Screenshot::primary_window())
-        .observe(save_to_disk(format!("/tmp/plutonian-{name}.png")))
+        .observe(save_to_disk(
+            std::env::temp_dir().join(format!("plutonian-{name}.png")),
+        ))
         .id()
 }
 

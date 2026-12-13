@@ -233,8 +233,8 @@ fn initial_tradables_have_positive_base_values_and_non_positive_is_rejected() {
     assert!(error.contains(Items::PATH) && error.contains("scrap"));
 
     let priced_core = include_str!("../../data/items/catalog.item.ron").replacen(
-        "id: \"beacon_core\",\n        name: \"Beacon power core\",",
-        "id: \"beacon_core\",\n        name: \"Beacon power core\",\n        base_value: Some(50),",
+        "id: \"beacon_core\",",
+        "id: \"beacon_core\", base_value: Some(50),",
         1,
     );
     let invalid: Items = ron::from_str(&priced_core).expect("priced beacon_core parses");

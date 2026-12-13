@@ -12,16 +12,7 @@ pub(super) fn next_save_path(directory: &Path, name: &str, seconds: u64) -> Path
 }
 
 pub(crate) fn data_path() -> Option<PathBuf> {
-    std::env::var_os("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute())
-        .or_else(|| {
-            std::env::var_os("HOME")
-                .map(PathBuf::from)
-                .filter(|path| path.is_absolute())
-                .map(|home| home.join(".local/share"))
-        })
-        .map(|data| data.join("plutonian-rpg"))
+    crate::paths::user_directory("XDG_DATA_HOME", ".local/share")
 }
 
 pub(super) fn unique_suffix() -> String {

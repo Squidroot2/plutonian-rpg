@@ -209,7 +209,8 @@ Starter chest stock is loaded for new runs.
 
 The normal save directory is `$XDG_DATA_HOME/plutonian-rpg` when `XDG_DATA_HOME` is absolute.
 Otherwise it is `~/.local/share/plutonian-rpg` when `HOME` is absolute.
-If neither environment variable provides an absolute directory, file saving is unavailable.
+Windows falls back to `%LOCALAPPDATA%\plutonian-rpg` when `LOCALAPPDATA` is absolute.
+If no absolute directory resolves, file saving is unavailable.
 Smoke runs use a unique temporary directory instead.
 Saves written by the game are named `<player-name>-<unix-epoch-seconds>.save`.
 If that name already exists, the game appends `-2`, `-3`, and so on before the extension.
