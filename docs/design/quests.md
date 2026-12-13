@@ -269,7 +269,7 @@ their death fails an active debrief,
 hides an unstarted one,
 and no doom notice fires.
 The in-world placement is ambient only:
-the caravan's own dialogue is unchanged by the auditor's presence among them.
+neither Nemi's nor the caravan's own dialogue is changed by the auditor's arrival in Nivalis.
 
 ## The Worm Nest
 

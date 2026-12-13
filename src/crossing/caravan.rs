@@ -267,9 +267,9 @@ fn greet_tovan(context: &mut DialogueContextMut<'_>) -> ReplyId {
     }
 }
 
-/// Where the auditor stands: offstage before the meeting, the Nivalis
-/// courtyard among the parked wagons on the meeting day, and the inn
-/// station point from the next day on.
+/// Where the auditor stands: offstage before the meeting, in front of
+/// Nemi in Nivalis on the meeting day, and at the inn station point
+/// from the next day on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum AuditorPost {
     Offstage,

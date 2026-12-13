@@ -244,13 +244,14 @@ pub(super) fn residence(id: NpcId) -> &'static Residence {
     }
 }
 
+const FLAT_GROUND_MAX_Y: f32 = 1.0;
+const VALLEY_GAP_EXIT_Z: f32 = 75.0;
+
 /// Choose the auditor's walk-in route back to Nivalis from the overlook,
 /// valley floor, or roadside meeting point.
 pub(super) fn auditor_homebound(position: Vec3) -> Homebound {
-    const FLAT_GROUND_MAX_Y: f32 = 1.0;
     const ROADSIDE_WEST_X: f32 = -106.0;
     const ROADSIDE_NORTH_Z: f32 = 92.0;
-    const VALLEY_GAP_EXIT_Z: f32 = 75.0;
 
     let (residence, next) = if position.y < FLAT_GROUND_MAX_Y
         && !super::overlook::in_valley(position)
@@ -362,7 +363,10 @@ impl Homebound {
     /// Rebuild an NPC's remaining homeward walk from captured progress and pose.
     pub(crate) fn for_npc_at(id: NpcId, position: Vec3, saved: &SavedHomebound) -> Self {
         let residence = if id == NpcId::Auditor {
-            if saved.next < AUDITOR_ROAD_START && position.y < 5.0 && position.z < 75.0 {
+            if saved.next < AUDITOR_ROAD_START
+                && position.y < FLAT_GROUND_MAX_Y
+                && position.z < VALLEY_GAP_EXIT_Z
+            {
                 &AUDITOR_VALLEY
             } else {
                 &AUDITOR_OVERLOOK
