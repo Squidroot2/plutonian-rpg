@@ -313,7 +313,7 @@
         completion: "You brought down the Broodmother in the depths of the Worm Nest. Smaller burrowers may return in time, but the nest's queen is dead.",
     ),
     (
-        id: "walk_the_loop",
+        id: "second_light",
         title: "The Second Light",
         completion_xp: 40,
         summary: "Isera crossed behind a second light that kept pace on the right. She asks you to walk the road west of the gate and stand the overlook above the route.",

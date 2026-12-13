@@ -316,7 +316,7 @@ invalid quest references, unknown NPC dependencies, missing or zero `completion_
 of persistent transitions.
 The shipped catalog also requires the IDs `last_light`, `old_relay`, `relight_beacon`,
 `contain_the_hushcaps`, `tovans_mycelium`, `tovans_crafting`, `learn_to_cook`, `worm_nest`,
-`walk_the_loop`, `rest_before_the_relay`, `auditor_meeting`, `inn_debrief`, and `greet_the_caravan`.
+`second_light`, `rest_before_the_relay`, `auditor_meeting`, `inn_debrief`, and `greet_the_caravan`.
 Keep these definitions unless the runtime's required-ID check is deliberately changed.
 
 `outpost_only: true` prevents a quest from activating or settling outside the

@@ -25,7 +25,7 @@ pub(crate) const TOVANS_MYCELIUM: &str = "tovans_mycelium";
 pub(crate) const TOVANS_CRAFTING: &str = "tovans_crafting";
 pub(crate) const LEARN_TO_COOK: &str = "learn_to_cook";
 pub(crate) const WORM_NEST: &str = "worm_nest";
-pub(crate) const WALK_THE_LOOP: &str = "walk_the_loop";
+pub(crate) const SECOND_LIGHT: &str = "second_light";
 pub(crate) const REST_BEFORE_THE_RELAY: &str = "rest_before_the_relay";
 pub(crate) const AUDITOR_MEETING: &str = "auditor_meeting";
 pub(crate) const INN_DEBRIEF: &str = "inn_debrief";
@@ -386,7 +386,7 @@ impl QuestCatalog {
             TOVANS_CRAFTING,
             LEARN_TO_COOK,
             WORM_NEST,
-            WALK_THE_LOOP,
+            SECOND_LIGHT,
             REST_BEFORE_THE_RELAY,
             AUDITOR_MEETING,
             INN_DEBRIEF,
@@ -1308,17 +1308,17 @@ mod tests {
     fn iseras_death_hides_an_untaken_walk_and_fails_an_active_one_without_doom() {
         let mut untaken = test_journal();
         untaken.record(QuestAction::CaravanArrived);
-        assert!(untaken.can_start(WALK_THE_LOOP, QuestAction::AcceptedIseraWalk));
+        assert!(untaken.can_start(SECOND_LIGHT, QuestAction::AcceptedIseraWalk));
         assert!(!untaken.record_npc_death(NpcId::Isera));
-        assert!(!untaken.can_start(WALK_THE_LOOP, QuestAction::AcceptedIseraWalk));
-        assert_eq!(untaken.status(WALK_THE_LOOP), None);
+        assert!(!untaken.can_start(SECOND_LIGHT, QuestAction::AcceptedIseraWalk));
+        assert_eq!(untaken.status(SECOND_LIGHT), None);
 
         let mut active = test_journal();
         active.record(QuestAction::CaravanArrived);
         active.record(QuestAction::AcceptedIseraWalk);
-        assert_eq!(active.status(WALK_THE_LOOP), Some(QuestStatus::Active));
+        assert_eq!(active.status(SECOND_LIGHT), Some(QuestStatus::Active));
         assert!(!active.record_npc_death(NpcId::Isera));
-        assert_eq!(active.status(WALK_THE_LOOP), Some(QuestStatus::Failed));
+        assert_eq!(active.status(SECOND_LIGHT), Some(QuestStatus::Failed));
         assert_eq!(active.take_completion_xp(), 0);
     }
 
@@ -1332,7 +1332,7 @@ mod tests {
             Some(QuestStatus::Active)
         );
         assert!(without_walk.expects(QuestAction::SpokeToAuditor));
-        assert_eq!(without_walk.status(WALK_THE_LOOP), None);
+        assert_eq!(without_walk.status(SECOND_LIGHT), None);
 
         let mut with_walk = test_journal();
         with_walk.record(QuestAction::CaravanArrived);
@@ -1340,7 +1340,7 @@ mod tests {
         with_walk.record(QuestAction::DiscoveredOverlook);
         assert_eq!(with_walk.status(AUDITOR_MEETING), Some(QuestStatus::Active));
         assert!(with_walk.expects(QuestAction::SpokeToAuditor));
-        assert_eq!(with_walk.status(WALK_THE_LOOP), Some(QuestStatus::Active));
+        assert_eq!(with_walk.status(SECOND_LIGHT), Some(QuestStatus::Active));
     }
 
     #[test]
@@ -1459,23 +1459,23 @@ mod tests {
         journal.record(QuestAction::DiscoveredCrossing);
         journal.record(QuestAction::DiscoveredOverlook);
         journal.record(QuestAction::CaravanArrived);
-        assert_eq!(journal.status(WALK_THE_LOOP), None);
+        assert_eq!(journal.status(SECOND_LIGHT), None);
 
         journal.record(QuestAction::AcceptedIseraWalk);
         assert!(journal.expects(QuestAction::ReportedIseraWalk));
         let walk = journal
             .entries()
-            .find(|(quest, _)| quest.id == WALK_THE_LOOP)
+            .find(|(quest, _)| quest.id == SECOND_LIGHT)
             .expect("accepted walk")
             .1;
         assert_eq!(walk.completed, [0, 1]);
 
         journal.record(QuestAction::ReportedIseraWalk);
-        assert!(journal.is_complete(WALK_THE_LOOP));
+        assert!(journal.is_complete(SECOND_LIGHT));
         let reward: u64 = u64::from(
             journal
                 .catalog
-                .completion_xp(WALK_THE_LOOP)
+                .completion_xp(SECOND_LIGHT)
                 .expect("walk reward"),
         );
         assert_eq!(journal.take_completion_xp(), reward);
