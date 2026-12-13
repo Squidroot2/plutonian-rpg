@@ -11,7 +11,7 @@ pub(crate) struct CheckpointBed(pub(crate) ContentId);
 pub(crate) const STARTING_TENT_BED: ContentId = ContentId::new("starting_tent_bed");
 
 /// The stable authored identity of the crossing inn's bed, a checkpoint
-/// bed whose saves resolve to the inn's aisle.
+/// bed whose saves resolve to the guest room.
 pub(crate) const CROSSING_INN_BED: ContentId = ContentId::new("crossing_inn_bed");
 
 /// Test-only bed inside the Worm Nest, for checkpoint loading coverage
@@ -39,7 +39,7 @@ pub(crate) fn checkpoint_origin(bed: ContentId) -> Option<CheckpointOrigin> {
     }
     if bed == CROSSING_INN_BED {
         // Derive the arrival from the authored inn bed so the two move
-        // together: the safe pose is on the aisle just east of the bed.
+        // together: the safe pose is just east of the bed.
         return Some(CheckpointOrigin {
             area: Area::Surface,
             arrival: crate::crossing::INN_BED + Vec3::new(0.9, 0.63, 0.0),

@@ -39,10 +39,17 @@ pub(crate) const WAGON_MODEL: &str = "models/crossing_wagon.glb";
 pub(crate) const GATE_ENTITY_NAME: &str = "Perimeter solid Gate leaf";
 
 pub(crate) const INNKEEPER_POST: Vec3 = Vec3::new(-105.0, -1.46, 507.0);
-pub(crate) const INN_BED: Vec3 = Vec3::new(-115.0, -0.87, 511.5);
-pub(crate) const INN_AUDITOR_POST: Vec3 = Vec3::new(-110.0, -1.46, 502.0);
+pub(crate) const INN_BED: Vec3 = Vec3::new(-117.5, -0.87, 514.0);
+pub(crate) const INN_AUDITOR_POST: Vec3 = Vec3::new(-109.0, -1.46, 514.0);
 
-/// Station reserved for the auditor's future residency at the inn.
+// Matches the center opening in scripts/blender/crossing.py. The leaf
+// retracts into the partition, taking its collision with it.
+const DOOR_SIZE: Vec3 = Vec3::new(2.4, 2.9, 0.16);
+const DOOR_CENTER: Vec3 = Vec3::new(-109.0, -0.01, 510.0);
+
+#[derive(Component)]
+struct AuditorDoor;
+
 #[derive(Component)]
 pub(crate) struct InnAuditorStation;
 
@@ -138,6 +145,7 @@ impl Plugin for CrossingPlugin {
                     caravan::move_caravan,
                     caravan::settle_villagers,
                     caravan::place_auditor,
+                    sync_auditor_door,
                 )
                     .chain()
                     .in_set(CaravanArrivalSystems)
@@ -157,6 +165,8 @@ fn spawn_crossing(
     models: Res<Assets<Gltf>>,
     journal: Res<QuestJournal>,
     live: Res<crate::save::LiveAreaRecords>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
     mut commands: Commands,
 ) {
     if event.area != crate::world::Area::Surface {
@@ -173,7 +183,7 @@ fn spawn_crossing(
         Vec3::ZERO,
     );
 
-    spawn_inn_fixtures(&mut commands);
+    spawn_inn_fixtures(&mut commands, &mut meshes, &mut materials, &journal);
 
     let model = models
         .get(&crossing.gate)
@@ -221,7 +231,56 @@ fn spawn_crossing(
     }
 }
 
-fn spawn_inn_fixtures(commands: &mut Commands) {
+fn auditor_door_position(journal: &QuestJournal) -> Vec3 {
+    if journal.has_occurred(QuestAction::AuditorAtInn) {
+        DOOR_CENTER + Vec3::X * DOOR_SIZE.x
+    } else {
+        DOOR_CENTER
+    }
+}
+
+fn sync_auditor_door(
+    journal: Res<QuestJournal>,
+    mut doors: Query<&mut Transform, With<AuditorDoor>>,
+) {
+    if journal.is_changed()
+        && let Ok(mut door) = doors.single_mut()
+        && door.translation != auditor_door_position(&journal)
+    {
+        door.translation = auditor_door_position(&journal);
+    }
+}
+
+fn spawn_inn_fixtures(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    journal: &QuestJournal,
+) {
+    let alloy = materials.add(Color::linear_rgb(0.19, 0.15, 0.12));
+    let facing = materials.add(Color::linear_rgb(0.15, 0.22, 0.29));
+    commands
+        .spawn((
+            SessionEntity,
+            AuditorDoor,
+            Name::new("Auditor room door"),
+            RigidBody::Kinematic,
+            CustomPositionIntegration,
+            Collider::cuboid(DOOR_SIZE.x, DOOR_SIZE.y, DOOR_SIZE.z),
+            Mesh3d(meshes.add(Cuboid::from_size(DOOR_SIZE))),
+            MeshMaterial3d(alloy),
+            Transform::from_translation(auditor_door_position(journal)),
+        ))
+        .with_children(|door| {
+            let panel = meshes.add(Cuboid::new(0.96, 2.44, 0.06));
+            for x in [-0.55, 0.55] {
+                door.spawn((
+                    Mesh3d(panel.clone()),
+                    MeshMaterial3d(facing.clone()),
+                    Transform::from_xyz(x, 0.0, -0.09),
+                ));
+            }
+        });
     commands.spawn((
         SessionEntity,
         CheckpointBed(CROSSING_INN_BED),

@@ -241,7 +241,7 @@ when the meeting dialogue closes on the meeting day,
 the auditor walks back from the overlook or valley floor along the road
 to stand in front of Nemi in Nivalis,
 conferring with him,
-and from the next day on they stand at the inn station point,
+and from the next day on they stand in their room at the inn,
 after any sleep anywhere.
 The meeting day is persisted in the checkpoint's world state,
 so the placement survives reloads,
@@ -251,7 +251,7 @@ settles when the inn Location is discovered,
 including when the inn was found before the meeting happened.
 The debrief itself stays gated on the day boundary:
 the *Meet the auditor at the inn* objective settles only once the auditor
-actually stands at the inn station point,
+actually stands in their room,
 so finding the inn early cannot open the debrief in the courtyard.
 The final objective, *Debrief the auditor*,
 completes through dialogue at the inn:

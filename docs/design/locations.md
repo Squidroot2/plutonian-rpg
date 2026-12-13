@@ -62,7 +62,7 @@ Buildings inside a settlement — the Barracks, for example — are not separate
 The crossing inn is a second Surface stop reached by a long stretch of road beyond the overlook spur.
 It awards discovery XP and appears on the Surface map after the player reaches it.
 The innkeeper shares travelers’ sightings,
-and the inn offers a bed and a post for the auditor.
+and the inn has separate bedrooms for the player, the auditor, and the keeper.
 
 ## HUD current-place labels and Regions
 

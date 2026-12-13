@@ -240,33 +240,79 @@ def inn(basalt, frost, bronze):
         part('Flats solid Inn ' + name, *args)
 
     for side in (-1, 1):
-        solid('side wall', side * 8, 2, 7, 0.5, 4, 14, basalt)
-        solid('front pier', side * 5, 2, 0, 6.5, 4, 0.5, basalt)
+        solid('side wall', side * 10.5, 2, 8.5, 0.5, 4, 17, basalt)
+        solid('front pier', side * 6.25, 2, 0, 9, 4, 0.5, basalt)
         solid('hatch jamb', side * 1.75, 1.6, 0, 0.4, 3.2, 0.9, bronze)
         solid('porch column', side * 3, 1.6, -2.8, 0.55, 3.2, 0.55, bronze)
-        solid('roof shoulder', side * 5.8, 4.25, 7, 5.6, 0.5, 15, frost)
-        for z in (0, 7, 14):
-            solid('buttress', side * 8, 2, z, 1.2, 4, 0.9, bronze)
+        solid('roof shoulder', side * 7, 4.25, 8.5, 8, 0.5, 18, frost)
+        for z in (0, 8, 17):
+            solid('buttress', side * 10.5, 2, z, 1.2, 4, 0.9, bronze)
         for y in (1.5, 1.85):
-            part('Inn amber pane', side * 5.7, y, -0.28, 2.8, 0.23, 0.1, amber)
-        part('Inn hall lamp', side * 4, 3.86, 9, 1.6, 0.28, 0.6, amber)
+            part('Inn amber pane', side * 6.5, y, -0.28, 4, 0.23, 0.1, amber)
+        for x in (4.35, 6.5, 8.65):
+            part('Inn sash', side * x, 1.67, -0.35, 0.18, 1.12, 0.23, bronze)
+        part('Inn hall lamp', side * 6, 3.86, 4, 1.6, 0.28, 0.6, amber)
+        solid('partition', side * 3.5, 2, 13.5, 0.3, 4, 7, basalt)
 
-    solid('back wall', 0, 2, 14, 16.5, 4, 0.5, basalt)
+    solid('back wall', 0, 2, 17, 21.5, 4, 0.5, basalt)
     solid('door lintel', 0, 3.5, 0, 4, 1, 0.5, bronze)
     solid('canopy', 0, 3.3, -1.6, 7.4, 0.35, 3.8, frost)
-    solid('roof', 0, 4.6, 7, 6.2, 1.2, 15.6, basalt)
-    solid('ridge cap', 0, 5.3, 7, 6.8, 0.3, 16, frost)
+    solid('roof', 0, 4.6, 8.5, 6.2, 1.2, 18.6, basalt)
+    solid('ridge cap', 0, 5.3, 8.5, 6.8, 0.3, 19, frost)
     part('Inn door lamp', 0, 2.95, -0.38, 1.8, 0.22, 0.2, amber)
 
-    # A sheltered bunk behind the common table, opposite the keeper's counter.
-    solid('counter', 5, 0.55, 9, 4.6, 1.1, 1, bronze)
-    solid('counter slab', 5, 1.15, 9, 4.8, 0.12, 1.15, frost)
-    solid('table', -5, 0.44, 4, 3.6, 0.88, 1.3, bronze)
+    jade = material('Sea felt', (0.07, 0.24, 0.21))
+    plum = material('Heather felt', (0.24, 0.15, 0.28))
+    linen = material('Mineral linen', (0.47, 0.48, 0.42))
+    # The central opening takes a runtime sliding door in spawn_inn_fixtures.
+    for room, x, quilt in [('Guest', -7, jade), ('Survey', 0, plum), ('Keeper', 7, fabric)]:
+        for side in (-1, 1):
+            solid('room wall', x + side * 2.35, 2, 10, 2.3, 4, 0.4, basalt)
+            solid('room jamb', x + side * 1.3, 1.45, 10, 0.2, 2.9, 0.6, bronze)
+        solid('room lintel', x, 3.45, 10, 2.8, 1.1, 0.6, bronze)
+        part(room + ' valance', x, 3.45, 9.66, 2.6, 0.83, 0.1, quilt)
+        part(room + ' light strip', x, 3.15, 9.59, 1.65, 0.09, 0.06, amber)
+        part('Inn hall lamp', x, 3.86, 13.5, 1.2, 0.28, 0.6, amber)
+        part(room + ' mat', x, 0.015, 12, 1.9, 0.03, 3.8, quilt)
+        bed = x - 2
+        solid('bed frame', bed, 0.22, 14, 1.45, 0.44, 2.65, bronze)
+        solid('headboard', bed, 0.56, 15.35, 1.55, 1.12, 0.2, frost)
+        part(room + ' mattress', bed, 0.52, 14, 1.4, 0.16, 2.6, linen)
+        part(room + ' pillow', bed, 0.69, 14.85, 1.12, 0.18, 0.51, linen)
+        part(room + ' quilt', bed, 0.63, 13.66, 1.44, 0.13, 1.95, quilt)
+        for z in (13, 13.18):
+            part(room + ' binding', bed, 0.7, z, 1.44, 0.02, 0.07, linen)
+
+    solid('luggage trunk', -4.65, 0.36, 15.9, 1.65, 0.72, 0.85, frost)
+    for x in (-5.15, -4.15):
+        part('Trunk strap', x, 0.37, 15.9, 0.16, 0.75, 0.88, bronze)
+    solid('survey desk', 1.55, 0.48, 16, 2.8, 0.96, 1.1, frost)
+    part('Survey chart', 1.2, 0.97, 16, 1.52, 0.02, 0.83, linen)
+    for i in range(3):
+        part(
+            'Survey ledger', 2.55, 1.02 + i * 0.12, 16, 0.52, 0.12, 0.72, plum if i % 2 else bronze
+        )
+    solid('linen press', 9.4, 1.15, 15, 1.1, 2.3, 2.7, bronze)
+    for y in (0.4, 1.1, 1.8):
+        part('Folded bedding', 8.82, y, 15, 0.23, 0.52, 2.3, linen)
+
+    # Leave a cross aisle behind the benches and the keeper.
+    solid('counter', 7.45, 0.55, 5.55, 4.6, 1.1, 1, bronze)
+    solid('counter slab', 7.45, 1.15, 5.55, 4.8, 0.12, 1.15, frost)
+    for x in (6, 7.45, 8.9):
+        part('Counter inset', x, 0.58, 5.03, 1.28, 0.74, 0.06, jade)
+    solid('table', -6, 0.44, 4, 3.9, 0.88, 1.3, bronze)
+    part('Stone table top', -6, 0.91, 4, 4.1, 0.1, 1.45, frost)
+    part('Table runner', -6, 0.975, 4, 3.8, 0.03, 0.52, fabric)
     for z in (2.6, 5.4):
-        solid('bench', -5, 0.24, z, 3.2, 0.48, 0.55, frost)
-    solid('bunk screen', -5.5, 1.25, 8, 4.5, 2.5, 0.35, basalt)
-    solid('bed frame', -6.5, 0.22, 11.5, 1.1, 0.44, 2.1, bronze)
-    part('Inn quilt', -6.5, 0.49, 11.5, 1.06, 0.15, 2, fabric)
+        solid('bench', -6, 0.24, z, 3.6, 0.48, 0.6, bronze)
+        part('Bench pad', -6, 0.51, z, 3.5, 0.08, 0.59, jade)
+    for x, z in [(-7, 3.53), (-5.2, 4.47), (-6.7, 4.47)]:
+        cone('Supper bowl', (-109 + x, -500 - z, FLOOR + 1.05), 0.12, 0.18, linen, 0.23)
+    for x in (-6, 8, 8.6):
+        z, base = (4, 0.99) if x < 0 else (5.55, 1.21)
+        cone('Tea urn', (x - 109, -500 - z, FLOOR + base + 0.24), 0.24, 0.48, bronze, 0.16)
+        cone('Urn lid', (x - 109, -500 - z, FLOOR + base + 0.52), 0.18, 0.08, amber, 0.1)
 
 
 def cairn(box, ico, basalt, bronze, pale):
