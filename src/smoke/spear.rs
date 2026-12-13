@@ -249,6 +249,16 @@ fn check_spear_equipment(
         SpearSmoke::Collect | SpearSmoke::Recollect
             if *state.get() == GameState::Playing && !menu.is_open() =>
         {
+            // A fresh arena spawn is empty-handed and starts holstered
+            // (fists undrawn); the trident cycle legitimately re-enters
+            // Collect drawn, so only the first cycle asserts this.
+            if *smoke == SpearSmoke::Collect && !*testing_trident {
+                assert_eq!(
+                    *stance,
+                    WeaponStance::Holstered,
+                    "empty-handed spawn must start holstered"
+                );
+            }
             if inventory.count(weapon) == 1 {
                 if *smoke == SpearSmoke::Recollect {
                     assert_eq!(equipment.get(EquipmentSlot::MainHand), None);

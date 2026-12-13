@@ -668,11 +668,11 @@ fn check_fist_combat(
     );
     match *step {
         ShortswordStep::FistApproach if !menu.is_open() => {
-            if *stance == WeaponStance::Holstered {
-                keys.press(KeyCode::KeyX);
-                return;
-            }
-            assert_eq!(*stance, WeaponStance::Drawn);
+            assert_eq!(
+                *stance,
+                WeaponStance::Drawn,
+                "the sword phase leaves fists drawn for the fist phase"
+            );
             let position = dummy_transform.translation - Vec3::Z * 1.2;
             if transform.translation.xz().distance(position.xz()) > 0.17 {
                 walk(&mut keys, &mut orbit, transform.translation, position);

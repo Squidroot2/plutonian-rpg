@@ -32,9 +32,10 @@ Drawing fists uses the same one-handed combat facing and movement as a drawn wea
 the drawn-fist locomotion block, and the normal main- and off-hand attack bindings,
 with each hand winding up, hitting, and recovering independently.
 A punch follows the existing melee input gates and toggle-frame precedence,
-seeks its clip from the same elapsed time that drives impact (impact frame 5, recovery frame 12 at 24 fps),
+seeks its clip from the same elapsed time that drives impact,
+under the timing contract the fist clip check derives from `SwingKind::Fist.timing()`,
 and is cancelled if the loadout stops qualifying before impact.
-Punch damage is the named base constant `FIST_BASE_DAMAGE` (starting at 1)
+Punch damage is the named base constant `FIST_BASE_DAMAGE`
 through the shared integer Strength rounding,
 so neighboring Strength ranks can deal equal damage;
 Agility advances impact and recovery through the usual weapon-speed scaling.
@@ -50,7 +51,8 @@ Staves are ordinary melee weapons: Strength sets their damage, and they have no 
 The first staff is the Hushcap Staff, cut from a cavern stalk: an entry-level weapon any character can lift.
 Further staves are item catalog entries on the same profile.
 The item catalog supplies damage, reach, and contact radius per item.
-An active swing holds the equipped item ID and attack stats for that hand.
+An active weapon swing holds the equipped item ID and attack stats for that hand;
+a punch holds no item and uses the shared fist stats.
 See [Gameplay Data](gameplay-data.md) for authoring details.
 
 ## Enemy melee

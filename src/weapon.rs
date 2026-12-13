@@ -1701,54 +1701,100 @@ mod tests {
 
     #[test]
     fn agility_advances_punch_impact_and_recovery() {
-        use crate::attributes::{AttributeId, AttributeRanks};
-
-        let speed = AttributeRanks::default()
-            .with_rank(AttributeId::Agility, 100)
-            .weapon_speed();
-        assert!(speed > 1.0);
-        let (impact, recovery) = SwingKind::Fist.timing();
-        let fist = || {
-            let mut attack = WeaponAttack::default();
-            attack.swings[usize::from(Hand::Off)] = Some(Swing {
-                kind: SwingKind::Fist,
-                item: None,
-                stats: FIST_STATS,
-                elapsed: 0.0,
-            });
-            attack
+        use crate::{
+            attributes::{AttributeId, AttributeRanks},
+            combat::Health,
+            player::{CharacterProgress, SavedProgress},
         };
-        // `advance` receives weapon-speed-scaled time, so at high Agility
-        // the wall-clock moments below (impact and recovery divided by
-        // the speed) are reached sooner than at base speed.
-        let mut base = fist();
-        assert_eq!(base.advance(Hand::Off, impact * 0.99), None);
-        assert_eq!(
-            base.advance(Hand::Off, impact * 0.02),
-            Some((SwingKind::Fist, FIST_STATS))
-        );
-        let mut fast = fist();
-        assert_eq!(fast.advance(Hand::Off, impact / speed * 0.99 * speed), None);
-        assert_eq!(
-            fast.advance(Hand::Off, impact / speed * 0.02 * speed),
-            Some((SwingKind::Fist, FIST_STATS)),
-            "impact arrives after impact/speed wall-clock seconds"
-        );
-        assert!(fast.active());
-        assert_eq!(
-            fast.advance(Hand::Off, (recovery - impact) / speed * 0.98 * speed),
-            None
-        );
-        assert!(fast.active());
-        assert_eq!(
-            fast.advance(Hand::Off, recovery / speed * 0.02 * speed),
-            None
+
+        // Drive the real attack system: it scales the frame delta by
+        // `weapon_speed`, so a high-Agility player's punch must land and
+        // finish recovering in fewer frames than a default player's.
+        // Removing that scaling would make the two runs identical.
+        fn frames_to_hit_and_recover(agility: u8) -> (usize, usize) {
+            let mut app = test_app();
+            let world = app.world_mut();
+            world.spawn((
+                PrimaryWindow,
+                Window {
+                    focused: true,
+                    ..default()
+                },
+            ));
+            let mut controller = Player::default();
+            controller.grounded = true;
+            let ranks = AttributeRanks::default().with_rank(AttributeId::Agility, agility);
+            let profile = SavedProgress::capture(&ranks, CharacterProgress::default());
+            let player = world
+                .spawn((
+                    controller,
+                    Transform::default(),
+                    profile.player_components(crate::food::Meal::default()),
+                ))
+                .id();
+            let target = world
+                .spawn((
+                    Health::new(60.0),
+                    RigidBody::Static,
+                    Collider::cuboid(0.7, 1.5, 0.3),
+                    Transform::from_xyz(0.0, 0.0, 1.1),
+                ))
+                .id();
+            world.resource_mut::<Orbit>().yaw = std::f32::consts::PI;
+            world
+                .resource_mut::<NextState<GameState>>()
+                .set(GameState::Playing);
+            for _ in 0..3 {
+                app.update();
+            }
+            let health = |app: &App| {
+                app.world()
+                    .get::<Health>(target)
+                    .expect("the punch target must have health")
+                    .current()
+            };
+            app.world_mut()
+                .resource_mut::<ButtonInput<MouseButton>>()
+                .press(MouseButton::Left);
+            app.update();
+            assert!(
+                player_attack(&app, player)
+                    .current(Hand::Main)
+                    .is_some_and(|swing| swing.is_fist()),
+                "the click must start a punch"
+            );
+            app.world_mut()
+                .resource_mut::<ButtonInput<MouseButton>>()
+                .reset_all();
+            let mut hit_frame = None;
+            let mut recovery_frame = None;
+            for frame in 1..=120 {
+                app.update();
+                if hit_frame.is_none() && health(&app) < 60.0 {
+                    hit_frame = Some(frame);
+                }
+                if !player_attack(&app, player).active() {
+                    recovery_frame = Some(frame);
+                    break;
+                }
+            }
+            (
+                hit_frame.expect("the punch must land within the frame budget"),
+                recovery_frame.expect("the punch must recover within the frame budget"),
+            )
+        }
+
+        let (base_hit, base_recovery) =
+            frames_to_hit_and_recover(AttributeRanks::default().rank(AttributeId::Agility));
+        let (fast_hit, fast_recovery) = frames_to_hit_and_recover(100);
+        assert!(
+            fast_hit < base_hit,
+            "higher Agility must reach punch impact sooner ({fast_hit} < {base_hit} frames)"
         );
         assert!(
-            !fast.active(),
-            "recovery ends after recovery/speed wall-clock seconds"
+            fast_recovery < base_recovery,
+            "higher Agility must finish punch recovery sooner ({fast_recovery} < {base_recovery} frames)"
         );
-        assert!(impact / speed < impact && recovery / speed < recovery);
     }
 
     #[test]
