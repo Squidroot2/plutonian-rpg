@@ -45,7 +45,7 @@ pub(crate) struct StaminaBar;
 #[derive(Component)]
 pub(crate) struct StaminaBarFill;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, VariantArray)]
 pub(crate) enum StaminaThreshold {
     Jump,
     Dodge,
@@ -583,7 +583,7 @@ fn spawn_status_bar(commands: &mut Commands, kind: StatusBarKind, bottom: f32) -
         ))
         .id();
     if matches!(kind, StatusBarKind::Stamina) {
-        for threshold in [StaminaThreshold::Jump, StaminaThreshold::Dodge] {
+        for &threshold in StaminaThreshold::VARIANTS {
             commands.spawn((
                 ChildOf(track),
                 StaminaThresholdMarker(threshold),
@@ -2196,16 +2196,35 @@ mod tests {
             (node.left, color.0, *visibility)
         };
 
-        // Spend to 22.0: above jump (20.0), below dodge (25.0).
+        let costs = *app
+            .world()
+            .get::<MovementCosts>(player)
+            .expect("player movement costs");
+        let max_stamina = app
+            .world()
+            .get::<Stamina>(player)
+            .expect("player stamina")
+            .maximum();
+        let expected_jump = percent(
+            stamina_threshold_percent(costs.jump, max_stamina)
+                .expect("default jump cost has a marker"),
+        );
+        let expected_dodge = percent(
+            stamina_threshold_percent(costs.dodge, max_stamina)
+                .expect("default dodge cost has a marker"),
+        );
+
+        // Spend between jump and dodge costs: jump is affordable, dodge is too low.
+        let between = f64::midpoint(f64::from(costs.jump), f64::from(costs.dodge));
         app.world_mut()
             .get_mut::<Stamina>(player)
             .expect("player stamina")
-            .set_current(22.0);
+            .set_current(between);
         app.update();
         assert_eq!(
             read_marker(&mut app, StaminaThreshold::Jump),
             (
-                percent(20),
+                expected_jump,
                 STAMINA_MARKER_AFFORDABLE_COLOR,
                 Visibility::Inherited
             )
@@ -2213,17 +2232,18 @@ mod tests {
         assert_eq!(
             read_marker(&mut app, StaminaThreshold::Dodge),
             (
-                percent(25),
+                expected_dodge,
                 STAMINA_MARKER_DODGE_LOW_COLOR,
                 Visibility::Inherited
             )
         );
 
-        // Spend to 10.0: below both jump and dodge.
+        // Spend below jump cost: both markers highlight as too low.
+        let below_both = f64::from(costs.jump) * 0.5;
         app.world_mut()
             .get_mut::<Stamina>(player)
             .expect("player stamina")
-            .set_current(10.0);
+            .set_current(below_both);
         app.update();
         assert_eq!(
             read_marker(&mut app, StaminaThreshold::Jump).1,
@@ -2260,6 +2280,15 @@ mod tests {
                 Visibility::Inherited
             )
         );
+
+        // Recover to full: markers fade along with the stamina bar.
+        app.world_mut()
+            .get_mut::<Stamina>(player)
+            .expect("player stamina")
+            .set_current(200.0);
+        app.update();
+        let faded_alpha = read_marker(&mut app, StaminaThreshold::Dodge).1.alpha();
+        assert!(faded_alpha > 0.0 && faded_alpha < STAMINA_MARKER_AFFORDABLE_COLOR.alpha());
     }
 
     #[test]
