@@ -39,7 +39,7 @@ The Listening Flats form a separate shelf beyond the gate.
   The guest room beyond the table keeps the checkpoint away from the busy counter.
   The keeper sleeps behind the counter,
   and the auditor takes the middle room facing the entrance.
-  Its sliding door and collider retract together when the auditor arrives,
+  Its door leaf and collider shift aside in one step when the auditor arrives,
   using the same quest event that makes the debrief available.
   Solid cliff meshes extend around the shelf and join the gate shoulders.
   The terrain and its collider scene load together with the outpost before play begins.

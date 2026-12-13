@@ -43,7 +43,7 @@ pub(crate) const INN_BED: Vec3 = Vec3::new(-117.5, -0.87, 514.0);
 pub(crate) const INN_AUDITOR_POST: Vec3 = Vec3::new(-109.0, -1.46, 514.0);
 
 // Matches the center opening in scripts/blender/crossing.py. The leaf
-// retracts into the partition, taking its collision with it.
+// shifts into the partition in one step, taking its collision with it.
 const DOOR_SIZE: Vec3 = Vec3::new(2.4, 2.9, 0.16);
 const DOOR_CENTER: Vec3 = Vec3::new(-109.0, -0.01, 510.0);
 
