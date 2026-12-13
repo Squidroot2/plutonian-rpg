@@ -226,11 +226,15 @@ impl Stamina {
         self.pool.set_current(value);
     }
 
+    pub(crate) fn maximum(&self) -> f64 {
+        self.pool.maximum()
+    }
+
     pub(crate) fn fraction(&self) -> f64 {
         self.pool.fraction()
     }
 
-    fn can_spend(&self, cost: f32) -> bool {
+    pub(crate) fn can_spend(&self, cost: f32) -> bool {
         self.pool.current() >= f64::from(cost)
     }
 
