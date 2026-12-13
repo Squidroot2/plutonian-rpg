@@ -12,15 +12,8 @@ use crate::{
 };
 use bevy::math::{Mat4, Vec3};
 
-pub(super) const DIRECTIONAL_WALKS: [&str; 7] = [
-    "FistWalkBack",
-    "FistStrafeLeft",
-    "FistStrafeRight",
-    "FistWalkForwardLeft",
-    "FistWalkForwardRight",
-    "FistWalkBackLeft",
-    "FistWalkBackRight",
-];
+const DIRECTIONAL_WALK_START: usize = 4;
+const LOCOMOTION_LEN: usize = 11;
 
 const CLIPS: [(&str, u16); 13] = [
     ("FistIdle", 49),
@@ -57,6 +50,12 @@ pub(super) fn clip_names<'a>() -> impl Iterator<Item = &'a str> {
     CLIPS.iter().map(|&(name, _)| name)
 }
 
+pub(super) fn directional_walk_clips<'a>() -> impl Iterator<Item = &'a str> {
+    CLIPS[DIRECTIONAL_WALK_START..LOCOMOTION_LEN]
+        .iter()
+        .map(|&(name, _)| name)
+}
+
 pub(super) fn check(character: &Model, failures: &mut Failures) {
     for &(name, frames) in &CLIPS {
         check_duration(
@@ -67,45 +66,67 @@ pub(super) fn check(character: &Model, failures: &mut Failures) {
             failures,
         );
     }
-    let Some(arms) = arm_chains(character, failures) else {
+    let parent_map = parents(character, failures);
+    let spine = require_node(character, CHARACTER_MODEL, SPINE_BONE, failures);
+    let Some(arms) = arm_chains(character, &parent_map, spine, failures) else {
         return;
     };
-    let parent_map = parents(character, failures);
     let Some(guard) = check_guard(character, &parent_map, arms, failures) else {
         return;
     };
-    let spine = require_node(character, CHARACTER_MODEL, SPINE_BONE, failures);
     check_punch(
-        character, MAIN_PUNCH, arms[0], arms[1], spine, guard[0], failures,
+        character,
+        &parent_map,
+        MAIN_PUNCH,
+        arms[0],
+        arms[1],
+        spine,
+        guard[0],
+        failures,
     );
     check_punch(
-        character, OFF_PUNCH, arms[1], arms[0], spine, guard[1], failures,
+        character,
+        &parent_map,
+        OFF_PUNCH,
+        arms[1],
+        arms[0],
+        spine,
+        guard[1],
+        failures,
     );
-    check_mirrored_punches(character, arms, failures);
+    check_mirrored_punches(character, &parent_map, arms, failures);
 }
 
-fn arm_chains(character: &Model, failures: &mut Failures) -> Option<[[usize; 3]; 2]> {
+fn arm_chains(
+    character: &Model,
+    parent_map: &[Option<usize>],
+    spine: Option<usize>,
+    failures: &mut Failures,
+) -> Option<[[usize; 3]; 2]> {
     let [right, left] = std::array::from_fn(|side| {
-        let [arm, forearm] = WEAPON_ARM_BONES[side];
-        let grip = [RIGHT_SWORD_GRIP, LEFT_SWORD_GRIP][side];
-        Some([
-            require_node(character, CHARACTER_MODEL, arm, failures)?,
-            require_node(character, CHARACTER_MODEL, forearm, failures)?,
-            require_node(character, CHARACTER_MODEL, grip, failures)?,
-        ])
+        let [arm_name, forearm_name] = WEAPON_ARM_BONES[side];
+        let grip_name = [RIGHT_SWORD_GRIP, LEFT_SWORD_GRIP][side];
+        let arm = require_node(character, CHARACTER_MODEL, arm_name, failures)?;
+        let forearm = require_node(character, CHARACTER_MODEL, forearm_name, failures)?;
+        let grip = require_node(character, CHARACTER_MODEL, grip_name, failures)?;
+        failures.require(
+            spine.is_some() && parent_map[arm] == spine,
+            CHARACTER_MODEL,
+            format!("{arm_name} must follow {SPINE_BONE}"),
+        );
+        failures.require(
+            parent_map[forearm] == Some(arm),
+            CHARACTER_MODEL,
+            format!("{forearm_name} must follow {arm_name}"),
+        );
+        failures.require(
+            parent_map[grip] == Some(forearm),
+            CHARACTER_MODEL,
+            format!("{grip_name} must follow {forearm_name}"),
+        );
+        Some([arm, forearm, grip])
     });
     Some([right?, left?])
-}
-
-fn sample_wrist(
-    character: &Model,
-    poses: &PoseTracks,
-    chain: [usize; 3],
-    frame: u32,
-) -> Result<Mat4, String> {
-    Ok(poses.local(character, chain[0], frame)?
-        * poses.local(character, chain[1], frame)?
-        * poses.local(character, chain[2], frame)?)
 }
 
 fn check_guard(
@@ -117,8 +138,8 @@ fn check_guard(
     let clip = character.animation(IDLE_CLIP)?;
     let poses = PoseTracks::new(clip, failures);
     let [right, left] = match (
-        sample_wrist(character, &poses, arms[0], IDLE_START_FRAME),
-        sample_wrist(character, &poses, arms[1], IDLE_START_FRAME),
+        poses.world_matrix(character, parent_map, arms[0][2], IDLE_START_FRAME),
+        poses.world_matrix(character, parent_map, arms[1][2], IDLE_START_FRAME),
     ) {
         (Ok(right), Ok(left)) => [right, left],
         (Err(error), _) | (_, Err(error)) => {
@@ -131,26 +152,20 @@ fn check_guard(
         CHARACTER_MODEL,
         format!("{IDLE_CLIP}: left and right guard wrists must be mirrored"),
     );
-    for (label, grip) in [("right", arms[0][2]), ("left", arms[1][2])] {
-        match poses.world_matrix(character, parent_map, grip, IDLE_START_FRAME) {
-            Ok(wrist) => {
-                let position = wrist.w_axis;
-                failures.require(
-                    position.y >= MIN_GUARD_HEIGHT_M && position.z >= MIN_GUARD_FORWARD_M,
-                    CHARACTER_MODEL,
-                    format!(
-                        "{IDLE_CLIP}: {label} fist guard must be raised forward at chest height"
-                    ),
-                );
-            }
-            Err(error) => failures.add(CHARACTER_MODEL, error),
-        }
+    for (label, wrist) in [("right", right), ("left", left)] {
+        let position = wrist.w_axis;
+        failures.require(
+            position.y >= MIN_GUARD_HEIGHT_M && position.z >= MIN_GUARD_FORWARD_M,
+            CHARACTER_MODEL,
+            format!("{IDLE_CLIP}: {label} fist guard must be raised forward at chest height"),
+        );
     }
     Some([right, left])
 }
 
 fn check_punch(
     character: &Model,
+    parent_map: &[Option<usize>],
     clip_name: &str,
     active_arm: [usize; 3],
     other_arm: [usize; 3],
@@ -168,7 +183,7 @@ fn check_punch(
         PUNCH_IMPACT_FRAME,
         PUNCH_RECOVERY_FRAME,
     ]
-    .map(|frame| sample_wrist(character, &poses, active_arm, frame));
+    .map(|frame| poses.world_matrix(character, parent_map, active_arm[2], frame));
     let [Ok(start), Ok(windup), Ok(impact), Ok(recovery)] = frames else {
         for result in frames {
             if let Err(error) = result {
@@ -218,7 +233,12 @@ fn check_punch(
     }
 }
 
-fn check_mirrored_punches(character: &Model, arms: [[usize; 3]; 2], failures: &mut Failures) {
+fn check_mirrored_punches(
+    character: &Model,
+    parent_map: &[Option<usize>],
+    arms: [[usize; 3]; 2],
+    failures: &mut Failures,
+) {
     let (Some(main), Some(off)) = (
         character.animation(MAIN_PUNCH),
         character.animation(OFF_PUNCH),
@@ -229,8 +249,8 @@ fn check_mirrored_punches(character: &Model, arms: [[usize; 3]; 2], failures: &m
     let off_poses = PoseTracks::new(off, failures);
     for frame in 0..=PUNCH_RECOVERY_FRAME {
         match (
-            sample_wrist(character, &main_poses, arms[0], frame),
-            sample_wrist(character, &off_poses, arms[1], frame),
+            main_poses.world_matrix(character, parent_map, arms[0][2], frame),
+            off_poses.world_matrix(character, parent_map, arms[1][2], frame),
         ) {
             (Ok(main_wrist), Ok(off_wrist)) => failures.require(
                 mirror(main_wrist).abs_diff_eq(off_wrist, POSITION_TOLERANCE_M),

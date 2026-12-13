@@ -81,7 +81,7 @@ pub(crate) fn check_character(
 fn check_directional_walks(model: &Model, failures: &mut Failures) {
     let root = require_node(model, CHARACTER_MODEL, HOLSTER_ROOT_BONE, failures);
     let legs = LEGS.map(|name| require_node(model, CHARACTER_MODEL, name, failures));
-    for name in directional_walk_clips().chain(fists::DIRECTIONAL_WALKS) {
+    for name in directional_walk_clips().chain(fists::directional_walk_clips()) {
         let Some(clip) = model.animation(name) else {
             continue;
         };

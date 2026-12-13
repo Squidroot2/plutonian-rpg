@@ -2,25 +2,50 @@
 
 import math
 from itertools import pairwise
+from typing import NamedTuple
 
 from mathutils import Matrix, Vector
 
 LOCOMOTION_BASES = ('Idle', 'Walk', 'Run', 'Jump')
-PUNCH_FRAMES = 12
+PUNCH_WINDUP_FRAME = 3
 PUNCH_IMPACT_FRAME = 5
-PUNCH_RECOVERY_FRAME = 12
+PUNCH_FOLLOW_FRAME = 7
+PUNCH_FRAMES = 12
 
-# Hand target in character meters (width, depth, height), then pitch, yaw, roll in degrees.
+
+class WristTarget(NamedTuple):
+    """Hand target in character meters and Euler orientation in degrees."""
+
+    width: float
+    depth: float
+    height: float
+    pitch: float
+    yaw: float
+    roll: float
+
+
 # Side -1 is main hand (right); side +1 is off hand (left).
-GUARD = (0.31, -0.40, 1.12, 12, -16, -8)
+GUARD = WristTarget(width=0.31, depth=-0.40, height=1.12, pitch=12, yaw=-16, roll=-8)
 GUARD_SHOULDER = (0.015, -0.04, 0.0)
 
 PUNCH_KEYFRAMES = (
     (0, GUARD, GUARD_SHOULDER),
-    (3, (0.38, -0.14, 1.07, 18, 18, -14), (0.02, 0.05, -0.01)),
-    (5, (0.18, -0.71, 1.18, 0, -4, 4), (-0.03, -0.11, 0.01)),
-    (7, (0.22, -0.60, 1.15, 4, -8, 0), (-0.015, -0.08, 0.0)),
-    (12, GUARD, GUARD_SHOULDER),
+    (
+        PUNCH_WINDUP_FRAME,
+        WristTarget(width=0.38, depth=-0.14, height=1.07, pitch=18, yaw=18, roll=-14),
+        (0.02, 0.05, -0.01),
+    ),
+    (
+        PUNCH_IMPACT_FRAME,
+        WristTarget(width=0.18, depth=-0.71, height=1.18, pitch=0, yaw=-4, roll=4),
+        (-0.03, -0.11, 0.01),
+    ),
+    (
+        PUNCH_FOLLOW_FRAME,
+        WristTarget(width=0.22, depth=-0.60, height=1.15, pitch=4, yaw=-8, roll=0),
+        (-0.015, -0.08, 0.0),
+    ),
+    (PUNCH_FRAMES, GUARD, GUARD_SHOULDER),
 )
 
 
@@ -30,14 +55,17 @@ def elbow_hint(side):
 
 
 def hand_pose(side, pose, shoulder):
-    width, depth, height, pitch, yaw, roll = pose
     rotation = (
-        Matrix.Rotation(math.radians(side * yaw), 3, 'Z')
-        @ Matrix.Rotation(math.radians(pitch), 3, 'X')
-        @ Matrix.Rotation(math.radians(side * roll), 3, 'Y')
+        Matrix.Rotation(math.radians(side * pose.yaw), 3, 'Z')
+        @ Matrix.Rotation(math.radians(pose.pitch), 3, 'X')
+        @ Matrix.Rotation(math.radians(side * pose.roll), 3, 'Y')
     )
     sx, sy, sz = shoulder
-    return Vector((side * width, depth, height)), rotation, Vector((side * sx, sy, sz))
+    return (
+        Vector((side * pose.width, pose.depth, pose.height)),
+        rotation,
+        Vector((side * sx, sy, sz)),
+    )
 
 
 def sample_punch(frame):
@@ -50,7 +78,7 @@ def sample_punch(frame):
         return after_pose, after_shoulder
     blend = (frame - first) / (last - first)
     blend = blend * blend * (3 - 2 * blend)
-    pose = tuple(a + (b - a) * blend for a, b in zip(before_pose, after_pose))
+    pose = WristTarget(*(a + (b - a) * blend for a, b in zip(before_pose, after_pose)))
     shoulder = tuple(a + (b - a) * blend for a, b in zip(before_shoulder, after_shoulder))
     return pose, shoulder
 
