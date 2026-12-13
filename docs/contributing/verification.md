@@ -227,19 +227,19 @@ then evaluate it on a later tick after the responsible system can react.
 Plain waits for elapsed time remain appropriate when no reaction deadline is asserted.
 
 - `--smoke-test` starts a standalone arena with nearby materials, equipment, a practice dummy, and the keeper and core.
-  It checks tab switching, live physics while the menu is open, inventory quantities, equipped rows, the drop prompt, both polearms' hits and misses, shortsword attachment and hits including simultaneous strikes, and, once both swords are dropped, drawn-fist punches: guard locomotion, solo main- and off-hand hits, simultaneous punches, and reholstering (captures `/tmp/plutonian-fist-guard.png`, `/tmp/plutonian-fist-main-hit.png`, `/tmp/plutonian-fist-off-hit.png`, `/tmp/plutonian-fist-dual-hit.png`).
+  It checks tab switching, live physics while the menu is open, inventory quantities, equipped rows, the drop prompt, both polearms' hits and misses, shortsword attachment and hits including simultaneous strikes, and, once both swords are dropped, drawn-fist punches: guard locomotion, solo main- and off-hand hits, simultaneous punches, and reholstering (captures `plutonian-fist-guard.png`, `plutonian-fist-main-hit.png`, `plutonian-fist-off-hit.png`, `plutonian-fist-dual-hit.png`).
   It also opens the Battery's item popup, checks that it blocks inventory navigation and Drop,
   checks that the preview meshes are visible only to their own camera,
-  captures `/tmp/plutonian-inventory-item-popup.png`,
+  captures `plutonian-inventory-item-popup.png`,
   and checks that dismissing the popup removes the preview camera.
   It also checks a worm pursuit, dodge, bite, and defeat, the Character tab's XP total, armor swaps and attachment during movement, the 640×704 player-menu layout, wall collision, pause/resume, and fall recovery.
-  Before the arena screenshot, it equips the Heal Power and some healing potions, checks that both HUD icons flank the pool bars with the potion count on its icon, captures `/tmp/plutonian-smoke-arena.png`, and removes the setup again.
+  Before the arena screenshot, it equips the Heal Power and some healing potions, checks that both HUD icons flank the pool bars with the potion count on its icon, captures `plutonian-smoke-arena.png`, and removes the setup again.
   After the equipment checks, it verifies that the unarmed player (fists holstered again) faces the direction of travel
   when sprinting right or toward the camera with Shift held.
   After corpse looting, it checks that an ineligible equip shows a dismissible Strength warning and leaves the gear in the bag.
   The short beacon interaction verifies that the carried core has a 3D preview,
   is protected in the bag, is consumed on turn-in, and lights the beacon.
-  With screenshots enabled, it captures the level-up banner and sparks after the beacon turn-in in `/tmp/plutonian-level-up.png`.
+  With screenshots enabled, it captures the level-up banner and sparks after the beacon turn-in as `plutonian-level-up.png`.
   The run prints `SMOKE PASS` and its duration, or reports the current phase if it reaches 60 virtual seconds.
 - `--smoke-world` loads the shipped outpost and walks from the starting tent into the courtyard.
   It saves at the tent bed through the real sleep menu,

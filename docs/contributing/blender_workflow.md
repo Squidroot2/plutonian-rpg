@@ -402,7 +402,7 @@ cargo run --locked --features smoke --bin plutonian-art-preview -- \
 ```
 
 The preview opens a window,
-saves `/tmp/plutonian-art-drawn.png`,
+saves `plutonian-art-drawn.png` in the system temporary directory,
 and exits.
 Pass a third argument to choose another PNG path with an existing parent directory.
 If the local display needs software Vulkan,

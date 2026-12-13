@@ -9,7 +9,9 @@ When `diagnostics` is enabled, `RenderDiagnosticsPlugin` also records per-pass G
 for the overlay and for smoke exit logs (`SMOKE FRAME STATS` and `SMOKE GPU PASS`).
 
 None of the profiling features is on by default,
-so `cargo build --locked` and the release profile are unchanged.
+so the release profile is unchanged.
+Dependency debug information is off in the default dev build,
+while workspace crates keep theirs.
 
 ## Cargo features and profile
 
@@ -52,7 +54,7 @@ BEVY_ASSET_ROOT=. TRACE_CHROME=/tmp/plutonian-trace.json target/profiling/pluton
 
 Run from the repository root so `BEVY_ASSET_ROOT=.` selects this checkout explicitly.
 Without that override, the binary looks beside itself first,
-then in the checkout above `target/profiling/`.
+then in a checkout above its build directory.
 Quit the game normally so Bevy's trace writer can finish the JSON.
 Do not end the capture with `timeout` or a signal.
 Open the file in [Perfetto](https://ui.perfetto.dev) or summarize it as text.

@@ -36,7 +36,11 @@ The first build compiles Bevy and its renderer and can take several minutes.
 
 On Windows, you can also run `cargo build --locked`
 and open `target\debug\plutonian-rpg.exe` directly in the checkout.
-If you move the executable, copy the `assets` and `data` directories beside it.
+This also covers a `--target` build under `target\<triple>\debug`
+and a custom target directory inside the checkout.
+For a target directory outside the checkout or a moved executable,
+set `BEVY_ASSET_ROOT` to the checkout root
+or copy the `assets` and `data` directories beside it.
 Saves and `config.toml` default to `%LOCALAPPDATA%\plutonian-rpg`
 unless you have set an absolute XDG or `HOME` directory.
 
