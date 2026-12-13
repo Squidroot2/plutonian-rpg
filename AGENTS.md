@@ -2,7 +2,7 @@
 
 ## Project Structure & Module Organization
 
-This Linux desktop open-world RPG uses Rust 2024, Bevy 0.20, and Avian 0.8.
+This open-world desktop RPG uses Rust 2024, Bevy 0.20, and Avian 0.8.
   The root package is the game crate: `src/lib.rs` constructs the game and
   registers feature plugins, while `src/main.rs` parses process arguments.
   Tool crates live under `crates/`, including `crates/plutonian-assets`, `crates/plutonian-save`, and `crates/plutonian-validate`.
@@ -76,7 +76,7 @@ Use `#[test]` with descriptive behavior names.
   Test gameplay systems without a renderer.
 
 Run the relevant desktop smoke scenarios for movement, combat, UI, loading, and changes to the smoke drivers themselves.
-  They require a desktop and save screenshots in `/tmp/plutonian-*.png`.
+  They require a desktop and save `plutonian-*.png` screenshots in the system temporary directory.
   For frame-driven checks, separate input, state assertions, and screenshot capture when they depend on different frames.
   Report which scenarios passed, which needed retries, and any that could not run.
 
