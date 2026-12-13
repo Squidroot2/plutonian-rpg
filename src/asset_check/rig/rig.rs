@@ -7,7 +7,7 @@ use super::super::{
     geometry::{primitive_bounds, trs},
     require_node,
 };
-use super::{musket, pistol, powers, spear};
+use super::{fists, musket, pistol, powers, spear};
 use crate::{
     content::{ItemKind, Items},
     equipment::{
@@ -31,7 +31,10 @@ pub(crate) fn check_character(
     gear: Option<&GearExpectations>,
     failures: &mut Failures,
 ) {
-    let expected_base = CLIPS.into_iter().chain(std::iter::once(powers::CAST_CLIP));
+    let expected_base = CLIPS
+        .into_iter()
+        .chain(std::iter::once(powers::CAST_CLIP))
+        .chain(fists::clip_names());
     match gear {
         Some(gear) => check_clip_names(
             CHARACTER_MODEL,
@@ -72,12 +75,13 @@ pub(crate) fn check_character(
         pistol::check(model, models, gear, failures);
     }
     powers::check(model, models, failures);
+    fists::check(model, failures);
 }
 
 fn check_directional_walks(model: &Model, failures: &mut Failures) {
     let root = require_node(model, CHARACTER_MODEL, HOLSTER_ROOT_BONE, failures);
     let legs = LEGS.map(|name| require_node(model, CHARACTER_MODEL, name, failures));
-    for name in directional_walk_clips() {
+    for name in directional_walk_clips().chain(fists::DIRECTIONAL_WALKS) {
         let Some(clip) = model.animation(name) else {
             continue;
         };

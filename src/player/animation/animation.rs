@@ -461,6 +461,12 @@ pub(crate) fn preview_overlay_mask(clip: &str) -> Option<WeaponPoseMask> {
     if clip == "PowerCast" {
         return Some(WeaponPoseMask::BothArms);
     }
+    if clip == "FistMainPunch" {
+        return Some(WeaponPoseMask::Arm(Hand::Main));
+    }
+    if clip == "FistOffPunch" {
+        return Some(WeaponPoseMask::Arm(Hand::Off));
+    }
     ranged_pose::overlay_mask(clip)
 }
 
@@ -895,6 +901,14 @@ mod tests {
         ));
         assert!(matches!(
             preview_overlay_mask("PistolOffReload"),
+            Some(WeaponPoseMask::Arm(Hand::Off))
+        ));
+        assert!(matches!(
+            preview_overlay_mask("FistMainPunch"),
+            Some(WeaponPoseMask::Arm(Hand::Main))
+        ));
+        assert!(matches!(
+            preview_overlay_mask("FistOffPunch"),
             Some(WeaponPoseMask::Arm(Hand::Off))
         ));
     }

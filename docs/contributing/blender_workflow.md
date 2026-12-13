@@ -327,6 +327,33 @@ layered over locomotion so walking continues undisturbed while casting.
 See the [power casting comparisons](../design/images/power-casting-preview.jpg).
 The [powers preview recipe](previews/powers.ron) recreates these views.
 
+## Unarmed fists
+
+Pass `-- --fists` to regenerate the drawn-fist guard locomotion and per-hand punch actions on the existing character rig.
+Use `-- --export --fists` (or `-- --export --character`) to re-export `art/plutonian.blend`.
+Use the existing neutral locomotion block
+(`Idle`, `Walk`, `Run`, `Jump`, `WalkBack`, `StrafeLeft`, `StrafeRight`,
+`WalkForwardLeft`, `WalkForwardRight`, `WalkBackLeft`, and `WalkBackRight`)
+for the holstered empty-handed state.
+Use the eleven-clip drawn-fist locomotion block
+(`FistIdle`, `FistWalk`, `FistRun`, `FistJump`, `FistWalkBack`, `FistStrafeLeft`, `FistStrafeRight`,
+`FistWalkForwardLeft`, `FistWalkForwardRight`, `FistWalkBackLeft`, and `FistWalkBackRight`)
+for the drawn empty-handed guard,
+matching the one-handed combat gait block's coverage and durations.
+Frame numbers below are zero-based at 24 fps.
+
+| Action on `plutonian` | Frames | Art contract |
+| --- | ---: | --- |
+| `FistMainPunch` | 0–12 (0.500 s) | Starts in drawn-fist guard, pulls back into windup at frame 3 (`0.125 s`), snaps forward to contact at frame 5 (`0.208 s`), follows through at frame 7 (`0.292 s`), and returns to guard at frame 12 (`0.500 s`). |
+| `FistOffPunch` | 0–12 (0.500 s) | Mirrored off-hand punch with windup at frame 3 (`0.125 s`), contact at frame 5 (`0.208 s`), follow-through at frame 7 (`0.292 s`), and recovery to guard at frame 12 (`0.500 s`). |
+
+`FistMainPunch` owns only the main-hand arm tracks (`arm-1`, `forearm-1`, `sword_grip_right`),
+and `FistOffPunch` owns only the off-hand arm tracks (`arm1`, `forearm1`, `sword_grip_left`).
+Mask each punch to its own arm (`Arm(Main)` or `Arm(Off)`)
+over the `Fist*` base locomotion so either punch or both punches simultaneously
+play without overriding the opposite arm, legs, or spine.
+The [fists preview recipe](previews/fists.ron) samples the guard, walk, windup, impact, and layered punch poses.
+
 Use `-- --export --plutonian-death` to rebuild the collapse action on the existing shared character rig.
 This mode rewrites `art/plutonian.blend` and exports only `assets/models/plutonian.glb`.
 

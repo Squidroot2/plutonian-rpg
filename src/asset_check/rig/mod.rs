@@ -1,3 +1,4 @@
+mod fists;
 mod musket;
 mod pistol;
 mod powers;

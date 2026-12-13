@@ -24,6 +24,7 @@ import carapace_shield
 import centiworm
 import facets
 import firmament
+import fists
 import gullet_moth
 import musket
 import perimeter
@@ -140,6 +141,7 @@ def character():
     add_pistol_animations(rig)
     add_shield_animations(rig)
     add_power_animations(rig)
+    add_fist_animations(rig)
     save_export('plutonian')
 
 
@@ -311,7 +313,7 @@ def add_spear_joints(rig):
                     lower.add([vertex.index], bend, 'REPLACE')
 
 
-def bend_arm(rig, side, target, shoulder_offset=None):
+def bend_arm(rig, side, target, shoulder_offset=None, elbow_hint=None):
     arm = rig.pose.bones[f'arm{side}']
     forearm = rig.pose.bones[f'forearm{side}']
     shoulder = arm.bone.head_local
@@ -333,7 +335,7 @@ def bend_arm(rig, side, target, shoulder_offset=None):
     upper_length = upper.length * stretch
     lower_length = lower.length * stretch
     along = (upper_length**2 - lower_length**2 + reach.length_squared) / (2 * reach.length)
-    outward = Vector((side, -0.58, 0.22))
+    outward = Vector((side, -0.58, 0.22)) if elbow_hint is None else elbow_hint
     pole = (outward - outward.dot(direction) * direction).normalized()
     elbow = (
         posed_shoulder + along * direction + math.sqrt(max(0, upper_length**2 - along**2)) * pole
@@ -559,10 +561,10 @@ def set_sword_pose(rig, side, pose, frame):
     key_wrist_pose(rig, side, target, rotation, frame)
 
 
-def key_wrist_pose(rig, side, target, rotation, frame, shoulder_offset=None):
+def key_wrist_pose(rig, side, target, rotation, frame, shoulder_offset=None, elbow_hint=None):
     if shoulder_offset is None:
         shoulder_offset = Vector((side * 0.015, -0.025, 0))
-    arm, forearm, lower_pose = bend_arm(rig, side, target, shoulder_offset)
+    arm, forearm, lower_pose = bend_arm(rig, side, target, shoulder_offset, elbow_hint)
     key_arm(arm, forearm, frame)
     key_wrist_rotation(rig, side, forearm, lower_pose, rotation, frame)
 
@@ -861,6 +863,15 @@ def add_power_animations(rig):
             target, rotation = powers.hand_pose(side, powers.sample_track(track, frame))
             key_wrist_pose(rig, side, target, rotation, frame)
     reset_character_pose(rig)
+
+
+def add_fist_locomotion(rig, bases):
+    fists.add_locomotion(rig, bases, copy_locomotion_for_arms, key_wrist_pose, reset_character_pose)
+
+
+def add_fist_animations(rig):
+    add_fist_locomotion(rig, [*fists.LOCOMOTION_BASES, *DIRECTIONAL_WALKS])
+    fists.add_punches(rig, key_wrist_pose, new_action, reset_character_pose)
 
 
 TENT_SOLID = 'Starting tent solid '
@@ -3149,6 +3160,15 @@ def build_powers():
     build_power_effects()
 
 
+def build_fists():
+    bpy.context.preferences.filepaths.save_version = 0
+    bpy.context.preferences.filepaths.file_preview_type = 'NONE'
+    bpy.ops.wm.open_mainfile(filepath=str(ROOT / 'art/plutonian.blend'))
+    rig = next(obj for obj in bpy.context.scene.objects if obj.type == 'ARMATURE')
+    add_fist_animations(rig)
+    save_export('plutonian')
+
+
 def build_locomotion():
     bpy.context.preferences.filepaths.save_version = 0
     bpy.context.preferences.filepaths.file_preview_type = 'NONE'
@@ -3158,6 +3178,7 @@ def build_locomotion():
     add_spear_locomotion(rig, DIRECTIONAL_WALKS)
     add_staff_locomotion(rig, DIRECTIONAL_WALKS)
     add_sword_locomotion(rig, DIRECTIONAL_WALKS)
+    add_fist_locomotion(rig, DIRECTIONAL_WALKS)
     save_export('plutonian')
 
 
@@ -3448,6 +3469,7 @@ ASSET_REGISTRY = (
         rebuild_builder=build_power_effects,
     ),
     AssetEntry('--locomotion', ('plutonian',), build_locomotion, export_all=False),
+    AssetEntry('--fists', ('plutonian',), build_fists, export_selector=True, export_all=False),
     AssetEntry('--pillars', ('collision',), add_pillar_collision, export_all=False),
     AssetEntry('--ground', ('outpost', 'collision'), build_grounded_sources, export_all=False),
     AssetEntry('--plutonian-death', ('plutonian',), None, export_only=True, export_all=False),

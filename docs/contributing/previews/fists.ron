@@ -1,0 +1,64 @@
+#![enable(implicit_some)]
+
+(
+    shots: {
+        "guard-front": (
+            mount: Actor,
+            view: Front,
+            pose: (clip: "FistIdle", frame: 1),
+        ),
+        "guard-back": (
+            mount: Actor,
+            view: Back,
+            pose: (clip: "FistIdle", frame: 1),
+        ),
+        "guard-shoulder": (
+            mount: Actor,
+            view: Shoulder,
+            pose: (clip: "FistIdle", frame: 1),
+        ),
+        "walk": (
+            mount: Actor,
+            view: Front,
+            pose: (clip: "FistWalk", frame: 12),
+        ),
+        "windup": (
+            mount: Actor,
+            view: Front,
+            pose: (clip: "FistMainPunch", frame: 3),
+        ),
+        "impact-front": (
+            mount: Actor,
+            view: Front,
+            pose: (clip: "FistMainPunch", frame: 5),
+        ),
+        "impact-back": (
+            mount: Actor,
+            view: Back,
+            pose: (clip: "FistMainPunch", frame: 5),
+        ),
+        "off-impact": (
+            mount: Actor,
+            view: Front,
+            pose: (clip: "FistOffPunch", frame: 5),
+        ),
+        "punch-walk": (
+            mount: Actor,
+            view: Front,
+            pose: (
+                clip: "FistWalk",
+                frame: 12,
+                overlay: (clip: "FistMainPunch", frame: 5),
+            ),
+        ),
+        "punch-shoulder": (
+            mount: Actor,
+            view: Shoulder,
+            pose: (
+                clip: "FistIdle",
+                frame: 1,
+                overlay: (clip: "FistMainPunch", frame: 5),
+            ),
+        ),
+    },
+)
