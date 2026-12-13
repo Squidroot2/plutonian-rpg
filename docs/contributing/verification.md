@@ -302,7 +302,7 @@ cargo run --locked --bin plutonian-shots --features smoke -- --map --out /tmp/pl
 ```
 
 This writes `map-fresh.png` (Nivalis only),
-`map-partly-explored.png` (South Basin and the latest-discovery label),
+`map-partly-explored.png` (Hushcap Caverns and the latest-discovery label),
 and `map-relay-loaded.png` (the interior pin after loading the golden Relay checkpoint).
 Use the PNGs to review layout and compare changes.
 

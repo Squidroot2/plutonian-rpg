@@ -88,7 +88,6 @@ pub(crate) enum QuestAction {
     AcceptedOrlaCooking,
     AteBraisedWorm,
     ReportedOrlaCooking,
-    DiscoveredCrossing,
     DiscoveredOverlook,
     AcceptedIseraWalk,
     ReportedIseraWalk,
@@ -1172,7 +1171,6 @@ mod tests {
             AcceptedOrlaCooking,
             AteBraisedWorm,
             ReportedOrlaCooking,
-            DiscoveredCrossing,
             DiscoveredOverlook,
             AcceptedIseraWalk,
             ReportedIseraWalk,
@@ -1191,8 +1189,8 @@ mod tests {
         ];
         // With more than 16 variants, bitcode stores one byte per action.
         let encoded = [
-            40, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
-            23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39,
+            39, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
+            23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38,
         ];
         assert_eq!(bitcode::encode(&current), encoded);
         assert_eq!(
@@ -1454,9 +1452,8 @@ mod tests {
     }
 
     #[test]
-    fn pre_quest_discoveries_settle_the_walk_objectives_on_acceptance() {
+    fn pre_quest_discovery_settles_the_walk_objective_on_acceptance() {
         let mut journal = test_journal();
-        journal.record(QuestAction::DiscoveredCrossing);
         journal.record(QuestAction::DiscoveredOverlook);
         journal.record(QuestAction::CaravanArrived);
         assert_eq!(journal.status(SECOND_LIGHT), None);
@@ -1468,7 +1465,7 @@ mod tests {
             .find(|(quest, _)| quest.id == SECOND_LIGHT)
             .expect("accepted walk")
             .1;
-        assert_eq!(walk.completed, [0, 1]);
+        assert_eq!(walk.completed, [0]);
 
         journal.record(QuestAction::ReportedIseraWalk);
         assert!(journal.is_complete(SECOND_LIGHT));

@@ -43,7 +43,6 @@ const ORLA: &str = NpcId::Orla.key();
 const ISERA: &str = NpcId::Isera.key();
 const VEY: &str = NpcId::Vey.key();
 const AUDITOR: &str = NpcId::Auditor.key();
-pub(crate) const CROSSING_LOCATION_ID: LocationId = LocationId::new("crossing");
 pub(crate) const OVERLOOK_LOCATION_ID: LocationId = LocationId::new("overlook");
 pub(crate) const INN_LOCATION_ID: LocationId = LocationId::new("inn");
 // Keep a saveable actor outside the playable surface until the echoes finish.
@@ -496,7 +495,7 @@ fn spawn_stationed_speaker(
     });
 }
 
-/// Record crossing, inn, and overlook discoveries during Campaign runs.
+/// Record inn and overlook discoveries during Campaign runs.
 pub(crate) fn sync_crossing_discoveries(
     journal: &mut QuestJournal,
     discovered: &DiscoveredLocations,
@@ -504,11 +503,6 @@ pub(crate) fn sync_crossing_discoveries(
 ) {
     if layout != WorldLayout::Campaign {
         return;
-    }
-    if discovered.0.contains(&CROSSING_LOCATION_ID)
-        && !journal.has_occurred(QuestAction::DiscoveredCrossing)
-    {
-        journal.record(QuestAction::DiscoveredCrossing);
     }
     if discovered.0.contains(&INN_LOCATION_ID) && !journal.has_occurred(QuestAction::DiscoveredInn)
     {

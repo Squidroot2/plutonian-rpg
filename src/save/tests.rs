@@ -203,7 +203,7 @@ fn sleep_without_saving_advances_clock_heals_and_renews_without_checkpoint() {
             .expect("living actor health")
             .set_current(1.0);
     }
-    let discovered = ContentId::new("south_basin");
+    let discovered = ContentId::new("hushcap_caverns");
     world
         .actor_data_mut::<DiscoveredLocations>()
         .0
@@ -2518,7 +2518,7 @@ fn discovered_locations_survive_bed_save_and_reload() {
     world
         .actor_data_mut::<DiscoveredLocations>()
         .0
-        .insert(ContentId::new("crossing"));
+        .insert(ContentId::new("old_relay"));
     let saved = read_save(&dir.path()).expect("reload saved discoveries");
     assert_eq!(
         saved.discovered_locations.0,
@@ -5809,7 +5809,7 @@ fn interior_bed_world(path: PathBuf) -> InteriorBedFixture {
         .get_mut::<Health>(player)
         .expect("player health")
         .set_current(1.0);
-    world.actor_data_mut::<LastDiscovery>().0 = Some(ContentId::new("south_basin"));
+    world.actor_data_mut::<LastDiscovery>().0 = Some(ContentId::new("hushcap_caverns"));
     let resident_worm = find_encounter(
         &mut world,
         EncounterId::Added(ContentId::new("worm_nest_vestibule_west_worm")),

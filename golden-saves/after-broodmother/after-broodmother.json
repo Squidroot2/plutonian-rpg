@@ -93,7 +93,6 @@
   },
   "discovered_locations": [
     "nivalis",
-    "south_basin",
     "worm_nest"
   ],
   "dungeons": {
@@ -613,7 +612,7 @@
     "npc_contributions": [],
     "player": 150
   },
-  "format_version": 41,
+  "format_version": 42,
   "inventory": {
     "entries": [
       {

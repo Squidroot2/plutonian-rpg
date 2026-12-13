@@ -82,11 +82,9 @@
   "collected_pickups": [],
   "corpse_loot": {},
   "discovered_locations": [
-    "crossing",
     "hushcap_caverns",
     "nivalis",
-    "old_relay",
-    "south_basin"
+    "old_relay"
   ],
   "dungeons": {
     "old_relay": {
@@ -763,7 +761,7 @@
     "npc_contributions": [],
     "player": 216
   },
-  "format_version": 41,
+  "format_version": 42,
   "inventory": {
     "entries": [],
     "next_key": 2
