@@ -157,12 +157,12 @@ and settles defeated corpses onto walkable cavern floor after `CombatSystems::Re
   `guard::sync_gait` follows shared ground movement ([`src/guard.rs`](../../src/guard.rs)).
 - `CrossingPlugin` chains gate lift, staging, caravan movement, villager settlement and auditor placement in `CaravanArrivalSystems`,
   so the caravan parks before villagers start heading home ([`src/crossing/crossing.rs`](../../src/crossing/crossing.rs)).
-  `walk_home` follows `caravan::settle_villagers` and precedes `enemy::move_ground_enemies`.
+  `walk_home` follows `caravan::place_auditor` and precedes `enemy::move_ground_enemies`.
   `animate_homeward` follows shared ground movement and precedes `nemi::move_fleeing_actors` ([`src/crossing/village.rs`](../../src/crossing/village.rs)),
   which also follows `player::movement` ([`src/nemi/nemi.rs`](../../src/nemi/nemi.rs)).
 - `CombatPlugin` schedules `tick_protection`, the chain `recover_health` → `recover_uumma` → `tick_recovery_wait`, and `expire_corpses` on the fixed clock ([`src/combat.rs`](../../src/combat.rs)).
   All the fixed-step work above is gated on `Playing`.
-  Open dialogue inhibits the enemy planning/movement chain, guard planning, homeward movement and gait, and combat timers.
+  Open dialogue inhibits the enemy planning/movement chain, guard planning, homeward movement (while homeward gait sets idle), and combat timers.
 
 ## Interactions, combat and progression
 
@@ -259,7 +259,8 @@ After `ExperienceUpdates`,
 [the overlook encounter](../../src/crossing/overlook.rs) checks sightlines,
 plays spatial echoes and directs the auditor's ground movement.
 Opening dialogue after interaction keeps the triggering frame's input out of the new conversation.
-The fixed placement pass waits for dialogue to close before moving the auditor to the courtyard.
+The fixed placement pass waits for dialogue to close before starting the auditor's walk to the courtyard,
+and places the auditor at the inn station after any sleep past the meeting day.
 
 The experience award triggers `LevelGained` only when the award advances the player,
 driving the banner and burst in [`src/level_up.rs`](../../src/level_up.rs)

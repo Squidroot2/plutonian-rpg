@@ -360,7 +360,7 @@
                 transitions: [(when: Action(SpokeToAuditor), to: Complete)],
             ),
         ],
-        completion: "You met the Gelida Survey auditor keeping watch at the overlook. They took your account of the pacing light and are headed to Nivalis to interview the caravan.",
+        completion: "You met the Gelida Survey auditor keeping watch at the overlook. They took your account of the pacing light and are headed to Nivalis to speak with Nemi and the caravan.",
     ),
     (
         id: "inn_debrief",
@@ -381,7 +381,7 @@
             (
                 id: "meet_at_inn",
                 title: "Meet the auditor at the inn",
-                directions: "The auditor interviews the caravan in Nivalis today and keeps post at the inn from tomorrow. Sleep, then find them standing at the inn.",
+                directions: "The auditor is conferring with Nemi in Nivalis today and keeps post at the inn from tomorrow. Sleep, then find them standing at the inn.",
                 transitions: [(when: Occurred(AuditorAtInn), to: Objective("debrief_auditor"))],
             ),
             (

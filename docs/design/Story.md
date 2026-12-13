@@ -62,13 +62,13 @@ heir to the first survey crews,
 in Nivalis's country to investigate the phenomenon itself.
 They apologize for the startle,
 take the player's account,
-and say they are headed to Nivalis to interview the caravan,
+and say they are headed to Nivalis to speak with Nemi and the caravan,
 naming an inn down the crossing road
 as the place to meet again tomorrow.
-No one in the caravan has met them yet,
-so their questions will arrive in Nivalis as a stranger's.
-On the day of the meeting the auditor stands among the parked wagons in Nivalis,
-interviewing the caravan,
+No one in Nivalis has met them yet,
+so their questions will arrive as a stranger's.
+On the day of the meeting the auditor stands in front of Nemi in Nivalis,
+conferring with him,
 and from the next day on they keep their post at the inn down the crossing road.
 There the player debriefs them properly:
 the player reports what kept pace out on the road west,

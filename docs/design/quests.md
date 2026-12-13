@@ -237,8 +237,10 @@ The [crossing inn](locations.md) is a discoverable stop beyond the overlook spur
 Completing *The Traveler on the Overlook* starts *Debrief at the Inn* at once,
 with no other prerequisite beyond the meeting itself.
 The auditor's residency follows the meeting day, not the player's position:
-on the meeting day they stand in the Nivalis courtyard among the parked wagons,
-interviewing the caravan,
+when the meeting dialogue closes on the meeting day,
+the auditor walks back from the overlook or valley floor along the road
+to stand in front of Nemi in Nivalis,
+conferring with him,
 and from the next day on they stand at the inn station point,
 after any sleep anywhere.
 The meeting day is persisted in the checkpoint's world state,
@@ -267,7 +269,7 @@ their death fails an active debrief,
 hides an unstarted one,
 and no doom notice fires.
 The in-world placement is ambient only:
-the caravan's own dialogue is unchanged by the auditor's presence among them.
+neither Nemi's nor the caravan's own dialogue is changed by the auditor's arrival in Nivalis.
 
 ## The Worm Nest
 

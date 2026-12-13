@@ -7,6 +7,7 @@ use crate::{
     content::{ContentId, Items, LocationId, NpcId, Npcs},
     crafting::{BRAISED_WORM_RECIPE, HEALING_POTION_RECIPE},
     dialogue::{Dialogue, DialogueContextMut, DialogueRegistry, ReplyId},
+    enemy::GroundMovement,
     equipment::bind_equipment_attachments,
     experience::DiscoveredLocations,
     inventory::ItemKind,
@@ -47,9 +48,10 @@ pub(crate) const OVERLOOK_LOCATION_ID: LocationId = LocationId::new("overlook");
 pub(crate) const INN_LOCATION_ID: LocationId = LocationId::new("inn");
 // Keep a saveable actor outside the playable surface until the echoes finish.
 pub(super) const OFFSTAGE: Vec3 = Vec3::new(-145.0, 0.0, 70.0);
-/// The auditor's post among the parked wagons in the Nivalis courtyard on
-/// the meeting day, interviewing the caravan (feet origin, grounded by probe).
-pub(crate) const COURTYARD_AUDITOR_POST: Vec3 = Vec3::new(-30.0, 2.0, 22.6);
+/// The auditor's standing post in Nivalis on the meeting day, facing Nemi
+/// at conversational distance (feet origin, grounded by probe).
+pub(crate) const COURTYARD_AUDITOR_POST: Vec3 = Vec3::new(3.86, 0.0, 0.58);
+pub(crate) const COURTYARD_AUDITOR_FACING: Vec3 = Vec3::new(-0.86, 0.0, -1.58);
 const TOVAN_PURSE: u64 = 300;
 const GREETINGS: &str = "greetings";
 const TOVAN_GREETED: ReplyId = ReplyId("tovan_greeted");
@@ -265,9 +267,9 @@ fn greet_tovan(context: &mut DialogueContextMut<'_>) -> ReplyId {
     }
 }
 
-/// Where the auditor stands: offstage before the meeting, the Nivalis
-/// courtyard among the parked wagons on the meeting day, and the inn
-/// station point from the next day on.
+/// Where the auditor stands: offstage before the meeting, in front of
+/// Nemi in Nivalis on the meeting day, and at the inn station point
+/// from the next day on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum AuditorPost {
     Offstage,
@@ -279,7 +281,7 @@ impl AuditorPost {
     fn pose(self) -> (Vec3, Vec3) {
         match self {
             Self::Offstage => (OFFSTAGE, Vec3::Z),
-            Self::Courtyard => (COURTYARD_AUDITOR_POST, Vec3::NEG_Z),
+            Self::Courtyard => (COURTYARD_AUDITOR_POST, COURTYARD_AUDITOR_FACING),
             Self::Inn => (super::INN_AUDITOR_POST, Vec3::NEG_Z),
         }
     }
@@ -307,10 +309,12 @@ fn auditor_post_for(meeting_complete: bool, meeting_day: Option<u32>, day: u32) 
 
 const AUDITOR_PROBE_LIFT_M: f32 = 1.0;
 const AUDITOR_PROBE_RANGE_M: f32 = 5.0;
+const COURTYARD_ARRIVAL_TOLERANCE_M: f32 = 0.5;
 
-/// Stamp the meeting day once the meeting completes, then stand the
-/// auditor at the post that day implies. Dead or fleeing auditors are
-/// left where they are; a deferred move retries once they are calm.
+/// Stamp the meeting day once the meeting completes, then walk the
+/// auditor to the courtyard on the meeting day or stand them at the inn
+/// from the next day on. Dead or fleeing auditors are left where they
+/// are; a deferred move retries once they are calm.
 pub(super) fn place_auditor(
     dialogue: Res<Dialogue>,
     mut clock: ResMut<RespawnClock>,
@@ -319,12 +323,17 @@ pub(super) fn place_auditor(
     mut auditors: Query<(
         Entity,
         &mut Transform,
-        &FleeState,
+        &mut Visibility,
+        &mut FleeState,
+        &mut NpcGait,
         &mut AuditorPlacement,
+        Option<&mut GroundMovement>,
+        Has<village::Homebound>,
         Has<Dead>,
     )>,
     players: Query<Entity, With<Player>>,
     spatial: SpatialQuery,
+    mut commands: Commands,
 ) {
     if *layout != WorldLayout::Campaign {
         return;
@@ -340,7 +349,18 @@ pub(super) fn place_auditor(
     let desired = auditor_post_for(meeting_complete, clock.auditor_meeting_day(), clock.day());
     let (post, facing) = desired.pose();
     let player = players.iter().next();
-    for (entity, mut transform, flee, mut placement, dead) in &mut auditors {
+    for (
+        entity,
+        mut transform,
+        mut visible,
+        mut flee,
+        mut gait,
+        mut placement,
+        movement,
+        has_homebound,
+        dead,
+    ) in &mut auditors
+    {
         if placement.applied == Some(desired) || dead || !flee.can_talk() {
             continue;
         }
@@ -348,6 +368,25 @@ pub(super) fn place_auditor(
             transform.translation = OFFSTAGE;
             placement.applied = Some(desired);
             continue;
+        }
+        if desired == AuditorPost::Courtyard {
+            if has_homebound {
+                placement.applied = Some(desired);
+                continue;
+            }
+            if transform.translation.xz().distance(post.xz()) > COURTYARD_ARRIVAL_TOLERANCE_M {
+                visible.set_if_neq(Visibility::Inherited);
+                if let Some(mut walk) = movement {
+                    walk.destination = None;
+                } else {
+                    commands.entity(entity).insert(village::travel());
+                }
+                commands
+                    .entity(entity)
+                    .insert(village::auditor_homebound(transform.translation));
+                placement.applied = Some(desired);
+                continue;
+            }
         }
         // Exclude the auditor too: after a restore it may already stand at
         // this post, and the ray would otherwise land on its own capsule.
@@ -357,6 +396,17 @@ pub(super) fn place_auditor(
             .unwrap_or(transform.translation.y);
         transform.translation = Vec3::new(post.x, y, post.z);
         transform.rotation = ground_heading(facing);
+        visible.set_if_neq(Visibility::Inherited);
+        flee.set_residence(transform.translation, None);
+        if let Some(mut walk) = movement {
+            walk.destination = None;
+        }
+        if has_homebound {
+            commands
+                .entity(entity)
+                .remove::<(village::Homebound, GroundMovement)>();
+        }
+        gait.set_if_neq(NpcGait::Idle);
         placement.applied = Some(desired);
         if desired == AuditorPost::Inn {
             journal.record(QuestAction::AuditorAtInn);

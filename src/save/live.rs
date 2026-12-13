@@ -473,7 +473,10 @@ pub(crate) fn capture_area_records(world: &mut World, area: Area) {
                     flee: flee
                         .map_or_else(|| FleeState::civilian().snapshot(), FleeState::snapshot),
                     player_contributed: reward.is_some_and(|reward| reward.player_contributed),
-                    homebound: homebound.map(Homebound::snapshot),
+                    homebound: (!dead)
+                        .then_some(homebound)
+                        .flatten()
+                        .map(Homebound::snapshot),
                 },
             );
         }
@@ -664,6 +667,15 @@ fn restore_npcs(world: &mut World, state: &LiveAreaState, mode: LiveRestoreMode)
             reward.player_contributed = record.player_contributed;
         }
         settle_restored_resident(world, entity, id, record);
+        if id == NpcId::Auditor
+            && !actor.dead
+            && let Some(homebound) = &record.homebound
+        {
+            world.entity_mut(entity).insert((
+                Homebound::for_npc_at(id, Vec3::from_array(actor.position), homebound),
+                crate::crossing::village::travel(),
+            ));
+        }
         let mut commands = world.entity_mut(entity);
         if actor.dead {
             commands.insert((Dead, RestoredCorpse)).remove::<Collider>();
