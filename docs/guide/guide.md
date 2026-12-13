@@ -167,6 +167,8 @@ your level, and progress toward the next level.
 New characters start at rank 10; attribute ranks cap at 100.
 Endurance increases stamina and carrying capacity.
 Agility reduces jump and dodge stamina costs and speeds up weapon attacks.
+Ticks on the stamina bar mark the jump and dodge costs;
+a tick highlights amber for jump or coral for dodge when stamina is too low for that action.
 Spend available attribute points with **+**.
 Each level gained awards three points.
 When you level up, a banner shows your new level and the points you earned,

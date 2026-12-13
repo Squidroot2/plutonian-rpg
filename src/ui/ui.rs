@@ -5,6 +5,7 @@ use strum::VariantArray;
 
 use crate::{
     GameState,
+    attributes::MovementCosts,
     camera::{Orbit, orbit_forward},
     combat::{Health, Uumma},
     content::{Items, Locations, RegionCache},
@@ -44,6 +45,15 @@ pub(crate) struct StaminaBar;
 #[derive(Component)]
 pub(crate) struct StaminaBarFill;
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug, VariantArray)]
+pub(crate) enum StaminaThreshold {
+    Jump,
+    Dodge,
+}
+
+#[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct StaminaThresholdMarker(pub(crate) StaminaThreshold);
+
 #[derive(Component)]
 pub(super) struct StatusBar {
     pub(super) kind: StatusBarKind,
@@ -75,6 +85,10 @@ impl StatusBarKind {
 const BAR_FADE_SECONDS: f32 = 0.65;
 pub(crate) const BAR_TRACK_COLOR: Color = Color::srgb(0.045, 0.065, 0.09);
 const BAR_BORDER_COLOR: Color = Color::srgb(0.30, 0.38, 0.44);
+const STAMINA_MARKER_WIDTH_PX: f32 = 2.0;
+const STAMINA_MARKER_AFFORDABLE_COLOR: Color = Color::srgba(0.95, 0.98, 1.0, 0.55);
+const STAMINA_MARKER_JUMP_LOW_COLOR: Color = Color::srgb(0.98, 0.78, 0.25);
+const STAMINA_MARKER_DODGE_LOW_COLOR: Color = Color::srgb(0.96, 0.42, 0.30);
 pub(crate) const STATUS_BAR_TRACK_WIDTH_PX: f32 = 368.0;
 const STATUS_BAR_HEIGHT_PX: f32 = 10.0;
 const STATUS_BAR_GAP_PX: f32 = 4.0;
@@ -568,6 +582,26 @@ fn spawn_status_bar(commands: &mut Commands, kind: StatusBarKind, bottom: f32) -
             Pickable::IGNORE,
         ))
         .id();
+    if matches!(kind, StatusBarKind::Stamina) {
+        for &threshold in StaminaThreshold::VARIANTS {
+            commands.spawn((
+                ChildOf(track),
+                StaminaThresholdMarker(threshold),
+                Node {
+                    position_type: PositionType::Absolute,
+                    top: px(0),
+                    bottom: px(0),
+                    width: px(STAMINA_MARKER_WIDTH_PX),
+                    margin: UiRect::left(px(-STAMINA_MARKER_WIDTH_PX / 2.0)),
+                    left: percent(0),
+                    ..default()
+                },
+                BackgroundColor(STAMINA_MARKER_AFFORDABLE_COLOR),
+                Visibility::Inherited,
+                Pickable::IGNORE,
+            ));
+        }
+    }
     commands.entity(bar).insert(StatusBar {
         kind,
         track,
@@ -1062,13 +1096,85 @@ pub(super) fn camera_bearing(yaw: f32) -> (u16, &'static str) {
     (degrees, DIRECTIONS[direction])
 }
 
+fn stamina_threshold_percent(cost: f32, maximum: f64) -> Option<f32> {
+    if cost <= 0.0 || maximum <= 0.0 {
+        return None;
+    }
+    let percentage = (f64::from(cost) / maximum * 100.0).clamp(0.0, 100.0);
+    Some(
+        percentage
+            .checked_as::<f32>()
+            .expect("stamina threshold percentage fits in f32"),
+    )
+}
+
+fn stamina_marker_color(kind: StaminaThreshold, affordable: bool, opacity: f32) -> Color {
+    let base = if affordable {
+        STAMINA_MARKER_AFFORDABLE_COLOR
+    } else {
+        match kind {
+            StaminaThreshold::Jump => STAMINA_MARKER_JUMP_LOW_COLOR,
+            StaminaThreshold::Dodge => STAMINA_MARKER_DODGE_LOW_COLOR,
+        }
+    };
+    base.with_alpha(base.alpha() * opacity)
+}
+
+fn refresh_stamina_markers(
+    stamina: &Stamina,
+    costs: &MovementCosts,
+    opacity: f32,
+    markers: &mut Query<
+        (
+            &StaminaThresholdMarker,
+            &mut Node,
+            &mut BackgroundColor,
+            &mut Visibility,
+        ),
+        (Without<StatusBarTrack>, Without<StatusBar>),
+    >,
+) {
+    let maximum = stamina.maximum();
+    for (marker, mut node, mut color, mut visibility) in markers {
+        let cost = match marker.0 {
+            StaminaThreshold::Jump => costs.jump,
+            StaminaThreshold::Dodge => costs.dodge,
+        };
+        let Some(pct) = stamina_threshold_percent(cost, maximum) else {
+            visibility.set_if_neq(Visibility::Hidden);
+            continue;
+        };
+        visibility.set_if_neq(Visibility::Inherited);
+        let left = percent(pct);
+        if node.left != left {
+            node.left = left;
+        }
+        let affordable = stamina.can_spend(cost);
+        color.set_if_neq(BackgroundColor(stamina_marker_color(
+            marker.0, affordable, opacity,
+        )));
+    }
+}
+
 pub(super) fn refresh_status_bars(
     state: Res<State<GameState>>,
     time: Res<Time>,
-    player: Query<(&Health, &Stamina, Option<&Uumma>), With<Player>>,
+    player: Query<(&Health, &Stamina, &MovementCosts, Option<&Uumma>), With<Player>>,
     mut bars: Query<(&mut StatusBar, &mut Visibility)>,
     mut track: Query<(&mut BackgroundColor, &mut BorderColor), With<StatusBarTrack>>,
-    mut fill: Query<(&mut Node, &mut BackgroundColor), Without<StatusBarTrack>>,
+    mut fill: Query<
+        (&mut Node, &mut BackgroundColor),
+        (Without<StatusBarTrack>, Without<StaminaThresholdMarker>),
+    >,
+    mut markers: Query<
+        (
+            &StaminaThresholdMarker,
+            &mut Node,
+            &mut BackgroundColor,
+            &mut Visibility,
+        ),
+        (Without<StatusBarTrack>, Without<StatusBar>),
+    >,
 ) {
     let player = player.single().ok();
     let show_bars = matches!(
@@ -1082,7 +1188,7 @@ pub(super) fn refresh_status_bars(
             | GameState::Crafting
     );
     for (mut bar, mut visibility) in &mut bars {
-        let amount = player.and_then(|(health, stamina, uumma)| match bar.kind {
+        let amount = player.and_then(|(health, stamina, _, uumma)| match bar.kind {
             StatusBarKind::Health => (health.maximum() > 0.0).then(|| 100.0 * health.fraction()),
             StatusBarKind::Stamina => Some(100.0 * stamina.fraction()),
             StatusBarKind::Uumma => uumma
@@ -1121,6 +1227,11 @@ pub(super) fn refresh_status_bars(
             fill_color.set_if_neq(BackgroundColor(
                 bar.kind.fill_color().with_alpha(bar.opacity),
             ));
+            if matches!(bar.kind, StatusBarKind::Stamina)
+                && let Some((_, stamina, costs, _)) = player
+            {
+                refresh_stamina_markers(stamina, costs, bar.opacity, &mut markers);
+            }
         }
     }
 }
@@ -2048,6 +2159,136 @@ mod tests {
             .single(world)
             .expect("HUD setup must spawn one health bar");
         assert_eq!(*visibility, Visibility::Inherited);
+    }
+
+    #[test]
+    fn stamina_threshold_percent_maps_cost_and_hides_zero() {
+        assert_eq!(stamina_threshold_percent(20.0, 100.0), Some(20.0));
+        assert_eq!(stamina_threshold_percent(25.0, 100.0), Some(25.0));
+        assert_eq!(stamina_threshold_percent(150.0, 100.0), Some(100.0));
+        assert_eq!(stamina_threshold_percent(0.0, 100.0), None);
+        assert_eq!(stamina_threshold_percent(20.0, 0.0), None);
+    }
+
+    #[test]
+    fn stamina_bar_markers_track_costs_and_highlight_when_stamina_is_too_low() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin))
+            .insert_state(GameState::Playing)
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+                125,
+            )))
+            .add_systems(Startup, setup)
+            .add_systems(Update, refresh_status_bars);
+        let player = app.world_mut().spawn(Player::default()).id();
+        let read_marker = |app: &mut App, kind: StaminaThreshold| {
+            let world = app.world_mut();
+            let (_, node, color, visibility) = world
+                .query::<(
+                    &StaminaThresholdMarker,
+                    &Node,
+                    &BackgroundColor,
+                    &Visibility,
+                )>()
+                .iter(world)
+                .find(|(marker, _, _, _)| marker.0 == kind)
+                .expect("stamina threshold marker");
+            (node.left, color.0, *visibility)
+        };
+
+        let costs = *app
+            .world()
+            .get::<MovementCosts>(player)
+            .expect("player movement costs");
+        let max_stamina = app
+            .world()
+            .get::<Stamina>(player)
+            .expect("player stamina")
+            .maximum();
+        let expected_jump = percent(
+            stamina_threshold_percent(costs.jump, max_stamina)
+                .expect("default jump cost has a marker"),
+        );
+        let expected_dodge = percent(
+            stamina_threshold_percent(costs.dodge, max_stamina)
+                .expect("default dodge cost has a marker"),
+        );
+
+        // Spend between jump and dodge costs: jump is affordable, dodge is too low.
+        let between = f64::midpoint(f64::from(costs.jump), f64::from(costs.dodge));
+        app.world_mut()
+            .get_mut::<Stamina>(player)
+            .expect("player stamina")
+            .set_current(between);
+        app.update();
+        assert_eq!(
+            read_marker(&mut app, StaminaThreshold::Jump),
+            (
+                expected_jump,
+                STAMINA_MARKER_AFFORDABLE_COLOR,
+                Visibility::Inherited
+            )
+        );
+        assert_eq!(
+            read_marker(&mut app, StaminaThreshold::Dodge),
+            (
+                expected_dodge,
+                STAMINA_MARKER_DODGE_LOW_COLOR,
+                Visibility::Inherited
+            )
+        );
+
+        // Spend below jump cost: both markers highlight as too low.
+        let below_both = f64::from(costs.jump) * 0.5;
+        app.world_mut()
+            .get_mut::<Stamina>(player)
+            .expect("player stamina")
+            .set_current(below_both);
+        app.update();
+        assert_eq!(
+            read_marker(&mut app, StaminaThreshold::Jump).1,
+            STAMINA_MARKER_JUMP_LOW_COLOR
+        );
+        assert_eq!(
+            read_marker(&mut app, StaminaThreshold::Dodge).1,
+            STAMINA_MARKER_DODGE_LOW_COLOR
+        );
+
+        // Update costs and maximum: positions shift and zero cost hides marker.
+        app.world_mut()
+            .get_mut::<Stamina>(player)
+            .expect("player stamina")
+            .set_tuning(200.0, 25.0);
+        {
+            let mut costs = app
+                .world_mut()
+                .get_mut::<MovementCosts>(player)
+                .expect("player movement costs");
+            costs.jump = 0.0;
+            costs.dodge = 50.0;
+        }
+        app.update();
+        assert_eq!(
+            read_marker(&mut app, StaminaThreshold::Jump).2,
+            Visibility::Hidden
+        );
+        assert_eq!(
+            read_marker(&mut app, StaminaThreshold::Dodge),
+            (
+                percent(25),
+                STAMINA_MARKER_DODGE_LOW_COLOR,
+                Visibility::Inherited
+            )
+        );
+
+        // Recover to full: markers fade along with the stamina bar.
+        app.world_mut()
+            .get_mut::<Stamina>(player)
+            .expect("player stamina")
+            .set_current(200.0);
+        app.update();
+        let faded_alpha = read_marker(&mut app, StaminaThreshold::Dodge).1.alpha();
+        assert!(faded_alpha > 0.0 && faded_alpha < STAMINA_MARKER_AFFORDABLE_COLOR.alpha());
     }
 
     #[test]
