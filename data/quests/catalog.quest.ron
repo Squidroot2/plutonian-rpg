@@ -375,13 +375,13 @@
             (
                 id: "meet_at_inn",
                 title: "Meet the auditor at the inn",
-                directions: "The auditor is conferring with Nemi in Nivalis today and keeps post at the inn from tomorrow. Sleep, then find them standing at the inn.",
+                directions: "The auditor is conferring with Nemi in Nivalis today. Sleep, then look for the open door of the middle room at the inn.",
                 transitions: [(when: Occurred(AuditorAtInn), to: Objective("debrief_auditor"))],
             ),
             (
                 id: "debrief_auditor",
                 title: "Debrief the auditor",
-                directions: "The auditor keeps a post at the inn. Find them there, then tell them what kept pace with you out on the ice and hear how it stands against the caravan's account.",
+                directions: "Find the auditor in the room facing the inn entrance. Tell them what kept pace with you out on the ice and hear how it stands against the caravan's account.",
                 transitions: [(when: Action(DebriefedAuditor), to: Complete)],
             ),
         ],

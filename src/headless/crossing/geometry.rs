@@ -68,10 +68,12 @@ pub(super) fn check_flats_route_and_lookout(
     let aisle = checkpoint_origin(CROSSING_INN_BED)
         .expect("inn checkpoint")
         .arrival;
-    // Enter from beyond the porch and turn behind the bunk screen.
+    // Cross behind the benches and turn through the guest doorway.
     let inn_route = [
         (door[0], door[2] - 5.0),
-        (door[0], aisle.z),
+        (door[0], 508.5),
+        (-116.0, 508.5),
+        (-116.0, aisle.z),
         (aisle.x, aisle.z),
     ];
     check_route(
@@ -79,6 +81,15 @@ pub(super) fn check_flats_route_and_lookout(
         &filter,
         capsule,
         &inn_route,
+        FLATS_FLOOR,
+        MAX_GROUND_STEP,
+    );
+
+    check_route(
+        &spatial,
+        &filter,
+        capsule,
+        &[(door[0], 508.5), (-102.0, 508.5), (-102.0, 514.0)],
         FLATS_FLOOR,
         MAX_GROUND_STEP,
     );

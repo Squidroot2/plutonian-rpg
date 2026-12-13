@@ -18,7 +18,12 @@ whether the bed is in the starting tent or at the crossing inn.
 Follow the long winding road past the overlook spur.
 Look for [the crossing inn’s amber windows](../images/crossing-inn.png) past the last bend.
 Inside, the keeper shares travelers’ sightings.
-The bed is behind the screen beyond the common table.
+Your bed is in the room beyond the common table.
+The auditor’s room faces the entrance.
+Its door opens when the auditor arrives the day after your first meeting.
+
+![The three bedrooms across the inn’s common room](../images/inn-common-room.png)
+
 Both choices fully heal you and every living character and creature in every area.
 Loading a save also restores living characters and creatures to full health.
 Sleeping does not revive defeated foes.

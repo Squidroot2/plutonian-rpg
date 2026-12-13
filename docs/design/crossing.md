@@ -35,7 +35,12 @@ The Listening Flats form a separate shelf beyond the gate.
   giving travelers time to feel the distance from Nivalis.
   The inn’s amber panes and covered porch mark the end of the road.
   A wide aisle separates the common table from the keeper’s counter
-  and leads to a screened sleeping alcove.
+  and leads to three bedrooms.
+  The guest room beyond the table keeps the checkpoint away from the busy counter.
+  The keeper sleeps behind the counter,
+  and the auditor takes the middle room facing the entrance.
+  Its door leaf and collider shift aside in one step when the auditor arrives,
+  using the same quest event that makes the debrief available.
   Solid cliff meshes extend around the shelf and join the gate shoulders.
   The terrain and its collider scene load together with the outpost before play begins.
 

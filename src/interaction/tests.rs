@@ -2638,6 +2638,36 @@ fn reload_checkpoint(app: &mut App) {
     });
 }
 
+fn assert_auditor_access(app: &mut App, open: bool) {
+    use bevy::ecs::system::RunSystemOnce;
+    let (entry, _) = catalog_location(app, "inn");
+    let post = crate::crossing::INN_AUDITOR_POST;
+    app.world_mut()
+        .run_system_once(
+            move |spatial: SpatialQuery, player: Single<(Entity, &Collider), With<Player>>| {
+                let (player, capsule) = *player;
+                let filter = SpatialQueryFilter::from_excluded_entities([player]);
+                // Stop within talking distance without hitting the auditor's capsule.
+                let end = post - Vec3::Z * 1.3;
+                let delta = end - entry;
+                let obstruction = spatial.cast_shape(
+                    capsule,
+                    entry + Vec3::Y * (crate::player::PLAYER_GROUND_OFFSET + 0.1),
+                    Quat::IDENTITY,
+                    Dir3::new(delta).expect("room beyond the entrance"),
+                    &ShapeCastConfig::from_max_distance(delta.length()),
+                    &filter,
+                );
+                assert_eq!(
+                    obstruction.is_none(),
+                    open,
+                    "auditor room approach: {obstruction:?}"
+                );
+            },
+        )
+        .expect("campaign physics ready");
+}
+
 #[test]
 fn auditor_moves_to_the_inn_after_sleep_and_the_debrief_pays_once() {
     let mut app = crate::headless::playing_game();
@@ -2678,6 +2708,7 @@ fn auditor_moves_to_the_inn_after_sleep_and_the_debrief_pays_once() {
         "the debrief waits for the day boundary"
     );
 
+    assert_auditor_access(&mut app, false);
     sleep_through_menu(
         &mut app,
         Vec3::new(9.45, 0.08, -3.55),
@@ -2721,10 +2752,11 @@ fn auditor_moves_to_the_inn_after_sleep_and_the_debrief_pays_once() {
     let mut xp = *app.world().actor_data::<Experience>();
     let mut progress = *app.world().actor_data::<CharacterProgress>();
     xp.gain(reward, &mut progress);
+    assert_auditor_access(&mut app, true);
     let (_, post) = auditor_in(&mut app);
     place_player(
         &mut app,
-        post + Vec3::new(0.5, crate::player::PLAYER_GROUND_OFFSET, 0.0),
+        post + Vec3::new(0.0, crate::player::PLAYER_GROUND_OFFSET, -1.3),
     );
     tap_key(&mut app, KeyCode::KeyE, "e");
     choose_topic(&mut app, "inn_debrief");
@@ -2788,6 +2820,7 @@ fn a_bed_save_reload_keeps_the_auditor_at_the_inn() {
         auditor_at(&app, auditor, crate::crossing::INN_AUDITOR_POST),
         "across reloads the auditor stands at the inn once the meeting day has passed"
     );
+    assert_auditor_access(&mut app, true);
     let grounded = app
         .world()
         .get::<Transform>(auditor)

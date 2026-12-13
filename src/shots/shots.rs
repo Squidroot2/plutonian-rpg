@@ -119,6 +119,8 @@ pub(super) enum ShotStep {
     WaitTrailCapture(Entity),
     SettleInn(u8),
     WaitInnCapture(Entity),
+    SettleCommonRoom(u8),
+    WaitCommonRoomCapture(Entity),
     SettleApproach(usize, u8),
     WaitApproachCapture(usize, Entity),
     OpenMap(map::View),
@@ -433,7 +435,7 @@ struct WorldDrive<'w, 's> {
     locations: Res<'w, Locations>,
     tabs: Query<'w, 's, (Entity, &'static MenuTab)>,
     windows: Query<'w, 's, Entity, With<Window>>,
-    cameras: Query<'w, 's, Entity, With<FollowCamera>>,
+    cameras: Query<'w, 's, (Entity, &'static mut Projection), With<FollowCamera>>,
     captures: Query<'w, 's, (), With<Screenshot>>,
     player: Query<
         'w,
@@ -570,6 +572,36 @@ fn approach_view(drive: &mut WorldDrive, index: usize) -> (Vec3, Vec3, f32) {
     (probe, probe + forward * 10.0, 0.12)
 }
 
+// Take this view last so the wider lens only affects the interior.
+fn common_room_view(drive: &mut WorldDrive) -> (Vec3, Vec3, f32) {
+    let (_, mut projection) = drive.cameras.single_mut().expect("one follow camera");
+    if let Projection::Perspective(lens) = projection.as_mut() {
+        lens.fov = 76_f32.to_radians();
+    }
+    *drive.step = ShotStep::SettleCommonRoom(SETTLE_FRAMES);
+    (
+        Vec3::new(-109.0, 0.5, 506.6),
+        crate::crossing::INN_AUDITOR_POST,
+        0.12,
+    )
+}
+
+fn settle_approach(drive: &mut WorldDrive, index: usize, remaining: u8) {
+    if drive.notice.text.is_some() || !drive.level_banners.is_empty() {
+        return;
+    }
+    if remaining > 0 {
+        *drive.step = ShotStep::SettleApproach(index, remaining - 1);
+    } else {
+        let entity = capture_to(
+            &mut drive.commands,
+            &drive.out_dir.0,
+            APPROACH_VIEWS[index].0,
+        );
+        *drive.step = ShotStep::WaitApproachCapture(index, entity);
+    }
+}
+
 fn drive_landscapes(drive: &mut WorldDrive) {
     let (probe, target, pitch) = match *drive.step {
         ShotStep::WaitCavernCapture(entity) if drive.captures.get(entity).is_err() => {
@@ -673,28 +705,28 @@ fn drive_landscapes(drive: &mut WorldDrive) {
         ShotStep::WaitInnCapture(entity) if drive.captures.get(entity).is_err() => {
             approach_view(drive, 0)
         }
-        ShotStep::SettleApproach(index, remaining) => {
-            if drive.notice.text.is_some() || !drive.level_banners.is_empty() {
-                return;
-            }
-            if remaining > 0 {
-                *drive.step = ShotStep::SettleApproach(index, remaining - 1);
-            } else {
-                let entity = capture_to(
-                    &mut drive.commands,
-                    &drive.out_dir.0,
-                    APPROACH_VIEWS[index].0,
-                );
-                *drive.step = ShotStep::WaitApproachCapture(index, entity);
-            }
+        ShotStep::SettleCommonRoom(remaining) => {
+            return settle_or_capture(
+                drive,
+                remaining,
+                "inn-common-room.png",
+                ShotStep::SettleCommonRoom,
+                ShotStep::WaitCommonRoomCapture,
+            );
+        }
+        ShotStep::WaitCommonRoomCapture(entity) if drive.captures.get(entity).is_err() => {
+            drive.exit.write(AppExit::Success);
             return;
+        }
+        ShotStep::SettleApproach(index, remaining) => {
+            return settle_approach(drive, index, remaining);
         }
         ShotStep::WaitApproachCapture(index, entity) if drive.captures.get(entity).is_err() => {
             if index + 1 == APPROACH_VIEWS.len() {
-                drive.exit.write(AppExit::Success);
-                return;
+                common_room_view(drive)
+            } else {
+                approach_view(drive, index + 1)
             }
-            approach_view(drive, index + 1)
         }
         _ => return drive_ui_steps(drive),
     };
@@ -772,7 +804,8 @@ fn drive_ui_steps(drive: &mut WorldDrive) {
         ShotStep::OpenPlayerMenu => {
             drive.keys.release(KeyCode::Tab);
             if drive.menu.is_open()
-                && let (Ok(window), Ok(camera)) = (drive.windows.single(), drive.cameras.single())
+                && let (Ok(window), Ok((camera, _))) =
+                    (drive.windows.single(), drive.cameras.single())
             {
                 click(
                     &mut drive.commands,

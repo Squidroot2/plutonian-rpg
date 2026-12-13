@@ -291,6 +291,7 @@ The remaining captures cover the overlook encounter, the north trail and the cro
 - `auditor.png` shows the camera turned toward the auditor with the opening choices below the speaker.
 - `north-trail.png` shows the aurora and the separation between successive rows of waystones.
 - `crossing-inn.png` shows the porch and amber windows from the road.
+- `inn-common-room.png` looks across the hall toward the three bedroom doors.
 
 The same run captures four views along the approach to the overlook.
 To refresh the [crossing design image](../design/crossing.md),
