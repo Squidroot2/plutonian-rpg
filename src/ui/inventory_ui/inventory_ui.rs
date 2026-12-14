@@ -1363,9 +1363,51 @@ fn refresh_controls(
     }
 }
 
+/// Inputs to `refresh_labels`, read against its last run so a
+/// change made while the gated system was skipped still counts
+/// when it next runs.
+#[derive(Clone, Copy, Default)]
+struct LabelChanges {
+    items: bool,
+    inventory: bool,
+    equipment: bool,
+    consumable: bool,
+    carry_limits: bool,
+    ui: bool,
+    notice: bool,
+    bindings: bool,
+    menu: bool,
+}
+
+impl LabelChanges {
+    /// Whether `kind` must be reformatted: a freshly added label
+    /// always initializes, otherwise only its listed inputs count.
+    /// `Items` counts wherever the formatter reads the catalog.
+    fn needs_refresh(self, kind: &PanelText, added: bool) -> bool {
+        added
+            || match kind {
+                PanelText::ItemQuantity(_) | PanelText::BagChamber(_) => self.inventory,
+                PanelText::ItemWeight(_)
+                | PanelText::GearCandidate(..)
+                | PanelText::ConsumableCandidate(_) => self.inventory || self.items,
+                PanelText::Slot(_) | PanelText::Defense => self.equipment || self.items,
+                PanelText::SlotAction(_) => self.equipment,
+                PanelText::Consumable => self.consumable || self.inventory || self.items,
+                PanelText::Load => {
+                    self.inventory || self.equipment || self.carry_limits || self.items
+                }
+                PanelText::Detail => self.ui || self.items,
+                PanelText::Amount => self.ui,
+                PanelText::DropLabel | PanelText::ActionsLabel => self.bindings,
+                PanelText::DropTitle => self.ui || self.inventory || self.items,
+                PanelText::Notice(_) => self.notice || self.menu || self.ui || self.inventory,
+            }
+    }
+}
+
 fn refresh_labels(
     items: Res<Items>,
-    limits: Query<&CarryLimits, With<Player>>,
+    limits: Query<Ref<CarryLimits>, With<Player>>,
     inventory: PlayerRead<Inventory>,
     equipment: PlayerRead<Equipment>,
     consumable: PlayerRead<EquippedConsumable>,
@@ -1373,18 +1415,25 @@ fn refresh_labels(
     notice: Res<InventoryNotice>,
     bindings: Res<Keybinds>,
     menu: Res<PlayerMenu>,
-    mut texts: Query<(&PanelText, &mut Text)>,
+    mut texts: Query<(Ref<PanelText>, &mut Text)>,
 ) {
-    let limits = limits.single().copied().unwrap_or_default();
-    let weight_hg = inventory.carried_weight_hg(&equipment, &items);
-    let load_status = if !limits.allows_movement(weight_hg) {
-        " / Cannot move"
-    } else if !limits.within_capacity(weight_hg) {
-        " / Walking only"
-    } else {
-        ""
+    let limits = limits.single();
+    let changed = LabelChanges {
+        items: items.is_changed(),
+        inventory: inventory.is_changed(),
+        equipment: equipment.is_changed(),
+        consumable: consumable.is_changed(),
+        carry_limits: limits.as_ref().is_ok_and(Ref::is_changed),
+        ui: ui.is_changed(),
+        notice: notice.is_changed(),
+        bindings: bindings.is_changed(),
+        menu: menu.is_changed(),
     };
+    let limits = limits.map(|limits| *limits).unwrap_or_default();
     for (kind, mut text) in &mut texts {
+        if !changed.needs_refresh(&kind, kind.is_added() || text.is_added()) {
+            continue;
+        }
         let label = match *kind {
             PanelText::ItemQuantity(row) => row.quantity(&inventory).to_string(),
             PanelText::ItemWeight(row) => {
@@ -1405,13 +1454,7 @@ fn refresh_labels(
             ),
             PanelText::ConsumableCandidate(item) => consumable_label(&items, &inventory, item),
             PanelText::Defense => format!("Defense {}", equipment.total_defense(&items, false)),
-            PanelText::Load => {
-                format!(
-                    "Load {}/{} kg{load_status}",
-                    format_weight_kg(weight_hg),
-                    format_weight_kg(limits.capacity_hg)
-                )
-            }
+            PanelText::Load => load_label(&inventory, &equipment, &items, limits),
             PanelText::Detail => ui
                 .selected_item()
                 .map_or_else(String::new, |item| item_detail(&items, item)),
@@ -1450,6 +1493,27 @@ fn refresh_labels(
         };
         text.set_if_neq(Text::new(label));
     }
+}
+
+fn load_label(
+    inventory: &Inventory,
+    equipment: &Equipment,
+    items: &Items,
+    limits: CarryLimits,
+) -> String {
+    let weight_hg = inventory.carried_weight_hg(equipment, items);
+    let load_status = if !limits.allows_movement(weight_hg) {
+        " / Cannot move"
+    } else if !limits.within_capacity(weight_hg) {
+        " / Walking only"
+    } else {
+        ""
+    };
+    format!(
+        "Load {}/{} kg{load_status}",
+        format_weight_kg(weight_hg),
+        format_weight_kg(limits.capacity_hg)
+    )
 }
 
 fn consumable_label(items: &Items, inventory: &Inventory, item: ItemKind) -> String {
@@ -2210,5 +2274,329 @@ mod tests {
         let mut repeated = key_event(KeyCode::Enter, None);
         repeated.repeat = true;
         assert!(!menu_action_confirms_drop(&bindings, &repeated, true));
+    }
+
+    #[test]
+    fn label_refresh_decision_matches_each_labels_inputs() {
+        let row = InventoryRow::Equipped(ItemKind::FieldArmor, EquipmentSlot::Body);
+        let labels = [
+            PanelText::ItemQuantity(row),
+            PanelText::ItemWeight(row),
+            PanelText::BagChamber(InventoryKey(1)),
+            PanelText::GearCandidate(ItemKind::FieldArmor, InventoryKey(1)),
+            PanelText::ConsumableCandidate(ItemKind::Battery),
+            PanelText::Slot(EquipmentSlot::Body),
+            PanelText::SlotAction(EquipmentSlot::Body),
+            PanelText::Defense,
+            PanelText::Consumable,
+            PanelText::Load,
+            PanelText::Detail,
+            PanelText::Amount,
+            PanelText::DropLabel,
+            PanelText::ActionsLabel,
+            PanelText::DropTitle,
+            PanelText::Notice(MenuTab::Inventory),
+        ];
+        let assert_refreshes = |changes: LabelChanges, expected: fn(&PanelText) -> bool| {
+            for (index, label) in labels.iter().enumerate() {
+                assert_eq!(
+                    changes.needs_refresh(label, false),
+                    expected(label),
+                    "label at index {index}"
+                );
+            }
+        };
+
+        // Moving the selection alone refreshes only the labels that
+        // read the selection or quantity, plus the notice that can
+        // describe an invalid drop quantity.
+        assert_refreshes(
+            LabelChanges {
+                ui: true,
+                ..default()
+            },
+            |label| {
+                matches!(
+                    label,
+                    PanelText::Detail
+                        | PanelText::Amount
+                        | PanelText::DropTitle
+                        | PanelText::Notice(_)
+                )
+            },
+        );
+        assert_refreshes(
+            LabelChanges {
+                inventory: true,
+                ..default()
+            },
+            |label| {
+                matches!(
+                    label,
+                    PanelText::ItemQuantity(_)
+                        | PanelText::ItemWeight(_)
+                        | PanelText::BagChamber(_)
+                        | PanelText::GearCandidate(..)
+                        | PanelText::ConsumableCandidate(_)
+                        | PanelText::Consumable
+                        | PanelText::Load
+                        | PanelText::DropTitle
+                        | PanelText::Notice(_)
+                )
+            },
+        );
+        assert_refreshes(
+            LabelChanges {
+                equipment: true,
+                ..default()
+            },
+            |label| {
+                matches!(
+                    label,
+                    PanelText::Slot(_)
+                        | PanelText::SlotAction(_)
+                        | PanelText::Defense
+                        | PanelText::Load
+                )
+            },
+        );
+        assert_refreshes(
+            LabelChanges {
+                consumable: true,
+                ..default()
+            },
+            |label| matches!(label, PanelText::Consumable),
+        );
+        assert_refreshes(
+            LabelChanges {
+                carry_limits: true,
+                ..default()
+            },
+            |label| matches!(label, PanelText::Load),
+        );
+        assert_refreshes(
+            LabelChanges {
+                bindings: true,
+                ..default()
+            },
+            |label| matches!(label, PanelText::DropLabel | PanelText::ActionsLabel),
+        );
+        assert_refreshes(
+            LabelChanges {
+                menu: true,
+                ..default()
+            },
+            |label| matches!(label, PanelText::Notice(_)),
+        );
+        assert_refreshes(
+            LabelChanges {
+                notice: true,
+                ..default()
+            },
+            |label| matches!(label, PanelText::Notice(_)),
+        );
+        // The catalog counts wherever a formatter reads it, and
+        // nowhere else.
+        assert_refreshes(
+            LabelChanges {
+                items: true,
+                ..default()
+            },
+            |label| {
+                matches!(
+                    label,
+                    PanelText::ItemWeight(_)
+                        | PanelText::GearCandidate(..)
+                        | PanelText::ConsumableCandidate(_)
+                        | PanelText::Slot(_)
+                        | PanelText::Defense
+                        | PanelText::Consumable
+                        | PanelText::Load
+                        | PanelText::Detail
+                        | PanelText::DropTitle
+                )
+            },
+        );
+        assert_refreshes(default(), |_| false);
+        for label in &labels {
+            assert!(
+                LabelChanges::default().needs_refresh(label, true),
+                "a newly added label always initializes"
+            );
+        }
+    }
+
+    #[test]
+    fn selection_only_refresh_updates_detail_without_reformatting_other_labels() {
+        let mut bag = Inventory::default();
+        assert!(bag.add(ItemKind::FieldArmor, 1, test_items()));
+        assert!(bag.add(ItemKind::Battery, 2, test_items()));
+        let armor = bag_row(&bag, ItemKind::FieldArmor);
+        let battery = bag_row(&bag, ItemKind::Battery);
+
+        let mut app = App::new();
+        app.insert_resource(test_items().clone())
+            .insert_resource(InventoryUiState {
+                selected: Some(armor),
+                ..default()
+            })
+            .init_resource::<InventoryNotice>()
+            .init_resource::<Keybinds>()
+            .init_resource::<PlayerMenu>()
+            .add_systems(Update, refresh_labels);
+        let world = app.world_mut();
+        world.spawn((Player::default(), bag));
+        let detail = world.spawn((PanelText::Detail, Text::default())).id();
+        let load = world.spawn((PanelText::Load, Text::default())).id();
+        let quantity = world
+            .spawn((PanelText::ItemQuantity(armor), Text::default()))
+            .id();
+        app.update();
+
+        let world = app.world();
+        let armor_detail = world.get::<Text>(detail).expect("detail label").0.clone();
+        let load_text = world.get::<Text>(load).expect("load label").0.clone();
+        let quantity_text = world
+            .get::<Text>(quantity)
+            .expect("quantity label")
+            .0
+            .clone();
+        assert!(!armor_detail.is_empty());
+        assert!(!load_text.is_empty());
+        assert!(!quantity_text.is_empty());
+
+        // Sentinels: a reformatted label would overwrite these,
+        // so surviving sentinels prove the format was skipped.
+        for entity in [detail, load, quantity] {
+            *app.world_mut().get_mut::<Text>(entity).expect("label") = Text::new("stale");
+        }
+        app.world_mut().resource_mut::<InventoryUiState>().selected = Some(battery);
+        app.update();
+
+        let world = app.world();
+        let updated_detail = world.get::<Text>(detail).expect("detail label").0.clone();
+        assert_ne!(updated_detail, "stale", "Detail must reformat on selection");
+        assert_ne!(
+            updated_detail, armor_detail,
+            "Detail must describe the newly selected item"
+        );
+        assert_eq!(
+            world.get::<Text>(load).expect("load label").0,
+            "stale",
+            "selection alone must not reformat Load"
+        );
+        assert_eq!(
+            world.get::<Text>(quantity).expect("quantity label").0,
+            "stale",
+            "selection alone must not reformat row quantities"
+        );
+
+        // A label created after the last run initializes on its
+        // first refresh even though no input changed since.
+        let fresh_load = app
+            .world_mut()
+            .spawn((PanelText::Load, Text::default()))
+            .id();
+        let fresh_quantity = app
+            .world_mut()
+            .spawn((PanelText::ItemQuantity(armor), Text::default()))
+            .id();
+        app.update();
+
+        let world = app.world();
+        assert_eq!(
+            world.get::<Text>(fresh_load).expect("fresh load label").0,
+            load_text
+        );
+        assert_eq!(
+            world
+                .get::<Text>(fresh_quantity)
+                .expect("fresh quantity label")
+                .0,
+            quantity_text
+        );
+        assert_eq!(
+            world.get::<Text>(load).expect("load label").0,
+            "stale",
+            "existing labels stay skipped without an input change"
+        );
+    }
+
+    #[test]
+    fn reopening_after_a_change_while_closed_refreshes_stale_labels() {
+        let mut bag = Inventory::default();
+        assert!(bag.add(ItemKind::Battery, 2, test_items()));
+        let battery = bag_row(&bag, ItemKind::Battery);
+
+        let mut app = App::new();
+        app.insert_resource(test_items().clone())
+            .insert_resource(InventoryUiState {
+                selected: Some(battery),
+                ..default()
+            })
+            .init_resource::<InventoryNotice>()
+            .init_resource::<Keybinds>()
+            .add_systems(
+                Update,
+                (
+                    refresh_labels.run_if(inventory_panel_changed),
+                    crate::ui::menu_ui::close,
+                ),
+            );
+        let mut menu = PlayerMenu::default();
+        menu.show(MenuTab::Inventory);
+        let world = app.world_mut();
+        world.insert_resource(menu);
+        world.spawn((Player::default(), bag));
+        let load = world.spawn((PanelText::Load, Text::default())).id();
+        let quantity = world
+            .spawn((PanelText::ItemQuantity(battery), Text::default()))
+            .id();
+        app.update();
+
+        let world = app.world();
+        let stale_load = world.get::<Text>(load).expect("load label").0.clone();
+        let stale_quantity = world
+            .get::<Text>(quantity)
+            .expect("quantity label")
+            .0
+            .clone();
+        assert!(!stale_load.is_empty());
+        assert!(!stale_quantity.is_empty());
+
+        app.world_mut()
+            .resource_mut::<PlayerMenu>()
+            .shortcuts(false, false, false, false, false, false, false, true);
+        app.update();
+        assert!(!app.world().resource::<PlayerMenu>().is_open());
+
+        assert!(app.world_mut().actor_data_mut::<Inventory>().add(
+            ItemKind::Battery,
+            1,
+            test_items()
+        ));
+        app.update();
+        assert_eq!(
+            app.world().get::<Text>(quantity).expect("quantity label").0,
+            stale_quantity,
+            "the gate must keep labels stale while the menu is closed"
+        );
+
+        app.world_mut()
+            .resource_mut::<PlayerMenu>()
+            .show(MenuTab::Inventory);
+        app.update();
+
+        let world = app.world();
+        assert_eq!(
+            world.get::<Text>(quantity).expect("quantity label").0,
+            "3",
+            "reopening must show the change made while closed"
+        );
+        assert_ne!(
+            world.get::<Text>(load).expect("load label").0,
+            stale_load,
+            "reopening must recompute the load"
+        );
     }
 }
