@@ -344,3 +344,151 @@ fn the_east_flank_leads_from_the_valley_floor_back_to_the_lip() {
     }
     assert!(app.world().actor_data::<Transform>().translation.y > 10.0);
 }
+
+#[test]
+fn sawjaw_clips_contact_and_corpse_grounding_in_bat_cave() {
+    use crate::{
+        combat::{Dead, Health, Hit},
+        combat_feedback::DeathAnimation,
+        content::{Enemies, EnemyArchetype},
+        enemy::{EncounterClass, EnemyAnimations, EnemyPose},
+        gullet_moth::CorpseDrop,
+        loading::EnemyVisuals,
+        sawjaw::{
+            self, CORPSE_GROUND_OFFSET, RELEASE_CLIP, ROOST_FOOT_ANCHOR_OFFSET, SawjawFlight,
+            SawjawPhase,
+        },
+        world::Area,
+    };
+    use bevy::ecs::system::RunSystemOnce;
+
+    let mut app = crate::headless::playing_game();
+    // Keep the player on the wagon track outside the cave first.
+    place_player(
+        &mut app,
+        Vec3::new(-53.0, FLATS_FLOOR + PLAYER_GROUND_OFFSET, 205.0),
+    );
+    let anchor = Vec3::new(-19.0, 6.0, 196.0);
+    let bat = app
+        .world_mut()
+        .run_system_once(
+            move |mut commands: Commands, enemies: Res<Enemies>, visuals: Res<EnemyVisuals>| {
+                let definition = enemies
+                    .get(EnemyArchetype::Sawjaw.id())
+                    .expect("shipped sawjaw definition");
+                sawjaw::spawn(
+                    &mut commands,
+                    &visuals,
+                    definition,
+                    Transform::from_translation(anchor),
+                    Area::Surface,
+                    EncounterClass::Disposable,
+                )
+            },
+        )
+        .expect("spawn sawjaw in Bat Cave");
+    step_until(&mut app, 60, |world| {
+        world.get::<DeathAnimation>(bat).is_some()
+    });
+
+    // Verify hanging roost pose and clip binding while player is on the road.
+    let animations = app
+        .world()
+        .get::<EnemyAnimations>(bat)
+        .expect("sawjaw animations")
+        .clone();
+    assert_eq!(
+        app.world().get::<SawjawFlight>(bat).expect("flight").phase,
+        SawjawPhase::Roosting
+    );
+    assert_eq!(
+        *app.world().get::<EnemyPose>(bat).expect("pose"),
+        EnemyPose::Idle
+    );
+    assert!(
+        app.world()
+            .get::<Transform>(bat)
+            .expect("transform")
+            .translation
+            .distance(anchor - ROOST_FOOT_ANCHOR_OFFSET)
+            < 0.02
+    );
+    assert_ne!(
+        animations.clip_node(EnemyPose::Extra(RELEASE_CLIP)),
+        animations.clip_node(EnemyPose::Idle)
+    );
+
+    // Step inside the Bat Cave chamber to wake the bat.
+    place_player(
+        &mut app,
+        Vec3::new(-16.0, FLATS_FLOOR + PLAYER_GROUND_OFFSET, 199.0),
+    );
+    step_until(&mut app, 30, |world| {
+        matches!(
+            world.get::<SawjawFlight>(bat).expect("flight").phase,
+            SawjawPhase::Releasing { .. }
+        )
+    });
+    assert_eq!(
+        *app.world().get::<EnemyPose>(bat).expect("pose"),
+        EnemyPose::Extra(RELEASE_CLIP)
+    );
+
+    step_until(&mut app, 80, |world| {
+        world.get::<SawjawFlight>(bat).expect("flight").phase == SawjawPhase::Pursuing
+    });
+    assert_eq!(
+        *app.world().get::<EnemyPose>(bat).expect("pose"),
+        EnemyPose::Moving
+    );
+
+    let health_before = app.world().actor_data::<Health>().current();
+    step_until(&mut app, 240, |world| {
+        matches!(
+            world.get::<SawjawFlight>(bat).expect("flight").phase,
+            SawjawPhase::Windup { .. }
+        )
+    });
+    assert_eq!(
+        *app.world().get::<EnemyPose>(bat).expect("pose"),
+        EnemyPose::Attacking
+    );
+
+    step_until(&mut app, 80, |world| {
+        matches!(
+            world.get::<SawjawFlight>(bat).expect("flight").phase,
+            SawjawPhase::Recovery(_)
+        )
+    });
+    assert!(
+        app.world().actor_data::<Health>().current() < health_before,
+        "in-range player inside Bat Cave must take bite contact"
+    );
+
+    // Defeat the airborne Sawjaw and verify it settles onto the Bat Cave floor.
+    let player_entity = app
+        .world_mut()
+        .query_filtered::<Entity, With<Player>>()
+        .single(app.world())
+        .expect("player entity");
+    app.world_mut().write_message(Hit {
+        source: player_entity,
+        target: bat,
+        damage: u16::MAX,
+        contact: None,
+    });
+    step_until(&mut app, 100, |world| {
+        world.get::<Dead>(bat).is_some() && world.get::<CorpseDrop>(bat).is_none()
+    });
+    let corpse_y = app
+        .world()
+        .get::<Transform>(bat)
+        .expect("corpse transform")
+        .translation
+        .y;
+    assert!(
+        (corpse_y - (FLATS_FLOOR + CORPSE_GROUND_OFFSET)).abs() < 0.05,
+        "corpse settled at {corpse_y} instead of {}",
+        FLATS_FLOOR + CORPSE_GROUND_OFFSET
+    );
+}

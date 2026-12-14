@@ -233,6 +233,7 @@ fn enemy_stats_for(
         EnemyArchetype::Worm
         | EnemyArchetype::Centiworm
         | EnemyArchetype::GulletMoth
+        | EnemyArchetype::Sawjaw
         | EnemyArchetype::Broodmother
         | EnemyArchetype::Roach => {
             let melee = definition.melee(0.0);
@@ -822,6 +823,18 @@ mod tests {
                     behavior: GulletMoth(
                         speed_mps: 3.4,
                         bite: (range_m: 2.0, windup_seconds: 0.75, recovery_seconds: 0.75, damage: 22),
+                    ),
+                ),
+                (
+                    id: "sawjaw",
+                    level: 2,
+                    name: "Fixture Sawjaw",
+                    health: 30,
+                    xp: 45,
+                    loot: [],
+                    behavior: Sawjaw(
+                        speed_mps: 3.8,
+                        bite: (range_m: 2.0, windup_seconds: 0.7, recovery_seconds: 0.7, damage: 20),
                     ),
                 ),
                 (

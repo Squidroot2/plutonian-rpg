@@ -86,11 +86,22 @@ pub(crate) struct EnemyAnimations {
     pub(crate) graph: Handle<AnimationGraph>,
     pub(crate) nodes: [AnimationNodeIndex; 3],
     pub(crate) locomotion: Option<AnimationNodeIndex>,
-    #[expect(
-        dead_code,
-        reason = "stores extra_clips graph nodes (e.g. SawjawRelease) for playback in #658"
-    )]
     pub(crate) extra: Vec<(&'static str, AnimationNodeIndex)>,
+}
+
+impl EnemyAnimations {
+    pub(crate) fn clip_node(&self, pose: EnemyPose) -> AnimationNodeIndex {
+        match pose {
+            EnemyPose::Idle => self.nodes[0],
+            EnemyPose::Moving => self.locomotion.unwrap_or(self.nodes[0]),
+            EnemyPose::Attacking => self.nodes[1],
+            EnemyPose::Extra(name) => self
+                .extra
+                .iter()
+                .find_map(|&(clip_name, node)| (clip_name == name).then_some(node))
+                .unwrap_or(self.nodes[0]),
+        }
+    }
 }
 
 #[derive(Component)]
@@ -117,7 +128,7 @@ impl Bite {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct ChamberBounds {
     pub(crate) min_xz: Vec2,
     pub(crate) max_xz: Vec2,
@@ -297,19 +308,25 @@ pub(crate) struct EnemyPlayback {
     pose: EnemyPose,
 }
 
-#[derive(Component, Clone, Copy, Default, PartialEq)]
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum EnemyPose {
     #[default]
     Idle,
     Moving,
     Attacking,
+    /// A one-shot named clip from [`EnemyModel::extra_clips`], such as `SawjawRelease`.
+    Extra(&'static str),
 }
 
 pub(crate) struct EnemyPlugin;
 impl Plugin for EnemyPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<LootSeed>()
-            .add_plugins((ranged::RangedPlugin, crate::gullet_moth::GulletMothPlugin))
+            .add_plugins((
+                ranged::RangedPlugin,
+                crate::gullet_moth::GulletMothPlugin,
+                crate::sawjaw::SawjawPlugin,
+            ))
             .add_systems(crate::world::GroundArea, ground_encounters)
             .add_systems(
                 Update,
@@ -498,6 +515,9 @@ pub(crate) fn spawn_variant(
         }
         EnemyArchetype::GulletMoth => {
             crate::gullet_moth::spawn(commands, visuals, definition, home, area, class)
+        }
+        EnemyArchetype::Sawjaw => {
+            crate::sawjaw::spawn(commands, visuals, definition, home, area, class)
         }
         EnemyArchetype::Broodmother => {
             crate::broodmother::spawn(commands, visuals, definition, home, area, class)
@@ -994,12 +1014,8 @@ pub(crate) fn animate(
         if dead || pose == playback.pose {
             continue;
         }
-        let clip = match pose {
-            EnemyPose::Idle => library.nodes[0],
-            EnemyPose::Moving => library.locomotion.unwrap_or(library.nodes[0]),
-            EnemyPose::Attacking => library.nodes[1],
-        };
-        let looping = pose != EnemyPose::Attacking;
+        let clip = library.clip_node(pose);
+        let looping = matches!(pose, EnemyPose::Idle | EnemyPose::Moving);
         let fade = if looping {
             LOCOMOTION_BLEND
         } else {

@@ -6,6 +6,7 @@ use crate::{
         village::{Homebound, SavedHomebound},
     },
     gullet_moth::{BoundedFlight, CORPSE_GROUND_OFFSET, CorpseDrop, SavedCorpseDrop},
+    sawjaw::{CORPSE_GROUND_OFFSET as SAWJAW_CORPSE_GROUND_OFFSET, SawjawFlight},
 };
 
 /// Exact live state of one actor at the moment its Area went absent.
@@ -580,11 +581,21 @@ fn restore_encounters(world: &mut World, state: &LiveAreaState, mode: LiveRestor
         let corpse_drop = if actor.dead {
             match &record.corpse_drop {
                 Some(saved) => Some(saved.to_drop()),
-                None => world.get::<BoundedFlight>(entity).and_then(|flight| {
+                None => {
                     let captured_y = Vec3::from_array(actor.position).y;
-                    (captured_y > flight.floor_y() + CORPSE_GROUND_OFFSET)
-                        .then(|| flight.corpse_drop(flight.floor_y(), captured_y))
-                }),
+                    world
+                        .get::<BoundedFlight>(entity)
+                        .and_then(|flight| {
+                            (captured_y > flight.floor_y() + CORPSE_GROUND_OFFSET)
+                                .then(|| flight.corpse_drop(flight.floor_y(), captured_y))
+                        })
+                        .or_else(|| {
+                            world.get::<SawjawFlight>(entity).and_then(|flight| {
+                                (captured_y > flight.floor_y() + SAWJAW_CORPSE_GROUND_OFFSET)
+                                    .then(|| flight.corpse_drop(flight.floor_y(), captured_y))
+                            })
+                        })
+                }
             }
         } else {
             None
