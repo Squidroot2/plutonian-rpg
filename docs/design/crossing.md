@@ -31,6 +31,11 @@ The Listening Flats form a separate shelf beyond the gate.
   This lets travelers return after a low-gravity jump.
   The opposite wall rises too steeply to follow the second light up it.
   Beyond the overlook spur the crossing road winds through a succession of broad ice basins.
+  A [vault in the eastern rim](images/bat-cave.jpg) opens directly onto the ice beside the track.
+  Cold mineral light marks the way under the low arch,
+  then picks out the hanging rock shelves above an open landing floor.
+  The cliff wraps around the chamber so travelers can walk back to the road without leaving the Surface.
+  See the [placement measurements](../contributing/blender_workflow.md#listening-flats-bat-cave).
   The bends hide the next shelter until the final approach,
   giving travelers time to feel the distance from Nivalis.
   The inn’s amber panes and covered porch mark the end of the road.

@@ -556,20 +556,23 @@ fn drive_world(mut drive: WorldDrive) {
     }
 }
 
-// Road to the overlook, in the order used by the crossing design image.
-const APPROACH_VIEWS: [(&str, f32, f32, f32); 4] = [
-    ("overlook-rim.png", -57.705, 50.127, 291.0),
-    ("overlook-fins.png", -66.671, 61.612, 314.0),
-    ("overlook-spur.png", -105.668, 77.450, 347.0),
-    ("overlook-waystone.png", -107.5, 89.0, 195.0),
+// Road to the overlook, then the Bat Cave from the wagon track through the vault.
+const APPROACH_VIEWS: [(&str, f32, f32, f32, f32); 7] = [
+    ("overlook-rim.png", -57.705, 50.127, 291.0, 0.12),
+    ("overlook-fins.png", -66.671, 61.612, 314.0, 0.12),
+    ("overlook-spur.png", -105.668, 77.450, 347.0, 0.12),
+    ("overlook-waystone.png", -107.5, 89.0, 195.0, 0.12),
+    ("bat-cave-road.png", -53.0, 205.0, 75.0, 0.08),
+    ("bat-cave-threshold.png", -31.0, 200.0, 90.0, 0.05),
+    ("bat-cave-chamber.png", -18.0, 200.0, 90.0, -0.08),
 ];
 
 fn approach_view(drive: &mut WorldDrive, index: usize) -> (Vec3, Vec3, f32) {
-    let (_, x, z, bearing) = APPROACH_VIEWS[index];
+    let (_, x, z, bearing, pitch) = APPROACH_VIEWS[index];
     let probe = Vec3::new(x, 3.0, z);
     let forward = Quat::from_rotation_y(-bearing.to_radians()) * Vec3::NEG_Z;
     *drive.step = ShotStep::SettleApproach(index, SETTLE_FRAMES);
-    (probe, probe + forward * 10.0, 0.12)
+    (probe, probe + forward * 10.0, pitch)
 }
 
 // Take this view last so the wider lens only affects the interior.

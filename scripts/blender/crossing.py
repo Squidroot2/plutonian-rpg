@@ -16,6 +16,18 @@ MODELS = [
     'vellik',
     'crossing_wagon',
 ]
+CAVE_RIM = [
+    (-35, 195),
+    (-27, 195),
+    (-21, 189),
+    (-10, 188),
+    (-5, 193),
+    (-4, 206),
+    (-10, 212),
+    (-21, 211),
+    (-27, 205),
+    (-35, 205),
+]
 RIM = [
     (-25, 26.8),
     (-25, 45),
@@ -27,6 +39,7 @@ RIM = [
     (-95, 129),
     (-84, 156),
     (-36, 194),
+    *CAVE_RIM,
     (-16, 236),
     (-26, 268),
     (-70, 300),
@@ -88,6 +101,11 @@ def flats():
     def crest_limit(at):
         return 19 if -116 <= at.x <= -98 and at.y < 0 else 31
 
+    # The first jamb and the five samples to (−16, 236) replace the six
+    # original cliff profiles. Give the detour its own stream so the rest
+    # of the rim and the roadside ice fins keep their authored shapes.
+    cave_rng = random.Random(659)
+    detour = {tuple(point) for point in perimeter.sample_path(CAVE_RIM)[1:]}
     perimeter.cliff(
         'Listening Flats cliffs',
         RIM,
@@ -95,6 +113,7 @@ def flats():
         rng,
         depth_scale=lambda _: 0.45,
         crest_limit=crest_limit,
+        rng_at=lambda point: cave_rng if tuple(point) in detour else rng,
     )
 
     # The approach is wide enough for the wagons and leaves the crossing open after arrival.
@@ -196,9 +215,65 @@ def flats():
         track_ice,
         name='Track to the crossing inn',
     )
+    bat_cave(basalt, ice, frost, pale)
     inn(basalt, frost, bronze)
     cairn(box, ico, basalt, bronze, pale)
     overlook(basalt, frost, box, bronze, pale)
+
+
+def bat_cave(basalt, ice, frost, pale):
+    # Closed rock vault. Each cross section overlaps both cliff faces, including
+    # the setback above the vertical wall. The shelf floor runs under it intact.
+    vertices, faces, indices = [], [], []
+    for x, north, south, crown, peak in [
+        (-35, 193, 207, 5.6, 15),
+        (-31, 193, 207, 4.8, 19),
+        (-27, 193, 207, 5.7, 17),
+        (-21, 187, 213, 8.9, 22),
+        (-15, 186, 214, 9.7, 19),
+        (-9, 186, 214, 8.6, 23),
+        (-3, 190, 209, 7.8, 16),
+    ]:
+        profile = [
+            (north, 1.1),
+            (north + 3, crown - 1.8),
+            (199, crown),
+            (south - 3.5, crown - 1.3),
+            (south, 1.4),
+            (south, 12),
+            (202, peak),
+            (north, 13),
+        ]
+        start = len(vertices)
+        width = len(profile)
+        vertices.extend((x, y, z) for z, y in profile)
+        if start:
+            for i, shade in enumerate((0, 1, 0, 2, 0, 1, 2, 0)):
+                a, b = start + i, start + (i + 1) % width
+                faces.extend([(a - width, a, b), (a - width, b, b - width)])
+                indices.extend((shade, (shade + 1) % 3))
+    faces.extend([tuple(range(width)), tuple(reversed(range(start, start + width)))])
+    indices.extend([0, 0])
+    perimeter.mesh('Flats solid Bat cave vault', vertices, faces, [basalt, ice, frost], indices)
+
+    # Flat undersides give the hooked feet a stable contact plane.
+    for x, z in [(-19, 196), (-13, 203), (-10, 196)]:
+        cone('Flats solid Roost', (x, -z, 8.5), 1.05, 5, basalt, top=2.8)
+        cone('Roost mineral band', (x, -z, 6.22), 1.15, 0.12, pale, top=1.19)
+        ico('Roost glow', (x - 1.15, -z, 6.2), (0.22, 0.33, 0.18), pale, 1)
+
+    for x, z in [(-35, 195.6), (-32, 204.5), (-25, 194), (-20, 209), (-7, 202), (-14, 190)]:
+        for offset, height in [(-0.45, 1.3), (0, 2.6), (0.51, 1.8)]:
+            shard = cone(
+                'Flats solid Cave spar',
+                (x + offset, -z, FLOOR + height / 2),
+                0.46,
+                height + 0.25,
+                frost,
+                top=0.15,
+            )
+            shard.rotation_euler.y = offset * 0.65
+        ico('Cave spar glow', (x, -z, FLOOR + 2.75), (0.18, 0.2, 0.49), pale, 1)
 
 
 def road_normal(road, index):

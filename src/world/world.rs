@@ -692,6 +692,8 @@ fn fixture_light(name: &str) -> Option<PointLight> {
     let (color, intensity, range) = match base {
         "Waystone lamp" => (cyan, 85_000.0, 7.0),
         "Crossing waystone glass" => (cyan, 26_000.0, 5.0),
+        "Cave spar glow" => (cyan, 54_000.0, 9.0),
+        "Roost glow" => (Color::srgb(0.56, 0.74, 1.0), 65_000.0, 10.0),
         "Overlook marker" | "Cairn lamp" => (cyan, 48_000.0, 6.0),
         "Inn hall lamp" => (amber, 40_000.0, 8.0),
         "Guest light strip" | "Survey light strip" | "Keeper light strip" => (amber, 36_000.0, 5.0),
