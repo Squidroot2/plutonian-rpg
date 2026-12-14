@@ -501,6 +501,10 @@ for shot in idle bite; do
 done
 ```
 
+The [Relay Roach recipe](previews/relay-roach.ron) reproduces the
+[idle, mid-roll and belly-up poses](../design/images/roach-death.jpg).
+Use the shot names `idle`, `roll` and `death` with the preview command above.
+
 The [gullet moth recipe](previews/gullet-moth.ron) samples its hover, flight, swoop-attack, and collapsed death poses:
 
 ```sh

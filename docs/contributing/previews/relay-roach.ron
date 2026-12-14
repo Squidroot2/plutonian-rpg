@@ -1,0 +1,21 @@
+#![enable(implicit_some)]
+(
+    model: "relay_roach",
+    shots: {
+        "idle": (
+            mount: Creature,
+            pose: (clip: "RoachIdle", frame: 0),
+            framing: (origin_height_m: 0.32, target_height_m: 0.0),
+        ),
+        "roll": (
+            mount: Creature,
+            pose: (clip: "RoachDeath", frame: 6),
+            framing: (origin_height_m: 0.32, target_height_m: 0.0),
+        ),
+        "death": (
+            mount: Creature,
+            pose: (clip: "RoachDeath", frame: 16),
+            framing: (origin_height_m: 0.32, target_height_m: 0.0),
+        ),
+    },
+)
