@@ -36,6 +36,18 @@
         ),
     ),
     (
+        id: "sawjaw",
+        level: 2,
+        name: "Sawjaw",
+        health: 30,
+        xp: 45,
+        loot: [(item: "gullet_membrane", min: 1, max: 1, chance: 1.0)],
+        behavior: Sawjaw(
+            speed_mps: 3.8,
+            bite: (range_m: 2.0, windup_seconds: 0.7, recovery_seconds: 0.7, damage: 20),
+        ),
+    ),
+    (
         id: "broodmother",
         level: 3,
         name: "Broodmother",

@@ -4758,6 +4758,116 @@ fn assert_live_rebuilt(world: &World, fixture: &LiveFixture, fresh: &FreshFixtur
     );
 }
 
+#[test]
+fn dead_sawjaw_corpse_drop_resumes_and_falls_back_on_area_restore() {
+    use crate::sawjaw::{CORPSE_GROUND_OFFSET, Sawjaw, SawjawBounds, SawjawFlight};
+
+    let mut world = World::new();
+    world.init_resource::<LiveAreaRecords>();
+    let floor_y = -1.46;
+    let bite = crate::content::test_enemies()
+        .get(crate::content::EnemyArchetype::Sawjaw.id())
+        .expect("shipped sawjaw")
+        .melee(0.0)
+        .bite;
+    let roost_home = Transform::from_xyz(-19.0, 5.26, 196.0);
+    let make_flight =
+        || SawjawFlight::with_bounds(roost_home, floor_y, bite, 3.8, SawjawBounds::bat_cave());
+
+    let falling_id = EncounterId::Added(ContentId::new("sawjaw_falling"));
+    let hanging_id = EncounterId::Added(ContentId::new("sawjaw_hanging"));
+    let settled_id = EncounterId::Added(ContentId::new("sawjaw_settled"));
+    let settled_y = floor_y + CORPSE_GROUND_OFFSET;
+
+    let spawn_bat = |world: &mut World, id: EncounterId, y: f32| {
+        world
+            .spawn((
+                id,
+                EncounterClass::Disposable,
+                Sawjaw,
+                make_flight(),
+                Transform::from_xyz(-19.0, y, 196.0),
+                Health::new(30.0),
+                CorpseLoot {
+                    stacks: vec![Pickup {
+                        item: ItemKind::GulletMembrane,
+                        quantity: 1,
+                    }],
+                    area: Area::Surface,
+                },
+                ExperienceReward::new(45),
+                Collider::sphere(0.3),
+            ))
+            .id()
+    };
+
+    // 1. Capture a dead falling Sawjaw (with active CorpseDrop), a dead hanging Sawjaw
+    //    (without CorpseDrop, exercising the restore fallback), and an already-settled corpse.
+    let falling = spawn_bat(&mut world, falling_id, 2.5);
+    world.entity_mut(falling).insert((
+        Dead,
+        crate::enemy::CorpseDrop {
+            start_y: roost_home.translation.y,
+            target_y: settled_y,
+            elapsed: 0.25,
+            duration: 0.65,
+        },
+    ));
+    let hanging = spawn_bat(&mut world, hanging_id, roost_home.translation.y);
+    world.entity_mut(hanging).insert(Dead);
+    let settled = spawn_bat(&mut world, settled_id, settled_y);
+    world.entity_mut(settled).insert(Dead);
+
+    capture_area_records(&mut world, Area::Surface);
+    for entity in [falling, hanging, settled] {
+        world.despawn(entity);
+    }
+
+    // 2. Rebuild fresh living entities at the roost and restore live records.
+    let fresh_falling = spawn_bat(&mut world, falling_id, roost_home.translation.y);
+    let fresh_hanging = spawn_bat(&mut world, hanging_id, roost_home.translation.y);
+    let fresh_settled = spawn_bat(&mut world, settled_id, roost_home.translation.y);
+    restore_area_records(&mut world, Area::Surface, LiveRestoreMode::Reentry);
+
+    let resumed = world
+        .get::<crate::enemy::CorpseDrop>(fresh_falling)
+        .expect("interrupted sawjaw fall must resume");
+    assert_eq!(resumed.start_y, roost_home.translation.y);
+    assert_eq!(resumed.target_y, settled_y);
+    assert_eq!(resumed.elapsed, 0.25);
+    assert!(
+        world
+            .get::<crate::combat::RestoredCorpse>(fresh_falling)
+            .is_some()
+    );
+    assert!(world.get::<Collider>(fresh_falling).is_none());
+
+    let fallback = world
+        .get::<crate::enemy::CorpseDrop>(fresh_hanging)
+        .expect("dead hanging sawjaw without saved drop must fall to floor");
+    assert_eq!(fallback.start_y, roost_home.translation.y);
+    assert_eq!(fallback.target_y, settled_y);
+    assert_eq!(fallback.elapsed, 0.0);
+    assert!(
+        world
+            .get::<crate::combat::RestoredCorpse>(fresh_hanging)
+            .is_some()
+    );
+    assert!(world.get::<Collider>(fresh_hanging).is_none());
+
+    assert!(
+        world
+            .get::<crate::enemy::CorpseDrop>(fresh_settled)
+            .is_none(),
+        "already-settled sawjaw corpse must not start a second drop"
+    );
+    assert!(
+        world
+            .get::<crate::combat::RestoredCorpse>(fresh_settled)
+            .is_some()
+    );
+}
+
 fn assert_live_people_rebuilt(
     world: &World,
     fixture: &LiveFixture,

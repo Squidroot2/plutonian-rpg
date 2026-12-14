@@ -44,6 +44,33 @@ It emits a hit when it contacts the player.
 Attacks and projectiles pause outside active gameplay or during dialogue; defeating the owner or leaving its area clears its projectiles.
 The ranged implementation lives in `src/enemy/ranged.rs`, with the model and collider in `src/hushcap.rs`.
 
+## Sawjaw ceiling roosts and swooping flight
+
+The Sawjaw is a ceiling-roosting beetle-bat implemented in `src/sawjaw.rs`,
+with its combat stats and timings in `data/enemies/catalog.enemy.ron`.
+Each Sawjaw spawns hanging upside down from an authored ceiling foot anchor
+(offset by `ROOST_FOOT_ANCHOR_OFFSET` in `src/sawjaw.rs`)
+playing the looping `SawjawRoost` clip.
+Encounter bounds separate the horizontal chamber footprint (where a player can wake and hold pursuit)
+from the inner airborne flight box and vertical band that reserve wingbeat clearance from walls, floor, and ceiling.
+
+A roosting Sawjaw wakes when a living player is visible inside the chamber
+or when a direct hit lands (`ConfirmedHit`).
+A player behind the cliff or outside the chamber cannot wake it by proximity.
+On wake, the bat plays the one-shot `SawjawRelease` clip while dropping vertically clear of the ceiling hold before banking.
+It then enters `SawjawFlight`, weaving horizontally toward the player while descending into low melee hover altitude.
+
+Within melee reach, the Sawjaw locks its heading and plays `SawjawAttack`:
+an open-mandible windup with a slight rear-up,
+a forward swoop lunge resolving a single bite if the target remains in range, within the forward cone, and unobstructed,
+and a low punishable recovery hover.
+Dodging out of the swoop, leaving the chamber, or defeating the bat mid-windup prevents contact.
+When the player leaves the chamber, breaks line of sight, or dies,
+the Sawjaw disengages inside its flight bounds, flies back beneath its anchor,
+ascends vertically to re-grip the ceiling, and returns to `SawjawRoost`, ready to wake again.
+On death—whether hanging or airborne—active behavior stops immediately,
+`SawjawDeath` plays, and a ground-probed `CorpseDrop` settles the body once above walkable ground.
+
 ## Encounter design
 
 Surface worms shelter toward the ice escarpments,

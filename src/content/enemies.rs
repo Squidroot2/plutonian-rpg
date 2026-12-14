@@ -15,6 +15,7 @@ pub(crate) enum EnemyArchetype {
     Worm,
     Centiworm,
     GulletMoth,
+    Sawjaw,
     Broodmother,
     Roach,
     Hushcap,
@@ -27,6 +28,7 @@ impl EnemyArchetype {
             Self::Worm => "ice_worm",
             Self::Centiworm => "centiworm",
             Self::GulletMoth => "gullet_moth",
+            Self::Sawjaw => "sawjaw",
             Self::Broodmother => "broodmother",
             Self::Roach => "relay_roach",
             Self::Hushcap => "hushcap",
@@ -120,6 +122,10 @@ enum Behavior {
         speed_mps: f32,
         bite: Bite,
     },
+    Sawjaw {
+        speed_mps: f32,
+        bite: Bite,
+    },
     Broodmother {
         speed_mps: f32,
         bite: Bite,
@@ -156,6 +162,7 @@ impl EnemyDefinition {
             Behavior::Worm { .. } => EnemyArchetype::Worm,
             Behavior::Centiworm { .. } => EnemyArchetype::Centiworm,
             Behavior::GulletMoth { .. } => EnemyArchetype::GulletMoth,
+            Behavior::Sawjaw { .. } => EnemyArchetype::Sawjaw,
             Behavior::Broodmother { .. } => EnemyArchetype::Broodmother,
             Behavior::Roach { .. } => EnemyArchetype::Roach,
             Behavior::Hushcap { .. } => EnemyArchetype::Hushcap,
@@ -206,6 +213,7 @@ impl EnemyDefinition {
             Behavior::Worm { speed_mps, bite }
             | Behavior::Centiworm { speed_mps, bite }
             | Behavior::GulletMoth { speed_mps, bite }
+            | Behavior::Sawjaw { speed_mps, bite }
             | Behavior::Roach { speed_mps, bite } => (speed_mps, bite),
             _ => unreachable!("only biting creatures use this attack configuration"),
         };
@@ -281,6 +289,7 @@ impl EnemyDefinition {
             Behavior::Worm { speed_mps, bite }
             | Behavior::Centiworm { speed_mps, bite }
             | Behavior::GulletMoth { speed_mps, bite }
+            | Behavior::Sawjaw { speed_mps, bite }
             | Behavior::Roach { speed_mps, bite } => positive(speed_mps) && bite.is_valid(),
             Behavior::Guard { speed_mps } => positive(speed_mps),
             Behavior::Hushcap { spit } => spit.is_valid(),
