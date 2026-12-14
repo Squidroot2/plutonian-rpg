@@ -1,12 +1,12 @@
 use super::HOMES;
 use crate::{
-    content::{ContentId, Locations, NpcId},
+    content::{ContentId, Locations, NpcId, Placements},
     crossing::GATE_CENTER,
     headless::{queue_key, sprint_to_waypoint},
     headless_harness::{place_player, step_until},
     player::{PLAYER_GROUND_OFFSET, Player, PlayerWorldExt},
     route_probe::{check_route, segment_samples},
-    save::{CROSSING_INN_BED, checkpoint_origin},
+    save::{CROSSING_INN_BED, EncounterId, checkpoint_origin},
     terrain::{MAX_GROUND_STEP, walkable_height},
     world::perimeter::assert_blocked,
 };
@@ -252,14 +252,25 @@ fn bat_cave_opens_from_the_wagon_track_to_a_roofed_flight_chamber() {
         Vec3::new(track.0, FLATS_FLOOR + PLAYER_GROUND_OFFSET, track.1),
     );
     queue_key(&mut app, KeyCode::KeyW, "w", ButtonState::Pressed);
+    // Sprint, as `sprint_to_waypoint` expects: entering the chamber wakes
+    // the colony, and a walking player cannot outrun the pursuing Sawjaws
+    // back to the road. The route itself stays a terrain traversal.
+    queue_key(&mut app, KeyCode::ShiftLeft, "", ButtonState::Pressed);
     for point in [(-35.0, 200.0), (-12.0, 200.0), (-35.0, 200.0), track] {
         sprint_to_waypoint(&mut app, Vec2::from(point), 0.55, FLATS_FLOOR);
     }
 }
 
-fn check_bat_cave(spatial: SpatialQuery, player: Single<(Entity, &Collider), With<Player>>) {
+fn check_bat_cave(
+    spatial: SpatialQuery,
+    player: Single<(Entity, &Collider), With<Player>>,
+    sawjaws: Query<Entity, With<crate::sawjaw::Sawjaw>>,
+) {
     let (player, capsule) = *player;
-    let filter = SpatialQueryFilter::from_excluded_entities([player]);
+    // The probes measure terrain, so the roosting colony itself is excluded:
+    // its bodies legitimately occupy the flight volume and hang below the holds.
+    let filter =
+        SpatialQueryFilter::from_excluded_entities(std::iter::once(player).chain(sawjaws.iter()));
     check_route(
         &spatial,
         &filter,
@@ -350,16 +361,11 @@ fn sawjaw_clips_contact_and_corpse_grounding_in_bat_cave() {
     use crate::{
         combat::{Dead, Health, Hit},
         combat_feedback::DeathAnimation,
-        content::{Enemies, EnemyArchetype},
-        enemy::{CorpseDrop, EncounterClass, EnemyAnimations, EnemyPose},
-        loading::EnemyVisuals,
+        enemy::{CorpseDrop, EnemyAnimations, EnemyPose},
         sawjaw::{
-            self, CORPSE_GROUND_OFFSET, RELEASE_CLIP, ROOST_FOOT_ANCHOR_OFFSET, SawjawFlight,
-            SawjawPhase,
+            CORPSE_GROUND_OFFSET, RELEASE_CLIP, ROOST_FOOT_ANCHOR_OFFSET, SawjawFlight, SawjawPhase,
         },
-        world::Area,
     };
-    use bevy::ecs::system::RunSystemOnce;
 
     let mut app = crate::headless::playing_game();
     // Keep the player on the wagon track outside the cave first.
@@ -368,24 +374,10 @@ fn sawjaw_clips_contact_and_corpse_grounding_in_bat_cave() {
         Vec3::new(-53.0, FLATS_FLOOR + PLAYER_GROUND_OFFSET, 205.0),
     );
     let anchor = Vec3::new(-19.0, 6.0, 196.0);
-    let bat = app
-        .world_mut()
-        .run_system_once(
-            move |mut commands: Commands, enemies: Res<Enemies>, visuals: Res<EnemyVisuals>| {
-                let definition = enemies
-                    .get(EnemyArchetype::Sawjaw.id())
-                    .expect("shipped sawjaw definition");
-                sawjaw::spawn(
-                    &mut commands,
-                    &visuals,
-                    definition,
-                    Transform::from_translation(anchor),
-                    Area::Surface,
-                    EncounterClass::Disposable,
-                )
-            },
-        )
-        .expect("spawn sawjaw in Bat Cave");
+    let bat = crate::headless_harness::encounter(
+        app.world_mut(),
+        EncounterId::Added(ContentId::new(BAT_CAVE_WEST_SAWJAW)),
+    );
     step_until(&mut app, 60, |world| {
         world.get::<DeathAnimation>(bat).is_some()
     });
@@ -490,4 +482,430 @@ fn sawjaw_clips_contact_and_corpse_grounding_in_bat_cave() {
         "corpse settled at {corpse_y} instead of {}",
         FLATS_FLOOR + CORPSE_GROUND_OFFSET
     );
+}
+
+/// Wingspan from the Sawjaw model contract in `src/sawjaw.rs`:
+/// neighboring anchors must sit at least one wingspan apart so a bat can
+/// launch beside a folded-wing neighbor without touching it.
+const SAWJAW_WINGSPAN_M: f32 = 2.72;
+const BAT_CAVE_WEST_SAWJAW: &str = "bat_cave_west_sawjaw";
+const BAT_CAVE_CENTER_SAWJAW: &str = "bat_cave_center_sawjaw";
+const BAT_CAVE_EAST_SAWJAW: &str = "bat_cave_east_sawjaw";
+
+/// The shipped Surface Sawjaw placements as `(id, ceiling foot anchor)`:
+/// placement coordinates are anchors, and spawn and renewal convert each
+/// anchor to the model root.
+fn colony_anchors(world: &World) -> Vec<(ContentId, Vec3)> {
+    world
+        .resource::<Placements>()
+        .encounters()
+        .filter(|entry| {
+            entry.area == crate::world::Area::Surface && entry.enemy.as_str() == "sawjaw"
+        })
+        .map(|entry| (entry.id, Vec3::from_array(entry.position)))
+        .collect()
+}
+
+fn colony_bat(world: &mut World, id: ContentId) -> Vec<Entity> {
+    let wanted = EncounterId::Added(id);
+    world
+        .query::<(Entity, &EncounterId)>()
+        .iter(world)
+        .filter_map(|(entity, found)| (*found == wanted).then_some(entity))
+        .collect()
+}
+
+/// Every placement must be present exactly once: the named bats roost at
+/// their converted roots, full health, while the named dead stay dead.
+fn assert_colony_roosting(world: &mut World, dead: &[&str]) {
+    use crate::{
+        combat::{Dead, Health},
+        sawjaw::{ROOST_FOOT_ANCHOR_OFFSET, Sawjaw, SawjawFlight, SawjawPhase},
+    };
+
+    let anchors = colony_anchors(world);
+    assert!(
+        anchors.len() > 1,
+        "the Bat Cave must hold a colony, found {} Sawjaw placements",
+        anchors.len()
+    );
+    let mut spawned = 0_usize;
+    for (id, anchor) in &anchors {
+        let bats = colony_bat(world, *id);
+        assert_eq!(bats.len(), 1, "{id} must spawn exactly once");
+        spawned += bats.len();
+        let bat = bats[0];
+        let health = world.get::<Health>(bat).expect("Sawjaw health");
+        if dead.contains(&id.as_str()) {
+            assert!(
+                world.get::<Dead>(bat).is_some(),
+                "{id} must stay defeated until Surface renewal"
+            );
+            assert_eq!(health.current(), 0.0, "{id} must stay at zero health");
+            continue;
+        }
+        assert!(
+            world.get::<Dead>(bat).is_none(),
+            "{id} must be alive in the roosting colony"
+        );
+        assert!(health.is_full(), "{id} must roost at full health");
+        assert_eq!(
+            world
+                .get::<SawjawFlight>(bat)
+                .expect("Sawjaw flight state")
+                .phase,
+            SawjawPhase::Roosting,
+            "{id} must be hanging at its roost"
+        );
+        let root = world
+            .get::<Transform>(bat)
+            .expect("Sawjaw transform")
+            .translation;
+        assert!(
+            root.distance(*anchor - ROOST_FOOT_ANCHOR_OFFSET) < 0.05,
+            "{id} root {root} must sit at its anchor minus the foot offset"
+        );
+    }
+    assert_eq!(
+        spawned,
+        anchors.len(),
+        "each placement returns exactly once"
+    );
+    assert_eq!(
+        world
+            .query_filtered::<Entity, With<Sawjaw>>()
+            .iter(world)
+            .count(),
+        anchors.len(),
+        "no duplicate or stray Sawjaws may share the cave"
+    );
+}
+
+fn colony_awake(world: &mut World) -> bool {
+    use crate::sawjaw::{SawjawFlight, SawjawPhase};
+
+    colony_anchors(world).iter().all(|(id, _)| {
+        let bats = colony_bat(world, *id);
+        bats.len() == 1
+            && world
+                .get::<SawjawFlight>(bats[0])
+                .is_some_and(|flight| flight.phase != SawjawPhase::Roosting)
+    })
+}
+
+fn check_colony_holds(
+    spatial: SpatialQuery,
+    placements: Res<Placements>,
+    bats: Query<Entity, With<crate::sawjaw::Sawjaw>>,
+) {
+    use crate::sawjaw::{ROOST_FOOT_ANCHOR_OFFSET, SawjawBounds};
+
+    let anchors: Vec<Vec3> = placements
+        .encounters()
+        .filter(|entry| {
+            entry.area == crate::world::Area::Surface && entry.enemy.as_str() == "sawjaw"
+        })
+        .map(|entry| Vec3::from_array(entry.position))
+        .collect();
+    assert!(
+        anchors.len() > 1,
+        "the Bat Cave must hold a colony, found {} Sawjaw placements",
+        anchors.len()
+    );
+    // Check every pair rather than relying on catalog order.
+    for (index, first) in anchors.iter().enumerate() {
+        for second in &anchors[index + 1..] {
+            assert!(
+                first.distance(*second) > SAWJAW_WINGSPAN_M,
+                "anchors {first} and {second} are closer than a wingspan"
+            );
+        }
+    }
+
+    let bounds = SawjawBounds::bat_cave();
+    let lowest_hold = anchors
+        .iter()
+        .map(|anchor| anchor.y)
+        .fold(f32::INFINITY, f32::min);
+    assert!(
+        bounds.max_y < lowest_hold - 0.69,
+        "the flight ceiling must reserve the wingbeat band below every hold"
+    );
+    assert!(
+        bounds.min_y > FLATS_FLOOR + 0.30,
+        "the flight floor must reserve the wingbeat band above the landing floor"
+    );
+
+    let filter = SpatialQueryFilter::from_excluded_entities(bats.iter());
+    for anchor in &anchors {
+        assert!(
+            bounds.chamber.contains(anchor.xz()),
+            "anchor {anchor} must lie inside the wake chamber"
+        );
+        assert!(
+            bounds.flight_xz.contains(anchor.xz()),
+            "anchor {anchor} must lie inside the flight box so its bat can return"
+        );
+        let root = *anchor - ROOST_FOOT_ANCHOR_OFFSET;
+        let hold = spatial
+            .cast_ray(root, Dir3::Y, 2.5, true, &filter)
+            .unwrap_or_else(|| panic!("anchor {anchor} needs a ceiling hold above its root"));
+        assert!(
+            (hold.distance - ROOST_FOOT_ANCHOR_OFFSET.y).abs() < 0.05 && hold.normal.y < -0.99,
+            "anchor {anchor} must grip a level hold one foot offset above its root"
+        );
+        let probe = anchor.with_y(anchor.y - 1.0);
+        let floor = spatial
+            .cast_ray(probe, Dir3::NEG_Y, 12.0, true, &filter)
+            .unwrap_or_else(|| panic!("anchor {anchor} needs a corpse landing floor below it"));
+        assert!(
+            (floor.distance - (probe.y - FLATS_FLOOR)).abs() < 0.05 && floor.normal.y > 0.99,
+            "anchor {anchor} must land the corpse on the level chamber floor"
+        );
+    }
+}
+
+#[test]
+fn bat_cave_colony_roosts_once_under_authored_holds_without_waking_from_the_road() {
+    use bevy::ecs::system::RunSystemOnce;
+
+    let mut app = crate::headless::playing_game();
+    assert_colony_roosting(app.world_mut(), &[]);
+
+    // The wagon track and the mouth outside the cliff are both outside the
+    // wake chamber, so standing on the route must never disturb the roost.
+    for point in [
+        Vec3::new(-53.0, FLATS_FLOOR + PLAYER_GROUND_OFFSET, 205.0),
+        Vec3::new(-35.0, FLATS_FLOOR + PLAYER_GROUND_OFFSET, 200.0),
+    ] {
+        place_player(&mut app, point);
+        for _ in 0..60 {
+            app.update();
+        }
+        assert_colony_roosting(app.world_mut(), &[]);
+    }
+
+    app.world_mut()
+        .run_system_once(check_colony_holds)
+        .expect("the shipped Bat Cave collision is ready for colony probes");
+    assert_colony_roosting(app.world_mut(), &[]);
+}
+
+#[test]
+fn bat_cave_colony_wakes_on_entry_defeats_one_and_the_rest_return() {
+    use crate::{
+        GameState,
+        combat::{Dead, Health},
+        content::{Enemies, EnemyArchetype},
+        enemy::CorpseDrop,
+        interaction::CorpseLoot,
+        quest::QuestJournal,
+        sawjaw::{CORPSE_GROUND_OFFSET, SawjawFlight, SawjawPhase},
+    };
+
+    let mut app = crate::headless::playing_game();
+    let worm_id = EncounterId::Added(ContentId::new("near_trail_worm"));
+    let worm = crate::headless_harness::encounter(app.world_mut(), worm_id);
+    let (worm_health, defeats_before) = {
+        let world = app.world();
+        (
+            world.get::<Health>(worm).expect("worm health").current(),
+            world.resource::<QuestJournal>().cavern_defeat_count(),
+        )
+    };
+
+    place_player(
+        &mut app,
+        Vec3::new(-53.0, FLATS_FLOOR + PLAYER_GROUND_OFFSET, 205.0),
+    );
+    queue_key(&mut app, KeyCode::KeyW, "w", ButtonState::Pressed);
+    queue_key(&mut app, KeyCode::ShiftLeft, "", ButtonState::Pressed);
+    for point in [(-35.0, 200.0), (-16.0, 200.0)] {
+        sprint_to_waypoint(&mut app, Vec2::from(point), 0.55, FLATS_FLOOR);
+    }
+    step_until(&mut app, 120, colony_awake);
+
+    let west = crate::headless_harness::encounter(
+        app.world_mut(),
+        EncounterId::Added(ContentId::new(BAT_CAVE_WEST_SAWJAW)),
+    );
+    super::defeat(&mut app, west);
+    step_until(&mut app, 200, |world| {
+        world.get::<Dead>(west).is_some() && world.get::<CorpseDrop>(west).is_none()
+    });
+    let corpse_y = app
+        .world()
+        .get::<Transform>(west)
+        .expect("corpse transform")
+        .translation
+        .y;
+    assert!(
+        (corpse_y - (FLATS_FLOOR + CORPSE_GROUND_OFFSET)).abs() < 0.05,
+        "defeated Sawjaw settled at {corpse_y} instead of the chamber floor"
+    );
+    let loot_table = app
+        .world()
+        .resource::<Enemies>()
+        .get(EnemyArchetype::Sawjaw.id())
+        .expect("shipped sawjaw definition")
+        .loot_table()
+        .to_vec();
+    let stacks = &app
+        .world()
+        .get::<CorpseLoot>(west)
+        .expect("Sawjaw corpse loot")
+        .stacks;
+    assert_eq!(stacks.len(), loot_table.len());
+    for (stack, expected) in stacks.iter().zip(&loot_table) {
+        assert_eq!(stack.item, expected.item);
+        assert!(
+            (expected.min..=expected.max).contains(&stack.quantity),
+            "corpse stack {stack:?} must follow the catalog loot table"
+        );
+    }
+
+    // Heal before the walk out so the exit measures pursuit limits, not
+    // whether the test player survives the remaining colony.
+    app.world_mut().actor_data_mut::<Health>().restore();
+    for point in [(-35.0, 200.0), (-53.0, 205.0)] {
+        sprint_to_waypoint(&mut app, Vec2::from(point), 0.55, FLATS_FLOOR);
+    }
+    queue_key(&mut app, KeyCode::KeyW, "w", ButtonState::Released);
+    queue_key(&mut app, KeyCode::ShiftLeft, "", ButtonState::Released);
+    step_until(&mut app, 600, |world| {
+        colony_anchors(world)
+            .iter()
+            .filter(|(id, _)| id.as_str() != BAT_CAVE_WEST_SAWJAW)
+            .all(|(id, _)| {
+                let bats = colony_bat(world, *id);
+                bats.len() == 1
+                    && world
+                        .get::<SawjawFlight>(bats[0])
+                        .is_some_and(|flight| flight.phase == SawjawPhase::Roosting)
+            })
+    });
+    assert_eq!(
+        *app.world().resource::<State<GameState>>().get(),
+        GameState::Playing,
+        "the player must walk back to the road alive"
+    );
+    assert_colony_roosting(app.world_mut(), &[BAT_CAVE_WEST_SAWJAW]);
+
+    let world = app.world();
+    assert!(
+        world.get::<Dead>(worm).is_none(),
+        "the cave fight must not touch the trail worm"
+    );
+    assert_eq!(
+        world.get::<Health>(worm).expect("worm health").current(),
+        worm_health,
+        "the cave fight must not wound unrelated enemies"
+    );
+    assert_eq!(
+        world.resource::<QuestJournal>().cavern_defeat_count(),
+        defeats_before,
+        "a Sawjaw defeat must not credit the cavern Hushcap count"
+    );
+}
+
+#[test]
+fn bat_cave_colony_persists_across_reloads_and_renews_each_roost_once() {
+    use super::super::{power_relay, use_dungeon, wait_for_transfer};
+    use crate::{
+        GameState,
+        combat::{Dead, Health},
+        dungeon::DungeonTarget,
+        headless_harness::save_at_checkpoint_bed,
+        player::{Player, PlayerName},
+        save::RESPAWN_DAYS,
+        world::{Area, WorldLayout},
+    };
+
+    let mut app = crate::headless::playing_game();
+    app.world_mut().actor_data_mut::<PlayerName>().0 = "Bat Cave Test".into();
+    let west_id = EncounterId::Added(ContentId::new(BAT_CAVE_WEST_SAWJAW));
+    let center_id = EncounterId::Added(ContentId::new(BAT_CAVE_CENTER_SAWJAW));
+    let east_id = EncounterId::Added(ContentId::new(BAT_CAVE_EAST_SAWJAW));
+
+    // Defeat one bat and wound another, then checkpoint-save and reload:
+    // the defeated bat stays absent while the wounded survivor is
+    // restored at its own roost by the checkpoint load.
+    let west = crate::headless_harness::encounter(app.world_mut(), west_id);
+    super::defeat(&mut app, west);
+    let center = crate::headless_harness::encounter(app.world_mut(), center_id);
+    app.world_mut()
+        .get_mut::<Health>(center)
+        .expect("center Sawjaw health")
+        .set_current(1.0);
+    save_at_checkpoint_bed(&mut app);
+    app.world_mut()
+        .resource_mut::<NextState<GameState>>()
+        .set(GameState::Loading);
+    step_until(&mut app, 20_000, |world| {
+        *world.resource::<State<GameState>>().get() == GameState::Playing
+    });
+    step_until(&mut app, 600, |world| world.actor_data::<Player>().grounded);
+    assert_colony_roosting(app.world_mut(), &[BAT_CAVE_WEST_SAWJAW]);
+
+    // Leave and re-enter the Surface twice over: the defeated bat stays
+    // dead and no survivor is duplicated by the area rebuilds.
+    power_relay(app.world_mut());
+    for _ in 0..2 {
+        use_dungeon(&mut app, DungeonTarget::Hatch);
+        wait_for_transfer(&mut app, Area::OldRelay);
+        use_dungeon(&mut app, DungeonTarget::Exit);
+        wait_for_transfer(&mut app, Area::Surface);
+        assert_colony_roosting(app.world_mut(), &[BAT_CAVE_WEST_SAWJAW]);
+    }
+
+    // Sleep at the tent bed through the normal Surface renewal: the
+    // defeated placement stays absent until the due sleep replaces it,
+    // and the survivors are not replaced before that sleep.
+    place_player(&mut app, WorldLayout::Campaign.start());
+    let survivor_center = crate::headless_harness::encounter(app.world_mut(), center_id);
+    let survivor_east = crate::headless_harness::encounter(app.world_mut(), east_id);
+    let max_sleeps = usize::try_from(RESPAWN_DAYS).expect("renewal period fits in usize") * 2;
+    let mut sleeps = 0_usize;
+    loop {
+        save_at_checkpoint_bed(&mut app);
+        sleeps += 1;
+        assert!(
+            sleeps <= max_sleeps,
+            "the colony must renew within {max_sleeps} sleeps"
+        );
+        let renewed_west = crate::headless_harness::encounter(app.world_mut(), west_id);
+        if app.world().get::<Dead>(renewed_west).is_none() {
+            break;
+        }
+        assert_eq!(
+            crate::headless_harness::encounter(app.world_mut(), center_id),
+            survivor_center,
+            "a survivor must not be replaced before Surface renewal is due"
+        );
+        assert_eq!(
+            crate::headless_harness::encounter(app.world_mut(), east_id),
+            survivor_east,
+            "a survivor must not be replaced before Surface renewal is due"
+        );
+    }
+    assert_colony_roosting(app.world_mut(), &[]);
+    let renewed = [
+        crate::headless_harness::encounter(app.world_mut(), west_id),
+        crate::headless_harness::encounter(app.world_mut(), center_id),
+        crate::headless_harness::encounter(app.world_mut(), east_id),
+    ];
+
+    // One more ordinary sleep, with renewal no longer due: every renewed
+    // placement stays exactly once, on the same bodies.
+    save_at_checkpoint_bed(&mut app);
+    assert_eq!(
+        [
+            crate::headless_harness::encounter(app.world_mut(), west_id),
+            crate::headless_harness::encounter(app.world_mut(), center_id),
+            crate::headless_harness::encounter(app.world_mut(), east_id),
+        ],
+        renewed,
+        "a non-due sleep must not replace or duplicate the renewed colony"
+    );
+    assert_colony_roosting(app.world_mut(), &[]);
 }
