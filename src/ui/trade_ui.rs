@@ -511,26 +511,23 @@ fn error_message(
     }
 }
 
-fn navigable_controls(
-    items: &Items,
-    merchant: &Merchant,
-    bag: &Inventory,
-    ui: &TradeUiState,
-) -> Vec<TradeControl> {
-    let mut controls: Vec<TradeControl> = items
+fn navigable_controls<'a>(
+    items: &'a Items,
+    merchant: &'a Merchant,
+    bag: &'a Inventory,
+    ui: &'a TradeUiState,
+) -> impl Iterator<Item = TradeControl> + 'a {
+    let rows = items
         .ids()
         .filter(|&item| available_for(ui.active_side, item, merchant, bag) > 0)
-        .map(|item| TradeControl::Row(ui.active_side, item))
-        .collect();
-    if ui.selected.is_some() {
-        controls.extend([
-            TradeControl::DecreaseQty,
-            TradeControl::IncreaseQty,
-            TradeControl::Confirm,
-        ]);
-    }
-    controls.push(TradeControl::Close);
-    controls
+        .map(|item| TradeControl::Row(ui.active_side, item));
+    let bar = ui.selected.is_some().then_some([
+        TradeControl::DecreaseQty,
+        TradeControl::IncreaseQty,
+        TradeControl::Confirm,
+    ]);
+    rows.chain(bar.into_iter().flatten())
+        .chain(std::iter::once(TradeControl::Close))
 }
 
 fn reconcile_selection(
@@ -582,8 +579,7 @@ fn reconcile_selection(
         ui.quantity = 1;
     }
 
-    let valid = navigable_controls(&items, merchant, bag, &ui);
-    if !valid.contains(&ui.focus) {
+    if !navigable_controls(&items, merchant, bag, &ui).any(|control| control == ui.focus) {
         ui.focus = ui.selected.map_or(TradeControl::Close, |(side, item)| {
             TradeControl::Row(side, item)
         });
@@ -647,6 +643,7 @@ fn navigate(
     mut ui: ResMut<TradeUiState>,
     mut next: ResMut<NextState<GameState>>,
     mut commands: Commands,
+    mut controls: Local<Vec<TradeControl>>,
 ) {
     if !matches!(*next, NextState::Unchanged) {
         return;
@@ -664,8 +661,11 @@ fn navigate(
         return;
     };
 
-    let controls = navigable_controls(&items, merchant, bag, &ui);
     let direction = menu_direction(&bindings, &keys);
+    if direction != 0 {
+        controls.clear();
+        controls.extend(navigable_controls(&items, merchant, bag, &ui));
+    }
     if direction != 0 && !controls.is_empty() {
         let index = controls
             .iter()
