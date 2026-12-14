@@ -49,6 +49,7 @@ pub(crate) const ENEMY_MODELS: &[EnemyModel] = &[
     crate::roach::MODEL,
     crate::hushcap::MODEL,
     crate::gullet_moth::MODEL,
+    crate::sawjaw::MODEL,
 ];
 
 #[derive(Clone, Copy)]
@@ -69,6 +70,8 @@ pub(crate) struct EnemyModel {
     /// Idle, attack, and death, in that order.
     pub(crate) clips: [EnemyClip; 3],
     pub(crate) locomotion: Option<EnemyClip>,
+    /// Additional named clips beyond idle/attack/death/locomotion (e.g. `SawjawRelease`).
+    pub(crate) extra_clips: &'static [EnemyClip],
     pub(crate) visual_offset: Vec3,
 }
 
@@ -83,6 +86,11 @@ pub(crate) struct EnemyAnimations {
     pub(crate) graph: Handle<AnimationGraph>,
     pub(crate) nodes: [AnimationNodeIndex; 3],
     pub(crate) locomotion: Option<AnimationNodeIndex>,
+    #[expect(
+        dead_code,
+        reason = "stores extra_clips graph nodes (e.g. SawjawRelease) for playback in #658"
+    )]
+    pub(crate) extra: Vec<(&'static str, AnimationNodeIndex)>,
 }
 
 #[derive(Component)]

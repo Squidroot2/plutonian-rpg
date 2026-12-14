@@ -16,6 +16,7 @@ pub(crate) const MODEL: EnemyModel = EnemyModel {
     ],
     visual_offset: Vec3::ZERO,
     locomotion: Some(EnemyClip::new("RoachCrawl", 0.6)),
+    extra_clips: &[],
 };
 pub(crate) const GROUND_OFFSET: f32 = 0.32;
 #[derive(Component)]

@@ -166,7 +166,11 @@ fn check_enemies(
             // The inventory reports missing or unreadable models.
             continue;
         };
-        let clips = enemy.clips.into_iter().chain(enemy.locomotion);
+        let clips = enemy
+            .clips
+            .into_iter()
+            .chain(enemy.locomotion)
+            .chain(enemy.extra_clips.iter().copied());
         check_clip_names(
             enemy.path,
             model,
@@ -238,6 +242,7 @@ mod tests {
                 EnemyClip::new("FixtureDeath", 1.0),
             ],
             locomotion: Some(EnemyClip::new("FixtureWalk", 1.0)),
+            extra_clips: &[],
             visual_offset: bevy::math::Vec3::ZERO,
         }];
         let model = Model {
@@ -270,6 +275,56 @@ mod tests {
         assert_eq!(
             failures.0[1],
             "fixture.glb: clip \"FixtureDeath\" expected duration 1.000 s (found 0.500 s)"
+        );
+    }
+
+    #[test]
+    fn registry_entry_checks_extra_clips_and_durations() {
+        const EXTRA: &[EnemyClip] = &[
+            EnemyClip::new("FixtureRelease", 0.6),
+            EnemyClip::new("FixturePerch", 0.5),
+        ];
+        let registry = [EnemyModel {
+            path: "fixture.glb",
+            clips: [
+                EnemyClip::new("FixtureIdle", 2.0),
+                EnemyClip::new("FixtureAttack", 1.0),
+                EnemyClip::new("FixtureDeath", 1.0),
+            ],
+            locomotion: Some(EnemyClip::new("FixtureFlight", 0.8)),
+            extra_clips: EXTRA,
+            visual_offset: bevy::math::Vec3::ZERO,
+        }];
+        let model = Model {
+            scenes: vec![vec![]],
+            meshes: vec![],
+            nodes: vec![],
+            has_skin: true,
+            has_external_images: false,
+            has_external_buffers: false,
+            animations: [
+                ("FixtureIdle", 2.0),
+                ("FixtureAttack", 1.0),
+                ("FixtureDeath", 1.0),
+                ("FixtureFlight", 0.8),
+                ("FixtureRelease", 0.3),
+            ]
+            .map(|(name, seconds)| Animation {
+                name: name.into(),
+                duration_s: Some(seconds),
+                tracks: vec![],
+            })
+            .into(),
+            decode_failures: vec![],
+        };
+        let models = BTreeMap::from([(registry[0].path.into(), model)]);
+        let mut failures = Failures::default();
+        check_enemies(&registry, &models, &mut failures);
+        assert_eq!(failures.0.len(), 2);
+        assert!(failures.0[0].starts_with("fixture.glb: expected clip \"FixturePerch\" not found"));
+        assert_eq!(
+            failures.0[1],
+            "fixture.glb: clip \"FixtureRelease\" expected duration 0.600 s (found 0.300 s)"
         );
     }
 }

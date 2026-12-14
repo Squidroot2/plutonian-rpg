@@ -1,0 +1,41 @@
+#![enable(implicit_some)]
+(
+    model: "sawjaw",
+    shots: {
+        "roost": (
+            mount: Creature,
+            pose: (clip: "SawjawRoost", frame: 10),
+            framing: (origin_height_m: 1.80, target_height_m: 0.0, distance_m: 4.5),
+        ),
+        "release": (
+            mount: Creature,
+            pose: (clip: "SawjawRelease", frame: 7),
+            framing: (origin_height_m: 1.55, target_height_m: 0.0, distance_m: 4.5),
+        ),
+        "flight": (
+            mount: Creature,
+            pose: (clip: "SawjawFlight", frame: 14),
+            framing: (origin_height_m: 1.25, target_height_m: 0.0, distance_m: 4.5),
+        ),
+        "windup": (
+            mount: Creature,
+            pose: (clip: "SawjawAttack", frame: 13),
+            framing: (origin_height_m: 1.25, target_height_m: 0.1, distance_m: 4.5),
+        ),
+        "bite": (
+            mount: Creature,
+            pose: (clip: "SawjawAttack", frame: 17),
+            framing: (origin_height_m: 1.25, target_height_m: 0.0, distance_m: 4.5),
+        ),
+        "recovery": (
+            mount: Creature,
+            pose: (clip: "SawjawAttack", frame: 26),
+            framing: (origin_height_m: 1.25, target_height_m: 0.0, distance_m: 4.5),
+        ),
+        "death": (
+            mount: Creature,
+            pose: (clip: "SawjawDeath", frame: 21),
+            framing: (origin_height_m: 0.36, target_height_m: 0.0, distance_m: 4.5),
+        ),
+    },
+)

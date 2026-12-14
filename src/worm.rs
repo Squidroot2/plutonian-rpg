@@ -31,6 +31,7 @@ pub(crate) const MODEL: EnemyModel = EnemyModel {
     ],
     visual_offset: Vec3::ZERO,
     locomotion: Some(EnemyClip::new("WormCrawl", 0.9)),
+    extra_clips: &[],
 };
 pub(crate) const GROUND_OFFSET: f32 = 0.56;
 // Material names from the ice worm model.
@@ -362,6 +363,7 @@ mod tests {
             graph: graphs.add(graph),
             nodes: [death; 3],
             locomotion: None,
+            extra: Vec::new(),
         };
         world.insert_resource(clips);
         world.insert_resource(graphs);
