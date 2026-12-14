@@ -5,7 +5,8 @@ use crate::{
         Caravan, CaravanBody, CrossingGate, SavedCaravan, apply_saved_pose, settled_components,
         village::{Homebound, SavedHomebound},
     },
-    gullet_moth::{BoundedFlight, CORPSE_GROUND_OFFSET, CorpseDrop, SavedCorpseDrop},
+    enemy::{CorpseDrop, SavedCorpseDrop},
+    gullet_moth::{BoundedFlight, CORPSE_GROUND_OFFSET},
     sawjaw::{CORPSE_GROUND_OFFSET as SAWJAW_CORPSE_GROUND_OFFSET, SawjawFlight},
 };
 

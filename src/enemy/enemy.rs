@@ -318,6 +318,68 @@ pub(crate) enum EnemyPose {
     Extra(&'static str),
 }
 
+/// Eased vertical drop for an airborne or ceiling-roosting enemy killed above walkable ground.
+#[derive(Component)]
+pub(crate) struct CorpseDrop {
+    pub(crate) start_y: f32,
+    pub(crate) target_y: f32,
+    pub(crate) elapsed: f32,
+    pub(crate) duration: f32,
+}
+
+impl CorpseDrop {
+    pub(crate) fn snapshot(&self) -> SavedCorpseDrop {
+        SavedCorpseDrop {
+            start_y: self.start_y,
+            target_y: self.target_y,
+            elapsed: self.elapsed,
+            duration: self.duration,
+        }
+    }
+}
+
+/// A corpse fall captured while its Area was absent, so restoration
+/// resumes the interrupted fall instead of restarting it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct SavedCorpseDrop {
+    pub(crate) start_y: f32,
+    pub(crate) target_y: f32,
+    pub(crate) elapsed: f32,
+    pub(crate) duration: f32,
+}
+
+impl SavedCorpseDrop {
+    pub(crate) fn to_drop(self) -> CorpseDrop {
+        CorpseDrop {
+            start_y: self.start_y,
+            target_y: self.target_y,
+            elapsed: self.elapsed,
+            duration: self.duration,
+        }
+    }
+}
+
+pub(crate) fn advance_corpse_drop(
+    time: Res<Time>,
+    mut drops: Query<(Entity, &mut Transform, &mut CorpseDrop)>,
+    mut commands: Commands,
+) {
+    let delta = time.delta_secs();
+    for (entity, mut transform, mut drop) in &mut drops {
+        drop.elapsed = (drop.elapsed + delta).min(drop.duration);
+        let progress = if drop.duration <= 0.0 {
+            1.0
+        } else {
+            (drop.elapsed / drop.duration).clamp(0.0, 1.0)
+        };
+        let eased = progress * progress;
+        transform.translation.y = drop.start_y + (drop.target_y - drop.start_y) * eased;
+        if progress >= 1.0 {
+            commands.entity(entity).remove::<CorpseDrop>();
+        }
+    }
+}
+
 pub(crate) struct EnemyPlugin;
 impl Plugin for EnemyPlugin {
     fn build(&self, app: &mut App) {
@@ -342,7 +404,11 @@ impl Plugin for EnemyPlugin {
             )
             .add_systems(
                 Update,
-                ((pose_melee_enemies, animate).chain(), light_hits)
+                (
+                    (pose_melee_enemies, animate).chain(),
+                    light_hits,
+                    advance_corpse_drop,
+                )
                     .after(CombatSystems::Resolve)
                     .run_if(in_state(GameState::Playing)),
             )

@@ -47,9 +47,9 @@ The ranged implementation lives in `src/enemy/ranged.rs`, with the model and col
 ## Sawjaw ceiling roosts and swooping flight
 
 The Sawjaw is a ceiling-roosting beetle-bat implemented in `src/sawjaw.rs`,
-with its shipped stats in `data/enemies/catalog.enemy.ron`.
+with its combat stats and timings in `data/enemies/catalog.enemy.ron`.
 Each Sawjaw spawns hanging upside down from an authored ceiling foot anchor
-(`ceiling_anchor - ROOST_FOOT_ANCHOR_OFFSET`, `0.74 m` below the hold)
+(offset by `ROOST_FOOT_ANCHOR_OFFSET` in `src/sawjaw.rs`)
 playing the looping `SawjawRoost` clip.
 Encounter bounds separate the horizontal chamber footprint (where a player can wake and hold pursuit)
 from the inner airborne flight box and vertical band that reserve wingbeat clearance from walls, floor, and ceiling.
@@ -57,19 +57,19 @@ from the inner airborne flight box and vertical band that reserve wingbeat clear
 A roosting Sawjaw wakes when a living player is visible inside the chamber
 or when a direct hit lands (`ConfirmedHit`).
 A player behind the cliff or outside the chamber cannot wake it by proximity.
-On wake, the bat plays the one-shot `SawjawRelease` clip (`0.60 s`) while dropping vertically clear of the ceiling hold before banking.
-It then enters `SawjawFlight`, weaving horizontally toward the player while descending into low melee hover altitude (`1.15 m` above the floor).
+On wake, the bat plays the one-shot `SawjawRelease` clip while dropping vertically clear of the ceiling hold before banking.
+It then enters `SawjawFlight`, weaving horizontally toward the player while descending into low melee hover altitude.
 
-Within melee reach, the Sawjaw locks its heading and plays `SawjawAttack` (`1.40 s`):
-an open-mandible windup (`0.00–0.55 s`) with a slight rear-up,
-a forward swoop lunge (`0.55–0.70 s`) resolving a single bite at `0.70 s` if the target remains in range, within the forward cone, and unobstructed,
-and a low punishable recovery hover (`0.70–1.40 s`).
+Within melee reach, the Sawjaw locks its heading and plays `SawjawAttack`:
+an open-mandible windup with a slight rear-up,
+a forward swoop lunge resolving a single bite if the target remains in range, within the forward cone, and unobstructed,
+and a low punishable recovery hover.
 Dodging out of the swoop, leaving the chamber, or defeating the bat mid-windup prevents contact.
 When the player leaves the chamber, breaks line of sight, or dies,
 the Sawjaw disengages inside its flight bounds, flies back beneath its anchor,
 ascends vertically to re-grip the ceiling, and returns to `SawjawRoost`, ready to wake again.
 On death—whether hanging or airborne—active behavior stops immediately,
-`SawjawDeath` plays, and a ground-probed `CorpseDrop` settles the body once at `0.36 m` above walkable ground.
+`SawjawDeath` plays, and a ground-probed `CorpseDrop` settles the body once above walkable ground.
 
 ## Encounter design
 

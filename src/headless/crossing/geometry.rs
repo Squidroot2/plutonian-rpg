@@ -351,8 +351,7 @@ fn sawjaw_clips_contact_and_corpse_grounding_in_bat_cave() {
         combat::{Dead, Health, Hit},
         combat_feedback::DeathAnimation,
         content::{Enemies, EnemyArchetype},
-        enemy::{EncounterClass, EnemyAnimations, EnemyPose},
-        gullet_moth::CorpseDrop,
+        enemy::{CorpseDrop, EncounterClass, EnemyAnimations, EnemyPose},
         loading::EnemyVisuals,
         sawjaw::{
             self, CORPSE_GROUND_OFFSET, RELEASE_CLIP, ROOST_FOOT_ANCHOR_OFFSET, SawjawFlight,

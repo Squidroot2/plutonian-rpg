@@ -114,8 +114,13 @@ while Avian registers destination colliders on its normal schedule.
 ([`src/world/world.rs`](../../src/world/world.rs)).
 `GulletMothPlugin` anchors renewed moths in `Playing` `Update` before ground-enemy encounter grounding,
 runs moth planning and movement after player movement in `FixedUpdate` when dialogue is closed,
-and settles defeated corpses onto walkable cavern floor after `CombatSystems::Resolve`.
-`EnemyPlugin` grounds encounters added later in `Playing` `Update` ([`src/enemy/enemy.rs`](../../src/enemy/enemy.rs)).
+and starts corpse falls after `CombatSystems::Resolve`.
+`SawjawPlugin` anchors ceiling roosts in `GroundArea` and renewed bats in `Playing` `Update` before ground-enemy encounter grounding,
+runs Sawjaw planning and movement after player movement in `FixedUpdate` when dialogue is closed,
+and after `CombatSystems::Resolve` wakes roosting bats on `ConfirmedHit`, updates poses before `enemy::animate`,
+and starts corpse falls before `EnemyPlugin`'s shared `advance_corpse_drop` ([`src/sawjaw.rs`](../../src/sawjaw.rs)).
+`EnemyPlugin` grounds encounters added later in `Playing` `Update`
+and advances shared `CorpseDrop` falls after `CombatSystems::Resolve` ([`src/enemy/enemy.rs`](../../src/enemy/enemy.rs)).
 
 ## Input before simulation
 

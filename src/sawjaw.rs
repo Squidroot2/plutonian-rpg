@@ -3,10 +3,9 @@ use crate::{
     combat::{CombatSystems, ConfirmedHit, Dead, Hit},
     content::EnemyDefinition,
     enemy::{
-        self, ChamberBounds, ENCOUNTER_GROUND_PROBE_RANGE, Enemy, EnemyClip, EnemyModel, EnemyPose,
-        RenewedEncounter,
+        self, ChamberBounds, CorpseDrop, ENCOUNTER_GROUND_PROBE_RANGE, Enemy, EnemyClip,
+        EnemyModel, EnemyPose, RenewedEncounter,
     },
-    gullet_moth::CorpseDrop,
     loading::EnemyVisuals,
     player::Player,
     terrain::{ground_heading, walkable_height},
@@ -77,7 +76,13 @@ const ATTACK_ORIGIN: Vec3 = Vec3::new(0.0, 0.0, 0.48);
 const CHAMBER_SIGHT_RANGE_M: f32 = 22.0;
 const TURN_SPEED_RAD_PS: f32 = 8.0;
 const COMBAT_WEAVE_AMPLITUDE_M: f32 = 1.35;
+const COMBAT_WEAVE_FREQUENCY_RAD_PS: f32 = 3.4;
+const COMBAT_WEAVE_TAPER_DISTANCE_M: f32 = 2.4;
+const COMBAT_WEAVE_STRIKE_FRACTION: f32 = 0.85;
 const HOVER_BOB_AMPLITUDE_M: f32 = 0.09;
+const HOVER_BOB_FREQUENCY_RAD_PS: f32 = 2.8;
+const PHASE_OFFSET_WEIGHT_X: f32 = 0.7;
+const PHASE_OFFSET_WEIGHT_Z: f32 = 0.3;
 const RECOVERY_BOB_AMPLITUDE_M: f32 = 0.02;
 const SWOOP_LUNGE_WINDOW_S: f32 = 0.15;
 const SWOOP_LUNGE_SPEED_MPS: f32 = 5.0;
@@ -176,7 +181,8 @@ impl SawjawFlight {
         speed: f32,
         bounds: SawjawBounds,
     ) -> Self {
-        let phase_offset = roost_home.translation.x * 0.7 + roost_home.translation.z * 0.3;
+        let phase_offset = roost_home.translation.x * PHASE_OFFSET_WEIGHT_X
+            + roost_home.translation.z * PHASE_OFFSET_WEIGHT_Z;
         Self {
             phase: SawjawPhase::Roosting,
             home: roost_home,
@@ -256,7 +262,7 @@ impl Plugin for SawjawPlugin {
                     (wake_sawjaws_on_hit, pose_sawjaws)
                         .chain()
                         .before(enemy::animate),
-                    start_sawjaw_corpse_drop,
+                    start_sawjaw_corpse_drop.before(enemy::advance_corpse_drop),
                 )
                     .after(CombatSystems::Resolve)
                     .run_if(in_state(GameState::Playing)),
@@ -294,6 +300,8 @@ pub(crate) fn collider() -> Collider {
 }
 
 /// Spawn a Sawjaw hanging from the authored ceiling foot anchor in `home.translation`.
+///
+/// Subtracts [`ROOST_FOOT_ANCHOR_OFFSET`] to position the roosting model root.
 pub(crate) fn spawn(
     commands: &mut Commands,
     visuals: &EnemyVisuals,
@@ -314,7 +322,10 @@ pub(crate) fn spawn(
     )
 }
 
-/// Spawn a Sawjaw with explicit chamber bounds and initial floor reference.
+/// Spawn a Sawjaw hanging from the authored ceiling foot anchor in `ceiling_anchor.translation`
+/// with explicit chamber bounds and initial floor reference.
+///
+/// Subtracts [`ROOST_FOOT_ANCHOR_OFFSET`] to position the roosting model root.
 pub(crate) fn spawn_with_bounds(
     commands: &mut Commands,
     visuals: &EnemyVisuals,
@@ -362,7 +373,7 @@ fn clamp_xz(point: Vec3, bounds: ChamberBounds) -> Vec3 {
 }
 
 fn hover_bob(time_s: f32, phase_offset: f32, amplitude: f32) -> f32 {
-    (time_s * 2.8 + phase_offset).sin() * amplitude
+    (time_s * HOVER_BOB_FREQUENCY_RAD_PS + phase_offset).sin() * amplitude
 }
 
 fn release_altitude(start_y: f32, clear_y: f32, remaining: f32) -> f32 {
@@ -395,8 +406,12 @@ fn combat_weave_target(
     let distance = delta_xz.length();
     let forward = delta_xz.normalize_or_zero();
     let right = Vec3::new(-forward.z, 0.0, forward.x);
-    let taper = ((distance - strike_range * 0.85) / 2.4).clamp(0.0, 1.0);
-    let sway = (time_s * 3.4 + phase_offset).sin() * COMBAT_WEAVE_AMPLITUDE_M * taper;
+    let taper = ((distance - strike_range * COMBAT_WEAVE_STRIKE_FRACTION)
+        / COMBAT_WEAVE_TAPER_DISTANCE_M)
+        .clamp(0.0, 1.0);
+    let sway = (time_s * COMBAT_WEAVE_FREQUENCY_RAD_PS + phase_offset).sin()
+        * COMBAT_WEAVE_AMPLITUDE_M
+        * taper;
     let y = bounds.clamp_altitude(
         floor_y + HOVER_OFFSET_M + hover_bob(time_s, phase_offset, HOVER_BOB_AMPLITUDE_M),
     );
@@ -503,7 +518,9 @@ fn plan_sawjaw_actions(
         flight.weave_time_s += delta;
         flight.destination = None;
         flight.lunge_velocity = None;
-        flight.ascending_to_roost = false;
+        if flight.phase != SawjawPhase::Returning {
+            flight.ascending_to_roost = false;
+        }
 
         if step_release(delta, player, &mut flight) {
             continue;
@@ -621,17 +638,18 @@ fn disengage_sawjaw(position: Vec3, flight: &mut SawjawFlight) {
         return;
     }
     flight.phase = SawjawPhase::Returning;
-    let home_xz = flight.home.translation.xz();
-    if position.xz().distance(home_xz) < enemy::HOME_ARRIVAL_RADIUS {
+    let return_point = clamp_xz(
+        flight.home.translation.with_y(flight.bounds.max_y),
+        flight.bounds.flight_xz,
+    );
+    if flight.ascending_to_roost
+        || position.xz().distance(return_point.xz()) < enemy::HOME_ARRIVAL_RADIUS
+    {
         flight.ascending_to_roost = true;
         flight.target_y = flight.home.translation.y;
     } else {
-        let dest = clamp_xz(
-            flight.home.translation.with_y(flight.bounds.max_y),
-            flight.bounds.flight_xz,
-        );
-        flight.target_y = dest.y;
-        flight.destination = Some(dest);
+        flight.target_y = return_point.y;
+        flight.destination = Some(return_point);
     }
 }
 
@@ -793,16 +811,26 @@ fn move_sawjaws(
 fn ascend_to_roost(delta: f32, transform: &mut Transform, flight: &mut SawjawFlight) {
     let target = flight.home.translation;
     let delta_y = target.y - transform.translation.y;
-    let step = RETURN_ASCENT_SPEED_MPS * delta;
-    if delta_y.abs() <= step.max(ROOST_ARRIVAL_EPSILON_M) {
+    let vertical_step = RETURN_ASCENT_SPEED_MPS * delta;
+    let horizontal = (target - transform.translation).with_y(0.0);
+    let horizontal_step_max = flight.speed * delta;
+    let vertical_arrived = delta_y.abs() <= vertical_step.max(ROOST_ARRIVAL_EPSILON_M);
+    let horizontal_arrived =
+        horizontal.length() <= horizontal_step_max.max(ROOST_ARRIVAL_EPSILON_M);
+    if vertical_arrived && horizontal_arrived {
         transform.translation = target;
         transform.rotation = flight.home.rotation;
         flight.phase = SawjawPhase::Roosting;
         flight.ascending_to_roost = false;
     } else {
-        transform.translation.x = target.x;
-        transform.translation.z = target.z;
-        transform.translation.y += delta_y.signum() * step;
+        let horizontal_step = horizontal.clamp_length_max(horizontal_step_max);
+        transform.translation.x += horizontal_step.x;
+        transform.translation.z += horizontal_step.z;
+        if vertical_arrived {
+            transform.translation.y = target.y;
+        } else {
+            transform.translation.y += delta_y.signum() * vertical_step;
+        }
         transform.rotation = transform
             .rotation
             .slerp(flight.home.rotation, (TURN_SPEED_RAD_PS * delta).min(1.0));
@@ -1297,6 +1325,65 @@ mod tests {
         });
         advance_until(&mut app, 300, |world| {
             sawjaw_phase(world, bat) == SawjawPhase::Roosting
+        });
+    }
+
+    #[test]
+    fn roost_outside_flight_box_still_returns_to_roosting_and_wakes_again() {
+        let mut app = test_app();
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        spawn_test_chamber(&mut app);
+        let player = app
+            .world_mut()
+            .spawn((
+                Player::default(),
+                Health::new(200.0),
+                Transform::from_xyz(0.0, TEST_PLAYER_Y, 12.0),
+            ))
+            .id();
+        // Roost anchor lies 1.0 m beyond flight_xz.max_xz.x (5.0), still inside chamber (8.0).
+        let outer_anchor = Vec3::new(6.0, TEST_CEILING_Y, 0.0);
+        let roost_home = roost_root_from_anchor(outer_anchor);
+        let bat = spawn_chamber_sawjaw(&mut app, outer_anchor);
+        for _ in 0..3 {
+            app.update();
+        }
+
+        // Wake the bat and let it pursue into the flight box.
+        app.world_mut()
+            .get_mut::<Transform>(player)
+            .expect("player transform")
+            .translation = Vec3::new(0.0, TEST_PLAYER_Y, 2.0);
+        advance_until(&mut app, 80, |world| {
+            sawjaw_phase(world, bat) == SawjawPhase::Pursuing
+        });
+
+        // Exit chamber; the bat must return to Roosting rather than stalling at flight_xz edge.
+        app.world_mut()
+            .get_mut::<Transform>(player)
+            .expect("player transform")
+            .translation = Vec3::new(0.0, TEST_PLAYER_Y, 12.0);
+        advance_until(&mut app, 320, |world| {
+            sawjaw_phase(world, bat) == SawjawPhase::Roosting
+        });
+        assert!(
+            app.world()
+                .get::<Transform>(bat)
+                .expect("bat transform")
+                .translation
+                .distance(roost_home)
+                < 0.05
+        );
+
+        // Re-entering the chamber must wake the bat a second time.
+        app.world_mut()
+            .get_mut::<Transform>(player)
+            .expect("player transform")
+            .translation = Vec3::new(0.0, TEST_PLAYER_Y, 2.0);
+        advance_until(&mut app, 10, |world| {
+            matches!(sawjaw_phase(world, bat), SawjawPhase::Releasing { .. })
         });
     }
 

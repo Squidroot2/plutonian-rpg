@@ -1,3 +1,4 @@
+pub(crate) use crate::enemy::CorpseDrop;
 use crate::{
     GameState,
     combat::{CombatSystems, Dead, Hit},
@@ -159,46 +160,6 @@ impl BoundedFlight {
     }
 }
 
-#[derive(Component)]
-pub(crate) struct CorpseDrop {
-    pub(crate) start_y: f32,
-    pub(crate) target_y: f32,
-    pub(crate) elapsed: f32,
-    pub(crate) duration: f32,
-}
-
-impl CorpseDrop {
-    pub(crate) fn snapshot(&self) -> SavedCorpseDrop {
-        SavedCorpseDrop {
-            start_y: self.start_y,
-            target_y: self.target_y,
-            elapsed: self.elapsed,
-            duration: self.duration,
-        }
-    }
-}
-
-/// A corpse fall captured while its Area was absent, so restoration
-/// resumes the interrupted fall instead of restarting it.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct SavedCorpseDrop {
-    pub(crate) start_y: f32,
-    pub(crate) target_y: f32,
-    pub(crate) elapsed: f32,
-    pub(crate) duration: f32,
-}
-
-impl SavedCorpseDrop {
-    pub(crate) fn to_drop(self) -> CorpseDrop {
-        CorpseDrop {
-            start_y: self.start_y,
-            target_y: self.target_y,
-            elapsed: self.elapsed,
-            duration: self.duration,
-        }
-    }
-}
-
 pub(crate) struct GulletMothPlugin;
 
 impl Plugin for GulletMothPlugin {
@@ -223,7 +184,7 @@ impl Plugin for GulletMothPlugin {
                 Update,
                 (
                     pose_moths.before(enemy::animate),
-                    (start_moth_corpse_drop, advance_moth_corpse_drop).chain(),
+                    start_moth_corpse_drop.before(enemy::advance_corpse_drop),
                 )
                     .after(CombatSystems::Resolve)
                     .run_if(in_state(GameState::Playing)),
@@ -721,27 +682,6 @@ fn start_moth_corpse_drop(
     }
 }
 
-fn advance_moth_corpse_drop(
-    time: Res<Time>,
-    mut drops: Query<(Entity, &mut Transform, &mut CorpseDrop)>,
-    mut commands: Commands,
-) {
-    let delta = time.delta_secs();
-    for (entity, mut transform, mut drop) in &mut drops {
-        drop.elapsed = (drop.elapsed + delta).min(drop.duration);
-        let progress = if drop.duration <= 0.0 {
-            1.0
-        } else {
-            (drop.elapsed / drop.duration).clamp(0.0, 1.0)
-        };
-        let eased = progress * progress;
-        transform.translation.y = drop.start_y + (drop.target_y - drop.start_y) * eased;
-        if progress >= 1.0 {
-            commands.entity(entity).remove::<CorpseDrop>();
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -790,7 +730,7 @@ mod tests {
     fn corpse_drop_settles_smoothly_to_floor_height_and_detaches() {
         let mut app = App::new();
         app.insert_resource(Time::<()>::default());
-        app.add_systems(Update, advance_moth_corpse_drop);
+        app.add_systems(Update, enemy::advance_corpse_drop);
         let floor_y = -12.0;
         let moth = app
             .world_mut()
