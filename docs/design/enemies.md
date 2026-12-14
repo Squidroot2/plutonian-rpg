@@ -102,6 +102,8 @@ each model supplies idle, attack, and death clips,
 plus optional locomotion and species-specific extra clips (such as a roost-to-flight release).
 The ice worm's jaws and inner mouth fade to the color of the mouth cavity as its death clip plays,
 giving the player a visible death cue for an enemy that already moves along the ground.
+The Relay Roach [rolls onto its back](images/roach-death.jpg) and curls its legs upward,
+so players can recognize the corpse even if they missed the roll.
 
 Attacks emit `Hit` into the shared combat resolver, which applies damage and emits confirmed hits and defeat events.
 The player earns XP when they contributed damage to an enemy that is defeated, even if another source lands the final hit.
