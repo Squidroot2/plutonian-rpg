@@ -54,6 +54,7 @@ impl EnemyVisuals {
                     graph: Handle::default(),
                     nodes: [graph.root; 3],
                     locomotion: None,
+                    extra: Vec::new(),
                 },
                 offset: model.visual_offset,
             },
@@ -488,9 +489,14 @@ fn prepare_animations(
                 .locomotion
                 .map(|name| animation_node(&mut graph, model, name.name, definition.path))
                 .transpose()?;
-            for clip in definition.extra_clips {
-                animation_node(&mut graph, model, clip.name, definition.path)?;
-            }
+            let extra = definition
+                .extra_clips
+                .iter()
+                .map(|clip| {
+                    animation_node(&mut graph, model, clip.name, definition.path)
+                        .map(|node| (clip.name, node))
+                })
+                .collect::<Result<Vec<_>, _>>()?;
             Ok((
                 definition.path,
                 (
@@ -498,6 +504,7 @@ fn prepare_animations(
                     graph,
                     nodes,
                     locomotion,
+                    extra,
                     definition.visual_offset,
                 ),
             ))
@@ -508,11 +515,12 @@ fn prepare_animations(
     let enemies = EnemyVisuals(
         enemies
             .into_iter()
-            .map(|(path, (scene, graph, nodes, locomotion, offset))| {
+            .map(|(path, (scene, graph, nodes, locomotion, extra, offset))| {
                 let animations = EnemyAnimations {
                     graph: graphs.add(graph),
                     nodes,
                     locomotion,
+                    extra,
                 };
                 (
                     path,

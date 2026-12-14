@@ -363,6 +363,7 @@ mod tests {
             graph: graphs.add(graph),
             nodes: [death; 3],
             locomotion: None,
+            extra: Vec::new(),
         };
         world.insert_resource(clips);
         world.insert_resource(graphs);

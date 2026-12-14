@@ -8,7 +8,7 @@ from asset_helpers import cone, finish, ico, material
 from mathutils import Matrix, Vector
 
 # Published geometry & anchor constants (Blender Z-up, -Y forward; glTF/Bevy Y-up, +Z forward).
-ROOST_FOOT_ANCHOR_Z = 0.78
+ROOST_FOOT_ANCHOR_Z = 0.74
 DEATH_GROUND_OFFSET = 0.36
 
 
@@ -913,7 +913,7 @@ def _animate_attack(rig):
 
 def _animate_death(rig):
     # 54 frames @ 60 fps = 0.900 s: in-place collapse around origin so runtime (#658)
-    # owns the ground-probed vertical drop to DEATH_GROUND_OFFSET (0.28 m).
+    # owns the ground-probed vertical drop to DEATH_GROUND_OFFSET (0.36 m).
     frames = 54
     _new_action(rig, 'SawjawDeath')
     for frame in range(frames + 1):
@@ -1000,19 +1000,27 @@ def _assert_contract(rig):
     if not (-DEATH_GROUND_OFFSET <= all_min.z <= -0.24):
         raise RuntimeError(f'SawjawDeath final frame body base out of range: min_z={all_min.z:.3f}')
 
-    # 2. Check roost foot anchor height, ceiling clearance, and folded silhouette bounds.
+    # 2. Check roost foot anchor height, ceiling clearance, and folded silhouette bounds
+    # against the exact envelope published in src/sawjaw.rs.
     roost_min, roost_max = _scene_bounds(rig, 'SawjawRoost', 0)
     _claw_min, claw_max = _scene_bounds(rig, 'SawjawRoost', 0, prefix='Claw')
-    if abs(claw_max.z - ROOST_FOOT_ANCHOR_Z) > 0.06:
+    if abs(claw_max.z - ROOST_FOOT_ANCHOR_Z) > 0.01:
         raise RuntimeError(
             f'SawjawRoost claw top {claw_max.z:.3f} drifted from anchor {ROOST_FOOT_ANCHOR_Z:.3f}'
         )
-    if roost_max.z > claw_max.z + 0.04:
+    if roost_max.z > 0.75:
         raise RuntimeError(
-            f'SawjawRoost geometry pokes above ceiling claws: max_z={roost_max.z:.3f} vs {claw_max.z:.3f}'
+            f'SawjawRoost geometry exceeds published ceiling cap (0.75 m): max_z={roost_max.z:.3f}'
         )
-    if (roost_max.x - roost_min.x) > 1.00:
-        raise RuntimeError(f'SawjawRoost folded width too wide: {roost_max.x - roost_min.x:.3f} m')
+    if (roost_max.x - roost_min.x) > 0.81:
+        raise RuntimeError(
+            f'SawjawRoost folded width exceeds published 0.80 m envelope: '
+            f'{roost_max.x - roost_min.x:.3f} m'
+        )
+    if roost_min.z < -0.79:
+        raise RuntimeError(
+            f'SawjawRoost hanging drop exceeds published -0.78 m bottom: min_z={roost_min.z:.3f}'
+        )
 
     # 3. Check loop seam continuity for SawjawRoost and SawjawFlight, and release-to-flight seam.
     for action_name, end_frame in (('SawjawRoost', 96), ('SawjawFlight', 48)):

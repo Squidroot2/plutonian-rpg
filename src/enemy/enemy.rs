@@ -86,6 +86,11 @@ pub(crate) struct EnemyAnimations {
     pub(crate) graph: Handle<AnimationGraph>,
     pub(crate) nodes: [AnimationNodeIndex; 3],
     pub(crate) locomotion: Option<AnimationNodeIndex>,
+    #[expect(
+        dead_code,
+        reason = "stores extra_clips graph nodes (e.g. SawjawRelease) for playback in #658"
+    )]
+    pub(crate) extra: Vec<(&'static str, AnimationNodeIndex)>,
 }
 
 #[derive(Component)]

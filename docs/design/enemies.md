@@ -70,7 +70,9 @@ See `data/quests/catalog.quest.ron` for the objective transitions and `src/cave.
 Species spawn through shared enemy helpers with health, hit reactions, loot, experience reward, death collider removal, and animation ownership.
 Worm and roach add ground pursuit; Hushcap adds ranged attack capabilities.
 This capability-based structure lets future enemy types reuse the lifecycle without requiring every enemy to move or attack alike.
-Scenes bind animation players when ready; each model supplies idle, attack, death, and optionally locomotion clips.
+Scenes bind animation players when ready;
+each model supplies idle, attack, and death clips,
+plus optional locomotion and species-specific extra clips (such as a roost-to-flight release).
 The ice worm's jaws and inner mouth fade to the color of the mouth cavity as its death clip plays,
 giving the player a visible death cue for an enemy that already moves along the ground.
 
