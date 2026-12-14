@@ -300,6 +300,25 @@ and [light and very light sets](../design/images/background-armor-light-sets.jpg
 reproduced by the recipes in `docs/contributing/previews/`
 (`heavy-armor.ron`, `mining-gear.ron`, `guard-armor.ron`, `common-clothes.ron`, `robes.ron`, and `fine-clothes.ron`).
 
+## Listening Flats Bat Cave
+
+Use the targeted `--listening-flats` commands above.
+The chamber shares the Surface shelf and its collision floor.
+All positions below are Bevy world coordinates in metres.
+
+- Leave the wagon track near `(-53, -1.46, 205)`
+  and enter at `(-35, -1.46, 200)`.
+  The approach, chamber and corpse landing floor stay at Y = −1.46.
+- The level undersides of the three roosts have foot anchors at
+  `(-19, 6, 196)`, `(-13, 6, 203)` and `(-10, 6, 196)`.
+  Subtract [the Sawjaw foot offset](../../src/sawjaw.rs) to place each root at Y = 5.26.
+  Drop clear of the hold before banking.
+- Keep airborne roots within X = −20 to −10,
+  Y = −0.9 to 4.7 and Z = 195 to 205.
+  The [crossing probes](../../src/headless/crossing/geometry.rs) reserve another 1.5 m on each horizontal side,
+  0.3 m below and 0.8 m above for the wingbeat.
+  Use the ground offset from the same model contract after landing.
+
 ## Power casting
 
 Pass `-- --powers` to regenerate the shared cast gesture on the existing character rig

@@ -61,7 +61,7 @@ def outward_edge(a, b):
     return Vector((direction.y, -direction.x))
 
 
-def cliff(name, path, materials, rng, depth_scale=None, crest_limit=None):
+def cliff(name, path, materials, rng, depth_scale=None, crest_limit=None, rng_at=None):
     """Use one welded, steep inside face and an irregular mountain profile behind it."""
     vertices, faces, indices = [], [], []
     points = sample_path(path)
@@ -73,16 +73,17 @@ def cliff(name, path, materials, rng, depth_scale=None, crest_limit=None):
         else:
             # Offset in the bisector so the profiles meet without a wedge at bends.
             outward = (incoming + outgoing) / (1 + incoming.dot(outgoing))
-        peak = rng.uniform(18, 31)
+        source = rng_at(point) if rng_at else rng
+        peak = source.uniform(18, 31)
         if crest_limit is not None:
             peak = min(peak, crest_limit(point))
         profile = [
             (0, -8),
-            (0, rng.uniform(4, 9)),
+            (0, source.uniform(4, 9)),
             (1.1, peak * 0.69),
-            (rng.uniform(2.2, 4.4), peak),
-            (rng.uniform(7, 11), peak * rng.uniform(0.72, 0.96)),
-            (rng.uniform(14, 19), rng.uniform(1, 6)),
+            (source.uniform(2.2, 4.4), peak),
+            (source.uniform(7, 11), peak * source.uniform(0.72, 0.96)),
+            (source.uniform(14, 19), source.uniform(1, 6)),
             (17, -8),
         ]
         scale = depth_scale(point) if depth_scale is not None else 1.0
@@ -94,11 +95,12 @@ def cliff(name, path, materials, rng, depth_scale=None, crest_limit=None):
     faces.append(tuple(range(width - 1, -1, -1)))
     indices.append(0)
     for start in range(0, len(vertices) - width, width):
+        source = rng_at(points[start // width + 1]) if rng_at else rng
         for j in range(width):
             a, b = start + j, start + (j + 1) % width
             faces.extend([(a, b, a + width), (b, b + width, a + width)])
             choices = (0, 0, 1, 1, 2) if 1 <= j <= 4 else (0, 0, 1)
-            indices.extend(rng.choices(choices, k=2))
+            indices.extend(source.choices(choices, k=2))
     faces.append(tuple(range(len(vertices) - width, len(vertices))))
     indices.append(0)
     return mesh(SOLID_PREFIX + name, vertices, [face[::-1] for face in faces], materials, indices)

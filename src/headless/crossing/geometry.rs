@@ -238,6 +238,87 @@ fn check_valley_sightlines(spatial: &SpatialQuery, filter: &SpatialQueryFilter) 
 }
 
 #[test]
+fn bat_cave_opens_from_the_wagon_track_to_a_roofed_flight_chamber() {
+    use bevy::ecs::system::RunSystemOnce;
+
+    let mut app = crate::headless::playing_game();
+    app.world_mut()
+        .run_system_once(check_bat_cave)
+        .expect("the Surface collision is ready for cave probes");
+
+    let track = (-53.0, 205.0);
+    place_player(
+        &mut app,
+        Vec3::new(track.0, FLATS_FLOOR + PLAYER_GROUND_OFFSET, track.1),
+    );
+    queue_key(&mut app, KeyCode::KeyW, "w", ButtonState::Pressed);
+    for point in [(-35.0, 200.0), (-12.0, 200.0), (-35.0, 200.0), track] {
+        sprint_to_waypoint(&mut app, Vec2::from(point), 0.55, FLATS_FLOOR);
+    }
+}
+
+fn check_bat_cave(spatial: SpatialQuery, player: Single<(Entity, &Collider), With<Player>>) {
+    let (player, capsule) = *player;
+    let filter = SpatialQueryFilter::from_excluded_entities([player]);
+    check_route(
+        &spatial,
+        &filter,
+        capsule,
+        &[(-70.0, 189.0), (-48.0, 210.0), (-39.0, 233.0)],
+        FLATS_FLOOR,
+        MAX_GROUND_STEP,
+    );
+
+    // The flight box in the Blender workflow includes a landing under every
+    // root position. Expand it for the wingbeat and a turn against any wall.
+    let clearance = Collider::cuboid(13.0, 6.7, 13.0);
+    assert!(
+        spatial
+            .shape_intersections(
+                &clearance,
+                Vec3::new(-15.0, 2.15, 200.0),
+                Quat::IDENTITY,
+                &filter
+            )
+            .is_empty(),
+        "a solid intrudes into the Sawjaw flight volume"
+    );
+    for x in -20_i16..=-10 {
+        let x = f32::from(x);
+        check_route(
+            &spatial,
+            &filter,
+            capsule,
+            &[(x, 195.0), (x, 205.0)],
+            FLATS_FLOOR,
+            MAX_GROUND_STEP,
+        );
+    }
+    for (x, z) in [(-19.0, 196.0), (-13.0, 203.0), (-10.0, 196.0)] {
+        let hold = spatial
+            .cast_ray(Vec3::new(x, 0.0, z), Dir3::Y, 10.0, true, &filter)
+            .expect("a hanging foot anchor needs a solid hold");
+        assert!(
+            (hold.distance - 6.0).abs() < 0.02 && hold.normal.y < -0.99,
+            "expected a level grip at ({x}, 6, {z})"
+        );
+    }
+    // The mapped rim probes both jambs and all chamber walls. Sweep the
+    // underside separately to catch a gap between the vault and either wall.
+    for x in -34_i16..=-10 {
+        for z in 196_i16..=204 {
+            let origin = Vec3::new(f32::from(x), 0.0, f32::from(z));
+            assert!(
+                spatial
+                    .cast_ray(origin, Dir3::Y, 11.0, true, &filter)
+                    .is_some(),
+                "open roof above {origin}"
+            );
+        }
+    }
+}
+
+#[test]
 fn the_east_flank_leads_from_the_valley_floor_back_to_the_lip() {
     let mut app = crate::headless::playing_game();
     place_player(

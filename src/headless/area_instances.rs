@@ -175,6 +175,8 @@ fn surface_lights_follow_the_imported_waystones_and_doors() {
     for prefix in [
         "Waystone lamp",
         "Crossing waystone glass",
+        "Cave spar glow",
+        "Roost glow",
         "Overlook marker",
         "Village trim Keeper hatch tracer",
         "Guest light strip",

@@ -293,6 +293,13 @@ The remaining captures cover the overlook encounter, the north trail and the cro
 - `crossing-inn.png` shows the porch and amber windows from the road.
 - `inn-common-room.png` looks across the hall toward the three bedroom doors.
 
+The same run captures the Bat Cave from the road, threshold and chamber.
+To refresh the cave image in the crossing design document, run
+
+```sh
+magick docs/images/bat-cave-{road,threshold,chamber}.png -append -quality 90 docs/design/images/bat-cave.jpg
+```
+
 The same run captures four views along the approach to the overlook.
 To refresh the [crossing design image](../design/crossing.md),
 combine those views in travel order with ImageMagick from the repository root.
