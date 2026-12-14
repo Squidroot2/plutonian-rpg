@@ -2110,6 +2110,27 @@ def ice_worm():
     save_export('ice_worm')
 
 
+def roach_death_pose(bone, frame):
+    # Roll about the roach's length in armature space. The body's local Y points up.
+    turn = min(frame / 28, 1)
+    roll = math.pi * turn * turn * (3 - 2 * turn)
+    if bone.name == 'Body':
+        # Clear the folding legs, then rock once on the shell before settling.
+        settle = max(0, frame - 28) / 14
+        roll += 0.22 * math.sin(math.tau * settle) * (1 - settle)
+        lift = 0.31 * math.sin(math.pi * turn) - 0.01 * turn
+        lift += 0.26 * math.sin(math.pi * min(frame / 18, 1)) ** 2
+        bone.location.y = lift + 0.045 * abs(math.sin(math.tau * settle)) * (1 - settle)
+        rotation = Matrix.Rotation(-0.18 * turn, 3, 'X') @ Matrix.Rotation(roll, 3, 'Y')
+    else:
+        side = -1 if '-1' in bone.name else 1
+        index = int(bone.name[-1])
+        curl = min(max(frame - 2 * index, 0) / 16, 1)
+        rotation = Matrix.Rotation(side * (1.4 - 0.12 * index) * curl, 3, 'Y')
+    rest = bone.bone.matrix_local.to_3x3()
+    bone.rotation_euler = (rest.transposed() @ rotation @ rest).to_euler()
+
+
 def relay_roach():
     reset()
     scene = bpy.context.scene
@@ -2175,8 +2196,8 @@ def relay_roach():
                     ) * (0.35 if name == 'RoachCrawl' else 0.025)
                 if bone.name == 'Body' and name == 'RoachBite':
                     bone.rotation_euler.x = -0.4 * max(0, 1 - abs(frame - 24) / 24)
-                if bone.name == 'Body' and name == 'RoachDeath':
-                    bone.rotation_euler.y = math.pi * frame / frames
+                if name == 'RoachDeath':
+                    roach_death_pose(bone, frame)
                 bone.keyframe_insert('location', frame=frame, group=bone.name)
                 bone.keyframe_insert('rotation_euler', frame=frame, group=bone.name)
     rig.animation_data.action = None
