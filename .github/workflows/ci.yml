@@ -79,6 +79,11 @@ jobs:
         run: rustup default 1.100.0-x86_64-pc-windows-msvc
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          # Master repeatedly missed the v0 key and then failed to reserve it.
+          prefix-key: v1-rust
+          # PRs can restore master's cache, but sibling PRs can't reuse PR saves.
+          save-if: ${{ github.ref == 'refs/heads/master' }}
 
       - name: Build
         run: cargo build --locked
