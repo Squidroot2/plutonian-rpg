@@ -1,3 +1,4 @@
+mod arbitrary;
 mod cast;
 mod crafting;
 mod map;

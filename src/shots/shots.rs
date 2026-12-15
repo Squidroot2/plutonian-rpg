@@ -1,4 +1,4 @@
-use super::{cast, crafting, map, power_cavern, worm_nest};
+use super::{arbitrary, cast, crafting, map, power_cavern, worm_nest};
 
 use crate::{
     CombatAudio, GameState, add_desktop_rendering, add_game_plugins,
@@ -43,12 +43,15 @@ use std::{
     time::{Duration, Instant},
 };
 
-const USAGE: &str = "Usage: plutonian-shots [--map | --cast | --crafting | --worm-nest | --power-cavern] --out <dir>\n\
+const USAGE: &str = "Usage: plutonian-shots [--map | --cast | --crafting | --worm-nest | --power-cavern | --view <spec>...] --out <dir>\n\
     --map   Capture only the Map tab: map-fresh.png, map-partly-explored.png, map-relay-loaded.png.\n\
     --cast  Capture Crystal Bolt: cast-before-release.png, cast-release.png, cast-in-flight.png.\n\
     --crafting  Check and capture the crafting station and cooking pot menus.\n\
     --worm-nest Capture the Worm Nest surface entrance and staged interior rooms.\n\
-    --power-cavern Capture the power-core cavern entrance and plinth under game lighting.";
+    --power-cavern Capture the power-core cavern entrance and plinth under game lighting.\n\
+    --view <spec>  Capture one Surface spot per flag, e.g. --view \"file=bat-cave.png;spot=-24,200;bearing=90;pitch=0\".\n\
+        spec fields are ';'-separated key=value: file=<name.png>;spot=<x,z>; plus exactly one of look=<x,z> or bearing=<degrees>.\n\
+        Optional: pitch=<degrees> (default 6), distance=<metres> (default 7.5), settle=<seconds> (default settled frames).";
 const SHOT_WIDTH: u32 = 1280;
 const SHOT_HEIGHT: u32 = 800;
 pub(super) const FRAME_STEP: Duration = Duration::from_millis(20);
@@ -76,12 +79,14 @@ enum ShotSuite {
     Crafting,
     WormNest,
     PowerCavern,
+    Arbitrary,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq)]
 struct ShotOptions {
     out_dir: PathBuf,
     suite: ShotSuite,
+    views: Vec<arbitrary::ArbitraryView>,
 }
 
 #[derive(Resource, Default, Debug, Clone, Copy, PartialEq, Eq)]
@@ -130,11 +135,17 @@ pub(super) enum ShotStep {
     Crafting(crafting::Step),
     WormNest(worm_nest::Step),
     PowerCavern(power_cavern::Step),
+    Arbitrary(arbitrary::Step),
 }
 
 /// Capture scripted desktop screenshots for documentation and README assets.
 pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> {
-    let Some(ShotOptions { out_dir, suite }) = parse_args(args)? else {
+    let Some(ShotOptions {
+        out_dir,
+        suite,
+        views,
+    }) = parse_args(args)?
+    else {
         println!("{USAGE}");
         return Ok(AppExit::Success);
     };
@@ -194,6 +205,7 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
     };
     app.add_plugins(SmokeInputPlugin)
         .insert_resource(OutputDir(out_dir))
+        .insert_resource(arbitrary::ArbitraryViews(views))
         .insert_resource(suite)
         .insert_resource(SmokeRun(Instant::now()))
         .insert_resource(TimeUpdateStrategy::ManualDuration(FRAME_STEP))
@@ -214,6 +226,7 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
                 cast::drive_input.run_if(resource_equals(ShotSuite::Cast)),
                 worm_nest::drive.run_if(resource_equals(ShotSuite::WormNest)),
                 power_cavern::drive.run_if(resource_equals(ShotSuite::PowerCavern)),
+                arbitrary::drive.run_if(resource_equals(ShotSuite::Arbitrary)),
             )
                 .after(InputSystems)
                 .before(crate::player::input)
@@ -233,6 +246,7 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
 fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Option<ShotOptions>, String> {
     let mut out_dir: Option<PathBuf> = None;
     let mut suite = ShotSuite::default();
+    let mut views: Vec<arbitrary::ArbitraryView> = Vec::new();
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
         if arg == "--help" || arg == "-h" {
@@ -254,6 +268,35 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Option<ShotOpt
                 return Err(format!("Select one screenshot suite\n{USAGE}"));
             }
             suite = requested;
+        } else if arg == "--view" {
+            if suite != ShotSuite::Documentation && suite != ShotSuite::Arbitrary {
+                return Err(format!("Select one screenshot suite\n{USAGE}"));
+            }
+            suite = ShotSuite::Arbitrary;
+            let spec = args
+                .next()
+                .filter(|value| !value.is_empty() && !value.to_string_lossy().starts_with("--"))
+                .ok_or("--view requires a view specification")?;
+            let spec = spec.to_str().ok_or_else(|| {
+                format!(
+                    "--view {} is not valid UTF-8\n{USAGE}",
+                    spec.to_string_lossy()
+                )
+            })?;
+            let view = arbitrary::parse_view(spec)?;
+            // On Windows the two captures would land on the same file
+            // even when their names differ only by case.
+            let duplicate = views.iter().any(|existing| {
+                existing.file == view.file
+                    || (cfg!(windows) && existing.file.eq_ignore_ascii_case(&view.file))
+            });
+            if duplicate {
+                return Err(format!(
+                    "Invalid --view '{spec}': duplicate output file '{}'",
+                    view.file
+                ));
+            }
+            views.push(view);
         } else if arg == "--out" {
             let value = args
                 .next()
@@ -268,7 +311,13 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Option<ShotOpt
         }
     }
     out_dir
-        .map(|out_dir| Some(ShotOptions { out_dir, suite }))
+        .map(|out_dir| {
+            Some(ShotOptions {
+                out_dir,
+                suite,
+                views,
+            })
+        })
         .ok_or_else(|| format!("--out is required\n{USAGE}"))
 }
 
@@ -336,7 +385,8 @@ fn drive_title(
                         | ShotSuite::Cast
                         | ShotSuite::Crafting
                         | ShotSuite::WormNest
-                        | ShotSuite::PowerCavern => {
+                        | ShotSuite::PowerCavern
+                        | ShotSuite::Arbitrary => {
                             keys.press(KeyCode::Enter);
                             ShotStep::OpenNameEntry
                         }
@@ -948,6 +998,7 @@ mod tests {
             Ok(Some(ShotOptions {
                 out_dir: PathBuf::from("docs/images"),
                 suite: ShotSuite::Documentation,
+                views: Vec::new(),
             }))
         );
         assert!(parse_args(["--out".into()]).is_err());
@@ -962,6 +1013,7 @@ mod tests {
             Ok(Some(ShotOptions {
                 out_dir: PathBuf::from("map-shots"),
                 suite: ShotSuite::Map,
+                views: Vec::new(),
             }))
         );
     }
@@ -974,6 +1026,7 @@ mod tests {
             Ok(Some(ShotOptions {
                 out_dir: PathBuf::from("cast-shots"),
                 suite: ShotSuite::Cast,
+                views: Vec::new(),
             }))
         );
         for flags in [["--map", "--cast"], ["--cast", "--map"]] {
@@ -995,6 +1048,7 @@ mod tests {
             Ok(Some(ShotOptions {
                 out_dir: PathBuf::from("cavern-shots"),
                 suite: ShotSuite::PowerCavern,
+                views: Vec::new(),
             }))
         );
         for flags in [
@@ -1005,5 +1059,184 @@ mod tests {
                 parse_args(flags.into_iter().chain(["--out", "shots"]).map(Into::into)).is_err()
             );
         }
+    }
+
+    fn parse_error(args: impl IntoIterator<Item = &'static str>) -> String {
+        parse_args(args.into_iter().map(Into::into)).expect_err("invalid invocation is rejected")
+    }
+
+    #[test]
+    fn arbitrary_view_parses_look_with_landscape_defaults() {
+        assert_eq!(
+            parse_args([
+                "--view".into(),
+                "file=bat-cave-chamber.png;spot=-18,200;look=-13,203".into(),
+                "--out".into(),
+                "bat-cave-shots".into(),
+            ]),
+            Ok(Some(ShotOptions {
+                out_dir: PathBuf::from("bat-cave-shots"),
+                suite: ShotSuite::Arbitrary,
+                views: vec![arbitrary::ArbitraryView {
+                    file: "bat-cave-chamber.png".into(),
+                    spot_x: -18.0,
+                    spot_z: 200.0,
+                    direction: arbitrary::Direction::Look { x: -13.0, z: 203.0 },
+                    pitch_degrees: arbitrary::DEFAULT_PITCH_DEGREES,
+                    distance_m: arbitrary::DEFAULT_DISTANCE_M,
+                    settle: arbitrary::default_settle(),
+                }],
+            }))
+        );
+    }
+
+    #[test]
+    fn arbitrary_views_parse_bearing_overrides_and_repeat_the_flag() {
+        let parsed = parse_args([
+            "--view".into(),
+            "file=bat-cave-flight.png;spot=-18,200;bearing=90;pitch=12;distance=5;settle=3".into(),
+            "--view".into(),
+            "file=bat-cave-roost.png;spot=-20,198;look=-13,203;settle=0".into(),
+            "--out".into(),
+            "bat-cave-shots".into(),
+        ])
+        .expect("two valid views parse");
+        let views = parsed.expect("an invocation, not help").views;
+        assert_eq!(
+            views,
+            vec![
+                arbitrary::ArbitraryView {
+                    file: "bat-cave-flight.png".into(),
+                    spot_x: -18.0,
+                    spot_z: 200.0,
+                    direction: arbitrary::Direction::Bearing { degrees: 90.0 },
+                    pitch_degrees: 12.0,
+                    distance_m: 5.0,
+                    settle: Duration::from_secs(3),
+                },
+                arbitrary::ArbitraryView {
+                    file: "bat-cave-roost.png".into(),
+                    spot_x: -20.0,
+                    spot_z: 198.0,
+                    direction: arbitrary::Direction::Look { x: -13.0, z: 203.0 },
+                    pitch_degrees: arbitrary::DEFAULT_PITCH_DEGREES,
+                    distance_m: arbitrary::DEFAULT_DISTANCE_M,
+                    settle: Duration::ZERO,
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn arbitrary_view_requires_out_and_a_specification() {
+        let error = parse_error(["--view", "file=a.png;spot=0,0;look=1,1"]);
+        assert!(error.contains("--out"), "error was {error}");
+        let error = parse_error(["--view", "--out", "shots"]);
+        assert!(error.contains("--view"), "error was {error}");
+    }
+
+    #[test]
+    fn arbitrary_view_cannot_be_combined_with_other_suites() {
+        let spec = "file=a.png;spot=0,0;look=1,1";
+        for args in [
+            &["--view", spec, "--map", "--out", "shots"][..],
+            &["--map", "--view", spec, "--out", "shots"][..],
+            &["--view", spec, "--power-cavern", "--out", "shots"][..],
+        ] {
+            let error = parse_error(args.iter().copied());
+            assert!(
+                error.contains("Select one screenshot suite"),
+                "error was {error}"
+            );
+        }
+    }
+
+    #[test]
+    fn arbitrary_view_rejects_missing_and_both_directions() {
+        let missing = "file=a.png;spot=0,0";
+        let error = parse_error(["--view", missing, "--out", "shots"]);
+        assert!(error.contains(missing), "error was {error}");
+        assert!(error.contains("'look'"), "error was {error}");
+        assert!(error.contains("'bearing'"), "error was {error}");
+        let both = "file=a.png;spot=0,0;look=1,1;bearing=90";
+        let error = parse_error(["--view", both, "--out", "shots"]);
+        assert!(error.contains(both), "error was {error}");
+        assert!(error.contains("exactly one"), "error was {error}");
+    }
+
+    #[test]
+    fn arbitrary_view_rejects_unknown_non_numeric_and_negative_fields() {
+        for (spec, fragment) in [
+            (
+                "file=a.png;spot=0,0;look=1,1;bogus=1",
+                "unknown field 'bogus'",
+            ),
+            (
+                "file=a.png;spot=0,0;look=1,1;pitch=high",
+                "field 'pitch' must be a finite number",
+            ),
+            ("file=a.png;spot=0,0;look=1,1;pitch=-1", "field 'pitch'"),
+            (
+                "file=a.png;spot=0,0;look=1,1;distance=-1",
+                "field 'distance'",
+            ),
+            (
+                "file=a.png;spot=0,0;look=1,1;distance=0",
+                "field 'distance'",
+            ),
+            ("file=a.png;spot=0,0;look=1,1;settle=-1", "field 'settle'"),
+            ("file=a.png;spot=zero,0;look=1,1", "field 'spot'"),
+            ("spot=0,0;look=1,1", "missing required field 'file'"),
+            ("file=a.png;look=1,1", "missing required field 'spot'"),
+            (
+                "file=sub/a.png;spot=0,0;look=1,1",
+                "field 'file' must be a plain file name",
+            ),
+            (
+                "file=C:shot.png;spot=0,0;look=1,1",
+                "field 'file' must be a plain file name",
+            ),
+        ] {
+            let error = parse_error(["--view", spec, "--out", "shots"]);
+            assert!(error.contains(spec), "error was {error}");
+            assert!(error.contains(fragment), "error was {error}");
+        }
+    }
+
+    #[test]
+    fn arbitrary_view_rejects_duplicate_output_files() {
+        let error = parse_error([
+            "--view",
+            "file=a.png;spot=0,0;look=1,1",
+            "--view",
+            "file=a.png;spot=2,2;look=3,3",
+            "--out",
+            "shots",
+        ]);
+        assert!(
+            error.contains("duplicate output file 'a.png'"),
+            "error was {error}"
+        );
+        assert!(
+            error.contains("file=a.png;spot=2,2;look=3,3"),
+            "error was {error}"
+        );
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn arbitrary_view_rejects_case_variant_duplicate_outputs_on_windows() {
+        let error = parse_error([
+            "--view",
+            "file=bat-cave.png;spot=0,0;look=1,1",
+            "--view",
+            "file=Bat-Cave.png;spot=2,2;look=3,3",
+            "--out",
+            "shots",
+        ]);
+        assert!(
+            error.contains("duplicate output file 'Bat-Cave.png'"),
+            "error was {error}"
+        );
     }
 }
