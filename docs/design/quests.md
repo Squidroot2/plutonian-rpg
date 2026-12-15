@@ -9,8 +9,12 @@ resource to track each quest independently.
   The journal drives the Quest Log
 and can also be queried by gameplay systems to gate interactions and world
 progress.
-  Quest objectives are presented in the journal; the system does not
-spawn objective markers or put objective text on the HUD.
+  Quest objectives are presented in full in the journal;
+  the system does not spawn objective markers.
+  The HUD may remind the player of tracked quests with title pairs —
+  the quest title with the current objective title beneath it —
+  and nothing more: no directions, markers, or counters,
+  so navigation still relies on exploration and quest text.
 
 ## Philosophy
 
@@ -359,6 +363,34 @@ entries show the configured completion XP.
 titles are listed as completed steps.
   The menu remains part of the live game:
 opening it does not pause the world.
+
+## Tracked quests
+
+The journal keeps a short tracked list — at most three active quests —
+in the order they were tracked.
+Tracking another quest evicts the earliest tracked quest,
+whether the new one was checked by the player or tracked automatically.
+Checking an already tracked quest changes nothing;
+unchecking and rechecking makes it the newest.
+Only active quests can be tracked:
+completion, failure, and a depended-on NPC's death remove a quest
+from the list,
+and a freed slot is never backfilled with some other active quest.
+Advancing a quest's objective never reorders the list
+or tracks a quest that was not already tracked.
+
+A player preference, on by default,
+controls whether newly started quests are tracked automatically.
+Turning it on or off affects future activations only;
+it never rewrites the current tracked list.
+After an action settles,
+quests that started during that action are added in catalog order
+when they are still active.
+A quest that starts and resolves within the same action is never tracked,
+so it cannot evict a surviving quest.
+The HUD shows tracked quests newest first as title pairs:
+the quest title with its current objective title beneath it.
+Directions stay in the Quest Log.
 
 ## Creating a quest
 
