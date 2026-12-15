@@ -29,6 +29,8 @@ including rooted enemies that others need to pass.
 Ground attackers, guards and low flyers use the same positions from the start of each fixed step
 so one planner cannot react to another actor's movement a step early.
 The trailing pursuer steers around the closest body in its way.
+Ground pursuers check for walls and walkable support along the detour.
+If the preferred side is blocked, they try the opposite side before resuming direct pursuit.
 The colliders determine the space needed to pass,
 and a flyer high enough to clear another enemy can continue straight ahead.
 
@@ -110,7 +112,9 @@ a forward swoop lunge resolving a single bite if the target remains in range, wi
 and a low punishable recovery hover.
 Dodging out of the swoop, leaving the chamber, or defeating the bat mid-windup prevents contact.
 When the player leaves the chamber, breaks line of sight, or dies,
-the Sawjaw disengages inside its flight bounds, flies back beneath its anchor,
+the Sawjaw disengages wherever it is in the chamber.
+It stays low until it reaches the high flight box,
+flies back beneath its anchor,
 ascends vertically to re-grip the ceiling, and returns to `SawjawRoost`, ready to wake again.
 On death—whether hanging or airborne—active behavior stops immediately,
 `SawjawDeath` plays, and a ground-probed `CorpseDrop` settles the body once above walkable ground.

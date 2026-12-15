@@ -58,8 +58,9 @@ impl PursuitCrowd {
         target: Vec3,
         bite: Bite,
         bounds: Option<ChamberBounds>,
+        accessible: impl Fn(Vec3) -> bool,
     ) -> BiteApproach {
-        let waypoint = self.passing_waypoint(entity, target, bounds);
+        let waypoint = self.passing_waypoint(entity, target, bounds, accessible);
         if waypoint.is_none() && position.distance_squared(target) <= bite.range * bite.range {
             BiteApproach::Windup
         } else {
@@ -74,6 +75,7 @@ impl PursuitCrowd {
         entity: Entity,
         target: Vec3,
         bounds: Option<ChamberBounds>,
+        accessible: impl Fn(Vec3) -> bool,
     ) -> Option<Vec3> {
         let actor = self.bodies.get(&entity)?;
         let toward = target.xz() - actor.position.xz();
@@ -113,13 +115,17 @@ impl PursuitCrowd {
         };
         let flank = actor.position.xz() + offset * 0.5;
         let pass = side * (actor.half_width + blocker.half_width);
-        let mut waypoint = flank + pass;
-        if let Some(bounds) = bounds
-            && !bounds.contains(waypoint)
-        {
-            waypoint = (flank - pass).clamp(bounds.min_xz, bounds.max_xz);
+        let preferred = flank + pass;
+        let point = Vec3::new(preferred.x, target.y, preferred.y);
+        if bounds.is_none_or(|bounds| bounds.contains(preferred)) && accessible(point) {
+            return Some(point);
         }
-        Some(Vec3::new(waypoint.x, target.y, waypoint.y))
+        let mut alternate = flank - pass;
+        if let Some(bounds) = bounds {
+            alternate = alternate.clamp(bounds.min_xz, bounds.max_xz);
+        }
+        let point = Vec3::new(alternate.x, target.y, alternate.y);
+        accessible(point).then_some(point)
     }
 }
 
@@ -140,6 +146,10 @@ mod tests {
     };
 
     fn arena(floor: Vec3) -> (App, Entity) {
+        arena_with_floor_offset(floor, 0.0)
+    }
+
+    fn arena_with_floor_offset(floor: Vec3, offset_x: f32) -> (App, Entity) {
         let mut app = test_app();
         let world = app.world_mut();
         world
@@ -148,7 +158,7 @@ mod tests {
         world.spawn((
             RigidBody::Static,
             Collider::cuboid(20.0, 1.0, 20.0),
-            Transform::from_translation(floor - Vec3::Y * 0.5),
+            Transform::from_translation(floor + Vec3::new(offset_x, -0.5, 0.0)),
         ));
         let player = world
             .spawn((
@@ -204,9 +214,12 @@ mod tests {
         };
         let pass = |app: &mut App| {
             app.update();
-            app.world()
-                .resource::<PursuitCrowd>()
-                .passing_waypoint(actor, target, Some(bounds))
+            app.world().resource::<PursuitCrowd>().passing_waypoint(
+                actor,
+                target,
+                Some(bounds),
+                |_| true,
+            )
         };
         let waypoint = pass(&mut app).expect("stationary body blocks pursuit");
         assert!(bounds.contains(waypoint.xz()) && waypoint.x > 0.0);
@@ -246,6 +259,27 @@ mod tests {
     #[test]
     fn centiworm_passes_a_roach_to_bite_a_stationary_player() {
         let (mut app, player) = arena(Vec3::ZERO);
+        let follower = spawn_ground_pair(&mut app);
+        assert_trailing_hit(&mut app, player, follower);
+    }
+
+    #[test]
+    fn ground_pursuer_uses_the_supported_flank_beside_a_ledge() {
+        // The preferred pass is toward negative X. Only the opposite side has support.
+        let (mut app, player) = arena_with_floor_offset(Vec3::ZERO, 9.9);
+        let follower = spawn_ground_pair(&mut app);
+        assert_trailing_hit(&mut app, player, follower);
+        assert!(
+            app.world()
+                .get::<Transform>(follower)
+                .expect("follower")
+                .translation
+                .x
+                > 0.0
+        );
+    }
+
+    fn spawn_ground_pair(app: &mut App) -> Entity {
         let mut commands = app.world_mut().commands();
         roach::spawn(
             &mut commands,
@@ -257,7 +291,7 @@ mod tests {
             Area::Surface,
             EncounterClass::Disposable,
         );
-        let follower = centiworm::spawn(
+        centiworm::spawn(
             &mut commands,
             &EnemyVisuals::test_stub(&centiworm::MODEL),
             test_enemies()
@@ -266,8 +300,7 @@ mod tests {
             Transform::from_xyz(0.0, centiworm::GROUND_OFFSET, -3.0),
             Area::Surface,
             EncounterClass::Disposable,
-        );
-        assert_trailing_hit(&mut app, player, follower);
+        )
     }
 
     #[test]

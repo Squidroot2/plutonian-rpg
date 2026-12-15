@@ -583,6 +583,7 @@ fn plan_sawjaw_actions(
                     target,
                     flight.bite,
                     Some(flight.bounds.chamber),
+                    |_| true,
                 ) else {
                     let locked_heading = ground_heading(to_target);
                     transform.rotation = locked_heading;

@@ -261,7 +261,9 @@ fn plan_guard_actions(
         } else {
             movement.destination = Some(
                 crowd
-                    .passing_waypoint(entity, target.translation, None)
+                    .passing_waypoint(entity, target.translation, None, |point| {
+                        movement.can_pass(&spatial, &crowd.sight, pose.translation, point)
+                    })
                     .unwrap_or(target.translation),
             );
         }

@@ -432,9 +432,14 @@ fn plan_moth_actions(
                 target,
             );
         if sees_player && (flight.phase != FlightPhase::Returning || near_home) {
-            let enemy::BiteApproach::Advance { waypoint } =
-                crowd.bite_approach(entity, position, target, flight.bite, Some(flight.chamber))
-            else {
+            let enemy::BiteApproach::Advance { waypoint } = crowd.bite_approach(
+                entity,
+                position,
+                target,
+                flight.bite,
+                Some(flight.chamber),
+                |_| true,
+            ) else {
                 let locked_heading = ground_heading(to_target);
                 transform.rotation = locked_heading;
                 flight.phase = FlightPhase::Windup {
