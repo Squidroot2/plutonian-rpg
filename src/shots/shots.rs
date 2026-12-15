@@ -284,7 +284,13 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Option<ShotOpt
                 )
             })?;
             let view = arbitrary::parse_view(spec)?;
-            if views.iter().any(|existing| existing.file == view.file) {
+            // On Windows the two captures would land on the same file
+            // even when their names differ only by case.
+            let duplicate = views.iter().any(|existing| {
+                existing.file == view.file
+                    || (cfg!(windows) && existing.file.eq_ignore_ascii_case(&view.file))
+            });
+            if duplicate {
                 return Err(format!(
                     "Invalid --view '{spec}': duplicate output file '{}'",
                     view.file
@@ -303,11 +309,6 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Option<ShotOpt
                 arg.to_string_lossy()
             ));
         }
-    }
-    if suite == ShotSuite::Arbitrary && views.is_empty() {
-        return Err(format!(
-            "--view requires at least one view specification\n{USAGE}"
-        ));
     }
     out_dir
         .map(|out_dir| {
@@ -1081,9 +1082,9 @@ mod tests {
                     spot_x: -18.0,
                     spot_z: 200.0,
                     direction: arbitrary::Direction::Look { x: -13.0, z: 203.0 },
-                    pitch_degrees: 6.0,
-                    distance_m: 7.5,
-                    settle: FRAME_STEP * 4,
+                    pitch_degrees: arbitrary::DEFAULT_PITCH_DEGREES,
+                    distance_m: arbitrary::DEFAULT_DISTANCE_M,
+                    settle: arbitrary::default_settle(),
                 }],
             }))
         );
@@ -1118,8 +1119,8 @@ mod tests {
                     spot_x: -20.0,
                     spot_z: 198.0,
                     direction: arbitrary::Direction::Look { x: -13.0, z: 203.0 },
-                    pitch_degrees: 6.0,
-                    distance_m: 7.5,
+                    pitch_degrees: arbitrary::DEFAULT_PITCH_DEGREES,
+                    distance_m: arbitrary::DEFAULT_DISTANCE_M,
                     settle: Duration::ZERO,
                 },
             ]
@@ -1191,6 +1192,10 @@ mod tests {
                 "file=sub/a.png;spot=0,0;look=1,1",
                 "field 'file' must be a plain file name",
             ),
+            (
+                "file=C:shot.png;spot=0,0;look=1,1",
+                "field 'file' must be a plain file name",
+            ),
         ] {
             let error = parse_error(["--view", spec, "--out", "shots"]);
             assert!(error.contains(spec), "error was {error}");
@@ -1214,6 +1219,23 @@ mod tests {
         );
         assert!(
             error.contains("file=a.png;spot=2,2;look=3,3"),
+            "error was {error}"
+        );
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn arbitrary_view_rejects_case_variant_duplicate_outputs_on_windows() {
+        let error = parse_error([
+            "--view",
+            "file=bat-cave.png;spot=0,0;look=1,1",
+            "--view",
+            "file=Bat-Cave.png;spot=2,2;look=3,3",
+            "--out",
+            "shots",
+        ]);
+        assert!(
+            error.contains("duplicate output file 'Bat-Cave.png'"),
             "error was {error}"
         );
     }

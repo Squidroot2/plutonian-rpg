@@ -15,7 +15,7 @@ use std::time::Duration;
 /// The built-in approach views sit near 0.12 rad (about 6 degrees);
 /// this is the CLI default when a view omits `pitch`.
 pub(super) const DEFAULT_PITCH_DEGREES: f32 = 6.0;
-const DEFAULT_DISTANCE_M: f32 = 7.5;
+pub(super) const DEFAULT_DISTANCE_M: f32 = 7.5;
 const PROBE_Y: f32 = 3.0;
 const BEARING_TARGET_DISTANCE_M: f32 = 10.0;
 
@@ -63,7 +63,7 @@ pub(super) enum Step {
     WaitCapture { index: usize, entity: Entity },
 }
 
-fn default_settle() -> Duration {
+pub(super) fn default_settle() -> Duration {
     FRAME_STEP * u32::from(SETTLE_FRAMES)
 }
 
@@ -195,7 +195,12 @@ fn view_error(spec: &str, message: &str) -> String {
 }
 
 fn parse_file(value: &str, spec: &str) -> Result<String, String> {
-    if value.contains('/') || value.contains('\\') || value == "." || value == ".." {
+    if value.contains('/')
+        || value.contains('\\')
+        || value.contains(':')
+        || value == "."
+        || value == ".."
+    {
         return Err(view_error(
             spec,
             &format!("field 'file' must be a plain file name (got '{value}')"),
@@ -359,7 +364,8 @@ mod tests {
         // Bearing 90 matches the built-in Bat Cave approach views:
         // looking east (+X) across the chamber from the spot.
         let target = view(Direction::Bearing { degrees: 90.0 }).target();
-        assert!((target.x - -8.0).abs() < 0.001, "target was {target}");
+        let expected_x = -18.0 + BEARING_TARGET_DISTANCE_M;
+        assert!((target.x - expected_x).abs() < 0.001, "target was {target}");
         assert!((target.z - 200.0).abs() < 0.001, "target was {target}");
     }
 
@@ -367,8 +373,9 @@ mod tests {
     fn bearing_zero_targets_ten_metres_north_of_the_spot() {
         // NEG_Z forward at bearing 0, mirroring approach_view.
         let target = view(Direction::Bearing { degrees: 0.0 }).target();
+        let expected_z = 200.0 - BEARING_TARGET_DISTANCE_M;
         assert!((target.x - -18.0).abs() < 0.001, "target was {target}");
-        assert!((target.z - 190.0).abs() < 0.001, "target was {target}");
+        assert!((target.z - expected_z).abs() < 0.001, "target was {target}");
     }
 
     #[test]

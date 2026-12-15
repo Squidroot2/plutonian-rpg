@@ -366,6 +366,9 @@ cargo run --locked --bin plutonian-shots --features smoke -- --power-cavern --ou
 
 This writes `power-cavern-entrance.png` and `power-cavern-plinth.png`.
 
+![Power-core cavern entrance](../design/images/power-cavern-entrance.jpg)
+![Power-core cavern plinth](../design/images/power-cavern-plinth.jpg)
+
 For one ad-hoc Surface spot,
 capture exactly the requested frames with a repeatable `--view` flag
 instead of running a built-in suite:
@@ -390,9 +393,6 @@ A `spot` with no walkable ground fails naming the probe,
 and `--view` cannot be combined with `--map`, `--cast`, or the other suite flags.
 OldRelay and WormNest spots stay with the scripted suites,
 which perform the transfers those areas need.
-
-![Power-core cavern entrance](../design/images/power-cavern-entrance.jpg)
-![Power-core cavern plinth](../design/images/power-cavern-plinth.jpg)
 
 Manual acceptance: walk and sprint, jump and land, traverse the trail rise, push against habitat/cavern walls, orbit the camera near obstructions, try interacting out of range or through a wall, read/dismiss each dialogue, collect the core once, return to Nemi, confirm the lit beacon, pause/resume using keys and buttons, fall off the ice shelf, pick up materials on the trail and in the cavern, use the inventory quantity field and buttons, drop and recollect stacks near slopes and walls, equip and swap both gear sets, unequip/drop/recollect gear, inspect its fit during animation, and choose **Start Game** after relaunching to confirm fresh quest, inventory, and equipment state.
 Automated checks cannot establish how comfortable the movement or composition feels.
