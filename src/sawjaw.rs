@@ -63,9 +63,6 @@ const WING_SHOULDER_OFFSET_X_M: f32 = 0.38;
 const WING_SHOULDER_OFFSET_Y_M: f32 = 0.04;
 const WING_SHOULDER_RADIUS_M: f32 = 0.24;
 
-const PASS_CLEARANCE_M: f32 = 2.0 * (WING_SHOULDER_OFFSET_X_M + WING_SHOULDER_RADIUS_M);
-const PASS_LOOKAHEAD_M: f32 = 2.0 * PASS_CLEARANCE_M;
-
 const HOVER_OFFSET_M: f32 = 1.15;
 const REAR_UP_OFFSET_M: f32 = 1.28;
 const SWOOP_DIP_OFFSET_M: f32 = 0.98;
@@ -255,7 +252,7 @@ impl Plugin for SawjawPlugin {
                 FixedUpdate,
                 (plan_sawjaw_actions, move_sawjaws)
                     .chain()
-                    .after(crate::player::movement)
+                    .after(enemy::snapshot_crowd)
                     .run_if(in_state(GameState::Playing))
                     .run_if(enemy::no_dialogue),
             )
@@ -505,41 +502,6 @@ fn wake_sawjaws_on_hit(
     }
 }
 
-/// Pass the nearest bat in the approach corridor on the open side.
-/// Aim across its flank before closing on the player again.
-fn passing_waypoint(
-    position: Vec3,
-    target: Vec3,
-    bounds: ChamberBounds,
-    neighbors: impl Iterator<Item = Vec3>,
-) -> Option<Vec3> {
-    let toward = (target - position).with_y(0.0);
-    let forward = toward.normalize_or_zero();
-    let right = Vec3::new(-forward.z, 0.0, forward.x);
-    let reach = toward.length().min(PASS_LOOKAHEAD_M);
-    let offset = neighbors
-        .map(|other| other - position)
-        .filter(|offset| {
-            offset.y.abs() < 2.0 * TORSO_RADIUS_M
-                && (0.0..reach).contains(&offset.dot(forward))
-                && offset.dot(right).abs() < PASS_CLEARANCE_M
-        })
-        .min_by(|a, b| a.length_squared().total_cmp(&b.length_squared()))?;
-    let side = if offset.dot(right) > 0.0 {
-        -right
-    } else {
-        right
-    };
-    let flank = position + offset * 0.5;
-    let preferred = flank + side * PASS_CLEARANCE_M;
-    let waypoint = if bounds.contains(preferred.xz()) {
-        preferred
-    } else {
-        flank - side * PASS_CLEARANCE_M
-    };
-    Some(clamp_xz(waypoint, bounds))
-}
-
 fn plan_sawjaw_actions(
     time: Res<Time<Fixed>>,
     spatial: SpatialQuery,
@@ -549,22 +511,10 @@ fn plan_sawjaw_actions(
         (With<Sawjaw>, Without<Player>, Without<Dead>),
     >,
     mut hits: MessageWriter<Hit>,
-    mut colony: Local<Vec<(Entity, Vec3)>>,
+    crowd: Res<enemy::PursuitCrowd>,
 ) {
     let delta = time.delta_secs();
     let player = player.single().ok();
-    colony.clear();
-    colony.extend(
-        bats.iter()
-            .map(|(entity, _, transform)| (entity, transform.translation)),
-    );
-    // Colony members can mask the player momentarily. Keep bite contact fully occluded.
-    let visibility = SpatialQueryFilter::from_excluded_entities(
-        colony
-            .iter()
-            .map(|&(entity, _)| entity)
-            .chain(player.map(|(entity, _)| entity)),
-    );
     for (entity, mut flight, mut transform) in &mut bats {
         flight.weave_time_s += delta;
         flight.destination = None;
@@ -608,7 +558,7 @@ fn plan_sawjaw_actions(
         let sees_player = to_target.length_squared() < flight.sight_range * flight.sight_range
             && enemy::clear_path(
                 &spatial,
-                &visibility,
+                &crowd.sight,
                 position + Vec3::Y * SIGHT_ORIGIN_HEIGHT_M,
                 target,
             );
@@ -627,18 +577,13 @@ fn plan_sawjaw_actions(
                     disengage_sawjaw(position, &mut flight);
                     continue;
                 }
-                let pass = passing_waypoint(
+                let enemy::BiteApproach::Advance { waypoint } = crowd.bite_approach(
+                    entity,
                     position,
                     target,
-                    flight.bounds.chamber,
-                    colony
-                        .iter()
-                        .filter_map(|&(other, pos)| (other != entity).then_some(pos)),
-                );
-                // Finish passing before locking a heading, even inside bite range.
-                if pass.is_none()
-                    && to_target.length_squared() <= flight.bite.range * flight.bite.range
-                {
+                    flight.bite,
+                    Some(flight.bounds.chamber),
+                ) else {
                     let locked_heading = ground_heading(to_target);
                     transform.rotation = locked_heading;
                     flight.phase = SawjawPhase::Windup {
@@ -647,7 +592,7 @@ fn plan_sawjaw_actions(
                     };
                     flight.target_y = flight.hover_y(REAR_UP_OFFSET_M);
                     continue;
-                }
+                };
                 let dest = combat_weave_target(
                     position,
                     target,
@@ -658,7 +603,7 @@ fn plan_sawjaw_actions(
                     flight.bounds,
                 );
                 flight.target_y = dest.y;
-                flight.destination = Some(pass.unwrap_or(dest).with_y(dest.y));
+                flight.destination = Some(waypoint.unwrap_or(dest).with_y(dest.y));
             }
             SawjawPhase::Releasing { .. }
             | SawjawPhase::Windup { .. }

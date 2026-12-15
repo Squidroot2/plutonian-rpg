@@ -1,4 +1,4 @@
-use super::ranged;
+use super::{BiteApproach, PursuitCrowd, ranged, snapshot_crowd};
 #[cfg(test)]
 use crate::player::PlayerWorldExt as _;
 use crate::{
@@ -389,6 +389,14 @@ impl Plugin for EnemyPlugin {
                 crate::gullet_moth::GulletMothPlugin,
                 crate::sawjaw::SawjawPlugin,
             ))
+            .init_resource::<PursuitCrowd>()
+            .add_systems(
+                FixedUpdate,
+                snapshot_crowd
+                    .after(crate::player::movement)
+                    .run_if(in_state(GameState::Playing))
+                    .run_if(no_dialogue),
+            )
             .add_systems(crate::world::GroundArea, ground_encounters)
             .add_systems(
                 Update,
@@ -398,7 +406,7 @@ impl Plugin for EnemyPlugin {
                 FixedUpdate,
                 (plan_actions, move_ground_enemies)
                     .chain()
-                    .after(crate::player::movement)
+                    .after(snapshot_crowd)
                     .run_if(in_state(GameState::Playing))
                     .run_if(no_dialogue),
             )
@@ -799,6 +807,7 @@ fn ground_encounter(
 }
 
 fn plan_actions(
+    crowd: Res<PursuitCrowd>,
     time: Res<Time<Fixed>>,
     spatial: SpatialQuery,
     player: Query<(Entity, &Transform), (With<Player>, Without<Dead>)>,
@@ -856,7 +865,7 @@ fn plan_actions(
         let visible = || {
             clear_path(
                 &spatial,
-                &sight,
+                &crowd.sight,
                 position + Vec3::Y * SIGHT_ORIGIN_HEIGHT,
                 target,
             )
@@ -874,14 +883,17 @@ fn plan_actions(
 
         if sees_player && (pursuit.phase != MeleePhase::Returning || near_home) {
             pursuit.phase = MeleePhase::Pursuing;
-            if to_target.length_squared() <= bite.range * bite.range {
+            let BiteApproach::Advance { waypoint } =
+                crowd.bite_approach(entity, position, target, bite, pursuit.chamber)
+            else {
                 transform.rotation = ground_heading(to_target);
                 pursuit.phase = MeleePhase::Windup(bite.windup);
                 continue;
-            }
+            };
+            let destination = waypoint.unwrap_or(target);
             if pursuit.chamber.is_some() {
                 let post_target = pursuit.home.translation
-                    + (target - pursuit.home.translation)
+                    + (destination - pursuit.home.translation)
                         .with_y(0.0)
                         .clamp_length_max(pursuit.leash_radius);
                 if position.xz().distance(post_target.xz()) > HOME_ARRIVAL_RADIUS {
@@ -890,7 +902,7 @@ fn plan_actions(
                     motion.face_target = Some(target);
                 }
             } else {
-                motion.destination = Some(target);
+                motion.destination = Some(destination);
             }
         } else if !near_home {
             pursuit.phase = MeleePhase::Returning;

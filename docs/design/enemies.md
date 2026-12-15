@@ -21,9 +21,33 @@ shipped values in
 
 Damage is the input to shared combat resolution, so defense and hit protection affect the result.
 
+## Shared pursuit
+
+A line of enemies should spread around a stationary player.
+Every living enemy with a collider participates,
+including rooted enemies that others need to pass.
+Ground attackers, guards and low flyers use the same positions from the start of each fixed step
+so one planner cannot react to another actor's movement a step early.
+The trailing pursuer steers around the closest body in its way.
+The colliders determine the space needed to pass,
+and a flyer high enough to clear another enemy can continue straight ahead.
+
+Another enemy briefly crossing the line of sight does not end pursuit.
+Terrain still blocks sight,
+and enemies still block physical movement and attack contact.
+A biting enemy completes its pass before committing to a heading.
+Guards use their own strike check and steer while closing distance.
+Once an attack starts, its facing and contact rules take precedence over steering.
+
+New ground melee enemies inherit this behavior through the shared planner.
+Custom planners use the same [pursuit helpers](../../src/enemy/pursuit.rs)
+and keep their own movement limits, attack timing and return behavior.
+Patrol space can be smaller than the area where an enemy pursues a player.
+A deliberate restriction such as the Broodmother's post still limits travel.
+
 ## Melee pursuit
 
-Worms and roaches share ground movement and melee decisions in `src/enemy/enemy.rs`.
+Worms, Centiworms, roaches and the Broodmother share ground movement and melee decisions in `src/enemy/enemy.rs`.
 They see the player at perception range when a clear line of sight exists and both are near the enemy's home.
 They pursue within the same area, turn toward the player, and begin a bite when in range.
 At the end of the windup, the bite hits only if the player is still in range, within a forward cone of the enemy's facing, and visible from the bite origin.
