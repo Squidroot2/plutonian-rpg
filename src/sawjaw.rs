@@ -115,7 +115,7 @@ pub(crate) struct Sawjaw;
 pub(crate) struct SawjawBounds {
     /// Horizontal chamber footprint in which the player can wake and hold pursuit.
     pub(crate) chamber: ChamberBounds,
-    /// Horizontal airborne root box reserving wingbeat clearance from walls.
+    /// Open space under the roosts where a bat can fly at full height.
     pub(crate) flight_xz: ChamberBounds,
     /// Minimum airborne root altitude reserving wingbeat clearance above the floor.
     pub(crate) min_y: f32,
@@ -420,7 +420,7 @@ fn combat_weave_target(
     );
     clamp_xz(
         Vec3::new(target.x, y, target.z) + right * sway,
-        bounds.flight_xz,
+        bounds.chamber,
     )
 }
 
@@ -630,7 +630,7 @@ fn plan_sawjaw_actions(
                 let pass = passing_waypoint(
                     position,
                     target,
-                    flight.bounds.flight_xz,
+                    flight.bounds.chamber,
                     colony
                         .iter()
                         .filter_map(|&(other, pos)| (other != entity).then_some(pos)),
@@ -710,7 +710,12 @@ fn disengage_sawjaw(position: Vec3, flight: &mut SawjawFlight) {
         flight.ascending_to_roost = true;
         flight.target_y = flight.home.translation.y;
     } else {
-        flight.target_y = return_point.y;
+        // Stay below the sloping roof until back under the roosts.
+        flight.target_y = if flight.bounds.flight_xz.contains(position.xz()) {
+            return_point.y
+        } else {
+            flight.hover_y(HOVER_OFFSET_M)
+        };
         flight.destination = Some(return_point);
     }
 }
@@ -858,7 +863,16 @@ fn move_sawjaws(
                 &filter,
                 |_| MoveAndSlideHitResponse::Accept,
             );
-            clamp_xz(output.position, flight.bounds.flight_xz)
+            // The entrance is wider than the high flight box. Descend before
+            // leaving it, then use the chamber walls and actual terrain collisions.
+            let bounds = if position.y > flight.hover_y(REAR_UP_OFFSET_M)
+                && flight.bounds.flight_xz.contains(position.xz())
+            {
+                flight.bounds.flight_xz
+            } else {
+                flight.bounds.chamber
+            };
+            clamp_xz(output.position, bounds)
         } else {
             position
         };
@@ -1049,7 +1063,7 @@ mod tests {
             let t = f32::from(u16::try_from(step).expect("step fits u16")) * 0.2;
             let target = Vec3::new(7.5, TEST_PLAYER_Y, -7.5);
             let weave = combat_weave_target(home, target, TEST_FLOOR_Y, t, 0.4, 2.0, bounds);
-            assert!(bounds.flight_xz.contains(weave.xz()));
+            assert!(bounds.chamber.contains(weave.xz()));
             assert!((bounds.min_y..=bounds.max_y).contains(&weave.y));
         }
         let clear_y = bounds.clamp_altitude(home.y - RELEASE_DROP_M);
@@ -1397,22 +1411,22 @@ mod tests {
         advance_until(&mut app, 120, |world| {
             sawjaw_phase(world, bat) == SawjawPhase::Pursuing
         });
-        for _ in 0..120 {
-            app.update();
-            let pos = app
-                .world()
+        advance_until(&mut app, 180, |world| {
+            let pos = world
                 .get::<Transform>(bat)
                 .expect("bat transform")
                 .translation;
+            assert!(bounds.chamber.contains(pos.xz()), "escaped chamber: {pos}");
+            assert!((bounds.min_y..=bounds.max_y).contains(&pos.y));
+            if bounds.flight_xz.contains(pos.xz()) {
+                return false;
+            }
             assert!(
-                bounds.flight_xz.contains(pos.xz()),
-                "pursuit escaped flight_xz: {pos}"
+                pos.y <= TEST_FLOOR_Y + REAR_UP_OFFSET_M,
+                "left high flight box at {pos}"
             );
-            assert!(
-                (bounds.min_y..=bounds.max_y).contains(&pos.y),
-                "pursuit escaped flight altitude: {pos}"
-            );
-        }
+            true
+        });
 
         // Introduce an interior pillar blocking sight while player remains in chamber.
         app.world_mut().spawn((

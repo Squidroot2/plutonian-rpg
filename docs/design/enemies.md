@@ -51,8 +51,12 @@ with its combat stats and timings in `data/enemies/catalog.enemy.ron`.
 Each Sawjaw spawns hanging upside down from an authored ceiling foot anchor
 (offset by `ROOST_FOOT_ANCHOR_OFFSET` in `src/sawjaw.rs`)
 playing the looping `SawjawRoost` clip.
-Encounter bounds separate the horizontal chamber footprint (where a player can wake and hold pursuit)
-from the inner airborne flight box and vertical band that reserve wingbeat clearance from walls, floor, and ceiling.
+The colony can pursue a visible player throughout the chamber,
+including the approach just inside the entrance.
+The inner flight box under the roosts has clearance for high flight.
+Sawjaws descend before crossing its edge,
+stay low under the sloping roof,
+and climb again on their return under the roosts.
 
 The Listening Flats colony lives in the placement catalog as three disposable Surface encounters.
 Each placement stores a ceiling foot anchor rather than a model root,

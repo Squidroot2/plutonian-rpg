@@ -696,6 +696,35 @@ fn bat_cave_colony_roosts_once_under_authored_holds_without_waking_from_the_road
 }
 
 #[test]
+fn bat_cave_colony_bites_a_stationary_player_inside_the_entrance() {
+    use crate::combat::ConfirmedHit;
+
+    let mut app = crate::headless::playing_game();
+    place_player(
+        &mut app,
+        Vec3::new(-26.0, FLATS_FLOOR + PLAYER_GROUND_OFFSET, 200.0),
+    );
+    let player = app
+        .world_mut()
+        .query_filtered::<Entity, With<Player>>()
+        .single(app.world())
+        .expect("player");
+    let mut hits = app
+        .world()
+        .resource::<Messages<ConfirmedHit>>()
+        .get_cursor_current();
+    let mut attackers = std::collections::HashSet::new();
+    step_until(&mut app, 400, |world| {
+        for hit in hits.read(world.resource::<Messages<ConfirmedHit>>()) {
+            if hit.target == player && world.get::<crate::sawjaw::Sawjaw>(hit.source).is_some() {
+                attackers.insert(hit.source);
+            }
+        }
+        attackers.len() >= 2
+    });
+}
+
+#[test]
 fn bat_cave_colony_wakes_on_entry_defeats_one_and_the_rest_return() {
     use crate::{
         GameState,
