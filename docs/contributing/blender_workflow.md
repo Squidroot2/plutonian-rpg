@@ -316,10 +316,13 @@ All positions below are Bevy world coordinates in metres.
   The placement catalog stores these foot anchors directly;
   the shared spawn path subtracts the offset at load and again at renewal,
   so neither path may store pre-converted roots.
-- Keep airborne roots within X = −20 to −10,
+- Keep the high flight volume clear for roots within X = −20 to −10,
   Y = −0.9 to 4.7 and Z = 195 to 205.
   The [crossing probes](../../src/headless/crossing/geometry.rs) reserve another 1.5 m on each horizontal side,
   0.3 m below and 0.8 m above for the wingbeat.
+  Low pursuit extends to the chamber limits at X = −27 to −4 and Z = 188 to 212.
+  Leave a clear approach at hover height from the roosts to the entrance,
+  including the line along Z = 200.
   Use the ground offset from the same model contract after landing.
 
 ## Power casting

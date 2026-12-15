@@ -21,9 +21,35 @@ shipped values in
 
 Damage is the input to shared combat resolution, so defense and hit protection affect the result.
 
+## Shared pursuit
+
+A line of enemies should spread around a stationary player.
+Every living enemy with a collider participates,
+including rooted enemies that others need to pass.
+Ground attackers, guards and low flyers use the same positions from the start of each fixed step
+so one planner cannot react to another actor's movement a step early.
+The trailing pursuer steers around the closest body in its way.
+Ground pursuers check for walls and walkable support along the detour.
+If the preferred side is blocked, they try the opposite side before resuming direct pursuit.
+The colliders determine the space needed to pass,
+and a flyer high enough to clear another enemy can continue straight ahead.
+
+Another enemy briefly crossing the line of sight does not end pursuit.
+Terrain still blocks sight,
+and enemies still block physical movement and attack contact.
+A biting enemy completes its pass before committing to a heading.
+Guards use their own strike check and steer while closing distance.
+Once an attack starts, its facing and contact rules take precedence over steering.
+
+New ground melee enemies inherit this behavior through the shared planner.
+Custom planners use the same [pursuit helpers](../../src/enemy/pursuit.rs)
+and keep their own movement limits, attack timing and return behavior.
+Patrol space can be smaller than the area where an enemy pursues a player.
+A deliberate restriction such as the Broodmother's post still limits travel.
+
 ## Melee pursuit
 
-Worms and roaches share ground movement and melee decisions in `src/enemy/enemy.rs`.
+Worms, Centiworms, roaches and the Broodmother share ground movement and melee decisions in `src/enemy/enemy.rs`.
 They see the player at perception range when a clear line of sight exists and both are near the enemy's home.
 They pursue within the same area, turn toward the player, and begin a bite when in range.
 At the end of the windup, the bite hits only if the player is still in range, within a forward cone of the enemy's facing, and visible from the bite origin.
@@ -51,8 +77,12 @@ with its combat stats and timings in `data/enemies/catalog.enemy.ron`.
 Each Sawjaw spawns hanging upside down from an authored ceiling foot anchor
 (offset by `ROOST_FOOT_ANCHOR_OFFSET` in `src/sawjaw.rs`)
 playing the looping `SawjawRoost` clip.
-Encounter bounds separate the horizontal chamber footprint (where a player can wake and hold pursuit)
-from the inner airborne flight box and vertical band that reserve wingbeat clearance from walls, floor, and ceiling.
+The colony can pursue a visible player throughout the chamber,
+including the approach just inside the entrance.
+The inner flight box under the roosts has clearance for high flight.
+Sawjaws descend before crossing its edge,
+stay low under the sloping roof,
+and climb again on their return under the roosts.
 
 The Listening Flats colony lives in the placement catalog as three disposable Surface encounters.
 Each placement stores a ceiling foot anchor rather than a model root,
@@ -73,6 +103,8 @@ or when a direct hit lands (`ConfirmedHit`).
 A player behind the cliff or outside the chamber cannot wake it by proximity.
 On wake, the bat plays the one-shot `SawjawRelease` clip while dropping vertically clear of the ceiling hold before banking.
 It then enters `SawjawFlight`, weaving horizontally toward the player while descending into low melee hover altitude.
+Pursuing Sawjaws steer around nearby colony members to approach from different angles.
+Other Sawjaws can block a bite without breaking sight of the player.
 
 Within melee reach, the Sawjaw locks its heading and plays `SawjawAttack`:
 an open-mandible windup with a slight rear-up,
@@ -80,7 +112,9 @@ a forward swoop lunge resolving a single bite if the target remains in range, wi
 and a low punishable recovery hover.
 Dodging out of the swoop, leaving the chamber, or defeating the bat mid-windup prevents contact.
 When the player leaves the chamber, breaks line of sight, or dies,
-the Sawjaw disengages inside its flight bounds, flies back beneath its anchor,
+the Sawjaw disengages wherever it is in the chamber.
+It stays low until it reaches the high flight box,
+flies back beneath its anchor,
 ascends vertically to re-grip the ceiling, and returns to `SawjawRoost`, ready to wake again.
 On death—whether hanging or airborne—active behavior stops immediately,
 `SawjawDeath` plays, and a ground-probed `CorpseDrop` settles the body once above walkable ground.

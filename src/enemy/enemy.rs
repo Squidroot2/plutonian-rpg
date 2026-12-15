@@ -1,4 +1,4 @@
-use super::ranged;
+use super::{BiteApproach, PursuitCrowd, ranged, snapshot_crowd};
 #[cfg(test)]
 use crate::player::PlayerWorldExt as _;
 use crate::{
@@ -293,6 +293,53 @@ impl GroundMovement {
         }
     }
 
+    fn probe_range(&self) -> f32 {
+        GROUND_PROBE_RANGE.max(self.ground_offset + 2.0 * MAX_GROUND_STEP)
+    }
+
+    fn step_height(
+        &self,
+        spatial: &SpatialQuery,
+        support: &SpatialQueryFilter,
+        point: Vec3,
+    ) -> Option<f32> {
+        walkable_height(
+            spatial,
+            support,
+            point + Vec3::Y * MAX_GROUND_STEP,
+            self.probe_range(),
+            self.ground_offset,
+        )
+        .filter(|y| (y - point.y).abs() <= MAX_GROUND_STEP)
+    }
+
+    /// Check support along the detour, since the far side of a gap can be walkable.
+    pub(crate) fn can_pass(
+        &self,
+        spatial: &SpatialQuery,
+        terrain: &SpatialQueryFilter,
+        position: Vec3,
+        waypoint: Vec3,
+    ) -> bool {
+        let delta = (waypoint - position).with_y(0.0);
+        if !clear_path(spatial, terrain, position, position + delta) {
+            return false;
+        }
+        let mut remaining = delta.length();
+        let direction = delta.normalize_or_zero();
+        let mut point = position;
+        while remaining > 0.0 {
+            let step = remaining.min(MAX_GROUND_STEP);
+            point += direction * step;
+            let Some(y) = self.step_height(spatial, terrain, point) else {
+                return false;
+            };
+            point.y = y;
+            remaining -= step;
+        }
+        true
+    }
+
     const fn with_turn_speed(mut self, turn_speed: f32) -> Self {
         self.turn_speed = turn_speed;
         self
@@ -389,6 +436,14 @@ impl Plugin for EnemyPlugin {
                 crate::gullet_moth::GulletMothPlugin,
                 crate::sawjaw::SawjawPlugin,
             ))
+            .init_resource::<PursuitCrowd>()
+            .add_systems(
+                FixedUpdate,
+                snapshot_crowd
+                    .after(crate::player::movement)
+                    .run_if(in_state(GameState::Playing))
+                    .run_if(no_dialogue),
+            )
             .add_systems(crate::world::GroundArea, ground_encounters)
             .add_systems(
                 Update,
@@ -398,7 +453,7 @@ impl Plugin for EnemyPlugin {
                 FixedUpdate,
                 (plan_actions, move_ground_enemies)
                     .chain()
-                    .after(crate::player::movement)
+                    .after(snapshot_crowd)
                     .run_if(in_state(GameState::Playing))
                     .run_if(no_dialogue),
             )
@@ -799,6 +854,7 @@ fn ground_encounter(
 }
 
 fn plan_actions(
+    crowd: Res<PursuitCrowd>,
     time: Res<Time<Fixed>>,
     spatial: SpatialQuery,
     player: Query<(Entity, &Transform), (With<Player>, Without<Dead>)>,
@@ -856,7 +912,7 @@ fn plan_actions(
         let visible = || {
             clear_path(
                 &spatial,
-                &sight,
+                &crowd.sight,
                 position + Vec3::Y * SIGHT_ORIGIN_HEIGHT,
                 target,
             )
@@ -874,14 +930,19 @@ fn plan_actions(
 
         if sees_player && (pursuit.phase != MeleePhase::Returning || near_home) {
             pursuit.phase = MeleePhase::Pursuing;
-            if to_target.length_squared() <= bite.range * bite.range {
+            let BiteApproach::Advance { waypoint } =
+                crowd.bite_approach(entity, position, target, bite, pursuit.chamber, |point| {
+                    motion.can_pass(&spatial, &crowd.sight, position, point)
+                })
+            else {
                 transform.rotation = ground_heading(to_target);
                 pursuit.phase = MeleePhase::Windup(bite.windup);
                 continue;
-            }
+            };
+            let destination = waypoint.unwrap_or(target);
             if pursuit.chamber.is_some() {
                 let post_target = pursuit.home.translation
-                    + (target - pursuit.home.translation)
+                    + (destination - pursuit.home.translation)
                         .with_y(0.0)
                         .clamp_length_max(pursuit.leash_radius);
                 if position.xz().distance(post_target.xz()) > HOME_ARRIVAL_RADIUS {
@@ -890,7 +951,7 @@ fn plan_actions(
                     motion.face_target = Some(target);
                 }
             } else {
-                motion.destination = Some(target);
+                motion.destination = Some(destination);
             }
         } else if !near_home {
             pursuit.phase = MeleePhase::Returning;
@@ -937,17 +998,7 @@ pub(crate) fn move_ground_enemies(
             .slerp(ground_heading(toward), (motion.turn_speed * delta).min(1.0));
         let velocity = toward.clamp_length_max(motion.speed * delta) / delta;
         let proposed = position + velocity * delta;
-        let ground_probe_range =
-            GROUND_PROBE_RANGE.max(motion.ground_offset + 2.0 * MAX_GROUND_STEP);
-        if walkable_height(
-            &spatial,
-            &support,
-            proposed + Vec3::Y * MAX_GROUND_STEP,
-            ground_probe_range,
-            motion.ground_offset,
-        )
-        .is_none_or(|y| (y - position.y).abs() > MAX_GROUND_STEP)
-        {
+        if motion.step_height(&spatial, &support, proposed).is_none() {
             continue;
         }
         let filter = SpatialQueryFilter::from_excluded_entities([entity]);
@@ -965,7 +1016,7 @@ pub(crate) fn move_ground_enemies(
             &spatial,
             &support,
             output.position + Vec3::Y * MAX_GROUND_STEP,
-            ground_probe_range,
+            motion.probe_range(),
             motion.ground_offset,
         ) {
             transform.translation = output.position.with_y(y);

@@ -112,7 +112,7 @@ pub(crate) struct Sawjaw;
 pub(crate) struct SawjawBounds {
     /// Horizontal chamber footprint in which the player can wake and hold pursuit.
     pub(crate) chamber: ChamberBounds,
-    /// Horizontal airborne root box reserving wingbeat clearance from walls.
+    /// Open space under the roosts where a bat can fly at full height.
     pub(crate) flight_xz: ChamberBounds,
     /// Minimum airborne root altitude reserving wingbeat clearance above the floor.
     pub(crate) min_y: f32,
@@ -252,7 +252,7 @@ impl Plugin for SawjawPlugin {
                 FixedUpdate,
                 (plan_sawjaw_actions, move_sawjaws)
                     .chain()
-                    .after(crate::player::movement)
+                    .after(enemy::snapshot_crowd)
                     .run_if(in_state(GameState::Playing))
                     .run_if(enemy::no_dialogue),
             )
@@ -417,7 +417,7 @@ fn combat_weave_target(
     );
     clamp_xz(
         Vec3::new(target.x, y, target.z) + right * sway,
-        bounds.flight_xz,
+        bounds.chamber,
     )
 }
 
@@ -511,6 +511,7 @@ fn plan_sawjaw_actions(
         (With<Sawjaw>, Without<Player>, Without<Dead>),
     >,
     mut hits: MessageWriter<Hit>,
+    crowd: Res<enemy::PursuitCrowd>,
 ) {
     let delta = time.delta_secs();
     let player = player.single().ok();
@@ -557,7 +558,7 @@ fn plan_sawjaw_actions(
         let sees_player = to_target.length_squared() < flight.sight_range * flight.sight_range
             && enemy::clear_path(
                 &spatial,
-                &sight,
+                &crowd.sight,
                 position + Vec3::Y * SIGHT_ORIGIN_HEIGHT_M,
                 target,
             );
@@ -576,7 +577,14 @@ fn plan_sawjaw_actions(
                     disengage_sawjaw(position, &mut flight);
                     continue;
                 }
-                if to_target.length_squared() <= flight.bite.range * flight.bite.range {
+                let enemy::BiteApproach::Advance { waypoint } = crowd.bite_approach(
+                    entity,
+                    position,
+                    target,
+                    flight.bite,
+                    Some(flight.bounds.chamber),
+                    |_| true,
+                ) else {
                     let locked_heading = ground_heading(to_target);
                     transform.rotation = locked_heading;
                     flight.phase = SawjawPhase::Windup {
@@ -585,7 +593,7 @@ fn plan_sawjaw_actions(
                     };
                     flight.target_y = flight.hover_y(REAR_UP_OFFSET_M);
                     continue;
-                }
+                };
                 let dest = combat_weave_target(
                     position,
                     target,
@@ -596,7 +604,7 @@ fn plan_sawjaw_actions(
                     flight.bounds,
                 );
                 flight.target_y = dest.y;
-                flight.destination = Some(dest);
+                flight.destination = Some(waypoint.unwrap_or(dest).with_y(dest.y));
             }
             SawjawPhase::Releasing { .. }
             | SawjawPhase::Windup { .. }
@@ -648,7 +656,12 @@ fn disengage_sawjaw(position: Vec3, flight: &mut SawjawFlight) {
         flight.ascending_to_roost = true;
         flight.target_y = flight.home.translation.y;
     } else {
-        flight.target_y = return_point.y;
+        // Stay below the sloping roof until back under the roosts.
+        flight.target_y = if flight.bounds.flight_xz.contains(position.xz()) {
+            return_point.y
+        } else {
+            flight.hover_y(HOVER_OFFSET_M)
+        };
         flight.destination = Some(return_point);
     }
 }
@@ -796,7 +809,16 @@ fn move_sawjaws(
                 &filter,
                 |_| MoveAndSlideHitResponse::Accept,
             );
-            clamp_xz(output.position, flight.bounds.flight_xz)
+            // The entrance is wider than the high flight box. Descend before
+            // leaving it, then use the chamber walls and actual terrain collisions.
+            let bounds = if position.y > flight.hover_y(REAR_UP_OFFSET_M)
+                && flight.bounds.flight_xz.contains(position.xz())
+            {
+                flight.bounds.flight_xz
+            } else {
+                flight.bounds.chamber
+            };
+            clamp_xz(output.position, bounds)
         } else {
             position
         };
@@ -987,7 +1009,7 @@ mod tests {
             let t = f32::from(u16::try_from(step).expect("step fits u16")) * 0.2;
             let target = Vec3::new(7.5, TEST_PLAYER_Y, -7.5);
             let weave = combat_weave_target(home, target, TEST_FLOOR_Y, t, 0.4, 2.0, bounds);
-            assert!(bounds.flight_xz.contains(weave.xz()));
+            assert!(bounds.chamber.contains(weave.xz()));
             assert!((bounds.min_y..=bounds.max_y).contains(&weave.y));
         }
         let clear_y = bounds.clamp_altitude(home.y - RELEASE_DROP_M);
@@ -1128,6 +1150,44 @@ mod tests {
         assert_eq!(
             sawjaw_pose(app.world(), bat),
             EnemyPose::Extra(RELEASE_CLIP)
+        );
+    }
+
+    #[test]
+    fn trailing_sawjaw_flanks_a_colony_member_and_bites_the_player() {
+        let (mut app, player, leader) = setup_playing_chamber(Vec3::new(0.0, TEST_PLAYER_Y, 12.0));
+        let follower = spawn_chamber_sawjaw(&mut app, Vec3::new(0.0, TEST_CEILING_Y, -1.5));
+        app.world_mut()
+            .get_mut::<Transform>(player)
+            .expect("player")
+            .translation
+            .z = 1.5;
+        for (bat, z) in [(leader, 0.0), (follower, -1.5)] {
+            let mut entity = app.world_mut().entity_mut(bat);
+            entity.get_mut::<Transform>().expect("bat").translation =
+                Vec3::new(0.0, HOVER_OFFSET_M, z);
+            entity.get_mut::<SawjawFlight>().expect("flight").phase = SawjawPhase::Pursuing;
+        }
+        let mut hits = app
+            .world()
+            .resource::<Messages<ConfirmedHit>>()
+            .get_cursor_current();
+        advance_until(&mut app, 180, |world| {
+            assert!(!matches!(
+                sawjaw_phase(world, follower),
+                SawjawPhase::Returning | SawjawPhase::Roosting
+            ));
+            hits.read(world.resource::<Messages<ConfirmedHit>>())
+                .any(|hit| hit.source == follower && hit.target == player)
+        });
+        let position = app
+            .world()
+            .get::<Transform>(follower)
+            .expect("follower")
+            .translation;
+        assert!(
+            position.x.abs() > TORSO_RADIUS_M,
+            "expected a lateral pass at {position}"
         );
     }
 
@@ -1297,22 +1357,22 @@ mod tests {
         advance_until(&mut app, 120, |world| {
             sawjaw_phase(world, bat) == SawjawPhase::Pursuing
         });
-        for _ in 0..120 {
-            app.update();
-            let pos = app
-                .world()
+        advance_until(&mut app, 180, |world| {
+            let pos = world
                 .get::<Transform>(bat)
                 .expect("bat transform")
                 .translation;
+            assert!(bounds.chamber.contains(pos.xz()), "escaped chamber: {pos}");
+            assert!((bounds.min_y..=bounds.max_y).contains(&pos.y));
+            if bounds.flight_xz.contains(pos.xz()) {
+                return false;
+            }
             assert!(
-                bounds.flight_xz.contains(pos.xz()),
-                "pursuit escaped flight_xz: {pos}"
+                pos.y <= TEST_FLOOR_Y + REAR_UP_OFFSET_M,
+                "left high flight box at {pos}"
             );
-            assert!(
-                (bounds.min_y..=bounds.max_y).contains(&pos.y),
-                "pursuit escaped flight altitude: {pos}"
-            );
-        }
+            true
+        });
 
         // Introduce an interior pillar blocking sight while player remains in chamber.
         app.world_mut().spawn((

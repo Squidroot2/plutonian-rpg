@@ -145,7 +145,9 @@ and advances shared `CorpseDrop` falls after `CombatSystems::Resolve` ([`src/ene
 
 - Dungeon relay gate updates run before player movement
   so the player moves against the updated gate ([`src/dungeon.rs`](../../src/dungeon.rs), [`src/player/player.rs`](../../src/player/player.rs)).
-  Enemy action planning and ground movement follow player movement ([`src/enemy/enemy.rs`](../../src/enemy/enemy.rs)).
+  After player movement, [`snapshot_crowd`](../../src/enemy/pursuit.rs) records living enemy positions and collider dimensions
+  before ground, guard, moth and Sawjaw planners run.
+  Each enemy mover follows its planner.
   Guard action planning follows player movement and `CaravanArrivalSystems` and runs before shared ground movement;
   guard gait sync follows shared ground movement ([`src/guard.rs`](../../src/guard.rs)).
 - `CrossingPlugin` chains gate lift, staging, caravan movement, villager settlement, auditor placement and auditor door sync in `CaravanArrivalSystems`

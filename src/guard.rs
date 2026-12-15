@@ -72,7 +72,7 @@ impl Plugin for GuardPlugin {
             .add_systems(
                 FixedUpdate,
                 plan_guard_actions
-                    .after(crate::player::movement)
+                    .after(enemy::snapshot_crowd)
                     .after(crate::crossing::CaravanArrivalSystems)
                     .before(enemy::move_ground_enemies)
                     .run_if(in_state(GameState::Playing))
@@ -203,6 +203,7 @@ fn spawn_guards(
 }
 
 fn plan_guard_actions(
+    crowd: Res<enemy::PursuitCrowd>,
     items: Res<Items>,
     placements: Res<Placements>,
     security: Res<OutpostSecurity>,
@@ -258,7 +259,13 @@ fn plan_guard_actions(
             pose.rotation = facing;
             action.ready = Some(hand);
         } else {
-            movement.destination = Some(target.translation);
+            movement.destination = Some(
+                crowd
+                    .passing_waypoint(entity, target.translation, None, |point| {
+                        movement.can_pass(&spatial, &crowd.sight, pose.translation, point)
+                    })
+                    .unwrap_or(target.translation),
+            );
         }
     }
 }

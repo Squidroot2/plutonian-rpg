@@ -121,6 +121,8 @@ and award level-scaled XP.
     while ranged weapons and powers can engage it across the cavern.
   - **Aggro, disengage, and surface retreat:**
     it aggros when the player is visible inside its chamber in `Area::WormNest`.
+    During pursuit it can leave the inner patrol space to reach the chamber edges
+    and pass other enemies.
     If the player leaves its room bounds, dies, or retreats to the surface,
     any active attack cancels immediately and the Gullet Moth returns to its home hover point
     before it can reacquire the player.

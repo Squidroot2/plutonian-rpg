@@ -176,7 +176,7 @@ impl Plugin for GulletMothPlugin {
                 FixedUpdate,
                 (plan_moth_actions, move_moths)
                     .chain()
-                    .after(crate::player::movement)
+                    .after(enemy::snapshot_crowd)
                     .run_if(in_state(GameState::Playing))
                     .run_if(enemy::no_dialogue),
             )
@@ -377,6 +377,7 @@ fn anchor_moth(
 }
 
 fn plan_moth_actions(
+    crowd: Res<enemy::PursuitCrowd>,
     time: Res<Time<Fixed>>,
     spatial: SpatialQuery,
     player: Query<(Entity, &Transform), (With<Player>, Without<Dead>)>,
@@ -426,12 +427,19 @@ fn plan_moth_actions(
         let sees_player = to_target.length_squared() < flight.sight_range * flight.sight_range
             && enemy::clear_path(
                 &spatial,
-                &sight,
+                &crowd.sight,
                 position + Vec3::Y * SIGHT_ORIGIN_HEIGHT,
                 target,
             );
         if sees_player && (flight.phase != FlightPhase::Returning || near_home) {
-            if to_target.length_squared() <= flight.bite.range * flight.bite.range {
+            let enemy::BiteApproach::Advance { waypoint } = crowd.bite_approach(
+                entity,
+                position,
+                target,
+                flight.bite,
+                Some(flight.chamber),
+                |_| true,
+            ) else {
                 let locked_heading = ground_heading(to_target);
                 transform.rotation = locked_heading;
                 flight.phase = FlightPhase::Windup {
@@ -440,7 +448,7 @@ fn plan_moth_actions(
                 };
                 flight.target_y = flight.floor_y + REAR_UP_OFFSET;
                 continue;
-            }
+            };
             flight.phase = FlightPhase::Pursuing;
             let dest = combat_weave_target(
                 position,
@@ -449,10 +457,10 @@ fn plan_moth_actions(
                 flight.weave_time_s,
                 flight.phase_offset,
                 flight.bite.range,
-                flight.flight_bounds,
+                flight.chamber,
             );
             flight.target_y = dest.y;
-            flight.destination = Some(dest);
+            flight.destination = Some(waypoint.unwrap_or(dest).with_y(dest.y));
         } else {
             disengage_moth(&mut flight, near_home);
         }
@@ -627,7 +635,12 @@ fn move_moths(
             );
             flight.moving = output.position.xz().distance_squared(position.xz())
                 > enemy::ANIMATION_MOVEMENT_EPSILON_SQUARED;
-            clamp_xz(output.position, flight.flight_bounds)
+            let bounds = if flight.phase == FlightPhase::Patrol {
+                flight.flight_bounds
+            } else {
+                flight.chamber
+            };
+            clamp_xz(output.position, bounds)
         } else {
             position
         };
