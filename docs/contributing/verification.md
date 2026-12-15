@@ -366,6 +366,31 @@ cargo run --locked --bin plutonian-shots --features smoke -- --power-cavern --ou
 
 This writes `power-cavern-entrance.png` and `power-cavern-plinth.png`.
 
+For one ad-hoc Surface spot,
+capture exactly the requested frames with a repeatable `--view` flag
+instead of running a built-in suite:
+
+```sh
+cargo run --locked --bin plutonian-shots --features smoke -- --view "file=bat-cave-chamber.png;spot=-24,200;bearing=90;pitch=0" --out /tmp/plutonian-bat-cave-shots
+```
+
+This writes only `bat-cave-chamber.png` under `--out`,
+framing the Bat Cave roosting colony from the chamber spot at `-24,200`
+looking east (bearing 90) across the chamber.
+Each `--view` specification is `;`-separated `key=value` fields:
+required `file=<name.png>`
+and `spot=<x,z>` for the ground-snapped player position,
+plus exactly one of `look=<x,z>` or `bearing=<degrees>` for the camera direction.
+Optional fields are `pitch=<degrees>` (default 6),
+`distance=<metres>` (default 7.5),
+and `settle=<seconds>` (default the usual settled frames).
+Add `;settle=3` to the example to capture after a three-second settle,
+so Sawjaws have woken and are in flight.
+A `spot` with no walkable ground fails naming the probe,
+and `--view` cannot be combined with `--map`, `--cast`, or the other suite flags.
+OldRelay and WormNest spots stay with the scripted suites,
+which perform the transfers those areas need.
+
 ![Power-core cavern entrance](../design/images/power-cavern-entrance.jpg)
 ![Power-core cavern plinth](../design/images/power-cavern-plinth.jpg)
 
