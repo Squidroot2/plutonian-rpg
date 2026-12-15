@@ -62,9 +62,11 @@ The holds sit more than a wingspan apart above one landing floor,
 so folded wings clear the ceiling and a releasing bat can unfold beside its neighbors.
 Because the colony is disposable population,
 a defeated Sawjaw stays defeated across saves, reloads, and area re-entries
-until the Surface renewal clock comes due;
-renewal then returns each placement exactly once,
-alongside any survivors, and leaves unrelated enemies and quests untouched.
+until the Surface renewal clock comes due.
+Renewal is a full reset of the area's disposable placements (see [Respawning](respawning.md)):
+each Sawjaw placement is replaced exactly once,
+the defeated returning at their own holds and any survivors reset with the rest,
+while quest records are unaffected.
 
 A roosting Sawjaw wakes when a living player is visible inside the chamber
 or when a direct hit lands (`ConfirmedHit`).

@@ -373,7 +373,11 @@ fn sawjaw_clips_contact_and_corpse_grounding_in_bat_cave() {
         &mut app,
         Vec3::new(-53.0, FLATS_FLOOR + PLAYER_GROUND_OFFSET, 205.0),
     );
-    let anchor = Vec3::new(-19.0, 6.0, 196.0);
+    let anchor = colony_anchors(app.world())
+        .into_iter()
+        .find(|(id, _)| id.as_str() == BAT_CAVE_WEST_SAWJAW)
+        .map(|(_, anchor)| anchor)
+        .expect("the west Sawjaw placement is cataloged");
     let bat = crate::headless_harness::encounter(
         app.world_mut(),
         EncounterId::Added(ContentId::new(BAT_CAVE_WEST_SAWJAW)),
