@@ -73,6 +73,8 @@ or when a direct hit lands (`ConfirmedHit`).
 A player behind the cliff or outside the chamber cannot wake it by proximity.
 On wake, the bat plays the one-shot `SawjawRelease` clip while dropping vertically clear of the ceiling hold before banking.
 It then enters `SawjawFlight`, weaving horizontally toward the player while descending into low melee hover altitude.
+Pursuing Sawjaws steer around nearby colony members to approach from different angles.
+Other Sawjaws can block a bite without breaking sight of the player.
 
 Within melee reach, the Sawjaw locks its heading and plays `SawjawAttack`:
 an open-mandible windup with a slight rear-up,

@@ -63,6 +63,9 @@ const WING_SHOULDER_OFFSET_X_M: f32 = 0.38;
 const WING_SHOULDER_OFFSET_Y_M: f32 = 0.04;
 const WING_SHOULDER_RADIUS_M: f32 = 0.24;
 
+const PASS_CLEARANCE_M: f32 = 2.0 * (WING_SHOULDER_OFFSET_X_M + WING_SHOULDER_RADIUS_M);
+const PASS_LOOKAHEAD_M: f32 = 2.0 * PASS_CLEARANCE_M;
+
 const HOVER_OFFSET_M: f32 = 1.15;
 const REAR_UP_OFFSET_M: f32 = 1.28;
 const SWOOP_DIP_OFFSET_M: f32 = 0.98;
@@ -502,6 +505,41 @@ fn wake_sawjaws_on_hit(
     }
 }
 
+/// Pass the nearest bat in the approach corridor on the open side.
+/// Aim across its flank before closing on the player again.
+fn passing_waypoint(
+    position: Vec3,
+    target: Vec3,
+    bounds: ChamberBounds,
+    neighbors: impl Iterator<Item = Vec3>,
+) -> Option<Vec3> {
+    let toward = (target - position).with_y(0.0);
+    let forward = toward.normalize_or_zero();
+    let right = Vec3::new(-forward.z, 0.0, forward.x);
+    let reach = toward.length().min(PASS_LOOKAHEAD_M);
+    let offset = neighbors
+        .map(|other| other - position)
+        .filter(|offset| {
+            offset.y.abs() < 2.0 * TORSO_RADIUS_M
+                && (0.0..reach).contains(&offset.dot(forward))
+                && offset.dot(right).abs() < PASS_CLEARANCE_M
+        })
+        .min_by(|a, b| a.length_squared().total_cmp(&b.length_squared()))?;
+    let side = if offset.dot(right) > 0.0 {
+        -right
+    } else {
+        right
+    };
+    let flank = position + offset * 0.5;
+    let preferred = flank + side * PASS_CLEARANCE_M;
+    let waypoint = if bounds.contains(preferred.xz()) {
+        preferred
+    } else {
+        flank - side * PASS_CLEARANCE_M
+    };
+    Some(clamp_xz(waypoint, bounds))
+}
+
 fn plan_sawjaw_actions(
     time: Res<Time<Fixed>>,
     spatial: SpatialQuery,
@@ -511,9 +549,22 @@ fn plan_sawjaw_actions(
         (With<Sawjaw>, Without<Player>, Without<Dead>),
     >,
     mut hits: MessageWriter<Hit>,
+    mut colony: Local<Vec<(Entity, Vec3)>>,
 ) {
     let delta = time.delta_secs();
     let player = player.single().ok();
+    colony.clear();
+    colony.extend(
+        bats.iter()
+            .map(|(entity, _, transform)| (entity, transform.translation)),
+    );
+    // Colony members can mask the player momentarily. Keep bite contact fully occluded.
+    let visibility = SpatialQueryFilter::from_excluded_entities(
+        colony
+            .iter()
+            .map(|&(entity, _)| entity)
+            .chain(player.map(|(entity, _)| entity)),
+    );
     for (entity, mut flight, mut transform) in &mut bats {
         flight.weave_time_s += delta;
         flight.destination = None;
@@ -557,7 +608,7 @@ fn plan_sawjaw_actions(
         let sees_player = to_target.length_squared() < flight.sight_range * flight.sight_range
             && enemy::clear_path(
                 &spatial,
-                &sight,
+                &visibility,
                 position + Vec3::Y * SIGHT_ORIGIN_HEIGHT_M,
                 target,
             );
@@ -576,7 +627,18 @@ fn plan_sawjaw_actions(
                     disengage_sawjaw(position, &mut flight);
                     continue;
                 }
-                if to_target.length_squared() <= flight.bite.range * flight.bite.range {
+                let pass = passing_waypoint(
+                    position,
+                    target,
+                    flight.bounds.flight_xz,
+                    colony
+                        .iter()
+                        .filter_map(|&(other, pos)| (other != entity).then_some(pos)),
+                );
+                // Finish passing before locking a heading, even inside bite range.
+                if pass.is_none()
+                    && to_target.length_squared() <= flight.bite.range * flight.bite.range
+                {
                     let locked_heading = ground_heading(to_target);
                     transform.rotation = locked_heading;
                     flight.phase = SawjawPhase::Windup {
@@ -596,7 +658,7 @@ fn plan_sawjaw_actions(
                     flight.bounds,
                 );
                 flight.target_y = dest.y;
-                flight.destination = Some(dest);
+                flight.destination = Some(pass.unwrap_or(dest).with_y(dest.y));
             }
             SawjawPhase::Releasing { .. }
             | SawjawPhase::Windup { .. }
@@ -1128,6 +1190,44 @@ mod tests {
         assert_eq!(
             sawjaw_pose(app.world(), bat),
             EnemyPose::Extra(RELEASE_CLIP)
+        );
+    }
+
+    #[test]
+    fn trailing_sawjaw_flanks_a_colony_member_and_bites_the_player() {
+        let (mut app, player, leader) = setup_playing_chamber(Vec3::new(0.0, TEST_PLAYER_Y, 12.0));
+        let follower = spawn_chamber_sawjaw(&mut app, Vec3::new(0.0, TEST_CEILING_Y, -1.5));
+        app.world_mut()
+            .get_mut::<Transform>(player)
+            .expect("player")
+            .translation
+            .z = 1.5;
+        for (bat, z) in [(leader, 0.0), (follower, -1.5)] {
+            let mut entity = app.world_mut().entity_mut(bat);
+            entity.get_mut::<Transform>().expect("bat").translation =
+                Vec3::new(0.0, HOVER_OFFSET_M, z);
+            entity.get_mut::<SawjawFlight>().expect("flight").phase = SawjawPhase::Pursuing;
+        }
+        let mut hits = app
+            .world()
+            .resource::<Messages<ConfirmedHit>>()
+            .get_cursor_current();
+        advance_until(&mut app, 180, |world| {
+            assert!(!matches!(
+                sawjaw_phase(world, follower),
+                SawjawPhase::Returning | SawjawPhase::Roosting
+            ));
+            hits.read(world.resource::<Messages<ConfirmedHit>>())
+                .any(|hit| hit.source == follower && hit.target == player)
+        });
+        let position = app
+            .world()
+            .get::<Transform>(follower)
+            .expect("follower")
+            .translation;
+        assert!(
+            position.x.abs() > TORSO_RADIUS_M,
+            "expected a lateral pass at {position}"
         );
     }
 
