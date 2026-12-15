@@ -93,6 +93,7 @@ pub(super) fn check_flats_route_and_lookout(
         FLATS_FLOOR,
         MAX_GROUND_STEP,
     );
+    check_storeroom_routes(&spatial, &filter, capsule);
 
     let probe = Vec3::new(-117.0, 17.0, 70.0);
     let y = walkable_height(&spatial, &filter, probe, 3.0, PLAYER_GROUND_OFFSET)
@@ -912,4 +913,392 @@ fn bat_cave_colony_persists_across_reloads_and_renews_each_roost_once() {
         "a non-due sleep must not replace or duplicate the renewed colony"
     );
     assert_colony_roosting(app.world_mut(), &[]);
+}
+
+const STOREROOM_ROACH_SPOT: Vec3 = Vec3::new(-92.0, FLATS_FLOOR, 508.0);
+const STOREROOM_DOORWAY: (f32, f32) = (-98.5, 502.6);
+
+fn check_storeroom_routes(spatial: &SpatialQuery, filter: &SpatialQueryFilter, capsule: &Collider) {
+    use crate::crossing::INN_CELLAR_HATCH_RETURN;
+
+    let landing = (INN_CELLAR_HATCH_RETURN.x, INN_CELLAR_HATCH_RETURN.z);
+    let entry_route = [
+        (-109.0, 502.6),
+        STOREROOM_DOORWAY,
+        (-95.0, 503.5),
+        (-92.5, 506.0),
+        landing,
+    ];
+    check_route(
+        spatial,
+        filter,
+        capsule,
+        &entry_route,
+        FLATS_FLOOR,
+        MAX_GROUND_STEP,
+    );
+    for side_x in [-94.4_f32, -90.6] {
+        let hatch_loop = [
+            landing,
+            (side_x, 510.6),
+            (side_x, 513.8),
+            (landing.0, 514.1),
+        ];
+        check_route(
+            spatial,
+            filter,
+            capsule,
+            &hatch_loop,
+            FLATS_FLOOR,
+            MAX_GROUND_STEP,
+        );
+    }
+}
+
+fn check_hatch_and_interaction(
+    spatial: &SpatialQuery,
+    filter: &SpatialQueryFilter,
+    capsule: &Collider,
+) {
+    use crate::{
+        crossing::{INN_CELLAR_HATCH, INN_CELLAR_HATCH_RETURN},
+        interaction::{HATCH_INTERACTION_OFFSET, INTERACT_HEIGHT, INTERACT_RANGE},
+    };
+
+    let hatch_top_probe = INN_CELLAR_HATCH + Vec3::Y * 2.0;
+    let hatch_hit = spatial
+        .cast_ray(hatch_top_probe, Dir3::NEG_Y, 4.0, true, filter)
+        .expect("sealed cellar hatch must have solid top collision");
+    let hatch_top_y = hatch_top_probe.y - hatch_hit.distance;
+    assert!(
+        (hatch_top_y - (FLATS_FLOOR + 0.28)).abs() < 0.03,
+        "expected hatch top near {}, got {hatch_top_y}",
+        FLATS_FLOOR + 0.28
+    );
+
+    let return_probe = INN_CELLAR_HATCH_RETURN + Vec3::Y * 2.6;
+    let landing_y = walkable_height(spatial, filter, return_probe, 3.5, PLAYER_GROUND_OFFSET)
+        .expect("cellar hatch return landing must have walkable floor below the ceiling");
+    assert!(
+        (landing_y - (FLATS_FLOOR + PLAYER_GROUND_OFFSET)).abs() < MAX_GROUND_STEP,
+        "unexpected return landing height {landing_y}"
+    );
+    assert!(
+        spatial
+            .shape_intersections(
+                capsule,
+                return_probe.with_y(landing_y),
+                Quat::IDENTITY,
+                filter
+            )
+            .is_empty(),
+        "return landing must be clear of hatch and pier collision"
+    );
+
+    let origin = return_probe.with_y(landing_y) + Vec3::Y * INTERACT_HEIGHT;
+    let target = INN_CELLAR_HATCH + Vec3::Y * HATCH_INTERACTION_OFFSET;
+    let delta = target - origin;
+    let distance = delta.length();
+    assert!(
+        distance < INTERACT_RANGE,
+        "hatch target {target} is out of interact range ({distance:.2} m) from {origin}"
+    );
+    let direction = Dir3::new(delta).expect("hatch anchor is distinct from return origin");
+    assert!(
+        spatial
+            .cast_ray(origin, direction, distance, true, filter)
+            .is_none(),
+        "hatch interaction ray from return landing must stay unobstructed"
+    );
+}
+
+fn check_roach_fight_space_and_isolation(spatial: &SpatialQuery, filter: &SpatialQueryFilter) {
+    use crate::{crossing::INNKEEPER_POST, enemy::MeleeProfile, roach};
+
+    let fight_volume = Collider::cuboid(7.2, 3.5, 7.6);
+    assert!(
+        spatial
+            .shape_intersections(
+                &fight_volume,
+                Vec3::new(-92.6, FLATS_FLOOR + 1.9, 506.4),
+                Quat::IDENTITY,
+                filter,
+            )
+            .is_empty(),
+        "pod breach debris or walls must not intrude into the storeroom fight space"
+    );
+
+    let roach_center = STOREROOM_ROACH_SPOT + Vec3::Y * roach::GROUND_OFFSET;
+    assert!(
+        spatial
+            .shape_intersections(&roach::collider(), roach_center, Quat::IDENTITY, filter)
+            .is_empty(),
+        "storeroom roach anchor must be clear of static collision"
+    );
+
+    let sight_range = MeleeProfile::default().sight_range;
+    for (label, spot) in [
+        (
+            "storeroom doorway",
+            Vec3::new(STOREROOM_DOORWAY.0, FLATS_FLOOR, STOREROOM_DOORWAY.1),
+        ),
+        ("common room aisle", Vec3::new(-109.0, FLATS_FLOOR, 505.0)),
+        ("innkeeper post", INNKEEPER_POST),
+        ("guest doorway", Vec3::new(-116.0, FLATS_FLOOR, 510.0)),
+        ("survey doorway", Vec3::new(-109.0, FLATS_FLOOR, 510.0)),
+        ("keeper doorway", Vec3::new(-102.0, FLATS_FLOOR, 510.0)),
+    ] {
+        let horizontal = STOREROOM_ROACH_SPOT.xz().distance(spot.xz());
+        assert!(
+            horizontal > sight_range,
+            "roach anchor must be outside sight range ({sight_range} m) from {label} ({horizontal:.2} m)"
+        );
+        if label != "storeroom doorway" {
+            let eye = STOREROOM_ROACH_SPOT + Vec3::Y * 0.45;
+            let delta = (spot + Vec3::Y * 0.45) - eye;
+            let dir = Dir3::new(delta).expect("isolated inn spot is separated from roach");
+            assert!(
+                spatial
+                    .cast_ray(eye, dir, delta.length(), true, filter)
+                    .is_some(),
+                "solid walls must block roach sightline to {label}"
+            );
+        }
+    }
+}
+
+fn check_storeroom_enclosure_and_camera(
+    spatial: &SpatialQuery,
+    filter: &SpatialQueryFilter,
+    capsule: &Collider,
+) {
+    use crate::{
+        camera::{Orbit, orbit_forward},
+        crossing::INN_CELLAR_HATCH_RETURN,
+    };
+
+    for x in [-97_i16, -94, -91, -89] {
+        for z in [502_i16, 506, 509, 513] {
+            let origin = Vec3::new(f32::from(x), FLATS_FLOOR + 0.5, f32::from(z));
+            let hit = spatial
+                .cast_ray(origin, Dir3::Y, 5.0, true, filter)
+                .unwrap_or_else(|| panic!("storeroom needs a solid roof above {origin}"));
+            assert!(
+                hit.distance <= 3.6,
+                "storeroom ceiling above {origin} is higher than expected ({})",
+                hit.distance
+            );
+        }
+    }
+
+    for (at, outward) in [
+        (Vec3::new(-95.0, FLATS_FLOOR + 1.0, 500.75), Dir3::NEG_Z),
+        (Vec3::new(-87.25, FLATS_FLOOR + 1.0, 511.2), Dir3::X),
+        (Vec3::new(-94.4, FLATS_FLOOR + 1.0, 514.75), Dir3::Z),
+        (Vec3::new(-90.6, FLATS_FLOOR + 1.0, 514.75), Dir3::Z),
+        (Vec3::new(-98.25, FLATS_FLOOR + 1.0, 508.0), Dir3::NEG_X),
+    ] {
+        assert_blocked(spatial, capsule, filter, at, outward);
+    }
+
+    let camera_probe = Collider::sphere(0.18);
+    let pitch = Orbit::default().pitch;
+    let default_distance = Orbit::default().distance;
+    for (label, foot, yaw, min_clearance) in [
+        (
+            "doorway looking east",
+            Vec3::new(STOREROOM_DOORWAY.0, FLATS_FLOOR, STOREROOM_DOORWAY.1),
+            -std::f32::consts::FRAC_PI_2,
+            4.5_f32,
+        ),
+        (
+            "doorway looking west",
+            Vec3::new(STOREROOM_DOORWAY.0, FLATS_FLOOR, STOREROOM_DOORWAY.1),
+            std::f32::consts::FRAC_PI_2,
+            4.5,
+        ),
+        (
+            "fight space facing south",
+            Vec3::new(-92.5, FLATS_FLOOR, 506.0),
+            std::f32::consts::PI,
+            4.5,
+        ),
+        (
+            "fight space facing east",
+            Vec3::new(-92.5, FLATS_FLOOR, 506.0),
+            -std::f32::consts::FRAC_PI_2,
+            3.5,
+        ),
+        (
+            "hatch landing facing hatch",
+            INN_CELLAR_HATCH_RETURN,
+            std::f32::consts::PI,
+            4.5,
+        ),
+        (
+            "hatch landing facing north",
+            INN_CELLAR_HATCH_RETURN,
+            0.0,
+            4.0,
+        ),
+    ] {
+        let pivot = foot + Vec3::Y * (PLAYER_GROUND_OFFSET + 0.65);
+        let offset = Vec3::Y * pitch.sin() - orbit_forward(yaw) * pitch.cos();
+        let dir = Dir3::new(offset).expect("orbit pitch and yaw produce a valid direction");
+        let clearance = spatial
+            .cast_shape(
+                &camera_probe,
+                pivot,
+                Quat::IDENTITY,
+                dir,
+                &ShapeCastConfig::from_max_distance(default_distance),
+                filter,
+            )
+            .map_or(default_distance, |hit| hit.distance);
+        assert!(
+            clearance >= min_clearance,
+            "insufficient camera clearance ({clearance:.2} m < {min_clearance:.2} m) at {label}"
+        );
+    }
+}
+
+fn check_inn_bedrooms_and_auditor_door(app: &mut App) {
+    use crate::quest::{QuestAction, QuestJournal};
+    use bevy::ecs::system::RunSystemOnce;
+
+    let aisle = checkpoint_origin(CROSSING_INN_BED)
+        .expect("inn checkpoint")
+        .arrival;
+    app.world_mut()
+        .run_system_once(
+            move |spatial: SpatialQuery, player: Single<(Entity, &Collider), With<Player>>| {
+                let (player, capsule) = *player;
+                let filter = SpatialQueryFilter::from_excluded_entities([player]);
+                check_route(
+                    &spatial,
+                    &filter,
+                    capsule,
+                    &[
+                        (-109.0, 508.5),
+                        (-116.0, 508.5),
+                        (-116.0, aisle.z),
+                        (aisle.x, aisle.z),
+                    ],
+                    FLATS_FLOOR,
+                    MAX_GROUND_STEP,
+                );
+                check_route(
+                    &spatial,
+                    &filter,
+                    capsule,
+                    &[(-109.0, 508.5), (-102.0, 508.5), (-102.0, 514.0)],
+                    FLATS_FLOOR,
+                    MAX_GROUND_STEP,
+                );
+                assert_blocked(
+                    &spatial,
+                    capsule,
+                    &filter,
+                    Vec3::new(-109.0, FLATS_FLOOR + PLAYER_GROUND_OFFSET + 0.05, 510.0),
+                    Dir3::Z,
+                );
+            },
+        )
+        .expect("inn bedrooms and closed auditor door probe");
+
+    app.world_mut()
+        .resource_mut::<QuestJournal>()
+        .record(QuestAction::AuditorAtInn);
+    for _ in 0..3 {
+        app.update();
+    }
+    app.world_mut()
+        .run_system_once(
+            |spatial: SpatialQuery, player: Single<(Entity, &Collider), With<Player>>| {
+                let (player, capsule) = *player;
+                let filter = SpatialQueryFilter::from_excluded_entities([player]);
+                check_route(
+                    &spatial,
+                    &filter,
+                    capsule,
+                    &[(-109.0, 508.5), (-109.0, 514.0)],
+                    FLATS_FLOOR,
+                    MAX_GROUND_STEP,
+                );
+            },
+        )
+        .expect("open auditor doorway probe");
+}
+
+fn walk_storeroom_and_hatch_loop(app: &mut App) {
+    use crate::crossing::INN_CELLAR_HATCH_RETURN;
+
+    let landing = (INN_CELLAR_HATCH_RETURN.x, INN_CELLAR_HATCH_RETURN.z);
+    place_player(
+        app,
+        Vec3::new(-109.0, FLATS_FLOOR + PLAYER_GROUND_OFFSET, 502.6),
+    );
+    queue_key(app, KeyCode::KeyW, "w", ButtonState::Pressed);
+    queue_key(app, KeyCode::ShiftLeft, "", ButtonState::Pressed);
+    for waypoint in [
+        STOREROOM_DOORWAY,
+        (-95.0, 503.5),
+        (-92.5, 506.0),
+        landing,
+        (-94.4, 511.0),
+        (-94.4, 513.8),
+        (-92.5, 514.1),
+        (-90.6, 513.8),
+        (-90.6, 511.0),
+        landing,
+        (-95.0, 503.5),
+        STOREROOM_DOORWAY,
+        (-109.0, 502.6),
+    ] {
+        sprint_to_waypoint(app, Vec2::from(waypoint), 0.45, FLATS_FLOOR);
+    }
+    queue_key(app, KeyCode::KeyW, "w", ButtonState::Released);
+    queue_key(app, KeyCode::ShiftLeft, "", ButtonState::Released);
+    step_until(app, 50, |world| world.actor_data::<Player>().grounded);
+}
+
+#[test]
+fn crossing_inn_storeroom_and_cellar_hatch_have_matching_collision_and_isolation() {
+    use crate::interaction::{InteractionTarget, Nearby};
+    use bevy::ecs::system::RunSystemOnce;
+
+    let mut app = crate::headless::playing_game();
+    app.world_mut()
+        .run_system_once(
+            |spatial: SpatialQuery,
+             player: Single<(Entity, &Collider), With<Player>>,
+             npcs: Query<Entity, With<NpcId>>| {
+                let (player, capsule) = *player;
+                let static_filter = SpatialQueryFilter::from_excluded_entities(
+                    std::iter::once(player).chain(npcs.iter()),
+                );
+                let live_filter = SpatialQueryFilter::from_excluded_entities([player]);
+                check_storeroom_routes(&spatial, &live_filter, capsule);
+                check_hatch_and_interaction(&spatial, &static_filter, capsule);
+                check_roach_fight_space_and_isolation(&spatial, &static_filter);
+                check_storeroom_enclosure_and_camera(&spatial, &static_filter, capsule);
+            },
+        )
+        .expect("crossing inn storeroom geometry probes");
+
+    check_inn_bedrooms_and_auditor_door(&mut app);
+
+    let aisle = checkpoint_origin(CROSSING_INN_BED)
+        .expect("inn checkpoint")
+        .arrival;
+    place_player(&mut app, aisle);
+    assert!(
+        matches!(
+            app.world().resource::<Nearby>().0,
+            Some((_, InteractionTarget::Bed))
+        ),
+        "crossing inn checkpoint arrival must reach the guest bed"
+    );
+
+    walk_storeroom_and_hatch_loop(&mut app);
 }

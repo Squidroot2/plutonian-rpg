@@ -696,7 +696,10 @@ fn fixture_light(name: &str) -> Option<PointLight> {
         "Roost glow" => (Color::srgb(0.56, 0.74, 1.0), 65_000.0, 10.0),
         "Overlook marker" | "Cairn lamp" => (cyan, 48_000.0, 6.0),
         "Inn hall lamp" => (amber, 40_000.0, 8.0),
-        "Guest light strip" | "Survey light strip" | "Keeper light strip" => (amber, 36_000.0, 5.0),
+        "Guest light strip"
+        | "Survey light strip"
+        | "Keeper light strip"
+        | "Storeroom light strip" => (amber, 36_000.0, 5.0),
         "Inn door lamp" => (amber, 38_000.0, 6.0),
         hatch if hatch.starts_with("Village trim ") && hatch.ends_with(" hatch tracer") => {
             (amber, 31_000.0, 5.0)

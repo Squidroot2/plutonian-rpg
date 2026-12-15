@@ -78,7 +78,7 @@ impl CorpseLoot {
 pub(crate) const INTERACT_RANGE: f32 = 3.0;
 pub(crate) const INTERACT_HEIGHT: f32 = 0.45;
 const PICKUP_INTERACTION_OFFSET: f32 = 0.18;
-const HATCH_INTERACTION_OFFSET: f32 = 0.65;
+pub(crate) const HATCH_INTERACTION_OFFSET: f32 = 0.65;
 
 /// Build a primary pointer click on `entity` for unit tests and smoke drivers,
 /// which trigger UI observers directly instead of synthesizing OS input.

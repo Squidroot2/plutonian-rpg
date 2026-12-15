@@ -53,6 +53,12 @@ The Listening Flats form a separate shelf beyond the gate.
   and the auditor takes the middle room facing the entrance.
   Its door leaf and collider shift aside in one step when the auditor arrives,
   using the same quest event that makes the debrief available.
+  An attached east storeroom opens off the common room north of the counter without a key.
+  Its warm amber lamps light ribbed basalt-ceramic storage pods on bronze cradles,
+  while breached seals and popped lids leave a clear central floor away from the keeper and guest rooms.
+  A framed, sealed cellar hatch anchors the south end of the storeroom,
+  with its interaction and return coordinates recorded in [the crossing module](../../src/crossing/crossing.rs)
+  and its layout measurements in [the Blender workflow](../contributing/blender_workflow.md#crossing-inn-storeroom).
   Solid cliff meshes extend around the shelf and join the gate shoulders.
   The terrain and its collider scene load together with the outpost before play begins.
 

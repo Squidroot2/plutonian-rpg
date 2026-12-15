@@ -182,6 +182,7 @@ fn surface_lights_follow_the_imported_waystones_and_doors() {
         "Guest light strip",
         "Survey light strip",
         "Keeper light strip",
+        "Storeroom light strip",
     ] {
         let mut found = false;
         for (name, light) in fixtures
