@@ -54,6 +54,20 @@ playing the looping `SawjawRoost` clip.
 Encounter bounds separate the horizontal chamber footprint (where a player can wake and hold pursuit)
 from the inner airborne flight box and vertical band that reserve wingbeat clearance from walls, floor, and ceiling.
 
+The Listening Flats colony lives in the placement catalog as three disposable Surface encounters.
+Each placement stores a ceiling foot anchor rather than a model root,
+and both ordinary spawning and renewal convert that anchor through the same spawn path,
+so a renewed bat always hangs from its own authored hold.
+The holds sit more than a wingspan apart above one landing floor,
+so folded wings clear the ceiling and a releasing bat can unfold beside its neighbors.
+Because the colony is disposable population,
+a defeated Sawjaw stays defeated across saves, reloads, and area re-entries
+until the Surface renewal clock comes due.
+Renewal is a full reset of the area's disposable placements (see [Respawning](respawning.md)):
+each Sawjaw placement is replaced exactly once,
+the defeated returning at their own holds and any survivors reset with the rest,
+while quest records are unaffected.
+
 A roosting Sawjaw wakes when a living player is visible inside the chamber
 or when a direct hit lands (`ConfirmedHit`).
 A player behind the cliff or outside the chamber cannot wake it by proximity.

@@ -313,6 +313,9 @@ All positions below are Bevy world coordinates in metres.
   `(-19, 6, 196)`, `(-13, 6, 203)` and `(-10, 6, 196)`.
   Subtract [the Sawjaw foot offset](../../src/sawjaw.rs) to place each root at Y = 5.26.
   Drop clear of the hold before banking.
+  The placement catalog stores these foot anchors directly;
+  the shared spawn path subtracts the offset at load and again at renewal,
+  so neither path may store pre-converted roots.
 - Keep airborne roots within X = −20 to −10,
   Y = −0.9 to 4.7 and Z = 195 to 205.
   The [crossing probes](../../src/headless/crossing/geometry.rs) reserve another 1.5 m on each horizontal side,

@@ -35,6 +35,13 @@ The Listening Flats form a separate shelf beyond the gate.
   Cold mineral light marks the way under the low arch,
   then picks out the hanging rock shelves above an open landing floor.
   The cliff wraps around the chamber so travelers can walk back to the road without leaving the Surface.
+  Three Sawjaws roost from those shelves above the landing floor.
+  Travelers on the track or waiting at the mouth stay outside the chamber,
+  so the colony does not wake until someone enters and comes into view.
+  Seen from below, the hanging bats unfold, swoop inside the chamber,
+  and return to their holds when the chamber empties.
+  Defeated Sawjaws stay down until Surface renewal returns each one to its own hold;
+  see [Enemies](enemies.md#sawjaw-ceiling-roosts-and-swooping-flight).
   See the [placement measurements](../contributing/blender_workflow.md#listening-flats-bat-cave).
   The bends hide the next shelter until the final approach,
   giving travelers time to feel the distance from Nivalis.
