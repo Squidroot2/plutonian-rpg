@@ -886,10 +886,6 @@ impl QuestJournal {
     /// quest, or one that is unknown, unstarted, completed, or failed,
     /// changes nothing. Returns whether the tracked list changed;
     /// only actual changes bump the revision.
-    #[allow(
-        dead_code,
-        reason = "exercised by quest unit tests; consumed by Quest Log checkboxes (#701)"
-    )]
     pub(crate) fn track_quest(&mut self, id: &str) -> bool {
         if self.is_tracked(id) || self.status(id) != Some(QuestStatus::Active) {
             return false;
@@ -903,10 +899,6 @@ impl QuestJournal {
 
     /// Stop tracking a quest. Removing a tracked quest never backfills
     /// its slot with another quest. Returns whether the list changed.
-    #[allow(
-        dead_code,
-        reason = "exercised by quest unit tests; consumed by Quest Log checkboxes (#701)"
-    )]
     pub(crate) fn untrack_quest(&mut self, id: &str) -> bool {
         let Some(position) = self
             .tracked
@@ -922,10 +914,6 @@ impl QuestJournal {
 
     /// Check an untracked active quest or uncheck a tracked one.
     /// Returns whether the tracked list changed.
-    #[allow(
-        dead_code,
-        reason = "exercised by quest unit tests; consumed by Quest Log checkboxes (#701)"
-    )]
     pub(crate) fn toggle_tracked(&mut self, id: &str) -> bool {
         if self.is_tracked(id) {
             self.untrack_quest(id)

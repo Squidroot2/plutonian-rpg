@@ -232,6 +232,10 @@ Plain waits for elapsed time remain appropriate when no reaction deadline is ass
   checks that the preview meshes are visible only to their own camera,
   captures `plutonian-inventory-item-popup.png`,
   and checks that dismissing the popup removes the preview camera.
+  It opens the quest log, confirms The Last Light's tracking checkbox starts checked,
+  clicks it off and back on through the real observer path
+  while the selection stays on The Last Light
+  (captures `plutonian-quest-log.png` and `plutonian-quest-log-untracked.png`).
   It also checks a worm pursuit, dodge, bite, and defeat, the Character tab's XP total, armor swaps and attachment during movement, the 640×704 player-menu layout, wall collision, pause/resume, and fall recovery.
   Before the arena screenshot, it equips the Heal Power and some healing potions, checks that both HUD icons flank the pool bars with the potion count on its icon, captures `plutonian-smoke-arena.png`, and removes the setup again.
   After the equipment checks, it verifies that the unarmed player (fists holstered again) faces the direction of travel

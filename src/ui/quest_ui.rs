@@ -7,7 +7,10 @@ use crate::{
         CAVERN_HUSHCAP_GOAL, CONTAIN_THE_HUSHCAPS, MYCELIUM_GOAL, QuestDefinition, QuestJournal,
         QuestOutcome, QuestProgress, QuestStatus, TOVANS_MYCELIUM,
     },
-    ui::menu_ui::{BUTTON, MenuTab, PlayerMenu, SELECTED, button, column, scroll_pane},
+    ui::menu_ui::{
+        BUTTON, MENU_IDLE_BORDER, MENU_SELECTED_BORDER, MenuTab, PlayerMenu, SELECTED, button,
+        column, scroll_pane,
+    },
     ui::text_style,
 };
 use bevy::prelude::*;
@@ -67,6 +70,21 @@ impl QuestSubtab {
 
 #[derive(Component)]
 pub(crate) struct QuestSubtabButton(pub(crate) QuestSubtab);
+/// Tracking checkbox on an active quest row.
+/// `tracked` mirrors the journal when the list is rebuilt;
+/// clicking toggles the journal, whose revision bump rebuilds the rows.
+#[derive(Component)]
+pub(crate) struct QuestTrackToggle {
+    pub(crate) id: String,
+    #[cfg_attr(
+        all(not(test), not(feature = "smoke")),
+        expect(
+            dead_code,
+            reason = "Read by the smoke scenarios when asserting on quest tracking."
+        )
+    )]
+    pub(crate) tracked: bool,
+}
 #[derive(Component)]
 struct QuestList;
 #[derive(Component)]
@@ -185,6 +203,7 @@ fn rebuild_list(
     children: Option<&Children>,
     visible: &[(&QuestDefinition, &QuestProgress)],
     selection: &QuestSelection,
+    journal: &QuestJournal,
 ) {
     clear(commands, children);
     commands.entity(entity).with_children(|list| {
@@ -193,18 +212,54 @@ fn rebuild_list(
         }
         for (quest, progress) in visible {
             let background = row_background(selection.0.as_ref() == Some(&quest.id));
-            list.spawn((
+            let mut row = list.spawn((
                 button(),
                 QuestRow {
                     id: quest.id.clone(),
                     status: progress.status(),
                 },
-            ))
-            .insert(background)
-            .observe(select)
-            .with_child((Text::new(&quest.title), text_style(17.0), Pickable::IGNORE));
+            ));
+            row.insert(background).observe(select).with_children(|row| {
+                if progress.status() == QuestStatus::Active {
+                    spawn_track_toggle(row, &quest.id, journal.is_tracked(&quest.id));
+                }
+                row.spawn((Text::new(&quest.title), text_style(17.0), Pickable::IGNORE));
+            });
         }
     });
+}
+
+/// A checkbox showing one active quest's tracked state.
+/// Only active rows spawn one; completed and failed rows stay free of
+/// tracking controls.
+fn spawn_track_toggle(parent: &mut ChildSpawnerCommands, id: &str, tracked: bool) {
+    let mut toggle = parent.spawn((
+        QuestTrackToggle {
+            id: id.to_owned(),
+            tracked,
+        },
+        Node {
+            width: px(20.0),
+            height: px(20.0),
+            margin: UiRect::right(px(8.0)),
+            border: UiRect::all(px(1.0)),
+            align_items: AlignItems::Center,
+            align_self: AlignSelf::Center,
+            justify_content: JustifyContent::Center,
+            flex_shrink: 0.0,
+            ..default()
+        },
+        BackgroundColor(if tracked { SELECTED } else { Color::NONE }),
+        BorderColor::all(if tracked {
+            MENU_SELECTED_BORDER
+        } else {
+            MENU_IDLE_BORDER
+        }),
+    ));
+    toggle.observe(toggle_tracking);
+    if tracked {
+        toggle.with_child((Text::new("X"), text_style(15.0), Pickable::IGNORE));
+    }
 }
 
 fn sync(
@@ -238,7 +293,14 @@ fn sync(
     if (journal_changed || subtab.is_changed())
         && let Ok((entity, children)) = list.single()
     {
-        rebuild_list(&mut commands, entity, children, &visible, &selection);
+        rebuild_list(
+            &mut commands,
+            entity,
+            children,
+            &visible,
+            &selection,
+            &journal,
+        );
     }
     let selection_changed = *previous != selection.0;
     if selection_changed {
@@ -369,6 +431,27 @@ fn select(
     }
 }
 
+/// Toggle tracking for the clicked checkbox only.
+/// Stopping propagation keeps the row from also selecting the quest:
+/// checking a row must never change the displayed details, and
+/// clicking the title selects without touching tracking.
+fn toggle_tracking(
+    mut click: On<PointerClick>,
+    toggles: Query<&QuestTrackToggle>,
+    menu: Res<PlayerMenu>,
+    mut journal: ResMut<QuestJournal>,
+) {
+    if click.button != PointerButton::Primary || !menu.accepts(MenuTab::Quest) {
+        return;
+    }
+    let Ok(toggle) = toggles.get(click.entity) else {
+        return;
+    };
+    click.propagate(false);
+    let id = toggle.id.clone();
+    journal.toggle_tracked(&id);
+}
+
 fn select_subtab(
     click: On<PointerClick>,
     buttons: Query<&QuestSubtabButton>,
@@ -392,9 +475,11 @@ mod tests {
         interaction::pointer_click,
         player::{Player, PlayerWorldExt as _},
         quest::{
-            LAST_LIGHT, OLD_RELAY, QuestAction, RELIGHT_BEACON, REST_BEFORE_THE_RELAY, test_journal,
+            LAST_LIGHT, OLD_RELAY, QuestAction, RELIGHT_BEACON, REST_BEFORE_THE_RELAY, WORM_NEST,
+            test_journal,
         },
     };
+    use std::collections::BTreeMap;
 
     /// Old Relay and Rest Before the Relay stay active, Relight the Beacon
     /// completes, and The Last Light fails.
@@ -491,6 +576,95 @@ mod tests {
         };
         app.world_mut()
             .trigger(pointer_click(entity, window, camera));
+        app.update();
+    }
+
+    fn toggles(app: &mut App) -> BTreeMap<String, bool> {
+        let world = app.world_mut();
+        let mut query = world.query::<&QuestTrackToggle>();
+        query
+            .iter(world)
+            .map(|toggle| (toggle.id.clone(), toggle.tracked))
+            .collect()
+    }
+
+    fn toggle_state(app: &mut App, id: &str) -> bool {
+        toggles(app)
+            .get(id)
+            .copied()
+            .expect("the quest must have a tracking checkbox")
+    }
+
+    fn tracked_ids(app: &App) -> Vec<String> {
+        app.world()
+            .resource::<QuestJournal>()
+            .tracked_quests()
+            .to_vec()
+    }
+
+    fn journal_is_tracked(app: &App, id: &str) -> bool {
+        app.world().resource::<QuestJournal>().is_tracked(id)
+    }
+
+    fn details_texts(app: &mut App) -> Vec<String> {
+        let world = app.world_mut();
+        let children = {
+            let mut panes = world.query_filtered::<&Children, With<QuestDetails>>();
+            panes
+                .iter(world)
+                .next()
+                .map(|children| children.iter().collect::<Vec<_>>())
+                .unwrap_or_default()
+        };
+        children
+            .iter()
+            .filter_map(|child| world.get::<Text>(*child))
+            .map(|text| text.0.clone())
+            .collect()
+    }
+
+    fn click_entity(app: &mut App, entity: Entity) {
+        let (window, camera) = {
+            let world = app.world_mut();
+            (world.spawn_empty().id(), world.spawn_empty().id())
+        };
+        app.world_mut()
+            .trigger(pointer_click(entity, window, camera));
+        app.update();
+    }
+
+    fn click_toggle(app: &mut App, id: &str) {
+        let entity = {
+            let world = app.world_mut();
+            let mut query = world.query::<(Entity, &QuestTrackToggle)>();
+            query
+                .iter(world)
+                .find(|(_, toggle)| toggle.id == id)
+                .map(|(entity, _)| entity)
+                .expect("the quest must have a tracking checkbox")
+        };
+        click_entity(app, entity);
+    }
+
+    fn click_row(app: &mut App, id: &str) {
+        let entity = {
+            let world = app.world_mut();
+            let mut query = world.query::<(Entity, &QuestRow)>();
+            query
+                .iter(world)
+                .find(|(_, row)| row.id == id)
+                .map(|(entity, _)| entity)
+                .expect("the quest must have a row")
+        };
+        click_entity(app, entity);
+    }
+
+    /// Record through the bypass so only the revision bump can refresh the log.
+    fn record(app: &mut App, action: QuestAction) {
+        app.world_mut()
+            .resource_mut::<QuestJournal>()
+            .bypass_change_detection()
+            .record(action);
         app.update();
     }
 
@@ -682,5 +856,310 @@ mod tests {
         app.update();
         assert_eq!(subtab(&app), QuestSubtab::Active);
         assert_eq!(selection(&app), Some(OLD_RELAY.into()));
+    }
+
+    #[test]
+    fn active_rows_carry_checkboxes_that_mirror_tracking() {
+        let mut app = quest_log_app(three_status_journal());
+        assert_eq!(
+            toggles(&mut app),
+            BTreeMap::from([
+                (OLD_RELAY.to_owned(), true),
+                (REST_BEFORE_THE_RELAY.to_owned(), true),
+            ]),
+            "both active quests start auto-tracked"
+        );
+
+        click_subtab(&mut app, QuestSubtab::Completed);
+        assert!(
+            toggles(&mut app).is_empty(),
+            "completed rows have no tracking controls"
+        );
+
+        click_subtab(&mut app, QuestSubtab::Failed);
+        assert!(
+            toggles(&mut app).is_empty(),
+            "failed rows have no tracking controls"
+        );
+
+        click_subtab(&mut app, QuestSubtab::Active);
+        assert_eq!(
+            toggles(&mut app),
+            BTreeMap::from([
+                (OLD_RELAY.to_owned(), true),
+                (REST_BEFORE_THE_RELAY.to_owned(), true),
+            ])
+        );
+    }
+
+    #[test]
+    fn checkbox_clicks_toggle_only_tracking_across_frames() {
+        let mut app = quest_log_app(three_status_journal());
+        assert_eq!(selection(&app), Some(OLD_RELAY.into()));
+        let details_before = details_texts(&mut app);
+
+        // Uncheck the nonselected row: only tracking changes.
+        click_toggle(&mut app, REST_BEFORE_THE_RELAY);
+        assert!(!journal_is_tracked(&app, REST_BEFORE_THE_RELAY));
+        assert!(!toggle_state(&mut app, REST_BEFORE_THE_RELAY));
+        assert!(journal_is_tracked(&app, OLD_RELAY));
+        assert_eq!(selection(&app), Some(OLD_RELAY.into()));
+        assert_eq!(details_texts(&mut app), details_before);
+
+        // An idle frame leaves the checkbox and details untouched.
+        app.update();
+        assert!(!toggle_state(&mut app, REST_BEFORE_THE_RELAY));
+        assert_eq!(details_texts(&mut app), details_before);
+
+        // Recheck it on a later frame; the displayed details still stay put.
+        click_toggle(&mut app, REST_BEFORE_THE_RELAY);
+        assert!(journal_is_tracked(&app, REST_BEFORE_THE_RELAY));
+        assert!(toggle_state(&mut app, REST_BEFORE_THE_RELAY));
+        assert_eq!(selection(&app), Some(OLD_RELAY.into()));
+        assert_eq!(details_texts(&mut app), details_before);
+
+        // The selected row's own checkbox also toggles tracking only.
+        click_toggle(&mut app, OLD_RELAY);
+        assert!(!journal_is_tracked(&app, OLD_RELAY));
+        assert!(!toggle_state(&mut app, OLD_RELAY));
+        assert_eq!(selection(&app), Some(OLD_RELAY.into()));
+        assert_eq!(details_texts(&mut app), details_before);
+    }
+
+    #[test]
+    fn clicking_a_title_selects_the_quest_without_changing_tracking() {
+        let mut app = quest_log_app(three_status_journal());
+        click_toggle(&mut app, REST_BEFORE_THE_RELAY);
+        assert_eq!(selection(&app), Some(OLD_RELAY.into()));
+
+        click_row(&mut app, REST_BEFORE_THE_RELAY);
+        assert_eq!(selection(&app), Some(REST_BEFORE_THE_RELAY.into()));
+        assert!(
+            !journal_is_tracked(&app, REST_BEFORE_THE_RELAY),
+            "selecting a quest must not check its box"
+        );
+        assert!(
+            journal_is_tracked(&app, OLD_RELAY),
+            "selecting a quest must not uncheck another"
+        );
+        assert!(
+            details_texts(&mut app)
+                .iter()
+                .any(|text| text == "Rest Before the Relay")
+        );
+
+        click_row(&mut app, OLD_RELAY);
+        assert_eq!(selection(&app), Some(OLD_RELAY.into()));
+        assert!(!journal_is_tracked(&app, REST_BEFORE_THE_RELAY));
+        assert!(journal_is_tracked(&app, OLD_RELAY));
+
+        // Checking the now-selected row leaves the selection where it is.
+        click_row(&mut app, REST_BEFORE_THE_RELAY);
+        click_toggle(&mut app, REST_BEFORE_THE_RELAY);
+        assert!(journal_is_tracked(&app, REST_BEFORE_THE_RELAY));
+        assert_eq!(selection(&app), Some(REST_BEFORE_THE_RELAY.into()));
+    }
+
+    /// Old Relay, Rest Before the Relay, Contain the Hushcaps, and
+    /// The Worm Nest all stay active at once.
+    fn four_active_journal() -> QuestJournal {
+        let mut journal = test_journal();
+        for action in [
+            QuestAction::DiscoveredWormNest,
+            QuestAction::AttackedNemi,
+            QuestAction::RecoveredCore,
+            QuestAction::InstalledCore,
+            QuestAction::ReturnedThroughRelayHatch,
+        ] {
+            journal.record(action);
+        }
+        for id in [
+            OLD_RELAY,
+            REST_BEFORE_THE_RELAY,
+            CONTAIN_THE_HUSHCAPS,
+            WORM_NEST,
+        ] {
+            assert_eq!(
+                journal.status(id),
+                Some(QuestStatus::Active),
+                "{id} must be active for the replacement test"
+            );
+            journal.untrack_quest(id);
+        }
+        journal
+    }
+
+    #[test]
+    fn checking_a_fourth_quest_replaces_the_oldest_and_updates_both_rows() {
+        let mut app = quest_log_app(four_active_journal());
+        assert_eq!(selection(&app), Some(OLD_RELAY.into()));
+        assert_eq!(
+            toggles(&mut app),
+            BTreeMap::from([
+                (OLD_RELAY.to_owned(), false),
+                (REST_BEFORE_THE_RELAY.to_owned(), false),
+                (CONTAIN_THE_HUSHCAPS.to_owned(), false),
+                (WORM_NEST.to_owned(), false),
+            ])
+        );
+
+        click_toggle(&mut app, WORM_NEST);
+        click_toggle(&mut app, OLD_RELAY);
+        click_toggle(&mut app, REST_BEFORE_THE_RELAY);
+        assert_eq!(
+            tracked_ids(&app),
+            [WORM_NEST, OLD_RELAY, REST_BEFORE_THE_RELAY]
+        );
+
+        click_toggle(&mut app, CONTAIN_THE_HUSHCAPS);
+        assert_eq!(
+            tracked_ids(&app),
+            [OLD_RELAY, REST_BEFORE_THE_RELAY, CONTAIN_THE_HUSHCAPS],
+            "the fourth check evicts the oldest tracked quest"
+        );
+        assert!(
+            !toggle_state(&mut app, WORM_NEST),
+            "the evicted row unchecks"
+        );
+        assert!(
+            toggle_state(&mut app, CONTAIN_THE_HUSHCAPS),
+            "the new row checks"
+        );
+        assert_eq!(selection(&app), Some(OLD_RELAY.into()));
+
+        // An automatic fourth activation fills the slot the same way,
+        // evicting the oldest manual check.
+        record(&mut app, QuestAction::AcceptedTovanMycelium);
+        assert_eq!(
+            tracked_ids(&app),
+            [REST_BEFORE_THE_RELAY, CONTAIN_THE_HUSHCAPS, TOVANS_MYCELIUM]
+        );
+        assert!(
+            !toggle_state(&mut app, OLD_RELAY),
+            "the evicted row unchecks after automatic activation"
+        );
+        assert!(
+            toggle_state(&mut app, TOVANS_MYCELIUM),
+            "the newly active row checks after automatic activation"
+        );
+    }
+
+    #[test]
+    fn objective_advancement_and_completion_resync_the_checkboxes() {
+        let mut app = quest_log_app(test_journal());
+        assert!(toggle_state(&mut app, LAST_LIGHT));
+        assert_eq!(selection(&app), Some(LAST_LIGHT.into()));
+
+        record(&mut app, QuestAction::TalkedToNemi);
+        assert_eq!(tracked_ids(&app), [LAST_LIGHT]);
+        assert!(toggle_state(&mut app, LAST_LIGHT));
+        assert!(
+            details_texts(&mut app)
+                .iter()
+                .any(|text| text == "Current objective\nRecover the beacon core"),
+            "the details follow the advanced objective"
+        );
+
+        record(&mut app, QuestAction::RecoveredCore);
+        record(&mut app, QuestAction::ReturnedCore);
+        assert!(!journal_is_tracked(&app, LAST_LIGHT));
+        assert_eq!(tracked_ids(&app), [OLD_RELAY, REST_BEFORE_THE_RELAY]);
+        assert_eq!(
+            rows(&mut app),
+            [
+                (OLD_RELAY.into(), QuestStatus::Active),
+                (REST_BEFORE_THE_RELAY.into(), QuestStatus::Active),
+            ]
+        );
+        assert_eq!(
+            toggles(&mut app),
+            BTreeMap::from([
+                (OLD_RELAY.to_owned(), true),
+                (REST_BEFORE_THE_RELAY.to_owned(), true),
+            ]),
+            "quests started by the completion are auto-tracked"
+        );
+        assert_eq!(selection(&app), Some(OLD_RELAY.into()));
+
+        click_subtab(&mut app, QuestSubtab::Completed);
+        assert_eq!(
+            rows(&mut app),
+            [(LAST_LIGHT.into(), QuestStatus::Completed)]
+        );
+        assert!(toggles(&mut app).is_empty());
+    }
+
+    #[test]
+    fn checkboxes_stay_usable_with_auto_tracking_off() {
+        let mut journal = test_journal();
+        journal.set_auto_track_enabled(false);
+        journal.record(QuestAction::DiscoveredWormNest);
+        let mut app = quest_log_app(journal);
+        assert_eq!(
+            toggles(&mut app),
+            BTreeMap::from([(LAST_LIGHT.to_owned(), true), (WORM_NEST.to_owned(), false)]),
+            "turning the preference off keeps existing checks and leaves new quests unchecked"
+        );
+
+        click_toggle(&mut app, WORM_NEST);
+        assert!(journal_is_tracked(&app, WORM_NEST));
+        assert_eq!(selection(&app), Some(LAST_LIGHT.into()));
+
+        // A quest that starts while auto-tracking is off stays unchecked
+        // until the player checks it by hand.
+        record(&mut app, QuestAction::AttackedNemi);
+        assert!(!journal_is_tracked(&app, LAST_LIGHT));
+        assert!(!toggle_state(&mut app, RELIGHT_BEACON));
+        assert_eq!(tracked_ids(&app), [WORM_NEST]);
+        assert_eq!(selection(&app), Some(RELIGHT_BEACON.into()));
+
+        click_toggle(&mut app, RELIGHT_BEACON);
+        assert_eq!(tracked_ids(&app), [WORM_NEST, RELIGHT_BEACON]);
+
+        // Re-enabling affects future activations only.
+        app.world_mut()
+            .resource_mut::<QuestJournal>()
+            .set_auto_track_enabled(true);
+        record(&mut app, QuestAction::RecoveredCore);
+        record(&mut app, QuestAction::InstalledCore);
+        assert_eq!(
+            tracked_ids(&app),
+            [WORM_NEST, OLD_RELAY, REST_BEFORE_THE_RELAY]
+        );
+        assert!(toggle_state(&mut app, OLD_RELAY));
+        assert!(toggle_state(&mut app, REST_BEFORE_THE_RELAY));
+    }
+
+    #[test]
+    fn subtab_changes_and_reopening_the_menu_preserve_checkbox_state() {
+        let mut app = quest_log_app(three_status_journal());
+        click_toggle(&mut app, REST_BEFORE_THE_RELAY);
+
+        click_subtab(&mut app, QuestSubtab::Completed);
+        assert!(toggles(&mut app).is_empty());
+        click_subtab(&mut app, QuestSubtab::Active);
+        assert!(toggle_state(&mut app, OLD_RELAY));
+        assert!(!toggle_state(&mut app, REST_BEFORE_THE_RELAY));
+
+        click_subtab(&mut app, QuestSubtab::Failed);
+        {
+            let world = app.world_mut();
+            world
+                .resource_mut::<PlayerMenu>()
+                .shortcuts(false, false, false, false, false, false, false, true);
+        }
+        app.update();
+        assert!(!app.world().resource::<PlayerMenu>().is_open());
+        {
+            let world = app.world_mut();
+            world.resource_mut::<PlayerMenu>().show(MenuTab::Quest);
+        }
+        app.update();
+        assert_eq!(subtab(&app), QuestSubtab::Active);
+        assert!(toggle_state(&mut app, OLD_RELAY));
+        assert!(!toggle_state(&mut app, REST_BEFORE_THE_RELAY));
+        assert_eq!(selection(&app), Some(OLD_RELAY.into()));
+        assert!(journal_is_tracked(&app, OLD_RELAY));
+        assert!(!journal_is_tracked(&app, REST_BEFORE_THE_RELAY));
     }
 }
