@@ -24,6 +24,8 @@ const MASTER_VOLUME: &str = "master_volume";
 pub(crate) const DEFAULT_MASTER_VOLUME: f32 = 1.0;
 const VSYNC: &str = "vsync";
 const DEFAULT_VSYNC: bool = true;
+const AUTO_TRACK_NEW_QUESTS: &str = "auto_track_new_quests";
+pub(crate) const DEFAULT_AUTO_TRACK_NEW_QUESTS: bool = true;
 
 const CONFIG_HEADER: &str = "# Plutonian configuration. Safe to edit by hand.\n# Deleting this file resets everything to defaults.\n# An invalid file stops the game at startup with an error naming the problem.\n";
 
@@ -46,6 +48,14 @@ impl ConfigFile {
 
     pub(crate) fn save_vsync(&self, enabled: bool) {
         save_value(self.0.as_deref(), VSYNC, toml::Value::Boolean(enabled));
+    }
+
+    pub(crate) fn save_auto_track_new_quests(&self, enabled: bool) {
+        save_value(
+            self.0.as_deref(),
+            AUTO_TRACK_NEW_QUESTS,
+            toml::Value::Boolean(enabled),
+        );
     }
 }
 
@@ -79,8 +89,16 @@ pub(crate) fn load_master_volume(path: Option<&Path>) -> f32 {
 }
 
 pub(crate) fn load_vsync(path: Option<&Path>) -> bool {
+    load_boolean(path, VSYNC, DEFAULT_VSYNC)
+}
+
+pub(crate) fn load_auto_track_new_quests(path: Option<&Path>) -> bool {
+    load_boolean(path, AUTO_TRACK_NEW_QUESTS, DEFAULT_AUTO_TRACK_NEW_QUESTS)
+}
+
+fn load_boolean(path: Option<&Path>, key: &str, default: bool) -> bool {
     let Some(path) = path.filter(|path| path.exists()) else {
-        return DEFAULT_VSYNC;
+        return default;
     };
     let result: Result<bool, String> = (|| {
         let text = fs::read_to_string(path)
@@ -88,12 +106,12 @@ pub(crate) fn load_vsync(path: Option<&Path>) -> bool {
         let document: toml::Table = text
             .parse()
             .map_err(|error| format!("TOML parse error: {error}"))?;
-        let Some(value) = document.get(VSYNC) else {
-            return Ok(DEFAULT_VSYNC);
+        let Some(value) = document.get(key) else {
+            return Ok(default);
         };
         value
             .as_bool()
-            .ok_or_else(|| format!("{VSYNC} must be a boolean"))
+            .ok_or_else(|| format!("{key} must be a boolean"))
     })();
     result.unwrap_or_else(|problem| broken_config(path, problem))
 }
@@ -581,6 +599,75 @@ mod tests {
     }
 
     #[test]
+    fn auto_track_new_quests_loads_default_when_absent_and_honors_boolean_values() {
+        let dir = TestDirectory::new();
+        assert_eq!(
+            load_auto_track_new_quests(Some(&dir.file())),
+            DEFAULT_AUTO_TRACK_NEW_QUESTS
+        );
+        assert_eq!(
+            load_auto_track_new_quests(None),
+            DEFAULT_AUTO_TRACK_NEW_QUESTS
+        );
+        fs::write(dir.file(), "vsync = false\n").expect("write config without auto-track");
+        assert_eq!(
+            load_auto_track_new_quests(Some(&dir.file())),
+            DEFAULT_AUTO_TRACK_NEW_QUESTS
+        );
+        fs::write(dir.file(), "auto_track_new_quests = false\n").expect("write auto-track off");
+        assert!(!load_auto_track_new_quests(Some(&dir.file())));
+        fs::write(dir.file(), "auto_track_new_quests = true\n").expect("write auto-track on");
+        assert!(load_auto_track_new_quests(Some(&dir.file())));
+    }
+
+    #[test]
+    fn auto_track_new_quests_rejects_non_boolean_values() {
+        let dir = TestDirectory::new();
+        for written in [
+            "auto_track_new_quests = \"off\"\n",
+            "auto_track_new_quests = 1\n",
+        ] {
+            fs::write(dir.file(), written).expect("write broken auto-track value");
+            let message = panic_message(&dir.file(), || {
+                load_auto_track_new_quests(Some(&dir.file()));
+            });
+            assert!(
+                message.contains(&dir.file().display().to_string()),
+                "{message}"
+            );
+            assert!(
+                message.contains("auto_track_new_quests must be a boolean"),
+                "{message}"
+            );
+            assert!(message.contains("delete the file"), "{message}");
+        }
+    }
+
+    #[test]
+    fn hand_edited_auto_track_round_trips_and_preserves_other_settings() {
+        let dir = TestDirectory::new();
+        fs::write(
+            dir.file(),
+            "auto_track_new_quests = false\nvsync = false\nmaster_volume = 0.4\n[keybinds]\njump = \"KeyJ\"\n[other]\nfuture = true\n",
+        )
+        .expect("write the hand-edited config");
+        assert!(!load_auto_track_new_quests(Some(&dir.file())));
+        let config = ConfigFile(Some(dir.file()));
+        config.save_auto_track_new_quests(true);
+        assert!(load_auto_track_new_quests(Some(&dir.file())));
+        assert!(!load_vsync(Some(&dir.file())));
+        assert_eq!(load_master_volume(Some(&dir.file())), 0.4);
+        assert_eq!(
+            load_keybinds(Some(&dir.file())).get(Control::Jump),
+            Some(Binding::Key(KeyCode::KeyJ))
+        );
+        let text = fs::read_to_string(dir.file()).expect("read saved config");
+        assert!(text.contains("auto_track_new_quests = true"), "{text}");
+        assert!(text.contains("[other]"), "other sections survive: {text}");
+        assert!(text.contains("future = true"), "{text}");
+    }
+
+    #[test]
     fn hand_edited_vsync_round_trips_and_preserves_other_settings() {
         let dir = TestDirectory::new();
         fs::write(
@@ -624,6 +711,22 @@ mod tests {
         assert!(load_vsync(config.0.as_deref()));
         assert_eq!(load_master_volume(config.0.as_deref()), 0.6);
         assert_eq!(load_keybinds(config.0.as_deref()), bindings);
+        config.save_auto_track_new_quests(false);
+        assert!(!load_auto_track_new_quests(config.0.as_deref()));
+        assert_eq!(load_master_volume(config.0.as_deref()), 0.6);
+        assert!(load_vsync(config.0.as_deref()));
+        assert_eq!(load_keybinds(config.0.as_deref()), bindings);
+        config.save_master_volume(0.2);
+        config.save(&bindings);
+        config.save_vsync(false);
+        assert!(!load_auto_track_new_quests(config.0.as_deref()));
+        assert_eq!(load_master_volume(config.0.as_deref()), 0.2);
+        assert!(!load_vsync(config.0.as_deref()));
+        assert_eq!(load_keybinds(config.0.as_deref()), bindings);
+        config.save_auto_track_new_quests(true);
+        assert!(load_auto_track_new_quests(config.0.as_deref()));
+        let text = fs::read_to_string(dir.file()).expect("read saved config");
+        assert!(text.contains("auto_track_new_quests = true"), "{text}");
     }
 
     #[test]

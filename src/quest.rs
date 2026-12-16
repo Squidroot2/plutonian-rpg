@@ -615,10 +615,6 @@ enum SavedOutcome {
 }
 
 impl QuestJournal {
-    pub(crate) fn new(catalog: QuestCatalog, layout: WorldLayout) -> Self {
-        Self::new_with_auto_track(catalog, layout, true)
-    }
-
     /// Create a fresh journal, honoring the auto-tracking preference
     /// before SessionStart quests settle into the tracked list.
     pub(crate) fn new_with_auto_track(
@@ -873,10 +869,6 @@ impl QuestJournal {
         self.tracked.iter().any(|tracked| tracked.as_str() == id)
     }
 
-    #[allow(
-        dead_code,
-        reason = "exercised by quest unit tests; consumed by Settings and loading (#700)"
-    )]
     pub(crate) fn auto_track_enabled(&self) -> bool {
         self.auto_track
     }
@@ -884,10 +876,6 @@ impl QuestJournal {
     /// Set whether newly started quests are tracked automatically.
     /// Affects future activations only: the current tracked list is
     /// never rewritten, and the preference alone never bumps the revision.
-    #[allow(
-        dead_code,
-        reason = "exercised by quest unit tests; consumed by Settings and loading (#700)"
-    )]
     pub(crate) fn set_auto_track_enabled(&mut self, enabled: bool) {
         self.auto_track = enabled;
     }
@@ -1221,7 +1209,7 @@ impl QuestJournal {
 pub(crate) fn test_journal() -> QuestJournal {
     let catalog = ron::from_str(include_str!("../data/quests/catalog.quest.ron"))
         .expect("shipped quest catalog");
-    QuestJournal::new(catalog, WorldLayout::Campaign)
+    QuestJournal::new_with_auto_track(catalog, WorldLayout::Campaign, true)
 }
 
 #[cfg(test)]
@@ -2032,7 +2020,7 @@ mod tests {
         catalog
             .validate()
             .expect("completion based on a quest dependency is valid");
-        let mut journal = QuestJournal::new(catalog, WorldLayout::Campaign);
+        let mut journal = QuestJournal::new_with_auto_track(catalog, WorldLayout::Campaign, true);
         for action in [
             QuestAction::TalkedToNemi,
             QuestAction::RecoveredCore,
@@ -2187,7 +2175,11 @@ mod tests {
         assert!(solo.is_complete(REST_BEFORE_THE_RELAY));
         assert_eq!(solo.take_completion_xp(), expected_xp);
 
-        let mut arena = QuestJournal::new(test_journal().catalog, WorldLayout::SmokeArena);
+        let mut arena = QuestJournal::new_with_auto_track(
+            test_journal().catalog,
+            WorldLayout::SmokeArena,
+            true,
+        );
         for action in [
             QuestAction::TalkedToNemi,
             QuestAction::RecoveredCore,
@@ -2291,7 +2283,7 @@ mod tests {
         );
         catalog.0[0].objectives[0].transitions[1].to = Destination::Fail("Example outcome".into());
         catalog.validate().expect("valid branch");
-        let mut journal = QuestJournal::new(catalog, WorldLayout::Campaign);
+        let mut journal = QuestJournal::new_with_auto_track(catalog, WorldLayout::Campaign, true);
         journal.record(QuestAction::InspectedSealedHatch);
         let progress = journal.progress.get(LAST_LIGHT).expect("started quest");
         assert_eq!(
@@ -2383,7 +2375,7 @@ mod tests {
         ));
         catalog.validate().expect("valid quest with dependency");
 
-        let mut journal = QuestJournal::new(catalog, WorldLayout::Campaign);
+        let mut journal = QuestJournal::new_with_auto_track(catalog, WorldLayout::Campaign, true);
         assert_eq!(journal.status("tovan_ordinary"), Some(QuestStatus::Active));
 
         let doom = journal.record_npc_death(NpcId::Tovan);
@@ -2411,7 +2403,8 @@ mod tests {
         catalog.0.push(quest);
         catalog.validate().expect("valid crafting quest");
 
-        let mut journal = QuestJournal::new(catalog.clone(), WorldLayout::Campaign);
+        let mut journal =
+            QuestJournal::new_with_auto_track(catalog.clone(), WorldLayout::Campaign, true);
         journal.record_craft(ItemKind::MethanePouch, 1);
         assert_eq!(journal.status(id), Some(QuestStatus::Active));
         assert_eq!(journal.progress[id].crafted, 1);
@@ -2438,7 +2431,7 @@ mod tests {
         ));
         catalog.validate().expect("valid quest with dependency");
 
-        let mut journal = QuestJournal::new(catalog, WorldLayout::Campaign);
+        let mut journal = QuestJournal::new_with_auto_track(catalog, WorldLayout::Campaign, true);
         assert_eq!(journal.status("tovan_ordinary"), None);
 
         let doom = journal.record_npc_death(NpcId::Tovan);
@@ -2459,7 +2452,7 @@ mod tests {
         ));
         catalog.validate().expect("valid critical quest");
 
-        let mut journal = QuestJournal::new(catalog, WorldLayout::Campaign);
+        let mut journal = QuestJournal::new_with_auto_track(catalog, WorldLayout::Campaign, true);
         assert_eq!(journal.status("tovan_critical"), Some(QuestStatus::Active));
 
         let doom = journal.record_npc_death(NpcId::Tovan);
@@ -2477,7 +2470,7 @@ mod tests {
         ));
         catalog.validate().expect("valid critical quest");
 
-        let mut journal = QuestJournal::new(catalog, WorldLayout::Campaign);
+        let mut journal = QuestJournal::new_with_auto_track(catalog, WorldLayout::Campaign, true);
         assert_eq!(journal.status("tovan_critical"), None);
 
         let doom = journal.record_npc_death(NpcId::Tovan);
@@ -2512,7 +2505,7 @@ mod tests {
             vec![Condition::SessionStart],
             true,
         ));
-        let journal = QuestJournal::new(catalog, WorldLayout::Campaign);
+        let journal = QuestJournal::new_with_auto_track(catalog, WorldLayout::Campaign, true);
         let dialogue_catalog = crate::dialogue::test_catalog();
 
         let mut app = App::new();
@@ -2543,7 +2536,11 @@ mod tests {
 
     #[test]
     fn worm_nest_quest_activates_without_relay_or_beacon_and_awards_xp_once() {
-        let mut arena = QuestJournal::new(test_journal().catalog, WorldLayout::SmokeArena);
+        let mut arena = QuestJournal::new_with_auto_track(
+            test_journal().catalog,
+            WorldLayout::SmokeArena,
+            true,
+        );
         arena.record(QuestAction::DiscoveredWormNest);
         arena.record(QuestAction::EnteredWormNest);
         arena.record(QuestAction::SightedBroodmother);
@@ -2690,7 +2687,7 @@ mod tests {
         };
         catalog.0.push(quest);
         catalog.validate().expect("valid crafting quest");
-        let mut journal = QuestJournal::new(catalog, WorldLayout::Campaign);
+        let mut journal = QuestJournal::new_with_auto_track(catalog, WorldLayout::Campaign, true);
         let initial = journal.revision();
 
         journal.record_craft(ItemKind::Mycelium, 1);
@@ -2732,7 +2729,8 @@ mod tests {
         .expect("snapshot restores");
         assert_eq!(
             restored.revision(),
-            QuestJournal::new(journal.catalog, WorldLayout::Campaign).revision(),
+            QuestJournal::new_with_auto_track(journal.catalog, WorldLayout::Campaign, true)
+                .revision(),
             "snapshot restore starts at the initial revision"
         );
     }
@@ -3381,8 +3379,9 @@ mod tests {
     #[test]
     fn tracking_manipulation_leaves_progression_and_xp_unchanged() {
         let catalog = test_journal().catalog;
-        let mut manipulated = QuestJournal::new(catalog.clone(), WorldLayout::Campaign);
-        let mut plain = QuestJournal::new(catalog, WorldLayout::Campaign);
+        let mut manipulated =
+            QuestJournal::new_with_auto_track(catalog.clone(), WorldLayout::Campaign, true);
+        let mut plain = QuestJournal::new_with_auto_track(catalog, WorldLayout::Campaign, true);
         let progress_of = |journal: &QuestJournal| {
             journal
                 .entries()

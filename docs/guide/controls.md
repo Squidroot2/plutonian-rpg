@@ -8,6 +8,10 @@ The game opens in borderless fullscreen.
   The **VSync** setting paces frames to the display refresh when on
   and uncaps frame pacing when off;
   the choice applies immediately and is remembered between sessions.
+  The **Auto-track new quests** setting checks each quest as it starts when on
+  and leaves new quests unchecked when off;
+  it applies only to quests that start afterwards
+  and is remembered between sessions.
 
 Under **Keybinds**, each gameplay action, menu control, or menu shortcut has a primary and a secondary binding column.
   Use the mouse wheel or the menu navigation keys to reach rows farther down the list.
