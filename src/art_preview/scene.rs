@@ -30,11 +30,21 @@ impl LoadQueue {
         shot: Shot,
         ground_anchor: Option<Entity>,
     ) -> Result<Self, String> {
-        let mut roots = vec![(
-            Scene::load(server, OUTPOST_MODEL, None),
-            Placement::Fixed(Transform::IDENTITY),
-        )];
-        if ground_anchor.is_some() {
+        // An Interior shot stages only its own model, at the identity,
+        // with no Outpost visuals or collision floor behind it.
+        let interior = matches!(shot.mount, Mount::Interior);
+        let mut roots = if interior {
+            vec![(
+                Scene::load(server, model_path(model)?, None),
+                Placement::Fixed(Transform::IDENTITY),
+            )]
+        } else {
+            vec![(
+                Scene::load(server, OUTPOST_MODEL, None),
+                Placement::Fixed(Transform::IDENTITY),
+            )]
+        };
+        if !interior && ground_anchor.is_some() {
             roots.push((
                 Scene::load(server, OUTPOST_COLLISION_MODEL, None),
                 Placement::Floor,
@@ -99,6 +109,8 @@ impl LoadQueue {
                 let transform = Transform::from_translation(Vec3::Y * height);
                 roots.push((creature, Placement::Under(anchor, transform)));
             }
+            // The interior root above is the whole shot.
+            Mount::Interior => {}
         }
         Ok(Self(roots))
     }
@@ -475,6 +487,33 @@ mod tests {
                 .to_matrix()
                 .abs_diff_eq(bind_head.transform.to_matrix(), 1e-5)
         );
+    }
+
+    #[test]
+    fn interior_mount_loads_only_the_recipe_model_at_the_identity() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/docs/contributing/previews/worm-nest-interior.ron"
+        );
+        for name in ["gallery-north", "gallery-south"] {
+            let (model, shot, _) =
+                recipe::select([path, name].map(Into::into)).expect("checked-in interior shot");
+            let mut app = headless::app();
+            let anchor = ground::stage(&mut app, &shot.mount);
+            assert!(anchor.is_none(), "an interior shot stages no floor anchor");
+            let queue = LoadQueue::new(app.world().resource::<AssetServer>(), &model, shot, anchor)
+                .expect("interior preview loads");
+            assert_eq!(queue.0.len(), 1, "an interior shot queues one root");
+            let (scene, placement) = &queue.0[0];
+            assert!(
+                scene.label().contains("worm_nest_interior"),
+                "the sole queued root is the recipe model, not the Outpost"
+            );
+            assert!(
+                matches!(placement, Placement::Fixed(transform) if *transform == Transform::IDENTITY),
+                "the interior model sits at the identity"
+            );
+        }
     }
 
     #[test]
