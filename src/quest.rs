@@ -615,6 +615,10 @@ enum SavedOutcome {
 }
 
 impl QuestJournal {
+    #[allow(
+        dead_code,
+        reason = "exercised by quest unit tests through test_journal; production loading uses new_with_auto_track"
+    )]
     pub(crate) fn new(catalog: QuestCatalog, layout: WorldLayout) -> Self {
         Self::new_with_auto_track(catalog, layout, true)
     }
@@ -875,7 +879,7 @@ impl QuestJournal {
 
     #[allow(
         dead_code,
-        reason = "exercised by quest unit tests; consumed by Settings and loading (#700)"
+        reason = "exercised by quest, settings, and loading unit tests"
     )]
     pub(crate) fn auto_track_enabled(&self) -> bool {
         self.auto_track
@@ -884,10 +888,6 @@ impl QuestJournal {
     /// Set whether newly started quests are tracked automatically.
     /// Affects future activations only: the current tracked list is
     /// never rewritten, and the preference alone never bumps the revision.
-    #[allow(
-        dead_code,
-        reason = "exercised by quest unit tests; consumed by Settings and loading (#700)"
-    )]
     pub(crate) fn set_auto_track_enabled(&mut self, enabled: bool) {
         self.auto_track = enabled;
     }

@@ -4,11 +4,13 @@ use crate::{
     crossing::CrossingAssets,
     dialogue::{DialogueCatalog, DialogueRegistry},
     enemy::{ENEMY_MODELS, EnemyAnimations, EnemyModel, EnemyVisual},
+    experience::DiscoveredLocations,
     inventory::ItemKind,
     player::{AnimationLibrary, CLIPS, add_weapon_animation_masks},
     powers::CrystalBoltVisual,
-    quest::{QuestCatalog, QuestJournal},
+    quest::{QuestCatalog, QuestJournal, SavedJournal},
     save::{self, RunSave, SaveSlot},
+    ui::settings::AutoTrackNewQuests,
     world::{
         Area, AreaInstance, AreaMember, AreaTerrain, PendingTerrain, SessionEntity, WorldLayout,
     },
@@ -327,6 +329,33 @@ fn load(
         unequip_sound: server.load("sounds/cloth3.ogg"),
     });
 }
+
+/// Build the journal for a run, honoring the auto-tracking preference
+/// before a fresh journal's SessionStart quests settle. Restoring never
+/// auto-tracks: the preference is applied only after the load-time
+/// discovery syncs settle, so quests started by reconciling an existing
+/// save join untracked and only future activations honor it.
+fn journal_for_run(
+    catalog: QuestCatalog,
+    layout: WorldLayout,
+    checkpoint: Option<(&SavedJournal, &DiscoveredLocations)>,
+    auto_track_new_quests: bool,
+) -> Result<QuestJournal, String> {
+    let Some((saved, discovered)) = checkpoint else {
+        return Ok(QuestJournal::new_with_auto_track(
+            catalog,
+            layout,
+            auto_track_new_quests,
+        ));
+    };
+    let mut journal = QuestJournal::from_snapshot(catalog, layout, saved)?;
+    journal.set_auto_track_enabled(false);
+    crate::worm_nest::sync_discovery_quest(&mut journal, discovered, layout);
+    crate::crossing::sync_crossing_discoveries(&mut journal, discovered, layout);
+    journal.set_auto_track_enabled(auto_track_new_quests);
+    Ok(journal)
+}
+
 fn check(
     mut commands: Commands,
     server: Res<AssetServer>,
@@ -346,6 +375,7 @@ fn check(
     areas: Query<&AreaInstance>,
     mut run: ResMut<RunSave>,
     mut slot: ResMut<SaveSlot>,
+    auto_track_new_quests: Option<Res<AutoTrackNewQuests>>,
 ) {
     let started = *status.started.get_or_insert_with(Instant::now);
     if started.elapsed().as_secs() > LOADING_TIMEOUT_SECONDS {
@@ -414,31 +444,20 @@ fn check(
         next.set(GameState::Failed);
         return;
     }
-    let journal = if let Some(save) = run.checkpoint() {
-        match QuestJournal::from_snapshot(catalog.clone(), *layout, &save.journal) {
-            Ok(mut journal) => {
-                crate::worm_nest::sync_discovery_quest(
-                    &mut journal,
-                    &save.discovered_locations,
-                    *layout,
-                );
-                crate::crossing::sync_crossing_discoveries(
-                    &mut journal,
-                    &save.discovered_locations,
-                    *layout,
-                );
-                journal
-            }
-            Err(error) => {
-                slot.reject(error);
-                run.start_fresh();
-                commands.remove_resource::<GameAssets>();
-                next.set(GameState::Title);
-                return;
-            }
+    let auto_track =
+        auto_track_new_quests.map_or(crate::config::DEFAULT_AUTO_TRACK_NEW_QUESTS, |pref| pref.0);
+    let checkpoint = run
+        .checkpoint()
+        .map(|save| (&save.journal, &save.discovered_locations));
+    let journal = match journal_for_run(catalog.clone(), *layout, checkpoint, auto_track) {
+        Ok(journal) => journal,
+        Err(error) => {
+            slot.reject(error);
+            run.start_fresh();
+            commands.remove_resource::<GameAssets>();
+            next.set(GameState::Title);
+            return;
         }
-    } else {
-        QuestJournal::new(catalog.clone(), *layout)
     };
     let (player_animations, enemy_visuals) =
         match prepare_animations(&assets, &gltfs, &clips, &mut graphs) {
@@ -603,4 +622,67 @@ fn animation_node(
         .get(name)
         .ok_or_else(|| format!("{file} is missing animation {name}"))?;
     Ok(graph.add_clip(clip.clone(), 1.0, graph.root))
+}
+
+#[cfg(test)]
+fn shipped_quest_catalog() -> QuestCatalog {
+    ron::from_str(include_str!("../data/quests/catalog.quest.ron")).expect("shipped quest catalog")
+}
+
+#[cfg(test)]
+#[test]
+fn fresh_run_honors_auto_track_before_session_start_quests_settle() {
+    let journal = journal_for_run(shipped_quest_catalog(), WorldLayout::Campaign, None, false)
+        .expect("fresh journal builds");
+    assert!(!journal.auto_track_enabled());
+    assert!(journal.status(crate::quest::LAST_LIGHT).is_some());
+    assert!(
+        journal.tracked_quests().is_empty(),
+        "auto-track off before the run leaves session-start quests untracked"
+    );
+
+    let journal = journal_for_run(shipped_quest_catalog(), WorldLayout::Campaign, None, true)
+        .expect("fresh journal builds");
+    assert!(journal.auto_track_enabled());
+    assert!(journal.is_tracked(crate::quest::LAST_LIGHT));
+    assert_eq!(journal.tracked_quests().len(), 1);
+}
+
+#[cfg(test)]
+#[test]
+fn restored_run_applies_auto_track_only_after_load_time_discovery_syncs() {
+    let saved = crate::quest::test_journal().snapshot();
+    let discovered = DiscoveredLocations(std::collections::BTreeSet::from([
+        crate::worm_nest::LOCATION_ID,
+    ]));
+    for (preference, expected_flag) in [(true, true), (false, false)] {
+        let mut journal = journal_for_run(
+            shipped_quest_catalog(),
+            WorldLayout::Campaign,
+            Some((&saved, &discovered)),
+            preference,
+        )
+        .expect("restored journal builds");
+        assert_eq!(journal.auto_track_enabled(), expected_flag);
+        assert!(
+            journal.has_occurred(crate::quest::QuestAction::DiscoveredWormNest),
+            "the load-time discovery sync still records the discovery"
+        );
+        assert!(journal.status("worm_nest").is_some());
+        assert!(
+            journal.is_tracked(crate::quest::LAST_LIGHT),
+            "the saved tracked list survives loading"
+        );
+        assert!(
+            !journal.is_tracked("worm_nest"),
+            "starting during restore must not auto-track the quest, tracked: {:?}",
+            journal.tracked_quests()
+        );
+        journal.record(crate::quest::QuestAction::DiscoveredOverlook);
+        assert_eq!(
+            journal.is_tracked("auditor_meeting"),
+            expected_flag,
+            "only future activations after loading honor the preference"
+        );
+    }
 }

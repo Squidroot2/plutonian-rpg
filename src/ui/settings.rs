@@ -1,6 +1,7 @@
 use crate::{
     config::{self, ConfigFile},
     controls::{Binding, Control, KeybindCategory, KeybindSlot, Keybinds},
+    quest::QuestJournal,
     ui,
     ui::menu_ui::{self, set_display},
     ui::title::TitleInput,
@@ -25,6 +26,12 @@ struct MasterVolume(f32);
 
 #[derive(Resource, Clone, Copy, PartialEq, Eq)]
 struct VsyncEnabled(bool);
+
+/// Whether newly started quests join the tracked list automatically.
+/// Loading reads it before a fresh journal is created; toggling it in
+/// play reaches the live journal through `apply_auto_track`.
+#[derive(Resource, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct AutoTrackNewQuests(pub(crate) bool);
 
 /// The window presentation mode for a VSync setting: on follows the
 /// display refresh, off uncaps frame pacing.
@@ -134,6 +141,7 @@ enum Action {
     ToggleDisplay,
     ToggleVsync,
     CycleFps,
+    ToggleAutoTrack,
     Keybinds,
     Rebind(Control, KeybindSlot),
     ResetBindings,
@@ -164,11 +172,12 @@ struct SettingsSelection(SelectionTarget);
 #[derive(Resource, Default)]
 struct SettingsHover(Option<SelectionTarget>);
 
-fn general_targets() -> [SelectionTarget; 6] {
+fn general_targets() -> [SelectionTarget; 7] {
     [
         SelectionTarget::Action(Action::ToggleDisplay),
         SelectionTarget::Action(Action::ToggleVsync),
         SelectionTarget::Action(Action::CycleFps),
+        SelectionTarget::Action(Action::ToggleAutoTrack),
         SelectionTarget::Volume,
         SelectionTarget::Action(Action::Keybinds),
         SelectionTarget::Action(Action::Back),
@@ -248,6 +257,8 @@ impl Plugin for SettingsPlugin {
             self.vsync_override
                 .unwrap_or_else(|| config::load_vsync(path.as_deref())),
         );
+        let auto_track_new_quests =
+            AutoTrackNewQuests(config::load_auto_track_new_quests(path.as_deref()));
         app.add_plugins(FrameTimeDiagnosticsPlugin::default())
             .insert_resource(DiagnosticsEnabled(
                 cfg!(feature = "diagnostics") && self.diagnostics,
@@ -257,6 +268,7 @@ impl Plugin for SettingsPlugin {
             .insert_resource(ConfigFile(path))
             .insert_resource(master_volume)
             .insert_resource(vsync_enabled)
+            .insert_resource(auto_track_new_quests)
             .insert_resource(GlobalVolume::default())
             .insert_resource(bindings)
             .init_resource::<SettingsSelection>()
@@ -278,6 +290,7 @@ impl Plugin for SettingsPlugin {
                     refresh_fps,
                     apply_master_volume,
                     apply_vsync,
+                    apply_auto_track,
                     refresh_volume,
                 ),
             )
@@ -317,6 +330,23 @@ fn apply_vsync(vsync: Res<VsyncEnabled>, mut windows: Query<&mut Window, With<Pr
         && let Ok(mut window) = windows.single_mut()
     {
         window.present_mode = vsync_present_mode(vsync.0);
+    }
+}
+
+/// Mirror the preference onto the live journal. Setting it never
+/// rewrites the current tracked list; only future activations read it.
+/// The mutable journal access happens only on frames where the
+/// preference changed (or the first frame), so idle frames leave the
+/// journal's change tick untouched.
+fn apply_auto_track(
+    auto_track: Res<AutoTrackNewQuests>,
+    mut journal: Option<ResMut<QuestJournal>>,
+) {
+    if !auto_track.is_changed() {
+        return;
+    }
+    if let Some(journal) = journal.as_deref_mut() {
+        journal.set_auto_track_enabled(auto_track.0);
     }
 }
 
@@ -360,7 +390,12 @@ fn setup(mut commands: Commands) {
             panel
                 .spawn((Section::General, section_layout()))
                 .with_children(|menu| {
-                    for action in [Action::ToggleDisplay, Action::ToggleVsync, Action::CycleFps] {
+                    for action in [
+                        Action::ToggleDisplay,
+                        Action::ToggleVsync,
+                        Action::CycleFps,
+                        Action::ToggleAutoTrack,
+                    ] {
                         spawn_button(menu, action, percent(100));
                     }
                     spawn_volume_row(menu);
@@ -753,6 +788,7 @@ fn navigate(
     mut windows: Query<&mut Window, With<PrimaryWindow>>,
     mut volume: ResMut<MasterVolume>,
     mut vsync: ResMut<VsyncEnabled>,
+    mut auto_track: ResMut<AutoTrackNewQuests>,
     config: Res<ConfigFile>,
     mut was_open: Local<bool>,
 ) {
@@ -829,6 +865,7 @@ fn navigate(
             &mut windows,
             &config,
             &mut vsync,
+            &mut auto_track,
         );
         return;
     }
@@ -873,6 +910,7 @@ fn navigate(
             &mut windows,
             &config,
             &mut vsync,
+            &mut auto_track,
         );
     }
 }
@@ -887,6 +925,7 @@ fn click(
     mut fps: ResMut<FpsPosition>,
     mut windows: Query<&mut Window, With<PrimaryWindow>>,
     mut vsync: ResMut<VsyncEnabled>,
+    mut auto_track: ResMut<AutoTrackNewQuests>,
     config: Res<ConfigFile>,
 ) {
     if settings.is_open()
@@ -905,6 +944,7 @@ fn click(
             &mut windows,
             &config,
             &mut vsync,
+            &mut auto_track,
         );
     }
 }
@@ -919,6 +959,7 @@ fn activate(
     windows: &mut Query<&mut Window, With<PrimaryWindow>>,
     config: &ConfigFile,
     vsync: &mut VsyncEnabled,
+    auto_track: &mut AutoTrackNewQuests,
 ) {
     match action {
         Action::Back if settings.capture.take().is_some() => settings.notice.clear(),
@@ -943,6 +984,10 @@ fn activate(
         Action::ToggleVsync => {
             vsync.0 = !vsync.0;
             config.save_vsync(vsync.0);
+        }
+        Action::ToggleAutoTrack => {
+            auto_track.0 = !auto_track.0;
+            config.save_auto_track_new_quests(auto_track.0);
         }
         Action::ToggleDisplay => {
             if let Ok(mut window) = windows.single_mut() {
@@ -1009,6 +1054,7 @@ fn refresh_labels(
     bindings: Res<Keybinds>,
     fps: Res<FpsPosition>,
     vsync: Res<VsyncEnabled>,
+    auto_track: Res<AutoTrackNewQuests>,
     windows: Query<Ref<Window>, With<PrimaryWindow>>,
     mut labels: Query<(&ActionLabel, &mut Text)>,
 ) {
@@ -1018,6 +1064,7 @@ fn refresh_labels(
             || bindings.is_changed()
             || fps.is_changed()
             || vsync.is_changed()
+            || auto_track.is_changed()
             || window.as_ref().is_some_and(|window| window.is_changed()))
     {
         for (label, mut text) in &mut labels {
@@ -1034,6 +1081,10 @@ fn refresh_labels(
                     format!("VSync: {}", if vsync.0 { "On" } else { "Off" })
                 }
                 Action::CycleFps => format!("FPS counter: {}", fps.label()),
+                Action::ToggleAutoTrack => format!(
+                    "Auto-track new quests: {}",
+                    if auto_track.0 { "On" } else { "Off" }
+                ),
                 Action::Keybinds => "Keybinds".into(),
                 Action::Rebind(control, KeybindSlot::Primary) => bindings
                     .get(control)
@@ -1321,7 +1372,15 @@ mod tests {
             SelectionTarget::Action(Action::ToggleVsync)
         );
         assert_eq!(
+            adjacent_target(&general, general[2], 1),
+            SelectionTarget::Action(Action::ToggleAutoTrack)
+        );
+        assert_eq!(
             adjacent_target(&general, general[3], 1),
+            SelectionTarget::Volume
+        );
+        assert_eq!(
+            adjacent_target(&general, general[4], 1),
             SelectionTarget::Action(Action::Keybinds)
         );
         let keybinds = keybind_targets();
@@ -1443,10 +1502,16 @@ mod tests {
             app.update();
         };
 
-        // General navigation follows the default MenuDown binding and enters
-        // the separate keybind screen on its first row.
+        // General navigation follows the default MenuDown binding, passes
+        // the auto-track toggle and volume slider, and enters the separate
+        // keybind screen on its first row.
         press(&mut app, KeyCode::KeyS);
         press(&mut app, KeyCode::KeyS);
+        press(&mut app, KeyCode::KeyS);
+        assert_eq!(
+            app.world().resource::<SettingsSelection>().0,
+            SelectionTarget::Action(Action::ToggleAutoTrack)
+        );
         press(&mut app, KeyCode::KeyS);
         assert_eq!(
             app.world().resource::<SettingsSelection>().0,
@@ -1627,6 +1692,231 @@ mod tests {
             PresentMode::AutoVsync
         );
         assert!(config::load_vsync(Some(&path)));
+    }
+
+    #[test]
+    fn toggling_auto_track_applies_to_journal_without_rewriting_tracking_and_persists() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin, test_plugin()))
+            .insert_state(GameState::Paused)
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .insert_resource(crate::quest::test_journal());
+        app.update();
+        assert!(app.world().resource::<AutoTrackNewQuests>().0);
+        assert!(app.world().resource::<QuestJournal>().auto_track_enabled());
+        let tracked = |app: &App| -> Vec<String> {
+            app.world()
+                .resource::<QuestJournal>()
+                .tracked_quests()
+                .to_vec()
+        };
+        assert_eq!(tracked(&app), [crate::quest::LAST_LIGHT.to_owned()]);
+
+        app.world_mut().resource_mut::<SettingsMenu>().open();
+        app.update();
+        // Display mode, VSync, and FPS counter precede the auto-track row.
+        press_key(&mut app, KeyCode::KeyS);
+        press_key(&mut app, KeyCode::KeyS);
+        press_key(&mut app, KeyCode::KeyS);
+        assert_eq!(
+            app.world().resource::<SettingsSelection>().0,
+            SelectionTarget::Action(Action::ToggleAutoTrack)
+        );
+        press_key(&mut app, KeyCode::Enter);
+        assert!(!app.world().resource::<AutoTrackNewQuests>().0);
+        assert!(!app.world().resource::<QuestJournal>().auto_track_enabled());
+        assert_eq!(
+            tracked(&app),
+            [crate::quest::LAST_LIGHT.to_owned()],
+            "toggling off never rewrites current tracking"
+        );
+        let path = app
+            .world()
+            .resource::<ConfigFile>()
+            .0
+            .clone()
+            .expect("test config file");
+        assert!(!config::load_auto_track_new_quests(Some(&path)));
+
+        // While off, a new quest starts untracked but can be checked
+        // manually, and unchecking a quest sticks for now.
+        let mut journal = app.world_mut().resource_mut::<QuestJournal>();
+        journal.record(crate::quest::QuestAction::DiscoveredWormNest);
+        assert!(journal.status("worm_nest").is_some());
+        assert!(!journal.is_tracked("worm_nest"));
+        assert!(journal.track_quest("worm_nest"));
+        assert!(journal.untrack_quest(crate::quest::LAST_LIGHT));
+        let revision = journal.revision();
+
+        // Enabling reaches future activations only.
+        press_key(&mut app, KeyCode::Enter);
+        assert!(app.world().resource::<AutoTrackNewQuests>().0);
+        let journal = app.world().resource::<QuestJournal>();
+        assert!(journal.auto_track_enabled());
+        assert_eq!(
+            journal.revision(),
+            revision,
+            "the preference alone must not notify revision consumers"
+        );
+        assert_eq!(
+            tracked(&app),
+            ["worm_nest".to_owned()],
+            "enabling rewrites nothing that is already tracked or untracked"
+        );
+        assert!(!journal.is_tracked(crate::quest::LAST_LIGHT));
+
+        let mut journal = app.world_mut().resource_mut::<QuestJournal>();
+        journal.record(crate::quest::QuestAction::DiscoveredOverlook);
+        assert!(
+            journal.is_tracked("auditor_meeting"),
+            "only subsequent starts auto-track"
+        );
+        assert!(!journal.is_tracked(crate::quest::LAST_LIGHT));
+
+        // Turning it off again persists across a relaunch.
+        press_key(&mut app, KeyCode::Enter);
+        assert!(!config::load_auto_track_new_quests(Some(&path)));
+        let mut relaunched = App::new();
+        relaunched.add_plugins((
+            MinimalPlugins,
+            StatesPlugin,
+            SettingsPlugin {
+                smoke: false,
+                diagnostics: false,
+                directory: path.parent().map(|dir| dir.to_path_buf()),
+                vsync_override: None,
+            },
+        ));
+        assert!(!relaunched.world().resource::<AutoTrackNewQuests>().0);
+    }
+
+    #[test]
+    fn clicking_auto_track_toggles_it_and_persists() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin, test_plugin()))
+            .insert_state(GameState::Paused)
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>();
+        let window = app
+            .world_mut()
+            .spawn((Window::default(), PrimaryWindow))
+            .id();
+        app.update();
+        app.world_mut().resource_mut::<SettingsMenu>().open();
+        app.update();
+        let button = {
+            let mut query = app.world_mut().query::<(Entity, &Action)>();
+            query
+                .iter(app.world())
+                .find(|(_, action)| **action == Action::ToggleAutoTrack)
+                .map(|(entity, _)| entity)
+                .expect("the auto-track button")
+        };
+        let label = |app: &mut App| -> String {
+            let mut query = app.world_mut().query::<(&ActionLabel, &Text)>();
+            query
+                .iter(app.world())
+                .find(|(action, _)| action.0 == Action::ToggleAutoTrack)
+                .map(|(_, text)| text.0.clone())
+                .expect("the auto-track label")
+        };
+        assert_eq!(label(&mut app), "Auto-track new quests: On");
+
+        app.world_mut()
+            .trigger(crate::interaction::pointer_click(button, window, window));
+        assert!(!app.world().resource::<AutoTrackNewQuests>().0);
+        app.update();
+        assert_eq!(label(&mut app), "Auto-track new quests: Off");
+        let path = app
+            .world()
+            .resource::<ConfigFile>()
+            .0
+            .clone()
+            .expect("test config file");
+        assert!(!config::load_auto_track_new_quests(Some(&path)));
+
+        app.world_mut()
+            .trigger(crate::interaction::pointer_click(button, window, window));
+        assert!(app.world().resource::<AutoTrackNewQuests>().0);
+        app.update();
+        assert_eq!(label(&mut app), "Auto-track new quests: On");
+        assert!(config::load_auto_track_new_quests(Some(&path)));
+    }
+
+    #[test]
+    fn auto_track_toggles_from_both_title_and_pause_settings() {
+        // The title-screen entry point shares the same Settings panel.
+        let mut title_app = App::new();
+        title_app
+            .add_plugins((MinimalPlugins, AssetPlugin::default(), StatesPlugin))
+            .init_asset::<Image>()
+            .init_state::<GameState>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<crate::save::SaveSlot>()
+            .init_resource::<crate::save::RunSave>()
+            .add_plugins((TitlePlugin, test_plugin()));
+        let _window = title_app
+            .world_mut()
+            .spawn((Window::default(), PrimaryWindow))
+            .id();
+        let press = |app: &mut App, keys: &[KeyCode]| {
+            let mut input = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            input.reset_all();
+            for &key in keys {
+                input.press(key);
+            }
+            app.update();
+        };
+        title_app.update();
+        assert!(title_app.world().resource::<AutoTrackNewQuests>().0);
+        press(&mut title_app, &[KeyCode::KeyS, KeyCode::Enter]);
+        assert!(title_app.world().resource::<SettingsMenu>().is_open());
+        press_key(&mut title_app, KeyCode::KeyS);
+        press_key(&mut title_app, KeyCode::KeyS);
+        press_key(&mut title_app, KeyCode::KeyS);
+        press_key(&mut title_app, KeyCode::Enter);
+        assert!(!title_app.world().resource::<AutoTrackNewQuests>().0);
+        let path = title_app
+            .world()
+            .resource::<ConfigFile>()
+            .0
+            .clone()
+            .expect("test config file");
+        assert!(!config::load_auto_track_new_quests(Some(&path)));
+        press_key(&mut title_app, KeyCode::Escape);
+        assert!(!title_app.world().resource::<SettingsMenu>().is_open());
+        assert_eq!(
+            *title_app.world().resource::<State<GameState>>().get(),
+            GameState::Title
+        );
+
+        // The pause-menu entry point relaunches on the same config
+        // directory, loads the persisted off state, and toggles it on.
+        let mut pause_app = App::new();
+        pause_app
+            .add_plugins((
+                MinimalPlugins,
+                StatesPlugin,
+                SettingsPlugin {
+                    smoke: false,
+                    diagnostics: false,
+                    directory: path.parent().map(|dir| dir.to_path_buf()),
+                    vsync_override: None,
+                },
+            ))
+            .insert_state(GameState::Paused)
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>();
+        assert!(!pause_app.world().resource::<AutoTrackNewQuests>().0);
+        pause_app.world_mut().resource_mut::<SettingsMenu>().open();
+        pause_app.update();
+        pause_app.world_mut().resource_mut::<SettingsSelection>().0 =
+            SelectionTarget::Action(Action::ToggleAutoTrack);
+        press_key(&mut pause_app, KeyCode::Enter);
+        assert!(pause_app.world().resource::<AutoTrackNewQuests>().0);
+        assert!(config::load_auto_track_new_quests(Some(&path)));
     }
 
     #[test]
