@@ -335,9 +335,9 @@ fn apply_vsync(vsync: Res<VsyncEnabled>, mut windows: Query<&mut Window, With<Pr
 
 /// Mirror the preference onto the live journal. Setting it never
 /// rewrites the current tracked list; only future activations read it.
-/// The mutable journal access happens only on frames where the
-/// preference changed (or the first frame), so idle frames leave the
-/// journal's change tick untouched.
+/// The mutable journal access happens only when the journal's value
+/// actually differs, so idle frames and unrelated settings activations
+/// leave the journal's change tick untouched.
 fn apply_auto_track(
     auto_track: Res<AutoTrackNewQuests>,
     mut journal: Option<ResMut<QuestJournal>>,
@@ -345,7 +345,10 @@ fn apply_auto_track(
     if !auto_track.is_changed() {
         return;
     }
-    if let Some(journal) = journal.as_deref_mut() {
+    let differs = journal
+        .as_deref()
+        .is_some_and(|journal| journal.auto_track_enabled() != auto_track.0);
+    if differs && let Some(journal) = journal.as_deref_mut() {
         journal.set_auto_track_enabled(auto_track.0);
     }
 }
@@ -959,7 +962,10 @@ fn activate(
     windows: &mut Query<&mut Window, With<PrimaryWindow>>,
     config: &ConfigFile,
     vsync: &mut VsyncEnabled,
-    auto_track: &mut AutoTrackNewQuests,
+    // Taken as the `ResMut` itself so passing it here does not deref
+    // mutably: only the `ToggleAutoTrack` arm below marks the resource
+    // changed, and unrelated activations cannot wake `apply_auto_track`.
+    auto_track: &mut ResMut<AutoTrackNewQuests>,
 ) {
     match action {
         Action::Back if settings.capture.take().is_some() => settings.notice.clear(),
@@ -1789,6 +1795,57 @@ mod tests {
             },
         ));
         assert!(!relaunched.world().resource::<AutoTrackNewQuests>().0);
+    }
+
+    #[derive(Resource, Default)]
+    struct JournalChangedFrames(Vec<bool>);
+
+    #[test]
+    fn unrelated_settings_activation_does_not_mark_journal_changed() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin, test_plugin()))
+            .insert_state(GameState::Paused)
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .insert_resource(crate::quest::test_journal())
+            .init_resource::<JournalChangedFrames>()
+            .add_systems(
+                Update,
+                (|journal: Res<QuestJournal>, mut frames: ResMut<JournalChangedFrames>| {
+                    frames.0.push(journal.is_changed());
+                })
+                .after(apply_auto_track),
+            );
+        app.update();
+        app.update();
+        app.world_mut().resource_mut::<SettingsMenu>().open();
+        app.update();
+        app.world_mut()
+            .resource_mut::<JournalChangedFrames>()
+            .0
+            .clear();
+        app.world_mut().resource_mut::<SettingsSelection>().0 =
+            SelectionTarget::Action(Action::ToggleVsync);
+        press_key(&mut app, KeyCode::Enter);
+        app.update();
+        assert!(
+            app.world().resource::<AutoTrackNewQuests>().0,
+            "an unrelated activation leaves the preference alone"
+        );
+        assert!(
+            app.world()
+                .resource::<JournalChangedFrames>()
+                .0
+                .iter()
+                .all(|&changed| !changed),
+            "activating another row must not mark the journal changed"
+        );
+
+        // Toggling auto-track itself still reaches the journal.
+        app.world_mut().resource_mut::<SettingsSelection>().0 =
+            SelectionTarget::Action(Action::ToggleAutoTrack);
+        press_key(&mut app, KeyCode::Enter);
+        assert!(!app.world().resource::<QuestJournal>().auto_track_enabled());
     }
 
     #[test]

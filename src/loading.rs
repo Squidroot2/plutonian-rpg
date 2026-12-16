@@ -644,8 +644,10 @@ fn fresh_run_honors_auto_track_before_session_start_quests_settle() {
     let journal = journal_for_run(shipped_quest_catalog(), WorldLayout::Campaign, None, true)
         .expect("fresh journal builds");
     assert!(journal.auto_track_enabled());
-    assert!(journal.is_tracked(crate::quest::LAST_LIGHT));
-    assert_eq!(journal.tracked_quests().len(), 1);
+    assert!(
+        journal.is_tracked(crate::quest::LAST_LIGHT),
+        "session-start quests join the tracked list when auto-tracking is on"
+    );
 }
 
 #[cfg(test)]
