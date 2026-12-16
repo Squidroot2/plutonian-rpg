@@ -16,7 +16,8 @@ use std::time::Duration;
 /// this is the CLI default when a view omits `pitch`.
 pub(super) const DEFAULT_PITCH_DEGREES: f32 = 6.0;
 pub(super) const DEFAULT_DISTANCE_M: f32 = 7.5;
-const PROBE_Y: f32 = 3.0;
+/// Default elevation the downward ground probe starts from, in metres.
+pub(super) const DEFAULT_PROBE_Y: f32 = 3.0;
 const BEARING_TARGET_DISTANCE_M: f32 = 10.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -31,6 +32,7 @@ pub(super) struct ArbitraryView {
     pub(super) spot_x: f32,
     pub(super) spot_z: f32,
     pub(super) direction: Direction,
+    pub(super) probe_y: f32,
     pub(super) pitch_degrees: f32,
     pub(super) distance_m: f32,
     pub(super) settle: Duration,
@@ -38,13 +40,13 @@ pub(super) struct ArbitraryView {
 
 impl ArbitraryView {
     fn spot(&self) -> Vec3 {
-        Vec3::new(self.spot_x, PROBE_Y, self.spot_z)
+        Vec3::new(self.spot_x, self.probe_y, self.spot_z)
     }
 
     fn target(&self) -> Vec3 {
         let spot = self.spot();
         match self.direction {
-            Direction::Look { x, z } => Vec3::new(x, PROBE_Y, z),
+            Direction::Look { x, z } => Vec3::new(x, self.probe_y, z),
             Direction::Bearing { degrees } => {
                 let forward = Quat::from_rotation_y(-degrees.to_radians()) * Vec3::NEG_Z;
                 spot + forward * BEARING_TARGET_DISTANCE_M
@@ -72,10 +74,12 @@ pub(super) fn default_settle() -> Duration {
 /// The specification is `;`-separated `key=value` fields: required
 /// `file`, `spot=<x,z>`, and exactly one of `look=<x,z>` or
 /// `bearing=<degrees>`; optional `pitch` (degrees), `distance`
-/// (metres), and `settle` (seconds), defaulting to
-/// [`DEFAULT_PITCH_DEGREES`], [`DEFAULT_DISTANCE_M`], and the
-/// current `SETTLE_FRAMES` behaviour respectively. Every error
-/// names the offending view specification and field.
+/// (metres), `probe_y` (the elevation in metres the downward
+/// ground probe starts from), and `settle` (seconds), defaulting
+/// to [`DEFAULT_PITCH_DEGREES`], [`DEFAULT_DISTANCE_M`],
+/// [`DEFAULT_PROBE_Y`], and the current `SETTLE_FRAMES`
+/// behaviour respectively. Every error names the offending view
+/// specification and field.
 pub(super) fn parse_view(spec: &str) -> Result<ArbitraryView, String> {
     let mut file: Option<String> = None;
     let mut spot: Option<(f32, f32)> = None;
@@ -83,6 +87,7 @@ pub(super) fn parse_view(spec: &str) -> Result<ArbitraryView, String> {
     let mut bearing: Option<f32> = None;
     let mut pitch_degrees: Option<f32> = None;
     let mut distance_m: Option<f32> = None;
+    let mut probe_y: Option<f32> = None;
     let mut settle: Option<Duration> = None;
     for segment in spec.split(';') {
         let segment = segment.trim();
@@ -150,6 +155,12 @@ pub(super) fn parse_view(spec: &str) -> Result<ArbitraryView, String> {
                 }
                 distance_m = Some(distance);
             }
+            "probe_y" => {
+                if probe_y.is_some() {
+                    return Err(view_error(spec, "duplicate field 'probe_y'"));
+                }
+                probe_y = Some(parse_finite(value, "probe_y", spec)?);
+            }
             "settle" => {
                 if settle.is_some() {
                     return Err(view_error(spec, "duplicate field 'settle'"));
@@ -184,6 +195,7 @@ pub(super) fn parse_view(spec: &str) -> Result<ArbitraryView, String> {
         spot_x,
         spot_z,
         direction,
+        probe_y: probe_y.unwrap_or(DEFAULT_PROBE_Y),
         pitch_degrees: pitch_degrees.unwrap_or(DEFAULT_PITCH_DEGREES),
         distance_m: distance_m.unwrap_or(DEFAULT_DISTANCE_M),
         settle: settle.unwrap_or_else(default_settle),
@@ -353,6 +365,7 @@ mod tests {
             spot_x: -18.0,
             spot_z: 200.0,
             direction,
+            probe_y: DEFAULT_PROBE_Y,
             pitch_degrees: DEFAULT_PITCH_DEGREES,
             distance_m: DEFAULT_DISTANCE_M,
             settle: default_settle(),
@@ -383,5 +396,65 @@ mod tests {
         let target = view(Direction::Look { x: -13.0, z: 203.0 }).target();
         assert_eq!(target.x, -13.0);
         assert_eq!(target.z, 203.0);
+    }
+
+    #[test]
+    fn spot_and_target_carry_the_probe_elevation() {
+        for probe_y in [0.5, 18.0, -1.46] {
+            for direction in [
+                Direction::Look { x: -13.0, z: 203.0 },
+                Direction::Bearing { degrees: 90.0 },
+            ] {
+                let mut candidate = view(direction);
+                candidate.probe_y = probe_y;
+                assert_eq!(candidate.spot().y, probe_y);
+                assert_eq!(candidate.target().y, probe_y);
+            }
+        }
+    }
+
+    #[test]
+    fn parse_view_defaults_probe_y_when_omitted() {
+        let parsed = parse_view("file=a.png;spot=0,0;look=1,1").expect("a valid view parses");
+        assert_eq!(parsed.probe_y, DEFAULT_PROBE_Y);
+    }
+
+    #[test]
+    fn parse_view_accepts_positive_and_negative_probe_y() {
+        for (value, expected) in [("0.5", 0.5), ("18", 18.0), ("-1.46", -1.46)] {
+            let spec = format!("file=a.png;spot=0,0;look=1,1;probe_y={value}");
+            let parsed = parse_view(&spec).expect("a valid view parses");
+            assert_eq!(parsed.probe_y, expected);
+        }
+    }
+
+    #[test]
+    fn parse_view_rejects_invalid_probe_y() {
+        for (spec, fragment) in [
+            (
+                "file=a.png;spot=0,0;look=1,1;probe_y=0.5;probe_y=18",
+                "duplicate field 'probe_y'",
+            ),
+            (
+                "file=a.png;spot=0,0;look=1,1;probe_y=",
+                "field 'probe_y' requires a value",
+            ),
+            (
+                "file=a.png;spot=0,0;look=1,1;probe_y=high",
+                "field 'probe_y' must be a finite number",
+            ),
+            (
+                "file=a.png;spot=0,0;look=1,1;probe_y=inf",
+                "field 'probe_y' must be a finite number",
+            ),
+            (
+                "file=a.png;spot=0,0;look=1,1;probe_y=NaN",
+                "field 'probe_y' must be a finite number",
+            ),
+        ] {
+            let error = parse_view(spec).expect_err("invalid probe_y is rejected");
+            assert!(error.contains(spec), "error was {error}");
+            assert!(error.contains(fragment), "error was {error}");
+        }
     }
 }
