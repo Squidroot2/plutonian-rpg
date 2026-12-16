@@ -3,6 +3,7 @@
 use crate::{
     content::ItemKind,
     crossing::FLATS_MODEL,
+    inn_cellar::INN_CELLAR_MODEL,
     loading::{OUTPOST_MODEL, RELAY_MODEL, SOUTH_BASIN_MODEL, WORM_NEST_INTERIOR_MODEL},
 };
 
@@ -142,6 +143,26 @@ pub(super) const AREAS: &[AreaRequirements] = &[
             "Worm nest interior solid Approach bastion",
             "Worm nest interior solid Brood chamber floor",
             "Worm nest interior solid Brood chamber ceiling",
+        ],
+        homes: &[],
+    },
+    AreaRequirements {
+        visual: INN_CELLAR_MODEL,
+        bodies: &[
+            "Inn cellar solid Vestibule floor",
+            "Inn cellar solid Vestibule ceiling",
+            "Inn cellar solid Descent ramp",
+            "Inn cellar solid Charge lane floor",
+            "Inn cellar solid Charge lane ceiling",
+            "Inn cellar solid Fin gallery floor",
+            "Inn cellar solid Fin gallery ceiling",
+            "Inn cellar solid Cold fin west-south",
+            "Inn cellar solid Cold fin east-mid",
+            "Inn cellar solid Cold fin west-north",
+            "Inn cellar solid Infestation vault floor",
+            "Inn cellar solid Infestation vault ceiling",
+            "Inn cellar solid Vault cover west",
+            "Inn cellar solid Vault cover east",
         ],
         homes: &[],
     },

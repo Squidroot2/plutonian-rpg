@@ -5,6 +5,7 @@ mod area_instances;
 mod cave;
 mod crossing;
 mod headless;
+mod inn_cellar;
 mod outpost;
 mod pickup_reachability;
 mod relay;
