@@ -30,6 +30,7 @@ import inn_cellar
 import musket
 import perimeter
 import powers
+import roach_variants
 import sawjaw
 import scatter_pistol
 import village
@@ -3283,6 +3284,18 @@ def build_sawjaw():
     save_export('sawjaw')
 
 
+def build_charger_roach():
+    reset()
+    roach_variants.build_charger_roach()
+    save_export('charger_roach')
+
+
+def build_spitter_roach():
+    reset()
+    roach_variants.build_spitter_roach()
+    save_export('spitter_roach')
+
+
 def build_worm_nest_interior():
     reset()
     solids = worm_nest_interior.build()
@@ -3400,6 +3413,22 @@ ASSET_REGISTRY = (
         export_selector=True,
         export_order=30,
         rebuild_order=24,
+    ),
+    AssetEntry(
+        '--charger-roach',
+        ('charger_roach',),
+        build_charger_roach,
+        export_selector=True,
+        export_order=32,
+        rebuild_order=26,
+    ),
+    AssetEntry(
+        '--spitter-roach',
+        ('spitter_roach',),
+        build_spitter_roach,
+        export_selector=True,
+        export_order=33,
+        rebuild_order=27,
     ),
     AssetEntry(
         '--relay',

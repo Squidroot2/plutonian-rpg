@@ -152,6 +152,19 @@ The ice worm's jaws and inner mouth fade to the color of the mouth cavity as its
 giving the player a visible death cue for an enemy that already moves along the ground.
 The Relay Roach [rolls onto its back](images/roach-death.jpg) and curls its legs upward,
 so players can recognize the corpse even if they missed the roll.
+The Crossing Inn cellar roach variants share that faceted chestnut family and belly-up death cue
+while distinguishing their roles by silhouette and telegraph:
+the [Bellows Charger](images/charger-roach-poses.jpg) (`charger_roach.glb`, contracts in `src/charger_roach.rs`)
+drops low and telescopes three overlapping warm-rimmed armour plates tight during `ChargerCharge`
+(brace `0.000–0.600 s`, committed rush `0.600–1.200 s`, front contact offset `(0.0, -0.12, 0.76)`,
+`1.20 × 1.05 × 1.45 m` collider at `0.34 m` ground offset)
+and separates the plates wide during `ChargerRecovery` (`1.000 s`);
+the [Fan Spitter](images/spitter-roach-poses.jpg) (`spitter_roach.glb`, contracts in `src/spitter_roach.rs`)
+keeps its pleated russet frill folded back while scuttling,
+plants its feet and spreads the translucent glowing yellow-green fan during `SpitterSpit`
+(windup `0.000–0.800 s`, mouth release at `0.800 s` from `(0.0, 0.01, 0.71)`,
+`1.00 × 1.10 × 1.25 m` collider at `0.32 m` ground offset),
+and dims and folds the fan during `SpitterRecovery` (`0.900 s`) before moving again.
 
 Attacks emit `Hit` into the shared combat resolver, which applies damage and emits confirmed hits and defeat events.
 The player earns XP when they contributed damage to an enemy that is defeated, even if another source lands the final hit.

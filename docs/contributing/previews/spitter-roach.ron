@@ -1,0 +1,41 @@
+#![enable(implicit_some)]
+(
+    model: "spitter_roach",
+    shots: {
+        "idle": (
+            mount: Creature,
+            pose: (clip: "SpitterIdle", frame: 0),
+            framing: (origin_height_m: 0.32, target_height_m: 0.08, distance_m: 4.5),
+        ),
+        "crawl": (
+            mount: Creature,
+            pose: (clip: "SpitterCrawl", frame: 4),
+            framing: (origin_height_m: 0.32, target_height_m: 0.08, distance_m: 4.5),
+        ),
+        "windup": (
+            mount: Creature,
+            pose: (clip: "SpitterSpit", frame: 13),
+            framing: (origin_height_m: 0.32, target_height_m: 0.25, distance_m: 4.5),
+        ),
+        "spit": (
+            mount: Creature,
+            pose: (clip: "SpitterSpit", frame: 19),
+            framing: (origin_height_m: 0.32, target_height_m: 0.25, distance_m: 4.5),
+        ),
+        "recovery": (
+            mount: Creature,
+            pose: (clip: "SpitterRecovery", frame: 10),
+            framing: (origin_height_m: 0.32, target_height_m: 0.15, distance_m: 4.5),
+        ),
+        "death": (
+            mount: Creature,
+            pose: (clip: "SpitterDeath", frame: 19),
+            framing: (origin_height_m: 0.32, target_height_m: 0.0, distance_m: 4.5),
+        ),
+        "distance-spit": (
+            mount: Creature,
+            pose: (clip: "SpitterSpit", frame: 19),
+            framing: (origin_height_m: 0.32, target_height_m: 0.20),
+        ),
+    },
+)

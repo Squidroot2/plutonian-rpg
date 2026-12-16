@@ -47,6 +47,8 @@ pub(crate) const ENEMY_MODELS: &[EnemyModel] = &[
     crate::centiworm::MODEL,
     crate::broodmother::MODEL,
     crate::roach::MODEL,
+    crate::charger_roach::MODEL,
+    crate::spitter_roach::MODEL,
     crate::hushcap::MODEL,
     crate::gullet_moth::MODEL,
     crate::sawjaw::MODEL,
