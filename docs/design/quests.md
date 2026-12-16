@@ -394,8 +394,8 @@ independently of which entry is selected for details.
 Clicking a checkbox toggles tracking only,
 while clicking the row title selects details
 without changing tracking.
-Checking a fourth quest evicts the earliest tracked quest
-and redraws both rows;
+When a check evicts the earliest tracked quest,
+the evicted and newly checked rows' checkboxes update together;
 completed and failed rows have no checkbox.
 The checkbox stays usable when auto-tracking is off.
 
