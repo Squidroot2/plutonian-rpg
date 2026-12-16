@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::{
+    crossing::INN_CELLAR_HATCH,
     inn_cellar::{
         CHARGER_ANCHOR_LOCAL, HATCH_EXIT_LOCAL, HATCH_LANDING_LOCAL, INN_CELLAR_COLLISION_MODEL,
         LOWER_FLOOR_Y_LOCAL, MIXED_CHARGER_ANCHOR_LOCAL, MIXED_FIGHT_CENTER_LOCAL,
@@ -9,6 +10,7 @@ use crate::{
         UPPER_FLOOR_Y_LOCAL,
     },
     player::{PLAYER_GROUND_OFFSET, in_recovery_bounds},
+    roach,
     route_probe::{check_route, segment_samples},
     terrain::{MAX_GROUND_STEP, walkable_height},
 };
@@ -68,29 +70,52 @@ fn assert_anchors_and_recovery_bounds(
 ) {
     let (player, capsule) = *player;
     let filter = SpatialQueryFilter::from_excluded_entities([player]);
+    let exit_world = ORIGIN + HATCH_EXIT_LOCAL;
+    assert!(
+        (exit_world.xz() - INN_CELLAR_HATCH.xz()).length() < GROUND_TOLERANCE_M,
+        "cellar hatch exit {exit_world} must align horizontally beneath INN_CELLAR_HATCH {INN_CELLAR_HATCH}"
+    );
     let anchors = [
-        ("hatch landing", HATCH_LANDING_LOCAL, UPPER_FLOOR_Y_LOCAL),
-        ("hatch exit", HATCH_EXIT_LOCAL, UPPER_FLOOR_Y_LOCAL),
-        ("charger", CHARGER_ANCHOR_LOCAL, LOWER_FLOOR_Y_LOCAL),
-        ("spitter", SPITTER_ANCHOR_LOCAL, LOWER_FLOOR_Y_LOCAL),
+        (
+            "hatch landing",
+            HATCH_LANDING_LOCAL,
+            UPPER_FLOOR_Y_LOCAL,
+            false,
+        ),
+        ("hatch exit", HATCH_EXIT_LOCAL, UPPER_FLOOR_Y_LOCAL, false),
+        ("charger", CHARGER_ANCHOR_LOCAL, LOWER_FLOOR_Y_LOCAL, true),
+        ("spitter", SPITTER_ANCHOR_LOCAL, LOWER_FLOOR_Y_LOCAL, true),
         (
             "mixed fight center",
             MIXED_FIGHT_CENTER_LOCAL,
             LOWER_FLOOR_Y_LOCAL,
+            false,
         ),
         (
             "mixed charger",
             MIXED_CHARGER_ANCHOR_LOCAL,
             LOWER_FLOOR_Y_LOCAL,
+            true,
         ),
         (
             "mixed spitter",
             MIXED_SPITTER_ANCHOR_LOCAL,
             LOWER_FLOOR_Y_LOCAL,
+            true,
         ),
-        ("mixed roach", MIXED_ROACH_ANCHOR_LOCAL, LOWER_FLOOR_Y_LOCAL),
+        (
+            "mixed roach",
+            MIXED_ROACH_ANCHOR_LOCAL,
+            LOWER_FLOOR_Y_LOCAL,
+            true,
+        ),
     ];
-    for (label, local, expected_y) in anchors {
+    let roach_collider = roach::collider();
+    let roach_orientations = [
+        Quat::IDENTITY,
+        Quat::from_rotation_y(std::f32::consts::FRAC_PI_2),
+    ];
+    for (label, local, expected_y, is_enemy) in anchors {
         let world_pos = ORIGIN + local;
         assert!(
             in_recovery_bounds(WorldLayout::Campaign, world_pos + Vec3::Y),
@@ -111,6 +136,17 @@ fn assert_anchors_and_recovery_bounds(
                 .is_empty(),
             "{label} anchor must have unobstructed player capsule clearance at {center}"
         );
+        if is_enemy {
+            let roach_origin = world_pos.with_y(feet + roach::GROUND_OFFSET + 0.05);
+            for orientation in roach_orientations {
+                assert!(
+                    spatial
+                        .shape_intersections(&roach_collider, roach_origin, orientation, &filter)
+                        .is_empty(),
+                    "{label} anchor must clear the roach collider footprint at {roach_origin}"
+                );
+            }
+        }
     }
 }
 
@@ -138,36 +174,39 @@ fn assert_ramp_and_walkable_routes(
     );
 
     // Smooth descent ramp from z = -2.0 (y = 0.0) down to z = -6.5 (y = -1.2), checked in both directions.
-    let mut prev_y = upper_y;
-    for sample in segment_samples(
-        Vec2::new(ORIGIN.x, ORIGIN.z - 2.0),
-        Vec2::new(ORIGIN.x, ORIGIN.z - 6.5),
-        0.35,
-    ) {
-        let probe = Vec3::new(sample.x, prev_y + 2.2, sample.y);
-        let feet = walkable_height(&spatial, &filter, probe, 4.5, 0.0)
-            .unwrap_or_else(|| panic!("descent ramp missing ground at {sample}"));
+    let lower_y = ORIGIN.y + LOWER_FLOOR_Y_LOCAL;
+    let ramp_top = Vec2::new(ORIGIN.x, ORIGIN.z - 2.0);
+    let ramp_bottom = Vec2::new(ORIGIN.x, ORIGIN.z - 6.5);
+    for (label, start, end, start_y, end_y) in [
+        ("descending", ramp_top, ramp_bottom, upper_y, lower_y),
+        ("ascending", ramp_bottom, ramp_top, lower_y, upper_y),
+    ] {
+        let mut prev_y = start_y;
+        for sample in segment_samples(start, end, 0.35) {
+            let probe = Vec3::new(sample.x, prev_y + 2.2, sample.y);
+            let feet = walkable_height(&spatial, &filter, probe, 4.5, 0.0)
+                .unwrap_or_else(|| panic!("descent ramp missing ground ({label}) at {sample}"));
+            assert!(
+                (feet - prev_y).abs() <= MAX_GROUND_STEP,
+                "ramp step {} exceeds MAX_GROUND_STEP ({label}) at {sample}",
+                (feet - prev_y).abs()
+            );
+            let center = Vec3::new(sample.x, feet + PLAYER_GROUND_OFFSET + 0.10, sample.y);
+            assert!(
+                spatial
+                    .shape_intersections(capsule, center, Quat::IDENTITY, &filter)
+                    .is_empty(),
+                "descent ramp blocked ({label}) at {center}"
+            );
+            prev_y = feet;
+        }
         assert!(
-            (feet - prev_y).abs() <= MAX_GROUND_STEP,
-            "ramp step {} exceeds MAX_GROUND_STEP at {sample}",
-            (feet - prev_y).abs()
+            (prev_y - end_y).abs() < GROUND_TOLERANCE_M,
+            "descent ramp ({label}) must reach target height {end_y}, got {prev_y}"
         );
-        let center = Vec3::new(sample.x, feet + PLAYER_GROUND_OFFSET + 0.10, sample.y);
-        assert!(
-            spatial
-                .shape_intersections(capsule, center, Quat::IDENTITY, &filter)
-                .is_empty(),
-            "descent ramp blocked at {center}"
-        );
-        prev_y = feet;
     }
-    assert!(
-        (prev_y - (ORIGIN.y + LOWER_FLOOR_Y_LOCAL)).abs() < GROUND_TOLERANCE_M,
-        "descent ramp must reach lower floor height"
-    );
 
     // Lower route: straight charge lane -> S-weave through cold storage fins -> mixed-fight vault & flanks.
-    let lower_y = ORIGIN.y + LOWER_FLOOR_Y_LOCAL;
     let lower_route = [
         (ORIGIN.x, ORIGIN.z - 6.5),
         (ORIGIN.x, ORIGIN.z - 15.0),

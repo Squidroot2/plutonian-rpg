@@ -350,12 +350,12 @@ All positions below are Bevy world coordinates in metres.
 Use `-- --inn-cellar` to rebuild `art/inn_cellar.blend`, `art/inn_cellar_collision.blend`,
 and their GLB exports from `scripts/blender/inn_cellar.py`,
 or `-- --export --inn-cellar` to re-export edited Blender sources.
-Local coordinates offset from `ORIGIN` (`(-92.5, -10.0, 512.2)` in [the inn cellar module](../../src/inn_cellar.rs)),
-directly beneath `INN_CELLAR_HATCH` and inside `WorldLayout::Campaign` recovery bounds.
+Local coordinates offset from `ORIGIN` (`(-92.5, -10.0, 510.0)` in [the inn cellar module](../../src/inn_cellar.rs)),
+so `ORIGIN + HATCH_EXIT_LOCAL` (`(-92.5, -10.0, 512.2)`) sits directly beneath `INN_CELLAR_HATCH` and stays inside `WorldLayout::Campaign` recovery bounds.
 
 - **Hatch landing and upper storage vestibule** (`X = -5.5` to `+5.5`, `Z = -2.0` to `+3.5`, floor `Y = 0.0`, ceiling `Y = 3.8`):
-  `HATCH_LANDING_LOCAL` sits at `(0.0, 0.0, 0.0)` facing north (`-Z`) down the ramp,
-  with `HATCH_EXIT_LOCAL` at `(0.0, 0.0, 2.2)` beneath the overhead hatch collar and return ladder stanchions.
+  `HATCH_LANDING_LOCAL` sits at `(0.0, 0.0, 1.0)` at the north rim of the overhead hatch collar facing north (`-Z`) down the ramp,
+  with `HATCH_EXIT_LOCAL` at `(0.0, 0.0, 2.2)` directly beneath the overhead hatch collar and return ladder stanchions.
   Downward ground probes on the upper floor must start below the `Y = 3.8` ceiling.
 - **Walkable descent ramp** (`X = -3.0` to `+3.0`, `Z = -2.0` to `-6.5`):
   descends smoothly from `Y = 0.0` to `LOWER_FLOOR_Y_LOCAL` (`Y = -1.2`).
@@ -363,8 +363,8 @@ directly beneath `INN_CELLAR_HATCH` and inside `WorldLayout::Campaign` recovery 
   keeps a clear `5.6 m` central rush lane (`X = -2.8` to `+2.8`) flanked by breached ceramic cradles,
   with `CHARGER_ANCHOR_LOCAL` at `(0.0, -1.2, -15.0)`.
 - **Cold storage fin gallery** (`X = -7.0` to `+7.0`, `Z = -17.5` to `-26.5`, floor `Y = -1.2`, ceiling `Y = 3.4`):
-  three staggered solid fins (`Cold fin west-south`, `Cold fin east-mid`, `Cold fin west-north`, `Y = -1.2` to `+1.8`) block spit while leaving `>= 2.6 m` weave and flank lanes,
-  with `SPITTER_ANCHOR_LOCAL` at `(-2.2, -1.2, -25.6)`.
+  three staggered solid fins (`Cold fin west-south`, `Cold fin east-mid`, `Cold fin west-north`, `Y = -1.2` to `+1.8`) block spit while leaving `~2.56 m` diagonal weave gaps and `3.2–3.6 m` lateral flank lanes,
+  with `SPITTER_ANCHOR_LOCAL` at `(-2.0, -1.2, -26.4)`.
 - **Overgrown infestation vault** (`X = -7.5` to `+7.5`, `Z = -26.5` to `-36.5`, floor `Y = -1.2`, ceiling `Y = 3.8`):
   two solid mid-room cover bulkheads (`Vault cover west`, `Vault cover east`, `Y = -1.2` to `+1.0`) frame `MIXED_FIGHT_CENTER_LOCAL` (`(0.0, -1.2, -31.5)`),
   `MIXED_CHARGER_ANCHOR_LOCAL` (`(-4.5, -1.2, -33.5)`),
