@@ -881,6 +881,11 @@ fn inspection_reports_complete_current_snapshot_without_changing_the_save() {
     assert_eq!(data["player_name"], "Test Player");
     assert_eq!(data["checkpoint_bed"], STARTING_TENT_BED.as_str());
     assert!(data["journal"]["progress"].get("last_light").is_some());
+    assert_eq!(
+        data["journal"]["tracked"],
+        serde_json::json!(["last_light"]),
+        "inspection reports the saved tracked choices"
+    );
     assert_eq!(data["encounters"]["relay_roach"]["actor"]["dead"], true);
     for field in [
         "inventory",
@@ -915,6 +920,78 @@ fn inspection_reports_complete_current_snapshot_without_changing_the_save() {
             crate::content::test_recipes(),
         )
         .expect("game validates inspected save against catalogs");
+}
+
+#[test]
+fn tracked_quests_survive_the_save_codec() {
+    let dir = TestDirectory::new();
+    let (mut world, bed, _, _) = bed_world(dir.path());
+    interact_with(&mut world, bed);
+    let file = dir.path();
+    let mut checkpoint = read_save(&file).expect("bed checkpoint");
+    assert_eq!(checkpoint.journal.tracked, [LAST_LIGHT.to_owned()]);
+
+    let write_checkpoint = |snapshot: &Snapshot| {
+        let npcs: BTreeMap<_, _> = snapshot
+            .npcs
+            .iter()
+            .map(|(id, npc)| (id.key(), npc.clone()))
+            .collect();
+        let mut bytes = HEADER.to_vec();
+        bytes.extend(bitcode::encode(&(content_ids::encode(snapshot), npcs)));
+        fs::write(&file, bytes).expect("rewrite checkpoint");
+    };
+
+    checkpoint.journal.tracked.clear();
+    write_checkpoint(&checkpoint);
+    let loaded = read_save(&file).expect("empty tracked list checkpoint");
+    assert!(
+        loaded.journal.tracked.is_empty(),
+        "an empty tracked list round-trips through the codec"
+    );
+    assert!(
+        restore_test_journal(&loaded.journal)
+            .tracked_quests()
+            .is_empty(),
+        "restoring an empty tracked list tracks nothing"
+    );
+
+    let mut journal = test_journal();
+    for action in [
+        QuestAction::DiscoveredWormNest,
+        QuestAction::TalkedToNemi,
+        QuestAction::RecoveredCore,
+        QuestAction::ReturnedCore,
+    ] {
+        journal.record(action);
+    }
+    let full = ["worm_nest", crate::quest::OLD_RELAY, REST_BEFORE_THE_RELAY];
+    assert_eq!(
+        journal
+            .tracked_quests()
+            .iter()
+            .map(|id| id.as_str())
+            .collect::<Vec<_>>(),
+        full,
+        "the fixture journal tracks a full list of active quests"
+    );
+    checkpoint.journal = journal.snapshot();
+    write_checkpoint(&checkpoint);
+    let loaded = read_save(&file).expect("full tracked list checkpoint");
+    assert_eq!(
+        loaded.journal.tracked,
+        full.map(|id| id.to_owned()),
+        "a full tracked list round-trips through the codec in order"
+    );
+    assert_eq!(
+        restore_test_journal(&loaded.journal)
+            .tracked_quests()
+            .iter()
+            .map(|id| id.as_str())
+            .collect::<Vec<_>>(),
+        full,
+        "restoring the decoded checkpoint brings back the full tracked list"
+    );
 }
 
 /// Committed inspector fixture in inspect/create JSON form.

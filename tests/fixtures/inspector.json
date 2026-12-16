@@ -411,7 +411,7 @@
     "npc_contributions": [],
     "player": 90
   },
-  "format_version": 42,
+  "format_version": 43,
   "inventory": {
     "entries": [
       {
@@ -511,7 +511,10 @@
         "crafted": 0,
         "outcome": "Completed"
       }
-    }
+    },
+    "tracked": [
+      "contain_the_hushcaps"
+    ]
   },
   "merchants": {
     "tovan": {

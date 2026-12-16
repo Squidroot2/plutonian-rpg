@@ -331,7 +331,8 @@ Each encounter and persistent NPC records its position, quaternion rotation, and
 plus the NPC's flee state where it has one.
 Dead consequential corpses with unlooted stacks add an entry
 to the separate encounter-keyed corpse loot map.
-The journal also records which quest actions occurred.
+The journal also records which quest actions occurred
+and the tracked quest IDs in tracking order.
 Progression records attribute ranks, level, and unspent points.
 The `experience` object includes the player's XP and contribution credits.
 The required `meal` field is `null` when the day's meal is still available.

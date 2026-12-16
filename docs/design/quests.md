@@ -333,8 +333,15 @@ game constructs a journal from the catalog and settles `SessionStart`.
   Loading
 a bed checkpoint reconstructs progress from stable quest and objective IDs.
 Snapshots store the active objective by ID, completed objective IDs, outcome,
-occurred actions, and the number of items crafted toward the active objective.
-The count resets when the objective advances or the quest fails.
+occurred actions, the number of items crafted toward the active objective,
+and the tracked quest IDs in tracking order — an empty list when nothing is tracked.
+Loading restores exactly those tracked choices:
+auto-tracking is not applied to quests already in the save,
+so a quest the player unchecked stays unchecked.
+The auto-tracking preference itself is not saved;
+it is the player's current setting, applied outside the checkpoint.
+The loader rejects a saved tracked list with a duplicate, unknown, or inactive
+quest ID, or with more IDs than the tracked cap.
 The loader rejects a nonzero count unless the saved active objective has a craft goal.
   Renaming or removing IDs used by saved progress makes
 that checkpoint invalid; the loader rejects it and returns the player to the

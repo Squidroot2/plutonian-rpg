@@ -756,7 +756,7 @@
     "npc_contributions": [],
     "player": 10
   },
-  "format_version": 42,
+  "format_version": 43,
   "inventory": {
     "entries": [],
     "next_key": 1
@@ -785,7 +785,11 @@
           "Active": "defeat_broodmother"
         }
       }
-    }
+    },
+    "tracked": [
+      "last_light",
+      "worm_nest"
+    ]
   },
   "meal": null,
   "merchants": {},
