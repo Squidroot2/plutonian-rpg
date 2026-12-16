@@ -28,7 +28,7 @@ use crate::{
     ui::inventory_ui::{InventoryAction, InventoryRow, InventoryUiState},
     ui::menu_ui::{MenuTab, PlayerMenu},
     ui::power_hud::PowerHudSlot,
-    ui::quest_ui::{QuestRow, QuestSelection},
+    ui::quest_ui::{QuestRow, QuestSelection, QuestTrackToggle},
     ui::title::TitleBackdrop,
     ui::title::profession::{ProfessionAction, ProfessionPicker},
     weapon::WeaponStance,
@@ -110,6 +110,10 @@ enum ArenaStep {
     SelectQuestTab,
     OpenJournal(Vec3),
     SelectJournal(Vec3),
+    ToggleJournalCheckboxOff,
+    VerifyJournalCheckboxOff,
+    ToggleJournalCheckboxOn,
+    VerifyJournalCheckboxOn,
     CloseJournal,
     Quest,
     SelectCore,
@@ -584,12 +588,13 @@ fn drive(
         Res<Nearby>,
     ),
     (equipment, known): (PlayerRead<Equipment>, PlayerWrite<KnownPowers>),
-    (menu, selection, rows, tabs, texts): (
+    (menu, selection, rows, tabs, texts, toggles): (
         Res<PlayerMenu>,
         Res<QuestSelection>,
         Query<(Entity, &QuestRow)>,
         Query<(Entity, &MenuTab)>,
         Query<&Text>,
+        Query<(Entity, &QuestTrackToggle)>,
     ),
     mut player: Query<(&mut Transform, &Player, &Dodge, &CarryLimits, &WeaponStance)>,
     targets: Query<
@@ -655,6 +660,10 @@ fn drive(
         | ArenaStep::SelectQuestTab
         | ArenaStep::OpenJournal(..)
         | ArenaStep::SelectJournal(..)
+        | ArenaStep::ToggleJournalCheckboxOff
+        | ArenaStep::VerifyJournalCheckboxOff
+        | ArenaStep::ToggleJournalCheckboxOn
+        | ArenaStep::VerifyJournalCheckboxOn
         | ArenaStep::CloseJournal => check_journal(
             inventory_smoke,
             &bag,
@@ -666,6 +675,8 @@ fn drive(
             rows,
             tabs,
             texts,
+            &toggles,
+            &quest,
             keys,
             commands,
             transform,
@@ -905,6 +916,8 @@ fn check_journal(
     rows: Query<(Entity, &QuestRow)>,
     tabs: Query<(Entity, &MenuTab)>,
     texts: Query<&Text>,
+    toggles: &Query<(Entity, &QuestTrackToggle)>,
+    quest: &QuestJournal,
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut commands: SmokeCommands,
     transform: Mut<Transform>,
@@ -977,7 +990,55 @@ fn check_journal(
             assert_eq!(selection.selected(), Some(LAST_LIGHT));
             assert!(transform.translation.xz().distance(position.xz()) < 0.025);
             assert!(!dialogue.is_open());
+            assert!(
+                quest.is_tracked(LAST_LIGHT),
+                "a fresh arena journal auto-tracks The Last Light"
+            );
+            assert!(
+                toggles
+                    .iter()
+                    .any(|(_, toggle)| toggle.id == LAST_LIGHT && toggle.tracked),
+                "the active row's checkbox must show The Last Light as tracked"
+            );
             capture(&mut commands, "quest-log");
+            *step = ArenaStep::ToggleJournalCheckboxOff;
+        }
+        ArenaStep::ToggleJournalCheckboxOff => {
+            click_journal_toggle(inventory_smoke, toggles, &mut commands);
+            *step = ArenaStep::VerifyJournalCheckboxOff;
+        }
+        ArenaStep::VerifyJournalCheckboxOff => {
+            assert!(
+                !quest.is_tracked(LAST_LIGHT),
+                "clicking the checkbox must untrack The Last Light"
+            );
+            assert!(
+                toggles
+                    .iter()
+                    .all(|(_, toggle)| !(toggle.id == LAST_LIGHT && toggle.tracked)),
+                "the checkbox must show The Last Light as untracked"
+            );
+            assert_eq!(
+                selection.selected(),
+                Some(LAST_LIGHT),
+                "toggling tracking must not change the displayed details"
+            );
+            capture(&mut commands, "quest-log-untracked");
+            *step = ArenaStep::ToggleJournalCheckboxOn;
+        }
+        ArenaStep::ToggleJournalCheckboxOn => {
+            click_journal_toggle(inventory_smoke, toggles, &mut commands);
+            *step = ArenaStep::VerifyJournalCheckboxOn;
+        }
+        ArenaStep::VerifyJournalCheckboxOn => {
+            assert!(quest.is_tracked(LAST_LIGHT));
+            assert!(
+                toggles
+                    .iter()
+                    .any(|(_, toggle)| toggle.id == LAST_LIGHT && toggle.tracked),
+                "clicking the checkbox again must retrack The Last Light"
+            );
+            assert_eq!(selection.selected(), Some(LAST_LIGHT));
             keys.press(KeyCode::Escape);
             keys.press(KeyCode::KeyE);
             *step = ArenaStep::CloseJournal;
@@ -990,6 +1051,22 @@ fn check_journal(
         }
         _ => {}
     }
+}
+
+/// Click The Last Light's tracking checkbox through the real observer path.
+fn click_journal_toggle(
+    inventory_smoke: Res<InventorySmoke>,
+    toggles: &Query<(Entity, &QuestTrackToggle)>,
+    commands: &mut SmokeCommands,
+) {
+    let (toggle, _) = toggles
+        .iter()
+        .find(|(_, toggle)| toggle.id == LAST_LIGHT)
+        .expect("The Last Light must have a tracking checkbox");
+    let (window, camera) = inventory_smoke.context.expect("smoke UI context");
+    commands
+        .ecs
+        .trigger(inventory::pointer_click(toggle, window, camera));
 }
 
 fn check_beacon_quest(

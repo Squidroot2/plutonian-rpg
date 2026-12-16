@@ -388,6 +388,17 @@ and a freed slot is never backfilled with some other active quest.
 Advancing a quest's objective never reorders the list
 or tracks a quest that was not already tracked.
 
+Active Quest Log rows carry a tracking checkbox
+reflecting the journal's tracked list,
+independently of which entry is selected for details.
+Clicking a checkbox toggles tracking only,
+while clicking the row title selects details
+without changing tracking.
+When a check evicts the earliest tracked quest,
+the evicted and newly checked rows' checkboxes update together;
+completed and failed rows have no checkbox.
+The checkbox stays usable when auto-tracking is off.
+
 A player preference, on by default,
 controls whether newly started quests are tracked automatically.
 Turning it on or off affects future activations only;
