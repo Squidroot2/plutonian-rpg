@@ -315,7 +315,17 @@ def inn(basalt, frost, bronze):
         part('Flats solid Inn ' + name, *args)
 
     for side in (-1, 1):
-        solid('side wall', side * 10.5, 2, 8.5, 0.5, 4, 17, basalt)
+        if side == -1:
+            solid('side wall', -10.5, 2, 8.5, 0.5, 4, 17, basalt)
+        else:
+            solid('side wall', 10.5, 2.0, 0.625, 0.5, 4.0, 0.75, basalt)
+            solid('side wall', 10.5, 2.0, 10.475, 0.5, 4.0, 12.55, basalt)
+            solid('storeroom jamb', 10.5, 1.6, 1.1, 0.70, 3.2, 0.2, bronze)
+            solid('storeroom jamb', 10.5, 1.6, 4.1, 0.70, 3.2, 0.2, bronze)
+            solid('storeroom lintel', 10.5, 3.6, 2.6, 0.70, 0.8, 3.2, bronze)
+            part('Storeroom valance', 10.12, 3.6, 2.6, 0.08, 0.65, 2.8, basalt)
+            part('Storeroom light strip', 10.05, 3.28, 2.6, 0.06, 0.09, 1.75, amber)
+            part('Storeroom threshold', 10.5, 0.012, 2.6, 0.72, 0.024, 2.8, bronze)
         solid('front pier', side * 6.25, 2, 0, 9, 4, 0.5, basalt)
         solid('hatch jamb', side * 1.75, 1.6, 0, 0.4, 3.2, 0.9, bronze)
         solid('porch column', side * 3, 1.6, -2.8, 0.55, 3.2, 0.55, bronze)
@@ -388,6 +398,196 @@ def inn(basalt, frost, bronze):
         z, base = (4, 0.99) if x < 0 else (5.55, 1.21)
         cone('Tea urn', (x - 109, -500 - z, FLOOR + base + 0.24), 0.24, 0.48, bronze, 0.16)
         cone('Urn lid', (x - 109, -500 - z, FLOOR + base + 0.52), 0.18, 0.08, amber, 0.1)
+
+    inn_storeroom(part, solid, basalt, frost, bronze, amber)
+
+
+def inn_storeroom(part, solid, basalt, frost, bronze, amber):
+    ceramic = material('Storeroom basalt ceramic', (0.145, 0.202, 0.248), metal=0.12)
+    enamel = material('Storeroom seal glaze', (0.235, 0.330, 0.365), metal=0.14)
+    hollow = material('Storeroom breach hollow', (0.022, 0.028, 0.042))
+
+    # Attached east wing: local x = 10.75..21.75, z = 0.75..14.75, ceiling y = 4.0.
+    solid('storeroom north wall', 16.225, 2.0, 0.5, 11.05, 4.0, 0.5, basalt)
+    solid('storeroom south wall', 16.225, 2.0, 15.0, 11.05, 4.0, 0.5, basalt)
+    solid('storeroom east wall', 22.0, 2.0, 7.75, 0.5, 4.0, 15.0, basalt)
+
+    # High amber clerestory slit matches the main inn panes while keeping floor sightlines clear.
+    part('Storeroom amber pane', 16.25, 2.7, 0.21, 3.6, 0.22, 0.08, amber)
+    for x in (14.45, 16.25, 18.05):
+        part('Storeroom sash', x, 2.7, 0.15, 0.16, 0.56, 0.20, bronze)
+    for y in (2.48, 2.92):
+        part('Storeroom window trim', 16.25, y, 0.17, 3.76, 0.10, 0.16, bronze)
+
+    for z in (0.5, 7.75, 15.0):
+        solid('storeroom buttress', 22.0, 2.0, z, 1.0, 4.0, 0.85, bronze)
+    for x in (13.8, 18.65):
+        for z in (0.5, 15.0):
+            solid('storeroom buttress', x, 2.0, z, 0.85, 4.0, 0.90, bronze)
+
+    solid('storeroom roof', 16.75, 4.25, 7.75, 11.5, 0.5, 15.5, frost)
+    solid('storeroom ridge', 16.5, 4.70, 7.75, 4.4, 0.5, 15.0, basalt)
+    solid('storeroom ridge cap', 16.5, 5.05, 7.75, 4.8, 0.22, 15.4, frost)
+
+    for x, z, width, depth in [
+        (14.2, 3.0, 1.4, 0.55),
+        (16.5, 7.5, 1.5, 0.60),
+        (16.5, 11.0, 1.5, 0.55),
+    ]:
+        part('Inn hall lamp', x, 3.86, z, width, 0.28, depth, amber)
+
+    pod_mats = (ceramic, enamel, hollow, bronze, amber)
+    # Keep the central fight floor (x = 12.6..20.1, z = 2.4..10.5) unobstructed.
+    for x, z, facing, breach_cap in [
+        (17.5, 1.45, (0, 1), None),
+        (19.8, 1.45, (0, 1), (18.70, 1.75, 0.32)),
+        (20.95, 4.8, (-1, 0), None),
+        (20.95, 6.7, (-1, 0), None),
+        (20.95, 8.8, (-1, 0), (20.55, 7.80, -0.45)),
+        (20.95, 13.6, (-1, 0), None),
+        (11.75, 5.6, (1, 0), (11.85, 6.65, 0.40)),
+        (11.75, 9.8, (1, 0), None),
+        (11.75, 11.6, (1, 0), None),
+        (11.75, 13.6, (1, 0), None),
+    ]:
+        storage_pod(part, solid, x, z, facing, breach_cap, pod_mats)
+
+    cellar_hatch(part, solid, basalt, frost, bronze, amber)
+
+
+def storage_pod(part, solid, x, z, facing, breach_cap, mats):
+    ceramic, enamel, hollow, bronze, amber = mats
+    dx, dz = facing
+    solid('storage cradle', x, 0.14, z, 1.30, 0.28, 1.30, bronze)
+    height = 1.24 if breach_cap is not None else 1.56
+    cone(
+        'Flats solid Inn storage pod',
+        (-109 + x, -500 - z, FLOOR + 0.26 + height / 2),
+        0.56,
+        height,
+        ceramic,
+        top=0.48,
+    )
+    rib_heights = (0.60, 1.02) if breach_cap is not None else (0.60, 1.02, 1.44)
+    for idx, y in enumerate(rib_heights):
+        radius = 0.59 - idx * 0.025
+        cone(
+            'Storage pod rib',
+            (-109 + x, -500 - z, FLOOR + y),
+            radius,
+            0.09,
+            enamel if idx == 1 else bronze,
+            top=radius,
+        )
+
+    if breach_cap is None:
+        cone(
+            'Storage pod seal',
+            (-109 + x, -500 - z, FLOOR + 1.90),
+            0.50,
+            0.16,
+            enamel,
+            top=0.38,
+        )
+        part('Storage pod clamp', x, 2.00, z, 0.84, 0.08, 0.14, bronze)
+        part('Storage pod indicator', x + dx * 0.44, 1.88, z + dz * 0.44, 0.14, 0.06, 0.14, amber)
+        return
+
+    cone(
+        'Storage breach hollow',
+        (-109 + x, -500 - z, FLOOR + 1.48),
+        0.41,
+        0.10,
+        hollow,
+        top=0.41,
+    )
+    # Jagged ceramic rim shards leave the inward breach open while reading as split from the door.
+    perp_x, perp_z = -dz, dx
+    for side in (-1, 1):
+        shard = box(
+            'Storage pod shard',
+            (-109 + x + perp_x * side * 0.36, -500 - (z + perp_z * side * 0.36), FLOOR + 1.56),
+            (0.18, 0.24, 0.22),
+            ceramic,
+        )
+        shard.rotation_euler.y = side * 0.25
+    back_shard = box(
+        'Storage pod shard',
+        (-109 + x - dx * 0.36, -500 - (z - dz * 0.36), FLOOR + 1.59),
+        (0.26, 0.26, 0.28),
+        enamel,
+    )
+    back_shard.rotation_euler.x = dz * 0.22
+    back_shard.rotation_euler.y = -dx * 0.22
+
+    # Popped seal cap and split strap sit non-solid beside the cradle outside the clear fight floor.
+    cap_x, cap_z, tilt = breach_cap
+    cap = cone(
+        'Storage pod breached seal',
+        (-109 + cap_x, -500 - cap_z, FLOOR + 0.07),
+        0.40,
+        0.12,
+        enamel,
+        top=0.33,
+    )
+    cap.rotation_euler = (0.14, tilt * 0.35, tilt)
+    strap = box(
+        'Storage breached strap',
+        (-109 + cap_x + dx * 0.18, -500 - (cap_z + dz * 0.18), FLOOR + 0.04),
+        (0.46, 0.10, 0.06),
+        bronze,
+    )
+    strap.rotation_euler.z = tilt * 0.7
+
+
+def cellar_hatch(part, solid, basalt, frost, bronze, amber):
+    hx, hz = 16.5, 12.2
+    for side in (-1, 1):
+        px = hx + side * 2.8
+        solid('cellar arch pier', px, 2.0, hz, 0.55, 4.0, 0.70, basalt)
+        part('Cellar arch rib', px, 2.0, hz - 0.37, 0.18, 3.3, 0.08, bronze)
+        part('Cellar arch marker', px - side * 0.29, 1.85, hz, 0.06, 1.3, 0.14, amber)
+    solid('cellar arch lintel', hx, 3.65, hz, 6.15, 0.70, 0.70, bronze)
+    part('Cellar bulkhead panel', hx, 2.0, 14.69, 4.6, 3.4, 0.10, bronze)
+    for x in (hx - 1.5, hx, hx + 1.5):
+        part('Cellar bulkhead rib', x, 2.0, 14.62, 0.16, 3.2, 0.08, frost)
+    part('Cellar bulkhead stripe', hx, 2.75, 14.61, 3.2, 0.10, 0.06, amber)
+
+    part('Cellar hatch apron', hx, 0.012, hz, 3.1, 0.024, 3.1, basalt)
+    cone(
+        'Flats solid Inn cellar hatch',
+        (-109 + hx, -500 - hz, FLOOR + 0.14),
+        1.32,
+        0.28,
+        basalt,
+        top=1.18,
+    )
+    cone(
+        'Cellar hatch seal ring',
+        (-109 + hx, -500 - hz, FLOOR + 0.285),
+        1.14,
+        0.04,
+        amber,
+        top=1.12,
+    )
+    cone(
+        'Cellar hatch lid',
+        (-109 + hx, -500 - hz, FLOOR + 0.30),
+        1.03,
+        0.07,
+        bronze,
+        top=0.98,
+    )
+    part('Cellar hatch crossbar', hx, 0.36, hz, 1.84, 0.07, 0.20, frost)
+    part('Cellar hatch crossbar', hx, 0.36, hz, 0.20, 0.07, 1.84, frost)
+    cone('Cellar hatch hub', (-109 + hx, -500 - hz, FLOOR + 0.38), 0.26, 0.09, bronze, top=0.21)
+    part('Cellar hatch lock housing', hx, 0.37, hz - 0.85, 0.36, 0.12, 0.28, bronze)
+    part('Cellar hatch keyhole', hx, 0.435, hz - 0.85, 0.14, 0.03, 0.10, amber)
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            part(
+                'Cellar hatch clamp', hx + sx * 0.86, 0.24, hz + sz * 0.86, 0.18, 0.22, 0.18, bronze
+            )
 
 
 def cairn(box, ico, basalt, bronze, pale):

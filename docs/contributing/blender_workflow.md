@@ -325,6 +325,23 @@ All positions below are Bevy world coordinates in metres.
   including the line along Z = 200.
   Use the ground offset from the same model contract after landing.
 
+## Crossing Inn Storeroom
+
+Use the targeted `--listening-flats` commands above.
+Local coordinates inside `inn()` in `scripts/blender/crossing.py` offset from `(-109, -1.46, 500)` in Bevy world coordinates (`world_x = -109 + x`, `world_y = -1.46 + y`, `world_z = 500 + z`).
+All positions below are Bevy world coordinates in metres.
+
+- The storeroom occupies `X = -98.25` to `-87.25`, `Z = 500.75` to `514.75`,
+  sharing the `Y = -1.46` floor with a solid ceiling underside at `Y = 2.54` (`y = 4.0`).
+  Downward landing or ground probes inside the storeroom must start below `Y = 2.54` (for example `+ 2.6 m` above `Y = -1.46`) so they do not strike the roof.
+- An open doorway at `(-98.5, -1.46, 502.6)` (`Z = 501.2` to `504.0`, `3.2 m` clear height) links the common room directly to the storeroom north of the keeper's counter.
+- Keep the central fight floor clear within `X = -96.4` to `-88.9`,
+  `Z = 502.4` to `510.5`,
+  and reserve `(-92.0, -1.46, 508.0)` (adding the Relay roach ground offset) for the single ordinary roach,
+  which keeps it beyond sight range and behind solid walls from the keeper and all three bedrooms.
+- The framed sealed cellar hatch sits at `INN_CELLAR_HATCH` (`(-92.5, -1.46, 512.2)` in [the crossing module](../../src/crossing/crossing.rs)),
+  with `INN_CELLAR_HATCH_RETURN` at `(-92.5, -1.46, 509.8)` facing north (`yaw = 0.0`) on the clear floor `2.4 m` in front of the hatch and `1.2 m` aisles passing both sides of the coaming.
+
 ## Power casting
 
 Pass `-- --powers` to regenerate the shared cast gesture on the existing character rig
