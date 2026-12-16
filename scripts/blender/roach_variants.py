@@ -586,19 +586,21 @@ def _reset_pose(rig):
 
 
 def _charger_materials():
-    # Rich faceted chestnut shell matching art/concepts/charger-roach-bellows.png.
-    shell = material('Charger carapace', (0.34, 0.125, 0.052), metal=0.20)
-    shell.node_tree.nodes.get('Principled BSDF').inputs['Roughness'].default_value = 0.52
-    # Warm worn copper-amber rim restricted to the thin leading bevel of each overlapping plate.
-    rim = material('Charger worn rim', (0.68, 0.30, 0.065), emission=0.14, metal=0.16)
-    rim.node_tree.nodes.get('Principled BSDF').inputs['Roughness'].default_value = 0.44
+    # Rich faceted chestnut-mahogany chitin inspired by hissing cockroaches
+    # and art/concepts/charger-roach-bellows.png.
+    shell = material('Charger carapace', (0.36, 0.115, 0.045), metal=0.18)
+    shell.node_tree.nodes.get('Principled BSDF').inputs['Roughness'].default_value = 0.46
+    # Subtle burnished russet-copper rim restricted to a thin ~1.5 cm chamfered front edge
+    # (no self-emission so it never reads as a painted stripe in dim lighting).
+    rim = material('Charger worn rim', (0.48, 0.175, 0.055), emission=0.0, metal=0.22)
+    rim.node_tree.nodes.get('Principled BSDF').inputs['Roughness'].default_value = 0.36
     # Deep shadowed dark bellows gaps between plates.
-    gap = material('Charger gap dark', (0.018, 0.013, 0.012), metal=0.05)
+    gap = material('Charger gap dark', (0.015, 0.010, 0.009), metal=0.05)
     gap.node_tree.nodes.get('Principled BSDF').inputs['Roughness'].default_value = 0.88
-    dark = material('Charger limbs', (0.095, 0.055, 0.038), metal=0.16)
-    dark.node_tree.nodes.get('Principled BSDF').inputs['Roughness'].default_value = 0.58
-    joint = material('Charger limb highlight', (0.18, 0.095, 0.055), metal=0.20)
-    joint.node_tree.nodes.get('Principled BSDF').inputs['Roughness'].default_value = 0.50
+    dark = material('Charger limbs', (0.095, 0.052, 0.036), metal=0.16)
+    dark.node_tree.nodes.get('Principled BSDF').inputs['Roughness'].default_value = 0.54
+    joint = material('Charger limb highlight', (0.18, 0.088, 0.048), metal=0.20)
+    joint.node_tree.nodes.get('Principled BSDF').inputs['Roughness'].default_value = 0.46
     eye = material('Amber eyes', (1.0, 0.46, 0.05), emission=5.2)
     return shell, rim, gap, dark, joint, eye
 
@@ -663,28 +665,29 @@ def _build_charger_meshes(rig, mats):
         -0.13,
     )
 
-    # Plate 1 — Rounded leading hood plate (no flared shovel!), crisp narrow warm worn front rim.
+    # Plate 1 — Rounded leading hood plate (no flared shovel!), thin ~1.5 cm worn front bevel.
     # Raised slightly over the brow so both glowing amber eyes shine clearly underneath.
     front_stations = (
         (-0.74, 0.25, -0.055, 0.055, 0.72),
-        (-0.70, 0.33, -0.055, 0.105, 0.68),
-        (-0.56, 0.42, -0.055, 0.175, 0.65),
-        (-0.38, 0.44, -0.060, 0.185, 0.65),
-        (-0.27, 0.41, -0.065, 0.155, 0.68),
+        (-0.725, 0.29, -0.055, 0.078, 0.70),
+        (-0.63, 0.39, -0.055, 0.148, 0.66),
+        (-0.48, 0.44, -0.058, 0.185, 0.65),
+        (-0.34, 0.43, -0.062, 0.175, 0.66),
+        (-0.26, 0.40, -0.068, 0.145, 0.68),
     )
     plate_front = _arched_plate(
         'Bellows plate front', front_stations, 0.044, plate_mats, rim_rows=1, arch_steps=8
     )
     _skin(plate_front, rig, 'PlateFront')
 
-    # Plate 2 — Stepped overlapping middle bellows arch rising clearly above Plate 1
-    # with a thin warm worn rim and a deep dark shadowed overhang gap beneath its leading lip.
+    # Plate 2 — Stepped overlapping middle bellows tergite rising cleanly above Plate 1
+    # with a thin ~1.8 cm worn front bevel and a deep dark shadowed overhang gap beneath it.
     mid_stations = (
         (-0.38, 0.49, -0.035, 0.275, 0.64),
-        (-0.33, 0.52, -0.035, 0.295, 0.63),
-        (-0.16, 0.54, -0.040, 0.305, 0.63),
-        (0.02, 0.53, -0.045, 0.280, 0.65),
-        (0.12, 0.49, -0.055, 0.245, 0.68),
+        (-0.362, 0.505, -0.035, 0.286, 0.63),
+        (-0.22, 0.54, -0.038, 0.308, 0.63),
+        (-0.04, 0.535, -0.042, 0.290, 0.64),
+        (0.08, 0.50, -0.052, 0.252, 0.67),
     )
     plate_mid = _arched_plate(
         'Bellows plate mid', mid_stations, 0.050, plate_mats, rim_rows=1, arch_steps=8
@@ -694,10 +697,10 @@ def _build_charger_meshes(rig, mats):
     # Plate 3 — Broad faceted rear carapace stepping cleanly above Plate 2, tapering to the tail.
     rear_stations = (
         (-0.02, 0.58, -0.020, 0.375, 0.62),
-        (0.04, 0.60, -0.020, 0.395, 0.61),
-        (0.24, 0.60, -0.020, 0.390, 0.61),
-        (0.48, 0.54, -0.025, 0.340, 0.63),
-        (0.70, 0.40, -0.035, 0.235, 0.67),
+        (-0.002, 0.592, -0.020, 0.386, 0.61),
+        (0.18, 0.605, -0.020, 0.395, 0.61),
+        (0.42, 0.56, -0.024, 0.355, 0.62),
+        (0.66, 0.43, -0.034, 0.255, 0.66),
         (0.88, 0.18, -0.045, 0.095, 0.76),
     )
     plate_rear = _arched_plate(
