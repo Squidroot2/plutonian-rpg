@@ -251,6 +251,24 @@ fn enemy_stats_for(
                 xp: definition.xp(),
             })
         }
+        EnemyArchetype::ChargerRoach => {
+            let body = definition.body();
+            let charge = definition.charge();
+            let rush_seconds = charge.range / charge.rush_speed;
+            Ok(EnemyStats {
+                archetype,
+                name: body.name,
+                level: body.level,
+                health: u32::from(body.health),
+                defense: 0,
+                damage: charge.damage,
+                cadence: Cadence {
+                    first_hit_s: f64::from(charge.windup + rush_seconds),
+                    interval_s: f64::from(charge.windup + rush_seconds + charge.recovery),
+                },
+                xp: definition.xp(),
+            })
+        }
         EnemyArchetype::Hushcap => {
             let body = definition.body();
             let spit = definition.spit();
@@ -861,6 +879,25 @@ mod tests {
                     behavior: Roach(
                         speed_mps: 1.0,
                         bite: (range_m: 1.0, windup_seconds: 0.5, recovery_seconds: 0.5, damage: 10),
+                    ),
+                ),
+                (
+                    id: "charger_roach",
+                    level: 2,
+                    name: "Fixture Charger",
+                    health: 34,
+                    xp: 40,
+                    loot: [],
+                    behavior: ChargerRoach(
+                        charge: (
+                            speed_mps: 1.0,
+                            rush_speed_mps: 2.0,
+                            range_m: 2.0,
+                            windup_seconds: 0.5,
+                            recovery_seconds: 0.5,
+                            wall_recovery_seconds: 1.0,
+                            damage: 15,
+                        ),
                     ),
                 ),
                 (

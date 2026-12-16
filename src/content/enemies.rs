@@ -1,5 +1,6 @@
 use super::{Catalog, ContentId, Items, positive};
 use crate::{
+    charger_roach::Charge,
     combat::HealthRecovery,
     enemy::{Bite, EnemyBody, GroundMelee, GroundMovement, LootEntry, ranged::Spit},
     inventory::Pickup,
@@ -18,6 +19,7 @@ pub(crate) enum EnemyArchetype {
     Sawjaw,
     Broodmother,
     Roach,
+    ChargerRoach,
     Hushcap,
     Guard,
 }
@@ -31,6 +33,7 @@ impl EnemyArchetype {
             Self::Sawjaw => "sawjaw",
             Self::Broodmother => "broodmother",
             Self::Roach => "relay_roach",
+            Self::ChargerRoach => "charger_roach",
             Self::Hushcap => "hushcap",
             Self::Guard => "outpost_guard",
         })
@@ -136,6 +139,9 @@ enum Behavior {
         speed_mps: f32,
         bite: Bite,
     },
+    ChargerRoach {
+        charge: Charge,
+    },
     Hushcap {
         spit: Spit,
     },
@@ -165,6 +171,7 @@ impl EnemyDefinition {
             Behavior::Sawjaw { .. } => EnemyArchetype::Sawjaw,
             Behavior::Broodmother { .. } => EnemyArchetype::Broodmother,
             Behavior::Roach { .. } => EnemyArchetype::Roach,
+            Behavior::ChargerRoach { .. } => EnemyArchetype::ChargerRoach,
             Behavior::Hushcap { .. } => EnemyArchetype::Hushcap,
             Behavior::Guard { .. } => EnemyArchetype::Guard,
         }
@@ -238,6 +245,13 @@ impl EnemyDefinition {
         }
     }
 
+    pub(crate) fn charge(&self) -> Charge {
+        match self.behavior {
+            Behavior::ChargerRoach { charge } => charge,
+            _ => unreachable!("only Charger roaches use charge attacks"),
+        }
+    }
+
     fn validate(&self, items: &Items) -> Result<(), String> {
         if !self.level.is_valid() {
             return Err(format!("Enemy level must be in 1..={MAX_LEVEL}"));
@@ -291,6 +305,7 @@ impl EnemyDefinition {
             | Behavior::GulletMoth { speed_mps, bite }
             | Behavior::Sawjaw { speed_mps, bite }
             | Behavior::Roach { speed_mps, bite } => positive(speed_mps) && bite.is_valid(),
+            Behavior::ChargerRoach { charge } => charge.is_valid(),
             Behavior::Guard { speed_mps } => positive(speed_mps),
             Behavior::Hushcap { spit } => spit.is_valid(),
         };
