@@ -597,11 +597,13 @@ mod tests {
         ))
         .expect("syntactically valid interior shot");
         let explicit: Shot = ron::from_str(&format!(
-            "#![enable(implicit_some)] (mount: Interior, interior: ({framing}, fov_degrees: 55.0))"
+            "#![enable(implicit_some)] (mount: Interior, interior: ({framing}, fov_degrees: {DEFAULT_INTERIOR_FOV_DEGREES:?}))"
         ))
         .expect("syntactically valid interior shot");
+        let defaulted_fov = defaulted.interior.expect("defaulted camera").fov_degrees;
+        assert_eq!(defaulted_fov, DEFAULT_INTERIOR_FOV_DEGREES);
         assert_eq!(
-            defaulted.interior.expect("defaulted camera").fov_degrees,
+            defaulted_fov,
             explicit.interior.expect("explicit camera").fov_degrees,
         );
     }
