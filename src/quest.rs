@@ -500,7 +500,11 @@ impl QuestProgress {
 /// so any starting value behaves (the first comparison always refreshes).
 const INITIAL_REVISION: u64 = 0;
 
-#[derive(Resource, Default, Clone)]
+/// Most quests that can be tracked at once.
+/// Tracking another quest evicts the earliest tracked one.
+pub(crate) const MAX_TRACKED_QUESTS: usize = 3;
+
+#[derive(Resource, Clone)]
 pub(crate) struct QuestJournal {
     catalog: QuestCatalog,
     layout: WorldLayout,
@@ -509,11 +513,37 @@ pub(crate) struct QuestJournal {
     dead_npcs: BTreeSet<NpcId>,
     pending_completion_xp: u64,
     cavern_defeats: BTreeSet<ContentId>,
+    /// Tracked quest IDs in tracking order, oldest first.
+    /// Each entry was active when tracked; terminal quests are removed
+    /// as actions settle. Runtime-only state: restored journals start
+    /// with nothing tracked.
+    tracked: Vec<String>,
+    /// Whether newly started quests join `tracked` automatically.
+    /// A runtime preference only; changing it never rewrites
+    /// the current tracked list.
+    auto_track: bool,
     /// Transient runtime counter, never serialized.
     /// Bumped by the mutators only when journal progress actually changes,
     /// so UI gates can compare it against a `Local` copy
     /// instead of Bevy change ticks.
     revision: u64,
+}
+
+impl Default for QuestJournal {
+    fn default() -> Self {
+        Self {
+            catalog: QuestCatalog::default(),
+            layout: WorldLayout::default(),
+            progress: BTreeMap::new(),
+            occurred: BTreeSet::new(),
+            dead_npcs: BTreeSet::new(),
+            pending_completion_xp: 0,
+            cavern_defeats: BTreeSet::new(),
+            tracked: Vec::new(),
+            auto_track: true,
+            revision: INITIAL_REVISION,
+        }
+    }
 }
 
 #[derive(
@@ -570,9 +600,20 @@ enum SavedOutcome {
 
 impl QuestJournal {
     pub(crate) fn new(catalog: QuestCatalog, layout: WorldLayout) -> Self {
+        Self::new_with_auto_track(catalog, layout, true)
+    }
+
+    /// Create a fresh journal, honoring the auto-tracking preference
+    /// before SessionStart quests settle into the tracked list.
+    pub(crate) fn new_with_auto_track(
+        catalog: QuestCatalog,
+        layout: WorldLayout,
+        auto_track: bool,
+    ) -> Self {
         let mut journal = Self {
             catalog,
             layout,
+            auto_track,
             revision: INITIAL_REVISION,
             ..default()
         };
@@ -663,6 +704,11 @@ impl QuestJournal {
         if journal.has_occurred(QuestAction::ReturnedThroughRelayHatch) {
             journal.offer_cavern_report();
         }
+        // The restore-time record above may have started a quest, and
+        // settling it would auto-track that quest. Restoring never
+        // applies auto-tracking to existing entries, so the tracked
+        // list starts empty however the restore-time record settled.
+        journal.tracked.clear();
         // The single INITIAL_REVISION assignment, after the restore-time
         // record above may have bumped it: loading refreshes journal-driven
         // UI through state changes, so a restored journal starts initial.
@@ -755,6 +801,144 @@ impl QuestJournal {
 
     fn bump_revision(&mut self) {
         self.revision = self.revision.wrapping_add(1);
+    }
+
+    /// Tracked quest IDs in tracking order, oldest first.
+    /// Holds at most `MAX_TRACKED_QUESTS` distinct active quests;
+    /// consumers wanting the newest first read it in reverse.
+    #[allow(
+        dead_code,
+        reason = "exercised by quest unit tests; consumed by Quest Log and HUD tracking (#701, #702)"
+    )]
+    pub(crate) fn tracked_quests(&self) -> &[String] {
+        &self.tracked
+    }
+
+    pub(crate) fn is_tracked(&self, id: &str) -> bool {
+        self.tracked.iter().any(|tracked| tracked.as_str() == id)
+    }
+
+    #[allow(
+        dead_code,
+        reason = "exercised by quest unit tests; consumed by Settings and loading (#700)"
+    )]
+    pub(crate) fn auto_track_enabled(&self) -> bool {
+        self.auto_track
+    }
+
+    /// Set whether newly started quests are tracked automatically.
+    /// Affects future activations only: the current tracked list is
+    /// never rewritten, and the preference alone never bumps the revision.
+    #[allow(
+        dead_code,
+        reason = "exercised by quest unit tests; consumed by Settings and loading (#700)"
+    )]
+    pub(crate) fn set_auto_track_enabled(&mut self, enabled: bool) {
+        self.auto_track = enabled;
+    }
+
+    /// Track an active quest as the newest tracked quest.
+    /// Tracking a fourth quest evicts the earliest tracked one,
+    /// including manually tracked quests. Checking an already tracked
+    /// quest, or one that is unknown, unstarted, completed, or failed,
+    /// changes nothing. Returns whether the tracked list changed;
+    /// only actual changes bump the revision.
+    #[allow(
+        dead_code,
+        reason = "exercised by quest unit tests; consumed by Quest Log checkboxes (#701)"
+    )]
+    pub(crate) fn track_quest(&mut self, id: &str) -> bool {
+        if self.is_tracked(id) || self.status(id) != Some(QuestStatus::Active) {
+            return false;
+        }
+        let changed = self.add_tracked(id);
+        if changed {
+            self.bump_revision();
+        }
+        changed
+    }
+
+    /// Stop tracking a quest. Removing a tracked quest never backfills
+    /// its slot with another quest. Returns whether the list changed.
+    #[allow(
+        dead_code,
+        reason = "exercised by quest unit tests; consumed by Quest Log checkboxes (#701)"
+    )]
+    pub(crate) fn untrack_quest(&mut self, id: &str) -> bool {
+        let Some(position) = self
+            .tracked
+            .iter()
+            .position(|tracked| tracked.as_str() == id)
+        else {
+            return false;
+        };
+        self.tracked.remove(position);
+        self.bump_revision();
+        true
+    }
+
+    /// Check an untracked active quest or uncheck a tracked one.
+    /// Returns whether the tracked list changed.
+    #[allow(
+        dead_code,
+        reason = "exercised by quest unit tests; consumed by Quest Log checkboxes (#701)"
+    )]
+    pub(crate) fn toggle_tracked(&mut self, id: &str) -> bool {
+        if self.is_tracked(id) {
+            self.untrack_quest(id)
+        } else {
+            self.track_quest(id)
+        }
+    }
+
+    /// Append a quest as the newest tracked quest, evicting the
+    /// earliest tracked quest when the list is full.
+    /// Returns false without changes when already tracked.
+    fn add_tracked(&mut self, id: &str) -> bool {
+        if self.is_tracked(id) {
+            return false;
+        }
+        self.tracked.push(id.to_owned());
+        if self.tracked.len() > MAX_TRACKED_QUESTS {
+            self.tracked.remove(0);
+        }
+        true
+    }
+
+    /// Reconcile the tracked list after an action settles.
+    /// Terminal tracked quests are removed without backfilling.
+    /// When auto-tracking is on, quests that started during the settle
+    /// and are still active join in catalog order. Additions happen
+    /// only here, after settling, so a quest that started and resolved
+    /// within the same action is never tracked and cannot evict a
+    /// surviving quest. Objective changes alone never reach this path
+    /// with a new start, so they cannot reorder or recheck a quest.
+    /// Returns whether the tracked list changed.
+    fn sync_tracking(&mut self, started_before: &BTreeSet<String>) -> bool {
+        let mut changed = false;
+        let tracked_before = self.tracked.len();
+        let tracked = std::mem::take(&mut self.tracked);
+        self.tracked = tracked
+            .into_iter()
+            .filter(|id| self.status(id) == Some(QuestStatus::Active))
+            .collect();
+        changed |= self.tracked.len() != tracked_before;
+        if self.auto_track {
+            let new_active: Vec<String> = self
+                .catalog
+                .0
+                .iter()
+                .filter(|quest| {
+                    !started_before.contains(&quest.id)
+                        && self.status(&quest.id) == Some(QuestStatus::Active)
+                })
+                .map(|quest| quest.id.clone())
+                .collect();
+            for id in &new_active {
+                changed |= self.add_tracked(id);
+            }
+        }
+        changed
     }
 
     /// Drain XP from new completions. Checkpoints store the resulting player XP.
@@ -892,8 +1076,11 @@ impl QuestJournal {
 
     // Resolve persistent conditions against a snapshot each pass so a catalog's
     // file order does not change which edge wins.
-    // Returns whether any quest started, was credited, or advanced.
+    // Returns whether any quest started, was credited, advanced, or
+    // changed tracking. Tracking settles after progression, so transient
+    // starts that resolve within this call are never tracked.
     fn settle(&mut self, trigger: Option<Condition>) -> bool {
+        let started_before: BTreeSet<String> = self.progress.keys().cloned().collect();
         let mut changed = false;
         loop {
             let mut starts = Vec::new();
@@ -970,6 +1157,7 @@ impl QuestJournal {
                 self.pending_completion_xp += u64::from(earned);
             }
         }
+        changed |= self.sync_tracking(&started_before);
         changed
     }
 }
@@ -2491,6 +2679,755 @@ mod tests {
             restored.revision(),
             QuestJournal::new(journal.catalog, WorldLayout::Campaign).revision(),
             "snapshot restore starts at the initial revision"
+        );
+    }
+
+    /// A two-objective quest for tracking tests: `advance_on` moves
+    /// step to finish, `complete_on` completes from finish.
+    fn tracking_quest(
+        id: &str,
+        starts_when: Vec<Condition>,
+        advance_on: QuestAction,
+        complete_on: QuestAction,
+    ) -> QuestDefinition {
+        QuestDefinition {
+            id: id.into(),
+            title: "Tracking Quest".into(),
+            summary: "Summary".into(),
+            completion: "Done".into(),
+            completion_xp: 10,
+            outpost_only: false,
+            requires_beacon: false,
+            depends_on: Vec::new(),
+            critical: false,
+            starts_when,
+            first_objective: "step".into(),
+            interrupts: Vec::new(),
+            objectives: vec![
+                Objective {
+                    id: "step".into(),
+                    title: "Step".into(),
+                    directions: "Directions".into(),
+                    transitions: vec![Transition {
+                        when: Condition::Action(advance_on),
+                        to: Destination::Objective("finish".into()),
+                        credit: true,
+                        credit_early: false,
+                    }],
+                },
+                Objective {
+                    id: "finish".into(),
+                    title: "Finish".into(),
+                    directions: "Directions".into(),
+                    transitions: vec![Transition {
+                        when: Condition::Action(complete_on),
+                        to: Destination::Complete,
+                        credit: true,
+                        credit_early: false,
+                    }],
+                },
+            ],
+        }
+    }
+
+    /// A quest whose first objective settles as soon as it starts,
+    /// so it resolves within the same action that started it.
+    fn immediately_resolving_quest(id: &str, to: Destination) -> QuestDefinition {
+        QuestDefinition {
+            id: id.into(),
+            title: "Transient Quest".into(),
+            summary: "Summary".into(),
+            completion: "Done".into(),
+            completion_xp: 10,
+            outpost_only: false,
+            requires_beacon: false,
+            depends_on: Vec::new(),
+            critical: false,
+            starts_when: vec![Condition::Action(QuestAction::DiscoveredInn)],
+            first_objective: "step".into(),
+            interrupts: Vec::new(),
+            objectives: vec![Objective {
+                id: "step".into(),
+                title: "Step".into(),
+                directions: "Directions".into(),
+                transitions: vec![Transition {
+                    when: Condition::Occurred(QuestAction::DiscoveredInn),
+                    to,
+                    credit: true,
+                    credit_early: false,
+                }],
+            }],
+        }
+    }
+
+    fn journal_with_tracking_quests(extra: Vec<QuestDefinition>, auto_track: bool) -> QuestJournal {
+        let mut catalog = test_journal().catalog;
+        catalog.0.extend(extra);
+        catalog.validate().expect("valid tracking test catalog");
+        QuestJournal::new_with_auto_track(catalog, WorldLayout::Campaign, auto_track)
+    }
+
+    fn tracked_ids(journal: &QuestJournal) -> Vec<&str> {
+        journal
+            .tracked_quests()
+            .iter()
+            .map(|id| id.as_str())
+            .collect()
+    }
+
+    #[test]
+    fn fresh_journal_tracks_session_start_quests_in_catalog_order() {
+        let plain = test_journal();
+        assert!(plain.auto_track_enabled());
+        assert_eq!(tracked_ids(&plain), [LAST_LIGHT]);
+
+        let journal = journal_with_tracking_quests(
+            vec![
+                tracking_quest(
+                    "tracking_alpha",
+                    vec![Condition::SessionStart],
+                    QuestAction::LegacyNemiSamples,
+                    QuestAction::AteBraisedWorm,
+                ),
+                tracking_quest(
+                    "tracking_beta",
+                    vec![Condition::SessionStart],
+                    QuestAction::SpokeToAuditor,
+                    QuestAction::DebriefedAuditor,
+                ),
+            ],
+            true,
+        );
+        assert_eq!(journal.status("tracking_alpha"), Some(QuestStatus::Active));
+        assert_eq!(
+            tracked_ids(&journal),
+            [LAST_LIGHT, "tracking_alpha", "tracking_beta"]
+        );
+    }
+
+    #[test]
+    fn auto_tracking_off_before_session_start_leaves_quests_untracked() {
+        let journal = journal_with_tracking_quests(
+            vec![tracking_quest(
+                "tracking_alpha",
+                vec![Condition::SessionStart],
+                QuestAction::LegacyNemiSamples,
+                QuestAction::AteBraisedWorm,
+            )],
+            false,
+        );
+        assert!(!journal.auto_track_enabled());
+        assert_eq!(journal.status(LAST_LIGHT), Some(QuestStatus::Active));
+        assert_eq!(journal.status("tracking_alpha"), Some(QuestStatus::Active));
+        assert!(tracked_ids(&journal).is_empty());
+
+        let mut journal = journal;
+        assert!(journal.track_quest(LAST_LIGHT));
+        assert_eq!(tracked_ids(&journal), [LAST_LIGHT]);
+    }
+
+    #[test]
+    fn simultaneous_starts_track_in_catalog_order_and_evict_the_oldest() {
+        let mut journal = journal_with_tracking_quests(
+            vec![
+                tracking_quest(
+                    "tracking_alpha",
+                    vec![Condition::SessionStart],
+                    QuestAction::LegacyNemiSamples,
+                    QuestAction::AteBraisedWorm,
+                ),
+                tracking_quest(
+                    "tracking_beta",
+                    vec![Condition::SessionStart],
+                    QuestAction::SpokeToAuditor,
+                    QuestAction::DebriefedAuditor,
+                ),
+                tracking_quest(
+                    "tracking_gamma",
+                    vec![Condition::Action(QuestAction::DiscoveredInn)],
+                    QuestAction::GreetedVey,
+                    QuestAction::GreetedTovan,
+                ),
+                tracking_quest(
+                    "tracking_delta",
+                    vec![Condition::Action(QuestAction::DiscoveredInn)],
+                    QuestAction::GreetedOrla,
+                    QuestAction::ReportedIseraWalk,
+                ),
+            ],
+            true,
+        );
+        assert_eq!(
+            tracked_ids(&journal),
+            [LAST_LIGHT, "tracking_alpha", "tracking_beta"]
+        );
+
+        let revision = journal.revision();
+        journal.record(QuestAction::DiscoveredInn);
+        assert_eq!(journal.status("tracking_gamma"), Some(QuestStatus::Active));
+        assert_eq!(journal.status("tracking_delta"), Some(QuestStatus::Active));
+        // Gamma joined before delta (catalog order), evicting the
+        // last light and then alpha as each fourth addition landed.
+        assert_eq!(
+            tracked_ids(&journal),
+            ["tracking_beta", "tracking_gamma", "tracking_delta"]
+        );
+        assert_eq!(
+            journal.revision(),
+            revision.wrapping_add(1),
+            "one action bumps the revision once, however much tracking changed"
+        );
+        assert_eq!(journal.take_completion_xp(), 0);
+    }
+
+    #[test]
+    fn tracking_a_fourth_quest_manually_evicts_the_oldest_tracked_quest() {
+        let mut journal = journal_with_tracking_quests(
+            vec![
+                tracking_quest(
+                    "tracking_alpha",
+                    vec![Condition::SessionStart],
+                    QuestAction::LegacyNemiSamples,
+                    QuestAction::AteBraisedWorm,
+                ),
+                tracking_quest(
+                    "tracking_beta",
+                    vec![Condition::SessionStart],
+                    QuestAction::SpokeToAuditor,
+                    QuestAction::DebriefedAuditor,
+                ),
+                tracking_quest(
+                    "tracking_gamma",
+                    vec![Condition::Action(QuestAction::DiscoveredInn)],
+                    QuestAction::GreetedVey,
+                    QuestAction::GreetedTovan,
+                ),
+            ],
+            false,
+        );
+        assert!(journal.track_quest(LAST_LIGHT));
+        assert!(journal.track_quest("tracking_alpha"));
+        assert!(journal.track_quest("tracking_beta"));
+        assert_eq!(
+            tracked_ids(&journal),
+            [LAST_LIGHT, "tracking_alpha", "tracking_beta"]
+        );
+
+        journal.record(QuestAction::DiscoveredInn);
+        assert_eq!(journal.status("tracking_gamma"), Some(QuestStatus::Active));
+        assert_eq!(
+            tracked_ids(&journal),
+            [LAST_LIGHT, "tracking_alpha", "tracking_beta"],
+            "auto-tracking off leaves the new quest untracked"
+        );
+
+        assert!(journal.track_quest("tracking_gamma"));
+        assert_eq!(
+            tracked_ids(&journal),
+            ["tracking_alpha", "tracking_beta", "tracking_gamma"],
+            "the manually checked oldest quest is evicted for a fourth"
+        );
+        assert!(!journal.is_tracked(LAST_LIGHT));
+    }
+
+    #[test]
+    fn unchecking_and_rechecking_makes_a_quest_the_newest_tracked() {
+        let mut journal = journal_with_tracking_quests(
+            vec![
+                tracking_quest(
+                    "tracking_alpha",
+                    vec![Condition::SessionStart],
+                    QuestAction::LegacyNemiSamples,
+                    QuestAction::AteBraisedWorm,
+                ),
+                tracking_quest(
+                    "tracking_beta",
+                    vec![Condition::SessionStart],
+                    QuestAction::SpokeToAuditor,
+                    QuestAction::DebriefedAuditor,
+                ),
+            ],
+            true,
+        );
+        assert_eq!(
+            tracked_ids(&journal),
+            [LAST_LIGHT, "tracking_alpha", "tracking_beta"]
+        );
+
+        let revision = journal.revision();
+        assert!(journal.untrack_quest("tracking_alpha"));
+        assert_eq!(tracked_ids(&journal), [LAST_LIGHT, "tracking_beta"]);
+        assert_eq!(journal.revision(), revision.wrapping_add(1));
+
+        assert!(journal.track_quest("tracking_alpha"));
+        assert_eq!(
+            tracked_ids(&journal),
+            [LAST_LIGHT, "tracking_beta", "tracking_alpha"],
+            "rechecking makes the quest newest"
+        );
+        assert_eq!(journal.revision(), revision.wrapping_add(2));
+
+        // Checking an already tracked quest does not reorder it newest.
+        assert!(!journal.track_quest(LAST_LIGHT));
+        assert_eq!(
+            tracked_ids(&journal),
+            [LAST_LIGHT, "tracking_beta", "tracking_alpha"]
+        );
+        assert_eq!(journal.revision(), revision.wrapping_add(2));
+    }
+
+    #[test]
+    fn duplicate_and_invalid_tracking_requests_change_nothing() {
+        let mut journal = test_journal();
+        assert_eq!(tracked_ids(&journal), [LAST_LIGHT]);
+        let revision = journal.revision();
+
+        assert!(!journal.track_quest(LAST_LIGHT), "duplicate check");
+        assert!(!journal.track_quest("missing_quest"), "unknown quest");
+        assert!(!journal.track_quest(OLD_RELAY), "unstarted quest");
+        assert!(!journal.untrack_quest(OLD_RELAY), "not tracked");
+        assert!(!journal.untrack_quest("missing_quest"), "unknown uncheck");
+        assert!(!journal.toggle_tracked("missing_quest"));
+        assert!(!journal.toggle_tracked(OLD_RELAY), "unstarted toggle");
+        assert_eq!(tracked_ids(&journal), [LAST_LIGHT]);
+        assert_eq!(journal.revision(), revision);
+
+        assert!(journal.toggle_tracked(LAST_LIGHT), "toggle unchecks");
+        assert!(tracked_ids(&journal).is_empty());
+        assert_eq!(journal.revision(), revision.wrapping_add(1));
+        assert!(journal.toggle_tracked(LAST_LIGHT), "toggle rechecks");
+        assert_eq!(tracked_ids(&journal), [LAST_LIGHT]);
+        assert_eq!(journal.revision(), revision.wrapping_add(2));
+
+        // A completed quest can no longer be tracked.
+        for action in [
+            QuestAction::TalkedToNemi,
+            QuestAction::RecoveredCore,
+            QuestAction::ReturnedCore,
+        ] {
+            journal.record(action);
+        }
+        assert!(journal.is_complete(LAST_LIGHT));
+        assert!(!journal.is_tracked(LAST_LIGHT));
+        let revision = journal.revision();
+        assert!(!journal.track_quest(LAST_LIGHT));
+        assert!(!journal.toggle_tracked(LAST_LIGHT));
+        assert_eq!(journal.revision(), revision);
+    }
+
+    #[test]
+    fn auto_tracking_preference_only_affects_future_activations() {
+        let mut journal = journal_with_tracking_quests(
+            vec![
+                tracking_quest(
+                    "tracking_gamma",
+                    vec![Condition::Action(QuestAction::DiscoveredInn)],
+                    QuestAction::GreetedVey,
+                    QuestAction::GreetedTovan,
+                ),
+                tracking_quest(
+                    "tracking_delta",
+                    vec![Condition::Action(QuestAction::LegacyNemiSamples)],
+                    QuestAction::GreetedOrla,
+                    QuestAction::ReportedIseraWalk,
+                ),
+            ],
+            true,
+        );
+        assert_eq!(tracked_ids(&journal), [LAST_LIGHT]);
+
+        let revision = journal.revision();
+        journal.set_auto_track_enabled(false);
+        assert!(!journal.auto_track_enabled());
+        assert_eq!(tracked_ids(&journal), [LAST_LIGHT]);
+        assert_eq!(
+            journal.revision(),
+            revision,
+            "the preference alone must not notify revision consumers"
+        );
+
+        journal.record(QuestAction::DiscoveredInn);
+        assert_eq!(journal.status("tracking_gamma"), Some(QuestStatus::Active));
+        assert_eq!(
+            tracked_ids(&journal),
+            [LAST_LIGHT],
+            "activations while off are not tracked"
+        );
+
+        journal.set_auto_track_enabled(true);
+        assert_eq!(
+            tracked_ids(&journal),
+            [LAST_LIGHT],
+            "turning it back on does not retroactively track gamma"
+        );
+
+        journal.record(QuestAction::LegacyNemiSamples);
+        assert_eq!(journal.status("tracking_delta"), Some(QuestStatus::Active));
+        assert_eq!(tracked_ids(&journal), [LAST_LIGHT, "tracking_delta"]);
+        assert!(!journal.is_tracked("tracking_gamma"));
+    }
+
+    #[test]
+    fn objective_advancement_never_reorders_or_tracks_a_quest() {
+        let mut tracked = journal_with_tracking_quests(
+            vec![tracking_quest(
+                "tracking_alpha",
+                vec![Condition::SessionStart],
+                QuestAction::AteBraisedWorm,
+                QuestAction::DebriefedAuditor,
+            )],
+            true,
+        );
+        assert_eq!(tracked_ids(&tracked), [LAST_LIGHT, "tracking_alpha"]);
+        tracked.record(QuestAction::TalkedToNemi);
+        assert!(
+            matches!(
+                tracked.progress[LAST_LIGHT].outcome,
+                QuestOutcome::Active(1)
+            ),
+            "the last light objective advanced"
+        );
+        assert_eq!(tracked_ids(&tracked), [LAST_LIGHT, "tracking_alpha"]);
+        tracked.record(QuestAction::AteBraisedWorm);
+        assert!(
+            matches!(
+                tracked.progress["tracking_alpha"].outcome,
+                QuestOutcome::Active(1)
+            ),
+            "alpha's objective advanced"
+        );
+        assert_eq!(
+            tracked_ids(&tracked),
+            [LAST_LIGHT, "tracking_alpha"],
+            "objective changes keep tracking order"
+        );
+
+        let mut untracked = journal_with_tracking_quests(
+            vec![tracking_quest(
+                "tracking_gamma",
+                vec![Condition::Action(QuestAction::DiscoveredInn)],
+                QuestAction::GreetedVey,
+                QuestAction::GreetedTovan,
+            )],
+            false,
+        );
+        untracked.record(QuestAction::DiscoveredInn);
+        untracked.record(QuestAction::GreetedVey);
+        assert!(
+            matches!(
+                untracked.progress["tracking_gamma"].outcome,
+                QuestOutcome::Active(1)
+            ),
+            "gamma's objective advanced while untracked"
+        );
+        assert!(untracked.expects(QuestAction::GreetedTovan));
+        assert!(
+            tracked_ids(&untracked).is_empty(),
+            "advancing an untracked quest never checks it"
+        );
+    }
+
+    #[test]
+    fn completion_removes_a_tracked_quest_without_backfilling() {
+        let mut journal = journal_with_tracking_quests(
+            vec![
+                tracking_quest(
+                    "tracking_alpha",
+                    vec![Condition::SessionStart],
+                    QuestAction::AteBraisedWorm,
+                    QuestAction::DebriefedAuditor,
+                ),
+                tracking_quest(
+                    "tracking_beta",
+                    vec![Condition::SessionStart],
+                    QuestAction::SpokeToAuditor,
+                    QuestAction::ReportedIseraWalk,
+                ),
+                tracking_quest(
+                    "tracking_gamma",
+                    vec![Condition::Action(QuestAction::DiscoveredInn)],
+                    QuestAction::GreetedVey,
+                    QuestAction::GreetedTovan,
+                ),
+            ],
+            false,
+        );
+        assert!(journal.track_quest(LAST_LIGHT));
+        assert!(journal.track_quest("tracking_alpha"));
+        assert!(journal.track_quest("tracking_beta"));
+        journal.record(QuestAction::DiscoveredInn);
+        assert_eq!(journal.status("tracking_gamma"), Some(QuestStatus::Active));
+        assert!(!journal.is_tracked("tracking_gamma"));
+        journal.take_completion_xp();
+
+        for action in [
+            QuestAction::TalkedToNemi,
+            QuestAction::RecoveredCore,
+            QuestAction::ReturnedCore,
+        ] {
+            journal.record(action);
+        }
+        assert!(journal.is_complete(LAST_LIGHT));
+        assert!(!journal.is_tracked(LAST_LIGHT));
+        assert_eq!(
+            tracked_ids(&journal),
+            ["tracking_alpha", "tracking_beta"],
+            "the freed slot stays empty instead of backfilling gamma"
+        );
+        assert!(!journal.is_tracked("tracking_gamma"));
+        let reward = u64::from(
+            journal
+                .catalog
+                .completion_xp(LAST_LIGHT)
+                .expect("last light reward"),
+        );
+        assert_eq!(journal.take_completion_xp(), reward);
+    }
+
+    #[test]
+    fn completion_frees_its_slot_before_new_starts_are_tracked() {
+        let mut journal = journal_with_tracking_quests(
+            vec![
+                tracking_quest(
+                    "tracking_alpha",
+                    vec![Condition::SessionStart],
+                    QuestAction::LegacyNemiSamples,
+                    QuestAction::AteBraisedWorm,
+                ),
+                tracking_quest(
+                    "tracking_beta",
+                    vec![Condition::SessionStart],
+                    QuestAction::SpokeToAuditor,
+                    QuestAction::DebriefedAuditor,
+                ),
+            ],
+            true,
+        );
+        assert_eq!(
+            tracked_ids(&journal),
+            [LAST_LIGHT, "tracking_alpha", "tracking_beta"]
+        );
+
+        // Returning the core completes the last light and, in the same
+        // settle, starts Old Relay and Rest Before the Relay.
+        for action in [
+            QuestAction::TalkedToNemi,
+            QuestAction::RecoveredCore,
+            QuestAction::ReturnedCore,
+        ] {
+            journal.record(action);
+        }
+        assert!(journal.is_complete(LAST_LIGHT));
+        assert_eq!(
+            journal.status(OLD_RELAY),
+            Some(QuestStatus::Active),
+            "old relay started in the same settle"
+        );
+        assert_eq!(
+            journal.status(REST_BEFORE_THE_RELAY),
+            Some(QuestStatus::Active),
+            "rest started in the same settle"
+        );
+        assert_eq!(
+            tracked_ids(&journal),
+            ["tracking_beta", OLD_RELAY, REST_BEFORE_THE_RELAY],
+            "the completed quest's slot frees before additions, so only \
+             the second addition evicts, and catalog order puts old relay first"
+        );
+    }
+
+    #[test]
+    fn npc_death_removes_a_tracked_quest_without_backfilling() {
+        let mut journal = journal_with_tracking_quests(
+            vec![
+                quest_with_dependency("tovan_tracked", vec![Condition::SessionStart], false),
+                tracking_quest(
+                    "tracking_gamma",
+                    vec![Condition::Action(QuestAction::DiscoveredInn)],
+                    QuestAction::GreetedVey,
+                    QuestAction::GreetedTovan,
+                ),
+            ],
+            false,
+        );
+        assert!(journal.track_quest(LAST_LIGHT));
+        assert!(journal.track_quest("tovan_tracked"));
+        journal.record(QuestAction::DiscoveredInn);
+        assert_eq!(journal.status("tracking_gamma"), Some(QuestStatus::Active));
+
+        assert!(!journal.record_npc_death(NpcId::Tovan));
+        assert_eq!(journal.status("tovan_tracked"), Some(QuestStatus::Failed));
+        assert_eq!(
+            tracked_ids(&journal),
+            [LAST_LIGHT],
+            "the failed quest leaves tracking and gamma is not backfilled"
+        );
+        assert!(!journal.is_tracked("tracking_gamma"));
+        assert_eq!(journal.take_completion_xp(), 0);
+    }
+
+    #[test]
+    fn quests_resolving_on_start_are_never_tracked_and_evict_nobody() {
+        let mut journal = journal_with_tracking_quests(
+            vec![
+                tracking_quest(
+                    "tracking_alpha",
+                    vec![Condition::SessionStart],
+                    QuestAction::LegacyNemiSamples,
+                    QuestAction::AteBraisedWorm,
+                ),
+                tracking_quest(
+                    "tracking_beta",
+                    vec![Condition::SessionStart],
+                    QuestAction::SpokeToAuditor,
+                    QuestAction::DebriefedAuditor,
+                ),
+                immediately_resolving_quest("transient_complete", Destination::Complete),
+                immediately_resolving_quest(
+                    "transient_failure",
+                    Destination::Fail("Resolved at once".into()),
+                ),
+            ],
+            true,
+        );
+        assert_eq!(
+            tracked_ids(&journal),
+            [LAST_LIGHT, "tracking_alpha", "tracking_beta"]
+        );
+
+        journal.record(QuestAction::DiscoveredInn);
+        assert_eq!(
+            journal.status("transient_complete"),
+            Some(QuestStatus::Completed)
+        );
+        assert_eq!(
+            journal.status("transient_failure"),
+            Some(QuestStatus::Failed)
+        );
+        assert_eq!(
+            tracked_ids(&journal),
+            [LAST_LIGHT, "tracking_alpha", "tracking_beta"],
+            "transient starts never enter tracking or evict a survivor"
+        );
+        let reward = u64::from(
+            journal
+                .catalog
+                .completion_xp("transient_complete")
+                .expect("transient reward"),
+        );
+        assert_eq!(
+            journal.take_completion_xp(),
+            reward,
+            "immediate completion still pays its catalog XP once"
+        );
+        assert_eq!(journal.take_completion_xp(), 0);
+    }
+
+    #[test]
+    fn tracking_manipulation_leaves_progression_and_xp_unchanged() {
+        let catalog = test_journal().catalog;
+        let mut manipulated = QuestJournal::new(catalog.clone(), WorldLayout::Campaign);
+        let mut plain = QuestJournal::new(catalog, WorldLayout::Campaign);
+        let progress_of = |journal: &QuestJournal| {
+            journal
+                .entries()
+                .map(|(quest, progress)| {
+                    (
+                        quest.id.clone(),
+                        progress.outcome.clone(),
+                        progress.completed.clone(),
+                        progress.crafted,
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        for action in [
+            QuestAction::TalkedToNemi,
+            QuestAction::RecoveredCore,
+            QuestAction::ReturnedCore,
+            QuestAction::EnteredRelay,
+            QuestAction::OpenedArchiveGate,
+            QuestAction::ReadSurveyLog,
+            QuestAction::RestedAtBed,
+        ] {
+            manipulated.record(action);
+            plain.record(action);
+            // Interleave every flavour of tracking manipulation.
+            manipulated.track_quest(LAST_LIGHT);
+            manipulated.track_quest(OLD_RELAY);
+            manipulated.untrack_quest(LAST_LIGHT);
+            manipulated.toggle_tracked(OLD_RELAY);
+            manipulated.toggle_tracked("missing_quest");
+            manipulated.set_auto_track_enabled(false);
+            manipulated.set_auto_track_enabled(true);
+            assert_eq!(
+                progress_of(&manipulated),
+                progress_of(&plain),
+                "tracking must not change progression at {action:?}"
+            );
+            assert_eq!(
+                manipulated.take_completion_xp(),
+                plain.take_completion_xp(),
+                "tracking must not change XP at {action:?}"
+            );
+        }
+        assert!(manipulated.is_complete(LAST_LIGHT));
+        assert!(manipulated.is_complete(OLD_RELAY));
+        assert!(manipulated.is_complete(REST_BEFORE_THE_RELAY));
+    }
+
+    #[test]
+    fn restoring_a_snapshot_starts_with_no_tracked_quests() {
+        let journal = test_journal();
+        assert_eq!(tracked_ids(&journal), [LAST_LIGHT]);
+        let saved = journal.snapshot();
+        let restored =
+            QuestJournal::from_snapshot(journal.catalog.clone(), WorldLayout::Campaign, &saved)
+                .expect("snapshot restores");
+        assert_eq!(restored.status(LAST_LIGHT), Some(QuestStatus::Active));
+        assert!(
+            tracked_ids(&restored).is_empty(),
+            "tracking is runtime state in this format; nothing is tracked on restore"
+        );
+        assert!(
+            restored.auto_track_enabled(),
+            "restored journals keep the default-on preference"
+        );
+    }
+
+    #[test]
+    fn restoring_a_snapshot_that_offers_the_cavern_report_starts_untracked() {
+        let mut journal = test_journal();
+        // Return through the hatch before the beacon route can start
+        // the cavern quest, then finish Old Relay without ever being
+        // offered the report in the live run.
+        journal.record(QuestAction::ReturnedThroughRelayHatch);
+        for action in [
+            QuestAction::TalkedToNemi,
+            QuestAction::RecoveredCore,
+            QuestAction::ReturnedCore,
+            QuestAction::EnteredRelay,
+            QuestAction::OpenedArchiveGate,
+            QuestAction::ReadSurveyLog,
+        ] {
+            journal.record(action);
+        }
+        assert!(journal.is_complete(OLD_RELAY));
+        assert!(journal.beacon_powered());
+        assert_eq!(journal.status(CONTAIN_THE_HUSHCAPS), None);
+
+        let saved = journal.snapshot();
+        let restored =
+            QuestJournal::from_snapshot(journal.catalog.clone(), WorldLayout::Campaign, &saved)
+                .expect("pre-hushcaps snapshot restores");
+        assert_eq!(
+            restored.status(CONTAIN_THE_HUSHCAPS),
+            Some(QuestStatus::Active),
+            "the restore-time offer still starts the cavern quest"
+        );
+        assert!(
+            tracked_ids(&restored).is_empty(),
+            "starting during restore must not auto-track the quest"
         );
     }
 }
