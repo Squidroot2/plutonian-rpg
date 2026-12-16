@@ -28,6 +28,8 @@ pub(super) struct Shot {
     pub pose: Option<Pose>,
     pub framing: Option<CreatureFraming>,
     #[serde(default)]
+    pub interior: Option<InteriorFraming>,
+    #[serde(default)]
     pub hide_model: bool,
     #[serde(default)]
     pub extra_sockets: Vec<String>,
@@ -42,6 +44,68 @@ pub(super) enum Mount {
     Rack,
     Ground,
     Creature,
+    Interior,
+}
+
+/// Gameplay-scale starting field of view for an interior shot
+/// that does not name `fov_degrees`.
+pub(super) const DEFAULT_INTERIOR_FOV_DEGREES: f32 = 55.0;
+
+fn default_interior_fov_degrees() -> f32 {
+    DEFAULT_INTERIOR_FOV_DEGREES
+}
+
+/// Scene-local camera for a standalone interior:
+/// `eye` and `look_at` are Bevy coordinates in metres (Y up)
+/// in the recipe model's own frame.
+#[derive(Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct InteriorFraming {
+    pub eye: [f32; 3],
+    pub look_at: [f32; 3],
+    #[serde(default = "default_interior_fov_degrees")]
+    pub fov_degrees: f32,
+}
+
+impl Default for InteriorFraming {
+    fn default() -> Self {
+        Self {
+            eye: [0.0, 1.6, 5.0],
+            look_at: [0.0, 1.0, 0.0],
+            fov_degrees: DEFAULT_INTERIOR_FOV_DEGREES,
+        }
+    }
+}
+
+impl InteriorFraming {
+    fn validate(self) -> Result<(), String> {
+        let eye = Vec3::from(self.eye);
+        let look_at = Vec3::from(self.look_at);
+        if !eye.is_finite() {
+            return Err("Interior camera eye must be finite".into());
+        }
+        if !look_at.is_finite() {
+            return Err("Interior camera look_at must be finite".into());
+        }
+        if eye == look_at {
+            return Err("Interior camera eye and look_at must not coincide".into());
+        }
+        if !self.fov_degrees.is_finite() || self.fov_degrees <= 0.0 {
+            return Err("Interior camera fov_degrees must be positive and finite".into());
+        }
+        if self.fov_degrees >= 180.0 {
+            return Err("Interior camera fov_degrees must be less than 180".into());
+        }
+        Ok(())
+    }
+
+    fn camera(self) -> (Transform, Projection) {
+        perspective_camera(
+            Vec3::from(self.eye),
+            Vec3::from(self.look_at),
+            self.fov_degrees,
+        )
+    }
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -94,6 +158,10 @@ impl Shot {
             Mount::Creature => {
                 let (transform, projection) = self.framing.unwrap_or_default().camera();
                 return (transform, projection, floor);
+            }
+            Mount::Interior => {
+                let (transform, projection) = self.interior.unwrap_or_default().camera();
+                return (transform, projection, None);
             }
             Mount::Actor => View::Front,
             Mount::Socket(_) => View::Hand,
@@ -304,6 +372,9 @@ fn recipe_model(model: String, pickup: Option<String>, shot: &Shot) -> Result<St
     if shot.framing.is_some() && !matches!(shot.mount, Mount::Creature) {
         return Err("The framing fields require a Creature mount".into());
     }
+    if shot.interior.is_some() && !matches!(shot.mount, Mount::Interior) {
+        return Err("The interior camera fields require an Interior mount".into());
+    }
     if matches!(shot.view, Some(View::Ground)) && !matches!(shot.mount, Mount::Ground) {
         return Err("The Ground view requires a Ground mount".into());
     }
@@ -324,6 +395,10 @@ fn recipe_model(model: String, pickup: Option<String>, shot: &Shot) -> Result<St
         Mount::Ground => "Ground",
         Mount::Creature => {
             validate_creature_shot(&model, shot)?;
+            return Ok(model);
+        }
+        Mount::Interior => {
+            validate_interior_shot(&model, shot)?;
             return Ok(model);
         }
     };
@@ -361,6 +436,32 @@ fn validate_creature_shot(model: &str, shot: &Shot) -> Result<(), String> {
         return Err("A Creature shot uses framing instead of a preset view".into());
     }
     shot.framing.unwrap_or_default().validate()
+}
+
+fn validate_interior_shot(model: &str, shot: &Shot) -> Result<(), String> {
+    if model.trim().is_empty() {
+        return Err("An Interior shot requires a model".into());
+    }
+    let interior = shot
+        .interior
+        .ok_or("An Interior shot requires interior camera framing with eye and look_at")?;
+    interior.validate()?;
+    if shot.pose.is_some() {
+        return Err("An Interior shot has no actor to pose".into());
+    }
+    if shot.view.is_some() {
+        return Err("An Interior shot uses its interior camera instead of a preset view".into());
+    }
+    if shot.hide_model {
+        return Err("An Interior shot cannot hide its model".into());
+    }
+    if !shot.extra_sockets.is_empty() {
+        return Err("An Interior shot has no actor sockets".into());
+    }
+    if !shot.effects.is_empty() {
+        return Err("An Interior shot cannot mount effects".into());
+    }
+    Ok(())
 }
 
 pub(super) fn model_path(model: &str) -> Result<AssetPath<'static>, String> {
@@ -453,6 +554,152 @@ mod tests {
             .expect("syntactically valid creature shot");
             let error = recipe_model(model.into(), None, &shot).expect_err("invalid creature shot");
             assert!(error.contains(diagnostic), "{error}");
+        }
+    }
+
+    #[test]
+    fn worm_nest_interior_recipe_selects_opposing_interior_views() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/docs/contributing/previews/worm-nest-interior.ron"
+        );
+        let mut forwards = Vec::new();
+        for name in ["gallery-north", "gallery-south"] {
+            let (model, shot, _) =
+                select([path, name].map(Into::into)).expect("checked-in interior shot");
+            assert_eq!(model, "worm_nest_interior");
+            assert!(matches!(shot.mount, Mount::Interior));
+            assert!(shot.pose.is_none());
+            assert!(shot.view.is_none());
+            let interior = shot.interior.expect("interior shot names a camera");
+            interior.validate().expect("checked-in camera is valid");
+            let (transform, _, parent) = shot.camera(None);
+            assert!(parent.is_none());
+            assert_eq!(transform.translation, Vec3::from(interior.eye));
+            let to_target = Vec3::from(interior.look_at) - Vec3::from(interior.eye);
+            assert!(
+                transform.forward().dot(to_target.normalize()) > 0.99,
+                "the camera looks at the framing target"
+            );
+            forwards.push(*transform.forward());
+        }
+        assert!(
+            forwards[0].dot(forwards[1]) < -0.9,
+            "the two gallery views face opposite ways"
+        );
+    }
+
+    #[test]
+    fn interior_shot_without_fov_degrees_uses_the_default_field_of_view() {
+        let framing = "eye: (0.0, 2.0, -27.0), look_at: (0.0, 2.6, -40.0)";
+        let defaulted: Shot = ron::from_str(&format!(
+            "#![enable(implicit_some)] (mount: Interior, interior: ({framing}))"
+        ))
+        .expect("syntactically valid interior shot");
+        let explicit: Shot = ron::from_str(&format!(
+            "#![enable(implicit_some)] (mount: Interior, interior: ({framing}, fov_degrees: 55.0))"
+        ))
+        .expect("syntactically valid interior shot");
+        assert_eq!(
+            defaulted.interior.expect("defaulted camera").fov_degrees,
+            explicit.interior.expect("explicit camera").fov_degrees,
+        );
+    }
+
+    #[test]
+    fn interior_recipes_require_a_model_and_camera_and_reject_actor_fields() {
+        let camera = "interior: (eye: (0.0, 2.0, -27.0), look_at: (0.0, 2.6, -40.0))";
+        let valid: Shot = ron::from_str(&format!(
+            "#![enable(implicit_some)] (mount: Interior, {camera})"
+        ))
+        .expect("syntactically valid interior shot");
+        assert_eq!(
+            recipe_model("worm_nest_interior".into(), None, &valid).expect("valid interior shot"),
+            "worm_nest_interior",
+        );
+
+        for (model, fields, diagnostic) in [
+            (
+                "worm_nest_interior",
+                "mount: Interior".to_owned(),
+                "requires interior camera framing",
+            ),
+            ("", format!("mount: Interior, {camera}"), "requires a model"),
+            (
+                "worm_nest_interior",
+                "mount: Interior, interior: (eye: (0.0, 2.0, -27.0), look_at: (0.0, 2.0, -27.0))"
+                    .into(),
+                "must not coincide",
+            ),
+            (
+                "worm_nest_interior",
+                "mount: Interior, interior: (eye: (inf, 2.0, -27.0), look_at: (0.0, 2.6, -40.0))"
+                    .into(),
+                "eye must be finite",
+            ),
+            (
+                "worm_nest_interior",
+                "mount: Interior, interior: (eye: (0.0, 2.0, -27.0), look_at: (0.0, inf, -40.0))"
+                    .into(),
+                "look_at must be finite",
+            ),
+            (
+                "worm_nest_interior",
+                "mount: Interior, interior: (eye: (0.0, 2.0, -27.0), look_at: (0.0, 2.6, -40.0), fov_degrees: 0.0)".to_string(),
+                "fov_degrees must be positive",
+            ),
+            (
+                "worm_nest_interior",
+                "mount: Interior, interior: (eye: (0.0, 2.0, -27.0), look_at: (0.0, 2.6, -40.0), fov_degrees: -5.0)".to_string(),
+                "fov_degrees must be positive",
+            ),
+            (
+                "worm_nest_interior",
+                "mount: Interior, interior: (eye: (0.0, 2.0, -27.0), look_at: (0.0, 2.6, -40.0), fov_degrees: inf)".to_string(),
+                "fov_degrees must be positive",
+            ),
+            (
+                "worm_nest_interior",
+                "mount: Interior, interior: (eye: (0.0, 2.0, -27.0), look_at: (0.0, 2.6, -40.0), fov_degrees: 180.0)".to_string(),
+                "fov_degrees must be less than 180",
+            ),
+            (
+                "worm_nest_interior",
+                format!("mount: Interior, {camera}, pose: (clip: \"Idle\", frame: 0)"),
+                "no actor to pose",
+            ),
+            (
+                "worm_nest_interior",
+                format!("mount: Interior, {camera}, view: Front"),
+                "instead of a preset view",
+            ),
+            (
+                "worm_nest_interior",
+                format!("mount: Interior, {camera}, hide_model: true"),
+                "cannot hide its model",
+            ),
+            (
+                "worm_nest_interior",
+                format!("mount: Interior, {camera}, extra_sockets: [\"root\"]"),
+                "no actor sockets",
+            ),
+            (
+                "worm_nest_interior",
+                format!(
+                    "mount: Interior, {camera}, effects: [(model: \"heal_glow\", socket: \"root\")]"
+                ),
+                "cannot mount effects",
+            ),
+            (
+                "worm_nest_interior",
+                format!("mount: Actor, {camera}"),
+                "require an Interior mount",
+            ),
+        ] {
+            let shot: Shot = ron::from_str(&format!("#![enable(implicit_some)] ({fields})"))
+                .expect("syntactically valid interior shot");
+            let error = recipe_model(model.into(), None, &shot).expect_err("invalid interior shot");
+            assert!(error.contains(diagnostic), "{error} lacks {diagnostic}");
         }
     }
 

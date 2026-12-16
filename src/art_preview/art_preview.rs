@@ -20,6 +20,11 @@ use std::{ffi::OsString, fmt::Display, path::PathBuf};
 const CAPTURE_TIMEOUT_SECS: f32 = 90.0;
 // Let the sampled poses and mounted meshes go through animation, propagation, and rendering.
 const SETTLE_FRAMES: u8 = 3;
+// Dim cool fill for a standalone interior, in place of the surface
+// directional lights: imported fixture point lights carry the scene,
+// and this ambient only keeps unlit corners from going pure black.
+const INTERIOR_AMBIENT_COLOR: Color = Color::srgb(0.32, 0.40, 0.58);
+const INTERIOR_AMBIENT_BRIGHTNESS: f32 = 450.0;
 
 #[derive(Resource)]
 struct Output(PathBuf);
@@ -35,6 +40,7 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
         return Ok(AppExit::Success);
     }
     let (model, shot, output) = recipe::select(args)?;
+    let interior = matches!(shot.mount, recipe::Mount::Interior);
 
     let mut app = App::new();
     app.register_asset_source(
@@ -69,6 +75,13 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
         shot,
         ground_anchor,
     )?;
+    if interior {
+        app.insert_resource(GlobalAmbientLight {
+            color: INTERIOR_AMBIENT_COLOR,
+            brightness: INTERIOR_AMBIENT_BRIGHTNESS,
+            ..default()
+        });
+    }
     app.insert_resource(queue)
         .insert_resource(Output(output))
         .add_systems(Startup, move |mut commands: Commands| {
@@ -76,8 +89,13 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
             if let Some(parent) = camera_parent {
                 camera.insert(ChildOf(parent));
             }
-            spawn_outpost_lights(&mut commands);
-            spawn_lights(&mut commands, WorldLayout::Campaign);
+            // An interior shot keeps only its imported fixture lights
+            // (bound by `configure_scene_lighting` below) over the dim
+            // underground ambient; the Outpost and surface lights stay off.
+            if !interior {
+                spawn_outpost_lights(&mut commands);
+                spawn_lights(&mut commands, WorldLayout::Campaign);
+            }
         })
         .add_systems(
             Update,

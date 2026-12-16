@@ -490,6 +490,12 @@ write a small RON recipe such as:
 - `Ground` uses `pickup_model`, a base-origin export,
   and places it on the Outpost collision floor without spawning an actor.
   `pickup_model` can be omitted for recipes without ground shots.
+- `Interior` stages only the recipe's `model` at the identity,
+  with no Outpost visuals, collision floor, actor, or surface lights.
+  Its `interior` block names a scene-local camera
+  (`eye` and `look_at` in Bevy metres, Y up, in the model's own frame)
+  and an optional `fov_degrees` (default `55.0`).
+  See [in-engine interior previews](#in-engine-interior-previews) below.
 - Omit `pose` for the rig's rest pose,
   or use `pose: Some((clip: "SwordMainSlash", frame: 5))` to sample a named clip at a zero-based 24 fps frame.
   As in the musket recipe,
@@ -586,3 +592,66 @@ For example,
 raises the model and pulls back for a large hovering creature.
 In a recipe without `#![enable(implicit_some)]`,
 wrap both `pose` and `framing` values in `Some(…)`.
+
+## In-engine interior previews
+
+Use `mount: Interior` to inspect a standalone interior GLB
+under the real Bevy renderer
+before any gameplay `Area` residency or transfer wiring exists.
+The shot loads only the recipe's `model` at `Transform::IDENTITY`:
+it does not load the Outpost scene or its collision model,
+spawn the Outpost or surface lights,
+or use the preset `view` cameras.
+Instead,
+a dim underground ambient fills the scene
+and `configure_scene_lighting` still binds the real runtime
+`PointLight`s to imported luminous fixture meshes
+(such as `Inn hall lamp`, `Cave spar glow`, and `Roost glow`),
+so their spill matches gameplay.
+
+For example,
+a cellar recipe with two opposing views:
+
+```ron
+(
+    model: "inn_cellar",
+    shots: {
+        "cellar-north": (
+            mount: Interior,
+            interior: (eye: (0.0, 1.6, 4.0), look_at: (0.0, 1.2, -4.0)),
+        ),
+        "cellar-south": (
+            mount: Interior,
+            interior: (
+                eye: (0.0, 1.6, -4.0),
+                look_at: (0.0, 1.2, 4.0),
+                fov_degrees: 55.0,
+            ),
+        ),
+    },
+)
+```
+
+- `interior.eye` and `interior.look_at` are scene-local Bevy coordinates
+  in metres (Y up) in the model's own frame,
+  the same frame the GLB is authored and placed in at runtime.
+  Write each coordinate as an `(x, y, z)` triple in RON,
+  like an effect `offset`.
+- `fov_degrees` is optional, must be positive and finite (and below 180),
+  and defaults to `55.0`, a gameplay-scale field of view.
+- An `Interior` shot requires a `model` and its `interior` camera block,
+  and rejects a coincident `eye`/`look_at`,
+  non-finite coordinates, and actor-only fields
+  (`pose`, `view`, `hide_model`, `extra_sockets`, and `effects`).
+
+The [worm nest interior recipe](previews/worm-nest-interior.ron)
+captures two opposing views of the shipped burrow gallery
+in `worm_nest_interior`.
+Run both shots from the repository root on a desktop:
+
+```sh
+for shot in gallery-north gallery-south; do
+  cargo run --locked --features smoke --bin plutonian-art-preview -- \
+    docs/contributing/previews/worm-nest-interior.ron "$shot" || break
+done
+```

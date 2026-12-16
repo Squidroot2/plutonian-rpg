@@ -1,0 +1,14 @@
+#![enable(implicit_some)]
+(
+    model: "worm_nest_interior",
+    shots: {
+        "gallery-north": (
+            mount: Interior,
+            interior: (eye: (0.0, 2.2, 0.0), look_at: (0.0, 1.8, -20.0)),
+        ),
+        "gallery-south": (
+            mount: Interior,
+            interior: (eye: (0.0, 2.2, -22.0), look_at: (0.0, 1.8, -2.0)),
+        ),
+    },
+)
