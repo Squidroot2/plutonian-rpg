@@ -9,6 +9,7 @@ mod broodmother;
 mod camera;
 mod cave;
 mod centiworm;
+mod charger_roach;
 mod combat;
 mod combat_audio;
 mod combat_feedback;
@@ -63,6 +64,7 @@ pub mod shots;
 pub mod sim;
 #[cfg(feature = "smoke")]
 mod smoke;
+mod spitter_roach;
 mod storage;
 mod terrain;
 #[cfg(test)]

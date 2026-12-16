@@ -5,12 +5,14 @@ The paired GLBs are `old_relay` and `old_relay_collision`.
 
 Pass `-- --worm` to the asset command to regenerate the ice worm source and its four animation clips.
 Pass `-- --roach` to regenerate the relay roach source and animations.
+Pass `-- --charger-roach` to regenerate the Bellows Charger roach source and its five animation clips.
+Pass `-- --spitter-roach` to regenerate the Fan Spitter roach source and its five animation clips.
 Pass `-- --hushcap` to regenerate the Hushcap and Mycelium sources and exports.
 Pass `-- --gullet-moth` to regenerate the Gullet Moth source and its four animation clips.
 Pass `-- --centiworm` to regenerate the Centiworm and Centiworm chitin sources and exports.
 Pass `-- --broodmother` to regenerate the Broodmother source and its four animation clips.
 Pass `-- --sawjaw` to regenerate the Sawjaw source and its five animation clips.
-Use `-- --export --hushcap`, `-- --export --gullet-moth`, `-- --export --centiworm`, `-- --export --broodmother`, `-- --export --sawjaw`, or `-- --export --relay` after editing those Blender sources by hand.
+Use `-- --export --charger-roach`, `-- --export --spitter-roach`, `-- --export --hushcap`, `-- --export --gullet-moth`, `-- --export --centiworm`, `-- --export --broodmother`, `-- --export --sawjaw`, or `-- --export --relay` after editing those Blender sources by hand.
 Pass `-- --south-basin` to regenerate the basin and cave sources and exports.
 Use `-- --export --south-basin` to re-export their edited Blender sources.
 Pass `-- --worm-nest-interior` to regenerate the underground Worm Nest interior source and collision files.
@@ -58,6 +60,8 @@ Runtime exports are checked in under `assets/models/`, so Blender is not needed 
 | `power_manual` | Shared pickup model for Power manuals |
 | `large_boulder`, `practice_dummy` | Carrying-limit test pickup and weapon practice target |
 | `ice_worm`, `relay_roach` | Animated enemies with idle, crawl, bite, and death clips |
+| `charger_roach` | Bellows Charger roach variant with three overlapping armour plates and idle, crawl, charge, recovery, and belly-up death clips |
+| `spitter_roach` | Fan Spitter roach variant with a folding luminous frill and idle, crawl, spit, recovery, and belly-up death clips |
 | `hushcap` | Rooted enemy with idle, spit, and collapse clips |
 | `gullet_moth` | Flying Worm Nest ice-worm caste with hover, flight, swoop-attack, and grounded death clips |
 | `centiworm` | Many-legged Worm Nest ambush caste with idle, skitter, attack, and grounded death clips |
@@ -563,6 +567,28 @@ done
 The [Relay Roach recipe](previews/relay-roach.ron) reproduces the
 [idle, mid-roll and belly-up poses](../design/images/roach-death.jpg).
 Use the shot names `idle`, `roll` and `death` with the preview command above.
+
+The [Charger Roach recipe](previews/charger-roach.ron) reproduces the
+[Charger pose sheet](../design/images/charger-roach-poses.jpg)
+(idle, crawl, compressed bellows brace, low-silhouette rush, separated-plate recovery, belly-up death, and gameplay-distance brace):
+
+```sh
+for shot in idle crawl brace rush recovery death distance-brace; do
+  cargo run --locked --features smoke --bin plutonian-art-preview -- \
+    docs/contributing/previews/charger-roach.ron "$shot" || break
+done
+```
+
+The [Spitter Roach recipe](previews/spitter-roach.ron) reproduces the
+[Spitter pose sheet](../design/images/spitter-roach-poses.jpg)
+(folded idle, folded crawl, fan-spreading windup, full-fan spit release, dim-and-fold recovery, belly-up death, and gameplay-distance spit):
+
+```sh
+for shot in idle crawl windup spit recovery death distance-spit; do
+  cargo run --locked --features smoke --bin plutonian-art-preview -- \
+    docs/contributing/previews/spitter-roach.ron "$shot" || break
+done
+```
 
 The [gullet moth recipe](previews/gullet-moth.ron) samples its hover, flight, swoop-attack, and collapsed death poses:
 

@@ -120,6 +120,7 @@ pub fn check_repository(
     }
     areas::check(&paths, &models, &mut failures);
     check_enemies(ENEMY_MODELS, &models, &mut failures);
+    check_roach_variant_continuity(&models, &mut failures);
     if let Some(character) = models.get(CHARACTER_MODEL) {
         rig::check_character(character, &models, gear.as_ref(), &mut failures);
         if let Some(items) = &items {
@@ -227,6 +228,157 @@ pub(super) fn check_duration(
     }
 }
 
+const SEAM_TRANSLATION_TOLERANCE_M: f32 = 0.005;
+const SEAM_ROTATION_DOT_MIN: f32 = 0.999;
+const MAX_FRAME_TRANSLATION_STEP_M: f32 = 0.06;
+const MAX_FRAME_ROTATION_STEP_RAD: f32 = 0.35;
+
+fn check_roach_variant_continuity(models: &BTreeMap<String, Model>, failures: &mut Failures) {
+    let variants = [
+        (
+            crate::charger_roach::MODEL.path,
+            "ChargerIdle",
+            "ChargerCrawl",
+            "ChargerCharge",
+            crate::charger_roach::RECOVERY_CLIP,
+        ),
+        (
+            crate::spitter_roach::MODEL.path,
+            "SpitterIdle",
+            "SpitterCrawl",
+            "SpitterSpit",
+            crate::spitter_roach::RECOVERY_CLIP,
+        ),
+    ];
+    for (path, idle, crawl, attack, recovery) in variants {
+        let Some(model) = models.get(path) else {
+            continue;
+        };
+        check_clip_seam(path, model, idle, true, idle, false, failures);
+        check_clip_seam(path, model, crawl, true, crawl, false, failures);
+        check_clip_seam(path, model, idle, false, attack, false, failures);
+        check_clip_seam(path, model, attack, true, recovery, false, failures);
+        check_clip_seam(path, model, recovery, true, idle, false, failures);
+        check_clip_smoothness(path, model, attack, failures);
+        check_clip_smoothness(path, model, recovery, failures);
+    }
+}
+
+fn check_clip_seam(
+    path: &str,
+    model: &Model,
+    from_name: &str,
+    from_end: bool,
+    to_name: &str,
+    to_end: bool,
+    failures: &mut Failures,
+) {
+    let (Some(from_clip), Some(to_clip)) = (model.animation(from_name), model.animation(to_name))
+    else {
+        return;
+    };
+    let to_tracks: BTreeMap<(usize, Property), &Track> = to_clip
+        .tracks
+        .iter()
+        .map(|track| ((track.node, track.property), track))
+        .collect();
+    for from_track in &from_clip.tracks {
+        if from_track.property == Property::Scale {
+            continue;
+        }
+        let Some(to_track) = to_tracks.get(&(from_track.node, from_track.property)) else {
+            continue;
+        };
+        let from_val = if from_end {
+            from_track.values.last()
+        } else {
+            from_track.values.first()
+        };
+        let to_val = if to_end {
+            to_track.values.last()
+        } else {
+            to_track.values.first()
+        };
+        let (Some(&a), Some(&b)) = (from_val, to_val) else {
+            continue;
+        };
+        if !samples_match(from_track.property, a, b) {
+            let node_name = model
+                .nodes
+                .get(from_track.node)
+                .and_then(|node| node.name.as_deref())
+                .unwrap_or("<unnamed>");
+            failures.add(
+                path,
+                format!(
+                    "pose seam mismatch between {from_name:?} and {to_name:?} on {node_name:?} ({:?})",
+                    from_track.property
+                ),
+            );
+            return;
+        }
+    }
+}
+
+fn check_clip_smoothness(path: &str, model: &Model, clip_name: &str, failures: &mut Failures) {
+    let Some(clip) = model.animation(clip_name) else {
+        return;
+    };
+    for track in &clip.tracks {
+        if track.property == Property::Scale {
+            continue;
+        }
+        for (index, pair) in track.values.windows(2).enumerate() {
+            let too_far = match track.property {
+                Property::Translation => {
+                    vec3_distance(pair[0], pair[1]) > MAX_FRAME_TRANSLATION_STEP_M
+                }
+                Property::Rotation => quat_angle(pair[0], pair[1]) > MAX_FRAME_ROTATION_STEP_RAD,
+                Property::Scale => false,
+            };
+            if too_far {
+                let node_name = model
+                    .nodes
+                    .get(track.node)
+                    .and_then(|node| node.name.as_deref())
+                    .unwrap_or("<unnamed>");
+                failures.add(
+                    path,
+                    format!(
+                        "clip {clip_name:?} jumps at sample {index}->{next} on {node_name:?} ({:?})",
+                        track.property,
+                        next = index + 1
+                    ),
+                );
+                return;
+            }
+        }
+    }
+}
+
+fn samples_match(property: Property, a: [f32; 4], b: [f32; 4]) -> bool {
+    match property {
+        Property::Translation => vec3_distance(a, b) <= SEAM_TRANSLATION_TOLERANCE_M,
+        Property::Rotation => quat_abs_dot(a, b) >= SEAM_ROTATION_DOT_MIN,
+        Property::Scale => true,
+    }
+}
+
+fn vec3_distance(a: [f32; 4], b: [f32; 4]) -> f32 {
+    let dx = a[0] - b[0];
+    let dy = a[1] - b[1];
+    let dz = a[2] - b[2];
+    (dx * dx + dy * dy + dz * dz).sqrt()
+}
+
+fn quat_abs_dot(a: [f32; 4], b: [f32; 4]) -> f32 {
+    (a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]).abs()
+}
+
+fn quat_angle(a: [f32; 4], b: [f32; 4]) -> f32 {
+    2.0 * quat_abs_dot(a, b).min(1.0).acos()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -326,5 +478,65 @@ mod tests {
             failures.0[1],
             "fixture.glb: clip \"FixtureRelease\" expected duration 0.600 s (found 0.300 s)"
         );
+    }
+
+    #[test]
+    fn clip_seam_and_smoothness_checks_catch_jumps_and_mismatched_transitions() {
+        let identity = [0.0, 0.0, 0.0, 1.0];
+        let rotated = [0.0, 0.5, 0.0, 0.866_025_4];
+        let model = Model {
+            scenes: vec![vec![0]],
+            meshes: vec![],
+            nodes: vec![Node {
+                name: Some("Body".into()),
+                transform: Transform::Trs {
+                    translation: [0.0; 3],
+                    rotation: identity,
+                    scale: [1.0; 3],
+                },
+                mesh: None,
+                children: vec![],
+            }],
+            has_skin: true,
+            has_external_images: false,
+            has_external_buffers: false,
+            animations: vec![
+                Animation {
+                    name: "Attack".into(),
+                    duration_s: Some(1.0),
+                    tracks: vec![Track {
+                        node: 0,
+                        property: Property::Rotation,
+                        times: vec![0.0, 0.5, 1.0],
+                        values: vec![identity, identity, rotated],
+                    }],
+                },
+                Animation {
+                    name: "Recovery".into(),
+                    duration_s: Some(1.0),
+                    tracks: vec![Track {
+                        node: 0,
+                        property: Property::Rotation,
+                        times: vec![0.0, 1.0],
+                        values: vec![identity, identity],
+                    }],
+                },
+            ],
+            decode_failures: vec![],
+        };
+        let mut failures = Failures::default();
+        check_clip_seam(
+            "fixture.glb",
+            &model,
+            "Attack",
+            true,
+            "Recovery",
+            false,
+            &mut failures,
+        );
+        check_clip_smoothness("fixture.glb", &model, "Attack", &mut failures);
+        assert_eq!(failures.0.len(), 2);
+        assert!(failures.0[0].contains("pose seam mismatch"));
+        assert!(failures.0[1].contains("jumps at sample 1->2"));
     }
 }
