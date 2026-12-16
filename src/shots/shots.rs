@@ -51,7 +51,7 @@ const USAGE: &str = "Usage: plutonian-shots [--map | --cast | --crafting | --wor
     --power-cavern Capture the power-core cavern entrance and plinth under game lighting.\n\
     --view <spec>  Capture one Surface spot per flag, e.g. --view \"file=bat-cave.png;spot=-24,200;bearing=90;pitch=0\".\n\
         spec fields are ';'-separated key=value: file=<name.png>;spot=<x,z>; plus exactly one of look=<x,z> or bearing=<degrees>.\n\
-        Optional: pitch=<degrees> (default 6), distance=<metres> (default 7.5), settle=<seconds> (default settled frames).";
+        Optional: pitch=<degrees> (default 6), distance=<metres> (default 7.5), settle=<seconds> (default settled frames), probe_y=<metres> (default 3.0; lower inside roofed interiors, higher on elevated ledges).";
 const SHOT_WIDTH: u32 = 1280;
 const SHOT_HEIGHT: u32 = 800;
 pub(super) const FRAME_STEP: Duration = Duration::from_millis(20);
@@ -1082,6 +1082,7 @@ mod tests {
                     spot_x: -18.0,
                     spot_z: 200.0,
                     direction: arbitrary::Direction::Look { x: -13.0, z: 203.0 },
+                    probe_y: arbitrary::DEFAULT_PROBE_Y,
                     pitch_degrees: arbitrary::DEFAULT_PITCH_DEGREES,
                     distance_m: arbitrary::DEFAULT_DISTANCE_M,
                     settle: arbitrary::default_settle(),
@@ -1094,7 +1095,8 @@ mod tests {
     fn arbitrary_views_parse_bearing_overrides_and_repeat_the_flag() {
         let parsed = parse_args([
             "--view".into(),
-            "file=bat-cave-flight.png;spot=-18,200;bearing=90;pitch=12;distance=5;settle=3".into(),
+            "file=bat-cave-flight.png;spot=-18,200;bearing=90;pitch=12;distance=5;settle=3;probe_y=0.5"
+                .into(),
             "--view".into(),
             "file=bat-cave-roost.png;spot=-20,198;look=-13,203;settle=0".into(),
             "--out".into(),
@@ -1110,6 +1112,7 @@ mod tests {
                     spot_x: -18.0,
                     spot_z: 200.0,
                     direction: arbitrary::Direction::Bearing { degrees: 90.0 },
+                    probe_y: 0.5,
                     pitch_degrees: 12.0,
                     distance_m: 5.0,
                     settle: Duration::from_secs(3),
@@ -1119,12 +1122,64 @@ mod tests {
                     spot_x: -20.0,
                     spot_z: 198.0,
                     direction: arbitrary::Direction::Look { x: -13.0, z: 203.0 },
+                    probe_y: arbitrary::DEFAULT_PROBE_Y,
                     pitch_degrees: arbitrary::DEFAULT_PITCH_DEGREES,
                     distance_m: arbitrary::DEFAULT_DISTANCE_M,
                     settle: Duration::ZERO,
                 },
             ]
         );
+    }
+
+    #[test]
+    fn arbitrary_view_parses_probe_y_for_interiors_and_elevated_spots() {
+        for (spec, expected) in [
+            (
+                "file=inn.png;spot=-104,502.6;bearing=90;probe_y=0.5;distance=4.0",
+                0.5,
+            ),
+            (
+                "file=overlook.png;spot=-117,70;look=-114,-100;probe_y=18",
+                18.0,
+            ),
+            ("file=pocket.png;spot=0,0;look=1,1;probe_y=-1.46", -1.46),
+        ] {
+            let parsed = parse_args(["--view".into(), spec.into(), "--out".into(), "shots".into()])
+                .expect("a valid view parses");
+            let views = parsed.expect("an invocation, not help").views;
+            assert_eq!(views.len(), 1);
+            assert_eq!(views[0].probe_y, expected);
+        }
+    }
+
+    #[test]
+    fn arbitrary_view_rejects_invalid_probe_y() {
+        for (spec, fragment) in [
+            (
+                "file=a.png;spot=0,0;look=1,1;probe_y=0.5;probe_y=18",
+                "duplicate field 'probe_y'",
+            ),
+            (
+                "file=a.png;spot=0,0;look=1,1;probe_y=",
+                "field 'probe_y' requires a value",
+            ),
+            (
+                "file=a.png;spot=0,0;look=1,1;probe_y=high",
+                "field 'probe_y' must be a finite number",
+            ),
+            (
+                "file=a.png;spot=0,0;look=1,1;probe_y=inf",
+                "field 'probe_y' must be a finite number",
+            ),
+            (
+                "file=a.png;spot=0,0;look=1,1;probe_y=NaN",
+                "field 'probe_y' must be a finite number",
+            ),
+        ] {
+            let error = parse_error(["--view", spec, "--out", "shots"]);
+            assert!(error.contains(spec), "error was {error}");
+            assert!(error.contains(fragment), "error was {error}");
+        }
     }
 
     #[test]

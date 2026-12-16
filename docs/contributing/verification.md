@@ -386,7 +386,13 @@ and `spot=<x,z>` for the ground-snapped player position,
 plus exactly one of `look=<x,z>` or `bearing=<degrees>` for the camera direction.
 Optional fields are `pitch=<degrees>` (default 6),
 `distance=<metres>` (default 7.5),
+`probe_y=<metres>` (default 3.0),
 and `settle=<seconds>` (default the usual settled frames).
+`probe_y` is the elevation the downward ground probe starts from:
+use a low value such as `0.5` inside a roofed Surface interior
+so the player grounds on the interior floor rather than the roof,
+and a high value such as `18` on an elevated ledge
+so the player grounds on the upper surface.
 Add `;settle=3` to the example to capture after a three-second settle,
 so Sawjaws have woken and are in flight.
 A `spot` with no walkable ground fails naming the probe,
