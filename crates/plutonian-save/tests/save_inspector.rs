@@ -128,6 +128,11 @@ fn real_game_save_reports_text_and_json_without_changing_any_files() {
     assert_eq!(data["player_name"], "Smoke");
     assert!(report.contains("Smoke") && report.contains("last_light") && report.contains("dead"));
     assert!(data["journal"]["progress"].get("last_light").is_some());
+    assert_eq!(
+        data["journal"]["tracked"],
+        serde_json::json!(["contain_the_hushcaps"]),
+        "the tracked choices round-trip through inspection"
+    );
     assert_eq!(data["encounters"]["relay_roach"]["actor"]["dead"], true);
     assert_eq!(
         checksum(&fs::read(&file).expect("read inspected save")),
@@ -312,6 +317,20 @@ fn malformed_and_invalid_fixtures_create_no_output() {
     let mut unknown_quest = fixture.clone();
     unknown_quest["journal"]["progress"]["unknown_quest"] =
         fixture["journal"]["progress"]["last_light"].clone();
+    let mut duplicate_tracked = fixture.clone();
+    duplicate_tracked["journal"]["tracked"] =
+        json!(["contain_the_hushcaps", "contain_the_hushcaps"]);
+    let mut unknown_tracked = fixture.clone();
+    unknown_tracked["journal"]["tracked"] = json!(["unknown_quest"]);
+    let mut inactive_tracked = fixture.clone();
+    inactive_tracked["journal"]["tracked"] = json!(["last_light"]);
+    let mut excess_tracked = fixture.clone();
+    excess_tracked["journal"]["tracked"] = json!([
+        "contain_the_hushcaps",
+        "last_light",
+        "old_relay",
+        "rest_before_the_relay"
+    ]);
     let mut unknown_corpse = fixture.clone();
     unknown_corpse["corpse_loot"]["unknown_encounter"] = json!([{"item": "scrap", "quantity": 1}]);
     let mut zero_corpse = fixture.clone();
@@ -343,6 +362,10 @@ fn malformed_and_invalid_fixtures_create_no_output() {
             (unknown_encounter, "Unknown encounter ID unknown_encounter"),
             (unknown_pickup, "Unknown collected pickup ID unknown_pickup"),
             (unknown_quest, "Unknown saved quest unknown_quest"),
+            (duplicate_tracked, "Invalid save contents"),
+            (unknown_tracked, "Unknown tracked quest unknown_quest"),
+            (inactive_tracked, "Tracked quest last_light is not active"),
+            (excess_tracked, "Invalid save contents"),
             (unknown_corpse, "Invalid save contents"),
             (zero_corpse, "Invalid save contents"),
             (quest_corpse, "Invalid save contents"),
@@ -407,6 +430,14 @@ fn schema_subcommand_describes_the_inspection_document() {
         "checkpoint_bed is required by the schema"
     );
     assert_eq!(schema["additionalProperties"], false);
+    assert_eq!(
+        schema["properties"]["journal"]["$ref"],
+        "#/$defs/SavedJournal"
+    );
+    assert_eq!(
+        schema["$defs"]["SavedJournal"]["properties"]["tracked"]["type"], "array",
+        "the schema describes the saved tracked quest IDs"
+    );
 
     let fixture: serde_json::Value =
         serde_json::from_str(GOLDEN_JSON).expect("golden fixture is JSON");

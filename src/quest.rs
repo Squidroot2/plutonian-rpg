@@ -515,8 +515,8 @@ pub(crate) struct QuestJournal {
     cavern_defeats: BTreeSet<ContentId>,
     /// Tracked quest IDs in tracking order, oldest first.
     /// Each entry was active when tracked; terminal quests are removed
-    /// as actions settle. Runtime-only state: restored journals start
-    /// with nothing tracked.
+    /// as actions settle. Bed checkpoints persist this list, and
+    /// restoring a checkpoint brings back exactly these choices.
     tracked: Vec<String>,
     /// Whether newly started quests join `tracked` automatically.
     /// A runtime preference only; changing it never rewrites
@@ -561,11 +561,27 @@ pub(crate) struct SavedJournal {
     pub(crate) cavern_defeats: BTreeSet<ContentId>,
     progress: BTreeMap<String, SavedQuest>,
     occurred: BTreeSet<QuestAction>,
+    /// Tracked quest IDs in tracking order, oldest first.
+    /// An empty list means nothing was tracked at the checkpoint;
+    /// restoring it must not auto-track any active quest.
+    pub(crate) tracked: Vec<String>,
 }
 
 impl SavedJournal {
     pub(crate) fn has_occurred(&self, action: QuestAction) -> bool {
         self.occurred.contains(&action)
+    }
+
+    /// The tracked-list shape check that needs no quest catalog:
+    /// at most `MAX_TRACKED_QUESTS` distinct IDs. Whether each ID
+    /// names a known, active quest is validated when the journal
+    /// is restored from the snapshot.
+    pub(crate) fn tracked_is_valid(&self) -> bool {
+        if self.tracked.len() > MAX_TRACKED_QUESTS {
+            return false;
+        }
+        let mut seen = BTreeSet::new();
+        self.tracked.iter().all(|id| seen.insert(id))
     }
 }
 
@@ -645,7 +661,40 @@ impl QuestJournal {
                 })
                 .collect(),
             occurred: self.occurred.clone(),
+            tracked: self.tracked.clone(),
         }
+    }
+
+    /// Reject a saved tracked list naming a quest that cannot be
+    /// tracked in the restored run: more IDs than the tracked cap,
+    /// a repeated ID, an ID absent from the catalog, or an ID whose
+    /// saved progress is not active.
+    fn validate_saved_tracked(
+        catalog: &QuestCatalog,
+        progress: &BTreeMap<String, QuestProgress>,
+        tracked: &[String],
+    ) -> Result<(), String> {
+        if tracked.len() > MAX_TRACKED_QUESTS {
+            return Err(format!(
+                "Saved tracked quests exceed the limit of {MAX_TRACKED_QUESTS}"
+            ));
+        }
+        let mut seen = BTreeSet::new();
+        for id in tracked {
+            if !seen.insert(id.as_str()) {
+                return Err(format!("Duplicate tracked quest {id}"));
+            }
+            if !catalog.0.iter().any(|quest| &quest.id == id) {
+                return Err(format!("Unknown tracked quest {id}"));
+            }
+            if !matches!(
+                progress.get(id).map(|saved| &saved.outcome),
+                Some(QuestOutcome::Active(_))
+            ) {
+                return Err(format!("Tracked quest {id} is not active"));
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn from_snapshot(
@@ -691,6 +740,7 @@ impl QuestJournal {
                 },
             );
         }
+        Self::validate_saved_tracked(&catalog, &progress, &snapshot.tracked)?;
         let mut journal = Self {
             catalog,
             layout,
@@ -699,16 +749,21 @@ impl QuestJournal {
             dead_npcs: BTreeSet::new(),
             pending_completion_xp: 0,
             cavern_defeats: snapshot.cavern_defeats.clone(),
+            tracked: snapshot.tracked.clone(),
+            // The restore-time record below settles with auto-tracking
+            // off, so a quest it starts is not tracked and cannot evict
+            // a restored choice. Settling still drops saved entries the
+            // record itself terminalizes.
+            auto_track: false,
             ..default()
         };
         if journal.has_occurred(QuestAction::ReturnedThroughRelayHatch) {
             journal.offer_cavern_report();
         }
-        // The restore-time record above may have started a quest, and
-        // settling it would auto-track that quest. Restoring never
-        // applies auto-tracking to existing entries, so the tracked
-        // list starts empty however the restore-time record settled.
-        journal.tracked.clear();
+        // The auto-tracking preference is runtime state, not save data:
+        // a restored journal starts from the default until the player's
+        // current setting is applied by the caller.
+        journal.auto_track = true;
         // The single INITIAL_REVISION assignment, after the restore-time
         // record above may have bumped it: loading refreshes journal-driven
         // UI through state changes, so a restored journal starts initial.
@@ -3377,17 +3432,23 @@ mod tests {
     }
 
     #[test]
-    fn restoring_a_snapshot_starts_with_no_tracked_quests() {
+    fn restoring_a_snapshot_restores_the_saved_tracked_quests() {
         let journal = test_journal();
         assert_eq!(tracked_ids(&journal), [LAST_LIGHT]);
         let saved = journal.snapshot();
+        assert_eq!(
+            saved.tracked,
+            [LAST_LIGHT.to_owned()],
+            "the snapshot carries the tracked choices in tracking order"
+        );
         let restored =
             QuestJournal::from_snapshot(journal.catalog.clone(), WorldLayout::Campaign, &saved)
                 .expect("snapshot restores");
         assert_eq!(restored.status(LAST_LIGHT), Some(QuestStatus::Active));
-        assert!(
-            tracked_ids(&restored).is_empty(),
-            "tracking is runtime state in this format; nothing is tracked on restore"
+        assert_eq!(
+            tracked_ids(&restored),
+            [LAST_LIGHT],
+            "restoring brings back exactly the checkpoint's tracked choices"
         );
         assert!(
             restored.auto_track_enabled(),
@@ -3396,7 +3457,7 @@ mod tests {
     }
 
     #[test]
-    fn restoring_a_snapshot_that_offers_the_cavern_report_starts_untracked() {
+    fn restoring_a_snapshot_that_offers_the_cavern_report_keeps_the_saved_tracking() {
         let mut journal = test_journal();
         // Return through the hatch before the beacon route can start
         // the cavern quest, then finish Old Relay without ever being
@@ -3416,6 +3477,7 @@ mod tests {
         assert!(journal.beacon_powered());
         assert_eq!(journal.status(CONTAIN_THE_HUSHCAPS), None);
 
+        let saved_tracked = tracked_ids(&journal);
         let saved = journal.snapshot();
         let restored =
             QuestJournal::from_snapshot(journal.catalog.clone(), WorldLayout::Campaign, &saved)
@@ -3425,9 +3487,256 @@ mod tests {
             Some(QuestStatus::Active),
             "the restore-time offer still starts the cavern quest"
         );
+        assert_eq!(
+            tracked_ids(&restored),
+            saved_tracked,
+            "restoring keeps the checkpoint's tracked choices"
+        );
         assert!(
-            tracked_ids(&restored).is_empty(),
+            !restored.is_tracked(CONTAIN_THE_HUSHCAPS),
             "starting during restore must not auto-track the quest"
         );
+    }
+
+    #[test]
+    fn changing_tracked_quests_after_a_checkpoint_does_not_change_the_restore() {
+        let mut journal = journal_with_tracking_quests(
+            vec![
+                tracking_quest(
+                    "tracking_alpha",
+                    vec![Condition::SessionStart],
+                    QuestAction::LegacyNemiSamples,
+                    QuestAction::AteBraisedWorm,
+                ),
+                tracking_quest(
+                    "tracking_beta",
+                    vec![Condition::SessionStart],
+                    QuestAction::SpokeToAuditor,
+                    QuestAction::DebriefedAuditor,
+                ),
+            ],
+            true,
+        );
+        assert_eq!(
+            tracked_ids(&journal),
+            [LAST_LIGHT, "tracking_alpha", "tracking_beta"],
+            "the checkpoint starts with a full tracked list"
+        );
+        let saved = journal.snapshot();
+
+        assert!(journal.untrack_quest("tracking_alpha"));
+        assert!(journal.untrack_quest(LAST_LIGHT));
+        assert!(journal.track_quest(LAST_LIGHT));
+        assert_eq!(tracked_ids(&journal), ["tracking_beta", LAST_LIGHT]);
+
+        let restored =
+            QuestJournal::from_snapshot(journal.catalog.clone(), WorldLayout::Campaign, &saved)
+                .expect("checkpoint restores");
+        assert_eq!(
+            tracked_ids(&restored),
+            [LAST_LIGHT, "tracking_alpha", "tracking_beta"],
+            "restore brings back the checkpoint choices in their saved order"
+        );
+    }
+
+    #[test]
+    fn the_oldest_restored_tracked_quest_is_evicted_on_the_next_addition() {
+        let journal = journal_with_tracking_quests(
+            vec![
+                tracking_quest(
+                    "tracking_alpha",
+                    vec![Condition::SessionStart],
+                    QuestAction::LegacyNemiSamples,
+                    QuestAction::AteBraisedWorm,
+                ),
+                tracking_quest(
+                    "tracking_beta",
+                    vec![Condition::SessionStart],
+                    QuestAction::SpokeToAuditor,
+                    QuestAction::DebriefedAuditor,
+                ),
+                tracking_quest(
+                    "tracking_gamma",
+                    vec![Condition::Action(QuestAction::DiscoveredInn)],
+                    QuestAction::GreetedVey,
+                    QuestAction::GreetedTovan,
+                ),
+            ],
+            true,
+        );
+        let saved = journal.snapshot();
+        let mut restored =
+            QuestJournal::from_snapshot(journal.catalog.clone(), WorldLayout::Campaign, &saved)
+                .expect("checkpoint restores");
+        assert_eq!(
+            tracked_ids(&restored),
+            [LAST_LIGHT, "tracking_alpha", "tracking_beta"]
+        );
+
+        restored.record(QuestAction::DiscoveredInn);
+        assert_eq!(restored.status("tracking_gamma"), Some(QuestStatus::Active));
+        assert_eq!(
+            tracked_ids(&restored),
+            ["tracking_alpha", "tracking_beta", "tracking_gamma"],
+            "tracking a fourth quest evicts the restored oldest choice first"
+        );
+    }
+
+    #[test]
+    fn a_manually_unchecked_quest_stays_unchecked_when_restored_with_auto_tracking_on() {
+        let mut journal = journal_with_tracking_quests(
+            vec![tracking_quest(
+                "tracking_gamma",
+                vec![Condition::Action(QuestAction::DiscoveredInn)],
+                QuestAction::GreetedVey,
+                QuestAction::GreetedTovan,
+            )],
+            true,
+        );
+        assert!(journal.untrack_quest(LAST_LIGHT));
+        assert!(tracked_ids(&journal).is_empty());
+        let saved = journal.snapshot();
+        assert!(
+            saved.tracked.is_empty(),
+            "an empty tracked list is saved as an empty list"
+        );
+
+        let mut restored =
+            QuestJournal::from_snapshot(journal.catalog.clone(), WorldLayout::Campaign, &saved)
+                .expect("checkpoint restores");
+        assert!(
+            tracked_ids(&restored).is_empty(),
+            "restore does not recheck a manually unchecked active quest"
+        );
+        assert!(
+            restored.auto_track_enabled(),
+            "the preference is runtime state; the save does not carry it"
+        );
+
+        restored.record(QuestAction::DiscoveredInn);
+        assert_eq!(
+            tracked_ids(&restored),
+            ["tracking_gamma"],
+            "auto-tracking follows future activations only"
+        );
+        assert!(!restored.is_tracked(LAST_LIGHT));
+    }
+
+    #[test]
+    fn restoring_rejects_malformed_saved_tracked_lists() {
+        let journal = journal_with_tracking_quests(
+            vec![
+                tracking_quest(
+                    "tracking_alpha",
+                    vec![Condition::SessionStart],
+                    QuestAction::LegacyNemiSamples,
+                    QuestAction::AteBraisedWorm,
+                ),
+                tracking_quest(
+                    "tracking_beta",
+                    vec![Condition::SessionStart],
+                    QuestAction::SpokeToAuditor,
+                    QuestAction::DebriefedAuditor,
+                ),
+                tracking_quest(
+                    "tracking_gamma",
+                    vec![Condition::SessionStart],
+                    QuestAction::GreetedOrla,
+                    QuestAction::ReportedIseraWalk,
+                ),
+            ],
+            true,
+        );
+        let catalog = journal.catalog.clone();
+        let mut saved = journal.snapshot();
+
+        saved.tracked = vec![LAST_LIGHT.to_owned(), LAST_LIGHT.to_owned()];
+        let error = QuestJournal::from_snapshot(catalog.clone(), WorldLayout::Campaign, &saved)
+            .err()
+            .expect("a duplicate tracked ID is rejected");
+        assert!(error.contains("Duplicate tracked quest"), "{error}");
+
+        saved.tracked = vec!["missing_quest".to_owned()];
+        let error = QuestJournal::from_snapshot(catalog.clone(), WorldLayout::Campaign, &saved)
+            .err()
+            .expect("an unknown tracked ID is rejected");
+        assert!(error.contains("Unknown tracked quest"), "{error}");
+
+        saved.tracked = vec![OLD_RELAY.to_owned()];
+        let error = QuestJournal::from_snapshot(catalog.clone(), WorldLayout::Campaign, &saved)
+            .err()
+            .expect("an unstarted tracked quest is rejected");
+        assert!(error.contains("is not active"), "{error}");
+
+        saved.tracked = vec![
+            LAST_LIGHT.to_owned(),
+            "tracking_alpha".to_owned(),
+            "tracking_beta".to_owned(),
+            "tracking_gamma".to_owned(),
+        ];
+        let error = QuestJournal::from_snapshot(catalog.clone(), WorldLayout::Campaign, &saved)
+            .err()
+            .expect("more tracked IDs than the cap is rejected");
+        assert!(error.contains("exceed the limit"), "{error}");
+
+        let mut completed = test_journal();
+        for action in [
+            QuestAction::TalkedToNemi,
+            QuestAction::RecoveredCore,
+            QuestAction::ReturnedCore,
+        ] {
+            completed.record(action);
+        }
+        assert!(completed.is_complete(LAST_LIGHT));
+        let mut saved = completed.snapshot();
+        saved.tracked = vec![LAST_LIGHT.to_owned()];
+        let error = QuestJournal::from_snapshot(completed.catalog, WorldLayout::Campaign, &saved)
+            .err()
+            .expect("a completed tracked quest is rejected");
+        assert!(error.contains("is not active"), "{error}");
+    }
+
+    #[test]
+    fn saved_tracked_quests_round_trip_through_the_save_codec() {
+        let mut journal = journal_with_tracking_quests(
+            vec![
+                tracking_quest(
+                    "tracking_alpha",
+                    vec![Condition::SessionStart],
+                    QuestAction::LegacyNemiSamples,
+                    QuestAction::AteBraisedWorm,
+                ),
+                tracking_quest(
+                    "tracking_beta",
+                    vec![Condition::SessionStart],
+                    QuestAction::SpokeToAuditor,
+                    QuestAction::DebriefedAuditor,
+                ),
+            ],
+            true,
+        );
+        let full = journal.snapshot();
+        let decoded: SavedJournal =
+            bitcode::decode(&bitcode::encode(&full)).expect("a full tracked list decodes");
+        assert_eq!(decoded.tracked, full.tracked);
+        let restored =
+            QuestJournal::from_snapshot(journal.catalog.clone(), WorldLayout::Campaign, &decoded)
+                .expect("the decoded checkpoint restores");
+        assert_eq!(
+            tracked_ids(&restored),
+            [LAST_LIGHT, "tracking_alpha", "tracking_beta"]
+        );
+
+        for id in [LAST_LIGHT, "tracking_alpha", "tracking_beta"] {
+            assert!(journal.untrack_quest(id));
+        }
+        let empty = journal.snapshot();
+        let decoded: SavedJournal =
+            bitcode::decode(&bitcode::encode(&empty)).expect("an empty tracked list decodes");
+        assert!(decoded.tracked.is_empty());
+        let restored =
+            QuestJournal::from_snapshot(journal.catalog.clone(), WorldLayout::Campaign, &decoded)
+                .expect("the decoded empty checkpoint restores");
+        assert!(tracked_ids(&restored).is_empty());
     }
 }

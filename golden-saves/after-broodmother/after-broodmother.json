@@ -612,7 +612,7 @@
     "npc_contributions": [],
     "player": 150
   },
-  "format_version": 42,
+  "format_version": 43,
   "inventory": {
     "entries": [
       {
@@ -705,7 +705,10 @@
         "crafted": 0,
         "outcome": "Completed"
       }
-    }
+    },
+    "tracked": [
+      "last_light"
+    ]
   },
   "meal": null,
   "merchants": {},

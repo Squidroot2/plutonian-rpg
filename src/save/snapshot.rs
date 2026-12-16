@@ -104,6 +104,7 @@ impl Snapshot {
                 .auditor_meeting_day
                 .is_none_or(|day| day <= self.world.day)
             && self.inventory.valid_entries()
+            && self.journal.tracked_is_valid()
             && self.progression.is_valid()
             && self.meal.is_valid()
             && self.experience.player.is_valid(self.progression.level())
