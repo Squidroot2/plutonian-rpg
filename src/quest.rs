@@ -704,6 +704,11 @@ impl QuestJournal {
         if journal.has_occurred(QuestAction::ReturnedThroughRelayHatch) {
             journal.offer_cavern_report();
         }
+        // The restore-time record above may have started a quest, and
+        // settling it would auto-track that quest. Restoring never
+        // applies auto-tracking to existing entries, so the tracked
+        // list starts empty however the restore-time record settled.
+        journal.tracked.clear();
         // The single INITIAL_REVISION assignment, after the restore-time
         // record above may have bumped it: loading refreshes journal-driven
         // UI through state changes, so a restored journal starts initial.
@@ -3387,6 +3392,42 @@ mod tests {
         assert!(
             restored.auto_track_enabled(),
             "restored journals keep the default-on preference"
+        );
+    }
+
+    #[test]
+    fn restoring_a_snapshot_that_offers_the_cavern_report_starts_untracked() {
+        let mut journal = test_journal();
+        // Return through the hatch before the beacon route can start
+        // the cavern quest, then finish Old Relay without ever being
+        // offered the report in the live run.
+        journal.record(QuestAction::ReturnedThroughRelayHatch);
+        for action in [
+            QuestAction::TalkedToNemi,
+            QuestAction::RecoveredCore,
+            QuestAction::ReturnedCore,
+            QuestAction::EnteredRelay,
+            QuestAction::OpenedArchiveGate,
+            QuestAction::ReadSurveyLog,
+        ] {
+            journal.record(action);
+        }
+        assert!(journal.is_complete(OLD_RELAY));
+        assert!(journal.beacon_powered());
+        assert_eq!(journal.status(CONTAIN_THE_HUSHCAPS), None);
+
+        let saved = journal.snapshot();
+        let restored =
+            QuestJournal::from_snapshot(journal.catalog.clone(), WorldLayout::Campaign, &saved)
+                .expect("pre-hushcaps snapshot restores");
+        assert_eq!(
+            restored.status(CONTAIN_THE_HUSHCAPS),
+            Some(QuestStatus::Active),
+            "the restore-time offer still starts the cavern quest"
+        );
+        assert!(
+            tracked_ids(&restored).is_empty(),
+            "starting during restore must not auto-track the quest"
         );
     }
 }

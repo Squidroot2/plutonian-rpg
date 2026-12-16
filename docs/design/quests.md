@@ -366,7 +366,9 @@ opening it does not pause the world.
 
 ## Tracked quests
 
-The journal keeps a short tracked list — at most three active quests —
+The journal keeps a short tracked list of active quests,
+capped at a small number (`MAX_TRACKED_QUESTS` in `src/quest.rs`)
+so the tracked set stays readable at a glance.
 in the order they were tracked.
 Tracking another quest evicts the earliest tracked quest,
 whether the new one was checked by the player or tracked automatically.
