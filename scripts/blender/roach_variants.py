@@ -1,5 +1,6 @@
 """Build the Charger (Bellows) and Spitter (Fan) roach models and animation clips."""
 
+import itertools
 import math
 
 import bmesh
@@ -50,6 +51,16 @@ def _smoothstep(t):
 
 def _lerp(a, b, t):
     return a + (b - a) * t
+
+
+def _piecewise(u, knots):
+    """C1-continuous piecewise smoothstep interpolation through sorted (u, value) knots."""
+    if u <= knots[0][0]:
+        return knots[0][1]
+    for (u0, v0), (u1, v1) in itertools.pairwise(knots):
+        if u <= u1:
+            return _lerp(v0, v1, _smoothstep((u - u0) / (u1 - u0)))
+    return knots[-1][1]
 
 
 def _set_flat_shading(mesh_data):
@@ -580,6 +591,134 @@ def _reset_pose(rig):
         bone.matrix_basis = Matrix.Identity(4)
 
 
+def _eval_scene_metrics(rig, action_name, frame):
+    """Evaluate all meshes and pose bones at (action_name, frame)."""
+    rig.animation_data.action = bpy.data.actions[action_name]
+    bpy.context.scene.frame_set(frame)
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    depsgraph.update()
+    mins = Vector((1e9, 1e9, 1e9))
+    maxs = Vector((-1e9, -1e9, -1e9))
+    claw_tips = {}
+    for obj in bpy.context.scene.objects:
+        if obj.type != 'MESH':
+            continue
+        eval_obj = obj.evaluated_get(depsgraph)
+        mesh = eval_obj.to_mesh()
+        world = eval_obj.matrix_world
+        pts = [world @ v.co for v in mesh.vertices]
+        if pts:
+            for p in pts:
+                mins.x = min(mins.x, p.x)
+                mins.y = min(mins.y, p.y)
+                mins.z = min(mins.z, p.z)
+                maxs.x = max(maxs.x, p.x)
+                maxs.y = max(maxs.y, p.y)
+                maxs.z = max(maxs.z, p.z)
+            if obj.name.startswith('Claw '):
+                claw_tips[obj.name] = min(pts, key=lambda p: p.z)
+        eval_obj.to_mesh_clear()
+    bones = {
+        b.name: (b.location.copy(), b.rotation_euler.to_quaternion(), b.scale.copy())
+        for b in rig.pose.bones
+    }
+    return mins, maxs, claw_tips, bones
+
+
+def _assert_bones_match(label, bones_a, bones_b, tol=1e-3):
+    for name, (loc_a, quat_a, scale_a) in bones_a.items():
+        loc_b, quat_b, scale_b = bones_b[name]
+        if (loc_a - loc_b).length > tol or (scale_a - scale_b).length > tol:
+            raise RuntimeError(f'{label}: bone {name} loc/scale mismatch')
+        if abs(quat_a.dot(quat_b)) < 1.0 - tol:
+            raise RuntimeError(f'{label}: bone {name} rotation mismatch')
+
+
+def _assert_smooth_clip(
+    rig,
+    action_name,
+    end_frame,
+    max_claw_step=0.06,
+    max_rot_step=0.18,
+    max_loc_step=0.04,
+):
+    prev_claws = None
+    prev_bones = None
+    for frame in range(end_frame + 1):
+        _, _, claws, bones = _eval_scene_metrics(rig, action_name, frame)
+        if prev_claws is not None:
+            for cname, tip in claws.items():
+                step = (tip - prev_claws[cname]).length
+                if step > max_claw_step:
+                    raise RuntimeError(
+                        f'{action_name} f{frame - 1}->f{frame}: {cname} jumped {step:.3f} m'
+                    )
+            for bname, (loc, quat, _) in bones.items():
+                if bname.startswith(('Femur', 'Tibia', 'SpitDrop')):
+                    continue
+                ploc, pquat, _ = prev_bones[bname]
+                if (loc - ploc).length > max_loc_step:
+                    raise RuntimeError(
+                        f'{action_name} f{frame - 1}->f{frame}: '
+                        f'{bname} loc jumped {(loc - ploc).length:.3f} m'
+                    )
+                angle = 2.0 * math.acos(min(1.0, abs(quat.dot(pquat))))
+                if angle > max_rot_step:
+                    raise RuntimeError(
+                        f'{action_name} f{frame - 1}->f{frame}: {bname} rot jumped {angle:.3f} rad'
+                    )
+        prev_claws = claws
+        prev_bones = bones
+
+
+def _assert_roach_contract(
+    rig,
+    ground_offset,
+    idle_clip,
+    crawl_clip,
+    attack_clip,
+    attack_frames,
+    recovery_clip,
+    recovery_frames,
+    death_clip,
+    death_frames,
+    planted_checks,
+):
+    """Verify loop seams, transition seams, per-frame continuity, grounding, and death floor."""
+    for clip_name, end_frame in ((idle_clip, 120), (crawl_clip, 36)):
+        _, _, _, b0 = _eval_scene_metrics(rig, clip_name, 0)
+        _, _, _, b1 = _eval_scene_metrics(rig, clip_name, end_frame)
+        _assert_bones_match(f'{clip_name} loop seam', b0, b1)
+
+    _, _, _, idle_b0 = _eval_scene_metrics(rig, idle_clip, 0)
+    _, _, _, atk_b0 = _eval_scene_metrics(rig, attack_clip, 0)
+    _, _, _, atk_end = _eval_scene_metrics(rig, attack_clip, attack_frames)
+    _, _, _, rec_b0 = _eval_scene_metrics(rig, recovery_clip, 0)
+    _, _, _, rec_end = _eval_scene_metrics(rig, recovery_clip, recovery_frames)
+    _assert_bones_match(f'{idle_clip} f0 -> {attack_clip} f0', idle_b0, atk_b0)
+    _assert_bones_match(f'{attack_clip} f{attack_frames} -> {recovery_clip} f0', atk_end, rec_b0)
+    _assert_bones_match(f'{recovery_clip} f{recovery_frames} -> {idle_clip} f0', rec_end, idle_b0)
+
+    _assert_smooth_clip(rig, attack_clip, attack_frames)
+    _assert_smooth_clip(rig, recovery_clip, recovery_frames)
+
+    for clip_name, frame in planted_checks:
+        _, _, claws, _ = _eval_scene_metrics(rig, clip_name, frame)
+        for cname, tip in claws.items():
+            if abs(tip.z - (-ground_offset)) > 0.002:
+                raise RuntimeError(
+                    f'{clip_name} f{frame}: {cname} z={tip.z:.4f} != {-ground_offset:.4f}'
+                )
+
+    death_min, _, _, _ = _eval_scene_metrics(rig, death_clip, death_frames)
+    if death_min.z < -ground_offset - 0.015:
+        raise RuntimeError(
+            f'{death_clip} f{death_frames}: lowest vertex {death_min.z:.3f} clips floor '
+            f'{-ground_offset:.3f}'
+        )
+    _reset_pose(rig)
+
+
 # ============================================================================
 # CHARGER ROACH — G, BELLOWS
 # ============================================================================
@@ -834,7 +973,7 @@ def _animate_charger(rig):
             plate_compress=-0.10 * breath,
             plate_lift=0.10 * breath,
             head_pitch=0.03 * math.sin(phase * 2.0),
-            ant_sweep=0.07 * math.sin(phase + 0.5),
+            ant_sweep=0.07 * math.sin(phase),
             foot_targets=planted,
         )
 
@@ -861,17 +1000,31 @@ def _animate_charger(rig):
 
     # 3. ChargerCharge (1.200 s, 72 frames):
     #    0.000-0.600 s (f0..36): Bellows brace — splay legs wide, drop low, compress 3 plates tight.
-    #    0.600-1.200 s (f36..72): Committed low-silhouette rush — stays compressed & low throughout.
+    #    0.600-1.200 s (f36..72): Committed low-silhouette rush — blends smoothly out of the braced
+    #    stance into rapid tripod churn and back into the exact ChargerRecovery f0 stop stance.
     # Note: in Blender (-Y forward, +Z up), +X rotation pitches the nose DOWN and tail UP.
     _new_action(rig, 'ChargerCharge')
     charge_frames = 72
     brace_end = 36
+    brace_feet_end = _planted_foot_targets(
+        CHARGER_LEGS, CHARGER_GROUND_OFFSET, splay_x=0.14, spread_y=0.08, shift_y=0.05
+    )
+    rush_feet_end = _planted_foot_targets(
+        CHARGER_LEGS, CHARGER_GROUND_OFFSET, splay_x=0.12, spread_y=0.04, shift_y=-0.04
+    )
+    rush_neutral_planted = _planted_foot_targets(
+        CHARGER_LEGS, CHARGER_GROUND_OFFSET, splay_x=0.12, spread_y=0.0, shift_y=-0.04
+    )
     for frame in range(charge_frames + 1):
         if frame <= brace_end:
             t = frame / brace_end
             brace = _smoothstep(t / 0.72)
+            # Subtle muscular tremor windowed smoothly inside frames 20..36 (zero at f36).
             tremor = (
-                0.016 * math.sin((frame - 20) * 1.9) * _smoothstep((frame - 20) / 10.0)
+                0.014
+                * math.sin((frame - 20) * math.pi / 4.0)
+                * _smoothstep((frame - 20) / 5.0)
+                * (1.0 - _smoothstep((frame - 31) / 5.0))
                 if frame > 20
                 else 0.0
             )
@@ -889,30 +1042,37 @@ def _animate_charger(rig):
             ant_sweep = -0.24 * brace
         else:
             r = (frame - brace_end) / (charge_frames - brace_end)
-            surge = _smoothstep(min(1.0, r / 0.22))
+            surge = _smoothstep(min(1.0, r / 0.35))
+            # Smoothly ramp tripod stride in from brace_feet_end and back into rush_feet_end.
+            stride_env = _smoothstep(min(1.0, r / 0.28)) * _smoothstep(min(1.0, (1.0 - r) / 0.25))
             rush_phase = r * math.tau * 2.0
-            feet = _tripod_foot_targets(
+            raw_tripod = _tripod_foot_targets(
                 CHARGER_LEGS,
                 CHARGER_GROUND_OFFSET,
                 rush_phase,
-                stride_y=0.18,
+                stride_y=0.15,
                 lift_z=0.075,
                 splay_x=0.12,
-                shift_y=_lerp(0.05, -0.04, surge),
+                shift_y=-0.04,
             )
+            feet = {}
+            for key, base_end in rush_feet_end.items():
+                base_ft = brace_feet_end[key].lerp(base_end, surge)
+                gait_delta = raw_tripod[key] - rush_neutral_planted[key]
+                feet[key] = base_ft + gait_delta * stride_env
             body_offset = Vector(
                 (
-                    0.018 * math.sin(rush_phase),
+                    0.018 * math.sin(rush_phase) * stride_env,
                     _lerp(0.10, -0.06, surge),
-                    -0.095 + 0.012 * abs(math.sin(rush_phase)),
+                    _lerp(-0.105, -0.095, surge) + 0.012 * abs(math.sin(rush_phase)) * stride_env,
                 )
             )
-            body_rot = Matrix.Rotation(0.045, 3, 'X') @ Matrix.Rotation(
-                0.03 * math.sin(rush_phase), 3, 'Y'
+            body_rot = Matrix.Rotation(_lerp(0.05, 0.045, surge), 3, 'X') @ Matrix.Rotation(
+                0.03 * math.sin(rush_phase) * stride_env, 3, 'Y'
             )
             compress = 1.0
             head_pitch = 0.05
-            ant_sweep = -0.26
+            ant_sweep = _lerp(-0.24, -0.26, surge)
         _key_charger_frame(
             rig,
             frame,
@@ -926,46 +1086,41 @@ def _animate_charger(rig):
         )
 
     # 4. ChargerRecovery (1.000 s, 60 frames):
-    #    Starts in the exact low compressed rush silhouette, then brakes, separates plates wide
-    #    exposing the dark gaps, rises high in vulnerable recovery, and settles cleanly to idle.
+    #    C1-continuous piecewise curves starting from the exact ChargerCharge f72 pose,
+    #    braking, separating the three plates wide to expose the dark bellows gaps, and
+    #    settling cleanly back into ChargerIdle / ChargerCrawl frame 0.
     _new_action(rig, 'ChargerRecovery')
     rec_frames = 60
+    rec_compress = ((0.00, 1.0), (0.18, 0.25), (0.42, -1.0), (0.65, -0.78), (1.00, 0.0))
+    rec_lift = ((0.00, 0.0), (0.18, 0.15), (0.42, 0.90), (0.65, 0.42), (1.00, 0.0))
+    rec_body_z = ((0.00, -0.095), (0.18, -0.010), (0.42, 0.055), (0.65, 0.038), (1.00, 0.0))
+    rec_body_y = ((0.00, -0.06), (0.18, 0.04), (0.42, 0.03), (0.65, 0.018), (1.00, 0.0))
+    rec_pitch = ((0.00, 0.045), (0.18, -0.14), (0.42, -0.12), (0.65, -0.06), (1.00, 0.0))
+    rec_head = ((0.00, 0.05), (0.18, -0.14), (0.42, -0.14), (0.65, -0.06), (1.00, 0.0))
+    rec_ant = ((0.00, -0.26), (0.18, 0.14), (0.42, 0.16), (0.65, 0.07), (1.00, 0.0))
+    rec_splay = ((0.00, 0.12), (0.18, 0.09), (0.42, 0.06), (0.65, 0.035), (1.00, 0.0))
+    rec_spread = ((0.00, 0.04), (0.18, 0.03), (0.42, 0.02), (0.65, 0.01), (1.00, 0.0))
+    rec_shift = ((0.00, -0.04), (0.18, 0.0), (1.00, 0.0))
     for frame in range(rec_frames + 1):
         u = frame / rec_frames
-        if u < 0.18:
-            k = _smoothstep(u / 0.18)
-            compress = _lerp(1.0, 0.30, k)
-            lift = 0.0
-            body_z = _lerp(-0.095, -0.01, k)
-            body_y = _lerp(-0.06, 0.04, k)
-            pitch = _lerp(0.045, -0.14, k)
-            splay = _lerp(0.12, 0.09, k)
-            head_pitch = _lerp(0.05, -0.14, k)
-            ant_sweep = _lerp(-0.26, 0.14, k)
-        elif u < 0.65:
-            k = (u - 0.18) / 0.47
-            open_peak = math.sin(math.pi * min(1.0, k / 0.82))
-            heave = 0.14 * math.sin(math.tau * k * 1.5) * (1.0 - 0.35 * k)
-            compress = _lerp(0.30, -1.0, _smoothstep(min(1.0, k / 0.30))) + heave
-            lift = 0.90 * open_peak
-            body_z = _lerp(-0.01, 0.055, _smoothstep(min(1.0, k / 0.35))) + 0.012 * heave
-            body_y = _lerp(0.04, 0.02, k)
-            pitch = -0.12 * open_peak - 0.03 * math.sin(math.tau * k)
-            splay = _lerp(0.09, 0.04, k)
-            head_pitch = -0.14 * open_peak
-            ant_sweep = 0.14 * open_peak
-        else:
-            k = _smoothstep((u - 0.65) / 0.35)
-            compress = _lerp(-0.78, 0.0, k)
-            lift = _lerp(0.30, 0.0, k)
-            body_z = _lerp(0.045, 0.0, k)
-            body_y = _lerp(0.02, 0.0, k)
-            pitch = _lerp(-0.05, 0.0, k)
-            splay = _lerp(0.04, 0.0, k)
-            head_pitch = _lerp(-0.05, 0.0, k)
-            ant_sweep = _lerp(0.05, 0.0, k)
+        # Smoothly windowed panting heave strictly inside u in [0.18, 0.65] (zero at both ends).
+        heave = 0.0
+        if 0.18 < u < 0.65:
+            k = (u - 0.18) / (0.65 - 0.18)
+            heave = 0.12 * (math.sin(math.pi * k) ** 2) * math.sin(math.tau * k)
+        compress = _piecewise(u, rec_compress) + heave
+        lift = _piecewise(u, rec_lift)
+        body_z = _piecewise(u, rec_body_z) + 0.010 * heave
+        body_y = _piecewise(u, rec_body_y)
+        pitch = _piecewise(u, rec_pitch)
+        head_pitch = _piecewise(u, rec_head)
+        ant_sweep = _piecewise(u, rec_ant)
         feet = _planted_foot_targets(
-            CHARGER_LEGS, CHARGER_GROUND_OFFSET, splay_x=splay, spread_y=0.04 * (1.0 - u)
+            CHARGER_LEGS,
+            CHARGER_GROUND_OFFSET,
+            splay_x=_piecewise(u, rec_splay),
+            spread_y=_piecewise(u, rec_spread),
+            shift_y=_piecewise(u, rec_shift),
         )
         _key_charger_frame(
             rig,
@@ -1029,6 +1184,29 @@ def build_charger_roach():
     rig = _build_charger_rig()
     _build_charger_meshes(rig, mats)
     _animate_charger(rig)
+    _assert_roach_contract(
+        rig,
+        CHARGER_GROUND_OFFSET,
+        idle_clip='ChargerIdle',
+        crawl_clip='ChargerCrawl',
+        attack_clip='ChargerCharge',
+        attack_frames=72,
+        recovery_clip='ChargerRecovery',
+        recovery_frames=60,
+        death_clip='ChargerDeath',
+        death_frames=48,
+        planted_checks=(
+            ('ChargerIdle', 0),
+            ('ChargerIdle', 60),
+            ('ChargerCharge', 0),
+            ('ChargerCharge', 24),
+            ('ChargerCharge', 36),
+            ('ChargerCharge', 72),
+            ('ChargerRecovery', 0),
+            ('ChargerRecovery', 25),
+            ('ChargerRecovery', 60),
+        ),
+    )
     return rig
 
 
@@ -1454,7 +1632,7 @@ def _animate_spitter(rig):
             head_pitch=0.04 * math.sin(phase * 2.0),
             head_thrust=0.0,
             spit_drop_scale=0.01,
-            ant_sweep=0.08 * math.sin(phase + 0.4),
+            ant_sweep=0.08 * math.sin(phase),
             foot_targets=planted,
         )
 
@@ -1492,20 +1670,27 @@ def _animate_spitter(rig):
         if frame <= release_frame:
             t = frame / release_frame
             plant = _smoothstep(t / 0.25)
-            fan = _smoothstep((t - 0.05) / 0.72)
-            pulse = 0.05 * math.sin((t - 0.70) * math.tau * 3.0) if t > 0.70 else 0.0
+            fan = _lerp(0.02, 1.0, _smoothstep((t - 0.05) / 0.72))
+            pulse = (
+                0.05
+                * math.sin((t - 0.70) / 0.30 * math.tau)
+                * _smoothstep((t - 0.70) / 0.08)
+                * (1.0 - _smoothstep((t - 0.92) / 0.08))
+                if t > 0.70
+                else 0.0
+            )
             glow = _lerp(0.02, 1.15, _smoothstep((t - 0.12) / 0.78)) + pulse
             coil = _smoothstep((t - 0.55) / 0.35)
-            body_offset = Vector((0.0, 0.05 * coil, -0.025 * plant + 0.03 * fan))
-            body_rot = Matrix.Rotation(-0.14 * fan - 0.05 * coil, 3, 'X')
-            head_pitch = 0.08 * fan - 0.04 * coil
+            body_offset = Vector((0.0, 0.05 * coil, -0.025 * plant + 0.03 * (fan - 0.02) / 0.98))
+            body_rot = Matrix.Rotation(-0.14 * (fan - 0.02) / 0.98 - 0.05 * coil, 3, 'X')
+            head_pitch = 0.08 * (fan - 0.02) / 0.98 - 0.04 * coil
             head_thrust = -0.02 * coil
             drop_scale = _lerp(0.01, 1.0, _smoothstep((t - 0.55) / 0.40))
-            ant_sweep = _lerp(0.0, -0.22, fan)
+            ant_sweep = _lerp(0.0, -0.22, (fan - 0.02) / 0.98)
         else:
             k = _smoothstep((frame - release_frame) / (spit_frames - release_frame))
             fan = 1.0
-            glow = _lerp(1.18, 0.95, k)
+            glow = _lerp(1.15, 0.95, k)
             body_offset = Vector((0.0, _lerp(0.05, -0.04, k), _lerp(0.005, -0.015, k)))
             body_rot = Matrix.Rotation(_lerp(-0.19, 0.06, k), 3, 'X')
             head_pitch = _lerp(0.04, 0.08, k)
@@ -1641,4 +1826,27 @@ def build_spitter_roach():
     rig = _build_spitter_rig()
     _build_spitter_meshes(rig, mats)
     _animate_spitter(rig)
+    _assert_roach_contract(
+        rig,
+        SPITTER_GROUND_OFFSET,
+        idle_clip='SpitterIdle',
+        crawl_clip='SpitterCrawl',
+        attack_clip='SpitterSpit',
+        attack_frames=54,
+        recovery_clip='SpitterRecovery',
+        recovery_frames=54,
+        death_clip='SpitterDeath',
+        death_frames=48,
+        planted_checks=(
+            ('SpitterIdle', 0),
+            ('SpitterIdle', 60),
+            ('SpitterSpit', 0),
+            ('SpitterSpit', 24),
+            ('SpitterSpit', 48),
+            ('SpitterSpit', 54),
+            ('SpitterRecovery', 0),
+            ('SpitterRecovery', 24),
+            ('SpitterRecovery', 54),
+        ),
+    )
     return rig
