@@ -73,6 +73,15 @@ applies to living characters up to their maximum health.
 half that rate while walking.
   Sprinting drains stamina
 continuously while it lasts on the ground.
+  In current behaviour that drain is flat
+  and is not reduced by Endurance rank:
+  more Endurance buys a longer sprint
+  by funding a larger pool,
+  not by making each second of sprinting cheaper.
+  The same pool also pays for jumps, dodges, and blocked hits,
+  so Endurance funds how much total movement and defense
+  a character can afford,
+  while Agility (below) sets what each jump and dodge costs.
   Carried
 weight includes equipped gear.
   The player can run, sprint, jump, and dodge at
@@ -82,6 +91,13 @@ or below carrying capacity.
   Exceeding it prevents movement.
   Movement, attack input, and the inventory display use the same
 derived limits.
+  For sustained travel, steady running is intended to win
+  at starting ranks,
+  with repeated full sprints and full walking recoveries winning
+  only after meaningful Endurance investment
+  around the middle of progression;
+  see [Movement](movement.md)
+  for that crossover and the burst-versus-sustained distinction.
 
 Blocking spends stamina per blocked hit,
 reduced by a Strength multiplier,
@@ -134,6 +150,58 @@ actual charge.
   Charge once per successful action.
   **Only the maximum rank** allows a
 jump or dodge at zero stamina, subject to the usual action requirements.
+
+Agility is therefore the primary route to cheaper jumps and dodges.
+Endurance is the counterpart in total rather than price:
+a larger pool allows more jumps and dodges at any given Agility,
+and funds sprinting and blocking from the same pool,
+but grants no discount on any individual action.
+Investing in Agility makes evasion cheaper;
+investing in Endurance makes the whole stamina budget larger.
+
+### Sprinting, Endurance, and the travel crossover
+
+The pool and recovery derivations live in `src/attributes.rs`
+(`AttributeEffects::from`),
+the jump and dodge derivations in `MovementCosts` there,
+and the sprint drain with the gait speeds
+in `src/player/movement.rs`.
+In current behaviour, as set out above,
+sprinting pays that flat drain from the shared pool,
+so Endurance lengthens bursts only by enlarging the pool
+and Agility has no effect on sprinting cost.
+
+An alternative awaiting evidence is to shift some Endurance progression
+from pool growth into cheaper sprinting.
+Each rank would then buy longer bursts partly by lowering the drain
+rather than only by enlarging the pool.
+That is intended to bring the sprint-walk crossover
+in [Movement](movement.md) earlier
+and make Endurance a more travel-focused investment,
+but the same ranks would fund fewer jumps, dodges, and blocked hits
+than a pure pool increase,
+because the shared pool itself would grow more slowly.
+How much progression should move, and in what shape,
+is the open cost-curve question in #187,
+to be compared in #721 and playtested in #722.
+
+Free sprinting at maximum Endurance,
+as a counterpart to maximum Agility's free jumps and dodges,
+is likewise open rather than agreed.
+At the cap it would take sprinting out of the shared pool
+while leaving the pool to fund jumps, dodges, and blocks,
+but sustained travel would then simply be sprinting:
+walking would no longer be needed to recover travel stamina,
+and pursuit over a long distance would be decided at sprint speed
+rather than by managing bursts and recovery.
+Whether that capstone rewards mastery
+or trivialises pursuit, disengagement, and the value of walking
+should be settled by that simulator and playtest evidence,
+not assumed here.
+Any such free sprinting would still respect
+grounding, burden, stance, and sprint-direction restrictions,
+and walking would keep its precision and interior roles
+even if it lost its recovery role for travel.
 
 ## Strength requirements
 
