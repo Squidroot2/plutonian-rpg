@@ -15,6 +15,8 @@ Pass `-- --south-basin` to regenerate the basin and cave sources and exports.
 Use `-- --export --south-basin` to re-export their edited Blender sources.
 Pass `-- --worm-nest-interior` to regenerate the underground Worm Nest interior source and collision files.
 Use `-- --export --worm-nest-interior` to re-export their edited Blender sources.
+Pass `-- --inn-cellar` to regenerate the Crossing Inn cellar source and collision files.
+Use `-- --export --inn-cellar` to re-export their edited Blender sources.
 Use `-- --build-worm-nest` to regenerate the surface Worm Nest cove, descent burrow, and mounds in `outpost` and `collision`.
 Use `-- --build-crossing` to generate the Listening Flats, the moving gate, the vellik, and the crossing wagon.
 Use `-- --listening-flats` to rebuild only the Flats terrain, crossing inn, and their collision pair.
@@ -64,6 +66,7 @@ Runtime exports are checked in under `assets/models/`, so Blender is not needed 
 | `old_relay`, `old_relay_collision` | Old Relay scenery and its hidden collision geometry |
 | `south_basin`, `south_basin_collision` | South Basin and Hushcap Caverns scenery and collision geometry |
 | `worm_nest_interior`, `worm_nest_interior_collision` | Four-stage underground Worm Nest interior scenery and its hidden collision geometry |
+| `inn_cellar`, `inn_cellar_collision` | Alien Crossing Inn cellar scenery and its hidden collision geometry |
 | `listening_flats`, `listening_flats_collision` | Crossing road, valley, and perimeter collision |
 | `nivalis_gate`, `vellik`, `crossing_wagon` | Moving gate leaf and caravan models |
 | `worm_meat`, `roach_meat`, `mycelium`, `centiworm_chitin`, `gullet_membrane` | Corpse loot pickup models |
@@ -341,6 +344,33 @@ All positions below are Bevy world coordinates in metres.
   which keeps it beyond sight range and behind solid walls from the keeper and all three bedrooms.
 - The framed sealed cellar hatch sits at `INN_CELLAR_HATCH` (`(-92.5, -1.46, 512.2)` in [the crossing module](../../src/crossing/crossing.rs)),
   with `INN_CELLAR_HATCH_RETURN` at `(-92.5, -1.46, 509.8)` facing north (`yaw = 0.0`) on the clear floor `2.4 m` in front of the hatch and `1.2 m` aisles passing both sides of the coaming.
+
+## Crossing Inn Cellar
+
+Use `-- --inn-cellar` to rebuild `art/inn_cellar.blend`, `art/inn_cellar_collision.blend`,
+and their GLB exports from `scripts/blender/inn_cellar.py`,
+or `-- --export --inn-cellar` to re-export edited Blender sources.
+Local coordinates offset from `ORIGIN` (`(-92.5, -10.0, 510.0)` in [the inn cellar module](../../src/inn_cellar.rs)),
+so `ORIGIN + HATCH_EXIT_LOCAL` (`(-92.5, -10.0, 512.2)`) sits directly beneath `INN_CELLAR_HATCH` and stays inside `WorldLayout::Campaign` recovery bounds.
+
+- **Hatch landing and upper storage vestibule** (`X = -5.5` to `+5.5`, `Z = -2.0` to `+3.5`, floor `Y = 0.0`, ceiling `Y = 3.8`):
+  `HATCH_LANDING_LOCAL` sits at `(0.0, 0.0, 1.0)` at the north rim of the overhead hatch collar facing north (`-Z`) down the ramp,
+  with `HATCH_EXIT_LOCAL` at `(0.0, 0.0, 2.2)` directly beneath the overhead hatch collar and return ladder stanchions.
+  Downward ground probes on the upper floor must start below the `Y = 3.8` ceiling.
+- **Walkable descent ramp** (`X = -3.0` to `+3.0`, `Z = -2.0` to `-6.5`):
+  descends smoothly from `Y = 0.0` to `LOWER_FLOOR_Y_LOCAL` (`Y = -1.2`).
+- **Split-seal charge lane** (`X = -4.6` to `+4.6`, `Z = -6.5` to `-17.5`, floor `Y = -1.2`, ceiling `Y = 2.8`):
+  keeps a clear `5.6 m` central rush lane (`X = -2.8` to `+2.8`) flanked by breached ceramic cradles,
+  with `CHARGER_ANCHOR_LOCAL` at `(0.0, -1.2, -15.0)`.
+- **Cold storage fin gallery** (`X = -7.0` to `+7.0`, `Z = -17.5` to `-26.5`, floor `Y = -1.2`, ceiling `Y = 3.4`):
+  three staggered solid fins (`Cold fin west-south`, `Cold fin east-mid`, `Cold fin west-north`, `Y = -1.2` to `+1.8`) block spit while leaving `~2.56 m` diagonal weave gaps and `3.2–3.6 m` lateral flank lanes,
+  with `SPITTER_ANCHOR_LOCAL` at `(-2.0, -1.2, -26.4)`.
+- **Overgrown infestation vault** (`X = -7.5` to `+7.5`, `Z = -26.5` to `-36.5`, floor `Y = -1.2`, ceiling `Y = 3.8`):
+  two solid mid-room cover bulkheads (`Vault cover west`, `Vault cover east`, `Y = -1.2` to `+1.0`) frame `MIXED_FIGHT_CENTER_LOCAL` (`(0.0, -1.2, -31.5)`),
+  `MIXED_CHARGER_ANCHOR_LOCAL` (`(-4.5, -1.2, -33.5)`),
+  `MIXED_SPITTER_ANCHOR_LOCAL` (`(4.5, -1.2, -34.0)`),
+  and `MIXED_ROACH_ANCHOR_LOCAL` (`(0.0, -1.2, -33.5)`).
+  Translucent egg clusters, shed plates, and wall burrows are non-solid visual trim so low decoration cannot snag movement.
 
 ## Power casting
 

@@ -34,6 +34,7 @@ mod headless;
 #[cfg(any(test, feature = "headless"))]
 mod headless_harness;
 mod hushcap;
+mod inn_cellar;
 mod interaction;
 mod inventory;
 mod level;

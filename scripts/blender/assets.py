@@ -26,6 +26,7 @@ import facets
 import firmament
 import fists
 import gullet_moth
+import inn_cellar
 import musket
 import perimeter
 import powers
@@ -3292,6 +3293,16 @@ def build_worm_nest_interior():
     save_export('worm_nest_interior_collision')
 
 
+def build_inn_cellar():
+    reset()
+    solids = inn_cellar.build()
+    save_export('inn_cellar')
+    for obj in list(bpy.context.scene.objects):
+        if obj.name not in solids:
+            bpy.data.objects.remove(obj, do_unlink=True)
+    save_export('inn_cellar_collision')
+
+
 @dataclass(frozen=True)
 class AssetEntry:
     """One registry row: command wiring and the assets it builds or exports."""
@@ -3413,6 +3424,14 @@ ASSET_REGISTRY = (
         export_selector=True,
         export_order=16,
         rebuild_order=20,
+    ),
+    AssetEntry(
+        '--inn-cellar',
+        ('inn_cellar', 'inn_cellar_collision'),
+        build_inn_cellar,
+        export_selector=True,
+        export_order=31,
+        rebuild_order=25,
     ),
     AssetEntry(
         '--listening-flats',
