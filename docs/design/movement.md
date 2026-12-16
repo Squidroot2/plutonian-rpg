@@ -48,7 +48,7 @@ and the derived carry limits live in `src/attributes.rs`.
 
 ## What each gait is for
 
-Walk is for precision.
+Walk is for precision and recovery.
 It is the gait for interiors, ledges, and careful positioning,
 and stamina recovers while walking.
 Run is for sustained travel.
