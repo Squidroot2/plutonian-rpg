@@ -45,6 +45,12 @@ impl Plugin for QuestHudPlugin {
 /// settle, so an active entry is the norm, but a stale entry must never
 /// panic the HUD. Directions and counters are deliberately excluded.
 pub(crate) fn tracked_pairs(journal: &QuestJournal) -> Vec<(&str, &str)> {
+    tracked_pair_iter(journal).collect()
+}
+
+/// Lazy form of [`tracked_pairs`]: `refresh` consumes it into a stack
+/// array, so idle frames recompute the display without allocating.
+fn tracked_pair_iter(journal: &QuestJournal) -> impl Iterator<Item = (&str, &str)> {
     journal
         .tracked_quests()
         .iter()
@@ -57,7 +63,6 @@ pub(crate) fn tracked_pairs(journal: &QuestJournal) -> Vec<(&str, &str)> {
             }
             QuestOutcome::Completed | QuestOutcome::Failed(_) => None,
         })
-        .collect()
 }
 
 #[derive(Component)]
@@ -208,23 +213,27 @@ fn refresh(
     // at the initial revision, so a revision match must not leave stale
     // pairs from the previous journal on screen. Writes happen only when
     // a value actually changes, so idle frames leave entities and change
-    // ticks untouched.
-    let pairs: Vec<(&str, &str)> = if playing {
-        journal.as_deref().map_or_else(Vec::new, tracked_pairs)
-    } else {
-        Vec::new()
-    };
+    // ticks untouched. The recompute fills a stack array capped at the
+    // tracked limit, so it allocates nothing on any frame.
+    let mut pairs: [Option<(&str, &str)>; MAX_TRACKED_QUESTS] = [None; MAX_TRACKED_QUESTS];
+    let mut pair_count = 0;
+    if playing && let Some(journal) = journal.as_deref() {
+        for (cell, pair) in pairs.iter_mut().zip(tracked_pair_iter(journal)) {
+            *cell = Some(pair);
+            pair_count += 1;
+        }
+    }
     for (hud, pair, mut node) in &mut slots {
         let display = match (hud.is_some(), pair) {
             (true, _) => {
-                if pairs.is_empty() {
+                if pair_count == 0 {
                     Display::None
                 } else {
                     Display::Flex
                 }
             }
             (false, Some(pair)) => {
-                if pair.0 < pairs.len() {
+                if pair.0 < pair_count {
                     Display::Flex
                 } else {
                     Display::None
@@ -238,8 +247,12 @@ fn refresh(
     }
     for (kind, mut text) in &mut texts {
         let value = match kind {
-            TrackedQuestHudText::Quest(slot) => pairs.get(*slot).map(|pair| pair.0),
-            TrackedQuestHudText::Objective(slot) => pairs.get(*slot).map(|pair| pair.1),
+            TrackedQuestHudText::Quest(slot) => {
+                pairs.get(*slot).copied().flatten().map(|pair| pair.0)
+            }
+            TrackedQuestHudText::Objective(slot) => {
+                pairs.get(*slot).copied().flatten().map(|pair| pair.1)
+            }
         };
         if let Some(value) = value
             && text.as_str() != value

@@ -37,7 +37,7 @@ Each owning file defines its internal system chain.
 | `CombatSystems::Resolve` | `Update`: hit resolution, recovery delay, death marking, collider release, hit reactions, and corpse fade in [`src/combat.rs`](../../src/combat.rs). | Reactions, animations, audio and visual feedback, defeated-shot cleanup, corpse loot, quest credit, experience, save processing, and HUDs. |
 | `ExperienceUpdates` | `Update`: experience notice aging and XP awards in [`src/experience/experience.rs`](../../src/experience/experience.rs). | Save processing, experience notice, overlook encounter, and Character, Quest and Map tabs. |
 | `SleepFadeSet` | `Update`: sleep fade progression in [`src/ui/sleep.rs`](../../src/ui/sleep.rs). | `BedSaveSet` and `SleepEffectsSet` read its requests. |
-| `BedSaveSet` | `Update`: checkpoint save and sleep effects in [`src/save/systems.rs`](../../src/save/systems.rs). | Encounter and pickup renewal, HUD, status bars, prompts, and ranged/power/consumable HUDs. |
+| `BedSaveSet` | `Update`: checkpoint save and sleep effects in [`src/save/systems.rs`](../../src/save/systems.rs). | Encounter and pickup renewal, HUD, status bars, prompts, and ranged/power/consumable/tracked-quest HUDs. |
 | `SleepEffectsSet` | `Update`: non-saving sleep effects in [`src/save/systems.rs`](../../src/save/systems.rs). | Encounter and pickup renewal. |
 
 The game also orders against Bevy's `InputSystems` in `PreUpdate`
