@@ -10,6 +10,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = ROOT / 'golden-saves'
 OUTPUT = ROOT / 'target' / 'golden-saves'
+# Mirrors MAX_PLAYER_NAME_CHARS in src/player/player.rs.
+MAX_PLAYER_NAME_CHARS = 24
 
 
 def fixture_data(path):
@@ -21,7 +23,7 @@ def fixture_data(path):
     except json.JSONDecodeError as error:
         raise ValueError(f'{path} is not valid JSON: {error}') from error
     name = data.get('player_name') if isinstance(data, dict) else None
-    if not isinstance(name, str) or not (1 <= len(name) <= 16):
+    if not isinstance(name, str) or not (1 <= len(name) <= MAX_PLAYER_NAME_CHARS):
         raise ValueError(f'{path.name} has an invalid player_name')
     if name != name.strip() or not all(char.isalnum() or char == ' ' for char in name):
         raise ValueError(f'{path.name} has an invalid player_name')
