@@ -386,7 +386,7 @@ fn navigate(
             .as_deref()
             .map(|catalog| catalog.ordered().count())
             .unwrap_or(0);
-        profession::handle_keys(&bindings, &keys, &mut profession, count);
+        profession::handle_keys(&bindings, &keys, profession, count);
         input.clear();
         return;
     }

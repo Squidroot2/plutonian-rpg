@@ -89,10 +89,12 @@ impl Plugin for ProfessionPlugin {
 
 /// Keyboard input for the profession question. Runs inside the title
 /// navigation system so scripted and desktop input share one timing path.
+/// Keep the ResMut wrapper until an action needs queuing, so idle frames
+/// leave the picker's change tick alone.
 pub(super) fn handle_keys(
     bindings: &Keybinds,
     keys: &ButtonInput<KeyCode>,
-    picker: &mut ProfessionPicker,
+    mut picker: ResMut<ProfessionPicker>,
     count: usize,
 ) {
     if count == 0 {
@@ -601,6 +603,29 @@ mod tests {
             );
         }
         assert_eq!(line.0, expected.join(" · "));
+    }
+
+    #[test]
+    fn idle_frames_leave_the_picker_unchanged_before_and_after_navigation() {
+        let mut app = picker_app();
+        let changed = |app: &App| {
+            app.world()
+                .resource_ref::<ProfessionPicker>()
+                .last_changed()
+        };
+        let opened = changed(&app);
+        app.update();
+        assert_eq!(changed(&app), opened);
+
+        press(&mut app, KeyCode::ArrowDown);
+        let moved = changed(&app);
+        assert_ne!(moved, opened);
+        assert_choice(&mut app, usize::from(COLUMNS));
+
+        // Down at the bottom edge produces no action.
+        press(&mut app, KeyCode::ArrowDown);
+        app.update();
+        assert_eq!(changed(&app), moved);
     }
 
     #[test]
