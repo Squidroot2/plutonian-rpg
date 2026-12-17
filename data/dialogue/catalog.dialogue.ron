@@ -243,6 +243,14 @@
             text: "The burrow landing is obstructed.",
         ),
         (
+            id: "inn_cellar.locked_hatch",
+            text: "INN CELLAR\n\nThe hatch is locked. Its key stays with the keeper.",
+        ),
+        (
+            id: "inn_cellar.hatch_obstructed",
+            text: "The cellar hatch landing is obstructed.",
+        ),
+        (
             id: "quest.main_thread_broken",
             text: "THE THREAD IS BROKEN\n\nSomeone essential to Nivalis has died. The main thread has broken, though the world endures.",
         ),

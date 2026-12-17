@@ -4169,6 +4169,7 @@ fn worm_nest_renewal_threshold_for_sleep_save_title_load_and_death_rollback() {
         surface_last_kill: Some(3),
         relay_last_kill: Some(4),
         worm_nest_last_kill: Some(0),
+        inn_cellar_last_kill: None,
         auditor_meeting_day: None,
     };
     let mut bed_renewals = rolled_back

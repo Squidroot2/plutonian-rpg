@@ -303,7 +303,8 @@ fn add_game_plugins(
             cave::CavePlugin,
             crossing::CrossingPlugin,
             worm_nest::WormNestPlugin,
-        ));
+        ))
+        .add_plugins(inn_cellar::InnCellarPlugin);
 }
 
 #[derive(Clone, Copy)]

@@ -47,13 +47,16 @@ pub(crate) enum DungeonTarget {
     SurveyLog,
     WormNestEntrance,
     WormNestExit,
+    InnCellarEntrance,
+    InnCellarExit,
 }
 impl DungeonTarget {
     pub(crate) fn area(self) -> Area {
         match self {
-            Self::Hatch | Self::WormNestEntrance => Area::Surface,
+            Self::Hatch | Self::WormNestEntrance | Self::InnCellarEntrance => Area::Surface,
             Self::Exit | Self::Switch | Self::SurveyLog => Area::OldRelay,
             Self::WormNestExit => Area::WormNest,
+            Self::InnCellarExit => Area::InnCellar,
         }
     }
 }
@@ -348,7 +351,9 @@ fn ground_surface_targets(
         }
         if !matches!(
             target,
-            DungeonTarget::Hatch | DungeonTarget::WormNestEntrance
+            DungeonTarget::Hatch
+                | DungeonTarget::WormNestEntrance
+                | DungeonTarget::InnCellarEntrance
         ) {
             continue;
         }
@@ -368,7 +373,7 @@ fn use_target(
     mut progress: ResMut<DungeonProgress>,
     mut dialogue: ResMut<Dialogue>,
     catalog: Res<DialogueCatalog>,
-    player: Query<&Player, Without<Dead>>,
+    player: Query<(&Player, &crate::inventory::Inventory), Without<Dead>>,
     targets: Query<(&DungeonTarget, &AreaMember)>,
     areas: Query<&AreaInstance>,
     mut transfer: ResMut<Transfer>,
@@ -376,7 +381,8 @@ fn use_target(
     if *state.get() != GameState::Playing || transfer.busy() {
         return;
     }
-    let (Ok(player), Ok((&target, owner))) = (player.single(), targets.get(event.0)) else {
+    let (Ok((player, inventory)), Ok((&target, owner))) = (player.single(), targets.get(event.0))
+    else {
         return;
     };
     if player.area != target.area()
@@ -415,6 +421,28 @@ fn use_target(
             crate::worm_nest::surface_return_probe(),
             -std::f32::consts::FRAC_PI_2,
             crate::worm_nest::BURROW_OBSTRUCTED,
+        ),
+        // The hatch gate is key possession alone: either issuance path
+        // (keeper handover or corpse loot) leaves the single key in the
+        // bag, and no quest state is consulted, so the hatch opens even
+        // when the cellar job was never accepted or has failed.
+        DungeonTarget::InnCellarEntrance
+            if inventory.count(crate::content::ItemKind::CellarKey) == 0 =>
+        {
+            dialogue.show_notice(&catalog, crate::inn_cellar::LOCKED_HATCH);
+            return;
+        }
+        DungeonTarget::InnCellarEntrance => (
+            Area::InnCellar,
+            crate::inn_cellar::interior_landing_probe(),
+            0.0,
+            crate::inn_cellar::HATCH_OBSTRUCTED,
+        ),
+        DungeonTarget::InnCellarExit => (
+            Area::Surface,
+            crate::inn_cellar::surface_return_probe(),
+            0.0,
+            crate::inn_cellar::HATCH_OBSTRUCTED,
         ),
         DungeonTarget::Switch => {
             if progress.gate_open() {

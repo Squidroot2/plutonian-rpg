@@ -140,6 +140,10 @@ impl Snapshot {
                 .is_none_or(|day| day <= self.world.day)
             && self
                 .world
+                .inn_cellar_last_kill
+                .is_none_or(|day| day <= self.world.day)
+            && self
+                .world
                 .auditor_meeting_day
                 .is_none_or(|day| day <= self.world.day)
             && self.inventory.valid_entries()

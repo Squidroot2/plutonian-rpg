@@ -109,8 +109,8 @@ pub(super) struct LiveAreaState {
 /// round trip. Starting or loading a run replaces them.
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub(crate) struct LiveAreaRecords {
-    areas: [LiveAreaState; 3],
-    absent: [bool; 3],
+    areas: [LiveAreaState; 4],
+    absent: [bool; 4],
     guards_hostile: bool,
 }
 
@@ -119,6 +119,7 @@ fn area_index(area: Area) -> usize {
         Area::Surface => 0,
         Area::OldRelay => 1,
         Area::WormNest => 2,
+        Area::InnCellar => 3,
     }
 }
 

@@ -426,6 +426,9 @@ fn commit(world: &mut World, arrival: Arrival, position: Vec3) {
         Some(DungeonTarget::Hatch) => journal.record(QuestAction::EnteredRelay),
         Some(DungeonTarget::Exit) => journal.offer_cavern_report(),
         Some(DungeonTarget::WormNestEntrance) => journal.record(QuestAction::EnteredWormNest),
+        // The inn cellar records no entry action and discovers nothing:
+        // the crossing inn remains the single Surface discovery.
+        Some(DungeonTarget::InnCellarEntrance | DungeonTarget::InnCellarExit) => {}
         _ => {}
     }
 }

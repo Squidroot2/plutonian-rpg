@@ -106,6 +106,7 @@ pub(crate) enum Area {
     Surface,
     OldRelay,
     WormNest,
+    InnCellar,
 }
 
 impl Area {
@@ -115,6 +116,7 @@ impl Area {
             Self::Surface => "SURFACE",
             Self::OldRelay => "THE OLD RELAY",
             Self::WormNest => "THE WORM NEST",
+            Self::InnCellar => "THE INN CELLAR",
         }
     }
 }
