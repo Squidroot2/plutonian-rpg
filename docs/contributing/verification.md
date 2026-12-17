@@ -236,7 +236,7 @@ Plain waits for elapsed time remain appropriate when no reaction deadline is ass
   clicks it off and back on through the real observer path
   while the selection stays on The Last Light
   (captures `plutonian-quest-log.png` and `plutonian-quest-log-untracked.png`).
-  It also checks a worm pursuit, dodge, bite, and defeat, then a Charger roach brace capture, a sidestepped committed rush, and its recovery opening, the Character tab's XP total, armor swaps and attachment during movement, the 640×704 player-menu layout, wall collision, pause/resume, and fall recovery.
+  It also checks a worm pursuit, dodge, bite, and defeat, then a Charger roach brace capture, a sidestepped committed rush, and its recovery opening, then a Spitter roach repositioning capture, its locked windup, a sidestepped shot, and its recovery, the Character tab's XP total, armor swaps and attachment during movement, the 640×704 player-menu layout, wall collision, pause/resume, and fall recovery.
   Before the arena screenshot, it equips the Heal Power and some healing potions, checks that both HUD icons flank the pool bars with the potion count on its icon, captures `plutonian-smoke-arena.png`, and removes the setup again.
   After the equipment checks, it verifies that the unarmed player (fists holstered again) faces the direction of travel
   when sprinting right or toward the camera with Shift held.

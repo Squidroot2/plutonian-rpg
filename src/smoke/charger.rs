@@ -231,8 +231,7 @@ fn check_retreat(
             commands.ecs.entity(entity).despawn();
         }
         *encounter = Encounter::default();
-        keys.press(KeyCode::KeyI);
-        *smoke = SpearSmoke::Unequip;
+        *smoke = SpearSmoke::SpitterEncounter;
         return;
     }
     walk(keys, orbit, transform.translation, encounter.retreat_target);

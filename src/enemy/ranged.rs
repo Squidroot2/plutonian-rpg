@@ -82,6 +82,14 @@ impl RangedAttack {
     }
 }
 
+/// Marks a living spit shooter whose projectiles [`advance_spit`] keeps in
+/// flight. The rooted Hushcap carries it beside `RangedAttack`; a mobile
+/// shooter such as the Spitter roach carries it beside its own pursuit state,
+/// so projectile collision, damage, and cleanup stay shared while only the
+/// firing decision differs.
+#[derive(Component)]
+pub(crate) struct SpitSource;
+
 #[derive(Component)]
 pub(crate) struct ChargeLight {
     pub(crate) peak_lumens: f32,
@@ -105,9 +113,9 @@ impl SpitProjectile {
 }
 
 #[derive(Resource)]
-struct SpitVisuals {
-    mesh: Handle<Mesh>,
-    material: Handle<StandardMaterial>,
+pub(crate) struct SpitVisuals {
+    pub(crate) mesh: Handle<Mesh>,
+    pub(crate) material: Handle<StandardMaterial>,
 }
 
 pub(super) struct RangedPlugin;
@@ -237,7 +245,7 @@ fn aim_shot(
     }
 }
 
-fn spawn_spit(
+pub(crate) fn spawn_spit(
     commands: &mut Commands,
     visuals: &SpitVisuals,
     source: Entity,
@@ -276,7 +284,7 @@ fn advance_spit(
     time: Res<Time>,
     spatial: SpatialQuery,
     player: Query<Entity, (With<Player>, Without<Dead>)>,
-    sources: Query<(), (With<RangedAttack>, Without<Dead>)>,
+    sources: Query<(), (With<SpitSource>, Without<Dead>)>,
     mut projectiles: Query<(Entity, &mut SpitProjectile, &mut Transform)>,
     mut hits: MessageWriter<Hit>,
     mut commands: Commands,
@@ -329,7 +337,7 @@ fn advance_spit(
 }
 
 fn clear_defeated_shots(
-    defeated: Query<(), (With<RangedAttack>, Added<Dead>)>,
+    defeated: Query<(), (With<SpitSource>, Added<Dead>)>,
     projectiles: Query<(Entity, &SpitProjectile)>,
     mut commands: Commands,
 ) {
@@ -407,6 +415,7 @@ mod tests {
         let enemy = world
             .spawn((
                 RangedAttack::new(Area::OldRelay, spit()),
+                SpitSource,
                 EnemyPose::Idle,
                 Transform::IDENTITY,
                 Health::new(42.0),

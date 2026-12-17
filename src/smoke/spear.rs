@@ -42,6 +42,7 @@ pub enum SpearSmoke {
     Miss,
     WormEncounter,
     ChargerEncounter,
+    SpitterEncounter,
     Unequip,
     SwitchToDrop,
     SelectDrop,
@@ -62,6 +63,7 @@ impl Plugin for SpearSmokePlugin {
         app.init_resource::<SpearSmoke>()
             .init_resource::<super::worm::Encounter>()
             .init_resource::<super::charger::Encounter>()
+            .init_resource::<super::spitter::Encounter>()
             .add_systems(
                 PreUpdate,
                 drive
@@ -81,6 +83,13 @@ impl Plugin for SpearSmokePlugin {
             .add_systems(
                 PreUpdate,
                 super::charger::charge
+                    .after(drive)
+                    .before(crate::player::input)
+                    .before(crate::ui::pause),
+            )
+            .add_systems(
+                PreUpdate,
+                super::spitter::spit
                     .after(drive)
                     .before(crate::player::input)
                     .before(crate::ui::pause),
@@ -224,7 +233,10 @@ pub(super) fn drive(
             smoke, menu, inventory, worn, actions, tabs, keys, orbit, commands, weapon, window,
             camera,
         ),
-        SpearSmoke::WormEncounter | SpearSmoke::ChargerEncounter | SpearSmoke::Done => {}
+        SpearSmoke::WormEncounter
+        | SpearSmoke::ChargerEncounter
+        | SpearSmoke::SpitterEncounter
+        | SpearSmoke::Done => {}
     }
 }
 

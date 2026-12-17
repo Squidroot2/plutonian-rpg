@@ -121,6 +121,8 @@ and after `CombatSystems::Resolve` wakes roosting bats on `ConfirmedHit`, update
 and starts corpse falls before `EnemyPlugin`'s shared `advance_corpse_drop` ([`src/sawjaw.rs`](../../src/sawjaw.rs)).
 `ChargerPlugin` plans Charger pursuit and rushes in `FixedUpdate` after `snapshot_crowd` and before shared ground movement,
 and updates Charger poses in `Update` after `CombatSystems::Resolve` and before `enemy::animate` ([`src/charger_roach.rs`](../../src/charger_roach.rs)).
+`SpitterPlugin` plans Spitter repositioning and locked-aim volleys in `FixedUpdate` after `snapshot_crowd` and before shared ground movement when dialogue is closed,
+and updates Spitter poses in `Update` after `CombatSystems::Resolve` and before `enemy::animate` ([`src/spitter_roach.rs`](../../src/spitter_roach.rs)).
 `EnemyPlugin` grounds encounters added later in `Playing` `Update`
 and advances shared `CorpseDrop` falls after `CombatSystems::Resolve` ([`src/enemy/enemy.rs`](../../src/enemy/enemy.rs)).
 

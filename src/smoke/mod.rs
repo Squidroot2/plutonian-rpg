@@ -7,6 +7,7 @@ pub(crate) mod inventory;
 mod nemi;
 mod smoke;
 mod spear;
+mod spitter;
 mod world;
 mod worm;
 pub(crate) use input::{IgnoreDesktopInput, SmokeInputPlugin};

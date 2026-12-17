@@ -269,6 +269,25 @@ fn enemy_stats_for(
                 xp: definition.xp(),
             })
         }
+        EnemyArchetype::SpitterRoach => {
+            let body = definition.body();
+            let config = definition.spitter_config();
+            Ok(EnemyStats {
+                archetype,
+                name: body.name,
+                level: body.level,
+                health: u32::from(body.health),
+                defense: 0,
+                damage: config.spit.damage,
+                cadence: Cadence {
+                    first_hit_s: f64::from(config.spit.windup_seconds),
+                    interval_s: f64::from(
+                        config.spit.windup_seconds + config.spit.recovery_seconds,
+                    ),
+                },
+                xp: definition.xp(),
+            })
+        }
         EnemyArchetype::Hushcap => {
             let body = definition.body();
             let spit = definition.spit();
@@ -897,6 +916,28 @@ mod tests {
                             recovery_seconds: 0.5,
                             wall_recovery_seconds: 1.0,
                             damage: 15,
+                        ),
+                    ),
+                ),
+                (
+                    id: "spitter_roach",
+                    level: 2,
+                    name: "Fixture Spitter",
+                    health: 24,
+                    xp: 40,
+                    loot: [],
+                    behavior: SpitterRoach(
+                        speed_mps: 1.0,
+                        preferred_range_m: 4.0,
+                        spit: (
+                            sight_m: 6.0,
+                            windup_seconds: 0.8,
+                            recovery_seconds: 1.0,
+                            speed_mps: 8.0,
+                            travel_m: 7.0,
+                            radius_m: 0.14,
+                            damage: 18,
+                            muzzle: (0.0, 0.01, 0.71),
                         ),
                     ),
                 ),

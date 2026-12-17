@@ -175,6 +175,7 @@ fn shipped_enemy_levels_are_authored_and_out_of_range_levels_fail_validation() {
         ("broodmother", 3),
         ("relay_roach", 1),
         ("charger_roach", 2),
+        ("spitter_roach", 2),
         ("hushcap", 2),
         ("outpost_guard", 3),
     ] {

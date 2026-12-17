@@ -438,6 +438,7 @@ impl Plugin for EnemyPlugin {
                 crate::gullet_moth::GulletMothPlugin,
                 crate::sawjaw::SawjawPlugin,
                 crate::charger_roach::ChargerPlugin,
+                crate::spitter_roach::SpitterPlugin,
             ))
             .init_resource::<PursuitCrowd>()
             .add_systems(
@@ -651,6 +652,9 @@ pub(crate) fn spawn_variant(
         }
         EnemyArchetype::ChargerRoach => {
             crate::charger_roach::spawn(commands, visuals, definition, home, area, class)
+        }
+        EnemyArchetype::SpitterRoach => {
+            crate::spitter_roach::spawn(commands, visuals, definition, home, area, class)
         }
         EnemyArchetype::Hushcap => {
             crate::hushcap::spawn(commands, visuals, definition, home, area, class)

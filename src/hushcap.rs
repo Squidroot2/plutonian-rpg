@@ -2,7 +2,7 @@ use crate::{
     content::EnemyDefinition,
     enemy::{
         self, EnemyClip, EnemyModel,
-        ranged::{ChargeLight, RangedAttack},
+        ranged::{ChargeLight, RangedAttack, SpitSource},
     },
     loading::EnemyVisuals,
     world::Area,
@@ -56,6 +56,7 @@ pub(crate) fn spawn(
         definition.body(),
         (
             RangedAttack::new(area, spit),
+            SpitSource,
             RigidBody::Kinematic,
             CustomPositionIntegration,
             Collider::compound(vec![stalk, cap]),
