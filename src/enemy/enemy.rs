@@ -279,7 +279,7 @@ pub(crate) struct GroundMovement {
     ground_offset: f32,
     turn_speed: f32,
     pub(crate) destination: Option<Vec3>,
-    face_target: Option<Vec3>,
+    pub(crate) face_target: Option<Vec3>,
     pub(crate) moving: bool,
 }
 

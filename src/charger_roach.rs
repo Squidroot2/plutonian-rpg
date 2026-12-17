@@ -4,7 +4,7 @@ use crate::{
     content::EnemyDefinition,
     enemy::{self, EnemyClip, EnemyModel, EnemyPose, GroundMovement, PursuitCrowd},
     loading::EnemyVisuals,
-    player::Player,
+    player::{PLAYER_COLLIDER_RADIUS, Player},
     terrain::ground_heading,
     world::Area,
 };
@@ -69,9 +69,6 @@ pub(crate) const CONTACT_OFFSET: Vec3 = Vec3::new(0.0, -0.12, 0.76);
 
 pub(crate) const COLLIDER_SIZE: Vec3 = Vec3::new(1.20, 1.05, 1.45);
 
-/// Player capsule radius (`GROUND_PROBE_RADIUS` in player movement), used to widen
-/// the rush contact corridor by the target's own body.
-const PLAYER_RADIUS_M: f32 = 0.30;
 /// Stop this far short of a swept-shape obstruction so the rush ends touching cover
 /// without penetrating it.
 const WALL_BACKOFF_M: f32 = 0.02;
@@ -230,16 +227,19 @@ fn rush_contact(start: Vec3, direction: Vec3, travel_m: f32, target: Vec3) -> bo
     let to_target = (target - start).with_y(0.0);
     let ahead_m = to_target.dot(direction);
     let lateral_m = (to_target - direction * ahead_m).length();
-    let front_reach_m = CONTACT_OFFSET.z + PLAYER_RADIUS_M;
+    let front_reach_m = CONTACT_OFFSET.z + PLAYER_COLLIDER_RADIUS;
     let back_reach_m = COLLIDER_SIZE.z / 2.0;
     ahead_m >= -back_reach_m
         && ahead_m <= travel_m + front_reach_m
-        && lateral_m <= COLLIDER_SIZE.x / 2.0 + PLAYER_RADIUS_M
+        && lateral_m <= COLLIDER_SIZE.x / 2.0 + PLAYER_COLLIDER_RADIUS
 }
 
-fn enter_recovery(pursuit: &mut ChargerPursuit, motion: &mut GroundMovement, seconds: f32) {
+/// Movement speed is deliberately left untouched: rush-ending ticks keep any
+/// destination they set reachable at rush speed for the shared mover this
+/// tick, and pursuit speed is restored when the recovery ends (the planner's
+/// decision branch and `head_home` both reset it before setting a destination).
+fn enter_recovery(pursuit: &mut ChargerPursuit, seconds: f32) {
     pursuit.phase = ChargerPhase::Recovery(seconds);
-    motion.speed = pursuit.charge.speed;
 }
 
 fn head_home(pursuit: &mut ChargerPursuit, motion: &mut GroundMovement, position: Vec3) {
@@ -272,8 +272,10 @@ fn begin_brace(
     pursuit.phase = ChargerPhase::Brace(pursuit.charge.windup);
 }
 
-/// Distance the Charger's full collider can travel along `direction` before
-/// solid cover, swept over one rush step so thin walls cannot be tunnelled.
+/// First obstruction along `direction` within one rush step, swept with the
+/// Charger's full collider so thin walls cannot be tunnelled. Returns the
+/// travel distance to contact and the obstructing entity; the caller decides
+/// whether it counts as cover or as an actor that merely blocks the lane.
 fn rush_obstruction_m(
     spatial: &SpatialQuery,
     entity: Entity,
@@ -282,7 +284,7 @@ fn rush_obstruction_m(
     collider: &Collider,
     direction: Vec3,
     step_m: f32,
-) -> Option<f32> {
+) -> Option<(f32, Entity)> {
     let aim = Dir3::new(direction).ok()?;
     let filter = SpatialQueryFilter::from_excluded_entities([entity, player_entity]);
     spatial
@@ -294,7 +296,17 @@ fn rush_obstruction_m(
             &ShapeCastConfig::from_max_distance(step_m),
             &filter,
         )
-        .map(|hit| hit.distance)
+        .map(|hit| (hit.distance, hit.entity))
+}
+
+/// Solid cover ends a rush in the long wall recovery; an actor blocking the
+/// lane (ally, NPC, or other creature) only ends it in ordinary recovery.
+/// Static world geometry counts as cover, as does anything whose rigid body
+/// cannot be classified.
+fn obstruction_is_cover(rigid_bodies: &Query<&RigidBody>, hit_entity: Entity) -> bool {
+    rigid_bodies
+        .get(hit_entity)
+        .map_or(true, |body| matches!(body, RigidBody::Static))
 }
 
 /// Advance one committed rush tick: at most one hit, stopping at the player,
@@ -305,6 +317,7 @@ fn step_rush(
     player_entity: Entity,
     spatial: &SpatialQuery,
     crowd: &PursuitCrowd,
+    rigid_bodies: &Query<&RigidBody>,
     pursuit: &mut ChargerPursuit,
     transform: &mut Transform,
     motion: &mut GroundMovement,
@@ -320,7 +333,7 @@ fn step_rush(
     let direction = pursuit.locked_dir;
     let step_m = (charge.rush_speed * delta).min(remaining_m);
     if step_m <= RUSH_SEGMENT_EPSILON_M {
-        enter_recovery(pursuit, motion, charge.recovery);
+        enter_recovery(pursuit, charge.recovery);
         return;
     }
     let obstruction_m = rush_obstruction_m(
@@ -332,7 +345,8 @@ fn step_rush(
         direction,
         step_m,
     );
-    let travel_m = obstruction_m.map_or(step_m, |distance| (distance - WALL_BACKOFF_M).max(0.0));
+    let travel_m =
+        obstruction_m.map_or(step_m, |(distance, _)| (distance - WALL_BACKOFF_M).max(0.0));
     if rush_contact(position, direction, travel_m, target) {
         hits.write(Hit {
             source: entity,
@@ -340,19 +354,24 @@ fn step_rush(
             damage: charge.damage,
             contact: None,
         });
-        enter_recovery(pursuit, motion, charge.recovery);
+        enter_recovery(pursuit, charge.recovery);
         return;
     }
-    if let Some(distance) = obstruction_m {
+    if let Some((distance, hit_entity)) = obstruction_m {
         if distance > WALL_BACKOFF_M {
             motion.destination = Some(position + direction * (distance - WALL_BACKOFF_M));
         }
-        enter_recovery(pursuit, motion, charge.wall_recovery);
+        let recovery_s = if obstruction_is_cover(rigid_bodies, hit_entity) {
+            charge.wall_recovery
+        } else {
+            charge.recovery
+        };
+        enter_recovery(pursuit, recovery_s);
         return;
     }
     let ahead = position + direction * step_m;
     if !motion.can_pass(spatial, &crowd.sight, position, ahead) {
-        enter_recovery(pursuit, motion, charge.recovery);
+        enter_recovery(pursuit, charge.recovery);
         return;
     }
     motion.destination = Some(ahead);
@@ -360,7 +379,7 @@ fn step_rush(
     if next_remaining_m <= RUSH_SEGMENT_EPSILON_M {
         // Recovery starts now, but this tick's destination remains set so the
         // shared mover completes the final step before the pause begins.
-        enter_recovery(pursuit, motion, charge.recovery);
+        enter_recovery(pursuit, charge.recovery);
     } else {
         pursuit.phase = ChargerPhase::Rush {
             remaining_m: next_remaining_m,
@@ -383,12 +402,14 @@ fn plan_charger_actions(
         ),
         (With<ChargerRoach>, Without<Player>, Without<Dead>),
     >,
+    rigid_bodies: Query<&RigidBody>,
     mut hits: MessageWriter<Hit>,
 ) {
     let delta = time.delta_secs();
     let target = player.single().ok();
     for (entity, mut pursuit, mut transform, mut motion, collider) in &mut chargers {
         motion.destination = None;
+        motion.face_target = None;
         let position = transform.translation;
         let Some((player_entity, player_transform)) = target else {
             // No living player to pursue: abandon any committed attack and head home.
@@ -427,6 +448,7 @@ fn plan_charger_actions(
                     player_entity,
                     &spatial,
                     &crowd,
+                    &rigid_bodies,
                     &mut pursuit,
                     &mut transform,
                     &mut motion,
@@ -589,13 +611,21 @@ mod tests {
             start,
             direction,
             travel_m,
-            Vec3::new(COLLIDER_SIZE.x / 2.0 + PLAYER_RADIUS_M - 0.01, 0.0, 0.5)
+            Vec3::new(
+                COLLIDER_SIZE.x / 2.0 + PLAYER_COLLIDER_RADIUS - 0.01,
+                0.0,
+                0.5
+            )
         ));
         assert!(!rush_contact(
             start,
             direction,
             travel_m,
-            Vec3::new(COLLIDER_SIZE.x / 2.0 + PLAYER_RADIUS_M + 0.01, 0.0, 0.5)
+            Vec3::new(
+                COLLIDER_SIZE.x / 2.0 + PLAYER_COLLIDER_RADIUS + 0.01,
+                0.0,
+                0.5
+            )
         ));
         assert!(!rush_contact(
             start,
@@ -753,6 +783,34 @@ mod tests {
         assert!(
             remaining <= charge.wall_recovery,
             "wall recovery must not exceed its tuning, got {remaining}"
+        );
+    }
+
+    #[test]
+    fn rush_stopped_by_another_actor_ends_in_ordinary_recovery() {
+        let charge = charge();
+        let (mut app, player, charger) = spawn_arena(Vec3::new(0.0, PLAYER_GROUND_OFFSET, 3.0));
+        // Kinematic ally body parked in the lane; it never pursues on its own.
+        app.world_mut().spawn((
+            enemy::Enemy,
+            RigidBody::Kinematic,
+            Collider::cuboid(1.0, 1.0, 0.5),
+            Transform::from_xyz(0.0, 0.5, 1.6),
+        ));
+        advance_until(&mut app, 300, |world| {
+            matches!(phase(world, charger), ChargerPhase::Recovery(_))
+        });
+        let ChargerPhase::Recovery(remaining) = phase(app.world(), charger) else {
+            panic!("expected recovery after the rush stops at the ally");
+        };
+        assert!(
+            remaining <= charge.recovery,
+            "an actor blocking the lane must not earn the long wall recovery, got {remaining}"
+        );
+        assert_eq!(
+            app.world().get::<Health>(player).expect("health").current(),
+            500.0,
+            "the rush stopped at the ally must not reach the player behind it"
         );
     }
 
