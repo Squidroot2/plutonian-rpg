@@ -1,5 +1,6 @@
 //! Opt-in desktop checks for live gameplay and shipped-map collisions.
 mod bench;
+mod charger;
 mod equipment;
 mod input;
 pub(crate) mod inventory;

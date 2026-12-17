@@ -23,7 +23,7 @@ use az::{CheckedAs, SaturatingAs};
 use bevy::{prelude::*, world_serialization::WorldInstanceReady};
 use std::time::Duration;
 
-const SIGHT_RANGE: f32 = 7.0;
+pub(crate) const SIGHT_RANGE: f32 = 7.0;
 pub(crate) const LEASH: f32 = 10.0;
 const GLOW_INTENSITY: f32 = 280.0;
 const HIT_GLOW_INTENSITY: f32 = 3500.0;
@@ -279,7 +279,7 @@ pub(crate) struct GroundMovement {
     ground_offset: f32,
     turn_speed: f32,
     pub(crate) destination: Option<Vec3>,
-    face_target: Option<Vec3>,
+    pub(crate) face_target: Option<Vec3>,
     pub(crate) moving: bool,
 }
 
@@ -437,6 +437,7 @@ impl Plugin for EnemyPlugin {
                 ranged::RangedPlugin,
                 crate::gullet_moth::GulletMothPlugin,
                 crate::sawjaw::SawjawPlugin,
+                crate::charger_roach::ChargerPlugin,
                 crate::spitter_roach::SpitterPlugin,
             ))
             .init_resource::<PursuitCrowd>()
@@ -648,6 +649,9 @@ pub(crate) fn spawn_variant(
         }
         EnemyArchetype::Roach => {
             crate::roach::spawn(commands, visuals, definition, home, area, class)
+        }
+        EnemyArchetype::ChargerRoach => {
+            crate::charger_roach::spawn(commands, visuals, definition, home, area, class)
         }
         EnemyArchetype::SpitterRoach => {
             crate::spitter_roach::spawn(commands, visuals, definition, home, area, class)
