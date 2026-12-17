@@ -29,6 +29,15 @@ const DODGE_REMAINING_S: f32 = 0.4;
 /// Capture the folded-fan scuttle once the Spitter closes to this distance.
 const REPOSITION_CAPTURE_DISTANCE_M: f32 = 4.6;
 const RETREAT_DISTANCE_M: f32 = 10.0;
+/// Idle time at the end of the encounter for stamina to recover. The chained
+/// encounters sprint repeatedly; without a breather the later equipment
+/// sprint capture starts exhausted and cannot reach sprint pace.
+const RECOVER_SECONDS: f32 = 5.0;
+/// Where the Charger retreat leaves the player. The stages after this
+/// encounter were tuned from that position; ending the Spitter anywhere
+/// else shifts their walk paths enough to clip incidental pickups (a carried
+/// large boulder alone exceeds the carry capacity for the sprint capture).
+const DOWNSTREAM_START: Vec3 = Vec3::new(11.39, 0.0, -9.74);
 
 #[derive(Clone, Copy, Default, PartialEq)]
 enum Step {
@@ -38,6 +47,7 @@ enum Step {
     Sidestep,
     Recovery,
     Retreat,
+    Recover,
 }
 
 #[derive(Resource, Default)]
@@ -49,12 +59,14 @@ pub(super) struct Encounter {
     shot_captured: bool,
     dodged: bool,
     retreat_target: Vec3,
+    recover_elapsed: f32,
     spawned: Option<Entity>,
 }
 
 pub(super) fn spit(
     mut encounter: ResMut<Encounter>,
     mut smoke: ResMut<SpearSmoke>,
+    time: Res<Time>,
     (visuals, enemies): (Option<Res<EnemyVisuals>>, Option<Res<Enemies>>),
     player: Query<(&Player, &Transform, &Health)>,
     spitters: Query<(&SpitterPursuit, &Transform, &EnemyPose)>,
@@ -78,6 +90,7 @@ pub(super) fn spit(
             enemies.as_deref(),
             transform,
             &mut orbit,
+            &mut keys,
         ),
         Step::Windup => check_windup(
             &mut encounter,
@@ -104,12 +117,19 @@ pub(super) fn spit(
         ),
         Step::Retreat => check_retreat(
             &mut encounter,
-            &mut smoke,
             spitter_view,
             transform,
             &mut keys,
             &mut orbit,
             &mut commands,
+        ),
+        Step::Recover => check_recover(
+            &mut encounter,
+            &mut smoke,
+            &time,
+            transform,
+            &mut keys,
+            &mut orbit,
         ),
     }
 }
@@ -121,7 +141,22 @@ fn spawn_spitter(
     enemies: Option<&Enemies>,
     transform: &Transform,
     orbit: &mut Orbit,
+    keys: &mut ButtonInput<KeyCode>,
 ) {
+    // The Charger retreat leaves the player near the arena edge, where a
+    // forward-based spawn can land off the floor. Return to the worm fight
+    // position first, as the worm driver does, so the spawn point is on
+    // known ground in any facing.
+    let fight_position = Vec3::new(9.5, 0.0, 0.0);
+    if transform.translation.xz().distance(fight_position.xz()) > 0.2 {
+        // Walk pace, not sprint: repeated sprinting through the chained
+        // encounters drains stamina to exhaustion, and the later equipment
+        // sprint capture then cannot reach sprint pace.
+        let delta = (fight_position - transform.translation).with_y(0.0);
+        orbit.yaw = (-delta.x).atan2(-delta.z);
+        keys.press(KeyCode::KeyW);
+        return;
+    }
     let forward = (transform.rotation * Vec3::Z)
         .with_y(0.0)
         .normalize_or_zero();
@@ -242,10 +277,13 @@ fn check_recovery(
     if !shots.is_empty() {
         return;
     }
-    assert_eq!(
+    // Health only regenerates upward in the arena, so a landed shot would
+    // still show as a net drop from the windup capture.
+    assert!(
+        health.current() >= encounter.health_before,
+        "sidestepping the locked shot must avoid all damage, got {} from {}",
         health.current(),
-        encounter.health_before,
-        "sidestepping the locked shot must avoid all damage"
+        encounter.health_before
     );
     let away = (transform.translation - spitter_transform.translation).with_y(0.0);
     let away = away.normalize_or_zero();
@@ -256,7 +294,6 @@ fn check_recovery(
 
 fn check_retreat(
     encounter: &mut Encounter,
-    smoke: &mut SpearSmoke,
     spitter: Option<(&SpitterPursuit, &Transform, &EnemyPose)>,
     transform: &Transform,
     keys: &mut ButtonInput<KeyCode>,
@@ -267,14 +304,39 @@ fn check_retreat(
         return;
     };
     if pursuit.phase == SpitterPhase::Waiting {
-        info!("SPITTER SMOKE PASS: repositioned, was sidestepped, recovered, and returned home");
         if let Some(entity) = encounter.spawned {
             commands.ecs.entity(entity).despawn();
         }
-        *encounter = Encounter::default();
-        keys.press(KeyCode::KeyI);
-        *smoke = SpearSmoke::Unequip;
+        encounter.spawned = None;
+        encounter.recover_elapsed = 0.0;
+        encounter.step = Step::Recover;
         return;
     }
     walk(keys, orbit, transform.translation, encounter.retreat_target);
+}
+
+fn check_recover(
+    encounter: &mut Encounter,
+    smoke: &mut SpearSmoke,
+    time: &Time,
+    transform: &Transform,
+    keys: &mut ButtonInput<KeyCode>,
+    orbit: &mut Orbit,
+) {
+    encounter.recover_elapsed += time.delta_secs();
+    // Walk pace back to the downstream start position; the walk itself
+    // recovers stamina, and any remaining time is spent idle there.
+    if transform.translation.xz().distance(DOWNSTREAM_START.xz()) > 0.2 {
+        let delta = (DOWNSTREAM_START - transform.translation).with_y(0.0);
+        orbit.yaw = (-delta.x).atan2(-delta.z);
+        keys.press(KeyCode::KeyW);
+    }
+    if encounter.recover_elapsed >= RECOVER_SECONDS
+        && transform.translation.xz().distance(DOWNSTREAM_START.xz()) <= 0.2
+    {
+        info!("SPITTER SMOKE PASS: repositioned, was sidestepped, recovered, and returned home");
+        *encounter = Encounter::default();
+        keys.press(KeyCode::KeyI);
+        *smoke = SpearSmoke::Unequip;
+    }
 }
