@@ -14,7 +14,10 @@ use crate::{
     terrain::walkable_height,
     ui::{
         menu_ui::{MenuTab, PlayerMenu},
-        title::{TitleBackdrop, TitleInput, profession::ProfessionPicker},
+        title::{
+            TitleBackdrop, TitleInput,
+            profession::{ProfessionIllustration, ProfessionPicker},
+        },
     },
     world::{Area, SmokeRun, WorldLayout},
 };
@@ -97,6 +100,7 @@ pub(super) enum ShotStep {
     OpenNameEntry,
     SubmitName,
     ConfirmProfession,
+    WaitProfessionCapture(Entity),
     WaitPlaying,
     SettleTent(u8),
     WaitTentCapture(Entity),
@@ -350,10 +354,16 @@ pub(super) fn capture_to(commands: &mut Commands, out_dir: &Path, filename: &str
         .id()
 }
 
+#[derive(SystemParam)]
+struct TitleImages<'w, 's> {
+    backdrop: Query<'w, 's, &'static ImageNode, With<TitleBackdrop>>,
+    illustrations: Query<'w, 's, &'static ImageNode, With<ProfessionIllustration>>,
+    assets: Res<'w, Assets<Image>>,
+}
+
 fn drive_title(
-    backdrop: Query<&ImageNode, With<TitleBackdrop>>,
+    images: TitleImages,
     captures: Query<(), With<Screenshot>>,
-    assets: Res<Assets<Image>>,
     time: Res<Time>,
     suite: Res<ShotSuite>,
     profession: Res<ProfessionPicker>,
@@ -370,9 +380,10 @@ fn drive_title(
 ) {
     match *step {
         ShotStep::TitleReady => {
-            if backdrop
+            if images
+                .backdrop
                 .single()
-                .is_ok_and(|node| assets.contains(&node.image))
+                .is_ok_and(|node| images.assets.contains(&node.image))
             {
                 let start = *ready_at.get_or_insert(time.elapsed());
                 if time.elapsed() - start >= TITLE_SETTLE_DELAY {
@@ -435,11 +446,27 @@ fn drive_title(
             }
         }
         ShotStep::ConfirmProfession if profession.is_open() => {
+            if *suite == ShotSuite::Documentation {
+                if !images.illustrations.is_empty()
+                    && images
+                        .illustrations
+                        .iter()
+                        .all(|node| images.assets.contains(&node.image))
+                {
+                    let entity = capture_to(&mut commands, &out_dir.0, "profession.png");
+                    *step = ShotStep::WaitProfessionCapture(entity);
+                }
+                return;
+            }
             if *suite == ShotSuite::Cast
                 && !select_mystic(&profession, backgrounds, &mut keys, &mut exit)
             {
                 return;
             }
+            keys.press(KeyCode::Enter);
+            *step = ShotStep::WaitPlaying;
+        }
+        ShotStep::WaitProfessionCapture(entity) if !captures.contains(entity) => {
             keys.press(KeyCode::Enter);
             *step = ShotStep::WaitPlaying;
         }

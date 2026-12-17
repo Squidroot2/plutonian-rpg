@@ -273,16 +273,11 @@ impl Backgrounds {
         &self.get(id).description
     }
 
-    pub(crate) fn theme(&self, id: BackgroundId) -> &str {
-        &self.get(id).theme
-    }
-
     #[cfg(test)]
     pub(crate) fn scrip_tier(&self, id: BackgroundId) -> ScripTier {
         self.get(id).scrip
     }
 
-    #[cfg(test)]
     pub(crate) fn power_ids(&self, id: BackgroundId) -> &[ContentId] {
         &self.get(id).powers
     }
@@ -297,13 +292,11 @@ impl Backgrounds {
         &self.get(id).inventory
     }
 
-    #[cfg(test)]
-    pub(crate) fn gear(&self, id: BackgroundId) -> Vec<(EquipmentSlot, ItemKind)> {
+    pub(crate) fn gear(&self, id: BackgroundId) -> impl Iterator<Item = (EquipmentSlot, ItemKind)> {
         self.get(id)
             .gear
             .iter()
             .map(|piece| (piece.slot, piece.item))
-            .collect()
     }
 
     #[cfg(test)]
@@ -418,7 +411,7 @@ mod tests {
         for &id in BackgroundId::VARIANTS {
             let state = catalog.starting_state(id, items, powers, recipes);
             assert!(state.equipment.valid_slots(items));
-            let gear = catalog.gear(id);
+            let gear: Vec<_> = catalog.gear(id).collect();
             assert!(!gear.is_empty(), "{id:?} must list starting gear");
             for (slot, item) in &gear {
                 assert_eq!(state.equipment.get(*slot), Some(*item));

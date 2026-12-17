@@ -6,8 +6,13 @@ Choose **Start Game** on the title screen and enter a name to begin a new run in
 Names contain 1–24 letters, numbers, or spaces.
 Press Enter to confirm the name on that screen:
 E stays typable there, whatever Menu Action is bound to.
-Then pick a profession with the mouse or with Menu Up / Menu Down and Menu Action (E or Enter by default),
-which sets your starting ranks, gear, Powers, recipes, and scrip.
+Hover over a profession or use the four menu directions
+(WASD or the arrow keys by default)
+to see its story, starting gear and Powers.
+Click a card or press Menu Action (E or Enter by default) to begin.
+Back or Escape returns to your name.
+Your profession sets your starting ranks, gear, Powers, recipes and scrip.
+You can develop any attribute as you play.
 Choose **Load Game** to choose a save made at a bed.
 You can also choose **Load Game** from the pause menu to replace the current run with a save.
 Use Interact (E by default) near a bed to open the sleep menu.

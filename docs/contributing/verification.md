@@ -226,6 +226,12 @@ Reaction checks in smoke drivers must be tick-based: arm the check when triggeri
 then evaluate it on a later tick after the responsible system can react.
 Plain waits for elapsed time remain appropriate when no reaction deadline is asserted.
 
+The desktop scenarios start at the title screen.
+After entering a name, they send window coordinates through UI picking
+to highlight a profession illustration and then the Guard caption.
+With screenshots enabled, they capture `plutonian-profession.png`
+before clicking Guard to enter the game.
+
 - `--smoke-test` starts a standalone arena with nearby materials, equipment, a practice dummy, and the keeper and core.
   It checks tab switching, live physics while the menu is open, inventory quantities, equipped rows, the drop prompt, both polearms' hits and misses, shortsword attachment and hits including simultaneous strikes, and, once both swords are dropped, drawn-fist punches: guard locomotion, solo main- and off-hand hits, simultaneous punches, and reholstering (captures `plutonian-fist-guard.png`, `plutonian-fist-main-hit.png`, `plutonian-fist-off-hit.png`, `plutonian-fist-dual-hit.png`).
   It also opens the Battery's item popup, checks that it blocks inventory navigation and Drop,
@@ -287,7 +293,7 @@ cargo run --locked --bin plutonian-shots --features smoke -- --out docs/images
 It runs on a desktop with GPU access at a fixed 1280×800 windowed resolution,
 uses isolated temporary save and config directories so player files are untouched,
 and writes the scripted PNGs to the `--out` directory.
-The sequence captures `title.png`, `tent-bed.png`, `nivalis-courtyard.png`, `nemi-dialogue.png`, `character-menu.png` and `hushcap-caverns.png`.
+The sequence captures `title.png`, `profession.png`, `tent-bed.png`, `nivalis-courtyard.png`, `nemi-dialogue.png`, `character-menu.png` and `hushcap-caverns.png`.
 The remaining captures cover the overlook encounter, the north trail and the crossing inn.
 
 - `charon-overlook.png` shows the moon above the distant rim.
