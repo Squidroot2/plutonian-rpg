@@ -677,8 +677,9 @@ fn npc_corpse_loot_validation_keeps_the_cellar_key_single() {
     );
     assert!(!duplicated.is_valid());
 
-    // The handed-over state: the player carries the key and the dead
-    // keeper's remaining corpse holds only other contents.
+    // The handed-over state: the player carries the key, the journal
+    // records issuance, and the dead keeper's remaining corpse holds
+    // only other contents.
     let mut handed_over = base.clone();
     assert!(
         handed_over
@@ -692,7 +693,30 @@ fn npc_corpse_loot_validation_keeps_the_cellar_key_single() {
             quantity: 2,
         }]),
     );
+    let mut journal = crate::quest::restore_test_journal(&handed_over.journal);
+    journal.record(QuestAction::ReceivedCellarKey);
+    handed_over.journal = journal.snapshot();
     assert!(handed_over.is_valid(), "handover state must save");
+
+    // A carried key without the issuance fact would rebuild a second
+    // copy beside the living keeper's catalog key.
+    let mut carried_unissued = base.clone();
+    assert!(
+        carried_unissued
+            .inventory
+            .add(ItemKind::CellarKey, 1, test_items())
+    );
+    assert!(!carried_unissued.is_valid());
+
+    // An issued key left on the corpse would duplicate on looting.
+    let mut issued_on_corpse = base.clone();
+    issued_on_corpse
+        .npcs
+        .insert(NpcId::Innkeeper, dead_keeper(vec![key]));
+    let mut journal = crate::quest::restore_test_journal(&issued_on_corpse.journal);
+    journal.record(QuestAction::ReceivedCellarKey);
+    issued_on_corpse.journal = journal.snapshot();
+    assert!(!issued_on_corpse.is_valid());
 
     // Encounter corpses never carry the key either.
     let mut encounter_loot = base.clone();

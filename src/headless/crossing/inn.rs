@@ -1017,6 +1017,17 @@ fn handover_cellar_key(app: &mut App) -> bool {
     result
 }
 
+fn assert_keeper_bag_keyless(world: &World, keeper: Entity) {
+    assert_eq!(
+        world
+            .get::<Inventory>(keeper)
+            .expect("keeper bag")
+            .count(ItemKind::CellarKey),
+        0,
+        "the rebuilt corpse hides no second key in the keeper's bag"
+    );
+}
+
 fn keeper_corpse_stacks(world: &World, keeper: Entity) -> Vec<Pickup> {
     world
         .get::<CorpseLoot>(keeper)
@@ -1220,6 +1231,7 @@ fn inn_cellar_key_corpse_loot_survives_partial_travel_sleep_and_checkpoint() {
     wait_for_playable_area(&mut app, Area::Surface);
     let keeper = innkeeper(app.world_mut());
     assert_eq!(keeper_corpse_stacks(app.world(), keeper), [key]);
+    assert_keeper_bag_keyless(app.world(), keeper);
 
     // Plain sleep does not sweep the keeper's corpse.
     sleep_through_menu(
@@ -1258,6 +1270,7 @@ fn inn_cellar_key_corpse_loot_survives_partial_travel_sleep_and_checkpoint() {
     assert_ne!(restored, keeper);
     assert!(app.world().get::<Dead>(restored).is_some());
     assert_eq!(keeper_corpse_stacks(app.world(), restored), [key]);
+    assert_keeper_bag_keyless(app.world(), restored);
     assert_eq!(
         app.world()
             .actor_data::<Inventory>()

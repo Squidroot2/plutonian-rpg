@@ -334,6 +334,9 @@ Equipment maps slot names to item IDs.
 Pickups contain a stack, their owning Area, and a three-coordinate position.
 Each encounter and persistent NPC records its position, quaternion rotation, and boolean `dead` flag,
 plus the NPC's flee state where it has one.
+A dead innkeeper's record also carries its remaining corpse stacks
+(`corpse_loot`, empty for every other record),
+including the cellar key until it is looted.
 Dead consequential corpses with unlooted stacks add an entry
 to the separate encounter-keyed corpse loot map.
 The journal also records which quest actions occurred

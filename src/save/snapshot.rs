@@ -85,20 +85,21 @@ impl Snapshot {
                 .all(|encounter| encounter.actor.is_valid())
     }
 
-    /// Every cellar key copy recorded anywhere in the snapshot: the
-    /// player's bag and chests, loose pickups, encounter corpse loot,
-    /// and NPC corpse loot. Issuance is single, so a valid snapshot
-    /// holds at most one.
-    fn cellar_key_copies(&self) -> u32 {
+    /// The cellar key's custody across the snapshot: the player's bag
+    /// and chests versus every corpse or loose-pickup copy. Issuance is
+    /// single and journaled, so a carried key implies the issuance
+    /// fact, an issued key sits with the player and never on a corpse,
+    /// and at most one copy is recorded anywhere.
+    fn cellar_key_custody_is_consistent(&self) -> bool {
         let in_inventory = |inventory: &Inventory| inventory.count(ItemKind::CellarKey);
-        in_inventory(&self.inventory)
-            + self.chests.0.values().map(in_inventory).sum::<u32>()
-            + self
-                .pickups
-                .iter()
-                .filter(|pickup| pickup.stack.item == ItemKind::CellarKey)
-                .map(|pickup| pickup.stack.quantity)
-                .sum::<u32>()
+        let carried =
+            in_inventory(&self.inventory) + self.chests.0.values().map(in_inventory).sum::<u32>();
+        let on_corpses = self
+            .pickups
+            .iter()
+            .filter(|pickup| pickup.stack.item == ItemKind::CellarKey)
+            .map(|pickup| pickup.stack.quantity)
+            .sum::<u32>()
             + self
                 .corpse_loot
                 .values()
@@ -112,7 +113,15 @@ impl Snapshot {
                 .flat_map(|npc| npc.corpse_loot.iter())
                 .filter(|stack| stack.item == ItemKind::CellarKey)
                 .map(|stack| stack.quantity)
-                .sum::<u32>()
+                .sum::<u32>();
+        if carried + on_corpses > 1 {
+            return false;
+        }
+        if self.journal.has_occurred(QuestAction::ReceivedCellarKey) {
+            carried == 1 && on_corpses == 0
+        } else {
+            carried == 0
+        }
     }
 
     pub(super) fn valid_state(&self) -> bool {
@@ -170,7 +179,7 @@ impl Snapshot {
                                 || (id == NpcId::Innkeeper && stack.quantity == 1))
                     })
             })
-            && self.cellar_key_copies() <= 1
+            && self.cellar_key_custody_is_consistent()
             && self.corpse_loot.iter().all(|(id, stacks)| {
                 // Structural decoding cannot see the placement catalog, so it
                 // accepts any dead recorded encounter with stacks. Loading

@@ -695,6 +695,18 @@ fn restore_npcs(world: &mut World, state: &LiveAreaState, mode: LiveRestoreMode)
                 loot.stacks.clear();
             }
         }
+        // As on checkpoint restore, a rebuilt dead keeper's fresh catalog
+        // bag must not hide a second cellar key beside the corpse stacks.
+        if actor.dead
+            && id == NpcId::Innkeeper
+            && let Some(mut bag) = world.get_mut::<Inventory>(entity)
+            && bag.count(crate::content::ItemKind::CellarKey) > 0
+        {
+            assert!(
+                bag.remove(crate::content::ItemKind::CellarKey, 1),
+                "the catalogued keeper carries the cellar key until it is issued"
+            );
+        }
         settle_restored_resident(world, entity, id, record);
         if id == NpcId::Auditor
             && !actor.dead

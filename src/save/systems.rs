@@ -524,6 +524,7 @@ pub(super) fn restore_actors(
             &mut Health,
             &mut FleeState,
             Option<&mut CorpseLoot>,
+            Option<&mut Inventory>,
         ),
         (With<NpcId>, Without<Nemi>, Without<EncounterId>),
     >,
@@ -548,7 +549,9 @@ pub(super) fn restore_actors(
         }
         reward.player_contributed = save.experience.npc_contributions.contains(&NpcId::Nemi);
     }
-    for (entity, &id, mut transform, mut health, mut flee, mut loot) in &mut stationed_speakers {
+    for (entity, &id, mut transform, mut health, mut flee, mut loot, mut bag) in
+        &mut stationed_speakers
+    {
         if matches!(id, NpcId::Auditor | NpcId::Innkeeper)
             && let Some(saved) = save.npcs.get(&id)
             && !saved.use_inn_post(id)
@@ -562,6 +565,17 @@ pub(super) fn restore_actors(
             if let Some(loot) = &mut loot {
                 if saved.actor.dead {
                     loot.stacks.clone_from(&saved.corpse_loot);
+                    // The fresh catalog loadout still carries its cellar
+                    // key; the saved corpse stacks are now authoritative,
+                    // so no second copy may ride in the dead keeper's bag.
+                    if let Some(bag) = &mut bag
+                        && bag.count(crate::content::ItemKind::CellarKey) > 0
+                    {
+                        assert!(
+                            bag.remove(crate::content::ItemKind::CellarKey, 1),
+                            "the catalogued keeper carries the cellar key until it is issued"
+                        );
+                    }
                 } else {
                     loot.stacks.clear();
                 }
