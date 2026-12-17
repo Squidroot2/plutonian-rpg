@@ -1,5 +1,6 @@
 use super::{
-    consumable_hud, death_screen, dialogue_ui, menu_ui, power_hud, ranged_hud, sleep, title,
+    consumable_hud, death_screen, dialogue_ui, menu_ui, power_hud, quest_hud, ranged_hud, sleep,
+    title,
 };
 use strum::VariantArray;
 
@@ -284,6 +285,7 @@ impl Plugin for GameUiPlugin {
             dialogue_ui::DialogueUiPlugin,
             death_screen::DeathScreenPlugin,
             power_hud::PowerHudPlugin,
+            quest_hud::QuestHudPlugin,
             ranged_hud::RangedHudPlugin,
             sleep::SleepPlugin,
         ))

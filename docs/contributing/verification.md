@@ -350,6 +350,18 @@ It captures the empty recipe list, cooking-pot filtering, and ingredient and bac
 before crafting, after a pointer-driven **Craft one**, and after a keyboard-driven **Craft as many**.
 The run learns the pouch recipe and a capture-only cooking recipe after the empty-list shot.
 
+For the tracked quest HUD (three quest/objective title pairs, the XP notice, and the top-right FPS counter),
+capture `tracked-quest-hud.png` with:
+
+```sh
+cargo run --locked --bin plutonian-shots --features smoke -- --quest-hud --out /tmp/plutonian-quest-hud-shots
+```
+
+The run seeds three tracked quests through ordinary journal actions
+(Worm Nest discovery, then completing The Last Light, which awards its XP
+and auto-tracks Old Relay and Rest Before the Relay)
+and checks the seeded pairs and XP notice before capturing.
+
 For Worm Nest interior and entrance art review,
 capture the surface descent burrow, staged underground rooms, active quest entry, and escape route:
 

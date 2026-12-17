@@ -1,4 +1,4 @@
-use super::{arbitrary, cast, crafting, map, power_cavern, worm_nest};
+use super::{arbitrary, cast, crafting, map, power_cavern, quest_hud, worm_nest};
 
 use crate::{
     CombatAudio, GameState, add_desktop_rendering, add_game_plugins,
@@ -43,12 +43,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-const USAGE: &str = "Usage: plutonian-shots [--map | --cast | --crafting | --worm-nest | --power-cavern | --view <spec>...] --out <dir>\n\
+const USAGE: &str = "Usage: plutonian-shots [--map | --cast | --crafting | --worm-nest | --power-cavern | --quest-hud | --view <spec>...] --out <dir>\n\
     --map   Capture only the Map tab: map-fresh.png, map-partly-explored.png, map-relay-loaded.png.\n\
     --cast  Capture Crystal Bolt: cast-before-release.png, cast-release.png, cast-in-flight.png.\n\
     --crafting  Check and capture the crafting station and cooking pot menus.\n\
     --worm-nest Capture the Worm Nest surface entrance and staged interior rooms.\n\
     --power-cavern Capture the power-core cavern entrance and plinth under game lighting.\n\
+    --quest-hud Capture the tracked quest HUD: three quest/objective title pairs with the XP notice and top-right FPS counter.\n\
     --view <spec>  Capture one Surface spot per flag, e.g. --view \"file=bat-cave.png;spot=-24,200;bearing=90;pitch=0\".\n\
         spec fields are ';'-separated key=value: file=<name.png>;spot=<x,z>; plus exactly one of look=<x,z> or bearing=<degrees>.\n\
         Optional: pitch=<degrees> (default 6), distance=<metres> (default 7.5), settle=<seconds> (default settled frames), probe_y=<metres> (default 3.0; lower inside roofed interiors, higher on elevated ledges).";
@@ -61,8 +62,8 @@ const WALL_TIMEOUT: Duration = Duration::from_mins(5);
 
 const PLAYER_NAME: &str = "Plutonian";
 const TENT_BED_POS: Vec3 = Vec3::new(9.45, -0.12, -4.40);
-const COURTYARD_SPOT: Vec3 = Vec3::new(3.8, 4.0, -4.5);
-const COURTYARD_LOOK_TARGET: Vec3 = Vec3::new(0.0, 2.5, 5.0);
+pub(super) const COURTYARD_SPOT: Vec3 = Vec3::new(3.8, 4.0, -4.5);
+pub(super) const COURTYARD_LOOK_TARGET: Vec3 = Vec3::new(0.0, 2.5, 5.0);
 const NEMI_APPROACH_SPOT: Vec3 = Vec3::new(4.3, 4.0, -1.0);
 const CAVERN_CHAMBER_SPOT: Vec3 = Vec3::new(6.4, CHAMBER_FLOOR_Y + 3.0, 130.0);
 const CAVERN_LOOK_TARGET: Vec3 = Vec3::new(4.6, CHAMBER_FLOOR_Y + 1.5, 124.4);
@@ -79,6 +80,7 @@ enum ShotSuite {
     Crafting,
     WormNest,
     PowerCavern,
+    QuestHud,
     Arbitrary,
 }
 
@@ -135,6 +137,7 @@ pub(super) enum ShotStep {
     Crafting(crafting::Step),
     WormNest(worm_nest::Step),
     PowerCavern(power_cavern::Step),
+    QuestHud(quest_hud::Step),
     Arbitrary(arbitrary::Step),
 }
 
@@ -186,7 +189,9 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
         false,
         None,
     );
-    if suite != ShotSuite::Documentation {
+    // The quest HUD capture needs the FPS counter visible top-right,
+    // so it is the one suite that does not hide it.
+    if suite != ShotSuite::Documentation && suite != ShotSuite::QuestHud {
         crate::ui::settings::hide_fps_for_capture(&mut app);
     }
     if suite == ShotSuite::Cast {
@@ -226,6 +231,7 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
                 cast::drive_input.run_if(resource_equals(ShotSuite::Cast)),
                 worm_nest::drive.run_if(resource_equals(ShotSuite::WormNest)),
                 power_cavern::drive.run_if(resource_equals(ShotSuite::PowerCavern)),
+                quest_hud::drive.run_if(resource_equals(ShotSuite::QuestHud)),
                 arbitrary::drive.run_if(resource_equals(ShotSuite::Arbitrary)),
             )
                 .after(InputSystems)
@@ -256,12 +262,14 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Option<ShotOpt
             || arg == "--crafting"
             || arg == "--worm-nest"
             || arg == "--power-cavern"
+            || arg == "--quest-hud"
         {
             let requested = match arg.to_str() {
                 Some("--map") => ShotSuite::Map,
                 Some("--cast") => ShotSuite::Cast,
                 Some("--worm-nest") => ShotSuite::WormNest,
                 Some("--power-cavern") => ShotSuite::PowerCavern,
+                Some("--quest-hud") => ShotSuite::QuestHud,
                 _ => ShotSuite::Crafting,
             };
             if suite != ShotSuite::Documentation && suite != requested {
@@ -386,6 +394,7 @@ fn drive_title(
                         | ShotSuite::Crafting
                         | ShotSuite::WormNest
                         | ShotSuite::PowerCavern
+                        | ShotSuite::QuestHud
                         | ShotSuite::Arbitrary => {
                             keys.press(KeyCode::Enter);
                             ShotStep::OpenNameEntry

@@ -858,10 +858,6 @@ impl QuestJournal {
     /// Tracked quest IDs in tracking order, oldest first.
     /// Holds at most `MAX_TRACKED_QUESTS` distinct active quests;
     /// consumers wanting the newest first read it in reverse.
-    #[allow(
-        dead_code,
-        reason = "exercised by quest unit tests; consumed by Quest Log and HUD tracking (#701, #702)"
-    )]
     pub(crate) fn tracked_quests(&self) -> &[String] {
         &self.tracked
     }

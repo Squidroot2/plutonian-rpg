@@ -9,6 +9,7 @@ mod map_ui;
 pub(crate) mod menu_ui;
 pub(crate) mod power_hud;
 mod powers_ui;
+pub(crate) mod quest_hud;
 pub(crate) mod quest_ui;
 pub(crate) mod ranged_hud;
 pub(crate) mod settings;

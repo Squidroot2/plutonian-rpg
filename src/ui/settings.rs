@@ -59,7 +59,7 @@ pub(crate) struct SettingsPlugin {
 struct DiagnosticsEnabled(bool);
 
 #[derive(Resource, Default, Clone, Copy, PartialEq, Eq)]
-enum FpsPosition {
+pub(crate) enum FpsPosition {
     #[default]
     TopLeft,
     TopRight,

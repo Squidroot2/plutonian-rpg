@@ -37,7 +37,7 @@ Each owning file defines its internal system chain.
 | `CombatSystems::Resolve` | `Update`: hit resolution, recovery delay, death marking, collider release, hit reactions, and corpse fade in [`src/combat.rs`](../../src/combat.rs). | Reactions, animations, audio and visual feedback, defeated-shot cleanup, corpse loot, quest credit, experience, save processing, and HUDs. |
 | `ExperienceUpdates` | `Update`: experience notice aging and XP awards in [`src/experience/experience.rs`](../../src/experience/experience.rs). | Save processing, experience notice, overlook encounter, and Character, Quest and Map tabs. |
 | `SleepFadeSet` | `Update`: sleep fade progression in [`src/ui/sleep.rs`](../../src/ui/sleep.rs). | `BedSaveSet` and `SleepEffectsSet` read its requests. |
-| `BedSaveSet` | `Update`: checkpoint save and sleep effects in [`src/save/systems.rs`](../../src/save/systems.rs). | Encounter and pickup renewal, HUD, status bars, prompts, and ranged/power/consumable HUDs. |
+| `BedSaveSet` | `Update`: checkpoint save and sleep effects in [`src/save/systems.rs`](../../src/save/systems.rs). | Encounter and pickup renewal, HUD, status bars, prompts, and ranged/power/consumable/tracked-quest HUDs. |
 | `SleepEffectsSet` | `Update`: non-saving sleep effects in [`src/save/systems.rs`](../../src/save/systems.rs). | Encounter and pickup renewal. |
 
 The game also orders against Bevy's `InputSystems` in `PreUpdate`
@@ -301,10 +301,18 @@ and [Respawning](respawning.md) and [Shops](shops.md) for sleep's effects.
   flushing spawn commands before refreshing labels and previews ([`src/ui/inventory_ui/inventory_ui.rs`](../../src/ui/inventory_ui/inventory_ui.rs), [`src/ui/inventory_ui/item_popup/item_popup.rs`](../../src/ui/inventory_ui/item_popup/item_popup.rs)).
   Inventory and equipment observers handle requests;
   `EquipmentPlugin` syncs worn attachments after `CombatSystems::Detect` when `GameAssets` exists ([`src/inventory/inventory.rs`](../../src/inventory/inventory.rs), [`src/equipment.rs`](../../src/equipment.rs)).
-- `GameUiPlugin`, `PowerHudPlugin`, `ConsumableHudPlugin`, and `RangedHudPlugin` order their HUD refreshes after `InteractionSystems`, `CombatSystems::Resolve`, and `BedSaveSet`
+- `GameUiPlugin`, `PowerHudPlugin`, `ConsumableHudPlugin`, `QuestHudPlugin`, and `RangedHudPlugin` order their HUD refreshes after `InteractionSystems`, `CombatSystems::Resolve`, and `BedSaveSet`
   (with experience notice also following `ExperienceUpdates`),
   so HUDs reflect same-frame combat, interaction, and sleep/save outcomes
-  ([`src/ui/ui.rs`](../../src/ui/ui.rs), [`src/ui/power_hud.rs`](../../src/ui/power_hud.rs), [`src/ui/consumable_hud.rs`](../../src/ui/consumable_hud.rs), [`src/ui/ranged_hud.rs`](../../src/ui/ranged_hud.rs)).
+  ([`src/ui/ui.rs`](../../src/ui/ui.rs), [`src/ui/power_hud.rs`](../../src/ui/power_hud.rs), [`src/ui/consumable_hud.rs`](../../src/ui/consumable_hud.rs), [`src/ui/quest_hud.rs`](../../src/ui/quest_hud.rs), [`src/ui/ranged_hud.rs`](../../src/ui/ranged_hud.rs)).
+  The tracked quest HUD follows the same ordering,
+  shows tracked quests newest first as quest/objective title pairs,
+  and recomputes those pairs from the `QuestJournal` every frame
+  instead of gating on the journal revision,
+  so a replacement journal (such as a restored checkpoint,
+  which starts at the initial revision) refreshes the display
+  even when its revision matches the previous journal
+  ([`src/ui/quest_hud.rs`](../../src/ui/quest_hud.rs)).
 - `DialogueUiPlugin` orders hover selection and rendering after `InteractionSystems` and Nemi's reaction
   so it displays the current conversation or interruption without respawning the panel on hover-only changes,
   and gates journal-driven refreshes on the `QuestJournal` revision
