@@ -89,6 +89,11 @@ rather than storing a checkpoint per bed.
 - Caravan residents’ defeated state, poses, and flee state after the wagons park, keyed by NPC ID.
 - The auditor and innkeeper’s defeated state, pose, and flee state,
   keyed by NPC ID like the caravan residents and recorded from the start of the run.
+  A defeated innkeeper’s remaining corpse stacks save with that record,
+  including the cellar key until it is looted,
+  and restore onto the corpse on load.
+  Living NPCs save no corpse stacks;
+  at most one cellar key copy may appear anywhere in a checkpoint.
 - XP contribution credit for living consequential encounters and Nemi, keyed by stable encounter
   identifiers because world loading recreates those actors.
   Disposable placements never record contribution credit.

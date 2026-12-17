@@ -169,7 +169,19 @@ impl NpcDefinition {
                 .map_err(|reason| format!("{item} in {slot:?}: {reason}"))?;
         }
         for &stack in &self.inventory {
-            items.validate_stack(stack)?;
+            // The keeper's single cellar key is the one ordinary-stack
+            // exception: unique quest items otherwise never ride in an
+            // authored ordinary stack (placements, backgrounds, loot).
+            if stack.item == ItemKind::CellarKey {
+                if self.id != NpcId::Innkeeper || stack.quantity != 1 {
+                    return Err(format!(
+                        "Only the innkeeper may carry one cellar key, not {} x{}",
+                        stack.item, stack.quantity
+                    ));
+                }
+            } else {
+                items.validate_stack(stack)?;
+            }
             if !bag.add(stack.item, stack.quantity, items) {
                 return Err(format!("Invalid inventory quantity for {}", stack.item));
             }
@@ -196,6 +208,22 @@ impl Npcs {
             }
             npc.build(items)
                 .map_err(|error| format!("{} entry {key}: {error}", Self::PATH))?;
+            // The cellar key is guaranteed: exactly one copy starts with
+            // the keeper, so handover or corpse loot can never miss it.
+            if npc.id == NpcId::Innkeeper
+                && npc
+                    .inventory
+                    .iter()
+                    .filter(|stack| stack.item == ItemKind::CellarKey)
+                    .map(|stack| stack.quantity)
+                    .sum::<u32>()
+                    != 1
+            {
+                return Err(format!(
+                    "{} entry {key}: the innkeeper must carry exactly one cellar key",
+                    Self::PATH
+                ));
+            }
         }
         for id in [
             NpcId::Sella,
@@ -270,5 +298,40 @@ mod tests {
             .validate(items)
             .expect_err("a polearm reserves the off hand");
         assert!(error.contains("sella") && error.contains("both hands"));
+    }
+
+    #[test]
+    fn only_the_innkeeper_carries_the_guaranteed_cellar_key() {
+        let items = crate::content::test_items();
+        let npcs = test_npcs();
+        for id in [NpcId::Sella, NpcId::Orren, NpcId::Nemi, NpcId::Auditor]
+            .into_iter()
+            .chain(NpcId::CARAVAN)
+        {
+            assert_eq!(
+                npcs.loadout(id, items).1.count(ItemKind::CellarKey),
+                0,
+                "{id:?} must not carry the cellar key"
+            );
+        }
+        assert_eq!(
+            npcs.loadout(NpcId::Innkeeper, items)
+                .1
+                .count(ItemKind::CellarKey),
+            1,
+            "the keeper starts with the single cellar key"
+        );
+
+        let file = include_str!("../../data/npcs/catalog.npc.ron");
+        let keyless: Npcs = ron::from_str(&file.replacen(
+            r#"(id: innkeeper, inventory: [(item: "cellar_key", quantity: 1)]),"#,
+            "(id: innkeeper),",
+            1,
+        ))
+        .expect("a keyless keeper catalog still parses");
+        let error = keyless
+            .validate(items)
+            .expect_err("the keeper's cellar key is guaranteed");
+        assert!(error.contains("innkeeper") && error.contains("cellar key"));
     }
 }

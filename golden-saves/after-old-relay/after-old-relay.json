@@ -404,7 +404,7 @@
     "npc_contributions": [],
     "player": 90
   },
-  "format_version": 43,
+  "format_version": 44,
   "inventory": {
     "entries": [
       {
@@ -511,7 +511,8 @@
       "flee": {
         "behavior": "Peaceful",
         "home": null
-      }
+      },
+      "corpse_loot": []
     },
     "nemi": {
       "actor": {
@@ -531,7 +532,8 @@
       "flee": {
         "behavior": "Peaceful",
         "home": null
-      }
+      },
+      "corpse_loot": []
     }
   },
   "pickups": [],

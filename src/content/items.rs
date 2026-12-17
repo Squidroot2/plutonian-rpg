@@ -22,6 +22,7 @@ impl ItemKind {
     pub const Scrap: Self = Self(ContentId::new("scrap"));
     pub const MethanePouch: Self = Self(ContentId::new("methane_pouch"));
     pub const BeaconCore: Self = Self(ContentId::new("beacon_core"));
+    pub const CellarKey: Self = Self(ContentId::new("cellar_key"));
     pub const FieldArmor: Self = Self(ContentId::new("field_armor"));
     pub const ReinforcedArmor: Self = Self(ContentId::new("reinforced_armor"));
     pub const FieldHelmet: Self = Self(ContentId::new("field_helmet"));
@@ -46,11 +47,12 @@ impl ItemKind {
     pub const CrystalBoltManual: Self = Self(ContentId::new("crystal_bolt_manual"));
     pub const HealingPotion: Self = Self(ContentId::new("healing_potion"));
 
-    const REQUIRED: [Self; 24] = [
+    const REQUIRED: [Self; 25] = [
         Self::Battery,
         Self::Scrap,
         Self::MethanePouch,
         Self::BeaconCore,
+        Self::CellarKey,
         Self::FieldArmor,
         Self::ReinforcedArmor,
         Self::FieldHelmet,
@@ -79,6 +81,12 @@ impl ItemKind {
 
     pub(crate) fn as_str(&self) -> &str {
         self.0.as_str()
+    }
+
+    /// Singular quest items exist at most once in any one inventory and
+    /// can neither be dropped nor left as loose or ordinary loot stacks.
+    pub(crate) const fn is_unique_quest_item(self) -> bool {
+        matches!(self, Self::BeaconCore | Self::CellarKey)
     }
 }
 
@@ -146,7 +154,7 @@ impl Items {
 
     pub(crate) fn validate_stack(&self, stack: Pickup) -> Result<(), String> {
         self.require(stack.item)?;
-        if stack.quantity == 0 || stack.item == ItemKind::BeaconCore {
+        if stack.quantity == 0 || stack.item.is_unique_quest_item() {
             return Err(format!("Invalid ordinary item stack {}", stack.item));
         }
         Ok(())
@@ -286,6 +294,10 @@ pub(crate) enum ConsumableEffect {
 }
 
 impl ItemDefinition {
+    pub(crate) fn is_quest_item(&self) -> bool {
+        matches!(self.kind, ItemType::QuestItem)
+    }
+
     pub(crate) fn stacks(&self) -> bool {
         match self.kind {
             ItemType::Material
@@ -504,6 +516,9 @@ impl ItemDefinition {
         if self.id == ItemKind::BeaconCore && !matches!(self.kind, ItemType::QuestItem) {
             return Err("The beacon core is a quest item");
         }
+        if self.id == ItemKind::CellarKey && !matches!(self.kind, ItemType::QuestItem) {
+            return Err("The cellar key is a quest item");
+        }
         if let Some(effects) = self.food_effects()
             && !effects.is_valid()
         {
@@ -522,8 +537,8 @@ impl ItemDefinition {
         if self.base_value == Some(0) {
             return Err("Tradable items must have a positive base value");
         }
-        if self.id == ItemKind::BeaconCore && self.base_value.is_some() {
-            return Err("The beacon core is a quest item and cannot have a base value");
+        if self.is_quest_item() && self.base_value.is_some() {
+            return Err("Quest items cannot have a base value");
         }
         if self.weapon().is_some() && self.attack().is_none() && self.ranged().is_none() {
             return Err("Weapons need exactly one melee or ranged form");

@@ -59,6 +59,11 @@ The Listening Flats form a separate shelf beyond the gate.
   A framed, sealed cellar hatch anchors the south end of the storeroom,
   with its interaction and return coordinates recorded in [the crossing module](../../src/crossing/crossing.rs)
   and its layout measurements in [the Blender workflow](../contributing/blender_workflow.md#crossing-inn-storeroom).
+  The single hatch key starts with the keeper.
+  A living keeper hands it over once on acceptance of the cellar job;
+  if the keeper dies first, the key waits in the corpse for normal looting.
+  Either path issues the one key,
+  and holding it completes no quest objective by itself.
   Solid cliff meshes extend around the shelf and join the gate shoulders.
   The terrain and its collider scene load together with the outpost before play begins.
 

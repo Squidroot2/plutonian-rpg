@@ -119,6 +119,59 @@ fn parse_inventory(inventory: Inventory<String>) -> io::Result<Inventory> {
     })
 }
 
+/// The NPC records travel beside the wire snapshot in the binary save,
+/// so they convert between runtime and string item IDs here as well.
+pub(super) fn wire_npcs(npcs: &BTreeMap<NpcId, SavedNpc>) -> BTreeMap<String, SavedNpc<String>> {
+    npcs.iter()
+        .map(|(&id, npc)| {
+            (
+                id.key().to_owned(),
+                SavedNpc {
+                    actor: npc.actor.clone(),
+                    flee: npc.flee.clone(),
+                    corpse_loot: npc
+                        .corpse_loot
+                        .iter()
+                        .map(|stack| Pickup {
+                            item: string_item(stack.item),
+                            quantity: stack.quantity,
+                        })
+                        .collect(),
+                },
+            )
+        })
+        .collect()
+}
+
+pub(super) fn parse_npcs(
+    npcs: BTreeMap<String, SavedNpc<String>>,
+) -> io::Result<BTreeMap<NpcId, SavedNpc>> {
+    npcs.into_iter()
+        .map(|(key, npc)| {
+            let id = NpcId::persistent_id(&key)
+                .ok_or_else(|| invalid_save(format!("Unknown persistent NPC {key}")))?;
+            let corpse_loot = npc
+                .corpse_loot
+                .into_iter()
+                .map(|stack| {
+                    Ok(Pickup {
+                        item: parse_item(&stack.item)?,
+                        quantity: stack.quantity,
+                    })
+                })
+                .collect::<io::Result<_>>()?;
+            Ok((
+                id,
+                SavedNpc {
+                    actor: npc.actor,
+                    flee: npc.flee,
+                    corpse_loot,
+                },
+            ))
+        })
+        .collect()
+}
+
 pub(super) fn wire_snapshot(snapshot: &Snapshot) -> WireSnapshot {
     WireSnapshot {
         player_name: snapshot.player_name.clone(),

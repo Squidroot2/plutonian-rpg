@@ -38,7 +38,7 @@ impl Inventory {
         placement: Option<Vec3>,
     ) -> Option<Pickup> {
         let item = self.entry(key)?.item;
-        if item == ItemKind::BeaconCore || placement.is_none() {
+        if item.is_unique_quest_item() || placement.is_none() {
             return None;
         }
         self.take_entry(key, quantity)?;
@@ -917,6 +917,21 @@ mod tests {
             "only the requested Area's identical stack spawns, with its ownership"
         );
         assert_eq!(saved[0].area, Area::Surface);
+    }
+
+    #[test]
+    fn cellar_key_cannot_be_duplicated_or_dropped() {
+        let mut bag = Inventory::default();
+        assert!(bag.add(ItemKind::CellarKey, 1, test_items()));
+        assert!(!bag.add(ItemKind::CellarKey, 1, test_items()));
+        assert_eq!(bag.count(ItemKind::CellarKey), 1);
+        let key = bag.entries().next().expect("carried cellar key").key;
+        assert!(bag.drop_entry(key, 1, Some(Vec3::ZERO)).is_none());
+        assert_eq!(
+            bag.count(ItemKind::CellarKey),
+            1,
+            "a refused drop retains the key"
+        );
     }
 
     #[test]

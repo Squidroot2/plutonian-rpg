@@ -46,24 +46,14 @@ pub(crate) fn read_save(path: &Path) -> io::Result<Snapshot> {
             "Invalid or unsupported save header",
         ));
     };
-    let (base, npcs): (Vec<u8>, BTreeMap<String, SavedNpc>) =
+    let (base, npcs): (Vec<u8>, BTreeMap<String, SavedNpc<String>>) =
         bitcode::decode(payload).map_err(invalid_save)?;
     let mut snapshot = content_ids::decode(&base)?;
-    snapshot.npcs = parse_npcs(npcs)?;
+    snapshot.npcs = content_ids::parse_npcs(npcs)?;
     snapshot
         .is_valid()
         .then_some(snapshot)
         .ok_or_else(|| invalid_save("Invalid save contents"))
-}
-
-fn parse_npcs(npcs: BTreeMap<String, SavedNpc>) -> io::Result<BTreeMap<NpcId, SavedNpc>> {
-    npcs.into_iter()
-        .map(|(key, actor)| {
-            NpcId::persistent_id(&key)
-                .map(|id| (id, actor))
-                .ok_or_else(|| invalid_save(format!("Unknown persistent NPC {key}")))
-        })
-        .collect()
 }
 
 #[derive(serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
@@ -74,7 +64,7 @@ struct InspectorDocument {
     snapshot: content_ids::WireSnapshot,
     collected_pickups: BTreeSet<String>,
     cavern_defeats: BTreeSet<String>,
-    npcs: BTreeMap<String, SavedNpc>,
+    npcs: BTreeMap<String, SavedNpc<String>>,
 }
 
 pub(crate) fn inspection_data(snapshot: &Snapshot) -> io::Result<serde_json::Value> {
@@ -92,11 +82,7 @@ pub(crate) fn inspection_data(snapshot: &Snapshot) -> io::Result<serde_json::Val
             .iter()
             .map(|id| id.as_str().to_owned())
             .collect(),
-        npcs: snapshot
-            .npcs
-            .iter()
-            .map(|(id, actor)| (id.key().to_owned(), actor.clone()))
-            .collect(),
+        npcs: content_ids::wire_npcs(&snapshot.npcs),
     };
     serde_json::to_value(document).map_err(io::Error::other)
 }
@@ -125,7 +111,7 @@ pub(crate) fn create_from_json(input: &Path, output: &Path) -> io::Result<()> {
         document.cavern_defeats,
         document.collected_pickups,
     )?;
-    snapshot.npcs = parse_npcs(document.npcs)?;
+    snapshot.npcs = content_ids::parse_npcs(document.npcs)?;
     if !snapshot.is_valid() {
         return Err(invalid_save("Invalid save contents"));
     }
@@ -216,11 +202,7 @@ pub(super) fn write_save(path: &Path, snapshot: &Snapshot) -> io::Result<()> {
             "Invalid save contents",
         ));
     }
-    let npcs: BTreeMap<_, _> = snapshot
-        .npcs
-        .iter()
-        .map(|(id, actor)| (id.key(), actor.clone()))
-        .collect();
+    let npcs = content_ids::wire_npcs(&snapshot.npcs);
     let bytes = bitcode::encode(&(content_ids::encode(snapshot), npcs));
     if HEADER.len() + bytes.len() > MAX_SAVE_BYTES {
         return Err(io::Error::new(

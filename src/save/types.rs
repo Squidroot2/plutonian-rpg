@@ -178,12 +178,16 @@ pub(super) struct SavedEncounter {
     schemars::JsonSchema,
 )]
 #[schemars(deny_unknown_fields)]
-pub(crate) struct SavedNpc {
+pub(crate) struct SavedNpc<I = ItemKind> {
     pub(super) actor: SavedActor,
     pub(super) flee: SavedFleeState,
+    /// Remaining corpse stacks for a dead NPC whose body still carries
+    /// loot (the innkeeper's cellar key until it is taken). Empty for
+    /// living NPCs and for NPCs whose corpses carry nothing.
+    pub(super) corpse_loot: Vec<Pickup<I>>,
 }
 
-impl SavedNpc {
+impl<I> SavedNpc<I> {
     /// An undisturbed keeper belongs at the authored counter even when the
     /// inn moves. Preserve explicit poses for corpses and flee histories.
     pub(super) fn use_inn_post(&self, id: NpcId) -> bool {

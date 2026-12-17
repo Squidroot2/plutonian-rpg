@@ -3,8 +3,6 @@ use super::{caravan, village};
 #[cfg(test)]
 pub(crate) use caravan::COURTYARD_AUDITOR_POST;
 #[cfg(test)]
-pub(crate) use caravan::register_topics;
-#[cfg(test)]
 pub(crate) use caravan::tovan_merchant;
 #[allow(
     unused_imports,
@@ -16,6 +14,8 @@ pub(crate) use caravan::{
 pub(crate) use caravan::{
     OVERLOOK_LOCATION_ID, VELLIK_LEGS, WAGON_WHEEL_PREFIX, sync_crossing_discoveries,
 };
+#[cfg(test)]
+pub(crate) use caravan::{handover_cellar_key, register_topics};
 
 use crate::{
     GameState,
@@ -142,6 +142,19 @@ pub(crate) struct CrossingPlugin;
 impl Plugin for CrossingPlugin {
     fn build(&self, app: &mut App) {
         caravan::register_topics(&mut app.world_mut().resource_mut::<DialogueRegistry>());
+
+        app.add_systems(
+            Update,
+            (
+                caravan::resolve_innkeeper_corpse_loot
+                    .run_if(in_state(GameState::Playing))
+                    .after(crate::combat::CombatSystems::Resolve)
+                    .before(crate::save::BedSaveSet),
+                caravan::withdraw_issued_cellar_key
+                    .run_if(in_state(GameState::Playing))
+                    .after(crate::interaction::InteractionSystems),
+            ),
+        );
         super::overlook::register(app);
         app.add_observer(spawn_crossing)
             .add_observer(caravan::spawn_stationed_speakers)

@@ -85,6 +85,36 @@ impl Snapshot {
                 .all(|encounter| encounter.actor.is_valid())
     }
 
+    /// Every cellar key copy recorded anywhere in the snapshot: the
+    /// player's bag and chests, loose pickups, encounter corpse loot,
+    /// and NPC corpse loot. Issuance is single, so a valid snapshot
+    /// holds at most one.
+    fn cellar_key_copies(&self) -> u32 {
+        let in_inventory = |inventory: &Inventory| inventory.count(ItemKind::CellarKey);
+        in_inventory(&self.inventory)
+            + self.chests.0.values().map(in_inventory).sum::<u32>()
+            + self
+                .pickups
+                .iter()
+                .filter(|pickup| pickup.stack.item == ItemKind::CellarKey)
+                .map(|pickup| pickup.stack.quantity)
+                .sum::<u32>()
+            + self
+                .corpse_loot
+                .values()
+                .flatten()
+                .filter(|stack| stack.item == ItemKind::CellarKey)
+                .map(|stack| stack.quantity)
+                .sum::<u32>()
+            + self
+                .npcs
+                .values()
+                .flat_map(|npc| npc.corpse_loot.iter())
+                .filter(|stack| stack.item == ItemKind::CellarKey)
+                .map(|stack| stack.quantity)
+                .sum::<u32>()
+    }
+
     pub(super) fn valid_state(&self) -> bool {
         crate::player::PlayerName::valid(&self.player_name)
             && self
@@ -126,9 +156,21 @@ impl Snapshot {
             && self.dungeons.values().all(DungeonProgress::is_valid)
             && self.pickups.iter().all(|pickup| {
                 pickup.stack.quantity > 0
-                    && pickup.stack.item != ItemKind::BeaconCore
+                    && !pickup.stack.item.is_unique_quest_item()
                     && Vec3::from_array(pickup.position).is_finite()
             })
+            && self.npcs.iter().all(|(&id, npc)| {
+                // Living NPCs carry no corpse loot; dead ones may, and
+                // only the innkeeper's corpse may hold the cellar key.
+                (npc.actor.dead || npc.corpse_loot.is_empty())
+                    && npc.corpse_loot.iter().all(|stack| {
+                        stack.quantity > 0
+                            && stack.item != ItemKind::BeaconCore
+                            && (stack.item != ItemKind::CellarKey
+                                || (id == NpcId::Innkeeper && stack.quantity == 1))
+                    })
+            })
+            && self.cellar_key_copies() <= 1
             && self.corpse_loot.iter().all(|(id, stacks)| {
                 // Structural decoding cannot see the placement catalog, so it
                 // accepts any dead recorded encounter with stacks. Loading
@@ -136,7 +178,7 @@ impl Snapshot {
                 !stacks.is_empty()
                     && stacks
                         .iter()
-                        .all(|stack| stack.quantity > 0 && stack.item != ItemKind::BeaconCore)
+                        .all(|stack| stack.quantity > 0 && !stack.item.is_unique_quest_item())
                     && self
                         .encounters
                         .get(id)
@@ -178,6 +220,12 @@ impl Snapshot {
             .copied()
             .chain(self.pickups.iter().map(|pickup| pickup.stack.item))
             .chain(self.corpse_loot.values().flatten().map(|stack| stack.item))
+            .chain(
+                self.npcs
+                    .values()
+                    .flat_map(|npc| npc.corpse_loot.iter())
+                    .map(|stack| stack.item),
+            )
             .chain(self.weapon_rack.slots.iter().flatten().copied())
             .chain(
                 self.merchants

@@ -761,7 +761,7 @@
     "npc_contributions": [],
     "player": 216
   },
-  "format_version": 43,
+  "format_version": 44,
   "inventory": {
     "entries": [],
     "next_key": 2
@@ -857,7 +857,8 @@
       "flee": {
         "behavior": "Peaceful",
         "home": null
-      }
+      },
+      "corpse_loot": []
     },
     "isera": {
       "actor": {
@@ -881,7 +882,8 @@
           -0.875968873500824,
           -0.9985596537590027
         ]
-      }
+      },
+      "corpse_loot": []
     },
     "nemi": {
       "actor": {
@@ -901,7 +903,8 @@
       "flee": {
         "behavior": "Peaceful",
         "home": null
-      }
+      },
+      "corpse_loot": []
     },
     "orla": {
       "actor": {
@@ -925,7 +928,8 @@
           -1.1169776916503906,
           9.13288688659668
         ]
-      }
+      },
+      "corpse_loot": []
     },
     "tovan": {
       "actor": {
@@ -949,7 +953,8 @@
           -1.0154794454574585,
           7.344662189483643
         ]
-      }
+      },
+      "corpse_loot": []
     },
     "vey": {
       "actor": {
@@ -973,7 +978,8 @@
           -0.9404776096343994,
           -2.6329007148742676
         ]
-      }
+      },
+      "corpse_loot": []
     }
   },
   "pickups": [],

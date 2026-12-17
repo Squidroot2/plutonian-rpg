@@ -91,21 +91,45 @@ pub(super) fn capture_experience(
 }
 
 pub(super) fn capture_npcs(
-    caravan: &Query<(&NpcId, &Transform, &FleeState, Has<Dead>), (Without<Nemi>, Without<Player>)>,
+    caravan: &Query<
+        (
+            &NpcId,
+            &Transform,
+            &FleeState,
+            Has<Dead>,
+            Option<&CorpseLoot>,
+        ),
+        (Without<Nemi>, Without<Player>),
+    >,
     nemi: Option<(&Transform, &FleeState, bool)>,
 ) -> BTreeMap<NpcId, SavedNpc> {
     caravan
         .iter()
-        .chain(nemi.map(|(pose, flee, dead)| (&NpcId::Nemi, pose, flee, dead)))
         .filter(|(id, ..)| id.persists_in_checkpoint())
-        .map(|(&id, pose, flee, dead)| {
+        .map(|(&id, pose, flee, dead, loot)| {
             (
                 id,
                 SavedNpc {
                     actor: SavedActor::capture(pose, dead),
                     flee: flee.snapshot(),
+                    // Only a dead NPC's remaining stacks persist; a living
+                    // NPC's possessions rebuild from its authored loadout.
+                    corpse_loot: match loot {
+                        Some(loot) if dead && !loot.is_empty() => loot.stacks.clone(),
+                        _ => Vec::new(),
+                    },
                 },
             )
         })
+        .chain(nemi.map(|(pose, flee, dead)| {
+            (
+                NpcId::Nemi,
+                SavedNpc {
+                    actor: SavedActor::capture(pose, dead),
+                    flee: flee.snapshot(),
+                    corpse_loot: Vec::new(),
+                },
+            )
+        }))
         .collect()
 }

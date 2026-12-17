@@ -58,7 +58,16 @@ pub(crate) fn save_at_bed(
     nemi: Query<(&Transform, &FleeState, &ExperienceReward, Has<Dead>), With<Nemi>>,
     encounters: Query<EncounterToSave>,
     pickups: Query<(&Pickup, &Transform, &PickupArea), Without<PlacedPickup>>,
-    caravan: Query<(&NpcId, &Transform, &FleeState, Has<Dead>), (Without<Nemi>, Without<Player>)>,
+    caravan: Query<
+        (
+            &NpcId,
+            &Transform,
+            &FleeState,
+            Has<Dead>,
+            Option<&CorpseLoot>,
+        ),
+        (Without<Nemi>, Without<Player>),
+    >,
     (next, mut collected, placements): (
         Res<NextState<GameState>>,
         ResMut<CollectedPickups>,
@@ -508,7 +517,14 @@ pub(super) fn restore_actors(
         Without<Nemi>,
     >,
     mut stationed_speakers: Query<
-        (Entity, &NpcId, &mut Transform, &mut Health, &mut FleeState),
+        (
+            Entity,
+            &NpcId,
+            &mut Transform,
+            &mut Health,
+            &mut FleeState,
+            Option<&mut CorpseLoot>,
+        ),
         (With<NpcId>, Without<Nemi>, Without<EncounterId>),
     >,
     quest_targets: Query<(Entity, &Target)>,
@@ -532,7 +548,7 @@ pub(super) fn restore_actors(
         }
         reward.player_contributed = save.experience.npc_contributions.contains(&NpcId::Nemi);
     }
-    for (entity, &id, mut transform, mut health, mut flee) in &mut stationed_speakers {
+    for (entity, &id, mut transform, mut health, mut flee, mut loot) in &mut stationed_speakers {
         if matches!(id, NpcId::Auditor | NpcId::Innkeeper)
             && let Some(saved) = save.npcs.get(&id)
             && !saved.use_inn_post(id)
@@ -543,6 +559,13 @@ pub(super) fn restore_actors(
                 &mut flee,
                 &mut commands.entity(entity),
             );
+            if let Some(loot) = &mut loot {
+                if saved.actor.dead {
+                    loot.stacks.clone_from(&saved.corpse_loot);
+                } else {
+                    loot.stacks.clear();
+                }
+            }
         }
     }
     let clock = RespawnClock::from_world(&save.world);

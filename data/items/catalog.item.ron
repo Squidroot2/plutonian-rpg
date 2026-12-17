@@ -321,6 +321,15 @@
         kind: QuestItem,
     ),
     (
+        id: "cellar_key",
+        name: "Cellar key",
+        description: "Quest item. The key to the crossing inn cellar hatch.",
+        weight_hg: 5,
+        pickup_model: "models/scrap.glb",
+        pickup_size_m: (0.62, 0.6, 0.62),
+        kind: QuestItem,
+    ),
+    (
         id: "large_boulder",
         name: "Large Boulder",
         description: "A dense chunk of icebound rock.",

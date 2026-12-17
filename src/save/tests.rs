@@ -621,6 +621,88 @@ fn corpse_loot_validation_rejects_bad_stacks_and_stray_keys() {
 }
 
 #[test]
+fn npc_corpse_loot_validation_keeps_the_cellar_key_single() {
+    let dir = TestDirectory::new();
+    let (mut world, bed, _, _) = bed_world(dir.path());
+    interact_with(&mut world, bed);
+    let base = world
+        .resource::<RunSave>()
+        .checkpoint()
+        .expect("sleep saved")
+        .clone();
+    assert!(base.is_valid());
+    let key = Pickup {
+        item: ItemKind::CellarKey,
+        quantity: 1,
+    };
+    let dead_keeper = |loot: Vec<Pickup>| {
+        let mut keeper = base
+            .npcs
+            .get(&NpcId::Nemi)
+            .expect("checkpoint carries Nemi")
+            .clone();
+        keeper.actor.dead = true;
+        keeper.corpse_loot = loot;
+        keeper
+    };
+
+    // A dead keeper holding the unlooted key is the one valid carrier.
+    let mut unlooted = base.clone();
+    unlooted
+        .npcs
+        .insert(NpcId::Innkeeper, dead_keeper(vec![key]));
+    assert!(unlooted.is_valid());
+
+    // A living keeper carrying corpse loot is not a state the game writes.
+    let mut living = base.clone();
+    let mut keeper = dead_keeper(vec![key]);
+    keeper.actor.dead = false;
+    living.npcs.insert(NpcId::Innkeeper, keeper);
+    assert!(!living.is_valid());
+
+    // No other NPC's corpse may hold the key.
+    let mut nemi_loot = base.clone();
+    nemi_loot.npcs.insert(NpcId::Nemi, dead_keeper(vec![key]));
+    assert!(!nemi_loot.is_valid());
+
+    // Two copies anywhere in the snapshot cannot both be real.
+    let mut duplicated = base.clone();
+    duplicated
+        .npcs
+        .insert(NpcId::Innkeeper, dead_keeper(vec![key]));
+    assert!(
+        duplicated
+            .inventory
+            .add(ItemKind::CellarKey, 1, test_items())
+    );
+    assert!(!duplicated.is_valid());
+
+    // The handed-over state: the player carries the key and the dead
+    // keeper's remaining corpse holds only other contents.
+    let mut handed_over = base.clone();
+    assert!(
+        handed_over
+            .inventory
+            .add(ItemKind::CellarKey, 1, test_items())
+    );
+    handed_over.npcs.insert(
+        NpcId::Innkeeper,
+        dead_keeper(vec![Pickup {
+            item: ItemKind::Scrap,
+            quantity: 2,
+        }]),
+    );
+    assert!(handed_over.is_valid(), "handover state must save");
+
+    // Encounter corpses never carry the key either.
+    let mut encounter_loot = base.clone();
+    encounter_loot
+        .corpse_loot
+        .insert(EncounterId::Guard(GuardPost::West), vec![key]);
+    assert!(!encounter_loot.is_valid());
+}
+
+#[test]
 fn apply_catalogs_prunes_corpse_loot_without_a_dead_encounter() {
     let dir = TestDirectory::new();
     let (mut world, bed, _, _) = bed_world(dir.path());
@@ -932,11 +1014,7 @@ fn tracked_quests_survive_the_save_codec() {
     assert_eq!(checkpoint.journal.tracked, [LAST_LIGHT.to_owned()]);
 
     let write_checkpoint = |snapshot: &Snapshot| {
-        let npcs: BTreeMap<_, _> = snapshot
-            .npcs
-            .iter()
-            .map(|(id, npc)| (id.key(), npc.clone()))
-            .collect();
+        let npcs = content_ids::wire_npcs(&snapshot.npcs);
         let mut bytes = HEADER.to_vec();
         bytes.extend(bitcode::encode(&(content_ids::encode(snapshot), npcs)));
         fs::write(&file, bytes).expect("rewrite checkpoint");
@@ -1127,11 +1205,7 @@ fn save_with_unknown_checkpoint_bed_is_unreadable() {
     let file = dir.path();
     let mut snapshot = read_save(&file).expect("valid checkpoint");
     snapshot.checkpoint_bed = ContentId::new("no_such_bed");
-    let npcs: BTreeMap<_, _> = snapshot
-        .npcs
-        .iter()
-        .map(|(id, npc)| (id.key(), npc.clone()))
-        .collect();
+    let npcs = content_ids::wire_npcs(&snapshot.npcs);
     let mut bytes = HEADER.to_vec();
     bytes.extend(bitcode::encode(&(content_ids::encode(&snapshot), npcs)));
     fs::write(&file, bytes).expect("write snapshot naming an unknown bed");
@@ -1200,11 +1274,7 @@ fn inspector_rejects_decodable_but_invalid_saved_contents() {
     let file = dir.path();
     let mut snapshot = read_save(&file).expect("valid checkpoint");
     snapshot.player_name.clear();
-    let npcs: BTreeMap<_, _> = snapshot
-        .npcs
-        .iter()
-        .map(|(id, npc)| (id.key(), npc.clone()))
-        .collect();
+    let npcs = content_ids::wire_npcs(&snapshot.npcs);
     let mut bytes = HEADER.to_vec();
     bytes.extend(bitcode::encode(&(content_ids::encode(&snapshot), npcs)));
     fs::write(&file, bytes).expect("write invalid snapshot");
