@@ -301,10 +301,18 @@ and [Respawning](respawning.md) and [Shops](shops.md) for sleep's effects.
   flushing spawn commands before refreshing labels and previews ([`src/ui/inventory_ui/inventory_ui.rs`](../../src/ui/inventory_ui/inventory_ui.rs), [`src/ui/inventory_ui/item_popup/item_popup.rs`](../../src/ui/inventory_ui/item_popup/item_popup.rs)).
   Inventory and equipment observers handle requests;
   `EquipmentPlugin` syncs worn attachments after `CombatSystems::Detect` when `GameAssets` exists ([`src/inventory/inventory.rs`](../../src/inventory/inventory.rs), [`src/equipment.rs`](../../src/equipment.rs)).
-- `GameUiPlugin`, `PowerHudPlugin`, `ConsumableHudPlugin`, and `RangedHudPlugin` order their HUD refreshes after `InteractionSystems`, `CombatSystems::Resolve`, and `BedSaveSet`
+- `GameUiPlugin`, `PowerHudPlugin`, `ConsumableHudPlugin`, `QuestHudPlugin`, and `RangedHudPlugin` order their HUD refreshes after `InteractionSystems`, `CombatSystems::Resolve`, and `BedSaveSet`
   (with experience notice also following `ExperienceUpdates`),
   so HUDs reflect same-frame combat, interaction, and sleep/save outcomes
-  ([`src/ui/ui.rs`](../../src/ui/ui.rs), [`src/ui/power_hud.rs`](../../src/ui/power_hud.rs), [`src/ui/consumable_hud.rs`](../../src/ui/consumable_hud.rs), [`src/ui/ranged_hud.rs`](../../src/ui/ranged_hud.rs)).
+  ([`src/ui/ui.rs`](../../src/ui/ui.rs), [`src/ui/power_hud.rs`](../../src/ui/power_hud.rs), [`src/ui/consumable_hud.rs`](../../src/ui/consumable_hud.rs), [`src/ui/quest_hud.rs`](../../src/ui/quest_hud.rs), [`src/ui/ranged_hud.rs`](../../src/ui/ranged_hud.rs)).
+  The tracked quest HUD follows the same ordering,
+  shows tracked quests newest first as quest/objective title pairs,
+  and recomputes those pairs from the `QuestJournal` every frame
+  instead of gating on the journal revision,
+  so a replacement journal (such as a restored checkpoint,
+  which starts at the initial revision) refreshes the display
+  even when its revision matches the previous journal
+  ([`src/ui/quest_hud.rs`](../../src/ui/quest_hud.rs)).
 - `DialogueUiPlugin` orders hover selection and rendering after `InteractionSystems` and Nemi's reaction
   so it displays the current conversation or interruption without respawning the panel on hover-only changes,
   and gates journal-driven refreshes on the `QuestJournal` revision
