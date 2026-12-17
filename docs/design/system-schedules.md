@@ -119,6 +119,8 @@ and starts corpse falls after `CombatSystems::Resolve`.
 runs Sawjaw planning and movement after player movement in `FixedUpdate` when dialogue is closed,
 and after `CombatSystems::Resolve` wakes roosting bats on `ConfirmedHit`, updates poses before `enemy::animate`,
 and starts corpse falls before `EnemyPlugin`'s shared `advance_corpse_drop` ([`src/sawjaw.rs`](../../src/sawjaw.rs)).
+`SpitterPlugin` plans Spitter repositioning and locked-aim volleys in `FixedUpdate` after `snapshot_crowd` and before shared ground movement when dialogue is closed,
+and updates Spitter poses in `Update` after `CombatSystems::Resolve` and before `enemy::animate` ([`src/spitter_roach.rs`](../../src/spitter_roach.rs)).
 `EnemyPlugin` grounds encounters added later in `Playing` `Update`
 and advances shared `CorpseDrop` falls after `CombatSystems::Resolve` ([`src/enemy/enemy.rs`](../../src/enemy/enemy.rs)).
 

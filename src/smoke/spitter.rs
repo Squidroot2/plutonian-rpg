@@ -26,6 +26,8 @@ const CAMERA_YAW_OFFSET_RAD: f32 = 0.35;
 /// Capture the windup once the fan is spread but the shot has not released.
 const WINDUP_CAPTURE_REMAINING_S: f32 = 0.55;
 const DODGE_REMAINING_S: f32 = 0.4;
+/// Capture the folded-fan scuttle once the Spitter closes to this distance.
+const REPOSITION_CAPTURE_DISTANCE_M: f32 = 4.6;
 const RETREAT_DISTANCE_M: f32 = 10.0;
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -43,6 +45,7 @@ pub(super) struct Encounter {
     step: Step,
     health_before: f64,
     captured: bool,
+    reposition_captured: bool,
     shot_captured: bool,
     dodged: bool,
     retreat_target: Vec3,
@@ -76,7 +79,13 @@ pub(super) fn spit(
             transform,
             &mut orbit,
         ),
-        Step::Windup => check_windup(&mut encounter, spitter_view, health, &mut commands),
+        Step::Windup => check_windup(
+            &mut encounter,
+            spitter_view,
+            transform,
+            health,
+            &mut commands,
+        ),
         Step::Sidestep => check_sidestep(
             &mut encounter,
             spitter_view,
@@ -144,12 +153,26 @@ fn spawn_spitter(
 fn check_windup(
     encounter: &mut Encounter,
     spitter: Option<(&SpitterPursuit, &Transform, &EnemyPose)>,
+    transform: &Transform,
     health: &Health,
     commands: &mut SmokeCommands,
 ) {
-    let Some((pursuit, _, _)) = spitter else {
+    let Some((pursuit, spitter_transform, _)) = spitter else {
         return;
     };
+    // Capture once the scuttling Spitter is close enough to read clearly,
+    // with its frill still folded.
+    if matches!(pursuit.phase, SpitterPhase::Repositioning)
+        && !encounter.reposition_captured
+        && spitter_transform
+            .translation
+            .xz()
+            .distance(transform.translation.xz())
+            <= REPOSITION_CAPTURE_DISTANCE_M
+    {
+        capture(commands, "spitter-reposition");
+        encounter.reposition_captured = true;
+    }
     let winding = match pursuit.phase {
         SpitterPhase::Windup { remaining, .. } => remaining <= WINDUP_CAPTURE_REMAINING_S,
         SpitterPhase::Recovery(_) => true,

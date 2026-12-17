@@ -29,7 +29,7 @@ use bevy::prelude::*;
 ///   extending upward from the floor at `Y = COLLIDER_SIZE.y / 2.0 - GROUND_OFFSET + 0.01`,
 ///   matching the ordinary roach footprint reserved at `SPITTER_ANCHOR_LOCAL` in `inn_cellar.rs`.
 /// - **Luminous frill material:** the glowing yellow-green fluid core, suspended bubbles, and
-///   mouth spit droplet share [`FRILL_GLOW_MATERIAL`] (`"Spitter frill glow"`).
+///   mouth spit droplet share the `"Spitter frill glow"` material asset.
 /// - **Clips (authored at 60 fps; projectile spawn and repositioning owned by gameplay):**
 ///   - `SpitterIdle` (`2.000 s`): seamless breathing loop with the frill folded sleekly back and
 ///     dimmed, and all six feet planted.
@@ -68,32 +68,22 @@ pub(crate) const RECOVERY_DURATION_S: f32 = 0.9;
 pub(crate) const GROUND_OFFSET: f32 = 0.32;
 
 /// Authored release point inside the `SpitterSpit` clip (projectile spawns at `0.800 s`).
-/// Gameplay windup time comes from the enemy catalog spit, tuned to match.
-#[expect(
-    dead_code,
-    reason = "documents the authored release timing in the SpitterSpit clip for catalog tuning"
-)]
+/// The catalog windup is validated against this release point so the shot
+/// leaves the mouth at full fan extension.
 pub(crate) const SPIT_RELEASE_SECONDS: f32 = 0.8;
 
-#[expect(
-    dead_code,
-    reason = "documents the authored mouth release offset the catalog spit muzzle matches"
-)]
+/// Authored mouth release offset in the `SpitterSpit` clip. The catalog spit
+/// muzzle is validated against it so the projectile spawns at the mouth.
 pub(crate) const SPIT_MUZZLE_OFFSET: Vec3 = Vec3::new(0.0, 0.01, 0.71);
 
 pub(crate) const COLLIDER_SIZE: Vec3 = Vec3::new(1.00, 1.10, 1.25);
 
-/// How far beyond the preferred firing distance the Spitter may plant and
-/// fire. The shared mover stops within its own epsilon of the firing point,
-/// so a strict preferred-range check could leave the roach hovering a
-/// fraction outside firing distance forever.
+/// Half-width of the firing band around the preferred firing distance: the
+/// Spitter plants and fires only while the player is inside it, repositioning
+/// toward the preferred distance from either side. The shared mover stops
+/// within its own epsilon of the firing point, so a strict preferred-range
+/// check could leave the roach hovering a fraction outside the band forever.
 const FIRING_ARRIVAL_TOLERANCE_M: f32 = 0.25;
-
-#[expect(
-    dead_code,
-    reason = "consumed by optional Spitter frill emissive cues in #670 follow-up work"
-)]
-pub(crate) const FRILL_GLOW_MATERIAL: &str = "Spitter frill glow";
 
 /// Configuration for a mobile Spitter roach.
 ///
@@ -120,6 +110,8 @@ impl SpitterConfig {
         crate::content::positive(self.speed)
             && crate::content::positive(self.preferred_range)
             && self.preferred_range <= self.spit.sight_m
+            && self.spit.windup_seconds == SPIT_RELEASE_SECONDS
+            && self.spit.muzzle == SPIT_MUZZLE_OFFSET
             && self.spit.is_valid()
     }
 }
@@ -130,7 +122,9 @@ pub(crate) struct SpitterRoach;
 /// Repositioning and firing state for one Spitter roach.
 ///
 /// The Spitter scuttles toward a firing position at `preferred_range` from a
-/// visible player, then plants with its frill fanned and its aim locked for
+/// visible player — backing away when the player crowds inside that distance,
+/// unless cornered with no room to back away, in which case it fires from
+/// where it stands — then plants with its frill fanned and its aim locked for
 /// the catalog windup. The locked shot releases at the end of the windup and
 /// the roach stays planted through recovery before repositioning again.
 /// Losing sight of the player or leaving the engagement leash returns it
@@ -244,7 +238,10 @@ fn firing_point(position: Vec3, target: Vec3, preferred_range: f32) -> Vec3 {
 }
 
 /// The locked heading and aim for a shot fired from `transform` now, when the
-/// target is inside the preferred firing distance with a clear muzzle path.
+/// target is inside the firing band around the preferred firing distance
+/// with a clear muzzle path. A target closer than the band only counts when
+/// `allow_closer_than_preferred` holds — the Spitter is cornered and cannot
+/// back away to regain its distance.
 fn firing_solution(
     spatial: &SpatialQuery,
     source: Entity,
@@ -252,9 +249,16 @@ fn firing_solution(
     transform: &Transform,
     target: Vec3,
     config: SpitterConfig,
+    allow_closer_than_preferred: bool,
 ) -> Option<(Quat, Dir3)> {
     let toward = target - transform.translation;
-    if toward.with_y(0.0).length() > config.preferred_range + FIRING_ARRIVAL_TOLERANCE_M {
+    let distance = toward.with_y(0.0).length();
+    if distance > config.preferred_range + FIRING_ARRIVAL_TOLERANCE_M {
+        return None;
+    }
+    if distance < config.preferred_range - FIRING_ARRIVAL_TOLERANCE_M
+        && !allow_closer_than_preferred
+    {
         return None;
     }
     let heading = ground_heading(toward);
@@ -358,6 +362,13 @@ fn plan_spitter_actions(
             );
         let near_home = position.xz().distance(pursuit.home.translation.xz()) < HOME_ARRIVAL_RADIUS;
         if sees_player && (pursuit.phase != SpitterPhase::Returning || near_home) {
+            let point = firing_point(position, target_pos, config.preferred_range);
+            // Crowded inside the firing band, the Spitter backs away toward
+            // `point` — unless the way back is blocked, leaving it cornered
+            // at its current distance.
+            let crowded = to_target.with_y(0.0).length()
+                < config.preferred_range - FIRING_ARRIVAL_TOLERANCE_M;
+            let cornered = crowded && !motion.can_pass(&spatial, &crowd.sight, position, point);
             if let Some((heading, aim)) = firing_solution(
                 &spatial,
                 entity,
@@ -365,6 +376,7 @@ fn plan_spitter_actions(
                 &transform,
                 target_pos,
                 config,
+                cornered,
             ) {
                 transform.rotation = heading;
                 pursuit.phase = SpitterPhase::Windup {
@@ -374,7 +386,6 @@ fn plan_spitter_actions(
                 continue;
             }
             pursuit.phase = SpitterPhase::Repositioning;
-            let point = firing_point(position, target_pos, config.preferred_range);
             let waypoint = crowd.passing_waypoint(entity, point, None, |waypoint| {
                 motion.can_pass(&spatial, &crowd.sight, position, waypoint)
             });
@@ -596,9 +607,10 @@ mod tests {
             .expect("player transform")
             .translation;
         assert!(
-            start.xz().distance(player_pos.xz())
-                <= config.preferred_range + FIRING_ARRIVAL_TOLERANCE_M,
-            "the windup must begin inside the preferred firing distance"
+            (config.preferred_range - FIRING_ARRIVAL_TOLERANCE_M
+                ..=config.preferred_range + FIRING_ARRIVAL_TOLERANCE_M)
+                .contains(&start.xz().distance(player_pos.xz())),
+            "the windup must begin inside the firing band around the preferred distance"
         );
         assert!(
             matches!(phase(app.world(), spitter), SpitterPhase::Recovery(_)),
@@ -811,8 +823,98 @@ mod tests {
     }
 
     #[test]
+    fn crowded_player_makes_the_spitter_back_away_before_firing() {
+        let config = config();
+        let (mut app, player, spitter) = spawn_arena(Vec3::new(0.0, PLAYER_GROUND_OFFSET, 2.0));
+        let mut saw_repositioning = false;
+        let mut wound_up_too_close = false;
+        for _ in 0..600 {
+            app.update();
+            match phase(app.world(), spitter) {
+                SpitterPhase::Repositioning => saw_repositioning = true,
+                SpitterPhase::Windup { .. } => {
+                    let spitter_pos = app
+                        .world()
+                        .get::<Transform>(spitter)
+                        .expect("spitter transform")
+                        .translation;
+                    let player_pos = app
+                        .world()
+                        .get::<Transform>(player)
+                        .expect("player transform")
+                        .translation;
+                    wound_up_too_close = spitter_pos.xz().distance(player_pos.xz())
+                        < config.preferred_range - FIRING_ARRIVAL_TOLERANCE_M;
+                    break;
+                }
+                _ => {}
+            }
+        }
+        assert!(
+            saw_repositioning,
+            "crowded inside the band, it must back away"
+        );
+        assert!(
+            !wound_up_too_close,
+            "the windup must wait until the preferred distance is regained"
+        );
+        let spitter_pos = app
+            .world()
+            .get::<Transform>(spitter)
+            .expect("spitter transform")
+            .translation;
+        assert!(
+            spitter_pos.z < -1.0,
+            "backing away must carry it toward its new firing point, got {spitter_pos}"
+        );
+    }
+
+    #[test]
+    fn cornered_spitter_fires_from_where_it_stands() {
+        let config = config();
+        let (mut app, player, spitter) = spawn_arena(Vec3::new(0.0, PLAYER_GROUND_OFFSET, 2.0));
+        // A wall directly behind the Spitter blocks the way back to its
+        // firing distance, leaving it cornered at close range.
+        cover(&mut app, -0.9);
+        assert!(run_until(&mut app, 300, |world| matches!(
+            phase(world, spitter),
+            SpitterPhase::Windup { .. }
+        )));
+        let spitter_pos = app
+            .world()
+            .get::<Transform>(spitter)
+            .expect("spitter transform")
+            .translation;
+        let player_pos = app
+            .world()
+            .get::<Transform>(player)
+            .expect("player transform")
+            .translation;
+        assert!(
+            spitter_pos.xz().distance(player_pos.xz())
+                < config.preferred_range - FIRING_ARRIVAL_TOLERANCE_M,
+            "cornered, it must fire from inside the band instead of backing away"
+        );
+        assert!(
+            spitter_pos.z > -0.6,
+            "the cornered Spitter must not have backed through the wall, got {spitter_pos}"
+        );
+    }
+
+    #[test]
     fn area_departure_clears_the_shot() {
-        let (mut app, _player, spitter) = spawn_arena(Vec3::new(0.0, PLAYER_GROUND_OFFSET, 3.5));
+        let (mut app, _player, _spitter) = spawn_arena(Vec3::new(0.0, PLAYER_GROUND_OFFSET, 3.5));
+        // Build the real Surface instance so `spawn_spit`'s area ownership
+        // attaches the shot to it; a wrong area passed at spawn would attach
+        // nothing and fail the ownership assertion below.
+        app.world_mut()
+            .init_resource::<crate::save::LiveAreaRecords>();
+        let instance = crate::world::build_area(
+            app.world_mut(),
+            Area::Surface,
+            crate::save::LiveRestoreMode::Reentry,
+        )
+        .expect("the Surface instance builds");
         for _ in 0..400 {
             if projectile_count(&mut app) > 0 {
                 break;
@@ -829,17 +931,15 @@ mod tests {
                 .next()
                 .expect("the shot is in flight")
         };
-        // The shot is owned by the Spitter's Area instance, like every spit;
-        // tearing that instance down on departure despawns it with the Area.
-        let instance = app.world_mut().spawn_empty().id();
-        app.world_mut()
-            .entity_mut(shot)
-            .insert(crate::world::AreaMember(instance));
+        assert_eq!(
+            app.world()
+                .get::<crate::world::AreaMember>(shot)
+                .map(|member| member.0),
+            Some(instance),
+            "the shot must be owned by the Spitter's Area instance"
+        );
+        // Leaving the area tears the instance down, shots included.
         crate::world::remove_area(app.world_mut(), instance);
         assert_eq!(projectile_count(&mut app), 0);
-        assert!(
-            app.world().get::<Transform>(spitter).is_some(),
-            "departure clears the shot, not the Spitter in the test world"
-        );
     }
 }

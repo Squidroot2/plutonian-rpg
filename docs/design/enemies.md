@@ -2,8 +2,10 @@
 
 ## Purpose and roles
 
-The ice worm, Relay roach, and Hushcap give encounters different pressures using a common combat and death lifecycle.
-Worms and roaches close distance and bite; the rooted Hushcap makes the player read a ranged windup and use movement or cover.
+The ice worm, Relay roach, Fan Spitter roach, and Hushcap give encounters different pressures using a common combat and death lifecycle.
+Worms and roaches close distance and bite;
+the Spitter scuttles to a firing distance and pauses to spit;
+the rooted Hushcap makes the player read a ranged windup and use movement or cover.
 Their different speeds, durability, damage, and attack timings make the same shared rules produce distinct encounters.
 
 The ice worm is slow and
@@ -11,6 +13,9 @@ durable, with the heaviest bite.
 The Relay roach is fast and
 fragile, with a lighter, quicker
 bite.
+The Fan Spitter keeps its distance
+and pauses to spit,
+with a readable fan windup.
 The Hushcap does not move at
 all: its spit is the damage,
 with a readable windup.
@@ -76,6 +81,9 @@ The Fan Spitter is the mobile counterpart to the rooted Hushcap.
 Between volleys it scuttles along the shared ground movement:
 collision-aware sliding, ground probes, and crowd passing
 carry it to a preferred firing distance from a visible player.
+Crowded inside that distance, it backs away to regain it;
+cornered with no room to back away,
+it fires from where it stands instead.
 It then plants with its frill spread wide and begins its windup,
 locking its aim at the start exactly like the Hushcap,
 so sidestepping during the windup or breaking line of sight behind cover
@@ -174,7 +182,8 @@ See `data/quests/catalog.quest.ron` for the objective transitions and `src/cave.
 ## Shared lifecycle and authoring
 
 Species spawn through shared enemy helpers with health, hit reactions, loot, experience reward, death collider removal, and animation ownership.
-Worm and roach add ground pursuit; Hushcap adds ranged attack capabilities.
+Worm and roach add ground pursuit; Hushcap adds ranged attack capabilities;
+the Spitter combines ground repositioning with ranged attacks.
 This capability-based structure lets future enemy types reuse the lifecycle without requiring every enemy to move or attack alike.
 Scenes bind animation players when ready;
 each model supplies idle, attack, and death clips,
