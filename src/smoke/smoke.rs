@@ -1,7 +1,7 @@
 use super::{
     SmokeInputPlugin, bench, equipment,
     equipment::{EquipmentSmoke, EquipmentSmokePlugin},
-    input::{ScriptText, ScriptedTextInput},
+    input::{ScriptText, ScriptedTextInput, ui_pointer_location},
     inventory,
     inventory::{
         InventorySmoke, InventorySmokePlugin, PreviewViews, assert_preview_visible, click, walk,
@@ -13,11 +13,11 @@ use super::{
 use crate::{
     GameState,
     attributes::CarryLimits,
-    camera::{FollowCamera, Orbit},
+    camera::Orbit,
     content::{BackgroundId, Backgrounds, ContentId, Items},
     dialogue::{Dialogue, Page, Screen, Speaker},
     equipment::Equipment,
-    interaction::{InteractionTarget, Nearby, Target, pointer_click},
+    interaction::{InteractionTarget, Nearby, Target},
     inventory::{DropRequest, Inventory, ItemKind, SelectConsumable},
     loading::LoadStatus,
     player::PlayerRead,
@@ -39,10 +39,14 @@ use bevy::{
     app::AppExit,
     ecs::system::SystemParam,
     input::{InputSystems, keyboard::Key},
-    picking::{PickingSystems, hover::PickingInteraction},
+    picking::{
+        PickingSystems,
+        pointer::{PointerAction, PointerButton, PointerId, PointerInput},
+    },
     prelude::*,
     render::view::screenshot::{Screenshot, save_to_disk},
     time::TimeUpdateStrategy,
+    window::PrimaryWindow,
 };
 use std::{
     env::{self, VarError},
@@ -151,6 +155,7 @@ impl Plugin for SmokePlugin {
                 PreUpdate,
                 start_from_title
                     .after(InputSystems)
+                    .before(PickingSystems::ProcessInput)
                     .in_set(ScriptText)
                     .run_if(in_state(GameState::Title)),
             );
@@ -358,27 +363,47 @@ struct TitleShots {
     profession: Option<Entity>,
 }
 
-/// Index of the all-baseline Guard background. The smoke baseline keeps every
-/// rank at 10, so the run picks Guard before entering the world.
-fn guard_index(backgrounds: Option<&Backgrounds>) -> usize {
-    backgrounds
-        .and_then(|catalog| catalog.ordered().position(|id| id == BackgroundId::Guard))
-        .unwrap_or(0)
-}
-
-/// Row entity carrying the Guard confirm action, once the screen has spawned.
-fn guard_row(rows: &Query<(Entity, &ProfessionAction)>, guard: usize) -> Option<Entity> {
-    rows.iter().find_map(|(entity, action)| {
-        matches!(action, ProfessionAction::Confirm(index) if *index == guard).then_some(entity)
-    })
-}
-
-/// Window, camera, and profession rows for the pointer-driven Guard pick.
+/// Drive both halves of a card through UI picking, including the child hit tests.
 #[derive(SystemParam)]
 struct ProfessionPointer<'w, 's> {
-    windows: Query<'w, 's, Entity, With<Window>>,
-    cameras: Query<'w, 's, Entity, With<FollowCamera>>,
-    rows: Query<'w, 's, (Entity, &'static ProfessionAction)>,
+    window: Single<'w, 's, (Entity, &'static Window), With<PrimaryWindow>>,
+    cards: Query<'w, 's, (&'static ProfessionAction, &'static Children)>,
+    artwork: Query<'w, 's, &'static ImageNode>,
+    captions: Query<'w, 's, (), With<Text>>,
+    layout: Query<'w, 's, (&'static ComputedNode, &'static UiGlobalTransform)>,
+    input: MessageWriter<'w, PointerInput>,
+}
+
+impl ProfessionPointer<'_, '_> {
+    fn card(&self, index: usize) -> &Children {
+        self.cards
+            .iter()
+            .find_map(|(action, children)| {
+                matches!(action, ProfessionAction::Confirm(i) if *i == index).then_some(children)
+            })
+            .expect("one card per profession")
+    }
+
+    fn illustration(&self, index: usize) -> Entity {
+        self.card(index)
+            .iter()
+            .find(|&child| self.artwork.contains(child))
+            .expect("profession illustration")
+    }
+
+    fn caption(&self, index: usize) -> Entity {
+        self.card(index)
+            .iter()
+            .find(|&child| self.captions.contains(child))
+            .expect("profession name")
+    }
+
+    fn send(&mut self, target: Entity, action: PointerAction) {
+        let (node, transform) = self.layout.get(target).expect("laid out profession card");
+        let location = ui_pointer_location(*self.window, node, transform);
+        self.input
+            .write(PointerInput::new(PointerId::Mouse, location, action));
+    }
 }
 
 fn start_from_title(
@@ -387,14 +412,14 @@ fn start_from_title(
     assets: Res<Assets<Image>>,
     game_assets: Option<Res<crate::loading::GameAssets>>,
     profession: Res<ProfessionPicker>,
-    backgrounds: Option<Res<Backgrounds>>,
+    backgrounds: Res<Backgrounds>,
     time: Res<Time>,
     mut ready_at: Local<Option<Duration>>,
     mut shots: Local<TitleShots>,
     mut name_ready_at: Local<Option<Duration>>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut commands: SmokeCommands,
-    pointer: ProfessionPointer<'_, '_>,
+    mut pointer: ProfessionPointer<'_, '_>,
     mut keyboard: MessageWriter<ScriptedTextInput>,
     mut phase: Local<u8>,
 ) {
@@ -404,6 +429,12 @@ fn start_from_title(
     );
     if let Some(entity) = shots.title {
         if captures.get(entity).is_err() {
+            // Guard keeps all starting ranks at baseline for gameplay checks.
+            let guard = backgrounds
+                .ordered()
+                .position(|id| id == BackgroundId::Guard)
+                .expect("Guard background");
+            let window = pointer.window.0;
             match *phase {
                 0 => {
                     keys.press(KeyCode::Enter);
@@ -421,62 +452,76 @@ fn start_from_title(
                     .name
                     .is_some_and(|entity| captures.get(entity).is_err()) =>
                 {
-                    if let Ok(window) = pointer.windows.single() {
-                        keyboard.write(ScriptedTextInput::press(
-                            window,
-                            KeyCode::KeyS,
-                            Key::Character("Smoke".into()),
-                            Some("Smoke"),
-                        ));
-                        *phase = 3;
-                    }
+                    keyboard.write(ScriptedTextInput::press(
+                        window,
+                        KeyCode::KeyS,
+                        Key::Character("Smoke".into()),
+                        Some("Smoke"),
+                    ));
+                    *phase = 3;
                 }
                 3 => {
-                    if let Ok(window) = pointer.windows.single() {
-                        keyboard.write(ScriptedTextInput::press(
-                            window,
-                            KeyCode::Enter,
-                            Key::Enter,
-                            None,
-                        ));
-                        *phase = 4;
-                    }
+                    keyboard.write(ScriptedTextInput::press(
+                        window,
+                        KeyCode::Enter,
+                        Key::Enter,
+                        None,
+                    ));
+                    *phase = 4;
                 }
-                4 => {
-                    if profession.is_open() {
+                4 if profession.is_open() => {
+                    let ready = backgrounds.ordered().enumerate().all(|(index, _)| {
+                        let image = pointer
+                            .artwork
+                            .get(pointer.illustration(index))
+                            .expect("card image");
+                        assets.contains(&image.image)
+                    });
+                    if ready {
+                        pointer.send(
+                            pointer.illustration(1),
+                            PointerAction::Move { delta: Vec2::ZERO },
+                        );
                         *phase = 5;
                     }
                 }
                 5 => {
-                    // Hover the Guard row through the picking state and wait
-                    // for the highlight before capturing it.
-                    let guard = guard_index(backgrounds.as_deref());
-                    if let Some(row) = guard_row(&pointer.rows, guard) {
-                        commands.ecs.entity(row).insert(PickingInteraction::Hovered);
-                    }
-                    if profession.selected() == guard {
-                        shots.profession = Some(capture(&mut commands, "profession"));
-                        *phase = 6;
-                    }
+                    assert_eq!(
+                        profession.selected(),
+                        1,
+                        "hovering artwork selects its card"
+                    );
+                    pointer.send(
+                        pointer.caption(guard),
+                        PointerAction::Move { delta: Vec2::ZERO },
+                    );
+                    *phase = 6;
                 }
-                6 if shots
+                6 => {
+                    assert_eq!(
+                        profession.selected(),
+                        guard,
+                        "hovering a caption selects its card"
+                    );
+                    shots.profession = Some(capture(&mut commands, "profession"));
+                    *phase = 7;
+                }
+                7 if shots
                     .profession
                     .is_some_and(|entity| captures.get(entity).is_err()) =>
                 {
-                    // One click chooses the Guard background, like Enter does.
-                    if let Some(row) = guard_row(&pointer.rows, guard_index(backgrounds.as_deref()))
-                    {
-                        let window = pointer
-                            .windows
-                            .single()
-                            .expect("the smoke run has one window");
-                        let camera = pointer
-                            .cameras
-                            .single()
-                            .expect("the title screen has one camera");
-                        commands.ecs.trigger(pointer_click(row, window, camera));
-                        *phase = 7;
-                    }
+                    pointer.send(
+                        pointer.caption(guard),
+                        PointerAction::Press(PointerButton::Primary),
+                    );
+                    *phase = 8;
+                }
+                8 => {
+                    pointer.send(
+                        pointer.caption(guard),
+                        PointerAction::Release(PointerButton::Primary),
+                    );
+                    *phase = 9;
                 }
                 _ => {}
             }

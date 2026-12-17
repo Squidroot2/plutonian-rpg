@@ -3,8 +3,18 @@
 ## Character creation
 
 After the player enters their name,
-on the same black screen, the game
-asks: **"What was your profession?"**
+the game asks **“What was your profession?”**
+Each illustrated card shows a moment from that life
+and carries only the profession name.
+This gives the player a sense of who they were
+without suggesting that a single attribute defines their future.
+The picker lays out the cards in catalog order
+and pairs each scene with its background ID.
+Moving the highlight updates the story, starting gear and Powers below the grid,
+so the player can compare choices without moving the cards.
+
+![The eight professions with Soldier highlighted](../images/profession.png)
+
 The name itself is confirmed with Enter,
 hard-coded on that one screen:
 it is text entry, so Menu Action's default E has to type,
