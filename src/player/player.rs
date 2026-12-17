@@ -93,6 +93,11 @@ impl Plugin for PlayerPlugin {
             );
     }
 }
+/// Maximum character count for a player name.
+/// The title-screen entry cap and its error message share this limit,
+/// so the three cannot drift apart.
+pub(crate) const MAX_PLAYER_NAME_CHARS: usize = 24;
+
 /// The player's validated, immutable identity for this run.
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub(crate) struct PlayerName(pub(crate) String);
@@ -101,7 +106,7 @@ impl PlayerName {
     pub(crate) fn valid(name: &str) -> bool {
         !name.is_empty()
             && name.trim() == name
-            && name.chars().count() <= 16
+            && name.chars().count() <= MAX_PLAYER_NAME_CHARS
             && name.chars().all(|c| c.is_alphanumeric() || c == ' ')
     }
 }
@@ -408,6 +413,14 @@ mod tests {
             ),
             Ok(true)
         );
+    }
+
+    #[test]
+    fn player_name_at_the_character_limit_is_valid_and_over_it_is_not() {
+        let at_limit = "a".repeat(MAX_PLAYER_NAME_CHARS);
+        let over_limit = "a".repeat(MAX_PLAYER_NAME_CHARS + 1);
+        assert!(PlayerName::valid(&at_limit));
+        assert!(!PlayerName::valid(&over_limit));
     }
 
     #[test]

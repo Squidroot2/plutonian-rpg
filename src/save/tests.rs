@@ -3517,6 +3517,7 @@ fn submit_name_then_confirm_profession(app: &mut App) {
             crate::controls::KeybindSlot::Secondary,
         );
     let window = app.world_mut().spawn_empty().id();
+    let over_limit = "a".repeat(crate::player::MAX_PLAYER_NAME_CHARS + 1);
     for (key_code, logical_key, text) in [
         (KeyCode::Enter, bevy::input::keyboard::Key::Enter, None),
         (
@@ -3526,8 +3527,8 @@ fn submit_name_then_confirm_profession(app: &mut App) {
         ),
         (
             KeyCode::KeyA,
-            bevy::input::keyboard::Key::Character("abcdefghijklmnopq".into()),
-            Some("abcdefghijklmnopq".into()),
+            bevy::input::keyboard::Key::Character(over_limit.clone().into()),
+            Some(over_limit.into()),
         ),
         (KeyCode::Enter, bevy::input::keyboard::Key::Enter, None),
     ] {

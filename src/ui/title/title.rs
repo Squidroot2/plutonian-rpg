@@ -365,7 +365,10 @@ fn navigate(
                 Key::Character(_) | Key::Space => {
                     if let Some(text) = &event.text {
                         let valid = text.chars().all(|c| c.is_alphanumeric() || c == ' ');
-                        if valid && entry.text.chars().count() + text.chars().count() <= 16 {
+                        if valid
+                            && entry.text.chars().count() + text.chars().count()
+                                <= crate::player::MAX_PLAYER_NAME_CHARS
+                        {
                             entry.text.push_str(text);
                             entry.error = false;
                         } else {
@@ -543,7 +546,10 @@ fn refresh_name_prompt(
     }
     for mut text in &mut errors {
         **text = if entry.error {
-            "Use 1–16 letters, numbers, or spaces.".into()
+            format!(
+                "Use 1–{} letters, numbers, or spaces.",
+                crate::player::MAX_PLAYER_NAME_CHARS
+            )
         } else {
             String::new()
         };
