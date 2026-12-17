@@ -60,6 +60,35 @@ Movement uses collision-aware sliding and ground probes to avoid unsupported or 
 AI and movement run in fixed updates during gameplay outside dialogue.
 The worm's slower, stronger bite contrasts with the faster, more fragile roach.
 
+## Charger roach rush
+
+The Bellows Charger is a cellar roach variant that trades the Relay roach's close-range bite
+for a committed charge.
+It crawls toward a visible player through the same shared ground pursuit,
+then stops at brace distance and compresses low with its legs splayed,
+gathering for a short straight rush.
+The heading locks when the brace begins,
+so sidestepping during the visible telegraph evades the rush entirely.
+Once launched, the rush cannot turn.
+It stops at the player with a single hit,
+at solid cover,
+or when its momentum runs out,
+and each ending leaves the Charger in a vulnerable recovery
+with its armour plates separated wide.
+Impacting cover leaves a longer opening than a hit or a miss,
+rewarding players who bait the charge into walls.
+Thin cover still stops the rush:
+each step sweeps the Charger's full collider ahead of it,
+so cover cannot be tunnelled through at rush speed.
+Killing the Charger during the brace interrupts the attack,
+and after recovery it reacquires the player under the same return-home rules as ordinary melee pursuit.
+Movement, damage resolution, death, corpse loot and experience all use the shared enemy lifecycle;
+only the brace, locked rush and recovery decisions are Charger-specific,
+in `src/charger_roach.rs`.
+Its pursuit and rush speeds, brace trigger distance, damage and recoveries
+are tuning values in `data/enemies/catalog.enemy.ron`,
+adjustable without changing the design.
+
 ## Hushcap spit
 
 Hushcaps turn in place instead of pursuing.

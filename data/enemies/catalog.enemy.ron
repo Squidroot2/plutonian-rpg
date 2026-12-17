@@ -77,6 +77,25 @@
         ),
     ),
     (
+        id: "charger_roach",
+        level: 2,
+        name: "Charger roach",
+        health: 34,
+        xp: 40,
+        loot: [(item: "roach_meat", min: 1, max: 1, chance: 1.0)],
+        behavior: ChargerRoach(
+            charge: (
+                speed_mps: 3.2,
+                rush_speed_mps: 7.0,
+                range_m: 4.0,
+                windup_seconds: 0.6,
+                recovery_seconds: 1.0,
+                wall_recovery_seconds: 1.8,
+                damage: 18,
+            ),
+        ),
+    ),
+    (
         id: "hushcap",
         level: 2,
         name: "Hushcap",

@@ -119,6 +119,8 @@ and starts corpse falls after `CombatSystems::Resolve`.
 runs Sawjaw planning and movement after player movement in `FixedUpdate` when dialogue is closed,
 and after `CombatSystems::Resolve` wakes roosting bats on `ConfirmedHit`, updates poses before `enemy::animate`,
 and starts corpse falls before `EnemyPlugin`'s shared `advance_corpse_drop` ([`src/sawjaw.rs`](../../src/sawjaw.rs)).
+`ChargerPlugin` plans Charger pursuit and rushes in `FixedUpdate` after `snapshot_crowd` and before shared ground movement,
+and updates Charger poses in `Update` after `CombatSystems::Resolve` and before `enemy::animate` ([`src/charger_roach.rs`](../../src/charger_roach.rs)).
 `EnemyPlugin` grounds encounters added later in `Playing` `Update`
 and advances shared `CorpseDrop` falls after `CombatSystems::Resolve` ([`src/enemy/enemy.rs`](../../src/enemy/enemy.rs)).
 
@@ -146,7 +148,7 @@ and advances shared `CorpseDrop` falls after `CombatSystems::Resolve` ([`src/ene
 - Dungeon relay gate updates run before player movement
   so the player moves against the updated gate ([`src/dungeon.rs`](../../src/dungeon.rs), [`src/player/player.rs`](../../src/player/player.rs)).
   After player movement, [`snapshot_crowd`](../../src/enemy/pursuit.rs) records living enemy positions and collider dimensions
-  before ground, guard, moth and Sawjaw planners run.
+  before ground, guard, moth, Sawjaw and Charger planners run.
   Each enemy mover follows its planner.
   Guard action planning follows player movement and `CaravanArrivalSystems` and runs before shared ground movement;
   guard gait sync follows shared ground movement ([`src/guard.rs`](../../src/guard.rs)).
