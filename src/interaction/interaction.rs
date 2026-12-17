@@ -82,6 +82,9 @@ pub(crate) const HATCH_INTERACTION_OFFSET: f32 = 0.65;
 
 /// Build a primary pointer click on `entity` for unit tests and smoke drivers,
 /// which trigger UI observers directly instead of synthesizing OS input.
+/// The window entity must carry a `Window` component in apps with picking
+/// installed: traversal stops at a Window entity, and a bare entity would
+/// propagate the click to itself forever.
 #[cfg(any(test, feature = "smoke", feature = "headless"))]
 pub(crate) fn pointer_click(entity: Entity, window: Entity, camera: Entity) -> PointerClick {
     PointerClick {

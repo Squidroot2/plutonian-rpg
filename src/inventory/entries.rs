@@ -170,7 +170,7 @@ impl Inventory {
 
     /// Aggregate arithmetic/quest limit, independent of per-entry stackability.
     pub(crate) fn kind_limit(item: ItemKind) -> u32 {
-        if item == ItemKind::BeaconCore {
+        if item.is_unique_quest_item() {
             1
         } else {
             u32::MAX

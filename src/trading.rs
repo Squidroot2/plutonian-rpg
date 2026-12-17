@@ -653,6 +653,22 @@ mod tests {
             Err(TradeError::NotTradable)
         );
 
+        // Selling the cellar key is refused the same way, and retains it.
+        assert!(bag.add(ItemKind::CellarKey, 1, items));
+        assert_eq!(
+            merchant.sell(
+                ItemKind::CellarKey,
+                1,
+                items,
+                charm,
+                0,
+                &mut bag,
+                &mut scrip
+            ),
+            Err(TradeError::NotTradable)
+        );
+        assert_eq!(bag.count(ItemKind::CellarKey), 1);
+
         // Merchant refuses purchase his purse cannot cover without mutating bag or scrip.
         let mut poor_merchant = Merchant::new(
             ContentId::new("poor"),

@@ -66,6 +66,9 @@ pub(super) struct LiveEncounter {
 pub(super) struct LiveNpc {
     pub(super) actor: LiveActor,
     pub(super) flee: SavedFleeState,
+    /// Remaining corpse stacks while the NPC is dead (the innkeeper's
+    /// unlooted cellar key and other contents); empty while living.
+    pub(super) corpse_loot: Vec<Pickup>,
     pub(super) player_contributed: bool,
     /// Remaining homeward progress for a caravan resident still walking
     /// home when its Area went absent.
@@ -240,6 +243,7 @@ impl LiveAreaRecords {
                             dead: saved.actor.dead,
                         },
                         flee: saved.flee.clone(),
+                        corpse_loot: saved.corpse_loot.clone(),
                         player_contributed: save.experience.npc_contributions.contains(&id),
                         homebound: None,
                     },
@@ -369,6 +373,7 @@ impl LiveAreaRecords {
                     SavedNpc {
                         actor: record.actor.saved(),
                         flee: record.flee.clone(),
+                        corpse_loot: record.corpse_loot.clone(),
                     },
                 );
             }
@@ -461,8 +466,9 @@ pub(crate) fn capture_area_records(world: &mut World, area: Area) {
             Has<Dead>,
             Option<&ExperienceReward>,
             Option<&Homebound>,
+            Option<&CorpseLoot>,
         )>();
-        for (id, transform, health, flee, dead, reward, homebound) in query.iter(world) {
+        for (id, transform, health, flee, dead, reward, homebound, loot) in query.iter(world) {
             // Travelling villagers have neither component and rebuild
             // from the convoy's route progress instead.
             if flee.is_none() && homebound.is_none() {
@@ -474,6 +480,10 @@ pub(crate) fn capture_area_records(world: &mut World, area: Area) {
                     actor: LiveActor::capture(transform, health, dead),
                     flee: flee
                         .map_or_else(|| FleeState::civilian().snapshot(), FleeState::snapshot),
+                    corpse_loot: match loot {
+                        Some(loot) if dead && !loot.is_empty() => loot.stacks.clone(),
+                        _ => Vec::new(),
+                    },
                     player_contributed: reward.is_some_and(|reward| reward.player_contributed),
                     homebound: (!dead)
                         .then_some(homebound)
@@ -677,6 +687,25 @@ fn restore_npcs(world: &mut World, state: &LiveAreaState, mode: LiveRestoreMode)
         }
         if let Some(mut reward) = world.get_mut::<ExperienceReward>(entity) {
             reward.player_contributed = record.player_contributed;
+        }
+        if let Some(mut loot) = world.get_mut::<CorpseLoot>(entity) {
+            if actor.dead {
+                loot.stacks.clone_from(&record.corpse_loot);
+            } else {
+                loot.stacks.clear();
+            }
+        }
+        // As on checkpoint restore, a rebuilt dead keeper's fresh catalog
+        // bag must not hide a second cellar key beside the corpse stacks.
+        if actor.dead
+            && id == NpcId::Innkeeper
+            && let Some(mut bag) = world.get_mut::<Inventory>(entity)
+            && bag.count(crate::content::ItemKind::CellarKey) > 0
+        {
+            assert!(
+                bag.remove(crate::content::ItemKind::CellarKey, 1),
+                "the catalogued keeper carries the cellar key until it is issued"
+            );
         }
         settle_restored_resident(world, entity, id, record);
         if id == NpcId::Auditor

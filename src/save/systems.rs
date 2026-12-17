@@ -58,7 +58,16 @@ pub(crate) fn save_at_bed(
     nemi: Query<(&Transform, &FleeState, &ExperienceReward, Has<Dead>), With<Nemi>>,
     encounters: Query<EncounterToSave>,
     pickups: Query<(&Pickup, &Transform, &PickupArea), Without<PlacedPickup>>,
-    caravan: Query<(&NpcId, &Transform, &FleeState, Has<Dead>), (Without<Nemi>, Without<Player>)>,
+    caravan: Query<
+        (
+            &NpcId,
+            &Transform,
+            &FleeState,
+            Has<Dead>,
+            Option<&CorpseLoot>,
+        ),
+        (Without<Nemi>, Without<Player>),
+    >,
     (next, mut collected, placements): (
         Res<NextState<GameState>>,
         ResMut<CollectedPickups>,
@@ -508,7 +517,15 @@ pub(super) fn restore_actors(
         Without<Nemi>,
     >,
     mut stationed_speakers: Query<
-        (Entity, &NpcId, &mut Transform, &mut Health, &mut FleeState),
+        (
+            Entity,
+            &NpcId,
+            &mut Transform,
+            &mut Health,
+            &mut FleeState,
+            Option<&mut CorpseLoot>,
+            Option<&mut Inventory>,
+        ),
         (With<NpcId>, Without<Nemi>, Without<EncounterId>),
     >,
     quest_targets: Query<(Entity, &Target)>,
@@ -532,7 +549,9 @@ pub(super) fn restore_actors(
         }
         reward.player_contributed = save.experience.npc_contributions.contains(&NpcId::Nemi);
     }
-    for (entity, &id, mut transform, mut health, mut flee) in &mut stationed_speakers {
+    for (entity, &id, mut transform, mut health, mut flee, mut loot, mut bag) in
+        &mut stationed_speakers
+    {
         if matches!(id, NpcId::Auditor | NpcId::Innkeeper)
             && let Some(saved) = save.npcs.get(&id)
             && !saved.use_inn_post(id)
@@ -543,6 +562,24 @@ pub(super) fn restore_actors(
                 &mut flee,
                 &mut commands.entity(entity),
             );
+            if let Some(loot) = &mut loot {
+                if saved.actor.dead {
+                    loot.stacks.clone_from(&saved.corpse_loot);
+                    // The fresh catalog loadout still carries its cellar
+                    // key; the saved corpse stacks are now authoritative,
+                    // so no second copy may ride in the dead keeper's bag.
+                    if let Some(bag) = &mut bag
+                        && bag.count(crate::content::ItemKind::CellarKey) > 0
+                    {
+                        assert!(
+                            bag.remove(crate::content::ItemKind::CellarKey, 1),
+                            "the catalogued keeper carries the cellar key until it is issued"
+                        );
+                    }
+                } else {
+                    loot.stacks.clear();
+                }
+            }
         }
     }
     let clock = RespawnClock::from_world(&save.world);

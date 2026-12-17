@@ -1,11 +1,12 @@
 use crate::{
     GameState,
     combat::{Dead, LootedCorpseFade},
-    content::Items,
+    content::{ItemKind, Items},
     interaction::{CorpseLoot, INTERACT_HEIGHT, INTERACT_RANGE, LootTarget},
     inventory::Inventory,
     player::Player,
     player::PlayerWrite,
+    quest::{QuestAction, QuestJournal},
     ui::menu_ui::{PANEL, interaction_modal},
     ui::text_style,
 };
@@ -159,6 +160,7 @@ fn click(
     mut next: ResMut<NextState<GameState>>,
     target: Res<LootTarget>,
     mut corpses: Query<(Entity, &mut CorpseLoot), With<Dead>>,
+    mut journal: Option<ResMut<QuestJournal>>,
     mut inventory: PlayerWrite<Inventory>,
     mut contents: Query<&mut Text, (With<LootContents>, Without<LootNotice>)>,
     mut notices: Query<&mut Text, With<LootNotice>>,
@@ -188,6 +190,14 @@ fn click(
                 return;
             }
             loot.stacks.remove(index);
+            // Taking the keeper's cellar key from the corpse is the
+            // second issuance path; record it in the same journal fact
+            // the handover uses so no second key can ever be issued.
+            if stack.item == ItemKind::CellarKey
+                && let Some(journal) = &mut journal
+            {
+                journal.record(QuestAction::ReceivedCellarKey);
+            }
             for (row_entity, mut row) in &mut rows {
                 if row.0 == index {
                     commands.entity(row_entity).despawn();

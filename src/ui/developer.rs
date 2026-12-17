@@ -8,6 +8,7 @@ use crate::{
     dialogue::Dialogue,
     inventory::Inventory,
     player::Player,
+    quest::{QuestAction, QuestJournal},
 };
 use bevy::prelude::*;
 use std::fmt::Write;
@@ -127,6 +128,7 @@ fn apply_edit(
         (With<Player>, Without<Dead>),
     >,
     items: Res<Items>,
+    mut journal: Option<ResMut<QuestJournal>>,
     mut panel: Single<&mut Panel>,
 ) {
     let Ok((mut health, mut ranks, mut bag)) = player.single_mut() else {
@@ -145,6 +147,14 @@ fn apply_edit(
         }
         Edit::Grant(id) => {
             panel.notice = if bag.add(id, 1, &items) {
+                // A granted cellar key is an issued key: record it like
+                // the handover and corpse-loot paths do, so checkpoint
+                // custody validation stays consistent.
+                if id == ItemKind::CellarKey
+                    && let Some(journal) = &mut journal
+                {
+                    journal.record(QuestAction::ReceivedCellarKey);
+                }
                 format!("Added 1   In bag {}", bag.count(id))
             } else {
                 "Cannot add more of this item".into()

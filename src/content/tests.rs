@@ -223,6 +223,7 @@ fn the_shipped_tuber_feeds_stamina_alone() {
 fn initial_tradables_have_positive_base_values_and_non_positive_is_rejected() {
     let items = test_items();
     assert_eq!(items[ItemKind::BeaconCore].base_value(), None);
+    assert_eq!(items[ItemKind::CellarKey].base_value(), None);
 
     let zero_value = include_str!("../../data/items/catalog.item.ron").replacen(
         "base_value: Some(10)",
@@ -245,6 +246,39 @@ fn initial_tradables_have_positive_base_values_and_non_positive_is_rejected() {
         .validate()
         .expect_err("beacon_core cannot have a base value");
     assert!(error.contains(Items::PATH) && error.contains("beacon_core"));
+
+    let priced_key = include_str!("../../data/items/catalog.item.ron").replacen(
+        "id: \"cellar_key\",",
+        "id: \"cellar_key\", base_value: Some(50),",
+        1,
+    );
+    let invalid: Items = ron::from_str(&priced_key).expect("priced cellar_key parses");
+    let error = invalid
+        .validate()
+        .expect_err("cellar_key cannot have a base value");
+    assert!(error.contains(Items::PATH) && error.contains("cellar_key"));
+}
+
+#[test]
+fn the_cellar_key_is_a_unique_quest_item_outside_ordinary_stacks() {
+    let items = test_items();
+    let key = &items[ItemKind::CellarKey];
+    assert!(key.is_quest_item(), "the cellar key is a quest item");
+    assert!(
+        ItemKind::CellarKey.is_unique_quest_item(),
+        "the cellar key exists at most once per inventory"
+    );
+    assert!(!key.stacks(), "the cellar key never stacks");
+    assert!(key.gear().is_none(), "the cellar key equips nowhere");
+    assert!(
+        items
+            .validate_stack(crate::inventory::Pickup {
+                item: ItemKind::CellarKey,
+                quantity: 1,
+            })
+            .is_err(),
+        "the cellar key rides in no ordinary stack"
+    );
 }
 
 #[test]

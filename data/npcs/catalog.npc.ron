@@ -23,5 +23,5 @@
     (id: tovan),
     (id: orla),
     (id: auditor),
-    (id: innkeeper),
+    (id: innkeeper, inventory: [(item: "cellar_key", quantity: 1)]),
 ]

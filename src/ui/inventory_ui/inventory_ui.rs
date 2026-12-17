@@ -180,7 +180,7 @@ impl InventoryRow {
 
     pub(super) fn available_to_drop(self, inventory: &Inventory) -> u32 {
         self.bag_entry(inventory)
-            .filter(|entry| entry.item != ItemKind::BeaconCore)
+            .filter(|entry| !entry.item.is_unique_quest_item())
             .map_or(0, InventoryEntry::quantity)
     }
 }
@@ -409,7 +409,7 @@ fn sync_inventory_rows(
 fn spawn_item_row(items: &Items, commands: &mut Commands, row: InventoryRow) -> Entity {
     let item = row.item();
     let status = match row {
-        InventoryRow::Bag(ItemKind::BeaconCore, _) => "Quest item".into(),
+        InventoryRow::Bag(item, _) if items[item].is_quest_item() => "Quest item".into(),
         InventoryRow::Equipped(_, EquipmentSlot::MainHand) => "Main Hand".into(),
         InventoryRow::Equipped(_, EquipmentSlot::OffHand) => "Off Hand".into(),
         InventoryRow::Equipped(_, slot) => format!("Equipped ({})", slot.name()),

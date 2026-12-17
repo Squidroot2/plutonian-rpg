@@ -4,23 +4,27 @@ use super::{
 };
 use crate::{
     GameState,
+    attributes::PriceMultiplier,
     combat::{Dead, Health, Hit},
-    content::{ContentId, Locations, NpcId},
-    dialogue::{Dialogue, Page, Screen},
+    content::{ContentId, Items, Locations, NpcId},
+    crafting::KnownRecipes,
+    dialogue::{Dialogue, DialogueContextMut, Page, Screen},
     experience::{DiscoveredLocations, Experience},
     food::{EatFood, Meal},
     headless_harness::{
         SleepMenuChoice, confirm_sleep_choice, encounter, open_sleep_menu, place_player,
         sleep_through_menu, step_until, tap_key, wait_for_playable_area,
     },
-    interaction::{InteractionTarget, Nearby},
-    inventory::{Inventory, ItemKind},
+    interaction::{CorpseLoot, InteractionTarget, Nearby, pointer_click},
+    inventory::{Inventory, ItemKind, Pickup},
     player::{PLAYER_GROUND_OFFSET, Player, PlayerName, PlayerWorldExt},
+    quest::{QuestAction, QuestJournal},
     save::{
         Bed, CROSSING_INN_BED, CheckpointBed, EncounterId, LiveAreaRecords, RespawnClock, RunSave,
         STARTING_TENT_BED, SaveSlot, TEST_WORM_NEST_BED, checkpoint_origin,
     },
-    trading::{Merchant, Scrip},
+    trading::{Merchant, Scrip, ShopUnlocks},
+    ui::loot_ui::LootAction,
     world::{Area, WorldLayout},
 };
 use bevy::{input::ButtonState, prelude::*};
@@ -981,4 +985,337 @@ fn reload_checkpoint(app: &mut App) {
         *world.resource::<State<GameState>>().get() == GameState::Playing
             && world.actor_data::<Player>().grounded
     });
+}
+
+/// Run the acceptance-dialogue handover operation against the live
+/// player and journal, exactly as the dialogue handler will.
+fn handover_cellar_key(app: &mut App) -> bool {
+    let mut result = false;
+    app.world_mut()
+        .resource_scope(|world, journal: Mut<QuestJournal>| {
+            world.resource_scope(|world: &mut World, shop_unlocks: Mut<ShopUnlocks>| {
+                world.resource_scope(|world: &mut World, items: Mut<Items>| {
+                    let mut query =
+                        world.query::<(&mut Inventory, &mut Scrip, &mut KnownRecipes)>();
+                    let (inventory, scrip, known_recipes) = query
+                        .single_mut(world)
+                        .expect("the player carries the handover state");
+                    let mut context = DialogueContextMut {
+                        journal,
+                        inventory,
+                        scrip,
+                        known_recipes,
+                        items: &items,
+                        charm: PriceMultiplier::default(),
+                        shop_unlocks,
+                        can_trade: false,
+                    };
+                    result = crate::crossing::handover_cellar_key(&mut context);
+                });
+            });
+        });
+    result
+}
+
+fn assert_keeper_bag_keyless(world: &World, keeper: Entity) {
+    assert_eq!(
+        world
+            .get::<Inventory>(keeper)
+            .expect("keeper bag")
+            .count(ItemKind::CellarKey),
+        0,
+        "the rebuilt corpse hides no second key in the keeper's bag"
+    );
+}
+
+fn keeper_corpse_stacks(world: &World, keeper: Entity) -> Vec<Pickup> {
+    world
+        .get::<CorpseLoot>(keeper)
+        .expect("the keeper carries corpse loot")
+        .stacks
+        .clone()
+}
+
+fn take_corpse_stack(app: &mut App, keeper: Entity, window: Entity, camera: Entity, index: usize) {
+    let pose = *app.world().get::<Transform>(keeper).expect("keeper pose");
+    place_player(app, pose.translation + Vec3::new(0.0, 1.5, -1.0));
+    tap_key(app, KeyCode::KeyE, "e");
+    assert_eq!(
+        *app.world().resource::<State<GameState>>().get(),
+        GameState::Looting,
+        "standing at the keeper's corpse opens looting"
+    );
+    let click = |app: &mut App, action: LootAction| {
+        let world = app.world_mut();
+        let button = world
+            .query::<(Entity, &LootAction)>()
+            .iter(world)
+            .find(|(_, current)| **current == action)
+            .expect("loot action")
+            .0;
+        world.trigger(pointer_click(button, window, camera));
+    };
+    click(app, LootAction::Take(index));
+    click(app, LootAction::Close);
+    app.update();
+}
+
+#[test]
+fn inn_cellar_key_handover_first_survives_keeper_death_and_checkpoint() {
+    let mut app = playing_game();
+    app.world_mut().actor_data_mut::<PlayerName>().0 = "Key Handover".into();
+    let keeper = innkeeper(app.world_mut());
+    assert_eq!(
+        app.world()
+            .get::<Inventory>(keeper)
+            .expect("keeper bag")
+            .count(ItemKind::CellarKey),
+        1,
+        "the keeper starts with the guaranteed cellar key"
+    );
+
+    assert!(handover_cellar_key(&mut app));
+    assert_eq!(
+        app.world()
+            .actor_data::<Inventory>()
+            .count(ItemKind::CellarKey),
+        1
+    );
+    assert!(
+        app.world()
+            .resource::<QuestJournal>()
+            .has_occurred(QuestAction::ReceivedCellarKey)
+    );
+    step_until(&mut app, 50, |world| {
+        world
+            .get::<Inventory>(keeper)
+            .expect("keeper bag")
+            .count(ItemKind::CellarKey)
+            == 0
+    });
+    assert!(
+        !handover_cellar_key(&mut app),
+        "a repeated handover request is refused"
+    );
+    assert_eq!(
+        app.world()
+            .actor_data::<Inventory>()
+            .count(ItemKind::CellarKey),
+        1,
+        "the refused request retains the issued key"
+    );
+
+    // Other possessions still reach the corpse; the issued key does not.
+    let scrap = Pickup {
+        item: ItemKind::Scrap,
+        quantity: 2,
+    };
+    assert!(
+        app.world_mut()
+            .get_mut::<Inventory>(keeper)
+            .expect("keeper bag")
+            .add(ItemKind::Scrap, 2, crate::content::test_items())
+    );
+    defeat(&mut app, keeper);
+    step_until(&mut app, 50, |world| {
+        !keeper_corpse_stacks(world, keeper).is_empty()
+    });
+    assert_eq!(keeper_corpse_stacks(app.world(), keeper), [scrap]);
+
+    sleep_through_menu(
+        &mut app,
+        Vec3::new(9.45, 0.08, -3.55),
+        "tent cot",
+        SleepMenuChoice::SleepAndSave,
+    );
+    let directory = app
+        .world()
+        .resource::<SaveSlot>()
+        .directory()
+        .expect("test save directory")
+        .to_owned();
+    reload_checkpoint(&mut app);
+
+    let restored = innkeeper(app.world_mut());
+    assert!(app.world().get::<Dead>(restored).is_some());
+    assert_eq!(
+        keeper_corpse_stacks(app.world(), restored),
+        [scrap],
+        "the checkpointed corpse keeps its other contents and no key"
+    );
+    assert_eq!(
+        app.world()
+            .actor_data::<Inventory>()
+            .count(ItemKind::CellarKey),
+        1,
+        "the handed-over key survives the checkpoint exactly once"
+    );
+    assert_eq!(
+        app.world()
+            .get::<Inventory>(restored)
+            .expect("keeper bag")
+            .count(ItemKind::CellarKey),
+        0
+    );
+    fs::remove_dir_all(directory).expect("remove test saves");
+}
+
+#[test]
+fn inn_cellar_key_corpse_loot_survives_partial_travel_sleep_and_checkpoint() {
+    let mut app = playing_game();
+    app.world_mut().actor_data_mut::<PlayerName>().0 = "Key Corpse Test".into();
+    // The window needs its component: picking traversal stops at a
+    // Window entity, and a bare entity would propagate clicks forever.
+    let window = app.world_mut().spawn(Window::default()).id();
+    let camera = app.world_mut().spawn_empty().id();
+    let keeper = innkeeper(app.world_mut());
+    let key = Pickup {
+        item: ItemKind::CellarKey,
+        quantity: 1,
+    };
+    let scrap = Pickup {
+        item: ItemKind::Scrap,
+        quantity: 2,
+    };
+    assert!(
+        app.world_mut()
+            .get_mut::<Inventory>(keeper)
+            .expect("keeper bag")
+            .add(ItemKind::Scrap, 2, crate::content::test_items())
+    );
+    defeat(&mut app, keeper);
+    step_until(&mut app, 50, |world| {
+        keeper_corpse_stacks(world, keeper).len() == 2
+    });
+    assert_eq!(
+        keeper_corpse_stacks(app.world(), keeper),
+        [key, scrap],
+        "dying before handover leaves the key in normal corpse loot"
+    );
+
+    // Partial looting: take the other contents, leave the key behind.
+    let scrap_before = app.world().actor_data::<Inventory>().count(ItemKind::Scrap);
+    take_corpse_stack(&mut app, keeper, window, camera, 1);
+    assert_eq!(
+        app.world().actor_data::<Inventory>().count(ItemKind::Scrap),
+        scrap_before + 2
+    );
+    assert_eq!(keeper_corpse_stacks(app.world(), keeper), [key]);
+    assert_eq!(
+        app.world()
+            .actor_data::<Inventory>()
+            .count(ItemKind::CellarKey),
+        0
+    );
+    assert!(
+        !app.world()
+            .resource::<QuestJournal>()
+            .has_occurred(QuestAction::ReceivedCellarKey)
+    );
+
+    // Travel away and back with the Surface absent; the unlooted key
+    // waits in the corpse exactly as left.
+    place_player(
+        &mut app,
+        crate::worm_nest::SURFACE_RETURN_LEDGE + Vec3::Y * PLAYER_GROUND_OFFSET,
+    );
+    tap_key(&mut app, KeyCode::KeyE, "e");
+    wait_for_playable_area(&mut app, Area::WormNest);
+    place_player(
+        &mut app,
+        crate::worm_nest::ORIGIN
+            + crate::worm_nest::INTERIOR_EXIT_LOCAL
+            + Vec3::new(0.0, PLAYER_GROUND_OFFSET, -1.8),
+    );
+    tap_key(&mut app, KeyCode::KeyE, "e");
+    wait_for_playable_area(&mut app, Area::Surface);
+    let keeper = innkeeper(app.world_mut());
+    assert_eq!(keeper_corpse_stacks(app.world(), keeper), [key]);
+    assert_keeper_bag_keyless(app.world(), keeper);
+
+    // Plain sleep does not sweep the keeper's corpse.
+    sleep_through_menu(
+        &mut app,
+        Vec3::new(9.45, 0.08, -3.55),
+        "tent cot",
+        SleepMenuChoice::Sleep,
+    );
+    assert_eq!(keeper_corpse_stacks(app.world(), keeper), [key]);
+
+    // A bed checkpoint saved before taking the key reloads with the
+    // key still in the corpse and still absent from the bag.
+    sleep_through_menu(
+        &mut app,
+        Vec3::new(9.45, 0.08, -3.55),
+        "tent cot",
+        SleepMenuChoice::SleepAndSave,
+    );
+    let directory = app
+        .world()
+        .resource::<SaveSlot>()
+        .directory()
+        .expect("test save directory")
+        .to_owned();
+    let mut slot = SaveSlot::open(Some(directory.clone()));
+    assert!(slot.load_into(
+        0,
+        &mut app.world_mut().resource_mut::<RunSave>(),
+        crate::content::test_items(),
+        crate::content::test_placements(),
+        crate::content::test_powers(),
+        crate::content::test_recipes(),
+    ));
+    reload_checkpoint(&mut app);
+    let restored = innkeeper(app.world_mut());
+    assert_ne!(restored, keeper);
+    assert!(app.world().get::<Dead>(restored).is_some());
+    assert_eq!(keeper_corpse_stacks(app.world(), restored), [key]);
+    assert_keeper_bag_keyless(app.world(), restored);
+    assert_eq!(
+        app.world()
+            .actor_data::<Inventory>()
+            .count(ItemKind::CellarKey),
+        0
+    );
+
+    // Deferred looting now takes the key through the normal interaction.
+    take_corpse_stack(&mut app, restored, window, camera, 0);
+    assert_eq!(
+        app.world()
+            .actor_data::<Inventory>()
+            .count(ItemKind::CellarKey),
+        1
+    );
+    assert!(
+        app.world()
+            .resource::<QuestJournal>()
+            .has_occurred(QuestAction::ReceivedCellarKey)
+    );
+    assert!(keeper_corpse_stacks(app.world(), restored).is_empty());
+
+    // Saving after taking the key keeps exactly one copy, with the
+    // player, after a checkpoint reload.
+    sleep_through_menu(
+        &mut app,
+        Vec3::new(9.45, 0.08, -3.55),
+        "tent cot",
+        SleepMenuChoice::SleepAndSave,
+    );
+    reload_checkpoint(&mut app);
+    assert_eq!(
+        app.world()
+            .actor_data::<Inventory>()
+            .count(ItemKind::CellarKey),
+        1
+    );
+    let restored = innkeeper(app.world_mut());
+    assert!(keeper_corpse_stacks(app.world(), restored).is_empty());
+    assert_eq!(
+        app.world()
+            .get::<Inventory>(restored)
+            .expect("keeper bag")
+            .count(ItemKind::CellarKey),
+        0
+    );
+    fs::remove_dir_all(directory).expect("remove test saves");
 }
