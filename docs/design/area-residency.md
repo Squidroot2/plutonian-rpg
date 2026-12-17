@@ -37,8 +37,8 @@ An Area transfer neither writes a checkpoint nor restores one.
 ### State audit
 
 - **Terrain, fixtures, and presentation.**
-  Build the outpost, caverns, basin, Crossing, Relay, and Worm Nest scenes and their matching collision
-  from the authored layout for the requested Area.
+  Build the requested Area's scenes and their matching collision
+  from the authored layout.
   Static props, local lamps, access points, crafting stations, the bed, and the practice dummy need no saved entity state.
   The smoke arena is an alternative Surface layout and follows the same ownership rule.
   Scene descendants and anything later detached from a hierarchy remain owned by that Area.
@@ -140,9 +140,13 @@ so it remains the path for a new run, an explicit load, or combat death recovery
 Prefer a short fade and hold it with a loading indication if preparation takes longer.
 
 1. Validate a request against the current source and its availability,
-   including the Old Relay hatch's beacon prerequisite.
+   including the Old Relay hatch's beacon prerequisite
+   and the inn cellar hatch's key.
+   The cellar gate reads key possession alone,
+   from either issuance path and regardless of cellar quest state,
+   and a missing key shows a locked notice without transferring.
    Accept one transfer at a time.
-   The four portal `DungeonTarget`s request transfers;
+   Portal `DungeonTarget`s request transfers;
    the maintenance switch and survey log remain local interactions.
 2. Lock gameplay and interaction input and settle the source frame's accepted consequences.
    An already committed lethal hit takes the combat death path.
@@ -215,7 +219,7 @@ Keep a wall-clock backstop so a stuck scene fails even if normal gameplay time h
 World, cave, Crossing, and Worm Nest coverage should use the same transfer entry points as play
 where that coverage crosses an Area boundary.
 
-- Exercise both directions of both portal pairs,
+- Exercise both directions of every portal pair,
   including failure, repeated requests, stale targets, and interior fall recovery.
   Assert that inactive Areas have no scene, light, collider, actor, or projectile entities.
 - Round-trip wounded regenerating and non-regenerating actors, non-renewed kills, partially looted corpses,

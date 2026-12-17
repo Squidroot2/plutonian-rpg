@@ -164,6 +164,7 @@ const fn area_index(area: Area) -> usize {
         Area::Surface => 0,
         Area::OldRelay => 1,
         Area::WormNest => 2,
+        Area::InnCellar => 3,
     }
 }
 
@@ -234,12 +235,12 @@ impl AreaRegionGrid {
 }
 
 struct RegionIndex {
-    areas: [Option<AreaRegionGrid>; 3],
+    areas: [Option<AreaRegionGrid>; Area::COUNT],
 }
 
 impl RegionIndex {
     fn build(regions: &[RegionDefinition]) -> Self {
-        let mut bounds: [Option<([f32; 2], [f32; 2])>; 3] = [None, None, None];
+        let mut bounds: [Option<([f32; 2], [f32; 2])>; Area::COUNT] = [None; Area::COUNT];
         for region in regions {
             let Some((r_min, r_max)) = region.xz_bounds() else {
                 continue;

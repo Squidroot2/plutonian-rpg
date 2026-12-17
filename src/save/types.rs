@@ -222,6 +222,7 @@ pub(super) struct SavedWorld {
     pub(super) surface_last_kill: Option<u32>,
     pub(super) relay_last_kill: Option<u32>,
     pub(super) worm_nest_last_kill: Option<u32>,
+    pub(super) inn_cellar_last_kill: Option<u32>,
     pub(super) auditor_meeting_day: Option<u32>,
 }
 

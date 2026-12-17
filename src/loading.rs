@@ -81,6 +81,7 @@ pub struct GameAssets {
     pub relay: Option<(Handle<Gltf>, Handle<Gltf>)>,
     pub south_basin: Option<(Handle<Gltf>, Handle<Gltf>)>,
     pub worm_nest_interior: Option<(Handle<Gltf>, Handle<Gltf>)>,
+    pub inn_cellar: Option<(Handle<Gltf>, Handle<Gltf>)>,
     pub(crate) crossing: Option<CrossingAssets>,
     pub core: Handle<Gltf>,
     pub dummy: Handle<Gltf>,
@@ -103,6 +104,7 @@ impl GameAssets {
             Area::Surface => [self.outpost.as_ref(), self.south_basin.as_ref()],
             Area::OldRelay => [self.relay.as_ref(), None],
             Area::WormNest => [self.worm_nest_interior.as_ref(), None],
+            Area::InnCellar => [self.inn_cellar.as_ref(), None],
         };
         let crossing = self.crossing.as_ref().filter(|_| area == Area::Surface);
         let surface_ready = area != Area::Surface || (terrain[1].is_some() && crossing.is_some());
@@ -141,6 +143,7 @@ impl GameAssets {
             relay: None,
             south_basin: None,
             worm_nest_interior: None,
+            inn_cellar: None,
             crossing: None,
             core: Handle::default(),
             dummy: Handle::default(),
@@ -169,6 +172,7 @@ impl GameAssets {
                     .chain(self.relay.iter())
                     .chain(self.south_basin.iter())
                     .chain(self.worm_nest_interior.iter())
+                    .chain(self.inn_cellar.iter())
                     .flat_map(|(visuals, collision)| [visuals, collision]),
             )
             .chain(self.crossing.iter().flat_map(CrossingAssets::handles))
@@ -295,6 +299,12 @@ fn load(
             (
                 server.load(WORM_NEST_INTERIOR_MODEL),
                 server.load("models/worm_nest_interior_collision.glb"),
+            )
+        }),
+        inn_cellar: (*layout == WorldLayout::Campaign).then(|| {
+            (
+                server.load(crate::inn_cellar::INN_CELLAR_MODEL),
+                server.load(crate::inn_cellar::INN_CELLAR_COLLISION_MODEL),
             )
         }),
         crossing: (*layout == WorldLayout::Campaign).then(|| CrossingAssets::load(&server)),

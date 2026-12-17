@@ -1266,13 +1266,19 @@ fn refresh_prompt(
     nearby: Res<Nearby>,
     catalog: Res<DialogueCatalog>,
     speakers: Query<&Speaker>,
+    inventory: Query<&crate::inventory::Inventory, With<Player>>,
     bindings: Res<Keybinds>,
     log: Res<PlayerMenu>,
     notice: Res<SaveNotice>,
     mut prompts: Query<&mut Text, With<StatusText>>,
     mut seen_journal: Local<Option<u64>>,
+    mut seen_cellar_key: Local<bool>,
 ) {
     let journal_changed = *seen_journal != Some(quest.revision());
+    let has_cellar_key = inventory
+        .single()
+        .is_ok_and(|bag| bag.count(crate::content::ItemKind::CellarKey) > 0);
+    let key_changed = *seen_cellar_key != has_cellar_key;
     if !(state.is_changed()
         || status.is_changed()
         || journal_changed
@@ -1281,6 +1287,7 @@ fn refresh_prompt(
         || dialogue.is_changed()
         || nearby.is_changed()
         || notice.is_changed()
+        || key_changed
         || bindings.is_changed())
     {
         return;
@@ -1299,6 +1306,7 @@ fn refresh_prompt(
             if let Some(notice) = notice.text {
                 **text = notice.into();
                 *seen_journal = Some(quest.revision());
+                *seen_cellar_key = has_cellar_key;
                 return;
             }
             let key = bindings
@@ -1343,6 +1351,11 @@ fn refresh_prompt(
                         DungeonTarget::Exit => "Return to Nivalis".into(),
                         DungeonTarget::WormNestEntrance => "Descend into the Worm Nest".into(),
                         DungeonTarget::WormNestExit => "Climb to the surface".into(),
+                        DungeonTarget::InnCellarEntrance if !has_cellar_key => {
+                            "Try the locked cellar hatch".into()
+                        }
+                        DungeonTarget::InnCellarEntrance => "Open the cellar hatch".into(),
+                        DungeonTarget::InnCellarExit => "Climb to the storeroom".into(),
                         DungeonTarget::Switch if dungeon.gate_open() => {
                             "Check maintenance switch".into()
                         }
@@ -1356,6 +1369,7 @@ fn refresh_prompt(
         _ => String::new(),
     };
     *seen_journal = Some(quest.revision());
+    *seen_cellar_key = has_cellar_key;
 }
 
 fn refresh_pause(

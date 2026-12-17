@@ -26,7 +26,7 @@ each answering a different question for the player and the game:
   and pays XP once under the existing discovery rules.
   Nivalis begins known.
 - **Area** (*Which mechanical map space am I in?*):
-  a distinct mechanical space — such as Surface, the Old Relay, or the Worm Nest interior —
+  a distinct mechanical space
   that drives respawn state, interaction, dialogue, and the active map context.
   Only the player's current Area is spawned.
   A successful transfer through a hatch, burrow entrance, or exit replaces the resident Area
@@ -63,6 +63,11 @@ The crossing inn is a second Surface stop reached by a long stretch of road beyo
 It awards discovery XP and appears on the Surface map after the player reaches it.
 The innkeeper shares travelers’ sightings,
 and the inn has separate bedrooms for the player, the auditor, and the keeper.
+The cellar below the storeroom hatch is its own Area,
+entered only with the keeper’s key.
+It has no Location of its own,
+so the inn remains the single Surface discovery
+and the cellar pays no second discovery reward.
 
 ## HUD current-place labels and Regions
 

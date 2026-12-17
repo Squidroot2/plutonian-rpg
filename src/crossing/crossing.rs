@@ -42,17 +42,9 @@ pub(crate) const INNKEEPER_POST: Vec3 = Vec3::new(-105.0, -1.46, 507.0);
 pub(crate) const INN_BED: Vec3 = Vec3::new(-117.5, -0.87, 514.0);
 pub(crate) const INN_AUDITOR_POST: Vec3 = Vec3::new(-109.0, -1.46, 514.0);
 /// Sealed cellar hatch floor center and interaction anchor inside the east storeroom.
-#[allow(
-    dead_code,
-    reason = "verified by crossing geometry probes and reserved for the cellar hatch transfer in #672"
-)]
 pub(crate) const INN_CELLAR_HATCH: Vec3 = Vec3::new(-92.5, -1.46, 512.2);
 /// Safe return landing north of the sealed cellar hatch, facing north (`yaw = 0.0`) into the storeroom.
 /// Probes targeting this landing must start below the `Y = 2.54` storeroom ceiling (for example `+ 2.6 m`).
-#[allow(
-    dead_code,
-    reason = "verified by crossing geometry probes and reserved for the cellar hatch transfer in #672"
-)]
 pub(crate) const INN_CELLAR_HATCH_RETURN: Vec3 = Vec3::new(-92.5, -1.46, 509.8);
 
 // Matches the center opening in scripts/blender/crossing.py. The leaf
@@ -313,6 +305,7 @@ fn spawn_inn_fixtures(
         Name::new("Inn bed"),
         Transform::from_translation(INN_BED),
     ));
+    crate::inn_cellar::spawn_surface_entrance(commands);
     commands.spawn((
         SessionEntity,
         InnAuditorStation,
