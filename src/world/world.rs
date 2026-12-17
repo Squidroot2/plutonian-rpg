@@ -110,6 +110,9 @@ pub(crate) enum Area {
 }
 
 impl Area {
+    /// Number of Areas, for per-Area tables indexed by `Area::VARIANTS` position.
+    pub(crate) const COUNT: usize = Self::VARIANTS.len();
+
     /// Fallback HUD label when no named Region in this Area matches the player's position.
     pub(crate) const fn hud_label(self) -> &'static str {
         match self {

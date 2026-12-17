@@ -235,12 +235,12 @@ impl AreaRegionGrid {
 }
 
 struct RegionIndex {
-    areas: [Option<AreaRegionGrid>; 4],
+    areas: [Option<AreaRegionGrid>; Area::COUNT],
 }
 
 impl RegionIndex {
     fn build(regions: &[RegionDefinition]) -> Self {
-        let mut bounds: [Option<([f32; 2], [f32; 2])>; 4] = [None, None, None, None];
+        let mut bounds: [Option<([f32; 2], [f32; 2])>; Area::COUNT] = [None; Area::COUNT];
         for region in regions {
             let Some((r_min, r_max)) = region.xz_bounds() else {
                 continue;

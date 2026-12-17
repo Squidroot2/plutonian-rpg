@@ -26,8 +26,7 @@ each answering a different question for the player and the game:
   and pays XP once under the existing discovery rules.
   Nivalis begins known.
 - **Area** (*Which mechanical map space am I in?*):
-  a distinct mechanical space — such as Surface, the Old Relay,
-  the Worm Nest interior, or the inn cellar —
+  a distinct mechanical space
   that drives respawn state, interaction, dialogue, and the active map context.
   Only the player's current Area is spawned.
   A successful transfer through a hatch, burrow entrance, or exit replaces the resident Area

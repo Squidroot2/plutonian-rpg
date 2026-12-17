@@ -109,8 +109,8 @@ pub(super) struct LiveAreaState {
 /// round trip. Starting or loading a run replaces them.
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub(crate) struct LiveAreaRecords {
-    areas: [LiveAreaState; 4],
-    absent: [bool; 4],
+    areas: [LiveAreaState; Area::COUNT],
+    absent: [bool; Area::COUNT],
     guards_hostile: bool,
 }
 

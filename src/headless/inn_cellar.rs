@@ -473,25 +473,22 @@ fn inn_cellar_locked_hatch_handover_key_and_repeated_round_trips() {
     }
 
     // The way back always works and lands by the storeroom hatch.
+    // Capture the exit entity first: leaving despawns it, so the trigger
+    // below exercises a genuinely stale target from the previous visit.
+    let stale_exit = dungeon_entity(app.world_mut(), DungeonTarget::InnCellarExit);
     climb_out_of_inn_cellar(&mut app);
     assert_surface_return_landing(&app);
     assert_eq!(earned_xp(app.world()), xp_before);
 
-    // A stale exit trigger from the previous visit must not act on the Surface.
-    let stale_exit = {
-        let world = app.world_mut();
-        world
-            .query::<(Entity, &DungeonTarget)>()
-            .iter(world)
-            .find_map(|(entity, target)| {
-                (*target == DungeonTarget::InnCellarExit).then_some(entity)
-            })
-    };
-    if let Some(stale_exit) = stale_exit {
-        app.world_mut().trigger(UseDungeonTarget(stale_exit));
-        app.update();
-        assert_eq!(app.world().actor_data::<Player>().area, Area::Surface);
-    }
+    app.world_mut().trigger(UseDungeonTarget(stale_exit));
+    app.update();
+    assert_eq!(app.world().actor_data::<Player>().area, Area::Surface);
+    assert!(
+        !app.world()
+            .resource::<crate::world::transfer::Transfer>()
+            .busy(),
+        "a stale exit trigger must not start a transfer"
+    );
 
     // Repeated round trips land at the same safe spots.
     descend_into_inn_cellar(&mut app);

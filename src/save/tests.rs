@@ -4226,12 +4226,15 @@ fn worm_nest_renewal_threshold_for_sleep_save_title_load_and_death_rollback() {
 }
 
 #[test]
-fn validation_rejects_future_worm_nest_kill_day() {
+fn validation_rejects_future_kill_day_in_any_area() {
     let dir = TestDirectory::new();
     let (mut world, bed, _, _) = bed_world(dir.path());
     interact_with(&mut world, bed);
     let mut snapshot = read_save(&dir.path()).expect("read valid snapshot");
     snapshot.world.worm_nest_last_kill = Some(snapshot.world.day + 1);
+    assert!(!snapshot.is_valid());
+    snapshot.world.worm_nest_last_kill = None;
+    snapshot.world.inn_cellar_last_kill = Some(snapshot.world.day + 1);
     assert!(!snapshot.is_valid());
 }
 

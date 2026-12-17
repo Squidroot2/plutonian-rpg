@@ -59,8 +59,7 @@ and nothing respawns from play time alone.
 ## Renewal
 
 Respawn state is tracked per area,
-using the area identity:
-the surface (which includes the caverns), the Old Relay, and the Worm Nest (`Area::WormNest`).
+using the area identity.
 Each area records the day of its most recent disposable kill.
 An area is due when the current day minus that day reaches the
 renewal threshold (`RESPAWN_DAYS`, a named constant).
