@@ -232,7 +232,7 @@ Plain waits for elapsed time remain appropriate when no reaction deadline is ass
   checks that the preview meshes are visible only to their own camera,
   captures `plutonian-inventory-item-popup.png`,
   and checks that dismissing the popup removes the preview camera.
-  It also checks a worm pursuit, dodge, bite, and defeat, the Character tab's XP total, armor swaps and attachment during movement, the 640×704 player-menu layout, wall collision, pause/resume, and fall recovery.
+  It also checks a worm pursuit, dodge, bite, and defeat, then a Spitter roach repositioning capture, its locked windup, a sidestepped shot, and its recovery, the Character tab's XP total, armor swaps and attachment during movement, the 640×704 player-menu layout, wall collision, pause/resume, and fall recovery.
   Before the arena screenshot, it equips the Heal Power and some healing potions, checks that both HUD icons flank the pool bars with the potion count on its icon, captures `plutonian-smoke-arena.png`, and removes the setup again.
   After the equipment checks, it verifies that the unarmed player (fists holstered again) faces the direction of travel
   when sprinting right or toward the camera with Shift held.

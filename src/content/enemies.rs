@@ -4,6 +4,7 @@ use crate::{
     enemy::{Bite, EnemyBody, GroundMelee, GroundMovement, LootEntry, ranged::Spit},
     inventory::Pickup,
     level::{Level, MAX_LEVEL},
+    spitter_roach::SpitterConfig,
 };
 use bevy::prelude::*;
 use serde::Deserialize;
@@ -18,6 +19,7 @@ pub(crate) enum EnemyArchetype {
     Sawjaw,
     Broodmother,
     Roach,
+    SpitterRoach,
     Hushcap,
     Guard,
 }
@@ -31,6 +33,7 @@ impl EnemyArchetype {
             Self::Sawjaw => "sawjaw",
             Self::Broodmother => "broodmother",
             Self::Roach => "relay_roach",
+            Self::SpitterRoach => "spitter_roach",
             Self::Hushcap => "hushcap",
             Self::Guard => "outpost_guard",
         })
@@ -136,6 +139,11 @@ enum Behavior {
         speed_mps: f32,
         bite: Bite,
     },
+    SpitterRoach {
+        speed_mps: f32,
+        preferred_range_m: f32,
+        spit: Spit,
+    },
     Hushcap {
         spit: Spit,
     },
@@ -165,6 +173,7 @@ impl EnemyDefinition {
             Behavior::Sawjaw { .. } => EnemyArchetype::Sawjaw,
             Behavior::Broodmother { .. } => EnemyArchetype::Broodmother,
             Behavior::Roach { .. } => EnemyArchetype::Roach,
+            Behavior::SpitterRoach { .. } => EnemyArchetype::SpitterRoach,
             Behavior::Hushcap { .. } => EnemyArchetype::Hushcap,
             Behavior::Guard { .. } => EnemyArchetype::Guard,
         }
@@ -231,6 +240,21 @@ impl EnemyDefinition {
         }
     }
 
+    pub(crate) fn spitter_config(&self) -> SpitterConfig {
+        match self.behavior {
+            Behavior::SpitterRoach {
+                speed_mps,
+                preferred_range_m,
+                spit,
+            } => SpitterConfig {
+                speed: speed_mps,
+                preferred_range: preferred_range_m,
+                spit,
+            },
+            _ => unreachable!("only Spitter roaches use mobile spit attacks"),
+        }
+    }
+
     pub(crate) fn spit(&self) -> Spit {
         match self.behavior {
             Behavior::Hushcap { spit } => spit,
@@ -291,6 +315,16 @@ impl EnemyDefinition {
             | Behavior::GulletMoth { speed_mps, bite }
             | Behavior::Sawjaw { speed_mps, bite }
             | Behavior::Roach { speed_mps, bite } => positive(speed_mps) && bite.is_valid(),
+            Behavior::SpitterRoach {
+                speed_mps,
+                preferred_range_m,
+                spit,
+            } => SpitterConfig {
+                speed: speed_mps,
+                preferred_range: preferred_range_m,
+                spit,
+            }
+            .is_valid(),
             Behavior::Guard { speed_mps } => positive(speed_mps),
             Behavior::Hushcap { spit } => spit.is_valid(),
         };

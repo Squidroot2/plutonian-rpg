@@ -369,8 +369,7 @@ fn check_worm_loot(
             assert!(dead && collider.is_none());
             info!("WORM SMOKE PASS: dodged, fought, and looted a persistent corpse");
             orbit.pitch = 0.22;
-            keys.press(KeyCode::KeyI);
-            *smoke = SpearSmoke::Unequip;
+            *smoke = SpearSmoke::SpitterEncounter;
         }
         _ => {}
     }

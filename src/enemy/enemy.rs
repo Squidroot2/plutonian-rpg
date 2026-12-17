@@ -24,11 +24,11 @@ use bevy::{prelude::*, world_serialization::WorldInstanceReady};
 use std::time::Duration;
 
 const SIGHT_RANGE: f32 = 7.0;
-const LEASH: f32 = 10.0;
+pub(crate) const LEASH: f32 = 10.0;
 const GLOW_INTENSITY: f32 = 280.0;
 const HIT_GLOW_INTENSITY: f32 = 3500.0;
 pub(crate) const HIT_REACTION_SECONDS: f32 = 0.16;
-const SIGHT_ORIGIN_HEIGHT: f32 = 0.15;
+pub(crate) const SIGHT_ORIGIN_HEIGHT: f32 = 0.15;
 const DEFAULT_ATTACK_ORIGIN: Vec3 = Vec3::new(0.0, 0.15, 0.34);
 pub(crate) const HOME_ARRIVAL_RADIUS: f32 = 0.2;
 const TURN_SPEED: f32 = 10.0;
@@ -437,6 +437,7 @@ impl Plugin for EnemyPlugin {
                 ranged::RangedPlugin,
                 crate::gullet_moth::GulletMothPlugin,
                 crate::sawjaw::SawjawPlugin,
+                crate::spitter_roach::SpitterPlugin,
             ))
             .init_resource::<PursuitCrowd>()
             .add_systems(
@@ -647,6 +648,9 @@ pub(crate) fn spawn_variant(
         }
         EnemyArchetype::Roach => {
             crate::roach::spawn(commands, visuals, definition, home, area, class)
+        }
+        EnemyArchetype::SpitterRoach => {
+            crate::spitter_roach::spawn(commands, visuals, definition, home, area, class)
         }
         EnemyArchetype::Hushcap => {
             crate::hushcap::spawn(commands, visuals, definition, home, area, class)

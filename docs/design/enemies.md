@@ -70,6 +70,37 @@ It emits a hit when it contacts the player.
 Attacks and projectiles pause outside active gameplay or during dialogue; defeating the owner or leaving its area clears its projectiles.
 The ranged implementation lives in `src/enemy/ranged.rs`, with the model and collider in `src/hushcap.rs`.
 
+## Mobile Spitter roach spit
+
+The Fan Spitter is the mobile counterpart to the rooted Hushcap.
+Between volleys it scuttles along the shared ground movement:
+collision-aware sliding, ground probes, and crowd passing
+carry it to a preferred firing distance from a visible player.
+It then plants with its frill spread wide and begins its windup,
+locking its aim at the start exactly like the Hushcap,
+so sidestepping during the windup or breaking line of sight behind cover
+still evades the committed shot.
+At full fan extension the shot releases from the mouth
+and follows the same projectile rules as Hushcap spit:
+a limited travel range, a small swept radius,
+the first collision stops it,
+and contact with the player emits a hit into shared combat resolution.
+The roach stays planted through recovery while its frill dims and folds,
+which leaves a readable opening before it can move again.
+Killing the Spitter during the windup prevents the shot,
+and defeating the owner or leaving its area clears any shot in flight.
+Attacks and projectiles pause outside active gameplay or during dialogue.
+When no player is visible within its engagement area,
+the Spitter returns home and must arrive before reacquiring,
+under the same rules as ordinary ground pursuit.
+Only the repositioning and firing decisions are Spitter-specific,
+in `src/spitter_roach.rs`;
+projectile flight, damage, and cleanup stay in `src/enemy/ranged.rs`,
+so Hushcaps remain rooted and unchanged.
+Its movement speed, preferred firing distance, sight, projectile speed,
+damage, and timings are tuning values in `data/enemies/catalog.enemy.ron`,
+adjustable without changing the design.
+
 ## Sawjaw ceiling roosts and swooping flight
 
 The Sawjaw is a ceiling-roosting beetle-bat implemented in `src/sawjaw.rs`,
