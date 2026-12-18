@@ -161,8 +161,10 @@ The simulator reads the same item, enemy, NPC, placement, background, and quest 
 and it calls the shared combat, attribute, weapon-timing, and experience formulas rather than keeping its own copies.
 This makes it suitable for before-and-after tuning comparisons in design documents and pull requests.
 
-The model assumes direct hits.
-It does not simulate AI, movement, stamina, blocking, hit protection, or projectile travel.
+The combat model assumes direct hits.
+It does not simulate AI, blocking, hit protection, or projectile travel.
+The sustained-travel section models stamina arithmetic separately,
+as described below.
 Melee time-to-kill uses the weapon's impact and recovery cadence,
 while ranged rows start loaded, count direct-hit shots with every pellet landing, and include the fire-and-reload cycle.
 Alongside the baseline and all-ranks offense tables,
@@ -178,6 +180,54 @@ adds quest completion rewards at their route steps,
 and reports when each level is reached.
 The route list and its direct-hit assumptions are modeling choices in `src/sim.rs`;
 the catalogs remain the source of every number.
+
+The sustained-travel section sweeps every Endurance rank
+with Agility held at the baseline,
+and separately varies Agility
+at the baseline pool
+to show jumps and dodges per full stamina bar.
+Each case compares steady running
+against repeating a full grounded sprint
+followed by walking back to full stamina,
+dividing total cycle distance by total cycle time.
+It assumes level ground,
+a permitted sprint direction,
+no burden penalty, bonuses, or other actions,
+and immediate release and re-press between cycles.
+It simulates no collisions, AI, or attack timing.
+Standing refill is reported for recovery between efforts,
+but the travelling cycle walks to recover.
+A tie at unrounded precision is distinct
+from the first Endurance rank
+where the cycle is strictly faster,
+and a case that wins at rank 1
+or never wins says so explicitly.
+A zero sprint drain has unlimited sprint duration and distance,
+so its sustained speed is the sprint speed,
+and a zero jump or dodge cost is unlimited per full bar.
+
+The pure calculations and candidate parameters live in `src/travel.rs`,
+shared with future live trials.
+The shipped baseline derives its gait speeds and sprint drain
+from `src/player/movement.rs`
+and its pool and recovery from `src/attributes.rs`,
+while health and Uumma stay out of the experiment.
+The three reference cases are reproducible fixtures from #187,
+not shipped balance:
+change speeds only,
+raise the flat drain,
+or shift growth into Endurance-discounted sprint drain
+with free sprinting at maximum Endurance.
+Any `--travel-*` flag adds a custom candidate
+starting from the shipped values,
+so gait speeds, drain, walking and standing refill,
+pool growth, and the Endurance drain discount
+can be varied one factor at a time
+without recompiling.
+Each case prints its effective inputs with units
+and the ranks immediately around its crossover,
+representative ranks,
+and the starting backgrounds' ranks.
 
 ## System order
 

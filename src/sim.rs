@@ -6,7 +6,7 @@
 //! blocking, hit protection, or projectile travel.
 
 use crate::{
-    attributes::{AttributeId, AttributeRanks, DEFAULT_RANK, MAX_RANK},
+    attributes::{AttributeId, AttributeRanks, DEFAULT_RANK, MAX_RANK, MovementCosts},
     combat::mitigated_damage,
     content::{
         Backgrounds, CatalogSelection, ContentId, Enemies, EnemyArchetype, EnemyDefinition, Items,
@@ -19,6 +19,7 @@ use crate::{
     player::CharacterProgress,
     quest::{self, QuestCatalog},
     ranged::POST_FIRE_RECOVERY_S,
+    travel::{TravelCandidate, crossover, full_bar_actions, selected_ranks},
 };
 use az::CheckedAs;
 use std::{
@@ -28,6 +29,7 @@ use std::{
 use strum::VariantArray;
 
 const DEFAULT_RANK_PROFILES: [u8; 4] = [DEFAULT_RANK, 25, 50, 100];
+const AGILITY_REPRESENTATIVES: [u8; 8] = [1, DEFAULT_RANK, 25, 50, 75, 90, 99, MAX_RANK];
 const TRAIL_AND_RELAY_STEPS: usize = 6;
 const MAIN_ROUTE_STEPS: usize = TRAIL_AND_RELAY_STEPS + quest::CAVERN_HUSHCAP_GOAL;
 
@@ -36,6 +38,8 @@ const MAIN_ROUTE_STEPS: usize = TRAIL_AND_RELAY_STEPS + quest::CAVERN_HUSHCAP_GO
 pub struct SimOptions {
     pub data_root: PathBuf,
     pub rank_values: Vec<u8>,
+    /// Optional candidate overrides starting from the shipped travel values.
+    pub travel_candidate: Option<TravelCandidate>,
 }
 
 impl Default for SimOptions {
@@ -43,6 +47,7 @@ impl Default for SimOptions {
         Self {
             data_root: PathBuf::from("data"),
             rank_values: DEFAULT_RANK_PROFILES.to_vec(),
+            travel_candidate: None,
         }
     }
 }
@@ -56,8 +61,15 @@ pub fn run(options: &SimOptions) -> Result<String, String> {
     {
         return Err(format!("ranks must be in 1..={MAX_RANK}"));
     }
+    if let Some(candidate) = &options.travel_candidate {
+        candidate.validate()?;
+    }
     let catalogs = SimCatalogs::load(&options.data_root)?;
-    report(&catalogs, &options.rank_values)
+    report(
+        &catalogs,
+        &options.rank_values,
+        options.travel_candidate.as_ref(),
+    )
 }
 
 struct SimCatalogs {
@@ -89,12 +101,18 @@ impl SimCatalogs {
     }
 }
 
-fn report(catalogs: &SimCatalogs, rank_values: &[u8]) -> Result<String, String> {
+fn report(
+    catalogs: &SimCatalogs,
+    rank_values: &[u8],
+    travel_candidate: Option<&TravelCandidate>,
+) -> Result<String, String> {
     let mut out = String::from(
         "# Combat balance simulation\n\n\
-         Direct-hit model: no AI, movement, stamina, blocking, hit protection, or projectile travel.\n\
+         Direct-hit model for the combat tables: no AI, movement, blocking, hit protection, or projectile travel.\n\
          Ranged rows start loaded and count direct-hit shots with every pellet landing.\n\
-         Times are seconds from the start of the attack; cells are hits-to-kill (time-to-kill).\n\n",
+         Times are seconds from the start of the attack; cells are hits-to-kill (time-to-kill).\n\
+         The sustained-travel section at the end models stamina arithmetic on level ground separately;\n\
+         it simulates no collisions, AI, or attack timing.\n\n",
     );
     let enemies = enemy_stats(&catalogs.items, &catalogs.enemies, &catalogs.npcs)?;
     write_enemy_summary(&mut out, &enemies);
@@ -142,6 +160,7 @@ fn report(catalogs: &SimCatalogs, rank_values: &[u8]) -> Result<String, String> 
         &enemies,
     ));
     write_experience(&mut out, catalogs)?;
+    write_travel(&mut out, catalogs, travel_candidate)?;
     Ok(out)
 }
 
@@ -789,6 +808,210 @@ fn write_route_totals(out: &mut String, label: &str, totals: &RouteTotals) {
     ));
 }
 
+fn write_travel(
+    out: &mut String,
+    catalogs: &SimCatalogs,
+    custom: Option<&TravelCandidate>,
+) -> Result<(), String> {
+    out.push_str(
+        "## Sustained travel and Endurance crossover\n\n\
+         Each case compares steady running against repeating one full grounded sprint until the stamina \
+         pool empties, then walking back to full stamina, with immediate release and re-press between \
+         cycles. The cycle speed is total cycle distance divided by total cycle time, compared at \
+         unrounded precision; displayed speeds are rounded to two decimals.\n\n\
+         The model assumes level ground, a permitted sprint direction, no burden penalty, bonuses or \
+         other actions, and no collisions, AI or attack timing. Standing refill is shown because it \
+         governs recovery between efforts; the travelling cycle itself walks to recover.\n\n",
+    );
+    let background_ranks = background_endurance_ranks(catalogs);
+    let baseline_costs = AttributeRanks::default().effects().movement_costs();
+    let mut cases: Vec<(&str, TravelCandidate)> =
+        vec![("Shipped baseline", TravelCandidate::shipped())];
+    cases.extend(TravelCandidate::reference_trials());
+    if let Some(candidate) = custom {
+        cases.push(("Custom candidate", *candidate));
+    }
+    for (name, candidate) in &cases {
+        write_travel_case(out, name, candidate, &background_ranks, baseline_costs)?;
+    }
+    write_agility_table(out)?;
+    write_background_travel(out, catalogs)
+}
+
+fn background_endurance_ranks(catalogs: &SimCatalogs) -> Vec<u8> {
+    catalogs
+        .backgrounds
+        .ordered()
+        .map(|id| {
+            catalogs
+                .backgrounds
+                .starting_state(id, &catalogs.items, &catalogs.powers, &catalogs.recipes)
+                .ranks
+                .rank(AttributeId::Endurance)
+        })
+        .collect()
+}
+
+fn write_travel_case(
+    out: &mut String,
+    name: &str,
+    candidate: &TravelCandidate,
+    extra_ranks: &[u8],
+    baseline_costs: MovementCosts,
+) -> Result<(), String> {
+    let cases = candidate.sweep()?;
+    let summary = crossover(&cases);
+    out.push_str(&format!("### {name}\n\n"));
+    write_travel_inputs(out, candidate);
+    out.push_str(&format!("**Crossover:** {}.\n\n", summary.label()));
+    out.push_str(
+        "| Endurance | Pool (stamina) | Sprint drain (stamina/s) | Walking refill (s) | Standing refill (s) \
+         | Sprint duration (s) | Sprint distance (m) | Cycle (m/s) | Running (m/s) \
+         | Jumps/full bar (Agility 10) | Dodges/full bar (Agility 10) | Result |\n\
+         |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|\n",
+    );
+    for rank in selected_ranks(&summary, extra_ranks) {
+        let case = cases
+            .iter()
+            .find(|case| case.endurance_rank == rank)
+            .expect("selected rank is inside the full sweep");
+        out.push_str(&format!(
+            "| {} | {:.2} | {:.2} | {:.2} | {:.2} | {} | {} | {:.2} | {:.2} | {} | {} | {} |\n",
+            case.endurance_rank,
+            case.stamina_pool,
+            case.sprint_drain_per_second,
+            case.walking_refill_seconds,
+            case.standing_refill_seconds,
+            optional_seconds(case.sprint_duration_seconds),
+            optional_metres(case.sprint_distance_m),
+            case.cycle_speed_mps,
+            case.run_speed_mps,
+            action_label(case.stamina_pool, f64::from(baseline_costs.jump))?,
+            action_label(case.stamina_pool, f64::from(baseline_costs.dodge))?,
+            case.outcome.label(),
+        ));
+    }
+    out.push('\n');
+    Ok(())
+}
+
+fn write_travel_inputs(out: &mut String, candidate: &TravelCandidate) {
+    out.push_str(&format!(
+        "- Speeds: walk {:.2} m/s, run {:.2} m/s, sprint {:.2} m/s.\n\
+         - Stamina pool: {:.2} stamina + {:.2} stamina × Endurance.\n\
+         - Sprint drain: {}.\n\
+         - Recovery: full walking refill {:.2} s; full standing refill {:.2} s.\n\n",
+        candidate.walk_speed_mps,
+        candidate.run_speed_mps,
+        candidate.sprint_speed_mps,
+        candidate.stamina_base,
+        candidate.stamina_per_endurance_rank,
+        sprint_drain_description(candidate),
+        candidate.walk_refill_seconds,
+        candidate.standing_refill_seconds,
+    ));
+}
+
+fn sprint_drain_description(candidate: &TravelCandidate) -> String {
+    if candidate.sprint_drain_per_second == 0.0 {
+        "0.00 stamina/s at every Endurance rank (free sprint)".to_owned()
+    } else if candidate.sprint_drain_endurance_fraction == 0.0 {
+        format!("flat {:.2} stamina/s", candidate.sprint_drain_per_second)
+    } else if candidate.sprint_drain_endurance_fraction == 1.0 {
+        format!(
+            "{:.2} × (1 − (Endurance / {MAX_RANK})^{:.2}) stamina/s; free at Endurance {MAX_RANK}",
+            candidate.sprint_drain_per_second, candidate.sprint_drain_exponent,
+        )
+    } else {
+        format!(
+            "{:.2} × (1 − {:.2} × (Endurance / {MAX_RANK})^{:.2}) stamina/s",
+            candidate.sprint_drain_per_second,
+            candidate.sprint_drain_endurance_fraction,
+            candidate.sprint_drain_exponent,
+        )
+    }
+}
+
+fn write_agility_table(out: &mut String) -> Result<(), String> {
+    let baseline = AttributeRanks::default().effects();
+    out.push_str(&format!(
+        "### Jumps and dodges per full bar — Agility varied independently\n\n\
+         Endurance stays at the baseline rank {DEFAULT_RANK}, so the pool stays at the shipped \
+         {:.2} stamina while Agility varies. Costs are the shipped movement costs; a zero cost \
+         is unlimited per full bar. The case tables above instead hold Agility at the baseline \
+         while Endurance varies the pool.\n\n",
+        baseline.stamina,
+    ));
+    out.push_str(
+        "| Agility | Jump cost (stamina) | Jumps/full bar | Dodge cost (stamina) | Dodges/full bar |\n\
+         |---:|---:|---:|---:|---:|\n",
+    );
+    for rank in AGILITY_REPRESENTATIVES {
+        let effects = AttributeRanks::default()
+            .with_rank(AttributeId::Agility, rank)
+            .effects();
+        let costs = effects.movement_costs();
+        out.push_str(&format!(
+            "| {} | {:.2} | {} | {:.2} | {} |\n",
+            rank,
+            f64::from(costs.jump),
+            action_label(effects.stamina, f64::from(costs.jump))?,
+            f64::from(costs.dodge),
+            action_label(effects.stamina, f64::from(costs.dodge))?,
+        ));
+    }
+    out.push('\n');
+    Ok(())
+}
+
+fn write_background_travel(out: &mut String, catalogs: &SimCatalogs) -> Result<(), String> {
+    out.push_str(
+        "### Starting backgrounds (shipped pool and costs)\n\n\
+         Each row uses that background's actual starting Endurance and Agility ranks.\n\n\
+         | Background | Endurance | Agility | Pool (stamina) | Jump cost (stamina) \
+         | Jumps/full bar | Dodge cost (stamina) | Dodges/full bar |\n\
+         |---|---:|---:|---:|---:|---:|---:|---:|\n",
+    );
+    for id in catalogs.backgrounds.ordered() {
+        let state = catalogs.backgrounds.starting_state(
+            id,
+            &catalogs.items,
+            &catalogs.powers,
+            &catalogs.recipes,
+        );
+        let effects = state.ranks.effects();
+        let costs = effects.movement_costs();
+        out.push_str(&format!(
+            "| {} | {} | {} | {:.2} | {:.2} | {} | {:.2} | {} |\n",
+            catalogs.backgrounds.name(id),
+            state.ranks.rank(AttributeId::Endurance),
+            state.ranks.rank(AttributeId::Agility),
+            effects.stamina,
+            f64::from(costs.jump),
+            action_label(effects.stamina, f64::from(costs.jump))?,
+            f64::from(costs.dodge),
+            action_label(effects.stamina, f64::from(costs.dodge))?,
+        ));
+    }
+    out.push('\n');
+    Ok(())
+}
+
+fn action_label(pool: f64, cost: f64) -> Result<String, String> {
+    Ok(match full_bar_actions(pool, cost)? {
+        Some(actions) => actions.to_string(),
+        None => "unlimited".to_owned(),
+    })
+}
+
+fn optional_seconds(value: Option<f64>) -> String {
+    value.map_or_else(|| "unlimited".to_owned(), |seconds| format!("{seconds:.2}"))
+}
+
+fn optional_metres(value: Option<f64>) -> String {
+    value.map_or_else(|| "unlimited".to_owned(), |metres| format!("{metres:.2}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1014,6 +1237,61 @@ mod tests {
         assert!(report.contains("## Offense"));
         assert!(report.contains("## Player survivability"));
         assert!(report.contains("## Experience"));
+    }
+
+    #[test]
+    fn travel_section_reports_crossovers_backgrounds_and_free_actions() {
+        let report = run(&SimOptions::default()).expect("shipped catalogs produce a report");
+        assert!(report.contains("## Sustained travel and Endurance crossover"));
+        assert!(report.contains("### Shipped baseline"));
+        assert!(report.contains("wins from the outset"), "{report}");
+        assert!(report.contains("tie at Endurance 20"), "{report}");
+        assert!(
+            report.contains("first strictly faster at Endurance 21"),
+            "{report}"
+        );
+        assert!(report.contains("tie at Endurance 50"), "{report}");
+        assert!(
+            report.contains("first strictly faster at Endurance 51"),
+            "{report}"
+        );
+        assert!(report.contains("unlimited"), "{report}");
+        assert!(report.contains("m/s"), "{report}");
+        assert!(report.contains("stamina/s"), "{report}");
+        assert!(report.contains("### Starting backgrounds"), "{report}");
+        for background in ["Soldier", "Rogue", "Explorer", "Guard"] {
+            assert!(report.contains(background), "missing {background}");
+        }
+        for rank in [19, 20, 21, 49, 50, 51] {
+            assert!(
+                report.contains(&format!("| {rank} |")),
+                "missing rank {rank}"
+            );
+        }
+    }
+
+    #[test]
+    fn custom_travel_candidate_is_reported_deterministically_and_validated() {
+        let mut candidate = TravelCandidate::shipped();
+        candidate.sprint_speed_mps = 9.0;
+        let options = SimOptions {
+            travel_candidate: Some(candidate),
+            ..SimOptions::default()
+        };
+        let first = run(&options).expect("custom candidate produces a report");
+        let second = run(&options).expect("custom candidate produces a report");
+        assert_eq!(first, second);
+        assert!(first.contains("### Custom candidate"), "{first}");
+        assert!(first.contains("sprint 9.00 m/s"), "{first}");
+
+        let mut invalid = TravelCandidate::shipped();
+        invalid.walk_speed_mps = 0.0;
+        let invalid_options = SimOptions {
+            travel_candidate: Some(invalid),
+            ..SimOptions::default()
+        };
+        let error = run(&invalid_options).expect_err("invalid candidate must be rejected");
+        assert!(error.contains("walk speed"), "{error}");
     }
 
     #[test]

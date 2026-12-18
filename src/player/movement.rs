@@ -136,7 +136,7 @@ const DODGE_GRAVITY: f32 = 10.0;
 const DODGE_SPEED: f32 = 6.0;
 const DODGE_DURATION: f32 = 0.32;
 const DODGE_COOLDOWN: f32 = 0.55;
-pub(super) const WALK_SPEED: f32 = 2.5;
+pub(crate) const WALK_SPEED: f32 = 2.5;
 const WALK_FOOTSTEP_SECONDS: f32 = 0.5;
 const RUN_FOOTSTEP_SECONDS: f32 = 0.4;
 const SPRINT_FOOTSTEP_SECONDS: f32 = 0.32;
@@ -150,14 +150,14 @@ const DODGE_GROUND_PROBE_DISTANCE: f32 = 0.025;
 const GROUND_NORMAL_MIN_Y: f32 = 0.7;
 const GROUNDING_MAX_UPWARD_SPEED: f32 = 0.1;
 const GROUND_STICK_SPEED: f32 = 0.6;
-const WALK_STAMINA_RECOVERY_FACTOR: f32 = 0.5;
+pub(crate) const WALK_STAMINA_RECOVERY_FACTOR: f32 = 0.5;
 const WORLD_MIN_Y: f32 = -15.0;
 const WORLD_MIN_Z: f32 = -140.0;
 pub(super) const DODGE_ANIMATION_BLEND: Duration = Duration::from_millis(50);
 pub(super) const LOCOMOTION_ANIMATION_BLEND: Duration = Duration::from_millis(160);
-pub(super) const RUN_SPEED: f32 = 4.0;
-pub(super) const SPRINT_SPEED: f32 = 8.0;
-const SPRINT_STAMINA_PER_SECOND: f32 = 14.0;
+pub(crate) const RUN_SPEED: f32 = 4.0;
+pub(crate) const SPRINT_SPEED: f32 = 8.0;
+pub(crate) const SPRINT_STAMINA_PER_SECOND: f32 = 14.0;
 pub(super) const AIR_CONTROL_ACCEL_MPS2: f32 = 5.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -262,7 +262,7 @@ impl Stamina {
         self.pool.is_empty()
     }
 
-    pub(super) fn drain_sprint(&mut self, delta: f32) {
+    pub(crate) fn drain_sprint(&mut self, delta: f32) {
         self.pool
             .spend(f64::from(SPRINT_STAMINA_PER_SECOND) * f64::from(delta));
     }

@@ -19,6 +19,8 @@ ruff check scripts/ # lints the Python scripts with Ruff 0.17.7 (see below).
 ruff format --check scripts/ # checks Python formatting with the same pinned Ruff (see below).
 pyright # type-checks the non-Blender Python scripts with Pyright 1.1.414 (see below).
 cargo run --locked --bin plutonian-sim > /tmp/plutonian-sim.md
+cargo run --locked --bin plutonian-sim -- --travel-walk-speed-mps 2.5 --travel-run-speed-mps 5 --travel-sprint-speed-mps 7
+cargo run --locked --bin plutonian-sim -- --travel-walk-speed-mps 2.5 --travel-run-speed-mps 5 --travel-sprint-speed-mps 7 --travel-stamina-base 90 --travel-stamina-per-rank 1 --travel-sprint-drain-per-second 16 --travel-sprint-drain-endurance-fraction 1 --travel-sprint-drain-exponent 3
 pwsh scripts/smoke.ps1 test
 pwsh scripts/smoke.ps1 world
 pwsh scripts/smoke.ps1 nemi
@@ -142,6 +144,43 @@ pickup dimensions, and the animated rigs without starting the game.
 Enemy clips and durations come from the runtime model registry.
 New area collision companions pair by the `_collision.glb` suffix.
 Declare bodies that must exist in both halves of a pair in `src/asset_check/expectations.rs`.
+
+The `plutonian-sim` report ends with a sustained-travel comparison
+that needs no window.
+Its default run prints the shipped baseline
+and the three reference trials from #187,
+swept over every Endurance rank
+with jumps and dodges per full bar
+at the baseline Agility,
+plus Agility varied independently
+at the baseline pool
+and a starting-backgrounds table.
+Run `plutonian-sim --help` for every flag.
+Any `--travel-*` flag adds a custom candidate
+starting from the shipped values,
+so one factor can be varied at a time
+without recompiling.
+For example, the speed-only reference trial changes only the gait speeds
+to 2.5, 5, and 7 m/s:
+
+```sh
+cargo run --locked --bin plutonian-sim -- --travel-walk-speed-mps 2.5 --travel-run-speed-mps 5 --travel-sprint-speed-mps 7
+```
+
+The Endurance-efficiency trial additionally uses
+a pool of `90 + Endurance`
+and a drain of `16 × (1 − (Endurance / 100)³)` per second,
+which is free at maximum Endurance:
+
+```sh
+cargo run --locked --bin plutonian-sim -- --travel-walk-speed-mps 2.5 --travel-run-speed-mps 5 --travel-sprint-speed-mps 7 --travel-stamina-base 90 --travel-stamina-per-rank 1 --travel-sprint-drain-per-second 16 --travel-sprint-drain-endurance-fraction 1 --travel-sprint-drain-exponent 3
+```
+
+Each printed case shows its effective inputs with units,
+its crossover or tie,
+and whether cycling wins from the outset or never wins.
+Invalid candidate values are rejected with an error
+instead of panicking.
 
 ### Desktop smoke setups
 
