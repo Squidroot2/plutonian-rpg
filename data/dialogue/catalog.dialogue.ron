@@ -66,11 +66,11 @@
                 ),
                 (
                     id: "early_core_returned",
-                    text: "You found the core in the blue cavern? Our beacon went dark, and families have been waiting to cross the ice. With this, I can light their way again.\n\nThe beacon also powers the Old Relay. Look for the round hatch west and a little south of here. Its archive may still hold the first survey log.\n\nQUEST COMPLETE / THE LAST LIGHT",
+                    text: "You found the core in the blue cavern? Our beacon went dark, and families have been waiting to cross the ice. With this, I can light their way again — and you carried it through the dark to do it.\n\nYou have earned a night's rest. Rest at the cot in your starting tent before you descend.\n\nThe beacon also powers the Old Relay. Look for the round hatch west and a little south of here. Its archive may still hold the first survey log.\n\nQUEST COMPLETE / THE LAST LIGHT",
                 ),
                 (
                     id: "core_returned",
-                    text: "There it is. I thought we had lost that light for good. The crossing has a light again.\n\nThe beacon also powers the Old Relay. Look for the round hatch west and a little south of here. Its archive may still hold the first survey log.\n\nQUEST COMPLETE / THE LAST LIGHT",
+                    text: "There it is. I thought we had lost that light for good. The crossing has a light again, because you carried the core home through the dark.\n\nYou have earned a night's rest. Rest at the cot in your starting tent before you descend.\n\nThe beacon also powers the Old Relay. Look for the round hatch west and a little south of here. Its archive may still hold the first survey log.\n\nQUEST COMPLETE / THE LAST LIGHT",
                 ),
                 (
                     id: "early_core_stored",
@@ -247,7 +247,7 @@
         ),
         (
             id: "beacon.restored",
-            text: "BEACON RESTORED\n\nThe core locks into the socket and the tower lights up. The Old Relay hatch northwest of the tower now has power.",
+            text: "BEACON RESTORED\n\nThe core locks into the socket and the tower lights up. The Old Relay hatch northwest of the tower now has power. Its archive may still hold the first survey log.\n\nYou have earned a night's rest. Rest at the cot in your starting tent before you descend into the Relay.",
         ),
         (
             id: "beacon.socket_empty",

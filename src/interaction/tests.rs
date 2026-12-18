@@ -81,6 +81,7 @@ fn turn_in_requires_and_consumes_the_core() {
     press_interact(&mut app);
     press_key(&mut app, KeyCode::Enter);
     assert_nemi_reply(app.world(), CORE_MISSING);
+    assert_shown_text_does_not_teach_rest(app.world());
     assert!(
         app.world()
             .resource::<QuestJournal>()
@@ -112,6 +113,7 @@ fn an_early_core_in_storage_advances_to_turn_in_on_the_first_meeting() {
     press_interact(&mut app);
     press_key(&mut app, KeyCode::Enter);
     assert_nemi_reply(app.world(), EARLY_CORE_STORED);
+    assert_shown_text_does_not_teach_rest(app.world());
     let journal = app.world().resource::<QuestJournal>();
     assert!(journal.expects(QuestAction::ReturnedCore));
     assert!(!journal.beacon_powered());
@@ -131,6 +133,7 @@ fn return_stored_core(app: &mut App, supplies: &mut Inventory) {
     press_key(app, KeyCode::Enter);
     let world = app.world();
     assert_nemi_reply(world, CORE_RETURNED);
+    assert_shown_text_teaches_rest(world);
     assert!(world.resource::<QuestJournal>().is_complete(LAST_LIGHT));
     assert_eq!(
         world.actor_data::<Inventory>().count(ItemKind::BeaconCore),
@@ -148,7 +151,8 @@ fn installing_the_core_consumes_it_once_and_requires_the_solo_objective() {
     install_core(&mut journal, &mut inventory);
     assert_eq!(inventory.count(ItemKind::BeaconCore), 1);
     journal.record(QuestAction::AttackedNemi);
-    install_core(&mut journal, &mut inventory);
+    assert_eq!(install_core(&mut journal, &mut inventory), BEACON_RESTORED);
+    assert_teaches_rest_at_the_tent_cot(dialogue::test_catalog().notice_text(BEACON_RESTORED));
     assert!(journal.beacon_powered());
     assert_eq!(inventory.count(ItemKind::BeaconCore), 0);
     assert!(inventory.add(ItemKind::BeaconCore, 1, crate::content::test_items()));
@@ -459,6 +463,7 @@ fn the_player_can_collect_the_core_and_turn_it_in_at_the_first_meeting() {
         0
     );
     assert_nemi_reply(world, EARLY_CORE_RETURNED);
+    assert_shown_text_teaches_rest(world);
 }
 
 fn shows_topic(app: &mut App, id: &str) -> bool {
@@ -482,6 +487,34 @@ fn assert_nemi_reply(world: &World, reply: dialogue::ReplyId) {
     assert_eq!(
         world.resource::<Dialogue>().text(),
         Some(nemi_profile(world).reply_text(reply))
+    );
+}
+
+fn assert_teaches_rest_at_the_tent_cot(text: &str) {
+    let lower = text.to_ascii_lowercase();
+    assert!(
+        lower.contains("cot") && lower.contains("starting tent"),
+        "a successful beacon route must teach resting at the cot in the starting tent: {text}"
+    );
+}
+
+fn assert_shown_text_teaches_rest(world: &World) {
+    assert_teaches_rest_at_the_tent_cot(
+        world
+            .resource::<Dialogue>()
+            .text()
+            .expect("the shown reply text"),
+    );
+}
+
+fn assert_shown_text_does_not_teach_rest(world: &World) {
+    let text = world
+        .resource::<Dialogue>()
+        .text()
+        .expect("the shown reply text");
+    assert!(
+        !text.to_ascii_lowercase().contains("starting tent"),
+        "an unsuccessful beacon reply must not teach resting yet: {text}"
     );
 }
 
