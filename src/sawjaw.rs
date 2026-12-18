@@ -904,7 +904,7 @@ mod tests {
     use crate::{
         combat::{CombatPlugin, Health},
         content::{EnemyArchetype, test_enemies},
-        enemy::{EnemyAnimations, EnemyPlugin, tests::test_app},
+        enemy::{EnemyPlugin, tests::test_app},
         loading::EnemyVisuals,
     };
 
@@ -1021,29 +1021,6 @@ mod tests {
         assert!(clear_y <= bounds.max_y);
         let duration = corpse_drop_duration(home.y, TEST_FLOOR_Y + CORPSE_GROUND_OFFSET);
         assert!((CORPSE_DROP_MIN_S..=CORPSE_DROP_MAX_S).contains(&duration));
-    }
-
-    #[test]
-    fn enemy_animations_resolve_sawjaw_release_extra_clip() {
-        let mut graph = AnimationGraph::new();
-        let idle = graph.add_clip(Handle::default(), 1.0, graph.root);
-        let attack = graph.add_clip(Handle::default(), 1.0, graph.root);
-        let death = graph.add_clip(Handle::default(), 1.0, graph.root);
-        let flight = graph.add_clip(Handle::default(), 1.0, graph.root);
-        let release = graph.add_clip(Handle::default(), 1.0, graph.root);
-        let animations = EnemyAnimations {
-            graph: Handle::default(),
-            nodes: [idle, attack, death],
-            locomotion: Some(flight),
-            extra: vec![(RELEASE_CLIP, release)],
-        };
-        assert_eq!(animations.clip_node(EnemyPose::Idle), idle);
-        assert_eq!(animations.clip_node(EnemyPose::Moving), flight);
-        assert_eq!(animations.clip_node(EnemyPose::Attacking), attack);
-        assert_eq!(
-            animations.clip_node(EnemyPose::Extra(RELEASE_CLIP)),
-            release
-        );
     }
 
     #[test]

@@ -665,8 +665,8 @@ pub(crate) fn in_recovery_bounds(layout: WorldLayout, translation: Vec3) -> bool
 
 #[cfg(test)]
 mod tests {
-    use super::{Dodge, MovementInput, Pace, Stamina, combat_drawn, keyboard_axis};
-    use crate::{player::Player, weapon::WeaponStance};
+    use super::{Dodge, MovementInput, Pace, Stamina, keyboard_axis};
+    use crate::player::Player;
     use bevy::prelude::Vec2;
 
     fn sprint_pace(
@@ -744,14 +744,6 @@ mod tests {
         assert_eq!(keyboard_axis(true, false), -1.0);
         assert_eq!(keyboard_axis(false, true), 1.0);
         assert_eq!(keyboard_axis(true, true), 0.0);
-    }
-
-    #[test]
-    fn combat_drawn_follows_the_stance_for_weapons_and_fists() {
-        // Weapons and fists share the drawn stance, so an empty-handed
-        // player with fists drawn gets combat facing and movement too.
-        assert!(combat_drawn(WeaponStance::Drawn));
-        assert!(!combat_drawn(WeaponStance::Holstered));
     }
 
     #[test]

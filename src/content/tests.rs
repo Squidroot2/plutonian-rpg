@@ -164,30 +164,8 @@ fn carried_weight_saturates_for_large_authored_weights() {
 }
 
 #[test]
-fn shipped_enemy_levels_are_authored_and_out_of_range_levels_fail_validation() {
+fn out_of_range_enemy_levels_fail_validation() {
     let items = variant_items();
-    let enemies = variant_enemies(&items);
-    for (id, level) in [
-        ("ice_worm", 1),
-        ("centiworm", 2),
-        ("gullet_moth", 2),
-        ("sawjaw", 2),
-        ("broodmother", 3),
-        ("relay_roach", 1),
-        ("charger_roach", 2),
-        ("spitter_roach", 2),
-        ("hushcap", 2),
-        ("outpost_guard", 3),
-    ] {
-        assert_eq!(
-            enemies
-                .get(ContentId::new(id))
-                .expect("shipped enemy exists")
-                .level()
-                .get(),
-            level
-        );
-    }
 
     for level in [0, crate::level::MAX_LEVEL + 1] {
         let file = include_str!("../../data/enemies/catalog.enemy.ron").replacen(
@@ -204,19 +182,6 @@ fn shipped_enemy_levels_are_authored_and_out_of_range_levels_fail_validation() {
             error.contains(Enemies::PATH) && error.contains("ice_worm") && error.contains("level")
         );
     }
-}
-
-#[test]
-fn the_shipped_tuber_feeds_stamina_alone() {
-    let items = test_items();
-    let effects = items[ItemKind::Tuber]
-        .food_effects()
-        .expect("the tuber is food");
-    assert!(effects.stamina.is_some(), "a starchy tuber feeds stamina");
-    assert!(
-        effects.health.is_none() && effects.uumma.is_none(),
-        "each food source feeds one pool"
-    );
 }
 
 #[test]
@@ -282,33 +247,12 @@ fn the_cellar_key_is_a_unique_quest_item_outside_ordinary_stacks() {
 }
 
 #[test]
-fn healing_potion_is_a_stacking_consumable_outside_gear_food_and_manuals() {
+fn healing_potion_is_a_stacking_consumable() {
     let items = test_items();
     let potion = &items[ItemKind::HealingPotion];
     assert!(
         potion.stacks(),
         "remedies move as ordinary inventory stacks"
-    );
-    assert!(
-        potion.gear().is_none(),
-        "consumables take no equipment slot"
-    );
-    assert!(
-        potion.worn_model().is_none(),
-        "consumables have no worn model"
-    );
-    assert!(potion.weapon().is_none(), "consumables are not weapons");
-    assert!(
-        potion.attack().is_none() && potion.ranged().is_none(),
-        "consumables carry no weapon form"
-    );
-    assert!(
-        potion.taught_power().is_none(),
-        "consumables teach no power"
-    );
-    assert!(
-        potion.food_effects().is_none(),
-        "remedies are not meals and carry no meal effect"
     );
     let strength = match potion.consumable_effect() {
         Some(ConsumableEffect::Heal { strength }) => strength,

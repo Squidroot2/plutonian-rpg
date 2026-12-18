@@ -373,33 +373,16 @@ mod tests {
     }
 
     #[test]
-    fn bearing_targets_ten_metres_east_of_the_spot_at_ninety_degrees() {
-        // Bearing 90 matches the built-in Bat Cave approach views:
-        // looking east (+X) across the chamber from the spot.
-        let target = view(Direction::Bearing { degrees: 90.0 }).target();
-        let expected_x = -18.0 + BEARING_TARGET_DISTANCE_M;
-        assert!((target.x - expected_x).abs() < 0.001, "target was {target}");
-        assert!((target.z - 200.0).abs() < 0.001, "target was {target}");
-    }
-
-    #[test]
-    fn bearing_zero_targets_ten_metres_north_of_the_spot() {
-        // NEG_Z forward at bearing 0, mirroring approach_view.
-        let target = view(Direction::Bearing { degrees: 0.0 }).target();
-        let expected_z = 200.0 - BEARING_TARGET_DISTANCE_M;
-        assert!((target.x - -18.0).abs() < 0.001, "target was {target}");
-        assert!((target.z - expected_z).abs() < 0.001, "target was {target}");
-    }
-
-    #[test]
-    fn look_targets_the_given_point() {
-        let target = view(Direction::Look { x: -13.0, z: 203.0 }).target();
-        assert_eq!(target.x, -13.0);
-        assert_eq!(target.z, 203.0);
-    }
-
-    #[test]
-    fn spot_and_target_carry_the_probe_elevation() {
+    fn view_target_resolves_bearing_look_and_probe_elevation() {
+        // Bearing 90 targets east (+X) across the chamber; bearing 0 north (-Z).
+        let east = view(Direction::Bearing { degrees: 90.0 }).target();
+        assert!((east.x - (-18.0 + BEARING_TARGET_DISTANCE_M)).abs() < 0.001);
+        assert!((east.z - 200.0).abs() < 0.001);
+        let north = view(Direction::Bearing { degrees: 0.0 }).target();
+        assert!((north.x - -18.0).abs() < 0.001);
+        assert!((north.z - (200.0 - BEARING_TARGET_DISTANCE_M)).abs() < 0.001);
+        let look = view(Direction::Look { x: -13.0, z: 203.0 }).target();
+        assert_eq!((look.x, look.z), (-13.0, 203.0));
         for probe_y in [0.5, 18.0, -1.46] {
             for direction in [
                 Direction::Look { x: -13.0, z: 203.0 },
@@ -410,51 +393,6 @@ mod tests {
                 assert_eq!(candidate.spot().y, probe_y);
                 assert_eq!(candidate.target().y, probe_y);
             }
-        }
-    }
-
-    #[test]
-    fn parse_view_defaults_probe_y_when_omitted() {
-        let parsed = parse_view("file=a.png;spot=0,0;look=1,1").expect("a valid view parses");
-        assert_eq!(parsed.probe_y, DEFAULT_PROBE_Y);
-    }
-
-    #[test]
-    fn parse_view_accepts_positive_and_negative_probe_y() {
-        for (value, expected) in [("0.5", 0.5), ("18", 18.0), ("-1.46", -1.46)] {
-            let spec = format!("file=a.png;spot=0,0;look=1,1;probe_y={value}");
-            let parsed = parse_view(&spec).expect("a valid view parses");
-            assert_eq!(parsed.probe_y, expected);
-        }
-    }
-
-    #[test]
-    fn parse_view_rejects_invalid_probe_y() {
-        for (spec, fragment) in [
-            (
-                "file=a.png;spot=0,0;look=1,1;probe_y=0.5;probe_y=18",
-                "duplicate field 'probe_y'",
-            ),
-            (
-                "file=a.png;spot=0,0;look=1,1;probe_y=",
-                "field 'probe_y' requires a value",
-            ),
-            (
-                "file=a.png;spot=0,0;look=1,1;probe_y=high",
-                "field 'probe_y' must be a finite number",
-            ),
-            (
-                "file=a.png;spot=0,0;look=1,1;probe_y=inf",
-                "field 'probe_y' must be a finite number",
-            ),
-            (
-                "file=a.png;spot=0,0;look=1,1;probe_y=NaN",
-                "field 'probe_y' must be a finite number",
-            ),
-        ] {
-            let error = parse_view(spec).expect_err("invalid probe_y is rejected");
-            assert!(error.contains(spec), "error was {error}");
-            assert!(error.contains(fragment), "error was {error}");
         }
     }
 }

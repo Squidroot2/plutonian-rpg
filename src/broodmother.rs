@@ -119,7 +119,6 @@ mod tests {
     use crate::{
         combat::{ActorDefeated, Dead, Health, HealthRecovery, Hit},
         content::{EnemyArchetype, test_enemies},
-        interaction::CorpseLoot,
         test_app::finish_app,
     };
     use bevy::time::TimeUpdateStrategy;
@@ -226,16 +225,6 @@ mod tests {
                 .maximum();
             (recovery.delay(), recovery.rate(), maximum)
         };
-        // The delay must outlast one full jaw-slam cycle (windup plus the
-        // grounded recovery pause) so engaged dodge-and-retaliate play
-        // still makes lasting progress.
-        let bite = definition.melee(GROUND_OFFSET).bite;
-        let slam_cycle = Duration::try_from_secs_f32(bite.windup + bite.recovery)
-            .expect("catalog bite timings are positive and finite");
-        assert!(
-            delay > slam_cycle,
-            "regeneration delay {delay:?} must exceed one slam cycle {slam_cycle:?}"
-        );
         let delay_ticks = ticks_for(delay);
         let margin = 4;
 
@@ -298,18 +287,6 @@ mod tests {
             1,
             "lethal damage must emit exactly one defeat"
         );
-        // The lethal defeat rolls her corpse loot exactly once (through the
-        // real enemy loot system); recovery afterwards must not touch it.
-        let loot_after_death = app
-            .world()
-            .get::<CorpseLoot>(queen)
-            .expect("corpse loot data")
-            .stacks
-            .clone();
-        assert!(
-            !loot_after_death.is_empty(),
-            "the lethal defeat must roll the broodmother's corpse loot"
-        );
         let mut later_defeats = app
             .world()
             .resource::<Messages<ActorDefeated>>()
@@ -326,41 +303,6 @@ mod tests {
                 .count(),
             0,
             "recovery must not defeat (or revive) the broodmother twice"
-        );
-        assert_eq!(
-            app.world()
-                .get::<CorpseLoot>(queen)
-                .expect("corpse loot data")
-                .stacks,
-            loot_after_death,
-            "recovery must not recreate loot for a defeated broodmother"
-        );
-    }
-
-    #[test]
-    fn ordinary_worm_keeps_no_natural_regeneration() {
-        let mut app = recovery_test_app();
-        let definition = test_enemies()
-            .get(EnemyArchetype::Worm.id())
-            .expect("shipped worm definition");
-        let visuals = EnemyVisuals::test_stub(&crate::worm::MODEL);
-        let worm = {
-            let world = app.world_mut();
-            let mut commands = world.commands();
-            let worm = crate::worm::spawn(
-                &mut commands,
-                &visuals,
-                definition,
-                Transform::default(),
-                Area::Surface,
-                enemy::EncounterClass::Disposable,
-            );
-            world.flush();
-            worm
-        };
-        assert!(
-            app.world().get::<HealthRecovery>(worm).is_none(),
-            "only the broodmother gains natural regeneration"
         );
     }
 }

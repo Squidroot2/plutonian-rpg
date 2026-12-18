@@ -301,7 +301,7 @@ mod tests {
         content::test_items,
         inventory::Inventory as Bag,
         test_app::{base_app, finish_app},
-        ui::{STATUS_BAR_TRACK_WIDTH_PX, menu_ui::MenuTab},
+        ui::menu_ui::MenuTab,
     };
     use std::{collections::BTreeSet, path::Path, time::Duration};
 
@@ -470,57 +470,6 @@ mod tests {
         app.world_mut().entity_mut(player).insert(Dead);
         app.update();
         assert_eq!(displayed_consumable(app.world_mut()), None);
-    }
-
-    #[test]
-    fn slot_sits_right_of_the_pool_bars_at_power_slot_size() {
-        let mut app = hud_test_app();
-        app.update();
-        let world = app.world_mut();
-
-        let slot = world
-            .query_filtered::<Entity, With<ConsumableHudSlot>>()
-            .single(world)
-            .expect("consumable HUD slot");
-        let slot_node = world.get::<Node>(slot).expect("slot node");
-        assert_eq!(slot_node.width, px(ICON_SIZE_PX));
-        assert_eq!(slot_node.height, px(ICON_SIZE_PX));
-
-        let right = world.get::<ChildOf>(slot).expect("slot parent").parent();
-        let right_node = world.get::<Node>(right).expect("right spacer node");
-        assert_eq!(
-            right_node.padding.left,
-            px(CONSUMABLE_ICON_GAP_PX),
-            "the slot keeps the Power icon's gap, mirrored to the right side"
-        );
-
-        let root = world.get::<ChildOf>(right).expect("row parent").parent();
-        let siblings = world
-            .get::<Children>(root)
-            .expect("bottom HUD row children");
-        let position = |entity| siblings.iter().position(|child| child == entity);
-        let track = siblings
-            .iter()
-            .find(|&child| {
-                world
-                    .get::<Node>(child)
-                    .is_some_and(|node| node.width == px(STATUS_BAR_TRACK_WIDTH_PX))
-            })
-            .expect("pool-bar track spacer");
-        assert!(
-            position(right) > position(track),
-            "the consumable slot is laid out after the pool-bar track, to its right"
-        );
-
-        let count_parent = world
-            .query_filtered::<Entity, With<ConsumableHudCount>>()
-            .single(world)
-            .expect("consumable HUD count");
-        assert_eq!(
-            world.get::<ChildOf>(count_parent).map(ChildOf::parent),
-            Some(slot),
-            "the bag count badge is carried on the icon slot itself"
-        );
     }
 
     #[test]

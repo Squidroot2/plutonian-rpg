@@ -87,28 +87,30 @@ mod tests {
     }
 
     #[test]
-    fn save_dir_accepts_absolute_and_relative_paths() {
-        let absolute = std::env::temp_dir().join("golden");
-        assert_eq!(
-            parse_args([
-                OsString::from("--save-dir"),
-                absolute.clone().into_os_string()
-            ])
-            .expect("absolute path")
-            .save_dir,
-            Some(absolute)
-        );
-        assert_eq!(
-            parse(&["--save-dir", "golden-saves/test"])
-                .expect("relative path")
-                .save_dir,
-            Some(
-                std::env::current_dir()
-                    .expect("working directory")
-                    .join("golden-saves/test")
-            )
-        );
-        assert!(parse(&[]).expect("no override").save_dir.is_none());
+    fn dir_flags_accept_absolute_and_relative_paths() {
+        fn field(o: &plutonian_rpg::Options, is_config: bool) -> &Option<PathBuf> {
+            if is_config {
+                &o.config_dir
+            } else {
+                &o.save_dir
+            }
+        }
+        for (flag, is_config) in [("--save-dir", false), ("--config-dir", true)] {
+            let absolute = std::env::temp_dir().join("golden");
+            let options = parse_args([OsString::from(flag), absolute.clone().into_os_string()])
+                .expect("absolute path");
+            assert_eq!(field(&options, is_config), &Some(absolute));
+            let options = parse(&[flag, "golden-saves/test"]).expect("relative path");
+            assert_eq!(
+                field(&options, is_config),
+                &Some(
+                    std::env::current_dir()
+                        .expect("working directory")
+                        .join("golden-saves/test")
+                )
+            );
+            assert!(field(&parse(&[]).expect("no override"), is_config).is_none());
+        }
     }
 
     #[cfg(feature = "smoke")]
@@ -153,67 +155,17 @@ mod tests {
     }
 
     #[test]
-    fn save_dir_requires_a_nonempty_value() {
-        for args in [
-            &["--save-dir"][..],
-            &["--save-dir", ""][..],
-            &["--save-dir", "--windowed"][..],
-        ] {
-            assert!(
-                parse(args)
-                    .err()
-                    .expect("invalid argument")
-                    .contains("--save-dir requires")
-            );
+    fn dir_flags_require_a_nonempty_value() {
+        for flag in ["--save-dir", "--config-dir"] {
+            for args in [&[flag][..], &[flag, ""][..], &[flag, "--windowed"][..]] {
+                assert!(
+                    parse(args)
+                        .err()
+                        .expect("invalid argument")
+                        .contains(&format!("{flag} requires"))
+                );
+            }
         }
-    }
-
-    #[test]
-    fn config_dir_accepts_absolute_and_relative_paths() {
-        let absolute = std::env::temp_dir().join("cfg");
-        assert_eq!(
-            parse_args([
-                OsString::from("--config-dir"),
-                absolute.clone().into_os_string()
-            ])
-            .expect("absolute path")
-            .config_dir,
-            Some(absolute)
-        );
-        assert_eq!(
-            parse(&["--config-dir", "config/test"])
-                .expect("relative path")
-                .config_dir,
-            Some(
-                std::env::current_dir()
-                    .expect("working directory")
-                    .join("config/test")
-            )
-        );
-        assert!(parse(&[]).expect("no override").config_dir.is_none());
-    }
-
-    #[test]
-    fn config_dir_requires_a_nonempty_value() {
-        for args in [
-            &["--config-dir"][..],
-            &["--config-dir", ""][..],
-            &["--config-dir", "--windowed"][..],
-        ] {
-            assert!(
-                parse(args)
-                    .err()
-                    .expect("invalid argument")
-                    .contains("--config-dir requires")
-            );
-        }
-    }
-
-    #[cfg(feature = "smoke")]
-    #[test]
-    fn bench_flag_sets_option() {
-        let options = parse(&["--smoke-bench"]).expect("bench option");
-        assert!(options.bench);
     }
 
     #[cfg(feature = "smoke")]

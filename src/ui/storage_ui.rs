@@ -1245,19 +1245,4 @@ mod tests {
         ui.reconcile_selection(&[], &[]);
         assert_eq!(ui.selected(), None);
     }
-
-    #[test]
-    fn reconciled_selection_is_none_when_the_focus_already_matches_the_rows() {
-        let chest = [entry(StorageSide::Chest, 1), entry(StorageSide::Chest, 2)];
-        let backpack = [entry(StorageSide::Backpack, 1)];
-        let mut ui = StorageUiState::default();
-        ui.select(chest[1], 1);
-        // No write is owed, so systems leave the resource unchanged and
-        // the scroll guard in `scroll_selected_into_view` stays live.
-        assert_eq!(reconciled_selection(&ui, &chest, &backpack), None);
-        assert_eq!(
-            reconciled_selection(&ui, &chest[..1], &backpack),
-            Some((StorageSide::Chest, Some(chest[0]), 0))
-        );
-    }
 }

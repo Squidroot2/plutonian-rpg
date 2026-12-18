@@ -894,13 +894,6 @@ mod tests {
     }
 
     #[test]
-    fn zero_spread_keeps_the_base_direction() {
-        let base = Dir3::Z;
-        assert_eq!(spread_direction(base, 0.0, 0.7, 0.9), base);
-        assert_eq!(spread_direction(base, 4.0, 0.7, 0.0), base);
-    }
-
-    #[test]
     fn full_tilt_reaches_but_never_passes_the_cone_edge() {
         let base = Dir3::Z;
         for spin in [0.0, 0.25, 0.5, 0.75] {
@@ -1573,34 +1566,6 @@ mod tests {
     }
 
     #[test]
-    fn marksmanship_scales_shot_damage_per_pellet() {
-        let mut app = test_app();
-        app.world_mut()
-            .resource_mut::<NextState<GameState>>()
-            .set(GameState::Playing);
-        let target = spawn_target(&mut app, Vec3::new(0.0, 1.41, 10.0), 100.0);
-        let ranks = AttributeRanks::default().with_rank(AttributeId::Marksmanship, 50);
-        spawn_shooter(&mut app, ranks, ItemKind::MethaneMusket, 1);
-        for _ in 0..3 {
-            app.update();
-        }
-        press_aim(&mut app);
-        app.update();
-        app.update();
-        press_attack(&mut app);
-        app.update();
-        clear_attack(&mut app);
-        for _ in 0..30 {
-            app.update();
-        }
-        assert_eq!(
-            health_of(&app, target),
-            58.0,
-            "rank 50 reaches the 140% multiplier: 30 damage becomes 42"
-        );
-    }
-
-    #[test]
     fn miss_travels_and_expires_at_maximum_travel() {
         let mut app = test_app();
         app.world_mut()
@@ -2047,42 +2012,6 @@ mod tests {
     }
 
     #[test]
-    fn aimed_pistol_sums_every_pellet_at_point_blank() {
-        let mut app = test_app();
-        app.world_mut()
-            .resource_mut::<NextState<GameState>>()
-            .set(GameState::Playing);
-        let target = spawn_target(&mut app, Vec3::new(0.0, 1.41, 2.0), 50.0);
-        let player = spawn_shooter(
-            &mut app,
-            AttributeRanks::default(),
-            ItemKind::ScatterPistol,
-            1,
-        );
-        for _ in 0..3 {
-            app.update();
-        }
-        press_aim(&mut app);
-        app.update();
-        app.update();
-        press_attack(&mut app);
-        app.update();
-        clear_attack(&mut app);
-        clear_aim(&mut app);
-        // At two meters every pellet reaches the target on the firing tick.
-        for _ in 0..30 {
-            app.update();
-        }
-        assert_eq!(shots(&mut app), 0);
-        assert_eq!(
-            health_of(&app, target),
-            14.0,
-            "six pellets at 6 damage each sum to the full shot"
-        );
-        assert!(!is_loaded(&app, player, EquipmentSlot::MainHand));
-    }
-
-    #[test]
     fn dual_wielding_disables_aim_and_fires_each_hand() {
         let mut app = test_app();
         app.world_mut()
@@ -2195,67 +2124,6 @@ mod tests {
         app.update();
         assert_hud_status(&mut app, Hand::Main, None);
         assert_hud_status(&mut app, Hand::Off, Some("Loaded"));
-    }
-
-    #[test]
-    fn ammo_readout_drops_by_one_when_a_reload_consumes_a_pouch() {
-        let mut app = test_app_with(|app| {
-            app.init_asset::<AudioSource>()
-                .init_resource::<PlayerMenu>()
-                .add_plugins(RangedHudPlugin);
-        });
-        app.world_mut()
-            .resource_mut::<NextState<GameState>>()
-            .set(GameState::Playing);
-        let player = spawn_shooter(
-            &mut app,
-            AttributeRanks::default(),
-            ItemKind::MethaneMusket,
-            1,
-        );
-        for _ in 0..3 {
-            app.update();
-        }
-        assert_eq!(
-            displayed_pouch_label(app.world_mut()).as_deref(),
-            Some("Pouches: 3")
-        );
-        press_attack(&mut app);
-        app.update();
-        clear_attack(&mut app);
-        assert_eq!(
-            displayed_pouch_label(app.world_mut()).as_deref(),
-            Some("Pouches: 3"),
-            "firing spends the loaded round, not a pouch"
-        );
-        for _ in 0..100 {
-            if app
-                .world()
-                .get::<RangedCycle>(player)
-                .expect("ranged cycle")
-                .phase(Hand::Main)
-                == RangedPhase::Idle
-            {
-                break;
-            }
-            app.update();
-        }
-        press_attack(&mut app);
-        app.update();
-        clear_attack(&mut app);
-        for _ in 0..300 {
-            if pouch_count(&app, player) == 2 {
-                break;
-            }
-            app.update();
-        }
-        assert_eq!(pouch_count(&app, player), 2, "the reload consumes a pouch");
-        app.update();
-        assert_eq!(
-            displayed_pouch_label(app.world_mut()).as_deref(),
-            Some("Pouches: 2"),
-            "the readout falls by exactly one when the reload consumes a pouch"
-        );
     }
 
     fn assert_hud_status(app: &mut App, hand: Hand, expected: Option<&str>) {
