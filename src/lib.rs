@@ -70,6 +70,8 @@ mod terrain;
 #[cfg(test)]
 pub(crate) mod test_app;
 mod trading;
+/// Pure sustained-travel calculations shared by the balance simulator and live tuning trials.
+pub mod travel;
 mod ui;
 mod weapon;
 mod world;

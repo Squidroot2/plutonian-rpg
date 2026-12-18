@@ -25,7 +25,8 @@ pub(crate) use super::movement::in_recovery_bounds;
 use super::movement::{AIR_CONTROL_ACCEL_MPS2, SPRINT_SPEED};
 pub(crate) use super::movement::{
     DODGE_KEY, Dodge, MovementInput, PLAYER_COLLIDER_LENGTH, PLAYER_COLLIDER_RADIUS,
-    PLAYER_GROUND_OFFSET, Pace, Stamina, face_camera, input, movement,
+    PLAYER_GROUND_OFFSET, Pace, SPRINT_STAMINA_PER_SECOND, Stamina, WALK_STAMINA_RECOVERY_FACTOR,
+    face_camera, input, movement,
 };
 use super::movement::{FootstepCadence, footsteps};
 pub(crate) use animation::{

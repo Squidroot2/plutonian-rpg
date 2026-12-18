@@ -350,10 +350,10 @@ impl PriceMultiplier {
     }
 }
 
-const RESOURCE_MAXIMUM_BASE: u16 = 60;
-const RESOURCE_MAXIMUM_PER_RANK: u16 = 4;
+pub(crate) const RESOURCE_MAXIMUM_BASE: u16 = 60;
+pub(crate) const RESOURCE_MAXIMUM_PER_RANK: u16 = 4;
 const HEALTH_RECOVERY_RATE: f64 = 0.10;
-const STAMINA_RECOVERY_RATE: f64 = 0.25;
+pub(crate) const STAMINA_RECOVERY_RATE: f64 = 0.25;
 const UUMMA_RECOVERY_RATE: f64 = 0.05;
 
 pub(crate) struct AttributeEffects {
@@ -426,6 +426,10 @@ impl AttributeEffects {
 
     pub(crate) fn ranged_multiplier(&self) -> RangedDamageMultiplier {
         self.ranged
+    }
+
+    pub(crate) fn movement_costs(&self) -> MovementCosts {
+        self.costs
     }
 
     fn describe(&self, id: AttributeId) -> String {
