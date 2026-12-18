@@ -9,6 +9,7 @@ use crate::{
     dialogue::Dialogue,
     interaction::{InteractionTarget, Nearby},
     player::Player,
+    quest::{INN_INFESTATION, QuestAction, QuestJournal},
     save::{CROSSING_INN_BED, RespawnClock, RunSave, STARTING_TENT_BED, checkpoint_origin},
     trading::Scrip,
     ui::death_screen::ContinueAfterDeath,
@@ -86,6 +87,7 @@ pub(super) fn drive(
     mut commands: SmokeCommands,
     mut hits: MessageWriter<Hit>,
     run: Res<SmokeRun>,
+    mut journal: ResMut<QuestJournal>,
     mut exit: MessageWriter<AppExit>,
 ) {
     let (entity, controller, mut transform, mut scrip) = player.into_inner();
@@ -146,6 +148,19 @@ pub(super) fn drive(
         WorldCheck::InnTeleport => {
             transform.translation = inn_approach();
             scrip.0 = STAGED_SCRIP;
+            // The inn bed refuses sleep until the stores hand-in
+            // completes; stage that completion so the smoke covers
+            // both inn choices. The hunt itself is covered headlessly.
+            if !journal.is_complete(INN_INFESTATION) {
+                for action in [
+                    QuestAction::AcceptedInnInfestation,
+                    QuestAction::DefeatedInnStoreroomRoach,
+                    QuestAction::ClearedInnCellarRoaches,
+                    QuestAction::ReportedInnInfestation,
+                ] {
+                    journal.record(action);
+                }
+            }
             *phase = WorldCheck::InnApproach;
         }
         WorldCheck::InnApproach if controller.grounded && at_bed(&nearby) => {

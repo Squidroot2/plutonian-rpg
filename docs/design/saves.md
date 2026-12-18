@@ -252,6 +252,13 @@ so the allocation a player confirms is the allocation the morning
    Both choices require a living player;
    the save path also requires no pending state transition, as today.
    A refused bed offers no allocation screen and changes nothing.
+   The crossing inn bed is refused the same way —
+   with no day, healing, rest record, or checkpoint change —
+   until the *Something in the Stores* hand-in completes;
+   interaction shows a contextual notice for the refusal,
+   and the sleep systems refuse the execution silently as well.
+   Tent sleep, checkpoint restoration, and loadings at the inn bed
+   are independent of the gate.
    The selected bed and action are preserved through the night
    and revalidated at commit.
 
@@ -618,6 +625,10 @@ with the other Areas reconstructed as absent records from the checkpoint.
 Both sleep systems accept a valid bed in the player's current Area:
 **Sleep and Save** requires the bed's stable identity to resolve to that Area,
 and **Sleep** resolves the bed's Area from its identity or owning Area instance.
+The crossing inn bed is the one shipped exception:
+both systems refuse it until the infestation hand-in completes,
+and accept both choices freely forever after,
+including after the keeper's death.
 A bed save merges resident capture with the checkpoint view of absent Area records,
 including Nemi, guard hostility, and merchants when the Surface is absent,
 and commits sleep effects to resident entities and absent records

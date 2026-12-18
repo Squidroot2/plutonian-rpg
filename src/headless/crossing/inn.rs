@@ -8,20 +8,25 @@ use crate::{
     combat::{Dead, Health, Hit},
     content::{ContentId, Items, Locations, NpcId},
     crafting::KnownRecipes,
-    dialogue::{Dialogue, DialogueContextMut, Page, ReplyId, Screen},
+    dialogue::{Dialogue, DialogueCatalog, DialogueContextMut, NoticeId, Page, ReplyId, Screen},
     experience::{DiscoveredLocations, Experience},
     food::{EatFood, Meal},
     headless_harness::{
         SleepMenuChoice, confirm_sleep_choice, encounter, open_sleep_menu, place_player,
         sleep_through_menu, step_until, tap_key, wait_for_playable_area,
     },
-    interaction::{CorpseLoot, InteractionTarget, Nearby, pointer_click},
+    interaction::{
+        CorpseLoot, INN_BED_CELLAR_REMAINS, INN_BED_KEEPER_GONE, INN_BED_RETURN_TO_KEEPER,
+        INN_BED_STOREROOM_REMAINS, INN_BED_TALK_TO_KEEPER, InteractionTarget, Nearby,
+        pointer_click,
+    },
     inventory::{Inventory, ItemKind, Pickup},
     player::{CharacterProgress, PLAYER_GROUND_OFFSET, Player, PlayerName, PlayerWorldExt},
     quest::{INN_INFESTATION, QuestAction, QuestJournal, QuestStatus},
     save::{
         Bed, CROSSING_INN_BED, CheckpointBed, EncounterId, LiveAreaRecords, RespawnClock, RunSave,
-        STARTING_TENT_BED, SaveSlot, TEST_WORM_NEST_BED, checkpoint_origin,
+        STARTING_TENT_BED, SaveAtBed, SaveNotice, SaveSlot, SleepWithoutSaving, TEST_WORM_NEST_BED,
+        checkpoint_origin,
     },
     trading::{Merchant, Scrip, ShopUnlocks},
     ui::loot_ui::LootAction,
@@ -68,6 +73,7 @@ fn tent_save_inn_plain_sleep_death_then_inn_save_and_death_recovery() {
 
     discover_inn(&mut app);
     talk_to_keeper(&mut app);
+    stage_completed_inn_handover(&mut app);
     sleep_at_inn(&mut app);
     let world = app.world();
     assert_eq!(world.resource::<RespawnClock>().day(), day + 1);
@@ -131,6 +137,7 @@ fn save_at_inn_and_die_to_it(
     tent_day: u32,
 ) -> PathBuf {
     discover_inn(app);
+    stage_completed_inn_handover(app);
     app.world_mut().actor_data_mut::<Scrip>().0 = 77;
     assert!(app.world_mut().actor_data_mut::<Inventory>().add(
         ItemKind::Scrap,
@@ -915,6 +922,26 @@ fn talk_to_keeper(app: &mut App) {
     }
 }
 
+/// Stage the completed *Something in the Stores* hand-in so fixtures
+/// can use the inn bed. The hunt and hand-in themselves are covered by
+/// `inn_infestation_full_hunt_hand_in_checkpoint_and_completed_survival`;
+/// this only puts the journal where that road ends.
+fn stage_completed_inn_handover(app: &mut App) {
+    let mut journal = app.world_mut().resource_mut::<QuestJournal>();
+    for action in [
+        QuestAction::AcceptedInnInfestation,
+        QuestAction::DefeatedInnStoreroomRoach,
+        QuestAction::ClearedInnCellarRoaches,
+        QuestAction::ReportedInnInfestation,
+    ] {
+        journal.record(action);
+    }
+    assert!(
+        journal.is_complete(INN_INFESTATION),
+        "the staged hand-in completes the infestation quest"
+    );
+}
+
 fn sleep_at_inn(app: &mut App) {
     let world = app.world_mut();
     let food = ItemKind::Tuber;
@@ -1388,48 +1415,17 @@ fn inn_infestation_full_hunt_hand_in_checkpoint_and_completed_survival() {
     );
     assert_eq!(earned_xp(app.world()), xp_before);
 
-    // The storeroom roach falls on the Surface; the same journal then
-    // waits on the cellar, credited across the Area boundary.
-    let storeroom = encounter(app.world_mut(), EncounterId::Added(roster.storeroom()));
-    defeat_eventually(&mut app, storeroom);
-    step_until(&mut app, 50, |world| {
-        world
-            .resource::<QuestJournal>()
-            .has_occurred(QuestAction::DefeatedInnStoreroomRoach)
-    });
+    clear_inn_storeroom_roach(&mut app);
     assert!(!journal(&app).has_occurred(QuestAction::ClearedInnCellarRoaches));
 
-    place_player(
-        &mut app,
-        crate::crossing::INN_CELLAR_HATCH_RETURN + Vec3::Y * PLAYER_GROUND_OFFSET,
-    );
-    tap_key(&mut app, KeyCode::KeyE, "e");
-    wait_for_playable_area(&mut app, Area::InnCellar);
-    for id in roster.cellar().iter().copied() {
-        app.world_mut().actor_data_mut::<Health>().restore();
-        let cellar_roach = encounter(app.world_mut(), EncounterId::Added(id));
-        defeat_eventually(&mut app, cellar_roach);
-    }
-    step_until(&mut app, 50, |world| {
-        world
-            .resource::<QuestJournal>()
-            .has_occurred(QuestAction::ClearedInnCellarRoaches)
-    });
+    clear_inn_cellar_roaches(&mut app);
     assert_eq!(
         journal(&app).status(INN_INFESTATION),
         Some(QuestStatus::Active),
         "the last kill prompts a return instead of completing the quest"
     );
-    // Back up the hatch and hand in to the living keeper: the catalog
-    // XP lands once, with the hand-in.
-    place_player(
-        &mut app,
-        crate::inn_cellar::ORIGIN
-            + crate::inn_cellar::HATCH_EXIT_LOCAL
-            + Vec3::Y * PLAYER_GROUND_OFFSET,
-    );
-    tap_key(&mut app, KeyCode::KeyE, "e");
-    wait_for_playable_area(&mut app, Area::Surface);
+    // Hand in to the living keeper: the catalog XP lands once, with
+    // the hand-in.
     let reward = journal(&app)
         .completion_reward(INN_INFESTATION)
         .expect("inn infestation reward");
@@ -1509,4 +1505,340 @@ fn inn_infestation_corpse_key_opens_no_quest_when_the_keeper_dies_first() {
     assert!(journal.has_occurred(QuestAction::ReceivedCellarKey));
     assert_eq!(journal.status(INN_INFESTATION), None);
     assert!(!journal.can_start(INN_INFESTATION, QuestAction::AcceptedInnInfestation));
+}
+
+/// Defeat the Surface storeroom roach and wait for the journal credit.
+fn clear_inn_storeroom_roach(app: &mut App) {
+    let roster = crate::content::test_placements()
+        .inn_infestation_roster()
+        .expect("shipped inn infestation roster");
+    let storeroom = encounter(app.world_mut(), EncounterId::Added(roster.storeroom()));
+    defeat_eventually(app, storeroom);
+    step_until(app, 50, |world| {
+        world
+            .resource::<QuestJournal>()
+            .has_occurred(QuestAction::DefeatedInnStoreroomRoach)
+    });
+}
+
+/// Descend through the hatch, defeat every cellar roach in roster
+/// order, and climb back to the Surface.
+fn clear_inn_cellar_roaches(app: &mut App) {
+    let roster = crate::content::test_placements()
+        .inn_infestation_roster()
+        .expect("shipped inn infestation roster");
+    place_player(
+        app,
+        crate::crossing::INN_CELLAR_HATCH_RETURN + Vec3::Y * PLAYER_GROUND_OFFSET,
+    );
+    tap_key(app, KeyCode::KeyE, "e");
+    wait_for_playable_area(app, Area::InnCellar);
+    for id in roster.cellar().iter().copied() {
+        app.world_mut().actor_data_mut::<Health>().restore();
+        let cellar_roach = encounter(app.world_mut(), EncounterId::Added(id));
+        defeat_eventually(app, cellar_roach);
+    }
+    step_until(app, 50, |world| {
+        world
+            .resource::<QuestJournal>()
+            .has_occurred(QuestAction::ClearedInnCellarRoaches)
+    });
+    place_player(
+        app,
+        crate::inn_cellar::ORIGIN
+            + crate::inn_cellar::HATCH_EXIT_LOCAL
+            + Vec3::Y * PLAYER_GROUND_OFFSET,
+    );
+    tap_key(app, KeyCode::KeyE, "e");
+    wait_for_playable_area(app, Area::Surface);
+}
+
+fn inn_save_files(app: &App) -> usize {
+    let Some(directory) = app.world().resource::<SaveSlot>().directory() else {
+        return 0;
+    };
+    fs::read_dir(directory)
+        .map(|entries| {
+            entries
+                .filter_map(Result::ok)
+                .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "save"))
+                .count()
+        })
+        .unwrap_or(0)
+}
+
+/// Hurt and fed, so a sleep would visibly heal and clear the meal:
+/// the refusal assertions can tell a refused night from a slept one.
+fn stage_hurt_and_fed(app: &mut App) {
+    app.world_mut().actor_data_mut::<Health>().set_current(1.0);
+    if app.world().actor_data::<Meal>().has_eaten() {
+        return;
+    }
+    let food = ItemKind::Tuber;
+    assert!(app.world_mut().actor_data_mut::<Inventory>().add(
+        food,
+        1,
+        crate::content::test_items()
+    ));
+    let key = app
+        .world()
+        .actor_data::<Inventory>()
+        .entries_of(food)
+        .next()
+        .expect("staged tuber")
+        .key;
+    app.world_mut().trigger(EatFood(key));
+    assert!(app.world().actor_data::<Meal>().has_eaten());
+}
+
+/// Attempt the inn bed both ways at the current stage: interacting
+/// must show `expected` and open no menu, and direct sleep requests
+/// must change nothing — no day, healing, meal, journal rest, notice,
+/// checkpoint, or save file.
+fn assert_inn_bed_refused(app: &mut App, expected: NoticeId) {
+    stage_hurt_and_fed(app);
+    let approach = checkpoint_origin(CROSSING_INN_BED)
+        .expect("inn checkpoint")
+        .arrival;
+    place_player(app, approach);
+    assert!(
+        matches!(
+            app.world().resource::<Nearby>().0,
+            Some((_, InteractionTarget::Bed))
+        ),
+        "the guest room stays accessible before completion"
+    );
+    // Arriving at the inn settles its discovery record; capture the
+    // baseline only after that one-off journal change has landed.
+    step_until(app, 50, |world| {
+        world
+            .resource::<QuestJournal>()
+            .has_occurred(QuestAction::DiscoveredInn)
+    });
+    let (day, revision, rested, checkpoint, save_notice, files) = {
+        let world = app.world();
+        (
+            world.resource::<RespawnClock>().day(),
+            world.resource::<QuestJournal>().revision(),
+            world
+                .resource::<QuestJournal>()
+                .has_occurred(QuestAction::RestedAtBed),
+            world.resource::<RunSave>().checkpoint().map(ptr::from_ref),
+            world.resource::<SaveNotice>().text,
+            inn_save_files(app),
+        )
+    };
+    let expected_text = app
+        .world()
+        .resource::<DialogueCatalog>()
+        .notice_text(expected)
+        .to_owned();
+    tap_key(app, KeyCode::KeyE, "e");
+    assert_eq!(
+        *app.world().resource::<State<GameState>>().get(),
+        GameState::Playing,
+        "a refused inn bed opens no sleep menu"
+    );
+    assert!(
+        matches!(
+            app.world().resource::<Dialogue>().screen(),
+            Some(Screen::Notice(text)) if text == &expected_text
+        ),
+        "the refusal shows the contextual notice for this stage"
+    );
+    tap_key(app, KeyCode::Escape, "");
+    step_until(app, 50, |world| !world.resource::<Dialogue>().is_open());
+
+    // Execution enforces the same rule if a request gets that far.
+    let bed = app
+        .world_mut()
+        .query::<(Entity, &CheckpointBed)>()
+        .iter(app.world())
+        .find_map(|(entity, bed)| (bed.0 == CROSSING_INN_BED).then_some(entity))
+        .expect("the shipped inn bed");
+    app.world_mut().write_message(SaveAtBed(bed));
+    app.world_mut().write_message(SleepWithoutSaving(bed));
+    app.update();
+    app.update();
+
+    let world = app.world();
+    assert_eq!(world.resource::<RespawnClock>().day(), day, "no day passes");
+    assert_eq!(
+        world.resource::<QuestJournal>().revision(),
+        revision,
+        "no quest rest is recorded"
+    );
+    assert_eq!(
+        world
+            .resource::<QuestJournal>()
+            .has_occurred(QuestAction::RestedAtBed),
+        rested
+    );
+    assert_eq!(
+        world.resource::<RunSave>().checkpoint().map(ptr::from_ref),
+        checkpoint,
+        "the checkpoint is untouched"
+    );
+    assert_eq!(world.resource::<SaveNotice>().text, save_notice);
+    assert_eq!(inn_save_files(app), files, "no save file is written");
+    assert!(
+        !world.actor_data::<Health>().is_full(),
+        "no healing from a refused night"
+    );
+    assert!(
+        world.actor_data::<Meal>().has_eaten(),
+        "the meal is not cleared by a refused night"
+    );
+}
+
+#[test]
+fn inn_bed_refuses_until_hand_in_then_allows_both_choices_forever() {
+    let mut app = playing_game();
+    app.world_mut().actor_data_mut::<PlayerName>().0 = "Inn Bed Gate".into();
+    let approach = checkpoint_origin(CROSSING_INN_BED)
+        .expect("inn checkpoint")
+        .arrival;
+
+    // Before acceptance the keeper has not been asked yet.
+    assert_inn_bed_refused(&mut app, INN_BED_TALK_TO_KEEPER);
+
+    assert_eq!(
+        keeper_dialogue(&mut app, crate::crossing::ask_about_infestation),
+        ReplyId("infestation_briefed")
+    );
+    assert_eq!(
+        keeper_dialogue(&mut app, crate::crossing::accept_infestation),
+        ReplyId("infestation_accepted")
+    );
+    // During the hunt the storeroom roach still stands.
+    assert_inn_bed_refused(&mut app, INN_BED_STOREROOM_REMAINS);
+
+    clear_inn_storeroom_roach(&mut app);
+    // With the storeroom clear the cellar still stands.
+    assert_inn_bed_refused(&mut app, INN_BED_CELLAR_REMAINS);
+
+    clear_inn_cellar_roaches(&mut app);
+    // After the final kill only the return conversation is missing.
+    assert_inn_bed_refused(&mut app, INN_BED_RETURN_TO_KEEPER);
+
+    assert_eq!(
+        keeper_dialogue(&mut app, crate::crossing::report_infestation),
+        ReplyId("infestation_reported")
+    );
+    assert!(journal(&app).is_complete(INN_INFESTATION));
+
+    // Both choices now work, and plain sleep moves no checkpoint.
+    sleep_through_menu(&mut app, approach, "inn bed", SleepMenuChoice::Sleep);
+    let world = app.world();
+    assert!(world.actor_data::<Health>().is_full());
+    assert!(!world.actor_data::<Meal>().has_eaten());
+    assert!(world.resource::<RunSave>().checkpoint().is_none());
+    sleep_through_menu(&mut app, approach, "inn bed", SleepMenuChoice::SleepAndSave);
+    let saved = app
+        .world()
+        .resource::<RunSave>()
+        .checkpoint()
+        .expect("inn checkpoint")
+        .clone();
+    assert_eq!(saved.checkpoint_bed, CROSSING_INN_BED);
+    let checkpoint = ptr::from_ref(
+        app.world()
+            .resource::<RunSave>()
+            .checkpoint()
+            .expect("inn checkpoint"),
+    );
+
+    // Repeated visits stay free, including after loading the save.
+    sleep_through_menu(&mut app, approach, "inn bed", SleepMenuChoice::Sleep);
+    assert!(ptr::eq(
+        checkpoint,
+        ptr::from_ref(
+            app.world()
+                .resource::<RunSave>()
+                .checkpoint()
+                .expect("inn checkpoint")
+        )
+    ));
+    let directory = app
+        .world()
+        .resource::<SaveSlot>()
+        .directory()
+        .expect("test save directory")
+        .to_owned();
+    load_save_file(&mut app, &directory, &newest_save(&directory));
+    assert_at_origin(&app, CROSSING_INN_BED);
+    assert!(journal(&app).is_complete(INN_INFESTATION));
+    sleep_through_menu(&mut app, approach, "inn bed", SleepMenuChoice::Sleep);
+
+    // Keeper death after hand-in leaves the room open.
+    let keeper = innkeeper(app.world_mut());
+    defeat(&mut app, keeper);
+    step_until(&mut app, 50, |world| {
+        world
+            .resource::<QuestJournal>()
+            .is_npc_dead(NpcId::Innkeeper)
+    });
+    assert!(journal(&app).is_complete(INN_INFESTATION));
+    sleep_through_menu(&mut app, approach, "inn bed", SleepMenuChoice::Sleep);
+
+    // Death recovery returns to the inn checkpoint, still complete,
+    // with the bed still open.
+    let player = app.world().player_entity();
+    defeat(&mut app, player);
+    step_until(&mut app, 50, |world| {
+        *world.resource::<State<GameState>>().get() == GameState::GameOver
+    });
+    reload_checkpoint(&mut app);
+    assert_at_origin(&app, CROSSING_INN_BED);
+    assert!(journal(&app).is_complete(INN_INFESTATION));
+    sleep_through_menu(&mut app, approach, "inn bed", SleepMenuChoice::Sleep);
+    fs::remove_dir_all(directory).expect("remove test saves");
+}
+
+#[test]
+fn inn_bed_refuses_when_the_keeper_dies_before_acceptance() {
+    let mut app = playing_game();
+    app.world_mut().actor_data_mut::<PlayerName>().0 = "Inn Bed Keeperless".into();
+    let keeper = innkeeper(app.world_mut());
+    defeat(&mut app, keeper);
+    step_until(&mut app, 50, |world| {
+        world
+            .resource::<QuestJournal>()
+            .is_npc_dead(NpcId::Innkeeper)
+    });
+    assert_eq!(journal(&app).status(INN_INFESTATION), None);
+    assert_inn_bed_refused(&mut app, INN_BED_KEEPER_GONE);
+    // The tent bed stays open on its own terms.
+    sleep_through_menu(
+        &mut app,
+        Vec3::new(9.45, 0.08, -3.55),
+        "tent cot",
+        SleepMenuChoice::Sleep,
+    );
+}
+
+#[test]
+fn inn_bed_refuses_when_keeper_death_fails_the_hunt() {
+    let mut app = playing_game();
+    app.world_mut().actor_data_mut::<PlayerName>().0 = "Inn Bed Failed".into();
+    assert_eq!(
+        keeper_dialogue(&mut app, crate::crossing::ask_about_infestation),
+        ReplyId("infestation_briefed")
+    );
+    assert_eq!(
+        keeper_dialogue(&mut app, crate::crossing::accept_infestation),
+        ReplyId("infestation_accepted")
+    );
+    let keeper = innkeeper(app.world_mut());
+    defeat(&mut app, keeper);
+    step_until(&mut app, 50, |world| {
+        world.resource::<QuestJournal>().status(INN_INFESTATION) == Some(QuestStatus::Failed)
+    });
+    assert_inn_bed_refused(&mut app, INN_BED_KEEPER_GONE);
+    sleep_through_menu(
+        &mut app,
+        Vec3::new(9.45, 0.08, -3.55),
+        "tent cot",
+        SleepMenuChoice::Sleep,
+    );
 }

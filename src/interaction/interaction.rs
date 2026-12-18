@@ -2,7 +2,7 @@ use crate::{
     GameState,
     attributes::{AttributeId, AttributeRanks},
     combat::Dead,
-    content::{CollectedPickups, PlacedPickup, RecipeStation},
+    content::{CollectedPickups, NpcId, PlacedPickup, RecipeStation},
     controls::{Control, Keybinds},
     crafting::ActiveCraftingStation,
     dialogue::{
@@ -12,8 +12,8 @@ use crate::{
     dungeon::{DungeonTarget, UseDungeonTarget},
     inventory::{Inventory, ItemKind, Pickup},
     player::{Player, PlayerRead, PlayerWrite},
-    quest::{QuestAction, QuestJournal},
-    save::{ActiveBed, Bed, CheckpointBed, checkpoint_origin},
+    quest::{INN_INFESTATION, QuestAction, QuestJournal, QuestStatus},
+    save::{ActiveBed, Bed, CROSSING_INN_BED, CheckpointBed, checkpoint_origin},
     storage::{ChestId, WeaponRack},
     trading::{ActiveMerchant, Merchant, ShopUnlocks},
     ui::menu_ui::PlayerMenu,
@@ -123,6 +123,46 @@ pub(crate) const BEACON_NOTICES: &[NoticeId] = &[
     BEACON_SOCKET_EMPTY,
 ];
 
+// Match the inn bed notice IDs in data/dialogue/catalog.dialogue.ron.
+pub(crate) const INN_BED_TALK_TO_KEEPER: NoticeId = NoticeId("inn_bed.talk_to_keeper");
+pub(crate) const INN_BED_STOREROOM_REMAINS: NoticeId = NoticeId("inn_bed.storeroom_remains");
+pub(crate) const INN_BED_CELLAR_REMAINS: NoticeId = NoticeId("inn_bed.cellar_remains");
+pub(crate) const INN_BED_RETURN_TO_KEEPER: NoticeId = NoticeId("inn_bed.return_to_keeper");
+pub(crate) const INN_BED_KEEPER_GONE: NoticeId = NoticeId("inn_bed.keeper_gone");
+pub(crate) const INN_BED_NOTICES: &[NoticeId] = &[
+    INN_BED_TALK_TO_KEEPER,
+    INN_BED_STOREROOM_REMAINS,
+    INN_BED_CELLAR_REMAINS,
+    INN_BED_RETURN_TO_KEEPER,
+    INN_BED_KEEPER_GONE,
+];
+
+/// The refusal notice for the crossing inn bed, or `None` when the
+/// completed *Something in the Stores* hand-in leaves both sleep
+/// choices open. A dead keeper never gets directions to their counter:
+/// their death hides or fails the hunt, and only a completed quest
+/// survives them, so the dead-keeper case is told first.
+pub(crate) fn inn_bed_refusal_notice(quest: &QuestJournal) -> Option<NoticeId> {
+    match quest.status(INN_INFESTATION) {
+        Some(QuestStatus::Completed) => None,
+        Some(QuestStatus::Failed) => Some(INN_BED_KEEPER_GONE),
+        None if quest.is_npc_dead(NpcId::Innkeeper) => Some(INN_BED_KEEPER_GONE),
+        None => Some(INN_BED_TALK_TO_KEEPER),
+        Some(QuestStatus::Active) if quest.is_npc_dead(NpcId::Innkeeper) => {
+            Some(INN_BED_KEEPER_GONE)
+        }
+        Some(QuestStatus::Active) if quest.expects(QuestAction::ReportedInnInfestation) => {
+            Some(INN_BED_RETURN_TO_KEEPER)
+        }
+        Some(QuestStatus::Active)
+            if !quest.has_occurred(QuestAction::DefeatedInnStoreroomRoach) =>
+        {
+            Some(INN_BED_STOREROOM_REMAINS)
+        }
+        Some(QuestStatus::Active) => Some(INN_BED_CELLAR_REMAINS),
+    }
+}
+
 #[derive(Resource, Default)]
 pub(crate) struct LootTarget(pub(crate) Option<Entity>);
 
@@ -144,6 +184,9 @@ impl Plugin for InteractionPlugin {
             .world_mut()
             .resource_mut::<DialogueRegistry>()
             .require_notices(BEACON_NOTICES);
+        app.world_mut()
+            .resource_mut::<DialogueRegistry>()
+            .require_notices(INN_BED_NOTICES);
         app.init_resource::<CollectedPickups>()
             .init_resource::<Nearby>()
             .init_resource::<Dialogue>()
@@ -234,7 +277,10 @@ impl CandidateItem<'_, '_> {
             (InteractionTarget::Craft(station), 0.0)
         // A checkpoint bed is a candidate only in the Area its identity
         // resolves to, matching the sleep systems' dispatch check, so
-        // the menu never opens for a bed that would refuse both choices.
+        // the menu never opens for a bed in another Area. The crossing
+        // inn bed stays a candidate before its quest completes, so the
+        // room stays accessible and `interact` can explain the refusal;
+        // the sleep systems refuse the execution as well.
         // Plain beds belong to the resident instance via `belongs_to`.
         } else if self.bed
             && self.checkpoint.is_none_or(|bed| {
@@ -509,8 +555,21 @@ fn interact(
                 next.set(GameState::Crafting);
             }
             InteractionTarget::Bed if interact_pressed && matches!(*next, NextState::Unchanged) => {
-                bed.0 = Some(entity);
-                next.set(GameState::SleepMenu);
+                // The inn guest room refuses both choices until the
+                // infestation hand-in completes; the notice says what
+                // stands in the way instead of opening the menu.
+                let refusal = candidate
+                    .checkpoint
+                    .is_some_and(|bed| bed.0 == CROSSING_INN_BED)
+                    .then(|| inn_bed_refusal_notice(&quest))
+                    .flatten();
+                match refusal {
+                    Some(notice) => dialogue.show_notice(&catalog, notice),
+                    None => {
+                        bed.0 = Some(entity);
+                        next.set(GameState::SleepMenu);
+                    }
+                }
             }
             _ => (),
         }

@@ -916,6 +916,14 @@ impl QuestJournal {
         self.occurred.contains(&action)
     }
 
+    /// Whether this NPC's death is recorded, from live reactions or a
+    /// restored checkpoint. Gameplay gates that must never direct the
+    /// player to a dead NPC read this instead of trusting quest state,
+    /// which settles from the same deaths a frame later.
+    pub(crate) fn is_npc_dead(&self, npc: NpcId) -> bool {
+        self.dead_npcs.contains(&npc)
+    }
+
     /// Monotonic counter bumped when journal progress changes.
     /// Consumers compare it against a `Local` copy to gate refreshes;
     /// `take_completion_xp` deliberately never bumps it.

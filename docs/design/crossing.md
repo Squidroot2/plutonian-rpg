@@ -68,6 +68,18 @@ The Listening Flats form a separate shelf beyond the gate.
   if the keeper dies first, the key waits in the corpse for normal looting.
   Either path issues the one key,
   and holding it completes no quest objective by itself.
+  Both inn bed choices stay refused until the hand-in completes.
+  The guest room itself stays open,
+  and the bed explains the refusal instead of opening its menu:
+  a notice names what remains — the keeper's briefing,
+  the storeroom or cellar roaches,
+  or the return conversation after the last kill.
+  If the keeper dies before the hand-in,
+  the notice says the room stays shut
+  without directing the player to a conversation that cannot happen,
+  while the starting tent bed stays open on its own terms.
+  Once the hand-in completes,
+  both choices stay free forever, including after the keeper's death.
   Solid cliff meshes extend around the shelf and join the gate shoulders.
   The terrain and its collider scene load together with the outpost before play begins.
 
@@ -96,7 +108,7 @@ Amber overhead lamps light the rack and the bunks in separate pools,
 Both rack slots hold a weapon upright by its grip,
   so a guard can reach a shortsword or a polearm at the same height.
 The player’s own cot in the starting tent is a save point,
-as is the inn bed.
+as is the inn bed once the stores hand-in has earned the guest room.
 
 The bed checkpoint preserves defeated state, defeated poses, and active flee state.
 Living caravan residents load at full health.

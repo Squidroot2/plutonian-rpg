@@ -16,6 +16,15 @@ pub(super) fn record_disposable_deaths(
     }
 }
 
+/// Whether the inn bed's sleep choices are refused: both stay shut
+/// until the *Something in the Stores* hand-in completes the quest,
+/// and stay open forever after, including after the keeper's death.
+/// Interaction explains the refusal; this check is the enforcement,
+/// so a request that reaches execution changes nothing at all.
+fn inn_bed_refuses_sleep(bed: ContentId, journal: &QuestJournal) -> bool {
+    bed == CROSSING_INN_BED && !journal.is_complete(crate::quest::INN_INFESTATION)
+}
+
 /// The first requested bed whose stable identity resolves to the
 /// player's Area. Mismatched and unknown beds never match, so they
 /// never apply sleep effects.
@@ -121,6 +130,9 @@ pub(crate) fn save_at_bed(
     let Some(checkpoint_bed) = select_checkpoint_bed(&requested, &beds, player.area) else {
         return;
     };
+    if inn_bed_refuses_sleep(checkpoint_bed, &journal) {
+        return;
+    }
     // Nemi may be absent with her Area; her checkpoint state then comes
     // from the absent records below instead of a resident capture. When
     // neither source has her, snapshot validation rejects the save and
@@ -383,12 +395,20 @@ pub(super) fn sleep_without_saving(
         return;
     };
     // Only a bed in the player's current Area may apply sleep effects.
-    let Some(_request) = requested
+    let Some(&request) = requested
         .iter()
         .find(|&&entity| bed_area(entity, &beds, &instances) == Some(player.area))
     else {
         return;
     };
+    let gated = beds
+        .get(request)
+        .ok()
+        .and_then(|(checkpoint, _)| checkpoint)
+        .is_some_and(|checkpoint| inn_bed_refuses_sleep(checkpoint.0, &journal));
+    if gated {
+        return;
+    }
     let (next, due) = next_sleep_clock(&clock);
     commit_sleep_effects(
         &mut clock,
