@@ -45,7 +45,7 @@ This replaces ordinary creatures and removes their unlooted corpses in that area
 When you are defeated, your character collapses and the screen fades to black.
 Click **Continue** on the **Game Over** screen to return to your checkpoint bed at full health.
 The game restores the save you loaded or the last bed save you made in that run,
-including its quests, equipment, inventory, chest contents, pickups, and encounters.
+including its quests, tracked quest choices and order, equipment, inventory, chest contents, pickups, and encounters.
 If you have yet to save during a new run, Continue restarts that run from the beginning.
 
 ## Controls and menus
@@ -71,6 +71,35 @@ The map names your latest discovery until you sleep.
 While playing, the HUD label above the compass names your current region
 (such as `OUTPOST / NIVALIS`, `SOUTH BASIN`, `HUSHCAP CAVERNS`, `THE LISTENING FLATS`, or `WORM NEST`),
 falling back to the current area name (`SURFACE` on unnamed surface ground, `THE OLD RELAY` inside the Relay, or `THE WORM NEST` inside the nest).
+
+## Quest Log and tracking
+
+Press L (or open the **Quest** tab in the player menu) to view **Active**, **Completed**, and **Failed** quests.
+Each active quest row carries a tracking checkbox beside its title.
+Click a checkbox to track or untrack that quest on the gameplay HUD without changing which quest's details are displayed;
+click the quest title instead to inspect its directions and completion reward without changing what is tracked.
+Completed and failed rows have no checkbox.
+
+Tracked quests appear in the top right during play,
+newest tracked first,
+showing each quest title with its current objective title in smaller text beneath it.
+Detailed directions and progress counters stay in the Quest Log rather than on the HUD.
+
+You can track up to three active quests at once.
+Tracking a fourth quest — whether you check it manually or a new quest begins while auto-tracking is on — replaces the earliest tracked quest.
+Unchecking and rechecking a quest moves it to the top of the HUD as the newest tracked quest.
+Advancing a quest's objective updates its objective title in place without changing tracked order or re-tracking an unchecked quest.
+Completing or failing a quest removes it from the HUD without filling the empty slot with another active quest.
+
+Newly started quests are tracked automatically by default.
+Open **Settings** from the title or pause menu and toggle **Auto-track new quests** to change whether future quests check themselves when they begin.
+Changing this preference affects only quests that start afterwards,
+never rewrites the quests you are already tracking,
+and persists between sessions while keeping Quest Log checkboxes usable either way.
+
+**Sleep and Save** records which quests are tracked and their order in your checkpoint.
+Loading a save or clicking **Continue** after defeat restores those exact tracked choices and order without auto-tracking quests you had unchecked,
+while plain **Sleep** leaves your saved checkpoint unchanged.
 
 ## Nivalis and the beacon
 

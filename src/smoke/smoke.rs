@@ -6,7 +6,7 @@ use super::{
     inventory::{
         InventorySmoke, InventorySmokePlugin, PreviewViews, assert_preview_visible, click, walk,
     },
-    nemi,
+    nemi, quest_tracking,
     spear::{SpearSmoke, SpearSmokePlugin},
     world,
 };
@@ -86,6 +86,7 @@ impl WallBackstop {
 pub struct SmokePlugin {
     pub arena: bool,
     pub nemi: bool,
+    pub quest_tracking: bool,
     pub bench: bool,
     pub no_screenshots: bool,
 }
@@ -200,6 +201,31 @@ impl Plugin for SmokePlugin {
                         .before(PickingSystems::ProcessInput)
                         .before(crate::ui::pause)
                         .run_if(in_state(GameState::Playing)),
+                );
+        } else if self.quest_tracking {
+            app.init_resource::<quest_tracking::QuestTrackingCheck>()
+                .add_systems(
+                    PreUpdate,
+                    (
+                        quest_tracking::drive_playing
+                            .after(InputSystems)
+                            .before(PickingSystems::ProcessInput)
+                            .before(crate::player::input)
+                            .before(crate::ui::pause)
+                            .run_if(in_state(GameState::Playing)),
+                        quest_tracking::drive_paused
+                            .after(InputSystems)
+                            .before(PickingSystems::ProcessInput)
+                            .before(crate::ui::pause)
+                            .run_if(in_state(GameState::Paused)),
+                        quest_tracking::drive_sleep_menu
+                            .after(InputSystems)
+                            .before(PickingSystems::ProcessInput)
+                            .run_if(in_state(GameState::SleepMenu)),
+                        quest_tracking::drive_game_over
+                            .before(PickingSystems::ProcessInput)
+                            .run_if(in_state(GameState::GameOver)),
+                    ),
                 );
         } else {
             app.init_resource::<world::WorldCheck>()
@@ -551,6 +577,7 @@ fn watchdog(
     arena: Option<Res<ArenaStep>>,
     world: Option<Res<world::WorldCheck>>,
     nemi: Option<Res<nemi::Check>>,
+    quest_tracking: Option<Res<quest_tracking::QuestTrackingCheck>>,
 ) {
     assert_ne!(
         *state.get(),
@@ -562,7 +589,7 @@ fn watchdog(
     let wall_elapsed = run.0.elapsed();
     if let Some(budget) = expired_budget(virtual_elapsed, wall_elapsed, backstop.0) {
         panic!(
-            "smoke test timed out ({budget} budget; virtual {virtual_elapsed:?}, wall {wall_elapsed:?}) in {:?}; inventory {:?}, spears {:?}, shortswords {:?}, armor {:?}, arena {:?}, world {:?}, Nemi {:?}",
+            "smoke test timed out ({budget} budget; virtual {virtual_elapsed:?}, wall {wall_elapsed:?}) in {:?}; inventory {:?}, spears {:?}, shortswords {:?}, armor {:?}, arena {:?}, world {:?}, Nemi {:?}, quest_tracking {:?}",
             state.get(),
             inventory.as_deref().map(InventorySmoke::phase),
             weapons.as_deref(),
@@ -571,6 +598,7 @@ fn watchdog(
             arena.as_deref(),
             world.as_deref(),
             nemi.as_deref(),
+            quest_tracking.as_deref(),
         );
     }
 }

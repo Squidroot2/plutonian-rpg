@@ -22,6 +22,7 @@ cargo run --locked --bin plutonian-sim > /tmp/plutonian-sim.md
 pwsh scripts/smoke.ps1 test
 pwsh scripts/smoke.ps1 world
 pwsh scripts/smoke.ps1 nemi
+pwsh scripts/smoke.ps1 quest-tracking
 cargo run --locked -p plutonian-assets # validates the checked-in GLBs and their gameplay contracts.
 ```
 
@@ -209,7 +210,7 @@ gh workflow run smoke.yml --ref "$(git branch --show-current)"
 
 You can also choose the branch under **Actions → Smoke → Run workflow**.
 The workflow runs nightly at 07:00 UTC and on release as well.
-It builds once and runs Arena, World, and Nemi sequentially under Xvfb with lavapipe,
+It builds once and runs Arena, World, Nemi, and Quest Tracking sequentially under Xvfb with lavapipe,
 with `--windowed` and `--no-screenshots`.
 Read the run summary for each scenario's result.
 
@@ -269,6 +270,21 @@ before clicking Guard to enter the game.
   clicks all three Quest log status tabs through window-coordinate picking and checks the filtered entries,
   then checks Nemi’s collapse and XP reward and the XP for opening the relay by completing Relight the Beacon.
   It prints `NEMI SMOKE PASS` on success.
+- `--smoke-quest-tracking` runs on the shipped outpost with isolated temporary save and config directories
+  to verify quest tracking end to end through real keyboard and window-coordinate pointer controls.
+  It checks default startup tracking,
+  advances The Last Light's objective through Nemi,
+  opens **Settings** from the pause menu to turn **Auto-track new quests** off and confirm the isolated config file persists it without changing existing tracking (`plutonian-quest-tracking-settings.png`),
+  activates Old Relay, The Worm Nest, and The Traveler on the Overlook while auto-tracking stays off,
+  checks quests manually in the Quest Log to demonstrate oldest-first eviction at the three-quest cap while keeping the selected details unchanged (`plutonian-quest-tracking-log.png`),
+  verifies newest-first Quest Log and HUD agreement in play (`plutonian-quest-tracking-hud.png`),
+  saves a tent bed checkpoint via **Sleep and Save**,
+  diverges live tracked choices,
+  fails The Last Light by hitting Nemi and confirms failed-quest removal without backfilling or auto-tracking Relight the Beacon,
+  clicks **Continue** on the death screen and checks that the checkpoint's exact non-catalog tracked order and preserved auto-tracking preference return (`plutonian-quest-tracking-restored.png`),
+  retracks and completes The Last Light by returning the core to Nemi to verify completed-quest removal without backfilling while Old Relay advances (`plutonian-quest-tracking-terminal.png`),
+  and switches to the Completed subtab to confirm completed rows carry no checkboxes (`plutonian-quest-tracking-completed-log.png`).
+  It prints `QUEST TRACKING SMOKE PASS` on success.
 - `--smoke-bench` runs an unattended walk and Area transfers across Nivalis and the Worm Nest
    on the real-time clock with VSync off, unlike the fixed-step scenarios above.
    Run it directly with `cargo run --locked --features smoke -- --smoke-bench`;

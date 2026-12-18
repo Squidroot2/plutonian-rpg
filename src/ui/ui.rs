@@ -179,11 +179,11 @@ struct StatusText;
 #[derive(Component)]
 struct ExperienceText;
 #[derive(Component)]
-struct PausePanel;
+pub(crate) struct PausePanel;
 #[derive(Component)]
 struct PauseConfirmPanel;
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq, VariantArray)]
-enum Action {
+pub(crate) enum Action {
     #[default]
     Resume,
     Load,

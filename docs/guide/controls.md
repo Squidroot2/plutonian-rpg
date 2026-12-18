@@ -10,8 +10,12 @@ The game opens in borderless fullscreen.
   the choice applies immediately and is remembered between sessions.
   The **Auto-track new quests** setting checks each quest as it starts when on
   and leaves new quests unchecked when off;
-  it applies only to quests that start afterwards
+  it applies only to quests that start afterwards,
+  never alters currently tracked quests,
+  leaves active Quest Log checkboxes usable either way,
   and is remembered between sessions.
+  Up to three active quests can be tracked on the HUD at once,
+  with a fourth replacing the oldest tracked quest.
 
 Under **Keybinds**, each gameplay action, menu control, or menu shortcut has a primary and a secondary binding column.
   Use the mouse wheel or the menu navigation keys to reach rows farther down the list.
@@ -55,6 +59,7 @@ Choose **Start Game** on the title screen to begin a fresh run in Nivalis, or **
 | Mouse hover / Left click | Highlight a dialogue topic, or select it; click to continue past a reply, refusal, or notice |
 | I | Open or switch to Inventory / close the player menu from Inventory |
 | L | Open or switch to Quest / close the player menu from Quest |
+| Left click (Quest Log checkbox) | Track or untrack an active quest on the HUD without changing the selected quest details |
 | M | Open or switch to Map / close the player menu from Map |
 | U | Open or switch to Equipment / close the player menu from Equipment |
 | H | Open or switch to Character / close the player menu from Character |

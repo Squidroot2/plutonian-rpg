@@ -115,7 +115,7 @@ impl SettingsMenu {
 }
 
 #[derive(Component)]
-struct SettingsPanel;
+pub(crate) struct SettingsPanel;
 
 #[derive(Component, PartialEq, Eq)]
 enum Section {
@@ -128,7 +128,7 @@ enum Section {
 struct KeybindsPane;
 
 #[derive(Component)]
-struct ActionLabel(Action);
+pub(crate) struct ActionLabel(pub(crate) Action);
 
 #[derive(Component)]
 struct CapturePrompt;
@@ -137,7 +137,7 @@ struct CapturePrompt;
 struct CaptureNotice;
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
-enum Action {
+pub(crate) enum Action {
     ToggleDisplay,
     ToggleVsync,
     CycleFps,
