@@ -429,11 +429,6 @@ impl AnimationLibrary {
     }
 
     #[cfg(test)]
-    pub(crate) fn pistol_aimed_reload_node(&self, hand: Hand) -> AnimationNodeIndex {
-        self.masks.ranged.pistol_aimed_reload_node(hand)
-    }
-
-    #[cfg(test)]
     pub(crate) fn pistol_gait_node(&self, hand: Hand, gait: Gait) -> AnimationNodeIndex {
         self.masks.ranged.pistol_gait_node(hand, gait)
     }

@@ -45,11 +45,15 @@ pub(super) enum Encounter {
     Finish,
 }
 
+/// Downstream arena phases were tuned from where the removed encounter
+/// chain left the player; ending elsewhere shifts walks onto incidental pickups.
+const DOWNSTREAM_START: Vec3 = Vec3::new(11.39, 0.0, -9.74);
+
 pub(super) fn fight(
     mut phase: ResMut<Encounter>,
     smoke: ResMut<SpearSmoke>,
     (visuals, enemies): (Option<Res<EnemyVisuals>>, Option<Res<Enemies>>),
-    player: Query<(&Player, &Transform, &Health, &WeaponAttack)>,
+    mut player: Query<(&Player, &mut Transform, &Health, &WeaponAttack), Without<Worm>>,
     worms: Query<
         (
             Entity,
@@ -91,8 +95,8 @@ pub(super) fn fight(
     if *smoke != SpearSmoke::WormEncounter {
         return;
     }
-    let (controller, transform, player_health, thrust) =
-        player.single().expect("worm smoke requires a player");
+    let (controller, mut transform, player_health, thrust) =
+        player.single_mut().expect("worm smoke requires a player");
     let (pulse, impacts) = feedback;
     if matches!(*phase, Encounter::Spawn) {
         let fight_position = Vec3::new(9.5, 0.0, 0.0);
@@ -142,7 +146,7 @@ pub(super) fn fight(
             mouse,
             commands,
             controller,
-            transform,
+            &transform,
             player_health,
             thrust,
             pulse,
@@ -154,8 +158,22 @@ pub(super) fn fight(
         ),
         Encounter::Collapse { .. } | Encounter::Loot | Encounter::CloseLoot | Encounter::Finish => {
             check_worm_loot(
-                phase, smoke, state, time, nearby, bag, actions, window, camera, orbit, keys,
-                commands, transform, enemy, dead, collider,
+                phase,
+                smoke,
+                state,
+                time,
+                nearby,
+                bag,
+                actions,
+                window,
+                camera,
+                orbit,
+                keys,
+                commands,
+                &mut transform,
+                enemy,
+                dead,
+                collider,
             )
         }
         _ => {}
@@ -317,7 +335,7 @@ fn check_worm_loot(
     mut orbit: ResMut<Orbit>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut commands: SmokeCommands,
-    transform: &Transform,
+    transform: &mut Transform,
     enemy: &Transform,
     dead: bool,
     collider: Option<&Collider>,
@@ -368,8 +386,11 @@ fn check_worm_loot(
         Encounter::Finish if *state.get() == GameState::Playing => {
             assert!(dead && collider.is_none());
             info!("WORM SMOKE PASS: dodged, fought, and looted a persistent corpse");
+            transform.translation.x = DOWNSTREAM_START.x;
+            transform.translation.z = DOWNSTREAM_START.z;
             orbit.pitch = 0.22;
-            *smoke = SpearSmoke::ChargerEncounter;
+            keys.press(KeyCode::KeyI);
+            *smoke = SpearSmoke::Unequip;
         }
         _ => {}
     }

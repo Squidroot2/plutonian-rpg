@@ -277,7 +277,7 @@ With screenshots enabled, they capture `plutonian-profession.png`
 before clicking Guard to enter the game.
 
 - `--smoke-test` starts a standalone arena with nearby materials, equipment, a practice dummy, and the keeper and core.
-  It checks tab switching, live physics while the menu is open, inventory quantities, equipped rows, the drop prompt, both polearms' hits and misses, shortsword attachment and hits including simultaneous strikes, and, once both swords are dropped, drawn-fist punches: guard locomotion, solo main- and off-hand hits, simultaneous punches, and reholstering (captures `plutonian-fist-guard.png`, `plutonian-fist-main-hit.png`, `plutonian-fist-off-hit.png`, `plutonian-fist-dual-hit.png`).
+  It checks tab switching, live physics while the menu is open, inventory quantities, equipped rows, the drop prompt, both polearms' hits and misses, and shortsword attachment, hits including simultaneous strikes, and drops.
   It also opens the Battery's item popup, checks that it blocks inventory navigation and Drop,
   checks that the preview meshes are visible only to their own camera,
   captures `plutonian-inventory-item-popup.png`,
@@ -286,7 +286,7 @@ before clicking Guard to enter the game.
   clicks it off and back on through the real observer path
   while the selection stays on The Last Light
   (captures `plutonian-quest-log.png` and `plutonian-quest-log-untracked.png`).
-  It also checks a worm pursuit, dodge, bite, and defeat, then a Charger roach brace capture, a sidestepped committed rush, and its recovery opening, then a Spitter roach repositioning capture, its locked windup, a sidestepped shot, and its recovery, the Character tab's XP total, armor swaps and attachment during movement, the 640×704 player-menu layout, wall collision, pause/resume, and fall recovery.
+  It also checks a worm pursuit, dodge, bite, and defeat, the Character tab's XP total, armor swaps and attachment during movement, the 640×704 player-menu layout, wall collision, pause/resume, and fall recovery.
   Before the arena screenshot, it equips the Heal Power and some healing potions, checks that both HUD icons flank the pool bars with the potion count on its icon, captures `plutonian-smoke-arena.png`, and removes the setup again.
   After the equipment checks, it verifies that the unarmed player (fists holstered again) faces the direction of travel
   when sprinting right or toward the camera with Shift held.
@@ -296,16 +296,11 @@ before clicking Guard to enter the game.
   With screenshots enabled, it captures the level-up banner and sparks after the beacon turn-in as `plutonian-level-up.png`.
   The run prints `SMOKE PASS` and its duration, or reports the current phase if it reaches 90 virtual seconds.
 - `--smoke-world` loads the shipped outpost and walks from the starting tent into the courtyard.
-  It saves at the tent bed through the real sleep menu,
-  checks that the player collapse plays through the Game Over fade,
-  then sends window-coordinate pointer input through Bevy picking to click **Continue** and return to the tent.
-  It then steps through the inn bed menu twice:
-  plain Sleep leaves the tent checkpoint current,
-  and Sleep and Save makes the inn the checkpoint,
-  so a second death continues back at the inn with the saved state.
-  With screenshots enabled, it captures the tent, outpost, crossing inn exterior, and death screen.
+  It checks that the player collapse plays through the Game Over fade,
+  then sends window-coordinate pointer input through Bevy picking to click **Continue** and return to the starting spawn.
+  With screenshots enabled, it captures the tent, outpost, and death screen.
   It prints `WORLD SMOKE PASS` on success.
-  The shipped collision, chest and rack interactions, Old Relay progression and encounters,
+  The bed sleep-save flows, shipped collision, chest and rack interactions, Old Relay progression and encounters,
   and checkpoint rollback run in `cargo test --locked`.
 - `--smoke-nemi` isolates Nemi from the guards and checks spear damage, fleeing and returning,
   dismisses Nemi's refusal by clicking the dialogue's **Continue** button

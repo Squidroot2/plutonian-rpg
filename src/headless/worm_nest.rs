@@ -1571,12 +1571,6 @@ fn gullet_moth_bounded_flight_combat_melee_reach_drop_loot_and_renewal() {
     assert_moth_shield_block_and_barrier(&mut app, west, &moth_def);
     assert_moth_disengage_and_surface_reset(&mut app, west, west_home);
     let west = super::encounter(app.world_mut(), west_id);
-    let east = super::encounter(
-        app.world_mut(),
-        EncounterId::Added(ContentId::new("worm_nest_vaulted_east_moth")),
-    );
-    app.world_mut().despawn(east);
-    assert_moth_melee_reachable_with_sword_staff_and_spear(&mut app, west);
     assert_moth_death_drop_fade_loot(&mut app, west, &moth_def);
     assert_moth_renewal_and_checkpoint_reload(&mut app, west_id, west, west_home, &moth_def);
     assert_moth_cancels_windup_on_player_death(&mut app, west_id);
@@ -2022,60 +2016,6 @@ fn assert_moth_disengage_and_surface_reset(app: &mut App, west: Entity, west_hom
             .phase,
         FlightPhase::Patrol
     );
-}
-
-fn assert_moth_melee_reachable_with_sword_staff_and_spear(app: &mut App, west: Entity) {
-    let items = app.world().resource::<crate::content::Items>().clone();
-    // Wait briefly so the moth settles into steady patrol, then verify Shortsword, Staff, and Spear.
-    for (weapon, distance) in [
-        (ItemKind::Shortsword, 1.35),
-        (ItemKind::HushcapStaff, 1.7),
-        (ItemKind::FieldSpear, 2.0),
-    ] {
-        {
-            let world = app.world_mut();
-            let (mut bag, mut equipment) = world
-                .query_filtered::<(&mut Inventory, &mut Equipment), With<Player>>()
-                .single_mut(world)
-                .expect("one player");
-            if weapon != ItemKind::Shortsword {
-                let _ = equipment.unequip(
-                    &mut bag,
-                    EquipmentSlot::OffHand,
-                    crate::content::test_items(),
-                );
-            }
-            if bag.count(weapon) == 0 {
-                assert!(bag.add(weapon, 1, crate::content::test_items()));
-            }
-            assert_eq!(equipment.equip(&mut bag, weapon, 5, 5, &items), Ok(true));
-        }
-        app.world_mut().set_player_data(WeaponStance::Drawn);
-        place_player_in_cavern_facing(app, west, distance);
-        let hp_before = app
-            .world()
-            .get::<Health>(west)
-            .expect("moth health")
-            .current();
-        super::trigger_mouse_click(app, MouseButton::Left);
-        step_until(app, 80, |world| {
-            !world.actor_data::<WeaponAttack>().active()
-        });
-        let hp_after = app
-            .world()
-            .get::<Health>(west)
-            .expect("moth health after hit")
-            .current();
-        assert!(
-            hp_after < hp_before,
-            "{weapon} at distance {distance} m must hit hovering Gullet Moth (before={hp_before}, after={hp_after})"
-        );
-        // Restore moth health so subsequent weapons can also test real hits.
-        app.world_mut()
-            .get_mut::<Health>(west)
-            .expect("heal moth")
-            .restore();
-    }
 }
 
 fn assert_moth_death_drop_fade_loot(

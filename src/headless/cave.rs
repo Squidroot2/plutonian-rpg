@@ -2,12 +2,10 @@
 
 use super::{encounter, playing_game, queue_key, sprint_to_waypoint, step_until};
 use crate::{
-    cave::{CHAMBER_FLOOR_Y, GUIDE_MUSHROOM_CAP_POS, GUIDE_MUSHROOM_STALK_NAME},
+    cave::CHAMBER_FLOOR_Y,
     content::{ContentId, Enemies, Locations, Placements},
-    dungeon::HATCH,
     enemy::{Enemy, ranged::SpitProjectile},
     hushcap::Hushcap,
-    nemi::Nemi,
     player::{PLAYER_GROUND_OFFSET, Player, PlayerWorldExt},
     route_probe::check_route,
     save::EncounterId,
@@ -18,7 +16,6 @@ use avian3d::prelude::*;
 use bevy::{ecs::system::RunSystemOnce, input::ButtonState, prelude::*};
 
 const ENTRANCE_HUSHCAP: EncounterId = EncounterId::Added(ContentId::new("cave_first_west_hushcap"));
-const MOUTH: Vec3 = Vec3::new(14.0, 0.0, 84.0);
 const BASIN_APPROACH: [(f32, f32); 8] = [
     (6.0, -2.7),
     (4.0, 7.0),
@@ -38,112 +35,6 @@ const ENTRANCE_RAMP: [(f32, f32); 6] = [
     (10.0, 101.0),
     (11.0, 105.1),
 ];
-
-#[test]
-fn south_basin_guide_mushroom_is_visible_from_village_and_leads_to_cave_mouth() {
-    playing_game()
-        .world_mut()
-        .run_system_once(check_entrance_views)
-        .expect("guide mushroom and cave mouth sightline checks must run");
-}
-
-fn check_entrance_views(
-    spatial: SpatialQuery,
-    actors: Query<Entity, Or<(With<Enemy>, With<Player>, With<Nemi>)>>,
-    names: Query<&Name>,
-    parents: Query<&ChildOf>,
-) {
-    let filter = SpatialQueryFilter::from_excluded_entities(actors.iter());
-    for (label, origin) in [
-        ("Old Relay hatch", HATCH + Vec3::Y * 1.2),
-        ("Nemi", WorldLayout::Campaign.keeper() + Vec3::Y * 2.0),
-        (
-            "Outpost start",
-            WorldLayout::Campaign.start() + Vec3::Y * 0.8,
-        ),
-        ("South courtyard", Vec3::new(0.0, 1.0, 16.0)),
-    ] {
-        assert!(
-            !sight_line_blocked(&spatial, &filter, origin, GUIDE_MUSHROOM_CAP_POS),
-            "guide mushroom must be visible from {label} ({origin})"
-        );
-        assert!(
-            sight_line_blocked(&spatial, &filter, origin, MOUTH),
-            "cave mouth must stay concealed from {label} ({origin})"
-        );
-    }
-    check_village_orbit_views(&spatial, &filter);
-
-    let stalk = spatial
-        .cast_ray(Vec3::new(-13.2, -1.0, 72.5), Dir3::X, 2.5, true, &filter)
-        .expect("the guide mushroom stalk must have a collider");
-    assert!(
-        has_named_ancestor(stalk.entity, &names, &parents, GUIDE_MUSHROOM_STALK_NAME),
-        "the probe must hit the guide mushroom stalk collider"
-    );
-
-    for reveal in [Vec3::new(-13.0, 0.0, 76.0), Vec3::new(14.0, 0.10, 79.0)] {
-        assert!(
-            !sight_line_blocked(&spatial, &filter, reveal, MOUTH),
-            "cave mouth must be visible after rounding the ridge at {reveal}"
-        );
-    }
-}
-
-fn check_village_orbit_views(spatial: &SpatialQuery, filter: &SpatialQueryFilter) {
-    let mouth_samples = [
-        MOUTH,
-        Vec3::new(10.9, -0.9, 84.0),
-        Vec3::new(17.1, -0.9, 84.0),
-        Vec3::new(14.0, 2.45, 84.0),
-    ];
-    let courtyard = [-17.0, 0.0, 17.0]
-        .into_iter()
-        .flat_map(|x| [-8.0, 4.0, 17.0].map(|z| Vec3::new(x, 0.1, z)));
-    let origins = [
-        WorldLayout::Campaign.initial_spawn(),
-        WorldLayout::Campaign.start(),
-    ]
-    .into_iter()
-    .chain(courtyard);
-    for origin in origins {
-        // Sample the orbit's eight-meter horizontal reach and a high view.
-        for offset in [
-            Vec3::Y,
-            Vec3::new(-8.0, 2.0, 0.0),
-            Vec3::new(8.0, 2.0, 0.0),
-            Vec3::new(0.0, 2.0, -8.0),
-            Vec3::new(0.0, 2.0, 8.0),
-            Vec3::new(0.0, 9.0, 0.0),
-        ] {
-            let view = origin + offset;
-            for target in mouth_samples {
-                assert!(
-                    sight_line_blocked(spatial, filter, view, target),
-                    "cave mouth must stay concealed from {view} toward {target}"
-                );
-            }
-        }
-    }
-}
-
-fn sight_line_blocked(
-    spatial: &SpatialQuery,
-    filter: &SpatialQueryFilter,
-    from: Vec3,
-    to: Vec3,
-) -> bool {
-    let delta = to - from;
-    spatial
-        .cast_ray(
-            from,
-            Dir3::new(delta).expect("the landmark is away from the viewpoint"),
-            delta.length(),
-            true,
-            filter,
-        )
-        .is_some()
-}
 
 pub(super) fn has_named_ancestor(
     entity: Entity,

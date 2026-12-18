@@ -26,8 +26,6 @@ use systems::{record_disposable_deaths, restore_actors, sleep_without_saving};
 use types::{SavedActor, SavedEncounter, SavedWorld};
 
 #[cfg(test)]
-use plugin::select_save_directory;
-#[cfg(test)]
 use save_io::validate_fixture_placements;
 
 #[cfg(test)]

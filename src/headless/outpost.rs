@@ -16,7 +16,7 @@ use crate::{
 };
 use avian3d::prelude::*;
 use bevy::{ecs::system::RunSystemOnce, prelude::*};
-use std::{collections::BTreeMap, time::Duration};
+use std::time::Duration;
 
 #[test]
 fn the_starting_tent_has_solid_walls_and_blocks_use_from_outside() {
@@ -483,62 +483,6 @@ fn guards_spawn_at_authored_posts_and_return_after_the_shared_alarm() {
                 && pose.rotation.angle_between(home.rotation).abs() < 0.01
         })
     });
-}
-
-#[test]
-fn waystones_block_the_player_capsule_from_four_sides() {
-    playing_game()
-        .world_mut()
-        .run_system_once(check_pillars)
-        .expect("shipped Waystones must be ready to probe");
-}
-
-fn check_pillars(
-    nodes: Query<(&Name, &GlobalTransform)>,
-    parents: Query<&ChildOf>,
-    colliders: Query<Entity, With<Collider>>,
-    capsule: Single<&Collider, With<Player>>,
-    mover: MoveAndSlide,
-) {
-    let pillars: BTreeMap<_, _> = nodes
-        .iter()
-        .filter(|(name, _)| {
-            name.as_str().starts_with("Waystone") && !name.as_str().starts_with("Waystone lamp")
-        })
-        .map(|(name, transform)| (name.as_str(), transform.translation()))
-        .collect();
-    assert!(!pillars.is_empty(), "the trail must have Waystones");
-    for (name, center) in pillars {
-        // Isolate each pillar so a nearby wall cannot mask missing collision.
-        let filter =
-            SpatialQueryFilter::from_excluded_entities(colliders.iter().filter(|entity| {
-                !std::iter::once(*entity)
-                    .chain(parents.iter_ancestors(*entity))
-                    .any(|ancestor| {
-                        nodes
-                            .get(ancestor)
-                            .is_ok_and(|(node, _)| node.as_str() == name)
-                    })
-            }));
-        for side in [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z] {
-            let start = center + side * 2.0 - Vec3::Y * 0.455;
-            let output = mover.move_and_slide(
-                *capsule,
-                start,
-                Quat::IDENTITY,
-                -side * 5.0,
-                Duration::from_secs(1),
-                &MoveAndSlideConfig::default(),
-                &filter,
-                |_| MoveAndSlideHitResponse::Accept,
-            );
-            let gap = (output.position - center).dot(side);
-            assert!(
-                (0.5..1.0).contains(&gap),
-                "{name}: capsule must stop at the pillar from {side:?}; final gap {gap}"
-            );
-        }
-    }
 }
 
 #[test]

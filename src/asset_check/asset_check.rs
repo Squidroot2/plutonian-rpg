@@ -385,53 +385,7 @@ mod tests {
     use crate::enemy::EnemyClip;
 
     #[test]
-    fn registry_entry_checks_missing_clips_and_incorrect_durations() {
-        let registry = [EnemyModel {
-            path: "fixture.glb",
-            clips: [
-                EnemyClip::new("FixtureIdle", 2.0),
-                EnemyClip::new("FixtureAttack", 1.0),
-                EnemyClip::new("FixtureDeath", 1.0),
-            ],
-            locomotion: Some(EnemyClip::new("FixtureWalk", 1.0)),
-            extra_clips: &[],
-            visual_offset: bevy::math::Vec3::ZERO,
-        }];
-        let model = Model {
-            scenes: vec![vec![]],
-            meshes: vec![],
-            nodes: vec![],
-            has_skin: true,
-            has_external_images: false,
-            has_external_buffers: false,
-            animations: [
-                ("FixtureIdle", 2.0),
-                ("FixtureDeath", 0.5),
-                ("FixtureWalk", 1.0),
-            ]
-            .map(|(name, seconds)| Animation {
-                name: name.into(),
-                duration_s: Some(seconds),
-                tracks: vec![],
-            })
-            .into(),
-            decode_failures: vec![],
-        };
-        let models = BTreeMap::from([(registry[0].path.into(), model)]);
-        let mut failures = Failures::default();
-        check_enemies(&registry, &models, &mut failures);
-        assert_eq!(failures.0.len(), 2);
-        assert!(
-            failures.0[0].starts_with("fixture.glb: expected clip \"FixtureAttack\" not found")
-        );
-        assert_eq!(
-            failures.0[1],
-            "fixture.glb: clip \"FixtureDeath\" expected duration 1.000 s (found 0.500 s)"
-        );
-    }
-
-    #[test]
-    fn registry_entry_checks_extra_clips_and_durations() {
+    fn registry_entry_checks_missing_extra_clips_and_durations() {
         const EXTRA: &[EnemyClip] = &[
             EnemyClip::new("FixtureRelease", 0.6),
             EnemyClip::new("FixturePerch", 0.5),
@@ -456,8 +410,7 @@ mod tests {
             has_external_buffers: false,
             animations: [
                 ("FixtureIdle", 2.0),
-                ("FixtureAttack", 1.0),
-                ("FixtureDeath", 1.0),
+                ("FixtureDeath", 0.5),
                 ("FixtureFlight", 0.8),
                 ("FixtureRelease", 0.3),
             ]
@@ -472,12 +425,25 @@ mod tests {
         let models = BTreeMap::from([(registry[0].path.into(), model)]);
         let mut failures = Failures::default();
         check_enemies(&registry, &models, &mut failures);
-        assert_eq!(failures.0.len(), 2);
-        assert!(failures.0[0].starts_with("fixture.glb: expected clip \"FixturePerch\" not found"));
-        assert_eq!(
-            failures.0[1],
-            "fixture.glb: clip \"FixtureRelease\" expected duration 0.600 s (found 0.300 s)"
+        assert_eq!(failures.0.len(), 4);
+        assert!(
+            failures
+                .0
+                .iter()
+                .any(|f| f.starts_with("fixture.glb: expected clip \"FixtureAttack\" not found"))
         );
+        assert!(failures.0.iter().any(|f| {
+            f == "fixture.glb: clip \"FixtureDeath\" expected duration 1.000 s (found 0.500 s)"
+        }));
+        assert!(
+            failures
+                .0
+                .iter()
+                .any(|f| f.starts_with("fixture.glb: expected clip \"FixturePerch\" not found"))
+        );
+        assert!(failures.0.iter().any(|f| {
+            f == "fixture.glb: clip \"FixtureRelease\" expected duration 0.600 s (found 0.300 s)"
+        }));
     }
 
     #[test]
