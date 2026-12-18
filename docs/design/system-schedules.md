@@ -313,6 +313,23 @@ and [Respawning](respawning.md) and [Shops](shops.md) for sleep's effects.
   which starts at the initial revision) refreshes the display
   even when its revision matches the previous journal
   ([`src/ui/quest_hud.rs`](../../src/ui/quest_hud.rs)).
+- `TutorialPlugin` advances the contextual-tip lifecycle in `Update`
+  after `InteractionSystems`, `CombatSystems::Resolve`,
+  `ExperienceUpdates`, and `BedSaveSet`
+  ([`src/ui/tutorial.rs`](../../src/ui/tutorial.rs)).
+  Movement runs earlier in `FixedUpdate`,
+  so movement-derived requests and journal credit from the same
+  frame are already settled when tips arbitrate;
+  a request submitted after the tick shows on the next frame.
+  A tip bound to a journal objective retires in the tick
+  once that objective is no longer current,
+  and `Loading`, death, and the tutorials preference
+  clear every request rather than hiding it.
+  Display timers run only while a tip is visible in `Playing`
+  with no menu, dialogue, or settings open,
+  so obscured tips keep their remaining reading time;
+  the popup rendering that consumes the visible tip
+  orders after this tick when it lands.
 - `DialogueUiPlugin` orders hover selection and rendering after `InteractionSystems` and Nemi's reaction
   so it displays the current conversation or interruption without respawning the panel on hover-only changes,
   and gates journal-driven refreshes on the `QuestJournal` revision

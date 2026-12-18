@@ -780,6 +780,16 @@ impl QuestJournal {
         self.progress.get(id).map(QuestProgress::status)
     }
 
+    /// The ID of the quest's current objective, when it is active.
+    pub(crate) fn current_objective(&self, id: &str) -> Option<&str> {
+        self.entries().find(|(quest, _)| quest.id == id).and_then(
+            |(quest, progress)| match progress.outcome {
+                QuestOutcome::Active(index) => Some(quest.objectives[index].id.as_str()),
+                QuestOutcome::Completed | QuestOutcome::Failed(_) => None,
+            },
+        )
+    }
+
     pub(crate) fn is_complete(&self, id: &str) -> bool {
         self.status(id) == Some(QuestStatus::Completed)
     }
