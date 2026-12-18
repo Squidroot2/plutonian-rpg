@@ -25,13 +25,110 @@ it lives in the progression code
 (`src/player/progression.rs`).
   One point raises one
 attribute by one rank.
-  Players can bank points or spend them in the **Character**
-tab, which shows their level, unspent points, and the current and next rank's
-effects for each attribute.
-  Each spend takes effect immediately.
+  Players bank points as they earn them
+and allocate them only while resting at a bed (below).
+  The **Character**
+tab is read-only between rests:
+it shows their level, unspent points, and the current and next rank's
+effects for each attribute for inspection and planning,
+and no input there spends points.
+  A confirmed allocation takes effect when the chosen sleep commits,
+not when a preview is edited.
   See the
 [experience design](experience.md) for XP sources, thresholds, and level
 pacing.
+
+## Allocating points during sleep
+
+Points are earned and banked during play,
+but the player allocates them only while resting at a bed.
+Reserving allocation for sleep puts the decision at a place the player
+already seeks out to heal and, with **Sleep and Save**, to checkpoint,
+so a new player meets spending in the flow of play
+rather than having to discover a control on the **Character** tab
+in the middle of an outing.
+Banked points never expire,
+and spending them is never required to rest, save, load,
+or continue after death.
+This allocation is player progression;
+NPC ranks come from the catalog and are not allocated at beds.
+
+After the player chooses **Sleep** or **Sleep and Save** at a bed,
+the game projects that rest's effects (see the order of a night
+in [saves](saves.md)).
+If the projected unspent balance is positive,
+it presents one allocation screen for the chosen action,
+keeping that action visible so the player knows whether the night will save.
+If the projected balance is zero, there is no screen
+and the chosen sleep proceeds directly.
+The projected balance is the night's single budget:
+it includes points banked from earlier levels,
+several banked levels together,
+and any points from a level earned by a quest completed by this rest —
+currently *Rest Before the Relay* —
+so a level earned by resting can be allocated that same night.
+Either sleep choice offers the screen;
+at a bed without a save choice it simply offers it before plain **Sleep**.
+
+The screen edits a draft that is separate from the character.
+Proposed increases change neither the confirmed ranks or point balance,
+nor derived capabilities, pools, or equipment eligibility,
+and they are never written to a save.
+Each projected point can raise one proposed rank by one,
+up to the rank cap,
+and the screen explains when an increase is unavailable
+because the rank is capped or the draft budget is empty.
+Previews compare the confirmed and proposed ranks
+and their permanent derived effects on comparable terms.
+A temporary meal bonus expires overnight either way,
+so a preview neither treats its expiry as a cost of allocating
+nor promises meal-boosted pools in the morning:
+morning pools are derived from the ranks confirmed for that morning,
+with the meal cleared.
+
+Reversing a proposed increase undoes only increases made in this draft;
+a proposed rank cannot fall below the rank the player started the night with.
+**Reset** discards every draft increase,
+restoring the starting ranks and the full projected budget for this rest only;
+it never refunds ranks confirmed in an earlier rest.
+**Confirm** applies the draft as it stands,
+whether it spends some, all, or none of the budget,
+and carries any remainder forward as banked points.
+**Spend Later** is the explicit no-spending route:
+it discards every draft increase, even after editing,
+keeps the starting ranks and the full projected balance banked,
+and continues the chosen sleep action without returning to the bed choices.
+A player on a no-spending challenge can therefore bank points across
+many levels, sleep and save repeatedly, load, and continue after death
+without ever gaining ranks from points.
+**Cancel** is distinct:
+it discards the draft and returns to the bed choices without sleeping —
+no allocation, quest completion, XP, day turnover, or file write.
+Keyboard and mouse users must both be able to increase and undo draft ranks,
+reset, confirm, choose **Spend Later**, and cancel.
+
+The allocation screen, the **Character** tab's reminder to rest at a bed
+while points are banked, and the level banner's direction to a bed
+are ordinary gameplay feedback, not supplementary tutorial help.
+Turning tutorial tips or popups off therefore suppresses only optional tips —
+such as the contextual rest guidance coordinated with #685 —
+and never hides the allocation screen, **Spend Later**, or those reminders.
+
+Confirmed increases take effect only when the sleep commits:
+plain **Sleep** commits them to the live character as part of the night,
+while **Sleep and Save** captures them in the checkpoint and commits them
+live only after the write succeeds (see [saves](saves.md)).
+At that commit the ranks and the remaining balance change together,
+capabilities resynchronize from the new ranks,
+and morning pools derive from them.
+Allocation only raises ranks,
+so it cannot by itself make equipped gear ineligible.
+The three states must not be confused:
+a draft is neither live nor saved and vanishes on cancel or failure;
+a plain-**Sleep** allocation is live only until a later bed save captures it
+or combat death rolls the run back to the checkpoint;
+a **Sleep and Save** allocation is saved morning progression
+that loading and death recovery restore as-is.
 
 ## Scaling
 
@@ -119,9 +216,12 @@ It uses the same rounding and saturation as melee damage.
   It has no combat effect.
   See [Shops, Scrip, and Charm](shops.md).
 
-Raising maximum health, stamina, or Uumma preserves the current amount.
+Raising maximum health, stamina, or Uumma preserves the current amount
+when a confirmed rank change applies.
   The HUD uses
-the new maximum immediately, and regular recovery fills the additional capacity.
+the new maximum once that change takes effect,
+and regular recovery fills the additional capacity —
+except after sleep, which restores the pools outright.
 
 ### Agility
 
@@ -228,8 +328,9 @@ they have yet to qualify for.
   points for each newly reached level and record the new level in the same
   operation.
   Repeated or older levels award zero points.
-  Check
-  the point balance and rank cap when applying each spend.
+  Check the projected point balance and rank cap
+when drafting an allocation and again when committing it;
+a draft itself is transient state, never part of the saved progression.
 - Define attributes centrally with stable IDs, default ranks, display text,
   and tuning.
   Gameplay systems and Character tab previews use the same
@@ -244,9 +345,12 @@ they have yet to qualify for.
   checked transfers.
   If a transfer fails, report the load error and preserve
   the original save file.
-- Bed saves checkpoint ranks and points.
-  Combat death restores that checkpoint,
-  while fall recovery preserves current allocations.
+- Bed saves checkpoint the ranks and banked points confirmed
+  by that night's allocation outcome, together with the night's
+  projected XP and level (see [saves](saves.md)).
+  Combat death restores that checkpoint — so a plain-**Sleep** allocation
+  made after it is rolled back —
+  while fall recovery preserves the live confirmed allocations.
   Initialize health and
   stamina at their restored maxima when loading a checkpoint.
 
@@ -260,8 +364,9 @@ Put the attribute definitions, formulas, and progression systems in an
 catalog keyed by a typed `AttributeId`.
   Each ID has an explicit stable save
 key.
-  The catalog also provides display order, so the Character tab can build
-its rows from the definitions and automatically include new attributes.
+  The catalog also provides display order, so the Character tab
+and the sleep allocation screen can build
+their rows from the definitions and automatically include new attributes.
 
 Attach the following components to the player root entity, alongside
 `Player` and `WeaponAttack`.
@@ -284,7 +389,7 @@ progression.
   Compute the derived values with pure functions.
   The same
 functions initialize actors, update capabilities when ranks change, and
-preview a candidate rank in the Character tab.
+preview candidate ranks in the Character tab and the allocation draft.
   Keep the current HP, current
 stamina, and recovery timers in their owning components during a stat update.
 The shared recovery system continues to query `Health` and
@@ -294,7 +399,7 @@ The shared recovery system continues to query `Health` and
 
 | Schedule | Work |
 | --- | --- |
-| `Update`, before `CombatSystems::Detect` | Apply spend requests, then synchronize capabilities for changed ranks. Chain these systems so weapon detection reads the updated values. |
+| `Update`, before `CombatSystems::Detect` | Synchronize capabilities for ranks committed by a successful sleep. Chain these systems so weapon detection reads the updated values when play resumes. |
 | `FixedUpdate` | Movement reads `MovementCosts` and `CarryLimits` and spends or recovers `Stamina`. Keep the existing grounded, action, and walk-pace checks for stamina recovery. Health recovery uses `Time<Fixed>` and recovers fractionally into the shared pool on living actors; Uumma recovers the same way and shares health's post-hit wait. A fixed tick uses the latest committed values. |
 | `Update`, `CombatSystems::Detect` | Weapon detection uses the same dodge cost and carrying limits as movement. At contact, scale that hand's base weapon damage and emit the existing `Hit` message. |
 | `Update`, `CombatSystems::Resolve` | Shared combat applies defense and hit protection, emits `ConfirmedHit`, resets the recovery wait on a damaging hit, and marks deaths. |
@@ -302,23 +407,31 @@ The shared recovery system continues to query `Health` and
 | `Update`, after capability synchronization | Refresh inventory. Keep the HUD refresh after bed saves so it sees both the derived maxima and any health restored by the cot. |
 
 Gate progression updates to `GameState::Playing`.
-  The Character tab's
-button observer submits a spend request containing the player entity and
-attribute ID.
-  At application time, verify that the target is the current
-living player and that the menu still accepts Character input.
-  Apply each
-spend against the balance left by the previous one, updating the rank and
-point balance together.
-  The XP system commits its resulting absolute level
-and grants points only for newly reached levels.
-  Those points are available
-to spend on the next update.
-  Requests for despawned players are discarded.
+  The Character tab submits no spend request:
+it only displays confirmed ranks, the banked balance,
+and next-rank previews for planning.
+  The allocation screen for a pending rest likewise submits no live change;
+it produces a draft outcome — confirm, spend later, or cancel —
+against the projected balance for that night.
+  At commit time, verify that the target is still the current living player,
+that the selected bed and sleep action are still valid,
+and that the draft is within the projected budget and rank caps.
+  Then apply the confirmed ranks, the remaining balance,
+and the projected XP and journal outcome together
+at the sleep commit point described in [saves](saves.md):
+live for plain **Sleep**, and only after a successful write
+for **Sleep and Save**.
+  **Spend Later** commits the starting ranks and the full projected balance;
+cancel and failed commits apply nothing.
+  The XP system commits its resulting absolute level during play
+and grants points only for newly reached levels;
+those points are banked, not spendable,
+until the next successful sleep allocates them.
+  A commit for a despawned or otherwise invalid player applies nothing.
 
 Use `Changed<AttributeRanks>` to trigger capability synchronization.
   Compare
-derived values before writing components, so a Strength spend marks only
+derived values before writing components, so a confirmed Strength increase marks only
 its affected capabilities.
   Keep the remaining post-hit wait when Vitality changes.
   Fractional balances are preserved by the pool itself.
@@ -351,8 +464,10 @@ releases the player to gameplay.
   The visual scene child continues to bind animations and
 equipment sockets when its instance becomes ready.
 
-Capture the player's progression components with the rest of the bed
-snapshot after combat resolution.
+Capture the player's progression with the rest of the bed
+snapshot after combat resolution,
+encoding the night's confirmed allocation outcome
+and projected XP and level rather than any draft.
   Decode the snapshot before
 the loading path installs its inventory and equipment resources.
   Apply
@@ -367,8 +482,17 @@ starts with a consistent bag and equipped set.
   it, and allow actions at zero stamina only at the maximum rank.
 - Verify damage scaling per hand before armor, equipment gating through both
   equip paths, and inventory preservation when an equip attempt fails.
-- Verify level awards, spending, banking, save round-trips, gear
-  transfers on load, combat death rollback, and fall recovery.
-- Use renderer-free Bevy apps to test multiple spends against one point
-  balance, same-update capability changes, the first fixed tick after
-  loading, and combat resolution with rank-scaled damage.
+- Verify level awards banking points immediately,
+  allocation only through a successful sleep, save round-trips preserving
+  confirmed ranks and banked points, gear
+  transfers on load, combat death rollback of plain-**Sleep** allocations
+  to the checkpoint, and fall recovery preserving live allocations.
+- Use renderer-free Bevy apps to test drafting against one projected
+  budget, undoing and reallocating, reset, partial confirmation,
+  **Spend Later** after editing, and cancel isolation;
+  cover several banked levels, the last point, capped ranks,
+  a completely unspendable balance, and invalid requests rejecting the commit.
+  Preview, undo, and cancellation must never change live ranks, points, or pools,
+  and previews must match the derived effects of the ranks they propose.
+- Verify capability changes from a committed allocation on resumed play,
+  the first fixed tick after loading, and combat resolution with rank-scaled damage.
