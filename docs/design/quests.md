@@ -333,6 +333,72 @@ and turns the completion text into the standing offer of the open guest room, fr
 Bed gating on that completion is the follow-on inn work.
 The keeper's sightings topic and the auditor's next-day visit stay available independently.
 
+## Find Your Footing
+
+*Find Your Footing* is Orren's optional watch drill:
+a non-critical Outpost quest that depends on `orren` and starts only on explicit acceptance from him.
+Hearing about the drill starts nothing,
+and no beacon route depends on taking or finishing it.
+Each of its seven objectives wants a fresh `Action` while it is current,
+in catalog order:
+run to the beacon from the Barracks,
+sprint to the bullseye dummy southeast of the beacon,
+dodge beside the dummy,
+reach the training ground behind the Barracks,
+jump the narrow end of the fissure,
+follow the far bank and sprint-jump back across the wide end,
+and report to Orren.
+Actions recorded before acceptance, out of order, or twice never skip a step,
+an early report pays nothing,
+and only the valid report completes the quest and awards its catalog XP once.
+Objective titles name their places on their own,
+because the tracked HUD shows only quest and objective titles,
+and the directions are complete without tracking or tutorial popups.
+No journal text for this quest names keys or control instructions;
+current bindings appear only in temporary contextual tips,
+as [tutorials](tutorials.md) defines.
+Movement and dialogue systems record the `QuestAction`s when each exercise actually succeeds;
+the journal definition itself carries no hint or partial-jump state,
+so nothing transient can become checkpoint progress.
+
+Orren is an ordinary depended-on NPC, not critical:
+his death hides the drill before acceptance,
+fails it while active — even when only the report remains —
+leaves a completed drill and its earned reward intact,
+and fires no doom notice.
+No main quest is gated or failed by that dependency.
+
+Guard hostility ends the drill separately from Orren's death.
+The trigger is the shared alarm, `OutpostSecurity.hostile` in `src/guard.rs`,
+raised by `react_to_player_hit` when the player hits any protected character —
+a guard or Nemi —
+regardless of which one it was,
+whether Orren lives,
+or whether any guard is pursuing.
+The journal reaction runs after NPC-death reactions and the guard reaction,
+and before `BedSaveSet` captures a checkpoint,
+so the failure is recorded in the journal before any checkpoint can carry the run.
+Hostility at any active step,
+including the final report,
+fails the drill at once with its failure reason recorded,
+removes it from tracking,
+awards no completion XP,
+and rejects later exercises and reports.
+Repeated alarms change nothing further.
+While hostile, the drill cannot be accepted;
+after completion, hostility preserves the completed quest and its reward,
+and the drill cannot be taken again for a second reward.
+A hostile checkpoint therefore restores the failed drill and the hostile guards together:
+loading re-derives the journal's hostility mirror from the checkpoint's saved world flag,
+so the offer stays closed.
+Rolling back to an earlier friendly checkpoint restores that snapshot's journal and guard state together —
+an active drill is active again with its credited steps and tracking,
+and clearing the flag never resurrects a drill a checkpoint already saved as failed.
+Guards save as consequential encounters rather than checkpoint NPC records,
+so loading also maps a defeated `guard_east` encounter back through the authored guard posts to Orren's death,
+whatever order actor restoration runs in,
+and the drill's availability follows the encounter Orren actually has in that checkpoint.
+
 ## The Worm Nest
 
 Discovering the surface `worm_nest` cove activates `worm_nest` (`The Worm Nest`) in Outpost runs
@@ -381,7 +447,7 @@ of persistent transitions.
 The shipped catalog also requires the IDs `last_light`, `old_relay`, `relight_beacon`,
 `contain_the_hushcaps`, `tovans_mycelium`, `tovans_crafting`, `learn_to_cook`, `worm_nest`,
 `second_light`, `rest_before_the_relay`, `auditor_meeting`, `inn_debrief`, `greet_the_caravan`,
-and `inn_infestation`.
+`inn_infestation`, and `find_your_footing`.
 Keep these definitions unless the runtime's required-ID check is deliberately changed.
 
 `outpost_only: true` prevents a quest from activating or settling outside the

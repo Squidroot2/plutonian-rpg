@@ -591,6 +591,106 @@ mod tests {
     }
 
     #[test]
+    fn the_alarm_fails_orren_drill_while_orren_lives_and_a_friendly_rollback_revives_it() {
+        use crate::{
+            content::NpcId,
+            quest::{
+                FIND_YOUR_FOOTING, FIND_YOUR_FOOTING_HOSTILE_REASON, QuestAction, QuestOutcome,
+                QuestStatus, restore_test_journal, test_journal,
+            },
+        };
+
+        let mut journal = test_journal();
+        journal.record(QuestAction::AcceptedFindYourFooting);
+        journal.record(QuestAction::RanToBeacon);
+        journal.take_completion_xp();
+        let friendly = journal.snapshot();
+
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            bevy::state::app::StatesPlugin,
+            bevy::asset::AssetPlugin::default(),
+            CombatPlugin,
+            GuardPlugin,
+            crate::quest::QuestPlugin,
+        ))
+        .insert_state(GameState::Playing)
+        .init_asset::<StandardMaterial>()
+        .init_resource::<Dialogue>()
+        .insert_resource(journal);
+        let world = app.world_mut();
+        let player = world.spawn((Player::default(), Health::new(200.0))).id();
+        let nemi = world.spawn((Nemi, Health::new(84.0))).id();
+        let orren = world
+            .spawn((GuardPost::East, NpcId::Orren, Health::new(140.0)))
+            .id();
+
+        world.write_message(Hit {
+            source: player,
+            target: nemi,
+            damage: 10,
+            contact: None,
+        });
+        app.update();
+
+        let world = app.world_mut();
+        assert!(world.resource::<OutpostSecurity>().hostile);
+        assert!(
+            world.get::<Dead>(orren).is_none(),
+            "the alarm needs no death and no pursuit of Orren"
+        );
+        assert_eq!(
+            world.get::<Health>(orren).expect("Orren health").current(),
+            140.0
+        );
+        let mut journal = world.resource_mut::<crate::quest::QuestJournal>();
+        assert_eq!(
+            journal.status(FIND_YOUR_FOOTING),
+            Some(QuestStatus::Failed),
+            "hitting Nemi raises the same shared alarm as hitting a guard"
+        );
+        assert!(matches!(
+            &journal
+                .entries()
+                .find(|(quest, _)| quest.id == FIND_YOUR_FOOTING)
+                .expect("failed drill")
+                .1
+                .outcome,
+            QuestOutcome::Failed(reason) if reason.as_str() == FIND_YOUR_FOOTING_HOSTILE_REASON
+        ));
+        assert!(!journal.is_tracked(FIND_YOUR_FOOTING));
+        assert_eq!(journal.take_completion_xp(), 0);
+        journal.record(QuestAction::SprintedToDummy);
+        journal.record(QuestAction::ReportedFindYourFooting);
+        assert_eq!(journal.status(FIND_YOUR_FOOTING), Some(QuestStatus::Failed));
+        assert_eq!(journal.take_completion_xp(), 0);
+
+        // Rollback to the friendly checkpoint replaces the journal and
+        // clears the alarm together: the drill stands active again
+        // until a fresh alarm ends it again with the same reason.
+        let restored = restore_test_journal(&friendly);
+        world.insert_resource(OutpostSecurity::default());
+        world.insert_resource(restored);
+        app.update();
+        let journal = app.world().resource::<crate::quest::QuestJournal>();
+        assert!(!journal.guard_hostile());
+        assert_eq!(journal.status(FIND_YOUR_FOOTING), Some(QuestStatus::Active));
+        assert!(journal.expects(QuestAction::SprintedToDummy));
+        assert!(journal.is_tracked(FIND_YOUR_FOOTING));
+
+        app.world_mut().write_message(Hit {
+            source: player,
+            target: nemi,
+            damage: 10,
+            contact: None,
+        });
+        app.update();
+        let journal = app.world().resource::<crate::quest::QuestJournal>();
+        assert_eq!(journal.status(FIND_YOUR_FOOTING), Some(QuestStatus::Failed));
+    }
+
+    #[test]
     fn the_alarm_survives_leaving_the_outpost_and_applies_again_on_return() {
         let mut security = OutpostSecurity::default();
         let center = Vec3::new(OUTPOST_CENTER_XZ.x, 0.0, OUTPOST_CENTER_XZ.y);

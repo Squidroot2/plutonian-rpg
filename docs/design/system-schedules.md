@@ -228,7 +228,7 @@ which produces `ConfirmedHit` and `ActorDefeated` for downstream consumers ([`sr
 After `CombatSystems::Resolve`, animation, reactions and presentation use confirmed outcomes from the same frame:
 
 - Player, enemy, and practice-dummy animation and hit reactions ([`src/player/player.rs`](../../src/player/player.rs), [`src/enemy/enemy.rs`](../../src/enemy/enemy.rs), [`src/practice_dummy.rs`](../../src/practice_dummy.rs)).
-- Nemi's hit reaction, guard provocation, armed loot, and corpse loot before `BedSaveSet` ([`src/nemi/nemi.rs`](../../src/nemi/nemi.rs), [`src/guard.rs`](../../src/guard.rs), [`src/enemy/enemy.rs`](../../src/enemy/enemy.rs)).
+- Nemi's hit reaction, guard provocation, the *Find Your Footing* drill's hostility failure, armed loot, and corpse loot before `BedSaveSet` ([`src/nemi/nemi.rs`](../../src/nemi/nemi.rs), [`src/guard.rs`](../../src/guard.rs), [`src/quest.rs`](../../src/quest.rs), [`src/enemy/enemy.rs`](../../src/enemy/enemy.rs)).
 - Defeated-shooter projectile cleanup and enemy charge lighting ([`src/ranged/ranged.rs`](../../src/ranged/ranged.rs), [`src/enemy/ranged.rs`](../../src/enemy/ranged.rs)).
 - Combat audio, visual feedback, and death animations ([`src/combat_audio.rs`](../../src/combat_audio.rs), [`src/combat_feedback.rs`](../../src/combat_feedback.rs)).
 
@@ -258,6 +258,9 @@ after `InteractionSystems`, `CombatSystems::Resolve`, `ExperienceUpdates`, Nemi'
 `BedSaveSet` follows those same producers as well as game-over detection and `SleepFadeSet`.
 This lets capture see the relevant quest, combat and progression results,
 and prevents a bed save while a state transition is pending.
+The drill's hostility reaction in [`src/quest.rs`](../../src/quest.rs)
+runs after `react_to_npc_deaths` and `guard::react_to_player_hit` and before `BedSaveSet`,
+so a hostile checkpoint never captures an active *Find Your Footing* the alarm has already ended.
 
 ```mermaid
 flowchart TD

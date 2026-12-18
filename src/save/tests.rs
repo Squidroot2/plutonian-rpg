@@ -4,8 +4,9 @@ use crate::{
     content::{test_items, test_placements, test_powers, test_recipes},
     equipment::EquipmentSlot,
     quest::{
-        CONTAIN_THE_HUSHCAPS, LAST_LIGHT, QuestAction, QuestStatus, REST_BEFORE_THE_RELAY,
-        restore_test_journal, test_journal, test_relay_journal,
+        CONTAIN_THE_HUSHCAPS, FIND_YOUR_FOOTING, FIND_YOUR_FOOTING_HOSTILE_REASON, LAST_LIGHT,
+        QuestAction, QuestOutcome, QuestStatus, REST_BEFORE_THE_RELAY, restore_test_journal,
+        test_journal, test_relay_journal,
     },
     storage::ChestId,
     ui::settings::SettingsMenu,
@@ -3165,6 +3166,166 @@ fn guard_checkpoint_restores_hostility_full_health_and_the_unlooted_corpse() {
         [loot]
     );
     assert_ne!(rebuilt.get::<Visibility>(east), Some(&Visibility::Hidden));
+}
+
+#[test]
+fn hostile_checkpoint_saves_the_failed_footing_drill_beside_living_orren() {
+    let dir = TestDirectory::new();
+    let path = dir.path();
+    let (mut world, bed, _, _) = bed_world(path.clone());
+    let mut journal = test_journal();
+    journal.record(QuestAction::AcceptedFindYourFooting);
+    journal.record(QuestAction::RanToBeacon);
+    let _ = journal.take_completion_xp();
+    // The alarm reaction has already failed the drill in the live
+    // journal, as its ordering before bed capture guarantees.
+    journal.sync_guard_hostility(true);
+    world.insert_resource(journal);
+    world.resource_mut::<OutpostSecurity>().hostile = true;
+    interact_with(&mut world, bed);
+
+    let saved = read_save(&dir.path()).expect("hostile footing checkpoint");
+    assert!(saved.guards_hostile());
+    assert_eq!(
+        saved.dead_guard_npcs(test_placements()),
+        Vec::<NpcId>::new(),
+        "Orren stands alive in the hostile checkpoint"
+    );
+
+    let mut restored = restore_test_journal(&saved.journal);
+    restored.sync_dead_npcs(saved.dead_guard_npcs(test_placements()));
+    restored.sync_guard_hostility(saved.guards_hostile());
+    assert_eq!(
+        restored.status(FIND_YOUR_FOOTING),
+        Some(QuestStatus::Failed)
+    );
+    assert!(
+        matches!(
+            &restored
+                .entries()
+                .find(|(quest, _)| quest.id == FIND_YOUR_FOOTING)
+                .expect("failed drill")
+                .1
+                .outcome,
+            QuestOutcome::Failed(reason) if reason.as_str() == FIND_YOUR_FOOTING_HOSTILE_REASON
+        ),
+        "the saved failure stays failed on every later load"
+    );
+    assert!(!restored.is_tracked(FIND_YOUR_FOOTING));
+    assert!(!restored.can_start(FIND_YOUR_FOOTING, QuestAction::AcceptedFindYourFooting));
+    restored.record(QuestAction::ReportedFindYourFooting);
+    assert_eq!(restored.take_completion_xp(), 0);
+}
+
+#[test]
+fn friendly_checkpoint_restores_the_active_footing_drill_and_its_tracked_steps() {
+    let dir = TestDirectory::new();
+    let path = dir.path();
+    let (mut world, bed, _, _) = bed_world(path.clone());
+    let mut journal = test_journal();
+    journal.record(QuestAction::AcceptedFindYourFooting);
+    journal.record(QuestAction::RanToBeacon);
+    journal.record(QuestAction::SprintedToDummy);
+    let _ = journal.take_completion_xp();
+    world.insert_resource(journal);
+    interact_with(&mut world, bed);
+
+    let saved = read_save(&dir.path()).expect("friendly footing checkpoint");
+    assert!(!saved.guards_hostile());
+    assert_eq!(
+        saved.dead_guard_npcs(test_placements()),
+        Vec::<NpcId>::new()
+    );
+    assert!(
+        saved
+            .journal
+            .tracked
+            .iter()
+            .any(|id| id == FIND_YOUR_FOOTING),
+        "tracking is captured beside the credited steps"
+    );
+
+    let mut restored = restore_test_journal(&saved.journal);
+    restored.sync_dead_npcs(saved.dead_guard_npcs(test_placements()));
+    restored.sync_guard_hostility(saved.guards_hostile());
+    assert_eq!(
+        restored.status(FIND_YOUR_FOOTING),
+        Some(QuestStatus::Active)
+    );
+    assert!(restored.expects(QuestAction::DodgedBesideDummy));
+    assert!(restored.is_tracked(FIND_YOUR_FOOTING));
+    assert_eq!(restored.take_completion_xp(), 0);
+    for action in [
+        QuestAction::DodgedBesideDummy,
+        QuestAction::ReachedTrainingGround,
+        QuestAction::JumpedNarrowFissure,
+        QuestAction::SprintJumpedWideFissure,
+    ] {
+        restored.record(action);
+        assert_eq!(restored.take_completion_xp(), 0);
+    }
+    restored.record(QuestAction::ReportedFindYourFooting);
+    assert!(restored.is_complete(FIND_YOUR_FOOTING));
+    let reward = restored
+        .completion_reward(FIND_YOUR_FOOTING)
+        .expect("footing reward");
+    assert_eq!(restored.take_completion_xp(), reward);
+    restored.record(QuestAction::ReportedFindYourFooting);
+    assert_eq!(restored.take_completion_xp(), 0);
+}
+
+#[test]
+fn dead_orren_guard_checkpoint_hides_the_footing_drill_on_restore() {
+    let dir = TestDirectory::new();
+    let path = dir.path();
+    let (mut world, bed, _, _) = bed_world(path.clone());
+    let east = guard_entity(&mut world, GuardPost::East);
+    world
+        .get_mut::<Health>(east)
+        .expect("east health")
+        .set_current(0.0);
+    world.entity_mut(east).insert(Dead);
+    let mut journal = test_journal();
+    assert!(!journal.record_npc_death(NpcId::Orren));
+    world.insert_resource(journal);
+    interact_with(&mut world, bed);
+
+    let saved_path = dir.path();
+    let saved = read_save(&saved_path).expect("dead Orren checkpoint");
+    assert!(
+        !saved.guards_hostile(),
+        "Orren's death is not the hostility alarm"
+    );
+    assert_eq!(
+        saved.dead_guard_npcs(test_placements()),
+        [NpcId::Orren],
+        "the defeated guard encounter maps back to Orren"
+    );
+
+    let (mut rebuilt, _, _, _) = bed_world(path.clone());
+    let east = guard_entity(&mut rebuilt, GuardPost::East);
+    rebuilt.insert_resource(RunSave(Some(Arc::new(
+        read_save(&saved_path).expect("reload"),
+    ))));
+    rebuilt
+        .run_system_once(restore_actors)
+        .expect("restore guards");
+    assert!(rebuilt.get::<Dead>(east).is_some());
+    assert!(rebuilt.get::<Collider>(east).is_none());
+
+    let mut restored = restore_test_journal(&saved.journal);
+    restored.sync_dead_npcs(saved.dead_guard_npcs(test_placements()));
+    restored.sync_guard_hostility(saved.guards_hostile());
+    assert_eq!(restored.status(FIND_YOUR_FOOTING), None);
+    assert!(!restored.can_start(FIND_YOUR_FOOTING, QuestAction::AcceptedFindYourFooting));
+    restored.record(QuestAction::AcceptedFindYourFooting);
+    assert_eq!(restored.status(FIND_YOUR_FOOTING), None);
+    assert_eq!(
+        restored.status(LAST_LIGHT),
+        Some(QuestStatus::Active),
+        "the main quest is not gated by Orren's death"
+    );
+    assert_eq!(restored.take_completion_xp(), 0);
 }
 
 fn guard_entity(world: &mut World, post: GuardPost) -> Entity {

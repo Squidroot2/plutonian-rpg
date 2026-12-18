@@ -123,6 +123,11 @@ It normally restores each actor’s saved pose.
   Defeated guards retain their saved poses.
 Quest journal reconstruction applies durable quest effects, and actor restore
 removes the core pickup when the journal says it was already recovered.
+A checkpoint also captures guard hostility's effect on *Find Your Footing* and the guards' shared hostility together,
+because the journal reaction to the alarm runs before bed capture;
+loading re-derives the journal's hostility mirror from the saved world flag,
+so a hostile checkpoint restores the failed drill alongside the hostile guards,
+while an earlier friendly checkpoint restores its own active drill and friendly flag.
 
 Transient UI, input, dialogue, interaction targets, camera orbit and combat
 messages are reset during loading instead of persisted.
