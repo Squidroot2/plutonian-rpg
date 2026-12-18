@@ -18,6 +18,7 @@ use strum::VariantArray;
 #[cfg(test)]
 use crate::level::Level;
 
+pub(crate) const MIN_RANK: u8 = 1;
 pub(crate) const DEFAULT_RANK: u8 = 10;
 pub(crate) const MAX_RANK: u8 = 100;
 const WEAPON_SPEED_PER_AGILITY_RANK: f32 = 0.01;
@@ -101,7 +102,7 @@ impl AttributeRanks {
 
     pub(crate) fn with_rank(mut self, id: AttributeId, rank: u8) -> Self {
         assert!(
-            (1..=MAX_RANK).contains(&rank),
+            (MIN_RANK..=MAX_RANK).contains(&rank),
             "starting rank must be valid"
         );
         self.0[usize::from(id)] = rank;
@@ -223,7 +224,7 @@ impl CarryLimits {
     }
 }
 
-#[derive(Component, Clone, Copy, PartialEq, Eq)]
+#[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct MeleeDamageMultiplier(DamageSkillMultiplier);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -356,6 +357,7 @@ const HEALTH_RECOVERY_RATE: f64 = 0.10;
 pub(crate) const STAMINA_RECOVERY_RATE: f64 = 0.25;
 const UUMMA_RECOVERY_RATE: f64 = 0.05;
 
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct AttributeEffects {
     pub(crate) health: f64,
     pub(crate) health_per_second: f64,
@@ -432,7 +434,7 @@ impl AttributeEffects {
         self.costs
     }
 
-    fn describe(&self, id: AttributeId) -> String {
+    pub(crate) fn describe(&self, id: AttributeId) -> String {
         match id {
             AttributeId::Vitality => {
                 format!("{} HP, {:.1} HP/s", self.health, self.health_per_second)
@@ -466,6 +468,436 @@ impl AttributeEffects {
 struct SpendAttribute {
     player: Entity,
     id: AttributeId,
+}
+
+/// Reasons a draft allocation request cannot be applied or validated.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(
+    dead_code,
+    reason = "allocation draft errors serve the sleep allocation screen (#739) and bed commit path (#740)"
+)]
+pub(crate) enum AllocationError {
+    InvalidStartingRank {
+        id: AttributeId,
+        rank: u8,
+    },
+    AttributeAtMaxRank(AttributeId),
+    NoPointsRemaining,
+    NoDraftIncrease(AttributeId),
+    ExceedsMaxRank {
+        id: AttributeId,
+        rank: u8,
+        added: u8,
+    },
+    ExceedsBudget {
+        requested: u32,
+        available: u32,
+    },
+    BelowStartingRank(AttributeId),
+    BudgetMismatch {
+        expected: u32,
+        actual: u32,
+    },
+}
+
+impl std::fmt::Display for AllocationError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match *self {
+            Self::InvalidStartingRank { id, rank } => {
+                write!(
+                    f,
+                    "{} rank {rank} is outside {MIN_RANK}..={MAX_RANK}",
+                    id.name()
+                )
+            }
+            Self::AttributeAtMaxRank(_) => f.write_str("Maximum rank"),
+            Self::NoPointsRemaining => f.write_str("No unspent attribute points"),
+            Self::NoDraftIncrease(_) => f.write_str("No increases to undo in this draft"),
+            Self::ExceedsMaxRank { id, rank, added } => {
+                write!(
+                    f,
+                    "{} rank {rank} plus {added} exceeds {MAX_RANK}",
+                    id.name()
+                )
+            }
+            Self::ExceedsBudget {
+                requested,
+                available,
+            } => {
+                write!(
+                    f,
+                    "Requested {requested} points with only {available} available"
+                )
+            }
+            Self::BelowStartingRank(id) => {
+                write!(f, "{} cannot be lowered below its starting rank", id.name())
+            }
+            Self::BudgetMismatch { expected, actual } => {
+                write!(
+                    f,
+                    "Allocation accounts for {actual} points instead of {expected}"
+                )
+            }
+        }
+    }
+}
+
+/// Player choice that ends a pending rest's allocation draft.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(
+    dead_code,
+    reason = "allocation outcomes are chosen by the sleep allocation screen (#739) and committed in #740"
+)]
+pub(crate) enum AllocationOutcome {
+    Confirm,
+    SpendLater,
+    Cancel,
+}
+
+/// Permanent before-and-after effects for one attribute in a pending draft.
+///
+/// Both sides omit temporary meal bonuses because meals expire overnight
+/// whether or not the player allocates points.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[allow(
+    dead_code,
+    reason = "preview entries feed the sleep allocation screen in #739"
+)]
+pub(crate) struct AttributePreview {
+    pub(crate) id: AttributeId,
+    pub(crate) starting_rank: u8,
+    pub(crate) proposed_rank: u8,
+    pub(crate) added: u8,
+    pub(crate) before: AttributeEffects,
+    pub(crate) after: AttributeEffects,
+}
+
+#[allow(
+    dead_code,
+    reason = "preview text helpers feed the sleep allocation screen in #739"
+)]
+impl AttributePreview {
+    pub(crate) fn before_description(&self) -> String {
+        self.before.describe(self.id)
+    }
+
+    pub(crate) fn after_description(&self) -> String {
+        self.after.describe(self.id)
+    }
+}
+
+/// Validated morning ranks and remaining banked balance produced by a draft.
+///
+/// Private fields ensure sleep systems only commit allocations that passed
+/// rank-cap and budget checks.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[allow(
+    dead_code,
+    reason = "validated allocations are returned to the bed commit path in #740"
+)]
+pub(crate) struct ValidatedAllocation {
+    ranks: AttributeRanks,
+    remaining_points: u32,
+    spent_points: u32,
+}
+
+#[allow(
+    dead_code,
+    reason = "validated allocation accessors and revalidation are consumed by #740"
+)]
+impl ValidatedAllocation {
+    pub(crate) fn ranks(&self) -> &AttributeRanks {
+        &self.ranks
+    }
+
+    pub(crate) fn remaining_points(&self) -> u32 {
+        self.remaining_points
+    }
+
+    pub(crate) fn spent_points(&self) -> u32 {
+        self.spent_points
+    }
+
+    /// Revalidate this outcome against the live confirmed ranks and projected
+    /// budget at the sleep commit point.
+    pub(crate) fn validate_against(
+        &self,
+        starting: &AttributeRanks,
+        available_points: u32,
+    ) -> Result<(), AllocationError> {
+        validate_rank_bounds(starting)?;
+        validate_rank_bounds(&self.ranks)?;
+        let mut spent: u32 = 0;
+        for &id in AttributeId::VARIANTS {
+            let start = starting.rank(id);
+            let proposed = self.ranks.rank(id);
+            let added = proposed
+                .checked_sub(start)
+                .ok_or(AllocationError::BelowStartingRank(id))?;
+            spent = spent
+                .checked_add(u32::from(added))
+                .ok_or(AllocationError::BudgetMismatch {
+                    expected: available_points,
+                    actual: u32::MAX,
+                })?;
+        }
+        let actual =
+            spent
+                .checked_add(self.remaining_points)
+                .ok_or(AllocationError::BudgetMismatch {
+                    expected: available_points,
+                    actual: u32::MAX,
+                })?;
+        if actual != available_points || spent != self.spent_points {
+            return Err(AllocationError::BudgetMismatch {
+                expected: available_points,
+                actual,
+            });
+        }
+        Ok(())
+    }
+}
+
+fn validate_rank_bounds(ranks: &AttributeRanks) -> Result<(), AllocationError> {
+    for &id in AttributeId::VARIANTS {
+        let rank = ranks.rank(id);
+        if !(MIN_RANK..=MAX_RANK).contains(&rank) {
+            return Err(AllocationError::InvalidStartingRank { id, rank });
+        }
+    }
+    Ok(())
+}
+
+/// Validate a proposed set of per-attribute increases against starting ranks
+/// and the full projected point balance for one rest.
+#[allow(
+    dead_code,
+    reason = "used by draft confirmation and batch validation for #739/#740"
+)]
+pub(crate) fn validate_increases(
+    starting: &AttributeRanks,
+    available_points: u32,
+    increases: [u8; AttributeId::VARIANTS.len()],
+) -> Result<ValidatedAllocation, AllocationError> {
+    validate_rank_bounds(starting)?;
+    let mut proposed = starting.0;
+    let mut spent: u32 = 0;
+    for &id in AttributeId::VARIANTS {
+        let index = usize::from(id);
+        let start = starting.rank(id);
+        let added = increases[index];
+        let next = start
+            .checked_add(added)
+            .filter(|&rank| rank <= MAX_RANK)
+            .ok_or(AllocationError::ExceedsMaxRank {
+                id,
+                rank: start,
+                added,
+            })?;
+        proposed[index] = next;
+        spent = spent
+            .checked_add(u32::from(added))
+            .ok_or(AllocationError::ExceedsBudget {
+                requested: u32::MAX,
+                available: available_points,
+            })?;
+    }
+    if spent > available_points {
+        return Err(AllocationError::ExceedsBudget {
+            requested: spent,
+            available: available_points,
+        });
+    }
+    Ok(ValidatedAllocation {
+        ranks: AttributeRanks::from_array(proposed),
+        remaining_points: available_points - spent,
+        spent_points: spent,
+    })
+}
+
+/// Transient attribute allocation draft for a single pending rest.
+///
+/// This type intentionally carries no serialization or save derives so draft
+/// choices stay separate from live `AttributeRanks`, `CharacterProgress`,
+/// pools, and checkpoints until a sleep commits a [`ValidatedAllocation`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[allow(
+    dead_code,
+    reason = "draft model powers the sleep allocation screen (#739) and bed commit path (#740)"
+)]
+pub(crate) struct AttributeAllocationDraft {
+    starting: AttributeRanks,
+    increases: [u8; AttributeId::VARIANTS.len()],
+    available_points: u32,
+    spent_points: u32,
+}
+
+#[allow(
+    dead_code,
+    reason = "draft methods power the sleep allocation screen (#739) and bed commit path (#740)"
+)]
+impl AttributeAllocationDraft {
+    /// Start a draft from confirmed ranks and the full projected budget for
+    /// this rest, including banked points and any projected level awards.
+    pub(crate) fn new(
+        starting: AttributeRanks,
+        available_points: u32,
+    ) -> Result<Self, AllocationError> {
+        validate_rank_bounds(&starting)?;
+        Ok(Self {
+            starting,
+            increases: [0; AttributeId::VARIANTS.len()],
+            available_points,
+            spent_points: 0,
+        })
+    }
+
+    pub(crate) fn starting_ranks(&self) -> &AttributeRanks {
+        &self.starting
+    }
+
+    pub(crate) fn proposed_ranks(&self) -> AttributeRanks {
+        let mut ranks = self.starting.0;
+        for (rank, added) in ranks.iter_mut().zip(self.increases) {
+            *rank = rank.saturating_add(added);
+        }
+        AttributeRanks::from_array(ranks)
+    }
+
+    pub(crate) fn available_points(&self) -> u32 {
+        self.available_points
+    }
+
+    pub(crate) fn spent_points(&self) -> u32 {
+        self.spent_points
+    }
+
+    pub(crate) fn remaining_points(&self) -> u32 {
+        self.available_points - self.spent_points
+    }
+
+    pub(crate) fn has_changes(&self) -> bool {
+        self.spent_points > 0
+    }
+
+    pub(crate) fn starting_rank(&self, id: AttributeId) -> u8 {
+        self.starting.rank(id)
+    }
+
+    pub(crate) fn added(&self, id: AttributeId) -> u8 {
+        self.increases[usize::from(id)]
+    }
+
+    pub(crate) fn proposed_rank(&self, id: AttributeId) -> u8 {
+        self.starting_rank(id).saturating_add(self.added(id))
+    }
+
+    pub(crate) fn can_increase(&self, id: AttributeId) -> Result<(), AllocationError> {
+        if self.proposed_rank(id) >= MAX_RANK {
+            return Err(AllocationError::AttributeAtMaxRank(id));
+        }
+        if self.remaining_points() == 0 {
+            return Err(AllocationError::NoPointsRemaining);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn can_decrease(&self, id: AttributeId) -> Result<(), AllocationError> {
+        if self.added(id) == 0 {
+            return Err(AllocationError::NoDraftIncrease(id));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn can_spend_any(&self) -> bool {
+        self.remaining_points() > 0
+            && AttributeId::VARIANTS
+                .iter()
+                .any(|&id| self.proposed_rank(id) < MAX_RANK)
+    }
+
+    pub(crate) fn increase(&mut self, id: AttributeId) -> Result<(), AllocationError> {
+        self.can_increase(id)?;
+        self.increases[usize::from(id)] += 1;
+        self.spent_points += 1;
+        Ok(())
+    }
+
+    pub(crate) fn decrease(&mut self, id: AttributeId) -> Result<(), AllocationError> {
+        self.can_decrease(id)?;
+        self.increases[usize::from(id)] -= 1;
+        self.spent_points -= 1;
+        Ok(())
+    }
+
+    /// Discard all increases made in this draft and restore the full budget
+    /// for the night without refunding previously confirmed ranks.
+    pub(crate) fn reset(&mut self) {
+        self.increases = [0; AttributeId::VARIANTS.len()];
+        self.spent_points = 0;
+    }
+
+    /// Permanent derived effects at the starting ranks (meal-free).
+    pub(crate) fn before_effects(&self) -> AttributeEffects {
+        self.starting.effects()
+    }
+
+    /// Permanent derived effects at the proposed ranks (meal-free).
+    pub(crate) fn after_effects(&self) -> AttributeEffects {
+        self.proposed_ranks().effects()
+    }
+
+    pub(crate) fn preview(&self, id: AttributeId) -> AttributePreview {
+        AttributePreview {
+            id,
+            starting_rank: self.starting_rank(id),
+            proposed_rank: self.proposed_rank(id),
+            added: self.added(id),
+            before: self.before_effects(),
+            after: self.after_effects(),
+        }
+    }
+
+    pub(crate) fn previews(&self) -> [AttributePreview; AttributeId::VARIANTS.len()] {
+        let before = self.before_effects();
+        let after = self.after_effects();
+        std::array::from_fn(|index| {
+            let id = AttributeId::VARIANTS[index];
+            AttributePreview {
+                id,
+                starting_rank: self.starting_rank(id),
+                proposed_rank: self.proposed_rank(id),
+                added: self.added(id),
+                before,
+                after,
+            }
+        })
+    }
+
+    /// Confirm the draft as it stands, banking any remaining balance.
+    pub(crate) fn confirm(self) -> ValidatedAllocation {
+        validate_increases(&self.starting, self.available_points, self.increases)
+            .expect("draft invariants enforce rank caps and available budget")
+    }
+
+    /// Discard every proposed increase and bank the full projected balance.
+    pub(crate) fn spend_later(self) -> ValidatedAllocation {
+        ValidatedAllocation {
+            ranks: self.starting,
+            remaining_points: self.available_points,
+            spent_points: 0,
+        }
+    }
+
+    /// Resolve the draft into a sleep-authorizing allocation, or `None` when
+    /// the player cancels.
+    pub(crate) fn resolve(self, outcome: AllocationOutcome) -> Option<ValidatedAllocation> {
+        match outcome {
+            AllocationOutcome::Confirm => Some(self.confirm()),
+            AllocationOutcome::SpendLater => Some(self.spend_later()),
+            AllocationOutcome::Cancel => None,
+        }
+    }
 }
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -1586,5 +2018,465 @@ mod tests {
                 id.name()
             );
         }
+    }
+
+    #[test]
+    fn allocation_draft_adds_removes_reallocates_resets_and_confirms_partial_spend() {
+        let starting = AttributeRanks::default();
+        let mut draft =
+            AttributeAllocationDraft::new(starting.clone(), 5).expect("valid starting draft");
+
+        assert_eq!(draft.available_points(), 5);
+        assert_eq!(draft.spent_points(), 0);
+        assert_eq!(draft.remaining_points(), 5);
+        assert!(!draft.has_changes());
+        assert!(draft.can_spend_any());
+
+        draft
+            .increase(AttributeId::Vitality)
+            .expect("increase vitality once");
+        draft
+            .increase(AttributeId::Vitality)
+            .expect("increase vitality twice");
+        draft
+            .increase(AttributeId::Strength)
+            .expect("increase strength");
+        draft
+            .increase(AttributeId::Agility)
+            .expect("increase agility");
+        assert_eq!(draft.spent_points(), 4);
+        assert_eq!(draft.remaining_points(), 1);
+        assert!(draft.has_changes());
+        assert_eq!(draft.added(AttributeId::Vitality), 2);
+
+        // Undo one Vitality increase and reallocate that point to Focus.
+        draft
+            .decrease(AttributeId::Vitality)
+            .expect("undo one vitality increase");
+        assert_eq!(draft.added(AttributeId::Vitality), 1);
+        assert_eq!(draft.remaining_points(), 2);
+        draft
+            .increase(AttributeId::Focus)
+            .expect("reallocate freed point to focus");
+        assert_eq!(draft.spent_points(), 4);
+        assert_eq!(draft.remaining_points(), 1);
+
+        let expected_ranks = starting
+            .clone()
+            .with_rank(
+                AttributeId::Vitality,
+                starting.rank(AttributeId::Vitality) + 1,
+            )
+            .with_rank(
+                AttributeId::Strength,
+                starting.rank(AttributeId::Strength) + 1,
+            )
+            .with_rank(
+                AttributeId::Agility,
+                starting.rank(AttributeId::Agility) + 1,
+            )
+            .with_rank(AttributeId::Focus, starting.rank(AttributeId::Focus) + 1);
+        assert_eq!(draft.proposed_ranks(), expected_ranks);
+
+        let expected_before = starting.effects();
+        let expected_after = expected_ranks.effects();
+        let previews = draft.previews();
+        for (index, &id) in AttributeId::VARIANTS.iter().enumerate() {
+            let preview = previews[index];
+            assert_eq!(preview, draft.preview(id));
+            assert_eq!(preview.id, id);
+            assert_eq!(preview.starting_rank, starting.rank(id));
+            assert_eq!(preview.proposed_rank, expected_ranks.rank(id));
+            assert_eq!(preview.before, expected_before);
+            assert_eq!(preview.after, expected_after);
+            assert_eq!(preview.before_description(), expected_before.describe(id));
+            assert_eq!(preview.after_description(), expected_after.describe(id));
+        }
+
+        // Reset restores starting ranks and the full budget for the night.
+        let mut reset_draft = draft.clone();
+        reset_draft.reset();
+        assert_eq!(reset_draft.proposed_ranks(), starting);
+        assert_eq!(reset_draft.spent_points(), 0);
+        assert_eq!(reset_draft.remaining_points(), 5);
+        assert!(!reset_draft.has_changes());
+        assert_eq!(reset_draft.after_effects(), expected_before);
+
+        // Confirming a partial spend keeps the chosen increases and banks the rest.
+        let confirmed = draft.confirm();
+        assert_eq!(confirmed.ranks(), &expected_ranks);
+        assert_eq!(confirmed.spent_points(), 4);
+        assert_eq!(confirmed.remaining_points(), 1);
+        assert_eq!(confirmed.validate_against(&starting, 5), Ok(()));
+    }
+
+    #[test]
+    fn allocation_draft_handles_several_levels_and_the_last_available_point() {
+        let starting = AttributeRanks::default();
+        let mut banked = CharacterProgress::default();
+        let banked_award = banked.advance_to(Level::new(4).expect("valid banked level"));
+        assert!(banked_award > 0);
+
+        // Project a rest-earned level gain without mutating `banked`.
+        let mut projected = banked;
+        let rest_award = projected.advance_to(Level::new(6).expect("valid projected level"));
+        assert!(rest_award > 0);
+        assert_eq!(projected.unspent, banked.unspent + rest_award);
+
+        let mut draft = AttributeAllocationDraft::new(starting.clone(), projected.unspent)
+            .expect("valid multi-level draft");
+        let spend_count = projected.unspent;
+        for _ in 0..(spend_count - 1) {
+            draft
+                .increase(AttributeId::Endurance)
+                .expect("spend before last point");
+        }
+        assert_eq!(draft.remaining_points(), 1);
+        assert!(draft.can_spend_any());
+        assert_eq!(draft.can_increase(AttributeId::Charm), Ok(()));
+
+        draft
+            .increase(AttributeId::Charm)
+            .expect("spend the last available point");
+        assert_eq!(draft.remaining_points(), 0);
+        assert!(!draft.can_spend_any());
+        assert_eq!(
+            draft.increase(AttributeId::Vitality),
+            Err(AllocationError::NoPointsRemaining)
+        );
+        assert_eq!(
+            draft.can_increase(AttributeId::Vitality),
+            Err(AllocationError::NoPointsRemaining)
+        );
+
+        // Releasing the last point makes another attribute spendable again.
+        draft
+            .decrease(AttributeId::Charm)
+            .expect("undo the last point");
+        assert_eq!(draft.remaining_points(), 1);
+        draft
+            .increase(AttributeId::Vitality)
+            .expect("spend released point on vitality");
+        let confirmed = draft.confirm();
+        assert_eq!(confirmed.spent_points(), spend_count);
+        assert_eq!(confirmed.remaining_points(), 0);
+        assert_eq!(banked.unspent, banked_award, "live progress stays banked");
+
+        // Total budget larger than u8::MAX works cleanly with u32 accounting.
+        let large_budget = u32::from(u8::MAX) + 45;
+        let mut large_draft =
+            AttributeAllocationDraft::new(starting, large_budget).expect("valid large budget");
+        let max_gain_per_stat = u32::from(MAX_RANK - DEFAULT_RANK);
+        let mut total_spent = 0_u32;
+        for &id in AttributeId::VARIANTS {
+            for _ in 0..max_gain_per_stat {
+                if large_draft.remaining_points() == 0 {
+                    break;
+                }
+                large_draft
+                    .increase(id)
+                    .expect("spend within large budget and cap");
+                total_spent += 1;
+            }
+        }
+        assert_eq!(total_spent, large_budget);
+        assert_eq!(large_draft.remaining_points(), 0);
+    }
+
+    #[test]
+    fn allocation_draft_enforces_rank_caps_and_unspendable_balances() {
+        let starting = AttributeRanks::default()
+            .with_rank(AttributeId::Agility, MAX_RANK - 1)
+            .with_rank(AttributeId::Strength, MAX_RANK);
+        let mut draft = AttributeAllocationDraft::new(starting.clone(), 2).expect("valid draft");
+
+        draft
+            .increase(AttributeId::Agility)
+            .expect("raise agility to cap");
+        assert_eq!(draft.proposed_rank(AttributeId::Agility), MAX_RANK);
+        assert_eq!(draft.remaining_points(), 1);
+        assert_eq!(
+            draft.increase(AttributeId::Agility),
+            Err(AllocationError::AttributeAtMaxRank(AttributeId::Agility))
+        );
+        assert_eq!(
+            draft.increase(AttributeId::Strength),
+            Err(AllocationError::AttributeAtMaxRank(AttributeId::Strength))
+        );
+        assert_eq!(draft.remaining_points(), 1, "rejected cap keeps the point");
+
+        // Even with zero points left, a capped rank reports Maximum rank first.
+        draft
+            .increase(AttributeId::Focus)
+            .expect("spend remaining point on uncapped attribute");
+        assert_eq!(
+            draft.can_increase(AttributeId::Strength),
+            Err(AllocationError::AttributeAtMaxRank(AttributeId::Strength))
+        );
+        assert_eq!(
+            draft.can_increase(AttributeId::Charm),
+            Err(AllocationError::NoPointsRemaining)
+        );
+
+        // Completely unspendable balance: every attribute is already capped.
+        let all_capped = AttributeRanks::from_array([MAX_RANK; AttributeId::VARIANTS.len()]);
+        let mut unspendable =
+            AttributeAllocationDraft::new(all_capped.clone(), 7).expect("valid capped draft");
+        assert!(!unspendable.can_spend_any());
+        for &id in AttributeId::VARIANTS {
+            assert_eq!(
+                unspendable.increase(id),
+                Err(AllocationError::AttributeAtMaxRank(id))
+            );
+            assert_eq!(
+                unspendable.decrease(id),
+                Err(AllocationError::NoDraftIncrease(id))
+            );
+        }
+        let confirmed = unspendable.clone().confirm();
+        assert_eq!(confirmed.ranks(), &all_capped);
+        assert_eq!(confirmed.spent_points(), 0);
+        assert_eq!(confirmed.remaining_points(), 7);
+        let deferred = unspendable.spend_later();
+        assert_eq!(deferred, confirmed);
+    }
+
+    #[test]
+    fn allocation_draft_rejects_invalid_requests_and_commit_mismatches() {
+        let too_low = AttributeRanks::from_array([0; AttributeId::VARIANTS.len()]);
+        assert_eq!(
+            AttributeAllocationDraft::new(too_low, 3),
+            Err(AllocationError::InvalidStartingRank {
+                id: AttributeId::Vitality,
+                rank: 0,
+            })
+        );
+        let too_high = AttributeRanks::from_array([MAX_RANK + 1; AttributeId::VARIANTS.len()]);
+        assert_eq!(
+            AttributeAllocationDraft::new(too_high, 3),
+            Err(AllocationError::InvalidStartingRank {
+                id: AttributeId::Vitality,
+                rank: MAX_RANK + 1,
+            })
+        );
+
+        // Cannot undo previously confirmed ranks that were not added in this draft.
+        let confirmed_before = AttributeRanks::default().with_rank(AttributeId::Vitality, 18);
+        let mut draft =
+            AttributeAllocationDraft::new(confirmed_before.clone(), 2).expect("valid draft");
+        assert_eq!(
+            draft.decrease(AttributeId::Vitality),
+            Err(AllocationError::NoDraftIncrease(AttributeId::Vitality))
+        );
+        assert_eq!(draft.proposed_rank(AttributeId::Vitality), 18);
+
+        // Raw batch validation catches u8 overflow, cap overflow, and overspending.
+        let mut overflow = [0_u8; AttributeId::VARIANTS.len()];
+        overflow[usize::from(AttributeId::Vitality)] = u8::MAX;
+        assert_eq!(
+            validate_increases(&confirmed_before, 300, overflow),
+            Err(AllocationError::ExceedsMaxRank {
+                id: AttributeId::Vitality,
+                rank: 18,
+                added: u8::MAX,
+            })
+        );
+
+        let mut over_budget = [0_u8; AttributeId::VARIANTS.len()];
+        over_budget[usize::from(AttributeId::Strength)] = 2;
+        over_budget[usize::from(AttributeId::Charm)] = 1;
+        assert_eq!(
+            validate_increases(&confirmed_before, 2, over_budget),
+            Err(AllocationError::ExceedsBudget {
+                requested: 3,
+                available: 2,
+            })
+        );
+
+        // Revalidation catches live state changes between draft and commit.
+        draft
+            .increase(AttributeId::Strength)
+            .expect("increase strength");
+        let allocation = draft.confirm();
+        let higher_live_vitality = confirmed_before.clone().with_rank(
+            AttributeId::Vitality,
+            confirmed_before.rank(AttributeId::Vitality) + 1,
+        );
+        assert_eq!(
+            allocation.validate_against(&higher_live_vitality, 2),
+            Err(AllocationError::BelowStartingRank(AttributeId::Vitality))
+        );
+        assert_eq!(
+            allocation.validate_against(&confirmed_before, 5),
+            Err(AllocationError::BudgetMismatch {
+                expected: 5,
+                actual: 2,
+            })
+        );
+    }
+
+    #[test]
+    fn spend_later_and_cancel_discard_edits_without_mutating_live_state_or_meals() {
+        use crate::food::{Meal, MealEffects, PoolBonus};
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin, AttributesPlugin))
+            .insert_state(GameState::Playing)
+            .init_resource::<PlayerMenu>();
+
+        let starting_ranks = AttributeRanks::default();
+        let meal = Meal::eaten(MealEffects {
+            health: Some(PoolBonus::Fortify(20)),
+            stamina: Some(PoolBonus::Fortify(15)),
+            uumma: Some(PoolBonus::Quicken(1.5)),
+        });
+        let live_progress = CharacterProgress {
+            level: Level::new(2).expect("valid test level"),
+            unspent: 3,
+        };
+        let player = app
+            .world_mut()
+            .spawn((
+                Player::default(),
+                starting_ranks.clone(),
+                live_progress,
+                meal,
+            ))
+            .id();
+        app.update();
+
+        let snapshot_live = |world: &World| {
+            (
+                world.get::<AttributeRanks>(player).expect("ranks").clone(),
+                *world.get::<CharacterProgress>(player).expect("progress"),
+                *world.get::<Meal>(player).expect("meal"),
+                (
+                    world.get::<Health>(player).expect("health").maximum(),
+                    world
+                        .get::<HealthRecovery>(player)
+                        .expect("recovery")
+                        .rate(),
+                    world.get::<Stamina>(player).expect("stamina").tuning(),
+                    world.get::<Uumma>(player).expect("uumma").tuning(),
+                ),
+                (
+                    *world.get::<MovementCosts>(player).expect("costs"),
+                    *world.get::<CarryLimits>(player).expect("carry"),
+                    *world.get::<MeleeDamageMultiplier>(player).expect("melee"),
+                    *world.get::<RangedDamageMultiplier>(player).expect("ranged"),
+                    *world.get::<PowerStrengthMultiplier>(player).expect("power"),
+                    *world.get::<BlockCostMultiplier>(player).expect("block"),
+                    *world.get::<PriceMultiplier>(player).expect("price"),
+                ),
+            )
+        };
+        let before_live = snapshot_live(app.world());
+
+        // Sanity check: the live pools currently include the meal bonus.
+        let meal_boosted = starting_ranks.effects().with_meal(meal);
+        assert_eq!(before_live.3.0, meal_boosted.health);
+        assert_ne!(meal_boosted.health, starting_ranks.effects().health);
+
+        // Projected budget includes extra rest-earned points beyond live progress.
+        let mut projected = live_progress;
+        let rest_award = projected.advance_to(Level::new(3).expect("valid projected level"));
+        let mut draft = AttributeAllocationDraft::new(starting_ranks.clone(), projected.unspent)
+            .expect("valid draft");
+        draft
+            .increase(AttributeId::Vitality)
+            .expect("draft vitality");
+        draft
+            .increase(AttributeId::Endurance)
+            .expect("draft endurance");
+        draft.increase(AttributeId::Focus).expect("draft focus");
+
+        // Previews compare permanent (meal-free) effects on comparable terms.
+        let vitality_preview = draft.preview(AttributeId::Vitality);
+        assert_eq!(
+            vitality_preview.before.health,
+            starting_ranks.effects().health
+        );
+        assert_eq!(
+            vitality_preview.after.health,
+            starting_ranks
+                .clone()
+                .with_rank(
+                    AttributeId::Vitality,
+                    starting_ranks.rank(AttributeId::Vitality) + 1
+                )
+                .effects()
+                .health
+        );
+        assert_ne!(vitality_preview.before.health, before_live.3.0);
+
+        // Undo, reset, Spend Later after editing, and cancel never touch live state.
+        let mut undo_draft = draft.clone();
+        undo_draft.decrease(AttributeId::Focus).expect("undo focus");
+        undo_draft.reset();
+        let deferred = draft
+            .clone()
+            .resolve(AllocationOutcome::SpendLater)
+            .expect("spend later authorizes sleep");
+        assert_eq!(deferred.ranks(), &starting_ranks);
+        assert_eq!(deferred.spent_points(), 0);
+        assert_eq!(
+            deferred.remaining_points(),
+            live_progress.unspent + rest_award
+        );
+        assert_eq!(draft.clone().resolve(AllocationOutcome::Cancel), None);
+        app.update();
+        assert_eq!(snapshot_live(app.world()), before_live);
+
+        // Confirming and applying the morning state (meal cleared) matches the preview.
+        let confirmed = draft
+            .resolve(AllocationOutcome::Confirm)
+            .expect("confirm authorizes sleep");
+        let morning = app
+            .world_mut()
+            .spawn((
+                Player::default(),
+                confirmed.ranks().clone(),
+                CharacterProgress {
+                    level: projected.level,
+                    unspent: confirmed.remaining_points(),
+                },
+                Meal::default(),
+            ))
+            .id();
+        app.update();
+        assert_eq!(
+            app.world()
+                .get::<Health>(morning)
+                .expect("morning health")
+                .maximum(),
+            vitality_preview.after.health
+        );
+        assert_eq!(
+            app.world()
+                .get::<HealthRecovery>(morning)
+                .expect("morning recovery")
+                .rate(),
+            vitality_preview.after.health_per_second
+        );
+        assert_eq!(
+            app.world()
+                .get::<Stamina>(morning)
+                .expect("morning stamina")
+                .tuning(),
+            (
+                vitality_preview.after.stamina,
+                vitality_preview.after.stamina_per_second
+            )
+        );
+        assert_eq!(
+            app.world()
+                .get::<Uumma>(morning)
+                .expect("morning uumma")
+                .tuning(),
+            (
+                vitality_preview.after.uumma,
+                vitality_preview.after.uumma_per_second
+            )
+        );
     }
 }
