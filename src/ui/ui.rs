@@ -288,6 +288,7 @@ impl Plugin for GameUiPlugin {
             quest_hud::QuestHudPlugin,
             ranged_hud::RangedHudPlugin,
             sleep::SleepPlugin,
+            super::tutorial::TutorialPlugin,
         ))
         .add_systems(Startup, setup)
         .init_resource::<PauseSelection>()

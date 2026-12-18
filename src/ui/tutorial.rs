@@ -1,0 +1,820 @@
+//! Lifecycle for contextual tutorial tips (#725).
+//!
+//! A requesting feature owns when its exercise is possible and calls
+//! [`TutorialTips::request`] while that context holds. It calls
+//! [`TutorialTips::withdraw`] when the player leaves an unfinished
+//! exercise and [`TutorialTips::retire`] on success, failure, or any
+//! other permanent end to the request. This module owns arbitration,
+//! visibility suppression, and display timing only: a tip grants no
+//! credit, takes no focus, pauses nothing, consumes no input, and is
+//! never written to a checkpoint (see `docs/design/tutorials.md`).
+//! Rendering the visible tip with the player's current bindings is the
+//! presentation work that consumes [`TutorialTips::visible_tip`].
+
+use super::{menu_ui::PlayerMenu, settings::SettingsMenu};
+use crate::{
+    GameState,
+    combat::{CombatSystems, Dead},
+    content::ContentId,
+    controls::Control,
+    dialogue::Dialogue,
+    experience::ExperienceUpdates,
+    interaction::InteractionSystems,
+    player::Player,
+    quest::QuestJournal,
+    save::BedSaveSet,
+};
+use bevy::prelude::*;
+
+/// Seconds a tip stays visible before it times out.
+/// The timer runs only while the tip is the visible one.
+pub(crate) const TIP_VISIBLE_SECONDS: f32 = 6.0;
+/// Seconds after a withdrawal before the same tip may be requested
+/// again, so stepping out and straight back in at a zone boundary
+/// does not flicker the panel or restart it in a loop.
+const TIP_REARM_COOLDOWN_SECONDS: f32 = 2.0;
+
+pub(crate) struct TutorialPlugin;
+
+impl Plugin for TutorialPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<TutorialTips>().add_systems(
+            Update,
+            tick.after(InteractionSystems)
+                .after(CombatSystems::Resolve)
+                .after(ExperienceUpdates)
+                .after(BedSaveSet),
+        );
+    }
+}
+
+/// Stable identity of one lesson's one exercise.
+/// Repeated requests for the same ID deduplicate into a single tip
+/// with a single display opportunity.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(crate) struct TipId {
+    lesson: ContentId,
+    exercise: ContentId,
+}
+
+#[allow(
+    dead_code,
+    reason = "lesson/exercise accessors serve the #726 rendering lookup; exercised by the lifecycle tests until a live requester lands in #733"
+)]
+impl TipId {
+    pub(crate) const fn new(lesson: ContentId, exercise: ContentId) -> Self {
+        Self { lesson, exercise }
+    }
+
+    pub(crate) fn lesson(self) -> ContentId {
+        self.lesson
+    }
+
+    pub(crate) fn exercise(self) -> ContentId {
+        self.exercise
+    }
+}
+
+/// Which current tip wins when several are eligible.
+/// Recovery advice that makes the taught action possible outranks
+/// the instruction it unblocks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(
+    dead_code,
+    reason = "priority variants are chosen by requesting features; live callers land with the drill in #733"
+)]
+pub(crate) enum TipPriority {
+    Normal,
+    Recovery,
+}
+
+impl TipPriority {
+    fn rank(self) -> u8 {
+        match self {
+            Self::Normal => 0,
+            Self::Recovery => 1,
+        }
+    }
+}
+
+/// The journal objective a tip belongs to, when it has one.
+/// A bound tip whose objective is no longer the journal's current
+/// objective for that quest retires silently; unbound tips are
+/// generic and retire only through withdraw/retire/clear rules.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct TipObjective {
+    pub(crate) quest: &'static str,
+    pub(crate) objective: &'static str,
+}
+
+#[allow(
+    dead_code,
+    reason = "requesters in #733 construct objective bindings; the lifecycle tests exercise them until then"
+)]
+impl TipObjective {
+    pub(crate) const fn new(quest: &'static str, objective: &'static str) -> Self {
+        Self { quest, objective }
+    }
+}
+
+/// One feature's request to show a tip.
+/// `controls` are the actions being taught, in use order, resolved
+/// against the player's current bindings only at display time;
+/// an empty list is advice with no binding to name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct TipRequest {
+    pub(crate) id: TipId,
+    pub(crate) priority: TipPriority,
+    pub(crate) controls: &'static [Control],
+    pub(crate) objective: Option<TipObjective>,
+}
+
+/// Per-request display state. `Active` timers run only while the
+/// entry is the visible one; `Exhausted` stays retired for the
+/// current visit; `Rearming` counts down after a withdrawal.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[allow(
+    dead_code,
+    reason = "Active and Rearming are constructed by request/withdraw, whose live callers land with the drill in #733"
+)]
+enum TipState {
+    Active { remaining_seconds: f32 },
+    Exhausted,
+    Rearming { cooldown_seconds: f32 },
+}
+
+#[derive(Clone, Debug)]
+struct TipEntry {
+    request: TipRequest,
+    order: u64,
+    state: TipState,
+}
+
+/// All live tip requests plus the one currently visible.
+///
+/// Transient presentation only: nothing here is checkpointed, and
+/// availability is always re-derived by requesters from the current
+/// journal, place, and player state after loading or resuming.
+#[derive(Resource, Clone, Debug)]
+#[allow(
+    dead_code,
+    reason = "next_order is assigned by request, whose live callers land with the drill in #733"
+)]
+pub(crate) struct TutorialTips {
+    entries: Vec<TipEntry>,
+    next_order: u64,
+    visible: Option<TipId>,
+    enabled: bool,
+}
+
+impl Default for TutorialTips {
+    fn default() -> Self {
+        Self {
+            entries: Vec::new(),
+            next_order: 0,
+            visible: None,
+            enabled: true,
+        }
+    }
+}
+
+#[allow(
+    dead_code,
+    reason = "request/withdraw/retire/set_enabled are the shared interface for #726 rendering and the #733 drill; the lifecycle tests exercise them headlessly until those land"
+)]
+impl TutorialTips {
+    /// The tip the presentation should show now, if any.
+    /// Hidden while gameplay is obscured, even though the request
+    /// (and its remaining reading time) is retained.
+    pub(crate) fn visible_tip(&self) -> Option<TipRequest> {
+        let visible = self.visible?;
+        self.entries
+            .iter()
+            .find(|entry| {
+                entry.request.id == visible && matches!(entry.state, TipState::Active { .. })
+            })
+            .map(|entry| entry.request)
+    }
+
+    /// Register or refresh a tip request. A duplicate request for a
+    /// live tip updates its priority, controls, and objective binding
+    /// without restarting its display timer. Returns whether the
+    /// request is live (it is not while tutorials are disabled, the
+    /// tip has timed out this visit, or it is re-arming).
+    pub(crate) fn request(&mut self, request: TipRequest) -> bool {
+        if !self.enabled {
+            return false;
+        }
+        if let Some(entry) = self
+            .entries
+            .iter_mut()
+            .find(|entry| entry.request.id == request.id)
+        {
+            if matches!(entry.state, TipState::Active { .. }) {
+                entry.request = request;
+                return true;
+            }
+            return false;
+        }
+        let order = self.next_order;
+        self.next_order = self.next_order.wrapping_add(1);
+        self.entries.push(TipEntry {
+            request,
+            order,
+            state: TipState::Active {
+                remaining_seconds: TIP_VISIBLE_SECONDS,
+            },
+        });
+        true
+    }
+
+    /// The player left this tip's exercise context without finishing
+    /// it. The tip hides now and may be requested again fresh once
+    /// the re-arm cooldown has elapsed.
+    pub(crate) fn withdraw(&mut self, id: TipId) {
+        if self.visible == Some(id) {
+            self.visible = None;
+        }
+        if let Some(entry) = self.entries.iter_mut().find(|entry| entry.request.id == id)
+            && !matches!(entry.state, TipState::Rearming { .. })
+        {
+            entry.state = TipState::Rearming {
+                cooldown_seconds: TIP_REARM_COOLDOWN_SECONDS,
+            };
+        }
+    }
+
+    /// The request is permanently over: success, failure, or the
+    /// objective moved on. Clears the tip and any timeout state.
+    pub(crate) fn retire(&mut self, id: TipId) {
+        if self.visible == Some(id) {
+            self.visible = None;
+        }
+        self.entries.retain(|entry| entry.request.id != id);
+    }
+
+    /// Drop every request, waiting tip, and timeout. Used on session
+    /// replacement and death; requesters re-derive what is eligible
+    /// from the restored state afterwards.
+    pub(crate) fn clear_all(&mut self) {
+        self.entries.clear();
+        self.visible = None;
+    }
+
+    /// The tutorials preference. Turning it off clears all tips at
+    /// once; turning it back on resurrects none of them, so only a
+    /// fresh request for the exercise in front of the player shows.
+    pub(crate) fn set_enabled(&mut self, enabled: bool) {
+        self.enabled = enabled;
+        if !enabled {
+            self.clear_all();
+        }
+    }
+}
+
+/// The eligible tip to show: highest priority first, then the tip
+/// already showing (so equal-priority tips do not swap and flicker),
+/// then the earliest request.
+fn choose_visible(entries: &[TipEntry], current: Option<TipId>) -> Option<TipId> {
+    let mut best: Option<&TipEntry> = None;
+    for entry in entries {
+        if !matches!(entry.state, TipState::Active { .. }) {
+            continue;
+        }
+        let wins = match best {
+            None => true,
+            Some(best) => {
+                entry
+                    .request
+                    .priority
+                    .rank()
+                    .cmp(&best.request.priority.rank())
+                    == std::cmp::Ordering::Greater
+                    || entry.request.priority == best.request.priority
+                        && (Some(entry.request.id) == current
+                            || Some(entry.request.id) != current
+                                && Some(best.request.id) != current
+                                && entry.order < best.order)
+            }
+        };
+        if wins {
+            best = Some(entry);
+        }
+    }
+    best.map(|entry| entry.request.id)
+}
+
+fn tick(
+    time: Res<Time>,
+    state: Res<State<GameState>>,
+    menu: Option<Res<PlayerMenu>>,
+    dialogue: Option<Res<Dialogue>>,
+    settings: Option<Res<SettingsMenu>>,
+    journal: Option<Res<QuestJournal>>,
+    dead_player: Query<(), (With<Player>, With<Dead>)>,
+    mut tips: ResMut<TutorialTips>,
+) {
+    // Disabled tutorials, session replacement (Loading), and death
+    // clear everything rather than merely hiding it.
+    let clearing =
+        !tips.enabled || *state.get() == GameState::Loading || dead_player.iter().next().is_some();
+    if clearing {
+        if !tips.entries.is_empty() || tips.visible.is_some() {
+            tips.clear_all();
+        }
+        return;
+    }
+    // A tip bound to a journal objective retires silently once that
+    // objective is no longer current, including while obscured.
+    if let Some(journal) = journal.as_deref()
+        && tips.entries.iter().any(|entry| {
+            entry.request.objective.is_some_and(|binding| {
+                journal.current_objective(binding.quest) != Some(binding.objective)
+            })
+        })
+    {
+        tips.entries.retain(|entry| {
+            entry.request.objective.is_none_or(|binding| {
+                journal.current_objective(binding.quest) == Some(binding.objective)
+            })
+        });
+        if tips
+            .visible
+            .is_some_and(|id| !tips.entries.iter().any(|entry| entry.request.id == id))
+        {
+            tips.visible = None;
+        }
+    }
+    // Obscured gameplay hides the panel and pauses every timer;
+    // requests keep their remaining reading opportunity.
+    let obscured = *state.get() != GameState::Playing
+        || menu.as_deref().is_some_and(PlayerMenu::is_open)
+        || dialogue.as_deref().is_some_and(Dialogue::is_open)
+        || settings.as_deref().is_some_and(SettingsMenu::is_open);
+    if obscured {
+        if tips.visible.is_some() {
+            tips.visible = None;
+        }
+        return;
+    }
+    if tips.entries.is_empty() {
+        return;
+    }
+    let delta = time.delta_secs();
+    // Re-arm cooldowns count down only in unobscured play.
+    let mut rearming_expired = false;
+    for entry in &mut tips.entries {
+        if let TipState::Rearming { cooldown_seconds } = &mut entry.state {
+            *cooldown_seconds -= delta;
+            rearming_expired |= *cooldown_seconds <= 0.0;
+        }
+    }
+    if rearming_expired {
+        tips.entries
+            .retain(|entry| !matches!(entry.state, TipState::Rearming { cooldown_seconds } if cooldown_seconds <= 0.0));
+    }
+    // Only the visible tip's timer runs.
+    if let Some(visible) = tips.visible
+        && let Some(entry) = tips
+            .entries
+            .iter_mut()
+            .find(|entry| entry.request.id == visible)
+        && let TipState::Active { remaining_seconds } = &mut entry.state
+    {
+        *remaining_seconds -= delta;
+        if *remaining_seconds <= 0.0 {
+            entry.state = TipState::Exhausted;
+        }
+    }
+    let next = choose_visible(&tips.entries, tips.visible);
+    if tips.visible != next {
+        tips.visible = next;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        combat::Dead,
+        controls::Control,
+        dialogue::Dialogue,
+        player::Player,
+        quest::{QuestAction, test_journal},
+        test_app::{base_app, finish_app},
+        ui::menu_ui::{MenuTab, PlayerMenu},
+    };
+    use std::time::Duration;
+
+    const STEP_MS: u64 = 20;
+    const LESSON: ContentId = ContentId::new("move_drill");
+    const MOVEMENT: TipId = TipId::new(LESSON, ContentId::new("sprint_jump"));
+    const RECOVERY: TipId = TipId::new(LESSON, ContentId::new("stamina_recovery"));
+    const DODGE: TipId = TipId::new(LESSON, ContentId::new("dodge"));
+
+    fn movement_tip() -> TipRequest {
+        TipRequest {
+            id: MOVEMENT,
+            priority: TipPriority::Normal,
+            controls: &[Control::Sprint, Control::Jump],
+            objective: None,
+        }
+    }
+
+    fn recovery_tip() -> TipRequest {
+        TipRequest {
+            id: RECOVERY,
+            priority: TipPriority::Recovery,
+            controls: &[Control::Forward],
+            objective: None,
+        }
+    }
+
+    fn dodge_tip() -> TipRequest {
+        TipRequest {
+            id: DODGE,
+            priority: TipPriority::Normal,
+            controls: &[Control::Dodge],
+            objective: None,
+        }
+    }
+
+    fn tip_app() -> App {
+        let mut app = base_app(Duration::from_millis(STEP_MS));
+        app.init_resource::<PlayerMenu>()
+            .init_resource::<Dialogue>()
+            .add_plugins(TutorialPlugin);
+        finish_app(&mut app, 0);
+        app
+    }
+
+    fn ticks(milliseconds: u64) -> usize {
+        let tick_count = milliseconds.div_ceil(STEP_MS);
+        usize::try_from(tick_count).expect("tick count fits in usize")
+    }
+
+    fn advance(app: &mut App, milliseconds: u64) {
+        for _ in 0..ticks(milliseconds) {
+            app.update();
+        }
+    }
+
+    fn milliseconds(seconds: f32) -> u64 {
+        use az::CheckedAs;
+        (f64::from(seconds) * 1000.0)
+            .ceil()
+            .checked_as::<u64>()
+            .expect("test duration fits in u64 milliseconds")
+    }
+
+    fn advance_seconds(app: &mut App, seconds: f32) {
+        advance(app, milliseconds(seconds));
+    }
+
+    fn request(app: &mut App, tip: TipRequest) -> bool {
+        app.world_mut().resource_mut::<TutorialTips>().request(tip)
+    }
+
+    fn visible_id(app: &mut App) -> Option<TipId> {
+        app.world()
+            .resource::<TutorialTips>()
+            .visible_tip()
+            .map(|tip| tip.id)
+    }
+
+    #[test]
+    fn request_shows_one_tip_and_duplicates_do_not_restart_the_timer() {
+        let mut app = tip_app();
+        assert!(request(&mut app, movement_tip()));
+        app.update();
+        assert_eq!(visible_id(&mut app), Some(MOVEMENT));
+
+        // Half the display time passes, then the owner re-requests
+        // every frame (as a per-tick condition check would). The
+        // duplicates must not buy a fresh display opportunity.
+        advance_seconds(&mut app, TIP_VISIBLE_SECONDS / 2.0);
+        for _ in 0..ticks(milliseconds(TIP_VISIBLE_SECONDS / 2.0)) {
+            assert!(request(&mut app, movement_tip()));
+            app.update();
+        }
+        // One frame at each end does not decrement, so allow a small
+        // margin past the nominal duration before asserting.
+        advance_seconds(&mut app, 0.1);
+        assert_eq!(
+            visible_id(&mut app),
+            None,
+            "total visible time reached the timeout despite duplicate requests"
+        );
+    }
+
+    #[test]
+    fn timeout_stays_retired_this_visit_and_reentry_rearms_after_cooldown() {
+        let mut app = tip_app();
+        assert!(request(&mut app, movement_tip()));
+        app.update();
+        advance_seconds(&mut app, TIP_VISIBLE_SECONDS + 1.0);
+        assert_eq!(visible_id(&mut app), None, "tip timed out without input");
+
+        // Still standing in the exercise: requesting again does not
+        // nag in a loop.
+        assert!(!request(&mut app, movement_tip()));
+        app.update();
+        assert_eq!(visible_id(&mut app), None);
+
+        // Leaving and immediately returning is inside the re-arm
+        // cooldown, so the boundary does not flicker it back.
+        app.world_mut()
+            .resource_mut::<TutorialTips>()
+            .withdraw(MOVEMENT);
+        assert!(!request(&mut app, movement_tip()));
+        app.update();
+        assert_eq!(visible_id(&mut app), None);
+
+        // After the cooldown, re-entry shows a fresh full opportunity.
+        advance_seconds(&mut app, TIP_REARM_COOLDOWN_SECONDS + 0.5);
+        assert!(request(&mut app, movement_tip()));
+        app.update();
+        assert_eq!(visible_id(&mut app), Some(MOVEMENT));
+        advance_seconds(&mut app, TIP_VISIBLE_SECONDS / 2.0);
+        assert_eq!(visible_id(&mut app), Some(MOVEMENT));
+    }
+
+    #[test]
+    fn dialogue_pauses_the_timer_without_consuming_the_opportunity() {
+        let mut app = tip_app();
+        assert!(request(&mut app, movement_tip()));
+        app.update();
+        // One second of reading time remains.
+        advance_seconds(&mut app, TIP_VISIBLE_SECONDS - 1.0);
+        assert_eq!(visible_id(&mut app), Some(MOVEMENT));
+
+        app.world_mut()
+            .resource_mut::<Dialogue>()
+            .show_notice_text("A conversation.");
+        app.update();
+        assert_eq!(visible_id(&mut app), None, "hidden while dialogue is open");
+        advance_seconds(&mut app, TIP_VISIBLE_SECONDS * 3.0);
+        assert_eq!(visible_id(&mut app), None);
+
+        // Closing the dialogue resumes the same tip with the time it
+        // had left: neither expired during the conversation nor reset.
+        *app.world_mut().resource_mut::<Dialogue>() = Dialogue::default();
+        app.update();
+        assert_eq!(visible_id(&mut app), Some(MOVEMENT));
+        advance_seconds(&mut app, 0.5);
+        assert_eq!(visible_id(&mut app), Some(MOVEMENT));
+        advance_seconds(&mut app, 1.0);
+        assert_eq!(
+            visible_id(&mut app),
+            None,
+            "only the pre-dialogue remainder ran after resuming"
+        );
+    }
+
+    #[test]
+    fn menu_and_pause_suppress_without_expiring() {
+        let mut app = tip_app();
+        app.world_mut().spawn(Player::default());
+        assert!(request(&mut app, movement_tip()));
+        app.update();
+        assert_eq!(visible_id(&mut app), Some(MOVEMENT));
+
+        app.world_mut()
+            .resource_mut::<PlayerMenu>()
+            .show(MenuTab::Quest);
+        app.update();
+        assert_eq!(visible_id(&mut app), None, "hidden while the menu is open");
+        advance_seconds(&mut app, TIP_VISIBLE_SECONDS + 1.0);
+        *app.world_mut().resource_mut::<PlayerMenu>() = PlayerMenu::default();
+        app.update();
+        assert_eq!(
+            visible_id(&mut app),
+            Some(MOVEMENT),
+            "resumes after the menu"
+        );
+
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Paused);
+        app.update();
+        app.update();
+        assert_eq!(visible_id(&mut app), None, "hidden while paused");
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        app.update();
+        app.update();
+        assert_eq!(
+            visible_id(&mut app),
+            Some(MOVEMENT),
+            "resumes after unpausing"
+        );
+    }
+
+    #[test]
+    fn recovery_help_preempts_and_the_movement_tip_resumes_with_its_remainder() {
+        let mut app = tip_app();
+        assert!(request(&mut app, movement_tip()));
+        app.update();
+        // Two seconds of the movement tip remain when stamina runs out.
+        advance_seconds(&mut app, TIP_VISIBLE_SECONDS - 2.0);
+
+        assert!(request(&mut app, recovery_tip()));
+        app.update();
+        assert_eq!(
+            visible_id(&mut app),
+            Some(RECOVERY),
+            "recovery advice that unblocks the move wins"
+        );
+
+        // Stamina recovers: the recovery request retires (success
+        // path), and the still-current movement tip resumes with
+        // its remaining time rather than a fresh or expired one.
+        app.world_mut()
+            .resource_mut::<TutorialTips>()
+            .retire(RECOVERY);
+        app.update();
+        assert_eq!(visible_id(&mut app), Some(MOVEMENT));
+        advance_seconds(&mut app, 1.0);
+        assert_eq!(visible_id(&mut app), Some(MOVEMENT));
+        advance_seconds(&mut app, 1.5);
+        assert_eq!(
+            visible_id(&mut app),
+            None,
+            "the movement tip kept only its pre-recovery remainder"
+        );
+    }
+
+    #[test]
+    fn waiting_tip_keeps_its_full_opportunity_behind_competing_help() {
+        let mut app = tip_app();
+        // Both requests arrive before either shows: the movement tip
+        // would be blocked by the empty stamina pool, so recovery
+        // wins and the movement tip waits untouched.
+        assert!(request(&mut app, movement_tip()));
+        assert!(request(&mut app, recovery_tip()));
+        app.update();
+        assert_eq!(visible_id(&mut app), Some(RECOVERY));
+        advance_seconds(&mut app, TIP_VISIBLE_SECONDS - 2.0);
+        assert_eq!(visible_id(&mut app), Some(RECOVERY));
+
+        app.world_mut()
+            .resource_mut::<TutorialTips>()
+            .retire(RECOVERY);
+        app.update();
+        assert_eq!(visible_id(&mut app), Some(MOVEMENT));
+        advance_seconds(&mut app, TIP_VISIBLE_SECONDS - 1.0);
+        assert_eq!(
+            visible_id(&mut app),
+            Some(MOVEMENT),
+            "the waiting tip still has nearly its whole opportunity"
+        );
+    }
+
+    #[test]
+    fn success_retirement_shows_the_next_tip_and_clears_the_first() {
+        let mut app = tip_app();
+        assert!(request(&mut app, movement_tip()));
+        assert!(request(&mut app, dodge_tip()));
+        app.update();
+        assert_eq!(visible_id(&mut app), Some(MOVEMENT));
+
+        app.world_mut()
+            .resource_mut::<TutorialTips>()
+            .retire(MOVEMENT);
+        app.update();
+        assert_eq!(visible_id(&mut app), Some(DODGE));
+
+        app.world_mut().resource_mut::<TutorialTips>().retire(DODGE);
+        app.update();
+        assert_eq!(visible_id(&mut app), None);
+    }
+
+    #[test]
+    fn disabling_clears_everything_and_reenabling_reshows_no_backlog() {
+        let mut app = tip_app();
+        assert!(request(&mut app, movement_tip()));
+        assert!(request(&mut app, dodge_tip()));
+        app.update();
+        assert_eq!(visible_id(&mut app), Some(MOVEMENT));
+
+        app.world_mut()
+            .resource_mut::<TutorialTips>()
+            .set_enabled(false);
+        app.update();
+        assert_eq!(visible_id(&mut app), None);
+        assert!(!request(&mut app, movement_tip()), "no new tips while off");
+        app.update();
+        assert_eq!(visible_id(&mut app), None);
+
+        app.world_mut()
+            .resource_mut::<TutorialTips>()
+            .set_enabled(true);
+        app.update();
+        assert_eq!(
+            visible_id(&mut app),
+            None,
+            "re-enabling does not resurrect tips for finished contexts"
+        );
+        // Only a fresh request for the current exercise shows.
+        assert!(request(&mut app, dodge_tip()));
+        app.update();
+        assert_eq!(visible_id(&mut app), Some(DODGE));
+    }
+
+    #[test]
+    fn death_clears_requests_instead_of_pausing_them() {
+        let mut app = tip_app();
+        let player = app.world_mut().spawn(Player::default()).id();
+        assert!(request(&mut app, movement_tip()));
+        app.update();
+        assert_eq!(visible_id(&mut app), Some(MOVEMENT));
+
+        app.world_mut().entity_mut(player).insert(Dead);
+        app.update();
+        assert_eq!(visible_id(&mut app), None);
+
+        // A merely-hidden tip would resume here; a cleared one does not.
+        app.world_mut().entity_mut(player).remove::<Dead>();
+        app.update();
+        assert_eq!(visible_id(&mut app), None, "death cleared the request");
+
+        assert!(request(&mut app, movement_tip()));
+        app.update();
+        assert_eq!(visible_id(&mut app), Some(MOVEMENT));
+    }
+
+    #[test]
+    fn loading_clears_the_session_and_tips_rederive_afterwards() {
+        let mut app = tip_app();
+        assert!(request(&mut app, movement_tip()));
+        app.update();
+        assert_eq!(visible_id(&mut app), Some(MOVEMENT));
+
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Loading);
+        app.update();
+        app.update();
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        app.update();
+        app.update();
+        assert_eq!(
+            visible_id(&mut app),
+            None,
+            "session replacement cleared the old session's tips"
+        );
+
+        // The requester re-derives eligibility from the restored
+        // context and asks again.
+        assert!(request(&mut app, movement_tip()));
+        app.update();
+        assert_eq!(visible_id(&mut app), Some(MOVEMENT));
+    }
+
+    #[test]
+    fn journal_objective_binding_retires_the_tip_when_the_objective_moves_on() {
+        let mut app = tip_app();
+        app.insert_resource(test_journal());
+        let mut bound = movement_tip();
+        bound.objective = Some(TipObjective::new("last_light", "meet_nemi"));
+        assert!(request(&mut app, bound));
+        app.update();
+        assert_eq!(visible_id(&mut app), Some(MOVEMENT));
+
+        // The journal advances (success): the tip bound to the old
+        // objective retires without the requester retiring it.
+        app.world_mut()
+            .resource_mut::<QuestJournal>()
+            .record(QuestAction::TalkedToNemi);
+        app.update();
+        assert_eq!(visible_id(&mut app), None);
+
+        // A tip bound to the new current objective shows, and a
+        // journal restored at a later objective (as after loading a
+        // checkpoint past this step) retires it in turn.
+        let mut next = movement_tip();
+        next.objective = Some(TipObjective::new("last_light", "recover_core"));
+        assert!(request(&mut app, next));
+        app.update();
+        assert_eq!(visible_id(&mut app), Some(MOVEMENT));
+
+        let mut later = test_journal();
+        later.record(QuestAction::TalkedToNemi);
+        later.record(QuestAction::RecoveredCore);
+        let restored = crate::quest::restore_test_journal(&later.snapshot());
+        assert_eq!(
+            restored.current_objective("last_light"),
+            Some("return_core")
+        );
+        app.insert_resource(restored);
+        app.update();
+        assert_eq!(
+            visible_id(&mut app),
+            None,
+            "loading into a different objective clears the stale tip"
+        );
+    }
+}
