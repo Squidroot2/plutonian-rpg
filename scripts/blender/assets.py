@@ -33,6 +33,7 @@ import powers
 import roach_variants
 import sawjaw
 import scatter_pistol
+import training_ground
 import village
 import worm_nest
 import worm_nest_interior
@@ -1385,6 +1386,8 @@ def world():
     perimeter.build()
     worm_nest.reposition_escarpments()
     worm_nest.build()
+    training_ground.reposition_escarpments()
+    training_ground.build()
     bpy.ops.wm.save_as_mainfile(filepath=str(ROOT / 'art/outpost.blend'))
 
 
@@ -1404,6 +1407,7 @@ def collision_from_world():
         perimeter.SOLID_PREFIX,
         village.SOLID,
         worm_nest.SOLID_PREFIX,
+        training_ground.SOLID_PREFIX,
     )
     for o in list(bpy.data.objects):
         if not o.name.startswith(prefixes) or o.name.startswith('Waystone lamp'):
@@ -1479,6 +1483,29 @@ def rebuild_worm_nest():
     with bpy.data.libraries.load(outpost, link=False) as (source, target):
         target.objects = [
             name for name in source.objects if name.startswith(worm_nest.SOLID_PREFIX)
+        ]
+    for obj in target.objects:
+        bpy.context.scene.collection.objects.link(obj)
+    bpy.context.view_layer.update()
+    save_export('collision')
+
+
+def rebuild_training_ground():
+    """Update the Barracks training ground escarpments and fixtures in both outpost scenes."""
+    bpy.context.preferences.filepaths.save_version = 0
+    bpy.context.preferences.filepaths.file_preview_type = 'NONE'
+    outpost = str(ROOT / 'art/outpost.blend')
+    bpy.ops.wm.open_mainfile(filepath=outpost)
+    training_ground.reposition_escarpments()
+    training_ground.build()
+    save_export('outpost')
+
+    bpy.ops.wm.open_mainfile(filepath=str(ROOT / 'art/collision.blend'))
+    training_ground.reposition_escarpments()
+    training_ground.clear()
+    with bpy.data.libraries.load(outpost, link=False) as (source, target):
+        target.objects = [
+            name for name in source.objects if name.startswith(training_ground.SOLID_PREFIX)
         ]
     for obj in target.objects:
         bpy.context.scene.collection.objects.link(obj)
@@ -3493,6 +3520,12 @@ ASSET_REGISTRY = (
     AssetEntry('--build-sky', ('outpost',), rebuild_sky, export_selector=True, export_all=False),
     AssetEntry('--build-perimeter', ('outpost', 'collision'), rebuild_perimeter, export_all=False),
     AssetEntry('--build-worm-nest', ('outpost', 'collision'), rebuild_worm_nest, export_all=False),
+    AssetEntry(
+        '--build-training-ground',
+        ('outpost', 'collision'),
+        rebuild_training_ground,
+        export_all=False,
+    ),
     AssetEntry('--build-wagon', ('crossing_wagon',), build_wagon, export_all=False),
     AssetEntry(
         '--shortsword',

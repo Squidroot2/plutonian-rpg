@@ -20,6 +20,7 @@ Use `-- --export --worm-nest-interior` to re-export their edited Blender sources
 Pass `-- --inn-cellar` to regenerate the Crossing Inn cellar source and collision files.
 Use `-- --export --inn-cellar` to re-export their edited Blender sources.
 Use `-- --build-worm-nest` to regenerate the surface Worm Nest cove, descent burrow, and mounds in `outpost` and `collision`.
+Use `-- --build-training-ground` to regenerate the watch training ground escarpment moves and fixtures behind the Barracks in `outpost` and `collision`.
 Use `-- --build-crossing` to generate the Listening Flats, the moving gate, the vellik, and the crossing wagon.
 Use `-- --listening-flats` to rebuild only the Flats terrain, crossing inn, and their collision pair.
 Use `-- --export --listening-flats` to re-export those two sources.
@@ -306,6 +307,47 @@ See the [heavy and medium armor sets](../design/images/background-armor-heavy-me
 and [light and very light sets](../design/images/background-armor-light-sets.jpg),
 reproduced by the recipes in `docs/contributing/previews/`
 (`heavy-armor.ron`, `mining-gear.ron`, `guard-armor.ron`, `common-clothes.ron`, `robes.ron`, and `fine-clothes.ron`).
+
+## Watch Training Ground
+
+Use `-- --build-training-ground` to update the Barracks training site in `art/outpost.blend` and `art/collision.blend` from `scripts/blender/training_ground.py`,
+or `-- --export --outpost` to re-export edited `.blend` sources.
+All positions below are Bevy world coordinates in metres on the Surface `Ice shelf`
+(`Y(Z) = -0.980 - 0.015 * Z`, level east-to-west).
+
+- **Approach from the courtyard and Orren**:
+  rounds the north flank of the Barracks (`Z = -13.71`) between the warm amber entry lamp at `(-4.8, -14.6)` and the north entry bollard at `(-7.2, -20.2)`,
+  then runs straight west along `Z = -16.5` from `X = -5.5` to `X = -23.5`
+  (`18 m` straight run-up over flush ceramic slabs).
+- **Cleared training yard envelope**:
+  `X = -44.5` to `-13.5`, `Z = -36.5` to `-6.5` (`31 m × 31 m`),
+  framed by repositioned ice escarpments on the south (`Z >= -5.4`), north (`Z <= -37.6`), and west cliff backing (`X <= -45.5`)
+  without encroaching on the Barracks, Family home, Workshop, caravan road, North Trail, or Worm Nest south ridge.
+- **Reserved widening fissure corridor** (left continuous and walkable until #729 carves the crossings):
+  `X = -34.0` to `-22.0`, `Z = -30.0` to `-13.0` (no solid fixtures inside `X = -34.5` to `-21.5`, `Z = -30.5` to `-12.5`).
+  - **Narrow crossing (south, westbound)**:
+    takeoff threshold at `(-22.6, -16.5)`,
+    reserved narrow span `X = -27.5` to `-23.5` along `Z = -16.5`,
+    broad west landing `X = -28.0` to `-43.5`, `Z = -13.5` to `-19.5` (threshold at `(-29.4, -16.5)`).
+  - **Far-bank route**:
+    northbound corridor `X = -35.0` to `-43.5`, `Z = -16.5` to `-26.5` (flush stepping slabs along `X = -39.5`),
+    turning east into a `9.5 m` straight sprint run-up (`X = -43.5` to `-34.0` along `Z = -26.5`).
+  - **Wide crossing (north, eastbound return)**:
+    takeoff threshold at `(-35.2, -26.5)`,
+    reserved wide span `X = -34.0` to `-22.0` along `Z = -26.5`,
+    broad east return landing `X = -21.5` to `-12.5`, `Z = -22.5` to `-30.5` (threshold at `(-20.6, -26.5)`),
+    with return slabs angling southeast straight back to Orren at `(-4.22, -11.23)`.
+- **Walkable bypasses around the exercise**:
+  south bypass along `Z = -9.5` (`X = -15.5` to `-40.5`, passing behind the Barracks gear bench at `(-12.95, -10.15)`),
+  and north bypass along `Z = -33.5` (`X = -15.5` to `-40.5`).
+- **Watch lighting**:
+  five restrained amber lamp fixtures named `Training trim watch lamp`
+  at `(-4.8, -14.6)`, `(-20.8, -12.0)`, `(-44.1, -13.0)`, `(-44.1, -30.5)`, and `(-14.8, -31.1)`
+  bind runtime `PointLight`s in `fixture_light` (`src/world/world.rs`).
+
+See the [approach views](../design/images/watch-training-ground-approach.jpg),
+[yard space and south bypass views](../design/images/watch-training-ground-space.jpg),
+and [far-bank run-up and return views](../design/images/watch-training-ground-return.jpg).
 
 ## Listening Flats Bat Cave
 

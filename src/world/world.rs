@@ -706,6 +706,7 @@ fn fixture_light(name: &str) -> Option<PointLight> {
         | "Keeper light strip"
         | "Storeroom light strip" => (amber, 36_000.0, 5.0),
         "Inn door lamp" => (amber, 38_000.0, 6.0),
+        "Training trim watch lamp" => (amber, 24_000.0, 6.0),
         hatch if hatch.starts_with("Village trim ") && hatch.ends_with(" hatch tracer") => {
             (amber, 31_000.0, 5.0)
         }
