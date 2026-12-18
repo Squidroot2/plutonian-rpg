@@ -24,7 +24,7 @@ use bevy::{
 use std::time::Duration;
 
 const CONTINUE_RESPONSE_DEADLINE: Duration = Duration::from_millis(500);
-const TENT_APPROACH: Vec3 = Vec3::new(9.45, 0.08, -3.55);
+pub(super) const TENT_APPROACH: Vec3 = Vec3::new(9.45, 0.08, -3.55);
 /// Scrip staged before the inn save, then diverged live after it, so the
 /// inn death recovery can prove it restored the saved snapshot.
 const STAGED_SCRIP: u64 = 77;
@@ -271,11 +271,11 @@ fn inn_approach() -> Vec3 {
         .arrival
 }
 
-fn at_bed(nearby: &Nearby) -> bool {
+pub(super) fn at_bed(nearby: &Nearby) -> bool {
     matches!(nearby.0, Some((_, InteractionTarget::Bed)))
 }
 
-fn defeat(hits: &mut MessageWriter<Hit>, entity: Entity) {
+pub(super) fn defeat(hits: &mut MessageWriter<Hit>, entity: Entity) {
     hits.write(Hit {
         source: entity,
         target: entity,
@@ -284,7 +284,7 @@ fn defeat(hits: &mut MessageWriter<Hit>, entity: Entity) {
     });
 }
 
-fn assert_checkpoint_bed(run_save: &RunSave, bed: ContentId) {
+pub(super) fn assert_checkpoint_bed(run_save: &RunSave, bed: ContentId) {
     assert_eq!(
         run_save
             .checkpoint()
@@ -333,7 +333,7 @@ pub(super) fn check_bed_menu(
     }
 }
 
-fn assert_bed_menu_offers_save(texts: &Query<&Text>) {
+pub(super) fn assert_bed_menu_offers_save(texts: &Query<&Text>) {
     for label in ["Sleep", "Sleep and Save", "Cancel"] {
         assert!(
             texts.iter().any(|text| text.0 == label),

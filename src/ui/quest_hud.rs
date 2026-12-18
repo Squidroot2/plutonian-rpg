@@ -8,6 +8,8 @@ use crate::{
     quest::{MAX_TRACKED_QUESTS, QuestJournal, QuestOutcome},
     save::BedSaveSet,
 };
+#[cfg(feature = "smoke")]
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
 /// Right inset matching the experience notice above the tracked quest HUD,
@@ -122,6 +124,57 @@ pub(crate) fn displayed_pairs(world: &mut World) -> Vec<(String, String)> {
             }
         })
         .collect()
+}
+
+/// Read-only view of the tracked quest HUD's rendered container, visible
+/// slot nodes, and title texts for desktop smoke assertions.
+#[cfg(feature = "smoke")]
+#[derive(SystemParam)]
+pub(crate) struct TrackedQuestHudRead<'w, 's> {
+    container: Query<'w, 's, &'static Node, With<TrackedQuestHud>>,
+    slots: Query<'w, 's, (&'static TrackedQuestPair, &'static Node)>,
+    texts: Query<'w, 's, (&'static TrackedQuestHudText, &'static Text)>,
+}
+
+#[cfg(feature = "smoke")]
+impl TrackedQuestHudRead<'_, '_> {
+    /// Displayed quest/objective title pairs, newest first, or empty when
+    /// the HUD container is hidden.
+    pub(crate) fn displayed_pairs(&self) -> Vec<(String, String)> {
+        let Ok(container) = self.container.single() else {
+            return Vec::new();
+        };
+        if container.display == Display::None {
+            return Vec::new();
+        }
+        let mut visible: Vec<usize> = self
+            .slots
+            .iter()
+            .filter(|(_, node)| node.display != Display::None)
+            .map(|(pair, _)| pair.0)
+            .collect();
+        visible.sort_unstable();
+        visible
+            .into_iter()
+            .map(|slot| {
+                let quest = self
+                    .texts
+                    .iter()
+                    .find_map(|(kind, text)| {
+                        (*kind == TrackedQuestHudText::Quest(slot)).then(|| text.0.clone())
+                    })
+                    .expect("visible tracked quest pair has a quest title text");
+                let objective = self
+                    .texts
+                    .iter()
+                    .find_map(|(kind, text)| {
+                        (*kind == TrackedQuestHudText::Objective(slot)).then(|| text.0.clone())
+                    })
+                    .expect("visible tracked quest pair has an objective title text");
+                (quest, objective)
+            })
+            .collect()
+    }
 }
 
 fn setup(mut commands: Commands) {

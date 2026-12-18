@@ -63,6 +63,13 @@ jobs:
         continue-on-error: true
         timeout-minutes: 20
         run: xvfb-run -a -s '-screen 0 1280x800x24' cargo run --locked --features smoke -- --smoke-nemi --windowed --no-screenshots
+      - name: Quest tracking smoke
+        id: quest_tracking
+        continue-on-error: true
+        timeout-minutes: 30
+        env:
+          PLUTONIAN_SMOKE_WALL_TIMEOUT_SECS: 1500
+        run: xvfb-run -a -s '-screen 0 1280x800x24' cargo run --locked --features smoke -- --smoke-quest-tracking --windowed --no-screenshots
 
       - name: Report scenario results
         if: always()
@@ -74,5 +81,6 @@ jobs:
             echo '| Arena | ${{ steps.arena.outcome }} |'
             echo '| World | ${{ steps.world.outcome }} |'
             echo '| Nemi | ${{ steps.nemi.outcome }} |'
+            echo '| Quest tracking | ${{ steps.quest_tracking.outcome }} |'
           } >> "$GITHUB_STEP_SUMMARY"
-          [[ '${{ steps.arena.outcome }}' == success && '${{ steps.world.outcome }}' == success && '${{ steps.nemi.outcome }}' == success ]]
+          [[ '${{ steps.arena.outcome }}' == success && '${{ steps.world.outcome }}' == success && '${{ steps.nemi.outcome }}' == success && '${{ steps.quest_tracking.outcome }}' == success ]]

@@ -5,6 +5,7 @@ mod equipment;
 mod input;
 pub(crate) mod inventory;
 mod nemi;
+mod quest_tracking;
 mod smoke;
 mod spear;
 mod spitter;

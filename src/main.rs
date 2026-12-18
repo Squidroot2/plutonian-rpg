@@ -30,6 +30,8 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<plutonian_rpg:
             options.world = true;
         } else if arg == "--smoke-nemi" {
             options.nemi = true;
+        } else if arg == "--smoke-quest-tracking" {
+            options.quest_tracking = true;
         } else if arg == "--smoke-bench" {
             options.bench = true;
         } else if arg == "--no-screenshots" {
@@ -42,10 +44,16 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<plutonian_rpg:
             return Err("smoke scenarios require building with --features smoke".into());
         }
     }
-    let smoke_count = [options.arena, options.world, options.nemi, options.bench]
-        .into_iter()
-        .filter(|mode| *mode)
-        .count();
+    let smoke_count = [
+        options.arena,
+        options.world,
+        options.nemi,
+        options.quest_tracking,
+        options.bench,
+    ]
+    .into_iter()
+    .filter(|mode| *mode)
+    .count();
     if cfg!(not(feature = "smoke")) && smoke_count > 0 {
         return Err("smoke scenarios require building with --features smoke".into());
     }
@@ -206,5 +214,13 @@ mod tests {
     fn bench_flag_sets_option() {
         let options = parse(&["--smoke-bench"]).expect("bench option");
         assert!(options.bench);
+    }
+
+    #[cfg(feature = "smoke")]
+    #[test]
+    fn quest_tracking_flag_sets_option_and_rejects_second_smoke_mode() {
+        let options = parse(&["--smoke-quest-tracking"]).expect("quest tracking option");
+        assert!(options.quest_tracking);
+        assert!(parse(&["--smoke-quest-tracking", "--smoke-world"]).is_err());
     }
 }
