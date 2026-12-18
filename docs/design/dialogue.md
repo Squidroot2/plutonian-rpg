@@ -35,6 +35,20 @@ and at the inn from the next day on,
 where their debrief topic completes *Debrief at the Inn*
 once the inn has been found and a day has turned;
 their remaining topic is a repeatable account of the watch.
+The innkeeper keeps their repeatable sightings topic throughout.
+Asking what has been moving in the stores and cellar gives the full briefing —
+the storeroom roach, the locked cellar, and why no traveler should stay —
+but starts nothing by itself:
+leaving the conversation is a refusal, and the offer can be taken later.
+Only the follow-on acceptance choice starts *Something in the Stores*,
+and it hands over the cellar key in the same exchange;
+with a full pack the keeper keeps the offer open and no quest starts.
+While the job is active, the report choice answers with directions to what remains —
+the storeroom first, then the cellar —
+and only at the final objective does it hand in,
+completing the quest and naming the open guest room as the keeper's standing free offer.
+Repeated talks issue no second key and pay no second reward,
+and the auditor's debrief at the inn proceeds independently of all of it.
   Isera, Vey, and Orla also have repeatable topics about the crossing, velliks, and home.
   Each quest's choices disappear when that quest is complete.
   Opening the conversation and reading lore leave the journal and backpack as they were.

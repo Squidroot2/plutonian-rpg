@@ -155,6 +155,28 @@ impl LiveAreaRecords {
         self.state(Area::Surface).gate_elapsed
     }
 
+    /// The authored IDs of every encounter recorded dead in an absent
+    /// Area, for callers reconciling quest progress with the persistent
+    /// encounter facts a rebuild will restore.
+    pub(crate) fn defeated_encounters(
+        &self,
+    ) -> std::collections::BTreeSet<crate::content::ContentId> {
+        let mut defeated = std::collections::BTreeSet::new();
+        for area in Area::VARIANTS.iter().copied() {
+            if !self.is_absent(area) {
+                continue;
+            }
+            for (id, record) in &self.state(area).encounters {
+                if record.actor.dead
+                    && let EncounterId::Added(content) = id
+                {
+                    defeated.insert(*content);
+                }
+            }
+        }
+        defeated
+    }
+
     pub(crate) fn set_absent(&mut self, area: Area, absent: bool) {
         self.absent[area_index(area)] = absent;
     }

@@ -4,9 +4,9 @@ use std::collections::BTreeMap;
 use super::{CrossingGate, GATE_CENTER, village};
 use crate::{
     combat::{ActorDefeated, Dead, Health, HitReaction, LootedCorpseFade, RemoveColliderOnDeath},
-    content::{ContentId, Items, LocationId, NpcId, Npcs},
+    content::{ContentId, Items, LocationId, NpcId, Npcs, Placements},
     crafting::{BRAISED_WORM_RECIPE, HEALING_POTION_RECIPE},
-    dialogue::{Dialogue, DialogueContextMut, DialogueRegistry, ReplyId},
+    dialogue::{Dialogue, DialogueContextMut, DialogueContextRef, DialogueRegistry, ReplyId},
     enemy::GroundMovement,
     equipment::bind_equipment_attachments,
     experience::DiscoveredLocations,
@@ -16,10 +16,10 @@ use crate::{
     nemi::FleeState,
     player::{ActorVisual, NpcGait, Player, bind_actor_animation},
     quest::{
-        AUDITOR_MEETING, GREET_THE_CARAVAN, LEARN_TO_COOK, MYCELIUM_GOAL, QuestAction,
-        QuestJournal, QuestStatus, SECOND_LIGHT, TOVANS_CRAFTING, TOVANS_MYCELIUM,
+        AUDITOR_MEETING, GREET_THE_CARAVAN, INN_INFESTATION, LEARN_TO_COOK, MYCELIUM_GOAL,
+        QuestAction, QuestJournal, QuestStatus, SECOND_LIGHT, TOVANS_CRAFTING, TOVANS_MYCELIUM,
     },
-    save::{RespawnClock, RunSave},
+    save::{EncounterId, LiveAreaRecords, RespawnClock, RunSave},
     terrain::{ground_heading, walkable_height},
     trading::{Merchant, item_prices},
     weapon::{WeaponAttack, WeaponStance},
@@ -44,6 +44,7 @@ const ORLA: &str = NpcId::Orla.key();
 const ISERA: &str = NpcId::Isera.key();
 const VEY: &str = NpcId::Vey.key();
 const AUDITOR: &str = NpcId::Auditor.key();
+const INNKEEPER: &str = NpcId::Innkeeper.key();
 pub(crate) const OVERLOOK_LOCATION_ID: LocationId = LocationId::new("overlook");
 pub(crate) const INN_LOCATION_ID: LocationId = LocationId::new("inn");
 // Keep a saveable actor outside the playable surface until the echoes finish.
@@ -73,6 +74,15 @@ const SECOND_LIGHT_OFFERED: ReplyId = ReplyId("second_light_offered");
 const SECOND_LIGHT_REPORTED: ReplyId = ReplyId("second_light_reported");
 const AUDITOR_MET: ReplyId = ReplyId("auditor_met");
 const AUDITOR_DEBRIEFED: ReplyId = ReplyId("auditor_debriefed");
+const ASK_INFESTATION: &str = "ask_infestation";
+const ACCEPT_INFESTATION: &str = "accept_infestation";
+const REPORT_INFESTATION: &str = "report_infestation";
+const INFESTATION_BRIEFED: ReplyId = ReplyId("infestation_briefed");
+const INFESTATION_ACCEPTED: ReplyId = ReplyId("infestation_accepted");
+const INFESTATION_KEY_BAG_FULL: ReplyId = ReplyId("infestation_key_bag_full");
+const INFESTATION_STILL_STOREROOM: ReplyId = ReplyId("infestation_still_storeroom");
+const INFESTATION_STILL_CELLAR: ReplyId = ReplyId("infestation_still_cellar");
+const INFESTATION_REPORTED: ReplyId = ReplyId("infestation_reported");
 /// Shared caravan-villager body size for colliders and settled poses.
 const VILLAGER_BODY_SIZE: Vec3 = Vec3::new(0.67, 1.66, 0.6);
 
@@ -248,6 +258,146 @@ pub(crate) fn register_topics(handlers: &mut DialogueRegistry) {
             AUDITOR_DEBRIEFED
         },
     );
+    register_innkeeper_topics(handlers);
+}
+
+fn register_innkeeper_topics(handlers: &mut DialogueRegistry) {
+    handlers.register(
+        INNKEEPER,
+        ASK_INFESTATION,
+        can_ask_infestation,
+        &[INFESTATION_BRIEFED],
+        ask_about_infestation,
+    );
+    handlers.register(
+        INNKEEPER,
+        ACCEPT_INFESTATION,
+        can_accept_infestation,
+        &[INFESTATION_ACCEPTED, INFESTATION_KEY_BAG_FULL],
+        accept_infestation,
+    );
+    handlers.register(
+        INNKEEPER,
+        REPORT_INFESTATION,
+        can_report_infestation,
+        &[
+            INFESTATION_STILL_STOREROOM,
+            INFESTATION_STILL_CELLAR,
+            INFESTATION_REPORTED,
+        ],
+        report_infestation,
+    );
+}
+
+/// The keeper's briefing is offered once, while the job can still be
+/// taken. Hearing it starts nothing: the player may decline by leaving
+/// the conversation and accept on a later visit.
+fn can_ask_infestation(context: &DialogueContextRef<'_>) -> bool {
+    context
+        .journal
+        .can_start(INN_INFESTATION, QuestAction::AcceptedInnInfestation)
+        && !context
+            .journal
+            .has_occurred(QuestAction::AskedAboutInfestation)
+}
+
+pub(crate) fn ask_about_infestation(context: &mut DialogueContextMut<'_>) -> ReplyId {
+    context.journal.record(QuestAction::AskedAboutInfestation);
+    INFESTATION_BRIEFED
+}
+
+/// Acceptance follows the briefing, and only once the quest has not
+/// started yet. A keeper who cannot hand over the key (a full pack)
+/// keeps the offer open instead of starting a job the player cannot
+/// enter the cellar for.
+fn can_accept_infestation(context: &DialogueContextRef<'_>) -> bool {
+    context
+        .journal
+        .has_occurred(QuestAction::AskedAboutInfestation)
+        && context
+            .journal
+            .can_start(INN_INFESTATION, QuestAction::AcceptedInnInfestation)
+}
+
+pub(crate) fn accept_infestation(context: &mut DialogueContextMut<'_>) -> ReplyId {
+    let handed_over =
+        handover_cellar_key(context) || context.inventory.count(ItemKind::CellarKey) > 0;
+    if !handed_over {
+        return INFESTATION_KEY_BAG_FULL;
+    }
+    context.journal.record(QuestAction::AcceptedInnInfestation);
+    INFESTATION_ACCEPTED
+}
+
+/// The report choice stays while the job is active. Before the last
+/// kill it answers with the keeper's directions instead of completing
+/// anything; only the final objective turns it into the hand-in.
+fn can_report_infestation(context: &DialogueContextRef<'_>) -> bool {
+    context.journal.status(INN_INFESTATION) == Some(QuestStatus::Active)
+}
+
+pub(crate) fn report_infestation(context: &mut DialogueContextMut<'_>) -> ReplyId {
+    if context.journal.expects(QuestAction::ReportedInnInfestation) {
+        context.journal.record(QuestAction::ReportedInnInfestation);
+        INFESTATION_REPORTED
+    } else if !context
+        .journal
+        .has_occurred(QuestAction::DefeatedInnStoreroomRoach)
+    {
+        INFESTATION_STILL_STOREROOM
+    } else {
+        INFESTATION_STILL_CELLAR
+    }
+}
+
+/// Credit each defeated roster encounter to the infestation quest,
+/// whichever Area the player is standing in. The journal keeps the
+/// credited set, so defeats in the Surface storeroom and the cellar
+/// accumulate across trips between Areas.
+pub(super) fn record_inn_defeats(
+    mut defeats: MessageReader<ActorDefeated>,
+    encounters: Query<&EncounterId>,
+    placements: Res<Placements>,
+    mut journal: ResMut<QuestJournal>,
+) {
+    let Some(roster) = placements.inn_infestation_roster() else {
+        return;
+    };
+    for ActorDefeated(entity) in defeats.read() {
+        if let Ok(EncounterId::Added(id)) = encounters.get(*entity) {
+            journal.credit_inn_defeat(*id, &roster);
+        }
+    }
+}
+
+/// At session start, rebuild the credited inn defeats from the
+/// persistent encounter facts: the corpses restored into the resident
+/// Area, the records kept for absent Areas, and the checkpoint's own
+/// encounter records. This keeps a restored or rolled-back journal in
+/// step with the defeated roaches the world actually rebuilds.
+pub(super) fn sync_inn_defeats(
+    encounters: Query<(&EncounterId, Has<Dead>)>,
+    placements: Option<Res<Placements>>,
+    records: Res<LiveAreaRecords>,
+    run: Option<Res<RunSave>>,
+    mut journal: ResMut<QuestJournal>,
+) {
+    let Some(placements) = placements else {
+        return;
+    };
+    let Some(roster) = placements.inn_infestation_roster() else {
+        return;
+    };
+    let mut defeated = records.defeated_encounters();
+    for (id, dead) in &encounters {
+        if dead && let EncounterId::Added(content) = id {
+            defeated.insert(*content);
+        }
+    }
+    if let Some(checkpoint) = run.as_deref().and_then(RunSave::checkpoint) {
+        defeated.extend(checkpoint.dead_added_encounters());
+    }
+    journal.sync_inn_defeats(&defeated, &roster);
 }
 
 fn can_greet(journal: &QuestJournal, action: QuestAction) -> bool {
@@ -541,10 +691,6 @@ pub(crate) fn cellar_key_issued(journal: &QuestJournal) -> bool {
 /// cannot hold it, so an unsuccessful handover can never cost the
 /// player (or the keeper) the key. Owning the key records no quest
 /// progress by itself.
-#[allow(
-    dead_code,
-    reason = "called by the innkeeper acceptance dialogue in #674"
-)]
 pub(crate) fn handover_cellar_key(context: &mut DialogueContextMut<'_>) -> bool {
     if cellar_key_issued(&context.journal)
         || context.inventory.count(ItemKind::CellarKey) > 0
@@ -1585,5 +1731,136 @@ mod tests {
         let (loot, faded) = keeper_death_loot(true, false);
         assert!(loot.is_empty(), "nothing remains to loot");
         assert!(faded, "an empty corpse starts the looted fade");
+    }
+
+    fn inn_context_ref<'a>(context: &'a DialogueContextMut<'a>) -> DialogueContextRef<'a> {
+        DialogueContextRef {
+            journal: &context.journal,
+            inventory: &context.inventory,
+            can_trade: false,
+        }
+    }
+
+    #[test]
+    fn keeper_briefing_can_be_refused_then_acceptance_hands_over_the_key_once() {
+        let mut world = World::new();
+        world.insert_resource(crate::content::test_items().clone());
+        world.insert_resource(crate::quest::test_journal());
+        world.init_resource::<ShopUnlocks>();
+        world.spawn(Player::default());
+        with_handover_context(&mut world, |context| {
+            assert!(can_ask_infestation(&inn_context_ref(context)));
+            assert!(!can_accept_infestation(&inn_context_ref(context)));
+            assert!(!can_report_infestation(&inn_context_ref(context)));
+
+            // Hearing the briefing starts nothing: leaving here is the
+            // refusal, and the offer stays open for a later visit.
+            assert_eq!(ask_about_infestation(context), INFESTATION_BRIEFED);
+            assert_eq!(context.journal.status(INN_INFESTATION), None);
+            assert_eq!(context.inventory.count(ItemKind::CellarKey), 0);
+            assert!(!can_ask_infestation(&inn_context_ref(context)));
+            assert!(can_accept_infestation(&inn_context_ref(context)));
+            assert_eq!(context.journal.take_completion_xp(), 0);
+
+            // A full pack cannot take the key, so acceptance waits
+            // rather than starting a job with no way below.
+            context.inventory.next_key = u32::MAX;
+            assert_eq!(accept_infestation(context), INFESTATION_KEY_BAG_FULL);
+            assert_eq!(context.journal.status(INN_INFESTATION), None);
+            assert_eq!(context.inventory.count(ItemKind::CellarKey), 0);
+            assert!(can_accept_infestation(&inn_context_ref(context)));
+            context.inventory.next_key = 1;
+
+            assert_eq!(accept_infestation(context), INFESTATION_ACCEPTED);
+            assert_eq!(
+                context.journal.status(INN_INFESTATION),
+                Some(QuestStatus::Active)
+            );
+            assert_eq!(context.inventory.count(ItemKind::CellarKey), 1);
+            assert!(cellar_key_issued(&context.journal));
+            assert!(!can_accept_infestation(&inn_context_ref(context)));
+            assert!(can_report_infestation(&inn_context_ref(context)));
+            assert_eq!(context.journal.take_completion_xp(), 0);
+
+            // Repeated dialogue issues no second key and pays nothing.
+            assert_eq!(accept_infestation(context), INFESTATION_ACCEPTED);
+            assert_eq!(context.inventory.count(ItemKind::CellarKey), 1);
+            assert_eq!(context.journal.take_completion_xp(), 0);
+            assert!(!handover_cellar_key(context));
+            assert_eq!(context.inventory.count(ItemKind::CellarKey), 1);
+        });
+    }
+
+    #[test]
+    fn keeper_report_stays_directions_until_the_clear_then_completes_once() {
+        let mut world = World::new();
+        world.insert_resource(crate::content::test_items().clone());
+        world.insert_resource(crate::quest::test_journal());
+        world.init_resource::<ShopUnlocks>();
+        world.spawn(Player::default());
+        let roster = crate::content::test_placements()
+            .inn_infestation_roster()
+            .expect("shipped inn infestation roster");
+        with_handover_context(&mut world, |context| {
+            context.journal.record(QuestAction::AcceptedInnInfestation);
+            assert!(can_report_infestation(&inn_context_ref(context)));
+
+            // An incomplete report only redirects the player; the
+            // storeroom comes first, then the rest of the cellar.
+            assert_eq!(report_infestation(context), INFESTATION_STILL_STOREROOM);
+            assert!(!context.journal.is_complete(INN_INFESTATION));
+            context
+                .journal
+                .credit_inn_defeat(roster.storeroom(), &roster);
+            assert_eq!(report_infestation(context), INFESTATION_STILL_CELLAR);
+            assert!(!context.journal.is_complete(INN_INFESTATION));
+            assert_eq!(context.journal.take_completion_xp(), 0);
+
+            for id in roster.cellar().iter().copied() {
+                context.journal.credit_inn_defeat(id, &roster);
+            }
+            assert_eq!(report_infestation(context), INFESTATION_REPORTED);
+            assert!(context.journal.is_complete(INN_INFESTATION));
+            let reward = context
+                .journal
+                .completion_reward(INN_INFESTATION)
+                .expect("inn infestation reward");
+            assert_eq!(context.journal.take_completion_xp(), reward);
+
+            // The report choice closes with the quest; a repeated
+            // conversation grants no second reward.
+            assert!(!can_report_infestation(&inn_context_ref(context)));
+            assert_ne!(report_infestation(context), INFESTATION_REPORTED);
+            assert_eq!(context.journal.take_completion_xp(), 0);
+        });
+    }
+
+    #[test]
+    fn inn_defeat_system_credits_only_new_distinct_roster_encounters() {
+        use bevy::ecs::system::RunSystemOnce;
+
+        let roster = crate::content::test_placements()
+            .inn_infestation_roster()
+            .expect("shipped inn infestation roster");
+        let mut world = World::new();
+        world.init_resource::<Messages<ActorDefeated>>();
+        world.insert_resource(crate::quest::test_journal());
+        world.insert_resource(crate::content::test_placements().clone());
+        for id in [
+            roster.storeroom(),
+            ContentId::new("near_trail_worm"),
+            roster.storeroom(),
+            *roster.cellar().first().expect("cellar roster"),
+        ] {
+            let entity = world.spawn(EncounterId::Added(id)).id();
+            world.write_message(ActorDefeated(entity));
+        }
+        world
+            .run_system_once(record_inn_defeats)
+            .expect("read inn defeats");
+        let journal = world.resource::<QuestJournal>();
+        assert_eq!(journal.inn_defeat_count(), 2);
+        assert!(journal.has_occurred(QuestAction::DefeatedInnStoreroomRoach));
+        assert!(!journal.has_occurred(QuestAction::ClearedInnCellarRoaches));
     }
 }
