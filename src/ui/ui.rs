@@ -2160,7 +2160,7 @@ mod tests {
             app.world_mut()
                 .get_mut::<Stamina>(player)
                 .expect("Player must supply its Stamina component")
-                .recover(1.0);
+                .recover_standing(1.0);
             app.update();
             assert_eq!(stamina_fill(&mut app).0, percent(width));
         }

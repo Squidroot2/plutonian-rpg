@@ -170,6 +170,16 @@ impl TravelCandidate {
         self.stamina_base + self.stamina_per_endurance_rank * f64::from(endurance_rank)
     }
 
+    /// Walking recovery at one Endurance rank, in stamina per second.
+    pub fn walking_recovery_at(&self, endurance_rank: u8) -> f64 {
+        self.stamina_pool(endurance_rank) / self.walk_refill_seconds
+    }
+
+    /// Standing recovery at one Endurance rank, in stamina per second.
+    pub fn standing_recovery_at(&self, endurance_rank: u8) -> f64 {
+        self.stamina_pool(endurance_rank) / self.standing_refill_seconds
+    }
+
     /// Sprint drain at one Endurance rank, in stamina per second.
     ///
     /// The discount is `fraction × (rank / maximum rank)^exponent`, so a
@@ -186,8 +196,8 @@ impl TravelCandidate {
         self.validate()?;
         let pool = self.stamina_pool(endurance_rank);
         let drain = self.sprint_drain_at(endurance_rank);
-        let walking_recovery = pool / self.walk_refill_seconds;
-        let standing_recovery = pool / self.standing_refill_seconds;
+        let walking_recovery = self.walking_recovery_at(endurance_rank);
+        let standing_recovery = self.standing_recovery_at(endurance_rank);
         let (duration, distance, cycle_speed) = if drain == 0.0 {
             (None, None, self.sprint_speed_mps)
         } else {
@@ -515,7 +525,7 @@ mod tests {
         let mut stamina = Stamina::new(effects.stamina, effects.stamina_per_second);
         let mut drained_seconds = 0.0_f64;
         while stamina.current() > 0.0 {
-            stamina.drain_sprint(step);
+            stamina.drain_sprint_at(case.sprint_drain_per_second, step);
             drained_seconds += f64::from(step);
             assert!(
                 drained_seconds < 10_000.0,
@@ -532,7 +542,7 @@ mod tests {
 
         let mut walking_seconds = 0.0_f64;
         while stamina.current() < stamina.maximum() {
-            stamina.recover(step * WALK_STAMINA_RECOVERY_FACTOR);
+            stamina.recover_walking(step);
             walking_seconds += f64::from(step);
             assert!(
                 walking_seconds < 10_000.0,

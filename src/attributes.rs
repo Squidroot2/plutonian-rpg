@@ -5,7 +5,7 @@ use crate::{
     experience::{Experience, ExperienceUpdates},
     food::Meal,
     inventory::HECTOGRAMS_PER_KILOGRAM,
-    player::{CharacterProgress, Player, Stamina},
+    player::{CharacterProgress, MovementTuning, Player, Stamina},
     ui::{
         format_weight_kg,
         menu_ui::{MenuTab, PlayerMenu},
@@ -478,7 +478,12 @@ impl Plugin for AttributesPlugin {
         app.add_message::<SpendAttribute>()
             .add_systems(
                 Update,
-                (apply_spends, sync_capabilities, sync_focus)
+                (
+                    apply_spends,
+                    sync_capabilities,
+                    sync_player_tuning,
+                    sync_focus,
+                )
                     .chain()
                     .in_set(AttributeUpdates)
                     .before(CombatSystems::Detect)
@@ -592,6 +597,25 @@ fn sync_capabilities(
         ranged.set_if_neq(effect.ranged);
         block_cost.set_if_neq(effect.block_cost);
         price.set_if_neq(effect.price);
+    }
+}
+
+/// Reapply an active developer movement trial after the shipped
+/// derivation above, for the player alone. Endurance rank edits while a
+/// trial is live resize the trial pool instead of snapping back to the
+/// shipped pool for a tick; shipped tuning leaves the derivation intact.
+fn sync_player_tuning(
+    tuning: Option<Res<MovementTuning>>,
+    mut players: Query<(&AttributeRanks, &mut Stamina), (With<Player>, Without<Dead>)>,
+) {
+    let Some(tuning) = tuning else {
+        return;
+    };
+    if !tuning.is_active() {
+        return;
+    }
+    for (ranks, mut stamina) in &mut players {
+        tuning.apply_stamina(ranks, &mut stamina);
     }
 }
 
@@ -1407,6 +1431,45 @@ mod tests {
                 .expect("movement costs")
                 .dodge,
             0.0
+        );
+    }
+
+    #[test]
+    fn active_tuning_trial_resizes_only_the_player_stamina_pool() {
+        use crate::travel::TravelCandidate;
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin, AttributesPlugin))
+            .insert_state(GameState::Playing)
+            .init_resource::<PlayerMenu>();
+        let player = app.world_mut().spawn(Player::default()).id();
+        app.world_mut()
+            .insert_resource(MovementTuning::from_candidate(
+                TravelCandidate::reference_endurance_efficiency(),
+            ));
+        let ranks_50 = AttributeRanks::default().with_rank(AttributeId::Endurance, 50);
+        app.world_mut().entity_mut(player).insert(ranks_50.clone());
+        app.world_mut()
+            .get_mut::<Stamina>(player)
+            .expect("player stamina")
+            .set_current(80.0);
+        app.update();
+        let stamina = app.world().get::<Stamina>(player).expect("player stamina");
+        let trial_pool = TravelCandidate::reference_endurance_efficiency().stamina_pool(50);
+        assert_eq!(stamina.maximum(), trial_pool);
+        assert_eq!(stamina.current(), 80.0, "resizing preserves the balance");
+
+        app.world_mut().insert_resource(MovementTuning::default());
+        app.world_mut().entity_mut(player).insert(ranks_50);
+        app.update();
+        let stamina = app.world().get::<Stamina>(player).expect("player stamina");
+        assert_eq!(
+            stamina.maximum(),
+            AttributeRanks::default()
+                .with_rank(AttributeId::Endurance, 50)
+                .effects()
+                .stamina,
+            "shipped tuning leaves the ordinary derivation in charge"
         );
     }
 
