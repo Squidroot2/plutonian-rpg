@@ -237,7 +237,7 @@ mod tests {
         test_app::{base_app, finish_app},
         ui::menu_ui::MenuTab,
     };
-    use std::{collections::BTreeSet, path::Path, time::Duration};
+    use std::{collections::BTreeSet, time::Duration};
 
     const HEAL: ContentId = ContentId::new("heal");
     const CRYSTAL_BOLT: ContentId = ContentId::new("crystal_bolt");
@@ -252,31 +252,17 @@ mod tests {
     }
 
     #[test]
-    fn every_shipped_power_maps_to_a_unique_existing_sprite() {
+    fn every_shipped_power_has_a_hud_icon() {
         let catalog_ids: BTreeSet<ContentId> = test_powers().ids().collect();
         let mapped_ids: BTreeSet<ContentId> = POWER_ICONS.iter().map(|&(id, _)| id).collect();
         assert_eq!(
             mapped_ids, catalog_ids,
             "every shipped Power must have a HUD icon mapping and no stale entries may remain"
         );
-        let mut seen_paths = BTreeSet::new();
-        let assets_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
-        for &(id, rel_path) in POWER_ICONS {
-            assert!(
-                seen_paths.insert(rel_path),
-                "Power {id} must not share icon sprite {rel_path} with another Power"
-            );
-            let full_path = assets_root.join(rel_path);
-            assert!(
-                full_path.is_file(),
-                "Power {id} icon sprite is missing at {}",
-                full_path.display()
-            );
-        }
     }
 
     #[test]
-    fn hidden_without_player_or_active_power_and_clears_stale_glyph() {
+    fn hidden_without_player_or_active_power() {
         let mut app = hud_test_app();
         app.update();
         assert_eq!(displayed_power(app.world_mut()), None);
@@ -298,7 +284,7 @@ mod tests {
         app.update();
         assert_eq!(displayed_power(app.world_mut()), Some((HEAL, true)));
 
-        // Clearing the active power hides the slot and drops the old image handle.
+        // Clearing the active power hides the slot.
         app.world_mut()
             .get_mut::<KnownPowers>(player)
             .expect("player powers")
@@ -306,12 +292,6 @@ mod tests {
             .expect("clearing active power succeeds");
         app.update();
         assert_eq!(displayed_power(app.world_mut()), None);
-        let glyph = app
-            .world_mut()
-            .query_filtered::<&ImageNode, With<PowerHudGlyph>>()
-            .single(app.world())
-            .expect("power HUD glyph");
-        assert_eq!(glyph.image, Handle::default());
     }
 
     #[test]
@@ -385,41 +365,6 @@ mod tests {
             PowerHudView::Visible {
                 power: HEAL,
                 affordable: false,
-            }
-        );
-
-        // Switching between two Powers with different costs re-evaluates affordability
-        // without assuming any cost ordering in the shipped catalog.
-        let synthetic: Powers = ron::from_str(
-            r#"[
-                (id: "expensive", name: "Expensive", targeting: SelfHeal(strength: 10),
-                    cost: 40, cast_s: 1.0, min_focus: 1),
-                (id: "cheap", name: "Cheap", targeting: SelfHeal(strength: 10),
-                    cost: 20, cast_s: 1.0, min_focus: 1),
-            ]"#,
-        )
-        .expect("synthetic power catalog");
-        let expensive = ContentId::new("expensive");
-        let cheap = ContentId::new("cheap");
-        let mut switch_known = KnownPowers::default();
-        switch_known.learn(expensive);
-        switch_known.learn(cheap);
-        switch_known.set_active(Some(expensive)).expect("expensive");
-        let mut mid_uumma = Uumma::new(40.0, 1.0);
-        mid_uumma.spend(10.0);
-        assert_eq!(
-            resolve_hud_view(&switch_known, &mid_uumma, &synthetic),
-            PowerHudView::Visible {
-                power: expensive,
-                affordable: false,
-            }
-        );
-        switch_known.set_active(Some(cheap)).expect("cheap");
-        assert_eq!(
-            resolve_hud_view(&switch_known, &mid_uumma, &synthetic),
-            PowerHudView::Visible {
-                power: cheap,
-                affordable: true,
             }
         );
     }

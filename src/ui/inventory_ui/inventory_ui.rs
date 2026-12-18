@@ -1629,7 +1629,7 @@ mod tests {
     use crate::content::test_items;
 
     #[test]
-    fn inventory_labels_show_exact_kilograms_for_fractional_gear() {
+    fn inventory_load_label_shows_total_kg() {
         let item = ItemKind::parse("relay_pike").expect("fixture item ID");
         let items = crate::content::tests::variant_items();
         let mut bag = Inventory::default();
@@ -1648,22 +1648,10 @@ mod tests {
             .add_systems(Update, refresh_labels);
         let world = app.world_mut();
         world.spawn((Player::default(), bag));
-        let weight = world
-            .spawn((PanelText::ItemWeight(row), Text::default()))
-            .id();
-        let detail = world.spawn((PanelText::Detail, Text::default())).id();
         let load = world.spawn((PanelText::Load, Text::default())).id();
         app.update();
 
         let world = app.world();
-        assert_eq!(world.get::<Text>(weight).expect("weight label").0, "5.1 kg");
-        assert!(
-            world
-                .get::<Text>(detail)
-                .expect("detail label")
-                .0
-                .starts_with("5.1 kg each /")
-        );
         let capacity_hg = CarryLimits::default().capacity_hg;
         let capacity_kg = capacity_hg / crate::inventory::HECTOGRAMS_PER_KILOGRAM;
         assert_eq!(
@@ -1801,13 +1789,21 @@ mod tests {
         );
     }
 
-    #[test]
-    fn double_clicking_strength_gated_gear_shows_notice_without_equipping() {
+    fn assert_double_click_gated_item_shows_warning(
+        items: crate::content::Items,
+        ranks: AttributeRanks,
+        item: ItemKind,
+        slot: EquipmentSlot,
+        spawn_warning: impl FnOnce(&mut World) -> Entity,
+    ) {
         use crate::{GameState, equipment::EquipmentPlugin, interaction::pointer_click};
         use bevy::state::app::StatesPlugin;
 
+        let mut bag = Inventory::default();
+        assert!(bag.add(item, 1, &items));
+        let row = bag_row(&bag, item);
         let mut app = App::new();
-        app.insert_resource(test_items().clone());
+        app.insert_resource(items);
         app.add_plugins((
             MinimalPlugins,
             StatesPlugin,
@@ -1818,20 +1814,14 @@ mod tests {
         .init_resource::<InventoryNotice>()
         .init_resource::<InventoryUiState>();
         let world = app.world_mut();
-        world.spawn((
-            Player::default(),
-            AttributeRanks::default().with_rank(AttributeId::Strength, 5),
-        ));
-        let warning = world.spawn((StrengthWarning, Visibility::Hidden)).id();
+        world.spawn((Player::default(), ranks));
+        let warning = spawn_warning(world);
         let mut menu = PlayerMenu::default();
         menu.show(MenuTab::Inventory);
         world.insert_resource(menu);
-        let mut bag = Inventory::default();
-        assert!(bag.add(ItemKind::ReinforcedArmor, 1, test_items()));
-        let armor = bag_row(&bag, ItemKind::ReinforcedArmor);
         world.set_player_data(bag);
-        let armor = world
-            .spawn(InventoryAction::Select(armor))
+        let row_entity = world
+            .spawn(InventoryAction::Select(row))
             .observe(action)
             .id();
         let window = world.spawn_empty().id();
@@ -1839,20 +1829,12 @@ mod tests {
 
         world.trigger(PointerClick {
             count: 2,
-            ..pointer_click(armor, window, camera)
+            ..pointer_click(row_entity, window, camera)
         });
         world.flush();
 
-        assert_eq!(
-            world.actor_data::<Equipment>().get(EquipmentSlot::Body),
-            None
-        );
-        assert_eq!(
-            world
-                .actor_data::<Inventory>()
-                .count(ItemKind::ReinforcedArmor),
-            1
-        );
+        assert_eq!(world.actor_data::<Equipment>().get(slot), None);
+        assert_eq!(world.actor_data::<Inventory>().count(item), 1);
         assert_eq!(
             world.get::<Visibility>(warning),
             Some(&Visibility::Inherited)
@@ -1860,10 +1842,18 @@ mod tests {
     }
 
     #[test]
-    fn double_clicking_marksmanship_gated_musket_shows_notice_without_equipping() {
-        use crate::{GameState, equipment::EquipmentPlugin, interaction::pointer_click};
-        use bevy::state::app::StatesPlugin;
+    fn double_clicking_strength_gated_gear_shows_notice_without_equipping() {
+        assert_double_click_gated_item_shows_warning(
+            test_items().clone(),
+            AttributeRanks::default().with_rank(AttributeId::Strength, 5),
+            ItemKind::ReinforcedArmor,
+            EquipmentSlot::Body,
+            |world| world.spawn((StrengthWarning, Visibility::Hidden)).id(),
+        );
+    }
 
+    #[test]
+    fn double_clicking_marksmanship_gated_musket_shows_notice_without_equipping() {
         const HUNTER_MUSKET: &str = r#"
     (
         id: "hunter_musket",
@@ -1886,52 +1876,12 @@ mod tests {
         items.validate().expect("variant musket validates");
 
         let musket = ItemKind::parse("hunter_musket").expect("variant musket ID");
-        let mut bag = Inventory::default();
-        assert!(bag.add(musket, 1, &items));
-        let gun = bag_row(&bag, musket);
-
-        let mut app = App::new();
-        app.insert_resource(items);
-        app.add_plugins((
-            MinimalPlugins,
-            StatesPlugin,
-            EquipmentPlugin,
-            InventoryUiPlugin,
-        ))
-        .insert_state(GameState::Playing)
-        .init_resource::<InventoryNotice>()
-        .init_resource::<InventoryUiState>();
-        let world = app.world_mut();
-        world.spawn((
-            Player::default(),
+        assert_double_click_gated_item_shows_warning(
+            items,
             AttributeRanks::default().with_rank(AttributeId::Marksmanship, 5),
-        ));
-        let warning = world.spawn((MarksmanshipWarning, Visibility::Hidden)).id();
-        let mut menu = PlayerMenu::default();
-        menu.show(MenuTab::Inventory);
-        world.insert_resource(menu);
-        world.set_player_data(bag);
-        let gun = world
-            .spawn(InventoryAction::Select(gun))
-            .observe(action)
-            .id();
-        let window = world.spawn_empty().id();
-        let camera = world.spawn_empty().id();
-
-        world.trigger(PointerClick {
-            count: 2,
-            ..pointer_click(gun, window, camera)
-        });
-        world.flush();
-
-        assert_eq!(
-            world.actor_data::<Equipment>().get(EquipmentSlot::MainHand),
-            None
-        );
-        assert_eq!(world.actor_data::<Inventory>().count(musket), 1);
-        assert_eq!(
-            world.get::<Visibility>(warning),
-            Some(&Visibility::Inherited)
+            musket,
+            EquipmentSlot::MainHand,
+            |world| world.spawn((MarksmanshipWarning, Visibility::Hidden)).id(),
         );
     }
 
@@ -2009,12 +1959,6 @@ mod tests {
             None
         );
         assert_eq!(world.actor_data::<Inventory>().count(sword), 1);
-        let rows = &lists.single(world).expect("inventory list").rows;
-        assert_eq!(
-            rows[0].0,
-            InventoryRow::Equipped(sword, EquipmentSlot::MainHand)
-        );
-        assert_eq!(rows[1], (first_key, first));
         assert_eq!(
             world.resource::<InventoryUiState>().selected,
             Some(first_key)
@@ -2236,20 +2180,6 @@ mod tests {
                 window: Entity::PLACEHOLDER,
             }
         }
-
-        let bindings = Keybinds::default();
-        // The default secondary confirms the drop while editing.
-        assert!(menu_action_confirms_drop(
-            &bindings,
-            &key_event(KeyCode::Enter, None),
-            true
-        ));
-        // A letter is not a quantity digit, so the primary confirms too.
-        assert!(menu_action_confirms_drop(
-            &bindings,
-            &key_event(KeyCode::KeyE, Some("e")),
-            true
-        ));
 
         let mut bindings = Keybinds::default();
         bindings

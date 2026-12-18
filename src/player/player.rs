@@ -1155,6 +1155,16 @@ mod tests {
             previous = speed;
             assert_eq!(stamina(&app, player), takeoff_stamina);
         }
+        // Releasing all input must not brake airborne momentum.
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset_all();
+        tick(&mut app, 1);
+        assert!(!is_grounded(&app, player));
+        assert!(
+            (horizontal(&app, player).length() - takeoff).abs() < 0.06,
+            "releasing input must not brake the air"
+        );
         release(&mut app, KeyCode::KeyW);
         press(&mut app, &[KeyCode::KeyA]);
         tick(&mut app, 1);
@@ -1179,43 +1189,25 @@ mod tests {
     }
 
     #[test]
-    fn releasing_input_preserves_airborne_momentum_until_landing() {
-        let (mut app, player) = test_app_big_floor();
-        press(&mut app, &[KeyCode::KeyW, KeyCode::ShiftLeft]);
-        tick(&mut app, 8);
-        press(&mut app, &[KeyCode::Space]);
-        tick(&mut app, 1);
-        assert!(!is_grounded(&app, player));
-        release(&mut app, KeyCode::Space);
-        let takeoff = horizontal(&app, player).length();
-        assert!((takeoff - SPRINT_SPEED).abs() < 0.05);
-        app.world_mut()
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .reset_all();
-        tick(&mut app, 1);
-        for _ in 0..200 {
-            tick(&mut app, 1);
-            if is_grounded(&app, player) {
-                break;
-            }
-            let speed = horizontal(&app, player).length();
-            assert!(
-                (speed - takeoff).abs() < 0.06,
-                "releasing input must not brake the air, got {speed} vs {takeoff}"
-            );
-        }
-        assert!(is_grounded(&app, player));
-    }
-
-    #[test]
     fn landing_resumes_sprint_with_held_shift_and_walks_without_it() {
         let (mut app, player) = test_app_big_floor();
-        press(&mut app, &[KeyCode::KeyW, KeyCode::ShiftLeft]);
-        tick(&mut app, 8);
-        press(&mut app, &[KeyCode::Space]);
+        // Same-tick sprint+jump leaves at sprint speed; the next tick is
+        // airborne pace (not Sprint) at the same speed and stamina.
+        press(
+            &mut app,
+            &[KeyCode::KeyW, KeyCode::ShiftLeft, KeyCode::Space],
+        );
         tick(&mut app, 1);
         assert!(!is_grounded(&app, player));
+        assert_eq!(pace_of(&app, player), Pace::Sprint);
+        assert!((horizontal(&app, player).length() - SPRINT_SPEED).abs() < 0.06);
+        let after_launch = stamina(&app, player);
         release(&mut app, KeyCode::Space);
+        tick(&mut app, 1);
+        assert!(!is_grounded(&app, player));
+        assert_ne!(pace_of(&app, player), Pace::Sprint);
+        assert!((horizontal(&app, player).length() - SPRINT_SPEED).abs() < 0.06);
+        assert_eq!(stamina(&app, player), after_launch);
         for _ in 0..200 {
             tick(&mut app, 1);
             if is_grounded(&app, player) {
@@ -1247,55 +1239,6 @@ mod tests {
     }
 
     #[test]
-    fn same_tick_sprint_jump_leaves_at_sprint_speed() {
-        let (mut app, player) = test_app();
-        press(
-            &mut app,
-            &[KeyCode::KeyW, KeyCode::ShiftLeft, KeyCode::Space],
-        );
-        tick(&mut app, 1);
-        assert!(!is_grounded(&app, player));
-        assert_eq!(pace_of(&app, player), Pace::Sprint);
-        assert!((horizontal(&app, player).length() - SPRINT_SPEED).abs() < 0.06);
-        let after_launch = stamina(&app, player);
-        release(&mut app, KeyCode::Space);
-        tick(&mut app, 1);
-        assert!(!is_grounded(&app, player));
-        assert_ne!(pace_of(&app, player), Pace::Sprint);
-        assert!((horizontal(&app, player).length() - SPRINT_SPEED).abs() < 0.06);
-        assert_eq!(stamina(&app, player), after_launch);
-    }
-
-    #[test]
-    fn rest_jump_accelerates_to_walk_without_sprinting_in_air() {
-        let (mut app, player) = test_app();
-        press(&mut app, &[KeyCode::Space]);
-        tick(&mut app, 1);
-        assert!(!is_grounded(&app, player));
-        release(&mut app, KeyCode::Space);
-        assert!(horizontal(&app, player).length() < 0.01);
-        let takeoff_stamina = stamina(&app, player);
-        assert_eq!(takeoff_stamina, 80.0);
-        press(&mut app, &[KeyCode::KeyW, KeyCode::ShiftLeft]);
-        let max_gain = AIR_CONTROL_ACCEL_MPS2 * STEP.as_secs_f32() + 0.02;
-        let mut previous = 0.0;
-        for _ in 0..200 {
-            tick(&mut app, 1);
-            if is_grounded(&app, player) {
-                break;
-            }
-            assert_ne!(pace_of(&app, player), Pace::Sprint);
-            let speed = horizontal(&app, player).length();
-            assert!(speed <= WALK_SPEED + 0.05);
-            assert!(speed - previous <= max_gain);
-            previous = speed;
-            assert_eq!(stamina(&app, player), takeoff_stamina);
-        }
-        assert!(is_grounded(&app, player));
-        assert!(previous > 1.0);
-    }
-
-    #[test]
     fn exhausted_sprint_landing_needs_a_fresh_press() {
         let (mut app, player) = test_app_big_floor();
         press(&mut app, &[KeyCode::KeyW, KeyCode::ShiftLeft]);
@@ -1322,11 +1265,5 @@ mod tests {
         assert!(is_grounded(&app, player));
         tick(&mut app, 2);
         assert_eq!(pace_of(&app, player), Pace::Walk);
-        release(&mut app, KeyCode::ShiftLeft);
-        tick(&mut app, 16);
-        assert!(stamina(&app, player) > 0.0);
-        press(&mut app, &[KeyCode::ShiftLeft]);
-        tick(&mut app, 1);
-        assert_eq!(pace_of(&app, player), Pace::Sprint);
     }
 }

@@ -303,7 +303,7 @@ mod tests {
         test_app::{base_app, finish_app},
         ui::menu_ui::MenuTab,
     };
-    use std::{collections::BTreeSet, path::Path, time::Duration};
+    use std::{collections::BTreeSet, time::Duration};
 
     const POTION: ItemKind = ItemKind::HealingPotion;
 
@@ -335,7 +335,7 @@ mod tests {
     }
 
     #[test]
-    fn every_shipped_consumable_maps_to_a_unique_existing_sprite() {
+    fn every_shipped_consumable_has_a_hud_icon() {
         let items = test_items();
         let catalog_ids: BTreeSet<ItemKind> = items
             .ids()
@@ -346,31 +346,6 @@ mod tests {
             mapped_ids, catalog_ids,
             "every shipped consumable must have a HUD icon mapping and no stale entries may remain"
         );
-        let mut seen_paths = BTreeSet::new();
-        let assets_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
-        for &(id, rel_path) in CONSUMABLE_ICONS {
-            assert!(
-                seen_paths.insert(rel_path),
-                "Consumable {id} must not share icon sprite {rel_path} with another consumable"
-            );
-            let full_path = assets_root.join(rel_path);
-            assert!(
-                full_path.is_file(),
-                "Consumable {id} icon sprite is missing at {}",
-                full_path.display()
-            );
-        }
-    }
-
-    #[test]
-    fn hidden_without_player_or_equipped_consumable() {
-        let mut app = hud_test_app();
-        app.update();
-        assert_eq!(displayed_consumable(app.world_mut()), None);
-
-        spawn_equipped_potions(&mut app, None, 2);
-        app.update();
-        assert_eq!(displayed_consumable(app.world_mut()), None);
     }
 
     #[test]

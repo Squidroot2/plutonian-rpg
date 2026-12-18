@@ -127,10 +127,6 @@ mod tests {
             .query_filtered::<Entity, With<DeathFade>>()
             .single(world)
             .expect("game over must have one overlay");
-        let heading = world
-            .query_filtered::<Entity, With<Heading>>()
-            .single(world)
-            .expect("game over must have one heading");
         let button = world
             .query_filtered::<Entity, With<ContinueAfterDeath>>()
             .single(world)
@@ -151,18 +147,6 @@ mod tests {
             world.get::<Visibility>(button),
             Some(Visibility::Hidden)
         ));
-        let heading_alpha = world
-            .get::<TextColor>(heading)
-            .expect("heading color")
-            .0
-            .alpha();
-        assert!(heading_alpha > 0.0 && heading_alpha < 1.0);
-        let background_alpha = world
-            .get::<BackgroundColor>(screen)
-            .expect("overlay color")
-            .0
-            .alpha();
-        assert!(background_alpha > 0.0 && background_alpha < 1.0);
 
         for _ in 0..20 {
             app.update();

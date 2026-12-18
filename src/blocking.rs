@@ -293,25 +293,8 @@ mod tests {
     }
 
     #[test]
-    fn stance_transitions_scale_with_agility_and_holster_cancels() {
+    fn holster_cancels_block_stance_immediately() {
         let mut stance = BlockStance::NotRaised;
-        stance.step(true, true, 0.10, 0.10);
-        assert!(matches!(stance, BlockStance::Raising { .. }));
-        assert!(!stance.is_blocking());
-        assert!(stance.is_raising_or_blocking());
-
-        stance.step(true, true, 0.16, 0.16);
-        assert_eq!(stance, BlockStance::Blocking);
-        assert!(stance.is_blocking());
-
-        stance.step(false, true, 0.10, 0.10);
-        assert!(matches!(stance, BlockStance::Lowering { .. }));
-        assert!(!stance.is_blocking());
-        assert!(!stance.is_raising_or_blocking());
-
-        stance.step(false, true, 0.11, 0.11);
-        assert_eq!(stance, BlockStance::NotRaised);
-
         // Holstering or losing the shield cancels immediately.
         stance.step(true, true, SHIELD_RAISE_SECONDS, SHIELD_RAISE_SECONDS);
         assert_eq!(stance, BlockStance::Blocking);

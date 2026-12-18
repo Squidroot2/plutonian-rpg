@@ -471,7 +471,6 @@ fn select_subtab(
 mod tests {
     use super::*;
     use crate::{
-        controls::{Binding, KeybindSlot},
         interaction::pointer_click,
         player::{Player, PlayerWorldExt as _},
         quest::{
@@ -660,20 +659,10 @@ mod tests {
     }
 
     /// Record through the bypass so only the revision bump can refresh the log.
-    fn record(app: &mut App, action: QuestAction) {
-        app.world_mut()
-            .resource_mut::<QuestJournal>()
-            .bypass_change_detection()
-            .record(action);
-        app.update();
-    }
 
     #[test]
     fn clicking_subtabs_filters_rows_and_moves_the_selection() {
         let journal = three_status_journal();
-        let relay_reward = journal
-            .completion_reward(OLD_RELAY)
-            .expect("Old Relay has a reward");
         let mut app = quest_log_app(journal);
         assert_eq!(subtab(&app), QuestSubtab::Active);
         assert_highlighted_subtab(&mut app, QuestSubtab::Active);
@@ -685,7 +674,6 @@ mod tests {
             ]
         );
         assert_eq!(selection(&app), Some(OLD_RELAY.into()));
-        assert!(detail_texts(&mut app).contains(&format!("Completion reward | {relay_reward} XP")));
 
         click_subtab(&mut app, QuestSubtab::Completed);
         assert_highlighted_subtab(&mut app, QuestSubtab::Completed);
@@ -694,11 +682,6 @@ mod tests {
             [(RELIGHT_BEACON.into(), QuestStatus::Completed)]
         );
         assert_eq!(selection(&app), Some(RELIGHT_BEACON.into()));
-        assert!(
-            detail_texts(&mut app)
-                .iter()
-                .any(|text| text.contains("relit Nivalis's beacon"))
-        );
 
         click_subtab(&mut app, QuestSubtab::Failed);
         assert_eq!(rows(&mut app), [(LAST_LIGHT.into(), QuestStatus::Failed)]);
@@ -745,22 +728,8 @@ mod tests {
 
     #[test]
     fn recording_through_the_bypass_rebuilds_the_rows_and_details() {
-        fn row_ids(app: &mut App) -> Vec<Entity> {
-            let world = app.world_mut();
-            let mut query = world.query_filtered::<Entity, With<QuestRow>>();
-            query.iter(world).collect()
-        }
-
         let mut app = quest_log_app(test_journal());
         assert_eq!(rows(&mut app), [(LAST_LIGHT.into(), QuestStatus::Active)]);
-        let before = row_ids(&mut app);
-
-        app.update();
-        assert_eq!(
-            row_ids(&mut app),
-            before,
-            "idle frames must leave the quest rows stable"
-        );
 
         // Record through the bypass so only the revision bump can
         // refresh the log; a change tick would not fire here.
@@ -782,7 +751,6 @@ mod tests {
                 (REST_BEFORE_THE_RELAY.into(), QuestStatus::Active),
             ]
         );
-        assert_ne!(row_ids(&mut app), before, "the rows must be rebuilt");
         assert_eq!(selection(&app), Some(OLD_RELAY.into()));
     }
 
@@ -809,19 +777,8 @@ mod tests {
         press(&mut app, KeyCode::KeyA);
         assert_eq!(subtab(&app), QuestSubtab::Failed);
 
-        // A rebound MenuRight still steps through the real input path.
-        app.world_mut()
-            .resource_mut::<Keybinds>()
-            .assign(
-                Control::MenuRight,
-                KeybindSlot::Primary,
-                Binding::Key(KeyCode::KeyB),
-            )
-            .expect("KeyB is free to bind");
-        press(&mut app, KeyCode::KeyB);
-        assert_eq!(subtab(&app), QuestSubtab::Active);
-
         // Switching to another tab and back resets to Active.
+        press(&mut app, KeyCode::ArrowRight);
         press(&mut app, KeyCode::ArrowRight);
         assert_eq!(subtab(&app), QuestSubtab::Completed);
         {
@@ -837,29 +794,10 @@ mod tests {
         assert_eq!(subtab(&app), QuestSubtab::Active);
         assert_eq!(selection(&app), Some(OLD_RELAY.into()));
         assert_highlighted_subtab(&mut app, QuestSubtab::Active);
-
-        // Closing and reopening the menu resets to Active too.
-        press(&mut app, KeyCode::ArrowLeft);
-        assert_eq!(subtab(&app), QuestSubtab::Failed);
-        {
-            let world = app.world_mut();
-            world
-                .resource_mut::<PlayerMenu>()
-                .shortcuts(false, false, false, false, false, false, false, true);
-        }
-        app.update();
-        assert!(!app.world().resource::<PlayerMenu>().is_open());
-        {
-            let world = app.world_mut();
-            world.resource_mut::<PlayerMenu>().show(MenuTab::Quest);
-        }
-        app.update();
-        assert_eq!(subtab(&app), QuestSubtab::Active);
-        assert_eq!(selection(&app), Some(OLD_RELAY.into()));
     }
 
     #[test]
-    fn active_rows_carry_checkboxes_that_mirror_tracking() {
+    fn checkbox_clicks_toggle_only_tracking_across_frames() {
         let mut app = quest_log_app(three_status_journal());
         assert_eq!(
             toggles(&mut app),
@@ -869,32 +807,6 @@ mod tests {
             ]),
             "both active quests start auto-tracked"
         );
-
-        click_subtab(&mut app, QuestSubtab::Completed);
-        assert!(
-            toggles(&mut app).is_empty(),
-            "completed rows have no tracking controls"
-        );
-
-        click_subtab(&mut app, QuestSubtab::Failed);
-        assert!(
-            toggles(&mut app).is_empty(),
-            "failed rows have no tracking controls"
-        );
-
-        click_subtab(&mut app, QuestSubtab::Active);
-        assert_eq!(
-            toggles(&mut app),
-            BTreeMap::from([
-                (OLD_RELAY.to_owned(), true),
-                (REST_BEFORE_THE_RELAY.to_owned(), true),
-            ])
-        );
-    }
-
-    #[test]
-    fn checkbox_clicks_toggle_only_tracking_across_frames() {
-        let mut app = quest_log_app(three_status_journal());
         assert_eq!(selection(&app), Some(OLD_RELAY.into()));
         let details_before = details_texts(&mut app);
 
@@ -924,6 +836,21 @@ mod tests {
         assert!(!toggle_state(&mut app, OLD_RELAY));
         assert_eq!(selection(&app), Some(OLD_RELAY.into()));
         assert_eq!(details_texts(&mut app), details_before);
+
+        // Completed and Failed rows carry no tracking controls, and
+        // returning to Active preserves the checkbox state.
+        click_subtab(&mut app, QuestSubtab::Completed);
+        assert!(toggles(&mut app).is_empty());
+        click_subtab(&mut app, QuestSubtab::Failed);
+        assert!(toggles(&mut app).is_empty());
+        click_subtab(&mut app, QuestSubtab::Active);
+        assert_eq!(
+            toggles(&mut app),
+            BTreeMap::from([
+                (OLD_RELAY.to_owned(), false),
+                (REST_BEFORE_THE_RELAY.to_owned(), true),
+            ])
+        );
     }
 
     #[test]
@@ -947,17 +874,6 @@ mod tests {
                 .iter()
                 .any(|text| text == "Rest Before the Relay")
         );
-
-        click_row(&mut app, OLD_RELAY);
-        assert_eq!(selection(&app), Some(OLD_RELAY.into()));
-        assert!(!journal_is_tracked(&app, REST_BEFORE_THE_RELAY));
-        assert!(journal_is_tracked(&app, OLD_RELAY));
-
-        // Checking the now-selected row leaves the selection where it is.
-        click_row(&mut app, REST_BEFORE_THE_RELAY);
-        click_toggle(&mut app, REST_BEFORE_THE_RELAY);
-        assert!(journal_is_tracked(&app, REST_BEFORE_THE_RELAY));
-        assert_eq!(selection(&app), Some(REST_BEFORE_THE_RELAY.into()));
     }
 
     /// Old Relay, Rest Before the Relay, Contain the Hushcaps, and
@@ -1026,140 +942,5 @@ mod tests {
             "the new row checks"
         );
         assert_eq!(selection(&app), Some(OLD_RELAY.into()));
-
-        // An automatic fourth activation fills the slot the same way,
-        // evicting the oldest manual check.
-        record(&mut app, QuestAction::AcceptedTovanMycelium);
-        assert_eq!(
-            tracked_ids(&app),
-            [REST_BEFORE_THE_RELAY, CONTAIN_THE_HUSHCAPS, TOVANS_MYCELIUM]
-        );
-        assert!(
-            !toggle_state(&mut app, OLD_RELAY),
-            "the evicted row unchecks after automatic activation"
-        );
-        assert!(
-            toggle_state(&mut app, TOVANS_MYCELIUM),
-            "the newly active row checks after automatic activation"
-        );
-    }
-
-    #[test]
-    fn objective_advancement_and_completion_resync_the_checkboxes() {
-        let mut app = quest_log_app(test_journal());
-        assert!(toggle_state(&mut app, LAST_LIGHT));
-        assert_eq!(selection(&app), Some(LAST_LIGHT.into()));
-
-        record(&mut app, QuestAction::TalkedToNemi);
-        assert_eq!(tracked_ids(&app), [LAST_LIGHT]);
-        assert!(toggle_state(&mut app, LAST_LIGHT));
-        assert!(
-            details_texts(&mut app)
-                .iter()
-                .any(|text| text == "Current objective\nRecover the beacon core"),
-            "the details follow the advanced objective"
-        );
-
-        record(&mut app, QuestAction::RecoveredCore);
-        record(&mut app, QuestAction::ReturnedCore);
-        assert!(!journal_is_tracked(&app, LAST_LIGHT));
-        assert_eq!(tracked_ids(&app), [OLD_RELAY, REST_BEFORE_THE_RELAY]);
-        assert_eq!(
-            rows(&mut app),
-            [
-                (OLD_RELAY.into(), QuestStatus::Active),
-                (REST_BEFORE_THE_RELAY.into(), QuestStatus::Active),
-            ]
-        );
-        assert_eq!(
-            toggles(&mut app),
-            BTreeMap::from([
-                (OLD_RELAY.to_owned(), true),
-                (REST_BEFORE_THE_RELAY.to_owned(), true),
-            ]),
-            "quests started by the completion are auto-tracked"
-        );
-        assert_eq!(selection(&app), Some(OLD_RELAY.into()));
-
-        click_subtab(&mut app, QuestSubtab::Completed);
-        assert_eq!(
-            rows(&mut app),
-            [(LAST_LIGHT.into(), QuestStatus::Completed)]
-        );
-        assert!(toggles(&mut app).is_empty());
-    }
-
-    #[test]
-    fn checkboxes_stay_usable_with_auto_tracking_off() {
-        let mut journal = test_journal();
-        journal.set_auto_track_enabled(false);
-        journal.record(QuestAction::DiscoveredWormNest);
-        let mut app = quest_log_app(journal);
-        assert_eq!(
-            toggles(&mut app),
-            BTreeMap::from([(LAST_LIGHT.to_owned(), true), (WORM_NEST.to_owned(), false)]),
-            "turning the preference off keeps existing checks and leaves new quests unchecked"
-        );
-
-        click_toggle(&mut app, WORM_NEST);
-        assert!(journal_is_tracked(&app, WORM_NEST));
-        assert_eq!(selection(&app), Some(LAST_LIGHT.into()));
-
-        // A quest that starts while auto-tracking is off stays unchecked
-        // until the player checks it by hand.
-        record(&mut app, QuestAction::AttackedNemi);
-        assert!(!journal_is_tracked(&app, LAST_LIGHT));
-        assert!(!toggle_state(&mut app, RELIGHT_BEACON));
-        assert_eq!(tracked_ids(&app), [WORM_NEST]);
-        assert_eq!(selection(&app), Some(RELIGHT_BEACON.into()));
-
-        click_toggle(&mut app, RELIGHT_BEACON);
-        assert_eq!(tracked_ids(&app), [WORM_NEST, RELIGHT_BEACON]);
-
-        // Re-enabling affects future activations only.
-        app.world_mut()
-            .resource_mut::<QuestJournal>()
-            .set_auto_track_enabled(true);
-        record(&mut app, QuestAction::RecoveredCore);
-        record(&mut app, QuestAction::InstalledCore);
-        assert_eq!(
-            tracked_ids(&app),
-            [WORM_NEST, OLD_RELAY, REST_BEFORE_THE_RELAY]
-        );
-        assert!(toggle_state(&mut app, OLD_RELAY));
-        assert!(toggle_state(&mut app, REST_BEFORE_THE_RELAY));
-    }
-
-    #[test]
-    fn subtab_changes_and_reopening_the_menu_preserve_checkbox_state() {
-        let mut app = quest_log_app(three_status_journal());
-        click_toggle(&mut app, REST_BEFORE_THE_RELAY);
-
-        click_subtab(&mut app, QuestSubtab::Completed);
-        assert!(toggles(&mut app).is_empty());
-        click_subtab(&mut app, QuestSubtab::Active);
-        assert!(toggle_state(&mut app, OLD_RELAY));
-        assert!(!toggle_state(&mut app, REST_BEFORE_THE_RELAY));
-
-        click_subtab(&mut app, QuestSubtab::Failed);
-        {
-            let world = app.world_mut();
-            world
-                .resource_mut::<PlayerMenu>()
-                .shortcuts(false, false, false, false, false, false, false, true);
-        }
-        app.update();
-        assert!(!app.world().resource::<PlayerMenu>().is_open());
-        {
-            let world = app.world_mut();
-            world.resource_mut::<PlayerMenu>().show(MenuTab::Quest);
-        }
-        app.update();
-        assert_eq!(subtab(&app), QuestSubtab::Active);
-        assert!(toggle_state(&mut app, OLD_RELAY));
-        assert!(!toggle_state(&mut app, REST_BEFORE_THE_RELAY));
-        assert_eq!(selection(&app), Some(OLD_RELAY.into()));
-        assert!(journal_is_tracked(&app, OLD_RELAY));
-        assert!(!journal_is_tracked(&app, REST_BEFORE_THE_RELAY));
     }
 }

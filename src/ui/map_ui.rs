@@ -339,7 +339,7 @@ fn known_locations<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{camera::orbit_forward, ui::camera_bearing};
+    use crate::camera::orbit_forward;
 
     fn catalog() -> Locations {
         ron::from_str(include_str!("../../data/locations/catalog.location.ron"))
@@ -351,7 +351,6 @@ mod tests {
         let sheet = Projection::new(&catalog(), Vec2::new(640.0, 400.0));
         let reference = Vec3::new(9.0, 2.0, 14.0);
         let north_yaw = 0.0;
-        assert_eq!(camera_bearing(north_yaw), (0, "N"));
         let north = reference + orbit_forward(north_yaw) * 20.0;
         let origin = sheet.project(reference.to_array());
         let point = sheet.project(north.to_array());

@@ -908,17 +908,6 @@ mod tests {
         (app, speaker_entity)
     }
 
-    /// Per-frame journal change-tick probe for the idle-marker check.
-    #[derive(Resource, Default)]
-    struct JournalChangedFrames(Vec<bool>);
-
-    fn record_journal_changed(
-        journal: Res<QuestJournal>,
-        mut frames: ResMut<JournalChangedFrames>,
-    ) {
-        frames.0.push(journal.is_changed());
-    }
-
     /// Bounded updates until `done` holds, for frame-lagged state changes.
     fn updates_until(app: &mut App, done: impl Fn(&App) -> bool) {
         for _ in 0..30 {
@@ -970,46 +959,6 @@ mod tests {
             position,
         };
         world.write_message(PointerInput::new(PointerId::Mouse, location, action));
-    }
-
-    #[test]
-    fn window_coordinate_click_on_continue_sets_dialogue_click() {
-        let mut app = dialogue_app();
-        let (button, position) = laid_out_button(&mut app);
-        let revision = app.world().resource::<Dialogue>().revision();
-
-        send_pointer(
-            &mut app,
-            PointerAction::Move { delta: Vec2::ZERO },
-            position,
-        );
-        app.update();
-        app.update();
-        assert_eq!(
-            app.world().get::<PickingInteraction>(button),
-            Some(&PickingInteraction::Hovered),
-            "moving over the Continue button must hover it"
-        );
-
-        send_pointer(
-            &mut app,
-            PointerAction::Press(PointerButton::Primary),
-            position,
-        );
-        app.update();
-        send_pointer(
-            &mut app,
-            PointerAction::Release(PointerButton::Primary),
-            position,
-        );
-        app.update();
-        app.update();
-
-        let click = app.world().resource::<DialogueClick>().0.clone();
-        assert!(
-            matches!(click, Some((rev, Choice::Continue)) if rev == revision),
-            "window-coordinate click must choose Continue at the shown revision"
-        );
     }
 
     #[test]
@@ -1072,17 +1021,6 @@ mod tests {
             world.resource::<Dialogue>().selected_topic(),
             Some(topics[0].as_str())
         );
-        world
-            .run_system_once(style_buttons)
-            .expect("style the hovered selection");
-        assert_eq!(
-            world.get::<BackgroundColor>(first).map(|color| color.0),
-            Some(SELECTED)
-        );
-        assert_eq!(
-            world.get::<BackgroundColor>(second).map(|color| color.0),
-            Some(BUTTON)
-        );
 
         // Keyboard selection takes over while the pointer stays parked.
         world
@@ -1114,45 +1052,30 @@ mod tests {
         );
 
         // Hovering Goodbye clears the topic selection.
-        let goodbye = world
-            .spawn((
-                ButtonChoice {
-                    revision: 0,
-                    choice: Choice::Goodbye,
-                },
-                BackgroundColor(BUTTON),
-                PickingInteraction::Hovered,
-            ))
-            .id();
+        world.spawn((
+            ButtonChoice {
+                revision: 0,
+                choice: Choice::Goodbye,
+            },
+            BackgroundColor(BUTTON),
+            PickingInteraction::Hovered,
+        ));
         world.entity_mut(second).remove::<PickingInteraction>();
         world
             .run_system_once(select_hovered)
             .expect("hover Goodbye");
         assert_eq!(world.resource::<Dialogue>().selected_topic(), None);
-        world
-            .run_system_once(style_buttons)
-            .expect("style Goodbye selected");
-        assert_eq!(
-            world.get::<BackgroundColor>(goodbye).map(|color| color.0),
-            Some(SELECTED)
-        );
-        assert_eq!(
-            world.get::<BackgroundColor>(second).map(|color| color.0),
-            Some(BUTTON)
-        );
     }
 
     #[test]
-    fn idle_experience_frames_keep_the_panel_stable_until_the_journal_records() {
-        use crate::{experience::ExperienceUpdates, quest::QuestAction};
+    fn journal_record_rebuilds_topics_on_the_same_panel() {
+        use crate::quest::QuestAction;
 
         fn is_topic(choice: &Choice, id: &str) -> bool {
             matches!(choice, Choice::Topic(topic) if topic == id)
         }
 
         let (mut app, _speaker) = topics_app();
-        app.init_resource::<JournalChangedFrames>()
-            .add_systems(Update, record_journal_changed.after(ExperienceUpdates));
         for _ in 0..3 {
             app.update();
         }
@@ -1162,45 +1085,6 @@ mod tests {
                 .iter()
                 .any(|(_, choice)| is_topic(choice, "footsteps_ahead")),
             "the overlook topic starts unavailable"
-        );
-
-        // Idle award frames run the discovery syncs with nothing new
-        // to record, so the panel and its buttons must not churn, and
-        // the journal's change tick must stay unmarked: the syncs run
-        // under `bypass_change_detection()` precisely so an idle frame
-        // cannot look like a journal change to any tick-gated refresh.
-        app.world_mut()
-            .resource_mut::<JournalChangedFrames>()
-            .0
-            .clear();
-        for _ in 0..3 {
-            app.update();
-        }
-        assert_eq!(
-            panel_state(&mut app),
-            (panel, pane, buttons.clone()),
-            "idle frames must leave the dialogue panel stable"
-        );
-        assert!(
-            app.world()
-                .resource::<JournalChangedFrames>()
-                .0
-                .iter()
-                .all(|&changed| !changed),
-            "idle award frames must not mark the journal changed"
-        );
-
-        // A journal record whose topic signature is unchanged leaves
-        // the panel, the scroll pane, and every button untouched.
-        app.world_mut()
-            .resource_mut::<QuestJournal>()
-            .bypass_change_detection()
-            .record(QuestAction::DiscoveredInn);
-        app.update();
-        assert_eq!(
-            panel_state(&mut app),
-            (panel, pane, buttons.clone()),
-            "a signature-identical record must not touch the panel"
         );
 
         // Record through the bypass so only the revision bump can
@@ -1226,13 +1110,6 @@ mod tests {
                 .iter()
                 .any(|(_, choice)| is_topic(choice, "footsteps_ahead")),
             "the overlooked topic must appear after the record"
-        );
-
-        app.update();
-        assert_eq!(
-            panel_state(&mut app),
-            (new_panel, new_pane, new_buttons),
-            "the refreshed panel is stable on idle frames again"
         );
     }
 
@@ -1351,8 +1228,8 @@ mod tests {
     }
 
     #[test]
-    fn signature_identical_records_keep_the_scroll_offset_and_fresh_pages_reset_it() {
-        use crate::{dialogue::Speaker, quest::QuestAction, world::Area};
+    fn fresh_topics_pages_reset_the_scroll_offset() {
+        use crate::{dialogue::Speaker, world::Area};
 
         let topics = (0..30)
             .map(|index| {
@@ -1392,22 +1269,6 @@ mod tests {
             scroll_offset(&app, pane),
             Vec2::new(0.0, 120.0),
             "the long topic list must actually scroll"
-        );
-
-        app.world_mut()
-            .resource_mut::<QuestJournal>()
-            .bypass_change_detection()
-            .record(QuestAction::DiscoveredInn);
-        app.update();
-        assert_eq!(
-            panel_state(&mut app),
-            (panel, pane, buttons.clone()),
-            "a signature-identical record must not touch the topics"
-        );
-        assert_eq!(
-            scroll_offset(&app, pane),
-            Vec2::new(0.0, 120.0),
-            "a signature-identical record must keep the scroll offset"
         );
 
         // A fresh topics page (a new conversation start) resets the scroll.

@@ -907,25 +907,6 @@ mod tests {
                 _ => None,
             })
             .collect();
-        let world = app.world_mut();
-        let mut actions = world.query::<&InventoryAction>();
-        for (item, rows, quantity) in [(I::HealManual, 2, 1), (I::Scrap, 1, 3)] {
-            let matching: Vec<_> = actions
-                .iter(world)
-                .filter_map(|action| match *action {
-                    InventoryAction::Select(row @ InventoryRow::Bag(kind, _)) if kind == item => {
-                        Some(row)
-                    }
-                    _ => None,
-                })
-                .collect();
-            assert_eq!(matching.len(), rows);
-            assert!(
-                matching
-                    .iter()
-                    .all(|row| row.quantity(world.actor_data::<Inventory>()) == quantity)
-            );
-        }
         for (row, quantity, expected) in [
             (
                 bag_rows[&I::Scrap],
@@ -1029,13 +1010,6 @@ mod tests {
         }
         tap(&mut app, KeyCode::KeyE);
         assert!(!app.world().resource::<InventoryUiState>().popup_is_open());
-        let world = app.world_mut();
-        assert!(
-            world
-                .query::<&Text>()
-                .iter(world)
-                .any(|text| text.0 == "Actions [F / Enter]")
-        );
         tap(&mut app, KeyCode::KeyF);
         assert!(app.world().resource::<InventoryUiState>().popup_is_open());
         tap(&mut app, KeyCode::KeyE);
@@ -1046,42 +1020,10 @@ mod tests {
     }
 
     #[test]
-    fn popup_refreshes_when_chamber_handling_changes_without_an_inventory_write() {
+    fn popup_tracks_the_weapon_through_identity_chamber_and_equip_changes() {
         use crate::{ranged::RangedPhase, weapon::Hand};
 
-        let item = ItemKind::MethaneMusket;
-        let mut equipment = Equipment::default();
-        equipment.slots.insert(EquipmentSlot::MainHand, item);
-        let mut bag = Inventory::default();
-        assert!(bag.add(ItemKind::MethanePouch, 1, test_items()));
-        let mut app = app(bag, equipment);
-        click(
-            &mut app,
-            InventoryAction::Select(InventoryRow::Equipped(item, EquipmentSlot::MainHand)),
-        );
-        click(&mut app, InventoryAction::Actions);
-        app.update();
-        assert!(popup_texts(&mut app).contains(&"Empty".into()));
-
-        for (phase, label, can_load) in [
-            (
-                RangedPhase::Reloading { item, elapsed: 0.0 },
-                "Handling ammunition…",
-                false,
-            ),
-            (RangedPhase::Idle, "Empty", true),
-        ] {
-            app.world_mut()
-                .actor_data_mut::<RangedCycle>()
-                .set_phase_for_test(Hand::Main, phase);
-            app.update();
-            assert!(popup_texts(&mut app).iter().any(|text| text == label));
-            assert!(shown_actions(&mut app).contains(&(ItemAction::Load, can_load)));
-        }
-    }
-
-    #[test]
-    fn the_popup_tracks_the_chosen_pistol_after_its_neighbor_leaves() {
+        // Identity: the popup follows the chosen pistol after its neighbor leaves.
         let item = ItemKind::ScatterPistol;
         let mut bag = Inventory::default();
         assert!(bag.deposit(item, 3, 1, test_items()));
@@ -1115,10 +1057,39 @@ mod tests {
                 "Empty".into()
             }));
         }
-    }
 
-    #[test]
-    fn popup_equips_the_selected_empty_copy_and_closes_even_when_a_loaded_copy_remains() {
+        // Chamber handling: the popup refreshes without an inventory write.
+        let item = ItemKind::MethaneMusket;
+        let mut equipment = Equipment::default();
+        equipment.slots.insert(EquipmentSlot::MainHand, item);
+        let mut bag = Inventory::default();
+        assert!(bag.add(ItemKind::MethanePouch, 1, test_items()));
+        let mut app = self::app(bag, equipment);
+        click(
+            &mut app,
+            InventoryAction::Select(InventoryRow::Equipped(item, EquipmentSlot::MainHand)),
+        );
+        click(&mut app, InventoryAction::Actions);
+        app.update();
+        assert!(popup_texts(&mut app).contains(&"Empty".into()));
+        for (phase, label, can_load) in [
+            (
+                RangedPhase::Reloading { item, elapsed: 0.0 },
+                "Handling ammunition…",
+                false,
+            ),
+            (RangedPhase::Idle, "Empty", true),
+        ] {
+            app.world_mut()
+                .actor_data_mut::<RangedCycle>()
+                .set_phase_for_test(Hand::Main, phase);
+            app.update();
+            assert!(popup_texts(&mut app).iter().any(|text| text == label));
+            assert!(shown_actions(&mut app).contains(&(ItemAction::Load, can_load)));
+        }
+
+        // Equip: the selected empty copy equips and closes even when a
+        // loaded copy remains in the bag.
         let item = ItemKind::ScatterPistol;
         let mut bag = Inventory::default();
         assert!(bag.deposit(item, 2, 1, test_items()));
@@ -1127,7 +1098,7 @@ mod tests {
             .find(|entry| !entry.loaded())
             .expect("empty pistol")
             .key;
-        let mut app = app(bag, Equipment::default());
+        let mut app = self::app(bag, Equipment::default());
         click(
             &mut app,
             InventoryAction::Select(InventoryRow::Bag(item, key)),

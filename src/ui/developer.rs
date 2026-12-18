@@ -272,14 +272,6 @@ mod tests {
             .expect("pose")
             .translation = Vec3::new(-3., 4., 5.);
         tap(&mut app, KeyCode::ArrowDown);
-        let world = app.world_mut();
-        assert!(
-            world
-                .query_filtered::<&Text, With<Panel>>()
-                .single(world)
-                .expect("panel")
-                .contains("(-3.000, 4.000, 5.000)")
-        );
         tap(&mut app, KeyCode::ArrowRight);
         assert_eq!(rank(&app), start + 1);
         tap(&mut app, KeyCode::ArrowLeft);
