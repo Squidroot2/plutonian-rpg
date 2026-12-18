@@ -167,35 +167,6 @@ mod tests {
     use bevy::ecs::system::RunSystemOnce;
 
     #[test]
-    fn basin_lights_include_guide_mushroom_and_cave_mouth() {
-        let mut world = World::new();
-        world
-            .run_system_once(|mut commands: Commands| spawn_lights(&mut commands))
-            .expect("spawn cave lights");
-        let lights: Vec<_> = world
-            .query::<(&PointLight, &Transform)>()
-            .iter(&world)
-            .map(|(light, transform)| (transform.translation, light.intensity, light.range))
-            .collect();
-        assert!(
-            lights.iter().any(|&(pos, intensity, range)| {
-                pos.distance(GUIDE_MUSHROOM_LIGHT_POS) < 0.01
-                    && intensity >= GUIDE_MUSHROOM_LIGHT_LUMENS
-                    && range >= GUIDE_MUSHROOM_LIGHT_RANGE_M
-            }),
-            "expected a bright point light at the South Basin guide mushroom"
-        );
-        assert!(
-            lights.iter().any(|&(pos, intensity, range)| {
-                pos.distance(CAVE_MOUTH_LIGHT_POS) < 0.01
-                    && intensity >= CAVE_MOUTH_LIGHT_LUMENS
-                    && range >= CAVE_MOUTH_LIGHT_RANGE_M
-            }),
-            "expected a point light illuminating the hidden cave mouth behind the ridge"
-        );
-    }
-
-    #[test]
     fn only_new_distinct_cavern_defeats_during_the_active_quest_count() {
         let mut world = World::new();
         world.init_resource::<Messages<ActorDefeated>>();

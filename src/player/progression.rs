@@ -127,24 +127,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn focus_rank_round_trips_and_missing_focus_uses_the_default() {
-        let ranks = AttributeRanks::default().with_rank(AttributeId::Focus, 8);
-        let saved = SavedProgress::capture(&ranks, CharacterProgress::default());
-        assert_eq!(saved.ranks().rank(AttributeId::Focus), 8);
-        let mut legacy = saved;
-        legacy.ranks.remove(AttributeId::Focus.key());
-        assert_eq!(legacy.ranks().rank(AttributeId::Focus), DEFAULT_RANK);
-        assert!(legacy.is_valid());
-    }
-
-    #[test]
-    fn charm_rank_round_trips_and_missing_charm_uses_the_default() {
-        let ranks = AttributeRanks::default().with_rank(AttributeId::Charm, 12);
-        let saved = SavedProgress::capture(&ranks, CharacterProgress::default());
-        assert_eq!(saved.ranks().rank(AttributeId::Charm), 12);
-        let mut legacy = saved;
-        legacy.ranks.remove(AttributeId::Charm.key());
-        assert_eq!(legacy.ranks().rank(AttributeId::Charm), DEFAULT_RANK);
-        assert!(legacy.is_valid());
+    fn every_rank_round_trips_and_missing_rank_uses_the_default() {
+        for id in AttributeId::VARIANTS {
+            let ranks = AttributeRanks::default().with_rank(*id, 8);
+            let saved = SavedProgress::capture(&ranks, CharacterProgress::default());
+            assert_eq!(saved.ranks().rank(*id), 8, "{}", id.name());
+            let mut legacy = saved;
+            legacy.ranks.remove(id.key());
+            assert_eq!(legacy.ranks().rank(*id), DEFAULT_RANK, "{}", id.name());
+            assert!(legacy.is_valid());
+        }
     }
 }

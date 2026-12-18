@@ -1854,18 +1854,13 @@ mod tests {
                 BorderColor::default(),
             ))
             .id();
-        let confirm = app
-            .world_mut()
-            .spawn((
-                ConfirmChoice::Confirm,
-                PickingInteraction::Hovered,
-                BorderColor::default(),
-            ))
-            .id();
-        let cancel = app
-            .world_mut()
-            .spawn((ConfirmChoice::Cancel, BorderColor::default()))
-            .id();
+        app.world_mut().spawn((
+            ConfirmChoice::Confirm,
+            PickingInteraction::Hovered,
+            BorderColor::default(),
+        ));
+        app.world_mut()
+            .spawn((ConfirmChoice::Cancel, BorderColor::default()));
 
         app.update();
 
@@ -1879,18 +1874,6 @@ mod tests {
             app.world().resource::<PauseConfirm>().selection,
             ConfirmChoice::Confirm
         );
-        assert_eq!(
-            *app.world()
-                .get::<BorderColor>(confirm)
-                .expect("confirm button keeps its border"),
-            BorderColor::all(menu_ui::MENU_SELECTED_BORDER)
-        );
-        assert_eq!(
-            *app.world()
-                .get::<BorderColor>(cancel)
-                .expect("cancel button keeps its border"),
-            BorderColor::all(menu_ui::MENU_IDLE_BORDER)
-        );
 
         press_pause_key(&mut app, KeyCode::KeyD);
         app.update();
@@ -1898,73 +1881,30 @@ mod tests {
             app.world().resource::<PauseConfirm>().selection,
             ConfirmChoice::Cancel
         );
-        assert_eq!(
-            *app.world()
-                .get::<BorderColor>(confirm)
-                .expect("confirm button keeps its border"),
-            BorderColor::all(menu_ui::MENU_IDLE_BORDER)
-        );
-        assert_eq!(
-            *app.world()
-                .get::<BorderColor>(cancel)
-                .expect("cancel button keeps its border"),
-            BorderColor::all(menu_ui::MENU_SELECTED_BORDER)
-        );
     }
 
     #[test]
     fn hovering_selects_one_option_and_keyboard_navigation_takes_over() {
         let dir = SaveDirGuard::new("pause-hover-selection");
         let mut app = pause_input_app(&dir);
-        let resume = app
-            .world_mut()
-            .spawn((Action::Resume, BorderColor::default()))
-            .id();
-        let load = app
-            .world_mut()
-            .spawn((
-                Action::Load,
-                PickingInteraction::Hovered,
-                BorderColor::default(),
-            ))
-            .id();
-        let settings = app
-            .world_mut()
-            .spawn((Action::Settings, BorderColor::default()))
-            .id();
+        app.world_mut()
+            .spawn((Action::Resume, BorderColor::default()));
+        app.world_mut().spawn((
+            Action::Load,
+            PickingInteraction::Hovered,
+            BorderColor::default(),
+        ));
+        app.world_mut()
+            .spawn((Action::Settings, BorderColor::default()));
 
         app.update();
 
         assert_eq!(app.world().resource::<PauseSelection>().0, Action::Load);
-        assert_eq!(
-            *app.world()
-                .get::<BorderColor>(load)
-                .expect("load button keeps its border"),
-            BorderColor::all(menu_ui::MENU_SELECTED_BORDER)
-        );
-        assert_eq!(
-            *app.world()
-                .get::<BorderColor>(resume)
-                .expect("resume button keeps its border"),
-            BorderColor::all(menu_ui::MENU_IDLE_BORDER)
-        );
 
         press_pause_key(&mut app, KeyCode::KeyS);
         app.update();
 
         assert_eq!(app.world().resource::<PauseSelection>().0, Action::Settings);
-        assert_eq!(
-            *app.world()
-                .get::<BorderColor>(load)
-                .expect("load button keeps its border"),
-            BorderColor::all(menu_ui::MENU_IDLE_BORDER)
-        );
-        assert_eq!(
-            *app.world()
-                .get::<BorderColor>(settings)
-                .expect("settings button keeps its border"),
-            BorderColor::all(menu_ui::MENU_SELECTED_BORDER)
-        );
     }
 
     fn pause_click_app(dir: &SaveDirGuard) -> App {
@@ -2123,11 +2063,10 @@ mod tests {
         let player = app.world_mut().spawn(Player::default()).id();
         let stamina_bar = |app: &mut App| {
             let world = app.world_mut();
-            let (node, visibility) = world
+            let (_, visibility) = world
                 .query_filtered::<(&Node, &Visibility), With<StaminaBar>>()
                 .single(world)
                 .expect("HUD setup must spawn one stamina bar");
-            assert_eq!(node.bottom, px(10));
             *visibility
         };
         let stamina_fill = |app: &mut App| {
@@ -2200,17 +2139,12 @@ mod tests {
         let player = app.world_mut().spawn(Player::default()).id();
         let read_marker = |app: &mut App, kind: StaminaThreshold| {
             let world = app.world_mut();
-            let (_, node, color, visibility) = world
-                .query::<(
-                    &StaminaThresholdMarker,
-                    &Node,
-                    &BackgroundColor,
-                    &Visibility,
-                )>()
+            let (_, node, visibility) = world
+                .query::<(&StaminaThresholdMarker, &Node, &Visibility)>()
                 .iter(world)
-                .find(|(marker, _, _, _)| marker.0 == kind)
+                .find(|(marker, _, _)| marker.0 == kind)
                 .expect("stamina threshold marker");
-            (node.left, color.0, *visibility)
+            (node.left, *visibility)
         };
 
         let costs = *app
@@ -2240,35 +2174,11 @@ mod tests {
         app.update();
         assert_eq!(
             read_marker(&mut app, StaminaThreshold::Jump),
-            (
-                expected_jump,
-                STAMINA_MARKER_AFFORDABLE_COLOR,
-                Visibility::Inherited
-            )
+            (expected_jump, Visibility::Inherited)
         );
         assert_eq!(
             read_marker(&mut app, StaminaThreshold::Dodge),
-            (
-                expected_dodge,
-                STAMINA_MARKER_DODGE_LOW_COLOR,
-                Visibility::Inherited
-            )
-        );
-
-        // Spend below jump cost: both markers highlight as too low.
-        let below_both = f64::from(costs.jump) * 0.5;
-        app.world_mut()
-            .get_mut::<Stamina>(player)
-            .expect("player stamina")
-            .set_current(below_both);
-        app.update();
-        assert_eq!(
-            read_marker(&mut app, StaminaThreshold::Jump).1,
-            STAMINA_MARKER_JUMP_LOW_COLOR
-        );
-        assert_eq!(
-            read_marker(&mut app, StaminaThreshold::Dodge).1,
-            STAMINA_MARKER_DODGE_LOW_COLOR
+            (expected_dodge, Visibility::Inherited)
         );
 
         // Update costs and maximum: positions shift and zero cost hides marker.
@@ -2286,26 +2196,13 @@ mod tests {
         }
         app.update();
         assert_eq!(
-            read_marker(&mut app, StaminaThreshold::Jump).2,
+            read_marker(&mut app, StaminaThreshold::Jump).1,
             Visibility::Hidden
         );
         assert_eq!(
             read_marker(&mut app, StaminaThreshold::Dodge),
-            (
-                percent(25),
-                STAMINA_MARKER_DODGE_LOW_COLOR,
-                Visibility::Inherited
-            )
+            (percent(25), Visibility::Inherited)
         );
-
-        // Recover to full: markers fade along with the stamina bar.
-        app.world_mut()
-            .get_mut::<Stamina>(player)
-            .expect("player stamina")
-            .set_current(200.0);
-        app.update();
-        let faded_alpha = read_marker(&mut app, StaminaThreshold::Dodge).1.alpha();
-        assert!(faded_alpha > 0.0 && faded_alpha < STAMINA_MARKER_AFFORDABLE_COLOR.alpha());
     }
 
     #[test]

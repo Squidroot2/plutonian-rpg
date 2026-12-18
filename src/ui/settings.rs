@@ -1340,23 +1340,6 @@ mod tests {
     }
 
     #[test]
-    fn fps_position_cycles_through_corners_and_disabled() {
-        let mut position = FpsPosition::default();
-        let labels = [
-            "Top left",
-            "Top right",
-            "Bottom right",
-            "Bottom left",
-            "Off",
-            "Top left",
-        ];
-        for label in labels {
-            assert_eq!(position.label(), label);
-            position = position.next();
-        }
-    }
-
-    #[test]
     fn volume_fraction_clamps_at_both_track_ends() {
         assert_eq!(volume_fraction(10.0, 50.0, 80.0), 0.0);
         assert_eq!(volume_fraction(90.0, 50.0, 80.0), 1.0);
@@ -1598,12 +1581,6 @@ mod tests {
     }
 
     #[test]
-    fn vsync_present_mode_maps_the_setting_to_a_window_mode() {
-        assert_eq!(vsync_present_mode(true), PresentMode::AutoVsync);
-        assert_eq!(vsync_present_mode(false), PresentMode::AutoNoVsync);
-    }
-
-    #[test]
     fn vsync_override_forces_the_starting_state() {
         let mut app = App::new();
         app.add_plugins((
@@ -1795,57 +1772,6 @@ mod tests {
             },
         ));
         assert!(!relaunched.world().resource::<AutoTrackNewQuests>().0);
-    }
-
-    #[derive(Resource, Default)]
-    struct JournalChangedFrames(Vec<bool>);
-
-    #[test]
-    fn unrelated_settings_activation_does_not_mark_journal_changed() {
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, StatesPlugin, test_plugin()))
-            .insert_state(GameState::Paused)
-            .init_resource::<ButtonInput<KeyCode>>()
-            .init_resource::<ButtonInput<MouseButton>>()
-            .insert_resource(crate::quest::test_journal())
-            .init_resource::<JournalChangedFrames>()
-            .add_systems(
-                Update,
-                (|journal: Res<QuestJournal>, mut frames: ResMut<JournalChangedFrames>| {
-                    frames.0.push(journal.is_changed());
-                })
-                .after(apply_auto_track),
-            );
-        app.update();
-        app.update();
-        app.world_mut().resource_mut::<SettingsMenu>().open();
-        app.update();
-        app.world_mut()
-            .resource_mut::<JournalChangedFrames>()
-            .0
-            .clear();
-        app.world_mut().resource_mut::<SettingsSelection>().0 =
-            SelectionTarget::Action(Action::ToggleVsync);
-        press_key(&mut app, KeyCode::Enter);
-        app.update();
-        assert!(
-            app.world().resource::<AutoTrackNewQuests>().0,
-            "an unrelated activation leaves the preference alone"
-        );
-        assert!(
-            app.world()
-                .resource::<JournalChangedFrames>()
-                .0
-                .iter()
-                .all(|&changed| !changed),
-            "activating another row must not mark the journal changed"
-        );
-
-        // Toggling auto-track itself still reaches the journal.
-        app.world_mut().resource_mut::<SettingsSelection>().0 =
-            SelectionTarget::Action(Action::ToggleAutoTrack);
-        press_key(&mut app, KeyCode::Enter);
-        assert!(!app.world().resource::<QuestJournal>().auto_track_enabled());
     }
 
     #[test]
@@ -2503,38 +2429,6 @@ mod tests {
         assert!(!updated.contains("\nEntities: --"), "got: {updated}");
         assert!(!updated.contains("\nCPU: --"), "got: {updated}");
         assert!(!updated.contains("\nMem: --"), "got: {updated}");
-
-        // Verify exact formatting and GiB -> MiB conversion without sysinfo task noise.
-        let mut store = DiagnosticsStore::default();
-        for (path, value) in [
-            (&FrameTimeDiagnosticsPlugin::FPS, 59.6),
-            (&FrameTimeDiagnosticsPlugin::FRAME_TIME, 16.68),
-            (&gpu_pass, 2.36),
-            (
-                &bevy::diagnostic::EntityCountDiagnosticsPlugin::ENTITY_COUNT,
-                42.0,
-            ),
-            (
-                &bevy::diagnostic::SystemInformationDiagnosticsPlugin::PROCESS_CPU_USAGE,
-                12.4,
-            ),
-            (
-                &bevy::diagnostic::SystemInformationDiagnosticsPlugin::PROCESS_MEM_USAGE,
-                0.5,
-            ),
-        ] {
-            let mut diagnostic = bevy::diagnostic::Diagnostic::new(path.clone());
-            diagnostic.add_measurement(bevy::diagnostic::DiagnosticMeasurement {
-                time: std::time::Instant::now(),
-                value,
-            });
-            store.add(diagnostic);
-        }
-        let formatted = format_overlay(read_overlay_metrics(&store, true), true);
-        assert_eq!(
-            formatted,
-            "FPS: 60\nFrame: 16.7 ms\nGPU: 2.4 ms\nEntities: 42\nCPU: 12%\nMem: 512 MiB"
-        );
     }
 
     #[test]

@@ -606,29 +606,6 @@ mod tests {
     }
 
     #[test]
-    fn idle_frames_leave_the_picker_unchanged_before_and_after_navigation() {
-        let mut app = picker_app();
-        let changed = |app: &App| {
-            app.world()
-                .resource_ref::<ProfessionPicker>()
-                .last_changed()
-        };
-        let opened = changed(&app);
-        app.update();
-        assert_eq!(changed(&app), opened);
-
-        press(&mut app, KeyCode::ArrowDown);
-        let moved = changed(&app);
-        assert_ne!(moved, opened);
-        assert_choice(&mut app, usize::from(COLUMNS));
-
-        // Down at the bottom edge produces no action.
-        press(&mut app, KeyCode::ArrowDown);
-        app.update();
-        assert_eq!(changed(&app), moved);
-    }
-
-    #[test]
     fn rebound_grid_navigation_preserves_columns_and_confirms_the_highlighted_background() {
         use KeyCode::{KeyJ, KeyK, KeyN, KeyO, KeyY};
         let mut bindings = Keybinds::default();

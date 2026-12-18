@@ -411,7 +411,7 @@
     "npc_contributions": [],
     "player": 90
   },
-  "format_version": 45,
+  "format_version": 46,
   "inventory": {
     "entries": [
       {
@@ -473,7 +473,10 @@
       "ReadSurveyLog",
       "ReturnedThroughRelayHatch",
       "ReportedArchiveHushcap",
-      "RestedAtBed"
+      "RestedAtBed",
+      "AcceptedFindYourFooting",
+      "RanToBeacon",
+      "SprintedToDummy"
     ],
     "progress": {
       "contain_the_hushcaps": {
@@ -483,6 +486,16 @@
         "crafted": 0,
         "outcome": {
           "Active": "defeat_hushcaps"
+        }
+      },
+      "find_your_footing": {
+        "completed": [
+          "run_to_beacon",
+          "sprint_to_dummy"
+        ],
+        "crafted": 0,
+        "outcome": {
+          "Active": "dodge_beside_dummy"
         }
       },
       "last_light": {

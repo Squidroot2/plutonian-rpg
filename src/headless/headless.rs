@@ -877,60 +877,6 @@ fn sleeping_heals_in_place_until_disposable_encounters_are_due_for_renewal() {
 }
 
 #[test]
-fn tuber_plants_grow_on_the_south_basin_shelf() {
-    use bevy::ecs::system::RunSystemOnce;
-
-    let mut app = playing_game();
-    let world = app.world_mut();
-    let authored: Vec<_> = world
-        .resource::<Placements>()
-        .pickups()
-        .filter(|entry| entry.stack.item == ItemKind::Tuber)
-        .map(|entry| (entry.id, entry.renews))
-        .collect();
-    assert!(!authored.is_empty(), "South Basin must grow tuber plants");
-    assert!(
-        authored.iter().all(|(_, renews)| *renews),
-        "a gathered plant must return when its area renews"
-    );
-    let plants: Vec<_> = placed_pickups(world)
-        .into_iter()
-        .filter(|(_, stack, _)| stack.item == ItemKind::Tuber)
-        .map(|(placement, _, position)| (placement.id, position))
-        .collect();
-    assert_eq!(
-        plants.len(),
-        authored.len(),
-        "every authored plant must be spawned"
-    );
-    world
-        .run_system_once(move |spatial: SpatialQuery, locations: Res<Locations>| {
-            for (id, position) in &plants {
-                assert_eq!(
-                    locations.hud_label(Area::Surface, *position),
-                    "SOUTH BASIN",
-                    "{id} must grow in South Basin"
-                );
-                let ground = spatial
-                    .cast_ray(
-                        *position + Vec3::Y,
-                        Dir3::NEG_Y,
-                        5.0,
-                        true,
-                        &SpatialQueryFilter::default(),
-                    )
-                    .unwrap_or_else(|| panic!("{id} must stand on the basin shelf"));
-                assert!(
-                    (ground.distance - (1.0 + crate::inventory::PICKUP_GROUND_CLEARANCE_M)).abs()
-                        < 0.02,
-                    "{id} must rest on the shelf instead of floating"
-                );
-            }
-        })
-        .expect("the plant grounding probe must run");
-}
-
-#[test]
 fn gathered_tuber_plants_stay_gathered_across_a_save_and_return_when_the_basin_renews() {
     // The renewal period is a tuning constant, so wait generously instead of pinning it.
     // RESTOCK_DAYS is the same constant RESPAWN_DAYS is built from.

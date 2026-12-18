@@ -47,6 +47,34 @@ impl Snapshot {
             .map(|(&id, _)| id)
     }
 
+    /// The shared guard hostility saved beside the journal, so a
+    /// restored journal re-derives its mirror of the alarm from the
+    /// same checkpoint that restores the guards themselves.
+    pub(crate) fn guards_hostile(&self) -> bool {
+        self.world.guards_hostile
+    }
+
+    /// The NPCs behind this checkpoint's defeated guard encounters.
+    /// Guards save as encounters rather than NPC records, so their
+    /// deaths are recovered through the authored guard posts instead
+    /// of [`Self::dead_npcs`].
+    pub(crate) fn dead_guard_npcs(&self, placements: &Placements) -> Vec<NpcId> {
+        let dead_posts: Vec<GuardPost> = self
+            .encounters
+            .iter()
+            .filter(|(_, actor)| actor.actor.dead)
+            .filter_map(|(&id, _)| match id {
+                EncounterId::Guard(post) => Some(post),
+                EncounterId::Added(_) => None,
+            })
+            .collect();
+        placements
+            .guard_posts()
+            .filter(|entry| dead_posts.contains(&entry.post()))
+            .map(|entry| entry.npc())
+            .collect()
+    }
+
     /// The authored IDs of every placed encounter this checkpoint
     /// records dead, for reconciling quest progress with the world a
     /// restore rebuilds.

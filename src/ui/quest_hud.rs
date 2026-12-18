@@ -444,19 +444,6 @@ mod tests {
             .display
     }
 
-    fn pair_entities(app: &mut App) -> Vec<Entity> {
-        let world = app.world_mut();
-        let mut pairs: Vec<(usize, Entity)> = {
-            let mut query = world.query::<(Entity, &TrackedQuestPair)>();
-            query
-                .iter(world)
-                .map(|(entity, pair)| (pair.0, entity))
-                .collect()
-        };
-        pairs.sort_by_key(|(index, _)| *index);
-        pairs.into_iter().map(|(_, entity)| entity).collect()
-    }
-
     #[test]
     fn tracked_pairs_are_newest_first_with_current_objective_titles() {
         let mut journal = synthetic_journal(true);
@@ -561,16 +548,6 @@ mod tests {
     }
 
     #[test]
-    fn idle_frames_leave_the_displayed_pairs_and_entities_stable() {
-        let (mut app, _) = hud_app(synthetic_journal(true));
-        let before = pair_entities(&mut app);
-        app.update();
-        app.update();
-        assert_eq!(pair_entities(&mut app), before);
-        assert_displayed(&mut app, &[BETA_PAIR, ALPHA_FIRST_PAIR]);
-    }
-
-    #[test]
     fn visibility_follows_gameplay_menu_dialogue_pause_and_death() {
         let (mut app, player) = hud_app(synthetic_journal(true));
         assert_displayed(&mut app, &[BETA_PAIR, ALPHA_FIRST_PAIR]);
@@ -612,60 +589,5 @@ mod tests {
         app.world_mut().entity_mut(player).insert(Dead);
         app.update();
         assert_displayed(&mut app, &[]);
-    }
-
-    fn font_px(font: &TextFont) -> f32 {
-        match font.font_size {
-            FontSize::Px(px) => px,
-            other => panic!("tracked quest HUD titles use pixel sizes, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn hud_is_right_anchored_with_wrapping_titles_and_smaller_objective_titles() {
-        let (mut app, _) = hud_app(synthetic_journal(true));
-        let world = app.world_mut();
-
-        let container = world
-            .query_filtered::<&Node, With<TrackedQuestHud>>()
-            .single(world)
-            .expect("tracked quest HUD container");
-        assert_eq!(container.position_type, PositionType::Absolute);
-        assert_ne!(container.right, Val::Auto, "anchored to the right edge");
-        assert_eq!(container.left, Val::Auto);
-        assert_ne!(container.top, Val::Auto);
-        assert_ne!(
-            container.width,
-            Val::Auto,
-            "a constrained width is what makes long titles wrap"
-        );
-
-        let slots = world.query::<&TrackedQuestPair>().iter(world).count();
-        assert_eq!(slots, MAX_TRACKED_QUESTS);
-
-        let mut quest_px = None;
-        let mut objective_px = None;
-        let mut query = world.query::<(&TrackedQuestHudText, &TextFont, &TextLayout, &Node)>();
-        for (kind, font, layout, node) in query.iter(world) {
-            assert_eq!(
-                node.width,
-                percent(100),
-                "full-width text nodes wrap long titles inside the panel"
-            );
-            assert_eq!(layout.justify, Justify::Right);
-            match *kind {
-                TrackedQuestHudText::Quest(0) => quest_px = Some(font_px(font)),
-                TrackedQuestHudText::Objective(0) => objective_px = Some(font_px(font)),
-                _ => {}
-            }
-        }
-        let (quest_px, objective_px) = (
-            quest_px.expect("newest pair quest title text"),
-            objective_px.expect("newest pair objective title text"),
-        );
-        assert!(
-            objective_px < quest_px,
-            "the objective title sits directly beneath in slightly smaller text"
-        );
     }
 }

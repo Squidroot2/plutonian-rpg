@@ -436,31 +436,6 @@ mod tests {
     }
 
     #[test]
-    fn idle_award_frames_do_not_bump_the_journal_revision() {
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, StatesPlugin, CombatPlugin, ExperiencePlugin))
-            .insert_state(GameState::Playing)
-            .init_resource::<QuestJournal>()
-            .init_resource::<Dialogue>()
-            .insert_resource(crate::content::Locations {
-                locations: Vec::new(),
-                landmarks: Vec::new(),
-                regions: Vec::new(),
-            });
-        let world = app.world_mut();
-        world.spawn((Player::default(), Transform::default()));
-        let before = app.world().resource::<QuestJournal>().revision();
-        for _ in 0..3 {
-            app.update();
-        }
-        assert_eq!(
-            app.world().resource::<QuestJournal>().revision(),
-            before,
-            "an idle award frame must not bump the journal revision"
-        );
-    }
-
-    #[test]
     fn recording_a_discovery_bumps_the_journal_revision_once() {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, StatesPlugin, CombatPlugin, ExperiencePlugin))

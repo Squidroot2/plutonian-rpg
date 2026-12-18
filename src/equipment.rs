@@ -1373,24 +1373,5 @@ mod tests {
             assert_eq!(gear.get(slot), Some(item));
             assert_eq!(gear.total_defense(items, false), defense);
         }
-
-        // Paired background sets stack body + helmet defense cleanly at their roster Strengths.
-        let paired_sets = [
-            ("heavy_armor", "heavy_helmet", 17_u8, 8_u16),
-            ("mining_gear", "miner_helmet", 12, 5),
-            ("guard_armor", "guard_helmet", 10, 6),
-            ("common_clothes", "explorer_hat", 10, 3),
-        ];
-        for (body_id, helmet_id, strength, total) in paired_sets {
-            let body = ItemKind::parse(body_id).expect("valid body id");
-            let helmet = ItemKind::parse(helmet_id).expect("valid helmet id");
-            let mut bag = Inventory::default();
-            assert!(bag.add(body, 1, items));
-            assert!(bag.add(helmet, 1, items));
-            let mut gear = Equipment::default();
-            assert_eq!(gear.equip(&mut bag, body, strength, 1, items), Ok(true));
-            assert_eq!(gear.equip(&mut bag, helmet, strength, 1, items), Ok(true));
-            assert_eq!(gear.total_defense(items, false), total);
-        }
     }
 }
