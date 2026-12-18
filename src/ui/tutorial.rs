@@ -29,6 +29,9 @@ use bevy::prelude::*;
 /// Seconds a tip stays visible before it times out.
 /// The timer runs only while the tip is the visible one.
 pub(crate) const TIP_VISIBLE_SECONDS: f32 = 6.0;
+/// Final seconds of a tip's visible time during which the panel fades out
+/// smoothly before retiring without input.
+pub(crate) const TIP_FADE_OUT_SECONDS: f32 = 0.6;
 /// Seconds after a withdrawal before the same tip may be requested
 /// again, so stepping out and straight back in at a zone boundary
 /// does not flicker the panel or restart it in a loop.
@@ -38,13 +41,17 @@ pub(crate) struct TutorialPlugin;
 
 impl Plugin for TutorialPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<TutorialTips>().add_systems(
-            Update,
-            tick.after(InteractionSystems)
-                .after(CombatSystems::Resolve)
-                .after(ExperienceUpdates)
-                .after(BedSaveSet),
-        );
+        app.init_resource::<TutorialTips>()
+            .add_systems(Startup, super::tutorial_popup::setup)
+            .add_systems(
+                Update,
+                (tick, super::tutorial_popup::refresh)
+                    .chain()
+                    .after(InteractionSystems)
+                    .after(CombatSystems::Resolve)
+                    .after(ExperienceUpdates)
+                    .after(BedSaveSet),
+            );
     }
 }
 
@@ -178,6 +185,12 @@ impl Default for TutorialTips {
     }
 }
 
+/// Linear opacity for a visible tip based on its remaining display time.
+/// Holds full opacity until the final [`TIP_FADE_OUT_SECONDS`], then fades to zero.
+pub(crate) fn visible_opacity(remaining_seconds: f32) -> f32 {
+    (remaining_seconds / TIP_FADE_OUT_SECONDS).clamp(0.0, 1.0)
+}
+
 #[allow(
     dead_code,
     reason = "request/withdraw/retire/set_enabled are the shared interface for #726 rendering and the #733 drill; the lifecycle tests exercise them headlessly until those land"
@@ -187,13 +200,25 @@ impl TutorialTips {
     /// Hidden while gameplay is obscured, even though the request
     /// (and its remaining reading time) is retained.
     pub(crate) fn visible_tip(&self) -> Option<TipRequest> {
+        self.visible_tip_view().map(|(request, _)| request)
+    }
+
+    /// The visible tip together with its current fade-out opacity in `0.0..=1.0`.
+    /// Opacity is derived directly from remaining display time so pausing while
+    /// obscured freezes the fade at the exact point where reading stopped.
+    pub(crate) fn visible_tip_view(&self) -> Option<(TipRequest, f32)> {
         let visible = self.visible?;
-        self.entries
-            .iter()
-            .find(|entry| {
-                entry.request.id == visible && matches!(entry.state, TipState::Active { .. })
-            })
-            .map(|entry| entry.request)
+        self.entries.iter().find_map(|entry| {
+            if entry.request.id != visible {
+                return None;
+            }
+            match entry.state {
+                TipState::Active { remaining_seconds } => {
+                    Some((entry.request, visible_opacity(remaining_seconds)))
+                }
+                TipState::Exhausted | TipState::Rearming { .. } => None,
+            }
+        })
     }
 
     /// Register or refresh a tip request. A duplicate request for a
