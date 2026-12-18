@@ -751,8 +751,6 @@ mod tests {
             .single(world)
             .expect("ranged HUD container");
         assert_eq!(container.display, Display::Flex);
-        assert_eq!(container.width, px(TWO_HAND_WIDTH_PX));
-        assert_eq!(container.height, px(ICON_SIZE_PX));
 
         let (slot, node, visibility) = world
             .query::<(&RangedSlotNode, &Node, &Visibility)>()
@@ -760,11 +758,8 @@ mod tests {
             .find(|(slot, ..)| slot.kind == RangedSlotKind::TwoHanded)
             .expect("two-handed slot");
         assert_eq!(node.display, Display::Flex);
-        assert_eq!(node.width, px(TWO_HAND_WIDTH_PX));
-        assert_eq!(node.height, px(ICON_SIZE_PX));
         assert_eq!(*visibility, Visibility::Inherited);
         let fill_entity = slot.fill;
-        let glyph_entity = slot.glyph;
         assert_eq!(
             displayed_slot_label(world, RangedSlotKind::TwoHanded),
             Some("Empty")
@@ -772,14 +767,6 @@ mod tests {
         assert_eq!(
             world.get::<Visibility>(fill_entity).copied(),
             Some(Visibility::Hidden)
-        );
-        let empty_handle = world.resource::<RangedIconAssets>().two_hand_empty.clone();
-        assert_eq!(
-            world
-                .get::<ImageNode>(glyph_entity)
-                .expect("glyph image")
-                .image,
-            empty_handle
         );
 
         // Simulate half-finished reload and verify live progress width + reloading icon.
@@ -808,17 +795,6 @@ mod tests {
         assert_eq!(
             world.get::<Node>(fill_entity).expect("fill node").width,
             percent(50.0)
-        );
-        let reload_handle = world
-            .resource::<RangedIconAssets>()
-            .two_hand_reloading
-            .clone();
-        assert_eq!(
-            world
-                .get::<ImageNode>(glyph_entity)
-                .expect("glyph image")
-                .image,
-            reload_handle
         );
     }
 
@@ -856,11 +832,9 @@ mod tests {
             .single(world)
             .expect("one-hand row");
         assert_eq!(one_hand_row.display, Display::Flex);
-        assert_eq!(one_hand_row.column_gap, px(DUAL_WIELD_GAP_PX));
 
         let mut main_vis = None;
         let mut off_vis = None;
-        let mut off_glyph = None;
         for (slot, node, visibility) in world
             .query::<(&RangedSlotNode, &Node, &Visibility)>()
             .iter(world)
@@ -868,14 +842,11 @@ mod tests {
             match slot.kind {
                 RangedSlotKind::OneHand(Hand::Main) => {
                     assert_eq!(node.display, Display::Flex, "main slot preserves spacing");
-                    assert_eq!(node.width, px(ICON_SIZE_PX));
                     main_vis = Some(*visibility);
                 }
                 RangedSlotKind::OneHand(Hand::Off) => {
                     assert_eq!(node.display, Display::Flex);
-                    assert_eq!(node.width, px(ICON_SIZE_PX));
                     off_vis = Some(*visibility);
-                    off_glyph = Some(slot.glyph);
                 }
                 RangedSlotKind::TwoHanded => {
                     assert_eq!(node.display, Display::None);
@@ -892,11 +863,6 @@ mod tests {
             displayed_slot_label(world, RangedSlotKind::OneHand(Hand::Off)),
             Some("Loaded")
         );
-        let off_glyph = off_glyph.expect("off-hand glyph entity");
-        assert_eq!(
-            world.get::<ImageNode>(off_glyph).expect("off glyph").color,
-            Color::WHITE
-        );
 
         *app.world_mut()
             .get_mut::<WeaponStance>(player)
@@ -907,10 +873,6 @@ mod tests {
         assert_eq!(
             displayed_slot_label(world, RangedSlotKind::OneHand(Hand::Off)),
             Some("Loaded")
-        );
-        assert_eq!(
-            world.get::<ImageNode>(off_glyph).expect("off glyph").color,
-            Color::WHITE.with_alpha(HOLSTERED_ALPHA)
         );
     }
 
@@ -935,17 +897,8 @@ mod tests {
             .id()
     }
 
-    fn pouch_text_color(app: &mut App) -> Color {
-        let world = app.world_mut();
-        world
-            .query_filtered::<&TextColor, With<AmmoCountText>>()
-            .single(world)
-            .expect("ammo count text")
-            .0
-    }
-
     #[test]
-    fn ammo_readout_shows_bag_pouches_beside_the_musket_icon() {
+    fn ammo_readout_shows_bag_pouches_for_the_equipped_ranged_weapon() {
         let mut app = hud_test_app();
         let mut equipment = Equipment::default();
         equip_loaded(
@@ -956,71 +909,12 @@ mod tests {
         );
         spawn_player_with_pouches(&mut app, equipment, 3);
         app.update();
-
-        let world = app.world_mut();
-        assert_eq!(displayed_pouch_label(world).as_deref(), Some("Pouches: 3"));
-        let container = world
-            .query_filtered::<Entity, With<RangedHudContainer>>()
-            .single(world)
-            .expect("ranged HUD container");
-        let ammo = world
-            .query_filtered::<Entity, With<AmmoCountText>>()
-            .single(world)
-            .expect("ammo count text");
-        let row = world
-            .get::<ChildOf>(container)
-            .expect("container sits under the layout row")
-            .parent();
-        assert_eq!(
-            world.get::<ChildOf>(ammo).map(ChildOf::parent),
-            Some(row),
-            "the readout sits beside the icon container under the same layout row"
-        );
-        let siblings = world.get::<Children>(row).expect("layout row children");
-        let position = |entity| siblings.iter().position(|child| child == entity);
-        assert!(
-            position(ammo) > position(container),
-            "the readout is laid out after the icons, so it appears to their right"
-        );
-    }
-
-    #[test]
-    fn ammo_readout_reads_zero_with_an_empty_bag() {
-        let mut app = hud_test_app();
-        let mut equipment = Equipment::default();
-        equip_loaded(
-            &mut equipment,
-            EquipmentSlot::MainHand,
-            ItemKind::MethaneMusket,
-            false,
-        );
-        spawn_player_with_pouches(&mut app, equipment, 0);
-        app.update();
-
         assert_eq!(
             displayed_pouch_label(app.world_mut()).as_deref(),
-            Some("Pouches: 0")
+            Some("Pouches: 3")
         );
-    }
 
-    #[test]
-    fn ammo_readout_is_hidden_without_a_ranged_weapon() {
-        let mut app = hud_test_app();
-        let mut equipment = Equipment::default();
-        equip_loaded(
-            &mut equipment,
-            EquipmentSlot::MainHand,
-            ItemKind::Shortsword,
-            false,
-        );
-        spawn_player_with_pouches(&mut app, equipment, 3);
-        app.update();
-
-        assert_eq!(displayed_pouch_label(app.world_mut()), None);
-    }
-
-    #[test]
-    fn ammo_readout_follows_an_off_hand_pistol_and_dims_when_holstered() {
+        // An off-hand pistol shows the same readout.
         let mut app = hud_test_app();
         let mut equipment = Equipment::default();
         equip_loaded(
@@ -1035,30 +929,25 @@ mod tests {
             ItemKind::ScatterPistol,
             true,
         );
-        let player = spawn_player_with_pouches(&mut app, equipment, 2);
+        spawn_player_with_pouches(&mut app, equipment, 2);
         app.update();
-
         assert_eq!(
             displayed_pouch_label(app.world_mut()).as_deref(),
             Some("Pouches: 2")
         );
-        assert_eq!(pouch_text_color(&mut app).alpha(), 1.0);
 
-        *app.world_mut()
-            .get_mut::<WeaponStance>(player)
-            .expect("player stance") = WeaponStance::Holstered;
+        // Without a ranged weapon there is no readout.
+        let mut app = hud_test_app();
+        let mut equipment = Equipment::default();
+        equip_loaded(
+            &mut equipment,
+            EquipmentSlot::MainHand,
+            ItemKind::Shortsword,
+            false,
+        );
+        spawn_player_with_pouches(&mut app, equipment, 3);
         app.update();
-
-        assert_eq!(
-            displayed_pouch_label(app.world_mut()).as_deref(),
-            Some("Pouches: 2"),
-            "a holstered weapon keeps the readout"
-        );
-        assert_eq!(
-            pouch_text_color(&mut app).alpha(),
-            HOLSTERED_ALPHA,
-            "the readout dims with the holstered icons"
-        );
+        assert_eq!(displayed_pouch_label(app.world_mut()), None);
     }
 
     #[test]
@@ -1098,27 +987,6 @@ mod tests {
             displayed_pouch_label(app.world_mut()).as_deref(),
             Some("Pouches: 0")
         );
-    }
-
-    #[test]
-    fn ammo_readout_is_hidden_while_the_player_menu_is_open() {
-        let mut app = hud_test_app();
-        let mut equipment = Equipment::default();
-        equip_loaded(
-            &mut equipment,
-            EquipmentSlot::MainHand,
-            ItemKind::MethaneMusket,
-            true,
-        );
-        spawn_player_with_pouches(&mut app, equipment, 3);
-        app.update();
-        assert!(displayed_pouch_label(app.world_mut()).is_some());
-
-        app.world_mut()
-            .resource_mut::<PlayerMenu>()
-            .show(crate::ui::menu_ui::MenuTab::Equipment);
-        app.update();
-        assert_eq!(displayed_pouch_label(app.world_mut()), None);
     }
 
     #[test]

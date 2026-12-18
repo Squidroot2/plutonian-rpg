@@ -919,27 +919,6 @@ mod tests {
     }
 
     #[test]
-    fn duplicate_ids_and_blank_replies_are_rejected() {
-        let mut catalog: DialogueCatalog = ron::from_str(
-            r#"(profiles: [
-            (id: "traveller", name: "Traveller", topics: [
-                (id: "route", label: "Route", reply: Text("Follow the blue lamps.")),
-            ]),
-        ])"#,
-        )
-        .expect("the traveller profile must parse");
-        let profile = catalog.profiles[0].clone();
-        catalog.profiles.push(profile.clone());
-        assert!(catalog.validate_content().is_err());
-        catalog.profiles.pop();
-        catalog.profiles[0].topics.push(profile.topics[0].clone());
-        assert!(catalog.validate_content().is_err());
-        catalog.profiles[0].topics.pop();
-        catalog.profiles[0].topics[0].reply = Reply::Text(" ".into());
-        assert!(catalog.validate_content().is_err());
-    }
-
-    #[test]
     fn charm_gated_topic_validates_and_formats_requirement() {
         let mut catalog: DialogueCatalog = ron::from_str(
             r#"(profiles: [

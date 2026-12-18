@@ -1166,7 +1166,7 @@ mod tests {
     }
 
     #[test]
-    fn opening_selection_prefers_the_first_container_row_then_the_backpack() {
+    fn storage_selection_reconciles_moves_and_falls_back() {
         let chest = [entry(StorageSide::Chest, 1), entry(StorageSide::Chest, 2)];
         let backpack = [entry(StorageSide::Backpack, 1)];
         let mut ui = StorageUiState::default();
@@ -1182,12 +1182,8 @@ mod tests {
         let mut ui = StorageUiState::default();
         ui.reconcile_selection(&[], &[]);
         assert_eq!(ui.selected(), None);
-    }
 
-    #[test]
-    fn vertical_movement_wraps_within_the_active_side() {
-        let chest = [entry(StorageSide::Chest, 1), entry(StorageSide::Chest, 2)];
-        let backpack = [entry(StorageSide::Backpack, 1)];
+        // Vertical movement wraps within the active side.
         let mut ui = StorageUiState::default();
         ui.reconcile_selection(&chest, &backpack);
         ui.move_vertical(&chest, &backpack, 1);
@@ -1197,51 +1193,40 @@ mod tests {
         ui.move_vertical(&chest, &backpack, -1);
         assert_eq!(ui.selected(), Some(chest[1]));
         assert_eq!(ui.active_side, StorageSide::Chest);
-    }
 
-    #[test]
-    fn horizontal_movement_selects_the_first_row_of_the_target_side() {
-        let chest = [entry(StorageSide::Chest, 1)];
-        let backpack = [
+        // Horizontal movement selects the first row of the target side.
+        let chest_one = [entry(StorageSide::Chest, 1)];
+        let backpack_two = [
             entry(StorageSide::Backpack, 1),
             entry(StorageSide::Backpack, 2),
         ];
         let mut ui = StorageUiState::default();
-        ui.reconcile_selection(&chest, &backpack);
-        ui.switch_side(StorageSide::Backpack, &chest, &backpack);
-        assert_eq!(ui.selected(), Some(backpack[0]));
-        // Already on the backpack: switching there again stays put.
-        ui.switch_side(StorageSide::Backpack, &chest, &backpack);
-        assert_eq!(ui.selected(), Some(backpack[0]));
-        ui.switch_side(StorageSide::Chest, &chest, &backpack);
-        assert_eq!(ui.selected(), Some(chest[0]));
-        // An empty target side has nothing to focus, so focus stays.
-        ui.switch_side(StorageSide::Backpack, &chest, &[]);
-        assert_eq!(ui.selected(), Some(chest[0]));
+        ui.reconcile_selection(&chest_one, &backpack_two);
+        ui.switch_side(StorageSide::Backpack, &chest_one, &backpack_two);
+        assert_eq!(ui.selected(), Some(backpack_two[0]));
+        ui.switch_side(StorageSide::Backpack, &chest_one, &backpack_two);
+        assert_eq!(ui.selected(), Some(backpack_two[0]));
+        ui.switch_side(StorageSide::Chest, &chest_one, &backpack_two);
+        assert_eq!(ui.selected(), Some(chest_one[0]));
+        ui.switch_side(StorageSide::Backpack, &chest_one, &[]);
+        assert_eq!(ui.selected(), Some(chest_one[0]));
         assert_eq!(ui.active_side, StorageSide::Chest);
-    }
 
-    #[test]
-    fn losing_the_selected_row_lands_on_the_row_taking_its_place() {
+        // Losing the selected row lands on the row taking its place.
         let first = entry(StorageSide::Chest, 1);
         let second = entry(StorageSide::Chest, 2);
         let third = entry(StorageSide::Chest, 3);
-        let backpack = [entry(StorageSide::Backpack, 1)];
         let mut ui = StorageUiState::default();
         ui.select(second, 1);
         ui.reconcile_selection(&[first, third], &backpack);
         assert_eq!(ui.selected(), Some(third));
         assert_eq!(ui.selected_index, 1);
-
         ui.reconcile_selection(&[first], &backpack);
         assert_eq!(ui.selected(), Some(first));
         assert_eq!(ui.selected_index, 0);
-
-        // The container emptied: focus falls back to the backpack.
         ui.reconcile_selection(&[], &backpack);
         assert_eq!(ui.selected(), Some(backpack[0]));
         assert_eq!(ui.active_side, StorageSide::Backpack);
-
         ui.reconcile_selection(&[], &[]);
         assert_eq!(ui.selected(), None);
     }

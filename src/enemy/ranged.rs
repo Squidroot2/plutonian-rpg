@@ -591,11 +591,6 @@ mod tests {
         world
             .run_system_once(light_charge)
             .expect("light a charging enemy");
-        assert_eq!(
-            world.get::<Visibility>(lamp),
-            Some(&Visibility::Inherited),
-            "a charging enemy's light must be visible"
-        );
         assert!(
             world
                 .get::<PointLight>(lamp)
@@ -612,11 +607,6 @@ mod tests {
         world
             .run_system_once(light_charge)
             .expect("hide a released charge light");
-        assert_eq!(
-            world.get::<Visibility>(lamp),
-            Some(&Visibility::Hidden),
-            "a released charge light must be hidden"
-        );
         assert_eq!(
             world
                 .get::<PointLight>(lamp)

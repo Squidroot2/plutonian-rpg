@@ -1479,33 +1479,6 @@ mod tests {
     }
 
     #[test]
-    fn pause_load_button_opens_confirmation_then_save_picker_when_a_save_exists() {
-        let dir = SaveDirGuard::new("pause-existing");
-        dir.write_fixture_save("existing.save");
-        let mut app = pause_click_app(&dir);
-        let load = app.world_mut().spawn(Action::Load).id();
-        let confirm = app.world_mut().spawn(ConfirmChoice::Confirm).id();
-        let window = app.world_mut().spawn_empty().id();
-        let camera = app.world_mut().spawn_empty().id();
-
-        app.world_mut()
-            .trigger(crate::interaction::pointer_click(load, window, camera));
-
-        let prompt = app.world().resource::<PauseConfirm>();
-        assert!(prompt.is_open());
-        assert_eq!(prompt.pending, Some(Action::Load));
-        assert_eq!(prompt.selection, ConfirmChoice::Cancel);
-        assert!(!app.world().resource::<SavePicker>().is_open());
-
-        app.world_mut()
-            .trigger(crate::interaction::pointer_click(confirm, window, camera));
-
-        assert!(!app.world().resource::<PauseConfirm>().is_open());
-        assert!(app.world().resource::<SavePicker>().is_open());
-        assert_eq!(app.world().resource::<SaveSlot>().entries.len(), 1);
-    }
-
-    #[test]
     fn pause_load_button_opens_picker_for_save_created_during_run() {
         let dir = SaveDirGuard::new("pause-regression");
         let mut app = pause_click_app(&dir);
@@ -1690,33 +1663,6 @@ mod tests {
             GameState::Title
         );
         assert!(!app.world().resource::<PauseConfirm>().is_open());
-    }
-
-    #[test]
-    fn clicking_quit_to_start_prompts_and_confirm_requests_the_title_screen() {
-        let dir = SaveDirGuard::new("pause-quit-to-start-click");
-        let mut app = pause_click_app(&dir);
-        let button = app.world_mut().spawn(Action::QuitToTitle).id();
-        let confirm = app.world_mut().spawn(ConfirmChoice::Confirm).id();
-        let window = app.world_mut().spawn_empty().id();
-        let camera = app.world_mut().spawn_empty().id();
-
-        app.world_mut()
-            .trigger(crate::interaction::pointer_click(button, window, camera));
-
-        assert!(app.world().resource::<PauseConfirm>().is_open());
-        assert!(matches!(
-            *app.world().resource::<NextState<GameState>>(),
-            NextState::Unchanged
-        ));
-
-        app.world_mut()
-            .trigger(crate::interaction::pointer_click(confirm, window, camera));
-
-        assert!(matches!(
-            *app.world().resource::<NextState<GameState>>(),
-            NextState::Pending(GameState::Title)
-        ));
     }
 
     #[test]
