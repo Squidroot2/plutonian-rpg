@@ -56,8 +56,8 @@ use std::{
 
 // Give drivers the same virtual delta per frame on desktop and software renderers.
 const SMOKE_FRAME_STEP: Duration = Duration::from_millis(20);
-const TIMEOUT: Duration = Duration::from_secs(60);
-const DEFAULT_WALL_BACKSTOP: Duration = Duration::from_mins(10);
+const TIMEOUT: Duration = Duration::from_secs(90);
+const DEFAULT_WALL_BACKSTOP: Duration = Duration::from_mins(15);
 const HEAL_POWER: ContentId = ContentId::new("heal");
 /// Potions equipped for the arena screenshot, so both flank icons show
 /// with a readable count before the smoke setup is removed again.

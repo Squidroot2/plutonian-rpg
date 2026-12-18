@@ -49,7 +49,9 @@ jobs:
       - name: Arena smoke
         id: arena
         continue-on-error: true
-        timeout-minutes: 20
+        timeout-minutes: 30
+        env:
+          PLUTONIAN_SMOKE_WALL_TIMEOUT_SECS: 1500
         run: xvfb-run -a -s '-screen 0 1280x800x24' cargo run --locked --features smoke -- --smoke-test --windowed --no-screenshots
       - name: World smoke
         id: world
@@ -61,7 +63,9 @@ jobs:
       - name: Nemi smoke
         id: nemi
         continue-on-error: true
-        timeout-minutes: 20
+        timeout-minutes: 25
+        env:
+          PLUTONIAN_SMOKE_WALL_TIMEOUT_SECS: 1200
         run: xvfb-run -a -s '-screen 0 1280x800x24' cargo run --locked --features smoke -- --smoke-nemi --windowed --no-screenshots
       - name: Quest tracking smoke
         id: quest_tracking

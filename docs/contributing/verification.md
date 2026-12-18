@@ -258,8 +258,10 @@ Read the run summary for each scenario's result.
 Each scenario uses a temporary save slot.
 Smoke scenarios advance virtual time in 20 ms steps so input and waits use the same pacing on desktop and in CI.
 The virtual time budget counts these steps.
-The wall clock watchdog defaults to 10 minutes.
-CI sets `PLUTONIAN_SMOKE_WALL_TIMEOUT_SECS` to give World 30 minutes
+The wall clock watchdog defaults to 15 minutes.
+CI sets `PLUTONIAN_SMOKE_WALL_TIMEOUT_SECS` to give Arena 25 minutes,
+World 30 minutes,
+Nemi 20 minutes,
 and Quest Tracking 25 minutes for software rendering.
 Their workflow steps allow five extra minutes
 so the watchdog can report the current phase before GitHub cancels the step.
@@ -292,7 +294,7 @@ before clicking Guard to enter the game.
   The short beacon interaction verifies that the carried core has a 3D preview,
   is protected in the bag, is consumed on turn-in, and lights the beacon.
   With screenshots enabled, it captures the level-up banner and sparks after the beacon turn-in as `plutonian-level-up.png`.
-  The run prints `SMOKE PASS` and its duration, or reports the current phase if it reaches 60 virtual seconds.
+  The run prints `SMOKE PASS` and its duration, or reports the current phase if it reaches 90 virtual seconds.
 - `--smoke-world` loads the shipped outpost and walks from the starting tent into the courtyard.
   It saves at the tent bed through the real sleep menu,
   checks that the player collapse plays through the Game Over fade,
