@@ -11,6 +11,11 @@ pub(crate) use locations::{RegionBounds, RegionDefinition};
 pub(crate) use npcs::test_npcs;
 pub(crate) use npcs::{NpcId, Npcs};
 pub(crate) use placements::{CollectedPickups, PlacedPickup, Placements};
+#[allow(
+    unused_imports,
+    reason = "consumed by the inn infestation quest in #674 and verified by placement tests"
+)]
+pub(crate) use placements::{EncounterGroup, InnInfestationRoster};
 pub(crate) use placements::{clear_sleep_mask, renew_encounters};
 pub(crate) use powers::{PowerDefinition, PowerTargeting, Powers};
 #[cfg(any(test, feature = "smoke"))]

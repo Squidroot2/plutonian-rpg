@@ -2,9 +2,12 @@
 
 use super::*;
 use crate::{
+    charger_roach::{self, ChargerPhase, ChargerPursuit, ChargerRoach},
+    content::{ContentId, EnemyArchetype, InnInfestationRoster, Placements},
     crossing::{INN_CELLAR_HATCH, INN_CELLAR_HATCH_RETURN},
     dialogue::{Dialogue, DialogueCatalog},
     dungeon::UseDungeonTarget,
+    enemy::{EncounterClass, Enemy, EnemyPose, MeleePhase, MeleePursuit},
     inn_cellar::{
         CHARGER_ANCHOR_LOCAL, HATCH_EXIT_LOCAL, HATCH_LANDING_LOCAL, INN_CELLAR_COLLISION_MODEL,
         LOWER_FLOOR_Y_LOCAL, MIXED_CHARGER_ANCHOR_LOCAL, MIXED_FIGHT_CENTER_LOCAL,
@@ -14,9 +17,10 @@ use crate::{
     interaction::{CorpseLoot, InteractionTarget, Nearby},
     inventory::Pickup,
     player::{PLAYER_GROUND_OFFSET, in_recovery_bounds},
-    roach,
+    roach::{self, Roach},
     route_probe::{check_route, segment_samples},
-    save::RespawnClock,
+    save::{RESPAWN_DAYS, RenewArea, RespawnClock, SaveSlot},
+    spitter_roach::{self, SpitterPhase, SpitterPursuit, SpitterRoach},
     terrain::{MAX_GROUND_STEP, walkable_height},
 };
 use avian3d::prelude::{
@@ -720,4 +724,749 @@ fn inn_cellar_collision_routes_and_cover() {
     app.world_mut()
         .run_system_once(assert_charge_lane_and_cover_blocking)
         .expect("inn cellar cover checks must run");
+}
+
+fn infestation_roster(world: &World) -> InnInfestationRoster {
+    world
+        .resource::<Placements>()
+        .inn_infestation_roster()
+        .expect("shipped placements must expose the inn infestation roster")
+}
+
+fn catalog_enemy_xp(world: &World, id: ContentId) -> u64 {
+    let placements = world.resource::<Placements>();
+    let entry = placements
+        .encounters()
+        .find(|entry| entry.id == id)
+        .unwrap_or_else(|| panic!("missing placement {id}"));
+    let definition = world
+        .resource::<crate::content::Enemies>()
+        .get(entry.enemy)
+        .expect("validated enemy definition");
+    u64::from(definition.body().experience)
+}
+
+fn defeat_with_player_hit(app: &mut App, id: ContentId) -> Entity {
+    let target = encounter(app.world_mut(), EncounterId::Added(id));
+    let attacker = app.world().player_entity();
+    assert!(
+        app.world().get::<Dead>(target).is_none(),
+        "{id} must be alive before defeat"
+    );
+    app.world_mut().write_message(Hit {
+        source: attacker,
+        target,
+        damage: u16::MAX,
+        contact: None,
+    });
+    step_until(app, 60, |world| world.get::<Dead>(target).is_some());
+    app.update();
+    target
+}
+
+fn assert_cellar_infestation_spawns_grounded_and_clear(
+    app: &mut App,
+    roster: &InnInfestationRoster,
+) {
+    let placements = app.world().resource::<Placements>().clone();
+    let enemies = app.world().resource::<crate::content::Enemies>().clone();
+    let cellar_ids: Vec<ContentId> = roster.cellar().iter().copied().collect();
+    for id in &cellar_ids {
+        let entity = encounter(app.world_mut(), EncounterId::Added(*id));
+        let entry = placements
+            .encounters()
+            .find(|entry| entry.id == *id)
+            .expect("cellar placement");
+        let archetype = enemies.get(entry.enemy).expect("cellar enemy").archetype();
+        let world = app.world();
+        assert_eq!(
+            world.get::<EncounterClass>(entity),
+            Some(&EncounterClass::Consequential),
+            "{id} must be consequential"
+        );
+        match archetype {
+            EnemyArchetype::Roach => assert!(world.get::<Roach>(entity).is_some()),
+            EnemyArchetype::ChargerRoach => assert!(world.get::<ChargerRoach>(entity).is_some()),
+            EnemyArchetype::SpitterRoach => assert!(world.get::<SpitterRoach>(entity).is_some()),
+            other => panic!("unexpected cellar archetype {other:?} on {id}"),
+        }
+    }
+
+    app.world_mut()
+        .run_system_once(
+            move |spatial: SpatialQuery,
+                  actors: Query<Entity, Or<(With<Player>, With<Enemy>)>>,
+                  bodies: Query<(&EncounterId, &Transform, &Collider)>| {
+                let filter = SpatialQueryFilter::from_excluded_entities(actors.iter());
+                for &id in &cellar_ids {
+                    let wanted = EncounterId::Added(id);
+                    let (_, pose, collider) = bodies
+                        .iter()
+                        .find(|(found, ..)| **found == wanted)
+                        .unwrap_or_else(|| panic!("missing cellar collider for {id}"));
+                    let entry = placements
+                        .encounters()
+                        .find(|entry| entry.id == id)
+                        .expect("cellar placement");
+                    let expected_offset =
+                        match enemies.get(entry.enemy).expect("cellar enemy").archetype() {
+                            EnemyArchetype::Roach => roach::GROUND_OFFSET,
+                            EnemyArchetype::ChargerRoach => charger_roach::GROUND_OFFSET,
+                            EnemyArchetype::SpitterRoach => spitter_roach::GROUND_OFFSET,
+                            other => panic!("unexpected cellar archetype {other:?}"),
+                        };
+                    let feet = walkable_height(
+                        &spatial,
+                        &filter,
+                        pose.translation + Vec3::Y * 2.0,
+                        4.0,
+                        0.0,
+                    )
+                    .unwrap_or_else(|| panic!("{id} lacks walkable cellar floor"));
+                    assert!(
+                        (pose.translation.y - (feet + expected_offset)).abs() < GROUND_TOLERANCE_M,
+                        "{id} ground height {} must match {}",
+                        pose.translation.y,
+                        feet + expected_offset
+                    );
+                    for orientation in [
+                        pose.rotation,
+                        Quat::from_rotation_y(std::f32::consts::FRAC_PI_2),
+                    ] {
+                        assert!(
+                            spatial
+                                .shape_intersections(
+                                    collider,
+                                    pose.translation + Vec3::Y * 0.05,
+                                    orientation,
+                                    &filter
+                                )
+                                .is_empty(),
+                            "{id} collider overlaps static cellar geometry at {}",
+                            pose.translation
+                        );
+                    }
+                }
+            },
+        )
+        .expect("cellar spawn grounding probe");
+}
+
+fn defeat_surface_substitute_and_storeroom(
+    app: &mut App,
+    roster: &InnInfestationRoster,
+) -> ContentId {
+    let substitute_id = ContentId::new("cave_split_roach");
+    assert!(!roster.contains(substitute_id));
+    let substitute = encounter(app.world_mut(), EncounterId::Added(substitute_id));
+    assert_eq!(
+        app.world().get::<EncounterClass>(substitute),
+        Some(&EncounterClass::Disposable)
+    );
+    defeat_with_player_hit(app, substitute_id);
+    assert!(
+        app.world()
+            .resource::<RespawnClock>()
+            .last_kill(Area::Surface)
+            .is_some(),
+        "killing a disposable Surface roach must stamp Surface renewal"
+    );
+
+    let storeroom = encounter(app.world_mut(), EncounterId::Added(roster.storeroom()));
+    assert!(app.world().get::<Dead>(storeroom).is_none());
+    assert_eq!(
+        app.world().get::<EncounterClass>(storeroom),
+        Some(&EncounterClass::Consequential)
+    );
+    let xp_before = earned_xp(app.world());
+    let expected_xp = catalog_enemy_xp(app.world(), roster.storeroom());
+    defeat_with_player_hit(app, roster.storeroom());
+    assert_eq!(earned_xp(app.world()), xp_before + expected_xp);
+    substitute_id
+}
+
+fn partial_cellar_clear_and_round_trip(
+    app: &mut App,
+    roster: &InnInfestationRoster,
+    partial: &[ContentId],
+    remaining: &[ContentId],
+) -> Vec<(ContentId, Vec<Pickup>)> {
+    issue_key_by_handover(app);
+    descend_into_inn_cellar(app);
+    assert_cellar_infestation_spawns_grounded_and_clear(app, roster);
+
+    let mut partial_loot = Vec::new();
+    for &id in partial {
+        let xp_before = earned_xp(app.world());
+        let expected_xp = catalog_enemy_xp(app.world(), id);
+        let entity = defeat_with_player_hit(app, id);
+        assert_eq!(earned_xp(app.world()), xp_before + expected_xp);
+        assert_eq!(
+            app.world()
+                .resource::<RespawnClock>()
+                .last_kill(Area::InnCellar),
+            None,
+            "consequential cellar kills must not start area renewal"
+        );
+        let stacks = app
+            .world()
+            .get::<CorpseLoot>(entity)
+            .expect("defeated cellar roach corpse loot")
+            .stacks
+            .clone();
+        partial_loot.push((id, stacks));
+    }
+
+    let xp_before_trip = earned_xp(app.world());
+    climb_out_of_inn_cellar(app);
+    descend_into_inn_cellar(app);
+    assert_eq!(earned_xp(app.world()), xp_before_trip);
+    for (id, expected_loot) in &partial_loot {
+        let entity = encounter(app.world_mut(), EncounterId::Added(*id));
+        let world = app.world();
+        assert!(world.get::<Dead>(entity).is_some());
+        assert_eq!(
+            &world.get::<CorpseLoot>(entity).expect("loot").stacks,
+            expected_loot
+        );
+    }
+    for &id in remaining {
+        let entity = encounter(app.world_mut(), EncounterId::Added(id));
+        let world = app.world();
+        assert!(world.get::<Dead>(entity).is_none());
+        assert!(world.get::<Health>(entity).expect("health").is_full());
+    }
+    partial_loot
+}
+
+fn sleep_at_tent(app: &mut App, choice: crate::headless_harness::SleepMenuChoice) {
+    crate::headless_harness::sleep_through_menu(
+        app,
+        Vec3::new(9.45, 0.08, -3.55),
+        "tent cot",
+        choice,
+    );
+}
+
+fn verify_surface_renewal_and_post_checkpoint_rollback(
+    app: &mut App,
+    roster: &InnInfestationRoster,
+    substitute_id: ContentId,
+    partial: &[ContentId],
+    remaining: &[ContentId],
+) {
+    climb_out_of_inn_cellar(app);
+    app.world_mut()
+        .actor_data_mut::<crate::player::PlayerName>()
+        .0 = "Infestation Persistence".into();
+    sleep_at_tent(app, crate::headless_harness::SleepMenuChoice::SleepAndSave);
+    let checkpoint_xp = earned_xp(app.world());
+
+    let sleeps = usize::try_from(RESPAWN_DAYS).expect("RESPAWN_DAYS fits in usize");
+    for _ in 0..sleeps {
+        sleep_at_tent(app, crate::headless_harness::SleepMenuChoice::Sleep);
+    }
+    let renewed_sub = encounter(app.world_mut(), EncounterId::Added(substitute_id));
+    assert!(
+        app.world().get::<Dead>(renewed_sub).is_none(),
+        "disposable Surface roach must renew after RESPAWN_DAYS"
+    );
+    let storeroom = encounter(app.world_mut(), EncounterId::Added(roster.storeroom()));
+    assert!(
+        app.world().get::<Dead>(storeroom).is_some(),
+        "storeroom roach must stay dead after Surface renewal"
+    );
+    assert_eq!(earned_xp(app.world()), checkpoint_xp);
+
+    descend_into_inn_cellar(app);
+    assert_eq!(earned_xp(app.world()), checkpoint_xp);
+    for &id in partial {
+        let entity = encounter(app.world_mut(), EncounterId::Added(id));
+        assert!(app.world().get::<Dead>(entity).is_some());
+    }
+    for &id in remaining {
+        let entity = encounter(app.world_mut(), EncounterId::Added(id));
+        assert!(app.world().get::<Dead>(entity).is_none());
+    }
+
+    let post_save_victim = remaining[0];
+    let victim_xp = catalog_enemy_xp(app.world(), post_save_victim);
+    defeat_with_player_hit(app, post_save_victim);
+    assert_eq!(earned_xp(app.world()), checkpoint_xp + victim_xp);
+
+    let player = app.world().player_entity();
+    app.world_mut().write_message(Hit {
+        source: player,
+        target: player,
+        damage: u16::MAX,
+        contact: None,
+    });
+    step_until(app, 50, |world| {
+        *world.resource::<State<GameState>>().get() == GameState::GameOver
+    });
+    load_session(app);
+    assert_resident(app.world_mut(), Area::Surface);
+    assert_eq!(earned_xp(app.world()), checkpoint_xp);
+    let storeroom_after = encounter(app.world_mut(), EncounterId::Added(roster.storeroom()));
+    assert!(app.world().get::<Dead>(storeroom_after).is_some());
+
+    descend_into_inn_cellar(app);
+    assert_eq!(earned_xp(app.world()), checkpoint_xp);
+    for &id in partial {
+        let entity = encounter(app.world_mut(), EncounterId::Added(id));
+        assert!(app.world().get::<Dead>(entity).is_some());
+    }
+    for &id in remaining {
+        let entity = encounter(app.world_mut(), EncounterId::Added(id));
+        assert!(
+            app.world().get::<Dead>(entity).is_none(),
+            "post-checkpoint kill {id} must roll back"
+        );
+        assert!(app.world().get::<Health>(entity).expect("health").is_full());
+    }
+}
+
+fn verify_full_clear_renewal_and_disk_reload(
+    app: &mut App,
+    roster: &InnInfestationRoster,
+    substitute_id: ContentId,
+    remaining: &[ContentId],
+) {
+    for &id in remaining {
+        let xp_before = earned_xp(app.world());
+        let expected_xp = catalog_enemy_xp(app.world(), id);
+        defeat_with_player_hit(app, id);
+        assert_eq!(earned_xp(app.world()), xp_before + expected_xp);
+    }
+    let cleared_xp = earned_xp(app.world());
+
+    climb_out_of_inn_cellar(app);
+    // Checkpoint 1 recorded `substitute_id` dead; renew Surface first so it can
+    // be defeated again to arm a fresh renewal cycle after the full clear.
+    let sleeps = usize::try_from(RESPAWN_DAYS).expect("RESPAWN_DAYS fits in usize");
+    for _ in 0..sleeps {
+        sleep_at_tent(app, crate::headless_harness::SleepMenuChoice::Sleep);
+    }
+    defeat_with_player_hit(app, substitute_id);
+    let xp_after_substitute = earned_xp(app.world());
+    assert!(
+        xp_after_substitute >= cleared_xp,
+        "defeating a renewed disposable roach cannot reduce XP"
+    );
+    sleep_at_tent(app, crate::headless_harness::SleepMenuChoice::SleepAndSave);
+    for _ in 0..sleeps {
+        sleep_at_tent(app, crate::headless_harness::SleepMenuChoice::Sleep);
+    }
+    let renewed_sub = encounter(app.world_mut(), EncounterId::Added(substitute_id));
+    assert!(app.world().get::<Dead>(renewed_sub).is_none());
+    let storeroom = encounter(app.world_mut(), EncounterId::Added(roster.storeroom()));
+    assert!(app.world().get::<Dead>(storeroom).is_some());
+    assert_eq!(earned_xp(app.world()), xp_after_substitute);
+
+    descend_into_inn_cellar(app);
+    app.world_mut().write_message(RenewArea(Area::InnCellar));
+    app.update();
+    app.update();
+    for &id in roster.cellar() {
+        let entity = encounter(app.world_mut(), EncounterId::Added(id));
+        assert!(
+            app.world().get::<Dead>(entity).is_some(),
+            "{id} must not revive on Area::InnCellar renewal"
+        );
+    }
+    assert_eq!(earned_xp(app.world()), xp_after_substitute);
+
+    let directory = app
+        .world()
+        .resource::<SaveSlot>()
+        .directory()
+        .expect("test save directory")
+        .to_owned();
+    let mut slot = SaveSlot::open(Some(directory.clone()));
+    let mut run = std::mem::take(&mut *app.world_mut().resource_mut::<RunSave>());
+    assert!(slot.load_into(
+        0,
+        &mut run,
+        crate::content::test_items(),
+        crate::content::test_placements(),
+        crate::content::test_powers(),
+        crate::content::test_recipes(),
+    ));
+    *app.world_mut().resource_mut::<RunSave>() = run;
+    load_session(app);
+
+    assert_eq!(earned_xp(app.world()), xp_after_substitute);
+    let storeroom_reloaded = encounter(app.world_mut(), EncounterId::Added(roster.storeroom()));
+    assert!(app.world().get::<Dead>(storeroom_reloaded).is_some());
+    descend_into_inn_cellar(app);
+    for &id in roster.cellar() {
+        let entity = encounter(app.world_mut(), EncounterId::Added(id));
+        assert!(
+            app.world().get::<Dead>(entity).is_some(),
+            "{id} must remain dead after disk checkpoint reload"
+        );
+    }
+    assert_eq!(earned_xp(app.world()), xp_after_substitute);
+    std::fs::remove_dir_all(directory).expect("remove test saves");
+}
+
+#[test]
+fn inn_infestation_partial_and_full_clears_persist_across_transfer_sleep_renewal_reload_and_rollback()
+ {
+    let mut app = playing_game();
+    let roster = infestation_roster(app.world());
+    let cellar_ids: Vec<ContentId> = roster.cellar().iter().copied().collect();
+    let split = (cellar_ids.len() / 2).max(1);
+    let (partial, remaining) = cellar_ids.split_at(split);
+    assert!(!remaining.is_empty());
+
+    let substitute_id = defeat_surface_substitute_and_storeroom(&mut app, &roster);
+    let _ = partial_cellar_clear_and_round_trip(&mut app, &roster, partial, remaining);
+    verify_surface_renewal_and_post_checkpoint_rollback(
+        &mut app,
+        &roster,
+        substitute_id,
+        partial,
+        remaining,
+    );
+    verify_full_clear_renewal_and_disk_reload(&mut app, &roster, substitute_id, remaining);
+}
+
+fn assert_stage1_entry_pair(
+    app: &mut App,
+    entry_west: ContentId,
+    entry_east: ContentId,
+    lane_charger: ContentId,
+) {
+    super::outpost::place_player(
+        app,
+        ORIGIN + Vec3::new(0.0, -0.93 + PLAYER_GROUND_OFFSET, -5.5),
+    );
+    step_until(app, 60, |world| {
+        [entry_west, entry_east].iter().all(|&id| {
+            let entity = encounter(world, EncounterId::Added(id));
+            world
+                .get::<MeleePursuit>(entity)
+                .is_some_and(|pursuit| pursuit.phase == MeleePhase::Pursuing)
+        })
+    });
+    let charger = encounter(app.world_mut(), EncounterId::Added(lane_charger));
+    assert_eq!(
+        app.world()
+            .get::<ChargerPursuit>(charger)
+            .expect("lane charger pursuit")
+            .phase,
+        ChargerPhase::Waiting,
+        "lane Charger must stay out of aggro while engaging the entry pair"
+    );
+
+    super::outpost::place_player(
+        app,
+        ORIGIN + HATCH_EXIT_LOCAL + Vec3::Y * PLAYER_GROUND_OFFSET,
+    );
+    step_until(app, 300, |world| {
+        [entry_west, entry_east].iter().all(|&id| {
+            let entity = encounter(world, EncounterId::Added(id));
+            world
+                .get::<MeleePursuit>(entity)
+                .is_some_and(|pursuit| pursuit.phase == MeleePhase::Waiting)
+        })
+    });
+    defeat_with_player_hit(app, entry_west);
+    defeat_with_player_hit(app, entry_east);
+}
+
+fn assert_stage2_lane_charger(
+    app: &mut App,
+    lane_charger: ContentId,
+    fin_east: ContentId,
+    fin_west: ContentId,
+) {
+    super::outpost::place_player(
+        app,
+        ORIGIN + Vec3::new(0.0, LOWER_FLOOR_Y_LOCAL + PLAYER_GROUND_OFFSET, -9.5),
+    );
+    let charger = encounter(app.world_mut(), EncounterId::Added(lane_charger));
+    step_until(app, 250, |world| {
+        matches!(
+            world.get::<ChargerPursuit>(charger).map(|p| p.phase),
+            Some(ChargerPhase::Brace(_))
+        )
+    });
+    assert_eq!(
+        app.world().get::<EnemyPose>(charger),
+        Some(&EnemyPose::Attacking),
+        "bracing Charger must show its attack telegraph"
+    );
+    for spitter_id in [fin_east, fin_west] {
+        let spitter = encounter(app.world_mut(), EncounterId::Added(spitter_id));
+        assert_eq!(
+            app.world()
+                .get::<SpitterPursuit>(spitter)
+                .expect("fin spitter pursuit")
+                .phase,
+            SpitterPhase::Waiting,
+            "fin Spitters must stay waiting during the lane Charger fight"
+        );
+    }
+
+    let health_before = app.world().actor_data::<Health>().current();
+    super::outpost::place_player(
+        app,
+        ORIGIN + Vec3::new(2.2, LOWER_FLOOR_Y_LOCAL + PLAYER_GROUND_OFFSET, -9.5),
+    );
+    step_until(app, 180, |world| {
+        matches!(
+            world.get::<ChargerPursuit>(charger).map(|p| p.phase),
+            Some(ChargerPhase::Recovery(_))
+        )
+    });
+    assert_eq!(
+        app.world().get::<EnemyPose>(charger),
+        Some(&EnemyPose::Extra(charger_roach::RECOVERY_CLIP))
+    );
+    assert_eq!(
+        app.world().actor_data::<Health>().current(),
+        health_before,
+        "sidestepping the braced rush must deal no damage"
+    );
+
+    super::outpost::place_player(
+        app,
+        ORIGIN + HATCH_LANDING_LOCAL + Vec3::Y * PLAYER_GROUND_OFFSET,
+    );
+    step_until(app, 400, |world| {
+        world
+            .get::<ChargerPursuit>(charger)
+            .is_some_and(|pursuit| pursuit.phase == ChargerPhase::Waiting)
+    });
+    defeat_with_player_hit(app, lane_charger);
+}
+
+fn assert_stage3_fin_spitters(
+    app: &mut App,
+    fin_east: ContentId,
+    fin_west: ContentId,
+    vault: &[ContentId; 3],
+) {
+    super::outpost::place_player(
+        app,
+        ORIGIN + Vec3::new(-0.8, LOWER_FLOOR_Y_LOCAL + PLAYER_GROUND_OFFSET, -21.5),
+    );
+    let east = encounter(app.world_mut(), EncounterId::Added(fin_east));
+    let west = encounter(app.world_mut(), EncounterId::Added(fin_west));
+    step_until(app, 120, |world| {
+        matches!(
+            world.get::<SpitterPursuit>(east).map(|p| p.phase),
+            Some(SpitterPhase::Windup { .. })
+        )
+    });
+    assert_eq!(
+        app.world().get::<EnemyPose>(east),
+        Some(&EnemyPose::Attacking),
+        "winding-up Spitter must display its glowing frill telegraph"
+    );
+    for &id in vault {
+        let entity = encounter(app.world_mut(), EncounterId::Added(id));
+        let world = app.world();
+        let waiting = world
+            .get::<MeleePursuit>(entity)
+            .is_some_and(|p| p.phase == MeleePhase::Waiting)
+            || world
+                .get::<ChargerPursuit>(entity)
+                .is_some_and(|p| p.phase == ChargerPhase::Waiting)
+            || world
+                .get::<SpitterPursuit>(entity)
+                .is_some_and(|p| p.phase == SpitterPhase::Waiting);
+        assert!(
+            waiting,
+            "vault encounter {id} must stay waiting during fin gallery fight"
+        );
+    }
+
+    let health_before = app.world().actor_data::<Health>().current();
+    super::outpost::place_player(
+        app,
+        ORIGIN + Vec3::new(2.3, LOWER_FLOOR_Y_LOCAL + PLAYER_GROUND_OFFSET, -20.5),
+    );
+    step_until(app, 180, |world| {
+        matches!(
+            world.get::<SpitterPursuit>(east).map(|p| p.phase),
+            Some(SpitterPhase::Recovery(_))
+        )
+    });
+    step_until(app, 20, |world| {
+        world.get::<EnemyPose>(east) == Some(&EnemyPose::Extra(spitter_roach::RECOVERY_CLIP))
+    });
+    for _ in 0..40 {
+        app.update();
+    }
+    assert_eq!(
+        app.world().actor_data::<Health>().current(),
+        health_before,
+        "stepping behind the cold storage fin must avoid spit damage"
+    );
+
+    super::outpost::place_player(
+        app,
+        ORIGIN + Vec3::new(1.8, LOWER_FLOOR_Y_LOCAL + PLAYER_GROUND_OFFSET, -24.6),
+    );
+    step_until(app, 120, |world| {
+        world
+            .get::<SpitterPursuit>(west)
+            .is_some_and(|p| p.phase != SpitterPhase::Waiting)
+    });
+
+    super::outpost::place_player(
+        app,
+        ORIGIN + Vec3::new(0.0, LOWER_FLOOR_Y_LOCAL + PLAYER_GROUND_OFFSET, -11.0),
+    );
+    step_until(app, 400, |world| {
+        [east, west].iter().all(|&entity| {
+            world
+                .get::<SpitterPursuit>(entity)
+                .is_some_and(|p| p.phase == SpitterPhase::Waiting)
+        })
+    });
+    defeat_with_player_hit(app, fin_east);
+    defeat_with_player_hit(app, fin_west);
+}
+
+fn assert_stage4_vault_mixed(
+    app: &mut App,
+    vault_roach_id: ContentId,
+    vault_charger_id: ContentId,
+    vault_spitter_id: ContentId,
+) {
+    let vault_roach = encounter(app.world_mut(), EncounterId::Added(vault_roach_id));
+    let vault_charger = encounter(app.world_mut(), EncounterId::Added(vault_charger_id));
+    let vault_spitter = encounter(app.world_mut(), EncounterId::Added(vault_spitter_id));
+
+    super::outpost::place_player(
+        app,
+        ORIGIN + MIXED_FIGHT_CENTER_LOCAL + Vec3::Y * PLAYER_GROUND_OFFSET,
+    );
+    step_until(app, 120, |world| {
+        world
+            .get::<MeleePursuit>(vault_roach)
+            .is_some_and(|p| p.phase != MeleePhase::Waiting)
+            && world
+                .get::<ChargerPursuit>(vault_charger)
+                .is_some_and(|p| p.phase != ChargerPhase::Waiting)
+            && world
+                .get::<SpitterPursuit>(vault_spitter)
+                .is_some_and(|p| p.phase != SpitterPhase::Waiting)
+    });
+
+    super::outpost::place_player(
+        app,
+        ORIGIN + Vec3::new(0.0, LOWER_FLOOR_Y_LOCAL + PLAYER_GROUND_OFFSET, -16.0),
+    );
+    step_until(app, 500, |world| {
+        world
+            .get::<MeleePursuit>(vault_roach)
+            .is_some_and(|p| p.phase == MeleePhase::Waiting)
+            && world
+                .get::<ChargerPursuit>(vault_charger)
+                .is_some_and(|p| p.phase == ChargerPhase::Waiting)
+            && world
+                .get::<SpitterPursuit>(vault_spitter)
+                .is_some_and(|p| p.phase == SpitterPhase::Waiting)
+    });
+
+    // Bait the vault Charger into Vault cover west to verify wall recovery.
+    let charge = app
+        .world()
+        .resource::<crate::content::Enemies>()
+        .get(EnemyArchetype::ChargerRoach.id())
+        .expect("charger definition")
+        .charge();
+    let health_before = app.world().actor_data::<Health>().current();
+    super::outpost::place_player(
+        app,
+        ORIGIN + Vec3::new(-3.0, LOWER_FLOOR_Y_LOCAL + PLAYER_GROUND_OFFSET, -32.1),
+    );
+    step_until(app, 120, |world| {
+        matches!(
+            world.get::<ChargerPursuit>(vault_charger).map(|p| p.phase),
+            Some(ChargerPhase::Brace(_))
+        )
+    });
+    super::outpost::place_player(
+        app,
+        ORIGIN + Vec3::new(-3.0, LOWER_FLOOR_Y_LOCAL + PLAYER_GROUND_OFFSET, -29.2),
+    );
+    step_until(app, 180, |world| {
+        matches!(
+            world.get::<ChargerPursuit>(vault_charger).map(|p| p.phase),
+            Some(ChargerPhase::Recovery(_))
+        )
+    });
+    let ChargerPhase::Recovery(remaining) = app
+        .world()
+        .get::<ChargerPursuit>(vault_charger)
+        .expect("charger pursuit")
+        .phase
+    else {
+        panic!("expected charger recovery after cover impact");
+    };
+    assert!(
+        remaining > charge.recovery,
+        "hitting vault cover must leave longer wall recovery ({remaining} vs {})",
+        charge.recovery
+    );
+    assert_eq!(app.world().actor_data::<Health>().current(), health_before);
+
+    defeat_with_player_hit(app, vault_roach_id);
+    defeat_with_player_hit(app, vault_charger_id);
+    defeat_with_player_hit(app, vault_spitter_id);
+}
+
+#[test]
+fn inn_cellar_encounter_sequence_warnings_cover_and_retreat() {
+    let mut app = playing_game();
+    let roster = infestation_roster(app.world());
+    issue_key_by_handover(&mut app);
+    descend_into_inn_cellar(&mut app);
+
+    // Safe hatch landing: every cellar enemy stays waiting.
+    for _ in 0..60 {
+        app.update();
+    }
+    for &id in roster.cellar() {
+        let entity = encounter(app.world_mut(), EncounterId::Added(id));
+        let world = app.world();
+        let waiting = world
+            .get::<MeleePursuit>(entity)
+            .is_some_and(|p| p.phase == MeleePhase::Waiting)
+            || world
+                .get::<ChargerPursuit>(entity)
+                .is_some_and(|p| p.phase == ChargerPhase::Waiting)
+            || world
+                .get::<SpitterPursuit>(entity)
+                .is_some_and(|p| p.phase == SpitterPhase::Waiting);
+        assert!(
+            waiting,
+            "{id} must stay waiting while player stands at hatch landing"
+        );
+    }
+
+    let entry_west = ContentId::new("inn_cellar_entry_west_roach");
+    let entry_east = ContentId::new("inn_cellar_entry_east_roach");
+    let lane_charger = ContentId::new("inn_cellar_lane_charger");
+    let fin_east = ContentId::new("inn_cellar_fin_east_spitter");
+    let fin_west = ContentId::new("inn_cellar_fin_west_spitter");
+    let vault_roach = ContentId::new("inn_cellar_vault_roach");
+    let vault_charger = ContentId::new("inn_cellar_vault_charger");
+    let vault_spitter = ContentId::new("inn_cellar_vault_spitter");
+
+    assert_stage1_entry_pair(&mut app, entry_west, entry_east, lane_charger);
+    assert_stage2_lane_charger(&mut app, lane_charger, fin_east, fin_west);
+    assert_stage3_fin_spitters(
+        &mut app,
+        fin_east,
+        fin_west,
+        &[vault_roach, vault_charger, vault_spitter],
+    );
+    assert_stage4_vault_mixed(&mut app, vault_roach, vault_charger, vault_spitter);
 }

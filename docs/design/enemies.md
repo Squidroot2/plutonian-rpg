@@ -208,6 +208,21 @@ The Mycelium ask belongs to Tovan's follow-on quest; see [Shops, Scrip, and Char
 Eligible early defeats count once the objective is reached; the archive Hushcap is separate from the cavern count.
 See `data/quests/catalog.quest.ron` for the objective transitions and `src/cave.rs` for encounter identities and defeat tracking.
 
+The Crossing Inn infestation spans the Surface storeroom and `Area::InnCellar` in a staged encounter sequence with no boss.
+A single ordinary Relay roach holds the east storeroom's open fight floor,
+kept behind solid walls and beyond sight range from the keeper, common room, and bedrooms.
+Descending through the locked hatch leads down a ramp to an entry pair of ordinary Relay roaches,
+then introduces the Bellows Charger alone in a straight unobstructed charge lane,
+followed by Fan Spitters behind staggered solid cooling fins that block spit while leaving weaving lanes,
+and ends in an overgrown vault combining ordinary, Charger, and Spitter roaches around mid-room cover with lateral retreat paths.
+Every member of this infestation is tagged `consequential: true` and `group: Some(InnInfestation)` in `data/world/catalog.placement.ron`,
+so it never revives on renewal or pays duplicate XP,
+and `Placements::inn_infestation_roster` exposes the eligible roster directly from authored data without duplicating counts in quest logic;
+ordinary Relay roaches elsewhere in Old Relay and Hushcap Caverns remain disposable populations.
+Adjust infestation composition and home positions in `data/world/catalog.placement.ron`,
+and adjust enemy stats, speeds, ranges, and timings in `data/enemies/catalog.enemy.ron`
+(with shared ground sight and leash in `src/enemy/enemy.rs` and variant contracts in `src/roach.rs`, `src/charger_roach.rs`, and `src/spitter_roach.rs`).
+
 ## Shared lifecycle and authoring
 
 Species spawn through shared enemy helpers with health, hit reactions, loot, experience reward, death collider removal, and animation ownership.

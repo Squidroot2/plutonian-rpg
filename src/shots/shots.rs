@@ -1,4 +1,4 @@
-use super::{arbitrary, cast, crafting, map, power_cavern, quest_hud, worm_nest};
+use super::{arbitrary, cast, crafting, inn_cellar, map, power_cavern, quest_hud, worm_nest};
 
 use crate::{
     CombatAudio, GameState, add_desktop_rendering, add_game_plugins,
@@ -51,6 +51,7 @@ const USAGE: &str = "Usage: plutonian-shots [--map | --cast | --crafting | --wor
     --cast  Capture Crystal Bolt: cast-before-release.png, cast-release.png, cast-in-flight.png.\n\
     --crafting  Check and capture the crafting station and cooking pot menus.\n\
     --worm-nest Capture the Worm Nest surface entrance and staged interior rooms.\n\
+    --inn-cellar Capture the Crossing Inn storeroom and staged cellar infestation sequence.\n\
     --power-cavern Capture the power-core cavern entrance and plinth under game lighting.\n\
     --quest-hud Capture the tracked quest HUD: three quest/objective title pairs with the XP notice and top-right FPS counter.\n\
     --view <spec>  Capture one Surface spot per flag, e.g. --view \"file=bat-cave.png;spot=-24,200;bearing=90;pitch=0\".\n\
@@ -82,6 +83,7 @@ enum ShotSuite {
     Cast,
     Crafting,
     WormNest,
+    InnCellar,
     PowerCavern,
     QuestHud,
     Arbitrary,
@@ -140,6 +142,7 @@ pub(super) enum ShotStep {
     Cast(cast::Step),
     Crafting(crafting::Step),
     WormNest(worm_nest::Step),
+    InnCellar(inn_cellar::Step),
     PowerCavern(power_cavern::Step),
     QuestHud(quest_hud::Step),
     Arbitrary(arbitrary::Step),
@@ -234,6 +237,7 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
                 map::drive.run_if(resource_equals(ShotSuite::Map)),
                 cast::drive_input.run_if(resource_equals(ShotSuite::Cast)),
                 worm_nest::drive.run_if(resource_equals(ShotSuite::WormNest)),
+                inn_cellar::drive.run_if(resource_equals(ShotSuite::InnCellar)),
                 power_cavern::drive.run_if(resource_equals(ShotSuite::PowerCavern)),
                 quest_hud::drive.run_if(resource_equals(ShotSuite::QuestHud)),
                 arbitrary::drive.run_if(resource_equals(ShotSuite::Arbitrary)),
@@ -265,6 +269,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Option<ShotOpt
             || arg == "--cast"
             || arg == "--crafting"
             || arg == "--worm-nest"
+            || arg == "--inn-cellar"
             || arg == "--power-cavern"
             || arg == "--quest-hud"
         {
@@ -272,6 +277,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Option<ShotOpt
                 Some("--map") => ShotSuite::Map,
                 Some("--cast") => ShotSuite::Cast,
                 Some("--worm-nest") => ShotSuite::WormNest,
+                Some("--inn-cellar") => ShotSuite::InnCellar,
                 Some("--power-cavern") => ShotSuite::PowerCavern,
                 Some("--quest-hud") => ShotSuite::QuestHud,
                 _ => ShotSuite::Crafting,
@@ -404,6 +410,7 @@ fn drive_title(
                         | ShotSuite::Cast
                         | ShotSuite::Crafting
                         | ShotSuite::WormNest
+                        | ShotSuite::InnCellar
                         | ShotSuite::PowerCavern
                         | ShotSuite::QuestHud
                         | ShotSuite::Arbitrary => {
@@ -1091,6 +1098,28 @@ mod tests {
             ["--map", "--power-cavern"],
             ["--power-cavern", "--worm-nest"],
         ] {
+            assert!(
+                parse_args(flags.into_iter().chain(["--out", "shots"]).map(Into::into)).is_err()
+            );
+        }
+    }
+
+    #[test]
+    fn inn_cellar_mode_is_opt_in_and_cannot_be_combined_with_other_suites() {
+        assert!(parse_args(["--inn-cellar".into()]).is_err());
+        assert_eq!(
+            parse_args([
+                "--inn-cellar".into(),
+                "--out".into(),
+                "inn-cellar-shots".into()
+            ]),
+            Ok(Some(ShotOptions {
+                out_dir: PathBuf::from("inn-cellar-shots"),
+                suite: ShotSuite::InnCellar,
+                views: Vec::new(),
+            }))
+        );
+        for flags in [["--map", "--inn-cellar"], ["--inn-cellar", "--worm-nest"]] {
             assert!(
                 parse_args(flags.into_iter().chain(["--out", "shots"]).map(Into::into)).is_err()
             );

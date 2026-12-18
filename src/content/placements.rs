@@ -50,6 +50,66 @@ pub(crate) struct PickupPlacement {
     pub(crate) renews: bool,
 }
 
+/// Named authored encounter groups in `data/world/catalog.placement.ron`.
+///
+/// Consumers derive eligible encounter rosters from [`Placements`] instead of
+/// duplicating encounter ID lists or counts in quest logic.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
+pub(crate) enum EncounterGroup {
+    /// Permanent Crossing Inn infestation spanning the Surface storeroom and `Area::InnCellar`.
+    InnInfestation,
+}
+
+/// Eligible Crossing Inn infestation encounter IDs derived directly from
+/// `data/world/catalog.placement.ron`.
+#[allow(
+    dead_code,
+    reason = "consumed by the inn infestation quest in #674 and verified by placement tests"
+)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct InnInfestationRoster {
+    storeroom: ContentId,
+    cellar: BTreeSet<ContentId>,
+}
+
+#[allow(
+    dead_code,
+    reason = "consumed by the inn infestation quest in #674 and verified by placement tests"
+)]
+impl InnInfestationRoster {
+    pub(crate) const fn storeroom(&self) -> ContentId {
+        self.storeroom
+    }
+
+    pub(crate) fn cellar(&self) -> &BTreeSet<ContentId> {
+        &self.cellar
+    }
+
+    pub(crate) fn contains(&self, id: ContentId) -> bool {
+        self.storeroom == id || self.cellar.contains(&id)
+    }
+
+    pub(crate) fn total(&self) -> usize {
+        1 + self.cellar.len()
+    }
+
+    pub(crate) fn all(&self) -> impl Iterator<Item = ContentId> + '_ {
+        std::iter::once(self.storeroom).chain(self.cellar.iter().copied())
+    }
+
+    pub(crate) fn cleared_count(&self, defeated: &BTreeSet<ContentId>) -> usize {
+        self.all().filter(|id| defeated.contains(id)).count()
+    }
+
+    pub(crate) fn cellar_cleared(&self, defeated: &BTreeSet<ContentId>) -> bool {
+        self.cellar.iter().all(|id| defeated.contains(id))
+    }
+
+    pub(crate) fn is_cleared(&self, defeated: &BTreeSet<ContentId>) -> bool {
+        defeated.contains(&self.storeroom) && self.cellar_cleared(defeated)
+    }
+}
+
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PlacedEncounter {
@@ -63,6 +123,10 @@ pub(crate) struct PlacedEncounter {
     /// Population creatures are disposable and return when their area renews.
     #[serde(default)]
     pub(crate) consequential: bool,
+    /// Optional encounter-group tag used to expose eligible quest rosters
+    /// directly from the placement catalog.
+    #[serde(default)]
+    pub(crate) group: Option<EncounterGroup>,
 }
 
 impl PlacedEncounter {
@@ -124,6 +188,41 @@ impl Catalog for Placements {
 impl Placements {
     pub(crate) fn encounters(&self) -> impl Iterator<Item = &PlacedEncounter> {
         self.encounters.iter()
+    }
+
+    #[allow(
+        dead_code,
+        reason = "consumed by the inn infestation quest in #674 and verified by placement tests"
+    )]
+    pub(crate) fn group(&self, group: EncounterGroup) -> impl Iterator<Item = &PlacedEncounter> {
+        self.encounters
+            .iter()
+            .filter(move |entry| entry.group == Some(group))
+    }
+
+    #[allow(
+        dead_code,
+        reason = "consumed by the inn infestation quest in #674 and verified by placement tests"
+    )]
+    pub(crate) fn inn_infestation_roster(&self) -> Option<InnInfestationRoster> {
+        let mut storeroom = None;
+        let mut cellar = BTreeSet::new();
+        for entry in self.group(EncounterGroup::InnInfestation) {
+            match entry.area {
+                Area::Surface => {
+                    if storeroom.is_some() {
+                        return None;
+                    }
+                    storeroom = Some(entry.id);
+                }
+                Area::InnCellar => {
+                    cellar.insert(entry.id);
+                }
+                Area::OldRelay | Area::WormNest => return None,
+            }
+        }
+        let storeroom = storeroom?;
+        (!cellar.is_empty()).then_some(InnInfestationRoster { storeroom, cellar })
     }
 
     #[cfg(test)]
@@ -305,6 +404,7 @@ impl Placements {
                 ));
             }
         }
+        self.validate_inn_infestation(enemies)?;
         let mut pickups = BTreeSet::new();
         for entry in &self.pickups {
             let id = entry.id;
@@ -316,6 +416,76 @@ impl Placements {
             items
                 .validate_stack(entry.stack)
                 .map_err(|error| format!("Pickup {id}: {error}"))?;
+        }
+        Ok(())
+    }
+
+    fn validate_inn_infestation(&self, enemies: &Enemies) -> Result<(), String> {
+        let mut surface_count = 0_usize;
+        let mut cellar_count = 0_usize;
+        for entry in &self.encounters {
+            let id = entry.id;
+            if entry.area == Area::InnCellar && entry.group != Some(EncounterGroup::InnInfestation)
+            {
+                return Err(format!(
+                    "Encounter {id} in Area::InnCellar must set group: Some(InnInfestation)"
+                ));
+            }
+            if entry.group != Some(EncounterGroup::InnInfestation) {
+                continue;
+            }
+            if !entry.consequential {
+                return Err(format!(
+                    "Inn infestation encounter {id} must set consequential: true"
+                ));
+            }
+            let enemy = enemies
+                .get(entry.enemy)
+                .map_err(|error| format!("Encounter {id}: {error}"))?;
+            match entry.area {
+                Area::Surface => {
+                    if enemy.archetype() != EnemyArchetype::Roach {
+                        return Err(format!(
+                            "Surface inn infestation encounter {id} must use Roach"
+                        ));
+                    }
+                    if surface_count > 0 {
+                        return Err(format!("Duplicate Surface inn infestation encounter {id}"));
+                    }
+                    surface_count += 1;
+                }
+                Area::InnCellar => {
+                    if !matches!(
+                        enemy.archetype(),
+                        EnemyArchetype::Roach
+                            | EnemyArchetype::ChargerRoach
+                            | EnemyArchetype::SpitterRoach
+                    ) {
+                        return Err(format!(
+                            "Cellar inn infestation encounter {id} must use a roach archetype"
+                        ));
+                    }
+                    cellar_count += 1;
+                }
+                Area::OldRelay | Area::WormNest => {
+                    return Err(format!(
+                        "Inn infestation encounter {id} cannot belong to {:?}",
+                        entry.area
+                    ));
+                }
+            }
+        }
+        if surface_count > 0 && cellar_count == 0 {
+            return Err(
+                "Inn infestation requires at least one Area::InnCellar encounter alongside the Surface storeroom roach"
+                    .into(),
+            );
+        }
+        if surface_count == 0 && cellar_count > 0 {
+            return Err(
+                "Inn infestation requires one Surface storeroom roach alongside Area::InnCellar encounters"
+                    .into(),
+            );
         }
         Ok(())
     }

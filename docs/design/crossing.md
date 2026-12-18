@@ -56,6 +56,10 @@ The Listening Flats form a separate shelf beyond the gate.
   An attached east storeroom opens off the common room north of the counter without a key.
   Its warm amber lamps light ribbed basalt-ceramic storage pods on bronze cradles,
   while breached seals and popped lids leave a clear central floor away from the keeper and guest rooms.
+  A single permanent Relay roach occupies that storeroom floor,
+  kept out of sight from the keeper, common room, and bedrooms,
+  and the locked cellar below stages the rest of the permanent infestation across its descent, charge lane, fin gallery, and vault
+  (see [Enemies](enemies.md#encounter-design) and [Gameplay Data](gameplay-data.md#place-variants)).
   A framed, sealed cellar hatch anchors the south end of the storeroom,
   with its interaction and return coordinates recorded in [the crossing module](../../src/crossing/crossing.rs)
   and its layout measurements in [the Blender workflow](../contributing/blender_workflow.md#crossing-inn-storeroom).

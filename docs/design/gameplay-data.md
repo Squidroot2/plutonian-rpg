@@ -190,6 +190,12 @@ The field defaults to false,
 so existing placements remain disposable population creatures.
 Cavern quest credit follows the Hushcap encounter IDs declared in `src/quest.rs`;
 keep those IDs and their Mycelium drops when editing quest encounters.
+Crossing Inn infestation encounters in the Surface storeroom and `Area::InnCellar` set `consequential: true` and `group: Some(InnInfestation)`.
+Boot validation and `plutonian-validate` verify that every `Area::InnCellar` encounter belongs to `InnInfestation`,
+every member is consequential,
+the Surface side places one ordinary `relay_roach`,
+and the cellar uses roach-family archetypes only.
+Adding, removing, or retuning `InnInfestation` entries in `data/world/catalog.placement.ron` automatically updates `Placements::inn_infestation_roster`.
 
 ### Edit Nivalis guard posts
 

@@ -799,6 +799,8 @@ fn ground_encounters(
         &GroundMovement,
         &mut Transform,
         Option<&mut MeleePursuit>,
+        Option<&mut crate::charger_roach::ChargerPursuit>,
+        Option<&mut crate::spitter_roach::SpitterPursuit>,
     )>,
 ) {
     let filter = SpatialQueryFilter::from_excluded_entities(
@@ -806,11 +808,19 @@ fn ground_encounters(
             .iter()
             .chain(scope.exclude_other_colliders(colliders.iter())),
     );
-    for (owner, movement, mut transform, pursuit) in &mut enemies {
+    for (owner, movement, mut transform, pursuit, charger, spitter) in &mut enemies {
         if !scope.owns(owner) {
             continue;
         }
-        ground_encounter(&spatial, &filter, movement, &mut transform, pursuit);
+        ground_encounter(
+            &spatial,
+            &filter,
+            movement,
+            &mut transform,
+            pursuit,
+            charger,
+            spitter,
+        );
     }
 }
 
@@ -826,15 +836,29 @@ pub(crate) fn ground_new_encounters(
         )>,
     >,
     mut enemies: Query<
-        (&GroundMovement, &mut Transform, Option<&mut MeleePursuit>),
+        (
+            &GroundMovement,
+            &mut Transform,
+            Option<&mut MeleePursuit>,
+            Option<&mut crate::charger_roach::ChargerPursuit>,
+            Option<&mut crate::spitter_roach::SpitterPursuit>,
+        ),
         With<RenewedEncounter>,
     >,
     entities: Query<Entity, With<RenewedEncounter>>,
     mut commands: Commands,
 ) {
     let filter = SpatialQueryFilter::from_excluded_entities(actors.iter());
-    for (movement, mut transform, pursuit) in &mut enemies {
-        ground_encounter(&spatial, &filter, movement, &mut transform, pursuit);
+    for (movement, mut transform, pursuit, charger, spitter) in &mut enemies {
+        ground_encounter(
+            &spatial,
+            &filter,
+            movement,
+            &mut transform,
+            pursuit,
+            charger,
+            spitter,
+        );
     }
     for entity in &entities {
         commands.entity(entity).remove::<RenewedEncounter>();
@@ -847,6 +871,8 @@ fn ground_encounter(
     movement: &GroundMovement,
     transform: &mut Transform,
     pursuit: Option<Mut<MeleePursuit>>,
+    charger: Option<Mut<crate::charger_roach::ChargerPursuit>>,
+    spitter: Option<Mut<crate::spitter_roach::SpitterPursuit>>,
 ) {
     let origin = transform.translation + Vec3::Y * ENCOUNTER_GROUND_PROBE_HEIGHT;
     if let Some(y) = walkable_height(
@@ -859,6 +885,12 @@ fn ground_encounter(
         transform.translation.y = y;
         if let Some(mut pursuit) = pursuit {
             pursuit.home.translation = transform.translation;
+        }
+        if let Some(mut charger) = charger {
+            charger.set_home(transform.translation);
+        }
+        if let Some(mut spitter) = spitter {
+            spitter.set_home(transform.translation);
         }
     }
 }

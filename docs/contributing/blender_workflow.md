@@ -344,7 +344,7 @@ All positions below are Bevy world coordinates in metres.
 - An open doorway at `(-98.5, -1.46, 502.6)` (`Z = 501.2` to `504.0`, `3.2 m` clear height) links the common room directly to the storeroom north of the keeper's counter.
 - Keep the central fight floor clear within `X = -96.4` to `-88.9`,
   `Z = 502.4` to `510.5`,
-  and reserve `(-92.0, -1.46, 508.0)` (adding the Relay roach ground offset) for the single ordinary roach,
+  and reserve `(-90.8, -1.46, 506.8)` (adding the Relay roach ground offset) for the single ordinary roach,
   which keeps it beyond sight range and behind solid walls from the keeper and all three bedrooms.
 - The framed sealed cellar hatch sits at `INN_CELLAR_HATCH` (`(-92.5, -1.46, 512.2)` in [the crossing module](../../src/crossing/crossing.rs)),
   with `INN_CELLAR_HATCH_RETURN` at `(-92.5, -1.46, 509.8)` facing north (`yaw = 0.0`) on the clear floor `2.4 m` in front of the hatch and `1.2 m` aisles passing both sides of the coaming.
