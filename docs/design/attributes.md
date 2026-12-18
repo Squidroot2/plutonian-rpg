@@ -377,7 +377,7 @@ Attach the following components to the player root entity, alongside
 | `CharacterProgress` | Character level and unspent points |
 | `Health` | Current and maximum HP on the shared fractional pool |
 | `HealthRecovery` | HP per second and the post-hit wait |
-| `Stamina` | Current and maximum stamina and the full recovery rate, on the shared pool |
+| `Stamina` | Current and maximum stamina and the standing and walking recovery rates, on the shared pool |
 | `Uumma` | Current and maximum Uumma and its recovery rate, on the shared pool |
 | `MovementCosts` | Derived jump and dodge costs |
 | `CarryLimits` | Derived carrying capacity and walk-only weight limit |
@@ -399,8 +399,8 @@ The shared recovery system continues to query `Health` and
 
 | Schedule | Work |
 | --- | --- |
-| `Update`, before `CombatSystems::Detect` | Synchronize capabilities for ranks committed by a successful sleep. Chain these systems so weapon detection reads the updated values when play resumes. |
-| `FixedUpdate` | Movement reads `MovementCosts` and `CarryLimits` and spends or recovers `Stamina`. Keep the existing grounded, action, and walk-pace checks for stamina recovery. Health recovery uses `Time<Fixed>` and recovers fractionally into the shared pool on living actors; Uumma recovers the same way and shares health's post-hit wait. A fixed tick uses the latest committed values. |
+| `Update`, before `CombatSystems::Detect` | Synchronize capabilities for ranks committed by a successful sleep. Chain these systems so weapon detection reads the updated values when play resumes. While a developer movement trial is active, capability sync leaves the player's stamina untouched and the chained player tuning sync owns it, so a smaller shipped maximum never clamps a trial balance. |
+| `FixedUpdate` | Movement reads `MovementCosts` and `CarryLimits`, applies any active developer trial tuning to the player's stamina, and spends or recovers `Stamina`. Keep the existing grounded, action, and walk-pace checks for stamina recovery. Health recovery uses `Time<Fixed>` and recovers fractionally into the shared pool on living actors; Uumma recovers the same way and shares health's post-hit wait. A fixed tick uses the latest committed values. |
 | `Update`, `CombatSystems::Detect` | Weapon detection uses the same dodge cost and carrying limits as movement. At contact, scale that hand's base weapon damage and emit the existing `Hit` message. |
 | `Update`, `CombatSystems::Resolve` | Shared combat applies defense and hit protection, emits `ConfirmedHit`, resets the recovery wait on a damaging hit, and marks deaths. |
 | `Update`, after `CombatSystems::Resolve` | Award XP and apply level gains before saving or refreshing the Character panel. |

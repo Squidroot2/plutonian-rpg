@@ -44,6 +44,71 @@ so newly authored items are available without a UI change.
 Grants use the normal inventory rules for stacks and unique items.
 Both ranks and items persist through normal saves.
 
+## Movement tuning trials
+
+The movement section lets a tester compare the shipped gait speeds,
+stamina pool, sprint drain and recovery values
+with the candidate settings measured by the balance simulator,
+without rebuilding the game.
+The trial selector cycles through the shipped settings
+and the three simulator reference trials:
+speeds only,
+a raised flat sprint drain,
+and sprint efficiency with flatter pool growth
+and Endurance-discounted sprint cost.
+The efficiency trial is free at maximum Endurance,
+while the other trials keep a constant drain at every rank.
+Adjusting any speed, drain or recovery value
+turns the active trial into a custom trial
+until the values match a named preset again.
+Speeds step by 0.5 m/s,
+sprint drain by 1 stamina/s,
+and recovery by half a second of refill time.
+Pressing Right always raises recovery,
+so it shortens the walking or standing refill time.
+Every edit is clamped to ranges the travel validation accepts
+and applied by the same observer pattern as rank edits;
+a step past a limit leaves the candidate unchanged.
+The start-gait row sets whether matching movement begins at walk or run,
+and the reset row returns every value,
+including the start gait, to shipped tuning.
+
+The tuning values live in the shared travel candidate
+used by the simulator report,
+so a trial selected at matching Endurance ranks
+reproduces the report's pool, drain, recovery and gait speeds.
+Only the player's speeds, sprint drain and stamina pool follow the trial.
+Health, Uumma, NPC movement, aiming and blocking speeds,
+burden limits and every grounding and airborne rule stay shipped,
+and a meal's stamina bonus is set aside while a trial is active
+because the simulator cases assume no bonuses.
+Switching trials preserves the current stamina balance up to the new maximum
+and never grants a free refill.
+Free sprinting is shown as FREE in the live readout
+and remains available on an empty bar;
+leaving a free trial on an empty bar exhausts sprinting again
+until the sprint input is freshly pressed.
+The readout shows the active trial,
+actual horizontal speed,
+current gait,
+current and maximum stamina,
+effective sprint drain,
+and walking and standing recovery rates with units,
+while the panel stays at the screen edge with movement live.
+
+Overrides survive closing the panel,
+so a tester can play unobstructed with a trial running.
+Resetting the tuning row,
+starting a fresh run,
+loading a checkpoint,
+or returning to the title screen clears them.
+They are never written to a save or to player configuration,
+while ordinary rank and item edits keep their normal save behaviour.
+Animation playback and footstep cadence follow the tuned gait speeds
+for the player alone,
+so foot sliding during a trial reflects the trial speeds
+rather than the shipped animation rates.
+
 The [overlay](../../src/ui/developer.rs) translates keyboard choices into edits
 that an observer applies to the living player.
 See the [controls guide](../guide/controls.md#developer-menu) for shortcuts.

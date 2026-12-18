@@ -24,9 +24,9 @@ pub(crate) use super::movement::in_recovery_bounds;
 #[cfg(test)]
 use super::movement::{AIR_CONTROL_ACCEL_MPS2, SPRINT_SPEED};
 pub(crate) use super::movement::{
-    DODGE_KEY, Dodge, MovementInput, PLAYER_COLLIDER_LENGTH, PLAYER_COLLIDER_RADIUS,
-    PLAYER_GROUND_OFFSET, Pace, SPRINT_STAMINA_PER_SECOND, Stamina, WALK_STAMINA_RECOVERY_FACTOR,
-    face_camera, input, movement,
+    DODGE_KEY, Dodge, MovementInput, MovementTuning, PLAYER_COLLIDER_LENGTH,
+    PLAYER_COLLIDER_RADIUS, PLAYER_GROUND_OFFSET, Pace, SPRINT_STAMINA_PER_SECOND, Stamina,
+    TuningField, WALK_STAMINA_RECOVERY_FACTOR, face_camera, input, movement,
 };
 use super::movement::{FootstepCadence, footsteps};
 pub(crate) use animation::{
@@ -47,6 +47,7 @@ pub struct PlayerPlugin;
 impl Plugin for PlayerPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<MovementInput>()
+            .init_resource::<MovementTuning>()
             .add_systems(OnEnter(GameState::Paused), freeze)
             .add_systems(OnEnter(GameState::Looting), freeze)
             .add_systems(OnEnter(GameState::Storage), freeze)
@@ -167,8 +168,8 @@ pub struct Player {
     pub velocity: Vec3,
     pub grounded: bool,
     pub(crate) pace: Pace,
-    pub(super) run_enabled: bool,
-    pub(super) sprint_exhausted: bool,
+    pub(crate) run_enabled: bool,
+    pub(crate) sprint_exhausted: bool,
     pub(super) jumping: bool,
     pub(super) movement_direction: Vec2,
 }
@@ -1265,5 +1266,98 @@ mod tests {
         assert!(is_grounded(&app, player));
         tick(&mut app, 2);
         assert_eq!(pace_of(&app, player), Pace::Walk);
+    }
+
+    #[test]
+    fn tuned_reference_trial_reproduces_simulator_speeds_drain_and_recovery() {
+        use crate::{
+            attributes::{AttributeId, AttributeRanks},
+            travel::TravelCandidate,
+        };
+        use az::CheckedAs;
+
+        let (mut app, player) = test_app_big_floor();
+        let candidate = TravelCandidate::reference_flat_drain();
+        let case = candidate.case(50).expect("reference case builds");
+        let step_seconds = STEP.as_secs_f64();
+        let speed_of = |value: f64| value.checked_as::<f32>().expect("trial speeds fit in f32");
+        app.world_mut()
+            .insert_resource(MovementTuning::from_candidate(candidate));
+        app.world_mut()
+            .entity_mut(player)
+            .insert(AttributeRanks::default().with_rank(AttributeId::Endurance, 50));
+        tick(&mut app, 1);
+        assert_eq!(
+            app.world()
+                .get::<Stamina>(player)
+                .expect("stamina")
+                .maximum(),
+            case.stamina_pool,
+            "movement must apply the trial pool at matching Endurance"
+        );
+        let set_stamina = |app: &mut App, value: f64| {
+            app.world_mut()
+                .get_mut::<Stamina>(player)
+                .expect("stamina")
+                .set_current(value);
+        };
+
+        press(&mut app, &[KeyCode::KeyW]);
+        tick(&mut app, 3);
+        assert_eq!(pace_of(&app, player), Pace::Walk);
+        assert!(
+            (horizontal(&app, player).length() - speed_of(candidate.walk_speed_mps)).abs() < 0.01,
+            "steady walk speed must match the simulator trial"
+        );
+
+        app.world_mut().actor_data_mut::<Player>().run_enabled = true;
+        tick(&mut app, 3);
+        assert_eq!(pace_of(&app, player), Pace::Run);
+        assert!(
+            (horizontal(&app, player).length() - speed_of(candidate.run_speed_mps)).abs() < 0.01,
+            "steady run speed must match the simulator trial"
+        );
+
+        set_stamina(&mut app, case.stamina_pool);
+        press(&mut app, &[KeyCode::ShiftLeft]);
+        tick(&mut app, 64);
+        assert_eq!(pace_of(&app, player), Pace::Sprint);
+        assert!(
+            (horizontal(&app, player).length() - speed_of(candidate.sprint_speed_mps)).abs() < 0.01,
+            "steady sprint speed must match the simulator trial"
+        );
+        let expected_after_sprint =
+            case.stamina_pool - case.sprint_drain_per_second * (64.0 * step_seconds);
+        assert!(
+            (stamina(&app, player) - expected_after_sprint).abs()
+                <= case.sprint_drain_per_second * step_seconds + f64::EPSILON,
+            "one second of sprint drain {} vs measured {}",
+            case.sprint_drain_per_second * (64.0 * step_seconds),
+            case.stamina_pool - stamina(&app, player)
+        );
+
+        release(&mut app, KeyCode::ShiftLeft);
+        app.world_mut().actor_data_mut::<Player>().run_enabled = false;
+        set_stamina(&mut app, 0.0);
+        tick(&mut app, 64);
+        assert_eq!(pace_of(&app, player), Pace::Walk);
+        assert!(
+            (stamina(&app, player) - case.walking_recovery_per_second * (64.0 * step_seconds))
+                .abs()
+                <= case.walking_recovery_per_second * step_seconds + f64::EPSILON,
+            "one second of walking recovery vs measured {}",
+            stamina(&app, player)
+        );
+
+        release(&mut app, KeyCode::KeyW);
+        set_stamina(&mut app, 0.0);
+        tick(&mut app, 64);
+        assert!(
+            (stamina(&app, player) - case.standing_recovery_per_second * (64.0 * step_seconds))
+                .abs()
+                <= case.standing_recovery_per_second * step_seconds + f64::EPSILON,
+            "one second of standing recovery vs measured {}",
+            stamina(&app, player)
+        );
     }
 }

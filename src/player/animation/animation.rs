@@ -1,5 +1,5 @@
 use super::super::{
-    Dodge, MovementInput, Pace,
+    Dodge, MovementInput, MovementTuning, Pace,
     movement::{DODGE_ANIMATION_BLEND, LOCOMOTION_ANIMATION_BLEND, RUN_SPEED, WALK_SPEED},
 };
 use crate::{
@@ -252,12 +252,19 @@ impl Gait {
     }
 
     pub(crate) fn playback_speed(self, pace: Pace, aiming: bool, blocking: bool) -> f32 {
+        self.playback_speed_at(pace.speed(), aiming, blocking)
+    }
+
+    /// Playback for a gait moving at `pace_speed`, so a developer tuning
+    /// trial keeps its gait cadence matched to its ground speed. Aiming
+    /// and blocking keep their shipped dedicated speeds.
+    pub(crate) fn playback_speed_at(self, pace_speed: f32, aiming: bool, blocking: bool) -> f32 {
         match self {
             Self::Idle | Self::Jump => 1.0,
             _ if blocking => crate::blocking::BLOCK_SPEED_MPS / WALK_SPEED,
             _ if aiming => AIM_SPEED_MPS / WALK_SPEED,
-            Self::Run => pace.speed() / RUN_SPEED,
-            _ => pace.speed() / WALK_SPEED,
+            Self::Run => pace_speed / RUN_SPEED,
+            _ => pace_speed / WALK_SPEED,
         }
     }
 }
@@ -620,6 +627,7 @@ pub(crate) fn bind_actor_animation(
 pub(crate) fn animate(
     items: Res<Items>,
     library: Res<AnimationLibrary>,
+    tuning: Option<Res<MovementTuning>>,
     actors: Query<
         (
             &Equipment,
@@ -661,11 +669,11 @@ pub(crate) fn animate(
         let blocking = block.is_some_and(|b| b.is_raising_or_blocking());
         let (gait, speed, dodging) = if let Some((player, dodge)) = player {
             let gait = Gait::for_player(player, carry.is_none() && !has_shield && !fists_drawn);
-            (
-                gait,
-                gait.playback_speed(player.pace, aiming, blocking),
-                dodge.active(),
-            )
+            let speed = tuning.as_deref().map_or_else(
+                || gait.playback_speed(player.pace, aiming, blocking),
+                |tuning| gait.playback_speed_at(tuning.speed(player.pace), aiming, blocking),
+            );
+            (gait, speed, dodge.active())
         } else {
             let (gait, speed) = npc_gait.copied().unwrap_or_default().playback();
             (gait, speed, false)

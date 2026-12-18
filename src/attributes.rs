@@ -5,7 +5,7 @@ use crate::{
     experience::{Experience, ExperienceUpdates},
     food::Meal,
     inventory::HECTOGRAMS_PER_KILOGRAM,
-    player::{CharacterProgress, Player, Stamina},
+    player::{CharacterProgress, MovementTuning, Player, Stamina},
     ui::{
         format_weight_kg,
         menu_ui::{MenuTab, PlayerMenu},
@@ -478,7 +478,12 @@ impl Plugin for AttributesPlugin {
         app.add_message::<SpendAttribute>()
             .add_systems(
                 Update,
-                (apply_spends, sync_capabilities, sync_focus)
+                (
+                    apply_spends,
+                    sync_capabilities,
+                    sync_player_tuning,
+                    sync_focus,
+                )
                     .chain()
                     .in_set(AttributeUpdates)
                     .before(CombatSystems::Detect)
@@ -537,15 +542,21 @@ pub(crate) struct DerivedPools {
 
 impl DerivedPoolsItem<'_, '_> {
     pub(crate) fn apply(&mut self, effects: &AttributeEffects) {
+        self.apply_without_stamina(effects);
+        if self.stamina.tuning() != (effects.stamina, effects.stamina_per_second) {
+            self.stamina
+                .set_tuning(effects.stamina, effects.stamina_per_second);
+        }
+    }
+
+    /// Everything except stamina, for an actor whose stamina tuning is
+    /// owned elsewhere (an active developer movement trial on the player).
+    pub(crate) fn apply_without_stamina(&mut self, effects: &AttributeEffects) {
         if self.health.maximum() != effects.health {
             self.health.set_maximum(effects.health);
         }
         if self.recovery.rate() != effects.health_per_second {
             self.recovery.set_rate(effects.health_per_second);
-        }
-        if self.stamina.tuning() != (effects.stamina, effects.stamina_per_second) {
-            self.stamina
-                .set_tuning(effects.stamina, effects.stamina_per_second);
         }
         if let Some(pool) = &mut self.uumma
             && pool.tuning() != (effects.uumma, effects.uumma_per_second)
@@ -557,9 +568,11 @@ impl DerivedPoolsItem<'_, '_> {
 }
 
 fn sync_capabilities(
+    tuning: Option<Res<MovementTuning>>,
     mut actors: Query<
         (
             &AttributeRanks,
+            Option<&Player>,
             Option<&Meal>,
             DerivedPools,
             &mut MovementCosts,
@@ -574,6 +587,7 @@ fn sync_capabilities(
 ) {
     for (
         ranks,
+        player,
         meal,
         mut pools,
         mut costs,
@@ -585,13 +599,50 @@ fn sync_capabilities(
     ) in &mut actors
     {
         let effect = ranks.effects().with_meal(meal.copied().unwrap_or_default());
-        pools.apply(&effect);
+        // While a developer trial owns the player's stamina, the shipped
+        // write must not touch it: lowering the maximum to a smaller
+        // shipped pool would clamp a trial balance that `Pool` cannot
+        // restore when the trial maximum is raised again below.
+        let trial_active =
+            player.is_some() && tuning.as_deref().is_some_and(|tuning| tuning.is_active());
+        if trial_active {
+            pools.apply_without_stamina(&effect);
+        } else {
+            pools.apply(&effect);
+        }
         costs.set_if_neq(effect.costs);
         carry.set_if_neq(effect.carry);
         melee.set_if_neq(effect.melee);
         ranged.set_if_neq(effect.ranged);
         block_cost.set_if_neq(effect.block_cost);
         price.set_if_neq(effect.price);
+    }
+}
+
+/// Resize the player's stamina from an active developer movement trial
+/// after the shipped derivation above. While a trial is live,
+/// `sync_capabilities` leaves the player's stamina untouched, so this
+/// system owns that one component; trial edits themselves are applied
+/// immediately by the developer observer. The `Changed<AttributeRanks>`
+/// gate plus the shared-reference check keep idle frames from taking
+/// `&mut Stamina` and bumping its change tick.
+fn sync_player_tuning(
+    tuning: Option<Res<MovementTuning>>,
+    mut players: Query<
+        (&AttributeRanks, &mut Stamina),
+        (With<Player>, Without<Dead>, Changed<AttributeRanks>),
+    >,
+) {
+    let Some(tuning) = tuning else {
+        return;
+    };
+    if !tuning.is_active() {
+        return;
+    }
+    for (ranks, mut stamina) in &mut players {
+        if tuning.needs_stamina_sync(ranks, &stamina) {
+            tuning.apply_stamina(ranks, &mut stamina);
+        }
     }
 }
 
@@ -1407,6 +1458,72 @@ mod tests {
                 .expect("movement costs")
                 .dodge,
             0.0
+        );
+    }
+
+    #[test]
+    fn active_tuning_trial_resizes_only_the_player_stamina_pool() {
+        use crate::travel::TravelCandidate;
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin, AttributesPlugin))
+            .insert_state(GameState::Playing)
+            .init_resource::<PlayerMenu>();
+        let player = app.world_mut().spawn(Player::default()).id();
+        app.world_mut()
+            .insert_resource(MovementTuning::from_candidate(
+                TravelCandidate::reference_endurance_efficiency(),
+            ));
+        let ranks_50 = AttributeRanks::default().with_rank(AttributeId::Endurance, 50);
+        app.world_mut().entity_mut(player).insert(ranks_50.clone());
+        app.world_mut()
+            .get_mut::<Stamina>(player)
+            .expect("player stamina")
+            .set_current(80.0);
+        app.update();
+        let stamina = app.world().get::<Stamina>(player).expect("player stamina");
+        let trial_pool = TravelCandidate::reference_endurance_efficiency().stamina_pool(50);
+        assert_eq!(stamina.maximum(), trial_pool);
+        assert_eq!(stamina.current(), 80.0, "resizing preserves the balance");
+
+        // Below rank 10 the efficiency pool exceeds the shipped pool, so
+        // a shipped-derivation write would clamp a full trial bar down
+        // to the shipped cap and lose the difference for good.
+        let efficiency = TravelCandidate::reference_endurance_efficiency();
+        let ranks_1 = AttributeRanks::default().with_rank(AttributeId::Endurance, 1);
+        let trial_pool_1 = efficiency.stamina_pool(1);
+        let shipped_pool_1 = ranks_1.effects().stamina;
+        assert!(
+            trial_pool_1 > shipped_pool_1,
+            "this scenario needs a trial pool above the shipped pool"
+        );
+        app.world_mut().entity_mut(player).insert(ranks_1.clone());
+        app.update();
+        app.world_mut()
+            .get_mut::<Stamina>(player)
+            .expect("player stamina")
+            .set_current(trial_pool_1);
+        app.world_mut().entity_mut(player).insert(ranks_1);
+        app.update();
+        let stamina = app.world().get::<Stamina>(player).expect("player stamina");
+        assert_eq!(stamina.maximum(), trial_pool_1);
+        assert_eq!(
+            stamina.current(),
+            trial_pool_1,
+            "a rank re-sync during the trial must not clamp to the shipped cap"
+        );
+
+        app.world_mut().insert_resource(MovementTuning::default());
+        app.world_mut().entity_mut(player).insert(ranks_50);
+        app.update();
+        let stamina = app.world().get::<Stamina>(player).expect("player stamina");
+        assert_eq!(
+            stamina.maximum(),
+            AttributeRanks::default()
+                .with_rank(AttributeId::Endurance, 50)
+                .effects()
+                .stamina,
+            "shipped tuning leaves the ordinary derivation in charge"
         );
     }
 
