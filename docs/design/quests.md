@@ -275,6 +275,44 @@ and no doom notice fires.
 The in-world placement is ambient only:
 neither Nemi's nor the caravan's own dialogue is changed by the auditor's arrival in Nivalis.
 
+## Something in the Stores
+
+The innkeeper offers *Something in the Stores* by dialogue.
+The keeper knows the full extent of the infestation,
+warns travelers against staying the night,
+and explains the east storeroom and the locked cellar below it.
+Hearing the briefing starts nothing — leaving the conversation is a refusal,
+and the offer stays open.
+Accepting hands over the single cellar key exactly once;
+a pack too full for the key keeps the offer open instead of starting a job with no way below.
+The keeper is an ordinary depended-on NPC, not critical:
+their death hides the quest before acceptance,
+fails it while active — even after the last kill, before the report —
+and leaves a completed quest intact, with no doom notice.
+Looting the key from the keeper's corpse still opens the cellar,
+but it cannot restore the quest their death hid or failed.
+
+Progress derives from the authored infestation roster in
+`data/world/catalog.placement.ron` (`Placements::inn_infestation_roster`),
+so composition and tuning change without rewriting the quest.
+The single storeroom roach counts even when killed before the quest is accepted,
+and every designated cellar defeat is required in any order.
+Defeats are credited from persistent encounter facts —
+the live journal's credited set during play,
+rebuilt at session start from the resident corpses,
+the absent-Area records, and the checkpoint's encounter records —
+so travel between the Surface and `Area::InnCellar`,
+sleep, and checkpoint rollback all agree on what has fallen.
+No separate defeat set is saved.
+The journal objectives give directions for the storeroom,
+the staged cellar, and the return.
+The last cellar defeat makes the return current;
+only the report to the living keeper completes the quest,
+awards the catalog XP once,
+and turns the completion text into the standing offer of the open guest room, free of charge.
+Bed gating on that completion is the follow-on inn work.
+The keeper's sightings topic and the auditor's next-day visit stay available independently.
+
 ## The Worm Nest
 
 Discovering the surface `worm_nest` cove activates `worm_nest` (`The Worm Nest`) in Outpost runs
@@ -322,7 +360,8 @@ invalid quest references, unknown NPC dependencies, missing or zero `completion_
 of persistent transitions.
 The shipped catalog also requires the IDs `last_light`, `old_relay`, `relight_beacon`,
 `contain_the_hushcaps`, `tovans_mycelium`, `tovans_crafting`, `learn_to_cook`, `worm_nest`,
-`second_light`, `rest_before_the_relay`, `auditor_meeting`, `inn_debrief`, and `greet_the_caravan`.
+`second_light`, `rest_before_the_relay`, `auditor_meeting`, `inn_debrief`, `greet_the_caravan`,
+and `inn_infestation`.
 Keep these definitions unless the runtime's required-ID check is deliberately changed.
 
 `outpost_only: true` prevents a quest from activating or settling outside the

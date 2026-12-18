@@ -193,6 +193,37 @@
             name: "Innkeeper",
             topics: [
                 (id: "sightings", label: "What have travelers seen out on the ice?", reply: Text("A drover saw a light matching her pace, even when she stopped to listen. The next party swore they heard wagon bells with nobody ahead of them. I keep their accounts. If you saw something on the way here, tell me while it’s fresh.")),
+                // Quest topic IDs must match the registrations in register_topics in
+                // src/crossing/caravan.rs.
+                (id: "ask_infestation", label: "What has been moving in the stores and cellar?", reply: Quest),
+                (id: "accept_infestation", label: "I'll clear the stores and the cellar.", reply: Quest),
+                (id: "report_infestation", label: "The stores and the cellar are clear.", reply: Quest),
+            ],
+            replies: [
+                (
+                    id: "infestation_briefed",
+                    text: "Then I'll say it plainly, because nobody should stay the night here not knowing. One ordinary roach holds my east storeroom, among the breached pods. Below it, behind a locked hatch in the storeroom floor, the cellar is worse — a pair at the entry, a Charger alone in the charge lane, Spitters behind the cooling fins, and a mixed vault at the far end. I know the whole of it because the sounds come up through the floorboards every night.\n\nI will not pretend one dead roach ends it. If you take the job, take the cellar key too, and clear the storeroom and every roach below. Come back and tell me when it's done, and the open guest room is yours, free of charge, for as long as you need it.",
+                ),
+                (
+                    id: "infestation_accepted",
+                    text: "Then take the cellar key — it opens the storeroom hatch. One roach in the storeroom, and every last one in the cellar below. Mind the Charger: it braces, then it rushes, and it does not stop for prompting. Clear it all, then come back and tell me. The guest room stays open to you, free of charge.\n\nQUEST STARTED / SOMETHING IN THE STORES",
+                ),
+                (
+                    id: "infestation_key_bag_full",
+                    text: "I won't start you on a job you can't get below for. Your pack is full — make room, and I'll put the cellar key in your hand.",
+                ),
+                (
+                    id: "infestation_still_storeroom",
+                    text: "Not yet, by the sound of it. The storeroom is mine to worry about first — one ordinary roach on that clear floor, east of my counter. Deal with it, then take the hatch down.",
+                ),
+                (
+                    id: "infestation_still_cellar",
+                    text: "The storeroom, then. But below the hatch there are still roaches moving — the entry pair, the Charger, the Spitters, the vault. Every one of them, in whatever order you meet them. Only then is my inn clear.",
+                ),
+                (
+                    id: "infestation_reported",
+                    text: "Every last one? The storeroom quiet and the cellar silent... I have listened to that floor every night since they moved in. Thank you. The open guest room is yours now, free of charge, whenever you need a bed — no more talk of paying me while roaches keep house under my floor. Rest easy in it.\n\nQUEST COMPLETE / SOMETHING IN THE STORES",
+                ),
             ],
         ),
     ],

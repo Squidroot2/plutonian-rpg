@@ -47,6 +47,20 @@ impl Snapshot {
             .map(|(&id, _)| id)
     }
 
+    /// The authored IDs of every placed encounter this checkpoint
+    /// records dead, for reconciling quest progress with the world a
+    /// restore rebuilds.
+    pub(crate) fn dead_added_encounters(&self) -> BTreeSet<ContentId> {
+        self.encounters
+            .iter()
+            .filter(|(_, actor)| actor.actor.dead)
+            .filter_map(|(id, _)| match id {
+                EncounterId::Added(content) => Some(*content),
+                EncounterId::Guard(_) => None,
+            })
+            .collect()
+    }
+
     pub(crate) fn player_loadout(&self) -> (Inventory, Equipment) {
         (self.inventory.clone(), self.equipment.clone())
     }

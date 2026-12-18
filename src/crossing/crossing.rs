@@ -15,7 +15,10 @@ pub(crate) use caravan::{
     OVERLOOK_LOCATION_ID, VELLIK_LEGS, WAGON_WHEEL_PREFIX, sync_crossing_discoveries,
 };
 #[cfg(test)]
-pub(crate) use caravan::{handover_cellar_key, register_topics};
+pub(crate) use caravan::{
+    accept_infestation, ask_about_infestation, handover_cellar_key, register_topics,
+    report_infestation,
+};
 
 use crate::{
     GameState,
@@ -145,7 +148,18 @@ impl Plugin for CrossingPlugin {
                 caravan::withdraw_issued_cellar_key
                     .run_if(in_state(GameState::Playing))
                     .after(crate::interaction::InteractionSystems),
+                caravan::record_inn_defeats
+                    .run_if(in_state(GameState::Playing))
+                    .after(crate::combat::CombatSystems::Resolve)
+                    .before(crate::experience::ExperienceUpdates),
             ),
+        );
+        app.add_systems(
+            OnTransition {
+                exited: GameState::Loading,
+                entered: GameState::Playing,
+            },
+            caravan::sync_inn_defeats,
         );
         super::overlook::register(app);
         app.add_observer(spawn_crossing)

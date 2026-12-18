@@ -1,7 +1,7 @@
 use crate::{
     GameState,
     combat::{ActorDefeated, CombatSystems, Dead, Health},
-    content::{ContentId, ItemKind, NpcId},
+    content::{ContentId, InnInfestationRoster, ItemKind, NpcId},
     crafting::Crafted,
     dialogue::{Dialogue, DialogueCatalog, DialogueRegistry, NoticeId},
     experience::ExperienceUpdates,
@@ -30,6 +30,7 @@ pub(crate) const REST_BEFORE_THE_RELAY: &str = "rest_before_the_relay";
 pub(crate) const AUDITOR_MEETING: &str = "auditor_meeting";
 pub(crate) const INN_DEBRIEF: &str = "inn_debrief";
 pub(crate) const GREET_THE_CARAVAN: &str = "greet_the_caravan";
+pub(crate) const INN_INFESTATION: &str = "inn_infestation";
 /// Encounter IDs eligible for the cavern quest.
 pub(crate) const CAVERN_HUSHCAP_IDS: [ContentId; 8] = [
     ContentId::new("cave_first_west_hushcap"),
@@ -104,6 +105,11 @@ pub(crate) enum QuestAction {
     GreetedTovan,
     GreetedOrla,
     ReceivedCellarKey,
+    AskedAboutInfestation,
+    AcceptedInnInfestation,
+    DefeatedInnStoreroomRoach,
+    ClearedInnCellarRoaches,
+    ReportedInnInfestation,
 }
 
 #[derive(Clone, Deserialize, PartialEq, Eq)]
@@ -391,6 +397,7 @@ impl QuestCatalog {
             AUDITOR_MEETING,
             INN_DEBRIEF,
             GREET_THE_CARAVAN,
+            INN_INFESTATION,
         ] {
             if !ids.contains(required) {
                 return Err(format!("The quest catalog is missing {required}"));
@@ -514,6 +521,13 @@ pub(crate) struct QuestJournal {
     dead_npcs: BTreeSet<NpcId>,
     pending_completion_xp: u64,
     cavern_defeats: BTreeSet<ContentId>,
+    /// Inn infestation defeats credited this session, derived from the
+    /// placement roster. Runtime-only on purpose: the defeats themselves
+    /// persist as consequential encounter records, and a restored
+    /// journal rebuilds this set from those facts (see
+    /// [`Self::sync_inn_defeats`]) instead of carrying a second copy
+    /// in the save.
+    inn_defeats: BTreeSet<ContentId>,
     /// Tracked quest IDs in tracking order, oldest first.
     /// Each entry was active when tracked; terminal quests are removed
     /// as actions settle. Bed checkpoints persist this list, and
@@ -540,6 +554,7 @@ impl Default for QuestJournal {
             dead_npcs: BTreeSet::new(),
             pending_completion_xp: 0,
             cavern_defeats: BTreeSet::new(),
+            inn_defeats: BTreeSet::new(),
             tracked: Vec::new(),
             auto_track: true,
             revision: INITIAL_REVISION,
@@ -816,6 +831,63 @@ impl QuestJournal {
 
     pub(crate) fn cavern_defeat_count(&self) -> usize {
         self.cavern_defeats.len()
+    }
+
+    /// Credit one inn infestation defeat against the authored roster.
+    /// Unlike the cavern count, defeats count before the quest is
+    /// accepted, so an early storeroom kill is remembered when the
+    /// keeper's offer is taken later. Duplicates and encounters
+    /// outside the roster change nothing. Completing the storeroom
+    /// roach or the whole cellar roster records the matching
+    /// aggregate action the quest objectives settle on.
+    pub(crate) fn credit_inn_defeat(&mut self, id: ContentId, roster: &InnInfestationRoster) {
+        if !roster.contains(id) || !self.inn_defeats.insert(id) {
+            return;
+        }
+        self.record_inn_aggregates(roster);
+    }
+
+    /// Replace the credited inn defeats with the roster members among
+    /// `defeated`, then record any aggregates that now hold. Session
+    /// restore calls this with the persistent encounter facts (the
+    /// resident corpses, the absent-Area records, and the checkpoint's
+    /// encounter records) so checkpoint rollback and reload agree
+    /// with the world the player actually returns to.
+    pub(crate) fn sync_inn_defeats(
+        &mut self,
+        defeated: &BTreeSet<ContentId>,
+        roster: &InnInfestationRoster,
+    ) {
+        self.inn_defeats = roster
+            .all()
+            .filter(|id| defeated.contains(id))
+            .collect::<BTreeSet<_>>();
+        self.record_inn_aggregates(roster);
+    }
+
+    fn record_inn_aggregates(&mut self, roster: &InnInfestationRoster) {
+        if self.inn_defeats.contains(&roster.storeroom())
+            && !self.has_occurred(QuestAction::DefeatedInnStoreroomRoach)
+        {
+            self.record(QuestAction::DefeatedInnStoreroomRoach);
+        }
+        if roster.cellar_cleared(&self.inn_defeats)
+            && !self.has_occurred(QuestAction::ClearedInnCellarRoaches)
+        {
+            self.record(QuestAction::ClearedInnCellarRoaches);
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn inn_defeat_count(&self) -> usize {
+        self.inn_defeats.len()
+    }
+
+    /// Whether this roster encounter's defeat is already credited.
+    /// Callers check before crediting so unchanged frames never take
+    /// mutable journal access.
+    pub(crate) fn has_credited_inn_defeat(&self, id: ContentId) -> bool {
+        self.inn_defeats.contains(&id)
     }
 
     pub(crate) fn expects(&self, action: QuestAction) -> bool {
@@ -1403,11 +1475,16 @@ mod tests {
             GreetedTovan,
             GreetedOrla,
             ReceivedCellarKey,
+            AskedAboutInfestation,
+            AcceptedInnInfestation,
+            DefeatedInnStoreroomRoach,
+            ClearedInnCellarRoaches,
+            ReportedInnInfestation,
         ];
         // With more than 16 variants, bitcode stores one byte per action.
         let encoded = [
-            40, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
-            23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39,
+            45, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
+            23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44,
         ];
         assert_eq!(bitcode::encode(&current), encoded);
         assert_eq!(
@@ -1901,6 +1978,159 @@ mod tests {
         assert!(restored.is_complete(CONTAIN_THE_HUSHCAPS));
         assert_eq!(restored.status(GREET_THE_CARAVAN), None);
         restored.record(QuestAction::ReportedCavernHushcaps);
+        assert_eq!(restored.take_completion_xp(), 0);
+    }
+
+    fn inn_roster() -> InnInfestationRoster {
+        crate::content::test_placements()
+            .inn_infestation_roster()
+            .expect("shipped inn infestation roster")
+    }
+
+    fn inn_progress(journal: &QuestJournal) -> &QuestProgress {
+        &journal.progress[INN_INFESTATION]
+    }
+
+    #[test]
+    fn inn_infestation_counts_an_early_storeroom_kill_then_any_order_cellar_kills() {
+        let roster = inn_roster();
+        let cellar: Vec<ContentId> = roster.cellar().iter().copied().collect();
+        let mut journal = test_journal();
+
+        // An early storeroom kill counts before the offer is taken;
+        // unrelated and duplicate defeats never do.
+        journal.credit_inn_defeat(roster.storeroom(), &roster);
+        journal.credit_inn_defeat(ContentId::new("relay_roach"), &roster);
+        journal.credit_inn_defeat(roster.storeroom(), &roster);
+        assert_eq!(journal.inn_defeat_count(), 1);
+        assert!(journal.has_occurred(QuestAction::DefeatedInnStoreroomRoach));
+        assert_eq!(journal.status(INN_INFESTATION), None);
+
+        // Acceptance settles straight past the already-cleared storeroom.
+        journal.record(QuestAction::AskedAboutInfestation);
+        journal.record(QuestAction::AcceptedInnInfestation);
+        assert_eq!(journal.status(INN_INFESTATION), Some(QuestStatus::Active));
+        assert_eq!(inn_progress(&journal).outcome, QuestOutcome::Active(1));
+        assert_eq!(inn_progress(&journal).completed, [0]);
+        assert!(!journal.expects(QuestAction::ReportedInnInfestation));
+        assert_eq!(journal.take_completion_xp(), 0);
+
+        // Cellar defeats count in any order; one short is not a clear,
+        // and no defeat pays completion XP before the hand-in.
+        for id in cellar.iter().rev().skip(1) {
+            journal.credit_inn_defeat(*id, &roster);
+        }
+        journal.credit_inn_defeat(cellar[0], &roster);
+        journal.credit_inn_defeat(cellar[0], &roster);
+        assert_eq!(
+            journal.inn_defeat_count(),
+            1 + cellar.len() - 1,
+            "duplicates and the one surviving roach leave the count short"
+        );
+        assert!(!journal.has_occurred(QuestAction::ClearedInnCellarRoaches));
+        assert_eq!(inn_progress(&journal).outcome, QuestOutcome::Active(1));
+        assert_eq!(journal.take_completion_xp(), 0);
+
+        // The last cellar defeat prompts the return; only the report
+        // completes the quest and pays the catalog XP, exactly once.
+        journal.credit_inn_defeat(*cellar.last().expect("cellar roster"), &roster);
+        assert!(journal.has_occurred(QuestAction::ClearedInnCellarRoaches));
+        assert_eq!(inn_progress(&journal).outcome, QuestOutcome::Active(2));
+        assert!(journal.expects(QuestAction::ReportedInnInfestation));
+        assert_eq!(journal.take_completion_xp(), 0);
+
+        journal.record(QuestAction::ReportedInnInfestation);
+        assert!(journal.is_complete(INN_INFESTATION));
+        let reward = journal
+            .completion_reward(INN_INFESTATION)
+            .expect("inn infestation reward");
+        assert_eq!(journal.take_completion_xp(), reward);
+        journal.record(QuestAction::ReportedInnInfestation);
+        assert_eq!(
+            journal.take_completion_xp(),
+            0,
+            "repeated reports pay nothing"
+        );
+    }
+
+    #[test]
+    fn inn_infestation_death_hides_unstarted_fails_active_and_spares_completed() {
+        let roster = inn_roster();
+
+        let mut untaken = test_journal();
+        assert!(!untaken.record_npc_death(NpcId::Innkeeper));
+        assert_eq!(untaken.status(INN_INFESTATION), None);
+        assert!(!untaken.can_start(INN_INFESTATION, QuestAction::AcceptedInnInfestation));
+
+        let mut active = test_journal();
+        active.record(QuestAction::AcceptedInnInfestation);
+        active.credit_inn_defeat(roster.storeroom(), &roster);
+        assert!(!active.record_npc_death(NpcId::Innkeeper));
+        assert_eq!(active.status(INN_INFESTATION), Some(QuestStatus::Failed));
+        for id in roster.cellar().iter().copied() {
+            active.credit_inn_defeat(id, &roster);
+        }
+        active.record(QuestAction::ReportedInnInfestation);
+        assert_eq!(active.status(INN_INFESTATION), Some(QuestStatus::Failed));
+        assert_eq!(active.take_completion_xp(), 0);
+
+        let mut cleared = test_journal();
+        cleared.record(QuestAction::AcceptedInnInfestation);
+        for id in roster.all() {
+            cleared.credit_inn_defeat(id, &roster);
+        }
+        assert!(cleared.expects(QuestAction::ReportedInnInfestation));
+        cleared.record_npc_death(NpcId::Innkeeper);
+        assert_eq!(
+            cleared.status(INN_INFESTATION),
+            Some(QuestStatus::Failed),
+            "death after the last kill still fails the unreported quest"
+        );
+        assert_eq!(cleared.take_completion_xp(), 0);
+
+        let mut completed = test_journal();
+        completed.record(QuestAction::AcceptedInnInfestation);
+        for id in roster.all() {
+            completed.credit_inn_defeat(id, &roster);
+        }
+        completed.record(QuestAction::ReportedInnInfestation);
+        let reward = completed
+            .completion_reward(INN_INFESTATION)
+            .expect("inn infestation reward");
+        assert_eq!(completed.take_completion_xp(), reward);
+        completed.record_npc_death(NpcId::Innkeeper);
+        assert!(completed.is_complete(INN_INFESTATION));
+        assert_eq!(completed.take_completion_xp(), 0);
+    }
+
+    #[test]
+    fn inn_infestation_restores_by_rebuilding_defeats_from_encounter_facts() {
+        let roster = inn_roster();
+        let cellar: Vec<ContentId> = roster.cellar().iter().copied().collect();
+        let mut journal = test_journal();
+        journal.record(QuestAction::AcceptedInnInfestation);
+        journal.credit_inn_defeat(roster.storeroom(), &roster);
+        journal.credit_inn_defeat(cellar[0], &roster);
+        let defeated: BTreeSet<ContentId> = [roster.storeroom(), cellar[0]].into_iter().collect();
+
+        let mut restored = restore_test_journal(&journal.snapshot());
+        assert_eq!(
+            restored.inn_defeat_count(),
+            0,
+            "the credited set is runtime state, rebuilt from encounter facts"
+        );
+        restored.sync_inn_defeats(&defeated, &roster);
+        assert_eq!(restored.inn_defeat_count(), 2);
+        assert_eq!(inn_progress(&restored).outcome, QuestOutcome::Active(1));
+        for id in cellar.iter().skip(1) {
+            restored.credit_inn_defeat(*id, &roster);
+        }
+        assert!(restored.expects(QuestAction::ReportedInnInfestation));
+        restored.record(QuestAction::ReportedInnInfestation);
+        assert!(restored.is_complete(INN_INFESTATION));
+
+        let mut restored = restore_test_journal(&restored.snapshot());
+        assert!(restored.is_complete(INN_INFESTATION));
         assert_eq!(restored.take_completion_xp(), 0);
     }
 

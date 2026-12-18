@@ -387,4 +387,35 @@
         ],
         completion: "You debriefed the auditor at the inn. They entered your account beside the caravan's, and what kept pace with you out on the road west now stands in the Gelida Survey's record too.",
     ),
+    (
+        id: "inn_infestation",
+        title: "Something in the Stores",
+        completion_xp: 100,
+        summary: "The innkeeper knows exactly what is nesting in the east storeroom and the cellar below it, and warns that no traveler should stay the night while it lasts. Clear the storeroom and every roach in the cellar, then report back.",
+        outpost_only: true,
+        depends_on: ["innkeeper"],
+        starts_when: [Action(AcceptedInnInfestation)],
+        first_objective: "clear_storeroom",
+        objectives: [
+            (
+                id: "clear_storeroom",
+                title: "Clear the storeroom roach",
+                directions: "The keeper's counter stands in the common room. East of it, an open doorway leads to the storeroom, where one ordinary roach holds the clear floor among the breached storage pods. Defeat it. A sealed hatch in the storeroom floor leads down to the cellar.",
+                transitions: [(when: Occurred(DefeatedInnStoreroomRoach), to: Objective("clear_cellar"))],
+            ),
+            (
+                id: "clear_cellar",
+                title: "Clear the cellar",
+                directions: "Unlock the storeroom hatch with the keeper's cellar key and climb down. The cellar runs in stages: a pair of ordinary roaches at the entry, a lone Charger in the open charge lane, Fan Spitters behind the cooling fins, and a mixed vault of ordinary, Charger, and Spitter roaches at the far end. Defeat every roach in the cellar, in any order.",
+                transitions: [(when: Occurred(ClearedInnCellarRoaches), to: Objective("report_keeper"), credit_early: true)],
+            ),
+            (
+                id: "report_keeper",
+                title: "Return to the innkeeper",
+                directions: "Climb back up through the storeroom hatch and tell the innkeeper at the counter that the stores and the cellar are clear.",
+                transitions: [(when: Action(ReportedInnInfestation), to: Complete)],
+            ),
+        ],
+        completion: "Every roach in the storeroom and the cellar is dead, and the innkeeper has heard it from you. The open guest room is yours from now on, free of charge, whenever you need it.",
+    ),
 ]
