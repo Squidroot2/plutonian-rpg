@@ -1,5 +1,6 @@
 use super::{encounter, outpost::place_player, playing_game, step_until, tap_key};
 use crate::{
+    attributes::AttributeRanks,
     camera::Orbit,
     combat::{Dead, Health, Hit},
     content::{ContentId, Enemies, EnemyArchetype},
@@ -12,8 +13,11 @@ use crate::{
     inventory::{Inventory, ItemKind},
     nemi::dialogue::REPORT_ARCHIVE_HUSHCAP,
     player::{CharacterProgress, Player, PlayerWorldExt},
-    quest::{CONTAIN_THE_HUSHCAPS, OLD_RELAY, QuestAction, QuestJournal, QuestStatus},
-    save::EncounterId,
+    quest::{
+        CONTAIN_THE_HUSHCAPS, OLD_RELAY, QuestAction, QuestJournal, QuestStatus,
+        REST_BEFORE_THE_RELAY,
+    },
+    save::{EncounterId, RespawnClock, RunSave},
     ui::loot_ui::LootAction,
     weapon::{GRIP_SIDE, WeaponAttack},
     world::{Area, WorldLayout},
@@ -132,6 +136,110 @@ fn old_relay_hatch_gate_and_log_follow_quest_progression() {
 
     defeat_and_loot_relay_encounters(&mut app, hushcap);
     leave_and_revisit_relay(&mut app);
+}
+
+#[test]
+fn plain_sleep_through_the_tent_menu_completes_rest_before_the_relay_without_spending_points() {
+    let mut app = playing_game();
+    let approach = Vec3::new(9.45, 0.08, -3.55);
+    {
+        let mut journal = app.world_mut().resource_mut::<QuestJournal>();
+        for action in [
+            QuestAction::TalkedToNemi,
+            QuestAction::RecoveredCore,
+            QuestAction::ReturnedCore,
+        ] {
+            journal.record(action);
+        }
+    }
+    step_until(&mut app, 100, |world| {
+        world.resource::<QuestJournal>().pending_completion_xp() == 0
+    });
+    let reward = app
+        .world()
+        .resource::<QuestJournal>()
+        .completion_reward(REST_BEFORE_THE_RELAY)
+        .expect("rest quest reward");
+    let baseline_xp = earned_xp(app.world());
+    let baseline_unspent = app.world().actor_data::<CharacterProgress>().unspent;
+    let baseline_ranks = app.world().actor_data::<AttributeRanks>().clone();
+    {
+        let world = app.world();
+        let journal = world.resource::<QuestJournal>();
+        assert_eq!(
+            journal.status(REST_BEFORE_THE_RELAY),
+            Some(QuestStatus::Active)
+        );
+        assert!(
+            journal.expects(QuestAction::EnteredRelay),
+            "the powered hatch stays usable at once, before any rest"
+        );
+    }
+    // Complete the quest untracked and with every earned point banked:
+    // tracking and spending are preferences, never gates on resting.
+    app.world_mut()
+        .resource_mut::<QuestJournal>()
+        .untrack_quest(REST_BEFORE_THE_RELAY);
+    assert!(
+        !app.world()
+            .resource::<QuestJournal>()
+            .is_tracked(REST_BEFORE_THE_RELAY)
+    );
+
+    // Cancelling the sleep menu changes nothing at all.
+    let day_before = crate::headless_harness::open_sleep_menu(&mut app, approach, "tent cot");
+    tap_key(&mut app, KeyCode::Escape, "");
+    step_until(&mut app, 100, |world| {
+        *world.resource::<State<crate::GameState>>().get() == crate::GameState::Playing
+    });
+    assert_eq!(
+        app.world()
+            .resource::<QuestJournal>()
+            .status(REST_BEFORE_THE_RELAY),
+        Some(QuestStatus::Active),
+        "cancelling the sleep menu must not complete the rest quest"
+    );
+    assert_eq!(earned_xp(app.world()), baseline_xp);
+    assert_eq!(app.world().resource::<RespawnClock>().day(), day_before);
+    assert!(app.world().resource::<RunSave>().checkpoint().is_none());
+
+    // Plain Sleep through the real menu completes the quest live,
+    // awards its XP once, and writes no checkpoint.
+    crate::headless_harness::sleep_through_menu(
+        &mut app,
+        approach,
+        "tent cot",
+        crate::headless_harness::SleepMenuChoice::Sleep,
+    );
+    assert!(
+        app.world()
+            .resource::<QuestJournal>()
+            .is_complete(REST_BEFORE_THE_RELAY)
+    );
+    assert_eq!(earned_xp(app.world()), baseline_xp + reward);
+    assert_eq!(
+        app.world().actor_data::<CharacterProgress>().unspent,
+        baseline_unspent,
+        "resting must not require spending earned points"
+    );
+    assert_eq!(
+        app.world().actor_data::<AttributeRanks>(),
+        &baseline_ranks,
+        "resting must not change attribute ranks"
+    );
+    assert!(
+        app.world().resource::<RunSave>().checkpoint().is_none(),
+        "plain Sleep writes no checkpoint"
+    );
+
+    // A repeated sleep grants no additional reward.
+    crate::headless_harness::sleep_through_menu(
+        &mut app,
+        approach,
+        "tent cot",
+        crate::headless_harness::SleepMenuChoice::Sleep,
+    );
+    assert_eq!(earned_xp(app.world()), baseline_xp + reward);
 }
 
 fn assert_notice(world: &World, id: crate::dialogue::NoticeId) {
