@@ -333,8 +333,9 @@ and [Respawning](respawning.md) and [Shops](shops.md) for sleep's effects.
   Display timers run only while a tip is visible in `Playing`
   with no menu, dialogue, or settings open,
   so obscured tips keep their remaining reading time;
-  the popup rendering that consumes the visible tip
-  orders after this tick when it lands.
+  `tutorial_popup::refresh` chains immediately after this tick
+  to render the visible tip with current bindings
+  ([`src/ui/tutorial_popup.rs`](../../src/ui/tutorial_popup.rs)).
 - `DialogueUiPlugin` orders hover selection and rendering after `InteractionSystems` and Nemi's reaction
   so it displays the current conversation or interruption without respawning the panel on hover-only changes,
   and gates journal-driven refreshes on the `QuestJournal` revision

@@ -18,5 +18,6 @@ pub(crate) mod storage_ui;
 pub(crate) mod title;
 pub(crate) mod trade_ui;
 pub(crate) mod tutorial;
+pub(crate) mod tutorial_popup;
 mod ui;
 pub(crate) use ui::*;

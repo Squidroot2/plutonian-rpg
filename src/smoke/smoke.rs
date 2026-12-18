@@ -15,6 +15,7 @@ use crate::{
     attributes::CarryLimits,
     camera::Orbit,
     content::{BackgroundId, Backgrounds, ContentId, Items},
+    controls::{Control, Keybinds},
     dialogue::{Dialogue, Page, Screen, Speaker},
     equipment::Equipment,
     interaction::{InteractionTarget, Nearby, Target},
@@ -31,6 +32,8 @@ use crate::{
     ui::quest_ui::{QuestRow, QuestSelection, QuestTrackToggle},
     ui::title::TitleBackdrop,
     ui::title::profession::{ProfessionAction, ProfessionPicker},
+    ui::tutorial::{TipId, TipPriority, TipRequest, TutorialTips},
+    ui::tutorial_popup::{TutorialPopupRow, TutorialPopupText},
     weapon::WeaponStance,
     world::{ARENA_BOULDER_SITES, ARENA_WALL, SmokeRun, WorldLayout},
 };
@@ -62,6 +65,11 @@ const HEAL_POWER: ContentId = ContentId::new("heal");
 /// Potions equipped for the arena screenshot, so both flank icons show
 /// with a readable count before the smoke setup is removed again.
 const HUD_SMOKE_POTION_COUNT: u32 = 3;
+const SMOKE_TUTORIAL_TIP: TipId = TipId::new(
+    ContentId::new("smoke_tutorial"),
+    ContentId::new("sprint_jump"),
+);
+const COMPACT_TUTORIAL_WIDTH_PX: f32 = 640.0;
 
 #[derive(Resource)]
 struct WallBackstop(Duration);
@@ -96,7 +104,16 @@ enum ArenaStep {
     #[default]
     CaptureArena,
     CaptureHudIcons,
-    Pause(Entity),
+    RequestTutorialTip(Entity),
+    VerifyTutorialTip,
+    ResizeTutorialTipCompact(Entity),
+    CaptureTutorialTipCompact {
+        settle_frames: u8,
+    },
+    Pause {
+        capture: Entity,
+        restore_row: bool,
+    },
     Paused {
         position: Vec3,
         started: Duration,
@@ -683,6 +700,20 @@ fn drive(
         Query<&Node, With<ConsumableHudSlot>>,
         Query<(&Node, &Text), With<ConsumableHudCount>>,
     ),
+    (mut tips, bindings, mut tutorial_row, tutorial_text): (
+        ResMut<TutorialTips>,
+        Res<Keybinds>,
+        Query<
+            (&mut Node, &ComputedNode),
+            (
+                With<TutorialPopupRow>,
+                Without<PowerHudSlot>,
+                Without<ConsumableHudSlot>,
+                Without<ConsumableHudCount>,
+            ),
+        >,
+        Query<&Text, With<TutorialPopupText>>,
+    ),
     orbit: ResMut<Orbit>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
     commands: SmokeCommands,
@@ -706,7 +737,11 @@ fn drive(
     match *step {
         ArenaStep::CaptureArena
         | ArenaStep::CaptureHudIcons
-        | ArenaStep::Pause(..)
+        | ArenaStep::RequestTutorialTip(..)
+        | ArenaStep::VerifyTutorialTip
+        | ArenaStep::ResizeTutorialTipCompact(..)
+        | ArenaStep::CaptureTutorialTipCompact { .. }
+        | ArenaStep::Pause { .. }
         | ArenaStep::Paused { .. }
         | ArenaStep::Strafe { .. }
         | ArenaStep::Backpedal { .. } => check_pause_and_movement(
@@ -726,6 +761,10 @@ fn drive(
             &power_slots,
             &consumable_slots,
             &consumable_counts,
+            &mut tips,
+            &bindings,
+            &mut tutorial_row,
+            &tutorial_text,
         ),
         ArenaStep::SwitchToCharacter
         | ArenaStep::CloseCharacter(..)
@@ -866,6 +905,107 @@ fn assert_hud_icons_flanking(
     );
 }
 
+type TutorialPopupRowFilter = (
+    With<TutorialPopupRow>,
+    Without<PowerHudSlot>,
+    Without<ConsumableHudSlot>,
+    Without<ConsumableHudCount>,
+);
+
+fn assert_tutorial_popup_visible(
+    tutorial_row: &Query<(&mut Node, &ComputedNode), TutorialPopupRowFilter>,
+    tutorial_text: &Query<&Text, With<TutorialPopupText>>,
+    bindings: &Keybinds,
+) {
+    let (row, _) = tutorial_row.single().expect("tutorial popup row");
+    assert_eq!(
+        row.display,
+        Display::Flex,
+        "tutorial popup must be visible for the active smoke tip"
+    );
+    let text = &tutorial_text.single().expect("tutorial popup text").0;
+    let sprint = crate::ui::menu_ui::binding_label(bindings, Control::Sprint);
+    let jump = crate::ui::menu_ui::binding_label(bindings, Control::Jump);
+    let sprint_pos = text
+        .find(&sprint)
+        .unwrap_or_else(|| panic!("tutorial popup must contain Sprint binding {sprint:?}: {text}"));
+    let jump_pos = text
+        .find(&jump)
+        .unwrap_or_else(|| panic!("tutorial popup must contain Jump binding {jump:?}: {text}"));
+    assert!(
+        sprint_pos < jump_pos,
+        "tutorial popup must show Sprint before Jump: {text}"
+    );
+}
+
+fn assert_tutorial_popup_hidden(
+    tutorial_row: &Query<(&mut Node, &ComputedNode), TutorialPopupRowFilter>,
+) {
+    let (row, _) = tutorial_row.single().expect("tutorial popup row");
+    assert_eq!(
+        row.display,
+        Display::None,
+        "tutorial popup must hide while paused"
+    );
+}
+
+fn drive_tutorial_popup(
+    step: &mut ArenaStep,
+    state: &State<GameState>,
+    captures: &Query<(), With<Screenshot>>,
+    commands: &mut SmokeCommands,
+    tips: &mut TutorialTips,
+    bindings: &Keybinds,
+    tutorial_row: &mut Query<(&mut Node, &ComputedNode), TutorialPopupRowFilter>,
+    tutorial_text: &Query<&Text, With<TutorialPopupText>>,
+) {
+    match *step {
+        ArenaStep::RequestTutorialTip(capture_entity) if captures.get(capture_entity).is_err() => {
+            assert!(tips.request(TipRequest {
+                id: SMOKE_TUTORIAL_TIP,
+                priority: TipPriority::Normal,
+                controls: &[Control::Sprint, Control::Jump],
+                objective: None,
+            }));
+            *step = ArenaStep::VerifyTutorialTip;
+        }
+        ArenaStep::VerifyTutorialTip if *state.get() == GameState::Playing => {
+            assert_tutorial_popup_visible(tutorial_row, tutorial_text, bindings);
+            *step = ArenaStep::ResizeTutorialTipCompact(capture(commands, "tutorial-popup"));
+        }
+        ArenaStep::ResizeTutorialTipCompact(capture_entity)
+            if captures.get(capture_entity).is_err() =>
+        {
+            let (mut row, _) = tutorial_row
+                .single_mut()
+                .expect("tutorial popup row for compact layout");
+            row.right = Val::Auto;
+            row.width = px(COMPACT_TUTORIAL_WIDTH_PX);
+            *step = ArenaStep::CaptureTutorialTipCompact { settle_frames: 2 };
+        }
+        ArenaStep::CaptureTutorialTipCompact { settle_frames } => {
+            if settle_frames > 0 {
+                *step = ArenaStep::CaptureTutorialTipCompact {
+                    settle_frames: settle_frames - 1,
+                };
+            } else {
+                assert_tutorial_popup_visible(tutorial_row, tutorial_text, bindings);
+                let (_, computed) = tutorial_row.single().expect("tutorial popup row");
+                let width = computed.size().x * computed.inverse_scale_factor();
+                assert!(
+                    (width - COMPACT_TUTORIAL_WIDTH_PX).abs() <= 1.0,
+                    "compact tutorial row must lay out at {COMPACT_TUTORIAL_WIDTH_PX}px, got {width}"
+                );
+                *step = ArenaStep::Pause {
+                    capture: capture(commands, "tutorial-popup-compact"),
+                    restore_row: true,
+                };
+            }
+        }
+        _ => {}
+    }
+}
+
 fn check_pause_and_movement(
     mut step: ResMut<ArenaStep>,
     fixed: Res<Time<Fixed>>,
@@ -883,6 +1023,10 @@ fn check_pause_and_movement(
     power_slots: &Query<&Node, With<PowerHudSlot>>,
     consumable_slots: &Query<&Node, With<ConsumableHudSlot>>,
     consumable_counts: &Query<(&Node, &Text), With<ConsumableHudCount>>,
+    tips: &mut TutorialTips,
+    bindings: &Keybinds,
+    tutorial_row: &mut Query<(&mut Node, &ComputedNode), TutorialPopupRowFilter>,
+    tutorial_text: &Query<&Text, With<TutorialPopupText>>,
 ) {
     match *step {
         ArenaStep::CaptureArena if *state.get() == GameState::Playing && controller.grounded => {
@@ -891,9 +1035,31 @@ fn check_pause_and_movement(
         }
         ArenaStep::CaptureHudIcons if *state.get() == GameState::Playing => {
             assert_hud_icons_flanking(power_slots, consumable_slots, consumable_counts);
-            *step = ArenaStep::Pause(capture(&mut commands, "smoke-arena"));
+            *step = ArenaStep::RequestTutorialTip(capture(&mut commands, "smoke-arena"));
         }
-        ArenaStep::Pause(capture) if captures.get(capture).is_err() => {
+        ArenaStep::RequestTutorialTip(..)
+        | ArenaStep::VerifyTutorialTip
+        | ArenaStep::ResizeTutorialTipCompact(..)
+        | ArenaStep::CaptureTutorialTipCompact { .. } => {
+            drive_tutorial_popup(
+                &mut step,
+                &state,
+                &captures,
+                &mut commands,
+                tips,
+                bindings,
+                tutorial_row,
+                tutorial_text,
+            );
+        }
+        ArenaStep::Pause {
+            capture,
+            restore_row,
+        } if captures.get(capture).is_err() => {
+            if restore_row && let Ok((mut row, _)) = tutorial_row.single_mut() {
+                row.width = Val::Auto;
+                row.right = px(0);
+            }
             unequip_hud_icons(bag, known, &mut commands);
             keys.press(KeyCode::Escape);
             *step = ArenaStep::Paused {
@@ -902,6 +1068,9 @@ fn check_pause_and_movement(
             };
         }
         ArenaStep::Paused { position, started } if *state.get() == GameState::Paused => {
+            if fixed.elapsed() - started >= fixed.timestep() * 2 {
+                assert_tutorial_popup_hidden(tutorial_row);
+            }
             keys.press(KeyCode::KeyW);
             assert!(
                 position.distance(transform.translation) < 0.01,
@@ -916,6 +1085,9 @@ fn check_pause_and_movement(
             }
         }
         ArenaStep::Strafe { position, started } if *state.get() == GameState::Playing => {
+            if fixed.elapsed() - started >= fixed.timestep() * 2 {
+                assert_tutorial_popup_visible(tutorial_row, tutorial_text, bindings);
+            }
             orbit.yaw = 0.0;
             // The equipment phases can leave an empty-handed player with
             // fists drawn; neutral travel movement requires them holstered.
@@ -938,6 +1110,7 @@ fn check_pause_and_movement(
                     (transform.rotation * Vec3::Z).abs_diff_eq(Vec3::X, 0.001),
                     "the unarmed player must face right while moving right"
                 );
+                tips.retire(SMOKE_TUTORIAL_TIP);
                 capture(&mut commands, "strafe");
                 // Switch inputs before the next fixed step.
                 *step = ArenaStep::Backpedal {

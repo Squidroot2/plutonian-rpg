@@ -2,7 +2,7 @@ use crate::{
     GameState,
     attributes::AttributeUpdates,
     content::Items,
-    controls::{Control, Keybinds},
+    controls::{Binding, Control, Keybinds},
     experience::ExperienceUpdates,
     ui::{inventory_ui, map_ui, powers_ui, quest_ui, text_style},
 };
@@ -245,11 +245,14 @@ pub(crate) fn menu_direction(bindings: &Keybinds, keys: &ButtonInput<KeyCode>) -
     }
 }
 
+/// Return the first bound label for a control (primary, else secondary),
+/// or `None` when the control has no binding at all.
+pub(crate) fn first_binding_label(bindings: &Keybinds, control: Control) -> Option<String> {
+    bindings.bindings(control).next().map(Binding::label)
+}
+
 pub(crate) fn binding_label(bindings: &Keybinds, control: Control) -> String {
-    bindings
-        .bindings(control)
-        .next()
-        .map_or_else(|| "None".into(), |binding| binding.label())
+    first_binding_label(bindings, control).unwrap_or_else(|| "None".into())
 }
 
 /// Every binding of a control joined for display,
