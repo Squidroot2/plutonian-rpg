@@ -304,10 +304,6 @@ fn choose_visible(entries: &[TipEntry], current: Option<TipId>) -> Option<TipId>
     best.map(|entry| entry.request.id)
 }
 
-#[allow(
-    clippy::too_many_arguments,
-    reason = "schedule system; each parameter is one cross-feature input"
-)]
 fn tick(
     time: Res<Time>,
     state: Res<State<GameState>>,
