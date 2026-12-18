@@ -298,7 +298,7 @@ so composition and tuning change without rewriting the quest.
 The single storeroom roach counts even when killed before the quest is accepted,
 and every designated cellar defeat is required in any order.
 Defeats are credited from persistent encounter facts —
-the living keeper's credited set during play,
+the live journal's credited set during play,
 rebuilt at session start from the resident corpses,
 the absent-Area records, and the checkpoint's encounter records —
 so travel between the Surface and `Area::InnCellar`,

@@ -360,12 +360,23 @@ pub(super) fn record_inn_defeats(
     placements: Res<Placements>,
     mut journal: ResMut<QuestJournal>,
 ) {
-    let Some(roster) = placements.inn_infestation_roster() else {
-        return;
-    };
+    // Build the roster only when a placed encounter actually falls,
+    // and credit only new roster defeats: idle frames and unrelated
+    // kills must not scan the placements or take mutable journal
+    // access (which would wake change-detection consumers).
+    let mut roster = None;
     for ActorDefeated(entity) in defeats.read() {
-        if let Ok(EncounterId::Added(id)) = encounters.get(*entity) {
-            journal.credit_inn_defeat(*id, &roster);
+        let Ok(EncounterId::Added(id)) = encounters.get(*entity) else {
+            continue;
+        };
+        if roster.is_none() {
+            roster = placements.inn_infestation_roster();
+        }
+        let Some(roster) = &roster else {
+            return;
+        };
+        if roster.contains(*id) && !journal.has_credited_inn_defeat(*id) {
+            journal.credit_inn_defeat(*id, roster);
         }
     }
 }

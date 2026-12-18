@@ -987,10 +987,10 @@ fn reload_checkpoint(app: &mut App) {
     });
 }
 
-/// Run the acceptance-dialogue handover operation against the live
-/// player and journal, exactly as the dialogue handler will.
-fn handover_cellar_key(app: &mut App) -> bool {
-    let mut result = false;
+/// Run a keeper dialogue handler against the live player and journal,
+/// exactly as the dialogue selection path will.
+fn with_keeper_dialogue<R>(app: &mut App, run: impl FnOnce(&mut DialogueContextMut<'_>) -> R) -> R {
+    let mut result = None;
     app.world_mut()
         .resource_scope(|world, journal: Mut<QuestJournal>| {
             world.resource_scope(|world: &mut World, shop_unlocks: Mut<ShopUnlocks>| {
@@ -999,7 +999,7 @@ fn handover_cellar_key(app: &mut App) -> bool {
                         world.query::<(&mut Inventory, &mut Scrip, &mut KnownRecipes)>();
                     let (inventory, scrip, known_recipes) = query
                         .single_mut(world)
-                        .expect("the player carries the handover state");
+                        .expect("the player carries the dialogue state");
                     let mut context = DialogueContextMut {
                         journal,
                         inventory,
@@ -1010,11 +1010,17 @@ fn handover_cellar_key(app: &mut App) -> bool {
                         shop_unlocks,
                         can_trade: false,
                     };
-                    result = crate::crossing::handover_cellar_key(&mut context);
+                    result = Some(run(&mut context));
                 });
             });
         });
-    result
+    result.expect("the keeper dialogue handler ran")
+}
+
+/// Run the acceptance-dialogue handover operation against the live
+/// player and journal, exactly as the dialogue handler will.
+fn handover_cellar_key(app: &mut App) -> bool {
+    with_keeper_dialogue(app, crate::crossing::handover_cellar_key)
 }
 
 fn assert_keeper_bag_keyless(world: &World, keeper: Entity) {
@@ -1320,34 +1326,9 @@ fn inn_cellar_key_corpse_loot_survives_partial_travel_sleep_and_checkpoint() {
     fs::remove_dir_all(directory).expect("remove test saves");
 }
 
-/// Run one keeper dialogue handler against the live player and journal,
-/// exactly as the dialogue selection path will.
+/// Run one keeper topic handler against the live player and journal.
 fn keeper_dialogue(app: &mut App, handler: fn(&mut DialogueContextMut<'_>) -> ReplyId) -> ReplyId {
-    let mut reply = ReplyId("");
-    app.world_mut()
-        .resource_scope(|world, journal: Mut<QuestJournal>| {
-            world.resource_scope(|world: &mut World, shop_unlocks: Mut<ShopUnlocks>| {
-                world.resource_scope(|world: &mut World, items: Mut<Items>| {
-                    let mut query =
-                        world.query::<(&mut Inventory, &mut Scrip, &mut KnownRecipes)>();
-                    let (inventory, scrip, known_recipes) = query
-                        .single_mut(world)
-                        .expect("the player carries the dialogue state");
-                    let mut context = DialogueContextMut {
-                        journal,
-                        inventory,
-                        scrip,
-                        known_recipes,
-                        items: &items,
-                        charm: PriceMultiplier::default(),
-                        shop_unlocks,
-                        can_trade: false,
-                    };
-                    reply = handler(&mut context);
-                });
-            });
-        });
-    reply
+    with_keeper_dialogue(app, handler)
 }
 
 fn journal(app: &App) -> &QuestJournal {

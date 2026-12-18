@@ -883,6 +883,13 @@ impl QuestJournal {
         self.inn_defeats.len()
     }
 
+    /// Whether this roster encounter's defeat is already credited.
+    /// Callers check before crediting so unchanged frames never take
+    /// mutable journal access.
+    pub(crate) fn has_credited_inn_defeat(&self, id: ContentId) -> bool {
+        self.inn_defeats.contains(&id)
+    }
+
     pub(crate) fn expects(&self, action: QuestAction) -> bool {
         self.entries().any(|(quest, progress)| {
             matches!(progress.outcome, QuestOutcome::Active(index) if quest.objectives[index]

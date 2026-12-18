@@ -104,8 +104,10 @@ A live rebuild restores its records after grounding
 and waits for any scenes those records add.
 Startup waits for the startup Area instance and the player scene before requesting `Playing`.
 
-The `Loading` → `Playing` transition restores resident checkpoint actor state
-and updates journal presentation ([`src/save/systems.rs`](../../src/save/systems.rs), [`src/quest.rs`](../../src/quest.rs)).
+The `Loading` → `Playing` transition restores resident checkpoint actor state,
+syncs dead NPCs and credited inn defeats into the journal,
+and updates journal presentation
+([`src/save/systems.rs`](../../src/save/systems.rs), [`src/quest.rs`](../../src/quest.rs), [`src/crossing/caravan.rs`](../../src/crossing/caravan.rs)).
 Checkpoint records for absent Areas are initialized during session reset
 and applied when those Areas are first built.
 During a transfer, fixed gameplay systems stay gated
@@ -231,9 +233,9 @@ After `CombatSystems::Resolve`, animation, reactions and presentation use confir
 - Combat audio, visual feedback, and death animations ([`src/combat_audio.rs`](../../src/combat_audio.rs), [`src/combat_feedback.rs`](../../src/combat_feedback.rs)).
 
 `ExperiencePlugin` orders `ExperienceUpdates` after `CombatSystems::Resolve`, `InteractionSystems`, and Nemi's confirmed-hit reaction ([`src/experience/experience.rs`](../../src/experience/experience.rs)).
-Quest death reactions, cavern defeat recording, and worm-nest broodmother tracking run between `CombatSystems::Resolve` and `ExperienceUpdates`
+Quest death reactions, cavern defeat recording, inn infestation defeat recording, and worm-nest broodmother tracking run between `CombatSystems::Resolve` and `ExperienceUpdates`
 so their journal credit is available for the reward pass
-([`src/quest.rs`](../../src/quest.rs), [`src/cave.rs`](../../src/cave.rs), [`src/worm_nest.rs`](../../src/worm_nest.rs)).
+([`src/quest.rs`](../../src/quest.rs), [`src/cave.rs`](../../src/cave.rs), [`src/crossing/caravan.rs`](../../src/crossing/caravan.rs), [`src/worm_nest.rs`](../../src/worm_nest.rs)).
 `ExperienceUpdates` also records location discoveries for the Map tab and campaign/quest discoveries,
 while loading checks restore checkpoint discoveries without repaying discovery XP
 ([`src/experience/experience.rs`](../../src/experience/experience.rs), [`src/loading.rs`](../../src/loading.rs)).
