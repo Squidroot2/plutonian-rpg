@@ -17,8 +17,8 @@ use crate::{
     nemi::Nemi,
     player::{Dodge, PLAYER_GROUND_OFFSET, Player},
     quest::{
-        AUDITOR_MEETING, LAST_LIGHT, OLD_RELAY, QuestAction, QuestJournal, QuestStatus,
-        RELIGHT_BEACON, REST_BEFORE_THE_RELAY, WORM_NEST,
+        AUDITOR_MEETING, LAST_LIGHT, OLD_RELAY, QuestAction, QuestJournal, QuestOutcome,
+        QuestStatus, RELIGHT_BEACON, REST_BEFORE_THE_RELAY, WORM_NEST,
     },
     save::{RespawnClock, RunSave, STARTING_TENT_BED, SaveSlot},
     terrain::walkable_height,
@@ -59,13 +59,6 @@ const COURTYARD_PROBE: Vec3 = Vec3::new(3.8, 4.0, -4.5);
 const COURTYARD_LOOK_TARGET: Vec3 = Vec3::new(0.0, 2.5, 5.0);
 const COURTYARD_PITCH_RAD: f32 = 0.14;
 const CONTINUE_RESPONSE_DEADLINE: Duration = Duration::from_millis(500);
-
-const LAST_LIGHT_MEET: (&str, &str) = ("The Last Light", "Speak to Nemi");
-const LAST_LIGHT_CORE: (&str, &str) = ("The Last Light", "Recover the beacon core");
-const OLD_RELAY_POWER: (&str, &str) = ("Old Relay", "Restore power to the hatch");
-const OLD_RELAY_ENTER: (&str, &str) = ("Old Relay", "Enter the Old Relay");
-const WORM_NEST_ENTER: (&str, &str) = ("The Worm Nest", "Enter the worm nest");
-const AUDITOR_SPEAK: (&str, &str) = ("The Traveler on the Overlook", "Speak with the traveler");
 
 const ALL_ACTIVE_FOUR: [&str; 4] = [LAST_LIGHT, OLD_RELAY, WORM_NEST, AUDITOR_MEETING];
 
@@ -218,7 +211,7 @@ pub(super) struct PlayingContext<'w, 's> {
     save_slot: Res<'w, SaveSlot>,
     run_save: Res<'w, RunSave>,
     clock: Res<'w, RespawnClock>,
-    next: ResMut<'w, NextState<GameState>>,
+    next: Res<'w, NextState<GameState>>,
     journal: Res<'w, QuestJournal>,
     dialogue: Res<'w, Dialogue>,
     nearby: Res<'w, Nearby>,
@@ -384,8 +377,8 @@ fn drive_intro_and_untracked(ctx: &mut PlayingContext) {
             *ctx.phase = QuestTrackingCheck::VerifyDefault;
         }
         QuestTrackingCheck::VerifyDefault => {
-            assert_eq!(ctx.journal.tracked_quests(), [LAST_LIGHT]);
-            assert_hud_matches(&ctx.hud, &ctx.journal, &[LAST_LIGHT_MEET]);
+            assert!(ctx.journal.expects(QuestAction::TalkedToNemi));
+            assert_hud_matches(&ctx.hud, &ctx.journal, &[LAST_LIGHT]);
             *ctx.phase = QuestTrackingCheck::PlaceAtNemi;
         }
         QuestTrackingCheck::PlaceAtNemi => {
@@ -427,8 +420,8 @@ fn drive_intro_and_untracked(ctx: &mut PlayingContext) {
             *ctx.phase = QuestTrackingCheck::VerifyObjectiveChanged;
         }
         QuestTrackingCheck::VerifyObjectiveChanged => {
-            assert_eq!(ctx.journal.tracked_quests(), [LAST_LIGHT]);
-            assert_hud_matches(&ctx.hud, &ctx.journal, &[LAST_LIGHT_CORE]);
+            assert_objective_advanced(&ctx.journal, LAST_LIGHT, QuestAction::RecoveredCore);
+            assert_hud_matches(&ctx.hud, &ctx.journal, &[LAST_LIGHT]);
             *ctx.phase = QuestTrackingCheck::OpenPause;
         }
         QuestTrackingCheck::OpenPause => {
@@ -504,7 +497,7 @@ fn drive_intro_and_untracked(ctx: &mut PlayingContext) {
                 [LAST_LIGHT],
                 "auto-tracking off must leave newly started quests untracked"
             );
-            assert_hud_matches(&ctx.hud, &ctx.journal, &[LAST_LIGHT_CORE]);
+            assert_hud_matches(&ctx.hud, &ctx.journal, &[LAST_LIGHT]);
             *ctx.phase = QuestTrackingCheck::OpenLogForEviction;
         }
         _ => {}
@@ -622,10 +615,11 @@ fn drive_eviction(ctx: &mut PlayingContext) {
             *ctx.phase = QuestTrackingCheck::VerifyHudAfterEviction;
         }
         QuestTrackingCheck::VerifyHudAfterEviction => {
+            assert!(!ctx.journal.expects(QuestAction::EnteredRelay));
             assert_hud_matches(
                 &ctx.hud,
                 &ctx.journal,
-                &[AUDITOR_SPEAK, OLD_RELAY_POWER, WORM_NEST_ENTER],
+                &[AUDITOR_MEETING, OLD_RELAY, WORM_NEST],
             );
             *ctx.phase = QuestTrackingCheck::CaptureHud;
         }
@@ -723,7 +717,7 @@ fn drive_bed_and_diverge(ctx: &mut PlayingContext) {
             *ctx.phase = QuestTrackingCheck::VerifyHudAfterDiverge;
         }
         QuestTrackingCheck::VerifyHudAfterDiverge => {
-            assert_hud_matches(&ctx.hud, &ctx.journal, &[LAST_LIGHT_CORE, WORM_NEST_ENTER]);
+            assert_hud_matches(&ctx.hud, &ctx.journal, &[LAST_LIGHT, WORM_NEST]);
             *ctx.phase = QuestTrackingCheck::PlaceAtNemiToAttack;
         }
         _ => {}
@@ -786,7 +780,7 @@ fn drive_fail_and_restore(ctx: &mut PlayingContext) {
                 "auto-tracking off must not track Relight the Beacon"
             );
             assert_eq!(ctx.journal.tracked_quests(), [WORM_NEST]);
-            assert_hud_matches(&ctx.hud, &ctx.journal, &[WORM_NEST_ENTER]);
+            assert_hud_matches(&ctx.hud, &ctx.journal, &[WORM_NEST]);
             *ctx.phase = QuestTrackingCheck::DefeatForContinue;
         }
         QuestTrackingCheck::DefeatForContinue => {
@@ -821,7 +815,7 @@ fn drive_fail_and_restore(ctx: &mut PlayingContext) {
             assert_hud_matches(
                 &ctx.hud,
                 &ctx.journal,
-                &[AUDITOR_SPEAK, OLD_RELAY_POWER, WORM_NEST_ENTER],
+                &[AUDITOR_MEETING, OLD_RELAY, WORM_NEST],
             );
             *ctx.phase = QuestTrackingCheck::CaptureRestored;
         }
@@ -891,7 +885,7 @@ fn drive_post_reload_log(ctx: &mut PlayingContext) {
             assert_hud_matches(
                 &ctx.hud,
                 &ctx.journal,
-                &[LAST_LIGHT_CORE, AUDITOR_SPEAK, OLD_RELAY_POWER],
+                &[LAST_LIGHT, AUDITOR_MEETING, OLD_RELAY],
             );
             *ctx.phase = QuestTrackingCheck::PlaceAtCore;
         }
@@ -984,8 +978,8 @@ fn drive_completion(ctx: &mut PlayingContext) {
                 !ctx.journal.is_tracked(WORM_NEST),
                 "completing a tracked quest must not backfill the vacant slot"
             );
-            assert_eq!(ctx.journal.tracked_quests(), [OLD_RELAY, AUDITOR_MEETING]);
-            assert_hud_matches(&ctx.hud, &ctx.journal, &[AUDITOR_SPEAK, OLD_RELAY_ENTER]);
+            assert_objective_advanced(&ctx.journal, OLD_RELAY, QuestAction::EnteredRelay);
+            assert_hud_matches(&ctx.hud, &ctx.journal, &[AUDITOR_MEETING, OLD_RELAY]);
             *ctx.phase = QuestTrackingCheck::CaptureTerminal;
         }
         QuestTrackingCheck::CaptureTerminal => {
@@ -1281,17 +1275,61 @@ fn aim_polearm(orbit: &mut Orbit, from: Vec3, target: Vec3) {
     orbit.yaw = delta.x.atan2(delta.z) + offset - std::f32::consts::PI;
 }
 
+fn active_hud_pair<'a>(journal: &'a QuestJournal, id: &str) -> (&'a str, &'a str) {
+    let (quest, progress) = journal
+        .entries()
+        .find(|(quest, _)| quest.id == id)
+        .unwrap_or_else(|| panic!("expected active quest entry {id} in journal"));
+    let QuestOutcome::Active(index) = progress.outcome else {
+        panic!("expected quest {id} to be active for HUD display");
+    };
+    (quest.title.as_str(), quest.objectives[index].title.as_str())
+}
+
+fn assert_objective_advanced(journal: &QuestJournal, id: &str, expected_action: QuestAction) {
+    assert!(
+        journal.expects(expected_action),
+        "expected quest {id} to advance to {expected_action:?}"
+    );
+    let (quest, progress) = journal
+        .entries()
+        .find(|(quest, _)| quest.id == id)
+        .unwrap_or_else(|| panic!("expected active quest entry {id} in journal"));
+    let QuestOutcome::Active(current) = progress.outcome else {
+        panic!("expected quest {id} to remain active after advancing");
+    };
+    let previous = *progress
+        .completed
+        .last()
+        .unwrap_or_else(|| panic!("expected quest {id} to credit its previous objective"));
+    assert_ne!(
+        quest.objectives[previous].title, quest.objectives[current].title,
+        "quest {id} objective title must change when advancing so HUD refresh is observable"
+    );
+}
+
 fn assert_hud_matches(
     hud: &TrackedQuestHudRead<'_, '_>,
     journal: &QuestJournal,
-    expected: &[(&str, &str)],
+    expected_newest_first: &[&str],
 ) {
-    let expected_pairs: Vec<(String, String)> = expected
+    let tracked_newest_first: Vec<&str> = journal
+        .tracked_quests()
         .iter()
-        .map(|(quest, objective)| ((*quest).to_owned(), (*objective).to_owned()))
+        .rev()
+        .map(String::as_str)
         .collect();
-    assert_eq!(tracked_pairs(journal), expected);
-    assert_eq!(hud.displayed_pairs(), expected_pairs);
+    assert_eq!(tracked_newest_first, expected_newest_first);
+    let expected_pairs: Vec<(&str, &str)> = expected_newest_first
+        .iter()
+        .map(|&id| active_hud_pair(journal, id))
+        .collect();
+    let expected_owned: Vec<(String, String)> = expected_pairs
+        .iter()
+        .map(|&(quest, objective)| (quest.to_owned(), objective.to_owned()))
+        .collect();
+    assert_eq!(tracked_pairs(journal), expected_pairs);
+    assert_eq!(hud.displayed_pairs(), expected_owned);
 }
 
 fn assert_active_rows(rows: &Query<&QuestRow>, expected: &[&str]) {

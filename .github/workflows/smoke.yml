@@ -66,7 +66,7 @@ jobs:
       - name: Quest tracking smoke
         id: quest_tracking
         continue-on-error: true
-        timeout-minutes: 25
+        timeout-minutes: 30
         env:
           PLUTONIAN_SMOKE_WALL_TIMEOUT_SECS: 1500
         run: xvfb-run -a -s '-screen 0 1280x800x24' cargo run --locked --features smoke -- --smoke-quest-tracking --windowed --no-screenshots

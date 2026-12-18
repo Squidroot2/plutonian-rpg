@@ -220,8 +220,10 @@ Each scenario uses a temporary save slot.
 Smoke scenarios advance virtual time in 20 ms steps so input and waits use the same pacing on desktop and in CI.
 The virtual time budget counts these steps.
 The wall clock watchdog defaults to 10 minutes.
-CI sets `PLUTONIAN_SMOKE_WALL_TIMEOUT_SECS` to give World 30 minutes for software rendering.
-Its workflow step allows five extra minutes so the watchdog can report the current phase before GitHub cancels the step.
+CI sets `PLUTONIAN_SMOKE_WALL_TIMEOUT_SECS` to give World 30 minutes
+and Quest Tracking 25 minutes for software rendering.
+Their workflow steps allow five extra minutes
+so the watchdog can report the current phase before GitHub cancels the step.
 A launch without a smoke scenario flag uses the real-time clock.
 Reaction checks in smoke drivers must be tick-based: arm the check when triggering the action,
 then evaluate it on a later tick after the responsible system can react.
