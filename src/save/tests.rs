@@ -3499,6 +3499,11 @@ fn title_and_pause_pickers_load_older_and_newer_files_at_their_own_beds() {
     set_save_modified(&tent_path, 100);
 
     let inn_bed = world.spawn(CheckpointBed(CROSSING_INN_BED)).id();
+    // The inn bed refuses sleep until the stores hand-in completes;
+    // stage that completion so this picker test saves at the inn.
+    world
+        .resource_mut::<QuestJournal>()
+        .complete_inn_infestation();
     assert!(
         world
             .actor_data_mut::<Inventory>()

@@ -278,6 +278,26 @@
             text: "INN CELLAR\n\nThe hatch is locked. Its key stays with the keeper.",
         ),
         (
+            id: "inn_bed.talk_to_keeper",
+            text: "INN GUEST ROOM\n\nThe keeper keeps this room shut while roaches hold the stores below. Nobody should stay the night here not knowing.\n\nSpeak to the innkeeper at the counter about what has been moving in the stores and the cellar.",
+        ),
+        (
+            id: "inn_bed.storeroom_remains",
+            text: "INN GUEST ROOM\n\nThe keeper will not bed travelers while the infestation lasts.\n\nOne ordinary roach still holds the east storeroom, on the clear floor among the breached pods. Clear it, then take the hatch down.",
+        ),
+        (
+            id: "inn_bed.cellar_remains",
+            text: "INN GUEST ROOM\n\nThe keeper will not bed travelers while the infestation lasts.\n\nRoaches still move below the storeroom hatch — the entry, the charge lane, the fins, and the vault. Every last one of them, in whatever order you meet them.",
+        ),
+        (
+            id: "inn_bed.return_to_keeper",
+            text: "INN GUEST ROOM\n\nThe stores and the cellar are quiet now, but the room is the keeper's to give.\n\nTell the innkeeper at the counter that the stores and the cellar are clear, and the guest room opens to you.",
+        ),
+        (
+            id: "inn_bed.keeper_gone",
+            text: "INN GUEST ROOM\n\nThe innkeeper who could open this room is gone, and the guest room stays shut.\n\nNo hand-in can be made here now. Your own tent bed to the south still stands open, if you need a night's rest.",
+        ),
+        (
             id: "inn_cellar.hatch_obstructed",
             text: "The cellar hatch landing is obstructed.",
         ),

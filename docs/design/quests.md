@@ -330,7 +330,14 @@ The last cellar defeat makes the return current;
 only the report to the living keeper completes the quest,
 awards the catalog XP once,
 and turns the completion text into the standing offer of the open guest room, free of charge.
-Bed gating on that completion is the follow-on inn work.
+Both inn bed choices stay refused until that completion,
+with a contextual notice naming the briefing,
+the remaining roaches,
+or the return conversation.
+After completion both choices are free forever,
+including after the keeper's death;
+tent sleep, checkpoint restoration,
+and the auditor's next-day arrival stay independent of the gate.
 The keeper's sightings topic and the auditor's next-day visit stay available independently.
 
 ## The Worm Nest

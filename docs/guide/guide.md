@@ -16,14 +16,20 @@ You can develop any attribute as you play.
 Choose **Load Game** to choose a save made at a bed.
 You can also choose **Load Game** from the pause menu to replace the current run with a save.
 Use Interact (E by default) near a bed to open the sleep menu.
+The crossing inn bed is the exception:
+until you clear the keeper's stores and cellar and tell the keeper,
+interacting there shows a notice instead of the menu,
+and your own tent bed to the south stays open in the meantime.
 **Sleep** advances the day without saving.
 **Sleep and Save** also creates a new save for the current run
 and makes that bed your checkpoint,
-whether the bed is in the starting tent or at the crossing inn.
+whether the bed is in the starting tent
+or at the crossing inn once its guest room is earned.
 Follow the long winding road past the overlook spur.
 Look for [the crossing inn’s amber windows](../images/crossing-inn.png) past the last bend.
 Inside, the keeper shares travelers’ sightings.
-Your bed is in the room beyond the common table.
+Your bed is in the room beyond the common table,
+shut until the stores and the cellar are clear and the keeper has heard it from you.
 The auditor’s room faces the entrance.
 Its door opens when the auditor arrives the day after your first meeting.
 
@@ -162,7 +168,7 @@ Prices scale deterministically with your **Charm** rank (higher Charm lowers buy
 Use the quantity buttons to adjust stacked amounts before buying or selling,
 and check the status line when an action is unavailable because of low scrip, stock, or merchant purse.
 Stock and purse refresh together after six days.
-Sleeping at either bed advances that clock.
+Sleeping at the tent bed — or the inn bed once earned — advances that clock.
 
 ## Crafting and cooking
 
