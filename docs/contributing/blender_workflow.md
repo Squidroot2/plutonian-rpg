@@ -328,10 +328,10 @@ All positions below are Bevy world coordinates in metres on the Surface `Ice she
   - **Narrow crossing (south, westbound)**:
     takeoff threshold at `(-22.6, -16.5)`,
     reserved narrow span `X = -27.5` to `-23.5` along `Z = -16.5`,
-    broad west landing `X = -28.0` to `-44.0`, `Z = -13.5` to `-19.5` (threshold at `(-29.4, -16.5)`).
+    broad west landing `X = -28.0` to `-43.5`, `Z = -13.5` to `-19.5` (threshold at `(-29.4, -16.5)`).
   - **Far-bank route**:
-    northbound corridor `X = -35.0` to `-44.0`, `Z = -16.5` to `-26.5` (flush stepping slabs along `X = -39.5`),
-    turning east into a `10 m` straight sprint run-up (`X = -44.0` to `-34.0` along `Z = -26.5`).
+    northbound corridor `X = -35.0` to `-43.5`, `Z = -16.5` to `-26.5` (flush stepping slabs along `X = -39.5`),
+    turning east into a `9.5 m` straight sprint run-up (`X = -43.5` to `-34.0` along `Z = -26.5`).
   - **Wide crossing (north, eastbound return)**:
     takeoff threshold at `(-35.2, -26.5)`,
     reserved wide span `X = -34.0` to `-22.0` along `Z = -26.5`,
@@ -342,7 +342,7 @@ All positions below are Bevy world coordinates in metres on the Surface `Ice she
   and north bypass along `Z = -33.5` (`X = -15.5` to `-40.5`).
 - **Watch lighting**:
   five restrained amber lamp fixtures named `Training trim watch lamp`
-  at `(-4.8, -14.6)`, `(-21.5, -12.6)`, `(-42.8, -15.2)`, `(-42.8, -28.2)`, and `(-14.8, -30.5)`
+  at `(-4.8, -14.6)`, `(-20.8, -12.0)`, `(-44.1, -13.0)`, `(-44.1, -30.5)`, and `(-14.8, -31.1)`
   bind runtime `PointLight`s in `fixture_light` (`src/world/world.rs`).
 
 See the [approach views](../design/images/watch-training-ground-approach.jpg),

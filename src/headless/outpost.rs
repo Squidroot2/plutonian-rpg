@@ -651,17 +651,24 @@ fn watch_training_ground_approach_and_bypasses_are_walkable_without_jumping() {
     queue_key(&mut app, KeyCode::KeyW, "w", Released);
     app.update();
 
-    // Confirm both guards outside the Barracks hatch remain reachable for dialogue.
+    // Confirm both guards outside the Barracks hatch remain individually reachable for dialogue.
     for post in [GuardPost::West, GuardPost::East] {
+        let guard = {
+            let world = app.world_mut();
+            world
+                .query::<(Entity, &GuardPost)>()
+                .iter(world)
+                .find(|(_, current)| **current == post)
+                .map(|(entity, _)| entity)
+                .unwrap_or_else(|| panic!("missing {post:?} guard entity"))
+        };
         let entry = app.world().resource::<Placements>().guard_post(post);
         let approach = entry.home().translation + Vec3::new(1.2, 0.2, 0.0);
         place_player(&mut app, approach);
-        assert!(
-            matches!(
-                app.world().resource::<Nearby>().0,
-                Some((_, InteractionTarget::Talk))
-            ),
-            "{post:?} guard outside the Barracks must remain reachable"
+        assert_eq!(
+            app.world().resource::<Nearby>().0,
+            Some((guard, InteractionTarget::Talk)),
+            "{post:?} guard outside the Barracks must remain directly reachable"
         );
     }
 }
@@ -762,5 +769,35 @@ fn check_training_ground_clearance(
                 previous = Some(floor);
             }
         }
+    }
+
+    // Confirm no solid collider intrudes into the documented crossing reserve,
+    // broad landings, or far-bank sprint run-up envelopes.
+    const RESERVE_PROBE_CENTER_Y_M: f32 = 1.2;
+    const RESERVE_PROBE_HEIGHT_M: f32 = 3.0;
+    for (label, min_x, max_x, min_z, max_z) in [
+        ("reserved fissure corridor", -34.5_f32, -21.5, -30.5, -12.5),
+        ("broad west landing", -43.5, -28.0, -19.5, -13.5),
+        (
+            "far-bank route and sprint run-up",
+            -43.5,
+            -34.0,
+            -29.5,
+            -16.5,
+        ),
+        ("broad east return landing", -21.5, -12.5, -30.5, -22.5),
+    ] {
+        let volume = Collider::cuboid(max_x - min_x, RESERVE_PROBE_HEIGHT_M, max_z - min_z);
+        let center = Vec3::new(
+            (min_x + max_x) * 0.5,
+            RESERVE_PROBE_CENTER_Y_M,
+            (min_z + max_z) * 0.5,
+        );
+        assert!(
+            spatial
+                .shape_intersections(&volume, center, Quat::IDENTITY, &filter)
+                .is_empty(),
+            "a solid collider intrudes into the documented {label}"
+        );
     }
 }

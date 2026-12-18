@@ -35,10 +35,10 @@ ESCARPMENT_MOVES = {
 # All sit on lane flanks so approaches, landings, far-bank route, and bypasses stay clear.
 LAMP_PYLONS = (
     ('approach entry', -4.8, -14.6, 0.45),
-    ('near bank', -21.5, -12.6, 0.0),
-    ('far bank south', -42.8, -15.2, -math.pi / 2),
-    ('far bank north', -42.8, -28.2, -math.pi / 2),
-    ('return landing', -14.8, -30.5, math.pi),
+    ('near bank', -20.8, -12.0, 0.0),
+    ('far bank south', -44.1, -13.0, -math.pi / 2),
+    ('far bank north', -44.1, -30.5, -math.pi / 2),
+    ('return landing', -14.8, -31.1, math.pi),
 )
 
 # Flush ceramic/slate runner slabs in Bevy (X, Z) coordinates and (width_x, length_z).
