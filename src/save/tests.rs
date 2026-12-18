@@ -4,8 +4,8 @@ use crate::{
     content::{test_items, test_placements, test_powers, test_recipes},
     equipment::EquipmentSlot,
     quest::{
-        CONTAIN_THE_HUSHCAPS, INN_INFESTATION, LAST_LIGHT, QuestAction, QuestStatus,
-        REST_BEFORE_THE_RELAY, restore_test_journal, test_journal, test_relay_journal,
+        CONTAIN_THE_HUSHCAPS, LAST_LIGHT, QuestAction, QuestStatus, REST_BEFORE_THE_RELAY,
+        restore_test_journal, test_journal, test_relay_journal,
     },
     storage::ChestId,
     ui::settings::SettingsMenu,
@@ -3501,16 +3501,9 @@ fn title_and_pause_pickers_load_older_and_newer_files_at_their_own_beds() {
     let inn_bed = world.spawn(CheckpointBed(CROSSING_INN_BED)).id();
     // The inn bed refuses sleep until the stores hand-in completes;
     // stage that completion so this picker test saves at the inn.
-    let mut journal = world.resource_mut::<QuestJournal>();
-    for action in [
-        QuestAction::AcceptedInnInfestation,
-        QuestAction::DefeatedInnStoreroomRoach,
-        QuestAction::ClearedInnCellarRoaches,
-        QuestAction::ReportedInnInfestation,
-    ] {
-        journal.record(action);
-    }
-    assert!(journal.is_complete(INN_INFESTATION));
+    world
+        .resource_mut::<QuestJournal>()
+        .complete_inn_infestation();
     assert!(
         world
             .actor_data_mut::<Inventory>()

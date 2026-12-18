@@ -927,19 +927,9 @@ fn talk_to_keeper(app: &mut App) {
 /// `inn_infestation_full_hunt_hand_in_checkpoint_and_completed_survival`;
 /// this only puts the journal where that road ends.
 fn stage_completed_inn_handover(app: &mut App) {
-    let mut journal = app.world_mut().resource_mut::<QuestJournal>();
-    for action in [
-        QuestAction::AcceptedInnInfestation,
-        QuestAction::DefeatedInnStoreroomRoach,
-        QuestAction::ClearedInnCellarRoaches,
-        QuestAction::ReportedInnInfestation,
-    ] {
-        journal.record(action);
-    }
-    assert!(
-        journal.is_complete(INN_INFESTATION),
-        "the staged hand-in completes the infestation quest"
-    );
+    app.world_mut()
+        .resource_mut::<QuestJournal>()
+        .complete_inn_infestation();
 }
 
 fn sleep_at_inn(app: &mut App) {
@@ -1657,9 +1647,25 @@ fn assert_inn_bed_refused(app: &mut App, expected: NoticeId) {
         .find_map(|(entity, bed)| (bed.0 == CROSSING_INN_BED).then_some(entity))
         .expect("the shipped inn bed");
     app.world_mut().write_message(SaveAtBed(bed));
+    app.update();
+    app.update();
+    // Plain Sleep only executes in the Sleeping state, so enter it
+    // the way the menu would and send that request there.
+    app.world_mut()
+        .resource_mut::<NextState<GameState>>()
+        .set(GameState::Sleeping);
+    step_until(app, 50, |world| {
+        *world.resource::<State<GameState>>().get() == GameState::Sleeping
+    });
     app.world_mut().write_message(SleepWithoutSaving(bed));
     app.update();
     app.update();
+    app.world_mut()
+        .resource_mut::<NextState<GameState>>()
+        .set(GameState::Playing);
+    step_until(app, 50, |world| {
+        *world.resource::<State<GameState>>().get() == GameState::Playing
+    });
 
     let world = app.world();
     assert_eq!(world.resource::<RespawnClock>().day(), day, "no day passes");

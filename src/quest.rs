@@ -924,6 +924,25 @@ impl QuestJournal {
         self.dead_npcs.contains(&npc)
     }
 
+    /// Stage a completed *Something in the Stores* hand-in for
+    /// fixtures that need the inn bed open. The hunt itself is
+    /// covered elsewhere; this records the four quest actions in order.
+    #[cfg(any(test, feature = "smoke"))]
+    pub(crate) fn complete_inn_infestation(&mut self) {
+        for action in [
+            QuestAction::AcceptedInnInfestation,
+            QuestAction::DefeatedInnStoreroomRoach,
+            QuestAction::ClearedInnCellarRoaches,
+            QuestAction::ReportedInnInfestation,
+        ] {
+            self.record(action);
+        }
+        assert!(
+            self.is_complete(INN_INFESTATION),
+            "the staged hand-in completes the infestation quest"
+        );
+    }
+
     /// Monotonic counter bumped when journal progress changes.
     /// Consumers compare it against a `Local` copy to gate refreshes;
     /// `take_completion_xp` deliberately never bumps it.

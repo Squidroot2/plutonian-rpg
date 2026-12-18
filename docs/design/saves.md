@@ -10,7 +10,8 @@ from it; it does not serialize the live Bevy world.
 ## Goals and boundaries
 
 - Every bed offers **Sleep** and **Sleep and Save**, including beds in interior Areas.
-  The crossing inn bed is the first additional checkpoint.
+  The crossing inn bed is the first additional checkpoint,
+  offering both choices once the stores hand-in earns the guest room.
 - **Sleep** changes the live day and world but leaves the checkpoint and files unchanged.
   Only a successful **Sleep and Save** replaces the checkpoint.
 - Either choice may allocate banked attribute points during that rest
@@ -611,8 +612,8 @@ Update fixtures when a schema or catalog change invalidates them.
 ## Implementation implications
 
 The starting tent bed and the crossing inn bed are checkpoint beds in shipped gameplay,
-so every shipped bed offers both sleep choices.
-Plain **Sleep** at either bed applies the normal sleep effects
+so every shipped bed offers both sleep choices once the inn bed's hand-in gate is earned.
+Plain **Sleep** at either open bed applies the normal sleep effects
 — including its projected rest completion and any confirmed allocation —
 while leaving the checkpoint and save files untouched.
 No interior bed is exposed in the shipped world yet;
