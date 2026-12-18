@@ -333,9 +333,7 @@ fn write_tuning_section(
         marker(RESET_TUNING_ROW),
     )
     .expect("writing to a String");
-    if !panel.notice.is_empty() {
-        writeln!(body, "  {}", panel.notice).expect("writing to a String");
-    }
+    // The single notice line renders once, in the item footer below.
     write!(
         body,
         "\n  LIVE  Speed {:.2} m/s  Gait {:?}{}\n\
@@ -589,20 +587,37 @@ mod tests {
         app.world_mut()
             .entity_mut(player)
             .insert(AttributeRanks::default().with_rank(AttributeId::Endurance, 50));
+        let stamina_before = app
+            .world()
+            .get::<Stamina>(player)
+            .expect("stamina")
+            .current();
         press_down(&mut app, TRIAL);
         tap(&mut app, KeyCode::ArrowRight);
         assert_eq!(tuning(&app).label(), "Speeds only");
         tap(&mut app, KeyCode::ArrowRight);
         tap(&mut app, KeyCode::ArrowRight);
         assert_eq!(tuning(&app).label(), "Sprint efficiency");
+        let efficiency_pool =
+            crate::travel::TravelCandidate::reference_endurance_efficiency().stamina_pool(50);
         let stamina = app.world().get::<Stamina>(player).expect("stamina");
-        assert_eq!(stamina.maximum(), 140.0);
-        assert_eq!(stamina.current(), 100.0, "switching trials must not refill");
+        assert_eq!(stamina.maximum(), efficiency_pool);
+        assert_eq!(
+            stamina.current(),
+            stamina_before,
+            "switching trials must not refill"
+        );
 
         press_down(&mut app, RUN_SPEED_ROW - TRIAL);
         tap(&mut app, KeyCode::ArrowRight);
         assert_eq!(tuning(&app).label(), "Custom");
-        assert_eq!(tuning(&app).candidate().run_speed_mps, 5.5);
+        let expected_run_speed =
+            crate::travel::TravelCandidate::reference_speed_only().run_speed_mps + 0.5;
+        assert_eq!(
+            tuning(&app).candidate().run_speed_mps,
+            expected_run_speed,
+            "one Right press steps the preset run speed by one adjustment step"
+        );
 
         app.world_mut()
             .trigger(Edit::AdjustTuning(TuningField::SprintDrain, -16));
@@ -613,6 +628,13 @@ mod tests {
             tuning(&app).candidate().sprint_drain_per_second,
             0.0,
             "drain edits stop at the validated floor"
+        );
+        app.update();
+        let text = panel_text(&mut app);
+        assert_eq!(
+            text.matches("Tuning limit reached").count(),
+            1,
+            "the notice renders once, not in both sections: {text}"
         );
 
         tap(&mut app, KeyCode::Backquote);
@@ -627,10 +649,11 @@ mod tests {
         assert_eq!(tuning(&app).label(), "Custom", "closing keeps the trial");
 
         tap(&mut app, KeyCode::Backquote);
+        let fixture_velocity = Vec3::new(3.0, 9.0, 4.0);
         app.world_mut()
             .get_mut::<Player>(player)
             .expect("player")
-            .velocity = Vec3::new(3.0, 9.0, 4.0);
+            .velocity = fixture_velocity;
         app.world_mut()
             .get_mut::<Stamina>(player)
             .expect("stamina")
@@ -638,8 +661,15 @@ mod tests {
         tap(&mut app, KeyCode::ArrowDown);
         let text = panel_text(&mut app);
         assert!(text.contains("Custom"), "{text}");
-        assert!(text.contains("5.50 m/s"), "{text}");
-        assert!(text.contains("Speed 5.00 m/s"), "{text}");
+        assert!(
+            text.contains(&format!("{expected_run_speed:.2} m/s")),
+            "{text}"
+        );
+        let fixture_speed = Vec3::new(fixture_velocity.x, 0.0, fixture_velocity.z).length();
+        assert!(
+            text.contains(&format!("Speed {fixture_speed:.2} m/s")),
+            "{text}"
+        );
         assert!(text.contains("Gait Walk"), "{text}");
         assert!(text.contains("Sprint FREE"), "{text}");
         assert!(text.contains("stamina/s"), "{text}");
@@ -676,7 +706,7 @@ mod tests {
                 .get::<Stamina>(player)
                 .expect("stamina")
                 .maximum(),
-            140.0
+            crate::travel::TravelCandidate::reference_endurance_efficiency().stamina_pool(50)
         );
         app.world_mut().trigger(Edit::SetStartGait(true));
         app.world_mut().trigger(Edit::ResetTuning);
@@ -692,7 +722,7 @@ mod tests {
                 .get::<Stamina>(player)
                 .expect("stamina")
                 .maximum(),
-            260.0,
+            crate::travel::TravelCandidate::shipped().stamina_pool(50),
             "resetting restores the shipped pool at this rank"
         );
 

@@ -405,6 +405,14 @@ impl MovementTuning {
         )
     }
 
+    /// Whether the trial tuning for these ranks differs from the
+    /// stamina's current tuning, checked through a shared reference so
+    /// per-tick callers can skip the mutable write entirely.
+    pub(crate) fn needs_stamina_sync(&self, ranks: &AttributeRanks, stamina: &Stamina) -> bool {
+        self.is_active()
+            && self.stamina_tuning_at(ranks.rank(AttributeId::Endurance)) != stamina.tuning_full()
+    }
+
     /// Replace the player's stamina tuning with this trial's, preserving
     /// the current balance up to the new maximum. Shipped applies nothing.
     pub(crate) fn apply_stamina(&self, ranks: &AttributeRanks, stamina: &mut Stamina) {
@@ -829,7 +837,9 @@ pub(crate) fn movement(
         drink_cycle,
     ) in &mut players
     {
-        tuning.apply_stamina(ranks, &mut stamina);
+        if tuning.needs_stamina_sync(ranks, &stamina) {
+            tuning.apply_stamina(ranks, &mut stamina);
+        }
         let sprint_drain = tuning.sprint_drain_at(ranks.rank(AttributeId::Endurance));
         let blocking = block.is_some_and(|b| b.is_raising_or_blocking());
         let staggered = block.is_some_and(|b| b.is_staggered());
