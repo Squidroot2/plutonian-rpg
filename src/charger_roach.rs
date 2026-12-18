@@ -138,6 +138,12 @@ pub(crate) struct ChargerPursuit {
     locked_dir: Vec3,
 }
 
+impl ChargerPursuit {
+    pub(crate) fn set_home(&mut self, translation: Vec3) {
+        self.home.translation = translation;
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum ChargerPhase {
     Waiting,

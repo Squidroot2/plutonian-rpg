@@ -5360,10 +5360,14 @@ fn sleep_then_reentry_rebuilds_absent_worm_nest_from_records() {
             area: Area::WormNest,
         },
     ));
-    capture_area_records(&mut world, Area::WormNest);
-    capture_area_records(&mut world, Area::OldRelay);
-    despawn_area(&mut world, Area::WormNest);
-    despawn_area(&mut world, Area::OldRelay);
+    for area in Area::VARIANTS
+        .iter()
+        .copied()
+        .filter(|area| *area != Area::Surface)
+    {
+        capture_area_records(&mut world, area);
+        despawn_area(&mut world, area);
+    }
     {
         let mut clock = world.resource_mut::<RespawnClock>();
         clock.day = 5;

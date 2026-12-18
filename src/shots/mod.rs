@@ -1,6 +1,7 @@
 mod arbitrary;
 mod cast;
 mod crafting;
+mod inn_cellar;
 mod map;
 mod power_cavern;
 mod quest_hud;

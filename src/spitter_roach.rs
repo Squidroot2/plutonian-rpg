@@ -138,6 +138,12 @@ pub(crate) struct SpitterPursuit {
     config: SpitterConfig,
 }
 
+impl SpitterPursuit {
+    pub(crate) fn set_home(&mut self, translation: Vec3) {
+        self.home.translation = translation;
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum SpitterPhase {
     Waiting,

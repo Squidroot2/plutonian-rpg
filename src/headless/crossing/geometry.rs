@@ -54,6 +54,7 @@ pub(super) fn check_flats_route_and_lookout(
     locations: Res<Locations>,
     spatial: SpatialQuery,
     player: Single<(Entity, &Collider), With<Player>>,
+    enemies: Query<Entity, With<crate::enemy::Enemy>>,
 ) {
     let (player, capsule) = *player;
     let filter = SpatialQueryFilter::from_excluded_entities([player]);
@@ -93,7 +94,9 @@ pub(super) fn check_flats_route_and_lookout(
         FLATS_FLOOR,
         MAX_GROUND_STEP,
     );
-    check_storeroom_routes(&spatial, &filter, capsule);
+    let storeroom_filter =
+        SpatialQueryFilter::from_excluded_entities(std::iter::once(player).chain(enemies.iter()));
+    check_storeroom_routes(&spatial, &storeroom_filter, capsule);
 
     let probe = Vec3::new(-117.0, 17.0, 70.0);
     let y = walkable_height(&spatial, &filter, probe, 3.0, PLAYER_GROUND_OFFSET)
@@ -944,7 +947,7 @@ fn bat_cave_colony_persists_across_reloads_and_renews_each_roost_once() {
     assert_colony_roosting(app.world_mut(), &[]);
 }
 
-const STOREROOM_ROACH_SPOT: Vec3 = Vec3::new(-92.0, FLATS_FLOOR, 508.0);
+const STOREROOM_ROACH_SPOT: Vec3 = Vec3::new(-90.8, FLATS_FLOOR, 506.8);
 const STOREROOM_DOORWAY: (f32, f32) = (-98.5, 502.6);
 
 fn check_storeroom_routes(spatial: &SpatialQuery, filter: &SpatialQueryFilter, capsule: &Collider) {
@@ -1291,6 +1294,117 @@ fn walk_storeroom_and_hatch_loop(app: &mut App) {
     step_until(app, 50, |world| world.actor_data::<Player>().grounded);
 }
 
+fn check_storeroom_roach_isolation_and_wake(app: &mut App) {
+    use crate::{
+        crossing::INN_AUDITOR_POST,
+        enemy::{EncounterClass, MeleePhase, MeleePursuit},
+        roach,
+    };
+
+    let storeroom_id = app
+        .world()
+        .resource::<Placements>()
+        .inn_infestation_roster()
+        .expect("shipped placements expose the inn infestation roster")
+        .storeroom();
+    let roach =
+        crate::headless_harness::encounter(app.world_mut(), EncounterId::Added(storeroom_id));
+    {
+        let world = app.world();
+        assert!(world.get::<roach::Roach>(roach).is_some());
+        assert_eq!(
+            world.get::<EncounterClass>(roach),
+            Some(&EncounterClass::Consequential),
+            "storeroom roach must be consequential"
+        );
+        let pose = world
+            .get::<Transform>(roach)
+            .expect("storeroom roach transform")
+            .translation;
+        let expected = STOREROOM_ROACH_SPOT + Vec3::Y * roach::GROUND_OFFSET;
+        assert!(
+            pose.distance(expected) < 0.05,
+            "storeroom roach {pose} must sit grounded at {expected}"
+        );
+    }
+
+    let guest_aisle = checkpoint_origin(CROSSING_INN_BED)
+        .expect("inn checkpoint")
+        .arrival;
+    for (label, spot) in [
+        (
+            "storeroom doorway",
+            Vec3::new(
+                STOREROOM_DOORWAY.0,
+                FLATS_FLOOR + PLAYER_GROUND_OFFSET,
+                STOREROOM_DOORWAY.1,
+            ),
+        ),
+        (
+            "common room aisle",
+            Vec3::new(-109.0, FLATS_FLOOR + PLAYER_GROUND_OFFSET, 505.0),
+        ),
+        (
+            "innkeeper counter",
+            Vec3::new(-105.0, FLATS_FLOOR + PLAYER_GROUND_OFFSET, 506.0),
+        ),
+        ("guest bedroom", guest_aisle),
+        (
+            "auditor post",
+            INN_AUDITOR_POST + Vec3::Y * PLAYER_GROUND_OFFSET,
+        ),
+        (
+            "keeper bedroom",
+            Vec3::new(-102.0, FLATS_FLOOR + PLAYER_GROUND_OFFSET, 514.0),
+        ),
+    ] {
+        place_player(app, spot);
+        for _ in 0..10 {
+            app.update();
+        }
+        assert_eq!(
+            app.world()
+                .get::<MeleePursuit>(roach)
+                .expect("storeroom roach pursuit")
+                .phase,
+            MeleePhase::Waiting,
+            "storeroom roach must stay waiting when player is at {label}"
+        );
+    }
+
+    place_player(
+        app,
+        Vec3::new(-93.5, FLATS_FLOOR + PLAYER_GROUND_OFFSET, 505.5),
+    );
+    step_until(app, 60, |world| {
+        world
+            .get::<MeleePursuit>(roach)
+            .is_some_and(|pursuit| pursuit.phase == MeleePhase::Pursuing)
+    });
+
+    place_player(
+        app,
+        Vec3::new(-102.0, FLATS_FLOOR + PLAYER_GROUND_OFFSET, 502.6),
+    );
+    step_until(app, 200, |world| {
+        world
+            .get::<MeleePursuit>(roach)
+            .is_some_and(|pursuit| pursuit.phase == MeleePhase::Waiting)
+    });
+    let settled_x = app
+        .world()
+        .get::<Transform>(roach)
+        .expect("storeroom roach transform")
+        .translation
+        .x;
+    assert!(
+        settled_x > -98.0,
+        "storeroom roach must return inside the storeroom (x={settled_x})"
+    );
+
+    super::defeat(app, roach);
+}
+
 #[test]
 fn crossing_inn_storeroom_and_cellar_hatch_have_matching_collision_and_isolation() {
     use crate::interaction::{InteractionTarget, Nearby};
@@ -1301,12 +1415,17 @@ fn crossing_inn_storeroom_and_cellar_hatch_have_matching_collision_and_isolation
         .run_system_once(
             |spatial: SpatialQuery,
              player: Single<(Entity, &Collider), With<Player>>,
-             npcs: Query<Entity, With<NpcId>>| {
+             npcs: Query<Entity, With<NpcId>>,
+             enemies: Query<Entity, With<crate::enemy::Enemy>>| {
                 let (player, capsule) = *player;
                 let static_filter = SpatialQueryFilter::from_excluded_entities(
-                    std::iter::once(player).chain(npcs.iter()),
+                    std::iter::once(player)
+                        .chain(npcs.iter())
+                        .chain(enemies.iter()),
                 );
-                let live_filter = SpatialQueryFilter::from_excluded_entities([player]);
+                let live_filter = SpatialQueryFilter::from_excluded_entities(
+                    std::iter::once(player).chain(enemies.iter()),
+                );
                 check_storeroom_routes(&spatial, &live_filter, capsule);
                 check_hatch_and_interaction(&spatial, &static_filter, capsule);
                 check_roach_fight_space_and_isolation(&spatial, &static_filter);
@@ -1315,6 +1434,7 @@ fn crossing_inn_storeroom_and_cellar_hatch_have_matching_collision_and_isolation
         )
         .expect("crossing inn storeroom geometry probes");
 
+    check_storeroom_roach_isolation_and_wake(&mut app);
     check_inn_bedrooms_and_auditor_door(&mut app);
 
     let aisle = checkpoint_origin(CROSSING_INN_BED)

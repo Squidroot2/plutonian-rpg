@@ -2,7 +2,8 @@
 //! interior (`inn_cellar.glb`).
 //!
 //! All `*_LOCAL` coordinates are in Bevy-local meters relative to [`ORIGIN`].
-//! Encounter spawning follows in #673.
+//! Permanent infestation placements live in `data/world/catalog.placement.ron`
+//! under [`crate::content::EncounterGroup::InnInfestation`].
 
 use crate::{
     dialogue::{DialogueRegistry, NoticeId},
@@ -26,6 +27,7 @@ pub(crate) const ORIGIN: Vec3 = Vec3::new(-92.5, -10.0, 510.0);
 pub(crate) const UPPER_FLOOR_Y_LOCAL: f32 = 0.0;
 
 /// Lower cellar vault floor height below the descent ramp (local to [`ORIGIN`]).
+#[cfg(any(test, feature = "smoke"))]
 pub(crate) const LOWER_FLOOR_Y_LOCAL: f32 = -1.2;
 
 /// Safe player landing position at the north rim of the overhead hatch shaft, facing north (`-Z`)
@@ -37,46 +39,28 @@ pub(crate) const HATCH_LANDING_LOCAL: Vec3 = Vec3::new(0.0, UPPER_FLOOR_Y_LOCAL,
 pub(crate) const HATCH_EXIT_LOCAL: Vec3 = Vec3::new(0.0, UPPER_FLOOR_Y_LOCAL, 2.2);
 
 /// Straight charge-lane anchor for the Charger roach introduction (local to [`ORIGIN`]).
-#[allow(
-    dead_code,
-    reason = "verified by inn cellar geometry probes and reserved for #673"
-)]
+#[cfg(any(test, feature = "smoke"))]
 pub(crate) const CHARGER_ANCHOR_LOCAL: Vec3 = Vec3::new(0.0, LOWER_FLOOR_Y_LOCAL, -15.0);
 
 /// Cold-storage fin gallery anchor for the Spitter roach introduction (local to [`ORIGIN`]),
 /// clear of `Cold fin west-north` (`z = -25.0`) for a full roach collider footprint at any yaw.
-#[allow(
-    dead_code,
-    reason = "verified by inn cellar geometry probes and reserved for #673"
-)]
+#[cfg(test)]
 pub(crate) const SPITTER_ANCHOR_LOCAL: Vec3 = Vec3::new(-2.0, LOWER_FLOOR_Y_LOCAL, -26.4);
 
 /// Center of the final mixed-fight infestation vault (local to [`ORIGIN`]).
-#[allow(
-    dead_code,
-    reason = "verified by inn cellar geometry probes and reserved for #673"
-)]
+#[cfg(any(test, feature = "smoke"))]
 pub(crate) const MIXED_FIGHT_CENTER_LOCAL: Vec3 = Vec3::new(0.0, LOWER_FLOOR_Y_LOCAL, -31.5);
 
 /// West flank Charger anchor in the infestation vault (local to [`ORIGIN`]).
-#[allow(
-    dead_code,
-    reason = "verified by inn cellar geometry probes and reserved for #673"
-)]
+#[cfg(test)]
 pub(crate) const MIXED_CHARGER_ANCHOR_LOCAL: Vec3 = Vec3::new(-4.5, LOWER_FLOOR_Y_LOCAL, -33.5);
 
 /// East flank Spitter anchor in the infestation vault (local to [`ORIGIN`]).
-#[allow(
-    dead_code,
-    reason = "verified by inn cellar geometry probes and reserved for #673"
-)]
+#[cfg(test)]
 pub(crate) const MIXED_SPITTER_ANCHOR_LOCAL: Vec3 = Vec3::new(4.5, LOWER_FLOOR_Y_LOCAL, -34.0);
 
 /// Center-north ordinary roach anchor in the infestation vault (local to [`ORIGIN`]).
-#[allow(
-    dead_code,
-    reason = "verified by inn cellar geometry probes and reserved for #673"
-)]
+#[cfg(test)]
 pub(crate) const MIXED_ROACH_ANCHOR_LOCAL: Vec3 = Vec3::new(0.0, LOWER_FLOOR_Y_LOCAL, -33.5);
 
 const INTERIOR_LANDING_PROBE_HEIGHT_M: f32 = 2.4;

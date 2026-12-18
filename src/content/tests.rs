@@ -664,3 +664,258 @@ fn save_and_sim_catalog_subsets_ignore_unrelated_catalogs() {
     assert!(sim_catalogs.dialogue.is_none());
     assert!(sim_catalogs.quests.is_some());
 }
+
+#[test]
+fn inn_infestation_roster_derives_from_authored_placements_and_rejects_substitutes() {
+    use std::collections::BTreeSet;
+
+    let placements = test_placements();
+    let enemies = test_enemies();
+    let roster = placements
+        .inn_infestation_roster()
+        .expect("shipped placements expose the inn infestation roster");
+
+    let storeroom = placements
+        .encounters()
+        .find(|entry| entry.id == roster.storeroom())
+        .expect("storeroom roach exists");
+    assert_eq!(storeroom.area, crate::world::Area::Surface);
+    assert!(storeroom.consequential);
+    assert_eq!(storeroom.group, Some(EncounterGroup::InnInfestation));
+    assert_eq!(
+        enemies
+            .get(storeroom.enemy)
+            .expect("storeroom enemy")
+            .archetype(),
+        EnemyArchetype::Roach
+    );
+
+    assert!(!roster.cellar().is_empty());
+    let mut cellar_archetypes = Vec::new();
+    for &id in roster.cellar() {
+        let entry = placements
+            .encounters()
+            .find(|entry| entry.id == id)
+            .expect("cellar encounter exists");
+        assert_eq!(entry.area, crate::world::Area::InnCellar);
+        assert!(entry.consequential);
+        assert_eq!(entry.group, Some(EncounterGroup::InnInfestation));
+        let archetype = enemies.get(entry.enemy).expect("cellar enemy").archetype();
+        assert!(matches!(
+            archetype,
+            EnemyArchetype::Roach | EnemyArchetype::ChargerRoach | EnemyArchetype::SpitterRoach
+        ));
+        cellar_archetypes.push(archetype);
+    }
+    for required in [
+        EnemyArchetype::Roach,
+        EnemyArchetype::ChargerRoach,
+        EnemyArchetype::SpitterRoach,
+    ] {
+        assert!(
+            cellar_archetypes.contains(&required),
+            "inn cellar roster must include {required:?}"
+        );
+    }
+    assert_eq!(roster.total(), 1 + roster.cellar().len());
+    assert_eq!(roster.all().count(), roster.total());
+
+    let raw = include_str!("../../data/world/catalog.placement.ron");
+    let expanded_raw = raw.replacen(
+        "(id: \"inn_cellar_vault_spitter\"",
+        "(id: \"inn_cellar_extra_roach\", enemy: \"relay_roach\", area: InnCellar, position: (-92.5, -10.88, 478.0), consequential: true, group: Some(InnInfestation)),\n        (id: \"inn_cellar_vault_spitter\"",
+        1,
+    );
+    assert_ne!(expanded_raw, raw);
+    let expanded: Placements = ron::from_str(&expanded_raw).expect("expanded placements parse");
+    expanded
+        .validate(test_items(), enemies, &test_npcs())
+        .expect("expanded placements validate");
+    let expanded_roster = expanded
+        .inn_infestation_roster()
+        .expect("expanded roster exists");
+    assert_eq!(expanded_roster.cellar().len(), roster.cellar().len() + 1);
+    assert_eq!(expanded_roster.total(), roster.total() + 1);
+
+    let reduced_raw = raw
+        .lines()
+        .filter(|line| !line.contains("\"inn_cellar_vault_roach\""))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let reduced: Placements = ron::from_str(&reduced_raw).expect("reduced placements parse");
+    reduced
+        .validate(test_items(), enemies, &test_npcs())
+        .expect("reduced placements validate");
+    let reduced_roster = reduced
+        .inn_infestation_roster()
+        .expect("reduced roster exists");
+    assert_eq!(reduced_roster.cellar().len(), roster.cellar().len() - 1);
+    assert_eq!(reduced_roster.total(), roster.total() - 1);
+
+    let mut defeated = BTreeSet::new();
+    for disposable in ["relay_roach", "cave_split_roach", "cave_gallery_roach"] {
+        let id = ContentId::new(disposable);
+        let entry = placements
+            .encounters()
+            .find(|entry| entry.id == id)
+            .expect("disposable roach exists");
+        assert!(!entry.consequential);
+        assert_eq!(entry.group, None);
+        assert!(!roster.contains(id));
+        defeated.insert(id);
+    }
+    assert_eq!(roster.cleared_count(&defeated), 0);
+    assert!(!roster.cellar_cleared(&defeated));
+    assert!(!roster.is_cleared(&defeated));
+
+    defeated.extend(roster.all());
+    assert_eq!(roster.cleared_count(&defeated), roster.total());
+    assert!(roster.cellar_cleared(&defeated));
+    assert!(roster.is_cleared(&defeated));
+}
+
+fn assert_inn_placement_rejected(
+    temp: &TempDataRoot,
+    placement_path: &std::path::Path,
+    catalog: &str,
+    expected: &[&str],
+) {
+    let placements: Placements = ron::from_str(catalog).expect("invalid test catalog still parses");
+    let boot_error = validate_catalogs(
+        test_items(),
+        test_enemies(),
+        &placements,
+        &test_npcs(),
+        test_powers(),
+        test_recipes(),
+        &test_backgrounds(),
+    )
+    .expect_err("boot validation must reject invalid inn infestation placement");
+    std::fs::write(placement_path, catalog).expect("invalid placement catalog writes");
+    let tool_error = validate_data_root(temp.path())
+        .expect_err("plutonian-validate must reject invalid inn infestation placement");
+    for error in [boot_error, tool_error] {
+        for needle in expected {
+            assert!(
+                error.contains(needle),
+                "expected {needle:?} in validation error: {error}"
+            );
+        }
+    }
+}
+
+#[test]
+fn boot_and_tool_validation_reject_invalid_inn_infestation_placements() {
+    let temp = TempDataRoot::copy_shipped("inn-infestation-validation");
+    let placement_path = temp.path().join(catalog_relative_path::<Placements>());
+    let raw = include_str!("../../data/world/catalog.placement.ron");
+
+    let non_consequential: String = raw
+        .lines()
+        .map(|line| {
+            if line.contains("\"inn_storeroom_roach\"") {
+                line.replacen(", consequential: true", "", 1)
+            } else {
+                line.to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert_ne!(non_consequential, raw);
+    assert_inn_placement_rejected(
+        &temp,
+        &placement_path,
+        &non_consequential,
+        &["inn_storeroom_roach", "consequential: true"],
+    );
+
+    let ungrouped_cellar: String = raw
+        .lines()
+        .map(|line| {
+            if line.contains("\"inn_cellar_lane_charger\"") {
+                line.replacen(", group: Some(InnInfestation)", "", 1)
+            } else {
+                line.to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert_ne!(ungrouped_cellar, raw);
+    assert_inn_placement_rejected(
+        &temp,
+        &placement_path,
+        &ungrouped_cellar,
+        &["inn_cellar_lane_charger", "InnInfestation"],
+    );
+
+    let duplicate_surface = raw.replacen(
+        "(id: \"inn_storeroom_roach\",",
+        "(id: \"inn_storeroom_roach_extra\", enemy: \"relay_roach\", area: Surface, position: (-93.0, -1.14, 508.0), consequential: true, group: Some(InnInfestation)),\n        (id: \"inn_storeroom_roach\",",
+        1,
+    );
+    assert_ne!(duplicate_surface, raw);
+    assert_inn_placement_rejected(
+        &temp,
+        &placement_path,
+        &duplicate_surface,
+        &["Duplicate Surface inn infestation"],
+    );
+
+    let surface_charger = raw.replacen(
+        "\"inn_storeroom_roach\", enemy: \"relay_roach\"",
+        "\"inn_storeroom_roach\", enemy: \"charger_roach\"",
+        1,
+    );
+    assert_ne!(surface_charger, raw);
+    assert_inn_placement_rejected(
+        &temp,
+        &placement_path,
+        &surface_charger,
+        &["inn_storeroom_roach", "Roach"],
+    );
+
+    let cellar_boss = raw.replacen(
+        "\"inn_cellar_lane_charger\", enemy: \"charger_roach\"",
+        "\"inn_cellar_lane_charger\", enemy: \"broodmother\"",
+        1,
+    );
+    assert_ne!(cellar_boss, raw);
+    assert_inn_placement_rejected(
+        &temp,
+        &placement_path,
+        &cellar_boss,
+        &["inn_cellar_lane_charger", "roach archetype"],
+    );
+
+    let wrong_area = raw.replacen(
+        "(id: \"relay_roach\", enemy: \"relay_roach\", area: OldRelay, position: (7.0, -8.8, -20.5), yaw_degrees: 0.0),",
+        "(id: \"relay_roach\", enemy: \"relay_roach\", area: OldRelay, position: (7.0, -8.8, -20.5), yaw_degrees: 0.0, consequential: true, group: Some(InnInfestation)),",
+        1,
+    );
+    assert_ne!(wrong_area, raw);
+    assert_inn_placement_rejected(
+        &temp,
+        &placement_path,
+        &wrong_area,
+        &["relay_roach", "OldRelay"],
+    );
+
+    let surface_only: String = raw
+        .lines()
+        .filter(|line| !line.contains("area: InnCellar"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert_inn_placement_rejected(&temp, &placement_path, &surface_only, &["Area::InnCellar"]);
+
+    let cellar_only: String = raw
+        .lines()
+        .filter(|line| !line.contains("\"inn_storeroom_roach\""))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert_inn_placement_rejected(
+        &temp,
+        &placement_path,
+        &cellar_only,
+        &["Surface storeroom roach"],
+    );
+}

@@ -379,6 +379,16 @@ This writes `worm-nest-surface-entrance.png`, `worm-nest-vestibule.png`, `worm-n
 `worm-nest-vaulted.png`, `worm-nest-brood-reveal.png`, `worm-nest-quest-log.png`,
 and `worm-nest-escape-route.png`.
 
+For Crossing Inn infestation and encounter-sequence review,
+capture the storeroom roach and staged cellar rooms:
+
+```sh
+cargo run --locked --bin plutonian-shots --features smoke -- --inn-cellar --out /tmp/plutonian-inn-cellar-shots
+```
+
+This writes `inn-storeroom-roach.png`, `inn-cellar-entry.png`, `inn-cellar-charger-lane.png`,
+`inn-cellar-fin-spitters.png`, and `inn-cellar-vault-mixed.png`.
+
 For power-core cavern art review,
 capture the south entrance approach and the plinth framing under game lighting:
 

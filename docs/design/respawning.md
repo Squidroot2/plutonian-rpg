@@ -39,7 +39,9 @@ and the journal never moves backwards.
 The placement catalog declares each placed encounter's classification.
 Population placements default to disposable.
 Authored individuals set `consequential: true`,
-including individual creatures such as the queen and actors assigned to dedicated NPC posts.
+including individual creatures such as the queen,
+the permanent Crossing Inn infestation (`group: Some(InnInfestation)`),
+and actors assigned to dedicated NPC posts.
 
 Renewal replaces only the due area's disposable placements.
 Renewal leaves a consequential placement's health, pose, and defeated record alone.
