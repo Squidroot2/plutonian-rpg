@@ -864,12 +864,12 @@ fn write_travel_case(
     out.push_str(&format!("### {name}\n\n"));
     write_travel_inputs(out, candidate);
     out.push_str(&format!("**Crossover:** {}.\n\n", summary.label()));
-    out.push_str(
+    out.push_str(&format!(
         "| Endurance | Pool (stamina) | Sprint drain (stamina/s) | Walking refill (s) | Standing refill (s) \
          | Sprint duration (s) | Sprint distance (m) | Cycle (m/s) | Running (m/s) \
-         | Jumps/full bar (Agility 10) | Dodges/full bar (Agility 10) | Result |\n\
+         | Jumps/full bar (Agility {DEFAULT_RANK}) | Dodges/full bar (Agility {DEFAULT_RANK}) | Result |\n\
          |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|\n",
-    );
+    ));
     for rank in selected_ranks(&summary, extra_ranks) {
         let case = cases
             .iter()
@@ -918,8 +918,13 @@ fn sprint_drain_description(candidate: &TravelCandidate) -> String {
     } else if candidate.sprint_drain_endurance_fraction == 0.0 {
         format!("flat {:.2} stamina/s", candidate.sprint_drain_per_second)
     } else if candidate.sprint_drain_endurance_fraction == 1.0 {
+        let free_at = if candidate.sprint_drain_exponent == 0.0 {
+            "free at every Endurance rank".to_owned()
+        } else {
+            format!("free at Endurance {MAX_RANK}")
+        };
         format!(
-            "{:.2} × (1 − (Endurance / {MAX_RANK})^{:.2}) stamina/s; free at Endurance {MAX_RANK}",
+            "{:.2} × (1 − (Endurance / {MAX_RANK})^{:.2}) stamina/s; {free_at}",
             candidate.sprint_drain_per_second, candidate.sprint_drain_exponent,
         )
     } else {
@@ -1018,7 +1023,9 @@ mod tests {
     use crate::{
         GameState,
         combat::{CombatPlugin, Dead, Defense, Health, Hit},
-        content::{test_enemies, test_items, test_npcs, test_powers, test_recipes},
+        content::{
+            test_backgrounds, test_enemies, test_items, test_npcs, test_powers, test_recipes,
+        },
         dialogue::Dialogue,
         inventory::ItemKind,
     };
@@ -1259,8 +1266,10 @@ mod tests {
         assert!(report.contains("m/s"), "{report}");
         assert!(report.contains("stamina/s"), "{report}");
         assert!(report.contains("### Starting backgrounds"), "{report}");
-        for background in ["Soldier", "Rogue", "Explorer", "Guard"] {
-            assert!(report.contains(background), "missing {background}");
+        let backgrounds = test_backgrounds();
+        for id in backgrounds.ordered() {
+            let name = backgrounds.name(id);
+            assert!(report.contains(name), "missing {name}");
         }
         for rank in [19, 20, 21, 49, 50, 51] {
             assert!(
@@ -1292,6 +1301,29 @@ mod tests {
         };
         let error = run(&invalid_options).expect_err("invalid candidate must be rejected");
         assert!(error.contains("walk speed"), "{error}");
+    }
+
+    #[test]
+    fn sprint_drain_description_matches_how_far_free_sprinting_reaches() {
+        let mut candidate = TravelCandidate::reference_endurance_efficiency();
+        let at_maximum = sprint_drain_description(&candidate);
+        assert!(
+            at_maximum.contains(&format!("free at Endurance {MAX_RANK}")),
+            "{at_maximum}"
+        );
+        candidate.sprint_drain_exponent = 0.0;
+        let description = sprint_drain_description(&candidate);
+        assert!(
+            description.contains("free at every Endurance rank"),
+            "{description}"
+        );
+        assert!(
+            !description.contains(&format!("free at Endurance {MAX_RANK}")),
+            "{description}"
+        );
+        let case = candidate.case(1).expect("zero-exponent free sprint builds");
+        assert_eq!(case.sprint_drain_per_second, 0.0);
+        assert_eq!(case.sprint_duration_seconds, None);
     }
 
     #[test]
