@@ -44,6 +44,12 @@ pub(super) const AREAS: &[AreaRequirements] = &[
             "Perimeter solid Gate east jamb",
             "Perimeter solid Gate west jamb",
             "Worm nest solid descent burrow",
+            "Training solid approach entry pylon",
+            "Training solid near bank pylon",
+            "Training solid far bank south pylon",
+            "Training solid far bank north pylon",
+            "Training solid return landing pylon",
+            "Training solid gear bench",
         ],
         homes: &[
             Home {

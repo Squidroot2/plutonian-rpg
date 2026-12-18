@@ -605,3 +605,162 @@ fn check_worm_sites<const N: usize>(
         );
     }
 }
+
+#[test]
+fn watch_training_ground_approach_and_bypasses_are_walkable_without_jumping() {
+    use bevy::input::ButtonState::{Pressed, Released};
+
+    let mut app = playing_game();
+    app.world_mut()
+        .run_system_once(check_training_ground_clearance)
+        .expect("training ground collision and lights must be ready");
+
+    // Walk from the practice dummy past Orren, around the Barracks north flank,
+    // straight across the reserved training site, along the far bank, and back to Orren.
+    place_player(&mut app, Vec3::new(4.2, 0.2, 8.8));
+    queue_key(&mut app, KeyCode::KeyW, "w", Pressed);
+    walk_grounded_waypoints(
+        &mut app,
+        &[
+            Vec2::new(1.5, -1.0),
+            Vec2::new(-2.8, -11.5),
+            Vec2::new(-5.5, -16.5),
+            Vec2::new(-22.5, -16.5),
+            Vec2::new(-39.5, -16.5),
+            Vec2::new(-39.5, -26.5),
+            Vec2::new(-18.0, -26.5),
+            Vec2::new(-11.0, -19.0),
+            Vec2::new(-3.2, -12.0),
+        ],
+    );
+
+    // Walk both the south bypass (behind the Barracks) and north bypass without jumping.
+    walk_grounded_waypoints(
+        &mut app,
+        &[
+            Vec2::new(-15.5, -16.5),
+            Vec2::new(-15.5, -9.5),
+            Vec2::new(-39.5, -9.5),
+            Vec2::new(-39.5, -33.5),
+            Vec2::new(-15.5, -33.5),
+            Vec2::new(-15.5, -16.5),
+            Vec2::new(-3.2, -10.15),
+            Vec2::new(-9.5, -10.15),
+        ],
+    );
+    queue_key(&mut app, KeyCode::KeyW, "w", Released);
+    app.update();
+
+    // Confirm both guards outside the Barracks hatch remain reachable for dialogue.
+    for post in [GuardPost::West, GuardPost::East] {
+        let entry = app.world().resource::<Placements>().guard_post(post);
+        let approach = entry.home().translation + Vec3::new(1.2, 0.2, 0.0);
+        place_player(&mut app, approach);
+        assert!(
+            matches!(
+                app.world().resource::<Nearby>().0,
+                Some((_, InteractionTarget::Talk))
+            ),
+            "{post:?} guard outside the Barracks must remain reachable"
+        );
+    }
+}
+
+fn walk_grounded_waypoints(app: &mut App, waypoints: &[Vec2]) {
+    const WAYPOINT_RADIUS_M: f32 = 0.65;
+    const STEP_BUDGET: usize = 900;
+    const MIN_SHELF_Y_M: f32 = -1.2;
+
+    for &goal in waypoints {
+        let mut reached = false;
+        for _ in 0..STEP_BUDGET {
+            let position = app.world().actor_data::<Transform>().translation;
+            let delta = goal - position.xz();
+            if delta.length() < WAYPOINT_RADIUS_M {
+                reached = true;
+                break;
+            }
+            app.world_mut().resource_mut::<crate::camera::Orbit>().yaw = (-delta.x).atan2(-delta.y);
+            app.update();
+            let world = app.world();
+            let pose = world.actor_data::<Transform>().translation;
+            let player = world.actor_data::<Player>();
+            assert!(
+                pose.y > MIN_SHELF_Y_M,
+                "player dropped below shelf at {pose} walking to {goal}"
+            );
+            assert!(
+                player.grounded,
+                "route to {goal} must stay grounded without jumping at {pose}"
+            );
+        }
+        assert!(
+            reached,
+            "player stopped at {:?} before reaching {goal}",
+            app.world().actor_data::<Transform>().translation
+        );
+    }
+}
+
+fn check_training_ground_clearance(
+    spatial: SpatialQuery,
+    player: Single<(Entity, &Collider), With<Player>>,
+    lamps: Query<&Name, With<PointLight>>,
+) {
+    use crate::{
+        player::PLAYER_GROUND_OFFSET,
+        route_probe::segment_samples,
+        terrain::{MAX_GROUND_STEP, walkable_height},
+    };
+
+    const EXPECTED_WATCH_LAMPS: usize = 5;
+    let watch_lamps = lamps
+        .iter()
+        .filter(|name| name.as_str().starts_with("Training trim watch lamp"))
+        .count();
+    assert_eq!(
+        watch_lamps, EXPECTED_WATCH_LAMPS,
+        "each watch training lamp must receive a bound PointLight"
+    );
+
+    let (player, capsule) = *player;
+    let filter = SpatialQueryFilter::from_excluded_entities([player]);
+    let lanes: &[&[(f32, f32)]] = &[
+        // Straight approach from Barracks NE corner through narrow crossing to far bank.
+        &[(-5.5, -16.5), (-22.5, -16.5), (-39.5, -16.5)],
+        // Far bank corridor and eastward sprint run-up through wide crossing to return landing.
+        &[(-39.5, -15.5), (-39.5, -26.5), (-16.0, -26.5)],
+        // South and north bypasses around the reserved fissure envelope.
+        &[(-15.5, -16.5), (-15.5, -9.5), (-39.5, -9.5), (-39.5, -16.5)],
+        &[
+            (-39.5, -26.5),
+            (-39.5, -33.5),
+            (-15.5, -33.5),
+            (-15.5, -26.5),
+        ],
+    ];
+    for lane in lanes {
+        let mut previous = None;
+        for &[start, end] in lane.array_windows() {
+            for point in segment_samples(Vec2::from(start), Vec2::from(end), 0.50) {
+                let probe = Vec3::new(point.x, 1.5, point.y);
+                let floor = walkable_height(&spatial, &filter, probe, 4.0, 0.0)
+                    .unwrap_or_else(|| panic!("training ground lacks floor at {point}"));
+                if let Some(prev) = previous {
+                    assert!(
+                        f32::abs(floor - prev) < MAX_GROUND_STEP,
+                        "unexpected ground step at {point}"
+                    );
+                }
+                let center = probe.with_y(floor + PLAYER_GROUND_OFFSET + 0.08);
+                assert!(
+                    spatial
+                        .shape_intersections(capsule, center, Quat::IDENTITY, &filter)
+                        .is_empty(),
+                    "training ground lane blocked at {center}"
+                );
+                previous = Some(floor);
+            }
+        }
+    }
+}
