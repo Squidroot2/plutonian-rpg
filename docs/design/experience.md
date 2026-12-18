@@ -47,14 +47,73 @@ next level, its threshold, and the unspent point balance.
   and a gold burst rises around the player.
   An award that crosses several thresholds celebrates once with the final level and combined points.
 
+XP, the level gain, and its points are granted immediately and together
+during play (`Experience::gain` advancing `CharacterProgress`),
+but the points are only banked there:
+they become spendable at the next successful sleep
+(see [attributes](attributes.md)).
+The banner therefore reports the points newly earned by that award —
+distinct from the total banked balance the Character tab shows —
+and directs the player to rest at a bed to spend them.
+The Character tab repeats that direction while points are banked,
+and neither message is supplementary tutorial help
+that a tips preference can switch off.
+
+## Levels earned by resting
+
+Resting can itself complete a quest.
+Today the resting completion is *Rest Before the Relay*;
+the rule is stated for any quest a successful rest completes.
+Before the allocation screen, the sleep flow projects that completion:
+it records the rest on a journal clone and applies the pending
+completion XP to copies of the player's XP and progression,
+yielding the projected level, surplus XP, and unspent balance
+for the morning.
+The projection joins any banked points into that night's single budget,
+so a level earned by resting can be allocated that same night,
+several banked levels share one screen,
+and a large rest award crossing several thresholds grants
+points for each level reached, as an ordinary award does.
+At the level cap the rest grants no new points,
+while points banked earlier remain allocatable.
+
+Projection awards nothing:
+live journal, XP, level, and points are unchanged,
+and no celebration fires while the player previews or drafts.
+Only a successful sleep commits the projected completion, XP, and level —
+exactly once, together with the allocation outcome
+(confirm, spend later, or the no-points direct path).
+Cancel, a refused bed, and a failed **Sleep and Save** write discard
+the projection entirely:
+the quest stays available, no XP or points are awarded,
+and a retry at the bed reprojects from the unchanged live state
+and can commit once on success.
+For **Sleep and Save** the checkpoint carries the same projected XP,
+level, and remaining banked points the live commit applies,
+so death rollback restores the rest's rewards and any allocation
+it funded together, exactly once;
+restoring that checkpoint awards no XP and replays no celebration.
+Plain **Sleep** commits the same rewards live only,
+leaving the checkpoint — and its earlier XP, level, and points — untouched.
+
+A level earned by a rest celebrates at most once, after waking,
+reporting the points newly earned that night rather than the total banked.
+It must not direct the player to rest again for points
+already spent in that night's allocation
+or already available during it;
+any remainder simply stays banked for a later bed.
+Levels earned during play keep their immediate banner,
+which does direct the player to a bed.
+
 ## ECS and checkpoint lifecycle
 
 - The player root owns `Experience` for XP toward the next level and
   `CharacterProgress` for level and unspent attribute points.
   The XP system
-  advances both together.
-  Character spending and capability synchronization
-  run before attack detection.
+  advances both together during play.
+  The Character tab is read-only and submits no spending;
+  capability synchronization for an allocation runs from the ranks
+  committed by a successful sleep, before resumed attack detection.
 - Each killable NPC defines a positive `ExperienceReward` alongside its
   health.
   The component holds the reward and records whether the player
@@ -71,29 +130,52 @@ next level, its threshold, and the unspent point balance.
   the actor's credit when it awards XP.
   Restoring a corpse only restores its
   death marker, so loading and looting produce no second reward.
-- The quest journal queues XP for fresh completions.
+- The quest journal queues XP for fresh completions made during play.
   The XP system drains
   the queue after interactions and combat reactions have recorded their
   quest actions.
   Saved quest outcomes do not queue rewards on load.
+  A rest completion is the exception in timing, not in count:
+  it is projected on a journal clone for the allocation screen and checkpoint,
+  and its XP is committed live exactly once only when the chosen sleep succeeds —
+  never during preview, never again from the queue or a restored checkpoint.
 - The cot snapshots XP after combat and level changes resolve.
+  For a bed save it instead snapshots the night's projected XP and level
+  with the allocation's confirmed ranks and remaining banked points
+  (see [saves](saves.md)).
   The snapshot stores XP toward the next level and contribution credit for living actors,
   keyed by encounter ID and Nemi's saved identity.
-- Combat death restores XP and contribution credit along with the rest of
+- Combat death restores XP, level, banked points, contribution credit,
+  and confirmed ranks along with the rest of
   the cot checkpoint.
   A player defeated before their first save starts from
   level 1 and zero XP in a fresh run.
-  Fall recovery preserves live progress.
+  Fall recovery preserves live progress,
+  including a plain-**Sleep** allocation not yet captured by a checkpoint.
 
 ## Acceptance checks
 
 - A zero-damage hit earns no credit.
   A hit followed by another source's lethal blow earns one reward, including when both hits resolve in the same
   update. Repeated hits on a dead actor yield zero XP.
-- Exact thresholds, surplus XP, and multiple level gains grant the expected attribute points.
-  The Character tab reflects XP changes between levels too.
-- The celebration plays only for newly earned levels.
+- Exact thresholds, surplus XP, and multiple level gains grant the expected attribute points
+  into the bank during play.
+  The Character tab reflects XP changes between levels too,
+  shows the total banked balance, and spends nothing.
+- The celebration plays only for newly earned levels,
+  once for a combined award,
+  and its banner directs the player to a bed
+  when points newly earned in play are awaiting a bed.
   Restoring a checkpoint at a higher level does not replay it.
+- A first level earned in play banks its points for the next bed;
+  a level earned by resting joins that night's budget and can be spent the same night;
+  several banked levels present one combined budget.
+  Partial spending banks the remainder,
+  and spending nothing banks everything.
+- Cancel, a refused bed, and a failed save award no rest XP or points
+  and leave the rest quest available;
+  a retry that succeeds awards them exactly once,
+  whether the new checkpoint is later loaded or rolled back to.
 - Checkpoint restoration preserves partial level progress and credit for living actors. 
 - Saved corpses produce no XP or notice on load,
   and older save versions are rejected rather than migrated.

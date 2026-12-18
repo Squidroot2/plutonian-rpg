@@ -13,6 +13,10 @@ from it; it does not serialize the live Bevy world.
   The crossing inn bed is the first additional checkpoint.
 - **Sleep** changes the live day and world but leaves the checkpoint and files unchanged.
   Only a successful **Sleep and Save** replaces the checkpoint.
+- Either choice may allocate banked attribute points during that rest
+  (see [attributes](attributes.md)).
+  Only a successful sleep commits an allocation,
+  and only **Sleep and Save** captures it in a checkpoint.
 - Each bed save creates a separate file with no fixed save count.
 - Starting a fresh run does not erase the existing disk save.
 - Combat defeat rolls the current run back to the selected file's checkpoint
@@ -41,7 +45,9 @@ The starting tent has its own stable identity;
 a fresh run or death before the first save still starts at the usual starting point.
 
 Loading a file and continuing after death use the same saved bed and world snapshot.
-A failed save changes neither the checkpoint, its origin, nor the live sleep effects.
+A failed save changes neither the checkpoint, its origin, nor the live sleep effects,
+and it discards that night's projected rest completion and allocation draft
+without touching the live character or quest.
 Sleeping without saving cannot move the rollback target, even at a different bed.
 If a saved bed identity is unknown or cannot be resolved,
 the file is unreadable and cannot be loaded;
@@ -61,7 +67,10 @@ rather than storing a checkpoint per bed.
 
 - The checkpoint bed's stable identity, resolved to its Area and arrival pose on load.
 - Quest journal state, encoded through stable quest and objective identifiers.
-- Player inventory, equipment, attribute progression and experience.
+- Player inventory and equipment.
+  Attribute progression and experience record the morning state:
+  the ranks and remaining banked points confirmed by that night's allocation,
+  and the XP and level projected from any quest the rest completed.
 - Learned Powers, the active Power, and known recipe IDs.
 - The equipped consumable kind, even when its bag stack is empty.
   Its quantity is stored only in the bag.
@@ -165,8 +174,11 @@ A bed save assembles its snapshot from resident capture
 plus the checkpoint view of absent records,
 so every absent Area still contributes its durable defeats,
 consequential corpse loot, loose pickup stacks, and contribution credit.
-Sleep effects commit to the live records only after a bed write succeeds,
+For **Sleep and Save**, sleep effects commit to the live records
+only after a bed write succeeds,
 so a failed save leaves live state and the checkpoint untouched.
+Plain **Sleep** commits the same turnover to the live records
+as its own commit, without writing a checkpoint (below).
 
 ## File format
 
@@ -222,18 +234,168 @@ If that name already exists, the game appends `-2`, `-3`, and so on before the e
 The game discovers `.save` files by listing the directory.
 The former `save.bin` is ignored.
 
+## The order of a night at a bed
+
+Choosing **Sleep** or **Sleep and Save** in the bed menu does not by itself
+advance the day, complete a quest, allocate points, or write a file.
+Every night follows the same order of validation, projection, allocation,
+day-turnover determination, and capture or live commit,
+so the allocation a player confirms is the allocation the morning
+— live, and in the checkpoint where the choice saves — actually has.
+
+1. **Validate the bed and the chosen action.**
+   Selection still goes through the shared nearby and line-of-sight
+   interaction rules.
+   Plain **Sleep** requires a bed in the player's current Area;
+   **Sleep and Save** additionally requires the bed's stable checkpoint
+   identity to resolve to that Area.
+   Both choices require a living player;
+   the save path also requires no pending state transition, as today.
+   A refused bed offers no allocation screen and changes nothing.
+   The selected bed and action are preserved through the night
+   and revalidated at commit.
+
+2. **Project this rest.**
+   On a journal clone, record the rest and apply any pending completion XP
+   to copies of the player's experience and progression.
+   This yields the projected quest outcome, level, surplus XP,
+   and unspent balance — banked points plus points for every level
+   the rest's XP crosses — without changing the live journal, XP, level,
+   points, or ranks and without firing a celebration.
+   Today the **Sleep and Save** snapshot already projects the rest this way;
+   plain **Sleep** now projects it too, before committing anything live.
+
+3. **Allocate, or proceed directly.**
+   If the projected unspent balance is positive,
+   present the one allocation screen for the chosen action
+   (the draft, preview, undo, reset, confirm, **Spend Later**, and cancel
+   rules are in [attributes](attributes.md)).
+   A zero projected balance skips the screen entirely.
+   **Cancel** discards the draft and the projection
+   and returns to the bed choices with nothing changed.
+   **Confirm** and **Spend Later** select the ranks and remaining balance
+   to commit — the drafted ranks, or the starting ranks with
+   the full projected balance banked, respectively.
+   The screen is ordinary gameplay UI:
+   tutorial tips being off never hides it.
+
+4. **Determine day turnover.**
+   Compute the next day and every effect that depends on it —
+   due areas and renewals, absent-area records, merchant restocks,
+   renewing pickups, the meal expiring, and the discovery anchor clearing —
+   exactly as a sleep with no allocation would.
+   Determination is not application:
+   for **Sleep and Save** these values only shape the snapshot in step 5
+   until its write succeeds.
+
+5. **Capture or commit.**
+   For **Sleep and Save**, assemble the snapshot from the projected quest,
+   XP, and level, the confirmed ranks and remaining points,
+   the cleared morning meal, and the determined turnover,
+   then validate and write it atomically as today.
+   Only after the write succeeds does the night commit live:
+   the checkpoint in `RunSave`, the journal completion, the projected XP
+   and level, and the confirmed ranks and banked remainder.
+   Step 6 then applies the determined turnover to wake the player.
+   For plain **Sleep** there is no file:
+   that same projected and confirmed outcome commits live at this step,
+   step 6 applies the turnover as part of the same night,
+   and the checkpoint and save files are untouched.
+   A failed validation or write, or a refusal on revalidation,
+   discards the projection and draft:
+   live character, day, quest, and the previous checkpoint are unchanged,
+   the night does not proceed, and retrying at the bed
+   reprojects and reallocates from the unchanged confirmed state
+   so a later success still commits everything exactly once.
+
+6. **Wake.**
+   Apply the determined turnover live to resident entities and absent records.
+   This completes the plain-**Sleep** commit from step 5,
+   and for **Sleep and Save** it happens only after the successful write:
+   the meal is cleared and pools rederive from the confirmed ranks,
+   every living actor including the player is restored to full health
+   at those maxima, disposable corpses and due areas renew,
+   and merchants restock when due.
+   A rest-earned level celebrates at most once here,
+   without directing the player to rest again for points
+   that night already offered (see [experience](experience.md)).
+
+Because step 5 captures the determined turnover and the confirmed allocation
+from the same projected values that step 6 applies live,
+every effect of a successful night that a checkpoint can represent
+agrees with the resulting checkpoint:
+same day, quest outcome, XP, level, ranks, and banked points;
+same cleared meal and due-area, merchant, and pickup views.
+Plain **Sleep** produces the same live morning
+with none of it captured.
+Draft choices are in neither morning nor checkpoint:
+they existed only between steps 2 and 5.
+
+### Tracing the outcomes
+
+The same order covers the nights a player actually meets.
+Checkpoint statements below assume **Sleep and Save**;
+plain **Sleep** reaches the same live ranks, points, XP, and day
+while leaving the checkpoint at its earlier state.
+
+- **A first level, earned during play.**
+  The banner and the read-only **Character** tab show the new points banked
+  and direct the player to a bed; nothing can be spent in play.
+  At the bed, choosing either sleep action presents the banked balance
+  on the allocation screen and the chosen sleep commits the outcome.
+- **A level earned by resting.**
+  Step 2 projects *Rest Before the Relay*'s completion XP
+  into the same night's budget,
+  so the player may allocate those points before the night completes.
+  Step 5 commits the quest, XP, level, and allocation once;
+  the checkpoint, when saving, is that same morning,
+  and loading or rolling back to it replays neither XP nor celebration.
+- **Several banked levels.**
+  Levels banked over many outings accumulate in one balance.
+  Step 3 presents that whole balance plus any rest-earned points
+  as the single budget for one screen — not one screen per level.
+- **Partial spending.**
+  **Confirm** after some increases makes those ranks the morning's ranks
+  (in the checkpoint, when saving) and banks the unspent remainder
+  for a later bed.
+  Death rollback returns to the checkpoint's ranks and banked remainder —
+  that save's morning ranks when saving, the earlier checkpoint
+  after a plain **Sleep** —
+  while fall recovery keeps the live ones.
+- **Spending nothing.**
+  **Spend Later** — or confirming an unedited draft —
+  leaves the starting ranks untouched and banks every projected point,
+  then continues the chosen sleep.
+  Repeated across nights, rests, saves, loads, and death continues,
+  this is a complete no-spending run:
+  points are never lost for being unspent.
+- **A failed save, then a retry.**
+  The allocation confirmed on screen is discarded with its draft:
+  the write failure commits nothing live and no checkpoint,
+  the rest quest stays active, and the day does not advance.
+  Using the bed again revalidates, reprojects the same rest,
+  and offers the same allocation from the same confirmed state;
+  only the successful retry commits, once.
+  **Cancel** reaches the same untouched state earlier and deliberately,
+  by returning to the bed choices before any capture is attempted.
+
 ## Write lifecycle
 
 Interaction selects the bed through the shared nearby and line-of-sight
-interaction rules and emits `SaveAtBed`.
-The save system accepts a valid bed request while playing,
-with a living player in the bed's Area and no pending state transition.
+interaction rules.
+Choosing **Sleep and Save** there leads through the order above —
+validation, projection, and any allocation —
+before the confirmed request reaches the save system as `SaveAtBed`.
+The save system accepts a valid bed request
+with a living player in the bed's Area and no pending state transition,
+revalidating the selected bed at commit.
 It captures the selected bed's stable identity with the snapshot.
 This applies to interior beds as well as Surface beds:
 world state belonging to absent Areas must come from their live records,
 including Nemi when she is not resident.
-It runs after interaction, combat resolution, the outpost and Nemi's reactions, and experience updates
-so the checkpoint includes that frame's consequences.
+It runs after interaction, combat resolution, the outpost and Nemi's reactions, and experience updates,
+and after the night's allocation outcome,
+so the checkpoint includes that frame's consequences and that morning's ranks.
 
 The system captures a snapshot and validates it before touching the file.
 It creates the parent directory, writes the header and bitcode payload to a
@@ -241,8 +403,12 @@ uniquely named temporary file beside the destination, calls `sync_all`, then
 renames the temporary file to the new save filename.
 On a failed write or rename it removes the temporary file where possible and
 leaves prior disk files, the active save, and the `RunSave` checkpoint unchanged.
-Only after the write succeeds does it update both in-memory save resources
+Only after the write succeeds does it update both in-memory save resources,
+commit the projected rest completion, XP, level, and confirmed allocation live,
 and apply sleep effects, including restoring living actors to full health.
+A validation or write failure instead leaves the live character, quest, and day
+exactly as they were before the allocation screen,
+so the player can retry the same night at the bed.
 The UI displays a short success or failure notice.
 
 ## Fresh runs, loading and recovery
@@ -264,6 +430,9 @@ World and feature plugins construct the checkpoint bed's Area,
 spawn the player at its authored arrival pose, and rebuild the rest of the session.
 Loading waits for that Area's scenes, colliders and grounding before play resumes;
 actors, absent Area records and quest effects are restored from the same checkpoint.
+Restoration installs the checkpoint's confirmed ranks and banked points directly:
+it offers no allocation screen, queues no rest XP again,
+and replays no level celebration for the level that morning earned.
 
 When the player becomes `Dead`, the shared death animation plays and the game enters `GameOver`,
 leaving the player and world in view while the screen fades to black.
@@ -272,10 +441,14 @@ The selected save or latest successful bed save in the session remains the `RunS
 so the loading lifecycle rebuilds the world and spawns at that checkpoint's bed.
 The player returns with full health, and defeated actors, loot, inventory,
 quest state and progression return to their saved values.
+That includes ranks and banked points:
+an allocation captured by **Sleep and Save** returns as saved morning progression,
+while a plain-**Sleep** allocation — and any rest-earned XP or points
+not yet captured by a bed save — rolls back to the checkpoint with the rest of that run.
 With no checkpoint, loading uses fresh defaults, so death before the first bed
 save restarts the run.
 Out-of-bounds fall recovery does not use this death rollback path and preserves
-live progress.
+live progress, including live confirmed allocations.
 
 ## Ownership and extension
 
@@ -433,6 +606,7 @@ Update fixtures when a schema or catalog change invalidates them.
 The starting tent bed and the crossing inn bed are checkpoint beds in shipped gameplay,
 so every shipped bed offers both sleep choices.
 Plain **Sleep** at either bed applies the normal sleep effects
+— including its projected rest completion and any confirmed allocation —
 while leaving the checkpoint and save files untouched.
 No interior bed is exposed in the shipped world yet;
 the Worm Nest test bed exists only in tests,
@@ -448,5 +622,11 @@ A bed save merges resident capture with the checkpoint view of absent Area recor
 including Nemi, guard hostility, and merchants when the Surface is absent,
 and commits sleep effects to resident entities and absent records
 only after the file write succeeds.
+Both choices project the rest and carry any allocation as one outcome
+with the quest, XP, and level it depends on:
+plain **Sleep** commits that outcome live,
+**Sleep and Save** captures it in the snapshot and commits it live
+only after the write succeeds,
+and cancel or failure commits none of it.
 The [multi-checkpoint parent issue](https://github.com/Squidroot2/plutonian-rpg/issues/557)
 tracks the multi-bed checkpoint design this implementation follows.
