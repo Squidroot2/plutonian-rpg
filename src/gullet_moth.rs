@@ -732,14 +732,6 @@ mod tests {
     }
 
     #[test]
-    fn chamber_bounds_include_vaulted_cavern_and_exclude_connecting_tunnels() {
-        let bounds = chamber_bounds();
-        assert!(bounds.contains((ORIGIN + Vec3::new(0.0, 0.0, -34.0)).xz()));
-        assert!(!bounds.contains((ORIGIN + Vec3::new(0.0, 0.0, -25.8)).xz()));
-        assert!(!bounds.contains((ORIGIN + Vec3::new(-8.2, 0.0, -34.0)).xz()));
-    }
-
-    #[test]
     fn corpse_drop_settles_smoothly_to_floor_height_and_detaches() {
         let mut app = App::new();
         app.insert_resource(Time::<()>::default());

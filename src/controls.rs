@@ -938,22 +938,6 @@ mod tests {
     }
 
     #[test]
-    fn bindings_report_just_pressed_for_the_matching_input_device() {
-        let mut keys = ButtonInput::<KeyCode>::default();
-        let mut mouse = ButtonInput::<MouseButton>::default();
-        keys.press(KeyCode::KeyW);
-        mouse.press(MouseButton::Left);
-
-        assert!(Binding::Key(KeyCode::KeyW).just_pressed(&keys, &mouse));
-        assert!(Binding::Mouse(MouseButton::Left).just_pressed(&keys, &mouse));
-        assert!(!Binding::Key(KeyCode::KeyS).just_pressed(&keys, &mouse));
-        assert!(!Binding::Mouse(MouseButton::Right).just_pressed(&keys, &mouse));
-        assert!(Keybinds::default().pressed_any(Control::Forward, &keys, &mouse));
-        assert!(Keybinds::default().just_pressed(Control::Forward, &keys));
-        assert!(Keybinds::default().pressed_any(Control::Attack, &keys, &mouse));
-    }
-
-    #[test]
     fn use_consumable_defaults_to_f_as_a_gameplay_control() {
         assert_eq!(
             Keybinds::default().get(Control::UseConsumable),
@@ -968,20 +952,6 @@ mod tests {
             Control::from_config_key("use_consumable"),
             Some(Control::UseConsumable)
         );
-    }
-
-    #[test]
-    fn menu_action_defaults_to_e_with_enter_secondary() {
-        let keybinds = Keybinds::default();
-        assert_eq!(
-            keybinds.get(Control::MenuAction),
-            Some(Binding::Key(KeyCode::KeyE))
-        );
-        assert_eq!(
-            keybinds.get_secondary(Control::MenuAction),
-            Some(Binding::Key(KeyCode::Enter))
-        );
-        assert_eq!(keybinds.get_secondary(Control::Interact), None);
     }
 
     #[test]

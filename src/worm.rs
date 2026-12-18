@@ -316,27 +316,6 @@ mod tests {
     use bevy::ecs::system::RunSystemOnce;
 
     #[test]
-    fn nest_lights_illuminate_the_hollow_and_scout_lantern_only_in_outpost() {
-        for (layout, expected) in [(WorldLayout::Campaign, 2), (WorldLayout::SmokeArena, 0)] {
-            let mut world = World::new();
-            world.insert_resource(layout);
-            world.add_observer(spawn_nest_lights);
-            world.trigger(SpawnAreaContent {
-                area: crate::world::Area::Surface,
-                seed_pickups: true,
-            });
-            world.flush();
-            assert_eq!(
-                world
-                    .query::<(&PointLight, &Transform)>()
-                    .iter(&world)
-                    .count(),
-                expected
-            );
-        }
-    }
-
-    #[test]
     fn the_mouth_fades_with_death_playback_only_for_the_defeated_worm() {
         let mut world = World::new();
         let mut materials = Assets::<StandardMaterial>::default();

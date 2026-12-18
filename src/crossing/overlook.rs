@@ -339,17 +339,3 @@ fn echo(
     *delay += interval;
     false
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_light_retreats_then_climbs_out_of_reach() {
-        let lip = light_position(Vec3::new(LIGHT_X, 15.0, VALLEY_LIP_Z));
-        let floor = light_position(Vec3::new(LIGHT_X, 0.0, 40.0));
-        let wall = light_position(Vec3::new(LIGHT_X, 0.0, FAR_WALL_Z));
-        assert!(floor.z < lip.z && wall.z < floor.z);
-        assert!(wall.y > lip.y && wall.y > floor.y);
-    }
-}

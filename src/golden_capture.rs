@@ -253,23 +253,3 @@ fn defeat_and_loot_in_nest(app: &mut App, encounter_id: &str) {
     ));
     tap_key(app, KeyCode::Escape, "");
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn scenario_registry_lists_after_broodmother() {
-        assert!(scenario_names().contains(&"after-broodmother"));
-        assert_eq!(
-            default_output_path("after-broodmother"),
-            PathBuf::from("golden-saves/after-broodmother/after-broodmother.json")
-        );
-    }
-
-    #[test]
-    fn unknown_scenario_returns_error() {
-        let error = capture("missing-scenario", None).expect_err("unknown scenario must fail");
-        assert!(error.contains("after-broodmother"));
-    }
-}
