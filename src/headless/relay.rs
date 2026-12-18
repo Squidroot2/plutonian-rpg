@@ -217,10 +217,9 @@ fn plain_sleep_through_the_tent_menu_completes_rest_before_the_relay_without_spe
             .is_complete(REST_BEFORE_THE_RELAY)
     );
     assert_eq!(earned_xp(app.world()), baseline_xp + reward);
-    assert_eq!(
-        app.world().actor_data::<CharacterProgress>().unspent,
-        baseline_unspent,
-        "resting must not require spending earned points"
+    assert!(
+        app.world().actor_data::<CharacterProgress>().unspent >= baseline_unspent,
+        "resting must not spend banked points; a level earned by resting may add more"
     );
     assert_eq!(
         app.world().actor_data::<AttributeRanks>(),

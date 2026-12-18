@@ -115,7 +115,7 @@
                 transitions: [(when: Action(RestedAtBed), to: Complete)],
             ),
         ],
-        completion: "You rested at the cot in your starting tent. Either sleep choice completes this quest; only Sleep and Save writes a checkpoint, while plain Sleep leaves any earlier checkpoint unchanged. A defeat returns you to your latest bed checkpoint, or starts the run over if you have none yet. The powered hatch northwest of the beacon tower was ready whether you rested or not, and is ready whenever you are.",
+        completion: "You rested before the descent. Either sleep choice completes this quest; only Sleep and Save writes a checkpoint, while plain Sleep leaves any earlier checkpoint unchanged. A defeat returns you to your latest bed checkpoint, or starts the run over if you have none yet. The powered hatch northwest of the beacon tower was ready whether you rested or not, and is ready whenever you are.",
     ),
     (
         id: "contain_the_hushcaps",
