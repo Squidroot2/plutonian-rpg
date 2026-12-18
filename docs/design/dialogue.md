@@ -53,6 +53,19 @@ and the auditor's debrief at the inn proceeds independently of all of it.
   Each quest's choices disappear when that quest is complete.
   Opening the conversation and reading lore leave the journal and backpack as they were.
   Telling Nemi you found the core on a first visit records the meeting and hands over the core in the same exchange.
+  Either successful hand-in — on that first visit or a later one —
+  acknowledges the effort,
+  recommends resting a night at the cot in the player's starting tent,
+  and only then gives the powered hatch's direction and the survey log it may hold.
+  Installing the core solo carries the same recommendation in the beacon restoration notice,
+  so the guidance never depends on speaking to Nemi.
+  The recommendation stays in-world advice with no controls or menu instructions,
+  and it gates nothing:
+  *Rest Before the Relay* remains a non-blocking side quest,
+  and the powered hatch opens whether or not the player rests first
+  (see [quests.md](quests.md)).
+  The missing-core and stored-core replies stay referrals back to bringing the carried core,
+  completing nothing and teaching no rest yet.
 
 The Old Relay topic appears when the player discovers the sealed hatch or restores the beacon.
   Nemi gives advice for the current objective.
