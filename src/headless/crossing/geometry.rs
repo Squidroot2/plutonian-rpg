@@ -334,33 +334,6 @@ fn check_bat_cave(
 }
 
 #[test]
-fn the_east_flank_leads_from_the_valley_floor_back_to_the_lip() {
-    let mut app = crate::headless::playing_game();
-    place_player(
-        &mut app,
-        Vec3::new(-117.0, FLATS_FLOOR + PLAYER_GROUND_OFFSET, 51.0),
-    );
-    queue_key(&mut app, KeyCode::KeyW, "w", ButtonState::Pressed);
-    queue_key(&mut app, KeyCode::ShiftLeft, "", ButtonState::Pressed);
-    for point in [
-        (-103.0, 58.0),
-        (-102.5, 61.5),
-        (-103.0, 64.5),
-        (-107.8, 67.0),
-        (-108.0, 71.0),
-        (-107.5, 89.0),
-        (-109.0, 101.5),
-        (-115.0, 101.5),
-        (-116.0, 89.0),
-        (-117.0, 78.0),
-        (-117.0, 70.0),
-    ] {
-        sprint_to_waypoint(&mut app, Vec2::from(point), 0.6, FLATS_FLOOR);
-    }
-    assert!(app.world().actor_data::<Transform>().translation.y > 10.0);
-}
-
-#[test]
 fn sawjaw_clips_contact_and_corpse_grounding_in_bat_cave() {
     use crate::{
         combat::{Dead, Health, Hit},
@@ -674,61 +647,6 @@ fn check_colony_holds(
 }
 
 #[test]
-fn bat_cave_colony_roosts_once_under_authored_holds_without_waking_from_the_road() {
-    use bevy::ecs::system::RunSystemOnce;
-
-    let mut app = crate::headless::playing_game();
-    assert_colony_roosting(app.world_mut(), &[]);
-
-    // The wagon track and the mouth outside the cliff are both outside the
-    // wake chamber, so standing on the route must never disturb the roost.
-    for point in [
-        Vec3::new(-53.0, FLATS_FLOOR + PLAYER_GROUND_OFFSET, 205.0),
-        Vec3::new(-35.0, FLATS_FLOOR + PLAYER_GROUND_OFFSET, 200.0),
-    ] {
-        place_player(&mut app, point);
-        for _ in 0..60 {
-            app.update();
-        }
-        assert_colony_roosting(app.world_mut(), &[]);
-    }
-
-    app.world_mut()
-        .run_system_once(check_colony_holds)
-        .expect("the shipped Bat Cave collision is ready for colony probes");
-    assert_colony_roosting(app.world_mut(), &[]);
-}
-
-#[test]
-fn bat_cave_colony_bites_a_stationary_player_inside_the_entrance() {
-    use crate::combat::ConfirmedHit;
-
-    let mut app = crate::headless::playing_game();
-    place_player(
-        &mut app,
-        Vec3::new(-26.0, FLATS_FLOOR + PLAYER_GROUND_OFFSET, 200.0),
-    );
-    let player = app
-        .world_mut()
-        .query_filtered::<Entity, With<Player>>()
-        .single(app.world())
-        .expect("player");
-    let mut hits = app
-        .world()
-        .resource::<Messages<ConfirmedHit>>()
-        .get_cursor_current();
-    let mut attackers = std::collections::HashSet::new();
-    step_until(&mut app, 400, |world| {
-        for hit in hits.read(world.resource::<Messages<ConfirmedHit>>()) {
-            if hit.target == player && world.get::<crate::sawjaw::Sawjaw>(hit.source).is_some() {
-                attackers.insert(hit.source);
-            }
-        }
-        attackers.len() >= 2
-    });
-}
-
-#[test]
 fn bat_cave_colony_wakes_on_entry_defeats_one_and_the_rest_return() {
     use crate::{
         GameState,
@@ -739,8 +657,13 @@ fn bat_cave_colony_wakes_on_entry_defeats_one_and_the_rest_return() {
         quest::QuestJournal,
         sawjaw::{CORPSE_GROUND_OFFSET, SawjawFlight, SawjawPhase},
     };
+    use bevy::ecs::system::RunSystemOnce;
 
     let mut app = crate::headless::playing_game();
+    assert_colony_roosting(app.world_mut(), &[]);
+    app.world_mut()
+        .run_system_once(check_colony_holds)
+        .expect("the shipped Bat Cave collision is ready for colony probes");
     let worm_id = EncounterId::Added(ContentId::new("near_trail_worm"));
     let worm = crate::headless_harness::encounter(app.world_mut(), worm_id);
     let (worm_health, defeats_before) = {

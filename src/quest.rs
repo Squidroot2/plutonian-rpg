@@ -961,7 +961,7 @@ impl QuestJournal {
     /// Stage a completed *Something in the Stores* hand-in for
     /// fixtures that need the inn bed open. The hunt itself is
     /// covered elsewhere; this records the four quest actions in order.
-    #[cfg(any(test, feature = "smoke"))]
+    #[cfg(test)]
     pub(crate) fn complete_inn_infestation(&mut self) {
         for action in [
             QuestAction::AcceptedInnInfestation,

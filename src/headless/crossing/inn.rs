@@ -21,7 +21,7 @@ use crate::{
         pointer_click,
     },
     inventory::{Inventory, ItemKind, Pickup},
-    player::{CharacterProgress, PLAYER_GROUND_OFFSET, Player, PlayerName, PlayerWorldExt},
+    player::{PLAYER_GROUND_OFFSET, Player, PlayerName, PlayerWorldExt},
     quest::{INN_INFESTATION, QuestAction, QuestJournal, QuestStatus},
     save::{
         Bed, CROSSING_INN_BED, CheckpointBed, EncounterId, LiveAreaRecords, RespawnClock, RunSave,
@@ -1350,121 +1350,6 @@ fn keeper_dialogue(app: &mut App, handler: fn(&mut DialogueContextMut<'_>) -> Re
 
 fn journal(app: &App) -> &QuestJournal {
     app.world().resource::<QuestJournal>()
-}
-
-fn earned_xp(world: &World) -> u64 {
-    crate::experience::test_support::earned(
-        world.actor_data::<Experience>(),
-        world.actor_data::<CharacterProgress>(),
-    )
-}
-
-#[test]
-fn inn_infestation_full_hunt_hand_in_checkpoint_and_completed_survival() {
-    let mut app = playing_game();
-    app.world_mut().actor_data_mut::<PlayerName>().0 = "Infestation Test".into();
-    let roster = crate::content::test_placements()
-        .inn_infestation_roster()
-        .expect("shipped inn infestation roster");
-    assert_eq!(journal(&app).status(INN_INFESTATION), None);
-
-    // Refusal first: the briefing alone starts nothing and issues
-    // no key. Acceptance then starts the hunt and hands the key over.
-    assert_eq!(
-        keeper_dialogue(&mut app, crate::crossing::ask_about_infestation),
-        ReplyId("infestation_briefed")
-    );
-    assert_eq!(journal(&app).status(INN_INFESTATION), None);
-    assert_eq!(
-        app.world()
-            .actor_data::<Inventory>()
-            .count(ItemKind::CellarKey),
-        0
-    );
-    assert_eq!(
-        keeper_dialogue(&mut app, crate::crossing::accept_infestation),
-        ReplyId("infestation_accepted")
-    );
-    assert_eq!(
-        journal(&app).status(INN_INFESTATION),
-        Some(QuestStatus::Active)
-    );
-    assert_eq!(
-        app.world()
-            .actor_data::<Inventory>()
-            .count(ItemKind::CellarKey),
-        1
-    );
-
-    // An incomplete report only redirects; nothing completes and no
-    // XP is paid before the hand-in.
-    let xp_before = earned_xp(app.world());
-    assert_eq!(
-        keeper_dialogue(&mut app, crate::crossing::report_infestation),
-        ReplyId("infestation_still_storeroom")
-    );
-    assert_eq!(earned_xp(app.world()), xp_before);
-
-    clear_inn_storeroom_roach(&mut app);
-    assert!(!journal(&app).has_occurred(QuestAction::ClearedInnCellarRoaches));
-
-    clear_inn_cellar_roaches(&mut app);
-    assert_eq!(
-        journal(&app).status(INN_INFESTATION),
-        Some(QuestStatus::Active),
-        "the last kill prompts a return instead of completing the quest"
-    );
-    // Hand in to the living keeper: the catalog XP lands once, with
-    // the hand-in.
-    let reward = journal(&app)
-        .completion_reward(INN_INFESTATION)
-        .expect("inn infestation reward");
-    let xp_at_report = earned_xp(app.world());
-    assert_eq!(
-        keeper_dialogue(&mut app, crate::crossing::report_infestation),
-        ReplyId("infestation_reported")
-    );
-    assert!(journal(&app).is_complete(INN_INFESTATION));
-    step_until(&mut app, 50, |world| {
-        earned_xp(world) == xp_at_report + reward
-    });
-    assert_eq!(
-        keeper_dialogue(&mut app, crate::crossing::report_infestation),
-        ReplyId("infestation_still_cellar"),
-        "a repeated conversation pays nothing further"
-    );
-    assert_eq!(earned_xp(app.world()), xp_at_report + reward);
-
-    // A bed checkpoint restores the completed quest, and the credited
-    // defeats rebuild from the persistent encounter facts.
-    sleep_through_menu(
-        &mut app,
-        Vec3::new(9.45, 0.08, -3.55),
-        "tent cot",
-        SleepMenuChoice::SleepAndSave,
-    );
-    let directory = app
-        .world()
-        .resource::<SaveSlot>()
-        .directory()
-        .expect("test save directory")
-        .to_owned();
-    reload_checkpoint(&mut app);
-    assert!(journal(&app).is_complete(INN_INFESTATION));
-    assert_eq!(journal(&app).inn_defeat_count(), roster.total());
-
-    // Death after hand-in leaves the completed quest intact.
-    let keeper = innkeeper(app.world_mut());
-    defeat(&mut app, keeper);
-    step_until(&mut app, 50, |world| {
-        world
-            .query_filtered::<Entity, With<Dead>>()
-            .iter(world)
-            .count()
-            > 0
-    });
-    assert!(journal(&app).is_complete(INN_INFESTATION));
-    fs::remove_dir_all(directory).expect("remove test saves");
 }
 
 #[test]

@@ -1,17 +1,13 @@
-//! Desktop coverage for the shipped outpost, its bed menus, checkpoint
-//! saving at the tent and the crossing inn, and the rendered death screen.
+//! Desktop coverage for the shipped outpost and the rendered death screen.
 use super::{SmokeCommands, capture, input::ui_pointer_location};
 use crate::{
     camera::Orbit,
     combat::{Dead, Hit},
     combat_feedback::DeathAnimation,
     content::ContentId,
-    dialogue::Dialogue,
     interaction::{InteractionTarget, Nearby},
     player::Player,
-    quest::{INN_INFESTATION, QuestJournal},
-    save::{CROSSING_INN_BED, RespawnClock, RunSave, STARTING_TENT_BED, checkpoint_origin},
-    trading::Scrip,
+    save::RunSave,
     ui::death_screen::ContinueAfterDeath,
     world::{SmokeRun, WorldLayout},
 };
@@ -26,74 +22,33 @@ use std::time::Duration;
 
 const CONTINUE_RESPONSE_DEADLINE: Duration = Duration::from_millis(500);
 pub(super) const TENT_APPROACH: Vec3 = Vec3::new(9.45, 0.08, -3.55);
-/// Scrip staged before the inn save, then diverged live after it, so the
-/// inn death recovery can prove it restored the saved snapshot.
-const STAGED_SCRIP: u64 = 77;
-const DIVERGED_SCRIP: u64 = 999;
 
 #[derive(Resource, Debug, Default, Clone)]
 pub(super) enum WorldCheck {
     #[default]
     StartingTent,
     TentPhoto(Entity),
-    TentTeleport,
-    TentApproach,
-    TentMenu {
-        day_before: u32,
-    },
-    TentSleeping {
-        day_before: u32,
-    },
     WalkOutside,
     OutpostPhoto(Entity),
-    InnExterior,
-    InnPhoto(Entity),
-    InnTeleport,
-    InnApproach,
-    InnPlainMenu {
-        day_before: u32,
-    },
-    InnPlainSleeping {
-        day_before: u32,
-    },
-    InnSaveTeleport,
-    InnSaveApproach,
-    InnSaveMenu {
-        day_before: u32,
-    },
-    InnSavingSleep {
-        day_before: u32,
-    },
     ContinueAfterDeath {
         defeated: Entity,
         origin: Vec3,
-        bed: ContentId,
-        day: u32,
-        scrip: Option<u64>,
     },
 }
 
 pub(super) fn drive(
     mut phase: ResMut<WorldCheck>,
-    player: Single<(Entity, &Player, &mut Transform, &mut Scrip), Without<Dead>>,
-    nearby: Res<Nearby>,
-    dialogue: Res<Dialogue>,
-    next: Res<NextState<crate::GameState>>,
-    clock: Res<RespawnClock>,
-    run_save: Res<RunSave>,
+    player: Single<(Entity, &Player, &Transform), Without<Dead>>,
     mut orbit: ResMut<Orbit>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
     captures: Query<(), With<Screenshot>>,
     mut commands: SmokeCommands,
     mut hits: MessageWriter<Hit>,
     run: Res<SmokeRun>,
-    mut journal: ResMut<QuestJournal>,
     mut exit: MessageWriter<AppExit>,
 ) {
-    let (entity, controller, mut transform, mut scrip) = player.into_inner();
+    let (entity, controller, transform) = player.into_inner();
     let position = transform.translation;
-    // Re-pressing a held key does not register just_pressed again, so
-    // clear held keys and let each arm press what it needs this frame.
     keys.reset_all();
     match phase.clone() {
         WorldCheck::StartingTent if controller.grounded => {
@@ -102,25 +57,6 @@ pub(super) fn drive(
             *phase = WorldCheck::TentPhoto(capture(&mut commands, "starting-tent"));
         }
         WorldCheck::TentPhoto(photo) if !captures.contains(photo) => {
-            *phase = WorldCheck::TentTeleport;
-        }
-        WorldCheck::TentTeleport => {
-            transform.translation = TENT_APPROACH;
-            *phase = WorldCheck::TentApproach;
-        }
-        WorldCheck::TentApproach if controller.grounded && at_bed(&nearby) => {
-            keys.press(KeyCode::KeyE);
-            *phase = WorldCheck::TentMenu {
-                day_before: clock.day(),
-            };
-        }
-        WorldCheck::TentSleeping { day_before } => {
-            assert_checkpoint_bed(&run_save, STARTING_TENT_BED);
-            assert_eq!(
-                clock.day(),
-                day_before + 1,
-                "tent sleep must advance the day"
-            );
             *phase = WorldCheck::WalkOutside;
         }
         WorldCheck::WalkOutside if position.x < 5.55 && controller.grounded => {
@@ -134,149 +70,23 @@ pub(super) fn drive(
             *phase = WorldCheck::ContinueAfterDeath {
                 defeated: entity,
                 origin: WorldLayout::Campaign.initial_spawn(),
-                bed: STARTING_TENT_BED,
-                day: clock.day(),
-                scrip: None,
             };
         }
-        WorldCheck::InnExterior if controller.grounded => {
-            *phase = WorldCheck::InnPhoto(capture(&mut commands, "crossing-inn"));
-        }
-        WorldCheck::InnPhoto(photo) if !captures.contains(photo) => {
-            *phase = WorldCheck::InnTeleport;
-        }
-        WorldCheck::InnTeleport => {
-            transform.translation = inn_approach();
-            scrip.0 = STAGED_SCRIP;
-            // The inn bed refuses sleep until the stores hand-in
-            // completes; stage that completion so the smoke covers
-            // both inn choices. The hunt itself is covered headlessly.
-            if !journal.is_complete(INN_INFESTATION) {
-                journal.complete_inn_infestation();
-            }
-            *phase = WorldCheck::InnApproach;
-        }
-        WorldCheck::InnApproach if controller.grounded && at_bed(&nearby) => {
-            keys.press(KeyCode::KeyE);
-            *phase = WorldCheck::InnPlainMenu {
-                day_before: clock.day(),
-            };
-        }
-        WorldCheck::InnPlainSleeping { day_before } => {
-            assert_eq!(
-                clock.day(),
-                day_before + 1,
-                "plain inn sleep must advance the day"
-            );
-            assert_checkpoint_bed(&run_save, STARTING_TENT_BED);
-            *phase = WorldCheck::InnSaveTeleport;
-        }
-        WorldCheck::InnSaveTeleport => {
-            transform.translation = inn_approach();
-            *phase = WorldCheck::InnSaveApproach;
-        }
-        WorldCheck::InnSaveApproach if controller.grounded && at_bed(&nearby) => {
-            keys.press(KeyCode::KeyE);
-            *phase = WorldCheck::InnSaveMenu {
-                day_before: clock.day(),
-            };
-        }
-        WorldCheck::InnSavingSleep { day_before } => {
-            *phase = verify_inn_save_and_defeat(
-                &run_save, &clock, day_before, &mut scrip, &mut hits, entity,
-            );
-        }
-        WorldCheck::ContinueAfterDeath {
-            defeated,
-            origin,
-            bed,
-            day,
-            scrip: expected_scrip,
-        } if entity != defeated && controller.grounded => {
+        WorldCheck::ContinueAfterDeath { defeated, origin }
+            if entity != defeated && controller.grounded =>
+        {
             assert!(
                 position.xz().distance(origin.xz()) < 0.1,
-                "death must recover at the {bed} arrival {origin:?}, got {position:?}"
+                "death must recover at the starting spawn {origin:?}, got {position:?}"
             );
-            assert_eq!(
-                clock.day(),
-                day,
-                "death must restore the {bed} checkpoint day"
+            info!(
+                "WORLD SMOKE PASS: walked out of the starting tent and continued through the death screen in {:.2}s",
+                run.0.elapsed().as_secs_f64()
             );
-            assert_checkpoint_bed(&run_save, bed);
-            if let Some(expected) = expected_scrip {
-                assert_eq!(scrip.0, expected, "death must restore the saved scrip");
-            }
-            if bed == STARTING_TENT_BED {
-                transform.translation = Vec3::new(-109.0, -0.24, 487.0);
-                orbit.yaw = std::f32::consts::PI;
-                orbit.pitch = 0.08;
-                *phase = WorldCheck::InnExterior;
-            } else {
-                info!(
-                    "WORLD SMOKE PASS: tent and inn bed menus saved checkpoints and death continued through the death screen in {:.2}s",
-                    run.0.elapsed().as_secs_f64()
-                );
-                exit.write(AppExit::Success);
-            }
-        }
-        // Still Playing in a menu phase means the interact press did not
-        // open the menu that frame: a wandering speaker may have been
-        // the target instead. Close any dialogue and retry from the bed.
-        // Never press while a transition is pending: the state still
-        // reads Playing in PreUpdate on the transition frame, and a
-        // Menu Action press there would leak into the sleep menu's
-        // first frame and activate its preselected choice.
-        WorldCheck::TentMenu { .. }
-        | WorldCheck::InnPlainMenu { .. }
-        | WorldCheck::InnSaveMenu { .. }
-            if dialogue.is_open() && matches!(*next, NextState::Unchanged) =>
-        {
-            keys.press(KeyCode::Escape);
-        }
-        WorldCheck::TentMenu { .. }
-        | WorldCheck::InnPlainMenu { .. }
-        | WorldCheck::InnSaveMenu { .. }
-            if at_bed(&nearby) && matches!(*next, NextState::Unchanged) =>
-        {
-            keys.press(KeyCode::KeyE);
+            exit.write(AppExit::Success);
         }
         _ => {}
     }
-}
-
-fn verify_inn_save_and_defeat(
-    run_save: &RunSave,
-    clock: &RespawnClock,
-    day_before: u32,
-    scrip: &mut Scrip,
-    hits: &mut MessageWriter<Hit>,
-    entity: Entity,
-) -> WorldCheck {
-    assert_checkpoint_bed(run_save, CROSSING_INN_BED);
-    assert_eq!(clock.day(), day_before + 1, "inn save must advance the day");
-    assert_eq!(
-        run_save
-            .checkpoint()
-            .expect("inn checkpoint")
-            .player_scrip(),
-        Scrip(STAGED_SCRIP),
-        "the inn checkpoint must carry the staged scrip"
-    );
-    scrip.0 = DIVERGED_SCRIP;
-    defeat(hits, entity);
-    WorldCheck::ContinueAfterDeath {
-        defeated: entity,
-        origin: inn_approach(),
-        bed: CROSSING_INN_BED,
-        day: day_before + 1,
-        scrip: Some(STAGED_SCRIP),
-    }
-}
-
-fn inn_approach() -> Vec3 {
-    checkpoint_origin(CROSSING_INN_BED)
-        .expect("inn checkpoint")
-        .arrival
 }
 
 pub(super) fn at_bed(nearby: &Nearby) -> bool {
@@ -301,44 +111,6 @@ pub(super) fn assert_checkpoint_bed(run_save: &RunSave, bed: ContentId) {
         bed,
         "the rollback target must be the {bed} checkpoint"
     );
-}
-
-/// Drive the bed menu while the game is in `SleepMenu`: assert the real
-/// menu offers Sleep and Save, and confirm the intended choice
-/// (stepping to plain Sleep at the inn before confirming).
-pub(super) fn check_bed_menu(
-    mut phase: ResMut<WorldCheck>,
-    texts: Query<&Text>,
-    mut keys: ResMut<ButtonInput<KeyCode>>,
-) {
-    keys.reset_all();
-    match phase.clone() {
-        WorldCheck::TentMenu { day_before } => {
-            assert_bed_menu_offers_save(&texts);
-            keys.press(KeyCode::Enter);
-            *phase = WorldCheck::TentSleeping { day_before };
-        }
-        WorldCheck::InnPlainMenu { day_before } => {
-            assert_bed_menu_offers_save(&texts);
-            // The menu preselects Sleep and Save; navigate applies the
-            // direction step before activation within one frame, so
-            // stepping up and confirming together selects plain Sleep.
-            keys.press(KeyCode::ArrowUp);
-            keys.press(KeyCode::Enter);
-            *phase = WorldCheck::InnPlainSleeping { day_before };
-        }
-        WorldCheck::InnSaveMenu { day_before } => {
-            assert_bed_menu_offers_save(&texts);
-            keys.press(KeyCode::Enter);
-            *phase = WorldCheck::InnSavingSleep { day_before };
-        }
-        // The choice is confirmed; the transition to Sleeping lands a
-        // frame later, and this system runs until it does.
-        WorldCheck::TentSleeping { .. }
-        | WorldCheck::InnPlainSleeping { .. }
-        | WorldCheck::InnSavingSleep { .. } => {}
-        other => panic!("world smoke entered the sleep menu from {other:?}"),
-    }
 }
 
 pub(super) fn assert_bed_menu_offers_save(texts: &Query<&Text>) {

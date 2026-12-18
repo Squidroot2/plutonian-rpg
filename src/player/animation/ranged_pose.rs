@@ -163,11 +163,6 @@ impl RangedAnimations {
     }
 
     #[cfg(test)]
-    pub(super) fn pistol_aimed_reload_node(&self, hand: Hand) -> AnimationNodeIndex {
-        self.pistol_aimed_reload[usize::from(hand)]
-    }
-
-    #[cfg(test)]
     pub(super) fn pistol_gait_node(&self, hand: Hand, gait: Gait) -> AnimationNodeIndex {
         self.pistol_gaits[usize::from(hand)][usize::from(gait)]
     }
