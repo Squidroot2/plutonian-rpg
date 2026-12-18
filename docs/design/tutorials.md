@@ -606,8 +606,11 @@ would tune the lesson, not redesign it.
   see [movement.md](movement.md) and [attributes.md](attributes.md).
 - `src/ui/ui.rs`: the interaction prompt and stamina threshold markers
   the popup must sit above without colliding with.
-- `src/ui/menu_ui.rs`: `binding_label` and `binding_labels`
+- `src/ui/menu_ui.rs`: `first_binding_label`, `binding_label`, and `binding_labels`
   for resolving current bindings at display time.
+- `src/ui/tutorial_popup.rs`: translucent popup panel above the bottom HUD,
+  word wrapping, fade-out, and display-time binding formatting
+  via `first_binding_label` (never printing `"None"` for unbound controls).
 - `src/ui/power_hud.rs`: the existing separation of gameplay
   visibility from rendering that suppression follows.
 - `src/ui/settings.rs` and `src/config.rs`:

@@ -285,7 +285,8 @@ before clicking Guard to enter the game.
   while the selection stays on The Last Light
   (captures `plutonian-quest-log.png` and `plutonian-quest-log-untracked.png`).
   It also checks a worm pursuit, dodge, bite, and defeat, then a Charger roach brace capture, a sidestepped committed rush, and its recovery opening, then a Spitter roach repositioning capture, its locked windup, a sidestepped shot, and its recovery, the Character tab's XP total, armor swaps and attachment during movement, the 640×704 player-menu layout, wall collision, pause/resume, and fall recovery.
-  Before the arena screenshot, it equips the Heal Power and some healing potions, checks that both HUD icons flank the pool bars with the potion count on its icon, captures `plutonian-smoke-arena.png`, and removes the setup again.
+  Before the arena screenshot, it equips the Heal Power and some healing potions, checks that both HUD icons flank the pool bars with the potion count on its icon, and captures `plutonian-smoke-arena.png`.
+  With the flank icons still visible, it requests a sprint-jump tutorial tip, checks binding order at normal width (`plutonian-tutorial-popup.png`) and at a constrained `640 px` row width (`plutonian-tutorial-popup-compact.png`), then removes the HUD icon setup, pauses to confirm the tip hides, resumes to confirm it returns during movement, and retires it before checking it stays hidden.
   After the equipment checks, it verifies that the unarmed player (fists holstered again) faces the direction of travel
   when sprinting right or toward the camera with Shift held.
   After corpse looting, it checks that an ineligible equip shows a dismissible Strength warning and leaves the gear in the bag.

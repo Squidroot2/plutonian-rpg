@@ -189,26 +189,40 @@ pub(super) fn refresh(
     mut row: Single<&mut Node, With<TutorialPopupRow>>,
     mut panel: Single<(&mut BackgroundColor, &mut BorderColor), With<TutorialPopupPanel>>,
     mut text: Single<(&mut Text, &mut TextColor), With<TutorialPopupText>>,
+    mut cached_tip: Local<Option<(TipRequest, bool)>>,
 ) {
     let Some((request, opacity)) = tips.visible_tip_view() else {
+        *cached_tip = None;
         hide_popup(&mut row, &mut text.0);
         return;
     };
-    let Some(bindings) = bindings.as_deref() else {
+    let Some(bindings) = bindings else {
+        *cached_tip = None;
         hide_popup(&mut row, &mut text.0);
         return;
     };
-    let copy = format_tip_text(&request, bindings);
-    if copy.is_empty() {
-        hide_popup(&mut row, &mut text.0);
+    let is_empty = match *cached_tip {
+        Some((cached_request, empty)) if cached_request == request && !bindings.is_changed() => {
+            empty
+        }
+        _ => {
+            let copy = format_tip_text(&request, &bindings);
+            let empty = copy.is_empty();
+            if empty {
+                hide_popup(&mut row, &mut text.0);
+            } else if text.0.0 != copy {
+                text.0.0 = copy;
+            }
+            *cached_tip = Some((request, empty));
+            empty
+        }
+    };
+    if is_empty {
         return;
     }
 
     if row.display != Display::Flex {
         row.display = Display::Flex;
-    }
-    if text.0.0 != copy {
-        text.0.0 = copy;
     }
     let bg = BackgroundColor(HUD_TEXT_BACKING.with_alpha(HUD_TEXT_BACKING.alpha() * opacity));
     let border = BorderColor::all(
@@ -222,7 +236,7 @@ pub(super) fn refresh(
     text.1.set_if_neq(text_color);
 }
 
-fn hide_popup(row: &mut Node, text: &mut Text) {
+fn hide_popup(row: &mut Mut<Node>, text: &mut Mut<Text>) {
     if row.display != Display::None {
         row.display = Display::None;
     }
@@ -608,5 +622,87 @@ mod tests {
             .expect("popup text");
         assert_eq!(*text_pick, Pickable::IGNORE);
         assert_eq!(layout.linebreak, LineBreak::WordBoundary);
+    }
+
+    #[test]
+    fn hidden_frames_do_not_mark_popup_components_changed_and_retirement_hides_it() {
+        let mut app = popup_app();
+        app.update();
+        app.update();
+
+        let (row_entity, text_entity) = {
+            let world = app.world_mut();
+            let row = world
+                .query_filtered::<Entity, With<TutorialPopupRow>>()
+                .single(world)
+                .expect("popup row");
+            let text = world
+                .query_filtered::<Entity, With<TutorialPopupText>>()
+                .single(world)
+                .expect("popup text");
+            (row, text)
+        };
+        let row_tick = |app: &App| {
+            app.world()
+                .entity(row_entity)
+                .get_ref::<Node>()
+                .expect("row node")
+                .last_changed()
+        };
+        let text_tick = |app: &App| {
+            app.world()
+                .entity(text_entity)
+                .get_ref::<Text>()
+                .expect("popup text")
+                .last_changed()
+        };
+
+        let before_row_tick = row_tick(&app);
+        let before_text_tick = text_tick(&app);
+        app.update();
+        app.update();
+        assert_eq!(
+            row_tick(&app),
+            before_row_tick,
+            "idle hidden frames must not mark TutorialPopupRow Node changed"
+        );
+        assert_eq!(
+            text_tick(&app),
+            before_text_tick,
+            "idle hidden frames must not mark TutorialPopupText changed"
+        );
+
+        // Showing and then retiring the only visible tip hides the panel and clears its text.
+        request(
+            &mut app,
+            tip(JUMP_TIP, TipPriority::Normal, &[Control::Jump]),
+        );
+        app.update();
+        assert!(displayed_popup(app.world_mut()).is_some());
+
+        app.world_mut()
+            .resource_mut::<TutorialTips>()
+            .retire(JUMP_TIP);
+        app.update();
+        assert_eq!(displayed_popup(app.world_mut()), None);
+        assert_eq!(
+            app.world().get::<Node>(row_entity).expect("row").display,
+            Display::None
+        );
+        assert!(
+            app.world()
+                .get::<Text>(text_entity)
+                .expect("text")
+                .0
+                .is_empty(),
+            "retired tip must clear popup text"
+        );
+
+        // Subsequent hidden frames after retirement stay clean as well.
+        let retired_row_tick = row_tick(&app);
+        let retired_text_tick = text_tick(&app);
+        app.update();
+        assert_eq!(row_tick(&app), retired_row_tick);
+        assert_eq!(text_tick(&app), retired_text_tick);
     }
 }

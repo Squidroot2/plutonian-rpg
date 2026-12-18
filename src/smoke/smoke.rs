@@ -940,13 +940,10 @@ fn assert_tutorial_popup_visible(
 
 fn assert_tutorial_popup_hidden(
     tutorial_row: &Query<(&mut Node, &ComputedNode), TutorialPopupRowFilter>,
+    reason: &str,
 ) {
     let (row, _) = tutorial_row.single().expect("tutorial popup row");
-    assert_eq!(
-        row.display,
-        Display::None,
-        "tutorial popup must hide while paused"
-    );
+    assert_eq!(row.display, Display::None, "{reason}");
 }
 
 fn drive_tutorial_popup(
@@ -1069,7 +1066,7 @@ fn check_pause_and_movement(
         }
         ArenaStep::Paused { position, started } if *state.get() == GameState::Paused => {
             if fixed.elapsed() - started >= fixed.timestep() * 2 {
-                assert_tutorial_popup_hidden(tutorial_row);
+                assert_tutorial_popup_hidden(tutorial_row, "tutorial popup must hide while paused");
             }
             keys.press(KeyCode::KeyW);
             assert!(
@@ -1122,6 +1119,12 @@ fn check_pause_and_movement(
             }
         }
         ArenaStep::Backpedal { position, started } if *state.get() == GameState::Playing => {
+            if fixed.elapsed() - started >= fixed.timestep() * 2 {
+                assert_tutorial_popup_hidden(
+                    tutorial_row,
+                    "tutorial popup must hide after retiring",
+                );
+            }
             keys.press(KeyCode::KeyS);
             keys.press(KeyCode::ShiftLeft);
             if fixed.elapsed() - started >= fixed.timestep() * 12 {
