@@ -1,10 +1,11 @@
 use crate::{
     GameState,
     combat::{ActorDefeated, CombatSystems, Dead, Health},
-    content::{ContentId, InnInfestationRoster, ItemKind, NpcId},
+    content::{ContentId, InnInfestationRoster, ItemKind, NpcId, Placements},
     crafting::Crafted,
     dialogue::{Dialogue, DialogueCatalog, DialogueRegistry, NoticeId},
     experience::ExperienceUpdates,
+    guard::OutpostSecurity,
     save::RunSave,
     world::{SessionEntity, WorldLayout},
 };
@@ -31,6 +32,10 @@ pub(crate) const AUDITOR_MEETING: &str = "auditor_meeting";
 pub(crate) const INN_DEBRIEF: &str = "inn_debrief";
 pub(crate) const GREET_THE_CARAVAN: &str = "greet_the_caravan";
 pub(crate) const INN_INFESTATION: &str = "inn_infestation";
+pub(crate) const FIND_YOUR_FOOTING: &str = "find_your_footing";
+/// In-world reason recorded when guard hostility ends Orren's drill.
+pub(crate) const FIND_YOUR_FOOTING_HOSTILE_REASON: &str =
+    "The guards turned hostile, and Orren called off the drill.";
 /// Encounter IDs eligible for the cavern quest.
 pub(crate) const CAVERN_HUSHCAP_IDS: [ContentId; 8] = [
     ContentId::new("cave_first_west_hushcap"),
@@ -110,6 +115,14 @@ pub(crate) enum QuestAction {
     DefeatedInnStoreroomRoach,
     ClearedInnCellarRoaches,
     ReportedInnInfestation,
+    AcceptedFindYourFooting,
+    RanToBeacon,
+    SprintedToDummy,
+    DodgedBesideDummy,
+    ReachedTrainingGround,
+    JumpedNarrowFissure,
+    SprintJumpedWideFissure,
+    ReportedFindYourFooting,
 }
 
 #[derive(Clone, Deserialize, PartialEq, Eq)]
@@ -398,6 +411,7 @@ impl QuestCatalog {
             INN_DEBRIEF,
             GREET_THE_CARAVAN,
             INN_INFESTATION,
+            FIND_YOUR_FOOTING,
         ] {
             if !ids.contains(required) {
                 return Err(format!("The quest catalog is missing {required}"));
@@ -519,6 +533,12 @@ pub(crate) struct QuestJournal {
     progress: BTreeMap<String, QuestProgress>,
     occurred: BTreeSet<QuestAction>,
     dead_npcs: BTreeSet<NpcId>,
+    /// Whether the outpost guards currently stand hostile, mirrored from
+    /// the shared alarm in `OutpostSecurity`. Runtime-only on purpose:
+    /// checkpoints carry the flag in the saved world state beside the
+    /// journal, and restoring re-derives this mirror from it (see
+    /// [`Self::sync_guard_hostility`]) instead of saving a second copy.
+    guard_hostile: bool,
     pending_completion_xp: u64,
     cavern_defeats: BTreeSet<ContentId>,
     /// Inn infestation defeats credited this session, derived from the
@@ -552,6 +572,7 @@ impl Default for QuestJournal {
             progress: BTreeMap::new(),
             occurred: BTreeSet::new(),
             dead_npcs: BTreeSet::new(),
+            guard_hostile: false,
             pending_completion_xp: 0,
             cavern_defeats: BTreeSet::new(),
             inn_defeats: BTreeSet::new(),
@@ -920,6 +941,9 @@ impl QuestJournal {
     fn meets_start_prerequisites(&self, quest: &QuestDefinition) -> bool {
         (!quest.requires_beacon || self.beacon_powered())
             && !quest.has_dead_dependency(&self.dead_npcs)
+            // Orren cannot offer his drill while the guards are hostile.
+            // No other quest is gated by the alarm.
+            && (quest.id != FIND_YOUR_FOOTING || !self.guard_hostile)
     }
 
     pub(crate) fn has_occurred(&self, action: QuestAction) -> bool {
@@ -1123,6 +1147,41 @@ impl QuestJournal {
         // The new dead NPC can hide unstarted quests even when none failed.
         self.bump_revision();
         doom
+    }
+
+    /// Whether the mirrored guard-hostility flag currently stands.
+    pub(crate) fn guard_hostile(&self) -> bool {
+        self.guard_hostile
+    }
+
+    /// Mirror the shared guard alarm into the journal.
+    ///
+    /// Raising the alarm fails an active *Find Your Footing* at once,
+    /// with the failure reason recorded in the journal, removes it from
+    /// tracking, and pays no completion XP; a completed drill and every
+    /// other quest are untouched, and no doom notice fires. The same
+    /// call restores the flag from a checkpoint's saved world state, so
+    /// a hostile checkpoint keeps the drill unofferable and a friendly
+    /// checkpoint restored in its place starts from a friendly journal.
+    /// Clearing the flag never resurrects a failed drill: rollback
+    /// replaces the whole journal with the checkpoint's own.
+    pub(crate) fn sync_guard_hostility(&mut self, hostile: bool) {
+        if self.guard_hostile == hostile {
+            return;
+        }
+        self.guard_hostile = hostile;
+        let mut failed = false;
+        if hostile
+            && let Some(progress) = self.progress.get_mut(FIND_YOUR_FOOTING)
+            && matches!(progress.outcome, QuestOutcome::Active(_))
+        {
+            progress.fail(FIND_YOUR_FOOTING_HOSTILE_REASON);
+            failed = true;
+        }
+        if failed {
+            self.settle(None);
+        }
+        self.bump_revision();
     }
 
     /// Record NPCs that are already dead when restoring a saved session without firing doom notices.
@@ -1361,6 +1420,17 @@ impl Plugin for QuestPlugin {
                         .after(CombatSystems::Resolve)
                         .before(ExperienceUpdates)
                         .run_if(in_state(GameState::Playing)),
+                    // The shared alarm is the trigger, so this runs after
+                    // the guard reaction that raises it and before bed
+                    // checkpoints capture the journal: a save taken later
+                    // the same night cannot carry a drill the alarm has
+                    // already ended. NPC deaths settle first, so a drill
+                    // Orren's own death ended keeps the death reason.
+                    react_to_guard_hostility
+                        .after(react_to_npc_deaths)
+                        .after(crate::guard::react_to_player_hit)
+                        .before(crate::save::BedSaveSet)
+                        .run_if(in_state(GameState::Playing)),
                     effects
                         .run_if(in_state(GameState::Playing))
                         .after(crate::interaction::InteractionSystems),
@@ -1376,18 +1446,47 @@ fn credit_crafted_output(event: On<Crafted>, mut journal: ResMut<QuestJournal>) 
 fn sync_dead_npcs(
     mut journal: ResMut<QuestJournal>,
     npcs: Query<(&NpcId, &Health, Has<Dead>)>,
+    placements: Option<Res<Placements>>,
     run: Option<Res<RunSave>>,
 ) {
-    let world_dead = npcs
+    let world_dead: Vec<NpcId> = npcs
         .iter()
         .filter(|(_, health, dead)| *dead || health.is_empty())
-        .map(|(&id, _, _)| id);
-    let saved_dead = run
-        .as_deref()
-        .and_then(RunSave::checkpoint)
+        .map(|(&id, _, _)| id)
+        .collect();
+    let checkpoint = run.as_deref().and_then(RunSave::checkpoint);
+    let saved_dead = checkpoint
         .into_iter()
         .flat_map(crate::save::Snapshot::dead_npcs);
-    journal.sync_dead_npcs(world_dead.chain(saved_dead));
+    // Guards save as encounters, not checkpoint NPC records, so the
+    // saved-dead scan above cannot see a fallen Orren. Recover him from
+    // the checkpoint's guard encounters through the authored posts,
+    // whatever order actor restoration runs in beside this sync.
+    let saved_guards: Vec<NpcId> = match (checkpoint, placements.as_deref()) {
+        (Some(snapshot), Some(placements)) => snapshot.dead_guard_npcs(placements),
+        _ => Vec::new(),
+    };
+    journal.sync_dead_npcs(world_dead.into_iter().chain(saved_dead).chain(saved_guards));
+    if let Some(checkpoint) = checkpoint {
+        journal.sync_guard_hostility(checkpoint.guards_hostile());
+    }
+}
+
+/// Mirror the shared guard alarm into the journal on the frame it
+/// changes, failing Orren's active drill before bed checkpoints
+/// capture the journal. The journal's own flag is the comparison, so
+/// a journal restored from a checkpoint re-syncs on its first frame
+/// even though this system has already seen the alarm state.
+fn react_to_guard_hostility(
+    security: Option<Res<OutpostSecurity>>,
+    mut journal: ResMut<QuestJournal>,
+) {
+    // Apps without the guard plugin carry no alarm to mirror.
+    if let Some(security) = security.as_deref()
+        && journal.guard_hostile() != security.hostile
+    {
+        journal.sync_guard_hostility(security.hostile);
+    }
 }
 
 fn react_to_npc_deaths(
@@ -1517,11 +1616,20 @@ mod tests {
             DefeatedInnStoreroomRoach,
             ClearedInnCellarRoaches,
             ReportedInnInfestation,
+            AcceptedFindYourFooting,
+            RanToBeacon,
+            SprintedToDummy,
+            DodgedBesideDummy,
+            ReachedTrainingGround,
+            JumpedNarrowFissure,
+            SprintJumpedWideFissure,
+            ReportedFindYourFooting,
         ];
         // With more than 16 variants, bitcode stores one byte per action.
         let encoded = [
-            45, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
+            53, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
             23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44,
+            45, 46, 47, 48, 49, 50, 51, 52,
         ];
         assert_eq!(bitcode::encode(&current), encoded);
         assert_eq!(
@@ -2169,6 +2277,392 @@ mod tests {
         let mut restored = restore_test_journal(&restored.snapshot());
         assert!(restored.is_complete(INN_INFESTATION));
         assert_eq!(restored.take_completion_xp(), 0);
+    }
+
+    const FOOTING_STEPS: [QuestAction; 7] = [
+        QuestAction::RanToBeacon,
+        QuestAction::SprintedToDummy,
+        QuestAction::DodgedBesideDummy,
+        QuestAction::ReachedTrainingGround,
+        QuestAction::JumpedNarrowFissure,
+        QuestAction::SprintJumpedWideFissure,
+        QuestAction::ReportedFindYourFooting,
+    ];
+
+    fn journal_accepting_footing() -> QuestJournal {
+        let mut journal = test_journal();
+        journal.record(QuestAction::AcceptedFindYourFooting);
+        assert_eq!(journal.status(FIND_YOUR_FOOTING), Some(QuestStatus::Active));
+        assert_eq!(journal.take_completion_xp(), 0);
+        journal
+    }
+
+    /// Record the first `steps` exercises in order, draining any XP
+    /// so callers assert on the returned total.
+    fn advance_footing(journal: &mut QuestJournal, steps: usize) -> u64 {
+        let mut total = 0;
+        for action in FOOTING_STEPS[..steps].iter().copied() {
+            journal.record(action);
+            total += journal.take_completion_xp();
+        }
+        total
+    }
+
+    fn footing_progress(journal: &QuestJournal) -> &QuestProgress {
+        &journal.progress[FIND_YOUR_FOOTING]
+    }
+
+    #[test]
+    fn footing_drill_pays_once_at_the_report_after_the_ordered_exercises() {
+        let reward = test_journal()
+            .completion_reward(FIND_YOUR_FOOTING)
+            .expect("footing reward");
+        let mut journal = test_journal();
+
+        // Nothing counts before Orren's offer is explicitly accepted,
+        // and recording exercises early earns no retroactive credit:
+        // each objective wants a fresh action while it is current.
+        for action in FOOTING_STEPS {
+            journal.record(action);
+        }
+        assert_eq!(journal.status(FIND_YOUR_FOOTING), None);
+        assert_eq!(journal.take_completion_xp(), 0);
+        assert!(
+            journal.can_start(FIND_YOUR_FOOTING, QuestAction::AcceptedFindYourFooting),
+            "explicit acceptance is the only start"
+        );
+
+        journal.record(QuestAction::AcceptedFindYourFooting);
+        assert_eq!(journal.status(FIND_YOUR_FOOTING), Some(QuestStatus::Active));
+        assert!(journal.is_tracked(FIND_YOUR_FOOTING));
+        assert!(journal.expects(QuestAction::RanToBeacon));
+
+        // Out-of-order and duplicate actions never skip a step, and
+        // no exercise pays before the report.
+        journal.record(QuestAction::SprintJumpedWideFissure);
+        journal.record(QuestAction::ReportedFindYourFooting);
+        assert!(journal.expects(QuestAction::RanToBeacon));
+        for (index, action) in FOOTING_STEPS[..FOOTING_STEPS.len() - 1]
+            .iter()
+            .copied()
+            .enumerate()
+        {
+            journal.record(action);
+            journal.record(action);
+            assert_eq!(
+                footing_progress(&journal).completed.len(),
+                index + 1,
+                "step {action:?} credits exactly its own objective"
+            );
+            assert_eq!(journal.take_completion_xp(), 0);
+        }
+
+        // Only the valid report at the final objective pays, once.
+        assert!(journal.expects(QuestAction::ReportedFindYourFooting));
+        journal.record(QuestAction::ReportedFindYourFooting);
+        assert!(journal.is_complete(FIND_YOUR_FOOTING));
+        assert!(!journal.is_tracked(FIND_YOUR_FOOTING));
+        assert_eq!(journal.take_completion_xp(), reward);
+        journal.record(QuestAction::ReportedFindYourFooting);
+        journal.record(QuestAction::AcceptedFindYourFooting);
+        assert_eq!(
+            journal.take_completion_xp(),
+            0,
+            "repeated reports and re-acceptance pay nothing"
+        );
+    }
+
+    #[test]
+    fn orrens_death_hides_untaken_footing_fails_active_and_spares_completed() {
+        let mut untaken = test_journal();
+        assert!(!untaken.record_npc_death(NpcId::Orren));
+        assert!(!untaken.can_start(FIND_YOUR_FOOTING, QuestAction::AcceptedFindYourFooting));
+        untaken.record(QuestAction::AcceptedFindYourFooting);
+        assert_eq!(untaken.status(FIND_YOUR_FOOTING), None);
+        // No main quest is gated or failed by Orren's death.
+        assert_eq!(untaken.status(LAST_LIGHT), Some(QuestStatus::Active));
+        for action in [
+            QuestAction::TalkedToNemi,
+            QuestAction::RecoveredCore,
+            QuestAction::ReturnedCore,
+        ] {
+            untaken.record(action);
+        }
+        assert!(untaken.beacon_powered());
+
+        let mut active = journal_accepting_footing();
+        assert_eq!(advance_footing(&mut active, 2), 0);
+        assert!(!active.record_npc_death(NpcId::Orren));
+        assert_eq!(active.status(FIND_YOUR_FOOTING), Some(QuestStatus::Failed));
+        assert!(
+            matches!(&footing_progress(&active).outcome, QuestOutcome::Failed(r) if r.contains("Orren died"))
+        );
+        assert!(!active.is_tracked(FIND_YOUR_FOOTING));
+        for action in FOOTING_STEPS {
+            active.record(action);
+        }
+        assert_eq!(active.status(FIND_YOUR_FOOTING), Some(QuestStatus::Failed));
+        assert_eq!(active.take_completion_xp(), 0);
+
+        let reward = active
+            .completion_reward(FIND_YOUR_FOOTING)
+            .expect("footing reward");
+        let mut completed = journal_accepting_footing();
+        assert_eq!(advance_footing(&mut completed, FOOTING_STEPS.len()), reward);
+        assert!(!completed.record_npc_death(NpcId::Orren));
+        assert!(completed.is_complete(FIND_YOUR_FOOTING));
+        assert_eq!(completed.take_completion_xp(), 0);
+    }
+
+    #[test]
+    fn guard_hostility_fails_the_active_drill_immediately_without_xp_or_tracking() {
+        for steps_done in [0, 3, FOOTING_STEPS.len() - 1] {
+            let mut journal = journal_accepting_footing();
+            assert_eq!(advance_footing(&mut journal, steps_done), 0);
+            assert!(journal.is_tracked(FIND_YOUR_FOOTING));
+
+            journal.sync_guard_hostility(true);
+
+            assert!(journal.guard_hostile());
+            assert_eq!(
+                journal.status(FIND_YOUR_FOOTING),
+                Some(QuestStatus::Failed),
+                "hostility at step {steps_done} fails the drill"
+            );
+            assert!(
+                matches!(&footing_progress(&journal).outcome, QuestOutcome::Failed(r) if r == FIND_YOUR_FOOTING_HOSTILE_REASON),
+                "the failure reason is recorded in the journal"
+            );
+            assert!(!journal.is_tracked(FIND_YOUR_FOOTING));
+            assert_eq!(journal.take_completion_xp(), 0);
+            assert_eq!(
+                journal.status(LAST_LIGHT),
+                Some(QuestStatus::Active),
+                "hostility fails no other quest"
+            );
+
+            // Later exercises and the report are rejected outright.
+            for action in FOOTING_STEPS {
+                journal.record(action);
+            }
+            assert_eq!(journal.status(FIND_YOUR_FOOTING), Some(QuestStatus::Failed));
+            assert_eq!(journal.take_completion_xp(), 0);
+
+            // A repeated alarm changes nothing further.
+            let revision = journal.revision();
+            journal.sync_guard_hostility(true);
+            assert_eq!(journal.revision(), revision);
+        }
+    }
+
+    #[test]
+    fn guard_hostility_before_acceptance_blocks_the_offer_and_preserves_completion() {
+        let mut untaken = test_journal();
+        untaken.sync_guard_hostility(true);
+        assert!(untaken.guard_hostile());
+        assert_eq!(untaken.status(FIND_YOUR_FOOTING), None);
+        assert!(!untaken.can_start(FIND_YOUR_FOOTING, QuestAction::AcceptedFindYourFooting));
+        untaken.record(QuestAction::AcceptedFindYourFooting);
+        assert_eq!(untaken.status(FIND_YOUR_FOOTING), None);
+        assert_eq!(untaken.take_completion_xp(), 0);
+
+        let reward = untaken
+            .completion_reward(FIND_YOUR_FOOTING)
+            .expect("footing reward");
+        let mut completed = journal_accepting_footing();
+        assert_eq!(advance_footing(&mut completed, FOOTING_STEPS.len()), reward);
+        completed.sync_guard_hostility(true);
+        assert!(
+            completed.is_complete(FIND_YOUR_FOOTING),
+            "a completed drill and its earned reward stand"
+        );
+        completed.record(QuestAction::ReportedFindYourFooting);
+        assert_eq!(completed.take_completion_xp(), 0);
+    }
+
+    #[test]
+    fn footing_snapshots_restore_mid_drill_completion_and_hostile_failure_together() {
+        let reward = test_journal()
+            .completion_reward(FIND_YOUR_FOOTING)
+            .expect("footing reward");
+        let mut journal = journal_accepting_footing();
+        assert_eq!(advance_footing(&mut journal, 3), 0);
+        assert!(journal.is_tracked(FIND_YOUR_FOOTING));
+        let mid_drill = journal.snapshot();
+        assert!(
+            mid_drill.tracked.iter().any(|id| id == FIND_YOUR_FOOTING),
+            "tracking rides in the checkpoint beside the steps"
+        );
+
+        let mut restored = restore_test_journal(&mid_drill);
+        assert_eq!(
+            restored.status(FIND_YOUR_FOOTING),
+            Some(QuestStatus::Active)
+        );
+        assert_eq!(footing_progress(&restored).completed, [0, 1, 2]);
+        assert!(restored.expects(QuestAction::ReachedTrainingGround));
+        assert!(restored.is_tracked(FIND_YOUR_FOOTING));
+        assert_eq!(restored.take_completion_xp(), 0);
+
+        // Drive the restored drill to its report from its restored
+        // step and pay exactly once.
+        let mut restored = restore_test_journal(&mid_drill);
+        for action in FOOTING_STEPS[3..].iter().copied() {
+            restored.record(action);
+            if action != QuestAction::ReportedFindYourFooting {
+                assert_eq!(restored.take_completion_xp(), 0);
+            }
+        }
+        assert!(restored.is_complete(FIND_YOUR_FOOTING));
+        assert_eq!(restored.take_completion_xp(), reward);
+        restored.record(QuestAction::ReportedFindYourFooting);
+        assert_eq!(restored.take_completion_xp(), 0);
+
+        let completed = restore_test_journal(&restored.snapshot());
+        assert!(completed.is_complete(FIND_YOUR_FOOTING));
+        assert!(!completed.is_tracked(FIND_YOUR_FOOTING));
+
+        // Death rollback to the mid-drill checkpoint restores its own
+        // steps and tracking, discarding the live failure entirely.
+        journal.sync_guard_hostility(true);
+        assert_eq!(journal.status(FIND_YOUR_FOOTING), Some(QuestStatus::Failed));
+        let rolled_back = restore_test_journal(&mid_drill);
+        assert!(!rolled_back.guard_hostile());
+        assert_eq!(
+            rolled_back.status(FIND_YOUR_FOOTING),
+            Some(QuestStatus::Active)
+        );
+        assert_eq!(footing_progress(&rolled_back).completed, [0, 1, 2]);
+        assert!(rolled_back.is_tracked(FIND_YOUR_FOOTING));
+
+        // A checkpoint saved after the failure restores the failure,
+        // and re-syncing its hostility cannot reopen the drill.
+        let failed = restore_test_journal(&journal.snapshot());
+        assert_eq!(failed.status(FIND_YOUR_FOOTING), Some(QuestStatus::Failed));
+        let mut failed = failed;
+        failed.sync_guard_hostility(true);
+        failed.record(QuestAction::ReportedFindYourFooting);
+        assert_eq!(failed.status(FIND_YOUR_FOOTING), Some(QuestStatus::Failed));
+        assert_eq!(failed.take_completion_xp(), 0);
+
+        // A hostile checkpoint whose journal somehow still stands
+        // active fails on the restore-time sync, before any report.
+        let mut hostile_active = restore_test_journal(&mid_drill);
+        hostile_active.sync_guard_hostility(true);
+        assert_eq!(
+            hostile_active.status(FIND_YOUR_FOOTING),
+            Some(QuestStatus::Failed)
+        );
+        assert!(!hostile_active.is_tracked(FIND_YOUR_FOOTING));
+    }
+
+    #[test]
+    fn footing_text_names_each_place_without_controls_or_tracking() {
+        let journal = test_journal();
+        let quest = journal
+            .catalog
+            .0
+            .iter()
+            .find(|quest| quest.id == FIND_YOUR_FOOTING)
+            .expect("footing quest in the shipped catalog");
+        assert_eq!(quest.depends_on, ["orren"]);
+        assert!(!quest.critical, "the drill is non-critical");
+        assert_eq!(quest.objectives.len(), FOOTING_STEPS.len());
+
+        let objective = |id: &str| {
+            quest
+                .objectives
+                .iter()
+                .find(|objective| objective.id == id)
+                .unwrap_or_else(|| panic!("footing objective {id}"))
+        };
+        let has = |text: &str, needle: &str| text.to_lowercase().contains(needle);
+        // Titles alone must say where to go, because the tracked HUD
+        // shows only quest and objective titles.
+        assert!(has(&objective("run_to_beacon").title, "beacon"));
+        assert!(has(
+            &objective("sprint_to_dummy").title,
+            "southeast of the beacon"
+        ));
+        assert!(has(
+            &objective("reach_training_ground").title,
+            "behind the barracks"
+        ));
+        assert!(has(&objective("jump_narrow_end").title, "narrow end"));
+        assert!(has(&objective("sprint_jump_wide_end").title, "wide end"));
+        assert!(has(&objective("report_to_orren").title, "orren"));
+        // Directions stand alone with popups off and nothing tracked.
+        for objective in &quest.objectives {
+            assert!(!objective.directions.trim().is_empty());
+        }
+        assert!(has(
+            &objective("dodge_beside_dummy").directions,
+            "southeast of the beacon"
+        ));
+        assert!(has(
+            &objective("sprint_jump_wide_end").directions,
+            "far bank"
+        ));
+        assert!(has(&objective("report_to_orren").directions, "orren"));
+
+        // No control instructions ride in the journal: bindings belong
+        // to the transient tutorial popups, never to quest text.
+        let texts: Vec<&String> = std::iter::once(&quest.summary)
+            .chain(std::iter::once(&quest.completion))
+            .chain(quest.objectives.iter().flat_map(|objective| {
+                std::iter::once(&objective.title).chain(std::iter::once(&objective.directions))
+            }))
+            .collect();
+        for text in texts {
+            for control in ["Interact", "Press ", "KeyCode"] {
+                assert!(
+                    !text.contains(control),
+                    "journal text names no controls: {text}"
+                );
+            }
+            let lowered = text.to_lowercase();
+            for control in ["toggle", "binding", "press"] {
+                assert!(
+                    !lowered.contains(control),
+                    "journal text carries no control instruction: {text}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_guard_alarm_reaction_fails_the_drill_and_a_restored_journal_resyncs() {
+        let mut journal = journal_accepting_footing();
+        assert_eq!(advance_footing(&mut journal, 1), 0);
+        let friendly = journal.snapshot();
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_plugins(bevy::state::app::StatesPlugin)
+            .insert_state(GameState::Playing)
+            .add_message::<ActorDefeated>()
+            .insert_resource(OutpostSecurity::default())
+            .insert_resource(journal)
+            .add_systems(
+                Update,
+                react_to_guard_hostility.run_if(in_state(GameState::Playing)),
+            );
+        app.world_mut().resource_mut::<OutpostSecurity>().hostile = true;
+        app.update();
+        let journal = app.world().resource::<QuestJournal>();
+        assert_eq!(journal.status(FIND_YOUR_FOOTING), Some(QuestStatus::Failed));
+        assert!(!journal.is_tracked(FIND_YOUR_FOOTING));
+
+        // Rollback replaces the journal with the friendly checkpoint's
+        // own and clears the alarm: the restored drill is active again
+        // and the reaction re-derives its state from the pair.
+        let restored = restore_test_journal(&friendly);
+        app.world_mut().insert_resource(OutpostSecurity::default());
+        app.world_mut().insert_resource(restored);
+        app.update();
+        let journal = app.world().resource::<QuestJournal>();
+        assert_eq!(journal.status(FIND_YOUR_FOOTING), Some(QuestStatus::Active));
+        assert!(journal.expects(QuestAction::SprintedToDummy));
+        assert!(journal.is_tracked(FIND_YOUR_FOOTING));
     }
 
     #[test]
