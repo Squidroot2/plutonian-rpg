@@ -105,6 +105,11 @@ fn real_game_save_reports_text_and_json_without_changing_any_files() {
     );
     assert_eq!(data["encounters"]["relay_roach"]["actor"]["dead"], true);
     assert_eq!(
+        data["corpse_loot"]["guard_west"],
+        serde_json::json!([{"item": "guard_polearm", "quantity": 1}]),
+        "the fixture's dead guard round-trips its corpse stacks through the wire format"
+    );
+    assert_eq!(
         checksum(&fs::read(&file).expect("read inspected save")),
         before
     );
@@ -318,6 +323,12 @@ fn malformed_and_invalid_fixtures_create_no_output() {
         .remove("checkpoint_bed");
     let mut unknown_bed = fixture.clone();
     unknown_bed["checkpoint_bed"] = json!("no_such_bed");
+    let mut unknown_pickup_area = fixture.clone();
+    unknown_pickup_area["pickups"] = json!([{
+        "area": "Nowhere",
+        "position": [0.0, 0.0, 0.0],
+        "stack": {"item": "battery", "quantity": 1}
+    }]);
 
     let mut cases = vec![("{".to_owned(), "EOF")];
     cases.extend(
@@ -346,6 +357,7 @@ fn malformed_and_invalid_fixtures_create_no_output() {
             (future_nest_kill, "Invalid save contents"),
             (missing_bed, "checkpoint_bed"),
             (unknown_bed, "Unknown checkpoint bed no_such_bed"),
+            (unknown_pickup_area, "Nowhere"),
         ]
         .map(|(data, message)| (data.to_string(), message)),
     );

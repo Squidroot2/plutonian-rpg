@@ -95,6 +95,15 @@ Use **Up/Down** to select a row.
   without spending or refunding points.
 - **Item** — Browse the catalog with **Left/Right**.
   Press **Enter** to add one copy to your inventory.
+- **Movement tuning** — The Trial row cycles with **Left/Right** through the shipped settings and the simulator's trial settings.
+  Select a speed, sprint drain, or recovery row and press **Left/Right** to adjust it during play.
+  Speeds change by 0.5 m/s, sprint drain by 1 stamina/s, and recovery by half a second of refill time.
+  The **Start gait** row sets whether you begin moving at a walk or a run: press **Enter** to toggle it, or **Left/Right** to choose Walk or Run.
+  **Reset tuning** restores the shipped speeds, drain, recovery, and start gait.
+  The panel also shows your actual horizontal speed, current gait, stamina, effective sprint drain, and recovery rates.
+  **FREE** means sprinting costs no stamina at your current Endurance; **EXHAUSTED** means sprinting is spent until you release and press sprint again.
+  Tuning stays on after you close the panel, so you can keep moving and test it unobstructed.
 
-Your next save includes item and attribute changes.
+Your next save includes item and attribute changes, but never movement tuning.
+Movement tuning clears when you start a fresh run, load a checkpoint, or return to the title screen.
 God mode switches off when you load a character.

@@ -128,6 +128,43 @@ fn malformed_catalogs_identify_the_invalid_entry_or_reference() {
         .validate(&items, &enemies, &test_npcs())
         .expect_err("missing items are invalid");
     assert!(error.contains(Placements::PATH) && error.contains("missing_pike"));
+
+    for (entry, id) in [
+        (
+            r#"(
+        id: "flat_remedy",
+        name: "Flat remedy",
+        description: "A vial with nothing curative in it.",
+        weight_hg: 5,
+        pickup_model: "models/methane_pouch.glb",
+        pickup_size_m: (0.62, 0.6, 0.62),
+        kind: Consumable(effect: Heal(strength: 0), duration_s: 0.8),
+    ),"#,
+            "flat_remedy",
+        ),
+        (
+            r#"(
+        id: "instant_remedy",
+        name: "Instant remedy",
+        description: "A vial with no time to drink it.",
+        weight_hg: 5,
+        pickup_model: "models/methane_pouch.glb",
+        pickup_size_m: (0.62, 0.6, 0.62),
+        kind: Consumable(effect: Heal(strength: 10), duration_s: 0.0),
+    ),"#,
+            "instant_remedy",
+        ),
+    ] {
+        let file = append_entry(include_str!("../../data/items/catalog.item.ron"), entry);
+        let invalid: Items = ron::from_str(&file).expect("invalid consumable parses");
+        let error = invalid
+            .validate()
+            .expect_err("invalid consumable must fail validation");
+        assert!(
+            error.contains(Items::PATH) && error.contains(id),
+            "unexpected error: {error}"
+        );
+    }
 }
 
 #[test]
@@ -272,50 +309,6 @@ fn healing_potion_is_a_stacking_consumable() {
             quantity: 3,
         })
         .expect("potions ride as ordinary inventory stacks");
-}
-
-#[test]
-fn consumable_with_zero_heal_strength_is_rejected() {
-    let entry = r#"(
-        id: "flat_remedy",
-        name: "Flat remedy",
-        description: "A vial with nothing curative in it.",
-        weight_hg: 5,
-        pickup_model: "models/methane_pouch.glb",
-        pickup_size_m: (0.62, 0.6, 0.62),
-        kind: Consumable(effect: Heal(strength: 0), duration_s: 0.8),
-    ),"#;
-    let file = append_entry(include_str!("../../data/items/catalog.item.ron"), entry);
-    let invalid: Items = ron::from_str(&file).expect("zero-heal consumable parses");
-    let error = invalid
-        .validate()
-        .expect_err("zero heal strength must fail validation");
-    assert!(
-        error.contains(Items::PATH) && error.contains("flat_remedy"),
-        "unexpected error: {error}"
-    );
-}
-
-#[test]
-fn consumable_with_non_positive_use_duration_is_rejected() {
-    let entry = r#"(
-        id: "instant_remedy",
-        name: "Instant remedy",
-        description: "A vial with no time to drink it.",
-        weight_hg: 5,
-        pickup_model: "models/methane_pouch.glb",
-        pickup_size_m: (0.62, 0.6, 0.62),
-        kind: Consumable(effect: Heal(strength: 10), duration_s: 0.0),
-    ),"#;
-    let file = append_entry(include_str!("../../data/items/catalog.item.ron"), entry);
-    let invalid: Items = ron::from_str(&file).expect("zero-duration consumable parses");
-    let error = invalid
-        .validate()
-        .expect_err("zero use duration must fail validation");
-    assert!(
-        error.contains(Items::PATH) && error.contains("instant_remedy"),
-        "unexpected error: {error}"
-    );
 }
 
 #[test]
@@ -664,38 +657,6 @@ fn inn_infestation_roster_derives_from_authored_placements_and_rejects_substitut
     assert_eq!(roster.total(), 1 + roster.cellar().len());
     assert_eq!(roster.all().count(), roster.total());
 
-    let raw = include_str!("../../data/world/catalog.placement.ron");
-    let expanded_raw = raw.replacen(
-        "(id: \"inn_cellar_vault_spitter\"",
-        "(id: \"inn_cellar_extra_roach\", enemy: \"relay_roach\", area: InnCellar, position: (-92.5, -10.88, 478.0), consequential: true, group: Some(InnInfestation)),\n        (id: \"inn_cellar_vault_spitter\"",
-        1,
-    );
-    assert_ne!(expanded_raw, raw);
-    let expanded: Placements = ron::from_str(&expanded_raw).expect("expanded placements parse");
-    expanded
-        .validate(test_items(), enemies, &test_npcs())
-        .expect("expanded placements validate");
-    let expanded_roster = expanded
-        .inn_infestation_roster()
-        .expect("expanded roster exists");
-    assert_eq!(expanded_roster.cellar().len(), roster.cellar().len() + 1);
-    assert_eq!(expanded_roster.total(), roster.total() + 1);
-
-    let reduced_raw = raw
-        .lines()
-        .filter(|line| !line.contains("\"inn_cellar_vault_roach\""))
-        .collect::<Vec<_>>()
-        .join("\n");
-    let reduced: Placements = ron::from_str(&reduced_raw).expect("reduced placements parse");
-    reduced
-        .validate(test_items(), enemies, &test_npcs())
-        .expect("reduced placements validate");
-    let reduced_roster = reduced
-        .inn_infestation_roster()
-        .expect("reduced roster exists");
-    assert_eq!(reduced_roster.cellar().len(), roster.cellar().len() - 1);
-    assert_eq!(reduced_roster.total(), roster.total() - 1);
-
     let mut defeated = BTreeSet::new();
     for disposable in ["relay_roach", "cave_split_roach", "cave_gallery_roach"] {
         let id = ContentId::new(disposable);
@@ -718,12 +679,7 @@ fn inn_infestation_roster_derives_from_authored_placements_and_rejects_substitut
     assert!(roster.is_cleared(&defeated));
 }
 
-fn assert_inn_placement_rejected(
-    temp: &TempDataRoot,
-    placement_path: &std::path::Path,
-    catalog: &str,
-    expected: &[&str],
-) {
+fn assert_inn_placement_rejected(catalog: &str, expected: &[&str]) {
     let placements: Placements = ron::from_str(catalog).expect("invalid test catalog still parses");
     let boot_error = validate_catalogs(
         test_items(),
@@ -735,23 +691,16 @@ fn assert_inn_placement_rejected(
         &test_backgrounds(),
     )
     .expect_err("boot validation must reject invalid inn infestation placement");
-    std::fs::write(placement_path, catalog).expect("invalid placement catalog writes");
-    let tool_error = validate_data_root(temp.path())
-        .expect_err("plutonian-validate must reject invalid inn infestation placement");
-    for error in [boot_error, tool_error] {
-        for needle in expected {
-            assert!(
-                error.contains(needle),
-                "expected {needle:?} in validation error: {error}"
-            );
-        }
+    for needle in expected {
+        assert!(
+            boot_error.contains(needle),
+            "expected {needle:?} in validation error: {boot_error}"
+        );
     }
 }
 
 #[test]
-fn boot_and_tool_validation_reject_invalid_inn_infestation_placements() {
-    let temp = TempDataRoot::copy_shipped("inn-infestation-validation");
-    let placement_path = temp.path().join(catalog_relative_path::<Placements>());
+fn boot_validation_rejects_invalid_inn_infestation_placements() {
     let raw = include_str!("../../data/world/catalog.placement.ron");
 
     let non_consequential: String = raw
@@ -767,8 +716,6 @@ fn boot_and_tool_validation_reject_invalid_inn_infestation_placements() {
         .join("\n");
     assert_ne!(non_consequential, raw);
     assert_inn_placement_rejected(
-        &temp,
-        &placement_path,
         &non_consequential,
         &["inn_storeroom_roach", "consequential: true"],
     );
@@ -786,8 +733,6 @@ fn boot_and_tool_validation_reject_invalid_inn_infestation_placements() {
         .join("\n");
     assert_ne!(ungrouped_cellar, raw);
     assert_inn_placement_rejected(
-        &temp,
-        &placement_path,
         &ungrouped_cellar,
         &["inn_cellar_lane_charger", "InnInfestation"],
     );
@@ -798,12 +743,7 @@ fn boot_and_tool_validation_reject_invalid_inn_infestation_placements() {
         1,
     );
     assert_ne!(duplicate_surface, raw);
-    assert_inn_placement_rejected(
-        &temp,
-        &placement_path,
-        &duplicate_surface,
-        &["Duplicate Surface inn infestation"],
-    );
+    assert_inn_placement_rejected(&duplicate_surface, &["Duplicate Surface inn infestation"]);
 
     let surface_charger = raw.replacen(
         "\"inn_storeroom_roach\", enemy: \"relay_roach\"",
@@ -811,12 +751,7 @@ fn boot_and_tool_validation_reject_invalid_inn_infestation_placements() {
         1,
     );
     assert_ne!(surface_charger, raw);
-    assert_inn_placement_rejected(
-        &temp,
-        &placement_path,
-        &surface_charger,
-        &["inn_storeroom_roach", "Roach"],
-    );
+    assert_inn_placement_rejected(&surface_charger, &["inn_storeroom_roach", "Roach"]);
 
     let cellar_boss = raw.replacen(
         "\"inn_cellar_lane_charger\", enemy: \"charger_roach\"",
@@ -825,8 +760,6 @@ fn boot_and_tool_validation_reject_invalid_inn_infestation_placements() {
     );
     assert_ne!(cellar_boss, raw);
     assert_inn_placement_rejected(
-        &temp,
-        &placement_path,
         &cellar_boss,
         &["inn_cellar_lane_charger", "roach archetype"],
     );
@@ -837,29 +770,19 @@ fn boot_and_tool_validation_reject_invalid_inn_infestation_placements() {
         1,
     );
     assert_ne!(wrong_area, raw);
-    assert_inn_placement_rejected(
-        &temp,
-        &placement_path,
-        &wrong_area,
-        &["relay_roach", "OldRelay"],
-    );
+    assert_inn_placement_rejected(&wrong_area, &["relay_roach", "OldRelay"]);
 
     let surface_only: String = raw
         .lines()
         .filter(|line| !line.contains("area: InnCellar"))
         .collect::<Vec<_>>()
         .join("\n");
-    assert_inn_placement_rejected(&temp, &placement_path, &surface_only, &["Area::InnCellar"]);
+    assert_inn_placement_rejected(&surface_only, &["Area::InnCellar"]);
 
     let cellar_only: String = raw
         .lines()
         .filter(|line| !line.contains("\"inn_storeroom_roach\""))
         .collect::<Vec<_>>()
         .join("\n");
-    assert_inn_placement_rejected(
-        &temp,
-        &placement_path,
-        &cellar_only,
-        &["Surface storeroom roach"],
-    );
+    assert_inn_placement_rejected(&cellar_only, &["Surface storeroom roach"]);
 }

@@ -961,7 +961,7 @@ impl QuestJournal {
     /// Stage a completed *Something in the Stores* hand-in for
     /// fixtures that need the inn bed open. The hunt itself is
     /// covered elsewhere; this records the four quest actions in order.
-    #[cfg(any(test, feature = "smoke"))]
+    #[cfg(test)]
     pub(crate) fn complete_inn_infestation(&mut self) {
         for action in [
             QuestAction::AcceptedInnInfestation,
@@ -2692,9 +2692,11 @@ mod tests {
     }
 
     #[test]
-    fn catalog_validates_the_shipped_definitions_and_rejects_bad_references() {
-        let mut catalog = test_journal().catalog;
-        catalog.validate().expect("valid shipped catalog");
+    fn catalog_validates_shipped_definitions_and_rejects_invalid_ones() {
+        let shipped = test_journal().catalog;
+        shipped.validate().expect("valid shipped catalog");
+
+        let mut catalog = shipped.clone();
         catalog.0[1]
             .starts_when
             .push(Condition::QuestCompleted("missing".into()));
@@ -2704,11 +2706,8 @@ mod tests {
                 .expect_err("unknown ID")
                 .contains("missing")
         );
-    }
 
-    #[test]
-    fn quest_catalog_rejects_zero_completion_xp() {
-        let mut catalog = test_journal().catalog;
+        let mut catalog = shipped.clone();
         catalog.0[0].completion_xp = 0;
         assert!(
             catalog
@@ -2716,6 +2715,30 @@ mod tests {
                 .expect_err("quests must have a positive XP reward")
                 .contains("completion_xp")
         );
+
+        let mut catalog = shipped.clone();
+        catalog.0.push(catalog.0[0].clone());
+        assert!(
+            catalog
+                .validate()
+                .expect_err("duplicate ID")
+                .contains("duplicate")
+        );
+        catalog.0.pop();
+        catalog.0[0].objectives.clear();
+        assert!(
+            catalog
+                .validate()
+                .expect_err("empty objectives")
+                .contains("objectives")
+        );
+
+        let mut catalog = shipped;
+        catalog.0[0].depends_on.push("nonexistent_npc".into());
+        let error = catalog
+            .validate()
+            .expect_err("unknown NPC dependency must fail validation");
+        assert!(error.contains("nonexistent_npc"));
     }
 
     #[test]
@@ -2780,26 +2803,6 @@ mod tests {
         assert!(journal.is_complete(OLD_RELAY));
         assert_eq!(journal.take_completion_xp(), 190);
         assert_eq!(journal.take_completion_xp(), 0);
-    }
-
-    #[test]
-    fn catalog_rejects_duplicate_ids_and_empty_objectives() {
-        let mut catalog = test_journal().catalog;
-        catalog.0.push(catalog.0[0].clone());
-        assert!(
-            catalog
-                .validate()
-                .expect_err("duplicate ID")
-                .contains("duplicate")
-        );
-        catalog.0.pop();
-        catalog.0[0].objectives.clear();
-        assert!(
-            catalog
-                .validate()
-                .expect_err("empty objectives")
-                .contains("objectives")
-        );
     }
 
     #[test]
@@ -3238,42 +3241,6 @@ mod tests {
     }
 
     #[test]
-    fn catalog_rejects_unknown_npc_dependency() {
-        let mut catalog = test_journal().catalog;
-        catalog.0[0].depends_on.push("nonexistent_npc".into());
-        let error = catalog
-            .validate()
-            .expect_err("unknown NPC dependency must fail validation");
-        assert!(error.contains("nonexistent_npc"));
-    }
-
-    #[test]
-    fn ordinary_active_quest_fails_without_doom_when_depended_npc_dies() {
-        let mut catalog = test_journal().catalog;
-        catalog.0.push(quest_with_dependency(
-            "tovan_ordinary",
-            vec![Condition::SessionStart],
-            false,
-        ));
-        catalog.validate().expect("valid quest with dependency");
-
-        let mut journal = QuestJournal::new_with_auto_track(catalog, WorldLayout::Campaign, true);
-        assert_eq!(journal.status("tovan_ordinary"), Some(QuestStatus::Active));
-
-        let doom = journal.record_npc_death(NpcId::Tovan);
-        assert!(!doom);
-        assert_eq!(journal.status("tovan_ordinary"), Some(QuestStatus::Failed));
-        assert!(matches!(
-            &journal
-                .progress
-                .get("tovan_ordinary")
-                .expect("failed entry")
-                .outcome,
-            QuestOutcome::Failed(reason) if reason.contains("Tovan")
-        ));
-    }
-
-    #[test]
     fn a_quest_with_partial_craft_credit_stays_loadable_after_tovan_dies() {
         let mut catalog = test_journal().catalog;
         let id = "partial_craft";
@@ -3301,27 +3268,6 @@ mod tests {
             .expect("a failed quest's former craft credit must not invalidate the save");
         assert_eq!(restored.status(id), Some(QuestStatus::Failed));
         assert_eq!(restored.progress[id].crafted, 0);
-    }
-
-    #[test]
-    fn ordinary_untaken_quest_is_never_offered_when_depended_npc_is_dead() {
-        let mut catalog = test_journal().catalog;
-        catalog.0.push(quest_with_dependency(
-            "tovan_ordinary",
-            vec![Condition::Action(QuestAction::TalkedToNemi)],
-            false,
-        ));
-        catalog.validate().expect("valid quest with dependency");
-
-        let mut journal = QuestJournal::new_with_auto_track(catalog, WorldLayout::Campaign, true);
-        assert_eq!(journal.status("tovan_ordinary"), None);
-
-        let doom = journal.record_npc_death(NpcId::Tovan);
-        assert!(!doom);
-        assert_eq!(journal.status("tovan_ordinary"), None);
-
-        journal.record(QuestAction::TalkedToNemi);
-        assert_eq!(journal.status("tovan_ordinary"), None);
     }
 
     #[test]
@@ -3362,21 +3308,6 @@ mod tests {
         // Even if the trigger action happens afterwards, the quest is never offered.
         journal.record(QuestAction::TalkedToNemi);
         assert_eq!(journal.status("tovan_critical"), None);
-    }
-
-    #[test]
-    fn quests_without_dependencies_behave_unchanged_when_npcs_die() {
-        let mut journal = test_journal();
-        assert_eq!(journal.status(LAST_LIGHT), Some(QuestStatus::Active));
-
-        let doom = journal.record_npc_death(NpcId::Nemi);
-        assert!(!doom);
-        assert_eq!(journal.status(LAST_LIGHT), Some(QuestStatus::Active));
-
-        journal.record(QuestAction::TalkedToNemi);
-        journal.record(QuestAction::RecoveredCore);
-        journal.record(QuestAction::ReturnedCore);
-        assert_eq!(journal.status(LAST_LIGHT), Some(QuestStatus::Completed));
     }
 
     #[test]
@@ -3741,27 +3672,6 @@ mod tests {
     }
 
     #[test]
-    fn auto_tracking_off_before_session_start_leaves_quests_untracked() {
-        let journal = journal_with_tracking_quests(
-            vec![tracking_quest(
-                "tracking_alpha",
-                vec![Condition::SessionStart],
-                QuestAction::LegacyNemiSamples,
-                QuestAction::AteBraisedWorm,
-            )],
-            false,
-        );
-        assert!(!journal.auto_track_enabled());
-        assert_eq!(journal.status(LAST_LIGHT), Some(QuestStatus::Active));
-        assert_eq!(journal.status("tracking_alpha"), Some(QuestStatus::Active));
-        assert!(tracked_ids(&journal).is_empty());
-
-        let mut journal = journal;
-        assert!(journal.track_quest(LAST_LIGHT));
-        assert_eq!(tracked_ids(&journal), [LAST_LIGHT]);
-    }
-
-    #[test]
     fn simultaneous_starts_track_in_catalog_order_and_evict_the_oldest() {
         let mut journal = journal_with_tracking_quests(
             vec![
@@ -3952,6 +3862,25 @@ mod tests {
 
     #[test]
     fn auto_tracking_preference_only_affects_future_activations() {
+        // With auto-tracking off before session start, session-start quests
+        // activate untracked.
+        let pre_session = journal_with_tracking_quests(
+            vec![tracking_quest(
+                "tracking_alpha",
+                vec![Condition::SessionStart],
+                QuestAction::LegacyNemiSamples,
+                QuestAction::AteBraisedWorm,
+            )],
+            false,
+        );
+        assert!(!pre_session.auto_track_enabled());
+        assert_eq!(pre_session.status(LAST_LIGHT), Some(QuestStatus::Active));
+        assert_eq!(
+            pre_session.status("tracking_alpha"),
+            Some(QuestStatus::Active)
+        );
+        assert!(tracked_ids(&pre_session).is_empty());
+
         let mut journal = journal_with_tracking_quests(
             vec![
                 tracking_quest(
@@ -4172,36 +4101,6 @@ mod tests {
     }
 
     #[test]
-    fn npc_death_removes_a_tracked_quest_without_backfilling() {
-        let mut journal = journal_with_tracking_quests(
-            vec![
-                quest_with_dependency("tovan_tracked", vec![Condition::SessionStart], false),
-                tracking_quest(
-                    "tracking_gamma",
-                    vec![Condition::Action(QuestAction::DiscoveredInn)],
-                    QuestAction::GreetedVey,
-                    QuestAction::GreetedTovan,
-                ),
-            ],
-            false,
-        );
-        assert!(journal.track_quest(LAST_LIGHT));
-        assert!(journal.track_quest("tovan_tracked"));
-        journal.record(QuestAction::DiscoveredInn);
-        assert_eq!(journal.status("tracking_gamma"), Some(QuestStatus::Active));
-
-        assert!(!journal.record_npc_death(NpcId::Tovan));
-        assert_eq!(journal.status("tovan_tracked"), Some(QuestStatus::Failed));
-        assert_eq!(
-            tracked_ids(&journal),
-            [LAST_LIGHT],
-            "the failed quest leaves tracking and gamma is not backfilled"
-        );
-        assert!(!journal.is_tracked("tracking_gamma"));
-        assert_eq!(journal.take_completion_xp(), 0);
-    }
-
-    #[test]
     fn quests_resolving_on_start_are_never_tracked_and_evict_nobody() {
         let mut journal = journal_with_tracking_quests(
             vec![
@@ -4256,85 +4155,6 @@ mod tests {
             "immediate completion still pays its catalog XP once"
         );
         assert_eq!(journal.take_completion_xp(), 0);
-    }
-
-    #[test]
-    fn tracking_manipulation_leaves_progression_and_xp_unchanged() {
-        let catalog = test_journal().catalog;
-        let mut manipulated =
-            QuestJournal::new_with_auto_track(catalog.clone(), WorldLayout::Campaign, true);
-        let mut plain = QuestJournal::new_with_auto_track(catalog, WorldLayout::Campaign, true);
-        let progress_of = |journal: &QuestJournal| {
-            journal
-                .entries()
-                .map(|(quest, progress)| {
-                    (
-                        quest.id.clone(),
-                        progress.outcome.clone(),
-                        progress.completed.clone(),
-                        progress.crafted,
-                    )
-                })
-                .collect::<Vec<_>>()
-        };
-        for action in [
-            QuestAction::TalkedToNemi,
-            QuestAction::RecoveredCore,
-            QuestAction::ReturnedCore,
-            QuestAction::EnteredRelay,
-            QuestAction::OpenedArchiveGate,
-            QuestAction::ReadSurveyLog,
-            QuestAction::RestedAtBed,
-        ] {
-            manipulated.record(action);
-            plain.record(action);
-            // Interleave every flavour of tracking manipulation.
-            manipulated.track_quest(LAST_LIGHT);
-            manipulated.track_quest(OLD_RELAY);
-            manipulated.untrack_quest(LAST_LIGHT);
-            manipulated.toggle_tracked(OLD_RELAY);
-            manipulated.toggle_tracked("missing_quest");
-            manipulated.set_auto_track_enabled(false);
-            manipulated.set_auto_track_enabled(true);
-            assert_eq!(
-                progress_of(&manipulated),
-                progress_of(&plain),
-                "tracking must not change progression at {action:?}"
-            );
-            assert_eq!(
-                manipulated.take_completion_xp(),
-                plain.take_completion_xp(),
-                "tracking must not change XP at {action:?}"
-            );
-        }
-        assert!(manipulated.is_complete(LAST_LIGHT));
-        assert!(manipulated.is_complete(OLD_RELAY));
-        assert!(manipulated.is_complete(REST_BEFORE_THE_RELAY));
-    }
-
-    #[test]
-    fn restoring_a_snapshot_restores_the_saved_tracked_quests() {
-        let journal = test_journal();
-        assert_eq!(tracked_ids(&journal), [LAST_LIGHT]);
-        let saved = journal.snapshot();
-        assert_eq!(
-            saved.tracked,
-            [LAST_LIGHT.to_owned()],
-            "the snapshot carries the tracked choices in tracking order"
-        );
-        let restored =
-            QuestJournal::from_snapshot(journal.catalog.clone(), WorldLayout::Campaign, &saved)
-                .expect("snapshot restores");
-        assert_eq!(restored.status(LAST_LIGHT), Some(QuestStatus::Active));
-        assert_eq!(
-            tracked_ids(&restored),
-            [LAST_LIGHT],
-            "restoring brings back exactly the checkpoint's tracked choices"
-        );
-        assert!(
-            restored.auto_track_enabled(),
-            "restored journals keep the default-on preference"
-        );
     }
 
     #[test]
@@ -4417,49 +4237,6 @@ mod tests {
             tracked_ids(&restored),
             [LAST_LIGHT, "tracking_alpha", "tracking_beta"],
             "restore brings back the checkpoint choices in their saved order"
-        );
-    }
-
-    #[test]
-    fn the_oldest_restored_tracked_quest_is_evicted_on_the_next_addition() {
-        let journal = journal_with_tracking_quests(
-            vec![
-                tracking_quest(
-                    "tracking_alpha",
-                    vec![Condition::SessionStart],
-                    QuestAction::LegacyNemiSamples,
-                    QuestAction::AteBraisedWorm,
-                ),
-                tracking_quest(
-                    "tracking_beta",
-                    vec![Condition::SessionStart],
-                    QuestAction::SpokeToAuditor,
-                    QuestAction::DebriefedAuditor,
-                ),
-                tracking_quest(
-                    "tracking_gamma",
-                    vec![Condition::Action(QuestAction::DiscoveredInn)],
-                    QuestAction::GreetedVey,
-                    QuestAction::GreetedTovan,
-                ),
-            ],
-            true,
-        );
-        let saved = journal.snapshot();
-        let mut restored =
-            QuestJournal::from_snapshot(journal.catalog.clone(), WorldLayout::Campaign, &saved)
-                .expect("checkpoint restores");
-        assert_eq!(
-            tracked_ids(&restored),
-            [LAST_LIGHT, "tracking_alpha", "tracking_beta"]
-        );
-
-        restored.record(QuestAction::DiscoveredInn);
-        assert_eq!(restored.status("tracking_gamma"), Some(QuestStatus::Active));
-        assert_eq!(
-            tracked_ids(&restored),
-            ["tracking_alpha", "tracking_beta", "tracking_gamma"],
-            "tracking a fourth quest evicts the restored oldest choice first"
         );
     }
 

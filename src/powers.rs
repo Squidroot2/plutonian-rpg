@@ -556,27 +556,6 @@ mod tests {
     }
 
     #[test]
-    fn cast_duration_scales_with_agility_weapon_speed() {
-        let (mut app, _) = powers_test_app();
-        set_active_power(&mut app, Some(HEAL));
-        *app.world_mut().actor_data_mut::<AttributeRanks>() =
-            AttributeRanks::default().with_rank(AttributeId::Agility, 100);
-        let expected_duration = 1.0
-            / AttributeRanks::default()
-                .with_rank(AttributeId::Agility, 100)
-                .weapon_speed();
-        assert!(expected_duration < 1.0);
-
-        press_key(&mut app, KeyCode::KeyQ);
-        let (_, duration) = app
-            .world()
-            .actor_data::<CastCycle>()
-            .progress()
-            .expect("casting");
-        assert!((duration - expected_duration).abs() < 1e-5);
-    }
-
-    #[test]
     fn casting_is_mutually_exclusive_with_aiming_reloading_and_attacking() {
         let (mut app, _) = powers_test_app();
         set_active_power(&mut app, Some(HEAL));

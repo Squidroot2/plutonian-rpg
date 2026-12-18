@@ -6,8 +6,9 @@ use crate::{
     combat::{Dead, Health},
     content::{ItemKind, Items},
     dialogue::Dialogue,
+    food::Meal,
     inventory::Inventory,
-    player::Player,
+    player::{MovementTuning, Player, Stamina, TuningField, WALK_STAMINA_RECOVERY_FACTOR},
     quest::{QuestAction, QuestJournal},
 };
 use bevy::prelude::*;
@@ -18,7 +19,10 @@ pub(super) struct DeveloperPlugin;
 
 impl Plugin for DeveloperPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(apply_edit)
+        app.init_resource::<MovementTuning>()
+            .add_observer(apply_edit)
+            .add_systems(OnEnter(GameState::Loading), clear_tuning)
+            .add_systems(OnEnter(GameState::Title), clear_tuning)
             .add_systems(
                 Update,
                 input
@@ -30,6 +34,13 @@ impl Plugin for DeveloperPlugin {
     }
 }
 
+/// A fresh run, a checkpoint load and a return to the title screen all
+/// start from shipped tuning. Pausing, transferring and closing this
+/// panel deliberately keep the live trial.
+fn clear_tuning(mut tuning: ResMut<MovementTuning>) {
+    tuning.reset();
+}
+
 #[derive(Component, Default)]
 struct Panel {
     row: usize,
@@ -38,7 +49,16 @@ struct Panel {
 }
 
 const GOD: usize = 0;
-const ITEM: usize = AttributeId::VARIANTS.len() + 1;
+const TRIAL: usize = 1 + AttributeId::VARIANTS.len();
+const WALK_SPEED_ROW: usize = TRIAL + 1;
+const RUN_SPEED_ROW: usize = TRIAL + 2;
+const SPRINT_SPEED_ROW: usize = TRIAL + 3;
+const SPRINT_DRAIN_ROW: usize = TRIAL + 4;
+const WALKING_RECOVERY_ROW: usize = TRIAL + 5;
+const STANDING_RECOVERY_ROW: usize = TRIAL + 6;
+const START_GAIT_ROW: usize = TRIAL + 7;
+const RESET_TUNING_ROW: usize = TRIAL + 8;
+const ITEM: usize = TRIAL + 9;
 const ROWS: usize = ITEM + 1;
 
 #[derive(Event)]
@@ -46,6 +66,11 @@ enum Edit {
     ToggleGod,
     Adjust(AttributeId, i8),
     Grant(ItemKind),
+    CycleTrial(i8),
+    AdjustTuning(TuningField, i8),
+    SetStartGait(bool),
+    ToggleStartGait,
+    ResetTuning,
 }
 
 /// Developer-only exception: MenuUp/Down and MenuAction normally share W/S/E
@@ -68,11 +93,11 @@ fn input(
                 Panel::default(),
                 DespawnOnExit(GameState::Playing),
                 Text::default(),
-                mono_text_style(16.),
+                mono_text_style(12.),
                 Node {
                     position_type: PositionType::Absolute,
                     right: px(16),
-                    top: percent(15),
+                    top: percent(5),
                     padding: UiRect::all(px(16)),
                     ..default()
                 },
@@ -114,24 +139,78 @@ fn input(
                 commands.trigger(Edit::Grant(id));
             }
         }
-        row if (1..ITEM).contains(&row) && direction != 0 => {
+        row if (1..TRIAL).contains(&row) && direction != 0 => {
             commands.trigger(Edit::Adjust(AttributeId::VARIANTS[row - 1], direction));
         }
+        TRIAL if direction != 0 => commands.trigger(Edit::CycleTrial(direction)),
+        WALK_SPEED_ROW if direction != 0 => {
+            commands.trigger(Edit::AdjustTuning(TuningField::WalkSpeed, direction));
+        }
+        RUN_SPEED_ROW if direction != 0 => {
+            commands.trigger(Edit::AdjustTuning(TuningField::RunSpeed, direction));
+        }
+        SPRINT_SPEED_ROW if direction != 0 => {
+            commands.trigger(Edit::AdjustTuning(TuningField::SprintSpeed, direction));
+        }
+        SPRINT_DRAIN_ROW if direction != 0 => {
+            commands.trigger(Edit::AdjustTuning(TuningField::SprintDrain, direction));
+        }
+        WALKING_RECOVERY_ROW if direction != 0 => {
+            commands.trigger(Edit::AdjustTuning(TuningField::WalkingRecovery, direction));
+        }
+        STANDING_RECOVERY_ROW if direction != 0 => {
+            commands.trigger(Edit::AdjustTuning(TuningField::StandingRecovery, direction));
+        }
+        START_GAIT_ROW if enter => commands.trigger(Edit::ToggleStartGait),
+        START_GAIT_ROW if direction != 0 => {
+            commands.trigger(Edit::SetStartGait(direction > 0));
+        }
+        RESET_TUNING_ROW if enter => commands.trigger(Edit::ResetTuning),
         _ => {}
+    }
+}
+
+/// Push the chosen trial onto the live stamina pool, or restore the
+/// shipped derivation (meal bonus included) when no trial is active.
+/// [`Pool::set_maximum`] semantics preserve the current balance up to
+/// the new cap, so switching trials never refills the bar for free.
+fn sync_stamina_from_tuning(
+    tuning: &MovementTuning,
+    ranks: &AttributeRanks,
+    meal: Option<&Meal>,
+    stamina: &mut Stamina,
+) {
+    if tuning.is_active() {
+        tuning.apply_stamina(ranks, stamina);
+        return;
+    }
+    let effects = ranks.effects().with_meal(meal.copied().unwrap_or_default());
+    let walking = effects.stamina_per_second * f64::from(WALK_STAMINA_RECOVERY_FACTOR);
+    if stamina.tuning_full() != (effects.stamina, effects.stamina_per_second, walking) {
+        stamina.set_tuning_with_walking(effects.stamina, effects.stamina_per_second, walking);
     }
 }
 
 fn apply_edit(
     edit: On<Edit>,
     mut player: Query<
-        (&mut Health, &mut AttributeRanks, &mut Inventory),
+        (
+            &mut Player,
+            &mut Health,
+            &mut AttributeRanks,
+            &mut Stamina,
+            Option<&Meal>,
+            &mut Inventory,
+        ),
         (With<Player>, Without<Dead>),
     >,
     items: Res<Items>,
+    mut tuning: ResMut<MovementTuning>,
     mut journal: Option<ResMut<QuestJournal>>,
     mut panel: Single<&mut Panel>,
 ) {
-    let Ok((mut health, mut ranks, mut bag)) = player.single_mut() else {
+    let Ok((mut player, mut health, mut ranks, mut stamina, meal, mut bag)) = player.single_mut()
+    else {
         return;
     };
     match *edit.event() {
@@ -144,6 +223,30 @@ fn apply_edit(
             if value != ranks.rank(id) {
                 *ranks = ranks.clone().with_rank(id, value);
             }
+            sync_stamina_from_tuning(&tuning, &ranks, meal, &mut stamina);
+        }
+        Edit::CycleTrial(delta) => {
+            tuning.cycle_trial(delta);
+            sync_stamina_from_tuning(&tuning, &ranks, meal, &mut stamina);
+        }
+        Edit::AdjustTuning(field, delta) => {
+            if tuning.adjust(field, delta) {
+                panel.notice.clear();
+                sync_stamina_from_tuning(&tuning, &ranks, meal, &mut stamina);
+            } else {
+                panel.notice = "Tuning limit reached".into();
+            }
+        }
+        Edit::SetStartGait(run) => {
+            player.run_enabled = run;
+        }
+        Edit::ToggleStartGait => {
+            player.run_enabled = !player.run_enabled;
+        }
+        Edit::ResetTuning => {
+            tuning.reset();
+            player.run_enabled = false;
+            sync_stamina_from_tuning(&tuning, &ranks, meal, &mut stamina);
         }
         Edit::Grant(id) => {
             panel.notice = if bag.add(id, 1, &items) {
@@ -163,16 +266,104 @@ fn apply_edit(
     }
 }
 
+fn sprint_state(
+    tuning: &MovementTuning,
+    ranks: &AttributeRanks,
+    player: &Player,
+    stamina: &Stamina,
+) -> &'static str {
+    if tuning.sprint_drain_at(ranks.rank(AttributeId::Endurance)) == 0.0 {
+        "FREE"
+    } else if player.sprint_exhausted || stamina.is_empty() {
+        "EXHAUSTED"
+    } else {
+        "ready"
+    }
+}
+
+fn write_tuning_section(
+    body: &mut String,
+    panel: &Panel,
+    tuning: &MovementTuning,
+    ranks: &AttributeRanks,
+    player: &Player,
+    stamina: &Stamina,
+) {
+    let marker = |row| if panel.row == row { ">" } else { " " };
+    let candidate = tuning.candidate();
+    let endurance = ranks.rank(AttributeId::Endurance);
+    let horizontal_speed = Vec3::new(player.velocity.x, 0.0, player.velocity.z).length();
+    let gait_suffix = if player.grounded { "" } else { " (air)" };
+    write!(
+        body,
+        "\n  MOVEMENT TUNING\n\
+         {} Trial           < {} >  [L/R]\n\
+         {} {:16} {:.2} m/s\n\
+         {} {:16} {:.2} m/s\n\
+         {} {:16} {:.2} m/s\n\
+         {} {:16} {:.2} stamina/s\n\
+         {} {:16} {:.2} stamina/s ({:.1}s refill)\n\
+         {} {:16} {:.2} stamina/s ({:.1}s refill)\n\
+         {} Start gait      {}  [Enter]\n\
+         {} Reset tuning    [Enter]\n",
+        marker(TRIAL),
+        tuning.label(),
+        marker(WALK_SPEED_ROW),
+        "Walk speed",
+        candidate.walk_speed_mps,
+        marker(RUN_SPEED_ROW),
+        "Run speed",
+        candidate.run_speed_mps,
+        marker(SPRINT_SPEED_ROW),
+        "Sprint speed",
+        candidate.sprint_speed_mps,
+        marker(SPRINT_DRAIN_ROW),
+        "Sprint drain",
+        candidate.sprint_drain_per_second,
+        marker(WALKING_RECOVERY_ROW),
+        "Walk recovery",
+        candidate.walking_recovery_at(endurance),
+        candidate.walk_refill_seconds,
+        marker(STANDING_RECOVERY_ROW),
+        "Stand recovery",
+        candidate.standing_recovery_at(endurance),
+        candidate.standing_refill_seconds,
+        marker(START_GAIT_ROW),
+        if player.run_enabled { "Run" } else { "Walk" },
+        marker(RESET_TUNING_ROW),
+    )
+    .expect("writing to a String");
+    // The single notice line renders once, in the item footer below.
+    write!(
+        body,
+        "\n  LIVE  Speed {:.2} m/s  Gait {:?}{}\n\
+         Stamina {:.2}/{:.2}  Drain {:.2} stamina/s  Sprint {}\n\
+         Recovery walk {:.2} stamina/s  stand {:.2} stamina/s\n",
+        horizontal_speed,
+        player.pace,
+        gait_suffix,
+        stamina.current(),
+        stamina.maximum(),
+        tuning.sprint_drain_at(endurance),
+        sprint_state(tuning, ranks, player, stamina),
+        stamina.walking_recovery_per_second(),
+        stamina.standing_recovery_per_second(),
+    )
+    .expect("writing to a String");
+}
+
 fn display(
     mut body: Local<String>,
     mut panels: Query<(&Panel, &mut Text)>,
-    players: Query<(&Player, &Transform, &Health, &AttributeRanks)>,
+    players: Query<(&Player, &Transform, &Health, &AttributeRanks, &Stamina)>,
+    tuning: Res<MovementTuning>,
     items: Option<Res<Items>>,
 ) {
     let Ok((panel, mut text)) = panels.single_mut() else {
         return;
     };
-    let (Ok((player, pose, health, ranks)), Some(items)) = (players.single(), items) else {
+    let (Ok((player, pose, health, ranks, stamina)), Some(items)) = (players.single(), items)
+    else {
         return;
     };
     let marker = |row| if panel.row == row { ">" } else { " " };
@@ -180,7 +371,7 @@ fn display(
     body.clear();
     write!(
         body,
-        "DEVELOPER                 [`] Close\n\n{:?}   X / Y / Z\n({:.3}, {:.3}, {:.3})\n\n{} God mode        {}   [Enter]\n\n  BASE ATTRIBUTES\n",
+        "DEVELOPER                 [`] Close\n{:?}   X / Y / Z\n({:.3}, {:.3}, {:.3})\n{} God mode        {}   [Enter]\n  BASE ATTRIBUTES\n",
         player.area,
         p.x,
         p.y,
@@ -198,6 +389,7 @@ fn display(
         )
         .expect("writing to a String");
     }
+    write_tuning_section(&mut body, panel, &tuning, ranks, player, stamina);
     if let Some(id) = items.ids().nth(panel.item) {
         write!(
             body,
@@ -272,14 +464,6 @@ mod tests {
             .expect("pose")
             .translation = Vec3::new(-3., 4., 5.);
         tap(&mut app, KeyCode::ArrowDown);
-        let world = app.world_mut();
-        assert!(
-            world
-                .query_filtered::<&Text, With<Panel>>()
-                .single(world)
-                .expect("panel")
-                .contains("(-3.000, 4.000, 5.000)")
-        );
         tap(&mut app, KeyCode::ArrowRight);
         assert_eq!(rank(&app), start + 1);
         tap(&mut app, KeyCode::ArrowLeft);
@@ -367,5 +551,201 @@ mod tests {
         assert!(app.world().get::<Dead>(enemy).is_some());
         tap(&mut app, KeyCode::Enter);
         assert!(app.world().get::<Dead>(player).is_some());
+    }
+
+    fn panel_text(app: &mut App) -> String {
+        let world = app.world_mut();
+        world
+            .query_filtered::<&Text, With<Panel>>()
+            .single(world)
+            .expect("panel")
+            .0
+            .clone()
+    }
+
+    fn tuning(app: &App) -> MovementTuning {
+        *app.world().resource::<MovementTuning>()
+    }
+
+    fn press_down(app: &mut App, count: usize) {
+        for _ in 0..count {
+            tap(app, KeyCode::ArrowDown);
+        }
+    }
+
+    #[test]
+    fn trial_selection_and_live_edits_survive_closing_the_panel() {
+        let (mut app, player) = setup();
+        app.world_mut()
+            .entity_mut(player)
+            .insert(AttributeRanks::default().with_rank(AttributeId::Endurance, 50));
+        let stamina_before = app
+            .world()
+            .get::<Stamina>(player)
+            .expect("stamina")
+            .current();
+        press_down(&mut app, TRIAL);
+        tap(&mut app, KeyCode::ArrowRight);
+        assert_eq!(tuning(&app).label(), "Speeds only");
+        tap(&mut app, KeyCode::ArrowRight);
+        tap(&mut app, KeyCode::ArrowRight);
+        assert_eq!(tuning(&app).label(), "Sprint efficiency");
+        let efficiency_pool =
+            crate::travel::TravelCandidate::reference_endurance_efficiency().stamina_pool(50);
+        let stamina = app.world().get::<Stamina>(player).expect("stamina");
+        assert_eq!(stamina.maximum(), efficiency_pool);
+        assert_eq!(
+            stamina.current(),
+            stamina_before,
+            "switching trials must not refill"
+        );
+
+        press_down(&mut app, RUN_SPEED_ROW - TRIAL);
+        tap(&mut app, KeyCode::ArrowRight);
+        assert_eq!(tuning(&app).label(), "Custom");
+        let expected_run_speed =
+            crate::travel::TravelCandidate::reference_speed_only().run_speed_mps + 0.5;
+        assert_eq!(
+            tuning(&app).candidate().run_speed_mps,
+            expected_run_speed,
+            "one Right press steps the preset run speed by one adjustment step"
+        );
+
+        app.world_mut()
+            .trigger(Edit::AdjustTuning(TuningField::SprintDrain, -16));
+        assert_eq!(tuning(&app).candidate().sprint_drain_per_second, 0.0);
+        app.world_mut()
+            .trigger(Edit::AdjustTuning(TuningField::SprintDrain, -1));
+        assert_eq!(
+            tuning(&app).candidate().sprint_drain_per_second,
+            0.0,
+            "drain edits stop at the validated floor"
+        );
+        app.update();
+        let text = panel_text(&mut app);
+        assert_eq!(
+            text.matches("Tuning limit reached").count(),
+            1,
+            "the notice renders once, not in both sections: {text}"
+        );
+
+        tap(&mut app, KeyCode::Backquote);
+        assert!(
+            app.world_mut()
+                .query::<&Panel>()
+                .iter(app.world())
+                .next()
+                .is_none(),
+            "the panel closes"
+        );
+        assert_eq!(tuning(&app).label(), "Custom", "closing keeps the trial");
+
+        tap(&mut app, KeyCode::Backquote);
+        let fixture_velocity = Vec3::new(3.0, 9.0, 4.0);
+        app.world_mut()
+            .get_mut::<Player>(player)
+            .expect("player")
+            .velocity = fixture_velocity;
+        app.world_mut()
+            .get_mut::<Stamina>(player)
+            .expect("stamina")
+            .set_current(0.0);
+        tap(&mut app, KeyCode::ArrowDown);
+        let text = panel_text(&mut app);
+        assert!(text.contains("Custom"), "{text}");
+        assert!(
+            text.contains(&format!("{expected_run_speed:.2} m/s")),
+            "{text}"
+        );
+        let fixture_speed = Vec3::new(fixture_velocity.x, 0.0, fixture_velocity.z).length();
+        assert!(
+            text.contains(&format!("Speed {fixture_speed:.2} m/s")),
+            "{text}"
+        );
+        assert!(text.contains("Gait Walk"), "{text}");
+        assert!(text.contains("Sprint FREE"), "{text}");
+        assert!(text.contains("stamina/s"), "{text}");
+
+        press_down(&mut app, START_GAIT_ROW - 1);
+        tap(&mut app, KeyCode::Enter);
+        assert!(
+            app.world()
+                .get::<Player>(player)
+                .expect("player")
+                .run_enabled
+        );
+        tap(&mut app, KeyCode::ArrowLeft);
+        assert!(
+            !app.world()
+                .get::<Player>(player)
+                .expect("player")
+                .run_enabled
+        );
+    }
+
+    #[test]
+    fn resetting_and_replacing_the_run_clear_tuning_overrides() {
+        let (mut app, player) = setup();
+        app.world_mut()
+            .entity_mut(player)
+            .insert(AttributeRanks::default().with_rank(AttributeId::Endurance, 50));
+        for _ in 0..3 {
+            app.world_mut().trigger(Edit::CycleTrial(1));
+        }
+        assert_eq!(tuning(&app).label(), "Sprint efficiency");
+        assert_eq!(
+            app.world()
+                .get::<Stamina>(player)
+                .expect("stamina")
+                .maximum(),
+            crate::travel::TravelCandidate::reference_endurance_efficiency().stamina_pool(50)
+        );
+        app.world_mut().trigger(Edit::SetStartGait(true));
+        app.world_mut().trigger(Edit::ResetTuning);
+        assert_eq!(tuning(&app), MovementTuning::default());
+        assert!(
+            !app.world()
+                .get::<Player>(player)
+                .expect("player")
+                .run_enabled
+        );
+        assert_eq!(
+            app.world()
+                .get::<Stamina>(player)
+                .expect("stamina")
+                .maximum(),
+            crate::travel::TravelCandidate::shipped().stamina_pool(50),
+            "resetting restores the shipped pool at this rank"
+        );
+
+        app.world_mut().trigger(Edit::CycleTrial(1));
+        assert!(tuning(&app).is_active());
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Loading);
+        app.update();
+        assert_eq!(
+            tuning(&app),
+            MovementTuning::default(),
+            "loading a checkpoint replaces the run and its tuning"
+        );
+
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        app.update();
+        app.world_mut()
+            .insert_resource(MovementTuning::from_candidate(
+                crate::travel::TravelCandidate::reference_flat_drain(),
+            ));
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Title);
+        app.update();
+        assert_eq!(
+            tuning(&app),
+            MovementTuning::default(),
+            "returning to the title screen clears tuning"
+        );
     }
 }

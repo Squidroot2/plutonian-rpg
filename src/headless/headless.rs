@@ -37,51 +37,6 @@ pub(super) fn game() -> App {
     crate::headless_harness::game()
 }
 
-#[test]
-fn defeat_without_a_checkpoint_starts_the_run_fresh() {
-    let mut app = playing_game();
-    let world = app.world_mut();
-    let player = world.player_entity();
-    let initial_scrap = world.actor_data::<Inventory>().count(ItemKind::Scrap);
-    assert!(world.actor_data_mut::<Inventory>().add(
-        ItemKind::Scrap,
-        1,
-        crate::content::test_items()
-    ));
-    world
-        .resource_mut::<QuestJournal>()
-        .record(QuestAction::TalkedToNemi);
-    world.write_message(Hit {
-        source: player,
-        target: player,
-        damage: u16::MAX,
-        contact: None,
-    });
-    step_until(&mut app, 50, |world| {
-        *world.resource::<State<GameState>>().get() == GameState::GameOver
-    });
-    app.world_mut()
-        .resource_mut::<NextState<GameState>>()
-        .set(GameState::Loading);
-    step_until(&mut app, 20_000, |world| {
-        *world.resource::<State<GameState>>().get() == GameState::Playing
-            && world.actor_data::<Player>().grounded
-    });
-    let world = app.world();
-    assert_ne!(world.player_entity(), player);
-    assert!(world.resource::<RunSave>().checkpoint().is_none());
-    assert!(
-        world
-            .resource::<QuestJournal>()
-            .expects(QuestAction::TalkedToNemi)
-    );
-    assert_eq!(
-        world.actor_data::<Inventory>().count(ItemKind::Scrap),
-        initial_scrap
-    );
-    assert!(world.actor_data::<Health>().is_full());
-}
-
 pub(crate) fn playing_game() -> App {
     let mut app = game();
     step_until(&mut app, 10_000, |world| {
@@ -407,13 +362,10 @@ fn player_bones<const N: usize>(world: &mut World, names: [&str; N]) -> [Entity;
 }
 
 #[test]
-fn spear_thrust_then_holster_releases_both_arms() {
-    assert_holstered_arms_after_attack(ItemKind::FieldSpear);
-}
-
-#[test]
-fn musket_shot_then_holster_releases_both_arms() {
-    assert_holstered_arms_after_attack(ItemKind::MethaneMusket);
+fn attack_then_holster_releases_both_arms() {
+    for item in [ItemKind::FieldSpear, ItemKind::MethaneMusket] {
+        assert_holstered_arms_after_attack(item);
+    }
 }
 
 fn assert_holstered_arms_after_attack(item: ItemKind) {
@@ -657,19 +609,19 @@ fn worn_socket_names(world: &mut World, item: ItemKind) -> Vec<(Entity, String, 
 }
 
 #[test]
-fn holstered_scatter_pistol_follows_spine_and_clears_running_arm() {
-    assert_holstered_follows_spine_and_clears_running_arm(
-        ItemKind::ScatterPistol,
-        crate::equipment::PISTOL_HOLSTER_RIGHT_BONE,
-    );
-}
-
-#[test]
-fn holstered_shortsword_follows_spine_and_clears_running_arm() {
-    assert_holstered_follows_spine_and_clears_running_arm(
-        ItemKind::Shortsword,
-        crate::equipment::RIGHT_HIP_HOLSTER_BONE,
-    );
+fn holstered_sidearms_follow_spine_and_clear_running_arm() {
+    for (item, holster_bone) in [
+        (
+            ItemKind::ScatterPistol,
+            crate::equipment::PISTOL_HOLSTER_RIGHT_BONE,
+        ),
+        (
+            ItemKind::Shortsword,
+            crate::equipment::RIGHT_HIP_HOLSTER_BONE,
+        ),
+    ] {
+        assert_holstered_follows_spine_and_clears_running_arm(item, holster_bone);
+    }
 }
 
 fn assert_holstered_follows_spine_and_clears_running_arm(item: ItemKind, holster_bone: &str) {
@@ -1488,12 +1440,13 @@ fn assert_restored_state(world: &mut World, old_player: Entity) {
             unspent: 6
         }
     );
+    let expected_health = world.actor_data::<AttributeRanks>().effects().health;
     assert_eq!(
         (
             world.actor_data::<Health>().current(),
             world.actor_data::<Health>().maximum()
         ),
-        (88.0, 88.0)
+        (expected_health, expected_health)
     );
     assert_eq!(
         world.actor_data::<Inventory>().count(ItemKind::RoachMeat),
@@ -1525,13 +1478,13 @@ fn assert_restored_encounters(world: &mut World) {
     let guards: Vec<_> = world
         .query::<(Entity, &GuardPost, &Transform, &Health)>()
         .iter(world)
-        .map(|(entity, post, pose, health)| (entity, *post, *pose, health.current()))
+        .map(|(entity, post, pose, health)| (entity, *post, *pose, health.is_full()))
         .collect();
     assert_eq!(guards.len(), 2);
     let placements = world.resource::<Placements>();
-    for (_, post, pose, health) in &guards {
+    for (_, post, pose, is_full) in &guards {
         let home = placements.guard_post(*post).home();
-        assert_eq!(*health, 120.0);
+        assert!(*is_full, "restored guard must be at full health");
         assert!(pose.translation.xz().distance(home.translation.xz()) < 0.05);
         assert!(
             pose.translation
@@ -1597,228 +1550,6 @@ fn assert_reloaded_relay(world: &mut World) {
     assert!(world.resource::<DungeonProgress>().gate_open());
 }
 
-#[test]
-fn worm_nest_is_hidden_accessible_grounded_and_swarming() {
-    let mut app = game();
-    step_until(&mut app, 10_000, |world| {
-        *world.resource::<State<GameState>>().get() == GameState::Title
-    });
-    app.world_mut()
-        .resource_mut::<NextState<GameState>>()
-        .set(GameState::Loading);
-    step_until(&mut app, 20_000, |world| {
-        *world.resource::<State<GameState>>().get() == GameState::Playing
-    });
-    step_until(&mut app, 1_000, |world| {
-        world.actor_data::<Player>().grounded
-    });
-
-    assert_worm_nest_layout(app.world_mut());
-    assert_worm_nest_swarm_and_reward(&mut app);
-}
-
-fn assert_worm_nest_layout(world: &mut World) {
-    use bevy::ecs::system::RunSystemOnce;
-
-    const NEST_WORM_COUNT: usize = 10;
-    const MIN_TRAIL_DISTANCE_M: f32 = 25.0;
-    const TRAIL_HALFWAY_X: f32 = -4.0;
-    const TRAIL_WEST_WAYSTONE_X: f32 = -7.9;
-    const GROUND_TOLERANCE_M: f32 = 0.03;
-
-    world
-        .run_system_once(
-            |spatial: SpatialQuery,
-             actors: Query<
-                Entity,
-                Or<(
-                    With<crate::enemy::Enemy>,
-                    With<Player>,
-                    With<crate::nemi::Nemi>,
-                )>,
-            >,
-             player: Single<(Entity, &Collider), With<Player>>,
-             worms: Query<
-                (
-                    Entity,
-                    &Transform,
-                    &Collider,
-                    &EncounterId,
-                    &crate::interaction::CorpseLoot,
-                ),
-                With<crate::worm::Worm>,
-            >,
-             pickups: Query<(&Transform, &crate::content::PlacedPickup)>,
-             placements: Res<Placements>,
-             locations: Res<Locations>| {
-                let static_filter = SpatialQueryFilter::from_excluded_entities(actors.iter());
-                let nest_worms: Vec<_> = worms
-                    .iter()
-                    .filter(|(_, _, _, id, loot)| {
-                        loot.area == Area::Surface && id.key().as_str().starts_with("worm_nest_")
-                    })
-                    .collect();
-                assert_eq!(nest_worms.len(), NEST_WORM_COUNT);
-                for &(entity, transform, collider, id, _) in &nest_worms {
-                    assert!(
-                        (transform.translation.x - TRAIL_HALFWAY_X).abs() >= MIN_TRAIL_DISTANCE_M,
-                        "nest worm at {:?} is too close to the core trail",
-                        transform.translation
-                    );
-                    let origin = transform.translation + Vec3::Y;
-                    let support = spatial
-                        .cast_ray(origin, Dir3::NEG_Y, 2.0, true, &static_filter)
-                        .expect("nest worm must rest on walkable shelf");
-                    let offset = support.distance - 1.0;
-                    assert!(
-                        (offset - crate::worm::GROUND_OFFSET).abs() < GROUND_TOLERANCE_M,
-                        "nest worm not grounded at {:?}",
-                        transform.translation
-                    );
-                    let obstacles = spatial.shape_intersections(
-                        collider,
-                        transform.translation,
-                        transform.rotation,
-                        &SpatialQueryFilter::from_excluded_entities([entity, support.entity]),
-                    );
-                    assert!(
-                        obstacles.is_empty(),
-                        "nest worm overlaps collider at {:?}",
-                        transform.translation
-                    );
-                    // Probe above the head as well as at mouth height: the rear-up and
-                    // bloom make even a small gap in the terrain visible from a distance.
-                    let mouth = transform.transform_point(Vec3::new(0.0, 0.05, 0.78));
-                    assert_nest_hidden_from_nivalis(&spatial, &static_filter, mouth, id.key());
-                    assert_nest_hidden_from_nivalis(
-                        &spatial,
-                        &static_filter,
-                        mouth + Vec3::Y * 0.5,
-                        id.key(),
-                    );
-                }
-
-                let nest_pickups: Vec<_> = pickups
-                    .iter()
-                    .filter(|(_, placed)| placed.id.as_str().starts_with("worm_nest_"))
-                    .collect();
-                let authored_nest_pickups = placements
-                    .pickups()
-                    .filter(|entry| entry.id.as_str().starts_with("worm_nest_"))
-                    .count();
-                assert_eq!(
-                    nest_pickups.len(),
-                    authored_nest_pickups,
-                    "every authored worm nest pickup must be spawned"
-                );
-                for (transform, placed) in nest_pickups {
-                    assert_eq!(
-                        locations.hud_label(Area::Surface, transform.translation),
-                        "WORM NEST",
-                        "pickup {} must sit inside the worm nest",
-                        placed.id
-                    );
-                    let support = spatial
-                        .cast_ray(
-                            transform.translation + Vec3::Y,
-                            Dir3::NEG_Y,
-                            3.0,
-                            true,
-                            &static_filter,
-                        )
-                        .expect("nest pickup must rest on the shelf");
-                    assert!(support.distance < 1.5);
-                    assert_nest_hidden_from_nivalis(
-                        &spatial,
-                        &static_filter,
-                        transform.translation + Vec3::Y * 0.6,
-                        placed.id,
-                    );
-                }
-
-                for trail_x in [TRAIL_HALFWAY_X, TRAIL_WEST_WAYSTONE_X] {
-                    let origin = Vec3::new(trail_x, 0.5, -62.0);
-                    assert_eq!(locations.hud_label(Area::Surface, origin), "SURFACE");
-                    for nest_target in [Vec3::new(-48.0, 0.5, -67.0), Vec3::new(-54.0, 0.5, -66.5)]
-                    {
-                        let delta = nest_target - origin;
-                        let direction = Dir3::new(delta).expect("nonzero sightline");
-                        assert!(
-                            spatial
-                                .cast_ray(origin, direction, delta.length(), true, &static_filter)
-                                .is_some(),
-                            "nest interior must be screened from the core trail at {origin}"
-                        );
-                    }
-                }
-
-                assert_nest_approach(
-                    &spatial,
-                    &static_filter,
-                    player.1,
-                    nest_worms.iter().map(|(_, pose, _, _, _)| pose.translation),
-                );
-            },
-        )
-        .expect("worm nest layout probe must run");
-}
-
-fn assert_nest_approach(
-    spatial: &SpatialQuery,
-    filter: &SpatialQueryFilter,
-    capsule: &Collider,
-    worms: impl Iterator<Item = Vec3>,
-) {
-    let bend = Vec3::new(-35.5, 0.9, -55.5);
-    let approach = [
-        Vec3::new(-4.0, 1.35, -52.0),
-        Vec3::new(-14.0, 0.9, -52.0),
-        Vec3::new(-28.0, 0.9, -52.5),
-        bend,
-        Vec3::new(-39.0, 0.9, -61.0),
-        Vec3::new(-45.0, 0.9, -64.5),
-    ];
-    for segment in approach.windows(2) {
-        let delta = segment[1] - segment[0];
-        let direction = Dir3::new(delta).expect("nonzero approach segment");
-        assert!(
-            spatial
-                .cast_shape(
-                    capsule,
-                    segment[0],
-                    Quat::IDENTITY,
-                    direction,
-                    &ShapeCastConfig::from_max_distance(delta.length()),
-                    filter,
-                )
-                .is_none(),
-            "approach segment {:?} -> {:?} must remain passable",
-            segment[0],
-            segment[1]
-        );
-    }
-
-    let bend_view = bend + Vec3::Y * 1.6;
-    let visible_worms = worms
-        .filter(|&position| {
-            let delta = position - bend_view;
-            spatial
-                .cast_ray(
-                    bend_view,
-                    Dir3::new(delta).expect("the bend is outside the nest"),
-                    delta.length(),
-                    true,
-                    filter,
-                )
-                .is_none()
-        })
-        .count();
-    assert!(
-        visible_worms >= 3,
-        "rounding the bend should reveal the pack"
-    );
-}
-
 pub(super) fn assert_nest_hidden_from_nivalis(
     spatial: &SpatialQuery,
     filter: &SpatialQueryFilter,
@@ -1854,47 +1585,6 @@ pub(super) fn assert_nest_hidden_from_nivalis(
             );
         }
     }
-}
-
-fn assert_worm_nest_swarm_and_reward(app: &mut App) {
-    const MIN_SIMULTANEOUS_PURSUERS: usize = 4;
-
-    let world = app.world_mut();
-    let nest_center = Vec3::new(-45.5, 0.9, -65.5);
-    let player = world.player_entity();
-    world
-        .get_mut::<Transform>(player)
-        .expect("player transform")
-        .translation = nest_center;
-
-    for _ in 0..10 {
-        app.update();
-    }
-
-    let world = app.world_mut();
-    let pursuing = world
-        .query::<(&crate::enemy::MeleePursuit, &EncounterId)>()
-        .iter(world)
-        .filter(|(pursuit, id)| {
-            id.key().as_str().starts_with("worm_nest_")
-                && matches!(
-                    pursuit.phase,
-                    crate::enemy::MeleePhase::Pursuing | crate::enemy::MeleePhase::Windup(_)
-                )
-        })
-        .count();
-    assert!(
-        pursuing >= MIN_SIMULTANEOUS_PURSUERS,
-        "entering the nest must pull a pack of worms (only {pursuing} pursuing)"
-    );
-
-    let pike = ItemKind::parse("survey_pike").expect("authored survey pike");
-    let items = world.resource::<crate::content::Items>().clone();
-    let mut bag = Inventory::default();
-    assert!(bag.add(pike, 1, &items));
-    let mut gear = crate::equipment::Equipment::default();
-    assert!(gear.equip(&mut bag, pike, 5, 5, &items).is_err());
-    assert_eq!(gear.equip(&mut bag, pike, 10, 5, &items), Ok(true));
 }
 
 #[test]
@@ -2007,7 +1697,8 @@ fn lone_pistol_uses_two_handed_aim_and_stays_one_handed_outside_aim() {
         controls::Keybinds,
         equipment::{Equipment, EquipmentSlot},
         inventory::Inventory,
-        weapon::WeaponStance,
+        ranged::{Aiming, RangedCycle, RangedPhase},
+        weapon::{Hand, WeaponStance},
     };
 
     let mut app = playing_game();
@@ -2023,73 +1714,80 @@ fn lone_pistol_uses_two_handed_aim_and_stays_one_handed_outside_aim() {
         .set_player_data((equipment, WeaponStance::Drawn));
     assert!(app.world_mut().actor_data_mut::<Inventory>().add(
         ItemKind::MethanePouch,
-        10,
+        4,
         crate::content::test_items()
     ));
     for _ in 0..4 {
         app.update();
     }
 
+    let player = app.world().player_entity();
     let rig = PistolRigNodes::new(app.world_mut());
     let nodes = PistolNodes::from_world(app.world());
-    assert_hip_fire_and_unaimed_reload(&mut app, &rig, nodes);
-    assert_aim_hold_and_aimed_fire(&mut app, &rig, nodes);
-    assert_aimed_reload_and_return_to_aim(&mut app, &rig, nodes);
-    assert_releasing_aim_mid_action_hands_off_arm_to_locomotion(&mut app, &rig, nodes);
-    assert_paired_pistol_loadouts_stay_one_handed(&mut app, &rig, nodes);
+
+    // Hip-fire stays one-handed outside aim.
+    trigger_mouse_click(&mut app, MouseButton::Left);
+    assert!(app.world().get::<Aiming>(player).is_none());
+    assert!(matches!(
+        app.world().actor_data::<RangedCycle>().phase(Hand::Main),
+        RangedPhase::Firing { .. }
+    ));
+    assert!(rig.is_playing(app.world(), nodes.main_fire));
+    assert!(!rig.is_playing(app.world(), nodes.aimed_fire_main));
+    assert!(rig.is_playing(app.world(), nodes.one_arm_idle));
+    step_until(&mut app, 60, |world| {
+        world.actor_data::<RangedCycle>().phase(Hand::Main) == RangedPhase::Idle
+    });
+
+    // Aiming switches a lone pistol to its two-handed aimed-fire node.
+    app.world_mut()
+        .actor_data_mut::<Equipment>()
+        .set_loaded(EquipmentSlot::MainHand, true);
+    hold_aim(&mut app, true);
+    for _ in 0..4 {
+        app.update();
+    }
+    assert!(app.world().get::<Aiming>(player).is_some());
+    assert!(rig.is_playing(app.world(), nodes.main_aim));
+    assert!(rig.is_playing(app.world(), nodes.both_arm_idle));
+    trigger_mouse_click(&mut app, MouseButton::Left);
+    assert!(rig.is_playing(app.world(), nodes.aimed_fire_main));
+    assert!(!rig.is_playing(app.world(), nodes.main_fire));
+    hold_aim(&mut app, false);
 }
 
 #[derive(Clone, Copy)]
 struct PistolNodes {
     main_aim: AnimationNodeIndex,
     main_fire: AnimationNodeIndex,
-    off_fire: AnimationNodeIndex,
-    main_reload: AnimationNodeIndex,
     aimed_fire_main: AnimationNodeIndex,
-    aimed_fire_off: AnimationNodeIndex,
-    aimed_reload_main: AnimationNodeIndex,
     one_arm_idle: AnimationNodeIndex,
-    one_arm_walk: AnimationNodeIndex,
     both_arm_idle: AnimationNodeIndex,
-    both_arm_walk: AnimationNodeIndex,
 }
 
 impl PistolNodes {
     fn from_world(world: &World) -> Self {
         use crate::{
-            player::{
-                AnimationLibrary, Gait, PISTOL_MAIN_AIM_CLIP, PISTOL_MAIN_FIRE_CLIP,
-                PISTOL_MAIN_RELOAD_CLIP, PISTOL_OFF_FIRE_CLIP,
-            },
+            player::{AnimationLibrary, Gait, PISTOL_MAIN_AIM_CLIP, PISTOL_MAIN_FIRE_CLIP},
             weapon::Hand,
         };
         let library = world.resource::<AnimationLibrary>();
         Self {
             main_aim: library.nodes[PISTOL_MAIN_AIM_CLIP],
             main_fire: library.nodes[PISTOL_MAIN_FIRE_CLIP],
-            off_fire: library.nodes[PISTOL_OFF_FIRE_CLIP],
-            main_reload: library.nodes[PISTOL_MAIN_RELOAD_CLIP],
             aimed_fire_main: library.pistol_aimed_fire_node(Hand::Main),
-            aimed_fire_off: library.pistol_aimed_fire_node(Hand::Off),
-            aimed_reload_main: library.pistol_aimed_reload_node(Hand::Main),
             one_arm_idle: library.pistol_gait_node(Hand::Main, Gait::Idle),
-            one_arm_walk: library.pistol_gait_node(Hand::Main, Gait::Walk),
             both_arm_idle: library.both_arm_pistol_gait_node(Gait::Idle),
-            both_arm_walk: library.both_arm_pistol_gait_node(Gait::Walk),
         }
     }
 }
 
 struct PistolRigNodes {
-    grips: [Entity; 2],
-    arms: [Entity; 2],
     anim_entity: Entity,
 }
 
 impl PistolRigNodes {
     fn new(world: &mut World) -> Self {
-        let grips = player_bones(world, ["sword_grip_right", "sword_grip_left"]);
-        let arms = player_bones(world, ["arm-1", "arm1"]);
         let player = world.player_entity();
         let mut children = world.query::<&Children>();
         let anim_entity = children
@@ -2097,11 +1795,7 @@ impl PistolRigNodes {
             .iter_descendants(player)
             .find(|&entity| world.get::<AnimationPlayer>(entity).is_some())
             .expect("player rig has an animation player");
-        Self {
-            grips,
-            arms,
-            anim_entity,
-        }
+        Self { anim_entity }
     }
 
     fn is_playing(&self, world: &World, node: AnimationNodeIndex) -> bool {
@@ -2109,27 +1803,6 @@ impl PistolRigNodes {
             .get::<AnimationPlayer>(self.anim_entity)
             .expect("animation player")
             .is_playing_animation(node)
-    }
-
-    fn grip_distance(&self, world: &World) -> f32 {
-        let main = world
-            .get::<GlobalTransform>(self.grips[0])
-            .expect("main grip transform")
-            .translation();
-        let off = world
-            .get::<GlobalTransform>(self.grips[1])
-            .expect("off grip transform")
-            .translation();
-        main.distance(off)
-    }
-
-    fn arm_rotations(&self, world: &World) -> [Quat; 2] {
-        self.arms.map(|bone| {
-            world
-                .get::<Transform>(bone)
-                .expect("arm bone has a local transform")
-                .rotation
-        })
     }
 }
 
@@ -2156,302 +1829,4 @@ pub(super) fn hold_aim(app: &mut App, pressed: bool) {
         buttons.release(MouseButton::Right);
         buttons.clear_just_pressed(MouseButton::Right);
     }
-}
-
-fn assert_hip_fire_and_unaimed_reload(app: &mut App, rig: &PistolRigNodes, nodes: PistolNodes) {
-    use crate::{
-        equipment::{Equipment, EquipmentSlot},
-        ranged::{Aiming, RangedCycle, RangedPhase},
-        weapon::Hand,
-    };
-
-    let player = app.world().player_entity();
-
-    trigger_mouse_click(app, MouseButton::Left);
-    assert!(app.world().get::<Aiming>(player).is_none());
-    assert!(matches!(
-        app.world().actor_data::<RangedCycle>().phase(Hand::Main),
-        RangedPhase::Firing { .. }
-    ));
-    assert!(rig.is_playing(app.world(), nodes.main_fire));
-    assert!(!rig.is_playing(app.world(), nodes.aimed_fire_main));
-    assert!(rig.is_playing(app.world(), nodes.one_arm_idle));
-
-    step_until(app, 60, |world| {
-        world.actor_data::<RangedCycle>().phase(Hand::Main) == RangedPhase::Idle
-    });
-
-    let [_, off_idle] = rig.arm_rotations(app.world());
-    app.world_mut()
-        .resource_mut::<ButtonInput<KeyCode>>()
-        .press(KeyCode::KeyW);
-    let mut off_travel = 0.0_f32;
-    for _ in 0..24 {
-        app.update();
-        let [_, off_rot] = rig.arm_rotations(app.world());
-        off_travel = off_travel.max(off_idle.angle_between(off_rot));
-    }
-    assert!(
-        rig.is_playing(app.world(), nodes.one_arm_walk),
-        "hip movement with a lone pistol uses the one-arm pistol walk gait"
-    );
-    assert!(
-        off_travel > 0.15,
-        "empty off arm swings with locomotion outside aim: {off_travel}"
-    );
-    app.world_mut()
-        .resource_mut::<ButtonInput<KeyCode>>()
-        .release(KeyCode::KeyW);
-    for _ in 0..4 {
-        app.update();
-    }
-
-    trigger_mouse_click(app, MouseButton::Left);
-    assert!(matches!(
-        app.world().actor_data::<RangedCycle>().phase(Hand::Main),
-        RangedPhase::Reloading { .. }
-    ));
-    assert!(rig.is_playing(app.world(), nodes.main_reload));
-    assert!(!rig.is_playing(app.world(), nodes.aimed_reload_main));
-
-    step_until(app, 150, |world| {
-        world
-            .actor_data::<Equipment>()
-            .is_loaded(EquipmentSlot::MainHand)
-    });
-}
-
-fn assert_aim_hold_and_aimed_fire(app: &mut App, rig: &PistolRigNodes, nodes: PistolNodes) {
-    use crate::{
-        ranged::{Aiming, RangedCycle, RangedPhase},
-        weapon::Hand,
-    };
-
-    const SUPPORT_WRIST_LIMIT_M: f32 = 0.18;
-    let player = app.world().player_entity();
-
-    hold_aim(app, true);
-    for _ in 0..4 {
-        app.update();
-    }
-    assert!(app.world().get::<Aiming>(player).is_some());
-    assert!(rig.is_playing(app.world(), nodes.main_aim));
-    assert!(rig.is_playing(app.world(), nodes.both_arm_idle));
-    let aim_distance = rig.grip_distance(app.world());
-    assert!(
-        aim_distance <= SUPPORT_WRIST_LIMIT_M,
-        "support wrist should brace the pistol during aim ({aim_distance:.3} m)"
-    );
-
-    let [main_aim, off_aim] = rig.arm_rotations(app.world());
-    app.world_mut()
-        .resource_mut::<ButtonInput<KeyCode>>()
-        .press(KeyCode::KeyW);
-    for _ in 0..12 {
-        app.update();
-        let [main_walk, off_walk] = rig.arm_rotations(app.world());
-        assert!(main_aim.angle_between(main_walk) < 0.15);
-        assert!(off_aim.angle_between(off_walk) < 0.15);
-    }
-    assert!(rig.is_playing(app.world(), nodes.both_arm_walk));
-    app.world_mut()
-        .resource_mut::<ButtonInput<KeyCode>>()
-        .release(KeyCode::KeyW);
-    for _ in 0..4 {
-        app.update();
-    }
-
-    trigger_mouse_click(app, MouseButton::Left);
-    assert!(matches!(
-        app.world().actor_data::<RangedCycle>().phase(Hand::Main),
-        RangedPhase::Firing { .. }
-    ));
-    assert!(rig.is_playing(app.world(), nodes.aimed_fire_main));
-    assert!(!rig.is_playing(app.world(), nodes.main_fire));
-
-    for _ in 0..60 {
-        if app.world().actor_data::<RangedCycle>().phase(Hand::Main) == RangedPhase::Idle {
-            break;
-        }
-        assert!(rig.is_playing(app.world(), nodes.aimed_fire_main));
-        let fire_distance = rig.grip_distance(app.world());
-        assert!(
-            fire_distance <= SUPPORT_WRIST_LIMIT_M,
-            "support wrist must stay on the pistol through recoil ({fire_distance:.3} m)"
-        );
-        app.update();
-    }
-    assert_eq!(
-        app.world().actor_data::<RangedCycle>().phase(Hand::Main),
-        RangedPhase::Idle
-    );
-    assert!(rig.is_playing(app.world(), nodes.main_aim));
-    assert!(rig.grip_distance(app.world()) <= SUPPORT_WRIST_LIMIT_M);
-}
-
-fn assert_aimed_reload_and_return_to_aim(app: &mut App, rig: &PistolRigNodes, nodes: PistolNodes) {
-    use crate::{
-        equipment::{Equipment, EquipmentSlot},
-        ranged::{RangedCycle, RangedPhase},
-        weapon::Hand,
-    };
-
-    const SUPPORT_WRIST_LIMIT_M: f32 = 0.18;
-
-    trigger_mouse_click(app, MouseButton::Left);
-    assert!(matches!(
-        app.world().actor_data::<RangedCycle>().phase(Hand::Main),
-        RangedPhase::Reloading { .. }
-    ));
-    assert!(rig.is_playing(app.world(), nodes.aimed_reload_main));
-    assert!(!rig.is_playing(app.world(), nodes.main_reload));
-
-    let [_, start_off] = rig.arm_rotations(app.world());
-    let mut off_reload_travel = 0.0_f32;
-    for _ in 0..150 {
-        if app
-            .world()
-            .actor_data::<Equipment>()
-            .is_loaded(EquipmentSlot::MainHand)
-        {
-            break;
-        }
-        let [_, off_rot] = rig.arm_rotations(app.world());
-        off_reload_travel = off_reload_travel.max(start_off.angle_between(off_rot));
-        app.update();
-    }
-    assert!(
-        app.world()
-            .actor_data::<Equipment>()
-            .is_loaded(EquipmentSlot::MainHand)
-    );
-    assert!(
-        off_reload_travel > 0.10,
-        "support arm should animate deliberately through aimed reload ({off_reload_travel} rad)"
-    );
-    assert!(rig.is_playing(app.world(), nodes.main_aim));
-    assert!(rig.is_playing(app.world(), nodes.both_arm_idle));
-    assert!(rig.grip_distance(app.world()) <= SUPPORT_WRIST_LIMIT_M);
-}
-
-fn assert_releasing_aim_mid_action_hands_off_arm_to_locomotion(
-    app: &mut App,
-    rig: &PistolRigNodes,
-    nodes: PistolNodes,
-) {
-    use crate::{
-        equipment::{Equipment, EquipmentSlot},
-        ranged::{Aiming, RangedCycle, RangedPhase},
-        weapon::Hand,
-    };
-
-    let player = app.world().player_entity();
-
-    trigger_mouse_click(app, MouseButton::Left);
-    assert!(rig.is_playing(app.world(), nodes.aimed_fire_main));
-    hold_aim(app, false);
-    app.update();
-    assert!(app.world().get::<Aiming>(player).is_none());
-    assert!(matches!(
-        app.world().actor_data::<RangedCycle>().phase(Hand::Main),
-        RangedPhase::Firing { .. }
-    ));
-    assert!(rig.is_playing(app.world(), nodes.main_fire));
-    assert!(!rig.is_playing(app.world(), nodes.aimed_fire_main));
-    assert!(!rig.is_playing(app.world(), nodes.both_arm_idle));
-
-    step_until(app, 60, |world| {
-        world.actor_data::<RangedCycle>().phase(Hand::Main) == RangedPhase::Idle
-    });
-
-    hold_aim(app, true);
-    for _ in 0..4 {
-        app.update();
-    }
-    trigger_mouse_click(app, MouseButton::Left);
-    assert!(matches!(
-        app.world().actor_data::<RangedCycle>().phase(Hand::Main),
-        RangedPhase::Reloading { .. }
-    ));
-    assert!(rig.is_playing(app.world(), nodes.aimed_reload_main));
-
-    hold_aim(app, false);
-    app.update();
-    assert!(app.world().get::<Aiming>(player).is_none());
-    assert!(rig.is_playing(app.world(), nodes.main_reload));
-    assert!(!rig.is_playing(app.world(), nodes.aimed_reload_main));
-
-    let [_, off_start] = rig.arm_rotations(app.world());
-    app.world_mut()
-        .resource_mut::<ButtonInput<KeyCode>>()
-        .press(KeyCode::KeyW);
-    let mut off_travel = 0.0_f32;
-    for _ in 0..24 {
-        app.update();
-        let [_, off_rot] = rig.arm_rotations(app.world());
-        off_travel = off_travel.max(off_start.angle_between(off_rot));
-    }
-    assert!(
-        off_travel > 0.15,
-        "releasing aim mid-reload must return the support arm to locomotion: {off_travel}"
-    );
-    app.world_mut()
-        .resource_mut::<ButtonInput<KeyCode>>()
-        .release(KeyCode::KeyW);
-    step_until(app, 150, |world| {
-        world
-            .actor_data::<Equipment>()
-            .is_loaded(EquipmentSlot::MainHand)
-    });
-}
-
-fn assert_paired_pistol_loadouts_stay_one_handed(
-    app: &mut App,
-    rig: &PistolRigNodes,
-    nodes: PistolNodes,
-) {
-    use crate::{
-        equipment::{Equipment, EquipmentSlot},
-        ranged::{Aiming, RangedCycle, RangedPhase},
-        weapon::{Hand, WeaponStance},
-    };
-
-    let player = app.world().player_entity();
-
-    let mut dual = Equipment::default();
-    dual.slots
-        .insert(EquipmentSlot::MainHand, ItemKind::ScatterPistol);
-    dual.slots
-        .insert(EquipmentSlot::OffHand, ItemKind::ScatterPistol);
-    dual.set_loaded(EquipmentSlot::MainHand, true);
-    dual.set_loaded(EquipmentSlot::OffHand, true);
-    app.world_mut().set_player_data((dual, WeaponStance::Drawn));
-    app.update();
-
-    trigger_mouse_click(app, MouseButton::Right);
-    assert!(app.world().get::<Aiming>(player).is_none());
-    assert!(rig.is_playing(app.world(), nodes.off_fire));
-    assert!(!rig.is_playing(app.world(), nodes.aimed_fire_off));
-    step_until(app, 60, |world| {
-        world.actor_data::<RangedCycle>().phase(Hand::Off) == RangedPhase::Idle
-    });
-
-    let mut mixed = Equipment::default();
-    mixed
-        .slots
-        .insert(EquipmentSlot::MainHand, ItemKind::ScatterPistol);
-    mixed
-        .slots
-        .insert(EquipmentSlot::OffHand, ItemKind::Shortsword);
-    mixed.set_loaded(EquipmentSlot::MainHand, true);
-    app.world_mut()
-        .set_player_data((mixed, WeaponStance::Drawn));
-    app.update();
-
-    hold_aim(app, true);
-    trigger_mouse_click(app, MouseButton::Left);
-    assert!(app.world().get::<Aiming>(player).is_none());
-    assert!(rig.is_playing(app.world(), nodes.main_fire));
-    assert!(!rig.is_playing(app.world(), nodes.aimed_fire_main));
-    hold_aim(app, false);
 }

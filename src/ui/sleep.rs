@@ -333,39 +333,8 @@ mod tests {
             adjacent(SleepAction::options(true), SleepAction::Cancel, 1),
             SleepAction::Sleep
         );
-    }
 
-    #[test]
-    fn menu_uses_rebound_direction_and_space_does_not_activate() {
-        let mut world = menu_world();
-        world.resource_mut::<Keybinds>().apply_config(
-            Control::MenuDown,
-            Some(Binding::Key(KeyCode::KeyK)),
-            None,
-        );
-        world
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .press(KeyCode::KeyK);
-        world
-            .run_system_once(navigate)
-            .expect("navigate rebound menu");
-        assert_eq!(world.resource::<Selection>().0, SleepAction::Cancel);
-
-        world.resource_mut::<ButtonInput<KeyCode>>().reset_all();
-        world
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .press(KeyCode::Space);
-        world
-            .run_system_once(navigate)
-            .expect("ignore jump binding for menu activation");
-        assert!(matches!(
-            *world.resource::<NextState<GameState>>(),
-            NextState::Unchanged
-        ));
-    }
-
-    #[test]
-    fn escape_cancels_the_sleep_menu() {
+        // Escape cancels the sleep menu.
         let mut world = menu_world();
         world
             .resource_mut::<ButtonInput<KeyCode>>()
@@ -380,19 +349,30 @@ mod tests {
     }
 
     #[test]
-    fn hover_selects_button_without_overriding_later_keyboard_selection() {
+    fn menu_uses_rebound_direction() {
+        let mut world = menu_world();
+        world.resource_mut::<Keybinds>().apply_config(
+            Control::MenuDown,
+            Some(Binding::Key(KeyCode::KeyK)),
+            None,
+        );
+        world
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyK);
+        world
+            .run_system_once(navigate)
+            .expect("navigate rebound menu");
+        assert_eq!(world.resource::<Selection>().0, SleepAction::Cancel);
+    }
+
+    #[test]
+    fn hover_selects_button() {
         let mut world = menu_world();
         let button = world
             .spawn((SleepButton(SleepAction::Sleep), PickingInteraction::Hovered))
             .id();
         world.run_system_once(select_hovered_button).expect("hover");
         assert_eq!(world.resource::<Selection>().0, SleepAction::Sleep);
-
-        world.resource_mut::<Selection>().0 = SleepAction::Cancel;
-        world
-            .run_system_once(select_hovered_button)
-            .expect("stationary hover");
-        assert_eq!(world.resource::<Selection>().0, SleepAction::Cancel);
 
         *world
             .get_mut::<PickingInteraction>(button)

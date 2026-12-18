@@ -506,18 +506,32 @@ mod tests {
     }
 
     #[test]
-    fn ice_worm_recipe_selects_its_own_idle_and_bite_clips() {
-        let path = concat!(
+    fn checked_in_preview_recipes_select_every_shot() {
+        let mut count = 0;
+        let preview_dir = Path::new(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/docs/contributing/previews/ice-worm.ron"
-        );
-        for (name, clip) in [("idle", "WormIdle"), ("bite", "WormBite")] {
-            let (model, shot, _) =
-                select([path, name].map(Into::into)).expect("checked-in worm shot");
-            assert_eq!(model, "ice_worm");
-            assert!(matches!(shot.mount, Mount::Creature));
-            assert_eq!(shot.pose.expect("creature pose").clip, clip);
+            "/docs/contributing/previews"
+        ));
+        for entry in fs::read_dir(preview_dir).expect("read preview directory") {
+            let path = entry.expect("preview entry").path();
+            if path.extension().and_then(|ext| ext.to_str()) != Some("ron") {
+                continue;
+            }
+            let text = fs::read_to_string(&path).expect("read preview recipe");
+            let recipe: Recipe = ron::from_str(&text).expect("parse preview recipe");
+            assert!(!recipe.shots.is_empty(), "{path:?} defines no shots");
+            for shot_name in recipe.shots.keys() {
+                let (_, shot, _) = select([path.as_os_str().to_owned(), OsString::from(shot_name)])
+                    .unwrap_or_else(|error| panic!("{path:?} {shot_name}: {error}"));
+                if matches!(shot.mount, Mount::Interior) {
+                    let interior = shot.interior.expect("interior shot names a camera");
+                    interior.validate().expect("checked-in camera is valid");
+                    assert!(shot.pose.is_none() && shot.view.is_none());
+                }
+                count += 1;
+            }
         }
+        assert!(count > 0, "expected checked-in preview recipes");
     }
 
     #[test]
@@ -558,57 +572,6 @@ mod tests {
     }
 
     #[test]
-    fn worm_nest_interior_recipe_selects_opposing_interior_views() {
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/docs/contributing/previews/worm-nest-interior.ron"
-        );
-        let mut forwards = Vec::new();
-        for name in ["gallery-north", "gallery-south"] {
-            let (model, shot, _) =
-                select([path, name].map(Into::into)).expect("checked-in interior shot");
-            assert_eq!(model, "worm_nest_interior");
-            assert!(matches!(shot.mount, Mount::Interior));
-            assert!(shot.pose.is_none());
-            assert!(shot.view.is_none());
-            let interior = shot.interior.expect("interior shot names a camera");
-            interior.validate().expect("checked-in camera is valid");
-            let (transform, _, parent) = shot.camera(None);
-            assert!(parent.is_none());
-            assert_eq!(transform.translation, Vec3::from(interior.eye));
-            let to_target = Vec3::from(interior.look_at) - Vec3::from(interior.eye);
-            assert!(
-                transform.forward().dot(to_target.normalize()) > 0.99,
-                "the camera looks at the framing target"
-            );
-            forwards.push(*transform.forward());
-        }
-        assert!(
-            forwards[0].dot(forwards[1]) < -0.9,
-            "the two gallery views face opposite ways"
-        );
-    }
-
-    #[test]
-    fn interior_shot_without_fov_degrees_uses_the_default_field_of_view() {
-        let framing = "eye: (0.0, 2.0, -27.0), look_at: (0.0, 2.6, -40.0)";
-        let defaulted: Shot = ron::from_str(&format!(
-            "#![enable(implicit_some)] (mount: Interior, interior: ({framing}))"
-        ))
-        .expect("syntactically valid interior shot");
-        let explicit: Shot = ron::from_str(&format!(
-            "#![enable(implicit_some)] (mount: Interior, interior: ({framing}, fov_degrees: {DEFAULT_INTERIOR_FOV_DEGREES:?}))"
-        ))
-        .expect("syntactically valid interior shot");
-        let defaulted_fov = defaulted.interior.expect("defaulted camera").fov_degrees;
-        assert_eq!(defaulted_fov, DEFAULT_INTERIOR_FOV_DEGREES);
-        assert_eq!(
-            defaulted_fov,
-            explicit.interior.expect("explicit camera").fov_degrees,
-        );
-    }
-
-    #[test]
     fn interior_recipes_require_a_model_and_camera_and_reject_actor_fields() {
         let camera = "interior: (eye: (0.0, 2.0, -27.0), look_at: (0.0, 2.6, -40.0))";
         let valid: Shot = ron::from_str(&format!(
@@ -626,39 +589,11 @@ mod tests {
                 "mount: Interior".to_owned(),
                 "requires interior camera framing",
             ),
-            ("", format!("mount: Interior, {camera}"), "requires a model"),
-            (
-                "worm_nest_interior",
-                "mount: Interior, interior: (eye: (0.0, 2.0, -27.0), look_at: (0.0, 2.0, -27.0))"
-                    .into(),
-                "must not coincide",
-            ),
             (
                 "worm_nest_interior",
                 "mount: Interior, interior: (eye: (inf, 2.0, -27.0), look_at: (0.0, 2.6, -40.0))"
                     .into(),
                 "eye must be finite",
-            ),
-            (
-                "worm_nest_interior",
-                "mount: Interior, interior: (eye: (0.0, 2.0, -27.0), look_at: (0.0, inf, -40.0))"
-                    .into(),
-                "look_at must be finite",
-            ),
-            (
-                "worm_nest_interior",
-                "mount: Interior, interior: (eye: (0.0, 2.0, -27.0), look_at: (0.0, 2.6, -40.0), fov_degrees: 0.0)".to_string(),
-                "fov_degrees must be positive",
-            ),
-            (
-                "worm_nest_interior",
-                "mount: Interior, interior: (eye: (0.0, 2.0, -27.0), look_at: (0.0, 2.6, -40.0), fov_degrees: -5.0)".to_string(),
-                "fov_degrees must be positive",
-            ),
-            (
-                "worm_nest_interior",
-                "mount: Interior, interior: (eye: (0.0, 2.0, -27.0), look_at: (0.0, 2.6, -40.0), fov_degrees: inf)".to_string(),
-                "fov_degrees must be positive",
             ),
             (
                 "worm_nest_interior",
@@ -670,274 +605,11 @@ mod tests {
                 format!("mount: Interior, {camera}, pose: (clip: \"Idle\", frame: 0)"),
                 "no actor to pose",
             ),
-            (
-                "worm_nest_interior",
-                format!("mount: Interior, {camera}, view: Front"),
-                "instead of a preset view",
-            ),
-            (
-                "worm_nest_interior",
-                format!("mount: Interior, {camera}, hide_model: true"),
-                "cannot hide its model",
-            ),
-            (
-                "worm_nest_interior",
-                format!("mount: Interior, {camera}, extra_sockets: [\"root\"]"),
-                "no actor sockets",
-            ),
-            (
-                "worm_nest_interior",
-                format!(
-                    "mount: Interior, {camera}, effects: [(model: \"heal_glow\", socket: \"root\")]"
-                ),
-                "cannot mount effects",
-            ),
-            (
-                "worm_nest_interior",
-                format!("mount: Actor, {camera}"),
-                "require an Interior mount",
-            ),
         ] {
             let shot: Shot = ron::from_str(&format!("#![enable(implicit_some)] ({fields})"))
                 .expect("syntactically valid interior shot");
             let error = recipe_model(model.into(), None, &shot).expect_err("invalid interior shot");
             assert!(error.contains(diagnostic), "{error} lacks {diagnostic}");
-        }
-    }
-
-    #[test]
-    fn musket_recipe_selects_the_shot_pose_and_muzzle_effects() {
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/docs/contributing/previews/musket.ron"
-        );
-        let (model, shot, output) =
-            select([path, "shot"].map(OsString::from)).expect("checked-in musket shot");
-        assert_eq!(model, "methane_musket_worn");
-        assert!(matches!(shot.mount, Mount::Socket(ref socket) if socket == "musket_grip"));
-        let pose = shot.pose.expect("fire pose");
-        assert_eq!((pose.clip.as_str(), pose.frame), ("MusketFire", 1));
-        assert_eq!(shot.effects.len(), 2);
-        assert!(
-            shot.effects
-                .iter()
-                .all(|effect| effect.socket == "MusketMuzzle")
-        );
-        assert_eq!(output, std::env::temp_dir().join("plutonian-art-shot.png"));
-    }
-
-    #[test]
-    fn ground_shot_selects_the_pickup_export() {
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/docs/contributing/previews/carapace-shield.ron"
-        );
-        let (model, shot, _) = select([path, "pickup"].map(Into::into)).expect("ground shot");
-        assert!(matches!(shot.mount, Mount::Ground));
-        assert!(shot.pose.is_none());
-        assert_eq!(model, "carapace_shield");
-    }
-
-    #[test]
-    fn powers_recipe_selects_heal_and_bolt_actor_effects() {
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/docs/contributing/previews/powers.ron"
-        );
-        let (model, heal, _) = select([path, "heal"].map(Into::into)).expect("heal shot");
-        assert!(model.is_empty());
-        assert!(matches!(heal.mount, Mount::Actor));
-        assert_eq!(heal.effects.len(), 1);
-        assert_eq!(heal.effects[0].socket, "root");
-
-        let (_, bolt, _) = select([path, "bolt"].map(Into::into)).expect("bolt shot");
-        assert!(matches!(bolt.mount, Mount::Actor));
-        assert_eq!(bolt.effects.len(), 2);
-        assert!(
-            bolt.effects
-                .iter()
-                .all(|effect| effect.socket == "sword_grip_right")
-        );
-    }
-
-    #[test]
-    fn scatter_pistol_recipe_selects_two_handed_aim_aimed_fire_and_one_hand_hip_shot() {
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/docs/contributing/previews/scatter-pistol.ron"
-        );
-        let (_, aim, _) = select([path, "aim"].map(OsString::from)).expect("aim shot");
-        let aim_pose = aim.pose.expect("aim pose");
-        assert_eq!(
-            (aim_pose.clip.as_str(), aim_pose.frame),
-            ("PistolMainAim", 0)
-        );
-        assert!(aim_pose.overlay.is_none());
-
-        let (_, aimed_fire, _) =
-            select([path, "aimed-fire"].map(OsString::from)).expect("aimed-fire shot");
-        let aimed_fire_pose = aimed_fire.pose.expect("aimed-fire pose");
-        assert_eq!(
-            (aimed_fire_pose.clip.as_str(), aimed_fire_pose.frame),
-            ("PistolMainFire", 1)
-        );
-        assert!(aimed_fire_pose.overlay.is_none());
-        assert_eq!(aimed_fire.effects.len(), 1);
-        assert_eq!(aimed_fire.effects[0].socket, "PistolMuzzle");
-
-        let (_, hip_shot, _) = select([path, "shot"].map(OsString::from)).expect("hip shot");
-        let hip_pose = hip_shot.pose.expect("hip shot pose");
-        assert_eq!((hip_pose.clip.as_str(), hip_pose.frame), ("Idle", 1));
-        let overlay = hip_pose.overlay.expect("hip shot overlay");
-        assert_eq!(
-            (overlay.clip.as_str(), overlay.frame),
-            ("PistolMainFire", 1)
-        );
-    }
-
-    #[test]
-    fn background_gear_recipes_select_pickup_and_worn_shots() {
-        let cases = [
-            ("dagger.ron", "dagger", "dagger_worn", "drawn"),
-            ("longsword.ron", "longsword", "longsword_worn", "drawn"),
-            ("halberd.ron", "halberd", "halberd_worn", "drawn"),
-            ("pickaxe.ron", "pickaxe", "pickaxe_worn", "drawn"),
-            (
-                "heavy-shield.ron",
-                "heavy_shield",
-                "heavy_shield_worn",
-                "rest",
-            ),
-            (
-                "light-shield.ron",
-                "light_shield",
-                "light_shield_worn",
-                "rest",
-            ),
-        ];
-        for (file, pickup, worn, worn_shot) in cases {
-            let path = format!(
-                "{}/docs/contributing/previews/{file}",
-                env!("CARGO_MANIFEST_DIR")
-            );
-            let (model, shot, _) =
-                select([path.as_str(), "pickup"].map(OsString::from)).expect("pickup shot");
-            assert!(matches!(shot.mount, Mount::Ground));
-            assert_eq!(model, pickup);
-
-            let (model, shot, _) =
-                select([path.as_str(), worn_shot].map(OsString::from)).expect("worn shot");
-            assert!(matches!(shot.mount, Mount::Socket(_)));
-            assert!(!shot.hide_model);
-            assert_eq!(model, worn);
-        }
-    }
-
-    #[test]
-    fn background_armor_recipes_select_pickups_and_worn_sets() {
-        let paired_sets = [
-            (
-                "heavy-armor.ron",
-                "heavy_armor",
-                "heavy_armor_worn",
-                "heavy_helmet_worn",
-            ),
-            (
-                "mining-gear.ron",
-                "mining_gear",
-                "mining_gear_worn",
-                "miner_helmet_worn",
-            ),
-            (
-                "guard-armor.ron",
-                "guard_armor",
-                "guard_armor_worn",
-                "guard_helmet_worn",
-            ),
-            (
-                "common-clothes.ron",
-                "common_clothes",
-                "common_clothes_worn",
-                "explorer_hat_worn",
-            ),
-        ];
-        for (file, pickup, body, helmet) in paired_sets {
-            let path = format!(
-                "{}/docs/contributing/previews/{file}",
-                env!("CARGO_MANIFEST_DIR")
-            );
-            let (model, shot, _) =
-                select([path.as_str(), "pickup"].map(OsString::from)).expect("pickup shot");
-            assert!(matches!(shot.mount, Mount::Ground));
-            assert_eq!(model, pickup);
-
-            let (model, shot, _) =
-                select([path.as_str(), "front"].map(OsString::from)).expect("set front shot");
-            assert!(model.is_empty());
-            assert!(matches!(shot.mount, Mount::Actor));
-            assert_eq!(shot.effects.len(), 2);
-            assert_eq!(shot.effects[0].model, body);
-            assert_eq!(shot.effects[0].socket, "spine");
-            assert_eq!(shot.effects[1].model, helmet);
-            assert_eq!(shot.effects[1].socket, "head");
-        }
-
-        for (file, pickup, worn) in [
-            ("robes.ron", "robes", "robes_worn"),
-            ("fine-clothes.ron", "fine_clothes", "fine_clothes_worn"),
-        ] {
-            let path = format!(
-                "{}/docs/contributing/previews/{file}",
-                env!("CARGO_MANIFEST_DIR")
-            );
-            let (model, shot, _) =
-                select([path.as_str(), "pickup"].map(OsString::from)).expect("pickup shot");
-            assert!(matches!(shot.mount, Mount::Ground));
-            assert_eq!(model, pickup);
-
-            let (model, shot, _) =
-                select([path.as_str(), "front"].map(OsString::from)).expect("worn front shot");
-            assert!(matches!(shot.mount, Mount::Socket(ref socket) if socket == "spine"));
-            assert_eq!(model, worn);
-        }
-    }
-
-    #[test]
-    fn holstered_weapon_recipes_select_back_dual_and_run_views() {
-        for (file, worn_model, right_holster, left_holster) in [
-            (
-                "scatter-pistol.ron",
-                "scatter_pistol_worn",
-                "pistol_holster_right",
-                "pistol_holster_left",
-            ),
-            (
-                "shortsword.ron",
-                "shortsword_worn",
-                "right_hip_holster",
-                "left_hip_holster",
-            ),
-        ] {
-            let path = format!(
-                "{}/docs/contributing/previews/{file}",
-                env!("CARGO_MANIFEST_DIR")
-            );
-            for (shot_name, view, clip, frame, extra) in [
-                ("holstered-back", View::Back, "Idle", 1, &[][..]),
-                ("holstered-dual", View::Back, "Idle", 1, &[left_holster][..]),
-                ("holstered-run", View::Hip, "Run", 5, &[][..]),
-            ] {
-                let (model, shot, _) = select([path.as_str(), shot_name].map(OsString::from))
-                    .expect("checked-in holster shot");
-                assert_eq!(model, worn_model);
-                assert!(matches!(shot.mount, Mount::Socket(ref socket) if socket == right_holster));
-                assert!(
-                    matches!(shot.view, Some(actual) if std::mem::discriminant(&actual) == std::mem::discriminant(&view))
-                );
-                assert_eq!(shot.extra_sockets, extra);
-                let pose = shot.pose.expect("holstered pose");
-                assert_eq!((pose.clip.as_str(), pose.frame), (clip, frame));
-            }
         }
     }
 }

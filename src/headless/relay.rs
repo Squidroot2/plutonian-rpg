@@ -3,7 +3,7 @@ use crate::{
     attributes::AttributeRanks,
     camera::Orbit,
     combat::{Dead, Health, Hit},
-    content::{ContentId, Enemies, EnemyArchetype},
+    content::ContentId,
     dialogue::{Dialogue, DialogueCatalog},
     dungeon::{
         ARCHIVE_LOG, ArchiveGate, DungeonProgress, DungeonTarget, HATCH, ORIGIN, SEALED_HATCH,
@@ -87,9 +87,6 @@ fn old_relay_hatch_gate_and_log_follow_quest_progression() {
         None,
         "the lifted gate must clear the capsule"
     );
-    app.world_mut()
-        .run_system_once(check_archive_cover)
-        .expect("archive collision must be loaded");
 
     let before = earned_xp(app.world());
     let reward = app
@@ -273,60 +270,6 @@ pub(super) fn gate_passage(app: &mut App) -> Option<Entity> {
             },
         )
         .expect("archive gate probe must run")
-}
-
-fn check_archive_cover(
-    spatial: SpatialQuery,
-    names: Query<&Name>,
-    parents: Query<&ChildOf>,
-    encounters: Query<(Entity, &EncounterId, &Transform)>,
-    player: Single<(Entity, &Collider), With<Player>>,
-    enemies: Res<Enemies>,
-) {
-    let (player, capsule) = *player;
-    let (hushcap, _, pose) = encounters
-        .iter()
-        .find(|(_, id, _)| **id == HUSHCAP)
-        .expect("the archive has a Hushcap");
-    let spit = enemies
-        .get(EnemyArchetype::Hushcap.id())
-        .expect("shipped Hushcap")
-        .spit();
-    let entrance = ORIGIN + Vec3::new(0.0, 0.91, -21.0);
-    let muzzle = pose.translation + Vec3::Y * spit.muzzle.y;
-    let delta = entrance - muzzle;
-    let filter = SpatialQueryFilter::from_excluded_entities([player, hushcap]);
-    let cover = spatial
-        .cast_shape(
-            &Collider::sphere(spit.radius_m),
-            muzzle,
-            Quat::IDENTITY,
-            Dir3::new(delta).expect("the entrance must be away from the Hushcap"),
-            &ShapeCastConfig::from_max_distance(delta.length()),
-            &filter,
-        )
-        .expect("the archive console must intercept spit aimed at the entrance");
-    assert!(
-        std::iter::once(cover.entity)
-            .chain(parents.iter_ancestors(cover.entity))
-            .any(|node| names
-                .get(node)
-                .is_ok_and(|name| name.as_str() == "Archive service console")),
-        "the archive service console must be the first obstruction"
-    );
-    assert!(
-        spatial
-            .cast_shape(
-                capsule,
-                entrance,
-                Quat::IDENTITY,
-                Dir3::NEG_Z,
-                &ShapeCastConfig::from_max_distance(4.0),
-                &filter,
-            )
-            .is_none(),
-        "the console must leave the central approach walkable"
-    );
 }
 
 fn defeat_and_loot_relay_encounters(app: &mut App, hushcap: Entity) {

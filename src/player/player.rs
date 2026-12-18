@@ -24,9 +24,9 @@ pub(crate) use super::movement::in_recovery_bounds;
 #[cfg(test)]
 use super::movement::{AIR_CONTROL_ACCEL_MPS2, SPRINT_SPEED};
 pub(crate) use super::movement::{
-    DODGE_KEY, Dodge, MovementInput, PLAYER_COLLIDER_LENGTH, PLAYER_COLLIDER_RADIUS,
-    PLAYER_GROUND_OFFSET, Pace, SPRINT_STAMINA_PER_SECOND, Stamina, WALK_STAMINA_RECOVERY_FACTOR,
-    face_camera, input, movement,
+    DODGE_KEY, Dodge, MovementInput, MovementTuning, PLAYER_COLLIDER_LENGTH,
+    PLAYER_COLLIDER_RADIUS, PLAYER_GROUND_OFFSET, Pace, SPRINT_STAMINA_PER_SECOND, Stamina,
+    TuningField, WALK_STAMINA_RECOVERY_FACTOR, face_camera, input, movement,
 };
 use super::movement::{FootstepCadence, footsteps};
 pub(crate) use animation::{
@@ -35,10 +35,7 @@ pub(crate) use animation::{
     directional_walk_clips, grip_profile, profile_clips,
 };
 #[cfg(test)]
-pub(crate) use animation::{
-    Gait, PISTOL_MAIN_AIM_CLIP, PISTOL_MAIN_FIRE_CLIP, PISTOL_MAIN_RELOAD_CLIP,
-    PISTOL_OFF_FIRE_CLIP,
-};
+pub(crate) use animation::{Gait, PISTOL_MAIN_AIM_CLIP, PISTOL_MAIN_FIRE_CLIP};
 #[cfg(feature = "smoke")]
 pub(crate) use animation::{WEAPON_MASK_REFERENCE, add_weapon_mask_groups, preview_overlay_mask};
 use animation::{animate, freeze, resume};
@@ -47,6 +44,7 @@ pub struct PlayerPlugin;
 impl Plugin for PlayerPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<MovementInput>()
+            .init_resource::<MovementTuning>()
             .add_systems(OnEnter(GameState::Paused), freeze)
             .add_systems(OnEnter(GameState::Looting), freeze)
             .add_systems(OnEnter(GameState::Storage), freeze)
@@ -167,8 +165,8 @@ pub struct Player {
     pub velocity: Vec3,
     pub grounded: bool,
     pub(crate) pace: Pace,
-    pub(super) run_enabled: bool,
-    pub(super) sprint_exhausted: bool,
+    pub(crate) run_enabled: bool,
+    pub(crate) sprint_exhausted: bool,
     pub(super) jumping: bool,
     pub(super) movement_direction: Vec2,
 }
@@ -1155,6 +1153,16 @@ mod tests {
             previous = speed;
             assert_eq!(stamina(&app, player), takeoff_stamina);
         }
+        // Releasing all input must not brake airborne momentum.
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset_all();
+        tick(&mut app, 1);
+        assert!(!is_grounded(&app, player));
+        assert!(
+            (horizontal(&app, player).length() - takeoff).abs() < 0.06,
+            "releasing input must not brake the air"
+        );
         release(&mut app, KeyCode::KeyW);
         press(&mut app, &[KeyCode::KeyA]);
         tick(&mut app, 1);
@@ -1179,43 +1187,25 @@ mod tests {
     }
 
     #[test]
-    fn releasing_input_preserves_airborne_momentum_until_landing() {
-        let (mut app, player) = test_app_big_floor();
-        press(&mut app, &[KeyCode::KeyW, KeyCode::ShiftLeft]);
-        tick(&mut app, 8);
-        press(&mut app, &[KeyCode::Space]);
-        tick(&mut app, 1);
-        assert!(!is_grounded(&app, player));
-        release(&mut app, KeyCode::Space);
-        let takeoff = horizontal(&app, player).length();
-        assert!((takeoff - SPRINT_SPEED).abs() < 0.05);
-        app.world_mut()
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .reset_all();
-        tick(&mut app, 1);
-        for _ in 0..200 {
-            tick(&mut app, 1);
-            if is_grounded(&app, player) {
-                break;
-            }
-            let speed = horizontal(&app, player).length();
-            assert!(
-                (speed - takeoff).abs() < 0.06,
-                "releasing input must not brake the air, got {speed} vs {takeoff}"
-            );
-        }
-        assert!(is_grounded(&app, player));
-    }
-
-    #[test]
     fn landing_resumes_sprint_with_held_shift_and_walks_without_it() {
         let (mut app, player) = test_app_big_floor();
-        press(&mut app, &[KeyCode::KeyW, KeyCode::ShiftLeft]);
-        tick(&mut app, 8);
-        press(&mut app, &[KeyCode::Space]);
+        // Same-tick sprint+jump leaves at sprint speed; the next tick is
+        // airborne pace (not Sprint) at the same speed and stamina.
+        press(
+            &mut app,
+            &[KeyCode::KeyW, KeyCode::ShiftLeft, KeyCode::Space],
+        );
         tick(&mut app, 1);
         assert!(!is_grounded(&app, player));
+        assert_eq!(pace_of(&app, player), Pace::Sprint);
+        assert!((horizontal(&app, player).length() - SPRINT_SPEED).abs() < 0.06);
+        let after_launch = stamina(&app, player);
         release(&mut app, KeyCode::Space);
+        tick(&mut app, 1);
+        assert!(!is_grounded(&app, player));
+        assert_ne!(pace_of(&app, player), Pace::Sprint);
+        assert!((horizontal(&app, player).length() - SPRINT_SPEED).abs() < 0.06);
+        assert_eq!(stamina(&app, player), after_launch);
         for _ in 0..200 {
             tick(&mut app, 1);
             if is_grounded(&app, player) {
@@ -1247,55 +1237,6 @@ mod tests {
     }
 
     #[test]
-    fn same_tick_sprint_jump_leaves_at_sprint_speed() {
-        let (mut app, player) = test_app();
-        press(
-            &mut app,
-            &[KeyCode::KeyW, KeyCode::ShiftLeft, KeyCode::Space],
-        );
-        tick(&mut app, 1);
-        assert!(!is_grounded(&app, player));
-        assert_eq!(pace_of(&app, player), Pace::Sprint);
-        assert!((horizontal(&app, player).length() - SPRINT_SPEED).abs() < 0.06);
-        let after_launch = stamina(&app, player);
-        release(&mut app, KeyCode::Space);
-        tick(&mut app, 1);
-        assert!(!is_grounded(&app, player));
-        assert_ne!(pace_of(&app, player), Pace::Sprint);
-        assert!((horizontal(&app, player).length() - SPRINT_SPEED).abs() < 0.06);
-        assert_eq!(stamina(&app, player), after_launch);
-    }
-
-    #[test]
-    fn rest_jump_accelerates_to_walk_without_sprinting_in_air() {
-        let (mut app, player) = test_app();
-        press(&mut app, &[KeyCode::Space]);
-        tick(&mut app, 1);
-        assert!(!is_grounded(&app, player));
-        release(&mut app, KeyCode::Space);
-        assert!(horizontal(&app, player).length() < 0.01);
-        let takeoff_stamina = stamina(&app, player);
-        assert_eq!(takeoff_stamina, 80.0);
-        press(&mut app, &[KeyCode::KeyW, KeyCode::ShiftLeft]);
-        let max_gain = AIR_CONTROL_ACCEL_MPS2 * STEP.as_secs_f32() + 0.02;
-        let mut previous = 0.0;
-        for _ in 0..200 {
-            tick(&mut app, 1);
-            if is_grounded(&app, player) {
-                break;
-            }
-            assert_ne!(pace_of(&app, player), Pace::Sprint);
-            let speed = horizontal(&app, player).length();
-            assert!(speed <= WALK_SPEED + 0.05);
-            assert!(speed - previous <= max_gain);
-            previous = speed;
-            assert_eq!(stamina(&app, player), takeoff_stamina);
-        }
-        assert!(is_grounded(&app, player));
-        assert!(previous > 1.0);
-    }
-
-    #[test]
     fn exhausted_sprint_landing_needs_a_fresh_press() {
         let (mut app, player) = test_app_big_floor();
         press(&mut app, &[KeyCode::KeyW, KeyCode::ShiftLeft]);
@@ -1322,11 +1263,98 @@ mod tests {
         assert!(is_grounded(&app, player));
         tick(&mut app, 2);
         assert_eq!(pace_of(&app, player), Pace::Walk);
-        release(&mut app, KeyCode::ShiftLeft);
-        tick(&mut app, 16);
-        assert!(stamina(&app, player) > 0.0);
-        press(&mut app, &[KeyCode::ShiftLeft]);
+    }
+
+    #[test]
+    fn tuned_reference_trial_reproduces_simulator_speeds_drain_and_recovery() {
+        use crate::{
+            attributes::{AttributeId, AttributeRanks},
+            travel::TravelCandidate,
+        };
+        use az::CheckedAs;
+
+        let (mut app, player) = test_app_big_floor();
+        let candidate = TravelCandidate::reference_flat_drain();
+        let case = candidate.case(50).expect("reference case builds");
+        let step_seconds = STEP.as_secs_f64();
+        let speed_of = |value: f64| value.checked_as::<f32>().expect("trial speeds fit in f32");
+        app.world_mut()
+            .insert_resource(MovementTuning::from_candidate(candidate));
+        app.world_mut()
+            .entity_mut(player)
+            .insert(AttributeRanks::default().with_rank(AttributeId::Endurance, 50));
         tick(&mut app, 1);
+        assert_eq!(
+            app.world()
+                .get::<Stamina>(player)
+                .expect("stamina")
+                .maximum(),
+            case.stamina_pool,
+            "movement must apply the trial pool at matching Endurance"
+        );
+        let set_stamina = |app: &mut App, value: f64| {
+            app.world_mut()
+                .get_mut::<Stamina>(player)
+                .expect("stamina")
+                .set_current(value);
+        };
+
+        press(&mut app, &[KeyCode::KeyW]);
+        tick(&mut app, 3);
+        assert_eq!(pace_of(&app, player), Pace::Walk);
+        assert!(
+            (horizontal(&app, player).length() - speed_of(candidate.walk_speed_mps)).abs() < 0.01,
+            "steady walk speed must match the simulator trial"
+        );
+
+        app.world_mut().actor_data_mut::<Player>().run_enabled = true;
+        tick(&mut app, 3);
+        assert_eq!(pace_of(&app, player), Pace::Run);
+        assert!(
+            (horizontal(&app, player).length() - speed_of(candidate.run_speed_mps)).abs() < 0.01,
+            "steady run speed must match the simulator trial"
+        );
+
+        set_stamina(&mut app, case.stamina_pool);
+        press(&mut app, &[KeyCode::ShiftLeft]);
+        tick(&mut app, 64);
         assert_eq!(pace_of(&app, player), Pace::Sprint);
+        assert!(
+            (horizontal(&app, player).length() - speed_of(candidate.sprint_speed_mps)).abs() < 0.01,
+            "steady sprint speed must match the simulator trial"
+        );
+        let expected_after_sprint =
+            case.stamina_pool - case.sprint_drain_per_second * (64.0 * step_seconds);
+        assert!(
+            (stamina(&app, player) - expected_after_sprint).abs()
+                <= case.sprint_drain_per_second * step_seconds + f64::EPSILON,
+            "one second of sprint drain {} vs measured {}",
+            case.sprint_drain_per_second * (64.0 * step_seconds),
+            case.stamina_pool - stamina(&app, player)
+        );
+
+        release(&mut app, KeyCode::ShiftLeft);
+        app.world_mut().actor_data_mut::<Player>().run_enabled = false;
+        set_stamina(&mut app, 0.0);
+        tick(&mut app, 64);
+        assert_eq!(pace_of(&app, player), Pace::Walk);
+        assert!(
+            (stamina(&app, player) - case.walking_recovery_per_second * (64.0 * step_seconds))
+                .abs()
+                <= case.walking_recovery_per_second * step_seconds + f64::EPSILON,
+            "one second of walking recovery vs measured {}",
+            stamina(&app, player)
+        );
+
+        release(&mut app, KeyCode::KeyW);
+        set_stamina(&mut app, 0.0);
+        tick(&mut app, 64);
+        assert!(
+            (stamina(&app, player) - case.standing_recovery_per_second * (64.0 * step_seconds))
+                .abs()
+                <= case.standing_recovery_per_second * step_seconds + f64::EPSILON,
+            "one second of standing recovery vs measured {}",
+            stamina(&app, player)
+        );
     }
 }

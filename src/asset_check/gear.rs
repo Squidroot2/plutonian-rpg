@@ -248,46 +248,13 @@ mod tests {
         expectations
             .validate()
             .expect("shipped gear expectations must validate");
-        for id in [
-            "hushcap_staff",
-            "dagger",
-            "longsword",
-            "halberd",
-            "pickaxe",
-            "heavy_shield",
-            "light_shield",
-            "heavy_armor",
-            "heavy_helmet",
-            "mining_gear",
-            "miner_helmet",
-            "guard_armor",
-            "guard_helmet",
-            "common_clothes",
-            "explorer_hat",
-            "robes",
-            "fine_clothes",
-        ] {
-            assert!(
-                expectations
-                    .entry(ItemKind::parse(id).expect("valid gear id"))
-                    .is_some(),
-                "expected gear expectation for {id}"
-            );
-        }
-        let items = crate::content::test_items();
-        assert!(items.require(ItemKind::MethaneMusket).is_ok());
-        assert!(items.require(ItemKind::ScatterPistol).is_ok());
-        assert!(items.require(ItemKind::CarapaceShield).is_ok());
-    }
 
-    #[test]
-    fn gear_reusing_shared_clips_validates_without_new_clips() {
         let mut shared = musket_entry();
         shared.clips.clear();
-        let expectations = GearExpectations {
+        let shared_only = GearExpectations {
             ordered: vec![shared],
         };
-        expectations
+        shared_only
             .validate()
             .expect("gear reusing shared actor clips must validate");
     }

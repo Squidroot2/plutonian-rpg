@@ -12,12 +12,6 @@ use bevy::{gltf::Gltf, prelude::*};
 
 pub(crate) const FAR_WALL_Z: f32 = 161.0;
 const CAVE_LIGHT_LUMENS: f32 = 65_000.0;
-/// Solid stalk collider name of the single glowing mushroom beside the South Basin ridge bend.
-#[cfg(test)]
-pub(crate) const GUIDE_MUSHROOM_STALK_NAME: &str = "South Basin solid Guide mushroom stalk";
-/// Glowing cap center of the South Basin guide mushroom, visible from Nivalis.
-#[cfg(test)]
-pub(crate) const GUIDE_MUSHROOM_CAP_POS: Vec3 = Vec3::new(-11.68, 1.30, 72.58);
 /// Point-light position slightly beneath the cap so its glow washes the stalk, floor, and ridge.
 const GUIDE_MUSHROOM_LIGHT_POS: Vec3 = Vec3::new(-11.68, 0.90, 72.58);
 const GUIDE_MUSHROOM_LIGHT_LUMENS: f32 = 340_000.0;

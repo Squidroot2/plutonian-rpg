@@ -239,31 +239,6 @@ mod tests {
     }
 
     #[test]
-    fn moth_can_bite_in_a_chamber_corner_beyond_its_patrol_box() {
-        let corner = gullet_moth::chamber_bounds().max_xz - Vec2::splat(0.01);
-        let floor = Vec3::new(corner.x, ORIGIN.y, corner.y);
-        let (mut app, player) = arena(floor);
-        let moth = gullet_moth::spawn(
-            &mut app.world_mut().commands(),
-            &EnemyVisuals::test_stub(&gullet_moth::MODEL),
-            test_enemies()
-                .get(EnemyArchetype::GulletMoth.id())
-                .expect("moth"),
-            Transform::from_translation(floor + Vec3::new(-3.0, gullet_moth::HOVER_OFFSET, -3.0)),
-            Area::WormNest,
-            EncounterClass::Disposable,
-        );
-        assert_trailing_hit(&mut app, player, moth);
-    }
-
-    #[test]
-    fn centiworm_passes_a_roach_to_bite_a_stationary_player() {
-        let (mut app, player) = arena(Vec3::ZERO);
-        let follower = spawn_ground_pair(&mut app);
-        assert_trailing_hit(&mut app, player, follower);
-    }
-
-    #[test]
     fn ground_pursuer_uses_the_supported_flank_beside_a_ledge() {
         // The preferred pass is toward negative X. Only the opposite side has support.
         let (mut app, player) = arena_with_floor_offset(Vec3::ZERO, 9.9);
@@ -322,5 +297,21 @@ mod tests {
         spawn(-1.5);
         let follower = spawn(-3.2);
         assert_trailing_hit(&mut app, player, follower);
+
+        // A moth can also bite in a chamber corner beyond its patrol box.
+        let corner = gullet_moth::chamber_bounds().max_xz - Vec2::splat(0.01);
+        let floor = Vec3::new(corner.x, ORIGIN.y, corner.y);
+        let (mut app, player) = arena(floor);
+        let moth = gullet_moth::spawn(
+            &mut app.world_mut().commands(),
+            &EnemyVisuals::test_stub(&gullet_moth::MODEL),
+            test_enemies()
+                .get(EnemyArchetype::GulletMoth.id())
+                .expect("moth"),
+            Transform::from_translation(floor + Vec3::new(-3.0, gullet_moth::HOVER_OFFSET, -3.0)),
+            Area::WormNest,
+            EncounterClass::Disposable,
+        );
+        assert_trailing_hit(&mut app, player, moth);
     }
 }

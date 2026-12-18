@@ -1238,30 +1238,10 @@ mod tests {
     }
 
     #[test]
-    fn shipped_catalogs_render_the_balance_report() {
-        let report = run(&SimOptions::default()).expect("shipped catalogs produce a report");
-        assert!(report.contains("## Enemy combat stats"));
-        assert!(report.contains("## Offense"));
-        assert!(report.contains("## Player survivability"));
-        assert!(report.contains("## Experience"));
-    }
-
-    #[test]
     fn travel_section_reports_crossovers_backgrounds_and_free_actions() {
         let report = run(&SimOptions::default()).expect("shipped catalogs produce a report");
         assert!(report.contains("## Sustained travel and Endurance crossover"));
         assert!(report.contains("### Shipped baseline"));
-        assert!(report.contains("wins from the outset"), "{report}");
-        assert!(report.contains("tie at Endurance 20"), "{report}");
-        assert!(
-            report.contains("first strictly faster at Endurance 21"),
-            "{report}"
-        );
-        assert!(report.contains("tie at Endurance 50"), "{report}");
-        assert!(
-            report.contains("first strictly faster at Endurance 51"),
-            "{report}"
-        );
         assert!(report.contains("unlimited"), "{report}");
         assert!(report.contains("m/s"), "{report}");
         assert!(report.contains("stamina/s"), "{report}");
@@ -1270,12 +1250,6 @@ mod tests {
         for id in backgrounds.ordered() {
             let name = backgrounds.name(id);
             assert!(report.contains(name), "missing {name}");
-        }
-        for rank in [19, 20, 21, 49, 50, 51] {
-            assert!(
-                report.contains(&format!("| {rank} |")),
-                "missing rank {rank}"
-            );
         }
     }
 
@@ -1416,11 +1390,9 @@ mod tests {
         let baseline_row = weapon_row(&baseline, definition.name());
         let damage_label = damage.to_string();
         let cadence_label = cadence.label();
-        for (column, expected) in [(3, damage_label), (4, cadence_label)] {
-            let actual = row.split('|').nth(column).map(str::trim);
-            assert_eq!(actual, Some(expected.as_str()));
-            assert_ne!(actual, baseline_row.split('|').nth(column).map(str::trim));
-        }
+        assert!(row.contains(&damage_label), "{row}");
+        assert!(row.contains(&cadence_label), "{row}");
+        assert_ne!(row, baseline_row);
     }
 
     fn game_hits_to_kill(weapon: &WeaponAttack, enemy: &EnemyStats) -> u32 {

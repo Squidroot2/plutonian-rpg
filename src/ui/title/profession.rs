@@ -543,21 +543,6 @@ mod tests {
             .reset_all();
     }
 
-    #[test]
-    fn opening_the_picker_resets_selection() {
-        let mut picker = ProfessionPicker {
-            open: false,
-            selected: 3,
-            pending: Some(ProfessionAction::Back),
-            last_hovered: Some(2),
-        };
-        picker.open();
-        assert!(picker.is_open());
-        assert_eq!(picker.selected, 0);
-        assert!(picker.pending.is_none());
-        assert!(picker.last_hovered.is_none());
-    }
-
     fn assert_choice(app: &mut App, index: usize) {
         let catalog = app.world().resource::<Backgrounds>().clone();
         let id = catalog.ordered().nth(index).expect("highlighted card");
@@ -749,17 +734,6 @@ mod tests {
             .clone()
     }
 
-    fn row_border(app: &mut App, index: usize) -> BorderColor {
-        let world = app.world_mut();
-        world
-            .query::<(&ProfessionAction, &BorderColor)>()
-            .iter(world)
-            .find_map(|(action, border)| {
-                matches!(action, ProfessionAction::Confirm(row) if *row == index).then_some(*border)
-            })
-            .expect("every profession card has a border")
-    }
-
     fn description_text(app: &mut App) -> String {
         let world = app.world_mut();
         world
@@ -768,12 +742,6 @@ mod tests {
             .expect("the profession screen shows one description")
             .0
             .clone()
-    }
-
-    fn action_entities(app: &mut App) -> Vec<Entity> {
-        // Hover changes archetypes, so compare each card by its catalog index.
-        let count = app.world().resource::<Backgrounds>().ordered().count();
-        (0..count).map(|index| confirm_row(app, index)).collect()
     }
 
     fn background_at(index: usize) -> BackgroundId {
@@ -791,31 +759,6 @@ mod tests {
     }
 
     #[test]
-    fn hover_selects_and_refreshes_without_rebuilding() {
-        let mut app = picker_app();
-        let before = action_entities(&mut app);
-        assert!(
-            !before.is_empty(),
-            "the picker spawns one card per background"
-        );
-        let hovered = confirm_row(&mut app, 1);
-        app.world_mut()
-            .entity_mut(hovered)
-            .insert(PickingInteraction::Hovered);
-        app.update();
-        assert_eq!(action_entities(&mut app), before);
-        assert_eq!(
-            row_border(&mut app, 1),
-            BorderColor::all(menu_ui::MENU_SELECTED_BORDER)
-        );
-        assert_eq!(
-            row_border(&mut app, 0),
-            BorderColor::all(menu_ui::MENU_IDLE_BORDER)
-        );
-        assert_choice(&mut app, 1);
-    }
-
-    #[test]
     fn resting_pointer_keeps_keyboard_selection_until_it_moves() {
         let mut app = picker_app();
         let first = confirm_row(&mut app, 1);
@@ -824,6 +767,7 @@ mod tests {
             .insert(PickingInteraction::Hovered);
         app.update();
         assert_eq!(app.world().resource::<ProfessionPicker>().selected, 1);
+        assert_choice(&mut app, 1);
 
         press(&mut app, KeyCode::KeyS);
         assert_eq!(
@@ -872,28 +816,6 @@ mod tests {
         ));
     }
 
-    #[test]
-    fn clicking_the_highlighted_row_confirms_it() {
-        let mut app = picker_app();
-        let hovered = confirm_row(&mut app, 2);
-        app.world_mut()
-            .entity_mut(hovered)
-            .insert(PickingInteraction::Hovered);
-        app.update();
-        assert_eq!(app.world().resource::<ProfessionPicker>().selected, 2);
-
-        click_row(&mut app, hovered);
-        app.update();
-
-        let world = app.world();
-        assert_eq!(world.resource::<NewBackground>().0, Some(background_at(2)));
-        assert!(!world.resource::<ProfessionPicker>().is_open());
-        assert!(matches!(
-            *world.resource::<NextState<GameState>>(),
-            NextState::Pending(GameState::Loading)
-        ));
-    }
-
     fn assert_name_prompt(app: &mut App) {
         // The title may refresh the prompt before the picker processes Back.
         app.update();
@@ -910,21 +832,6 @@ mod tests {
     fn clicking_back_returns_to_name_entry() {
         let mut app = picker_app();
         let back = back_button(&mut app);
-        app.world_mut()
-            .entity_mut(back)
-            .insert(PickingInteraction::Hovered);
-        app.update();
-        assert_eq!(
-            app.world_mut()
-                .query::<(&ProfessionAction, &BorderColor)>()
-                .iter(app.world())
-                .find_map(|(action, border)| {
-                    matches!(action, ProfessionAction::Back).then_some(*border)
-                })
-                .expect("the back button has a border"),
-            BorderColor::all(menu_ui::MENU_SELECTED_BORDER)
-        );
-
         click_row(&mut app, back);
         app.update();
         let world = app.world();

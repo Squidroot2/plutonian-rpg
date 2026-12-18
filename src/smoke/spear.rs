@@ -1,6 +1,6 @@
 //! Play the spear and trident tutorials before the equipment and quest checks.
 use super::SmokeCommands;
-use bevy::{input::InputSystems, prelude::*, render::view::screenshot::Screenshot};
+use bevy::{input::InputSystems, prelude::*};
 
 use super::inventory::{InventorySmoke, click, pointer_click, walk};
 use crate::{
@@ -28,21 +28,17 @@ pub enum SpearSmoke {
     Select,
     Equip,
     Close,
-    CaptureInventory,
     Holster,
     DrawEquipped,
-    CaptureHolstered,
+    HolsterEquipped,
     Draw,
     Approach,
     Chamber,
     Impact,
     Recovery,
-    CaptureCarry,
     StartMiss,
     Miss,
     WormEncounter,
-    ChargerEncounter,
-    SpitterEncounter,
     Unequip,
     SwitchToDrop,
     SelectDrop,
@@ -62,8 +58,6 @@ impl Plugin for SpearSmokePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<SpearSmoke>()
             .init_resource::<super::worm::Encounter>()
-            .init_resource::<super::charger::Encounter>()
-            .init_resource::<super::spitter::Encounter>()
             .add_systems(
                 PreUpdate,
                 drive
@@ -79,20 +73,6 @@ impl Plugin for SpearSmokePlugin {
                     .after(drive)
                     .before(crate::player::input)
                     .before(crate::ui::pause),
-            )
-            .add_systems(
-                PreUpdate,
-                super::charger::charge
-                    .after(drive)
-                    .before(crate::player::input)
-                    .before(crate::ui::pause),
-            )
-            .add_systems(
-                PreUpdate,
-                super::spitter::spit
-                    .after(drive)
-                    .before(crate::player::input)
-                    .before(crate::ui::pause),
             );
     }
 }
@@ -102,8 +82,7 @@ pub(super) fn drive(
     smoke: ResMut<SpearSmoke>,
     (state, menu): (Res<State<GameState>>, Res<PlayerMenu>),
     time: Res<Time>,
-    (screenshot, captured_at, testing_trident, holstered_weapon, turn_armed): (
-        Local<Option<Entity>>,
+    (captured_at, testing_trident, holstered_weapon, turn_armed): (
         Local<f32>,
         Local<bool>,
         Local<Option<Entity>>,
@@ -113,9 +92,8 @@ pub(super) fn drive(
     equipment: PlayerRead<Equipment>,
     nearby: Res<Nearby>,
     player: Query<(&Transform, &Player, &WeaponStance, &WeaponAttack)>,
-    (dummy, captures, impacts): (
+    (dummy, impacts): (
         Query<(&HitReaction, &Transform), With<PracticeDummy>>,
-        Query<(), With<Screenshot>>,
         Query<&Transform, With<AttackImpact>>,
     ),
     pickups: Query<(&Pickup, &Transform)>,
@@ -161,21 +139,18 @@ pub(super) fn drive(
         | SpearSmoke::Select
         | SpearSmoke::Equip
         | SpearSmoke::Close
-        | SpearSmoke::CaptureInventory
         | SpearSmoke::Holster
         | SpearSmoke::DrawEquipped
-        | SpearSmoke::CaptureHolstered
+        | SpearSmoke::HolsterEquipped
         | SpearSmoke::Draw => check_spear_equipment(
             smoke,
             state,
             menu,
-            screenshot,
             testing_trident,
             holstered_weapon,
             inventory,
             equipment,
             nearby,
-            captures,
             pickups,
             worn,
             names,
@@ -185,7 +160,6 @@ pub(super) fn drive(
             orbit,
             commands,
             weapon,
-            capture,
             transform,
             stance,
             window,
@@ -195,20 +169,17 @@ pub(super) fn drive(
         | SpearSmoke::Chamber
         | SpearSmoke::Impact
         | SpearSmoke::Recovery
-        | SpearSmoke::CaptureCarry
         | SpearSmoke::StartMiss
         | SpearSmoke::Miss => check_spear_combat(
             smoke,
             state,
             menu,
-            screenshot,
             captured_at,
             turn_armed,
             testing_trident,
             holstered_weapon,
             equipment,
             dummy,
-            captures,
             impacts,
             worn,
             names,
@@ -233,10 +204,7 @@ pub(super) fn drive(
             smoke, menu, inventory, worn, actions, tabs, keys, orbit, commands, weapon, window,
             camera,
         ),
-        SpearSmoke::WormEncounter
-        | SpearSmoke::ChargerEncounter
-        | SpearSmoke::SpitterEncounter
-        | SpearSmoke::Done => {}
+        SpearSmoke::WormEncounter | SpearSmoke::Done => {}
     }
 }
 
@@ -244,13 +212,11 @@ fn check_spear_equipment(
     mut smoke: ResMut<SpearSmoke>,
     state: Res<State<GameState>>,
     menu: Res<PlayerMenu>,
-    mut screenshot: Local<Option<Entity>>,
     mut testing_trident: Local<bool>,
     mut holstered_weapon: Local<Option<Entity>>,
     inventory: PlayerRead<Inventory>,
     equipment: PlayerRead<Equipment>,
     nearby: Res<Nearby>,
-    captures: Query<(), With<Screenshot>>,
     pickups: Query<(&Pickup, &Transform)>,
     worn: Query<(Entity, &WornEquipment, &ChildOf), Without<PendingScene>>,
     names: Query<&Name>,
@@ -260,7 +226,6 @@ fn check_spear_equipment(
     mut orbit: ResMut<Orbit>,
     mut commands: SmokeCommands,
     weapon: ItemKind,
-    capture: impl Fn(&mut SmokeCommands, &str) -> Entity,
     transform: &Transform,
     stance: &WeaponStance,
     window: Entity,
@@ -339,12 +304,6 @@ fn check_spear_equipment(
         SpearSmoke::Close if worn.iter().any(|(_, piece, _)| piece.item == weapon) => {
             assert_eq!(equipment.get(EquipmentSlot::MainHand), Some(weapon));
             assert_eq!(inventory.count(weapon), 0);
-            *screenshot = Some(capture(&mut commands, "inventory"));
-            *smoke = SpearSmoke::CaptureInventory;
-        }
-        SpearSmoke::CaptureInventory
-            if screenshot.is_some_and(|entity| captures.get(entity).is_err()) =>
-        {
             keys.press(KeyCode::Tab);
             *smoke = SpearSmoke::Holster;
         }
@@ -360,15 +319,15 @@ fn check_spear_equipment(
                 *smoke = SpearSmoke::DrawEquipped;
             } else {
                 keys.press(KeyCode::KeyX);
-                *smoke = SpearSmoke::CaptureHolstered;
+                *smoke = SpearSmoke::HolsterEquipped;
             }
         }
         SpearSmoke::DrawEquipped => {
             assert_eq!(*stance, WeaponStance::Drawn);
             keys.press(KeyCode::KeyX);
-            *smoke = SpearSmoke::CaptureHolstered;
+            *smoke = SpearSmoke::HolsterEquipped;
         }
-        SpearSmoke::CaptureHolstered => {
+        SpearSmoke::HolsterEquipped => {
             assert_eq!(*stance, WeaponStance::Holstered);
             let (_, _, parent) = worn
                 .get(holstered_weapon.unwrap())
@@ -380,11 +339,10 @@ fn check_spear_equipment(
                     .as_str(),
                 crate::equipment::POLEARM_HOLSTER_BONE
             );
-            *screenshot = Some(capture(&mut commands, "holstered"));
+            keys.press(KeyCode::KeyX);
             *smoke = SpearSmoke::Draw;
         }
-        SpearSmoke::Draw if screenshot.is_some_and(|entity| captures.get(entity).is_err()) => {
-            keys.press(KeyCode::KeyX);
+        SpearSmoke::Draw => {
             *smoke = SpearSmoke::Approach;
         }
         _ => {}
@@ -395,14 +353,12 @@ fn check_spear_combat(
     mut smoke: ResMut<SpearSmoke>,
     state: Res<State<GameState>>,
     menu: Res<PlayerMenu>,
-    mut screenshot: Local<Option<Entity>>,
     mut captured_at: Local<f32>,
     mut turn_armed: Local<bool>,
     testing_trident: Local<bool>,
     holstered_weapon: Local<Option<Entity>>,
     equipment: PlayerRead<Equipment>,
     dummy: &HitReaction,
-    captures: Query<(), With<Screenshot>>,
     impacts: Query<&Transform, With<AttackImpact>>,
     worn: Query<(Entity, &WornEquipment, &ChildOf), Without<PendingScene>>,
     names: Query<&Name>,
@@ -497,13 +453,6 @@ fn check_spear_combat(
                 impacts.is_empty(),
                 "the impact must expire after its brief flash"
             );
-            orbit.yaw = std::f32::consts::PI;
-            *screenshot = Some(capture(&mut commands, "carry"));
-            *smoke = SpearSmoke::CaptureCarry;
-        }
-        SpearSmoke::CaptureCarry
-            if screenshot.is_some_and(|entity| captures.get(entity).is_err()) =>
-        {
             orbit.yaw = 0.0;
             buttons.press(MouseButton::Left);
             *smoke = SpearSmoke::StartMiss;

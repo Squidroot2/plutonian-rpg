@@ -1,6 +1,6 @@
 use super::{Player, PlayerRead};
 use crate::{
-    attributes::{AttributeRanks, CarryLimits, MovementCosts},
+    attributes::{AttributeId, AttributeRanks, CarryLimits, MovementCosts},
     camera::Orbit,
     content::Items,
     controls::{Control, Keybinds},
@@ -9,11 +9,13 @@ use crate::{
     inventory::Inventory,
     loading::GameAssets,
     pool::Pool,
+    travel::TravelCandidate,
     ui::menu_ui::PlayerMenu,
     weapon::{WeaponAttack, WeaponStance},
     world::WorldLayout,
 };
 use avian3d::prelude::*;
+use az::CheckedAs;
 use bevy::prelude::*;
 use std::time::Duration;
 
@@ -38,6 +40,8 @@ impl Player {
         &mut self,
         dodge: &Dodge,
         stamina: &mut Stamina,
+        tuning: &MovementTuning,
+        sprint_drain_per_second: f64,
         input: &MovementInput,
         can_move: bool,
         agile: bool,
@@ -72,22 +76,37 @@ impl Player {
         } else {
             Pace::Walk
         };
-        if !pre_launch_grounded {
-            return self.airborne_velocity(direction, yaw, delta, blocking, aiming, can_move);
-        }
-        if agile && input.sprint && !slowed && can_sprint_direction && !self.sprint_exhausted {
-            if !stamina.is_empty() {
-                self.pace = Pace::Sprint;
-                stamina.drain_sprint(delta);
-            }
-            self.sprint_exhausted = stamina.is_empty();
-        }
-        let speed = if blocking {
+        let non_sprint_speed = if blocking {
             crate::blocking::BLOCK_SPEED_MPS
         } else if aiming {
             crate::ranged::AIM_SPEED_MPS
         } else {
-            self.pace.speed()
+            tuning.speed(self.pace)
+        };
+        if !pre_launch_grounded {
+            return self.airborne_velocity(direction, yaw, delta, non_sprint_speed, can_move);
+        }
+        let free_sprint = sprint_drain_per_second == 0.0;
+        if agile
+            && input.sprint
+            && !slowed
+            && can_sprint_direction
+            && (free_sprint || !self.sprint_exhausted)
+        {
+            if free_sprint || !stamina.is_empty() {
+                self.pace = Pace::Sprint;
+                if !free_sprint {
+                    stamina.drain_sprint_at(sprint_drain_per_second, delta);
+                }
+                self.sprint_exhausted = false;
+            } else {
+                self.sprint_exhausted = true;
+            }
+        }
+        let speed = if blocking || aiming {
+            non_sprint_speed
+        } else {
+            tuning.speed(self.pace)
         };
         (camera_heading(direction, yaw) * speed, GRAVITY)
     }
@@ -101,17 +120,9 @@ impl Player {
         direction: Vec2,
         yaw: f32,
         delta: f32,
-        blocking: bool,
-        aiming: bool,
+        non_sprint_speed: f32,
         can_move: bool,
     ) -> (Vec3, f32) {
-        let non_sprint_speed = if blocking {
-            crate::blocking::BLOCK_SPEED_MPS
-        } else if aiming {
-            crate::ranged::AIM_SPEED_MPS
-        } else {
-            self.pace.speed()
-        };
         let current = Vec3::new(self.velocity.x, 0.0, self.velocity.z);
         if !can_move || direction == Vec2::ZERO {
             return (current, GRAVITY);
@@ -186,10 +197,241 @@ impl Pace {
     }
 }
 
+const TUNING_SPEED_STEP_MPS: f64 = 0.5;
+const TUNING_MIN_SPEED_MPS: f64 = 0.5;
+const TUNING_MAX_SPEED_MPS: f64 = 20.0;
+const TUNING_DRAIN_STEP_PER_SECOND: f64 = 1.0;
+const TUNING_MAX_DRAIN_PER_SECOND: f64 = 100.0;
+const TUNING_REFILL_STEP_SECONDS: f64 = 0.5;
+const TUNING_MIN_REFILL_SECONDS: f64 = 1.0;
+const TUNING_MAX_REFILL_SECONDS: f64 = 30.0;
+
+/// Named movement trials from the simulator comparison, plus live edits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TuningTrial {
+    Shipped,
+    SpeedsOnly,
+    FlatDrain,
+    Efficiency,
+    Custom,
+}
+
+impl TuningTrial {
+    pub(crate) const PRESETS: [Self; 4] = [
+        Self::Shipped,
+        Self::SpeedsOnly,
+        Self::FlatDrain,
+        Self::Efficiency,
+    ];
+
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Shipped => "Shipped",
+            Self::SpeedsOnly => "Speeds only",
+            Self::FlatDrain => "Flat drain",
+            Self::Efficiency => "Sprint efficiency",
+            Self::Custom => "Custom",
+        }
+    }
+
+    pub(crate) fn candidate(self) -> Option<TravelCandidate> {
+        match self {
+            Self::Shipped => Some(TravelCandidate::shipped()),
+            Self::SpeedsOnly => Some(TravelCandidate::reference_speed_only()),
+            Self::FlatDrain => Some(TravelCandidate::reference_flat_drain()),
+            Self::Efficiency => Some(TravelCandidate::reference_endurance_efficiency()),
+            Self::Custom => None,
+        }
+    }
+
+    fn recognised(candidate: &TravelCandidate) -> Self {
+        Self::PRESETS
+            .into_iter()
+            .find(|trial| trial.candidate() == Some(*candidate))
+            .unwrap_or(Self::Custom)
+    }
+}
+
+/// One live-adjustable field of a movement trial.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TuningField {
+    WalkSpeed,
+    RunSpeed,
+    SprintSpeed,
+    SprintDrain,
+    WalkingRecovery,
+    StandingRecovery,
+}
+
+/// Temporary player-only movement overrides chosen in the developer menu.
+///
+/// Shipped is the default and applies nothing: the ordinary attribute
+/// derivations, including meal bonuses, own the live player. Any other
+/// trial replaces only the player's stamina pool and recovery rates from
+/// the candidate formula; speeds and sprint drain are read from the
+/// candidate by movement every tick. The start-gait choice is the
+/// player's own run toggle, set by the menu like the Caps Lock toggle.
+/// Nothing here is saved.
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+pub(crate) struct MovementTuning {
+    trial: TuningTrial,
+    candidate: TravelCandidate,
+}
+
+impl Default for MovementTuning {
+    fn default() -> Self {
+        Self {
+            trial: TuningTrial::Shipped,
+            candidate: TravelCandidate::shipped(),
+        }
+    }
+}
+
+impl MovementTuning {
+    pub(crate) fn from_candidate(candidate: TravelCandidate) -> Self {
+        Self {
+            trial: TuningTrial::recognised(&candidate),
+            candidate,
+        }
+    }
+
+    pub(crate) fn trial(&self) -> TuningTrial {
+        self.trial
+    }
+
+    pub(crate) fn label(&self) -> &'static str {
+        self.trial().label()
+    }
+
+    pub(crate) fn candidate(&self) -> TravelCandidate {
+        self.candidate
+    }
+
+    pub(crate) fn is_active(&self) -> bool {
+        self.trial != TuningTrial::Shipped
+    }
+
+    pub(crate) fn reset(&mut self) {
+        *self = Self::default();
+    }
+
+    pub(crate) fn cycle_trial(&mut self, direction: i8) {
+        let presets = TuningTrial::PRESETS;
+        let next = match (
+            presets.iter().position(|trial| *trial == self.trial),
+            direction,
+        ) {
+            (_, 0) => return,
+            (Some(index), 1..) => presets[(index + 1) % presets.len()],
+            (Some(index), ..) => presets[(index + presets.len() - 1) % presets.len()],
+            (None, 1..) => presets[0],
+            (None, ..) => presets[presets.len() - 1],
+        };
+        let candidate = next
+            .candidate()
+            .expect("every preset trial carries a candidate");
+        *self = Self::from_candidate(candidate);
+    }
+
+    /// Apply one bounded step, returning whether the candidate changed.
+    /// Recovery steps move the refill time in the opposite direction,
+    /// so pressing Right always raises the displayed recovery rate.
+    pub(crate) fn adjust(&mut self, field: TuningField, direction: i8) -> bool {
+        if direction == 0 {
+            return false;
+        }
+        let step = f64::from(direction);
+        let mut candidate = self.candidate;
+        match field {
+            TuningField::WalkSpeed => {
+                candidate.walk_speed_mps = (candidate.walk_speed_mps
+                    + step * TUNING_SPEED_STEP_MPS)
+                    .clamp(TUNING_MIN_SPEED_MPS, TUNING_MAX_SPEED_MPS);
+            }
+            TuningField::RunSpeed => {
+                candidate.run_speed_mps = (candidate.run_speed_mps + step * TUNING_SPEED_STEP_MPS)
+                    .clamp(TUNING_MIN_SPEED_MPS, TUNING_MAX_SPEED_MPS);
+            }
+            TuningField::SprintSpeed => {
+                candidate.sprint_speed_mps = (candidate.sprint_speed_mps
+                    + step * TUNING_SPEED_STEP_MPS)
+                    .clamp(TUNING_MIN_SPEED_MPS, TUNING_MAX_SPEED_MPS);
+            }
+            TuningField::SprintDrain => {
+                candidate.sprint_drain_per_second = (candidate.sprint_drain_per_second
+                    + step * TUNING_DRAIN_STEP_PER_SECOND)
+                    .clamp(0.0, TUNING_MAX_DRAIN_PER_SECOND);
+            }
+            TuningField::WalkingRecovery => {
+                candidate.walk_refill_seconds = (candidate.walk_refill_seconds
+                    - step * TUNING_REFILL_STEP_SECONDS)
+                    .clamp(TUNING_MIN_REFILL_SECONDS, TUNING_MAX_REFILL_SECONDS);
+            }
+            TuningField::StandingRecovery => {
+                candidate.standing_refill_seconds = (candidate.standing_refill_seconds
+                    - step * TUNING_REFILL_STEP_SECONDS)
+                    .clamp(TUNING_MIN_REFILL_SECONDS, TUNING_MAX_REFILL_SECONDS);
+            }
+        }
+        if candidate.validate().is_err() || candidate == self.candidate {
+            return false;
+        }
+        self.candidate = candidate;
+        self.trial = TuningTrial::recognised(&candidate);
+        true
+    }
+
+    pub(crate) fn speed(&self, pace: Pace) -> f32 {
+        let speed = match pace {
+            Pace::Walk => self.candidate.walk_speed_mps,
+            Pace::Run => self.candidate.run_speed_mps,
+            Pace::Sprint => self.candidate.sprint_speed_mps,
+        };
+        speed
+            .checked_as::<f32>()
+            .expect("validated tuning speeds fit in f32")
+    }
+
+    pub(crate) fn sprint_drain_at(&self, endurance_rank: u8) -> f64 {
+        self.candidate.sprint_drain_at(endurance_rank)
+    }
+
+    /// Pool, standing recovery and walking recovery for one rank.
+    pub(crate) fn stamina_tuning_at(&self, endurance_rank: u8) -> (f64, f64, f64) {
+        (
+            self.candidate.stamina_pool(endurance_rank),
+            self.candidate.standing_recovery_at(endurance_rank),
+            self.candidate.walking_recovery_at(endurance_rank),
+        )
+    }
+
+    /// Whether the trial tuning for these ranks differs from the
+    /// stamina's current tuning, checked through a shared reference so
+    /// per-tick callers can skip the mutable write entirely.
+    pub(crate) fn needs_stamina_sync(&self, ranks: &AttributeRanks, stamina: &Stamina) -> bool {
+        self.is_active()
+            && self.stamina_tuning_at(ranks.rank(AttributeId::Endurance)) != stamina.tuning_full()
+    }
+
+    /// Replace the player's stamina tuning with this trial's, preserving
+    /// the current balance up to the new maximum. Shipped applies nothing.
+    pub(crate) fn apply_stamina(&self, ranks: &AttributeRanks, stamina: &mut Stamina) {
+        if !self.is_active() {
+            return;
+        }
+        let (maximum, standing, walking) =
+            self.stamina_tuning_at(ranks.rank(AttributeId::Endurance));
+        if stamina.tuning_full() != (maximum, standing, walking) {
+            stamina.set_tuning_with_walking(maximum, standing, walking);
+        }
+    }
+}
+
 #[derive(Component)]
 pub(crate) struct Stamina {
     pool: Pool,
     recovery_per_second: f64,
+    walking_recovery_per_second: f64,
 }
 
 impl Default for Stamina {
@@ -203,6 +445,8 @@ impl Stamina {
     pub(crate) fn new(maximum: f64, recovery_per_second: f64) -> Self {
         Self {
             pool: Pool::new(maximum),
+            walking_recovery_per_second: recovery_per_second
+                * f64::from(WALK_STAMINA_RECOVERY_FACTOR),
             recovery_per_second,
         }
     }
@@ -211,12 +455,40 @@ impl Stamina {
         (self.pool.maximum(), self.recovery_per_second)
     }
 
+    pub(crate) fn tuning_full(&self) -> (f64, f64, f64) {
+        (
+            self.pool.maximum(),
+            self.recovery_per_second,
+            self.walking_recovery_per_second,
+        )
+    }
+
     pub(crate) fn set_tuning(&mut self, maximum: f64, recovery_per_second: f64) {
         self.pool.set_maximum(maximum);
         self.recovery_per_second = recovery_per_second;
+        self.walking_recovery_per_second =
+            recovery_per_second * f64::from(WALK_STAMINA_RECOVERY_FACTOR);
     }
 
-    #[cfg(test)]
+    pub(crate) fn set_tuning_with_walking(
+        &mut self,
+        maximum: f64,
+        recovery_per_second: f64,
+        walking_recovery_per_second: f64,
+    ) {
+        self.pool.set_maximum(maximum);
+        self.recovery_per_second = recovery_per_second;
+        self.walking_recovery_per_second = walking_recovery_per_second;
+    }
+
+    pub(crate) fn standing_recovery_per_second(&self) -> f64 {
+        self.recovery_per_second
+    }
+
+    pub(crate) fn walking_recovery_per_second(&self) -> f64 {
+        self.walking_recovery_per_second
+    }
+
     pub(crate) fn current(&self) -> f64 {
         self.pool.current()
     }
@@ -258,18 +530,22 @@ impl Stamina {
         }
     }
 
-    pub(super) fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.pool.is_empty()
     }
 
-    pub(crate) fn drain_sprint(&mut self, delta: f32) {
-        self.pool
-            .spend(f64::from(SPRINT_STAMINA_PER_SECOND) * f64::from(delta));
+    pub(crate) fn drain_sprint_at(&mut self, per_second: f64, delta: f32) {
+        self.pool.spend(per_second * f64::from(delta));
     }
 
-    pub(crate) fn recover(&mut self, delta: f32) {
+    pub(crate) fn recover_standing(&mut self, delta: f32) {
         self.pool
             .recover(f64::from(delta) * self.recovery_per_second);
+    }
+
+    pub(crate) fn recover_walking(&mut self, delta: f32) {
+        self.pool
+            .recover(f64::from(delta) * self.walking_recovery_per_second);
     }
 }
 
@@ -326,6 +602,7 @@ pub(super) struct FootstepCadence(f32);
 pub(super) fn footsteps(
     time: Res<Time>,
     assets: Option<Res<GameAssets>>,
+    tuning: Option<Res<MovementTuning>>,
     mut players: Query<(&Player, &mut FootstepCadence)>,
     mut commands: Commands,
 ) {
@@ -343,7 +620,15 @@ pub(super) fn footsteps(
                         .with_volume(bevy::audio::Volume::Linear(FOOTSTEP_VOLUME)),
                 ));
             }
-            elapsed.0 = player.pace.footstep_interval();
+            let shipped_speed = player.pace.speed();
+            let tuned_speed = tuning
+                .as_deref()
+                .map_or(shipped_speed, |tuning| tuning.speed(player.pace));
+            elapsed.0 = if tuned_speed > 0.0 {
+                player.pace.footstep_interval() * shipped_speed / tuned_speed
+            } else {
+                player.pace.footstep_interval()
+            };
         }
     }
 }
@@ -503,6 +788,7 @@ pub(crate) fn movement(
     mut transfer: Option<ResMut<crate::world::transfer::Transfer>>,
     inventory: PlayerRead<Inventory>,
     equipment: PlayerRead<Equipment>,
+    tuning: Option<Res<MovementTuning>>,
     mut input: ResMut<MovementInput>,
     spatial: SpatialQuery,
     mover: MoveAndSlide,
@@ -517,6 +803,7 @@ pub(crate) fn movement(
         &WeaponStance,
         &MovementCosts,
         &CarryLimits,
+        &AttributeRanks,
         Has<crate::ranged::Aiming>,
         Option<&crate::blocking::BlockStance>,
         Option<&crate::powers::CastCycle>,
@@ -528,6 +815,8 @@ pub(crate) fn movement(
     }
     let dodge_request = input.dodge.take();
     let jump_requested = std::mem::take(&mut input.jump);
+    let shipped_tuning = MovementTuning::default();
+    let tuning = tuning.as_deref().unwrap_or(&shipped_tuning);
     let delta = time.delta_secs();
     let weight_hg = inventory.carried_weight_hg(&equipment, &items);
     for (
@@ -541,12 +830,17 @@ pub(crate) fn movement(
         stance,
         costs,
         limits,
+        ranks,
         aiming,
         block,
         cast_cycle,
         drink_cycle,
     ) in &mut players
     {
+        if tuning.needs_stamina_sync(ranks, &stamina) {
+            tuning.apply_stamina(ranks, &mut stamina);
+        }
+        let sprint_drain = tuning.sprint_drain_at(ranks.rank(AttributeId::Endurance));
         let blocking = block.is_some_and(|b| b.is_raising_or_blocking());
         let staggered = block.is_some_and(|b| b.is_staggered());
         let casting = cast_cycle.is_some_and(crate::powers::CastCycle::is_casting);
@@ -604,6 +898,8 @@ pub(crate) fn movement(
         let (horizontal, gravity) = player.travel_velocity(
             &dodge,
             &mut stamina,
+            tuning,
+            sprint_drain,
             &input,
             can_move,
             agile,
@@ -646,12 +942,11 @@ pub(crate) fn movement(
                 transfer.request_fall(*layout);
             }
         } else if can_act && !blocking && player.grounded && player.pace == Pace::Walk {
-            let recovery_time = if player.movement_direction == Vec2::ZERO {
-                delta
+            if player.movement_direction == Vec2::ZERO {
+                stamina.recover_standing(delta);
             } else {
-                delta * WALK_STAMINA_RECOVERY_FACTOR
-            };
-            stamina.recover(recovery_time);
+                stamina.recover_walking(delta);
+            }
         }
     }
 }
@@ -665,9 +960,13 @@ pub(crate) fn in_recovery_bounds(layout: WorldLayout, translation: Vec3) -> bool
 
 #[cfg(test)]
 mod tests {
-    use super::{Dodge, MovementInput, Pace, Stamina, keyboard_axis};
+    use super::{Dodge, MovementInput, MovementTuning, Pace, Stamina, keyboard_axis};
     use crate::player::Player;
-    use bevy::prelude::Vec2;
+    use bevy::prelude::{Vec2, Vec3};
+
+    fn horizontal_length(velocity: Vec3) -> f32 {
+        Vec3::new(velocity.x, 0.0, velocity.z).length()
+    }
 
     fn sprint_pace(
         direction: Vec2,
@@ -688,6 +987,8 @@ mod tests {
         player.travel_velocity(
             &dodge,
             &mut stamina,
+            &MovementTuning::default(),
+            f64::from(super::SPRINT_STAMINA_PER_SECOND),
             &input,
             true,
             true,
@@ -724,6 +1025,8 @@ mod tests {
         let (velocity, _) = player.travel_velocity(
             &dodge,
             &mut stamina,
+            &MovementTuning::default(),
+            f64::from(super::SPRINT_STAMINA_PER_SECOND),
             &input,
             true,
             true,
@@ -832,5 +1135,155 @@ mod tests {
         let (pace, drained, _) = air_pace(Vec2::ZERO, false, false, false, false);
         assert_eq!(pace, Pace::Walk);
         assert_eq!(drained, 0.0);
+    }
+
+    fn tuned_travel(
+        tuning: &MovementTuning,
+        endurance: u8,
+        stamina_current: f64,
+        exhausted: bool,
+        run_enabled: bool,
+        aiming: bool,
+        blocking: bool,
+    ) -> (Pace, f64, bool, bevy::prelude::Vec3) {
+        let mut player = Player {
+            run_enabled,
+            sprint_exhausted: exhausted,
+            ..Default::default()
+        };
+        let dodge = Dodge::default();
+        let mut stamina = Stamina::default();
+        let ranks = crate::attributes::AttributeRanks::default()
+            .with_rank(crate::attributes::AttributeId::Endurance, endurance);
+        tuning.apply_stamina(&ranks, &mut stamina);
+        stamina.set_current(stamina_current);
+        let input = MovementInput {
+            direction: Vec2::Y,
+            sprint: true,
+            ..Default::default()
+        };
+        let (velocity, _) = player.travel_velocity(
+            &dodge,
+            &mut stamina,
+            tuning,
+            tuning.sprint_drain_at(endurance),
+            &input,
+            true,
+            true,
+            aiming,
+            blocking,
+            false,
+            false,
+            0.0,
+            0.25,
+            true,
+        );
+        (
+            player.pace,
+            stamina.current(),
+            player.sprint_exhausted,
+            velocity,
+        )
+    }
+
+    #[test]
+    fn free_sprint_at_maximum_endurance_runs_on_an_empty_bar() {
+        use crate::attributes::MAX_RANK;
+        use crate::travel::TravelCandidate;
+        use az::CheckedAs;
+
+        let tuning =
+            MovementTuning::from_candidate(TravelCandidate::reference_endurance_efficiency());
+        assert_eq!(tuning.sprint_drain_at(MAX_RANK), 0.0);
+        let expected_speed = tuning
+            .candidate()
+            .sprint_speed_mps
+            .checked_as::<f32>()
+            .expect("trial sprint speed fits in f32");
+        for exhausted in [false, true] {
+            let (pace, current, exhausted_after, velocity) =
+                tuned_travel(&tuning, MAX_RANK, 0.0, exhausted, false, false, false);
+            assert_eq!(pace, Pace::Sprint);
+            assert_eq!(current, 0.0);
+            assert!(!exhausted_after);
+            assert!(
+                (horizontal_length(velocity) - expected_speed).abs() < 0.001,
+                "free sprint must move at the trial sprint speed, got {velocity:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn leaving_free_sprint_on_an_empty_bar_exhausts_again() {
+        use crate::attributes::MAX_RANK;
+
+        let (pace, current, exhausted, _) = tuned_travel(
+            &MovementTuning::default(),
+            MAX_RANK,
+            0.0,
+            false,
+            false,
+            false,
+            false,
+        );
+        assert_eq!(pace, Pace::Walk);
+        assert_eq!(current, 0.0);
+        assert!(exhausted);
+    }
+
+    #[test]
+    fn tuned_speeds_and_drain_apply_without_changing_stance_speeds() {
+        use crate::travel::TravelCandidate;
+        use az::CheckedAs;
+
+        let tuning = MovementTuning::from_candidate(TravelCandidate::reference_flat_drain());
+        let candidate = tuning.candidate();
+        let expected_speed = candidate
+            .sprint_speed_mps
+            .checked_as::<f32>()
+            .expect("trial sprint speed fits in f32");
+        let (pace, current, _, velocity) =
+            tuned_travel(&tuning, 50, 260.0, false, true, false, false);
+        assert_eq!(pace, Pace::Sprint);
+        assert!(
+            (horizontal_length(velocity) - expected_speed).abs() < 0.001,
+            "sprint must use the trial speed, got {velocity:?}"
+        );
+        assert!(
+            ((260.0 - current) - candidate.sprint_drain_at(50) * 0.25).abs() < 0.001,
+            "one tick must drain at the trial rate, remaining {current}"
+        );
+
+        for (aiming, blocking, expected) in [
+            (true, false, crate::ranged::AIM_SPEED_MPS),
+            (false, true, crate::blocking::BLOCK_SPEED_MPS),
+        ] {
+            let (stance_pace, _, _, stance_velocity) =
+                tuned_travel(&tuning, 50, 260.0, false, true, aiming, blocking);
+            assert_eq!(stance_pace, Pace::Walk);
+            assert!(
+                (horizontal_length(stance_velocity) - expected).abs() < 0.001,
+                "stance speeds stay shipped, got {stance_velocity:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn tuning_adjustments_are_bounded_and_recognise_presets() {
+        use super::TuningField;
+        use crate::travel::TravelCandidate;
+
+        let mut tuning = MovementTuning::default();
+        assert!(tuning.adjust(TuningField::SprintDrain, -1));
+        for _ in 0..20 {
+            tuning.adjust(TuningField::SprintDrain, -1);
+        }
+        assert_eq!(tuning.candidate().sprint_drain_per_second, 0.0);
+        assert!(!tuning.adjust(TuningField::SprintDrain, -1));
+        assert!(tuning.adjust(TuningField::WalkingRecovery, 1));
+        assert!(
+            tuning.candidate().walk_refill_seconds < TravelCandidate::shipped().walk_refill_seconds
+        );
+        assert_eq!(tuning.trial(), super::TuningTrial::Custom);
     }
 }

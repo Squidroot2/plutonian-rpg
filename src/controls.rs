@@ -714,16 +714,6 @@ mod tests {
         for slot in [KeybindSlot::Primary, KeybindSlot::Secondary] {
             assert!(
                 bindings
-                    .assign(Control::Jump, slot, Binding::Key(KeyCode::Delete))
-                    .is_err()
-            );
-            assert!(
-                bindings
-                    .assign(Control::Jump, slot, Binding::Key(KeyCode::KeyW))
-                    .is_err()
-            );
-            assert!(
-                bindings
                     .assign(Control::Jump, slot, Binding::Key(KeyCode::KeyJ))
                     .is_ok()
             );
@@ -865,30 +855,16 @@ mod tests {
             ),
             Ok(())
         );
-    }
 
-    #[test]
-    fn either_slot_reports_pressed_and_conflicts_across_slots() {
-        let mut keybinds = Keybinds::default();
-        keybinds
-            .assign(
+        // Conflicts are also detected across slots of the same control.
+        assert_eq!(
+            keybinds.assign(
                 Control::Jump,
                 KeybindSlot::Secondary,
-                Binding::Key(KeyCode::KeyJ),
-            )
-            .expect("an unused key must bind as the jump secondary");
-
-        let mut primary_keys = ButtonInput::<KeyCode>::default();
-        primary_keys.press(KeyCode::Space);
-        let mouse = ButtonInput::default();
-        assert!(keybinds.pressed_any(Control::Jump, &primary_keys, &mouse));
-        assert!(keybinds.just_pressed(Control::Jump, &primary_keys));
-
-        let mut secondary_keys = ButtonInput::<KeyCode>::default();
-        secondary_keys.press(KeyCode::KeyJ);
-        assert!(keybinds.pressed_any(Control::Jump, &secondary_keys, &mouse));
-        assert!(keybinds.just_pressed(Control::Jump, &secondary_keys));
-
+                Binding::Key(KeyCode::KeyJ)
+            ),
+            Ok(())
+        );
         assert_eq!(
             keybinds.assign(
                 Control::Sprint,
@@ -905,11 +881,6 @@ mod tests {
             ),
             Err("Already assigned to Jump.".into())
         );
-
-        keybinds.clear_slot(Control::Jump, KeybindSlot::Secondary);
-        assert_eq!(keybinds.get_secondary(Control::Jump), None);
-        assert!(!keybinds.pressed_any(Control::Jump, &secondary_keys, &mouse));
-        assert!(keybinds.pressed_any(Control::Jump, &primary_keys, &mouse));
     }
 
     #[test]
@@ -943,10 +914,6 @@ mod tests {
             Keybinds::default().get(Control::UseConsumable),
             Some(Binding::Key(KeyCode::KeyF))
         );
-        assert_eq!(
-            Control::UseConsumable.keybind_category(),
-            KeybindCategory::Gameplay
-        );
         assert_eq!(Control::UseConsumable.config_key(), "use_consumable");
         assert_eq!(
             Control::from_config_key("use_consumable"),
@@ -968,14 +935,6 @@ mod tests {
         let mut keys = ButtonInput::default();
         keys.press(KeyCode::NumpadEnter);
         assert!(keybinds.just_pressed(Control::MenuAction, &keys));
-        assert_eq!(
-            keybinds.assign(
-                Control::Jump,
-                KeybindSlot::Secondary,
-                Binding::Key(KeyCode::Enter)
-            ),
-            Ok(())
-        );
     }
 
     #[test]

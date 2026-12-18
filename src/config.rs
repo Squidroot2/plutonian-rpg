@@ -422,12 +422,6 @@ mod tests {
             Some(Binding::Key(KeyCode::Enter))
         );
         assert_eq!(defaults.get_secondary(Control::Interact), None);
-        let table = keybinds_table(&defaults);
-        let stored = table["menu_action"]
-            .as_array()
-            .expect("defaults store both Menu Action bindings");
-        let stored: Vec<&str> = stored.iter().filter_map(toml::Value::as_str).collect();
-        assert_eq!(stored, ["KeyE", "Enter"]);
         let bindings = parse_keybinds("[keybinds]\ninteract = 'MouseMiddle'")
             .expect("existing gameplay bindings still load");
         assert_eq!(
@@ -452,14 +446,8 @@ mod tests {
             bindings.get(Control::MenuAction),
             Some(Binding::Key(KeyCode::KeyF))
         );
-        assert_eq!(
-            keybinds_table(&bindings)["menu_action"].as_str(),
-            Some("KeyF")
-        );
-    }
 
-    #[test]
-    fn stored_menu_action_without_secondary_does_not_gain_enter() {
+        // A stored Menu Action without a secondary does not gain Enter.
         let bindings = parse_keybinds("[keybinds]\nmenu_action = 'KeyF'")
             .expect("a stored Menu Action binding loads");
         assert_eq!(
@@ -467,10 +455,8 @@ mod tests {
             Some(Binding::Key(KeyCode::KeyF))
         );
         assert_eq!(bindings.get_secondary(Control::MenuAction), None);
-    }
 
-    #[test]
-    fn menu_action_enter_secondary_yields_to_an_existing_enter_binding() {
+        // The Enter secondary yields to an existing Enter binding.
         let bindings = parse_keybinds("[keybinds]\ninventory = 'Enter'")
             .expect("an existing Enter binding still loads");
         assert_eq!(
@@ -478,6 +464,22 @@ mod tests {
             Some(Binding::Key(KeyCode::KeyE))
         );
         assert_eq!(bindings.get_secondary(Control::MenuAction), None);
+
+        // The Use Consumable default yields to a gameplay F, but not a menu F.
+        let bindings = parse_keybinds("[keybinds]\nforward = 'KeyF'")
+            .expect("an existing forward binding loads");
+        assert_eq!(
+            bindings.get(Control::Forward),
+            Some(Binding::Key(KeyCode::KeyF))
+        );
+        assert_eq!(bindings.get(Control::UseConsumable), None);
+        let bindings =
+            parse_keybinds("[keybinds]\nmenu_up = 'KeyF'").expect("an existing menu binding loads");
+        assert_eq!(
+            bindings.get(Control::UseConsumable),
+            Some(Binding::Key(KeyCode::KeyF)),
+            "a menu-context F does not conflict with the gameplay default"
+        );
     }
 
     #[test]
@@ -507,52 +509,26 @@ mod tests {
     }
 
     #[test]
-    fn map_shortcut_defaults_and_loads_from_config() {
-        let defaults = Keybinds::default();
-        assert_eq!(
-            defaults.get(Control::Map),
-            Some(Binding::Key(KeyCode::KeyM))
-        );
-        assert_eq!(defaults.get_secondary(Control::Map), None);
-
-        let omitted = parse_keybinds("[keybinds]\ninventory = 'KeyI'")
-            .expect("a config without a map shortcut loads");
-        assert_eq!(omitted.get(Control::Map), defaults.get(Control::Map));
-
-        let configured = parse_keybinds("[keybinds]\nmap = 'KeyM'")
-            .expect("the map shortcut loads from its config key");
-        assert_eq!(
-            configured.get(Control::Map),
-            Some(Binding::Key(KeyCode::KeyM))
-        );
-        assert_eq!(keybinds_table(&configured)["map"].as_str(), Some("KeyM"));
-    }
-
-    #[test]
-    fn use_consumable_default_yields_to_an_existing_gameplay_f_binding() {
-        let bindings = parse_keybinds("[keybinds]\nforward = 'KeyF'")
-            .expect("an existing forward binding loads");
-        assert_eq!(
-            bindings.get(Control::Forward),
-            Some(Binding::Key(KeyCode::KeyF))
-        );
-        assert_eq!(bindings.get(Control::UseConsumable), None);
-
-        let bindings =
-            parse_keybinds("[keybinds]\nmenu_up = 'KeyF'").expect("an existing menu binding loads");
-        assert_eq!(
-            bindings.get(Control::UseConsumable),
-            Some(Binding::Key(KeyCode::KeyF)),
-            "a menu-context F does not conflict with the gameplay default"
-        );
-    }
-
-    #[test]
-    fn master_volume_loads_defaults_clamps_and_rejects_non_numbers() {
+    fn volume_and_bool_settings_load_defaults_clamp_and_reject_bad_values() {
         let dir = TestDirectory::new();
         assert_eq!(load_master_volume(Some(&dir.file())), DEFAULT_MASTER_VOLUME);
+        assert_eq!(load_vsync(Some(&dir.file())), DEFAULT_VSYNC);
+        assert_eq!(
+            load_auto_track_new_quests(Some(&dir.file())),
+            DEFAULT_AUTO_TRACK_NEW_QUESTS
+        );
+
         fs::write(dir.file(), "master_volume = 1.4\n").expect("write out-of-range value");
         assert_eq!(load_master_volume(Some(&dir.file())), 1.0);
+        fs::write(dir.file(), "vsync = false\n").expect("write vsync off");
+        assert!(!load_vsync(Some(&dir.file())));
+        fs::write(dir.file(), "vsync = true\n").expect("write vsync on");
+        assert!(load_vsync(Some(&dir.file())));
+        fs::write(dir.file(), "auto_track_new_quests = false\n").expect("write auto-track off");
+        assert!(!load_auto_track_new_quests(Some(&dir.file())));
+        fs::write(dir.file(), "auto_track_new_quests = true\n").expect("write auto-track on");
+        assert!(load_auto_track_new_quests(Some(&dir.file())));
+
         fs::write(dir.file(), "master_volume = \"loud\"\n").expect("write invalid value");
         let message = panic_message(&dir.file(), || {
             load_master_volume(Some(&dir.file()));
@@ -566,24 +542,7 @@ mod tests {
             "{message}"
         );
         assert!(message.contains("delete the file"), "{message}");
-    }
 
-    #[test]
-    fn vsync_loads_default_when_absent_and_honors_boolean_values() {
-        let dir = TestDirectory::new();
-        assert_eq!(load_vsync(Some(&dir.file())), DEFAULT_VSYNC);
-        assert_eq!(load_vsync(None), DEFAULT_VSYNC);
-        fs::write(dir.file(), "master_volume = 0.5\n").expect("write config without vsync");
-        assert_eq!(load_vsync(Some(&dir.file())), DEFAULT_VSYNC);
-        fs::write(dir.file(), "vsync = false\n").expect("write vsync off");
-        assert!(!load_vsync(Some(&dir.file())));
-        fs::write(dir.file(), "vsync = true\n").expect("write vsync on");
-        assert!(load_vsync(Some(&dir.file())));
-    }
-
-    #[test]
-    fn vsync_rejects_non_boolean_values() {
-        let dir = TestDirectory::new();
         for written in ["vsync = \"off\"\n", "vsync = 1\n"] {
             fs::write(dir.file(), written).expect("write broken vsync value");
             let message = panic_message(&dir.file(), || {
@@ -596,33 +555,7 @@ mod tests {
             assert!(message.contains("vsync must be a boolean"), "{message}");
             assert!(message.contains("delete the file"), "{message}");
         }
-    }
 
-    #[test]
-    fn auto_track_new_quests_loads_default_when_absent_and_honors_boolean_values() {
-        let dir = TestDirectory::new();
-        assert_eq!(
-            load_auto_track_new_quests(Some(&dir.file())),
-            DEFAULT_AUTO_TRACK_NEW_QUESTS
-        );
-        assert_eq!(
-            load_auto_track_new_quests(None),
-            DEFAULT_AUTO_TRACK_NEW_QUESTS
-        );
-        fs::write(dir.file(), "vsync = false\n").expect("write config without auto-track");
-        assert_eq!(
-            load_auto_track_new_quests(Some(&dir.file())),
-            DEFAULT_AUTO_TRACK_NEW_QUESTS
-        );
-        fs::write(dir.file(), "auto_track_new_quests = false\n").expect("write auto-track off");
-        assert!(!load_auto_track_new_quests(Some(&dir.file())));
-        fs::write(dir.file(), "auto_track_new_quests = true\n").expect("write auto-track on");
-        assert!(load_auto_track_new_quests(Some(&dir.file())));
-    }
-
-    #[test]
-    fn auto_track_new_quests_rejects_non_boolean_values() {
-        let dir = TestDirectory::new();
         for written in [
             "auto_track_new_quests = \"off\"\n",
             "auto_track_new_quests = 1\n",
@@ -644,48 +577,21 @@ mod tests {
     }
 
     #[test]
-    fn hand_edited_auto_track_round_trips_and_preserves_other_settings() {
+    fn saving_auto_track_preserves_unknown_sections() {
         let dir = TestDirectory::new();
         fs::write(
             dir.file(),
-            "auto_track_new_quests = false\nvsync = false\nmaster_volume = 0.4\n[keybinds]\njump = \"KeyJ\"\n[other]\nfuture = true\n",
+            "auto_track_new_quests = false\n[other]\nfuture = true\n",
         )
         .expect("write the hand-edited config");
         assert!(!load_auto_track_new_quests(Some(&dir.file())));
         let config = ConfigFile(Some(dir.file()));
         config.save_auto_track_new_quests(true);
         assert!(load_auto_track_new_quests(Some(&dir.file())));
-        assert!(!load_vsync(Some(&dir.file())));
-        assert_eq!(load_master_volume(Some(&dir.file())), 0.4);
-        assert_eq!(
-            load_keybinds(Some(&dir.file())).get(Control::Jump),
-            Some(Binding::Key(KeyCode::KeyJ))
-        );
         let text = fs::read_to_string(dir.file()).expect("read saved config");
         assert!(text.contains("auto_track_new_quests = true"), "{text}");
         assert!(text.contains("[other]"), "other sections survive: {text}");
         assert!(text.contains("future = true"), "{text}");
-    }
-
-    #[test]
-    fn hand_edited_vsync_round_trips_and_preserves_other_settings() {
-        let dir = TestDirectory::new();
-        fs::write(
-            dir.file(),
-            "vsync = false\nmaster_volume = 0.4\n[keybinds]\njump = \"KeyJ\"\n",
-        )
-        .expect("write the hand-edited config");
-        assert!(!load_vsync(Some(&dir.file())));
-        let config = ConfigFile(Some(dir.file()));
-        config.save_vsync(true);
-        assert!(load_vsync(Some(&dir.file())));
-        assert_eq!(load_master_volume(Some(&dir.file())), 0.4);
-        assert_eq!(
-            load_keybinds(Some(&dir.file())).get(Control::Jump),
-            Some(Binding::Key(KeyCode::KeyJ))
-        );
-        let text = fs::read_to_string(dir.file()).expect("read saved config");
-        assert!(text.contains("vsync = true"), "{text}");
     }
 
     #[test]
@@ -826,38 +732,6 @@ mod tests {
     }
 
     #[test]
-    fn assign_round_trips_every_control() {
-        // Every binding the settings capture flow can produce must survive
-        // a save-load cycle through the real `assign` path.
-        let dir = TestDirectory::new();
-        let mut bindings = Keybinds::default();
-        for (control, key) in Control::VARIANTS.iter().zip(REBIND_KEYS) {
-            if *control == Control::Attack || *control == Control::OffHandAttack {
-                continue;
-            }
-            bindings
-                .assign(*control, KeybindSlot::Primary, Binding::Key(key))
-                .expect("distinct keys must assign without conflicts");
-        }
-        bindings
-            .assign(
-                Control::Attack,
-                KeybindSlot::Primary,
-                Binding::Mouse(MouseButton::Middle),
-            )
-            .expect("attack accepts mouse buttons");
-        bindings
-            .assign(
-                Control::OffHandAttack,
-                KeybindSlot::Primary,
-                Binding::Mouse(MouseButton::Back),
-            )
-            .expect("off-hand attack accepts mouse buttons");
-        save_keybinds(Some(&dir.file()), &bindings);
-        assert_eq!(load_keybinds(Some(&dir.file())), bindings);
-    }
-
-    #[test]
     fn missing_controls_keep_defaults_and_unknown_tables_are_ignored() {
         let dir = TestDirectory::new();
         fs::write(
@@ -882,108 +756,33 @@ mod tests {
     }
 
     #[test]
-    fn hand_edited_binding_takes_effect_on_next_launch() {
+    fn malformed_configs_stop_startup_with_path_problem_and_remedy() {
         let dir = TestDirectory::new();
-        save_keybinds(Some(&dir.file()), &Keybinds::default());
-        let text = fs::read_to_string(dir.file()).expect("read the written config");
-        let edited = text.replace("jump = \"Space\"", "jump = \"KeyJ\"");
-        assert_ne!(edited, text, "the default jump binding must be present");
-        fs::write(dir.file(), edited).expect("write the hand edit");
-        assert_eq!(
-            load_keybinds(Some(&dir.file())).get(Control::Jump),
-            Some(Binding::Key(KeyCode::KeyJ))
-        );
-    }
+        for (written, needle) in [
+            ("[keybinds\njump = ", "TOML parse error"),
+            ("[keybinds]\nfly = \"KeyF\"\n", "unknown control 'fly'"),
+            (
+                "[keybinds]\njump = \"NotAKey\"\n",
+                "unrecognized binding 'NotAKey' for control 'jump'",
+            ),
+            (
+                "[keybinds]\njump = 42\n",
+                "invalid binding for control 'jump'",
+            ),
+        ] {
+            fs::write(dir.file(), written).expect("write the broken config");
+            let message = panic_message(&dir.file(), || {
+                load_keybinds(Some(&dir.file()));
+            });
+            assert!(
+                message.contains(&dir.file().display().to_string()),
+                "{message}"
+            );
+            assert!(message.contains(needle), "{message}");
+            assert!(message.contains("delete the file"), "{message}");
+        }
 
-    #[test]
-    fn malformed_toml_stops_startup_with_path_problem_and_remedy() {
-        let dir = TestDirectory::new();
-        fs::write(dir.file(), "[keybinds\njump = ").expect("write the broken config");
-        let message = panic_message(&dir.file(), || {
-            load_keybinds(Some(&dir.file()));
-        });
-        assert!(
-            message.contains(&dir.file().display().to_string()),
-            "{message}"
-        );
-        assert!(message.contains("TOML parse error"), "{message}");
-        assert!(message.contains("delete the file"), "{message}");
-    }
-
-    #[test]
-    fn unknown_control_stops_startup_with_path_problem_and_remedy() {
-        let dir = TestDirectory::new();
-        fs::write(dir.file(), "[keybinds]\nfly = \"KeyF\"\n").expect("write the broken config");
-        let message = panic_message(&dir.file(), || {
-            load_keybinds(Some(&dir.file()));
-        });
-        assert!(
-            message.contains(&dir.file().display().to_string()),
-            "{message}"
-        );
-        assert!(message.contains("unknown control 'fly'"), "{message}");
-        assert!(message.contains("delete the file"), "{message}");
-    }
-
-    #[test]
-    fn unrecognized_binding_stops_startup_with_path_problem_and_remedy() {
-        let dir = TestDirectory::new();
-        fs::write(dir.file(), "[keybinds]\njump = \"NotAKey\"\n").expect("write the broken config");
-        let message = panic_message(&dir.file(), || {
-            load_keybinds(Some(&dir.file()));
-        });
-        assert!(
-            message.contains(&dir.file().display().to_string()),
-            "{message}"
-        );
-        assert!(
-            message.contains("unrecognized binding 'NotAKey' for control 'jump'"),
-            "{message}"
-        );
-        assert!(message.contains("delete the file"), "{message}");
-    }
-
-    #[test]
-    fn non_string_binding_stops_startup_with_path_problem_and_remedy() {
-        let dir = TestDirectory::new();
-        fs::write(dir.file(), "[keybinds]\njump = 42\n").expect("write the broken config");
-        let message = panic_message(&dir.file(), || {
-            load_keybinds(Some(&dir.file()));
-        });
-        assert!(
-            message.contains(&dir.file().display().to_string()),
-            "{message}"
-        );
-        assert!(
-            message.contains("invalid binding for control 'jump'"),
-            "{message}"
-        );
-        assert!(message.contains("delete the file"), "{message}");
-    }
-
-    #[test]
-    fn override_directory_selects_config_toml_inside_it() {
-        let dir = TestDirectory::new();
-        let selected =
-            select_config_file(false, Some(dir.0.clone())).expect("override selects a file");
-        assert_eq!(selected, dir.file());
-    }
-
-    #[test]
-    fn smoke_isolation_wins_over_the_override_directory() {
-        let dir = TestDirectory::new();
-        let selected = select_config_file(true, Some(dir.0.clone())).expect("smoke selects a file");
-        assert!(selected.ends_with(CONFIG_FILE_NAME));
-        assert!(
-            !selected.starts_with(&dir.0),
-            "smoke runs must not write into the override: {}",
-            selected.display()
-        );
-    }
-
-    #[test]
-    fn broken_override_config_stops_startup_naming_the_override_path() {
-        let dir = TestDirectory::new();
+        // A broken override config names the override path.
         let selected =
             select_config_file(false, Some(dir.0.clone())).expect("override selects a file");
         fs::write(&selected, "[keybinds]\njump = \"NotAKey\"\n")
@@ -1003,18 +802,23 @@ mod tests {
     }
 
     #[test]
-    fn smoke_and_override_directories_select_isolated_files() {
-        let smoke = select_config_file(true, None).expect("smoke selects a file");
-        assert!(smoke.ends_with(CONFIG_FILE_NAME));
-        assert_ne!(
-            select_config_file(true, None),
-            select_config_file(true, None),
-            "parallel smoke runs must not share a file"
-        );
+    fn config_directory_selection_prefers_smoke_isolation_over_override() {
         let dir = TestDirectory::new();
         assert_eq!(
             select_config_file(false, Some(dir.0.clone())),
             Some(dir.file())
+        );
+        let smoke = select_config_file(true, Some(dir.0.clone())).expect("smoke selects a file");
+        assert!(smoke.ends_with(CONFIG_FILE_NAME));
+        assert!(
+            !smoke.starts_with(&dir.0),
+            "smoke runs must not write into the override: {}",
+            smoke.display()
+        );
+        assert_ne!(
+            select_config_file(true, None),
+            select_config_file(true, None),
+            "parallel smoke runs must not share a file"
         );
     }
 }

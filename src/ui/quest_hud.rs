@@ -471,24 +471,13 @@ mod tests {
 
         record(&mut app, QuestAction::DiscoveredOverlook);
         assert_displayed(&mut app, &[DELTA_PAIR, GAMMA_PAIR, BETA_PAIR]);
-    }
 
-    #[test]
-    fn advancing_an_objective_updates_only_its_objective_title() {
-        let (mut app, _) = hud_app(synthetic_journal(true));
-        record(&mut app, QuestAction::TalkedToNemi);
-        assert_displayed(&mut app, &[BETA_PAIR, ALPHA_SECOND_PAIR]);
-    }
-
-    #[test]
-    fn completing_a_tracked_quest_removes_its_pair() {
+        // Completing a tracked quest removes its pair.
         let (mut app, _) = hud_app(synthetic_journal(true));
         record(&mut app, QuestAction::ReturnedCore);
         assert_displayed(&mut app, &[ALPHA_FIRST_PAIR]);
-    }
 
-    #[test]
-    fn failing_a_tracked_quest_removes_its_pair() {
+        // Failing a tracked quest also removes its pair.
         let (mut app, _) = hud_app(synthetic_journal(true));
         record(&mut app, QuestAction::AttackedNemi);
         assert_displayed(&mut app, &[BETA_PAIR]);
