@@ -103,19 +103,19 @@
         id: "rest_before_the_relay",
         title: "Rest Before the Relay",
         completion_xp: 20,
-        summary: "The beacon is lit and the Old Relay hatch has power. Rest at your cot before descending.",
+        summary: "The beacon is lit and the Old Relay hatch has power. Before descending into the unknown below, rest at the cot in your starting tent to heal; choosing Sleep and Save there also sets a checkpoint to return to if things go badly.",
         outpost_only: true,
         starts_when: [QuestCompleted("last_light"), QuestCompleted("relight_beacon")],
         first_objective: "sleep_at_cot",
         objectives: [
             (
                 id: "sleep_at_cot",
-                title: "Sleep at your cot",
-                directions: "Return to the cot in your starting tent and rest. Either sleep choice completes this; only Sleep and Save writes a checkpoint.",
+                title: "Rest at the cot in your starting tent",
+                directions: "Head back to the cot in your starting tent in Nivalis and sleep there before descending through the powered hatch northwest of the beacon tower. Resting heals you before the unknown below. Either sleep choice completes this quest; only Sleep and Save writes a checkpoint, while plain Sleep leaves any earlier checkpoint unchanged, so a defeat returns you to your latest bed checkpoint — or starts the run over if you have not saved at a bed yet.",
                 transitions: [(when: Action(RestedAtBed), to: Complete)],
             ),
         ],
-        completion: "You rested at your cot. Sleeping saves the run only with Sleep and Save; plain Sleep does not write a checkpoint. If you die, you return to your latest bed checkpoint, and with no bed save yet the run starts over. The powered hatch northwest of the beacon tower is ready when you are.",
+        completion: "You rested before the descent. Either sleep choice completes this quest; only Sleep and Save writes a checkpoint, while plain Sleep leaves any earlier checkpoint unchanged. A defeat returns you to your latest bed checkpoint, or starts the run over if you have none yet. The powered hatch northwest of the beacon tower was ready whether you rested or not, and is ready whenever you are.",
     ),
     (
         id: "contain_the_hushcaps",

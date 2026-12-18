@@ -2406,6 +2406,141 @@ mod tests {
         assert_eq!(arena.status(REST_BEFORE_THE_RELAY), None);
     }
 
+    /// A journal where the player slept before either beacon route,
+    /// then restored the beacon by that route.
+    fn beacon_route_journal(auto_track: bool, solo_route: bool) -> QuestJournal {
+        let mut journal = QuestJournal::new_with_auto_track(
+            test_journal().catalog,
+            WorldLayout::Campaign,
+            auto_track,
+        );
+        journal.record(QuestAction::RestedAtBed);
+        assert_eq!(
+            journal.status(REST_BEFORE_THE_RELAY),
+            None,
+            "sleeping before the beacon cannot pre-complete the rest quest"
+        );
+        let route = if solo_route {
+            [
+                QuestAction::AttackedNemi,
+                QuestAction::RecoveredCore,
+                QuestAction::InstalledCore,
+            ]
+        } else {
+            [
+                QuestAction::TalkedToNemi,
+                QuestAction::RecoveredCore,
+                QuestAction::ReturnedCore,
+            ]
+        };
+        for action in route {
+            journal.record(action);
+        }
+        journal
+    }
+
+    #[test]
+    fn rest_quest_starts_once_beside_the_relay_from_either_beacon_route_with_or_without_auto_tracking()
+     {
+        let expected_xp = u64::from(
+            test_journal()
+                .catalog
+                .completion_xp(REST_BEFORE_THE_RELAY)
+                .expect("rest quest XP"),
+        );
+        for auto_track in [true, false] {
+            for solo_route in [false, true] {
+                let mut journal = beacon_route_journal(auto_track, solo_route);
+                assert!(journal.beacon_powered());
+                assert_eq!(
+                    journal.status(REST_BEFORE_THE_RELAY),
+                    Some(QuestStatus::Active),
+                    "the rest quest must open alongside the Relay objective"
+                );
+                assert_eq!(
+                    journal
+                        .entries()
+                        .filter(|(quest, _)| quest.id == REST_BEFORE_THE_RELAY)
+                        .count(),
+                    1,
+                    "the rest quest starts exactly once"
+                );
+                assert!(
+                    journal.expects(QuestAction::EnteredRelay),
+                    "the powered hatch stays usable at once, before any rest"
+                );
+                assert_eq!(journal.is_tracked(REST_BEFORE_THE_RELAY), auto_track);
+                assert_eq!(journal.is_tracked(OLD_RELAY), auto_track);
+                journal.take_completion_xp();
+                // Re-recording the beacon finale must not restart the
+                // rest quest or pay its reward a second time.
+                journal.record(if solo_route {
+                    QuestAction::InstalledCore
+                } else {
+                    QuestAction::ReturnedCore
+                });
+                assert_eq!(
+                    journal.status(REST_BEFORE_THE_RELAY),
+                    Some(QuestStatus::Active)
+                );
+                assert_eq!(journal.take_completion_xp(), 0);
+                journal.record(QuestAction::RestedAtBed);
+                assert!(journal.is_complete(REST_BEFORE_THE_RELAY));
+                assert!(!journal.is_tracked(REST_BEFORE_THE_RELAY));
+                assert_eq!(journal.take_completion_xp(), expected_xp);
+                journal.record(QuestAction::RestedAtBed);
+                assert_eq!(journal.take_completion_xp(), 0);
+            }
+        }
+    }
+
+    #[test]
+    fn rest_quest_text_identifies_the_starting_tent_cot_without_key_names() {
+        let journal = test_journal();
+        let quest = journal
+            .catalog
+            .0
+            .iter()
+            .find(|quest| quest.id == REST_BEFORE_THE_RELAY)
+            .expect("rest quest in the shipped catalog");
+        let objective = quest
+            .objectives
+            .iter()
+            .find(|objective| objective.id == "sleep_at_cot")
+            .expect("rest objective in the shipped catalog");
+        let names_the_cot = |text: &str| {
+            let text = text.to_lowercase();
+            text.contains("cot") && text.contains("starting tent")
+        };
+        // The tracked HUD shows only the quest and objective titles, so
+        // the objective title alone must say where to sleep.
+        assert!(names_the_cot(&objective.title));
+        assert!(names_the_cot(&quest.summary));
+        assert!(names_the_cot(&objective.directions));
+        // The directions stand alone without tracking or tutorial popups:
+        // they say why to rest and how the checkpoint choice differs,
+        // without assuming which choice the player will make.
+        assert!(objective.directions.to_lowercase().contains("heal"));
+        for text in [&objective.directions, &quest.completion] {
+            assert!(text.contains("Sleep and Save"));
+            assert!(text.to_lowercase().contains("checkpoint"));
+            assert!(text.contains("plain Sleep"));
+        }
+        for text in [
+            &quest.summary,
+            &objective.title,
+            &objective.directions,
+            &quest.completion,
+        ] {
+            for key_name in ["Interact", "Press ", "KeyCode"] {
+                assert!(
+                    !text.contains(key_name),
+                    "journal text names no controls: {text}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn attack_before_conversation_opens_the_solo_route_and_keeps_relay_waiting() {
         let mut journal = test_journal();

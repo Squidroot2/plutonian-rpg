@@ -129,16 +129,36 @@ A critical quest carries the main thread.
 ## Rest Before the Relay
 
 Restoring the beacon powers the Old Relay hatch and opens *Rest Before the Relay* alongside `old_relay`'s move toward entering the Relay, whichever beacon route restored the light.
-It is a non-blocking side quest: nothing gates on its completion.
-Its single objective is to return to the tent cot on the Surface and rest,
-and either sleep choice completes it.
-The completion text states the checkpoint rule plainly:
-sleeping saves the run only with Sleep and Save,
-and death returns the player to the latest bed checkpoint.
+It is a non-blocking side quest: nothing gates on its completion,
+and the powered hatch is usable at once,
+whether the player rests first, tracks the quest, or ignores it entirely.
+The single objective's tracked title — *Rest at the cot in your starting tent* —
+names the place on its own,
+because the tracked HUD shows only the quest title
+with the current objective title beneath it.
+The journal directions are likewise complete without tracking or tutorial popups:
+they send the player to the cot in the starting tent,
+say why to rest before descending through the hatch northwest of the beacon tower
+(healing before the unknown below),
+and state the checkpoint distinction
+without assuming which sleep choice comes next:
+either choice completes the quest,
+only Sleep and Save writes a checkpoint,
+plain Sleep leaves any earlier checkpoint unchanged,
+and a defeat returns the player to the latest bed checkpoint —
+or starts the run over when there is none.
+Any successful eligible sleep records `RestedAtBed` and counts,
+including a plain Sleep at another bed,
+while cancelling the sleep menu or a failed Sleep and Save write records nothing.
 A Sleep and Save checkpoint therefore includes the quest's completion and its XP together,
 while a plain Sleep completes the quest in the live run without writing a checkpoint,
 so dying before any bed save still restarts the run.
-The completion XP lives in the quest catalog.
+The completion text repeats the checkpoint rule conditionally,
+for whichever choice was made,
+and notes the hatch was ready either way.
+The completion XP lives in the quest catalog,
+and is awarded once;
+repeated sleeps grant nothing further.
 
 ## Contain the Hushcaps
 
