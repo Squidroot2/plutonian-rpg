@@ -555,8 +555,11 @@ fn watch_training_ground_approach_and_bypasses_are_walkable_without_jumping() {
         .run_system_once(check_training_ground_clearance)
         .expect("training ground collision and lights must be ready");
 
-    // Walk from the practice dummy past Orren, around the Barracks north flank,
-    // straight across the reserved training site, along the far bank, and back to Orren.
+    const MIN_SHELF_Y_M: f32 = -1.2;
+
+    // Walk from the practice dummy past Orren, around the Barracks north flank to the narrow
+    // takeoff, around the south bypass to the far bank and wide takeoff, around the north bypass
+    // to the east return landing, and back to Orren and the Barracks hatch without jumping.
     place_player(&mut app, Vec3::new(4.2, 0.2, 8.8));
     queue_key(&mut app, KeyCode::KeyW, "w", Pressed);
     walk_grounded_waypoints(
@@ -566,27 +569,23 @@ fn watch_training_ground_approach_and_bypasses_are_walkable_without_jumping() {
             Vec2::new(-2.8, -11.5),
             Vec2::new(-5.5, -16.5),
             Vec2::new(-22.5, -16.5),
-            Vec2::new(-39.5, -16.5),
-            Vec2::new(-39.5, -26.5),
-            Vec2::new(-18.0, -26.5),
-            Vec2::new(-11.0, -19.0),
-            Vec2::new(-3.2, -12.0),
-        ],
-    );
-
-    // Walk both the south bypass (behind the Barracks) and north bypass without jumping.
-    walk_grounded_waypoints(
-        &mut app,
-        &[
             Vec2::new(-15.5, -16.5),
             Vec2::new(-15.5, -9.5),
             Vec2::new(-39.5, -9.5),
+            Vec2::new(-39.5, -16.5),
+            Vec2::new(-39.5, -26.5),
+            Vec2::new(-34.8, -26.5),
+            Vec2::new(-39.5, -26.5),
             Vec2::new(-39.5, -33.5),
             Vec2::new(-15.5, -33.5),
-            Vec2::new(-15.5, -16.5),
+            Vec2::new(-15.5, -26.5),
+            Vec2::new(-20.8, -26.5),
+            Vec2::new(-15.5, -26.5),
+            Vec2::new(-11.0, -19.0),
             Vec2::new(-3.2, -10.15),
             Vec2::new(-9.5, -10.15),
         ],
+        MIN_SHELF_Y_M,
     );
     queue_key(&mut app, KeyCode::KeyW, "w", Released);
     app.update();
@@ -613,10 +612,258 @@ fn watch_training_ground_approach_and_bypasses_are_walkable_without_jumping() {
     }
 }
 
-fn walk_grounded_waypoints(app: &mut App, waypoints: &[Vec2]) {
+#[test]
+fn training_fissure_jumps_run_shortfall_and_return_slope_recovery() {
+    use crate::{
+        combat::Health,
+        player::{MovementTuning, PLAYER_GROUND_OFFSET},
+        travel::TravelCandidate,
+        world::training_ground::{NARROW_CROSSING, WIDE_CROSSING, is_below_shelf_rim},
+    };
+
+    let mut app = playing_game();
+    let starting_health = app.world().actor_data::<Health>().current();
+
+    // 1. Comfortable walking jump clears the narrow gap (3.0 m) east-to-west.
+    let narrow_land = attempt_fissure_jump(
+        &mut app,
+        Vec2::new(-19.5, NARROW_CROSSING.centerline_z),
+        -23.2,
+        NARROW_CROSSING.travel_dir_x,
+        JumpGait::Walk,
+    );
+    assert!(
+        NARROW_CROSSING.landing.contains_xz(narrow_land.xz()),
+        "walking jump must land on the narrow west bank, landed at {narrow_land}"
+    );
+    assert!(
+        !is_below_shelf_rim(narrow_land - Vec3::Y * PLAYER_GROUND_OFFSET),
+        "narrow walk jump must finish at shelf elevation, landed at {narrow_land}"
+    );
+
+    // 2. Missing the narrow jump drops onto the catch floor with zero damage and walks out cleanly.
+    let narrow_miss = walk_into_fissure_and_recover(
+        &mut app,
+        Vec2::new(-22.5, NARROW_CROSSING.centerline_z),
+        Vec2::new(-25.5, NARROW_CROSSING.centerline_z),
+    );
+    assert!(
+        is_below_shelf_rim(narrow_miss - Vec3::Y * PLAYER_GROUND_OFFSET),
+        "stepping into the narrow fissure must drop below the shelf, stopped at {narrow_miss}"
+    );
+
+    // 3. Ordinary run jump at the wide crossing (10.8 m) falls short onto the catch floor
+    //    and walks back up the return slope without damage or respawn.
+    let wide_run_miss = attempt_fissure_jump(
+        &mut app,
+        Vec2::new(-40.0, WIDE_CROSSING.centerline_z),
+        -33.5,
+        WIDE_CROSSING.travel_dir_x,
+        JumpGait::Run,
+    );
+    assert!(
+        is_below_shelf_rim(wide_run_miss - Vec3::Y * PLAYER_GROUND_OFFSET),
+        "ordinary run jump must fall short into the wide fissure, landed at {wide_run_miss}"
+    );
+    assert!(
+        WIDE_CROSSING.gap.contains_xz(wide_run_miss.xz()),
+        "failed run jump must land inside the wide catch floor, landed at {wide_run_miss}"
+    );
+    walk_out_return_slope(&mut app);
+
+    // 4. Forward sprint jump reliably clears the wide crossing with room for timing error.
+    for trigger_x in [-35.2_f32, -33.7] {
+        let wide_sprint_land = attempt_fissure_jump(
+            &mut app,
+            Vec2::new(-41.0, WIDE_CROSSING.centerline_z),
+            trigger_x,
+            WIDE_CROSSING.travel_dir_x,
+            JumpGait::Sprint,
+        );
+        assert!(
+            WIDE_CROSSING.landing.contains_xz(wide_sprint_land.xz()),
+            "sprint jump from x={trigger_x} must land on the east return bank, landed at {wide_sprint_land}"
+        );
+        assert!(
+            !is_below_shelf_rim(wide_sprint_land - Vec3::Y * PLAYER_GROUND_OFFSET),
+            "wide sprint jump from x={trigger_x} must finish at shelf height, landed at {wide_sprint_land}"
+        );
+    }
+
+    // 5. Confirm the #187 reference speeds (run 5.0 / sprint 7.0 m/s) also separate cleanly.
+    app.world_mut()
+        .insert_resource(MovementTuning::from_candidate(
+            TravelCandidate::reference_speed_only(),
+        ));
+    let trial_run_miss = attempt_fissure_jump(
+        &mut app,
+        Vec2::new(-40.0, WIDE_CROSSING.centerline_z),
+        -33.5,
+        WIDE_CROSSING.travel_dir_x,
+        JumpGait::Run,
+    );
+    assert!(
+        is_below_shelf_rim(trial_run_miss - Vec3::Y * PLAYER_GROUND_OFFSET),
+        "trial 5.0 m/s run jump must still fall short at the wide crossing, landed at {trial_run_miss}"
+    );
+    let trial_sprint_land = attempt_fissure_jump(
+        &mut app,
+        Vec2::new(-41.0, WIDE_CROSSING.centerline_z),
+        -34.5,
+        WIDE_CROSSING.travel_dir_x,
+        JumpGait::Sprint,
+    );
+    assert!(
+        WIDE_CROSSING.landing.contains_xz(trial_sprint_land.xz()),
+        "trial 7.0 m/s sprint jump must clear the wide crossing, landed at {trial_sprint_land}"
+    );
+    assert!(
+        !is_below_shelf_rim(trial_sprint_land - Vec3::Y * PLAYER_GROUND_OFFSET),
+        "trial sprint jump must land at shelf height, landed at {trial_sprint_land}"
+    );
+
+    assert_eq!(
+        app.world().actor_data::<Health>().current(),
+        starting_health,
+        "missing fissure jumps must never deal damage"
+    );
+}
+
+#[derive(Clone, Copy)]
+enum JumpGait {
+    Walk,
+    Run,
+    Sprint,
+}
+
+fn attempt_fissure_jump(
+    app: &mut App,
+    start_xz: Vec2,
+    jump_trigger_x: f32,
+    travel_dir_x: f32,
+    gait: JumpGait,
+) -> Vec3 {
+    use crate::{
+        player::{PLAYER_GROUND_OFFSET, Stamina},
+        world::training_ground::shelf_height_at_z,
+    };
+    use bevy::input::ButtonState::{Pressed, Released};
+
+    let start_y = shelf_height_at_z(start_xz.y) + PLAYER_GROUND_OFFSET + 0.05;
+    place_player(app, Vec3::new(start_xz.x, start_y, start_xz.y));
+    {
+        let world = app.world_mut();
+        let mut query = world.query::<(&mut Player, &mut Stamina)>();
+        let (mut player, mut stamina) = query.single_mut(world).expect("single player");
+        player.run_enabled = matches!(gait, JumpGait::Run);
+        player.sprint_exhausted = false;
+        let max = stamina.maximum();
+        stamina.set_current(max);
+    }
+
+    // Face strictly along +X (yaw = -FRAC_PI_2) or -X (yaw = FRAC_PI_2).
+    app.world_mut().resource_mut::<crate::camera::Orbit>().yaw = if travel_dir_x < 0.0 {
+        std::f32::consts::FRAC_PI_2
+    } else {
+        -std::f32::consts::FRAC_PI_2
+    };
+    queue_key(app, KeyCode::KeyW, "w", Pressed);
+    if matches!(gait, JumpGait::Sprint) {
+        queue_key(app, KeyCode::ShiftLeft, "", Pressed);
+    }
+
+    step_until(app, 250, |world| {
+        let x = world.actor_data::<Transform>().translation.x;
+        if travel_dir_x < 0.0 {
+            x <= jump_trigger_x
+        } else {
+            x >= jump_trigger_x
+        }
+    });
+
+    queue_key(app, KeyCode::Space, " ", Pressed);
+    app.update();
+    queue_key(app, KeyCode::Space, " ", Released);
+
+    step_until(app, 20, |world| !world.actor_data::<Player>().grounded);
+
+    let mut landed = false;
+    for _ in 0..220 {
+        app.update();
+        if app.world().actor_data::<Player>().grounded {
+            landed = true;
+            break;
+        }
+    }
+    let final_pos = app.world().actor_data::<Transform>().translation;
+    let final_vel = app.world().actor_data::<Player>().velocity;
+    queue_key(app, KeyCode::KeyW, "w", Released);
+    if matches!(gait, JumpGait::Sprint) {
+        queue_key(app, KeyCode::ShiftLeft, "", Released);
+    }
+    app.update();
+    assert!(
+        landed,
+        "player did not land after jumping at x={jump_trigger_x}: pos={final_pos}, vel={final_vel}"
+    );
+    final_pos
+}
+
+fn walk_into_fissure_and_recover(app: &mut App, start_xz: Vec2, drop_goal: Vec2) -> Vec3 {
+    use crate::{
+        player::PLAYER_GROUND_OFFSET,
+        world::training_ground::{is_below_shelf_rim, shelf_height_at_z},
+    };
+    use bevy::input::ButtonState::{Pressed, Released};
+
+    let start_y = shelf_height_at_z(start_xz.y) + PLAYER_GROUND_OFFSET + 0.05;
+    place_player(app, Vec3::new(start_xz.x, start_y, start_xz.y));
+    let delta = drop_goal - start_xz;
+    app.world_mut().resource_mut::<crate::camera::Orbit>().yaw = (-delta.x).atan2(-delta.y);
+    queue_key(app, KeyCode::KeyW, "w", Pressed);
+    step_until(app, 200, |world| {
+        let pos = world.actor_data::<Transform>().translation;
+        world.actor_data::<Player>().grounded
+            && is_below_shelf_rim(pos - Vec3::Y * PLAYER_GROUND_OFFSET)
+    });
+    queue_key(app, KeyCode::KeyW, "w", Released);
+    app.update();
+    let floor_pos = app.world().actor_data::<Transform>().translation;
+    walk_out_return_slope(app);
+    floor_pos
+}
+
+fn walk_out_return_slope(app: &mut App) {
+    use crate::{
+        player::PLAYER_GROUND_OFFSET,
+        world::training_ground::{FISSURE_RETURN_SLOPE, is_below_shelf_rim},
+    };
+    use bevy::input::ButtonState::{Pressed, Released};
+
+    const MIN_FISSURE_FLOOR_Y_M: f32 = -4.2;
+
+    let ramp_center_x = FISSURE_RETURN_SLOPE.center().x;
+    queue_key(app, KeyCode::KeyW, "w", Pressed);
+    walk_grounded_waypoints(
+        app,
+        &[
+            Vec2::new(ramp_center_x, FISSURE_RETURN_SLOPE.min_z - 0.5),
+            Vec2::new(ramp_center_x, FISSURE_RETURN_SLOPE.max_z + 1.0),
+        ],
+        MIN_FISSURE_FLOOR_Y_M,
+    );
+    queue_key(app, KeyCode::KeyW, "w", Released);
+    app.update();
+    let recovered = app.world().actor_data::<Transform>().translation;
+    assert!(
+        !is_below_shelf_rim(recovered - Vec3::Y * PLAYER_GROUND_OFFSET),
+        "walking up the return slope must return the player to shelf height, ended at {recovered}"
+    );
+}
+
+fn walk_grounded_waypoints(app: &mut App, waypoints: &[Vec2], min_y: f32) {
     const WAYPOINT_RADIUS_M: f32 = 0.65;
     const STEP_BUDGET: usize = 900;
-    const MIN_SHELF_Y_M: f32 = -1.2;
 
     for &goal in waypoints {
         let mut reached = false;
@@ -633,8 +880,8 @@ fn walk_grounded_waypoints(app: &mut App, waypoints: &[Vec2]) {
             let pose = world.actor_data::<Transform>().translation;
             let player = world.actor_data::<Player>();
             assert!(
-                pose.y > MIN_SHELF_Y_M,
-                "player dropped below shelf at {pose} walking to {goal}"
+                pose.y > min_y,
+                "player dropped below minimum elevation {min_y} at {pose} walking to {goal}"
             );
             assert!(
                 player.grounded,
@@ -658,26 +905,38 @@ fn check_training_ground_clearance(
         player::PLAYER_GROUND_OFFSET,
         route_probe::segment_samples,
         terrain::{MAX_GROUND_STEP, walkable_height},
+        world::training_ground::{
+            FISSURE_DEPTH_M, FISSURE_RETURN_SLOPE, NARROW_CROSSING, TRAINING_WATCH_LAMP_COUNT,
+            WIDE_CROSSING, shelf_height_at_z,
+        },
     };
 
-    const EXPECTED_WATCH_LAMPS: usize = 5;
     let watch_lamps = lamps
         .iter()
         .filter(|name| name.as_str().starts_with("Training trim watch lamp"))
         .count();
     assert_eq!(
-        watch_lamps, EXPECTED_WATCH_LAMPS,
+        watch_lamps, TRAINING_WATCH_LAMP_COUNT,
         "each watch training lamp must receive a bound PointLight"
     );
 
     let (player, capsule) = *player;
     let filter = SpatialQueryFilter::from_excluded_entities([player]);
     let lanes: &[&[(f32, f32)]] = &[
-        // Straight approach from Barracks NE corner through narrow crossing to far bank.
-        &[(-5.5, -16.5), (-22.5, -16.5), (-39.5, -16.5)],
-        // Far bank corridor and eastward sprint run-up through wide crossing to return landing.
-        &[(-39.5, -15.5), (-39.5, -26.5), (-16.0, -26.5)],
-        // South and north bypasses around the reserved fissure envelope.
+        // Straight approach from Barracks NE corner up to the narrow takeoff lip.
+        &[(-5.5, -16.5), (-23.2, -16.5)],
+        // Broad west landing, far-bank corridor, and eastward sprint run-up to the wide lip.
+        &[
+            (-27.8, -16.5),
+            (-39.5, -16.5),
+            (-39.5, -26.5),
+            (-34.2, -26.5),
+        ],
+        // Broad east return landing back toward Orren.
+        &[(-21.8, -26.5), (-15.5, -26.5)],
+        // Walkable south return slope from catch floor back onto shelf level.
+        &[(-25.5, -26.5), (-25.5, -16.5), (-25.5, -9.5)],
+        // South and north bypasses around the carved fissure.
         &[(-15.5, -16.5), (-15.5, -9.5), (-39.5, -9.5), (-39.5, -16.5)],
         &[
             (-39.5, -26.5),
@@ -691,12 +950,12 @@ fn check_training_ground_clearance(
         for &[start, end] in lane.array_windows() {
             for point in segment_samples(Vec2::from(start), Vec2::from(end), 0.50) {
                 let probe = Vec3::new(point.x, 1.5, point.y);
-                let floor = walkable_height(&spatial, &filter, probe, 4.0, 0.0)
+                let floor = walkable_height(&spatial, &filter, probe, 6.0, 0.0)
                     .unwrap_or_else(|| panic!("training ground lacks floor at {point}"));
                 if let Some(prev) = previous {
                     assert!(
                         f32::abs(floor - prev) < MAX_GROUND_STEP,
-                        "unexpected ground step at {point}"
+                        "unexpected ground step at {point} ({prev:.3} -> {floor:.3})"
                     );
                 }
                 let center = probe.with_y(floor + PLAYER_GROUND_OFFSET + 0.08);
@@ -711,33 +970,95 @@ fn check_training_ground_clearance(
         }
     }
 
-    // Confirm no solid collider intrudes into the documented crossing reserve,
-    // broad landings, or far-bank sprint run-up envelopes.
-    const RESERVE_PROBE_CENTER_Y_M: f32 = 1.2;
-    const RESERVE_PROBE_HEIGHT_M: f32 = 3.0;
+    // Confirm no hidden shelf spans either crossing gap: downward rays must drop to the catch floor.
+    for (label, crossing) in [("narrow", NARROW_CROSSING), ("wide", WIDE_CROSSING)] {
+        let start = Vec2::new(crossing.gap.min_x + 0.45, crossing.centerline_z);
+        let end = Vec2::new(crossing.gap.max_x - 0.45, crossing.centerline_z);
+        for point in segment_samples(start, end, 0.50) {
+            let probe = Vec3::new(point.x, 1.5, point.y);
+            let floor = walkable_height(&spatial, &filter, probe, 6.0, 0.0)
+                .unwrap_or_else(|| panic!("{label} catch floor missing at {point}"));
+            let drop = shelf_height_at_z(point.y) - floor;
+            assert!(
+                (drop - FISSURE_DEPTH_M).abs() < 0.20,
+                "{label} gap at {point} should drop {FISSURE_DEPTH_M} m to catch floor, got {drop:.3} m"
+            );
+        }
+    }
+
+    // Confirm no solid post or fixture intrudes into any declared takeoff, gap, landing,
+    // far-bank run-up, or return-slope zone.
+    const CLEARANCE_PROBE_CENTER_Y_M: f32 = 1.2;
+    const CLEARANCE_PROBE_HEIGHT_M: f32 = 3.0;
     for (label, min_x, max_x, min_z, max_z) in [
-        ("reserved fissure corridor", -34.5_f32, -21.5, -30.5, -12.5),
-        ("broad west landing", -43.5, -28.0, -19.5, -13.5),
+        (
+            "narrow takeoff zone",
+            NARROW_CROSSING.takeoff.min_x,
+            NARROW_CROSSING.takeoff.max_x,
+            NARROW_CROSSING.takeoff.min_z,
+            NARROW_CROSSING.takeoff.max_z,
+        ),
+        (
+            "narrow gap air lane",
+            NARROW_CROSSING.gap.min_x,
+            NARROW_CROSSING.gap.max_x,
+            NARROW_CROSSING.gap.min_z,
+            NARROW_CROSSING.gap.max_z,
+        ),
+        (
+            "narrow landing zone",
+            NARROW_CROSSING.landing.min_x,
+            NARROW_CROSSING.landing.max_x,
+            NARROW_CROSSING.landing.min_z,
+            NARROW_CROSSING.landing.max_z,
+        ),
+        (
+            "wide takeoff zone",
+            WIDE_CROSSING.takeoff.min_x,
+            WIDE_CROSSING.takeoff.max_x,
+            WIDE_CROSSING.takeoff.min_z,
+            WIDE_CROSSING.takeoff.max_z,
+        ),
+        (
+            "wide gap air lane",
+            WIDE_CROSSING.gap.min_x,
+            WIDE_CROSSING.gap.max_x,
+            WIDE_CROSSING.gap.min_z,
+            WIDE_CROSSING.gap.max_z,
+        ),
+        (
+            "wide landing zone",
+            WIDE_CROSSING.landing.min_x,
+            WIDE_CROSSING.landing.max_x,
+            WIDE_CROSSING.landing.min_z,
+            WIDE_CROSSING.landing.max_z,
+        ),
         (
             "far-bank route and sprint run-up",
-            -43.5,
-            -34.0,
-            -29.5,
+            -42.0_f32,
+            -35.0,
+            -28.5,
             -16.5,
         ),
-        ("broad east return landing", -21.5, -12.5, -30.5, -22.5),
+        (
+            "south return slope mouth",
+            FISSURE_RETURN_SLOPE.min_x,
+            FISSURE_RETURN_SLOPE.max_x,
+            FISSURE_RETURN_SLOPE.min_z,
+            FISSURE_RETURN_SLOPE.max_z,
+        ),
     ] {
-        let volume = Collider::cuboid(max_x - min_x, RESERVE_PROBE_HEIGHT_M, max_z - min_z);
+        let volume = Collider::cuboid(max_x - min_x, CLEARANCE_PROBE_HEIGHT_M, max_z - min_z);
         let center = Vec3::new(
             (min_x + max_x) * 0.5,
-            RESERVE_PROBE_CENTER_Y_M,
+            CLEARANCE_PROBE_CENTER_Y_M,
             (min_z + max_z) * 0.5,
         );
         assert!(
             spatial
                 .shape_intersections(&volume, center, Quat::IDENTITY, &filter)
                 .is_empty(),
-            "a solid collider intrudes into the documented {label}"
+            "a solid collider intrudes into the {label}"
         );
     }
 }
