@@ -26,6 +26,8 @@ const VSYNC: &str = "vsync";
 const DEFAULT_VSYNC: bool = true;
 const AUTO_TRACK_NEW_QUESTS: &str = "auto_track_new_quests";
 pub(crate) const DEFAULT_AUTO_TRACK_NEW_QUESTS: bool = true;
+const TUTORIALS: &str = "tutorials";
+pub(crate) const DEFAULT_TUTORIALS: bool = true;
 
 const CONFIG_HEADER: &str = "# Plutonian configuration. Safe to edit by hand.\n# Deleting this file resets everything to defaults.\n# An invalid file stops the game at startup with an error naming the problem.\n";
 
@@ -56,6 +58,10 @@ impl ConfigFile {
             AUTO_TRACK_NEW_QUESTS,
             toml::Value::Boolean(enabled),
         );
+    }
+
+    pub(crate) fn save_tutorials(&self, enabled: bool) {
+        save_value(self.0.as_deref(), TUTORIALS, toml::Value::Boolean(enabled));
     }
 }
 
@@ -94,6 +100,10 @@ pub(crate) fn load_vsync(path: Option<&Path>) -> bool {
 
 pub(crate) fn load_auto_track_new_quests(path: Option<&Path>) -> bool {
     load_boolean(path, AUTO_TRACK_NEW_QUESTS, DEFAULT_AUTO_TRACK_NEW_QUESTS)
+}
+
+pub(crate) fn load_tutorials(path: Option<&Path>) -> bool {
+    load_boolean(path, TUTORIALS, DEFAULT_TUTORIALS)
 }
 
 fn load_boolean(path: Option<&Path>, key: &str, default: bool) -> bool {
@@ -517,9 +527,16 @@ mod tests {
             load_auto_track_new_quests(Some(&dir.file())),
             DEFAULT_AUTO_TRACK_NEW_QUESTS
         );
+        assert_eq!(load_tutorials(Some(&dir.file())), DEFAULT_TUTORIALS);
+        assert_eq!(load_tutorials(None), DEFAULT_TUTORIALS);
 
         fs::write(dir.file(), "master_volume = 1.4\n").expect("write out-of-range value");
         assert_eq!(load_master_volume(Some(&dir.file())), 1.0);
+        assert_eq!(
+            load_tutorials(Some(&dir.file())),
+            DEFAULT_TUTORIALS,
+            "an existing config missing tutorials keeps the default"
+        );
         fs::write(dir.file(), "vsync = false\n").expect("write vsync off");
         assert!(!load_vsync(Some(&dir.file())));
         fs::write(dir.file(), "vsync = true\n").expect("write vsync on");
@@ -528,6 +545,10 @@ mod tests {
         assert!(!load_auto_track_new_quests(Some(&dir.file())));
         fs::write(dir.file(), "auto_track_new_quests = true\n").expect("write auto-track on");
         assert!(load_auto_track_new_quests(Some(&dir.file())));
+        fs::write(dir.file(), "tutorials = false\n").expect("write tutorials off");
+        assert!(!load_tutorials(Some(&dir.file())));
+        fs::write(dir.file(), "tutorials = true\n").expect("write tutorials on");
+        assert!(load_tutorials(Some(&dir.file())));
 
         fs::write(dir.file(), "master_volume = \"loud\"\n").expect("write invalid value");
         let message = panic_message(&dir.file(), || {
@@ -574,6 +595,34 @@ mod tests {
             );
             assert!(message.contains("delete the file"), "{message}");
         }
+
+        for written in ["tutorials = \"off\"\n", "tutorials = 1\n"] {
+            fs::write(dir.file(), written).expect("write broken tutorials value");
+            let message = panic_message(&dir.file(), || {
+                load_tutorials(Some(&dir.file()));
+            });
+            assert!(
+                message.contains(&dir.file().display().to_string()),
+                "{message}"
+            );
+            assert!(message.contains("tutorials must be a boolean"), "{message}");
+            assert!(message.contains("delete the file"), "{message}");
+        }
+    }
+
+    #[test]
+    fn saving_tutorials_preserves_unknown_sections() {
+        let dir = TestDirectory::new();
+        fs::write(dir.file(), "tutorials = false\n[other]\nfuture = true\n")
+            .expect("write the hand-edited config");
+        assert!(!load_tutorials(Some(&dir.file())));
+        let config = ConfigFile(Some(dir.file()));
+        config.save_tutorials(true);
+        assert!(load_tutorials(Some(&dir.file())));
+        let text = fs::read_to_string(dir.file()).expect("read saved config");
+        assert!(text.contains("tutorials = true"), "{text}");
+        assert!(text.contains("[other]"), "other sections survive: {text}");
+        assert!(text.contains("future = true"), "{text}");
     }
 
     #[test]
@@ -631,8 +680,20 @@ mod tests {
         assert_eq!(load_keybinds(config.0.as_deref()), bindings);
         config.save_auto_track_new_quests(true);
         assert!(load_auto_track_new_quests(config.0.as_deref()));
+        config.save_tutorials(false);
+        assert!(!load_tutorials(config.0.as_deref()));
+        assert!(load_auto_track_new_quests(config.0.as_deref()));
+        assert_eq!(load_master_volume(config.0.as_deref()), 0.2);
+        assert!(!load_vsync(config.0.as_deref()));
+        assert_eq!(load_keybinds(config.0.as_deref()), bindings);
+        config.save_auto_track_new_quests(false);
+        assert!(!load_tutorials(config.0.as_deref()));
+        config.save_tutorials(true);
+        assert!(load_tutorials(config.0.as_deref()));
+        assert!(!load_auto_track_new_quests(config.0.as_deref()));
         let text = fs::read_to_string(dir.file()).expect("read saved config");
-        assert!(text.contains("auto_track_new_quests = true"), "{text}");
+        assert!(text.contains("auto_track_new_quests = false"), "{text}");
+        assert!(text.contains("tutorials = true"), "{text}");
     }
 
     #[test]

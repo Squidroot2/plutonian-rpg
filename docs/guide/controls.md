@@ -16,6 +16,14 @@ The game opens in borderless fullscreen.
   and is remembered between sessions.
   Up to three active quests can be tracked on the HUD at once,
   with a fourth replacing the oldest tracked quest.
+  The **Tutorials** setting shows contextual control popups during lessons when on
+  and hides them when off;
+  it defaults to on,
+  applies immediately,
+  and is remembered between sessions.
+  Turning it off clears active tutorial popups without changing quest progress,
+  tracked quests, rewards, interaction prompts, or keybindings,
+  and turning it back on shows only help relevant to the current exercise.
 
 Under **Keybinds**, each gameplay action, menu control, or menu shortcut has a primary and a secondary binding column.
   Use the mouse wheel or the menu navigation keys to reach rows farther down the list.

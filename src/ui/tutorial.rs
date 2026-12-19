@@ -11,7 +11,10 @@
 //! Rendering the visible tip with the player's current bindings is the
 //! presentation work that consumes [`TutorialTips::visible_tip`].
 
-use super::{menu_ui::PlayerMenu, settings::SettingsMenu};
+use super::{
+    menu_ui::PlayerMenu,
+    settings::{SettingsMenu, TutorialsEnabled},
+};
 use crate::{
     GameState,
     combat::{CombatSystems, Dead},
@@ -37,16 +40,30 @@ pub(crate) const TIP_FADE_OUT_SECONDS: f32 = 0.6;
 /// does not flicker the panel or restart it in a loop.
 const TIP_REARM_COOLDOWN_SECONDS: f32 = 2.0;
 
+/// Ordering set for contextual tutorial tip arbitration and popup rendering in `Update`.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) struct TutorialSystems;
+
 pub(crate) struct TutorialPlugin;
 
 impl Plugin for TutorialPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<TutorialTips>()
-            .add_systems(Startup, super::tutorial_popup::setup)
+        app.init_resource::<TutorialTips>();
+        if let Some(enabled) = app
+            .world()
+            .get_resource::<TutorialsEnabled>()
+            .map(|pref| pref.0)
+        {
+            app.world_mut()
+                .resource_mut::<TutorialTips>()
+                .set_enabled(enabled);
+        }
+        app.add_systems(Startup, super::tutorial_popup::setup)
             .add_systems(
                 Update,
                 (tick, super::tutorial_popup::refresh)
                     .chain()
+                    .in_set(TutorialSystems)
                     .after(InteractionSystems)
                     .after(CombatSystems::Resolve)
                     .after(ExperienceUpdates)
@@ -191,16 +208,10 @@ pub(crate) fn visible_opacity(remaining_seconds: f32) -> f32 {
     (remaining_seconds / TIP_FADE_OUT_SECONDS).clamp(0.0, 1.0)
 }
 
-#[allow(
-    dead_code,
-    reason = "request/withdraw/retire/set_enabled are the shared interface for #726 rendering and the #733 drill; the lifecycle tests exercise them headlessly until those land"
-)]
 impl TutorialTips {
-    /// The tip the presentation should show now, if any.
-    /// Hidden while gameplay is obscured, even though the request
-    /// (and its remaining reading time) is retained.
-    pub(crate) fn visible_tip(&self) -> Option<TipRequest> {
-        self.visible_tip_view().map(|(request, _)| request)
+    /// Whether contextual tutorial popups are currently enabled.
+    pub(crate) fn is_enabled(&self) -> bool {
+        self.enabled
     }
 
     /// The visible tip together with its current fade-out opacity in `0.0..=1.0`.
@@ -219,6 +230,37 @@ impl TutorialTips {
                 TipState::Exhausted | TipState::Rearming { .. } => None,
             }
         })
+    }
+
+    /// Drop every request, waiting tip, and timeout. Used on session
+    /// replacement and death; requesters re-derive what is eligible
+    /// from the restored state afterwards.
+    pub(crate) fn clear_all(&mut self) {
+        self.entries.clear();
+        self.visible = None;
+    }
+
+    /// The tutorials preference. Turning it off clears all tips at
+    /// once; turning it back on resurrects none of them, so only a
+    /// fresh request for the exercise in front of the player shows.
+    pub(crate) fn set_enabled(&mut self, enabled: bool) {
+        self.enabled = enabled;
+        if !enabled {
+            self.clear_all();
+        }
+    }
+}
+
+#[allow(
+    dead_code,
+    reason = "request/withdraw/retire/visible_tip are the shared requester interface for the #733 drill; the lifecycle tests exercise them headlessly until that lands"
+)]
+impl TutorialTips {
+    /// The tip the presentation should show now, if any.
+    /// Hidden while gameplay is obscured, even though the request
+    /// (and its remaining reading time) is retained.
+    pub(crate) fn visible_tip(&self) -> Option<TipRequest> {
+        self.visible_tip_view().map(|(request, _)| request)
     }
 
     /// Register or refresh a tip request. A duplicate request for a
@@ -276,24 +318,6 @@ impl TutorialTips {
             self.visible = None;
         }
         self.entries.retain(|entry| entry.request.id != id);
-    }
-
-    /// Drop every request, waiting tip, and timeout. Used on session
-    /// replacement and death; requesters re-derive what is eligible
-    /// from the restored state afterwards.
-    pub(crate) fn clear_all(&mut self) {
-        self.entries.clear();
-        self.visible = None;
-    }
-
-    /// The tutorials preference. Turning it off clears all tips at
-    /// once; turning it back on resurrects none of them, so only a
-    /// fresh request for the exercise in front of the player shows.
-    pub(crate) fn set_enabled(&mut self, enabled: bool) {
-        self.enabled = enabled;
-        if !enabled {
-            self.clear_all();
-        }
     }
 }
 
