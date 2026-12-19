@@ -366,11 +366,16 @@ In `Playing`:
   using the current death animation to update mouth materials ([`src/worm.rs`](../../src/worm.rs)).
 - `SettingsPlugin` scrolls Keybinds after `UiSystems::Layout`
   so it can bring the selected binding into view using current pane and button bounds ([`src/ui/settings.rs`](../../src/ui/settings.rs)).
+- In `SleepMenu`, `SleepPlugin` scrolls the sleep allocation attribute list and preview panes after `UiSystems::Layout`
+  so focused attribute rows stay in view on compact layouts ([`src/ui/sleep_allocation.rs`](../../src/ui/sleep_allocation.rs)).
 
 In `Last`:
 
 - Menu and dialogue dismissal finalize after other systems have had a chance to respect the open UI
   ([`src/ui/menu_ui.rs`](../../src/ui/menu_ui.rs), [`src/interaction/interaction.rs`](../../src/interaction/interaction.rs)).
+  `SleepPlugin` likewise clears the sleep allocation screen's opening and closing input latches in `Last`
+  so the input that opens or cancels allocation cannot activate an adjacent step on the same frame
+  ([`src/ui/sleep_allocation.rs`](../../src/ui/sleep_allocation.rs)).
   Inventory prompt/warning dismissal and item-popup cleanup follow menu dismissal
   so the view and preview scene are gone when the menu closes
   ([`src/ui/inventory_ui/inventory_ui.rs`](../../src/ui/inventory_ui/inventory_ui.rs), [`src/ui/inventory_ui/item_popup/item_popup.rs`](../../src/ui/inventory_ui/item_popup/item_popup.rs)).

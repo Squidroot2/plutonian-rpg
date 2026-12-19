@@ -1,4 +1,7 @@
-use super::{arbitrary, cast, crafting, inn_cellar, map, power_cavern, quest_hud, worm_nest};
+use super::{
+    arbitrary, cast, crafting, inn_cellar, map, power_cavern, quest_hud, sleep_allocation,
+    worm_nest,
+};
 
 use crate::{
     CombatAudio, GameState, add_desktop_rendering, add_game_plugins,
@@ -46,7 +49,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const USAGE: &str = "Usage: plutonian-shots [--map | --cast | --crafting | --worm-nest | --power-cavern | --quest-hud | --view <spec>...] --out <dir>\n\
+const USAGE: &str = "Usage: plutonian-shots [--map | --cast | --crafting | --worm-nest | --power-cavern | --quest-hud | --sleep-allocation | --view <spec>...] --out <dir>\n\
     --map   Capture only the Map tab: map-fresh.png, map-partly-explored.png, map-relay-loaded.png.\n\
     --cast  Capture Crystal Bolt: cast-before-release.png, cast-release.png, cast-in-flight.png.\n\
     --crafting  Check and capture the crafting station and cooking pot menus.\n\
@@ -54,6 +57,7 @@ const USAGE: &str = "Usage: plutonian-shots [--map | --cast | --crafting | --wor
     --inn-cellar Capture the Crossing Inn storeroom and staged cellar infestation sequence.\n\
     --power-cavern Capture the power-core cavern entrance and plinth under game lighting.\n\
     --quest-hud Capture the tracked quest HUD: three quest/objective title pairs with the XP notice and top-right FPS counter.\n\
+    --sleep-allocation Capture normal (1280x800) and compact (640x704) sleep allocation screen layouts.\n\
     --view <spec>  Capture one Surface spot per flag, e.g. --view \"file=bat-cave.png;spot=-24,200;bearing=90;pitch=0\".\n\
         spec fields are ';'-separated key=value: file=<name.png>;spot=<x,z>; plus exactly one of look=<x,z> or bearing=<degrees>.\n\
         Optional: pitch=<degrees> (default 6), distance=<metres> (default 7.5), settle=<seconds> (default settled frames), probe_y=<metres> (default 3.0; lower inside roofed interiors, higher on elevated ledges).";
@@ -65,7 +69,7 @@ pub(super) const SETTLE_FRAMES: u8 = 4;
 const WALL_TIMEOUT: Duration = Duration::from_mins(5);
 
 const PLAYER_NAME: &str = "Plutonian";
-const TENT_BED_POS: Vec3 = Vec3::new(9.45, -0.12, -4.40);
+pub(super) const TENT_BED_POS: Vec3 = Vec3::new(9.45, -0.12, -4.40);
 pub(super) const COURTYARD_SPOT: Vec3 = Vec3::new(3.8, 4.0, -4.5);
 pub(super) const COURTYARD_LOOK_TARGET: Vec3 = Vec3::new(0.0, 2.5, 5.0);
 const NEMI_APPROACH_SPOT: Vec3 = Vec3::new(4.3, 4.0, -1.0);
@@ -86,6 +90,7 @@ enum ShotSuite {
     InnCellar,
     PowerCavern,
     QuestHud,
+    SleepAllocation,
     Arbitrary,
 }
 
@@ -145,6 +150,7 @@ pub(super) enum ShotStep {
     InnCellar(inn_cellar::Step),
     PowerCavern(power_cavern::Step),
     QuestHud(quest_hud::Step),
+    SleepAllocation(sleep_allocation::Step),
     Arbitrary(arbitrary::Step),
 }
 
@@ -210,6 +216,14 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
             crafting::drive.after(InputSystems).before(crate::ui::pause),
         );
     }
+    if suite == ShotSuite::SleepAllocation {
+        app.add_systems(
+            PreUpdate,
+            sleep_allocation::drive
+                .after(InputSystems)
+                .before(crate::ui::pause),
+        );
+    }
     let _checkpoint = if suite == ShotSuite::Map {
         Some(map::stage_checkpoint(app.world().resource::<SaveSlot>())?)
     } else {
@@ -272,6 +286,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Option<ShotOpt
             || arg == "--inn-cellar"
             || arg == "--power-cavern"
             || arg == "--quest-hud"
+            || arg == "--sleep-allocation"
         {
             let requested = match arg.to_str() {
                 Some("--map") => ShotSuite::Map,
@@ -280,6 +295,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Option<ShotOpt
                 Some("--inn-cellar") => ShotSuite::InnCellar,
                 Some("--power-cavern") => ShotSuite::PowerCavern,
                 Some("--quest-hud") => ShotSuite::QuestHud,
+                Some("--sleep-allocation") => ShotSuite::SleepAllocation,
                 _ => ShotSuite::Crafting,
             };
             if suite != ShotSuite::Documentation && suite != requested {
@@ -413,6 +429,7 @@ fn drive_title(
                         | ShotSuite::InnCellar
                         | ShotSuite::PowerCavern
                         | ShotSuite::QuestHud
+                        | ShotSuite::SleepAllocation
                         | ShotSuite::Arbitrary => {
                             keys.press(KeyCode::Enter);
                             ShotStep::OpenNameEntry
