@@ -2,16 +2,20 @@ use super::{
     menu_ui,
     sleep_allocation::{self, SleepAllocation, SleepChoice},
     text_style,
+    tutorial::{TipId, TipObjective, TipPriority, TipRequest, TutorialSystems, TutorialTips},
 };
 use crate::{
     GameState,
     attributes::{AttributeAllocationDraft, AttributeRanks, ValidatedAllocation},
+    combat::CombatSystems,
+    content::{ContentId, Locations, RegionCache},
     controls::{Control, Keybinds},
-    experience::Experience,
+    experience::{Experience, ExperienceUpdates},
+    interaction::InteractionSystems,
     player::{CharacterProgress, Player},
-    quest::QuestJournal,
+    quest::{QuestJournal, REST_BEFORE_THE_RELAY, REST_BEFORE_THE_RELAY_OBJECTIVE},
     save::{
-        ActiveBed, Bed, CheckpointBed, SaveAtBed, SleepWithoutSaving, bed_area,
+        ActiveBed, Bed, BedSaveSet, CheckpointBed, SaveAtBed, SleepWithoutSaving, bed_area,
         inn_bed_refuses_sleep, project_rest,
     },
     world::{AreaInstance, AreaMember},
@@ -22,6 +26,23 @@ const FADE_OUT_SECONDS: f32 = 0.8;
 const HOLD_SECONDS: f32 = 0.4;
 const FADE_IN_SECONDS: f32 = 1.8;
 const FADE_TOTAL_SECONDS: f32 = FADE_OUT_SECONDS + HOLD_SECONDS + FADE_IN_SECONDS;
+const NIVALIS_REGION: ContentId = ContentId::new("nivalis");
+
+/// Identity of the contextual rest tip for *Rest Before the Relay*.
+pub(crate) const REST_TIP_ID: TipId = TipId::new(
+    ContentId::new(REST_BEFORE_THE_RELAY),
+    ContentId::new(REST_BEFORE_THE_RELAY_OBJECTIVE),
+);
+
+const REST_TIP: TipRequest = TipRequest {
+    id: REST_TIP_ID,
+    priority: TipPriority::Normal,
+    controls: &[Control::Interact],
+    objective: Some(TipObjective::new(
+        REST_BEFORE_THE_RELAY,
+        REST_BEFORE_THE_RELAY_OBJECTIVE,
+    )),
+};
 
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct SleepFadeSet;
@@ -143,6 +164,15 @@ impl Plugin for SleepPlugin {
             )
             .add_systems(OnEnter(GameState::Playing), clear_bed)
             .add_systems(OnEnter(GameState::Sleeping), begin_fade)
+            .add_systems(
+                Update,
+                sync_rest_tip
+                    .before(TutorialSystems)
+                    .after(InteractionSystems)
+                    .after(CombatSystems::Resolve)
+                    .after(ExperienceUpdates)
+                    .after(BedSaveSet),
+            )
             .add_systems(
                 Update,
                 advance_fade
@@ -495,6 +525,47 @@ fn advance_fade(
 
 fn clear_bed(mut bed: ResMut<ActiveBed>) {
     bed.0 = None;
+}
+
+/// Request, withdraw, and retire the contextual rest tip from live quest
+/// state and outpost presence. Never mutates `TutorialTips` on idle frames
+/// and leaves the Relay, sleep menu, and allocation screen completely ungated.
+fn sync_rest_tip(
+    state: Res<State<GameState>>,
+    journal: Option<Res<QuestJournal>>,
+    locations: Option<Res<Locations>>,
+    player: Query<(&Player, &Transform), Without<crate::combat::Dead>>,
+    tips: Option<ResMut<TutorialTips>>,
+    mut region_cache: Local<RegionCache>,
+) {
+    let Some(mut tips) = tips else {
+        return;
+    };
+    let objective_active = journal.as_deref().is_some_and(|journal| {
+        journal.current_objective(REST_BEFORE_THE_RELAY) == Some(REST_BEFORE_THE_RELAY_OBJECTIVE)
+    });
+    if !objective_active {
+        if tips.has_entry(REST_TIP_ID) {
+            tips.retire(REST_TIP_ID);
+        }
+        return;
+    }
+    if *state.get() != GameState::Playing {
+        return;
+    }
+    let (Some(locations), Ok((player, transform))) = (locations.as_deref(), player.single()) else {
+        return;
+    };
+    let in_nivalis = region_cache
+        .region_at(locations, player.area, transform.translation)
+        .is_some_and(|region| region.id == NIVALIS_REGION);
+    if in_nivalis {
+        if tips.is_enabled() && !tips.has_entry(REST_TIP_ID) {
+            tips.request(REST_TIP);
+        }
+    } else if tips.can_withdraw(REST_TIP_ID) {
+        tips.withdraw(REST_TIP_ID);
+    }
 }
 
 #[cfg(test)]

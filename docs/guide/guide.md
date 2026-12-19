@@ -129,6 +129,18 @@ If you are defeated, you return to your latest bed checkpoint,
 or start the run over if you have not saved at a bed yet.
 The hatch is powered either way,
 so you can descend at once and ignore this quest.
+When tutorials are enabled,
+a brief contextual tip appears in Nivalis after dialogue or notices close
+and any level-up celebration finishes.
+It names your current Interact binding,
+reminds you that sleeping restores health
+and lets you spend or keep earned points,
+and notes that only **Sleep and Save** writes a checkpoint.
+It times out on its own,
+reappears if you leave Nivalis and return before resting,
+and clears after either sleep choice completes the quest.
+You can turn **Tutorials** off in **Settings** independently of quest tracking;
+the bed choices, allocation screen, **Spend Later**, and both saves stay usable either way.
 Once the beacon is lit, use E at the round hatch to enter the Relay.
 Follow the amber lamps to the maintenance switch, pass through the raised gate,
 and discover the archive survey log.

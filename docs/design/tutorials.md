@@ -176,6 +176,8 @@ dialogue open,
 any menu — player menu, pause, settings, sleep, trade, crafting —
 loading and transferring states,
 and the death and game-over flow all suppress tips.
+An active level-up celebration banner also holds tips back until it finishes,
+so the celebration and contextual guidance never compete for attention.
 Suppression is a visibility rule only:
 a tip never pauses the game,
 and a tip does not follow the player into a panel.
@@ -612,6 +614,9 @@ would tune the lesson, not redesign it.
 - `src/ui/tutorial_popup.rs`: translucent popup panel above the bottom HUD,
   word wrapping, fade-out, and display-time binding formatting
   via `first_binding_label` (never printing `"None"` for unbound controls).
+- `src/ui/sleep.rs`: requests, withdraws, and retires the *Rest Before the Relay* tip
+  while `rest_before_the_relay` is active on `sleep_at_cot` inside the `nivalis` region,
+  formatted with the current `Control::Interact` binding in `src/ui/tutorial_popup.rs`.
 - `src/ui/power_hud.rs`: the existing separation of gameplay
   visibility from rendering that suppression follows.
 - `src/ui/settings.rs` and `src/config.rs`:

@@ -28,6 +28,7 @@ pub(crate) const LEARN_TO_COOK: &str = "learn_to_cook";
 pub(crate) const WORM_NEST: &str = "worm_nest";
 pub(crate) const SECOND_LIGHT: &str = "second_light";
 pub(crate) const REST_BEFORE_THE_RELAY: &str = "rest_before_the_relay";
+pub(crate) const REST_BEFORE_THE_RELAY_OBJECTIVE: &str = "sleep_at_cot";
 pub(crate) const AUDITOR_MEETING: &str = "auditor_meeting";
 pub(crate) const INN_DEBRIEF: &str = "inn_debrief";
 pub(crate) const GREET_THE_CARAVAN: &str = "greet_the_caravan";

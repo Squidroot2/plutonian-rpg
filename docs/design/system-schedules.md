@@ -359,6 +359,9 @@ and [Respawning](respawning.md) and [Shops](shops.md) for sleep's effects.
   in `TutorialSystems` after `InteractionSystems`, `CombatSystems::Resolve`,
   `ExperienceUpdates`, and `BedSaveSet`
   ([`src/ui/tutorial.rs`](../../src/ui/tutorial.rs)).
+  `SleepPlugin` syncs the *Rest Before the Relay* tip request before `TutorialSystems`
+  and after those same producers ([`src/ui/sleep.rs`](../../src/ui/sleep.rs)),
+  so same-frame beacon restorations, sleep completions, and failed saves update eligibility immediately.
   `SettingsPlugin` applies `TutorialsEnabled` changes to `TutorialTips`
   before `TutorialSystems` in `Update`
   ([`src/ui/settings.rs`](../../src/ui/settings.rs)),
@@ -373,7 +376,7 @@ and [Respawning](respawning.md) and [Shops](shops.md) for sleep's effects.
   and `Loading`, death, and the tutorials preference
   clear every request rather than hiding it.
   Display timers run only while a tip is visible in `Playing`
-  with no menu, dialogue, or settings open,
+  with no menu, dialogue, settings, or level-up banner open,
   so obscured tips keep their remaining reading time;
   `tutorial_popup::refresh` chains immediately after this tick
   to render the visible tip with current bindings

@@ -23,6 +23,7 @@ use crate::{
     dialogue::Dialogue,
     experience::ExperienceUpdates,
     interaction::InteractionSystems,
+    level_up::LevelBanner,
     player::Player,
     quest::QuestJournal,
     save::BedSaveSet,
@@ -214,6 +215,20 @@ impl TutorialTips {
         self.enabled
     }
 
+    /// Whether a request with `id` currently has any live, exhausted, or
+    /// re-arming entry, without mutating change detection.
+    pub(crate) fn has_entry(&self, id: TipId) -> bool {
+        self.entries.iter().any(|entry| entry.request.id == id)
+    }
+
+    /// Whether a request with `id` is currently active or exhausted and can
+    /// be withdrawn into a re-arm cooldown without mutating change detection.
+    pub(crate) fn can_withdraw(&self, id: TipId) -> bool {
+        self.entries.iter().any(|entry| {
+            entry.request.id == id && !matches!(entry.state, TipState::Rearming { .. })
+        })
+    }
+
     /// The visible tip together with its current fade-out opacity in `0.0..=1.0`.
     /// Opacity is derived directly from remaining display time so pausing while
     /// obscured freezes the fade at the exact point where reading stopped.
@@ -361,6 +376,7 @@ fn tick(
     settings: Option<Res<SettingsMenu>>,
     journal: Option<Res<QuestJournal>>,
     dead_player: Query<(), (With<Player>, With<Dead>)>,
+    level_banners: Query<(), With<LevelBanner>>,
     mut tips: ResMut<TutorialTips>,
 ) {
     // Disabled tutorials, session replacement (Loading), and death
@@ -396,10 +412,13 @@ fn tick(
     }
     // Obscured gameplay hides the panel and pauses every timer;
     // requests keep their remaining reading opportunity.
+    // Wait for any active level-up celebration to finish too so
+    // the banner and contextual tip never compete for attention.
     let obscured = *state.get() != GameState::Playing
         || menu.as_deref().is_some_and(PlayerMenu::is_open)
         || dialogue.as_deref().is_some_and(Dialogue::is_open)
-        || settings.as_deref().is_some_and(SettingsMenu::is_open);
+        || settings.as_deref().is_some_and(SettingsMenu::is_open)
+        || level_banners.iter().next().is_some();
     if obscured {
         if tips.visible.is_some() {
             tips.visible = None;
