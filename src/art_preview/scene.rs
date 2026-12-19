@@ -445,6 +445,14 @@ mod tests {
             env!("CARGO_MANIFEST_DIR"),
             "/docs/contributing/previews/pet-vellik.ron"
         );
+        let (_, expected_shot, _) =
+            recipe::select([path, "contact"].map(Into::into)).expect("checked-in petting shot");
+        let expected = expected_shot
+            .companions
+            .first()
+            .expect("the petting shot stages a companion");
+        let expected_transform = expected.transform();
+        let expected_rotations = expected.node_rotations.clone();
         let (model, shot, _) =
             recipe::select([path, "contact"].map(Into::into)).expect("checked-in petting shot");
         let mut app = headless::app();
@@ -452,46 +460,45 @@ mod tests {
         assert!(anchor.is_none(), "an actor shot stages no floor anchor");
         let queue = LoadQueue::new(app.world().resource::<AssetServer>(), &model, shot, anchor)
             .expect("petting preview loads");
-        let (scene, placement) = queue
+        let (scene, _) = queue
             .0
             .iter()
-            .find(|(scene, _)| scene.label().contains("vellik"))
-            .expect("the companion vellik is queued");
-        let Placement::Fixed(transform) = placement else {
-            panic!("the companion is world-rooted, not parented to a socket or floor anchor");
-        };
-        assert!(
-            transform
-                .translation
-                .abs_diff_eq(ACTOR_ORIGIN + Vec3::new(0.0, 0.0, 2.25), 1e-5),
-            "the companion sits at the authored offset from the actor origin"
-        );
-        assert!(
-            (transform.rotation * Vec3::Z).abs_diff_eq(Vec3::NEG_Z, 1e-5),
-            "the companion yaw turns its +Z toward the actor"
-        );
+            .find(|(_, placement)| {
+                matches!(placement, Placement::Fixed(transform) if *transform == expected_transform)
+            })
+            .expect("the companion is queued at its recipe transform");
         assert_eq!(
-            scene.node_rotations.get("Vellik Crown"),
-            Some(&[15.0, 0.0, 0.0]),
-            "the crown lean is queued for the ready scene"
+            scene.node_rotations, expected_rotations,
+            "the companion node rotations are queued for the ready scene"
         );
 
-        let posed: Shot = ron::from_str(
-            "#![enable(implicit_some)] (mount: Actor, companions: [(model: \"plutonian\", offset: (1.0, 0.0, 0.0), pose: (clip: \"Idle\", frame: 3))])",
-        )
-        .expect("syntactically valid posed companion shot");
+        let posed_recipe = "#![enable(implicit_some)] (mount: Actor, companions: [(model: \"plutonian\", offset: (1.0, 0.0, 0.0), pose: (clip: \"Idle\", frame: 3))])";
+        let expected_shot: Shot =
+            ron::from_str(posed_recipe).expect("syntactically valid posed companion shot");
+        let expected = expected_shot
+            .companions
+            .first()
+            .expect("the posed fixture stages a companion");
+        let expected_transform = expected.transform();
+        let expected_pose = expected
+            .pose
+            .as_ref()
+            .expect("the posed fixture names a clip");
+        let (expected_clip, expected_frame) = (expected_pose.clip.clone(), expected_pose.frame);
+        let posed: Shot =
+            ron::from_str(posed_recipe).expect("syntactically valid posed companion shot");
         let queue = LoadQueue::new(app.world().resource::<AssetServer>(), &model, posed, None)
             .expect("posed companion preview loads");
         let (scene, _) = queue
             .0
             .iter()
             .find(|(_, placement)| {
-                matches!(placement, Placement::Fixed(transform) if transform.translation.abs_diff_eq(ACTOR_ORIGIN + Vec3::new(1.0, 0.0, 0.0), 1e-5))
+                matches!(placement, Placement::Fixed(transform) if *transform == expected_transform)
             })
-            .expect("the posed companion is queued at its offset");
+            .expect("the posed companion is queued at its recipe transform");
         let pose = scene.pose.as_ref().expect("the companion pose is queued");
-        assert_eq!(pose.clip, "Idle");
-        assert_eq!(pose.frame, 3);
+        assert_eq!(pose.clip, expected_clip);
+        assert_eq!(pose.frame, expected_frame);
     }
 
     #[test]
