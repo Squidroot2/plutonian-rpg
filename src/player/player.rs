@@ -30,9 +30,9 @@ pub(crate) use super::movement::{
 };
 use super::movement::{FootstepCadence, footsteps};
 pub(crate) use animation::{
-    ACTOR_DEATH_CLIP, ActorVisual, AnimationLibrary, CLIPS, NpcGait, PROFILE_CLIPS,
-    SWORD_SLASH_CLIPS, WEAPON_ARM_BONES, add_weapon_animation_masks, bind_actor_animation,
-    directional_walk_clips, grip_profile, profile_clips,
+    ACTOR_DEATH_CLIP, ActorVisual, AnimationLibrary, CLIPS, NpcGait, PET_VELLIK, PET_VELLIK_CLIP,
+    PROFILE_CLIPS, SWORD_SLASH_CLIPS, WEAPON_ARM_BONES, add_weapon_animation_masks,
+    bind_actor_animation, directional_walk_clips, grip_profile, profile_clips,
 };
 #[cfg(test)]
 pub(crate) use animation::{Gait, PISTOL_MAIN_AIM_CLIP, PISTOL_MAIN_FIRE_CLIP};

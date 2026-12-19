@@ -29,6 +29,7 @@ import gullet_moth
 import inn_cellar
 import musket
 import perimeter
+import pet_vellik
 import powers
 import roach_variants
 import sawjaw
@@ -146,6 +147,7 @@ def character():
     add_shield_animations(rig)
     add_power_animations(rig)
     add_fist_animations(rig)
+    add_pet_vellik_animation(rig)
     save_export('plutonian')
 
 
@@ -876,6 +878,18 @@ def add_fist_locomotion(rig, bases):
 def add_fist_animations(rig):
     add_fist_locomotion(rig, [*fists.LOCOMOTION_BASES, *DIRECTIONAL_WALKS])
     fists.add_punches(rig, key_wrist_pose, new_action, reset_character_pose)
+
+
+def add_pet_vellik_animation(rig):
+    pet_vellik.add_animation(
+        rig,
+        new_action,
+        key_pose,
+        bend_arm,
+        key_arm,
+        key_wrist_rotation,
+        reset_character_pose,
+    )
 
 
 TENT_SOLID = 'Starting tent solid '
@@ -3224,6 +3238,15 @@ def build_fists():
     save_export('plutonian')
 
 
+def build_pet_vellik():
+    bpy.context.preferences.filepaths.save_version = 0
+    bpy.context.preferences.filepaths.file_preview_type = 'NONE'
+    bpy.ops.wm.open_mainfile(filepath=str(ROOT / 'art/plutonian.blend'))
+    rig = next(obj for obj in bpy.context.scene.objects if obj.type == 'ARMATURE')
+    add_pet_vellik_animation(rig)
+    save_export('plutonian')
+
+
 def build_locomotion():
     bpy.context.preferences.filepaths.save_version = 0
     bpy.context.preferences.filepaths.file_preview_type = 'NONE'
@@ -3591,6 +3614,9 @@ ASSET_REGISTRY = (
     ),
     AssetEntry('--locomotion', ('plutonian',), build_locomotion, export_all=False),
     AssetEntry('--fists', ('plutonian',), build_fists, export_selector=True, export_all=False),
+    AssetEntry(
+        '--pet-vellik', ('plutonian',), build_pet_vellik, export_selector=True, export_all=False
+    ),
     AssetEntry('--pillars', ('collision',), add_pillar_collision, export_all=False),
     AssetEntry('--ground', ('outpost', 'collision'), build_grounded_sources, export_all=False),
     AssetEntry('--plutonian-death', ('plutonian',), None, export_only=True, export_all=False),
