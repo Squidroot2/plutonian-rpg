@@ -35,6 +35,8 @@ pub(super) struct Shot {
     pub extra_sockets: Vec<String>,
     #[serde(default)]
     pub effects: Vec<Effect>,
+    #[serde(default)]
+    pub companions: Vec<Companion>,
 }
 
 #[derive(Deserialize)]
@@ -234,6 +236,69 @@ impl Effect {
     }
 }
 
+/// A second world-rooted GLB staged beside the actor on an `Actor` shot.
+/// `offset` is relative to the actor origin in Bevy coordinates (metres, `Y` up),
+/// and `yaw_degrees` rotates the companion's `+Z` around `Y`.
+/// `node_rotations` replaces a named node's local rotation with Euler degrees
+/// (`XYZ`) after the scene is ready, for procedural parts with no sampled clip.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Companion {
+    pub model: String,
+    pub offset: [f32; 3],
+    #[serde(default)]
+    pub yaw_degrees: f32,
+    pub pose: Option<ClipSample>,
+    #[serde(default)]
+    pub node_rotations: BTreeMap<String, [f32; 3]>,
+}
+
+impl Companion {
+    pub(super) fn validate(&self) -> Result<(), String> {
+        if self.model.trim().is_empty() {
+            return Err("A companion model requires a model".into());
+        }
+        if !Vec3::from(self.offset).is_finite() {
+            return Err(format!("Companion {} offset must be finite", self.model));
+        }
+        if !self.yaw_degrees.is_finite() {
+            return Err(format!(
+                "Companion {} yaw_degrees must be finite",
+                self.model
+            ));
+        }
+        if let Some(pose) = &self.pose
+            && pose.clip.trim().is_empty()
+        {
+            return Err(format!(
+                "Companion {} pose requires a named clip",
+                self.model
+            ));
+        }
+        for (node, euler) in &self.node_rotations {
+            if node.trim().is_empty() {
+                return Err(format!(
+                    "Companion {} node rotation requires a node name",
+                    self.model
+                ));
+            }
+            if !Vec3::from(*euler).is_finite() {
+                return Err(format!(
+                    "Companion {} node rotation for {node:?} must be finite",
+                    self.model
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn transform(&self) -> Transform {
+        Transform::from_translation(ACTOR_ORIGIN + Vec3::from(self.offset)).with_rotation(
+            Quat::from_axis_angle(Vec3::Y, self.yaw_degrees.to_radians()),
+        )
+    }
+}
+
 #[derive(Clone, Copy, Deserialize)]
 pub(super) enum View {
     Hand,
@@ -369,6 +434,7 @@ pub(super) fn select(
 }
 
 fn recipe_model(model: String, pickup: Option<String>, shot: &Shot) -> Result<String, String> {
+    validate_companions(shot)?;
     if shot.framing.is_some() && !matches!(shot.mount, Mount::Creature) {
         return Err("The framing fields require a Creature mount".into());
     }
@@ -415,6 +481,19 @@ fn recipe_model(model: String, pickup: Option<String>, shot: &Shot) -> Result<St
         Mount::Ground => pickup.ok_or_else(|| "A Ground shot requires pickup_model".into()),
         _ => Ok(model),
     }
+}
+
+fn validate_companions(shot: &Shot) -> Result<(), String> {
+    if shot.companions.is_empty() {
+        return Ok(());
+    }
+    if !matches!(shot.mount, Mount::Actor) {
+        return Err("Companion models require an Actor mount".into());
+    }
+    for companion in &shot.companions {
+        companion.validate()?;
+    }
+    Ok(())
 }
 
 fn validate_creature_shot(model: &str, shot: &Shot) -> Result<(), String> {
@@ -609,6 +688,105 @@ mod tests {
             let shot: Shot = ron::from_str(&format!("#![enable(implicit_some)] ({fields})"))
                 .expect("syntactically valid interior shot");
             let error = recipe_model(model.into(), None, &shot).expect_err("invalid interior shot");
+            assert!(error.contains(diagnostic), "{error} lacks {diagnostic}");
+        }
+    }
+
+    #[test]
+    fn actor_companions_parse_defaults_transform_and_reject_invalid_fields() {
+        let minimal: Shot = ron::from_str(
+            "#![enable(implicit_some)] (mount: Actor, companions: [(model: \"vellik\", offset: (0.0, 0.0, 2.25))])",
+        )
+        .expect("syntactically valid minimal companion shot");
+        recipe_model(String::new(), None, &minimal).expect("valid minimal companion shot");
+        let companion = minimal
+            .companions
+            .first()
+            .expect("minimal companion is present");
+        assert_eq!(companion.yaw_degrees, 0.0, "yaw defaults to facing +Z");
+        assert!(companion.pose.is_none(), "pose defaults to none");
+        assert!(
+            companion.node_rotations.is_empty(),
+            "node rotations default to none"
+        );
+        assert!(
+            (companion.transform().rotation * Vec3::Z).abs_diff_eq(Vec3::Z, 1e-5),
+            "a default yaw leaves the companion facing +Z"
+        );
+
+        let full: Shot = ron::from_str(
+            "#![enable(implicit_some)] (mount: Actor, companions: [(model: \"vellik\", offset: (0.0, 0.0, 2.25), yaw_degrees: 180.0, pose: (clip: \"PetVellik\", frame: 27), node_rotations: {\"Vellik Crown\": (15.0, 0.0, 0.0)})])",
+        )
+        .expect("syntactically valid full companion shot");
+        recipe_model(String::new(), None, &full).expect("valid full companion shot");
+        let companion = full.companions.first().expect("full companion is present");
+        let transform = companion.transform();
+        assert!(
+            transform
+                .translation
+                .abs_diff_eq(ACTOR_ORIGIN + Vec3::new(0.0, 0.0, 2.25), 1e-5),
+            "the companion offset is relative to the actor origin"
+        );
+        assert!(
+            (transform.rotation * Vec3::Z).abs_diff_eq(Vec3::NEG_Z, 1e-5),
+            "a 180 degree yaw turns the companion's +Z to -Z"
+        );
+        let pose = companion
+            .pose
+            .as_ref()
+            .expect("full companion pose is present");
+        assert_eq!(pose.clip, "PetVellik");
+        assert_eq!(pose.frame, 27);
+        assert_eq!(
+            companion.node_rotations.get("Vellik Crown"),
+            Some(&[15.0, 0.0, 0.0])
+        );
+
+        let companion = "companions: [(model: \"vellik\", offset: (0.0, 0.0, 2.25))]";
+        for (fields, diagnostic) in [
+            (
+                format!(
+                    "mount: Interior, interior: (eye: (0.0, 2.0, -27.0), look_at: (0.0, 2.6, -40.0)), {companion}"
+                ),
+                "require an Actor mount",
+            ),
+            (
+                format!("mount: Socket(\"sword_grip_right\"), {companion}"),
+                "require an Actor mount",
+            ),
+            (
+                format!("mount: Creature, pose: (clip: \"WormIdle\", frame: 0), {companion}"),
+                "require an Actor mount",
+            ),
+            (
+                "mount: Actor, companions: [(model: \"\", offset: (0.0, 0.0, 2.25))]".to_owned(),
+                "requires a model",
+            ),
+            (
+                "mount: Actor, companions: [(model: \"vellik\", offset: (inf, 0.0, 2.25))]".into(),
+                "offset must be finite",
+            ),
+            (
+                "mount: Actor, companions: [(model: \"vellik\", offset: (0.0, 0.0, 2.25), yaw_degrees: inf)]".into(),
+                "yaw_degrees must be finite",
+            ),
+            (
+                "mount: Actor, companions: [(model: \"vellik\", offset: (0.0, 0.0, 2.25), pose: (clip: \"\", frame: 0))]".into(),
+                "requires a named clip",
+            ),
+            (
+                "mount: Actor, companions: [(model: \"vellik\", offset: (0.0, 0.0, 2.25), node_rotations: {\"Vellik Crown\": (inf, 0.0, 0.0)})]".into(),
+                "node rotation for \"Vellik Crown\" must be finite",
+            ),
+            (
+                "mount: Actor, companions: [(model: \"vellik\", offset: (0.0, 0.0, 2.25), node_rotations: {\"\": (0.0, 0.0, 0.0)})]".into(),
+                "requires a node name",
+            ),
+        ] {
+            let shot: Shot = ron::from_str(&format!("#![enable(implicit_some)] ({fields})"))
+                .expect("syntactically valid companion shot");
+            let error =
+                recipe_model(String::new(), None, &shot).expect_err("invalid companion shot");
             assert!(error.contains(diagnostic), "{error} lacks {diagnostic}");
         }
     }

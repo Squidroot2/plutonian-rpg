@@ -1,7 +1,7 @@
 use super::{
     fail, ground,
     pose::SampledPose,
-    recipe::{ACTOR_ORIGIN, Effect, Mount, Pose, Shot, model_path},
+    recipe::{ACTOR_ORIGIN, Companion, Effect, Mount, Pose, Shot, model_path},
 };
 use crate::{
     loading::{CHARACTER_MODEL, OUTPOST_COLLISION_MODEL, OUTPOST_MODEL, PendingScene, scene_ready},
@@ -13,6 +13,7 @@ use bevy::{
     prelude::*,
     world_serialization::WorldInstanceReady,
 };
+use std::collections::BTreeMap;
 
 #[derive(Resource)]
 pub(super) struct LoadQueue(Vec<(Scene, Placement)>);
@@ -83,6 +84,7 @@ impl LoadQueue {
                                 model: gear.model.clone(),
                                 pose: None,
                                 mounts: Vec::new(),
+                                node_rotations: BTreeMap::new(),
                             },
                         }));
                     actor.mounts.push(Attachment {
@@ -112,6 +114,11 @@ impl LoadQueue {
             // The interior root above is the whole shot.
             Mount::Interior => {}
         }
+        for companion in shot.companions {
+            let transform = companion.transform();
+            let scene = Scene::from_companion(server, companion)?;
+            roots.push((scene, Placement::Fixed(transform)));
+        }
         Ok(Self(roots))
     }
 
@@ -125,6 +132,7 @@ struct Scene {
     model: Handle<Gltf>,
     pose: Option<Pose>,
     mounts: Vec<Attachment>,
+    node_rotations: BTreeMap<String, [f32; 3]>,
 }
 
 struct Attachment {
@@ -139,7 +147,17 @@ impl Scene {
             model: server.load(path),
             pose,
             mounts: Vec::new(),
+            node_rotations: BTreeMap::new(),
         }
+    }
+
+    fn from_companion(server: &AssetServer, companion: Companion) -> Result<Self, String> {
+        Ok(Self {
+            model: server.load(model_path(&companion.model)?),
+            pose: companion.pose.map(Pose::from),
+            mounts: Vec::new(),
+            node_rotations: companion.node_rotations,
+        })
     }
 
     fn from_recipe(
@@ -263,6 +281,7 @@ fn attach_and_pose(
     mut scenes: Query<&mut Scene>,
     children: Query<&Children>,
     names: Query<&Name>,
+    mut transforms: Query<&mut Transform>,
     models: Res<Assets<Gltf>>,
     clips: Res<Assets<AnimationClip>>,
     mut graphs: ResMut<Assets<AnimationGraph>>,
@@ -287,6 +306,10 @@ fn attach_and_pose(
             &mut commands,
         )
     {
+        fail(&mut exit, error);
+        return;
+    }
+    if let Err(error) = apply_node_rotations(&scene, descendants(), &names, &mut transforms) {
         fail(&mut exit, error);
         return;
     }
@@ -349,6 +372,41 @@ fn pose_scene(
     Ok(())
 }
 
+/// Replace each named node's local rotation with its Euler `XYZ` degrees.
+/// Runs in the `WorldInstanceReady` observer, so the rotation is in place
+/// before `PendingScene` clears and the capture settles.
+fn apply_node_rotations(
+    scene: &Scene,
+    descendants: impl Iterator<Item = Entity>,
+    names: &Query<&Name>,
+    transforms: &mut Query<&mut Transform>,
+) -> Result<(), String> {
+    if scene.node_rotations.is_empty() {
+        return Ok(());
+    }
+    let descendants: Vec<Entity> = descendants.collect();
+    for (node, euler) in &scene.node_rotations {
+        let Some(entity) = descendants.iter().find(|entity| {
+            names
+                .get(**entity)
+                .is_ok_and(|name| name.as_str() == node.as_str())
+        }) else {
+            return Err(format!("{} has no node {node:?}", scene.label()));
+        };
+        let mut transform = transforms
+            .get_mut(*entity)
+            .map_err(|_| format!("{} node {node:?} has no transform", scene.label()))?;
+        let [x, y, z] = *euler;
+        transform.rotation = Quat::from_euler(
+            EulerRot::XYZ,
+            x.to_radians(),
+            y.to_radians(),
+            z.to_radians(),
+        );
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -379,6 +437,115 @@ mod tests {
                 "the interior model sits at the identity"
             );
         }
+    }
+
+    #[test]
+    fn actor_companion_is_queued_relative_to_the_actor_origin() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/docs/contributing/previews/pet-vellik.ron"
+        );
+        let (model, shot, _) =
+            recipe::select([path, "contact"].map(Into::into)).expect("checked-in petting shot");
+        let mut app = headless::app();
+        let anchor = ground::stage(&mut app, &shot.mount);
+        assert!(anchor.is_none(), "an actor shot stages no floor anchor");
+        let queue = LoadQueue::new(app.world().resource::<AssetServer>(), &model, shot, anchor)
+            .expect("petting preview loads");
+        let (scene, placement) = queue
+            .0
+            .iter()
+            .find(|(scene, _)| scene.label().contains("vellik"))
+            .expect("the companion vellik is queued");
+        let Placement::Fixed(transform) = placement else {
+            panic!("the companion is world-rooted, not parented to a socket or floor anchor");
+        };
+        assert!(
+            transform
+                .translation
+                .abs_diff_eq(ACTOR_ORIGIN + Vec3::new(0.0, 0.0, 2.25), 1e-5),
+            "the companion sits at the authored offset from the actor origin"
+        );
+        assert!(
+            (transform.rotation * Vec3::Z).abs_diff_eq(Vec3::NEG_Z, 1e-5),
+            "the companion yaw turns its +Z toward the actor"
+        );
+        assert_eq!(
+            scene.node_rotations.get("Vellik Crown"),
+            Some(&[15.0, 0.0, 0.0]),
+            "the crown lean is queued for the ready scene"
+        );
+
+        let posed: Shot = ron::from_str(
+            "#![enable(implicit_some)] (mount: Actor, companions: [(model: \"plutonian\", offset: (1.0, 0.0, 0.0), pose: (clip: \"Idle\", frame: 3))])",
+        )
+        .expect("syntactically valid posed companion shot");
+        let queue = LoadQueue::new(app.world().resource::<AssetServer>(), &model, posed, None)
+            .expect("posed companion preview loads");
+        let (scene, _) = queue
+            .0
+            .iter()
+            .find(|(_, placement)| {
+                matches!(placement, Placement::Fixed(transform) if transform.translation.abs_diff_eq(ACTOR_ORIGIN + Vec3::new(1.0, 0.0, 0.0), 1e-5))
+            })
+            .expect("the posed companion is queued at its offset");
+        let pose = scene.pose.as_ref().expect("the companion pose is queued");
+        assert_eq!(pose.clip, "Idle");
+        assert_eq!(pose.frame, 3);
+    }
+
+    #[test]
+    fn companion_node_rotation_leans_the_named_node_after_scene_ready() {
+        let mut app = headless::app();
+        app.init_asset::<StandardMaterial>();
+        app.finish();
+        app.cleanup();
+        let vellik: Handle<Gltf> = app
+            .world()
+            .resource::<AssetServer>()
+            .load("models/vellik.glb");
+        headless::step_until(&mut app, 10_000, |world| {
+            world
+                .resource::<AssetServer>()
+                .is_loaded_with_dependencies(&vellik)
+        });
+        let root = app
+            .world_mut()
+            .resource_scope(|world, models: Mut<Assets<Gltf>>| {
+                Scene {
+                    model: vellik.clone(),
+                    pose: None,
+                    mounts: Vec::new(),
+                    node_rotations: BTreeMap::from([("Vellik Crown".to_owned(), [15.0, 0.0, 0.0])]),
+                }
+                .spawn(&mut world.commands(), &models, Transform::IDENTITY, None)
+                .expect("vellik scene can be spawned")
+            });
+        app.world_mut().flush();
+        headless::step_until(&mut app, 20, |world| {
+            world.get::<PendingScene>(root).is_none()
+        });
+        app.update();
+
+        let mut children = app.world_mut().query::<&Children>();
+        let world = app.world();
+        let children = children.query(world);
+        let crown_entity = children
+            .iter_descendants(root)
+            .find(|entity| {
+                world
+                    .get::<Name>(*entity)
+                    .is_some_and(|name| name.as_str() == "Vellik Crown")
+            })
+            .expect("the spawned vellik has a crown node");
+        let crown = *world
+            .get::<Transform>(crown_entity)
+            .expect("the crown node has a local transform");
+        let expected = Quat::from_rotation_x(15.0_f32.to_radians()) * Vec3::Y;
+        assert!(
+            (crown.rotation * Vec3::Y).abs_diff_eq(expected, 1e-5),
+            "the crown top tilts toward the vellik's local +Z"
+        );
     }
 
     #[test]
@@ -440,6 +607,7 @@ mod tests {
                         model: character.clone(),
                         pose: Some(pose),
                         mounts: Vec::new(),
+                        node_rotations: BTreeMap::new(),
                     }
                     .spawn(&mut world.commands(), &models, Transform::IDENTITY, None)
                     .expect("character scene can be spawned")
