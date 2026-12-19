@@ -22,7 +22,7 @@ pub(crate) use powers::{PowerDefinition, PowerTargeting, Powers};
 pub(crate) use recipes::RecipeStack;
 pub(crate) use recipes::{Recipe, RecipeStation, Recipes};
 #[cfg(test)]
-pub(crate) use skills::{AttributeRequirement, SkillDefinition, SkillPosition, SkillRank};
+pub(crate) use skills::SkillDefinition;
 pub(crate) use skills::{
     MIN_MODIFIER_PERCENT, ModifierGroupDefinition, ModifierPolicy, SkillCondition, SkillEffect,
     SkillModifierTarget, Skills,
@@ -538,4 +538,7 @@ pub(crate) use powers::test_powers;
 #[cfg(test)]
 pub(crate) use recipes::test_recipes;
 #[cfg(test)]
-pub(crate) use skills::test_skills;
+pub(crate) use skills::{
+    SkillBuilder, SkillsBuilder, test_conditional_modifier, test_modifier, test_requirement,
+    test_skill_mut, test_skills,
+};

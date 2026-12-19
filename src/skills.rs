@@ -739,8 +739,9 @@ mod tests {
     use super::*;
     use crate::{
         content::{
-            BackgroundId, ContentId, SkillDefinition, Skills, test_backgrounds, test_items,
-            test_powers, test_recipes, test_skills,
+            BackgroundId, ContentId, SkillBuilder, SkillDefinition, Skills, SkillsBuilder,
+            test_backgrounds, test_conditional_modifier, test_items, test_modifier, test_powers,
+            test_recipes, test_requirement, test_skill_mut, test_skills,
         },
         experience::Experience,
         food::{Meal, MealEffects, PoolBonus},
@@ -1110,76 +1111,66 @@ mod tests {
         assert_eq!(gate.blockers, [SkillViolation::UnknownSkill(missing)]);
     }
 
-    /// A small ring whose beta-gamma-delta triangle is a learned cycle
-    /// once delta's neighbour alpha is left unlearned.
     fn synthetic() -> Skills {
-        let skills: Skills = ron::from_str(
-            r#"(
-                centre: (x: 0.0, y: 0.0),
-                centre_links: ["alpha"],
-                modifier_groups: [
-                    (id: "movement_speed", target: MovementSpeed, policy: Additive),
-                    (id: "melee_damage", target: MeleeDamage, policy: Additive),
-                    (id: "ranged_damage", target: RangedDamage, policy: Additive),
-                    (id: "power_cost", target: PowerCost, policy: Additive),
-                ],
-                skills: [
-                    (
-                        id: "alpha",
-                        name: "Alpha",
-                        description: "Centre entry perk.",
-                        position: (x: 0.0, y: 3.0),
-                        ranks: [(
-                            description: "Rank one.",
-                            requirements: [(attribute: Strength, minimum: 5)],
-                            effects: [Modifier(target: MovementSpeed, group: "movement_speed", percent: 5)],
-                        )],
-                    ),
-                    (
-                        id: "beta",
-                        name: "Beta",
-                        description: "Cycle perk.",
-                        position: (x: 3.0, y: 0.0),
-                        ranks: [(
-                            description: "Rank one.",
-                            requirements: [(attribute: Strength, minimum: 5)],
-                            effects: [Modifier(target: MeleeDamage, group: "melee_damage", percent: 5)],
-                        )],
-                    ),
-                    (
-                        id: "gamma",
-                        name: "Gamma",
-                        description: "Cycle perk.",
-                        position: (x: 0.0, y: -3.0),
-                        ranks: [(
-                            description: "Rank one.",
-                            requirements: [(attribute: Strength, minimum: 5)],
-                            effects: [Modifier(target: RangedDamage, group: "ranged_damage", percent: 5)],
-                        )],
-                    ),
-                    (
-                        id: "delta",
-                        name: "Delta",
-                        description: "Cycle perk.",
-                        position: (x: -3.0, y: 0.0),
-                        ranks: [(
-                            description: "Rank one.",
-                            requirements: [(attribute: Strength, minimum: 5)],
-                            effects: [Modifier(target: PowerCost, group: "power_cost", percent: -5)],
-                        )],
-                    ),
-                ],
-                links: [
-                    (from: "alpha", to: "delta"),
-                    (from: "delta", to: "beta"),
-                    (from: "beta", to: "gamma"),
-                    (from: "gamma", to: "delta"),
-                ],
-            )"#,
-        )
-        .expect("synthetic skill graph parses");
-        skills.validate().expect("synthetic skill graph is valid");
-        skills
+        SkillsBuilder::new()
+            .centre_link("alpha")
+            .modifier_group(
+                "movement_speed",
+                SkillModifierTarget::MovementSpeed,
+                ModifierPolicy::Additive,
+            )
+            .modifier_group(
+                "melee_damage",
+                SkillModifierTarget::MeleeDamage,
+                ModifierPolicy::Additive,
+            )
+            .modifier_group(
+                "ranged_damage",
+                SkillModifierTarget::RangedDamage,
+                ModifierPolicy::Additive,
+            )
+            .modifier_group(
+                "power_cost",
+                SkillModifierTarget::PowerCost,
+                ModifierPolicy::Additive,
+            )
+            .skill(SkillBuilder::new("alpha").rank(
+                vec![test_requirement(AttributeId::Strength, 5)],
+                vec![test_modifier(
+                    SkillModifierTarget::MovementSpeed,
+                    "movement_speed",
+                    5,
+                )],
+            ))
+            .skill(SkillBuilder::new("beta").rank(
+                vec![test_requirement(AttributeId::Strength, 5)],
+                vec![test_modifier(
+                    SkillModifierTarget::MeleeDamage,
+                    "melee_damage",
+                    5,
+                )],
+            ))
+            .skill(SkillBuilder::new("gamma").rank(
+                vec![test_requirement(AttributeId::Strength, 5)],
+                vec![test_modifier(
+                    SkillModifierTarget::RangedDamage,
+                    "ranged_damage",
+                    5,
+                )],
+            ))
+            .skill(SkillBuilder::new("delta").rank(
+                vec![test_requirement(AttributeId::Strength, 5)],
+                vec![test_modifier(
+                    SkillModifierTarget::PowerCost,
+                    "power_cost",
+                    -5,
+                )],
+            ))
+            .link("alpha", "delta")
+            .link("delta", "beta")
+            .link("beta", "gamma")
+            .link("gamma", "delta")
+            .build_validated()
     }
 
     #[test]
@@ -1419,193 +1410,126 @@ mod tests {
     }
 
     fn modifier_fixture() -> Skills {
-        let skills: Skills = ron::from_str(
-            r#"(
-                centre: (x: 0.0, y: 0.0),
-                centre_links: ["stride", "steady", "heft", "ward"],
-                modifier_groups: [
-                    (id: "speed_add", target: MovementSpeed, policy: Additive, min_percent: Some(-50), max_percent: Some(25)),
-                    (id: "speed_aim", target: MovementSpeed, policy: Multiplicative, min_percent: Some(-40), max_percent: Some(10)),
-                    (id: "melee_add", target: MeleeDamage, policy: Additive, min_percent: Some(-50), max_percent: Some(50)),
-                    (id: "melee_stance", target: MeleeDamage, policy: Strongest, min_percent: Some(-30), max_percent: Some(20)),
-                    (id: "ranged_mul", target: RangedDamage, policy: Multiplicative, min_percent: Some(-40), max_percent: Some(40)),
-                    (id: "power_strong", target: PowerCost, policy: Strongest, min_percent: Some(-50), max_percent: Some(-5)),
-                ],
-                skills: [
-                    (
-                        id: "stride",
-                        name: "Stride",
-                        description: "Unconditional movement speed perk.",
-                        position: (x: 0.0, y: 3.0),
-                        ranks: [
-                            (
-                                description: "Rank one.",
-                                requirements: [(attribute: Endurance, minimum: 5)],
-                                effects: [Modifier(target: MovementSpeed, group: "speed_add", percent: 5)],
-                            ),
-                            (
-                                description: "Rank two.",
-                                requirements: [(attribute: Endurance, minimum: 10)],
-                                effects: [Modifier(target: MovementSpeed, group: "speed_add", percent: 12)],
-                            ),
-                        ],
-                    ),
-                    (
-                        id: "swift",
-                        name: "Swift",
-                        description: "Composing movement speed perk.",
-                        position: (x: 2.0, y: 3.0),
-                        ranks: [(
-                            description: "Rank one.",
-                            requirements: [(attribute: Agility, minimum: 5)],
-                            effects: [Modifier(target: MovementSpeed, group: "speed_add", percent: 8)],
+        SkillsBuilder::new()
+            .centre_links(&["stride", "steady", "heft", "ward"])
+            .capped_modifier_group(
+                "speed_add",
+                SkillModifierTarget::MovementSpeed,
+                ModifierPolicy::Additive,
+                -50,
+                25,
+            )
+            .capped_modifier_group(
+                "speed_aim",
+                SkillModifierTarget::MovementSpeed,
+                ModifierPolicy::Multiplicative,
+                -40,
+                10,
+            )
+            .capped_modifier_group(
+                "melee_add",
+                SkillModifierTarget::MeleeDamage,
+                ModifierPolicy::Additive,
+                -50,
+                50,
+            )
+            .capped_modifier_group(
+                "melee_stance",
+                SkillModifierTarget::MeleeDamage,
+                ModifierPolicy::Strongest,
+                -30,
+                20,
+            )
+            .capped_modifier_group(
+                "ranged_mul",
+                SkillModifierTarget::RangedDamage,
+                ModifierPolicy::Multiplicative,
+                -40,
+                40,
+            )
+            .capped_modifier_group(
+                "power_strong",
+                SkillModifierTarget::PowerCost,
+                ModifierPolicy::Strongest,
+                -50,
+                -5,
+            )
+            .skill(
+                SkillBuilder::new("stride")
+                    .rank(
+                        vec![test_requirement(AttributeId::Endurance, 5)],
+                        vec![test_modifier(
+                            SkillModifierTarget::MovementSpeed,
+                            "speed_add",
+                            5,
+                        )],
+                    )
+                    .rank(
+                        vec![test_requirement(AttributeId::Endurance, 10)],
+                        vec![test_modifier(
+                            SkillModifierTarget::MovementSpeed,
+                            "speed_add",
+                            12,
                         )],
                     ),
-                    (
-                        id: "steady",
-                        name: "Steady",
-                        description: "Conditional benefit and drawback.",
-                        position: (x: 3.0, y: 0.0),
-                        ranks: [(
-                            description: "Rank one.",
-                            requirements: [(attribute: Marksmanship, minimum: 5)],
-                            effects: [
-                                Modifier(
-                                    target: RangedDamage,
-                                    group: "ranged_mul",
-                                    percent: 15,
-                                    conditions: [Stationary],
-                                ),
-                                Modifier(
-                                    target: MovementSpeed,
-                                    group: "speed_aim",
-                                    percent: -20,
-                                    conditions: [Aiming],
-                                ),
-                            ],
-                        )],
+            )
+            .skill(SkillBuilder::new("swift").rank(
+                vec![test_requirement(AttributeId::Agility, 5)],
+                vec![test_modifier(
+                    SkillModifierTarget::MovementSpeed,
+                    "speed_add",
+                    8,
+                )],
+            ))
+            .skill(SkillBuilder::new("steady").rank(
+                vec![test_requirement(AttributeId::Marksmanship, 5)],
+                vec![
+                    test_conditional_modifier(
+                        SkillModifierTarget::RangedDamage,
+                        "ranged_mul",
+                        15,
+                        vec![SkillCondition::Stationary],
                     ),
-                    (
-                        id: "heft",
-                        name: "Heft",
-                        description: "Weapon-conditioned melee perk.",
-                        position: (x: 0.0, y: -3.0),
-                        ranks: [(
-                            description: "Rank one.",
-                            requirements: [(attribute: Strength, minimum: 5)],
-                            effects: [
-                                Modifier(
-                                    target: MeleeDamage,
-                                    group: "melee_add",
-                                    percent: 10,
-                                    conditions: [WeaponHandedness(TwoHanded)],
-                                ),
-                                Modifier(
-                                    target: MeleeDamage,
-                                    group: "melee_stance",
-                                    percent: 8,
-                                    conditions: [WeaponKind(Staff)],
-                                ),
-                            ],
-                        )],
-                    ),
-                    (
-                        id: "ward",
-                        name: "Ward",
-                        description: "Aim-only power discount.",
-                        position: (x: -3.0, y: 0.0),
-                        ranks: [(
-                            description: "Rank one.",
-                            requirements: [(attribute: Focus, minimum: 5)],
-                            effects: [
-                                Modifier(
-                                    target: PowerCost,
-                                    group: "power_strong",
-                                    percent: -10,
-                                    conditions: [Aiming],
-                                ),
-                            ],
-                        )],
+                    test_conditional_modifier(
+                        SkillModifierTarget::MovementSpeed,
+                        "speed_aim",
+                        -20,
+                        vec![SkillCondition::Aiming],
                     ),
                 ],
-                links: [(from: "stride", to: "swift")],
-            )"#,
-        )
-        .expect("modifier fixture parses");
-        skills.validate().expect("modifier fixture is valid");
-        skills
-    }
-
-    fn policy_skill(
-        id: &str,
-        position: (f32, f32),
-        target: SkillModifierTarget,
-        group: &str,
-        percent: i32,
-        conditions: Vec<SkillCondition>,
-    ) -> crate::content::SkillDefinition {
-        crate::content::SkillDefinition {
-            id: ContentId::new(id),
-            name: id.to_string(),
-            description: "Policy test perk.".to_string(),
-            position: crate::content::SkillPosition {
-                x: position.0,
-                y: position.1,
-            },
-            ranks: vec![crate::content::SkillRank {
-                description: "Rank one.".to_string(),
-                requirements: vec![crate::content::AttributeRequirement {
-                    attribute: AttributeId::Strength,
-                    minimum: 5,
-                }],
-                effects: vec![SkillEffect::Modifier {
-                    target,
-                    group: ContentId::new(group),
-                    percent,
-                    conditions,
-                }],
-            }],
-        }
-    }
-
-    fn policy_groups() -> Vec<ModifierGroupDefinition> {
-        vec![
-            ModifierGroupDefinition {
-                id: ContentId::new("add_capped"),
-                target: SkillModifierTarget::MeleeDamage,
-                policy: ModifierPolicy::Additive,
-                min_percent: Some(-25),
-                max_percent: Some(20),
-            },
-            ModifierGroupDefinition {
-                id: ContentId::new("add_floor"),
-                target: SkillModifierTarget::RangedDamage,
-                policy: ModifierPolicy::Additive,
-                min_percent: None,
-                max_percent: None,
-            },
-            ModifierGroupDefinition {
-                id: ContentId::new("mul_primary"),
-                target: SkillModifierTarget::MovementSpeed,
-                policy: ModifierPolicy::Multiplicative,
-                min_percent: Some(-20),
-                max_percent: Some(30),
-            },
-            ModifierGroupDefinition {
-                id: ContentId::new("mul_secondary"),
-                target: SkillModifierTarget::MovementSpeed,
-                policy: ModifierPolicy::Multiplicative,
-                min_percent: None,
-                max_percent: None,
-            },
-            ModifierGroupDefinition {
-                id: ContentId::new("strong_cost"),
-                target: SkillModifierTarget::PowerCost,
-                policy: ModifierPolicy::Strongest,
-                min_percent: Some(-30),
-                max_percent: Some(15),
-            },
-        ]
+            ))
+            .skill(SkillBuilder::new("heft").rank(
+                vec![test_requirement(AttributeId::Strength, 5)],
+                vec![
+                    test_conditional_modifier(
+                        SkillModifierTarget::MeleeDamage,
+                        "melee_add",
+                        10,
+                        vec![SkillCondition::WeaponHandedness(
+                            crate::equipment::Handedness::TwoHanded,
+                        )],
+                    ),
+                    test_conditional_modifier(
+                        SkillModifierTarget::MeleeDamage,
+                        "melee_stance",
+                        8,
+                        vec![SkillCondition::WeaponKind(
+                            crate::equipment::WeaponKind::Staff,
+                        )],
+                    ),
+                ],
+            ))
+            .skill(SkillBuilder::new("ward").rank(
+                vec![test_requirement(AttributeId::Focus, 5)],
+                vec![test_conditional_modifier(
+                    SkillModifierTarget::PowerCost,
+                    "power_strong",
+                    -10,
+                    vec![SkillCondition::Aiming],
+                )],
+            ))
+            .link("stride", "swift")
+            .build_validated()
     }
 
     fn policy_fixture() -> Skills {
@@ -1613,111 +1537,48 @@ mod tests {
         let s = SkillCondition::Stationary;
         let a = SkillCondition::Aiming;
         let specs = [
-            ("add_a", (0.0, 4.0), MeleeDamage, "add_capped", 30, vec![]),
-            ("add_b", (2.0, 4.0), MeleeDamage, "add_capped", 5, vec![]),
-            (
-                "add_drawback",
-                (4.0, 4.0),
-                MeleeDamage,
-                "add_capped",
-                -20,
-                vec![a],
-            ),
-            (
-                "add_unbounded_a",
-                (6.0, 4.0),
-                RangedDamage,
-                "add_floor",
-                -70,
-                vec![],
-            ),
-            (
-                "add_unbounded_b",
-                (8.0, 4.0),
-                RangedDamage,
-                "add_floor",
-                -50,
-                vec![],
-            ),
-            (
-                "mul_a",
-                (0.0, -4.0),
-                MovementSpeed,
-                "mul_primary",
-                20,
-                vec![],
-            ),
-            (
-                "mul_b",
-                (2.0, -4.0),
-                MovementSpeed,
-                "mul_primary",
-                20,
-                vec![],
-            ),
-            (
-                "mul_extra",
-                (4.0, -4.0),
-                MovementSpeed,
-                "mul_secondary",
-                -10,
-                vec![],
-            ),
-            (
-                "str_neg_small",
-                (-4.0, 0.0),
-                PowerCost,
-                "strong_cost",
-                -5,
-                vec![],
-            ),
-            (
-                "str_neg_big",
-                (-4.0, 2.0),
-                PowerCost,
-                "strong_cost",
-                -15,
-                vec![],
-            ),
-            (
-                "str_pos_tie",
-                (-4.0, -2.0),
-                PowerCost,
-                "strong_cost",
-                10,
-                vec![s],
-            ),
-            (
-                "str_neg_tie",
-                (-6.0, -2.0),
-                PowerCost,
-                "strong_cost",
-                -10,
-                vec![s],
-            ),
-            (
-                "str_cap",
-                (-6.0, 2.0),
-                PowerCost,
-                "strong_cost",
-                -45,
-                vec![a],
-            ),
+            ("add_a", MeleeDamage, "add_capped", 30, vec![]),
+            ("add_b", MeleeDamage, "add_capped", 5, vec![]),
+            ("add_drawback", MeleeDamage, "add_capped", -20, vec![a]),
+            ("add_unbounded_a", RangedDamage, "add_floor", -70, vec![]),
+            ("add_unbounded_b", RangedDamage, "add_floor", -50, vec![]),
+            ("mul_a", MovementSpeed, "mul_primary", 20, vec![]),
+            ("mul_b", MovementSpeed, "mul_primary", 20, vec![]),
+            ("mul_extra", MovementSpeed, "mul_secondary", -10, vec![]),
+            ("str_neg_small", PowerCost, "strong_cost", -5, vec![]),
+            ("str_neg_big", PowerCost, "strong_cost", -15, vec![]),
+            ("str_pos_tie", PowerCost, "strong_cost", 10, vec![s]),
+            ("str_neg_tie", PowerCost, "strong_cost", -10, vec![s]),
+            ("str_cap", PowerCost, "strong_cost", -45, vec![a]),
         ];
-        let skills = Skills {
-            centre: crate::content::SkillPosition { x: 0.0, y: 0.0 },
-            centre_links: specs.iter().map(|spec| ContentId::new(spec.0)).collect(),
-            modifier_groups: policy_groups(),
-            skills: specs
-                .into_iter()
-                .map(|(id, pos, target, group, percent, conditions)| {
-                    policy_skill(id, pos, target, group, percent, conditions)
-                })
-                .collect(),
-            links: Vec::new(),
-        };
-        skills.validate().expect("policy fixture is valid");
-        skills
+        let mut builder = SkillsBuilder::new()
+            .capped_modifier_group("add_capped", MeleeDamage, ModifierPolicy::Additive, -25, 20)
+            .modifier_group("add_floor", RangedDamage, ModifierPolicy::Additive)
+            .capped_modifier_group(
+                "mul_primary",
+                MovementSpeed,
+                ModifierPolicy::Multiplicative,
+                -20,
+                30,
+            )
+            .modifier_group(
+                "mul_secondary",
+                MovementSpeed,
+                ModifierPolicy::Multiplicative,
+            )
+            .capped_modifier_group("strong_cost", PowerCost, ModifierPolicy::Strongest, -30, 15);
+        for (id, target, group, percent, conditions) in specs {
+            let effect = if conditions.is_empty() {
+                test_modifier(target, group, percent)
+            } else {
+                test_conditional_modifier(target, group, percent, conditions)
+            };
+            builder = builder.centre_link(id).skill(SkillBuilder::new(id).rank(
+                vec![test_requirement(AttributeId::Strength, 5)],
+                vec![effect],
+            ));
+        }
+        builder.build_validated()
     }
 
     #[test]
@@ -2230,37 +2091,50 @@ mod tests {
         let max_rank =
             u8::try_from(skill(&base, "stride").max_rank()).expect("fixture rank count fits in u8");
 
-        let mut duplicate_group = base.clone();
-        duplicate_group
-            .modifier_groups
-            .push(ModifierGroupDefinition {
-                id: ContentId::new("speed_add"),
-                target: SkillModifierTarget::MovementSpeed,
-                policy: ModifierPolicy::Strongest,
-                min_percent: None,
-                max_percent: None,
-            });
+        // Built unvalidated so the duplicate reaches `derive` itself.
+        let duplicate_group = SkillsBuilder::new()
+            .centre_link("stride")
+            .modifier_group(
+                "speed_add",
+                SkillModifierTarget::MovementSpeed,
+                ModifierPolicy::Additive,
+            )
+            .modifier_group(
+                "speed_add",
+                SkillModifierTarget::MovementSpeed,
+                ModifierPolicy::Strongest,
+            )
+            .skill(SkillBuilder::new("stride").rank(
+                vec![test_requirement(AttributeId::Strength, 5)],
+                vec![test_modifier(
+                    SkillModifierTarget::MovementSpeed,
+                    "speed_add",
+                    5,
+                )],
+            ))
+            .build();
         let mut missing_group = base.clone();
         missing_group.modifier_groups.clear();
         let mut mismatched_target = base.clone();
         mismatched_target.modifier_groups[0].target = SkillModifierTarget::MeleeDamage;
         let mut zero_percent = base.clone();
-        zero_percent.skills[0].ranks[0].effects[0] = SkillEffect::Modifier {
+        test_skill_mut(&mut zero_percent, "stride").ranks[0].effects[0] = SkillEffect::Modifier {
             target: SkillModifierTarget::MovementSpeed,
             group: ContentId::new("speed_add"),
             percent: 0,
             conditions: Vec::new(),
         };
         let mut conflicting_conditions = base.clone();
-        conflicting_conditions.skills[0].ranks[0].effects[0] = SkillEffect::Modifier {
-            target: SkillModifierTarget::MovementSpeed,
-            group: ContentId::new("speed_add"),
-            percent: 5,
-            conditions: vec![
-                SkillCondition::WeaponHandedness(crate::equipment::Handedness::OneHanded),
-                SkillCondition::WeaponKind(crate::equipment::WeaponKind::Spear),
-            ],
-        };
+        test_skill_mut(&mut conflicting_conditions, "stride").ranks[0].effects[0] =
+            SkillEffect::Modifier {
+                target: SkillModifierTarget::MovementSpeed,
+                group: ContentId::new("speed_add"),
+                percent: 5,
+                conditions: vec![
+                    SkillCondition::WeaponHandedness(crate::equipment::Handedness::OneHanded),
+                    SkillCondition::WeaponKind(crate::equipment::WeaponKind::Spear),
+                ],
+            };
 
         let stride_rank_one = SkillRanks::default().with_rank(stride, 1);
         for (label, catalog, ranks, expected) in [
