@@ -213,12 +213,23 @@ This keeps a defeated guard's checkpoint pose and remaining weapon loot through 
 
 The skill catalog is one record with a `centre` position,
 a `centre_links` list naming the entry perks that touch the centre,
+a `modifier_groups` list defining combination rules for passive modifiers,
 a `skills` list, and a `links` list of undirected connections.
 Each link is authored once as `(from: "footwork", to: "skirmisher")`;
 both endpoints then count as each other's neighbours,
 regardless of positions or catalog order.
 Every skill must be reachable from the centre through centre links and links,
 so a ring of perks can be entered from either neighbouring branch.
+
+Each entry in `modifier_groups` names a unique `id`,
+one `target`,
+a `policy` (`Additive`, `Multiplicative`, or `Strongest`),
+and optional `min_percent` and `max_percent` caps within the modifier bounds.
+Within a group, active modifiers combine under its policy before its caps apply;
+`Strongest` keeps the largest magnitude and resolves exact opposite-sign ties to the positive value.
+Distinct groups affecting the same target compose multiplicatively in group-ID order,
+so catalog order never changes the derived result.
+An inactive group contributes no modifier and is never clamped.
 
 Each skill, called a perk in [`skill-trees.md`](skill-trees.md),
 has a stable ID, a name, a description, a `position: (x:, y:)` in layout units,
@@ -239,19 +250,22 @@ and each minimum within the attribute rank range
 Meeting a requirement checks the permanent rank without spending it.
 
 A rank's `effects` list holds typed effects such as
-`Modifier(target: MeleeDamage, percent: 5)`,
+`Modifier(target: MeleeDamage, group: "melee_damage", percent: 5)`,
 where a negative percent is a drawback or a cheaper cost.
+Each modifier must name a declared `group` whose `target` matches its own.
+The optional `conditions` list defaults to empty (unconditional)
+and may require `Stationary`, `Aiming`, `WeaponHandedness(...)`, or `WeaponKind(...)`;
+all listed conditions must hold,
+and repeated or conflicting weapon conditions are rejected.
 The supported targets are `MeleeDamage`, `RangedDamage`, `PowerCost`, and `MovementSpeed`;
 a percent must be non-zero and within the modifier bounds
 (`MIN_MODIFIER_PERCENT`/`MAX_MODIFIER_PERCENT`
 in [`src/content/skills.rs`](../../src/content/skills.rs)).
-Naming any other effect variant or target,
+Naming any other effect variant, target, policy, or condition,
 or adding a field a variant does not declare, fails to load,
 which is how unsupported effects are rejected.
-Effects are catalog data only for now:
-no mechanic applies them and perks cannot be bought yet,
-so unfinished effects stay out of player purchases
-until the progression and perk mechanics land.
+Confirmed ranks derive typed passive modifier capabilities for the player,
+while each owning mechanic applies them and keeps its own bounds.
 
 ```ron
 (
@@ -263,7 +277,7 @@ until the progression and perk mechanics land.
         (
             description: "Move 5% faster.",
             requirements: [(attribute: Strength, minimum: 5)],
-            effects: [Modifier(target: MovementSpeed, percent: 5)],
+            effects: [Modifier(target: MovementSpeed, group: "movement_speed", percent: 5)],
         ),
     ],
 ),
@@ -272,9 +286,12 @@ until the progression and perk mechanics land.
 Connect the new perk by adding undirected pairs to `links`,
 and add its ID to `centre_links` only if it touches the centre directly.
 Boot, save catalog loading and `plutonian-validate` all reject
-duplicate IDs, missing link or centre-link endpoints,
+duplicate IDs, duplicate or conflicting modifier groups,
+invalid group references or target mismatches,
+out-of-range group caps,
+missing link or centre-link endpoints,
 skills unreachable from the centre, invalid rank data,
-unsupported effects, and invalid or overlapping positions.
+unsupported effects or conditions, and invalid or overlapping positions.
 
 ## Checkpoints
 

@@ -311,6 +311,7 @@ fn add_game_plugins(
             crossing::CrossingPlugin,
             worm_nest::WormNestPlugin,
         ))
+        .add_plugins(skills::SkillsPlugin)
         .add_plugins(inn_cellar::InnCellarPlugin);
 }
 

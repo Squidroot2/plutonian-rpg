@@ -12,9 +12,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use bevy::prelude::*;
 
 use crate::{
-    attributes::{AttributeId, AttributeRanks},
-    content::{ContentId, Skills},
+    GameState,
+    attributes::{AttributeId, AttributeRanks, AttributeUpdates},
+    content::{
+        ContentId, MIN_MODIFIER_PERCENT, ModifierGroupDefinition, ModifierPolicy, SkillCondition,
+        SkillEffect, SkillModifierTarget, Skills,
+    },
+    equipment::WeaponKind,
     level::{Level, MAX_LEVEL},
+    player::Player,
 };
 
 /// Confirmed Orbit ranks owned by the player, keyed by stable skill ID.
@@ -389,6 +395,342 @@ pub(crate) fn validate_learned_build(
         Ok(())
     } else {
         Err(violations)
+    }
+}
+
+/// Facts supplied by the action evaluating passive skill modifiers.
+/// Unset defaults match only unconditional modifiers, so conditional
+/// benefits and drawbacks stay inactive unless the owning action provides
+/// the facts they depend on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[allow(
+    dead_code,
+    reason = "action sites supply these facts in melee (#790), ranged (#791), powers (#792), and crafting (#794)"
+)]
+pub(crate) struct SkillContext {
+    pub(crate) stationary: bool,
+    pub(crate) aiming: bool,
+    pub(crate) weapon_kind: Option<WeaponKind>,
+}
+
+fn condition_matches(condition: SkillCondition, context: &SkillContext) -> bool {
+    match condition {
+        SkillCondition::Stationary => context.stationary,
+        SkillCondition::Aiming => context.aiming,
+        SkillCondition::WeaponHandedness(handedness) => context
+            .weapon_kind
+            .is_some_and(|kind| kind.handedness() == handedness),
+        SkillCondition::WeaponKind(kind) => context.weapon_kind == Some(kind),
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct CompiledConditional {
+    percent: i32,
+    conditions: Vec<SkillCondition>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct CompiledGroup {
+    policy: ModifierPolicy,
+    min_percent: Option<i32>,
+    max_percent: Option<i32>,
+    /// Unclamped unconditional modifiers sorted ascending by percent so
+    /// combination does not depend on catalog order and drawbacks cancel
+    /// before group caps apply.
+    unconditional: Vec<i32>,
+    /// Conditional modifiers from the current confirmed ranks, sorted
+    /// canonically so evaluation does not depend on catalog order.
+    conditional: Vec<CompiledConditional>,
+}
+
+impl CompiledGroup {
+    fn new(definition: &ModifierGroupDefinition) -> Self {
+        Self {
+            policy: definition.policy,
+            min_percent: definition.min_percent,
+            max_percent: definition.max_percent,
+            unconditional: Vec::new(),
+            conditional: Vec::new(),
+        }
+    }
+
+    fn sort(&mut self) {
+        self.unconditional.sort_unstable();
+        for modifier in &mut self.conditional {
+            modifier.conditions.sort_unstable();
+        }
+        self.conditional.sort();
+    }
+
+    fn evaluate(&self, context: Option<&SkillContext>) -> f64 {
+        let mut conditional_index = 0;
+        let next_matching = |index: &mut usize| -> Option<i32> {
+            let context = context?;
+            while let Some(modifier) = self.conditional.get(*index) {
+                *index += 1;
+                if modifier
+                    .conditions
+                    .iter()
+                    .all(|&condition| condition_matches(condition, context))
+                {
+                    return Some(modifier.percent);
+                }
+            }
+            None
+        };
+        match self.policy {
+            ModifierPolicy::Additive => {
+                let mut total = 0i64;
+                let mut any = !self.unconditional.is_empty();
+                for &percent in &self.unconditional {
+                    total += i64::from(percent);
+                }
+                while let Some(percent) = next_matching(&mut conditional_index) {
+                    total += i64::from(percent);
+                    any = true;
+                }
+                if !any {
+                    return 1.0;
+                }
+                percent_to_factor(clamp_i64(total, self.min_percent, self.max_percent))
+            }
+            ModifierPolicy::Multiplicative => {
+                // Merge both percent-sorted slices without allocating so the
+                // multiplication order stays identical across catalog orders.
+                let mut unconditional_index = 0;
+                let mut next_cond = next_matching(&mut conditional_index);
+                let mut product = 1.0f64;
+                let mut any = false;
+                loop {
+                    let next_percent = match (
+                        self.unconditional.get(unconditional_index).copied(),
+                        next_cond,
+                    ) {
+                        (Some(u), Some(c)) if u <= c => {
+                            unconditional_index += 1;
+                            u
+                        }
+                        (_, Some(c)) => {
+                            next_cond = next_matching(&mut conditional_index);
+                            c
+                        }
+                        (Some(u), None) => {
+                            unconditional_index += 1;
+                            u
+                        }
+                        (None, None) => break,
+                    };
+                    product *= 1.0 + f64::from(next_percent) / 100.0;
+                    any = true;
+                }
+                if !any {
+                    return 1.0;
+                }
+                clamp_factor(product, self.min_percent, self.max_percent)
+            }
+            ModifierPolicy::Strongest => {
+                let mut strongest: Option<i32> = None;
+                let pick = |best: &mut Option<i32>, percent: i32| {
+                    let replace = best.is_none_or(|current| {
+                        (percent.unsigned_abs(), percent) > (current.unsigned_abs(), current)
+                    });
+                    if replace {
+                        *best = Some(percent);
+                    }
+                };
+                for &percent in &self.unconditional {
+                    pick(&mut strongest, percent);
+                }
+                while let Some(percent) = next_matching(&mut conditional_index) {
+                    pick(&mut strongest, percent);
+                }
+                let Some(strongest) = strongest else {
+                    return 1.0;
+                };
+                percent_to_factor(clamp_i64(
+                    i64::from(strongest),
+                    self.min_percent,
+                    self.max_percent,
+                ))
+            }
+        }
+    }
+}
+
+fn clamp_i64(value: i64, min_percent: Option<i32>, max_percent: Option<i32>) -> i64 {
+    let mut clamped = value;
+    if let Some(min) = min_percent {
+        clamped = clamped.max(i64::from(min));
+    }
+    if let Some(max) = max_percent {
+        clamped = clamped.min(i64::from(max));
+    }
+    clamped
+}
+
+fn percent_to_factor(percent: i64) -> f64 {
+    let floored = percent.max(i64::from(MIN_MODIFIER_PERCENT));
+    let bounded = i32::try_from(floored).unwrap_or(i32::MAX);
+    (1.0 + f64::from(bounded) / 100.0).max(0.0)
+}
+
+fn clamp_factor(product: f64, min_percent: Option<i32>, max_percent: Option<i32>) -> f64 {
+    let mut clamped = product;
+    if let Some(min) = min_percent {
+        clamped = clamped.max(1.0 + f64::from(min) / 100.0);
+    }
+    if let Some(max) = max_percent {
+        clamped = clamped.min(1.0 + f64::from(max) / 100.0);
+    }
+    clamped.max(0.0)
+}
+
+/// Passive modifier capabilities compiled from the player's confirmed
+/// [`SkillRanks`] against the [`Skills`] catalog.
+///
+/// Only the current rank of each learned perk contributes, so upgrading a
+/// perk replaces its previous rank's effects and rebuilding never doubles a
+/// bonus. Distinct modifier groups for the same target compose
+/// multiplicatively in stable group-ID order. Owning mechanics keep their
+/// own bounds, and NPCs never carry this component.
+#[derive(Component, Clone, Debug, Default, PartialEq)]
+pub(crate) struct SkillModifiers {
+    groups: BTreeMap<SkillModifierTarget, BTreeMap<ContentId, CompiledGroup>>,
+    unconditional: BTreeMap<SkillModifierTarget, f64>,
+}
+
+impl SkillModifiers {
+    /// Compile confirmed `ranks` against `catalog`, rejecting unknown
+    /// skills, over-cap ranks, conflicting modifier group policies, invalid
+    /// group references, out-of-range or zero percents, and repeated or
+    /// conflicting conditions.
+    pub(crate) fn derive(catalog: &Skills, ranks: &SkillRanks) -> Result<Self, String> {
+        let group_defs = catalog.modifier_group_map()?;
+        let mut groups: BTreeMap<SkillModifierTarget, BTreeMap<ContentId, CompiledGroup>> =
+            BTreeMap::new();
+        for (skill, rank) in ranks.iter() {
+            let Some(rank_index) = usize::from(rank).checked_sub(1) else {
+                continue;
+            };
+            let definition = catalog
+                .get(skill)
+                .ok_or_else(|| format!("unknown skill {skill}"))?;
+            let rank_definition = definition.ranks.get(rank_index).ok_or_else(|| {
+                format!(
+                    "skill {skill} rank {rank} exceeds its cap of {}",
+                    definition.max_rank()
+                )
+            })?;
+            for effect in &rank_definition.effects {
+                effect.validate(skill, usize::from(rank), &group_defs)?;
+                let SkillEffect::Modifier {
+                    target,
+                    group,
+                    percent,
+                    conditions,
+                } = effect;
+                let group_def = group_defs
+                    .get(group)
+                    .expect("effect validation guarantees its modifier group exists");
+                let entry = groups
+                    .entry(*target)
+                    .or_default()
+                    .entry(*group)
+                    .or_insert_with(|| CompiledGroup::new(group_def));
+                if conditions.is_empty() {
+                    entry.unconditional.push(*percent);
+                } else {
+                    entry.conditional.push(CompiledConditional {
+                        percent: *percent,
+                        conditions: conditions.clone(),
+                    });
+                }
+            }
+        }
+        let mut unconditional = BTreeMap::new();
+        for (&target, target_groups) in &mut groups {
+            let mut factor = 1.0;
+            for group in target_groups.values_mut() {
+                group.sort();
+                factor *= group.evaluate(None);
+            }
+            unconditional.insert(target, factor);
+        }
+        Ok(Self {
+            groups,
+            unconditional,
+        })
+    }
+
+    /// Multiplier for `target` under the action facts in `context`.
+    /// Returns `1.0` when no confirmed perk affects `target` under `context`.
+    #[allow(
+        dead_code,
+        reason = "consumed by melee (#790), ranged (#791), powers (#792), and crafting (#794)"
+    )]
+    pub(crate) fn multiplier(&self, target: SkillModifierTarget, context: &SkillContext) -> f64 {
+        let Some(groups) = self.groups.get(&target) else {
+            return 1.0;
+        };
+        if groups.values().all(|group| group.conditional.is_empty()) {
+            return self.unconditional_multiplier(target);
+        }
+        groups
+            .values()
+            .fold(1.0, |factor, group| factor * group.evaluate(Some(context)))
+    }
+
+    /// Cached multiplier for `target` using unconditional modifiers only.
+    #[allow(
+        dead_code,
+        reason = "consumed by actions without conditional context and tests"
+    )]
+    pub(crate) fn unconditional_multiplier(&self, target: SkillModifierTarget) -> f64 {
+        self.unconditional.get(&target).copied().unwrap_or(1.0)
+    }
+}
+
+/// Refreshes player-owned [`SkillModifiers`] when entering play and whenever
+/// confirmed [`SkillRanks`] change during `AttributeUpdates`.
+pub(crate) struct SkillsPlugin;
+
+impl Plugin for SkillsPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            OnEnter(GameState::Playing),
+            sync_skill_modifiers.run_if(resource_exists::<Skills>),
+        )
+        .add_systems(
+            Update,
+            sync_skill_modifiers
+                .in_set(AttributeUpdates)
+                .run_if(in_state(GameState::Playing))
+                .run_if(resource_exists::<Skills>),
+        );
+    }
+}
+
+fn sync_skill_modifiers(
+    skills: Res<Skills>,
+    mut players: Query<
+        (&SkillRanks, &mut SkillModifiers),
+        (
+            With<Player>,
+            Or<(Changed<SkillRanks>, Added<SkillModifiers>)>,
+        ),
+    >,
+) {
+    for (ranks, mut modifiers) in &mut players {
+        match SkillModifiers::derive(&skills, ranks) {
+            Ok(derived) => {
+                modifiers.set_if_neq(derived);
+            }
+            Err(error) => {
+                warn!("Could not derive skill modifiers: {error}");
+                modifiers.set_if_neq(SkillModifiers::default());
+            }
+        }
     }
 }
 
@@ -775,6 +1117,12 @@ mod tests {
             r#"(
                 centre: (x: 0.0, y: 0.0),
                 centre_links: ["alpha"],
+                modifier_groups: [
+                    (id: "movement_speed", target: MovementSpeed, policy: Additive),
+                    (id: "melee_damage", target: MeleeDamage, policy: Additive),
+                    (id: "ranged_damage", target: RangedDamage, policy: Additive),
+                    (id: "power_cost", target: PowerCost, policy: Additive),
+                ],
                 skills: [
                     (
                         id: "alpha",
@@ -784,7 +1132,7 @@ mod tests {
                         ranks: [(
                             description: "Rank one.",
                             requirements: [(attribute: Strength, minimum: 5)],
-                            effects: [Modifier(target: MovementSpeed, percent: 5)],
+                            effects: [Modifier(target: MovementSpeed, group: "movement_speed", percent: 5)],
                         )],
                     ),
                     (
@@ -795,7 +1143,7 @@ mod tests {
                         ranks: [(
                             description: "Rank one.",
                             requirements: [(attribute: Strength, minimum: 5)],
-                            effects: [Modifier(target: MeleeDamage, percent: 5)],
+                            effects: [Modifier(target: MeleeDamage, group: "melee_damage", percent: 5)],
                         )],
                     ),
                     (
@@ -806,7 +1154,7 @@ mod tests {
                         ranks: [(
                             description: "Rank one.",
                             requirements: [(attribute: Strength, minimum: 5)],
-                            effects: [Modifier(target: RangedDamage, percent: 5)],
+                            effects: [Modifier(target: RangedDamage, group: "ranged_damage", percent: 5)],
                         )],
                     ),
                     (
@@ -817,7 +1165,7 @@ mod tests {
                         ranks: [(
                             description: "Rank one.",
                             requirements: [(attribute: Strength, minimum: 5)],
-                            effects: [Modifier(target: PowerCost, percent: -5)],
+                            effects: [Modifier(target: PowerCost, group: "power_cost", percent: -5)],
                         )],
                     ),
                 ],
@@ -1048,5 +1396,919 @@ mod tests {
         assert_eq!(*ranks, SkillRanks::default());
         assert_eq!(ranks.spent_points(), 0);
         assert_eq!(available_skill_points(Level::FIRST, ranks), 0);
+        let modifiers = app
+            .world()
+            .get::<SkillModifiers>(player)
+            .expect("the player owns derived skill modifiers");
+        assert_eq!(*modifiers, SkillModifiers::default());
+    }
+
+    fn assert_factor(actual: f64, expected: f64, label: &str) {
+        assert!(
+            (actual - expected).abs() < 1e-9,
+            "{label}: expected {expected}, got {actual}"
+        );
+    }
+
+    fn skills_app(catalog: Skills, state: GameState) -> App {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin, SkillsPlugin))
+            .insert_state(state)
+            .insert_resource(catalog);
+        app
+    }
+
+    fn modifier_fixture() -> Skills {
+        let skills: Skills = ron::from_str(
+            r#"(
+                centre: (x: 0.0, y: 0.0),
+                centre_links: ["stride", "steady", "heft", "ward"],
+                modifier_groups: [
+                    (id: "speed_add", target: MovementSpeed, policy: Additive, min_percent: Some(-50), max_percent: Some(25)),
+                    (id: "speed_aim", target: MovementSpeed, policy: Multiplicative, min_percent: Some(-40), max_percent: Some(10)),
+                    (id: "melee_add", target: MeleeDamage, policy: Additive, min_percent: Some(-50), max_percent: Some(50)),
+                    (id: "melee_stance", target: MeleeDamage, policy: Strongest, min_percent: Some(-30), max_percent: Some(20)),
+                    (id: "ranged_mul", target: RangedDamage, policy: Multiplicative, min_percent: Some(-40), max_percent: Some(40)),
+                    (id: "power_strong", target: PowerCost, policy: Strongest, min_percent: Some(-50), max_percent: Some(-5)),
+                ],
+                skills: [
+                    (
+                        id: "stride",
+                        name: "Stride",
+                        description: "Unconditional movement speed perk.",
+                        position: (x: 0.0, y: 3.0),
+                        ranks: [
+                            (
+                                description: "Rank one.",
+                                requirements: [(attribute: Endurance, minimum: 5)],
+                                effects: [Modifier(target: MovementSpeed, group: "speed_add", percent: 5)],
+                            ),
+                            (
+                                description: "Rank two.",
+                                requirements: [(attribute: Endurance, minimum: 10)],
+                                effects: [Modifier(target: MovementSpeed, group: "speed_add", percent: 12)],
+                            ),
+                        ],
+                    ),
+                    (
+                        id: "swift",
+                        name: "Swift",
+                        description: "Composing movement speed perk.",
+                        position: (x: 2.0, y: 3.0),
+                        ranks: [(
+                            description: "Rank one.",
+                            requirements: [(attribute: Agility, minimum: 5)],
+                            effects: [Modifier(target: MovementSpeed, group: "speed_add", percent: 8)],
+                        )],
+                    ),
+                    (
+                        id: "steady",
+                        name: "Steady",
+                        description: "Conditional benefit and drawback.",
+                        position: (x: 3.0, y: 0.0),
+                        ranks: [(
+                            description: "Rank one.",
+                            requirements: [(attribute: Marksmanship, minimum: 5)],
+                            effects: [
+                                Modifier(
+                                    target: RangedDamage,
+                                    group: "ranged_mul",
+                                    percent: 15,
+                                    conditions: [Stationary],
+                                ),
+                                Modifier(
+                                    target: MovementSpeed,
+                                    group: "speed_aim",
+                                    percent: -20,
+                                    conditions: [Aiming],
+                                ),
+                            ],
+                        )],
+                    ),
+                    (
+                        id: "heft",
+                        name: "Heft",
+                        description: "Weapon-conditioned melee perk.",
+                        position: (x: 0.0, y: -3.0),
+                        ranks: [(
+                            description: "Rank one.",
+                            requirements: [(attribute: Strength, minimum: 5)],
+                            effects: [
+                                Modifier(
+                                    target: MeleeDamage,
+                                    group: "melee_add",
+                                    percent: 10,
+                                    conditions: [WeaponHandedness(TwoHanded)],
+                                ),
+                                Modifier(
+                                    target: MeleeDamage,
+                                    group: "melee_stance",
+                                    percent: 8,
+                                    conditions: [WeaponKind(Staff)],
+                                ),
+                            ],
+                        )],
+                    ),
+                    (
+                        id: "ward",
+                        name: "Ward",
+                        description: "Aim-only power discount.",
+                        position: (x: -3.0, y: 0.0),
+                        ranks: [(
+                            description: "Rank one.",
+                            requirements: [(attribute: Focus, minimum: 5)],
+                            effects: [
+                                Modifier(
+                                    target: PowerCost,
+                                    group: "power_strong",
+                                    percent: -10,
+                                    conditions: [Aiming],
+                                ),
+                            ],
+                        )],
+                    ),
+                ],
+                links: [(from: "stride", to: "swift")],
+            )"#,
+        )
+        .expect("modifier fixture parses");
+        skills.validate().expect("modifier fixture is valid");
+        skills
+    }
+
+    fn policy_skill(
+        id: &str,
+        position: (f32, f32),
+        target: SkillModifierTarget,
+        group: &str,
+        percent: i32,
+        conditions: Vec<SkillCondition>,
+    ) -> crate::content::SkillDefinition {
+        crate::content::SkillDefinition {
+            id: ContentId::new(id),
+            name: id.to_string(),
+            description: "Policy test perk.".to_string(),
+            position: crate::content::SkillPosition {
+                x: position.0,
+                y: position.1,
+            },
+            ranks: vec![crate::content::SkillRank {
+                description: "Rank one.".to_string(),
+                requirements: vec![crate::content::AttributeRequirement {
+                    attribute: AttributeId::Strength,
+                    minimum: 5,
+                }],
+                effects: vec![SkillEffect::Modifier {
+                    target,
+                    group: ContentId::new(group),
+                    percent,
+                    conditions,
+                }],
+            }],
+        }
+    }
+
+    fn policy_groups() -> Vec<ModifierGroupDefinition> {
+        vec![
+            ModifierGroupDefinition {
+                id: ContentId::new("add_capped"),
+                target: SkillModifierTarget::MeleeDamage,
+                policy: ModifierPolicy::Additive,
+                min_percent: Some(-25),
+                max_percent: Some(20),
+            },
+            ModifierGroupDefinition {
+                id: ContentId::new("add_floor"),
+                target: SkillModifierTarget::RangedDamage,
+                policy: ModifierPolicy::Additive,
+                min_percent: None,
+                max_percent: None,
+            },
+            ModifierGroupDefinition {
+                id: ContentId::new("mul_primary"),
+                target: SkillModifierTarget::MovementSpeed,
+                policy: ModifierPolicy::Multiplicative,
+                min_percent: Some(-20),
+                max_percent: Some(30),
+            },
+            ModifierGroupDefinition {
+                id: ContentId::new("mul_secondary"),
+                target: SkillModifierTarget::MovementSpeed,
+                policy: ModifierPolicy::Multiplicative,
+                min_percent: None,
+                max_percent: None,
+            },
+            ModifierGroupDefinition {
+                id: ContentId::new("strong_cost"),
+                target: SkillModifierTarget::PowerCost,
+                policy: ModifierPolicy::Strongest,
+                min_percent: Some(-30),
+                max_percent: Some(15),
+            },
+        ]
+    }
+
+    fn policy_fixture() -> Skills {
+        use SkillModifierTarget::{MeleeDamage, MovementSpeed, PowerCost, RangedDamage};
+        let s = SkillCondition::Stationary;
+        let a = SkillCondition::Aiming;
+        let specs = [
+            ("add_a", (0.0, 4.0), MeleeDamage, "add_capped", 30, vec![]),
+            ("add_b", (2.0, 4.0), MeleeDamage, "add_capped", 5, vec![]),
+            (
+                "add_drawback",
+                (4.0, 4.0),
+                MeleeDamage,
+                "add_capped",
+                -20,
+                vec![a],
+            ),
+            (
+                "add_unbounded_a",
+                (6.0, 4.0),
+                RangedDamage,
+                "add_floor",
+                -70,
+                vec![],
+            ),
+            (
+                "add_unbounded_b",
+                (8.0, 4.0),
+                RangedDamage,
+                "add_floor",
+                -50,
+                vec![],
+            ),
+            (
+                "mul_a",
+                (0.0, -4.0),
+                MovementSpeed,
+                "mul_primary",
+                20,
+                vec![],
+            ),
+            (
+                "mul_b",
+                (2.0, -4.0),
+                MovementSpeed,
+                "mul_primary",
+                20,
+                vec![],
+            ),
+            (
+                "mul_extra",
+                (4.0, -4.0),
+                MovementSpeed,
+                "mul_secondary",
+                -10,
+                vec![],
+            ),
+            (
+                "str_neg_small",
+                (-4.0, 0.0),
+                PowerCost,
+                "strong_cost",
+                -5,
+                vec![],
+            ),
+            (
+                "str_neg_big",
+                (-4.0, 2.0),
+                PowerCost,
+                "strong_cost",
+                -15,
+                vec![],
+            ),
+            (
+                "str_pos_tie",
+                (-4.0, -2.0),
+                PowerCost,
+                "strong_cost",
+                10,
+                vec![s],
+            ),
+            (
+                "str_neg_tie",
+                (-6.0, -2.0),
+                PowerCost,
+                "strong_cost",
+                -10,
+                vec![s],
+            ),
+            (
+                "str_cap",
+                (-6.0, 2.0),
+                PowerCost,
+                "strong_cost",
+                -45,
+                vec![a],
+            ),
+        ];
+        let skills = Skills {
+            centre: crate::content::SkillPosition { x: 0.0, y: 0.0 },
+            centre_links: specs.iter().map(|spec| ContentId::new(spec.0)).collect(),
+            modifier_groups: policy_groups(),
+            skills: specs
+                .into_iter()
+                .map(|(id, pos, target, group, percent, conditions)| {
+                    policy_skill(id, pos, target, group, percent, conditions)
+                })
+                .collect(),
+            links: Vec::new(),
+        };
+        skills.validate().expect("policy fixture is valid");
+        skills
+    }
+
+    #[test]
+    fn upgrading_replaces_previous_rank_composes_unrelated_perks_and_repeated_sync_does_not_double()
+    {
+        let catalog = modifier_fixture();
+        let stride = skill(&catalog, "stride").id;
+        let swift = skill(&catalog, "swift").id;
+        let heft = skill(&catalog, "heft").id;
+        let mut app = skills_app(catalog, GameState::Playing);
+        let player = app.world_mut().spawn(Player::default()).id();
+        let ctx = SkillContext {
+            weapon_kind: Some(crate::equipment::WeaponKind::Spear),
+            ..SkillContext::default()
+        };
+
+        // Rank 1 alone.
+        app.world_mut()
+            .get_mut::<SkillRanks>(player)
+            .expect("player ranks")
+            .set_rank(stride, 1);
+        app.update();
+        let modifiers = app
+            .world()
+            .get::<SkillModifiers>(player)
+            .expect("modifiers");
+        assert_factor(
+            modifiers.unconditional_multiplier(SkillModifierTarget::MovementSpeed),
+            1.05,
+            "rank 1 speed",
+        );
+
+        // Upgrade to rank 2: replaces rank 1 (1.12, not 1.17).
+        app.world_mut()
+            .get_mut::<SkillRanks>(player)
+            .expect("player ranks")
+            .set_rank(stride, 2);
+        app.update();
+        let modifiers = app
+            .world()
+            .get::<SkillModifiers>(player)
+            .expect("modifiers");
+        assert_factor(
+            modifiers.unconditional_multiplier(SkillModifierTarget::MovementSpeed),
+            1.12,
+            "rank 2 replaces rank 1",
+        );
+
+        // Unrelated perks compose on the same target and stay independent on others.
+        {
+            let mut ranks = app
+                .world_mut()
+                .get_mut::<SkillRanks>(player)
+                .expect("player ranks");
+            ranks.set_rank(swift, 1);
+            ranks.set_rank(heft, 1);
+        }
+        app.update();
+        let modifiers = app
+            .world()
+            .get::<SkillModifiers>(player)
+            .expect("modifiers");
+        assert_factor(
+            modifiers.unconditional_multiplier(SkillModifierTarget::MovementSpeed),
+            1.20,
+            "unrelated speed perks compose additively",
+        );
+        assert_factor(
+            modifiers.multiplier(SkillModifierTarget::MeleeDamage, &ctx),
+            1.10,
+            "unrelated melee perk applies independently",
+        );
+
+        // Repeated idle ticks and a no-op rank mutation never double the benefit.
+        for _ in 0..3 {
+            app.update();
+        }
+        app.world_mut()
+            .get_mut::<SkillRanks>(player)
+            .expect("player ranks")
+            .set_changed();
+        app.update();
+        let after_repeat = app
+            .world()
+            .get::<SkillModifiers>(player)
+            .expect("modifiers");
+        assert_factor(
+            after_repeat.unconditional_multiplier(SkillModifierTarget::MovementSpeed),
+            1.20,
+            "repeated sync does not double",
+        );
+
+        // Clearing a rank removes its contribution.
+        app.world_mut()
+            .get_mut::<SkillRanks>(player)
+            .expect("player ranks")
+            .set_rank(stride, 0);
+        app.update();
+        let modifiers = app
+            .world()
+            .get::<SkillModifiers>(player)
+            .expect("modifiers");
+        assert_factor(
+            modifiers.unconditional_multiplier(SkillModifierTarget::MovementSpeed),
+            1.08,
+            "clearing stride leaves only swift",
+        );
+    }
+
+    #[test]
+    fn same_frame_rank_change_syncs_before_combat_detect() {
+        #[derive(Resource, Default)]
+        struct ObservedSpeed(Option<f64>);
+
+        let catalog = modifier_fixture();
+        let stride = skill(&catalog, "stride").id;
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            bevy::state::app::StatesPlugin,
+            crate::attributes::AttributesPlugin,
+            SkillsPlugin,
+        ))
+        .insert_state(GameState::Playing)
+        .insert_resource(catalog)
+        .init_resource::<crate::ui::menu_ui::PlayerMenu>()
+        .init_resource::<ObservedSpeed>()
+        .add_systems(
+            Update,
+            (|player: Single<&SkillModifiers, With<Player>>,
+              mut observed: ResMut<ObservedSpeed>| {
+                observed.0 =
+                    Some(player.unconditional_multiplier(SkillModifierTarget::MovementSpeed));
+            })
+            .in_set(crate::combat::CombatSystems::Detect),
+        );
+
+        let player = app.world_mut().spawn(Player::default()).id();
+        app.update();
+        app.world_mut()
+            .get_mut::<SkillRanks>(player)
+            .expect("player ranks")
+            .set_rank(stride, 1);
+        app.update();
+        let seen = app
+            .world()
+            .resource::<ObservedSpeed>()
+            .0
+            .expect("detect probe ran");
+        assert_factor(
+            seen,
+            1.05,
+            "CombatSystems::Detect sees the same-frame skill modifier update",
+        );
+    }
+
+    #[test]
+    fn conditional_benefit_and_drawback_evaluate_per_action_context_alongside_unconditional_passive()
+     {
+        use crate::equipment::WeaponKind;
+
+        let catalog = modifier_fixture();
+        let ranks = SkillRanks::default()
+            .with_rank(skill(&catalog, "stride").id, 1)
+            .with_rank(skill(&catalog, "steady").id, 1)
+            .with_rank(skill(&catalog, "heft").id, 1)
+            .with_rank(skill(&catalog, "ward").id, 1);
+        let modifiers = SkillModifiers::derive(&catalog, &ranks).expect("modifiers derive");
+
+        // Each row represents a changing action context between actions.
+        let cases = [
+            (
+                "moving hip-fire unarmed",
+                SkillContext::default(),
+                1.05,
+                1.0,
+                1.0,
+                1.0,
+            ),
+            (
+                "stationary hip-fire unarmed",
+                SkillContext {
+                    stationary: true,
+                    aiming: false,
+                    weapon_kind: None,
+                },
+                1.05,
+                1.15,
+                1.0,
+                1.0,
+            ),
+            (
+                "moving aiming musket",
+                SkillContext {
+                    stationary: false,
+                    aiming: true,
+                    weapon_kind: Some(WeaponKind::Musket),
+                },
+                1.05 * 0.80,
+                1.0,
+                // Musket is two-handed, so WeaponHandedness(TwoHanded) matches
+                // when queried directly; melee actions only pass melee weapons.
+                1.10,
+                0.90,
+            ),
+            (
+                "stationary aiming musket",
+                SkillContext {
+                    stationary: true,
+                    aiming: true,
+                    weapon_kind: Some(WeaponKind::Musket),
+                },
+                1.05 * 0.80,
+                1.15,
+                1.10,
+                0.90,
+            ),
+            (
+                "one-handed shortsword",
+                SkillContext {
+                    weapon_kind: Some(WeaponKind::Shortsword),
+                    ..SkillContext::default()
+                },
+                1.05,
+                1.0,
+                1.0,
+                1.0,
+            ),
+            (
+                "two-handed spear",
+                SkillContext {
+                    weapon_kind: Some(WeaponKind::Spear),
+                    ..SkillContext::default()
+                },
+                1.05,
+                1.0,
+                1.10,
+                1.0,
+            ),
+            (
+                "two-handed staff",
+                SkillContext {
+                    weapon_kind: Some(WeaponKind::Staff),
+                    ..SkillContext::default()
+                },
+                1.05,
+                1.0,
+                1.10 * 1.08,
+                1.0,
+            ),
+        ];
+        for (label, context, speed, ranged, melee, power) in cases {
+            assert_factor(
+                modifiers.multiplier(SkillModifierTarget::MovementSpeed, &context),
+                speed,
+                &format!("{label} speed"),
+            );
+            assert_factor(
+                modifiers.multiplier(SkillModifierTarget::RangedDamage, &context),
+                ranged,
+                &format!("{label} ranged"),
+            );
+            assert_factor(
+                modifiers.multiplier(SkillModifierTarget::MeleeDamage, &context),
+                melee,
+                &format!("{label} melee"),
+            );
+            assert_factor(
+                modifiers.multiplier(SkillModifierTarget::PowerCost, &context),
+                power,
+                &format!("{label} power cost"),
+            );
+        }
+    }
+
+    #[test]
+    fn combination_policies_and_limits_are_deterministic_across_catalog_order() {
+        let catalog = policy_fixture();
+        let mut reversed = catalog.clone();
+        reversed.modifier_groups.reverse();
+        reversed.skills.reverse();
+        reversed.centre_links.reverse();
+        reversed.links.reverse();
+        for skill in &mut reversed.skills {
+            for rank in &mut skill.ranks {
+                rank.effects.reverse();
+                for effect in &mut rank.effects {
+                    let SkillEffect::Modifier { conditions, .. } = effect;
+                    conditions.reverse();
+                }
+            }
+        }
+        reversed.validate().expect("reversed catalog stays valid");
+
+        // Additive cap clamps after combining unconditional (+30) and drawback (-20).
+        let add_ranks = SkillRanks::default()
+            .with_rank(ContentId::new("add_a"), 1)
+            .with_rank(ContentId::new("add_drawback"), 1);
+        let add_mods = SkillModifiers::derive(&catalog, &add_ranks).expect("additive derives");
+        assert_eq!(
+            add_mods,
+            SkillModifiers::derive(&reversed, &add_ranks).expect("reversed additive derives")
+        );
+        assert_factor(
+            add_mods.multiplier(SkillModifierTarget::MeleeDamage, &SkillContext::default()),
+            1.20,
+            "additive capped without drawback",
+        );
+        assert_factor(
+            add_mods.multiplier(
+                SkillModifierTarget::MeleeDamage,
+                &SkillContext {
+                    aiming: true,
+                    ..SkillContext::default()
+                },
+            ),
+            1.10,
+            "additive drawback cancels unclamped bonus before cap",
+        );
+
+        // Unbounded additive drawbacks floor at 0.0 instead of inverting negative.
+        let floor_ranks = SkillRanks::default()
+            .with_rank(ContentId::new("add_unbounded_a"), 1)
+            .with_rank(ContentId::new("add_unbounded_b"), 1);
+        let floor_mods = SkillModifiers::derive(&catalog, &floor_ranks).expect("floor derives");
+        assert_factor(
+            floor_mods.unconditional_multiplier(SkillModifierTarget::RangedDamage),
+            0.0,
+            "additive floors at zero multiplier",
+        );
+
+        // Multiplicative combines within each capped group, then across groups.
+        let mul_ranks = SkillRanks::default()
+            .with_rank(ContentId::new("mul_a"), 1)
+            .with_rank(ContentId::new("mul_b"), 1)
+            .with_rank(ContentId::new("mul_extra"), 1);
+        let mul_mods = SkillModifiers::derive(&catalog, &mul_ranks).expect("mul derives");
+        assert_eq!(
+            mul_mods,
+            SkillModifiers::derive(&reversed, &mul_ranks).expect("reversed mul derives")
+        );
+        assert_factor(
+            mul_mods.unconditional_multiplier(SkillModifierTarget::MovementSpeed),
+            1.30 * 0.90,
+            "multiplicative clamps primary group at +30% then composes secondary -10%",
+        );
+
+        // Strongest picks largest magnitude, breaks exact ties positive, and clamps.
+        let strong_ranks = SkillRanks::default()
+            .with_rank(ContentId::new("str_neg_small"), 1)
+            .with_rank(ContentId::new("str_neg_big"), 1);
+        let strong_mods =
+            SkillModifiers::derive(&catalog, &strong_ranks).expect("strongest derives");
+        assert_eq!(
+            strong_mods,
+            SkillModifiers::derive(&reversed, &strong_ranks).expect("reversed strongest derives")
+        );
+        assert_factor(
+            strong_mods.unconditional_multiplier(SkillModifierTarget::PowerCost),
+            0.85,
+            "strongest keeps larger negative discount",
+        );
+
+        let tie_ranks = SkillRanks::default()
+            .with_rank(ContentId::new("str_pos_tie"), 1)
+            .with_rank(ContentId::new("str_neg_tie"), 1)
+            .with_rank(ContentId::new("str_cap"), 1);
+        let tie_mods = SkillModifiers::derive(&catalog, &tie_ranks).expect("tie derives");
+        assert_eq!(
+            tie_mods,
+            SkillModifiers::derive(&reversed, &tie_ranks).expect("reversed tie derives")
+        );
+        assert_factor(
+            tie_mods.multiplier(
+                SkillModifierTarget::PowerCost,
+                &SkillContext {
+                    stationary: true,
+                    ..SkillContext::default()
+                },
+            ),
+            1.10,
+            "exact magnitude tie resolves positive regardless of catalog order",
+        );
+        assert_factor(
+            tie_mods.multiplier(
+                SkillModifierTarget::PowerCost,
+                &SkillContext {
+                    aiming: true,
+                    ..SkillContext::default()
+                },
+            ),
+            0.70,
+            "strongest clamps below min_percent",
+        );
+    }
+
+    #[test]
+    fn draft_has_no_effect_restoration_matches_and_npcs_are_unchanged() {
+        use crate::attributes::{
+            BlockCostMultiplier, CarryLimits, MeleeDamageMultiplier, MovementCosts,
+            PriceMultiplier, RangedDamageMultiplier,
+        };
+        use crate::combat::{Health, HealthRecovery};
+        use crate::player::Stamina;
+
+        let catalog = modifier_fixture();
+        let confirmed = SkillRanks::default()
+            .with_rank(skill(&catalog, "stride").id, 1)
+            .with_rank(skill(&catalog, "steady").id, 1);
+        let draft = confirmed
+            .clone()
+            .with_rank(skill(&catalog, "stride").id, 2)
+            .with_rank(skill(&catalog, "swift").id, 1);
+
+        let mut live = skills_app(catalog.clone(), GameState::Playing);
+        let player = live
+            .world_mut()
+            .spawn((Player::default(), confirmed.clone()))
+            .id();
+        let npc = live
+            .world_mut()
+            .spawn(AttributeRanks::default().actor_components())
+            .id();
+        // A separate entity holding proposed ranks (like a draft) never
+        // affects the player or receives derived modifiers.
+        let bystander = live.world_mut().spawn(draft.clone()).id();
+        live.update();
+
+        let live_mods = live
+            .world()
+            .get::<SkillModifiers>(player)
+            .expect("live modifiers")
+            .clone();
+        assert_factor(
+            live_mods.unconditional_multiplier(SkillModifierTarget::MovementSpeed),
+            1.05,
+            "draft does not affect confirmed modifiers",
+        );
+        assert!(live.world().get::<SkillModifiers>(bystander).is_none());
+        assert!(live.world().get::<SkillRanks>(npc).is_none());
+        assert!(live.world().get::<SkillModifiers>(npc).is_none());
+        let baseline = AttributeRanks::default().effects();
+        let npc_ref = live.world().entity(npc);
+        assert_eq!(
+            npc_ref.get::<Health>().expect("npc health").maximum(),
+            baseline.health
+        );
+        assert_eq!(
+            npc_ref
+                .get::<HealthRecovery>()
+                .expect("npc recovery")
+                .rate(),
+            baseline.health_per_second
+        );
+        assert_eq!(
+            npc_ref.get::<Stamina>().expect("npc stamina").tuning(),
+            (baseline.stamina, baseline.stamina_per_second)
+        );
+        assert_eq!(
+            npc_ref.get::<MovementCosts>(),
+            Some(&baseline.movement_costs())
+        );
+        assert_eq!(
+            npc_ref.get::<MeleeDamageMultiplier>(),
+            Some(&baseline.melee_multiplier())
+        );
+        assert_eq!(
+            npc_ref.get::<RangedDamageMultiplier>(),
+            Some(&baseline.ranged_multiplier())
+        );
+        assert!(npc_ref.get::<CarryLimits>().is_some());
+        assert!(npc_ref.get::<BlockCostMultiplier>().is_some());
+        assert!(npc_ref.get::<PriceMultiplier>().is_some());
+
+        // Restoring a player in Loading derives the exact same values on
+        // entering Playing before any Playing Update tick runs.
+        let mut restored_app = skills_app(catalog, GameState::Loading);
+        let restored = restored_app
+            .world_mut()
+            .spawn((Player::default(), confirmed))
+            .id();
+        restored_app
+            .world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        restored_app
+            .world_mut()
+            .run_schedule(bevy::state::state::StateTransition);
+        assert_eq!(
+            restored_app.world().get::<SkillModifiers>(restored),
+            Some(&live_mods),
+            "restored player derives identical modifiers on entering play"
+        );
+        // Replacing confirmed ranks with an empty build clears modifiers.
+        restored_app
+            .world_mut()
+            .entity_mut(restored)
+            .insert(SkillRanks::default());
+        restored_app.update();
+        assert_eq!(
+            restored_app.world().get::<SkillModifiers>(restored),
+            Some(&SkillModifiers::default())
+        );
+    }
+
+    #[test]
+    fn derive_rejects_unknown_skills_over_cap_ranks_and_invalid_group_references() {
+        let base = modifier_fixture();
+        let stride = skill(&base, "stride").id;
+        let max_rank =
+            u8::try_from(skill(&base, "stride").max_rank()).expect("fixture rank count fits in u8");
+
+        let mut duplicate_group = base.clone();
+        duplicate_group
+            .modifier_groups
+            .push(ModifierGroupDefinition {
+                id: ContentId::new("speed_add"),
+                target: SkillModifierTarget::MovementSpeed,
+                policy: ModifierPolicy::Strongest,
+                min_percent: None,
+                max_percent: None,
+            });
+        let mut missing_group = base.clone();
+        missing_group.modifier_groups.clear();
+        let mut mismatched_target = base.clone();
+        mismatched_target.modifier_groups[0].target = SkillModifierTarget::MeleeDamage;
+        let mut zero_percent = base.clone();
+        zero_percent.skills[0].ranks[0].effects[0] = SkillEffect::Modifier {
+            target: SkillModifierTarget::MovementSpeed,
+            group: ContentId::new("speed_add"),
+            percent: 0,
+            conditions: Vec::new(),
+        };
+        let mut conflicting_conditions = base.clone();
+        conflicting_conditions.skills[0].ranks[0].effects[0] = SkillEffect::Modifier {
+            target: SkillModifierTarget::MovementSpeed,
+            group: ContentId::new("speed_add"),
+            percent: 5,
+            conditions: vec![
+                SkillCondition::WeaponHandedness(crate::equipment::Handedness::OneHanded),
+                SkillCondition::WeaponKind(crate::equipment::WeaponKind::Spear),
+            ],
+        };
+
+        let stride_rank_one = SkillRanks::default().with_rank(stride, 1);
+        for (label, catalog, ranks, expected) in [
+            (
+                "unknown skill",
+                &base,
+                SkillRanks::default().with_rank(ContentId::new("missing_perk"), 1),
+                "missing_perk",
+            ),
+            (
+                "rank above cap",
+                &base,
+                SkillRanks::default().with_rank(stride, max_rank.saturating_add(1)),
+                "exceeds its cap",
+            ),
+            (
+                "duplicate group with conflicting policy",
+                &duplicate_group,
+                stride_rank_one.clone(),
+                "duplicate modifier group",
+            ),
+            (
+                "missing modifier group",
+                &missing_group,
+                stride_rank_one.clone(),
+                "unknown modifier group",
+            ),
+            (
+                "group target mismatch",
+                &mismatched_target,
+                stride_rank_one.clone(),
+                "which targets",
+            ),
+            (
+                "zero percent effect",
+                &zero_percent,
+                stride_rank_one.clone(),
+                "percent 0",
+            ),
+            (
+                "conflicting weapon conditions",
+                &conflicting_conditions,
+                stride_rank_one,
+                "conflicting weapon conditions",
+            ),
+        ] {
+            let error = SkillModifiers::derive(catalog, &ranks).expect_err(label);
+            assert!(error.contains(expected), "{label}: {error}");
+        }
     }
 }

@@ -1,5 +1,8 @@
 use super::{Catalog, ContentId};
-use crate::attributes::{AttributeId, MAX_RANK, MIN_RANK};
+use crate::{
+    attributes::{AttributeId, MAX_RANK, MIN_RANK},
+    equipment::{Handedness, WeaponKind},
+};
 use bevy::prelude::*;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -11,7 +14,7 @@ const MAX_LAYOUT_COORDINATE: f32 = 100.0;
 /// the centre. Nodes closer than this would overlap in the graph view.
 const MIN_NODE_SEPARATION: f32 = 1.0;
 /// A modifier below -100% would invert the value it adjusts.
-const MIN_MODIFIER_PERCENT: i32 = -100;
+pub(crate) const MIN_MODIFIER_PERCENT: i32 = -100;
 const MAX_MODIFIER_PERCENT: i32 = 1_000;
 
 /// Position of a skill node, or of the free centre, in layout units.
@@ -76,7 +79,7 @@ impl AttributeRequirement {
 
 /// The gameplay value a rank's typed effect adjusts, by a percentage.
 /// Negative percents are drawbacks or cheaper costs.
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) enum SkillModifierTarget {
     MeleeDamage,
     RangedDamage,
@@ -84,29 +87,169 @@ pub(crate) enum SkillModifierTarget {
     MovementSpeed,
 }
 
-/// Typed effect data for one rank. Effect variants and targets are the
-/// supported set: naming any other variant in the catalog fails to load,
-/// which is how unsupported effects are rejected. No mechanic applies
-/// these effects yet; perks cannot be bought until the progression rules
-/// land, so unfinished effects stay out of player purchases.
+/// How active modifiers in the same group combine before the group limit applies.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(crate) enum ModifierPolicy {
+    /// Sum active percentages before converting to a multiplier.
+    Additive,
+    /// Multiply active `(1 + percent / 100)` factors.
+    Multiplicative,
+    /// Keep only the single active modifier with the largest magnitude.
+    /// Exact opposite-sign ties resolve to the positive value regardless
+    /// of catalog order.
+    Strongest,
+}
+
+/// Catalog-defined stacking group for passive skill modifiers.
+/// Distinct groups targeting the same value compose multiplicatively in
+/// stable group-ID order so catalog order never affects the result.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ModifierGroupDefinition {
+    pub(crate) id: ContentId,
+    pub(crate) target: SkillModifierTarget,
+    pub(crate) policy: ModifierPolicy,
+    #[serde(default)]
+    pub(crate) min_percent: Option<i32>,
+    #[serde(default)]
+    pub(crate) max_percent: Option<i32>,
+}
+
+impl ModifierGroupDefinition {
+    fn validate(&self) -> Result<(), String> {
+        for (label, value) in [
+            ("min_percent", self.min_percent),
+            ("max_percent", self.max_percent),
+        ] {
+            if let Some(percent) = value
+                && !(MIN_MODIFIER_PERCENT..=MAX_MODIFIER_PERCENT).contains(&percent)
+            {
+                return Err(format!(
+                    "modifier group {} {label} {percent} must be within {MIN_MODIFIER_PERCENT}..={MAX_MODIFIER_PERCENT}",
+                    self.id
+                ));
+            }
+        }
+        if let (Some(min), Some(max)) = (self.min_percent, self.max_percent)
+            && min > max
+        {
+            return Err(format!(
+                "modifier group {} min_percent {min} exceeds max_percent {max}",
+                self.id
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// Action fact that must hold for a conditional modifier to apply.
+/// Adding a new condition means adding its variant here and supplying the
+/// corresponding fact on `SkillContext` at the owning action site.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[serde(deny_unknown_fields)]
+pub(crate) enum SkillCondition {
+    /// Applies while the actor is not moving.
+    Stationary,
+    /// Applies while the actor is aiming a ranged weapon.
+    Aiming,
+    /// Applies when the action uses a weapon with the named handedness.
+    WeaponHandedness(Handedness),
+    /// Applies when the action uses a weapon of the named kind.
+    WeaponKind(WeaponKind),
+}
+
+fn validate_conditions(
+    skill: ContentId,
+    rank: usize,
+    conditions: &[SkillCondition],
+) -> Result<(), String> {
+    let mut seen = BTreeSet::new();
+    let mut handedness: Option<Handedness> = None;
+    let mut weapon_kind: Option<WeaponKind> = None;
+    for &condition in conditions {
+        if !seen.insert(condition) {
+            return Err(format!(
+                "skill {skill} rank {rank} repeats condition {condition:?}"
+            ));
+        }
+        match condition {
+            SkillCondition::WeaponHandedness(value) => {
+                if let Some(existing) = handedness {
+                    return Err(format!(
+                        "skill {skill} rank {rank} mixes conflicting weapon handedness conditions {existing:?} and {value:?}"
+                    ));
+                }
+                handedness = Some(value);
+            }
+            SkillCondition::WeaponKind(value) => {
+                if let Some(existing) = weapon_kind {
+                    return Err(format!(
+                        "skill {skill} rank {rank} mixes conflicting weapon kind conditions {existing:?} and {value:?}"
+                    ));
+                }
+                weapon_kind = Some(value);
+            }
+            SkillCondition::Stationary | SkillCondition::Aiming => {}
+        }
+    }
+    if let (Some(required_handedness), Some(kind)) = (handedness, weapon_kind)
+        && kind.handedness() != required_handedness
+    {
+        return Err(format!(
+            "skill {skill} rank {rank} mixes conflicting weapon conditions {required_handedness:?} and {kind:?}"
+        ));
+    }
+    Ok(())
+}
+
+/// Typed effect data for one rank. Effect variants, targets, policies,
+/// and conditions are the supported set: naming any other variant in the
+/// catalog fails to load, which is how unsupported effects are rejected.
+/// Confirmed ranks derive typed passive modifier capabilities through
+/// `SkillModifiers`, while each owning mechanic applies them and keeps
+/// its own bounds.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub(crate) enum SkillEffect {
     Modifier {
         target: SkillModifierTarget,
+        group: ContentId,
         percent: i32,
+        #[serde(default)]
+        conditions: Vec<SkillCondition>,
     },
 }
 
 impl SkillEffect {
-    fn validate(&self, skill: ContentId, rank: usize) -> Result<(), String> {
-        let Self::Modifier { percent, .. } = self;
+    pub(crate) fn validate(
+        &self,
+        skill: ContentId,
+        rank: usize,
+        groups: &BTreeMap<ContentId, &ModifierGroupDefinition>,
+    ) -> Result<(), String> {
+        let Self::Modifier {
+            target,
+            group,
+            percent,
+            conditions,
+        } = self;
         if *percent == 0 || !(MIN_MODIFIER_PERCENT..=MAX_MODIFIER_PERCENT).contains(percent) {
             return Err(format!(
                 "skill {skill} rank {rank} effect percent {percent} must be within {MIN_MODIFIER_PERCENT}..={MAX_MODIFIER_PERCENT} and non-zero"
             ));
         }
-        Ok(())
+        let Some(definition) = groups.get(group) else {
+            return Err(format!(
+                "skill {skill} rank {rank} references unknown modifier group {group}"
+            ));
+        };
+        if definition.target != *target {
+            return Err(format!(
+                "skill {skill} rank {rank} targets {target:?} in modifier group {group}, which targets {:?}",
+                definition.target
+            ));
+        }
+        validate_conditions(skill, rank, conditions)
     }
 }
 
@@ -121,7 +264,12 @@ pub(crate) struct SkillRank {
 }
 
 impl SkillRank {
-    fn validate(&self, skill: ContentId, rank: usize) -> Result<(), String> {
+    fn validate(
+        &self,
+        skill: ContentId,
+        rank: usize,
+        groups: &BTreeMap<ContentId, &ModifierGroupDefinition>,
+    ) -> Result<(), String> {
         if self.description.trim().is_empty() {
             return Err(format!("skill {skill} rank {rank} has no description"));
         }
@@ -145,7 +293,7 @@ impl SkillRank {
             return Err(format!("skill {skill} rank {rank} has no effects"));
         }
         for effect in &self.effects {
-            effect.validate(skill, rank)?;
+            effect.validate(skill, rank, groups)?;
         }
         Ok(())
     }
@@ -173,7 +321,10 @@ impl SkillDefinition {
         self.ranks.len()
     }
 
-    fn validate(&self) -> Result<(), String> {
+    fn validate(
+        &self,
+        groups: &BTreeMap<ContentId, &ModifierGroupDefinition>,
+    ) -> Result<(), String> {
         if self.name.trim().is_empty() {
             return Err(format!(
                 "{} entry {}: name must not be empty",
@@ -199,7 +350,7 @@ impl SkillDefinition {
             ));
         }
         for (index, rank) in self.ranks.iter().enumerate() {
-            rank.validate(self.id, index + 1)
+            rank.validate(self.id, index + 1, groups)
                 .map_err(|error| format!("{} entry {}: {error}", Skills::PATH, self.id))?;
         }
         Ok(())
@@ -214,6 +365,7 @@ impl SkillDefinition {
 pub(crate) struct Skills {
     pub(crate) centre: SkillPosition,
     pub(crate) centre_links: Vec<ContentId>,
+    pub(crate) modifier_groups: Vec<ModifierGroupDefinition>,
     pub(crate) skills: Vec<SkillDefinition>,
     pub(crate) links: Vec<SkillLink>,
 }
@@ -291,12 +443,43 @@ impl Skills {
         reached
     }
 
+    /// Index and validate modifier groups by ID, rejecting duplicates and
+    /// out-of-range limits. Shared by catalog validation and runtime
+    /// capability derivation so unvalidated catalogs cannot combine with
+    /// conflicting policies.
+    pub(crate) fn modifier_group_map(
+        &self,
+    ) -> Result<BTreeMap<ContentId, &ModifierGroupDefinition>, String> {
+        let mut groups: BTreeMap<ContentId, &ModifierGroupDefinition> = BTreeMap::new();
+        for group in &self.modifier_groups {
+            group.validate()?;
+            if let Some(existing) = groups.insert(group.id, group) {
+                return Err(format!(
+                    "duplicate modifier group {} conflicts between ({:?}, {:?}, {:?}..={:?}) and ({:?}, {:?}, {:?}..={:?})",
+                    group.id,
+                    existing.target,
+                    existing.policy,
+                    existing.min_percent,
+                    existing.max_percent,
+                    group.target,
+                    group.policy,
+                    group.min_percent,
+                    group.max_percent,
+                ));
+            }
+        }
+        Ok(groups)
+    }
+
     pub(crate) fn validate(&self) -> Result<(), String> {
         if self.skills.is_empty() {
             return Err(format!("{}: must define at least one skill", Self::PATH));
         }
         self.centre
             .validate("centre")
+            .map_err(|error| format!("{}: {error}", Self::PATH))?;
+        let groups = self
+            .modifier_group_map()
             .map_err(|error| format!("{}: {error}", Self::PATH))?;
         let mut seen = BTreeSet::new();
         for skill in &self.skills {
@@ -307,7 +490,7 @@ impl Skills {
                     skill.id
                 ));
             }
-            skill.validate()?;
+            skill.validate(&groups)?;
             if skill.position.overlaps(self.centre) {
                 return Err(format!(
                     "{} entry {}: position overlaps the centre",
@@ -421,6 +604,12 @@ mod tests {
             r#"(
                 centre: (x: 0.0, y: 0.0),
                 centre_links: ["alpha"],
+                modifier_groups: [
+                    (id: "movement_speed", target: MovementSpeed, policy: Additive),
+                    (id: "melee_damage", target: MeleeDamage, policy: Additive),
+                    (id: "ranged_damage", target: RangedDamage, policy: Additive),
+                    (id: "power_cost", target: PowerCost, policy: Additive),
+                ],
                 skills: [
                     (
                         id: "alpha",
@@ -431,12 +620,12 @@ mod tests {
                             (
                                 description: "Rank one.",
                                 requirements: [(attribute: Strength, minimum: 5)],
-                                effects: [Modifier(target: MovementSpeed, percent: 5)],
+                                effects: [Modifier(target: MovementSpeed, group: "movement_speed", percent: 5)],
                             ),
                             (
                                 description: "Rank two.",
                                 requirements: [(attribute: Strength, minimum: 10)],
-                                effects: [Modifier(target: MovementSpeed, percent: 10)],
+                                effects: [Modifier(target: MovementSpeed, group: "movement_speed", percent: 10)],
                             ),
                         ],
                     ),
@@ -451,7 +640,7 @@ mod tests {
                                 (attribute: Strength, minimum: 8),
                                 (attribute: Focus, minimum: 8),
                             ],
-                            effects: [Modifier(target: MeleeDamage, percent: 5)],
+                            effects: [Modifier(target: MeleeDamage, group: "melee_damage", percent: 5)],
                         )],
                     ),
                     (
@@ -462,7 +651,7 @@ mod tests {
                         ranks: [(
                             description: "Rank one.",
                             requirements: [(attribute: Marksmanship, minimum: 5)],
-                            effects: [Modifier(target: RangedDamage, percent: 5)],
+                            effects: [Modifier(target: RangedDamage, group: "ranged_damage", percent: 5)],
                         )],
                     ),
                     (
@@ -473,7 +662,7 @@ mod tests {
                         ranks: [(
                             description: "Rank one.",
                             requirements: [(attribute: Focus, minimum: 5)],
-                            effects: [Modifier(target: PowerCost, percent: -5)],
+                            effects: [Modifier(target: PowerCost, group: "power_cost", percent: -5)],
                         )],
                     ),
                 ],
@@ -512,6 +701,7 @@ mod tests {
         assert!(fixture.neighbours(ContentId::new("beta")).contains(&alpha));
 
         let mut moved = synthetic();
+        moved.modifier_groups.reverse();
         moved.skills.reverse();
         moved.links.reverse();
         moved.centre_links.reverse();
@@ -714,7 +904,9 @@ mod tests {
                 |skills| {
                     skill_mut(skills, "alpha").ranks[0].effects[0] = SkillEffect::Modifier {
                         target: SkillModifierTarget::MovementSpeed,
+                        group: ContentId::new("movement_speed"),
                         percent: 0,
+                        conditions: Vec::new(),
                     };
                 },
                 &["alpha", "percent 0"],
@@ -724,7 +916,9 @@ mod tests {
                 |skills| {
                     skill_mut(skills, "alpha").ranks[0].effects[0] = SkillEffect::Modifier {
                         target: SkillModifierTarget::MovementSpeed,
+                        group: ContentId::new("movement_speed"),
                         percent: MIN_MODIFIER_PERCENT - 1,
+                        conditions: Vec::new(),
                     };
                 },
                 &["alpha", "percent"],
@@ -741,6 +935,132 @@ mod tests {
     }
 
     #[test]
+    fn malformed_modifier_groups_and_conditions_are_rejected_with_diagnostics() {
+        type Mutate = fn(&mut Skills);
+        let cases: &[(&str, Mutate, &[&str])] = &[
+            (
+                "duplicate modifier group with conflicting policy",
+                |skills| {
+                    skills.modifier_groups.push(ModifierGroupDefinition {
+                        id: ContentId::new("movement_speed"),
+                        target: SkillModifierTarget::MovementSpeed,
+                        policy: ModifierPolicy::Multiplicative,
+                        min_percent: None,
+                        max_percent: None,
+                    });
+                },
+                &[
+                    "duplicate modifier group",
+                    "movement_speed",
+                    "Multiplicative",
+                ],
+            ),
+            (
+                "modifier group min_percent below floor",
+                |skills| skills.modifier_groups[0].min_percent = Some(MIN_MODIFIER_PERCENT - 1),
+                &["movement_speed", "min_percent"],
+            ),
+            (
+                "modifier group max_percent above ceiling",
+                |skills| skills.modifier_groups[0].max_percent = Some(MAX_MODIFIER_PERCENT + 1),
+                &["movement_speed", "max_percent"],
+            ),
+            (
+                "modifier group min_percent above max_percent",
+                |skills| {
+                    skills.modifier_groups[0].min_percent = Some(20);
+                    skills.modifier_groups[0].max_percent = Some(10);
+                },
+                &["movement_speed", "min_percent 20", "max_percent 10"],
+            ),
+            (
+                "modifier referencing an unknown group",
+                |skills| {
+                    skill_mut(skills, "alpha").ranks[0].effects[0] = SkillEffect::Modifier {
+                        target: SkillModifierTarget::MovementSpeed,
+                        group: ContentId::new("missing_group"),
+                        percent: 5,
+                        conditions: Vec::new(),
+                    };
+                },
+                &["alpha", "rank 1", "missing_group"],
+            ),
+            (
+                "modifier target disagreeing with its group target",
+                |skills| {
+                    skill_mut(skills, "alpha").ranks[0].effects[0] = SkillEffect::Modifier {
+                        target: SkillModifierTarget::MeleeDamage,
+                        group: ContentId::new("movement_speed"),
+                        percent: 5,
+                        conditions: Vec::new(),
+                    };
+                },
+                &["alpha", "movement_speed", "MeleeDamage", "MovementSpeed"],
+            ),
+            (
+                "repeated condition on one modifier",
+                |skills| {
+                    skill_mut(skills, "alpha").ranks[0].effects[0] = SkillEffect::Modifier {
+                        target: SkillModifierTarget::MovementSpeed,
+                        group: ContentId::new("movement_speed"),
+                        percent: 5,
+                        conditions: vec![SkillCondition::Aiming, SkillCondition::Aiming],
+                    };
+                },
+                &["alpha", "repeats condition", "Aiming"],
+            ),
+            (
+                "conflicting weapon handedness conditions",
+                |skills| {
+                    skill_mut(skills, "alpha").ranks[0].effects[0] = SkillEffect::Modifier {
+                        target: SkillModifierTarget::MovementSpeed,
+                        group: ContentId::new("movement_speed"),
+                        percent: 5,
+                        conditions: vec![
+                            SkillCondition::WeaponHandedness(Handedness::OneHanded),
+                            SkillCondition::WeaponHandedness(Handedness::TwoHanded),
+                        ],
+                    };
+                },
+                &["alpha", "conflicting weapon handedness"],
+            ),
+            (
+                "conflicting weapon kind conditions",
+                |skills| {
+                    skill_mut(skills, "alpha").ranks[0].effects[0] = SkillEffect::Modifier {
+                        target: SkillModifierTarget::MovementSpeed,
+                        group: ContentId::new("movement_speed"),
+                        percent: 5,
+                        conditions: vec![
+                            SkillCondition::WeaponKind(WeaponKind::Spear),
+                            SkillCondition::WeaponKind(WeaponKind::Staff),
+                        ],
+                    };
+                },
+                &["alpha", "conflicting weapon kind"],
+            ),
+            (
+                "conflicting weapon handedness and kind conditions",
+                |skills| {
+                    skill_mut(skills, "alpha").ranks[0].effects[0] = SkillEffect::Modifier {
+                        target: SkillModifierTarget::MovementSpeed,
+                        group: ContentId::new("movement_speed"),
+                        percent: 5,
+                        conditions: vec![
+                            SkillCondition::WeaponHandedness(Handedness::OneHanded),
+                            SkillCondition::WeaponKind(WeaponKind::Spear),
+                        ],
+                    };
+                },
+                &["alpha", "conflicting weapon conditions"],
+            ),
+        ];
+        for (case, mutate, expected) in cases {
+            assert_malformed(case, *mutate, expected);
+        }
+    }
+
+    #[test]
     fn unsupported_effects_and_unknown_fields_fail_to_load() {
         // Unknown variants cannot be built by mutating parsed Rust data, so
         // this case authors the smallest RON text that names one.
@@ -749,6 +1069,7 @@ mod tests {
                 r#"(
                     centre: (x: 0.0, y: 0.0),
                     centre_links: ["alpha"],
+                    modifier_groups: [(id: "movement_speed", target: MovementSpeed, policy: Additive)],
                     skills: [(
                         id: "alpha",
                         name: "Footwork",
@@ -768,6 +1089,7 @@ mod tests {
                 r#"(
                     centre: (x: 0.0, y: 0.0),
                     centre_links: ["alpha"],
+                    modifier_groups: [(id: "movement_speed", target: MovementSpeed, policy: Additive)],
                     skills: [(
                         id: "alpha",
                         name: "Footwork",
@@ -777,7 +1099,7 @@ mod tests {
                         ranks: [(
                             description: "Rank one.",
                             requirements: [(attribute: Strength, minimum: 5)],
-                            effects: [Modifier(target: MovementSpeed, percent: 5)],
+                            effects: [Modifier(target: MovementSpeed, group: "movement_speed", percent: 5)],
                         )],
                     )],
                     links: [],
@@ -788,6 +1110,7 @@ mod tests {
                 r#"(
                     centre: (x: 0.0, y: 0.0),
                     centre_links: ["alpha"],
+                    modifier_groups: [(id: "movement_speed", target: MovementSpeed, policy: Additive)],
                     skills: [(
                         id: "alpha",
                         name: "Footwork",
@@ -796,12 +1119,52 @@ mod tests {
                         ranks: [(
                             description: "Rank one.",
                             requirements: [(attribute: Strength, minimum: 5)],
-                            effects: [Modifier(target: MovementSpeed, percent: 5, condition: Always)],
+                            effects: [Modifier(target: MovementSpeed, group: "movement_speed", percent: 5, condition: Always)],
                         )],
                     )],
                     links: [],
                 )"#,
                 "condition",
+            ),
+            (
+                r#"(
+                    centre: (x: 0.0, y: 0.0),
+                    centre_links: ["alpha"],
+                    modifier_groups: [(id: "movement_speed", target: MovementSpeed, policy: Additive)],
+                    skills: [(
+                        id: "alpha",
+                        name: "Footwork",
+                        description: "Entry perk.",
+                        position: (x: 0.0, y: 3.0),
+                        ranks: [(
+                            description: "Rank one.",
+                            requirements: [(attribute: Strength, minimum: 5)],
+                            effects: [Modifier(target: MovementSpeed, group: "movement_speed", percent: 5, conditions: [Flying])],
+                        )],
+                    )],
+                    links: [],
+                )"#,
+                "Flying",
+            ),
+            (
+                r#"(
+                    centre: (x: 0.0, y: 0.0),
+                    centre_links: ["alpha"],
+                    modifier_groups: [(id: "movement_speed", target: MovementSpeed, policy: Median)],
+                    skills: [(
+                        id: "alpha",
+                        name: "Footwork",
+                        description: "Entry perk.",
+                        position: (x: 0.0, y: 3.0),
+                        ranks: [(
+                            description: "Rank one.",
+                            requirements: [(attribute: Strength, minimum: 5)],
+                            effects: [Modifier(target: MovementSpeed, group: "movement_speed", percent: 5)],
+                        )],
+                    )],
+                    links: [],
+                )"#,
+                "Median",
             ),
         ] {
             let error = ron::from_str::<Skills>(ron).expect_err("unsupported authoring must fail");
