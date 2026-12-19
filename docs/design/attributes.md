@@ -330,7 +330,7 @@ when drafting an allocation and again when committing it;
 a draft itself is transient state, never part of the saved progression.
 - Define attributes centrally with stable IDs, default ranks, display text,
   and tuning.
-  Gameplay systems and Character tab previews use the same
+  Gameplay systems and the Character tab use the same
   derived values.
   To add an attribute, register its definition and connect
   its effects to the systems that use them.
@@ -385,8 +385,9 @@ Use `AttributeRanks` and `CharacterProgress` as the source of truth for
 progression.
   Compute the derived values with pure functions.
   The same
-functions initialize actors, update capabilities when ranks change, and
-preview candidate ranks in the Character tab and the allocation draft.
+functions initialize actors, update capabilities when ranks change,
+describe confirmed ranks on the Character tab,
+and preview candidate ranks in the allocation draft.
   Keep the current HP, current
 stamina, and recovery timers in their owning components during a stat update.
 The shared recovery system continues to query `Health` and

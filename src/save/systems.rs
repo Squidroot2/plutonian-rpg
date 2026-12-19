@@ -36,6 +36,8 @@ pub(crate) struct ProjectedRest {
     pub(crate) journal: QuestJournal,
     pub(crate) experience: Experience,
     pub(crate) progress: CharacterProgress,
+    /// XP applied by the projection, for the award notice at commit.
+    pub(crate) xp_earned: u64,
     /// Points newly granted by the projected gain, for the one celebration
     /// a rest-earned level gets at commit.
     pub(crate) points_earned: u32,
@@ -50,14 +52,17 @@ pub(crate) fn project_rest(
     journal.record(QuestAction::RestedAtBed);
     let mut experience = *experience;
     let mut progress = *progress;
+    let mut xp_earned = 0;
     let mut points_earned = 0;
     if Experience::required(progress.level).is_some() {
-        points_earned = experience.gain(journal.pending_completion_xp(), &mut progress);
+        xp_earned = journal.pending_completion_xp();
+        points_earned = experience.gain(xp_earned, &mut progress);
     }
     ProjectedRest {
         journal,
         experience,
         progress,
+        xp_earned,
         points_earned,
     }
 }
@@ -101,6 +106,7 @@ fn apply_projected_rest(
     confirmed_ranks: &AttributeRanks,
     remaining_points: u32,
     projected: &ProjectedRest,
+    experience_notice: &mut ExperienceNotice,
     player: Entity,
     commands: &mut Commands,
 ) {
@@ -113,6 +119,9 @@ fn apply_projected_rest(
         level: projected.progress.level,
         unspent: remaining_points,
     };
+    if projected.xp_earned > 0 {
+        experience_notice.show_award(projected.xp_earned);
+    }
     if projected.points_earned > 0 && projected.progress.level > previous_level {
         commands.trigger(LevelGained {
             player,
@@ -190,11 +199,12 @@ pub(crate) fn save_at_bed(
     mut slot: ResMut<SaveSlot>,
     mut run: ResMut<RunSave>,
     mut notice: ResMut<SaveNotice>,
-    (mut clock, mut renewals, mut merchants, mut live): (
+    (mut clock, mut renewals, mut merchants, mut live, mut experience_notice): (
         ResMut<RespawnClock>,
         MessageWriter<RenewArea>,
         Query<&mut Merchant>,
         ResMut<LiveAreaRecords>,
+        ResMut<ExperienceNotice>,
     ),
     mut commands: Commands,
     corpses: Query<(Entity, &CorpseLoot, &EncounterClass), With<Dead>>,
@@ -349,6 +359,7 @@ pub(crate) fn save_at_bed(
                 &confirmed_ranks,
                 saved_progress.unspent,
                 &projected,
+                &mut experience_notice,
                 player_entity,
                 &mut commands,
             );
@@ -516,6 +527,7 @@ pub(super) fn sleep_without_saving(
     mut renewals: MessageWriter<RenewArea>,
     mut merchants: Query<&mut Merchant>,
     mut notice: ResMut<SaveNotice>,
+    mut experience_notice: ResMut<ExperienceNotice>,
     mut commands: Commands,
     corpses: Query<(Entity, &CorpseLoot, &EncounterClass), With<Dead>>,
     mut living_npcs: Query<&mut Health, (Without<Dead>, Without<Player>)>,
@@ -590,6 +602,7 @@ pub(super) fn sleep_without_saving(
         &confirmed_ranks,
         saved_progress.unspent,
         &projected,
+        &mut experience_notice,
         player_entity,
         &mut commands,
     );

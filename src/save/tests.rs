@@ -63,6 +63,7 @@ fn bed_world_with_placements(
     world.init_resource::<OutpostSecurity>();
     world.init_resource::<ShopUnlocks>();
     world.init_resource::<SaveNotice>();
+    world.init_resource::<ExperienceNotice>();
     world.init_resource::<NextState<GameState>>();
     world.init_resource::<Messages<SaveAtBed>>();
     world.init_resource::<Messages<SleepWithoutSaving>>();
@@ -456,6 +457,11 @@ fn rest_save_at_bed_mode(world: &mut World, bed: Entity, player: Entity, expecte
     );
     // The projected XP committed live exactly once, not queued.
     assert_eq!(world.resource_mut::<QuestJournal>().take_completion_xp(), 0);
+    assert_eq!(
+        world.resource::<ExperienceNotice>().text,
+        Some(format!("+{expected_xp} XP")),
+        "the waking award notice reports the rest XP once"
+    );
     let mut expected_experience = Experience::default();
     let mut expected_progress = CharacterProgress::default();
     let _ = expected_experience.gain(expected_xp, &mut expected_progress);
@@ -498,6 +504,11 @@ fn rest_plain_sleep_mode(world: &mut World, bed: Entity, player: Entity, expecte
     );
     assert_eq!(world.resource_mut::<QuestJournal>().take_completion_xp(), 0);
     assert_eq!(
+        world.resource::<ExperienceNotice>().text,
+        Some(format!("+{expected_xp} XP")),
+        "the waking award notice reports the rest XP once"
+    );
+    assert_eq!(
         world.get::<Experience>(player),
         Some(&Experience(expected_xp)),
         "plain sleep commits the projected XP live exactly once"
@@ -520,6 +531,10 @@ fn rest_plain_sleep_mode(world: &mut World, bed: Entity, player: Entity, expecte
 fn rest_save_with_allocation_mode(world: &mut World, bed: Entity, player: Entity) {
     let _staged = stage_banked_rest(world, player);
     let (expected_experience, projected) = projected_after_rest(world, player);
+    let reward = world
+        .resource::<QuestJournal>()
+        .completion_reward(REST_BEFORE_THE_RELAY)
+        .expect("rest quest reward");
     let starting_ranks = world
         .get::<AttributeRanks>(player)
         .expect("player ranks")
@@ -549,6 +564,10 @@ fn rest_save_with_allocation_mode(world: &mut World, bed: Entity, player: Entity
             .is_complete(REST_BEFORE_THE_RELAY)
     );
     assert_eq!(world.resource_mut::<QuestJournal>().take_completion_xp(), 0);
+    assert_eq!(
+        world.resource::<ExperienceNotice>().text,
+        Some(format!("+{reward} XP"))
+    );
     assert_eq!(
         world.get::<AttributeRanks>(player),
         Some(allocation.ranks()),
@@ -621,6 +640,10 @@ fn rest_save_with_allocation_mode(world: &mut World, bed: Entity, player: Entity
 fn rest_plain_with_allocation_mode(world: &mut World, bed: Entity, player: Entity) {
     let _staged = stage_banked_rest(world, player);
     let (expected_experience, projected) = projected_after_rest(world, player);
+    let reward = world
+        .resource::<QuestJournal>()
+        .completion_reward(REST_BEFORE_THE_RELAY)
+        .expect("rest quest reward");
     // Full spending: every projected point on Focus.
     let focus_points = u8::try_from(projected.unspent).expect("projected balance fits in ranks");
     let allocation = allocation_for(world, player, [0, 0, 0, 0, 0, focus_points, 0]);
@@ -640,6 +663,10 @@ fn rest_plain_with_allocation_mode(world: &mut World, bed: Entity, player: Entit
             .is_complete(REST_BEFORE_THE_RELAY)
     );
     assert_eq!(world.resource_mut::<QuestJournal>().take_completion_xp(), 0);
+    assert_eq!(
+        world.resource::<ExperienceNotice>().text,
+        Some(format!("+{reward} XP"))
+    );
     assert_eq!(
         world.get::<AttributeRanks>(player),
         Some(allocation.ranks())
@@ -729,6 +756,11 @@ fn rest_failed_allocation_mode(
         "a failed write leaves the rest quest available"
     );
     assert_eq!(world.resource_mut::<QuestJournal>().take_completion_xp(), 0);
+    assert_eq!(
+        world.resource::<ExperienceNotice>().text,
+        None,
+        "a failed write shows no award notice"
+    );
     assert_eq!(world.get::<AttributeRanks>(player), Some(&starting_ranks));
     assert_eq!(world.get::<Experience>(player), Some(&staged.0));
     assert_eq!(world.get::<CharacterProgress>(player), Some(&staged.1));
@@ -747,6 +779,17 @@ fn rest_failed_allocation_mode(
             .is_complete(REST_BEFORE_THE_RELAY)
     );
     assert_eq!(world.resource_mut::<QuestJournal>().take_completion_xp(), 0);
+    assert_eq!(
+        world.resource::<ExperienceNotice>().text,
+        Some(format!(
+            "+{} XP",
+            world
+                .resource::<QuestJournal>()
+                .completion_reward(REST_BEFORE_THE_RELAY)
+                .expect("rest quest reward")
+        )),
+        "the successful retry shows the award notice once"
+    );
     assert_eq!(world.resource::<RespawnClock>().day, 1);
     assert_eq!(world.get::<AttributeRanks>(player), Some(&starting_ranks));
     assert_eq!(world.get::<Experience>(player), Some(&expected_experience));

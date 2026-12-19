@@ -274,15 +274,19 @@ fn open_allocation_at_tent(app: &mut App, plain_sleep: bool) -> u32 {
     day_before
 }
 
-fn stage_resting_allocation(
-    app: &mut App,
-) -> (
-    AttributeRanks,
-    CharacterProgress,
-    Experience,
-    Experience,
-    CharacterProgress,
-) {
+#[derive(Resource, Default)]
+struct LevelGains(Vec<LevelGained>);
+
+struct StagedRestingAllocation {
+    baseline_ranks: AttributeRanks,
+    staged_progress: CharacterProgress,
+    staged_xp: Experience,
+    expected_xp: Experience,
+    expected_progress: CharacterProgress,
+    reward: u64,
+}
+
+fn stage_resting_allocation(app: &mut App) -> StagedRestingAllocation {
     {
         let mut journal = app.world_mut().resource_mut::<QuestJournal>();
         for action in [
@@ -316,13 +320,14 @@ fn stage_resting_allocation(
     let mut expected_progress = staged_progress;
     expected_xp.gain(reward, &mut expected_progress);
     assert!(expected_progress.unspent > staged_progress.unspent);
-    (
+    StagedRestingAllocation {
         baseline_ranks,
         staged_progress,
         staged_xp,
         expected_xp,
         expected_progress,
-    )
+        reward,
+    }
 }
 
 fn assert_allocation_cancel_preserves_night(
@@ -451,8 +456,18 @@ fn confirm_partial_bed_allocation(
 #[test]
 fn bed_allocation_cancel_preserves_the_night_and_confirm_commits_it() {
     let mut app = playing_game();
-    let (baseline_ranks, staged_progress, staged_xp, expected_xp, expected_progress) =
-        stage_resting_allocation(&mut app);
+    let StagedRestingAllocation {
+        baseline_ranks,
+        staged_progress,
+        staged_xp,
+        expected_xp,
+        expected_progress,
+        reward,
+    } = stage_resting_allocation(&mut app);
+    // Count celebrations from here on: staging already drained the
+    // play-earned level, so only the rest commit may add one.
+    app.init_resource::<LevelGains>();
+    app.add_observer(|gain: On<LevelGained>, mut gains: ResMut<LevelGains>| gains.0.push(*gain));
     let projected_unspent = expected_progress.unspent;
     let day_before = assert_allocation_cancel_preserves_night(
         &mut app,
@@ -461,6 +476,10 @@ fn bed_allocation_cancel_preserves_the_night_and_confirm_commits_it() {
         staged_xp,
         projected_unspent,
     );
+    assert!(
+        app.world().resource::<LevelGains>().0.is_empty(),
+        "cancelling the allocation must not celebrate a level"
+    );
     let (saved_ranks, saved_progress) = confirm_partial_bed_allocation(
         &mut app,
         &baseline_ranks,
@@ -468,6 +487,21 @@ fn bed_allocation_cancel_preserves_the_night_and_confirm_commits_it() {
         expected_progress,
         projected_unspent,
         day_before,
+    );
+    let gains = &app.world().resource::<LevelGains>().0;
+    assert_eq!(gains.len(), 1, "the rest commit celebrates exactly once");
+    assert_eq!(gains[0].level, expected_progress.level);
+    assert_eq!(
+        gains[0].points,
+        projected_unspent - staged_progress.unspent,
+        "the celebration reports only the points newly earned that night"
+    );
+    assert_eq!(
+        app.world()
+            .resource::<crate::experience::ExperienceNotice>()
+            .text,
+        Some(format!("+{reward} XP")),
+        "the waking notice reports the rest XP once"
     );
 
     // A plain-Sleep allocation commits live only; reloading the checkpoint
@@ -498,12 +532,11 @@ fn bed_allocation_cancel_preserves_the_night_and_confirm_commits_it() {
         app.world().resource::<RespawnClock>().day(),
         day_before_plain + 1
     );
-    app.add_observer(|gain: On<LevelGained>| {
-        panic!(
-            "checkpoint reload replayed the celebration for level {}",
-            gain.level.get()
-        );
-    });
+    assert_eq!(
+        app.world().resource::<LevelGains>().0.len(),
+        1,
+        "the plain night crosses no threshold and must not celebrate again"
+    );
     app.world_mut()
         .resource_mut::<NextState<GameState>>()
         .set(GameState::Loading);
@@ -520,6 +553,11 @@ fn bed_allocation_cancel_preserves_the_night_and_confirm_commits_it() {
     );
     assert_eq!(*app.world().actor_data::<Experience>(), expected_xp);
     assert_eq!(app.world().resource::<RespawnClock>().day(), day_before + 1);
+    assert_eq!(
+        app.world().resource::<LevelGains>().0.len(),
+        1,
+        "checkpoint reload must not replay the rest celebration"
+    );
 }
 
 fn assert_notice(world: &World, id: crate::dialogue::NoticeId) {
