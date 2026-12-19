@@ -4,7 +4,7 @@
     shots: {
         "before": (
             mount: Actor,
-            view: Cone,
+            camera: (eye: (-5.3, 2.4, -1.0), look_at: (0.0, 1.1, 1.1)),
             pose: (clip: "Idle", frame: 1),
             companions: [(
                 model: "vellik",
@@ -14,7 +14,7 @@
         ),
         "contact": (
             mount: Actor,
-            view: Cone,
+            camera: (eye: (-5.3, 2.4, -1.0), look_at: (0.0, 1.1, 1.1)),
             pose: (clip: "PetVellik", frame: 27),
             companions: [(
                 model: "vellik",
@@ -25,7 +25,7 @@
         ),
         "recovery": (
             mount: Actor,
-            view: Cone,
+            camera: (eye: (-5.3, 2.4, -1.0), look_at: (0.0, 1.1, 1.1)),
             pose: (clip: "PetVellik", frame: 54),
             companions: [(
                 model: "vellik",
