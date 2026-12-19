@@ -3401,3 +3401,194 @@ fn pointer_click_terminates_bubbles_and_stops_propagation_with_window_registered
         );
     }
 }
+
+#[derive(Clone, Copy)]
+enum PetVellikCase {
+    WaitingCaravan,
+    MovingCaravan,
+    NonTameRig,
+    TooFar,
+    FlankBehindNose,
+    Obstructed,
+    MenuOpen,
+    MenuActionOnly,
+    CloserPickupWins,
+    EligibleHolstersAndIgnoresRepeat,
+}
+
+fn setup_pet_vellik_case(case: PetVellikCase) -> (App, Entity) {
+    use crate::{
+        crossing::{Arrival, Caravan, TameVellik, VELLIK_COLLIDER_SIZE},
+        equipment::Equipment,
+        player::{PET_VELLIK, Petting},
+        weapon::WeaponStance,
+    };
+
+    let mut app = test_app();
+    app.world_mut().spawn((
+        RigidBody::Static,
+        Collider::cuboid(40.0, 0.2, 40.0),
+        Transform::from_xyz(0.0, -0.1, 0.0),
+    ));
+    let arrival = match case {
+        PetVellikCase::WaitingCaravan => Arrival::Waiting,
+        PetVellikCase::MovingCaravan => Arrival::Moving,
+        _ => Arrival::Parked,
+    };
+    app.world_mut().spawn(Caravan::new(arrival, 0.0));
+    let mut vellik_cmd = app.world_mut().spawn((
+        Name::new("Vellik"),
+        Transform::from_xyz(0.0, 0.0, 0.0),
+        RigidBody::Static,
+        Collider::compound(vec![(
+            Vec3::Y * VELLIK_COLLIDER_SIZE.y * 0.5,
+            Quat::IDENTITY,
+            Collider::cuboid(
+                VELLIK_COLLIDER_SIZE.x,
+                VELLIK_COLLIDER_SIZE.y,
+                VELLIK_COLLIDER_SIZE.z,
+            ),
+        )]),
+    ));
+    if !matches!(case, PetVellikCase::NonTameRig) {
+        vellik_cmd.insert(TameVellik);
+    }
+    let vellik = vellik_cmd.id();
+
+    let player_pos = match case {
+        PetVellikCase::TooFar => Vec3::new(
+            0.0,
+            0.905,
+            PET_VELLIK.contact_point_m.z + INTERACT_RANGE + 0.5,
+        ),
+        PetVellikCase::FlankBehindNose => Vec3::new(VELLIK_COLLIDER_SIZE.x * 0.5 + 0.5, 0.905, 0.8),
+        _ => Vec3::new(0.0, 0.905, PET_VELLIK.stance_offset_m.z),
+    };
+    let mut bag = Inventory::default();
+    assert!(bag.add(ItemKind::Shortsword, 1, crate::content::test_items()));
+    let mut gear = Equipment::default();
+    assert_eq!(
+        gear.equip(
+            &mut bag,
+            ItemKind::Shortsword,
+            10,
+            10,
+            crate::content::test_items()
+        ),
+        Ok(true)
+    );
+    let player = app.world().player_entity();
+    app.world_mut().entity_mut(player).insert((
+        Transform::from_translation(player_pos),
+        gear,
+        WeaponStance::Drawn,
+        Petting::Idle,
+    ));
+    app.world_mut().actor_data_mut::<Player>().grounded = true;
+
+    if matches!(case, PetVellikCase::Obstructed) {
+        app.world_mut().spawn((
+            RigidBody::Static,
+            Collider::cuboid(2.0, 2.5, 0.2),
+            Transform::from_xyz(0.0, 1.0, PET_VELLIK.contact_point_m.z + 0.3),
+        ));
+    }
+    if matches!(case, PetVellikCase::CloserPickupWins) {
+        app.world_mut().spawn((
+            Pickup {
+                item: ItemKind::Scrap,
+                quantity: 1,
+            },
+            Transform::from_xyz(0.0, 1.0, PET_VELLIK.stance_offset_m.z - 0.3),
+        ));
+    }
+    if matches!(case, PetVellikCase::MenuOpen) {
+        app.world_mut()
+            .resource_mut::<PlayerMenu>()
+            .show(crate::ui::menu_ui::MenuTab::Inventory);
+    }
+    for _ in 0..3 {
+        app.update();
+    }
+    (app, vellik)
+}
+
+#[test]
+fn pet_vellik_guards_eligibility_and_requires_fresh_interact_press() {
+    use crate::{equipment::Equipment, player::Petting, weapon::WeaponStance};
+
+    for case in [
+        PetVellikCase::WaitingCaravan,
+        PetVellikCase::MovingCaravan,
+        PetVellikCase::NonTameRig,
+        PetVellikCase::TooFar,
+        PetVellikCase::FlankBehindNose,
+        PetVellikCase::Obstructed,
+        PetVellikCase::MenuOpen,
+        PetVellikCase::MenuActionOnly,
+        PetVellikCase::CloserPickupWins,
+        PetVellikCase::EligibleHolstersAndIgnoresRepeat,
+    ] {
+        let (mut app, vellik) = setup_pet_vellik_case(case);
+        let nearby = app.world().resource::<Nearby>().0;
+        match case {
+            PetVellikCase::WaitingCaravan
+            | PetVellikCase::MovingCaravan
+            | PetVellikCase::NonTameRig
+            | PetVellikCase::TooFar
+            | PetVellikCase::FlankBehindNose
+            | PetVellikCase::Obstructed
+            | PetVellikCase::MenuOpen => {
+                assert_ne!(
+                    nearby,
+                    Some((vellik, InteractionTarget::PetVellik)),
+                    "guarded case must not offer Pet Vellik"
+                );
+                press_interact(&mut app);
+                assert!(!app.world().actor_data::<Petting>().is_active());
+            }
+            PetVellikCase::CloserPickupWins => {
+                assert!(matches!(nearby, Some((_, InteractionTarget::Pickup(_)))));
+            }
+            PetVellikCase::MenuActionOnly => {
+                assert_eq!(nearby, Some((vellik, InteractionTarget::PetVellik)));
+                press_key(&mut app, KeyCode::Enter);
+                assert!(!app.world().actor_data::<Petting>().is_active());
+                assert_eq!(
+                    *app.world().actor_data::<WeaponStance>(),
+                    WeaponStance::Drawn
+                );
+            }
+            PetVellikCase::EligibleHolstersAndIgnoresRepeat => {
+                assert_eq!(nearby, Some((vellik, InteractionTarget::PetVellik)));
+                press_interact(&mut app);
+                let first = *app.world().actor_data::<Petting>();
+                assert!(
+                    matches!(first, Petting::Active { target, elapsed: 0.0, .. } if target == vellik)
+                );
+                assert_eq!(
+                    *app.world().actor_data::<WeaponStance>(),
+                    WeaponStance::Holstered
+                );
+                assert_eq!(
+                    app.world()
+                        .actor_data::<Equipment>()
+                        .get(crate::equipment::EquipmentSlot::MainHand),
+                    Some(ItemKind::Shortsword)
+                );
+                assert!(app.world().resource::<Nearby>().0.is_none());
+
+                if let Petting::Active { elapsed, .. } =
+                    &mut *app.world_mut().actor_data_mut::<Petting>()
+                {
+                    *elapsed = 0.5;
+                }
+                press_interact(&mut app);
+                assert!(
+                    matches!(*app.world().actor_data::<Petting>(), Petting::Active { elapsed, .. } if elapsed >= 0.5),
+                    "repeated interact press must not restart petting"
+                );
+            }
+        }
+    }
+}

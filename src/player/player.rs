@@ -1,4 +1,8 @@
-use super::{animation, progression};
+use super::{animation, petting, progression};
+pub(crate) use petting::{
+    Petting, advance_petting, caravan_parked_and_ready, clear_petting, pet_approach_allowed,
+    resolve_pet_stance,
+};
 pub(crate) use progression::{CharacterProgress, SavedProgress};
 
 use crate::{
@@ -61,6 +65,7 @@ impl Plugin for PlayerPlugin {
             .add_systems(OnExit(GameState::SleepMenu), resume)
             .add_systems(OnExit(GameState::Sleeping), resume)
             .add_systems(OnExit(GameState::Transferring), resume)
+            .add_systems(OnExit(GameState::Playing), clear_petting)
             .add_systems(
                 PreUpdate,
                 input
@@ -72,7 +77,8 @@ impl Plugin for PlayerPlugin {
             .add_systems(Update, footsteps.run_if(in_state(GameState::Playing)))
             .add_systems(
                 Update,
-                face_camera
+                (advance_petting, face_camera)
+                    .chain()
                     .after(InteractionSystems)
                     .before(CombatSystems::Detect)
                     .run_if(in_state(GameState::Playing)),
@@ -156,6 +162,7 @@ pub(crate) struct NewBackground(pub(crate) Option<crate::content::BackgroundId>)
     crate::experience::LastDiscovery,
     crate::powers::CastCycle,
     crate::consumables::DrinkCycle,
+    Petting,
     FootstepCadence,
     Inventory,
     Equipment

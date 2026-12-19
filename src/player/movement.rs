@@ -1,4 +1,4 @@
-use super::{Player, PlayerRead};
+use super::{Petting, Player, PlayerRead, petting};
 use crate::{
     attributes::{AttributeId, AttributeRanks, CarryLimits, MovementCosts},
     camera::Orbit,
@@ -724,14 +724,17 @@ fn combat_drawn(stance: WeaponStance) -> bool {
 pub(crate) fn face_camera(
     orbit: Res<Orbit>,
     items: Option<Res<Items>>,
-    mut players: Query<(&mut Transform, &WeaponStance, &Player)>,
+    mut players: Query<(&mut Transform, &WeaponStance, &Player, Option<&Petting>)>,
 ) {
     // A drawn stance locks the model to the camera, so combat always faces
     // the camera: drawn weapons and drawn fists behave the same here.
     // A holstered stance frees the camera: the model keeps its facing while
     // idle and turns toward its camera-relative travel direction while moving.
     let drawn_facing = Quat::from_rotation_y(orbit.yaw + std::f32::consts::PI);
-    for (mut transform, stance, player) in &mut players {
+    for (mut transform, stance, player, petting) in &mut players {
+        if petting.is_some_and(Petting::is_active) {
+            continue;
+        }
         let facing = if items.is_some() && combat_drawn(*stance) {
             Some(drawn_facing)
         } else {
@@ -800,14 +803,17 @@ pub(crate) fn movement(
         &mut Dodge,
         &mut Stamina,
         &WeaponAttack,
-        &WeaponStance,
+        &mut WeaponStance,
         &MovementCosts,
         &CarryLimits,
         &AttributeRanks,
-        Has<crate::ranged::Aiming>,
-        Option<&crate::blocking::BlockStance>,
-        Option<&crate::powers::CastCycle>,
-        Option<&crate::consumables::DrinkCycle>,
+        (
+            Has<crate::ranged::Aiming>,
+            Option<&crate::blocking::BlockStance>,
+            Option<&crate::powers::CastCycle>,
+            Option<&crate::consumables::DrinkCycle>,
+            Option<&mut Petting>,
+        ),
     )>,
 ) {
     if transfer.as_ref().is_some_and(|transfer| transfer.busy()) {
@@ -827,14 +833,11 @@ pub(crate) fn movement(
         mut dodge,
         mut stamina,
         attack,
-        stance,
+        mut stance,
         costs,
         limits,
         ranks,
-        aiming,
-        block,
-        cast_cycle,
-        drink_cycle,
+        (aiming, block, cast_cycle, drink_cycle, mut petting_state),
     ) in &mut players
     {
         if tuning.needs_stamina_sync(ranks, &stamina) {
@@ -880,37 +883,52 @@ pub(crate) fn movement(
             player.jumping = false;
             player.velocity.y = -GROUND_STICK_SPEED;
         }
-        if can_move && agile && player.grounded {
-            try_dodge_or_jump(
-                &mut player,
-                &mut dodge,
+        let user_moves = input.direction != Vec2::ZERO || jump_requested || dodge_request.is_some();
+        let can_pet = can_act && agile && player.grounded;
+        let pet_velocity = petting::drive_movement(
+            petting_state.as_deref_mut(),
+            &mut transform,
+            &mut player,
+            &mut stance,
+            can_pet,
+            user_moves,
+            delta,
+        );
+        let (horizontal, gravity) = if let Some(pet_horizontal) = pet_velocity {
+            (pet_horizontal, GRAVITY)
+        } else {
+            if can_move && agile && player.grounded {
+                try_dodge_or_jump(
+                    &mut player,
+                    &mut dodge,
+                    &mut stamina,
+                    costs,
+                    dodge_request,
+                    jump_requested,
+                    aiming,
+                    blocking,
+                    staggered,
+                    orbit.yaw,
+                );
+            }
+            let drawn_and_armed = combat_drawn(*stance);
+            player.travel_velocity(
+                &dodge,
                 &mut stamina,
-                costs,
-                dodge_request,
-                jump_requested,
+                tuning,
+                sprint_drain,
+                &input,
+                can_move,
+                agile,
                 aiming,
                 blocking,
-                staggered,
+                casting || drinking,
+                drawn_and_armed,
                 orbit.yaw,
-            );
-        }
-        let drawn_and_armed = combat_drawn(*stance);
-        let (horizontal, gravity) = player.travel_velocity(
-            &dodge,
-            &mut stamina,
-            tuning,
-            sprint_drain,
-            &input,
-            can_move,
-            agile,
-            aiming,
-            blocking,
-            casting || drinking,
-            drawn_and_armed,
-            orbit.yaw,
-            delta,
-            pre_launch_grounded,
-        );
+                delta,
+                pre_launch_grounded,
+            )
+        };
         player.velocity.x = horizontal.x;
         player.velocity.z = horizontal.z;
         player.velocity.y = (player.velocity.y - gravity * delta).max(-MAX_FALL_SPEED);

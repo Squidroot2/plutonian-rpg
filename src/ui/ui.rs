@@ -1344,6 +1344,7 @@ fn refresh_prompt(
                     InteractionTarget::WeaponRack => "Open Weapon rack".into(),
                     InteractionTarget::Craft(station) => format!("Use {}", station.name()),
                     InteractionTarget::Bed => "Sleep".into(),
+                    InteractionTarget::PetVellik => "Pet Vellik".into(),
                     InteractionTarget::Dungeon(target) => match target {
                         DungeonTarget::Hatch if !quest.beacon_powered() => {
                             "Inspect the sealed hatch".into()

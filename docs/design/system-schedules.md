@@ -210,8 +210,10 @@ and cursor visibility follows quest effects to observe the resulting UI state
 There is no general ordering from every journal writer to quest effects in `Update`;
 some writes may be observed on the next frame.
 
-Player facing and shield blocking run after `InteractionSystems` and before `CombatSystems::Detect`,
-so detection sees current facing and shield stance.
+Player petting advancement, facing, and shield blocking run after `InteractionSystems` and before `CombatSystems::Detect`,
+so detection sees current facing and shield stance while `advance_petting` locks or cancels the `Petting` timeline on the same frame.
+`caravan::animate` runs after `advance_petting` so the selected Vellik’s crown lean reads the same elapsed time as the player’s `PetVellik` animation.
+Clearing `Petting` also runs on `OnExit(GameState::Playing)` so leaving play restores the prior weapon stance cleanly.
 Defense sync runs between `CombatSystems::Detect` and `CombatSystems::Resolve` when `Items` is available,
 so resolution sees the resulting defense state ([`src/player/player.rs`](../../src/player/player.rs), [`src/blocking.rs`](../../src/blocking.rs)).
 [Developer menu input](../../src/ui/developer.rs) applies edits before `AttributeUpdates`

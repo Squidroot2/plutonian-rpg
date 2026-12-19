@@ -87,6 +87,38 @@ Tovan’s examination reads the live backpack and records the final objective on
   The encounter ledger counts combat defeats from quest activation, so looting a corpse or loading one adds no credit.
   A checkpoint restores the parked wagons in their bays, or places a pending arrival on the staging road.
 
+## Petting the parked Velliks
+
+Only the tame caravan Vellik rigs carry `TameVellik` ([`src/crossing/caravan.rs`](../../src/crossing/caravan.rs)).
+  Wagons, villagers, and any future feral Velliks remain ineligible even if they share a model or name.
+  Petting requires the entire caravan to be parked on the active, ready Surface,
+  including after a Surface rebuild or checkpoint load.
+  A stopped lead wagon alone does not unlock either animal.
+
+`InteractionTarget::PetVellik` uses the rig’s world-space head contact point
+  (`PET_VELLIK.contact_point_m`) and excludes the rig’s own collider for line-of-sight checks.
+  It preserves `INTERACT_RANGE`, occlusion, nearest-target selection, and dialogue/menu gates,
+  and is offered only from a front approach clear of the flanks and behind the nose collider plane.
+  Dispatch rechecks eligibility and requires a fresh `Control::Interact` press;
+  Menu Action alone does nothing.
+
+Starting a pet verifies walkable ground and capsule clearance at the authored stance,
+  records the player’s prior `WeaponStance`, and holsters drawn gear via `sync_worn` without altering the loadout.
+  If the player starts offset from the stance, `Petting::Approaching` walks there via `MoveAndSlide`
+  (routing around the front collider corner when needed) before entering `Petting::Active`.
+  Competing actions (attacks, blocking, casting, drinking, aiming, reloading, and holster toggles) stay locked out while petting.
+  Both full-body `PetVellik` playback in [`src/player/animation/animation.rs`](../../src/player/animation/animation.rs)
+  and the selected Vellik’s crown lean in `caravan::animate` read the same `Petting::Active` timeline.
+  The crown weight stays zero before contact (`stroke_start_s`),
+  eases into a forward lean toward the hand during the stroke,
+  and returns smoothly to idle wind sway by recovery (`recovery_end_s`).
+  The other Vellik, legs, and wheels remain untouched.
+
+Repeat presses during playback are ignored.
+  Movement input, jumping, dodging, dialogue, menus, death, target loss, or leaving `GameState::Playing`
+  cancel the action immediately, restore the prior `WeaponStance`, and leave no delayed crown reaction.
+  The interaction is transient and repeatable and changes no quest state, rewards, inventory, or save format.
+
 ## Settling in Nivalis
 
 Caravan speakers use the shared Plutonian attributes and equipment.

@@ -9,7 +9,7 @@ use crate::{
         Equipment, HOLSTER_ROOT_BONE, LEFT_SWORD_GRIP, MUSKET_GRIP, RIGHT_SWORD_GRIP, SPINE_BONE,
         WeaponKind,
     },
-    player::Player,
+    player::{Petting, Player},
     powers::CastCycle,
     ranged::{AIM_SPEED_MPS, Aiming, RangedCycle},
     weapon::{Hand, WeaponAttack, WeaponStance, hands_empty},
@@ -665,6 +665,7 @@ pub(crate) fn animate(
             Has<Aiming>,
             Option<&crate::blocking::BlockStance>,
             Option<&CastCycle>,
+            Option<&Petting>,
         ),
         Without<crate::combat::Dead>,
     >,
@@ -675,11 +676,34 @@ pub(crate) fn animate(
     )>,
 ) {
     for (mut animation, mut transitions, mut actor) in &mut animations {
-        let Ok((equipment, stance, attack, player, npc_gait, cycle, aiming, block, cast_cycle)) =
-            actors.get(actor.owner)
+        let Ok((
+            equipment,
+            stance,
+            attack,
+            player,
+            npc_gait,
+            cycle,
+            aiming,
+            block,
+            cast_cycle,
+            petting,
+        )) = actors.get(actor.owner)
         else {
             continue;
         };
+        if let Some(elapsed) = petting.and_then(Petting::active_elapsed) {
+            play_base(
+                &library,
+                &mut animation,
+                &mut transitions,
+                &mut actor,
+                BasePose::Clip(PET_VELLIK_CLIP),
+                1.0,
+                false,
+                Some(elapsed),
+            );
+            continue;
+        }
         let weapons = if *stance == WeaponStance::Drawn {
             Hand::each(|hand| equipment.weapon(hand.slot(), &items))
         } else {

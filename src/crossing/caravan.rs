@@ -39,7 +39,41 @@ pub(crate) const VELLIK_LEGS: [[&str; 3]; 2] = [
 ];
 /// Parked Vellik static collider extents (width, height, length) in Vellik-local Bevy meters.
 pub(crate) const VELLIK_COLLIDER_SIZE: Vec3 = Vec3::new(1.95, 2.2, 3.1);
+/// Forward crown tilt (radians) when leaning into the player's hand during petting.
+pub(crate) const PET_CROWN_LEAN_RAD: f32 = 0.26;
+/// Ease-in duration (seconds) after stroke contact before the crown reaches full lean.
+const PET_CROWN_EASE_IN_S: f32 = 0.25;
 pub(crate) const WAGON_WHEEL_PREFIX: &str = "Wagon Wheel ";
+
+/// Explicit petting capability placed only on the tame caravan Vellik rigs.
+/// Wagons, villagers, and any future feral Velliks omit this component even if
+/// they share the model or name.
+#[derive(Component, Clone, Copy, Debug)]
+pub(crate) struct TameVellik;
+
+/// Deterministic crown lean blend weight `[0.0, 1.0]` driven by the shared
+/// `PET_VELLIK` action timeline. Strictly zero before contact so an aborted
+/// reach produces no delayed reaction.
+pub(crate) fn pet_crown_lean_weight(elapsed_s: f32) -> f32 {
+    let pet = crate::player::PET_VELLIK;
+    if elapsed_s <= pet.stroke_start_s || elapsed_s >= pet.recovery_end_s {
+        return 0.0;
+    }
+    let smoothstep = |t: f32| {
+        let clamped = t.clamp(0.0, 1.0);
+        clamped * clamped * (3.0 - 2.0 * clamped)
+    };
+    let ease_in_end = (pet.stroke_start_s + PET_CROWN_EASE_IN_S).min(pet.stroke_end_s);
+    if elapsed_s < ease_in_end {
+        let span = (ease_in_end - pet.stroke_start_s).max(f32::EPSILON);
+        smoothstep((elapsed_s - pet.stroke_start_s) / span)
+    } else if elapsed_s <= pet.stroke_end_s {
+        1.0
+    } else {
+        let span = (pet.recovery_end_s - pet.stroke_end_s).max(f32::EPSILON);
+        1.0 - smoothstep((elapsed_s - pet.stroke_end_s) / span)
+    }
+}
 
 const TOVAN: &str = NpcId::Tovan.key();
 const ORLA: &str = NpcId::Orla.key();
@@ -1000,6 +1034,7 @@ struct VillagerVisual {
 #[derive(Component)]
 pub(super) struct MovingPart {
     wagon: Entity,
+    rig: Entity,
     rest_y: f32,
     kind: Mechanism,
 }
@@ -1111,6 +1146,7 @@ pub(super) fn stage_caravan(
                             Vec3::ZERO,
                             Vec3::new(3.16, 2.9, 3.8),
                             parked,
+                            false,
                         );
                         spawn_rig(
                             unit,
@@ -1119,6 +1155,7 @@ pub(super) fn stage_caravan(
                             Vec3::Z * VELLIK_LEAD_M,
                             VELLIK_COLLIDER_SIZE,
                             parked,
+                            true,
                         );
                         unit.spawn((
                             Name::new("Crossing wagon lantern"),
@@ -1154,6 +1191,7 @@ fn spawn_rig(
     at: Vec3,
     size: Vec3,
     parked: bool,
+    tame_vellik: bool,
 ) {
     let body = CaravanBody { size, npc: None };
     let mut entity = unit.spawn((
@@ -1166,6 +1204,9 @@ fn spawn_rig(
     ));
     if parked {
         enable_parked(&mut entity, &body);
+    }
+    if tame_vellik {
+        entity.insert(TameVellik);
     }
     entity
         .insert(body)
@@ -1415,6 +1456,7 @@ fn bind_moving_parts(
         };
         commands.entity(child).insert(MovingPart {
             wagon,
+            rig: ready.entity,
             rest_y: transform.translation.y,
             kind: part,
         });
@@ -1441,14 +1483,16 @@ fn bind_villager(
 
 pub(super) fn animate(
     wagons: Query<&WagonUnit>,
-    players: Query<&Player>,
+    players: Query<(&Player, Option<&crate::player::Petting>), Without<Dead>>,
     time: Res<Time>,
     mut parts: Query<(&MovingPart, &mut Transform)>,
     mut villagers: Query<(&ChildOf, &mut NpcGait), With<NpcId>>,
 ) {
-    let on_surface = players
-        .single()
-        .map_or(true, |player| player.area == Area::Surface);
+    let player_state = players.single().ok();
+    let on_surface = player_state.is_none_or(|(player, _)| player.area == Area::Surface);
+    let active_pet = player_state
+        .filter(|(player, _)| player.area == Area::Surface)
+        .and_then(|(_, petting)| petting.and_then(crate::player::Petting::active_target_elapsed));
     for (part, mut transform) in &mut parts {
         let Ok(wagon) = wagons.get(part.wagon) else {
             continue;
@@ -1462,10 +1506,18 @@ pub(super) fn animate(
                 (stride.sin() * 0.27, stride.cos().max(0.0) * 0.12)
             }
             Mechanism::Leg(_) => (0.0, 0.0),
-            Mechanism::Crown => (
-                (time.elapsed_secs() * 1.55).sin() * if wagon.walking { 0.135 } else { 0.052 },
-                0.0,
-            ),
+            Mechanism::Crown => {
+                let sway =
+                    (time.elapsed_secs() * 1.55).sin() * if wagon.walking { 0.135 } else { 0.052 };
+                let lean = match active_pet {
+                    Some((target, elapsed)) if target == part.rig => {
+                        let weight = pet_crown_lean_weight(elapsed);
+                        sway * (1.0 - weight) + PET_CROWN_LEAN_RAD * weight
+                    }
+                    _ => sway,
+                };
+                (lean, 0.0)
+            }
             Mechanism::Wheel => (wagon.distance / 0.63, 0.0),
         };
         let next_rotation = Quat::from_rotation_x(rotation);
@@ -1875,5 +1927,28 @@ mod tests {
         assert_eq!(journal.inn_defeat_count(), 2);
         assert!(journal.has_occurred(QuestAction::DefeatedInnStoreroomRoach));
         assert!(!journal.has_occurred(QuestAction::ClearedInnCellarRoaches));
+    }
+
+    #[test]
+    fn pet_crown_lean_weight_stays_zero_before_contact_and_returns_to_idle() {
+        let pet = crate::player::PET_VELLIK;
+        assert_eq!(pet_crown_lean_weight(0.0), 0.0);
+        assert_eq!(pet_crown_lean_weight(pet.stroke_start_s - 0.001), 0.0);
+        assert_eq!(pet_crown_lean_weight(pet.stroke_start_s), 0.0);
+
+        let ease_mid = pet.stroke_start_s + PET_CROWN_EASE_IN_S * 0.5;
+        let ease_weight = pet_crown_lean_weight(ease_mid);
+        assert!(ease_weight > 0.0 && ease_weight < 1.0);
+
+        let stroke_mid = (pet.stroke_start_s + PET_CROWN_EASE_IN_S).min(pet.stroke_end_s);
+        assert_eq!(pet_crown_lean_weight(stroke_mid), 1.0);
+        assert_eq!(pet_crown_lean_weight(pet.stroke_end_s), 1.0);
+
+        let withdraw_mid = (pet.stroke_end_s + pet.recovery_end_s) * 0.5;
+        let withdraw_weight = pet_crown_lean_weight(withdraw_mid);
+        assert!(withdraw_weight > 0.0 && withdraw_weight < 1.0);
+
+        assert_eq!(pet_crown_lean_weight(pet.recovery_end_s), 0.0);
+        assert_eq!(pet_crown_lean_weight(pet.recovery_end_s + 1.0), 0.0);
     }
 }

@@ -304,6 +304,7 @@ fn attack(
         Option<&mut crate::blocking::BlockStance>,
         Option<&crate::powers::CastCycle>,
         Option<&DrinkCycle>,
+        Option<&crate::player::Petting>,
     )>,
     mut hits: MessageWriter<Hit>,
     log: Option<Res<PlayerMenu>>,
@@ -324,9 +325,10 @@ fn attack(
         mut block,
         cast_cycle,
         drink_cycle,
+        petting,
     )) = player.single_mut()
     else {
-        for (.., mut swing, mut block, _, _) in &mut player {
+        for (.., mut swing, mut block, _, _, _) in &mut player {
             swing.cancel();
             if let Some(ref mut block) = block {
                 block.cancel();
@@ -342,6 +344,9 @@ fn attack(
         return;
     }
     let menu_open = log.is_some_and(|log| log.is_open());
+    if petting.is_some_and(crate::player::Petting::is_active) {
+        return;
+    }
     // The toggle always applies to the player: an occupied loadout draws
     // its weapons, and a wholly empty loadout draws fists instead.
     if bindings.just_pressed_any(Control::Holster, &keys, &buttons)
