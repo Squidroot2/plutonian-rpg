@@ -181,6 +181,7 @@ fn player_blocking(
             &Dodge,
             Option<&AttributeRanks>,
             Option<&DrinkCycle>,
+            Option<&crate::player::Petting>,
             &mut BlockStance,
         ),
         (With<Player>, Without<Dead>),
@@ -188,7 +189,9 @@ fn player_blocking(
 ) {
     let menu_open = menu.is_some_and(|menu| menu.is_open());
     let delta = time.delta_secs();
-    for (equipment, weapon_stance, attack, dodge, ranks, drink_cycle, mut block) in &mut players {
+    for (equipment, weapon_stance, attack, dodge, ranks, drink_cycle, petting, mut block) in
+        &mut players
+    {
         let can_maintain = !dialogue.is_open()
             && *weapon_stance == WeaponStance::Drawn
             && equipment.has_shield(&items);
@@ -197,6 +200,7 @@ fn player_blocking(
             && !dodge.active()
             && !attack.active()
             && !drink_cycle.is_some_and(DrinkCycle::is_drinking)
+            && !petting.is_some_and(crate::player::Petting::is_active)
             && bindings.pressed_any(Control::OffHandAttack, &keys, &buttons);
         let speed = ranks.map_or(1.0, AttributeRanks::weapon_speed);
         let mut next = *block;

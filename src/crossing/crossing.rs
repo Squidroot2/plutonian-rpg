@@ -3,6 +3,8 @@ use super::{caravan, village};
 #[cfg(test)]
 pub(crate) use caravan::COURTYARD_AUDITOR_POST;
 #[cfg(test)]
+pub(crate) use caravan::PET_CROWN_LEAN_RAD;
+#[cfg(test)]
 pub(crate) use caravan::tovan_merchant;
 #[allow(
     unused_imports,
@@ -12,7 +14,7 @@ pub(crate) use caravan::{
     Arrival, Caravan, CaravanBody, SavedCaravan, WagonUnit, apply_saved_pose, settled_components,
 };
 pub(crate) use caravan::{
-    OVERLOOK_LOCATION_ID, VELLIK_COLLIDER_SIZE, VELLIK_LEGS, WAGON_WHEEL_PREFIX,
+    OVERLOOK_LOCATION_ID, TameVellik, VELLIK_COLLIDER_SIZE, VELLIK_LEGS, WAGON_WHEEL_PREFIX,
     sync_crossing_discoveries,
 };
 #[cfg(test)]
@@ -187,7 +189,9 @@ impl Plugin for CrossingPlugin {
             .add_systems(FixedUpdate, village::movement_systems())
             .add_systems(
                 Update,
-                caravan::animate.run_if(in_state(GameState::Playing)),
+                caravan::animate
+                    .after(crate::player::advance_petting)
+                    .run_if(in_state(GameState::Playing)),
             );
     }
 }

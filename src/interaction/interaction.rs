@@ -1,22 +1,31 @@
 use crate::{
     GameState,
     attributes::{AttributeId, AttributeRanks},
+    blocking::BlockStance,
     combat::Dead,
+    consumables::DrinkCycle,
     content::{CollectedPickups, NpcId, PlacedPickup, RecipeStation},
     controls::{Control, Keybinds},
     crafting::ActiveCraftingStation,
+    crossing::{Caravan, TameVellik},
     dialogue::{
         self, Dialogue, DialogueCatalog, DialogueClick, DialogueContextRef, DialogueRegistry,
         NoticeId, Speaker,
     },
     dungeon::{DungeonTarget, UseDungeonTarget},
     inventory::{Inventory, ItemKind, Pickup},
-    player::{Player, PlayerRead, PlayerWrite},
+    player::{
+        Dodge, MovementInput, PET_VELLIK, Petting, Player, PlayerRead, PlayerWrite, Stamina,
+        caravan_parked_and_ready, pet_approach_allowed, resolve_pet_stance,
+    },
+    powers::CastCycle,
     quest::{INN_INFESTATION, QuestAction, QuestJournal, QuestStatus},
+    ranged::{Aiming, RangedCycle},
     save::{ActiveBed, Bed, CROSSING_INN_BED, CheckpointBed, checkpoint_origin},
     storage::{ChestId, WeaponRack},
     trading::{ActiveMerchant, Merchant, ShopUnlocks},
     ui::menu_ui::PlayerMenu,
+    weapon::{WeaponAttack, WeaponStance},
     world::{Area, AreaInstance, AreaMember},
 };
 use avian3d::prelude::*;
@@ -45,6 +54,7 @@ pub enum InteractionTarget {
     WeaponRack,
     Craft(RecipeStation),
     Bed,
+    PetVellik,
 }
 #[derive(Component)]
 pub(crate) struct CorpseLoot {
@@ -219,6 +229,7 @@ struct Candidate {
     entity: Entity,
     owner: Option<&'static AreaMember>,
     transform: &'static Transform,
+    global_transform: Option<&'static GlobalTransform>,
     quest: Option<&'static Target>,
     pickup: Option<&'static Pickup>,
     placement: Option<&'static PlacedPickup>,
@@ -231,12 +242,15 @@ struct Candidate {
     station: Option<&'static RecipeStation>,
     bed: Has<Bed>,
     checkpoint: Option<&'static CheckpointBed>,
+    pettable: Has<TameVellik>,
 }
 
 impl CandidateItem<'_, '_> {
     fn interaction(
         &self,
         area: Area,
+        caravan_parked: bool,
+        player_pos: Vec3,
         quest: &QuestJournal,
         catalog: &DialogueCatalog,
     ) -> Option<(InteractionTarget, Vec3)> {
@@ -247,6 +261,19 @@ impl CandidateItem<'_, '_> {
                     .is_some_and(|profile| speaker.can_interact(profile))
         }) {
             return Some((InteractionTarget::Talk, speaker.point(self.transform)));
+        }
+        if self.pettable {
+            if area != Area::Surface || !caravan_parked {
+                return None;
+            }
+            let world = self.global_transform?;
+            if !pet_approach_allowed(world, player_pos) {
+                return None;
+            }
+            return Some((
+                InteractionTarget::PetVellik,
+                world.transform_point(PET_VELLIK.contact_point_m),
+            ));
         }
         let (interaction, height) = if let Some(&target) = self.quest {
             let height = match target {
@@ -314,7 +341,7 @@ impl CandidateItem<'_, '_> {
 }
 
 fn find_target(
-    players: Query<(Entity, &Transform, &Player), Without<Dead>>,
+    players: Query<(Entity, &Transform, &Player, Option<&Petting>), Without<Dead>>,
     targets: Query<
         Candidate,
         Or<(
@@ -327,8 +354,11 @@ fn find_target(
             With<WeaponRack>,
             With<RecipeStation>,
             With<Bed>,
+            With<TameVellik>,
         )>,
     >,
+    caravans: Query<(&Caravan, Option<&AreaMember>)>,
+    instances: Query<&AreaInstance>,
     quest: Res<QuestJournal>,
     catalog: Res<DialogueCatalog>,
     dialogue: Res<Dialogue>,
@@ -340,16 +370,26 @@ fn find_target(
         nearby.set_if_neq(Nearby::default());
         return;
     }
-    let Ok((player_entity, transform, player)) = players.single() else {
+    let Ok((player_entity, transform, player, petting)) = players.single() else {
         nearby.set_if_neq(Nearby::default());
         return;
     };
+    if petting.is_some_and(Petting::is_active) {
+        nearby.set_if_neq(Nearby::default());
+        return;
+    }
+    let caravan_parked = caravan_parked_and_ready(&caravans, &instances);
     let mut selected = None;
     let origin = transform.translation + Vec3::Y * INTERACT_HEIGHT;
     let mut closest = INTERACT_RANGE;
     for candidate in &targets {
-        let Some((interaction, point)) = candidate.interaction(player.area, &quest, &catalog)
-        else {
+        let Some((interaction, point)) = candidate.interaction(
+            player.area,
+            caravan_parked,
+            transform.translation,
+            &quest,
+            &catalog,
+        ) else {
             continue;
         };
         let entity = candidate.entity;
@@ -411,13 +451,22 @@ pub(crate) fn target_sightline(
         .run_system_once(
             move |player: Single<(Entity, &Transform, &Player), Without<Dead>>,
                   targets: Query<Candidate>,
+                  caravans: Query<(&Caravan, Option<&AreaMember>)>,
+                  instances: Query<&AreaInstance>,
                   quest: Res<QuestJournal>,
                   catalog: Res<DialogueCatalog>,
                   spatial: SpatialQuery| {
                 let (entity, pose, player) = *player;
+                let caravan_parked = caravan_parked_and_ready(&caravans, &instances);
                 let candidate = targets.get(target).map_err(|_| "target is missing")?;
                 let (_, point) = candidate
-                    .interaction(player.area, &quest, &catalog)
+                    .interaction(
+                        player.area,
+                        caravan_parked,
+                        pose.translation,
+                        &quest,
+                        &catalog,
+                    )
                     .ok_or("target is ineligible")?;
                 let origin = pose.translation + Vec3::Y * INTERACT_HEIGHT;
                 let delta = point - origin;
@@ -430,6 +479,120 @@ pub(crate) fn target_sightline(
         )
         .expect("target sightline needs a live player and the shipped world")
 }
+type PetPlayerQuery<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Player,
+        &'static Transform,
+        Option<&'static Dodge>,
+        Option<&'static Stamina>,
+        Option<&'static crate::attributes::MovementCosts>,
+        Option<&'static WeaponAttack>,
+        Option<&'static BlockStance>,
+        Option<&'static CastCycle>,
+        Option<&'static DrinkCycle>,
+        (
+            Has<Aiming>,
+            Option<&'static RangedCycle>,
+            Option<&'static crate::equipment::Equipment>,
+            Option<&'static crate::attributes::CarryLimits>,
+        ),
+        Option<&'static mut WeaponStance>,
+        Option<&'static mut Petting>,
+    ),
+    Without<Dead>,
+>;
+
+fn try_start_petting(
+    entity: Entity,
+    player_row: (
+        Entity,
+        &Player,
+        &Transform,
+        Option<&Dodge>,
+        Option<&Stamina>,
+        Option<&crate::attributes::MovementCosts>,
+        Option<&WeaponAttack>,
+        Option<&BlockStance>,
+        Option<&CastCycle>,
+        Option<&DrinkCycle>,
+        (
+            bool,
+            Option<&RangedCycle>,
+            Option<&crate::equipment::Equipment>,
+            Option<&crate::attributes::CarryLimits>,
+        ),
+        Option<Mut<'_, WeaponStance>>,
+        Option<Mut<'_, Petting>>,
+    ),
+    vellik_world: &GlobalTransform,
+    movement: Option<&MovementInput>,
+    inventory: &Inventory,
+    items: &crate::content::Items,
+    spatial: &SpatialQuery,
+) {
+    let (
+        player_entity,
+        player,
+        player_transform,
+        dodge,
+        stamina,
+        costs,
+        attack,
+        block,
+        cast,
+        drink,
+        (aiming, ranged, equipment, limits),
+        weapon_stance,
+        petting,
+    ) = player_row;
+    let (Some(mut weapon_stance), Some(mut petting)) = (weapon_stance, petting) else {
+        return;
+    };
+    let can_move = match (equipment, limits) {
+        (Some(equipment), Some(limits)) => {
+            limits.allows_movement(inventory.carried_weight_hg(equipment, items))
+        }
+        _ => true,
+    };
+    let dodge_pending = matches!((movement, dodge, stamina, costs), (Some(movement), Some(dodge), Some(stamina), Some(costs)) if movement.dodge_pending(player.grounded, dodge, stamina, costs.dodge));
+    let busy = petting.is_active()
+        || dodge.is_some_and(Dodge::active)
+        || dodge_pending
+        || attack.is_some_and(WeaponAttack::active)
+        || block.is_some_and(|block| block.prevents_action())
+        || cast.is_some_and(CastCycle::is_casting)
+        || drink.is_some_and(DrinkCycle::is_drinking)
+        || aiming
+        || ranged.is_some_and(|ranged| ranged.active());
+    if !player.grounded || player.area != Area::Surface || !can_move || busy {
+        return;
+    }
+    let Some((stance, facing, corner)) = resolve_pet_stance(
+        spatial,
+        player_entity,
+        entity,
+        vellik_world,
+        player_transform.translation,
+    ) else {
+        return;
+    };
+    let restore_stance = *weapon_stance;
+    if *weapon_stance != WeaponStance::Holstered {
+        *weapon_stance = WeaponStance::Holstered;
+    }
+    *petting = Petting::begin(
+        entity,
+        stance,
+        corner,
+        facing,
+        restore_stance,
+        player_transform.translation,
+    );
+}
+
 fn interact(
     (keys, mouse): (Res<ButtonInput<KeyCode>>, Res<ButtonInput<MouseButton>>),
     bindings: Res<Keybinds>,
@@ -442,15 +605,17 @@ fn interact(
     mut commands: Commands,
     pickups: Query<(&Pickup, Option<&PlacedPickup>)>,
     speakers: Query<(&Speaker, Option<&Merchant>), Without<Dead>>,
-    (player, targets, instances): (
-        Query<&Player, Without<Dead>>,
+    (mut player, targets, instances, caravans): (
+        PetPlayerQuery,
         Query<Candidate>,
         Query<&AreaInstance>,
+        Query<(&Caravan, Option<&AreaMember>)>,
     ),
-    (catalog, handlers, shop_unlocks): (
+    (catalog, handlers, shop_unlocks, movement): (
         Res<DialogueCatalog>,
         Res<DialogueRegistry>,
         Res<ShopUnlocks>,
+        Option<Res<MovementInput>>,
     ),
     (mut loot, mut chest, mut rack, mut station, mut bed): (
         ResMut<LootTarget>,
@@ -459,8 +624,8 @@ fn interact(
         ResMut<ActiveCraftingStation>,
         ResMut<ActiveBed>,
     ),
-    mut next: ResMut<NextState<GameState>>,
-    log: Option<Res<PlayerMenu>>,
+    spatial: SpatialQuery,
+    (mut next, log): (ResMut<NextState<GameState>>, Option<Res<PlayerMenu>>),
 ) {
     if dialogue.is_open()
         || keys.just_pressed(KeyCode::Escape)
@@ -473,12 +638,15 @@ fn interact(
         return;
     }
     if let Some((entity, target)) = nearby.0 {
-        let (Ok(player), Ok(candidate)) = (player.single(), targets.get(entity)) else {
+        let (Ok(player_row), Ok(candidate)) = (player.single_mut(), targets.get(entity)) else {
             return;
         };
-        if !candidate.belongs_to(player.area, &instances)
+        let player_area = player_row.1.area;
+        let player_pos = player_row.2.translation;
+        let caravan_parked = caravan_parked_and_ready(&caravans, &instances);
+        if !candidate.belongs_to(player_area, &instances)
             || candidate
-                .interaction(player.area, &quest, &catalog)
+                .interaction(player_area, caravan_parked, player_pos, &quest, &catalog)
                 .is_none_or(|(current, _)| current != target)
         {
             return;
@@ -573,6 +741,21 @@ fn interact(
                         bed.0 = Some(entity);
                         next.set(GameState::SleepMenu);
                     }
+                }
+            }
+            InteractionTarget::PetVellik
+                if interact_pressed && matches!(*next, NextState::Unchanged) =>
+            {
+                if let Some(world) = candidate.global_transform {
+                    try_start_petting(
+                        entity,
+                        player_row,
+                        world,
+                        movement.as_deref(),
+                        &inventory,
+                        &items,
+                        &spatial,
+                    );
                 }
             }
             _ => (),

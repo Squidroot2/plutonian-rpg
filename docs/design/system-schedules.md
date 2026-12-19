@@ -67,7 +67,7 @@ the normal UI sends that request only from `Sleeping`.
 | `Boot` | Desktop launch. `ContentPlugin` requests, validates, and inserts the catalogs as resources ([`src/content/content.rs`](../../src/content/content.rs)). | Requests `Title` on success or `Failed` on error; no exit hook. | No / No |
 | `Title` | Successful boot, pause's Quit to Title, or a rejected checkpoint during loading. `TitlePlugin` builds the screen on entry and enables title, name, profession, and save-picker UI ([`src/ui/title/title.rs`](../../src/ui/title/title.rs), [`src/ui/title/profession.rs`](../../src/ui/title/profession.rs), [`src/ui/title/picker.rs`](../../src/ui/title/picker.rs)). | Confirming a new character or loading a selected save requests `Loading`; title entities despawn on exit. | No / No |
 | `Loading` | New game, save picked in `Title` or `Paused`, or Continue from `GameOver`. `LoadingPlugin` waits for assets, scenes and collision readiness ([`src/loading.rs`](../../src/loading.rs)). | Requests `Playing` when ready, `Failed` on load error, or `Title` for a rejected checkpoint. Grounding and successful restoration are described [below](#startup-and-world-construction). | No / No |
-| `Playing` | Successful loading, finishing an Area transfer, closing or cancelling a modal, or finishing the sleep fade. Enables gameplay input, simulation, interactions, combat, progression and the player menu. | Cancels active attacks, blocking, and combat effects, and hides the player menu on exit ([`src/weapon.rs`](../../src/weapon.rs), [`src/blocking.rs`](../../src/blocking.rs), [`src/combat_feedback.rs`](../../src/combat_feedback.rs), [`src/ui/menu_ui.rs`](../../src/ui/menu_ui.rs)). | No / Yes, if a valid request exists and no transition is pending |
+| `Playing` | Successful loading, finishing an Area transfer, closing or cancelling a modal, or finishing the sleep fade. Enables gameplay input, simulation, interactions, combat, progression and the player menu. | Cancels active attacks, blocking, petting, and combat effects, and hides the player menu on exit ([`src/weapon.rs`](../../src/weapon.rs), [`src/blocking.rs`](../../src/blocking.rs), [`src/player/petting.rs`](../../src/player/petting.rs), [`src/combat_feedback.rs`](../../src/combat_feedback.rs), [`src/ui/menu_ui.rs`](../../src/ui/menu_ui.rs)). | No / Yes, if a valid request exists and no transition is pending |
 | `Transferring` | An accepted portal or interior fall request starts after the departure frame's gameplay consequences settle. An Area fades out while the player and session stay resident ([`src/world/transfer.rs`](../../src/world/transfer.rs)). | Returns to `Playing` after the destination commits or the source is restored. A failed source recovery offers retry or an explicit return to `Loading`. | Yes / No |
 | `GameOver` | `SavePlugin` detects a newly dead player; `DeathScreenPlugin` spawns and fades in the death UI ([`src/save/plugin.rs`](../../src/save/plugin.rs), [`src/ui/death_screen.rs`](../../src/ui/death_screen.rs)). | After the fade, Continue requests `Loading`; the death screen despawns on exit. | No / No |
 | `Paused` | Pause input in `Playing`. `GameUiPlugin` resets selection and enables pause UI; settings and the save picker can open here ([`src/ui/ui.rs`](../../src/ui/ui.rs), [`src/ui/settings.rs`](../../src/ui/settings.rs), [`src/ui/title/picker.rs`](../../src/ui/title/picker.rs)). | Resume requests `Playing`, loading a save requests `Loading`, and Quit to Title requests `Title`. Cleans up confirmation and picker screens on exit. | Yes / No |
@@ -203,15 +203,17 @@ Boxes with multiple systems group parallel branches unless an arrow orders them.
 `InteractionPlugin` sequences dialogue input, target selection and interaction inside `InteractionSystems` ([`src/interaction/interaction.rs`](../../src/interaction/interaction.rs)),
 so the press that opens a conversation cannot also choose a topic.
 Interaction dispatches requests for speakers, pickups, quest and dungeon targets,
-chests, corpses, weapon racks, crafting stations, cooking pots, and beds.
+chests, corpses, weapon racks, crafting stations, cooking pots, beds, and parked caravan Vellik petting.
 Quest effects follow `InteractionSystems` and rerun only when the `QuestJournal` revision changes,
 and cursor visibility follows quest effects to observe the resulting UI state
 ([`src/quest.rs`](../../src/quest.rs), [`src/camera.rs`](../../src/camera.rs)).
 There is no general ordering from every journal writer to quest effects in `Update`;
 some writes may be observed on the next frame.
 
-Player facing and shield blocking run after `InteractionSystems` and before `CombatSystems::Detect`,
-so detection sees current facing and shield stance.
+Player petting advancement, facing, and shield blocking run after `InteractionSystems` and before `CombatSystems::Detect`,
+so detection sees current facing and shield stance while `advance_petting` locks or cancels the `Petting` timeline on the same frame.
+`caravan::animate` runs after `advance_petting` so the selected Vellik’s crown lean reads the same elapsed time as the player’s `PetVellik` animation.
+Clearing `Petting` also runs on `OnExit(GameState::Playing)` so leaving play restores the prior weapon stance cleanly.
 Defense sync runs between `CombatSystems::Detect` and `CombatSystems::Resolve` when `Items` is available,
 so resolution sees the resulting defense state ([`src/player/player.rs`](../../src/player/player.rs), [`src/blocking.rs`](../../src/blocking.rs)).
 [Developer menu input](../../src/ui/developer.rs) applies edits before `AttributeUpdates`

@@ -1,5 +1,5 @@
 use super::super::{outpost::place_player, playing_game};
-use super::geometry;
+use super::{geometry, petting};
 use crate::headless_harness::{
     SleepMenuChoice, encounter, sleep_through_menu, step_until, tap_key,
 };
@@ -51,6 +51,17 @@ fn shipped_crossing_opens_settles_and_restores_from_a_bed_checkpoint() {
         .run_system_once(geometry::check_rim)
         .expect("the shipped rim is ready for collision probes");
     open_crossing(&mut app);
+    {
+        let mut gate = app.world_mut().query::<&CrossingGate>();
+        step_until(&mut app, 300, |world| {
+            gate.single(world).is_ok_and(CrossingGate::open)
+        });
+        let mut velliks = app
+            .world_mut()
+            .query_filtered::<Entity, With<crate::crossing::TameVellik>>();
+        step_until(&mut app, 30, |world| velliks.iter(world).count() == 2);
+    }
+    petting::assert_velliks_not_pettable(&mut app);
     round_trip_during_convoy_movement(&mut app);
     wait_for_caravan(&mut app);
 
@@ -71,6 +82,7 @@ fn shipped_crossing_opens_settles_and_restores_from_a_bed_checkpoint() {
     );
     assert_waiting_residents(world);
     watch_residents_walk_home(&mut app);
+    petting::exercise_parked_velliks(&mut app);
     app.world_mut()
         .run_system_once(geometry::check_village_rooms)
         .expect("the five village rooms are ready for collision probes");
@@ -264,6 +276,7 @@ fn wait_for_caravan(app: &mut App) {
         );
         lead_wagon_z(world, entity) < GATE_CENTER.z
     });
+    petting::assert_only_lead_stopped_is_insufficient(app);
     step_until(app, 1_000, |world| {
         let (entity, caravan) = caravans
             .single(world)
@@ -523,6 +536,7 @@ fn save_casualty_and_reload(app: &mut App) {
         expected_scrap
     );
     assert_eq!(world.actor_data::<Inventory>().count(ItemKind::Mycelium), 0);
+    petting::exercise_reloaded_pair(app);
 }
 
 fn assert_restored_crossing(world: &mut World) {

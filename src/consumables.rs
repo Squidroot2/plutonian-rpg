@@ -121,6 +121,7 @@ fn drink(
             Option<&WeaponAttack>,
             Option<&crate::blocking::BlockStance>,
             Option<&CastCycle>,
+            Option<&crate::player::Petting>,
         ),
         Without<Dead>,
     >,
@@ -141,6 +142,7 @@ fn drink(
         weapon_attack,
         block,
         cast_cycle,
+        petting,
     )) = players.single_mut()
     else {
         return;
@@ -169,6 +171,7 @@ fn drink(
             let busy = aiming
                 || blocking
                 || casting
+                || petting.is_some_and(crate::player::Petting::is_active)
                 || dodge.active()
                 || movement.dodge_pending(player.grounded, dodge, stamina, costs.dodge)
                 || ranged_cycle.is_some_and(|ranged| ranged.active())

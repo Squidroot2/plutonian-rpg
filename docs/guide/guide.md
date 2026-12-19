@@ -149,6 +149,9 @@ He asks for five Mycelium samples.
 Bring five Mycelium in your backpack to Tovan in the tall-roofed workshop southwest of the beacon.
 He buys the five samples for scrip and opens his workshop supplies for trade.
 Once the caravan has parked, Isera can also send you on **The Second Light**.
+You can also walk up in front of either parked caravan Vellik's head and press **E** (your Interact control) to pet it.
+Weapons holster briefly while you reach out and stroke its head, then return to how you held them before.
+Move, jump, or dodge at any time to step away and cancel.
 Follow the road west of the gate past the cairn of wagon bells and climb the track to the cliff.
 Look out between the two markers for a light across the valley.
 Listen for your own footsteps coming back from it.
