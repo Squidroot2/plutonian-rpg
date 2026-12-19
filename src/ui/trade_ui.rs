@@ -1148,12 +1148,7 @@ mod tests {
                 .map(|(entity, _)| entity)
                 .expect("trade control exists")
         };
-        let (window, camera) = {
-            let world = app.world_mut();
-            (world.spawn_empty().id(), world.spawn_empty().id())
-        };
-        app.world_mut()
-            .trigger(pointer_click(entity, window, camera));
+        app.world_mut().trigger(pointer_click(entity));
         app.update();
     }
 

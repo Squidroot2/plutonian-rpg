@@ -27,8 +27,6 @@ use bevy::picking::{
     backend::HitData,
     pointer::{Location, PointerButton, PointerId},
 };
-#[cfg(any(test, feature = "smoke", feature = "headless"))]
-use bevy::window::WindowRef;
 use bevy::{ecs::query::QueryData, prelude::*};
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,28 +78,34 @@ pub(crate) const INTERACT_HEIGHT: f32 = 0.45;
 const PICKUP_INTERACTION_OFFSET: f32 = 0.18;
 pub(crate) const HATCH_INTERACTION_OFFSET: f32 = 0.65;
 
-/// Build a primary pointer click on `entity` for unit tests and smoke drivers,
-/// which trigger UI observers directly instead of synthesizing OS input.
-/// The window entity must carry a `Window` component in apps with picking
-/// installed: traversal stops at a Window entity, and a bare entity would
-/// propagate the click to itself forever.
+/// Build a primary pointer click on `entity` for unit tests, headless tests,
+/// shots, and smoke drivers that trigger UI observers directly instead of
+/// synthesizing OS input.
+///
+/// Uses [`NormalizedRenderTarget::None`] rather than
+/// [`NormalizedRenderTarget::Window`]: in Bevy, `PointerClick` propagates via
+/// `PointerTraversal`, which walks `ChildOf` ancestors and then jumps to the
+/// target window entity whenever the current entity lacks a `Window`
+/// component. Wrapping an unchecked entity in `NormalizedRenderTarget::Window`
+/// therefore loops back onto that entity forever in any world where `Window`
+/// is registered, whereas `NormalizedRenderTarget::None` preserves `ChildOf`
+/// bubbling and `propagate(false)` while guaranteeing root termination.
 #[cfg(any(test, feature = "smoke", feature = "headless"))]
-pub(crate) fn pointer_click(entity: Entity, window: Entity, camera: Entity) -> PointerClick {
+pub(crate) fn pointer_click(entity: Entity) -> PointerClick {
     PointerClick {
         entity,
         pointer: Pointer::new(
             PointerId::Mouse,
             Location {
-                target: NormalizedRenderTarget::Window(
-                    WindowRef::Entity(window)
-                        .normalize(Some(window))
-                        .expect("an explicit test window reference must always normalize"),
-                ),
+                target: NormalizedRenderTarget::None {
+                    width: 0,
+                    height: 0,
+                },
                 position: Vec2::ZERO,
             },
         ),
         button: PointerButton::Primary,
-        hit: HitData::new(camera, 0.0, None, None),
+        hit: HitData::new(Entity::PLACEHOLDER, 0.0, None, None),
         duration: std::time::Duration::from_millis(50),
         count: 1,
     }

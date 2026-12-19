@@ -131,10 +131,8 @@ mod tests {
             .query_filtered::<Entity, With<ContinueAfterDeath>>()
             .single(world)
             .expect("game over must have one Continue button");
-        let window = world.spawn_empty().id();
-        let camera = world.spawn_empty().id();
 
-        world.trigger(pointer_click(button, window, camera));
+        world.trigger(pointer_click(button));
         for _ in 0..7 {
             app.update();
         }
@@ -169,13 +167,13 @@ mod tests {
         ));
         world.trigger(PointerClick {
             button: PointerButton::Secondary,
-            ..pointer_click(button, window, camera)
+            ..pointer_click(button)
         });
         assert!(matches!(
             *world.resource::<NextState<GameState>>(),
             NextState::Unchanged
         ));
-        world.trigger(pointer_click(button, window, camera));
+        world.trigger(pointer_click(button));
         app.update();
         let world = app.world();
         assert_eq!(

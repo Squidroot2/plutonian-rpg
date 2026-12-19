@@ -722,10 +722,7 @@ fn drive(
         player.single_mut().expect("the arena must have one player");
     keys.reset_all();
     let click_action = |commands: &mut Commands, action| {
-        let (window, camera) = inventory_smoke
-            .context
-            .expect("the inventory smoke phase must supply the window and camera for the quest UI");
-        click(commands, action, &actions, window, camera);
+        click(commands, action, &actions);
     };
     match *step {
         ArenaStep::CaptureArena
@@ -770,21 +767,8 @@ fn drive(
         | ArenaStep::ToggleJournalCheckboxOn
         | ArenaStep::VerifyJournalCheckboxOn
         | ArenaStep::CloseJournal => check_journal(
-            inventory_smoke,
-            &bag,
-            step,
-            state,
-            dialogue,
-            menu,
-            selection,
-            rows,
-            tabs,
-            texts,
-            &toggles,
-            &quest,
-            keys,
-            commands,
-            transform,
+            &bag, step, state, dialogue, menu, selection, rows, tabs, texts, &toggles, &quest,
+            keys, commands, transform,
         ),
         ArenaStep::Quest
         | ArenaStep::SelectCore
@@ -1148,7 +1132,6 @@ fn check_pause_and_movement(
 }
 
 fn check_journal(
-    inventory_smoke: Res<InventorySmoke>,
     inventory: &Inventory,
     mut step: ResMut<ArenaStep>,
     state: Res<State<GameState>>,
@@ -1170,8 +1153,7 @@ fn check_journal(
                 menu.is_on(MenuTab::Equipment),
                 "Tab must reopen Equipment after the gear checks"
             );
-            let (window, camera) = inventory_smoke.context.expect("smoke UI context");
-            click(&mut commands.ecs, MenuTab::Character, &tabs, window, camera);
+            click(&mut commands.ecs, MenuTab::Character, &tabs);
             let batteries = inventory.count(ItemKind::Battery);
             assert!(batteries > 0);
             commands.ecs.trigger(DropRequest {
@@ -1208,8 +1190,7 @@ fn check_journal(
         }
         ArenaStep::SelectQuestTab => {
             assert!(menu.is_on(MenuTab::Character));
-            let (window, camera) = inventory_smoke.context.expect("smoke UI context");
-            click(&mut commands.ecs, MenuTab::Quest, &tabs, window, camera);
+            click(&mut commands.ecs, MenuTab::Quest, &tabs);
             *step = ArenaStep::OpenJournal(transform.translation);
         }
         ArenaStep::OpenJournal(position) => {
@@ -1222,10 +1203,7 @@ fn check_journal(
                 .iter()
                 .find(|(_, row)| row.id == LAST_LIGHT && row.status == QuestStatus::Active)
                 .expect("The Last Light must have an active journal row");
-            let (window, camera) = inventory_smoke.context.expect("smoke UI context");
-            commands
-                .ecs
-                .trigger(inventory::pointer_click(row, window, camera));
+            commands.ecs.trigger(inventory::pointer_click(row));
             *step = ArenaStep::SelectJournal(position);
         }
         ArenaStep::SelectJournal(position) => {
@@ -1246,7 +1224,7 @@ fn check_journal(
             *step = ArenaStep::ToggleJournalCheckboxOff;
         }
         ArenaStep::ToggleJournalCheckboxOff => {
-            click_journal_toggle(inventory_smoke, toggles, &mut commands);
+            click_journal_toggle(toggles, &mut commands);
             *step = ArenaStep::VerifyJournalCheckboxOff;
         }
         ArenaStep::VerifyJournalCheckboxOff => {
@@ -1269,7 +1247,7 @@ fn check_journal(
             *step = ArenaStep::ToggleJournalCheckboxOn;
         }
         ArenaStep::ToggleJournalCheckboxOn => {
-            click_journal_toggle(inventory_smoke, toggles, &mut commands);
+            click_journal_toggle(toggles, &mut commands);
             *step = ArenaStep::VerifyJournalCheckboxOn;
         }
         ArenaStep::VerifyJournalCheckboxOn => {
@@ -1297,7 +1275,6 @@ fn check_journal(
 
 /// Click The Last Light's tracking checkbox through the real observer path.
 fn click_journal_toggle(
-    inventory_smoke: Res<InventorySmoke>,
     toggles: &Query<(Entity, &QuestTrackToggle)>,
     commands: &mut SmokeCommands,
 ) {
@@ -1305,10 +1282,7 @@ fn click_journal_toggle(
         .iter()
         .find(|(_, toggle)| toggle.id == LAST_LIGHT)
         .expect("The Last Light must have a tracking checkbox");
-    let (window, camera) = inventory_smoke.context.expect("smoke UI context");
-    commands
-        .ecs
-        .trigger(inventory::pointer_click(toggle, window, camera));
+    commands.ecs.trigger(inventory::pointer_click(toggle));
 }
 
 fn check_beacon_quest(

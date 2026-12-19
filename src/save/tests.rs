@@ -3008,9 +3008,7 @@ fn title_mouse_and_keyboard_load_a_saved_run_and_start_leaves_the_slot_intact() 
                     (text.as_str() == "Load Game").then_some(parent.parent())
                 })
                 .expect("load button exists");
-            let window = world.spawn_empty().id();
-            let camera = world.spawn_empty().id();
-            world.trigger(crate::interaction::pointer_click(load, window, camera));
+            world.trigger(crate::interaction::pointer_click(load));
         }
         app.update();
         app.world_mut()

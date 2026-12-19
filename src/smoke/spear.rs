@@ -124,9 +124,6 @@ pub(super) fn drive(
     let (transform, controller, stance, thrust) = player
         .single()
         .expect("spear smoke requires one loaded player");
-    let (window, camera) = materials
-        .context
-        .expect("inventory smoke must provide a window and camera");
     let (dummy, dummy_transform) = dummy
         .single()
         .expect("spear smoke requires one loaded practice dummy");
@@ -162,8 +159,6 @@ pub(super) fn drive(
             weapon,
             transform,
             stance,
-            window,
-            camera,
         ),
         SpearSmoke::Approach
         | SpearSmoke::Chamber
@@ -201,8 +196,7 @@ pub(super) fn drive(
         | SpearSmoke::Drop
         | SpearSmoke::ConfirmDrop
         | SpearSmoke::CloseBag => check_spear_drop(
-            smoke, menu, inventory, worn, actions, tabs, keys, orbit, commands, weapon, window,
-            camera,
+            smoke, menu, inventory, worn, actions, tabs, keys, orbit, commands, weapon,
         ),
         SpearSmoke::WormEncounter | SpearSmoke::Done => {}
     }
@@ -228,8 +222,6 @@ fn check_spear_equipment(
     weapon: ItemKind,
     transform: &Transform,
     stance: &WeaponStance,
-    window: Entity,
-    camera: Entity,
 ) {
     match *smoke {
         SpearSmoke::Collect | SpearSmoke::Recollect
@@ -279,15 +271,13 @@ fn check_spear_equipment(
             }
         }
         SpearSmoke::Select if menu.is_on(MenuTab::Inventory) => {
-            click(&mut commands.ecs, MenuTab::Equipment, &tabs, window, camera);
+            click(&mut commands.ecs, MenuTab::Equipment, &tabs);
         }
         SpearSmoke::Select if menu.is_on(MenuTab::Equipment) => {
             click(
                 &mut commands.ecs,
                 InventoryAction::ToggleSlot(EquipmentSlot::MainHand),
                 &actions,
-                window,
-                camera,
             );
             *smoke = SpearSmoke::Equip;
         }
@@ -296,8 +286,6 @@ fn check_spear_equipment(
                 &mut commands.ecs,
                 super::inventory::equip_candidate(&actions, EquipmentSlot::MainHand, weapon),
                 &actions,
-                window,
-                camera,
             );
             *smoke = SpearSmoke::Close;
         }
@@ -491,25 +479,21 @@ fn check_spear_drop(
     mut orbit: ResMut<Orbit>,
     mut commands: SmokeCommands,
     weapon: ItemKind,
-    window: Entity,
-    camera: Entity,
 ) {
     match *smoke {
         SpearSmoke::Unequip if menu.is_on(MenuTab::Inventory) => {
-            click(&mut commands.ecs, MenuTab::Equipment, &tabs, window, camera);
+            click(&mut commands.ecs, MenuTab::Equipment, &tabs);
         }
         SpearSmoke::Unequip if menu.is_on(MenuTab::Equipment) => {
             click(
                 &mut commands.ecs,
                 InventoryAction::ToggleSlot(EquipmentSlot::MainHand),
                 &actions,
-                window,
-                camera,
             );
             *smoke = SpearSmoke::SwitchToDrop;
         }
         SpearSmoke::SwitchToDrop => {
-            click(&mut commands.ecs, MenuTab::Inventory, &tabs, window, camera);
+            click(&mut commands.ecs, MenuTab::Inventory, &tabs);
             *smoke = SpearSmoke::SelectDrop;
         }
         SpearSmoke::SelectDrop if menu.is_on(MenuTab::Inventory) => {
@@ -517,27 +501,15 @@ fn check_spear_drop(
             let (row, _) = actions.iter().find(|(_, action)| {
                 matches!(action, InventoryAction::Select(InventoryRow::Bag(item, _)) if *item == weapon)
             }).expect("unequipped spear has a bag row");
-            commands.ecs.trigger(pointer_click(row, window, camera));
+            commands.ecs.trigger(pointer_click(row));
             *smoke = SpearSmoke::Drop;
         }
         SpearSmoke::Drop => {
-            click(
-                &mut commands.ecs,
-                InventoryAction::Drop,
-                &actions,
-                window,
-                camera,
-            );
+            click(&mut commands.ecs, InventoryAction::Drop, &actions);
             *smoke = SpearSmoke::ConfirmDrop;
         }
         SpearSmoke::ConfirmDrop => {
-            click(
-                &mut commands.ecs,
-                InventoryAction::ConfirmDrop,
-                &actions,
-                window,
-                camera,
-            );
+            click(&mut commands.ecs, InventoryAction::ConfirmDrop, &actions);
             *smoke = SpearSmoke::CloseBag;
         }
         SpearSmoke::CloseBag => {

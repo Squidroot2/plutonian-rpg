@@ -1059,7 +1059,7 @@ fn keeper_corpse_stacks(world: &World, keeper: Entity) -> Vec<Pickup> {
         .clone()
 }
 
-fn take_corpse_stack(app: &mut App, keeper: Entity, window: Entity, camera: Entity, index: usize) {
+fn take_corpse_stack(app: &mut App, keeper: Entity, index: usize) {
     let pose = *app.world().get::<Transform>(keeper).expect("keeper pose");
     place_player(app, pose.translation + Vec3::new(0.0, 1.5, -1.0));
     tap_key(app, KeyCode::KeyE, "e");
@@ -1076,7 +1076,7 @@ fn take_corpse_stack(app: &mut App, keeper: Entity, window: Entity, camera: Enti
             .find(|(_, current)| **current == action)
             .expect("loot action")
             .0;
-        world.trigger(pointer_click(button, window, camera));
+        world.trigger(pointer_click(button));
     };
     click(app, LootAction::Take(index));
     click(app, LootAction::Close);
@@ -1187,10 +1187,6 @@ fn inn_cellar_key_handover_first_survives_keeper_death_and_checkpoint() {
 fn inn_cellar_key_corpse_loot_survives_partial_travel_sleep_and_checkpoint() {
     let mut app = playing_game();
     app.world_mut().actor_data_mut::<PlayerName>().0 = "Key Corpse Test".into();
-    // The window needs its component: picking traversal stops at a
-    // Window entity, and a bare entity would propagate clicks forever.
-    let window = app.world_mut().spawn(Window::default()).id();
-    let camera = app.world_mut().spawn_empty().id();
     let keeper = innkeeper(app.world_mut());
     let key = Pickup {
         item: ItemKind::CellarKey,
@@ -1218,7 +1214,7 @@ fn inn_cellar_key_corpse_loot_survives_partial_travel_sleep_and_checkpoint() {
 
     // Partial looting: take the other contents, leave the key behind.
     let scrap_before = app.world().actor_data::<Inventory>().count(ItemKind::Scrap);
-    take_corpse_stack(&mut app, keeper, window, camera, 1);
+    take_corpse_stack(&mut app, keeper, 1);
     assert_eq!(
         app.world().actor_data::<Inventory>().count(ItemKind::Scrap),
         scrap_before + 2
@@ -1302,7 +1298,7 @@ fn inn_cellar_key_corpse_loot_survives_partial_travel_sleep_and_checkpoint() {
     );
 
     // Deferred looting now takes the key through the normal interaction.
-    take_corpse_stack(&mut app, restored, window, camera, 0);
+    take_corpse_stack(&mut app, restored, 0);
     assert_eq!(
         app.world()
             .actor_data::<Inventory>()
@@ -1356,8 +1352,6 @@ fn journal(app: &App) -> &QuestJournal {
 fn inn_infestation_corpse_key_opens_no_quest_when_the_keeper_dies_first() {
     let mut app = playing_game();
     app.world_mut().actor_data_mut::<PlayerName>().0 = "Corpse Key Quest".into();
-    let window = app.world_mut().spawn(Window::default()).id();
-    let camera = app.world_mut().spawn_empty().id();
     let keeper = innkeeper(app.world_mut());
     defeat(&mut app, keeper);
     let key = Pickup {
@@ -1370,7 +1364,7 @@ fn inn_infestation_corpse_key_opens_no_quest_when_the_keeper_dies_first() {
 
     // The key is still lootable when it was never handed over, but
     // taking it cannot restore the quest the keeper's death hid.
-    take_corpse_stack(&mut app, keeper, window, camera, 0);
+    take_corpse_stack(&mut app, keeper, 0);
     let world = app.world();
     assert_eq!(
         world.actor_data::<Inventory>().count(ItemKind::CellarKey),

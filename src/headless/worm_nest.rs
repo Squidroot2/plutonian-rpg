@@ -1463,11 +1463,7 @@ fn assert_broodmother_defeat_loot_drones_renewal_and_checkpoint_reload(
             .find(|(_, action)| **action == LootAction::Take(0))
             .expect("corpse loot take button")
             .0;
-        world.trigger(pointer_click(
-            button,
-            Entity::PLACEHOLDER,
-            Entity::PLACEHOLDER,
-        ));
+        world.trigger(pointer_click(button));
     }
     tap_key(app, KeyCode::Escape, "");
     assert!(
@@ -2102,11 +2098,7 @@ fn assert_moth_death_drop_fade_loot(
         .find(|(_, action)| **action == LootAction::Take(0))
         .expect("corpse loot Take(0) button")
         .0;
-    app.world_mut().trigger(pointer_click(
-        take_all,
-        Entity::PLACEHOLDER,
-        Entity::PLACEHOLDER,
-    ));
+    app.world_mut().trigger(pointer_click(take_all));
     tap_key(app, KeyCode::Escape, "");
     assert!(
         app.world()

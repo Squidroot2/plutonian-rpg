@@ -752,10 +752,8 @@ mod tests {
     }
 
     fn click_row(app: &mut App, entity: Entity) {
-        let window = app.world_mut().spawn_empty().id();
-        let camera = app.world_mut().spawn_empty().id();
         app.world_mut()
-            .trigger(crate::interaction::pointer_click(entity, window, camera));
+            .trigger(crate::interaction::pointer_click(entity));
     }
 
     #[test]

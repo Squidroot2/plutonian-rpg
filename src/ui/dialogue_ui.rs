@@ -723,7 +723,7 @@ mod tests {
         },
         state::app::StatesPlugin,
         ui::{UiGlobalTransform, UiPlugin},
-        window::{Window, WindowRef, WindowResolution},
+        window::{PrimaryWindow, Window, WindowRef, WindowResolution},
     };
 
     fn dialogue_app() -> App {
@@ -947,9 +947,9 @@ mod tests {
     fn send_pointer(app: &mut App, action: PointerAction, position: Vec2) {
         let world = app.world_mut();
         let window = world
-            .query_filtered::<Entity, With<bevy::window::PrimaryWindow>>()
+            .query_filtered::<Entity, (With<PrimaryWindow>, With<Window>)>()
             .single(world)
-            .expect("primary window for pointer input");
+            .expect("primary window with Window component for pointer input");
         let location = Location {
             target: NormalizedRenderTarget::Window(
                 WindowRef::Primary

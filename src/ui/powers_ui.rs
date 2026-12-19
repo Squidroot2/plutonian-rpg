@@ -246,10 +246,7 @@ mod tests {
 
     fn click_row(app: &mut App, id: ContentId) {
         let entity = row(app, id).0;
-        let world = app.world_mut();
-        let window = world.spawn_empty().id();
-        let camera = world.spawn_empty().id();
-        world.trigger(pointer_click(entity, window, camera));
+        app.world_mut().trigger(pointer_click(entity));
         app.update();
     }
 
