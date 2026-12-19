@@ -30,6 +30,8 @@ pub(super) struct Shot {
     #[serde(default)]
     pub interior: Option<InteriorFraming>,
     #[serde(default)]
+    pub camera: Option<ActorFraming>,
+    #[serde(default)]
     pub hide_model: bool,
     #[serde(default)]
     pub extra_sockets: Vec<String>,
@@ -79,32 +81,75 @@ impl Default for InteriorFraming {
     }
 }
 
+fn validate_eye_camera(
+    label: &str,
+    eye: [f32; 3],
+    look_at: [f32; 3],
+    fov_degrees: f32,
+) -> Result<(), String> {
+    let eye = Vec3::from(eye);
+    let look_at = Vec3::from(look_at);
+    if !eye.is_finite() {
+        return Err(format!("{label} eye must be finite"));
+    }
+    if !look_at.is_finite() {
+        return Err(format!("{label} look_at must be finite"));
+    }
+    if eye == look_at {
+        return Err(format!("{label} eye and look_at must not coincide"));
+    }
+    if !fov_degrees.is_finite() || fov_degrees <= 0.0 {
+        return Err(format!("{label} fov_degrees must be positive and finite"));
+    }
+    if fov_degrees >= 180.0 {
+        return Err(format!("{label} fov_degrees must be less than 180"));
+    }
+    Ok(())
+}
+
 impl InteriorFraming {
     fn validate(self) -> Result<(), String> {
-        let eye = Vec3::from(self.eye);
-        let look_at = Vec3::from(self.look_at);
-        if !eye.is_finite() {
-            return Err("Interior camera eye must be finite".into());
-        }
-        if !look_at.is_finite() {
-            return Err("Interior camera look_at must be finite".into());
-        }
-        if eye == look_at {
-            return Err("Interior camera eye and look_at must not coincide".into());
-        }
-        if !self.fov_degrees.is_finite() || self.fov_degrees <= 0.0 {
-            return Err("Interior camera fov_degrees must be positive and finite".into());
-        }
-        if self.fov_degrees >= 180.0 {
-            return Err("Interior camera fov_degrees must be less than 180".into());
-        }
-        Ok(())
+        validate_eye_camera("Interior camera", self.eye, self.look_at, self.fov_degrees)
     }
 
     fn camera(self) -> (Transform, Projection) {
         perspective_camera(
             Vec3::from(self.eye),
             Vec3::from(self.look_at),
+            self.fov_degrees,
+        )
+    }
+}
+
+/// Field of view for the `Front` preset and for an Actor shot whose
+/// custom camera does not name `fov_degrees`.
+pub(super) const DEFAULT_ACTOR_FOV_DEGREES: f32 = 35.0;
+
+fn default_actor_fov_degrees() -> f32 {
+    DEFAULT_ACTOR_FOV_DEGREES
+}
+
+/// Per-shot camera for an `Actor` shot: `eye` and `look_at` are Bevy
+/// coordinates in metres (Y up) relative to `ACTOR_ORIGIN`,
+/// generalizing the preset `View` eye/target pairs.
+#[derive(Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ActorFraming {
+    pub eye: [f32; 3],
+    pub look_at: [f32; 3],
+    #[serde(default = "default_actor_fov_degrees")]
+    pub fov_degrees: f32,
+}
+
+impl ActorFraming {
+    fn validate(self) -> Result<(), String> {
+        validate_eye_camera("Actor camera", self.eye, self.look_at, self.fov_degrees)
+    }
+
+    fn camera(self) -> (Transform, Projection) {
+        perspective_camera(
+            ACTOR_ORIGIN + Vec3::from(self.eye),
+            ACTOR_ORIGIN + Vec3::from(self.look_at),
             self.fov_degrees,
         )
     }
@@ -165,7 +210,13 @@ impl Shot {
                 let (transform, projection) = self.interior.unwrap_or_default().camera();
                 return (transform, projection, None);
             }
-            Mount::Actor => View::Front,
+            Mount::Actor => {
+                if let Some(camera) = self.camera {
+                    let (transform, projection) = camera.camera();
+                    return (transform, projection, None);
+                }
+                View::Front
+            }
             Mount::Socket(_) => View::Hand,
             Mount::Rack => View::Rack,
             Mount::Ground => View::Ground,
@@ -323,7 +374,11 @@ impl View {
                 Vec3::new(-0.09, 1.1, 0.43),
                 33.0,
             ),
-            Self::Front => (Vec3::new(1.5, 1.6, 3.3), Vec3::new(0.0, 1.1, 0.2), 35.0),
+            Self::Front => (
+                Vec3::new(1.5, 1.6, 3.3),
+                Vec3::new(0.0, 1.1, 0.2),
+                DEFAULT_ACTOR_FOV_DEGREES,
+            ),
             Self::Shoulder => (
                 Vec3::new(-1.88, 1.71, -2.56),
                 Vec3::new(-0.2, 1.28, 0.72),
@@ -441,6 +496,12 @@ fn recipe_model(model: String, pickup: Option<String>, shot: &Shot) -> Result<St
     if shot.interior.is_some() && !matches!(shot.mount, Mount::Interior) {
         return Err("The interior camera fields require an Interior mount".into());
     }
+    if shot.camera.is_some() && !matches!(shot.mount, Mount::Actor) {
+        return Err("The camera fields require an Actor mount".into());
+    }
+    if shot.camera.is_some() && shot.view.is_some() {
+        return Err("An Actor shot uses its camera instead of a preset view".into());
+    }
     if matches!(shot.view, Some(View::Ground)) && !matches!(shot.mount, Mount::Ground) {
         return Err("The Ground view requires a Ground mount".into());
     }
@@ -448,6 +509,9 @@ fn recipe_model(model: String, pickup: Option<String>, shot: &Shot) -> Result<St
         Mount::Actor => {
             if !shot.extra_sockets.is_empty() {
                 return Err("An Actor shot has no gear extra_sockets".into());
+            }
+            if let Some(camera) = shot.camera {
+                camera.validate()?;
             }
             return Ok(String::new());
         }
@@ -787,6 +851,112 @@ mod tests {
                 .expect("syntactically valid companion shot");
             let error =
                 recipe_model(String::new(), None, &shot).expect_err("invalid companion shot");
+            assert!(error.contains(diagnostic), "{error} lacks {diagnostic}");
+        }
+    }
+
+    #[test]
+    fn actor_custom_cameras_frame_from_actor_origin_and_reject_invalid_fields() {
+        let camera = "camera: (eye: (1.5, 1.6, 3.3), look_at: (0.0, 1.1, 0.2))";
+        let minimal: Shot = ron::from_str(&format!(
+            "#![enable(implicit_some)] (mount: Actor, {camera})"
+        ))
+        .expect("syntactically valid minimal Actor camera shot");
+        recipe_model(String::new(), None, &minimal).expect("valid minimal Actor camera shot");
+        let framing = minimal.camera.expect("Actor camera is present");
+        assert_eq!(
+            framing.fov_degrees, DEFAULT_ACTOR_FOV_DEGREES,
+            "an omitted fov_degrees defaults to the default Actor view's field of view"
+        );
+        let (transform, projection, parent) = minimal.camera(None);
+        assert!(
+            parent.is_none(),
+            "an Actor custom camera has no floor parent"
+        );
+        assert!(
+            transform
+                .translation
+                .abs_diff_eq(ACTOR_ORIGIN + Vec3::from(framing.eye), 1e-5),
+            "the custom eye is relative to the actor origin"
+        );
+        let expected_look_at = ACTOR_ORIGIN + Vec3::from(framing.look_at);
+        assert!(
+            (transform.rotation * Vec3::NEG_Z)
+                .abs_diff_eq((expected_look_at - transform.translation).normalize(), 1e-4),
+            "the custom camera looks at the actor-origin-relative look_at"
+        );
+        let Projection::Perspective(projection) = projection else {
+            panic!("an Actor custom camera is a perspective projection");
+        };
+        assert!(
+            (projection.fov - DEFAULT_ACTOR_FOV_DEGREES.to_radians()).abs() < 1e-5,
+            "the custom camera uses the defaulted field of view"
+        );
+
+        let explicit: Shot = ron::from_str(
+            "#![enable(implicit_some)] (mount: Actor, camera: (eye: (1.5, 1.6, 3.3), look_at: (0.0, 1.1, 0.2), fov_degrees: 40.0))",
+        )
+        .expect("syntactically valid Actor camera shot");
+        recipe_model(String::new(), None, &explicit).expect("valid Actor camera shot");
+
+        for (fields, diagnostic) in [
+            (
+                format!("mount: Socket(\"sword_grip_right\"), {camera}"),
+                "require an Actor mount",
+            ),
+            (
+                format!("mount: Rack, {camera}"),
+                "require an Actor mount",
+            ),
+            (
+                format!("mount: Ground, {camera}"),
+                "require an Actor mount",
+            ),
+            (
+                format!(
+                    "mount: Creature, pose: (clip: \"WormIdle\", frame: 0), {camera}"
+                ),
+                "require an Actor mount",
+            ),
+            (
+                format!(
+                    "mount: Interior, interior: (eye: (0.0, 2.0, -27.0), look_at: (0.0, 2.6, -40.0)), {camera}"
+                ),
+                "require an Actor mount",
+            ),
+            (
+                format!("mount: Actor, view: Front, {camera}"),
+                "instead of a preset view",
+            ),
+            (
+                "mount: Actor, camera: (eye: (inf, 1.6, 3.3), look_at: (0.0, 1.1, 0.2))".into(),
+                "eye must be finite",
+            ),
+            (
+                "mount: Actor, camera: (eye: (1.5, 1.6, 3.3), look_at: (0.0, inf, 0.2))".into(),
+                "look_at must be finite",
+            ),
+            (
+                "mount: Actor, camera: (eye: (1.5, 1.6, 3.3), look_at: (1.5, 1.6, 3.3))".into(),
+                "must not coincide",
+            ),
+            (
+                "mount: Actor, camera: (eye: (1.5, 1.6, 3.3), look_at: (0.0, 1.1, 0.2), fov_degrees: inf)".into(),
+                "fov_degrees must be positive and finite",
+            ),
+            (
+                "mount: Actor, camera: (eye: (1.5, 1.6, 3.3), look_at: (0.0, 1.1, 0.2), fov_degrees: 0.0)".into(),
+                "fov_degrees must be positive and finite",
+            ),
+            (
+                "mount: Actor, camera: (eye: (1.5, 1.6, 3.3), look_at: (0.0, 1.1, 0.2), fov_degrees: 180.0)".into(),
+                "fov_degrees must be less than 180",
+            ),
+        ] {
+            let shot: Shot = ron::from_str(&format!("#![enable(implicit_some)] ({fields})"))
+                .expect("syntactically valid Actor camera shot");
+            let error =
+                recipe_model(String::new(), None, &shot).expect_err("invalid Actor camera shot");
             assert!(error.contains(diagnostic), "{error} lacks {diagnostic}");
         }
     }

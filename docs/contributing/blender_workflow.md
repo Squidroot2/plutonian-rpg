@@ -694,6 +694,22 @@ write a small RON recipe such as:
   Companions require an `Actor` mount
   and finite offsets, yaws, poses, and node rotations;
   other mounts and non-finite fields are rejected when the recipe is read.
+  An `Actor` shot can also name its own `camera` block instead of a preset `view`,
+  to frame the actor and its companions together:
+
+  ```ron
+  camera: (eye: (-5.3, 2.4, -1.0), look_at: (0.0, 1.1, 1.1))
+  ```
+
+  `eye` and `look_at` are required
+  and are Bevy metres (`Y` up) relative to the actor origin,
+  like a companion's `offset`.
+  `fov_degrees` is optional (default `35.0`, the `Front` preset's field of view)
+  and must be positive and finite and below `180`;
+  `eye` and `look_at` must be finite and must not coincide.
+  The `camera` block requires an `Actor` mount
+  and cannot be combined with a preset `view`;
+  other mounts and invalid fields are rejected when the recipe is read.
   The [pet-vellik recipe](previews/pet-vellik.ron) stages `plutonian` playing `PetVellik`
   beside a `vellik` at the `PET_VELLIK` stance offset and facing,
   with the crown leaned forward on the contact shot.
