@@ -30,8 +30,8 @@ attribute by one rank.
 and allocate them only while resting at a bed (below).
   The **Character**
 tab is read-only between rests:
-it shows their level, unspent points, and the current and next rank's
-effects for each attribute for inspection and planning,
+it shows their level, banked unspent points, and each attribute's
+confirmed rank and effects for inspection,
 and no input there spends points.
   A confirmed allocation takes effect when the chosen sleep commits,
 not when a preview is edited.
@@ -330,7 +330,7 @@ when drafting an allocation and again when committing it;
 a draft itself is transient state, never part of the saved progression.
 - Define attributes centrally with stable IDs, default ranks, display text,
   and tuning.
-  Gameplay systems and Character tab previews use the same
+  Gameplay systems and the Character tab use the same
   derived values.
   To add an attribute, register its definition and connect
   its effects to the systems that use them.
@@ -385,8 +385,9 @@ Use `AttributeRanks` and `CharacterProgress` as the source of truth for
 progression.
   Compute the derived values with pure functions.
   The same
-functions initialize actors, update capabilities when ranks change, and
-preview candidate ranks in the Character tab and the allocation draft.
+functions initialize actors, update capabilities when ranks change,
+describe confirmed ranks on the Character tab,
+and preview candidate ranks in the allocation draft.
   Keep the current HP, current
 stamina, and recovery timers in their owning components during a stat update.
 The shared recovery system continues to query `Health` and
@@ -405,8 +406,7 @@ The shared recovery system continues to query `Health` and
 
 Gate progression updates to `GameState::Playing`.
   The Character tab submits no spend request:
-it only displays confirmed ranks, both banked balances,
-and next-rank previews for planning.
+it only displays confirmed ranks and the banked balances.
   The allocation screen for a pending rest likewise submits no live change;
 it produces a draft outcome — confirm, spend later, or cancel —
 against the projected balances for that night.

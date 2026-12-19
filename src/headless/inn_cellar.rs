@@ -646,7 +646,7 @@ fn inn_cellar_absent_pickup_survives_bed_checkpoint_and_death_rollback() {
         .actor_data_mut::<crate::player::PlayerName>()
         .0 = "Cellar Checkpoint".into();
     let tent = tent_bed(app.world_mut());
-    app.world_mut().write_message(SaveAtBed(tent));
+    app.world_mut().write_message(SaveAtBed::new(tent));
     app.update();
     assert_checkpoint_keeps_cellar_pickup(&app, kept);
     assert_eq!(

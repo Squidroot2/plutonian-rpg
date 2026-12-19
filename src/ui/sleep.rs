@@ -5,8 +5,16 @@ use super::{
 };
 use crate::{
     GameState,
+    attributes::{AttributeAllocationDraft, AttributeRanks, ValidatedAllocation},
     controls::{Control, Keybinds},
-    save::{ActiveBed, Bed, CheckpointBed, SaveAtBed, SleepWithoutSaving},
+    experience::Experience,
+    player::{CharacterProgress, Player},
+    quest::QuestJournal,
+    save::{
+        ActiveBed, Bed, CheckpointBed, SaveAtBed, SleepWithoutSaving, bed_area,
+        inn_bed_refuses_sleep, project_rest,
+    },
+    world::{AreaInstance, AreaMember},
 };
 use bevy::{picking::hover::PickingInteraction, prelude::*};
 
@@ -49,6 +57,14 @@ impl SleepAction {
             Self::Sleep => "Sleep",
             Self::SleepAndSave => "Sleep and Save",
             Self::Cancel => "Cancel",
+        }
+    }
+
+    fn to_choice(self) -> Option<SleepChoice> {
+        match self {
+            Self::Sleep => Some(SleepChoice::Sleep),
+            Self::SleepAndSave => Some(SleepChoice::SleepAndSave),
+            Self::Cancel => None,
         }
     }
 }
@@ -220,7 +236,14 @@ fn navigate(
     mut next: ResMut<NextState<GameState>>,
     bed: Res<ActiveBed>,
     checkpoints: Query<(), With<CheckpointBed>>,
-    allocation: Res<SleepAllocation>,
+    beds: Query<(Option<&CheckpointBed>, Option<&AreaMember>), With<Bed>>,
+    instances: Query<&AreaInstance>,
+    players: Query<
+        (&Player, &AttributeRanks, &CharacterProgress, &Experience),
+        Without<crate::combat::Dead>,
+    >,
+    journal: Res<QuestJournal>,
+    mut allocation: ResMut<SleepAllocation>,
     mut selection: ResMut<Selection>,
     mut chosen: ResMut<ChosenAction>,
 ) {
@@ -241,7 +264,8 @@ fn navigate(
         selection.0 = adjacent(options, selection.0, direction);
     }
     if bindings.just_pressed(Control::MenuAction, &keys) {
-        activate(selection.0, &mut chosen, &mut next);
+        let draft = allocation_draft(selection.0, bed.0, &players, &journal, &beds, &instances);
+        activate(selection.0, &mut chosen, &mut next, &mut allocation, draft);
     }
 }
 
@@ -260,7 +284,15 @@ fn click(
     event: On<PointerClick>,
     buttons: Query<&SleepButton>,
     state: Res<State<GameState>>,
-    allocation: Res<SleepAllocation>,
+    bed: Res<ActiveBed>,
+    beds: Query<(Option<&CheckpointBed>, Option<&AreaMember>), With<Bed>>,
+    instances: Query<&AreaInstance>,
+    players: Query<
+        (&Player, &AttributeRanks, &CharacterProgress, &Experience),
+        Without<crate::combat::Dead>,
+    >,
+    journal: Res<QuestJournal>,
+    mut allocation: ResMut<SleepAllocation>,
     mut chosen: ResMut<ChosenAction>,
     mut next: ResMut<NextState<GameState>>,
 ) {
@@ -272,16 +304,71 @@ fn click(
         return;
     }
     if let Ok(button) = buttons.get(event.entity) {
-        activate(button.0, &mut chosen, &mut next);
+        let draft = allocation_draft(button.0, bed.0, &players, &journal, &beds, &instances);
+        activate(button.0, &mut chosen, &mut next, &mut allocation, draft);
     }
 }
 
-fn activate(action: SleepAction, chosen: &mut ChosenAction, next: &mut NextState<GameState>) {
+/// The allocation draft to offer for this sleep action, if any.
+///
+/// Validates the selected bed for the action and projects this rest on
+/// copies of the live journal and progression, without changing them.
+/// Returns a draft only when the projected balance is positive; a refused
+/// or mismatched bed and a zero balance fall through to the direct sleep
+/// flow, where the commit systems revalidate and refuse as before.
+fn allocation_draft(
+    action: SleepAction,
+    bed: Option<Entity>,
+    players: &Query<
+        (&Player, &AttributeRanks, &CharacterProgress, &Experience),
+        Without<crate::combat::Dead>,
+    >,
+    journal: &QuestJournal,
+    beds: &Query<(Option<&CheckpointBed>, Option<&AreaMember>), With<Bed>>,
+    instances: &Query<&AreaInstance>,
+) -> Option<AttributeAllocationDraft> {
+    let (player, ranks, progress, experience) = players.single().ok()?;
+    let bed = bed?;
+    let choice = action.to_choice()?;
+    let (checkpoint, _) = beds.get(bed).ok()?;
+    if checkpoint.is_some_and(|checkpoint| inn_bed_refuses_sleep(checkpoint.0, journal)) {
+        return None;
+    }
+    if bed_area(bed, beds, instances) != Some(player.area) {
+        return None;
+    }
+    if choice == SleepChoice::SleepAndSave && checkpoint.is_none() {
+        return None;
+    }
+    let projected = project_rest(journal, experience, progress);
+    if projected.progress.unspent == 0 {
+        return None;
+    }
+    AttributeAllocationDraft::new(ranks.clone(), projected.progress.unspent).ok()
+}
+
+fn activate(
+    action: SleepAction,
+    chosen: &mut ChosenAction,
+    next: &mut NextState<GameState>,
+    allocation: &mut SleepAllocation,
+    draft: Option<AttributeAllocationDraft>,
+) {
     if action == SleepAction::Cancel {
         next.set(GameState::Playing);
-    } else {
-        chosen.0 = action;
-        next.set(GameState::Sleeping);
+        return;
+    }
+    chosen.0 = action;
+    match draft {
+        // Offer the allocation once for this action, preserving the
+        // selected bed and action; resolving it continues into Sleeping.
+        Some(draft) => {
+            let choice = action
+                .to_choice()
+                .expect("a non-cancel sleep action maps to a sleep choice");
+            allocation.open(choice, draft);
+        }
+        None => next.set(GameState::Sleeping),
     }
 }
 
@@ -322,6 +409,20 @@ fn select_hovered_button(
     }
 }
 
+/// The validated allocation resolved for the chosen sleep action, if the
+/// allocation screen was offered and resolved this night. The decision
+/// stays readable through `Sleeping` until play resumes.
+fn confirmed_allocation(
+    action: SleepAction,
+    allocation: &SleepAllocation,
+) -> Option<ValidatedAllocation> {
+    let expected = action.to_choice()?;
+    allocation
+        .last_decision()
+        .filter(|decision| decision.action == expected)
+        .and_then(|decision| decision.allocation.clone())
+}
+
 fn begin_fade(mut commands: Commands) {
     commands.spawn((
         Fade(
@@ -345,6 +446,7 @@ fn advance_fade(
     time: Res<Time>,
     fade: Single<(&mut Fade, &mut BackgroundColor)>,
     choice: Res<ChosenAction>,
+    allocation: Res<SleepAllocation>,
     bed: Res<ActiveBed>,
     beds: Query<(), With<Bed>>,
     mut saving: MessageWriter<SaveAtBed>,
@@ -367,12 +469,19 @@ fn advance_fade(
     let effects_at = FADE_OUT_SECONDS + HOLD_SECONDS * 0.5;
     if !fade.1 && elapsed_before < effects_at && elapsed >= effects_at {
         if let Some(bed) = bed.0.filter(|&entity| beds.contains(entity)) {
+            let confirmed = confirmed_allocation(choice.0, &allocation);
             match choice.0 {
                 SleepAction::Sleep => {
-                    sleeping.write(SleepWithoutSaving(bed));
+                    sleeping.write(SleepWithoutSaving {
+                        bed,
+                        allocation: confirmed,
+                    });
                 }
                 SleepAction::SleepAndSave => {
-                    saving.write(SaveAtBed(bed));
+                    saving.write(SaveAtBed {
+                        bed,
+                        allocation: confirmed,
+                    });
                 }
                 SleepAction::Cancel => {}
             }
@@ -407,6 +516,7 @@ mod tests {
         world.init_resource::<Hover>();
         world.init_resource::<ChosenAction>();
         world.init_resource::<SleepAllocation>();
+        world.init_resource::<QuestJournal>();
         world
     }
 

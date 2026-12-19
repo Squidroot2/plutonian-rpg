@@ -32,7 +32,7 @@ Each owning file defines its internal system chain.
 | `TitleInput` | `PreUpdate`: title navigation in [`src/ui/title/title.rs`](../../src/ui/title/title.rs). | Settings navigation; save-picker keyboard input feeds title navigation from before the set. |
 | `CaravanArrivalSystems` | `FixedUpdate`: gate lift, caravan staging and movement, villager settlement, auditor placement, and auditor door sync in [`src/crossing/crossing.rs`](../../src/crossing/crossing.rs). | Guard action planning follows the set; villager homeward walk follows auditor placement. |
 | `InteractionSystems` | `Update`: dialogue input, target selection, and interaction dispatch in [`src/interaction/interaction.rs`](../../src/interaction/interaction.rs). | Player facing and blocking, `CombatSystems::Detect` producers, experience, quest effects, save processing, cursor, and HUD/dialogue UI. |
-| `AttributeUpdates` | `Update`: attribute spends, capability sync, player tuning sync, focus sync, and passive skill modifier derivation in [`src/attributes.rs`](../../src/attributes.rs) and [`src/skills.rs`](../../src/skills.rs). | `CombatSystems::Detect`, character UI, inventory UI, and powers UI. |
+<| `AttributeUpdates` | `Update`: capability sync, player tuning sync, focus sync, and passive skill modifier derivation in [`src/attributes.rs`](../../src/attributes.rs) and [`src/skills.rs`](../../src/skills.rs). | `CombatSystems::Detect`, character UI, inventory UI, and powers UI. |
 | `CombatSystems::Detect` | `Update`: melee attacks, guard strikes, player shots, and enemy spit in [`src/weapon.rs`](../../src/weapon.rs), [`src/guard.rs`](../../src/guard.rs), [`src/ranged/ranged.rs`](../../src/ranged/ranged.rs), and [`src/enemy/ranged.rs`](../../src/enemy/ranged.rs). | Player defense sync, worn equipment sync, and `CombatSystems::Resolve`; [`src/combat.rs`](../../src/combat.rs) chains the combat sets. |
 | `CombatSystems::Resolve` | `Update`: hit resolution, recovery delay, death marking, collider release, hit reactions, and corpse fade in [`src/combat.rs`](../../src/combat.rs). | Reactions, animations, audio and visual feedback, defeated-shot cleanup, corpse loot, quest credit, experience, save processing, and HUDs. |
 | `ExperienceUpdates` | `Update`: experience notice aging and XP awards in [`src/experience/experience.rs`](../../src/experience/experience.rs). | Save processing, experience notice, overlook encounter, and Character, Quest and Map tabs. |
@@ -75,8 +75,8 @@ the normal UI sends that request only from `Sleeping`.
 | `Storage` | Chest or weapon-rack interaction. `StorageUiPlugin` opens, refreshes, navigates and scrolls the panel ([`src/interaction/interaction.rs`](../../src/interaction/interaction.rs), [`src/ui/storage_ui.rs`](../../src/ui/storage_ui.rs)). | Close or an invalid target returns to `Playing`; the modal despawns and `ActiveChest` and `ActiveRack` are cleared. | Yes / No |
 | `Trading` | Dialogue selects Trade for an available merchant. `TradeUiPlugin` resets, opens and updates the trade panel ([`src/dialogue.rs`](../../src/dialogue.rs), [`src/ui/trade_ui.rs`](../../src/ui/trade_ui.rs)). | Close or an invalid merchant returns to `Playing`; the modal despawns and `ActiveMerchant` is cleared. | Yes / No |
 | `Crafting` | Cooking-pot or crafting-station interaction. `CraftingUiPlugin` opens the station's known recipe list ([`src/interaction/interaction.rs`](../../src/interaction/interaction.rs), [`src/ui/crafting_ui.rs`](../../src/ui/crafting_ui.rs)). | Closing or losing reach returns to `Playing`; the modal despawns and `ActiveCraftingStation` is cleared. | Yes / No |
-| `SleepMenu` | Bed interaction. `SleepPlugin` resets selection, opens the modal and handles sleep choices ([`src/interaction/interaction.rs`](../../src/interaction/interaction.rs), [`src/ui/sleep.rs`](../../src/ui/sleep.rs)). | Cancel requests `Playing`; either sleep action requests `Sleeping`. The modal despawns on exit. | Yes / No |
-| `Sleeping` | Either sleep choice from `SleepMenu`. `SleepPlugin` starts the fade; the fade gates sleep effects and the optional checkpoint ([`src/ui/sleep.rs`](../../src/ui/sleep.rs), [`src/save/systems.rs`](../../src/save/systems.rs)). | Fade completion requests `Playing`; the fade overlay despawns. The `SleepMenu` → `Sleeping` transition resumes on exit from the former and freezes on entry to the latter. | Yes / Yes, for Sleep and Save |
+| `SleepMenu` | Bed interaction. `SleepPlugin` resets selection, opens the modal and handles sleep choices ([`src/interaction/interaction.rs`](../../src/interaction/interaction.rs), [`src/ui/sleep.rs`](../../src/ui/sleep.rs)). Choosing a sleep action first validates the bed and projects the rest; a positive projected balance opens the allocation step inside `SleepMenu` instead of requesting `Sleeping`. | Cancel requests `Playing`; cancelling the allocation returns to the bed choices; Confirm and Spend Later request `Sleeping`. The modal despawns on exit. | Yes / No |
+| `Sleeping` | Either sleep choice from `SleepMenu`, directly or through the allocation step. `SleepPlugin` starts the fade; the fade sends the confirmed allocation (when any) with the sleep or save request, and the commit systems revalidate it against a fresh projection before anything applies ([`src/ui/sleep.rs`](../../src/ui/sleep.rs), [`src/save/systems.rs`](../../src/save/systems.rs)). | Fade completion requests `Playing`; the fade overlay despawns. The `SleepMenu` → `Sleeping` transition resumes on exit from the former and freezes on entry to the latter. | Yes / Yes, for Sleep and Save |
 | `Failed` | Catalog or world-loading failure. Displays the error prompt; normal gameplay stays gated out ([`src/content/content.rs`](../../src/content/content.rs), [`src/loading.rs`](../../src/loading.rs), [`src/ui/ui.rs`](../../src/ui/ui.rs)). | No in-game exit transition or exit hook; the prompt calls for a restart. | No / No |
 
 ## Startup and world construction
@@ -251,6 +251,8 @@ Opening dialogue after interaction keeps the triggering frame's input out of the
 `ExperienceUpdates` triggers `LevelGained` only when the award advances the player,
 driving the level-up banner, burst, and chime
 ([`src/level_up.rs`](../../src/level_up.rs), [`src/combat_audio.rs`](../../src/combat_audio.rs)).
+A rest-earned level instead celebrates at most once from the sleep commit in `Sleeping`,
+which drains the queued rest XP so the award is never counted twice.
 See [Combat](combat.md), [Shields](shields.md), [Ranged weapons](ranged-weapons.md), [Powers](powers.md),
 [Experience](experience.md) and [Locations](locations.md) for mechanics.
 
@@ -267,17 +269,24 @@ runs after `react_to_npc_deaths` and `guard::react_to_player_hit` and before `Be
 so a hostile checkpoint never captures an active *Find Your Footing* the alarm has already ended.
 
 The diagram below traces the current sleep requests.
-The [joint allocation design](skill-trees.md#planning-and-spending-at-a-bed)
-adds a decision before the fade when either projected balance has points.
+Choosing a sleep action validates the bed and projects the rest
+on copies of the journal and progression ([`src/save/systems.rs`](../../src/save/systems.rs));
+a positive projected balance opens the allocation step once,
+while a zero balance proceeds directly.
 Cancelling that draft returns to the bed choices.
-Confirm and Spend Later carry both tabs' outcome into the selected sleep action.
+Confirm and Spend Later carry the allocation outcome into the selected sleep action,
+which the fade attaches to the sleep or save request.
 Only a successful rest commits progression and clears active statuses.
 
 ```mermaid
 flowchart TD
     Bed["Bed interaction in Playing"] --> Menu["SleepMenu"]
     Menu -->|Cancel| Playing["Return to Playing"]
-    Menu -->|Sleep or Sleep and Save| Sleeping["Sleeping: begin fade"]
+    Menu -->|Sleep or Sleep and Save| Project["Validate & project the rest"]
+    Project -->|Projected balance has points| Allocation["Sleep allocation step"]
+    Allocation -->|Cancel| Menu
+    Allocation -->|Confirm or Spend Later| Sleeping["Sleeping: begin fade"]
+    Project -->|Projected balance is zero| Sleeping
     Sleeping --> Fade["SleepFadeSet"]
     Fade -->|Sleep| Effects["SleepEffectsSet: apply sleep effects"]
     Fade -->|Sleep and Save| Save["BedSaveSet: commit snapshot and apply sleep effects"]
@@ -287,14 +296,29 @@ flowchart TD
 ```
 
 1. Bed interaction records the active bed and requests `SleepMenu` ([`src/interaction/interaction.rs`](../../src/interaction/interaction.rs)).
-   `SleepPlugin` opens the modal on entry; Cancel returns to `Playing`, while **Sleep** and **Sleep and Save** request `Sleeping` ([`src/ui/sleep.rs`](../../src/ui/sleep.rs)).
-2. Entering `Sleeping` starts the fade; while dark, `SleepFadeSet` sends the selected sleep or save request ([`src/ui/sleep.rs`](../../src/ui/sleep.rs)).
+   `SleepPlugin` opens the modal on entry; Cancel returns to `Playing`.
+   Choosing **Sleep** or **Sleep and Save** validates the selected bed for that action
+   and projects the rest's quest completion, XP, levels, and point balance
+   without changing live state ([`src/ui/sleep.rs`](../../src/ui/sleep.rs), [`src/save/systems.rs`](../../src/save/systems.rs)).
+   A positive projected balance opens the allocation step for the chosen action
+   inside `SleepMenu`; confirming or spending later continues into `Sleeping`,
+   while cancelling returns to the bed choices with nothing changed.
+   A zero balance requests `Sleeping` directly, as before.
+2. Entering `Sleeping` starts the fade; while dark, `SleepFadeSet` sends the selected sleep or save request
+   together with the allocation resolved for that action, when one was offered
+   ([`src/ui/sleep.rs`](../../src/ui/sleep.rs)).
 3. Only checkpoint beds offer **Sleep and Save**.
+   Both commit systems first reproject the rest from the still-live journal and progression
+   and revalidate any confirmed allocation against that fresh projection;
+   a refused bed or a mismatched allocation applies nothing.
    `BedSaveSet` accepts the request only when the bed's authored Area is the player's current Area,
-   commits the snapshot assembled from resident capture plus absent Area records,
-   and applies sleep effects after a successful write.
+   commits the snapshot assembled from resident capture plus absent Area records
+   — capturing the confirmed ranks, banked remainder, projected XP and level, and journal —
+   and applies sleep effects and the same live commit only after a successful write.
    `SleepEffectsSet` applies sleep effects without saving when the bed belongs to the current Area.
-   Both paths clear the day's meal and recompute player pools as they advance the clock.
+   Both paths commit the projected rest exactly once (the queued completion XP is drained,
+   never re-awarded, and a rest-earned level celebrates at most once),
+   clear the day's meal, and recompute morning pools from the confirmed ranks as they advance the clock.
    Encounter and pickup renewal consume `RenewArea` after both sets in `Playing` or `Sleeping`
    ([`src/save/plugin.rs`](../../src/save/plugin.rs), [`src/content/placements.rs`](../../src/content/placements.rs),
    [`src/inventory/inventory.rs`](../../src/inventory/inventory.rs)).

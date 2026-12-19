@@ -766,7 +766,7 @@ fn sleeping_heals_in_place_until_disposable_encounters_are_due_for_renewal() {
             .get_mut::<Health>(wounded)
             .expect("worm health")
             .set_current(1.0);
-        world.write_message(SaveAtBed(bed));
+        world.write_message(SaveAtBed::new(bed));
         app.update();
         if day < 6 {
             // The disposable corpse is cleared and hidden by the first
@@ -1204,7 +1204,7 @@ fn bed_save_death_and_reload_restore_the_world() {
     assert_eq!(world.actor_data::<Player>().area, Area::Surface);
     assert!(world.get::<Dead>(world.player_entity()).is_none());
     let bed = tent_bed(world);
-    world.write_message(SaveAtBed(bed));
+    world.write_message(SaveAtBed::new(bed));
     app.update();
     assert!(
         app.world().resource::<RunSave>().checkpoint().is_some(),

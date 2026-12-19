@@ -96,6 +96,8 @@ it funded together, exactly once;
 restoring that checkpoint awards no XP and replays no celebration.
 Plain **Sleep** commits the same rewards live only,
 leaving the checkpoint — and its earlier XP, level, and points — untouched.
+The commit also shows the usual `+N XP` award notice for the rest XP on waking;
+no second award follows from the queue.
 
 A level earned by a rest celebrates at most once, after waking,
 reporting the points newly earned that night rather than the total banked.

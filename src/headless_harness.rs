@@ -270,7 +270,7 @@ pub(crate) fn tent_bed(world: &mut World) -> Entity {
 pub(crate) fn save_at_checkpoint_bed(app: &mut App) {
     let world = app.world_mut();
     let bed = tent_bed(world);
-    world.write_message(SaveAtBed(bed));
+    world.write_message(SaveAtBed::new(bed));
     app.update();
 }
 
@@ -322,8 +322,9 @@ fn sleep_menu_offers(app: &mut App, label: &str) -> bool {
     texts.iter(world).any(|text| text.0 == label)
 }
 
-/// Confirm `choice` in a sleep menu opened by [`open_sleep_menu`], wait
-/// through `Sleeping` back to `Playing`, and assert the respawn day
+/// Confirm `choice` in a sleep menu opened by [`open_sleep_menu`], pass
+/// through the allocation screen with Spend Later when one is offered,
+/// wait through `Sleeping` back to `Playing`, and assert the respawn day
 /// advanced by exactly one from `day_before`.
 ///
 /// Checkpoint beds preselect Sleep and Save; other beds preselect Sleep
@@ -350,6 +351,17 @@ pub(crate) fn confirm_sleep_choice(
         _ => {}
     }
     tap_key(app, KeyCode::Enter, "");
+    // A positive projected balance offers the allocation screen once for
+    // the chosen action instead of entering Sleeping directly. Spend
+    // Later is its initial focus, so one more Enter continues the chosen
+    // sleep with every point banked, exactly as the direct path did.
+    if app
+        .world()
+        .resource::<crate::ui::sleep_allocation::SleepAllocation>()
+        .is_open()
+    {
+        tap_key(app, KeyCode::Enter, "");
+    }
     assert_eq!(
         *app.world().resource::<State<crate::GameState>>().get(),
         crate::GameState::Sleeping,

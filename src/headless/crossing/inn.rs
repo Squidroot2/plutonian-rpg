@@ -1525,7 +1525,7 @@ fn assert_inn_bed_refused(app: &mut App, expected: NoticeId) {
         .iter(app.world())
         .find_map(|(entity, bed)| (bed.0 == CROSSING_INN_BED).then_some(entity))
         .expect("the shipped inn bed");
-    app.world_mut().write_message(SaveAtBed(bed));
+    app.world_mut().write_message(SaveAtBed::new(bed));
     app.update();
     app.update();
     // Plain Sleep only executes in the Sleeping state, so enter it
@@ -1536,7 +1536,7 @@ fn assert_inn_bed_refused(app: &mut App, expected: NoticeId) {
     step_until(app, 50, |world| {
         *world.resource::<State<GameState>>().get() == GameState::Sleeping
     });
-    app.world_mut().write_message(SleepWithoutSaving(bed));
+    app.world_mut().write_message(SleepWithoutSaving::new(bed));
     app.update();
     app.update();
     app.world_mut()

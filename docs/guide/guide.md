@@ -214,7 +214,9 @@ Endurance increases stamina and carrying capacity.
 Agility reduces jump and dodge stamina costs and speeds up weapon attacks.
 Ticks on the stamina bar mark the jump and dodge costs;
 a tick highlights amber for jump or coral for dodge when stamina is too low for that action.
-Spend available attribute points with **+**.
+Unspent points stay banked until you sleep.
+Choosing **Sleep** or **Sleep and Save** with points available opens the allocation screen that night,
+where you can raise ranks, reset, confirm, or choose **Spend Later** to bank every point.
 Each level gained awards three points.
 When you level up, a banner shows your new level and the points you earned,
 a chime sounds,

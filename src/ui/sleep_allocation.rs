@@ -1831,6 +1831,7 @@ mod tests {
             .init_resource::<Keybinds>()
             .init_resource::<AccumulatedMouseScroll>()
             .init_resource::<ActiveBed>()
+            .init_resource::<crate::quest::QuestJournal>()
             .add_message::<SaveAtBed>()
             .add_message::<SleepWithoutSaving>();
         let bed = app

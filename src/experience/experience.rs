@@ -140,6 +140,18 @@ pub(crate) struct ExperienceNotice {
     remaining_seconds: f32,
 }
 
+impl ExperienceNotice {
+    /// Show the usual award notice for XP committed outside
+    /// `ExperienceUpdates`, such as a rest's projected completion XP
+    /// committed by the sleep systems.
+    pub(crate) fn show_award(&mut self, amount: u64) {
+        *self = Self {
+            text: Some(format!("+{amount} XP")),
+            remaining_seconds: XP_NOTICE_SECONDS,
+        };
+    }
+}
+
 /// One celebration per XP award, even when it crosses several level thresholds.
 #[derive(Event, Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct LevelGained {

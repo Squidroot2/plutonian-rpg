@@ -63,6 +63,7 @@ fn bed_world_with_placements(
     world.init_resource::<OutpostSecurity>();
     world.init_resource::<ShopUnlocks>();
     world.init_resource::<SaveNotice>();
+    world.init_resource::<ExperienceNotice>();
     world.init_resource::<NextState<GameState>>();
     world.init_resource::<Messages<SaveAtBed>>();
     world.init_resource::<Messages<SleepWithoutSaving>>();
@@ -210,7 +211,7 @@ fn sleeping_advances_clock_and_renews_only_due_areas() {
         .insert(discovered);
     world.actor_data_mut::<LastDiscovery>().0 = Some(discovered);
     let mut renewals = world.resource::<Messages<RenewArea>>().get_cursor_current();
-    world.write_message(SleepWithoutSaving(bed));
+    world.write_message(SleepWithoutSaving::new(bed));
     world
         .run_system_once(sleep_without_saving)
         .expect("sleep without saving system");
@@ -248,7 +249,7 @@ fn sleeping_advances_clock_and_renews_only_due_areas() {
 
 fn interact_with(world: &mut World, entity: Entity) {
     world.resource_mut::<Messages<SaveAtBed>>().clear();
-    world.write_message(SaveAtBed(entity));
+    world.write_message(SaveAtBed::new(entity));
     world.run_system_once(save_at_bed).expect("bed save system");
 }
 
@@ -308,7 +309,7 @@ fn sleep_without_saving_then_saving_keeps_disposable_corpse_dead() {
     let (mut world, bed, _, _) = bed_world(dir.path());
     let (guard, worm) = stage_corpses(&mut world);
     let worm_id = EncounterId::Added(ContentId::new("near_trail_worm"));
-    world.write_message(SleepWithoutSaving(bed));
+    world.write_message(SleepWithoutSaving::new(bed));
     world
         .run_system_once(sleep_without_saving)
         .expect("sleep without saving system");
@@ -394,14 +395,434 @@ fn complete_last_light(world: &mut World) -> u64 {
     beacon_xp
 }
 
+/// Stage a player several banked levels deep whose next rest crosses
+/// exactly one level threshold, and return the staged values.
+fn stage_banked_rest(world: &mut World, player: Entity) -> (Experience, CharacterProgress) {
+    let reward = world
+        .resource::<QuestJournal>()
+        .completion_reward(REST_BEFORE_THE_RELAY)
+        .expect("rest quest reward");
+    let level = crate::level::Level::new(3).expect("valid test level");
+    let required = Experience::required(level).expect("level three has a threshold");
+    let staged = (
+        Experience(required - reward / 2),
+        CharacterProgress { level, unspent: 6 },
+    );
+    world
+        .get_mut::<Experience>(player)
+        .expect("player experience")
+        .0 = staged.0.0;
+    *world
+        .get_mut::<CharacterProgress>(player)
+        .expect("player progress") = staged.1;
+    staged
+}
+
+/// The XP and progression this rest projects from the player's currently
+/// staged values, computed independently of the commit systems.
+fn projected_after_rest(world: &World, player: Entity) -> (Experience, CharacterProgress) {
+    let reward = world
+        .resource::<QuestJournal>()
+        .completion_reward(REST_BEFORE_THE_RELAY)
+        .expect("rest quest reward");
+    let mut experience = *world.get::<Experience>(player).expect("player experience");
+    let mut progress = *world
+        .get::<CharacterProgress>(player)
+        .expect("player progress");
+    let _ = experience.gain(reward, &mut progress);
+    (experience, progress)
+}
+
+/// A validated allocation for the staged rest with the given increases.
+fn allocation_for(
+    world: &World,
+    player: Entity,
+    increases: [u8; crate::attributes::AttributeId::VARIANTS.len()],
+) -> crate::attributes::ValidatedAllocation {
+    let (_, projected) = projected_after_rest(world, player);
+    let ranks = world
+        .get::<AttributeRanks>(player)
+        .expect("player ranks")
+        .clone();
+    crate::attributes::validate_increases(&ranks, projected.unspent, increases)
+        .expect("staged increases fit the projected balance")
+}
+
+fn rest_save_at_bed_mode(world: &mut World, bed: Entity, player: Entity, expected_xp: u64) {
+    interact_with(world, bed);
+    assert!(
+        world
+            .resource::<QuestJournal>()
+            .is_complete(REST_BEFORE_THE_RELAY)
+    );
+    // The projected XP committed live exactly once, not queued.
+    assert_eq!(world.resource_mut::<QuestJournal>().take_completion_xp(), 0);
+    assert_eq!(
+        world.resource::<ExperienceNotice>().text,
+        Some(format!("+{expected_xp} XP")),
+        "the waking award notice reports the rest XP once"
+    );
+    let mut expected_experience = Experience::default();
+    let mut expected_progress = CharacterProgress::default();
+    let _ = expected_experience.gain(expected_xp, &mut expected_progress);
+    assert_eq!(world.get::<Experience>(player), Some(&expected_experience));
+    assert_eq!(
+        world.get::<CharacterProgress>(player),
+        Some(&expected_progress)
+    );
+    let checkpoint = world
+        .resource::<RunSave>()
+        .checkpoint()
+        .expect("sleep and save checkpoint")
+        .clone();
+    let mut restored = restore_test_journal(&checkpoint.journal);
+    assert!(restored.is_complete(REST_BEFORE_THE_RELAY));
+    assert_eq!(restored.take_completion_xp(), 0);
+    assert!(restored.expects(QuestAction::EnteredRelay));
+    assert_eq!(checkpoint.player_experience(), expected_experience);
+    assert_eq!(checkpoint.progression.level(), expected_progress.level);
+
+    interact_with(world, bed);
+    assert_eq!(world.resource_mut::<QuestJournal>().take_completion_xp(), 0);
+    assert_eq!(
+        world.get::<Experience>(player),
+        Some(&expected_experience),
+        "a repeated bed save must not award the rest XP again"
+    );
+}
+
+fn rest_plain_sleep_mode(world: &mut World, bed: Entity, player: Entity, expected_xp: u64) {
+    assert!(world.resource::<RunSave>().checkpoint().is_none());
+    world.write_message(SleepWithoutSaving::new(bed));
+    world
+        .run_system_once(sleep_without_saving)
+        .expect("sleep without saving system");
+    assert!(
+        world
+            .resource::<QuestJournal>()
+            .is_complete(REST_BEFORE_THE_RELAY)
+    );
+    assert_eq!(world.resource_mut::<QuestJournal>().take_completion_xp(), 0);
+    assert_eq!(
+        world.resource::<ExperienceNotice>().text,
+        Some(format!("+{expected_xp} XP")),
+        "the waking award notice reports the rest XP once"
+    );
+    assert_eq!(
+        world.get::<Experience>(player),
+        Some(&Experience(expected_xp)),
+        "plain sleep commits the projected XP live exactly once"
+    );
+    assert!(world.resource::<RunSave>().checkpoint().is_none());
+    let fresh = test_journal();
+    assert_eq!(fresh.status(REST_BEFORE_THE_RELAY), None);
+    assert!(!fresh.beacon_powered());
+    world.write_message(SleepWithoutSaving::new(bed));
+    world
+        .run_system_once(sleep_without_saving)
+        .expect("repeated sleep without saving system");
+    assert_eq!(world.resource_mut::<QuestJournal>().take_completion_xp(), 0);
+    assert_eq!(
+        world.get::<Experience>(player),
+        Some(&Experience(expected_xp))
+    );
+}
+
+fn rest_save_with_allocation_mode(world: &mut World, bed: Entity, player: Entity) {
+    let _staged = stage_banked_rest(world, player);
+    let (expected_experience, projected) = projected_after_rest(world, player);
+    let reward = world
+        .resource::<QuestJournal>()
+        .completion_reward(REST_BEFORE_THE_RELAY)
+        .expect("rest quest reward");
+    let starting_ranks = world
+        .get::<AttributeRanks>(player)
+        .expect("player ranks")
+        .clone();
+    world
+        .get_mut::<Health>(player)
+        .expect("player health")
+        .set_current(1.0);
+    // Partial spending: Vitality +2 and Focus +1 of the
+    // projected balance, banking the remainder.
+    let allocation = allocation_for(world, player, [2, 0, 0, 0, 0, 1, 0]);
+    let remaining = projected.unspent - allocation.spent_points();
+    world.write_message(SaveAtBed {
+        bed,
+        allocation: Some(allocation.clone()),
+    });
+    world.run_system_once(save_at_bed).expect("bed save system");
+
+    assert_eq!(
+        world.resource::<RespawnClock>().day,
+        1,
+        "the allocation night must advance the day once"
+    );
+    assert!(
+        world
+            .resource::<QuestJournal>()
+            .is_complete(REST_BEFORE_THE_RELAY)
+    );
+    assert_eq!(world.resource_mut::<QuestJournal>().take_completion_xp(), 0);
+    assert_eq!(
+        world.resource::<ExperienceNotice>().text,
+        Some(format!("+{reward} XP"))
+    );
+    assert_eq!(
+        world.get::<AttributeRanks>(player),
+        Some(allocation.ranks()),
+        "live ranks must be the confirmed ranks"
+    );
+    assert_eq!(world.get::<Experience>(player), Some(&expected_experience));
+    assert_eq!(
+        world.get::<CharacterProgress>(player),
+        Some(&CharacterProgress {
+            level: projected.level,
+            unspent: remaining,
+        })
+    );
+    let health = world.get::<Health>(player).expect("player health");
+    assert_eq!(
+        (health.current(), health.maximum()),
+        (
+            allocation.ranks().effects().health,
+            allocation.ranks().effects().health
+        ),
+        "morning health restores at the confirmed Vitality maximum"
+    );
+    let checkpoint = world
+        .resource::<RunSave>()
+        .checkpoint()
+        .expect("allocation sleep and save checkpoint")
+        .clone();
+    assert_eq!(checkpoint.progression.ranks(), *allocation.ranks());
+    assert_eq!(checkpoint.progression.level(), projected.level);
+    assert_eq!(checkpoint.player_experience(), expected_experience);
+    let mut restored = restore_test_journal(&checkpoint.journal);
+    assert!(restored.is_complete(REST_BEFORE_THE_RELAY));
+    assert_eq!(restored.take_completion_xp(), 0);
+    assert_ne!(
+        checkpoint
+            .progression
+            .ranks()
+            .rank(crate::attributes::AttributeId::Vitality),
+        starting_ranks.rank(crate::attributes::AttributeId::Vitality),
+        "the checkpoint must capture the confirmed ranks"
+    );
+
+    // Repeating the same confirmed allocation is rejected: the
+    // night, the live character, and the checkpoint stay put.
+    world.write_message(SaveAtBed {
+        bed,
+        allocation: Some(allocation.clone()),
+    });
+    world
+        .run_system_once(save_at_bed)
+        .expect("repeated bed save system");
+    assert_eq!(world.resource::<SaveNotice>().text, Some("Could not save."));
+    assert_eq!(world.resource::<RespawnClock>().day, 1);
+    assert_eq!(world.get::<Experience>(player), Some(&expected_experience));
+    assert_eq!(
+        world.get::<CharacterProgress>(player),
+        Some(&CharacterProgress {
+            level: projected.level,
+            unspent: remaining,
+        })
+    );
+    let checkpoint_after = world
+        .resource::<RunSave>()
+        .checkpoint()
+        .expect("checkpoint survives the rejected repeat");
+    assert_eq!(checkpoint_after.world.day, checkpoint.world.day);
+    assert_eq!(checkpoint_after.progression.ranks(), *allocation.ranks());
+}
+
+fn rest_plain_with_allocation_mode(world: &mut World, bed: Entity, player: Entity) {
+    let _staged = stage_banked_rest(world, player);
+    let (expected_experience, projected) = projected_after_rest(world, player);
+    let reward = world
+        .resource::<QuestJournal>()
+        .completion_reward(REST_BEFORE_THE_RELAY)
+        .expect("rest quest reward");
+    // Full spending: every projected point on Focus.
+    let focus_points = u8::try_from(projected.unspent).expect("projected balance fits in ranks");
+    let allocation = allocation_for(world, player, [0, 0, 0, 0, 0, focus_points, 0]);
+    world.write_message(SleepWithoutSaving {
+        bed,
+        allocation: Some(allocation.clone()),
+    });
+    world
+        .run_system_once(sleep_without_saving)
+        .expect("plain allocated sleep system");
+
+    assert!(world.resource::<RunSave>().checkpoint().is_none());
+    assert_eq!(world.resource::<RespawnClock>().day, 1);
+    assert!(
+        world
+            .resource::<QuestJournal>()
+            .is_complete(REST_BEFORE_THE_RELAY)
+    );
+    assert_eq!(world.resource_mut::<QuestJournal>().take_completion_xp(), 0);
+    assert_eq!(
+        world.resource::<ExperienceNotice>().text,
+        Some(format!("+{reward} XP"))
+    );
+    assert_eq!(
+        world.get::<AttributeRanks>(player),
+        Some(allocation.ranks())
+    );
+    assert_eq!(world.get::<Experience>(player), Some(&expected_experience));
+    assert_eq!(
+        world.get::<CharacterProgress>(player),
+        Some(&CharacterProgress {
+            level: projected.level,
+            unspent: 0,
+        }),
+        "full spending banks nothing"
+    );
+    let uumma = world
+        .get::<crate::combat::Uumma>(player)
+        .expect("player uumma");
+    assert_eq!(
+        uumma.maximum(),
+        allocation.ranks().effects().uumma,
+        "morning Uumma derives from the confirmed Focus rank"
+    );
+
+    // Repeating the same confirmed allocation changes nothing.
+    world.write_message(SleepWithoutSaving {
+        bed,
+        allocation: Some(allocation),
+    });
+    world
+        .run_system_once(sleep_without_saving)
+        .expect("repeated plain allocated sleep system");
+    assert_eq!(world.resource::<RespawnClock>().day, 1);
+    assert_eq!(world.get::<Experience>(player), Some(&expected_experience));
+    assert_eq!(
+        world.get::<CharacterProgress>(player),
+        Some(&CharacterProgress {
+            level: projected.level,
+            unspent: 0,
+        })
+    );
+}
+
+fn rest_failed_allocation_mode(
+    world: &mut World,
+    bed: Entity,
+    player: Entity,
+    nemi: Entity,
+    dir: &TestDirectory,
+) {
+    let staged = stage_banked_rest(world, player);
+    let (expected_experience, projected) = projected_after_rest(world, player);
+    let starting_ranks = world
+        .get::<AttributeRanks>(player)
+        .expect("player ranks")
+        .clone();
+    // Deferred spending: the confirmed outcome keeps the
+    // starting ranks and banks the whole projected balance.
+    let allocation = allocation_for(world, player, [0; 7]);
+    for actor in [player, nemi] {
+        world
+            .get_mut::<Health>(actor)
+            .expect("actor health")
+            .set_current(1.0);
+    }
+    world.insert_resource(SaveSlot::open(None));
+    world.write_message(SaveAtBed {
+        bed,
+        allocation: Some(allocation.clone()),
+    });
+    world
+        .run_system_once(save_at_bed)
+        .expect("failed bed save system");
+    assert_eq!(world.resource::<SaveNotice>().text, Some("Could not save."));
+    assert_eq!(world.resource::<RespawnClock>().day, 0);
+    assert!(world.resource::<RunSave>().checkpoint().is_none());
+    for actor in [player, nemi] {
+        assert_eq!(
+            world.get::<Health>(actor).expect("actor health").current(),
+            1.0,
+            "a failed write must not apply morning effects"
+        );
+    }
+    assert_eq!(
+        world
+            .resource::<QuestJournal>()
+            .status(REST_BEFORE_THE_RELAY),
+        Some(QuestStatus::Active),
+        "a failed write leaves the rest quest available"
+    );
+    assert_eq!(world.resource_mut::<QuestJournal>().take_completion_xp(), 0);
+    assert_eq!(
+        world.resource::<ExperienceNotice>().text,
+        None,
+        "a failed write shows no award notice"
+    );
+    assert_eq!(world.get::<AttributeRanks>(player), Some(&starting_ranks));
+    assert_eq!(world.get::<Experience>(player), Some(&staged.0));
+    assert_eq!(world.get::<CharacterProgress>(player), Some(&staged.1));
+
+    world.insert_resource(SaveSlot::open(Some(dir.0.clone())));
+    world.write_message(SaveAtBed {
+        bed,
+        allocation: Some(allocation),
+    });
+    world
+        .run_system_once(save_at_bed)
+        .expect("retry bed save system");
+    assert!(
+        world
+            .resource::<QuestJournal>()
+            .is_complete(REST_BEFORE_THE_RELAY)
+    );
+    assert_eq!(world.resource_mut::<QuestJournal>().take_completion_xp(), 0);
+    assert_eq!(
+        world.resource::<ExperienceNotice>().text,
+        Some(format!(
+            "+{} XP",
+            world
+                .resource::<QuestJournal>()
+                .completion_reward(REST_BEFORE_THE_RELAY)
+                .expect("rest quest reward")
+        )),
+        "the successful retry shows the award notice once"
+    );
+    assert_eq!(world.resource::<RespawnClock>().day, 1);
+    assert_eq!(world.get::<AttributeRanks>(player), Some(&starting_ranks));
+    assert_eq!(world.get::<Experience>(player), Some(&expected_experience));
+    assert_eq!(
+        world.get::<CharacterProgress>(player),
+        Some(&projected),
+        "deferred spending banks the whole projected balance"
+    );
+    let checkpoint = world
+        .resource::<RunSave>()
+        .checkpoint()
+        .expect("retry bed save checkpoint");
+    assert!(restore_test_journal(&checkpoint.journal).is_complete(REST_BEFORE_THE_RELAY));
+    assert_eq!(checkpoint.progression.ranks(), starting_ranks);
+    assert_eq!(checkpoint.player_experience(), expected_experience);
+}
+
 #[test]
 fn rest_before_the_relay_follows_bed_sleep_and_failure_paths() {
     enum Mode {
         SaveAtBed,
         PlainSleep,
-        FailedSaveThenRetry,
+        SaveWithAllocation,
+        PlainWithAllocation,
+        FailedAllocationThenRetry,
     }
-    for mode in [Mode::SaveAtBed, Mode::PlainSleep, Mode::FailedSaveThenRetry] {
+    for mode in [
+        Mode::SaveAtBed,
+        Mode::PlainSleep,
+        Mode::SaveWithAllocation,
+        Mode::PlainWithAllocation,
+        Mode::FailedAllocationThenRetry,
+    ] {
         let dir = TestDirectory::new();
         let (mut world, bed, player, _) = bed_world(dir.path());
         let nemi = world
@@ -415,105 +836,12 @@ fn rest_before_the_relay_follows_bed_sleep_and_failure_paths() {
         complete_last_light(&mut world);
 
         match mode {
-            Mode::SaveAtBed => {
-                interact_with(&mut world, bed);
-                assert!(
-                    world
-                        .resource::<QuestJournal>()
-                        .is_complete(REST_BEFORE_THE_RELAY)
-                );
-                assert_eq!(
-                    world.resource_mut::<QuestJournal>().take_completion_xp(),
-                    expected_xp
-                );
-                assert_eq!(world.resource_mut::<QuestJournal>().take_completion_xp(), 0);
-                let checkpoint = world
-                    .resource::<RunSave>()
-                    .checkpoint()
-                    .expect("sleep and save checkpoint")
-                    .clone();
-                let mut restored = restore_test_journal(&checkpoint.journal);
-                assert!(restored.is_complete(REST_BEFORE_THE_RELAY));
-                assert_eq!(restored.take_completion_xp(), 0);
-                assert!(restored.expects(QuestAction::EnteredRelay));
-                let mut expected_experience = Experience::default();
-                let mut expected_progress = CharacterProgress::default();
-                let _ = expected_experience.gain(expected_xp, &mut expected_progress);
-                assert_eq!(checkpoint.player_experience(), expected_experience);
-                assert_eq!(checkpoint.progression.level(), expected_progress.level);
-
-                interact_with(&mut world, bed);
-                assert_eq!(world.resource_mut::<QuestJournal>().take_completion_xp(), 0);
-            }
-            Mode::PlainSleep => {
-                assert!(world.resource::<RunSave>().checkpoint().is_none());
-                world.write_message(SleepWithoutSaving(bed));
-                world
-                    .run_system_once(sleep_without_saving)
-                    .expect("sleep without saving system");
-                assert!(
-                    world
-                        .resource::<QuestJournal>()
-                        .is_complete(REST_BEFORE_THE_RELAY)
-                );
-                assert_eq!(
-                    world.resource_mut::<QuestJournal>().take_completion_xp(),
-                    expected_xp
-                );
-                assert!(world.resource::<RunSave>().checkpoint().is_none());
-                let fresh = test_journal();
-                assert_eq!(fresh.status(REST_BEFORE_THE_RELAY), None);
-                assert!(!fresh.beacon_powered());
-                world.write_message(SleepWithoutSaving(bed));
-                world
-                    .run_system_once(sleep_without_saving)
-                    .expect("repeated sleep without saving system");
-                assert_eq!(world.resource_mut::<QuestJournal>().take_completion_xp(), 0);
-            }
-            Mode::FailedSaveThenRetry => {
-                for actor in [player, nemi] {
-                    world
-                        .get_mut::<Health>(actor)
-                        .expect("actor health")
-                        .set_current(1.0);
-                }
-                world.insert_resource(SaveSlot::open(None));
-                interact_with(&mut world, bed);
-                assert_eq!(world.resource::<SaveNotice>().text, Some("Could not save."));
-                assert_eq!(world.resource::<RespawnClock>().day, 0);
-                assert!(world.resource::<RunSave>().checkpoint().is_none());
-                for actor in [player, nemi] {
-                    assert_eq!(
-                        world.get::<Health>(actor).expect("actor health").current(),
-                        1.0
-                    );
-                }
-                assert_eq!(
-                    world
-                        .resource::<QuestJournal>()
-                        .status(REST_BEFORE_THE_RELAY),
-                    Some(QuestStatus::Active)
-                );
-                assert_eq!(world.resource_mut::<QuestJournal>().take_completion_xp(), 0);
-
-                world.insert_resource(SaveSlot::open(Some(dir.0.clone())));
-                interact_with(&mut world, bed);
-                assert!(
-                    world
-                        .resource::<QuestJournal>()
-                        .is_complete(REST_BEFORE_THE_RELAY)
-                );
-                assert_eq!(
-                    world.resource_mut::<QuestJournal>().take_completion_xp(),
-                    expected_xp
-                );
-                let checkpoint = world
-                    .resource::<RunSave>()
-                    .checkpoint()
-                    .expect("retry bed save checkpoint");
-                assert!(
-                    restore_test_journal(&checkpoint.journal).is_complete(REST_BEFORE_THE_RELAY)
-                );
+            Mode::SaveAtBed => rest_save_at_bed_mode(&mut world, bed, player, expected_xp),
+            Mode::PlainSleep => rest_plain_sleep_mode(&mut world, bed, player, expected_xp),
+            Mode::SaveWithAllocation => rest_save_with_allocation_mode(&mut world, bed, player),
+            Mode::PlainWithAllocation => rest_plain_with_allocation_mode(&mut world, bed, player),
+            Mode::FailedAllocationThenRetry => {
+                rest_failed_allocation_mode(&mut world, bed, player, nemi, &dir)
             }
         }
     }
@@ -1984,7 +2312,7 @@ fn a_meal_benefits_both_pools_survives_loading_and_ends_on_sleep() {
 
     // Plain sleep also clears an active meal without saving.
     world.entity_mut(player).insert(meal);
-    world.write_message(SleepWithoutSaving(bed));
+    world.write_message(SleepWithoutSaving::new(bed));
     world
         .run_system_once(sleep_without_saving)
         .expect("sleep without saving clears meal");
@@ -3370,7 +3698,7 @@ fn bed_save_preserves_scrip_and_merchant_state_and_restocks_after_six_sleeps() {
     assert_eq!(restored_merchant.restock_started_day(), Some(0));
 
     // Sleep 6th day without saving first to verify sleep_without_saving also restocks.
-    world.write_message(SleepWithoutSaving(bed));
+    world.write_message(SleepWithoutSaving::new(bed));
     world
         .run_system_once(sleep_without_saving)
         .expect("sleep without saving");
@@ -3647,7 +3975,7 @@ fn worm_nest_renewal_threshold_for_sleep_save_title_load_and_death_rollback() {
     assert_eq!(checkpoint.world.relay_last_kill, Some(4));
 
     let mut renewals = world.resource::<Messages<RenewArea>>().get_cursor_current();
-    world.write_message(SleepWithoutSaving(bed));
+    world.write_message(SleepWithoutSaving::new(bed));
     world
         .run_system_once(sleep_without_saving)
         .expect("sleep without saving reaches threshold");
@@ -5627,7 +5955,7 @@ fn mismatched_or_invalid_bed_requests_never_sleep_or_save() {
         // Each run_system_once builds a fresh reader, so clear messages
         // from earlier attempts out of the buffer first.
         world.resource_mut::<Messages<SleepWithoutSaving>>().clear();
-        world.write_message(SleepWithoutSaving(entity));
+        world.write_message(SleepWithoutSaving::new(entity));
         world
             .run_system_once(sleep_without_saving)
             .expect("plain sleep attempt");
