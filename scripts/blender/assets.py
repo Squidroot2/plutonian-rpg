@@ -320,6 +320,13 @@ def add_spear_joints(rig):
 
 
 def bend_arm(rig, side, target, shoulder_offset=None, elbow_hint=None):
+    """Solve a two-bone arm IK for ``target`` in spine-rest space.
+
+    ``target`` is expressed in armature space as if the spine were at rest,
+    not in posed character world space.
+    Callers posing the spine must transform a world-space target by the
+    inverse spine delta first (see ``pet_vellik.add_animation``).
+    """
     arm = rig.pose.bones[f'arm{side}']
     forearm = rig.pose.bones[f'forearm{side}']
     shoulder = arm.bone.head_local

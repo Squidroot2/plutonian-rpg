@@ -541,6 +541,47 @@ To check foundation contact and matching visual/collision transforms without cha
 blender --background -noaudio --factory-startup --python-exit-code 1 --python scripts/blender/grounding.py
 ```
 
+## Staging and clearance checks
+
+Use `scripts/blender/stage_check.py` to stage an actor `.blend` against a target `.blend` read-only
+and measure deformed-mesh contact before judging an interaction by eye.
+The target stays at the origin and the actor is placed relative to it.
+Sources are appended into a throwaway scene and never saved,
+so no `.blend` source is modified.
+All staging inputs use Bevy coordinates (Y up, `+Z` forward),
+converted internally to Blender's frame (Z up, `-Y` forward):
+`--stance <x,y,z>` is the actor placement relative to the target,
+and `--facing <x,y,z>` is its horizontal facing in target space.
+
+```sh
+blender --background -noaudio --factory-startup --python-exit-code 1 --python scripts/blender/stage_check.py -- --target art/vellik.blend --actor art/plutonian.blend --action PetVellik --stance 0,0,2.25 --facing 0,0,-1 --ref-action Idle:1 --collider 1.95,2.2,3.1 --clearance "Hand:Lowered shield head" --clearance "Hand:Amber sensory slit" --clearance "Cranium:Vellik Crown" --rotate-target "Vellik Crown:25,0,0"
+```
+
+Per frame and in a summary, the script reports:
+
+- the minimum signed distance for each `--clearance <actor_mesh>:<target_mesh>` pair,
+  measured on evaluated deformed meshes with `BVHTree` (negative means penetration);
+- actor foot grounding (`min Z`) and the horizontal clearance of the feet outside
+  the optional `--collider <wx,wy,wz>` box (centered at `(0, wy/2, 0)` in Bevy coordinates),
+  expanded by `--actor-radius` (default `0.32` m);
+- the maximum bone scale, so arm stretch above `1.0` is visible;
+- the start and end pose difference against `--ref-action <clip>:<frame>` (for example `Idle:1`).
+
+The sampled range defaults to the full `--action` clip;
+`--start`, `--end`, and `--step` narrow it.
+A clearance target may name a node with mesh descendants instead of a single mesh,
+as with the `Vellik Crown` empty above.
+Use `--rotate-target <node>:<rx,ry,rz>` (degrees, Bevy axes)
+to apply an articulated target reaction while checking.
+Pass `--fail-on-penetration` to exit non-zero,
+naming the penetrating mesh pair and frame (or the collider),
+when any clearance is negative or the feet enter the collider.
+Pass `--render <dir>` with `--frames <f0,f1,...>` for quick headless Eevee diagnostic shots
+(`frame-000-three-quarter.png`, `frame-000-side.png`, `frame-000-behind.png`):
+a three-quarter view, a close-up contact side view, and a behind-actor gameplay view.
+These renders use neutral diagnostic lighting only;
+use the `plutonian-art-preview` shots below for review under real game lighting.
+
 ## In-engine equipment previews
 
 Use `plutonian-art-preview` for an art issue's in-engine screenshots.
