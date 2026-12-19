@@ -21,23 +21,121 @@ pub(super) fn record_disposable_deaths(
 /// and stay open forever after, including after the keeper's death.
 /// Interaction explains the refusal; this check is the enforcement,
 /// so a request that reaches execution changes nothing at all.
-fn inn_bed_refuses_sleep(bed: ContentId, journal: &QuestJournal) -> bool {
+pub(crate) fn inn_bed_refuses_sleep(bed: ContentId, journal: &QuestJournal) -> bool {
     bed == CROSSING_INN_BED && !journal.is_complete(crate::quest::INN_INFESTATION)
 }
 
+/// One rest projected on copies of the live journal, XP, and progression.
+///
+/// Recording the rest on the journal clone yields the projected quest
+/// outcome; applying its pending completion XP to copies of the player's
+/// XP and progression yields the projected level, surplus XP, and point
+/// balance for the morning, including points for a level earned by
+/// resting. Nothing live changes and no celebration fires here.
+pub(crate) struct ProjectedRest {
+    pub(crate) journal: QuestJournal,
+    pub(crate) experience: Experience,
+    pub(crate) progress: CharacterProgress,
+    /// Points newly granted by the projected gain, for the one celebration
+    /// a rest-earned level gets at commit.
+    pub(crate) points_earned: u32,
+}
+
+pub(crate) fn project_rest(
+    journal: &QuestJournal,
+    experience: &Experience,
+    progress: &CharacterProgress,
+) -> ProjectedRest {
+    let mut journal = journal.clone();
+    journal.record(QuestAction::RestedAtBed);
+    let mut experience = *experience;
+    let mut progress = *progress;
+    let mut points_earned = 0;
+    if Experience::required(progress.level).is_some() {
+        points_earned = experience.gain(journal.pending_completion_xp(), &mut progress);
+    }
+    ProjectedRest {
+        journal,
+        experience,
+        progress,
+        points_earned,
+    }
+}
+
+/// Resolve the morning outcome for a rest: the confirmed ranks and the
+/// saved progression (projected level with the banked remainder). A
+/// confirmed allocation must revalidate against the projected balance;
+/// without one the whole balance banks at the starting ranks.
+fn confirmed_outcome(
+    allocation: &Option<ValidatedAllocation>,
+    starting_ranks: &AttributeRanks,
+    projected: &ProjectedRest,
+) -> Option<(AttributeRanks, CharacterProgress)> {
+    let (confirmed_ranks, remaining_points) = match allocation {
+        Some(validated) => {
+            validated
+                .validate_against(starting_ranks, projected.progress.unspent)
+                .ok()?;
+            (validated.ranks().clone(), validated.remaining_points())
+        }
+        None => (starting_ranks.clone(), projected.progress.unspent),
+    };
+    Some((
+        confirmed_ranks,
+        CharacterProgress {
+            level: projected.progress.level,
+            unspent: remaining_points,
+        },
+    ))
+}
+
+/// Commit a projected rest live: record it, drain the queued XP so the
+/// experience system never awards it a second time, and install the
+/// projected XP and level with the confirmed ranks and banked remainder.
+/// A level gained this way celebrates exactly once.
+fn apply_projected_rest(
+    journal: &mut QuestJournal,
+    ranks: &mut AttributeRanks,
+    experience: &mut Experience,
+    progress: &mut CharacterProgress,
+    confirmed_ranks: &AttributeRanks,
+    remaining_points: u32,
+    projected: &ProjectedRest,
+    player: Entity,
+    commands: &mut Commands,
+) {
+    journal.record(QuestAction::RestedAtBed);
+    let _ = journal.take_completion_xp();
+    let previous_level = progress.level;
+    *ranks = confirmed_ranks.clone();
+    *experience = projected.experience;
+    *progress = CharacterProgress {
+        level: projected.progress.level,
+        unspent: remaining_points,
+    };
+    if projected.points_earned > 0 && projected.progress.level > previous_level {
+        commands.trigger(LevelGained {
+            player,
+            level: projected.progress.level,
+            points: projected.points_earned,
+        });
+    }
+}
+
 /// The first requested bed whose stable identity resolves to the
-/// player's Area. Mismatched and unknown beds never match, so they
-/// never apply sleep effects.
+/// player's Area, with its confirmed allocation. Mismatched and unknown
+/// beds never match, so they never apply sleep effects.
 fn select_checkpoint_bed(
-    requested: &[Entity],
+    requested: &[(Entity, Option<ValidatedAllocation>)],
     beds: &Query<&CheckpointBed>,
     area: Area,
-) -> Option<ContentId> {
-    requested.iter().find_map(|&entity| {
-        beds.get(entity)
+) -> Option<(ContentId, Option<ValidatedAllocation>)> {
+    requested.iter().find_map(|(entity, allocation)| {
+        beds.get(*entity)
             .ok()
             .map(|bed| bed.0)
             .filter(|id| checkpoint_origin(*id).is_some_and(|origin| origin.area == area))
+            .map(|id| (id, allocation.clone()))
     })
 }
 
@@ -46,13 +144,12 @@ pub(crate) fn save_at_bed(
     beds: Query<&CheckpointBed>,
     mut player: Query<
         (
+            Entity,
             &Player,
             &crate::player::PlayerName,
             Option<&BackgroundId>,
             DerivedPools,
-            &AttributeRanks,
-            &CharacterProgress,
-            &Experience,
+            (&mut AttributeRanks, &mut CharacterProgress, &mut Experience),
             &Scrip,
             &Inventory,
             &Equipment,
@@ -103,18 +200,20 @@ pub(crate) fn save_at_bed(
     corpses: Query<(Entity, &CorpseLoot, &EncounterClass), With<Dead>>,
     mut living_npcs: Query<&mut Health, (Without<Dead>, Without<Player>)>,
 ) {
-    let requested: Vec<Entity> = requests.read().map(|request| request.0).collect();
+    let requested: Vec<(Entity, Option<ValidatedAllocation>)> = requests
+        .read()
+        .map(|request| (request.bed, request.allocation.clone()))
+        .collect();
     if !matches!(*next, NextState::Unchanged) {
         return;
     }
     let Ok((
+        player_entity,
         player,
         name,
         background,
         player_pools,
-        ranks,
-        progress,
-        experience,
+        (mut ranks, mut progress, mut experience),
         scrip,
         inventory,
         equipment,
@@ -127,7 +226,8 @@ pub(crate) fn save_at_bed(
     else {
         return;
     };
-    let Some(checkpoint_bed) = select_checkpoint_bed(&requested, &beds, player.area) else {
+    let Some((checkpoint_bed, allocation)) = select_checkpoint_bed(&requested, &beds, player.area)
+    else {
         return;
     };
     if inn_bed_refuses_sleep(checkpoint_bed, &journal) {
@@ -139,23 +239,22 @@ pub(crate) fn save_at_bed(
     // the player gets the normal "Could not save." notice below.
     let resident_nemi = nemi.single().ok();
     let mut merged_npcs = live.absent_npcs();
-    // Record the rest on a journal clone so the checkpoint includes the
-    // outcome without mutating live state: if the write below fails, the
-    // clone is dropped and the live journal still shows the quest active.
-    // The experience system awards queued XP live only once the live record
-    // commits in the success branch, so also apply the clone's pending XP
-    // to the snapshot copy: a death rollback then restores the completion
-    // and its XP together, exactly once.
-    let mut snapshot_journal = journal.clone();
-    snapshot_journal.record(QuestAction::RestedAtBed);
-    let mut saved_experience = *experience;
-    let mut saved_progress = *progress;
-    if Experience::required(saved_progress.level).is_some() {
-        let _ = saved_experience.gain(
-            snapshot_journal.pending_completion_xp(),
-            &mut saved_progress,
-        );
-    }
+    // Project the rest on copies so the checkpoint includes its outcome
+    // without mutating live state: if validation or the write below fails,
+    // the projection is dropped and the live journal, XP, and progression
+    // still show the night unfinished. Revalidate the confirmed allocation
+    // against this fresh projection before anything is captured.
+    let projected = project_rest(&journal, &experience, &progress);
+    let Some((confirmed_ranks, saved_progress)) =
+        confirmed_outcome(&allocation, &ranks, &projected)
+    else {
+        warn!("Confirmed sleep allocation rejected at the bed save");
+        *notice = SaveNotice {
+            text: Some("Could not save."),
+            remaining: 2.0,
+        };
+        return;
+    };
     let (next_clock, due) = next_sleep_clock(&clock);
     let saved_encounters = capture_encounters(&encounters, &due);
     let saved_corpse_loot = capture_corpse_loot(&encounters, &saved_encounters);
@@ -178,33 +277,20 @@ pub(crate) fn save_at_bed(
     merged_experience
         .encounter_contributions
         .extend(absent_contributions);
-    merged_experience.player = saved_experience;
-    // Resident capture supersedes absent records, so credit for an actor
-    // the merged view shows defeated must not leak into the checkpoint.
-    merged_experience.encounter_contributions.retain(|id| {
-        merged_encounters
-            .get(id)
-            .is_some_and(|encounter| !encounter.actor.dead)
-    });
-    if live.absent_nemi_contributed()
-        && merged_npcs
-            .get(&NpcId::Nemi)
-            .is_some_and(|nemi| !nemi.actor.dead)
-    {
-        merged_experience.npc_contributions.insert(NpcId::Nemi);
-    }
-    let merged_pickups = merge_loose_pickups(&live, &pickups);
-    let mut merged_merchants = live.absent_merchants(next_clock.day);
-    merged_merchants.extend(
-        merchants
-            .iter()
-            .map(|merchant| (merchant.id(), merchant.saved_after_sleep(next_clock.day))),
+    merged_experience.player = projected.experience;
+    retain_live_contributions(
+        &mut merged_experience,
+        &merged_encounters,
+        &merged_npcs,
+        &live,
     );
+    let merged_pickups = merge_loose_pickups(&live, &pickups);
+    let merged_merchants = merged_merchants(&live, &merchants, next_clock.day);
     let snapshot = Snapshot {
         player_name: name.0.clone(),
         checkpoint_bed,
         background: background.copied(),
-        journal: snapshot_journal.snapshot(),
+        journal: projected.journal.snapshot(),
         inventory: inventory.clone(),
         equipment: equipment.clone(),
         chests: chests.clone(),
@@ -219,7 +305,7 @@ pub(crate) fn save_at_bed(
         pickups: merged_pickups,
         encounters: merged_encounters,
         corpse_loot: merged_loot,
-        progression: SavedProgress::capture(ranks, saved_progress),
+        progression: SavedProgress::capture(&confirmed_ranks, saved_progress),
         experience: merged_experience,
         scrip: *scrip,
         world: SavedWorld {
@@ -243,7 +329,7 @@ pub(crate) fn save_at_bed(
                 next_clock,
                 due,
                 &mut renewals,
-                (player_pools, ranks, player_meal),
+                (player_pools, &confirmed_ranks, player_meal),
                 &mut last_discovery,
                 &mut merchants,
                 &mut commands,
@@ -253,10 +339,19 @@ pub(crate) fn save_at_bed(
                 &placements,
                 &mut collected,
             );
-            // The write succeeded, so commit the rest record live; the
-            // experience system awards its queued XP on the next Playing
-            // frame, exactly once.
-            journal.record(QuestAction::RestedAtBed);
+            // The write succeeded, so commit the same projected rest and
+            // confirmed allocation live that the checkpoint captured.
+            apply_projected_rest(
+                &mut journal,
+                &mut ranks,
+                &mut experience,
+                &mut progress,
+                &confirmed_ranks,
+                saved_progress.unspent,
+                &projected,
+                player_entity,
+                &mut commands,
+            );
             "Game saved."
         }
         Err(error) => {
@@ -294,6 +389,42 @@ fn merge_loose_pickups(
     merged
 }
 
+/// Keep only contribution credit the merged checkpoint view still shows
+/// alive: resident capture supersedes absent records, so credit for an
+/// actor the merged view shows defeated must not leak into the checkpoint.
+fn retain_live_contributions(
+    experience: &mut SavedExperience,
+    encounters: &BTreeMap<EncounterId, SavedEncounter>,
+    npcs: &BTreeMap<NpcId, SavedNpc>,
+    live: &LiveAreaRecords,
+) {
+    experience.encounter_contributions.retain(|id| {
+        encounters
+            .get(id)
+            .is_some_and(|encounter| !encounter.actor.dead)
+    });
+    if live.absent_nemi_contributed() && npcs.get(&NpcId::Nemi).is_some_and(|nemi| !nemi.actor.dead)
+    {
+        experience.npc_contributions.insert(NpcId::Nemi);
+    }
+}
+
+/// Absent Areas contribute their saved merchant state from the live
+/// records; resident merchants save their post-sleep state on top.
+fn merged_merchants(
+    live: &LiveAreaRecords,
+    merchants: &Query<&mut Merchant>,
+    day: u32,
+) -> BTreeMap<ContentId, SavedMerchant> {
+    let mut merged = live.absent_merchants(day);
+    merged.extend(
+        merchants
+            .iter()
+            .map(|merchant| (merchant.id(), merchant.saved_after_sleep(day))),
+    );
+    merged
+}
+
 /// Shared sleep turnover used by both Sleep and Sleep and Save, alongside
 /// area renewal and the respawn clock: every disposable corpse is cleared
 /// (its unlooted loot is lost) and hidden, while consequential corpses
@@ -325,9 +456,11 @@ fn commit_sleep_effects(
     for mut merchant in merchants {
         merchant.restock_if_due(clock.day);
     }
-    if meal.set_if_neq(Meal::default()) {
-        pools.apply(&ranks.effects());
-    }
+    // Morning pools derive from the ranks confirmed for this night (which
+    // may have just changed) with the meal expired, whether or not either
+    // changed the values: applying unchanged effects is a no-op.
+    let _ = meal.set_if_neq(Meal::default());
+    pools.apply(&ranks.effects());
     pools.health.restore();
     for mut health in living_npcs {
         if !health.is_full() {
@@ -348,7 +481,7 @@ fn commit_sleep_effects(
 /// The Area a bed belongs to: from its stable checkpoint identity when
 /// it has one, otherwise from the Area instance that owns it. Unknown
 /// checkpoint identities belong nowhere, so they never match.
-fn bed_area(
+pub(crate) fn bed_area(
     entity: Entity,
     beds: &Query<(Option<&CheckpointBed>, Option<&AreaMember>), With<Bed>>,
     instances: &Query<&AreaInstance>,
@@ -368,9 +501,12 @@ pub(super) fn sleep_without_saving(
     instances: Query<&AreaInstance>,
     mut player: Query<
         (
+            Entity,
             &Player,
             DerivedPools,
-            &AttributeRanks,
+            &mut AttributeRanks,
+            &mut CharacterProgress,
+            &mut Experience,
             &mut Meal,
             &mut LastDiscovery,
         ),
@@ -390,32 +526,53 @@ pub(super) fn sleep_without_saving(
     ),
     mut journal: ResMut<QuestJournal>,
 ) {
-    let requested: Vec<Entity> = requests.read().map(|request| request.0).collect();
-    let Ok((player, pools, ranks, meal, mut last_discovery)) = player.single_mut() else {
+    let requested: Vec<(Entity, Option<ValidatedAllocation>)> = requests
+        .read()
+        .map(|request| (request.bed, request.allocation.clone()))
+        .collect();
+    let Ok((
+        player_entity,
+        player,
+        pools,
+        mut ranks,
+        mut progress,
+        mut experience,
+        meal,
+        mut last_discovery,
+    )) = player.single_mut()
+    else {
         return;
     };
     // Only a bed in the player's current Area may apply sleep effects.
-    let Some(&request) = requested
+    let Some((request, allocation)) = requested
         .iter()
-        .find(|&&entity| bed_area(entity, &beds, &instances) == Some(player.area))
+        .find(|(entity, _)| bed_area(*entity, &beds, &instances) == Some(player.area))
     else {
         return;
     };
     let gated = beds
-        .get(request)
+        .get(*request)
         .ok()
         .and_then(|(checkpoint, _)| checkpoint)
         .is_some_and(|checkpoint| inn_bed_refuses_sleep(checkpoint.0, &journal));
     if gated {
         return;
     }
+    // Project this rest and revalidate any confirmed allocation against
+    // the fresh projection before committing anything live.
+    let projected = project_rest(&journal, &experience, &progress);
+    let Some((confirmed_ranks, saved_progress)) = confirmed_outcome(allocation, &ranks, &projected)
+    else {
+        warn!("Confirmed sleep allocation rejected for plain sleep");
+        return;
+    };
     let (next, due) = next_sleep_clock(&clock);
     commit_sleep_effects(
         &mut clock,
         next,
         due,
         &mut renewals,
-        (pools, ranks, meal),
+        (pools, &confirmed_ranks, meal),
         &mut last_discovery,
         &mut merchants,
         &mut commands,
@@ -425,7 +582,17 @@ pub(super) fn sleep_without_saving(
         &placements,
         &mut collected,
     );
-    journal.record(QuestAction::RestedAtBed);
+    apply_projected_rest(
+        &mut journal,
+        &mut ranks,
+        &mut experience,
+        &mut progress,
+        &confirmed_ranks,
+        saved_progress.unspent,
+        &projected,
+        player_entity,
+        &mut commands,
+    );
     *notice = SaveNotice {
         text: Some("A new day dawns."),
         remaining: 2.0,

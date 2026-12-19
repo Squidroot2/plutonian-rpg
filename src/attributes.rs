@@ -12,7 +12,7 @@ use crate::{
     },
 };
 use az::CheckedAs;
-use bevy::{ecs::query::QueryData, picking::hover::PickingInteraction, prelude::*};
+use bevy::{ecs::query::QueryData, prelude::*};
 use strum::VariantArray;
 
 #[cfg(test)]
@@ -478,12 +478,6 @@ impl AttributeEffects {
     }
 }
 
-#[derive(Message)]
-struct SpendAttribute {
-    player: Entity,
-    id: AttributeId,
-}
-
 /// Reasons a draft allocation request cannot be applied or validated.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[allow(
@@ -909,59 +903,20 @@ pub(crate) struct AttributesPlugin;
 
 impl Plugin for AttributesPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<SpendAttribute>()
-            .add_systems(
-                Update,
-                (
-                    apply_spends,
-                    sync_capabilities,
-                    sync_player_tuning,
-                    sync_focus,
-                )
-                    .chain()
-                    .in_set(AttributeUpdates)
-                    .before(CombatSystems::Detect)
-                    .run_if(in_state(GameState::Playing)),
-            )
-            .add_systems(
-                Update,
-                (tick_spend_flash, refresh_character, style_spend_buttons)
-                    .chain()
-                    .after(AttributeUpdates)
-                    .after(ExperienceUpdates),
-            );
-    }
-}
-
-fn apply_spends(
-    mut players: Query<
-        (Entity, &mut AttributeRanks, &mut CharacterProgress),
-        (With<Player>, Without<Dead>),
-    >,
-    mut spends: MessageReader<SpendAttribute>,
-    menu: Res<PlayerMenu>,
-    buttons: Query<(Entity, &SpendButton)>,
-    mut commands: Commands,
-) {
-    let Ok((player, mut ranks, mut progress)) = players.single_mut() else {
-        spends.clear();
-        return;
-    };
-    if !menu.accepts(MenuTab::Character) {
-        spends.clear();
-        return;
-    }
-    for spend in spends.read().filter(|spend| spend.player == player) {
-        let rank = ranks.rank(spend.id);
-        if progress.unspent > 0 && rank < MAX_RANK {
-            ranks.0[usize::from(spend.id)] = rank + 1;
-            progress.unspent -= 1;
-            for (entity, button) in &buttons {
-                if button.0 == spend.id {
-                    commands.entity(entity).insert(SpendFlash::new());
-                }
-            }
-        }
+        app.add_systems(
+            Update,
+            (sync_capabilities, sync_player_tuning, sync_focus)
+                .chain()
+                .in_set(AttributeUpdates)
+                .before(CombatSystems::Detect)
+                .run_if(in_state(GameState::Playing)),
+        )
+        .add_systems(
+            Update,
+            refresh_character
+                .after(AttributeUpdates)
+                .after(ExperienceUpdates),
+        );
     }
 }
 
@@ -1095,22 +1050,8 @@ fn sync_focus(
 
 const ATTRIBUTE_NAME_WIDTH_PX: f32 = 128.0;
 const ATTRIBUTE_RANK_WIDTH_PX: f32 = 40.0;
-const SPEND_BUTTON_MIN_SIZE_PX: f32 = 34.0;
-const SPEND_FLASH_DURATION_SECS: f32 = 0.22;
 
 const TABLE_BORDER_COLOR: Color = Color::srgba(0.50, 0.65, 0.78, 0.20);
-
-const SPEND_HOVER_BG: Color = Color::srgb(0.16, 0.36, 0.43);
-const SPEND_PRESSED_BG: Color = Color::srgb(0.22, 0.48, 0.56);
-const SPEND_FLASH_BG: Color = Color::srgb(0.55, 0.46, 0.18);
-const SPEND_FLASH_BORDER: Color = Color::srgb(1.0, 0.88, 0.45);
-const SPEND_DISABLED_BORDER: Color = Color::srgba(0.35, 0.42, 0.48, 0.28);
-const SPEND_ENABLED_TEXT: Color = Color::WHITE;
-const SPEND_DISABLED_TEXT: Color = Color::srgba(0.55, 0.60, 0.65, 0.45);
-const RANK_FLASH_TEXT: Color = Color::srgb(1.0, 0.88, 0.45);
-/// Matches the `text_style` color in `ui.rs` so the ranks sit at the same
-/// tone as the attribute names.
-const RANK_TEXT: Color = Color::srgb(0.78, 0.90, 0.94);
 
 #[derive(Component)]
 enum CharacterText {
@@ -1119,24 +1060,6 @@ enum CharacterText {
     Background,
     AttributeName(AttributeId),
     AttributeRank(AttributeId),
-}
-
-#[derive(Component)]
-struct SpendButton(AttributeId);
-
-#[derive(Component)]
-struct SpendButtonLabel;
-
-#[derive(Component)]
-struct SpendFlash(Timer);
-
-impl SpendFlash {
-    fn new() -> Self {
-        Self(Timer::from_seconds(
-            SPEND_FLASH_DURATION_SECS,
-            TimerMode::Once,
-        ))
-    }
 }
 
 #[derive(Component)]
@@ -1220,31 +1143,6 @@ pub(crate) fn spawn_character(page: &mut ChildSpawnerCommands) {
                                 Visibility::Hidden,
                                 Pickable::IGNORE,
                             ));
-                            row.spawn((
-                                SpendButton(*id),
-                                Node {
-                                    min_width: px(SPEND_BUTTON_MIN_SIZE_PX),
-                                    min_height: px(SPEND_BUTTON_MIN_SIZE_PX),
-                                    padding: UiRect::axes(px(10), px(4)),
-                                    border: UiRect::all(px(1)),
-                                    justify_content: JustifyContent::Center,
-                                    align_items: AlignItems::Center,
-                                    flex_shrink: 0.0,
-                                    ..default()
-                                },
-                                bevy::ui::FocusPolicy::Pass,
-                                BackgroundColor(menu_ui::DISABLED),
-                                BorderColor::all(SPEND_DISABLED_BORDER),
-                            ))
-                            .with_child((
-                                SpendButtonLabel,
-                                Text::new("+"),
-                                text_style(20.0),
-                                Pickable::IGNORE,
-                            ))
-                            .observe(spend_click)
-                            .observe(show_rank_up_details)
-                            .observe(hide_rank_up_details);
                         });
                 }
             });
@@ -1283,82 +1181,6 @@ fn hide_attribute_details(
     for (detail, mut visibility) in &mut details {
         if detail.0 == *id {
             *visibility = Visibility::Hidden;
-        }
-    }
-}
-
-fn show_rank_up_details(
-    over: On<PointerOver>,
-    buttons: Query<&SpendButton>,
-    ranks: Single<&AttributeRanks, With<Player>>,
-    progress: Single<&CharacterProgress, With<Player>>,
-    mut details: Query<(&AttributeDetails, &mut Text, &mut Visibility)>,
-) {
-    let Ok(button) = buttons.get(over.entity) else {
-        return;
-    };
-    let id = button.0;
-    for (detail, mut text, mut visibility) in &mut details {
-        if detail.0 == id {
-            let rank = ranks.rank(id);
-            let enabled = progress.unspent > 0 && rank < MAX_RANK;
-            let value = if enabled {
-                let mut next = (*ranks).clone();
-                next.0[usize::from(id)] += 1;
-                format!("Next rank: {}", next.effects().describe(id))
-            } else if rank >= MAX_RANK {
-                "Maximum rank".to_string()
-            } else {
-                "No unspent attribute points".to_string()
-            };
-            text.0 = value;
-            *visibility = Visibility::Visible;
-        }
-    }
-}
-
-fn hide_rank_up_details(
-    out: On<PointerOut>,
-    buttons: Query<&SpendButton>,
-    mut details: Query<(&AttributeDetails, &mut Visibility)>,
-) {
-    let Ok(button) = buttons.get(out.entity) else {
-        return;
-    };
-    for (detail, mut visibility) in &mut details {
-        if detail.0 == button.0 {
-            *visibility = Visibility::Hidden;
-        }
-    }
-}
-
-fn spend_click(
-    click: On<PointerClick>,
-    buttons: Query<&SpendButton>,
-    player: Single<Entity, (With<Player>, Without<Dead>)>,
-    menu: Res<PlayerMenu>,
-    mut spends: MessageWriter<SpendAttribute>,
-) {
-    if click.button == PointerButton::Primary
-        && menu.accepts(MenuTab::Character)
-        && let Ok(button) = buttons.get(click.entity)
-    {
-        spends.write(SpendAttribute {
-            player: *player,
-            id: button.0,
-        });
-    }
-}
-
-fn tick_spend_flash(
-    time: Res<Time>,
-    mut commands: Commands,
-    mut flashes: Query<(Entity, &mut SpendFlash)>,
-) {
-    for (entity, mut flash) in &mut flashes {
-        flash.0.tick(time.delta());
-        if flash.0.is_finished() {
-            commands.entity(entity).remove::<SpendFlash>();
         }
     }
 }
@@ -1419,74 +1241,10 @@ fn refresh_character(
     }
 }
 
-fn style_spend_buttons(
-    menu: Res<PlayerMenu>,
-    players: Query<(&AttributeRanks, &CharacterProgress), (With<Player>, Without<Dead>)>,
-    mut buttons: Query<(
-        &SpendButton,
-        Option<&PickingInteraction>,
-        Option<&SpendFlash>,
-        &mut BackgroundColor,
-        &mut BorderColor,
-        &Children,
-    )>,
-    mut label_texts: Query<&mut TextColor, With<SpendButtonLabel>>,
-    mut rank_texts: Query<(&CharacterText, &mut TextColor), Without<SpendButtonLabel>>,
-) {
-    use crate::ui::menu_ui::{DISABLED, MENU_IDLE_BORDER, MENU_SELECTED_BORDER, SELECTED};
-
-    if !menu.is_on(MenuTab::Character) {
-        return;
-    }
-    let Ok((ranks, progress)) = players.single() else {
-        return;
-    };
-    let mut flashing_ranks = [false; AttributeId::VARIANTS.len()];
-    for (button, interaction, flash, mut bg_color, mut border_color, children) in &mut buttons {
-        let enabled = progress.unspent > 0 && ranks.rank(button.0) < MAX_RANK;
-        let flashing = flash.is_some_and(|f| !f.0.is_finished());
-        if flashing {
-            flashing_ranks[usize::from(button.0)] = true;
-        }
-        let (bg, border, label_color) = if flashing {
-            (SPEND_FLASH_BG, SPEND_FLASH_BORDER, SPEND_ENABLED_TEXT)
-        } else if !enabled {
-            (DISABLED, SPEND_DISABLED_BORDER, SPEND_DISABLED_TEXT)
-        } else {
-            match interaction.copied().unwrap_or(PickingInteraction::None) {
-                PickingInteraction::Pressed => {
-                    (SPEND_PRESSED_BG, MENU_SELECTED_BORDER, SPEND_ENABLED_TEXT)
-                }
-                PickingInteraction::Hovered => {
-                    (SPEND_HOVER_BG, MENU_SELECTED_BORDER, SPEND_ENABLED_TEXT)
-                }
-                PickingInteraction::None => (SELECTED, MENU_IDLE_BORDER, SPEND_ENABLED_TEXT),
-            }
-        };
-        bg_color.set_if_neq(BackgroundColor(bg));
-        border_color.set_if_neq(BorderColor::all(border));
-        for child in children {
-            if let Ok(mut color) = label_texts.get_mut(*child) {
-                color.set_if_neq(TextColor(label_color));
-            }
-        }
-    }
-    for (label, mut color) in &mut rank_texts {
-        if let CharacterText::AttributeRank(id) = *label {
-            let target = if flashing_ranks[usize::from(id)] {
-                RANK_FLASH_TEXT
-            } else {
-                RANK_TEXT
-            };
-            color.set_if_neq(TextColor(target));
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{content::BackgroundId, interaction::pointer_click};
+    use crate::content::BackgroundId;
     use bevy::state::app::StatesPlugin;
 
     /// The Character tab shows the saved profession from the backgrounds catalog.
@@ -1531,6 +1289,61 @@ mod tests {
         }
     }
 
+    /// Points are spent only at a bed: the Character tab shows the banked
+    /// balance and offers no spend control.
+    #[test]
+    fn character_tab_shows_banked_points_without_a_spend_control() {
+        use crate::{player::PlayerName, ui::menu_ui::PlayerMenu};
+        use bevy::ecs::system::RunSystemOnce;
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin, AttributesPlugin))
+            .insert_state(GameState::Playing)
+            .init_resource::<PlayerMenu>();
+        let world = app.world_mut();
+        world.resource_mut::<PlayerMenu>().show(MenuTab::Character);
+        let player = world
+            .spawn((
+                Player::default(),
+                PlayerName("Smoke".into()),
+                CharacterProgress {
+                    level: Level::new(2).expect("valid test level"),
+                    unspent: 3,
+                },
+            ))
+            .id();
+        world
+            .run_system_once(|mut commands: Commands| {
+                commands
+                    .spawn(Node::default())
+                    .with_children(spawn_character);
+            })
+            .expect("spawn the Character tab");
+        app.update();
+        let mut texts = app.world_mut().query::<&Text>();
+        let shown: Vec<String> = texts.iter(app.world()).map(|text| text.0.clone()).collect();
+        assert!(
+            shown.iter().any(|text| text.contains("3 unspent points")),
+            "the Character tab must show the banked balance, got {shown:?}"
+        );
+        assert!(
+            !shown.iter().any(|text| text == "+"),
+            "the Character tab must offer no spend control, got {shown:?}"
+        );
+        let world = app.world();
+        assert_eq!(
+            world.get::<AttributeRanks>(player),
+            Some(&AttributeRanks::default())
+        );
+        assert_eq!(
+            world
+                .get::<CharacterProgress>(player)
+                .expect("progress")
+                .unspent,
+            3
+        );
+    }
+
     #[test]
     fn marksmanship_uses_the_melee_damage_curve() {
         let ranks = AttributeRanks::default();
@@ -1573,39 +1386,22 @@ mod tests {
     }
 
     #[test]
-    fn focus_spends_raise_the_uumma_maximum_without_refilling_the_pool() {
+    fn committed_ranks_raise_the_uumma_maximum_without_refilling_the_pool() {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, StatesPlugin, AttributesPlugin))
             .insert_state(GameState::Playing)
             .init_resource::<PlayerMenu>();
         let world = app.world_mut();
-        world.resource_mut::<PlayerMenu>().show(MenuTab::Character);
-        let player = world
-            .spawn((
-                Player::default(),
-                CharacterProgress {
-                    level: Level::new(2).expect("valid test level"),
-                    unspent: 1,
-                },
-            ))
-            .id();
+        let player = world.spawn(Player::default()).id();
         world
             .get_mut::<Uumma>(player)
             .expect("player pool")
             .set_current(40.0);
-        world.write_message(SpendAttribute {
-            player,
-            id: AttributeId::Focus,
-        });
+        world
+            .entity_mut(player)
+            .insert(AttributeRanks::default().with_rank(AttributeId::Focus, DEFAULT_RANK + 1));
         app.update();
         let world = app.world();
-        assert_eq!(
-            world
-                .get::<AttributeRanks>(player)
-                .expect("player ranks")
-                .rank(AttributeId::Focus),
-            DEFAULT_RANK + 1
-        );
         let pool = world.get::<Uumma>(player).expect("player pool");
         assert_eq!((pool.current(), pool.maximum()), (40.0, 104.0));
         assert_eq!(format!("{:.1}", pool.rate()), "5.2");
@@ -1619,7 +1415,7 @@ mod tests {
     }
 
     #[test]
-    fn charm_derives_price_multiplier_and_accepts_character_tab_spends() {
+    fn charm_derives_the_price_multiplier() {
         let ranks = AttributeRanks::default();
         assert_eq!(ranks.rank(AttributeId::Charm), DEFAULT_RANK);
         assert_eq!(
@@ -1637,43 +1433,6 @@ mod tests {
                 multiplier
             );
         }
-
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, StatesPlugin, AttributesPlugin))
-            .insert_state(GameState::Playing)
-            .init_resource::<PlayerMenu>();
-        let world = app.world_mut();
-        world.resource_mut::<PlayerMenu>().show(MenuTab::Character);
-        let player = world
-            .spawn((
-                Player::default(),
-                CharacterProgress {
-                    level: Level::new(2).expect("valid test level"),
-                    unspent: 1,
-                },
-            ))
-            .id();
-        let button = world
-            .spawn(SpendButton(AttributeId::Charm))
-            .observe(spend_click)
-            .id();
-        world.trigger(pointer_click(button));
-        app.update();
-        let world = app.world();
-        assert_eq!(
-            world
-                .get::<AttributeRanks>(player)
-                .expect("player ranks")
-                .rank(AttributeId::Charm),
-            DEFAULT_RANK + 1
-        );
-        assert_eq!(
-            world
-                .get::<PriceMultiplier>(player)
-                .expect("player price multiplier")
-                .percent(),
-            101
-        );
     }
 
     #[test]
@@ -1749,22 +1508,17 @@ mod tests {
     }
 
     #[test]
-    fn level_gains_and_character_clicks_apply_once_without_refilling_health() {
+    fn level_gains_bank_points_without_changing_ranks_or_health() {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, StatesPlugin, AttributesPlugin))
             .insert_state(GameState::Playing)
             .init_resource::<PlayerMenu>();
         let world = app.world_mut();
-        world.resource_mut::<PlayerMenu>().show(MenuTab::Character);
         let player = world.spawn(Player::default()).id();
         world
             .get_mut::<Health>(player)
             .expect("player has health")
             .set_current(50.0);
-        let button = world
-            .spawn(SpendButton(AttributeId::Vitality))
-            .observe(spend_click)
-            .id();
         let mut progress = world
             .get_mut::<CharacterProgress>(player)
             .expect("player progress");
@@ -1780,16 +1534,13 @@ mod tests {
             progress.advance_to(Level::new(2).expect("valid test level")),
             0
         );
-        for _ in 0..7 {
-            world.trigger(pointer_click(button));
-        }
         app.update();
         let world = app.world();
         assert_eq!(
             world.get::<CharacterProgress>(player),
             Some(&CharacterProgress {
                 level: Level::new(3).expect("valid test level"),
-                unspent: 0
+                unspent: 6
             })
         );
         assert_eq!(
@@ -1797,98 +1548,10 @@ mod tests {
                 .get::<AttributeRanks>(player)
                 .expect("player ranks")
                 .rank(AttributeId::Vitality),
-            16
+            DEFAULT_RANK
         );
         let health = world.get::<Health>(player).expect("player has health");
-        assert_eq!((health.current(), health.maximum()), (50.0, 124.0));
-        assert_eq!(
-            world
-                .get::<HealthRecovery>(player)
-                .expect("player recovery")
-                .rate(),
-            12.4
-        );
-    }
-
-    #[test]
-    fn leaving_the_character_tab_discards_pending_spends() {
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, StatesPlugin, AttributesPlugin))
-            .insert_state(GameState::Playing)
-            .init_resource::<PlayerMenu>();
-        let world = app.world_mut();
-        world.resource_mut::<PlayerMenu>().show(MenuTab::Inventory);
-        let player = world
-            .spawn((
-                Player::default(),
-                CharacterProgress {
-                    level: Level::new(2).expect("valid test level"),
-                    unspent: 3,
-                },
-            ))
-            .id();
-        world.write_message(SpendAttribute {
-            player,
-            id: AttributeId::Endurance,
-        });
-        app.update();
-        app.world_mut()
-            .resource_mut::<PlayerMenu>()
-            .show(MenuTab::Character);
-        app.update();
-        assert_eq!(
-            app.world()
-                .get::<AttributeRanks>(player)
-                .expect("player ranks")
-                .rank(AttributeId::Endurance),
-            DEFAULT_RANK,
-        );
-        assert_eq!(
-            app.world()
-                .get::<CharacterProgress>(player)
-                .expect("progress")
-                .unspent,
-            3
-        );
-    }
-
-    #[test]
-    fn a_capped_attribute_keeps_the_point_available_for_another_rank() {
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, StatesPlugin, AttributesPlugin))
-            .insert_state(GameState::Playing)
-            .init_resource::<PlayerMenu>();
-        let world = app.world_mut();
-        world.resource_mut::<PlayerMenu>().show(MenuTab::Character);
-        let player = world
-            .spawn((
-                Player::default(),
-                AttributeRanks::default().with_rank(AttributeId::Agility, MAX_RANK),
-                CharacterProgress {
-                    level: Level::new(2).expect("valid test level"),
-                    unspent: 1,
-                },
-            ))
-            .id();
-        world.write_message(SpendAttribute {
-            player,
-            id: AttributeId::Agility,
-        });
-        app.update();
-        assert_eq!(
-            app.world()
-                .get::<CharacterProgress>(player)
-                .expect("progress")
-                .unspent,
-            1
-        );
-        assert_eq!(
-            app.world()
-                .get::<MovementCosts>(player)
-                .expect("movement costs")
-                .dodge,
-            0.0
-        );
+        assert_eq!(health.current(), 50.0);
     }
 
     #[test]

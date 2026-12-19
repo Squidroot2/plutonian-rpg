@@ -238,7 +238,7 @@ fn first_entry_after_checkpoint_load_restores_absent_pickups() {
         .expect("one Relay loose stack");
     world.despawn(pickup);
     let bed = tent_bed(world);
-    world.write_message(SaveAtBed(bed));
+    world.write_message(SaveAtBed::new(bed));
     app.update();
     let world = app.world_mut();
     let checkpoint = world.resource::<RunSave>().checkpoint().unwrap_or_else(|| {

@@ -63,10 +63,48 @@ pub(crate) struct ActiveBed(pub(crate) Option<Entity>);
 ///
 /// The entity is the bed's runtime Bevy entity, not the player or save-slot
 /// entity; the save system checks that it has the [`CheckpointBed`] component.
-pub(crate) struct SaveAtBed(pub(crate) Entity);
+/// `allocation` is the confirmed outcome of the night's allocation step,
+/// when the projected balance offered one; `None` is the direct no-points
+/// path, which banks the whole projected balance. The save system
+/// revalidates any allocation against its own fresh projection at commit.
+pub(crate) struct SaveAtBed {
+    pub(crate) bed: Entity,
+    pub(crate) allocation: Option<ValidatedAllocation>,
+}
+
+#[allow(
+    dead_code,
+    reason = "constructed by tests and the headless harness; the game attaches an allocation"
+)]
+impl SaveAtBed {
+    pub(crate) fn new(bed: Entity) -> Self {
+        Self {
+            bed,
+            allocation: None,
+        }
+    }
+}
 
 #[derive(Message)]
-pub(crate) struct SleepWithoutSaving(pub(crate) Entity);
+/// Request plain Sleep at the identified bed, with the same optional
+/// confirmed allocation as [`SaveAtBed`].
+pub(crate) struct SleepWithoutSaving {
+    pub(crate) bed: Entity,
+    pub(crate) allocation: Option<ValidatedAllocation>,
+}
+
+#[allow(
+    dead_code,
+    reason = "constructed by tests and the headless harness; the game attaches an allocation"
+)]
+impl SleepWithoutSaving {
+    pub(crate) fn new(bed: Entity) -> Self {
+        Self {
+            bed,
+            allocation: None,
+        }
+    }
+}
 
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct BedSaveSet;

@@ -34,7 +34,9 @@ use strum::VariantArray;
 
 use crate::{
     GameState,
-    attributes::{AttributeId, AttributeRanks, DerivedPools, DerivedPoolsItem},
+    attributes::{
+        AttributeId, AttributeRanks, DerivedPools, DerivedPoolsItem, ValidatedAllocation,
+    },
     camera::Orbit,
     combat::{ActorDefeated, CombatSystems, ConfirmedHit, Dead, Health, Hit},
     content::{
@@ -47,7 +49,7 @@ use crate::{
     equipment::{Equipment, EquipmentSlot},
     experience::{
         DiscoveredLocations, Experience, ExperienceNotice, ExperienceReward, ExperienceUpdates,
-        LastDiscovery,
+        LastDiscovery, LevelGained,
     },
     food::Meal,
     guard::{self, GuardPost, OutpostSecurity},

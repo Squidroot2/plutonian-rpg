@@ -32,6 +32,7 @@ use crate::{
             Action as SettingsAction, ActionLabel as SettingsActionLabel, AutoTrackNewQuests,
             SettingsMenu, SettingsPanel,
         },
+        sleep_allocation::SleepAllocation,
     },
     weapon::{GRIP_SIDE, WeaponAttack},
     world::SmokeRun,
@@ -1174,9 +1175,20 @@ pub(super) fn drive_paused(
 pub(super) fn drive_sleep_menu(
     mut phase: ResMut<QuestTrackingCheck>,
     texts: Query<&Text>,
+    allocation: Res<SleepAllocation>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
 ) {
     keys.reset_all();
+    // A positive projected balance offers the allocation screen for Sleep
+    // and Save instead of entering Sleeping directly. Spend Later is its
+    // initial focus, so accepting input there means Enter continues the
+    // chosen sleep with every point banked.
+    if allocation.is_open() {
+        if allocation.accepts_input() {
+            keys.press(KeyCode::Enter);
+        }
+        return;
+    }
     match *phase {
         QuestTrackingCheck::SleepMenuSave { day_before } => {
             world::assert_bed_menu_offers_save(&texts);

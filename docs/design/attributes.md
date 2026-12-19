@@ -30,8 +30,8 @@ attribute by one rank.
 and allocate them only while resting at a bed (below).
   The **Character**
 tab is read-only between rests:
-it shows their level, unspent points, and the current and next rank's
-effects for each attribute for inspection and planning,
+it shows their level, banked unspent points, and each attribute's
+confirmed rank and effects for inspection,
 and no input there spends points.
   A confirmed allocation takes effect when the chosen sleep commits,
 not when a preview is edited.
@@ -405,8 +405,7 @@ The shared recovery system continues to query `Health` and
 
 Gate progression updates to `GameState::Playing`.
   The Character tab submits no spend request:
-it only displays confirmed ranks, both banked balances,
-and next-rank previews for planning.
+it only displays confirmed ranks and the banked balances.
   The allocation screen for a pending rest likewise submits no live change;
 it produces a draft outcome — confirm, spend later, or cancel —
 against the projected balances for that night.
