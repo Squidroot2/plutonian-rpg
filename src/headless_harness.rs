@@ -6,7 +6,7 @@ use crate::{
     content::{ContentId, PlacedPickup},
     interaction::{InteractionTarget, Nearby},
     inventory::Pickup,
-    player::{PLAYER_GROUND_OFFSET, Player, PlayerWorldExt},
+    player::{NewPlayerName, PLAYER_GROUND_OFFSET, Player, PlayerWorldExt},
     save::{CheckpointBed, EncounterId, RespawnClock, STARTING_TENT_BED, SaveAtBed, SaveNotice},
     world::{Area, transfer::Transfer},
 };
@@ -22,6 +22,11 @@ use bevy::{
 };
 
 pub(crate) const STEP: Duration = Duration::from_millis(20);
+
+/// The player name a headless session spawns with unless the caller set
+/// `NewPlayerName` first. Only `load_session` fills this in; the real
+/// title-screen flow keeps its empty default until a name is entered.
+pub(crate) const DEFAULT_PLAYER_NAME: &str = "Smoke";
 
 pub(crate) fn app() -> App {
     let mut app = App::new();
@@ -128,7 +133,18 @@ impl bevy::gltf::extensions::GltfExtensionHandler for HeadlessPbrGltfMaterials {
 }
 
 pub(crate) fn load_session(app: &mut App) {
-    app.world_mut()
+    let world = app.world_mut();
+    // A fresh spawn takes `NewPlayerName`, whose real-game default is
+    // empty, so give headless sessions a valid name unless the caller
+    // set one explicitly. A checkpoint reload ignores this resource
+    // and restores the checkpoint's saved name instead.
+    {
+        let mut new_name = world.resource_mut::<NewPlayerName>();
+        if new_name.0.is_empty() {
+            new_name.0 = DEFAULT_PLAYER_NAME.into();
+        }
+    }
+    world
         .resource_mut::<NextState<crate::GameState>>()
         .set(crate::GameState::Loading);
     step_until(app, 20_000, |world| {
