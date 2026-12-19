@@ -1,0 +1,152 @@
+(
+    centre: (x: 0.0, y: 0.0),
+    centre_links: ["footwork", "take_aim", "gatherer", "concentration"],
+    skills: [
+        (
+            id: "footwork",
+            name: "Footwork",
+            description: "Melee entry perk.",
+            position: (x: 0.0, y: 6.0),
+            ranks: [
+                (
+                    description: "Move 5% faster.",
+                    requirements: [(attribute: Strength, minimum: 5)],
+                    effects: [Modifier(target: MovementSpeed, percent: 5)],
+                ),
+                (
+                    description: "Move 10% faster.",
+                    requirements: [(attribute: Strength, minimum: 10)],
+                    effects: [Modifier(target: MovementSpeed, percent: 10)],
+                ),
+            ],
+        ),
+        (
+            id: "skirmisher",
+            name: "Skirmisher",
+            description: "Melee and ranged hybrid perk.",
+            position: (x: 4.2, y: 4.2),
+            ranks: [
+                (
+                    description: "Deal 5% more melee damage.",
+                    requirements: [
+                        (attribute: Strength, minimum: 8),
+                        (attribute: Marksmanship, minimum: 8),
+                    ],
+                    effects: [Modifier(target: MeleeDamage, percent: 5)],
+                ),
+            ],
+        ),
+        (
+            id: "take_aim",
+            name: "Take Aim",
+            description: "Ranged entry perk.",
+            position: (x: 6.0, y: 0.0),
+            ranks: [
+                (
+                    description: "Deal 5% more ranged damage.",
+                    requirements: [(attribute: Marksmanship, minimum: 5)],
+                    effects: [Modifier(target: RangedDamage, percent: 5)],
+                ),
+                (
+                    description: "Deal 10% more ranged damage.",
+                    requirements: [(attribute: Marksmanship, minimum: 10)],
+                    effects: [Modifier(target: RangedDamage, percent: 10)],
+                ),
+            ],
+        ),
+        (
+            id: "hunter",
+            name: "Hunter",
+            description: "Ranged and noncombat hybrid perk.",
+            position: (x: 4.2, y: -4.2),
+            ranks: [
+                (
+                    description: "Deal 5% more ranged damage.",
+                    requirements: [
+                        (attribute: Marksmanship, minimum: 8),
+                        (attribute: Endurance, minimum: 8),
+                    ],
+                    effects: [Modifier(target: RangedDamage, percent: 5)],
+                ),
+            ],
+        ),
+        (
+            id: "gatherer",
+            name: "Gatherer",
+            description: "Noncombat entry perk.",
+            position: (x: 0.0, y: -6.0),
+            ranks: [
+                (
+                    description: "Move 5% faster.",
+                    requirements: [(attribute: Endurance, minimum: 5)],
+                    effects: [Modifier(target: MovementSpeed, percent: 5)],
+                ),
+                (
+                    description: "Move 10% faster.",
+                    requirements: [(attribute: Endurance, minimum: 10)],
+                    effects: [Modifier(target: MovementSpeed, percent: 10)],
+                ),
+            ],
+        ),
+        (
+            id: "alchemist",
+            name: "Alchemist",
+            description: "Noncombat and powers hybrid perk.",
+            position: (x: -4.2, y: -4.2),
+            ranks: [
+                (
+                    description: "Powers cost 5% less.",
+                    requirements: [
+                        (attribute: Endurance, minimum: 8),
+                        (attribute: Focus, minimum: 8),
+                    ],
+                    effects: [Modifier(target: PowerCost, percent: -5)],
+                ),
+            ],
+        ),
+        (
+            id: "concentration",
+            name: "Concentration",
+            description: "Powers entry perk.",
+            position: (x: -6.0, y: 0.0),
+            ranks: [
+                (
+                    description: "Powers cost 10% less.",
+                    requirements: [(attribute: Focus, minimum: 5)],
+                    effects: [Modifier(target: PowerCost, percent: -10)],
+                ),
+                (
+                    description: "Powers cost 15% less.",
+                    requirements: [(attribute: Focus, minimum: 10)],
+                    effects: [Modifier(target: PowerCost, percent: -15)],
+                ),
+            ],
+        ),
+        (
+            id: "battlemage",
+            name: "Battlemage",
+            description: "Powers and melee hybrid perk.",
+            position: (x: -4.2, y: 4.2),
+            ranks: [
+                (
+                    description: "Powers cost 10% less.",
+                    requirements: [
+                        (attribute: Focus, minimum: 10),
+                        (attribute: Strength, minimum: 10),
+                    ],
+                    effects: [Modifier(target: PowerCost, percent: -10)],
+                ),
+            ],
+        ),
+    ],
+    links: [
+        (from: "footwork", to: "skirmisher"),
+        (from: "skirmisher", to: "take_aim"),
+        (from: "take_aim", to: "hunter"),
+        (from: "hunter", to: "gatherer"),
+        (from: "gatherer", to: "alchemist"),
+        (from: "alchemist", to: "concentration"),
+        (from: "concentration", to: "battlemage"),
+        (from: "battlemage", to: "footwork"),
+    ],
+)

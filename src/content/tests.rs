@@ -356,6 +356,7 @@ impl TempDataRoot {
             "recipes/catalog.recipe.ron",
             "locations/catalog.location.ron",
             "backgrounds/catalog.background.ron",
+            "skills/catalog.skill.ron",
             "dialogue/catalog.dialogue.ron",
             "quests/catalog.quest.ron",
         ] {
@@ -402,6 +403,7 @@ fn validator_reports_every_catalog_in_order_and_prefixes_errors() {
             "recipes/catalog.recipe.ron",
             "locations/catalog.location.ron",
             "backgrounds/catalog.background.ron",
+            "skills/catalog.skill.ron",
             "dialogue/catalog.dialogue.ron",
             "quests/catalog.quest.ron",
         ]
@@ -479,6 +481,7 @@ fn boot_and_tool_validation_identify_invalid_guard_posts() {
             test_powers(),
             test_recipes(),
             &backgrounds,
+            test_skills(),
         )
         .expect_err("boot rejects an invalid guard post");
         std::fs::write(&placement_path, catalog).expect("test placement catalog writes");
@@ -603,6 +606,70 @@ fn save_and_sim_catalog_subsets_ignore_unrelated_catalogs() {
 }
 
 #[test]
+fn skill_graph_validation_runs_at_boot_in_save_loading_and_in_the_validator() {
+    let mut invalid = test_skills().clone();
+    let battlemage = ContentId::new("battlemage");
+    invalid
+        .links
+        .retain(|link| link.from != battlemage && link.to != battlemage);
+    let boot_error = validate_catalogs(
+        test_items(),
+        test_enemies(),
+        test_placements(),
+        &test_npcs(),
+        test_powers(),
+        test_recipes(),
+        &test_backgrounds(),
+        &invalid,
+    )
+    .expect_err("boot rejects a skill graph with an unreachable perk");
+    assert!(boot_error.contains("battlemage"), "{boot_error}");
+
+    let temp = TempDataRoot::copy_shipped("skill-graph");
+    // Authored as RON text because the CLI path reads files, not parsed data.
+    std::fs::write(
+        temp.path().join("skills/catalog.skill.ron"),
+        r#"(
+            centre: (x: 0.0, y: 0.0),
+            centre_links: ["footwork"],
+            skills: [(
+                id: "footwork",
+                name: "Footwork",
+                description: "Entry perk.",
+                position: (x: 0.0, y: 3.0),
+                ranks: [(
+                    description: "Rank one.",
+                    requirements: [(attribute: Strength, minimum: 5)],
+                    effects: [Modifier(target: MovementSpeed, percent: 5)],
+                )],
+            ), (
+                id: "stranded",
+                name: "Stranded",
+                description: "No route from the centre.",
+                position: (x: 3.0, y: 0.0),
+                ranks: [(
+                    description: "Rank one.",
+                    requirements: [(attribute: Strength, minimum: 5)],
+                    effects: [Modifier(target: MeleeDamage, percent: 5)],
+                )],
+            )],
+            links: [],
+        )"#,
+    )
+    .expect("invalid skill catalog writes");
+    let tool_error = validate_data_root(temp.path()).expect_err("the validator rejects the graph");
+    assert!(
+        tool_error.starts_with("skills/catalog.skill.ron: "),
+        "{tool_error}"
+    );
+    assert!(tool_error.contains("stranded"), "{tool_error}");
+    let save_error = read_save_catalogs(temp.path())
+        .err()
+        .expect("save catalog loading rejects the graph");
+    assert!(save_error.to_string().contains("stranded"), "{save_error}");
+}
+
+#[test]
 fn inn_infestation_roster_derives_from_authored_placements_and_rejects_substitutes() {
     use std::collections::BTreeSet;
 
@@ -689,6 +756,7 @@ fn assert_inn_placement_rejected(catalog: &str, expected: &[&str]) {
         test_powers(),
         test_recipes(),
         &test_backgrounds(),
+        test_skills(),
     )
     .expect_err("boot validation must reject invalid inn infestation placement");
     for needle in expected {

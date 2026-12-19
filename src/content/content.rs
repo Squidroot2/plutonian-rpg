@@ -1,4 +1,4 @@
-use super::{backgrounds, enemies, items, locations, npcs, placements, powers, recipes};
+use super::{backgrounds, enemies, items, locations, npcs, placements, powers, recipes, skills};
 
 pub(crate) use backgrounds::{BackgroundId, Backgrounds};
 pub(crate) use enemies::{Enemies, EnemyArchetype, EnemyDefinition};
@@ -21,6 +21,7 @@ pub(crate) use powers::{PowerDefinition, PowerTargeting, Powers};
 #[cfg(any(test, feature = "smoke"))]
 pub(crate) use recipes::RecipeStack;
 pub(crate) use recipes::{Recipe, RecipeStation, Recipes};
+pub(crate) use skills::Skills;
 
 use crate::{GameState, loading::LoadStatus};
 use bevy::{
@@ -143,6 +144,7 @@ struct CatalogHandles {
     recipes: Handle<Recipes>,
     locations: Handle<Locations>,
     backgrounds: Handle<Backgrounds>,
+    skills: Handle<Skills>,
     started: Instant,
 }
 
@@ -158,6 +160,7 @@ impl Plugin for ContentPlugin {
         register::<Recipes>(app);
         register::<Locations>(app);
         register::<Backgrounds>(app);
+        register::<Skills>(app);
         app.add_observer(placements::spawn_encounters)
             .add_systems(OnEnter(GameState::Boot), request_catalogs)
             .add_systems(Update, prepare_catalogs.run_if(in_state(GameState::Boot)));
@@ -212,6 +215,7 @@ pub(crate) struct LoadedCatalogs {
     )]
     pub(crate) locations: Option<Locations>,
     pub(crate) backgrounds: Backgrounds,
+    pub(crate) skills: Skills,
     #[cfg_attr(
         not(test),
         expect(
@@ -291,6 +295,7 @@ pub(crate) fn load_catalogs_with_report(
         |catalog: &Backgrounds| catalog.validate(&items, &powers, &recipes),
         &mut on_validated,
     )?;
+    let skills: Skills = load_asset_catalog(root, Skills::validate, &mut on_validated)?;
     let dialogue = selection
         .dialogue
         .then(|| {
@@ -323,6 +328,7 @@ pub(crate) fn load_catalogs_with_report(
         recipes,
         locations,
         backgrounds,
+        skills,
         dialogue,
         quests,
     })
@@ -336,15 +342,19 @@ pub(crate) fn load_catalogs(
     load_catalogs_with_report(root, selection, |_| {})
 }
 
+/// Load the catalogs a checkpoint needs. The skill graph is validated
+/// here too, so a save tool rejects an invalid Orbit graph even though
+/// learned ranks are not persisted yet (#788).
 pub(crate) fn read_save_catalogs(
     root: &std::path::Path,
-) -> io::Result<(Items, Placements, Powers, Recipes)> {
+) -> io::Result<(Items, Placements, Powers, Recipes, Skills)> {
     let catalogs = load_catalogs(root, CatalogSelection::SAVE).map_err(io::Error::other)?;
     Ok((
         catalogs.items,
         catalogs.placements,
         catalogs.powers,
         catalogs.recipes,
+        catalogs.skills,
     ))
 }
 
@@ -374,6 +384,7 @@ pub(super) fn validate_catalogs(
     powers: &Powers,
     recipes: &Recipes,
     backgrounds: &Backgrounds,
+    skills: &Skills,
 ) -> Result<(), String> {
     // Keep this list in sync with `load_catalogs_with_report`, which loads and validates each catalog.
     items.validate()?;
@@ -383,7 +394,8 @@ pub(super) fn validate_catalogs(
     powers.validate()?;
     recipes.validate(items)?;
     items.validate_powers(powers)?;
-    backgrounds.validate(items, powers, recipes)
+    backgrounds.validate(items, powers, recipes)?;
+    skills.validate()
 }
 
 fn request_catalogs(mut commands: Commands, server: Res<AssetServer>) {
@@ -396,6 +408,7 @@ fn request_catalogs(mut commands: Commands, server: Res<AssetServer>) {
         recipes: server.load(Recipes::PATH),
         locations: server.load(Locations::PATH),
         backgrounds: server.load(Backgrounds::PATH),
+        skills: server.load(Skills::PATH),
         started: Instant::now(),
     });
 }
@@ -412,6 +425,7 @@ fn prepare_catalogs(
     recipes: Res<Assets<Recipes>>,
     locations: Res<Assets<Locations>>,
     backgrounds: Res<Assets<Backgrounds>>,
+    skills: Res<Assets<Skills>>,
     mut status: ResMut<LoadStatus>,
     mut next: ResMut<NextState<GameState>>,
 ) {
@@ -424,6 +438,7 @@ fn prepare_catalogs(
         (handles.recipes.id().untyped(), Recipes::PATH),
         (handles.locations.id().untyped(), Locations::PATH),
         (handles.backgrounds.id().untyped(), Backgrounds::PATH),
+        (handles.skills.id().untyped(), Skills::PATH),
     ] {
         if let Some(LoadState::Failed(error)) = server.get_load_state(id) {
             status.error = Some(format!("Could not load {path}: {error}"));
@@ -445,6 +460,7 @@ fn prepare_catalogs(
         Some(recipes),
         Some(locations),
         Some(backgrounds),
+        Some(skills),
     ) = (
         items.get(&handles.items),
         enemies.get(&handles.enemies),
@@ -454,6 +470,7 @@ fn prepare_catalogs(
         recipes.get(&handles.recipes),
         locations.get(&handles.locations),
         backgrounds.get(&handles.backgrounds),
+        skills.get(&handles.skills),
     )
     else {
         return;
@@ -466,6 +483,7 @@ fn prepare_catalogs(
         powers,
         recipes,
         backgrounds,
+        skills,
     )
     .and_then(|()| locations.validate())
     {
@@ -481,6 +499,7 @@ fn prepare_catalogs(
     commands.insert_resource(recipes.clone());
     commands.insert_resource(locations.clone());
     commands.insert_resource(backgrounds.clone());
+    commands.insert_resource(skills.clone());
     commands.remove_resource::<CatalogHandles>();
     next.set(GameState::Title);
 }
@@ -504,3 +523,5 @@ pub(crate) use placements::{
 pub(crate) use powers::test_powers;
 #[cfg(test)]
 pub(crate) use recipes::test_recipes;
+#[cfg(test)]
+pub(crate) use skills::test_skills;

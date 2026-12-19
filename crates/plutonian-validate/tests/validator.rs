@@ -55,8 +55,74 @@ fn rejects_invalid_loot_entries_with_enemy_and_entry_details() {
     let _ = fs::remove_dir_all(&root);
 }
 
+#[test]
+fn rejects_a_skill_graph_with_an_unreachable_perk() {
+    let root = std::env::temp_dir().join(format!(
+        "plutonian-validate-skills-{}-{}",
+        std::process::id(),
+        std::thread::current().name().unwrap_or("test")
+    ));
+    copy_data(&root);
+    // Authored as RON text because the CLI reads files, not parsed data.
+    fs::write(
+        root.join("skills/catalog.skill.ron"),
+        r#"(
+            centre: (x: 0.0, y: 0.0),
+            centre_links: ["footwork"],
+            skills: [(
+                id: "footwork",
+                name: "Footwork",
+                description: "Entry perk.",
+                position: (x: 0.0, y: 3.0),
+                ranks: [(
+                    description: "Rank one.",
+                    requirements: [(attribute: Strength, minimum: 5)],
+                    effects: [Modifier(target: MovementSpeed, percent: 5)],
+                )],
+            ), (
+                id: "stranded",
+                name: "Stranded",
+                description: "No route from the centre.",
+                position: (x: 3.0, y: 0.0),
+                ranks: [(
+                    description: "Rank one.",
+                    requirements: [(attribute: Strength, minimum: 5)],
+                    effects: [Modifier(target: MeleeDamage, percent: 5)],
+                )],
+            )],
+            links: [],
+        )"#,
+    )
+    .expect("write broken skill fixture");
+    let output = Command::new(env!("CARGO_BIN_EXE_plutonian-validate"))
+        .arg("--data-root")
+        .arg(&root)
+        .output()
+        .expect("run validator");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{stderr}");
+    for expected in ["skills/catalog.skill.ron", "stranded", "unreachable"] {
+        assert!(stderr.contains(expected), "{stderr}");
+    }
+    let _ = fs::remove_dir_all(&root);
+}
+
 fn copy_data(root: &Path) {
-    for directory in ["items", "enemies", "npcs", "world", "dialogue", "quests"] {
+    // Every catalog the loader validates up to and including the skill
+    // graph, plus dialogue and quests for a fully valid root.
+    for directory in [
+        "items",
+        "enemies",
+        "npcs",
+        "world",
+        "powers",
+        "recipes",
+        "locations",
+        "backgrounds",
+        "skills",
+        "dialogue",
+        "quests",
+    ] {
         let source = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../data")
             .join(directory);
