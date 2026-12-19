@@ -6,5 +6,6 @@ mod map;
 mod power_cavern;
 mod quest_hud;
 mod shots;
+mod sleep_allocation;
 mod worm_nest;
 pub use shots::*;

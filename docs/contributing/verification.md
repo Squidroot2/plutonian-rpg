@@ -423,6 +423,17 @@ The run seeds three tracked quests through ordinary journal actions
 and auto-tracks Old Relay and Rest Before the Relay)
 and checks the seeded pairs and XP notice before capturing.
 
+For the sleep allocation screen (normal `1280×800` and compact `640×704` layouts,
+long effect previews without hover, capped ranks, scrolling, and both sleep actions),
+capture the staged layouts with:
+
+```sh
+cargo run --locked --bin plutonian-shots --features smoke -- --sleep-allocation --out /tmp/plutonian-sleep-allocation-shots
+```
+
+This writes `sleep-allocation-desktop.png`, `sleep-allocation-capped.png`,
+`sleep-allocation-compact.png`, and `sleep-allocation-compact-scrolled.png`.
+
 For Worm Nest interior and entrance art review,
 capture the surface descent burrow, staged underground rooms, active quest entry, and escape route:
 
