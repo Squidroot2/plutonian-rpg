@@ -1426,7 +1426,7 @@ def collision_from_world():
     for o in list(bpy.data.objects):
         if not o.name.startswith(prefixes) or o.name.startswith('Waystone lamp'):
             bpy.data.objects.remove(o, do_unlink=True)
-    save_export('collision')
+    save_export('outpost_collision')
 
 
 def rebuild_village():
@@ -1438,13 +1438,13 @@ def rebuild_village():
     village.build()
     save_export('outpost')
 
-    bpy.ops.wm.open_mainfile(filepath=str(ROOT / 'art/collision.blend'))
+    bpy.ops.wm.open_mainfile(filepath=str(ROOT / 'art/outpost_collision.blend'))
     village.remove_homes()
     with bpy.data.libraries.load(str(ROOT / 'art/outpost.blend')) as (source, target):
         target.objects = [name for name in source.objects if name.startswith(village.SOLID)]
     for obj in target.objects:
         bpy.context.scene.collection.objects.link(obj)
-    save_export('collision')
+    save_export('outpost_collision')
 
 
 def rebuild_sky():
@@ -1467,7 +1467,7 @@ def rebuild_perimeter():
     perimeter.build()
     save_export('outpost')
 
-    bpy.ops.wm.open_mainfile(filepath=str(ROOT / 'art/collision.blend'))
+    bpy.ops.wm.open_mainfile(filepath=str(ROOT / 'art/outpost_collision.blend'))
     perimeter.clear()
     with bpy.data.libraries.load(outpost, link=False) as (source, target):
         target.objects = [
@@ -1476,7 +1476,7 @@ def rebuild_perimeter():
     for obj in target.objects:
         bpy.context.scene.collection.objects.link(obj)
     bpy.context.view_layer.update()
-    save_export('collision')
+    save_export('outpost_collision')
 
 
 def rebuild_worm_nest():
@@ -1490,7 +1490,7 @@ def rebuild_worm_nest():
     worm_nest.build()
     save_export('outpost')
 
-    bpy.ops.wm.open_mainfile(filepath=str(ROOT / 'art/collision.blend'))
+    bpy.ops.wm.open_mainfile(filepath=str(ROOT / 'art/outpost_collision.blend'))
     worm_nest.widen_shelf()
     worm_nest.reposition_escarpments()
     worm_nest.clear()
@@ -1501,7 +1501,7 @@ def rebuild_worm_nest():
     for obj in target.objects:
         bpy.context.scene.collection.objects.link(obj)
     bpy.context.view_layer.update()
-    save_export('collision')
+    save_export('outpost_collision')
 
 
 def rebuild_training_ground():
@@ -1514,7 +1514,7 @@ def rebuild_training_ground():
     training_ground.build()
     save_export('outpost')
 
-    bpy.ops.wm.open_mainfile(filepath=str(ROOT / 'art/collision.blend'))
+    bpy.ops.wm.open_mainfile(filepath=str(ROOT / 'art/outpost_collision.blend'))
     training_ground.reposition_escarpments()
     training_ground.carve_shelf_opening()
     training_ground.clear()
@@ -1525,7 +1525,7 @@ def rebuild_training_ground():
     for obj in target.objects:
         bpy.context.scene.collection.objects.link(obj)
     bpy.context.view_layer.update()
-    save_export('collision')
+    save_export('outpost_collision')
 
 
 def build_listening_flats():
@@ -1570,7 +1570,7 @@ def add_pillar_collision():
     """Add missing pillar bodies without replacing existing authored collision meshes."""
     bpy.context.preferences.filepaths.save_version = 0
     bpy.context.preferences.filepaths.file_preview_type = 'NONE'
-    bpy.ops.wm.open_mainfile(filepath=str(ROOT / 'art/collision.blend'))
+    bpy.ops.wm.open_mainfile(filepath=str(ROOT / 'art/outpost_collision.blend'))
     existing = {obj.name for obj in bpy.context.scene.objects}
     with bpy.data.libraries.load(str(ROOT / 'art/outpost.blend'), link=False) as (source, target):
         target.objects = [
@@ -1584,7 +1584,7 @@ def add_pillar_collision():
         bpy.context.scene.collection.objects.link(obj)
     bpy.context.view_layer.update()
     print(f'Added {len(target.objects)} pillar collision meshes')
-    save_export('collision')
+    save_export('outpost_collision')
 
 
 def core():
@@ -3285,14 +3285,14 @@ def build_grounded_sources():
     bpy.ops.wm.open_mainfile(filepath=str(ROOT / 'art/outpost.blend'))
     changes = ground_outpost()
     save_export('outpost')
-    bpy.ops.wm.open_mainfile(filepath=str(ROOT / 'art/collision.blend'))
+    bpy.ops.wm.open_mainfile(filepath=str(ROOT / 'art/outpost_collision.blend'))
     for obj in bpy.context.scene.objects:
         if obj.name in changes:
             matrix = obj.matrix_world.copy()
             matrix.translation.z += changes[obj.name]
             obj.matrix_world = matrix
     bpy.context.view_layer.update()
-    save_export('collision')
+    save_export('outpost_collision')
 
 
 def export_plutonian_death():
@@ -3395,7 +3395,11 @@ ASSET_REGISTRY = (
         rebuild_order=0,
     ),
     AssetEntry(
-        '--build-outpost', ('outpost', 'collision'), build_outpost, export_order=1, rebuild_order=1
+        '--build-outpost',
+        ('outpost', 'outpost_collision'),
+        build_outpost,
+        export_order=1,
+        rebuild_order=1,
     ),
     AssetEntry('--core', ('core',), core, export_order=3, rebuild_order=3),
     AssetEntry(
@@ -3540,13 +3544,19 @@ ASSET_REGISTRY = (
     AssetEntry(
         '--spear', ('plutonian', *SPEAR_NAMES, 'practice_dummy'), spear_assets, export_all=False
     ),
-    AssetEntry('--build-village', ('outpost', 'collision'), rebuild_village, export_all=False),
+    AssetEntry(
+        '--build-village', ('outpost', 'outpost_collision'), rebuild_village, export_all=False
+    ),
     AssetEntry('--build-sky', ('outpost',), rebuild_sky, export_selector=True, export_all=False),
-    AssetEntry('--build-perimeter', ('outpost', 'collision'), rebuild_perimeter, export_all=False),
-    AssetEntry('--build-worm-nest', ('outpost', 'collision'), rebuild_worm_nest, export_all=False),
+    AssetEntry(
+        '--build-perimeter', ('outpost', 'outpost_collision'), rebuild_perimeter, export_all=False
+    ),
+    AssetEntry(
+        '--build-worm-nest', ('outpost', 'outpost_collision'), rebuild_worm_nest, export_all=False
+    ),
     AssetEntry(
         '--build-training-ground',
-        ('outpost', 'collision'),
+        ('outpost', 'outpost_collision'),
         rebuild_training_ground,
         export_all=False,
     ),
@@ -3618,13 +3628,15 @@ ASSET_REGISTRY = (
     AssetEntry(
         '--pet-vellik', ('plutonian',), build_pet_vellik, export_selector=True, export_all=False
     ),
-    AssetEntry('--pillars', ('collision',), add_pillar_collision, export_all=False),
-    AssetEntry('--ground', ('outpost', 'collision'), build_grounded_sources, export_all=False),
+    AssetEntry('--pillars', ('outpost_collision',), add_pillar_collision, export_all=False),
+    AssetEntry(
+        '--ground', ('outpost', 'outpost_collision'), build_grounded_sources, export_all=False
+    ),
     AssetEntry('--plutonian-death', ('plutonian',), None, export_only=True, export_all=False),
     # Export selectors preserve the historical --export subsets.
     AssetEntry(
         '--outpost',
-        ('outpost', 'collision'),
+        ('outpost', 'outpost_collision'),
         None,
         export_only=True,
         export_selector=True,

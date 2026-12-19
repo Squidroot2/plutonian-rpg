@@ -96,7 +96,7 @@ def check_collision_alignment():
     bpy.ops.wm.open_mainfile(filepath=str(ROOT / 'art/outpost.blend'))
     ground_outpost(check_only=True)
     visual = {o.name: o.matrix_world.copy() for o in bpy.context.scene.objects if o.type == 'MESH'}
-    bpy.ops.wm.open_mainfile(filepath=str(ROOT / 'art/collision.blend'))
+    bpy.ops.wm.open_mainfile(filepath=str(ROOT / 'art/outpost_collision.blend'))
     for obj in bpy.context.scene.objects:
         if obj.name in visual:
             error = max(

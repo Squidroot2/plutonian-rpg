@@ -19,8 +19,8 @@ Pass `-- --worm-nest-interior` to regenerate the underground Worm Nest interior 
 Use `-- --export --worm-nest-interior` to re-export their edited Blender sources.
 Pass `-- --inn-cellar` to regenerate the Crossing Inn cellar source and collision files.
 Use `-- --export --inn-cellar` to re-export their edited Blender sources.
-Use `-- --build-worm-nest` to regenerate the surface Worm Nest cove, descent burrow, and mounds in `outpost` and `collision`.
-Use `-- --build-training-ground` to regenerate the watch training ground escarpment moves and fixtures behind the Barracks in `outpost` and `collision`.
+Use `-- --build-worm-nest` to regenerate the surface Worm Nest cove, descent burrow, and mounds in `outpost` and `outpost_collision`.
+Use `-- --build-training-ground` to regenerate the watch training ground escarpment moves and fixtures behind the Barracks in `outpost` and `outpost_collision`.
 Use `-- --build-crossing` to generate the Listening Flats, the moving gate, the vellik, and the crossing wagon.
 Use `-- --listening-flats` to rebuild only the Flats terrain, crossing inn, and their collision pair.
 Use `-- --export --listening-flats` to re-export those two sources.
@@ -55,7 +55,7 @@ Runtime exports are checked in under `assets/models/`, so Blender is not needed 
 | --- | --- |
 | `plutonian` | Shared skinned character with locomotion, melee and ranged weapon actions, and `PlutonianDeath` |
 | `outpost` | Ice shelf, furnished village huts, waystones, cavern, beacon tower, perimeter cliffs and gate, distant sky details |
-| `collision` | Simplified static geometry, hidden at runtime |
+| `outpost_collision` | Simplified static geometry, hidden at runtime |
 | `core` | Collectible beacon power core |
 | `battery`, `scrap`, `methane_pouch` | Ground-based material pickups |
 | `power_manual` | Shared pickup model for Power manuals |
@@ -106,7 +106,7 @@ cargo run --locked -p plutonian-assets
 Append `--outpost` to export just the outpost and its collision scene.
 Append `--shortsword` to export just the player rig and the two shortsword models.
 
-Use `-- --build-perimeter` to regenerate the cliffs, walls, and gate frame in the existing outpost and collision sources and exports.
+Use `-- --build-perimeter` to regenerate the cliffs, walls, and gate frame in the existing outpost and outpost_collision sources and exports.
 After hand-editing the perimeter, use `-- --export --outpost` to export both sources.
 See [Nivalis perimeter](../design/nivalis-perimeter.md) for the design and collision details.
 
@@ -310,7 +310,7 @@ reproduced by the recipes in `docs/contributing/previews/`
 
 ## Watch Training Ground
 
-Use `-- --build-training-ground` to update the Barracks training site in `art/outpost.blend` and `art/collision.blend` from `scripts/blender/training_ground.py`,
+Use `-- --build-training-ground` to update the Barracks training site in `art/outpost.blend` and `art/outpost_collision.blend` from `scripts/blender/training_ground.py`,
 or `-- --export --outpost` to re-export edited `.blend` sources.
 All positions below are Bevy world coordinates in metres on the Surface `Ice shelf`
 (`Y(Z) = -0.980 - 0.015 * Z`, level east-to-west).
@@ -323,7 +323,7 @@ All positions below are Bevy world coordinates in metres on the Surface `Ice she
   `X = -44.5` to `-13.5`, `Z = -36.5` to `-6.5` (`31 m × 31 m`),
   framed by repositioned ice escarpments on the south (`Z >= -5.4`), north (`Z <= -37.6`), and west cliff backing (`X <= -45.5`)
   without encroaching on the Barracks, Family home, Workshop, caravan road, North Trail, or Worm Nest south ridge.
-- **Widening ice fissure** (carved cleanly out of both top and bottom faces of `Ice shelf` in `art/outpost.blend` and `art/collision.blend`, with vertical two-strata walls `2.55 m` deep and a flat catch floor from `Z = -30.0` to `-15.6`):
+- **Widening ice fissure** (carved cleanly out of both top and bottom faces of `Ice shelf` in `art/outpost.blend` and `art/outpost_collision.blend`, with vertical two-strata walls `2.55 m` deep and a flat catch floor from `Z = -30.0` to `-15.6`):
   shared Rust crossing bounds live in [`src/world/training_ground.rs`](../../src/world/training_ground.rs).
   - **Narrow crossing (south, westbound, `NARROW_CROSSING`)**:
     uniform `3.0 m` open span (`X = -27.0` to `-24.0`, `Z = -18.5` to `-14.5`, centerline `Z = -16.5`),
@@ -518,7 +518,7 @@ Author with Z up and the character facing -Y; glTF export converts to Bevy's Y-u
 Keep scale applied and keep the animation names unchanged.
 Materials use Principled BSDF base color, roughness, metallic, and emission.
 Animation is exported as sampled actions.
-Keep visible environment edits and `collision.blend` aligned; collision does not regenerate from edited outpost sources during `--export`.
+Keep visible environment edits and `outpost_collision.blend` aligned; collision does not regenerate from edited outpost sources during `--export`.
 
 Trail pillar bodies (the `Waystone` meshes) are included in the hidden collision scene; their glowing lamps remain decorative.
 To add missing pillar bodies to an existing collision source without replacing other collision meshes, run the asset command with `-- --pillars`.
@@ -527,7 +527,7 @@ Full procedural generation includes them automatically.
 The authored environment contains the tower; Bevy owns its switchable lens and light, NPC/player placement, and collectible placement.
 At the end of loading, the world plugin aligns the player and keeper to the collision surface and rests the core on its plinth.
 The beacon lens follows the authored spindle.
-Add collision meshes to `collision.blend` for solid additions.
+Add collision meshes to `outpost_collision.blend` for solid additions.
 The loader waits for scene instantiation and collider construction, and reports missing assets, animation names, or load timeout on screen.
 
 Foundations follow the inclined ice shelf, with a 4 cm overlap to avoid gaps along sloping ground.
