@@ -143,7 +143,7 @@ Run the asset checker from the repository root.
 It validates model references, Blender source coverage, embedded resources, collision companions,
 pickup dimensions, and the animated rigs without starting the game.
 Enemy clips and durations come from the runtime model registry.
-New area collision companions pair by the `_collision.glb` suffix.
+Area collision companions pair by the `_collision.glb` suffix.
 Declare bodies that must exist in both halves of a pair in `src/asset_check/expectations.rs`.
 
 The `plutonian-sim` report ends with a sustained-travel comparison

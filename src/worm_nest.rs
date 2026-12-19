@@ -32,7 +32,7 @@ const BROODMOTHER_SIGHT_RANGE_M: f32 = 26.0;
 pub(crate) const BURROW_OBSTRUCTED: NoticeId = NoticeId("worm_nest.burrow_obstructed");
 pub(crate) const WORM_NEST_NOTICES: &[NoticeId] = &[BURROW_OBSTRUCTED];
 
-/// Solid collider name of the surface descent burrow in `outpost.glb` / `collision.glb`.
+/// Solid collider name of the surface descent burrow in `outpost.glb` / `outpost_collision.glb`.
 #[cfg(test)]
 pub(crate) const DESCENT_BURROW_NAME: &str = "Worm nest solid descent burrow";
 /// Surface ice-burrow center in the northwest Worm Nest cove (Bevy world X/Z).

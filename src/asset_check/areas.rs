@@ -14,13 +14,10 @@ type NamedNodes<'a> = BTreeMap<&'a str, &'a Node>;
 
 pub(super) fn check(paths: &BTreeSet<String>, models: &Models, failures: &mut Failures) {
     for path in paths {
-        let visual = if path == OUTPOST_COLLISION_MODEL {
-            OUTPOST_MODEL.to_owned()
-        } else if let Some(stem) = path.strip_suffix("_collision.glb") {
-            format!("{stem}.glb")
-        } else {
+        let Some(stem) = path.strip_suffix("_collision.glb") else {
             continue;
         };
+        let visual = format!("{stem}.glb");
         if !paths.contains(&visual) {
             failures.add(
                 path,
@@ -33,11 +30,7 @@ pub(super) fn check(paths: &BTreeSet<String>, models: &Models, failures: &mut Fa
     }
     for requirements in AREAS {
         let visual = requirements.visual;
-        let collision = if visual == OUTPOST_MODEL {
-            OUTPOST_COLLISION_MODEL.to_owned()
-        } else {
-            visual.replace(".glb", "_collision.glb")
-        };
+        let collision = visual.replace(".glb", "_collision.glb");
         if paths.contains(visual) && !paths.contains(&collision) {
             failures.add(
                 visual,

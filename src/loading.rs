@@ -30,7 +30,7 @@ const LOADING_TIMEOUT_SECONDS: u64 = 90;
 
 pub(crate) const CHARACTER_MODEL: &str = "models/plutonian.glb";
 pub(crate) const OUTPOST_MODEL: &str = "models/outpost.glb";
-pub(crate) const OUTPOST_COLLISION_MODEL: &str = "models/collision.glb";
+pub(crate) const OUTPOST_COLLISION_MODEL: &str = "models/outpost_collision.glb";
 pub(crate) const RELAY_MODEL: &str = "models/old_relay.glb";
 pub(crate) const SOUTH_BASIN_MODEL: &str = "models/south_basin.glb";
 pub(crate) const WORM_NEST_INTERIOR_MODEL: &str = "models/worm_nest_interior.glb";

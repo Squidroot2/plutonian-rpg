@@ -65,8 +65,8 @@ Equipment geometry must fit the per-item bounds declared on the item definitions
 
 ## Collision
 
-- Keep visible environment edits and `collision.blend` aligned. `--export` does **not** regenerate collision from edited outpost sources.
-- Add collision meshes to `collision.blend` for solid additions. Trail pillar (`Waystone`) bodies belong in the hidden collision scene.
+- Keep visible environment edits and `outpost_collision.blend` aligned. `--export` does **not** regenerate collision from edited outpost sources.
+- Add collision meshes to `outpost_collision.blend` for solid additions. Trail pillar (`Waystone`) bodies belong in the hidden collision scene.
 - To repair placements while preserving meshes and materials, use `-- --ground` instead of `-- --export`; it moves attached details and matching collision objects together.
 - To check foundation contact without changing sources: `blender --background -noaudio --factory-startup --python-exit-code 1 --python scripts/blender/grounding.py`.
 
