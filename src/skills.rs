@@ -658,17 +658,45 @@ mod tests {
         let catalog = test_skills();
         let battlemage = skill(catalog, "battlemage");
         let concentration = skill(catalog, "concentration");
-        let attributes = background_ranks(BackgroundId::Mystic);
-        // The Mystic's meal fortifies pools until sleep. Pools are not
-        // ranks: eligibility reads the permanent ranks above, so the meal
-        // in hand changes nothing about the gate.
-        let _meal = Meal::eaten(MealEffects {
-            health: Some(PoolBonus::Fortify(50)),
-            stamina: Some(PoolBonus::Fortify(50)),
-            uumma: Some(PoolBonus::Fortify(50)),
-        });
+        // Shorten one catalog minimum on the Mystic's actual starting
+        // ranks, so the shortfall is derived from the definition rather
+        // than from today's tuned Mystic/Battlemage relation.
+        let requirement = battlemage.ranks[0].requirements[0];
+        let mut permanent = background_ranks(BackgroundId::Mystic);
+        let shortfall_constructed = requirement.minimum >= 2;
+        if shortfall_constructed {
+            permanent = permanent.with_rank(requirement.attribute, requirement.minimum - 1);
+        }
+        // A meal-bearing fixture: the meal fortifies pools until sleep, but
+        // pools are not ranks. The gate below reads only the permanent
+        // ranks carried beside the meal on the same entity, so the meal
+        // cannot contribute to meeting the minimum.
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins);
+        let player = app
+            .world_mut()
+            .spawn((
+                permanent,
+                Meal::eaten(MealEffects {
+                    health: Some(PoolBonus::Fortify(50)),
+                    stamina: Some(PoolBonus::Fortify(50)),
+                    uumma: Some(PoolBonus::Fortify(50)),
+                }),
+            ))
+            .id();
+        let world = app.world();
+        assert!(
+            world
+                .get::<Meal>(player)
+                .expect("the fixture carries a meal")
+                .has_eaten(),
+            "the temporary bonus is active on the fixture"
+        );
+        let attributes = world
+            .get::<AttributeRanks>(player)
+            .expect("the fixture carries permanent ranks");
         let ranks = SkillRanks::default().with_rank(concentration.id, 1);
-        let gate = next_rank_gate(catalog, &ranks, &attributes, level(4), battlemage.id);
+        let gate = next_rank_gate(catalog, &ranks, attributes, level(4), battlemage.id);
         let unmet: Vec<SkillViolation> = battlemage.ranks[0]
             .requirements
             .iter()
@@ -681,9 +709,21 @@ mod tests {
                 current: attributes.rank(requirement.attribute),
             })
             .collect();
-        assert!(!unmet.is_empty(), "the Mystic starts short of Battlemage");
         assert_eq!(gate.blockers, unmet);
-        assert!(!gate.is_eligible());
+        if shortfall_constructed {
+            assert!(!gate.is_eligible());
+            assert_eq!(
+                gate.missing_attribute(requirement.attribute),
+                Some(&SkillViolation::MissingAttribute {
+                    skill: battlemage.id,
+                    rank: 1,
+                    attribute: requirement.attribute,
+                    required: requirement.minimum,
+                    current: requirement.minimum - 1,
+                }),
+                "the meal does not close the permanent shortfall"
+            );
+        }
     }
 
     #[test]
