@@ -825,6 +825,7 @@ fn click(
 fn sync_screen(
     mut commands: Commands,
     allocation: Res<SleepAllocation>,
+    next: Res<NextState<GameState>>,
     bindings: Res<Keybinds>,
     screens: Query<Entity, With<SleepAllocationScreen>>,
 ) {
@@ -832,7 +833,10 @@ fn sync_screen(
         if screens.is_empty() {
             spawn_screen(&mut commands, &bindings);
         }
-    } else {
+    } else if !matches!(*next, NextState::Pending(GameState::Sleeping)) {
+        // When Confirm or Spend Later queues `Sleeping`, let
+        // `DespawnOnExit(GameState::SleepMenu)` despawn the screen on the next
+        // frame as the sleep fade starts instead of flashing an empty frame.
         for entity in &screens {
             commands.entity(entity).despawn();
         }
@@ -1808,7 +1812,11 @@ mod tests {
             ActiveBed, Bed, CheckpointBed, RespawnClock, RunSave, STARTING_TENT_BED, SaveAtBed,
             SaveSlot, SleepWithoutSaving,
         },
-        ui::{MONO_FONT, sleep::SleepPlugin, tutorial::TutorialTips},
+        ui::{
+            MONO_FONT,
+            sleep::{SleepChoiceModal, SleepPlugin},
+            tutorial::TutorialTips,
+        },
     };
     use bevy::{
         input::mouse::MouseScrollUnit, math::Affine2, state::app::StatesPlugin,
@@ -1879,17 +1887,196 @@ mod tests {
         app.update();
     }
 
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum InputMode {
+        ReboundKeyboard,
+        Pointer,
+    }
+
+    struct InputDriver {
+        mode: InputMode,
+        window: Entity,
+        camera: Entity,
+        up: KeyCode,
+        down: KeyCode,
+        left: KeyCode,
+        right: KeyCode,
+        action: KeyCode,
+    }
+
+    impl InputDriver {
+        fn new(app: &mut App, mode: InputMode, window: Entity, camera: Entity) -> Self {
+            let driver = Self {
+                mode,
+                window,
+                camera,
+                up: KeyCode::KeyI,
+                down: KeyCode::KeyK,
+                left: KeyCode::KeyJ,
+                right: KeyCode::KeyL,
+                action: KeyCode::KeyU,
+            };
+            if mode == InputMode::ReboundKeyboard {
+                let mut binds = app.world_mut().resource_mut::<Keybinds>();
+                for (control, key) in [
+                    (Control::MenuUp, driver.up),
+                    (Control::MenuDown, driver.down),
+                    (Control::MenuLeft, driver.left),
+                    (Control::MenuRight, driver.right),
+                    (Control::MenuAction, driver.action),
+                ] {
+                    binds.apply_config(control, Some(Binding::Key(key)), None);
+                }
+            }
+            driver
+        }
+
+        fn focus_attribute(&self, app: &mut App, target: AttributeId) {
+            match self.mode {
+                InputMode::ReboundKeyboard => {
+                    let target_index = usize::from(target);
+                    let current = app.world().resource::<SleepAllocation>().focus();
+                    let start_index = match current {
+                        Some(AllocationFocus::Attribute(id)) => usize::from(id),
+                        _ => {
+                            press_once(app, self.down);
+                            0
+                        }
+                    };
+                    if start_index < target_index {
+                        for _ in start_index..target_index {
+                            press_once(app, self.down);
+                        }
+                    } else {
+                        for _ in target_index..start_index {
+                            press_once(app, self.up);
+                        }
+                    }
+                }
+                InputMode::Pointer => {
+                    click_control(
+                        app,
+                        self.window,
+                        self.camera,
+                        AllocationControl::SelectAttribute(target),
+                    );
+                }
+            }
+        }
+
+        fn increase(&self, app: &mut App, id: AttributeId) {
+            match self.mode {
+                InputMode::ReboundKeyboard => {
+                    self.focus_attribute(app, id);
+                    press_once(app, self.right);
+                }
+                InputMode::Pointer => {
+                    click_control(
+                        app,
+                        self.window,
+                        self.camera,
+                        AllocationControl::IncreaseAttribute(id),
+                    );
+                }
+            }
+        }
+
+        fn decrease(&self, app: &mut App, id: AttributeId) {
+            match self.mode {
+                InputMode::ReboundKeyboard => {
+                    self.focus_attribute(app, id);
+                    press_once(app, self.left);
+                }
+                InputMode::Pointer => {
+                    click_control(
+                        app,
+                        self.window,
+                        self.camera,
+                        AllocationControl::DecreaseAttribute(id),
+                    );
+                }
+            }
+        }
+
+        /// Trigger a footer action on the current frame without advancing past
+        /// `StateTransition` so callers can inspect the resolve frame directly.
+        fn trigger_action(&self, app: &mut App, target: AllocationAction) {
+            match self.mode {
+                InputMode::ReboundKeyboard => {
+                    let current = app.world().resource::<SleepAllocation>().focus();
+                    let current_action = match current {
+                        Some(AllocationFocus::Action(action)) => action,
+                        Some(AllocationFocus::Attribute(_)) => {
+                            self.focus_attribute(app, AttributeId::VARIANTS[0]);
+                            press_once(app, self.up);
+                            AllocationAction::SpendLater
+                        }
+                        None => return,
+                    };
+                    let mut focus = current_action;
+                    while focus != target {
+                        press_once(app, self.right);
+                        focus = step_footer_action(focus, 1);
+                    }
+                    press_once(app, self.action);
+                }
+                InputMode::Pointer => {
+                    let entity = control_entity(app, AllocationControl::Action(target));
+                    app.world_mut()
+                        .trigger(pointer_click(entity, self.window, self.camera));
+                    app.update();
+                }
+            }
+        }
+    }
+
+    fn choice_modal_display(app: &mut App) -> Display {
+        let world = app.world_mut();
+        world
+            .query_filtered::<&Node, With<SleepChoiceModal>>()
+            .single(world)
+            .expect("bed choice modal exists in SleepMenu")
+            .display
+    }
+
     fn assert_sleep_decision(
-        app: &App,
+        app: &mut App,
         expected_action: SleepChoice,
         expected_outcome: AllocationOutcome,
         expected_ranks: &AttributeRanks,
         expected_spent: u32,
         expected_remaining: u32,
     ) {
+        if *app.world().resource::<State<GameState>>().get() == GameState::SleepMenu {
+            // Confirming/skipping on the resolve frame must keep the bed choice
+            // modal hidden and leave the allocation screen up until `Sleeping`
+            // enters, so neither the bed menu nor a blank frame flashes.
+            assert_eq!(
+                choice_modal_display(app),
+                Display::None,
+                "bed choices must stay hidden on the resolve frame before Sleeping"
+            );
+            assert_eq!(
+                app.world_mut()
+                    .query_filtered::<Entity, With<SleepAllocationScreen>>()
+                    .iter(app.world())
+                    .count(),
+                1,
+                "allocation screen must stay mounted until Sleeping enters"
+            );
+            app.update();
+        }
         assert_eq!(
             *app.world().resource::<State<GameState>>().get(),
             GameState::Sleeping
+        );
+        assert_eq!(
+            app.world_mut()
+                .query_filtered::<Entity, With<SleepAllocationScreen>>()
+                .iter(app.world())
+                .count(),
+            0,
+            "entering Sleeping must despawn the allocation screen"
         );
         assert_eq!(
             app.world().resource::<ChosenAction>().choice(),
@@ -1918,61 +2105,29 @@ mod tests {
         app.update();
     }
 
-    #[test]
-    fn keyboard_controls_support_edits_undo_reset_partial_confirm_skip_and_cancel() {
-        let (mut app, _, _) = allocation_test_app();
-        // Rebind every menu control to verify configured keybinds are honored.
-        let (up, down, left, right, action) = (
-            KeyCode::KeyI,
-            KeyCode::KeyK,
-            KeyCode::KeyJ,
-            KeyCode::KeyL,
-            KeyCode::KeyU,
-        );
-        {
-            let mut binds = app.world_mut().resource_mut::<Keybinds>();
-            for (control, key) in [
-                (Control::MenuUp, up),
-                (Control::MenuDown, down),
-                (Control::MenuLeft, left),
-                (Control::MenuRight, right),
-                (Control::MenuAction, action),
-            ] {
-                binds.apply_config(control, Some(Binding::Key(key)), None);
-            }
+    fn exercise_edit_reset_confirm_and_skip(
+        app: &mut App,
+        driver: &InputDriver,
+        starting: &AttributeRanks,
+    ) {
+        open_staged(app, SleepChoice::SleepAndSave, starting.clone(), 3);
+        driver.increase(app, AttributeId::Vitality);
+        if driver.mode == InputMode::ReboundKeyboard {
+            // Verify MenuAction also increases a focused attribute.
+            press_once(app, driver.action);
+        } else {
+            driver.increase(app, AttributeId::Vitality);
         }
-
-        // Single-action Spend Later from entry for both sleep choices.
-        for choice in [SleepChoice::Sleep, SleepChoice::SleepAndSave] {
-            let starting = AttributeRanks::default().with_rank(AttributeId::Vitality, 14);
-            open_staged(&mut app, choice, starting.clone(), 4);
-            assert_eq!(
-                app.world().resource::<SleepAllocation>().focus(),
-                Some(AllocationFocus::Action(AllocationAction::SpendLater)),
-                "initial focus must land on Spend Later for a single-action skip"
-            );
-            press_once(&mut app, action);
-            app.update();
-            assert_sleep_decision(&app, choice, AllocationOutcome::SpendLater, &starting, 0, 4);
-            return_to_sleep_menu(&mut app);
-        }
-
-        // Edits, undo, cap/budget unavailability, Reset (this rest only), partial Confirm.
-        let starting = AttributeRanks::default()
-            .with_rank(AttributeId::Vitality, 18)
-            .with_rank(AttributeId::Endurance, 14)
-            .with_rank(AttributeId::Strength, MAX_RANK);
-        open_staged(&mut app, SleepChoice::SleepAndSave, starting.clone(), 3);
-        for key in [down, right, action, down, right, right] {
-            press_once(&mut app, key);
-        }
+        driver.increase(app, AttributeId::Endurance);
+        // Empty-budget increase (and for pointer, ensures propagate(false) keeps error feedback).
+        driver.increase(app, AttributeId::Focus);
         assert_eq!(
             app.world().resource::<SleepAllocation>().feedback(),
             Some(AllocationError::NoPointsRemaining.to_string().as_str())
         );
-        for key in [left, left] {
-            press_once(&mut app, key);
-        }
+        // Undo Endurance, then verify undoing a non-draft rank reports NoDraftIncrease.
+        driver.decrease(app, AttributeId::Endurance);
+        driver.decrease(app, AttributeId::Endurance);
         assert_eq!(
             app.world().resource::<SleepAllocation>().feedback(),
             Some(
@@ -1981,9 +2136,8 @@ mod tests {
                     .as_str()
             )
         );
-        for key in [down, down, right] {
-            press_once(&mut app, key);
-        }
+        // Blocked rank cap reports AttributeAtMaxRank.
+        driver.increase(app, AttributeId::Strength);
         assert_eq!(
             app.world().resource::<SleepAllocation>().feedback(),
             Some(
@@ -1992,25 +2146,24 @@ mod tests {
                     .as_str()
             )
         );
-        for key in [down, down, down, down, right, right, action] {
-            press_once(&mut app, key);
-        }
+        // Reset restores starting ranks (preserving confirmed ranks above baseline) and full budget.
+        driver.trigger_action(app, AllocationAction::Reset);
         let draft = app
             .world()
             .resource::<SleepAllocation>()
             .draft()
             .expect("Reset keeps the allocation screen open");
-        assert_eq!(draft.proposed_ranks(), starting);
+        assert_eq!(draft.proposed_ranks(), *starting);
         assert_eq!(draft.remaining_points(), 3);
 
-        // Partial spend (+1 Vitality) and Confirm carrying remaining 2 points forward.
-        for key in [down, right, up, left, action] {
-            press_once(&mut app, key);
-        }
-        app.update();
-        let expected_partial = starting.clone().with_rank(AttributeId::Vitality, 19);
+        // Partial spend (+1 Focus) and Confirm carrying remaining 2 points forward.
+        driver.increase(app, AttributeId::Focus);
+        driver.trigger_action(app, AllocationAction::Confirm);
+        let expected_partial = starting
+            .clone()
+            .with_rank(AttributeId::Focus, starting.rank(AttributeId::Focus) + 1);
         assert_sleep_decision(
-            &app,
+            app,
             SleepChoice::SleepAndSave,
             AllocationOutcome::Confirm,
             &expected_partial,
@@ -2018,205 +2171,92 @@ mod tests {
             2,
         );
 
-        // Spend Later after edits discards edits and continues plain Sleep.
-        return_to_sleep_menu(&mut app);
-        open_staged(&mut app, SleepChoice::Sleep, starting.clone(), 3);
-        for key in [down, right, up, action] {
-            press_once(&mut app, key);
-        }
-        app.update();
+        // Spend Later after editing discards edits and continues plain Sleep.
+        return_to_sleep_menu(app);
+        open_staged(app, SleepChoice::Sleep, starting.clone(), 3);
+        driver.increase(app, AttributeId::Vitality);
+        driver.trigger_action(app, AllocationAction::SpendLater);
         assert_sleep_decision(
-            &app,
+            app,
             SleepChoice::Sleep,
             AllocationOutcome::SpendLater,
-            &starting,
+            starting,
             0,
             3,
         );
-
-        // Table over Cancel button activation and Escape key returning to bed choices.
-        for via_escape in [false, true] {
-            return_to_sleep_menu(&mut app);
-            open_staged(&mut app, SleepChoice::SleepAndSave, starting.clone(), 3);
-            for key in [down, right] {
-                press_once(&mut app, key);
-            }
-            if via_escape {
-                press_once(&mut app, KeyCode::Escape);
-            } else {
-                for key in [up, right, right, action] {
-                    press_once(&mut app, key);
-                }
-            }
-            assert!(!app.world().resource::<SleepAllocation>().is_open());
-            assert_eq!(
-                *app.world().resource::<State<GameState>>().get(),
-                GameState::SleepMenu
-            );
-            let decision = app
-                .world()
-                .resource::<SleepAllocation>()
-                .last_decision()
-                .expect("cancel must record outcome");
-            assert_eq!(decision.outcome, AllocationOutcome::Cancel);
-            assert_eq!(decision.allocation, None);
-        }
     }
 
     #[test]
-    fn pointer_clicks_support_edits_undo_reset_partial_confirm_skip_and_cancel() {
-        let (mut app, window, camera) = allocation_test_app();
+    fn keyboard_and_pointer_controls_support_edits_undo_reset_confirm_skip_and_cancel() {
         let starting = AttributeRanks::default()
-            .with_rank(AttributeId::Vitality, 15)
+            .with_rank(AttributeId::Vitality, 18)
+            .with_rank(AttributeId::Endurance, 14)
             .with_rank(AttributeId::Strength, MAX_RANK);
 
-        // Single-click Spend Later from entry.
-        open_staged(&mut app, SleepChoice::SleepAndSave, starting.clone(), 3);
-        click_control(
-            &mut app,
-            window,
-            camera,
-            AllocationControl::Action(AllocationAction::SpendLater),
-        );
-        assert_eq!(
-            *app.world().resource::<State<GameState>>().get(),
-            GameState::Sleeping
-        );
-        assert_eq!(
-            app.world()
-                .resource::<SleepAllocation>()
-                .last_decision()
-                .expect("decision")
-                .outcome,
-            AllocationOutcome::SpendLater
-        );
+        for mode in [InputMode::ReboundKeyboard, InputMode::Pointer] {
+            let (mut app, window, camera) = allocation_test_app();
+            let driver = InputDriver::new(&mut app, mode, window, camera);
 
-        // Selecting a row, +/- edits, blocked cap & budget feedback (no propagation overwrite),
-        // Reset, partial Confirm, Spend Later after edits, and Cancel.
-        app.world_mut()
-            .resource_mut::<NextState<GameState>>()
-            .set(GameState::SleepMenu);
-        app.update();
-        open_staged(&mut app, SleepChoice::Sleep, starting.clone(), 2);
-        click_control(
-            &mut app,
-            window,
-            camera,
-            AllocationControl::SelectAttribute(AttributeId::Agility),
-        );
-        assert_eq!(
-            app.world()
-                .resource::<SleepAllocation>()
-                .selected_attribute(),
-            Some(AttributeId::Agility)
-        );
-        click_control(
-            &mut app,
-            window,
-            camera,
-            AllocationControl::IncreaseAttribute(AttributeId::Agility),
-        );
-        click_control(
-            &mut app,
-            window,
-            camera,
-            AllocationControl::IncreaseAttribute(AttributeId::Agility),
-        );
-        // Empty budget click on Focus preserves the error message without row propagation wiping it.
-        click_control(
-            &mut app,
-            window,
-            camera,
-            AllocationControl::IncreaseAttribute(AttributeId::Focus),
-        );
-        assert_eq!(
-            app.world().resource::<SleepAllocation>().feedback(),
-            Some(AllocationError::NoPointsRemaining.to_string().as_str())
-        );
-        // Undo one Agility rank, then click capped Strength +.
-        click_control(
-            &mut app,
-            window,
-            camera,
-            AllocationControl::DecreaseAttribute(AttributeId::Agility),
-        );
-        click_control(
-            &mut app,
-            window,
-            camera,
-            AllocationControl::IncreaseAttribute(AttributeId::Strength),
-        );
-        assert_eq!(
-            app.world().resource::<SleepAllocation>().feedback(),
-            Some(
-                AllocationError::AttributeAtMaxRank(AttributeId::Strength)
-                    .to_string()
-                    .as_str()
-            )
-        );
-        // Reset restores starting ranks and budget for this rest only.
-        click_control(
-            &mut app,
-            window,
-            camera,
-            AllocationControl::Action(AllocationAction::Reset),
-        );
-        assert_eq!(
-            app.world()
-                .resource::<SleepAllocation>()
-                .draft()
-                .expect("open after reset")
-                .remaining_points(),
-            2
-        );
-        // Partial spend + Confirm.
-        click_control(
-            &mut app,
-            window,
-            camera,
-            AllocationControl::IncreaseAttribute(AttributeId::Focus),
-        );
-        click_control(
-            &mut app,
-            window,
-            camera,
-            AllocationControl::Action(AllocationAction::Confirm),
-        );
-        let confirmed = app
-            .world()
-            .resource::<SleepAllocation>()
-            .last_decision()
-            .expect("confirmed decision");
-        assert_eq!(confirmed.action, SleepChoice::Sleep);
-        assert_eq!(confirmed.outcome, AllocationOutcome::Confirm);
-        let validated = confirmed.allocation.as_ref().expect("validated");
-        assert_eq!(validated.ranks().rank(AttributeId::Focus), 11);
-        assert_eq!(validated.spent_points(), 1);
-        assert_eq!(validated.remaining_points(), 1);
+            // Single-action Spend Later from entry for both sleep choices.
+            for choice in [SleepChoice::Sleep, SleepChoice::SleepAndSave] {
+                open_staged(&mut app, choice, starting.clone(), 4);
+                assert_eq!(
+                    app.world().resource::<SleepAllocation>().focus(),
+                    Some(AllocationFocus::Action(AllocationAction::SpendLater)),
+                    "initial focus must land on Spend Later for a single-action skip"
+                );
+                if mode == InputMode::ReboundKeyboard {
+                    press_once(&mut app, driver.action);
+                } else {
+                    driver.trigger_action(&mut app, AllocationAction::SpendLater);
+                }
+                assert_sleep_decision(
+                    &mut app,
+                    choice,
+                    AllocationOutcome::SpendLater,
+                    &starting,
+                    0,
+                    4,
+                );
+                return_to_sleep_menu(&mut app);
+            }
 
-        // Cancel returns to bed choices without sleeping.
-        app.world_mut()
-            .resource_mut::<NextState<GameState>>()
-            .set(GameState::SleepMenu);
-        app.update();
-        open_staged(&mut app, SleepChoice::SleepAndSave, starting, 2);
-        click_control(
-            &mut app,
-            window,
-            camera,
-            AllocationControl::IncreaseAttribute(AttributeId::Vitality),
-        );
-        click_control(
-            &mut app,
-            window,
-            camera,
-            AllocationControl::Action(AllocationAction::Cancel),
-        );
-        assert!(!app.world().resource::<SleepAllocation>().is_open());
-        assert_eq!(
-            *app.world().resource::<State<GameState>>().get(),
-            GameState::SleepMenu
-        );
+            exercise_edit_reset_confirm_and_skip(&mut app, &driver, &starting);
+
+            // Cancel button (and Escape for keyboard) returns to bed choices without sleeping.
+            let cancel_paths: &[bool] = if mode == InputMode::ReboundKeyboard {
+                &[false, true]
+            } else {
+                &[false]
+            };
+            for &via_escape in cancel_paths {
+                return_to_sleep_menu(&mut app);
+                open_staged(&mut app, SleepChoice::SleepAndSave, starting.clone(), 3);
+                driver.increase(&mut app, AttributeId::Vitality);
+                if via_escape {
+                    press_once(&mut app, KeyCode::Escape);
+                } else {
+                    driver.trigger_action(&mut app, AllocationAction::Cancel);
+                }
+                assert!(!app.world().resource::<SleepAllocation>().is_open());
+                assert_eq!(
+                    *app.world().resource::<State<GameState>>().get(),
+                    GameState::SleepMenu
+                );
+                assert_eq!(
+                    choice_modal_display(&mut app),
+                    Display::Flex,
+                    "cancelling allocation must restore the bed choices"
+                );
+                let decision = app
+                    .world()
+                    .resource::<SleepAllocation>()
+                    .last_decision()
+                    .expect("cancel must record outcome");
+                assert_eq!(decision.outcome, AllocationOutcome::Cancel);
+                assert_eq!(decision.allocation, None);
+            }
+        }
     }
 
     #[test]
@@ -2329,6 +2369,71 @@ mod tests {
         );
     }
 
+    fn assert_compact_list_scrolling(app: &mut App) {
+        {
+            let world = app.world_mut();
+            let (mut pane_node, mut pane_transform, mut pane_cursor) = world
+                .query_filtered::<(
+                    &mut ComputedNode,
+                    &mut UiGlobalTransform,
+                    &mut RelativeCursorPosition,
+                ), With<AttributeListPane>>()
+                .single_mut(world)
+                .expect("attribute list pane");
+            pane_node.size = Vec2::new(560.0, 180.0);
+            pane_node.inverse_scale_factor = 1.0;
+            *pane_transform =
+                UiGlobalTransform::from(Affine2::from_translation(Vec2::new(0.0, 90.0)));
+            pane_cursor.cursor_over = true;
+            pane_cursor.normalized = Some(Vec2::ZERO);
+
+            for (row, mut row_node, mut row_transform) in world
+                .query::<(&AttributeRow, &mut ComputedNode, &mut UiGlobalTransform)>()
+                .iter_mut(world)
+            {
+                row_node.size = Vec2::new(540.0, 56.0);
+                row_node.inverse_scale_factor = 1.0;
+                let y = 30.0
+                    + f32::from(u8::try_from(usize::from(row.0)).expect("7 attributes")) * 64.0;
+                *row_transform =
+                    UiGlobalTransform::from(Affine2::from_translation(Vec2::new(0.0, y)));
+            }
+        }
+        // Step down to Charm (below the 180px viewport) -> scroll_panes brings Charm into view.
+        for _ in 0..4 {
+            press_once(app, KeyCode::ArrowDown);
+        }
+        let scrolled_y = app
+            .world_mut()
+            .query_filtered::<&ScrollPosition, With<AttributeListPane>>()
+            .single(app.world())
+            .expect("list scroll")
+            .0
+            .y;
+        assert!(
+            scrolled_y > 0.0,
+            "keyboard focus on an off-screen attribute row must scroll the list pane, got {scrolled_y}"
+        );
+        app.world_mut()
+            .resource_mut::<AccumulatedMouseScroll>()
+            .unit = MouseScrollUnit::Line;
+        app.world_mut()
+            .resource_mut::<AccumulatedMouseScroll>()
+            .delta = Vec2::new(0.0, 2.0);
+        app.update();
+        let after_wheel_y = app
+            .world_mut()
+            .query_filtered::<&ScrollPosition, With<AttributeListPane>>()
+            .single(app.world())
+            .expect("list scroll")
+            .0
+            .y;
+        assert!(
+            after_wheel_y < scrolled_y,
+            "mouse wheel up over the hovered list pane must scroll toward the top"
+        );
+    }
+
     #[test]
     fn normal_and_compact_layouts_render_previews_caps_glyphs_and_scroll_without_hover() {
         let (mut app, _, _) = allocation_test_app();
@@ -2360,19 +2465,37 @@ mod tests {
         ] {
             press_once(&mut app, key);
         }
-        let preview = app
-            .world()
-            .resource::<SleepAllocation>()
-            .draft()
-            .expect("draft")
-            .preview(AttributeId::Agility);
+        let (preview, remaining) = {
+            let draft = app
+                .world()
+                .resource::<SleepAllocation>()
+                .draft()
+                .expect("draft");
+            (
+                draft.preview(AttributeId::Agility),
+                draft.remaining_points(),
+            )
+        };
+        let available_points_text = {
+            let world = app.world_mut();
+            world
+                .query::<(&AllocationText, &Text)>()
+                .iter(world)
+                .find_map(|(marker, text)| {
+                    matches!(marker, AllocationText::AvailablePoints).then(|| text.0.clone())
+                })
+                .expect("available points readout")
+        };
+        assert!(
+            available_points_text.contains(&remaining.to_string()),
+            "available points readout {available_points_text:?} must report {remaining}"
+        );
         let texts = all_shown_texts(&mut app);
         assert!(
             texts
                 .iter()
                 .any(|t| t == SleepChoice::SleepAndSave.action_banner())
         );
-        assert!(texts.iter().any(|t| t.contains("21")));
         assert!(texts.iter().any(|t| t == &preview.before_description()));
         assert!(texts.iter().any(|t| t == &preview.after_description()));
         for &id in AttributeId::VARIANTS {
@@ -2416,69 +2539,7 @@ mod tests {
             assert_eq!(body.flex_direction, FlexDirection::Column);
         }
 
-        // Simulate computed overflow on the attribute list and verify keyboard focus + mouse wheel scrolling.
-        {
-            let world = app.world_mut();
-            let (mut pane_node, mut pane_transform, mut pane_cursor) = world
-                .query_filtered::<(
-                    &mut ComputedNode,
-                    &mut UiGlobalTransform,
-                    &mut RelativeCursorPosition,
-                ), With<AttributeListPane>>()
-                .single_mut(world)
-                .expect("attribute list pane");
-            pane_node.size = Vec2::new(560.0, 180.0);
-            pane_node.inverse_scale_factor = 1.0;
-            *pane_transform =
-                UiGlobalTransform::from(Affine2::from_translation(Vec2::new(0.0, 90.0)));
-            pane_cursor.cursor_over = true;
-            pane_cursor.normalized = Some(Vec2::ZERO);
-
-            for (row, mut row_node, mut row_transform) in world
-                .query::<(&AttributeRow, &mut ComputedNode, &mut UiGlobalTransform)>()
-                .iter_mut(world)
-            {
-                row_node.size = Vec2::new(540.0, 56.0);
-                row_node.inverse_scale_factor = 1.0;
-                let y = 30.0
-                    + f32::from(u8::try_from(usize::from(row.0)).expect("7 attributes")) * 64.0;
-                *row_transform =
-                    UiGlobalTransform::from(Affine2::from_translation(Vec2::new(0.0, y)));
-            }
-        }
-        // Step down to Charm (below the 180px viewport) -> scroll_panes brings Charm into view.
-        for _ in 0..4 {
-            press_once(&mut app, KeyCode::ArrowDown);
-        }
-        let scrolled_y = app
-            .world_mut()
-            .query_filtered::<&ScrollPosition, With<AttributeListPane>>()
-            .single(app.world())
-            .expect("list scroll")
-            .0
-            .y;
-        assert!(
-            scrolled_y > 0.0,
-            "keyboard focus on an off-screen attribute row must scroll the list pane, got {scrolled_y}"
-        );
-        app.world_mut()
-            .resource_mut::<AccumulatedMouseScroll>()
-            .unit = MouseScrollUnit::Line;
-        app.world_mut()
-            .resource_mut::<AccumulatedMouseScroll>()
-            .delta = Vec2::new(0.0, 2.0);
-        app.update();
-        let after_wheel_y = app
-            .world_mut()
-            .query_filtered::<&ScrollPosition, With<AttributeListPane>>()
-            .single(app.world())
-            .expect("list scroll")
-            .0
-            .y;
-        assert!(
-            after_wheel_y < scrolled_y,
-            "mouse wheel up over the hovered list pane must scroll toward the top"
-        );
+        assert_compact_list_scrolling(&mut app);
 
         // Completely unspendable balance (all ranks at MAX_RANK with remaining points) shows warning.
         let all_capped = AttributeRanks::from_array([MAX_RANK; AttributeId::VARIANTS.len()]);
@@ -2570,6 +2631,22 @@ mod tests {
         tap_key(&mut app, KeyCode::ArrowLeft, "");
         assert_eq!(snapshot_live(app.world()), before);
 
+        // Navigate from Vitality to Reset (ArrowUp -> SpendLater, ArrowRight -> Reset, Enter).
+        tap_key(&mut app, KeyCode::ArrowUp, "");
+        tap_key(&mut app, KeyCode::ArrowRight, "");
+        tap_key(&mut app, KeyCode::Enter, "");
+        let after_reset = app
+            .world()
+            .resource::<SleepAllocation>()
+            .draft()
+            .expect("Reset keeps the allocation screen open");
+        assert_eq!(after_reset.proposed_ranks(), starting_ranks);
+        assert_eq!(after_reset.remaining_points(), live_progress.unspent + 3);
+        assert_eq!(snapshot_live(app.world()), before);
+
+        // Make one more edit, then cancel via Escape and confirm live state stayed untouched.
+        tap_key(&mut app, KeyCode::ArrowDown, "");
+        tap_key(&mut app, KeyCode::ArrowRight, "");
         tap_key(&mut app, KeyCode::Escape, "");
         assert!(!app.world().resource::<SleepAllocation>().is_open());
         assert_eq!(

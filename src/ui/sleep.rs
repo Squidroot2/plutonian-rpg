@@ -61,7 +61,7 @@ struct Selection(SleepAction);
 struct Hover(Option<SleepAction>);
 
 #[derive(Component)]
-struct SleepChoiceModal;
+pub(super) struct SleepChoiceModal;
 
 #[derive(Component)]
 struct SleepButton(SleepAction);
@@ -200,9 +200,14 @@ fn open(mut commands: Commands, bed: Res<ActiveBed>, checkpoints: Query<(), With
 
 fn sync_choice_modal_visibility(
     allocation: Res<SleepAllocation>,
+    next: Res<NextState<GameState>>,
     mut modals: Query<&mut Node, With<SleepChoiceModal>>,
 ) {
-    let show_choices = !allocation.is_open();
+    // Keep the bed choices hidden once Confirm or Spend Later has queued
+    // `Sleeping` so the choice modal does not flash for one frame before
+    // `StateTransition` exits `SleepMenu`.
+    let show_choices =
+        !allocation.is_open() && !matches!(*next, NextState::Pending(GameState::Sleeping));
     for mut node in &mut modals {
         menu_ui::set_display(&mut node, show_choices);
     }
