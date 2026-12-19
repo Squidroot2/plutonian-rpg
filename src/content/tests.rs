@@ -638,6 +638,10 @@ fn skill_graph_validation_runs_at_boot_in_save_loading_and_in_the_validator() {
         r#"(
             centre: (x: 0.0, y: 0.0),
             centre_links: ["footwork"],
+            modifier_groups: [
+                (id: "movement_speed", target: MovementSpeed, policy: Additive),
+                (id: "melee_damage", target: MeleeDamage, policy: Additive),
+            ],
             skills: [(
                 id: "footwork",
                 name: "Footwork",
@@ -646,7 +650,7 @@ fn skill_graph_validation_runs_at_boot_in_save_loading_and_in_the_validator() {
                 ranks: [(
                     description: "Rank one.",
                     requirements: [(attribute: Strength, minimum: 5)],
-                    effects: [Modifier(target: MovementSpeed, percent: 5)],
+                    effects: [Modifier(target: MovementSpeed, group: "movement_speed", percent: 5)],
                 )],
             ), (
                 id: "stranded",
@@ -656,7 +660,7 @@ fn skill_graph_validation_runs_at_boot_in_save_loading_and_in_the_validator() {
                 ranks: [(
                     description: "Rank one.",
                     requirements: [(attribute: Strength, minimum: 5)],
-                    effects: [Modifier(target: MeleeDamage, percent: 5)],
+                    effects: [Modifier(target: MeleeDamage, group: "melee_damage", percent: 5)],
                 )],
             )],
             links: [],

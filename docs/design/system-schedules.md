@@ -32,7 +32,7 @@ Each owning file defines its internal system chain.
 | `TitleInput` | `PreUpdate`: title navigation in [`src/ui/title/title.rs`](../../src/ui/title/title.rs). | Settings navigation; save-picker keyboard input feeds title navigation from before the set. |
 | `CaravanArrivalSystems` | `FixedUpdate`: gate lift, caravan staging and movement, villager settlement, auditor placement, and auditor door sync in [`src/crossing/crossing.rs`](../../src/crossing/crossing.rs). | Guard action planning follows the set; villager homeward walk follows auditor placement. |
 | `InteractionSystems` | `Update`: dialogue input, target selection, and interaction dispatch in [`src/interaction/interaction.rs`](../../src/interaction/interaction.rs). | Player facing and blocking, `CombatSystems::Detect` producers, experience, quest effects, save processing, cursor, and HUD/dialogue UI. |
-| `AttributeUpdates` | `Update`: attribute spends, capability sync, player tuning sync, and focus sync in [`src/attributes.rs`](../../src/attributes.rs). | `CombatSystems::Detect`, character UI, inventory UI, and powers UI. |
+| `AttributeUpdates` | `Update`: attribute spends, capability sync, player tuning sync, focus sync, and passive skill modifier derivation in [`src/attributes.rs`](../../src/attributes.rs) and [`src/skills.rs`](../../src/skills.rs). | `CombatSystems::Detect`, character UI, inventory UI, and powers UI. |
 | `CombatSystems::Detect` | `Update`: melee attacks, guard strikes, player shots, and enemy spit in [`src/weapon.rs`](../../src/weapon.rs), [`src/guard.rs`](../../src/guard.rs), [`src/ranged/ranged.rs`](../../src/ranged/ranged.rs), and [`src/enemy/ranged.rs`](../../src/enemy/ranged.rs). | Player defense sync, worn equipment sync, and `CombatSystems::Resolve`; [`src/combat.rs`](../../src/combat.rs) chains the combat sets. |
 | `CombatSystems::Resolve` | `Update`: hit resolution, recovery delay, death marking, collider release, hit reactions, and corpse fade in [`src/combat.rs`](../../src/combat.rs). | Reactions, animations, audio and visual feedback, defeated-shot cleanup, corpse loot, quest credit, experience, save processing, and HUDs. |
 | `ExperienceUpdates` | `Update`: experience notice aging and XP awards in [`src/experience/experience.rs`](../../src/experience/experience.rs). | Save processing, experience notice, overlook encounter, and Character, Quest and Map tabs. |
@@ -219,6 +219,10 @@ so rank changes affect combat in the same frame.
 `AttributesPlugin` puts `AttributeUpdates` before `CombatSystems::Detect` so combat reads synchronized capabilities
 ([`src/attributes.rs`](../../src/attributes.rs)),
 including pool bonuses when the day's meal changes.
+`SkillsPlugin` also refreshes player-owned `SkillModifiers` on `OnEnter(GameState::Playing)`
+and inside `AttributeUpdates` whenever confirmed `SkillRanks` change
+([`src/skills.rs`](../../src/skills.rs)),
+so restored or newly confirmed ranks are compiled before the first input or combat check.
 
 `CombatSystems::Detect` producers (melee attacks, guard strikes, player shots, and enemy spit) run after `InteractionSystems`;
 projectile paths skip flight while dialogue is open, and enemy spit advances existing shots before planning new ones.

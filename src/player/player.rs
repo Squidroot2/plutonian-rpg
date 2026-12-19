@@ -148,6 +148,7 @@ pub(crate) struct NewBackground(pub(crate) Option<crate::content::BackgroundId>)
     RangedCycle,
     crate::powers::KnownPowers,
     crate::skills::SkillRanks,
+    crate::skills::SkillModifiers,
     crate::inventory::EquippedConsumable,
     crate::crafting::KnownRecipes,
     crate::food::Meal,
