@@ -563,7 +563,7 @@ Per frame and in a summary, the script reports:
   measured on evaluated deformed meshes with `BVHTree` (negative means penetration);
 - actor foot grounding (`min Z`) and the horizontal clearance of the feet outside
   the optional `--collider <wx,wy,wz>` box (centered at `(0, wy/2, 0)` in Bevy coordinates),
-  expanded by `--actor-radius` (default `0.32` m);
+  expanded by `--actor-radius` (default `0.32` m, the `PLAYER_COLLIDER_RADIUS` in [`src/player/movement.rs`](../../src/player/movement.rs));
 - the maximum bone scale, so arm stretch above `1.0` is visible;
 - the start and end pose difference against `--ref-action <clip>:<frame>` (for example `Idle:1`).
 

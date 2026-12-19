@@ -29,6 +29,8 @@ from mathutils.bvhtree import BVHTree
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_ACTOR = ROOT / 'art/plutonian.blend'
 PARITY_TOLERANCE = 1e-6
+# Mirrors PLAYER_COLLIDER_RADIUS in src/player/movement.rs; keep the two in sync.
+PLAYER_COLLIDER_RADIUS = 0.32
 # Bevy (x, y, z) -> Blender (x, -z, y): Y-up/+Z-forward becomes Z-up/-Y-forward.
 BEVY_TO_BLENDER = Matrix(((1, 0, 0), (0, 0, -1), (0, 1, 0)))
 
@@ -106,23 +108,25 @@ def load_file(path):
     with bpy.data.libraries.load(str(path), link=False) as (data_from, data_to):
         data_to.objects = data_from.objects
         data_to.actions = data_from.actions
+        # data_from lists are the names as authored in the source file.
+        # Blender renames appended datablocks that collide with already-loaded
+        # ones (for example `Hand` -> `Hand.003`), so resolution by user-facing
+        # name keys off these originals, paired with the loaded datablocks by index.
+        from_objects = list(data_from.objects)
+        from_actions = list(data_from.actions)
     objects = list(data_to.objects)
     for obj in objects:
         bpy.context.scene.collection.objects.link(obj)
-    return objects, list(data_to.actions)
+    objects_by_name = dict(zip(from_objects, objects))
+    actions_by_name = dict(zip(from_actions, data_to.actions))
+    return objects, actions_by_name, objects_by_name
 
 
-def find_action(name, loaded):
-    for action in loaded:
-        if action.name == name:
-            return action
-    suffixed = [action for action in loaded if action.name.startswith(name + '.')]
-    if len(suffixed) == 1:
-        return suffixed[0]
-    fallback = bpy.data.actions.get(name)
-    if fallback is not None:
-        return fallback
-    known = ', '.join(sorted(action.name for action in loaded)) or '(none)'
+def find_action(name, actions_by_name):
+    action = actions_by_name.get(name)
+    if action is not None:
+        return action
+    known = ', '.join(sorted(actions_by_name)) or '(none)'
     raise RuntimeError(f'Action {name!r} not found; loaded actions: {known}')
 
 
@@ -134,15 +138,15 @@ def assign_action(rig, action):
         rig.animation_data.action_slot = action.slots[0]
 
 
-def find_object(objects, name, label):
-    for obj in objects:
-        if obj.name == name:
-            return obj
-    raise RuntimeError(f'{label} {name!r} not found; loaded: ' + ', '.join(o.name for o in objects))
+def find_object(objects_by_name, name, label):
+    obj = objects_by_name.get(name)
+    if obj is not None:
+        return obj
+    raise RuntimeError(f'{label} {name!r} not found; loaded: ' + ', '.join(sorted(objects_by_name)))
 
 
-def resolve_meshes(objects, name, label):
-    obj = find_object(objects, name, label)
+def resolve_meshes(objects_by_name, name, label):
+    obj = find_object(objects_by_name, name, label)
     meshes = (
         [obj] if obj.type == 'MESH' else [o for o in obj.children_recursive if o.type == 'MESH']
     )
@@ -166,8 +170,8 @@ def place_actor(objects, matrix):
     bpy.context.view_layer.update()
 
 
-def rotate_target(objects, name, euler_bevy_degrees):
-    obj = find_object(objects, name, 'Target node')
+def rotate_target(objects_by_name, name, euler_bevy_degrees):
+    obj = find_object(objects_by_name, name, 'Target node')
     rx, ry, rz = (math.radians(angle) for angle in euler_bevy_degrees)
     bevy_rotation = (
         Matrix.Rotation(rz, 3, 'Z') @ Matrix.Rotation(ry, 3, 'Y') @ Matrix.Rotation(rx, 3, 'X')
@@ -272,7 +276,17 @@ def pose_snapshot(rigs):
     return {rig.name: {bone.name: bone.matrix.copy() for bone in rig.pose.bones} for rig in rigs}
 
 
+def reset_pose_channels(rigs):
+    # An action only overwrites the channels it keys; without a reset, a snapshot
+    # taken after switching actions inherits stale location/rotation/scale values
+    # left by the previously evaluated action.
+    for rig in rigs:
+        for pose_bone in rig.pose.bones:
+            pose_bone.matrix_basis = Matrix.Identity(4)
+
+
 def snapshot_at(rigs, action, frame):
+    reset_pose_channels(rigs)
     for rig in rigs:
         assign_action(rig, action)
     bpy.context.scene.frame_set(frame)
@@ -374,7 +388,7 @@ def add_arguments(parser):
     parser.add_argument(
         '--collider', type=parse_vector3, default=None, help='target box wx,wy,wz (Bevy)'
     )
-    parser.add_argument('--actor-radius', type=float, default=0.32)
+    parser.add_argument('--actor-radius', type=float, default=PLAYER_COLLIDER_RADIUS)
     parser.add_argument('--ref-action', type=parse_ref_action, default=None, help='<clip>:<frame>')
     parser.add_argument('--clearance', type=parse_clearance, action='append', default=[])
     parser.add_argument('--rotate-target', type=parse_rotate_target, action='append', default=[])
@@ -399,11 +413,11 @@ def main(argv=None):
         parser.error('--frames requires --render')
 
     clear_default_scene()
-    target_objects, _target_actions = load_file(resolve_path(args.target))
-    actor_objects, actor_actions = load_file(resolve_path(args.actor))
+    _target_objects, _target_actions, target_by_name = load_file(resolve_path(args.target))
+    actor_objects, actor_actions, actor_by_name = load_file(resolve_path(args.actor))
     place_actor(actor_objects, placement_matrix(args.stance, args.facing))
     for node, angles in args.rotate_target:
-        rotate_target(target_objects, node, angles)
+        rotate_target(target_by_name, node, angles)
         print(f'rotated target {node!r} by Bevy Euler degrees {angles}')
 
     rigs = [obj for obj in actor_objects if obj.type == 'ARMATURE']
@@ -419,8 +433,8 @@ def main(argv=None):
         pairs.append(
             (
                 label,
-                resolve_meshes(actor_objects, actor_name, 'Actor mesh'),
-                resolve_meshes(target_objects, target_name, 'Target mesh'),
+                resolve_meshes(actor_by_name, actor_name, 'Actor mesh'),
+                resolve_meshes(target_by_name, target_name, 'Target mesh'),
             )
         )
     actor_meshes = [obj for obj in actor_objects if obj.type == 'MESH']
