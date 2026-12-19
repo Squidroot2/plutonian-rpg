@@ -131,6 +131,14 @@ They drive the player from the tent to the first chamber,
 observe a shot from the entrance Hushcap,
 and climb back out through the mouth.
 The headless Old Relay encounter tests cover Hushcap kill XP and Mycelium loot.
+The same `headless::relay` module covers *Rest Before the Relay* and its contextual tip:
+both Nemi hand-ins and the solo beacon route with a concurrent level-up banner,
+timeout and Nivalis re-entry,
+bed-menu cancellation,
+failed writes,
+banking every point via **Spend Later**,
+checkpoint replacement and completed-quest non-replay,
+and independence of **Tutorials** from quest tracking.
 
 Run the authored pickup approach checks with `cargo test --locked headless::pickup_reachability`.
 The fixtures in `src/headless/pickup_reachability.rs` use horizontal offsets from a grounded pickup

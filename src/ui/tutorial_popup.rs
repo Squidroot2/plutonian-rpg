@@ -50,6 +50,9 @@ pub(crate) struct TutorialPopupText;
 /// states the expected action and directs the player to Settings.
 pub(crate) fn format_tip_text(request: &TipRequest, bindings: &Keybinds) -> String {
     let label = |control| menu_ui::first_binding_label(bindings, control);
+    if request.id == super::sleep::REST_TIP_ID {
+        return format_rest_tip(label(Control::Interact));
+    }
     match (request.priority, request.controls) {
         (TipPriority::Recovery, []) => "Walk until stamina recovers.".into(),
         (TipPriority::Recovery, [Control::Forward]) => match label(Control::Forward) {
@@ -76,6 +79,15 @@ pub(crate) fn format_tip_text(request: &TipRequest, bindings: &Keybinds) -> Stri
             format_sprint_jump(label(Control::Sprint), label(Control::Jump))
         }
         (_, controls) => format_generic_controls(controls, bindings),
+    }
+}
+
+fn format_rest_tip(interact: Option<String>) -> String {
+    match interact {
+        Some(key) => format!(
+            "Press {key} at a bed to heal and spend or keep points. Only Sleep and Save sets a checkpoint."
+        ),
+        None => "Sleep at a bed to heal and spend or keep points. Only Sleep and Save sets a checkpoint (Interact unbound — set in Settings).".into(),
     }
 }
 
@@ -367,11 +379,20 @@ mod tests {
         );
         let recovery_text =
             format_tip_text(&tip(RECOVERY_TIP, TipPriority::Recovery, &[]), &bindings);
+        let rest_text = format_tip_text(
+            &tip(
+                super::super::sleep::REST_TIP_ID,
+                TipPriority::Normal,
+                &[Control::Interact],
+            ),
+            &bindings,
+        );
 
         let run_key = menu_ui::binding_label(&bindings, Control::ToggleRun);
         let sprint_key = menu_ui::binding_label(&bindings, Control::Sprint);
         let dodge_key = menu_ui::binding_label(&bindings, Control::Dodge);
         let jump_key = menu_ui::binding_label(&bindings, Control::Jump);
+        let interact_key = menu_ui::binding_label(&bindings, Control::Interact);
 
         assert!(run_text.contains(&run_key) && run_text.to_ascii_lowercase().contains("toggle"));
         assert!(
@@ -391,6 +412,16 @@ mod tests {
         assert!(sprint_jump_text.contains("ground"));
         assert!(sprint_jump_text.contains("before takeoff"));
         assert!(recovery_text.to_ascii_lowercase().contains("walk"));
+        assert!(rest_text.contains(&interact_key), "got: {rest_text}");
+        assert!(rest_text.contains("heal"), "got: {rest_text}");
+        assert!(
+            rest_text.contains("spend or keep points"),
+            "got: {rest_text}"
+        );
+        assert!(
+            rest_text.contains("Only Sleep and Save"),
+            "got: {rest_text}"
+        );
     }
 
     #[test]
@@ -432,6 +463,7 @@ mod tests {
             Control::Dodge,
             Control::Jump,
             Control::Forward,
+            Control::Interact,
         ] {
             bindings.apply_config(control, None, None);
         }
@@ -446,6 +478,11 @@ mod tests {
                 &[Control::Sprint, Control::Jump],
             ),
             tip(RECOVERY_TIP, TipPriority::Recovery, &[Control::Forward]),
+            tip(
+                super::super::sleep::REST_TIP_ID,
+                TipPriority::Normal,
+                &[Control::Interact],
+            ),
         ];
         for req in cases {
             let text = format_tip_text(&req, &bindings);

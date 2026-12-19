@@ -778,3 +778,468 @@ fn leave_and_revisit_relay(app: &mut App) {
             .is_complete(OLD_RELAY)
     );
 }
+
+#[derive(Clone, Copy, Debug)]
+enum BeaconRoute {
+    NemiAfterMeeting,
+    NemiEarlyHandIn,
+    SoloSocket,
+}
+
+fn give_beacon_core(app: &mut App) {
+    let items = app.world().resource::<crate::content::Items>().clone();
+    let mut bag = app.world_mut().actor_data_mut::<Inventory>();
+    assert!(bag.add(ItemKind::BeaconCore, 1, &items));
+    app.world_mut()
+        .resource_mut::<QuestJournal>()
+        .record(QuestAction::RecoveredCore);
+}
+
+fn stage_level_up_on_beacon_restore(app: &mut App) {
+    let level = Level::new(1).expect("valid starting level");
+    let required = Experience::required(level).expect("level 1 has a threshold");
+    app.world_mut().set_player_data((
+        PlayerName("Test Player".into()),
+        CharacterProgress { level, unspent: 0 },
+        Experience(required - 1),
+    ));
+}
+
+fn restore_beacon_via(app: &mut App, route: BeaconRoute) {
+    let nemi_spot = WorldLayout::Campaign.keeper() + Vec3::new(0.0, 0.905, 1.65);
+    match route {
+        BeaconRoute::NemiAfterMeeting => {
+            place_player(app, nemi_spot);
+            tap_key(app, KeyCode::KeyE, "e");
+            tap_key(app, KeyCode::Enter, "");
+            tap_key(app, KeyCode::Escape, "");
+            give_beacon_core(app);
+            tap_key(app, KeyCode::KeyE, "e");
+            assert_eq!(
+                app.world().resource::<Dialogue>().selected_topic(),
+                Some(crate::nemi::dialogue::RETURN_BEACON_CORE)
+            );
+            tap_key(app, KeyCode::Enter, "");
+        }
+        BeaconRoute::NemiEarlyHandIn => {
+            give_beacon_core(app);
+            place_player(app, nemi_spot);
+            tap_key(app, KeyCode::KeyE, "e");
+            assert_eq!(
+                app.world().resource::<Dialogue>().selected_topic(),
+                Some(crate::nemi::dialogue::RETURN_BEACON_CORE)
+            );
+            tap_key(app, KeyCode::Enter, "");
+        }
+        BeaconRoute::SoloSocket => {
+            app.world_mut()
+                .resource_mut::<QuestJournal>()
+                .record(QuestAction::AttackedNemi);
+            give_beacon_core(app);
+            let socket = {
+                let world = app.world_mut();
+                let mut query = world.query::<(&crate::interaction::Target, &Transform)>();
+                query
+                    .iter(world)
+                    .find_map(|(target, transform)| {
+                        (*target == crate::interaction::Target::BeaconSocket)
+                            .then_some(transform.translation)
+                    })
+                    .expect("beacon socket target")
+            };
+            place_player(app, socket + Vec3::new(0.0, 0.905, 1.35));
+            assert!(matches!(
+                app.world().resource::<Nearby>().0,
+                Some((
+                    _,
+                    InteractionTarget::Quest(crate::interaction::Target::BeaconSocket)
+                ))
+            ));
+            tap_key(app, KeyCode::KeyE, "e");
+        }
+    }
+    app.update();
+    assert!(app.world().resource::<Dialogue>().is_open());
+    assert_eq!(
+        app.world()
+            .resource::<QuestJournal>()
+            .current_objective(REST_BEFORE_THE_RELAY),
+        Some(crate::quest::REST_BEFORE_THE_RELAY_OBJECTIVE)
+    );
+}
+
+fn rest_tip_visible(app: &App) -> bool {
+    app.world()
+        .resource::<crate::ui::tutorial::TutorialTips>()
+        .visible_tip()
+        .is_some_and(|tip| tip.id == crate::ui::sleep::REST_TIP_ID)
+}
+
+fn has_level_banner(app: &mut App) -> bool {
+    let world = app.world_mut();
+    world
+        .query_filtered::<Entity, With<crate::level_up::LevelBanner>>()
+        .iter(world)
+        .next()
+        .is_some()
+}
+
+fn wait_for_level_banner_to_finish(app: &mut App) {
+    step_until(app, 400, |world| {
+        world
+            .query_filtered::<Entity, With<crate::level_up::LevelBanner>>()
+            .iter(world)
+            .next()
+            .is_none()
+    });
+    app.update();
+}
+
+fn advance_seconds(app: &mut App, seconds: f32) {
+    use az::CheckedAs;
+    let step_ms = u64::try_from(crate::headless_harness::STEP.as_millis())
+        .expect("headless step fits in u64");
+    let ms = (f64::from(seconds) * 1000.0)
+        .ceil()
+        .checked_as::<u64>()
+        .expect("duration fits in u64 ms");
+    for _ in 0..ms.div_ceil(step_ms) {
+        app.update();
+    }
+}
+
+fn reload_current_checkpoint(app: &mut App) {
+    app.world_mut()
+        .resource_mut::<NextState<GameState>>()
+        .set(GameState::Loading);
+    step_until(app, 20_000, |world| {
+        *world.resource::<State<GameState>>().get() == GameState::Playing
+    });
+    step_until(app, 1_000, |world| world.actor_data::<Player>().grounded);
+    app.update();
+}
+
+#[test]
+fn rest_tip_waits_for_dialogue_and_level_up_across_every_beacon_route() {
+    use crate::ui::tutorial::{TIP_VISIBLE_SECONDS, TutorialTips};
+    let interact_key = crate::ui::menu_ui::binding_label(
+        &crate::controls::Keybinds::default(),
+        crate::controls::Control::Interact,
+    );
+
+    for route in [
+        BeaconRoute::NemiAfterMeeting,
+        BeaconRoute::NemiEarlyHandIn,
+        BeaconRoute::SoloSocket,
+    ] {
+        let mut app = playing_game();
+        stage_level_up_on_beacon_restore(&mut app);
+        restore_beacon_via(&mut app, route);
+
+        assert!(
+            has_level_banner(&mut app),
+            "route {route:?}: beacon restoration must trigger a concurrent level-up"
+        );
+        assert!(
+            !rest_tip_visible(&app),
+            "route {route:?}: rest tip must wait while dialogue/notice is open"
+        );
+
+        // Close dialogue immediately while the level-up banner is still playing.
+        tap_key(&mut app, KeyCode::Escape, "");
+        app.update();
+        assert!(!app.world().resource::<Dialogue>().is_open());
+        assert!(
+            has_level_banner(&mut app),
+            "route {route:?}: level-up banner should still be playing right after closing dialogue"
+        );
+        assert!(
+            !rest_tip_visible(&app),
+            "route {route:?}: rest tip must wait until the level-up celebration finishes"
+        );
+
+        // Wait for the banner to finish; the tip now gets its full reading window.
+        wait_for_level_banner_to_finish(&mut app);
+        let (_, opacity) = app
+            .world()
+            .resource::<TutorialTips>()
+            .visible_tip_view()
+            .expect("rest tip must show after dialogue and level-up banner finish");
+        assert!(
+            (opacity - 1.0).abs() < f32::EPSILON,
+            "route {route:?}: rest tip must start with full opacity, got {opacity}"
+        );
+        let displayed = crate::ui::tutorial_popup::format_tip_text(
+            &app.world()
+                .resource::<TutorialTips>()
+                .visible_tip()
+                .expect("rest tip visible"),
+            app.world().resource::<crate::controls::Keybinds>(),
+        );
+        assert!(
+            displayed.contains(&interact_key),
+            "route {route:?}: tip must name current Interact binding: {displayed}"
+        );
+
+        // Almost the whole reading window keeps it visible, then it times out cleanly.
+        advance_seconds(&mut app, TIP_VISIBLE_SECONDS - 0.5);
+        assert!(
+            rest_tip_visible(&app),
+            "route {route:?}: reading time must not have burned during dialogue or level-up"
+        );
+        advance_seconds(&mut app, 1.0);
+        assert!(
+            !rest_tip_visible(&app),
+            "route {route:?}: rest tip must time out without input"
+        );
+    }
+}
+
+#[test]
+fn rest_tip_rearms_after_leaving_nivalis_and_survives_cancel_and_failed_save() {
+    use crate::save::{SaveNotice, SaveSlot};
+    use crate::ui::tutorial::TIP_VISIBLE_SECONDS;
+
+    let mut app = playing_game();
+    // Save an earlier active checkpoint before restoring the beacon so we can verify
+    // checkpoint replacement behavior on both active and completed saves.
+    restore_beacon_via(&mut app, BeaconRoute::NemiAfterMeeting);
+    tap_key(&mut app, KeyCode::Escape, "");
+    step_until(&mut app, 100, |world| {
+        world.resource::<QuestJournal>().pending_completion_xp() == 0
+    });
+    wait_for_level_banner_to_finish(&mut app);
+    assert!(rest_tip_visible(&app));
+
+    // Timeout, then leave Nivalis and return after the re-arm cooldown.
+    advance_seconds(&mut app, TIP_VISIBLE_SECONDS + 0.5);
+    assert!(!rest_tip_visible(&app));
+    place_player(&mut app, Vec3::new(0.0, 0.5, 32.0));
+    advance_seconds(&mut app, 2.5);
+    assert!(
+        !rest_tip_visible(&app),
+        "outside Nivalis the tip stays withdrawn"
+    );
+    place_player(&mut app, TENT_BED_APPROACH);
+    app.update();
+    assert!(
+        rest_tip_visible(&app),
+        "returning to Nivalis after cooldown must re-arm the rest tip"
+    );
+
+    // Opening the tent bed menu hides the tip; cancelling returns cleanly.
+    crate::headless_harness::open_sleep_menu(&mut app, TENT_BED_APPROACH, "tent cot");
+    assert!(!rest_tip_visible(&app));
+    tap_key(&mut app, KeyCode::Escape, "");
+    step_until(&mut app, 100, |world| {
+        *world.resource::<State<GameState>>().get() == GameState::Playing
+    });
+    assert!(
+        rest_tip_visible(&app),
+        "cancelling the bed menu must resume the rest tip"
+    );
+
+    // A failed Sleep and Save write shows an error, leaves the quest active, and writes no save.
+    let save_dir = app
+        .world()
+        .resource::<SaveSlot>()
+        .directory()
+        .expect("smoke save dir")
+        .to_path_buf();
+    app.world_mut().insert_resource(SaveSlot::open(None));
+    let staged_progress = {
+        let mut progress = *app.world().actor_data::<CharacterProgress>();
+        progress.unspent = progress.unspent.max(3);
+        app.world_mut().set_player_data(progress);
+        progress
+    };
+    let unspent_before = staged_progress.unspent;
+    open_allocation_at_tent(&mut app, false);
+    click_allocation_control(
+        &mut app,
+        AllocationControl::Action(AllocationAction::SpendLater),
+    );
+    step_until(&mut app, 250, |world| {
+        *world.resource::<State<GameState>>().get() == GameState::Playing
+    });
+    assert_eq!(
+        app.world().resource::<SaveNotice>().text,
+        Some("Could not save.")
+    );
+    assert!(app.world().resource::<RunSave>().checkpoint().is_none());
+    assert_eq!(
+        app.world()
+            .resource::<QuestJournal>()
+            .status(REST_BEFORE_THE_RELAY),
+        Some(QuestStatus::Active)
+    );
+    assert!(
+        rest_tip_visible(&app),
+        "a failed save must not retire the rest tip"
+    );
+
+    // Restore a writable slot, bank every point via Spend Later, and save cleanly.
+    app.world_mut()
+        .insert_resource(SaveSlot::open(Some(save_dir)));
+    let ranks_before = app.world().actor_data::<AttributeRanks>().clone();
+    open_allocation_at_tent(&mut app, false);
+    click_allocation_control(
+        &mut app,
+        AllocationControl::Action(AllocationAction::SpendLater),
+    );
+    step_until(&mut app, 250, |world| {
+        *world.resource::<State<GameState>>().get() == GameState::Playing
+    });
+    assert_eq!(
+        app.world().resource::<SaveNotice>().text,
+        Some("Game saved.")
+    );
+    assert!(
+        app.world()
+            .resource::<QuestJournal>()
+            .is_complete(REST_BEFORE_THE_RELAY)
+    );
+    assert_eq!(app.world().actor_data::<AttributeRanks>(), &ranks_before);
+    assert!(
+        app.world().actor_data::<CharacterProgress>().unspent >= unspent_before,
+        "Spend Later must bank every earned point"
+    );
+    assert!(
+        !rest_tip_visible(&app),
+        "successful Sleep and Save must retire the rest tip"
+    );
+
+    // Reloading the completed checkpoint must never replay the lesson.
+    reload_current_checkpoint(&mut app);
+    assert!(
+        app.world()
+            .resource::<QuestJournal>()
+            .is_complete(REST_BEFORE_THE_RELAY)
+    );
+    assert!(
+        !rest_tip_visible(&app),
+        "completed quest loaded from checkpoint must not replay the rest tip"
+    );
+}
+
+#[test]
+fn rest_tip_and_tracking_are_independent_across_all_combinations() {
+    use crate::save::SaveNotice;
+    use crate::ui::tutorial::TutorialTips;
+
+    for (tutorials_enabled, tracking_enabled) in
+        [(true, true), (true, false), (false, true), (false, false)]
+    {
+        let mut app = playing_game();
+        app.world_mut()
+            .resource_mut::<TutorialTips>()
+            .set_enabled(tutorials_enabled);
+        restore_beacon_via(&mut app, BeaconRoute::NemiAfterMeeting);
+        if !tracking_enabled {
+            app.world_mut()
+                .resource_mut::<QuestJournal>()
+                .untrack_quest(REST_BEFORE_THE_RELAY);
+        }
+        tap_key(&mut app, KeyCode::Escape, "");
+        app.update();
+        if tutorials_enabled {
+            wait_for_level_banner_to_finish(&mut app);
+        }
+        assert_eq!(
+            rest_tip_visible(&app),
+            tutorials_enabled,
+            "tutorials={tutorials_enabled}, tracking={tracking_enabled}"
+        );
+        assert_eq!(
+            app.world()
+                .resource::<QuestJournal>()
+                .is_tracked(REST_BEFORE_THE_RELAY),
+            tracking_enabled,
+            "tutorials={tutorials_enabled}, tracking={tracking_enabled}"
+        );
+
+        match (tutorials_enabled, tracking_enabled) {
+            (false, false) => {
+                // Both disabled: banking all points and Sleep and Save still work.
+                let unspent_before = app.world().actor_data::<CharacterProgress>().unspent;
+                let ranks_before = app.world().actor_data::<AttributeRanks>().clone();
+                if unspent_before > 0 {
+                    open_allocation_at_tent(&mut app, false);
+                    click_allocation_control(
+                        &mut app,
+                        AllocationControl::Action(AllocationAction::SpendLater),
+                    );
+                    step_until(&mut app, 250, |world| {
+                        *world.resource::<State<GameState>>().get() == GameState::Playing
+                    });
+                } else {
+                    crate::headless_harness::sleep_through_menu(
+                        &mut app,
+                        TENT_BED_APPROACH,
+                        "tent cot",
+                        crate::headless_harness::SleepMenuChoice::SleepAndSave,
+                    );
+                }
+                assert_eq!(
+                    app.world().resource::<SaveNotice>().text,
+                    Some("Game saved.")
+                );
+                assert!(app.world().resource::<RunSave>().checkpoint().is_some());
+                assert_eq!(app.world().actor_data::<AttributeRanks>(), &ranks_before);
+                assert!(
+                    app.world()
+                        .resource::<QuestJournal>()
+                        .is_complete(REST_BEFORE_THE_RELAY)
+                );
+            }
+            (true, false) => {
+                // Plain Sleep must not report a saved checkpoint and must retire the tip.
+                crate::headless_harness::sleep_through_menu(
+                    &mut app,
+                    TENT_BED_APPROACH,
+                    "tent cot",
+                    crate::headless_harness::SleepMenuChoice::Sleep,
+                );
+                assert_eq!(
+                    app.world().resource::<SaveNotice>().text,
+                    Some("A new day dawns.")
+                );
+                assert!(app.world().resource::<RunSave>().checkpoint().is_none());
+                assert!(!rest_tip_visible(&app));
+                assert!(
+                    app.world()
+                        .resource::<QuestJournal>()
+                        .is_complete(REST_BEFORE_THE_RELAY)
+                );
+            }
+            _ => {}
+        }
+    }
+
+    // Replacing an active session with an earlier pre-rest checkpoint clears
+    // the tip and leaves the quest unstarted until the beacon is restored again.
+    let mut rollback_app = playing_game();
+    crate::headless_harness::sleep_through_menu(
+        &mut rollback_app,
+        TENT_BED_APPROACH,
+        "tent cot",
+        crate::headless_harness::SleepMenuChoice::SleepAndSave,
+    );
+    restore_beacon_via(&mut rollback_app, BeaconRoute::NemiAfterMeeting);
+    tap_key(&mut rollback_app, KeyCode::Escape, "");
+    rollback_app.update();
+    wait_for_level_banner_to_finish(&mut rollback_app);
+    assert!(rest_tip_visible(&rollback_app));
+    reload_current_checkpoint(&mut rollback_app);
+    assert_eq!(
+        rollback_app
+            .world()
+            .resource::<QuestJournal>()
+            .status(REST_BEFORE_THE_RELAY),
+        None
+    );
+    assert!(
+        !rest_tip_visible(&rollback_app),
+        "loading an earlier pre-rest checkpoint must clear the tip"
+    );
+}
