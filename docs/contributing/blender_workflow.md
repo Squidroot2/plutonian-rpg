@@ -627,6 +627,39 @@ write a small RON recipe such as:
   with a socket-local offset in Bevy coordinates and an optional sampled clip.
   Supply `direction` to turn an effect's local `+Z` in socket space,
   or `scale` to adjust its uniform size.
+- An `Actor` shot can also stage world-rooted `companions` beside the rig,
+  for multi-actor poses under the same outpost lighting:
+
+  ```ron
+  companions: [(
+      model: "vellik",
+      offset: (0.0, 0.0, 2.25),
+      yaw_degrees: 180.0,
+      node_rotations: {"Vellik Crown": (15.0, 0.0, 0.0)},
+  )]
+  ```
+
+  Each companion resolves `model` like a recipe model
+  (a registry stem, an asset path, or a local GLB path).
+  `offset` is required and places the companion relative to the actor origin in Bevy metres (`Y` up).
+  `yaw_degrees` is optional (default `0.0`)
+  and rotates the companion's local `+Z` around `Y`.
+  An optional `pose` samples one named clip at a zero-based 24 fps frame,
+  applied through the same sampled-pose path as an effect pose.
+  Optional `node_rotations` maps a node name to Euler degrees (`XYZ`, `[x, y, z]`)
+  and replaces that node's local rotation once the scene is ready,
+  for procedural parts that have no clip of their own,
+  such as leaning `Vellik Crown` forward with a positive `X` rotation toward local `+Z`.
+  Companions require an `Actor` mount
+  and finite offsets, yaws, poses, and node rotations;
+  other mounts and non-finite fields are rejected when the recipe is read.
+  The [pet-vellik recipe](previews/pet-vellik.ron) stages `plutonian` playing `PetVellik`
+  beside a `vellik` at the `PET_VELLIK` stance offset and facing,
+  with the crown leaned forward on the contact shot.
+  Run it with
+  `cargo run --locked --features smoke --bin plutonian-art-preview -- docs/contributing/previews/pet-vellik.ron contact`.
+  See the [contact shot](../design/images/pet-vellik-contact.jpg),
+  with the player's hand on the lowered shield head and the crown leaned forward.
 
 ## In-engine creature previews
 

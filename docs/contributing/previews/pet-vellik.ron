@@ -1,0 +1,37 @@
+#![enable(implicit_some)]
+
+(
+    shots: {
+        "before": (
+            mount: Actor,
+            view: Cone,
+            pose: (clip: "Idle", frame: 1),
+            companions: [(
+                model: "vellik",
+                offset: (0.0, 0.0, 2.25),
+                yaw_degrees: 180.0,
+            )],
+        ),
+        "contact": (
+            mount: Actor,
+            view: Cone,
+            pose: (clip: "PetVellik", frame: 27),
+            companions: [(
+                model: "vellik",
+                offset: (0.0, 0.0, 2.25),
+                yaw_degrees: 180.0,
+                node_rotations: {"Vellik Crown": (15.0, 0.0, 0.0)},
+            )],
+        ),
+        "recovery": (
+            mount: Actor,
+            view: Cone,
+            pose: (clip: "PetVellik", frame: 54),
+            companions: [(
+                model: "vellik",
+                offset: (0.0, 0.0, 2.25),
+                yaw_degrees: 180.0,
+            )],
+        ),
+    },
+)
