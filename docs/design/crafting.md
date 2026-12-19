@@ -35,7 +35,7 @@ Recipes live in a catalog, like the game's other authored data.
 A recipe names its ingredient items and quantities
 and the item it produces.
 Crafting is deterministic:
-with the recipe known, the ingredients in hand,
+with the recipe available, the required ingredients in hand,
 and a station in reach, crafting always succeeds.
 There are no success rolls and no failure states.
 
@@ -45,8 +45,10 @@ a background can also grant one at creation,
 the way starting Powers are granted (see `backgrounds.md`).
 The set of known recipes is saved,
 the way known Powers are.
-Learning a recipe is content, not progression:
-no attribute gates it and no skill raises it.
+Recipes have no ranks of their own.
+An authored recipe can also require a confirmed [perk rank](skill-trees.md#noncombat-and-content-access)
+for access through the shared `HasSkill` check.
+Keep the tutorial recipes available to every build.
 
 ## Ammunition
 
@@ -92,12 +94,11 @@ Remedy strength is tuned so that preparation is the
 cheaper, slower answer and Heal stays the on-demand one;
 the exact values live in the item and recipe catalogs.
 
-Whether crafting efficiency — remedies above all —
-should improve with investment in a future skill tree
-is an open question, left to the skill-tree design.
-Crafting does not depend on its answer:
-efficiency is a tuning value the tree could later modify,
-not a mechanism crafting waits for.
+[Noncombat perks](skill-trees.md#noncombat-and-content-access) can improve crafting efficiency.
+For instance, a perk could reduce the ingredients needed for a batch of remedies.
+Show the adjusted requirements at the station
+and use the same quantities when checking and consuming ingredients.
+The effect is deterministic so the player can plan supplies before leaving camp.
 
 ## Utility items
 

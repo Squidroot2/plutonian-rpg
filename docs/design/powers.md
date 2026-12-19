@@ -117,10 +117,9 @@ Casting works with weapons drawn.
 There is no stance requirement,
 no holstering, and no penalty
 for holding a weapon.
-Identity between weapon builds,
-hybrids, and Power builds comes
-from the attribute economy,
-not from friction:
+Build identity comes from attribute investment
+and the [perks](skill-trees.md) a player chooses.
+Holding a staff grants no casting bonus on its own.
 
 - Attribute points are scarce
   and zero-sum — points per level
@@ -172,11 +171,16 @@ is parameterized by a weapon's profile.
   and Cast is consulted in play —
   the categories are separate
   contexts for the same key.
+- Use the effective Uumma cost after any perk or status modifiers
+  for the displayed price and the check to start casting.
+  Keep that price for the duration of the cast.
+  A discount never waives minimum Focus.
 - On completion of the cast time,
   the Power's effect happens
   and its Uumma cost is paid —
-  cost on completion, as a reload
-  pays its pouch on completion.
+  a next-cast discount is consumed with that payment.
+  Cancellation preserves the charge
+  (see the [Battlemage example](skill-trees.md#a-possible-staff-interaction)).
 - Cast time is divided by
   the Agility weapon-speed
   derivation (see `attributes.md`) —
@@ -302,7 +306,7 @@ the same mechanism.
   the icon stays visible at full Uumma
   when the pool bars fade out,
   and greys out whenever current Uumma
-  is below the active Power's cost.
+  is below the active Power's effective cost.
 - The Character tab shows Focus
   like every other attribute,
   and Cast appears in the keybind

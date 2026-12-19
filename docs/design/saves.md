@@ -14,8 +14,8 @@ from it; it does not serialize the live Bevy world.
   offering both choices once the stores hand-in earns the guest room.
 - **Sleep** changes the live day and world but leaves the checkpoint and files unchanged.
   Only a successful **Sleep and Save** replaces the checkpoint.
-- Either choice may allocate banked attribute points during that rest
-  (see [attributes](attributes.md)).
+- Either choice may allocate banked [attribute points](attributes.md)
+  and [skill points](skill-trees.md) in a shared draft.
   Only a successful sleep commits an allocation,
   and only **Sleep and Save** captures it in a checkpoint.
 - Each bed save creates a separate file with no fixed save count.
@@ -69,9 +69,10 @@ rather than storing a checkpoint per bed.
 - The checkpoint bed's stable identity, resolved to its Area and arrival pose on load.
 - Quest journal state, encoded through stable quest and objective identifiers.
 - Player inventory and equipment.
-  Attribute progression and experience record the morning state:
-  the ranks and remaining banked points confirmed by that night's allocation,
-  and the XP and level projected from any quest the rest completed.
+  Progression records the confirmed morning attribute and perk ranks,
+  unspent attribute points and the XP and level projected from any quest the rest completed.
+  The level and purchased ranks determine the unspent skill balance.
+  Active status effects are omitted.
 - Learned Powers, the active Power, and known recipe IDs.
 - The equipped consumable kind, even when its bag stack is empty.
   Its quantity is stored only in the bag.
@@ -272,23 +273,22 @@ so the allocation a player confirms is the allocation the morning
    On a journal clone, record the rest and apply any pending completion XP
    to copies of the player's experience and progression.
    This yields the projected quest outcome, level, surplus XP,
-   and unspent balance — banked points plus points for every level
-   the rest's XP crosses — without changing the live journal, XP, level,
+   and both unspent balances, including attribute points for each new level
+   and a skill point for each new even level,
+   without changing the live journal, XP, level,
    points, or ranks and without firing a celebration.
    Today the **Sleep and Save** snapshot already projects the rest this way;
    plain **Sleep** now projects it too, before committing anything live.
 
 3. **Allocate, or proceed directly.**
-   If the projected unspent balance is positive,
+   If either projected balance has points,
    present the one allocation screen for the chosen action
-   (the draft, preview, undo, reset, confirm, **Spend Later**, and cancel
-   rules are in [attributes](attributes.md)).
-   A zero projected balance skips the screen entirely.
+   with [Attributes](attributes.md) and [Skills](skill-trees.md) tabs.
+   Skip the screen only when both balances are empty.
    **Cancel** discards the draft and the projection
    and returns to the bed choices with nothing changed.
-   **Confirm** and **Spend Later** select the ranks and remaining balance
-   to commit — the drafted ranks, or the starting ranks with
-   the full projected balance banked, respectively.
+   **Confirm** selects the proposed ranks and remaining balances on both tabs.
+   **Spend Later** keeps the starting ranks and banks both projected balances in full.
    The screen is ordinary gameplay UI:
    tutorial tips being off never hides it.
 
@@ -325,7 +325,7 @@ so the allocation a player confirms is the allocation the morning
    Apply the determined turnover live to resident entities and absent records.
    This completes the plain-**Sleep** commit from step 5,
    and for **Sleep and Save** it happens only after the successful write:
-   the meal is cleared and pools rederive from the confirmed ranks,
+   the meal and active status effects clear and pools rederive from the confirmed ranks,
    every living actor including the player is restored to full health
    at those maxima, disposable corpses and due areas renew,
    and merchants restock when due.
@@ -354,19 +354,18 @@ while leaving the checkpoint at its earlier state.
 - **A first level, earned during play.**
   The banner and the read-only **Character** tab show the new points banked
   and direct the player to a bed; nothing can be spent in play.
-  At the bed, choosing either sleep action presents the banked balance
+  At the bed, choosing either sleep action presents both banked balances
   on the allocation screen and the chosen sleep commits the outcome.
 - **A level earned by resting.**
   Step 2 projects *Rest Before the Relay*'s completion XP
-  into the same night's budget,
+  into the same night's budgets,
   so the player may allocate those points before the night completes.
   Step 5 commits the quest, XP, level, and allocation once;
   the checkpoint, when saving, is that same morning,
   and loading or rolling back to it replays neither XP nor celebration.
 - **Several banked levels.**
-  Levels banked over many outings accumulate in one balance.
-  Step 3 presents that whole balance plus any rest-earned points
-  as the single budget for one screen — not one screen per level.
+  Step 3 presents accumulated attribute and skill points in separate balances
+  on one screen, including any points earned that night.
 - **Partial spending.**
   **Confirm** after some increases makes those ranks the morning's ranks
   (in the checkpoint, when saving) and banks the unspent remainder
@@ -443,8 +442,9 @@ World and feature plugins construct the checkpoint bed's Area,
 spawn the player at its authored arrival pose, and rebuild the rest of the session.
 Loading waits for that Area's scenes, colliders and grounding before play resumes;
 actors, absent Area records and quest effects are restored from the same checkpoint.
-Restoration installs the checkpoint's confirmed ranks and banked points directly:
-it offers no allocation screen, queues no rest XP again,
+Restoration installs the checkpoint's confirmed ranks,
+rebuilds permanent capabilities and restores both balances without active statuses.
+It offers no allocation screen, queues no rest XP again,
 and replays no level celebration for the level that morning earned.
 
 When the player becomes `Dead`, the shared death animation plays and the game enters `GameOver`,
@@ -527,7 +527,9 @@ Dead consequential corpses with unlooted stacks add an entry
 to the separate encounter-keyed corpse loot map.
 The journal also records which quest actions occurred
 and the tracked quest IDs in tracking order.
-Progression records attribute ranks, level, and unspent points.
+Progression records attribute ranks, level, unspent attribute points
+and confirmed perk ranks keyed by stable skill ID.
+Validate those ranks against the catalog, earned budget, attributes and connected paths.
 The `experience` object includes the player's XP and contribution credits.
 The required `meal` field is `null` when the day's meal is still available.
 An active meal means the day's meal is spent

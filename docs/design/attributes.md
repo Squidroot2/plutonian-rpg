@@ -18,7 +18,8 @@ baseline in both directions.
 
 The player starts at character level 1 with zero unspent points.
   Each level
-gained grants attribute points to a shared pool.
+gained grants points to a pool shared by the seven attributes.
+[Orbit skill points](skill-trees.md) have a separate balance.
   How many points a
 level grants is progression tuning;
 it lives in the progression code
@@ -56,25 +57,21 @@ NPC ranks come from the catalog and are not allocated at beds.
 After the player chooses **Sleep** or **Sleep and Save** at a bed,
 the game projects that rest's effects (see the order of a night
 in [saves](saves.md)).
-If the projected unspent balance is positive,
+If either projected balance has unspent points,
 it presents one allocation screen for the chosen action,
 keeping that action visible so the player knows whether the night will save.
-If the projected balance is zero, there is no screen
-and the chosen sleep proceeds directly.
-The projected balance is the night's single budget:
-it includes points banked from earlier levels,
-several banked levels together,
-and any points from a level earned by a quest completed by this rest —
-currently *Rest Before the Relay* —
-so a level earned by resting can be allocated that same night.
+If both balances are zero, the chosen sleep proceeds directly.
+The **Attributes** and **Skills** tabs share one draft.
+Each balance includes its banked points and any earned by the projected rest,
+so a level gained through *Rest Before the Relay* can fund both tabs that night.
 Either sleep choice offers the screen;
 at a bed without a save choice it simply offers it before plain **Sleep**.
 
 The screen edits a draft that is separate from the character.
-Proposed increases change neither the confirmed ranks or point balance,
-nor derived capabilities, pools, or equipment eligibility,
-and they are never written to a save.
-Each projected point can raise one proposed rank by one,
+Proposed attributes count toward draft perk requirements immediately.
+They leave live ranks, balances, derived capabilities, pools and equipment eligibility unchanged.
+The draft never enters a save.
+Each attribute point can raise one proposed attribute rank by one,
 up to the rank cap,
 and the screen explains when an increase is unavailable
 because the rank is capped or the draft budget is empty.
@@ -86,17 +83,17 @@ nor promises meal-boosted pools in the morning:
 morning pools are derived from the ranks confirmed for that morning,
 with the meal cleared.
 
-Reversing a proposed increase undoes only increases made in this draft;
-a proposed rank cannot fall below the rank the player started the night with.
-**Reset** discards every draft increase,
-restoring the starting ranks and the full projected budget for this rest only;
-it never refunds ranks confirmed in an earlier rest.
+An undo can only reverse a proposed increase.
+If lowering an attribute would invalidate a perk,
+block the undo and identify the dependent perk.
+**Reset All** discards proposals on both tabs together,
+restoring the starting ranks and both projected balances.
 **Confirm** applies the draft as it stands,
-whether it spends some, all, or none of the budget,
+whether it spends some, all, or none of either budget,
 and carries any remainder forward as banked points.
 **Spend Later** is the explicit no-spending route:
 it discards every draft increase, even after editing,
-keeps the starting ranks and the full projected balance banked,
+keeps the starting ranks and both projected balances banked in full,
 and continues the chosen sleep action without returning to the bed choices.
 A player on a no-spending challenge can therefore bank points across
 many levels, sleep and save repeatedly, load, and continue after death
@@ -118,7 +115,7 @@ Confirmed increases take effect only when the sleep commits:
 plain **Sleep** commits them to the live character as part of the night,
 while **Sleep and Save** captures them in the checkpoint and commits them
 live only after the write succeeds (see [saves](saves.md)).
-At that commit the ranks and the remaining balance change together,
+At that commit the attribute and skill ranks and both balances change together,
 capabilities resynchronize from the new ranks,
 and morning pools derive from them.
 Allocation only raises ranks,
@@ -325,7 +322,7 @@ they have yet to qualify for.
 - Keep ranks, inventory, and equipment on their owning actor.
   The player also owns character level and unspent points.
   Grant
-  points for each newly reached level and record the new level in the same
+  attribute points for each newly reached level and record the new level in the same
   operation.
   Repeated or older levels award zero points.
   Check the projected point balance and rank cap
@@ -408,20 +405,20 @@ The shared recovery system continues to query `Health` and
 
 Gate progression updates to `GameState::Playing`.
   The Character tab submits no spend request:
-it only displays confirmed ranks, the banked balance,
+it only displays confirmed ranks, both banked balances,
 and next-rank previews for planning.
   The allocation screen for a pending rest likewise submits no live change;
 it produces a draft outcome — confirm, spend later, or cancel —
-against the projected balance for that night.
+against the projected balances for that night.
   At commit time, verify that the target is still the current living player,
 that the selected bed and sleep action are still valid,
-and that the draft is within the projected budget and rank caps.
-  Then apply the confirmed ranks, the remaining balance,
+and that the draft respects both budgets, rank caps, perk requirements and connectivity.
+  Then apply the confirmed ranks, the remaining balances,
 and the projected XP and journal outcome together
 at the sleep commit point described in [saves](saves.md):
 live for plain **Sleep**, and only after a successful write
 for **Sleep and Save**.
-  **Spend Later** commits the starting ranks and the full projected balance;
+  **Spend Later** commits the starting ranks and both full projected balances;
 cancel and failed commits apply nothing.
   The XP system commits its resulting absolute level during play
 and grants points only for newly reached levels;
@@ -487,8 +484,8 @@ starts with a consistent bag and equipped set.
   confirmed ranks and banked points, gear
   transfers on load, combat death rollback of plain-**Sleep** allocations
   to the checkpoint, and fall recovery preserving live allocations.
-- Use renderer-free Bevy apps to test drafting against one projected
-  budget, undoing and reallocating, reset, partial confirmation,
+- Use renderer-free Bevy apps to test drafting against both projected
+  budgets, undoing and reallocating, Reset All, partial confirmation,
   **Spend Later** after editing, and cancel isolation;
   cover several banked levels, the last point, capped ranks,
   a completely unspendable balance, and invalid requests rejecting the commit.
