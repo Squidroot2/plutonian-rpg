@@ -1491,7 +1491,7 @@ def rebuild_worm_nest():
 
 
 def rebuild_training_ground():
-    """Update the Barracks training ground escarpments and fixtures in both outpost scenes."""
+    """Update the Barracks training ground escarpments, fissure, and fixtures in both outpost scenes."""
     bpy.context.preferences.filepaths.save_version = 0
     bpy.context.preferences.filepaths.file_preview_type = 'NONE'
     outpost = str(ROOT / 'art/outpost.blend')
@@ -1502,6 +1502,7 @@ def rebuild_training_ground():
 
     bpy.ops.wm.open_mainfile(filepath=str(ROOT / 'art/collision.blend'))
     training_ground.reposition_escarpments()
+    training_ground.carve_shelf_opening()
     training_ground.clear()
     with bpy.data.libraries.load(outpost, link=False) as (source, target):
         target.objects = [

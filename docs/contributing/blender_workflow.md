@@ -323,31 +323,42 @@ All positions below are Bevy world coordinates in metres on the Surface `Ice she
   `X = -44.5` to `-13.5`, `Z = -36.5` to `-6.5` (`31 m × 31 m`),
   framed by repositioned ice escarpments on the south (`Z >= -5.4`), north (`Z <= -37.6`), and west cliff backing (`X <= -45.5`)
   without encroaching on the Barracks, Family home, Workshop, caravan road, North Trail, or Worm Nest south ridge.
-- **Reserved widening fissure corridor** (left continuous and walkable until #729 carves the crossings):
-  `X = -34.0` to `-22.0`, `Z = -30.0` to `-13.0` (no solid fixtures inside `X = -34.5` to `-21.5`, `Z = -30.5` to `-12.5`).
-  - **Narrow crossing (south, westbound)**:
-    takeoff threshold at `(-22.6, -16.5)`,
-    reserved narrow span `X = -27.5` to `-23.5` along `Z = -16.5`,
-    broad west landing `X = -28.0` to `-43.5`, `Z = -13.5` to `-19.5` (threshold at `(-29.4, -16.5)`).
+- **Widening ice fissure** (carved cleanly out of both top and bottom faces of `Ice shelf` in `art/outpost.blend` and `art/collision.blend`, with vertical two-strata walls `2.55 m` deep and a flat catch floor from `Z = -29.8` to `-15.6`):
+  shared Rust crossing bounds live in [`src/world/training_ground.rs`](../../src/world/training_ground.rs).
+  - **Narrow crossing (south, westbound, `NARROW_CROSSING`)**:
+    uniform `3.0 m` open span (`X = -27.0` to `-24.0`, `Z = -18.5` to `-14.5`, centerline `Z = -16.5`),
+    tuned so a walking jump clears comfortably with timing margin;
+    takeoff threshold pad at `(-22.6, -16.5)` (`takeoff` zone `X = -24.0` to `-20.5`),
+    broad west landing pad at `(-28.4, -16.5)` (`landing` zone `X = -36.0` to `-27.0`, `Z = -19.5` to `-13.5`).
   - **Far-bank route**:
     northbound corridor `X = -35.0` to `-43.5`, `Z = -16.5` to `-26.5` (flush stepping slabs along `X = -39.5`),
-    turning east into a `9.5 m` straight sprint run-up (`X = -43.5` to `-34.0` along `Z = -26.5`).
-  - **Wide crossing (north, eastbound return)**:
-    takeoff threshold at `(-35.2, -26.5)`,
-    reserved wide span `X = -34.0` to `-22.0` along `Z = -26.5`,
-    broad east return landing `X = -21.5` to `-12.5`, `Z = -22.5` to `-30.5` (threshold at `(-20.6, -26.5)`),
+    turning east into a `10.1 m` straight sprint run-up (`X = -43.5` to `-33.4` along `Z = -26.5`).
+  - **Wide crossing (north, eastbound return, `WIDE_CROSSING`)**:
+    uniform `10.8 m` open span (`X = -33.4` to `-22.6`, `Z = -28.5` to `-24.5`, centerline `Z = -26.5`),
+    tuned so ordinary run jumps (both shipped `4.0 m/s` and `#187` reference `5.0 m/s`) fall short onto the catch floor
+    while forward sprint jumps (both shipped `8.0 m/s` and `#187` reference `7.0 m/s`) land reliably with timing margin;
+    takeoff threshold pad at `(-34.8, -26.5)` (`takeoff` zone `X = -38.5` to `-33.4`),
+    broad east return landing pad at `(-21.2, -26.5)` (`landing` zone `X = -22.6` to `-13.5`, `Z = -30.5` to `-22.5`),
     with return slabs angling southeast straight back to Orren at `(-4.22, -11.23)`.
+  - **Walkable south return slope (`FISSURE_RETURN_SLOPE`)**:
+    rises smoothly along `X = -26.8` to `-24.2` from the catch floor at `Z = -15.6` (`-2.55 m`)
+    to shelf height at `Z = -10.5` (`5.1 m` run, `~26.6°`, `normal.y ≈ 0.894`, `1.0 m` north of the south bypass),
+    allowing a harmless walk back after missing either crossing without damage or emergency respawn.
 - **Walkable bypasses around the exercise**:
-  south bypass along `Z = -9.5` (`X = -15.5` to `-40.5`, passing behind the Barracks gear bench at `(-12.95, -10.15)`),
-  and north bypass along `Z = -33.5` (`X = -15.5` to `-40.5`).
-- **Watch lighting**:
-  five restrained amber lamp fixtures named `Training trim watch lamp`
-  at `(-4.8, -14.6)`, `(-20.8, -12.0)`, `(-44.1, -13.0)`, `(-44.1, -30.5)`, and `(-14.8, -31.1)`
-  bind runtime `PointLight`s in `fixture_light` (`src/world/world.rs`).
+  south bypass along `Z = -9.5` (`X = -15.5` to `-39.5`, passing behind the Barracks gear bench at `(-12.95, -10.15)`),
+  and north bypass along `Z = -33.5` (`X = -15.5` to `-39.5`).
+- **Watch lighting and ceramic markers**:
+  eight restrained amber lamp fixtures named `Training trim watch lamp`
+  at `(-4.8, -14.6)`, `(-23.1, -13.7)`, `(-29.2, -19.4)`, `(-42.8, -22.0)`, `(-34.3, -23.6)`, `(-21.7, -29.4)`, `(-27.8, -10.9)`, and `(-14.8, -31.1)`
+  bind runtime `PointLight`s in `fixture_light` (`src/world/world.rs`),
+  paired with five worn ceramic guide posts flanking the opposite edges of both crossings and the return slope mouth
+  plus non-solid fractured ice lips and shoulder slabs.
 
 See the [approach views](../design/images/watch-training-ground-approach.jpg),
 [yard space and south bypass views](../design/images/watch-training-ground-space.jpg),
-and [far-bank run-up and return views](../design/images/watch-training-ground-return.jpg).
+[far-bank run-up and return views](../design/images/watch-training-ground-return.jpg),
+[fissure crossing views](../design/images/watch-training-ground-fissure-crossings.jpg),
+and [fissure widening and return slope views](../design/images/watch-training-ground-fissure-recovery.jpg).
 
 ## Listening Flats Bat Cave
 
