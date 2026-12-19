@@ -121,8 +121,8 @@ impl InteriorFraming {
     }
 }
 
-/// Starting field of view for an Actor shot that does not name
-/// `fov_degrees`: the `Front` preset's, matching the default Actor view.
+/// Field of view for the `Front` preset and for an Actor shot whose
+/// custom camera does not name `fov_degrees`.
 pub(super) const DEFAULT_ACTOR_FOV_DEGREES: f32 = 35.0;
 
 fn default_actor_fov_degrees() -> f32 {
@@ -374,7 +374,11 @@ impl View {
                 Vec3::new(-0.09, 1.1, 0.43),
                 33.0,
             ),
-            Self::Front => (Vec3::new(1.5, 1.6, 3.3), Vec3::new(0.0, 1.1, 0.2), 35.0),
+            Self::Front => (
+                Vec3::new(1.5, 1.6, 3.3),
+                Vec3::new(0.0, 1.1, 0.2),
+                DEFAULT_ACTOR_FOV_DEGREES,
+            ),
             Self::Shoulder => (
                 Vec3::new(-1.88, 1.71, -2.56),
                 Vec3::new(-0.2, 1.28, 0.72),
