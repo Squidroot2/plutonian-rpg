@@ -592,6 +592,242 @@ pub(crate) fn test_skills() -> &'static Skills {
     })
 }
 
+/// Spacing between auto-placed synthetic nodes, in layout units.
+/// Exceeds [`MIN_NODE_SEPARATION`] so default placement never overlaps.
+#[cfg(test)]
+const TEST_AUTO_SPACING: f32 = 3.0;
+
+/// One attribute minimum for a synthetic rank.
+#[cfg(test)]
+pub(crate) fn test_requirement(attribute: AttributeId, minimum: u8) -> AttributeRequirement {
+    AttributeRequirement { attribute, minimum }
+}
+
+/// One unconditional percentage modifier for a synthetic rank.
+#[cfg(test)]
+pub(crate) fn test_modifier(target: SkillModifierTarget, group: &str, percent: i32) -> SkillEffect {
+    SkillEffect::Modifier {
+        target,
+        group: ContentId::new(group),
+        percent,
+        conditions: Vec::new(),
+    }
+}
+
+/// One conditional percentage modifier for a synthetic rank.
+#[cfg(test)]
+pub(crate) fn test_conditional_modifier(
+    target: SkillModifierTarget,
+    group: &str,
+    percent: i32,
+    conditions: Vec<SkillCondition>,
+) -> SkillEffect {
+    SkillEffect::Modifier {
+        target,
+        group: ContentId::new(group),
+        percent,
+        conditions,
+    }
+}
+
+/// Mutably borrow one synthetic skill by ID, for negative validation tests
+/// that mutate constructed data instead of editing fixture text.
+#[cfg(test)]
+pub(crate) fn test_skill_mut<'a>(skills: &'a mut Skills, id: &str) -> &'a mut SkillDefinition {
+    let wanted = ContentId::new(id);
+    skills
+        .skills
+        .iter_mut()
+        .find(|skill| skill.id == wanted)
+        .expect("synthetic skill exists")
+}
+
+/// Builder for one synthetic skill definition. The name defaults to the ID
+/// and the description to a generic sentence, so a caller specifies only
+/// the position (when layout matters) and the ranks it cares about.
+#[cfg(test)]
+pub(crate) struct SkillBuilder {
+    id: ContentId,
+    name: String,
+    description: String,
+    position: Option<SkillPosition>,
+    ranks: Vec<SkillRank>,
+}
+
+#[cfg(test)]
+impl SkillBuilder {
+    pub(crate) fn new(id: &str) -> Self {
+        Self {
+            id: ContentId::new(id),
+            name: id.to_string(),
+            description: "Synthetic test perk.".to_string(),
+            position: None,
+            ranks: Vec::new(),
+        }
+    }
+
+    /// Place this node explicitly, for layout and overlap tests.
+    /// Skills without a position get the catalog builder's auto-placement.
+    pub(crate) fn position(mut self, x: f32, y: f32) -> Self {
+        self.position = Some(SkillPosition { x, y });
+        self
+    }
+
+    /// Append one rank with the given requirements and effects.
+    pub(crate) fn rank(
+        mut self,
+        requirements: Vec<AttributeRequirement>,
+        effects: Vec<SkillEffect>,
+    ) -> Self {
+        let description = format!("Rank {}.", self.ranks.len() + 1);
+        self.ranks.push(SkillRank {
+            description,
+            requirements,
+            effects,
+        });
+        self
+    }
+
+    pub(crate) fn build(self, fallback_position: SkillPosition) -> SkillDefinition {
+        SkillDefinition {
+            id: self.id,
+            name: self.name,
+            description: self.description,
+            position: self.position.unwrap_or(fallback_position),
+            ranks: self.ranks,
+        }
+    }
+}
+
+/// Builder for a synthetic [`Skills`] catalog. Defaults to a valid centre
+/// at the origin and auto-places skills without an explicit position on a
+/// spaced row clear of the centre, so callers specify only the groups,
+/// skills, centre links, and links their test cares about.
+#[cfg(test)]
+pub(crate) struct SkillsBuilder {
+    centre: SkillPosition,
+    centre_links: Vec<ContentId>,
+    modifier_groups: Vec<ModifierGroupDefinition>,
+    skills: Vec<SkillDefinition>,
+    links: Vec<SkillLink>,
+    next_auto_x: f32,
+    next_auto_y: f32,
+}
+
+#[cfg(test)]
+impl SkillsBuilder {
+    pub(crate) fn new() -> Self {
+        Self {
+            centre: SkillPosition { x: 0.0, y: 0.0 },
+            centre_links: Vec::new(),
+            modifier_groups: Vec::new(),
+            skills: Vec::new(),
+            links: Vec::new(),
+            next_auto_x: TEST_AUTO_SPACING,
+            next_auto_y: TEST_AUTO_SPACING,
+        }
+    }
+
+    pub(crate) fn centre(mut self, x: f32, y: f32) -> Self {
+        self.centre = SkillPosition { x, y };
+        self
+    }
+
+    /// Declare an uncapped modifier group.
+    pub(crate) fn modifier_group(
+        mut self,
+        id: &str,
+        target: SkillModifierTarget,
+        policy: ModifierPolicy,
+    ) -> Self {
+        self.modifier_groups.push(ModifierGroupDefinition {
+            id: ContentId::new(id),
+            target,
+            policy,
+            min_percent: None,
+            max_percent: None,
+        });
+        self
+    }
+
+    /// Declare a modifier group clamped to `min_percent..=max_percent`.
+    pub(crate) fn capped_modifier_group(
+        mut self,
+        id: &str,
+        target: SkillModifierTarget,
+        policy: ModifierPolicy,
+        min_percent: i32,
+        max_percent: i32,
+    ) -> Self {
+        self.modifier_groups.push(ModifierGroupDefinition {
+            id: ContentId::new(id),
+            target,
+            policy,
+            min_percent: Some(min_percent),
+            max_percent: Some(max_percent),
+        });
+        self
+    }
+
+    pub(crate) fn centre_link(mut self, id: &str) -> Self {
+        self.centre_links.push(ContentId::new(id));
+        self
+    }
+
+    pub(crate) fn centre_links(mut self, ids: &[&str]) -> Self {
+        for id in ids {
+            self.centre_links.push(ContentId::new(id));
+        }
+        self
+    }
+
+    pub(crate) fn link(mut self, from: &str, to: &str) -> Self {
+        self.links.push(SkillLink {
+            from: ContentId::new(from),
+            to: ContentId::new(to),
+        });
+        self
+    }
+
+    /// Add one skill, auto-placing it when it carries no explicit position.
+    pub(crate) fn skill(mut self, skill: SkillBuilder) -> Self {
+        let definition = if let Some(position) = skill.position {
+            skill.build(position)
+        } else {
+            let fallback = SkillPosition {
+                x: self.next_auto_x,
+                y: self.next_auto_y,
+            };
+            self.next_auto_x += TEST_AUTO_SPACING;
+            skill.build(fallback)
+        };
+        self.skills.push(definition);
+        self
+    }
+
+    /// Assemble the catalog without validating it, for malformed-fixture
+    /// tests that assert on [`Skills::validate`] or
+    /// `SkillModifiers::derive` errors themselves.
+    pub(crate) fn build(self) -> Skills {
+        Skills {
+            centre: self.centre,
+            centre_links: self.centre_links,
+            modifier_groups: self.modifier_groups,
+            skills: self.skills,
+            links: self.links,
+        }
+    }
+
+    /// Assemble the catalog and fail loudly unless it validates.
+    pub(crate) fn build_validated(self) -> Skills {
+        let skills = self.build();
+        skills
+            .validate()
+            .expect("synthetic skill catalog built by test builder is valid");
+        skills
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -599,93 +835,84 @@ mod tests {
     /// A small ring owned by these tests, so retuning the shipped
     /// catalog (see #799) cannot break graph or rank assertions here.
     /// The shipped catalog's own validity is pinned by `test_skills`.
+    /// Positions are explicit because the ring test moves and reorders
+    /// the nodes; every other fixture can take the builder's defaults.
     fn synthetic() -> Skills {
-        let skills: Skills = ron::from_str(
-            r#"(
-                centre: (x: 0.0, y: 0.0),
-                centre_links: ["alpha"],
-                modifier_groups: [
-                    (id: "movement_speed", target: MovementSpeed, policy: Additive),
-                    (id: "melee_damage", target: MeleeDamage, policy: Additive),
-                    (id: "ranged_damage", target: RangedDamage, policy: Additive),
-                    (id: "power_cost", target: PowerCost, policy: Additive),
-                ],
-                skills: [
-                    (
-                        id: "alpha",
-                        name: "Alpha",
-                        description: "Centre entry perk.",
-                        position: (x: 0.0, y: 3.0),
-                        ranks: [
-                            (
-                                description: "Rank one.",
-                                requirements: [(attribute: Strength, minimum: 5)],
-                                effects: [Modifier(target: MovementSpeed, group: "movement_speed", percent: 5)],
-                            ),
-                            (
-                                description: "Rank two.",
-                                requirements: [(attribute: Strength, minimum: 10)],
-                                effects: [Modifier(target: MovementSpeed, group: "movement_speed", percent: 10)],
-                            ),
-                        ],
-                    ),
-                    (
-                        id: "beta",
-                        name: "Beta",
-                        description: "Hybrid perk.",
-                        position: (x: 3.0, y: 0.0),
-                        ranks: [(
-                            description: "Rank one.",
-                            requirements: [
-                                (attribute: Strength, minimum: 8),
-                                (attribute: Focus, minimum: 8),
-                            ],
-                            effects: [Modifier(target: MeleeDamage, group: "melee_damage", percent: 5)],
+        SkillsBuilder::new()
+            .centre(0.0, 0.0)
+            .centre_link("alpha")
+            .modifier_group(
+                "movement_speed",
+                SkillModifierTarget::MovementSpeed,
+                ModifierPolicy::Additive,
+            )
+            .modifier_group(
+                "melee_damage",
+                SkillModifierTarget::MeleeDamage,
+                ModifierPolicy::Additive,
+            )
+            .modifier_group(
+                "ranged_damage",
+                SkillModifierTarget::RangedDamage,
+                ModifierPolicy::Additive,
+            )
+            .modifier_group(
+                "power_cost",
+                SkillModifierTarget::PowerCost,
+                ModifierPolicy::Additive,
+            )
+            .skill(
+                SkillBuilder::new("alpha")
+                    .position(0.0, 3.0)
+                    .rank(
+                        vec![test_requirement(AttributeId::Strength, 5)],
+                        vec![test_modifier(
+                            SkillModifierTarget::MovementSpeed,
+                            "movement_speed",
+                            5,
+                        )],
+                    )
+                    .rank(
+                        vec![test_requirement(AttributeId::Strength, 10)],
+                        vec![test_modifier(
+                            SkillModifierTarget::MovementSpeed,
+                            "movement_speed",
+                            10,
                         )],
                     ),
-                    (
-                        id: "gamma",
-                        name: "Gamma",
-                        description: "Far perk.",
-                        position: (x: 0.0, y: -3.0),
-                        ranks: [(
-                            description: "Rank one.",
-                            requirements: [(attribute: Marksmanship, minimum: 5)],
-                            effects: [Modifier(target: RangedDamage, group: "ranged_damage", percent: 5)],
-                        )],
-                    ),
-                    (
-                        id: "delta",
-                        name: "Delta",
-                        description: "Hybrid perk.",
-                        position: (x: -3.0, y: 0.0),
-                        ranks: [(
-                            description: "Rank one.",
-                            requirements: [(attribute: Focus, minimum: 5)],
-                            effects: [Modifier(target: PowerCost, group: "power_cost", percent: -5)],
-                        )],
-                    ),
+            )
+            .skill(SkillBuilder::new("beta").position(3.0, 0.0).rank(
+                vec![
+                    test_requirement(AttributeId::Strength, 8),
+                    test_requirement(AttributeId::Focus, 8),
                 ],
-                links: [
-                    (from: "alpha", to: "beta"),
-                    (from: "beta", to: "gamma"),
-                    (from: "gamma", to: "delta"),
-                    (from: "delta", to: "alpha"),
-                ],
-            )"#,
-        )
-        .expect("synthetic skill graph parses");
-        skills.validate().expect("synthetic skill graph is valid");
-        skills
-    }
-
-    fn skill_mut<'a>(skills: &'a mut Skills, id: &str) -> &'a mut SkillDefinition {
-        let wanted = ContentId::new(id);
-        skills
-            .skills
-            .iter_mut()
-            .find(|skill| skill.id == wanted)
-            .expect("synthetic skill exists")
+                vec![test_modifier(
+                    SkillModifierTarget::MeleeDamage,
+                    "melee_damage",
+                    5,
+                )],
+            ))
+            .skill(SkillBuilder::new("gamma").position(0.0, -3.0).rank(
+                vec![test_requirement(AttributeId::Marksmanship, 5)],
+                vec![test_modifier(
+                    SkillModifierTarget::RangedDamage,
+                    "ranged_damage",
+                    5,
+                )],
+            ))
+            .skill(SkillBuilder::new("delta").position(-3.0, 0.0).rank(
+                vec![test_requirement(AttributeId::Focus, 5)],
+                vec![test_modifier(
+                    SkillModifierTarget::PowerCost,
+                    "power_cost",
+                    -5,
+                )],
+            ))
+            .link("alpha", "beta")
+            .link("beta", "gamma")
+            .link("gamma", "delta")
+            .link("delta", "alpha")
+            .build_validated()
     }
 
     #[test]
@@ -860,23 +1087,27 @@ mod tests {
         let cases: &[(&str, Mutate, &[&str])] = &[
             (
                 "an empty name",
-                |skills| skill_mut(skills, "alpha").name.clear(),
+                |skills| test_skill_mut(skills, "alpha").name.clear(),
                 &["alpha", "name"],
             ),
             (
                 "no ranks",
-                |skills| skill_mut(skills, "alpha").ranks.clear(),
+                |skills| test_skill_mut(skills, "alpha").ranks.clear(),
                 &["alpha", "at least one rank"],
             ),
             (
                 "a rank without requirements",
-                |skills| skill_mut(skills, "alpha").ranks[0].requirements.clear(),
+                |skills| {
+                    test_skill_mut(skills, "alpha").ranks[0]
+                        .requirements
+                        .clear()
+                },
                 &["alpha", "rank 1", "permanent attribute"],
             ),
             (
                 "a rank repeating an attribute",
                 |skills| {
-                    let rank = &mut skill_mut(skills, "alpha").ranks[0];
+                    let rank = &mut test_skill_mut(skills, "alpha").ranks[0];
                     let again = rank.requirements[0];
                     rank.requirements.push(again);
                 },
@@ -884,25 +1115,25 @@ mod tests {
             ),
             (
                 "a requirement below the minimum rank",
-                |skills| skill_mut(skills, "alpha").ranks[0].requirements[0].minimum = 0,
+                |skills| test_skill_mut(skills, "alpha").ranks[0].requirements[0].minimum = 0,
                 &["alpha", "outside"],
             ),
             (
                 "a requirement above the maximum rank",
                 |skills| {
-                    skill_mut(skills, "alpha").ranks[0].requirements[0].minimum = MAX_RANK + 1;
+                    test_skill_mut(skills, "alpha").ranks[0].requirements[0].minimum = MAX_RANK + 1;
                 },
                 &["alpha", "outside"],
             ),
             (
                 "a rank without effects",
-                |skills| skill_mut(skills, "alpha").ranks[0].effects.clear(),
+                |skills| test_skill_mut(skills, "alpha").ranks[0].effects.clear(),
                 &["alpha", "rank 1", "no effects"],
             ),
             (
                 "a zero-percent effect",
                 |skills| {
-                    skill_mut(skills, "alpha").ranks[0].effects[0] = SkillEffect::Modifier {
+                    test_skill_mut(skills, "alpha").ranks[0].effects[0] = SkillEffect::Modifier {
                         target: SkillModifierTarget::MovementSpeed,
                         group: ContentId::new("movement_speed"),
                         percent: 0,
@@ -914,7 +1145,7 @@ mod tests {
             (
                 "an effect percent below the floor",
                 |skills| {
-                    skill_mut(skills, "alpha").ranks[0].effects[0] = SkillEffect::Modifier {
+                    test_skill_mut(skills, "alpha").ranks[0].effects[0] = SkillEffect::Modifier {
                         target: SkillModifierTarget::MovementSpeed,
                         group: ContentId::new("movement_speed"),
                         percent: MIN_MODIFIER_PERCENT - 1,
@@ -925,7 +1156,7 @@ mod tests {
             ),
             (
                 "an empty rank description",
-                |skills| skill_mut(skills, "alpha").ranks[0].description.clear(),
+                |skills| test_skill_mut(skills, "alpha").ranks[0].description.clear(),
                 &["alpha", "rank 1", "description"],
             ),
         ];
@@ -976,7 +1207,7 @@ mod tests {
             (
                 "modifier referencing an unknown group",
                 |skills| {
-                    skill_mut(skills, "alpha").ranks[0].effects[0] = SkillEffect::Modifier {
+                    test_skill_mut(skills, "alpha").ranks[0].effects[0] = SkillEffect::Modifier {
                         target: SkillModifierTarget::MovementSpeed,
                         group: ContentId::new("missing_group"),
                         percent: 5,
@@ -988,7 +1219,7 @@ mod tests {
             (
                 "modifier target disagreeing with its group target",
                 |skills| {
-                    skill_mut(skills, "alpha").ranks[0].effects[0] = SkillEffect::Modifier {
+                    test_skill_mut(skills, "alpha").ranks[0].effects[0] = SkillEffect::Modifier {
                         target: SkillModifierTarget::MeleeDamage,
                         group: ContentId::new("movement_speed"),
                         percent: 5,
@@ -1000,7 +1231,7 @@ mod tests {
             (
                 "repeated condition on one modifier",
                 |skills| {
-                    skill_mut(skills, "alpha").ranks[0].effects[0] = SkillEffect::Modifier {
+                    test_skill_mut(skills, "alpha").ranks[0].effects[0] = SkillEffect::Modifier {
                         target: SkillModifierTarget::MovementSpeed,
                         group: ContentId::new("movement_speed"),
                         percent: 5,
@@ -1012,7 +1243,7 @@ mod tests {
             (
                 "conflicting weapon handedness conditions",
                 |skills| {
-                    skill_mut(skills, "alpha").ranks[0].effects[0] = SkillEffect::Modifier {
+                    test_skill_mut(skills, "alpha").ranks[0].effects[0] = SkillEffect::Modifier {
                         target: SkillModifierTarget::MovementSpeed,
                         group: ContentId::new("movement_speed"),
                         percent: 5,
@@ -1027,7 +1258,7 @@ mod tests {
             (
                 "conflicting weapon kind conditions",
                 |skills| {
-                    skill_mut(skills, "alpha").ranks[0].effects[0] = SkillEffect::Modifier {
+                    test_skill_mut(skills, "alpha").ranks[0].effects[0] = SkillEffect::Modifier {
                         target: SkillModifierTarget::MovementSpeed,
                         group: ContentId::new("movement_speed"),
                         percent: 5,
@@ -1042,7 +1273,7 @@ mod tests {
             (
                 "conflicting weapon handedness and kind conditions",
                 |skills| {
-                    skill_mut(skills, "alpha").ranks[0].effects[0] = SkillEffect::Modifier {
+                    test_skill_mut(skills, "alpha").ranks[0].effects[0] = SkillEffect::Modifier {
                         target: SkillModifierTarget::MovementSpeed,
                         group: ContentId::new("movement_speed"),
                         percent: 5,
