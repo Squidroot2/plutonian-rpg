@@ -4,8 +4,8 @@ use super::outpost;
 pub(crate) use crate::headless_harness::app;
 pub(crate) use crate::headless_harness::step_until;
 use crate::headless_harness::{
-    encounter, gather_pickup, load_session, place_player, placed_pickups, save_at_checkpoint_bed,
-    tap_key, tent_bed,
+    DEFAULT_PLAYER_NAME, encounter, gather_pickup, load_session, place_player, placed_pickups,
+    save_at_checkpoint_bed, tap_key, tent_bed,
 };
 use crate::{
     GameState,
@@ -51,28 +51,54 @@ fn fresh_background_app(background: BackgroundId) -> App {
     step_until(&mut app, 10_000, |world| {
         *world.resource::<State<crate::GameState>>().get() == crate::GameState::Title
     });
-    {
-        let world = app.world_mut();
-        world.resource_mut::<NewPlayerName>().0 = "Smoke".into();
-        world.resource_mut::<NewBackground>().0 = Some(background);
-        world
-            .resource_mut::<NextState<crate::GameState>>()
-            .set(crate::GameState::Loading);
-    }
-    step_until(&mut app, 20_000, |world| {
-        let state = *world.resource::<State<crate::GameState>>().get();
-        assert_ne!(
-            state,
-            crate::GameState::Failed,
-            "loading failed: {:?}",
-            world.resource::<crate::loading::LoadStatus>().error
-        );
-        state == crate::GameState::Playing
-    });
+    app.world_mut().resource_mut::<NewBackground>().0 = Some(background);
+    load_session(&mut app);
     step_until(&mut app, 1_000, |world| {
         world.actor_data::<Player>().grounded
     });
     app
+}
+
+#[test]
+fn explicit_new_player_name_survives_load_session_and_a_checkpoint_reload_restores_it() {
+    let mut app = game();
+    step_until(&mut app, 10_000, |world| {
+        *world.resource::<State<crate::GameState>>().get() == crate::GameState::Title
+    });
+    app.world_mut().resource_mut::<NewPlayerName>().0 = "Explicit Name".into();
+    load_session(&mut app);
+    assert_eq!(
+        app.world().resource::<NewPlayerName>().0,
+        "Explicit Name",
+        "load_session must not overwrite an explicitly set name"
+    );
+    assert_eq!(
+        app.world().actor_data::<crate::player::PlayerName>().0,
+        "Explicit Name"
+    );
+
+    save_at_checkpoint_bed(&mut app);
+    let saved_name = app
+        .world()
+        .resource::<RunSave>()
+        .checkpoint()
+        .expect("bed save must write a checkpoint")
+        .player_name
+        .clone();
+    assert_eq!(saved_name, "Explicit Name");
+
+    // Diverge the live name without saving; reloading the checkpoint
+    // must restore the saved identity, not the live or default name.
+    app.world_mut()
+        .actor_data_mut::<crate::player::PlayerName>()
+        .0 = "Changed Name".into();
+    load_session(&mut app);
+    assert_eq!(
+        app.world().actor_data::<crate::player::PlayerName>().0,
+        "Explicit Name",
+        "a checkpoint reload must restore the checkpoint's saved name"
+    );
+    assert_eq!(app.world().resource::<NewPlayerName>().0, "Explicit Name");
 }
 
 #[test]
@@ -715,19 +741,7 @@ fn assert_holstered_follows_spine_and_clears_running_arm(item: ItemKind, holster
 
 #[test]
 fn sleeping_heals_in_place_until_disposable_encounters_are_due_for_renewal() {
-    let mut app = game();
-    step_until(&mut app, 10_000, |world| {
-        *world.resource::<State<GameState>>().get() == GameState::Title
-    });
-    app.world_mut()
-        .resource_mut::<crate::player::NewPlayerName>()
-        .0 = "Test Player".into();
-    app.world_mut()
-        .resource_mut::<NextState<GameState>>()
-        .set(GameState::Loading);
-    step_until(&mut app, 20_000, |world| {
-        *world.resource::<State<GameState>>().get() == GameState::Playing
-    });
+    let mut app = playing_game();
     let worm_id = EncounterId::Added(crate::content::ContentId::new("near_trail_worm"));
     let wounded_id = EncounterId::Added(crate::content::ContentId::new("far_trail_worm"));
     let relay_id = EncounterId::Added(crate::content::ContentId::new("relay_roach"));
@@ -840,7 +854,6 @@ fn gathered_tuber_plants_stay_gathered_across_a_save_and_return_when_the_basin_r
     let mut app = playing_game();
     let world = app.world_mut();
     world.insert_resource(crate::save::SaveSlot::open(Some(directory.clone())));
-    world.actor_data_mut::<crate::player::PlayerName>().0 = "Tuber Test".into();
     let plants = tuber_plant_ids(world);
     assert!(!plants.is_empty(), "South Basin must grow tuber plants");
     let gathered = u32::try_from(plants.len()).expect("plant counts fit in u32");
@@ -1178,19 +1191,17 @@ fn gather_plant(app: &mut App, id: crate::content::ContentId) {
 
 #[test]
 fn bed_save_death_and_reload_restore_the_world() {
-    let mut app = game();
-    step_until(&mut app, 10_000, |world| {
-        *world.resource::<State<GameState>>().get() == GameState::Title
-    });
-    app.world_mut()
-        .resource_mut::<crate::player::NewPlayerName>()
-        .0 = "Test Player".into();
-    app.world_mut()
-        .resource_mut::<NextState<GameState>>()
-        .set(GameState::Loading);
-    step_until(&mut app, 20_000, |world| {
-        *world.resource::<State<GameState>>().get() == GameState::Playing
-    });
+    let mut app = playing_game();
+    let spawned_name = app
+        .world()
+        .actor_data::<crate::player::PlayerName>()
+        .0
+        .clone();
+    assert!(
+        crate::player::PlayerName::valid(&spawned_name),
+        "a fresh playing_game session must spawn a valid player name"
+    );
+    assert_eq!(spawned_name, DEFAULT_PLAYER_NAME);
     prepare_saved_state(&mut app);
     let world = app.world_mut();
     assert_eq!(
@@ -1210,6 +1221,10 @@ fn bed_save_death_and_reload_restore_the_world() {
         app.world().resource::<RunSave>().checkpoint().is_some(),
         "save notice: {:?}",
         app.world().resource::<crate::save::SaveNotice>().text
+    );
+    assert_eq!(
+        app.world().resource::<crate::save::SaveNotice>().text,
+        Some("Game saved.")
     );
     assert_eq!(app.world().resource::<crate::save::RespawnClock>().day(), 1);
     let old_player = app.world().player_entity();

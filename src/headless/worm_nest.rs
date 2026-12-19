@@ -952,9 +952,6 @@ fn assert_centiworm_death_fade_loot_and_renewal(
     assert_eq!(faded.emissive, LinearRgba::BLACK);
 
     // Move back to the surface bed to trigger due sleep renewal for Area::WormNest.
-    app.world_mut()
-        .actor_data_mut::<crate::player::PlayerName>()
-        .0 = "Worm Nest Test".into();
     climb_out_of_worm_nest(app);
     sleep_days_at_outpost_bed(app, crate::save::RESPAWN_DAYS);
     descend_into_worm_nest_from_cove(app);
@@ -1497,9 +1494,6 @@ fn assert_broodmother_defeat_loot_drones_renewal_and_checkpoint_reload(
     );
     assert!(earned_xp(app.world()) > xp_before + expected_xp);
 
-    app.world_mut()
-        .actor_data_mut::<crate::player::PlayerName>()
-        .0 = "Broodmother Test".into();
     climb_out_of_worm_nest(app);
     sleep_days_at_outpost_bed(app, crate::save::RESPAWN_DAYS);
     assert!(app.world().resource::<RunSave>().checkpoint().is_some());
@@ -2122,9 +2116,6 @@ fn assert_moth_renewal_and_checkpoint_reload(
     moth_def: &crate::enemy::GroundMelee,
 ) {
     // Sleep through due renewal and verify renewed Gullet Moth resets to its home hover point.
-    app.world_mut()
-        .actor_data_mut::<crate::player::PlayerName>()
-        .0 = "Gullet Moth Test".into();
     climb_out_of_worm_nest(app);
     sleep_days_at_outpost_bed(app, crate::save::RESPAWN_DAYS);
     descend_into_worm_nest_from_cove(app);
@@ -2601,9 +2592,6 @@ fn defeat_encounter_with_hit(app: &mut App, target: Entity) {
 }
 
 fn sleep_days_at_outpost_bed(app: &mut App, days: u32) {
-    app.world_mut()
-        .actor_data_mut::<crate::player::PlayerName>()
-        .0 = "Worm Nest Quest".into();
     assert_resident(app.world_mut(), Area::Surface);
     super::outpost::place_player(app, WorldLayout::Campaign.start());
     for _ in 0..days {

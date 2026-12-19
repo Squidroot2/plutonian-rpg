@@ -642,9 +642,6 @@ fn inn_cellar_absent_pickup_survives_bed_checkpoint_and_death_rollback() {
     assert_resident(app.world_mut(), Area::Surface);
 
     // A bed save while the cellar is absent records its loose pickup and clock.
-    app.world_mut()
-        .actor_data_mut::<crate::player::PlayerName>()
-        .0 = "Cellar Checkpoint".into();
     let tent = tent_bed(app.world_mut());
     app.world_mut().write_message(SaveAtBed(tent));
     app.update();
@@ -953,9 +950,6 @@ fn verify_surface_renewal_and_post_checkpoint_rollback(
     remaining: &[ContentId],
 ) {
     climb_out_of_inn_cellar(app);
-    app.world_mut()
-        .actor_data_mut::<crate::player::PlayerName>()
-        .0 = "Infestation Persistence".into();
     sleep_at_tent(app, crate::headless_harness::SleepMenuChoice::SleepAndSave);
     let checkpoint_xp = earned_xp(app.world());
 

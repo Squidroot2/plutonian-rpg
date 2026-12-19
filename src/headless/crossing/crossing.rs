@@ -13,7 +13,7 @@ use crate::{
     guard::GuardPost,
     inventory::{Inventory, ItemKind},
     nemi::dialogue::REPORT_CAVERN_HUSHCAPS,
-    player::{NpcGait, Player, PlayerName, PlayerWorldExt},
+    player::{NpcGait, Player, PlayerWorldExt},
     quest::{
         CONTAIN_THE_HUSHCAPS, GREET_THE_CARAVAN, MYCELIUM_GOAL, QuestAction, QuestJournal,
         QuestStatus, TOVANS_MYCELIUM,
@@ -45,7 +45,6 @@ pub(super) const HOMES: [(NpcId, Vec2); 4] = [
 #[test]
 fn shipped_crossing_opens_settles_and_restores_from_a_bed_checkpoint() {
     let mut app = playing_game();
-    app.world_mut().actor_data_mut::<PlayerName>().0 = "Crossing Test".into();
     assert_closed_crossing(app.world_mut());
     app.world_mut()
         .run_system_once(geometry::check_rim)

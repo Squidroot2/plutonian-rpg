@@ -2691,9 +2691,6 @@ fn auditor_moves_to_the_inn_after_sleep_and_the_debrief_pays_once() {
 #[test]
 fn a_bed_save_reload_keeps_the_auditor_at_the_inn() {
     let mut app = crate::headless::playing_game();
-    app.world_mut()
-        .actor_data_mut::<crate::player::PlayerName>()
-        .0 = "Auditor Test".into();
     open_crossing_gate(&mut app);
     let (auditor, meeting_day) = meet_the_auditor(&mut app);
     for _ in 0..100 {

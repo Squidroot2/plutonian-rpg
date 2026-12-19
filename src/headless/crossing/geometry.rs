@@ -776,13 +776,12 @@ fn bat_cave_colony_persists_across_reloads_and_renews_each_roost_once() {
         combat::{Dead, Health},
         dungeon::DungeonTarget,
         headless_harness::save_at_checkpoint_bed,
-        player::{Player, PlayerName},
+        player::Player,
         save::RESPAWN_DAYS,
         world::{Area, WorldLayout},
     };
 
     let mut app = crate::headless::playing_game();
-    app.world_mut().actor_data_mut::<PlayerName>().0 = "Bat Cave Test".into();
     let west_id = EncounterId::Added(ContentId::new(BAT_CAVE_WEST_SAWJAW));
     let center_id = EncounterId::Added(ContentId::new(BAT_CAVE_CENTER_SAWJAW));
     let east_id = EncounterId::Added(ContentId::new(BAT_CAVE_EAST_SAWJAW));

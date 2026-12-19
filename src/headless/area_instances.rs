@@ -15,9 +15,6 @@ fn playing_campaign() -> App {
     step_until(&mut app, 10_000, |world| {
         *world.resource::<State<GameState>>().get() == GameState::Title
     });
-    app.world_mut()
-        .resource_mut::<crate::player::NewPlayerName>()
-        .0 = "Area test".into();
     load_session(&mut app);
     app
 }

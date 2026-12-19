@@ -21,7 +21,7 @@ use crate::{
         pointer_click,
     },
     inventory::{Inventory, ItemKind, Pickup},
-    player::{PLAYER_GROUND_OFFSET, Player, PlayerName, PlayerWorldExt},
+    player::{PLAYER_GROUND_OFFSET, Player, PlayerWorldExt},
     quest::{INN_INFESTATION, QuestAction, QuestJournal, QuestStatus},
     save::{
         Bed, CROSSING_INN_BED, CheckpointBed, EncounterId, LiveAreaRecords, RespawnClock, RunSave,
@@ -42,7 +42,6 @@ use std::{
 #[test]
 fn tent_save_inn_plain_sleep_death_then_inn_save_and_death_recovery() {
     let mut app = playing_game();
-    app.world_mut().actor_data_mut::<PlayerName>().0 = "Inn Test".into();
     sleep_through_menu(
         &mut app,
         Vec3::new(9.45, 0.08, -3.55),
@@ -309,7 +308,6 @@ fn discover_inn(app: &mut App) {
 #[test]
 fn tent_checkpoint_restores_full_health_without_god_mode() {
     let mut app = playing_game();
-    app.world_mut().actor_data_mut::<PlayerName>().0 = "God Mode Test".into();
     let day = open_sleep_menu(&mut app, Vec3::new(9.45, 0.08, -3.55), "tent cot");
     // Set this after opening the menu so passive recovery cannot tick before saving.
     {
@@ -338,7 +336,6 @@ fn tent_checkpoint_restores_full_health_without_god_mode() {
 #[test]
 fn tent_checkpoint_restores_the_innkeepers_defeated_state() {
     let mut app = playing_game();
-    app.world_mut().actor_data_mut::<PlayerName>().0 = "Keeper Test".into();
     let keeper = innkeeper(app.world_mut());
     defeat(&mut app, keeper);
     sleep_through_menu(
@@ -437,7 +434,6 @@ fn assert_keeper_at_post(app: &mut App, post: Vec3) {
 #[test]
 fn interior_checkpoint_returns_an_undisturbed_keeper_to_the_current_inn() {
     let mut app = playing_game();
-    app.world_mut().actor_data_mut::<PlayerName>().0 = "Interior Keeper".into();
     let (post, directory) = save_with_displaced_keeper(&mut app);
     checkpoint_at_bed(&mut app, TEST_WORM_NEST_BED);
     reload_checkpoint(&mut app);
@@ -459,7 +455,6 @@ fn interior_checkpoint_returns_an_undisturbed_keeper_to_the_current_inn() {
 #[test]
 fn checkpoint_at_the_inn_bed_loads_and_recovers_at_the_inn_bed() {
     let mut app = playing_game();
-    app.world_mut().actor_data_mut::<PlayerName>().0 = "Inn Checkpoint".into();
     let (post, directory) = save_with_displaced_keeper(&mut app);
     let day = app.world().resource::<RespawnClock>().day();
     checkpoint_at_bed(&mut app, CROSSING_INN_BED);
@@ -497,7 +492,6 @@ fn checkpoint_at_the_inn_bed_loads_and_recovers_at_the_inn_bed() {
 #[test]
 fn checkpoint_at_an_interior_bed_loads_and_recovers_in_its_area() {
     let mut app = playing_game();
-    app.world_mut().actor_data_mut::<PlayerName>().0 = "Interior Test".into();
     let keeper = innkeeper(app.world_mut());
     defeat(&mut app, keeper);
     app.world_mut()
@@ -581,7 +575,6 @@ fn checkpoint_at_an_interior_bed_loads_and_recovers_in_its_area() {
 #[test]
 fn interior_bed_sleep_save_load_and_death_recovery_preserve_the_absent_surface() {
     let mut app = playing_game();
-    app.world_mut().actor_data_mut::<PlayerName>().0 = "Interior Test".into();
     let directory = app
         .world()
         .resource::<SaveSlot>()
@@ -1086,7 +1079,6 @@ fn take_corpse_stack(app: &mut App, keeper: Entity, index: usize) {
 #[test]
 fn inn_cellar_key_handover_first_survives_keeper_death_and_checkpoint() {
     let mut app = playing_game();
-    app.world_mut().actor_data_mut::<PlayerName>().0 = "Key Handover".into();
     let keeper = innkeeper(app.world_mut());
     assert_eq!(
         app.world()
@@ -1186,7 +1178,6 @@ fn inn_cellar_key_handover_first_survives_keeper_death_and_checkpoint() {
 #[test]
 fn inn_cellar_key_corpse_loot_survives_partial_travel_sleep_and_checkpoint() {
     let mut app = playing_game();
-    app.world_mut().actor_data_mut::<PlayerName>().0 = "Key Corpse Test".into();
     let keeper = innkeeper(app.world_mut());
     let key = Pickup {
         item: ItemKind::CellarKey,
@@ -1351,7 +1342,6 @@ fn journal(app: &App) -> &QuestJournal {
 #[test]
 fn inn_infestation_corpse_key_opens_no_quest_when_the_keeper_dies_first() {
     let mut app = playing_game();
-    app.world_mut().actor_data_mut::<PlayerName>().0 = "Corpse Key Quest".into();
     let keeper = innkeeper(app.world_mut());
     defeat(&mut app, keeper);
     let key = Pickup {
@@ -1579,7 +1569,6 @@ fn assert_inn_bed_refused(app: &mut App, expected: NoticeId) {
 #[test]
 fn inn_bed_refuses_until_hand_in_then_allows_both_choices_forever() {
     let mut app = playing_game();
-    app.world_mut().actor_data_mut::<PlayerName>().0 = "Inn Bed Gate".into();
     let approach = checkpoint_origin(CROSSING_INN_BED)
         .expect("inn checkpoint")
         .arrival;
@@ -1683,7 +1672,6 @@ fn inn_bed_refuses_until_hand_in_then_allows_both_choices_forever() {
 #[test]
 fn inn_bed_refuses_when_the_keeper_dies_before_acceptance() {
     let mut app = playing_game();
-    app.world_mut().actor_data_mut::<PlayerName>().0 = "Inn Bed Keeperless".into();
     let keeper = innkeeper(app.world_mut());
     defeat(&mut app, keeper);
     step_until(&mut app, 50, |world| {
@@ -1705,7 +1693,6 @@ fn inn_bed_refuses_when_the_keeper_dies_before_acceptance() {
 #[test]
 fn inn_bed_refuses_when_keeper_death_fails_the_hunt() {
     let mut app = playing_game();
-    app.world_mut().actor_data_mut::<PlayerName>().0 = "Inn Bed Failed".into();
     assert_eq!(
         keeper_dialogue(&mut app, crate::crossing::ask_about_infestation),
         ReplyId("infestation_briefed")
