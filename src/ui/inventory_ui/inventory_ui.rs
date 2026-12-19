@@ -1686,11 +1686,9 @@ mod tests {
             .spawn(InventoryAction::Select(row))
             .observe(action)
             .id();
-        let window = world.spawn_empty().id();
-        let camera = world.spawn_empty().id();
         world.trigger(PointerClick {
             count: 2,
-            ..pointer_click(row, window, camera)
+            ..pointer_click(row)
         });
         world.flush();
         assert_eq!(
@@ -1749,16 +1747,14 @@ mod tests {
             .spawn(InventoryAction::Select(battery))
             .observe(action)
             .id();
-        let window = world.spawn_empty().id();
-        let camera = world.spawn_empty().id();
-        world.trigger(pointer_click(armor, window, camera));
+        world.trigger(pointer_click(armor));
         assert_eq!(
             world.resource::<InventoryUiState>().selected_item(),
             Some(ItemKind::ReinforcedArmor)
         );
         world.trigger(PointerClick {
             count: 2,
-            ..pointer_click(battery, window, camera)
+            ..pointer_click(battery)
         });
         assert_eq!(
             world.actor_data::<Equipment>().get(EquipmentSlot::Body),
@@ -1769,7 +1765,7 @@ mod tests {
         for _ in 0..2 {
             world.trigger(PointerClick {
                 count: 2,
-                ..pointer_click(armor, window, camera)
+                ..pointer_click(armor)
             });
             world.flush();
         }
@@ -1824,12 +1820,10 @@ mod tests {
             .spawn(InventoryAction::Select(row))
             .observe(action)
             .id();
-        let window = world.spawn_empty().id();
-        let camera = world.spawn_empty().id();
 
         world.trigger(PointerClick {
             count: 2,
-            ..pointer_click(row_entity, window, camera)
+            ..pointer_click(row_entity)
         });
         world.flush();
 
@@ -1912,8 +1906,6 @@ mod tests {
         world.spawn(Player::default());
         world.set_player_data(bag);
         world.insert_resource(menu);
-        let window = world.spawn_empty().id();
-        let camera = world.spawn_empty().id();
         world.commands().spawn_empty().with_children(spawn);
         world.flush();
         app.update();
@@ -1944,7 +1936,7 @@ mod tests {
         world.resource_mut::<ButtonInput<KeyCode>>().reset_all();
         world.trigger(PointerClick {
             count: 2,
-            ..pointer_click(second, window, camera)
+            ..pointer_click(second)
         });
         world.flush();
         app.update();
@@ -1965,7 +1957,7 @@ mod tests {
         );
         world.trigger(PointerClick {
             count: 2,
-            ..pointer_click(first, window, camera)
+            ..pointer_click(first)
         });
         world.flush();
         app.update();
@@ -2000,7 +1992,7 @@ mod tests {
         let world = app.world_mut();
         world.trigger(PointerClick {
             count: 2,
-            ..pointer_click(main_hand, window, camera)
+            ..pointer_click(main_hand)
         });
         world.flush();
         assert_eq!(
@@ -2057,8 +2049,6 @@ mod tests {
             .key;
         world.set_player_data(bag);
 
-        let window = world.spawn_empty().id();
-        let camera = world.spawn_empty().id();
         world
             .commands()
             .spawn_empty()
@@ -2074,7 +2064,7 @@ mod tests {
                 (action == InventoryAction::ToggleSlot(slot)).then_some(entity)
             })
             .expect("main-hand picker button");
-        world.trigger(pointer_click(open_picker, window, camera));
+        world.trigger(pointer_click(open_picker));
         world.flush();
         app.update();
         let world = app.world_mut();
@@ -2100,7 +2090,7 @@ mod tests {
             .find(|(key, _)| *key == empty)
             .expect("empty pistol candidate")
             .1;
-        world.trigger(pointer_click(empty_button, window, camera));
+        world.trigger(pointer_click(empty_button));
         world.flush();
         assert_eq!(world.actor_data::<Equipment>().get(slot), Some(item));
         assert!(!world.actor_data::<Equipment>().is_loaded(slot));
@@ -2113,7 +2103,7 @@ mod tests {
                 .loaded()
         );
         assert_eq!(world.resource::<InventoryUiState>().equip_slot, None);
-        world.trigger(pointer_click(open_picker, window, camera));
+        world.trigger(pointer_click(open_picker));
         world.flush();
         let bag = world.actor_data::<Inventory>();
         assert_eq!(bag.count(item), 2);

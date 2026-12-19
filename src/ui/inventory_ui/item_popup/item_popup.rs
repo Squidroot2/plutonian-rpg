@@ -736,9 +736,7 @@ mod tests {
             .find(|(_, kind)| **kind == action)
             .expect("the action button exists")
             .0;
-        let window = world.spawn_empty().id();
-        let camera = world.spawn_empty().id();
-        world.trigger(pointer_click(target, window, camera));
+        world.trigger(pointer_click(target));
         app.update();
     }
 

@@ -274,7 +274,6 @@ fn check_worn(view: &View, equipment: &Equipment, player: Entity) -> bool {
 fn drive_shortswords(
     spear_smoke: Res<super::spear::SpearSmoke>,
     step: ResMut<ShortswordStep>,
-    inventory_smoke: Res<InventorySmoke>,
     (menu, bag, equipment, nearby): (
         Res<PlayerMenu>,
         PlayerRead<Inventory>,
@@ -299,7 +298,6 @@ fn drive_shortswords(
     let (player, transform, controller, stance) = view.player.single().expect("arena player");
     let attack = attacks.get(player).expect("Player requires WeaponAttack");
     let (dummy, dummy_transform) = dummy.single().expect("arena practice dummy");
-    let (window, camera) = inventory_smoke.context.expect("arena UI context");
     keys.reset_all();
     buttons.reset_all();
     let now = time.elapsed_secs();
@@ -347,8 +345,6 @@ fn drive_shortswords(
             player,
             transform,
             controller,
-            window,
-            camera,
             now,
             worn_swords,
             check_holstered,
@@ -382,9 +378,9 @@ fn drive_shortswords(
         | ShortswordStep::HighlightDrop(_)
         | ShortswordStep::ActivateDrop(_)
         | ShortswordStep::ConfirmDrop(_)
-        | ShortswordStep::CheckDrop { .. } => drop_swords(
-            step, menu, bag, equipment, &view, keys, commands, player, window, camera,
-        ),
+        | ShortswordStep::CheckDrop { .. } => {
+            drop_swords(step, menu, bag, equipment, &view, keys, commands, player)
+        }
         ShortswordStep::Done => {}
     }
 }
@@ -404,8 +400,6 @@ fn equip_and_holster_swords(
     player: Entity,
     transform: &Transform,
     controller: &Player,
-    window: Entity,
-    camera: Entity,
     now: f32,
     worn_swords: impl Fn() -> [Option<Entity>; 2],
     check_holstered: impl Fn([Option<Entity>; 2]),
@@ -434,7 +428,7 @@ fn equip_and_holster_swords(
             assert!(rows.next().is_none());
             commands.ecs.trigger(PointerClick {
                 count: 2,
-                ..pointer_click(row, window, camera)
+                ..pointer_click(row)
             });
             *step = ShortswordStep::EquipOffHand(other);
         }
@@ -449,7 +443,7 @@ fn equip_and_holster_swords(
             );
             commands.ecs.trigger(PointerClick {
                 count: 2,
-                ..pointer_click(other, window, camera)
+                ..pointer_click(other)
             });
             *step = ShortswordStep::CheckWorn;
         }
@@ -626,23 +620,15 @@ fn drop_swords(
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut commands: SmokeCommands,
     player: Entity,
-    window: Entity,
-    camera: Entity,
 ) {
     macro_rules! click {
         ($action:expr) => {
-            click(&mut commands.ecs, $action, &view.actions, window, camera)
+            click(&mut commands.ecs, $action, &view.actions)
         };
     }
     match *step {
         ShortswordStep::Unequip if menu.accepts(MenuTab::Inventory) => {
-            click(
-                &mut commands.ecs,
-                MenuTab::Equipment,
-                &view.tabs,
-                window,
-                camera,
-            );
+            click(&mut commands.ecs, MenuTab::Equipment, &view.tabs);
         }
         ShortswordStep::Unequip if menu.accepts(MenuTab::Equipment) => {
             if let Some(slot) = EquipmentSlot::HANDS
@@ -652,13 +638,7 @@ fn drop_swords(
                 click!(InventoryAction::ToggleSlot(slot));
             } else if check_worn(view, &equipment, player) {
                 assert_eq!(bag.count(ItemKind::Shortsword), 2);
-                click(
-                    &mut commands.ecs,
-                    MenuTab::Inventory,
-                    &view.tabs,
-                    window,
-                    camera,
-                );
+                click(&mut commands.ecs, MenuTab::Inventory, &view.tabs);
                 *step = ShortswordStep::SelectDrop;
             }
         }
@@ -755,34 +735,29 @@ pub(super) fn drive(
         );
         *last_log = now;
     }
-    let (window, camera) = inventory_smoke
-        .context
-        .expect("completed inventory smoke must provide the test window and camera");
     let transform = *transform;
     match smoke.stage {
         0 | 1 | 2 | 3 | 4 | 41 | 5 | 6 => equip_field_armor(
             smoke, menu, bag, equipment, nearby, &view, keys, orbit, commands, player, transform,
-            window, camera,
         ),
         61 | 62 | 63 | 7 | 700 | 701 | 702 => {
-            check_inventory_layout(smoke, bag, equipment, view, commands, window, camera)
+            check_inventory_layout(smoke, bag, equipment, view, commands)
         }
         71 | 8 | 81 | 9 | 10 | 11 | 12 | 13 => check_field_armor_changes(
             smoke, state, menu, bag, equipment, nearby, &view, keys, orbit, commands, player,
-            transform, window, camera,
+            transform,
         ),
         100 | 101 | 102 | 103 | 104 | 106 | 161 | 107 | 108 | 109 | 110 | 111 | 112 => {
             equip_reinforced_armor(
                 smoke, menu, bag, equipment, nearby, &view, keys, orbit, commands, player,
-                transform, window, camera,
+                transform,
             )
         }
         120..=124 => check_strength_warning(
-            smoke, &menu, &bag, &equipment, &view, keys, commands, player, window, camera,
+            smoke, &menu, &bag, &equipment, &view, keys, commands, player,
         ),
         49..=59 => check_worn_armor_in_motion(
-            smoke, state, menu, equipment, &view, keys, orbit, commands, player, window, camera,
-            now,
+            smoke, state, menu, equipment, &view, keys, orbit, commands, player, now,
         ),
         _ => {}
     }
@@ -800,12 +775,10 @@ fn equip_field_armor(
     mut commands: SmokeCommands,
     player: Entity,
     transform: Transform,
-    window: Entity,
-    camera: Entity,
 ) {
     macro_rules! click {
         ($action:expr) => {
-            click(&mut commands.ecs, $action, &view.actions, window, camera)
+            click(&mut commands.ecs, $action, &view.actions)
         };
     }
     macro_rules! photo {
@@ -857,7 +830,7 @@ fn equip_field_armor(
                 .expect("field armor inventory row");
             commands.ecs.trigger(PointerClick {
                 count: 2,
-                ..pointer_click(row, window, camera)
+                ..pointer_click(row)
             });
             smoke.stage = 4;
         }
@@ -866,13 +839,7 @@ fn equip_field_armor(
                 equipment.get(EquipmentSlot::Body),
                 Some(ItemKind::FieldArmor)
             );
-            click(
-                &mut commands.ecs,
-                MenuTab::Equipment,
-                &view.tabs,
-                window,
-                camera,
-            );
+            click(&mut commands.ecs, MenuTab::Equipment, &view.tabs);
             smoke.stage = 41;
         }
         41 if menu.is_on(MenuTab::Equipment) => {
@@ -923,12 +890,10 @@ fn check_inventory_layout(
     equipment: PlayerRead<Equipment>,
     mut view: View,
     mut commands: SmokeCommands,
-    window: Entity,
-    camera: Entity,
 ) {
     macro_rules! click {
         ($action:expr) => {
-            click(&mut commands.ecs, $action, &view.actions, window, camera)
+            click(&mut commands.ecs, $action, &view.actions)
         };
     }
     macro_rules! photo {
@@ -996,13 +961,7 @@ fn check_inventory_layout(
         }
         702 if equipment.get(EquipmentSlot::Body).is_none() => {
             assert_eq!(bag.count(ItemKind::FieldArmor), 1);
-            click(
-                &mut commands.ecs,
-                MenuTab::Inventory,
-                &view.tabs,
-                window,
-                camera,
-            );
+            click(&mut commands.ecs, MenuTab::Inventory, &view.tabs);
             smoke.stage = 71;
         }
         _ => {}
@@ -1022,12 +981,10 @@ fn check_field_armor_changes(
     mut commands: SmokeCommands,
     player: Entity,
     transform: Transform,
-    window: Entity,
-    camera: Entity,
 ) {
     macro_rules! click {
         ($action:expr) => {
-            click(&mut commands.ecs, $action, &view.actions, window, camera)
+            click(&mut commands.ecs, $action, &view.actions)
         };
     }
     match smoke.stage {
@@ -1072,13 +1029,7 @@ fn check_field_armor_changes(
             }
         }
         11 if menu.is_on(MenuTab::Inventory) => {
-            click(
-                &mut commands.ecs,
-                MenuTab::Equipment,
-                &view.tabs,
-                window,
-                camera,
-            );
+            click(&mut commands.ecs, MenuTab::Equipment, &view.tabs);
         }
         11 if menu.is_on(MenuTab::Equipment) => {
             click!(InventoryAction::ToggleSlot(EquipmentSlot::Body));
@@ -1113,12 +1064,10 @@ fn equip_reinforced_armor(
     mut commands: SmokeCommands,
     player: Entity,
     transform: Transform,
-    window: Entity,
-    camera: Entity,
 ) {
     macro_rules! click {
         ($action:expr) => {
-            click(&mut commands.ecs, $action, &view.actions, window, camera)
+            click(&mut commands.ecs, $action, &view.actions)
         };
     }
     macro_rules! photo {
@@ -1133,7 +1082,7 @@ fn equip_reinforced_armor(
             .expect("reinforced gear has a backpack row");
         commands.trigger(PointerClick {
             count: 2,
-            ..pointer_click(row, window, camera)
+            ..pointer_click(row)
         });
     };
     match smoke.stage {
@@ -1178,13 +1127,7 @@ fn equip_reinforced_armor(
         104 => {
             assert_eq!(bag.count(ItemKind::FieldHelmet), 1);
             assert_eq!(equipment.total_defense(&view.items, false), 8);
-            click(
-                &mut commands.ecs,
-                MenuTab::Equipment,
-                &view.tabs,
-                window,
-                camera,
-            );
+            click(&mut commands.ecs, MenuTab::Equipment, &view.tabs);
             smoke.stage = 106;
         }
         106 if menu.is_on(MenuTab::Equipment) && check_worn(view, &equipment, player) => {
@@ -1247,8 +1190,6 @@ fn check_strength_warning(
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut commands: SmokeCommands,
     player: Entity,
-    window: Entity,
-    camera: Entity,
 ) {
     let armor = ItemKind::ReinforcedArmor;
     let minimum = view.items[armor]
@@ -1276,7 +1217,7 @@ fn check_strength_warning(
                 .expect("reinforced armor bag row");
             commands.ecs.trigger(PointerClick {
                 count: 2,
-                ..pointer_click(row, window, camera)
+                ..pointer_click(row)
             });
             smoke.stage = 122;
         }
@@ -1313,7 +1254,7 @@ fn check_strength_warning(
                 .strength_warning_close
                 .single()
                 .expect("Strength warning Close button");
-            commands.ecs.trigger(pointer_click(close, window, camera));
+            commands.ecs.trigger(pointer_click(close));
             smoke.stage = 124;
         }
         124 => {
@@ -1346,14 +1287,12 @@ fn check_worn_armor_in_motion(
     mut orbit: ResMut<Orbit>,
     mut commands: SmokeCommands,
     player: Entity,
-    window: Entity,
-    camera: Entity,
     now: f32,
 ) {
     let (_, _, controller, stance) = view.player.get(player).expect("arena player");
     macro_rules! click {
         ($action:expr) => {
-            click(&mut commands.ecs, $action, &view.actions, window, camera)
+            click(&mut commands.ecs, $action, &view.actions)
         };
     }
     macro_rules! photo {

@@ -1823,7 +1823,7 @@ mod tests {
         ui::UiGlobalTransform,
     };
 
-    fn allocation_test_app() -> (App, Entity, Entity) {
+    fn allocation_test_app() -> App {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, StatesPlugin, SleepPlugin))
             .insert_state(GameState::SleepMenu)
@@ -1838,10 +1838,8 @@ mod tests {
             .spawn((Bed, CheckpointBed(STARTING_TENT_BED)))
             .id();
         app.world_mut().resource_mut::<ActiveBed>().0 = Some(bed);
-        let window = app.world_mut().spawn(Window::default()).id();
-        let camera = app.world_mut().spawn_empty().id();
         app.update();
-        (app, window, camera)
+        app
     }
 
     fn press_once(app: &mut App, key: KeyCode) {
@@ -1863,10 +1861,9 @@ mod tests {
             .unwrap_or_else(|| panic!("missing allocation control {target:?}"))
     }
 
-    fn click_control(app: &mut App, window: Entity, camera: Entity, target: AllocationControl) {
+    fn click_control(app: &mut App, target: AllocationControl) {
         let entity = control_entity(app, target);
-        app.world_mut()
-            .trigger(pointer_click(entity, window, camera));
+        app.world_mut().trigger(pointer_click(entity));
         app.update();
     }
 
@@ -1895,8 +1892,6 @@ mod tests {
 
     struct InputDriver {
         mode: InputMode,
-        window: Entity,
-        camera: Entity,
         up: KeyCode,
         down: KeyCode,
         left: KeyCode,
@@ -1905,11 +1900,9 @@ mod tests {
     }
 
     impl InputDriver {
-        fn new(app: &mut App, mode: InputMode, window: Entity, camera: Entity) -> Self {
+        fn new(app: &mut App, mode: InputMode) -> Self {
             let driver = Self {
                 mode,
-                window,
-                camera,
                 up: KeyCode::KeyI,
                 down: KeyCode::KeyK,
                 left: KeyCode::KeyJ,
@@ -1954,12 +1947,7 @@ mod tests {
                     }
                 }
                 InputMode::Pointer => {
-                    click_control(
-                        app,
-                        self.window,
-                        self.camera,
-                        AllocationControl::SelectAttribute(target),
-                    );
+                    click_control(app, AllocationControl::SelectAttribute(target));
                 }
             }
         }
@@ -1971,12 +1959,7 @@ mod tests {
                     press_once(app, self.right);
                 }
                 InputMode::Pointer => {
-                    click_control(
-                        app,
-                        self.window,
-                        self.camera,
-                        AllocationControl::IncreaseAttribute(id),
-                    );
+                    click_control(app, AllocationControl::IncreaseAttribute(id));
                 }
             }
         }
@@ -1988,12 +1971,7 @@ mod tests {
                     press_once(app, self.left);
                 }
                 InputMode::Pointer => {
-                    click_control(
-                        app,
-                        self.window,
-                        self.camera,
-                        AllocationControl::DecreaseAttribute(id),
-                    );
+                    click_control(app, AllocationControl::DecreaseAttribute(id));
                 }
             }
         }
@@ -2022,8 +2000,7 @@ mod tests {
                 }
                 InputMode::Pointer => {
                     let entity = control_entity(app, AllocationControl::Action(target));
-                    app.world_mut()
-                        .trigger(pointer_click(entity, self.window, self.camera));
+                    app.world_mut().trigger(pointer_click(entity));
                     app.update();
                 }
             }
@@ -2194,8 +2171,8 @@ mod tests {
             .with_rank(AttributeId::Strength, MAX_RANK);
 
         for mode in [InputMode::ReboundKeyboard, InputMode::Pointer] {
-            let (mut app, window, camera) = allocation_test_app();
-            let driver = InputDriver::new(&mut app, mode, window, camera);
+            let mut app = allocation_test_app();
+            let driver = InputDriver::new(&mut app, mode);
 
             // Single-action Spend Later from entry for both sleep choices.
             for choice in [SleepChoice::Sleep, SleepChoice::SleepAndSave] {
@@ -2263,7 +2240,7 @@ mod tests {
     fn opening_and_closing_inputs_do_not_bleed_into_adjacent_steps() {
         // Table over opening inputs (MenuAction key, Escape key, and same-frame PointerClick).
         for opening_key in [Some(KeyCode::Enter), Some(KeyCode::Escape), None] {
-            let (mut app, window, camera) = allocation_test_app();
+            let mut app = allocation_test_app();
             let draft = AttributeAllocationDraft::new(AttributeRanks::default(), 3)
                 .expect("valid test draft");
             app.world_mut()
@@ -2292,8 +2269,7 @@ mod tests {
                     &mut app,
                     AllocationControl::Action(AllocationAction::SpendLater),
                 );
-                app.world_mut()
-                    .trigger(pointer_click(spend_later, window, camera));
+                app.world_mut().trigger(pointer_click(spend_later));
                 app.update();
             }
             assert!(
@@ -2314,7 +2290,7 @@ mod tests {
 
         // Stationary pointer resting over another button on open must not steal initial focus,
         // and Escape cancelling allocation must not also close SleepMenu to Playing on that frame.
-        let (mut app, _, _) = allocation_test_app();
+        let mut app = allocation_test_app();
         open_staged(
             &mut app,
             SleepChoice::SleepAndSave,
@@ -2436,7 +2412,7 @@ mod tests {
 
     #[test]
     fn normal_and_compact_layouts_render_previews_caps_glyphs_and_scroll_without_hover() {
-        let (mut app, _, _) = allocation_test_app();
+        let mut app = allocation_test_app();
         let starting = AttributeRanks::default()
             .with_rank(AttributeId::Endurance, 14)
             .with_rank(AttributeId::Agility, 12)

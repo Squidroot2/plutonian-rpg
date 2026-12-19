@@ -377,11 +377,7 @@ fn loot(app: &mut App, entity: Entity, offset: Vec3, item: ItemKind) {
         .find(|(_, action)| **action == LootAction::Take(0))
         .expect("corpse loot button")
         .0;
-    world.trigger(pointer_click(
-        button,
-        Entity::PLACEHOLDER,
-        Entity::PLACEHOLDER,
-    ));
+    world.trigger(pointer_click(button));
     assert!(world.actor_data::<Inventory>().count(item) > before);
     assert!(
         world

@@ -1657,9 +1657,7 @@ mod tests {
             .spawn(SpendButton(AttributeId::Charm))
             .observe(spend_click)
             .id();
-        let window = world.spawn_empty().id();
-        let camera = world.spawn_empty().id();
-        world.trigger(pointer_click(button, window, camera));
+        world.trigger(pointer_click(button));
         app.update();
         let world = app.world();
         assert_eq!(
@@ -1767,8 +1765,6 @@ mod tests {
             .spawn(SpendButton(AttributeId::Vitality))
             .observe(spend_click)
             .id();
-        let window = world.spawn_empty().id();
-        let camera = world.spawn_empty().id();
         let mut progress = world
             .get_mut::<CharacterProgress>(player)
             .expect("player progress");
@@ -1785,7 +1781,7 @@ mod tests {
             0
         );
         for _ in 0..7 {
-            world.trigger(pointer_click(button, window, camera));
+            world.trigger(pointer_click(button));
         }
         app.update();
         let world = app.world();

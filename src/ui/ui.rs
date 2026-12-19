@@ -1493,16 +1493,14 @@ mod tests {
         );
         let button = app.world_mut().spawn(Action::Load).id();
         let confirm = app.world_mut().spawn(ConfirmChoice::Confirm).id();
-        let window = app.world_mut().spawn_empty().id();
-        let camera = app.world_mut().spawn_empty().id();
 
         app.world_mut()
-            .trigger(crate::interaction::pointer_click(button, window, camera));
+            .trigger(crate::interaction::pointer_click(button));
         assert!(app.world().resource::<PauseConfirm>().is_open());
         assert!(!app.world().resource::<SavePicker>().is_open());
 
         app.world_mut()
-            .trigger(crate::interaction::pointer_click(confirm, window, camera));
+            .trigger(crate::interaction::pointer_click(confirm));
 
         assert!(app.world().resource::<SavePicker>().is_open());
         let entries = &app.world().resource::<SaveSlot>().entries;
@@ -1748,10 +1746,8 @@ mod tests {
         assert!(app.world().resource::<PauseConfirm>().is_open());
 
         let cancel = app.world_mut().spawn(ConfirmChoice::Cancel).id();
-        let window = app.world_mut().spawn_empty().id();
-        let camera = app.world_mut().spawn_empty().id();
         app.world_mut()
-            .trigger(crate::interaction::pointer_click(cancel, window, camera));
+            .trigger(crate::interaction::pointer_click(cancel));
         assert!(!app.world().resource::<PauseConfirm>().is_open());
         assert!(!app.world().resource::<SavePicker>().is_open());
     }
@@ -1762,22 +1758,18 @@ mod tests {
         let mut app = pause_click_app(&dir);
         let settings = app.world_mut().spawn(Action::Settings).id();
         let resume = app.world_mut().spawn(Action::Resume).id();
-        let window = app.world_mut().spawn_empty().id();
-        let camera = app.world_mut().spawn_empty().id();
 
         let _ = resume;
         app.world_mut()
-            .trigger(crate::interaction::pointer_click(settings, window, camera));
+            .trigger(crate::interaction::pointer_click(settings));
         assert!(!app.world().resource::<PauseConfirm>().is_open());
         assert!(app.world().resource::<SettingsMenu>().is_open());
 
         let mut resume_app = pause_click_app(&dir);
         let resume = resume_app.world_mut().spawn(Action::Resume).id();
-        let window = resume_app.world_mut().spawn_empty().id();
-        let camera = resume_app.world_mut().spawn_empty().id();
         resume_app
             .world_mut()
-            .trigger(crate::interaction::pointer_click(resume, window, camera));
+            .trigger(crate::interaction::pointer_click(resume));
         assert!(!resume_app.world().resource::<PauseConfirm>().is_open());
         assert!(matches!(
             *resume_app.world().resource::<NextState<GameState>>(),

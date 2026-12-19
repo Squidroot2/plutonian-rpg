@@ -246,10 +246,6 @@ fn defeat_and_loot_in_nest(app: &mut App, encounter_id: &str) {
         .find(|(_, action)| **action == LootAction::Take(0))
         .expect("corpse loot Take(0) button")
         .0;
-    app.world_mut().trigger(pointer_click(
-        take_all,
-        Entity::PLACEHOLDER,
-        Entity::PLACEHOLDER,
-    ));
+    app.world_mut().trigger(pointer_click(take_all));
     tap_key(app, KeyCode::Escape, "");
 }

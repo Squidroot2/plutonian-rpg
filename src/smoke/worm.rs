@@ -5,7 +5,7 @@ use super::{
 };
 use crate::{
     GameState,
-    camera::{FollowCamera, Orbit},
+    camera::Orbit,
     combat::{Dead, Health},
     combat_feedback::{AttackImpact, BitePulse},
     content::{Enemies, EnemyArchetype},
@@ -71,11 +71,7 @@ pub(super) fn fight(
         Res<Nearby>,
         PlayerRead<Inventory>,
     ),
-    (actions, window, camera): (
-        Query<(Entity, &LootAction)>,
-        Query<Entity, With<Window>>,
-        Query<Entity, With<FollowCamera>>,
-    ),
+    actions: Query<(Entity, &LootAction)>,
     health_bar: Query<&Node, With<HealthBarFill>>,
     bar_visibility: Query<&Visibility, With<HealthBar>>,
     feedback: (
@@ -165,8 +161,6 @@ pub(super) fn fight(
                 nearby,
                 bag,
                 actions,
-                window,
-                camera,
                 orbit,
                 keys,
                 commands,
@@ -330,8 +324,6 @@ fn check_worm_loot(
     nearby: Res<Nearby>,
     bag: PlayerRead<Inventory>,
     actions: Query<(Entity, &LootAction)>,
-    window: Query<Entity, With<Window>>,
-    camera: Query<Entity, With<FollowCamera>>,
     mut orbit: ResMut<Orbit>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut commands: SmokeCommands,
@@ -369,13 +361,7 @@ fn check_worm_loot(
         Encounter::Loot if *state.get() == GameState::Looting => {
             assert_eq!(bag.count(ItemKind::WormMeat), 0);
             capture(&mut commands, "worm-loot");
-            click(
-                &mut commands.ecs,
-                LootAction::Take(0),
-                &actions,
-                window.single().expect("smoke window"),
-                camera.single().expect("player camera"),
-            );
+            click(&mut commands.ecs, LootAction::Take(0), &actions);
             *phase = Encounter::CloseLoot;
         }
         Encounter::CloseLoot => {

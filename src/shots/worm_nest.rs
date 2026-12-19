@@ -1,6 +1,6 @@
 use super::{OutputDir, SETTLE_FRAMES, ShotStep, capture_to, place_player};
 use crate::{
-    camera::{FollowCamera, Orbit},
+    camera::Orbit,
     dungeon::{DungeonTarget, UseDungeonTarget},
     interaction::pointer_click,
     player::{Dodge, Player},
@@ -119,8 +119,6 @@ pub(super) struct WormNestShotDrive<'w, 's> {
     selection: Res<'w, QuestSelection>,
     tabs: Query<'w, 's, (Entity, &'static MenuTab)>,
     rows: Query<'w, 's, (Entity, &'static QuestRow)>,
-    windows: Query<'w, 's, Entity, With<Window>>,
-    cameras: Query<'w, 's, Entity, With<FollowCamera>>,
     captures: Query<'w, 's, (), With<Screenshot>>,
     targets: Query<'w, 's, (Entity, &'static DungeonTarget)>,
     out_dir: Res<'w, OutputDir>,
@@ -269,23 +267,14 @@ fn open_and_select_worm_nest_quest(drive: &mut WormNestShotDrive) {
     if !drive.menu.is_open() {
         return;
     }
-    let (Ok(window), Ok(camera)) = (drive.windows.single(), drive.cameras.single()) else {
-        return;
-    };
     if !drive.menu.is_on(MenuTab::Quest) {
-        click(
-            &mut drive.commands,
-            MenuTab::Quest,
-            &drive.tabs,
-            window,
-            camera,
-        );
+        click(&mut drive.commands, MenuTab::Quest, &drive.tabs);
         return;
     }
     if drive.selection.selected() != Some(WORM_NEST)
         && let Some((row, _)) = drive.rows.iter().find(|(_, row)| row.id == WORM_NEST)
     {
-        drive.commands.trigger(pointer_click(row, window, camera));
+        drive.commands.trigger(pointer_click(row));
         return;
     }
     if drive.selection.selected() == Some(WORM_NEST) {

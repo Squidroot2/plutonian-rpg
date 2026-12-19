@@ -2324,18 +2324,10 @@ mod tests {
             .resource_mut::<ButtonInput<MouseButton>>()
             .reset_all();
         let target = action_button_entity(app, action);
-        // `PointerTraversal` stops bubbling only once it reaches an entity with
-        // a `Window` component; an empty entity loops traversal back onto itself.
-        let window = app
-            .world_mut()
-            .query_filtered::<Entity, With<Window>>()
-            .iter(app.world())
-            .next()
-            .unwrap_or_else(|| app.world_mut().spawn(Window::default()).id());
-        let camera = app.world_mut().spawn_empty().id();
-        let mut click = crate::interaction::pointer_click(target, window, camera);
-        click.button = button;
-        app.world_mut().trigger(click);
+        app.world_mut().trigger(PointerClick {
+            button,
+            ..crate::interaction::pointer_click(target)
+        });
         app.update();
     }
 

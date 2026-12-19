@@ -545,11 +545,8 @@ fn loot_cellar_key_from_keeper_corpse(app: &mut App) {
         .find(|(_, action)| **action == LootAction::Take(0))
         .expect("corpse loot take button")
         .0;
-    app.world_mut().trigger(crate::interaction::pointer_click(
-        button,
-        Entity::PLACEHOLDER,
-        Entity::PLACEHOLDER,
-    ));
+    app.world_mut()
+        .trigger(crate::interaction::pointer_click(button));
     tap_key(app, KeyCode::Escape, "");
 }
 

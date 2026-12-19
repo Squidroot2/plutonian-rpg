@@ -70,15 +70,13 @@ pub(crate) fn click<T: Component + PartialEq>(
     commands: &mut Commands,
     action: T,
     actions: &Query<(Entity, &T)>,
-    window: Entity,
-    camera: Entity,
 ) {
     let entity = actions
         .iter()
         .find(|(_, kind)| **kind == action)
         .expect("missing smoke test UI action")
         .0;
-    commands.trigger(pointer_click(entity, window, camera));
+    commands.trigger(pointer_click(entity));
 }
 
 pub(super) fn bag_action(
@@ -154,14 +152,14 @@ pub(super) fn drive(
         ),
         2 | 3 | 4 | 43 | 44 | 41 | 45 | 42 => drop_battery(
             smoke, state, menu, fixed, keys, orbit, inventory, ui, actions, commands, transform,
-            controller, window, camera,
+            controller,
         ),
         46..=49 => preview_battery(
             smoke, menu, fixed, captures, keys, ui, views, camera, commands,
         ),
         5..=9 => recollect_battery(
             smoke, state, menu, captures, keys, orbit, inventory, ui, nearby, pickups, actions,
-            keyboard, commands, transform, window, camera,
+            keyboard, commands, transform, window,
         ),
         _ => {}
     }
@@ -239,8 +237,6 @@ fn drop_battery(
     mut commands: SmokeCommands,
     transform: &Transform,
     controller: &Player,
-    window: Entity,
-    camera: Entity,
 ) {
     match smoke.phase {
         2 if menu.is_on(MenuTab::Inventory) => {
@@ -268,8 +264,6 @@ fn drop_battery(
                     &mut commands.ecs,
                     bag_action(&actions, ItemKind::Battery),
                     &actions,
-                    window,
-                    camera,
                 );
                 smoke.phase = 4;
             }
@@ -306,13 +300,7 @@ fn drop_battery(
         42 => {
             assert!(menu.is_on(MenuTab::Inventory));
             assert!(!ui.drop_is_open());
-            click(
-                &mut commands.ecs,
-                InventoryAction::Drop,
-                &actions,
-                window,
-                camera,
-            );
+            click(&mut commands.ecs, InventoryAction::Drop, &actions);
             smoke.phase = 5;
         }
         _ => {}
@@ -407,7 +395,6 @@ fn recollect_battery(
     mut commands: SmokeCommands,
     transform: &Transform,
     window: Entity,
-    camera: Entity,
 ) {
     match smoke.phase {
         5 => {
@@ -422,25 +409,13 @@ fn recollect_battery(
         }
         6 => {
             assert_eq!(ui.quantity, "2", "quantity field did not accept typing");
-            click(
-                &mut commands.ecs,
-                InventoryAction::Minus,
-                &actions,
-                window,
-                camera,
-            );
+            click(&mut commands.ecs, InventoryAction::Minus, &actions);
             smoke.phase = 7;
         }
         7 => {
             assert_eq!(ui.amount(&inventory), Some(1));
             smoke.screenshot = Some(super::capture(&mut commands, "inventory"));
-            click(
-                &mut commands.ecs,
-                InventoryAction::ConfirmDrop,
-                &actions,
-                window,
-                camera,
-            );
+            click(&mut commands.ecs, InventoryAction::ConfirmDrop, &actions);
             smoke.phase = 8;
         }
         8 => {

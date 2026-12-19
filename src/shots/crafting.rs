@@ -1,7 +1,7 @@
 use super::{OutputDir, SETTLE_FRAMES, ShotStep, capture_to, place_player};
 use crate::{
     GameState,
-    camera::{FollowCamera, Orbit},
+    camera::Orbit,
     content::{ContentId, ItemKind, Items, Recipe, RecipeStack, RecipeStation, Recipes},
     crafting::{CraftAmount, KnownRecipes},
     interaction::{InteractionTarget, Nearby},
@@ -81,8 +81,6 @@ pub(super) struct Drive<'w, 's> {
     stations: Query<'w, 's, (&'static RecipeStation, &'static Transform), Without<Player>>,
     counts: Query<'w, 's, (&'static RecipeCounts, &'static Text)>,
     controls: Query<'w, 's, (Entity, &'static CraftControl)>,
-    window: Query<'w, 's, Entity, With<Window>>,
-    camera: Query<'w, 's, Entity, With<FollowCamera>>,
     captures: Query<'w, 's, (), With<Screenshot>>,
     commands: Commands<'w, 's>,
     exit: MessageWriter<'w, AppExit>,
@@ -255,14 +253,10 @@ fn starting_batches(index: usize) -> u32 {
 fn after_capture(drive: &mut Drive, visit: Visit) -> Step {
     match visit {
         Visit::Bench => {
-            let window = drive.window.single().expect("capture window");
-            let camera = drive.camera.single().expect("follow camera");
             click(
                 &mut drive.commands,
                 CraftControl::Craft(POUCH, CraftAmount::One),
                 &drive.controls,
-                window,
-                camera,
             );
             Step::Inspect(Visit::CraftedOne, SETTLE_FRAMES)
         }

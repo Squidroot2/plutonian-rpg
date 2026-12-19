@@ -544,8 +544,7 @@ struct WorldDrive<'w, 's> {
     spatial: SpatialQuery<'w, 's>,
     locations: Res<'w, Locations>,
     tabs: Query<'w, 's, (Entity, &'static MenuTab)>,
-    windows: Query<'w, 's, Entity, With<Window>>,
-    cameras: Query<'w, 's, (Entity, &'static mut Projection), With<FollowCamera>>,
+    cameras: Query<'w, 's, &'static mut Projection, With<FollowCamera>>,
     captures: Query<'w, 's, (), With<Screenshot>>,
     player: Query<
         'w,
@@ -687,7 +686,7 @@ fn approach_view(drive: &mut WorldDrive, index: usize) -> (Vec3, Vec3, f32) {
 
 // Take this view last so the wider lens only affects the interior.
 fn common_room_view(drive: &mut WorldDrive) -> (Vec3, Vec3, f32) {
-    let (_, mut projection) = drive.cameras.single_mut().expect("one follow camera");
+    let mut projection = drive.cameras.single_mut().expect("one follow camera");
     if let Projection::Perspective(lens) = projection.as_mut() {
         lens.fov = 76_f32.to_radians();
     }
@@ -916,17 +915,8 @@ fn drive_ui_steps(drive: &mut WorldDrive) {
         }
         ShotStep::OpenPlayerMenu => {
             drive.keys.release(KeyCode::Tab);
-            if drive.menu.is_open()
-                && let (Ok(window), Ok((camera, _))) =
-                    (drive.windows.single(), drive.cameras.single())
-            {
-                click(
-                    &mut drive.commands,
-                    MenuTab::Character,
-                    &drive.tabs,
-                    window,
-                    camera,
-                );
+            if drive.menu.is_open() {
+                click(&mut drive.commands, MenuTab::Character, &drive.tabs);
                 *drive.step = ShotStep::SettleCharacterMenu(SETTLE_FRAMES);
             }
         }

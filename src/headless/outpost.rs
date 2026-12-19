@@ -209,11 +209,7 @@ fn transfer(app: &mut App, side: StorageSide, item: ItemKind) {
         })
         .expect("storage transfer button")
         .0;
-    world.trigger(pointer_click(
-        button,
-        Entity::PLACEHOLDER,
-        Entity::PLACEHOLDER,
-    ));
+    world.trigger(pointer_click(button));
     world.flush();
 }
 

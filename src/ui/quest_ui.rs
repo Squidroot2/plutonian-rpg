@@ -569,12 +569,7 @@ mod tests {
                 .map(|(entity, _)| entity)
                 .expect("every subtab has a button")
         };
-        let (window, camera) = {
-            let world = app.world_mut();
-            (world.spawn_empty().id(), world.spawn_empty().id())
-        };
-        app.world_mut()
-            .trigger(pointer_click(entity, window, camera));
+        app.world_mut().trigger(pointer_click(entity));
         app.update();
     }
 
@@ -623,12 +618,7 @@ mod tests {
     }
 
     fn click_entity(app: &mut App, entity: Entity) {
-        let (window, camera) = {
-            let world = app.world_mut();
-            (world.spawn_empty().id(), world.spawn_empty().id())
-        };
-        app.world_mut()
-            .trigger(pointer_click(entity, window, camera));
+        app.world_mut().trigger(pointer_click(entity));
         app.update();
     }
 

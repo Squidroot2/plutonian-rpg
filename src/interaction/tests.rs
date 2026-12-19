@@ -544,8 +544,6 @@ fn charm_gated_topic_cannot_be_chosen_below_requirement_and_succeeds_at_or_above
         Speaker::new("traveller", Area::Surface, 0.35),
         Transform::from_xyz(0.0, 0.0, -2.0),
     ));
-    let window = world.spawn_empty().id();
-    let camera = world.spawn_empty().id();
 
     press_interact(&mut app);
     assert_eq!(
@@ -561,11 +559,7 @@ fn charm_gated_topic_cannot_be_chosen_below_requirement_and_succeeds_at_or_above
             (text.0 == "[Charm 10] Tell me the truth").then_some(parent.parent())
         })
         .expect("the gated topic must render with its Charm requirement");
-    world.trigger(crate::interaction::pointer_click(
-        gated_button,
-        window,
-        camera,
-    ));
+    world.trigger(crate::interaction::pointer_click(gated_button));
     app.update();
     assert!(app.world().resource::<Dialogue>().is_open());
     assert_eq!(app.world().resource::<Dialogue>().text(), None);
@@ -590,11 +584,7 @@ fn charm_gated_topic_cannot_be_chosen_below_requirement_and_succeeds_at_or_above
             (text.0 == "[Charm 10] Tell me the truth").then_some(parent.parent())
         })
         .expect("the gated topic must still render at Charm 10");
-    world.trigger(crate::interaction::pointer_click(
-        gated_button,
-        window,
-        camera,
-    ));
+    world.trigger(crate::interaction::pointer_click(gated_button));
     app.update();
     assert_eq!(
         app.world().resource::<Dialogue>().text(),
@@ -619,8 +609,6 @@ fn a_catalogue_only_speaker_repeats_replies_through_mouse_and_keyboard() {
         Speaker::new("traveller", Area::Surface, 0.35),
         Transform::from_xyz(0.0, 0.0, -2.0),
     ));
-    let window = world.spawn_empty().id();
-    let camera = world.spawn_empty().id();
 
     press_interact(&mut app);
     let world = app.world_mut();
@@ -635,7 +623,7 @@ fn a_catalogue_only_speaker_repeats_replies_through_mouse_and_keyboard() {
         world.get_entity(button).is_ok(),
         "an idle topic list must preserve its buttons between mouse press and release"
     );
-    world.trigger(crate::interaction::pointer_click(button, window, camera));
+    world.trigger(crate::interaction::pointer_click(button));
     app.update();
     assert_eq!(
         app.world().resource::<Dialogue>().text(),
@@ -712,8 +700,6 @@ fn an_old_choice_cannot_turn_in_the_core_in_a_new_conversation() {
 fn each_chest_keeps_its_own_contents_and_does_not_restock_on_reopen() {
     let mut app = test_app();
     let world = app.world_mut();
-    let window = world.spawn_empty().id();
-    let camera = world.spawn_empty().id();
     let lamp = world
         .spawn((ChestId::Lamp, Transform::from_xyz(0.0, 0.0, -1.0)))
         .id();
@@ -728,7 +714,7 @@ fn each_chest_keeps_its_own_contents_and_does_not_restock_on_reopen() {
             .find(|(_, current)| **current == action)
             .expect("storage action")
             .0;
-        world.trigger(crate::interaction::pointer_click(button, window, camera));
+        world.trigger(crate::interaction::pointer_click(button));
         world.flush();
     };
     press_interact(&mut app);
@@ -844,11 +830,7 @@ fn chest_rows_keep_identical_items_separate_and_transfer_the_chosen_pistol() {
             })
     };
     let click = |world: &mut World, entity| {
-        world.trigger(pointer_click(
-            entity,
-            Entity::PLACEHOLDER,
-            Entity::PLACEHOLDER,
-        ));
+        world.trigger(pointer_click(entity));
         world.flush();
     };
     let chest_row = |item, key| StorageRow::Entry(StorageSide::Chest, item, key);
@@ -900,8 +882,6 @@ fn weapon_rack_only_accepts_weapons_and_holds_one_per_slot() {
 
     let mut app = test_app();
     let world = app.world_mut();
-    let window = world.spawn_empty().id();
-    let camera = world.spawn_empty().id();
     world.spawn((WeaponRack, Transform::from_xyz(0.0, 0.0, -1.0)));
     {
         let mut inventory = world.actor_data_mut::<Inventory>();
@@ -918,7 +898,7 @@ fn weapon_rack_only_accepts_weapons_and_holds_one_per_slot() {
             .find(|(_, current)| **current == action)
             .expect("storage action")
             .0;
-        world.trigger(crate::interaction::pointer_click(button, window, camera));
+        world.trigger(crate::interaction::pointer_click(button));
         world.flush();
     };
     let store = |app: &App, item| {
@@ -1161,11 +1141,7 @@ fn storage_hover_and_click_focus_the_row_without_overriding_keyboard_selection()
         StorageRow::Entry(StorageSide::Backpack, entry.item, entry.key)
     };
     let store_button = button(&mut app, backpack_row, TransferAmount::One);
-    app.world_mut().trigger(pointer_click(
-        store_button,
-        Entity::PLACEHOLDER,
-        Entity::PLACEHOLDER,
-    ));
+    app.world_mut().trigger(pointer_click(store_button));
     app.update();
     assert_eq!(selected(&app), Some(backpack_row));
     assert_eq!(
@@ -1325,8 +1301,6 @@ fn loot_panel_transfers_stacks_and_fades_only_after_the_last_stack() {
     use crate::{combat::LootedCorpseFade, interaction::pointer_click, ui::loot_ui::LootAction};
 
     let mut app = test_app();
-    let window = app.world_mut().spawn_empty().id();
-    let camera = app.world_mut().spawn_empty().id();
     let click = |app: &mut App, action| {
         let world = app.world_mut();
         let button = world
@@ -1335,7 +1309,7 @@ fn loot_panel_transfers_stacks_and_fades_only_after_the_last_stack() {
             .find(|(_, current)| **current == action)
             .expect("loot action")
             .0;
-        world.trigger(pointer_click(button, window, camera));
+        world.trigger(pointer_click(button));
     };
 
     let empty_corpse = app
@@ -3301,8 +3275,6 @@ fn dialogue_panel_persists_through_hover_click_reply_continue_and_goodbye() {
         .map(|(entity, choice)| (*entity, choice.clone()))
         .expect("the about-Nemi topic must be offered");
     let initial_choices = choice_names(&buttons);
-    let window = app.world_mut().spawn_empty().id();
-    let camera = app.world_mut().spawn_empty().id();
 
     // Hover the topic: the highlight follows, and neither the panel,
     // the scroll pane, nor any button entity changes.
@@ -3336,11 +3308,8 @@ fn dialogue_panel_persists_through_hover_click_reply_continue_and_goodbye() {
 
     // Release in the next update: the click lands on the same entity,
     // the reply appears, and the panel and scroll pane persist onto it.
-    app.world_mut().trigger(crate::interaction::pointer_click(
-        topic_entity,
-        window,
-        camera,
-    ));
+    app.world_mut()
+        .trigger(crate::interaction::pointer_click(topic_entity));
     app.update();
     app.update();
     assert!(
@@ -3356,11 +3325,8 @@ fn dialogue_panel_persists_through_hover_click_reply_continue_and_goodbye() {
         .expect("the reply must offer Continue");
 
     // Continue returns to a fresh topics page on the same panel.
-    app.world_mut().trigger(crate::interaction::pointer_click(
-        continue_entity,
-        window,
-        camera,
-    ));
+    app.world_mut()
+        .trigger(crate::interaction::pointer_click(continue_entity));
     app.update();
     app.update();
     assert!(app.world().resource::<Dialogue>().text().is_none());
@@ -3374,11 +3340,8 @@ fn dialogue_panel_persists_through_hover_click_reply_continue_and_goodbye() {
         .find(|(_, choice)| *choice == dialogue::Choice::Goodbye)
         .map(|(entity, choice)| (*entity, choice.clone()))
         .expect("the topics must offer Goodbye");
-    app.world_mut().trigger(crate::interaction::pointer_click(
-        goodbye_entity,
-        window,
-        camera,
-    ));
+    app.world_mut()
+        .trigger(crate::interaction::pointer_click(goodbye_entity));
     app.update();
     app.update();
     assert!(!app.world().resource::<Dialogue>().is_open());
@@ -3389,4 +3352,52 @@ fn dialogue_panel_persists_through_hover_click_reply_continue_and_goodbye() {
         panels.single(app.world()).is_err(),
         "closing the dialogue must despawn the panel"
     );
+}
+
+#[test]
+fn pointer_click_terminates_bubbles_and_stops_propagation_with_window_registered() {
+    // Regression guard (#806): when `Window` is registered in a world,
+    // `PointerTraversal` walks `ChildOf` ancestors and then jumps to a
+    // `NormalizedRenderTarget::Window` target whenever the current entity lacks
+    // a `Window` component, looping forever on an unchecked bare entity.
+    // `pointer_click` uses `NormalizedRenderTarget::None`, so root termination
+    // is guaranteed while preserving `ChildOf` bubbling and `propagate(false)`.
+    #[derive(Resource, Default)]
+    struct Hits(Vec<&'static str>);
+
+    for (attach_observers, stop_on_child, expected) in [
+        (false, false, &[][..]),
+        (true, false, &["child", "parent"][..]),
+        (true, true, &["child"][..]),
+    ] {
+        let mut world = World::new();
+        world.register_component::<Window>();
+        world.init_resource::<Hits>();
+
+        let parent = world.spawn_empty().id();
+        let child = world.spawn(ChildOf(parent)).id();
+        if attach_observers {
+            world
+                .entity_mut(parent)
+                .observe(|_click: On<PointerClick>, mut hits: ResMut<Hits>| {
+                    hits.0.push("parent");
+                });
+            world.entity_mut(child).observe(
+                move |mut click: On<PointerClick>, mut hits: ResMut<Hits>| {
+                    hits.0.push("child");
+                    if stop_on_child {
+                        click.propagate(false);
+                    }
+                },
+            );
+        }
+
+        world.trigger(pointer_click(child));
+
+        assert_eq!(
+            world.resource::<Hits>().0,
+            expected,
+            "case (attach_observers={attach_observers}, stop_on_child={stop_on_child})"
+        );
+    }
 }
