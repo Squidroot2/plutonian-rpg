@@ -238,6 +238,27 @@ Tests should only use catalog values if they read them from the catalog
 Bad Test: Item requires strength 5
 Good Test: Background has enough strength to equip starting weapon
 
+Exact values include more than catalog numbers.
+Layout pixels, gaps, and anchoring are presentation.
+Colors, borders, and alpha are presentation.
+Full label and prose sentences are presentation:
+assert the state they carry, not their phrasing.
+Animation clip names, frame numbers, and node identity
+are asset internals.
+Entity identity, internal indices, and file counts
+are implementation details.
+
+Bad Test: `node.bottom == px(10)`
+Good Test: the stamina bar shows while spending
+and hides at full stamina.
+
+Bad Test: dialogue text contains the full authored sentence
+Good Test: the reply id, notice id, or selected topic matches
+
+Bad Test: health is exactly `58.0` at rank 50
+Good Test: damage changes by the catalog-scaled amount,
+read from the catalog in the test.
+
 ## Prefer Headless over Smoke Tests
 
 **Only create a smoke test if it is the only way to test a behavior.**
@@ -245,8 +266,137 @@ Good Test: Background has enough strength to equip starting weapon
 Smoke tests either must run on a desktop with a GPU 
 or in xvfb with software rendering.
 xvfb is very slow, so normal CI does not run smoke tests.
-Smoke tests should only be a fallback 
+Smoke tests should only be a fallback
 when behavior cannot be tested [headless](../../src/headless/headless.rs).
+
+Choose the cheapest layer that can observe the invariant:
+pure function first,
+then headless scenario,
+then smoke only for pixels, real picking or layout,
+window or focus behaviour, and render-target visibility.
+A smoke step whose asserts run headless belongs headless;
+the smoke step keeps only the rendering or picking part.
+Screenshot captures are documentation or review artifacts.
+Capture only what someone will inspect,
+and never use a capture as a substitute
+for a state assertion.
+Do not chain unrelated checks into one long smoke scenario
+where an early failure masks every later check.
+
+## One canonical test per invariant
+
+**Every invariant gets one canonical test
+at one layer, through one entry point.**
+
+Re-proving the same invariant through
+another entry point or input modality
+(keyboard and mouse, title and pause,
+sleep and save and load and death rollback)
+is duplication, not coverage,
+when both paths funnel into the same handler.
+Keep the strongest case,
+which is usually the one that also exercises refresh,
+persistence, or the real picking path,
+and fold any unique phase into it.
+The same applies across layers:
+a flow gets one canonical integration test,
+not a unit version, a headless version,
+and a smoke version staging the same steps.
+
+Before adding a test,
+search for its invariant by name and by behaviour.
+If a canonical test exists,
+extend it with a phase or a table row
+instead of cloning its setup.
+A new test must be able to say
+which behaviour it alone covers.
+If it cannot,
+it is a variant of the canonical test,
+and belongs inside it.
+A regression test for a bug fix names the bug class
+it guards in its test name or a comment,
+and merges into the canonical test
+when it covers the same invariant.
+
+## Permutations are tables, not test functions
+
+**Cases over one guard, helper, or state machine
+are rows in one table-driven test,
+not one `#[test]` per row.**
+
+Refused-while-blocked matrices,
+cancel-via-each-action lists,
+loader default and reject cases,
+catalog validation mutations,
+and death-by-quest-type matrices
+all share one setup and one assertion shape.
+Loop over the cases in one test,
+building a fresh app or journal per case
+where isolation matters.
+Distinct code paths still each get a representative row:
+table-driven does not mean one case total.
+Parameterize the fixture over the differing values
+(item, attribute, warning, phase)
+instead of copying the whole test for each species,
+item, or screen.
+
+## Don't test trivial or internal behaviour
+
+**Don't spend tests on what construction,
+the type system, or a one-line pure function
+already guarantees.**
+
+That includes getters and field read-backs,
+bool-to-enum mappings,
+arg-parser flags setting their own field,
+CLI help and required-argument reflection,
+and constructor tests that assert
+inserted values come back out.
+Round-trip tests belong at the layer that owns the format:
+one kitchen-sink save round-trip,
+plus focused cases only for fields
+with real edges (empty selection, unknown ids, loaded chambers).
+
+Don't assert optimizations as if they were behaviour:
+idle frames doing nothing,
+entities or change ticks staying stable,
+labels not being reformatted,
+or a system not running on a frame.
+Such a test is allowed only when it pins a named
+regression mechanism —
+for example spurious change-tick marking breaking
+picking identity, as in
+[Change-detection hygiene](#change-detection-hygiene-for-per-frame-systems) —
+and the test comment names that mechanism.
+Otherwise assert the user-visible outcome
+on the frames where something does happen.
+
+## Drive scenarios through the harness
+
+**Build scenario apps through the shared test builders
+and wait on conditions, not frame counts.**
+
+Reuse the `test_app` and headless harness builders
+and the per-species or per-item spawn helpers.
+When a third test copies the same setup,
+extract the builder instead of cloning it a third time.
+Drive time with the harness's bounded condition helper
+(`step_until`),
+or with tick counts derived from the duration under test.
+Fixed loops tuned to today's catalog values
+(125 ticks for a 2.5 s reload)
+and short physics-sync loops
+break on tuning and schedule changes
+without signalling a behaviour change.
+
+Mutate parsed data in fixtures.
+Never string-replace RON or TOML fixture text:
+a replace that stops matching fails silently
+and the test then proves nothing.
+Assert on the state the seam exposes
+(phase, selection, counts, saved fields),
+not on internal indices, entity ids,
+or helper-internal slices.
 
 ## Unfinished Work must be tracked
 
