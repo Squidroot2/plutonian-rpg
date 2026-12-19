@@ -493,8 +493,12 @@ type PetPlayerQuery<'w, 's> = Query<
         Option<&'static BlockStance>,
         Option<&'static CastCycle>,
         Option<&'static DrinkCycle>,
-        Has<Aiming>,
-        Option<&'static RangedCycle>,
+        (
+            Has<Aiming>,
+            Option<&'static RangedCycle>,
+            Option<&'static crate::equipment::Equipment>,
+            Option<&'static crate::attributes::CarryLimits>,
+        ),
         Option<&'static mut WeaponStance>,
         Option<&'static mut Petting>,
     ),
@@ -514,13 +518,19 @@ fn try_start_petting(
         Option<&BlockStance>,
         Option<&CastCycle>,
         Option<&DrinkCycle>,
-        bool,
-        Option<&RangedCycle>,
+        (
+            bool,
+            Option<&RangedCycle>,
+            Option<&crate::equipment::Equipment>,
+            Option<&crate::attributes::CarryLimits>,
+        ),
         Option<Mut<'_, WeaponStance>>,
         Option<Mut<'_, Petting>>,
     ),
     vellik_world: &GlobalTransform,
     movement: Option<&MovementInput>,
+    inventory: &Inventory,
+    items: &crate::content::Items,
     spatial: &SpatialQuery,
 ) {
     let (
@@ -534,13 +544,18 @@ fn try_start_petting(
         block,
         cast,
         drink,
-        aiming,
-        ranged,
+        (aiming, ranged, equipment, limits),
         weapon_stance,
         petting,
     ) = player_row;
     let (Some(mut weapon_stance), Some(mut petting)) = (weapon_stance, petting) else {
         return;
+    };
+    let can_move = match (equipment, limits) {
+        (Some(equipment), Some(limits)) => {
+            limits.allows_movement(inventory.carried_weight_hg(equipment, items))
+        }
+        _ => true,
     };
     let dodge_pending = matches!((movement, dodge, stamina, costs), (Some(movement), Some(dodge), Some(stamina), Some(costs)) if movement.dodge_pending(player.grounded, dodge, stamina, costs.dodge));
     let busy = petting.is_active()
@@ -552,7 +567,7 @@ fn try_start_petting(
         || drink.is_some_and(DrinkCycle::is_drinking)
         || aiming
         || ranged.is_some_and(|ranged| ranged.active());
-    if !player.grounded || player.area != Area::Surface || busy {
+    if !player.grounded || player.area != Area::Surface || !can_move || busy {
         return;
     }
     let Some((stance, facing, corner)) = resolve_pet_stance(
@@ -732,7 +747,15 @@ fn interact(
                 if interact_pressed && matches!(*next, NextState::Unchanged) =>
             {
                 if let Some(world) = candidate.global_transform {
-                    try_start_petting(entity, player_row, world, movement.as_deref(), &spatial);
+                    try_start_petting(
+                        entity,
+                        player_row,
+                        world,
+                        movement.as_deref(),
+                        &inventory,
+                        &items,
+                        &spatial,
+                    );
                 }
             }
             _ => (),

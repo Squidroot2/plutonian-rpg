@@ -347,8 +347,8 @@ fn attack(
     if petting.is_some_and(crate::player::Petting::is_active) {
         return;
     }
-    // The toggle always applies to the player: an occupied loadout draws
-    // its weapons, and a wholly empty loadout draws fists instead.
+    // Outside an active pet, the toggle applies to the player: an occupied
+    // loadout draws its weapons, and a wholly empty loadout draws fists instead.
     if bindings.just_pressed_any(Control::Holster, &keys, &buttons)
         && !menu_open
         && matches!(*next, NextState::Unchanged)

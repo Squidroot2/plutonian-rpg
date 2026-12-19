@@ -837,7 +837,7 @@ pub(crate) fn movement(
         costs,
         limits,
         ranks,
-        (aiming, block, cast_cycle, drink_cycle, mut petting_state),
+        (aiming, block, cast_cycle, drink_cycle, petting_state),
     ) in &mut players
     {
         if tuning.needs_stamina_sync(ranks, &stamina) {
@@ -883,10 +883,10 @@ pub(crate) fn movement(
             player.jumping = false;
             player.velocity.y = -GROUND_STICK_SPEED;
         }
+        let can_pet = can_move && player.grounded;
         let user_moves = input.direction != Vec2::ZERO || jump_requested || dodge_request.is_some();
-        let can_pet = can_act && agile && player.grounded;
         let pet_velocity = petting::drive_movement(
-            petting_state.as_deref_mut(),
+            petting_state,
             &mut transform,
             &mut player,
             &mut stance,

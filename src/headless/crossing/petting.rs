@@ -134,18 +134,33 @@ pub(super) fn assert_velliks_not_pettable(app: &mut App) {
     }
 }
 
-/// Confirm stopping only one wagon while the convoy stays active still refuses petting.
+/// Confirm the real intermediate state where the lead wagon has parked while
+/// the trailing wagon is still moving still refuses petting on both Velliks.
 pub(super) fn assert_only_lead_stopped_is_insufficient(app: &mut App) {
-    let mut wagons = app.world_mut().query::<(Entity, &mut WagonUnit)>();
-    let Some((first_entity, mut first)) = wagons.iter_mut(app.world_mut()).next() else {
-        panic!("expected caravan wagons");
-    };
-    let saved = (first.distance(), first.walking());
-    *first = WagonUnit::new(0, saved.0, false);
+    use crate::crossing::Caravan;
+
+    let mut caravans = app.world_mut().query::<&Caravan>();
+    let mut wagons = app.world_mut().query::<&WagonUnit>();
+    step_until(app, 1_500, |world| {
+        let stopped = wagons.iter(world).filter(|unit| !unit.walking()).count();
+        let walking = wagons.iter(world).filter(|unit| unit.walking()).count();
+        let parked = caravans.single(world).is_ok_and(Caravan::is_parked);
+        !parked && stopped == 1 && walking == 1
+    });
     assert_velliks_not_pettable(app);
-    if let Some(mut first) = app.world_mut().get_mut::<WagonUnit>(first_entity) {
-        *first = WagonUnit::new(0, saved.0, saved.1);
-    }
+    let stopped = wagons
+        .iter(app.world())
+        .filter(|unit| !unit.walking())
+        .count();
+    let walking = wagons
+        .iter(app.world())
+        .filter(|unit| unit.walking())
+        .count();
+    let parked = caravans.single(app.world()).is_ok_and(Caravan::is_parked);
+    assert!(
+        !parked && stopped == 1 && walking == 1,
+        "assertion must stay inside the lead-stopped / trailing-moving window (parked={parked}, stopped={stopped}, walking={walking})"
+    );
 }
 
 fn hold_key(app: &mut App, key: KeyCode, pressed: bool) {

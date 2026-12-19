@@ -200,6 +200,11 @@ While the shield is up:
   Blocking does not drop for an interaction,
   and no interaction is refused for blocking.
   Revisit if it feels wrong in play.
+  The one exception is petting a parked
+  caravan Vellik (`InteractionTarget::PetVellik`),
+  which requires freeing the hands and is
+  refused while blocking prevents action
+  (see [The crossing caravan](crossing.md#petting-the-parked-velliks)).
 
 ## The first shield
 

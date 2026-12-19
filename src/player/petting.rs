@@ -273,25 +273,31 @@ pub(crate) fn resolve_pet_stance(
 
 /// Cancel petting on invalid state or user movement, or return the locked/approach
 /// horizontal velocity when petting owns player locomotion this tick.
+///
+/// Takes `Option<Mut<'_, Petting>>` and `Mut<'_, WeaponStance>` directly and reads
+/// `Petting::is_active` through a shared reference first so idle ticks never trigger
+/// `DerefMut` or bump change ticks (preserving `sync_worn`'s early-out).
 pub(super) fn drive_movement(
-    petting: Option<&mut Petting>,
+    petting: Option<Mut<'_, Petting>>,
     transform: &mut Transform,
     player: &mut Player,
-    weapon_stance: &mut WeaponStance,
+    weapon_stance: &mut Mut<'_, WeaponStance>,
     can_pet: bool,
     user_moves: bool,
     delta: f32,
 ) -> Option<Vec3> {
-    let pet = petting?;
-    if !pet.is_active() {
+    if !petting.as_deref().is_some_and(Petting::is_active) {
         return None;
     }
+    let mut pet = petting?;
     if !can_pet || user_moves {
         pet.cancel(weapon_stance);
         return None;
     }
     match *pet {
-        Petting::Approaching { .. } => step_approach(pet, transform, player, weapon_stance, delta),
+        Petting::Approaching { .. } => {
+            step_approach(&mut pet, transform, player, weapon_stance, delta)
+        }
         Petting::Active { stance, facing, .. } => {
             transform.translation.x = stance.x;
             transform.translation.z = stance.z;

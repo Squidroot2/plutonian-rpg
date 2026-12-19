@@ -3413,6 +3413,7 @@ enum PetVellikCase {
     MenuOpen,
     MenuActionOnly,
     CloserPickupWins,
+    OverMovementLimit,
     EligibleHolstersAndIgnoresRepeat,
 }
 
@@ -3502,6 +3503,15 @@ fn setup_pet_vellik_case(case: PetVellikCase) -> (App, Entity) {
             Transform::from_xyz(0.0, 1.0, PET_VELLIK.stance_offset_m.z - 0.3),
         ));
     }
+    if matches!(case, PetVellikCase::OverMovementLimit) {
+        let items = crate::content::test_items();
+        let limits = *app.world().actor_data::<crate::attributes::CarryLimits>();
+        let gear = app.world().actor_data::<Equipment>().clone();
+        let mut bag = app.world_mut().actor_data_mut::<Inventory>();
+        while limits.allows_movement(bag.carried_weight_hg(&gear, items)) {
+            assert!(bag.add(ItemKind::LargeBoulder, 1, items));
+        }
+    }
     if matches!(case, PetVellikCase::MenuOpen) {
         app.world_mut()
             .resource_mut::<PlayerMenu>()
@@ -3527,6 +3537,7 @@ fn pet_vellik_guards_eligibility_and_requires_fresh_interact_press() {
         PetVellikCase::MenuOpen,
         PetVellikCase::MenuActionOnly,
         PetVellikCase::CloserPickupWins,
+        PetVellikCase::OverMovementLimit,
         PetVellikCase::EligibleHolstersAndIgnoresRepeat,
     ] {
         let (mut app, vellik) = setup_pet_vellik_case(case);
@@ -3553,6 +3564,15 @@ fn pet_vellik_guards_eligibility_and_requires_fresh_interact_press() {
             PetVellikCase::MenuActionOnly => {
                 assert_eq!(nearby, Some((vellik, InteractionTarget::PetVellik)));
                 press_key(&mut app, KeyCode::Enter);
+                assert!(!app.world().actor_data::<Petting>().is_active());
+                assert_eq!(
+                    *app.world().actor_data::<WeaponStance>(),
+                    WeaponStance::Drawn
+                );
+            }
+            PetVellikCase::OverMovementLimit => {
+                assert_eq!(nearby, Some((vellik, InteractionTarget::PetVellik)));
+                press_interact(&mut app);
                 assert!(!app.world().actor_data::<Petting>().is_active());
                 assert_eq!(
                     *app.world().actor_data::<WeaponStance>(),

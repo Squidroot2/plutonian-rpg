@@ -63,7 +63,6 @@ fn shipped_crossing_opens_settles_and_restores_from_a_bed_checkpoint() {
     }
     petting::assert_velliks_not_pettable(&mut app);
     round_trip_during_convoy_movement(&mut app);
-    petting::assert_only_lead_stopped_is_insufficient(&mut app);
     wait_for_caravan(&mut app);
 
     sleep_through_menu(
@@ -277,6 +276,7 @@ fn wait_for_caravan(app: &mut App) {
         );
         lead_wagon_z(world, entity) < GATE_CENTER.z
     });
+    petting::assert_only_lead_stopped_is_insufficient(app);
     step_until(app, 1_000, |world| {
         let (entity, caravan) = caravans
             .single(world)
