@@ -299,8 +299,38 @@ const FIST_LOCOMOTION_START: usize = STAFF_SWEEP_CLIP + 1;
 const FIST_MAIN_PUNCH_CLIP: usize = FIST_LOCOMOTION_START + LOCOMOTION_LEN;
 const FIST_OFF_PUNCH_CLIP: usize = FIST_MAIN_PUNCH_CLIP + 1;
 pub(crate) const FIST_PUNCH_CLIPS: [usize; 2] = [FIST_MAIN_PUNCH_CLIP, FIST_OFF_PUNCH_CLIP];
+pub(crate) const PET_VELLIK_CLIP: usize = FIST_OFF_PUNCH_CLIP + 1;
 pub(crate) const POWER_CAST_DURATION_S: f32 = 1.0;
-pub const CLIPS: [&str; FIST_OFF_PUNCH_CLIP + 1] = [
+
+/// Shared timing and Vellik-relative staging contract for the `PetVellik` action.
+/// Both `src/asset_check` and runtime petting playback/reaction (#771) read this
+/// data so validation and gameplay stay in lockstep.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct PetVellikContract {
+    /// Player ground stance position relative to the Vellik root (Bevy meters, Y up, Vellik +Z forward).
+    pub(crate) stance_offset_m: Vec3,
+    /// Unit horizontal facing direction of the player relative to the Vellik (Bevy coordinates).
+    pub(crate) facing_in_vellik: Vec3,
+    /// Hand contact point on the front of the Vellik's head relative to the Vellik root (Bevy meters).
+    pub(crate) contact_point_m: Vec3,
+    /// Start of the gentle stroke across the Vellik's head, in seconds from clip start (24 fps).
+    pub(crate) stroke_start_s: f32,
+    /// End of the gentle stroke before withdrawal, in seconds from clip start (24 fps).
+    pub(crate) stroke_end_s: f32,
+    /// Full clip duration / recovery end back to relaxed idle, in seconds (24 fps).
+    pub(crate) recovery_end_s: f32,
+}
+
+pub(crate) const PET_VELLIK: PetVellikContract = PetVellikContract {
+    stance_offset_m: Vec3::new(0.0, 0.0, 2.25),
+    facing_in_vellik: Vec3::NEG_Z,
+    contact_point_m: Vec3::new(0.0, 1.24, 1.52),
+    stroke_start_s: 0.625,
+    stroke_end_s: 1.625,
+    recovery_end_s: 2.25,
+};
+
+pub const CLIPS: [&str; PET_VELLIK_CLIP + 1] = [
     "Idle",
     "Walk",
     "Run",
@@ -378,6 +408,7 @@ pub const CLIPS: [&str; FIST_OFF_PUNCH_CLIP + 1] = [
     "FistWalkBackRight",
     "FistMainPunch",
     "FistOffPunch",
+    "PetVellik",
 ];
 
 /// Directional walks are contiguous within the unarmed set and each
@@ -914,6 +945,7 @@ mod tests {
         }
         assert_eq!(CLIPS[SPEAR_THRUST_CLIP], "SpearThrust");
         assert_eq!(CLIPS[SWORD_MAIN_SLASH_CLIP], "SwordMainSlash");
+        assert_eq!(locomotion_set(PET_VELLIK_CLIP), PET_VELLIK_CLIP);
     }
 
     #[test]

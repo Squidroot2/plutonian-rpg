@@ -485,6 +485,30 @@ over the `Fist*` base locomotion so either punch or both punches simultaneously
 play without overriding the opposite arm, legs, or spine.
 The [fists preview recipe](previews/fists.ron) samples the guard, walk, windup, impact, and layered punch poses.
 
+## Petting a caravan Vellik
+
+Pass `-- --pet-vellik` to regenerate the full-body petting action on the existing character rig.
+Use `-- --export --pet-vellik` (or `-- --export --character`) to re-export `art/plutonian.blend`.
+Frame numbers below are zero-based at 24 fps,
+and positions use Bevy coordinates in metres (`Y` up, Vellik facing `+Z`, right `-X`).
+Validation (`src/asset_check/rig/pet_vellik.rs`) reads this contract from
+[`PET_VELLIK`](../../src/player/animation/animation.rs) and [`VELLIK_COLLIDER_SIZE`](../../src/crossing/caravan.rs),
+so runtime playback and Vellik reaction in #771 can share the same named data.
+
+| Action on `plutonian` | Frames | Art contract |
+| --- | ---: | --- |
+| `PetVellik` | 0–54 (2.250 s) | Starts in relaxed holstered `Idle` with `root` and legs stationary, leans in and turns the head while lifting the right hand without windup to meet the Vellik's lowered shield head at frame 15 (`0.625 s`), gently strokes across the front below the amber sensory slit and forked crown through frame 27 (`1.125 s`) and back to frame 39 (`1.625 s`), then withdraws and recovers to exact `Idle` at frame 54 (`2.250 s`). |
+
+- **Player ground stance relative to Vellik**: `(0.0, 0.0, 2.25)` m in Vellik-local coordinates,
+  clearing the parked Vellik collider (`Z = 1.55 m`) and `PLAYER_COLLIDER_RADIUS` (`0.32 m`) by `0.38 m`
+  and leaving over `0.30 m` between the leaning player head and a forward-leaning `Vellik Crown`.
+- **Player facing relative to Vellik**: `(0.0, 0.0, -1.0)` (facing straight toward the Vellik's head).
+- **Hand contact point relative to Vellik**: `(0.0, 1.24, 1.52)` m on the front face of `Lowered shield head`,
+  below `Amber sensory slit` (`Y = 1.362..1.438 m`) and `Vellik Crown` (`Y = 1.48 m` pivot).
+- **Stroke interval**: frames 15–39 (`0.625 s` to `1.625 s`), sweeping across `X = +0.21` to `-0.11` m in Vellik space
+  with the right hand surface staying clear of penetration while gliding along the front shield contour.
+- **Recovery end**: frame 54 (`2.250 s`), returning `spine`, `head`, and both arms cleanly to `Idle` while `root`, `leg-1`, and `leg1` remain planted throughout.
+
 Use `-- --export --plutonian-death` to rebuild the collapse action on the existing shared character rig.
 This mode rewrites `art/plutonian.blend` and exports only `assets/models/plutonian.glb`.
 
