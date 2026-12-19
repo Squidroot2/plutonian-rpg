@@ -23,7 +23,7 @@ pub(crate) const DEFAULT_RANK: u8 = 10;
 pub(crate) const MAX_RANK: u8 = 100;
 const WEAPON_SPEED_PER_AGILITY_RANK: f32 = 0.01;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, VariantArray)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, VariantArray, serde::Deserialize)]
 pub(crate) enum AttributeId {
     Vitality,
     Endurance,

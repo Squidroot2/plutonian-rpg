@@ -19,6 +19,9 @@ Use `--data-root <path>` to validate catalogs in another data directory.
   Regions (`regions`) are evaluated in catalog order by `area`, optional vertical `min_y`/`max_y` bounds, and 2D `Box` or `Polygon` bounds;
   when no Region matches, the HUD falls back to the active `Area` display name.
 - `data/recipes/catalog.recipe.ron` contains crafting stations, ingredients, and outputs.
+- `data/skills/catalog.skill.ron` contains the Orbit skill graph:
+  the free centre, entry perks, perk positions, links, and per-rank requirements and effects.
+  See [Add an Orbit perk](#add-an-orbit-perk).
 
 Use stable IDs of up to 48 lowercase ASCII letters, digits, or underscores.
 Start each ID with a letter.
@@ -205,6 +208,73 @@ and the vertical offset of the dialogue interaction point (`interaction_height_m
 Living guards spawn at these posts, return there after pursuit, and regroup there at full health on checkpoint load.
 Dedicated NPC posts must set `consequential: true` in their placement entries.
 This keeps a defeated guard's checkpoint pose and remaining weapon loot through sleep and area renewal.
+
+## Add an Orbit perk
+
+The skill catalog is one record with a `centre` position,
+a `centre_links` list naming the entry perks that touch the centre,
+a `skills` list, and a `links` list of undirected connections.
+Each link is authored once as `(from: "footwork", to: "skirmisher")`;
+both endpoints then count as each other's neighbours,
+regardless of positions or catalog order.
+Every skill must be reachable from the centre through centre links and links,
+so a ring of perks can be entered from either neighbouring branch.
+
+Each skill, called a perk in [`skill-trees.md`](skill-trees.md),
+has a stable ID, a name, a description, a `position: (x:, y:)` in layout units,
+and an ordered `ranks` list where the first entry is rank one.
+Positions and the centre must be finite,
+with each coordinate within the layout bound
+(`MAX_LAYOUT_COORDINATE` in [`src/content/skills.rs`](../../src/content/skills.rs)),
+and far enough apart that nodes do not overlap in the graph view
+(`MIN_NODE_SEPARATION` in the same module).
+Every rank — including the entry ranks that touch the centre —
+needs a description,
+at least one effect,
+and at least one permanent attribute requirement
+such as `(attribute: Strength, minimum: 10)`,
+with each attribute named once per rank
+and each minimum within the attribute rank range
+(`MIN_RANK`/`MAX_RANK` in [`src/attributes.rs`](../../src/attributes.rs)).
+Meeting a requirement checks the permanent rank without spending it.
+
+A rank's `effects` list holds typed effects such as
+`Modifier(target: MeleeDamage, percent: 5)`,
+where a negative percent is a drawback or a cheaper cost.
+The supported targets are `MeleeDamage`, `RangedDamage`, `PowerCost`, and `MovementSpeed`;
+a percent must be non-zero and within the modifier bounds
+(`MIN_MODIFIER_PERCENT`/`MAX_MODIFIER_PERCENT`
+in [`src/content/skills.rs`](../../src/content/skills.rs)).
+Naming any other effect variant or target,
+or adding a field a variant does not declare, fails to load,
+which is how unsupported effects are rejected.
+Effects are catalog data only for now:
+no mechanic applies them and perks cannot be bought yet,
+so unfinished effects stay out of player purchases
+until the progression and perk mechanics land.
+
+```ron
+(
+    id: "footwork",
+    name: "Footwork",
+    description: "Melee entry perk.",
+    position: (x: 0.0, y: 6.0),
+    ranks: [
+        (
+            description: "Move 5% faster.",
+            requirements: [(attribute: Strength, minimum: 5)],
+            effects: [Modifier(target: MovementSpeed, percent: 5)],
+        ),
+    ],
+),
+```
+
+Connect the new perk by adding undirected pairs to `links`,
+and add its ID to `centre_links` only if it touches the centre directly.
+Boot, save catalog loading and `plutonian-validate` all reject
+duplicate IDs, missing link or centre-link endpoints,
+skills unreachable from the centre, invalid rank data,
+unsupported effects, and invalid or overlapping positions.
 
 ## Checkpoints
 
