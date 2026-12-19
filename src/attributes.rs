@@ -910,6 +910,7 @@ pub(crate) struct AttributesPlugin;
 impl Plugin for AttributesPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<SpendAttribute>()
+            .configure_sets(Update, AttributeUpdates.before(CombatSystems::Detect))
             .add_systems(
                 Update,
                 (
@@ -920,7 +921,6 @@ impl Plugin for AttributesPlugin {
                 )
                     .chain()
                     .in_set(AttributeUpdates)
-                    .before(CombatSystems::Detect)
                     .run_if(in_state(GameState::Playing)),
             )
             .add_systems(

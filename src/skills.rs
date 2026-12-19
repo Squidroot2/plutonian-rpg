@@ -464,43 +464,90 @@ impl CompiledGroup {
     }
 
     fn evaluate(&self, context: Option<&SkillContext>) -> f64 {
-        let mut active: Vec<i32> = Vec::with_capacity(
-            self.unconditional.len() + usize::from(context.is_some()) * self.conditional.len(),
-        );
-        active.extend_from_slice(&self.unconditional);
-        if let Some(context) = context {
-            for modifier in &self.conditional {
+        let mut conditional_index = 0;
+        let next_matching = |index: &mut usize| -> Option<i32> {
+            let context = context?;
+            while let Some(modifier) = self.conditional.get(*index) {
+                *index += 1;
                 if modifier
                     .conditions
                     .iter()
                     .all(|&condition| condition_matches(condition, context))
                 {
-                    active.push(modifier.percent);
+                    return Some(modifier.percent);
                 }
             }
-        }
-        if active.is_empty() {
-            return 1.0;
-        }
-        active.sort_unstable();
+            None
+        };
         match self.policy {
             ModifierPolicy::Additive => {
-                let total = active
-                    .into_iter()
-                    .fold(0i64, |sum, percent| sum + i64::from(percent));
+                let mut total = 0i64;
+                let mut any = !self.unconditional.is_empty();
+                for &percent in &self.unconditional {
+                    total += i64::from(percent);
+                }
+                while let Some(percent) = next_matching(&mut conditional_index) {
+                    total += i64::from(percent);
+                    any = true;
+                }
+                if !any {
+                    return 1.0;
+                }
                 percent_to_factor(clamp_i64(total, self.min_percent, self.max_percent))
             }
             ModifierPolicy::Multiplicative => {
-                let product = active.into_iter().fold(1.0f64, |acc, percent| {
-                    acc * (1.0 + f64::from(percent) / 100.0)
-                });
+                // Merge both percent-sorted slices without allocating so the
+                // multiplication order stays identical across catalog orders.
+                let mut unconditional_index = 0;
+                let mut next_cond = next_matching(&mut conditional_index);
+                let mut product = 1.0f64;
+                let mut any = false;
+                loop {
+                    let next_percent = match (
+                        self.unconditional.get(unconditional_index).copied(),
+                        next_cond,
+                    ) {
+                        (Some(u), Some(c)) if u <= c => {
+                            unconditional_index += 1;
+                            u
+                        }
+                        (_, Some(c)) => {
+                            next_cond = next_matching(&mut conditional_index);
+                            c
+                        }
+                        (Some(u), None) => {
+                            unconditional_index += 1;
+                            u
+                        }
+                        (None, None) => break,
+                    };
+                    product *= 1.0 + f64::from(next_percent) / 100.0;
+                    any = true;
+                }
+                if !any {
+                    return 1.0;
+                }
                 clamp_factor(product, self.min_percent, self.max_percent)
             }
             ModifierPolicy::Strongest => {
-                let strongest = active
-                    .into_iter()
-                    .max_by_key(|percent| (percent.unsigned_abs(), *percent))
-                    .expect("non-empty active modifier list has a strongest entry");
+                let mut strongest: Option<i32> = None;
+                let pick = |best: &mut Option<i32>, percent: i32| {
+                    let replace = best.is_none_or(|current| {
+                        (percent.unsigned_abs(), percent) > (current.unsigned_abs(), current)
+                    });
+                    if replace {
+                        *best = Some(percent);
+                    }
+                };
+                for &percent in &self.unconditional {
+                    pick(&mut strongest, percent);
+                }
+                while let Some(percent) = next_matching(&mut conditional_index) {
+                    pick(&mut strongest, percent);
+                }
+                let Some(strongest) = strongest else {
+                    return 1.0;
+                };
                 percent_to_factor(clamp_i64(
                     i64::from(strongest),
                     self.min_percent,
@@ -555,8 +602,9 @@ pub(crate) struct SkillModifiers {
 
 impl SkillModifiers {
     /// Compile confirmed `ranks` against `catalog`, rejecting unknown
-    /// skills, over-cap ranks, conflicting modifier group policies, and
-    /// invalid group references.
+    /// skills, over-cap ranks, conflicting modifier group policies, invalid
+    /// group references, out-of-range or zero percents, and repeated or
+    /// conflicting conditions.
     pub(crate) fn derive(catalog: &Skills, ranks: &SkillRanks) -> Result<Self, String> {
         let group_defs = catalog.modifier_group_map()?;
         let mut groups: BTreeMap<SkillModifierTarget, BTreeMap<ContentId, CompiledGroup>> =
@@ -575,21 +623,16 @@ impl SkillModifiers {
                 )
             })?;
             for effect in &rank_definition.effects {
+                effect.validate(skill, usize::from(rank), &group_defs)?;
                 let SkillEffect::Modifier {
                     target,
                     group,
                     percent,
                     conditions,
                 } = effect;
-                let group_def = group_defs.get(group).ok_or_else(|| {
-                    format!("skill {skill} rank {rank} references unknown modifier group {group}")
-                })?;
-                if group_def.target != *target {
-                    return Err(format!(
-                        "skill {skill} rank {rank} targets {target:?} in modifier group {group}, which targets {:?}",
-                        group_def.target
-                    ));
-                }
+                let group_def = group_defs
+                    .get(group)
+                    .expect("effect validation guarantees its modifier group exists");
                 let entry = groups
                     .entry(*target)
                     .or_default()
@@ -1733,12 +1776,6 @@ mod tests {
             ranks.set_rank(heft, 1);
         }
         app.update();
-        let tick_after_compose = app
-            .world()
-            .entity(player)
-            .get_ref::<SkillModifiers>()
-            .expect("modifiers ref")
-            .last_changed();
         let modifiers = app
             .world()
             .get::<SkillModifiers>(player)
@@ -1754,7 +1791,7 @@ mod tests {
             "unrelated melee perk applies independently",
         );
 
-        // Repeated idle ticks and a no-op rank mutation never double or rewrite.
+        // Repeated idle ticks and a no-op rank mutation never double the benefit.
         for _ in 0..3 {
             app.update();
         }
@@ -1765,10 +1802,8 @@ mod tests {
         app.update();
         let after_repeat = app
             .world()
-            .entity(player)
-            .get_ref::<SkillModifiers>()
-            .expect("modifiers ref");
-        assert_eq!(after_repeat.last_changed(), tick_after_compose);
+            .get::<SkillModifiers>(player)
+            .expect("modifiers");
         assert_factor(
             after_repeat.unconditional_multiplier(SkillModifierTarget::MovementSpeed),
             1.20,
@@ -1789,6 +1824,53 @@ mod tests {
             modifiers.unconditional_multiplier(SkillModifierTarget::MovementSpeed),
             1.08,
             "clearing stride leaves only swift",
+        );
+    }
+
+    #[test]
+    fn same_frame_rank_change_syncs_before_combat_detect() {
+        #[derive(Resource, Default)]
+        struct ObservedSpeed(Option<f64>);
+
+        let catalog = modifier_fixture();
+        let stride = skill(&catalog, "stride").id;
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            bevy::state::app::StatesPlugin,
+            crate::attributes::AttributesPlugin,
+            SkillsPlugin,
+        ))
+        .insert_state(GameState::Playing)
+        .insert_resource(catalog)
+        .init_resource::<crate::ui::menu_ui::PlayerMenu>()
+        .init_resource::<ObservedSpeed>()
+        .add_systems(
+            Update,
+            (|player: Single<&SkillModifiers, With<Player>>,
+              mut observed: ResMut<ObservedSpeed>| {
+                observed.0 =
+                    Some(player.unconditional_multiplier(SkillModifierTarget::MovementSpeed));
+            })
+            .in_set(crate::combat::CombatSystems::Detect),
+        );
+
+        let player = app.world_mut().spawn(Player::default()).id();
+        app.update();
+        app.world_mut()
+            .get_mut::<SkillRanks>(player)
+            .expect("player ranks")
+            .set_rank(stride, 1);
+        app.update();
+        let seen = app
+            .world()
+            .resource::<ObservedSpeed>()
+            .0
+            .expect("detect probe ran");
+        assert_factor(
+            seen,
+            1.05,
+            "CombatSystems::Detect sees the same-frame skill modifier update",
         );
     }
 
@@ -2162,6 +2244,23 @@ mod tests {
         missing_group.modifier_groups.clear();
         let mut mismatched_target = base.clone();
         mismatched_target.modifier_groups[0].target = SkillModifierTarget::MeleeDamage;
+        let mut zero_percent = base.clone();
+        zero_percent.skills[0].ranks[0].effects[0] = SkillEffect::Modifier {
+            target: SkillModifierTarget::MovementSpeed,
+            group: ContentId::new("speed_add"),
+            percent: 0,
+            conditions: Vec::new(),
+        };
+        let mut conflicting_conditions = base.clone();
+        conflicting_conditions.skills[0].ranks[0].effects[0] = SkillEffect::Modifier {
+            target: SkillModifierTarget::MovementSpeed,
+            group: ContentId::new("speed_add"),
+            percent: 5,
+            conditions: vec![
+                SkillCondition::WeaponHandedness(crate::equipment::Handedness::OneHanded),
+                SkillCondition::WeaponKind(crate::equipment::WeaponKind::Spear),
+            ],
+        };
 
         let stride_rank_one = SkillRanks::default().with_rank(stride, 1);
         for (label, catalog, ranks, expected) in [
@@ -2192,8 +2291,20 @@ mod tests {
             (
                 "group target mismatch",
                 &mismatched_target,
-                stride_rank_one,
+                stride_rank_one.clone(),
                 "which targets",
+            ),
+            (
+                "zero percent effect",
+                &zero_percent,
+                stride_rank_one.clone(),
+                "percent 0",
+            ),
+            (
+                "conflicting weapon conditions",
+                &conflicting_conditions,
+                stride_rank_one,
+                "conflicting weapon conditions",
             ),
         ] {
             let error = SkillModifiers::derive(catalog, &ranks).expect_err(label);

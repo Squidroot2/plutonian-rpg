@@ -221,7 +221,7 @@ pub(crate) enum SkillEffect {
 }
 
 impl SkillEffect {
-    fn validate(
+    pub(crate) fn validate(
         &self,
         skill: ContentId,
         rank: usize,
