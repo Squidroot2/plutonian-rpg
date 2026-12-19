@@ -480,8 +480,9 @@ Pass `-- --pet-vellik` to regenerate the full-body petting action on the existin
 Use `-- --export --pet-vellik` (or `-- --export --character`) to re-export `art/plutonian.blend`.
 Frame numbers below are zero-based at 24 fps,
 and positions use Bevy coordinates in metres (`Y` up, Vellik facing `+Z`, right `-X`).
-Both validation (`src/asset_check/rig/pet_vellik.rs`) and runtime playback read this contract from
-[`PET_VELLIK`](../../src/player/animation/animation.rs) and [`VELLIK_COLLIDER_SIZE`](../../src/crossing/caravan.rs).
+Validation (`src/asset_check/rig/pet_vellik.rs`) reads this contract from
+[`PET_VELLIK`](../../src/player/animation/animation.rs) and [`VELLIK_COLLIDER_SIZE`](../../src/crossing/caravan.rs),
+so runtime playback and Vellik reaction in #771 can share the same named data.
 
 | Action on `plutonian` | Frames | Art contract |
 | --- | ---: | --- |

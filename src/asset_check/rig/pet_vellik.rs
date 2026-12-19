@@ -23,14 +23,23 @@ const VELLIK_CROWN_NODE: &str = "Vellik Crown";
 
 /// Hand mesh radius (m) from wrist center (`sword_grip_right`) to outer palm surface.
 const HAND_RADIUS_M: f32 = 0.11;
+/// Half-width (m) across the nose apex where `Lowered shield head` reaches `contact_point_m.z`.
+/// Beyond this band the faceted head tapers back to ~1.44..1.49 m; within it the wrist center
+/// must clear `contact_point_m.z + HAND_RADIUS_M`.
+const CENTER_NOSE_HALF_WIDTH_M: f32 = 0.05;
 /// Maximum allowed distance from the stroking wrist to `PET_VELLIK.contact_point_m`.
 const MAX_CONTACT_WRIST_GAP_M: f32 = 0.16;
-/// Minimum clearance keeping the wrist center in front of the head contact plane.
+/// Minimum wrist-center Z offset past `contact_point_m.z` across the entire clip,
+/// including reach, lateral stroke edges (where the curved shield head tapers back to ~1.44 m),
+/// and withdrawal.
 const MIN_FRONT_SURFACE_OFFSET_M: f32 = 0.04;
 /// Minimum forward reach from idle to stroke start.
 const MIN_REACH_FORWARD_M: f32 = 0.45;
 /// Minimum upward lift of the petting hand from idle to stroke start.
 const MIN_REACH_LIFT_M: f32 = 0.45;
+/// Minimum withdrawal progress by the midpoint between `stroke_end` and `recovery`
+/// so a clip that holds extended and snaps on the final frame fails validation.
+const MIN_WITHDRAWAL_MID_STEP_M: f32 = 0.10;
 /// Minimum lateral sweep across the front of the head during the stroke interval.
 const MIN_STROKE_LATERAL_M: f32 = 0.25;
 /// Minimum cumulative wrist travel during the stroke interval so a static hold fails.
@@ -311,11 +320,33 @@ fn check_stroke_trajectory(
         format!("{clip_name}: right hand must withdraw back to idle after frame {stroke_end}"),
     );
 
+    let withdrawal_mid = (stroke_end + recovery) / 2;
+    match sample_wrist(withdrawal_mid) {
+        Ok(mid_pos) => failures.require(
+            contact_end.z - mid_pos.z >= MIN_WITHDRAWAL_MID_STEP_M
+                && mid_pos.z - end.z >= MIN_WITHDRAWAL_MID_STEP_M,
+            CHARACTER_MODEL,
+            format!(
+                "{clip_name}: right hand must withdraw smoothly through frame {withdrawal_mid} instead of snapping on recovery"
+            ),
+        ),
+        Err(error) => failures.add(CHARACTER_MODEL, error),
+    }
+
+    check_full_clip_clearance(
+        character,
+        parent_map,
+        poses,
+        nodes.right_wrist,
+        to_vellik,
+        recovery,
+        failures,
+    );
+
     let mut min_x = f32::INFINITY;
     let mut max_x = f32::NEG_INFINITY;
     let mut path_length = 0.0_f32;
     let mut closest_to_contact = f32::INFINITY;
-    let mut min_vellik_z = f32::INFINITY;
     let mut previous: Option<Vec3> = None;
 
     for frame in stroke_start..=stroke_end {
@@ -331,7 +362,6 @@ fn check_stroke_trajectory(
         max_x = max_x.max(vellik_wrist.x);
         closest_to_contact =
             closest_to_contact.min(vellik_wrist.distance(PET_VELLIK.contact_point_m));
-        min_vellik_z = min_vellik_z.min(vellik_wrist.z);
         if let Some(prev) = previous {
             path_length += vellik_wrist.distance(prev);
         }
@@ -354,14 +384,6 @@ fn check_stroke_trajectory(
             PET_VELLIK.contact_point_m
         ),
     );
-    let min_allowed_z = PET_VELLIK.contact_point_m.z + MIN_FRONT_SURFACE_OFFSET_M;
-    failures.require(
-        min_vellik_z >= min_allowed_z,
-        CHARACTER_MODEL,
-        format!(
-            "{clip_name}: right wrist z={min_vellik_z:.3} m penetrates past the head front plane ({min_allowed_z:.3} m)"
-        ),
-    );
 
     check_lean_and_head_turn(
         character,
@@ -374,6 +396,45 @@ fn check_stroke_trajectory(
     );
 }
 
+fn check_full_clip_clearance(
+    character: &Model,
+    parent_map: &[Option<usize>],
+    poses: &PoseTracks,
+    right_wrist: usize,
+    to_vellik: Mat4,
+    recovery: u32,
+    failures: &mut Failures,
+) {
+    let clip_name = CLIPS[PET_VELLIK_CLIP];
+    let min_edge_z = PET_VELLIK.contact_point_m.z + MIN_FRONT_SURFACE_OFFSET_M;
+    let min_center_z = PET_VELLIK.contact_point_m.z + HAND_RADIUS_M;
+    for frame in 0..=recovery {
+        let player_wrist = match poses.world_position(character, parent_map, right_wrist, frame) {
+            Ok(pos) => pos,
+            Err(error) => {
+                failures.add(CHARACTER_MODEL, error);
+                return;
+            }
+        };
+        let vellik_wrist = to_vellik.transform_point3(player_wrist);
+        let min_allowed_z = if vellik_wrist.x.abs() <= CENTER_NOSE_HALF_WIDTH_M {
+            min_center_z
+        } else {
+            min_edge_z
+        };
+        if vellik_wrist.z < min_allowed_z {
+            failures.add(
+                CHARACTER_MODEL,
+                format!(
+                    "{clip_name} frame {frame}: right wrist z={:.3} m at x={:+.3} m penetrates past the head front clearance ({min_allowed_z:.3} m)",
+                    vellik_wrist.z, vellik_wrist.x
+                ),
+            );
+            return;
+        }
+    }
+}
+
 fn check_lean_and_head_turn(
     character: &Model,
     parent_map: &[Option<usize>],
@@ -384,17 +445,27 @@ fn check_lean_and_head_turn(
     failures: &mut Failures,
 ) {
     let clip_name = CLIPS[PET_VELLIK_CLIP];
-    let Ok(head_start) = poses.world_matrix(character, parent_map, nodes.head, 0) else {
-        return;
+    let head_start = match poses.world_matrix(character, parent_map, nodes.head, 0) {
+        Ok(pose) => pose,
+        Err(error) => {
+            failures.add(CHARACTER_MODEL, error);
+            return;
+        }
     };
     let (_, start_rot, start_pos) = head_start.to_scale_rotation_translation();
     let mut max_lean = 0.0_f32;
     let mut max_turn = 0.0_f32;
     for frame in stroke_start..=stroke_end {
-        if let Ok(head_pose) = poses.world_matrix(character, parent_map, nodes.head, frame) {
-            let (_, rot, pos) = head_pose.to_scale_rotation_translation();
-            max_lean = max_lean.max(pos.z - start_pos.z);
-            max_turn = max_turn.max(start_rot.angle_between(rot));
+        match poses.world_matrix(character, parent_map, nodes.head, frame) {
+            Ok(head_pose) => {
+                let (_, rot, pos) = head_pose.to_scale_rotation_translation();
+                max_lean = max_lean.max(pos.z - start_pos.z);
+                max_turn = max_turn.max(start_rot.angle_between(rot));
+            }
+            Err(error) => {
+                failures.add(CHARACTER_MODEL, error);
+                return;
+            }
         }
     }
     failures.require(
@@ -521,8 +592,17 @@ mod tests {
                 .extend(0.0)
                 .to_array()
         };
-        let stroke_right = to_local(Vec3::new(-0.20, 1.22, 0.66));
+        let stroke_right = to_local(Vec3::new(-0.20, 1.22, 0.65));
+        let stroke_center = to_local(Vec3::new(0.0, 1.24, 0.61));
         let stroke_left = to_local(Vec3::new(0.11, 1.23, 0.61));
+        let lerp_arr = |a: [f32; 4], b: [f32; 4], t: f32| {
+            [
+                a[0] + (b[0] - a[0]) * t,
+                a[1] + (b[1] - a[1]) * t,
+                a[2] + (b[2] - a[2]) * t,
+                0.0,
+            ]
+        };
 
         let mut spine_frames = Vec::new();
         let mut head_frames = Vec::new();
@@ -534,27 +614,35 @@ mod tests {
             let wrist = if f == 0 || f == recovery {
                 rest_wrist
             } else if f < start {
-                stroke_right
+                let t = f32::from(u16::try_from(f).expect("small"))
+                    / f32::from(u16::try_from(start).expect("small"));
+                lerp_arr(rest_wrist, stroke_right, t)
             } else if f <= mid {
-                let t = f32::from(u16::try_from(f - start).expect("small"))
-                    / f32::from(u16::try_from(mid - start).expect("small"));
-                [
-                    stroke_right[0] + (stroke_left[0] - stroke_right[0]) * t,
-                    stroke_right[1] + (stroke_left[1] - stroke_right[1]) * t,
-                    stroke_right[2] + (stroke_left[2] - stroke_right[2]) * t,
-                    0.0,
-                ]
+                let half = (start + mid) / 2;
+                if f <= half {
+                    let t = f32::from(u16::try_from(f - start).expect("small"))
+                        / f32::from(u16::try_from(half - start).expect("small"));
+                    lerp_arr(stroke_right, stroke_center, t)
+                } else {
+                    let t = f32::from(u16::try_from(f - half).expect("small"))
+                        / f32::from(u16::try_from(mid - half).expect("small"));
+                    lerp_arr(stroke_center, stroke_left, t)
+                }
             } else if f <= end {
-                let t = f32::from(u16::try_from(f - mid).expect("small"))
-                    / f32::from(u16::try_from(end - mid).expect("small"));
-                [
-                    stroke_left[0] + (stroke_right[0] - stroke_left[0]) * t,
-                    stroke_left[1] + (stroke_right[1] - stroke_left[1]) * t,
-                    stroke_left[2] + (stroke_right[2] - stroke_left[2]) * t,
-                    0.0,
-                ]
+                let half = (mid + end) / 2;
+                if f <= half {
+                    let t = f32::from(u16::try_from(f - mid).expect("small"))
+                        / f32::from(u16::try_from(half - mid).expect("small"));
+                    lerp_arr(stroke_left, stroke_center, t)
+                } else {
+                    let t = f32::from(u16::try_from(f - half).expect("small"))
+                        / f32::from(u16::try_from(end - half).expect("small"));
+                    lerp_arr(stroke_center, stroke_right, t)
+                }
             } else {
-                rest_wrist
+                let t = f32::from(u16::try_from(f - end).expect("small"))
+                    / f32::from(u16::try_from(recovery - end).expect("small"));
+                lerp_arr(stroke_right, rest_wrist, t)
             };
             wrist_frames.push((f, wrist));
         }
@@ -635,6 +723,42 @@ mod tests {
                     );
                 }),
                 "must stay stationary and grounded",
+            ),
+            (
+                "reach-phase penetration",
+                Box::new(|clip| {
+                    let wrist = clip.tracks.iter_mut().find(|t| t.node == 5).expect("wrist");
+                    wrist.values[8] = [0.39, 0.32, 0.90, 0.0];
+                }),
+                "penetrates past the head front clearance",
+            ),
+            (
+                "late snap-back withdrawal",
+                Box::new(|clip| {
+                    let end = usize::try_from(sample_frame(PET_VELLIK.stroke_end_s)).expect("idx");
+                    for node in [1, 5] {
+                        let track = clip
+                            .tracks
+                            .iter_mut()
+                            .find(|t| t.node == node)
+                            .expect("track");
+                        let held = track.values[end];
+                        let last = track.values.len() - 1;
+                        for slot in &mut track.values[end..last] {
+                            *slot = held;
+                        }
+                    }
+                }),
+                "must withdraw smoothly",
+            ),
+            (
+                "missing head sample at frame 0",
+                Box::new(|clip| {
+                    let head = clip.tracks.iter_mut().find(|t| t.node == 2).expect("head");
+                    head.times.remove(0);
+                    head.values.remove(0);
+                }),
+                "head missing varying Rotation sample",
             ),
         ];
 

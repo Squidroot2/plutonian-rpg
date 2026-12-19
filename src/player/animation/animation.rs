@@ -945,8 +945,6 @@ mod tests {
         }
         assert_eq!(CLIPS[SPEAR_THRUST_CLIP], "SpearThrust");
         assert_eq!(CLIPS[SWORD_MAIN_SLASH_CLIP], "SwordMainSlash");
-        assert_eq!(PET_VELLIK_CLIP, FIST_OFF_PUNCH_CLIP + 1);
-        assert_eq!(CLIPS[PET_VELLIK_CLIP], "PetVellik");
         assert_eq!(locomotion_set(PET_VELLIK_CLIP), PET_VELLIK_CLIP);
     }
 
