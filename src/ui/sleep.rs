@@ -1,4 +1,8 @@
-use super::{menu_ui, text_style};
+use super::{
+    menu_ui,
+    sleep_allocation::{self, SleepAllocation, SleepChoice},
+    text_style,
+};
 use crate::{
     GameState,
     controls::{Control, Keybinds},
@@ -13,6 +17,15 @@ const FADE_TOTAL_SECONDS: f32 = FADE_OUT_SECONDS + HOLD_SECONDS + FADE_IN_SECOND
 
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct SleepFadeSet;
+
+/// Intra-module stages inside `GameState::SleepMenu` so allocation input,
+/// bed-choice input, and UI synchronization execute in one deterministic order.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum SleepMenuStage {
+    AllocationInput,
+    ChoiceInput,
+    SyncUi,
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum SleepAction {
@@ -48,13 +61,34 @@ struct Selection(SleepAction);
 struct Hover(Option<SleepAction>);
 
 #[derive(Component)]
+pub(super) struct SleepChoiceModal;
+
+#[derive(Component)]
 struct SleepButton(SleepAction);
 
 #[derive(Component)]
 struct Fade(Timer, bool);
 
 #[derive(Resource, Default)]
-struct ChosenAction(SleepAction);
+pub(super) struct ChosenAction(SleepAction);
+
+impl ChosenAction {
+    pub(super) fn set_choice(&mut self, choice: SleepChoice) {
+        self.0 = match choice {
+            SleepChoice::Sleep => SleepAction::Sleep,
+            SleepChoice::SleepAndSave => SleepAction::SleepAndSave,
+        };
+    }
+
+    #[cfg(test)]
+    pub(super) fn choice(&self) -> Option<SleepChoice> {
+        match self.0 {
+            SleepAction::Sleep => Some(SleepChoice::Sleep),
+            SleepAction::SleepAndSave => Some(SleepChoice::SleepAndSave),
+            SleepAction::Cancel => None,
+        }
+    }
+}
 
 pub(crate) struct SleepPlugin;
 
@@ -63,11 +97,32 @@ impl Plugin for SleepPlugin {
         app.init_resource::<Selection>()
             .init_resource::<Hover>()
             .init_resource::<ChosenAction>()
+            .configure_sets(
+                Update,
+                (
+                    SleepMenuStage::AllocationInput,
+                    SleepMenuStage::ChoiceInput,
+                    SleepMenuStage::SyncUi,
+                )
+                    .chain()
+                    .run_if(in_state(GameState::SleepMenu)),
+            )
             .add_systems(OnEnter(GameState::SleepMenu), (reset_selection, open))
             .add_systems(
                 Update,
-                (navigate, select_hovered_button, style_buttons)
+                navigate
+                    .in_set(SleepMenuStage::ChoiceInput)
+                    .run_if(in_state(GameState::SleepMenu)),
+            )
+            .add_systems(
+                Update,
+                (
+                    sync_choice_modal_visibility,
+                    select_hovered_button,
+                    style_buttons,
+                )
                     .chain()
+                    .in_set(SleepMenuStage::SyncUi)
                     .run_if(in_state(GameState::SleepMenu)),
             )
             .add_systems(OnEnter(GameState::Playing), clear_bed)
@@ -78,6 +133,7 @@ impl Plugin for SleepPlugin {
                     .in_set(SleepFadeSet)
                     .run_if(in_state(GameState::Sleeping)),
             );
+        sleep_allocation::register(app);
     }
 }
 
@@ -98,7 +154,10 @@ fn reset_selection(
 fn open(mut commands: Commands, bed: Res<ActiveBed>, checkpoints: Query<(), With<CheckpointBed>>) {
     let options = SleepAction::options(bed.0.is_some_and(|entity| checkpoints.contains(entity)));
     commands
-        .spawn((menu_ui::interaction_modal(GameState::SleepMenu),))
+        .spawn((
+            SleepChoiceModal,
+            menu_ui::interaction_modal(GameState::SleepMenu),
+        ))
         .with_children(|overlay| {
             overlay
                 .spawn((
@@ -139,6 +198,21 @@ fn open(mut commands: Commands, bed: Res<ActiveBed>, checkpoints: Query<(), With
         });
 }
 
+fn sync_choice_modal_visibility(
+    allocation: Res<SleepAllocation>,
+    next: Res<NextState<GameState>>,
+    mut modals: Query<&mut Node, With<SleepChoiceModal>>,
+) {
+    // Keep the bed choices hidden once Confirm or Spend Later has queued
+    // `Sleeping` so the choice modal does not flash for one frame before
+    // `StateTransition` exits `SleepMenu`.
+    let show_choices =
+        !allocation.is_open() && !matches!(*next, NextState::Pending(GameState::Sleeping));
+    for mut node in &mut modals {
+        menu_ui::set_display(&mut node, show_choices);
+    }
+}
+
 fn navigate(
     keys: Res<ButtonInput<KeyCode>>,
     bindings: Res<Keybinds>,
@@ -146,10 +220,14 @@ fn navigate(
     mut next: ResMut<NextState<GameState>>,
     bed: Res<ActiveBed>,
     checkpoints: Query<(), With<CheckpointBed>>,
+    allocation: Res<SleepAllocation>,
     mut selection: ResMut<Selection>,
     mut chosen: ResMut<ChosenAction>,
 ) {
-    if *state.get() != GameState::SleepMenu || !matches!(*next, NextState::Unchanged) {
+    if *state.get() != GameState::SleepMenu
+        || !matches!(*next, NextState::Unchanged)
+        || allocation.blocks_bed_menu()
+    {
         return;
     }
     if keys.just_pressed(KeyCode::Escape) {
@@ -182,12 +260,14 @@ fn click(
     event: On<PointerClick>,
     buttons: Query<&SleepButton>,
     state: Res<State<GameState>>,
+    allocation: Res<SleepAllocation>,
     mut chosen: ResMut<ChosenAction>,
     mut next: ResMut<NextState<GameState>>,
 ) {
     if *state.get() != GameState::SleepMenu
         || event.button != PointerButton::Primary
         || !matches!(*next, NextState::Unchanged)
+        || allocation.blocks_bed_menu()
     {
         return;
     }
@@ -216,10 +296,17 @@ fn style_buttons(selection: Res<Selection>, mut buttons: Query<(&SleepButton, &m
 }
 
 fn select_hovered_button(
+    allocation: Res<SleepAllocation>,
     mut selection: ResMut<Selection>,
     mut last_hovered: ResMut<Hover>,
     buttons: Query<(&SleepButton, Option<&PickingInteraction>)>,
 ) {
+    if allocation.is_open() {
+        if last_hovered.0.is_some() {
+            last_hovered.0 = None;
+        }
+        return;
+    }
     let hovered = buttons.iter().find_map(|(button, interaction)| {
         matches!(
             interaction,
@@ -319,6 +406,7 @@ mod tests {
         world.init_resource::<Selection>();
         world.init_resource::<Hover>();
         world.init_resource::<ChosenAction>();
+        world.init_resource::<SleepAllocation>();
         world
     }
 

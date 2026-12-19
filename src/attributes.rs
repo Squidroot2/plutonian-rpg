@@ -73,6 +73,20 @@ impl AttributeId {
             Self::Charm => "Charm",
         }
     }
+
+    /// Plain-language summary of what this attribute governs, shown on the
+    /// sleep allocation screen and future character inspection panels.
+    pub(crate) fn purpose(self) -> &'static str {
+        match self {
+            Self::Vitality => "Maximum health and passive healing",
+            Self::Endurance => "Maximum stamina, stamina recovery, and carry capacity",
+            Self::Agility => "Action speed and lower jump and dodge stamina costs",
+            Self::Strength => "Melee damage, cheaper shield blocks, and heavy gear",
+            Self::Marksmanship => "Ranged weapon damage",
+            Self::Focus => "Maximum Uumma, Uumma recovery, and Power strength",
+            Self::Charm => "Merchant prices and dialogue options",
+        }
+    }
 }
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
@@ -544,10 +558,6 @@ impl std::fmt::Display for AllocationError {
 
 /// Player choice that ends a pending rest's allocation draft.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(
-    dead_code,
-    reason = "allocation outcomes are chosen by the sleep allocation screen (#739) and committed in #740"
-)]
 pub(crate) enum AllocationOutcome {
     Confirm,
     SpendLater,
@@ -559,10 +569,6 @@ pub(crate) enum AllocationOutcome {
 /// Both sides omit temporary meal bonuses because meals expire overnight
 /// whether or not the player allocates points.
 #[derive(Clone, Copy, Debug, PartialEq)]
-#[allow(
-    dead_code,
-    reason = "preview entries feed the sleep allocation screen in #739"
-)]
 pub(crate) struct AttributePreview {
     pub(crate) id: AttributeId,
     pub(crate) starting_rank: u8,
@@ -572,10 +578,6 @@ pub(crate) struct AttributePreview {
     pub(crate) after: AttributeEffects,
 }
 
-#[allow(
-    dead_code,
-    reason = "preview text helpers feed the sleep allocation screen in #739"
-)]
 impl AttributePreview {
     pub(crate) fn before_description(&self) -> String {
         self.before.describe(self.id)
