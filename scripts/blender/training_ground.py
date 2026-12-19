@@ -13,9 +13,7 @@ TRIM_PREFIX = 'Training trim '
 LAMP_NAME = f'{TRIM_PREFIX}watch lamp'
 
 SHELF_TILT_X = 0.015
-SHELF_HALF_X = 60.0
-SHELF_HALF_Y = 80.0
-SHELF_HALF_Z = 0.75
+DEFAULT_SHELF_BOUNDS = (-60.0, 60.0, -80.0, 80.0, -0.75, 0.75)
 
 # Widening fissure geometry in Bevy world (X, Z) coordinates; Blender Y = -Bevy Z.
 # Depth (2.55 m) exceeds the player's 2.21 m jump apex so missed jumps recover via the
@@ -156,7 +154,18 @@ def reposition_escarpments():
             obj.location = location
 
 
-def _world_xy_to_shelf_local_xy(shelf, wx, wy, lz=SHELF_HALF_Z):
+def _shelf_local_bounds(shelf):
+    """Read existing Ice shelf local (min_x, max_x, min_y, max_y, min_z, max_z) extents."""
+    verts = shelf.data.vertices
+    if not verts:
+        return DEFAULT_SHELF_BOUNDS
+    xs = [v.co.x for v in verts]
+    ys = [v.co.y for v in verts]
+    zs = [v.co.z for v in verts]
+    return (min(xs), max(xs), min(ys), max(ys), min(zs), max(zs))
+
+
+def _world_xy_to_shelf_local_xy(shelf, wx, wy, lz):
     """Convert Blender world (wx, wy) on the plane local z=lz into Ice shelf local (lx, ly)."""
     c = math.cos(shelf.rotation_euler.x)
     s = math.sin(shelf.rotation_euler.x)
@@ -167,8 +176,9 @@ def _world_xy_to_shelf_local_xy(shelf, wx, wy, lz=SHELF_HALF_Z):
 
 def _shelf_surface_world(shelf, wx, wy, depth=0.0):
     """Return Blender world position at (wx, wy) offset `depth` metres below the shelf top plane."""
-    lx, ly = _world_xy_to_shelf_local_xy(shelf, wx, wy, SHELF_HALF_Z)
-    return shelf.matrix_world @ Vector((lx, ly, SHELF_HALF_Z - depth))
+    top_lz = _shelf_local_bounds(shelf)[5]
+    lx, ly = _world_xy_to_shelf_local_xy(shelf, wx, wy, top_lz)
+    return shelf.matrix_world @ Vector((lx, ly, top_lz - depth))
 
 
 def _shelf_height(shelf, inv, down, x, y):
@@ -184,8 +194,9 @@ def _ramp_depth_fraction(bz):
     return max(0.0, min(1.0, (RAMP_TOP_Z - bz) / span))
 
 
-def _build_plane_with_opening(bm, lz, flip_winding, shelf):
+def _build_plane_with_opening(bm, lz, flip_winding, shelf, bounds):
     """Create a clean, T-junction-free quad sheet at local z=lz with FISSURE_ROWS cut out."""
+    min_x, max_x, min_y, max_y, _, top_lz = bounds
     cache = {}
 
     def vert(lx, ly):
@@ -204,13 +215,13 @@ def _build_plane_with_opening(bm, lz, flip_winding, shelf):
 
     # Convert the patch bounds and fissure rows into Ice shelf local XY on the top plane
     # so top and bottom cuts stay vertically aligned in local space.
-    px0, py0 = _world_xy_to_shelf_local_xy(shelf, PATCH_X0, PATCH_Y0, SHELF_HALF_Z)
-    px1, py1 = _world_xy_to_shelf_local_xy(shelf, PATCH_X1, PATCH_Y1, SHELF_HALF_Z)
+    px0, py0 = _world_xy_to_shelf_local_xy(shelf, PATCH_X0, PATCH_Y0, top_lz)
+    px1, py1 = _world_xy_to_shelf_local_xy(shelf, PATCH_X1, PATCH_Y1, top_lz)
     rows = []
     for bz, xw, xe in FISSURE_ROWS:
         wy = -bz
-        lxw, ly = _world_xy_to_shelf_local_xy(shelf, xw, wy, SHELF_HALF_Z)
-        lxe, _ = _world_xy_to_shelf_local_xy(shelf, xe, wy, SHELF_HALF_Z)
+        lxw, ly = _world_xy_to_shelf_local_xy(shelf, xw, wy, top_lz)
+        lxe, _ = _world_xy_to_shelf_local_xy(shelf, xe, wy, top_lz)
         rows.append((ly, lxw, lxe))
 
     # Full list of Y coordinates across the patch (outer south -> fissure rows -> outer north)
@@ -219,27 +230,27 @@ def _build_plane_with_opening(bm, lz, flip_winding, shelf):
 
     # Far south and far north outer strips (full width).
     for x0, x1 in (
-        (-SHELF_HALF_X, px0),
+        (min_x, px0),
         (px0, rows[0][1]),
         (rows[0][1], rows[0][2]),
         (rows[0][2], px1),
-        (px1, SHELF_HALF_X),
+        (px1, max_x),
     ):
-        quad((x0, -SHELF_HALF_Y), (x1, -SHELF_HALF_Y), (x1, py0), (x0, py0))
+        quad((x0, min_y), (x1, min_y), (x1, py0), (x0, py0))
 
     for x0, x1 in (
-        (-SHELF_HALF_X, px0),
+        (min_x, px0),
         (px0, rows[-1][1]),
         (rows[-1][1], rows[-1][2]),
         (rows[-1][2], px1),
-        (px1, SHELF_HALF_X),
+        (px1, max_x),
     ):
-        quad((x0, py1), (x1, py1), (x1, SHELF_HALF_Y), (x0, SHELF_HALF_Y))
+        quad((x0, py1), (x1, py1), (x1, max_y), (x0, max_y))
 
     # Outer west and east strips split at every patch Y row to share vertices cleanly.
     for y_lo, y_hi in pairwise(patch_ys):
-        quad((-SHELF_HALF_X, y_lo), (px0, y_lo), (px0, y_hi), (-SHELF_HALF_X, y_hi))
-        quad((px1, y_lo), (SHELF_HALF_X, y_lo), (SHELF_HALF_X, y_hi), (px1, y_hi))
+        quad((min_x, y_lo), (px0, y_lo), (px0, y_hi), (min_x, y_hi))
+        quad((px1, y_lo), (max_x, y_lo), (max_x, y_hi), (px1, y_hi))
 
     # Patch south apron (between py0 and row 0).
     y0, xw0, xe0 = rows[0]
@@ -265,49 +276,51 @@ def carve_shelf_opening():
     """Rebuild Ice shelf in place with the widening fissure opening removed from top and bottom."""
     shelf = bpy.data.objects['Ice shelf']
     materials = list(shelf.data.materials)
+    bounds = _shelf_local_bounds(shelf)
+    min_x, max_x, min_y, max_y, bot_lz, top_lz = bounds
 
     bm = bmesh.new()
-    px0, px1, rows, patch_ys, top_vert = _build_plane_with_opening(bm, SHELF_HALF_Z, False, shelf)
-    _, _, _, _, bot_vert = _build_plane_with_opening(bm, -SHELF_HALF_Z, True, shelf)
+    px0, px1, rows, patch_ys, top_vert = _build_plane_with_opening(bm, top_lz, False, shelf, bounds)
+    _, _, _, _, bot_vert = _build_plane_with_opening(bm, bot_lz, True, shelf, bounds)
 
     # Outer perimeter skirts matching the top/bottom boundary subdivisions so the shelf is watertight.
-    south_xs = (-SHELF_HALF_X, px0, rows[0][1], rows[0][2], px1, SHELF_HALF_X)
-    north_xs = (-SHELF_HALF_X, px0, rows[-1][1], rows[-1][2], px1, SHELF_HALF_X)
-    side_ys = (-SHELF_HALF_Y, *patch_ys, SHELF_HALF_Y)
+    south_xs = (min_x, px0, rows[0][1], rows[0][2], px1, max_x)
+    north_xs = (min_x, px0, rows[-1][1], rows[-1][2], px1, max_x)
+    side_ys = (min_y, *patch_ys, max_y)
 
     for x0, x1 in pairwise(south_xs):
         bm.faces.new(
             (
-                bot_vert(x0, -SHELF_HALF_Y),
-                bot_vert(x1, -SHELF_HALF_Y),
-                top_vert(x1, -SHELF_HALF_Y),
-                top_vert(x0, -SHELF_HALF_Y),
+                bot_vert(x0, min_y),
+                bot_vert(x1, min_y),
+                top_vert(x1, min_y),
+                top_vert(x0, min_y),
             )
         )
     for x0, x1 in pairwise(north_xs):
         bm.faces.new(
             (
-                bot_vert(x1, SHELF_HALF_Y),
-                bot_vert(x0, SHELF_HALF_Y),
-                top_vert(x0, SHELF_HALF_Y),
-                top_vert(x1, SHELF_HALF_Y),
+                bot_vert(x1, max_y),
+                bot_vert(x0, max_y),
+                top_vert(x0, max_y),
+                top_vert(x1, max_y),
             )
         )
     for y0, y1 in pairwise(side_ys):
         bm.faces.new(
             (
-                bot_vert(-SHELF_HALF_X, y1),
-                bot_vert(-SHELF_HALF_X, y0),
-                top_vert(-SHELF_HALF_X, y0),
-                top_vert(-SHELF_HALF_X, y1),
+                bot_vert(min_x, y1),
+                bot_vert(min_x, y0),
+                top_vert(min_x, y0),
+                top_vert(min_x, y1),
             )
         )
         bm.faces.new(
             (
-                bot_vert(SHELF_HALF_X, y0),
-                bot_vert(SHELF_HALF_X, y1),
-                top_vert(SHELF_HALF_X, y1),
-                top_vert(SHELF_HALF_X, y0),
+                bot_vert(max_x, y0),
+                bot_vert(max_x, y1),
+                top_vert(max_x, y1),
+                top_vert(max_x, y0),
             )
         )
 
@@ -433,6 +446,16 @@ def _fissure_cavity(shelf, pal):
     def add_wall_strip(p_top_a, p_top_b, p_mid_a, p_mid_b, p_bot_a, p_bot_b, out_dir, upper_mat):
         base = len(wall_verts)
         back = out_dir * 0.45
+        # Tuck the outer backing top edge below the shelf plane so no wall face is coplanar
+        # with the surrounding Ice shelf top surface (avoiding z-fighting and duplicate rim collision).
+        top_back_a = p_top_a + back - Vector((0.0, 0.0, 0.08))
+        top_back_b = p_top_b + back - Vector((0.0, 0.0, 0.08))
+        bot_back_a = Vector(
+            (p_bot_a.x + back.x, p_bot_a.y + back.y, min(p_bot_a.z, top_back_a.z - 0.10))
+        )
+        bot_back_b = Vector(
+            (p_bot_b.x + back.x, p_bot_b.y + back.y, min(p_bot_b.z, top_back_b.z - 0.10))
+        )
         wall_verts.extend(
             [
                 p_top_a,
@@ -441,10 +464,10 @@ def _fissure_cavity(shelf, pal):
                 p_mid_b,
                 p_bot_a,
                 p_bot_b,
-                p_top_a + back,
-                p_top_b + back,
-                p_bot_a + back,
-                p_bot_b + back,
+                top_back_a,
+                top_back_b,
+                bot_back_a,
+                bot_back_b,
             ]
         )
         # Inner upper ice face, inner lower basalt face, plus solid rear/top/bottom shell.

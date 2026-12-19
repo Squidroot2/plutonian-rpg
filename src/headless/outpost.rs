@@ -555,6 +555,8 @@ fn watch_training_ground_approach_and_bypasses_are_walkable_without_jumping() {
         .run_system_once(check_training_ground_clearance)
         .expect("training ground collision and lights must be ready");
 
+    const MIN_SHELF_Y_M: f32 = -1.2;
+
     // Walk from the practice dummy past Orren, around the Barracks north flank to the narrow
     // takeoff, around the south bypass to the far bank and wide takeoff, around the north bypass
     // to the east return landing, and back to Orren and the Barracks hatch without jumping.
@@ -583,6 +585,7 @@ fn watch_training_ground_approach_and_bypasses_are_walkable_without_jumping() {
             Vec2::new(-3.2, -10.15),
             Vec2::new(-9.5, -10.15),
         ],
+        MIN_SHELF_Y_M,
     );
     queue_key(&mut app, KeyCode::KeyW, "w", Released);
     app.update();
@@ -837,6 +840,8 @@ fn walk_out_return_slope(app: &mut App) {
     };
     use bevy::input::ButtonState::{Pressed, Released};
 
+    const MIN_FISSURE_FLOOR_Y_M: f32 = -4.2;
+
     let ramp_center_x = FISSURE_RETURN_SLOPE.center().x;
     queue_key(app, KeyCode::KeyW, "w", Pressed);
     walk_grounded_waypoints(
@@ -845,6 +850,7 @@ fn walk_out_return_slope(app: &mut App) {
             Vec2::new(ramp_center_x, FISSURE_RETURN_SLOPE.min_z - 0.5),
             Vec2::new(ramp_center_x, FISSURE_RETURN_SLOPE.max_z + 1.0),
         ],
+        MIN_FISSURE_FLOOR_Y_M,
     );
     queue_key(app, KeyCode::KeyW, "w", Released);
     app.update();
@@ -855,10 +861,9 @@ fn walk_out_return_slope(app: &mut App) {
     );
 }
 
-fn walk_grounded_waypoints(app: &mut App, waypoints: &[Vec2]) {
+fn walk_grounded_waypoints(app: &mut App, waypoints: &[Vec2], min_y: f32) {
     const WAYPOINT_RADIUS_M: f32 = 0.65;
     const STEP_BUDGET: usize = 900;
-    const MIN_FISSURE_FLOOR_Y_M: f32 = -4.2;
 
     for &goal in waypoints {
         let mut reached = false;
@@ -875,8 +880,8 @@ fn walk_grounded_waypoints(app: &mut App, waypoints: &[Vec2]) {
             let pose = world.actor_data::<Transform>().translation;
             let player = world.actor_data::<Player>();
             assert!(
-                pose.y > MIN_FISSURE_FLOOR_Y_M,
-                "player fell below fissure floor at {pose} walking to {goal}"
+                pose.y > min_y,
+                "player dropped below minimum elevation {min_y} at {pose} walking to {goal}"
             );
             assert!(
                 player.grounded,
@@ -981,23 +986,52 @@ fn check_training_ground_clearance(
         }
     }
 
-    // Confirm no solid post or fixture intrudes into the jump lanes, landings, run-up, or return slope.
+    // Confirm no solid post or fixture intrudes into any declared takeoff, gap, landing,
+    // far-bank run-up, or return-slope zone.
     const CLEARANCE_PROBE_CENTER_Y_M: f32 = 1.2;
     const CLEARANCE_PROBE_HEIGHT_M: f32 = 3.0;
     for (label, min_x, max_x, min_z, max_z) in [
         (
-            "narrow crossing air lane",
-            NARROW_CROSSING.takeoff.min_x - 3.5,
+            "narrow takeoff zone",
+            NARROW_CROSSING.takeoff.min_x,
             NARROW_CROSSING.takeoff.max_x,
+            NARROW_CROSSING.takeoff.min_z,
+            NARROW_CROSSING.takeoff.max_z,
+        ),
+        (
+            "narrow gap air lane",
+            NARROW_CROSSING.gap.min_x,
+            NARROW_CROSSING.gap.max_x,
             NARROW_CROSSING.gap.min_z,
             NARROW_CROSSING.gap.max_z,
         ),
         (
-            "wide crossing air lane",
+            "narrow landing zone",
+            NARROW_CROSSING.landing.min_x,
+            NARROW_CROSSING.landing.max_x,
+            NARROW_CROSSING.landing.min_z,
+            NARROW_CROSSING.landing.max_z,
+        ),
+        (
+            "wide takeoff zone",
             WIDE_CROSSING.takeoff.min_x,
-            WIDE_CROSSING.landing.max_x,
+            WIDE_CROSSING.takeoff.max_x,
+            WIDE_CROSSING.takeoff.min_z,
+            WIDE_CROSSING.takeoff.max_z,
+        ),
+        (
+            "wide gap air lane",
+            WIDE_CROSSING.gap.min_x,
+            WIDE_CROSSING.gap.max_x,
             WIDE_CROSSING.gap.min_z,
             WIDE_CROSSING.gap.max_z,
+        ),
+        (
+            "wide landing zone",
+            WIDE_CROSSING.landing.min_x,
+            WIDE_CROSSING.landing.max_x,
+            WIDE_CROSSING.landing.min_z,
+            WIDE_CROSSING.landing.max_z,
         ),
         (
             "far-bank route and sprint run-up",

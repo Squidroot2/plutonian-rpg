@@ -323,13 +323,13 @@ All positions below are Bevy world coordinates in metres on the Surface `Ice she
   `X = -44.5` to `-13.5`, `Z = -36.5` to `-6.5` (`31 m × 31 m`),
   framed by repositioned ice escarpments on the south (`Z >= -5.4`), north (`Z <= -37.6`), and west cliff backing (`X <= -45.5`)
   without encroaching on the Barracks, Family home, Workshop, caravan road, North Trail, or Worm Nest south ridge.
-- **Widening ice fissure** (carved cleanly out of both top and bottom faces of `Ice shelf` in `art/outpost.blend` and `art/collision.blend`, with vertical two-strata walls `2.55 m` deep and a flat catch floor from `Z = -29.8` to `-15.6`):
+- **Widening ice fissure** (carved cleanly out of both top and bottom faces of `Ice shelf` in `art/outpost.blend` and `art/collision.blend`, with vertical two-strata walls `2.55 m` deep and a flat catch floor from `Z = -30.0` to `-15.6`):
   shared Rust crossing bounds live in [`src/world/training_ground.rs`](../../src/world/training_ground.rs).
   - **Narrow crossing (south, westbound, `NARROW_CROSSING`)**:
     uniform `3.0 m` open span (`X = -27.0` to `-24.0`, `Z = -18.5` to `-14.5`, centerline `Z = -16.5`),
     tuned so a walking jump clears comfortably with timing margin;
     takeoff threshold pad at `(-22.6, -16.5)` (`takeoff` zone `X = -24.0` to `-20.5`),
-    broad west landing pad at `(-28.4, -16.5)` (`landing` zone `X = -36.0` to `-27.0`, `Z = -19.5` to `-13.5`).
+    broad west landing pad at `(-28.4, -16.5)` (`landing` zone `X = -36.0` to `-27.0`, `Z = -18.5` to `-14.5`).
   - **Far-bank route**:
     northbound corridor `X = -35.0` to `-43.5`, `Z = -16.5` to `-26.5` (flush stepping slabs along `X = -39.5`),
     turning east into a `10.1 m` straight sprint run-up (`X = -43.5` to `-33.4` along `Z = -26.5`).
@@ -338,7 +338,7 @@ All positions below are Bevy world coordinates in metres on the Surface `Ice she
     tuned so ordinary run jumps (both shipped `4.0 m/s` and `#187` reference `5.0 m/s`) fall short onto the catch floor
     while forward sprint jumps (both shipped `8.0 m/s` and `#187` reference `7.0 m/s`) land reliably with timing margin;
     takeoff threshold pad at `(-34.8, -26.5)` (`takeoff` zone `X = -38.5` to `-33.4`),
-    broad east return landing pad at `(-21.2, -26.5)` (`landing` zone `X = -22.6` to `-13.5`, `Z = -30.5` to `-22.5`),
+    broad east return landing pad at `(-21.2, -26.5)` (`landing` zone `X = -22.6` to `-13.5`, `Z = -28.5` to `-24.5`),
     with return slabs angling southeast straight back to Orren at `(-4.22, -11.23)`.
   - **Walkable south return slope (`FISSURE_RETURN_SLOPE`)**:
     rises smoothly along `X = -26.8` to `-24.2` from the catch floor at `Z = -15.6` (`-2.55 m`)

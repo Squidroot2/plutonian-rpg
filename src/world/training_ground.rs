@@ -79,8 +79,8 @@ pub(crate) const NARROW_CROSSING: FissureCrossing = FissureCrossing {
     landing: SurfaceRect {
         min_x: -36.0,
         max_x: -27.0,
-        min_z: -19.5,
-        max_z: -13.5,
+        min_z: -18.5,
+        max_z: -14.5,
     },
     centerline_z: -16.5,
     travel_dir_x: -1.0,
@@ -104,8 +104,8 @@ pub(crate) const WIDE_CROSSING: FissureCrossing = FissureCrossing {
     landing: SurfaceRect {
         min_x: -22.6,
         max_x: -13.5,
-        min_z: -30.5,
-        max_z: -22.5,
+        min_z: -28.5,
+        max_z: -24.5,
     },
     centerline_z: -26.5,
     travel_dir_x: 1.0,
@@ -119,8 +119,8 @@ pub(crate) const FISSURE_RETURN_SLOPE: SurfaceRect = SurfaceRect {
     max_z: -10.5,
 };
 
-/// Flat catch floor spanning beneath both crossings (`Z = -29.8` to `-15.6`).
-pub(crate) const FISSURE_CATCH_FLOOR_MIN_Z: f32 = -29.8;
+/// Flat catch floor spanning beneath both crossings (`Z = -30.0` to `-15.6`).
+pub(crate) const FISSURE_CATCH_FLOOR_MIN_Z: f32 = -30.0;
 pub(crate) const FISSURE_CATCH_FLOOR_MAX_Z: f32 = -15.6;
 
 /// Grounded player foot height below the shelf surface counts as inside the fissure cavity.
