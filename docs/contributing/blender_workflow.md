@@ -658,6 +658,8 @@ write a small RON recipe such as:
   with the crown leaned forward on the contact shot.
   Run it with
   `cargo run --locked --features smoke --bin plutonian-art-preview -- docs/contributing/previews/pet-vellik.ron contact`.
+  See the [contact shot](../design/images/pet-vellik-contact.jpg),
+  with the player's hand on the lowered shield head and the crown leaned forward.
 
 ## In-engine creature previews
 
