@@ -5,6 +5,7 @@ use crate::{
     ui,
     ui::menu_ui::{self, set_display},
     ui::title::TitleInput,
+    ui::tutorial::{TutorialSystems, TutorialTips},
 };
 use az::CheckedAs;
 use bevy::{
@@ -32,6 +33,12 @@ struct VsyncEnabled(bool);
 /// play reaches the live journal through `apply_auto_track`.
 #[derive(Resource, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct AutoTrackNewQuests(pub(crate) bool);
+
+/// Whether contextual tutorial popups are shown during play.
+/// Synced onto [`TutorialTips`] at startup and whenever toggled via
+/// `apply_tutorials`.
+#[derive(Resource, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct TutorialsEnabled(pub(crate) bool);
 
 /// The window presentation mode for a VSync setting: on follows the
 /// display refresh, off uncaps frame pacing.
@@ -142,6 +149,7 @@ pub(crate) enum Action {
     ToggleVsync,
     CycleFps,
     ToggleAutoTrack,
+    ToggleTutorials,
     Keybinds,
     Rebind(Control, KeybindSlot),
     ResetBindings,
@@ -172,12 +180,13 @@ struct SettingsSelection(SelectionTarget);
 #[derive(Resource, Default)]
 struct SettingsHover(Option<SelectionTarget>);
 
-fn general_targets() -> [SelectionTarget; 7] {
+fn general_targets() -> [SelectionTarget; 8] {
     [
         SelectionTarget::Action(Action::ToggleDisplay),
         SelectionTarget::Action(Action::ToggleVsync),
         SelectionTarget::Action(Action::CycleFps),
         SelectionTarget::Action(Action::ToggleAutoTrack),
+        SelectionTarget::Action(Action::ToggleTutorials),
         SelectionTarget::Volume,
         SelectionTarget::Action(Action::Keybinds),
         SelectionTarget::Action(Action::Back),
@@ -259,6 +268,7 @@ impl Plugin for SettingsPlugin {
         );
         let auto_track_new_quests =
             AutoTrackNewQuests(config::load_auto_track_new_quests(path.as_deref()));
+        let tutorials_enabled = TutorialsEnabled(config::load_tutorials(path.as_deref()));
         app.add_plugins(FrameTimeDiagnosticsPlugin::default())
             .insert_resource(DiagnosticsEnabled(
                 cfg!(feature = "diagnostics") && self.diagnostics,
@@ -269,6 +279,7 @@ impl Plugin for SettingsPlugin {
             .insert_resource(master_volume)
             .insert_resource(vsync_enabled)
             .insert_resource(auto_track_new_quests)
+            .insert_resource(tutorials_enabled)
             .insert_resource(GlobalVolume::default())
             .insert_resource(bindings)
             .init_resource::<SettingsSelection>()
@@ -291,6 +302,7 @@ impl Plugin for SettingsPlugin {
                     apply_master_volume,
                     apply_vsync,
                     apply_auto_track,
+                    apply_tutorials.before(TutorialSystems),
                     refresh_volume,
                 ),
             )
@@ -301,6 +313,9 @@ impl Plugin for SettingsPlugin {
                     .after(crate::interaction::InteractionSystems),
             )
             .add_systems(PostUpdate, scroll_keybinds.after(UiSystems::Layout));
+        if let Some(mut tips) = app.world_mut().get_resource_mut::<TutorialTips>() {
+            tips.set_enabled(tutorials_enabled.0);
+        }
         #[cfg(feature = "diagnostics")]
         if self.diagnostics {
             if !app.is_plugin_added::<bevy::render::diagnostic::RenderDiagnosticsPlugin>() {
@@ -353,6 +368,24 @@ fn apply_auto_track(
     }
 }
 
+/// Mirror the preference onto the live tutorial tip manager. Turning it
+/// off clears active and waiting tips at once; turning it back on leaves
+/// cleared history empty so only currently relevant requests appear.
+/// Mutable access happens only when the manager's value actually differs,
+/// so idle frames and unrelated settings activations leave `TutorialTips`
+/// untouched.
+fn apply_tutorials(tutorials: Res<TutorialsEnabled>, mut tips: Option<ResMut<TutorialTips>>) {
+    if !tutorials.is_changed() {
+        return;
+    }
+    let differs = tips
+        .as_deref()
+        .is_some_and(|tips| tips.is_enabled() != tutorials.0);
+    if differs && let Some(tips) = tips.as_deref_mut() {
+        tips.set_enabled(tutorials.0);
+    }
+}
+
 fn setup(mut commands: Commands) {
     commands.spawn((
         FpsCounter,
@@ -398,6 +431,7 @@ fn setup(mut commands: Commands) {
                         Action::ToggleVsync,
                         Action::CycleFps,
                         Action::ToggleAutoTrack,
+                        Action::ToggleTutorials,
                     ] {
                         spawn_button(menu, action, percent(100));
                     }
@@ -792,6 +826,7 @@ fn navigate(
     mut volume: ResMut<MasterVolume>,
     mut vsync: ResMut<VsyncEnabled>,
     mut auto_track: ResMut<AutoTrackNewQuests>,
+    mut tutorials: ResMut<TutorialsEnabled>,
     config: Res<ConfigFile>,
     mut was_open: Local<bool>,
 ) {
@@ -869,6 +904,7 @@ fn navigate(
             &config,
             &mut vsync,
             &mut auto_track,
+            &mut tutorials,
         );
         return;
     }
@@ -914,6 +950,7 @@ fn navigate(
             &config,
             &mut vsync,
             &mut auto_track,
+            &mut tutorials,
         );
     }
 }
@@ -929,6 +966,7 @@ fn click(
     mut windows: Query<&mut Window, With<PrimaryWindow>>,
     mut vsync: ResMut<VsyncEnabled>,
     mut auto_track: ResMut<AutoTrackNewQuests>,
+    mut tutorials: ResMut<TutorialsEnabled>,
     config: Res<ConfigFile>,
 ) {
     if settings.is_open()
@@ -948,6 +986,7 @@ fn click(
             &config,
             &mut vsync,
             &mut auto_track,
+            &mut tutorials,
         );
     }
 }
@@ -962,10 +1001,12 @@ fn activate(
     windows: &mut Query<&mut Window, With<PrimaryWindow>>,
     config: &ConfigFile,
     vsync: &mut VsyncEnabled,
-    // Taken as the `ResMut` itself so passing it here does not deref
-    // mutably: only the `ToggleAutoTrack` arm below marks the resource
-    // changed, and unrelated activations cannot wake `apply_auto_track`.
+    // Taken as `ResMut` values so passing them here does not deref
+    // mutably: only the matching arm below marks its resource changed,
+    // and unrelated activations cannot wake `apply_auto_track` or
+    // `apply_tutorials`.
     auto_track: &mut ResMut<AutoTrackNewQuests>,
+    tutorials: &mut ResMut<TutorialsEnabled>,
 ) {
     match action {
         Action::Back if settings.capture.take().is_some() => settings.notice.clear(),
@@ -994,6 +1035,10 @@ fn activate(
         Action::ToggleAutoTrack => {
             auto_track.0 = !auto_track.0;
             config.save_auto_track_new_quests(auto_track.0);
+        }
+        Action::ToggleTutorials => {
+            tutorials.0 = !tutorials.0;
+            config.save_tutorials(tutorials.0);
         }
         Action::ToggleDisplay => {
             if let Ok(mut window) = windows.single_mut() {
@@ -1061,6 +1106,7 @@ fn refresh_labels(
     fps: Res<FpsPosition>,
     vsync: Res<VsyncEnabled>,
     auto_track: Res<AutoTrackNewQuests>,
+    tutorials: Res<TutorialsEnabled>,
     windows: Query<Ref<Window>, With<PrimaryWindow>>,
     mut labels: Query<(&ActionLabel, &mut Text)>,
 ) {
@@ -1071,6 +1117,7 @@ fn refresh_labels(
             || fps.is_changed()
             || vsync.is_changed()
             || auto_track.is_changed()
+            || tutorials.is_changed()
             || window.as_ref().is_some_and(|window| window.is_changed()))
     {
         for (label, mut text) in &mut labels {
@@ -1091,6 +1138,9 @@ fn refresh_labels(
                     "Auto-track new quests: {}",
                     if auto_track.0 { "On" } else { "Off" }
                 ),
+                Action::ToggleTutorials => {
+                    format!("Tutorials: {}", if tutorials.0 { "On" } else { "Off" })
+                }
                 Action::Keybinds => "Keybinds".into(),
                 Action::Rebind(control, KeybindSlot::Primary) => bindings
                     .get(control)
@@ -1469,14 +1519,19 @@ mod tests {
         };
 
         // General navigation follows the default MenuDown binding, passes
-        // the auto-track toggle and volume slider, and enters the separate
-        // keybind screen on its first row.
+        // the auto-track and tutorials toggles and volume slider, and
+        // enters the separate keybind screen on its first row.
         press(&mut app, KeyCode::KeyS);
         press(&mut app, KeyCode::KeyS);
         press(&mut app, KeyCode::KeyS);
         assert_eq!(
             app.world().resource::<SettingsSelection>().0,
             SelectionTarget::Action(Action::ToggleAutoTrack)
+        );
+        press(&mut app, KeyCode::KeyS);
+        assert_eq!(
+            app.world().resource::<SettingsSelection>().0,
+            SelectionTarget::Action(Action::ToggleTutorials)
         );
         press(&mut app, KeyCode::KeyS);
         assert_eq!(
@@ -2216,5 +2271,582 @@ mod tests {
         );
         let (_, visibility) = overlay_text_and_visibility(&mut game_over_app);
         assert_eq!(visibility, Visibility::Inherited);
+    }
+
+    struct IsolatedConfigDir(std::path::PathBuf);
+
+    impl IsolatedConfigDir {
+        fn new(label: &str) -> Self {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default();
+            let dir = std::env::temp_dir().join(format!(
+                "plutonian-settings-{label}-{}-{}",
+                std::process::id(),
+                now.as_nanos()
+            ));
+            std::fs::create_dir_all(&dir).expect("create isolated settings config directory");
+            Self(dir)
+        }
+
+        fn file(&self) -> std::path::PathBuf {
+            self.0.join(config::CONFIG_FILE_NAME)
+        }
+    }
+
+    impl Drop for IsolatedConfigDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn action_label_text(app: &mut App, action: Action) -> String {
+        app.world_mut()
+            .query::<(&ActionLabel, &Text)>()
+            .iter(app.world())
+            .find_map(|(label, text)| (label.0 == action).then(|| text.0.clone()))
+            .expect("settings label for action")
+    }
+
+    fn action_button_entity(app: &mut App, action: Action) -> Entity {
+        app.world_mut()
+            .query::<(Entity, &Action)>()
+            .iter(app.world())
+            .find_map(|(entity, button)| (*button == action).then_some(entity))
+            .expect("settings button for action")
+    }
+
+    fn click_settings_action(app: &mut App, action: Action, button: PointerButton) {
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset_all();
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .reset_all();
+        let target = action_button_entity(app, action);
+        // `PointerTraversal` stops bubbling only once it reaches an entity with
+        // a `Window` component; an empty entity loops traversal back onto itself.
+        let window = app
+            .world_mut()
+            .query_filtered::<Entity, With<Window>>()
+            .iter(app.world())
+            .next()
+            .unwrap_or_else(|| app.world_mut().spawn(Window::default()).id());
+        let camera = app.world_mut().spawn_empty().id();
+        let mut click = crate::interaction::pointer_click(target, window, camera);
+        click.button = button;
+        app.world_mut().trigger(click);
+        app.update();
+    }
+
+    fn open_paused_settings(app: &mut App) {
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset_all();
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Paused);
+        app.update();
+        app.update();
+        app.world_mut().resource_mut::<SettingsMenu>().open();
+        app.update();
+    }
+
+    fn resume_playing_from_settings(app: &mut App) {
+        press_key(app, KeyCode::Escape);
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset_all();
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        app.update();
+        app.update();
+    }
+
+    fn tutorial_settings_app(directory: Option<std::path::PathBuf>, state: GameState) -> App {
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            StatesPlugin,
+            super::super::tutorial::TutorialPlugin,
+            SettingsPlugin {
+                smoke: directory.is_none(),
+                diagnostics: false,
+                directory,
+                vsync_override: None,
+            },
+        ))
+        .insert_state(state)
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<ButtonInput<MouseButton>>()
+        .init_resource::<super::super::menu_ui::PlayerMenu>()
+        .init_resource::<crate::dialogue::Dialogue>()
+        .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            std::time::Duration::from_millis(20),
+        ));
+        app.update();
+        app
+    }
+
+    fn sample_tip(name: &'static str) -> super::super::tutorial::TipRequest {
+        use super::super::tutorial::{TipId, TipPriority, TipRequest};
+        use crate::content::ContentId;
+        TipRequest {
+            id: TipId::new(ContentId::new("move_drill"), ContentId::new(name)),
+            priority: TipPriority::Normal,
+            controls: &[Control::Jump],
+            objective: None,
+        }
+    }
+
+    #[test]
+    fn tutorials_defaults_existing_config_and_relaunch_with_isolated_config() {
+        // Fresh installation defaults Tutorials to on.
+        let fresh_dir = IsolatedConfigDir::new("fresh");
+        let fresh = tutorial_settings_app(Some(fresh_dir.0.clone()), GameState::Playing);
+        assert!(fresh.world().resource::<TutorialsEnabled>().0);
+        assert!(fresh.world().resource::<TutorialTips>().is_enabled());
+
+        // Existing config missing `tutorials` defaults on while keeping its
+        // recorded settings intact.
+        let legacy_dir = IsolatedConfigDir::new("legacy");
+        std::fs::write(
+            legacy_dir.file(),
+            "vsync = false\nauto_track_new_quests = false\n[keybinds]\njump = \"KeyJ\"\n",
+        )
+        .expect("write existing config without tutorials");
+        let legacy = tutorial_settings_app(Some(legacy_dir.0.clone()), GameState::Playing);
+        assert!(legacy.world().resource::<TutorialsEnabled>().0);
+        assert!(legacy.world().resource::<TutorialTips>().is_enabled());
+        assert!(!legacy.world().resource::<VsyncEnabled>().0);
+        assert!(!legacy.world().resource::<AutoTrackNewQuests>().0);
+        assert_eq!(
+            legacy.world().resource::<Keybinds>().get(Control::Jump),
+            Some(Binding::Key(KeyCode::KeyJ))
+        );
+
+        // Existing config with `tutorials = false` starts disabled regardless
+        // of plugin registration order, rejects requests, and survives
+        // relaunch and session replacement across characters.
+        let disabled_dir = IsolatedConfigDir::new("disabled");
+        std::fs::write(disabled_dir.file(), "tutorials = false\n")
+            .expect("write disabled tutorials config");
+        let mut settings_first = App::new();
+        settings_first.add_plugins((
+            MinimalPlugins,
+            StatesPlugin,
+            SettingsPlugin {
+                smoke: false,
+                diagnostics: false,
+                directory: Some(disabled_dir.0.clone()),
+                vsync_override: None,
+            },
+            super::super::tutorial::TutorialPlugin,
+        ));
+        assert!(!settings_first.world().resource::<TutorialsEnabled>().0);
+        assert!(
+            !settings_first
+                .world()
+                .resource::<TutorialTips>()
+                .is_enabled()
+        );
+
+        let mut relaunched =
+            tutorial_settings_app(Some(disabled_dir.0.clone()), GameState::Playing);
+        assert!(!relaunched.world().resource::<TutorialsEnabled>().0);
+        assert!(!relaunched.world().resource::<TutorialTips>().is_enabled());
+        assert!(
+            !relaunched
+                .world_mut()
+                .resource_mut::<TutorialTips>()
+                .request(sample_tip("narrow_jump")),
+            "disabled config must suppress tips immediately after relaunch"
+        );
+        relaunched
+            .world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Loading);
+        relaunched.update();
+        relaunched.update();
+        relaunched
+            .world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        relaunched.update();
+        relaunched.update();
+        assert!(!relaunched.world().resource::<TutorialsEnabled>().0);
+        assert!(
+            !relaunched.world().resource::<TutorialTips>().is_enabled(),
+            "preference persists across characters and session replacement"
+        );
+    }
+
+    #[test]
+    fn tutorials_toggles_via_keyboard_and_pointer_from_title_and_pause_menus() {
+        let dir = IsolatedConfigDir::new("menus");
+
+        // Title menu -> Settings: keyboard off, secondary click ignored, primary click on.
+        let mut title_app = App::new();
+        title_app
+            .add_plugins((MinimalPlugins, AssetPlugin::default(), StatesPlugin))
+            .init_asset::<Image>()
+            .init_state::<GameState>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<crate::save::SaveSlot>()
+            .init_resource::<crate::save::RunSave>()
+            .add_plugins((
+                TitlePlugin,
+                super::super::tutorial::TutorialPlugin,
+                SettingsPlugin {
+                    smoke: false,
+                    diagnostics: false,
+                    directory: Some(dir.0.clone()),
+                    vsync_override: None,
+                },
+            ));
+        title_app
+            .world_mut()
+            .spawn((Window::default(), PrimaryWindow));
+        title_app.update();
+        {
+            let mut input = title_app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            input.press(KeyCode::KeyS);
+            input.press(KeyCode::Enter);
+        }
+        title_app.update();
+        assert!(title_app.world().resource::<SettingsMenu>().is_open());
+        assert_eq!(
+            action_label_text(&mut title_app, Action::ToggleTutorials),
+            "Tutorials: On"
+        );
+
+        for _ in 0..4 {
+            press_key(&mut title_app, KeyCode::KeyS);
+        }
+        assert_eq!(
+            title_app.world().resource::<SettingsSelection>().0,
+            SelectionTarget::Action(Action::ToggleTutorials)
+        );
+        press_key(&mut title_app, KeyCode::Enter);
+        assert!(!title_app.world().resource::<TutorialsEnabled>().0);
+        assert!(!title_app.world().resource::<TutorialTips>().is_enabled());
+        assert_eq!(
+            action_label_text(&mut title_app, Action::ToggleTutorials),
+            "Tutorials: Off"
+        );
+        assert!(!config::load_tutorials(Some(&dir.file())));
+
+        click_settings_action(
+            &mut title_app,
+            Action::ToggleTutorials,
+            PointerButton::Secondary,
+        );
+        assert!(
+            !title_app.world().resource::<TutorialsEnabled>().0,
+            "secondary click must not toggle Tutorials"
+        );
+        click_settings_action(
+            &mut title_app,
+            Action::ToggleTutorials,
+            PointerButton::Primary,
+        );
+        assert!(title_app.world().resource::<TutorialsEnabled>().0);
+        assert!(title_app.world().resource::<TutorialTips>().is_enabled());
+        assert_eq!(
+            action_label_text(&mut title_app, Action::ToggleTutorials),
+            "Tutorials: On"
+        );
+        assert!(config::load_tutorials(Some(&dir.file())));
+        press_key(&mut title_app, KeyCode::Escape);
+        assert!(!title_app.world().resource::<SettingsMenu>().is_open());
+        assert_eq!(
+            *title_app.world().resource::<State<GameState>>().get(),
+            GameState::Title
+        );
+
+        // Pause menu -> Settings: keyboard off, pointer on, Escape returns to Paused.
+        let mut pause_app = tutorial_settings_app(Some(dir.0.clone()), GameState::Paused);
+        pause_app.add_systems(PreUpdate, ui::pause);
+        pause_app.world_mut().resource_mut::<SettingsMenu>().open();
+        pause_app.update();
+        assert_eq!(
+            action_label_text(&mut pause_app, Action::ToggleTutorials),
+            "Tutorials: On"
+        );
+        for _ in 0..4 {
+            press_key(&mut pause_app, KeyCode::KeyS);
+        }
+        press_key(&mut pause_app, KeyCode::Enter);
+        assert!(!pause_app.world().resource::<TutorialsEnabled>().0);
+        assert!(!pause_app.world().resource::<TutorialTips>().is_enabled());
+        assert_eq!(
+            action_label_text(&mut pause_app, Action::ToggleTutorials),
+            "Tutorials: Off"
+        );
+        assert!(!config::load_tutorials(Some(&dir.file())));
+
+        click_settings_action(
+            &mut pause_app,
+            Action::ToggleTutorials,
+            PointerButton::Primary,
+        );
+        assert!(pause_app.world().resource::<TutorialsEnabled>().0);
+        assert!(pause_app.world().resource::<TutorialTips>().is_enabled());
+        assert_eq!(
+            action_label_text(&mut pause_app, Action::ToggleTutorials),
+            "Tutorials: On"
+        );
+        assert!(config::load_tutorials(Some(&dir.file())));
+        press_key(&mut pause_app, KeyCode::Escape);
+        assert!(!pause_app.world().resource::<SettingsMenu>().is_open());
+        assert_eq!(
+            *pause_app.world().resource::<State<GameState>>().get(),
+            GameState::Paused
+        );
+    }
+
+    #[test]
+    fn disabling_tutorials_mid_lesson_clears_help_and_reenabling_only_shows_current_help() {
+        let dir = IsolatedConfigDir::new("mid_lesson");
+        let mut app = tutorial_settings_app(Some(dir.0.clone()), GameState::Playing);
+        let first_lesson = sample_tip("narrow_jump");
+        let waiting_lesson = sample_tip("wide_jump");
+        let current_lesson = sample_tip("dodge");
+
+        assert!(
+            app.world_mut()
+                .resource_mut::<TutorialTips>()
+                .request(first_lesson)
+        );
+        assert!(
+            app.world_mut()
+                .resource_mut::<TutorialTips>()
+                .request(waiting_lesson)
+        );
+        app.update();
+        assert!(
+            super::super::tutorial_popup::displayed_popup(app.world_mut()).is_some(),
+            "unfinished lesson popup shows while Tutorials is on"
+        );
+
+        // Pause, open Settings, and disable Tutorials mid-lesson.
+        open_paused_settings(&mut app);
+        click_settings_action(&mut app, Action::ToggleTutorials, PointerButton::Primary);
+        assert!(!app.world().resource::<TutorialsEnabled>().0);
+        assert!(!app.world().resource::<TutorialTips>().is_enabled());
+        assert!(!config::load_tutorials(Some(&dir.file())));
+
+        // Return to play: cleared tips stay gone and new requests are ignored.
+        resume_playing_from_settings(&mut app);
+        assert_eq!(
+            super::super::tutorial_popup::displayed_popup(app.world_mut()),
+            None
+        );
+        assert!(
+            !app.world_mut()
+                .resource_mut::<TutorialTips>()
+                .request(current_lesson),
+            "requests stay suppressed while Tutorials is off"
+        );
+        app.update();
+        assert_eq!(
+            super::super::tutorial_popup::displayed_popup(app.world_mut()),
+            None
+        );
+
+        // Re-enable from pause Settings and return to play: cleared lessons
+        // do not resurrect, and only a fresh current request appears.
+        open_paused_settings(&mut app);
+        click_settings_action(&mut app, Action::ToggleTutorials, PointerButton::Primary);
+        assert!(app.world().resource::<TutorialsEnabled>().0);
+        assert!(config::load_tutorials(Some(&dir.file())));
+        resume_playing_from_settings(&mut app);
+        assert_eq!(
+            super::super::tutorial_popup::displayed_popup(app.world_mut()),
+            None,
+            "re-enabling must not resurrect previously cleared lessons"
+        );
+        assert!(
+            app.world_mut()
+                .resource_mut::<TutorialTips>()
+                .request(current_lesson)
+        );
+        app.update();
+        assert_eq!(
+            app.world()
+                .resource::<TutorialTips>()
+                .visible_tip()
+                .map(|tip| tip.id),
+            Some(current_lesson.id)
+        );
+        assert!(super::super::tutorial_popup::displayed_popup(app.world_mut()).is_some());
+
+        // Disabling and immediately re-enabling before resuming still clears
+        // the interrupted lesson rather than resurrecting it.
+        open_paused_settings(&mut app);
+        click_settings_action(&mut app, Action::ToggleTutorials, PointerButton::Primary);
+        click_settings_action(&mut app, Action::ToggleTutorials, PointerButton::Primary);
+        resume_playing_from_settings(&mut app);
+        assert_eq!(
+            super::super::tutorial_popup::displayed_popup(app.world_mut()),
+            None
+        );
+
+        // Persist off and verify a fresh launch respects the isolated config.
+        open_paused_settings(&mut app);
+        click_settings_action(&mut app, Action::ToggleTutorials, PointerButton::Primary);
+        let relaunched = tutorial_settings_app(Some(dir.0.clone()), GameState::Playing);
+        assert!(!relaunched.world().resource::<TutorialsEnabled>().0);
+        assert!(!relaunched.world().resource::<TutorialTips>().is_enabled());
+    }
+
+    #[test]
+    fn tutorials_and_auto_track_are_independent_and_leave_journal_and_rewards_untouched() {
+        use crate::quest::{LAST_LIGHT, QuestAction, QuestStatus};
+
+        let dir = IsolatedConfigDir::new("independence");
+        let mut app = tutorial_settings_app(Some(dir.0.clone()), GameState::Playing);
+        app.insert_resource(crate::quest::test_journal());
+        app.update();
+
+        let lesson = sample_tip("sprint");
+        assert!(
+            app.world_mut()
+                .resource_mut::<TutorialTips>()
+                .request(lesson)
+        );
+        app.update();
+        assert_eq!(
+            app.world()
+                .resource::<TutorialTips>()
+                .visible_tip()
+                .map(|tip| tip.id),
+            Some(lesson.id)
+        );
+
+        // Open Settings while paused; snapshot journal, rewards, and unrelated settings.
+        open_paused_settings(&mut app);
+
+        let before_revision = app.world().resource::<QuestJournal>().revision();
+        let before_tracked = app
+            .world()
+            .resource::<QuestJournal>()
+            .tracked_quests()
+            .to_vec();
+        let before_bindings = *app.world().resource::<Keybinds>();
+        let before_volume = app.world().resource::<MasterVolume>().0;
+        let before_vsync = app.world().resource::<VsyncEnabled>().0;
+        let before_fps = *app.world().resource::<FpsPosition>();
+
+        // Toggling Auto-track off and back on must leave Tutorials and the
+        // paused lesson intact.
+        let before_tutorials_tick = app
+            .world()
+            .get_resource_ref::<TutorialsEnabled>()
+            .expect("tutorials resource")
+            .last_changed();
+        click_settings_action(&mut app, Action::ToggleAutoTrack, PointerButton::Primary);
+        assert!(!app.world().resource::<AutoTrackNewQuests>().0);
+        assert!(app.world().resource::<TutorialsEnabled>().0);
+        assert_eq!(
+            app.world()
+                .get_resource_ref::<TutorialsEnabled>()
+                .expect("tutorials resource")
+                .last_changed(),
+            before_tutorials_tick,
+            "toggling Auto-track must not mark Tutorials changed"
+        );
+        assert!(config::load_tutorials(Some(&dir.file())));
+        assert!(!config::load_auto_track_new_quests(Some(&dir.file())));
+        click_settings_action(&mut app, Action::ToggleAutoTrack, PointerButton::Primary);
+        assert!(app.world().resource::<AutoTrackNewQuests>().0);
+
+        // Resuming proves the lesson survived Auto-track toggles untouched.
+        resume_playing_from_settings(&mut app);
+        assert_eq!(
+            app.world()
+                .resource::<TutorialTips>()
+                .visible_tip()
+                .map(|tip| tip.id),
+            Some(lesson.id),
+            "toggling Auto-track must not clear an active tutorial lesson"
+        );
+
+        // Now toggle Tutorials off and verify journal, Auto-track, and other
+        // settings stay completely untouched.
+        open_paused_settings(&mut app);
+        let journal_tick_before_tutorials = app
+            .world()
+            .get_resource_ref::<QuestJournal>()
+            .expect("live journal")
+            .last_changed();
+        let auto_track_tick_before_tutorials = app
+            .world()
+            .get_resource_ref::<AutoTrackNewQuests>()
+            .expect("auto-track resource")
+            .last_changed();
+
+        click_settings_action(&mut app, Action::ToggleTutorials, PointerButton::Primary);
+        assert!(!app.world().resource::<TutorialsEnabled>().0);
+        assert!(app.world().resource::<AutoTrackNewQuests>().0);
+        assert_eq!(
+            app.world()
+                .get_resource_ref::<AutoTrackNewQuests>()
+                .expect("auto-track resource")
+                .last_changed(),
+            auto_track_tick_before_tutorials,
+            "toggling Tutorials must not mark Auto-track changed"
+        );
+        assert_eq!(
+            app.world()
+                .get_resource_ref::<QuestJournal>()
+                .expect("live journal")
+                .last_changed(),
+            journal_tick_before_tutorials,
+            "toggling Tutorials must not touch the live journal's change tick"
+        );
+        let journal = app.world().resource::<QuestJournal>();
+        assert_eq!(journal.revision(), before_revision);
+        assert_eq!(journal.tracked_quests(), before_tracked.as_slice());
+        assert!(journal.auto_track_enabled());
+        assert_eq!(*app.world().resource::<Keybinds>(), before_bindings);
+        assert_eq!(app.world().resource::<MasterVolume>().0, before_volume);
+        assert_eq!(app.world().resource::<VsyncEnabled>().0, before_vsync);
+        assert!(*app.world().resource::<FpsPosition>() == before_fps);
+
+        // Progressing and completing quests while Tutorials is off still
+        // advances the journal, auto-tracks new quests, and awards XP.
+        let mut expected_journal = crate::quest::test_journal();
+        for action in [
+            QuestAction::TalkedToNemi,
+            QuestAction::RecoveredCore,
+            QuestAction::ReturnedCore,
+            QuestAction::DiscoveredWormNest,
+        ] {
+            expected_journal.record(action);
+            app.world_mut()
+                .resource_mut::<QuestJournal>()
+                .record(action);
+        }
+        let expected_xp = expected_journal.pending_completion_xp();
+        assert!(expected_xp > 0);
+        let journal = app.world().resource::<QuestJournal>();
+        assert_eq!(journal.status(LAST_LIGHT), Some(QuestStatus::Completed));
+        assert_eq!(journal.pending_completion_xp(), expected_xp);
+        assert!(
+            journal.is_tracked("worm_nest"),
+            "Auto-track still tracks new quests while Tutorials is off"
+        );
+
+        // Toggling Tutorials back on preserves completed quests and queued XP.
+        click_settings_action(&mut app, Action::ToggleTutorials, PointerButton::Primary);
+        let journal = app.world().resource::<QuestJournal>();
+        assert_eq!(journal.status(LAST_LIGHT), Some(QuestStatus::Completed));
+        assert_eq!(journal.pending_completion_xp(), expected_xp);
+        assert!(journal.is_tracked("worm_nest"));
+        assert!(config::load_tutorials(Some(&dir.file())));
+        assert!(config::load_auto_track_new_quests(Some(&dir.file())));
     }
 }

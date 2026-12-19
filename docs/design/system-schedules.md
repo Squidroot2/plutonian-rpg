@@ -319,9 +319,14 @@ and [Respawning](respawning.md) and [Shops](shops.md) for sleep's effects.
   even when its revision matches the previous journal
   ([`src/ui/quest_hud.rs`](../../src/ui/quest_hud.rs)).
 - `TutorialPlugin` advances the contextual-tip lifecycle in `Update`
-  after `InteractionSystems`, `CombatSystems::Resolve`,
+  in `TutorialSystems` after `InteractionSystems`, `CombatSystems::Resolve`,
   `ExperienceUpdates`, and `BedSaveSet`
   ([`src/ui/tutorial.rs`](../../src/ui/tutorial.rs)).
+  `SettingsPlugin` applies `TutorialsEnabled` changes to `TutorialTips`
+  before `TutorialSystems` in `Update`
+  ([`src/ui/settings.rs`](../../src/ui/settings.rs)),
+  so turning tutorials off clears active and waiting tips on the same frame
+  before arbitration and popup refresh run.
   Movement runs earlier in `FixedUpdate`,
   so movement-derived requests and journal credit from the same
   frame are already settled when tips arbitrate;

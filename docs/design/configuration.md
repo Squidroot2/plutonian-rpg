@@ -2,7 +2,7 @@
 
 This document describes the general configuration file owned by `src/config.rs`,
 its location rule, its TOML format, and its failure contract.
-Keybinds, master volume, VSync, and auto-tracking new quests share the same document.
+Keybinds, master volume, VSync, auto-tracking new quests, and tutorials share the same document.
 
 ## Location
 
@@ -46,6 +46,15 @@ a fresh run applies it before its first quests start,
 and a loaded journal adopts it after load-time reconciliation settles,
 so quests started while restoring a save stay unchecked
 and only activations after loading honor it.
+The top-level `tutorials` boolean shows contextual tutorial popups when `true`
+and suppresses them when `false`,
+defaulting to `true` when absent.
+Toggling it in Settings applies immediately
+and rewrites the file at once,
+persisting across launches and characters without touching saves:
+turning it off clears active and waiting tips,
+and turning it back on considers only currently relevant help,
+leaving quest progress, tracking, rewards, interaction prompts, keybindings, and unrelated settings untouched.
 Keybinds live in a `[keybinds]` table mapping each `Control` to its binding.
 A control with only a primary binding maps to a single string;
 a control with a secondary maps to an array of two strings.
@@ -99,6 +108,7 @@ An out-of-range master volume is clamped to `0.0`–`1.0`.
 An entry that is not a number is a broken config.
 A `vsync` entry that is not a boolean is a broken config too.
 An `auto_track_new_quests` entry that is not a boolean is a broken config too.
+A `tutorials` entry that is not a boolean is a broken config too.
 Unknown top-level tables are ignored:
 sections this build does not know are not this build's business.
 Anything else is a broken config and panics:
