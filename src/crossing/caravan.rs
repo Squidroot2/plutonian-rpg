@@ -37,6 +37,8 @@ pub(crate) const VELLIK_LEGS: [[&str; 3]; 2] = [
     ["Vellik Leg L0", "Vellik Leg R1", "Vellik Leg L2"],
     ["Vellik Leg R0", "Vellik Leg L1", "Vellik Leg R2"],
 ];
+/// Parked Vellik static collider extents (width, height, length) in Vellik-local Bevy meters.
+pub(crate) const VELLIK_COLLIDER_SIZE: Vec3 = Vec3::new(1.95, 2.2, 3.1);
 pub(crate) const WAGON_WHEEL_PREFIX: &str = "Wagon Wheel ";
 
 const TOVAN: &str = NpcId::Tovan.key();
@@ -1115,7 +1117,7 @@ pub(super) fn stage_caravan(
                             "Vellik",
                             vellik.clone(),
                             Vec3::Z * VELLIK_LEAD_M,
-                            Vec3::new(1.95, 2.2, 3.1),
+                            VELLIK_COLLIDER_SIZE,
                             parked,
                         );
                         unit.spawn((

@@ -497,7 +497,10 @@ fn setup(mut commands: Commands) {
                         },
                         Pickable::IGNORE,
                     ));
-                    menu.spawn((Text::new("Esc to cancel"), ui::text_style(16.0)));
+                    menu.spawn((
+                        Text::new("Delete to clear · Esc to cancel"),
+                        ui::text_style(16.0),
+                    ));
                 });
         });
 }

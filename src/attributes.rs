@@ -903,20 +903,20 @@ pub(crate) struct AttributesPlugin;
 
 impl Plugin for AttributesPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            Update,
-            (sync_capabilities, sync_player_tuning, sync_focus)
-                .chain()
-                .in_set(AttributeUpdates)
-                .before(CombatSystems::Detect)
-                .run_if(in_state(GameState::Playing)),
-        )
-        .add_systems(
-            Update,
-            refresh_character
-                .after(AttributeUpdates)
-                .after(ExperienceUpdates),
-        );
+        app.configure_sets(Update, AttributeUpdates.before(CombatSystems::Detect))
+            .add_systems(
+                Update,
+                (sync_capabilities, sync_player_tuning, sync_focus)
+                    .chain()
+                    .in_set(AttributeUpdates)
+                    .run_if(in_state(GameState::Playing)),
+            )
+            .add_systems(
+                Update,
+                refresh_character
+                    .after(AttributeUpdates)
+                    .after(ExperienceUpdates),
+            );
     }
 }
 

@@ -7,7 +7,7 @@ use super::super::{
     geometry::{primitive_bounds, trs},
     require_node,
 };
-use super::{fists, musket, pistol, powers, spear};
+use super::{fists, musket, pet_vellik, pistol, powers, spear};
 use crate::{
     content::{ItemKind, Items},
     equipment::{
@@ -76,6 +76,7 @@ pub(crate) fn check_character(
     }
     powers::check(model, models, failures);
     fists::check(model, failures);
+    pet_vellik::check(model, models, failures);
 }
 
 fn check_directional_walks(model: &Model, failures: &mut Failures) {
@@ -738,7 +739,7 @@ impl<'a> PoseTracks<'a> {
         Ok(world)
     }
 
-    fn world_position(
+    pub(super) fn world_position(
         &self,
         model: &Model,
         parents: &[Option<usize>],

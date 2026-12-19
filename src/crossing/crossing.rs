@@ -12,7 +12,8 @@ pub(crate) use caravan::{
     Arrival, Caravan, CaravanBody, SavedCaravan, WagonUnit, apply_saved_pose, settled_components,
 };
 pub(crate) use caravan::{
-    OVERLOOK_LOCATION_ID, VELLIK_LEGS, WAGON_WHEEL_PREFIX, sync_crossing_discoveries,
+    OVERLOOK_LOCATION_ID, VELLIK_COLLIDER_SIZE, VELLIK_LEGS, WAGON_WHEEL_PREFIX,
+    sync_crossing_discoveries,
 };
 #[cfg(test)]
 pub(crate) use caravan::{

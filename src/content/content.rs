@@ -21,7 +21,12 @@ pub(crate) use powers::{PowerDefinition, PowerTargeting, Powers};
 #[cfg(any(test, feature = "smoke"))]
 pub(crate) use recipes::RecipeStack;
 pub(crate) use recipes::{Recipe, RecipeStation, Recipes};
-pub(crate) use skills::Skills;
+#[cfg(test)]
+pub(crate) use skills::{AttributeRequirement, SkillDefinition, SkillPosition, SkillRank};
+pub(crate) use skills::{
+    MIN_MODIFIER_PERCENT, ModifierGroupDefinition, ModifierPolicy, SkillCondition, SkillEffect,
+    SkillModifierTarget, Skills,
+};
 
 use crate::{GameState, loading::LoadStatus};
 use bevy::{

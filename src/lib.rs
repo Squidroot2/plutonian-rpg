@@ -62,6 +62,7 @@ pub mod shots;
 /// Deterministic, headless balance tables built from the shipped catalogs:
 /// combat, starting-background survivability, and experience/progression.
 pub mod sim;
+mod skills;
 #[cfg(feature = "smoke")]
 mod smoke;
 mod spitter_roach;
@@ -310,6 +311,7 @@ fn add_game_plugins(
             crossing::CrossingPlugin,
             worm_nest::WormNestPlugin,
         ))
+        .add_plugins(skills::SkillsPlugin)
         .add_plugins(inn_cellar::InnCellarPlugin);
 }
 

@@ -378,19 +378,20 @@ hold sprint on the ground, jump before leaving it,
 and let the carried speed do what no mid-air input can add,
 as [movement.md](movement.md) sets out.
 Throughout, the route back is walkable:
-a missed crossing lands the player safely
-on the near bank or the fissure's edge,
-from where walking around
-or back to the marked approach
+a missed crossing drops the player safely
+onto the fissure's shallow catch floor,
+from where walking up the south return slope
+and back to the marked approach
 permits another attempt
-without losing completed exercises.
+without damage, emergency respawn,
+or losing completed exercises.
 
 A failed wide jump traces the whole design in one pass.
 The player approaches at a run,
 or with sprint released before takeoff,
 or exhausted, the pool unable to fund sprint at takeoff —
 each loses the sprint jump for the reason movement gives,
-and the flight falls short onto the near side.
+and the flight falls short onto the catch floor.
 The attempt is dropped,
 the objective is unchanged,
 and no credit is recorded for the partial flight.

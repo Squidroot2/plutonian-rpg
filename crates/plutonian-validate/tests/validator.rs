@@ -69,6 +69,10 @@ fn rejects_a_skill_graph_with_an_unreachable_perk() {
         r#"(
             centre: (x: 0.0, y: 0.0),
             centre_links: ["footwork"],
+            modifier_groups: [
+                (id: "movement_speed", target: MovementSpeed, policy: Additive),
+                (id: "melee_damage", target: MeleeDamage, policy: Additive),
+            ],
             skills: [(
                 id: "footwork",
                 name: "Footwork",
@@ -77,7 +81,7 @@ fn rejects_a_skill_graph_with_an_unreachable_perk() {
                 ranks: [(
                     description: "Rank one.",
                     requirements: [(attribute: Strength, minimum: 5)],
-                    effects: [Modifier(target: MovementSpeed, percent: 5)],
+                    effects: [Modifier(target: MovementSpeed, group: "movement_speed", percent: 5)],
                 )],
             ), (
                 id: "stranded",
@@ -87,7 +91,7 @@ fn rejects_a_skill_graph_with_an_unreachable_perk() {
                 ranks: [(
                     description: "Rank one.",
                     requirements: [(attribute: Strength, minimum: 5)],
-                    effects: [Modifier(target: MeleeDamage, percent: 5)],
+                    effects: [Modifier(target: MeleeDamage, group: "melee_damage", percent: 5)],
                 )],
             )],
             links: [],
