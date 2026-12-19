@@ -8,8 +8,9 @@ the Spitter scuttles to a firing distance and pauses to spit;
 the rooted Hushcap makes the player read a ranged windup and use movement or cover.
 Their different speeds, durability, damage, and attack timings make the same shared rules produce distinct encounters.
 
-The ice worm is slow and
-durable, with the heaviest bite.
+The ice worm is slower than a roach
+yet faster than a walking player,
+and durable, with the heaviest bite.
 The Relay roach is fast and
 fragile, with a lighter, quicker
 bite.
@@ -56,6 +57,8 @@ A deliberate restriction such as the Broodmother's post still limits travel.
 
 Worms, Centiworms, roaches and the Broodmother share ground movement and melee decisions in `src/enemy/enemy.rs`.
 They see the player at perception range when a clear line of sight exists and both are near the enemy's home.
+Ice worms use wider sight and leash ranges from `src/worm.rs`
+so nearby packmates converge together instead of peeling off singly.
 They pursue within the same area, turn toward the player, and begin a bite when in range.
 At the end of the windup, the bite hits only if the player is still in range, within a forward cone of the enemy's facing, and visible from the bite origin.
 It then recovers before pursuing again.

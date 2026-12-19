@@ -34,6 +34,9 @@ pub(crate) const MODEL: EnemyModel = EnemyModel {
     extra_clips: &[],
 };
 pub(crate) const GROUND_OFFSET: f32 = 0.56;
+// Longer than the shared melee defaults so worm packs swarm together instead of peeling off singly.
+pub(crate) const SIGHT_RANGE_M: f32 = 16.0;
+pub(crate) const LEASH_M: f32 = 24.0;
 // Material names from the ice worm model.
 pub(crate) const MOUTH_MATERIAL: &str = "Warm throat";
 const CAVITY_MATERIAL: &str = "Mouth cavity";
@@ -298,7 +301,7 @@ pub(crate) fn spawn(
             Collider::sphere(0.23),
         ),
     ]);
-    enemy::spawn_ground_melee(
+    enemy::spawn_ground_melee_with_profile(
         commands,
         Worm,
         visuals.get(&MODEL),
@@ -307,6 +310,11 @@ pub(crate) fn spawn(
         class,
         definition.melee(GROUND_OFFSET),
         body,
+        enemy::MeleeProfile {
+            sight_range: SIGHT_RANGE_M,
+            leash_radius: LEASH_M,
+            ..default()
+        },
     )
 }
 
