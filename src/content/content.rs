@@ -21,6 +21,8 @@ pub(crate) use powers::{PowerDefinition, PowerTargeting, Powers};
 #[cfg(any(test, feature = "smoke"))]
 pub(crate) use recipes::RecipeStack;
 pub(crate) use recipes::{Recipe, RecipeStation, Recipes};
+#[cfg(test)]
+pub(crate) use skills::SkillDefinition;
 pub(crate) use skills::Skills;
 
 use crate::{GameState, loading::LoadStatus};
