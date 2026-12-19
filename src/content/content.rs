@@ -177,6 +177,7 @@ pub(crate) struct CatalogSelection {
     pub(crate) locations: bool,
     pub(crate) dialogue: bool,
     pub(crate) quests: bool,
+    pub(crate) skills: bool,
 }
 
 impl CatalogSelection {
@@ -184,18 +185,21 @@ impl CatalogSelection {
         locations: true,
         dialogue: true,
         quests: true,
+        skills: true,
     };
 
     pub(crate) const SAVE: Self = Self {
         locations: true,
         dialogue: false,
         quests: false,
+        skills: true,
     };
 
     pub(crate) const SIM: Self = Self {
         locations: false,
         dialogue: false,
         quests: true,
+        skills: false,
     };
 }
 
@@ -215,7 +219,7 @@ pub(crate) struct LoadedCatalogs {
     )]
     pub(crate) locations: Option<Locations>,
     pub(crate) backgrounds: Backgrounds,
-    pub(crate) skills: Skills,
+    pub(crate) skills: Option<Skills>,
     #[cfg_attr(
         not(test),
         expect(
@@ -295,7 +299,10 @@ pub(crate) fn load_catalogs_with_report(
         |catalog: &Backgrounds| catalog.validate(&items, &powers, &recipes),
         &mut on_validated,
     )?;
-    let skills: Skills = load_asset_catalog(root, Skills::validate, &mut on_validated)?;
+    let skills = selection
+        .skills
+        .then(|| load_asset_catalog(root, Skills::validate, &mut on_validated))
+        .transpose()?;
     let dialogue = selection
         .dialogue
         .then(|| {
@@ -354,7 +361,9 @@ pub(crate) fn read_save_catalogs(
         catalogs.placements,
         catalogs.powers,
         catalogs.recipes,
-        catalogs.skills,
+        catalogs
+            .skills
+            .expect("the SAVE selection always loads the skill graph"),
     ))
 }
 

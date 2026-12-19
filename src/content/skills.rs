@@ -90,6 +90,7 @@ pub(crate) enum SkillModifierTarget {
 /// these effects yet; perks cannot be bought until the progression rules
 /// land, so unfinished effects stay out of player purchases.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub(crate) enum SkillEffect {
     Modifier {
         target: SkillModifierTarget,
@@ -412,8 +413,81 @@ pub(crate) fn test_skills() -> &'static Skills {
 mod tests {
     use super::*;
 
-    fn shipped() -> Skills {
-        test_skills().clone()
+    /// A small ring owned by these tests, so retuning the shipped
+    /// catalog (see #799) cannot break graph or rank assertions here.
+    /// The shipped catalog's own validity is pinned by `test_skills`.
+    fn synthetic() -> Skills {
+        let skills: Skills = ron::from_str(
+            r#"(
+                centre: (x: 0.0, y: 0.0),
+                centre_links: ["alpha"],
+                skills: [
+                    (
+                        id: "alpha",
+                        name: "Alpha",
+                        description: "Centre entry perk.",
+                        position: (x: 0.0, y: 3.0),
+                        ranks: [
+                            (
+                                description: "Rank one.",
+                                requirements: [(attribute: Strength, minimum: 5)],
+                                effects: [Modifier(target: MovementSpeed, percent: 5)],
+                            ),
+                            (
+                                description: "Rank two.",
+                                requirements: [(attribute: Strength, minimum: 10)],
+                                effects: [Modifier(target: MovementSpeed, percent: 10)],
+                            ),
+                        ],
+                    ),
+                    (
+                        id: "beta",
+                        name: "Beta",
+                        description: "Hybrid perk.",
+                        position: (x: 3.0, y: 0.0),
+                        ranks: [(
+                            description: "Rank one.",
+                            requirements: [
+                                (attribute: Strength, minimum: 8),
+                                (attribute: Focus, minimum: 8),
+                            ],
+                            effects: [Modifier(target: MeleeDamage, percent: 5)],
+                        )],
+                    ),
+                    (
+                        id: "gamma",
+                        name: "Gamma",
+                        description: "Far perk.",
+                        position: (x: 0.0, y: -3.0),
+                        ranks: [(
+                            description: "Rank one.",
+                            requirements: [(attribute: Marksmanship, minimum: 5)],
+                            effects: [Modifier(target: RangedDamage, percent: 5)],
+                        )],
+                    ),
+                    (
+                        id: "delta",
+                        name: "Delta",
+                        description: "Hybrid perk.",
+                        position: (x: -3.0, y: 0.0),
+                        ranks: [(
+                            description: "Rank one.",
+                            requirements: [(attribute: Focus, minimum: 5)],
+                            effects: [Modifier(target: PowerCost, percent: -5)],
+                        )],
+                    ),
+                ],
+                links: [
+                    (from: "alpha", to: "beta"),
+                    (from: "beta", to: "gamma"),
+                    (from: "gamma", to: "delta"),
+                    (from: "delta", to: "alpha"),
+                ],
+            )"#,
+        )
+        .expect("synthetic skill graph parses");
+        skills.validate().expect("synthetic skill graph is valid");
+        skills
     }
 
     fn skill_mut<'a>(skills: &'a mut Skills, id: &str) -> &'a mut SkillDefinition {
@@ -422,26 +496,22 @@ mod tests {
             .skills
             .iter_mut()
             .find(|skill| skill.id == wanted)
-            .expect("shipped skill exists")
+            .expect("synthetic skill exists")
     }
 
     #[test]
     fn valid_ring_delivers_the_same_neighbours_after_moving_and_reordering_nodes() {
-        let shipped_skills = shipped();
-        let before: BTreeMap<ContentId, Vec<ContentId>> = shipped_skills
+        let fixture = synthetic();
+        let before: BTreeMap<ContentId, Vec<ContentId>> = fixture
             .ids()
-            .map(|id| (id, shipped_skills.neighbours(id)))
+            .map(|id| (id, fixture.neighbours(id)))
             .collect();
         // Undirected: a link authored once makes each endpoint the other's neighbour.
-        let footwork = ContentId::new("footwork");
-        assert!(before[&footwork].contains(&ContentId::new("skirmisher")));
-        assert!(
-            shipped_skills
-                .neighbours(ContentId::new("skirmisher"))
-                .contains(&footwork)
-        );
+        let alpha = ContentId::new("alpha");
+        assert!(before[&alpha].contains(&ContentId::new("beta")));
+        assert!(fixture.neighbours(ContentId::new("beta")).contains(&alpha));
 
-        let mut moved = shipped();
+        let mut moved = synthetic();
         moved.skills.reverse();
         moved.links.reverse();
         moved.centre_links.reverse();
@@ -457,21 +527,17 @@ mod tests {
             assert_eq!(&moved.neighbours(*id), expected, "neighbours of {id}");
             assert_eq!(
                 moved.touches_centre(*id),
-                shipped_skills.touches_centre(*id),
+                fixture.touches_centre(*id),
                 "centre entry for {id}"
             );
         }
 
-        // Alternative paths: with no centre entry of its own and the short
-        // ring side cut, take_aim is still reached the long way around
-        // through hunter, gatherer, alchemist, concentration and battlemage.
-        let mut rerouted = shipped();
-        let take_aim = ContentId::new("take_aim");
-        let skirmisher = ContentId::new("skirmisher");
-        rerouted.centre_links.retain(|id| *id != take_aim);
+        // Alternative paths: with the short ring side cut, beta is still
+        // reached the long way around through delta and gamma.
+        let mut rerouted = synthetic();
+        let beta = ContentId::new("beta");
         rerouted.links.retain(|link| {
-            !((link.from == footwork && link.to == skirmisher)
-                || (link.from == skirmisher && link.to == footwork))
+            !((link.from == alpha && link.to == beta) || (link.from == beta && link.to == alpha))
         });
         rerouted
             .validate()
@@ -479,7 +545,7 @@ mod tests {
     }
 
     fn assert_malformed(case: &str, mutate: fn(&mut Skills), expected: &[&str]) {
-        let mut invalid = shipped();
+        let mut invalid = synthetic();
         mutate(&mut invalid);
         let error = invalid.validate().expect_err(case);
         for needle in expected {
@@ -500,7 +566,7 @@ mod tests {
                     let duplicate = skills.skills[0].clone();
                     skills.skills.push(duplicate);
                 },
-                &["footwork", "duplicate"],
+                &["alpha", "duplicate"],
             ),
             (
                 "a centre link to a missing skill",
@@ -524,41 +590,40 @@ mod tests {
                 "a link to a missing endpoint",
                 |skills| {
                     skills.links.push(SkillLink {
-                        from: ContentId::new("footwork"),
+                        from: ContentId::new("alpha"),
                         to: ContentId::new("missing_perk"),
                     });
                 },
-                &["footwork", "missing_perk"],
+                &["alpha", "missing_perk"],
             ),
             (
                 "a self link",
                 |skills| {
                     skills.links.push(SkillLink {
-                        from: ContentId::new("footwork"),
-                        to: ContentId::new("footwork"),
+                        from: ContentId::new("alpha"),
+                        to: ContentId::new("alpha"),
                     });
                 },
-                &["footwork", "itself"],
+                &["alpha", "itself"],
             ),
             (
                 "a reversed duplicate link",
                 |skills| {
                     skills.links.push(SkillLink {
-                        from: ContentId::new("skirmisher"),
-                        to: ContentId::new("footwork"),
+                        from: ContentId::new("beta"),
+                        to: ContentId::new("alpha"),
                     });
                 },
-                &["repeat", "skirmisher"],
+                &["repeat", "beta"],
             ),
             (
                 "an unreachable skill",
                 |skills| {
                     skills.links.retain(|link| {
-                        link.from != ContentId::new("battlemage")
-                            && link.to != ContentId::new("battlemage")
+                        link.from != ContentId::new("delta") && link.to != ContentId::new("delta")
                     });
                 },
-                &["unreachable", "battlemage"],
+                &["unreachable", "delta"],
             ),
             (
                 "overlapping positions",
@@ -574,24 +639,24 @@ mod tests {
                     let centre = skills.centre;
                     skills.skills[0].position = centre;
                 },
-                &["footwork", "centre"],
+                &["alpha", "centre"],
             ),
             (
                 "a non-finite position",
                 |skills| skills.skills[0].position.x = f32::NAN,
-                &["footwork", "finite"],
+                &["alpha", "finite"],
             ),
             (
                 "an out-of-bounds position",
                 |skills| skills.skills[0].position.x = MAX_LAYOUT_COORDINATE + 1.0,
-                &["footwork", "within"],
+                &["alpha", "within"],
             ),
         ];
         for (case, mutate, expected) in cases {
             assert_malformed(case, *mutate, expected);
         }
 
-        let mut empty = shipped();
+        let mut empty = synthetic();
         empty.skills.clear();
         let error = empty
             .validate()
@@ -605,69 +670,69 @@ mod tests {
         let cases: &[(&str, Mutate, &[&str])] = &[
             (
                 "an empty name",
-                |skills| skill_mut(skills, "footwork").name.clear(),
-                &["footwork", "name"],
+                |skills| skill_mut(skills, "alpha").name.clear(),
+                &["alpha", "name"],
             ),
             (
                 "no ranks",
-                |skills| skill_mut(skills, "footwork").ranks.clear(),
-                &["footwork", "at least one rank"],
+                |skills| skill_mut(skills, "alpha").ranks.clear(),
+                &["alpha", "at least one rank"],
             ),
             (
                 "a rank without requirements",
-                |skills| skill_mut(skills, "footwork").ranks[0].requirements.clear(),
-                &["footwork", "rank 1", "permanent attribute"],
+                |skills| skill_mut(skills, "alpha").ranks[0].requirements.clear(),
+                &["alpha", "rank 1", "permanent attribute"],
             ),
             (
                 "a rank repeating an attribute",
                 |skills| {
-                    let rank = &mut skill_mut(skills, "footwork").ranks[0];
+                    let rank = &mut skill_mut(skills, "alpha").ranks[0];
                     let again = rank.requirements[0];
                     rank.requirements.push(again);
                 },
-                &["footwork", "repeats"],
+                &["alpha", "repeats"],
             ),
             (
                 "a requirement below the minimum rank",
-                |skills| skill_mut(skills, "footwork").ranks[0].requirements[0].minimum = 0,
-                &["footwork", "outside"],
+                |skills| skill_mut(skills, "alpha").ranks[0].requirements[0].minimum = 0,
+                &["alpha", "outside"],
             ),
             (
                 "a requirement above the maximum rank",
                 |skills| {
-                    skill_mut(skills, "footwork").ranks[0].requirements[0].minimum = MAX_RANK + 1;
+                    skill_mut(skills, "alpha").ranks[0].requirements[0].minimum = MAX_RANK + 1;
                 },
-                &["footwork", "outside"],
+                &["alpha", "outside"],
             ),
             (
                 "a rank without effects",
-                |skills| skill_mut(skills, "footwork").ranks[0].effects.clear(),
-                &["footwork", "rank 1", "no effects"],
+                |skills| skill_mut(skills, "alpha").ranks[0].effects.clear(),
+                &["alpha", "rank 1", "no effects"],
             ),
             (
                 "a zero-percent effect",
                 |skills| {
-                    skill_mut(skills, "footwork").ranks[0].effects[0] = SkillEffect::Modifier {
+                    skill_mut(skills, "alpha").ranks[0].effects[0] = SkillEffect::Modifier {
                         target: SkillModifierTarget::MovementSpeed,
                         percent: 0,
                     };
                 },
-                &["footwork", "percent 0"],
+                &["alpha", "percent 0"],
             ),
             (
                 "an effect percent below the floor",
                 |skills| {
-                    skill_mut(skills, "footwork").ranks[0].effects[0] = SkillEffect::Modifier {
+                    skill_mut(skills, "alpha").ranks[0].effects[0] = SkillEffect::Modifier {
                         target: SkillModifierTarget::MovementSpeed,
                         percent: MIN_MODIFIER_PERCENT - 1,
                     };
                 },
-                &["footwork", "percent"],
+                &["alpha", "percent"],
             ),
             (
                 "an empty rank description",
-                |skills| skill_mut(skills, "footwork").ranks[0].description.clear(),
-                &["footwork", "rank 1", "description"],
+                |skills| skill_mut(skills, "alpha").ranks[0].description.clear(),
+                &["alpha", "rank 1", "description"],
             ),
         ];
         for (case, mutate, expected) in cases {
@@ -683,9 +748,9 @@ mod tests {
             (
                 r#"(
                     centre: (x: 0.0, y: 0.0),
-                    centre_links: ["footwork"],
+                    centre_links: ["alpha"],
                     skills: [(
-                        id: "footwork",
+                        id: "alpha",
                         name: "Footwork",
                         description: "Entry perk.",
                         position: (x: 0.0, y: 3.0),
@@ -702,9 +767,9 @@ mod tests {
             (
                 r#"(
                     centre: (x: 0.0, y: 0.0),
-                    centre_links: ["footwork"],
+                    centre_links: ["alpha"],
                     skills: [(
-                        id: "footwork",
+                        id: "alpha",
                         name: "Footwork",
                         description: "Entry perk.",
                         position: (x: 0.0, y: 3.0),
@@ -718,6 +783,25 @@ mod tests {
                     links: [],
                 )"#,
                 "typo_field",
+            ),
+            (
+                r#"(
+                    centre: (x: 0.0, y: 0.0),
+                    centre_links: ["alpha"],
+                    skills: [(
+                        id: "alpha",
+                        name: "Footwork",
+                        description: "Entry perk.",
+                        position: (x: 0.0, y: 3.0),
+                        ranks: [(
+                            description: "Rank one.",
+                            requirements: [(attribute: Strength, minimum: 5)],
+                            effects: [Modifier(target: MovementSpeed, percent: 5, condition: Always)],
+                        )],
+                    )],
+                    links: [],
+                )"#,
+                "condition",
             ),
         ] {
             let error = ron::from_str::<Skills>(ron).expect_err("unsupported authoring must fail");

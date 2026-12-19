@@ -224,22 +224,29 @@ Each skill, called a perk in [`skill-trees.md`](skill-trees.md),
 has a stable ID, a name, a description, a `position: (x:, y:)` in layout units,
 and an ordered `ranks` list where the first entry is rank one.
 Positions and the centre must be finite,
-within 100 layout units of the origin,
-and at least 1 unit apart from every other position so nodes do not overlap.
+with each coordinate within the layout bound
+(`MAX_LAYOUT_COORDINATE` in [`src/content/skills.rs`](../../src/content/skills.rs)),
+and far enough apart that nodes do not overlap in the graph view
+(`MIN_NODE_SEPARATION` in the same module).
 Every rank — including the entry ranks that touch the centre —
 needs a description,
 at least one effect,
 and at least one permanent attribute requirement
 such as `(attribute: Strength, minimum: 10)`,
-with each attribute named once per rank and each minimum between 1 and 100.
+with each attribute named once per rank
+and each minimum within the attribute rank range
+(`MIN_RANK`/`MAX_RANK` in [`src/attributes.rs`](../../src/attributes.rs)).
 Meeting a requirement checks the permanent rank without spending it.
 
 A rank's `effects` list holds typed effects such as
 `Modifier(target: MeleeDamage, percent: 5)`,
 where a negative percent is a drawback or a cheaper cost.
 The supported targets are `MeleeDamage`, `RangedDamage`, `PowerCost`, and `MovementSpeed`;
-a percent must be non-zero and between -100 and 1000.
-Naming any other effect variant or target fails to load,
+a percent must be non-zero and within the modifier bounds
+(`MIN_MODIFIER_PERCENT`/`MAX_MODIFIER_PERCENT`
+in [`src/content/skills.rs`](../../src/content/skills.rs)).
+Naming any other effect variant or target,
+or adding a field a variant does not declare, fails to load,
 which is how unsupported effects are rejected.
 Effects are catalog data only for now:
 no mechanic applies them and perks cannot be bought yet,
