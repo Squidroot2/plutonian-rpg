@@ -79,6 +79,12 @@ state.
   Gameplay code records these actions at the point where the
 corresponding interaction or event succeeds.
 
+An alternative quest solution can require a [confirmed perk rank](skill-trees.md#noncombat-and-content-access).
+Use the shared `HasSkill` check when offering and accepting the relevant choice.
+For example, Barter might let the player challenge a merchant's figures.
+Only taking that option records the action.
+Learning the perk alone leaves the objective unchanged.
+
 `Crafted` counts the output of successful crafting operations, including bulk crafts.
 Items obtained through trade, pickups, or any other source do not count.
 An objective can have only one `Crafted` transition,

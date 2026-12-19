@@ -262,6 +262,13 @@ The drill's hostility reaction in [`src/quest.rs`](../../src/quest.rs)
 runs after `react_to_npc_deaths` and `guard::react_to_player_hit` and before `BedSaveSet`,
 so a hostile checkpoint never captures an active *Find Your Footing* the alarm has already ended.
 
+The diagram below traces the current sleep requests.
+The [joint allocation design](skill-trees.md#planning-and-spending-at-a-bed)
+adds a decision before the fade when either projected balance has points.
+Cancelling that draft returns to the bed choices.
+Confirm and Spend Later carry both tabs' outcome into the selected sleep action.
+Only a successful rest commits progression and clears active statuses.
+
 ```mermaid
 flowchart TD
     Bed["Bed interaction in Playing"] --> Menu["SleepMenu"]

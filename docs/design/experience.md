@@ -35,17 +35,18 @@ The cost of the next level grows
   not a requirement.
 
 Carry surplus XP into the next level.
-  A large award can cross multiple
-thresholds and grants [attribute points](attributes.md) for each
-level reached.
+Grant [attribute points](attributes.md) for each new level
+and one [skill point](skill-trees.md) for each new even level.
+Count every threshold crossed by a large award.
   The Character tab shows the current level, XP toward the
-next level, its threshold, and the unspent point balance.
+next level, its threshold, and the two unspent balances.
   A brief gameplay notice shows the combined XP earned in the same update.
   Level gains get a separate celebration so they are easy to notice during play:
   an animated banner near the top center shows the new level and points earned,
   a chime plays,
   and a gold burst rises around the player.
-  An award that crosses several thresholds celebrates once with the final level and combined points.
+  An award that crosses several thresholds celebrates once with the final level
+  and separate totals for the two kinds of points earned.
 
 XP, the level gain, and its points are granted immediately and together
 during play (`Experience::gain` advancing `CharacterProgress`),
@@ -53,7 +54,7 @@ but the points are only banked there:
 they become spendable at the next successful sleep
 (see [attributes](attributes.md)).
 The banner therefore reports the points newly earned by that award —
-distinct from the total banked balance the Character tab shows —
+distinct from the banked balances the Character tab shows —
 and directs the player to rest at a bed to spend them.
 The Character tab repeats that direction while points are banked,
 and neither message is supplementary tutorial help
@@ -67,13 +68,13 @@ the rule is stated for any quest a successful rest completes.
 Before the allocation screen, the sleep flow projects that completion:
 it records the rest on a journal clone and applies the pending
 completion XP to copies of the player's XP and progression,
-yielding the projected level, surplus XP, and unspent balance
+yielding the projected level, surplus XP, and unspent balances
 for the morning.
-The projection joins any banked points into that night's single budget,
+The projection adds each award to its own banked balance,
 so a level earned by resting can be allocated that same night,
 several banked levels share one screen,
 and a large rest award crossing several thresholds grants
-points for each level reached, as an ordinary award does.
+attribute points for every new level and skill points for every new even level.
 At the level cap the rest grants no new points,
 while points banked earlier remain allocatable.
 
@@ -109,6 +110,7 @@ which does direct the player to a bed.
 
 - The player root owns `Experience` for XP toward the next level and
   `CharacterProgress` for level and unspent attribute points.
+  The skill balance follows from that level and the player's purchased ranks.
   The XP system
   advances both together during play.
   The Character tab is read-only and submits no spending;
@@ -158,18 +160,18 @@ which does direct the player to a bed.
 - A zero-damage hit earns no credit.
   A hit followed by another source's lethal blow earns one reward, including when both hits resolve in the same
   update. Repeated hits on a dead actor yield zero XP.
-- Exact thresholds, surplus XP, and multiple level gains grant the expected attribute points
+- Exact thresholds, surplus XP, and multiple level gains grant the expected attribute and skill points
   into the bank during play.
   The Character tab reflects XP changes between levels too,
-  shows the total banked balance, and spends nothing.
+  shows both banked balances, and spends nothing.
 - The celebration plays only for newly earned levels,
   once for a combined award,
   and its banner directs the player to a bed
   when points newly earned in play are awaiting a bed.
   Restoring a checkpoint at a higher level does not replay it.
 - A first level earned in play banks its points for the next bed;
-  a level earned by resting joins that night's budget and can be spent the same night;
-  several banked levels present one combined budget.
+  points earned by resting join their respective balances that same night;
+  several banked levels present both budgets on one screen.
   Partial spending banks the remainder,
   and spending nothing banks everything.
 - Cancel, a refused bed, and a failed save award no rest XP or points

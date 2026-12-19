@@ -101,6 +101,12 @@ For a gameplay topic, use `reply: Quest` and register its profile and topic IDs 
   (the journal gates on its revision counter, not on a change tick).
   Choices that share an outcome can reuse the same reply ID and wording from the profile's `replies` list.
 
+An option can require a confirmed [skill rank](skill-trees.md#noncombat-and-content-access).
+Use the same deterministic `HasSkill` check as quests, recipes and world interactions.
+Supply confirmed ranks to both availability and reply handling,
+and refresh affected choices when those ranks change.
+An allocation preview cannot reveal a topic or authorise its reply.
+
 Edit the `text` field to revise wording for an existing outcome or notice.
   The RON `id` must exactly match the string value used in Rust for speaker profiles, registered quest topics, replies, and notices.
   Update both locations when renaming an ID.

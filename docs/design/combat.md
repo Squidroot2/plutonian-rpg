@@ -47,7 +47,11 @@ Holstering restores neutral locomotion and travel facing.
 Field spear and trident use the two-handed spear animation profile, with a polearm's long reach.
 The shortsword uses the independent sword animations and a short reach.
 Staves use their own two-handed staff animation profile — a swung sweep, both hands on the shaft — with a reach between the sword's and the spear's.
-Staves are ordinary melee weapons: Strength sets their damage, and they have no interaction with Powers or casting.
+Staves are ordinary melee weapons whose damage scales with Strength.
+They grant no innate casting benefit.
+An earned [hybrid perk](skill-trees.md#a-possible-staff-interaction) could respond to a confirmed staff hit.
+Such a trigger uses the weapon that made the hit,
+so equipping a staff after launching a projectile cannot qualify that projectile.
 The first staff is the Hushcap Staff, cut from a cavern stalk: an entry-level weapon any character can lift.
 Further staves are item catalog entries on the same profile.
 The item catalog supplies damage, reach, and contact radius per item.
