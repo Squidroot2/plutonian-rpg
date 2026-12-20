@@ -763,8 +763,9 @@ fn skill_inspect_references_fail_content_validation_without_their_perk() {
     .expect("skill catalog writes");
     let error = validate_data_root(temp.path())
         .expect_err("a skill inspection naming a missing perk must fail validation");
+    let inspect = crate::dungeon::HATCH_INSPECT;
     assert!(
-        error.contains("Inspect hatch markings") && error.contains("gatherer"),
+        error.contains(inspect.label) && error.contains(inspect.requires.id.as_str()),
         "the error must name the inspection and skill: {error}"
     );
 }

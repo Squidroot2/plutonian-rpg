@@ -682,8 +682,15 @@ fn skill_gate_app() -> (App, ContentId) {
 
 /// A rest draft proposing the second `alpha` rank over a confirmed first
 /// rank, against a two-rank synthetic catalog so shipped tuning cannot
-/// break the fixture in either direction.
-fn proposed_second_alpha_rank(alpha: ContentId) -> crate::skills::SkillRanks {
+/// break the fixture in either direction. Returns the draft itself with
+/// its proposed ranks, so a test can stage the draft in the world state
+/// an interaction path could read before committing it.
+fn proposed_second_alpha_rank(
+    alpha: ContentId,
+) -> (
+    crate::attributes::AttributeAllocationDraft,
+    crate::skills::SkillRanks,
+) {
     use crate::{
         attributes::AttributeAllocationDraft,
         content::{
@@ -729,7 +736,49 @@ fn proposed_second_alpha_rank(alpha: ContentId) -> crate::skills::SkillRanks {
         .buy_skill(&skill_catalog, alpha)
         .expect("the second rank is affordable in the draft");
     assert_eq!(draft.proposed_skill_rank(alpha), 2);
-    draft.proposed_skills()
+    let proposed = draft.proposed_skills();
+    (draft, proposed)
+}
+
+/// Stage `draft` as the opened sleep-allocation draft in the world, so a
+/// draft-proposal assertion exercises state an interaction path could
+/// read instead of a value nothing was handed.
+fn stage_open_draft(app: &mut App, draft: crate::attributes::AttributeAllocationDraft) {
+    use crate::ui::sleep_allocation::{SleepAllocation, SleepChoice};
+
+    let mut allocation = SleepAllocation::default();
+    allocation.open(SleepChoice::SleepAndSave, draft);
+    app.world_mut().insert_resource(allocation);
+}
+
+/// Stage an opened draft proposing the qualifying `alpha` rank, confirm
+/// the staged draft really proposes it, and check the offered target is
+/// still `expected`. Returns the draft's proposed ranks for committing.
+fn stage_draft_and_assert_still_hidden(
+    app: &mut App,
+    alpha: ContentId,
+    expected: Option<(Entity, InteractionTarget)>,
+) -> crate::skills::SkillRanks {
+    use crate::ui::sleep_allocation::SleepAllocation;
+
+    let (draft, proposed) = proposed_second_alpha_rank(alpha);
+    stage_open_draft(app, draft);
+    app.update();
+    assert_eq!(
+        app.world()
+            .resource::<SleepAllocation>()
+            .draft()
+            .expect("the staged draft is open")
+            .proposed_skill_rank(alpha),
+        2,
+        "the staged draft proposes the qualifying rank"
+    );
+    assert_eq!(
+        app.world().resource::<Nearby>().0,
+        expected,
+        "a draft proposal unlocks nothing"
+    );
+    proposed
 }
 
 fn set_confirmed_skills(app: &mut App, ranks: crate::skills::SkillRanks) {
@@ -804,7 +853,8 @@ fn skill_gated_topics_hide_below_the_confirmed_rank_and_reveal_on_commit() {
 
     // Proposing the second rank in a rest draft changes nothing: only a
     // commit writes confirmed ranks for dialogue to read.
-    let proposed = proposed_second_alpha_rank(alpha);
+    let (draft, proposed) = proposed_second_alpha_rank(alpha);
+    stage_open_draft(&mut app, draft);
     app.update();
     assert_skill_gated_topics_hidden(&mut app);
 
@@ -923,9 +973,7 @@ fn skill_inspect_hides_below_the_confirmed_rank_and_yields_to_the_default_action
     // change nothing: only confirmed ranks are read.
     set_confirmed_skills(&mut app, SkillRanks::default().with_rank(alpha, 1));
     assert_eq!(nearby(&app), default);
-    let proposed = proposed_second_alpha_rank(alpha);
-    app.update();
-    assert_eq!(nearby(&app), default, "a draft proposal unlocks nothing");
+    let proposed = stage_draft_and_assert_still_hidden(&mut app, alpha, default);
 
     // Committing the qualifying rank offers the inspection instead.
     set_confirmed_skills(&mut app, proposed.clone());
