@@ -11,6 +11,7 @@ use crate::{
     camera::Orbit,
     interaction::{InteractionTarget, Nearby},
     player::{Dodge, Player},
+    smoke::compact_capture::{CompactCapture, CompactSize},
     ui::sleep_allocation::{
         AllocationFocus, AttributeListPane, SleepAllocation, SleepAllocationScreen, SleepChoice,
     },
@@ -22,11 +23,11 @@ use bevy::{
 };
 
 const TENT_BED_APPROACH: Vec3 = Vec3::new(9.45, 0.40, -3.55);
-const COMPACT_WIDTH_PX: f32 = 640.0;
-const COMPACT_HEIGHT_PX: f32 = 704.0;
+/// Compact panel size for the compact captures, not a window size.
+const COMPACT_SIZE: CompactSize = CompactSize::new(640.0, Some(704.0));
 const BANKED_POINTS: u32 = 15;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum Step {
     ApproachBed,
     WaitBed(u8),
@@ -37,10 +38,10 @@ pub(super) enum Step {
     SettleCapped(u8),
     WaitCappedCapture(Entity),
     ResizeCompact,
-    SettleCompactEffects(u8),
+    SettleCompactEffects(CompactCapture),
     WaitCompactEffectsCapture(Entity),
     FocusBottomCompact(u8),
-    SettleCompactScrolled(u8),
+    SettleCompactScrolled(CompactCapture),
     WaitCompactScrolledCapture(Entity),
 }
 
@@ -143,28 +144,30 @@ pub(super) fn drive(mut drive: Drive) {
             Step::ResizeCompact
         }
         Step::ResizeCompact => {
+            let capture = CompactCapture::new(COMPACT_SIZE, SETTLE_FRAMES);
             if let Ok((mut node, _)) = drive.screens.single_mut() {
-                node.width = px(COMPACT_WIDTH_PX);
-                node.height = px(COMPACT_HEIGHT_PX);
+                capture.resize_node(&mut node);
             }
-            Step::SettleCompactEffects(SETTLE_FRAMES)
+            Step::SettleCompactEffects(capture)
         }
-        Step::SettleCompactEffects(frames) if frames > 0 => {
-            drive_to_agility(&mut drive, frames);
-            Step::SettleCompactEffects(frames - 1)
-        }
-        Step::SettleCompactEffects(_) => {
-            assert_compact_layout(&drive);
-            assert_eq!(
-                drive.allocation.selected_attribute(),
-                Some(AttributeId::Agility)
-            );
-            let entity = capture_to(
-                &mut drive.commands,
-                &drive.out.0,
-                "sleep-allocation-compact.png",
-            );
-            Step::WaitCompactEffectsCapture(entity)
+        Step::SettleCompactEffects(mut capture) => {
+            let frames = capture.remaining_settle_frames();
+            if capture.tick_settle() {
+                assert_compact_layout(&drive, &capture);
+                assert_eq!(
+                    drive.allocation.selected_attribute(),
+                    Some(AttributeId::Agility)
+                );
+                let entity = capture_to(
+                    &mut drive.commands,
+                    &drive.out.0,
+                    "sleep-allocation-compact.png",
+                );
+                Step::WaitCompactEffectsCapture(entity)
+            } else {
+                drive_to_agility(&mut drive, frames);
+                Step::SettleCompactEffects(capture)
+            }
         }
         Step::WaitCompactEffectsCapture(entity) if drive.captures.get(entity).is_err() => {
             Step::FocusBottomCompact(4)
@@ -173,32 +176,35 @@ pub(super) fn drive(mut drive: Drive) {
             drive.keys.press(KeyCode::ArrowDown);
             Step::FocusBottomCompact(steps - 1)
         }
-        Step::FocusBottomCompact(_) => Step::SettleCompactScrolled(SETTLE_FRAMES),
-        Step::SettleCompactScrolled(frames) if frames > 0 => {
-            Step::SettleCompactScrolled(frames - 1)
+        Step::FocusBottomCompact(_) => {
+            Step::SettleCompactScrolled(CompactCapture::new(COMPACT_SIZE, SETTLE_FRAMES))
         }
-        Step::SettleCompactScrolled(_) => {
-            assert_compact_layout(&drive);
-            assert_eq!(
-                drive.allocation.focus(),
-                Some(AllocationFocus::Attribute(AttributeId::Charm)),
-                "navigating down four steps from Agility must focus Charm"
-            );
-            let scroll = drive
-                .list_panes
-                .single()
-                .expect("compact layout must have one attribute list scroll pane");
-            assert!(
-                scroll.0.y > 0.0,
-                "focusing Charm at 640x704 must scroll the attribute list, got {}",
-                scroll.0.y
-            );
-            let entity = capture_to(
-                &mut drive.commands,
-                &drive.out.0,
-                "sleep-allocation-compact-scrolled.png",
-            );
-            Step::WaitCompactScrolledCapture(entity)
+        Step::SettleCompactScrolled(mut capture) => {
+            if capture.tick_settle() {
+                assert_compact_layout(&drive, &capture);
+                assert_eq!(
+                    drive.allocation.focus(),
+                    Some(AllocationFocus::Attribute(AttributeId::Charm)),
+                    "navigating down four steps from Agility must focus Charm"
+                );
+                let scroll = drive
+                    .list_panes
+                    .single()
+                    .expect("compact layout must have one attribute list scroll pane");
+                assert!(
+                    scroll.0.y > 0.0,
+                    "focusing Charm at 640x704 must scroll the attribute list, got {}",
+                    scroll.0.y
+                );
+                let entity = capture_to(
+                    &mut drive.commands,
+                    &drive.out.0,
+                    "sleep-allocation-compact-scrolled.png",
+                );
+                Step::WaitCompactScrolledCapture(entity)
+            } else {
+                Step::SettleCompactScrolled(capture)
+            }
         }
         Step::WaitCompactScrolledCapture(entity) if drive.captures.get(entity).is_err() => {
             println!("SLEEP ALLOCATION CAPTURE PASS");
@@ -271,17 +277,10 @@ fn drive_to_strength(drive: &mut Drive, remaining: u8) {
     }
 }
 
-fn assert_compact_layout(drive: &Drive) {
+fn assert_compact_layout(drive: &Drive, capture: &CompactCapture) {
     let (_, computed) = drive
         .screens
         .single()
         .expect("compact capture must have one sleep allocation screen");
-    let size = computed.size() * computed.inverse_scale_factor();
-    assert!(
-        (size - Vec2::new(COMPACT_WIDTH_PX, COMPACT_HEIGHT_PX))
-            .abs()
-            .max_element()
-            <= 1.0,
-        "compact sleep allocation screen must lay out at {COMPACT_WIDTH_PX}x{COMPACT_HEIGHT_PX}, got {size}"
-    );
+    capture.assert_layout(computed, "compact sleep allocation screen");
 }

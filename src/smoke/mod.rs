@@ -1,5 +1,6 @@
 //! Opt-in desktop checks for live gameplay and shipped-map collisions.
 mod bench;
+pub(crate) mod compact_capture;
 mod equipment;
 mod input;
 pub(crate) mod inventory;

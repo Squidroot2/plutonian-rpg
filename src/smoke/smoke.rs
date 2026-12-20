@@ -1,5 +1,7 @@
 use super::{
-    SmokeInputPlugin, bench, equipment,
+    SmokeInputPlugin, bench,
+    compact_capture::{CompactCapture, CompactSize},
+    equipment,
     equipment::{EquipmentSmoke, EquipmentSmokePlugin},
     input::{ScriptText, ScriptedTextInput, ui_pointer_location},
     inventory,
@@ -73,7 +75,8 @@ const SMOKE_TUTORIAL_TIP: TipId = TipId::new(
     ContentId::new("smoke_tutorial"),
     ContentId::new("sprint_jump"),
 );
-const COMPACT_TUTORIAL_WIDTH_PX: f32 = 640.0;
+/// Constrained tutorial row width for the compact capture, not a window size.
+const COMPACT_TUTORIAL_SIZE: CompactSize = CompactSize::new(640.0, None);
 
 #[derive(Resource)]
 struct WallBackstop(Duration);
@@ -119,7 +122,7 @@ enum ArenaStep {
     VerifyTutorialTip,
     ResizeTutorialTipCompact(Entity),
     CaptureTutorialTipCompact {
-        settle_frames: u8,
+        compact: CompactCapture,
     },
     Pause {
         capture: Entity,
@@ -1083,30 +1086,26 @@ fn drive_tutorial_popup(
         ArenaStep::ResizeTutorialTipCompact(capture_entity)
             if captures.get(capture_entity).is_err() =>
         {
+            let compact = CompactCapture::new(COMPACT_TUTORIAL_SIZE, 2);
             let (mut row, _) = tutorial_row
                 .single_mut()
                 .expect("tutorial popup row for compact layout");
+            compact.resize_node(&mut row);
             row.right = Val::Auto;
-            row.width = px(COMPACT_TUTORIAL_WIDTH_PX);
-            *step = ArenaStep::CaptureTutorialTipCompact { settle_frames: 2 };
+            *step = ArenaStep::CaptureTutorialTipCompact { compact };
         }
-        ArenaStep::CaptureTutorialTipCompact { settle_frames } => {
-            if settle_frames > 0 {
-                *step = ArenaStep::CaptureTutorialTipCompact {
-                    settle_frames: settle_frames - 1,
-                };
-            } else {
+        ArenaStep::CaptureTutorialTipCompact { compact } => {
+            let mut compact = compact;
+            if compact.tick_settle() {
                 assert_tutorial_popup_visible(tutorial_row, tutorial_text, bindings);
                 let (_, computed) = tutorial_row.single().expect("tutorial popup row");
-                let width = computed.size().x * computed.inverse_scale_factor();
-                assert!(
-                    (width - COMPACT_TUTORIAL_WIDTH_PX).abs() <= 1.0,
-                    "compact tutorial row must lay out at {COMPACT_TUTORIAL_WIDTH_PX}px, got {width}"
-                );
+                compact.assert_layout(computed, "compact tutorial row");
                 *step = ArenaStep::Pause {
                     capture: capture(commands, "tutorial-popup-compact"),
                     restore_row: true,
                 };
+            } else {
+                *step = ArenaStep::CaptureTutorialTipCompact { compact };
             }
         }
         _ => {}

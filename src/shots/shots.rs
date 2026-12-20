@@ -101,7 +101,7 @@ struct ShotOptions {
     views: Vec<arbitrary::ArbitraryView>,
 }
 
-#[derive(Resource, Default, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Resource, Default, Debug, Clone, Copy, PartialEq)]
 pub(super) enum ShotStep {
     #[default]
     TitleReady,
