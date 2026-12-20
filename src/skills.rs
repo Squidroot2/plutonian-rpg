@@ -92,19 +92,11 @@ pub(crate) fn available_skill_points(level: Level, ranks: &SkillRanks) -> u32 {
 /// absent skill counts as rank zero, so it satisfies no positive minimum.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-#[allow(
-    dead_code,
-    reason = "authored consumers land with dialogue gating in #793 and world interactions in #795"
-)]
 pub(crate) struct HasSkill {
     pub(crate) id: ContentId,
     pub(crate) minimum_rank: u8,
 }
 
-#[allow(
-    dead_code,
-    reason = "authored consumers land with dialogue gating in #793 and world interactions in #795"
-)]
 impl HasSkill {
     /// Whether `ranks` hold at least [`Self::minimum_rank`] of [`Self::id`].
     pub(crate) fn matches(self, ranks: &SkillRanks) -> bool {

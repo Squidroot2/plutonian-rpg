@@ -2,13 +2,14 @@ use crate::{
     GameState,
     attributes::{AttributeId, AttributeRanks, MAX_RANK, PriceMultiplier},
     combat::Dead,
-    content::Items,
+    content::{Items, Skills},
     controls::{Control, Keybinds},
     crafting::KnownRecipes,
     interaction::{INTERACT_HEIGHT, INTERACT_RANGE, unobstructed},
     inventory::Inventory,
     player::Player,
     quest::QuestJournal,
+    skills::{HasSkill, SkillRanks},
     trading::{ActiveMerchant, Merchant, Scrip, ShopUnlocks},
     world::Area,
 };
@@ -91,6 +92,8 @@ pub(crate) struct Topic {
     pub(crate) label: String,
     #[serde(default)]
     pub(crate) min_charm: Option<u8>,
+    #[serde(default)]
+    pub(crate) requires_skill: Option<HasSkill>,
     reply: Reply,
 }
 
@@ -202,6 +205,24 @@ impl DialogueCatalog {
         }
         Ok(())
     }
+
+    /// Cross-catalog check: every `requires_skill` must name a skill in
+    /// the Orbit catalog at a rank the perk can actually reach.
+    pub(crate) fn validate_skill_requirements(&self, skills: &Skills) -> Result<(), String> {
+        for profile in &self.profiles {
+            for topic in &profile.topics {
+                if let Some(requirement) = topic.requires_skill
+                    && let Err(error) = requirement.validate(skills)
+                {
+                    return Err(format!(
+                        "Topic {}/{} requires skill: {error}",
+                        profile.id, topic.id
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Default, TypePath)]
@@ -232,9 +253,12 @@ impl AssetLoader for DialogueLoader {
 }
 
 /// Borrows the live game state used to check topic availability.
+/// `skills` holds confirmed player ranks only: a draft proposal never
+/// reaches this context, so it cannot reveal a gated topic.
 pub(crate) struct DialogueContextRef<'a> {
     pub(crate) journal: &'a QuestJournal,
     pub(crate) inventory: &'a Inventory,
+    pub(crate) skills: &'a SkillRanks,
     pub(crate) can_trade: bool,
 }
 
@@ -245,6 +269,7 @@ pub(crate) struct DialogueContextMut<'a> {
     pub(crate) scrip: Mut<'a, Scrip>,
     pub(crate) known_recipes: Mut<'a, KnownRecipes>,
     pub(crate) items: &'a Items,
+    pub(crate) skills: &'a SkillRanks,
     pub(crate) charm: PriceMultiplier,
     pub(crate) shop_unlocks: Mut<'a, ShopUnlocks>,
     pub(crate) can_trade: bool,
@@ -255,6 +280,7 @@ impl DialogueContextMut<'_> {
         DialogueContextRef {
             journal: &self.journal,
             inventory: &self.inventory,
+            skills: self.skills,
             can_trade: self.can_trade,
         }
     }
@@ -320,6 +346,14 @@ impl Topic {
         self.min_charm.is_none_or(|required| charm >= required)
     }
 
+    /// Whether the confirmed ranks meet this topic's optional skill
+    /// requirement. Unlike Charm, an unmet skill requirement hides the
+    /// topic entirely instead of showing it disabled.
+    pub(crate) fn skill_requirement_met(&self, skills: &SkillRanks) -> bool {
+        self.requires_skill
+            .is_none_or(|required| required.matches(skills))
+    }
+
     pub(crate) fn display_label(&self) -> String {
         match self.min_charm {
             Some(required) => format!("[Charm {required}] {}", self.label),
@@ -347,13 +381,16 @@ impl Profile {
         handlers: &DialogueRegistry,
         context: &DialogueContextRef<'_>,
     ) -> impl Iterator<Item = &'a Topic> {
-        self.topics.iter().filter(move |topic| match topic.reply {
-            Reply::Text(_) => true,
-            Reply::Quest => handlers
-                .get(&self.id, &topic.id)
-                .is_some_and(|handler| (handler.available)(context)),
-            Reply::Trade => context.can_trade,
-        })
+        self.topics
+            .iter()
+            .filter(move |topic| topic.skill_requirement_met(context.skills))
+            .filter(move |topic| match topic.reply {
+                Reply::Text(_) => true,
+                Reply::Quest => handlers
+                    .get(&self.id, &topic.id)
+                    .is_some_and(|handler| (handler.available)(context)),
+                Reply::Trade => context.can_trade,
+            })
     }
 
     pub(crate) fn first_eligible_topic<'a>(
@@ -584,6 +621,7 @@ pub(crate) fn handle_input(
             &Player,
             &Transform,
             &AttributeRanks,
+            &SkillRanks,
             &PriceMultiplier,
             &mut Inventory,
             &mut Scrip,
@@ -626,6 +664,7 @@ pub(crate) fn handle_input(
         player,
         player_transform,
         ranks,
+        skill_ranks,
         &charm,
         inventory,
         scrip,
@@ -676,6 +715,7 @@ pub(crate) fn handle_input(
         scrip,
         known_recipes,
         items: &items,
+        skills: skill_ranks,
         charm,
         shop_unlocks: shop_unlocks.into(),
         can_trade,
@@ -748,10 +788,11 @@ fn handle_topics(
             }
             Choice::Continue => return,
             Choice::Topic(id) => {
-                if let Some(topic) = topics
-                    .iter()
-                    .find(|topic| topic.id == id && topic.charm_requirement_met(charm))
-                {
+                if let Some(topic) = topics.iter().find(|topic| {
+                    topic.id == id
+                        && topic.charm_requirement_met(charm)
+                        && topic.skill_requirement_met(context.skills)
+                }) {
                     if matches!(topic.reply, Reply::Trade) {
                         dialogue.selected_topic = Some(id);
                         dialogue.request_close();
@@ -941,9 +982,11 @@ mod tests {
         let registry = DialogueRegistry::default();
         let journal = QuestJournal::default();
         let inventory = Inventory::default();
+        let skills = SkillRanks::default();
         let context = DialogueContextRef {
             journal: &journal,
             inventory: &inventory,
+            skills: &skills,
             can_trade: false,
         };
         assert_eq!(

@@ -106,6 +106,14 @@ Use the same deterministic `HasSkill` check as quests, recipes and world interac
 Supply confirmed ranks to both availability and reply handling,
 and refresh affected choices when those ranks change.
 An allocation preview cannot reveal a topic or authorise its reply.
+Author one as an optional topic field,
+for example `requires_skill: Some((id: "barter", minimum_rank: 2))`.
+Unlike a Charm minimum, an unmet skill requirement hides the option entirely,
+and selecting it by keyboard, pointer, or a stale choice cannot invoke its reply.
+Content validation and loading reject a requirement naming an unknown skill
+or a rank the perk cannot reach.
+A skill-gated choice must only ever offer an optional solution,
+never the sole route to a required objective.
 
 Edit the `text` field to revise wording for an existing outcome or notice.
   The RON `id` must exactly match the string value used in Rust for speaker profiles, registered quest topics, replies, and notices.

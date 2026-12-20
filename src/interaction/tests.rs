@@ -592,6 +592,262 @@ fn charm_gated_topic_cannot_be_chosen_below_requirement_and_succeeds_at_or_above
     );
 }
 
+fn label_is_shown(app: &mut App, label: &str) -> bool {
+    let world = app.world_mut();
+    let mut texts = world.query::<&Text>();
+    texts.iter(world).any(|text| text.0 == label)
+}
+
+fn labelled_topic_button(app: &mut App, label: &str) -> Option<Entity> {
+    let world = app.world_mut();
+    world
+        .query::<(&Text, &ChildOf)>()
+        .iter(world)
+        .find_map(|(text, parent)| (text.0 == label).then_some(parent.parent()))
+}
+
+const SOLUTION_ACCEPTED: ReplyId = ReplyId("solution_accepted");
+const ALPHA: &str = "alpha";
+const QUEST_LABEL: &str = "I can settle this your way";
+const SECRET_LABEL: &str = "Ask about the side trail";
+const SECRET_TEXT: &str = "The side trail keeps to the lee of the ridge.";
+const SOLUTION_TEXT: &str = "Then we settle it that way. Done.";
+
+/// The skill-gate fixture: a traveller whose quest topic is an alternative
+/// solution to *Mycelium for the Workshop*, gated with the text topic on
+/// rank two of the synthetic `alpha` perk.
+fn skill_gate_app() -> (App, ContentId) {
+    let mut app = test_app();
+    let catalog: DialogueCatalog = ron::from_str(
+        r#"(profiles: [
+        (id: "traveller", name: "Traveller", topics: [
+            (id: "offer_solution", label: "I can settle this your way", requires_skill: Some((id: "alpha", minimum_rank: 2)), reply: Quest),
+            (id: "secret", label: "Ask about the side trail", requires_skill: Some((id: "alpha", minimum_rank: 2)), reply: Text("The side trail keeps to the lee of the ridge.")),
+            (id: "route", label: "Ask about the route", reply: Text("Follow the blue lamps.")),
+        ], replies: [
+            (id: "solution_accepted", text: "Then we settle it that way. Done."),
+        ]),
+    ])"#,
+    )
+    .expect("the traveller profile with skill-gated topics must parse");
+    let world = app.world_mut();
+    world.insert_resource(catalog);
+    world.resource_mut::<DialogueRegistry>().register(
+        "traveller",
+        "offer_solution",
+        |context| context.journal.expects(QuestAction::ShowedTovanMycelium),
+        &[SOLUTION_ACCEPTED],
+        |context| {
+            context.journal.record(QuestAction::ShowedTovanMycelium);
+            context.scrip.0 += 5;
+            SOLUTION_ACCEPTED
+        },
+    );
+    // Complete *The Last Light* so the beacon-gated mycelium objective
+    // can start, then accept it: the fixture reply records the same
+    // action the samples topic records.
+    let mut journal = world.resource_mut::<QuestJournal>();
+    for action in [
+        QuestAction::TalkedToNemi,
+        QuestAction::RecoveredCore,
+        QuestAction::ReturnedCore,
+        QuestAction::AcceptedTovanMycelium,
+    ] {
+        journal.record(action);
+    }
+    assert!(journal.expects(QuestAction::ShowedTovanMycelium));
+    world.spawn((
+        Speaker::new("traveller", Area::Surface, 0.35),
+        Transform::from_xyz(0.0, 0.0, -2.0),
+    ));
+    (app, ContentId::new(ALPHA))
+}
+
+/// A rest draft proposing the second `alpha` rank over a confirmed first
+/// rank, against a two-rank synthetic catalog so shipped tuning cannot
+/// break the fixture in either direction.
+fn proposed_second_alpha_rank(alpha: ContentId) -> crate::skills::SkillRanks {
+    use crate::{
+        attributes::AttributeAllocationDraft,
+        content::{
+            ModifierPolicy, SkillBuilder, SkillModifierTarget, SkillsBuilder, test_modifier,
+            test_requirement,
+        },
+        level::Level,
+        skills::SkillRanks,
+    };
+
+    let rank = || {
+        (
+            vec![test_requirement(AttributeId::Strength, 5)],
+            vec![test_modifier(
+                SkillModifierTarget::MovementSpeed,
+                "movement_speed",
+                5,
+            )],
+        )
+    };
+    let skill_catalog = SkillsBuilder::new()
+        .centre_link(ALPHA)
+        .modifier_group(
+            "movement_speed",
+            SkillModifierTarget::MovementSpeed,
+            ModifierPolicy::Additive,
+        )
+        .skill(
+            SkillBuilder::new(ALPHA)
+                .rank(rank().0, rank().1)
+                .rank(rank().0, rank().1),
+        )
+        .build_validated();
+    let mut draft = AttributeAllocationDraft::new_with_skills(
+        AttributeRanks::default().with_rank(AttributeId::Strength, 5),
+        0,
+        SkillRanks::default().with_rank(alpha, 1),
+        Level::new(4).expect("level four exists"),
+        &skill_catalog,
+    )
+    .expect("the draft starts from a legal build");
+    draft
+        .buy_skill(&skill_catalog, alpha)
+        .expect("the second rank is affordable in the draft");
+    assert_eq!(draft.proposed_skill_rank(alpha), 2);
+    draft.proposed_skills()
+}
+
+fn set_confirmed_skills(app: &mut App, ranks: crate::skills::SkillRanks) {
+    *app.world_mut()
+        .actor_data_mut::<crate::skills::SkillRanks>() = ranks;
+    app.update();
+}
+
+fn assert_skill_gated_topics_hidden(app: &mut App) {
+    assert!(
+        !label_is_shown(app, QUEST_LABEL) && !label_is_shown(app, SECRET_LABEL),
+        "gated topics stay hidden below the confirmed minimum rank"
+    );
+}
+
+/// Inject a pointer choice for the quest topic at the shown revision,
+/// as a click landing after its row has disappeared would.
+fn stale_quest_choice(app: &mut App) {
+    let revision = app.world().resource::<Dialogue>().revision();
+    app.world_mut().resource_mut::<DialogueClick>().0 =
+        Some((revision, dialogue::Choice::Topic("offer_solution".into())));
+    app.update();
+}
+
+#[test]
+fn skill_gated_topics_hide_below_the_confirmed_rank_and_reveal_on_commit() {
+    use crate::skills::SkillRanks;
+
+    let (mut app, alpha) = skill_gate_app();
+
+    press_interact(&mut app);
+    assert_eq!(
+        app.world().resource::<Dialogue>().selected_topic(),
+        Some("route"),
+        "hidden gated topics are never the opening selection"
+    );
+    assert_skill_gated_topics_hidden(&mut app);
+
+    // A stale pointer choice for the hidden quest topic, and a forced
+    // keyboard selection of the hidden text topic, invoke nothing.
+    stale_quest_choice(&mut app);
+    assert!(app.world().resource::<Dialogue>().text().is_none());
+    assert!(
+        !app.world()
+            .resource::<QuestJournal>()
+            .is_complete(TOVANS_MYCELIUM)
+    );
+    assert_eq!(app.world().actor_data::<Scrip>().get(), 0);
+
+    app.world_mut()
+        .resource_mut::<Dialogue>()
+        .select_topic(Some("secret".to_owned()));
+    press_key(&mut app, KeyCode::Enter);
+    assert!(app.world().resource::<Dialogue>().text().is_none());
+    assert!(app.world().resource::<Dialogue>().is_open());
+
+    // Keyboard navigation cycles only between the visible topic and Goodbye.
+    app.world_mut()
+        .resource_mut::<Dialogue>()
+        .select_topic(Some("route".to_owned()));
+    press_key(&mut app, KeyCode::ArrowDown);
+    assert_eq!(app.world().resource::<Dialogue>().selected_topic(), None);
+    press_key(&mut app, KeyCode::ArrowDown);
+    assert_eq!(
+        app.world().resource::<Dialogue>().selected_topic(),
+        Some("route")
+    );
+
+    // A committed lower rank still hides both gated topics.
+    set_confirmed_skills(&mut app, SkillRanks::default().with_rank(alpha, 1));
+    assert_skill_gated_topics_hidden(&mut app);
+
+    // Proposing the second rank in a rest draft changes nothing: only a
+    // commit writes confirmed ranks for dialogue to read.
+    let proposed = proposed_second_alpha_rank(alpha);
+    app.update();
+    assert_skill_gated_topics_hidden(&mut app);
+
+    // Committing the proposed ranks reveals both topics mid-conversation.
+    set_confirmed_skills(&mut app, proposed);
+    assert!(
+        label_is_shown(&mut app, SECRET_LABEL) && label_is_shown(&mut app, QUEST_LABEL),
+        "the confirmed minimum rank reveals gated topics"
+    );
+
+    // Keyboard selection reaches the text topic and reads its reply.
+    press_key(&mut app, KeyCode::ArrowUp);
+    assert_eq!(
+        app.world().resource::<Dialogue>().selected_topic(),
+        Some("secret")
+    );
+    press_key(&mut app, KeyCode::Enter);
+    assert_eq!(app.world().resource::<Dialogue>().text(), Some(SECRET_TEXT));
+    press_key(&mut app, KeyCode::Enter);
+    assert!(app.world().resource::<Dialogue>().text().is_none());
+
+    // Pointer selection accepts the quest solution exactly once.
+    let button =
+        labelled_topic_button(&mut app, QUEST_LABEL).expect("the revealed quest topic renders");
+    app.world_mut()
+        .trigger(crate::interaction::pointer_click(button));
+    app.update();
+    assert_eq!(
+        app.world().resource::<Dialogue>().text(),
+        Some(SOLUTION_TEXT)
+    );
+    assert!(
+        app.world()
+            .resource::<QuestJournal>()
+            .is_complete(TOVANS_MYCELIUM)
+    );
+    assert_eq!(app.world().actor_data::<Scrip>().get(), 5);
+    press_key(&mut app, KeyCode::Enter);
+    assert!(app.world().resource::<Dialogue>().text().is_none());
+    assert!(
+        !label_is_shown(&mut app, QUEST_LABEL),
+        "the completed solution topic disappears"
+    );
+
+    stale_quest_choice(&mut app);
+    assert!(app.world().resource::<Dialogue>().text().is_none());
+    assert_eq!(
+        app.world().actor_data::<Scrip>().get(),
+        5,
+        "a stale repeat must not invoke the reply again"
+    );
+
+    // Loading an earlier build hides the text topic again.
+    set_confirmed_skills(&mut app, SkillRanks::default().with_rank(alpha, 1));
+    assert_skill_gated_topics_hidden(&mut app);
+
+    press_key(&mut app, KeyCode::Escape);
+    assert!(!app.world().resource::<Dialogue>().is_open());
+}
+
 #[test]
 fn a_catalogue_only_speaker_repeats_replies_through_mouse_and_keyboard() {
     let mut app = test_app();

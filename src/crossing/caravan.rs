@@ -1549,6 +1549,7 @@ mod tests {
         crafting::KnownRecipes,
         inventory::Inventory,
         quest::{CONTAIN_THE_HUSHCAPS, test_relay_journal},
+        skills::SkillRanks,
         trading::{Scrip, ShopUnlocks},
     };
 
@@ -1603,8 +1604,9 @@ mod tests {
         world.spawn(Player::default());
         world.resource_scope(|world: &mut World, journal: Mut<QuestJournal>| {
             world.resource_scope(|world: &mut World, shop_unlocks: Mut<ShopUnlocks>| {
-                let mut query = world.query::<(&mut Inventory, &mut Scrip, &mut KnownRecipes)>();
-                let (inventory, scrip, known_recipes) = query
+                let mut query =
+                    world.query::<(&mut Inventory, &mut Scrip, &mut KnownRecipes, &SkillRanks)>();
+                let (inventory, scrip, known_recipes, skills) = query
                     .single_mut(world)
                     .expect("the player must have inventory and scrip");
                 let mut context = DialogueContextMut {
@@ -1613,6 +1615,7 @@ mod tests {
                     scrip,
                     known_recipes,
                     items,
+                    skills,
                     charm,
                     shop_unlocks,
                     can_trade: false,
@@ -1652,8 +1655,10 @@ mod tests {
             world.resource_scope(|world: &mut World, shop_unlocks: Mut<ShopUnlocks>| {
                 world.resource_scope(|world: &mut World, items: Mut<Items>| {
                     let mut query =
-                        world.query::<(&mut Inventory, &mut Scrip, &mut KnownRecipes)>();
-                    let (inventory, scrip, known_recipes) = query
+                        world
+                            .query::<(&mut Inventory, &mut Scrip, &mut KnownRecipes, &SkillRanks)>(
+                            );
+                    let (inventory, scrip, known_recipes, skills) = query
                         .single_mut(world)
                         .expect("the player carries the handover state");
                     let mut context = DialogueContextMut {
@@ -1662,6 +1667,7 @@ mod tests {
                         scrip,
                         known_recipes,
                         items: &items,
+                        skills,
                         charm: PriceMultiplier::default(),
                         shop_unlocks,
                         can_trade: false,
@@ -1802,6 +1808,7 @@ mod tests {
         DialogueContextRef {
             journal: &context.journal,
             inventory: &context.inventory,
+            skills: context.skills,
             can_trade: false,
         }
     }

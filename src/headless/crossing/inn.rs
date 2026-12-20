@@ -28,6 +28,7 @@ use crate::{
         STARTING_TENT_BED, SaveAtBed, SaveNotice, SaveSlot, SleepWithoutSaving, TEST_WORM_NEST_BED,
         checkpoint_origin,
     },
+    skills::SkillRanks,
     trading::{Merchant, Scrip, ShopUnlocks},
     ui::loot_ui::LootAction,
     world::{Area, WorldLayout},
@@ -1009,8 +1010,10 @@ fn with_keeper_dialogue<R>(app: &mut App, run: impl FnOnce(&mut DialogueContextM
             world.resource_scope(|world: &mut World, shop_unlocks: Mut<ShopUnlocks>| {
                 world.resource_scope(|world: &mut World, items: Mut<Items>| {
                     let mut query =
-                        world.query::<(&mut Inventory, &mut Scrip, &mut KnownRecipes)>();
-                    let (inventory, scrip, known_recipes) = query
+                        world
+                            .query::<(&mut Inventory, &mut Scrip, &mut KnownRecipes, &SkillRanks)>(
+                            );
+                    let (inventory, scrip, known_recipes, skills) = query
                         .single_mut(world)
                         .expect("the player carries the dialogue state");
                     let mut context = DialogueContextMut {
@@ -1019,6 +1022,7 @@ fn with_keeper_dialogue<R>(app: &mut App, run: impl FnOnce(&mut DialogueContextM
                         scrip,
                         known_recipes,
                         items: &items,
+                        skills,
                         charm: PriceMultiplier::default(),
                         shop_unlocks,
                         can_trade: false,
