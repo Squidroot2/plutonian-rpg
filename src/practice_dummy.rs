@@ -9,6 +9,9 @@ use crate::{
 };
 
 const REACTION_DURATION: f32 = 0.42;
+/// Full collider depth of the practice dummy, exposed so smoke stand
+/// points can place its front face without duplicating the value.
+pub(crate) const DUMMY_DEPTH_M: f32 = 0.55;
 
 #[derive(Component, Default)]
 pub struct PracticeDummy;
@@ -57,7 +60,7 @@ fn spawn_dummy(
             TrainingTarget,
             HitReaction::new(REACTION_DURATION),
             RigidBody::Static,
-            Collider::cuboid(0.72, 1.5, 0.55),
+            Collider::cuboid(0.72, 1.5, DUMMY_DEPTH_M),
             Transform::from_translation(layout.dummy()),
             Visibility::default(),
         ))

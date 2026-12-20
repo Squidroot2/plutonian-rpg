@@ -403,10 +403,6 @@ pub(crate) fn validate_learned_build(
 /// benefits and drawbacks stay inactive unless the owning action provides
 /// the facts they depend on.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[allow(
-    dead_code,
-    reason = "action sites supply these facts in melee (#790), ranged (#791), powers (#792), and crafting (#794)"
-)]
 pub(crate) struct SkillContext {
     pub(crate) stationary: bool,
     pub(crate) aiming: bool,
@@ -665,10 +661,6 @@ impl SkillModifiers {
 
     /// Multiplier for `target` under the action facts in `context`.
     /// Returns `1.0` when no confirmed perk affects `target` under `context`.
-    #[allow(
-        dead_code,
-        reason = "consumed by melee (#790), ranged (#791), powers (#792), and crafting (#794)"
-    )]
     pub(crate) fn multiplier(&self, target: SkillModifierTarget, context: &SkillContext) -> f64 {
         let Some(groups) = self.groups.get(&target) else {
             return 1.0;
@@ -682,10 +674,6 @@ impl SkillModifiers {
     }
 
     /// Cached multiplier for `target` using unconditional modifiers only.
-    #[allow(
-        dead_code,
-        reason = "consumed by actions without conditional context and tests"
-    )]
     pub(crate) fn unconditional_multiplier(&self, target: SkillModifierTarget) -> f64 {
         self.unconditional.get(&target).copied().unwrap_or(1.0)
     }

@@ -1,6 +1,7 @@
 #[cfg(test)]
 use crate::player::PlayerWorldExt as _;
 use avian3d::prelude::*;
+use az::CheckedAs;
 use bevy::prelude::*;
 use strum::VariantArray;
 
@@ -9,7 +10,7 @@ use crate::{
     attributes::{AttributeRanks, CarryLimits, MeleeDamageMultiplier, MovementCosts},
     combat::{CombatSystems, Contact, Hit},
     consumables::DrinkCycle,
-    content::{Items, WeaponStats},
+    content::{Items, SkillModifierTarget, WeaponStats},
     controls::{Control, Keybinds},
     dialogue::Dialogue,
     equipment::{Equipment, EquipmentSlot, WeaponKind},
@@ -17,6 +18,7 @@ use crate::{
     inventory::{Inventory, ItemKind},
     player::PlayerRead,
     player::{Dodge, MovementInput, Player, Stamina},
+    skills::{SkillContext, SkillModifiers},
     ui::menu_ui::PlayerMenu,
 };
 
@@ -45,6 +47,11 @@ const FIST_STATS: WeaponStats = WeaponStats {
     reach_m: FIST_REACH_M,
     contact_radius_m: FIST_CONTACT_RADIUS_M,
 };
+/// Upper bound on the reach multiplier one swing may capture when it
+/// starts. Catalog modifier groups set the tuning limits; this mechanic
+/// bound keeps any combination of groups from extending a weapon past
+/// twice its authored reach.
+const MAX_REACH_MULTIPLIER: f64 = 2.0;
 
 impl WeaponKind {
     pub(crate) const fn timing(self) -> (f32, f32) {
@@ -187,7 +194,18 @@ impl WeaponAttack {
         *self = Self::default();
     }
 
-    pub(crate) fn begin(&mut self, hand: Hand, equipment: &Equipment, items: &Items) -> bool {
+    /// Start a swing, capturing the weapon's stats scaled by the actor's
+    /// confirmed reach modifiers for this weapon kind. Later capability
+    /// changes do not alter the captured swing, and the shared weapon
+    /// definition is never modified. Actors without modifiers, such as
+    /// guards, swing at base reach.
+    pub(crate) fn begin(
+        &mut self,
+        hand: Hand,
+        equipment: &Equipment,
+        items: &Items,
+        modifiers: Option<&SkillModifiers>,
+    ) -> bool {
         if self.current(hand).is_some() {
             return false;
         }
@@ -200,7 +218,7 @@ impl WeaponAttack {
         self.swings[usize::from(hand)] = Some(Swing {
             kind: SwingKind::Weapon(weapon),
             item: Some(item),
-            stats,
+            stats: swing_stats(weapon, stats, modifiers),
             elapsed: 0.0,
         });
         true
@@ -271,6 +289,33 @@ impl WeaponAttack {
     }
 }
 
+/// Weapon stats for one new swing: the authored stats with reach scaled
+/// by the actor's confirmed passive reach modifiers for `weapon`.
+/// Fists never pass through here, so they keep their base reach.
+fn swing_stats(
+    weapon: WeaponKind,
+    stats: WeaponStats,
+    modifiers: Option<&SkillModifiers>,
+) -> WeaponStats {
+    let Some(modifiers) = modifiers else {
+        return stats;
+    };
+    let context = SkillContext {
+        weapon_kind: Some(weapon),
+        ..SkillContext::default()
+    };
+    let multiplier = modifiers
+        .multiplier(SkillModifierTarget::MeleeReach, &context)
+        .clamp(0.0, MAX_REACH_MULTIPLIER);
+    let factor = multiplier
+        .checked_as::<f32>()
+        .expect("the clamped reach multiplier fits in f32");
+    WeaponStats {
+        reach_m: stats.reach_m * factor,
+        ..stats
+    }
+}
+
 /// Whether both hand slots are empty, so the loadout qualifies for fists.
 pub(crate) fn hands_empty(equipment: &Equipment) -> bool {
     EquipmentSlot::HANDS
@@ -296,8 +341,11 @@ fn attack(
         &Stamina,
         &MovementCosts,
         &CarryLimits,
-        &MeleeDamageMultiplier,
-        Option<&AttributeRanks>,
+        (
+            &MeleeDamageMultiplier,
+            Option<&SkillModifiers>,
+            Option<&AttributeRanks>,
+        ),
         &Transform,
         &mut WeaponStance,
         &mut WeaponAttack,
@@ -317,8 +365,7 @@ fn attack(
         stamina,
         costs,
         limits,
-        melee,
-        ranks,
+        (melee, modifiers, ranks),
         transform,
         mut stance,
         mut swing,
@@ -395,7 +442,7 @@ fn attack(
                 hits.write(hit);
             }
         } else if can_start && bindings.just_pressed_any(hand.control(), &keys, &buttons) {
-            if !swing.begin(hand, &equipment, &items) {
+            if !swing.begin(hand, &equipment, &items, modifiers) {
                 swing.begin_fist(hand, &equipment);
             }
         }
@@ -506,9 +553,10 @@ fn contact_for(
 mod tests {
     use super::*;
     use crate::combat::TrainingTarget;
-    use crate::content::test_items;
+    use crate::content::{ContentId, test_items, test_skills};
     use crate::equipment::{EquipmentPlugin, UnequipRequest};
     use crate::practice_dummy::PracticeDummy;
+    use crate::skills::SkillRanks;
     use crate::{camera::Orbit, inventory::ItemKind, player::face_camera};
     use bevy::ecs::system::RunSystemOnce;
     use bevy::window::PrimaryWindow;
@@ -1765,5 +1813,439 @@ mod tests {
             ))
             .id();
         assert_eq!(close_hits(&mut app), [Some(wall), Some(wall)]);
+    }
+
+    const WIDE_SWEEP: ContentId = ContentId::new("wide_sweep");
+
+    fn wide_sweep_modifiers(rank: u8) -> SkillModifiers {
+        let ranks = SkillRanks::default().with_rank(WIDE_SWEEP, rank);
+        SkillModifiers::derive(test_skills(), &ranks)
+            .expect("wide sweep ranks must derive from the shipped catalog")
+    }
+
+    fn wide_sweep_multiplier(rank: u8, weapon: WeaponKind) -> f64 {
+        wide_sweep_modifiers(rank).multiplier(
+            SkillModifierTarget::MeleeReach,
+            &SkillContext {
+                weapon_kind: Some(weapon),
+                ..SkillContext::default()
+            },
+        )
+    }
+
+    /// Centre distance at which a sphere caster's reach bound equals
+    /// `multiplier`: the cast touches a sphere target whose centre is at
+    /// most reach + contact radius + target radius along the ray.
+    fn centre_bound(stats: WeaponStats, target_radius_m: f32, multiplier: f64) -> f32 {
+        use az::CheckedAs as _;
+        (f64::from(stats.reach_m) * multiplier
+            + f64::from(stats.contact_radius_m + target_radius_m))
+        .checked_as::<f32>()
+        .expect("test distances fit in f32")
+    }
+
+    struct ReachCase {
+        name: &'static str,
+        item: Option<ItemKind>,
+        slot: EquipmentSlot,
+        button: MouseButton,
+        origin: Vec3,
+        direction: Vec3,
+        confirmed_rank: u8,
+        draft_rank: u8,
+        strip_modifiers: bool,
+        window_low: f64,
+        window_high: f64,
+        expect_hit: bool,
+    }
+
+    fn run_reach_case(case: &ReachCase) -> bool {
+        use crate::combat::Health;
+
+        let stats = case.item.map_or(FIST_STATS, test_stats);
+        let target_radius_m = 0.15;
+        let low = centre_bound(stats, target_radius_m, case.window_low);
+        let high = centre_bound(stats, target_radius_m, case.window_high);
+        let centre = case.origin + case.direction * ((low + high) / 2.0);
+
+        let mut app = test_app();
+        let world = app.world_mut();
+        world.spawn((
+            PrimaryWindow,
+            Window {
+                focused: true,
+                ..default()
+            },
+        ));
+        let mut player = Player::default();
+        player.grounded = true;
+        let player = world.spawn((player, Transform::default())).id();
+        let target = world
+            .spawn((
+                Health::new(60.0),
+                RigidBody::Static,
+                Collider::sphere(target_radius_m),
+                Transform::from_translation(centre),
+            ))
+            .id();
+        if let Some(item) = case.item {
+            let mut bag = Inventory::default();
+            assert!(bag.add(item, 1, test_items()));
+            let mut equipment = Equipment::default();
+            assert_eq!(
+                equipment.equip_in(&mut bag, case.slot, item, 10, 5, test_items()),
+                Ok(true)
+            );
+            app.world_mut().set_player_data(equipment);
+        }
+        if case.strip_modifiers {
+            app.world_mut()
+                .entity_mut(player)
+                .remove::<SkillModifiers>();
+        } else {
+            app.world_mut()
+                .entity_mut(player)
+                .insert(wide_sweep_modifiers(case.confirmed_rank));
+        }
+        if case.draft_rank > 0 {
+            // Mechanism: `test_app` deliberately omits `SkillsPlugin`, so
+            // replacing `SkillRanks` here simulates a proposal that has not
+            // been committed. Real drafts hold proposals off the player
+            // entirely (see `AttributeAllocationDraft`); only a commit
+            // writes confirmed ranks for the sync to derive from. If
+            // `SkillsPlugin` joins `test_app`, the precondition assert
+            // below fails and this row must hold its proposal off-entity.
+            app.world_mut()
+                .entity_mut(player)
+                .insert(SkillRanks::default().with_rank(WIDE_SWEEP, case.draft_rank));
+            if let Some(item) = case.item {
+                let kind = test_items()[item]
+                    .attack()
+                    .expect("the case weapon has melee stats")
+                    .0;
+                let derived = app
+                    .world()
+                    .get::<SkillModifiers>(player)
+                    .expect("the player carries derived modifiers");
+                assert_eq!(
+                    derived.multiplier(
+                        SkillModifierTarget::MeleeReach,
+                        &SkillContext {
+                            weapon_kind: Some(kind),
+                            ..SkillContext::default()
+                        },
+                    ),
+                    wide_sweep_multiplier(case.confirmed_rank, kind),
+                    "draft precondition: uncommitted ranks must not sync into modifiers"
+                );
+            }
+        }
+        app.world_mut().resource_mut::<Orbit>().yaw = std::f32::consts::PI;
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        for _ in 0..3 {
+            app.update();
+        }
+
+        let authored_reach = case.item.map(|item| {
+            app.world().resource::<Items>()[item]
+                .attack()
+                .expect("the case weapon has melee stats")
+                .1
+                .reach_m
+        });
+        let mut buttons = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
+        buttons.press(case.button);
+        app.update();
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .reset_all();
+        for _ in 0..40 {
+            app.update();
+        }
+
+        if let (Some(item), Some(reach)) = (case.item, authored_reach) {
+            assert_eq!(
+                app.world().resource::<Items>()[item]
+                    .attack()
+                    .expect("the case weapon has melee stats")
+                    .1
+                    .reach_m,
+                reach,
+                "{}: the shared weapon definition must not change",
+                case.name
+            );
+        }
+        app.world()
+            .get::<Health>(target)
+            .expect("the reach target has health")
+            .current()
+            < 60.0
+    }
+
+    #[test]
+    fn wide_sweep_reaches_only_qualifying_confirmed_swings() {
+        let rank_one_spear = wide_sweep_multiplier(1, WeaponKind::Spear);
+        let rank_two_spear = wide_sweep_multiplier(2, WeaponKind::Spear);
+        let rank_one_staff = wide_sweep_multiplier(1, WeaponKind::Staff);
+        assert!(
+            rank_one_spear > 1.0 && rank_two_spear > rank_one_spear && rank_one_staff > 1.0,
+            "wide sweep windows must be wide enough to place targets between \
+             base and modified reach: spear {rank_one_spear}, {rank_two_spear}; \
+             staff {rank_one_staff}"
+        );
+        // What stacking both ranks would give an additive group.
+        let stacked_spear = rank_one_spear + rank_two_spear - 1.0;
+
+        let spear_origin = Vec3::new(GRIP_SIDE, GRIP_HEIGHT, 0.0);
+        let sword_origin = Vec3::new(SWORD_GRIP_OFFSET, GRIP_HEIGHT, 0.0);
+        let sword_direction = Vec3::new(-SWORD_INWARD_SWEEP, 0.0, 1.0).normalize();
+        let base = |name, item, slot, button, origin, direction, expect_hit| ReachCase {
+            name,
+            item,
+            slot,
+            button,
+            origin,
+            direction,
+            confirmed_rank: 0,
+            draft_rank: 0,
+            strip_modifiers: false,
+            window_low: 1.0,
+            window_high: rank_one_spear,
+            expect_hit,
+        };
+
+        let cases = [
+            ReachCase {
+                confirmed_rank: 1,
+                ..base(
+                    "spear rank one hits beyond base reach",
+                    Some(ItemKind::FieldSpear),
+                    EquipmentSlot::MainHand,
+                    MouseButton::Left,
+                    spear_origin,
+                    Vec3::Z,
+                    true,
+                )
+            },
+            base(
+                "spear without the perk misses at the same distance",
+                Some(ItemKind::FieldSpear),
+                EquipmentSlot::MainHand,
+                MouseButton::Left,
+                spear_origin,
+                Vec3::Z,
+                false,
+            ),
+            ReachCase {
+                confirmed_rank: 1,
+                window_high: rank_one_staff,
+                ..base(
+                    "staff rank one hits beyond base reach",
+                    Some(ItemKind::HushcapStaff),
+                    EquipmentSlot::MainHand,
+                    MouseButton::Left,
+                    spear_origin,
+                    Vec3::Z,
+                    true,
+                )
+            },
+            ReachCase {
+                confirmed_rank: 2,
+                window_high: rank_two_spear,
+                ..base(
+                    "spear rank two hits beyond base reach",
+                    Some(ItemKind::FieldSpear),
+                    EquipmentSlot::MainHand,
+                    MouseButton::Left,
+                    spear_origin,
+                    Vec3::Z,
+                    true,
+                )
+            },
+            ReachCase {
+                confirmed_rank: 2,
+                window_low: rank_two_spear,
+                window_high: stacked_spear,
+                ..base(
+                    "spear rank two uses only the new rank beyond its reach",
+                    Some(ItemKind::FieldSpear),
+                    EquipmentSlot::MainHand,
+                    MouseButton::Left,
+                    spear_origin,
+                    Vec3::Z,
+                    false,
+                )
+            },
+            ReachCase {
+                confirmed_rank: 1,
+                ..base(
+                    "one-handed sword gains no reach from the perk",
+                    Some(ItemKind::Shortsword),
+                    EquipmentSlot::OffHand,
+                    MouseButton::Right,
+                    sword_origin,
+                    sword_direction,
+                    false,
+                )
+            },
+            ReachCase {
+                confirmed_rank: 1,
+                ..base(
+                    "fists gain no reach from the perk",
+                    None,
+                    EquipmentSlot::MainHand,
+                    MouseButton::Left,
+                    Vec3::new(-SWORD_GRIP_OFFSET, GRIP_HEIGHT, 0.0),
+                    Vec3::Z,
+                    false,
+                )
+            },
+            ReachCase {
+                strip_modifiers: true,
+                ..base(
+                    "an actor without modifiers gains no reach",
+                    Some(ItemKind::FieldSpear),
+                    EquipmentSlot::MainHand,
+                    MouseButton::Left,
+                    spear_origin,
+                    Vec3::Z,
+                    false,
+                )
+            },
+            ReachCase {
+                draft_rank: 2,
+                ..base(
+                    "a draft rank gains no reach",
+                    Some(ItemKind::FieldSpear),
+                    EquipmentSlot::MainHand,
+                    MouseButton::Left,
+                    spear_origin,
+                    Vec3::Z,
+                    false,
+                )
+            },
+        ];
+        for case in &cases {
+            assert_eq!(
+                run_reach_case(case),
+                case.expect_hit,
+                "{}: confirmed rank {}, draft rank {}",
+                case.name,
+                case.confirmed_rank,
+                case.draft_rank
+            );
+        }
+    }
+
+    #[derive(Clone, Copy)]
+    enum MidSwing {
+        SwapModifiers(u8),
+        CancelViaDialogue,
+    }
+
+    fn swing_with_mid_swing_change(start_rank: u8, mid: MidSwing) -> bool {
+        use crate::combat::Health;
+
+        let stats = test_stats(ItemKind::FieldSpear);
+        let rank_one = wide_sweep_multiplier(1, WeaponKind::Spear);
+        let target_radius_m = 0.15;
+        let low = centre_bound(stats, target_radius_m, 1.0);
+        let high = centre_bound(stats, target_radius_m, rank_one);
+        let centre = Vec3::new(GRIP_SIDE, GRIP_HEIGHT, 0.0) + Vec3::Z * ((low + high) / 2.0);
+
+        let mut app = test_app();
+        let world = app.world_mut();
+        world.spawn((
+            PrimaryWindow,
+            Window {
+                focused: true,
+                ..default()
+            },
+        ));
+        let mut player = Player::default();
+        player.grounded = true;
+        let player = world.spawn((player, Transform::default())).id();
+        let target = world
+            .spawn((
+                Health::new(60.0),
+                RigidBody::Static,
+                Collider::sphere(target_radius_m),
+                Transform::from_translation(centre),
+            ))
+            .id();
+        let mut bag = Inventory::default();
+        assert!(bag.add(ItemKind::FieldSpear, 1, test_items()));
+        let mut equipment = Equipment::default();
+        assert_eq!(
+            equipment.equip(&mut bag, ItemKind::FieldSpear, 10, 5, test_items()),
+            Ok(true)
+        );
+        app.world_mut().set_player_data(equipment);
+        app.world_mut()
+            .entity_mut(player)
+            .insert(wide_sweep_modifiers(start_rank));
+        app.world_mut().resource_mut::<Orbit>().yaw = std::f32::consts::PI;
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        for _ in 0..3 {
+            app.update();
+        }
+
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Left);
+        app.update();
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .reset_all();
+        assert!(
+            player_attack(&app, player).current(Hand::Main).is_some(),
+            "the spear swing must start before the mid-swing change"
+        );
+        match mid {
+            MidSwing::SwapModifiers(rank) => {
+                app.world_mut()
+                    .entity_mut(player)
+                    .insert(wide_sweep_modifiers(rank));
+            }
+            MidSwing::CancelViaDialogue => {
+                app.world_mut()
+                    .resource_mut::<Dialogue>()
+                    .show_notice_text("Talking");
+                app.update();
+                assert!(
+                    !player_attack(&app, player).active(),
+                    "opening dialogue cancels the swing"
+                );
+                app.world_mut().resource_mut::<Dialogue>().clear();
+            }
+        }
+        for _ in 0..40 {
+            app.update();
+        }
+        app.world()
+            .get::<Health>(target)
+            .expect("the reach target has health")
+            .current()
+            < 60.0
+    }
+
+    #[test]
+    fn swing_keeps_the_reach_captured_when_it_started() {
+        assert!(
+            swing_with_mid_swing_change(1, MidSwing::SwapModifiers(0)),
+            "removing the perk mid-swing must not shorten the captured reach"
+        );
+        assert!(
+            !swing_with_mid_swing_change(0, MidSwing::SwapModifiers(2)),
+            "gaining the perk mid-swing must not lengthen the captured reach"
+        );
+        assert!(
+            !swing_with_mid_swing_change(1, MidSwing::CancelViaDialogue),
+            "a cancelled swing cannot hit"
+        );
     }
 }

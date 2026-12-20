@@ -1,6 +1,6 @@
 (
     centre: (x: 0.0, y: 0.0),
-    centre_links: ["footwork", "take_aim", "gatherer", "concentration"],
+    centre_links: ["footwork", "wide_sweep", "take_aim", "gatherer", "concentration"],
     modifier_groups: [
         (
             id: "movement_speed",
@@ -15,6 +15,13 @@
             policy: Additive,
             min_percent: Some(-50),
             max_percent: Some(100),
+        ),
+        (
+            id: "melee_reach",
+            target: MeleeReach,
+            policy: Additive,
+            min_percent: Some(-50),
+            max_percent: Some(50),
         ),
         (
             id: "ranged_damage",
@@ -47,6 +54,24 @@
                     description: "Move 10% faster.",
                     requirements: [(attribute: Strength, minimum: 10)],
                     effects: [Modifier(target: MovementSpeed, group: "movement_speed", percent: 10)],
+                ),
+            ],
+        ),
+        (
+            id: "wide_sweep",
+            name: "Wide Sweep",
+            description: "Melee perk. A longer, wider sweep with two-handed weapons.",
+            position: (x: -2.1, y: 5.1),
+            ranks: [
+                (
+                    description: "Two-handed weapons reach 20% further.",
+                    requirements: [(attribute: Strength, minimum: 5)],
+                    effects: [Modifier(target: MeleeReach, group: "melee_reach", percent: 20, conditions: [WeaponHandedness(TwoHanded)])],
+                ),
+                (
+                    description: "Two-handed weapons reach 35% further.",
+                    requirements: [(attribute: Strength, minimum: 10)],
+                    effects: [Modifier(target: MeleeReach, group: "melee_reach", percent: 35, conditions: [WeaponHandedness(TwoHanded)])],
                 ),
             ],
         ),
@@ -177,6 +202,7 @@
         (from: "gatherer", to: "alchemist"),
         (from: "alchemist", to: "concentration"),
         (from: "concentration", to: "battlemage"),
-        (from: "battlemage", to: "footwork"),
+        (from: "footwork", to: "wide_sweep"),
+        (from: "wide_sweep", to: "battlemage"),
     ],
 )
