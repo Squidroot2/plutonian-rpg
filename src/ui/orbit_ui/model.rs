@@ -386,10 +386,12 @@ pub(crate) fn skill_monogram(name: &str) -> String {
 }
 
 /// Whether a modifier percentage represents a drawback for its target.
-/// Lower spread and lower Power cost are beneficial, while higher values hurt.
+/// Lower spread, Power cost, and crafting cost are beneficial, while higher values hurt.
 pub(crate) fn is_drawback_effect(target: SkillModifierTarget, percent: i32) -> bool {
     match target {
-        SkillModifierTarget::RangedSpread | SkillModifierTarget::PowerCost => percent > 0,
+        SkillModifierTarget::RangedSpread
+        | SkillModifierTarget::PowerCost
+        | SkillModifierTarget::CraftingCost => percent > 0,
         SkillModifierTarget::MeleeDamage
         | SkillModifierTarget::MeleeReach
         | SkillModifierTarget::RangedDamage
@@ -412,6 +414,7 @@ fn format_modifier_target(target: SkillModifierTarget) -> &'static str {
         SkillModifierTarget::RangedSpread => "ranged spread",
         SkillModifierTarget::PowerCost => "Power Uumma cost",
         SkillModifierTarget::MovementSpeed => "movement speed",
+        SkillModifierTarget::CraftingCost => "crafting ingredient cost",
     }
 }
 
@@ -1338,6 +1341,7 @@ mod tests {
             (SkillModifierTarget::MovementSpeed, false),
             (SkillModifierTarget::RangedSpread, true),
             (SkillModifierTarget::PowerCost, true),
+            (SkillModifierTarget::CraftingCost, true),
         ] {
             assert_eq!(
                 is_drawback_effect(target, 10),
