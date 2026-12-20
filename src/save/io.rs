@@ -117,15 +117,13 @@ pub(crate) fn create_from_json(input: &Path, output: &Path) -> io::Result<()> {
     }
 
     let data = bevy::asset::io::file::FileAssetReader::get_base_path().join("data");
-    // The skill graph validates during save loading; learned ranks are
-    // persisted and checked against it in #788.
-    let (items, placements, powers, recipes, _skills) = content::read_save_catalogs(&data)?;
+    let (items, placements, powers, recipes, skills) = content::read_save_catalogs(&data)?;
     validate_fixture_placements(&snapshot, &placements)?;
     // Loading can move gear to the bag. Validate those changes on a copy so the
     // written save still describes the state provided by the fixture.
     snapshot
         .clone()
-        .apply_catalogs(&items, &placements, &powers, &recipes)
+        .apply_catalogs(&items, &placements, &powers, &recipes, &skills)
         .map_err(invalid_save)?;
     let quests: QuestCatalog = content::read_ron(data.join(QuestCatalog::PATH))?;
     quests.validate().map_err(invalid_save)?;

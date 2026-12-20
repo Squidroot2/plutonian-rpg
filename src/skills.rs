@@ -70,10 +70,6 @@ impl SkillRanks {
 
 /// Skill points earned by reaching `level`: one for each even level, so a
 /// jump from level 3 to level 6 earns the points for levels 4 and 6.
-#[allow(
-    dead_code,
-    reason = "consumed by the level-up totals in #797 and the Orbit balances in #796"
-)]
 pub(crate) fn earned_skill_points(level: Level) -> u32 {
     // MAX_LEVEL caps a corrupt level at the level-cap budget.
     level.get().min(MAX_LEVEL) / 2
@@ -395,10 +391,6 @@ pub(crate) fn next_rank_gate(
 /// rank met by permanent attributes, the budget unoverspent, and every
 /// learned perk reachable from the centre through learned perks. All
 /// violations found are reported together.
-#[allow(
-    dead_code,
-    reason = "consumed by checkpoint restoration in #788 and the bed commit in #800"
-)]
 pub(crate) fn validate_learned_build(
     catalog: &Skills,
     ranks: &SkillRanks,

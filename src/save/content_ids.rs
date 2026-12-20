@@ -28,7 +28,7 @@ pub(super) struct WireSnapshot {
     pickups: Vec<SavedPickup<String>>,
     encounters: BTreeMap<String, SavedEncounter>,
     corpse_loot: BTreeMap<String, Vec<Pickup<String>>>,
-    progression: SavedProgress,
+    progression: SavedProgress<String>,
     experience: SavedExperience<String, String>,
     scrip: Scrip,
     world: SavedWorld,
@@ -238,7 +238,7 @@ pub(super) fn wire_snapshot(snapshot: &Snapshot) -> WireSnapshot {
                 )
             })
             .collect(),
-        progression: snapshot.progression.clone(),
+        progression: snapshot.progression.to_wire(),
         experience: SavedExperience {
             player: snapshot.experience.player,
             npc_contributions: snapshot
@@ -412,7 +412,7 @@ pub(super) fn into_snapshot(
                 ))
             })
             .collect::<io::Result<_>>()?,
-        progression: wire.progression,
+        progression: SavedProgress::from_wire(wire.progression).map_err(invalid_save)?,
         experience: SavedExperience {
             player: wire.experience.player,
             npc_contributions: wire

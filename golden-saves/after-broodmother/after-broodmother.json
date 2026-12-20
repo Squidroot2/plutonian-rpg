@@ -612,7 +612,7 @@
     "npc_contributions": [],
     "player": 150
   },
-  "format_version": 46,
+  "format_version": 47,
   "inventory": {
     "entries": [
       {
@@ -777,7 +777,8 @@
       "marksmanship": 10,
       "strength": 10,
       "vitality": 10
-    }
+    },
+    "skills": {}
   },
   "recipes": [],
   "scrip": 75,

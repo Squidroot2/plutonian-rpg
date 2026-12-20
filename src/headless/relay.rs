@@ -1243,3 +1243,162 @@ fn rest_tip_and_tracking_are_independent_across_all_combinations() {
         "loading an earlier pre-rest checkpoint must clear the tip"
     );
 }
+
+fn assert_restored_skills(
+    app: &App,
+    expected_skills: &crate::skills::SkillRanks,
+    expected_modifiers: &crate::skills::SkillModifiers,
+    expected_progress: &CharacterProgress,
+    expected_balance: u32,
+) {
+    use crate::{
+        food::Meal,
+        skills::{SkillModifiers, SkillRanks, available_skill_points},
+    };
+    assert_eq!(app.world().actor_data::<SkillRanks>(), expected_skills);
+    assert_eq!(
+        app.world().actor_data::<SkillModifiers>(),
+        expected_modifiers
+    );
+    assert_eq!(
+        app.world().actor_data::<CharacterProgress>(),
+        expected_progress
+    );
+    assert_eq!(
+        available_skill_points(
+            app.world().actor_data::<CharacterProgress>().level,
+            app.world().actor_data::<SkillRanks>()
+        ),
+        expected_balance
+    );
+    assert_eq!(app.world().actor_data::<Meal>(), &Meal::default());
+    assert!(app.world().resource::<LevelGains>().0.is_empty());
+}
+
+#[test]
+fn confirmed_perk_ranks_survive_checkpoint_load_and_combat_death_without_duplicate_points() {
+    use crate::{
+        content::Skills,
+        food::{Meal, MealEffects, PoolBonus},
+        save::SaveSlot,
+        skills::{SkillModifiers, SkillRanks, available_skill_points},
+    };
+
+    let mut app = playing_game();
+    let skills = app.world().resource::<Skills>().clone();
+    let footwork = ContentId::new("footwork");
+    let wide_sweep = ContentId::new("wide_sweep");
+    assert_eq!(
+        app.world().actor_data::<SkillRanks>(),
+        &SkillRanks::default()
+    );
+    assert_eq!(
+        available_skill_points(
+            app.world().actor_data::<CharacterProgress>().level,
+            app.world().actor_data::<SkillRanks>()
+        ),
+        0
+    );
+    assert_eq!(
+        app.world().actor_data::<SkillModifiers>(),
+        &SkillModifiers::default()
+    );
+
+    let mut ranks = app.world().actor_data::<AttributeRanks>().clone();
+    for id in [footwork, wide_sweep] {
+        for req in &skills.get(id).expect("catalog skill").ranks[0].requirements {
+            let needed = ranks.rank(req.attribute).max(req.minimum);
+            ranks = ranks.with_rank(req.attribute, needed);
+        }
+    }
+    let staged_progress = CharacterProgress {
+        level: Level::new(6).expect("valid test level"),
+        unspent: 4,
+    };
+    let staged_skills = SkillRanks::default()
+        .with_rank(footwork, 1)
+        .with_rank(wide_sweep, 1);
+    let expected_modifiers =
+        SkillModifiers::derive(&skills, &staged_skills).expect("staged build derives modifiers");
+    let expected_balance = available_skill_points(staged_progress.level, &staged_skills);
+    let active_meal = Meal::eaten(MealEffects {
+        health: Some(PoolBonus::Fortify(5)),
+        stamina: None,
+        uumma: None,
+    });
+    app.world_mut().set_player_data((
+        ranks,
+        staged_progress,
+        Experience(0),
+        staged_skills.clone(),
+        active_meal,
+    ));
+    app.update();
+
+    app.init_resource::<LevelGains>();
+    app.add_observer(|gain: On<LevelGained>, mut gains: ResMut<LevelGains>| gains.0.push(*gain));
+    crate::headless_harness::sleep_through_menu(
+        &mut app,
+        TENT_BED_APPROACH,
+        "tent cot",
+        crate::headless_harness::SleepMenuChoice::SleepAndSave,
+    );
+    assert_restored_skills(
+        &app,
+        &staged_skills,
+        &expected_modifiers,
+        &staged_progress,
+        expected_balance,
+    );
+
+    // Diverge live skills and reapply a temporary meal, then die in combat.
+    let diverged = staged_skills.clone().with_rank(footwork, 2);
+    app.world_mut().set_player_data((diverged, active_meal));
+    let player = app.world().player_entity();
+    app.world_mut().write_message(Hit {
+        source: player,
+        target: player,
+        damage: u16::MAX,
+        contact: None,
+    });
+    step_until(&mut app, 50, |world| {
+        *world.resource::<State<GameState>>().get() == GameState::GameOver
+    });
+    crate::headless_harness::load_session(&mut app);
+    assert_restored_skills(
+        &app,
+        &staged_skills,
+        &expected_modifiers,
+        &staged_progress,
+        expected_balance,
+    );
+
+    // Confirm reloading the saved file from disk restores the same build and
+    // balances with no duplicate points or celebration.
+    let save_dir = app
+        .world()
+        .resource::<SaveSlot>()
+        .directory()
+        .expect("smoke save dir")
+        .to_path_buf();
+    let mut slot = SaveSlot::open(Some(save_dir));
+    let mut run = std::mem::take(&mut *app.world_mut().resource_mut::<RunSave>());
+    assert!(slot.load_into(
+        0,
+        &mut run,
+        crate::content::test_items(),
+        crate::content::test_placements(),
+        crate::content::test_powers(),
+        crate::content::test_recipes(),
+        &skills,
+    ));
+    *app.world_mut().resource_mut::<RunSave>() = run;
+    crate::headless_harness::load_session(&mut app);
+    assert_restored_skills(
+        &app,
+        &staged_skills,
+        &expected_modifiers,
+        &staged_progress,
+        expected_balance,
+    );
+}

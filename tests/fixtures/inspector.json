@@ -411,7 +411,7 @@
     "npc_contributions": [],
     "player": 90
   },
-  "format_version": 46,
+  "format_version": 47,
   "inventory": {
     "entries": [
       {
@@ -898,6 +898,9 @@
       "marksmanship": 5,
       "strength": 5,
       "vitality": 7
+    },
+    "skills": {
+      "footwork": 1
     }
   },
   "scrip": 125,

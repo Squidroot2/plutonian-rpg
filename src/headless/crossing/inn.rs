@@ -216,6 +216,7 @@ fn load_save_file(app: &mut App, directory: &Path, path: &Path) {
             crate::content::test_placements(),
             crate::content::test_powers(),
             crate::content::test_recipes(),
+            crate::content::test_skills(),
         ),
         "saved file loads through the slot"
     );
@@ -359,6 +360,7 @@ fn tent_checkpoint_restores_the_innkeepers_defeated_state() {
         crate::content::test_placements(),
         crate::content::test_powers(),
         crate::content::test_recipes(),
+        crate::content::test_skills(),
     ));
     reload_checkpoint(&mut app);
     let restored = innkeeper(app.world_mut());
@@ -841,6 +843,7 @@ fn checkpoint_at_bed(app: &mut App, bed: ContentId) {
             crate::content::test_placements(),
             crate::content::test_powers(),
             crate::content::test_recipes(),
+            crate::content::test_skills(),
         ),
         "fabricated checkpoint loads through the slot"
     );
@@ -1274,6 +1277,7 @@ fn inn_cellar_key_corpse_loot_survives_partial_travel_sleep_and_checkpoint() {
         crate::content::test_placements(),
         crate::content::test_powers(),
         crate::content::test_recipes(),
+        crate::content::test_skills(),
     ));
     reload_checkpoint(&mut app);
     let restored = innkeeper(app.world_mut());

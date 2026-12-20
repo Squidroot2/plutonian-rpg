@@ -193,7 +193,7 @@ The file begins with the six-byte `PLUT` header and a little-endian schema
 version, followed by a bitcode-encoded snapshot.
 The current schema is the version defined by the save header in `src/save/save.rs`, and it is the only supported format.
 It stores the player name in the snapshot and restores it when the run is loaded.
-It encodes item, encounter, dungeon, pickup, and NPC IDs as strings.
+It encodes item, encounter, dungeon, pickup, NPC, and skill IDs as strings.
 Persistent NPC state is stored alongside the snapshot payload.
 The wire snapshot also carries the checkpoint bed's stable string ID;
 the ID resolves to the authored Area and arrival pose on load.
@@ -215,7 +215,8 @@ Unknown headers, malformed bitcode, unsupported versions, and invalid decoded co
 The game checks inventory and chest entry keys and quantities, corpse loot stacks, progression, experience, dungeon state, actor poses, pickup positions, and required encounter IDs.
 It also checks that an active meal has at least one pool bonus
 and that each bonus is positive and finite.
-It validates saved item, Power, and recipe IDs against their current catalogs when loading an entry.
+It validates saved item, Power, recipe, and skill IDs against their current catalogs when loading an entry.
+Saved perk ranks use the same build checks as purchases — known IDs, positive ranks within caps, permanent attribute minimums, reachability from the centre, and the level's earned skill budget — and invalid checkpoints are rejected without modifying the file or live run.
 It rejects a checkpoint if its equipped consumable kind is missing from the item catalog
 or is no longer defined as a consumable.
 It also checks inventory and chest entry shapes against the item types
@@ -527,9 +528,11 @@ Dead consequential corpses with unlooted stacks add an entry
 to the separate encounter-keyed corpse loot map.
 The journal also records which quest actions occurred
 and the tracked quest IDs in tracking order.
-Progression records attribute ranks, level, unspent attribute points
-and confirmed perk ranks keyed by stable skill ID.
-Validate those ranks against the catalog, earned budget, attributes and connected paths.
+Progression records `ranks` (attribute ranks), `progress` (`level` and `unspent` attribute points only),
+and `skills` (confirmed perk ranks keyed by stable skill ID, with positive ranks only and absent perks at rank zero).
+The skill balance is reconstructed from `level` and `skills`, never stored separately,
+and drafts and active statuses are never serialized.
+Loading validates those ranks against the catalog, earned budget, attributes and connected paths.
 The `experience` object includes the player's XP and contribution credits.
 The required `meal` field is `null` when the day's meal is still available.
 An active meal means the day's meal is spent

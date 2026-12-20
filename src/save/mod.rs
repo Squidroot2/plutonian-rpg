@@ -41,7 +41,7 @@ use crate::{
     combat::{ActorDefeated, CombatSystems, ConfirmedHit, Dead, Health, Hit},
     content::{
         BackgroundId, CollectedPickups, ContentId, Items, NpcId, PlacedPickup, Placements, Powers,
-        Recipes,
+        Recipes, Skills,
     },
     dialogue::{Dialogue, DialogueClick},
     dungeon::DungeonProgress,
@@ -65,6 +65,7 @@ use crate::{
     player::{CharacterProgress, MovementInput, Player, SavedProgress},
     powers::KnownPowers,
     quest::{QuestAction, QuestJournal, SavedJournal},
+    skills::SkillRanks,
     storage::{ChestStorage, WeaponRackStorage},
     trading::{ActiveMerchant, Merchant, SavedMerchant, Scrip, ShopUnlocks},
     ui::death_screen::request_game_over,

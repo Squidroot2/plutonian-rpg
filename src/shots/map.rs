@@ -109,12 +109,13 @@ pub(super) fn drive(
     out_dir: Res<OutputDir>,
     captures: Query<(), With<Screenshot>>,
     texts: Query<(&Text, &InheritedVisibility, &ComputedNode)>,
-    (locations, items, placements, powers, recipes): (
+    (locations, items, placements, powers, recipes, skills): (
         Res<Locations>,
         Res<Items>,
         Res<Placements>,
         Res<Powers>,
         Res<crate::content::Recipes>,
+        Res<crate::content::Skills>,
     ),
     mut slot: ResMut<SaveSlot>,
     mut run: ResMut<RunSave>,
@@ -167,7 +168,15 @@ pub(super) fn drive(
                     .iter()
                     .position(|entry| entry.path.ends_with(CHECKPOINT_FILE));
                 if index.is_some_and(|index| {
-                    slot.load_into(index, &mut run, &items, &placements, &powers, &recipes)
+                    slot.load_into(
+                        index,
+                        &mut run,
+                        &items,
+                        &placements,
+                        &powers,
+                        &recipes,
+                        &skills,
+                    )
                 }) {
                     next.set(GameState::Loading);
                     *step = ShotStep::OpenMap(View::RelayLoaded);

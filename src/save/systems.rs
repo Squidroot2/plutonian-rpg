@@ -148,6 +148,134 @@ fn select_checkpoint_bed(
     })
 }
 
+/// Capture and validate morning progression for a bed snapshot.
+///
+/// Shared by bed saves and later pending-rest joint skill commits (#800) so
+/// every checkpoint validates confirmed perk ranks against the skill catalog
+/// before touching disk or live state.
+fn capture_bed_progression(
+    confirmed_ranks: &AttributeRanks,
+    saved_progress: CharacterProgress,
+    confirmed_skills: &SkillRanks,
+    skills: &Skills,
+) -> Result<SavedProgress, String> {
+    let progression = SavedProgress::capture(confirmed_ranks, saved_progress, confirmed_skills);
+    progression.validate_skills(skills)?;
+    Ok(progression)
+}
+
+fn assemble_bed_snapshot(
+    player_name: &crate::player::PlayerName,
+    checkpoint_bed: ContentId,
+    background: Option<&BackgroundId>,
+    projected: &ProjectedRest,
+    inventory: &Inventory,
+    equipment: &Equipment,
+    chests: &ChestStorage,
+    weapon_rack: &WeaponRackStorage,
+    dungeon: &DungeonProgress,
+    known_powers: &KnownPowers,
+    equipped_consumable: &crate::inventory::EquippedConsumable,
+    known_recipes: &crate::crafting::KnownRecipes,
+    discovered_locations: &DiscoveredLocations,
+    progression: SavedProgress,
+    scrip: Scrip,
+    (security, shop_unlocks, next_clock, due, collected, placements, live): (
+        &OutpostSecurity,
+        &ShopUnlocks,
+        &RespawnClock,
+        &[Area],
+        &CollectedPickups,
+        &Placements,
+        &LiveAreaRecords,
+    ),
+    (encounters, pickups, caravan, resident_nemi, merchants): (
+        &Query<EncounterToSave>,
+        &Query<(&Pickup, &Transform, &PickupArea), Without<PlacedPickup>>,
+        &Query<
+            (
+                &NpcId,
+                &Transform,
+                &FleeState,
+                Has<Dead>,
+                Option<&CorpseLoot>,
+            ),
+            (Without<Nemi>, Without<Player>),
+        >,
+        Option<(&Transform, &FleeState, &ExperienceReward, bool)>,
+        &Query<&mut Merchant>,
+    ),
+    experience: Experience,
+) -> Snapshot {
+    let saved_encounters = capture_encounters(encounters, due);
+    let saved_corpse_loot = capture_corpse_loot(encounters, &saved_encounters);
+    // Absent Areas contribute their checkpoint view from the live records;
+    // resident capture above always wins for entities that are present.
+    let (absent_encounters, absent_loot, absent_contributions) = live.absent_encounters(due);
+    let mut merged_encounters = absent_encounters;
+    merged_encounters.extend(saved_encounters);
+    let mut merged_loot = absent_loot;
+    merged_loot.extend(saved_corpse_loot);
+    let mut merged_npcs = live.absent_npcs();
+    merged_npcs.extend(capture_npcs(
+        caravan,
+        resident_nemi.map(|(pose, flee, _, dead)| (pose, flee, dead)),
+    ));
+    let mut merged_experience = capture_experience(
+        experience,
+        resident_nemi.map(|(_, _, reward, dead)| (dead, reward)),
+        encounters,
+    );
+    merged_experience
+        .encounter_contributions
+        .extend(absent_contributions);
+    merged_experience.player = projected.experience;
+    retain_live_contributions(
+        &mut merged_experience,
+        &merged_encounters,
+        &merged_npcs,
+        live,
+    );
+    let merged_pickups = merge_loose_pickups(live, pickups);
+    let merged_merchants = merged_merchants(live, merchants, next_clock.day);
+    Snapshot {
+        player_name: player_name.0.clone(),
+        checkpoint_bed,
+        background: background.copied(),
+        journal: projected.journal.snapshot(),
+        inventory: inventory.clone(),
+        equipment: equipment.clone(),
+        chests: chests.clone(),
+        weapon_rack: weapon_rack.clone(),
+        dungeons: BTreeMap::from([(OLD_RELAY, *dungeon)]),
+        powers: known_powers.clone(),
+        equipped_consumable: equipped_consumable.kind(),
+        recipes: known_recipes.clone(),
+        // Bed checkpoints describe the morning after sleep.
+        meal: Meal::default(),
+        discovered_locations: discovered_locations.clone(),
+        pickups: merged_pickups,
+        encounters: merged_encounters,
+        corpse_loot: merged_loot,
+        progression,
+        experience: merged_experience,
+        scrip,
+        world: SavedWorld {
+            guards_hostile: live.checkpoint_guards_hostile(security.hostile),
+            tovan_shop_unlocked: shop_unlocks.tovan,
+            day: next_clock.day,
+            surface_last_kill: next_clock.surface_last_kill,
+            relay_last_kill: next_clock.relay_last_kill,
+            worm_nest_last_kill: next_clock.worm_nest_last_kill,
+            inn_cellar_last_kill: next_clock.inn_cellar_last_kill,
+            auditor_meeting_day: next_clock.auditor_meeting_day,
+        },
+        collected_pickups: collected_pickups_after_renewal(collected, placements, due),
+        npcs: merged_npcs,
+        merchants: merged_merchants,
+    }
+}
+
 pub(crate) fn save_at_bed(
     mut requests: MessageReader<SaveAtBed>,
     beds: Query<&CheckpointBed>,
@@ -158,7 +286,12 @@ pub(crate) fn save_at_bed(
             &crate::player::PlayerName,
             Option<&BackgroundId>,
             DerivedPools,
-            (&mut AttributeRanks, &mut CharacterProgress, &mut Experience),
+            (
+                &mut AttributeRanks,
+                &mut CharacterProgress,
+                &mut Experience,
+                &SkillRanks,
+            ),
             &Scrip,
             &Inventory,
             &Equipment,
@@ -183,10 +316,11 @@ pub(crate) fn save_at_bed(
         ),
         (Without<Nemi>, Without<Player>),
     >,
-    (next, mut collected, placements): (
+    (next, mut collected, placements, skills): (
         Res<NextState<GameState>>,
         ResMut<CollectedPickups>,
         Res<Placements>,
+        Res<Skills>,
     ),
     (mut journal, chests, weapon_rack, dungeon, security, shop_unlocks): (
         ResMut<QuestJournal>,
@@ -223,7 +357,7 @@ pub(crate) fn save_at_bed(
         name,
         background,
         player_pools,
-        (mut ranks, mut progress, mut experience),
+        (mut ranks, mut progress, mut experience, skill_ranks),
         scrip,
         inventory,
         equipment,
@@ -243,12 +377,6 @@ pub(crate) fn save_at_bed(
     if inn_bed_refuses_sleep(checkpoint_bed, &journal) {
         return;
     }
-    // Nemi may be absent with her Area; her checkpoint state then comes
-    // from the absent records below instead of a resident capture. When
-    // neither source has her, snapshot validation rejects the save and
-    // the player gets the normal "Could not save." notice below.
-    let resident_nemi = nemi.single().ok();
-    let mut merged_npcs = live.absent_npcs();
     // Project the rest on copies so the checkpoint includes its outcome
     // without mutating live state: if validation or the write below fails,
     // the projection is dropped and the live journal, XP, and progression
@@ -265,73 +393,58 @@ pub(crate) fn save_at_bed(
         };
         return;
     };
+    let progression =
+        match capture_bed_progression(&confirmed_ranks, saved_progress, skill_ranks, &skills) {
+            Ok(progression) => progression,
+            Err(error) => {
+                warn!("Could not save game: {error}");
+                *notice = SaveNotice {
+                    text: Some("Could not save."),
+                    remaining: 2.0,
+                };
+                return;
+            }
+        };
     let (next_clock, due) = next_sleep_clock(&clock);
-    let saved_encounters = capture_encounters(&encounters, &due);
-    let saved_corpse_loot = capture_corpse_loot(&encounters, &saved_encounters);
-    // Absent Areas contribute their checkpoint view from the live records;
-    // resident capture above always wins for entities that are present.
-    let (absent_encounters, absent_loot, absent_contributions) = live.absent_encounters(&due);
-    let mut merged_encounters = absent_encounters;
-    merged_encounters.extend(saved_encounters);
-    let mut merged_loot = absent_loot;
-    merged_loot.extend(saved_corpse_loot);
-    merged_npcs.extend(capture_npcs(
-        &caravan,
-        resident_nemi.map(|(pose, flee, _, dead)| (pose, flee, dead)),
-    ));
-    let mut merged_experience = capture_experience(
-        *experience,
-        resident_nemi.map(|(_, _, reward, dead)| (dead, reward)),
-        &encounters,
-    );
-    merged_experience
-        .encounter_contributions
-        .extend(absent_contributions);
-    merged_experience.player = projected.experience;
-    retain_live_contributions(
-        &mut merged_experience,
-        &merged_encounters,
-        &merged_npcs,
-        &live,
-    );
-    let merged_pickups = merge_loose_pickups(&live, &pickups);
-    let merged_merchants = merged_merchants(&live, &merchants, next_clock.day);
-    let snapshot = Snapshot {
-        player_name: name.0.clone(),
+    // Nemi may be absent with her Area; her checkpoint state then comes
+    // from the absent records inside `assemble_bed_snapshot` instead of a
+    // resident capture. When neither source has her, snapshot validation
+    // rejects the save and the player gets the normal "Could not save."
+    // notice below.
+    let snapshot = assemble_bed_snapshot(
+        name,
         checkpoint_bed,
-        background: background.copied(),
-        journal: projected.journal.snapshot(),
-        inventory: inventory.clone(),
-        equipment: equipment.clone(),
-        chests: chests.clone(),
-        weapon_rack: weapon_rack.clone(),
-        dungeons: BTreeMap::from([(OLD_RELAY, *dungeon)]),
-        powers: known_powers.clone(),
-        equipped_consumable: equipped_consumable.kind(),
-        recipes: known_recipes.clone(),
-        // Bed checkpoints describe the morning after sleep.
-        meal: Meal::default(),
-        discovered_locations: discovered_locations.clone(),
-        pickups: merged_pickups,
-        encounters: merged_encounters,
-        corpse_loot: merged_loot,
-        progression: SavedProgress::capture(&confirmed_ranks, saved_progress),
-        experience: merged_experience,
-        scrip: *scrip,
-        world: SavedWorld {
-            guards_hostile: live.checkpoint_guards_hostile(security.hostile),
-            tovan_shop_unlocked: shop_unlocks.tovan,
-            day: next_clock.day,
-            surface_last_kill: next_clock.surface_last_kill,
-            relay_last_kill: next_clock.relay_last_kill,
-            worm_nest_last_kill: next_clock.worm_nest_last_kill,
-            inn_cellar_last_kill: next_clock.inn_cellar_last_kill,
-            auditor_meeting_day: next_clock.auditor_meeting_day,
-        },
-        collected_pickups: collected_pickups_after_renewal(&collected, &placements, &due),
-        npcs: merged_npcs,
-        merchants: merged_merchants,
-    };
+        background,
+        &projected,
+        inventory,
+        equipment,
+        &chests,
+        &weapon_rack,
+        &dungeon,
+        known_powers,
+        equipped_consumable,
+        known_recipes,
+        discovered_locations,
+        progression,
+        *scrip,
+        (
+            &security,
+            &shop_unlocks,
+            &next_clock,
+            &due,
+            &collected,
+            &placements,
+            &live,
+        ),
+        (
+            &encounters,
+            &pickups,
+            &caravan,
+            nemi.single().ok(),
+            &merchants,
+        ),
+        *experience,
+    );
     let text = match slot.save(snapshot, &mut run) {
         Ok(()) => {
             commit_sleep_effects(

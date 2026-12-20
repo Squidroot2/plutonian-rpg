@@ -446,10 +446,17 @@ mod tests {
             for key in [DODGE_KEY, KeyCode::Space] {
                 let (mut app, player) = test_app();
                 let ranks = AttributeRanks::default().with_rank(AttributeId::Agility, rank);
-                let profile = SavedProgress::capture(&ranks, CharacterProgress::default());
+                let profile = SavedProgress::capture(
+                    &ranks,
+                    CharacterProgress::default(),
+                    &crate::skills::SkillRanks::default(),
+                );
                 app.world_mut()
                     .entity_mut(player)
-                    .insert(profile.player_components(crate::food::Meal::default()));
+                    .insert(profile.player_components(
+                        crate::food::Meal::default(),
+                        crate::content::test_skills(),
+                    ));
                 app.world_mut()
                     .get_mut::<Stamina>(player)
                     .expect("player must have stamina")

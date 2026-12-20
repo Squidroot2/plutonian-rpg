@@ -6,8 +6,10 @@ use strum::VariantArray;
 
 use crate::{
     attributes::{AttributeId, AttributeRanks, DEFAULT_RANK, MAX_RANK},
+    content::{ContentId, Skills},
     food::Meal,
     level::Level,
+    skills::{SkillModifiers, SkillRanks, available_skill_points, validate_learned_build},
 };
 
 const POINTS_PER_LEVEL: u32 = 3;
@@ -29,6 +31,7 @@ const POINTS_PER_LEVEL: u32 = 3;
     serde::Deserialize,
     schemars::JsonSchema,
 )]
+#[serde(deny_unknown_fields)]
 #[schemars(deny_unknown_fields)]
 pub(crate) struct CharacterProgress {
     pub(crate) level: Level,
@@ -60,17 +63,31 @@ impl CharacterProgress {
 
 #[derive(
     Clone,
-    Default,
+    Debug,
+    PartialEq,
+    Eq,
     bitcode::Encode,
     bitcode::Decode,
     serde::Serialize,
     serde::Deserialize,
     schemars::JsonSchema,
 )]
+#[serde(deny_unknown_fields)]
 #[schemars(deny_unknown_fields)]
-pub(crate) struct SavedProgress {
+pub(crate) struct SavedProgress<S: Ord = ContentId> {
     ranks: BTreeMap<String, u8>,
     progress: CharacterProgress,
+    skills: BTreeMap<S, u8>,
+}
+
+impl<S: Ord> Default for SavedProgress<S> {
+    fn default() -> Self {
+        Self {
+            ranks: BTreeMap::new(),
+            progress: CharacterProgress::default(),
+            skills: BTreeMap::new(),
+        }
+    }
 }
 
 impl SavedProgress {
@@ -78,13 +95,18 @@ impl SavedProgress {
         self.progress.level
     }
 
-    pub(crate) fn capture(ranks: &AttributeRanks, progress: CharacterProgress) -> Self {
+    pub(crate) fn capture(
+        ranks: &AttributeRanks,
+        progress: CharacterProgress,
+        skills: &SkillRanks,
+    ) -> Self {
         Self {
             ranks: AttributeId::VARIANTS
                 .iter()
                 .map(|id| (id.key().into(), ranks.rank(*id)))
                 .collect(),
             progress,
+            skills: skills.iter().collect(),
         }
     }
 
@@ -99,24 +121,91 @@ impl SavedProgress {
         AttributeRanks::from_array(rank_array)
     }
 
+    pub(crate) fn skill_ranks(&self) -> SkillRanks {
+        let mut ranks = SkillRanks::default();
+        for (&skill, &rank) in &self.skills {
+            ranks.set_rank(skill, rank);
+        }
+        ranks
+    }
+
+    #[allow(
+        dead_code,
+        reason = "reconstructs the saved skill balance for #797 and #800 without storing a second balance"
+    )]
+    pub(crate) fn skill_balance(&self) -> u32 {
+        available_skill_points(self.progress.level, &self.skill_ranks())
+    }
+
     pub(crate) fn is_valid(&self) -> bool {
         self.progress.level.is_valid()
             && self
                 .ranks
                 .values()
                 .all(|rank| (1..=MAX_RANK).contains(rank))
+            && self.skills.values().all(|&rank| rank > 0)
+    }
+
+    /// Validate confirmed perk ranks against `catalog` using the same build
+    /// rules as purchases: known IDs, positive ranks within caps, permanent
+    /// attribute minimums, centre reachability, and the even-level budget.
+    pub(crate) fn validate_skills(&self, catalog: &Skills) -> Result<(), String> {
+        if let Some((&skill, _)) = self.skills.iter().find(|&(_, &rank)| rank == 0) {
+            return Err(format!("skill {skill} has impossible rank 0"));
+        }
+        let skill_ranks = self.skill_ranks();
+        validate_learned_build(catalog, &skill_ranks, &self.ranks(), self.progress.level).map_err(
+            |violations| {
+                let details = violations
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join("; ");
+                format!("Invalid saved skill build: {details}")
+            },
+        )
+    }
+
+    pub(crate) fn to_wire(&self) -> SavedProgress<String> {
+        SavedProgress {
+            ranks: self.ranks.clone(),
+            progress: self.progress,
+            skills: self
+                .skills
+                .iter()
+                .map(|(id, &rank)| (id.as_str().to_owned(), rank))
+                .collect(),
+        }
+    }
+
+    pub(crate) fn from_wire(wire: SavedProgress<String>) -> Result<Self, String> {
+        let skills = wire
+            .skills
+            .into_iter()
+            .map(|(id, rank)| Ok((ContentId::parse(&id)?, rank)))
+            .collect::<Result<BTreeMap<_, _>, String>>()?;
+        Ok(Self {
+            ranks: wire.ranks,
+            progress: wire.progress,
+            skills,
+        })
     }
 
     /// Construct all player capabilities before the first gameplay tick.
     /// A loaded checkpoint starts with full pools at the limits from its
-    /// restored ranks and meal.
-    pub(crate) fn player_components(&self, meal: Meal) -> impl Bundle {
+    /// restored ranks and meal, plus derived passive skill modifiers.
+    pub(crate) fn player_components(&self, meal: Meal, skills: &Skills) -> impl Bundle {
         let ranks = self.ranks();
         let effects = ranks.effects().with_meal(meal);
+        let skill_ranks = self.skill_ranks();
+        let skill_modifiers = SkillModifiers::derive(skills, &skill_ranks)
+            .expect("validated saved skill ranks derive modifiers from the validated catalog");
         (
             ranks.actor_components_with_effects(&effects),
             effects.focus_components(),
             self.progress,
+            skill_ranks,
+            skill_modifiers,
             meal,
         )
     }
@@ -130,12 +219,46 @@ mod tests {
     fn every_rank_round_trips_and_missing_rank_uses_the_default() {
         for id in AttributeId::VARIANTS {
             let ranks = AttributeRanks::default().with_rank(*id, 8);
-            let saved = SavedProgress::capture(&ranks, CharacterProgress::default());
+            let saved = SavedProgress::capture(
+                &ranks,
+                CharacterProgress::default(),
+                &SkillRanks::default(),
+            );
             assert_eq!(saved.ranks().rank(*id), 8, "{}", id.name());
             let mut legacy = saved;
             legacy.ranks.remove(id.key());
             assert_eq!(legacy.ranks().rank(*id), DEFAULT_RANK, "{}", id.name());
             assert!(legacy.is_valid());
         }
+    }
+
+    #[test]
+    fn skill_ranks_wire_round_trip_reject_bad_ids_and_reconstruct_balance() {
+        let footwork = ContentId::new("footwork");
+        let skills = SkillRanks::default().with_rank(footwork, 1);
+        let progress = CharacterProgress {
+            level: Level::new(6).expect("valid level"),
+            unspent: 4,
+        };
+        let saved = SavedProgress::capture(&AttributeRanks::default(), progress, &skills);
+        assert!(saved.is_valid());
+        assert_eq!(saved.skill_ranks(), skills);
+        assert_eq!(
+            saved.skill_balance(),
+            available_skill_points(progress.level, &skills)
+        );
+
+        let wire = saved.to_wire();
+        assert_eq!(wire.skills.get("footwork"), Some(&1));
+        let decoded = SavedProgress::from_wire(wire).expect("valid wire skill ID decodes");
+        assert_eq!(decoded, saved);
+
+        let mut bad_wire = saved.to_wire();
+        bad_wire.skills.insert("Bad ID".into(), 1);
+        assert!(SavedProgress::from_wire(bad_wire).is_err());
+
+        let mut zero_rank = saved;
+        zero_rank.skills.insert(footwork, 0);
+        assert!(!zero_rank.is_valid());
     }
 }
