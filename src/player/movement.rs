@@ -946,6 +946,14 @@ pub(crate) fn movement(
             },
         );
         transform.translation = output.position;
+        // Carry collision-projected horizontal velocity while airborne so wall
+        // impact cancels momentum into the wall instead of keeping takeoff speed
+        // pushing into corners or seams; grounded ticks recompute horizontal
+        // velocity from input and keep stationary speed zero on slight slopes.
+        if !player.grounded {
+            player.velocity.x = output.projected_velocity.x;
+            player.velocity.z = output.projected_velocity.z;
+        }
         // Follow the slope this tick without carrying its upward motion as jump velocity.
         player.velocity.y = output.projected_velocity.y.min(velocity.y.max(0.0));
         dodge.advance(delta);
