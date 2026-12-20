@@ -10,9 +10,13 @@ use crate::{
     combat::Dead,
     content::{ContentId, Items, Recipe, Recipes},
     controls::{Control, Keybinds},
-    crafting::{CraftAmount, CraftRequest, Crafted, KnownRecipes, StationAccess, craftable_count},
+    crafting::{
+        CraftAmount, CraftRequest, Crafted, KnownRecipes, StationAccess, craftable_count,
+        effective_ingredient_quantity,
+    },
     inventory::Inventory,
     player::Player,
+    skills::{SkillModifiers, SkillRanks},
     ui::{
         menu_ui::{
             BUTTON, DISABLED, MENU_IDLE_BORDER, MENU_SELECTED_BORDER, PANEL, SELECTED,
@@ -62,7 +66,18 @@ impl Plugin for CraftingUiPlugin {
 
 fn open(
     access: StationAccess,
-    players: Query<(Entity, &Player, &Transform, &KnownRecipes, &Inventory), Without<Dead>>,
+    players: Query<
+        (
+            Entity,
+            &Player,
+            &Transform,
+            &KnownRecipes,
+            &SkillRanks,
+            Option<&SkillModifiers>,
+            &Inventory,
+        ),
+        Without<Dead>,
+    >,
     items: Res<Items>,
     recipes: Res<Recipes>,
     bindings: Res<Keybinds>,
@@ -70,7 +85,7 @@ fn open(
     mut next: ResMut<NextState<GameState>>,
     mut commands: Commands,
 ) {
-    let Ok((entity, player, transform, known, bag)) = players.single() else {
+    let Ok((entity, player, transform, known, ranks, modifiers, bag)) = players.single() else {
         next.set(GameState::Playing);
         return;
     };
@@ -121,8 +136,9 @@ fn open(
                                 .iter()
                                 .filter_map(|&id| recipes.get(id))
                                 .filter(|recipe| recipe.station == station)
+                                .filter(|recipe| recipe.skill_requirement_met(ranks))
                             {
-                                spawn_row(pane, recipe, &items, bag);
+                                spawn_row(pane, recipe, &items, bag, modifiers);
                                 menu.controls.extend([
                                     CraftControl::Craft(recipe.id, CraftAmount::One),
                                     CraftControl::Craft(recipe.id, CraftAmount::All),
@@ -154,7 +170,13 @@ fn open(
         });
 }
 
-fn spawn_row(parent: &mut ChildSpawnerCommands, recipe: &Recipe, items: &Items, bag: &Inventory) {
+fn spawn_row(
+    parent: &mut ChildSpawnerCommands,
+    recipe: &Recipe,
+    items: &Items,
+    bag: &Inventory,
+    modifiers: Option<&SkillModifiers>,
+) {
     parent
         .spawn((
             Node {
@@ -188,7 +210,7 @@ fn spawn_row(parent: &mut ChildSpawnerCommands, recipe: &Recipe, items: &Items, 
                 ));
                 details.spawn((
                     RecipeCounts(recipe.id),
-                    counts_text(recipe, items, bag),
+                    counts_text(recipe, items, bag, modifiers),
                     text_style(16.0),
                     Pickable::IGNORE,
                 ));
@@ -229,11 +251,16 @@ fn spawn_button(parent: &mut ChildSpawnerCommands, control: CraftControl, label:
         .with_child((Text::new(label), text_style(16.0), Pickable::IGNORE));
 }
 
-fn counts_text(recipe: &Recipe, items: &Items, bag: &Inventory) -> Text {
+fn counts_text(
+    recipe: &Recipe,
+    items: &Items,
+    bag: &Inventory,
+    modifiers: Option<&SkillModifiers>,
+) -> Text {
     let mut label = format!(
         "In backpack: {}    Craftable batches: {}\n\nIngredients (have / need)",
         bag.count(recipe.output.item),
-        craftable_count(recipe, bag)
+        craftable_count(recipe, bag, modifiers)
     );
     for ingredient in &recipe.ingredients {
         write!(
@@ -241,7 +268,7 @@ fn counts_text(recipe: &Recipe, items: &Items, bag: &Inventory) -> Text {
             "\n{}: {} / {}",
             items[ingredient.item].name(),
             bag.count(ingredient.item),
-            ingredient.quantity
+            effective_ingredient_quantity(ingredient.quantity, modifiers)
         )
         .expect("writing to a String succeeds");
     }
@@ -251,14 +278,16 @@ fn counts_text(recipe: &Recipe, items: &Items, bag: &Inventory) -> Text {
 fn refresh_counts(
     items: Res<Items>,
     recipes: Res<Recipes>,
-    players: Query<Ref<Inventory>, (With<Player>, Without<Dead>)>,
+    players: Query<(Ref<Inventory>, Option<Ref<SkillModifiers>>), (With<Player>, Without<Dead>)>,
     mut counts: Query<(&RecipeCounts, &mut Text)>,
 ) {
-    let Ok(bag) = players.single() else { return };
-    if bag.is_changed() {
+    let Ok((bag, modifiers)) = players.single() else {
+        return;
+    };
+    if bag.is_changed() || modifiers.as_ref().is_some_and(Ref::is_changed) {
         for (marker, mut text) in &mut counts {
             if let Some(recipe) = recipes.get(marker.0) {
-                text.set_if_neq(counts_text(recipe, &items, &bag));
+                text.set_if_neq(counts_text(recipe, &items, &bag, modifiers.as_deref()));
             }
         }
     }
@@ -350,7 +379,7 @@ fn show_crafted(
 
 fn style_controls(
     recipes: Res<Recipes>,
-    players: Query<&Inventory, (With<Player>, Without<Dead>)>,
+    players: Query<(&Inventory, Option<&SkillModifiers>), (With<Player>, Without<Dead>)>,
     menu: Res<CraftMenu>,
     mut buttons: Query<(
         &CraftControl,
@@ -359,7 +388,9 @@ fn style_controls(
         &mut BorderColor,
     )>,
 ) {
-    let Ok(bag) = players.single() else { return };
+    let Ok((bag, modifiers)) = players.single() else {
+        return;
+    };
     for (&control, interaction, mut background, mut border) in &mut buttons {
         let focused = menu.controls.get(menu.focus) == Some(&control);
         let hovered = matches!(
@@ -370,7 +401,7 @@ fn style_controls(
             CraftControl::Craft(id, _)
                 if recipes
                     .get(id)
-                    .is_none_or(|recipe| craftable_count(recipe, bag) == 0) =>
+                    .is_none_or(|recipe| craftable_count(recipe, bag, modifiers) == 0) =>
             {
                 DISABLED
             }
@@ -394,5 +425,111 @@ fn scroll(
         && let Ok((cursor, mut position)) = pane.single_mut()
     {
         scroll_hovered(wheel.delta.y, cursor, &mut position);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        content::{ItemKind, RecipeStation},
+        crafting::{ActiveCraftingStation, test_perk_crafting_catalogs},
+        player::PlayerWorldExt as _,
+        test_app::{base_app, finish_app, spawn_player},
+    };
+    use bevy::input::mouse::AccumulatedMouseScroll;
+    use std::{collections::BTreeMap, time::Duration};
+
+    /// Open the station UI over the shared perk-crafting fixture at one
+    /// confirmed `artisan` rank, holding five scrap.
+    fn open_station(rank: u8) -> BTreeMap<ContentId, String> {
+        let (recipes, skills) = test_perk_crafting_catalogs();
+        let mut app = base_app(Duration::from_millis(20));
+        app.insert_resource(recipes)
+            .init_resource::<ActiveCraftingStation>()
+            .init_resource::<Keybinds>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<AccumulatedMouseScroll>()
+            .add_plugins(CraftingUiPlugin);
+        spawn_player(&mut app);
+        let station = app
+            .world_mut()
+            .spawn((
+                RecipeStation::CraftingStation,
+                Transform::from_xyz(0.0, 0.75, -2.0),
+            ))
+            .id();
+        app.world_mut().resource_mut::<ActiveCraftingStation>().0 = Some(station);
+        let artisan = ContentId::new("artisan");
+        let ranks = SkillRanks::default().with_rank(artisan, rank);
+        let world = app.world_mut();
+        *world.actor_data_mut::<SkillRanks>() = ranks.clone();
+        *world.actor_data_mut::<SkillModifiers>() =
+            SkillModifiers::derive(&skills, &ranks).expect("fixture ranks derive");
+        world
+            .actor_data_mut::<KnownRecipes>()
+            .learn(ContentId::new("plain_pouch"));
+        world
+            .actor_data_mut::<KnownRecipes>()
+            .learn(ContentId::new("artisan_pouch"));
+        assert!(world.actor_data_mut::<Inventory>().add(
+            ItemKind::Scrap,
+            5,
+            crate::content::test_items()
+        ));
+        finish_app(&mut app, 2);
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Crafting);
+        app.update();
+        app.update();
+        let world = app.world_mut();
+        let mut rows = BTreeMap::new();
+        for (marker, text) in world.query::<(&RecipeCounts, &Text)>().iter(world) {
+            rows.insert(marker.0, text.0.clone());
+        }
+        rows
+    }
+
+    #[test]
+    fn station_rows_hide_below_the_confirmed_rank_and_show_effective_costs() {
+        let scrap_name = crate::content::test_items()[ItemKind::Scrap].name();
+        // (confirmed rank, gated recipe visible, effective need, batches)
+        for (rank, gated_visible, need, batches) in
+            [(0, false, 4, 1), (1, false, 3, 1), (2, true, 2, 2)]
+        {
+            let rows = open_station(rank);
+            let plain = rows
+                .get(&ContentId::new("plain_pouch"))
+                .expect("the ungated recipe always lists");
+            assert!(
+                plain
+                    .lines()
+                    .any(|line| line == format!("{scrap_name}: 5 / {need}")),
+                "rank {rank} plain cost line: {plain}"
+            );
+            assert!(
+                plain.contains(&format!("Craftable batches: {batches}")),
+                "rank {rank} plain batches: {plain}"
+            );
+            let gated = rows.get(&ContentId::new("artisan_pouch"));
+            assert_eq!(
+                gated.is_some(),
+                gated_visible,
+                "rank {rank} gated row visibility"
+            );
+            if let Some(gated) = gated {
+                assert!(
+                    gated
+                        .lines()
+                        .any(|line| line == format!("{scrap_name}: 5 / {need}")),
+                    "rank {rank} gated cost line: {gated}"
+                );
+                assert!(
+                    gated.contains(&format!("Craftable batches: {batches}")),
+                    "rank {rank} gated batches: {gated}"
+                );
+            }
+        }
     }
 }

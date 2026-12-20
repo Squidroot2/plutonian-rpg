@@ -2,11 +2,12 @@ use super::{OutputDir, SETTLE_FRAMES, ShotStep, capture_to, place_player};
 use crate::{
     GameState,
     camera::Orbit,
-    content::{ContentId, ItemKind, Items, Recipe, RecipeStack, RecipeStation, Recipes},
-    crafting::{CraftAmount, KnownRecipes},
+    content::{ContentId, ItemKind, Items, Recipe, RecipeStack, RecipeStation, Recipes, Skills},
+    crafting::{CraftAmount, KnownRecipes, effective_ingredient_quantity},
     interaction::{InteractionTarget, Nearby},
     inventory::Inventory,
     player::{Dodge, Player},
+    skills::{SkillModifiers, SkillRanks},
     smoke::inventory::click,
     ui::crafting_ui::{CraftControl, RecipeCounts},
     world::Area,
@@ -18,6 +19,9 @@ use bevy::{
 
 const POUCH: ContentId = ContentId::new("methane_pouch");
 const FOOD_FIXTURE: ContentId = ContentId::new("capture_cooking_recipe");
+/// The shipped Noncombat perk whose first rank conserves a quarter of
+/// every ingredient quantity (minimum one per batch).
+const BATCH_WORK: ContentId = ContentId::new("batch_work");
 const LIMITING_BATCHES: u32 = 3;
 const FOOD_INGREDIENT_STOCK: u32 = 3;
 const CAMP_BENCH_APPROACH: Vec3 = Vec3::new(11.45, 0.40, -3.50);
@@ -32,6 +36,13 @@ pub(super) enum Visit {
     Bench,
     CraftedOne,
     CraftedAll,
+    /// At the camp pot with Batch Work learned and no roach meat: the
+    /// discounted need is one, and a craft attempt fails without consuming.
+    SavingsFailed,
+    /// The failed attempt left the bag untouched.
+    SavingsRetry,
+    /// Stocking exactly the discounted need makes the retry succeed.
+    Savings,
     WorkshopPot,
 }
 
@@ -39,7 +50,9 @@ impl Visit {
     fn destination(self) -> (Vec3, RecipeStation) {
         match self {
             Self::Empty => (CAMP_BENCH_APPROACH, RecipeStation::CraftingStation),
-            Self::CampPot => (CAMP_POT_APPROACH, RecipeStation::CookingPot),
+            Self::CampPot | Self::SavingsFailed | Self::SavingsRetry | Self::Savings => {
+                (CAMP_POT_APPROACH, RecipeStation::CookingPot)
+            }
             Self::WorkshopPot => (WORKSHOP_POT_APPROACH, RecipeStation::CookingPot),
             _ => (WORKSHOP_BENCH_APPROACH, RecipeStation::CraftingStation),
         }
@@ -65,6 +78,7 @@ pub(super) struct Drive<'w, 's> {
     nearby: Res<'w, Nearby>,
     items: Option<Res<'w, Items>>,
     recipes: Option<ResMut<'w, Recipes>>,
+    skills: Option<Res<'w, Skills>>,
     spatial: SpatialQuery<'w, 's>,
     player: Query<
         'w,
@@ -75,6 +89,8 @@ pub(super) struct Drive<'w, 's> {
             &'static mut Dodge,
             &'static mut Transform,
             &'static mut KnownRecipes,
+            &'static mut SkillRanks,
+            &'static mut SkillModifiers,
             &'static mut Inventory,
         ),
     >,
@@ -120,6 +136,9 @@ pub(super) fn drive(mut drive: Drive) {
                 Visit::Bench => "crafting-before.png",
                 Visit::CraftedOne => "crafting-one.png",
                 Visit::CraftedAll => "crafting-as-many.png",
+                Visit::SavingsFailed => "crafting-savings-failed.png",
+                Visit::SavingsRetry => "crafting-savings-before-retry.png",
+                Visit::Savings => "crafting-savings.png",
                 Visit::WorkshopPot => {
                     println!("CRAFTING CAPTURE PASS");
                     drive.exit.write(AppExit::Success);
@@ -143,7 +162,16 @@ pub(super) fn drive(mut drive: Drive) {
 }
 
 fn place(drive: &mut Drive, visit: Visit) {
-    let (entity, mut player, mut dodge, mut transform, mut known, mut bag) = drive
+    let (
+        entity,
+        mut player,
+        mut dodge,
+        mut transform,
+        mut known,
+        mut ranks,
+        mut modifiers,
+        mut bag,
+    ) = drive
         .player
         .single_mut()
         .expect("a player in the surface world");
@@ -185,6 +213,7 @@ fn place(drive: &mut Drive, visit: Visit) {
                 item: ItemKind::WormMeat,
                 quantity: 1,
             },
+            requires_skill: None,
         });
         known.learn(FOOD_FIXTURE);
         known.learn(POUCH);
@@ -197,6 +226,15 @@ fn place(drive: &mut Drive, visit: Visit) {
                 items,
             ));
         }
+    }
+    if visit == Visit::SavingsFailed {
+        // Learn Batch Work's first rank and empty the roach-meat stock, so
+        // the discounted one-meat cost cannot be paid on the first attempt.
+        ranks.set_rank(BATCH_WORK, 1);
+        let skills = drive.skills.as_deref().expect("loaded skills");
+        *modifiers = SkillModifiers::derive(skills, &ranks).expect("Batch Work derives");
+        let stocked = bag.count(ItemKind::RoachMeat);
+        assert!(bag.remove(ItemKind::RoachMeat, stocked));
     }
 }
 
@@ -212,7 +250,7 @@ fn inspect(drive: &Drive, visit: Visit) {
         .counts
         .single()
         .expect("only the station's own recipe should be listed");
-    let (_, _, _, _, _, bag) = drive.player.single().expect("player backpack");
+    let (_, _, _, _, _, _, modifiers, bag) = drive.player.single().expect("player backpack");
     let pot = visit.destination().1 == RecipeStation::CookingPot;
     let id = if pot { FOOD_FIXTURE } else { POUCH };
     assert_eq!(row.0, id);
@@ -223,7 +261,9 @@ fn inspect(drive: &Drive, visit: Visit) {
         .expect("visible recipe");
     let items = drive.items.as_ref().expect("loaded items");
     let crafted = match visit {
-        Visit::CraftedOne => 1,
+        // The workshop pot still lists the capture dish, whose one output
+        // from the savings retry remains in the backpack.
+        Visit::CraftedOne | Visit::Savings | Visit::WorkshopPot => 1,
         Visit::CraftedAll => LIMITING_BATCHES,
         _ => 0,
     };
@@ -231,11 +271,14 @@ fn inspect(drive: &Drive, visit: Visit) {
     assert_eq!(bag.count(recipe.output.item), output);
     assert!(text.starts_with(&format!("In backpack: {output} ")));
     for (index, ingredient) in recipe.ingredients.iter().enumerate() {
-        let needed = ingredient.quantity;
+        let needed = effective_ingredient_quantity(ingredient.quantity, Some(modifiers));
         let have = if pot {
-            FOOD_INGREDIENT_STOCK
+            match visit {
+                Visit::CampPot => FOOD_INGREDIENT_STOCK,
+                _ => 0,
+            }
         } else {
-            (starting_batches(index) - crafted) * needed
+            (starting_batches(index) - crafted) * ingredient.quantity
         };
         assert_eq!(bag.count(ingredient.item), have);
         assert!(text.lines().any(|line| line == format!("{}: {have} / {needed}", items[ingredient.item].name())));
@@ -263,6 +306,35 @@ fn after_capture(drive: &mut Drive, visit: Visit) -> Step {
         Visit::CraftedOne => {
             drive.keys.press(KeyCode::ArrowDown);
             Step::ConfirmAll
+        }
+        Visit::CraftedAll => {
+            drive.keys.press(KeyCode::Escape);
+            Step::Place(Visit::SavingsFailed)
+        }
+        Visit::SavingsFailed => {
+            // The discounted cost is one roach meat and none is carried:
+            // the attempt must leave the bag untouched.
+            click(
+                &mut drive.commands,
+                CraftControl::Craft(FOOD_FIXTURE, CraftAmount::One),
+                &drive.controls,
+            );
+            Step::Inspect(Visit::SavingsRetry, SETTLE_FRAMES)
+        }
+        Visit::SavingsRetry => {
+            // Stock exactly the discounted need and retry the same craft.
+            let items = drive.items.as_deref().expect("loaded items");
+            {
+                let (_, _, _, _, _, _, _, mut bag) =
+                    drive.player.single_mut().expect("player backpack");
+                assert!(bag.add(ItemKind::RoachMeat, 1, items));
+            }
+            click(
+                &mut drive.commands,
+                CraftControl::Craft(FOOD_FIXTURE, CraftAmount::One),
+                &drive.controls,
+            );
+            Step::Inspect(Visit::Savings, SETTLE_FRAMES)
         }
         _ => {
             drive.keys.press(KeyCode::Escape);

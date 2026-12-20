@@ -87,7 +87,7 @@ pub(crate) fn available_skill_points(level: Level, ranks: &SkillRanks) -> u32 {
 }
 
 /// A requirement for a confirmed rank, as authored by content consumers
-/// such as dialogue topics (#793) and world interactions (#795).
+/// such as dialogue topics (#793), recipes (#794) and world interactions (#795).
 /// The check reads confirmed ranks only — never a draft proposal — and an
 /// absent skill counts as rank zero, so it satisfies no positive minimum.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]

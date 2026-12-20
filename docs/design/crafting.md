@@ -47,8 +47,15 @@ The set of known recipes is saved,
 the way known Powers are.
 Recipes have no ranks of their own.
 An authored recipe can also require a confirmed [perk rank](skill-trees.md#noncombat-and-content-access)
-for access through the shared `HasSkill` check.
-Keep the tutorial recipes available to every build.
+for access through the shared `HasSkill` check (`requires_skill` in the catalog).
+Below that rank the recipe does not list at the station,
+just as an unlearned recipe does not,
+and a craft request for it consumes and credits nothing even if one is forced.
+A draft proposal never satisfies the check:
+only ranks confirmed at a rest (or restored from a checkpoint) count.
+Keep the tutorial recipes available to every build:
+the shipped recipes carry no `requires_skill`,
+so Tovan's and Orla's lessons work for any build.
 
 ## Ammunition
 
@@ -95,10 +102,19 @@ cheaper, slower answer and Heal stays the on-demand one;
 the exact values live in the item and recipe catalogs.
 
 [Noncombat perks](skill-trees.md#noncombat-and-content-access) can improve crafting efficiency.
-For instance, a perk could reduce the ingredients needed for a batch of remedies.
-Show the adjusted requirements at the station
-and use the same quantities when checking and consuming ingredients.
+The catalog `CraftingCost` modifier scales the ingredients one batch consumes:
+the authored quantity is multiplied by the confirmed perk factor,
+fractional ingredients are conserved (rounded down),
+and every batch still pays at least one of each ingredient.
+That floor keeps batches finite and payable even under a maximum-saving perk,
+and a quantity-one ingredient is never reduced.
+One shared calculation produces the need shown at the station,
+the craftable-batch count, and the amount consumed,
+so display, affordability, and payment agree at exact boundaries.
+The recipe definition itself is never rewritten.
 The effect is deterministic so the player can plan supplies before leaving camp.
+Recipes that want the savings to bite author ingredient quantities above one
+(see [the recipe authoring guidance](gameplay-data.md#add-a-recipe)).
 
 ## Utility items
 

@@ -770,6 +770,68 @@ fn skill_inspect_references_fail_content_validation_without_their_perk() {
 }
 
 #[test]
+fn recipe_skill_requirements_fail_content_validation() {
+    // Read the shipped perk and its cap from the catalog so retuning the
+    // graph cannot silently change what "impossible" means here.
+    let known = test_skills()
+        .skills
+        .first()
+        .expect("the shipped graph defines a perk");
+    let known_id = known.id.to_string();
+    let above_cap =
+        u8::try_from(known.max_rank() + 1).expect("the shipped rank cap fits a rank byte");
+    let recipe_with_requirement = |skill_id: &str, minimum_rank: u8| {
+        // Appended to the shipped catalog so backgrounds keep their recipes.
+        append_entry(
+            include_str!("../../data/recipes/catalog.recipe.ron"),
+            &format!(
+                r#"
+    (
+        id: "gated_pouch",
+        station: CraftingStation,
+        ingredients: [(item: "scrap", quantity: 1)],
+        output: (item: "methane_pouch", quantity: 1),
+        requires_skill: Some((id: "{skill_id}", minimum_rank: {minimum_rank})),
+    ),
+"#
+            ),
+        )
+    };
+    let cases: [(String, u8); 3] = [
+        ("missing_perk".to_owned(), 1),
+        (known_id.clone(), 0),
+        (known_id.clone(), above_cap),
+    ];
+    for (skill_id, minimum_rank) in cases {
+        let temp = TempDataRoot::copy_shipped("recipe-skill-requirement");
+        // Authored as RON text because the CLI path reads files, not parsed data.
+        std::fs::write(
+            temp.path().join("recipes/catalog.recipe.ron"),
+            recipe_with_requirement(&skill_id, minimum_rank),
+        )
+        .expect("recipe catalog writes");
+        let error = validate_data_root(temp.path())
+            .expect_err("an invalid skill requirement must fail validation");
+        assert!(
+            error.starts_with("recipes/catalog.recipe.ron: "),
+            "unexpected error: {error}"
+        );
+        assert!(
+            error.contains("gated_pouch") && error.contains(&skill_id),
+            "the error must name the recipe and skill: {error}"
+        );
+    }
+
+    let temp = TempDataRoot::copy_shipped("recipe-skill-requirement-valid");
+    std::fs::write(
+        temp.path().join("recipes/catalog.recipe.ron"),
+        recipe_with_requirement(&known_id, 1),
+    )
+    .expect("recipe catalog writes");
+    validate_data_root(temp.path()).expect("a requirement the perk can meet validates");
+}
+
+#[test]
 fn inn_infestation_roster_derives_from_authored_placements_and_rejects_substitutes() {
     use std::collections::BTreeSet;
 

@@ -659,6 +659,11 @@ enum JumpGait {
 enum FissureJumpExpectation {
     LandsOnShelf(crate::world::training_ground::SurfaceRect),
     FallsToCatchFloor(crate::world::training_ground::SurfaceRect),
+    /// Either clears onto the landing bank or drops into the catch floor (never wedges on the lip).
+    LandsOnShelfOrCatchFloor {
+        landing: crate::world::training_ground::SurfaceRect,
+        gap: crate::world::training_ground::SurfaceRect,
+    },
 }
 
 struct FissureJumpCase {
@@ -674,16 +679,11 @@ struct FissureJumpCase {
 ///
 /// Each row places the player on the approach bank, drives a real jump
 /// along its heading, and asserts the grounded landing against the same
-/// authored zones gameplay crediting uses. Triggers stay near the lips,
-/// where a player aiming for the crossing actually jumps.
-/// An early wide sprint takeoff is deliberately absent:
-/// it wedges on the east lip instead of falling to the catch floor (#840).
+/// authored zones gameplay crediting uses. Early wide sprint takeoffs
+/// guard against the #840 east-lip wall wedge.
 fn check_fissure_jump_range(app: &mut App) {
-    use crate::{
-        player::PLAYER_GROUND_OFFSET,
-        world::training_ground::{NARROW_CROSSING, WIDE_CROSSING, is_below_shelf_rim},
-    };
-    use FissureJumpExpectation::{FallsToCatchFloor, LandsOnShelf};
+    use crate::world::training_ground::{NARROW_CROSSING, WIDE_CROSSING};
+    use FissureJumpExpectation::{FallsToCatchFloor, LandsOnShelf, LandsOnShelfOrCatchFloor};
 
     let narrow = NARROW_CROSSING.centerline_z;
     let wide = WIDE_CROSSING.centerline_z;
@@ -739,6 +739,25 @@ fn check_fissure_jump_range(app: &mut App) {
             expectation: LandsOnShelf(WIDE_CROSSING.landing),
         },
         FissureJumpCase {
+            label: "wide sprint jump early takeoff near lip does not wedge (#840)",
+            start_xz: Vec2::new(-41.0, wide),
+            jump_trigger_x: -35.0,
+            heading: east,
+            gait: JumpGait::Sprint,
+            expectation: LandsOnShelfOrCatchFloor {
+                landing: WIDE_CROSSING.landing,
+                gap: WIDE_CROSSING.gap,
+            },
+        },
+        FissureJumpCase {
+            label: "wide sprint jump early takeoff mid-runup falls cleanly to catch floor",
+            start_xz: Vec2::new(-41.0, wide),
+            jump_trigger_x: -36.5,
+            heading: east,
+            gait: JumpGait::Sprint,
+            expectation: FallsToCatchFloor(WIDE_CROSSING.gap),
+        },
+        FissureJumpCase {
             label: "wide running jump falls short",
             start_xz: Vec2::new(-41.0, wide),
             jump_trigger_x: -33.5,
@@ -763,30 +782,46 @@ fn check_fissure_jump_range(app: &mut App) {
             case.heading,
             case.gait,
         );
-        let feet = landed - Vec3::Y * PLAYER_GROUND_OFFSET;
-        match case.expectation {
-            LandsOnShelf(zone) => {
-                assert!(
-                    zone.contains_xz(landed.xz()),
-                    "{}: jump must land in its bank zone, landed at {landed}",
-                    case.label
-                );
-                assert!(
-                    !is_below_shelf_rim(feet),
-                    "{}: jump must finish at shelf elevation, landed at {landed}",
-                    case.label
-                );
-            }
-            FallsToCatchFloor(gap) => {
+        assert_fissure_landing(case.label, landed, case.expectation);
+    }
+}
+
+fn assert_fissure_landing(label: &str, landed: Vec3, expectation: FissureJumpExpectation) {
+    use crate::{player::PLAYER_GROUND_OFFSET, world::training_ground::is_below_shelf_rim};
+    use FissureJumpExpectation::{FallsToCatchFloor, LandsOnShelf, LandsOnShelfOrCatchFloor};
+
+    let feet = landed - Vec3::Y * PLAYER_GROUND_OFFSET;
+    match expectation {
+        LandsOnShelf(zone) => {
+            assert!(
+                zone.contains_xz(landed.xz()),
+                "{label}: jump must land in its bank zone, landed at {landed}"
+            );
+            assert!(
+                !is_below_shelf_rim(feet),
+                "{label}: jump must finish at shelf elevation, landed at {landed}"
+            );
+        }
+        FallsToCatchFloor(gap) => {
+            assert!(
+                gap.contains_xz(landed.xz()),
+                "{label}: missed jump must land in the catch floor, landed at {landed}"
+            );
+            assert!(
+                is_below_shelf_rim(feet),
+                "{label}: missed jump must drop below the shelf rim, landed at {landed}"
+            );
+        }
+        LandsOnShelfOrCatchFloor { landing, gap } => {
+            if is_below_shelf_rim(feet) {
                 assert!(
                     gap.contains_xz(landed.xz()),
-                    "{}: missed jump must land in the catch floor, landed at {landed}",
-                    case.label
+                    "{label}: missed jump must land in the catch floor, landed at {landed}"
                 );
+            } else {
                 assert!(
-                    is_below_shelf_rim(feet),
-                    "{}: missed jump must drop below the shelf rim, landed at {landed}",
-                    case.label
+                    landing.contains_xz(landed.xz()),
+                    "{label}: cleared jump must land in its bank zone, landed at {landed}"
                 );
             }
         }
@@ -799,7 +834,8 @@ fn check_fissure_jump_range(app: &mut App) {
 /// is reached by walking or jumping, never by teleporting:
 /// miss the narrow jump early, walk out of the fissure and back,
 /// clear the narrow end, follow the far bank, miss the wide jump
-/// at a run, recover the same way, sprint-jump back across,
+/// at a run, recover the same way, miss the wide sprint jump early
+/// without wedging (#840), recover again, sprint-jump back across,
 /// and walk the route toward the Barracks hatch.
 fn drive_continuous_training_route(app: &mut App) {
     use crate::{
@@ -813,6 +849,7 @@ fn drive_continuous_training_route(app: &mut App) {
     const NARROW_EARLY_TRIGGER_X_M: f32 = -21.0;
     const NARROW_LIP_TRIGGER_X_M: f32 = -23.8;
     const WIDE_RUN_TRIGGER_X_M: f32 = -33.5;
+    const WIDE_EARLY_SPRINT_TRIGGER_X_M: f32 = -35.0;
     const WIDE_SPRINT_TRIGGER_X_M: f32 = -33.7;
     const APPROACH_X_M: f32 = -19.5;
     const WIDE_RUNUP_X_M: f32 = -41.0;
@@ -866,18 +903,16 @@ fn drive_continuous_training_route(app: &mut App) {
             && is_below_shelf_rim(wide_miss - Vec3::Y * PLAYER_GROUND_OFFSET),
         "running jump must fall short into the wide fissure, landed at {wide_miss}"
     );
-    prepare_jump_gait(app, JumpGait::Walk, false);
-    walk_out_return_slope(app);
-    walk_grounded_route(
-        app,
-        &[
-            Vec2::new(FAR_BANK_X_M, -9.5),
-            Vec2::new(FAR_BANK_X_M, narrow_z),
-            Vec2::new(FAR_BANK_X_M, wide_z),
-            Vec2::new(WIDE_RUNUP_X_M, wide_z),
-        ],
-        MIN_SHELF_Y_M,
+    return_to_wide_runup(app, MIN_SHELF_Y_M);
+    prepare_jump_gait(app, JumpGait::Sprint, false);
+    let wide_early_miss =
+        jump_from_current_position(app, WIDE_EARLY_SPRINT_TRIGGER_X_M, east, JumpGait::Sprint);
+    assert!(
+        WIDE_CROSSING.gap.contains_xz(wide_early_miss.xz())
+            && is_below_shelf_rim(wide_early_miss - Vec3::Y * PLAYER_GROUND_OFFSET),
+        "early sprint jump must fall short into the wide fissure, landed at {wide_early_miss}"
     );
+    return_to_wide_runup(app, MIN_SHELF_Y_M);
     prepare_jump_gait(app, JumpGait::Sprint, false);
     let wide_land =
         jump_from_current_position(app, WIDE_SPRINT_TRIGGER_X_M, east, JumpGait::Sprint);
@@ -896,6 +931,26 @@ fn drive_continuous_training_route(app: &mut App) {
             Vec2::new(-3.2, -10.15),
         ],
         MIN_SHELF_Y_M,
+    );
+}
+
+fn return_to_wide_runup(app: &mut App, min_shelf_y: f32) {
+    use crate::world::training_ground::{NARROW_CROSSING, WIDE_CROSSING};
+
+    const FAR_BANK_X_M: f32 = -39.5;
+    const WIDE_RUNUP_X_M: f32 = -41.0;
+
+    prepare_jump_gait(app, JumpGait::Walk, false);
+    walk_out_return_slope(app);
+    walk_grounded_route(
+        app,
+        &[
+            Vec2::new(FAR_BANK_X_M, -9.5),
+            Vec2::new(FAR_BANK_X_M, NARROW_CROSSING.centerline_z),
+            Vec2::new(FAR_BANK_X_M, WIDE_CROSSING.centerline_z),
+            Vec2::new(WIDE_RUNUP_X_M, WIDE_CROSSING.centerline_z),
+        ],
+        min_shelf_y,
     );
 }
 
