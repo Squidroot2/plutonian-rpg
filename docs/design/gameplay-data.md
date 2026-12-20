@@ -294,6 +294,9 @@ The optional `conditions` list defaults to empty (unconditional)
 and may require `Stationary`, `Aiming`, `WeaponHandedness(...)`, or `WeaponKind(...)`;
 all listed conditions must hold,
 and repeated or conflicting weapon conditions are rejected.
+`CraftingCost` modifiers are the exception:
+crafting evaluates no action facts,
+so conditions on that target are rejected instead of being silently ignored.
 The supported targets are `MeleeDamage`, `MeleeReach`, `RangedDamage`, `RangedSpread`, `PowerCost`, `MovementSpeed`, and `CraftingCost`;
 a percent must be non-zero and within the modifier bounds
 (`MIN_MODIFIER_PERCENT`/`MAX_MODIFIER_PERCENT`

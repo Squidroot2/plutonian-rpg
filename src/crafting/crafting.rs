@@ -292,7 +292,7 @@ impl Plugin for CraftingPlugin {
 mod tests {
     use super::*;
     use crate::{
-        content::{test_items, test_recipes},
+        content::{Skills, test_items, test_recipes},
         player::PlayerWorldExt as _,
         test_app::{base_app, finish_app, spawn_player},
     };
@@ -550,13 +550,51 @@ mod tests {
         }
     }
 
+    fn confirm_rank(app: &mut App, skills: &Skills, rank: u8) {
+        let ranks = SkillRanks::default().with_rank(ContentId::new("artisan"), rank);
+        let modifiers =
+            SkillModifiers::derive(skills, &ranks).expect("confirmed fixture ranks derive");
+        let world = app.world_mut();
+        *world.actor_data_mut::<SkillRanks>() = ranks;
+        *world.actor_data_mut::<SkillModifiers>() = modifiers;
+    }
+
+    fn stock_scrap(app: &mut App, scrap: u32) {
+        let mut bag = Inventory::default();
+        if scrap > 0 {
+            assert!(bag.add(ItemKind::Scrap, scrap, crate::content::test_items()));
+        }
+        app.world_mut().set_player_data(bag);
+    }
+
+    fn craft(app: &mut App, recipe: ContentId, amount: CraftAmount) {
+        app.world_mut().trigger(CraftRequest { recipe, amount });
+        app.world_mut().flush();
+    }
+
+    fn bag_count(app: &App, item: ItemKind) -> u32 {
+        app.world().actor_data::<Inventory>().count(item)
+    }
+
+    fn batches(app: &App, recipes: &Recipes, id: ContentId) -> u32 {
+        let world = app.world();
+        craftable_count(
+            recipes.get(id).expect("fixture recipe"),
+            world.actor_data::<Inventory>(),
+            Some(world.actor_data::<SkillModifiers>()),
+        )
+    }
+
+    fn craft_events(app: &App) -> Vec<(ItemKind, u32)> {
+        app.world().resource::<Crafts>().0.clone()
+    }
+
     #[test]
     fn perk_gate_and_ingredient_savings_agree_at_every_cost_boundary() {
         use crate::{
             attributes::{AttributeAllocationDraft, AttributeId, AttributeRanks},
-            content::Skills,
             level::Level,
-            skills::{SkillModifiers, SkillRanks},
+            skills::SkillRanks,
         };
 
         const ARTISAN: ContentId = ContentId::new("artisan");
@@ -588,40 +626,6 @@ mod tests {
             .set(GameState::Crafting);
         app.update();
 
-        fn confirm(app: &mut App, skills: &Skills, rank: u8) {
-            let ranks = SkillRanks::default().with_rank(ContentId::new("artisan"), rank);
-            let modifiers =
-                SkillModifiers::derive(skills, &ranks).expect("confirmed fixture ranks derive");
-            let world = app.world_mut();
-            *world.actor_data_mut::<SkillRanks>() = ranks;
-            *world.actor_data_mut::<SkillModifiers>() = modifiers;
-        }
-        fn stock(app: &mut App, scrap: u32) {
-            let mut bag = Inventory::default();
-            if scrap > 0 {
-                assert!(bag.add(ItemKind::Scrap, scrap, crate::content::test_items()));
-            }
-            app.world_mut().set_player_data(bag);
-        }
-        fn craft(app: &mut App, recipe: ContentId, amount: CraftAmount) {
-            app.world_mut().trigger(CraftRequest { recipe, amount });
-            app.world_mut().flush();
-        }
-        fn counts(app: &App, item: ItemKind) -> u32 {
-            app.world().actor_data::<Inventory>().count(item)
-        }
-        fn batches(app: &App, recipes: &Recipes, id: ContentId) -> u32 {
-            let world = app.world();
-            craftable_count(
-                recipes.get(id).expect("fixture recipe"),
-                world.actor_data::<Inventory>(),
-                Some(world.actor_data::<SkillModifiers>()),
-            )
-        }
-        fn events(app: &App) -> Vec<(ItemKind, u32)> {
-            app.world().resource::<Crafts>().0.clone()
-        }
-
         let world = app.world_mut();
         world.actor_data_mut::<KnownRecipes>().learn(PLAIN);
         world.actor_data_mut::<KnownRecipes>().learn(GATED);
@@ -629,35 +633,35 @@ mod tests {
         // Ordinary build: below the catalog cost nothing is consumed, and
         // the failed attempt credits nothing; stocking the exact catalog
         // cost makes the retry succeed at that cost.
-        confirm(&mut app, &skills, 0);
-        stock(&mut app, 3);
+        confirm_rank(&mut app, &skills, 0);
+        stock_scrap(&mut app, 3);
         assert_eq!(batches(&app, &recipes, PLAIN), 0);
         craft(&mut app, PLAIN, CraftAmount::One);
-        assert_eq!(counts(&app, ItemKind::Scrap), 3);
-        assert_eq!(counts(&app, POUCH), 0);
-        assert!(events(&app).is_empty());
-        stock(&mut app, 4);
+        assert_eq!(bag_count(&app, ItemKind::Scrap), 3);
+        assert_eq!(bag_count(&app, POUCH), 0);
+        assert!(craft_events(&app).is_empty());
+        stock_scrap(&mut app, 4);
         assert_eq!(batches(&app, &recipes, PLAIN), 1);
         craft(&mut app, PLAIN, CraftAmount::One);
-        assert_eq!(counts(&app, ItemKind::Scrap), 0);
-        assert_eq!(counts(&app, POUCH), 1);
-        assert_eq!(events(&app), vec![(POUCH, 1)]);
+        assert_eq!(bag_count(&app, ItemKind::Scrap), 0);
+        assert_eq!(bag_count(&app, POUCH), 1);
+        assert_eq!(craft_events(&app), vec![(POUCH, 1)]);
 
         // Rank one conserves a quarter of the four-scrap cost: two scrap
         // is below the effective boundary, three is exact.
-        confirm(&mut app, &skills, 1);
-        stock(&mut app, 2);
+        confirm_rank(&mut app, &skills, 1);
+        stock_scrap(&mut app, 2);
         assert_eq!(batches(&app, &recipes, PLAIN), 0);
         craft(&mut app, PLAIN, CraftAmount::One);
-        assert_eq!(counts(&app, ItemKind::Scrap), 2);
-        assert_eq!(counts(&app, POUCH), 0);
-        assert_eq!(events(&app), vec![(POUCH, 1)]);
-        stock(&mut app, 3);
+        assert_eq!(bag_count(&app, ItemKind::Scrap), 2);
+        assert_eq!(bag_count(&app, POUCH), 0);
+        assert_eq!(craft_events(&app), vec![(POUCH, 1)]);
+        stock_scrap(&mut app, 3);
         assert_eq!(batches(&app, &recipes, PLAIN), 1);
         craft(&mut app, PLAIN, CraftAmount::One);
-        assert_eq!(counts(&app, ItemKind::Scrap), 0);
-        assert_eq!(counts(&app, POUCH), 1);
-        assert_eq!(events(&app), vec![(POUCH, 1), (POUCH, 1)]);
+        assert_eq!(bag_count(&app, ItemKind::Scrap), 0);
+        assert_eq!(bag_count(&app, POUCH), 1);
+        assert_eq!(craft_events(&app), vec![(POUCH, 1), (POUCH, 1)]);
 
         // Below the gated recipe's confirmed rank nothing crafts — and a
         // rest draft proposing that rank unlocks nothing either, because
@@ -674,22 +678,22 @@ mod tests {
             .buy_skill(&skills, ARTISAN)
             .expect("the second rank is affordable in the draft");
         assert_eq!(draft.proposed_skill_rank(ARTISAN), 2);
-        stock(&mut app, 10);
+        stock_scrap(&mut app, 10);
         craft(&mut app, GATED, CraftAmount::All);
-        assert_eq!(counts(&app, ItemKind::Scrap), 10);
-        assert_eq!(counts(&app, POUCH), 0);
-        assert_eq!(events(&app).len(), 2);
+        assert_eq!(bag_count(&app, ItemKind::Scrap), 10);
+        assert_eq!(bag_count(&app, POUCH), 0);
+        assert_eq!(craft_events(&app).len(), 2);
 
         // At the confirmed rank the gate opens and bulk crafting stops at
         // the effective-cost boundary, preserving the leftover scrap and
         // crediting only the actual output.
-        confirm(&mut app, &skills, 2);
-        stock(&mut app, 5);
+        confirm_rank(&mut app, &skills, 2);
+        stock_scrap(&mut app, 5);
         assert_eq!(batches(&app, &recipes, GATED), 2);
         craft(&mut app, GATED, CraftAmount::All);
-        assert_eq!(counts(&app, ItemKind::Scrap), 1);
-        assert_eq!(counts(&app, POUCH), 2);
-        assert_eq!(events(&app).last(), Some(&(POUCH, 2)));
+        assert_eq!(bag_count(&app, ItemKind::Scrap), 1);
+        assert_eq!(bag_count(&app, POUCH), 2);
+        assert_eq!(craft_events(&app).last(), Some(&(POUCH, 2)));
 
         // Insufficient capacity rolls the whole batch back: inventory and
         // credit are exactly as before the attempt.
@@ -701,17 +705,17 @@ mod tests {
         app.world_mut().set_player_data(full);
         craft(&mut app, GATED, CraftAmount::All);
         assert_eq!(app.world().actor_data::<Inventory>(), &before);
-        assert_eq!(events(&app).len(), 3);
+        assert_eq!(craft_events(&app).len(), 3);
 
         // Even a maximum-saving rank pays one ingredient per batch, so
         // bulk crafting stays finite and payable.
-        confirm(&mut app, &skills, 3);
-        stock(&mut app, 3);
+        confirm_rank(&mut app, &skills, 3);
+        stock_scrap(&mut app, 3);
         assert_eq!(batches(&app, &recipes, GATED), 3);
         craft(&mut app, GATED, CraftAmount::All);
-        assert_eq!(counts(&app, ItemKind::Scrap), 0);
-        assert_eq!(counts(&app, POUCH), 3);
-        assert_eq!(events(&app).last(), Some(&(POUCH, 3)));
+        assert_eq!(bag_count(&app, ItemKind::Scrap), 0);
+        assert_eq!(bag_count(&app, POUCH), 3);
+        assert_eq!(craft_events(&app).last(), Some(&(POUCH, 3)));
 
         // The shared recipe definitions are never rewritten by savings.
         for id in [PLAIN, GATED] {

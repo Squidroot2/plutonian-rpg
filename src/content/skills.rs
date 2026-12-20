@@ -253,6 +253,13 @@ impl SkillEffect {
                 definition.target
             ));
         }
+        // Crafting evaluates no action facts, so a conditional CraftingCost
+        // modifier could never apply; reject it rather than ignore it.
+        if *target == SkillModifierTarget::CraftingCost && !conditions.is_empty() {
+            return Err(format!(
+                "skill {skill} rank {rank} CraftingCost modifiers cannot have conditions"
+            ));
+        }
         validate_conditions(skill, rank, conditions)
     }
 }
@@ -865,6 +872,11 @@ mod tests {
                 SkillModifierTarget::PowerCost,
                 ModifierPolicy::Additive,
             )
+            .modifier_group(
+                "crafting_cost",
+                SkillModifierTarget::CraftingCost,
+                ModifierPolicy::Additive,
+            )
             .skill(
                 SkillBuilder::new("alpha")
                     .position(0.0, 3.0)
@@ -1231,6 +1243,18 @@ mod tests {
                     };
                 },
                 &["alpha", "movement_speed", "MeleeDamage", "MovementSpeed"],
+            ),
+            (
+                "a conditional CraftingCost modifier",
+                |skills| {
+                    test_skill_mut(skills, "alpha").ranks[0].effects[0] = SkillEffect::Modifier {
+                        target: SkillModifierTarget::CraftingCost,
+                        group: ContentId::new("crafting_cost"),
+                        percent: -10,
+                        conditions: vec![SkillCondition::Stationary],
+                    };
+                },
+                &["alpha", "rank 1", "CraftingCost", "cannot have conditions"],
             ),
             (
                 "repeated condition on one modifier",
