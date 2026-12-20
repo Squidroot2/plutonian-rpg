@@ -109,6 +109,11 @@ while plain **Sleep** leaves your saved checkpoint unchanged.
 
 ## Nivalis and the beacon
 
+As you leave your tent,
+look for [the two pale stripes inside the doorway](../images/nivalis-exit.png).
+They continue [over the roof](../images/nivalis-home.png),
+so you can pick out your tent from across the courtyard.
+
 Speak to Nemi and choose **I'm here to help** for directions.
 Follow the luminous blue waystones toward the cavern and collect the power core from its plinth.
 The core is a protected quest item and cannot be dropped.
@@ -119,8 +124,9 @@ or moving through topics with Menu Up and Menu Down and pressing Menu Action.
 
 The sealed hatch at the Old Relay northwest of the beacon can be inspected to add that quest.
 Restoring the beacon also adds it if you missed the hatch.
-Restoring the beacon also opens **Rest Before the Relay**:
-head back to the cot in your starting tent and sleep there before descending.
+Relighting the beacon starts [**Rest Before the Relay**](../images/nivalis-rest.png).
+Head northeast from the beacon to [the striped tent](../images/nivalis-return.png)
+and sleep at your cot before descending.
 Resting heals you before the unknown below;
 either sleep choice completes the quest,
 but only **Sleep and Save** writes a checkpoint,
@@ -158,7 +164,8 @@ Nemi then asks you to greet each member of the caravan once they have settled in
 beginning **Greet the Caravan** — choose **Greetings** with Isera, Vey, Tovan, and Orla, in any order.
 Once the caravan returns home, greet Tovan at his workshop to begin **Mycelium for the Workshop**.
 He asks for five Mycelium samples.
-Bring five Mycelium in your backpack to Tovan in the tall-roofed workshop southwest of the beacon.
+Bring five Mycelium in your backpack to Tovan in the workshop southwest of the beacon.
+Look for [the two exhaust stacks on the tall roof](../images/nivalis-workshop.png).
 He buys the five samples for scrip and opens his workshop supplies for trade.
 Once the caravan has parked, Isera can also send you on **The Second Light**.
 You can also walk up in front of either parked caravan Vellik's head and press **E** (your Interact control) to pet it.
@@ -191,7 +198,9 @@ After Tovan opens his shop, ask him to teach you to make healing potions.
 Accepting **Learn to Craft** teaches you the recipe so it appears at crafting stations.
 Only potions you craft count toward the journal objective.
 Report back to Tovan for quest XP once you've made enough.
-Then visit Orla at her house with the hearth and accept **Learn to Cook**.
+Then visit Orla and accept **Learn to Cook**.
+Her house has [an amber hearth vent on the roof](../images/nivalis-hearth.png),
+beside the house with three blue lenses.
 Make braised worm from worm meat at a cooking pot and eat it.
 If you've already eaten that day, sleep first.
 Tell Orla how it turned out to finish the lesson.
@@ -301,6 +310,8 @@ Unequip gear before moving it from your backpack into storage.
 
 ## Weapon rack
 
+Look for [the pikes flanking the Barracks entrance](../images/nivalis-barracks.png)
+beside the family home’s broad porch.
 Press E near the weapon rack just inside the Barracks hatch to open it.
 The rack holds two weapons, one per slot,
 and racked weapons are visible in the rack.

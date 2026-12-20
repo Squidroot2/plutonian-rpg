@@ -280,6 +280,27 @@ class Shelter:
         getattr(self, self.home.name.lower())()
 
     def family(self):
+        front = -self.home.depth / 2
+        # Cantilever the porch above the family route through the doorway.
+        self.block('Porch', (0, front - 0.68, 2.76), (5.5, 1.6, 0.2), 'rust', solid=True)
+        for u in (-2.55, -1.32, 1.32, 2.55):
+            self.block('Porch rib', (u, front - 0.7, 2.88), (0.14, 1.62, 0.12), 'linen')
+            self.block('Porch clasp', (u, front - 1.49, 2.77), (0.16, 0.1, 0.32), 'alloy')
+        for side in (-1, 1):
+            u = side * 2.45
+            self.beam('Porch brace', (u, front, 1.96), (u, front - 1.27, 2.7), 0.15, 'frame')
+            self.block(
+                'Harness rail',
+                (u * 0.76, front - 0.1, 1.82),
+                (1.34, 0.21, 0.11),
+                'ochre',
+                solid=True,
+            )
+            for i in range(3):
+                strap = side * (1.41 + 0.41 * i)
+                self.block('Harness', (strap, front - 0.11, 1.42), (0.19, 0.12, 0.82), 'rust')
+                self.block('Harness clasp', (strap, front - 0.18, 1.2), (0.22, 0.05, 0.16), 'linen')
+
         self.beam('Tack rail', (-1.45, 3.16, 1.35), (1.45, 3.16, 1.35), 0.095, 'frame')
         for i, u in enumerate((-0.98, -0.31, 0.36)):
             self.beam(
@@ -290,6 +311,31 @@ class Shelter:
             )
 
     def workshop(self):
+        top = self.home.crown
+        # Staggered heat exchangers share a single roof plenum.
+        self.block('Plenum', (0.25, -0.28, top + 0.15), (2.18, 1.46, 0.32), 'frame', solid=True)
+        for u, height in ((-0.24, 0.9), (0.74, 1.65)):
+            self.block(
+                'Exhaust',
+                (u, -0.28, top + 0.3 + height / 2),
+                (0.65, 0.78, height),
+                'ochre',
+                solid=True,
+            )
+            for offset in (0, 0.23, 0.46):
+                self.block(
+                    'Cooling fin', (u, -0.28, top + height + offset), (0.86, 1.01, 0.12), 'frame'
+                )
+            self.block('Vent', (u, -0.28, top + height + 0.32), (0.57, 0.7, 0.14), 'amber')
+        self.beam(
+            'Duct',
+            (0.74, -1.35, top + 0.1),
+            (1.86, -self.home.depth / 2, self.home.shoulder),
+            0.4,
+            'ochre',
+        )
+        self.block('Intake', (0.74, -1.12, top + 0.12), (0.61, 0.73, 0.37), 'lining', solid=True)
+
         self.block('inspection bench', (2.18, 0.63, 0.47), (0.86, 1.91, 0.94), 'lining', solid=True)
         self.block('inspection surface', (2.12, 0.62, 0.98), (0.73, 1.60, 0.082), 'frame')
         for i in range(5):
@@ -307,6 +353,19 @@ class Shelter:
             )
 
     def orla(self):
+        top = self.home.crown
+        # A low hood shields the hearth louvres from the wind.
+        self.block(
+            'Hearth hood', (-0.56, -0.55, top + 0.78), (2.18, 1.41, 0.19), 'violet', solid=True
+        )
+        self.block(
+            'Hearth vent', (-0.56, -0.55, top + 0.35), (1.68, 1.02, 0.72), 'frame', solid=True
+        )
+        for height in (0.21, 0.49):
+            self.block('Hearth louvre', (-0.56, -0.55, top + height), (1.72, 1.06, 0.095), 'amber')
+        for u in (-1.33, 0.21):
+            self.block('Hood support', (u, -1.09, top + 0.36), (0.15, 0.12, 0.72), 'violet')
+
         self.block(
             'Woven wall hanging', (1.45, 2.66, 1.46), (0.91, 0.055, 1.07), 'violet', angle=-0.46
         )
@@ -322,6 +381,23 @@ class Shelter:
         self.cup('Fired stone saucer', (-0.33, 2.26, 0.69), 0.17, 0.028, 'ochre')
 
     def keeper(self):
+        # A bank of beacon optics above the narrow hatch.
+        top = self.home.crown
+        self.block('Lens cradle', (0.20, -0.32, top + 0.19), (1.69, 0.57, 0.4), 'alloy', solid=True)
+        for i in (-1, 0, 1):
+            u = 0.20 + i * 0.53
+            height = top + (0.93 if i == 0 else 0.55)
+            self.block(
+                'Lens mount',
+                (u, -0.32, (top + height) / 2),
+                (0.2, 0.32, height - top),
+                'frame',
+                solid=True,
+            )
+            housing = self.cup('Lens rim', (u, -0.32, height), 0.34, 0.46, 'alloy', 0.29)
+            housing.rotation_euler = (math.pi / 2, 0, self.angle)
+            self.crystal('Lens', (u, -0.55, height), (0.22, 0.12, 0.22), 'blue')
+
         for i in range(3):
             self.cup(
                 f'Spare beacon lens housing {i}',
@@ -341,6 +417,31 @@ class Shelter:
         self.beam('Relief inlay', (0.75, 2.03, 1.39), (0.75, 2.03, 1.89), 0.049, 'teal')
 
     def barracks(self):
+        front = -self.home.depth / 2
+        for side in (-1, 1):
+            u = side * 1.95
+            self.block(
+                'Guard plate', (u, front - 0.08, 1.56), (1.76, 0.2, 2.94), 'frame', solid=True
+            )
+            for edge in (-0.67, 0.67):
+                self.block(
+                    'Armour rib',
+                    (u + edge, front - 0.2, 1.73),
+                    (0.32, 0.21, 3.28),
+                    'lining',
+                    solid=True,
+                )
+            for height in (0.45, 2.65):
+                self.block('Armour band', (u, front - 0.21, height), (1.68, 0.19, 0.35), 'lining')
+            for offset in (-0.27, 0.27):
+                self.block(
+                    'Watch pike', (u + offset, front - 0.22, 1.36), (0.075, 0.07, 1.52), 'ochre'
+                )
+                self.crystal(
+                    'Pike head', (u + offset, front - 0.24, 2.14), (0.17, 0.09, 0.31), 'alloy'
+                )
+            self.block('Pike retainer', (u, front - 0.27, 1.26), (1.15, 0.08, 0.12), 'lining')
+
         # Side-wall rail beside the hatch. Each fork holds the grip, so even
         # the short blade sits at the same reach as the two polearms.
         self.block(
@@ -370,6 +471,8 @@ def build():
         'basalt': bpy.data.materials['Basalt'],
         'amber': bpy.data.materials['Amber habitation'],
         'blue': bpy.data.materials['Trail phosphor'],
+        'alloy': bpy.data.materials.get('Village pale alloy')
+        or material('Village pale alloy', (0.43, 0.5, 0.51), emission=0.055, metal=0.38),
         'work light': bpy.data.materials.get('Barracks amber glass')
         or material('Barracks amber glass', (0.94, 0.53, 0.22), emission=1.25),
     }

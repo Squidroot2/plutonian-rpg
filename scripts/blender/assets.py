@@ -1093,6 +1093,41 @@ def starting_tent():
         beam('roof collar', roof_base[edge], roof_base[following], 0.18, frame)
     shell_panel('roof crown', roof_top, roof_top_inside, basalt, lining)
 
+    # Carry the same pair of pale bands from the departure view across the roof.
+    # Each row runs from the hatch side of a band to the edge of its facet.
+    porcelain = material('Shelter pale ceramic', (0.68, 0.78, 0.74), emission=0.09)
+
+    def band(name, rows, reverse):
+        vertices = [point for row in rows for point in row]
+        faces = [(i, i + 1, i + 3, i + 2) for i in range(0, len(vertices) - 2, 2)]
+        if reverse:
+            faces = [face[::-1] for face in faces]
+        mesh('Starting tent ' + name, vertices, faces, porcelain)
+
+    for side in (-1, 1):
+        for inset in (-0.012, wall_thickness + 0.012):
+            rows = []
+            for height, inner in [
+                (0, 1.02),
+                (opening_shoulder, 1.02),
+                (opening_top, 0.76),
+                (shoulder_height, 0.76),
+            ]:
+                outer = (radius_at(height) - max(inset, 0)) * corner
+                rows.append([hatch_point(side * y, height, inset) for y in (inner, outer)])
+            band('hatch band', rows, (side > 0) == (inset < 0))
+
+        rows = []
+        for ring, index, inner in [
+            (roof_base, 0, 0.76),
+            (roof_top, 0, 0.15),
+            (roof_top, 3, 0.15),
+            (roof_base, 3, 0.76),
+        ]:
+            x, y, z = ring[index]
+            rows.append([(x, side * width, z + 0.014) for width in (inner, abs(y))])
+        band('roof band', rows, side > 0)
+
     inner_base = octagon(base_radius - wall_thickness - 0.035, 0.1)
     inner_shoulder = octagon(shoulder_radius - wall_thickness - 0.035, shoulder_height - 0.08)
     for edge in range(8):
