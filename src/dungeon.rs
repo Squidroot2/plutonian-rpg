@@ -1,10 +1,13 @@
 use crate::{
     GameState,
     combat::Dead,
+    content::{ContentId, Skills},
     dialogue::{Dialogue, DialogueCatalog, DialogueRegistry, NoticeId},
+    interaction::{HATCH_INTERACTION_OFFSET, SkillInspect},
     loading::{GameAssets, spawn_static_scenes},
     player::Player,
     quest::{QuestAction, QuestJournal},
+    skills::HasSkill,
     world::{
         Area, AreaInstance, AreaMember, SessionEntity, SpawnAreaContent,
         transfer::{Arrival, Transfer},
@@ -28,16 +31,38 @@ pub(crate) const LANDING_CAMERA_PITCH: f32 = 0.22;
 const GATE_LIFT: f32 = 3.9;
 
 // Match the Old Relay notice IDs in data/dialogue/catalog.dialogue.ron.
+pub(crate) const HATCH_MARKINGS: NoticeId = NoticeId("old_relay.hatch_markings");
 pub(crate) const SEALED_HATCH: NoticeId = NoticeId("old_relay.sealed_hatch");
 pub(crate) const ARCHIVE_GATE_OPEN: NoticeId = NoticeId("old_relay.archive_gate_open");
 pub(crate) const HATCH_OBSTRUCTED: NoticeId = NoticeId("old_relay.hatch_obstructed");
 pub(crate) const ARCHIVE_LOG: NoticeId = NoticeId("old_relay.survey_log");
 pub(crate) const RELAY_NOTICES: &[NoticeId] = &[
+    HATCH_MARKINGS,
     SEALED_HATCH,
     ARCHIVE_GATE_OPEN,
     HATCH_OBSTRUCTED,
     ARCHIVE_LOG,
 ];
+
+/// The optional inspection on the sealed hatch: a qualified explorer can
+/// read the survey markings cut into its rim before using the hatch
+/// itself. The clue names no reward and records no quest progress, and
+/// the hatch's own inspect/enter route stays available afterwards.
+pub(crate) const HATCH_INSPECT: SkillInspect = SkillInspect {
+    area: Area::Surface,
+    height: HATCH_INTERACTION_OFFSET,
+    label: "Inspect hatch markings",
+    requires: HasSkill {
+        id: ContentId::new("gatherer"),
+        minimum_rank: 1,
+    },
+    notice: HATCH_MARKINGS,
+};
+
+/// Check every code-authored skill inspection against the Orbit catalog.
+pub(crate) fn validate_skill_inspects(catalog: &Skills) -> Result<(), String> {
+    HATCH_INSPECT.validate(catalog)
+}
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum DungeonTarget {
@@ -237,32 +262,34 @@ fn spawn_relay_fixtures(
         if area != requested {
             continue;
         }
-        commands
-            .spawn((
-                SessionEntity,
-                target,
-                Name::new(name),
-                Transform::from_translation(anchor),
-                Visibility::default(),
-            ))
-            .with_children(|hatch| {
-                let lid = meshes.add(Cylinder::new(1.02, 0.14));
-                hatch.spawn((
-                    Mesh3d(lid),
-                    MeshMaterial3d(alloy.clone()),
-                    Transform::from_xyz(0.0, 0.07, 0.0),
-                ));
-                hatch.spawn((
-                    Mesh3d(meshes.add(Torus::new(0.82, 0.9))),
-                    MeshMaterial3d(cyan.clone()),
-                    Transform::from_xyz(0.0, 0.14, 0.0),
-                ));
-                hatch.spawn((
-                    Mesh3d(meshes.add(Cuboid::new(0.22, 0.12, 0.78))),
-                    MeshMaterial3d(alloy.clone()),
-                    Transform::from_xyz(0.0, 0.15, 0.0),
-                ));
-            });
+        let mut fixture = commands.spawn((
+            SessionEntity,
+            target,
+            Name::new(name),
+            Transform::from_translation(anchor),
+            Visibility::default(),
+        ));
+        if target == DungeonTarget::Hatch {
+            fixture.insert(HATCH_INSPECT);
+        }
+        fixture.with_children(|hatch| {
+            let lid = meshes.add(Cylinder::new(1.02, 0.14));
+            hatch.spawn((
+                Mesh3d(lid),
+                MeshMaterial3d(alloy.clone()),
+                Transform::from_xyz(0.0, 0.07, 0.0),
+            ));
+            hatch.spawn((
+                Mesh3d(meshes.add(Torus::new(0.82, 0.9))),
+                MeshMaterial3d(cyan.clone()),
+                Transform::from_xyz(0.0, 0.14, 0.0),
+            ));
+            hatch.spawn((
+                Mesh3d(meshes.add(Cuboid::new(0.22, 0.12, 0.78))),
+                MeshMaterial3d(alloy.clone()),
+                Transform::from_xyz(0.0, 0.15, 0.0),
+            ));
+        });
     }
 
     if requested == Area::Surface {

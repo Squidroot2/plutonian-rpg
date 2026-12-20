@@ -1,13 +1,16 @@
 //! Desktop coverage for the shipped outpost and the rendered death screen.
-use super::{SmokeCommands, capture, input::ui_pointer_location};
+use super::{SmokeCommands, capture, input::ui_pointer_location, inventory::walk};
 use crate::{
     camera::Orbit,
     combat::{Dead, Hit},
     combat_feedback::DeathAnimation,
     content::ContentId,
+    dialogue::Dialogue,
+    dungeon::{HATCH, HATCH_INSPECT},
     interaction::{InteractionTarget, Nearby},
     player::Player,
     save::RunSave,
+    skills::SkillRanks,
     ui::death_screen::ContinueAfterDeath,
     world::{SmokeRun, WorldLayout},
 };
@@ -30,6 +33,10 @@ pub(super) enum WorldCheck {
     TentPhoto(Entity),
     WalkOutside,
     OutpostPhoto(Entity),
+    WalkToHatch,
+    MarkingsClue,
+    MarkingsPhoto(Entity),
+    DismissMarkings,
     ContinueAfterDeath {
         defeated: Entity,
         origin: Vec3,
@@ -41,15 +48,20 @@ pub(super) fn drive(
     player: Single<(Entity, &Player, &Transform), Without<Dead>>,
     mut orbit: ResMut<Orbit>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
+    dialogue: Res<Dialogue>,
+    nearby: Res<Nearby>,
+    mut ranks: Query<&mut SkillRanks, With<Player>>,
     captures: Query<(), With<Screenshot>>,
     mut commands: SmokeCommands,
     mut hits: MessageWriter<Hit>,
     run: Res<SmokeRun>,
     mut exit: MessageWriter<AppExit>,
+    mut press_frames: Local<u32>,
 ) {
     let (entity, controller, transform) = player.into_inner();
     let position = transform.translation;
     keys.reset_all();
+    *press_frames = press_frames.wrapping_add(1);
     match phase.clone() {
         WorldCheck::StartingTent if controller.grounded => {
             assert!(position.distance(WorldLayout::Campaign.initial_spawn()) < 0.04);
@@ -66,11 +78,58 @@ pub(super) fn drive(
         }
         WorldCheck::WalkOutside => keys.press(KeyCode::KeyW),
         WorldCheck::OutpostPhoto(photo) if !captures.contains(photo) => {
+            if let Ok(mut learned) = ranks.single_mut() {
+                learned.set_rank(
+                    HATCH_INSPECT.requires.id,
+                    HATCH_INSPECT.requires.minimum_rank,
+                );
+            }
+            *phase = WorldCheck::WalkToHatch;
+        }
+        WorldCheck::WalkToHatch if matches!(nearby.0, Some((_, InteractionTarget::Inspect))) => {
+            keys.press(KeyCode::KeyE);
+            *phase = WorldCheck::MarkingsClue;
+        }
+        WorldCheck::WalkToHatch => {
+            walk(
+                &mut keys,
+                &mut orbit,
+                position,
+                HATCH + Vec3::new(0.0, 0.0, 2.2),
+            );
+        }
+        WorldCheck::MarkingsClue if dialogue.text().is_some() => {
+            *phase = WorldCheck::MarkingsPhoto(capture(&mut commands, "hatch-markings"));
+        }
+        WorldCheck::MarkingsClue => {
+            if press_frames.is_multiple_of(15) {
+                keys.press(KeyCode::KeyE);
+            }
+        }
+        WorldCheck::MarkingsPhoto(photo) if !captures.contains(photo) => {
+            keys.press(KeyCode::KeyE);
+            *phase = WorldCheck::DismissMarkings;
+        }
+        WorldCheck::DismissMarkings
+            if !dialogue.is_open()
+                && matches!(
+                    nearby.0,
+                    Some((
+                        _,
+                        InteractionTarget::Dungeon(crate::dungeon::DungeonTarget::Hatch)
+                    ))
+                ) =>
+        {
             defeat(&mut hits, entity);
             *phase = WorldCheck::ContinueAfterDeath {
                 defeated: entity,
                 origin: WorldLayout::Campaign.initial_spawn(),
             };
+        }
+        WorldCheck::DismissMarkings => {
+            if dialogue.is_open() && press_frames.is_multiple_of(15) {
+                keys.press(KeyCode::KeyE);
+            }
         }
         WorldCheck::ContinueAfterDeath { defeated, origin }
             if entity != defeated && controller.grounded =>
@@ -80,7 +139,7 @@ pub(super) fn drive(
                 "death must recover at the starting spawn {origin:?}, got {position:?}"
             );
             info!(
-                "WORLD SMOKE PASS: walked out of the starting tent and continued through the death screen in {:.2}s",
+                "WORLD SMOKE PASS: walked out of the starting tent, inspected the hatch markings with a learned perk, and continued through the death screen in {:.2}s",
                 run.0.elapsed().as_secs_f64()
             );
             exit.write(AppExit::Success);

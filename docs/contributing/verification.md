@@ -308,6 +308,11 @@ before clicking Guard to enter the game.
   With screenshots enabled, it captures the level-up banner and sparks after the beacon turn-in as `plutonian-level-up.png`.
   The run prints `SMOKE PASS` and its duration, or reports the current phase if it reaches 90 virtual seconds.
 - `--smoke-world` loads the shipped outpost and walks from the starting tent into the courtyard.
+  It then grants the Gatherer rank the hatch inspection requires,
+  walks to the Old Relay hatch,
+  uses the inspection through the Interact key and captures the markings clue (`plutonian-hatch-markings.png`),
+  dismisses it,
+  and checks that the hatch's default interaction is offered again.
   It checks that the player collapse plays through the Game Over fade,
   then sends window-coordinate pointer input through Bevy picking to click **Continue** and return to the starting spawn.
   With screenshots enabled, it captures the tent, outpost, and death screen.

@@ -22,7 +22,7 @@ use crate::{
     quest::{INN_INFESTATION, QuestAction, QuestJournal, QuestStatus},
     ranged::{Aiming, RangedCycle},
     save::{ActiveBed, Bed, CROSSING_INN_BED, CheckpointBed, checkpoint_origin},
-    skills::SkillRanks,
+    skills::{HasSkill, SkillRanks},
     storage::{ChestId, WeaponRack},
     trading::{ActiveMerchant, Merchant, ShopUnlocks},
     ui::menu_ui::PlayerMenu,
@@ -56,6 +56,38 @@ pub enum InteractionTarget {
     Craft(RecipeStation),
     Bed,
     PetVellik,
+    Inspect,
+}
+
+/// An optional skill-gated inspection authored on an existing world
+/// entity, offered in place of the entity's default interaction while
+/// the player's confirmed ranks qualify. Using it removes the component,
+/// so the default interaction is offered again afterwards and stays
+/// available throughout for players without the rank. It grants no
+/// items and records no quest progress, so repeat use, save reloads and
+/// checkpoint rollback cannot duplicate either; losing the rank only
+/// hides the inspection again.
+#[derive(Component, Clone, Copy)]
+pub(crate) struct SkillInspect {
+    pub(crate) area: Area,
+    pub(crate) height: f32,
+    pub(crate) label: &'static str,
+    pub(crate) requires: HasSkill,
+    pub(crate) notice: NoticeId,
+}
+
+impl SkillInspect {
+    /// Check the authored skill reference against the Orbit catalog, so
+    /// content validation rejects an unknown perk or a rank it cannot reach.
+    pub(crate) fn validate(self, catalog: &crate::content::Skills) -> Result<(), String> {
+        self.requires
+            .validate(catalog)
+            .map_err(|error| format!("skill inspect {}: {error}", self.label))
+    }
+
+    fn offered(self, area: Area, skills: &SkillRanks) -> bool {
+        self.area == area && self.requires.matches(skills)
+    }
 }
 #[derive(Component)]
 pub(crate) struct CorpseLoot {
@@ -244,6 +276,7 @@ struct Candidate {
     bed: Has<Bed>,
     checkpoint: Option<&'static CheckpointBed>,
     pettable: Has<TameVellik>,
+    inspect: Option<&'static SkillInspect>,
 }
 
 impl CandidateItem<'_, '_> {
@@ -254,7 +287,19 @@ impl CandidateItem<'_, '_> {
         player_pos: Vec3,
         quest: &QuestJournal,
         catalog: &DialogueCatalog,
+        skills: &SkillRanks,
     ) -> Option<(InteractionTarget, Vec3)> {
+        // A ready inspection is offered before the entity's default
+        // interaction; using it removes the component, after which the
+        // default below resumes. The same check runs when offering the
+        // prompt and when executing a request, so a stale prompt from
+        // an earlier build cannot force the inspection.
+        if let Some(site) = self.inspect.filter(|site| site.offered(area, skills)) {
+            return Some((
+                InteractionTarget::Inspect,
+                self.transform.translation + Vec3::Y * site.height,
+            ));
+        }
         if let Some(speaker) = self.speaker.filter(|speaker| {
             !self.dead
                 && catalog
@@ -342,7 +387,7 @@ impl CandidateItem<'_, '_> {
 }
 
 fn find_target(
-    players: Query<(Entity, &Transform, &Player, Option<&Petting>), Without<Dead>>,
+    players: Query<(Entity, &Transform, &Player, Option<&Petting>, &SkillRanks), Without<Dead>>,
     targets: Query<
         Candidate,
         Or<(
@@ -356,6 +401,7 @@ fn find_target(
             With<RecipeStation>,
             With<Bed>,
             With<TameVellik>,
+            With<SkillInspect>,
         )>,
     >,
     caravans: Query<(&Caravan, Option<&AreaMember>)>,
@@ -371,7 +417,7 @@ fn find_target(
         nearby.set_if_neq(Nearby::default());
         return;
     }
-    let Ok((player_entity, transform, player, petting)) = players.single() else {
+    let Ok((player_entity, transform, player, petting, skills)) = players.single() else {
         nearby.set_if_neq(Nearby::default());
         return;
     };
@@ -390,6 +436,7 @@ fn find_target(
             transform.translation,
             &quest,
             &catalog,
+            skills,
         ) else {
             continue;
         };
@@ -450,14 +497,14 @@ pub(crate) fn target_sightline(
 
     world
         .run_system_once(
-            move |player: Single<(Entity, &Transform, &Player), Without<Dead>>,
+            move |player: Single<(Entity, &Transform, &Player, &SkillRanks), Without<Dead>>,
                   targets: Query<Candidate>,
                   caravans: Query<(&Caravan, Option<&AreaMember>)>,
                   instances: Query<&AreaInstance>,
                   quest: Res<QuestJournal>,
                   catalog: Res<DialogueCatalog>,
                   spatial: SpatialQuery| {
-                let (entity, pose, player) = *player;
+                let (entity, pose, player, skills) = *player;
                 let caravan_parked = caravan_parked_and_ready(&caravans, &instances);
                 let candidate = targets.get(target).map_err(|_| "target is missing")?;
                 let (_, point) = candidate
@@ -467,6 +514,7 @@ pub(crate) fn target_sightline(
                         pose.translation,
                         &quest,
                         &catalog,
+                        skills,
                     )
                     .ok_or("target is ineligible")?;
                 let origin = pose.translation + Vec3::Y * INTERACT_HEIGHT;
@@ -479,6 +527,17 @@ pub(crate) fn target_sightline(
             },
         )
         .expect("target sightline needs a live player and the shipped world")
+}
+/// Run one `interact` pass against a forced `Nearby` prompt, for tests
+/// that need the execution recheck without `find_target` recomputing
+/// the prompt first.
+#[cfg(test)]
+pub(super) fn run_interact_once(world: &mut World) {
+    use bevy::ecs::system::RunSystemOnce;
+
+    world
+        .run_system_once(interact)
+        .expect("the interact system runs against the fixture world");
 }
 type PetPlayerQuery<'w, 's> = Query<
     'w,
@@ -647,12 +706,25 @@ fn interact(
         let caravan_parked = caravan_parked_and_ready(&caravans, &instances);
         if !candidate.belongs_to(player_area, &instances)
             || candidate
-                .interaction(player_area, caravan_parked, player_pos, &quest, &catalog)
+                .interaction(
+                    player_area,
+                    caravan_parked,
+                    player_pos,
+                    &quest,
+                    &catalog,
+                    &skills,
+                )
                 .is_none_or(|(current, _)| current != target)
         {
             return;
         }
         match target {
+            InteractionTarget::Inspect if interact_pressed => {
+                if let Some(site) = candidate.inspect {
+                    dialogue.show_notice(&catalog, site.notice);
+                    commands.entity(entity).remove::<SkillInspect>();
+                }
+            }
             InteractionTarget::Talk => {
                 if let Ok((speaker, merchant)) = speakers.get(entity)
                     && let Some(profile) = catalog.profile(speaker.profile)

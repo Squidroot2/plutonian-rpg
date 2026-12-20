@@ -208,3 +208,25 @@ When the second rank commits, the option appears if the other topic conditions h
 Loading an earlier checkpoint with only the first rank hides it again.
 The check reads the player's confirmed rank by stable ID and never rolls for success.
 Quest choices, recipe access and world interactions reuse the same check.
+
+A world interaction authors the same check on an existing entity
+as an inspection the player may optionally make there,
+for example `SkillInspect` with a `HasSkill` requirement, an Area and height,
+a prompt label and a notice to show.
+While the confirmed rank qualifies, the inspection is offered in place of
+the entity's default action,
+under the ordinary reach, obstruction and Area rules.
+Using it shows the notice and consumes the inspection,
+so the default action resumes afterwards
+and stays available throughout for players without the rank.
+The execution rechecks the confirmed rank,
+so a stale prompt from an earlier build cannot force it,
+and a draft proposal never offers it.
+An inspection grants no items and records no quest progress,
+so repeat use and checkpoint rollback cannot duplicate either;
+loading an earlier build only hides it again.
+Content validation and loading reject an inspection whose skill reference
+the Orbit catalog does not define at a reachable rank.
+The sealed hatch northwest of the beacon tower carries the first one:
+learned Gatherers can inspect its survey markings for a clue
+before inspecting or entering the hatch itself.

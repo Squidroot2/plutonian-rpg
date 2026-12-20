@@ -7,12 +7,13 @@ use crate::{
     content::ContentId,
     dialogue::{Dialogue, DialogueCatalog},
     dungeon::{
-        ARCHIVE_LOG, ArchiveGate, DungeonProgress, DungeonTarget, HATCH, ORIGIN, SEALED_HATCH,
+        ARCHIVE_LOG, ArchiveGate, DungeonProgress, DungeonTarget, HATCH, HATCH_MARKINGS, ORIGIN,
+        SEALED_HATCH,
     },
     experience::{
         Experience, ExperienceNotice, ExperienceReward, LevelGained, test_support::earned,
     },
-    interaction::{CorpseLoot, InteractionTarget, Nearby, pointer_click},
+    interaction::{CorpseLoot, InteractionTarget, Nearby, SkillInspect, pointer_click},
     inventory::{Inventory, ItemKind},
     level::Level,
     nemi::dialogue::REPORT_ARCHIVE_HUSHCAP,
@@ -22,6 +23,7 @@ use crate::{
         REST_BEFORE_THE_RELAY,
     },
     save::{EncounterId, RespawnClock, RunSave},
+    skills::SkillRanks,
     ui::loot_ui::LootAction,
     ui::sleep_allocation::{AllocationAction, AllocationControl, SleepAllocation, SleepChoice},
     weapon::{GRIP_SIDE, WeaponAttack},
@@ -138,6 +140,46 @@ fn old_relay_hatch_gate_and_log_follow_quest_progression() {
 
     defeat_and_loot_relay_encounters(&mut app, hushcap);
     leave_and_revisit_relay(&mut app);
+}
+
+#[test]
+fn qualified_player_can_inspect_the_shipped_hatch_markings_before_the_sealed_route() {
+    let mut app = playing_game();
+    place_player(&mut app, HATCH + Vec3::new(0.0, 0.1, 1.35));
+    let (hatch, site) = {
+        let world = app.world_mut();
+        world
+            .query::<(Entity, &DungeonTarget, &SkillInspect)>()
+            .iter(world)
+            .find_map(|(entity, target, site)| {
+                (*target == DungeonTarget::Hatch).then_some((entity, *site))
+            })
+            .expect("the shipped hatch carries its skill inspection")
+    };
+    assert!(matches!(
+        app.world().resource::<Nearby>().0,
+        Some((_, InteractionTarget::Dungeon(DungeonTarget::Hatch)))
+    ));
+    app.world_mut()
+        .actor_data_mut::<SkillRanks>()
+        .set_rank(site.requires.id, site.requires.minimum_rank);
+    step_until(&mut app, 60, |world| {
+        world.resource::<Nearby>().0 == Some((hatch, InteractionTarget::Inspect))
+    });
+    tap_key(&mut app, KeyCode::KeyE, "e");
+    assert_notice(app.world(), HATCH_MARKINGS);
+    assert!(
+        !app.world()
+            .resource::<QuestJournal>()
+            .has_occurred(QuestAction::InspectedSealedHatch),
+        "the markings clue must not consume the sealed-hatch route"
+    );
+    tap_key(&mut app, KeyCode::KeyE, "e");
+    step_until(&mut app, 60, |world| {
+        world.resource::<Nearby>().0
+            == Some((hatch, InteractionTarget::Dungeon(DungeonTarget::Hatch)))
+            && world.get::<SkillInspect>(hatch).is_none()
+    });
 }
 
 #[test]
