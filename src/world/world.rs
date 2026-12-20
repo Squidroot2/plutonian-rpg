@@ -1,7 +1,7 @@
 use crate::{
     attributes::{AttributeId, AttributeRanks},
     camera::Orbit,
-    content::{BackgroundId, Backgrounds, Items, NpcId, Npcs, Powers, Recipes},
+    content::{BackgroundId, Backgrounds, Items, NpcId, Npcs, Powers, Recipes, Skills},
     equipment::bind_equipment_attachments,
     experience::Experience,
     interaction::Target,
@@ -14,6 +14,7 @@ use crate::{
     },
     quest::Beacon,
     save::{CheckpointBed, CheckpointOrigin, RunSave, STARTING_TENT_BED, checkpoint_origin},
+    skills::SkillRanks,
 };
 use avian3d::prelude::*;
 use bevy::{gltf::Gltf, prelude::*};
@@ -218,6 +219,7 @@ fn spawn_world(
     items: Res<Items>,
     powers: Res<Powers>,
     recipes: Res<Recipes>,
+    skills: Res<Skills>,
     backgrounds: Res<Backgrounds>,
     mut orbit: ResMut<Orbit>,
 ) {
@@ -228,6 +230,7 @@ fn spawn_world(
         SavedProgress::capture(
             &AttributeRanks::default().with_rank(AttributeId::Strength, 10),
             CharacterProgress::default(),
+            &SkillRanks::default(),
         )
     } else {
         SavedProgress::default()
@@ -245,9 +248,13 @@ fn spawn_world(
                 .map(|id| backgrounds.starting_state(id, &items, &powers, &recipes))
         })
         .flatten();
-    let fresh_start = starting
-        .as_ref()
-        .map(|start| SavedProgress::capture(&start.ranks, CharacterProgress::default()));
+    let fresh_start = starting.as_ref().map(|start| {
+        SavedProgress::capture(
+            &start.ranks,
+            CharacterProgress::default(),
+            &SkillRanks::default(),
+        )
+    });
     let progress = run.checkpoint().map_or_else(
         || fresh_start.as_ref().unwrap_or(&fresh),
         |save| &save.progression,
@@ -306,6 +313,7 @@ fn spawn_world(
         origin.area,
         origin.arrival,
         progress,
+        &skills,
         checkpoint.map(|save| save.meal).unwrap_or_default(),
         experience,
         scrip,
@@ -436,6 +444,7 @@ fn spawn_player(
     area: Area,
     arrival: Vec3,
     progress: &SavedProgress,
+    skills: &Skills,
     meal: crate::food::Meal,
     experience: Experience,
     scrip: crate::trading::Scrip,
@@ -473,7 +482,7 @@ fn spawn_player(
         CustomPositionIntegration,
         Collider::capsule(PLAYER_COLLIDER_RADIUS, PLAYER_COLLIDER_LENGTH),
         Transform::from_translation(arrival),
-        progress.player_components(meal),
+        progress.player_components(meal, skills),
         experience,
         scrip,
         loadout,

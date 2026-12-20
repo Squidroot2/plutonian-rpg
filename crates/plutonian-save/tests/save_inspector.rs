@@ -110,6 +110,23 @@ fn real_game_save_reports_text_and_json_without_changing_any_files() {
         "the fixture's dead guard round-trips its corpse stacks through the wire format"
     );
     assert_eq!(
+        data["progression"]["skills"],
+        serde_json::json!({"footwork": 1}),
+        "confirmed perk ranks round-trip through inspection"
+    );
+    assert!(report.contains("footwork"));
+    let progress_keys: std::collections::BTreeSet<&str> = data["progression"]["progress"]
+        .as_object()
+        .expect("progress object")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(
+        progress_keys,
+        std::collections::BTreeSet::from(["level", "unspent"]),
+        "progress stores level and attribute points without a second skill balance"
+    );
+    assert_eq!(
         checksum(&fs::read(&file).expect("read inspected save")),
         before
     );
@@ -329,6 +346,38 @@ fn malformed_and_invalid_fixtures_create_no_output() {
         "position": [0.0, 0.0, 0.0],
         "stack": {"item": "battery", "quantity": 1}
     }]);
+    let mut bad_skill_id = fixture.clone();
+    bad_skill_id["progression"]["skills"] = json!({"Bad ID": 1});
+    let mut unknown_skill = fixture.clone();
+    unknown_skill["progression"]["skills"] = json!({"unknown_perk": 1});
+    let mut zero_skill_rank = fixture.clone();
+    zero_skill_rank["progression"]["skills"] = json!({"footwork": 0});
+    let mut over_cap_skill = fixture.clone();
+    over_cap_skill["experience"]["player"] = json!(0);
+    over_cap_skill["progression"]["progress"]["level"] = json!(4);
+    over_cap_skill["progression"]["ranks"]["strength"] = json!(10);
+    over_cap_skill["progression"]["skills"] = json!({"footwork": 255});
+    let mut unmet_skill_attr = fixture.clone();
+    unmet_skill_attr["progression"]["ranks"]["strength"] = json!(1);
+    unmet_skill_attr["progression"]["skills"] = json!({"footwork": 1});
+    let mut disconnected_skill = fixture.clone();
+    disconnected_skill["experience"]["player"] = json!(0);
+    disconnected_skill["progression"]["progress"]["level"] = json!(4);
+    disconnected_skill["progression"]["ranks"]["strength"] = json!(10);
+    disconnected_skill["progression"]["ranks"]["focus"] = json!(10);
+    disconnected_skill["progression"]["skills"] = json!({"battlemage": 1});
+    let mut overspent_skill = fixture.clone();
+    overspent_skill["experience"]["player"] = json!(0);
+    overspent_skill["progression"]["progress"]["level"] = json!(2);
+    overspent_skill["progression"]["ranks"]["strength"] = json!(10);
+    overspent_skill["progression"]["skills"] = json!({"footwork": 2});
+    let mut missing_skills = fixture.clone();
+    missing_skills["progression"]
+        .as_object_mut()
+        .expect("progression object")
+        .remove("skills");
+    let mut extra_skill_balance = fixture.clone();
+    extra_skill_balance["progression"]["skill_points"] = json!(1);
 
     let mut cases = vec![("{".to_owned(), "EOF")];
     cases.extend(
@@ -358,6 +407,15 @@ fn malformed_and_invalid_fixtures_create_no_output() {
             (missing_bed, "checkpoint_bed"),
             (unknown_bed, "Unknown checkpoint bed no_such_bed"),
             (unknown_pickup_area, "Nowhere"),
+            (bad_skill_id, "Invalid content ID"),
+            (unknown_skill, "unknown skill unknown_perk"),
+            (zero_skill_rank, "Invalid save contents"),
+            (over_cap_skill, "exceeds its cap"),
+            (unmet_skill_attr, "requires Strength"),
+            (disconnected_skill, "not connected to the centre"),
+            (overspent_skill, "spent 2 skill points with only 1 earned"),
+            (missing_skills, "skills"),
+            (extra_skill_balance, "skill_points"),
         ]
         .map(|(data, message)| (data.to_string(), message)),
     );
@@ -400,6 +458,29 @@ fn schema_subcommand_describes_the_inspection_document() {
     assert_eq!(
         schema["$defs"]["SavedJournal"]["properties"]["tracked"]["type"], "array",
         "the schema describes the saved tracked quest IDs"
+    );
+    let saved_progress = &schema["$defs"]["SavedProgress"];
+    assert_eq!(saved_progress["additionalProperties"], false);
+    assert_eq!(saved_progress["properties"]["skills"]["type"], "object");
+    assert!(
+        saved_progress["required"]
+            .as_array()
+            .expect("SavedProgress required list")
+            .iter()
+            .any(|field| field == "skills"),
+        "SavedProgress requires confirmed skills"
+    );
+    let progress_fields: std::collections::BTreeSet<&str> =
+        schema["$defs"]["CharacterProgress"]["properties"]
+            .as_object()
+            .expect("CharacterProgress properties")
+            .keys()
+            .map(String::as_str)
+            .collect();
+    assert_eq!(
+        progress_fields,
+        std::collections::BTreeSet::from(["level", "unspent"]),
+        "CharacterProgress exposes only level and unspent attribute points"
     );
 
     let fixture: serde_json::Value =

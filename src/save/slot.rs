@@ -102,6 +102,7 @@ impl SaveSlot {
         placements: &Placements,
         powers: &Powers,
         recipes: &Recipes,
+        skills: &Skills,
     ) -> bool {
         let Some(entry) = self.entries.get(index) else {
             return false;
@@ -111,7 +112,7 @@ impl SaveSlot {
         }
         let path = entry.path.clone();
         let result = read_save(&path).and_then(|mut save| {
-            save.apply_catalogs(items, placements, powers, recipes)
+            save.apply_catalogs(items, placements, powers, recipes, skills)
                 .map_err(invalid_save)?;
             Ok(save)
         });

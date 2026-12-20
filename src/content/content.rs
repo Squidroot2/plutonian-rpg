@@ -354,9 +354,8 @@ pub(crate) fn load_catalogs(
     load_catalogs_with_report(root, selection, |_| {})
 }
 
-/// Load the catalogs a checkpoint needs. The skill graph is validated
-/// here too, so a save tool rejects an invalid Orbit graph even though
-/// learned ranks are not persisted yet (#788).
+/// Load and validate the catalogs a checkpoint needs, including the Orbit
+/// skill graph used to check saved perk ranks.
 pub(crate) fn read_save_catalogs(
     root: &std::path::Path,
 ) -> io::Result<(Items, Placements, Powers, Recipes, Skills)> {

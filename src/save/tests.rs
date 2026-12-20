@@ -74,6 +74,7 @@ fn bed_world_with_placements(
     world.init_resource::<WeaponRackStorage>();
     world.init_resource::<CollectedPickups>();
     world.insert_resource(placements.clone());
+    world.insert_resource(crate::content::test_skills().clone());
     world.init_resource::<DungeonProgress>();
 
     let bed = world.spawn(CheckpointBed(STARTING_TENT_BED)).id();
@@ -925,6 +926,7 @@ fn corpse_loot_validation_distinguishes_structural_errors_from_pruned_records() 
             crate::content::test_placements(),
             crate::content::test_powers(),
             crate::content::test_recipes(),
+            crate::content::test_skills(),
         )
         .expect("loading prunes invalid corpse records");
     for pruned in [unknown, live_disposable, dead_disposable] {
@@ -1323,6 +1325,7 @@ fn save_with_unknown_checkpoint_bed_is_unreadable() {
             crate::content::test_placements(),
             crate::content::test_powers(),
             crate::content::test_recipes(),
+            crate::content::test_skills(),
         ),
         "unknown checkpoint bed cannot be loaded through the slot"
     );
@@ -1388,6 +1391,7 @@ fn bed_saves_coexist_and_loading_an_older_save_preserves_its_checkpoint() {
         crate::content::test_placements(),
         crate::content::test_powers(),
         crate::content::test_recipes(),
+        crate::content::test_skills(),
     ));
     assert_eq!(slot.active.as_ref(), Some(&first));
     assert_eq!(
@@ -1451,6 +1455,7 @@ fn settings_and_saves_can_share_a_directory_without_overwriting_each_other() {
         test_placements(),
         test_powers(),
         test_recipes(),
+        crate::content::test_skills(),
     ));
     slot.delete(0).expect("delete the only save");
     slot.refresh();
@@ -1486,6 +1491,7 @@ fn unreadable_saves_can_be_deleted_without_touching_other_files() {
         crate::content::test_placements(),
         crate::content::test_powers(),
         crate::content::test_recipes(),
+        crate::content::test_skills(),
     ));
     slot.delete(bad).expect("delete unreadable save");
     assert!(!garbage.exists());
@@ -1498,6 +1504,7 @@ fn unreadable_saves_can_be_deleted_without_touching_other_files() {
         crate::content::test_placements(),
         crate::content::test_powers(),
         crate::content::test_recipes(),
+        crate::content::test_skills(),
     ));
 }
 
@@ -1535,6 +1542,7 @@ fn authored_ids_round_trip_and_removed_placements_do_not_revive_loot() {
             &placements,
             crate::content::test_powers(),
             crate::content::test_recipes(),
+            crate::content::test_skills(),
         )
         .expect("new placements permit old saves");
     assert!(
@@ -1596,7 +1604,8 @@ fn authored_ids_round_trip_and_removed_placements_do_not_revive_loot() {
                 test_items(),
                 &placements,
                 crate::content::test_powers(),
-                crate::content::test_recipes()
+                crate::content::test_recipes(),
+                crate::content::test_skills(),
             )
             .expect_err("dropped variants need their item definition")
             .contains("relay_pike")
@@ -1612,6 +1621,7 @@ fn authored_ids_round_trip_and_removed_placements_do_not_revive_loot() {
             crate::content::test_placements(),
             crate::content::test_powers(),
             crate::content::test_recipes(),
+            crate::content::test_skills(),
         )
         .expect("removed placements do not invalidate the checkpoint");
     assert!(!saved.encounters.contains_key(&encounter));
@@ -1661,6 +1671,7 @@ fn loading_after_balance_changes_returns_gear_and_uses_the_new_actor_maximum() {
             crate::content::test_placements(),
             crate::content::test_powers(),
             crate::content::test_recipes(),
+            crate::content::test_skills(),
         )
         .expect("gear can go into the bag");
     assert!(saved.equipment.get(EquipmentSlot::Body).is_none());
@@ -1834,7 +1845,8 @@ fn checkpoint_preserves_the_keys_and_chambers_of_identical_muskets() {
         test_items(),
         test_placements(),
         test_powers(),
-        test_recipes()
+        test_recipes(),
+        crate::content::test_skills(),
     ));
     let saved = run.checkpoint().expect("loaded checkpoint");
     assert_eq!(saved.inventory, expected_bag);
@@ -1891,7 +1903,8 @@ fn loading_a_checkpoint_rejects_counted_weapons_and_loaded_armor() {
             items,
             test_placements(),
             test_powers(),
-            test_recipes()
+            test_recipes(),
+            crate::content::test_skills(),
         ));
         assert!(slot.error().is_some_and(|message| message.contains(error)));
         assert!(run.checkpoint().is_none());
@@ -2072,6 +2085,7 @@ fn bed_is_the_only_save_target_and_the_latest_save_restores_world_progress() {
         crate::content::test_placements(),
         crate::content::test_powers(),
         crate::content::test_recipes(),
+        crate::content::test_skills(),
     ));
     let save = restarted.checkpoint().expect("saved run");
     assert_eq!(save.inventory.count(ItemKind::Scrap), 3);
@@ -2303,7 +2317,9 @@ fn a_meal_benefits_both_pools_survives_loading_and_ends_on_sleep() {
     let mut check = World::new();
     let restored = check.spawn((
         Player::default(),
-        loaded.progression.player_components(loaded.meal),
+        loaded
+            .progression
+            .player_components(loaded.meal, crate::content::test_skills()),
     ));
     let health = restored.get::<Health>().expect("restored health");
     let uumma = restored.get::<Uumma>().expect("restored uumma");
@@ -2344,7 +2360,8 @@ fn loading_rejects_unknown_recipes_without_replacing_checkpoint() {
         test_items(),
         crate::content::test_placements(),
         crate::content::test_powers(),
-        crate::content::test_recipes()
+        crate::content::test_recipes(),
+        crate::content::test_skills(),
     ));
     assert!(slot.error().expect("load error").contains("removed_recipe"));
     let known = &run.checkpoint().expect("old checkpoint retained").recipes;
@@ -2408,6 +2425,7 @@ fn known_and_active_powers_survive_save_round_trip() {
             crate::content::test_placements(),
             crate::content::test_powers(),
             crate::content::test_recipes(),
+            crate::content::test_skills(),
         )
         .expect("validate saved powers");
     let restored = saved.player_powers();
@@ -2454,6 +2472,7 @@ fn checkpoint_keeps_an_empty_consumable_selection_and_rejects_invalid_kinds() {
             crate::content::test_placements(),
             crate::content::test_powers(),
             crate::content::test_recipes(),
+            crate::content::test_skills(),
         );
         (loaded, slot)
     };
@@ -2543,7 +2562,9 @@ fn bed_save_restores_ranks_points_and_full_derived_pools() {
     let saved = read_save(&dir.path()).expect("read the saved progression");
     let restored = world.spawn((
         Player::default(),
-        saved.progression.player_components(saved.meal),
+        saved
+            .progression
+            .player_components(saved.meal, crate::content::test_skills()),
         saved.player_experience(),
     ));
     assert_eq!(restored.get::<AttributeRanks>(), Some(&ranks));
@@ -3318,6 +3339,7 @@ fn title_mouse_and_keyboard_load_a_saved_run_and_start_leaves_the_slot_intact() 
             .insert_resource(crate::content::test_placements().clone())
             .insert_resource(crate::content::test_powers().clone())
             .insert_resource(crate::content::test_recipes().clone())
+            .insert_resource(crate::content::test_skills().clone())
             .insert_resource(crate::content::test_backgrounds().clone())
             .insert_resource(SaveSlot::open(Some(dir.0.clone())))
             .add_plugins(TitlePlugin);
@@ -3457,6 +3479,7 @@ fn picker_loaded_checkpoint(dir: &Path, title: bool, older: bool) -> Snapshot {
         .insert_resource(crate::content::test_placements().clone())
         .insert_resource(crate::content::test_powers().clone())
         .insert_resource(crate::content::test_recipes().clone())
+        .insert_resource(crate::content::test_skills().clone())
         .insert_resource(SaveSlot::open(Some(dir.to_owned())))
         .add_plugins(TitlePlugin);
     if title {
@@ -3670,6 +3693,7 @@ fn bed_save_preserves_scrip_and_merchant_state_and_restocks_after_six_sleeps() {
             crate::content::test_placements(),
             crate::content::test_powers(),
             crate::content::test_recipes(),
+            crate::content::test_skills(),
         )
         .expect("validate merchant save");
     world.insert_resource(RunSave(Some(Arc::new(reloaded))));
@@ -3771,6 +3795,7 @@ fn merchant_save_rejects_future_restock_day_and_non_tradable_stock() {
             crate::content::test_placements(),
             crate::content::test_powers(),
             crate::content::test_recipes(),
+            crate::content::test_skills(),
         )
         .expect_err("non-tradable stock must be rejected");
     assert!(error.contains("non-tradable"), "{error}");
@@ -4047,6 +4072,7 @@ fn worm_nest_renewal_threshold_for_sleep_save_title_load_and_death_rollback() {
         &placements,
         crate::content::test_powers(),
         crate::content::test_recipes(),
+        crate::content::test_skills(),
     ));
     let loaded_snapshot = loaded_run
         .checkpoint()
@@ -4088,6 +4114,326 @@ fn validation_rejects_future_kill_day_in_any_area() {
     snapshot.world.worm_nest_last_kill = None;
     snapshot.world.inn_cellar_last_kill = Some(snapshot.world.day + 1);
     assert!(!snapshot.is_valid());
+}
+
+fn attribute_ranks_meeting(catalog: &Skills, skills: &SkillRanks) -> AttributeRanks {
+    let mut attributes = AttributeRanks::default();
+    for (id, rank) in skills.iter() {
+        let definition = catalog.get(id).expect("catalog skill exists");
+        let checked = usize::from(rank).min(definition.max_rank());
+        for rank_def in &definition.ranks[..checked] {
+            for requirement in &rank_def.requirements {
+                let raised = attributes
+                    .rank(requirement.attribute)
+                    .max(requirement.minimum);
+                attributes = attributes.with_rank(requirement.attribute, raised);
+            }
+        }
+    }
+    attributes
+}
+
+fn assert_progression_json_shape(path: &Path, expected_skills: serde_json::Value) {
+    let json = crate::save_inspector::inspect(Some(path)).expect("inspect skill save");
+    let progression_keys: BTreeSet<&str> = json["progression"]
+        .as_object()
+        .expect("progression object")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(
+        progression_keys,
+        BTreeSet::from(["progress", "ranks", "skills"])
+    );
+    let progress_keys: BTreeSet<&str> = json["progression"]["progress"]
+        .as_object()
+        .expect("progress object")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(progress_keys, BTreeSet::from(["level", "unspent"]));
+    assert_eq!(json["progression"]["skills"], expected_skills);
+}
+
+fn reordered_skills(catalog: &Skills) -> Skills {
+    let mut reordered = catalog.clone();
+    reordered.centre_links.reverse();
+    reordered.modifier_groups.reverse();
+    reordered.skills.reverse();
+    reordered.links.reverse();
+    reordered
+        .validate()
+        .expect("reordered catalog remains valid");
+    reordered
+}
+
+#[test]
+fn confirmed_perk_ranks_round_trip_including_after_catalog_reordering() {
+    use crate::skills::{SkillModifiers, available_skill_points};
+
+    let catalog = crate::content::test_skills();
+    let reordered = reordered_skills(catalog);
+    let footwork = ContentId::new("footwork");
+    let wide_sweep = ContentId::new("wide_sweep");
+
+    // Fresh player starts with no learned ranks, zero balance, and no modifiers.
+    let mut fresh_world = World::new();
+    let fresh = fresh_world.spawn((
+        Player::default(),
+        SavedProgress::default().player_components(Meal::default(), catalog),
+    ));
+    assert_eq!(fresh.get::<SkillRanks>(), Some(&SkillRanks::default()));
+    assert_eq!(
+        fresh.get::<SkillModifiers>(),
+        Some(&SkillModifiers::default())
+    );
+    assert_eq!(
+        available_skill_points(
+            fresh
+                .get::<CharacterProgress>()
+                .expect("fresh progress")
+                .level,
+            fresh.get::<SkillRanks>().expect("fresh skills"),
+        ),
+        0
+    );
+
+    let partly_spent = SkillRanks::default()
+        .with_rank(footwork, 1)
+        .with_rank(wide_sweep, 1);
+    let cases = [
+        (
+            partly_spent.clone(),
+            serde_json::json!({"footwork": 1, "wide_sweep": 1}),
+            1u32,
+        ),
+        (SkillRanks::default(), serde_json::json!({}), 3u32),
+    ];
+    for (skills, expected_json, expected_balance) in cases {
+        let dir = TestDirectory::new();
+        let (mut world, bed, player, _) = bed_world(dir.path());
+        let progress = CharacterProgress {
+            level: crate::level::Level::new(6).expect("valid test level"),
+            unspent: 5,
+        };
+        let ranks = attribute_ranks_meeting(catalog, &skills);
+        world
+            .entity_mut(player)
+            .insert((ranks.clone(), progress, Experience(0), skills.clone()));
+        interact_with(&mut world, bed);
+        let file = dir.path();
+        assert_progression_json_shape(&file, expected_json);
+
+        for candidate in [catalog, &reordered] {
+            let mut slot = SaveSlot::open(Some(dir.0.clone()));
+            let mut run = RunSave::default();
+            assert!(slot.load_into(
+                0,
+                &mut run,
+                test_items(),
+                test_placements(),
+                test_powers(),
+                test_recipes(),
+                candidate,
+            ));
+            let loaded = run.checkpoint().expect("loaded checkpoint");
+            assert_eq!(loaded.progression.skill_ranks(), skills);
+            assert_eq!(loaded.progression.skill_balance(), expected_balance);
+
+            let mut check = World::new();
+            let restored = check.spawn((
+                Player::default(),
+                loaded.progression.player_components(loaded.meal, candidate),
+            ));
+            let expected_modifiers =
+                SkillModifiers::derive(catalog, &skills).expect("valid modifiers");
+            assert_eq!(restored.get::<SkillRanks>(), Some(&skills));
+            assert_eq!(restored.get::<SkillModifiers>(), Some(&expected_modifiers));
+            assert_eq!(
+                available_skill_points(
+                    restored
+                        .get::<CharacterProgress>()
+                        .expect("restored progress")
+                        .level,
+                    restored.get::<SkillRanks>().expect("restored skills"),
+                ),
+                expected_balance
+            );
+        }
+    }
+}
+
+fn write_raw_skill_save(path: &Path, snapshot: &Snapshot, raw_id: &str, rank: u8) {
+    let mut progress_json =
+        serde_json::to_value(snapshot.progression.to_wire()).expect("wire progress JSON");
+    progress_json["skills"] = serde_json::json!({ raw_id: rank });
+    let mut wire_json =
+        serde_json::to_value(content_ids::wire_snapshot(snapshot)).expect("wire JSON");
+    wire_json["progression"] = progress_json;
+    let wire: content_ids::WireSnapshot =
+        serde_json::from_value(wire_json).expect("mutated wire snapshot");
+    let defeats: BTreeSet<String> = snapshot
+        .journal
+        .cavern_defeats
+        .iter()
+        .map(|id| id.as_str().to_owned())
+        .collect();
+    let collected: BTreeSet<String> = snapshot
+        .collected_pickups
+        .iter()
+        .map(|id| id.as_str().to_owned())
+        .collect();
+    let base = bitcode::encode(&(wire, defeats, collected));
+    let npcs = content_ids::wire_npcs(&snapshot.npcs);
+    let mut bytes = HEADER.to_vec();
+    bytes.extend(bitcode::encode(&(base, npcs)));
+    fs::write(path, bytes).expect("write raw skill save");
+}
+
+#[test]
+fn invalid_skill_builds_reject_checkpoint_without_editing_file_or_live_state() {
+    use crate::skills::SkillModifiers;
+
+    let catalog = crate::content::test_skills();
+    let footwork = ContentId::new("footwork");
+    let battlemage = ContentId::new("battlemage");
+    let footwork_def = catalog.get(footwork).expect("footwork exists");
+    let footwork_over_cap = u8::try_from(footwork_def.max_rank() + 1).expect("cap fits in u8");
+    let footwork_req = footwork_def.ranks[0].requirements[0];
+    let baseline_skills = SkillRanks::default().with_rank(footwork, 1);
+    let baseline_progress = CharacterProgress {
+        level: crate::level::Level::new(4).expect("valid level"),
+        unspent: 2,
+    };
+    let baseline_ranks = attribute_ranks_meeting(catalog, &baseline_skills);
+    let baseline_mods =
+        SkillModifiers::derive(catalog, &baseline_skills).expect("baseline modifiers");
+
+    let dir = TestDirectory::new();
+    let (mut world, bed, player, _) = bed_world(dir.path());
+    world.entity_mut(player).insert((
+        baseline_ranks.clone(),
+        baseline_progress,
+        Experience(0),
+        baseline_skills.clone(),
+        baseline_mods.clone(),
+    ));
+    interact_with(&mut world, bed);
+    let baseline_checkpoint = world
+        .resource::<RunSave>()
+        .checkpoint()
+        .expect("baseline checkpoint")
+        .clone();
+
+    let mut unknown = baseline_checkpoint.clone();
+    unknown.progression = SavedProgress::capture(
+        &baseline_ranks,
+        baseline_progress,
+        &SkillRanks::default().with_rank(ContentId::new("removed_perk"), 1),
+    );
+    let mut over_cap = baseline_checkpoint.clone();
+    over_cap.progression = SavedProgress::capture(
+        &baseline_ranks,
+        baseline_progress,
+        &SkillRanks::default().with_rank(footwork, footwork_over_cap),
+    );
+    let mut unmet = baseline_checkpoint.clone();
+    unmet.progression = SavedProgress::capture(
+        &baseline_ranks.with_rank(footwork_req.attribute, footwork_req.minimum - 1),
+        baseline_progress,
+        &baseline_skills,
+    );
+    let bm_skills = SkillRanks::default().with_rank(battlemage, 1);
+    let mut disconnected = baseline_checkpoint.clone();
+    disconnected.progression = SavedProgress::capture(
+        &attribute_ranks_meeting(catalog, &bm_skills),
+        baseline_progress,
+        &bm_skills,
+    );
+    let overspent_skills = SkillRanks::default().with_rank(footwork, 2);
+    let mut overspent = baseline_checkpoint.clone();
+    overspent.progression = SavedProgress::capture(
+        &attribute_ranks_meeting(catalog, &overspent_skills),
+        CharacterProgress {
+            level: crate::level::Level::new(2).expect("valid level"),
+            unspent: 0,
+        },
+        &overspent_skills,
+    );
+
+    let cases: [(&str, Option<(&str, u8)>, Snapshot, Option<&str>); 7] = [
+        (
+            "bad-id",
+            Some(("Bad ID", 1)),
+            baseline_checkpoint.clone(),
+            None,
+        ),
+        ("unknown", None, unknown, Some("unknown skill removed_perk")),
+        (
+            "zero-rank",
+            Some(("footwork", 0)),
+            baseline_checkpoint.clone(),
+            None,
+        ),
+        ("over-cap", None, over_cap, Some("exceeds its cap")),
+        ("unmet-attr", None, unmet, Some("requires")),
+        (
+            "disconnected",
+            None,
+            disconnected,
+            Some("not connected to the centre"),
+        ),
+        ("overspent", None, overspent, Some("spent 2 skill points")),
+    ];
+    for (label, raw_wire, snapshot, expected_error) in cases {
+        let bad_dir = TestDirectory::new();
+        let bad_path = bad_dir.0.join(format!("{label}.save"));
+        if let Some((raw_id, rank)) = raw_wire {
+            write_raw_skill_save(&bad_path, &snapshot, raw_id, rank);
+        } else {
+            write_save(&bad_path, &snapshot).expect("write invalid skill checkpoint");
+        }
+        let before = fs::read(&bad_path).expect("read invalid file before load");
+        let mut slot = SaveSlot::open(Some(bad_dir.0.clone()));
+        let mut run = RunSave(world.resource::<RunSave>().0.clone());
+        assert!(
+            !slot.load_into(
+                0,
+                &mut run,
+                test_items(),
+                test_placements(),
+                test_powers(),
+                test_recipes(),
+                catalog,
+            ),
+            "{label} must be rejected"
+        );
+        if let Some(expected) = expected_error {
+            let error = slot.error().expect("catalog rejection error");
+            assert!(error.contains(expected), "{label}: {error}");
+        } else {
+            assert!(slot.entries[0].name.is_none(), "{label} is unreadable");
+        }
+        assert_eq!(fs::read(&bad_path).expect("invalid file untouched"), before);
+        assert_eq!(
+            run.checkpoint().expect("baseline retained").progression,
+            baseline_checkpoint.progression
+        );
+        assert_eq!(world.get::<SkillRanks>(player), Some(&baseline_skills));
+        assert_eq!(world.get::<SkillModifiers>(player), Some(&baseline_mods));
+    }
+
+    // Saving an invalid live skill build is refused without touching disk or live state.
+    let save_dir = TestDirectory::new();
+    world.insert_resource(SaveSlot::open(Some(save_dir.0.clone())));
+    world.entity_mut(player).insert(bm_skills);
+    interact_with(&mut world, bed);
+    assert_eq!(world.resource::<SaveNotice>().text, Some("Could not save."));
+    assert_eq!(world.resource::<RespawnClock>().day, 1);
+    assert_eq!(
+        fs::read_dir(&save_dir.0).expect("empty save dir").count(),
+        0
+    );
 }
 
 /// Catalogs and stub pickup assets so live restoration can spawn a
