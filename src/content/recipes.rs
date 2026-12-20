@@ -1,4 +1,5 @@
-use super::{Catalog, ContentId, ItemKind, Items};
+use super::{Catalog, ContentId, ItemKind, Items, Skills};
+use crate::skills::{HasSkill, SkillRanks};
 use bevy::prelude::*;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -66,6 +67,19 @@ impl Recipes {
         }
         Ok(())
     }
+
+    /// Cross-catalog check: every `requires_skill` must name a skill in
+    /// the Orbit catalog at a rank the perk can actually reach.
+    pub(crate) fn validate_skill_requirements(&self, skills: &Skills) -> Result<(), String> {
+        for recipe in self.0.values() {
+            if let Some(requirement) = recipe.requires_skill
+                && let Err(error) = requirement.validate(skills)
+            {
+                return Err(format!("Recipe {} requires skill: {error}", recipe.id));
+            }
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -88,6 +102,21 @@ pub(crate) struct Recipe {
     pub(crate) station: RecipeStation,
     pub(crate) ingredients: Vec<RecipeStack>,
     pub(crate) output: RecipeStack,
+    /// Optional confirmed-rank access requirement, alongside knowing the
+    /// recipe and reaching its station. Tutorial recipes leave this unset
+    /// so every build can learn and craft them.
+    #[serde(default)]
+    pub(crate) requires_skill: Option<HasSkill>,
+}
+
+impl Recipe {
+    /// Whether `ranks` satisfy this recipe's optional confirmed-rank
+    /// requirement. The check reads confirmed ranks only — never a draft
+    /// proposal — and an ungated recipe is open to every build.
+    pub(crate) fn skill_requirement_met(&self, ranks: &SkillRanks) -> bool {
+        self.requires_skill
+            .is_none_or(|requirement| requirement.matches(ranks))
+    }
 }
 
 #[derive(Component, Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
@@ -147,6 +176,20 @@ mod tests {
             assert!(
                 error.contains("Recipe bad") && error.contains(expected),
                 "{error}"
+            );
+        }
+    }
+
+    #[test]
+    fn shipped_recipes_leave_tutorial_access_open_to_every_build() {
+        // The tutorial lessons teach healing potions and braised worm to
+        // every background, so no shipped recipe may gate access on a perk
+        // rank a new character cannot yet hold.
+        for recipe in test_recipes().0.values() {
+            assert!(
+                recipe.requires_skill.is_none(),
+                "shipped recipe {} must not require a perk rank",
+                recipe.id
             );
         }
     }

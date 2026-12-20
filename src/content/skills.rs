@@ -87,6 +87,8 @@ pub(crate) enum SkillModifierTarget {
     RangedSpread,
     PowerCost,
     MovementSpeed,
+    /// Scales the ingredients one crafting batch consumes.
+    CraftingCost,
 }
 
 /// How active modifiers in the same group combine before the group limit applies.

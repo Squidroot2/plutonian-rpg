@@ -308,6 +308,11 @@ pub(crate) fn load_catalogs_with_report(
         .skills
         .then(|| load_asset_catalog(root, Skills::validate, &mut on_validated))
         .transpose()?;
+    if let Some(skill_catalog) = &skills {
+        recipes
+            .validate_skill_requirements(skill_catalog)
+            .map_err(|error| format!("{}: {error}", catalog_relative_path::<Recipes>()))?;
+    }
     let dialogue = selection
         .dialogue
         .then(|| {
@@ -411,6 +416,7 @@ pub(super) fn validate_catalogs(
     npcs.validate(items)?;
     powers.validate()?;
     recipes.validate(items)?;
+    recipes.validate_skill_requirements(skills)?;
     items.validate_powers(powers)?;
     backgrounds.validate(items, powers, recipes)?;
     skills.validate()
