@@ -13,7 +13,7 @@ use bevy::{
 };
 
 /// Locate a laid-out UI node's center in the logical pixels used by pointer input.
-pub(super) fn ui_pointer_location(
+pub(crate) fn ui_pointer_location(
     (window, settings): (Entity, &Window),
     layout: &ComputedNode,
     transform: &UiGlobalTransform,

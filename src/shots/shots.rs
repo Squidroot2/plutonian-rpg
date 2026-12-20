@@ -1,5 +1,5 @@
 use super::{
-    arbitrary, cast, crafting, inn_cellar, map, power_cavern, quest_hud, sleep_allocation,
+    arbitrary, cast, crafting, inn_cellar, map, orbit, power_cavern, quest_hud, sleep_allocation,
     worm_nest,
 };
 
@@ -49,7 +49,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const USAGE: &str = "Usage: plutonian-shots [--map | --cast | --crafting | --worm-nest | --power-cavern | --quest-hud | --sleep-allocation | --view <spec>...] --out <dir>\n\
+const USAGE: &str = "Usage: plutonian-shots [--map | --cast | --crafting | --worm-nest | --power-cavern | --quest-hud | --sleep-allocation | --orbit | --view <spec>...] --out <dir>\n\
     --map   Capture only the Map tab: map-fresh.png, map-partly-explored.png, map-relay-loaded.png.\n\
     --cast  Capture Crystal Bolt: cast-before-release.png, cast-release.png, cast-in-flight.png.\n\
     --crafting  Check and capture the crafting station and cooking pot menus.\n\
@@ -58,6 +58,7 @@ const USAGE: &str = "Usage: plutonian-shots [--map | --cast | --crafting | --wor
     --power-cavern Capture the power-core cavern entrance and plinth under game lighting.\n\
     --quest-hud Capture the tracked quest HUD and the Rest Before the Relay Quest Log entry.\n\
     --sleep-allocation Capture normal (1280x800) and compact (640x704) sleep allocation screen layouts.\n\
+    --orbit Verify and capture the native Bevy Orbit graph at desktop, scaled, and compact layouts.\n\
     --view <spec>  Capture one Surface spot per flag, e.g. --view \"file=bat-cave.png;spot=-24,200;bearing=90;pitch=0\".\n\
         spec fields are ';'-separated key=value: file=<name.png>;spot=<x,z>; plus exactly one of look=<x,z> or bearing=<degrees>.\n\
         Optional: pitch=<degrees> (default 6), distance=<metres> (default 7.5), settle=<seconds> (default settled frames), probe_y=<metres> (default 3.0; lower inside roofed interiors, higher on elevated ledges).";
@@ -91,6 +92,7 @@ enum ShotSuite {
     PowerCavern,
     QuestHud,
     SleepAllocation,
+    Orbit,
     Arbitrary,
 }
 
@@ -151,6 +153,7 @@ pub(super) enum ShotStep {
     PowerCavern(power_cavern::Step),
     QuestHud(quest_hud::Step),
     SleepAllocation(sleep_allocation::Step),
+    Orbit(orbit::Step),
     Arbitrary(arbitrary::Step),
 }
 
@@ -224,6 +227,12 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
                 .before(crate::ui::pause),
         );
     }
+    if suite == ShotSuite::Orbit {
+        app.add_systems(
+            PreUpdate,
+            orbit::drive.after(InputSystems).before(crate::ui::pause),
+        );
+    }
     let _checkpoint = if suite == ShotSuite::Map {
         Some(map::stage_checkpoint(app.world().resource::<SaveSlot>())?)
     } else {
@@ -287,6 +296,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Option<ShotOpt
             || arg == "--power-cavern"
             || arg == "--quest-hud"
             || arg == "--sleep-allocation"
+            || arg == "--orbit"
         {
             let requested = match arg.to_str() {
                 Some("--map") => ShotSuite::Map,
@@ -296,6 +306,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Option<ShotOpt
                 Some("--power-cavern") => ShotSuite::PowerCavern,
                 Some("--quest-hud") => ShotSuite::QuestHud,
                 Some("--sleep-allocation") => ShotSuite::SleepAllocation,
+                Some("--orbit") => ShotSuite::Orbit,
                 _ => ShotSuite::Crafting,
             };
             if suite != ShotSuite::Documentation && suite != requested {
@@ -430,6 +441,7 @@ fn drive_title(
                         | ShotSuite::PowerCavern
                         | ShotSuite::QuestHud
                         | ShotSuite::SleepAllocation
+                        | ShotSuite::Orbit
                         | ShotSuite::Arbitrary => {
                             keys.press(KeyCode::Enter);
                             ShotStep::OpenNameEntry
