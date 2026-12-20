@@ -33,7 +33,7 @@ pub(super) fn refresh(
         (
             Ref<KnownPowers>,
             Ref<PowerStrengthMultiplier>,
-            Ref<Player>,
+            &Player,
             Option<Ref<SkillModifiers>>,
         ),
         With<Player>,
@@ -42,6 +42,7 @@ pub(super) fn refresh(
     mut rows: Query<(&PowerRow, &Children, &mut BackgroundColor)>,
     mut labels: Query<&mut Text>,
     mut commands: Commands,
+    mut last_stationary: Local<Option<bool>>,
 ) {
     let (Some(powers), Ok((known, multiplier, caster, modifiers))) = (powers, player.single())
     else {
@@ -50,13 +51,18 @@ pub(super) fn refresh(
     let modifiers_changed = modifiers
         .as_ref()
         .is_some_and(|modifiers| modifiers.is_changed());
-    let context = power_cast_context(&caster);
+    let context = power_cast_context(caster);
+    // Key the rebuild on the stationary bit itself, not the `Player`
+    // change tick: movement writes `Player` every fixed tick, so that
+    // tick is always fresh and would rebuild rows every frame.
+    let stationary_changed = last_stationary.is_none_or(|previous| previous != context.stationary);
+    *last_stationary = Some(context.stationary);
     let (list, children) = *list;
     if children.is_some()
         && !(known.is_changed()
             || multiplier.is_changed()
             || powers.is_changed()
-            || caster.is_changed()
+            || stationary_changed
             || modifiers_changed)
     {
         return;
@@ -424,6 +430,15 @@ mod tests {
         assert!(
             !text.contains(&format!("Uumma cost: {base}    ")),
             "row must not still display the catalog cost: {text}"
+        );
+
+        // Losing the stationary condition reprices the row back to catalog.
+        app.world_mut().actor_data_mut::<Player>().velocity.x = 2.0;
+        app.update();
+        let (_, moving, _) = row(&mut app, HEAL);
+        assert!(
+            moving.contains(&format!("Uumma cost: {base}    ")),
+            "moving row must display the catalog cost: {moving}"
         );
     }
 
