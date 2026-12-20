@@ -241,7 +241,7 @@ impl NextRankGate {
 /// first, then outward through neighbours that hold at least one rank.
 /// A perk's first rank is what opens its adjoining paths, so reachability
 /// follows learned ranks, never positions or catalog order.
-fn reachable_learned(catalog: &Skills, ranks: &SkillRanks) -> BTreeSet<ContentId> {
+pub(crate) fn reachable_learned(catalog: &Skills, ranks: &SkillRanks) -> BTreeSet<ContentId> {
     let mut reached = BTreeSet::new();
     let mut pending: Vec<ContentId> = catalog
         .centre_links
@@ -261,6 +261,62 @@ fn reachable_learned(catalog: &Skills, ranks: &SkillRanks) -> BTreeSet<ContentId
         );
     }
     reached
+}
+
+/// Learned perks in `ranks` whose attribute requirements would fail if
+/// `attribute` were lowered to `new_rank`, in stable-ID order.
+#[allow(
+    dead_code,
+    reason = "used by the shared rest draft in #787 to block attribute undos required by perks"
+)]
+pub(crate) fn dependent_skills(
+    catalog: &Skills,
+    ranks: &SkillRanks,
+    attribute: AttributeId,
+    new_rank: u8,
+) -> Vec<ContentId> {
+    let mut dependent = Vec::new();
+    for (skill, rank) in ranks.iter() {
+        let Some(definition) = catalog.get(skill) else {
+            continue;
+        };
+        let checked_ranks = usize::from(rank).min(definition.max_rank());
+        let fails = definition.ranks[..checked_ranks].iter().any(|rank_def| {
+            rank_def
+                .requirements
+                .iter()
+                .any(|req| req.attribute == attribute && req.minimum > new_rank)
+        });
+        if fails {
+            dependent.push(skill);
+        }
+    }
+    dependent
+}
+
+/// Learned perks that would lose their last route to the centre if one rank
+/// of `removed` were undone, in stable-ID order. Removing a rank above 1
+/// leaves the perk learned, so it never strands neighbours.
+#[allow(
+    dead_code,
+    reason = "used by the shared rest draft in #787 to block skill undos that strand perks"
+)]
+pub(crate) fn stranded_skills_after_removal(
+    catalog: &Skills,
+    ranks: &SkillRanks,
+    removed: ContentId,
+) -> Vec<ContentId> {
+    let current = ranks.rank(removed);
+    if current != 1 {
+        return Vec::new();
+    }
+    let prospective = ranks.clone().with_rank(removed, 0);
+    let reached = reachable_learned(catalog, &prospective);
+    prospective
+        .iter()
+        .filter(|(skill, _)| catalog.get(*skill).is_some() && !reached.contains(skill))
+        .map(|(skill, _)| skill)
+        .collect()
 }
 
 /// Check the next rank of `skill` against `ranks`, the permanent
