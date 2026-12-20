@@ -319,6 +319,11 @@ pub(crate) fn load_catalogs_with_report(
             )
         })
         .transpose()?;
+    if let (Some(dialogue_catalog), Some(skill_catalog)) = (&dialogue, &skills) {
+        dialogue_catalog
+            .validate_skill_requirements(skill_catalog)
+            .map_err(|error| format!("{}: {error}", crate::dialogue::DialogueCatalog::PATH))?;
+    }
     let quests = selection
         .quests
         .then(|| {

@@ -22,6 +22,7 @@ use crate::{
     quest::{INN_INFESTATION, QuestAction, QuestJournal, QuestStatus},
     ranged::{Aiming, RangedCycle},
     save::{ActiveBed, Bed, CROSSING_INN_BED, CheckpointBed, checkpoint_origin},
+    skills::SkillRanks,
     storage::{ChestId, WeaponRack},
     trading::{ActiveMerchant, Merchant, ShopUnlocks},
     ui::menu_ui::PlayerMenu,
@@ -601,7 +602,7 @@ fn interact(
     mut dialogue: ResMut<Dialogue>,
     mut quest: ResMut<QuestJournal>,
     (mut inventory, mut collected): (PlayerWrite<Inventory>, ResMut<CollectedPickups>),
-    ranks: PlayerRead<AttributeRanks>,
+    (ranks, skills): (PlayerRead<AttributeRanks>, PlayerRead<SkillRanks>),
     mut commands: Commands,
     pickups: Query<(&Pickup, Option<&PlacedPickup>)>,
     speakers: Query<(&Speaker, Option<&Merchant>), Without<Dead>>,
@@ -661,6 +662,7 @@ fn interact(
                     let context = DialogueContextRef {
                         journal: &quest,
                         inventory: &inventory,
+                        skills: &skills,
                         can_trade,
                     };
                     let first = profile.first_eligible_topic(

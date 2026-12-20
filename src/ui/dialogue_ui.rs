@@ -12,6 +12,7 @@ use crate::{
     nemi::react_to_player_hit,
     player::PlayerRead,
     quest::QuestJournal,
+    skills::SkillRanks,
     trading::{Merchant, ShopUnlocks},
     ui::{
         menu_ui::{
@@ -85,7 +86,8 @@ struct TopicButtonData {
 
 /// What rebuilds the topics list: the dialogue revision, the ordered
 /// available topic ids with their charm-enabled state,
-/// trade availability, and the current charm rank.
+/// trade availability, and the current charm rank. Skill-gated topics
+/// enter or leave the id list as confirmed ranks change.
 #[derive(Clone, PartialEq)]
 struct TopicsSignature {
     dialogue_revision: u64,
@@ -160,6 +162,7 @@ fn desired_panel(
     journal: &QuestJournal,
     inventory: &Inventory,
     ranks: &AttributeRanks,
+    skills: &SkillRanks,
     shop_unlocks: &ShopUnlocks,
     merchants: &Query<&Merchant, Without<Dead>>,
     bindings: &Keybinds,
@@ -187,6 +190,7 @@ fn desired_panel(
         let context = DialogueContextRef {
             journal,
             inventory,
+            skills,
             can_trade,
         };
         let charm = ranks.rank(AttributeId::Charm);
@@ -256,8 +260,11 @@ fn render(
     catalog: Res<DialogueCatalog>,
     handlers: Res<DialogueRegistry>,
     journal: Res<QuestJournal>,
-    inventory: PlayerRead<Inventory>,
-    ranks: PlayerRead<AttributeRanks>,
+    (inventory, ranks, skills): (
+        PlayerRead<Inventory>,
+        PlayerRead<AttributeRanks>,
+        PlayerRead<SkillRanks>,
+    ),
     shop_unlocks: Res<ShopUnlocks>,
     merchants: Query<&Merchant, Without<Dead>>,
     bindings: Res<Keybinds>,
@@ -273,6 +280,7 @@ fn render(
         || journal_changed
         || inventory.is_changed()
         || ranks.is_changed()
+        || skills.is_changed()
         || shop_unlocks.is_changed()
         || bindings.is_changed())
     {
@@ -296,6 +304,7 @@ fn render(
         &journal,
         &inventory,
         &ranks,
+        &skills,
         &shop_unlocks,
         &merchants,
         &bindings,
@@ -972,10 +981,12 @@ mod tests {
             .expect("the shipped catalogue must carry the Nemi profile");
         let journal = QuestJournal::default();
         let inventory = Inventory::<crate::inventory::ItemKind>::default();
+        let skills = crate::skills::SkillRanks::default();
         let registry = DialogueRegistry::default();
         let context = crate::dialogue::DialogueContextRef {
             journal: &journal,
             inventory: &inventory,
+            skills: &skills,
             can_trade: false,
         };
         let topics: Vec<String> = profile

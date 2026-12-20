@@ -1,6 +1,6 @@
 use crate::{
     GameState,
-    content::Items,
+    content::{Items, Skills},
     crossing::CrossingAssets,
     dialogue::{DialogueCatalog, DialogueRegistry},
     enemy::{ENEMY_MODELS, EnemyAnimations, EnemyModel, EnemyVisual},
@@ -376,6 +376,7 @@ fn check(
         Res<Assets<DialogueCatalog>>,
         Res<DialogueRegistry>,
     ),
+    skills: Option<Res<Skills>>,
     layout: Res<WorldLayout>,
     mut graphs: ResMut<Assets<AnimationGraph>>,
     clips: Res<Assets<AnimationClip>>,
@@ -449,7 +450,13 @@ fn check(
     let Some(dialogue_catalog) = dialogue_catalogs.get(&assets.dialogue) else {
         return;
     };
-    if let Err(error) = dialogue_catalog.validate_registry(&dialogue_handlers) {
+    let dialogue_validation = dialogue_catalog
+        .validate_registry(&dialogue_handlers)
+        .and_then(|()| match &skills {
+            Some(skill_catalog) => dialogue_catalog.validate_skill_requirements(skill_catalog),
+            None => Ok(()),
+        });
+    if let Err(error) = dialogue_validation {
         status.error = Some(format!("Invalid dialogue catalogue: {error}"));
         next.set(GameState::Failed);
         return;
