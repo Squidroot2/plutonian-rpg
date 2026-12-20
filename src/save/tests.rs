@@ -4263,20 +4263,15 @@ fn confirmed_perk_ranks_round_trip_including_after_catalog_reordering() {
     }
 }
 
-fn write_raw_skill_save(path: &Path, mut snapshot: Snapshot, bad_skill_wire: Option<(&str, u8)>) {
-    let mut wire = content_ids::wire_snapshot(&snapshot);
-    if let Some((raw_id, rank)) = bad_skill_wire {
-        let mut progress_json =
-            serde_json::to_value(snapshot.progression.to_wire()).expect("wire progress JSON");
-        progress_json["skills"] = serde_json::json!({ raw_id: rank });
-        wire = {
-            let mut value = serde_json::to_value(&wire).expect("wire JSON");
-            value["progression"] = progress_json;
-            serde_json::from_value(value).expect("mutated wire snapshot")
-        };
-    } else {
-        snapshot.npcs.clear();
-    }
+fn write_raw_skill_save(path: &Path, snapshot: &Snapshot, raw_id: &str, rank: u8) {
+    let mut progress_json =
+        serde_json::to_value(snapshot.progression.to_wire()).expect("wire progress JSON");
+    progress_json["skills"] = serde_json::json!({ raw_id: rank });
+    let mut wire_json =
+        serde_json::to_value(content_ids::wire_snapshot(snapshot)).expect("wire JSON");
+    wire_json["progression"] = progress_json;
+    let wire: content_ids::WireSnapshot =
+        serde_json::from_value(wire_json).expect("mutated wire snapshot");
     let defeats: BTreeSet<String> = snapshot
         .journal
         .cavern_defeats
@@ -4393,8 +4388,8 @@ fn invalid_skill_builds_reject_checkpoint_without_editing_file_or_live_state() {
     for (label, raw_wire, snapshot, expected_error) in cases {
         let bad_dir = TestDirectory::new();
         let bad_path = bad_dir.0.join(format!("{label}.save"));
-        if raw_wire.is_some() {
-            write_raw_skill_save(&bad_path, snapshot, raw_wire);
+        if let Some((raw_id, rank)) = raw_wire {
+            write_raw_skill_save(&bad_path, &snapshot, raw_id, rank);
         } else {
             write_save(&bad_path, &snapshot).expect("write invalid skill checkpoint");
         }
