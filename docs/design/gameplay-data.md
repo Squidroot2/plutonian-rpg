@@ -257,7 +257,7 @@ The optional `conditions` list defaults to empty (unconditional)
 and may require `Stationary`, `Aiming`, `WeaponHandedness(...)`, or `WeaponKind(...)`;
 all listed conditions must hold,
 and repeated or conflicting weapon conditions are rejected.
-The supported targets are `MeleeDamage`, `RangedDamage`, `PowerCost`, and `MovementSpeed`;
+The supported targets are `MeleeDamage`, `RangedDamage`, `RangedSpread`, `PowerCost`, and `MovementSpeed`;
 a percent must be non-zero and within the modifier bounds
 (`MIN_MODIFIER_PERCENT`/`MAX_MODIFIER_PERCENT`
 in [`src/content/skills.rs`](../../src/content/skills.rs)).

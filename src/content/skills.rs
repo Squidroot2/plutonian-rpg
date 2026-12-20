@@ -83,6 +83,7 @@ impl AttributeRequirement {
 pub(crate) enum SkillModifierTarget {
     MeleeDamage,
     RangedDamage,
+    RangedSpread,
     PowerCost,
     MovementSpeed,
 }

@@ -249,6 +249,16 @@ While aiming:
 - Movement is a dedicated aim speed,
   slower than walking.
   Sprinting and dodging are unavailable.
+- A confirmed conditional perk can scale a copy of the aimed or hip-fire cone
+  when the shot leaves,
+  evaluated against the shooter's state at that moment,
+  so a stationary benefit ends as soon as the shooter moves.
+  The catalog weapon keeps its base spread.
+- A confirmed aiming drawback can scale that dedicated aim speed
+  while aim is held,
+  and ordinary movement outside aim is unchanged.
+  Leaving aim ends the drawback at once,
+  and gait cadence follows the effective aim speed.
 - A one-handed ranged weapon's aim hold is presented two-handed,
   so the free off-hand requirement reads visually:
   both hands hold the scatter pistol through the aim hold,

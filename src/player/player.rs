@@ -689,29 +689,103 @@ mod tests {
                 .reset_all();
         }
         assert_eq!(
-            Gait::WalkForwardRight.playback_speed(Pace::Sprint, false, false),
+            Gait::WalkForwardRight.playback_speed(
+                Pace::Sprint,
+                false,
+                false,
+                crate::ranged::AIM_SPEED_MPS
+            ),
             SPRINT_SPEED / WALK_SPEED
         );
         assert_eq!(
-            Gait::Run.playback_speed(Pace::Sprint, false, false),
+            Gait::Run.playback_speed(Pace::Sprint, false, false, crate::ranged::AIM_SPEED_MPS),
             SPRINT_SPEED / RUN_SPEED
         );
         assert_eq!(
-            Gait::StrafeRight.playback_speed(Pace::Run, false, false),
+            Gait::StrafeRight.playback_speed(Pace::Run, false, false, crate::ranged::AIM_SPEED_MPS),
             RUN_SPEED / WALK_SPEED
         );
         assert_eq!(
-            Gait::WalkForwardRight.playback_speed(Pace::Walk, false, false),
+            Gait::WalkForwardRight.playback_speed(
+                Pace::Walk,
+                false,
+                false,
+                crate::ranged::AIM_SPEED_MPS
+            ),
             1.0
         );
         assert_eq!(
-            Gait::StrafeRight.playback_speed(Pace::Walk, true, false),
+            Gait::StrafeRight.playback_speed(Pace::Walk, true, false, crate::ranged::AIM_SPEED_MPS),
             crate::ranged::AIM_SPEED_MPS / WALK_SPEED
         );
+        // A slowed effective aim speed slows the aiming gait cadence to match.
+        let slowed_aim_speed_mps = crate::ranged::AIM_SPEED_MPS / 2.0;
         assert_eq!(
-            Gait::StrafeRight.playback_speed(Pace::Walk, false, true),
+            Gait::StrafeRight.playback_speed(Pace::Walk, true, false, slowed_aim_speed_mps),
+            slowed_aim_speed_mps / WALK_SPEED
+        );
+        assert_eq!(
+            Gait::StrafeRight.playback_speed(Pace::Walk, false, true, slowed_aim_speed_mps),
             crate::blocking::BLOCK_SPEED_MPS / WALK_SPEED
         );
+    }
+
+    #[test]
+    fn steady_aim_drawback_slows_aiming_movement_only() {
+        use crate::{
+            content::{ContentId, SkillModifierTarget, test_skills},
+            ranged::Aiming,
+            skills::{SkillContext, SkillModifiers, SkillRanks},
+        };
+        use az::CheckedAs as _;
+
+        // The multiplier is read from the shipped catalog through the
+        // same derivation live play uses, never restated as a constant.
+        let rows: [(u8, bool); 3] = [(0, true), (1, true), (1, false)];
+        for (rank, aiming) in rows {
+            let (mut app, player) = test_app();
+            let modifiers = (rank > 0).then(|| {
+                let ranks = SkillRanks::default().with_rank(ContentId::new("steady_aim"), rank);
+                SkillModifiers::derive(test_skills(), &ranks)
+                    .expect("steady aim derives from the catalog")
+            });
+            let expected_factor = modifiers.as_ref().map_or(1.0, |modifiers| {
+                modifiers.multiplier(
+                    SkillModifierTarget::MovementSpeed,
+                    &SkillContext {
+                        stationary: false,
+                        aiming: true,
+                        weapon_kind: None,
+                    },
+                )
+            });
+            if let Some(modifiers) = modifiers {
+                app.world_mut().entity_mut(player).insert(modifiers);
+            }
+            if aiming {
+                app.world_mut().entity_mut(player).insert(Aiming);
+            }
+            press(&mut app, &[KeyCode::KeyW]);
+            tick(&mut app, 3);
+            let expected_speed = if aiming {
+                crate::ranged::AIM_SPEED_MPS
+                    * expected_factor
+                        .checked_as::<f32>()
+                        .expect("catalog movement multiplier fits in f32")
+            } else {
+                WALK_SPEED
+            };
+            let speed = horizontal(&app, player).length();
+            assert!(
+                (speed - expected_speed).abs() < 0.05,
+                "rank {rank} aiming {aiming}: speed {speed} must be {expected_speed}"
+            );
+            assert_eq!(
+                pace_of(&app, player),
+                Pace::Walk,
+                "rank {rank} aiming {aiming}: no gait speedup replaces the stance speed"
+            );
+        }
     }
 
     #[test]

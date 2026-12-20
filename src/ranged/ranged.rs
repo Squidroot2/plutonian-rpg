@@ -10,7 +10,7 @@ use crate::{
     attributes::{AttributeRanks, RangedDamageMultiplier},
     combat::{CombatSystems, Contact, Dead, Hit},
     consumables::DrinkCycle,
-    content::Items,
+    content::{Items, SkillModifierTarget},
     controls::{Control, Keybinds},
     dialogue::Dialogue,
     enemy::no_dialogue,
@@ -18,6 +18,7 @@ use crate::{
     interaction::InteractionSystems,
     inventory::{Inventory, ItemKind},
     player::{Dodge, Player},
+    skills::{SkillContext, SkillModifiers},
     ui::{HUD_TEXT_BACKING, menu_ui::PlayerMenu, text_style},
     weapon::{Hand, WeaponStance},
     world::{Area, SessionEntity},
@@ -30,6 +31,10 @@ pub(crate) use handling::{ChamberAction, ChamberTarget, HandleChamber};
 pub(crate) const POST_FIRE_RECOVERY_S: f32 = 0.5;
 /// Dedicated aim speed in meters per second, slower than the walk.
 pub(crate) const AIM_SPEED_MPS: f32 = 1.5;
+/// Largest multiplier confirmed perks may apply to the aim speed or a
+/// shot's spread. The ranged mechanic keeps this bound itself, whatever
+/// catalog group caps allow.
+const MAX_RANGED_MULTIPLIER: f64 = 2.0;
 /// Muzzle offset from the player origin, rotated with the heading.
 /// Shoulder height and a musket length clear of the player's own collider.
 const MUZZLE_OFFSET_M: Vec3 = Vec3::new(0.0, 0.50, 1.05);
@@ -198,6 +203,51 @@ pub(crate) fn spread_direction(base: Dir3, spread_deg: f32, spin: f32, tilt: f32
     let tilted =
         *base * angle.cos() + (across * azimuth.cos() + risen * azimuth.sin()) * angle.sin();
     Dir3::new(tilted).unwrap_or(base)
+}
+
+fn bounded_ranged_factor(factor: f64) -> f32 {
+    factor
+        .clamp(0.0, MAX_RANGED_MULTIPLIER)
+        .checked_as::<f32>()
+        .expect("a clamped ranged multiplier fits in f32")
+}
+
+/// Aim speed after confirmed movement modifiers under `context`, copying
+/// the dedicated base speed. Actors without modifiers aim at base speed,
+/// and a conditional drawback applies only while its conditions hold.
+pub(crate) fn effective_aim_speed_mps(
+    modifiers: Option<&SkillModifiers>,
+    context: &SkillContext,
+) -> f32 {
+    let factor = modifiers.map_or(1.0, |modifiers| {
+        modifiers.multiplier(SkillModifierTarget::MovementSpeed, context)
+    });
+    AIM_SPEED_MPS * bounded_ranged_factor(factor)
+}
+
+/// Copied weapon spread after confirmed spread modifiers under `context`.
+/// The catalog weapon definition is never changed, spread never goes
+/// negative, and a zero base spread stays zero.
+fn effective_spread_deg(
+    base_deg: f32,
+    modifiers: Option<&SkillModifiers>,
+    context: &SkillContext,
+) -> f32 {
+    let factor = modifiers.map_or(1.0, |modifiers| {
+        modifiers.multiplier(SkillModifierTarget::RangedSpread, context)
+    });
+    (base_deg * bounded_ranged_factor(factor)).max(0.0)
+}
+
+/// Facts for evaluating ranged modifiers at the moment a shot leaves:
+/// the shooter is stationary when its horizontal velocity is zero, and
+/// aiming only counts for the main hand that can actually aim.
+fn shot_context(player: &Player, aiming: bool, profile: WeaponKind) -> SkillContext {
+    SkillContext {
+        stationary: player.velocity.x == 0.0 && player.velocity.z == 0.0,
+        aiming,
+        weapon_kind: Some(profile),
+    }
 }
 
 pub(crate) struct RangedPlugin;
@@ -455,11 +505,14 @@ fn cycle(
             &Equipment,
             &Inventory,
             &mut RangedCycle,
-            Has<Aiming>,
-            Option<&crate::powers::CastCycle>,
-            Option<&crate::blocking::BlockStance>,
-            Option<&DrinkCycle>,
-            Option<&crate::player::Petting>,
+            (
+                Has<Aiming>,
+                Option<&SkillModifiers>,
+                Option<&crate::powers::CastCycle>,
+                Option<&crate::blocking::BlockStance>,
+                Option<&DrinkCycle>,
+                Option<&crate::player::Petting>,
+            ),
         ),
         Without<Dead>,
     >,
@@ -476,11 +529,7 @@ fn cycle(
         equipment,
         bag,
         mut cycle,
-        aiming,
-        cast_cycle,
-        block,
-        drink_cycle,
-        petting,
+        (aiming, modifiers, cast_cycle, block, drink_cycle, petting),
     )) = players.single_mut()
     else {
         return;
@@ -533,6 +582,7 @@ fn cycle(
                     player,
                     dodge,
                     ranged,
+                    modifiers,
                     transform,
                     stance,
                     equipment,
@@ -576,6 +626,7 @@ fn try_fire(
     player: &Player,
     dodge: &Dodge,
     ranged: &RangedDamageMultiplier,
+    modifiers: Option<&SkillModifiers>,
     transform: &Transform,
     stance: &WeaponStance,
     equipment: &Equipment,
@@ -619,14 +670,16 @@ fn try_fire(
         return;
     };
     fire_shot(
-        spatial, cameras, visuals, seed, commands, entity, player, ranged, transform, cycle, hand,
-        profile, details, aiming,
+        spatial, cameras, visuals, seed, commands, entity, player, ranged, modifiers, transform,
+        cycle, hand, profile, details, aiming,
     );
 }
 
 /// Spawn one projectile per pellet at the muzzle, each with its own spread
 /// roll inside the cone, aimed through the camera. The Marksmanship
-/// multiplier applies to every pellet's damage.
+/// multiplier applies to every pellet's damage. Confirmed spread perks
+/// scale a copy of the weapon's cone at the moment the shot leaves, so
+/// the shared weapon definition keeps its base spread.
 fn fire_shot(
     spatial: &SpatialQuery,
     cameras: &Query<&Transform, With<crate::camera::FollowCamera>>,
@@ -636,6 +689,7 @@ fn fire_shot(
     entity: Entity,
     player: &Player,
     ranged: &RangedDamageMultiplier,
+    modifiers: Option<&SkillModifiers>,
     transform: &Transform,
     cycle: &mut RangedCycle,
     hand: Hand,
@@ -645,11 +699,13 @@ fn fire_shot(
 ) {
     let muzzle = transform.translation + transform.rotation * MUZZLE_OFFSET_M;
     let base = aim_direction(spatial, cameras, entity, transform, muzzle, details);
-    let spread = if hand == Hand::Main && aiming {
+    let base_spread = if hand == Hand::Main && aiming {
         details.stats.aimed_spread_deg
     } else {
         details.stats.hip_spread_deg
     };
+    let context = shot_context(player, aiming && hand == Hand::Main, profile);
+    let spread = effective_spread_deg(base_spread, modifiers, &context);
     let damage = ranged.scale(details.stats.damage);
     let (name, mesh, material, radius, length) = match profile {
         WeaponKind::Pistol => (
@@ -857,9 +913,10 @@ mod tests {
     };
     use crate::{
         attributes::AttributeId,
-        content::test_items,
+        content::{ContentId, test_items, test_skills},
         dialogue::Dialogue,
         inventory::InventoryNotice,
+        skills::SkillRanks,
         test_app::{base_app, finish_app},
     };
     use std::time::Duration;
@@ -942,6 +999,29 @@ mod tests {
                 bag,
             ))
             .id()
+    }
+
+    /// Spawn a shooter carrying an explicit confirmed-modifier capability,
+    /// as skill synchronisation would derive it for a learned perk rank.
+    fn spawn_shooter_with_modifiers(
+        app: &mut App,
+        ranks: AttributeRanks,
+        item: ItemKind,
+        loaded: u32,
+        modifiers: Option<SkillModifiers>,
+    ) -> Entity {
+        let player = spawn_shooter(app, ranks, item, loaded);
+        if let Some(modifiers) = modifiers {
+            app.world_mut().entity_mut(player).insert(modifiers);
+        }
+        player
+    }
+
+    /// Modifiers derived from the shipped catalog for `steady_aim`, so the
+    /// cases read magnitudes from authored data instead of restating them.
+    fn steady_aim_modifiers(rank: u8) -> SkillModifiers {
+        let ranks = SkillRanks::default().with_rank(ContentId::new("steady_aim"), rank);
+        SkillModifiers::derive(test_skills(), &ranks).expect("steady aim derives from the catalog")
     }
 
     fn spawn_target(app: &mut App, position: Vec3, health: f64) -> Entity {
@@ -1085,6 +1165,65 @@ mod tests {
                 bag,
             ))
             .id()
+    }
+
+    /// Fixed spread seed reset before a case shot, so paired cases fire
+    /// the same spin and tilt samples and deviations scale exactly with
+    /// the effective cone.
+    const STEADY_SPREAD_SEED: u64 = 0x5eed_7910;
+
+    /// Fire one lone-pistol shot in a fresh app at the given perk rank,
+    /// stationary state, and aim state, returning the widest pellet
+    /// deviation. A moving case carries a nonzero horizontal velocity,
+    /// which is the fact the firing action reads for stationarity.
+    fn fired_pistol_max_deviation(rank: u8, stationary: bool, aiming: bool) -> f32 {
+        let mut app = test_app();
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        let modifiers = (rank > 0).then(|| steady_aim_modifiers(rank));
+        let player = spawn_shooter_with_modifiers(
+            &mut app,
+            AttributeRanks::default(),
+            ItemKind::ScatterPistol,
+            1,
+            modifiers,
+        );
+        for _ in 0..3 {
+            app.update();
+        }
+        app.world_mut()
+            .insert_resource(SpreadSeed(STEADY_SPREAD_SEED));
+        if !stationary {
+            app.world_mut()
+                .get_mut::<Player>(player)
+                .expect("shooter body")
+                .velocity = Vec3::X;
+        }
+        if aiming {
+            press_aim(&mut app);
+            app.update();
+            app.update();
+            assert!(
+                app.world().get::<Aiming>(player).is_some(),
+                "the case shot is aimed"
+            );
+        }
+        press_attack(&mut app);
+        app.update();
+        clear_attack(&mut app);
+        assert_eq!(shots(&mut app), 6, "one case shot fires every pellet");
+        let deviation = max_deviation_deg(&mut app);
+        if aiming {
+            clear_aim(&mut app);
+            app.update();
+            assert!(
+                app.world().get::<Aiming>(player).is_none(),
+                "leaving aim ends the aim hold after the shot"
+            );
+            assert_eq!(crosshair_count(&mut app), 0);
+        }
+        deviation
     }
 
     /// Widest pellet deviation from straight ahead, in degrees.
@@ -1822,6 +1961,149 @@ mod tests {
         app.update();
         assert!(app.world().get::<Aiming>(player).is_none());
         assert_eq!(crosshair_count(&mut app), 0);
+    }
+
+    #[test]
+    fn stationary_perk_spread_applies_only_while_stationary_aimed_or_hip_fired() {
+        use az::CheckedAs as _;
+
+        let hip_baseline = fired_pistol_max_deviation(0, true, false);
+        let aimed_baseline = fired_pistol_max_deviation(0, true, true);
+        assert!(
+            hip_baseline > 0.0 && aimed_baseline > 0.0,
+            "paired baselines must deviate for a ratio"
+        );
+        let details = pistol_details();
+        // Each row fires the same seeded samples as its baseline, so the
+        // deviation scales by exactly the catalog multiplier evaluated
+        // under the row's own stationary and aiming facts. Rank two
+        // replaces rank one instead of compounding it.
+        for (rank, stationary, aiming, baseline, base_cone_deg) in [
+            (
+                1_u8,
+                false,
+                false,
+                hip_baseline,
+                details.stats.hip_spread_deg,
+            ),
+            (1, true, false, hip_baseline, details.stats.hip_spread_deg),
+            (
+                1,
+                false,
+                true,
+                aimed_baseline,
+                details.stats.aimed_spread_deg,
+            ),
+            (
+                1,
+                true,
+                true,
+                aimed_baseline,
+                details.stats.aimed_spread_deg,
+            ),
+            (2, true, false, hip_baseline, details.stats.hip_spread_deg),
+        ] {
+            let factor = steady_aim_modifiers(rank).multiplier(
+                SkillModifierTarget::RangedSpread,
+                &SkillContext {
+                    stationary,
+                    aiming,
+                    weapon_kind: Some(WeaponKind::Pistol),
+                },
+            );
+            let factor = factor
+                .checked_as::<f32>()
+                .expect("catalog spread multiplier fits in f32");
+            let deviation = fired_pistol_max_deviation(rank, stationary, aiming);
+            let expected = baseline * factor;
+            assert!(
+                (deviation - expected).abs() < 0.05,
+                "rank {rank} stationary {stationary} aiming {aiming}: \
+                 deviation {deviation} must scale to {expected}"
+            );
+            assert!(
+                deviation <= base_cone_deg * factor + 0.01,
+                "rank {rank} stationary {stationary} aiming {aiming}: \
+                 deviation {deviation} must stay in the effective cone"
+            );
+        }
+    }
+
+    #[test]
+    fn stationary_perk_repeat_shot_after_reload_keeps_one_cone_and_one_pouch() {
+        use az::CheckedAs as _;
+
+        let mut app = test_app();
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        let player = spawn_shooter_with_modifiers(
+            &mut app,
+            AttributeRanks::default(),
+            ItemKind::ScatterPistol,
+            1,
+            Some(steady_aim_modifiers(1)),
+        );
+        for _ in 0..3 {
+            app.update();
+        }
+        let factor = steady_aim_modifiers(1)
+            .multiplier(
+                SkillModifierTarget::RangedSpread,
+                &SkillContext {
+                    stationary: true,
+                    aiming: false,
+                    weapon_kind: Some(WeaponKind::Pistol),
+                },
+            )
+            .checked_as::<f32>()
+            .expect("catalog spread multiplier fits in f32");
+        let hip_cone_deg = pistol_details().stats.hip_spread_deg * factor;
+
+        app.world_mut()
+            .insert_resource(SpreadSeed(STEADY_SPREAD_SEED));
+        press_attack(&mut app);
+        app.update();
+        clear_attack(&mut app);
+        assert_eq!(shots(&mut app), 6);
+        let first_deviation = max_deviation_deg(&mut app);
+        assert!(first_deviation > 0.0);
+        assert!(
+            first_deviation <= hip_cone_deg + 0.01,
+            "the first shot stays in the tightened cone"
+        );
+        assert_eq!(pouch_count(&app, player), 3, "firing spends no pouch");
+
+        advance_until_idle(&mut app, player, Hand::Main);
+        press_attack(&mut app);
+        app.update();
+        clear_attack(&mut app);
+        finish_reloads(&mut app, player, &[Hand::Main]);
+        assert_eq!(
+            pouch_count(&app, player),
+            2,
+            "the reload between shots spends exactly one pouch"
+        );
+        assert!(is_loaded(&app, player, EquipmentSlot::MainHand));
+
+        // Resetting the seed replays the first shot's samples exactly:
+        // a repeat shot that compounded the perk would shrink again.
+        app.world_mut()
+            .insert_resource(SpreadSeed(STEADY_SPREAD_SEED));
+        press_attack(&mut app);
+        app.update();
+        clear_attack(&mut app);
+        assert_eq!(shots(&mut app), 6, "only the repeat shot is in flight");
+        let second_deviation = max_deviation_deg(&mut app);
+        assert!(
+            (second_deviation - first_deviation).abs() < 0.05,
+            "the repeat shot reuses one tightened cone: {second_deviation} vs {first_deviation}"
+        );
+        assert_eq!(pouch_count(&app, player), 2, "firing spends no pouch");
+        assert!(
+            !is_loaded(&app, player, EquipmentSlot::MainHand),
+            "the repeat shot empties the pistol"
+        );
     }
 
     #[test]

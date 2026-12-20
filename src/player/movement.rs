@@ -5,10 +5,11 @@ use crate::{
     content::Items,
     controls::{Control, Keybinds},
     dialogue::Dialogue,
-    equipment::Equipment,
+    equipment::{Equipment, EquipmentSlot},
     inventory::Inventory,
     loading::GameAssets,
     pool::Pool,
+    skills::{SkillContext, SkillModifiers},
     travel::TravelCandidate,
     ui::menu_ui::PlayerMenu,
     weapon::{WeaponAttack, WeaponStance},
@@ -30,6 +31,9 @@ impl Player {
     /// Aiming and blocking each hold their own dedicated speed: sprinting is
     /// unavailable and the run toggle never engages while either stance is active.
     /// Casting and drinking likewise hold the player to a walk.
+    /// `aim_speed_mps` is the aim speed after confirmed perks evaluated
+    /// for this tick, so a conditional aiming drawback slows only aim
+    /// movement and never ordinary travel outside aim.
     /// Sprint is a ground-only gait: choosing it requires the pre-launch grounded
     /// state, so holding Shift in the air never selects sprint, never changes
     /// horizontal velocity by itself, and never spends stamina.
@@ -46,6 +50,7 @@ impl Player {
         can_move: bool,
         agile: bool,
         aiming: bool,
+        aim_speed_mps: f32,
         blocking: bool,
         cycling: bool,
         drawn_and_armed: bool,
@@ -79,7 +84,7 @@ impl Player {
         let non_sprint_speed = if blocking {
             crate::blocking::BLOCK_SPEED_MPS
         } else if aiming {
-            crate::ranged::AIM_SPEED_MPS
+            aim_speed_mps
         } else {
             tuning.speed(self.pace)
         };
@@ -809,6 +814,7 @@ pub(crate) fn movement(
         &AttributeRanks,
         (
             Has<crate::ranged::Aiming>,
+            Option<&SkillModifiers>,
             Option<&crate::blocking::BlockStance>,
             Option<&crate::powers::CastCycle>,
             Option<&crate::consumables::DrinkCycle>,
@@ -837,7 +843,7 @@ pub(crate) fn movement(
         costs,
         limits,
         ranks,
-        (aiming, block, cast_cycle, drink_cycle, petting_state),
+        (aiming, modifiers, block, cast_cycle, drink_cycle, petting_state),
     ) in &mut players
     {
         if tuning.needs_stamina_sync(ranks, &stamina) {
@@ -853,22 +859,8 @@ pub(crate) fn movement(
         let can_move = limits.allows_movement(weight_hg) && can_act;
         dodge.cooldown = (dodge.cooldown - delta).max(0.0);
         let filter = SpatialQueryFilter::from_excluded_entities([entity]);
-        // Let the hop descend almost to the surface before ending its motion.
-        let ground_distance = if dodge.active() {
-            DODGE_GROUND_PROBE_DISTANCE
-        } else {
-            GROUND_PROBE_DISTANCE
-        };
-        let ground = spatial.cast_shape(
-            &Collider::capsule(GROUND_PROBE_RADIUS, PLAYER_COLLIDER_LENGTH),
-            transform.translation,
-            Quat::IDENTITY,
-            Dir3::NEG_Y,
-            &ShapeCastConfig::from_max_distance(ground_distance),
-            &filter,
-        );
         player.grounded = (!player.jumping || player.velocity.y <= GROUNDING_MAX_UPWARD_SPEED)
-            && ground.is_some_and(|h| h.normal1.y > GROUND_NORMAL_MIN_Y);
+            && stands_on_ground(&spatial, entity, transform.translation, dodge.active());
         let pre_launch_grounded = player.grounded;
         if player.grounded
             && player.area != crate::world::Area::Surface
@@ -912,6 +904,8 @@ pub(crate) fn movement(
                 );
             }
             let drawn_and_armed = combat_drawn(*stance);
+            let aim_speed_mps =
+                tick_aim_speed(modifiers, can_move, &input, aiming, &equipment, &items);
             player.travel_velocity(
                 &dodge,
                 &mut stamina,
@@ -921,6 +915,7 @@ pub(crate) fn movement(
                 can_move,
                 agile,
                 aiming,
+                aim_speed_mps,
                 blocking,
                 casting || drinking,
                 drawn_and_armed,
@@ -969,6 +964,54 @@ pub(crate) fn movement(
     }
 }
 
+/// Whether the player's capsule stands on a surface that counts as
+/// ground. A dodge hop probes almost to the surface before ending.
+fn stands_on_ground(
+    spatial: &SpatialQuery,
+    entity: Entity,
+    translation: Vec3,
+    hopping: bool,
+) -> bool {
+    let ground_distance = if hopping {
+        DODGE_GROUND_PROBE_DISTANCE
+    } else {
+        GROUND_PROBE_DISTANCE
+    };
+    let filter = SpatialQueryFilter::from_excluded_entities([entity]);
+    spatial
+        .cast_shape(
+            &Collider::capsule(GROUND_PROBE_RADIUS, PLAYER_COLLIDER_LENGTH),
+            translation,
+            Quat::IDENTITY,
+            Dir3::NEG_Y,
+            &ShapeCastConfig::from_max_distance(ground_distance),
+            &filter,
+        )
+        .is_some_and(|hit| hit.normal1.y > GROUND_NORMAL_MIN_Y)
+}
+
+/// Aim speed for one movement tick, evaluating confirmed movement
+/// modifiers against this tick's aim, motion, and held weapon facts.
+/// An aiming-conditional drawback therefore slows only aim movement
+/// and never ordinary travel outside aim.
+fn tick_aim_speed(
+    modifiers: Option<&SkillModifiers>,
+    can_move: bool,
+    input: &MovementInput,
+    aiming: bool,
+    equipment: &Equipment,
+    items: &Items,
+) -> f32 {
+    crate::ranged::effective_aim_speed_mps(
+        modifiers,
+        &SkillContext {
+            stationary: !can_move || input.direction == Vec2::ZERO,
+            aiming,
+            weapon_kind: equipment.weapon(EquipmentSlot::MainHand, items),
+        },
+    )
+}
+
 pub(crate) fn in_recovery_bounds(layout: WorldLayout, translation: Vec3) -> bool {
     translation.y >= WORLD_MIN_Y
         && layout.recovery_x().contains(&translation.x)
@@ -1011,6 +1054,7 @@ mod tests {
             true,
             true,
             aiming,
+            crate::ranged::AIM_SPEED_MPS,
             blocking,
             casting,
             drawn_and_armed,
@@ -1049,6 +1093,7 @@ mod tests {
             true,
             true,
             aiming,
+            crate::ranged::AIM_SPEED_MPS,
             blocking,
             casting,
             drawn_and_armed,
@@ -1189,6 +1234,7 @@ mod tests {
             true,
             true,
             aiming,
+            crate::ranged::AIM_SPEED_MPS,
             blocking,
             false,
             false,

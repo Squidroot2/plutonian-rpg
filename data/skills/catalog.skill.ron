@@ -24,6 +24,13 @@
             max_percent: Some(100),
         ),
         (
+            id: "ranged_spread",
+            target: RangedSpread,
+            policy: Additive,
+            min_percent: Some(-75),
+            max_percent: Some(50),
+        ),
+        (
             id: "power_cost",
             target: PowerCost,
             policy: Additive,
@@ -81,6 +88,30 @@
                     description: "Deal 10% more ranged damage.",
                     requirements: [(attribute: Marksmanship, minimum: 10)],
                     effects: [Modifier(target: RangedDamage, group: "ranged_damage", percent: 10)],
+                ),
+            ],
+        ),
+        (
+            id: "steady_aim",
+            name: "Steady Aim",
+            description: "Ranged perk. Braced shots are tighter while stationary, but movement while aiming is slower.",
+            position: (x: 9.0, y: 0.0),
+            ranks: [
+                (
+                    description: "Shots fired while stationary spread 35% less, but movement while aiming is 20% slower.",
+                    requirements: [(attribute: Marksmanship, minimum: 10)],
+                    effects: [
+                        Modifier(target: RangedSpread, group: "ranged_spread", percent: -35, conditions: [Stationary]),
+                        Modifier(target: MovementSpeed, group: "movement_speed", percent: -20, conditions: [Aiming]),
+                    ],
+                ),
+                (
+                    description: "Shots fired while stationary spread 45% less, but movement while aiming is 25% slower.",
+                    requirements: [(attribute: Marksmanship, minimum: 15)],
+                    effects: [
+                        Modifier(target: RangedSpread, group: "ranged_spread", percent: -45, conditions: [Stationary]),
+                        Modifier(target: MovementSpeed, group: "movement_speed", percent: -25, conditions: [Aiming]),
+                    ],
                 ),
             ],
         ),
@@ -172,6 +203,7 @@
     links: [
         (from: "footwork", to: "skirmisher"),
         (from: "skirmisher", to: "take_aim"),
+        (from: "take_aim", to: "steady_aim"),
         (from: "take_aim", to: "hunter"),
         (from: "hunter", to: "gatherer"),
         (from: "gatherer", to: "alchemist"),
