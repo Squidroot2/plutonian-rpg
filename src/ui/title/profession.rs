@@ -172,7 +172,6 @@ fn process(
 /// Spawn once per visit so the hit targets stay put as the selection changes.
 fn render(
     mut commands: Commands,
-    bindings: Res<Keybinds>,
     picker: Res<ProfessionPicker>,
     backgrounds: Option<Res<Backgrounds>>,
     assets: Res<AssetServer>,
@@ -265,16 +264,6 @@ fn render(
                 TextFont::from_font_size(FontSize::VMin(2.2)),
                 TextColor(Color::srgb(0.63, 0.86, 0.96)),
             ));
-            screen.spawn((
-                Node {
-                    max_width: percent(92),
-                    ..default()
-                },
-                Text::new(controls_hint(&bindings)),
-                TextLayout::justify(Justify::Center),
-                TextFont::from_font_size(FontSize::VMin(1.9)),
-                TextColor(Color::srgb(0.64, 0.73, 0.8)),
-            ));
             screen
                 .spawn((
                     ProfessionAction::Back,
@@ -353,18 +342,6 @@ fn spawn_card(grid: &mut ChildSpawnerCommands, index: usize, name: &str, scene: 
             Pickable::IGNORE,
         ));
     });
-}
-
-fn controls_hint(bindings: &Keybinds) -> String {
-    let label = |control| menu_ui::binding_labels(bindings, control);
-    format!(
-        "Hover or move with {} · {} · {} · {}     Click or {} to choose     Esc to go back",
-        label(Control::MenuLeft),
-        label(Control::MenuRight),
-        label(Control::MenuUp),
-        label(Control::MenuDown),
-        label(Control::MenuAction),
-    )
 }
 
 /// Hover selects, matching the pause, settings, and trade menus.
@@ -622,17 +599,6 @@ mod tests {
                 .expect("unused menu key");
         }
         let mut app = picker_with_bindings(bindings);
-        let world = app.world_mut();
-        let hint = controls_hint(&bindings);
-        assert!(
-            world
-                .query::<&Text>()
-                .iter(world)
-                .any(|text| text.0 == hint)
-        );
-        for key in [KeyO, KeyK, KeyJ, KeyY, KeyN] {
-            assert!(hint.contains(&Binding::Key(key).label()));
-        }
         assert_choice(&mut app, 0);
         for (key, index) in [
             (KeyO, 0),
