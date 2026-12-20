@@ -14,6 +14,7 @@ use bevy::{
 };
 
 const COLUMNS: u16 = 4;
+const CARD_GAP_VMIN: f32 = 1.6;
 const SCENE_ASPECT_RATIO: f32 = 10.0 / 7.0;
 
 /// The profession question follows name entry. Escape returns to the populated prompt.
@@ -218,13 +219,28 @@ fn render(
                     width: vh(140),
                     max_width: percent(92),
                     grid_template_columns: vec![RepeatedGridTrack::flex(COLUMNS, 1.0)],
-                    column_gap: vmin(1.6),
-                    row_gap: vmin(1.6),
+                    column_gap: vmin(CARD_GAP_VMIN),
+                    row_gap: vmin(CARD_GAP_VMIN),
+                    overflow: Overflow::clip(),
                     ..default()
                 })
                 .with_children(|grid| {
                     for (index, id) in catalog.ordered().enumerate() {
-                        spawn_card(grid, index, catalog.name(id), assets.load(scene_path(id)));
+                        // Split the gap between neighbors for hover. Only the
+                        // visible card inside the padding can confirm a choice.
+                        let half_gap = CARD_GAP_VMIN / 2.0;
+                        grid.spawn((
+                            ProfessionAction::Select(index),
+                            Node {
+                                display: Display::Grid,
+                                margin: UiRect::all(vmin(-half_gap)),
+                                padding: UiRect::all(vmin(half_gap)),
+                                ..default()
+                            },
+                        ))
+                        .with_children(|cell| {
+                            spawn_card(cell, index, catalog.name(id), assets.load(scene_path(id)));
+                        });
                     }
                 });
 
@@ -366,7 +382,7 @@ fn select_hovered(
         return;
     }
     let hovered = rows.iter().find_map(|(action, interaction)| match action {
-        ProfessionAction::Confirm(index)
+        ProfessionAction::Confirm(index) | ProfessionAction::Select(index)
             if matches!(
                 interaction,
                 Some(PickingInteraction::Hovered | PickingInteraction::Pressed)
