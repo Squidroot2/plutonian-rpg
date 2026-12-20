@@ -1385,6 +1385,96 @@ mod tests {
     }
 
     #[test]
+    fn airborne_wall_collision_cancels_forward_momentum_and_avoids_seam_wedge() {
+        // Guards against the #840 bug class: leaving takeoff horizontal velocity unprojected
+        // after airborne wall impact keeps pushing into wall seams/under-edges even after
+        // input is released, collapsing vertical velocity to zero in midair.
+        const WALL_FACE_Z: f32 = -10.5;
+        const WALL_DEPTH: f32 = 1.0;
+        const WALL_CENTER_Z: f32 = WALL_FACE_Z - WALL_DEPTH * 0.5;
+        const SEAM_Y: f32 = 1.2;
+
+        for release_input_on_impact in [true, false] {
+            let (mut app, player) = test_app_big_floor();
+            let world = app.world_mut();
+            // Two stacked wall cuboids sharing a flush front seam, plus a recessed shelf slab
+            // flush with that seam to reproduce the edge normal inside prediction distance.
+            world.spawn((
+                RigidBody::Static,
+                Collider::cuboid(6.0, 2.8, WALL_DEPTH),
+                Transform::from_xyz(0.0, SEAM_Y + 1.4, WALL_CENTER_Z),
+            ));
+            world.spawn((
+                RigidBody::Static,
+                Collider::cuboid(6.0, SEAM_Y, WALL_DEPTH),
+                Transform::from_xyz(0.0, SEAM_Y * 0.5, WALL_CENTER_Z),
+            ));
+            world.spawn((
+                RigidBody::Static,
+                Collider::cuboid(6.0, 0.1, WALL_DEPTH),
+                Transform::from_xyz(0.0, SEAM_Y - 0.05, WALL_CENTER_Z),
+            ));
+            tick(&mut app, 2);
+
+            press(&mut app, &[KeyCode::KeyW, KeyCode::ShiftLeft]);
+            tick(&mut app, 8);
+            press(&mut app, &[KeyCode::Space]);
+            tick(&mut app, 1);
+            assert!(!is_grounded(&app, player));
+            release(&mut app, KeyCode::Space);
+
+            let mut hit_wall = false;
+            for _ in 0..120 {
+                tick(&mut app, 1);
+                let z = transform(&app, player).translation.z;
+                if z <= WALL_FACE_Z + PLAYER_COLLIDER_RADIUS + 0.02 {
+                    hit_wall = true;
+                    break;
+                }
+            }
+            assert!(
+                hit_wall,
+                "sprint jump must reach the stacked wall face (release={release_input_on_impact})"
+            );
+            assert!(
+                !is_grounded(&app, player),
+                "player must still be airborne on wall impact (release={release_input_on_impact})"
+            );
+            let forward_speed_after_hit = -horizontal(&app, player).z;
+            assert!(
+                forward_speed_after_hit < 1.0,
+                "wall impact must cancel forward airborne momentum, got {forward_speed_after_hit} \
+                 (release={release_input_on_impact})"
+            );
+
+            if release_input_on_impact {
+                release(&mut app, KeyCode::KeyW);
+                release(&mut app, KeyCode::ShiftLeft);
+            }
+
+            let mut landed = false;
+            for _ in 0..200 {
+                tick(&mut app, 1);
+                if is_grounded(&app, player) {
+                    landed = true;
+                    break;
+                }
+            }
+            let final_pos = transform(&app, player).translation;
+            assert!(
+                landed,
+                "player must slide past the wall seam and land grounded instead of wedging \
+                 (release={release_input_on_impact}, pos={final_pos})"
+            );
+            assert!(
+                final_pos.y < SEAM_Y,
+                "player must land on the floor below the seam, got {final_pos} \
+                 (release={release_input_on_impact})"
+            );
+        }
+    }
+
+    #[test]
     fn landing_resumes_sprint_with_held_shift_and_walks_without_it() {
         let (mut app, player) = test_app_big_floor();
         // Same-tick sprint+jump leaves at sprint speed; the next tick is
