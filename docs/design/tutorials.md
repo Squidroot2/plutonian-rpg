@@ -49,6 +49,12 @@ Orren's crossings are built so a miss is harmless:
 the player who falls short
 walks back around or returns to the approach
 and tries again with completed exercises intact.
+One miss is not yet harmless:
+a sprint jump taken well before the wide lip
+can wedge on the east lip
+instead of falling to the catch floor (#840),
+so the safe retry routes are the near-lip sprint jump
+and the walk and run misses the tests drive.
 Instruction belongs in that loop,
 repeated on re-entry,
 never as a one-time gate the player can miss forever.
@@ -380,13 +386,16 @@ hold sprint on the ground, jump before leaving it,
 and let the carried speed do what no mid-air input can add,
 as [movement.md](movement.md) sets out.
 Throughout, the route back is walkable:
-a missed crossing drops the player safely
+a missed crossing (a walk or run jump falling short)
+drops the player safely
 onto the fissure's shallow catch floor,
 from where walking up the south return slope
 and back to the marked approach
 permits another attempt
 without damage, emergency respawn,
 or losing completed exercises.
+The exception is an early sprint takeoff at the wide lip,
+which can wedge on the lip instead of reaching the catch floor (#840).
 
 A failed wide jump traces the whole design in one pass.
 The player approaches at a run,

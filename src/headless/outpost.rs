@@ -699,7 +699,7 @@ fn check_fissure_jump_range(app: &mut App) {
             expectation: LandsOnShelf(NARROW_CROSSING.landing),
         },
         FissureJumpCase {
-            label: "narrow walking jump angled from the south approach",
+            label: "narrow walking jump angled from the north approach",
             start_xz: Vec2::new(-19.5, narrow - 0.9),
             jump_trigger_x: -23.8,
             heading: Vec2::new(-1.0, 0.18).normalize(),
@@ -723,7 +723,7 @@ fn check_fissure_jump_range(app: &mut App) {
             expectation: LandsOnShelf(WIDE_CROSSING.landing),
         },
         FissureJumpCase {
-            label: "wide sprint jump angled from the south approach",
+            label: "wide sprint jump angled from the north approach",
             start_xz: Vec2::new(-41.0, wide - 1.4),
             jump_trigger_x: -33.7,
             heading: Vec2::new(1.0, 0.12).normalize(),
@@ -731,7 +731,7 @@ fn check_fissure_jump_range(app: &mut App) {
             expectation: LandsOnShelf(WIDE_CROSSING.landing),
         },
         FissureJumpCase {
-            label: "wide sprint jump angled from the north approach",
+            label: "wide sprint jump angled from the south approach",
             start_xz: Vec2::new(-41.0, wide + 1.4),
             jump_trigger_x: -33.7,
             heading: Vec2::new(1.0, -0.12).normalize(),
@@ -866,6 +866,7 @@ fn drive_continuous_training_route(app: &mut App) {
             && is_below_shelf_rim(wide_miss - Vec3::Y * PLAYER_GROUND_OFFSET),
         "running jump must fall short into the wide fissure, landed at {wide_miss}"
     );
+    prepare_jump_gait(app, JumpGait::Walk, false);
     walk_out_return_slope(app);
     walk_grounded_route(
         app,
