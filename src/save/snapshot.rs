@@ -252,7 +252,9 @@ impl Snapshot {
         placements: &Placements,
         powers: &Powers,
         recipes: &Recipes,
+        skills: &Skills,
     ) -> Result<(), String> {
+        self.progression.validate_skills(skills)?;
         if !self.powers.is_valid(powers) {
             return Err("Save references an unknown or unlearned power".into());
         }

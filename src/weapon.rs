@@ -1293,11 +1293,15 @@ mod tests {
         let mut controller = Player::default();
         controller.grounded = true;
         let ranks = AttributeRanks::default().with_rank(AttributeId::Strength, 100);
-        let profile = SavedProgress::capture(&ranks, CharacterProgress::default());
+        let profile = SavedProgress::capture(
+            &ranks,
+            CharacterProgress::default(),
+            &crate::skills::SkillRanks::default(),
+        );
         world.spawn((
             controller,
             Transform::default(),
-            profile.player_components(crate::food::Meal::default()),
+            profile.player_components(crate::food::Meal::default(), test_skills()),
         ));
         let target = world
             .spawn((
