@@ -731,7 +731,7 @@ mod tests {
     }
 
     #[test]
-    fn steady_aim_drawback_slows_aiming_movement_only() {
+    fn steady_aim_drawback_begins_and_ends_with_aim_while_moving() {
         use crate::{
             content::{ContentId, SkillModifierTarget, test_skills},
             ranged::Aiming,
@@ -739,51 +739,82 @@ mod tests {
         };
         use az::CheckedAs as _;
 
-        // The multiplier is read from the shipped catalog through the
-        // same derivation live play uses, never restated as a constant.
-        let rows: [(u8, bool); 3] = [(0, true), (1, true), (1, false)];
-        for (rank, aiming) in rows {
+        // One continuous flow per build: move aimed, leave aim still
+        // moving, aim again, then stop. Multipliers are read from the
+        // shipped catalog through the same derivation live play uses,
+        // never restated as constants, so the footwork build pins how
+        // unconditional travel speed and the aiming drawback compose.
+        let builds: [(&str, SkillRanks); 3] = [
+            ("no movement perk", SkillRanks::default()),
+            (
+                "steady aim",
+                SkillRanks::default().with_rank(ContentId::new("steady_aim"), 1),
+            ),
+            (
+                "footwork and steady aim",
+                SkillRanks::default()
+                    .with_rank(ContentId::new("footwork"), 1)
+                    .with_rank(ContentId::new("steady_aim"), 1),
+            ),
+        ];
+        for (label, ranks) in builds {
             let (mut app, player) = test_app();
-            let modifiers = (rank > 0).then(|| {
-                let ranks = SkillRanks::default().with_rank(ContentId::new("steady_aim"), rank);
-                SkillModifiers::derive(test_skills(), &ranks)
-                    .expect("steady aim derives from the catalog")
-            });
-            let expected_factor = modifiers.as_ref().map_or(1.0, |modifiers| {
-                modifiers.multiplier(
-                    SkillModifierTarget::MovementSpeed,
-                    &SkillContext {
-                        stationary: false,
-                        aiming: true,
-                        weapon_kind: None,
-                    },
-                )
-            });
-            if let Some(modifiers) = modifiers {
-                app.world_mut().entity_mut(player).insert(modifiers);
-            }
-            if aiming {
-                app.world_mut().entity_mut(player).insert(Aiming);
-            }
-            press(&mut app, &[KeyCode::KeyW]);
-            tick(&mut app, 3);
-            let expected_speed = if aiming {
-                crate::ranged::AIM_SPEED_MPS
-                    * expected_factor
+            let modifiers = SkillModifiers::derive(test_skills(), &ranks)
+                .expect("movement perks derive from the catalog");
+            let (aimed_factor, unaimed_factor) = {
+                let factor = |aiming: bool| -> f32 {
+                    modifiers
+                        .multiplier(
+                            SkillModifierTarget::MovementSpeed,
+                            &SkillContext {
+                                stationary: false,
+                                aiming,
+                                weapon_kind: None,
+                            },
+                        )
                         .checked_as::<f32>()
                         .expect("catalog movement multiplier fits in f32")
-            } else {
-                WALK_SPEED
+                };
+                (factor(true), factor(false))
             };
-            let speed = horizontal(&app, player).length();
+            app.world_mut().entity_mut(player).insert(modifiers);
+            let assert_speed = |app: &App, aiming: bool, phase: &str| {
+                let expected = if aiming {
+                    crate::ranged::AIM_SPEED_MPS * aimed_factor
+                } else {
+                    WALK_SPEED * unaimed_factor
+                };
+                let speed = horizontal(app, player).length();
+                assert!(
+                    (speed - expected).abs() < 0.05,
+                    "{label} {phase}: speed {speed} must be {expected}"
+                );
+                assert_eq!(
+                    pace_of(app, player),
+                    Pace::Walk,
+                    "{label} {phase}: stance speed, never a gait speedup"
+                );
+            };
+
+            app.world_mut().entity_mut(player).insert(Aiming);
+            press(&mut app, &[KeyCode::KeyW]);
+            tick(&mut app, 3);
+            assert_speed(&app, true, "moving aimed");
+
+            app.world_mut().entity_mut(player).remove::<Aiming>();
+            tick(&mut app, 3);
+            assert_speed(&app, false, "aim left while still moving");
+
+            app.world_mut().entity_mut(player).insert(Aiming);
+            tick(&mut app, 3);
+            assert_speed(&app, true, "re-aimed while moving");
+
+            app.world_mut().entity_mut(player).remove::<Aiming>();
+            release(&mut app, KeyCode::KeyW);
+            tick(&mut app, 3);
             assert!(
-                (speed - expected_speed).abs() < 0.05,
-                "rank {rank} aiming {aiming}: speed {speed} must be {expected_speed}"
-            );
-            assert_eq!(
-                pace_of(&app, player),
-                Pace::Walk,
-                "rank {rank} aiming {aiming}: no gait speedup replaces the stance speed"
+                horizontal(&app, player).length() < 0.05,
+                "{label} stopped: no travel input means no movement"
             );
         }
     }

@@ -255,10 +255,10 @@ While aiming:
   so a stationary benefit ends as soon as the shooter moves.
   The catalog weapon keeps its base spread.
 - A confirmed aiming drawback can scale that dedicated aim speed
-  while aim is held,
-  and ordinary movement outside aim is unchanged.
+  while aim is held.
   Leaving aim ends the drawback at once,
   and gait cadence follows the effective aim speed.
+  Unconditional movement perks still apply to travel in and out of aim.
 - A one-handed ranged weapon's aim hold is presented two-handed,
   so the free off-hand requirement reads visually:
   both hands hold the scatter pistol through the aim hold,

@@ -1054,6 +1054,63 @@ mod tests {
         assert!(two_arm_idle.same_locomotion_set(two_arm_walk));
     }
 
+    #[test]
+    fn gait_aim_speed_reads_derived_movement_modifiers_for_aiming() {
+        use crate::{
+            content::{ContentId, SkillModifierTarget, test_skills},
+            skills::SkillRanks,
+        };
+
+        // The gait helper must feed the same facts movement evaluates,
+        // so cadence follows the derived aim speed while aiming and
+        // ordinary pace playback ignores it outside aim.
+        let steady = SkillRanks::default().with_rank(ContentId::new("steady_aim"), 1);
+        let footwork_steady = SkillRanks::default()
+            .with_rank(ContentId::new("footwork"), 1)
+            .with_rank(ContentId::new("steady_aim"), 1);
+        let player = Player::default();
+        for (label, ranks, aiming, main_hand) in [
+            (
+                "steady aimed",
+                steady.clone(),
+                true,
+                Some(WeaponKind::Pistol),
+            ),
+            ("steady unaimed", steady, false, Some(WeaponKind::Pistol)),
+            (
+                "footwork and steady aimed",
+                footwork_steady.clone(),
+                true,
+                Some(WeaponKind::Musket),
+            ),
+            ("footwork unaimed", footwork_steady, false, None),
+        ] {
+            let modifiers = SkillModifiers::derive(test_skills(), &ranks)
+                .expect("movement perks derive from the catalog");
+            let context = SkillContext {
+                stationary: player.movement_direction == Vec2::ZERO,
+                aiming,
+                weapon_kind: main_hand,
+            };
+            let expected_factor = modifiers
+                .multiplier(SkillModifierTarget::MovementSpeed, &context)
+                .checked_as::<f32>()
+                .expect("catalog movement multiplier fits in f32");
+            let aim_speed = gait_aim_speed(Some(&modifiers), &player, aiming, main_hand);
+            assert!(
+                (aim_speed - crate::ranged::AIM_SPEED_MPS * expected_factor).abs() < 0.001,
+                "{label}: gait aim speed must follow the derived factor"
+            );
+            let playback =
+                Gait::StrafeRight.playback_speed_at(WALK_SPEED, aiming, false, aim_speed);
+            let expected_playback = if aiming { aim_speed / WALK_SPEED } else { 1.0 };
+            assert!(
+                (playback - expected_playback).abs() < 0.001,
+                "{label}: playback {playback} must be {expected_playback}"
+            );
+        }
+    }
+
     #[cfg(feature = "smoke")]
     #[test]
     fn pistol_preview_masks_aim_as_both_arms_and_fire_or_reload_per_hand() {

@@ -31,9 +31,10 @@ impl Player {
     /// Aiming and blocking each hold their own dedicated speed: sprinting is
     /// unavailable and the run toggle never engages while either stance is active.
     /// Casting and drinking likewise hold the player to a walk.
-    /// `aim_speed_mps` is the aim speed after confirmed perks evaluated
-    /// for this tick, so a conditional aiming drawback slows only aim
-    /// movement and never ordinary travel outside aim.
+    /// `movement_factor` is the confirmed-perk movement multiplier
+    /// evaluated for this tick: unconditional movement perks scale
+    /// every gait, while a conditional aiming drawback scales only
+    /// the aim speed it conditions on and no travel outside aim.
     /// Sprint is a ground-only gait: choosing it requires the pre-launch grounded
     /// state, so holding Shift in the air never selects sprint, never changes
     /// horizontal velocity by itself, and never spends stamina.
@@ -50,7 +51,7 @@ impl Player {
         can_move: bool,
         agile: bool,
         aiming: bool,
-        aim_speed_mps: f32,
+        movement_factor: f32,
         blocking: bool,
         cycling: bool,
         drawn_and_armed: bool,
@@ -82,11 +83,11 @@ impl Player {
             Pace::Walk
         };
         let non_sprint_speed = if blocking {
-            crate::blocking::BLOCK_SPEED_MPS
+            crate::blocking::BLOCK_SPEED_MPS * movement_factor
         } else if aiming {
-            aim_speed_mps
+            crate::ranged::AIM_SPEED_MPS * movement_factor
         } else {
-            tuning.speed(self.pace)
+            tuning.speed(self.pace) * movement_factor
         };
         if !pre_launch_grounded {
             return self.airborne_velocity(direction, yaw, delta, non_sprint_speed, can_move);
@@ -111,7 +112,7 @@ impl Player {
         let speed = if blocking || aiming {
             non_sprint_speed
         } else {
-            tuning.speed(self.pace)
+            tuning.speed(self.pace) * movement_factor
         };
         (camera_heading(direction, yaw) * speed, GRAVITY)
     }
@@ -904,8 +905,8 @@ pub(crate) fn movement(
                 );
             }
             let drawn_and_armed = combat_drawn(*stance);
-            let aim_speed_mps =
-                tick_aim_speed(modifiers, can_move, &input, aiming, &equipment, &items);
+            let movement_factor =
+                tick_movement_factor(modifiers, can_move, &input, aiming, &equipment, &items);
             player.travel_velocity(
                 &dodge,
                 &mut stamina,
@@ -915,7 +916,7 @@ pub(crate) fn movement(
                 can_move,
                 agile,
                 aiming,
-                aim_speed_mps,
+                movement_factor,
                 blocking,
                 casting || drinking,
                 drawn_and_armed,
@@ -990,11 +991,11 @@ fn stands_on_ground(
         .is_some_and(|hit| hit.normal1.y > GROUND_NORMAL_MIN_Y)
 }
 
-/// Aim speed for one movement tick, evaluating confirmed movement
-/// modifiers against this tick's aim, motion, and held weapon facts.
-/// An aiming-conditional drawback therefore slows only aim movement
-/// and never ordinary travel outside aim.
-fn tick_aim_speed(
+/// Movement-speed factor for one movement tick, evaluating confirmed
+/// movement modifiers against this tick's aim, motion, and held weapon
+/// facts. Unconditional perks scale every gait this tick; an
+/// aiming-conditional drawback is active only while aiming.
+fn tick_movement_factor(
     modifiers: Option<&SkillModifiers>,
     can_move: bool,
     input: &MovementInput,
@@ -1002,7 +1003,7 @@ fn tick_aim_speed(
     equipment: &Equipment,
     items: &Items,
 ) -> f32 {
-    crate::ranged::effective_aim_speed_mps(
+    crate::ranged::movement_factor(
         modifiers,
         &SkillContext {
             stationary: !can_move || input.direction == Vec2::ZERO,
@@ -1054,7 +1055,7 @@ mod tests {
             true,
             true,
             aiming,
-            crate::ranged::AIM_SPEED_MPS,
+            1.0,
             blocking,
             casting,
             drawn_and_armed,
@@ -1093,7 +1094,7 @@ mod tests {
             true,
             true,
             aiming,
-            crate::ranged::AIM_SPEED_MPS,
+            1.0,
             blocking,
             casting,
             drawn_and_armed,
@@ -1234,7 +1235,7 @@ mod tests {
             true,
             true,
             aiming,
-            crate::ranged::AIM_SPEED_MPS,
+            1.0,
             blocking,
             false,
             false,

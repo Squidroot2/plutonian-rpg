@@ -225,10 +225,11 @@ so a burst is a commitment and not free speed.
 Aiming and blocking replace run and sprint
 with their own slower dedicated speeds,
 and casting and drinking hold the player to walking.
-A confirmed aiming-conditional perk can slow the dedicated aim speed further
-while aim is held,
-evaluated at each movement tick,
-without changing ordinary movement outside aim.
+Confirmed movement perks scale every gait,
+walk, run, sprint, and the stance speeds alike,
+evaluated at each movement tick.
+An aiming-conditional drawback therefore slows only aim movement,
+while unconditional movement perks apply in and out of aim.
 Using any of those stances means giving up gait speed,
 and regaining run or sprint means leaving the stance
 and giving up its accuracy or protection.

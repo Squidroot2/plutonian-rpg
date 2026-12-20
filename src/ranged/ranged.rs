@@ -212,6 +212,18 @@ fn bounded_ranged_factor(factor: f64) -> f32 {
         .expect("a clamped ranged multiplier fits in f32")
 }
 
+/// Bounded multiplier for movement speeds under `context`, shared by
+/// ordinary travel, the dedicated aim speed, and gait cadence so every
+/// gait agrees. Unconditional movement perks apply under any context;
+/// conditional benefits and drawbacks apply only while their conditions
+/// hold at the evaluating action.
+pub(crate) fn movement_factor(modifiers: Option<&SkillModifiers>, context: &SkillContext) -> f32 {
+    let factor = modifiers.map_or(1.0, |modifiers| {
+        modifiers.multiplier(SkillModifierTarget::MovementSpeed, context)
+    });
+    bounded_ranged_factor(factor)
+}
+
 /// Aim speed after confirmed movement modifiers under `context`, copying
 /// the dedicated base speed. Actors without modifiers aim at base speed,
 /// and a conditional drawback applies only while its conditions hold.
@@ -219,10 +231,7 @@ pub(crate) fn effective_aim_speed_mps(
     modifiers: Option<&SkillModifiers>,
     context: &SkillContext,
 ) -> f32 {
-    let factor = modifiers.map_or(1.0, |modifiers| {
-        modifiers.multiplier(SkillModifierTarget::MovementSpeed, context)
-    });
-    AIM_SPEED_MPS * bounded_ranged_factor(factor)
+    AIM_SPEED_MPS * movement_factor(modifiers, context)
 }
 
 /// Copied weapon spread after confirmed spread modifiers under `context`.
@@ -1177,10 +1186,7 @@ mod tests {
     /// deviation. A moving case carries a nonzero horizontal velocity,
     /// which is the fact the firing action reads for stationarity.
     fn fired_pistol_max_deviation(rank: u8, stationary: bool, aiming: bool) -> f32 {
-        let mut app = test_app();
-        app.world_mut()
-            .resource_mut::<NextState<GameState>>()
-            .set(GameState::Playing);
+        let mut app = playing_app();
         let modifiers = (rank > 0).then(|| steady_aim_modifiers(rank));
         let player = spawn_shooter_with_modifiers(
             &mut app,
@@ -2033,10 +2039,7 @@ mod tests {
     fn stationary_perk_repeat_shot_after_reload_keeps_one_cone_and_one_pouch() {
         use az::CheckedAs as _;
 
-        let mut app = test_app();
-        app.world_mut()
-            .resource_mut::<NextState<GameState>>()
-            .set(GameState::Playing);
+        let mut app = playing_app();
         let player = spawn_shooter_with_modifiers(
             &mut app,
             AttributeRanks::default(),
@@ -2104,6 +2107,129 @@ mod tests {
             !is_loaded(&app, player, EquipmentSlot::MainHand),
             "the repeat shot empties the pistol"
         );
+    }
+
+    /// One continuous flow per rank: aim, move, stop, fire, leave aim,
+    /// then move and fire again. Each shot replays the same seeded
+    /// samples, so stopping must shrink the cone by exactly the catalog
+    /// stationary factor and moving (or losing the perk) must not.
+    #[test]
+    fn steady_aim_sequence_aim_move_stop_fire_leave_aim_toggles_spread_benefit() {
+        use az::CheckedAs as _;
+
+        let details = pistol_details();
+        for rank in [0_u8, 1] {
+            let spread_factor = |stationary: bool, aiming: bool| -> f32 {
+                if rank == 0 {
+                    return 1.0;
+                }
+                steady_aim_modifiers(rank)
+                    .multiplier(
+                        SkillModifierTarget::RangedSpread,
+                        &SkillContext {
+                            stationary,
+                            aiming,
+                            weapon_kind: Some(WeaponKind::Pistol),
+                        },
+                    )
+                    .checked_as::<f32>()
+                    .expect("catalog spread multiplier fits in f32")
+            };
+            let mut app = playing_app();
+            let modifiers = (rank > 0).then(|| steady_aim_modifiers(rank));
+            let player = spawn_shooter_with_modifiers(
+                &mut app,
+                AttributeRanks::default(),
+                ItemKind::ScatterPistol,
+                1,
+                modifiers,
+            );
+            for _ in 0..3 {
+                app.update();
+            }
+            let set_velocity = |app: &mut App, velocity: Vec3| {
+                app.world_mut()
+                    .get_mut::<Player>(player)
+                    .expect("shooter body")
+                    .velocity = velocity;
+            };
+            let fire_seeded = |app: &mut App| -> f32 {
+                app.world_mut()
+                    .insert_resource(SpreadSeed(STEADY_SPREAD_SEED));
+                press_attack(app);
+                app.update();
+                clear_attack(app);
+                assert_eq!(shots(app), 6, "each sequence shot fires every pellet");
+                max_deviation_deg(app)
+            };
+            let reload = |app: &mut App| {
+                advance_until_idle(app, player, Hand::Main);
+                press_attack(app);
+                app.update();
+                clear_attack(app);
+                finish_reloads(app, player, &[Hand::Main]);
+                assert!(
+                    is_loaded(app, player, EquipmentSlot::MainHand),
+                    "each sequence reload completes"
+                );
+            };
+
+            press_aim(&mut app);
+            app.update();
+            app.update();
+            assert!(
+                app.world().get::<Aiming>(player).is_some(),
+                "rank {rank}: the sequence starts aimed"
+            );
+            set_velocity(&mut app, Vec3::X);
+            let moving_aimed = fire_seeded(&mut app);
+            assert!(
+                moving_aimed <= details.stats.aimed_spread_deg * spread_factor(false, true) + 0.01,
+                "rank {rank}: moving aimed shot stays in its effective cone"
+            );
+
+            set_velocity(&mut app, Vec3::ZERO);
+            reload(&mut app);
+            assert_eq!(pouch_count(&app, player), 2, "rank {rank}: first reload");
+            let stopped_aimed = fire_seeded(&mut app);
+            let expected_stopped =
+                moving_aimed * spread_factor(true, true) / spread_factor(false, true);
+            assert!(
+                (stopped_aimed - expected_stopped).abs() < 0.05,
+                "rank {rank}: stopping restores the benefit, got {stopped_aimed} want {expected_stopped}"
+            );
+
+            clear_aim(&mut app);
+            app.update();
+            assert!(
+                app.world().get::<Aiming>(player).is_none(),
+                "rank {rank}: leaving aim drops the aim hold"
+            );
+            assert_eq!(
+                crosshair_count(&mut app),
+                0,
+                "rank {rank}: crosshair leaves with aim"
+            );
+
+            reload(&mut app);
+            assert_eq!(pouch_count(&app, player), 1, "rank {rank}: second reload");
+            let stopped_hip = fire_seeded(&mut app);
+
+            set_velocity(&mut app, Vec3::X);
+            reload(&mut app);
+            assert_eq!(pouch_count(&app, player), 0, "rank {rank}: third reload");
+            let moving_hip = fire_seeded(&mut app);
+            let expected_moving =
+                moving_hip * spread_factor(true, false) / spread_factor(false, false);
+            assert!(
+                (stopped_hip - expected_moving).abs() < 0.05,
+                "rank {rank}: benefit survives leaving aim while stopped, ends on moving, got {stopped_hip} want {expected_moving}"
+            );
+            assert!(
+                moving_hip <= details.stats.hip_spread_deg * spread_factor(false, false) + 0.01,
+                "rank {rank}: moving hip shot stays in its effective cone"
+            );
+        }
     }
 
     #[test]
