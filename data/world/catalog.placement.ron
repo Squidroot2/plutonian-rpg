@@ -24,8 +24,8 @@
         (id: "core_trail_reinforced_helmet", area: Surface, position: (3.0, 2.0, -120.0), stack: (item: "reinforced_helmet", quantity: 1)),
     ],
     encounters: [
-        (id: "near_trail_worm", enemy: "ice_worm", area: Surface, position: (14.0, 2.0, -27.0), yaw_degrees: 0.0),
-        (id: "far_trail_worm", enemy: "ice_worm", area: Surface, position: (-14.0, 2.0, -71.0), yaw_degrees: 0.0),
+        (id: "near_trail_worm", enemy: "ice_worm", area: Surface, position: (27.0, 2.0, -34.0), yaw_degrees: 0.0),
+        (id: "far_trail_worm", enemy: "ice_worm", area: Surface, position: (-29.0, 2.0, -97.0), yaw_degrees: 0.0),
         (id: "cavern_worm", enemy: "ice_worm", area: Surface, position: (3.4, 2.0, -110.0), yaw_degrees: 0.0),
         (id: "worm_nest_1", enemy: "ice_worm", area: Surface, position: (-36.5, 2.0, -61.5), yaw_degrees: 35.0),
         (id: "worm_nest_2", enemy: "ice_worm", area: Surface, position: (-38.0, 2.0, -66.5), yaw_degrees: 75.0),

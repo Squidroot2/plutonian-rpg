@@ -285,7 +285,7 @@ With screenshots enabled, they capture `plutonian-profession.png`
 before clicking Guard to enter the game.
 
 - `--smoke-test` starts a standalone arena with nearby materials, equipment, a practice dummy, and the keeper and core.
-  It checks tab switching, live physics while the menu is open, inventory quantities, equipped rows, the drop prompt, both polearms' hits and misses, and shortsword attachment, hits including simultaneous strikes, and drops.
+  It checks tab switching, live physics while the menu is open, inventory quantities, equipped rows, the drop prompt, both polearms' hits and misses, the Wide Sweep reach miss without the rank and hit with it from the same stand point beyond base spear reach, and shortsword attachment, hits including simultaneous strikes, and drops.
   It also opens the Battery's item popup, checks that it blocks inventory navigation and Drop,
   checks that the preview meshes are visible only to their own camera,
   captures `plutonian-inventory-item-popup.png`,

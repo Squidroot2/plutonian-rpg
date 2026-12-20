@@ -748,6 +748,17 @@ fn assert_centiworm_pursuit_hit_miss_and_return(
 ) {
     use bevy::input::ButtonState;
 
+    // Isolate the Centiworm fight from the vestibule worms, whose longer sight and leash reach the gallery.
+    for vestibule_id in [
+        "worm_nest_vestibule_west_worm",
+        "worm_nest_vestibule_east_worm",
+    ] {
+        let worm = super::encounter(
+            app.world_mut(),
+            EncounterId::Added(ContentId::new(vestibule_id)),
+        );
+        app.world_mut().despawn(worm);
+    }
     let throat_material = app
         .world()
         .get::<WormMouth>(west)
@@ -1396,6 +1407,16 @@ fn assert_broodmother_defeat_loot_drones_renewal_and_checkpoint_reload(
         .expect("the nest quest rewards discovering and defeating the queen");
     let expected_xp = u64::from(broodmother_def.body.experience) + quest_xp;
     let attacker = app.world().player_entity();
+
+    // Stand clear of vestibule worms and refill health so the defeat fade stays in Playing
+    // while all three perimeter drones remain alive in the brood chamber.
+    let mut health = app.world_mut().actor_data_mut::<Health>();
+    let maximum = health.maximum();
+    health.set_current(maximum);
+    super::outpost::place_player(
+        app,
+        ORIGIN + REVEAL_POINT_LOCAL + Vec3::Y * PLAYER_GROUND_OFFSET,
+    );
 
     // Defeat the Broodmother while all 3 perimeter drones remain alive.
     app.world_mut().write_message(Hit {
@@ -2599,6 +2620,108 @@ fn sleep_days_at_outpost_bed(app: &mut App, days: u32) {
         app.world_mut().write_message(SaveAtBed::new(bed));
         app.update();
     }
+}
+
+#[test]
+fn surface_worm_nest_entrance_draws_multiple_worms_and_holds_pursuit_past_default_leash() {
+    let mut app = playing_game();
+    let worm_speed = app
+        .world()
+        .resource::<crate::content::Enemies>()
+        .get(crate::content::EnemyArchetype::Worm.id())
+        .expect("shipped ice worm definition")
+        .melee(crate::worm::GROUND_OFFSET)
+        .movement
+        .speed;
+    assert!(
+        worm_speed > crate::player::WALK_SPEED,
+        "ice worms ({worm_speed} m/s) must outpace walking ({} m/s)",
+        crate::player::WALK_SPEED
+    );
+
+    let nest_worms: Vec<_> = [
+        "worm_nest_1",
+        "worm_nest_2",
+        "worm_nest_3",
+        "worm_nest_4",
+        "worm_nest_5",
+        "worm_nest_6",
+        "worm_nest_7",
+        "worm_nest_8",
+        "worm_nest_9",
+        "worm_nest_10",
+    ]
+    .into_iter()
+    .map(|id| super::encounter(app.world_mut(), EncounterId::Added(ContentId::new(id))))
+    .collect();
+    let entrance_worm = nest_worms[1];
+    let entrance_home = app
+        .world()
+        .get::<Transform>(entrance_worm)
+        .expect("worm_nest_2 transform")
+        .translation;
+
+    // Stand in the open mouth of the surface worm nest cove, south of the flanking escarpment,
+    // where the default sight range reaches fewer worms than the extended pack profile.
+    let mouth_spot = Vec3::new(-33.0, PLAYER_GROUND_OFFSET, -67.5);
+    super::outpost::place_player(&mut app, mouth_spot);
+    let pursuing_count = |world: &World| {
+        nest_worms
+            .iter()
+            .filter(|&&entity| {
+                matches!(
+                    world.get::<MeleePursuit>(entity).map(|p| p.phase),
+                    Some(MeleePhase::Pursuing | MeleePhase::Windup(_))
+                )
+            })
+            .count()
+    };
+    step_until(&mut app, 15, |world| pursuing_count(world) >= 4);
+
+    // Retreat past the shared default leash along an unobstructed line of sight while remaining
+    // inside both the worm sight and leash ranges.
+    let retreat_distance = crate::enemy::LEASH + 2.0;
+    assert!(retreat_distance < crate::worm::SIGHT_RANGE_M);
+    assert!(retreat_distance < crate::worm::LEASH_M);
+    let retreat_spot = app
+        .world_mut()
+        .run_system_once(
+            move |spatial: SpatialQuery, crowd: Res<crate::enemy::PursuitCrowd>| {
+                let from = entrance_home + Vec3::Y * crate::enemy::SIGHT_ORIGIN_HEIGHT;
+                (0_u16..32).find_map(|step| {
+                    let angle = std::f32::consts::TAU * (f32::from(step) / 32.0);
+                    let candidate = (entrance_home
+                        + Vec3::new(angle.cos(), 0.0, angle.sin()) * retreat_distance)
+                        .with_y(PLAYER_GROUND_OFFSET);
+                    crate::terrain::walkable_height(
+                        &spatial,
+                        &crowd.sight,
+                        candidate + Vec3::Y * 3.0,
+                        6.0,
+                        PLAYER_GROUND_OFFSET,
+                    )
+                    .map(|y| candidate.with_y(y))
+                    .filter(|&spot| crate::enemy::clear_path(&spatial, &crowd.sight, from, spot))
+                })
+            },
+        )
+        .expect("retreat probe must run")
+        .expect("worm_nest_2 must have an unobstructed retreat spot past the default leash");
+    super::outpost::place_player(&mut app, retreat_spot);
+    let fixed = app.world().resource::<Time<Fixed>>();
+    let fixed_target = fixed.elapsed() + fixed.timestep() * 2;
+    step_until(&mut app, 30, |world| {
+        world.resource::<Time<Fixed>>().elapsed() >= fixed_target
+    });
+    let phase = app
+        .world()
+        .get::<MeleePursuit>(entrance_worm)
+        .map(|p| p.phase);
+    assert!(
+        matches!(phase, Some(MeleePhase::Pursuing | MeleePhase::Windup(_))),
+        "worm_nest_2 must keep pursuing past the shared default leash ({} m), got {phase:?} from {retreat_spot:?}",
+        crate::enemy::LEASH
+    );
 }
 
 #[test]

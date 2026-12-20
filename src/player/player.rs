@@ -24,8 +24,6 @@ use bevy::prelude::*;
 
 use super::movement::PLAYER_HIT_PROTECTION_SECONDS;
 #[cfg(test)]
-pub(crate) use super::movement::in_recovery_bounds;
-#[cfg(test)]
 use super::movement::{AIR_CONTROL_ACCEL_MPS2, SPRINT_SPEED};
 pub(crate) use super::movement::{
     DODGE_KEY, Dodge, MovementInput, MovementTuning, PLAYER_COLLIDER_LENGTH,
@@ -33,6 +31,8 @@ pub(crate) use super::movement::{
     TuningField, WALK_STAMINA_RECOVERY_FACTOR, face_camera, input, movement,
 };
 use super::movement::{FootstepCadence, footsteps};
+#[cfg(test)]
+pub(crate) use super::movement::{WALK_SPEED, in_recovery_bounds};
 pub(crate) use animation::{
     ACTOR_DEATH_CLIP, ActorVisual, AnimationLibrary, CLIPS, NpcGait, PET_VELLIK, PET_VELLIK_CLIP,
     PROFILE_CLIPS, SWORD_SLASH_CLIPS, WEAPON_ARM_BONES, add_weapon_animation_masks,

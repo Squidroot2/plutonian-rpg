@@ -674,10 +674,6 @@ impl SkillModifiers {
     }
 
     /// Cached multiplier for `target` using unconditional modifiers only.
-    #[allow(
-        dead_code,
-        reason = "consumed by actions without conditional context and tests"
-    )]
     pub(crate) fn unconditional_multiplier(&self, target: SkillModifierTarget) -> f64 {
         self.unconditional.get(&target).copied().unwrap_or(1.0)
     }
