@@ -1,10 +1,20 @@
-use super::{COURTYARD_LOOK_TARGET, COURTYARD_SPOT, OutputDir, ShotStep, capture_to, place_player};
+use super::{
+    COURTYARD_LOOK_TARGET, COURTYARD_SPOT, OutputDir, SETTLE_FRAMES, ShotStep, capture_to,
+    place_player,
+};
 use crate::{
     camera::Orbit,
     experience::ExperienceNotice,
+    interaction::pointer_click,
+    level_up::LevelBanner,
     player::{Dodge, Player},
-    quest::{MAX_TRACKED_QUESTS, QuestAction, QuestJournal},
-    ui::{quest_hud::tracked_pairs, settings::FpsPosition},
+    quest::{MAX_TRACKED_QUESTS, QuestAction, QuestJournal, REST_BEFORE_THE_RELAY},
+    ui::{
+        menu_ui::{MenuTab, PlayerMenu},
+        quest_hud::tracked_pairs,
+        quest_ui::{QuestRow, QuestSelection},
+        settings::FpsPosition,
+    },
     world::Area,
 };
 use avian3d::prelude::{SpatialQuery, SpatialQueryFilter};
@@ -22,6 +32,9 @@ const HUD_SETTLE_FRAMES: u8 = 12;
 pub(super) enum Step {
     Settle(u8),
     WaitCapture(Entity),
+    SelectRest,
+    SettleLog(u8),
+    WaitLogCapture(Entity),
 }
 
 #[derive(SystemParam)]
@@ -31,6 +44,11 @@ pub(super) struct Drive<'w, 's> {
     orbit: ResMut<'w, Orbit>,
     journal: ResMut<'w, QuestJournal>,
     notice: Res<'w, ExperienceNotice>,
+    banners: Query<'w, 's, (), With<LevelBanner>>,
+    keys: ResMut<'w, ButtonInput<KeyCode>>,
+    menu: Res<'w, PlayerMenu>,
+    selection: Res<'w, QuestSelection>,
+    rows: Query<'w, 's, (Entity, &'static QuestRow)>,
     fps: ResMut<'w, FpsPosition>,
     spatial: SpatialQuery<'w, 's>,
     player: Single<
@@ -62,7 +80,38 @@ pub(super) fn drive(mut drive: Drive) {
             let entity = capture_to(&mut drive.commands, &drive.out.0, CAPTURE_FILE);
             *drive.step = ShotStep::QuestHud(Step::WaitCapture(entity));
         }
-        ShotStep::QuestHud(Step::WaitCapture(entity)) if drive.captures.get(entity).is_err() => {
+        // Let the reward overlays clear before opening the journal over the courtyard.
+        ShotStep::QuestHud(Step::WaitCapture(entity))
+            if !drive.captures.contains(entity)
+                && drive.notice.text.is_none()
+                && drive.banners.is_empty() =>
+        {
+            drive.keys.press(KeyCode::KeyL);
+            *drive.step = ShotStep::QuestHud(Step::SelectRest);
+        }
+        ShotStep::QuestHud(Step::SelectRest) => {
+            drive.keys.release(KeyCode::KeyL);
+            if !drive.menu.is_on(MenuTab::Quest) {
+                return;
+            }
+            if drive.selection.selected() == Some(REST_BEFORE_THE_RELAY) {
+                *drive.step = ShotStep::QuestHud(Step::SettleLog(SETTLE_FRAMES));
+            } else if let Some((row, _)) = drive
+                .rows
+                .iter()
+                .find(|(_, row)| row.id == REST_BEFORE_THE_RELAY)
+            {
+                drive.commands.trigger(pointer_click(row));
+            }
+        }
+        ShotStep::QuestHud(Step::SettleLog(frames)) if frames > 0 => {
+            *drive.step = ShotStep::QuestHud(Step::SettleLog(frames - 1));
+        }
+        ShotStep::QuestHud(Step::SettleLog(0)) => {
+            let entity = capture_to(&mut drive.commands, &drive.out.0, "nivalis-rest.png");
+            *drive.step = ShotStep::QuestHud(Step::WaitLogCapture(entity));
+        }
+        ShotStep::QuestHud(Step::WaitLogCapture(entity)) if !drive.captures.contains(entity) => {
             println!("QUEST HUD CAPTURE PASS");
             drive.exit.write(AppExit::Success);
         }

@@ -349,7 +349,8 @@ including the arena, outpost, inventory, beacon, and weapon and armor poses.
 
 ### Documentation screenshots
 
-Regenerate documentation and README screenshots with `plutonian-shots` rather than capturing them by hand:
+Run the default `plutonian-shots` sequence for the README and general guide screenshots.
+The [Nivalis home screenshots](#nivalis-home-screenshots) need two additional runs.
 
 ```sh
 cargo run --locked --bin plutonian-shots --features smoke -- --out docs/images
@@ -384,6 +385,40 @@ magick docs/images/overlook-rim.png docs/images/overlook-fins.png \
   docs/images/overlook-spur.png docs/images/overlook-waystone.png \
   -append -quality 90 docs/design/images/overlook-approach.jpg
 ```
+
+#### Nivalis home screenshots
+
+After changing the settlement,
+refresh the six views in the [player guide](../guide/guide.md#nivalis-and-the-beacon)
+from the repository root.
+The low ground probe keeps the first shot inside the tent.
+
+```sh
+cargo run --locked --bin plutonian-shots --features smoke -- --out docs/images \
+  --view 'file=nivalis-exit.png;spot=9.7,-2.72;bearing=270;pitch=12.6;distance=5.5;probe_y=0.5' \
+  --view 'file=nivalis-barracks.png;spot=0,-5.35;bearing=270;pitch=6;distance=6.8' \
+  --view 'file=nivalis-hearth.png;spot=3.8,5.5;look=10,13;pitch=3;distance=5' \
+  --view 'file=nivalis-workshop.png;spot=-1,10;look=-10,6;pitch=0;distance=6' \
+  --view 'file=nivalis-return.png;spot=0,-9;look=10,8;pitch=5;distance=6' \
+  --view 'file=nivalis-home.png;spot=0.2,-1.7;look=10,3;pitch=5;distance=5.5'
+```
+
+For the seventh image,
+run the quest HUD capture and copy only the **Rest Before the Relay** entry into the guide.
+
+```sh
+cargo run --locked --bin plutonian-shots --features smoke -- --quest-hud --out /tmp/plutonian-quest-hud-shots
+cp /tmp/plutonian-quest-hud-shots/nivalis-rest.png docs/images/
+```
+
+The `--quest-hud` run discovers the Worm Nest
+and completes The Last Light to start Old Relay and Rest Before the Relay.
+It checks the three tracked quest/objective pairs and the XP notice
+before saving `tracked-quest-hud.png` with the FPS counter at the top right.
+Once the reward overlays clear,
+it selects Rest Before the Relay in the Quest Log and saves `nivalis-rest.png`.
+
+#### Other capture modes
 
 For Map tab work, capture only the map views:
 
@@ -420,18 +455,6 @@ The capture run checks both station kinds in the starting tent and Tovan's works
 It captures the empty recipe list, cooking-pot filtering, and ingredient and backpack counts
 before crafting, after a pointer-driven **Craft one**, and after a keyboard-driven **Craft as many**.
 The run learns the pouch recipe and a capture-only cooking recipe after the empty-list shot.
-
-For the tracked quest HUD (three quest/objective title pairs, the XP notice, and the top-right FPS counter),
-capture `tracked-quest-hud.png` with:
-
-```sh
-cargo run --locked --bin plutonian-shots --features smoke -- --quest-hud --out /tmp/plutonian-quest-hud-shots
-```
-
-The run seeds three tracked quests through ordinary journal actions
-(Worm Nest discovery, then completing The Last Light, which awards its XP
-and auto-tracks Old Relay and Rest Before the Relay)
-and checks the seeded pairs and XP notice before capturing.
 
 For the sleep allocation screen (normal `1280×800` and compact `640×704` layouts,
 long effect previews without hover, capped ranks, scrolling, and both sleep actions),

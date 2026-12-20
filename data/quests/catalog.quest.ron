@@ -111,7 +111,7 @@
             (
                 id: "sleep_at_cot",
                 title: "Rest at the cot in your starting tent",
-                directions: "Head back to the cot in your starting tent in Nivalis and sleep there before descending through the powered hatch northwest of the beacon tower. Resting heals you before the unknown below. Either sleep choice completes this quest; only Sleep and Save writes a checkpoint, while plain Sleep leaves any earlier checkpoint unchanged, so a defeat returns you to your latest bed checkpoint — or starts the run over if you have not saved at a bed yet.",
+                directions: "Your starting tent is northeast of the beacon in Nivalis. Two pale stripes run over the roof and frame the doorway. Sleep at your cot before descending through the powered hatch northwest of the beacon. Resting heals you before the unknown below. Either sleep choice completes this quest; only Sleep and Save writes a checkpoint, while plain Sleep leaves any earlier checkpoint unchanged, so a defeat returns you to your latest bed checkpoint — or starts the run over if you have not saved at a bed yet.",
                 transitions: [(when: Action(RestedAtBed), to: Complete)],
             ),
         ],

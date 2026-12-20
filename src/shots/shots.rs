@@ -56,7 +56,7 @@ const USAGE: &str = "Usage: plutonian-shots [--map | --cast | --crafting | --wor
     --worm-nest Capture the Worm Nest surface entrance and staged interior rooms.\n\
     --inn-cellar Capture the Crossing Inn storeroom and staged cellar infestation sequence.\n\
     --power-cavern Capture the power-core cavern entrance and plinth under game lighting.\n\
-    --quest-hud Capture the tracked quest HUD: three quest/objective title pairs with the XP notice and top-right FPS counter.\n\
+    --quest-hud Capture the tracked quest HUD and the Rest Before the Relay Quest Log entry.\n\
     --sleep-allocation Capture normal (1280x800) and compact (640x704) sleep allocation screen layouts.\n\
     --view <spec>  Capture one Surface spot per flag, e.g. --view \"file=bat-cave.png;spot=-24,200;bearing=90;pitch=0\".\n\
         spec fields are ';'-separated key=value: file=<name.png>;spot=<x,z>; plus exactly one of look=<x,z> or bearing=<degrees>.\n\
