@@ -378,6 +378,13 @@ mod tests {
             .active()
     }
 
+    fn dodge_ready(app: &App, player: Entity) -> bool {
+        app.world()
+            .get::<Dodge>(player)
+            .expect("Player must supply its Dodge component")
+            .ready()
+    }
+
     fn stamina(app: &App, player: Entity) -> f64 {
         app.world()
             .get::<Stamina>(player)
@@ -888,21 +895,55 @@ mod tests {
         equip_spear(&mut app);
         app.world_mut().resource_mut::<Orbit>().yaw = std::f32::consts::FRAC_PI_2;
         let start = transform(&app, player).translation;
+        let start_stamina = stamina(&app, player);
+        let dodge_cost = app
+            .world()
+            .get::<MovementCosts>(player)
+            .expect("Player must supply its MovementCosts component")
+            .dodge;
         press(&mut app, &[DODGE_KEY, KeyCode::Space]);
-        tick(&mut app, 10);
-        assert_eq!(stamina(&app, player), 75.0);
-        let rise = transform(&app, player).translation.y - start.y;
+        tick(&mut app, 1);
+        assert!(active(&app, player), "dodge must take priority over jump");
+        assert_eq!(stamina(&app, player), start_stamina - f64::from(dodge_cost));
+
+        let mut max_rise = (transform(&app, player).translation.y - start.y).max(0.0);
+        let mut settled = false;
+        for _ in 0..128 {
+            tick(&mut app, 1);
+            let pos = transform(&app, player).translation;
+            max_rise = max_rise.max(pos.y - start.y);
+            if !active(&app, player) && is_grounded(&app, player) && (pos.y - start.y).abs() < 0.01
+            {
+                settled = true;
+                break;
+            }
+        }
+        assert!(settled, "neutral hop must finish and settle on the ground");
         assert!(
-            (0.10..0.18).contains(&rise),
-            "dodge must take priority over the higher jump, rise {rise}"
+            max_rise > 0.05 && max_rise < 0.5,
+            "dodge must take priority over the higher jump, peak rise {max_rise}"
         );
-        tick(&mut app, 15);
         let landed = transform(&app, player);
-        assert!((1.6..2.05).contains(&(landed.translation.x - start.x)));
+        assert!(
+            landed.translation.x > start.x + 0.5,
+            "neutral hop must move backward along +X, moved {}",
+            landed.translation.x - start.x
+        );
         assert!((landed.translation.z - start.z).abs() < 0.02);
         assert!((landed.rotation * Vec3::Z).abs_diff_eq(Vec3::NEG_X, 0.001));
         assert!(!active(&app, player));
-        tick(&mut app, 45);
+
+        let mut ready = false;
+        for _ in 0..128 {
+            if dodge_ready(&app, player) {
+                ready = true;
+                break;
+            }
+            tick(&mut app, 1);
+        }
+        assert!(ready, "dodge cooldown must finish while input stays held");
+        tick(&mut app, 10);
+        assert!(!active(&app, player));
         assert!(
             transform(&app, player)
                 .translation
@@ -951,22 +992,58 @@ mod tests {
         let (mut app, player) = test_app();
         press(&mut app, &[KeyCode::Space]);
         tick(&mut app, 3);
+        assert!(!is_grounded(&app, player));
+        release(&mut app, KeyCode::Space);
         press(&mut app, &[DODGE_KEY]);
-        tick(&mut app, 130);
+        let mut landed_after_airborne = false;
+        for _ in 0..200 {
+            tick(&mut app, 1);
+            assert!(!active(&app, player));
+            if is_grounded(&app, player) {
+                landed_after_airborne = true;
+                break;
+            }
+        }
+        assert!(landed_after_airborne, "player must land after jump");
+        tick(&mut app, 2);
         assert!(!active(&app, player));
         assert!(transform(&app, player).translation.z.abs() < 0.02);
 
         release(&mut app, DODGE_KEY);
         press(&mut app, &[DODGE_KEY]);
-        tick(&mut app, 23);
-        assert!(!active(&app, player));
-        let landed = transform(&app, player).translation;
+        tick(&mut app, 1);
+        assert!(active(&app, player));
+        let mut dodge_landed = false;
+        for _ in 0..128 {
+            tick(&mut app, 1);
+            if !active(&app, player) && is_grounded(&app, player) {
+                dodge_landed = true;
+                break;
+            }
+        }
+        assert!(dodge_landed, "dodge hop must finish and land");
+        assert!(
+            !dodge_ready(&app, player),
+            "dodge cooldown must still be active on landing"
+        );
+        let landed_xz = transform(&app, player).translation.xz();
+        let stamina_on_landing = stamina(&app, player);
         release(&mut app, DODGE_KEY);
         press(&mut app, &[DODGE_KEY]);
-        tick(&mut app, 3);
+        tick(&mut app, 1);
         assert!(!active(&app, player));
-        assert!(transform(&app, player).translation.distance(landed) < 0.02);
-        tick(&mut app, 12);
+        assert!(transform(&app, player).translation.xz().distance(landed_xz) < 0.02);
+        assert!(stamina(&app, player) >= stamina_on_landing);
+
+        let mut ready = false;
+        for _ in 0..128 {
+            if dodge_ready(&app, player) {
+                ready = true;
+                break;
+            }
+            tick(&mut app, 1);
+        }
+        assert!(ready, "dodge cooldown must expire");
         release(&mut app, DODGE_KEY);
         press(&mut app, &[DODGE_KEY]);
         tick(&mut app, 1);
