@@ -1908,12 +1908,37 @@ mod tests {
                 .insert(wide_sweep_modifiers(case.confirmed_rank));
         }
         if case.draft_rank > 0 {
-            // A draft proposal is never written to confirmed ranks, so the
-            // player's derived modifiers stay at the confirmed rank while
-            // this separate value holds the proposal.
+            // Mechanism: `test_app` deliberately omits `SkillsPlugin`, so
+            // replacing `SkillRanks` here simulates a proposal that has not
+            // been committed. Real drafts hold proposals off the player
+            // entirely (see `AttributeAllocationDraft`); only a commit
+            // writes confirmed ranks for the sync to derive from. If
+            // `SkillsPlugin` joins `test_app`, the precondition assert
+            // below fails and this row must hold its proposal off-entity.
             app.world_mut()
                 .entity_mut(player)
                 .insert(SkillRanks::default().with_rank(WIDE_SWEEP, case.draft_rank));
+            if let Some(item) = case.item {
+                let kind = test_items()[item]
+                    .attack()
+                    .expect("the case weapon has melee stats")
+                    .0;
+                let derived = app
+                    .world()
+                    .get::<SkillModifiers>(player)
+                    .expect("the player carries derived modifiers");
+                assert_eq!(
+                    derived.multiplier(
+                        SkillModifierTarget::MeleeReach,
+                        &SkillContext {
+                            weapon_kind: Some(kind),
+                            ..SkillContext::default()
+                        },
+                    ),
+                    wide_sweep_multiplier(case.confirmed_rank, kind),
+                    "draft precondition: uncommitted ranks must not sync into modifiers"
+                );
+            }
         }
         app.world_mut().resource_mut::<Orbit>().yaw = std::f32::consts::PI;
         app.world_mut()
@@ -2053,24 +2078,30 @@ mod tests {
                     false,
                 )
             },
-            base(
-                "one-handed sword gains no reach from the perk",
-                Some(ItemKind::Shortsword),
-                EquipmentSlot::OffHand,
-                MouseButton::Right,
-                sword_origin,
-                sword_direction,
-                false,
-            ),
-            base(
-                "fists gain no reach from the perk",
-                None,
-                EquipmentSlot::MainHand,
-                MouseButton::Left,
-                Vec3::new(-SWORD_GRIP_OFFSET, GRIP_HEIGHT, 0.0),
-                Vec3::Z,
-                false,
-            ),
+            ReachCase {
+                confirmed_rank: 1,
+                ..base(
+                    "one-handed sword gains no reach from the perk",
+                    Some(ItemKind::Shortsword),
+                    EquipmentSlot::OffHand,
+                    MouseButton::Right,
+                    sword_origin,
+                    sword_direction,
+                    false,
+                )
+            },
+            ReachCase {
+                confirmed_rank: 1,
+                ..base(
+                    "fists gain no reach from the perk",
+                    None,
+                    EquipmentSlot::MainHand,
+                    MouseButton::Left,
+                    Vec3::new(-SWORD_GRIP_OFFSET, GRIP_HEIGHT, 0.0),
+                    Vec3::Z,
+                    false,
+                )
+            },
             ReachCase {
                 strip_modifiers: true,
                 ..base(

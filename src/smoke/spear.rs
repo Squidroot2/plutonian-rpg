@@ -15,7 +15,7 @@ use crate::{
     loading::PendingScene,
     player::Player,
     player::PlayerRead,
-    practice_dummy::PracticeDummy,
+    practice_dummy::{DUMMY_DEPTH_M, PracticeDummy},
     skills::{SkillContext, SkillModifiers, SkillRanks},
     ui::inventory_ui::{InventoryAction, InventoryRow},
     ui::menu_ui::{MenuTab, PlayerMenu},
@@ -514,10 +514,6 @@ fn check_spear_combat(
 }
 
 const WIDE_SWEEP: ContentId = ContentId::new("wide_sweep");
-/// Half the practice dummy's 0.55 m collider depth in `practice_dummy.rs`,
-/// so the wide sweep stand point can set the dummy front face's distance
-/// from the thrust origin.
-const DUMMY_HALF_DEPTH_M: f32 = 0.275;
 
 /// Stand point south of the dummy whose front face sits midway between
 /// the field spear's base and Wide Sweep reach bounds, measured from the
@@ -544,7 +540,7 @@ fn wide_sweep_stand(items: &Items, skills: &Skills, dummy: &Transform) -> Vec3 {
             .expect("stand distances fit in f32")
     };
     let front_m = (bound(1.0) + bound(multiplier)) / 2.0;
-    dummy.translation + Vec3::new(-GRIP_SIDE, 0.0, -(front_m + DUMMY_HALF_DEPTH_M))
+    dummy.translation + Vec3::new(-GRIP_SIDE, 0.0, -(front_m + DUMMY_DEPTH_M / 2.0))
 }
 
 /// Move the player to the wide sweep stand point's ground position,
@@ -589,6 +585,18 @@ fn check_wide_sweep_reach(
     match *smoke {
         SpearSmoke::WideSweepMiss => {
             if thrust.active() {
+                // Assert while the swing is active: the dummy's hit
+                // reaction and the impact flash both expire before spear
+                // recovery ends, so post-recovery signals alone cannot
+                // distinguish a hit from a miss.
+                assert_eq!(
+                    dummy.remaining, 0.0,
+                    "without wide sweep the midway thrust must miss"
+                );
+                assert!(
+                    impacts.is_empty(),
+                    "a missed midway thrust must not spawn an impact"
+                );
                 return;
             }
             if *wide_thrusted {
