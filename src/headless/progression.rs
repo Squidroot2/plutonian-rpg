@@ -10,10 +10,11 @@ use crate::{
     attributes::{AttributeId, AttributeRanks, CharacterInspection, CharacterListPane},
     combat::{Health, Hit, Uumma},
     content::{ContentId, test_items, test_placements, test_powers, test_recipes, test_skills},
-    experience::{
-        DiscoveredLocations, Experience, ExperienceNotice, LevelGained, test_support::earned,
+    experience::{DiscoveredLocations, Experience, ExperienceNotice, test_support::earned},
+    headless_harness::{
+        LevelGains, SleepMenuChoice, click_allocation_control, open_allocation_at_bed,
+        open_sleep_menu, place_player, record_level_gains, sleep_through_menu,
     },
-    headless_harness::{SleepMenuChoice, open_sleep_menu, place_player, sleep_through_menu},
     interaction::pointer_click,
     level::Level,
     level_up::LevelBanner,
@@ -61,9 +62,6 @@ impl Drop for TempSaveDir {
     }
 }
 
-#[derive(Resource, Default)]
-struct LevelGains(Vec<LevelGained>);
-
 fn record_and_drain_quests(app: &mut App, actions: &[QuestAction]) {
     {
         let mut journal = app.world_mut().resource_mut::<QuestJournal>();
@@ -80,37 +78,6 @@ fn wait_for_playing(app: &mut App) {
     step_until(app, 250, |world| {
         *world.resource::<State<GameState>>().get() == GameState::Playing
     });
-}
-
-fn open_allocation_at_bed(
-    app: &mut App,
-    approach: Vec3,
-    bed: &str,
-    choice: SleepMenuChoice,
-) -> u32 {
-    let day_before = open_sleep_menu(app, approach, bed);
-    if choice == SleepMenuChoice::Sleep {
-        tap_key(app, KeyCode::ArrowUp, "");
-    }
-    tap_key(app, KeyCode::Enter, "");
-    step_until(app, 50, |world| {
-        world.resource::<SleepAllocation>().is_open()
-    });
-    app.update();
-    day_before
-}
-
-fn click_allocation_control(app: &mut App, control: AllocationControl) {
-    let entity = {
-        let world = app.world_mut();
-        let mut controls = world.query::<(Entity, &AllocationControl)>();
-        controls
-            .iter(world)
-            .find_map(|(entity, &found)| (found == control).then_some(entity))
-            .unwrap_or_else(|| panic!("missing allocation control {control:?}"))
-    };
-    app.world_mut().trigger(pointer_click(entity));
-    app.update();
 }
 
 fn wait_for_grounded_playing(app: &mut App) {
@@ -681,8 +648,7 @@ fn check_inn_bed_dismissal_plain_sleep_and_save(
 fn sleep_progression_loop_covers_character_tent_inn_reload_and_death_continue() {
     let mut app = playing_game();
     let _temp_dir = TempSaveDir::of(&app);
-    app.init_resource::<LevelGains>();
-    app.add_observer(|gain: On<LevelGained>, mut gains: ResMut<LevelGains>| gains.0.push(*gain));
+    record_level_gains(&mut app);
 
     let baseline_ranks = app.world().actor_data::<AttributeRanks>().clone();
     record_and_drain_quests(
@@ -697,9 +663,17 @@ fn sleep_progression_loop_covers_character_tent_inn_reload_and_death_continue() 
         ],
     );
     let starting_progress = *app.world().actor_data::<CharacterProgress>();
+    // Nothing has been spent yet, so the balance must equal everything
+    // production grants for the reached level, whatever tuning sets that to.
+    let mut fresh_progress = CharacterProgress::default();
+    fresh_progress.advance_to(starting_progress.level);
+    assert_eq!(
+        starting_progress.unspent, fresh_progress.unspent,
+        "completing The Last Light and Old Relay must bank every granted point, got {starting_progress:?}"
+    );
     assert!(
-        starting_progress.unspent >= 6,
-        "completing The Last Light and Old Relay must bank multiple points, got {starting_progress:?}"
+        starting_progress.unspent >= 3,
+        "the tent draft scenario drafts three increases before undoing one, got {starting_progress:?}"
     );
     assert_eq!(app.world().actor_data::<AttributeRanks>(), &baseline_ranks);
     assert!(
@@ -934,12 +908,12 @@ fn leveling_rest_awards_once_handles_failed_save_and_skips_second_allocation_scr
     let mut expected_progress = staged_progress;
     expected_xp.gain(reward, &mut expected_progress);
     assert!(
-        expected_progress.unspent >= 2,
-        "rest-earned level must grant at least two points to allocate"
+        expected_progress.unspent > staged_progress.unspent
+            && expected_progress.level > staged_progress.level,
+        "rest-earned level must grant points to allocate"
     );
 
-    app.init_resource::<LevelGains>();
-    app.add_observer(|gain: On<LevelGained>, mut gains: ResMut<LevelGains>| gains.0.push(*gain));
+    record_level_gains(&mut app);
     *app.world_mut().resource_mut::<ExperienceNotice>() = ExperienceNotice::default();
 
     // Dismissal via Escape returns to bed choices without spending, celebrating, or resting.
@@ -1044,16 +1018,25 @@ fn verify_golden_fixtures_keep_all_points_unspent() {
         let json: serde_json::Value = serde_json::from_str(&raw)
             .unwrap_or_else(|error| panic!("failed to parse {}: {error}", path.display()));
         let progress = &json["progression"]["progress"];
-        let level = progress["level"]
+        let raw_level = progress["level"]
             .as_u64()
             .unwrap_or_else(|| panic!("{name}: missing level"));
+        let level = Level::new(
+            u32::try_from(raw_level)
+                .unwrap_or_else(|_| panic!("{name}: invalid level {raw_level}")),
+        )
+        .unwrap_or_else(|| panic!("{name}: invalid level {raw_level}"));
         let unspent = progress["unspent"]
             .as_u64()
             .unwrap_or_else(|| panic!("{name}: missing unspent"));
         assert!(unspent > 0, "{name} must keep meaningful unspent points");
+        // Derive the expected balance from production progression rather
+        // than restating the points-per-level tuning value here.
+        let mut fresh_progress = CharacterProgress::default();
+        fresh_progress.advance_to(level);
         assert_eq!(
             unspent,
-            (level - 1) * 3,
+            u64::from(fresh_progress.unspent),
             "{name} must keep every level-up attribute point unspent"
         );
     }
@@ -1153,7 +1136,7 @@ fn no_spending_challenge_run_accumulates_points_across_levels_and_checkpoints() 
             boot_from_golden_fixture("before-broodmother", tutorials_enabled);
         let baseline_ranks = app.world().actor_data::<AttributeRanks>().clone();
         let initial_progress = *app.world().actor_data::<CharacterProgress>();
-        assert!(initial_progress.level.get() >= 2 && initial_progress.unspent > 0);
+        assert!(initial_progress.level > Level::FIRST && initial_progress.unspent > 0);
         assert_all_points_banked(&app, &baseline_ranks);
 
         // Character tab rest reminder stays visible even when tutorials are off.
@@ -1220,8 +1203,9 @@ fn no_spending_challenge_run_accumulates_points_across_levels_and_checkpoints() 
         );
         let late_progress = *app.world().actor_data::<CharacterProgress>();
         assert!(
-            late_progress.level.get() >= mid_progress.level.get() + 2,
-            "expected multiple additional levels before second checkpoint: {mid_progress:?} -> {late_progress:?}"
+            late_progress.level > mid_progress.level
+                && late_progress.unspent > mid_progress.unspent,
+            "expected further levels worth of banked points before second checkpoint: {mid_progress:?} -> {late_progress:?}"
         );
         assert_all_points_banked(&app, &baseline_ranks);
         let checkpoint_day = sleep_later_at_tent(

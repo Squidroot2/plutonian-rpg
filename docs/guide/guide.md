@@ -258,7 +258,8 @@ opens the allocation screen whenever points are available,
 including points from a level earned by resting that night (*Rest Before the Relay*).
 With zero points available, sleep proceeds directly.
 On the allocation screen, draft edits preview before-and-after effects without changing your live character until you confirm.
-You can undo individual increases with `-` or Menu Left,
+You can undo individual increases with Menu Left (A by default)
+or by clicking the focused row's `-` button,
 clear every draft change with **Reset**,
 or choose **Cancel** / Escape to return to the bed menu without sleeping, saving, or spending points.
 **Confirm** applies the draft as it stands (some, all, or none of the balance) and banks any remainder.

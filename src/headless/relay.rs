@@ -9,8 +9,9 @@ use crate::{
     dungeon::{
         ARCHIVE_LOG, ArchiveGate, DungeonProgress, DungeonTarget, HATCH, ORIGIN, SEALED_HATCH,
     },
-    experience::{
-        Experience, ExperienceNotice, ExperienceReward, LevelGained, test_support::earned,
+    experience::{Experience, ExperienceNotice, ExperienceReward, test_support::earned},
+    headless_harness::{
+        LevelGains, click_allocation_control, open_allocation_at_bed, record_level_gains,
     },
     interaction::{CorpseLoot, InteractionTarget, Nearby, pointer_click},
     inventory::{Inventory, ItemKind},
@@ -23,7 +24,7 @@ use crate::{
     },
     save::{EncounterId, RespawnClock, RunSave},
     ui::loot_ui::LootAction,
-    ui::sleep_allocation::{AllocationAction, AllocationControl, SleepAllocation},
+    ui::sleep_allocation::{AllocationAction, AllocationControl},
     weapon::{GRIP_SIDE, WeaponAttack},
     world::{Area, WorldLayout},
 };
@@ -244,38 +245,6 @@ fn plain_sleep_through_the_tent_menu_completes_rest_before_the_relay_without_spe
 }
 
 const TENT_BED_APPROACH: Vec3 = Vec3::new(9.45, 0.08, -3.55);
-
-fn click_allocation_control(app: &mut App, control: AllocationControl) {
-    let entity = {
-        let world = app.world_mut();
-        let mut controls = world.query::<(Entity, &AllocationControl)>();
-        controls
-            .iter(world)
-            .find_map(|(entity, &found)| (found == control).then_some(entity))
-            .unwrap_or_else(|| panic!("missing allocation control {control:?}"))
-    };
-    app.world_mut().trigger(pointer_click(entity));
-    app.update();
-}
-
-/// Open the tent bed menu, choose Sleep (when `plain_sleep`) or the
-/// preselected Sleep and Save, and wait for the allocation screen the
-/// projected balance offers. Returns the respawn day before sleeping.
-fn open_allocation_at_tent(app: &mut App, plain_sleep: bool) -> u32 {
-    let day_before = crate::headless_harness::open_sleep_menu(app, TENT_BED_APPROACH, "tent cot");
-    if plain_sleep {
-        tap_key(app, KeyCode::ArrowUp, "");
-    }
-    tap_key(app, KeyCode::Enter, "");
-    step_until(app, 50, |world| {
-        world.resource::<SleepAllocation>().is_open()
-    });
-    app.update();
-    day_before
-}
-
-#[derive(Resource, Default)]
-struct LevelGains(Vec<LevelGained>);
 
 fn assert_notice(world: &World, id: crate::dialogue::NoticeId) {
     assert_eq!(
@@ -771,7 +740,12 @@ fn rest_tip_rearms_after_leaving_nivalis_and_survives_cancel_and_failed_save() {
         progress
     };
     let unspent_before = staged_progress.unspent;
-    open_allocation_at_tent(&mut app, false);
+    open_allocation_at_bed(
+        &mut app,
+        TENT_BED_APPROACH,
+        "tent cot",
+        crate::headless_harness::SleepMenuChoice::SleepAndSave,
+    );
     click_allocation_control(
         &mut app,
         AllocationControl::Action(AllocationAction::SpendLater),
@@ -799,7 +773,12 @@ fn rest_tip_rearms_after_leaving_nivalis_and_survives_cancel_and_failed_save() {
     app.world_mut()
         .insert_resource(SaveSlot::open(Some(save_dir)));
     let ranks_before = app.world().actor_data::<AttributeRanks>().clone();
-    open_allocation_at_tent(&mut app, false);
+    open_allocation_at_bed(
+        &mut app,
+        TENT_BED_APPROACH,
+        "tent cot",
+        crate::headless_harness::SleepMenuChoice::SleepAndSave,
+    );
     click_allocation_control(
         &mut app,
         AllocationControl::Action(AllocationAction::SpendLater),
@@ -881,7 +860,12 @@ fn rest_tip_and_tracking_are_independent_across_all_combinations() {
                 let unspent_before = app.world().actor_data::<CharacterProgress>().unspent;
                 let ranks_before = app.world().actor_data::<AttributeRanks>().clone();
                 if unspent_before > 0 {
-                    open_allocation_at_tent(&mut app, false);
+                    open_allocation_at_bed(
+                        &mut app,
+                        TENT_BED_APPROACH,
+                        "tent cot",
+                        crate::headless_harness::SleepMenuChoice::SleepAndSave,
+                    );
                     click_allocation_control(
                         &mut app,
                         AllocationControl::Action(AllocationAction::SpendLater),
@@ -1052,8 +1036,7 @@ fn confirmed_perk_ranks_survive_checkpoint_load_and_combat_death_without_duplica
     ));
     app.update();
 
-    app.init_resource::<LevelGains>();
-    app.add_observer(|gain: On<LevelGained>, mut gains: ResMut<LevelGains>| gains.0.push(*gain));
+    record_level_gains(&mut app);
     crate::headless_harness::sleep_through_menu(
         &mut app,
         TENT_BED_APPROACH,

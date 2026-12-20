@@ -94,7 +94,9 @@ When you choose **Sleep** or **Sleep and Save** at an eligible bed with unspent 
 (including points from a level earned by *Rest Before the Relay* that night),
 the sleep allocation screen opens with focus on **Spend Later**.
 Use Menu Up / Menu Down or click a row to inspect before-and-after effects;
-use **+** / **-**, Menu Right / Menu Left, or Menu Action on a focused row to add or undo draft increases before confirmation.
+use Menu Right / Menu Left (D / A by default) or Menu Action on a focused row,
+or click a row's **+** / **-** buttons,
+to add or undo draft increases before confirmation.
 Draft edits never alter your live character until you confirm.
 Choose **Reset** to discard all draft edits,
 **Cancel** or Escape to return to the bed choices without sleeping or saving,

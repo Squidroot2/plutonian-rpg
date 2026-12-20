@@ -3375,7 +3375,7 @@ mod tests {
             Err(AllocationError::NoDraftSkillIncrease(concentration))
         );
 
-        // Upgrade Concentration to rank 2 and raise Vitality, then verify Reset All.
+        // Upgrade Concentration to rank 2 and raise Vitality, then verify Reset.
         draft
             .buy_skill(catalog, concentration)
             .expect("upgrade concentration to rank 2");

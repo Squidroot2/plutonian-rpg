@@ -4,10 +4,12 @@ use std::time::Duration;
 
 use crate::{
     content::{ContentId, PlacedPickup},
-    interaction::{InteractionTarget, Nearby},
+    experience::LevelGained,
+    interaction::{InteractionTarget, Nearby, pointer_click},
     inventory::Pickup,
     player::{NewPlayerName, PLAYER_GROUND_OFFSET, Player, PlayerWorldExt},
     save::{CheckpointBed, EncounterId, RespawnClock, STARTING_TENT_BED, SaveAtBed, SaveNotice},
+    ui::sleep_allocation::{AllocationControl, SleepAllocation},
     world::{Area, transfer::Transfer},
 };
 use bevy::{
@@ -414,4 +416,53 @@ pub(crate) fn sleep_through_menu(
 ) {
     let day_before = open_sleep_menu(app, approach, bed);
     confirm_sleep_choice(app, bed, choice, day_before);
+}
+
+/// Level gains observed since [`record_level_gains`] was installed.
+#[allow(dead_code, reason = "used by headless unit tests")]
+#[derive(Resource, Default)]
+pub(crate) struct LevelGains(pub(crate) Vec<LevelGained>);
+
+/// Record every `LevelGained` event into a [`LevelGains`] resource.
+#[allow(dead_code, reason = "used by headless unit tests")]
+pub(crate) fn record_level_gains(app: &mut App) {
+    app.init_resource::<LevelGains>();
+    app.add_observer(|gain: On<LevelGained>, mut gains: ResMut<LevelGains>| gains.0.push(*gain));
+}
+
+/// Open the sleep menu at the bed approached from `approach`, choose
+/// `choice`, and wait for the allocation screen the projected balance
+/// offers. Returns the respawn day before sleeping.
+#[allow(dead_code, reason = "used by headless unit tests")]
+pub(crate) fn open_allocation_at_bed(
+    app: &mut App,
+    approach: Vec3,
+    bed: &str,
+    choice: SleepMenuChoice,
+) -> u32 {
+    let day_before = open_sleep_menu(app, approach, bed);
+    if choice == SleepMenuChoice::Sleep {
+        tap_key(app, KeyCode::ArrowUp, "");
+    }
+    tap_key(app, KeyCode::Enter, "");
+    step_until(app, 50, |world| {
+        world.resource::<SleepAllocation>().is_open()
+    });
+    app.update();
+    day_before
+}
+
+/// Click the sleep allocation control `control` through real pointer picking.
+#[allow(dead_code, reason = "used by headless unit tests")]
+pub(crate) fn click_allocation_control(app: &mut App, control: AllocationControl) {
+    let entity = {
+        let world = app.world_mut();
+        let mut controls = world.query::<(Entity, &AllocationControl)>();
+        controls
+            .iter(world)
+            .find_map(|(entity, &found)| (found == control).then_some(entity))
+            .unwrap_or_else(|| panic!("missing allocation control {control:?}"))
+    };
+    app.world_mut().trigger(pointer_click(entity));
+    app.update();
 }
