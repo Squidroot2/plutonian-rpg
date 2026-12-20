@@ -456,6 +456,9 @@ The capture run checks both station kinds in the starting tent and Tovan's works
 It captures the empty recipe list, cooking-pot filtering, and ingredient and backpack counts
 before crafting, after a pointer-driven **Craft one**, and after a keyboard-driven **Craft as many**.
 The run learns the pouch recipe and a capture-only cooking recipe after the empty-list shot.
+It then learns Batch Work rank one at the camp pot,
+captures the discounted one-meat need with no stock and a failed **Craft one** that consumes nothing,
+and captures the retry succeeding on exactly that discounted cost.
 
 For the sleep allocation screen (normal `1280×800` and compact `640×704` layouts,
 long effect previews without hover, capped ranks, scrolling, and both sleep actions),
