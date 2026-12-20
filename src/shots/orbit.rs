@@ -14,6 +14,7 @@ use crate::{
     level::Level,
     skills::SkillRanks,
     smoke::{
+        ClickPhase,
         compact_capture::{CompactCapture, CompactSize},
         ui_pointer_location,
     },
@@ -21,15 +22,15 @@ use crate::{
         menu_ui::PANEL,
         orbit_ui::{
             OrbitBody, OrbitBranchLabel, OrbitDetailField, OrbitDetailPane, OrbitDrawbackLine,
-            OrbitGraphCanvas, OrbitNodeButton, OrbitNodeState, OrbitNodeVisualState, OrbitTarget,
-            OrbitView, OrbitViewData, spawn_orbit_view,
+            OrbitGraphCanvas, OrbitNodeButton, OrbitNodeState, OrbitNodeVisualState, OrbitRankPip,
+            OrbitTarget, OrbitView, OrbitViewData, spawn_orbit_view,
         },
     },
 };
 use bevy::{
     app::AppExit,
     ecs::system::SystemParam,
-    picking::pointer::{PointerAction, PointerButton, PointerId, PointerInput},
+    picking::pointer::{PointerId, PointerInput},
     prelude::*,
     render::view::screenshot::Screenshot,
     ui::UiGlobalTransform,
@@ -42,31 +43,6 @@ const LAYOUT_TOLERANCE_PX: f32 = 1.5;
 /// Staged modal container for the standalone `--orbit` desktop harness.
 #[derive(Component)]
 pub(super) struct OrbitPreviewScreen;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum ClickPhase {
-    Move,
-    Press,
-    Release,
-}
-
-impl ClickPhase {
-    fn action(self) -> PointerAction {
-        match self {
-            Self::Move => PointerAction::Move { delta: Vec2::ZERO },
-            Self::Press => PointerAction::Press(PointerButton::Primary),
-            Self::Release => PointerAction::Release(PointerButton::Primary),
-        }
-    }
-
-    fn next(self) -> Option<Self> {
-        match self {
-            Self::Move => Some(Self::Press),
-            Self::Press => Some(Self::Release),
-            Self::Release => None,
-        }
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum KeyStep {
@@ -170,6 +146,7 @@ pub(super) struct Drive<'w, 's> {
             &'static UiGlobalTransform,
         ),
     >,
+    pips: Query<'w, 's, (&'static ComputedNode, &'static UiGlobalTransform), With<OrbitRankPip>>,
     fields: Query<'w, 's, (&'static OrbitDetailField, &'static Text)>,
     branch_labels: Query<
         'w,
@@ -247,10 +224,17 @@ fn advance_readonly(drive: &mut Drive, phase: Step) -> Step {
             if id == "battlemage" {
                 let blockers = field_text(drive, OrbitDetailField::Blockers)
                     .expect("locked battlemage must display blockers");
-                assert!(
-                    blockers.contains("Concentration") && blockers.contains("Wide Sweep"),
-                    "battlemage blockers must name connecting neighbours: {blockers}"
-                );
+                let catalog = drive.catalog.as_deref().expect("skills loaded");
+                for neighbour in catalog.neighbours(ContentId::new("battlemage")) {
+                    let name = &catalog
+                        .get(neighbour)
+                        .expect("connecting neighbour exists in catalog")
+                        .name;
+                    assert!(
+                        blockers.contains(name),
+                        "battlemage blockers must name connecting neighbour {name}: {blockers}"
+                    );
+                }
             }
             if index + 1 < READONLY_RING_KEYS.len() {
                 Step::RingPress(index + 1)
@@ -358,13 +342,12 @@ fn advance_draft(drive: &mut Drive, phase: Step) -> Step {
                 OrbitTarget::Skill(ContentId::new("wide_sweep")),
                 &name,
             );
-            let rank_headline =
-                field_text(drive, OrbitDetailField::RankHeadline).expect("rank headline present");
-            assert!(
-                rank_headline.contains("+1 draft"),
-                "proposed perk must show draft rank gain, got: {rank_headline}"
-            );
             let (_, view) = drive.views.single().expect("one orbit view");
+            assert_eq!(
+                view.data().added_draft_ranks(ContentId::new("wide_sweep")),
+                1,
+                "selected proposed perk must carry one added draft rank"
+            );
             assert_eq!(
                 view.data().remaining_skill_points(),
                 1,
@@ -718,6 +701,45 @@ fn assert_graph_bounds_and_detail(drive: &Drive, label: &str) {
             assert!(
                 dist >= min_dist,
                 "{label}: {left_target:?} overlaps {right_target:?} (dist {dist:.1} < {min_dist:.1})"
+            );
+        }
+    }
+    // Rank pips sit outside their own node box, so the node-extent checks
+    // above cannot see them collide with neighbours, labels, or the canvas.
+    for (pip_computed, pip_transform) in &drive.pips {
+        let pip_half = pip_computed.size() * 0.5;
+        let pip_min = pip_transform.translation - pip_half;
+        let pip_max = pip_transform.translation + pip_half;
+        assert!(
+            pip_min.x >= canvas_min.x
+                && pip_min.y >= canvas_min.y
+                && pip_max.x <= canvas_max.x
+                && pip_max.y <= canvas_max.y,
+            "{label}: rank pip ({pip_min}..{pip_max}) escaped canvas ({canvas_min}..{canvas_max})"
+        );
+        for &(target, pos, diameter) in &placed {
+            let closest = Vec2::new(
+                pos.x.clamp(pip_min.x, pip_max.x),
+                pos.y.clamp(pip_min.y, pip_max.y),
+            );
+            let clearance = closest.distance(pos) - diameter * 0.5;
+            assert!(
+                clearance >= -LAYOUT_TOLERANCE_PX,
+                "{label}: rank pip ({pip_min}..{pip_max}) overlaps node {target:?} at {pos}"
+            );
+        }
+        for (branch_label, label_computed, label_transform) in &drive.branch_labels {
+            let label_half = label_computed.size() * 0.5;
+            let label_min = label_transform.translation - label_half;
+            let label_max = label_transform.translation + label_half;
+            let overlaps = pip_min.x < label_max.x
+                && pip_max.x > label_min.x
+                && pip_min.y < label_max.y
+                && pip_max.y > label_min.y;
+            assert!(
+                !overlaps,
+                "{label}: rank pip ({pip_min}..{pip_max}) overlaps {:?} ({label_min}..{label_max})",
+                branch_label.0
             );
         }
     }

@@ -169,9 +169,21 @@ impl OrbitView {
         reason = "configures input routing when embedded in Character (#797) and sleep allocation (#798)"
     )]
     pub(crate) fn with_input(mut self, accepts_input: bool, handles_keyboard: bool) -> Self {
+        self.set_input(accepts_input, handles_keyboard);
+        self
+    }
+
+    /// Toggle input routing after spawn, without despawning the view and
+    /// losing its selection or scroll state. Embedding menus flip this as
+    /// their page becomes active or inactive (#797, #798); the keyboard and
+    /// pointer handlers read the flags on every input.
+    #[allow(
+        dead_code,
+        reason = "toggled at runtime by embedding menus in #797 and #798; exercised by tests ahead of those callers"
+    )]
+    pub(crate) fn set_input(&mut self, accepts_input: bool, handles_keyboard: bool) {
         self.accepts_input = accepts_input;
         self.handles_keyboard = handles_keyboard;
-        self
     }
 
     pub(crate) fn data(&self) -> &OrbitViewData {
@@ -307,6 +319,10 @@ pub(crate) enum OrbitDetailField {
 /// Marker on explicit drawback lines in the detail pane.
 #[derive(Component)]
 pub(crate) struct OrbitDrawbackLine;
+
+/// Marker on each rank pip drawn beneath a graph node.
+#[derive(Component)]
+pub(crate) struct OrbitRankPip;
 
 /// Marker on permanent attribute requirement rows in the detail pane.
 #[derive(Component)]
@@ -1334,14 +1350,12 @@ fn spawn_state_badge(
     added: u8,
     d: f32,
 ) {
+    // Badges stay inside the node box so node-extent layout checks cover them.
     let compact = d < 28.0;
     match node_state {
         OrbitNodeState::Locked => {
-            let (badge_size, offset, icon_scale) = if compact {
-                (11.0, Vec2::new(d - 7.0, -4.0), 0.72)
-            } else {
-                (13.0, Vec2::new(d - 8.0, -5.0), 0.85)
-            };
+            let (badge_size, icon_scale) = if compact { (11.0, 0.72) } else { (13.0, 0.85) };
+            let offset = Vec2::new(d - badge_size - 1.0, 1.0);
             let icon_center = Vec2::splat((badge_size - 2.0) * 0.5);
             button
                 .spawn((
@@ -1362,11 +1376,12 @@ fn spawn_state_badge(
         }
         OrbitNodeState::Proposed => {
             let label = format!("+{added}");
-            let (offset, size, font_size) = if compact {
-                (Vec2::new(d - 9.0, -5.0), Vec2::new(15.0, 11.0), 8.0)
+            let (size, font_size) = if compact {
+                (Vec2::new(15.0, 11.0), 8.0)
             } else {
-                (Vec2::new(d - 10.0, -7.0), Vec2::new(18.0, 13.0), 9.0)
+                (Vec2::new(18.0, 13.0), 9.0)
             };
+            let offset = Vec2::new(d - size.x - 1.0, 1.0);
             button
                 .spawn((
                     Node {
@@ -1446,6 +1461,7 @@ fn spawn_rank_pips(
         };
         let index_f = f32::from(u16::try_from(index).expect("rank index fits in u16"));
         button.spawn((
+            OrbitRankPip,
             Node {
                 border: UiRect::all(px(1)),
                 border_radius: BorderRadius::all(percent(50)),
@@ -1900,6 +1916,20 @@ mod tests {
             .0
     }
 
+    fn press_menu_key(app: &mut App, key: KeyCode) {
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(key);
+        app.update();
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset_all();
+    }
+
+    fn selected_target(app: &App, view: Entity) -> OrbitTarget {
+        app.world().get::<OrbitView>(view).expect("view").selected()
+    }
+
     #[test]
     fn rebound_keyboard_and_pointer_switch_seamlessly_without_spending_points() {
         let catalog = test_skills();
@@ -1991,7 +2021,16 @@ mod tests {
         );
         let blockers = field_text(&mut app, view_entity, OrbitDetailField::Blockers)
             .expect("locked battlemage displays blockers");
-        assert!(blockers.contains("Concentration") && blockers.contains("Wide Sweep"));
+        for neighbour in catalog.neighbours(battlemage) {
+            let name = &catalog
+                .get(neighbour)
+                .expect("connecting neighbour exists in catalog")
+                .name;
+            assert!(
+                blockers.contains(name),
+                "blockers must name connecting neighbour {name}: {blockers}"
+            );
+        }
         let mut req_rows = app.world_mut().query::<&OrbitRequirementRow>();
         let unmet: Vec<AttributeId> = req_rows
             .iter(app.world())
@@ -2026,6 +2065,65 @@ mod tests {
         let view = app.world().get::<OrbitView>(view_entity).expect("view");
         assert_eq!(view.data().confirmed_ranks, starting_ranks);
         assert_eq!(view.data().remaining_skill_points(), initial_points);
+    }
+
+    #[test]
+    fn runtime_input_toggle_gates_keyboard_and_pointer_without_despawning_the_view() {
+        let footwork = ContentId::new("footwork");
+        let battlemage = ContentId::new("battlemage");
+        let skirmisher = ContentId::new("skirmisher");
+        let data =
+            OrbitViewData::read_only(SkillRanks::default(), AttributeRanks::default(), level(4));
+        let (mut app, view_entity) = build_test_app(data, Keybinds::default());
+
+        // Keyboard routing off at runtime: MenuUp from the centre is ignored,
+        // while pointer selection (accepts_input still on) works.
+        app.world_mut()
+            .get_mut::<OrbitView>(view_entity)
+            .expect("view")
+            .set_input(true, false);
+        press_menu_key(&mut app, KeyCode::KeyW);
+        assert_eq!(selected_target(&app, view_entity), OrbitTarget::Centre);
+        let footwork_btn = button_for(&mut app, view_entity, OrbitTarget::Skill(footwork));
+        app.world_mut()
+            .trigger(crate::interaction::pointer_click(footwork_btn));
+        app.update();
+        assert_eq!(
+            selected_target(&app, view_entity),
+            OrbitTarget::Skill(footwork)
+        );
+
+        // Input off entirely, as for a hidden or inactive embedded page:
+        // pointer clicks and MenuRight are both ignored.
+        app.world_mut()
+            .get_mut::<OrbitView>(view_entity)
+            .expect("view")
+            .set_input(false, true);
+        let battlemage_btn = button_for(&mut app, view_entity, OrbitTarget::Skill(battlemage));
+        app.world_mut()
+            .trigger(crate::interaction::pointer_click(battlemage_btn));
+        app.update();
+        assert_eq!(
+            selected_target(&app, view_entity),
+            OrbitTarget::Skill(footwork)
+        );
+        press_menu_key(&mut app, KeyCode::KeyD);
+        assert_eq!(
+            selected_target(&app, view_entity),
+            OrbitTarget::Skill(footwork)
+        );
+
+        // Re-enabled without respawning: navigation resumes from the
+        // preserved selection (MenuRight from footwork reaches skirmisher).
+        app.world_mut()
+            .get_mut::<OrbitView>(view_entity)
+            .expect("view")
+            .set_input(true, true);
+        press_menu_key(&mut app, KeyCode::KeyD);
+        assert_eq!(
+            selected_target(&app, view_entity),
+            OrbitTarget::Skill(skirmisher)
+        );
     }
 
     #[test]

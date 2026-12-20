@@ -7,5 +7,6 @@ pub(crate) use orbit_ui::OrbitUiPlugin;
 #[cfg(feature = "smoke")]
 pub(crate) use orbit_ui::{
     OrbitBody, OrbitBranchLabel, OrbitDetailField, OrbitDetailPane, OrbitDrawbackLine,
-    OrbitGraphCanvas, OrbitNodeButton, OrbitNodeVisualState, OrbitView, spawn_orbit_view,
+    OrbitGraphCanvas, OrbitNodeButton, OrbitNodeVisualState, OrbitRankPip, OrbitView,
+    spawn_orbit_view,
 };

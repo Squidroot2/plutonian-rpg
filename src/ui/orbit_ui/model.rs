@@ -1193,6 +1193,79 @@ mod tests {
         }
     }
 
+    /// Typed gate outcome expected for one case, independent of detail prose.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum ExpectedBlocker {
+        NoPoints,
+        MissingAttribute(AttributeId),
+        Disconnected,
+    }
+
+    fn blocker_matches(blocker: &SkillViolation, expected: ExpectedBlocker) -> bool {
+        match (blocker, expected) {
+            (SkillViolation::NoSkillPointsRemaining, ExpectedBlocker::NoPoints) => true,
+            (
+                SkillViolation::MissingAttribute { attribute, .. },
+                ExpectedBlocker::MissingAttribute(wanted),
+            ) => *attribute == wanted,
+            (SkillViolation::Disconnected { .. }, ExpectedBlocker::Disconnected) => true,
+            _ => false,
+        }
+    }
+
+    /// Pin one case's typed gate blockers, the 1:1 rendered blocker lines,
+    /// and, when disconnected, the connecting neighbours named from the
+    /// catalog.
+    fn assert_typed_blockers(
+        catalog: &Skills,
+        data: &OrbitViewData,
+        id: ContentId,
+        expected_blockers: &[ExpectedBlocker],
+        label: &str,
+    ) {
+        let gate = gate_for_skill(catalog, data, id);
+        assert_eq!(
+            gate.blockers.len(),
+            expected_blockers.len(),
+            "{label}: gate blockers {:?}",
+            gate.blockers
+        );
+        for expected in expected_blockers {
+            assert!(
+                gate.blockers
+                    .iter()
+                    .any(|blocker| blocker_matches(blocker, *expected)),
+                "{label}: expected {expected:?} blocker, gate: {:?}",
+                gate.blockers
+            );
+        }
+        let detail = build_orbit_detail(catalog, data, OrbitTarget::Skill(id));
+        assert_eq!(
+            detail.blocker_lines.len(),
+            gate.blockers.len(),
+            "{label}: one rendered blocker line per typed blocker"
+        );
+        if expected_blockers.contains(&ExpectedBlocker::Disconnected) {
+            let neighbours: BTreeSet<ContentId> = catalog.neighbours(id).into_iter().collect();
+            assert_eq!(
+                connecting_neighbours_for(catalog, data, OrbitTarget::Skill(id)),
+                neighbours,
+                "{label}: connecting neighbours"
+            );
+            let blockers_joined = detail.blocker_lines.join("\n");
+            for neighbour in &neighbours {
+                let name = &catalog
+                    .get(*neighbour)
+                    .expect("neighbour exists in catalog")
+                    .name;
+                assert!(
+                    blockers_joined.contains(name),
+                    "{label}: blockers must name connecting neighbour '{name}', got:\n{blockers_joined}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn node_states_and_blockers_cover_readonly_and_draft_cases() {
         let catalog = test_skills();
@@ -1209,20 +1282,38 @@ mod tests {
                 combined_attrs.with_rank(req.attribute, req.minimum.saturating_sub(1).max(1));
         }
 
+        // Expected blockers are typed gate outcomes, not detail prose;
+        // attribute and neighbour identities are read from the catalog so
+        // display-name or copy tuning cannot break this test.
+        let battlemage_attrs: Vec<AttributeId> = battlemage_def.ranks[0]
+            .requirements
+            .iter()
+            .map(|req| req.attribute)
+            .collect();
+        let missing_battlemage_attrs: Vec<ExpectedBlocker> = battlemage_attrs
+            .iter()
+            .map(|&attribute| ExpectedBlocker::MissingAttribute(attribute))
+            .collect();
+        let mut low_hybrid_blockers = missing_battlemage_attrs.clone();
+        low_hybrid_blockers.push(ExpectedBlocker::Disconnected);
+        let mut combined_blockers = vec![ExpectedBlocker::NoPoints];
+        combined_blockers.extend(missing_battlemage_attrs.iter().copied());
+        combined_blockers.push(ExpectedBlocker::Disconnected);
+
         let cases = [
             (
                 "missing skill point only",
                 OrbitViewData::read_only(SkillRanks::default(), attrs_for_entry.clone(), level(1)),
                 footwork,
                 OrbitNodeState::Locked,
-                vec!["Missing skill point"],
+                Some(vec![ExpectedBlocker::NoPoints]),
             ),
             (
                 "entry available when point and attrs met",
                 OrbitViewData::read_only(SkillRanks::default(), attrs_for_entry.clone(), level(2)),
                 footwork,
                 OrbitNodeState::Available,
-                vec![],
+                Some(vec![]),
             ),
             (
                 "confirmed rank reads learned",
@@ -1233,7 +1324,7 @@ mod tests {
                 ),
                 footwork,
                 OrbitNodeState::Learned,
-                vec![],
+                None,
             ),
             (
                 "disconnected hybrid with met attributes names neighbours",
@@ -1244,37 +1335,32 @@ mod tests {
                 ),
                 battlemage,
                 OrbitNodeState::Locked,
-                vec!["Concentration", "Wide Sweep"],
+                Some(vec![ExpectedBlocker::Disconnected]),
             ),
             (
                 "hybrid missing attributes and disconnected reports both",
                 OrbitViewData::read_only(SkillRanks::default(), attrs_low_hybrid, level(2)),
                 battlemage,
                 OrbitNodeState::Locked,
-                vec!["Focus", "Strength", "Concentration", "Wide Sweep"],
+                Some(low_hybrid_blockers),
             ),
             (
                 "combined no point and low attributes",
                 OrbitViewData::read_only(SkillRanks::default(), combined_attrs, level(1)),
                 battlemage,
                 OrbitNodeState::Locked,
-                vec!["Missing skill point", "Focus", "Strength"],
+                Some(combined_blockers),
             ),
         ];
 
-        for (label, data, id, expected_state, expected_substrings) in cases {
+        for (label, data, id, expected_state, expected_blockers) in cases {
             assert_eq!(
                 classify_node_state(catalog, &data, id),
                 expected_state,
                 "{label}"
             );
-            let detail = build_orbit_detail(catalog, &data, OrbitTarget::Skill(id));
-            let blockers_joined = detail.blocker_lines.join("\n");
-            for needle in expected_substrings {
-                assert!(
-                    blockers_joined.contains(needle),
-                    "{label}: expected blocker mentioning '{needle}', got:\n{blockers_joined}"
-                );
+            if let Some(expected_blockers) = expected_blockers {
+                assert_typed_blockers(catalog, &data, id, &expected_blockers, label);
             }
         }
 
@@ -1301,6 +1387,7 @@ mod tests {
         );
         let detail = build_orbit_detail(catalog, &draft_data, OrbitTarget::Skill(wide_sweep));
         assert!(detail.proposed_heading.is_some());
+        assert_eq!(draft_data.added_draft_ranks(wide_sweep), 1);
         assert_eq!(draft_data.confirmed_rank(wide_sweep), 0);
         assert_eq!(draft_data.effective_rank(wide_sweep), 1);
 
@@ -1333,7 +1420,7 @@ mod tests {
     }
 
     #[test]
-    fn drawback_detection_covers_all_targets_and_steady_aim() {
+    fn drawback_detection_covers_all_targets() {
         for (target, positive_is_drawback) in [
             (SkillModifierTarget::MeleeDamage, false),
             (SkillModifierTarget::MeleeReach, false),
@@ -1355,26 +1442,23 @@ mod tests {
             );
         }
 
-        let catalog = test_skills();
-        let steady_aim = ContentId::new("steady_aim");
-        let data = OrbitViewData::read_only(
-            SkillRanks::default(),
-            meeting_all(catalog, "steady_aim", 1),
-            level(4),
-        );
-        let detail = build_orbit_detail(catalog, &data, OrbitTarget::Skill(steady_aim));
-        assert!(
-            detail.next_effects.iter().any(|effect| effect.is_drawback),
-            "Steady Aim must flag its aiming movement penalty as a drawback"
-        );
-        let conditional = describe_effect(&test_conditional_modifier(
+        // Synthetic effects pin the drawback flag `describe_effect` carries;
+        // the rendered prefix is presentation and intentionally unasserted,
+        // and no shipped perk's tuning is assumed.
+        let conditional_drawback = describe_effect(&test_conditional_modifier(
             SkillModifierTarget::MovementSpeed,
             "movement_speed",
             -15,
             vec![SkillCondition::Aiming],
         ));
-        assert!(conditional.is_drawback);
-        assert!(conditional.text.starts_with("Drawback:"));
+        assert!(conditional_drawback.is_drawback);
+        let conditional_benefit = describe_effect(&test_conditional_modifier(
+            SkillModifierTarget::MeleeDamage,
+            "melee_damage",
+            15,
+            vec![SkillCondition::Aiming],
+        ));
+        assert!(!conditional_benefit.is_drawback);
     }
 
     #[test]

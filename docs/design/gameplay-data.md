@@ -288,7 +288,12 @@ Meeting a requirement checks the permanent rank without spending it.
 
 A rank's `effects` list holds typed effects such as
 `Modifier(target: MeleeDamage, group: "melee_damage", percent: 5)`,
-where a negative percent is a drawback or a cheaper cost.
+where the sign that hurts depends on the target:
+a negative percent on `MeleeDamage`, `MeleeReach`, `RangedDamage`,
+or `MovementSpeed` is a drawback,
+while a negative percent on `RangedSpread`, `PowerCost`,
+or `CraftingCost` is a benefit (tighter spread or a cheaper cost),
+and a positive percent on those three targets is the drawback.
 Each modifier must name a declared `group` whose `target` matches its own.
 The optional `conditions` list defaults to empty (unconditional)
 and may require `Stationary`, `Aiming`, `WeaponHandedness(...)`, or `WeaponKind(...)`;

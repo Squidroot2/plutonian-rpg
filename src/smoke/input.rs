@@ -6,11 +6,40 @@ use bevy::{
         keyboard::{Key, KeyboardFocusLost, KeyboardInput},
         mouse::{MouseButtonInput, MouseMotion, MouseWheel},
     },
-    picking::input::PointerInputSettings,
-    picking::pointer::Location,
+    picking::{
+        input::PointerInputSettings,
+        pointer::{Location, PointerAction, PointerButton},
+    },
     prelude::*,
     window::{PrimaryWindow, WindowRef},
 };
+
+/// One scripted pointer click, sent as move, press, then release on
+/// successive frames so real picking observes each phase.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ClickPhase {
+    Move,
+    Press,
+    Release,
+}
+
+impl ClickPhase {
+    pub(crate) fn action(self) -> PointerAction {
+        match self {
+            Self::Move => PointerAction::Move { delta: Vec2::ZERO },
+            Self::Press => PointerAction::Press(PointerButton::Primary),
+            Self::Release => PointerAction::Release(PointerButton::Primary),
+        }
+    }
+
+    pub(crate) fn next(self) -> Option<Self> {
+        match self {
+            Self::Move => Some(Self::Press),
+            Self::Press => Some(Self::Release),
+            Self::Release => None,
+        }
+    }
+}
 
 /// Locate a laid-out UI node's center in the logical pixels used by pointer input.
 pub(crate) fn ui_pointer_location(
