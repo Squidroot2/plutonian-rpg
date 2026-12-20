@@ -55,6 +55,11 @@ so equipping a staff after launching a projectile cannot qualify that projectile
 The first staff is the Hushcap Staff, cut from a cavern stalk: an entry-level weapon any character can lift.
 Further staves are item catalog entries on the same profile.
 The item catalog supplies damage, reach, and contact radius per item.
+Starting a swing copies those stats;
+a confirmed reach perk such as Wide Sweep then scales the copied reach for two-handed weapons only.
+Later capability changes cannot alter a swing already in progress,
+and the shared item definition never changes.
+Fists, one-handed weapons, and actors without the perk swing at base reach.
 An active weapon swing holds the equipped item ID and attack stats for that hand;
 a punch holds no item and uses the shared fist stats.
 See [Gameplay Data](gameplay-data.md) for authoring details.

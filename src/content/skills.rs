@@ -82,6 +82,7 @@ impl AttributeRequirement {
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) enum SkillModifierTarget {
     MeleeDamage,
+    MeleeReach,
     RangedDamage,
     PowerCost,
     MovementSpeed,

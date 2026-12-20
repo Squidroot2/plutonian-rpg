@@ -8,13 +8,15 @@ use crate::{
     camera::Orbit,
     combat::HitReaction,
     combat_feedback::AttackImpact,
-    equipment::{Equipment, EquipmentSlot, WornEquipment},
+    content::{ContentId, Items, SkillModifierTarget, Skills},
+    equipment::{Equipment, EquipmentSlot, WeaponKind, WornEquipment},
     interaction::{InteractionTarget, Nearby},
     inventory::{Inventory, ItemKind, Pickup},
     loading::PendingScene,
     player::Player,
     player::PlayerRead,
     practice_dummy::PracticeDummy,
+    skills::{SkillContext, SkillModifiers, SkillRanks},
     ui::inventory_ui::{InventoryAction, InventoryRow},
     ui::menu_ui::{MenuTab, PlayerMenu},
     weapon::{GRIP_SIDE, WeaponAttack, WeaponStance},
@@ -38,6 +40,9 @@ pub enum SpearSmoke {
     Recovery,
     StartMiss,
     Miss,
+    WideSweepMiss,
+    WideSweepGrant,
+    WideSweepHit,
     WormEncounter,
     Unequip,
     SwitchToDrop,
@@ -88,10 +93,25 @@ pub(super) fn drive(
         Local<Option<Entity>>,
         Local<bool>,
     ),
+    (wide_stand, wide_thrusted, wide_wait, items, skills): (
+        Local<Option<Vec3>>,
+        Local<bool>,
+        Local<u32>,
+        Option<Res<Items>>,
+        Option<Res<Skills>>,
+    ),
     inventory: PlayerRead<Inventory>,
     equipment: PlayerRead<Equipment>,
     nearby: Res<Nearby>,
-    player: Query<(&Transform, &Player, &WeaponStance, &WeaponAttack)>,
+    mut player: Query<(
+        Entity,
+        &Transform,
+        &Player,
+        &WeaponStance,
+        &WeaponAttack,
+        &mut SkillRanks,
+        Option<&SkillModifiers>,
+    )>,
     (dummy, impacts): (
         Query<(&HitReaction, &Transform), With<PracticeDummy>>,
         Query<&Transform, With<AttackImpact>>,
@@ -107,7 +127,7 @@ pub(super) fn drive(
         ResMut<ButtonInput<MouseButton>>,
         ResMut<Orbit>,
     ),
-    commands: SmokeCommands,
+    mut commands: SmokeCommands,
 ) {
     if !materials.done || smoke.done() {
         return;
@@ -121,14 +141,15 @@ pub(super) fn drive(
         super::capture(commands, &format!("{screenshot_name}-{stage}"))
     };
     let now = time.elapsed_secs();
-    let (transform, controller, stance, thrust) = player
-        .single()
+    let (player_entity, transform, controller, stance, thrust, mut ranks, modifiers) = player
+        .single_mut()
         .expect("spear smoke requires one loaded player");
     let (dummy, dummy_transform) = dummy
         .single()
         .expect("spear smoke requires one loaded practice dummy");
     keys.reset_all();
     buttons.reset_all();
+    let (items, skills) = (items.as_deref(), skills.as_deref());
 
     match *smoke {
         SpearSmoke::Collect
@@ -190,6 +211,31 @@ pub(super) fn drive(
             thrust,
             dummy_transform,
         ),
+        SpearSmoke::WideSweepMiss | SpearSmoke::WideSweepGrant | SpearSmoke::WideSweepHit => {
+            if let (Some(items), Some(skills)) = (items, skills) {
+                check_wide_sweep_reach(
+                    smoke,
+                    items,
+                    skills,
+                    wide_stand,
+                    wide_thrusted,
+                    wide_wait,
+                    &mut ranks,
+                    modifiers,
+                    dummy,
+                    impacts,
+                    &mut keys,
+                    &mut buttons,
+                    orbit,
+                    &mut commands,
+                    capture,
+                    player_entity,
+                    transform,
+                    thrust,
+                    dummy_transform,
+                )
+            }
+        }
         SpearSmoke::Unequip
         | SpearSmoke::SwitchToDrop
         | SpearSmoke::SelectDrop
@@ -459,10 +505,161 @@ fn check_spear_combat(
                 if *testing_trident {
                     *smoke = SpearSmoke::WormEncounter;
                 } else {
-                    keys.press(KeyCode::KeyI);
-                    *smoke = SpearSmoke::Unequip;
+                    *smoke = SpearSmoke::WideSweepMiss;
                 }
             }
+        }
+        _ => {}
+    }
+}
+
+const WIDE_SWEEP: ContentId = ContentId::new("wide_sweep");
+/// Half the practice dummy's 0.55 m collider depth in `practice_dummy.rs`,
+/// so the wide sweep stand point can set the dummy front face's distance
+/// from the thrust origin.
+const DUMMY_HALF_DEPTH_M: f32 = 0.275;
+
+/// Stand point south of the dummy whose front face sits midway between
+/// the field spear's base and Wide Sweep reach bounds, measured from the
+/// thrust origin at the player's side.
+fn wide_sweep_stand(items: &Items, skills: &Skills, dummy: &Transform) -> Vec3 {
+    use az::CheckedAs as _;
+    let (_, stats) = items[ItemKind::FieldSpear]
+        .attack()
+        .expect("the field spear has melee stats");
+    let ranks = SkillRanks::default().with_rank(WIDE_SWEEP, 1);
+    let modifiers = SkillModifiers::derive(skills, &ranks).expect("wide sweep derives in smoke");
+    let context = SkillContext {
+        weapon_kind: Some(WeaponKind::Spear),
+        ..SkillContext::default()
+    };
+    let multiplier = modifiers.multiplier(SkillModifierTarget::MeleeReach, &context);
+    assert!(
+        multiplier > 1.0,
+        "wide sweep must extend spear reach in smoke"
+    );
+    let bound = |factor: f64| {
+        (f64::from(stats.reach_m) * factor + f64::from(stats.contact_radius_m))
+            .checked_as::<f32>()
+            .expect("stand distances fit in f32")
+    };
+    let front_m = (bound(1.0) + bound(multiplier)) / 2.0;
+    dummy.translation + Vec3::new(-GRIP_SIDE, 0.0, -(front_m + DUMMY_HALF_DEPTH_M))
+}
+
+/// Move the player to the wide sweep stand point's ground position,
+/// keeping height and facing. Deferred commands keep the driver queries
+/// read-only and disjoint.
+fn stand_at(commands: &mut SmokeCommands, entity: Entity, transform: &Transform, stand: Vec3) {
+    let mut next = *transform;
+    next.translation.x = stand.x;
+    next.translation.z = stand.z;
+    commands.ecs.entity(entity).insert(next);
+}
+
+/// Verify Wide Sweep reach against the practice dummy: after the ordinary
+/// spear miss, thrust from midway between base and modified reach without
+/// the perk, then grant rank one and thrust again from the same spot.
+fn check_wide_sweep_reach(
+    mut smoke: ResMut<SpearSmoke>,
+    items: &Items,
+    skills: &Skills,
+    mut wide_stand: Local<Option<Vec3>>,
+    mut wide_thrusted: Local<bool>,
+    mut wide_wait: Local<u32>,
+    ranks: &mut SkillRanks,
+    modifiers: Option<&SkillModifiers>,
+    dummy: &HitReaction,
+    impacts: Query<&Transform, With<AttackImpact>>,
+    keys: &mut ButtonInput<KeyCode>,
+    buttons: &mut ButtonInput<MouseButton>,
+    mut orbit: ResMut<Orbit>,
+    commands: &mut SmokeCommands,
+    capture: impl Fn(&mut SmokeCommands, &str) -> Entity,
+    player_entity: Entity,
+    transform: &Transform,
+    thrust: &WeaponAttack,
+    dummy_transform: &Transform,
+) {
+    let context = SkillContext {
+        weapon_kind: Some(WeaponKind::Spear),
+        ..SkillContext::default()
+    };
+    let stand = *wide_stand.get_or_insert_with(|| wide_sweep_stand(items, skills, dummy_transform));
+    match *smoke {
+        SpearSmoke::WideSweepMiss => {
+            if thrust.active() {
+                return;
+            }
+            if *wide_thrusted {
+                assert_eq!(
+                    dummy.remaining, 0.0,
+                    "without wide sweep the midway thrust must miss"
+                );
+                assert!(
+                    impacts.is_empty(),
+                    "a missed midway thrust must not spawn an impact"
+                );
+                ranks.set_rank(WIDE_SWEEP, 1);
+                *wide_thrusted = false;
+                *wide_wait = 0;
+                *smoke = SpearSmoke::WideSweepGrant;
+                return;
+            }
+            assert_eq!(
+                ranks.rank(WIDE_SWEEP),
+                0,
+                "wide sweep starts unlearned in smoke"
+            );
+            stand_at(commands, player_entity, transform, stand);
+            orbit.yaw = std::f32::consts::PI;
+            orbit.distance = 4.5;
+            buttons.press(MouseButton::Left);
+            *wide_thrusted = true;
+        }
+        SpearSmoke::WideSweepGrant => {
+            stand_at(commands, player_entity, transform, stand);
+            let ready = modifiers.is_some_and(|modifiers| {
+                modifiers.multiplier(SkillModifierTarget::MeleeReach, &context) > 1.0
+            });
+            if ready {
+                orbit.yaw = std::f32::consts::PI;
+                orbit.distance = 4.5;
+                buttons.press(MouseButton::Left);
+                *wide_thrusted = true;
+                *wide_wait = 0;
+                *smoke = SpearSmoke::WideSweepHit;
+            } else {
+                *wide_wait += 1;
+                assert!(
+                    *wide_wait <= 300,
+                    "wide sweep modifiers never synced after granting rank one"
+                );
+            }
+        }
+        SpearSmoke::WideSweepHit if dummy.remaining > 0.0 => {
+            let impact = impacts
+                .single()
+                .expect("the wide sweep hit must spawn one impact");
+            assert!(impact.translation.distance(dummy_transform.translation) < 0.85);
+            capture(commands, "wide-sweep");
+            info!("WIDE SWEEP SMOKE PASS: rank one reaches the dummy beyond base spear reach");
+            ranks.set_rank(WIDE_SWEEP, 0);
+            *wide_stand = None;
+            *wide_thrusted = false;
+            keys.press(KeyCode::KeyI);
+            *smoke = SpearSmoke::Unequip;
+        }
+        SpearSmoke::WideSweepHit if thrust.active() => {
+            orbit.yaw = std::f32::consts::PI;
+            *wide_wait += 1;
+            assert!(
+                *wide_wait <= 90,
+                "the wide sweep thrust did not reach the dummy beyond base reach"
+            );
+        }
+        SpearSmoke::WideSweepHit if *wide_thrusted && !thrust.active() => {
+            panic!("the wide sweep thrust ended without reaching the dummy beyond base reach");
         }
         _ => {}
     }
