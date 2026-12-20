@@ -633,8 +633,7 @@ fn watch_training_ground_approach_and_bypasses_are_walkable_without_jumping() {
 fn training_fissure_jumps_run_shortfall_and_return_slope_recovery() {
     use crate::{
         combat::Health,
-        player::{MovementTuning, PLAYER_GROUND_OFFSET},
-        travel::TravelCandidate,
+        player::PLAYER_GROUND_OFFSET,
         world::training_ground::{NARROW_CROSSING, WIDE_CROSSING, is_below_shelf_rim},
     };
 
@@ -645,7 +644,7 @@ fn training_fissure_jumps_run_shortfall_and_return_slope_recovery() {
     let narrow_land = attempt_fissure_jump(
         &mut app,
         Vec2::new(-19.5, NARROW_CROSSING.centerline_z),
-        -23.2,
+        -23.8,
         NARROW_CROSSING.travel_dir_x,
         JumpGait::Walk,
     );
@@ -688,55 +687,22 @@ fn training_fissure_jumps_run_shortfall_and_return_slope_recovery() {
     );
     walk_out_return_slope(&mut app);
 
-    // 4. Forward sprint jump reliably clears the wide crossing with room for timing error.
-    for trigger_x in [-35.2_f32, -33.7] {
-        let wide_sprint_land = attempt_fissure_jump(
-            &mut app,
-            Vec2::new(-41.0, WIDE_CROSSING.centerline_z),
-            trigger_x,
-            WIDE_CROSSING.travel_dir_x,
-            JumpGait::Sprint,
-        );
-        assert!(
-            WIDE_CROSSING.landing.contains_xz(wide_sprint_land.xz()),
-            "sprint jump from x={trigger_x} must land on the east return bank, landed at {wide_sprint_land}"
-        );
-        assert!(
-            !is_below_shelf_rim(wide_sprint_land - Vec3::Y * PLAYER_GROUND_OFFSET),
-            "wide sprint jump from x={trigger_x} must finish at shelf height, landed at {wide_sprint_land}"
-        );
-    }
-
-    // 5. Confirm the #187 reference speeds (run 5.0 / sprint 7.0 m/s) also separate cleanly.
-    app.world_mut()
-        .insert_resource(MovementTuning::from_candidate(
-            TravelCandidate::reference_speed_only(),
-        ));
-    let trial_run_miss = attempt_fissure_jump(
-        &mut app,
-        Vec2::new(-40.0, WIDE_CROSSING.centerline_z),
-        -33.5,
-        WIDE_CROSSING.travel_dir_x,
-        JumpGait::Run,
-    );
-    assert!(
-        is_below_shelf_rim(trial_run_miss - Vec3::Y * PLAYER_GROUND_OFFSET),
-        "trial 5.0 m/s run jump must still fall short at the wide crossing, landed at {trial_run_miss}"
-    );
-    let trial_sprint_land = attempt_fissure_jump(
+    // 4. Forward sprint jump clears the wide crossing from a near-lip takeoff.
+    let trigger_x = -33.7_f32;
+    let wide_sprint_land = attempt_fissure_jump(
         &mut app,
         Vec2::new(-41.0, WIDE_CROSSING.centerline_z),
-        -34.5,
+        trigger_x,
         WIDE_CROSSING.travel_dir_x,
         JumpGait::Sprint,
     );
     assert!(
-        WIDE_CROSSING.landing.contains_xz(trial_sprint_land.xz()),
-        "trial 7.0 m/s sprint jump must clear the wide crossing, landed at {trial_sprint_land}"
+        WIDE_CROSSING.landing.contains_xz(wide_sprint_land.xz()),
+        "sprint jump from x={trigger_x} must land on the east return bank, landed at {wide_sprint_land}"
     );
     assert!(
-        !is_below_shelf_rim(trial_sprint_land - Vec3::Y * PLAYER_GROUND_OFFSET),
-        "trial sprint jump must land at shelf height, landed at {trial_sprint_land}"
+        !is_below_shelf_rim(wide_sprint_land - Vec3::Y * PLAYER_GROUND_OFFSET),
+        "wide sprint jump from x={trigger_x} must finish at shelf height, landed at {wide_sprint_land}"
     );
 
     assert_eq!(

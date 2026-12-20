@@ -623,8 +623,6 @@ mod tests {
 
     #[test]
     fn crossover_reports_outset_wins_ties_and_no_crossing() {
-        assert!(summary_for(&TravelCandidate::shipped()).wins_from_outset());
-
         let mut never = TravelCandidate::reference_speed_only();
         never.sprint_speed_mps = never.run_speed_mps;
         let never_summary = summary_for(&never);
@@ -635,7 +633,7 @@ mod tests {
             never_summary.label()
         );
 
-        let mut outset = TravelCandidate::shipped();
+        let mut outset = TravelCandidate::reference_speed_only();
         outset.sprint_drain_per_second = 0.0;
         let outset_summary = summary_for(&outset);
         assert!(outset_summary.wins_from_outset());

@@ -335,8 +335,8 @@ All positions below are Bevy world coordinates in metres on the Surface `Ice she
     turning east into a `10.1 m` straight sprint run-up (`X = -43.5` to `-33.4` along `Z = -26.5`).
   - **Wide crossing (north, eastbound return, `WIDE_CROSSING`)**:
     uniform `10.8 m` open span (`X = -33.4` to `-22.6`, `Z = -28.5` to `-24.5`, centerline `Z = -26.5`),
-    tuned so ordinary run jumps (both shipped `4.0 m/s` and `#187` reference `5.0 m/s`) fall short onto the catch floor
-    while forward sprint jumps (both shipped `8.0 m/s` and `#187` reference `7.0 m/s`) land reliably with timing margin;
+    tuned so ordinary run jumps fall short onto the catch floor
+    while forward sprint jumps clear onto the east return bank;
     takeoff threshold pad at `(-34.8, -26.5)` (`takeoff` zone `X = -38.5` to `-33.4`),
     broad east return landing pad at `(-21.2, -26.5)` (`landing` zone `X = -22.6` to `-13.5`, `Z = -28.5` to `-24.5`),
     with return slabs angling southeast straight back to Orren at `(-4.22, -11.23)`.
