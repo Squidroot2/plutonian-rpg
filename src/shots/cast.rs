@@ -110,6 +110,7 @@ pub(super) fn drive_captures(
                 power: CRYSTAL_BOLT,
                 elapsed,
                 duration,
+                ..
             } => {
                 // Capture before the arms return to idle. If the next PreUpdate
                 // will release a short cast before we reach the target fraction,

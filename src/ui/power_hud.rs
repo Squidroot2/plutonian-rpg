@@ -11,8 +11,9 @@ use crate::{
     dialogue::Dialogue,
     interaction::InteractionSystems,
     player::Player,
-    powers::KnownPowers,
+    powers::{KnownPowers, effective_power_cost, power_cast_context},
     save::BedSaveSet,
+    skills::{SkillContext, SkillModifiers},
 };
 use bevy::prelude::*;
 use std::collections::BTreeMap;
@@ -52,10 +53,16 @@ pub(crate) enum PowerHudView {
 }
 
 /// Resolve what the active Power HUD should display from the player's state.
+///
+/// Affordability compares current Uumma against the same effective price
+/// a cast would quote under `context`, never the bare catalog cost, so the
+/// icon greys out exactly when starting a cast would refuse for cost.
 pub(crate) fn resolve_hud_view(
     known: &KnownPowers,
     uumma: &Uumma,
     powers: &Powers,
+    modifiers: Option<&SkillModifiers>,
+    context: &SkillContext,
 ) -> PowerHudView {
     let Some(power) = known.active() else {
         return PowerHudView::Hidden;
@@ -63,7 +70,7 @@ pub(crate) fn resolve_hud_view(
     let Ok(definition) = powers.get(power) else {
         return PowerHudView::Hidden;
     };
-    let affordable = uumma.current() >= f64::from(definition.cost);
+    let affordable = uumma.current() >= effective_power_cost(definition, modifiers, context);
     PowerHudView::Visible { power, affordable }
 }
 
@@ -170,7 +177,10 @@ fn refresh(
     menu: Res<PlayerMenu>,
     dialogue: Res<Dialogue>,
     icons: Res<PowerIconAssets>,
-    player: Query<(&KnownPowers, &Uumma), (With<Player>, Without<Dead>)>,
+    player: Query<
+        (&KnownPowers, &Uumma, &Player, Option<&SkillModifiers>),
+        (With<Player>, Without<Dead>),
+    >,
     slot: Single<
         (&mut Node, &mut BackgroundColor, &mut BorderColor),
         (With<PowerHudSlot>, Without<PowerHudGlyph>),
@@ -182,9 +192,12 @@ fn refresh(
         .as_deref()
         .zip(player.single().ok())
         .filter(|_| playing)
-        .map_or(PowerHudView::Hidden, |(powers, (known, uumma))| {
-            resolve_hud_view(known, uumma, powers)
-        });
+        .map_or(
+            PowerHudView::Hidden,
+            |(powers, (known, uumma, player, modifiers))| {
+                resolve_hud_view(known, uumma, powers, modifiers, &power_cast_context(player))
+            },
+        );
 
     let (mut slot_node, mut bg, mut border) = slot.into_inner();
     let mut glyph = glyph.into_inner();
@@ -233,7 +246,12 @@ fn hide_slot(slot_node: &mut Mut<Node>, glyph: &mut Mut<ImageNode>) {
 mod tests {
     use super::*;
     use crate::{
-        content::test_powers,
+        attributes::AttributeId,
+        content::{
+            ModifierPolicy, SkillBuilder, SkillCondition, SkillModifierTarget, SkillsBuilder,
+            test_conditional_modifier, test_powers, test_requirement,
+        },
+        skills::SkillRanks,
         test_app::{base_app, finish_app},
         ui::menu_ui::MenuTab,
     };
@@ -353,7 +371,7 @@ mod tests {
         let mut uumma = Uumma::new(heal_cost + 20.0, 1.0);
         uumma.spend(20.0);
         assert_eq!(
-            resolve_hud_view(&known, &uumma, powers),
+            resolve_hud_view(&known, &uumma, powers, None, &SkillContext::default()),
             PowerHudView::Visible {
                 power: HEAL,
                 affordable: true,
@@ -361,7 +379,71 @@ mod tests {
         );
         uumma.spend(0.01);
         assert_eq!(
-            resolve_hud_view(&known, &uumma, powers),
+            resolve_hud_view(&known, &uumma, powers, None, &SkillContext::default()),
+            PowerHudView::Visible {
+                power: HEAL,
+                affordable: false,
+            }
+        );
+    }
+
+    #[test]
+    fn affordability_uses_the_effective_cost_not_the_catalog_cost() {
+        let powers = test_powers();
+        let base = f64::from(powers.get(HEAL).expect("heal").cost);
+        // Half price while stationary, from a synthetic catalog.
+        let catalog = SkillsBuilder::new()
+            .centre_link("discount")
+            .modifier_group(
+                "power_cost",
+                SkillModifierTarget::PowerCost,
+                ModifierPolicy::Additive,
+            )
+            .skill(SkillBuilder::new("discount").rank(
+                vec![test_requirement(AttributeId::Focus, 1)],
+                vec![test_conditional_modifier(
+                    SkillModifierTarget::PowerCost,
+                    "power_cost",
+                    -50,
+                    vec![SkillCondition::Stationary],
+                )],
+            ))
+            .build_validated();
+        let ranks = SkillRanks::default().with_rank(ContentId::new("discount"), 1);
+        let modifiers =
+            SkillModifiers::derive(&catalog, &ranks).expect("stationary discount derives");
+        let stationary = SkillContext {
+            stationary: true,
+            ..SkillContext::default()
+        };
+        let moving = SkillContext::default();
+        let factor = modifiers.multiplier(SkillModifierTarget::PowerCost, &stationary);
+        let effective = base * factor;
+        assert!(effective < base, "fixture must discount the effective cost");
+
+        let mut known = KnownPowers::default();
+        known.learn(HEAL);
+        known.set_active(Some(HEAL)).expect("heal active");
+
+        // Exactly the effective price: affordable with the discount while
+        // stationary, unaffordable at catalog cost or once moving.
+        let uumma = Uumma::new(effective, 1.0);
+        assert_eq!(
+            resolve_hud_view(&known, &uumma, powers, Some(&modifiers), &stationary),
+            PowerHudView::Visible {
+                power: HEAL,
+                affordable: true,
+            }
+        );
+        assert_eq!(
+            resolve_hud_view(&known, &uumma, powers, None, &stationary),
+            PowerHudView::Visible {
+                power: HEAL,
+                affordable: false,
+            }
+        );
+        assert_eq!(
+            resolve_hud_view(&known, &uumma, powers, Some(&modifiers), &moving),
             PowerHudView::Visible {
                 power: HEAL,
                 affordable: false,

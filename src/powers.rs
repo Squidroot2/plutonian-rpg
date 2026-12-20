@@ -15,12 +15,13 @@ use crate::{
     camera::FollowCamera,
     combat::{Dead, Health, Uumma},
     consumables::DrinkCycle,
-    content::{ContentId, PowerTargeting, Powers},
+    content::{ContentId, PowerDefinition, PowerTargeting, Powers, SkillModifierTarget},
     controls::{Control, Keybinds},
     dialogue::Dialogue,
     enemy::no_dialogue,
     player::{Dodge, MovementInput, Player, Stamina},
     ranged::{Aiming, RangedCycle, spawn_power_projectile},
+    skills::{SkillContext, SkillModifiers},
     ui::menu_ui::PlayerMenu,
     weapon::WeaponAttack,
 };
@@ -83,6 +84,11 @@ impl KnownPowers {
 }
 
 /// The in-progress Power cast on the player.
+///
+/// `cost` is the effective price quoted when the cast started (see
+/// [`effective_power_cost`]). It is carried unchanged through the cast, so
+/// a condition or modifier that changes mid-cast cannot change what a
+/// successful completion pays, and a cancelled cast pays nothing.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) enum CastCycle {
     #[default]
@@ -91,7 +97,41 @@ pub(crate) enum CastCycle {
         power: ContentId,
         elapsed: f32,
         duration: f32,
+        cost: f64,
     },
+}
+
+/// The one effective Uumma price of `definition` under the caster's
+/// confirmed passive [`SkillModifiers`] and the action facts in `context`.
+///
+/// This is the single calculation behind the Powers menu price, HUD
+/// affordability, the cast-start check, and the amount charged on
+/// completion, so preview and payment can never disagree. Actors without
+/// modifiers pay the catalog cost. The computed price never goes negative.
+/// A later temporary modifier joins here, at the same quote-and-pay
+/// boundary, rather than at each display or payment site.
+pub(crate) fn effective_power_cost(
+    definition: &PowerDefinition,
+    modifiers: Option<&SkillModifiers>,
+    context: &SkillContext,
+) -> f64 {
+    let factor = modifiers.map_or(1.0, |modifiers| {
+        modifiers.multiplier(SkillModifierTarget::PowerCost, context)
+    });
+    (f64::from(definition.cost) * factor).max(0.0)
+}
+
+/// The action facts a Power cost is quoted under: whether the caster is
+/// moving, judged from horizontal velocity as shots are. A cast is not a
+/// weapon action and cannot start while aiming, so no weapon or aiming
+/// fact is supplied; unconditional modifiers and stationary-conditional
+/// ones are the facts a cast can honestly evaluate, at preview and at
+/// cast start alike.
+pub(crate) fn power_cast_context(player: &Player) -> SkillContext {
+    SkillContext {
+        stationary: player.velocity.x == 0.0 && player.velocity.z == 0.0,
+        ..SkillContext::default()
+    }
 }
 
 impl CastCycle {
@@ -148,11 +188,17 @@ fn select_power(
     }
 }
 
-/// Spends the Power's Uumma cost and applies its effect when a cast finishes.
+/// Spends the quoted Uumma cost and applies its effect when a cast finishes.
+///
+/// `cost` is the price quoted at cast start, retained through the casting
+/// cycle; this observer pays exactly that amount, once, and only here, so
+/// cancellation spends nothing and a mid-cast change cannot reprice the
+/// cast.
 #[derive(Event)]
 struct FinishCast {
     caster: Entity,
     power: ContentId,
+    cost: f64,
 }
 
 fn finish_cast(
@@ -180,11 +226,10 @@ fn finish_cast(
     else {
         return;
     };
-    let cost = f64::from(definition.cost);
-    if uumma.current() < cost {
+    if uumma.current() < trigger.cost {
         return;
     }
-    uumma.spend(cost);
+    uumma.spend(trigger.cost);
     match definition.targeting {
         PowerTargeting::SelfHeal { strength } => {
             health.recover(f64::from(multiplier.scale(strength)));
@@ -236,7 +281,7 @@ fn cast(
             &MovementCosts,
             &AttributeRanks,
             &Uumma,
-            &KnownPowers,
+            (&KnownPowers, Option<&SkillModifiers>),
             &mut CastCycle,
             Has<Aiming>,
             Option<&RangedCycle>,
@@ -257,7 +302,7 @@ fn cast(
         costs,
         ranks,
         uumma,
-        known,
+        (known, modifiers),
         mut cycle,
         aiming,
         ranged_cycle,
@@ -275,6 +320,7 @@ fn cast(
             power,
             elapsed,
             duration,
+            cost,
         } => {
             advance_cast(
                 &powers,
@@ -284,6 +330,7 @@ fn cast(
                 power,
                 elapsed,
                 duration,
+                cost,
                 dodge.active() || blocking,
                 time.delta_secs(),
             );
@@ -304,7 +351,15 @@ fn cast(
             {
                 return;
             }
-            try_start_cast(&powers, ranks, uumma, known, &mut cycle);
+            try_start_cast(
+                &powers,
+                ranks,
+                uumma,
+                known,
+                modifiers,
+                &power_cast_context(player),
+                &mut cycle,
+            );
         }
     }
 }
@@ -317,6 +372,7 @@ fn advance_cast(
     power: ContentId,
     elapsed: f32,
     duration: f32,
+    cost: f64,
     cancelled: bool,
     delta: f32,
 ) {
@@ -330,12 +386,14 @@ fn advance_cast(
             power,
             elapsed: next,
             duration,
+            cost,
         };
         return;
     }
     commands.trigger(FinishCast {
         caster: entity,
         power,
+        cost,
     });
     cycle.cancel();
 }
@@ -345,6 +403,8 @@ fn try_start_cast(
     ranks: &AttributeRanks,
     uumma: &Uumma,
     known: &KnownPowers,
+    modifiers: Option<&SkillModifiers>,
+    context: &SkillContext,
     cycle: &mut CastCycle,
 ) {
     let Some(power_id) = known.active() else {
@@ -353,16 +413,19 @@ fn try_start_cast(
     let Ok(definition) = powers.get(power_id) else {
         return;
     };
+    // A discount never waives the minimum Focus.
     if ranks.rank(AttributeId::Focus) < definition.min_focus {
         return;
     }
-    if uumma.current() < f64::from(definition.cost) {
+    let cost = effective_power_cost(definition, modifiers, context);
+    if uumma.current() < cost {
         return;
     }
     *cycle = CastCycle::Casting {
         power: power_id,
         elapsed: 0.0,
         duration: definition.cast_s / ranks.weapon_speed(),
+        cost,
     };
 }
 
@@ -373,12 +436,16 @@ mod tests {
         attributes::AttributesPlugin,
         blocking::BlockingPlugin,
         combat::{CombatPlugin, CombatSystems, Defense, HealthRecovery, Hit, HitProtection},
-        content::{ItemKind, Items},
+        content::{
+            ItemKind, Items, ModifierPolicy, SkillBuilder, SkillCondition, SkillModifierTarget,
+            SkillsBuilder, test_conditional_modifier, test_requirement,
+        },
         equipment::{Equipment, EquipmentSlot},
         headless::step_until,
         inventory::{Inventory, InventoryNotice},
-        player::{DODGE_KEY, Pace, PlayerWorldExt as _, input, movement, sync_defense},
+        player::{DODGE_KEY, Dodge, Pace, PlayerWorldExt as _, input, movement, sync_defense},
         ranged::{RangedPhase, RangedPlugin, RangedShot},
+        skills::{SkillContext, SkillModifiers, SkillRanks},
         test_app::{base_app, finish_app, spawn_player, spawn_primary_window, spawn_static_floor},
         weapon::{Hand, WeaponPlugin, WeaponStance},
     };
@@ -455,6 +522,49 @@ mod tests {
         buttons.clear_just_pressed(button);
     }
 
+    /// Modifiers granting half price while stationary, from a synthetic
+    /// catalog: the condition a cast can gain or lose while it runs.
+    fn stationary_discount_modifiers() -> SkillModifiers {
+        let catalog = SkillsBuilder::new()
+            .centre_link("discount")
+            .modifier_group(
+                "power_cost",
+                SkillModifierTarget::PowerCost,
+                ModifierPolicy::Additive,
+            )
+            .skill(SkillBuilder::new("discount").rank(
+                vec![test_requirement(AttributeId::Focus, 1)],
+                vec![test_conditional_modifier(
+                    SkillModifierTarget::PowerCost,
+                    "power_cost",
+                    -50,
+                    vec![SkillCondition::Stationary],
+                )],
+            ))
+            .build_validated();
+        let ranks = SkillRanks::default().with_rank(ContentId::new("discount"), 1);
+        SkillModifiers::derive(&catalog, &ranks).expect("stationary discount derives")
+    }
+
+    fn quoted_cost(app: &App) -> f64 {
+        match *app.world().actor_data::<CastCycle>() {
+            CastCycle::Casting { cost, .. } => cost,
+            CastCycle::Idle => panic!("expected an active cast"),
+        }
+    }
+
+    fn set_uumma(app: &mut App, player: Entity, amount: f64) {
+        app.world_mut()
+            .entity_mut(player)
+            .get_mut::<Uumma>()
+            .expect("uumma")
+            .set_current(amount);
+    }
+
+    fn uumma_current(app: &App, player: Entity) -> f64 {
+        app.world().get::<Uumma>(player).expect("uumma").current()
+    }
+
     #[test]
     fn cast_spends_uumma_only_on_completion() {
         let (mut app, player) = powers_test_app();
@@ -491,6 +601,110 @@ mod tests {
         assert!(!app.world().actor_data::<CastCycle>().is_casting());
         let after = app.world().get::<Uumma>(player).expect("uumma").current();
         assert!((75.0..75.5).contains(&after), "expected ~75.0, got {after}");
+    }
+
+    #[test]
+    fn quoted_effective_cost_is_charged_once_on_completion_and_never_on_cancellation() {
+        for power in [HEAL, CRYSTAL_BOLT] {
+            let (mut app, player) = powers_test_app();
+            set_active_power(&mut app, Some(power));
+            let modifiers = stationary_discount_modifiers();
+            let stationary = SkillContext {
+                stationary: true,
+                ..SkillContext::default()
+            };
+            let factor = modifiers.multiplier(SkillModifierTarget::PowerCost, &stationary);
+            assert!(
+                (0.0..1.0).contains(&factor),
+                "fixture must discount the {power} quote"
+            );
+            *app.world_mut().actor_data_mut::<SkillModifiers>() = modifiers;
+            // Freeze recovery so balances read payments exactly; recovery
+            // itself is pinned by the pool and status-bar tests.
+            app.world_mut()
+                .entity_mut(player)
+                .get_mut::<Uumma>()
+                .expect("uumma")
+                .set_rate(0.0);
+            let base = f64::from(
+                app.world()
+                    .resource::<Powers>()
+                    .get(power)
+                    .expect("power")
+                    .cost,
+            );
+            let quoted = base * factor;
+            // Enough for the effective price, less than the catalog cost.
+            let between = (quoted + base) / 2.0;
+
+            // Starting agrees with the quote, and nothing is spent yet.
+            set_uumma(&mut app, player, between);
+            press_key(&mut app, KeyCode::KeyQ);
+            assert!(app.world().actor_data::<CastCycle>().is_casting());
+            assert_eq!(quoted_cost(&app), quoted, "quote retained for {power}");
+            let at_start = uumma_current(&app, player);
+            assert_eq!(at_start, between, "no charge at cast start for {power}");
+
+            // The stationary condition is lost mid-cast by walking.
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .press(KeyCode::KeyW);
+            app.update();
+            let velocity = app.world().actor_data::<Player>().velocity;
+            assert!(
+                velocity.x != 0.0 || velocity.z != 0.0,
+                "walking must change the condition during the {power} cast"
+            );
+            step_until(&mut app, 60, |world| {
+                !world.actor_data::<CastCycle>().is_casting()
+            });
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .release(KeyCode::KeyW);
+            let after = uumma_current(&app, player);
+            assert_eq!(
+                after,
+                at_start - quoted,
+                "quoted price charged once on completion for {power}"
+            );
+            // A cancelled cast is free, and the retry pays the quote once.
+            *app.world_mut().actor_data_mut::<SkillModifiers>() = stationary_discount_modifiers();
+            set_uumma(&mut app, player, between);
+            app.world_mut().actor_data_mut::<Player>().velocity = Vec3::ZERO;
+            press_key(&mut app, KeyCode::KeyQ);
+            assert!(app.world().actor_data::<CastCycle>().is_casting());
+            assert_eq!(quoted_cost(&app), quoted, "retry quote for {power}");
+            press_key(&mut app, DODGE_KEY);
+            app.update();
+            assert!(!app.world().actor_data::<CastCycle>().is_casting());
+            let after_cancel = uumma_current(&app, player);
+            assert_eq!(
+                after_cancel, between,
+                "cancellation spends nothing for {power}"
+            );
+
+            // The dodge that cancelled the cast must end (and motion settle
+            // back to stationary) before the retry can start.
+            step_until(&mut app, 60, |world| {
+                !world.actor_data::<Dodge>().active()
+                    && world.actor_data::<Player>().velocity.x == 0.0
+                    && world.actor_data::<Player>().velocity.z == 0.0
+            });
+            press_key(&mut app, KeyCode::KeyQ);
+            assert!(
+                app.world().actor_data::<CastCycle>().is_casting(),
+                "retry starts for {power}"
+            );
+            step_until(&mut app, 60, |world| {
+                !world.actor_data::<CastCycle>().is_casting()
+            });
+            let after_retry = uumma_current(&app, player);
+            assert_eq!(
+                after_retry,
+                after_cancel - quoted,
+                "retry charges the quote once for {power}"
+            );
+        }
     }
 
     #[test]
@@ -694,6 +908,20 @@ mod tests {
         press_key(&mut app, KeyCode::KeyQ);
         assert!(!app.world().actor_data::<CastCycle>().is_casting());
         assert!(app.world().resource::<InventoryNotice>().0.is_empty());
+
+        // A discount never waives minimum Focus: with half price the pool
+        // covers the quote but not the catalog cost, and casting still
+        // refuses until Focus is met, then starts at the quote.
+        *app.world_mut().actor_data_mut::<SkillModifiers>() = stationary_discount_modifiers();
+        set_uumma(&mut app, player, 7.5);
+        press_key(&mut app, KeyCode::KeyQ);
+        assert!(!app.world().actor_data::<CastCycle>().is_casting());
+        *app.world_mut().actor_data_mut::<AttributeRanks>() =
+            AttributeRanks::default().with_rank(AttributeId::Focus, 30);
+        app.update();
+        press_key(&mut app, KeyCode::KeyQ);
+        assert!(app.world().actor_data::<CastCycle>().is_casting());
+        assert_eq!(quoted_cost(&app), 5.0);
     }
 
     #[test]
