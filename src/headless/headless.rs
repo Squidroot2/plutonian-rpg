@@ -759,6 +759,11 @@ fn sleeping_heals_in_place_until_disposable_encounters_are_due_for_renewal() {
     let world = app.world_mut();
     let worm = encounter(world, worm_id);
     let wounded = encounter(world, wounded_id);
+    let wounded_home_x = world
+        .get::<Transform>(wounded)
+        .expect("worm pose")
+        .translation
+        .x;
     world
         .get_mut::<Transform>(wounded)
         .expect("worm pose")
@@ -811,7 +816,7 @@ fn sleeping_heals_in_place_until_disposable_encounters_are_due_for_renewal() {
             .expect("renewed pose")
             .translation
             .x
-            + 14.0)
+            - wounded_home_x)
             .abs()
             < 0.01
     );

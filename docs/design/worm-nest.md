@@ -68,7 +68,9 @@ and encounter homes and identities belong in `data/world/catalog.placement.ron`.
 
 ### Ice worm (worker and drone)
 
-Ordinary ice worms keep their existing surface role, slow durable pursuit, and heavy bite.
+Ordinary ice worms keep their existing surface role, durable pack pursuit, and heavy bite,
+using the wider sight and leash profile in `src/worm.rs`
+so nearby workers and drones converge together.
 Inside the nest they populate the entry vestibule and guard the perimeter of the Broodmother's chamber as her drones.
 They remain disposable population encounters that drop renewable worm meat
 and award level-scaled XP.

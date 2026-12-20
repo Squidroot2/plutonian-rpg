@@ -543,6 +543,23 @@ fn check_worm_sites<const N: usize>(
                 .is_none(),
             "{key} must leave the central route clear"
         );
+        // Waystone pairs run along Blender y=17..=92 (Bevy z=-y) with center x=sin(y*0.08)*4
+        // and pillars at center +/- 4 m.
+        let min_corridor_distance = (170_i16..=920)
+            .map(|tenths| {
+                let y = f32::from(tenths) * 0.1;
+                let center_x = (y * 0.08).sin() * 4.0;
+                let corridor_x = pose.translation.x.clamp(center_x - 4.0, center_x + 4.0);
+                pose.translation.xz().distance(Vec2::new(corridor_x, -y))
+            })
+            .fold(f32::INFINITY, f32::min);
+        assert!(
+            min_corridor_distance > crate::worm::SIGHT_RANGE_M,
+            "{key} at {:?} sits {min_corridor_distance:.2} m from the marked waystone corridor, \
+             within ice worm sight range ({} m)",
+            pose.translation,
+            crate::worm::SIGHT_RANGE_M
+        );
     }
 }
 
