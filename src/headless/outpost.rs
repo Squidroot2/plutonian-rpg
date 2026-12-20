@@ -631,79 +631,13 @@ fn watch_training_ground_approach_and_bypasses_are_walkable_without_jumping() {
 
 #[test]
 fn training_fissure_jumps_run_shortfall_and_return_slope_recovery() {
-    use crate::{
-        combat::Health,
-        player::PLAYER_GROUND_OFFSET,
-        world::training_ground::{NARROW_CROSSING, WIDE_CROSSING, is_below_shelf_rim},
-    };
+    use crate::combat::Health;
 
     let mut app = playing_game();
     let starting_health = app.world().actor_data::<Health>().current();
 
-    // 1. Comfortable walking jump clears the narrow gap (3.0 m) east-to-west.
-    let narrow_land = attempt_fissure_jump(
-        &mut app,
-        Vec2::new(-19.5, NARROW_CROSSING.centerline_z),
-        -23.8,
-        NARROW_CROSSING.travel_dir_x,
-        JumpGait::Walk,
-    );
-    assert!(
-        NARROW_CROSSING.landing.contains_xz(narrow_land.xz()),
-        "walking jump must land on the narrow west bank, landed at {narrow_land}"
-    );
-    assert!(
-        !is_below_shelf_rim(narrow_land - Vec3::Y * PLAYER_GROUND_OFFSET),
-        "narrow walk jump must finish at shelf elevation, landed at {narrow_land}"
-    );
-
-    // 2. Missing the narrow jump drops onto the catch floor with zero damage and walks out cleanly.
-    let narrow_miss = walk_into_fissure_and_recover(
-        &mut app,
-        Vec2::new(-22.5, NARROW_CROSSING.centerline_z),
-        Vec2::new(-25.5, NARROW_CROSSING.centerline_z),
-    );
-    assert!(
-        is_below_shelf_rim(narrow_miss - Vec3::Y * PLAYER_GROUND_OFFSET),
-        "stepping into the narrow fissure must drop below the shelf, stopped at {narrow_miss}"
-    );
-
-    // 3. Ordinary run jump at the wide crossing (10.8 m) falls short onto the catch floor
-    //    and walks back up the return slope without damage or respawn.
-    let wide_run_miss = attempt_fissure_jump(
-        &mut app,
-        Vec2::new(-40.0, WIDE_CROSSING.centerline_z),
-        -33.5,
-        WIDE_CROSSING.travel_dir_x,
-        JumpGait::Run,
-    );
-    assert!(
-        is_below_shelf_rim(wide_run_miss - Vec3::Y * PLAYER_GROUND_OFFSET),
-        "ordinary run jump must fall short into the wide fissure, landed at {wide_run_miss}"
-    );
-    assert!(
-        WIDE_CROSSING.gap.contains_xz(wide_run_miss.xz()),
-        "failed run jump must land inside the wide catch floor, landed at {wide_run_miss}"
-    );
-    walk_out_return_slope(&mut app);
-
-    // 4. Forward sprint jump clears the wide crossing from a near-lip takeoff.
-    let trigger_x = -33.7_f32;
-    let wide_sprint_land = attempt_fissure_jump(
-        &mut app,
-        Vec2::new(-41.0, WIDE_CROSSING.centerline_z),
-        trigger_x,
-        WIDE_CROSSING.travel_dir_x,
-        JumpGait::Sprint,
-    );
-    assert!(
-        WIDE_CROSSING.landing.contains_xz(wide_sprint_land.xz()),
-        "sprint jump from x={trigger_x} must land on the east return bank, landed at {wide_sprint_land}"
-    );
-    assert!(
-        !is_below_shelf_rim(wide_sprint_land - Vec3::Y * PLAYER_GROUND_OFFSET),
-        "wide sprint jump from x={trigger_x} must finish at shelf height, landed at {wide_sprint_land}"
-    );
+    check_fissure_jump_range(&mut app);
+    drive_continuous_training_route(&mut app);
 
     assert_eq!(
         app.world().actor_data::<Health>().current(),
@@ -717,39 +651,303 @@ enum JumpGait {
     Walk,
     Run,
     Sprint,
+    /// Run takeoff, with sprint first pressed only once airborne.
+    RunSprintInAir,
+}
+
+#[derive(Clone, Copy)]
+enum FissureJumpExpectation {
+    LandsOnShelf(crate::world::training_ground::SurfaceRect),
+    FallsToCatchFloor(crate::world::training_ground::SurfaceRect),
+}
+
+struct FissureJumpCase {
+    label: &'static str,
+    start_xz: Vec2,
+    jump_trigger_x: f32,
+    heading: Vec2,
+    gait: JumpGait,
+    expectation: FissureJumpExpectation,
+}
+
+/// Jump the crossings from a spread of reasonable takeoffs and headings.
+///
+/// Each row places the player on the approach bank, drives a real jump
+/// along its heading, and asserts the grounded landing against the same
+/// authored zones gameplay crediting uses. Triggers stay near the lips,
+/// where a player aiming for the crossing actually jumps.
+/// An early wide sprint takeoff is deliberately absent:
+/// it wedges on the east lip instead of falling to the catch floor (#840).
+fn check_fissure_jump_range(app: &mut App) {
+    use crate::{
+        player::PLAYER_GROUND_OFFSET,
+        world::training_ground::{NARROW_CROSSING, WIDE_CROSSING, is_below_shelf_rim},
+    };
+    use FissureJumpExpectation::{FallsToCatchFloor, LandsOnShelf};
+
+    let narrow = NARROW_CROSSING.centerline_z;
+    let wide = WIDE_CROSSING.centerline_z;
+    let west = Vec2::new(-1.0, 0.0);
+    let east = Vec2::new(1.0, 0.0);
+    let cases = [
+        FissureJumpCase {
+            label: "narrow walking jump straight from the lip",
+            start_xz: Vec2::new(-19.5, narrow),
+            jump_trigger_x: -23.8,
+            heading: west,
+            gait: JumpGait::Walk,
+            expectation: LandsOnShelf(NARROW_CROSSING.landing),
+        },
+        FissureJumpCase {
+            label: "narrow walking jump angled from the south approach",
+            start_xz: Vec2::new(-19.5, narrow - 0.9),
+            jump_trigger_x: -23.8,
+            heading: Vec2::new(-1.0, 0.18).normalize(),
+            gait: JumpGait::Walk,
+            expectation: LandsOnShelf(NARROW_CROSSING.landing),
+        },
+        FissureJumpCase {
+            label: "narrow running jump angled from earlier in the takeoff zone",
+            start_xz: Vec2::new(-19.5, narrow + 0.9),
+            jump_trigger_x: -22.0,
+            heading: Vec2::new(-1.0, -0.10).normalize(),
+            gait: JumpGait::Run,
+            expectation: LandsOnShelf(NARROW_CROSSING.landing),
+        },
+        FissureJumpCase {
+            label: "wide sprint jump straight from the lip",
+            start_xz: Vec2::new(-41.0, wide),
+            jump_trigger_x: -33.7,
+            heading: east,
+            gait: JumpGait::Sprint,
+            expectation: LandsOnShelf(WIDE_CROSSING.landing),
+        },
+        FissureJumpCase {
+            label: "wide sprint jump angled from the south approach",
+            start_xz: Vec2::new(-41.0, wide - 1.4),
+            jump_trigger_x: -33.7,
+            heading: Vec2::new(1.0, 0.12).normalize(),
+            gait: JumpGait::Sprint,
+            expectation: LandsOnShelf(WIDE_CROSSING.landing),
+        },
+        FissureJumpCase {
+            label: "wide sprint jump angled from the north approach",
+            start_xz: Vec2::new(-41.0, wide + 1.4),
+            jump_trigger_x: -33.7,
+            heading: Vec2::new(1.0, -0.12).normalize(),
+            gait: JumpGait::Sprint,
+            expectation: LandsOnShelf(WIDE_CROSSING.landing),
+        },
+        FissureJumpCase {
+            label: "wide running jump falls short",
+            start_xz: Vec2::new(-41.0, wide),
+            jump_trigger_x: -33.5,
+            heading: east,
+            gait: JumpGait::Run,
+            expectation: FallsToCatchFloor(WIDE_CROSSING.gap),
+        },
+        FissureJumpCase {
+            label: "wide running jump with sprint pressed only in the air falls short",
+            start_xz: Vec2::new(-41.0, wide),
+            jump_trigger_x: -33.5,
+            heading: east,
+            gait: JumpGait::RunSprintInAir,
+            expectation: FallsToCatchFloor(WIDE_CROSSING.gap),
+        },
+    ];
+    for case in cases {
+        let landed = attempt_fissure_jump(
+            app,
+            case.start_xz,
+            case.jump_trigger_x,
+            case.heading,
+            case.gait,
+        );
+        let feet = landed - Vec3::Y * PLAYER_GROUND_OFFSET;
+        match case.expectation {
+            LandsOnShelf(zone) => {
+                assert!(
+                    zone.contains_xz(landed.xz()),
+                    "{}: jump must land in its bank zone, landed at {landed}",
+                    case.label
+                );
+                assert!(
+                    !is_below_shelf_rim(feet),
+                    "{}: jump must finish at shelf elevation, landed at {landed}",
+                    case.label
+                );
+            }
+            FallsToCatchFloor(gap) => {
+                assert!(
+                    gap.contains_xz(landed.xz()),
+                    "{}: missed jump must land in the catch floor, landed at {landed}",
+                    case.label
+                );
+                assert!(
+                    is_below_shelf_rim(feet),
+                    "{}: missed jump must drop below the shelf rim, landed at {landed}",
+                    case.label
+                );
+            }
+        }
+    }
+}
+
+/// Drive the whole drill route in one continuous run.
+///
+/// The player is placed once at the narrow approach; every later phase
+/// is reached by walking or jumping, never by teleporting:
+/// miss the narrow jump early, walk out of the fissure and back,
+/// clear the narrow end, follow the far bank, miss the wide jump
+/// at a run, recover the same way, sprint-jump back across,
+/// and walk the route toward the Barracks hatch.
+fn drive_continuous_training_route(app: &mut App) {
+    use crate::{
+        player::PLAYER_GROUND_OFFSET,
+        world::training_ground::{
+            NARROW_CROSSING, WIDE_CROSSING, is_below_shelf_rim, shelf_height_at_z,
+        },
+    };
+
+    const MIN_SHELF_Y_M: f32 = -1.2;
+    const NARROW_EARLY_TRIGGER_X_M: f32 = -21.0;
+    const NARROW_LIP_TRIGGER_X_M: f32 = -23.8;
+    const WIDE_RUN_TRIGGER_X_M: f32 = -33.5;
+    const WIDE_SPRINT_TRIGGER_X_M: f32 = -33.7;
+    const APPROACH_X_M: f32 = -19.5;
+    const WIDE_RUNUP_X_M: f32 = -41.0;
+    const FAR_BANK_X_M: f32 = -39.5;
+
+    let narrow_z = NARROW_CROSSING.centerline_z;
+    let wide_z = WIDE_CROSSING.centerline_z;
+    let west = Vec2::new(-1.0, 0.0);
+    let east = Vec2::new(1.0, 0.0);
+
+    let start_y = shelf_height_at_z(narrow_z) + PLAYER_GROUND_OFFSET + 0.05;
+    place_player(app, Vec3::new(APPROACH_X_M, start_y, narrow_z));
+    prepare_jump_gait(app, JumpGait::Walk, true);
+
+    let narrow_miss =
+        jump_from_current_position(app, NARROW_EARLY_TRIGGER_X_M, west, JumpGait::Walk);
+    assert!(
+        NARROW_CROSSING.gap.contains_xz(narrow_miss.xz())
+            && is_below_shelf_rim(narrow_miss - Vec3::Y * PLAYER_GROUND_OFFSET),
+        "early narrow jump must fall short onto the catch floor, landed at {narrow_miss}"
+    );
+    walk_out_return_slope(app);
+    walk_grounded_route(
+        app,
+        &[
+            Vec2::new(APPROACH_X_M, -9.5),
+            Vec2::new(APPROACH_X_M, narrow_z),
+        ],
+        MIN_SHELF_Y_M,
+    );
+    let narrow_land = jump_from_current_position(app, NARROW_LIP_TRIGGER_X_M, west, JumpGait::Walk);
+    assert!(
+        NARROW_CROSSING.landing.contains_xz(narrow_land.xz())
+            && !is_below_shelf_rim(narrow_land - Vec3::Y * PLAYER_GROUND_OFFSET),
+        "retried narrow jump must land on the west bank, landed at {narrow_land}"
+    );
+
+    walk_grounded_route(
+        app,
+        &[
+            Vec2::new(FAR_BANK_X_M, narrow_z),
+            Vec2::new(FAR_BANK_X_M, wide_z),
+            Vec2::new(WIDE_RUNUP_X_M, wide_z),
+        ],
+        MIN_SHELF_Y_M,
+    );
+    prepare_jump_gait(app, JumpGait::Run, false);
+    let wide_miss = jump_from_current_position(app, WIDE_RUN_TRIGGER_X_M, east, JumpGait::Run);
+    assert!(
+        WIDE_CROSSING.gap.contains_xz(wide_miss.xz())
+            && is_below_shelf_rim(wide_miss - Vec3::Y * PLAYER_GROUND_OFFSET),
+        "running jump must fall short into the wide fissure, landed at {wide_miss}"
+    );
+    walk_out_return_slope(app);
+    walk_grounded_route(
+        app,
+        &[
+            Vec2::new(FAR_BANK_X_M, -9.5),
+            Vec2::new(FAR_BANK_X_M, narrow_z),
+            Vec2::new(FAR_BANK_X_M, wide_z),
+            Vec2::new(WIDE_RUNUP_X_M, wide_z),
+        ],
+        MIN_SHELF_Y_M,
+    );
+    prepare_jump_gait(app, JumpGait::Sprint, false);
+    let wide_land =
+        jump_from_current_position(app, WIDE_SPRINT_TRIGGER_X_M, east, JumpGait::Sprint);
+    assert!(
+        WIDE_CROSSING.landing.contains_xz(wide_land.xz())
+            && !is_below_shelf_rim(wide_land - Vec3::Y * PLAYER_GROUND_OFFSET),
+        "retried sprint jump must land on the east bank, landed at {wide_land}"
+    );
+
+    prepare_jump_gait(app, JumpGait::Walk, false);
+    walk_grounded_route(
+        app,
+        &[
+            Vec2::new(-15.5, wide_z),
+            Vec2::new(-11.0, -19.0),
+            Vec2::new(-3.2, -10.15),
+        ],
+        MIN_SHELF_Y_M,
+    );
+}
+
+/// Set the run toggle and exhaustion state a gait starts from.
+///
+/// Isolated range rows also refill stamina, since one app runs many
+/// jumps back to back. The continuous route refills only at its start
+/// and then lives on natural walking recovery, like a player retrying.
+fn prepare_jump_gait(app: &mut App, gait: JumpGait, refill_stamina: bool) {
+    use crate::player::Stamina;
+
+    let world = app.world_mut();
+    let mut query = world.query::<(&mut Player, &mut Stamina)>();
+    let (mut player, mut stamina) = query.single_mut(world).expect("single player");
+    player.run_enabled = matches!(gait, JumpGait::Run | JumpGait::RunSprintInAir);
+    player.sprint_exhausted = false;
+    if refill_stamina {
+        let maximum = stamina.maximum();
+        stamina.set_current(maximum);
+    }
 }
 
 fn attempt_fissure_jump(
     app: &mut App,
     start_xz: Vec2,
     jump_trigger_x: f32,
-    travel_dir_x: f32,
+    heading: Vec2,
     gait: JumpGait,
 ) -> Vec3 {
-    use crate::{
-        player::{PLAYER_GROUND_OFFSET, Stamina},
-        world::training_ground::shelf_height_at_z,
-    };
-    use bevy::input::ButtonState::{Pressed, Released};
+    use crate::{player::PLAYER_GROUND_OFFSET, world::training_ground::shelf_height_at_z};
 
     let start_y = shelf_height_at_z(start_xz.y) + PLAYER_GROUND_OFFSET + 0.05;
     place_player(app, Vec3::new(start_xz.x, start_y, start_xz.y));
-    {
-        let world = app.world_mut();
-        let mut query = world.query::<(&mut Player, &mut Stamina)>();
-        let (mut player, mut stamina) = query.single_mut(world).expect("single player");
-        player.run_enabled = matches!(gait, JumpGait::Run);
-        player.sprint_exhausted = false;
-        let max = stamina.maximum();
-        stamina.set_current(max);
-    }
+    prepare_jump_gait(app, gait, true);
+    jump_from_current_position(app, jump_trigger_x, heading, gait)
+}
 
-    // Face strictly along +X (yaw = -FRAC_PI_2) or -X (yaw = FRAC_PI_2).
-    app.world_mut().resource_mut::<crate::camera::Orbit>().yaw = if travel_dir_x < 0.0 {
-        std::f32::consts::FRAC_PI_2
-    } else {
-        -std::f32::consts::FRAC_PI_2
-    };
+/// Run forward along `heading` from the current grounded position and
+/// jump when the runway coordinate crosses `jump_trigger_x`.
+///
+/// Sprint is held from before takeoff only for [`JumpGait::Sprint`];
+/// [`JumpGait::RunSprintInAir`] presses it only once airborne,
+/// which movement rules say can never rescue the jump.
+/// Returns the grounded landing position.
+fn jump_from_current_position(
+    app: &mut App,
+    jump_trigger_x: f32,
+    heading: Vec2,
+    gait: JumpGait,
+) -> Vec3 {
+    use bevy::input::ButtonState::{Pressed, Released};
+
+    app.world_mut().resource_mut::<crate::camera::Orbit>().yaw = (-heading.x).atan2(-heading.y);
     queue_key(app, KeyCode::KeyW, "w", Pressed);
     if matches!(gait, JumpGait::Sprint) {
         queue_key(app, KeyCode::ShiftLeft, "", Pressed);
@@ -757,7 +955,7 @@ fn attempt_fissure_jump(
 
     step_until(app, 250, |world| {
         let x = world.actor_data::<Transform>().translation.x;
-        if travel_dir_x < 0.0 {
+        if heading.x < 0.0 {
             x <= jump_trigger_x
         } else {
             x >= jump_trigger_x
@@ -769,6 +967,9 @@ fn attempt_fissure_jump(
     queue_key(app, KeyCode::Space, " ", Released);
 
     step_until(app, 20, |world| !world.actor_data::<Player>().grounded);
+    if matches!(gait, JumpGait::RunSprintInAir) {
+        queue_key(app, KeyCode::ShiftLeft, "", Pressed);
+    }
 
     let mut landed = false;
     for _ in 0..220 {
@@ -781,7 +982,7 @@ fn attempt_fissure_jump(
     let final_pos = app.world().actor_data::<Transform>().translation;
     let final_vel = app.world().actor_data::<Player>().velocity;
     queue_key(app, KeyCode::KeyW, "w", Released);
-    if matches!(gait, JumpGait::Sprint) {
+    if matches!(gait, JumpGait::Sprint | JumpGait::RunSprintInAir) {
         queue_key(app, KeyCode::ShiftLeft, "", Released);
     }
     app.update();
@@ -792,28 +993,17 @@ fn attempt_fissure_jump(
     final_pos
 }
 
-fn walk_into_fissure_and_recover(app: &mut App, start_xz: Vec2, drop_goal: Vec2) -> Vec3 {
-    use crate::{
-        player::PLAYER_GROUND_OFFSET,
-        world::training_ground::{is_below_shelf_rim, shelf_height_at_z},
-    };
+/// Walk a grounded route with forward held, releasing it afterwards.
+///
+/// The caller must already be walking-gaited; this helper only drives
+/// the stick and checks the route through `walk_grounded_waypoints`.
+fn walk_grounded_route(app: &mut App, waypoints: &[Vec2], min_y: f32) {
     use bevy::input::ButtonState::{Pressed, Released};
 
-    let start_y = shelf_height_at_z(start_xz.y) + PLAYER_GROUND_OFFSET + 0.05;
-    place_player(app, Vec3::new(start_xz.x, start_y, start_xz.y));
-    let delta = drop_goal - start_xz;
-    app.world_mut().resource_mut::<crate::camera::Orbit>().yaw = (-delta.x).atan2(-delta.y);
     queue_key(app, KeyCode::KeyW, "w", Pressed);
-    step_until(app, 200, |world| {
-        let pos = world.actor_data::<Transform>().translation;
-        world.actor_data::<Player>().grounded
-            && is_below_shelf_rim(pos - Vec3::Y * PLAYER_GROUND_OFFSET)
-    });
+    walk_grounded_waypoints(app, waypoints, min_y);
     queue_key(app, KeyCode::KeyW, "w", Released);
     app.update();
-    let floor_pos = app.world().actor_data::<Transform>().translation;
-    walk_out_return_slope(app);
-    floor_pos
 }
 
 fn walk_out_return_slope(app: &mut App) {
