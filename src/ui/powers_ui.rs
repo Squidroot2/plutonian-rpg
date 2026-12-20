@@ -11,7 +11,8 @@ use crate::{
     content::{ContentId, PowerDefinition, PowerTargeting, Powers},
     controls::Keybinds,
     player::Player,
-    powers::{KnownPowers, SelectPower},
+    powers::{KnownPowers, SelectPower, effective_power_cost, power_cast_context},
+    skills::SkillModifiers,
 };
 use bevy::{prelude::*, ui::UiGlobalTransform};
 use std::ops::Bound::{Excluded, Unbounded};
@@ -28,17 +29,35 @@ pub(super) fn spawn(page: &mut ChildSpawnerCommands) {
 
 pub(super) fn refresh(
     powers: Option<Res<Powers>>,
-    player: Query<(Ref<KnownPowers>, Ref<PowerStrengthMultiplier>), With<Player>>,
+    player: Query<
+        (
+            Ref<KnownPowers>,
+            Ref<PowerStrengthMultiplier>,
+            Ref<Player>,
+            Option<Ref<SkillModifiers>>,
+        ),
+        With<Player>,
+    >,
     list: Single<(Entity, Option<&Children>), With<PowerList>>,
     mut rows: Query<(&PowerRow, &Children, &mut BackgroundColor)>,
     mut labels: Query<&mut Text>,
     mut commands: Commands,
 ) {
-    let (Some(powers), Ok((known, multiplier))) = (powers, player.single()) else {
+    let (Some(powers), Ok((known, multiplier, caster, modifiers))) = (powers, player.single())
+    else {
         return;
     };
+    let modifiers_changed = modifiers
+        .as_ref()
+        .is_some_and(|modifiers| modifiers.is_changed());
+    let context = power_cast_context(&caster);
     let (list, children) = *list;
-    if children.is_some() && !(known.is_changed() || multiplier.is_changed() || powers.is_changed())
+    if children.is_some()
+        && !(known.is_changed()
+            || multiplier.is_changed()
+            || powers.is_changed()
+            || caster.is_changed()
+            || modifiers_changed)
     {
         return;
     }
@@ -54,8 +73,9 @@ pub(super) fn refresh(
         for (row, children, mut background) in &mut rows {
             if let (Ok(power), Ok(mut label)) = (powers.get(row.0), labels.get_mut(children[0])) {
                 let active = known.active() == Some(row.0);
+                let cost = effective_power_cost(power, modifiers.as_deref(), &context);
                 background.set_if_neq(row_background(active));
-                label.set_if_neq(row_text(power, *multiplier, active));
+                label.set_if_neq(row_text(power, *multiplier, cost, active));
             }
         }
         return;
@@ -75,11 +95,12 @@ pub(super) fn refresh(
         }
         for power in definitions {
             let active = known.active() == Some(power.id);
+            let cost = effective_power_cost(power, modifiers.as_deref(), &context);
             list.spawn((PowerRow(power.id), button()))
                 .insert(row_background(active))
                 .observe(select)
                 .with_child((
-                    row_text(power, *multiplier, active),
+                    row_text(power, *multiplier, cost, active),
                     text_style(17.0),
                     Pickable::IGNORE,
                 ));
@@ -87,7 +108,12 @@ pub(super) fn refresh(
     });
 }
 
-fn row_text(power: &PowerDefinition, multiplier: PowerStrengthMultiplier, active: bool) -> Text {
+fn row_text(
+    power: &PowerDefinition,
+    multiplier: PowerStrengthMultiplier,
+    cost: f64,
+    active: bool,
+) -> Text {
     let base = match power.targeting {
         PowerTargeting::SelfHeal { strength } => strength,
         PowerTargeting::Projectile { damage, .. } => damage,
@@ -96,8 +122,8 @@ fn row_text(power: &PowerDefinition, multiplier: PowerStrengthMultiplier, active
     let status = if active { "  ·  Active" } else { "" };
     let strength = multiplier.scale(base);
     Text::new(format!(
-        "{name}{status}\nUumma cost: {}    Strength: {strength}    Minimum Focus: {}",
-        power.cost, power.min_focus,
+        "{name}{status}\nUumma cost: {cost}    Strength: {strength}    Minimum Focus: {}",
+        power.min_focus,
     ))
 }
 
@@ -151,10 +177,15 @@ mod tests {
     use crate::{
         attributes::{AttributeId, AttributeRanks, AttributesPlugin},
         combat::{CombatPlugin, Uumma},
+        content::{
+            ModifierPolicy, SkillBuilder, SkillCondition, SkillModifierTarget, SkillsBuilder,
+            test_conditional_modifier, test_requirement,
+        },
         dialogue::Dialogue,
         interaction::pointer_click,
         player::{MovementInput, PlayerWorldExt as _},
         powers::{CastCycle, PowersPlugin},
+        skills::{SkillContext, SkillModifiers, SkillRanks},
         test_app::{base_app, finish_app},
         ui::{
             StatusBar, StatusBarKind,
@@ -334,6 +365,66 @@ mod tests {
         assert_eq!(app.world().actor_data::<KnownPowers>().active(), Some(HEAL));
         close_menu(&mut app);
         assert_eq!(displayed_power(app.world_mut()), Some((HEAL, true)));
+    }
+
+    #[test]
+    fn powers_rows_display_the_effective_cost() {
+        let mut app = powers_menu_app();
+        app.world_mut().actor_data_mut::<KnownPowers>().learn(HEAL);
+        app.update();
+        let base = f64::from(
+            app.world()
+                .resource::<Powers>()
+                .get(HEAL)
+                .expect("heal")
+                .cost,
+        );
+        let (_, before, _) = row(&mut app, HEAL);
+        assert!(
+            before.contains(&format!("Uumma cost: {base}")),
+            "row starts at catalog cost: {before}"
+        );
+
+        // Half price while stationary, from a synthetic catalog.
+        let catalog = SkillsBuilder::new()
+            .centre_link("discount")
+            .modifier_group(
+                "power_cost",
+                SkillModifierTarget::PowerCost,
+                ModifierPolicy::Additive,
+            )
+            .skill(SkillBuilder::new("discount").rank(
+                vec![test_requirement(AttributeId::Focus, 1)],
+                vec![test_conditional_modifier(
+                    SkillModifierTarget::PowerCost,
+                    "power_cost",
+                    -50,
+                    vec![SkillCondition::Stationary],
+                )],
+            ))
+            .build_validated();
+        let ranks = SkillRanks::default().with_rank(ContentId::new("discount"), 1);
+        let modifiers =
+            SkillModifiers::derive(&catalog, &ranks).expect("stationary discount derives");
+        let stationary = SkillContext {
+            stationary: true,
+            ..SkillContext::default()
+        };
+        let factor = modifiers.multiplier(SkillModifierTarget::PowerCost, &stationary);
+        let effective = base * factor;
+        assert!(effective < base, "fixture must discount the effective cost");
+        *app.world_mut().actor_data_mut::<SkillModifiers>() = modifiers;
+        app.update();
+
+        let (_, text, _) = row(&mut app, HEAL);
+        assert!(
+            text.contains(&format!("Uumma cost: {effective}")),
+            "row must display the effective cost {effective}: {text}"
+        );
+        assert!(
+            !text.contains(&format!("Uumma cost: {base}    ")),
+            "row must not still display the catalog cost: {text}"
+        );
     }
 
     fn uumma_fill(app: &mut App) -> f32 {

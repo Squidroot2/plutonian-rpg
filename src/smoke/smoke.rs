@@ -14,7 +14,7 @@ use crate::{
     GameState,
     attributes::CarryLimits,
     camera::Orbit,
-    content::{BackgroundId, Backgrounds, ContentId, Items},
+    content::{BackgroundId, Backgrounds, ContentId, Items, Powers},
     controls::{Control, Keybinds},
     dialogue::{Dialogue, Page, Screen, Speaker},
     equipment::Equipment,
@@ -23,8 +23,9 @@ use crate::{
     loading::LoadStatus,
     player::PlayerRead,
     player::{DODGE_KEY, Dodge, Pace, Player, PlayerWrite},
-    powers::KnownPowers,
+    powers::{KnownPowers, effective_power_cost, power_cast_context},
     quest::{Beacon, LAST_LIGHT, QuestAction, QuestJournal, QuestStatus},
+    skills::{SkillModifiers, SkillRanks},
     ui::consumable_hud::{ConsumableHudCount, ConsumableHudSlot},
     ui::inventory_ui::{InventoryAction, InventoryRow, InventoryUiState},
     ui::menu_ui::{MenuTab, PlayerMenu},
@@ -62,6 +63,9 @@ const SMOKE_FRAME_STEP: Duration = Duration::from_millis(20);
 const TIMEOUT: Duration = Duration::from_secs(90);
 const DEFAULT_WALL_BACKSTOP: Duration = Duration::from_mins(15);
 const HEAL_POWER: ContentId = ContentId::new("heal");
+/// Entry Powers perk whose ranks discount every Power cost; granted for
+/// the arena screenshot phase so the Powers tab shows an effective price.
+const CONCENTRATION_PERK: ContentId = ContentId::new("concentration");
 /// Potions equipped for the arena screenshot, so both flank icons show
 /// with a readable count before the smoke setup is removed again.
 const HUD_SMOKE_POTION_COUNT: u32 = 3;
@@ -104,6 +108,13 @@ enum ArenaStep {
     #[default]
     CaptureArena,
     CaptureHudIcons,
+    OpenPowersCost,
+    VerifyPowersCost {
+        settle_frames: u8,
+    },
+    ClosePowersCost(Entity),
+    WaitEquipmentTab,
+    WaitPowersClosed,
     RequestTutorialTip(Entity),
     VerifyTutorialTip,
     ResizeTutorialTipCompact(Entity),
@@ -705,14 +716,20 @@ fn drive(
         Res<Dialogue>,
         Res<Nearby>,
     ),
-    (equipment, known): (PlayerRead<Equipment>, PlayerWrite<KnownPowers>),
-    (menu, selection, rows, tabs, texts, toggles): (
+    (equipment, known, ranks): (
+        PlayerRead<Equipment>,
+        PlayerWrite<KnownPowers>,
+        PlayerWrite<SkillRanks>,
+    ),
+    (menu, selection, rows, tabs, texts, toggles, powers, modifiers): (
         Res<PlayerMenu>,
         Res<QuestSelection>,
         Query<(Entity, &QuestRow)>,
         Query<(Entity, &MenuTab)>,
         Query<&Text>,
         Query<(Entity, &QuestTrackToggle)>,
+        Option<Res<Powers>>,
+        PlayerRead<SkillModifiers>,
     ),
     mut player: Query<(&mut Transform, &Player, &Dodge, &CarryLimits, &WeaponStance)>,
     targets: Query<
@@ -744,7 +761,7 @@ fn drive(
     ),
     orbit: ResMut<Orbit>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
-    commands: SmokeCommands,
+    mut commands: SmokeCommands,
     exit: MessageWriter<AppExit>,
 ) {
     let Some(items) = items else {
@@ -782,6 +799,7 @@ fn drive(
             stance,
             bag,
             known,
+            ranks,
             &items,
             &power_slots,
             &consumable_slots,
@@ -790,6 +808,22 @@ fn drive(
             &bindings,
             &mut tutorial_row,
             &tutorial_text,
+        ),
+        ArenaStep::OpenPowersCost
+        | ArenaStep::VerifyPowersCost { .. }
+        | ArenaStep::ClosePowersCost(_)
+        | ArenaStep::WaitEquipmentTab
+        | ArenaStep::WaitPowersClosed => drive_powers_cost(
+            step,
+            &menu,
+            &tabs,
+            &texts,
+            powers.as_deref(),
+            &modifiers,
+            controller,
+            &captures,
+            keys,
+            &mut commands,
         ),
         ArenaStep::SwitchToCharacter
         | ArenaStep::CloseCharacter(..)
@@ -854,6 +888,7 @@ fn drive(
 fn equip_hud_icons(
     mut bag: PlayerWrite<Inventory>,
     mut known: PlayerWrite<KnownPowers>,
+    mut ranks: PlayerWrite<SkillRanks>,
     items: &Items,
     commands: &mut SmokeCommands,
 ) {
@@ -861,6 +896,7 @@ fn equip_hud_icons(
     known
         .set_active(Some(HEAL_POWER))
         .expect("the smoke Heal power is learned");
+    ranks.set_rank(CONCENTRATION_PERK, 1);
     assert!(
         bag.add(ItemKind::HealingPotion, HUD_SMOKE_POTION_COUNT, items),
         "the smoke potions fit in the arena bag"
@@ -875,6 +911,7 @@ fn equip_hud_icons(
 fn unequip_hud_icons(
     mut bag: PlayerWrite<Inventory>,
     mut known: PlayerWrite<KnownPowers>,
+    mut ranks: PlayerWrite<SkillRanks>,
     commands: &mut SmokeCommands,
 ) {
     assert!(bag.remove(ItemKind::HealingPotion, HUD_SMOKE_POTION_COUNT));
@@ -882,6 +919,67 @@ fn unequip_hud_icons(
     known
         .set_active(None)
         .expect("clearing the smoke active power succeeds");
+    ranks.set_rank(CONCENTRATION_PERK, 0);
+}
+
+/// With the HUD-icon setup still equipped (and its discount perk granted),
+/// open the Powers tab, check the displayed Heal price is the effective
+/// cost rather than the catalog cost, capture it, and close the menu.
+fn drive_powers_cost(
+    mut step: ResMut<ArenaStep>,
+    menu: &PlayerMenu,
+    tabs: &Query<(Entity, &MenuTab)>,
+    texts: &Query<&Text>,
+    powers: Option<&Powers>,
+    modifiers: &PlayerRead<SkillModifiers>,
+    controller: &Player,
+    captures: &Query<(), With<Screenshot>>,
+    mut keys: ResMut<ButtonInput<KeyCode>>,
+    commands: &mut SmokeCommands,
+) {
+    match *step {
+        ArenaStep::OpenPowersCost if menu.is_open() => {
+            click(&mut commands.ecs, MenuTab::Powers, tabs);
+            *step = ArenaStep::VerifyPowersCost { settle_frames: 0 };
+        }
+        ArenaStep::VerifyPowersCost { settle_frames } => {
+            if settle_frames < 2 {
+                *step = ArenaStep::VerifyPowersCost {
+                    settle_frames: settle_frames + 1,
+                };
+                return;
+            }
+            assert!(menu.is_on(MenuTab::Powers), "smoke Powers tab must be open");
+            let powers = powers.expect("powers catalog is loaded");
+            let definition = powers.get(HEAL_POWER).expect("smoke Heal power");
+            let expected =
+                effective_power_cost(definition, Some(modifiers), &power_cast_context(controller));
+            assert!(
+                expected < f64::from(definition.cost),
+                "granted perk must discount the displayed cost: {expected}"
+            );
+            let needle = format!("Uumma cost: {expected}");
+            assert!(
+                texts.iter().any(|text| text.0.contains(&needle)),
+                "Powers tab must display the effective cost {needle}"
+            );
+            *step = ArenaStep::ClosePowersCost(capture(commands, "powers-cost"));
+        }
+        ArenaStep::ClosePowersCost(entity) if captures.get(entity).is_err() => {
+            // Leave Equipment as the last tab, as later phases expect Tab
+            // to reopen it.
+            click(&mut commands.ecs, MenuTab::Equipment, tabs);
+            *step = ArenaStep::WaitEquipmentTab;
+        }
+        ArenaStep::WaitEquipmentTab if menu.is_on(MenuTab::Equipment) => {
+            keys.press(KeyCode::Tab);
+            *step = ArenaStep::WaitPowersClosed;
+        }
+        ArenaStep::WaitPowersClosed if !menu.is_open() => {
+            *step = ArenaStep::RequestTutorialTip(capture(commands, "smoke-arena"));
+        }
+        _ => {}
+    }
 }
 
 /// Check, a tick after equipping, that both flank icons are showing
@@ -1028,6 +1126,7 @@ fn check_pause_and_movement(
     stance: &WeaponStance,
     bag: PlayerWrite<Inventory>,
     known: PlayerWrite<KnownPowers>,
+    ranks: PlayerWrite<SkillRanks>,
     items: &Items,
     power_slots: &Query<&Node, With<PowerHudSlot>>,
     consumable_slots: &Query<&Node, With<ConsumableHudSlot>>,
@@ -1039,12 +1138,13 @@ fn check_pause_and_movement(
 ) {
     match *step {
         ArenaStep::CaptureArena if *state.get() == GameState::Playing && controller.grounded => {
-            equip_hud_icons(bag, known, items, &mut commands);
+            equip_hud_icons(bag, known, ranks, items, &mut commands);
             *step = ArenaStep::CaptureHudIcons;
         }
         ArenaStep::CaptureHudIcons if *state.get() == GameState::Playing => {
             assert_hud_icons_flanking(power_slots, consumable_slots, consumable_counts);
-            *step = ArenaStep::RequestTutorialTip(capture(&mut commands, "smoke-arena"));
+            keys.press(KeyCode::Tab);
+            *step = ArenaStep::OpenPowersCost;
         }
         ArenaStep::RequestTutorialTip(..)
         | ArenaStep::VerifyTutorialTip
@@ -1069,7 +1169,7 @@ fn check_pause_and_movement(
                 row.width = Val::Auto;
                 row.right = px(0);
             }
-            unequip_hud_icons(bag, known, &mut commands);
+            unequip_hud_icons(bag, known, ranks, &mut commands);
             keys.press(KeyCode::Escape);
             *step = ArenaStep::Paused {
                 position: transform.translation,
