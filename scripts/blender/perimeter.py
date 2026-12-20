@@ -121,7 +121,8 @@ def cave_collar(materials):
         (7.6, 0),
     ]
     vertices = []
-    for depth in (83.85, 85.15):
+    # Keep the headwall front proud of the adjoining cliff faces (z=83.85) so the two never share a plane.
+    for depth in (83.65, 85.15):
         t = (depth - CAVE_MOUTH[0]) / (CAVE_APPROACH[0] - CAVE_MOUTH[0])
         center, width, floor, height = [
             a + (b - a) * t for a, b in zip(CAVE_MOUTH[1:], CAVE_APPROACH[1:])
