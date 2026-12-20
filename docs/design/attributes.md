@@ -33,6 +33,11 @@ tab is read-only between rests:
 it shows their level, banked unspent points, and each attribute's
 confirmed rank and effects for inspection,
 and no input there spends points.
+Selecting an attribute there — by hovering or clicking with the
+mouse, or with Menu Up and Menu Down — shows what it governs,
+its confirmed effects, and a read-only preview of its next rank;
+a capped attribute explains that it cannot increase further.
+Reading a preview never changes live ranks or balances.
   A confirmed allocation takes effect when the chosen sleep commits,
 not when a preview is edited.
   See the
@@ -107,6 +112,8 @@ reset, confirm, choose **Spend Later**, and cancel.
 The allocation screen, the **Character** tab's reminder to rest at a bed
 while points are banked, and the level banner's direction to a bed
 are ordinary gameplay feedback, not supplementary tutorial help.
+Both reminders instead explain the cap
+when every attribute is already at maximum rank.
 Turning tutorial tips or popups off therefore suppresses only optional tips —
 such as the contextual rest guidance coordinated with #685 —
 and never hides the allocation screen, **Spend Later**, or those reminders.

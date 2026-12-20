@@ -162,11 +162,18 @@ pub(crate) const MENU_IDLE_BORDER: Color = Color::srgba(0.50, 0.65, 0.78, 0.48);
 impl Plugin for PlayerMenuPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<PlayerMenu>()
+            .init_resource::<crate::attributes::CharacterInspection>()
             .add_systems(
                 PreUpdate,
                 powers_ui::navigate
                     .after(crate::ui::pause)
                     .run_if(|menu: Res<PlayerMenu>| menu.accepts(MenuTab::Powers)),
+            )
+            .add_systems(
+                PreUpdate,
+                crate::attributes::navigate_character
+                    .after(crate::ui::pause)
+                    .run_if(|menu: Res<PlayerMenu>| menu.accepts(MenuTab::Character)),
             )
             .add_systems(
                 Update,

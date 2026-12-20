@@ -55,7 +55,13 @@ they become spendable at the next successful sleep
 (see [attributes](attributes.md)).
 The banner therefore reports the points newly earned by that award —
 distinct from the banked balances the Character tab shows —
-and directs the player to rest at a bed to spend them.
+and directs the player to rest at a bed to spend them,
+unless every attribute is already at maximum rank,
+where it explains the cap instead.
+A level earned by resting still celebrates and reports its new points,
+but directs the player nowhere:
+that night already offered the spending,
+and any remainder simply stays banked.
 The Character tab repeats that direction while points are banked,
 and neither message is supplementary tutorial help
 that a tips preference can switch off.

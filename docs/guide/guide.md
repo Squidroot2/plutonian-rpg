@@ -231,19 +231,32 @@ so stamina food never runs out for good.
 
 ## Character and experience
 
-The Character tab shows your name, profession, Vitality, Endurance, Agility, Strength,
+The Character tab shows your name, profession, every attribute rank,
 your level, and progress toward the next level.
+It is read-only: nothing there spends points.
+Hovering or clicking an attribute, or using Menu Up and Menu Down,
+shows what it governs, its current effects, and what its next rank would do;
+at rank 100 it says the attribute cannot increase further instead.
 New characters start at rank 10; attribute ranks cap at 100.
 Endurance increases stamina and carrying capacity.
 Agility reduces jump and dodge stamina costs and speeds up weapon attacks.
 Ticks on the stamina bar mark the jump and dodge costs;
 a tick highlights amber for jump or coral for dodge when stamina is too low for that action.
 Unspent points stay banked until you sleep.
+While any are banked, the Character tab reminds you to rest at a bed to spend them
+(unless every attribute is already at maximum rank, when it explains that instead);
+that reminder shows even with tutorials turned off.
 Choosing **Sleep** or **Sleep and Save** with points available opens the allocation screen that night,
 where you can raise ranks, reset, confirm, or choose **Spend Later** to bank every point.
 Each level gained awards three points.
-When you level up, a banner shows your new level and the points you earned,
-a chime sounds,
+When you level up during play, a banner shows your new level and the points you earned,
+and — while points remain banked — directs you to a bed to spend them,
+naming your total unspent balance when earlier points are still banked;
+it explains the cap instead when every attribute is at maximum rank.
+A level earned by resting celebrates the same way
+without directing you to rest again,
+since that night already offered the spending.
+A chime sounds,
 and gold sparks rise around your character.
 You earn experience for completing quests and defeating enemies.
 Worms, roaches, and Hushcaps award less experience as you outlevel them,
