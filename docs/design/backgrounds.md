@@ -12,6 +12,9 @@ The picker lays out the cards in catalog order
 and pairs each scene with its background ID.
 Moving the highlight updates the story, starting gear and Powers below the grid,
 so the player can compare choices without moving the cards.
+As the pointer crosses a gap, the preview switches to the nearer card
+so the highlight follows the pointer between cards.
+Clicking the gap never confirms a choice.
 
 ![The eight professions with Soldier highlighted](../images/profession.png)
 

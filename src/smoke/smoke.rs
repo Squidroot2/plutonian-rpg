@@ -403,7 +403,7 @@ struct TitleShots {
 #[derive(SystemParam)]
 struct ProfessionPointer<'w, 's> {
     window: Single<'w, 's, (Entity, &'static Window), With<PrimaryWindow>>,
-    cards: Query<'w, 's, (&'static ProfessionAction, &'static Children)>,
+    cards: Query<'w, 's, (Entity, &'static ProfessionAction, &'static Children)>,
     artwork: Query<'w, 's, &'static ImageNode>,
     captions: Query<'w, 's, (), With<Text>>,
     layout: Query<'w, 's, (&'static ComputedNode, &'static UiGlobalTransform)>,
@@ -411,17 +411,19 @@ struct ProfessionPointer<'w, 's> {
 }
 
 impl ProfessionPointer<'_, '_> {
-    fn card(&self, index: usize) -> &Children {
+    fn card(&self, index: usize) -> (Entity, &Children) {
         self.cards
             .iter()
-            .find_map(|(action, children)| {
-                matches!(action, ProfessionAction::Confirm(i) if *i == index).then_some(children)
+            .find_map(|(entity, action, children)| {
+                matches!(action, ProfessionAction::Confirm(i) if *i == index)
+                    .then_some((entity, children))
             })
             .expect("one card per profession")
     }
 
     fn illustration(&self, index: usize) -> Entity {
         self.card(index)
+            .1
             .iter()
             .find(|&child| self.artwork.contains(child))
             .expect("profession illustration")
@@ -429,9 +431,24 @@ impl ProfessionPointer<'_, '_> {
 
     fn caption(&self, index: usize) -> Entity {
         self.card(index)
+            .1
             .iter()
             .find(|&child| self.captions.contains(child))
             .expect("profession name")
+    }
+
+    /// Aim inside the gap, closer to the first card than the second.
+    fn send_in_gap(&mut self, action: PointerAction) {
+        let (first, left) = self.layout.get(self.card(0).0).expect("first card");
+        let (second, right) = self.layout.get(self.card(1).0).expect("second card");
+        let start = left.translation.x + first.size().x / 2.0;
+        let end = right.translation.x - second.size().x / 2.0;
+        assert!(start < end, "profession cards have a visible gap");
+        let mut location = ui_pointer_location(*self.window, first, left);
+        let midpoint = (start + end) / 2.0;
+        location.position.x = (start + midpoint) / 2.0 / self.window.1.scale_factor();
+        self.input
+            .write(PointerInput::new(PointerId::Mouse, location, action));
     }
 
     fn send(&mut self, target: Entity, action: PointerAction) {
@@ -527,22 +544,40 @@ fn start_from_title(
                         1,
                         "hovering artwork selects its card"
                     );
+                    pointer.send_in_gap(PointerAction::Move { delta: Vec2::ZERO });
+                    *phase = 6;
+                }
+                6 => {
+                    assert_eq!(
+                        profession.selected(),
+                        0,
+                        "the nearer card previews in the gap"
+                    );
+                    pointer.send_in_gap(PointerAction::Press(PointerButton::Primary));
+                    *phase = 7;
+                }
+                7 => {
+                    pointer.send_in_gap(PointerAction::Release(PointerButton::Primary));
+                    *phase = 8;
+                }
+                8 => {
+                    assert!(profession.is_open(), "a gap click must not confirm a card");
                     pointer.send(
                         pointer.caption(guard),
                         PointerAction::Move { delta: Vec2::ZERO },
                     );
-                    *phase = 6;
+                    *phase = 9;
                 }
-                6 => {
+                9 => {
                     assert_eq!(
                         profession.selected(),
                         guard,
                         "hovering a caption selects its card"
                     );
                     shots.profession = Some(capture(&mut commands, "profession"));
-                    *phase = 7;
+                    *phase = 10;
                 }
-                7 if shots
+                10 if shots
                     .profession
                     .is_some_and(|entity| captures.get(entity).is_err()) =>
                 {
@@ -550,14 +585,14 @@ fn start_from_title(
                         pointer.caption(guard),
                         PointerAction::Press(PointerButton::Primary),
                     );
-                    *phase = 8;
+                    *phase = 11;
                 }
-                8 => {
+                11 => {
                     pointer.send(
                         pointer.caption(guard),
                         PointerAction::Release(PointerButton::Primary),
                     );
-                    *phase = 9;
+                    *phase = 12;
                 }
                 _ => {}
             }

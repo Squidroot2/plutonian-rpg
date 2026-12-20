@@ -280,7 +280,9 @@ Plain waits for elapsed time remain appropriate when no reaction deadline is ass
 
 The desktop scenarios start at the title screen.
 After entering a name, they send window coordinates through UI picking
-to highlight a profession illustration and then the Guard caption.
+to highlight a profession illustration,
+check that the gap previews the nearer card without accepting a click,
+and highlight the Guard caption.
 With screenshots enabled, they capture `plutonian-profession.png`
 before clicking Guard to enter the game.
 
