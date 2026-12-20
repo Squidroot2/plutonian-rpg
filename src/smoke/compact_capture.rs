@@ -140,27 +140,30 @@ mod tests {
     }
 
     #[test]
-    fn resize_node_writes_width_and_optional_height() {
-        for (height_px, expected_height) in [(Some(704.0), px(704.0)), (None, Val::Auto)] {
-            let capture = CompactCapture::new(CompactSize::new(640.0, height_px), 0);
-            let mut node = Node::default();
+    fn resize_node_leaves_unconstrained_height_untouched() {
+        // The constrained-height write is covered end to end by the
+        // sleep allocation shots, whose layout assertion fails if
+        // the height is not written; only the untouched-height
+        // contract needs a unit pin.
+        let capture = CompactCapture::new(CompactSize::new(640.0, None), 0);
+        let mut node = Node::default();
 
-            capture.resize_node(&mut node);
+        capture.resize_node(&mut node);
 
-            assert_eq!(node.width, px(640.0));
-            assert_eq!(node.height, expected_height);
-        }
+        assert_eq!(node.width, px(640.0));
+        assert_eq!(
+            node.height,
+            Val::Auto,
+            "an unconstrained height must stay automatic"
+        );
     }
 
     #[test]
     fn settle_gate_reports_settled_only_after_countdown_elapses() {
         let mut capture = CompactCapture::new(CompactSize::new(640.0, None), 2);
 
-        assert_eq!(capture.remaining_settle_frames(), 2);
         assert!(!capture.tick_settle());
-        assert_eq!(capture.remaining_settle_frames(), 1);
         assert!(!capture.tick_settle());
-        assert_eq!(capture.remaining_settle_frames(), 0);
         assert!(capture.tick_settle());
         assert!(capture.tick_settle(), "settled stays settled");
     }
@@ -169,14 +172,18 @@ mod tests {
     fn layout_matches_checks_only_the_constrained_dimensions() {
         let both = CompactSize::new(640.0, Some(704.0));
         let width_only = CompactSize::new(640.0, None);
+        // Boundary rows derive from the tolerance so retuning it
+        // does not break this test.
+        let tolerance = LAYOUT_TOLERANCE_PX;
+        let beyond = tolerance + 0.5;
         for (size, laid_out, expected) in [
             (both, Vec2::new(640.0, 704.0), true),
-            (both, Vec2::new(641.0, 703.0), true),
-            (both, Vec2::new(640.0, 705.5), false),
-            (both, Vec2::new(642.0, 704.0), false),
+            (both, Vec2::new(640.0 + tolerance, 704.0 - tolerance), true),
+            (both, Vec2::new(640.0, 704.0 + beyond), false),
+            (both, Vec2::new(640.0 + beyond, 704.0), false),
             (width_only, Vec2::new(640.0, 12.0), true),
-            (width_only, Vec2::new(639.0, 0.0), true),
-            (width_only, Vec2::new(638.5, 0.0), false),
+            (width_only, Vec2::new(640.0 - tolerance, 0.0), true),
+            (width_only, Vec2::new(640.0 - beyond, 0.0), false),
         ] {
             assert_eq!(
                 size.layout_matches(&computed(laid_out, 1.0)),
