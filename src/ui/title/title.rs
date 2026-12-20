@@ -76,6 +76,10 @@ struct NameScreen;
 #[derive(Component)]
 struct NameError;
 
+/// Marker for the read-only version label shown on the title screen.
+#[derive(Component)]
+struct VersionLabel;
+
 #[derive(Resource, Default)]
 struct MenuSelection(MenuAction);
 
@@ -224,8 +228,32 @@ fn setup(
                             }
                         });
                 });
+            spawn_version_label(screen);
         });
     spawn_name_screen(&mut commands);
+}
+
+fn spawn_version_label(screen: &mut ChildSpawnerCommands) {
+    screen.spawn((
+        VersionLabel,
+        Text::new(format!(
+            "Version {} · Save format {}",
+            env!("CARGO_PKG_VERSION"),
+            crate::save::SAVE_FORMAT_VERSION
+        )),
+        TextFont {
+            font_size: 14.0.into(),
+            ..default()
+        },
+        TextColor(Color::srgb(0.58, 0.68, 0.76)),
+        Node {
+            position_type: PositionType::Absolute,
+            left: vw(8),
+            bottom: vh(4),
+            ..default()
+        },
+        Pickable::IGNORE,
+    ));
 }
 
 fn spawn_name_screen(commands: &mut Commands) {
@@ -553,5 +581,80 @@ fn refresh_name_prompt(
         } else {
             String::new()
         };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        controls::Keybinds,
+        save::{RunSave, SaveSlot},
+        ui::settings::SettingsMenu,
+    };
+    use bevy::{asset::AssetPlugin, state::app::StatesPlugin};
+
+    fn version_labels(app: &mut App) -> Vec<String> {
+        let world = app.world_mut();
+        let mut query = world.query_filtered::<&Text, With<VersionLabel>>();
+        query
+            .iter(world)
+            .map(|text| text.as_str().to_owned())
+            .collect()
+    }
+
+    fn assert_one_current_version_label(app: &mut App) {
+        let labels = version_labels(app);
+        assert_eq!(labels.len(), 1, "exactly one version label: {labels:?}");
+        let label = &labels[0];
+        assert!(
+            label.contains(env!("CARGO_PKG_VERSION")),
+            "label shows the game version: {label}"
+        );
+        assert!(
+            label.contains(&crate::save::SAVE_FORMAT_VERSION.to_string()),
+            "label shows the save format version: {label}"
+        );
+    }
+
+    #[test]
+    fn title_shows_current_versions_once_on_first_entry_and_on_reentry() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default(), StatesPlugin))
+            .init_asset::<Image>()
+            .init_state::<GameState>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<Keybinds>()
+            .init_resource::<SettingsMenu>()
+            .init_resource::<RunSave>()
+            .insert_resource(SaveSlot::open(None))
+            .add_plugins(TitlePlugin);
+        app.update();
+        assert_eq!(
+            *app.world().resource::<State<GameState>>().get(),
+            GameState::Title
+        );
+        assert_one_current_version_label(&mut app);
+
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        app.update();
+        app.update();
+        assert!(
+            version_labels(&mut app).is_empty(),
+            "leaving the title screen despawns the version label"
+        );
+
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Title);
+        app.update();
+        app.update();
+        assert_eq!(
+            *app.world().resource::<State<GameState>>().get(),
+            GameState::Title
+        );
+        assert_one_current_version_label(&mut app);
     }
 }
