@@ -79,7 +79,7 @@ and name the dependent perk.
 Before removing a first rank, check reachability from the centre
 through the remaining confirmed and proposed nodes.
 Block the edit and identify the stranded perks if any lose their last route.
-**Reset All** restores both tabs to the starting ranks and full projected balances.
+**Reset** restores both tabs to the starting ranks and full projected balances.
 Only proposals can be undone.
 Purchases committed on a previous night are permanent.
 

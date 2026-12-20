@@ -1,7 +1,7 @@
 use super::{encounter, outpost::place_player, playing_game, step_until, tap_key};
 use crate::{
     GameState,
-    attributes::{AttributeId, AttributeRanks},
+    attributes::AttributeRanks,
     camera::Orbit,
     combat::{Dead, Health, Hit},
     content::ContentId,
@@ -10,8 +10,9 @@ use crate::{
         ARCHIVE_LOG, ArchiveGate, DungeonProgress, DungeonTarget, HATCH, HATCH_MARKINGS, ORIGIN,
         SEALED_HATCH,
     },
-    experience::{
-        Experience, ExperienceNotice, ExperienceReward, LevelGained, test_support::earned,
+    experience::{Experience, ExperienceNotice, ExperienceReward, test_support::earned},
+    headless_harness::{
+        LevelGains, click_allocation_control, open_allocation_at_bed, record_level_gains,
     },
     interaction::{CorpseLoot, InteractionTarget, Nearby, SkillInspect, pointer_click},
     inventory::{Inventory, ItemKind},
@@ -25,7 +26,7 @@ use crate::{
     save::{EncounterId, RespawnClock, RunSave},
     skills::SkillRanks,
     ui::loot_ui::LootAction,
-    ui::sleep_allocation::{AllocationAction, AllocationControl, SleepAllocation, SleepChoice},
+    ui::sleep_allocation::{AllocationAction, AllocationControl},
     weapon::{GRIP_SIDE, WeaponAttack},
     world::{Area, WorldLayout},
 };
@@ -286,321 +287,6 @@ fn plain_sleep_through_the_tent_menu_completes_rest_before_the_relay_without_spe
 }
 
 const TENT_BED_APPROACH: Vec3 = Vec3::new(9.45, 0.08, -3.55);
-
-fn click_allocation_control(app: &mut App, control: AllocationControl) {
-    let entity = {
-        let world = app.world_mut();
-        let mut controls = world.query::<(Entity, &AllocationControl)>();
-        controls
-            .iter(world)
-            .find_map(|(entity, &found)| (found == control).then_some(entity))
-            .unwrap_or_else(|| panic!("missing allocation control {control:?}"))
-    };
-    app.world_mut().trigger(pointer_click(entity));
-    app.update();
-}
-
-/// Open the tent bed menu, choose Sleep (when `plain_sleep`) or the
-/// preselected Sleep and Save, and wait for the allocation screen the
-/// projected balance offers. Returns the respawn day before sleeping.
-fn open_allocation_at_tent(app: &mut App, plain_sleep: bool) -> u32 {
-    let day_before = crate::headless_harness::open_sleep_menu(app, TENT_BED_APPROACH, "tent cot");
-    if plain_sleep {
-        tap_key(app, KeyCode::ArrowUp, "");
-    }
-    tap_key(app, KeyCode::Enter, "");
-    step_until(app, 50, |world| {
-        world.resource::<SleepAllocation>().is_open()
-    });
-    app.update();
-    day_before
-}
-
-#[derive(Resource, Default)]
-struct LevelGains(Vec<LevelGained>);
-
-struct StagedRestingAllocation {
-    baseline_ranks: AttributeRanks,
-    staged_progress: CharacterProgress,
-    staged_xp: Experience,
-    expected_xp: Experience,
-    expected_progress: CharacterProgress,
-    reward: u64,
-}
-
-fn stage_resting_allocation(app: &mut App) -> StagedRestingAllocation {
-    {
-        let mut journal = app.world_mut().resource_mut::<QuestJournal>();
-        for action in [
-            QuestAction::TalkedToNemi,
-            QuestAction::RecoveredCore,
-            QuestAction::ReturnedCore,
-        ] {
-            journal.record(action);
-        }
-    }
-    step_until(app, 100, |world| {
-        world.resource::<QuestJournal>().pending_completion_xp() == 0
-    });
-    let reward = app
-        .world()
-        .resource::<QuestJournal>()
-        .completion_reward(REST_BEFORE_THE_RELAY)
-        .expect("rest quest reward");
-    // Several banked levels, with this rest crossing one more threshold.
-    let staged_level = Level::new(3).expect("valid test level");
-    let required = Experience::required(staged_level).expect("level three has a threshold");
-    let staged_progress = CharacterProgress {
-        level: staged_level,
-        unspent: 6,
-    };
-    let staged_xp = Experience(required - reward / 2);
-    app.world_mut()
-        .set_player_data((PlayerName("Test Player".into()), staged_progress, staged_xp));
-    let baseline_ranks = app.world().actor_data::<AttributeRanks>().clone();
-    let mut expected_xp = staged_xp;
-    let mut expected_progress = staged_progress;
-    expected_xp.gain(reward, &mut expected_progress);
-    assert!(expected_progress.unspent > staged_progress.unspent);
-    StagedRestingAllocation {
-        baseline_ranks,
-        staged_progress,
-        staged_xp,
-        expected_xp,
-        expected_progress,
-        reward,
-    }
-}
-
-fn assert_allocation_cancel_preserves_night(
-    app: &mut App,
-    baseline_ranks: &AttributeRanks,
-    staged_progress: &CharacterProgress,
-    staged_xp: Experience,
-    projected_unspent: u32,
-) -> u32 {
-    // Cancelling the allocation returns to the bed choices untouched.
-    let day_before = open_allocation_at_tent(app, false);
-    assert_eq!(
-        app.world()
-            .resource::<SleepAllocation>()
-            .draft()
-            .expect("allocation draft")
-            .available_points(),
-        projected_unspent,
-        "the draft budget includes the level earned by resting"
-    );
-    tap_key(app, KeyCode::Escape, "");
-    assert_eq!(
-        *app.world().resource::<State<crate::GameState>>().get(),
-        crate::GameState::SleepMenu,
-        "cancelling allocation must return to the bed choices"
-    );
-    assert!(!app.world().resource::<SleepAllocation>().is_open());
-    assert_eq!(app.world().actor_data::<AttributeRanks>(), baseline_ranks);
-    assert_eq!(
-        app.world().actor_data::<CharacterProgress>(),
-        staged_progress
-    );
-    assert_eq!(*app.world().actor_data::<Experience>(), staged_xp);
-    assert_eq!(app.world().resource::<RespawnClock>().day(), day_before);
-    assert!(app.world().resource::<RunSave>().checkpoint().is_none());
-    assert_eq!(
-        app.world()
-            .resource::<QuestJournal>()
-            .status(REST_BEFORE_THE_RELAY),
-        Some(QuestStatus::Active)
-    );
-    day_before
-}
-
-fn confirm_partial_bed_allocation(
-    app: &mut App,
-    baseline_ranks: &AttributeRanks,
-    expected_xp: Experience,
-    expected_progress: CharacterProgress,
-    projected_unspent: u32,
-    day_before: u32,
-) -> (AttributeRanks, CharacterProgress) {
-    // Confirm a partial allocation through Sleep and Save: the checkpoint
-    // and the live morning agree, with the remainder banked.
-    tap_key(app, KeyCode::Enter, "");
-    step_until(app, 50, |world| {
-        world.resource::<SleepAllocation>().is_open()
-    });
-    app.update();
-    click_allocation_control(
-        app,
-        AllocationControl::IncreaseAttribute(AttributeId::Vitality),
-    );
-    click_allocation_control(
-        app,
-        AllocationControl::IncreaseAttribute(AttributeId::Focus),
-    );
-    let saved_ranks = baseline_ranks
-        .clone()
-        .with_rank(
-            AttributeId::Vitality,
-            baseline_ranks.rank(AttributeId::Vitality) + 1,
-        )
-        .with_rank(
-            AttributeId::Focus,
-            baseline_ranks.rank(AttributeId::Focus) + 1,
-        );
-    assert_eq!(
-        app.world()
-            .resource::<SleepAllocation>()
-            .draft()
-            .expect("allocation draft after edits")
-            .proposed_ranks(),
-        saved_ranks,
-        "pointer edits must land in the draft before confirming"
-    );
-    click_allocation_control(app, AllocationControl::Action(AllocationAction::Confirm));
-    step_until(app, 250, |world| {
-        *world.resource::<State<crate::GameState>>().get() == crate::GameState::Playing
-    });
-    let saved_progress = CharacterProgress {
-        level: expected_progress.level,
-        unspent: projected_unspent - 2,
-    };
-    assert_eq!(app.world().actor_data::<AttributeRanks>(), &saved_ranks);
-    assert_eq!(
-        app.world().actor_data::<CharacterProgress>(),
-        &saved_progress
-    );
-    assert_eq!(*app.world().actor_data::<Experience>(), expected_xp);
-    assert_eq!(app.world().resource::<RespawnClock>().day(), day_before + 1);
-    assert!(
-        app.world()
-            .resource::<QuestJournal>()
-            .is_complete(REST_BEFORE_THE_RELAY)
-    );
-    assert_eq!(
-        app.world()
-            .resource::<QuestJournal>()
-            .pending_completion_xp(),
-        0,
-        "the rest XP must not queue a second award"
-    );
-    let checkpoint = app
-        .world()
-        .resource::<RunSave>()
-        .checkpoint()
-        .expect("sleep and save checkpoint")
-        .clone();
-    assert_eq!(checkpoint.progression.ranks(), saved_ranks);
-    assert_eq!(checkpoint.progression.level(), saved_progress.level);
-    assert_eq!(checkpoint.player_experience(), expected_xp);
-    (saved_ranks, saved_progress)
-}
-
-#[test]
-fn bed_allocation_cancel_preserves_the_night_and_confirm_commits_it() {
-    let mut app = playing_game();
-    let StagedRestingAllocation {
-        baseline_ranks,
-        staged_progress,
-        staged_xp,
-        expected_xp,
-        expected_progress,
-        reward,
-    } = stage_resting_allocation(&mut app);
-    // Count celebrations from here on: staging already drained the
-    // play-earned level, so only the rest commit may add one.
-    app.init_resource::<LevelGains>();
-    app.add_observer(|gain: On<LevelGained>, mut gains: ResMut<LevelGains>| gains.0.push(*gain));
-    let projected_unspent = expected_progress.unspent;
-    let day_before = assert_allocation_cancel_preserves_night(
-        &mut app,
-        &baseline_ranks,
-        &staged_progress,
-        staged_xp,
-        projected_unspent,
-    );
-    assert!(
-        app.world().resource::<LevelGains>().0.is_empty(),
-        "cancelling the allocation must not celebrate a level"
-    );
-    let (saved_ranks, saved_progress) = confirm_partial_bed_allocation(
-        &mut app,
-        &baseline_ranks,
-        expected_xp,
-        expected_progress,
-        projected_unspent,
-        day_before,
-    );
-    let gains = &app.world().resource::<LevelGains>().0;
-    assert_eq!(gains.len(), 1, "the rest commit celebrates exactly once");
-    assert_eq!(gains[0].level, expected_progress.level);
-    assert_eq!(
-        gains[0].points,
-        projected_unspent - staged_progress.unspent,
-        "the celebration reports only the points newly earned that night"
-    );
-    assert_eq!(
-        app.world()
-            .resource::<crate::experience::ExperienceNotice>()
-            .text,
-        Some(format!("+{reward} XP")),
-        "the waking notice reports the rest XP once"
-    );
-
-    // A plain-Sleep allocation commits live only; reloading the checkpoint
-    // (the death Continue path) rolls it back without replaying a level.
-    let day_before_plain = open_allocation_at_tent(&mut app, true);
-    assert_eq!(
-        app.world().resource::<SleepAllocation>().action(),
-        Some(SleepChoice::Sleep)
-    );
-    click_allocation_control(
-        &mut app,
-        AllocationControl::IncreaseAttribute(AttributeId::Vitality),
-    );
-    click_allocation_control(
-        &mut app,
-        AllocationControl::Action(AllocationAction::Confirm),
-    );
-    step_until(&mut app, 250, |world| {
-        *world.resource::<State<crate::GameState>>().get() == crate::GameState::Playing
-    });
-    assert_eq!(
-        app.world()
-            .actor_data::<AttributeRanks>()
-            .rank(AttributeId::Vitality),
-        baseline_ranks.rank(AttributeId::Vitality) + 2
-    );
-    assert_eq!(
-        app.world().resource::<RespawnClock>().day(),
-        day_before_plain + 1
-    );
-    assert_eq!(
-        app.world().resource::<LevelGains>().0.len(),
-        1,
-        "the plain night crosses no threshold and must not celebrate again"
-    );
-    app.world_mut()
-        .resource_mut::<NextState<GameState>>()
-        .set(GameState::Loading);
-    step_until(&mut app, 20_000, |world| {
-        *world.resource::<State<GameState>>().get() == GameState::Playing
-    });
-    step_until(&mut app, 1_000, |world| {
-        world.actor_data::<Player>().grounded
-    });
-    assert_eq!(app.world().actor_data::<AttributeRanks>(), &saved_ranks);
-    assert_eq!(
-        app.world().actor_data::<CharacterProgress>(),
-        &saved_progress
-    );
-    assert_eq!(*app.world().actor_data::<Experience>(), expected_xp);
-    assert_eq!(app.world().resource::<RespawnClock>().day(), day_before + 1);
-    assert_eq!(
-        app.world().resource::<LevelGains>().0.len(),
-        1,
-        "checkpoint reload must not replay the rest celebration"
-    );
-}
 
 fn assert_notice(world: &World, id: crate::dialogue::NoticeId) {
     assert_eq!(
@@ -1096,7 +782,12 @@ fn rest_tip_rearms_after_leaving_nivalis_and_survives_cancel_and_failed_save() {
         progress
     };
     let unspent_before = staged_progress.unspent;
-    open_allocation_at_tent(&mut app, false);
+    open_allocation_at_bed(
+        &mut app,
+        TENT_BED_APPROACH,
+        "tent cot",
+        crate::headless_harness::SleepMenuChoice::SleepAndSave,
+    );
     click_allocation_control(
         &mut app,
         AllocationControl::Action(AllocationAction::SpendLater),
@@ -1124,7 +815,12 @@ fn rest_tip_rearms_after_leaving_nivalis_and_survives_cancel_and_failed_save() {
     app.world_mut()
         .insert_resource(SaveSlot::open(Some(save_dir)));
     let ranks_before = app.world().actor_data::<AttributeRanks>().clone();
-    open_allocation_at_tent(&mut app, false);
+    open_allocation_at_bed(
+        &mut app,
+        TENT_BED_APPROACH,
+        "tent cot",
+        crate::headless_harness::SleepMenuChoice::SleepAndSave,
+    );
     click_allocation_control(
         &mut app,
         AllocationControl::Action(AllocationAction::SpendLater),
@@ -1206,7 +902,12 @@ fn rest_tip_and_tracking_are_independent_across_all_combinations() {
                 let unspent_before = app.world().actor_data::<CharacterProgress>().unspent;
                 let ranks_before = app.world().actor_data::<AttributeRanks>().clone();
                 if unspent_before > 0 {
-                    open_allocation_at_tent(&mut app, false);
+                    open_allocation_at_bed(
+                        &mut app,
+                        TENT_BED_APPROACH,
+                        "tent cot",
+                        crate::headless_harness::SleepMenuChoice::SleepAndSave,
+                    );
                     click_allocation_control(
                         &mut app,
                         AllocationControl::Action(AllocationAction::SpendLater),
@@ -1377,8 +1078,7 @@ fn confirmed_perk_ranks_survive_checkpoint_load_and_combat_death_without_duplica
     ));
     app.update();
 
-    app.init_resource::<LevelGains>();
-    app.add_observer(|gain: On<LevelGained>, mut gains: ResMut<LevelGains>| gains.0.push(*gain));
+    record_level_gains(&mut app);
     crate::headless_harness::sleep_through_menu(
         &mut app,
         TENT_BED_APPROACH,

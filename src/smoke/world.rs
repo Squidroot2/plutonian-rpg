@@ -1,6 +1,8 @@
-//! Desktop coverage for the shipped outpost and the rendered death screen.
+//! Desktop coverage for the shipped outpost, hatch inspection, death screen, and sleep-only progression.
 use super::{SmokeCommands, capture, input::ui_pointer_location, inventory::walk};
 use crate::{
+    GameState,
+    attributes::{AttributeId, AttributeRanks, CharacterInspection, CharacterListPane},
     camera::Orbit,
     combat::{Dead, Hit},
     combat_feedback::DeathAnimation,
@@ -8,14 +10,21 @@ use crate::{
     dialogue::Dialogue,
     dungeon::{HATCH, HATCH_INSPECT},
     interaction::{InteractionTarget, Nearby},
-    player::Player,
-    save::RunSave,
+    level_up::LevelBanner,
+    player::{CharacterProgress, Player},
+    quest::{QuestAction, QuestJournal, REST_BEFORE_THE_RELAY},
+    save::{RespawnClock, RunSave, STARTING_TENT_BED},
     skills::SkillRanks,
-    ui::death_screen::ContinueAfterDeath,
+    ui::{
+        death_screen::ContinueAfterDeath,
+        menu_ui::{MenuTab, PlayerMenu},
+        sleep_allocation::{AllocationAction, AllocationFocus, SleepAllocation, SleepChoice},
+    },
     world::{SmokeRun, WorldLayout},
 };
 use bevy::{
     app::AppExit,
+    ecs::system::SystemParam,
     picking::pointer::{PointerAction, PointerButton, PointerId, PointerInput},
     prelude::*,
     render::view::screenshot::Screenshot,
@@ -24,7 +33,13 @@ use bevy::{
 use std::time::Duration;
 
 const CONTINUE_RESPONSE_DEADLINE: Duration = Duration::from_millis(500);
+// 16 fixed 20ms steps (320ms) puts the banner past its 280ms enter animation.
+const LEVEL_UP_BANNER_SETTLE_FRAMES: u8 = 16;
+const UI_SETTLE_FRAMES: u8 = 2;
 pub(super) const TENT_APPROACH: Vec3 = Vec3::new(9.45, 0.08, -3.55);
+
+#[derive(Resource, Default)]
+pub(super) struct ProgressionBaseline(Option<AttributeRanks>);
 
 #[derive(Resource, Debug, Default, Clone)]
 pub(super) enum WorldCheck {
@@ -41,108 +56,450 @@ pub(super) enum WorldCheck {
         defeated: Entity,
         origin: Vec3,
     },
+    WaitLevelUpBanner {
+        settled: u8,
+    },
+    WaitLevelUpBannerCapture(Entity),
+    WaitLevelUpBannerClear,
+    OpenCharacterTab,
+    InspectCharacterDown,
+    CaptureCharacterBanked {
+        settle: u8,
+    },
+    CloseCharacterTab(Entity),
+    ApproachTentBed,
+    OpenTentBedMenu,
+    BedMenuSelectSave {
+        day_before: u32,
+    },
+    AllocationInitialFocus {
+        day_before: u32,
+        settle: u8,
+    },
+    AllocationFocusAttribute {
+        day_before: u32,
+        photo: Entity,
+    },
+    AllocationIncreasePreview {
+        day_before: u32,
+    },
+    AllocationCapturePreview {
+        day_before: u32,
+        settle: u8,
+    },
+    AllocationUndoPreview {
+        day_before: u32,
+        photo: Entity,
+    },
+    AllocationRefocusSpendLater {
+        day_before: u32,
+    },
+    AllocationCaptureNoSpend {
+        day_before: u32,
+        settle: u8,
+    },
+    AllocationConfirmNoSpend {
+        day_before: u32,
+        photo: Entity,
+    },
+    WaitNoSpendSleep {
+        day_before: u32,
+    },
 }
 
-pub(super) fn drive(
-    mut phase: ResMut<WorldCheck>,
-    player: Single<(Entity, &Player, &Transform), Without<Dead>>,
-    mut orbit: ResMut<Orbit>,
-    mut keys: ResMut<ButtonInput<KeyCode>>,
-    dialogue: Res<Dialogue>,
-    nearby: Res<Nearby>,
-    mut ranks: Query<&mut SkillRanks, With<Player>>,
-    captures: Query<(), With<Screenshot>>,
-    mut commands: SmokeCommands,
-    mut hits: MessageWriter<Hit>,
-    run: Res<SmokeRun>,
-    mut exit: MessageWriter<AppExit>,
-    mut press_frames: Local<u32>,
-) {
-    let (entity, controller, transform) = player.into_inner();
-    let position = transform.translation;
-    keys.reset_all();
+#[derive(SystemParam)]
+pub(super) struct WorldDrive<'w, 's> {
+    phase: ResMut<'w, WorldCheck>,
+    baseline: ResMut<'w, ProgressionBaseline>,
+    player: Single<
+        'w,
+        's,
+        (
+            Entity,
+            &'static Player,
+            &'static mut Transform,
+            &'static AttributeRanks,
+            &'static CharacterProgress,
+        ),
+        Without<Dead>,
+    >,
+    orbit: ResMut<'w, Orbit>,
+    keys: ResMut<'w, ButtonInput<KeyCode>>,
+    dialogue: Res<'w, Dialogue>,
+    skill_ranks: Query<'w, 's, &'static mut SkillRanks, With<Player>>,
+    captures: Query<'w, 's, (), With<Screenshot>>,
+    banners: Query<'w, 's, &'static Children, With<LevelBanner>>,
+    character_panes: Query<'w, 's, Entity, With<CharacterListPane>>,
+    children: Query<'w, 's, &'static Children>,
+    texts: Query<'w, 's, (&'static Text, Option<&'static Visibility>)>,
+    menu: Res<'w, PlayerMenu>,
+    inspection: Res<'w, CharacterInspection>,
+    nearby: Res<'w, Nearby>,
+    next: Res<'w, NextState<GameState>>,
+    clock: Res<'w, RespawnClock>,
+    run_save: Res<'w, RunSave>,
+    journal: ResMut<'w, QuestJournal>,
+    commands: SmokeCommands<'w, 's>,
+    hits: MessageWriter<'w, Hit>,
+    run: Res<'w, SmokeRun>,
+    exit: MessageWriter<'w, AppExit>,
+}
+
+pub(super) fn drive(mut ctx: WorldDrive, mut press_frames: Local<u32>) {
+    ctx.keys.reset_all();
     *press_frames = press_frames.wrapping_add(1);
-    match phase.clone() {
+    match ctx.phase.clone() {
+        WorldCheck::StartingTent
+        | WorldCheck::TentPhoto(_)
+        | WorldCheck::WalkOutside
+        | WorldCheck::OutpostPhoto(_)
+        | WorldCheck::WalkToHatch
+        | WorldCheck::MarkingsClue
+        | WorldCheck::MarkingsPhoto(_)
+        | WorldCheck::DismissMarkings
+        | WorldCheck::ContinueAfterDeath { .. } => {
+            drive_outpost_and_death(&mut ctx, &mut press_frames)
+        }
+        WorldCheck::WaitLevelUpBanner { .. }
+        | WorldCheck::WaitLevelUpBannerCapture(_)
+        | WorldCheck::WaitLevelUpBannerClear
+        | WorldCheck::OpenCharacterTab
+        | WorldCheck::InspectCharacterDown
+        | WorldCheck::CaptureCharacterBanked { .. }
+        | WorldCheck::CloseCharacterTab(_) => drive_banner_and_character(&mut ctx),
+        WorldCheck::ApproachTentBed
+        | WorldCheck::OpenTentBedMenu
+        | WorldCheck::WaitNoSpendSleep { .. } => drive_bed_and_verify(&mut ctx),
+        _ => {}
+    }
+}
+
+fn drive_outpost_and_death(ctx: &mut WorldDrive, press_frames: &mut Local<u32>) {
+    let (entity, controller, transform, ranks, _) = &mut *ctx.player;
+    let position = transform.translation;
+    match ctx.phase.clone() {
         WorldCheck::StartingTent if controller.grounded => {
             assert!(position.distance(WorldLayout::Campaign.initial_spawn()) < 0.04);
-            assert!((orbit.yaw - std::f32::consts::FRAC_PI_2).abs() < 0.01);
-            *phase = WorldCheck::TentPhoto(capture(&mut commands, "starting-tent"));
+            assert!((ctx.orbit.yaw - std::f32::consts::FRAC_PI_2).abs() < 0.01);
+            *ctx.phase = WorldCheck::TentPhoto(capture(&mut ctx.commands, "starting-tent"));
         }
-        WorldCheck::TentPhoto(photo) if !captures.contains(photo) => {
-            *phase = WorldCheck::WalkOutside;
+        WorldCheck::TentPhoto(photo) if !ctx.captures.contains(photo) => {
+            *ctx.phase = WorldCheck::WalkOutside;
         }
         WorldCheck::WalkOutside if position.x < 5.55 && controller.grounded => {
-            keys.release(KeyCode::KeyW);
-            orbit.yaw = -std::f32::consts::FRAC_PI_2;
-            *phase = WorldCheck::OutpostPhoto(capture(&mut commands, "outpost"));
+            ctx.keys.release(KeyCode::KeyW);
+            ctx.orbit.yaw = -std::f32::consts::FRAC_PI_2;
+            *ctx.phase = WorldCheck::OutpostPhoto(capture(&mut ctx.commands, "outpost"));
         }
-        WorldCheck::WalkOutside => keys.press(KeyCode::KeyW),
-        WorldCheck::OutpostPhoto(photo) if !captures.contains(photo) => {
-            if let Ok(mut learned) = ranks.single_mut() {
+        WorldCheck::WalkOutside => ctx.keys.press(KeyCode::KeyW),
+        WorldCheck::OutpostPhoto(photo) if !ctx.captures.contains(photo) => {
+            if let Ok(mut learned) = ctx.skill_ranks.single_mut() {
                 learned.set_rank(
                     HATCH_INSPECT.requires.id,
                     HATCH_INSPECT.requires.minimum_rank,
                 );
             }
-            *phase = WorldCheck::WalkToHatch;
+            *ctx.phase = WorldCheck::WalkToHatch;
         }
-        WorldCheck::WalkToHatch if matches!(nearby.0, Some((_, InteractionTarget::Inspect))) => {
-            keys.press(KeyCode::KeyE);
-            *phase = WorldCheck::MarkingsClue;
+        WorldCheck::WalkToHatch
+            if matches!(ctx.nearby.0, Some((_, InteractionTarget::Inspect))) =>
+        {
+            ctx.keys.press(KeyCode::KeyE);
+            *ctx.phase = WorldCheck::MarkingsClue;
         }
         WorldCheck::WalkToHatch => {
             walk(
-                &mut keys,
-                &mut orbit,
+                &mut ctx.keys,
+                &mut ctx.orbit,
                 position,
                 HATCH + Vec3::new(0.0, 0.0, 2.2),
             );
         }
-        WorldCheck::MarkingsClue if dialogue.text().is_some() => {
-            *phase = WorldCheck::MarkingsPhoto(capture(&mut commands, "hatch-markings"));
+        WorldCheck::MarkingsClue if ctx.dialogue.text().is_some() => {
+            *ctx.phase = WorldCheck::MarkingsPhoto(capture(&mut ctx.commands, "hatch-markings"));
         }
         WorldCheck::MarkingsClue => {
             if press_frames.is_multiple_of(15) {
-                keys.press(KeyCode::KeyE);
+                ctx.keys.press(KeyCode::KeyE);
             }
         }
-        WorldCheck::MarkingsPhoto(photo) if !captures.contains(photo) => {
-            keys.press(KeyCode::KeyE);
-            *phase = WorldCheck::DismissMarkings;
+        WorldCheck::MarkingsPhoto(photo) if !ctx.captures.contains(photo) => {
+            ctx.keys.press(KeyCode::KeyE);
+            *ctx.phase = WorldCheck::DismissMarkings;
         }
         WorldCheck::DismissMarkings
-            if !dialogue.is_open()
+            if !ctx.dialogue.is_open()
                 && matches!(
-                    nearby.0,
+                    ctx.nearby.0,
                     Some((
                         _,
                         InteractionTarget::Dungeon(crate::dungeon::DungeonTarget::Hatch)
                     ))
                 ) =>
         {
-            defeat(&mut hits, entity);
-            *phase = WorldCheck::ContinueAfterDeath {
-                defeated: entity,
+            defeat(&mut ctx.hits, *entity);
+            *ctx.phase = WorldCheck::ContinueAfterDeath {
+                defeated: *entity,
                 origin: WorldLayout::Campaign.initial_spawn(),
             };
         }
         WorldCheck::DismissMarkings => {
-            if dialogue.is_open() && press_frames.is_multiple_of(15) {
-                keys.press(KeyCode::KeyE);
+            if ctx.dialogue.is_open() && press_frames.is_multiple_of(15) {
+                ctx.keys.press(KeyCode::KeyE);
             }
         }
         WorldCheck::ContinueAfterDeath { defeated, origin }
-            if entity != defeated && controller.grounded =>
+            if *entity != defeated && controller.grounded =>
         {
             assert!(
                 position.xz().distance(origin.xz()) < 0.1,
                 "death must recover at the starting spawn {origin:?}, got {position:?}"
             );
+            ctx.baseline.0 = Some((*ranks).clone());
+            for action in [
+                QuestAction::TalkedToNemi,
+                QuestAction::RecoveredCore,
+                QuestAction::ReturnedCore,
+            ] {
+                ctx.journal.record(action);
+            }
+            *ctx.phase = WorldCheck::WaitLevelUpBanner { settled: 0 };
+        }
+        _ => {}
+    }
+}
+
+fn drive_banner_and_character(ctx: &mut WorldDrive) {
+    let (_, _, _, ranks, progress) = *ctx.player;
+    match ctx.phase.clone() {
+        WorldCheck::WaitLevelUpBanner { settled } if !ctx.banners.is_empty() => {
+            if settled < LEVEL_UP_BANNER_SETTLE_FRAMES {
+                *ctx.phase = WorldCheck::WaitLevelUpBanner {
+                    settled: settled + 1,
+                };
+            } else {
+                assert!(progress.level.get() >= 2 && progress.unspent > 0);
+                let banner_has_bed = ctx.banners.iter().any(|list| {
+                    list.iter().any(|child| {
+                        ctx.texts
+                            .get(child)
+                            .is_ok_and(|(text, _)| text.0.contains("bed"))
+                    })
+                });
+                assert!(
+                    banner_has_bed,
+                    "level-up banner must direct the player to a bed"
+                );
+                *ctx.phase = WorldCheck::WaitLevelUpBannerCapture(capture(
+                    &mut ctx.commands,
+                    "world-level-up",
+                ));
+            }
+        }
+        WorldCheck::WaitLevelUpBannerCapture(photo) if !ctx.captures.contains(photo) => {
+            *ctx.phase = WorldCheck::WaitLevelUpBannerClear;
+        }
+        WorldCheck::WaitLevelUpBannerClear if ctx.banners.is_empty() => {
+            *ctx.phase = WorldCheck::OpenCharacterTab;
+        }
+        WorldCheck::OpenCharacterTab => {
+            ctx.keys.press(KeyCode::KeyH);
+            *ctx.phase = WorldCheck::InspectCharacterDown;
+        }
+        WorldCheck::InspectCharacterDown if ctx.menu.is_on(MenuTab::Character) => {
+            assert_eq!(ctx.inspection.selected, AttributeId::Vitality);
+            ctx.keys.press(KeyCode::ArrowDown);
+            *ctx.phase = WorldCheck::CaptureCharacterBanked {
+                settle: UI_SETTLE_FRAMES,
+            };
+        }
+        WorldCheck::CaptureCharacterBanked { settle } => {
+            if settle > 0 {
+                *ctx.phase = WorldCheck::CaptureCharacterBanked { settle: settle - 1 };
+            } else {
+                let starting = ctx.baseline.0.as_ref().expect("starting ranks captured");
+                assert!(ctx.menu.is_on(MenuTab::Character));
+                assert_eq!(ctx.inspection.selected, AttributeId::Endurance);
+                assert_eq!(ranks, starting);
+                assert!(progress.unspent > 0);
+                let pane = ctx
+                    .character_panes
+                    .single()
+                    .expect("one Character tab pane");
+                let has_bed_reminder = ctx.children.iter_descendants(pane).any(|entity| {
+                    ctx.texts.get(entity).is_ok_and(|(text, vis)| {
+                        vis.is_none_or(|v| !matches!(v, Visibility::Hidden))
+                            && text.0.contains("bed")
+                    })
+                });
+                assert!(
+                    has_bed_reminder,
+                    "Character tab must remind the player to rest at a bed when points are banked"
+                );
+                *ctx.phase =
+                    WorldCheck::CloseCharacterTab(capture(&mut ctx.commands, "character-banked"));
+            }
+        }
+        WorldCheck::CloseCharacterTab(photo) if !ctx.captures.contains(photo) => {
+            ctx.keys.press(KeyCode::Escape);
+            *ctx.phase = WorldCheck::ApproachTentBed;
+        }
+        _ => {}
+    }
+}
+
+fn drive_bed_and_verify(ctx: &mut WorldDrive) {
+    let (_, controller, transform, ranks, progress) = &mut *ctx.player;
+    match ctx.phase.clone() {
+        WorldCheck::ApproachTentBed if !ctx.menu.is_open() => {
+            transform.translation = TENT_APPROACH;
+            *ctx.phase = WorldCheck::OpenTentBedMenu;
+        }
+        WorldCheck::OpenTentBedMenu
+            if controller.grounded
+                && at_bed(&ctx.nearby)
+                && matches!(*ctx.next, NextState::Unchanged) =>
+        {
+            ctx.keys.press(KeyCode::KeyE);
+            *ctx.phase = WorldCheck::BedMenuSelectSave {
+                day_before: ctx.clock.day(),
+            };
+        }
+        WorldCheck::WaitNoSpendSleep { day_before } => {
+            let starting = ctx.baseline.0.as_ref().expect("starting ranks captured");
+            assert_eq!(ctx.clock.day(), day_before + 1);
+            assert_checkpoint_bed(&ctx.run_save, STARTING_TENT_BED);
+            assert!(ctx.journal.is_complete(REST_BEFORE_THE_RELAY));
+            assert_eq!(*ranks, starting);
+            assert!(progress.unspent > 0);
+            let checkpoint = ctx
+                .run_save
+                .checkpoint()
+                .expect("Sleep and Save checkpoint recorded");
+            assert_eq!(checkpoint.progression.ranks(), *starting);
+            assert_eq!(checkpoint.progression.progress().unspent, progress.unspent);
             info!(
-                "WORLD SMOKE PASS: walked out of the starting tent, inspected the hatch markings with a learned perk, and continued through the death screen in {:.2}s",
-                run.0.elapsed().as_secs_f64()
+                "WORLD SMOKE PASS: walked out of the starting tent, inspected the hatch markings with a learned perk, continued through death, inspected progression, and saved without spending in {:.2}s",
+                ctx.run.0.elapsed().as_secs_f64()
             );
-            exit.write(AppExit::Success);
+            ctx.exit.write(AppExit::Success);
+        }
+        _ => {}
+    }
+}
+
+pub(super) fn drive_sleep_menu(
+    mut phase: ResMut<WorldCheck>,
+    baseline: Res<ProgressionBaseline>,
+    ranks: Single<&AttributeRanks, (With<Player>, Without<Dead>)>,
+    allocation: Res<SleepAllocation>,
+    texts: Query<&Text>,
+    captures: Query<(), With<Screenshot>>,
+    mut keys: ResMut<ButtonInput<KeyCode>>,
+    mut commands: SmokeCommands,
+) {
+    keys.reset_all();
+    match *phase {
+        WorldCheck::BedMenuSelectSave { day_before } => {
+            assert_bed_menu_offers_save(&texts);
+            assert!(!allocation.is_open());
+            keys.press(KeyCode::Enter);
+            *phase = WorldCheck::AllocationInitialFocus {
+                day_before,
+                settle: UI_SETTLE_FRAMES,
+            };
+        }
+        WorldCheck::AllocationInitialFocus { day_before, settle }
+            if allocation.is_open() && allocation.accepts_input() =>
+        {
+            if settle > 0 {
+                *phase = WorldCheck::AllocationInitialFocus {
+                    day_before,
+                    settle: settle - 1,
+                };
+            } else {
+                assert_eq!(allocation.action(), Some(SleepChoice::SleepAndSave));
+                assert_eq!(
+                    allocation.focus(),
+                    Some(AllocationFocus::Action(AllocationAction::SpendLater))
+                );
+                *phase = WorldCheck::AllocationFocusAttribute {
+                    day_before,
+                    photo: capture(&mut commands, "sleep-allocation-focus"),
+                };
+            }
+        }
+        WorldCheck::AllocationFocusAttribute { day_before, photo } if !captures.contains(photo) => {
+            keys.press(KeyCode::ArrowDown);
+            *phase = WorldCheck::AllocationIncreasePreview { day_before };
+        }
+        WorldCheck::AllocationIncreasePreview { day_before } => {
+            assert_eq!(
+                allocation.focus(),
+                Some(AllocationFocus::Attribute(AttributeId::Vitality))
+            );
+            keys.press(KeyCode::ArrowRight);
+            *phase = WorldCheck::AllocationCapturePreview {
+                day_before,
+                settle: UI_SETTLE_FRAMES,
+            };
+        }
+        WorldCheck::AllocationCapturePreview { day_before, settle } => {
+            if settle > 0 {
+                *phase = WorldCheck::AllocationCapturePreview {
+                    day_before,
+                    settle: settle - 1,
+                };
+            } else {
+                let starting = baseline.0.as_ref().expect("starting ranks captured");
+                assert_eq!(
+                    allocation
+                        .draft()
+                        .expect("allocation draft")
+                        .added(AttributeId::Vitality),
+                    1
+                );
+                assert_eq!(*ranks, starting);
+                *phase = WorldCheck::AllocationUndoPreview {
+                    day_before,
+                    photo: capture(&mut commands, "sleep-allocation-preview"),
+                };
+            }
+        }
+        WorldCheck::AllocationUndoPreview { day_before, photo } if !captures.contains(photo) => {
+            keys.press(KeyCode::ArrowLeft);
+            *phase = WorldCheck::AllocationRefocusSpendLater { day_before };
+        }
+        WorldCheck::AllocationRefocusSpendLater { day_before } => {
+            let draft = allocation.draft().expect("allocation draft");
+            assert_eq!(draft.added(AttributeId::Vitality), 0);
+            assert!(!draft.has_changes());
+            keys.press(KeyCode::ArrowUp);
+            *phase = WorldCheck::AllocationCaptureNoSpend {
+                day_before,
+                settle: UI_SETTLE_FRAMES,
+            };
+        }
+        WorldCheck::AllocationCaptureNoSpend { day_before, settle } => {
+            if settle > 0 {
+                *phase = WorldCheck::AllocationCaptureNoSpend {
+                    day_before,
+                    settle: settle - 1,
+                };
+            } else {
+                assert_eq!(
+                    allocation.focus(),
+                    Some(AllocationFocus::Action(AllocationAction::SpendLater))
+                );
+                *phase = WorldCheck::AllocationConfirmNoSpend {
+                    day_before,
+                    photo: capture(&mut commands, "sleep-allocation-no-spend"),
+                };
+            }
+        }
+        WorldCheck::AllocationConfirmNoSpend { day_before, photo } if !captures.contains(photo) => {
+            keys.press(KeyCode::Enter);
+            *phase = WorldCheck::WaitNoSpendSleep { day_before };
         }
         _ => {}
     }
