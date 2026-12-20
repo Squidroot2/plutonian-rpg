@@ -2,10 +2,16 @@
 use crate::{
     GameState,
     combat::{CombatSystems, Dead, Defense, Health, HealthRecovery, Uumma},
+    content::{ContentId, Skills},
     experience::{Experience, ExperienceUpdates},
     food::Meal,
     inventory::HECTOGRAMS_PER_KILOGRAM,
+    level::Level,
     player::{CharacterProgress, MovementTuning, Player, Stamina},
+    skills::{
+        SkillRanks, SkillViolation, available_skill_points, dependent_skills, next_rank_gate,
+        stranded_skills_after_removal, validate_learned_build,
+    },
     ui::{
         format_weight_kg,
         menu_ui::{MenuTab, PlayerMenu},
@@ -13,10 +19,8 @@ use crate::{
 };
 use az::CheckedAs;
 use bevy::{ecs::query::QueryData, prelude::*};
+use std::collections::BTreeMap;
 use strum::VariantArray;
-
-#[cfg(test)]
-use crate::level::Level;
 
 pub(crate) const MIN_RANK: u8 = 1;
 pub(crate) const DEFAULT_RANK: u8 = 10;
@@ -479,10 +483,10 @@ impl AttributeEffects {
 }
 
 /// Reasons a draft allocation request cannot be applied or validated.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 #[allow(
     dead_code,
-    reason = "allocation draft errors serve the sleep allocation screen (#739) and bed commit path (#740)"
+    reason = "allocation draft errors serve the sleep allocation screen (#739), bed commit path (#740), and shared Orbit draft (#787/#798)"
 )]
 pub(crate) enum AllocationError {
     InvalidStartingRank {
@@ -492,6 +496,10 @@ pub(crate) enum AllocationError {
     AttributeAtMaxRank(AttributeId),
     NoPointsRemaining,
     NoDraftIncrease(AttributeId),
+    AttributeRequiredBySkills {
+        attribute: AttributeId,
+        dependent: Vec<ContentId>,
+    },
     ExceedsMaxRank {
         id: AttributeId,
         rank: u8,
@@ -506,11 +514,51 @@ pub(crate) enum AllocationError {
         expected: u32,
         actual: u32,
     },
+    SkillPurchaseBlocked {
+        skill: ContentId,
+        blockers: Vec<SkillViolation>,
+    },
+    NoDraftSkillIncrease(ContentId),
+    SkillRemovalStrandsPerks {
+        skill: ContentId,
+        stranded: Vec<ContentId>,
+    },
+    InvalidSkillBuild(Vec<SkillViolation>),
+    SkillBelowStartingRank {
+        skill: ContentId,
+        starting: u8,
+        proposed: u8,
+    },
+    SkillBudgetMismatch {
+        expected_remaining: u32,
+        expected_spent: u32,
+        actual_remaining: u32,
+        actual_spent: u32,
+    },
+    LevelMismatch {
+        expected: Level,
+        actual: Level,
+    },
+}
+
+fn format_skill_ids(ids: &[ContentId]) -> String {
+    ids.iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn format_skill_violations(violations: &[SkillViolation]) -> String {
+    violations
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("; ")
 }
 
 impl std::fmt::Display for AllocationError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match *self {
+        match self {
             Self::InvalidStartingRank { id, rank } => {
                 write!(
                     f,
@@ -521,6 +569,17 @@ impl std::fmt::Display for AllocationError {
             Self::AttributeAtMaxRank(_) => f.write_str("Maximum rank"),
             Self::NoPointsRemaining => f.write_str("No unspent attribute points"),
             Self::NoDraftIncrease(_) => f.write_str("No increases to undo in this draft"),
+            Self::AttributeRequiredBySkills {
+                attribute,
+                dependent,
+            } => {
+                write!(
+                    f,
+                    "{} is required by {}",
+                    attribute.name(),
+                    format_skill_ids(dependent)
+                )
+            }
             Self::ExceedsMaxRank { id, rank, added } => {
                 write!(
                     f,
@@ -544,6 +603,57 @@ impl std::fmt::Display for AllocationError {
                 write!(
                     f,
                     "Allocation accounts for {actual} points instead of {expected}"
+                )
+            }
+            Self::SkillPurchaseBlocked { skill, blockers } => {
+                write!(
+                    f,
+                    "Cannot learn {skill}: {}",
+                    format_skill_violations(blockers)
+                )
+            }
+            Self::NoDraftSkillIncrease(_) => f.write_str("No skill ranks to undo in this draft"),
+            Self::SkillRemovalStrandsPerks { skill, stranded } => {
+                write!(
+                    f,
+                    "Removing {skill} would disconnect {}",
+                    format_skill_ids(stranded)
+                )
+            }
+            Self::InvalidSkillBuild(violations) => {
+                write!(
+                    f,
+                    "Invalid skill build: {}",
+                    format_skill_violations(violations)
+                )
+            }
+            Self::SkillBelowStartingRank {
+                skill,
+                starting,
+                proposed,
+            } => {
+                write!(
+                    f,
+                    "Skill {skill} rank {proposed} is below starting rank {starting}"
+                )
+            }
+            Self::SkillBudgetMismatch {
+                expected_remaining,
+                expected_spent,
+                actual_remaining,
+                actual_spent,
+            } => {
+                write!(
+                    f,
+                    "Skill allocation reports {actual_spent} spent / {actual_remaining} remaining instead of {expected_spent} spent / {expected_remaining} remaining"
+                )
+            }
+            Self::LevelMismatch { expected, actual } => {
+                write!(
+                    f,
+                    "Allocation targets level {} instead of projected level {}",
+                    actual.get(),
+                    expected.get()
                 )
             }
         }
@@ -582,24 +692,28 @@ impl AttributePreview {
     }
 }
 
-/// Validated morning ranks and remaining banked balance produced by a draft.
+/// Validated morning ranks and remaining banked balances produced by a draft.
 ///
 /// Private fields ensure sleep systems only commit allocations that passed
-/// rank-cap and budget checks.
+/// rank-cap, attribute-requirement, graph-reachability, and budget checks.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[allow(
     dead_code,
-    reason = "validated allocations are returned to the bed commit path in #740"
+    reason = "validated allocations are returned to the bed commit path in #740 and #798"
 )]
 pub(crate) struct ValidatedAllocation {
     ranks: AttributeRanks,
     remaining_points: u32,
     spent_points: u32,
+    skills: SkillRanks,
+    projected_level: Level,
+    remaining_skill_points: u32,
+    spent_skill_points: u32,
 }
 
 #[allow(
     dead_code,
-    reason = "validated allocation accessors and revalidation are consumed by #740"
+    reason = "validated allocation accessors and revalidation are consumed by #740 and #798"
 )]
 impl ValidatedAllocation {
     pub(crate) fn ranks(&self) -> &AttributeRanks {
@@ -614,8 +728,24 @@ impl ValidatedAllocation {
         self.spent_points
     }
 
-    /// Revalidate this outcome against the live confirmed ranks and projected
-    /// budget at the sleep commit point.
+    pub(crate) fn skills(&self) -> &SkillRanks {
+        &self.skills
+    }
+
+    pub(crate) fn projected_level(&self) -> Level {
+        self.projected_level
+    }
+
+    pub(crate) fn remaining_skill_points(&self) -> u32 {
+        self.remaining_skill_points
+    }
+
+    pub(crate) fn spent_skill_points(&self) -> u32 {
+        self.spent_skill_points
+    }
+
+    /// Revalidate attribute ranks and budget against the live confirmed ranks
+    /// and projected attribute budget at the sleep commit point.
     pub(crate) fn validate_against(
         &self,
         starting: &AttributeRanks,
@@ -652,6 +782,73 @@ impl ValidatedAllocation {
         }
         Ok(())
     }
+
+    /// Revalidate both attribute and skill ranks, both balances, and the
+    /// projected level against the live confirmed state at commit.
+    pub(crate) fn validate_against_with_skills(
+        &self,
+        catalog: &Skills,
+        starting: &AttributeRanks,
+        available_points: u32,
+        starting_skills: &SkillRanks,
+        projected_level: Level,
+    ) -> Result<(), AllocationError> {
+        if self.projected_level != projected_level {
+            return Err(AllocationError::LevelMismatch {
+                expected: projected_level,
+                actual: self.projected_level,
+            });
+        }
+        self.validate_against(starting, available_points)?;
+        validate_learned_build(catalog, starting_skills, starting, projected_level)
+            .map_err(AllocationError::InvalidSkillBuild)?;
+        let expected_spent = validate_skill_progression(starting_skills, &self.skills)?;
+        let expected_available = available_skill_points(projected_level, starting_skills);
+        let expected_remaining = expected_available.checked_sub(expected_spent).ok_or(
+            AllocationError::SkillBudgetMismatch {
+                expected_remaining: 0,
+                expected_spent: expected_available,
+                actual_remaining: self.remaining_skill_points,
+                actual_spent: self.spent_skill_points,
+            },
+        )?;
+        if expected_spent != self.spent_skill_points
+            || expected_remaining != self.remaining_skill_points
+        {
+            return Err(AllocationError::SkillBudgetMismatch {
+                expected_remaining,
+                expected_spent,
+                actual_remaining: self.remaining_skill_points,
+                actual_spent: self.spent_skill_points,
+            });
+        }
+        validate_learned_build(catalog, &self.skills, &self.ranks, projected_level)
+            .map_err(AllocationError::InvalidSkillBuild)?;
+        Ok(())
+    }
+}
+
+fn validate_skill_progression(
+    starting: &SkillRanks,
+    proposed: &SkillRanks,
+) -> Result<u32, AllocationError> {
+    for (skill, start_rank) in starting.iter() {
+        let proposed_rank = proposed.rank(skill);
+        if proposed_rank < start_rank {
+            return Err(AllocationError::SkillBelowStartingRank {
+                skill,
+                starting: start_rank,
+                proposed: proposed_rank,
+            });
+        }
+    }
+    let mut spent: u32 = 0;
+    for (skill, proposed_rank) in proposed.iter() {
+        let start_rank = starting.rank(skill);
+        let added = proposed_rank.saturating_sub(start_rank);
+        spent = spent.saturating_add(u32::from(added));
+    }
+    Ok(spent)
 }
 
 fn validate_rank_bounds(ranks: &AttributeRanks) -> Result<(), AllocationError> {
@@ -708,33 +905,43 @@ pub(crate) fn validate_increases(
         ranks: AttributeRanks::from_array(proposed),
         remaining_points: available_points - spent,
         spent_points: spent,
+        skills: SkillRanks::default(),
+        projected_level: Level::FIRST,
+        remaining_skill_points: 0,
+        spent_skill_points: 0,
     })
 }
 
-/// Transient attribute allocation draft for a single pending rest.
+/// Transient attribute and skill allocation draft for a single pending rest.
 ///
-/// This type intentionally carries no serialization or save derives so draft
-/// choices stay separate from live `AttributeRanks`, `CharacterProgress`,
-/// pools, and checkpoints until a sleep commits a [`ValidatedAllocation`].
+/// This type intentionally carries no serialization, save, UI, or catalog
+/// references so draft choices stay separate from live `AttributeRanks`,
+/// `SkillRanks`, `CharacterProgress`, pools, content access, and checkpoints
+/// until a sleep commits a [`ValidatedAllocation`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[allow(
     dead_code,
-    reason = "draft model powers the sleep allocation screen (#739) and bed commit path (#740)"
+    reason = "draft model powers the sleep allocation screen (#739), bed commit path (#740), and shared Orbit draft (#787/#798)"
 )]
 pub(crate) struct AttributeAllocationDraft {
     starting: AttributeRanks,
     increases: [u8; AttributeId::VARIANTS.len()],
     available_points: u32,
     spent_points: u32,
+    starting_skills: SkillRanks,
+    skill_increases: BTreeMap<ContentId, u8>,
+    projected_level: Level,
+    available_skill_points: u32,
+    spent_skill_points: u32,
 }
 
 #[allow(
     dead_code,
-    reason = "draft methods power the sleep allocation screen (#739) and bed commit path (#740)"
+    reason = "draft methods power the sleep allocation screen (#739), bed commit path (#740), and shared Orbit draft (#787/#798)"
 )]
 impl AttributeAllocationDraft {
-    /// Start a draft from confirmed ranks and the full projected budget for
-    /// this rest, including banked points and any projected level awards.
+    /// Start an attribute-only draft from confirmed ranks and the full
+    /// projected attribute budget for this rest.
     pub(crate) fn new(
         starting: AttributeRanks,
         available_points: u32,
@@ -745,6 +952,37 @@ impl AttributeAllocationDraft {
             increases: [0; AttributeId::VARIANTS.len()],
             available_points,
             spent_points: 0,
+            starting_skills: SkillRanks::default(),
+            skill_increases: BTreeMap::new(),
+            projected_level: Level::FIRST,
+            available_skill_points: 0,
+            spent_skill_points: 0,
+        })
+    }
+
+    /// Start a shared draft covering both attributes and Orbit skills using
+    /// the projected level including rest XP.
+    pub(crate) fn new_with_skills(
+        starting: AttributeRanks,
+        available_points: u32,
+        starting_skills: SkillRanks,
+        projected_level: Level,
+        catalog: &Skills,
+    ) -> Result<Self, AllocationError> {
+        validate_rank_bounds(&starting)?;
+        validate_learned_build(catalog, &starting_skills, &starting, projected_level)
+            .map_err(AllocationError::InvalidSkillBuild)?;
+        let skill_budget = available_skill_points(projected_level, &starting_skills);
+        Ok(Self {
+            starting,
+            increases: [0; AttributeId::VARIANTS.len()],
+            available_points,
+            spent_points: 0,
+            starting_skills,
+            skill_increases: BTreeMap::new(),
+            projected_level,
+            available_skill_points: skill_budget,
+            spent_skill_points: 0,
         })
     }
 
@@ -772,8 +1010,50 @@ impl AttributeAllocationDraft {
         self.available_points - self.spent_points
     }
 
+    pub(crate) fn projected_level(&self) -> Level {
+        self.projected_level
+    }
+
+    pub(crate) fn starting_skills(&self) -> &SkillRanks {
+        &self.starting_skills
+    }
+
+    pub(crate) fn proposed_skills(&self) -> SkillRanks {
+        let mut skills = self.starting_skills.clone();
+        for (&skill, &added) in &self.skill_increases {
+            let next = skills.rank(skill).saturating_add(added);
+            skills.set_rank(skill, next);
+        }
+        skills
+    }
+
+    pub(crate) fn available_skill_points(&self) -> u32 {
+        self.available_skill_points
+    }
+
+    pub(crate) fn spent_skill_points(&self) -> u32 {
+        self.spent_skill_points
+    }
+
+    pub(crate) fn remaining_skill_points(&self) -> u32 {
+        self.available_skill_points - self.spent_skill_points
+    }
+
+    pub(crate) fn starting_skill_rank(&self, skill: ContentId) -> u8 {
+        self.starting_skills.rank(skill)
+    }
+
+    pub(crate) fn added_skill_ranks(&self, skill: ContentId) -> u8 {
+        self.skill_increases.get(&skill).copied().unwrap_or(0)
+    }
+
+    pub(crate) fn proposed_skill_rank(&self, skill: ContentId) -> u8 {
+        self.starting_skill_rank(skill)
+            .saturating_add(self.added_skill_ranks(skill))
+    }
+
     pub(crate) fn has_changes(&self) -> bool {
-        self.spent_points > 0
+        self.spent_points > 0 || self.spent_skill_points > 0
     }
 
     pub(crate) fn starting_rank(&self, id: AttributeId) -> u8 {
@@ -805,11 +1085,84 @@ impl AttributeAllocationDraft {
         Ok(())
     }
 
+    /// Check whether undoing one draft point of `id` keeps every confirmed
+    /// and proposed perk's attribute minimums satisfied.
+    pub(crate) fn can_decrease_with_skills(
+        &self,
+        catalog: &Skills,
+        id: AttributeId,
+    ) -> Result<(), AllocationError> {
+        self.can_decrease(id)?;
+        let lowered_rank = self.proposed_rank(id) - 1;
+        let dependent = dependent_skills(catalog, &self.proposed_skills(), id, lowered_rank);
+        if !dependent.is_empty() {
+            return Err(AllocationError::AttributeRequiredBySkills {
+                attribute: id,
+                dependent,
+            });
+        }
+        Ok(())
+    }
+
+    pub(crate) fn can_buy_skill(
+        &self,
+        catalog: &Skills,
+        skill: ContentId,
+    ) -> Result<(), AllocationError> {
+        let gate = next_rank_gate(
+            catalog,
+            &self.proposed_skills(),
+            &self.proposed_ranks(),
+            self.projected_level,
+            skill,
+        );
+        if gate.is_eligible() {
+            Ok(())
+        } else {
+            Err(AllocationError::SkillPurchaseBlocked {
+                skill,
+                blockers: gate.blockers,
+            })
+        }
+    }
+
+    pub(crate) fn can_undo_skill(
+        &self,
+        catalog: &Skills,
+        skill: ContentId,
+    ) -> Result<(), AllocationError> {
+        if self.added_skill_ranks(skill) == 0 {
+            return Err(AllocationError::NoDraftSkillIncrease(skill));
+        }
+        let proposed = self.proposed_skills();
+        let stranded = stranded_skills_after_removal(catalog, &proposed, skill);
+        if !stranded.is_empty() {
+            return Err(AllocationError::SkillRemovalStrandsPerks { skill, stranded });
+        }
+        let next_rank = proposed.rank(skill).saturating_sub(1);
+        let prospective = proposed.with_rank(skill, next_rank);
+        validate_learned_build(
+            catalog,
+            &prospective,
+            &self.proposed_ranks(),
+            self.projected_level,
+        )
+        .map_err(AllocationError::InvalidSkillBuild)?;
+        Ok(())
+    }
+
     pub(crate) fn can_spend_any(&self) -> bool {
         self.remaining_points() > 0
             && AttributeId::VARIANTS
                 .iter()
                 .any(|&id| self.proposed_rank(id) < MAX_RANK)
+    }
+
+    pub(crate) fn can_spend_any_skill(&self, catalog: &Skills) -> bool {
+        self.remaining_skill_points() > 0
+            && catalog
+                .ids()
+                .any(|id| self.can_buy_skill(catalog, id).is_ok())
     }
 
     pub(crate) fn increase(&mut self, id: AttributeId) -> Result<(), AllocationError> {
@@ -826,11 +1179,60 @@ impl AttributeAllocationDraft {
         Ok(())
     }
 
-    /// Discard all increases made in this draft and restore the full budget
-    /// for the night without refunding previously confirmed ranks.
+    /// Undo one draft point of `id`, refusing if any confirmed or proposed
+    /// perk depends on that rank. On error, both tabs stay unchanged.
+    pub(crate) fn decrease_with_skills(
+        &mut self,
+        catalog: &Skills,
+        id: AttributeId,
+    ) -> Result<(), AllocationError> {
+        self.can_decrease_with_skills(catalog, id)?;
+        self.increases[usize::from(id)] -= 1;
+        self.spent_points -= 1;
+        Ok(())
+    }
+
+    /// Spend one skill point on the next rank of `skill`. Consumes no
+    /// attribute points and leaves both tabs unchanged if blocked.
+    pub(crate) fn buy_skill(
+        &mut self,
+        catalog: &Skills,
+        skill: ContentId,
+    ) -> Result<(), AllocationError> {
+        self.can_buy_skill(catalog, skill)?;
+        let entry = self.skill_increases.entry(skill).or_insert(0);
+        *entry += 1;
+        self.spent_skill_points += 1;
+        Ok(())
+    }
+
+    /// Undo one draft rank of `skill` and refund one skill point. Refuses
+    /// previously confirmed ranks and removals that would strand perks.
+    pub(crate) fn undo_skill(
+        &mut self,
+        catalog: &Skills,
+        skill: ContentId,
+    ) -> Result<(), AllocationError> {
+        self.can_undo_skill(catalog, skill)?;
+        let entry = self
+            .skill_increases
+            .get_mut(&skill)
+            .expect("can_undo_skill confirmed a draft increase exists");
+        *entry -= 1;
+        if *entry == 0 {
+            self.skill_increases.remove(&skill);
+        }
+        self.spent_skill_points -= 1;
+        Ok(())
+    }
+
+    /// Discard all increases made on both tabs and restore both full projected
+    /// balances without refunding previously confirmed ranks.
     pub(crate) fn reset(&mut self) {
         self.increases = [0; AttributeId::VARIANTS.len()];
         self.spent_points = 0;
+        self.skill_increases.clear();
+        self.spent_skill_points = 0;
     }
 
     /// Permanent derived effects at the starting ranks (meal-free).
@@ -870,28 +1272,75 @@ impl AttributeAllocationDraft {
         })
     }
 
-    /// Confirm the draft as it stands, banking any remaining balance.
+    /// Confirm an attribute-only draft as it stands, banking any remaining
+    /// balance. Use [`Self::confirm_with_skills`] when skill ranks are proposed.
     pub(crate) fn confirm(self) -> ValidatedAllocation {
+        assert_eq!(
+            self.spent_skill_points, 0,
+            "drafts with skill increases must confirm via confirm_with_skills"
+        );
         validate_increases(&self.starting, self.available_points, self.increases)
             .expect("draft invariants enforce rank caps and available budget")
     }
 
-    /// Discard every proposed increase and bank the full projected balance.
+    /// Validate and confirm both tabs together against `catalog`, banking any
+    /// remaining attribute and skill balances.
+    pub(crate) fn confirm_with_skills(
+        self,
+        catalog: &Skills,
+    ) -> Result<ValidatedAllocation, AllocationError> {
+        let mut validated =
+            validate_increases(&self.starting, self.available_points, self.increases)?;
+        let skills = self.proposed_skills();
+        validated.skills = skills;
+        validated.projected_level = self.projected_level;
+        validated.remaining_skill_points = self.remaining_skill_points();
+        validated.spent_skill_points = self.spent_skill_points;
+        validated.validate_against_with_skills(
+            catalog,
+            &self.starting,
+            self.available_points,
+            &self.starting_skills,
+            self.projected_level,
+        )?;
+        Ok(validated)
+    }
+
+    /// Discard every proposed increase on both tabs and bank both full
+    /// projected balances.
     pub(crate) fn spend_later(self) -> ValidatedAllocation {
         ValidatedAllocation {
             ranks: self.starting,
             remaining_points: self.available_points,
             spent_points: 0,
+            skills: self.starting_skills,
+            projected_level: self.projected_level,
+            remaining_skill_points: self.available_skill_points,
+            spent_skill_points: 0,
         }
     }
 
-    /// Resolve the draft into a sleep-authorizing allocation, or `None` when
-    /// the player cancels.
+    /// Resolve an attribute-only draft into a sleep-authorizing allocation, or
+    /// `None` when the player cancels.
     pub(crate) fn resolve(self, outcome: AllocationOutcome) -> Option<ValidatedAllocation> {
         match outcome {
             AllocationOutcome::Confirm => Some(self.confirm()),
             AllocationOutcome::SpendLater => Some(self.spend_later()),
             AllocationOutcome::Cancel => None,
+        }
+    }
+
+    /// Resolve a shared attribute-and-skill draft into a sleep-authorizing
+    /// allocation, or `Ok(None)` when the player cancels.
+    pub(crate) fn resolve_with_skills(
+        self,
+        catalog: &Skills,
+        outcome: AllocationOutcome,
+    ) -> Result<Option<ValidatedAllocation>, AllocationError> {
+        match outcome {
+            AllocationOutcome::Confirm => self.confirm_with_skills(catalog).map(Some),
+            AllocationOutcome::SpendLater => Ok(Some(self.spend_later())),
+            AllocationOutcome::Cancel => Ok(None),
         }
     }
 }
@@ -2139,5 +2588,400 @@ mod tests {
                 vitality_preview.after.uumma_per_second
             )
         );
+    }
+
+    fn skill_id(name: &str) -> ContentId {
+        ContentId::new(name)
+    }
+
+    fn mystic_ranks() -> AttributeRanks {
+        use crate::content::{test_backgrounds, test_items, test_powers, test_recipes};
+
+        test_backgrounds()
+            .starting_state(
+                BackgroundId::Mystic,
+                test_items(),
+                test_powers(),
+                test_recipes(),
+            )
+            .ranks
+    }
+
+    fn required_attribute(
+        catalog: &Skills,
+        skill: ContentId,
+        rank: usize,
+        attribute: AttributeId,
+    ) -> u8 {
+        catalog.get(skill).expect("skill exists in catalog").ranks[rank - 1]
+            .requirements
+            .iter()
+            .find(|req| req.attribute == attribute)
+            .expect("requirement exists on skill rank")
+            .minimum
+    }
+
+    #[test]
+    fn shared_draft_walks_mystic_from_banked_point_to_hybrid_without_spending_attributes() {
+        use crate::content::test_skills;
+
+        let catalog = test_skills();
+        let concentration = skill_id("concentration");
+        let battlemage = skill_id("battlemage");
+        let starting = mystic_ranks();
+        let str_needed = required_attribute(catalog, battlemage, 1, AttributeId::Strength);
+        let str_gap = u32::from(str_needed.saturating_sub(starting.rank(AttributeId::Strength)));
+        assert!(str_gap > 0, "Mystic must need Strength for Battlemage");
+
+        // At level 2, choosing Spend Later banks the first skill point and all attribute points.
+        let level_2 = Level::new(2).expect("valid level");
+        let initial_attr_budget = str_gap + 2;
+        let first_night = AttributeAllocationDraft::new_with_skills(
+            starting.clone(),
+            initial_attr_budget,
+            SkillRanks::default(),
+            level_2,
+            catalog,
+        )
+        .expect("valid level 2 draft");
+        assert_eq!(first_night.available_skill_points(), 1);
+        let banked = first_night
+            .resolve_with_skills(catalog, AllocationOutcome::SpendLater)
+            .expect("spend later succeeds")
+            .expect("spend later authorizes sleep");
+        assert_eq!(banked.remaining_points(), initial_attr_budget);
+        assert_eq!(banked.remaining_skill_points(), 1);
+        assert_eq!(banked.skills(), &SkillRanks::default());
+
+        // Project an even level rest (level 4 grants 2 total skill points).
+        let level_4 = Level::new(4).expect("valid projected level");
+        let mut draft = AttributeAllocationDraft::new_with_skills(
+            banked.ranks().clone(),
+            banked.remaining_points(),
+            banked.skills().clone(),
+            level_4,
+            catalog,
+        )
+        .expect("valid projected level draft");
+        assert_eq!(draft.projected_level(), level_4);
+        assert_eq!(draft.available_skill_points(), 2);
+
+        // Buy Concentration from the Powers side; no attribute points are consumed.
+        draft
+            .buy_skill(catalog, concentration)
+            .expect("buy concentration");
+        assert_eq!(draft.remaining_skill_points(), 1);
+        assert_eq!(draft.remaining_points(), initial_attr_budget);
+
+        // Battlemage is connected but blocked by missing Strength; both tabs stay unchanged.
+        let before_invalid = draft.clone();
+        let err = draft
+            .buy_skill(catalog, battlemage)
+            .expect_err("battlemage needs Strength");
+        assert!(matches!(
+            &err,
+            AllocationError::SkillPurchaseBlocked { skill, blockers }
+                if *skill == battlemage
+                    && blockers.iter().any(|b| matches!(
+                        b,
+                        SkillViolation::MissingAttribute {
+                            attribute: AttributeId::Strength,
+                            required,
+                            ..
+                        } if *required == str_needed
+                    ))
+        ));
+        assert_eq!(
+            draft, before_invalid,
+            "invalid edit leaves both tabs unchanged"
+        );
+
+        // Raise Strength just enough on Attributes, then buy Battlemage on Skills.
+        for _ in 0..str_gap {
+            draft
+                .increase(AttributeId::Strength)
+                .expect("raise Strength");
+        }
+        assert_eq!(draft.remaining_points(), initial_attr_budget - str_gap);
+        draft
+            .buy_skill(catalog, battlemage)
+            .expect("buy battlemage after raising Strength");
+        assert_eq!(draft.remaining_skill_points(), 0);
+        assert_eq!(
+            draft.remaining_points(),
+            initial_attr_budget - str_gap,
+            "skill purchase consumes zero attribute points"
+        );
+        assert_eq!(draft.proposed_skill_rank(concentration), 1);
+        assert_eq!(draft.proposed_skill_rank(battlemage), 1);
+
+        let confirmed = draft
+            .confirm_with_skills(catalog)
+            .expect("confirm valid hybrid draft");
+        assert_eq!(
+            confirmed.validate_against_with_skills(
+                catalog,
+                &starting,
+                initial_attr_budget,
+                &SkillRanks::default(),
+                level_4,
+            ),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn shared_draft_blocks_required_attribute_and_only_route_undo_until_second_route_exists() {
+        use crate::content::test_skills;
+
+        let catalog = test_skills();
+        let concentration = skill_id("concentration");
+        let battlemage = skill_id("battlemage");
+        let wide_sweep = skill_id("wide_sweep");
+        let starting = mystic_ranks();
+        let str_needed = required_attribute(catalog, battlemage, 1, AttributeId::Strength);
+        let str_gap = u32::from(str_needed.saturating_sub(starting.rank(AttributeId::Strength)));
+        let level_6 = Level::new(6).expect("valid level"); // 3 skill points
+
+        let mut draft = AttributeAllocationDraft::new_with_skills(
+            starting,
+            str_gap,
+            SkillRanks::default(),
+            level_6,
+            catalog,
+        )
+        .expect("valid draft");
+        for _ in 0..str_gap {
+            draft
+                .increase(AttributeId::Strength)
+                .expect("raise Strength");
+        }
+        draft
+            .buy_skill(catalog, concentration)
+            .expect("buy concentration");
+        draft
+            .buy_skill(catalog, battlemage)
+            .expect("buy battlemage");
+
+        // Blocking Strength undo names Battlemage and leaves both tabs unchanged.
+        let snapshot = draft.clone();
+        assert_eq!(
+            draft.decrease_with_skills(catalog, AttributeId::Strength),
+            Err(AllocationError::AttributeRequiredBySkills {
+                attribute: AttributeId::Strength,
+                dependent: vec![battlemage],
+            })
+        );
+        assert_eq!(draft, snapshot);
+
+        // Blocking the only route undo names Battlemage and leaves both tabs unchanged.
+        assert_eq!(
+            draft.undo_skill(catalog, concentration),
+            Err(AllocationError::SkillRemovalStrandsPerks {
+                skill: concentration,
+                stranded: vec![battlemage],
+            })
+        );
+        assert_eq!(draft, snapshot);
+
+        // Completing a second route (Wide Sweep) allows undoing Concentration and refunds 1 point.
+        draft
+            .buy_skill(catalog, wide_sweep)
+            .expect("buy wide_sweep as second route");
+        assert_eq!(draft.remaining_skill_points(), 0);
+        draft
+            .undo_skill(catalog, concentration)
+            .expect("undo concentration once second route exists");
+        assert_eq!(draft.proposed_skill_rank(concentration), 0);
+        assert_eq!(draft.proposed_skill_rank(battlemage), 1);
+        assert_eq!(draft.proposed_skill_rank(wide_sweep), 1);
+        assert_eq!(draft.remaining_skill_points(), 1);
+        assert_eq!(draft.spent_skill_points(), 2);
+
+        // Strength is still required by Battlemage (and Wide Sweep if lowered enough).
+        let after_second_route = draft.clone();
+        let str_err = draft
+            .decrease_with_skills(catalog, AttributeId::Strength)
+            .expect_err("Strength still required by battlemage");
+        assert!(matches!(
+            str_err,
+            AllocationError::AttributeRequiredBySkills {
+                attribute: AttributeId::Strength,
+                ref dependent,
+            } if dependent.contains(&battlemage)
+        ));
+        assert_eq!(draft, after_second_route);
+    }
+
+    #[test]
+    fn shared_draft_covers_upgrade_partial_confirm_unspendable_reset_spend_later_and_cancel() {
+        use crate::content::test_skills;
+
+        let catalog = test_skills();
+        let concentration = skill_id("concentration");
+        let confirmed_skills = SkillRanks::default().with_rank(concentration, 1);
+        let starting = mystic_ranks();
+        // Level 6 earns 3 points total; 1 is already spent on confirmed Concentration rank 1.
+        let level_6 = Level::new(6).expect("valid level");
+
+        let mut draft = AttributeAllocationDraft::new_with_skills(
+            starting.clone(),
+            3,
+            confirmed_skills.clone(),
+            level_6,
+            catalog,
+        )
+        .expect("valid upgrade draft");
+        assert_eq!(draft.available_skill_points(), 2);
+
+        // Previously confirmed ranks cannot be undone.
+        assert_eq!(
+            draft.undo_skill(catalog, concentration),
+            Err(AllocationError::NoDraftSkillIncrease(concentration))
+        );
+
+        // Upgrade Concentration to rank 2 and raise Vitality, then verify Reset All.
+        draft
+            .buy_skill(catalog, concentration)
+            .expect("upgrade concentration to rank 2");
+        draft
+            .increase(AttributeId::Vitality)
+            .expect("increase vitality");
+        assert_eq!(draft.proposed_skill_rank(concentration), 2);
+        assert_eq!(draft.remaining_skill_points(), 1);
+        assert_eq!(draft.remaining_points(), 2);
+        assert!(draft.has_changes());
+
+        let mut reset_draft = draft.clone();
+        reset_draft.reset();
+        assert_eq!(reset_draft.proposed_ranks(), starting);
+        assert_eq!(reset_draft.proposed_skills(), confirmed_skills);
+        assert_eq!(reset_draft.remaining_points(), 3);
+        assert_eq!(reset_draft.remaining_skill_points(), 2);
+        assert!(!reset_draft.has_changes());
+
+        // Spend Later discards both tabs' edits and banks both full projected balances.
+        let deferred = draft
+            .clone()
+            .resolve_with_skills(catalog, AllocationOutcome::SpendLater)
+            .expect("spend later succeeds")
+            .expect("spend later authorizes sleep");
+        assert_eq!(deferred.ranks(), &starting);
+        assert_eq!(deferred.skills(), &confirmed_skills);
+        assert_eq!(deferred.remaining_points(), 3);
+        assert_eq!(deferred.remaining_skill_points(), 2);
+        assert_eq!(deferred.spent_points(), 0);
+        assert_eq!(deferred.spent_skill_points(), 0);
+
+        // Cancel authorizes nothing.
+        assert_eq!(
+            draft
+                .clone()
+                .resolve_with_skills(catalog, AllocationOutcome::Cancel),
+            Ok(None)
+        );
+
+        // Partial confirm persists both upgrades and banks both remainders.
+        let confirmed = draft
+            .resolve_with_skills(catalog, AllocationOutcome::Confirm)
+            .expect("confirm succeeds")
+            .expect("confirm authorizes sleep");
+        assert_eq!(confirmed.skills().rank(concentration), 2);
+        assert_eq!(confirmed.remaining_skill_points(), 1);
+        assert_eq!(confirmed.spent_skill_points(), 1);
+        assert_eq!(confirmed.remaining_points(), 2);
+        assert_eq!(confirmed.spent_points(), 1);
+
+        // Unspendable skill balance: low attributes block every entry perk.
+        let low_attrs = AttributeRanks::from_array([MIN_RANK; AttributeId::VARIANTS.len()]);
+        let unspendable = AttributeAllocationDraft::new_with_skills(
+            low_attrs.clone(),
+            0,
+            SkillRanks::default(),
+            Level::new(4).expect("valid level"),
+            catalog,
+        )
+        .expect("valid unspendable draft");
+        assert!(!unspendable.can_spend_any_skill(catalog));
+        let banked = unspendable
+            .confirm_with_skills(catalog)
+            .expect("unspendable balance can still confirm");
+        assert_eq!(banked.remaining_skill_points(), 2);
+        assert_eq!(banked.spent_skill_points(), 0);
+    }
+
+    #[test]
+    fn shared_draft_validation_rejects_stale_or_inconsistent_proposals() {
+        use crate::content::test_skills;
+
+        let catalog = test_skills();
+        let concentration = skill_id("concentration");
+        let starting = mystic_ranks();
+        let level_4 = Level::new(4).expect("valid level");
+        let mut draft = AttributeAllocationDraft::new_with_skills(
+            starting.clone(),
+            2,
+            SkillRanks::default(),
+            level_4,
+            catalog,
+        )
+        .expect("valid draft");
+        draft
+            .buy_skill(catalog, concentration)
+            .expect("buy concentration");
+        let proposal = draft
+            .confirm_with_skills(catalog)
+            .expect("confirm valid draft");
+
+        // Wrong projected level.
+        assert_eq!(
+            proposal.validate_against_with_skills(
+                catalog,
+                &starting,
+                2,
+                &SkillRanks::default(),
+                Level::new(6).expect("valid level"),
+            ),
+            Err(AllocationError::LevelMismatch {
+                expected: Level::new(6).expect("valid level"),
+                actual: level_4,
+            })
+        );
+
+        // Live confirmed skill rank advanced past the proposal.
+        let live_skills = SkillRanks::default().with_rank(concentration, 2);
+        assert_eq!(
+            proposal.validate_against_with_skills(catalog, &starting, 2, &live_skills, level_4),
+            Err(AllocationError::SkillBelowStartingRank {
+                skill: concentration,
+                starting: 2,
+                proposed: 1,
+            })
+        );
+
+        // Live confirmed skill already contains the proposed rank -> budget mismatch.
+        let already_learned = SkillRanks::default().with_rank(concentration, 1);
+        assert_eq!(
+            proposal.validate_against_with_skills(catalog, &starting, 2, &already_learned, level_4),
+            Err(AllocationError::SkillBudgetMismatch {
+                expected_remaining: 1,
+                expected_spent: 0,
+                actual_remaining: 1,
+                actual_spent: 1,
+            })
+        );
+
+        // Starting draft with an unknown skill is rejected immediately.
+        let invalid_starting = SkillRanks::default().with_rank(skill_id("missing_perk"), 1);
+        assert!(matches!(
+            AttributeAllocationDraft::new_with_skills(
+                starting,
+                2,
+                invalid_starting,
+                level_4,
+                catalog,
+            ),
+            Err(AllocationError::InvalidSkillBuild(_))
+        ));
     }
 }
