@@ -56,6 +56,9 @@ they become spendable at the next successful sleep
 The banner therefore reports the points newly earned by that award —
 distinct from the banked balances the Character tab shows —
 and directs the player to rest at a bed to spend them.
+When the sleep that granted the level already spent those points,
+the banner still celebrates the level
+but prompts no second rest for a balance that is already gone.
 The Character tab repeats that direction while points are banked,
 and neither message is supplementary tutorial help
 that a tips preference can switch off.

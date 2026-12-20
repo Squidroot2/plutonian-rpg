@@ -33,6 +33,11 @@ tab is read-only between rests:
 it shows their level, banked unspent points, and each attribute's
 confirmed rank and effects for inspection,
 and no input there spends points.
+Selecting an attribute there — by hovering or clicking with the
+mouse, or with Menu Up and Menu Down — shows what it governs,
+its confirmed effects, and a read-only preview of its next rank;
+a capped attribute explains that it cannot increase further.
+Reading a preview never changes live ranks or balances.
   A confirmed allocation takes effect when the chosen sleep commits,
 not when a preview is edited.
   See the

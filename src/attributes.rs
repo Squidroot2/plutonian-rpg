@@ -3,6 +3,7 @@ use crate::{
     GameState,
     combat::{CombatSystems, Dead, Defense, Health, HealthRecovery, Uumma},
     content::{ContentId, Skills},
+    controls::Keybinds,
     experience::{Experience, ExperienceUpdates},
     food::Meal,
     inventory::HECTOGRAMS_PER_KILOGRAM,
@@ -14,11 +15,11 @@ use crate::{
     },
     ui::{
         format_weight_kg,
-        menu_ui::{MenuTab, PlayerMenu},
+        menu_ui::{MenuTab, PlayerMenu, SELECTED, menu_direction, scroll_row_into_view},
     },
 };
 use az::CheckedAs;
-use bevy::{ecs::query::QueryData, prelude::*};
+use bevy::{ecs::query::QueryData, prelude::*, ui::UiGlobalTransform};
 use std::collections::BTreeMap;
 use strum::VariantArray;
 
@@ -1362,9 +1363,12 @@ impl Plugin for AttributesPlugin {
             )
             .add_systems(
                 Update,
-                refresh_character
-                    .after(AttributeUpdates)
-                    .after(ExperienceUpdates),
+                (
+                    refresh_character
+                        .after(AttributeUpdates)
+                        .after(ExperienceUpdates),
+                    sync_character_details.after(refresh_character),
+                ),
             );
     }
 }
@@ -1506,6 +1510,7 @@ const TABLE_BORDER_COLOR: Color = Color::srgba(0.50, 0.65, 0.78, 0.20);
 enum CharacterText {
     Name,
     Progress,
+    RestReminder,
     Background,
     AttributeName(AttributeId),
     AttributeRank(AttributeId),
@@ -1514,123 +1519,335 @@ enum CharacterText {
 #[derive(Component)]
 struct AttributeDetails(AttributeId);
 
+#[derive(Component)]
+pub(crate) struct AttributeRow(AttributeId);
+
+#[derive(Component)]
+pub(crate) struct CharacterListPane;
+
+/// Keyboard and pointer inspection state for the read-only Character tab.
+///
+/// The selected attribute is the one keyboard navigation has chosen; the
+/// hovered attribute (if any) is the one under the pointer. Details are
+/// shown for either, so mouse and keyboard users reach the same
+/// information. Initialized by the player menu plugin, which owns menu
+/// navigation; the character systems tolerate its absence in tests that
+/// register only this plugin.
+#[derive(Resource)]
+pub(crate) struct CharacterInspection {
+    pub(crate) selected: AttributeId,
+    pub(crate) hovered: Option<AttributeId>,
+}
+
+impl Default for CharacterInspection {
+    fn default() -> Self {
+        Self {
+            selected: AttributeId::Vitality,
+            hovered: None,
+        }
+    }
+}
+
+impl CharacterInspection {
+    /// Move the keyboard selection one attribute in `direction`, clamped
+    /// at the first and last attribute.
+    fn step(&mut self, direction: isize) {
+        let variants = AttributeId::VARIANTS;
+        let index = usize::from(self.selected);
+        let next = if direction > 0 {
+            (index + 1).min(variants.len() - 1)
+        } else {
+            index.saturating_sub(1)
+        };
+        self.selected = variants[next];
+    }
+}
+
+/// The banked attribute-point balance as a label, with singular grammar.
+pub(crate) fn unspent_points_label(unspent: u32) -> String {
+    if unspent == 1 {
+        "1 unspent point".to_string()
+    } else {
+        format!("{unspent} unspent points")
+    }
+}
+
+/// Whether every attribute already sits at the maximum rank, so no banked
+/// point can ever be spent.
+pub(crate) fn all_attributes_capped(ranks: &AttributeRanks) -> bool {
+    AttributeId::VARIANTS
+        .iter()
+        .all(|&id| ranks.rank(id) >= MAX_RANK)
+}
+
+/// Ordinary gameplay feedback (never tutorial-gated) shown on the Character
+/// tab while points are banked: where to spend them, or why they cannot be
+/// spent. Empty when the balance is zero.
+fn rest_reminder(ranks: &AttributeRanks, unspent: u32) -> String {
+    if unspent == 0 {
+        return String::new();
+    }
+    let label = unspent_points_label(unspent);
+    if all_attributes_capped(ranks) {
+        format!("{label} banked — all attributes are at maximum rank ({MAX_RANK})")
+    } else {
+        format!("{label} banked — rest at a bed to spend them")
+    }
+}
+
+/// Read-only inspection text for one attribute: what it governs, its
+/// confirmed effects, and the effects of its next rank. A capped attribute
+/// explains the cap instead of a preview. Computing the preview never
+/// mutates the ranks it reads.
+fn describe_inspection(ranks: &AttributeRanks, id: AttributeId) -> String {
+    let rank = ranks.rank(id);
+    let next = if rank >= MAX_RANK {
+        format!("Maximum rank ({MAX_RANK}) — cannot increase further")
+    } else {
+        let next = ranks.clone().with_rank(id, rank + 1);
+        format!("Next rank: {}", next.effects().describe(id))
+    };
+    format!(
+        "{}\n{}\n{}",
+        id.purpose(),
+        ranks.effects().describe(id),
+        next
+    )
+}
+
+/// Move the Character tab's keyboard selection with Menu Up / Menu Down
+/// and scroll the selected row into view. Registered by the player menu
+/// plugin alongside the Powers tab navigation.
+pub(crate) fn navigate_character(
+    keys: Res<ButtonInput<KeyCode>>,
+    bindings: Res<Keybinds>,
+    mut inspection: ResMut<CharacterInspection>,
+    mut panes: Query<
+        (&ComputedNode, &UiGlobalTransform, &mut ScrollPosition),
+        With<CharacterListPane>,
+    >,
+    rows: Query<(&AttributeRow, &ComputedNode, &UiGlobalTransform)>,
+) {
+    let direction = menu_direction(&bindings, &keys);
+    if direction == 0 {
+        return;
+    }
+    inspection.step(direction);
+    let selected = inspection.selected;
+    let Ok((list, list_transform, mut scroll)) = panes.single_mut() else {
+        return;
+    };
+    if let Some((_, row, row_transform)) = rows.iter().find(|(row, _, _)| row.0 == selected) {
+        scroll_row_into_view(list, list_transform, &mut scroll, row, row_transform);
+    }
+}
+
 pub(crate) fn spawn_character(page: &mut ChildSpawnerCommands) {
     use crate::{
         ui::menu_ui,
         ui::{mono_text_style, text_style},
     };
 
-    page.spawn(menu_ui::scroll_pane(MenuTab::Character, percent(100)))
-        .with_children(|pane| {
-            pane.spawn((CharacterText::Name, Text::default(), text_style(18.0)));
-            pane.spawn((CharacterText::Progress, Text::default(), text_style(18.0)));
-            pane.spawn((CharacterText::Background, Text::default(), text_style(18.0)));
-            pane.spawn((
-                Node {
-                    flex_direction: FlexDirection::Column,
-                    width: percent(100),
-                    margin: UiRect::top(px(8)),
-                    border: UiRect::all(px(1)),
-                    ..default()
-                },
-                BorderColor::all(TABLE_BORDER_COLOR),
-            ))
-            .with_children(|table| {
-                for (index, id) in AttributeId::VARIANTS.iter().enumerate() {
-                    let bottom_border = if index + 1 < AttributeId::VARIANTS.len() {
-                        UiRect::bottom(px(1))
-                    } else {
-                        UiRect::ZERO
-                    };
-                    table
-                        .spawn((
+    page.spawn((
+        menu_ui::scroll_pane(MenuTab::Character, percent(100)),
+        CharacterListPane,
+    ))
+    .with_children(|pane| {
+        pane.spawn((CharacterText::Name, Text::default(), text_style(18.0)));
+        pane.spawn((CharacterText::Progress, Text::default(), text_style(18.0)));
+        pane.spawn((
+            CharacterText::RestReminder,
+            Text::default(),
+            text_style(16.0),
+        ));
+        pane.spawn((CharacterText::Background, Text::default(), text_style(18.0)));
+        pane.spawn((
+            Node {
+                flex_direction: FlexDirection::Column,
+                width: percent(100),
+                margin: UiRect::top(px(8)),
+                border: UiRect::all(px(1)),
+                ..default()
+            },
+            BorderColor::all(TABLE_BORDER_COLOR),
+        ))
+        .with_children(|table| {
+            for (index, id) in AttributeId::VARIANTS.iter().enumerate() {
+                let bottom_border = if index + 1 < AttributeId::VARIANTS.len() {
+                    UiRect::bottom(px(1))
+                } else {
+                    UiRect::ZERO
+                };
+                table
+                    .spawn((
+                        AttributeRow(*id),
+                        Node {
+                            width: percent(100),
+                            align_items: AlignItems::Center,
+                            column_gap: px(16),
+                            padding: UiRect::axes(px(10), px(6)),
+                            border: bottom_border,
+                            ..default()
+                        },
+                        BorderColor::all(TABLE_BORDER_COLOR),
+                        BackgroundColor(Color::NONE),
+                    ))
+                    .observe(hover_attribute)
+                    .observe(unhover_attribute)
+                    .observe(select_attribute_row)
+                    .with_children(|row| {
+                        row.spawn((
+                            CharacterText::AttributeName(*id),
+                            Text::new(id.name()),
+                            text_style(15.0),
                             Node {
-                                width: percent(100),
-                                align_items: AlignItems::Center,
-                                column_gap: px(16),
-                                padding: UiRect::axes(px(10), px(6)),
-                                border: bottom_border,
+                                width: px(ATTRIBUTE_NAME_WIDTH_PX),
+                                flex_shrink: 0.0,
                                 ..default()
                             },
-                            BorderColor::all(TABLE_BORDER_COLOR),
                         ))
-                        .with_children(|row| {
-                            row.spawn((
-                                CharacterText::AttributeName(*id),
-                                Text::new(id.name()),
-                                text_style(15.0),
-                                Node {
-                                    width: px(ATTRIBUTE_NAME_WIDTH_PX),
-                                    flex_shrink: 0.0,
-                                    ..default()
-                                },
-                            ))
-                            .observe(show_attribute_details)
-                            .observe(hide_attribute_details);
-                            row.spawn((
-                                CharacterText::AttributeRank(*id),
-                                Text::default(),
-                                mono_text_style(15.0),
-                                TextLayout::justify(Justify::Right),
-                                Node {
-                                    width: px(ATTRIBUTE_RANK_WIDTH_PX),
-                                    flex_shrink: 0.0,
-                                    ..default()
-                                },
-                            ))
-                            .observe(show_attribute_details)
-                            .observe(hide_attribute_details);
-                            row.spawn((
-                                AttributeDetails(*id),
-                                Text::new(""),
-                                text_style(13.0),
-                                Node {
-                                    flex_grow: 1.0,
-                                    min_width: px(0),
-                                    ..default()
-                                },
-                                Visibility::Hidden,
-                                Pickable::IGNORE,
-                            ));
-                        });
-                }
-            });
+                        .observe(hover_attribute)
+                        .observe(unhover_attribute)
+                        .observe(select_attribute_row);
+                        row.spawn((
+                            CharacterText::AttributeRank(*id),
+                            Text::default(),
+                            mono_text_style(15.0),
+                            TextLayout::justify(Justify::Right),
+                            Node {
+                                width: px(ATTRIBUTE_RANK_WIDTH_PX),
+                                flex_shrink: 0.0,
+                                ..default()
+                            },
+                        ))
+                        .observe(hover_attribute)
+                        .observe(unhover_attribute)
+                        .observe(select_attribute_row);
+                        row.spawn((
+                            AttributeDetails(*id),
+                            Text::new(""),
+                            text_style(13.0),
+                            Node {
+                                flex_grow: 1.0,
+                                min_width: px(0),
+                                ..default()
+                            },
+                            Visibility::Hidden,
+                            Pickable::IGNORE,
+                        ));
+                    });
+            }
         });
+    });
 }
 
-fn show_attribute_details(
-    over: On<PointerOver>,
-    labels: Query<&CharacterText>,
-    ranks: Single<&AttributeRanks, With<Player>>,
-    mut details: Query<(&AttributeDetails, &mut Text, &mut Visibility)>,
-) {
-    let Ok(CharacterText::AttributeName(id) | CharacterText::AttributeRank(id)) =
-        labels.get(over.entity)
-    else {
-        return;
-    };
-    for (detail, mut text, mut visibility) in &mut details {
-        if detail.0 == *id {
-            text.0 = ranks.effects().describe(*id);
-            *visibility = Visibility::Visible;
-        }
+/// Resolve the attribute a pointer event belongs to, whether it landed on
+/// the row itself or on its name or rank text.
+fn inspection_attribute(
+    entity: Entity,
+    rows: &Query<&AttributeRow>,
+    labels: &Query<&CharacterText>,
+) -> Option<AttributeId> {
+    if let Ok(row) = rows.get(entity) {
+        return Some(row.0);
+    }
+    match labels.get(entity) {
+        Ok(CharacterText::AttributeName(id) | CharacterText::AttributeRank(id)) => Some(*id),
+        _ => None,
     }
 }
 
-fn hide_attribute_details(
-    out: On<PointerOut>,
+fn hover_attribute(
+    over: On<PointerOver>,
+    rows: Query<&AttributeRow>,
     labels: Query<&CharacterText>,
-    mut details: Query<(&AttributeDetails, &mut Visibility)>,
+    inspection: Option<ResMut<CharacterInspection>>,
 ) {
-    let Ok(CharacterText::AttributeName(id) | CharacterText::AttributeRank(id)) =
-        labels.get(out.entity)
+    let (Some(id), Some(mut inspection)) = (
+        inspection_attribute(over.entity, &rows, &labels),
+        inspection,
+    ) else {
+        return;
+    };
+    inspection.hovered = Some(id);
+}
+
+fn unhover_attribute(
+    out: On<PointerOut>,
+    rows: Query<&AttributeRow>,
+    labels: Query<&CharacterText>,
+    inspection: Option<ResMut<CharacterInspection>>,
+) {
+    let (Some(id), Some(mut inspection)) =
+        (inspection_attribute(out.entity, &rows, &labels), inspection)
     else {
         return;
     };
-    for (detail, mut visibility) in &mut details {
-        if detail.0 == *id {
-            *visibility = Visibility::Hidden;
+    if inspection.hovered == Some(id) {
+        inspection.hovered = None;
+    }
+}
+
+/// Clicking a row (or its name or rank text) makes it the keyboard-selected
+/// attribute. It spends nothing: the Character tab has no spend control.
+fn select_attribute_row(
+    click: On<PointerClick>,
+    rows: Query<&AttributeRow>,
+    labels: Query<&CharacterText>,
+    menu: Option<Res<PlayerMenu>>,
+    inspection: Option<ResMut<CharacterInspection>>,
+) {
+    if click.button != PointerButton::Primary
+        || menu
+            .as_deref()
+            .is_some_and(|menu| !menu.accepts(MenuTab::Character))
+    {
+        return;
+    }
+    let (Some(id), Some(mut inspection)) = (
+        inspection_attribute(click.entity, &rows, &labels),
+        inspection,
+    ) else {
+        return;
+    };
+    inspection.selected = id;
+}
+
+/// Show inspection details for the hovered and keyboard-selected attributes
+/// and highlight the selected row. Writes are skipped when a value is
+/// already current, so idle frames leave change ticks untouched.
+fn sync_character_details(
+    inspection: Option<Res<CharacterInspection>>,
+    players: Query<&AttributeRanks, With<Player>>,
+    mut details: Query<(&AttributeDetails, &mut Text, &mut Visibility)>,
+    mut rows: Query<(&AttributeRow, &mut BackgroundColor)>,
+) {
+    let Ok(ranks) = players.single() else {
+        return;
+    };
+    let (selected, hovered) = inspection
+        .as_deref()
+        .map(|inspection| (Some(inspection.selected), inspection.hovered))
+        .unwrap_or((None, None));
+    for (detail, mut text, mut visibility) in &mut details {
+        let shown = Some(detail.0) == selected || Some(detail.0) == hovered;
+        // Inherited (not Visible): a shown node must still hide with its
+        // page when the menu closes or another tab is selected.
+        visibility.set_if_neq(if shown {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        });
+        if shown {
+            text.set_if_neq(Text::new(describe_inspection(ranks, detail.0)));
         }
+    }
+    for (row, mut background) in &mut rows {
+        background.set_if_neq(BackgroundColor(if Some(row.0) == selected {
+            SELECTED
+        } else {
+            Color::NONE
+        }));
     }
 }
 
@@ -1666,11 +1883,12 @@ fn refresh_character(
                     |required| format!("{} / {required} XP", xp.0),
                 );
                 format!(
-                    "Level {} | {experience} | {} unspent points",
+                    "Level {} | {experience} | {}",
                     progress.level.get(),
-                    progress.unspent
+                    unspent_points_label(progress.unspent)
                 )
             }
+            CharacterText::RestReminder => rest_reminder(&ranks, progress.unspent),
             CharacterText::Background => {
                 let profession = background
                     .copied()
@@ -2077,7 +2295,8 @@ mod tests {
         app.add_plugins((MinimalPlugins, StatesPlugin, AttributesPlugin))
             .insert_state(GameState::Playing)
             .insert_resource(test_backgrounds())
-            .init_resource::<PlayerMenu>();
+            .init_resource::<PlayerMenu>()
+            .init_resource::<CharacterInspection>();
         let world = app.world_mut();
         world.resource_mut::<PlayerMenu>().show(MenuTab::Character);
         let player = world
@@ -2128,6 +2347,304 @@ mod tests {
                 id.name()
             );
         }
+    }
+
+    fn inspection_details(app: &mut App, id: AttributeId) -> (String, Visibility) {
+        app.world_mut()
+            .query::<(&AttributeDetails, &Text, &Visibility)>()
+            .iter(app.world())
+            .find(|(detail, _, _)| detail.0 == id)
+            .map(|(_, text, visibility)| (text.0.clone(), *visibility))
+            .expect("each attribute has a details node")
+    }
+
+    fn rest_reminder_text(app: &mut App) -> String {
+        app.world_mut()
+            .query::<(&CharacterText, &Text)>()
+            .iter(app.world())
+            .find(|(label, _)| matches!(**label, CharacterText::RestReminder))
+            .map(|(_, text)| text.0.clone())
+            .expect("the Character tab has a rest reminder line")
+    }
+
+    /// The Character reminder names the full banked balance and the bed
+    /// while points can still be spent, stays empty at zero, and explains
+    /// an unspendable balance instead of prompting a useless rest.
+    #[test]
+    fn character_tab_reminder_tracks_the_banked_balance() {
+        use crate::ui::tutorial::TutorialTips;
+
+        let capped = AttributeRanks::from_array([MAX_RANK; AttributeId::VARIANTS.len()]);
+        for (unspent, ranks, expected) in [
+            (0, AttributeRanks::default(), None),
+            (
+                1,
+                AttributeRanks::default(),
+                Some(("1 unspent point", true)),
+            ),
+            (
+                3,
+                AttributeRanks::default(),
+                Some(("3 unspent points", true)),
+            ),
+            (3, capped.clone(), Some(("3 unspent points", false))),
+        ] {
+            let (mut app, _) = character_ui_test_app(unspent, ranks);
+            // The reminder is ordinary feedback: disabling tutorial popups
+            // must never hide it.
+            app.world_mut().insert_resource(TutorialTips::default());
+            app.world_mut()
+                .resource_mut::<TutorialTips>()
+                .set_enabled(false);
+            app.update();
+            let reminder = rest_reminder_text(&mut app);
+            match expected {
+                None => assert!(
+                    reminder.is_empty(),
+                    "no reminder without points, got {reminder:?}"
+                ),
+                Some((label, directs_to_bed)) => {
+                    assert!(
+                        reminder.contains(label),
+                        "reminder must show the full balance {label}, got {reminder:?}"
+                    );
+                    assert_eq!(
+                        reminder.contains("bed"),
+                        directs_to_bed,
+                        "unexpected bed direction in {reminder:?}"
+                    );
+                    if !directs_to_bed {
+                        assert!(
+                            reminder.contains("maximum rank"),
+                            "capped balance must explain the cap, got {reminder:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// The selected attribute's details show its purpose, confirmed effects
+    /// and next-rank preview, a capped attribute explains the cap, and
+    /// reading any of it leaves live ranks and the balance untouched.
+    #[test]
+    fn character_details_preview_next_rank_and_explain_capped_ranks() {
+        let adjusted = AttributeRanks::default().with_rank(AttributeId::Vitality, 14);
+        let (mut app, player) = character_ui_test_app(3, adjusted.clone());
+        let (text, visibility) = inspection_details(&mut app, AttributeId::Vitality);
+        assert_eq!(visibility, Visibility::Inherited);
+        assert!(
+            text.contains(AttributeId::Vitality.purpose()),
+            "details must explain what Vitality governs, got {text:?}"
+        );
+        assert!(
+            text.contains(&adjusted.effects().describe(AttributeId::Vitality)),
+            "details must show confirmed effects, got {text:?}"
+        );
+        let next = adjusted
+            .clone()
+            .with_rank(AttributeId::Vitality, 15)
+            .effects()
+            .describe(AttributeId::Vitality);
+        assert!(
+            text.contains(&format!("Next rank: {next}")),
+            "details must preview the next rank, got {text:?}"
+        );
+        let (strength_text, strength_visibility) =
+            inspection_details(&mut app, AttributeId::Strength);
+        assert_eq!(strength_visibility, Visibility::Hidden);
+        assert_ne!(
+            strength_text,
+            adjusted.effects().describe(AttributeId::Strength)
+        );
+
+        // Hovering another attribute shows its details alongside the selection.
+        app.world_mut()
+            .resource_mut::<CharacterInspection>()
+            .hovered = Some(AttributeId::Strength);
+        app.update();
+        let (_, strength_visibility) = inspection_details(&mut app, AttributeId::Strength);
+        assert_eq!(strength_visibility, Visibility::Inherited);
+        assert_eq!(
+            inspection_details(&mut app, AttributeId::Vitality).1,
+            Visibility::Inherited
+        );
+        let world = app.world();
+        assert_eq!(
+            world.get::<AttributeRanks>(player).expect("ranks"),
+            &adjusted
+        );
+        assert_eq!(
+            world
+                .get::<CharacterProgress>(player)
+                .expect("progress")
+                .unspent,
+            3
+        );
+
+        let capped = AttributeRanks::from_array([MAX_RANK; AttributeId::VARIANTS.len()]);
+        let (mut app, _) = character_ui_test_app(3, capped);
+        let (text, _) = inspection_details(&mut app, AttributeId::Vitality);
+        assert!(
+            text.contains("Maximum rank"),
+            "capped details must explain the cap, got {text:?}"
+        );
+        assert!(
+            !text.contains("Next rank:"),
+            "capped details must not preview a rank, got {text:?}"
+        );
+    }
+
+    /// Keyboard and pointer selection reach the same details, Menu Action
+    /// spends nothing, and no Character tab input changes live progression.
+    #[test]
+    fn character_keyboard_and_pointer_selection_never_spend_points() {
+        use crate::{
+            controls::Keybinds,
+            interaction::pointer_click,
+            player::PlayerName,
+            ui::menu_ui::{PlayerMenu, PlayerMenuPlugin},
+        };
+        use bevy::{
+            camera::NormalizedRenderTarget,
+            ecs::system::RunSystemOnce,
+            input::mouse::AccumulatedMouseScroll,
+            picking::{
+                backend::HitData,
+                pointer::{Location, PointerId},
+            },
+        };
+
+        fn press(app: &mut App, key: KeyCode) {
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .press(key);
+            app.update();
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .reset_all();
+        }
+
+        fn row_entity(app: &mut App, id: AttributeId) -> Entity {
+            app.world_mut()
+                .query::<(Entity, &AttributeRow)>()
+                .iter(app.world())
+                .find(|(_, row)| row.0 == id)
+                .map(|(entity, _)| entity)
+                .expect("each attribute has a row")
+        }
+
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            StatesPlugin,
+            PlayerMenuPlugin,
+            AttributesPlugin,
+        ))
+        .insert_state(GameState::Playing)
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<AccumulatedMouseScroll>()
+        .init_resource::<Keybinds>();
+        let player = {
+            let world = app.world_mut();
+            world.resource_mut::<PlayerMenu>().show(MenuTab::Character);
+            let player = world
+                .spawn((
+                    Player::default(),
+                    PlayerName("Smoke".into()),
+                    CharacterProgress {
+                        level: Level::new(2).expect("valid test level"),
+                        unspent: 2,
+                    },
+                ))
+                .id();
+            world
+                .run_system_once(|mut commands: Commands| {
+                    commands
+                        .spawn(Node::default())
+                        .with_children(spawn_character);
+                })
+                .expect("spawn the Character tab");
+            player
+        };
+        app.update();
+        let selected = |app: &App| app.world().resource::<CharacterInspection>().selected;
+        assert_eq!(selected(&app), AttributeId::Vitality);
+        assert_eq!(
+            inspection_details(&mut app, AttributeId::Vitality).1,
+            Visibility::Inherited
+        );
+
+        press(&mut app, KeyCode::ArrowDown);
+        assert_eq!(selected(&app), AttributeId::Endurance);
+        assert_eq!(
+            inspection_details(&mut app, AttributeId::Endurance).1,
+            Visibility::Inherited
+        );
+        press(&mut app, KeyCode::ArrowUp);
+        press(&mut app, KeyCode::ArrowUp);
+        assert_eq!(selected(&app), AttributeId::Vitality, "selection clamps");
+
+        // Menu Action is inert on the read-only tab.
+        press(&mut app, KeyCode::Enter);
+        press(&mut app, KeyCode::KeyE);
+        assert_eq!(selected(&app), AttributeId::Vitality);
+
+        // Pointer click selects the row; pointer hover reveals its details
+        // without moving the keyboard selection.
+        let charm = row_entity(&mut app, AttributeId::Charm);
+        app.world_mut().trigger(pointer_click(charm));
+        app.update();
+        assert_eq!(selected(&app), AttributeId::Charm);
+        let strength = row_entity(&mut app, AttributeId::Strength);
+        let pointer = || {
+            Pointer::new(
+                PointerId::Mouse,
+                Location {
+                    target: NormalizedRenderTarget::None {
+                        width: 0,
+                        height: 0,
+                    },
+                    position: Vec2::ZERO,
+                },
+            )
+        };
+        app.world_mut().trigger(PointerOver {
+            entity: strength,
+            pointer: pointer(),
+            hit: HitData::new(Entity::PLACEHOLDER, 0.0, None, None),
+        });
+        app.update();
+        assert_eq!(selected(&app), AttributeId::Charm);
+        assert_eq!(
+            app.world().resource::<CharacterInspection>().hovered,
+            Some(AttributeId::Strength)
+        );
+        assert_eq!(
+            inspection_details(&mut app, AttributeId::Strength).1,
+            Visibility::Inherited
+        );
+        app.world_mut().trigger(PointerOut {
+            entity: strength,
+            pointer: pointer(),
+            hit: HitData::new(Entity::PLACEHOLDER, 0.0, None, None),
+        });
+        app.update();
+        assert_eq!(app.world().resource::<CharacterInspection>().hovered, None);
+
+        let world = app.world();
+        assert_eq!(
+            world.get::<AttributeRanks>(player).expect("ranks"),
+            &AttributeRanks::default()
+        );
+        assert_eq!(
+            world
+                .get::<CharacterProgress>(player)
+                .expect("progress")
+                .unspent,
+            2,
+            "no Character tab input may spend points"
+        );
     }
 
     #[test]
