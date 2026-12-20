@@ -172,6 +172,7 @@ impl Plugin for PlayerMenuPlugin {
             .add_systems(
                 PreUpdate,
                 crate::attributes::navigate_character
+                    .after(crate::ui::pause)
                     .run_if(|menu: Res<PlayerMenu>| menu.accepts(MenuTab::Character)),
             )
             .add_systems(

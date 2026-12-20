@@ -1814,17 +1814,35 @@ fn select_attribute_row(
 }
 
 /// Show inspection details for the hovered and keyboard-selected attributes
-/// and highlight the selected row. Writes are skipped when a value is
-/// already current, so idle frames leave change ticks untouched.
+/// and highlight the selected row. Runs only while the Character tab is
+/// open and only when the ranks, the inspection selection, or the menu
+/// changed, so idle frames format nothing; writes are also skipped when a
+/// value is already current.
 fn sync_character_details(
+    menu: Option<Res<PlayerMenu>>,
     inspection: Option<Res<CharacterInspection>>,
-    players: Query<&AttributeRanks, With<Player>>,
+    players: Query<Ref<AttributeRanks>, With<Player>>,
     mut details: Query<(&AttributeDetails, &mut Text, &mut Visibility)>,
     mut rows: Query<(&AttributeRow, &mut BackgroundColor)>,
 ) {
     let Ok(ranks) = players.single() else {
         return;
     };
+    if menu
+        .as_deref()
+        .is_some_and(|menu| !menu.is_on(MenuTab::Character))
+    {
+        return;
+    }
+    let inspection_changed = inspection
+        .as_ref()
+        .is_some_and(|inspection| inspection.is_changed());
+    if !(ranks.is_changed()
+        || inspection_changed
+        || menu.as_ref().is_some_and(|menu| menu.is_changed()))
+    {
+        return;
+    }
     let (selected, hovered) = inspection
         .as_deref()
         .map(|inspection| (Some(inspection.selected), inspection.hovered))
@@ -1839,7 +1857,7 @@ fn sync_character_details(
             Visibility::Hidden
         });
         if shown {
-            text.set_if_neq(Text::new(describe_inspection(ranks, detail.0)));
+            text.set_if_neq(Text::new(describe_inspection(&ranks, detail.0)));
         }
     }
     for (row, mut background) in &mut rows {

@@ -112,6 +112,8 @@ reset, confirm, choose **Spend Later**, and cancel.
 The allocation screen, the **Character** tab's reminder to rest at a bed
 while points are banked, and the level banner's direction to a bed
 are ordinary gameplay feedback, not supplementary tutorial help.
+Both reminders instead explain the cap
+when every attribute is already at maximum rank.
 Turning tutorial tips or popups off therefore suppresses only optional tips —
 such as the contextual rest guidance coordinated with #685 —
 and never hides the allocation screen, **Spend Later**, or those reminders.

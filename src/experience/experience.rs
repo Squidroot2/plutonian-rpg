@@ -158,6 +158,9 @@ pub(crate) struct LevelGained {
     pub(crate) player: Entity,
     pub(crate) level: Level,
     pub(crate) points: u32,
+    /// Whether a rest committed this gain. That night already offered
+    /// allocation, so the celebration must not direct a second rest.
+    pub(crate) from_rest: bool,
 }
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -292,6 +295,7 @@ fn award_experience(
                 player,
                 level: progress.level,
                 points,
+                from_rest: false,
             });
         }
     }
@@ -531,6 +535,7 @@ mod tests {
                 player,
                 level: reached,
                 points,
+                from_rest: false,
             }],
         );
     }

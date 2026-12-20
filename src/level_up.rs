@@ -149,8 +149,10 @@ fn show_level_up(
 }
 
 /// Banner text for one gain: the newly earned points, plus a direction line
-/// naming the total banked balance when any points remain to spend. A zero
-/// remainder (the granting sleep already spent them) gets no bed prompt.
+/// naming the total banked balance when any points remain to spend. A gain
+/// committed by a rest gets no direction at all — that night already
+/// offered allocation, so any remainder simply stays banked — and neither
+/// does a zero remainder from play.
 fn banner_reward_lines(
     gain: LevelGained,
     total_unspent: u32,
@@ -162,7 +164,7 @@ fn banner_reward_lines(
         format!("+{} attribute points", gain.points)
     };
     let label = unspent_points_label(total_unspent);
-    let direction = if total_unspent == 0 {
+    let direction = if gain.from_rest || total_unspent == 0 {
         None
     } else if capped {
         Some(format!(
@@ -353,30 +355,35 @@ mod tests {
     use crate::level::Level;
     use bevy::state::app::StatesPlugin;
 
-    fn gain(points: u32) -> LevelGained {
+    fn gain(points: u32, from_rest: bool) -> LevelGained {
         LevelGained {
             player: Entity::PLACEHOLDER,
             level: Level::new(2).expect("valid test level"),
             points,
+            from_rest,
         }
     }
 
     /// The banner names the newly earned points, directs the player to a
-    /// bed only while a balance remains, distinguishes that balance from
-    /// the new award, and stays silent about resting once the granting
-    /// sleep has spent everything (or every attribute is capped).
+    /// bed only for gains earned in play while a balance remains,
+    /// distinguishes that balance from the new award, and stays silent
+    /// about resting for rest-earned levels (whatever remains banked),
+    /// zero remainders, and capped attributes.
     #[test]
     fn banner_direction_tracks_the_remaining_banked_balance() {
-        for (points, total, capped, expected_bed, expected_total) in [
-            (3, 3, false, Some(true), None),
-            (3, 5, false, Some(true), Some(5)),
-            (3, 1, false, Some(true), Some(1)),
-            (3, 0, false, None, None),
-            (1, 1, false, Some(true), None),
-            (3, 3, true, Some(false), Some(3)),
-            (3, 0, true, None, None),
+        for (points, total, capped, from_rest, expected_bed, expected_total) in [
+            (3, 3, false, false, Some(true), None),
+            (3, 5, false, false, Some(true), Some(5)),
+            (3, 1, false, false, Some(true), Some(1)),
+            (3, 0, false, false, None, None),
+            (1, 1, false, false, Some(true), None),
+            (3, 3, true, false, Some(false), Some(3)),
+            (3, 0, true, false, None, None),
+            (3, 5, false, true, None, None),
+            (3, 0, false, true, None, None),
+            (3, 3, true, true, None, None),
         ] {
-            let (reward, direction) = banner_reward_lines(gain(points), total, capped);
+            let (reward, direction) = banner_reward_lines(gain(points, from_rest), total, capped);
             assert!(
                 reward.contains(&points.to_string()),
                 "reward must name the newly earned points, got {reward:?}"
@@ -411,8 +418,8 @@ mod tests {
     }
 
     /// A live gain with points already banked banners the bed direction and
-    /// the total; a later gain whose points were spent by the granting
-    /// sleep banners no further rest.
+    /// the total; a later rest-earned gain banners no further rest,
+    /// whatever remainder it banks.
     #[test]
     fn banner_reads_the_banked_total_at_gain_time() {
         let mut app = App::new();
@@ -435,6 +442,7 @@ mod tests {
             player,
             level: Level::new(3).expect("valid test level"),
             points: 3,
+            from_rest: false,
         });
         app.update();
         let texts = |app: &mut App| {
@@ -456,21 +464,28 @@ mod tests {
             "banner must distinguish the banked total and direct to a bed, got {shown:?}"
         );
 
-        // The granting sleep spent every point: no second rest is prompted.
+        // A level earned by resting celebrates without directing another
+        // rest, even with a remainder still banked: that night already
+        // offered the spending.
         app.world_mut()
             .get_mut::<CharacterProgress>(player)
             .expect("progress")
-            .unspent = 0;
+            .unspent = 2;
         app.world_mut().trigger(LevelGained {
             player,
             level: Level::new(4).expect("valid test level"),
             points: 3,
+            from_rest: true,
         });
         app.update();
         let shown = texts(&mut app);
         assert!(
+            shown.iter().any(|text| text.contains("+3")),
+            "rest-earned level must still celebrate its new points, got {shown:?}"
+        );
+        assert!(
             !shown.iter().any(|text| text.contains("bed")),
-            "spent-in-sleep points must not prompt another rest, got {shown:?}"
+            "rest-earned remainder must not prompt another rest, got {shown:?}"
         );
     }
 }

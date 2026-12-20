@@ -243,14 +243,19 @@ Agility reduces jump and dodge stamina costs and speeds up weapon attacks.
 Ticks on the stamina bar mark the jump and dodge costs;
 a tick highlights amber for jump or coral for dodge when stamina is too low for that action.
 Unspent points stay banked until you sleep.
-While any are banked, the Character tab reminds you to rest at a bed to spend them;
+While any are banked, the Character tab reminds you to rest at a bed to spend them
+(unless every attribute is already at maximum rank, when it explains that instead);
 that reminder shows even with tutorials turned off.
 Choosing **Sleep** or **Sleep and Save** with points available opens the allocation screen that night,
 where you can raise ranks, reset, confirm, or choose **Spend Later** to bank every point.
 Each level gained awards three points.
-When you level up, a banner shows your new level and the points you earned,
+When you level up during play, a banner shows your new level and the points you earned,
 and — while points remain banked — directs you to a bed to spend them,
-naming your total unspent balance when earlier points are still banked.
+naming your total unspent balance when earlier points are still banked;
+it explains the cap instead when every attribute is at maximum rank.
+A level earned by resting celebrates the same way
+without directing you to rest again,
+since that night already offered the spending.
 A chime sounds,
 and gold sparks rise around your character.
 You earn experience for completing quests and defeating enemies.

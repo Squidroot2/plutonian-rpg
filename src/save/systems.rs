@@ -127,6 +127,7 @@ fn apply_projected_rest(
             player,
             level: projected.progress.level,
             points: projected.points_earned,
+            from_rest: true,
         });
     }
 }
