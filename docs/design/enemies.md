@@ -8,7 +8,7 @@ the Spitter scuttles to a firing distance and pauses to spit;
 the rooted Hushcap makes the player read a ranged windup and use movement or cover.
 Their different speeds, durability, damage, and attack timings make the same shared rules produce distinct encounters.
 
-The ice worm is slower than a roach
+The ice worm is slower than a Relay roach
 yet faster than a walking player,
 and durable, with the heaviest bite.
 The Relay roach is fast and
@@ -66,7 +66,7 @@ It then recovers before pursuing again.
 When pursuit conditions fail, the enemy returns home and must arrive before reacquiring the player.
 Movement uses collision-aware sliding and ground probes to avoid unsupported or excessively steep steps.
 AI and movement run in fixed updates during gameplay outside dialogue.
-The worm's slower, stronger bite contrasts with the faster, more fragile roach.
+The worm's slower, stronger bite contrasts with the faster, more fragile Relay roach.
 
 ## Charger roach rush
 

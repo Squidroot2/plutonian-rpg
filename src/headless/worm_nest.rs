@@ -2708,9 +2708,11 @@ fn surface_worm_nest_entrance_draws_multiple_worms_and_holds_pursuit_past_defaul
         .expect("retreat probe must run")
         .expect("worm_nest_2 must have an unobstructed retreat spot past the default leash");
     super::outpost::place_player(&mut app, retreat_spot);
-    for _ in 0..5 {
-        app.update();
-    }
+    let fixed = app.world().resource::<Time<Fixed>>();
+    let fixed_target = fixed.elapsed() + fixed.timestep() * 2;
+    step_until(&mut app, 30, |world| {
+        world.resource::<Time<Fixed>>().elapsed() >= fixed_target
+    });
     let phase = app
         .world()
         .get::<MeleePursuit>(entrance_worm)
