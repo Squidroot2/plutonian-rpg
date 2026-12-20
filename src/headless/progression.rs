@@ -1,0 +1,1268 @@
+//! End-to-end headless checks for sleep-only attribute progression (#742).
+//!
+//! Exercises the shipped Character tab, starting tent bed, eligible Crossing
+//! Inn bed, *Rest Before the Relay* leveling rest, failed saves, disk reloads,
+//! death rollback via **Continue**, and multi-level no-spending challenge runs.
+
+use super::{game, load_session, playing_game, step_until, tap_key};
+use crate::{
+    GameState,
+    attributes::{AttributeId, AttributeRanks, CharacterInspection, CharacterListPane},
+    combat::{Health, Hit, Uumma},
+    content::{ContentId, test_items, test_placements, test_powers, test_recipes, test_skills},
+    experience::{
+        DiscoveredLocations, Experience, ExperienceNotice, LevelGained, test_support::earned,
+    },
+    headless_harness::{SleepMenuChoice, open_sleep_menu, place_player, sleep_through_menu},
+    interaction::pointer_click,
+    level::Level,
+    level_up::LevelBanner,
+    player::{CharacterProgress, Player, PlayerName, PlayerWorldExt, Stamina},
+    quest::{QuestAction, QuestJournal, QuestStatus, REST_BEFORE_THE_RELAY},
+    save::{
+        CROSSING_INN_BED, RespawnClock, RunSave, STARTING_TENT_BED, SaveNotice, SaveSlot,
+        checkpoint_origin,
+    },
+    ui::{
+        death_screen::ContinueAfterDeath,
+        menu_ui::{MenuTab, PlayerMenu},
+        sleep_allocation::{AllocationAction, AllocationControl, SleepAllocation, SleepChoice},
+        tutorial::TutorialTips,
+    },
+};
+use bevy::prelude::*;
+use std::{fs, path::PathBuf};
+
+const TENT_BED_APPROACH: Vec3 = Vec3::new(9.45, 0.08, -3.55);
+const GOLDEN_FIXTURES: [&str; 4] = [
+    "before-broodmother",
+    "after-old-relay",
+    "after-broodmother",
+    "caravan-arrived",
+];
+
+struct TempSaveDir(PathBuf);
+
+impl TempSaveDir {
+    fn of(app: &App) -> Self {
+        Self(
+            app.world()
+                .resource::<SaveSlot>()
+                .directory()
+                .expect("headless test save directory")
+                .to_owned(),
+        )
+    }
+}
+
+impl Drop for TempSaveDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[derive(Resource, Default)]
+struct LevelGains(Vec<LevelGained>);
+
+fn record_and_drain_quests(app: &mut App, actions: &[QuestAction]) {
+    {
+        let mut journal = app.world_mut().resource_mut::<QuestJournal>();
+        for &action in actions {
+            journal.record(action);
+        }
+    }
+    step_until(app, 100, |world| {
+        world.resource::<QuestJournal>().pending_completion_xp() == 0
+    });
+}
+
+fn wait_for_playing(app: &mut App) {
+    step_until(app, 250, |world| {
+        *world.resource::<State<GameState>>().get() == GameState::Playing
+    });
+}
+
+fn open_allocation_at_bed(
+    app: &mut App,
+    approach: Vec3,
+    bed: &str,
+    choice: SleepMenuChoice,
+) -> u32 {
+    let day_before = open_sleep_menu(app, approach, bed);
+    if choice == SleepMenuChoice::Sleep {
+        tap_key(app, KeyCode::ArrowUp, "");
+    }
+    tap_key(app, KeyCode::Enter, "");
+    step_until(app, 50, |world| {
+        world.resource::<SleepAllocation>().is_open()
+    });
+    app.update();
+    day_before
+}
+
+fn click_allocation_control(app: &mut App, control: AllocationControl) {
+    let entity = {
+        let world = app.world_mut();
+        let mut controls = world.query::<(Entity, &AllocationControl)>();
+        controls
+            .iter(world)
+            .find_map(|(entity, &found)| (found == control).then_some(entity))
+            .unwrap_or_else(|| panic!("missing allocation control {control:?}"))
+    };
+    app.world_mut().trigger(pointer_click(entity));
+    app.update();
+}
+
+fn wait_for_grounded_playing(app: &mut App) {
+    step_until(app, 20_000, |world| {
+        *world.resource::<State<GameState>>().get() == GameState::Playing
+    });
+    step_until(app, 1_000, |world| world.actor_data::<Player>().grounded);
+    app.update();
+}
+
+fn reload_latest_save_from_disk(app: &mut App) {
+    let save_dir = app
+        .world()
+        .resource::<SaveSlot>()
+        .directory()
+        .expect("test save directory")
+        .to_owned();
+    let mut slot = SaveSlot::open(Some(save_dir));
+    assert!(slot.available(), "expected a saved checkpoint file on disk");
+    let mut run = std::mem::take(&mut *app.world_mut().resource_mut::<RunSave>());
+    assert!(
+        slot.load_into(
+            0,
+            &mut run,
+            test_items(),
+            test_placements(),
+            test_powers(),
+            test_recipes(),
+            test_skills(),
+        ),
+        "latest saved checkpoint must load cleanly from disk"
+    );
+    *app.world_mut().resource_mut::<RunSave>() = run;
+    app.world_mut()
+        .resource_mut::<NextState<GameState>>()
+        .set(GameState::Loading);
+    wait_for_grounded_playing(app);
+}
+
+fn die_and_continue(app: &mut App) {
+    let player = app.world().player_entity();
+    app.world_mut().write_message(Hit {
+        source: player,
+        target: player,
+        damage: u16::MAX,
+        contact: None,
+    });
+    step_until(app, 50, |world| {
+        *world.resource::<State<GameState>>().get() == GameState::GameOver
+    });
+    let button = {
+        step_until(app, 200, |world| {
+            world
+                .query_filtered::<&Visibility, With<ContinueAfterDeath>>()
+                .iter(world)
+                .any(|vis| matches!(vis, Visibility::Inherited))
+        });
+        let world = app.world_mut();
+        world
+            .query_filtered::<Entity, With<ContinueAfterDeath>>()
+            .single(world)
+            .expect("one Continue button on Game Over")
+    };
+    app.world_mut().trigger(pointer_click(button));
+    wait_for_grounded_playing(app);
+}
+
+fn assert_checkpoint_bed(app: &App, bed: ContentId) {
+    assert_eq!(
+        app.world()
+            .resource::<RunSave>()
+            .checkpoint()
+            .expect("expected active checkpoint")
+            .checkpoint_bed,
+        bed,
+        "checkpoint bed must match {bed}"
+    );
+}
+
+fn assert_at_checkpoint_bed(app: &App, bed: ContentId) {
+    assert_checkpoint_bed(app, bed);
+    let world = app.world();
+    let origin = checkpoint_origin(bed).expect("valid checkpoint bed origin");
+    assert_eq!(world.actor_data::<Player>().area, origin.area);
+    assert!(world.actor_data::<Player>().grounded);
+    let pos = world.actor_data::<Transform>().translation;
+    assert!(
+        pos.xz().distance(origin.arrival.xz()) < 0.1,
+        "{bed} arrival must land near {:?}, got {pos:?}",
+        origin.arrival
+    );
+}
+
+fn assert_live_progression(
+    app: &App,
+    expected_ranks: &AttributeRanks,
+    expected_progress: &CharacterProgress,
+    expected_xp: Experience,
+    expected_day: u32,
+) {
+    let world = app.world();
+    let effects = expected_ranks.effects();
+    assert_eq!(world.actor_data::<AttributeRanks>(), expected_ranks);
+    assert_eq!(world.actor_data::<CharacterProgress>(), expected_progress);
+    assert_eq!(*world.actor_data::<Experience>(), expected_xp);
+    assert_eq!(world.resource::<RespawnClock>().day(), expected_day);
+    assert_eq!(
+        world.actor_data::<Health>().maximum(),
+        effects.health,
+        "Health maximum must match confirmed Vitality rank"
+    );
+    assert_eq!(
+        world.actor_data::<Stamina>().maximum(),
+        effects.stamina,
+        "Stamina maximum must match confirmed Endurance rank"
+    );
+    assert_eq!(
+        world.actor_data::<Uumma>().maximum(),
+        effects.uumma,
+        "Uumma maximum must match confirmed Focus rank"
+    );
+}
+
+fn banner_texts(app: &mut App) -> Vec<String> {
+    let world = app.world_mut();
+    let mut children_query = world.query_filtered::<&Children, With<LevelBanner>>();
+    let children: Vec<Entity> = children_query
+        .iter(world)
+        .flat_map(|list| list.iter())
+        .collect();
+    children
+        .into_iter()
+        .filter_map(|child| world.get::<Text>(child).map(|text| text.0.clone()))
+        .collect()
+}
+
+fn character_pane_texts(app: &mut App) -> Vec<String> {
+    let world = app.world_mut();
+    let pane = world
+        .query_filtered::<Entity, With<CharacterListPane>>()
+        .single(world)
+        .expect("one Character tab pane");
+    let mut children_query = world.query::<&Children>();
+    let descendants: Vec<Entity> = children_query.query(world).iter_descendants(pane).collect();
+    descendants
+        .into_iter()
+        .filter_map(|entity| {
+            let visible = world
+                .get::<Visibility>(entity)
+                .is_none_or(|vis| !matches!(vis, Visibility::Hidden));
+            visible
+                .then(|| world.get::<Text>(entity).map(|text| text.0.clone()))
+                .flatten()
+        })
+        .collect()
+}
+
+fn inspect_character_tab_read_only(
+    app: &mut App,
+    baseline_ranks: &AttributeRanks,
+    expected_progress: &CharacterProgress,
+) {
+    tap_key(app, KeyCode::KeyH, "h");
+    assert!(
+        app.world()
+            .resource::<PlayerMenu>()
+            .is_on(MenuTab::Character)
+    );
+    assert_eq!(
+        app.world().resource::<CharacterInspection>().selected,
+        AttributeId::Vitality
+    );
+    let vitality_next = baseline_ranks
+        .clone()
+        .with_rank(
+            AttributeId::Vitality,
+            baseline_ranks.rank(AttributeId::Vitality) + 1,
+        )
+        .effects()
+        .describe(AttributeId::Vitality);
+    let initial_texts = character_pane_texts(app);
+    assert!(
+        initial_texts
+            .iter()
+            .any(|text| text.contains("bed")
+                && text.contains(&expected_progress.unspent.to_string())),
+        "Character tab must remind about banked points and resting at a bed: {initial_texts:?}"
+    );
+    assert!(
+        initial_texts
+            .iter()
+            .any(|text| text.contains(&vitality_next)),
+        "Character tab must show Vitality next-rank preview: {initial_texts:?}"
+    );
+
+    tap_key(app, KeyCode::ArrowDown, "");
+    assert_eq!(
+        app.world().resource::<CharacterInspection>().selected,
+        AttributeId::Endurance
+    );
+    let endurance_next = baseline_ranks
+        .clone()
+        .with_rank(
+            AttributeId::Endurance,
+            baseline_ranks.rank(AttributeId::Endurance) + 1,
+        )
+        .effects()
+        .describe(AttributeId::Endurance);
+    let after_down_texts = character_pane_texts(app);
+    assert!(
+        after_down_texts
+            .iter()
+            .any(|text| text.contains(&endurance_next)),
+        "Character tab must update preview for Endurance: {after_down_texts:?}"
+    );
+
+    for (key, ch) in [
+        (KeyCode::Enter, ""),
+        (KeyCode::ArrowRight, ""),
+        (KeyCode::Space, " "),
+    ] {
+        tap_key(app, key, ch);
+    }
+    assert_eq!(app.world().actor_data::<AttributeRanks>(), baseline_ranks);
+    assert_eq!(
+        app.world().actor_data::<CharacterProgress>(),
+        expected_progress
+    );
+
+    tap_key(app, KeyCode::Escape, "");
+    assert!(!app.world().resource::<PlayerMenu>().is_open());
+}
+
+fn confirm_tent_allocation_and_compare_paths(
+    app: &mut App,
+    baseline_ranks: &AttributeRanks,
+    starting_progress: &CharacterProgress,
+) -> (AttributeRanks, CharacterProgress, Experience, u32) {
+    let day_before = open_allocation_at_bed(
+        app,
+        TENT_BED_APPROACH,
+        "tent cot",
+        SleepMenuChoice::SleepAndSave,
+    );
+    assert_eq!(
+        app.world().resource::<SleepAllocation>().action(),
+        Some(SleepChoice::SleepAndSave)
+    );
+    let available = app
+        .world()
+        .resource::<SleepAllocation>()
+        .draft()
+        .expect("tent allocation draft")
+        .available_points();
+    assert!(available >= starting_progress.unspent);
+
+    click_allocation_control(
+        app,
+        AllocationControl::IncreaseAttribute(AttributeId::Vitality),
+    );
+    click_allocation_control(
+        app,
+        AllocationControl::IncreaseAttribute(AttributeId::Vitality),
+    );
+    click_allocation_control(
+        app,
+        AllocationControl::IncreaseAttribute(AttributeId::Focus),
+    );
+    assert_eq!(
+        app.world().actor_data::<AttributeRanks>(),
+        baseline_ranks,
+        "draft edits must not alter live ranks"
+    );
+    assert_eq!(
+        app.world().actor_data::<CharacterProgress>(),
+        starting_progress,
+        "draft edits must not alter live unspent points"
+    );
+    assert_eq!(
+        app.world().actor_data::<Health>().maximum(),
+        baseline_ranks.effects().health,
+        "draft edits must not alter live Health maximum"
+    );
+
+    // Undo one increase and then reset the whole draft before confirming.
+    click_allocation_control(
+        app,
+        AllocationControl::DecreaseAttribute(AttributeId::Vitality),
+    );
+    {
+        let draft = app
+            .world()
+            .resource::<SleepAllocation>()
+            .draft()
+            .expect("draft after undo");
+        assert_eq!(draft.added(AttributeId::Vitality), 1);
+        assert_eq!(draft.remaining_points(), available - 2);
+    }
+    click_allocation_control(app, AllocationControl::Action(AllocationAction::Reset));
+    {
+        let draft = app
+            .world()
+            .resource::<SleepAllocation>()
+            .draft()
+            .expect("draft after reset");
+        assert!(!draft.has_changes());
+        assert_eq!(draft.remaining_points(), draft.available_points());
+    }
+
+    // Confirm a partial spend: Vitality +1, Focus +1, remainder banked.
+    click_allocation_control(
+        app,
+        AllocationControl::IncreaseAttribute(AttributeId::Vitality),
+    );
+    click_allocation_control(
+        app,
+        AllocationControl::IncreaseAttribute(AttributeId::Focus),
+    );
+    click_allocation_control(app, AllocationControl::Action(AllocationAction::Confirm));
+    wait_for_playing(app);
+
+    let tent_ranks = baseline_ranks
+        .clone()
+        .with_rank(
+            AttributeId::Vitality,
+            baseline_ranks.rank(AttributeId::Vitality) + 1,
+        )
+        .with_rank(
+            AttributeId::Focus,
+            baseline_ranks.rank(AttributeId::Focus) + 1,
+        );
+    let tent_progress = CharacterProgress {
+        level: app.world().actor_data::<CharacterProgress>().level,
+        unspent: available - 2,
+    };
+    let tent_xp = *app.world().actor_data::<Experience>();
+    let day_tent = day_before + 1;
+    assert_live_progression(app, &tent_ranks, &tent_progress, tent_xp, day_tent);
+    assert_checkpoint_bed(app, STARTING_TENT_BED);
+    assert!(
+        app.world()
+            .resource::<QuestJournal>()
+            .is_complete(REST_BEFORE_THE_RELAY)
+    );
+    let gains_after_tent = app.world().resource::<LevelGains>().0.len();
+
+    reload_latest_save_from_disk(app);
+    assert_live_progression(app, &tent_ranks, &tent_progress, tent_xp, day_tent);
+    assert_at_checkpoint_bed(app, STARTING_TENT_BED);
+    assert_eq!(
+        app.world().resource::<LevelGains>().0.len(),
+        gains_after_tent,
+        "disk reload must not replay a level celebration"
+    );
+
+    die_and_continue(app);
+    assert_live_progression(app, &tent_ranks, &tent_progress, tent_xp, day_tent);
+    assert_at_checkpoint_bed(app, STARTING_TENT_BED);
+    assert_eq!(
+        app.world().resource::<LevelGains>().0.len(),
+        gains_after_tent,
+        "Continue after death must not replay a level celebration"
+    );
+
+    (tent_ranks, tent_progress, tent_xp, day_tent)
+}
+
+fn check_tent_plain_sleep_rolls_back(
+    app: &mut App,
+    tent_ranks: &AttributeRanks,
+    tent_progress: &CharacterProgress,
+    tent_xp: Experience,
+    day_tent: u32,
+) {
+    let plain_ranks = tent_ranks.clone().with_rank(
+        AttributeId::Endurance,
+        tent_ranks.rank(AttributeId::Endurance) + 1,
+    );
+    let plain_progress = CharacterProgress {
+        level: tent_progress.level,
+        unspent: tent_progress.unspent - 1,
+    };
+    for use_death_continue in [false, true] {
+        let day_before =
+            open_allocation_at_bed(app, TENT_BED_APPROACH, "tent cot", SleepMenuChoice::Sleep);
+        assert_eq!(
+            app.world().resource::<SleepAllocation>().action(),
+            Some(SleepChoice::Sleep)
+        );
+        click_allocation_control(
+            app,
+            AllocationControl::IncreaseAttribute(AttributeId::Endurance),
+        );
+        click_allocation_control(app, AllocationControl::Action(AllocationAction::Confirm));
+        wait_for_playing(app);
+        assert_live_progression(app, &plain_ranks, &plain_progress, tent_xp, day_before + 1);
+        assert_eq!(
+            app.world()
+                .resource::<RunSave>()
+                .checkpoint()
+                .expect("tent checkpoint survives plain sleep")
+                .progression
+                .ranks(),
+            *tent_ranks
+        );
+        assert_eq!(
+            app.world()
+                .resource::<RunSave>()
+                .checkpoint()
+                .expect("tent checkpoint survives plain sleep")
+                .progression
+                .progress(),
+            *tent_progress
+        );
+
+        if use_death_continue {
+            die_and_continue(app);
+        } else {
+            reload_latest_save_from_disk(app);
+        }
+        assert_live_progression(app, tent_ranks, tent_progress, tent_xp, day_tent);
+        assert_at_checkpoint_bed(app, STARTING_TENT_BED);
+    }
+}
+
+fn unlock_and_arrive_at_inn(app: &mut App) -> (Vec3, CharacterProgress, Experience) {
+    app.world_mut()
+        .resource_mut::<QuestJournal>()
+        .complete_inn_infestation();
+    step_until(app, 100, |world| {
+        world.resource::<QuestJournal>().pending_completion_xp() == 0
+    });
+    let inn_approach = checkpoint_origin(CROSSING_INN_BED)
+        .expect("inn checkpoint origin")
+        .arrival;
+    place_player(app, inn_approach);
+    step_until(app, 100, |world| {
+        world
+            .actor_data::<DiscoveredLocations>()
+            .0
+            .contains(&ContentId::new("inn"))
+            && world.resource::<QuestJournal>().pending_completion_xp() == 0
+    });
+    let progress = *app.world().actor_data::<CharacterProgress>();
+    let xp = *app.world().actor_data::<Experience>();
+    (inn_approach, progress, xp)
+}
+
+fn check_inn_bed_dismissal_plain_sleep_and_save(
+    app: &mut App,
+    tent_ranks: &AttributeRanks,
+    tent_progress: &CharacterProgress,
+    tent_xp: Experience,
+    day_tent: u32,
+) {
+    let (inn_approach, before_inn_progress, _before_inn_xp) = unlock_and_arrive_at_inn(app);
+
+    // Dismissal via Cancel returns to bed choices without spending or advancing the day.
+    open_allocation_at_bed(app, inn_approach, "inn bed", SleepMenuChoice::SleepAndSave);
+    click_allocation_control(
+        app,
+        AllocationControl::IncreaseAttribute(AttributeId::Strength),
+    );
+    click_allocation_control(app, AllocationControl::Action(AllocationAction::Cancel));
+    assert_eq!(
+        *app.world().resource::<State<GameState>>().get(),
+        GameState::SleepMenu
+    );
+    assert!(!app.world().resource::<SleepAllocation>().is_open());
+    assert_eq!(app.world().actor_data::<AttributeRanks>(), tent_ranks);
+    assert_eq!(
+        app.world().actor_data::<CharacterProgress>(),
+        &before_inn_progress
+    );
+    assert_eq!(app.world().resource::<RespawnClock>().day(), day_tent);
+    tap_key(app, KeyCode::Escape, "");
+    wait_for_playing(app);
+    assert_checkpoint_bed(app, STARTING_TENT_BED);
+
+    // Ordinary Sleep at the inn bed commits live only; death rolls back to the tent checkpoint.
+    let inn_plain_ranks = tent_ranks.clone().with_rank(
+        AttributeId::Strength,
+        tent_ranks.rank(AttributeId::Strength) + 1,
+    );
+    let inn_plain_progress = CharacterProgress {
+        level: before_inn_progress.level,
+        unspent: before_inn_progress.unspent - 1,
+    };
+    let inn_plain_xp = *app.world().actor_data::<Experience>();
+    open_allocation_at_bed(app, inn_approach, "inn bed", SleepMenuChoice::Sleep);
+    click_allocation_control(
+        app,
+        AllocationControl::IncreaseAttribute(AttributeId::Strength),
+    );
+    click_allocation_control(app, AllocationControl::Action(AllocationAction::Confirm));
+    wait_for_playing(app);
+    assert_live_progression(
+        app,
+        &inn_plain_ranks,
+        &inn_plain_progress,
+        inn_plain_xp,
+        day_tent + 1,
+    );
+    assert_eq!(
+        app.world()
+            .resource::<RunSave>()
+            .checkpoint()
+            .expect("tent checkpoint stays active")
+            .checkpoint_bed,
+        STARTING_TENT_BED
+    );
+    die_and_continue(app);
+    assert_live_progression(app, tent_ranks, tent_progress, tent_xp, day_tent);
+    assert_at_checkpoint_bed(app, STARTING_TENT_BED);
+
+    // Sleep and Save at the inn bed persists across both disk reload and death Continue.
+    let (inn_approach, before_inn_save_progress, before_inn_save_xp) =
+        unlock_and_arrive_at_inn(app);
+    open_allocation_at_bed(app, inn_approach, "inn bed", SleepMenuChoice::SleepAndSave);
+    click_allocation_control(
+        app,
+        AllocationControl::IncreaseAttribute(AttributeId::Strength),
+    );
+    click_allocation_control(
+        app,
+        AllocationControl::IncreaseAttribute(AttributeId::Agility),
+    );
+    click_allocation_control(app, AllocationControl::Action(AllocationAction::Confirm));
+    wait_for_playing(app);
+
+    let inn_ranks = tent_ranks
+        .clone()
+        .with_rank(
+            AttributeId::Strength,
+            tent_ranks.rank(AttributeId::Strength) + 1,
+        )
+        .with_rank(
+            AttributeId::Agility,
+            tent_ranks.rank(AttributeId::Agility) + 1,
+        );
+    let inn_progress = CharacterProgress {
+        level: before_inn_save_progress.level,
+        unspent: before_inn_save_progress.unspent - 2,
+    };
+    let day_inn = day_tent + 1;
+    assert_live_progression(app, &inn_ranks, &inn_progress, before_inn_save_xp, day_inn);
+    assert_checkpoint_bed(app, CROSSING_INN_BED);
+    let gains_after_inn = app.world().resource::<LevelGains>().0.len();
+
+    reload_latest_save_from_disk(app);
+    assert_live_progression(app, &inn_ranks, &inn_progress, before_inn_save_xp, day_inn);
+    assert_at_checkpoint_bed(app, CROSSING_INN_BED);
+    assert_eq!(
+        app.world().resource::<LevelGains>().0.len(),
+        gains_after_inn
+    );
+
+    die_and_continue(app);
+    assert_live_progression(app, &inn_ranks, &inn_progress, before_inn_save_xp, day_inn);
+    assert_at_checkpoint_bed(app, CROSSING_INN_BED);
+    assert_eq!(
+        app.world().resource::<LevelGains>().0.len(),
+        gains_after_inn
+    );
+}
+
+#[test]
+fn sleep_progression_loop_covers_character_tent_inn_reload_and_death_continue() {
+    let mut app = playing_game();
+    let _temp_dir = TempSaveDir::of(&app);
+    app.init_resource::<LevelGains>();
+    app.add_observer(|gain: On<LevelGained>, mut gains: ResMut<LevelGains>| gains.0.push(*gain));
+
+    let baseline_ranks = app.world().actor_data::<AttributeRanks>().clone();
+    record_and_drain_quests(
+        &mut app,
+        &[
+            QuestAction::TalkedToNemi,
+            QuestAction::RecoveredCore,
+            QuestAction::ReturnedCore,
+            QuestAction::EnteredRelay,
+            QuestAction::OpenedArchiveGate,
+            QuestAction::ReadSurveyLog,
+        ],
+    );
+    let starting_progress = *app.world().actor_data::<CharacterProgress>();
+    assert!(
+        starting_progress.unspent >= 6,
+        "completing The Last Light and Old Relay must bank multiple points, got {starting_progress:?}"
+    );
+    assert_eq!(app.world().actor_data::<AttributeRanks>(), &baseline_ranks);
+    assert!(
+        app.world()
+            .resource::<LevelGains>()
+            .0
+            .iter()
+            .any(|gain| !gain.from_rest),
+        "gameplay XP must fire a non-rest level celebration"
+    );
+    let play_banner = banner_texts(&mut app);
+    assert!(
+        play_banner.iter().any(|line| line.contains("bed")),
+        "play-earned level-up banner must direct the player to a bed: {play_banner:?}"
+    );
+
+    inspect_character_tab_read_only(&mut app, &baseline_ranks, &starting_progress);
+    let (tent_ranks, tent_progress, tent_xp, day_tent) =
+        confirm_tent_allocation_and_compare_paths(&mut app, &baseline_ranks, &starting_progress);
+    check_tent_plain_sleep_rolls_back(&mut app, &tent_ranks, &tent_progress, tent_xp, day_tent);
+    check_inn_bed_dismissal_plain_sleep_and_save(
+        &mut app,
+        &tent_ranks,
+        &tent_progress,
+        tent_xp,
+        day_tent,
+    );
+}
+
+fn assert_failed_save_preserves_prior_checkpoint(
+    app: &mut App,
+    baseline_ranks: &AttributeRanks,
+    staged_progress: CharacterProgress,
+    staged_xp: Experience,
+    prior_day: u32,
+) {
+    let save_dir = app
+        .world()
+        .resource::<SaveSlot>()
+        .directory()
+        .expect("smoke save dir")
+        .to_owned();
+    app.world_mut().insert_resource(SaveSlot::open(None));
+
+    // Re-enter the allocation screen from SleepMenu after the prior Cancel.
+    tap_key(app, KeyCode::Enter, "");
+    step_until(app, 50, |world| {
+        world.resource::<SleepAllocation>().is_open()
+    });
+    app.update();
+    click_allocation_control(
+        app,
+        AllocationControl::IncreaseAttribute(AttributeId::Vitality),
+    );
+    click_allocation_control(
+        app,
+        AllocationControl::IncreaseAttribute(AttributeId::Focus),
+    );
+    click_allocation_control(app, AllocationControl::Action(AllocationAction::Confirm));
+    wait_for_playing(app);
+
+    assert_eq!(
+        app.world().resource::<SaveNotice>().text,
+        Some("Could not save.")
+    );
+    assert_eq!(app.world().actor_data::<AttributeRanks>(), baseline_ranks);
+    assert_eq!(
+        app.world().actor_data::<CharacterProgress>(),
+        &staged_progress
+    );
+    assert_eq!(*app.world().actor_data::<Experience>(), staged_xp);
+    assert_eq!(app.world().resource::<RespawnClock>().day(), prior_day);
+    assert_eq!(
+        app.world()
+            .resource::<QuestJournal>()
+            .status(REST_BEFORE_THE_RELAY),
+        Some(QuestStatus::Active)
+    );
+    assert!(app.world().resource::<LevelGains>().0.is_empty());
+    assert_eq!(app.world().resource::<ExperienceNotice>().text, None);
+    let prior_checkpoint = app
+        .world()
+        .resource::<RunSave>()
+        .checkpoint()
+        .expect("prior Day 1 checkpoint must survive failed write");
+    assert_eq!(prior_checkpoint.progression.ranks(), *baseline_ranks);
+    assert_eq!(prior_checkpoint.progression.progress().unspent, 0);
+
+    app.world_mut()
+        .insert_resource(SaveSlot::open(Some(save_dir)));
+}
+
+fn retry_rest_spending_all_points(
+    app: &mut App,
+    baseline_ranks: &AttributeRanks,
+    expected_xp: Experience,
+    expected_progress: CharacterProgress,
+    reward: u64,
+    prior_day: u32,
+) -> (AttributeRanks, CharacterProgress, u32) {
+    open_allocation_at_bed(
+        app,
+        TENT_BED_APPROACH,
+        "tent cot",
+        SleepMenuChoice::SleepAndSave,
+    );
+    click_allocation_control(
+        app,
+        AllocationControl::IncreaseAttribute(AttributeId::Focus),
+    );
+    for _ in 0..(expected_progress.unspent - 1) {
+        click_allocation_control(
+            app,
+            AllocationControl::IncreaseAttribute(AttributeId::Vitality),
+        );
+    }
+    assert_eq!(
+        app.world()
+            .resource::<SleepAllocation>()
+            .draft()
+            .expect("rest allocation draft after spending all points")
+            .remaining_points(),
+        0
+    );
+    click_allocation_control(app, AllocationControl::Action(AllocationAction::Confirm));
+    wait_for_playing(app);
+
+    let confirmed_ranks = baseline_ranks
+        .clone()
+        .with_rank(
+            AttributeId::Focus,
+            baseline_ranks.rank(AttributeId::Focus) + 1,
+        )
+        .with_rank(
+            AttributeId::Vitality,
+            baseline_ranks.rank(AttributeId::Vitality)
+                + u8::try_from(expected_progress.unspent - 1).expect("points fit in u8"),
+        );
+    let confirmed_progress = CharacterProgress {
+        level: expected_progress.level,
+        unspent: 0,
+    };
+    let day_after_rest = prior_day + 1;
+    assert_eq!(
+        app.world().resource::<SaveNotice>().text,
+        Some("Game saved.")
+    );
+    assert_live_progression(
+        app,
+        &confirmed_ranks,
+        &confirmed_progress,
+        expected_xp,
+        day_after_rest,
+    );
+    assert!(
+        app.world()
+            .resource::<QuestJournal>()
+            .is_complete(REST_BEFORE_THE_RELAY)
+    );
+    assert_eq!(
+        app.world()
+            .resource::<QuestJournal>()
+            .pending_completion_xp(),
+        0
+    );
+    assert_eq!(
+        app.world().resource::<ExperienceNotice>().text,
+        Some(format!("+{reward} XP"))
+    );
+    let gains = &app.world().resource::<LevelGains>().0;
+    assert_eq!(gains.len(), 1);
+    assert_eq!(gains[0].level, expected_progress.level);
+    assert_eq!(gains[0].points, expected_progress.unspent);
+    assert!(gains[0].from_rest);
+    let rest_banner = banner_texts(app);
+    assert!(
+        !rest_banner.is_empty(),
+        "rest-earned level must show banner"
+    );
+    assert!(
+        rest_banner.iter().all(|line| !line.contains("bed")),
+        "rest-earned banner must not direct another rest: {rest_banner:?}"
+    );
+    (confirmed_ranks, confirmed_progress, day_after_rest)
+}
+
+#[test]
+fn leveling_rest_awards_once_handles_failed_save_and_skips_second_allocation_screen() {
+    let mut app = playing_game();
+    let _temp_dir = TempSaveDir::of(&app);
+    // Establish a Day 1 checkpoint before the rest quest becomes active.
+    sleep_through_menu(
+        &mut app,
+        TENT_BED_APPROACH,
+        "tent cot",
+        SleepMenuChoice::SleepAndSave,
+    );
+    let prior_day = app.world().resource::<RespawnClock>().day();
+    record_and_drain_quests(
+        &mut app,
+        &[
+            QuestAction::TalkedToNemi,
+            QuestAction::RecoveredCore,
+            QuestAction::ReturnedCore,
+        ],
+    );
+    step_until(&mut app, 400, |world| {
+        world
+            .query_filtered::<Entity, With<LevelBanner>>()
+            .iter(world)
+            .next()
+            .is_none()
+    });
+    app.update();
+
+    let reward = app
+        .world()
+        .resource::<QuestJournal>()
+        .completion_reward(REST_BEFORE_THE_RELAY)
+        .expect("rest quest reward");
+    let staged_level = Level::new(2).expect("valid test level");
+    let required = Experience::required(staged_level).expect("level two has a threshold");
+    let staged_progress = CharacterProgress {
+        level: staged_level,
+        unspent: 0,
+    };
+    let staged_xp = Experience(required - reward / 2);
+    app.world_mut()
+        .set_player_data((PlayerName("Test Player".into()), staged_progress, staged_xp));
+    let baseline_ranks = app.world().actor_data::<AttributeRanks>().clone();
+    let mut expected_xp = staged_xp;
+    let mut expected_progress = staged_progress;
+    expected_xp.gain(reward, &mut expected_progress);
+    assert!(
+        expected_progress.unspent >= 2,
+        "rest-earned level must grant at least two points to allocate"
+    );
+
+    app.init_resource::<LevelGains>();
+    app.add_observer(|gain: On<LevelGained>, mut gains: ResMut<LevelGains>| gains.0.push(*gain));
+    *app.world_mut().resource_mut::<ExperienceNotice>() = ExperienceNotice::default();
+
+    // Dismissal via Escape returns to bed choices without spending, celebrating, or resting.
+    open_allocation_at_bed(
+        &mut app,
+        TENT_BED_APPROACH,
+        "tent cot",
+        SleepMenuChoice::SleepAndSave,
+    );
+    assert_eq!(
+        app.world()
+            .resource::<SleepAllocation>()
+            .draft()
+            .expect("rest allocation draft")
+            .available_points(),
+        expected_progress.unspent
+    );
+    tap_key(&mut app, KeyCode::Escape, "");
+    assert_eq!(
+        *app.world().resource::<State<GameState>>().get(),
+        GameState::SleepMenu
+    );
+    assert!(!app.world().resource::<SleepAllocation>().is_open());
+    assert_eq!(
+        app.world().actor_data::<CharacterProgress>(),
+        &staged_progress
+    );
+    assert_eq!(*app.world().actor_data::<Experience>(), staged_xp);
+    assert_eq!(
+        app.world()
+            .resource::<QuestJournal>()
+            .status(REST_BEFORE_THE_RELAY),
+        Some(QuestStatus::Active)
+    );
+    assert!(app.world().resource::<LevelGains>().0.is_empty());
+
+    assert_failed_save_preserves_prior_checkpoint(
+        &mut app,
+        &baseline_ranks,
+        staged_progress,
+        staged_xp,
+        prior_day,
+    );
+
+    let (confirmed_ranks, confirmed_progress, day_after_rest) = retry_rest_spending_all_points(
+        &mut app,
+        &baseline_ranks,
+        expected_xp,
+        expected_progress,
+        reward,
+        prior_day,
+    );
+
+    // A second sleep with zero unspent points skips the allocation screen entirely.
+    open_sleep_menu(&mut app, TENT_BED_APPROACH, "tent cot");
+    tap_key(&mut app, KeyCode::Enter, "");
+    assert!(!app.world().resource::<SleepAllocation>().is_open());
+    assert_eq!(
+        *app.world().resource::<State<GameState>>().get(),
+        GameState::Sleeping
+    );
+    wait_for_playing(&mut app);
+    assert_live_progression(
+        &app,
+        &confirmed_ranks,
+        &confirmed_progress,
+        expected_xp,
+        day_after_rest + 1,
+    );
+    assert_eq!(app.world().resource::<LevelGains>().0.len(), 1);
+
+    reload_latest_save_from_disk(&mut app);
+    assert_live_progression(
+        &app,
+        &confirmed_ranks,
+        &confirmed_progress,
+        expected_xp,
+        day_after_rest + 1,
+    );
+    assert_eq!(app.world().resource::<LevelGains>().0.len(), 1);
+
+    die_and_continue(&mut app);
+    assert_live_progression(
+        &app,
+        &confirmed_ranks,
+        &confirmed_progress,
+        expected_xp,
+        day_after_rest + 1,
+    );
+    assert_eq!(app.world().resource::<LevelGains>().0.len(), 1);
+}
+
+fn verify_golden_fixtures_keep_all_points_unspent() {
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    for name in GOLDEN_FIXTURES {
+        let path = manifest_dir
+            .join("golden-saves")
+            .join(name)
+            .join(format!("{name}.json"));
+        let raw = fs::read_to_string(&path)
+            .unwrap_or_else(|error| panic!("failed to read {}: {error}", path.display()));
+        let json: serde_json::Value = serde_json::from_str(&raw)
+            .unwrap_or_else(|error| panic!("failed to parse {}: {error}", path.display()));
+        let progress = &json["progression"]["progress"];
+        let level = progress["level"]
+            .as_u64()
+            .unwrap_or_else(|| panic!("{name}: missing level"));
+        let unspent = progress["unspent"]
+            .as_u64()
+            .unwrap_or_else(|| panic!("{name}: missing unspent"));
+        assert!(unspent > 0, "{name} must keep meaningful unspent points");
+        assert_eq!(
+            unspent,
+            (level - 1) * 3,
+            "{name} must keep every level-up attribute point unspent"
+        );
+    }
+}
+
+fn boot_from_golden_fixture(name: &str, tutorials_enabled: bool) -> (App, TempSaveDir) {
+    let mut app = game();
+    let temp_dir = TempSaveDir::of(&app);
+    step_until(&mut app, 10_000, |world| {
+        *world.resource::<State<GameState>>().get() == GameState::Title
+    });
+    app.world_mut()
+        .resource_mut::<TutorialTips>()
+        .set_enabled(tutorials_enabled);
+    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("golden-saves")
+        .join(name)
+        .join(format!("{name}.json"));
+    let save_path = temp_dir.0.join(format!("{name}.save"));
+    crate::save_inspector::create(&fixture, &save_path)
+        .unwrap_or_else(|error| panic!("could not stage {name}: {error}"));
+    let mut slot = SaveSlot::open(Some(temp_dir.0.clone()));
+    let mut run = std::mem::take(&mut *app.world_mut().resource_mut::<RunSave>());
+    assert!(
+        slot.load_into(
+            0,
+            &mut run,
+            test_items(),
+            test_placements(),
+            test_powers(),
+            test_recipes(),
+            test_skills(),
+        ),
+        "{name} fixture must load through SaveSlot"
+    );
+    *app.world_mut().resource_mut::<RunSave>() = run;
+    app.world_mut().insert_resource(slot);
+    load_session(&mut app);
+    step_until(&mut app, 1_000, |world| {
+        world.actor_data::<Player>().grounded
+    });
+    app.update();
+    (app, temp_dir)
+}
+
+fn assert_all_points_banked(app: &App, baseline_ranks: &AttributeRanks) {
+    let world = app.world();
+    assert_eq!(world.actor_data::<AttributeRanks>(), baseline_ranks);
+    let _ = earned(
+        world.actor_data::<Experience>(),
+        world.actor_data::<CharacterProgress>(),
+    );
+}
+
+fn sleep_later_at_tent(
+    app: &mut App,
+    choice: SleepMenuChoice,
+    expected_available: u32,
+    edit_draft: bool,
+) -> u32 {
+    let day_before = open_allocation_at_bed(app, TENT_BED_APPROACH, "tent cot", choice);
+    assert_eq!(
+        app.world()
+            .resource::<SleepAllocation>()
+            .draft()
+            .expect("spend-later draft")
+            .available_points(),
+        expected_available
+    );
+    if edit_draft {
+        click_allocation_control(
+            app,
+            AllocationControl::IncreaseAttribute(AttributeId::Vitality),
+        );
+        click_allocation_control(
+            app,
+            AllocationControl::IncreaseAttribute(AttributeId::Endurance),
+        );
+        assert!(
+            app.world()
+                .resource::<SleepAllocation>()
+                .draft()
+                .expect("draft after edits")
+                .has_changes()
+        );
+    }
+    click_allocation_control(app, AllocationControl::Action(AllocationAction::SpendLater));
+    wait_for_playing(app);
+    day_before + 1
+}
+
+#[test]
+fn no_spending_challenge_run_accumulates_points_across_levels_and_checkpoints() {
+    verify_golden_fixtures_keep_all_points_unspent();
+    for tutorials_enabled in [true, false] {
+        let (mut app, _temp_dir) =
+            boot_from_golden_fixture("before-broodmother", tutorials_enabled);
+        let baseline_ranks = app.world().actor_data::<AttributeRanks>().clone();
+        let initial_progress = *app.world().actor_data::<CharacterProgress>();
+        assert!(initial_progress.level.get() >= 2 && initial_progress.unspent > 0);
+        assert_all_points_banked(&app, &baseline_ranks);
+
+        // Character tab rest reminder stays visible even when tutorials are off.
+        tap_key(&mut app, KeyCode::KeyH, "h");
+        let texts = character_pane_texts(&mut app);
+        assert!(
+            texts.iter().any(|text| {
+                text.contains("bed") && text.contains(&initial_progress.unspent.to_string())
+            }),
+            "tutorials={tutorials_enabled}: Character tab must remind about banked points: {texts:?}"
+        );
+        tap_key(&mut app, KeyCode::Escape, "");
+
+        // Checkpoint 1: cross another level, edit the draft, then discard via Spend Later.
+        record_and_drain_quests(
+            &mut app,
+            &[
+                QuestAction::TalkedToNemi,
+                QuestAction::RecoveredCore,
+                QuestAction::ReturnedCore,
+                QuestAction::EnteredRelay,
+                QuestAction::OpenedArchiveGate,
+                QuestAction::ReadSurveyLog,
+            ],
+        );
+        let mid_progress = *app.world().actor_data::<CharacterProgress>();
+        assert!(mid_progress.level > initial_progress.level);
+        assert_all_points_banked(&app, &baseline_ranks);
+        if !tutorials_enabled {
+            assert!(
+                app.world()
+                    .resource::<TutorialTips>()
+                    .visible_tip()
+                    .is_none()
+            );
+        }
+        sleep_later_at_tent(
+            &mut app,
+            SleepMenuChoice::SleepAndSave,
+            mid_progress.unspent,
+            true,
+        );
+        assert_eq!(
+            app.world().resource::<SaveNotice>().text,
+            Some("Game saved.")
+        );
+        assert!(
+            app.world()
+                .resource::<QuestJournal>()
+                .is_complete(REST_BEFORE_THE_RELAY)
+        );
+        assert_all_points_banked(&app, &baseline_ranks);
+
+        // Checkpoint 2: advance across more levels and bank everything again.
+        record_and_drain_quests(
+            &mut app,
+            &[
+                QuestAction::DefeatedBroodmother,
+                QuestAction::ReturnedThroughRelayHatch,
+                QuestAction::ReportedArchiveHushcap,
+                QuestAction::DefeatedFiveCavernHushcaps,
+                QuestAction::ReportedCavernHushcaps,
+            ],
+        );
+        let late_progress = *app.world().actor_data::<CharacterProgress>();
+        assert!(
+            late_progress.level.get() >= mid_progress.level.get() + 2,
+            "expected multiple additional levels before second checkpoint: {mid_progress:?} -> {late_progress:?}"
+        );
+        assert_all_points_banked(&app, &baseline_ranks);
+        let checkpoint_day = sleep_later_at_tent(
+            &mut app,
+            SleepMenuChoice::SleepAndSave,
+            late_progress.unspent,
+            false,
+        );
+        assert_eq!(app.world().resource::<RespawnClock>().day(), checkpoint_day);
+        assert_all_points_banked(&app, &baseline_ranks);
+
+        // Reload from disk, take an ordinary Sleep with Spend Later, and roll back via Continue.
+        reload_latest_save_from_disk(&mut app);
+        assert_eq!(
+            app.world().actor_data::<CharacterProgress>(),
+            &late_progress
+        );
+        assert_all_points_banked(&app, &baseline_ranks);
+        let plain_day = sleep_later_at_tent(
+            &mut app,
+            SleepMenuChoice::Sleep,
+            late_progress.unspent,
+            false,
+        );
+        assert_eq!(app.world().resource::<RespawnClock>().day(), plain_day);
+        assert_all_points_banked(&app, &baseline_ranks);
+
+        die_and_continue(&mut app);
+        assert_eq!(app.world().resource::<RespawnClock>().day(), checkpoint_day);
+        assert_eq!(
+            app.world().actor_data::<CharacterProgress>(),
+            &late_progress
+        );
+        assert_all_points_banked(&app, &baseline_ranks);
+        if !tutorials_enabled {
+            assert!(
+                app.world()
+                    .resource::<TutorialTips>()
+                    .visible_tip()
+                    .is_none()
+            );
+        }
+    }
+}

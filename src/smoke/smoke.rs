@@ -260,19 +260,23 @@ impl Plugin for SmokePlugin {
                 );
         } else {
             app.init_resource::<world::WorldCheck>()
+                .init_resource::<world::ProgressionBaseline>()
                 .add_systems(
                     PreUpdate,
-                    world::check_death_screen
-                        .before(PickingSystems::ProcessInput)
-                        .run_if(in_state(GameState::GameOver)),
-                )
-                .add_systems(
-                    PreUpdate,
-                    world::drive
-                        .after(InputSystems)
-                        .before(crate::player::input)
-                        .before(crate::ui::pause)
-                        .run_if(in_state(GameState::Playing)),
+                    (
+                        world::check_death_screen
+                            .before(PickingSystems::ProcessInput)
+                            .run_if(in_state(GameState::GameOver)),
+                        world::drive
+                            .after(InputSystems)
+                            .before(crate::player::input)
+                            .before(crate::ui::pause)
+                            .run_if(in_state(GameState::Playing)),
+                        world::drive_sleep_menu
+                            .after(InputSystems)
+                            .before(PickingSystems::ProcessInput)
+                            .run_if(in_state(GameState::SleepMenu)),
+                    ),
                 );
         }
     }

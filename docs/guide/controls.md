@@ -48,8 +48,8 @@ Choose **Start Game** on the title screen to begin a fresh run in Nivalis, or **
 
 | Control | Action |
 | --- | --- |
-| W / S | Move forward / backward in play. Move selection up / down in Inventory and Powers. |
-| A / D | Strafe left / right |
+| W / S | Move forward / backward in play. Move selection up / down in Inventory, Character, Powers, and sleep allocation. |
+| A / D | Strafe left / right in play. Add / undo a draft attribute increase (Menu Right / Menu Left) on the sleep allocation screen, or move between its footer buttons. |
 | Mouse | Orbit camera and turn to face its horizontal look direction |
 | Scroll | Adjust camera distance |
 | Caps Lock | Toggle between walking and running |
@@ -61,7 +61,7 @@ Choose **Start Game** on the title screen to begin a fresh run in Nivalis, or **
 | Space | Jump (grounded only) |
 | Left Ctrl | Dodge hop in the WASD direction, or backward with no movement input (grounded only) |
 | E (Interact) | Interact with a nearby target during gameplay: pick up items, loot corpses, open chests and crafting stations, use the bed |
-| E / Enter (Menu Action) | Activate the highlighted menu action; open the selected Inventory item's actions; select a dialogue topic or continue past a reply or notice; talk, use quest targets, and use dungeon entrances in play |
+| E / Enter (Menu Action) | Activate the highlighted menu action; open the selected Inventory item's actions; add a draft rank on a focused sleep allocation attribute; select a dialogue topic or continue past a reply or notice; talk, use quest targets, and use dungeon entrances in play |
 | Enter | Confirm the name on the character creation screen. Name entry ignores keybinds, so E stays typable whatever Menu Action is bound to |
 | W / S | Move between dialogue topics (Menu Up / Menu Down) |
 | Mouse hover / Left click | Highlight a dialogue topic, or select it; click to continue past a reply, refusal, or notice |
@@ -76,13 +76,33 @@ Choose **Start Game** on the title screen to begin a fresh run in Nivalis, or **
 | F | Drink the equipped consumable in play. |
 | Tab | Open the last player-menu tab / close the menu |
 | Ctrl+Tab / Ctrl+Shift+Tab | Cycle forward / backward through the open player menu's tabs |
-| Escape | Close the item actions popup, cancel the drop prompt, close the current menu or panel, dismiss dialogue, or pause / resume |
+| Escape | Close the item actions popup, cancel the drop prompt, return from sleep allocation to the bed choices, close the current menu or panel, dismiss dialogue, or pause / resume |
 
 The pause menu also has Resume, Load Game, Settings, Quit to Start, and Quit to desktop buttons.
   Load Game opens the saved game list; choosing a save replaces the current run.
   Quit to Start returns to the title screen, discarding progress since the last bed save.
   Losing window focus pauses the game.
   Emergency fall recovery returns you to the outpost and preserves current progress.
+
+## Character and sleep allocation
+
+The **Character** tab (H by default) is read-only:
+use Menu Up / Menu Down, hover, or click an attribute to inspect its confirmed effects and next-rank preview.
+No input there spends points.
+
+When you choose **Sleep** or **Sleep and Save** at an eligible bed with unspent points available
+(including points from a level earned by *Rest Before the Relay* that night),
+the sleep allocation screen opens with focus on **Spend Later**.
+Use Menu Up / Menu Down or click a row to inspect before-and-after effects;
+use **+** / **-**, Menu Right / Menu Left, or Menu Action on a focused row to add or undo draft increases before confirmation.
+Draft edits never alter your live character until you confirm.
+Choose **Reset** to discard all draft edits,
+**Cancel** or Escape to return to the bed choices without sleeping or saving,
+**Confirm** to apply the draft and bank any remaining points,
+or **Spend Later** to discard draft edits and continue sleeping with every point banked
+(works the same with **Tutorials** on or off).
+Only **Sleep and Save** preserves confirmed allocations across **Load Game** and **Continue** after defeat;
+ordinary **Sleep** changes the live run only and rolls back on reload or death.
 
 ## Developer menu
 
