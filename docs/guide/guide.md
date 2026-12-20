@@ -242,17 +242,29 @@ Endurance increases stamina and carrying capacity.
 Agility reduces jump and dodge stamina costs and speeds up weapon attacks.
 Ticks on the stamina bar mark the jump and dodge costs;
 a tick highlights amber for jump or coral for dodge when stamina is too low for that action.
-Unspent points stay banked until you sleep.
+Unspent points stay banked indefinitely and never expire,
+and spending them is never required to sleep, save, load, or continue after death.
 While any are banked, the Character tab reminds you to rest at a bed to spend them
 (unless every attribute is already at maximum rank, when it explains that instead);
 that reminder shows even with tutorials turned off.
-Choosing **Sleep** or **Sleep and Save** with points available opens the allocation screen that night,
-where you can raise ranks, reset, confirm, or choose **Spend Later** to bank every point.
-Each level gained awards three points.
+Each level gained awards three points immediately as you earn XP.
 When you level up during play, a banner shows your new level and the points you earned,
 and — while points remain banked — directs you to a bed to spend them,
 naming your total unspent balance when earlier points are still banked;
 it explains the cap instead when every attribute is at maximum rank.
+Choosing **Sleep** or **Sleep and Save** at any eligible bed
+(your starting tent cot, or the crossing inn guest bed once earned)
+opens the allocation screen whenever points are available,
+including points from a level earned by resting that night (*Rest Before the Relay*).
+With zero points available, sleep proceeds directly.
+On the allocation screen, draft edits preview before-and-after effects without changing your live character until you confirm.
+You can undo individual increases with Menu Left (A by default)
+or by clicking the focused row's `-` button,
+clear every draft change with **Reset**,
+or choose **Cancel** / Escape to return to the bed menu without sleeping, saving, or spending points.
+**Confirm** applies the draft as it stands (some, all, or none of the balance) and banks any remainder.
+**Spend Later** discards draft edits and continues the chosen sleep with every point banked,
+so you can play a no-spending run across multiple levels and checkpoints with **Tutorials** either on or off.
 A level earned by resting celebrates the same way
 without directing you to rest again,
 since that night already offered the spending.
@@ -261,7 +273,12 @@ and gold sparks rise around your character.
 You earn experience for completing quests and defeating enemies.
 Worms, roaches, and Hushcaps award less experience as you outlevel them,
 and none once you are four levels higher.
-The bed saves your level progress and attributes.
+**Sleep and Save** stores your confirmed ranks, remaining banked points, level, and XP in the new checkpoint,
+so both **Load Game** and **Continue** after defeat keep them.
+Ordinary **Sleep** applies confirmed ranks to your live run only
+and leaves any earlier checkpoint untouched,
+so reloading or clicking **Continue** after defeat rolls back to your last **Sleep and Save** checkpoint
+(or restarts a fresh run if you have not saved at a bed yet).
 
 ## Inventory and carrying weight
 

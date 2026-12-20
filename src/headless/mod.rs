@@ -8,6 +8,7 @@ mod headless;
 mod inn_cellar;
 mod outpost;
 mod pickup_reachability;
+mod progression;
 mod relay;
 mod transfer;
 mod worm_nest;

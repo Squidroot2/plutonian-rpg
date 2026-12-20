@@ -140,6 +140,13 @@ banking every point via **Spend Later**,
 checkpoint replacement and completed-quest non-replay,
 and independence of **Tutorials** from quest tracking.
 
+Run the sleep-only attribute progression checks with `cargo test --locked headless::progression`.
+It exercises the full loop across the read-only Character tab, starting tent bed, eligible Crossing Inn bed,
+and *Rest Before the Relay* leveling rest (dismissal, failed save preserving the prior checkpoint,
+spending every rest-earned point with no second unnecessary allocation screen, and single reward/celebration),
+compares **Load Game** disk reload against **Continue** after death for both **Sleep** and **Sleep and Save**,
+and runs a multi-level no-spending challenge run with **Tutorials** on and off using the tracked golden-save fixtures.
+
 Run the authored pickup approach checks with `cargo test --locked headless::pickup_reachability`.
 The fixtures in `src/headless/pickup_reachability.rs` use horizontal offsets from a grounded pickup
 or a nearby protected interaction,
@@ -310,10 +317,17 @@ before clicking Guard to enter the game.
 - `--smoke-world` loads the shipped outpost and walks from the starting tent into the courtyard.
   It checks that the player collapse plays through the Game Over fade,
   then sends window-coordinate pointer input through Bevy picking to click **Continue** and return to the starting spawn.
-  With screenshots enabled, it captures the tent, outpost, and death screen.
+  After recovery it triggers a gameplay level-up in Nivalis,
+  verifies and captures the bed-directing banner (`plutonian-world-level-up.png`)
+  and the read-only Character tab with banked points and keyboard-selected preview (`plutonian-character-banked.png`),
+  opens the tent bed's **Sleep and Save** allocation screen to verify and capture initial keyboard focus on **Spend Later** (`plutonian-sleep-allocation-focus.png`),
+  a keyboard-driven `+1` Vitality preview (`plutonian-sleep-allocation-preview.png`),
+  and undo back to **Spend Later** (`plutonian-sleep-allocation-no-spend.png`),
+  then completes **Sleep and Save** without spending and confirms every base rank stays unchanged with all points banked in the checkpoint.
+  With screenshots enabled, it also captures the tent, outpost, and death screen.
   It prints `WORLD SMOKE PASS` on success.
-  The bed sleep-save flows, shipped collision, chest and rack interactions, Old Relay progression and encounters,
-  and checkpoint rollback run in `cargo test --locked`.
+  The full tent/inn bed sleep-save flows, shipped collision, chest and rack interactions, Old Relay progression and encounters,
+  no-spending challenge runs, and checkpoint rollback run in `cargo test --locked`.
 - `--smoke-nemi` isolates Nemi from the guards and checks spear damage, fleeing and returning,
   dismisses Nemi's refusal by clicking the dialogue's **Continue** button
   through window-coordinate picking,

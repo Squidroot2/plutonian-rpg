@@ -91,7 +91,7 @@ with the meal cleared.
 An undo can only reverse a proposed increase.
 If lowering an attribute would invalidate a perk,
 block the undo and identify the dependent perk.
-**Reset All** discards proposals on both tabs together,
+**Reset** discards proposals on both tabs together,
 restoring the starting ranks and both projected balances.
 **Confirm** applies the draft as it stands,
 whether it spends some, all, or none of either budget,
@@ -492,7 +492,7 @@ starts with a consistent bag and equipped set.
   transfers on load, combat death rollback of plain-**Sleep** allocations
   to the checkpoint, and fall recovery preserving live allocations.
 - Use renderer-free Bevy apps to test drafting against both projected
-  budgets, undoing and reallocating, Reset All, partial confirmation,
+  budgets, undoing and reallocating, Reset, partial confirmation,
   **Spend Later** after editing, and cancel isolation;
   cover several banked levels, the last point, capped ranks,
   a completely unspendable balance, and invalid requests rejecting the commit.

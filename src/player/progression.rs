@@ -95,6 +95,11 @@ impl SavedProgress {
         self.progress.level
     }
 
+    #[cfg(any(test, feature = "smoke"))]
+    pub(crate) fn progress(&self) -> CharacterProgress {
+        self.progress
+    }
+
     pub(crate) fn capture(
         ranks: &AttributeRanks,
         progress: CharacterProgress,
