@@ -98,6 +98,43 @@ Omit unaffected pools and provide at least one bonus.
 See the `worm_shroom_soup` entry in `data/items/catalog.item.ron` for a two-pool example
 and the [food design](food.md) for how the daily meal works.
 
+## Add a recipe
+
+Append entries inside the recipe catalog list.
+Each recipe names its stable `id`,
+its `station` (`CookingPot` or `CraftingStation`),
+one or more distinct `ingredients` with positive per-batch quantities,
+and a single `output` stack.
+
+```ron
+(
+    id: "relay_pouch",
+    station: CraftingStation,
+    ingredients: [(item: "scrap", quantity: 2)],
+    output: (item: "methane_pouch", quantity: 1),
+    requires_skill: Some((id: "batch_work", minimum_rank: 2)),
+),
+```
+
+The optional `requires_skill` follows the shared `HasSkill` shape:
+a stable skill ID and a minimum confirmed rank between 1 and that perk's rank cap.
+Below the rank the recipe does not list at its station,
+and crafting it consumes and credits nothing;
+a rest draft proposing the rank does not unlock it.
+Boot, save catalog loading and `plutonian-validate` reject
+unknown skills and impossible minimum ranks across the two catalogs.
+Leave `requires_skill` unset for recipes every build must reach —
+in particular the tutorial recipes Tovan and Orla teach —
+and never gate a required quest objective on a perk rank.
+
+A `CraftingCost` perk conserves a percentage of each ingredient quantity,
+rounded down to a minimum of one per batch,
+so only quantities above one can shrink.
+Author larger stacks for ingredients a crafting perk should discount,
+and keep in mind the displayed need, the craftable-batch count,
+and the amount consumed all come from that one effective calculation.
+See [crafting](crafting.md) for the station rules.
+
 ## Add an enemy
 
 Append an entry inside the enemy catalog list.
@@ -257,7 +294,10 @@ The optional `conditions` list defaults to empty (unconditional)
 and may require `Stationary`, `Aiming`, `WeaponHandedness(...)`, or `WeaponKind(...)`;
 all listed conditions must hold,
 and repeated or conflicting weapon conditions are rejected.
-The supported targets are `MeleeDamage`, `MeleeReach`, `RangedDamage`, `RangedSpread`, `PowerCost`, and `MovementSpeed`;
+`CraftingCost` modifiers are the exception:
+crafting evaluates no action facts,
+so conditions on that target are rejected instead of being silently ignored.
+The supported targets are `MeleeDamage`, `MeleeReach`, `RangedDamage`, `RangedSpread`, `PowerCost`, `MovementSpeed`, and `CraftingCost`;
 a percent must be non-zero and within the modifier bounds
 (`MIN_MODIFIER_PERCENT`/`MAX_MODIFIER_PERCENT`
 in [`src/content/skills.rs`](../../src/content/skills.rs)).

@@ -44,6 +44,13 @@
             min_percent: Some(-75),
             max_percent: Some(100),
         ),
+        (
+            id: "crafting_cost",
+            target: CraftingCost,
+            policy: Additive,
+            min_percent: Some(-75),
+            max_percent: Some(100),
+        ),
     ],
     skills: [
         (
@@ -175,6 +182,24 @@
             ],
         ),
         (
+            id: "batch_work",
+            name: "Batch Work",
+            description: "Noncombat perk. Conserves ingredients when crafting.",
+            position: (x: 3.0, y: -5.1),
+            ranks: [
+                (
+                    description: "Crafting consumes 25% fewer ingredients, minimum 1 of each per batch.",
+                    requirements: [(attribute: Endurance, minimum: 5)],
+                    effects: [Modifier(target: CraftingCost, group: "crafting_cost", percent: -25)],
+                ),
+                (
+                    description: "Crafting consumes 50% fewer ingredients, minimum 1 of each per batch.",
+                    requirements: [(attribute: Endurance, minimum: 10)],
+                    effects: [Modifier(target: CraftingCost, group: "crafting_cost", percent: -50)],
+                ),
+            ],
+        ),
+        (
             id: "alchemist",
             name: "Alchemist",
             description: "Noncombat and powers hybrid perk.",
@@ -231,6 +256,7 @@
         (from: "take_aim", to: "steady_aim"),
         (from: "take_aim", to: "hunter"),
         (from: "hunter", to: "gatherer"),
+        (from: "gatherer", to: "batch_work"),
         (from: "gatherer", to: "alchemist"),
         (from: "alchemist", to: "concentration"),
         (from: "concentration", to: "battlemage"),
