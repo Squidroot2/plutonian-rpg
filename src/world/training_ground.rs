@@ -87,7 +87,8 @@ pub(crate) const NARROW_CROSSING: FissureCrossing = FissureCrossing {
 };
 
 /// Wide north crossing (10.8 m clear span, eastbound) tuned so ordinary run jumps fall short
-/// while forward sprint jumps land reliably with room for timing error.
+/// while forward sprint jumps from near the lip land on the east bank;
+/// an early sprint takeoff can wedge on the east lip instead (#840).
 pub(crate) const WIDE_CROSSING: FissureCrossing = FissureCrossing {
     takeoff: SurfaceRect {
         min_x: -38.5,
