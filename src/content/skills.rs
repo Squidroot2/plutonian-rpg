@@ -84,6 +84,7 @@ pub(crate) enum SkillModifierTarget {
     MeleeDamage,
     MeleeReach,
     RangedDamage,
+    RangedSpread,
     PowerCost,
     MovementSpeed,
 }

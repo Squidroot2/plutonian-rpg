@@ -11,7 +11,8 @@ use crate::{
     },
     player::{Petting, Player},
     powers::CastCycle,
-    ranged::{AIM_SPEED_MPS, Aiming, RangedCycle},
+    ranged::{Aiming, RangedCycle, effective_aim_speed_mps},
+    skills::{SkillContext, SkillModifiers},
     weapon::{Hand, WeaponAttack, WeaponStance, hands_empty},
 };
 use az::CheckedAs;
@@ -251,18 +252,31 @@ impl Gait {
         }
     }
 
-    pub(crate) fn playback_speed(self, pace: Pace, aiming: bool, blocking: bool) -> f32 {
-        self.playback_speed_at(pace.speed(), aiming, blocking)
+    pub(crate) fn playback_speed(
+        self,
+        pace: Pace,
+        aiming: bool,
+        blocking: bool,
+        aim_speed_mps: f32,
+    ) -> f32 {
+        self.playback_speed_at(pace.speed(), aiming, blocking, aim_speed_mps)
     }
 
     /// Playback for a gait moving at `pace_speed`, so a developer tuning
-    /// trial keeps its gait cadence matched to its ground speed. Aiming
-    /// and blocking keep their shipped dedicated speeds.
-    pub(crate) fn playback_speed_at(self, pace_speed: f32, aiming: bool, blocking: bool) -> f32 {
+    /// trial keeps its gait cadence matched to its ground speed. Blocking
+    /// keeps its shipped dedicated speed, while aiming uses the caller's
+    /// effective aim speed so gait cadence matches slowed aim movement.
+    pub(crate) fn playback_speed_at(
+        self,
+        pace_speed: f32,
+        aiming: bool,
+        blocking: bool,
+        aim_speed_mps: f32,
+    ) -> f32 {
         match self {
             Self::Idle | Self::Jump => 1.0,
             _ if blocking => crate::blocking::BLOCK_SPEED_MPS / WALK_SPEED,
-            _ if aiming => AIM_SPEED_MPS / WALK_SPEED,
+            _ if aiming => aim_speed_mps / WALK_SPEED,
             Self::Run => pace_speed / RUN_SPEED,
             _ => pace_speed / WALK_SPEED,
         }
@@ -650,6 +664,24 @@ pub(crate) fn bind_actor_animation(
     }
 }
 
+/// Effective aim speed for gait cadence, matching the aim speed
+/// movement uses this tick, including any aiming movement drawback.
+fn gait_aim_speed(
+    modifiers: Option<&SkillModifiers>,
+    player: &Player,
+    aiming: bool,
+    main_hand: Option<WeaponKind>,
+) -> f32 {
+    effective_aim_speed_mps(
+        modifiers,
+        &SkillContext {
+            stationary: player.movement_direction == Vec2::ZERO,
+            aiming,
+            weapon_kind: main_hand,
+        },
+    )
+}
+
 pub(crate) fn animate(
     items: Res<Items>,
     library: Res<AnimationLibrary>,
@@ -663,6 +695,7 @@ pub(crate) fn animate(
             Option<&NpcGait>,
             Option<&RangedCycle>,
             Has<Aiming>,
+            Option<&SkillModifiers>,
             Option<&crate::blocking::BlockStance>,
             Option<&CastCycle>,
             Option<&Petting>,
@@ -684,6 +717,7 @@ pub(crate) fn animate(
             npc_gait,
             cycle,
             aiming,
+            modifiers,
             block,
             cast_cycle,
             petting,
@@ -719,9 +753,17 @@ pub(crate) fn animate(
         let blocking = block.is_some_and(|b| b.is_raising_or_blocking());
         let (gait, speed, dodging) = if let Some((player, dodge)) = player {
             let gait = Gait::for_player(player, carry.is_none() && !has_shield && !fists_drawn);
+            let aim_speed_mps = gait_aim_speed(modifiers, player, aiming, main);
             let speed = tuning.as_deref().map_or_else(
-                || gait.playback_speed(player.pace, aiming, blocking),
-                |tuning| gait.playback_speed_at(tuning.speed(player.pace), aiming, blocking),
+                || gait.playback_speed(player.pace, aiming, blocking, aim_speed_mps),
+                |tuning| {
+                    gait.playback_speed_at(
+                        tuning.speed(player.pace),
+                        aiming,
+                        blocking,
+                        aim_speed_mps,
+                    )
+                },
             );
             (gait, speed, dodge.active())
         } else {
@@ -1010,6 +1052,63 @@ mod tests {
         let two_arm_walk = BasePose::Ranged(RangedCarry::PistolAim, Gait::Walk);
         assert!(!one_arm.same_locomotion_set(two_arm_walk));
         assert!(two_arm_idle.same_locomotion_set(two_arm_walk));
+    }
+
+    #[test]
+    fn gait_aim_speed_reads_derived_movement_modifiers_for_aiming() {
+        use crate::{
+            content::{ContentId, SkillModifierTarget, test_skills},
+            skills::SkillRanks,
+        };
+
+        // The gait helper must feed the same facts movement evaluates,
+        // so cadence follows the derived aim speed while aiming and
+        // ordinary pace playback ignores it outside aim.
+        let steady = SkillRanks::default().with_rank(ContentId::new("steady_aim"), 1);
+        let footwork_steady = SkillRanks::default()
+            .with_rank(ContentId::new("footwork"), 1)
+            .with_rank(ContentId::new("steady_aim"), 1);
+        let player = Player::default();
+        for (label, ranks, aiming, main_hand) in [
+            (
+                "steady aimed",
+                steady.clone(),
+                true,
+                Some(WeaponKind::Pistol),
+            ),
+            ("steady unaimed", steady, false, Some(WeaponKind::Pistol)),
+            (
+                "footwork and steady aimed",
+                footwork_steady.clone(),
+                true,
+                Some(WeaponKind::Musket),
+            ),
+            ("footwork unaimed", footwork_steady, false, None),
+        ] {
+            let modifiers = SkillModifiers::derive(test_skills(), &ranks)
+                .expect("movement perks derive from the catalog");
+            let context = SkillContext {
+                stationary: player.movement_direction == Vec2::ZERO,
+                aiming,
+                weapon_kind: main_hand,
+            };
+            let expected_factor = modifiers
+                .multiplier(SkillModifierTarget::MovementSpeed, &context)
+                .checked_as::<f32>()
+                .expect("catalog movement multiplier fits in f32");
+            let aim_speed = gait_aim_speed(Some(&modifiers), &player, aiming, main_hand);
+            assert!(
+                (aim_speed - crate::ranged::AIM_SPEED_MPS * expected_factor).abs() < 0.001,
+                "{label}: gait aim speed must follow the derived factor"
+            );
+            let playback =
+                Gait::StrafeRight.playback_speed_at(WALK_SPEED, aiming, false, aim_speed);
+            let expected_playback = if aiming { aim_speed / WALK_SPEED } else { 1.0 };
+            assert!(
+                (playback - expected_playback).abs() < 0.001,
+                "{label}: playback {playback} must be {expected_playback}"
+            );
+        }
     }
 
     #[cfg(feature = "smoke")]
