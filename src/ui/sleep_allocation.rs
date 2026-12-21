@@ -1,12 +1,13 @@
-//! Pending-rest attribute allocation screen (#739).
+//! Pending-rest attribute and skill allocation screen (#739, #798).
 //!
 //! Runs as a dedicated step inside [`GameState::SleepMenu`] backed by the
-//! transient [`AttributeAllocationDraft`] model from #738. Opening, editing,
-//! undoing, resetting, or cancelling never mutates live `AttributeRanks`,
-//! `CharacterProgress`, pools, save files, or the respawn clock. Confirm and
-//! Spend Later resolve the draft into a [`ValidatedAllocation`] and continue
-//! the chosen sleep action (`Sleep` or `Sleep and Save`), while Cancel or
-//! Escape returns to the bed choices without sleeping.
+//! transient [`AttributeAllocationDraft`] model from #738/#787. Opening,
+//! editing, undoing, resetting, switching tabs, or cancelling never mutates
+//! live `AttributeRanks`, `SkillRanks`, `CharacterProgress`, pools, dialogue,
+//! save files, or the respawn clock. Confirm and Spend Later resolve the draft
+//! into a single [`ValidatedAllocation`] and continue the chosen sleep action
+//! (`Sleep` or `Sleep and Save`), while Cancel or Escape returns to the bed
+//! choices without sleeping.
 
 use super::{
     menu_ui::{
@@ -15,15 +16,19 @@ use super::{
         scroll_row_into_view, scrollable_pane, set_display,
     },
     mono_text_style,
+    orbit_ui::{OrbitTarget, OrbitUiSystems, OrbitView, OrbitViewData, spawn_orbit_view},
     sleep::{ChosenAction, SleepMenuStage},
     text_style,
 };
 use crate::{
     GameState,
     attributes::{
-        AllocationOutcome, AttributeAllocationDraft, AttributeId, MAX_RANK, ValidatedAllocation,
+        AllocationError, AllocationOutcome, AttributeAllocationDraft, AttributeId, MAX_RANK,
+        ValidatedAllocation,
     },
+    content::{ContentId, Skills},
     controls::{Control, Keybinds},
+    skills::SkillViolation,
 };
 use bevy::{
     ecs::schedule::ApplyDeferred,
@@ -122,8 +127,25 @@ impl AllocationAction {
         match self {
             Self::Confirm => "Confirm",
             Self::SpendLater => "Spend Later",
-            Self::Reset => "Reset",
+            Self::Reset => "Reset All",
             Self::Cancel => "Cancel [Esc]",
+        }
+    }
+}
+
+/// Active editor tab inside the shared sleep allocation screen.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum AllocationTab {
+    #[default]
+    Attributes,
+    Skills,
+}
+
+impl AllocationTab {
+    fn other(self) -> Self {
+        match self {
+            Self::Attributes => Self::Skills,
+            Self::Skills => Self::Attributes,
         }
     }
 }
@@ -131,16 +153,21 @@ impl AllocationAction {
 /// Keyboard focus target on the sleep allocation screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum AllocationFocus {
+    Tab(AllocationTab),
     Attribute(AttributeId),
+    SkillGraph,
     Action(AllocationAction),
 }
 
 /// Clickable UI controls on the sleep allocation screen.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum AllocationControl {
+    SelectTab(AllocationTab),
     SelectAttribute(AttributeId),
     DecreaseAttribute(AttributeId),
     IncreaseAttribute(AttributeId),
+    BuySkill,
+    UndoSkill,
     Action(AllocationAction),
 }
 
@@ -171,8 +198,11 @@ pub(crate) struct SleepAllocationResolved(
 struct AllocationSession {
     session_id: u64,
     action: SleepChoice,
+    skills_enabled: bool,
+    tab: AllocationTab,
     draft: AttributeAllocationDraft,
     selected: AttributeId,
+    selected_skill: OrbitTarget,
     focus: AllocationFocus,
     last_hovered: Option<AllocationControl>,
     /// True after the first hover observation establishes a baseline under any
@@ -185,15 +215,31 @@ struct AllocationSession {
 }
 
 impl AllocationSession {
-    fn new(session_id: u64, action: SleepChoice, draft: AttributeAllocationDraft) -> Self {
+    fn new(
+        session_id: u64,
+        action: SleepChoice,
+        draft: AttributeAllocationDraft,
+        skills_enabled: bool,
+    ) -> Self {
+        let initial_tab = if skills_enabled
+            && draft.available_points() == 0
+            && draft.available_skill_points() > 0
+        {
+            AllocationTab::Skills
+        } else {
+            AllocationTab::Attributes
+        };
         Self {
             session_id,
             action,
+            skills_enabled,
+            tab: initial_tab,
             draft,
             selected: AttributeId::VARIANTS[0],
+            selected_skill: OrbitTarget::Centre,
             // Start focus on Spend Later so skipping is a single obvious
-            // keyboard or pointer action from entry while the preview pane
-            // already displays the first attribute without requiring hover.
+            // keyboard or pointer action from entry while the active view
+            // already displays details without requiring hover.
             focus: AllocationFocus::Action(AllocationAction::SpendLater),
             last_hovered: None,
             hover_initialized: false,
@@ -206,6 +252,30 @@ impl AllocationSession {
 
     fn touch(&mut self) {
         self.revision = self.revision.wrapping_add(1);
+    }
+
+    fn set_tab(&mut self, tab: AllocationTab, focus_tab_button: bool) {
+        if !self.skills_enabled && tab == AllocationTab::Skills {
+            return;
+        }
+        let target_focus = if focus_tab_button {
+            AllocationFocus::Tab(tab)
+        } else {
+            match tab {
+                AllocationTab::Attributes => AllocationFocus::Attribute(self.selected),
+                AllocationTab::Skills => AllocationFocus::SkillGraph,
+            }
+        };
+        let changed_tab = self.tab != tab;
+        let changed_focus = self.focus != target_focus;
+        self.tab = tab;
+        self.focus = target_focus;
+        if changed_tab {
+            self.feedback = None;
+        }
+        if changed_tab || changed_focus {
+            self.touch();
+        }
     }
 
     fn select_attribute(&mut self, id: AttributeId, from_keyboard: bool) {
@@ -233,6 +303,21 @@ impl AllocationSession {
         }
     }
 
+    fn focus_tab(&mut self, tab: AllocationTab) {
+        let target = AllocationFocus::Tab(tab);
+        if self.focus != target {
+            self.focus = target;
+            self.touch();
+        }
+    }
+
+    fn focus_skill_graph(&mut self) {
+        if self.focus != AllocationFocus::SkillGraph {
+            self.focus = AllocationFocus::SkillGraph;
+            self.touch();
+        }
+    }
+
     fn increase(&mut self, id: AttributeId) {
         let changed_selection = self.selected != id;
         self.selected = id;
@@ -242,21 +327,77 @@ impl AllocationSession {
         }
         match self.draft.increase(id) {
             Ok(()) => self.feedback = None,
-            Err(error) => self.feedback = Some(error.to_string()),
+            Err(error) => self.feedback = Some(format_allocation_error(&error, None)),
         }
         self.touch();
     }
 
-    fn decrease(&mut self, id: AttributeId) {
+    fn decrease(&mut self, id: AttributeId, catalog: Option<&Skills>) {
         let changed_selection = self.selected != id;
         self.selected = id;
         self.focus = AllocationFocus::Attribute(id);
         if changed_selection {
             self.reset_preview_scroll = true;
         }
-        match self.draft.decrease(id) {
+        let result = if self.skills_enabled {
+            match catalog {
+                Some(catalog) => self.draft.decrease_with_skills(catalog, id),
+                None => Err(AllocationError::InvalidSkillBuild(Vec::new())),
+            }
+        } else {
+            self.draft.decrease(id)
+        };
+        match result {
             Ok(()) => self.feedback = None,
-            Err(error) => self.feedback = Some(error.to_string()),
+            Err(error) => self.feedback = Some(format_allocation_error(&error, catalog)),
+        }
+        self.touch();
+    }
+
+    fn buy_skill(&mut self, target: OrbitTarget, catalog: Option<&Skills>) {
+        if !self.skills_enabled {
+            return;
+        }
+        self.selected_skill = target;
+        self.focus = AllocationFocus::SkillGraph;
+        let OrbitTarget::Skill(skill_id) = target else {
+            self.feedback =
+                Some("Free centre costs 0 skill points — select a perk first.".to_string());
+            self.touch();
+            return;
+        };
+        let Some(catalog) = catalog else {
+            self.feedback = Some("Skills catalog is unavailable.".to_string());
+            self.touch();
+            return;
+        };
+        match self.draft.buy_skill(catalog, skill_id) {
+            Ok(()) => self.feedback = None,
+            Err(error) => self.feedback = Some(format_allocation_error(&error, Some(catalog))),
+        }
+        self.touch();
+    }
+
+    fn undo_skill(&mut self, target: OrbitTarget, catalog: Option<&Skills>) {
+        if !self.skills_enabled {
+            return;
+        }
+        self.selected_skill = target;
+        self.focus = AllocationFocus::SkillGraph;
+        let OrbitTarget::Skill(skill_id) = target else {
+            self.feedback =
+                Some("Free centre costs 0 skill points — select a perk first.".to_string());
+            self.touch();
+            return;
+        };
+        let Some(catalog) = catalog else {
+            self.feedback = Some("Skills catalog is unavailable.".to_string());
+            self.touch();
+            return;
+        };
+        match self.draft.undo_skill(catalog, skill_id) {
+            Ok(()) => self.feedback = None,
+            Err(error) => self.feedback = Some(format_allocation_error(&error, Some(catalog))),
         }
         self.touch();
     }
@@ -264,7 +405,11 @@ impl AllocationSession {
     fn reset(&mut self) {
         if self.draft.has_changes() {
             self.draft.reset();
-            self.feedback = Some("Draft reset to starting ranks for this rest.".into());
+            self.feedback = Some(if self.skills_enabled {
+                "Draft reset on both tabs to starting ranks for this rest.".into()
+            } else {
+                "Draft reset to starting ranks for this rest.".into()
+            });
         } else {
             self.feedback = Some("No draft changes to reset.".into());
         }
@@ -294,14 +439,39 @@ pub(crate) struct SleepAllocation {
 
 #[allow(
     dead_code,
-    reason = "open/inspection entry points are used by #739 tests, desktop capture, and the #740 bed hookup"
+    reason = "open/inspection entry points are used by #739/#798 tests, desktop capture, and the #740/#800 bed hookup"
 )]
 impl SleepAllocation {
-    /// Open the sleep allocation step for the chosen sleep action and pending
-    /// rest draft. Clears any prior decision and suppresses same-frame input.
+    /// Open the sleep allocation step for an attribute-only draft. Clears any
+    /// prior decision and suppresses same-frame input.
     pub(crate) fn open(&mut self, action: SleepChoice, draft: AttributeAllocationDraft) {
+        self.open_inner(action, draft, false);
+    }
+
+    /// Open the shared sleep allocation step for a draft containing both
+    /// attribute and Orbit skill budgets (#798). Clears any prior decision and
+    /// suppresses same-frame input.
+    pub(crate) fn open_with_skills(
+        &mut self,
+        action: SleepChoice,
+        draft: AttributeAllocationDraft,
+    ) {
+        self.open_inner(action, draft, true);
+    }
+
+    fn open_inner(
+        &mut self,
+        action: SleepChoice,
+        draft: AttributeAllocationDraft,
+        skills_enabled: bool,
+    ) {
         self.next_session_id = self.next_session_id.wrapping_add(1).max(1);
-        self.session = Some(AllocationSession::new(self.next_session_id, action, draft));
+        self.session = Some(AllocationSession::new(
+            self.next_session_id,
+            action,
+            draft,
+            skills_enabled,
+        ));
         self.opened_this_frame = true;
         self.closed_this_frame = false;
         self.last_decision = None;
@@ -309,6 +479,20 @@ impl SleepAllocation {
 
     pub(crate) fn is_open(&self) -> bool {
         self.session.is_some()
+    }
+
+    pub(crate) fn skills_enabled(&self) -> bool {
+        self.session
+            .as_ref()
+            .is_some_and(|session| session.skills_enabled)
+    }
+
+    pub(crate) fn tab(&self) -> Option<AllocationTab> {
+        self.session.as_ref().map(|session| session.tab)
+    }
+
+    pub(crate) fn selected_skill(&self) -> Option<OrbitTarget> {
+        self.session.as_ref().map(|session| session.selected_skill)
     }
 
     pub(crate) fn accepts_input(&self) -> bool {
@@ -360,6 +544,7 @@ impl SleepAllocation {
     fn resolve(
         &mut self,
         outcome: AllocationOutcome,
+        catalog: Option<&Skills>,
         chosen: &mut ChosenAction,
         resolved: &mut MessageWriter<SleepAllocationResolved>,
         next: &mut NextState<GameState>,
@@ -368,7 +553,34 @@ impl SleepAllocation {
             return;
         };
         let action = session.action;
-        let allocation = session.draft.resolve(outcome);
+        let allocation = if session.skills_enabled {
+            match outcome {
+                AllocationOutcome::Confirm => {
+                    let Some(catalog) = catalog else {
+                        let mut session = session;
+                        session.feedback =
+                            Some("Cannot confirm skills: skills catalog is unavailable.".into());
+                        session.touch();
+                        self.session = Some(session);
+                        return;
+                    };
+                    match session.draft.clone().resolve_with_skills(catalog, outcome) {
+                        Ok(allocation) => allocation,
+                        Err(error) => {
+                            let mut session = session;
+                            session.feedback = Some(format_allocation_error(&error, Some(catalog)));
+                            session.touch();
+                            self.session = Some(session);
+                            return;
+                        }
+                    }
+                }
+                AllocationOutcome::SpendLater => Some(session.draft.spend_later()),
+                AllocationOutcome::Cancel => None,
+            }
+        } else {
+            session.draft.resolve(outcome)
+        };
         let decision = SleepAllocationDecision {
             action,
             outcome,
@@ -401,6 +613,30 @@ struct AllocationPanel;
 struct AllocationBody;
 
 #[derive(Component)]
+struct TabBar;
+
+#[derive(Component)]
+struct AttributesTabBody;
+
+#[derive(Component)]
+struct SkillsTabBody;
+
+#[derive(Component)]
+struct SkillsOrbitScroll;
+
+#[derive(Component)]
+struct SkillsOrbitHolder;
+
+#[derive(Component)]
+struct AllocationOrbitView;
+
+#[derive(Component)]
+struct SkillsBalanceBox;
+
+#[derive(Component)]
+struct SkillsActionStrip;
+
+#[derive(Component)]
 pub(crate) struct AttributeListPane;
 
 #[derive(Component)]
@@ -424,11 +660,15 @@ struct AttributeRow(AttributeId);
 #[derive(Component)]
 struct ControlLabel(AllocationControl);
 
-#[derive(Component)]
+#[derive(Component, Clone, Copy)]
 enum AllocationText {
+    HeaderTitle,
     ActionBanner,
     AvailablePoints,
     PointsDetail,
+    AvailableSkillPoints,
+    SkillPointsDetail,
+    TabLabel(AllocationTab),
     RowRank(AttributeId),
     PreviewTitle,
     PreviewPurpose,
@@ -441,21 +681,42 @@ enum AllocationText {
     PreviewNextEffects,
     PreviewIncreaseStatus,
     PreviewUndoStatus,
+    SkillSelectionTitle,
+    SkillSelectionRank,
+    SkillActionStatus,
     FooterStatus,
+    FooterLegend,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum NavInput {
     Cancel,
+    SwitchTab,
+    CycleFocus(isize),
+    UndoSkill,
     Vertical(isize),
     Horizontal(isize),
     Activate,
 }
 
 /// Pure vertical focus step between the attribute rows and the footer action bar.
-fn step_vertical(current: AllocationFocus, direction: isize) -> AllocationFocus {
+fn step_vertical(
+    current: AllocationFocus,
+    tab: AllocationTab,
+    direction: isize,
+) -> AllocationFocus {
     let variants = AttributeId::VARIANTS;
     match current {
+        AllocationFocus::Tab(active_tab) => {
+            if direction > 0 {
+                match active_tab {
+                    AllocationTab::Attributes => AllocationFocus::Attribute(variants[0]),
+                    AllocationTab::Skills => AllocationFocus::SkillGraph,
+                }
+            } else {
+                AllocationFocus::Action(AllocationAction::SpendLater)
+            }
+        }
         AllocationFocus::Attribute(id) => {
             let index = usize::from(id);
             if direction > 0 {
@@ -470,14 +731,39 @@ fn step_vertical(current: AllocationFocus, direction: isize) -> AllocationFocus 
                 AllocationFocus::Action(AllocationAction::SpendLater)
             }
         }
-        AllocationFocus::Action(_) => {
-            if direction > 0 {
-                AllocationFocus::Attribute(variants[0])
-            } else {
-                AllocationFocus::Attribute(variants[variants.len() - 1])
+        AllocationFocus::SkillGraph => AllocationFocus::SkillGraph,
+        AllocationFocus::Action(_) => match tab {
+            AllocationTab::Attributes => {
+                if direction > 0 {
+                    AllocationFocus::Attribute(variants[0])
+                } else {
+                    AllocationFocus::Attribute(variants[variants.len() - 1])
+                }
             }
-        }
+            AllocationTab::Skills => AllocationFocus::SkillGraph,
+        },
     }
+}
+
+/// Pure Tab focus cycle across tab bar, active body, and footer action bar.
+fn step_focus_cycle(session: &AllocationSession, direction: isize) -> AllocationFocus {
+    let order = [
+        AllocationFocus::Tab(session.tab),
+        match session.tab {
+            AllocationTab::Attributes => AllocationFocus::Attribute(session.selected),
+            AllocationTab::Skills => AllocationFocus::SkillGraph,
+        },
+        AllocationFocus::Action(AllocationAction::Confirm),
+    ];
+    let current_index = match session.focus {
+        AllocationFocus::Tab(_) => 0,
+        AllocationFocus::Attribute(_) | AllocationFocus::SkillGraph => 1,
+        AllocationFocus::Action(_) => 2,
+    };
+    let len = isize::try_from(order.len()).expect("focus ring length fits in isize");
+    let idx = isize::try_from(current_index).expect("focus ring index fits in isize");
+    let next = (idx + direction).rem_euclid(len);
+    order[usize::try_from(next).expect("wrapped focus index is non-negative")]
 }
 
 /// Pure horizontal focus step across the footer action buttons with wrap-around.
@@ -492,19 +778,42 @@ fn step_footer_action(current: AllocationAction, direction: isize) -> Allocation
     FOOTER_ACTIONS[usize::try_from(next).expect("wrapped footer index is non-negative")]
 }
 
-fn read_nav_input(bindings: &Keybinds, keys: &ButtonInput<KeyCode>) -> Option<NavInput> {
+fn read_nav_input(
+    bindings: &Keybinds,
+    keys: &ButtonInput<KeyCode>,
+    skills_enabled: bool,
+    on_skill_graph: bool,
+) -> Option<NavInput> {
     if keys.just_pressed(KeyCode::Escape) {
         return Some(NavInput::Cancel);
     }
-    let vertical = menu_direction(bindings, keys);
-    if vertical != 0 {
-        return Some(NavInput::Vertical(vertical));
+    if skills_enabled && keys.just_pressed(KeyCode::Tab) {
+        if keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]) {
+            return Some(NavInput::SwitchTab);
+        }
+        let direction = if keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]) {
+            -1
+        } else {
+            1
+        };
+        return Some(NavInput::CycleFocus(direction));
     }
-    if bindings.just_pressed(Control::MenuLeft, keys) {
-        return Some(NavInput::Horizontal(-1));
+    if on_skill_graph
+        && (keys.just_pressed(KeyCode::Backspace) || keys.just_pressed(KeyCode::Delete))
+    {
+        return Some(NavInput::UndoSkill);
     }
-    if bindings.just_pressed(Control::MenuRight, keys) {
-        return Some(NavInput::Horizontal(1));
+    if !on_skill_graph {
+        let vertical = menu_direction(bindings, keys);
+        if vertical != 0 {
+            return Some(NavInput::Vertical(vertical));
+        }
+        if bindings.just_pressed(Control::MenuLeft, keys) {
+            return Some(NavInput::Horizontal(-1));
+        }
+        if bindings.just_pressed(Control::MenuRight, keys) {
+            return Some(NavInput::Horizontal(1));
+        }
     }
     if bindings.just_pressed(Control::MenuAction, keys) {
         return Some(NavInput::Activate);
@@ -549,6 +858,98 @@ fn format_preview_rank(draft: &AttributeAllocationDraft, id: AttributeId) -> Str
     }
 }
 
+fn skill_display_name(id: ContentId, catalog: Option<&Skills>) -> String {
+    catalog
+        .and_then(|skills| skills.get(id))
+        .map_or_else(|| id.to_string(), |skill| skill.name.clone())
+}
+
+fn format_skill_names(ids: &[ContentId], catalog: Option<&Skills>) -> String {
+    ids.iter()
+        .map(|&id| skill_display_name(id, catalog))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn format_skill_violation(violation: &SkillViolation, catalog: Option<&Skills>) -> String {
+    match violation {
+        SkillViolation::UnknownSkill(id) => format!("unknown perk {id}"),
+        SkillViolation::RankAboveCap { max_rank, .. } => {
+            format!("already at maximum rank ({max_rank})")
+        }
+        SkillViolation::Overspent { spent, earned } => {
+            format!("build overspent ({spent} spent, {earned} earned)")
+        }
+        SkillViolation::NoSkillPointsRemaining => "no skill points remaining".to_string(),
+        SkillViolation::MissingAttribute {
+            attribute,
+            required,
+            current,
+            ..
+        } => format!(
+            "requires {} {required} (current permanent rank {current})",
+            attribute.name()
+        ),
+        SkillViolation::Disconnected { skill } => {
+            let neighbours = catalog
+                .map(|skills| skills.neighbours(*skill))
+                .unwrap_or_default();
+            if neighbours.is_empty() {
+                "not connected to the free centre".to_string()
+            } else {
+                format!(
+                    "not connected — learn {}",
+                    format_skill_names(&neighbours, catalog)
+                )
+            }
+        }
+    }
+}
+
+/// Format an [`AllocationError`] for the player, naming dependent or stranded
+/// perks by their catalog display names whenever the `Skills` catalog is available.
+fn format_allocation_error(error: &AllocationError, catalog: Option<&Skills>) -> String {
+    match error {
+        AllocationError::AttributeRequiredBySkills {
+            attribute,
+            dependent,
+        } => format!(
+            "Cannot lower {}: required by {}.",
+            attribute.name(),
+            format_skill_names(dependent, catalog)
+        ),
+        AllocationError::SkillRemovalStrandsPerks { skill, stranded } => format!(
+            "Cannot undo {}: would disconnect {}.",
+            skill_display_name(*skill, catalog),
+            format_skill_names(stranded, catalog)
+        ),
+        AllocationError::NoDraftSkillIncrease(skill) => format!(
+            "No draft ranks of {} to undo (confirmed ranks are permanent).",
+            skill_display_name(*skill, catalog)
+        ),
+        AllocationError::SkillPurchaseBlocked { skill, blockers } => {
+            let reasons = blockers
+                .iter()
+                .map(|blocker| format_skill_violation(blocker, catalog))
+                .collect::<Vec<_>>()
+                .join("; ");
+            format!(
+                "Cannot learn {}: {reasons}.",
+                skill_display_name(*skill, catalog)
+            )
+        }
+        AllocationError::InvalidSkillBuild(violations) => {
+            let reasons = violations
+                .iter()
+                .map(|violation| format_skill_violation(violation, catalog))
+                .collect::<Vec<_>>()
+                .join("; ");
+            format!("Invalid skill build: {reasons}.")
+        }
+        _ => error.to_string(),
+    }
+}
+
 fn format_points_detail(draft: &AttributeAllocationDraft) -> String {
     if draft.remaining_points() > 0 && !draft.can_spend_any() {
         format!(
@@ -571,13 +972,115 @@ fn format_points_detail(draft: &AttributeAllocationDraft) -> String {
     }
 }
 
+fn format_skills_detail(draft: &AttributeAllocationDraft) -> String {
+    if draft.spent_skill_points() > 0 {
+        format!(
+            "{} proposed this rest  ·  {} total available",
+            draft.spent_skill_points(),
+            draft.available_skill_points()
+        )
+    } else if draft.remaining_skill_points() == 0 {
+        if draft.available_skill_points() == 0 {
+            "0 available this rest (level 2+ even levels)".to_string()
+        } else {
+            format!("All {} points proposed", draft.available_skill_points())
+        }
+    } else {
+        format!(
+            "{} total available  ·  1 point per perk rank",
+            draft.available_skill_points()
+        )
+    }
+}
+
+fn format_skill_selection_rank(
+    draft: &AttributeAllocationDraft,
+    selected: OrbitTarget,
+    catalog: Option<&Skills>,
+) -> String {
+    let OrbitTarget::Skill(id) = selected else {
+        return "Costs 0 skill points".to_string();
+    };
+    let confirmed = draft.starting_skill_rank(id);
+    let proposed = draft.proposed_skill_rank(id);
+    let added = draft.added_skill_ranks(id);
+    let max_rank = catalog
+        .and_then(|skills| skills.get(id))
+        .map_or(usize::from(proposed), |skill| skill.max_rank());
+    if added > 0 {
+        format!("Rank {confirmed} → {proposed} / {max_rank}  (+{added})")
+    } else {
+        format!("Rank {confirmed} / {max_rank}")
+    }
+}
+
+fn format_skill_action_status(
+    session: &AllocationSession,
+    catalog: Option<&Skills>,
+) -> (String, Color) {
+    if let Some(feedback) = &session.feedback {
+        return (feedback.clone(), TEXT_WARNING);
+    }
+    let OrbitTarget::Skill(skill_id) = session.selected_skill else {
+        return (
+            "Select a perk to buy or undo one rank at a time.".to_string(),
+            TEXT_MUTED,
+        );
+    };
+    let Some(catalog) = catalog else {
+        return ("Skills catalog unavailable.".to_string(), TEXT_WARNING);
+    };
+    let buy = session.draft.can_buy_skill(catalog, skill_id);
+    let undo = session.draft.can_undo_skill(catalog, skill_id);
+    let mut parts = Vec::new();
+    let mut color = TEXT_MUTED;
+    match buy {
+        Ok(()) => parts.push("Buy ready (+1 rank).".to_string()),
+        Err(error) => {
+            parts.push(format_allocation_error(&error, Some(catalog)));
+            if session.draft.added_skill_ranks(skill_id) == 0 {
+                color = TEXT_WARNING;
+            }
+        }
+    }
+    match undo {
+        Ok(()) => parts.push("Undo ready (-1 rank).".to_string()),
+        Err(AllocationError::NoDraftSkillIncrease(_)) => {}
+        Err(error) => {
+            parts.push(format_allocation_error(&error, Some(catalog)));
+            color = TEXT_WARNING;
+        }
+    }
+    (parts.join("  "), color)
+}
+
 fn format_footer_status(session: &AllocationSession) -> (String, Color) {
     if let Some(feedback) = &session.feedback {
         return (feedback.clone(), TEXT_WARNING);
     }
     let draft = &session.draft;
     let action = session.action.label();
-    if draft.has_changes() {
+    if session.skills_enabled {
+        let attr_spent = draft.spent_points();
+        let attr_rem = draft.remaining_points();
+        let skill_spent = draft.spent_skill_points();
+        let skill_rem = draft.remaining_skill_points();
+        if draft.has_changes() {
+            (
+                format!(
+                    "Confirm applies +{attr_spent} attr / +{skill_spent} skill ({attr_rem} attr, {skill_rem} skill left) for {action}. Spend Later discards both tabs."
+                ),
+                TEXT_MUTED,
+            )
+        } else {
+            (
+                format!(
+                    "Spend Later banks {attr_rem} attr and {skill_rem} skill points and continues to {action}."
+                ),
+                TEXT_MUTED,
+            )
+        }
+    } else if draft.has_changes() {
         let spent = draft.spent_points();
         let plural = if spent == 1 { "" } else { "s" };
         let remaining = draft.remaining_points();
@@ -595,6 +1098,23 @@ fn format_footer_status(session: &AllocationSession) -> (String, Color) {
                 draft.available_points()
             ),
             TEXT_MUTED,
+        )
+    }
+}
+
+fn format_footer_legend(bindings: &Keybinds, skills_enabled: bool) -> String {
+    let up = binding_label(bindings, Control::MenuUp);
+    let down = binding_label(bindings, Control::MenuDown);
+    let left = binding_label(bindings, Control::MenuLeft);
+    let right = binding_label(bindings, Control::MenuRight);
+    let action = binding_labels(bindings, Control::MenuAction);
+    if skills_enabled {
+        format!(
+            "[Ctrl+Tab] Switch Tab   [Tab] Focus   [{up}/{down}/{left}/{right}] Navigate   [{action}] +1 Rank / Activate   [Backspace] -1 Rank   [Esc] Back"
+        )
+    } else {
+        format!(
+            "[{up} / {down}] Move   [{left} / {right}] - / + Rank or Action   [{action}] Activate   [Esc] Back to Bed"
         )
     }
 }
@@ -619,8 +1139,21 @@ fn increase_status(draft: &AttributeAllocationDraft, id: AttributeId) -> (String
     }
 }
 
-fn undo_status(draft: &AttributeAllocationDraft, id: AttributeId) -> (String, Color) {
-    match draft.can_decrease(id) {
+fn undo_status(
+    draft: &AttributeAllocationDraft,
+    id: AttributeId,
+    skills_enabled: bool,
+    catalog: Option<&Skills>,
+) -> (String, Color) {
+    let check = if skills_enabled {
+        match catalog {
+            Some(catalog) => draft.can_decrease_with_skills(catalog, id),
+            None => draft.can_decrease(id),
+        }
+    } else {
+        draft.can_decrease(id)
+    };
+    match check {
         Ok(()) => {
             let added = draft.added(id);
             let plural = if added == 1 { "" } else { "s" };
@@ -631,6 +1164,9 @@ fn undo_status(draft: &AttributeAllocationDraft, id: AttributeId) -> (String, Co
                 TEXT_MUTED,
             )
         }
+        Err(error @ AllocationError::AttributeRequiredBySkills { .. }) => {
+            (format_allocation_error(&error, catalog), TEXT_WARNING)
+        }
         Err(error) => (format!("Undo unavailable: {error}."), TEXT_MUTED),
     }
 }
@@ -640,6 +1176,7 @@ fn undo_status(draft: &AttributeAllocationDraft, id: AttributeId) -> (String, Co
 pub(super) fn register(app: &mut App) {
     app.init_resource::<SleepAllocation>()
         .add_message::<SleepAllocationResolved>()
+        .configure_sets(Update, SleepMenuStage::SyncUi.before(OrbitUiSystems))
         .add_systems(OnExit(GameState::SleepMenu), clear_session)
         .add_systems(
             Update,
@@ -654,11 +1191,18 @@ pub(super) fn register(app: &mut App) {
                 ApplyDeferred,
                 update_layout,
                 select_hovered,
+                sync_orbit_view_state,
                 refresh_screen,
                 style_controls,
             )
                 .chain()
                 .in_set(SleepMenuStage::SyncUi)
+                .run_if(in_state(GameState::SleepMenu)),
+        )
+        .add_systems(
+            Update,
+            sync_orbit_selection
+                .after(OrbitUiSystems)
                 .run_if(in_state(GameState::SleepMenu)),
         )
         .add_systems(
@@ -671,10 +1215,21 @@ pub(super) fn register(app: &mut App) {
         .add_systems(OnEnter(GameState::Playing), clear_decision);
 }
 
+fn current_selected_skill(
+    session: &AllocationSession,
+    orbit_views: &Query<&OrbitView, With<AllocationOrbitView>>,
+) -> OrbitTarget {
+    orbit_views
+        .single()
+        .map_or(session.selected_skill, OrbitView::selected)
+}
+
 fn navigate(
     keys: Res<ButtonInput<KeyCode>>,
     bindings: Res<Keybinds>,
     state: Res<State<GameState>>,
+    catalog: Option<Res<Skills>>,
+    orbit_views: Query<&OrbitView, With<AllocationOrbitView>>,
     mut next: ResMut<NextState<GameState>>,
     mut allocation: ResMut<SleepAllocation>,
     mut chosen: ResMut<ChosenAction>,
@@ -686,22 +1241,57 @@ fn navigate(
     {
         return;
     }
-    let Some(input) = read_nav_input(&bindings, &keys) else {
+    let Some((skills_enabled, tab, focus)) = allocation
+        .session
+        .as_ref()
+        .map(|session| (session.skills_enabled, session.tab, session.focus))
+    else {
         return;
     };
+    let on_skill_graph =
+        skills_enabled && tab == AllocationTab::Skills && focus == AllocationFocus::SkillGraph;
+    let Some(input) = read_nav_input(&bindings, &keys, skills_enabled, on_skill_graph) else {
+        return;
+    };
+    let catalog_ref = catalog.as_deref();
     match input {
         NavInput::Cancel => {
             allocation.resolve(
                 AllocationOutcome::Cancel,
+                catalog_ref,
                 &mut chosen,
                 &mut resolved,
                 &mut next,
             );
         }
+        NavInput::SwitchTab => {
+            if let Some(session) = allocation.session.as_mut() {
+                session.set_tab(tab.other(), false);
+            }
+        }
+        NavInput::CycleFocus(direction) => {
+            if let Some(session) = allocation.session.as_mut() {
+                let target = step_focus_cycle(session, direction);
+                match target {
+                    AllocationFocus::Tab(active_tab) => session.focus_tab(active_tab),
+                    AllocationFocus::Attribute(id) => session.select_attribute(id, true),
+                    AllocationFocus::SkillGraph => session.focus_skill_graph(),
+                    AllocationFocus::Action(action) => session.focus_action(action),
+                }
+            }
+        }
+        NavInput::UndoSkill => {
+            if let Some(session) = allocation.session.as_mut() {
+                let selected = current_selected_skill(session, &orbit_views);
+                session.undo_skill(selected, catalog_ref);
+            }
+        }
         NavInput::Vertical(direction) => {
             if let Some(session) = allocation.session.as_mut() {
-                match step_vertical(session.focus, direction) {
+                match step_vertical(session.focus, session.tab, direction) {
+                    AllocationFocus::Tab(active_tab) => session.focus_tab(active_tab),
                     AllocationFocus::Attribute(id) => session.select_attribute(id, true),
+                    AllocationFocus::SkillGraph => session.focus_skill_graph(),
                     AllocationFocus::Action(action) => session.focus_action(action),
                 }
             }
@@ -709,45 +1299,64 @@ fn navigate(
         NavInput::Horizontal(direction) => {
             if let Some(session) = allocation.session.as_mut() {
                 match session.focus {
+                    AllocationFocus::Tab(current_tab) => {
+                        if session.skills_enabled {
+                            let target_tab = if direction == 0 {
+                                current_tab
+                            } else {
+                                current_tab.other()
+                            };
+                            session.set_tab(target_tab, true);
+                        }
+                    }
                     AllocationFocus::Attribute(id) => {
                         if direction > 0 {
                             session.increase(id);
                         } else {
-                            session.decrease(id);
+                            session.decrease(id, catalog_ref);
                         }
                     }
+                    AllocationFocus::SkillGraph => {}
                     AllocationFocus::Action(action) => {
                         session.focus_action(step_footer_action(action, direction));
                     }
                 }
             }
         }
-        NavInput::Activate => {
-            let Some(focus) = allocation.session.as_ref().map(|session| session.focus) else {
-                return;
-            };
-            match focus {
-                AllocationFocus::Attribute(id) => {
-                    if let Some(session) = allocation.session.as_mut() {
-                        session.increase(id);
-                    }
-                }
-                AllocationFocus::Action(action) => {
-                    activate_action(
-                        action,
-                        &mut allocation,
-                        &mut chosen,
-                        &mut resolved,
-                        &mut next,
-                    );
+        NavInput::Activate => match focus {
+            AllocationFocus::Tab(active_tab) => {
+                if let Some(session) = allocation.session.as_mut() {
+                    session.set_tab(active_tab, false);
                 }
             }
-        }
+            AllocationFocus::Attribute(id) => {
+                if let Some(session) = allocation.session.as_mut() {
+                    session.increase(id);
+                }
+            }
+            AllocationFocus::SkillGraph => {
+                if let Some(session) = allocation.session.as_mut() {
+                    let selected = current_selected_skill(session, &orbit_views);
+                    session.buy_skill(selected, catalog_ref);
+                }
+            }
+            AllocationFocus::Action(action) => {
+                activate_action(
+                    action,
+                    catalog_ref,
+                    &mut allocation,
+                    &mut chosen,
+                    &mut resolved,
+                    &mut next,
+                );
+            }
+        },
     }
 }
 
 fn activate_action(
     action: AllocationAction,
+    catalog: Option<&Skills>,
     allocation: &mut SleepAllocation,
     chosen: &mut ChosenAction,
     resolved: &mut MessageWriter<SleepAllocationResolved>,
@@ -755,10 +1364,16 @@ fn activate_action(
 ) {
     match action {
         AllocationAction::Confirm => {
-            allocation.resolve(AllocationOutcome::Confirm, chosen, resolved, next);
+            allocation.resolve(AllocationOutcome::Confirm, catalog, chosen, resolved, next);
         }
         AllocationAction::SpendLater => {
-            allocation.resolve(AllocationOutcome::SpendLater, chosen, resolved, next);
+            allocation.resolve(
+                AllocationOutcome::SpendLater,
+                catalog,
+                chosen,
+                resolved,
+                next,
+            );
         }
         AllocationAction::Reset => {
             if let Some(session) = allocation.session.as_mut() {
@@ -766,7 +1381,7 @@ fn activate_action(
             }
         }
         AllocationAction::Cancel => {
-            allocation.resolve(AllocationOutcome::Cancel, chosen, resolved, next);
+            allocation.resolve(AllocationOutcome::Cancel, catalog, chosen, resolved, next);
         }
     }
 }
@@ -775,6 +1390,8 @@ fn click(
     mut event: On<PointerClick>,
     controls: Query<&AllocationControl>,
     state: Res<State<GameState>>,
+    catalog: Option<Res<Skills>>,
+    orbit_views: Query<&OrbitView, With<AllocationOrbitView>>,
     mut next: ResMut<NextState<GameState>>,
     mut allocation: ResMut<SleepAllocation>,
     mut chosen: ResMut<ChosenAction>,
@@ -791,7 +1408,13 @@ fn click(
     {
         return;
     }
+    let catalog_ref = catalog.as_deref();
     match control {
+        AllocationControl::SelectTab(tab) => {
+            if let Some(session) = allocation.session.as_mut() {
+                session.set_tab(tab, false);
+            }
+        }
         AllocationControl::SelectAttribute(id) => {
             if let Some(session) = allocation.session.as_mut() {
                 session.select_attribute(id, false);
@@ -799,12 +1422,24 @@ fn click(
         }
         AllocationControl::DecreaseAttribute(id) => {
             if let Some(session) = allocation.session.as_mut() {
-                session.decrease(id);
+                session.decrease(id, catalog_ref);
             }
         }
         AllocationControl::IncreaseAttribute(id) => {
             if let Some(session) = allocation.session.as_mut() {
                 session.increase(id);
+            }
+        }
+        AllocationControl::BuySkill => {
+            if let Some(session) = allocation.session.as_mut() {
+                let selected = current_selected_skill(session, &orbit_views);
+                session.buy_skill(selected, catalog_ref);
+            }
+        }
+        AllocationControl::UndoSkill => {
+            if let Some(session) = allocation.session.as_mut() {
+                let selected = current_selected_skill(session, &orbit_views);
+                session.undo_skill(selected, catalog_ref);
             }
         }
         AllocationControl::Action(action) => {
@@ -813,6 +1448,7 @@ fn click(
             }
             activate_action(
                 action,
+                catalog_ref,
                 &mut allocation,
                 &mut chosen,
                 &mut resolved,
@@ -822,16 +1458,76 @@ fn click(
     }
 }
 
+fn sync_orbit_view_state(
+    allocation: Res<SleepAllocation>,
+    mut orbit_views: Query<&mut OrbitView, With<AllocationOrbitView>>,
+    mut last_synced: Local<(u64, u64)>,
+) {
+    let Ok(mut view) = orbit_views.single_mut() else {
+        *last_synced = (0, 0);
+        return;
+    };
+    let accepts_input = allocation.accepts_input();
+    let Some(session) = allocation.session.as_ref() else {
+        view.set_input(false, false);
+        *last_synced = (0, 0);
+        return;
+    };
+    let skills_visible = session.skills_enabled && session.tab == AllocationTab::Skills;
+    let accepts_pointer = accepts_input && skills_visible;
+    let handles_keyboard = accepts_pointer && session.focus == AllocationFocus::SkillGraph;
+    view.set_input(accepts_pointer, handles_keyboard);
+
+    let token = (session.session_id, session.revision);
+    if *last_synced != token {
+        if session.skills_enabled {
+            view.set_data(OrbitViewData::from_draft(&session.draft));
+        }
+        *last_synced = token;
+    }
+}
+
+/// Mirror `OrbitView` selection changes (from keyboard navigation or node
+/// clicks inside `OrbitUiSystems`) back into the active session on the same
+/// frame so `allocation.selected_skill()` never lags behind the graph.
+fn sync_orbit_selection(
+    mut allocation: ResMut<SleepAllocation>,
+    orbit_views: Query<&OrbitView, With<AllocationOrbitView>>,
+) {
+    let Ok(view) = orbit_views.single() else {
+        return;
+    };
+    if !allocation.accepts_input() {
+        return;
+    }
+    let Some(session) = allocation.session.as_ref() else {
+        return;
+    };
+    if !(session.skills_enabled && session.tab == AllocationTab::Skills) {
+        return;
+    }
+    let view_selected = view.selected();
+    if view_selected != session.selected_skill
+        && let Some(session) = allocation.session.as_mut()
+    {
+        session.selected_skill = view_selected;
+        session.focus = AllocationFocus::SkillGraph;
+        session.feedback = None;
+        session.touch();
+    }
+}
+
 fn sync_screen(
     mut commands: Commands,
     allocation: Res<SleepAllocation>,
     next: Res<NextState<GameState>>,
     bindings: Res<Keybinds>,
+    catalog: Option<Res<Skills>>,
     screens: Query<Entity, With<SleepAllocationScreen>>,
 ) {
     if allocation.is_open() {
         if screens.is_empty() {
-            spawn_screen(&mut commands, &bindings);
+            spawn_screen(&mut commands, &bindings, catalog.is_some());
         }
     } else if !matches!(*next, NextState::Pending(GameState::Sleeping)) {
         // When Confirm or Spend Later queues `Sleeping`, let
@@ -843,7 +1539,7 @@ fn sync_screen(
     }
 }
 
-fn spawn_screen(commands: &mut Commands, bindings: &Keybinds) {
+fn spawn_screen(commands: &mut Commands, bindings: &Keybinds, has_skills_catalog: bool) {
     commands
         .spawn((
             SleepAllocationScreen,
@@ -868,8 +1564,10 @@ fn spawn_screen(commands: &mut Commands, bindings: &Keybinds) {
                 ))
                 .with_children(|panel| {
                     spawn_header(panel);
+                    spawn_tab_bar(panel);
                     panel
                         .spawn((
+                            AttributesTabBody,
                             AllocationBody,
                             Node {
                                 flex_grow: 1.0,
@@ -885,9 +1583,234 @@ fn spawn_screen(commands: &mut Commands, bindings: &Keybinds) {
                             spawn_attribute_list(body);
                             spawn_preview_pane(body);
                         });
+                    spawn_skills_tab(panel, bindings, has_skills_catalog);
                     spawn_footer(panel, bindings);
                 });
         });
+}
+
+fn spawn_tab_bar(panel: &mut ChildSpawnerCommands) {
+    panel
+        .spawn((
+            TabBar,
+            Node {
+                display: Display::None,
+                width: percent(100),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::SpaceBetween,
+                column_gap: px(10),
+                row_gap: px(4),
+                flex_wrap: FlexWrap::Wrap,
+                flex_shrink: 0.0,
+                ..default()
+            },
+        ))
+        .with_children(|bar| {
+            bar.spawn(Node {
+                align_items: AlignItems::Center,
+                column_gap: px(8),
+                flex_wrap: FlexWrap::Wrap,
+                ..default()
+            })
+            .with_children(|tabs| {
+                for tab in [AllocationTab::Attributes, AllocationTab::Skills] {
+                    let control = AllocationControl::SelectTab(tab);
+                    tabs.spawn((control, button(), BorderColor::all(MENU_IDLE_BORDER)))
+                        .insert(Node {
+                            min_height: px(34),
+                            min_width: px(140),
+                            padding: UiRect::axes(px(14), px(6)),
+                            border: UiRect::all(px(1)),
+                            justify_content: JustifyContent::Center,
+                            align_items: AlignItems::Center,
+                            flex_shrink: 0.0,
+                            ..default()
+                        })
+                        .observe(click)
+                        .with_child((
+                            AllocationText::TabLabel(tab),
+                            ControlLabel(control),
+                            Text::default(),
+                            text_style(15.0),
+                            Pickable::IGNORE,
+                        ));
+                }
+            });
+            bar.spawn((
+                Text::new("[Ctrl+Tab] Switch Tab   [Tab] Cycle Focus"),
+                styled_text(12.5, TEXT_MUTED),
+                Pickable::IGNORE,
+            ));
+        });
+}
+
+fn spawn_skills_tab(
+    panel: &mut ChildSpawnerCommands,
+    bindings: &Keybinds,
+    has_skills_catalog: bool,
+) {
+    panel
+        .spawn((
+            SkillsTabBody,
+            Node {
+                display: Display::None,
+                flex_grow: 1.0,
+                min_height: px(0),
+                min_width: px(0),
+                width: percent(100),
+                flex_direction: FlexDirection::Column,
+                row_gap: px(6),
+                ..default()
+            },
+        ))
+        .with_children(|skills_body| {
+            skills_body
+                .spawn((SkillsOrbitScroll, scrollable_pane(percent(100))))
+                .insert(Node {
+                    width: percent(100),
+                    flex_grow: 1.0,
+                    min_height: px(0),
+                    min_width: px(0),
+                    padding: UiRect::ZERO,
+                    overflow: Overflow::scroll_y(),
+                    ..column()
+                })
+                .insert(BackgroundColor(Color::NONE))
+                .with_children(|scroll| {
+                    if has_skills_catalog {
+                        let initial_data = OrbitViewData::read_only(
+                            crate::skills::SkillRanks::default(),
+                            crate::attributes::AttributeRanks::default(),
+                            crate::level::Level::FIRST,
+                        );
+                        let view = OrbitView::new(initial_data).with_input(false, false);
+                        scroll
+                            .spawn((
+                                SkillsOrbitHolder,
+                                Node {
+                                    flex_grow: 1.0,
+                                    flex_shrink: 0.0,
+                                    min_height: px(0),
+                                    min_width: px(0),
+                                    width: percent(100),
+                                    height: percent(100),
+                                    ..default()
+                                },
+                            ))
+                            .with_children(|holder| {
+                                let entity = spawn_orbit_view(holder, view, bindings);
+                                holder.commands().entity(entity).insert(AllocationOrbitView);
+                            });
+                    } else {
+                        scroll.spawn((
+                            Text::new("Skills catalog is unavailable."),
+                            styled_text(14.0, TEXT_WARNING),
+                            Pickable::IGNORE,
+                        ));
+                    }
+                });
+            spawn_skills_action_strip(skills_body);
+        });
+}
+
+fn spawn_skills_action_strip(skills_body: &mut ChildSpawnerCommands) {
+    skills_body
+        .spawn((
+            SkillsActionStrip,
+            Node {
+                width: percent(100),
+                min_width: px(0),
+                padding: UiRect::axes(px(10), px(6)),
+                border: UiRect::all(px(1)),
+                flex_direction: FlexDirection::Column,
+                row_gap: px(4),
+                flex_shrink: 0.0,
+                ..default()
+            },
+            BorderColor::all(MENU_IDLE_BORDER),
+            BackgroundColor(CARD_BG),
+        ))
+        .with_children(|strip| {
+            strip
+                .spawn(Node {
+                    width: percent(100),
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::SpaceBetween,
+                    column_gap: px(10),
+                    row_gap: px(4),
+                    flex_wrap: FlexWrap::Wrap,
+                    ..default()
+                })
+                .with_children(|top| {
+                    top.spawn(Node {
+                        align_items: AlignItems::Baseline,
+                        column_gap: px(10),
+                        flex_wrap: FlexWrap::Wrap,
+                        min_width: px(0),
+                        ..default()
+                    })
+                    .with_children(|info| {
+                        info.spawn((
+                            AllocationText::SkillSelectionTitle,
+                            Text::default(),
+                            text_style(16.0),
+                            Pickable::IGNORE,
+                        ));
+                        info.spawn((
+                            AllocationText::SkillSelectionRank,
+                            Text::default(),
+                            mono_text_style(14.0),
+                            Pickable::IGNORE,
+                        ));
+                    });
+                    top.spawn(Node {
+                        align_items: AlignItems::Center,
+                        column_gap: px(8),
+                        flex_shrink: 0.0,
+                        ..default()
+                    })
+                    .with_children(|buttons| {
+                        spawn_skill_button(buttons, AllocationControl::BuySkill, "Buy Rank (+1)");
+                        spawn_skill_button(buttons, AllocationControl::UndoSkill, "Undo Rank (-1)");
+                    });
+                });
+            strip.spawn((
+                AllocationText::SkillActionStatus,
+                Text::default(),
+                text_style(13.0),
+                Pickable::IGNORE,
+            ));
+        });
+}
+
+fn spawn_skill_button(
+    parent: &mut ChildSpawnerCommands,
+    control: AllocationControl,
+    label: &'static str,
+) {
+    parent
+        .spawn((
+            control,
+            Node {
+                min_height: px(32),
+                padding: UiRect::axes(px(12), px(4)),
+                border: UiRect::all(px(1)),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                flex_shrink: 0.0,
+                ..default()
+            },
+            FocusPolicy::Pass,
+            BorderColor::all(MENU_IDLE_BORDER),
+            BackgroundColor(BUTTON),
+        ))
+        .observe(click)
+        .with_child((
+            ControlLabel(control),
+            Text::new(label),
+            text_style(14.0),
+            Pickable::IGNORE,
+        ));
 }
 
 fn spawn_header(panel: &mut ChildSpawnerCommands) {
@@ -912,6 +1835,7 @@ fn spawn_header(panel: &mut ChildSpawnerCommands) {
                 })
                 .with_children(|left| {
                     left.spawn((
+                        AllocationText::HeaderTitle,
                         Text::new("Allocate Attribute Points"),
                         text_style(22.0),
                         Pickable::IGNORE,
@@ -936,34 +1860,76 @@ fn spawn_header(panel: &mut ChildSpawnerCommands) {
                     ));
                 });
             header
-                .spawn((
-                    PointsBox,
-                    Node {
-                        flex_direction: FlexDirection::Column,
-                        align_items: AlignItems::FlexEnd,
-                        row_gap: px(2),
-                        padding: UiRect::axes(px(12), px(8)),
-                        border: UiRect::all(px(1)),
-                        flex_shrink: 0.0,
-                        ..default()
-                    },
-                    BorderColor::all(POINTS_ACTIVE_BORDER),
-                    BackgroundColor(POINTS_BOX_BG),
-                    Pickable::IGNORE,
-                ))
-                .with_children(|points| {
-                    points.spawn((
-                        AllocationText::AvailablePoints,
-                        Text::default(),
-                        mono_text_style(19.0),
-                        Pickable::IGNORE,
-                    ));
-                    points.spawn((
-                        AllocationText::PointsDetail,
-                        Text::default(),
-                        text_style(12.5),
-                        Pickable::IGNORE,
-                    ));
+                .spawn(Node {
+                    align_items: AlignItems::Stretch,
+                    column_gap: px(8),
+                    row_gap: px(6),
+                    flex_wrap: FlexWrap::Wrap,
+                    flex_shrink: 0.0,
+                    ..default()
+                })
+                .with_children(|balances| {
+                    balances
+                        .spawn((
+                            PointsBox,
+                            Node {
+                                flex_direction: FlexDirection::Column,
+                                align_items: AlignItems::FlexEnd,
+                                row_gap: px(2),
+                                padding: UiRect::axes(px(12), px(8)),
+                                border: UiRect::all(px(1)),
+                                flex_shrink: 0.0,
+                                ..default()
+                            },
+                            BorderColor::all(POINTS_ACTIVE_BORDER),
+                            BackgroundColor(POINTS_BOX_BG),
+                            Pickable::IGNORE,
+                        ))
+                        .with_children(|points| {
+                            points.spawn((
+                                AllocationText::AvailablePoints,
+                                Text::default(),
+                                mono_text_style(18.0),
+                                Pickable::IGNORE,
+                            ));
+                            points.spawn((
+                                AllocationText::PointsDetail,
+                                Text::default(),
+                                text_style(12.0),
+                                Pickable::IGNORE,
+                            ));
+                        });
+                    balances
+                        .spawn((
+                            SkillsBalanceBox,
+                            Node {
+                                display: Display::None,
+                                flex_direction: FlexDirection::Column,
+                                align_items: AlignItems::FlexEnd,
+                                row_gap: px(2),
+                                padding: UiRect::axes(px(12), px(8)),
+                                border: UiRect::all(px(1)),
+                                flex_shrink: 0.0,
+                                ..default()
+                            },
+                            BorderColor::all(MENU_IDLE_BORDER),
+                            BackgroundColor(POINTS_BOX_BG),
+                            Pickable::IGNORE,
+                        ))
+                        .with_children(|points| {
+                            points.spawn((
+                                AllocationText::AvailableSkillPoints,
+                                Text::default(),
+                                mono_text_style(18.0),
+                                Pickable::IGNORE,
+                            ));
+                            points.spawn((
+                                AllocationText::SkillPointsDetail,
+                                Text::default(),
+                                text_style(12.0),
+                                Pickable::IGNORE,
+                            ));
+                        });
                 });
         });
 }
@@ -1257,12 +2223,6 @@ fn spawn_effect_card(
 }
 
 fn spawn_footer(panel: &mut ChildSpawnerCommands, bindings: &Keybinds) {
-    let up = binding_label(bindings, Control::MenuUp);
-    let down = binding_label(bindings, Control::MenuDown);
-    let left = binding_label(bindings, Control::MenuLeft);
-    let right = binding_label(bindings, Control::MenuRight);
-    let action = binding_labels(bindings, Control::MenuAction);
-
     panel
         .spawn(Node {
             width: percent(100),
@@ -1311,9 +2271,8 @@ fn spawn_footer(panel: &mut ChildSpawnerCommands, bindings: &Keybinds) {
                     }
                 });
             footer.spawn((
-                Text::new(format!(
-                    "[{up} / {down}] Move   [{left} / {right}] - / + Rank or Action   [{action}] Activate   [Esc] Back to Bed"
-                )),
+                AllocationText::FooterLegend,
+                Text::new(format_footer_legend(bindings, false)),
                 styled_text(13.0, TEXT_MUTED),
                 Pickable::IGNORE,
             ));
@@ -1331,6 +2290,7 @@ fn update_layout(
             Without<AllocationBody>,
             Without<AttributeListPane>,
             Without<PreviewPane>,
+            Without<SkillsOrbitHolder>,
         ),
     >,
     mut body: Query<
@@ -1341,6 +2301,7 @@ fn update_layout(
             Without<AllocationPanel>,
             Without<AttributeListPane>,
             Without<PreviewPane>,
+            Without<SkillsOrbitHolder>,
         ),
     >,
     mut list_pane: Query<
@@ -1351,6 +2312,7 @@ fn update_layout(
             Without<AllocationPanel>,
             Without<AllocationBody>,
             Without<PreviewPane>,
+            Without<SkillsOrbitHolder>,
         ),
     >,
     mut preview_pane: Query<
@@ -1361,6 +2323,18 @@ fn update_layout(
             Without<AllocationPanel>,
             Without<AllocationBody>,
             Without<AttributeListPane>,
+            Without<SkillsOrbitHolder>,
+        ),
+    >,
+    mut orbit_holder: Query<
+        &mut Node,
+        (
+            With<SkillsOrbitHolder>,
+            Without<SleepAllocationScreen>,
+            Without<AllocationPanel>,
+            Without<AllocationBody>,
+            Without<AttributeListPane>,
+            Without<PreviewPane>,
         ),
     >,
 ) {
@@ -1384,14 +2358,15 @@ fn update_layout(
     };
 
     if let Ok(mut panel_node) = panel.single_mut() {
-        let target_height = if compact { percent(95) } else { percent(90) };
+        let target_height = if compact { percent(98) } else { percent(90) };
         if panel_node.height != target_height {
             panel_node.height = target_height;
             panel_node.padding = if compact {
-                UiRect::all(px(10))
+                UiRect::all(px(8))
             } else {
                 UiRect::all(px(14))
             };
+            panel_node.row_gap = if compact { px(4) } else { px(8) };
         }
     }
     if let Ok(mut body_node) = body.single_mut()
@@ -1419,6 +2394,13 @@ fn update_layout(
             preview_node.flex_basis = if compact { px(0) } else { Val::Auto };
         }
     }
+    if let Ok(mut holder_node) = orbit_holder.single_mut() {
+        let target_min = if compact { px(480) } else { px(0) };
+        if holder_node.min_height != target_min {
+            holder_node.min_height = target_min;
+            holder_node.height = if compact { Val::Auto } else { percent(100) };
+        }
+    }
 }
 
 fn select_hovered(
@@ -1440,9 +2422,11 @@ fn select_hovered(
         }
         match control {
             AllocationControl::SelectAttribute(_) => hovered_row = Some(control),
-            AllocationControl::DecreaseAttribute(_)
+            AllocationControl::SelectTab(_)
+            | AllocationControl::DecreaseAttribute(_)
             | AllocationControl::IncreaseAttribute(_)
             | AllocationControl::Action(_) => hovered_button = Some(control),
+            AllocationControl::BuySkill | AllocationControl::UndoSkill => {}
         }
     }
     let hovered = hovered_button.or(hovered_row);
@@ -1466,27 +2450,363 @@ fn select_hovered(
     session.last_hovered = hovered;
     if let Some(control) = hovered {
         match control {
+            AllocationControl::SelectTab(tab) => session.focus_tab(tab),
             AllocationControl::SelectAttribute(id)
             | AllocationControl::DecreaseAttribute(id)
             | AllocationControl::IncreaseAttribute(id) => {
                 session.select_attribute(id, false);
             }
             AllocationControl::Action(action) => session.focus_action(action),
+            AllocationControl::BuySkill | AllocationControl::UndoSkill => {}
         }
+    }
+}
+
+fn refresh_visibility(
+    session: &AllocationSession,
+    next_effects_some: bool,
+    tab_bars: &mut Query<
+        &mut Node,
+        (
+            With<TabBar>,
+            Without<SkillsBalanceBox>,
+            Without<AttributesTabBody>,
+            Without<SkillsTabBody>,
+            Without<NextRankCard>,
+            Without<UnspendableNote>,
+        ),
+    >,
+    skills_balances: &mut Query<
+        &mut Node,
+        (
+            With<SkillsBalanceBox>,
+            Without<TabBar>,
+            Without<AttributesTabBody>,
+            Without<SkillsTabBody>,
+            Without<NextRankCard>,
+            Without<UnspendableNote>,
+        ),
+    >,
+    attr_bodies: &mut Query<
+        &mut Node,
+        (
+            With<AttributesTabBody>,
+            Without<TabBar>,
+            Without<SkillsBalanceBox>,
+            Without<SkillsTabBody>,
+            Without<NextRankCard>,
+            Without<UnspendableNote>,
+        ),
+    >,
+    skills_bodies: &mut Query<
+        &mut Node,
+        (
+            With<SkillsTabBody>,
+            Without<TabBar>,
+            Without<SkillsBalanceBox>,
+            Without<AttributesTabBody>,
+            Without<NextRankCard>,
+            Without<UnspendableNote>,
+        ),
+    >,
+    next_cards: &mut Query<
+        &mut Node,
+        (
+            With<NextRankCard>,
+            Without<TabBar>,
+            Without<SkillsBalanceBox>,
+            Without<AttributesTabBody>,
+            Without<SkillsTabBody>,
+            Without<UnspendableNote>,
+        ),
+    >,
+    unspendable_notes: &mut Query<
+        &mut Node,
+        (
+            With<UnspendableNote>,
+            Without<TabBar>,
+            Without<SkillsBalanceBox>,
+            Without<AttributesTabBody>,
+            Without<SkillsTabBody>,
+            Without<NextRankCard>,
+        ),
+    >,
+) {
+    let show_skills = session.skills_enabled;
+    let on_skills = show_skills && session.tab == AllocationTab::Skills;
+    for mut node in tab_bars {
+        set_display(&mut node, show_skills);
+    }
+    for mut node in skills_balances {
+        set_display(&mut node, show_skills);
+    }
+    for mut node in attr_bodies {
+        set_display(&mut node, !on_skills);
+    }
+    for mut node in skills_bodies {
+        set_display(&mut node, on_skills);
+    }
+    for mut node in next_cards {
+        set_display(&mut node, next_effects_some);
+    }
+    for mut node in unspendable_notes {
+        set_display(
+            &mut node,
+            session.draft.remaining_points() > 0 && !session.draft.can_spend_any(),
+        );
+    }
+}
+
+fn format_allocation_text(
+    marker: AllocationText,
+    session: &AllocationSession,
+    catalog: Option<&Skills>,
+    bindings: &Keybinds,
+    next_effects: Option<&str>,
+    inc_status: &(String, Color),
+    undo_text: &(String, Color),
+    skill_status: &(String, Color),
+    footer_status: &(String, Color),
+) -> (String, Color) {
+    let draft = &session.draft;
+    let selected = session.selected;
+    let preview = draft.preview(selected);
+    match marker {
+        AllocationText::HeaderTitle => (
+            if session.skills_enabled {
+                "Allocate Points"
+            } else {
+                "Allocate Attribute Points"
+            }
+            .to_string(),
+            TEXT_PRIMARY,
+        ),
+        AllocationText::ActionBanner => (session.action.action_banner().to_string(), TEXT_PRIMARY),
+        AllocationText::AvailablePoints => (
+            format!(
+                "{}: {}",
+                if session.skills_enabled {
+                    "Attributes"
+                } else {
+                    "Available Points"
+                },
+                draft.remaining_points()
+            ),
+            if draft.remaining_points() > 0 {
+                TEXT_HIGHLIGHT
+            } else {
+                TEXT_MUTED
+            },
+        ),
+        AllocationText::PointsDetail => (format_points_detail(draft), TEXT_MUTED),
+        AllocationText::AvailableSkillPoints => (
+            format!("Skills: {}", draft.remaining_skill_points()),
+            if draft.remaining_skill_points() > 0 {
+                TEXT_HIGHLIGHT
+            } else {
+                TEXT_MUTED
+            },
+        ),
+        AllocationText::SkillPointsDetail => (format_skills_detail(draft), TEXT_MUTED),
+        AllocationText::TabLabel(tab) => {
+            let (label, remaining) = match tab {
+                AllocationTab::Attributes => ("Attributes", draft.remaining_points()),
+                AllocationTab::Skills => ("Skills", draft.remaining_skill_points()),
+            };
+            (
+                format!("{label} ({remaining})"),
+                if session.tab == tab {
+                    TEXT_PRIMARY
+                } else {
+                    TEXT_MUTED
+                },
+            )
+        }
+        AllocationText::RowRank(id) => (
+            format_row_rank(draft, id),
+            if draft.added(id) > 0 {
+                TEXT_HIGHLIGHT
+            } else if draft.proposed_rank(id) >= MAX_RANK {
+                TEXT_WARNING
+            } else {
+                TEXT_PRIMARY
+            },
+        ),
+        AllocationText::PreviewTitle => (selected.name().to_string(), TEXT_PRIMARY),
+        AllocationText::PreviewPurpose => (selected.purpose().to_string(), TEXT_MUTED),
+        AllocationText::PreviewRank => (
+            format_preview_rank(draft, selected),
+            if preview.added > 0 {
+                TEXT_HIGHLIGHT
+            } else if preview.proposed_rank >= MAX_RANK {
+                TEXT_WARNING
+            } else {
+                TEXT_PRIMARY
+            },
+        ),
+        AllocationText::PreviewBeforeLabel => (
+            format!("Current (Rank {})", preview.starting_rank),
+            TEXT_MUTED,
+        ),
+        AllocationText::PreviewBeforeEffects => (preview.before_description(), TEXT_PRIMARY),
+        AllocationText::PreviewAfterLabel => (
+            if preview.added > 0 {
+                format!(
+                    "Proposed (Rank {}, +{})",
+                    preview.proposed_rank, preview.added
+                )
+            } else {
+                format!("Proposed (Rank {}, unchanged)", preview.proposed_rank)
+            },
+            if preview.added > 0 {
+                TEXT_HIGHLIGHT
+            } else {
+                TEXT_MUTED
+            },
+        ),
+        AllocationText::PreviewAfterEffects => (
+            preview.after_description(),
+            if preview.added > 0 {
+                TEXT_HIGHLIGHT
+            } else {
+                TEXT_PRIMARY
+            },
+        ),
+        AllocationText::PreviewNextLabel => (
+            format!(
+                "Next rank (Rank {}, +1)",
+                preview.proposed_rank.saturating_add(1)
+            ),
+            TEXT_MUTED,
+        ),
+        AllocationText::PreviewNextEffects => {
+            (next_effects.unwrap_or_default().to_string(), TEXT_NEXT_RANK)
+        }
+        AllocationText::PreviewIncreaseStatus => inc_status.clone(),
+        AllocationText::PreviewUndoStatus => undo_text.clone(),
+        AllocationText::SkillSelectionTitle => match session.selected_skill {
+            OrbitTarget::Centre => ("Free Centre".to_string(), TEXT_PRIMARY),
+            OrbitTarget::Skill(id) => (skill_display_name(id, catalog), TEXT_PRIMARY),
+        },
+        AllocationText::SkillSelectionRank => {
+            let added = match session.selected_skill {
+                OrbitTarget::Centre => 0,
+                OrbitTarget::Skill(id) => draft.added_skill_ranks(id),
+            };
+            (
+                format_skill_selection_rank(draft, session.selected_skill, catalog),
+                if added > 0 {
+                    TEXT_HIGHLIGHT
+                } else {
+                    TEXT_PRIMARY
+                },
+            )
+        }
+        AllocationText::SkillActionStatus => skill_status.clone(),
+        AllocationText::FooterStatus => footer_status.clone(),
+        AllocationText::FooterLegend => (
+            format_footer_legend(bindings, session.skills_enabled),
+            TEXT_MUTED,
+        ),
     }
 }
 
 fn refresh_screen(
     allocation: Res<SleepAllocation>,
+    catalog: Option<Res<Skills>>,
+    bindings: Res<Keybinds>,
     mut last_rendered: Local<(u64, u64)>,
     mut texts: Query<(&AllocationText, &mut Text, &mut TextColor)>,
     mut action_badges: Query<
         (&mut BackgroundColor, &mut BorderColor),
-        (With<ActionBadge>, Without<PointsBox>),
+        (
+            With<ActionBadge>,
+            Without<PointsBox>,
+            Without<SkillsBalanceBox>,
+        ),
     >,
-    mut points_boxes: Query<&mut BorderColor, (With<PointsBox>, Without<ActionBadge>)>,
-    mut next_cards: Query<&mut Node, (With<NextRankCard>, Without<UnspendableNote>)>,
-    mut unspendable_notes: Query<&mut Node, (With<UnspendableNote>, Without<NextRankCard>)>,
+    mut points_boxes: Query<
+        &mut BorderColor,
+        (
+            With<PointsBox>,
+            Without<ActionBadge>,
+            Without<SkillsBalanceBox>,
+        ),
+    >,
+    mut skills_borders: Query<
+        &mut BorderColor,
+        (
+            With<SkillsBalanceBox>,
+            Without<ActionBadge>,
+            Without<PointsBox>,
+        ),
+    >,
+    mut tab_bars: Query<
+        &mut Node,
+        (
+            With<TabBar>,
+            Without<SkillsBalanceBox>,
+            Without<AttributesTabBody>,
+            Without<SkillsTabBody>,
+            Without<NextRankCard>,
+            Without<UnspendableNote>,
+        ),
+    >,
+    mut skills_balances: Query<
+        &mut Node,
+        (
+            With<SkillsBalanceBox>,
+            Without<TabBar>,
+            Without<AttributesTabBody>,
+            Without<SkillsTabBody>,
+            Without<NextRankCard>,
+            Without<UnspendableNote>,
+        ),
+    >,
+    mut attr_bodies: Query<
+        &mut Node,
+        (
+            With<AttributesTabBody>,
+            Without<TabBar>,
+            Without<SkillsBalanceBox>,
+            Without<SkillsTabBody>,
+            Without<NextRankCard>,
+            Without<UnspendableNote>,
+        ),
+    >,
+    mut skills_bodies: Query<
+        &mut Node,
+        (
+            With<SkillsTabBody>,
+            Without<TabBar>,
+            Without<SkillsBalanceBox>,
+            Without<AttributesTabBody>,
+            Without<NextRankCard>,
+            Without<UnspendableNote>,
+        ),
+    >,
+    mut next_cards: Query<
+        &mut Node,
+        (
+            With<NextRankCard>,
+            Without<TabBar>,
+            Without<SkillsBalanceBox>,
+            Without<AttributesTabBody>,
+            Without<SkillsTabBody>,
+            Without<UnspendableNote>,
+        ),
+    >,
+    mut unspendable_notes: Query<
+        &mut Node,
+        (
+            With<UnspendableNote>,
+            Without<TabBar>,
+            Without<SkillsBalanceBox>,
+            Without<AttributesTabBody>,
+            Without<SkillsTabBody>,
+            Without<NextRankCard>,
+        ),
+    >,
 ) {
     let Some(session) = allocation.session.as_ref() else {
         *last_rendered = (0, 0);
@@ -1498,13 +2818,13 @@ fn refresh_screen(
     }
     *last_rendered = token;
 
+    let catalog_ref = catalog.as_deref();
     let draft = &session.draft;
-    let selected = session.selected;
-    let preview = draft.preview(selected);
-    let next_effects = next_rank_description(draft, selected);
-    let (inc_status, inc_color) = increase_status(draft, selected);
-    let (undo_text, undo_color) = undo_status(draft, selected);
-    let (footer_text, footer_color) = format_footer_status(session);
+    let next_effects = next_rank_description(draft, session.selected);
+    let inc_status = increase_status(draft, session.selected);
+    let undo_text = undo_status(draft, session.selected, session.skills_enabled, catalog_ref);
+    let skill_status = format_skill_action_status(session, catalog_ref);
+    let footer_status = format_footer_status(session);
 
     for (mut bg, mut border) in &mut action_badges {
         let (target_bg, target_border) = match session.action {
@@ -1522,101 +2842,151 @@ fn refresh_screen(
         };
         border.set_if_neq(BorderColor::all(color));
     }
-    for mut node in &mut next_cards {
-        set_display(&mut node, next_effects.is_some());
+    let can_spend_skill = catalog_ref.is_some_and(|skills| draft.can_spend_any_skill(skills));
+    for mut border in &mut skills_borders {
+        let color = if can_spend_skill {
+            POINTS_ACTIVE_BORDER
+        } else {
+            MENU_IDLE_BORDER
+        };
+        border.set_if_neq(BorderColor::all(color));
     }
-    for mut node in &mut unspendable_notes {
-        set_display(
-            &mut node,
-            draft.remaining_points() > 0 && !draft.can_spend_any(),
-        );
-    }
+    refresh_visibility(
+        session,
+        next_effects.is_some(),
+        &mut tab_bars,
+        &mut skills_balances,
+        &mut attr_bodies,
+        &mut skills_bodies,
+        &mut next_cards,
+        &mut unspendable_notes,
+    );
 
     for (marker, mut text, mut color) in &mut texts {
-        let (value, target_color) = match *marker {
-            AllocationText::ActionBanner => {
-                (session.action.action_banner().to_string(), TEXT_PRIMARY)
-            }
-            AllocationText::AvailablePoints => (
-                format!("Available Points: {}", draft.remaining_points()),
-                if draft.remaining_points() > 0 {
-                    TEXT_HIGHLIGHT
-                } else {
-                    TEXT_MUTED
-                },
-            ),
-            AllocationText::PointsDetail => (format_points_detail(draft), TEXT_MUTED),
-            AllocationText::RowRank(id) => (
-                format_row_rank(draft, id),
-                if draft.added(id) > 0 {
-                    TEXT_HIGHLIGHT
-                } else if draft.proposed_rank(id) >= MAX_RANK {
-                    TEXT_WARNING
-                } else {
-                    TEXT_PRIMARY
-                },
-            ),
-            AllocationText::PreviewTitle => (selected.name().to_string(), TEXT_PRIMARY),
-            AllocationText::PreviewPurpose => (selected.purpose().to_string(), TEXT_MUTED),
-            AllocationText::PreviewRank => (
-                format_preview_rank(draft, selected),
-                if preview.added > 0 {
-                    TEXT_HIGHLIGHT
-                } else if preview.proposed_rank >= MAX_RANK {
-                    TEXT_WARNING
-                } else {
-                    TEXT_PRIMARY
-                },
-            ),
-            AllocationText::PreviewBeforeLabel => (
-                format!("Current (Rank {})", preview.starting_rank),
-                TEXT_MUTED,
-            ),
-            AllocationText::PreviewBeforeEffects => (preview.before_description(), TEXT_PRIMARY),
-            AllocationText::PreviewAfterLabel => (
-                if preview.added > 0 {
-                    format!(
-                        "Proposed (Rank {}, +{})",
-                        preview.proposed_rank, preview.added
-                    )
-                } else {
-                    format!("Proposed (Rank {}, unchanged)", preview.proposed_rank)
-                },
-                if preview.added > 0 {
-                    TEXT_HIGHLIGHT
-                } else {
-                    TEXT_MUTED
-                },
-            ),
-            AllocationText::PreviewAfterEffects => (
-                preview.after_description(),
-                if preview.added > 0 {
-                    TEXT_HIGHLIGHT
-                } else {
-                    TEXT_PRIMARY
-                },
-            ),
-            AllocationText::PreviewNextLabel => (
-                format!(
-                    "Next rank (Rank {}, +1)",
-                    preview.proposed_rank.saturating_add(1)
-                ),
-                TEXT_MUTED,
-            ),
-            AllocationText::PreviewNextEffects => {
-                (next_effects.clone().unwrap_or_default(), TEXT_NEXT_RANK)
-            }
-            AllocationText::PreviewIncreaseStatus => (inc_status.clone(), inc_color),
-            AllocationText::PreviewUndoStatus => (undo_text.clone(), undo_color),
-            AllocationText::FooterStatus => (footer_text.clone(), footer_color),
-        };
+        let (value, target_color) = format_allocation_text(
+            *marker,
+            session,
+            catalog_ref,
+            &bindings,
+            next_effects.as_deref(),
+            &inc_status,
+            &undo_text,
+            &skill_status,
+            &footer_status,
+        );
         text.set_if_neq(Text::new(value));
         color.set_if_neq(TextColor(target_color));
     }
 }
 
+fn control_colors(
+    control: AllocationControl,
+    session: &AllocationSession,
+    catalog: Option<&Skills>,
+    hovered: bool,
+    pressed: bool,
+) -> (Color, Color, bool) {
+    let draft = &session.draft;
+    match control {
+        AllocationControl::SelectTab(tab) => {
+            let active = session.tab == tab;
+            let focused = session.focus == AllocationFocus::Tab(tab);
+            let bg = if active {
+                ROW_SELECTED_BG
+            } else if hovered || pressed {
+                ROW_HOVER_BG
+            } else {
+                BUTTON
+            };
+            let border = if focused {
+                MENU_SELECTED_BORDER
+            } else if active {
+                ACTION_SAVE_BORDER
+            } else {
+                MENU_IDLE_BORDER
+            };
+            (bg, border, true)
+        }
+        AllocationControl::SelectAttribute(id) => {
+            let focused = session.focus == AllocationFocus::Attribute(id);
+            let selected = session.selected == id;
+            let bg = if selected {
+                ROW_SELECTED_BG
+            } else if hovered || pressed {
+                ROW_HOVER_BG
+            } else {
+                ROW_IDLE_BG
+            };
+            let border = if focused {
+                MENU_SELECTED_BORDER
+            } else if selected {
+                ACTION_SAVE_BORDER
+            } else {
+                MENU_IDLE_BORDER
+            };
+            (bg, border, true)
+        }
+        AllocationControl::DecreaseAttribute(id) => {
+            let enabled = if session.skills_enabled {
+                catalog.is_some_and(|skills| draft.can_decrease_with_skills(skills, id).is_ok())
+            } else {
+                draft.can_decrease(id).is_ok()
+            };
+            let (bg, border) = step_button_colors(enabled, hovered, pressed);
+            (bg, border, enabled)
+        }
+        AllocationControl::IncreaseAttribute(id) => {
+            let enabled = draft.can_increase(id).is_ok();
+            let (bg, border) = step_button_colors(enabled, hovered, pressed);
+            (bg, border, enabled)
+        }
+        AllocationControl::BuySkill => {
+            let enabled = match (session.selected_skill, catalog) {
+                (OrbitTarget::Skill(id), Some(skills)) => draft.can_buy_skill(skills, id).is_ok(),
+                _ => false,
+            };
+            let (bg, border) = step_button_colors(enabled, hovered, pressed);
+            (bg, border, enabled)
+        }
+        AllocationControl::UndoSkill => {
+            let enabled = match (session.selected_skill, catalog) {
+                (OrbitTarget::Skill(id), Some(skills)) => draft.can_undo_skill(skills, id).is_ok(),
+                _ => false,
+            };
+            let (bg, border) = step_button_colors(enabled, hovered, pressed);
+            (bg, border, enabled)
+        }
+        AllocationControl::Action(action) => {
+            let focused = session.focus == AllocationFocus::Action(action);
+            let enabled = action != AllocationAction::Reset || draft.has_changes();
+            let bg = if !enabled {
+                DISABLED
+            } else if hovered || pressed {
+                SELECTED
+            } else {
+                match action {
+                    AllocationAction::Confirm => CONFIRM_BG,
+                    AllocationAction::SpendLater => SPEND_LATER_BG,
+                    AllocationAction::Reset | AllocationAction::Cancel => BUTTON,
+                }
+            };
+            let border = if focused {
+                MENU_SELECTED_BORDER
+            } else if !enabled {
+                DISABLED_BORDER
+            } else if action == AllocationAction::SpendLater {
+                ACTION_SAVE_BORDER
+            } else {
+                MENU_IDLE_BORDER
+            };
+            (bg, border, enabled)
+        }
+    }
+}
+
 fn style_controls(
     allocation: Res<SleepAllocation>,
+    catalog: Option<Res<Skills>>,
     mut controls: Query<(
         &AllocationControl,
         Option<&PickingInteraction>,
@@ -1628,72 +2998,17 @@ fn style_controls(
     let Some(session) = allocation.session.as_ref() else {
         return;
     };
-    let draft = &session.draft;
+    let catalog_ref = catalog.as_deref();
     for (&control, interaction, mut bg, mut border) in &mut controls {
         let hovered = matches!(interaction, Some(PickingInteraction::Hovered));
         let pressed = matches!(interaction, Some(PickingInteraction::Pressed));
-        let (target_bg, target_border) = match control {
-            AllocationControl::SelectAttribute(id) => {
-                let focused = session.focus == AllocationFocus::Attribute(id);
-                let selected = session.selected == id;
-                let bg_color = if selected {
-                    ROW_SELECTED_BG
-                } else if hovered || pressed {
-                    ROW_HOVER_BG
-                } else {
-                    ROW_IDLE_BG
-                };
-                let border_color = if focused {
-                    MENU_SELECTED_BORDER
-                } else if selected {
-                    ACTION_SAVE_BORDER
-                } else {
-                    MENU_IDLE_BORDER
-                };
-                (bg_color, border_color)
-            }
-            AllocationControl::DecreaseAttribute(id) => {
-                step_button_colors(draft.can_decrease(id).is_ok(), hovered, pressed)
-            }
-            AllocationControl::IncreaseAttribute(id) => {
-                step_button_colors(draft.can_increase(id).is_ok(), hovered, pressed)
-            }
-            AllocationControl::Action(action) => {
-                let focused = session.focus == AllocationFocus::Action(action);
-                let enabled = action != AllocationAction::Reset || draft.has_changes();
-                let bg_color = if !enabled {
-                    DISABLED
-                } else if hovered || pressed {
-                    SELECTED
-                } else {
-                    match action {
-                        AllocationAction::Confirm => CONFIRM_BG,
-                        AllocationAction::SpendLater => SPEND_LATER_BG,
-                        AllocationAction::Reset | AllocationAction::Cancel => BUTTON,
-                    }
-                };
-                let border_color = if focused {
-                    MENU_SELECTED_BORDER
-                } else if !enabled {
-                    DISABLED_BORDER
-                } else if action == AllocationAction::SpendLater {
-                    ACTION_SAVE_BORDER
-                } else {
-                    MENU_IDLE_BORDER
-                };
-                (bg_color, border_color)
-            }
-        };
+        let (target_bg, target_border, _) =
+            control_colors(control, session, catalog_ref, hovered, pressed);
         bg.set_if_neq(BackgroundColor(target_bg));
         border.set_if_neq(BorderColor::all(target_border));
     }
     for (label, mut color) in &mut labels {
-        let enabled = match label.0 {
-            AllocationControl::DecreaseAttribute(id) => draft.can_decrease(id).is_ok(),
-            AllocationControl::IncreaseAttribute(id) => draft.can_increase(id).is_ok(),
-            AllocationControl::Action(AllocationAction::Reset) => draft.has_changes(),
-            AllocationControl::SelectAttribute(_) | AllocationControl::Action(_) => true,
-        };
+        let (_, _, enabled) = control_colors(label.0, session, catalog_ref, false, false);
         color.set_if_neq(TextColor(if enabled {
             TEXT_PRIMARY
         } else {
@@ -1724,11 +3039,27 @@ fn scroll_panes(
             &RelativeCursorPosition,
             &mut ScrollPosition,
         ),
-        (With<AttributeListPane>, Without<PreviewPane>),
+        (
+            With<AttributeListPane>,
+            Without<PreviewPane>,
+            Without<SkillsOrbitScroll>,
+        ),
     >,
     mut preview_panes: Query<
         (&RelativeCursorPosition, &mut ScrollPosition),
-        (With<PreviewPane>, Without<AttributeListPane>),
+        (
+            With<PreviewPane>,
+            Without<AttributeListPane>,
+            Without<SkillsOrbitScroll>,
+        ),
+    >,
+    mut orbit_scrolls: Query<
+        (&RelativeCursorPosition, &mut ScrollPosition),
+        (
+            With<SkillsOrbitScroll>,
+            Without<AttributeListPane>,
+            Without<PreviewPane>,
+        ),
     >,
     rows: Query<(&AttributeRow, &ComputedNode, &UiGlobalTransform)>,
 ) {
@@ -1737,11 +3068,17 @@ fn scroll_panes(
     }
     let delta_y = wheel.map_or(0.0, |scroll| scroll.delta.y);
     if delta_y != 0.0 {
-        for (_, _, cursor, mut position) in &mut list_panes {
-            scroll_hovered(delta_y, cursor, &mut position);
-        }
-        for (cursor, mut position) in &mut preview_panes {
-            scroll_hovered(delta_y, cursor, &mut position);
+        if allocation.tab() == Some(AllocationTab::Skills) && allocation.skills_enabled() {
+            for (cursor, mut position) in &mut orbit_scrolls {
+                scroll_hovered(delta_y, cursor, &mut position);
+            }
+        } else {
+            for (_, _, cursor, mut position) in &mut list_panes {
+                scroll_hovered(delta_y, cursor, &mut position);
+            }
+            for (cursor, mut position) in &mut preview_panes {
+                scroll_hovered(delta_y, cursor, &mut position);
+            }
         }
     }
 
@@ -1989,6 +3326,14 @@ mod tests {
                             self.focus_attribute(app, AttributeId::VARIANTS[0]);
                             press_once(app, self.up);
                             AllocationAction::SpendLater
+                        }
+                        Some(AllocationFocus::Tab(_)) => {
+                            press_once(app, self.up);
+                            AllocationAction::SpendLater
+                        }
+                        Some(AllocationFocus::SkillGraph) => {
+                            press_once(app, KeyCode::Tab);
+                            AllocationAction::Confirm
                         }
                         None => return,
                     };
@@ -2625,6 +3970,836 @@ mod tests {
         tap_key(&mut app, KeyCode::ArrowDown, "");
         tap_key(&mut app, KeyCode::ArrowRight, "");
         tap_key(&mut app, KeyCode::Escape, "");
+        assert!(!app.world().resource::<SleepAllocation>().is_open());
+        assert_eq!(
+            *app.world().resource::<State<GameState>>().get(),
+            GameState::SleepMenu
+        );
+        assert_eq!(snapshot_live(app.world()), before);
+    }
+
+    fn joint_test_app() -> App {
+        use crate::ui::orbit_ui::OrbitUiPlugin;
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin, SleepPlugin, OrbitUiPlugin))
+            .insert_state(GameState::SleepMenu)
+            .insert_resource(crate::content::test_skills().clone())
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<Keybinds>()
+            .init_resource::<AccumulatedMouseScroll>()
+            .init_resource::<ActiveBed>()
+            .init_resource::<crate::quest::QuestJournal>()
+            .add_message::<SaveAtBed>()
+            .add_message::<SleepWithoutSaving>();
+        let bed = app
+            .world_mut()
+            .spawn((Bed, CheckpointBed(STARTING_TENT_BED)))
+            .id();
+        app.world_mut().resource_mut::<ActiveBed>().0 = Some(bed);
+        app.update();
+        app
+    }
+
+    fn open_staged_joint(
+        app: &mut App,
+        action: SleepChoice,
+        ranks: AttributeRanks,
+        attr_points: u32,
+        skills: crate::skills::SkillRanks,
+        level: u32,
+    ) {
+        let catalog = app.world().resource::<Skills>().clone();
+        let draft = AttributeAllocationDraft::new_with_skills(
+            ranks,
+            attr_points,
+            skills,
+            Level::new(level).expect("valid test level"),
+            &catalog,
+        )
+        .expect("valid joint test draft");
+        app.world_mut()
+            .resource_mut::<SleepAllocation>()
+            .open_with_skills(action, draft);
+        app.update();
+    }
+
+    fn orbit_node_button(app: &mut App, target: OrbitTarget) -> Entity {
+        use crate::ui::orbit_ui::OrbitNodeButton;
+        let world = app.world_mut();
+        world
+            .query::<(Entity, &OrbitNodeButton)>()
+            .iter(world)
+            .find_map(|(entity, button)| (button.target == target).then_some(entity))
+            .unwrap_or_else(|| panic!("missing OrbitNodeButton for {target:?}"))
+    }
+
+    fn select_skill_pointer(app: &mut App, skill_id: ContentId) {
+        let btn = orbit_node_button(app, OrbitTarget::Skill(skill_id));
+        app.world_mut().trigger(pointer_click(btn));
+        app.update();
+    }
+
+    fn provide_orbit_layout(app: &mut App) {
+        use crate::ui::orbit_ui::OrbitGraphCanvas;
+        let view_entity = app
+            .world_mut()
+            .query_filtered::<Entity, With<AllocationOrbitView>>()
+            .single(app.world())
+            .expect("allocation orbit view");
+        let canvas_entity = app
+            .world_mut()
+            .query_filtered::<Entity, With<OrbitGraphCanvas>>()
+            .single(app.world())
+            .expect("allocation orbit canvas");
+        app.world_mut()
+            .entity_mut(view_entity)
+            .insert(ComputedNode {
+                size: Vec2::new(920.0, 480.0),
+                inverse_scale_factor: 1.0,
+                ..default()
+            });
+        app.world_mut()
+            .entity_mut(canvas_entity)
+            .insert(ComputedNode {
+                size: Vec2::new(520.0, 420.0),
+                inverse_scale_factor: 1.0,
+                ..default()
+            });
+        app.update();
+    }
+
+    fn press_combo(app: &mut App, modifier: KeyCode, key: KeyCode) {
+        {
+            let mut input = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            input.press(modifier);
+            input.press(key);
+        }
+        app.update();
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset_all();
+    }
+
+    fn skill_min_attr(catalog: &Skills, skill_id: &str, attr: AttributeId) -> u8 {
+        catalog
+            .get(ContentId::new(skill_id))
+            .expect("catalog skill exists")
+            .ranks[0]
+            .requirements
+            .iter()
+            .find(|req| req.attribute == attr)
+            .expect("skill requires attribute")
+            .minimum
+    }
+
+    fn skill_display(catalog: &Skills, skill_id: &str) -> String {
+        catalog
+            .get(ContentId::new(skill_id))
+            .expect("catalog skill exists")
+            .name
+            .clone()
+    }
+
+    fn allocation_text_value(app: &mut App, match_fn: impl Fn(&AllocationText) -> bool) -> String {
+        let world = app.world_mut();
+        world
+            .query::<(&AllocationText, &Text)>()
+            .iter(world)
+            .find_map(|(marker, text)| match_fn(marker).then(|| text.0.clone()))
+            .expect("expected allocation text node")
+    }
+
+    fn assert_joint_balances(app: &mut App, expected_attr: u32, expected_skill: u32) {
+        let draft = app
+            .world()
+            .resource::<SleepAllocation>()
+            .draft()
+            .expect("active draft");
+        assert_eq!(draft.remaining_points(), expected_attr, "attribute balance");
+        assert_eq!(
+            draft.remaining_skill_points(),
+            expected_skill,
+            "skill balance"
+        );
+        let attr_text =
+            allocation_text_value(app, |m| matches!(m, AllocationText::AvailablePoints));
+        let skill_text =
+            allocation_text_value(app, |m| matches!(m, AllocationText::AvailableSkillPoints));
+        assert!(
+            attr_text.contains(&expected_attr.to_string()),
+            "attribute balance readout {attr_text:?} must report {expected_attr}"
+        );
+        assert!(
+            skill_text.contains(&expected_skill.to_string()),
+            "skill balance readout {skill_text:?} must report {expected_skill}"
+        );
+    }
+
+    #[test]
+    fn joint_draft_tab_defaults_and_proposed_attribute_enables_skill_purchase() {
+        let catalog = crate::content::test_skills().clone();
+        let concentration = ContentId::new("concentration");
+        let battlemage = ContentId::new("battlemage");
+        let str_req = skill_min_attr(&catalog, "battlemage", AttributeId::Strength);
+        let focus_req = skill_min_attr(&catalog, "battlemage", AttributeId::Focus);
+        let base_attrs = AttributeRanks::default()
+            .with_rank(AttributeId::Strength, str_req)
+            .with_rank(AttributeId::Focus, focus_req);
+
+        // Table over starting budgets: attribute-only, skill-only, and both.
+        let cases = [
+            (
+                "attribute points only",
+                base_attrs.clone(),
+                3,
+                1,
+                AllocationTab::Attributes,
+                3,
+                0,
+            ),
+            (
+                "skill points only",
+                base_attrs.clone(),
+                0,
+                4,
+                AllocationTab::Skills,
+                0,
+                2,
+            ),
+            (
+                "both budgets",
+                base_attrs
+                    .clone()
+                    .with_rank(AttributeId::Strength, str_req - 1),
+                2,
+                6,
+                AllocationTab::Attributes,
+                2,
+                3,
+            ),
+        ];
+
+        for (label, attrs, attr_pts, level, expected_tab, exp_attr, exp_skill) in cases {
+            let mut app = joint_test_app();
+            open_staged_joint(
+                &mut app,
+                SleepChoice::SleepAndSave,
+                attrs,
+                attr_pts,
+                crate::skills::SkillRanks::default(),
+                level,
+            );
+            assert_eq!(
+                app.world().resource::<SleepAllocation>().tab(),
+                Some(expected_tab),
+                "{label}: initial tab"
+            );
+            assert_eq!(
+                app.world().resource::<SleepAllocation>().focus(),
+                Some(AllocationFocus::Action(AllocationAction::SpendLater)),
+                "{label}: initial focus stays on Spend Later"
+            );
+            assert_joint_balances(&mut app, exp_attr, exp_skill);
+
+            // Switch to the opposite tab and confirm both balances remain visible and independent.
+            click_control(&mut app, AllocationControl::SelectTab(expected_tab.other()));
+            assert_eq!(
+                app.world().resource::<SleepAllocation>().tab(),
+                Some(expected_tab.other())
+            );
+            assert_joint_balances(&mut app, exp_attr, exp_skill);
+            provide_orbit_layout(&mut app);
+
+            if exp_skill == 0 {
+                // Attribute-only refuses buying a skill without changing attribute balance.
+                click_control(
+                    &mut app,
+                    AllocationControl::SelectTab(AllocationTab::Skills),
+                );
+                select_skill_pointer(&mut app, concentration);
+                click_control(&mut app, AllocationControl::BuySkill);
+                assert_joint_balances(&mut app, exp_attr, 0);
+                assert!(
+                    app.world()
+                        .resource::<SleepAllocation>()
+                        .feedback()
+                        .is_some(),
+                    "{label}: buying without skill points must explain refusal"
+                );
+            }
+            if exp_attr == 0 {
+                // Skill-only refuses increasing an attribute without changing skill balance.
+                click_control(
+                    &mut app,
+                    AllocationControl::SelectTab(AllocationTab::Attributes),
+                );
+                click_control(
+                    &mut app,
+                    AllocationControl::IncreaseAttribute(AttributeId::Strength),
+                );
+                assert_joint_balances(&mut app, 0, exp_skill);
+            }
+        }
+
+        assert_proposed_attribute_enables_battlemage(
+            base_attrs,
+            str_req,
+            concentration,
+            battlemage,
+        );
+    }
+
+    fn assert_proposed_attribute_enables_battlemage(
+        base_attrs: AttributeRanks,
+        str_req: u8,
+        concentration: ContentId,
+        battlemage: ContentId,
+    ) {
+        // Proposed Strength increase immediately enables Battlemage, and each activation buys 1 rank.
+        let mut app = joint_test_app();
+        let attrs = base_attrs.with_rank(AttributeId::Strength, str_req - 1);
+        open_staged_joint(
+            &mut app,
+            SleepChoice::SleepAndSave,
+            attrs,
+            2,
+            crate::skills::SkillRanks::default(),
+            6,
+        );
+        provide_orbit_layout(&mut app);
+
+        click_control(
+            &mut app,
+            AllocationControl::SelectTab(AllocationTab::Skills),
+        );
+        select_skill_pointer(&mut app, concentration);
+        click_control(&mut app, AllocationControl::BuySkill);
+        {
+            let draft = app
+                .world()
+                .resource::<SleepAllocation>()
+                .draft()
+                .expect("draft");
+            assert_eq!(draft.proposed_skill_rank(concentration), 1);
+            assert_eq!(draft.added_skill_ranks(concentration), 1);
+        }
+        assert_joint_balances(&mut app, 2, 2);
+
+        // Battlemage is connected via Concentration but still blocked by Strength < minimum.
+        select_skill_pointer(&mut app, battlemage);
+        click_control(&mut app, AllocationControl::BuySkill);
+        let feedback = app
+            .world()
+            .resource::<SleepAllocation>()
+            .feedback()
+            .expect("missing Strength must report feedback")
+            .to_string();
+        assert!(
+            feedback.contains(AttributeId::Strength.name()),
+            "expected Strength requirement in feedback, got {feedback:?}"
+        );
+        assert_joint_balances(&mut app, 2, 2);
+
+        // Switch to Attributes, increase Strength by 1, and return: edits retained & Battlemage unlocked.
+        click_control(
+            &mut app,
+            AllocationControl::SelectTab(AllocationTab::Attributes),
+        );
+        assert_joint_balances(&mut app, 2, 2);
+        click_control(
+            &mut app,
+            AllocationControl::IncreaseAttribute(AttributeId::Strength),
+        );
+        assert_joint_balances(&mut app, 1, 2);
+
+        click_control(
+            &mut app,
+            AllocationControl::SelectTab(AllocationTab::Skills),
+        );
+        assert_joint_balances(&mut app, 1, 2);
+        select_skill_pointer(&mut app, battlemage);
+        click_control(&mut app, AllocationControl::BuySkill);
+        assert_joint_balances(&mut app, 1, 1);
+        let draft = app
+            .world()
+            .resource::<SleepAllocation>()
+            .draft()
+            .expect("draft");
+        assert_eq!(draft.proposed_skill_rank(concentration), 1);
+        assert_eq!(draft.proposed_skill_rank(battlemage), 1);
+
+        // Second activation on Concentration buys rank 2 (exactly one rank per activation).
+        select_skill_pointer(&mut app, concentration);
+        click_control(&mut app, AllocationControl::BuySkill);
+        assert_joint_balances(&mut app, 1, 0);
+        assert_eq!(
+            app.world()
+                .resource::<SleepAllocation>()
+                .draft()
+                .expect("draft")
+                .proposed_skill_rank(concentration),
+            2
+        );
+        let orbit_view = app
+            .world_mut()
+            .query_filtered::<&OrbitView, With<AllocationOrbitView>>()
+            .single(app.world())
+            .expect("orbit view");
+        assert_eq!(orbit_view.data().effective_rank(battlemage), 1);
+        assert_eq!(orbit_view.data().remaining_skill_points(), 0);
+    }
+
+    #[test]
+    fn joint_draft_blocks_dependent_and_stranding_undos_until_second_route_exists() {
+        let catalog = crate::content::test_skills().clone();
+        let concentration = ContentId::new("concentration");
+        let wide_sweep = ContentId::new("wide_sweep");
+        let battlemage = ContentId::new("battlemage");
+        let gatherer = ContentId::new("gatherer");
+        let battlemage_name = skill_display(&catalog, "battlemage");
+        let gatherer_name = skill_display(&catalog, "gatherer");
+
+        let str_req = skill_min_attr(&catalog, "battlemage", AttributeId::Strength);
+        let focus_req = skill_min_attr(&catalog, "battlemage", AttributeId::Focus);
+        let end_req = skill_min_attr(&catalog, "gatherer", AttributeId::Endurance);
+        let starting_attrs = AttributeRanks::default()
+            .with_rank(AttributeId::Strength, str_req - 1)
+            .with_rank(AttributeId::Focus, focus_req)
+            .with_rank(AttributeId::Endurance, end_req);
+        let confirmed = crate::skills::SkillRanks::default().with_rank(gatherer, 1);
+
+        let mut app = joint_test_app();
+        // Level 10 gives 5 total skill points; 1 spent on confirmed Gatherer => 4 available.
+        open_staged_joint(
+            &mut app,
+            SleepChoice::SleepAndSave,
+            starting_attrs,
+            2,
+            confirmed,
+            10,
+        );
+        provide_orbit_layout(&mut app);
+
+        // Raise Strength to meet Battlemage, then propose Concentration -> Battlemage.
+        click_control(
+            &mut app,
+            AllocationControl::IncreaseAttribute(AttributeId::Strength),
+        );
+        assert_joint_balances(&mut app, 1, 4);
+        click_control(
+            &mut app,
+            AllocationControl::SelectTab(AllocationTab::Skills),
+        );
+        select_skill_pointer(&mut app, concentration);
+        click_control(&mut app, AllocationControl::BuySkill);
+        select_skill_pointer(&mut app, battlemage);
+        click_control(&mut app, AllocationControl::BuySkill);
+        assert_joint_balances(&mut app, 1, 2);
+
+        // Blocked attribute undo must name Battlemage and leave both balances untouched.
+        click_control(
+            &mut app,
+            AllocationControl::SelectTab(AllocationTab::Attributes),
+        );
+        click_control(
+            &mut app,
+            AllocationControl::DecreaseAttribute(AttributeId::Strength),
+        );
+        let attr_error = app
+            .world()
+            .resource::<SleepAllocation>()
+            .feedback()
+            .expect("blocked Strength undo feedback")
+            .to_string();
+        assert!(
+            attr_error.contains(&battlemage_name),
+            "blocked attribute undo must name {battlemage_name:?}, got {attr_error:?}"
+        );
+        assert_joint_balances(&mut app, 1, 2);
+
+        // Blocked path undo must name Battlemage and leave both balances untouched.
+        click_control(
+            &mut app,
+            AllocationControl::SelectTab(AllocationTab::Skills),
+        );
+        select_skill_pointer(&mut app, concentration);
+        click_control(&mut app, AllocationControl::UndoSkill);
+        let path_error = app
+            .world()
+            .resource::<SleepAllocation>()
+            .feedback()
+            .expect("blocked path undo feedback")
+            .to_string();
+        assert!(
+            path_error.contains(&battlemage_name),
+            "blocked path undo must name {battlemage_name:?}, got {path_error:?}"
+        );
+        assert_joint_balances(&mut app, 1, 2);
+
+        // Undoing a previously confirmed perk is refused and names the perk.
+        select_skill_pointer(&mut app, gatherer);
+        click_control(&mut app, AllocationControl::UndoSkill);
+        let confirmed_error = app
+            .world()
+            .resource::<SleepAllocation>()
+            .feedback()
+            .expect("blocked confirmed undo feedback")
+            .to_string();
+        assert!(
+            confirmed_error.contains(&gatherer_name),
+            "confirmed undo refusal must name {gatherer_name:?}, got {confirmed_error:?}"
+        );
+
+        // Add the second route through Wide Sweep, then undo Concentration successfully.
+        select_skill_pointer(&mut app, wide_sweep);
+        click_control(&mut app, AllocationControl::BuySkill);
+        assert_joint_balances(&mut app, 1, 1);
+        select_skill_pointer(&mut app, concentration);
+        click_control(&mut app, AllocationControl::UndoSkill);
+        assert_joint_balances(&mut app, 1, 2);
+        let draft = app
+            .world()
+            .resource::<SleepAllocation>()
+            .draft()
+            .expect("draft");
+        assert_eq!(draft.proposed_skill_rank(concentration), 0);
+        assert_eq!(draft.proposed_skill_rank(wide_sweep), 1);
+        assert_eq!(draft.proposed_skill_rank(battlemage), 1);
+        assert_eq!(draft.proposed_skill_rank(gatherer), 1);
+    }
+
+    fn edit_both_tabs(app: &mut App, driver: &InputDriver) {
+        let concentration = ContentId::new("concentration");
+        match driver.mode {
+            InputMode::ReboundKeyboard => {
+                driver.increase(app, AttributeId::Strength);
+                press_combo(app, KeyCode::ControlLeft, KeyCode::Tab);
+                assert_eq!(
+                    app.world().resource::<SleepAllocation>().tab(),
+                    Some(AllocationTab::Skills)
+                );
+                assert_eq!(
+                    app.world().resource::<SleepAllocation>().focus(),
+                    Some(AllocationFocus::SkillGraph)
+                );
+                // From Centre, MenuLeft navigates to Concentration in the shipped catalog.
+                press_once(app, driver.left);
+                assert_eq!(
+                    app.world().resource::<SleepAllocation>().selected_skill(),
+                    Some(OrbitTarget::Skill(concentration))
+                );
+                press_once(app, driver.action);
+            }
+            InputMode::Pointer => {
+                driver.increase(app, AttributeId::Strength);
+                click_control(app, AllocationControl::SelectTab(AllocationTab::Skills));
+                select_skill_pointer(app, concentration);
+                click_control(app, AllocationControl::BuySkill);
+            }
+        }
+    }
+
+    #[test]
+    fn joint_draft_keyboard_and_pointer_reset_confirm_spend_later_and_cancel() {
+        let catalog = crate::content::test_skills().clone();
+        let concentration = ContentId::new("concentration");
+        let gatherer = ContentId::new("gatherer");
+        let str_req = skill_min_attr(&catalog, "footwork", AttributeId::Strength);
+        let focus_req = skill_min_attr(&catalog, "concentration", AttributeId::Focus);
+        let end_req = skill_min_attr(&catalog, "gatherer", AttributeId::Endurance);
+        let starting_attrs = AttributeRanks::default()
+            .with_rank(AttributeId::Strength, str_req)
+            .with_rank(AttributeId::Focus, focus_req)
+            .with_rank(AttributeId::Endurance, end_req);
+        let confirmed_skills = crate::skills::SkillRanks::default().with_rank(gatherer, 1);
+
+        for mode in [InputMode::ReboundKeyboard, InputMode::Pointer] {
+            let mut app = joint_test_app();
+            let driver = InputDriver::new(&mut app, mode);
+            exercise_joint_outcomes(
+                &mut app,
+                &driver,
+                &starting_attrs,
+                &confirmed_skills,
+                str_req,
+                concentration,
+            );
+        }
+
+        // Verify keyboard Backspace undoes a single draft skill rank on the Skills tab.
+        let mut app = joint_test_app();
+        open_staged_joint(
+            &mut app,
+            SleepChoice::SleepAndSave,
+            starting_attrs,
+            2,
+            confirmed_skills,
+            8,
+        );
+        provide_orbit_layout(&mut app);
+        press_combo(&mut app, KeyCode::ControlLeft, KeyCode::Tab);
+        press_once(&mut app, KeyCode::KeyA);
+        press_once(&mut app, KeyCode::Enter);
+        assert_joint_balances(&mut app, 2, 2);
+        press_once(&mut app, KeyCode::Backspace);
+        assert_joint_balances(&mut app, 2, 3);
+    }
+
+    fn exercise_joint_outcomes(
+        app: &mut App,
+        driver: &InputDriver,
+        starting_attrs: &AttributeRanks,
+        confirmed_skills: &crate::skills::SkillRanks,
+        str_req: u8,
+        concentration: ContentId,
+    ) {
+        // Reset All trial: clears edits on both tabs while keeping confirmed ranks.
+        open_staged_joint(
+            app,
+            SleepChoice::SleepAndSave,
+            starting_attrs.clone(),
+            3,
+            confirmed_skills.clone(),
+            8, // 4 earned - 1 confirmed = 3 available
+        );
+        provide_orbit_layout(app);
+        edit_both_tabs(app, driver);
+        assert_joint_balances(app, 2, 2);
+        driver.trigger_action(app, AllocationAction::Reset);
+        {
+            let draft = app
+                .world()
+                .resource::<SleepAllocation>()
+                .draft()
+                .expect("draft");
+            assert_eq!(draft.proposed_ranks(), *starting_attrs);
+            assert_eq!(draft.proposed_skills(), *confirmed_skills);
+            assert!(!draft.has_changes());
+        }
+        assert_joint_balances(app, 3, 3);
+
+        // Partial confirmation trial: commits edits on both tabs and banks remainders.
+        if driver.mode == InputMode::ReboundKeyboard {
+            press_combo(app, KeyCode::ControlLeft, KeyCode::Tab);
+        } else {
+            click_control(app, AllocationControl::SelectTab(AllocationTab::Attributes));
+        }
+        edit_both_tabs(app, driver);
+        driver.trigger_action(app, AllocationAction::Confirm);
+        let expected_ranks = starting_attrs
+            .clone()
+            .with_rank(AttributeId::Strength, str_req + 1);
+        let expected_skills = confirmed_skills.clone().with_rank(concentration, 1);
+        assert_sleep_decision(
+            app,
+            SleepChoice::SleepAndSave,
+            AllocationOutcome::Confirm,
+            &expected_ranks,
+            1,
+            2,
+        );
+        {
+            let validated = app
+                .world()
+                .resource::<SleepAllocation>()
+                .last_decision()
+                .expect("confirm decision")
+                .allocation
+                .as_ref()
+                .expect("validated allocation");
+            assert_eq!(validated.skills(), &expected_skills);
+            assert_eq!(validated.spent_skill_points(), 1);
+            assert_eq!(validated.remaining_skill_points(), 2);
+        }
+
+        // Spend Later trial: discards edits on both tabs and banks both full balances.
+        return_to_sleep_menu(app);
+        open_staged_joint(
+            app,
+            SleepChoice::Sleep,
+            starting_attrs.clone(),
+            3,
+            confirmed_skills.clone(),
+            8,
+        );
+        provide_orbit_layout(app);
+        edit_both_tabs(app, driver);
+        driver.trigger_action(app, AllocationAction::SpendLater);
+        assert_sleep_decision(
+            app,
+            SleepChoice::Sleep,
+            AllocationOutcome::SpendLater,
+            starting_attrs,
+            0,
+            3,
+        );
+        {
+            let validated = app
+                .world()
+                .resource::<SleepAllocation>()
+                .last_decision()
+                .expect("spend later decision")
+                .allocation
+                .as_ref()
+                .expect("validated allocation");
+            assert_eq!(validated.skills(), confirmed_skills);
+            assert_eq!(validated.spent_skill_points(), 0);
+            assert_eq!(validated.remaining_skill_points(), 3);
+        }
+
+        // Cancel trial: returns to bed choices without committing either tab.
+        return_to_sleep_menu(app);
+        open_staged_joint(
+            app,
+            SleepChoice::SleepAndSave,
+            starting_attrs.clone(),
+            3,
+            confirmed_skills.clone(),
+            8,
+        );
+        provide_orbit_layout(app);
+        edit_both_tabs(app, driver);
+        if driver.mode == InputMode::ReboundKeyboard {
+            press_once(app, KeyCode::Escape);
+        } else {
+            driver.trigger_action(app, AllocationAction::Cancel);
+        }
+        assert!(!app.world().resource::<SleepAllocation>().is_open());
+        assert_eq!(
+            *app.world().resource::<State<GameState>>().get(),
+            GameState::SleepMenu
+        );
+        assert_eq!(choice_modal_display(app), Display::Flex);
+        let cancel = app
+            .world()
+            .resource::<SleepAllocation>()
+            .last_decision()
+            .expect("cancel decision");
+        assert_eq!(cancel.outcome, AllocationOutcome::Cancel);
+        assert_eq!(cancel.allocation, None);
+    }
+
+    #[test]
+    fn joint_draft_never_mutates_live_player_dialogue_or_files() {
+        let mut app = playing_game();
+        let catalog = app.world().resource::<Skills>().clone();
+        let concentration = ContentId::new("concentration");
+        let battlemage = ContentId::new("battlemage");
+        let str_req = skill_min_attr(&catalog, "battlemage", AttributeId::Strength);
+        let focus_req = skill_min_attr(&catalog, "battlemage", AttributeId::Focus);
+        let starting_ranks = AttributeRanks::default()
+            .with_rank(AttributeId::Strength, str_req - 1)
+            .with_rank(AttributeId::Focus, focus_req);
+        let starting_skills = crate::skills::SkillRanks::default();
+        let live_progress = CharacterProgress {
+            level: Level::new(6).expect("valid test level"),
+            unspent: 4,
+        };
+        {
+            let world = app.world_mut();
+            let player = world.player_entity();
+            *world.get_mut::<AttributeRanks>(player).expect("ranks") = starting_ranks.clone();
+            *world
+                .get_mut::<crate::skills::SkillRanks>(player)
+                .expect("skills") = starting_skills.clone();
+            *world
+                .get_mut::<CharacterProgress>(player)
+                .expect("progress") = live_progress;
+        }
+        app.update();
+
+        let save_dir = app
+            .world()
+            .resource::<SaveSlot>()
+            .directory()
+            .expect("smoke save dir")
+            .to_path_buf();
+        let snapshot_files = || {
+            let mut entries: Vec<_> = std::fs::read_dir(&save_dir)
+                .into_iter()
+                .flatten()
+                .filter_map(Result::ok)
+                .map(|entry| {
+                    let meta = entry.metadata().ok();
+                    (
+                        entry.file_name(),
+                        meta.as_ref().map(std::fs::Metadata::len),
+                        meta.and_then(|m| m.modified().ok()),
+                    )
+                })
+                .collect();
+            entries.sort_by(|a, b| a.0.cmp(&b.0));
+            entries
+        };
+        let snapshot_live = |world: &World| {
+            let player = world.player_entity();
+            (
+                world.get::<AttributeRanks>(player).expect("ranks").clone(),
+                world
+                    .get::<crate::skills::SkillRanks>(player)
+                    .expect("skills")
+                    .clone(),
+                *world.get::<CharacterProgress>(player).expect("progress"),
+                world.get::<Health>(player).expect("health").maximum(),
+                world.get::<Stamina>(player).expect("stamina").tuning(),
+                world.get::<Uumma>(player).expect("uumma").tuning(),
+                world.resource::<crate::quest::QuestJournal>().revision(),
+                world
+                    .get_resource::<crate::dialogue::Dialogue>()
+                    .map(crate::dialogue::Dialogue::revision),
+                world.resource::<RespawnClock>().day(),
+                world.resource::<RunSave>().checkpoint().is_some(),
+                snapshot_files(),
+            )
+        };
+        let before = snapshot_live(app.world());
+
+        let tent_approach = Vec3::new(9.45, 0.08, -3.55);
+        open_sleep_menu(&mut app, tent_approach, "tent cot");
+        let draft = AttributeAllocationDraft::new_with_skills(
+            starting_ranks.clone(),
+            live_progress.unspent,
+            starting_skills,
+            Level::new(8).expect("projected level"),
+            &catalog,
+        )
+        .expect("valid staged joint draft");
+        app.world_mut()
+            .resource_mut::<SleepAllocation>()
+            .open_with_skills(SleepChoice::SleepAndSave, draft);
+        app.update();
+        provide_orbit_layout(&mut app);
+
+        // Exercise both tabs, blocked undos, Reset All, and Cancel.
+        click_control(
+            &mut app,
+            AllocationControl::IncreaseAttribute(AttributeId::Strength),
+        );
+        click_control(
+            &mut app,
+            AllocationControl::SelectTab(AllocationTab::Skills),
+        );
+        select_skill_pointer(&mut app, concentration);
+        click_control(&mut app, AllocationControl::BuySkill);
+        select_skill_pointer(&mut app, battlemage);
+        click_control(&mut app, AllocationControl::BuySkill);
+        click_control(
+            &mut app,
+            AllocationControl::SelectTab(AllocationTab::Attributes),
+        );
+        click_control(
+            &mut app,
+            AllocationControl::DecreaseAttribute(AttributeId::Strength),
+        );
+        assert_eq!(snapshot_live(app.world()), before);
+
+        click_control(&mut app, AllocationControl::Action(AllocationAction::Reset));
+        assert_eq!(snapshot_live(app.world()), before);
+
+        click_control(
+            &mut app,
+            AllocationControl::Action(AllocationAction::Cancel),
+        );
         assert!(!app.world().resource::<SleepAllocation>().is_open());
         assert_eq!(
             *app.world().resource::<State<GameState>>().get(),

@@ -112,6 +112,12 @@ fn absolute_node(top_left: Vec2, size: Vec2) -> Node {
     }
 }
 
+/// System set for Orbit graph navigation, layout, rebuilding, hover styling,
+/// and detail-pane scrolling so embedding menus can flush spawns/despawns and
+/// push draft updates before Orbit refreshes on the same frame.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct OrbitUiSystems;
+
 /// Plugin registering Orbit graph navigation, responsive layout, rebuilding,
 /// hover styling, and detail-pane scrolling.
 pub(crate) struct OrbitUiPlugin;
@@ -128,6 +134,7 @@ impl Plugin for OrbitUiPlugin {
                 scroll_orbit_details,
             )
                 .chain()
+                .in_set(OrbitUiSystems)
                 .run_if(resource_exists::<Skills>),
         );
     }
@@ -164,10 +171,6 @@ impl OrbitView {
         }
     }
 
-    #[expect(
-        dead_code,
-        reason = "configures input routing when embedded in Character (#797) and sleep allocation (#798)"
-    )]
     pub(crate) fn with_input(mut self, accepts_input: bool, handles_keyboard: bool) -> Self {
         self.set_input(accepts_input, handles_keyboard);
         self
@@ -199,10 +202,6 @@ impl OrbitView {
         self.revision
     }
 
-    #[expect(
-        dead_code,
-        reason = "refreshes live draft projections in sleep allocation (#798)"
-    )]
     pub(crate) fn set_data(&mut self, data: OrbitViewData) {
         if self.data != data {
             self.data = data;

@@ -1,19 +1,27 @@
-//! Desktop visual and layout capture for the sleep allocation screen (#739).
+//! Desktop visual and layout capture for the sleep allocation screen (#739, #798).
 //!
 //! Captures normal (1280x800) and compact (640x704) layouts with several banked
-//! levels, long effect descriptions, capped ranks, and both sleep actions so
-//! focus, scrolling, and readability without hover can be inspected on desktop.
+//! levels, long effect descriptions, capped ranks, both sleep actions, and the
+//! dual-tab Attributes + Skills draft view so focus, scrolling, and readability
+//! without hover can be inspected on desktop.
 
 use super::{OutputDir, SETTLE_FRAMES, ShotStep, TENT_BED_POS, capture_to, place_player};
 use crate::{
     GameState,
     attributes::{AttributeAllocationDraft, AttributeId, AttributeRanks, MAX_RANK},
     camera::Orbit,
+    content::{ContentId, Skills},
     interaction::{InteractionTarget, Nearby},
+    level::Level,
     player::{Dodge, Player},
+    skills::SkillRanks,
     smoke::compact_capture::{CompactCapture, CompactSize},
-    ui::sleep_allocation::{
-        AllocationFocus, AttributeListPane, SleepAllocation, SleepAllocationScreen, SleepChoice,
+    ui::{
+        orbit_ui::OrbitTarget,
+        sleep_allocation::{
+            AllocationFocus, AllocationTab, AttributeListPane, SleepAllocation,
+            SleepAllocationScreen, SleepChoice,
+        },
     },
     world::Area,
 };
@@ -43,6 +51,16 @@ pub(super) enum Step {
     FocusBottomCompact(u8),
     SettleCompactScrolled(CompactCapture),
     WaitCompactScrolledCapture(Entity),
+    StageJoint,
+    SettleJointAttributes(u8),
+    WaitJointAttributesCapture(Entity),
+    SwitchToSkillsTab,
+    SelectBattlemage(u8),
+    SettleJointSkills(u8),
+    WaitJointSkillsCapture(Entity),
+    ResizeJointCompact,
+    SettleJointSkillsCompact(CompactCapture),
+    WaitJointSkillsCompactCapture(Entity),
 }
 
 #[derive(SystemParam)]
@@ -53,6 +71,7 @@ pub(super) struct Drive<'w, 's> {
     keys: ResMut<'w, ButtonInput<KeyCode>>,
     orbit: ResMut<'w, Orbit>,
     nearby: Res<'w, Nearby>,
+    skills: Option<Res<'w, Skills>>,
     allocation: ResMut<'w, SleepAllocation>,
     spatial: SpatialQuery<'w, 's>,
     player: Query<
@@ -207,12 +226,112 @@ pub(super) fn drive(mut drive: Drive) {
             }
         }
         Step::WaitCompactScrolledCapture(entity) if drive.captures.get(entity).is_err() => {
+            Step::StageJoint
+        }
+        other => match drive_joint_phase(&mut drive, other) {
+            Some(next) => next,
+            None => return,
+        },
+    });
+}
+
+fn drive_joint_phase(drive: &mut Drive, phase: Step) -> Option<Step> {
+    Some(match phase {
+        Step::StageJoint => {
+            if let Ok((mut node, _)) = drive.screens.single_mut() {
+                node.width = percent(100);
+                node.height = percent(100);
+            }
+            let catalog = drive
+                .skills
+                .as_deref()
+                .expect("skills catalog required for joint allocation capture");
+            stage_joint_draft(&mut drive.allocation, catalog);
+            Step::SettleJointAttributes(SETTLE_FRAMES + 1)
+        }
+        Step::SettleJointAttributes(frames) if frames > 0 => {
+            drive_to_strength(drive, frames);
+            Step::SettleJointAttributes(frames - 1)
+        }
+        Step::SettleJointAttributes(_) => {
+            assert_eq!(
+                drive.allocation.tab(),
+                Some(AllocationTab::Attributes),
+                "joint attributes capture must show the Attributes tab"
+            );
+            let entity = capture_to(
+                &mut drive.commands,
+                &drive.out.0,
+                "sleep-allocation-joint-attributes.png",
+            );
+            Step::WaitJointAttributesCapture(entity)
+        }
+        Step::WaitJointAttributesCapture(entity) if drive.captures.get(entity).is_err() => {
+            Step::SwitchToSkillsTab
+        }
+        Step::SwitchToSkillsTab => {
+            drive.keys.press(KeyCode::ControlLeft);
+            drive.keys.press(KeyCode::Tab);
+            Step::SelectBattlemage(2)
+        }
+        Step::SelectBattlemage(2) => {
+            assert_eq!(
+                drive.allocation.tab(),
+                Some(AllocationTab::Skills),
+                "Ctrl+Tab must switch to the Skills tab"
+            );
+            drive.keys.press(KeyCode::ArrowLeft);
+            Step::SelectBattlemage(1)
+        }
+        Step::SelectBattlemage(1) => {
+            drive.keys.press(KeyCode::ArrowUp);
+            Step::SettleJointSkills(SETTLE_FRAMES)
+        }
+        Step::SettleJointSkills(frames) if frames > 0 => Step::SettleJointSkills(frames - 1),
+        Step::SettleJointSkills(_) => {
+            assert_eq!(
+                drive.allocation.selected_skill(),
+                Some(OrbitTarget::Skill(ContentId::new("battlemage"))),
+                "joint skills capture must select Battlemage"
+            );
+            let entity = capture_to(
+                &mut drive.commands,
+                &drive.out.0,
+                "sleep-allocation-joint-skills.png",
+            );
+            Step::WaitJointSkillsCapture(entity)
+        }
+        Step::WaitJointSkillsCapture(entity) if drive.captures.get(entity).is_err() => {
+            Step::ResizeJointCompact
+        }
+        Step::ResizeJointCompact => {
+            let capture = CompactCapture::new(COMPACT_SIZE, SETTLE_FRAMES);
+            if let Ok((mut node, _)) = drive.screens.single_mut() {
+                capture.resize_node(&mut node);
+            }
+            Step::SettleJointSkillsCompact(capture)
+        }
+        Step::SettleJointSkillsCompact(mut capture) => {
+            if capture.tick_settle() {
+                assert_compact_layout(drive, &capture);
+                assert_eq!(drive.allocation.tab(), Some(AllocationTab::Skills));
+                let entity = capture_to(
+                    &mut drive.commands,
+                    &drive.out.0,
+                    "sleep-allocation-joint-skills-compact.png",
+                );
+                Step::WaitJointSkillsCompactCapture(entity)
+            } else {
+                Step::SettleJointSkillsCompact(capture)
+            }
+        }
+        Step::WaitJointSkillsCompactCapture(entity) if drive.captures.get(entity).is_err() => {
             println!("SLEEP ALLOCATION CAPTURE PASS");
             drive.exit.write(AppExit::Success);
-            return;
+            return None;
         }
         _ => phase,
-    });
+    })
 }
 
 fn approach_tent_bed(drive: &mut Drive) {
@@ -261,6 +380,36 @@ fn stage_capped_sleep_draft(allocation: &mut SleepAllocation) {
         .expect("endurance +1");
     draft.increase(AttributeId::Focus).expect("focus +1");
     allocation.open(SleepChoice::Sleep, draft);
+}
+
+fn stage_joint_draft(allocation: &mut SleepAllocation, catalog: &Skills) {
+    let battlemage = catalog
+        .get(ContentId::new("battlemage"))
+        .expect("battlemage exists in shipped skills catalog");
+    let min_for = |attr| {
+        battlemage.ranks[0]
+            .requirements
+            .iter()
+            .find(|req| req.attribute == attr)
+            .expect("battlemage attribute requirement")
+            .minimum
+    };
+    let starting = AttributeRanks::default()
+        .with_rank(AttributeId::Strength, min_for(AttributeId::Strength) - 1)
+        .with_rank(AttributeId::Focus, min_for(AttributeId::Focus));
+    let mut draft = AttributeAllocationDraft::new_with_skills(
+        starting,
+        2,
+        SkillRanks::default(),
+        Level::new(6).expect("valid joint capture level"),
+        catalog,
+    )
+    .expect("joint sample draft is valid");
+    draft.increase(AttributeId::Strength).expect("strength +1");
+    draft
+        .buy_skill(catalog, ContentId::new("concentration"))
+        .expect("concentration +1");
+    allocation.open_with_skills(SleepChoice::SleepAndSave, draft);
 }
 
 /// Step from initial `Spend Later` focus down to `Agility` (3 presses: Vitality, Endurance, Agility).
