@@ -79,7 +79,7 @@ impl WorldLayout {
             Self::SmokeArena => Vec3::new(6.0, 2.0, 4.0),
         }
     }
-    fn beacon(self) -> Vec3 {
+    pub(crate) fn beacon(self) -> Vec3 {
         match self {
             Self::Campaign => Vec3::new(0.0, 7.5, 5.0),
             Self::SmokeArena => Vec3::new(-4.0, 2.8, 5.0),

@@ -646,6 +646,364 @@ fn training_fissure_jumps_run_shortfall_and_return_slope_recovery() {
     );
 }
 
+fn footing_expects(app: &App, action: QuestAction) -> bool {
+    app.world().resource::<QuestJournal>().expects(action)
+}
+
+const FOOTING_ROUTE_MIN_Y_M: f32 = -1.2;
+
+use crate::world::training_ground::BEACON_PRACTICE_ZONE;
+fn footing_run_to_beacon(app: &mut App) {
+    use crate::{quest::FIND_YOUR_FOOTING, ui::settings::TutorialsEnabled};
+    const MIN_SHELF_Y_M: f32 = FOOTING_ROUTE_MIN_Y_M;
+    let beacon_west = Vec3::new(
+        BEACON_PRACTICE_ZONE.min_x - 2.0,
+        1.0,
+        BEACON_PRACTICE_ZONE.center().y,
+    );
+    let beacon_inside = Vec2::new(-2.0, 2.0);
+    // Premature movement: running through the beacon zone before Orren's
+    // offer is accepted credits nothing and leaves no journal entry.
+    place_player(app, beacon_west);
+    prepare_jump_gait(app, JumpGait::Run, true);
+    walk_grounded_route(app, &[beacon_inside], MIN_SHELF_Y_M);
+    assert_eq!(
+        app.world()
+            .resource::<QuestJournal>()
+            .status(FIND_YOUR_FOOTING),
+        None,
+        "premature running must not start the drill"
+    );
+    assert!(!footing_expects(app, QuestAction::RanToBeacon));
+
+    // Acceptance is the journal record Orren's dialogue will write (#733);
+    // untracked and with tutorial tips disabled, the drill must still run.
+    {
+        let mut journal = app.world_mut().resource_mut::<QuestJournal>();
+        journal.record(QuestAction::AcceptedFindYourFooting);
+        assert!(journal.untrack_quest(FIND_YOUR_FOOTING));
+    }
+    app.world_mut().resource_mut::<TutorialsEnabled>().0 = false;
+    assert!(footing_expects(app, QuestAction::RanToBeacon));
+
+    // Arriving on foot and toggling the run in place earn nothing; the
+    // local retry at a run credits.
+    place_player(app, beacon_west);
+    prepare_jump_gait(app, JumpGait::Walk, false);
+    walk_grounded_route(app, &[beacon_inside], MIN_SHELF_Y_M);
+    assert!(
+        footing_expects(app, QuestAction::RanToBeacon),
+        "walking into the beacon zone must not credit the run"
+    );
+    tap_key(app, KeyCode::CapsLock, "");
+    for _ in 0..8 {
+        app.update();
+    }
+    tap_key(app, KeyCode::CapsLock, "");
+    for _ in 0..8 {
+        app.update();
+    }
+    assert!(
+        footing_expects(app, QuestAction::RanToBeacon),
+        "toggling the run while stationary must not credit the run"
+    );
+    tap_key(app, KeyCode::CapsLock, "");
+    walk_grounded_route(
+        app,
+        &[Vec2::new(beacon_inside.x + 3.0, beacon_inside.y)],
+        MIN_SHELF_Y_M,
+    );
+    assert!(
+        footing_expects(app, QuestAction::SprintedToDummy),
+        "running inside the beacon zone after arriving walking must credit the run"
+    );
+}
+
+fn footing_sprint_to_dummy_and_dodge(app: &mut App) {
+    use bevy::input::ButtonState::{Pressed, Released};
+    const MIN_SHELF_Y_M: f32 = FOOTING_ROUTE_MIN_Y_M;
+    // Running, not sprinting, into the dummy zone earns nothing; holding
+    // sprint for the remaining strides inside the zone credits.
+    place_player(app, Vec3::new(1.0, 1.0, 11.0));
+    prepare_jump_gait(app, JumpGait::Run, false);
+    walk_grounded_route(app, &[Vec2::new(4.2, 8.8)], MIN_SHELF_Y_M);
+    assert!(
+        footing_expects(app, QuestAction::SprintedToDummy),
+        "running beside the dummy must not credit the sprint"
+    );
+    queue_key(app, KeyCode::KeyW, "w", Pressed);
+    queue_key(app, KeyCode::ShiftLeft, "", Pressed);
+    sprint_to_waypoint(app, Vec2::new(4.2, 11.0), 0.45, MIN_SHELF_Y_M);
+    queue_key(app, KeyCode::KeyW, "w", Released);
+    queue_key(app, KeyCode::ShiftLeft, "", Released);
+    app.update();
+    assert!(
+        footing_expects(app, QuestAction::DodgedBesideDummy),
+        "sprinting inside the dummy zone must credit the sprint"
+    );
+
+    // One stationary backward dodge hop beside the dummy credits.
+    app.world_mut().resource_mut::<crate::camera::Orbit>().yaw = -std::f32::consts::FRAC_PI_2;
+    queue_key(app, crate::player::DODGE_KEY, "", Pressed);
+    app.update();
+    queue_key(app, crate::player::DODGE_KEY, "", Released);
+    step_until(app, 200, |world| {
+        world
+            .resource::<QuestJournal>()
+            .expects(QuestAction::ReachedTrainingGround)
+    });
+    assert!(
+        footing_expects(app, QuestAction::ReachedTrainingGround),
+        "the backward hop beside the dummy must credit the dodge"
+    );
+}
+
+fn footing_reach_training_ground(app: &mut App) {
+    const MIN_SHELF_Y_M: f32 = FOOTING_ROUTE_MIN_Y_M;
+    // Walk to the training ground, back out of it, and in again: leaving
+    // the site keeps every completed exercise credited.
+    prepare_jump_gait(app, JumpGait::Walk, false);
+    walk_grounded_route(
+        app,
+        &[
+            Vec2::new(1.5, -1.0),
+            Vec2::new(-2.8, -11.5),
+            Vec2::new(-5.5, -16.5),
+            Vec2::new(-14.0, -16.5),
+        ],
+        MIN_SHELF_Y_M,
+    );
+    assert!(
+        footing_expects(app, QuestAction::JumpedNarrowFissure),
+        "walking into the training yard must credit arrival"
+    );
+    walk_grounded_route(app, &[Vec2::new(-9.5, -16.5)], MIN_SHELF_Y_M);
+    assert!(
+        footing_expects(app, QuestAction::JumpedNarrowFissure),
+        "leaving the training ground must not lose the arrival credit"
+    );
+    walk_grounded_route(app, &[Vec2::new(-19.5, -16.5)], MIN_SHELF_Y_M);
+}
+
+fn footing_jump_narrow_end(app: &mut App) {
+    use crate::world::training_ground::NARROW_CROSSING;
+    use FissureJumpExpectation::{FallsToCatchFloor, LandsOnShelf};
+    const MIN_SHELF_Y_M: f32 = FOOTING_ROUTE_MIN_Y_M;
+    // Miss the narrow jump early into the catch floor, walk out, retry.
+    let west = Vec2::new(-1.0, 0.0);
+    prepare_jump_gait(app, JumpGait::Walk, true);
+    let narrow_miss = jump_from_current_position(app, -21.0, west, JumpGait::Walk);
+    assert_fissure_landing(
+        "early narrow jump during the drill",
+        narrow_miss,
+        FallsToCatchFloor(NARROW_CROSSING.gap),
+    );
+    assert!(
+        footing_expects(app, QuestAction::JumpedNarrowFissure),
+        "touching down in the fissure must not credit the narrow jump"
+    );
+    walk_out_return_slope(app);
+    walk_grounded_route(
+        app,
+        &[Vec2::new(-19.5, -9.5), Vec2::new(-19.5, -16.5)],
+        MIN_SHELF_Y_M,
+    );
+    let narrow_land = jump_from_current_position(app, -23.8, west, JumpGait::Walk);
+    assert_fissure_landing(
+        "retried narrow jump during the drill",
+        narrow_land,
+        LandsOnShelf(NARROW_CROSSING.landing),
+    );
+    assert!(footing_expects(app, QuestAction::SprintJumpedWideFissure));
+}
+
+fn footing_walk_around_wide_end(app: &mut App) {
+    const MIN_SHELF_Y_M: f32 = FOOTING_ROUTE_MIN_Y_M;
+    // Follow the far bank to the wide run-up, then walk all the way
+    // around the north bypass to the return bank: walking around the
+    // exercise credits nothing.
+    walk_grounded_route(
+        app,
+        &[
+            Vec2::new(-39.5, -16.5),
+            Vec2::new(-39.5, -26.5),
+            Vec2::new(-41.0, -26.5),
+        ],
+        MIN_SHELF_Y_M,
+    );
+    walk_grounded_route(
+        app,
+        &[
+            Vec2::new(-39.5, -33.5),
+            Vec2::new(-15.5, -33.5),
+            Vec2::new(-15.5, -26.5),
+        ],
+        MIN_SHELF_Y_M,
+    );
+    assert!(
+        footing_expects(app, QuestAction::SprintJumpedWideFissure),
+        "walking around to the return bank must not credit the wide jump"
+    );
+    walk_grounded_route(
+        app,
+        &[
+            Vec2::new(-15.5, -33.5),
+            Vec2::new(-39.5, -33.5),
+            Vec2::new(-41.0, -26.5),
+        ],
+        MIN_SHELF_Y_M,
+    );
+}
+
+fn footing_sprint_jump_wide_end(app: &mut App) {
+    use crate::world::training_ground::WIDE_CROSSING;
+    use FissureJumpExpectation::{FallsToCatchFloor, LandsOnShelf};
+    let east = Vec2::new(1.0, 0.0);
+    const MIN_SHELF_Y_M: f32 = FOOTING_ROUTE_MIN_Y_M;
+    // A wide jump begun at a run, with sprint pressed only in the air,
+    // falls short and credits nothing; the grounded sprint retry lands.
+    prepare_jump_gait(app, JumpGait::RunSprintInAir, false);
+    let wide_miss = jump_from_current_position(app, -33.5, east, JumpGait::RunSprintInAir);
+    assert_fissure_landing(
+        "run jump with sprint pressed only in the air",
+        wide_miss,
+        FallsToCatchFloor(WIDE_CROSSING.gap),
+    );
+    assert!(
+        footing_expects(app, QuestAction::SprintJumpedWideFissure),
+        "sprint first pressed in the air must not credit the wide jump"
+    );
+    return_to_wide_runup(app, MIN_SHELF_Y_M);
+    prepare_jump_gait(app, JumpGait::Sprint, false);
+    let wide_land = jump_from_current_position(app, -33.7, east, JumpGait::Sprint);
+    assert_fissure_landing(
+        "sprint jump back across the wide end",
+        wide_land,
+        LandsOnShelf(WIDE_CROSSING.landing),
+    );
+}
+
+fn footing_assert_ready_to_report(app: &mut App) {
+    use crate::{
+        quest::{FIND_YOUR_FOOTING, QuestStatus},
+        ui::settings::TutorialsEnabled,
+    };
+    // Ready to report: the report itself is Orren's dialogue (#733), so
+    // the drill stands active and unpaid, and repeated ticks change
+    // nothing. Untracked with tips disabled the whole way through.
+    {
+        let journal = app.world().resource::<QuestJournal>();
+        assert!(journal.expects(QuestAction::ReportedFindYourFooting));
+        assert_eq!(journal.status(FIND_YOUR_FOOTING), Some(QuestStatus::Active));
+        assert!(!journal.is_complete(FIND_YOUR_FOOTING));
+        assert_eq!(journal.pending_completion_xp(), 0);
+        assert!(!journal.is_tracked(FIND_YOUR_FOOTING));
+    }
+    assert!(!app.world().resource::<TutorialsEnabled>().0);
+    for _ in 0..30 {
+        app.update();
+    }
+    {
+        let journal = app.world().resource::<QuestJournal>();
+        assert!(journal.expects(QuestAction::ReportedFindYourFooting));
+        assert_eq!(journal.status(FIND_YOUR_FOOTING), Some(QuestStatus::Active));
+        assert_eq!(journal.pending_completion_xp(), 0);
+    }
+}
+
+#[test]
+fn footing_drill_credits_real_movement_from_acceptance_to_report_readiness() {
+    let mut app = playing_game();
+    footing_run_to_beacon(&mut app);
+    footing_sprint_to_dummy_and_dodge(&mut app);
+    footing_reach_training_ground(&mut app);
+    footing_jump_narrow_end(&mut app);
+    footing_walk_around_wide_end(&mut app);
+    footing_sprint_jump_wide_end(&mut app);
+    footing_assert_ready_to_report(&mut app);
+}
+#[test]
+fn footing_drill_drops_a_wide_jump_in_flight_when_the_guards_turn_hostile() {
+    use crate::{
+        player::PLAYER_GROUND_OFFSET,
+        quest::{FIND_YOUR_FOOTING, QuestStatus},
+        world::training_ground::{WIDE_CROSSING, shelf_height_at_z},
+    };
+    use bevy::input::ButtonState::{Pressed, Released};
+
+    let mut app = playing_game();
+    {
+        let mut journal = app.world_mut().resource_mut::<QuestJournal>();
+        for action in [
+            QuestAction::AcceptedFindYourFooting,
+            QuestAction::RanToBeacon,
+            QuestAction::SprintedToDummy,
+            QuestAction::DodgedBesideDummy,
+            QuestAction::ReachedTrainingGround,
+            QuestAction::JumpedNarrowFissure,
+        ] {
+            journal.record(action);
+        }
+        assert!(journal.expects(QuestAction::SprintJumpedWideFissure));
+    }
+
+    // Launch a real sprint jump from the wide takeoff, then raise the
+    // shared alarm with a hit on Orren while still airborne.
+    let start_y = shelf_height_at_z(WIDE_CROSSING.centerline_z) + PLAYER_GROUND_OFFSET + 0.05;
+    place_player(
+        &mut app,
+        Vec3::new(-41.0, start_y, WIDE_CROSSING.centerline_z),
+    );
+    prepare_jump_gait(&mut app, JumpGait::Sprint, true);
+    app.world_mut().resource_mut::<crate::camera::Orbit>().yaw = -std::f32::consts::FRAC_PI_2;
+    queue_key(&mut app, KeyCode::KeyW, "w", Pressed);
+    queue_key(&mut app, KeyCode::ShiftLeft, "", Pressed);
+    step_until(&mut app, 250, |world| {
+        world.actor_data::<Transform>().translation.x >= -33.7
+    });
+    queue_key(&mut app, KeyCode::Space, " ", Pressed);
+    app.update();
+    queue_key(&mut app, KeyCode::Space, " ", Released);
+    step_until(&mut app, 20, |world| !world.actor_data::<Player>().grounded);
+
+    let (player, orren) = {
+        let world = app.world_mut();
+        let player = world.player_entity();
+        let orren = world
+            .query::<(Entity, &GuardPost)>()
+            .iter(world)
+            .find(|(_, current)| **current == GuardPost::East)
+            .map(|(entity, _)| entity)
+            .expect("Orren must be at his post");
+        (player, orren)
+    };
+    app.world_mut().write_message(Hit {
+        source: player,
+        target: orren,
+        damage: 10,
+        contact: None,
+    });
+    step_until(&mut app, 200, |world| {
+        world.resource::<QuestJournal>().status(FIND_YOUR_FOOTING) == Some(QuestStatus::Failed)
+    });
+    step_until(&mut app, 220, |world| world.actor_data::<Player>().grounded);
+    queue_key(&mut app, KeyCode::KeyW, "w", Released);
+    queue_key(&mut app, KeyCode::ShiftLeft, "", Released);
+    app.update();
+
+    // The flight lands where a credited jump would, but the attempt was
+    // discarded with the drill: nothing recorded, nothing reopened.
+    let journal = app.world().resource::<QuestJournal>();
+    assert_eq!(journal.status(FIND_YOUR_FOOTING), Some(QuestStatus::Failed));
+    assert!(!journal.expects(QuestAction::SprintJumpedWideFissure));
+    assert!(
+        !journal.has_occurred(QuestAction::SprintJumpedWideFissure),
+        "landing after the failure must not credit the crossing"
+    );
+    assert_eq!(journal.pending_completion_xp(), 0);
+    assert!(!journal.is_tracked(FIND_YOUR_FOOTING));
+}
+
 #[derive(Clone, Copy)]
 enum JumpGait {
     Walk,

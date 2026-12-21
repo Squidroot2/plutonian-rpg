@@ -26,6 +26,7 @@ mod enemy;
 mod equipment;
 mod experience;
 mod food;
+mod footing_drill;
 #[cfg(any(test, feature = "headless"))]
 pub mod golden_capture;
 mod guard;
@@ -269,6 +270,7 @@ fn add_game_plugins(
             worm::WormPlugin,
             interaction::InteractionPlugin,
         ))
+        .add_plugins(footing_drill::FootingDrillPlugin)
         .add_plugins(powers::PowersPlugin)
         .add_plugins(consumables::ConsumablesPlugin)
         .add_plugins(crafting::CraftingPlugin)
