@@ -284,6 +284,7 @@ impl Plugin for GameUiPlugin {
             super::developer::DeveloperPlugin,
             dialogue_ui::DialogueUiPlugin,
             death_screen::DeathScreenPlugin,
+            super::orbit_ui::OrbitUiPlugin,
             power_hud::PowerHudPlugin,
             quest_hud::QuestHudPlugin,
             ranged_hud::RangedHudPlugin,

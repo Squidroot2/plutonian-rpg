@@ -3,6 +3,7 @@ mod cast;
 mod crafting;
 mod inn_cellar;
 mod map;
+mod orbit;
 mod power_cavern;
 mod quest_hud;
 mod shots;

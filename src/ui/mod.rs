@@ -7,6 +7,7 @@ pub(crate) mod inventory_ui;
 pub(crate) mod loot_ui;
 mod map_ui;
 pub(crate) mod menu_ui;
+pub(crate) mod orbit_ui;
 pub(crate) mod power_hud;
 mod powers_ui;
 pub(crate) mod quest_hud;

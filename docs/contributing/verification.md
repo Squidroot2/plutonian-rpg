@@ -490,6 +490,21 @@ cargo run --locked --bin plutonian-shots --features smoke -- --sleep-allocation 
 This writes `sleep-allocation-desktop.png`, `sleep-allocation-capped.png`,
 `sleep-allocation-compact.png`, and `sleep-allocation-compact-scrolled.png`.
 
+For the standalone Orbit skill-graph view (keyboard traversal around the hybrid ring,
+real pointer picking across input-method switches,
+read-only and draft states,
+UI scales `1.25×` and `1.5×`,
+and the compact `640×704` stacked layout),
+verify and capture the staged views with:
+
+```sh
+cargo run --locked --bin plutonian-shots --features smoke -- --orbit --out /tmp/plutonian-orbit-shots
+```
+
+This writes `orbit-readonly-desktop.png`, `orbit-draft-desktop.png`,
+`orbit-scaled-125.png`, `orbit-scaled-150.png`,
+and `orbit-compact.png`.
+
 For Worm Nest interior and entrance art review,
 capture the surface descent burrow, staged underground rooms, active quest entry, and escape route:
 

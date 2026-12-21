@@ -4,7 +4,7 @@
 //! preference in an isolated config file, manual checkboxes, oldest-first
 //! eviction at capacity, Quest Log and HUD agreement, bed-checkpoint
 //! restoration, and terminal quest removal without backfilling.
-use super::{SmokeCommands, capture, input::ui_pointer_location, world};
+use super::{ClickPhase, SmokeCommands, capture, input::ui_pointer_location, world};
 use crate::{
     GameState,
     camera::Orbit,
@@ -41,7 +41,7 @@ use avian3d::prelude::*;
 use bevy::{
     app::AppExit,
     ecs::system::SystemParam,
-    picking::pointer::{PointerAction, PointerButton, PointerId, PointerInput},
+    picking::pointer::{PointerId, PointerInput},
     prelude::*,
     render::view::screenshot::Screenshot,
     window::PrimaryWindow,
@@ -62,31 +62,6 @@ const COURTYARD_PITCH_RAD: f32 = 0.14;
 const CONTINUE_RESPONSE_DEADLINE: Duration = Duration::from_millis(500);
 
 const ALL_ACTIVE_FOUR: [&str; 4] = [LAST_LIGHT, OLD_RELAY, WORM_NEST, AUDITOR_MEETING];
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum ClickPhase {
-    Move,
-    Press,
-    Release,
-}
-
-impl ClickPhase {
-    fn action(self) -> PointerAction {
-        match self {
-            Self::Move => PointerAction::Move { delta: Vec2::ZERO },
-            Self::Press => PointerAction::Press(PointerButton::Primary),
-            Self::Release => PointerAction::Release(PointerButton::Primary),
-        }
-    }
-
-    fn next(self) -> Option<Self> {
-        match self {
-            Self::Move => Some(Self::Press),
-            Self::Press => Some(Self::Release),
-            Self::Release => None,
-        }
-    }
-}
 
 #[derive(Resource, Clone, Copy, Debug, Default)]
 pub(super) enum QuestTrackingCheck {
