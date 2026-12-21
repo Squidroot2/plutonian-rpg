@@ -258,6 +258,10 @@
             text: "SURVEY LOG / THE FIRST WATCH\n\nBefore there was a Nivalis, there was this room. We put the first lamps on the ice so the survey crews could find their way back in the long dark.\n\nThe beacon above us still sends the same signal. Its first meaning was simple. There is shelter here, and someone is waiting.\n\nMARGIN NOTE / Keep the crossing beacon burning through the long dark. Families beyond the ice depend on its light to find the safe route home.",
         ),
         (
+            id: "old_relay.hatch_markings",
+            text: "HATCH MARKINGS\n\nSurvey ticks are cut into the rim, brightest where the beacon light strikes them. The seal was keyed to the crossing light, not to any lock in the iron.",
+        ),
+        (
             id: "old_relay.sealed_hatch",
             text: "OLD RELAY\n\nThe hatch responds to the beacon. Restore the light to release the seal.",
         ),

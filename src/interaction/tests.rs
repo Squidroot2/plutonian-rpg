@@ -8,7 +8,7 @@ use crate::{
         CollectedPickups, ContentId, Locations, NpcId, PlacedPickup, Recipe, RecipeStation,
         Recipes, test_recipes,
     },
-    controls::Keybinds,
+    controls::{Binding, Control, KeybindSlot, Keybinds},
     crafting::{
         ActiveCraftingStation, BRAISED_WORM_RECIPE, CraftAmount, CraftRequest, Crafted,
         CraftingPlugin, HEALING_POTION_RECIPE, KnownRecipes, METHANE_POUCH_RECIPE,
@@ -185,6 +185,23 @@ fn interaction_app() -> App {
 }
 fn press_interact(app: &mut App) {
     press_key(app, KeyCode::KeyE);
+}
+
+fn press_pointer(app: &mut App) {
+    let mut input = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
+    input.reset_all();
+    input.press(MouseButton::Middle);
+    app.update();
+    app.world_mut()
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .reset_all();
+    app.update();
+}
+
+fn settle(app: &mut App) {
+    for _ in 0..3 {
+        app.update();
+    }
 }
 
 fn press_key(app: &mut App, key: KeyCode) {
@@ -665,8 +682,15 @@ fn skill_gate_app() -> (App, ContentId) {
 
 /// A rest draft proposing the second `alpha` rank over a confirmed first
 /// rank, against a two-rank synthetic catalog so shipped tuning cannot
-/// break the fixture in either direction.
-fn proposed_second_alpha_rank(alpha: ContentId) -> crate::skills::SkillRanks {
+/// break the fixture in either direction. Returns the draft itself with
+/// its proposed ranks, so a test can stage the draft in the world state
+/// an interaction path could read before committing it.
+fn proposed_second_alpha_rank(
+    alpha: ContentId,
+) -> (
+    crate::attributes::AttributeAllocationDraft,
+    crate::skills::SkillRanks,
+) {
     use crate::{
         attributes::AttributeAllocationDraft,
         content::{
@@ -712,7 +736,49 @@ fn proposed_second_alpha_rank(alpha: ContentId) -> crate::skills::SkillRanks {
         .buy_skill(&skill_catalog, alpha)
         .expect("the second rank is affordable in the draft");
     assert_eq!(draft.proposed_skill_rank(alpha), 2);
-    draft.proposed_skills()
+    let proposed = draft.proposed_skills();
+    (draft, proposed)
+}
+
+/// Stage `draft` as the opened sleep-allocation draft in the world, so a
+/// draft-proposal assertion exercises state an interaction path could
+/// read instead of a value nothing was handed.
+fn stage_open_draft(app: &mut App, draft: crate::attributes::AttributeAllocationDraft) {
+    use crate::ui::sleep_allocation::{SleepAllocation, SleepChoice};
+
+    let mut allocation = SleepAllocation::default();
+    allocation.open(SleepChoice::SleepAndSave, draft);
+    app.world_mut().insert_resource(allocation);
+}
+
+/// Stage an opened draft proposing the qualifying `alpha` rank, confirm
+/// the staged draft really proposes it, and check the offered target is
+/// still `expected`. Returns the draft's proposed ranks for committing.
+fn stage_draft_and_assert_still_hidden(
+    app: &mut App,
+    alpha: ContentId,
+    expected: Option<(Entity, InteractionTarget)>,
+) -> crate::skills::SkillRanks {
+    use crate::ui::sleep_allocation::SleepAllocation;
+
+    let (draft, proposed) = proposed_second_alpha_rank(alpha);
+    stage_open_draft(app, draft);
+    app.update();
+    assert_eq!(
+        app.world()
+            .resource::<SleepAllocation>()
+            .draft()
+            .expect("the staged draft is open")
+            .proposed_skill_rank(alpha),
+        2,
+        "the staged draft proposes the qualifying rank"
+    );
+    assert_eq!(
+        app.world().resource::<Nearby>().0,
+        expected,
+        "a draft proposal unlocks nothing"
+    );
+    proposed
 }
 
 fn set_confirmed_skills(app: &mut App, ranks: crate::skills::SkillRanks) {
@@ -787,7 +853,8 @@ fn skill_gated_topics_hide_below_the_confirmed_rank_and_reveal_on_commit() {
 
     // Proposing the second rank in a rest draft changes nothing: only a
     // commit writes confirmed ranks for dialogue to read.
-    let proposed = proposed_second_alpha_rank(alpha);
+    let (draft, proposed) = proposed_second_alpha_rank(alpha);
+    stage_open_draft(&mut app, draft);
     app.update();
     assert_skill_gated_topics_hidden(&mut app);
 
@@ -846,6 +913,230 @@ fn skill_gated_topics_hide_below_the_confirmed_rank_and_reveal_on_commit() {
 
     press_key(&mut app, KeyCode::Escape);
     assert!(!app.world().resource::<Dialogue>().is_open());
+}
+
+#[test]
+fn skill_inspect_hides_below_the_confirmed_rank_and_yields_to_the_default_action() {
+    use crate::skills::{HasSkill, SkillRanks};
+
+    let mut app = test_app();
+    let alpha = ContentId::new(ALPHA);
+    let site = SkillInspect {
+        area: Area::Surface,
+        height: 0.0,
+        label: "Inspect the crate",
+        requires: HasSkill {
+            id: alpha,
+            minimum_rank: 2,
+        },
+        notice: BEACON_SOCKET_EMPTY,
+    };
+    let chest = app
+        .world_mut()
+        .spawn((ChestId::Lamp, site, Transform::from_xyz(0.0, 0.0, -2.0)))
+        .id();
+    let nearby = |app: &App| app.world().resource::<Nearby>().0;
+    let default = Some((chest, InteractionTarget::Chest(ChestId::Lamp)));
+    let inspect = Some((chest, InteractionTarget::Inspect));
+    // A stale prompt cannot survive an ordinary update, because
+    // `find_target` recomputes `Nearby` first, so drive `interact`
+    // directly with the forced prompt: the execution recheck it shares
+    // with the offering side must still refuse it.
+    let force_stale_inspect = |app: &mut App| {
+        app.world_mut().resource_mut::<Nearby>().0 = inspect;
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyE);
+        super::run_interact_once(app.world_mut());
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset_all();
+        assert!(
+            app.world().resource::<Dialogue>().text().is_none(),
+            "a stale inspect request must show no clue"
+        );
+        assert_eq!(
+            *app.world().resource::<State<GameState>>().get(),
+            GameState::Playing,
+            "a stale inspect request must not reach the default action"
+        );
+        assert_eq!(app.world().resource::<ActiveChest>().0, None);
+    };
+
+    // Without the rank the default action is offered, and a stale inspect
+    // request cannot be forced through execution.
+    settle(&mut app);
+    assert_eq!(nearby(&app), default);
+    force_stale_inspect(&mut app);
+
+    // A committed lower rank and a draft proposing the qualifying rank
+    // change nothing: only confirmed ranks are read.
+    set_confirmed_skills(&mut app, SkillRanks::default().with_rank(alpha, 1));
+    assert_eq!(nearby(&app), default);
+    let proposed = stage_draft_and_assert_still_hidden(&mut app, alpha, default);
+
+    // Committing the qualifying rank offers the inspection instead.
+    set_confirmed_skills(&mut app, proposed.clone());
+    assert_eq!(nearby(&app), inspect);
+    press_key(&mut app, KeyCode::Enter);
+    assert!(
+        app.world().resource::<Dialogue>().text().is_none(),
+        "Menu Action alone must not execute a world inspection"
+    );
+    assert_eq!(nearby(&app), inspect);
+
+    // Ordinary reach rules apply: out of range and behind a wall the
+    // inspection is not offered, and returning restores it.
+    app.world_mut()
+        .get_mut::<Transform>(chest)
+        .expect("chest position")
+        .translation
+        .z = -(INTERACT_RANGE + 2.0);
+    settle(&mut app);
+    assert_eq!(nearby(&app), None);
+    app.world_mut()
+        .get_mut::<Transform>(chest)
+        .expect("chest position")
+        .translation
+        .z = -2.0;
+    settle(&mut app);
+    assert_eq!(nearby(&app), inspect);
+    let wall = app
+        .world_mut()
+        .spawn((
+            RigidBody::Static,
+            Collider::cuboid(3.0, 3.0, 0.2),
+            Transform::from_xyz(0.0, 0.0, -1.0),
+        ))
+        .id();
+    settle(&mut app);
+    assert_eq!(nearby(&app), None, "a wall hides the inspection");
+    app.world_mut().despawn(wall);
+    settle(&mut app);
+    assert_eq!(nearby(&app), inspect);
+
+    // Ordinary Area rules apply: a site authored for another Area hides
+    // the inspection while the default remains.
+    app.world_mut()
+        .get_mut::<SkillInspect>(chest)
+        .expect("the inspection site")
+        .area = Area::OldRelay;
+    settle(&mut app);
+    assert_eq!(nearby(&app), default);
+    app.world_mut()
+        .get_mut::<SkillInspect>(chest)
+        .expect("the inspection site")
+        .area = Area::Surface;
+    settle(&mut app);
+    assert_eq!(nearby(&app), inspect);
+
+    // Losing eligibility, as on loading an earlier checkpoint, hides the
+    // inspection and a stale request still cannot force it.
+    set_confirmed_skills(&mut app, SkillRanks::default().with_rank(alpha, 1));
+    assert_eq!(nearby(&app), default);
+    force_stale_inspect(&mut app);
+    set_confirmed_skills(&mut app, proposed);
+    assert_eq!(nearby(&app), inspect);
+
+    // Pointer input through a mouse Interact binding executes the same
+    // inspection as the keyboard, records no quest progress, and is
+    // consumed so the default action resumes.
+    app.world_mut()
+        .resource_mut::<Keybinds>()
+        .assign(
+            Control::Interact,
+            KeybindSlot::Secondary,
+            Binding::Mouse(MouseButton::Middle),
+        )
+        .expect("the pointer binding assigns");
+    let journal_revision = app.world().resource::<QuestJournal>().revision();
+    let batteries = app
+        .world()
+        .actor_data::<Inventory>()
+        .count(ItemKind::Battery);
+    press_pointer(&mut app);
+    assert_eq!(
+        app.world().resource::<Dialogue>().text(),
+        Some(
+            app.world()
+                .resource::<DialogueCatalog>()
+                .notice_text(BEACON_SOCKET_EMPTY)
+        )
+    );
+    assert_eq!(
+        app.world().resource::<QuestJournal>().revision(),
+        journal_revision,
+        "inspecting records no quest progress"
+    );
+    assert_eq!(
+        app.world()
+            .actor_data::<Inventory>()
+            .count(ItemKind::Battery),
+        batteries,
+        "inspecting grants no items"
+    );
+    assert!(app.world().get::<SkillInspect>(chest).is_none());
+    press_interact(&mut app);
+    settle(&mut app);
+    assert_eq!(nearby(&app), default);
+
+    // Repeating the inspection cannot be forced, and the default action
+    // then opens the chest through the keyboard as before.
+    force_stale_inspect(&mut app);
+    press_interact(&mut app);
+    assert_eq!(app.world().resource::<ActiveChest>().0, Some(chest));
+    assert_eq!(
+        *app.world().resource::<State<GameState>>().get(),
+        GameState::Storage
+    );
+}
+
+#[test]
+fn skill_inspect_references_validate_against_the_catalog() {
+    use crate::skills::HasSkill;
+
+    let catalog = crate::content::test_skills();
+    let definition = catalog
+        .get(crate::dungeon::HATCH_INSPECT.requires.id)
+        .expect("the shipped hatch inspection names a catalog perk");
+    let max_rank = u8::try_from(definition.max_rank()).expect("shipped rank counts fit in u8");
+    assert_eq!(
+        crate::dungeon::validate_skill_inspects(catalog),
+        Ok(()),
+        "the shipped hatch inspection validates"
+    );
+    let cases: Vec<(&str, HasSkill)> = vec![
+        (
+            "an unknown perk",
+            HasSkill {
+                id: ContentId::new("missing_perk"),
+                minimum_rank: 1,
+            },
+        ),
+        (
+            "a zero minimum",
+            HasSkill {
+                id: definition.id,
+                minimum_rank: 0,
+            },
+        ),
+        (
+            "a minimum above the cap",
+            HasSkill {
+                id: definition.id,
+                minimum_rank: max_rank.saturating_add(1),
+            },
+        ),
+    ];
+    for (case, requirement) in cases {
+        let mut site = crate::dungeon::HATCH_INSPECT;
+        site.requires = requirement;
+        let error = site.validate(catalog).expect_err(case);
+        assert!(
+            error.contains(site.label),
+            "{case} must name the inspection: {error}"
+        );
+    }
 }
 
 #[test]

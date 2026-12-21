@@ -14,7 +14,7 @@ use crate::{
     dialogue::{Dialogue, DialogueCatalog, Speaker},
     dungeon::{DungeonProgress, DungeonTarget},
     experience::{ExperienceNotice, ExperienceUpdates},
-    interaction::{InteractionSystems, InteractionTarget, Nearby, Target},
+    interaction::{InteractionSystems, InteractionTarget, Nearby, SkillInspect, Target},
     inventory::HECTOGRAMS_PER_KILOGRAM,
     loading::LoadStatus,
     player::{Player, Stamina},
@@ -1266,7 +1266,7 @@ fn refresh_prompt(
     dialogue: Res<Dialogue>,
     nearby: Res<Nearby>,
     catalog: Res<DialogueCatalog>,
-    speakers: Query<&Speaker>,
+    (speakers, inspects): (Query<&Speaker>, Query<&SkillInspect>),
     inventory: Query<&crate::inventory::Inventory, With<Player>>,
     bindings: Res<Keybinds>,
     log: Res<PlayerMenu>,
@@ -1345,6 +1345,9 @@ fn refresh_prompt(
                     InteractionTarget::Craft(station) => format!("Use {}", station.name()),
                     InteractionTarget::Bed => "Sleep".into(),
                     InteractionTarget::PetVellik => "Pet Vellik".into(),
+                    InteractionTarget::Inspect => inspects
+                        .get(entity)
+                        .map_or_else(|_| "Inspect site".into(), |site| site.label.into()),
                     InteractionTarget::Dungeon(target) => match target {
                         DungeonTarget::Hatch if !quest.beacon_powered() => {
                             "Inspect the sealed hatch".into()

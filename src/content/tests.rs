@@ -735,6 +735,42 @@ fn dialogue_skill_requirements_fail_content_validation() {
 }
 
 #[test]
+fn skill_inspect_references_fail_content_validation_without_their_perk() {
+    let temp = TempDataRoot::copy_shipped("skill-inspect-requirement");
+    // Authored as RON text because the CLI path reads files, not parsed data.
+    std::fs::write(
+        temp.path().join("skills/catalog.skill.ron"),
+        r#"(
+            centre: (x: 0.0, y: 0.0),
+            centre_links: ["footwork"],
+            modifier_groups: [
+                (id: "movement_speed", target: MovementSpeed, policy: Additive),
+            ],
+            skills: [(
+                id: "footwork",
+                name: "Footwork",
+                description: "Entry perk.",
+                position: (x: 0.0, y: 3.0),
+                ranks: [(
+                    description: "Rank one.",
+                    requirements: [(attribute: Strength, minimum: 5)],
+                    effects: [Modifier(target: MovementSpeed, group: "movement_speed", percent: 5)],
+                )],
+            )],
+            links: [],
+        )"#,
+    )
+    .expect("skill catalog writes");
+    let error = validate_data_root(temp.path())
+        .expect_err("a skill inspection naming a missing perk must fail validation");
+    let inspect = crate::dungeon::HATCH_INSPECT;
+    assert!(
+        error.contains(inspect.label) && error.contains(inspect.requires.id.as_str()),
+        "the error must name the inspection and skill: {error}"
+    );
+}
+
+#[test]
 fn recipe_skill_requirements_fail_content_validation() {
     // Read the shipped perk and its cap from the catalog so retuning the
     // graph cannot silently change what "impossible" means here.

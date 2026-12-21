@@ -1,5 +1,5 @@
-//! Desktop coverage for the shipped outpost, death screen, and sleep-only progression.
-use super::{SmokeCommands, capture, input::ui_pointer_location};
+//! Desktop coverage for the shipped outpost, hatch inspection, death screen, and sleep-only progression.
+use super::{SmokeCommands, capture, input::ui_pointer_location, inventory::walk};
 use crate::{
     GameState,
     attributes::{AttributeId, AttributeRanks, CharacterInspection, CharacterListPane},
@@ -7,11 +7,14 @@ use crate::{
     combat::{Dead, Hit},
     combat_feedback::DeathAnimation,
     content::ContentId,
+    dialogue::Dialogue,
+    dungeon::{HATCH, HATCH_INSPECT},
     interaction::{InteractionTarget, Nearby},
     level_up::LevelBanner,
     player::{CharacterProgress, Player},
     quest::{QuestAction, QuestJournal, REST_BEFORE_THE_RELAY},
     save::{RespawnClock, RunSave, STARTING_TENT_BED},
+    skills::SkillRanks,
     ui::{
         death_screen::ContinueAfterDeath,
         menu_ui::{MenuTab, PlayerMenu},
@@ -45,6 +48,10 @@ pub(super) enum WorldCheck {
     TentPhoto(Entity),
     WalkOutside,
     OutpostPhoto(Entity),
+    WalkToHatch,
+    MarkingsClue,
+    MarkingsPhoto(Entity),
+    DismissMarkings,
     ContinueAfterDeath {
         defeated: Entity,
         origin: Vec3,
@@ -118,6 +125,8 @@ pub(super) struct WorldDrive<'w, 's> {
     >,
     orbit: ResMut<'w, Orbit>,
     keys: ResMut<'w, ButtonInput<KeyCode>>,
+    dialogue: Res<'w, Dialogue>,
+    skill_ranks: Query<'w, 's, &'static mut SkillRanks, With<Player>>,
     captures: Query<'w, 's, (), With<Screenshot>>,
     banners: Query<'w, 's, &'static Children, With<LevelBanner>>,
     character_panes: Query<'w, 's, Entity, With<CharacterListPane>>,
@@ -136,14 +145,21 @@ pub(super) struct WorldDrive<'w, 's> {
     exit: MessageWriter<'w, AppExit>,
 }
 
-pub(super) fn drive(mut ctx: WorldDrive) {
+pub(super) fn drive(mut ctx: WorldDrive, mut press_frames: Local<u32>) {
     ctx.keys.reset_all();
+    *press_frames = press_frames.wrapping_add(1);
     match ctx.phase.clone() {
         WorldCheck::StartingTent
         | WorldCheck::TentPhoto(_)
         | WorldCheck::WalkOutside
         | WorldCheck::OutpostPhoto(_)
-        | WorldCheck::ContinueAfterDeath { .. } => drive_outpost_and_death(&mut ctx),
+        | WorldCheck::WalkToHatch
+        | WorldCheck::MarkingsClue
+        | WorldCheck::MarkingsPhoto(_)
+        | WorldCheck::DismissMarkings
+        | WorldCheck::ContinueAfterDeath { .. } => {
+            drive_outpost_and_death(&mut ctx, &mut press_frames)
+        }
         WorldCheck::WaitLevelUpBanner { .. }
         | WorldCheck::WaitLevelUpBannerCapture(_)
         | WorldCheck::WaitLevelUpBannerClear
@@ -158,7 +174,7 @@ pub(super) fn drive(mut ctx: WorldDrive) {
     }
 }
 
-fn drive_outpost_and_death(ctx: &mut WorldDrive) {
+fn drive_outpost_and_death(ctx: &mut WorldDrive, press_frames: &mut Local<u32>) {
     let (entity, controller, transform, ranks, _) = &mut *ctx.player;
     let position = transform.translation;
     match ctx.phase.clone() {
@@ -177,11 +193,60 @@ fn drive_outpost_and_death(ctx: &mut WorldDrive) {
         }
         WorldCheck::WalkOutside => ctx.keys.press(KeyCode::KeyW),
         WorldCheck::OutpostPhoto(photo) if !ctx.captures.contains(photo) => {
+            if let Ok(mut learned) = ctx.skill_ranks.single_mut() {
+                learned.set_rank(
+                    HATCH_INSPECT.requires.id,
+                    HATCH_INSPECT.requires.minimum_rank,
+                );
+            }
+            *ctx.phase = WorldCheck::WalkToHatch;
+        }
+        WorldCheck::WalkToHatch
+            if matches!(ctx.nearby.0, Some((_, InteractionTarget::Inspect))) =>
+        {
+            ctx.keys.press(KeyCode::KeyE);
+            *ctx.phase = WorldCheck::MarkingsClue;
+        }
+        WorldCheck::WalkToHatch => {
+            walk(
+                &mut ctx.keys,
+                &mut ctx.orbit,
+                position,
+                HATCH + Vec3::new(0.0, 0.0, 2.2),
+            );
+        }
+        WorldCheck::MarkingsClue if ctx.dialogue.text().is_some() => {
+            *ctx.phase = WorldCheck::MarkingsPhoto(capture(&mut ctx.commands, "hatch-markings"));
+        }
+        WorldCheck::MarkingsClue => {
+            if press_frames.is_multiple_of(15) {
+                ctx.keys.press(KeyCode::KeyE);
+            }
+        }
+        WorldCheck::MarkingsPhoto(photo) if !ctx.captures.contains(photo) => {
+            ctx.keys.press(KeyCode::KeyE);
+            *ctx.phase = WorldCheck::DismissMarkings;
+        }
+        WorldCheck::DismissMarkings
+            if !ctx.dialogue.is_open()
+                && matches!(
+                    ctx.nearby.0,
+                    Some((
+                        _,
+                        InteractionTarget::Dungeon(crate::dungeon::DungeonTarget::Hatch)
+                    ))
+                ) =>
+        {
             defeat(&mut ctx.hits, *entity);
             *ctx.phase = WorldCheck::ContinueAfterDeath {
                 defeated: *entity,
                 origin: WorldLayout::Campaign.initial_spawn(),
             };
+        }
+        WorldCheck::DismissMarkings => {
+            if ctx.dialogue.is_open() && press_frames.is_multiple_of(15) {
+                ctx.keys.press(KeyCode::KeyE);
+            }
         }
         WorldCheck::ContinueAfterDeath { defeated, origin }
             if *entity != defeated && controller.grounded =>
@@ -314,7 +379,7 @@ fn drive_bed_and_verify(ctx: &mut WorldDrive) {
             assert_eq!(checkpoint.progression.ranks(), *starting);
             assert_eq!(checkpoint.progression.progress().unspent, progress.unspent);
             info!(
-                "WORLD SMOKE PASS: walked out of the starting tent, continued through death, inspected progression, and saved without spending in {:.2}s",
+                "WORLD SMOKE PASS: walked out of the starting tent, inspected the hatch markings with a learned perk, continued through death, inspected progression, and saved without spending in {:.2}s",
                 ctx.run.0.elapsed().as_secs_f64()
             );
             ctx.exit.write(AppExit::Success);

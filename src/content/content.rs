@@ -329,6 +329,9 @@ pub(crate) fn load_catalogs_with_report(
             .validate_skill_requirements(skill_catalog)
             .map_err(|error| format!("{}: {error}", crate::dialogue::DialogueCatalog::PATH))?;
     }
+    if let Some(skill_catalog) = &skills {
+        crate::dungeon::validate_skill_inspects(skill_catalog)?;
+    }
     let quests = selection
         .quests
         .then(|| {
@@ -419,7 +422,8 @@ pub(super) fn validate_catalogs(
     recipes.validate_skill_requirements(skills)?;
     items.validate_powers(powers)?;
     backgrounds.validate(items, powers, recipes)?;
-    skills.validate()
+    skills.validate()?;
+    crate::dungeon::validate_skill_inspects(skills)
 }
 
 fn request_catalogs(mut commands: Commands, server: Res<AssetServer>) {
