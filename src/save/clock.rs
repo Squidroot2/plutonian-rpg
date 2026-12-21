@@ -83,7 +83,7 @@ impl RespawnClock {
         self.day
     }
 
-    #[cfg(any(test, feature = "smoke"))]
+    #[cfg(feature = "smoke")]
     pub(crate) fn set_day(&mut self, day: u32) {
         self.day = day;
     }

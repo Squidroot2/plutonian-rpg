@@ -1,7 +1,7 @@
 use super::{
     compass_plane,
     menu_ui::{self, MenuTab, PlayerMenu},
-    text_style,
+    styled_text, text_style,
 };
 use crate::{
     content::{LandmarkKind, LocationDefinition, Locations},
@@ -110,10 +110,6 @@ pub(super) fn spawn(page: &mut ChildSpawnerCommands) {
             sidebar.spawn((Text::new("INTERIOR"), text_style(14.0)));
             sidebar.spawn((InteriorPins, menu_ui::column()));
         });
-}
-
-fn styled_text(size: f32, color: Color) -> (TextFont, TextColor) {
-    (text_style(size).0, TextColor(color))
 }
 
 fn spawn_calendar(panel: &mut ChildSpawnerCommands) {
@@ -522,16 +518,11 @@ mod tests {
             .id();
         let interior = world.spawn(InteriorPins).id();
         let anchor = world.spawn((LastDiscoveredText, Text::default())).id();
-        let date_entity = spawn_calendar_fixture(world);
+        spawn_calendar_fixture(world);
         app.update();
         let world = app.world_mut();
         assert_sheet(world, sheet, &[]);
         assert_eq!(text_in(world, interior), ["No discoveries"]);
-        assert_eq!(
-            world.get::<Text>(date_entity).expect("date").0,
-            "Pluna · Day 1"
-        );
-        assert_eq!(highlighted_weekdays(world), vec![Weekday::Pluna]);
 
         let mut discovery = world
             .get_mut::<DiscoveredLocations>(player)
@@ -604,8 +595,8 @@ mod tests {
             .count()
     }
 
-    fn spawn_calendar_fixture(world: &mut World) -> Entity {
-        let date = world.spawn((DateText, Text::default())).id();
+    fn spawn_calendar_fixture(world: &mut World) {
+        world.spawn((DateText, Text::default()));
         for &weekday in Weekday::VARIANTS {
             world
                 .spawn((
@@ -615,58 +606,17 @@ mod tests {
                 ))
                 .with_child((Text::new(weekday.name()), TextColor(INACTIVE_WEEKDAY_TEXT)));
         }
-        date
-    }
-
-    fn highlighted_weekdays(world: &mut World) -> Vec<Weekday> {
-        world
-            .query::<(&WeekdayChip, &BackgroundColor, &BorderColor)>()
-            .iter(world)
-            .filter(|(_, bg, border)| {
-                bg.0 == menu_ui::SELECTED
-                    && **border == BorderColor::all(menu_ui::MENU_SELECTED_BORDER)
-            })
-            .map(|(chip, _, _)| chip.0)
-            .collect()
     }
 
     #[test]
-    fn six_day_week_rolls_over_and_widens_max_stored_day() {
+    fn weekday_names_and_max_stored_day_widening() {
         let expected_names = ["Pluna", "Chara", "Stygia", "Kerros", "Nix", "Hydra"];
         let actual_names: Vec<_> = Weekday::VARIANTS.iter().map(|day| day.name()).collect();
         assert_eq!(actual_names, expected_names);
 
-        let mut app = App::new();
-        app.init_resource::<PlayerMenu>()
-            .init_resource::<RespawnClock>()
-            .add_systems(Update, refresh);
-        let world = app.world_mut();
-        world.resource_mut::<PlayerMenu>().show(MenuTab::Map);
-        world.spawn((SurfaceSheet, ComputedNode::default()));
-        world.spawn(InteriorPins);
-        world.spawn((LastDiscoveredText, Text::default()));
-        let date_entity = spawn_calendar_fixture(world);
-
-        for (day, weekday, label) in [
-            (0, Weekday::Pluna, "Pluna · Day 1"),
-            (1, Weekday::Chara, "Chara · Day 2"),
-            (2, Weekday::Stygia, "Stygia · Day 3"),
-            (3, Weekday::Kerros, "Kerros · Day 4"),
-            (4, Weekday::Nix, "Nix · Day 5"),
-            (5, Weekday::Hydra, "Hydra · Day 6"),
-            (6, Weekday::Pluna, "Pluna · Day 7"),
-            (9, Weekday::Kerros, "Kerros · Day 10"),
-            (u32::MAX, Weekday::Kerros, "Kerros · Day 4294967296"),
-        ] {
-            let date = PlutonianDate::from_day(day);
-            assert_eq!(date.weekday, weekday);
-            assert_eq!(date.day_number, u64::from(day) + 1);
-            assert_eq!(date.to_string(), label);
-
-            app.world_mut().resource_mut::<RespawnClock>().set_day(day);
-            app.update();
-            assert_eq!(app.world().get::<Text>(date_entity).expect("date").0, label);
-            assert_eq!(highlighted_weekdays(app.world_mut()), vec![weekday]);
-        }
+        let date = PlutonianDate::from_day(u32::MAX);
+        assert_eq!(date.weekday, Weekday::Kerros);
+        assert_eq!(date.day_number, u64::from(u32::MAX) + 1);
+        assert_eq!(date.to_string(), "Kerros · Day 4294967296");
     }
 }

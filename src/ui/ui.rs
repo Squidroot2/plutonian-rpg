@@ -342,6 +342,12 @@ pub(crate) fn text_style(size: f32) -> (TextFont, TextColor) {
     )
 }
 
+/// [`text_style`] with an explicit text color.
+pub(crate) fn styled_text(size: f32, color: Color) -> (TextFont, TextColor) {
+    let (font, _) = text_style(size);
+    (font, TextColor(color))
+}
+
 /// IBM Plex Mono, the monospace face for numeric readouts (`#494`).
 pub(crate) const MONO_FONT: Handle<Font> = uuid_handle!("1849d73f-b2a3-4b7c-bfc8-bae4c142fbe9");
 

@@ -16,7 +16,7 @@ use super::{
     },
     mono_text_style,
     sleep::{ChosenAction, SleepMenuStage},
-    text_style,
+    styled_text, text_style,
 };
 use crate::{
     GameState,
@@ -66,11 +66,6 @@ const TEXT_MUTED: Color = Color::srgb(0.58, 0.72, 0.78);
 const TEXT_HIGHLIGHT: Color = Color::srgb(1.0, 0.88, 0.45);
 const TEXT_WARNING: Color = Color::srgb(0.98, 0.72, 0.38);
 const TEXT_NEXT_RANK: Color = Color::srgb(0.56, 0.88, 0.94);
-
-fn styled_text(size: f32, color: Color) -> (TextFont, TextColor) {
-    let (font, _) = text_style(size);
-    (font, TextColor(color))
-}
 
 /// Sleep action carried into the pending allocation step so the player always
 /// sees whether confirming or spending later will update the checkpoint.

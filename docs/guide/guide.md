@@ -81,7 +81,8 @@ Pluna, Chara, Stygia, Kerros, Nix, and Hydra.
 After Hydra, the weekday wraps back to Pluna on Day 7
 while the day number keeps counting upward each time you sleep.
 All six weekdays are ordinary days with equal status;
-merchant restocks and area renewal still follow the six-day cycle from the last sale or kill.
+merchant restocks follow the six-day cycle from your first trade after a restock,
+and area renewal follows the six-day cycle from the last kill in that area.
 While playing, the HUD label above the compass names your current region
 (such as `OUTPOST / NIVALIS`, `SOUTH BASIN`, `HUSHCAP CAVERNS`, `THE LISTENING FLATS`, or `WORM NEST`),
 falling back to the current area name (`SURFACE` on unnamed surface ground, `THE OLD RELAY` inside the Relay, or `THE WORM NEST` inside the nest).
