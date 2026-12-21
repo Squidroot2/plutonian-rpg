@@ -719,6 +719,36 @@ impl SkillModifiers {
     }
 }
 
+/// Scale `base_damage` by an attribute percentage and a confirmed skill
+/// multiplier, bounded by `max_multiplier`.
+///
+/// Actors with no skill modifier keep exact integer rounding identical to
+/// `DamageSkillMultiplier::scale`; modified hits round half up with a small
+/// floating-point tolerance and saturate to `u16::MAX`.
+pub(crate) fn scale_damage_with_skill(
+    base_damage: u16,
+    attribute_percent: u16,
+    skill_multiplier: f64,
+    max_multiplier: f64,
+) -> u16 {
+    use az::SaturatingAs as _;
+
+    if base_damage == 0 || skill_multiplier <= 0.0 {
+        return 0;
+    }
+    let clamped = skill_multiplier.clamp(0.0, max_multiplier);
+    if (clamped - 1.0).abs() <= f64::EPSILON {
+        let scaled = (u32::from(base_damage) * u32::from(attribute_percent) + 50) / 100;
+        return u16::try_from(scaled.min(u32::from(u16::MAX)))
+            .expect("scaled damage is clamped to u16::MAX");
+    }
+    let scaled = f64::from(base_damage) * (f64::from(attribute_percent) / 100.0) * clamped;
+    (scaled + 0.5 + 1e-9)
+        .floor()
+        .clamp(0.0, f64::from(u16::MAX))
+        .saturating_as::<u16>()
+}
+
 /// Refreshes player-owned [`SkillModifiers`] when entering play and whenever
 /// confirmed [`SkillRanks`] change during `AttributeUpdates`.
 pub(crate) struct SkillsPlugin;
@@ -943,16 +973,65 @@ mod tests {
         }
     }
 
+    /// Shortest route from the free centre to `target` (inclusive of
+    /// `target`), using graph links only so tests never hardcode ring depth.
+    fn shortest_path_from_centre(catalog: &Skills, target: ContentId) -> Vec<ContentId> {
+        let mut queue = std::collections::VecDeque::new();
+        let mut seen = BTreeSet::new();
+        for &entry in &catalog.centre_links {
+            if seen.insert(entry) {
+                queue.push_back(vec![entry]);
+            }
+        }
+        while let Some(path) = queue.pop_front() {
+            let last = *path.last().expect("path is non-empty");
+            if last == target {
+                return path;
+            }
+            for neighbour in catalog.neighbours(last) {
+                if seen.insert(neighbour) {
+                    let mut next = path.clone();
+                    next.push(neighbour);
+                    queue.push_back(next);
+                }
+            }
+        }
+        panic!("catalog skill {target} must be reachable from centre");
+    }
+
+    /// Permanent ranks meeting every minimum along `path` up to rank 1,
+    /// plus `target` at rank 1.
+    fn attributes_meeting_path(
+        catalog: &Skills,
+        path: &[ContentId],
+        target: &SkillDefinition,
+    ) -> AttributeRanks {
+        let mut attributes = attributes_meeting(target, 1);
+        for &id in path {
+            let def = catalog.get(id).expect("path skill exists in catalog");
+            for requirement in &def.ranks[0].requirements {
+                let raised = attributes
+                    .rank(requirement.attribute)
+                    .max(requirement.minimum);
+                attributes = attributes.with_rank(requirement.attribute, raised);
+            }
+        }
+        attributes
+    }
+
     #[test]
     fn hybrids_need_every_minimum_and_open_from_either_neighbour() {
         let catalog = test_skills();
-        let hybrids: Vec<&SkillDefinition> = catalog
-            .skills
-            .iter()
-            .filter(|definition| definition.ranks[0].requirements.len() > 1)
+        let hybrids: Vec<&SkillDefinition> = ["skirmisher", "hunter", "alchemist", "battlemage"]
+            .into_iter()
+            .map(|id| skill(catalog, id))
             .collect();
-        assert!(!hybrids.is_empty(), "the shipped ring has hybrid perks");
         for definition in hybrids {
+            assert!(
+                definition.ranks[0].requirements.len() > 1,
+                "{} must require multiple permanent attributes",
+                definition.id
+            );
             let meeting = attributes_meeting(definition, 1);
             let neighbours = catalog.neighbours(definition.id);
             assert!(
@@ -976,31 +1055,48 @@ mod tests {
                 "{} without a learned neighbour",
                 definition.id
             );
-            // Either neighbour's first rank opens the hybrid, with no
-            // extra branch spend: one rank spent, two earned by level 4.
-            for neighbour in &neighbours {
-                let ranks = SkillRanks::default().with_rank(*neighbour, 1);
-                let gate = next_rank_gate(catalog, &ranks, &meeting, level(4), definition.id);
+            // Either neighbour's shortest route from the centre at rank one
+            // opens the hybrid, with no extra branch spend.
+            for &neighbour in &neighbours {
+                let path = shortest_path_from_centre(catalog, neighbour);
+                let mut ranks = SkillRanks::default();
+                for &node in &path {
+                    ranks.set_rank(node, 1);
+                }
+                let path_attrs = attributes_meeting_path(catalog, &path, definition);
+                let needed_level = level_for_points(
+                    u32::try_from(path.len() + 1).expect("path length fits in u32"),
+                );
+                let gate =
+                    next_rank_gate(catalog, &ranks, &path_attrs, needed_level, definition.id);
                 assert!(
                     gate.is_eligible(),
-                    "{} opens from {} holding rank one, blockers: {:?}",
+                    "{} opens from {} via {:?} holding rank one, blockers: {:?}",
                     definition.id,
                     neighbour,
+                    path,
                     gate.blockers
                 );
             }
             // Dropping any single minimum below its requirement blocks,
             // and that attribute is the one reported.
             let first_neighbour = neighbours[0];
-            let ranks = SkillRanks::default().with_rank(first_neighbour, 1);
+            let path = shortest_path_from_centre(catalog, first_neighbour);
+            let mut ranks = SkillRanks::default();
+            for &node in &path {
+                ranks.set_rank(node, 1);
+            }
+            let path_attrs = attributes_meeting_path(catalog, &path, definition);
+            let needed_level =
+                level_for_points(u32::try_from(path.len() + 1).expect("path length fits in u32"));
             for requirement in &definition.ranks[0].requirements {
                 if requirement.minimum < 2 {
                     continue;
                 }
-                let short = meeting
+                let short = path_attrs
                     .clone()
                     .with_rank(requirement.attribute, requirement.minimum - 1);
-                let gate = next_rank_gate(catalog, &ranks, &short, level(4), definition.id);
+                let gate = next_rank_gate(catalog, &ranks, &short, needed_level, definition.id);
                 assert!(
                     !gate.is_eligible(),
                     "{} short on {}",
@@ -1029,6 +1125,7 @@ mod tests {
         let catalog = test_skills();
         let battlemage = skill(catalog, "battlemage");
         let concentration = skill(catalog, "concentration");
+        let still_focus = skill(catalog, "still_focus");
         // Shorten one catalog minimum on the Mystic's actual starting
         // ranks, so the shortfall is derived from the definition rather
         // than from today's tuned Mystic/Battlemage relation.
@@ -1066,8 +1163,10 @@ mod tests {
         let attributes = world
             .get::<AttributeRanks>(player)
             .expect("the fixture carries permanent ranks");
-        let ranks = SkillRanks::default().with_rank(concentration.id, 1);
-        let gate = next_rank_gate(catalog, &ranks, attributes, level(4), battlemage.id);
+        let ranks = SkillRanks::default()
+            .with_rank(concentration.id, 1)
+            .with_rank(still_focus.id, 1);
+        let gate = next_rank_gate(catalog, &ranks, attributes, level(6), battlemage.id);
         let unmet: Vec<SkillViolation> = battlemage.ranks[0]
             .requirements
             .iter()
@@ -1205,6 +1304,7 @@ mod tests {
     fn learned_builds_are_rejected_for_every_broken_rule() {
         let catalog = test_skills();
         let footwork = skill(catalog, "footwork");
+        let close_quarters = skill(catalog, "close_quarters");
         let skirmisher = skill(catalog, "skirmisher");
         let meeting = attributes_meeting(footwork, 1);
         let cases: Vec<(&str, SkillRanks, AttributeRanks, Level, Vec<SkillViolation>)> = vec![
@@ -1219,8 +1319,8 @@ mod tests {
                 "a connected build within budget",
                 SkillRanks::default()
                     .with_rank(footwork.id, 1)
-                    .with_rank(skirmisher.id, 1),
-                attributes_meeting(skirmisher, 1),
+                    .with_rank(close_quarters.id, 1),
+                attributes_meeting(close_quarters, 1),
                 level_for_points(2),
                 Vec::new(),
             ),
@@ -2212,5 +2312,405 @@ mod tests {
             let error = SkillModifiers::derive(catalog, &ranks).expect_err(label);
             assert!(error.contains(expected), "{label}: {error}");
         }
+    }
+
+    fn background_at_level(id: BackgroundId, target_level: Level) -> (AttributeRanks, u32) {
+        let mut progress = CharacterProgress::default();
+        progress.advance_to(target_level);
+        (background_ranks(id), progress.unspent)
+    }
+
+    fn can_fund_build(
+        catalog: &Skills,
+        base: &AttributeRanks,
+        attr_budget: u32,
+        level: Level,
+        ranks: &SkillRanks,
+    ) -> Result<(), String> {
+        let mut raised = base.clone();
+        let mut spent_attrs = 0u32;
+        for (id, rank) in ranks.iter() {
+            let def = catalog
+                .get(id)
+                .ok_or_else(|| format!("unknown skill {id}"))?;
+            for rank_def in &def.ranks[..usize::from(rank).min(def.max_rank())] {
+                for req in &rank_def.requirements {
+                    let current = raised.rank(req.attribute);
+                    if current < req.minimum {
+                        spent_attrs += u32::from(req.minimum - current);
+                        raised = raised.with_rank(req.attribute, req.minimum);
+                    }
+                }
+            }
+        }
+        if spent_attrs > attr_budget {
+            return Err(format!(
+                "needs {spent_attrs} attribute points, only {attr_budget} earned"
+            ));
+        }
+        validate_learned_build(catalog, ranks, &raised, level)
+            .map_err(|violations| format!("{violations:?}"))
+    }
+
+    fn sample_context(conditions: &[SkillCondition]) -> SkillContext {
+        let mut ctx = SkillContext::default();
+        for &cond in conditions {
+            match cond {
+                SkillCondition::Stationary => ctx.stationary = true,
+                SkillCondition::Aiming => ctx.aiming = true,
+                SkillCondition::WeaponKind(kind) => ctx.weapon_kind = Some(kind),
+                SkillCondition::WeaponHandedness(crate::equipment::Handedness::OneHanded) => {
+                    ctx.weapon_kind.get_or_insert(WeaponKind::Shortsword);
+                }
+                SkillCondition::WeaponHandedness(crate::equipment::Handedness::TwoHanded) => {
+                    ctx.weapon_kind.get_or_insert(WeaponKind::Spear);
+                }
+            }
+        }
+        ctx
+    }
+
+    fn perk_branch_lists() -> [(&'static str, &'static [&'static str]); 4] {
+        [
+            (
+                "Melee",
+                &[
+                    "footwork",
+                    "wide_sweep",
+                    "close_quarters",
+                    "long_reach",
+                    "heavy_swing",
+                ],
+            ),
+            (
+                "Ranged",
+                &[
+                    "take_aim",
+                    "split_shot",
+                    "on_the_move",
+                    "steady_aim",
+                    "sniper",
+                ],
+            ),
+            (
+                "Noncombat",
+                &[
+                    "gatherer",
+                    "batch_work",
+                    "surveyor",
+                    "field_craft",
+                    "trail_stride",
+                ],
+            ),
+            (
+                "Powers",
+                &[
+                    "concentration",
+                    "composure",
+                    "still_focus",
+                    "overchannel",
+                    "deep_well",
+                ],
+            ),
+        ]
+    }
+
+    #[test]
+    fn shipped_catalog_enforces_four_branches_hybrid_ring_and_live_effects() {
+        let catalog = test_skills();
+        let total_ranks: u32 = catalog
+            .skills
+            .iter()
+            .map(|def| u32::try_from(def.max_rank()).expect("rank count fits in u32"))
+            .sum();
+        assert!(
+            total_ranks > earned_skill_points(Level::MAX),
+            "universal mastery must exceed the level-cap budget ({total_ranks} vs {})",
+            earned_skill_points(Level::MAX)
+        );
+        for (branch, ids) in perk_branch_lists() {
+            assert!(ids.len() >= 5, "{branch} has entry, mid, and outer perks");
+            for id in ids {
+                assert!(catalog.get(ContentId::new(id)).is_some(), "{branch}: {id}");
+            }
+        }
+        for def in &catalog.skills {
+            let mut prev_effects: Option<BTreeMap<SkillModifierTarget, i32>> = None;
+            for (idx, rank_def) in def.ranks.iter().enumerate() {
+                let rank_num = u8::try_from(idx + 1).expect("rank fits in u8");
+                let ranks = SkillRanks::default().with_rank(def.id, rank_num);
+                let mods = SkillModifiers::derive(catalog, &ranks).expect("rank derives");
+                let mut magnitudes: BTreeMap<SkillModifierTarget, i32> = BTreeMap::new();
+                for effect in &rank_def.effects {
+                    let SkillEffect::Modifier {
+                        target,
+                        percent,
+                        conditions,
+                        ..
+                    } = effect;
+                    if *target == SkillModifierTarget::PowerCost {
+                        assert!(
+                            conditions
+                                .iter()
+                                .all(|c| matches!(c, SkillCondition::Stationary)),
+                            "{} rank {rank_num}: PowerCost cannot use conditions unevaluated by power_cast_context",
+                            def.id
+                        );
+                    }
+                    let ctx = sample_context(conditions);
+                    let factor = mods.multiplier(*target, &ctx);
+                    assert!(
+                        (factor - 1.0).abs() > 1e-9,
+                        "{} rank {rank_num} {target:?} must change its live multiplier under {ctx:?}",
+                        def.id
+                    );
+                    magnitudes.insert(
+                        *target,
+                        magnitudes.get(target).copied().unwrap_or(0) + percent,
+                    );
+                }
+                if let Some(prev) = &prev_effects {
+                    let improved = magnitudes.iter().any(|(target, &pct)| {
+                        let old = prev.get(target).copied().unwrap_or(0);
+                        match target {
+                            SkillModifierTarget::RangedSpread
+                            | SkillModifierTarget::PowerCost
+                            | SkillModifierTarget::CraftingCost => pct < old,
+                            _ => pct > old,
+                        }
+                    });
+                    assert!(
+                        improved,
+                        "{} rank {rank_num} must improve a benefit or soften a drawback over rank {}",
+                        def.id, idx
+                    );
+                }
+                prev_effects = Some(magnitudes);
+            }
+        }
+    }
+
+    #[test]
+    fn all_backgrounds_can_pursue_every_branch_within_earned_budgets_and_cap_specialists() {
+        let catalog = test_skills();
+        let entry_ids: Vec<ContentId> = catalog.centre_links.clone();
+        for &background in BackgroundId::VARIANTS {
+            let (base, early_pts) = background_at_level(background, level(2));
+            for &entry in &entry_ids {
+                let build = SkillRanks::default().with_rank(entry, 1);
+                can_fund_build(catalog, &base, early_pts, level(2), &build).unwrap_or_else(|err| {
+                    panic!("{background:?} cannot afford entry {entry} at level 2: {err}")
+                });
+            }
+            let (cap_base, cap_pts) = background_at_level(background, Level::MAX);
+            for (branch, ids) in perk_branch_lists() {
+                let mut maxed = SkillRanks::default();
+                for id in ids {
+                    let def = skill(catalog, id);
+                    let max_r = u8::try_from(def.max_rank()).expect("rank fits in u8");
+                    maxed.set_rank(def.id, max_r);
+                }
+                can_fund_build(catalog, &cap_base, cap_pts, Level::MAX, &maxed).unwrap_or_else(
+                    |err| panic!("{background:?} cannot max {branch} by level cap: {err}"),
+                );
+            }
+        }
+
+        let build_from = |entries: &[(&str, u8)]| {
+            entries
+                .iter()
+                .fold(SkillRanks::default(), |ranks, (id, r)| {
+                    ranks.with_rank(ContentId::new(id), *r)
+                })
+        };
+        let total_ranks: u32 = catalog
+            .skills
+            .iter()
+            .map(|def| u32::try_from(def.max_rank()).expect("rank fits in u32"))
+            .sum();
+
+        // Representative early builds.
+        for (label, bg, lvl, entries) in [
+            (
+                "Mystic reaching Battlemage",
+                BackgroundId::Mystic,
+                level(8),
+                &[("concentration", 1), ("still_focus", 1), ("battlemage", 1)][..],
+            ),
+            (
+                "Rogue reaching Skirmisher",
+                BackgroundId::Rogue,
+                level(8),
+                &[("footwork", 1), ("close_quarters", 1), ("skirmisher", 1)][..],
+            ),
+            (
+                "Trader unlocking Surveyor dialogue",
+                BackgroundId::Trader,
+                level(4),
+                &[("gatherer", 1), ("surveyor", 1)][..],
+            ),
+            (
+                "Explorer reaching Gatherer and Wide Sweep",
+                BackgroundId::Explorer,
+                level(6),
+                &[("gatherer", 1), ("footwork", 1), ("wide_sweep", 1)][..],
+            ),
+        ] {
+            let (base, pts) = background_at_level(bg, lvl);
+            can_fund_build(catalog, &base, pts, lvl, &build_from(entries))
+                .unwrap_or_else(|err| panic!("early build '{label}' failed: {err}"));
+        }
+
+        // Representative level-cap specialists leaving meaningful choices unbought.
+        for (label, bg, entries) in [
+            (
+                "Soldier Melee + Skirmisher",
+                BackgroundId::Soldier,
+                &[
+                    ("footwork", 3),
+                    ("wide_sweep", 3),
+                    ("close_quarters", 3),
+                    ("long_reach", 3),
+                    ("heavy_swing", 3),
+                    ("skirmisher", 2),
+                    ("take_aim", 2),
+                    ("split_shot", 2),
+                ][..],
+            ),
+            (
+                "Mystic Powers + Battlemage + Melee",
+                BackgroundId::Mystic,
+                &[
+                    ("concentration", 3),
+                    ("composure", 3),
+                    ("still_focus", 3),
+                    ("overchannel", 3),
+                    ("deep_well", 3),
+                    ("battlemage", 2),
+                    ("wide_sweep", 3),
+                    ("footwork", 2),
+                ][..],
+            ),
+            (
+                "Trapper Ranged + Hunter + Noncombat",
+                BackgroundId::Trapper,
+                &[
+                    ("take_aim", 3),
+                    ("split_shot", 3),
+                    ("on_the_move", 3),
+                    ("steady_aim", 3),
+                    ("sniper", 3),
+                    ("hunter", 2),
+                    ("batch_work", 3),
+                    ("gatherer", 2),
+                ][..],
+            ),
+            (
+                "Trader Noncombat + Alchemist + Powers",
+                BackgroundId::Trader,
+                &[
+                    ("gatherer", 3),
+                    ("batch_work", 3),
+                    ("surveyor", 3),
+                    ("field_craft", 3),
+                    ("trail_stride", 3),
+                    ("alchemist", 2),
+                    ("composure", 2),
+                    ("concentration", 2),
+                ][..],
+            ),
+        ] {
+            let (base, pts) = background_at_level(bg, Level::MAX);
+            let build = build_from(entries);
+            can_fund_build(catalog, &base, pts, Level::MAX, &build)
+                .unwrap_or_else(|err| panic!("cap build '{label}' failed: {err}"));
+            assert!(
+                build.spent_points() < total_ranks,
+                "cap build '{label}' must leave unbought choices"
+            );
+        }
+    }
+
+    #[test]
+    fn shipped_ring_traverses_all_four_hybrids_from_one_entry_and_activates_both_sides() {
+        let catalog = test_skills();
+        let ring = [
+            "footwork",
+            "close_quarters",
+            "skirmisher",
+            "split_shot",
+            "take_aim",
+            "on_the_move",
+            "hunter",
+            "batch_work",
+            "gatherer",
+            "surveyor",
+            "alchemist",
+            "composure",
+            "concentration",
+            "still_focus",
+            "battlemage",
+            "wide_sweep",
+        ];
+        let mut ring_ranks = SkillRanks::default();
+        for id in ring {
+            ring_ranks.set_rank(ContentId::new(id), 1);
+        }
+        let (base, pts) = background_at_level(BackgroundId::Guard, Level::MAX);
+        can_fund_build(catalog, &base, pts, Level::MAX, &ring_ranks)
+            .expect("full hybrid ring build is valid within level-cap budget");
+
+        // Removing any one non-entry node on the ring leaves every remaining
+        // perk reachable through the other side of the ring.
+        for drop in ["wide_sweep", "take_aim", "gatherer", "concentration"] {
+            let reduced = ring_ranks.clone().with_rank(ContentId::new(drop), 0);
+            can_fund_build(catalog, &base, pts, Level::MAX, &reduced)
+                .unwrap_or_else(|err| panic!("removing {drop} must not strand the ring: {err}"));
+        }
+
+        // Each hybrid perk produces live effects on both of its neighbouring branches.
+        let one_handed = SkillContext {
+            weapon_kind: Some(WeaponKind::Shortsword),
+            ..SkillContext::default()
+        };
+        let pistol = SkillContext {
+            weapon_kind: Some(WeaponKind::Pistol),
+            ..SkillContext::default()
+        };
+        let stationary = SkillContext {
+            stationary: true,
+            ..SkillContext::default()
+        };
+        let staff = SkillContext {
+            weapon_kind: Some(WeaponKind::Staff),
+            ..SkillContext::default()
+        };
+        let mods_for = |id: &str| {
+            SkillModifiers::derive(
+                catalog,
+                &SkillRanks::default().with_rank(ContentId::new(id), 1),
+            )
+            .expect("hybrid derives")
+        };
+
+        let skirmisher = mods_for("skirmisher");
+        assert!(skirmisher.multiplier(SkillModifierTarget::MeleeDamage, &one_handed) > 1.0);
+        assert!(skirmisher.multiplier(SkillModifierTarget::RangedDamage, &pistol) > 1.0);
+
+        let hunter = mods_for("hunter");
+        assert!(hunter.multiplier(SkillModifierTarget::RangedDamage, &stationary) > 1.0);
+        assert!(hunter.unconditional_multiplier(SkillModifierTarget::CraftingCost) < 1.0);
+
+        let alchemist = mods_for("alchemist");
+        assert!(
+            alchemist.multiplier(SkillModifierTarget::PowerCost, &SkillContext::default()) < 1.0
+        );
+        assert!(alchemist.unconditional_multiplier(SkillModifierTarget::CraftingCost) < 1.0);
+
+        let battlemage = mods_for("battlemage");
+        assert!(battlemage.multiplier(SkillModifierTarget::MeleeDamage, &staff) > 1.0);
+        assert!(
+            battlemage.multiplier(SkillModifierTarget::PowerCost, &SkillContext::default()) < 1.0
+        );
     }
 }

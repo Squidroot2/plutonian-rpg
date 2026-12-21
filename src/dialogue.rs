@@ -1007,4 +1007,94 @@ mod tests {
         catalog.profiles[0].topics[0].min_charm = Some(MAX_RANK + 1);
         assert!(catalog.validate_content().is_err());
     }
+
+    #[test]
+    fn shipped_skill_gated_topics_validate_and_require_confirmed_ranks() {
+        let catalog = test_catalog();
+        let skills_catalog = crate::content::test_skills();
+        catalog
+            .validate_skill_requirements(skills_catalog)
+            .expect("shipped dialogue skill gates match the shipped Orbit catalog");
+
+        let registry = shipped_registry();
+        let journal = QuestJournal::default();
+        let inventory = Inventory::default();
+        let topic_visible = |speaker: &str, topic_id: &str, ranks: &SkillRanks| {
+            let context = DialogueContextRef {
+                journal: &journal,
+                inventory: &inventory,
+                skills: ranks,
+                can_trade: false,
+            };
+            catalog
+                .profile(speaker)
+                .expect("shipped speaker exists")
+                .available_topics(&registry, &context)
+                .any(|topic| topic.id == topic_id)
+        };
+        let surveyor = crate::content::ContentId::new("surveyor");
+        let batch_work = crate::content::ContentId::new("batch_work");
+        let empty = SkillRanks::default();
+        let with_surveyor = SkillRanks::default().with_rank(surveyor, 1);
+        let batch_one = SkillRanks::default().with_rank(batch_work, 1);
+        let batch_two = SkillRanks::default().with_rank(batch_work, 2);
+
+        // Nemi's optional survey topic: hidden when absent, visible at rank 1,
+        // and hidden again on rollback while default topics stay available.
+        assert!(!topic_visible("nemi", "survey_records", &empty));
+        assert!(topic_visible("nemi", "about_nemi", &empty));
+        assert!(topic_visible("nemi", "survey_records", &with_surveyor));
+        assert!(!topic_visible("nemi", "survey_records", &empty));
+
+        // Tovan's optional batch-conservation topic: hidden below rank 2,
+        // including at rank 1, and visible at confirmed rank 2.
+        assert!(!topic_visible("tovan", "batch_conservation", &empty));
+        assert!(!topic_visible("tovan", "batch_conservation", &batch_one));
+        assert!(topic_visible("tovan", "craft", &empty));
+        assert!(topic_visible("tovan", "batch_conservation", &batch_two));
+        assert!(!topic_visible("tovan", "batch_conservation", &batch_one));
+
+        // Staged draft ranks never satisfy a dialogue check before committing.
+        let mut draft = crate::attributes::AttributeAllocationDraft::new_with_skills(
+            AttributeRanks::default()
+                .with_rank(AttributeId::Endurance, 18)
+                .with_rank(AttributeId::Charm, 10),
+            0,
+            SkillRanks::default()
+                .with_rank(crate::content::ContentId::new("gatherer"), 1)
+                .with_rank(batch_work, 1),
+            crate::level::Level::new(8).expect("valid test level"),
+            skills_catalog,
+        )
+        .expect("valid draft");
+        draft
+            .buy_skill(skills_catalog, surveyor)
+            .expect("propose surveyor");
+        draft
+            .buy_skill(skills_catalog, batch_work)
+            .expect("propose batch_work rank 2");
+        assert!(!topic_visible(
+            "nemi",
+            "survey_records",
+            draft.starting_skills()
+        ));
+        assert!(!topic_visible(
+            "tovan",
+            "batch_conservation",
+            draft.starting_skills()
+        ));
+
+        // Both gated topics author non-empty text replies.
+        for (speaker, id) in [("nemi", "survey_records"), ("tovan", "batch_conservation")] {
+            let topic = catalog
+                .profile(speaker)
+                .expect("speaker exists")
+                .topic(id)
+                .expect("gated topic exists");
+            assert!(
+                matches!(&topic.reply, Reply::Text(text) if !text.trim().is_empty()),
+                "{speaker}/{id} must carry a non-empty authored text reply"
+            );
+        }
+    }
 }

@@ -248,6 +248,26 @@ fn effective_spread_deg(
     (base_deg * bounded_ranged_factor(factor)).max(0.0)
 }
 
+/// Effective per-pellet damage after Marksmanship and confirmed ranged
+/// damage modifiers under `context`, keeping the shared weapon definition
+/// unchanged.
+fn effective_ranged_damage(
+    base_damage: u16,
+    ranged: RangedDamageMultiplier,
+    modifiers: Option<&SkillModifiers>,
+    context: &SkillContext,
+) -> u16 {
+    let factor = modifiers.map_or(1.0, |modifiers| {
+        modifiers.multiplier(SkillModifierTarget::RangedDamage, context)
+    });
+    crate::skills::scale_damage_with_skill(
+        base_damage,
+        ranged.percent(),
+        factor,
+        MAX_RANGED_MULTIPLIER,
+    )
+}
+
 /// Facts for evaluating ranged modifiers at the moment a shot leaves:
 /// the shooter is stationary when its horizontal velocity is zero, and
 /// aiming only counts for the main hand that can actually aim.
@@ -715,7 +735,7 @@ fn fire_shot(
     };
     let context = shot_context(player, aiming && hand == Hand::Main, profile);
     let spread = effective_spread_deg(base_spread, modifiers, &context);
-    let damage = ranged.scale(details.stats.damage);
+    let damage = effective_ranged_damage(details.stats.damage, *ranged, modifiers, &context);
     let (name, mesh, material, radius, length) = match profile {
         WeaponKind::Pistol => (
             "Pistol shot",
@@ -2910,5 +2930,233 @@ mod tests {
                 reason,
             );
         }
+    }
+
+    fn fired_shot_damage(
+        item: ItemKind,
+        modifiers: Option<SkillModifiers>,
+        stationary: bool,
+        aiming: bool,
+    ) -> u16 {
+        let mut app = playing_app();
+        let ranks = AttributeRanks::default();
+        let player = spawn_shooter_with_modifiers(&mut app, ranks, item, 1, modifiers);
+        if aiming {
+            app.world_mut()
+                .resource_mut::<ButtonInput<MouseButton>>()
+                .press(MouseButton::Right);
+        }
+        if !stationary {
+            app.world_mut()
+                .get_mut::<Player>(player)
+                .expect("player exists")
+                .velocity = Vec3::new(2.0, 0.0, 0.0);
+        }
+        for _ in 0..3 {
+            app.update();
+        }
+        assert_eq!(
+            app.world().get::<Aiming>(player).is_some(),
+            aiming,
+            "aiming marker must match the test's input state before firing"
+        );
+        press_attack(&mut app);
+        app.update();
+        clear_attack(&mut app);
+        if aiming {
+            app.world_mut()
+                .resource_mut::<ButtonInput<MouseButton>>()
+                .release(MouseButton::Right);
+        }
+        let mut query = app.world_mut().query::<&RangedShot>();
+        query
+            .iter(app.world())
+            .next()
+            .expect("trigger pull spawns at least one projectile")
+            .damage
+    }
+
+    struct RangedDamageCase {
+        label: &'static str,
+        perk: &'static str,
+        rank: u8,
+        item: ItemKind,
+        stationary: bool,
+        aiming: bool,
+        should_boost: bool,
+    }
+
+    fn ranged_damage_cases() -> [RangedDamageCase; 9] {
+        let case = |label, perk, rank, item, stationary, aiming, should_boost| RangedDamageCase {
+            label,
+            perk,
+            rank,
+            item,
+            stationary,
+            aiming,
+            should_boost,
+        };
+        [
+            case(
+                "take_aim boosts musket",
+                "take_aim",
+                1,
+                ItemKind::MethaneMusket,
+                false,
+                false,
+                true,
+            ),
+            case(
+                "take_aim boosts pistol",
+                "take_aim",
+                1,
+                ItemKind::ScatterPistol,
+                false,
+                false,
+                true,
+            ),
+            case(
+                "skirmisher boosts pistol",
+                "skirmisher",
+                1,
+                ItemKind::ScatterPistol,
+                false,
+                false,
+                true,
+            ),
+            case(
+                "skirmisher skips musket",
+                "skirmisher",
+                1,
+                ItemKind::MethaneMusket,
+                false,
+                false,
+                false,
+            ),
+            case(
+                "hunter boosts stationary",
+                "hunter",
+                1,
+                ItemKind::MethaneMusket,
+                true,
+                false,
+                true,
+            ),
+            case(
+                "hunter skips moving",
+                "hunter",
+                1,
+                ItemKind::MethaneMusket,
+                false,
+                false,
+                false,
+            ),
+            case(
+                "sniper boosts aimed musket",
+                "sniper",
+                1,
+                ItemKind::MethaneMusket,
+                false,
+                true,
+                true,
+            ),
+            case(
+                "sniper skips hip musket",
+                "sniper",
+                1,
+                ItemKind::MethaneMusket,
+                false,
+                false,
+                false,
+            ),
+            case(
+                "sniper skips aimed pistol",
+                "sniper",
+                1,
+                ItemKind::ScatterPistol,
+                false,
+                true,
+                false,
+            ),
+        ]
+    }
+
+    #[test]
+    fn ranged_damage_perks_scale_only_qualifying_shots_and_preserve_catalog() {
+        let catalog = test_skills();
+        let items = test_items();
+        let ranged = RangedDamageMultiplier::default();
+        let derive = |id: &str, rank: u8| {
+            SkillModifiers::derive(
+                catalog,
+                &SkillRanks::default().with_rank(ContentId::new(id), rank),
+            )
+            .expect("shipped ranged perk derives")
+        };
+        let musket_base = items[ItemKind::MethaneMusket]
+            .ranged()
+            .expect("musket ranged stats")
+            .1
+            .stats
+            .damage;
+        let pistol_base = items[ItemKind::ScatterPistol]
+            .ranged()
+            .expect("pistol ranged stats")
+            .1
+            .stats
+            .damage;
+
+        for case in ranged_damage_cases() {
+            let mods = derive(case.perk, case.rank);
+            let (profile, details) = items[case.item].ranged().expect("ranged weapon");
+            let ctx = SkillContext {
+                stationary: case.stationary,
+                aiming: case.aiming,
+                weapon_kind: Some(profile),
+            };
+            let expected = effective_ranged_damage(details.stats.damage, ranged, Some(&mods), &ctx);
+            let base = fired_shot_damage(case.item, None, case.stationary, case.aiming);
+            let got = fired_shot_damage(case.item, Some(mods), case.stationary, case.aiming);
+            assert_eq!(got, expected, "{}", case.label);
+            if case.should_boost {
+                assert!(got > base, "{}: expected {got} > base {base}", case.label);
+            } else {
+                assert_eq!(got, base, "{}: must stay at base {base}", case.label);
+            }
+        }
+
+        // Rank 2 strictly beats rank 1 without stacking both ranks, and the
+        // shared catalog weapon definitions remain unchanged.
+        let r1 = fired_shot_damage(
+            ItemKind::MethaneMusket,
+            Some(derive("take_aim", 1)),
+            false,
+            false,
+        );
+        let r2 = fired_shot_damage(
+            ItemKind::MethaneMusket,
+            Some(derive("take_aim", 2)),
+            false,
+            false,
+        );
+        assert!(r2 > r1, "rank 2 ({r2}) must exceed rank 1 ({r1})");
+        assert_eq!(
+            items[ItemKind::MethaneMusket]
+                .ranged()
+                .expect("musket")
+                .1
+                .stats
+                .damage,
+            musket_base
+        );
+        assert_eq!(
+            items[ItemKind::ScatterPistol]
+                .ranged()
+                .expect("pistol")
+                .1
+                .stats
+                .damage,
+            pistol_base
+        );
     }
 }

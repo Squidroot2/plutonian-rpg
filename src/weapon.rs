@@ -52,6 +52,10 @@ const FIST_STATS: WeaponStats = WeaponStats {
 /// bound keeps any combination of groups from extending a weapon past
 /// twice its authored reach.
 const MAX_REACH_MULTIPLIER: f64 = 2.0;
+/// Upper bound on the damage multiplier one swing may capture when it
+/// starts. Keeps any combination of modifier groups bounded independently
+/// of catalog tuning.
+const MAX_MELEE_DAMAGE_MULTIPLIER: f64 = 2.0;
 
 impl WeaponKind {
     pub(crate) const fn timing(self) -> (f32, f32) {
@@ -126,6 +130,7 @@ pub(crate) struct Swing {
     pub(crate) kind: SwingKind,
     item: Option<ItemKind>,
     stats: WeaponStats,
+    damage_multiplier: f64,
     pub(crate) elapsed: f32,
 }
 
@@ -195,16 +200,17 @@ impl WeaponAttack {
     }
 
     /// Start a swing, capturing the weapon's stats scaled by the actor's
-    /// confirmed reach modifiers for this weapon kind. Later capability
-    /// changes do not alter the captured swing, and the shared weapon
-    /// definition is never modified. Actors without modifiers, such as
-    /// guards, swing at base reach.
+    /// confirmed reach and damage modifiers for this weapon kind and
+    /// stance. Later capability changes do not alter the captured swing,
+    /// and the shared weapon definition is never modified. Actors without
+    /// modifiers, such as guards, swing at base reach and damage.
     pub(crate) fn begin(
         &mut self,
         hand: Hand,
         equipment: &Equipment,
         items: &Items,
         modifiers: Option<&SkillModifiers>,
+        stationary: bool,
     ) -> bool {
         if self.current(hand).is_some() {
             return false;
@@ -215,10 +221,21 @@ impl WeaponAttack {
         let Some((weapon, stats)) = items[item].attack() else {
             return false;
         };
+        let context = SkillContext {
+            stationary,
+            weapon_kind: Some(weapon),
+            ..SkillContext::default()
+        };
+        let damage_multiplier = modifiers.map_or(1.0, |modifiers| {
+            modifiers
+                .multiplier(SkillModifierTarget::MeleeDamage, &context)
+                .clamp(0.0, MAX_MELEE_DAMAGE_MULTIPLIER)
+        });
         self.swings[usize::from(hand)] = Some(Swing {
             kind: SwingKind::Weapon(weapon),
             item: Some(item),
-            stats: swing_stats(weapon, stats, modifiers),
+            stats: swing_stats(stats, modifiers, &context),
+            damage_multiplier,
             elapsed: 0.0,
         });
         true
@@ -235,6 +252,7 @@ impl WeaponAttack {
             kind: SwingKind::Fist,
             item: None,
             stats: FIST_STATS,
+            damage_multiplier: 1.0,
             elapsed: 0.0,
         });
         true
@@ -260,6 +278,7 @@ impl WeaponAttack {
             self.swings[usize::from(hand)] = None;
             return None;
         }
+        let damage_multiplier = swing.damage_multiplier;
         let (kind, stats) = self.advance(hand, delta)?;
         let mut hit = contact_for(
             kind,
@@ -270,7 +289,12 @@ impl WeaponAttack {
             pose.translation,
             pose.rotation,
         )?;
-        hit.damage = melee.scale(hit.damage);
+        hit.damage = crate::skills::scale_damage_with_skill(
+            hit.damage,
+            melee.percent(),
+            damage_multiplier,
+            MAX_MELEE_DAMAGE_MULTIPLIER,
+        );
         Some(hit)
     }
 
@@ -290,22 +314,18 @@ impl WeaponAttack {
 }
 
 /// Weapon stats for one new swing: the authored stats with reach scaled
-/// by the actor's confirmed passive reach modifiers for `weapon`.
+/// by the actor's confirmed passive reach modifiers under `context`.
 /// Fists never pass through here, so they keep their base reach.
 fn swing_stats(
-    weapon: WeaponKind,
     stats: WeaponStats,
     modifiers: Option<&SkillModifiers>,
+    context: &SkillContext,
 ) -> WeaponStats {
     let Some(modifiers) = modifiers else {
         return stats;
     };
-    let context = SkillContext {
-        weapon_kind: Some(weapon),
-        ..SkillContext::default()
-    };
     let multiplier = modifiers
-        .multiplier(SkillModifierTarget::MeleeReach, &context)
+        .multiplier(SkillModifierTarget::MeleeReach, context)
         .clamp(0.0, MAX_REACH_MULTIPLIER);
     let factor = multiplier
         .checked_as::<f32>()
@@ -442,7 +462,8 @@ fn attack(
                 hits.write(hit);
             }
         } else if can_start && bindings.just_pressed_any(hand.control(), &keys, &buttons) {
-            if !swing.begin(hand, &equipment, &items, modifiers) {
+            let stationary = controller.velocity.x == 0.0 && controller.velocity.z == 0.0;
+            if !swing.begin(hand, &equipment, &items, modifiers, stationary) {
                 swing.begin_fist(hand, &equipment);
             }
         }
@@ -615,6 +636,7 @@ mod tests {
                 kind,
                 item,
                 stats,
+                damage_multiplier: 1.0,
                 elapsed: 0.0,
             });
             let (impact, recovery) = kind.timing();
@@ -659,6 +681,7 @@ mod tests {
             kind: SwingKind::Weapon(WeaponKind::Spear),
             item: Some(ItemKind::FieldSpear),
             stats: test_stats(ItemKind::FieldSpear),
+            damage_multiplier: 1.0,
             elapsed: 0.0,
         });
         assert_eq!(thrust.advance(Hand::Main, 0.2), None);
@@ -2250,6 +2273,222 @@ mod tests {
         assert!(
             !swing_with_mid_swing_change(1, MidSwing::CancelViaDialogue),
             "a cancelled swing cannot hit"
+        );
+    }
+
+    fn swing_damage_with(
+        item: Option<ItemKind>,
+        modifiers: Option<&SkillModifiers>,
+        stationary: bool,
+    ) -> u16 {
+        let items = test_items();
+        let mut equipment = Equipment::default();
+        if let Some(kind) = item {
+            let mut bag = Inventory::default();
+            assert!(bag.add(kind, 1, items));
+            assert_eq!(equipment.equip(&mut bag, kind, 10, 5, items), Ok(true));
+        }
+        let mut app = test_app();
+        let player = app.world_mut().spawn(Transform::default()).id();
+        let target_radius_m = 0.25;
+        let origin = match item {
+            Some(ItemKind::Shortsword) => Vec3::new(SWORD_GRIP_OFFSET, GRIP_HEIGHT, 0.0),
+            _ => Vec3::new(GRIP_SIDE, GRIP_HEIGHT, 0.0),
+        };
+        let direction = match item {
+            Some(ItemKind::Shortsword) => Vec3::new(-SWORD_INWARD_SWEEP, 0.0, 1.0).normalize(),
+            _ => Vec3::Z,
+        };
+        app.world_mut().spawn((
+            RigidBody::Static,
+            Collider::sphere(target_radius_m),
+            Transform::from_translation(origin + direction * 0.75),
+        ));
+        app.update();
+
+        let mut attack = WeaponAttack::default();
+        let started = if item.is_some() {
+            attack.begin(Hand::Main, &equipment, items, modifiers, stationary)
+        } else {
+            attack.begin_fist(Hand::Main, &equipment)
+        };
+        assert!(started, "test swing must start");
+        let melee = MeleeDamageMultiplier::default();
+        let kind = attack.current(Hand::Main).expect("active swing").kind;
+        let (_, recovery) = kind.timing();
+        app.world_mut()
+            .run_system_once(move |spatial: SpatialQuery| {
+                attack
+                    .strike(
+                        Hand::Main,
+                        &equipment,
+                        recovery * 0.6,
+                        melee,
+                        &spatial,
+                        player,
+                        &Transform::default(),
+                    )
+                    .expect("test target stands inside every weapon reach")
+                    .damage
+            })
+            .expect("strike runs")
+    }
+
+    #[test]
+    fn melee_damage_perks_scale_only_qualifying_swings_and_lock_at_swing_start() {
+        let catalog = test_skills();
+        let melee = MeleeDamageMultiplier::default();
+        let derive = |id: &str, rank: u8| {
+            SkillModifiers::derive(
+                catalog,
+                &SkillRanks::default().with_rank(ContentId::new(id), rank),
+            )
+            .expect("shipped melee perk derives")
+        };
+        let expected_damage = |item: ItemKind, mods: &SkillModifiers, stationary: bool| {
+            let (weapon, stats) = test_items()[item].attack().expect("weapon stats");
+            let ctx = SkillContext {
+                stationary,
+                weapon_kind: Some(weapon),
+                ..SkillContext::default()
+            };
+            let factor = mods.multiplier(SkillModifierTarget::MeleeDamage, &ctx);
+            crate::skills::scale_damage_with_skill(
+                stats.damage,
+                melee.percent(),
+                factor,
+                MAX_MELEE_DAMAGE_MULTIPLIER,
+            )
+        };
+
+        // Table: (label, perk_id, rank, item, stationary, should_boost)
+        let cases = [
+            (
+                "close_quarters boosts shortsword",
+                "close_quarters",
+                1,
+                ItemKind::Shortsword,
+                false,
+                true,
+            ),
+            (
+                "close_quarters rank 2 replaces rank 1",
+                "close_quarters",
+                2,
+                ItemKind::Shortsword,
+                false,
+                true,
+            ),
+            (
+                "close_quarters skips spear",
+                "close_quarters",
+                1,
+                ItemKind::FieldSpear,
+                false,
+                false,
+            ),
+            (
+                "long_reach boosts spear",
+                "long_reach",
+                1,
+                ItemKind::FieldSpear,
+                false,
+                true,
+            ),
+            (
+                "long_reach skips staff",
+                "long_reach",
+                1,
+                ItemKind::HushcapStaff,
+                false,
+                false,
+            ),
+            (
+                "battlemage boosts staff",
+                "battlemage",
+                1,
+                ItemKind::HushcapStaff,
+                false,
+                true,
+            ),
+            (
+                "battlemage skips spear",
+                "battlemage",
+                1,
+                ItemKind::FieldSpear,
+                false,
+                false,
+            ),
+            (
+                "heavy_swing boosts stationary",
+                "heavy_swing",
+                1,
+                ItemKind::FieldSpear,
+                true,
+                true,
+            ),
+            (
+                "heavy_swing skips moving",
+                "heavy_swing",
+                1,
+                ItemKind::FieldSpear,
+                false,
+                false,
+            ),
+        ];
+        for (label, perk, rank, item, stationary, should_boost) in cases {
+            let mods = derive(perk, rank);
+            let base = swing_damage_with(Some(item), None, stationary);
+            let got = swing_damage_with(Some(item), Some(&mods), stationary);
+            assert_eq!(got, expected_damage(item, &mods, stationary), "{label}");
+            if should_boost {
+                assert!(got > base, "{label}: expected {got} > base {base}");
+            } else {
+                assert_eq!(got, base, "{label}: must stay at base {base}");
+            }
+        }
+
+        // Higher ranks strictly improve damage without stacking prior ranks:
+        // long_reach ranks 1 vs 2 on FieldSpear (base 10) and close_quarters
+        // ranks 1 vs 3 on Shortsword (base 7, where ranks 1 and 2 both round to 8).
+        let spear_r1 = derive("long_reach", 1);
+        let spear_r2 = derive("long_reach", 2);
+        let sd1 = swing_damage_with(Some(ItemKind::FieldSpear), Some(&spear_r1), false);
+        let sd2 = swing_damage_with(Some(ItemKind::FieldSpear), Some(&spear_r2), false);
+        assert_eq!(sd1, expected_damage(ItemKind::FieldSpear, &spear_r1, false));
+        assert_eq!(sd2, expected_damage(ItemKind::FieldSpear, &spear_r2, false));
+        assert!(
+            sd2 > sd1,
+            "long_reach rank 2 ({sd2}) must exceed rank 1 ({sd1})"
+        );
+
+        let sword_r1 = derive("close_quarters", 1);
+        let sword_r3 = derive("close_quarters", 3);
+        let cd1 = swing_damage_with(Some(ItemKind::Shortsword), Some(&sword_r1), false);
+        let cd3 = swing_damage_with(Some(ItemKind::Shortsword), Some(&sword_r3), false);
+        assert!(
+            cd3 > cd1,
+            "close_quarters rank 3 ({cd3}) must exceed rank 1 ({cd1})"
+        );
+
+        let heavy = derive("heavy_swing", 1);
+        let (_, base_stats) = test_items()[ItemKind::FieldSpear]
+            .attack()
+            .expect("spear stats");
+        let moving_ctx = SkillContext {
+            stationary: false,
+            weapon_kind: Some(WeaponKind::Spear),
+            ..SkillContext::default()
+        };
+        assert!(
+            swing_stats(base_stats, Some(&heavy), &moving_ctx).reach_m < base_stats.reach_m,
+            "heavy_swing shortens reach even while moving"
+        );
+
+        // Fists ignore weapon perks and remain at base fist damage.
+        assert_eq!(
+            swing_damage_with(None, Some(&sword_r3), true),
+            melee.scale(FIST_BASE_DAMAGE)
         );
     }
 }

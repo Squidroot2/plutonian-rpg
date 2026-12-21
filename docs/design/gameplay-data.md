@@ -252,7 +252,7 @@ The skill catalog is one record with a `centre` position,
 a `centre_links` list naming the entry perks that touch the centre,
 a `modifier_groups` list defining combination rules for passive modifiers,
 a `skills` list, and a `links` list of undirected connections.
-Each link is authored once as `(from: "footwork", to: "skirmisher")`;
+Each link is authored once as `(from: "close_quarters", to: "skirmisher")`;
 both endpoints then count as each other's neighbours,
 regardless of positions or catalog order.
 Every skill must be reachable from the centre through centre links and links,

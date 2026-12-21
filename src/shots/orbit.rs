@@ -44,6 +44,11 @@ const LAYOUT_TOLERANCE_PX: f32 = 1.5;
 #[derive(Component)]
 pub(super) struct OrbitPreviewScreen;
 
+/// Marker on the preview's own [`OrbitView`] so queries ignore embedded
+/// views mounted by the Character tab or sleep allocation screen.
+#[derive(Component)]
+struct PreviewOrbitView;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum KeyStep {
     Up,
@@ -63,14 +68,21 @@ impl KeyStep {
     }
 }
 
-const READONLY_RING_KEYS: [(KeyStep, &str); 8] = [
+const READONLY_RING_KEYS: [(KeyStep, &str); 15] = [
     (KeyStep::Up, "footwork"),
+    (KeyStep::Right, "close_quarters"),
     (KeyStep::Right, "skirmisher"),
+    (KeyStep::Down, "split_shot"),
     (KeyStep::Down, "take_aim"),
+    (KeyStep::Down, "on_the_move"),
     (KeyStep::Down, "hunter"),
+    (KeyStep::Left, "batch_work"),
     (KeyStep::Left, "gatherer"),
+    (KeyStep::Left, "surveyor"),
     (KeyStep::Left, "alchemist"),
+    (KeyStep::Up, "composure"),
     (KeyStep::Up, "concentration"),
+    (KeyStep::Up, "still_focus"),
     (KeyStep::Up, "battlemage"),
 ];
 
@@ -131,11 +143,19 @@ pub(super) struct Drive<'w, 's> {
     window: Single<'w, 's, (Entity, &'static Window), With<PrimaryWindow>>,
     screens:
         Query<'w, 's, (Entity, &'static mut Node, &'static ComputedNode), With<OrbitPreviewScreen>>,
-    views: Query<'w, 's, (Entity, &'static OrbitView)>,
-    bodies: Query<'w, 's, &'static Node, (With<OrbitBody>, Without<OrbitPreviewScreen>)>,
-    canvases:
-        Query<'w, 's, (&'static ComputedNode, &'static UiGlobalTransform), With<OrbitGraphCanvas>>,
-    details: Query<'w, 's, &'static ComputedNode, With<OrbitDetailPane>>,
+    views: Query<'w, 's, (Entity, &'static OrbitView), With<PreviewOrbitView>>,
+    parents: Query<'w, 's, &'static ChildOf>,
+    bodies: Query<'w, 's, (&'static OrbitBody, &'static Node), Without<OrbitPreviewScreen>>,
+    canvases: Query<
+        'w,
+        's,
+        (
+            &'static OrbitGraphCanvas,
+            &'static ComputedNode,
+            &'static UiGlobalTransform,
+        ),
+    >,
+    details: Query<'w, 's, (&'static OrbitDetailPane, &'static ComputedNode)>,
     buttons: Query<
         'w,
         's,
@@ -146,18 +166,24 @@ pub(super) struct Drive<'w, 's> {
             &'static UiGlobalTransform,
         ),
     >,
-    pips: Query<'w, 's, (&'static ComputedNode, &'static UiGlobalTransform), With<OrbitRankPip>>,
-    fields: Query<'w, 's, (&'static OrbitDetailField, &'static Text)>,
+    pips: Query<
+        'w,
+        's,
+        (Entity, &'static ComputedNode, &'static UiGlobalTransform),
+        With<OrbitRankPip>,
+    >,
+    fields: Query<'w, 's, (Entity, &'static OrbitDetailField, &'static Text)>,
     branch_labels: Query<
         'w,
         's,
         (
+            Entity,
             &'static OrbitBranchLabel,
             &'static ComputedNode,
             &'static UiGlobalTransform,
         ),
     >,
-    drawbacks: Query<'w, 's, (), With<OrbitDrawbackLine>>,
+    drawbacks: Query<'w, 's, Entity, With<OrbitDrawbackLine>>,
     captures: Query<'w, 's, (), With<Screenshot>>,
     commands: Commands<'w, 's>,
     exit: MessageWriter<'w, AppExit>,
@@ -259,8 +285,13 @@ fn advance_readonly(drive: &mut Drive, phase: Step) -> Step {
                 OrbitTarget::Skill(ContentId::new("steady_aim")),
                 &name,
             );
+            let (view_entity, _) = preview_view(drive);
             assert!(
-                !drive.drawbacks.is_empty(),
+                drive.drawbacks.iter().any(|entity| is_descendant_of(
+                    &drive.parents,
+                    entity,
+                    view_entity
+                )),
                 "steady_aim detail must render its drawback line"
             );
             Step::ClickSkirmisher(ClickPhase::Move)
@@ -289,8 +320,12 @@ fn advance_readonly(drive: &mut Drive, phase: Step) -> Step {
             Step::AssertBackToFootwork
         }
         Step::AssertBackToFootwork => {
-            let name = skill_name(drive, "footwork");
-            assert_selected(drive, OrbitTarget::Skill(ContentId::new("footwork")), &name);
+            let name = skill_name(drive, "close_quarters");
+            assert_selected(
+                drive,
+                OrbitTarget::Skill(ContentId::new("close_quarters")),
+                &name,
+            );
             let (_, view) = drive.views.single().expect("one orbit view");
             assert_eq!(
                 view.data().remaining_skill_points(),
@@ -444,7 +479,12 @@ fn advance_layout_checks(drive: &mut Drive, phase: Step) -> Option<Step> {
             if capture.tick_settle() {
                 let (_, _, computed) = drive.screens.single().expect("orbit screen");
                 capture.assert_layout(computed, "compact orbit preview screen");
-                let body = drive.bodies.single().expect("orbit body");
+                let (view_entity, _) = preview_view(drive);
+                let (_, body) = drive
+                    .bodies
+                    .iter()
+                    .find(|(body, _)| body.view == view_entity)
+                    .expect("preview orbit body");
                 assert_eq!(
                     body.flex_direction,
                     FlexDirection::Column,
@@ -512,7 +552,8 @@ fn mount_preview(drive: &mut Drive, data: OrbitViewData) {
             BackgroundColor(PANEL),
         ))
         .with_children(|screen| {
-            spawn_orbit_view(screen, OrbitView::new(data), &bindings);
+            let view = spawn_orbit_view(screen, OrbitView::new(data), &bindings);
+            screen.commands().entity(view).insert(PreviewOrbitView);
         });
 }
 
@@ -520,12 +561,20 @@ fn staged_attributes(catalog: &Skills) -> AttributeRanks {
     let mut attrs = AttributeRanks::default();
     for id in [
         "footwork",
+        "wide_sweep",
+        "close_quarters",
         "take_aim",
+        "split_shot",
+        "on_the_move",
         "steady_aim",
         "skirmisher",
         "hunter",
         "gatherer",
+        "batch_work",
+        "surveyor",
         "concentration",
+        "composure",
+        "still_focus",
     ] {
         let def = catalog
             .get(ContentId::new(id))
@@ -585,16 +634,35 @@ fn skill_name(drive: &Drive, id: &str) -> String {
         .clone()
 }
 
+fn preview_view<'a>(drive: &'a Drive) -> (Entity, &'a OrbitView) {
+    drive.views.single().expect("one preview orbit view")
+}
+
+fn is_descendant_of(parents: &Query<&ChildOf>, mut entity: Entity, root: Entity) -> bool {
+    loop {
+        if entity == root {
+            return true;
+        }
+        let Ok(parent) = parents.get(entity) else {
+            return false;
+        };
+        entity = parent.parent();
+    }
+}
+
 fn field_text(drive: &Drive, wanted: OrbitDetailField) -> Option<String> {
+    let (view_entity, _) = preview_view(drive);
     drive
         .fields
         .iter()
-        .find(|(field, _)| **field == wanted)
-        .map(|(_, text)| text.0.clone())
+        .find(|(entity, field, _)| {
+            **field == wanted && is_descendant_of(&drive.parents, *entity, view_entity)
+        })
+        .map(|(_, _, text)| text.0.clone())
 }
 
 fn assert_selected(drive: &Drive, expected_target: OrbitTarget, expected_title: &str) {
-    let (_, view) = drive.views.single().expect("one orbit view");
+    let (_, view) = preview_view(drive);
     assert_eq!(
         view.selected(),
         expected_target,
@@ -608,10 +676,11 @@ fn assert_selected(drive: &Drive, expected_target: OrbitTarget, expected_title: 
 }
 
 fn send_node_click(drive: &mut Drive, target: OrbitTarget, phase: ClickPhase) {
+    let (view_entity, _) = preview_view(drive);
     let (_, _, layout, transform) = drive
         .buttons
         .iter()
-        .find(|(button, _, _, _)| button.target == target)
+        .find(|(button, _, _, _)| button.view == view_entity && button.target == target)
         .expect("clicked orbit node must exist");
     let location = ui_pointer_location(*drive.window, layout, transform);
     drive.pointer.write(PointerInput::new(
@@ -622,9 +691,11 @@ fn send_node_click(drive: &mut Drive, target: OrbitTarget, phase: ClickPhase) {
 }
 
 fn assert_all_four_node_states_present(drive: &Drive) {
+    let (view_entity, _) = preview_view(drive);
     let states: Vec<OrbitNodeState> = drive
         .buttons
         .iter()
+        .filter(|(button, _, _, _)| button.view == view_entity)
         .filter_map(|(_, state, _, _)| state.map(|s| s.0))
         .collect();
     for required in [
@@ -641,12 +712,21 @@ fn assert_all_four_node_states_present(drive: &Drive) {
 }
 
 fn assert_graph_bounds_and_detail(drive: &Drive, label: &str) {
-    let (canvas_node, canvas_transform) = drive.canvases.single().expect("one orbit canvas");
+    let (view_entity, _) = preview_view(drive);
+    let (_, canvas_node, canvas_transform) = drive
+        .canvases
+        .iter()
+        .find(|(canvas, _, _)| canvas.view == view_entity)
+        .expect("one preview orbit canvas");
     let canvas_half = canvas_node.size() * 0.5;
     let canvas_min = canvas_transform.translation - canvas_half - Vec2::splat(LAYOUT_TOLERANCE_PX);
     let canvas_max = canvas_transform.translation + canvas_half + Vec2::splat(LAYOUT_TOLERANCE_PX);
 
-    let detail_node = drive.details.single().expect("one orbit detail pane");
+    let (_, detail_node) = drive
+        .details
+        .iter()
+        .find(|(detail, _)| detail.view == view_entity)
+        .expect("one preview orbit detail pane");
     assert!(
         detail_node.size().x > 100.0 && detail_node.size().y > 80.0,
         "{label}: detail pane must remain readable, got {:?}",
@@ -654,7 +734,11 @@ fn assert_graph_bounds_and_detail(drive: &Drive, label: &str) {
     );
 
     let mut placed = Vec::new();
-    for (button, _, computed, transform) in &drive.buttons {
+    for (button, _, computed, transform) in drive
+        .buttons
+        .iter()
+        .filter(|(button, _, _, _)| button.view == view_entity)
+    {
         let size = computed.size();
         assert!(
             size.min_element() > 0.0,
@@ -675,7 +759,12 @@ fn assert_graph_bounds_and_detail(drive: &Drive, label: &str) {
         placed.push((button.target, transform.translation, size.x));
     }
     assert!(placed.len() > 1, "{label}: orbit graph must spawn nodes");
-    for (branch_label, label_computed, label_transform) in &drive.branch_labels {
+    let branch_labels: Vec<_> = drive
+        .branch_labels
+        .iter()
+        .filter(|(entity, _, _, _)| is_descendant_of(&drive.parents, *entity, view_entity))
+        .collect();
+    for &(_, branch_label, label_computed, label_transform) in &branch_labels {
         let label_half = label_computed.size() * 0.5;
         let label_min = label_transform.translation - label_half;
         let label_max = label_transform.translation + label_half;
@@ -706,7 +795,11 @@ fn assert_graph_bounds_and_detail(drive: &Drive, label: &str) {
     }
     // Rank pips sit outside their own node box, so the node-extent checks
     // above cannot see them collide with neighbours, labels, or the canvas.
-    for (pip_computed, pip_transform) in &drive.pips {
+    for (_, pip_computed, pip_transform) in drive
+        .pips
+        .iter()
+        .filter(|(entity, _, _)| is_descendant_of(&drive.parents, *entity, view_entity))
+    {
         let pip_half = pip_computed.size() * 0.5;
         let pip_min = pip_transform.translation - pip_half;
         let pip_max = pip_transform.translation + pip_half;
@@ -728,7 +821,7 @@ fn assert_graph_bounds_and_detail(drive: &Drive, label: &str) {
                 "{label}: rank pip ({pip_min}..{pip_max}) overlaps node {target:?} at {pos}"
             );
         }
-        for (branch_label, label_computed, label_transform) in &drive.branch_labels {
+        for &(_, branch_label, label_computed, label_transform) in &branch_labels {
             let label_half = label_computed.size() * 0.5;
             let label_min = label_transform.translation - label_half;
             let label_max = label_transform.translation + label_half;

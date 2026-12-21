@@ -279,6 +279,10 @@ impl MeleeDamageMultiplier {
         Self(DamageSkillMultiplier::for_rank(rank))
     }
 
+    pub(crate) fn percent(self) -> u16 {
+        self.0.percent()
+    }
+
     pub(crate) fn scale(self, damage: u16) -> u16 {
         self.0.scale(damage)
     }
@@ -319,6 +323,10 @@ impl Default for RangedDamageMultiplier {
 impl RangedDamageMultiplier {
     fn for_rank(rank: u8) -> Self {
         Self(DamageSkillMultiplier::for_rank(rank))
+    }
+
+    pub(crate) fn percent(self) -> u16 {
+        self.0.percent()
     }
 
     pub(crate) fn scale(self, damage: u16) -> u16 {
@@ -3609,6 +3617,7 @@ mod tests {
 
         let catalog = test_skills();
         let concentration = skill_id("concentration");
+        let still_focus = skill_id("still_focus");
         let battlemage = skill_id("battlemage");
         let starting = mystic_ranks();
         let str_needed = required_attribute(catalog, battlemage, 1, AttributeId::Strength);
@@ -3635,23 +3644,26 @@ mod tests {
         assert_eq!(banked.remaining_skill_points(), 1);
         assert_eq!(banked.skills(), &SkillRanks::default());
 
-        // Project an even level rest (level 4 grants 2 total skill points).
-        let level_4 = Level::new(4).expect("valid projected level");
+        // Project an even level rest (level 6 grants 3 total skill points).
+        let level_6 = Level::new(6).expect("valid projected level");
         let mut draft = AttributeAllocationDraft::new_with_skills(
             banked.ranks().clone(),
             banked.remaining_points(),
             banked.skills().clone(),
-            level_4,
+            level_6,
             catalog,
         )
         .expect("valid projected level draft");
-        assert_eq!(draft.projected_level(), level_4);
-        assert_eq!(draft.available_skill_points(), 2);
+        assert_eq!(draft.projected_level(), level_6);
+        assert_eq!(draft.available_skill_points(), 3);
 
-        // Buy Concentration from the Powers side; no attribute points are consumed.
+        // Buy Concentration -> Still Focus from the Powers side; no attribute points are consumed.
         draft
             .buy_skill(catalog, concentration)
             .expect("buy concentration");
+        draft
+            .buy_skill(catalog, still_focus)
+            .expect("buy still_focus");
         assert_eq!(draft.remaining_skill_points(), 1);
         assert_eq!(draft.remaining_points(), initial_attr_budget);
 
@@ -3695,6 +3707,7 @@ mod tests {
             "skill purchase consumes zero attribute points"
         );
         assert_eq!(draft.proposed_skill_rank(concentration), 1);
+        assert_eq!(draft.proposed_skill_rank(still_focus), 1);
         assert_eq!(draft.proposed_skill_rank(battlemage), 1);
 
         let confirmed = draft
@@ -3706,7 +3719,7 @@ mod tests {
                 &starting,
                 initial_attr_budget,
                 &SkillRanks::default(),
-                level_4,
+                level_6,
             ),
             Ok(())
         );
@@ -3718,18 +3731,20 @@ mod tests {
 
         let catalog = test_skills();
         let concentration = skill_id("concentration");
+        let still_focus = skill_id("still_focus");
         let battlemage = skill_id("battlemage");
+        let footwork = skill_id("footwork");
         let wide_sweep = skill_id("wide_sweep");
         let starting = mystic_ranks();
         let str_needed = required_attribute(catalog, battlemage, 1, AttributeId::Strength);
         let str_gap = u32::from(str_needed.saturating_sub(starting.rank(AttributeId::Strength)));
-        let level_6 = Level::new(6).expect("valid level"); // 3 skill points
+        let level_10 = Level::new(10).expect("valid level"); // 5 skill points
 
         let mut draft = AttributeAllocationDraft::new_with_skills(
             starting,
             str_gap,
             SkillRanks::default(),
-            level_6,
+            level_10,
             catalog,
         )
         .expect("valid draft");
@@ -3741,6 +3756,9 @@ mod tests {
         draft
             .buy_skill(catalog, concentration)
             .expect("buy concentration");
+        draft
+            .buy_skill(catalog, still_focus)
+            .expect("buy still_focus");
         draft
             .buy_skill(catalog, battlemage)
             .expect("buy battlemage");
@@ -3758,29 +3776,31 @@ mod tests {
 
         // Blocking the only route undo names Battlemage and leaves both tabs unchanged.
         assert_eq!(
-            draft.undo_skill(catalog, concentration),
+            draft.undo_skill(catalog, still_focus),
             Err(AllocationError::SkillRemovalStrandsPerks {
-                skill: concentration,
+                skill: still_focus,
                 stranded: vec![battlemage],
             })
         );
         assert_eq!(draft, snapshot);
 
-        // Completing a second route (Wide Sweep) allows undoing Concentration and refunds 1 point.
+        // Completing a second route (Footwork -> Wide Sweep) allows undoing Still Focus and refunds 1 point.
+        draft.buy_skill(catalog, footwork).expect("buy footwork");
         draft
             .buy_skill(catalog, wide_sweep)
             .expect("buy wide_sweep as second route");
         assert_eq!(draft.remaining_skill_points(), 0);
         draft
-            .undo_skill(catalog, concentration)
-            .expect("undo concentration once second route exists");
-        assert_eq!(draft.proposed_skill_rank(concentration), 0);
+            .undo_skill(catalog, still_focus)
+            .expect("undo still_focus once second route exists");
+        assert_eq!(draft.proposed_skill_rank(still_focus), 0);
         assert_eq!(draft.proposed_skill_rank(battlemage), 1);
+        assert_eq!(draft.proposed_skill_rank(footwork), 1);
         assert_eq!(draft.proposed_skill_rank(wide_sweep), 1);
         assert_eq!(draft.remaining_skill_points(), 1);
-        assert_eq!(draft.spent_skill_points(), 2);
+        assert_eq!(draft.spent_skill_points(), 4);
 
-        // Strength is still required by Battlemage (and Wide Sweep if lowered enough).
+        // Strength is still required by Battlemage (and Footwork/Wide Sweep if lowered enough).
         let after_second_route = draft.clone();
         let str_err = draft
             .decrease_with_skills(catalog, AttributeId::Strength)

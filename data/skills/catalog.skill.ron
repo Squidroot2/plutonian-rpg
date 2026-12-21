@@ -1,13 +1,13 @@
 (
     centre: (x: 0.0, y: 0.0),
-    centre_links: ["footwork", "wide_sweep", "take_aim", "gatherer", "concentration"],
+    centre_links: ["footwork", "take_aim", "gatherer", "concentration"],
     modifier_groups: [
         (
             id: "movement_speed",
             target: MovementSpeed,
             policy: Additive,
             min_percent: Some(-50),
-            max_percent: Some(50),
+            max_percent: Some(45),
         ),
         (
             id: "melee_damage",
@@ -20,7 +20,7 @@
             id: "melee_reach",
             target: MeleeReach,
             policy: Additive,
-            min_percent: Some(-50),
+            min_percent: Some(-40),
             max_percent: Some(50),
         ),
         (
@@ -41,7 +41,7 @@
             id: "power_cost",
             target: PowerCost,
             policy: Additive,
-            min_percent: Some(-75),
+            min_percent: Some(-65),
             max_percent: Some(100),
         ),
         (
@@ -53,11 +53,12 @@
         ),
     ],
     skills: [
+        // --- Melee (North, +Y) ---
         (
             id: "footwork",
             name: "Footwork",
-            description: "Melee entry perk.",
-            position: (x: 0.0, y: 6.0),
+            description: "Melee entry perk. Steady movement speed for closing or retreating on the ice.",
+            position: (x: 0.0, y: 4.8),
             ranks: [
                 (
                     description: "Move 5% faster.",
@@ -69,80 +70,619 @@
                     requirements: [(attribute: Strength, minimum: 10)],
                     effects: [Modifier(target: MovementSpeed, group: "movement_speed", percent: 10)],
                 ),
+                (
+                    description: "Move 15% faster.",
+                    requirements: [
+                        (attribute: Strength, minimum: 25),
+                        (attribute: Agility, minimum: 15),
+                    ],
+                    effects: [Modifier(target: MovementSpeed, group: "movement_speed", percent: 15)],
+                ),
             ],
         ),
         (
             id: "wide_sweep",
             name: "Wide Sweep",
-            description: "Melee perk. A longer, wider sweep with two-handed weapons.",
-            position: (x: -2.1, y: 5.1),
+            description: "Melee perk. Extends the reach of spears, staves, and other two-handed weapons.",
+            position: (x: -3.8, y: 5.7),
             ranks: [
                 (
                     description: "Two-handed weapons reach 20% further.",
-                    requirements: [(attribute: Strength, minimum: 5)],
+                    requirements: [(attribute: Strength, minimum: 10)],
                     effects: [Modifier(target: MeleeReach, group: "melee_reach", percent: 20, conditions: [WeaponHandedness(TwoHanded)])],
                 ),
                 (
-                    description: "Two-handed weapons reach 35% further.",
-                    requirements: [(attribute: Strength, minimum: 10)],
-                    effects: [Modifier(target: MeleeReach, group: "melee_reach", percent: 35, conditions: [WeaponHandedness(TwoHanded)])],
+                    description: "Two-handed weapons reach 30% further.",
+                    requirements: [(attribute: Strength, minimum: 20)],
+                    effects: [Modifier(target: MeleeReach, group: "melee_reach", percent: 30, conditions: [WeaponHandedness(TwoHanded)])],
+                ),
+                (
+                    description: "Two-handed weapons reach 40% further.",
+                    requirements: [(attribute: Strength, minimum: 38)],
+                    effects: [Modifier(target: MeleeReach, group: "melee_reach", percent: 40, conditions: [WeaponHandedness(TwoHanded)])],
                 ),
             ],
         ),
         (
-            id: "skirmisher",
-            name: "Skirmisher",
-            description: "Melee and ranged hybrid perk.",
-            position: (x: 4.2, y: 4.2),
+            id: "close_quarters",
+            name: "Close Quarters",
+            description: "Melee perk. Sharpens strikes made with one-handed weapons.",
+            position: (x: 3.8, y: 5.7),
             ranks: [
                 (
-                    description: "Deal 5% more melee damage.",
+                    description: "One-handed weapons deal 10% more melee damage.",
                     requirements: [
                         (attribute: Strength, minimum: 8),
-                        (attribute: Marksmanship, minimum: 8),
+                        (attribute: Agility, minimum: 10),
                     ],
-                    effects: [Modifier(target: MeleeDamage, group: "melee_damage", percent: 5)],
+                    effects: [Modifier(target: MeleeDamage, group: "melee_damage", percent: 10, conditions: [WeaponHandedness(OneHanded)])],
+                ),
+                (
+                    description: "One-handed weapons deal 20% more melee damage.",
+                    requirements: [
+                        (attribute: Strength, minimum: 16),
+                        (attribute: Agility, minimum: 18),
+                    ],
+                    effects: [Modifier(target: MeleeDamage, group: "melee_damage", percent: 20, conditions: [WeaponHandedness(OneHanded)])],
+                ),
+                (
+                    description: "One-handed weapons deal 30% more melee damage.",
+                    requirements: [
+                        (attribute: Strength, minimum: 30),
+                        (attribute: Agility, minimum: 32),
+                    ],
+                    effects: [Modifier(target: MeleeDamage, group: "melee_damage", percent: 30, conditions: [WeaponHandedness(OneHanded)])],
                 ),
             ],
         ),
+        (
+            id: "long_reach",
+            name: "Long Reach",
+            description: "Outer melee perk. Drives harder thrusts along the line of a spear.",
+            position: (x: -2.6, y: 10.5),
+            ranks: [
+                (
+                    description: "Spears deal 12% more melee damage.",
+                    requirements: [(attribute: Strength, minimum: 20)],
+                    effects: [Modifier(target: MeleeDamage, group: "melee_damage", percent: 12, conditions: [WeaponKind(Spear)])],
+                ),
+                (
+                    description: "Spears deal 22% more melee damage.",
+                    requirements: [(attribute: Strength, minimum: 35)],
+                    effects: [Modifier(target: MeleeDamage, group: "melee_damage", percent: 22, conditions: [WeaponKind(Spear)])],
+                ),
+                (
+                    description: "Spears deal 32% more melee damage.",
+                    requirements: [(attribute: Strength, minimum: 55)],
+                    effects: [Modifier(target: MeleeDamage, group: "melee_damage", percent: 32, conditions: [WeaponKind(Spear)])],
+                ),
+            ],
+        ),
+        (
+            id: "heavy_swing",
+            name: "Heavy Swing",
+            description: "Outer melee perk. Commits weight into planted blows at the cost of shorter reach.",
+            position: (x: 2.6, y: 10.5),
+            ranks: [
+                (
+                    description: "Deal 15% more melee damage while stationary, but melee reach is 10% shorter.",
+                    requirements: [
+                        (attribute: Strength, minimum: 22),
+                        (attribute: Vitality, minimum: 15),
+                    ],
+                    effects: [
+                        Modifier(target: MeleeDamage, group: "melee_damage", percent: 15, conditions: [Stationary]),
+                        Modifier(target: MeleeReach, group: "melee_reach", percent: -10),
+                    ],
+                ),
+                (
+                    description: "Deal 28% more melee damage while stationary, but melee reach is 10% shorter.",
+                    requirements: [
+                        (attribute: Strength, minimum: 38),
+                        (attribute: Vitality, minimum: 25),
+                    ],
+                    effects: [
+                        Modifier(target: MeleeDamage, group: "melee_damage", percent: 28, conditions: [Stationary]),
+                        Modifier(target: MeleeReach, group: "melee_reach", percent: -10),
+                    ],
+                ),
+                (
+                    description: "Deal 40% more melee damage while stationary, but melee reach is 5% shorter.",
+                    requirements: [
+                        (attribute: Strength, minimum: 58),
+                        (attribute: Vitality, minimum: 35),
+                    ],
+                    effects: [
+                        Modifier(target: MeleeDamage, group: "melee_damage", percent: 40, conditions: [Stationary]),
+                        Modifier(target: MeleeReach, group: "melee_reach", percent: -5),
+                    ],
+                ),
+            ],
+        ),
+
+        // --- Ranged (East, +X) ---
         (
             id: "take_aim",
             name: "Take Aim",
-            description: "Ranged entry perk.",
-            position: (x: 6.0, y: 0.0),
+            description: "Ranged entry perk. Raises damage across muskets and scatter pistols.",
+            position: (x: 5.2, y: 0.0),
             ranks: [
                 (
-                    description: "Deal 5% more ranged damage.",
+                    description: "Deal 10% more ranged damage.",
                     requirements: [(attribute: Marksmanship, minimum: 5)],
-                    effects: [Modifier(target: RangedDamage, group: "ranged_damage", percent: 5)],
+                    effects: [Modifier(target: RangedDamage, group: "ranged_damage", percent: 10)],
                 ),
                 (
-                    description: "Deal 10% more ranged damage.",
-                    requirements: [(attribute: Marksmanship, minimum: 10)],
-                    effects: [Modifier(target: RangedDamage, group: "ranged_damage", percent: 10)],
+                    description: "Deal 18% more ranged damage.",
+                    requirements: [(attribute: Marksmanship, minimum: 14)],
+                    effects: [Modifier(target: RangedDamage, group: "ranged_damage", percent: 18)],
+                ),
+                (
+                    description: "Deal 25% more ranged damage.",
+                    requirements: [(attribute: Marksmanship, minimum: 28)],
+                    effects: [Modifier(target: RangedDamage, group: "ranged_damage", percent: 25)],
+                ),
+            ],
+        ),
+        (
+            id: "split_shot",
+            name: "Split Shot",
+            description: "Ranged perk. Tightens the shard pattern of a scatter pistol.",
+            position: (x: 10.8, y: 3.5),
+            ranks: [
+                (
+                    description: "Scatter pistols spread 20% less.",
+                    requirements: [
+                        (attribute: Marksmanship, minimum: 10),
+                        (attribute: Agility, minimum: 10),
+                    ],
+                    effects: [Modifier(target: RangedSpread, group: "ranged_spread", percent: -20, conditions: [WeaponKind(Pistol)])],
+                ),
+                (
+                    description: "Scatter pistols spread 35% less.",
+                    requirements: [
+                        (attribute: Marksmanship, minimum: 20),
+                        (attribute: Agility, minimum: 16),
+                    ],
+                    effects: [Modifier(target: RangedSpread, group: "ranged_spread", percent: -35, conditions: [WeaponKind(Pistol)])],
+                ),
+                (
+                    description: "Scatter pistols spread 50% less.",
+                    requirements: [
+                        (attribute: Marksmanship, minimum: 36),
+                        (attribute: Agility, minimum: 26),
+                    ],
+                    effects: [Modifier(target: RangedSpread, group: "ranged_spread", percent: -50, conditions: [WeaponKind(Pistol)])],
+                ),
+            ],
+        ),
+        (
+            id: "on_the_move",
+            name: "On the Move",
+            description: "Ranged perk. Keeps footing brisk while sighting down a ranged weapon.",
+            position: (x: 10.8, y: -3.5),
+            ranks: [
+                (
+                    description: "Move 15% faster while aiming.",
+                    requirements: [
+                        (attribute: Agility, minimum: 12),
+                        (attribute: Marksmanship, minimum: 8),
+                    ],
+                    effects: [Modifier(target: MovementSpeed, group: "movement_speed", percent: 15, conditions: [Aiming])],
+                ),
+                (
+                    description: "Move 25% faster while aiming.",
+                    requirements: [
+                        (attribute: Agility, minimum: 22),
+                        (attribute: Marksmanship, minimum: 16),
+                    ],
+                    effects: [Modifier(target: MovementSpeed, group: "movement_speed", percent: 25, conditions: [Aiming])],
+                ),
+                (
+                    description: "Move 35% faster while aiming.",
+                    requirements: [
+                        (attribute: Agility, minimum: 38),
+                        (attribute: Marksmanship, minimum: 26),
+                    ],
+                    effects: [Modifier(target: MovementSpeed, group: "movement_speed", percent: 35, conditions: [Aiming])],
                 ),
             ],
         ),
         (
             id: "steady_aim",
             name: "Steady Aim",
-            description: "Ranged perk. Braced shots are tighter while stationary, but movement while aiming is slower.",
-            position: (x: 9.0, y: 0.0),
+            description: "Outer ranged perk. Braced shots are tighter while stationary, but movement while aiming is slower.",
+            position: (x: 15.8, y: 3.2),
             ranks: [
                 (
                     description: "Shots fired while stationary spread 35% less, but movement while aiming is 20% slower.",
-                    requirements: [(attribute: Marksmanship, minimum: 10)],
+                    requirements: [(attribute: Marksmanship, minimum: 14)],
                     effects: [
                         Modifier(target: RangedSpread, group: "ranged_spread", percent: -35, conditions: [Stationary]),
                         Modifier(target: MovementSpeed, group: "movement_speed", percent: -20, conditions: [Aiming]),
                     ],
                 ),
                 (
-                    description: "Shots fired while stationary spread 45% less, but movement while aiming is 25% slower.",
-                    requirements: [(attribute: Marksmanship, minimum: 15)],
+                    description: "Shots fired while stationary spread 45% less, but movement while aiming is 20% slower.",
+                    requirements: [(attribute: Marksmanship, minimum: 26)],
                     effects: [
                         Modifier(target: RangedSpread, group: "ranged_spread", percent: -45, conditions: [Stationary]),
-                        Modifier(target: MovementSpeed, group: "movement_speed", percent: -25, conditions: [Aiming]),
+                        Modifier(target: MovementSpeed, group: "movement_speed", percent: -20, conditions: [Aiming]),
+                    ],
+                ),
+                (
+                    description: "Shots fired while stationary spread 55% less, but movement while aiming is 15% slower.",
+                    requirements: [(attribute: Marksmanship, minimum: 45)],
+                    effects: [
+                        Modifier(target: RangedSpread, group: "ranged_spread", percent: -55, conditions: [Stationary]),
+                        Modifier(target: MovementSpeed, group: "movement_speed", percent: -15, conditions: [Aiming]),
+                    ],
+                ),
+            ],
+        ),
+        (
+            id: "sniper",
+            name: "Sniper",
+            description: "Outer ranged perk. Turns deliberate aimed musket shots into decisive hits.",
+            position: (x: 15.8, y: -3.2),
+            ranks: [
+                (
+                    description: "Aimed musket shots deal 15% more ranged damage.",
+                    requirements: [(attribute: Marksmanship, minimum: 22)],
+                    effects: [Modifier(target: RangedDamage, group: "ranged_damage", percent: 15, conditions: [Aiming, WeaponKind(Musket)])],
+                ),
+                (
+                    description: "Aimed musket shots deal 25% more ranged damage.",
+                    requirements: [(attribute: Marksmanship, minimum: 38)],
+                    effects: [Modifier(target: RangedDamage, group: "ranged_damage", percent: 25, conditions: [Aiming, WeaponKind(Musket)])],
+                ),
+                (
+                    description: "Aimed musket shots deal 35% more ranged damage.",
+                    requirements: [(attribute: Marksmanship, minimum: 58)],
+                    effects: [Modifier(target: RangedDamage, group: "ranged_damage", percent: 35, conditions: [Aiming, WeaponKind(Musket)])],
+                ),
+            ],
+        ),
+
+        // --- Noncombat (South, -Y) ---
+        (
+            id: "gatherer",
+            name: "Gatherer",
+            description: "Noncombat entry perk. Built for long crossings and reading field markings.",
+            position: (x: 0.0, y: -4.8),
+            ranks: [
+                (
+                    description: "Move 5% faster. Unlocks inspecting the Old Relay hatch survey markings.",
+                    requirements: [(attribute: Endurance, minimum: 5)],
+                    effects: [Modifier(target: MovementSpeed, group: "movement_speed", percent: 5)],
+                ),
+                (
+                    description: "Move 10% faster.",
+                    requirements: [(attribute: Endurance, minimum: 14)],
+                    effects: [Modifier(target: MovementSpeed, group: "movement_speed", percent: 10)],
+                ),
+                (
+                    description: "Move 15% faster.",
+                    requirements: [(attribute: Endurance, minimum: 28)],
+                    effects: [Modifier(target: MovementSpeed, group: "movement_speed", percent: 15)],
+                ),
+            ],
+        ),
+        (
+            id: "batch_work",
+            name: "Batch Work",
+            description: "Noncombat perk. Conserves ingredients across crafting stations and cooking pots.",
+            position: (x: 3.8, y: -5.7),
+            ranks: [
+                (
+                    description: "Crafting consumes 25% fewer ingredients, minimum 1 of each per batch.",
+                    requirements: [(attribute: Endurance, minimum: 8)],
+                    effects: [Modifier(target: CraftingCost, group: "crafting_cost", percent: -25)],
+                ),
+                (
+                    description: "Crafting consumes 40% fewer ingredients, minimum 1 of each per batch. Unlocks an optional crafting topic with Tovan.",
+                    requirements: [(attribute: Endurance, minimum: 18)],
+                    effects: [Modifier(target: CraftingCost, group: "crafting_cost", percent: -40)],
+                ),
+                (
+                    description: "Crafting consumes 50% fewer ingredients, minimum 1 of each per batch.",
+                    requirements: [(attribute: Endurance, minimum: 34)],
+                    effects: [Modifier(target: CraftingCost, group: "crafting_cost", percent: -50)],
+                ),
+            ],
+        ),
+        (
+            id: "surveyor",
+            name: "Surveyor",
+            description: "Noncombat perk. Pairs trail pacing with Gelida Survey ledger knowledge.",
+            position: (x: -3.8, y: -5.7),
+            ranks: [
+                (
+                    description: "Move 5% faster. Unlocks an optional Gelida Survey topic with Nemi.",
+                    requirements: [
+                        (attribute: Charm, minimum: 10),
+                        (attribute: Endurance, minimum: 8),
+                    ],
+                    effects: [Modifier(target: MovementSpeed, group: "movement_speed", percent: 5)],
+                ),
+                (
+                    description: "Move 5% faster and crafting consumes 15% fewer ingredients, minimum 1 of each per batch.",
+                    requirements: [
+                        (attribute: Charm, minimum: 22),
+                        (attribute: Endurance, minimum: 14),
+                    ],
+                    effects: [
+                        Modifier(target: MovementSpeed, group: "movement_speed", percent: 5),
+                        Modifier(target: CraftingCost, group: "crafting_cost", percent: -15),
+                    ],
+                ),
+                (
+                    description: "Move 8% faster and crafting consumes 25% fewer ingredients, minimum 1 of each per batch.",
+                    requirements: [
+                        (attribute: Charm, minimum: 40),
+                        (attribute: Endurance, minimum: 24),
+                    ],
+                    effects: [
+                        Modifier(target: MovementSpeed, group: "movement_speed", percent: 8),
+                        Modifier(target: CraftingCost, group: "crafting_cost", percent: -25),
+                    ],
+                ),
+            ],
+        ),
+        (
+            id: "field_craft",
+            name: "Field Craft",
+            description: "Outer noncombat perk. Stretches scarce workshop supplies across repeated batches.",
+            position: (x: 2.6, y: -10.5),
+            ranks: [
+                (
+                    description: "Crafting consumes 15% fewer ingredients, minimum 1 of each per batch.",
+                    requirements: [
+                        (attribute: Endurance, minimum: 22),
+                        (attribute: Charm, minimum: 14),
+                    ],
+                    effects: [Modifier(target: CraftingCost, group: "crafting_cost", percent: -15)],
+                ),
+                (
+                    description: "Crafting consumes 25% fewer ingredients, minimum 1 of each per batch.",
+                    requirements: [
+                        (attribute: Endurance, minimum: 38),
+                        (attribute: Charm, minimum: 24),
+                    ],
+                    effects: [Modifier(target: CraftingCost, group: "crafting_cost", percent: -25)],
+                ),
+                (
+                    description: "Crafting consumes 35% fewer ingredients, minimum 1 of each per batch.",
+                    requirements: [
+                        (attribute: Endurance, minimum: 56),
+                        (attribute: Charm, minimum: 36),
+                    ],
+                    effects: [Modifier(target: CraftingCost, group: "crafting_cost", percent: -35)],
+                ),
+            ],
+        ),
+        (
+            id: "trail_stride",
+            name: "Trail Stride",
+            description: "Outer noncombat perk. Sustains a faster pace across open ice and dark corridors.",
+            position: (x: -2.6, y: -10.5),
+            ranks: [
+                (
+                    description: "Move 8% faster.",
+                    requirements: [
+                        (attribute: Endurance, minimum: 20),
+                        (attribute: Agility, minimum: 14),
+                    ],
+                    effects: [Modifier(target: MovementSpeed, group: "movement_speed", percent: 8)],
+                ),
+                (
+                    description: "Move 14% faster.",
+                    requirements: [
+                        (attribute: Endurance, minimum: 36),
+                        (attribute: Agility, minimum: 22),
+                    ],
+                    effects: [Modifier(target: MovementSpeed, group: "movement_speed", percent: 14)],
+                ),
+                (
+                    description: "Move 20% faster.",
+                    requirements: [
+                        (attribute: Endurance, minimum: 55),
+                        (attribute: Agility, minimum: 32),
+                    ],
+                    effects: [Modifier(target: MovementSpeed, group: "movement_speed", percent: 20)],
+                ),
+            ],
+        ),
+
+        // --- Powers (West, -X) ---
+        (
+            id: "concentration",
+            name: "Concentration",
+            description: "Powers entry perk. Lowers the Uumma cost of every Power cast.",
+            position: (x: -5.2, y: 0.0),
+            ranks: [
+                (
+                    description: "Powers cost 10% less Uumma.",
+                    requirements: [(attribute: Focus, minimum: 5)],
+                    effects: [Modifier(target: PowerCost, group: "power_cost", percent: -10)],
+                ),
+                (
+                    description: "Powers cost 15% less Uumma.",
+                    requirements: [(attribute: Focus, minimum: 14)],
+                    effects: [Modifier(target: PowerCost, group: "power_cost", percent: -15)],
+                ),
+                (
+                    description: "Powers cost 20% less Uumma.",
+                    requirements: [(attribute: Focus, minimum: 28)],
+                    effects: [Modifier(target: PowerCost, group: "power_cost", percent: -20)],
+                ),
+            ],
+        ),
+        (
+            id: "composure",
+            name: "Composure",
+            description: "Powers perk. Balances quiet footing with steadier Uumma efficiency.",
+            position: (x: -10.8, y: -3.5),
+            ranks: [
+                (
+                    description: "Move 5% faster and Powers cost 5% less Uumma.",
+                    requirements: [
+                        (attribute: Focus, minimum: 12),
+                        (attribute: Agility, minimum: 10),
+                    ],
+                    effects: [
+                        Modifier(target: MovementSpeed, group: "movement_speed", percent: 5),
+                        Modifier(target: PowerCost, group: "power_cost", percent: -5),
+                    ],
+                ),
+                (
+                    description: "Move 10% faster and Powers cost 8% less Uumma.",
+                    requirements: [
+                        (attribute: Focus, minimum: 22),
+                        (attribute: Agility, minimum: 18),
+                    ],
+                    effects: [
+                        Modifier(target: MovementSpeed, group: "movement_speed", percent: 10),
+                        Modifier(target: PowerCost, group: "power_cost", percent: -8),
+                    ],
+                ),
+                (
+                    description: "Move 14% faster and Powers cost 12% less Uumma.",
+                    requirements: [
+                        (attribute: Focus, minimum: 36),
+                        (attribute: Agility, minimum: 28),
+                    ],
+                    effects: [
+                        Modifier(target: MovementSpeed, group: "movement_speed", percent: 14),
+                        Modifier(target: PowerCost, group: "power_cost", percent: -12),
+                    ],
+                ),
+            ],
+        ),
+        (
+            id: "still_focus",
+            name: "Still Focus",
+            description: "Powers perk. Cuts Uumma expenditure deeply when casting from a standstill.",
+            position: (x: -10.8, y: 3.5),
+            ranks: [
+                (
+                    description: "Powers cost 12% less Uumma while stationary.",
+                    requirements: [(attribute: Focus, minimum: 14)],
+                    effects: [Modifier(target: PowerCost, group: "power_cost", percent: -12, conditions: [Stationary])],
+                ),
+                (
+                    description: "Powers cost 20% less Uumma while stationary.",
+                    requirements: [(attribute: Focus, minimum: 26)],
+                    effects: [Modifier(target: PowerCost, group: "power_cost", percent: -20, conditions: [Stationary])],
+                ),
+                (
+                    description: "Powers cost 28% less Uumma while stationary.",
+                    requirements: [(attribute: Focus, minimum: 42)],
+                    effects: [Modifier(target: PowerCost, group: "power_cost", percent: -28, conditions: [Stationary])],
+                ),
+            ],
+        ),
+        (
+            id: "overchannel",
+            name: "Overchannel",
+            description: "Outer powers perk. Draws sharply cheaper casts when planted, but slows your stride.",
+            position: (x: -15.8, y: -3.2),
+            ranks: [
+                (
+                    description: "Powers cost 20% less Uumma while stationary, but movement speed is 10% slower.",
+                    requirements: [
+                        (attribute: Focus, minimum: 24),
+                        (attribute: Endurance, minimum: 16),
+                    ],
+                    effects: [
+                        Modifier(target: PowerCost, group: "power_cost", percent: -20, conditions: [Stationary]),
+                        Modifier(target: MovementSpeed, group: "movement_speed", percent: -10),
+                    ],
+                ),
+                (
+                    description: "Powers cost 30% less Uumma while stationary, but movement speed is 10% slower.",
+                    requirements: [
+                        (attribute: Focus, minimum: 40),
+                        (attribute: Endurance, minimum: 24),
+                    ],
+                    effects: [
+                        Modifier(target: PowerCost, group: "power_cost", percent: -30, conditions: [Stationary]),
+                        Modifier(target: MovementSpeed, group: "movement_speed", percent: -10),
+                    ],
+                ),
+                (
+                    description: "Powers cost 40% less Uumma while stationary, but movement speed is 5% slower.",
+                    requirements: [
+                        (attribute: Focus, minimum: 58),
+                        (attribute: Endurance, minimum: 32),
+                    ],
+                    effects: [
+                        Modifier(target: PowerCost, group: "power_cost", percent: -40, conditions: [Stationary]),
+                        Modifier(target: MovementSpeed, group: "movement_speed", percent: -5),
+                    ],
+                ),
+            ],
+        ),
+        (
+            id: "deep_well",
+            name: "Deep Well",
+            description: "Outer powers perk. Disciplines the Uumma reserve for sustained casting.",
+            position: (x: -15.8, y: 3.2),
+            ranks: [
+                (
+                    description: "Powers cost 10% less Uumma.",
+                    requirements: [
+                        (attribute: Focus, minimum: 26),
+                        (attribute: Vitality, minimum: 14),
+                    ],
+                    effects: [Modifier(target: PowerCost, group: "power_cost", percent: -10)],
+                ),
+                (
+                    description: "Powers cost 18% less Uumma.",
+                    requirements: [
+                        (attribute: Focus, minimum: 44),
+                        (attribute: Vitality, minimum: 22),
+                    ],
+                    effects: [Modifier(target: PowerCost, group: "power_cost", percent: -18)],
+                ),
+                (
+                    description: "Powers cost 25% less Uumma.",
+                    requirements: [
+                        (attribute: Focus, minimum: 62),
+                        (attribute: Vitality, minimum: 32),
+                    ],
+                    effects: [Modifier(target: PowerCost, group: "power_cost", percent: -25)],
+                ),
+            ],
+        ),
+
+        // --- Hybrids (45-degree diagonals connecting neighbouring branches) ---
+        (
+            id: "skirmisher",
+            name: "Skirmisher",
+            description: "Melee and ranged hybrid perk. Rewards pairing a one-handed blade with a scatter pistol.",
+            position: (x: 8.2, y: 8.2),
+            ranks: [
+                (
+                    description: "One-handed melee weapons deal 10% more damage and scatter pistols deal 10% more damage.",
+                    requirements: [
+                        (attribute: Strength, minimum: 10),
+                        (attribute: Marksmanship, minimum: 10),
+                    ],
+                    effects: [
+                        Modifier(target: MeleeDamage, group: "melee_damage", percent: 10, conditions: [WeaponHandedness(OneHanded)]),
+                        Modifier(target: RangedDamage, group: "ranged_damage", percent: 10, conditions: [WeaponKind(Pistol)]),
+                    ],
+                ),
+                (
+                    description: "One-handed melee weapons deal 20% more damage and scatter pistols deal 20% more damage.",
+                    requirements: [
+                        (attribute: Strength, minimum: 24),
+                        (attribute: Marksmanship, minimum: 24),
+                    ],
+                    effects: [
+                        Modifier(target: MeleeDamage, group: "melee_damage", percent: 20, conditions: [WeaponHandedness(OneHanded)]),
+                        Modifier(target: RangedDamage, group: "ranged_damage", percent: 20, conditions: [WeaponKind(Pistol)]),
                     ],
                 ),
             ],
@@ -150,117 +690,130 @@
         (
             id: "hunter",
             name: "Hunter",
-            description: "Ranged and noncombat hybrid perk.",
-            position: (x: 4.2, y: -4.2),
+            description: "Ranged and noncombat hybrid perk. Turns patient shots and field rationing into a single discipline.",
+            position: (x: 8.2, y: -8.2),
             ranks: [
                 (
-                    description: "Deal 5% more ranged damage.",
+                    description: "Deal 10% more ranged damage while stationary and crafting consumes 15% fewer ingredients, minimum 1 of each per batch.",
                     requirements: [
-                        (attribute: Marksmanship, minimum: 8),
-                        (attribute: Endurance, minimum: 8),
+                        (attribute: Marksmanship, minimum: 10),
+                        (attribute: Endurance, minimum: 10),
                     ],
-                    effects: [Modifier(target: RangedDamage, group: "ranged_damage", percent: 5)],
-                ),
-            ],
-        ),
-        (
-            id: "gatherer",
-            name: "Gatherer",
-            description: "Noncombat entry perk.",
-            position: (x: 0.0, y: -6.0),
-            ranks: [
-                (
-                    description: "Move 5% faster.",
-                    requirements: [(attribute: Endurance, minimum: 5)],
-                    effects: [Modifier(target: MovementSpeed, group: "movement_speed", percent: 5)],
+                    effects: [
+                        Modifier(target: RangedDamage, group: "ranged_damage", percent: 10, conditions: [Stationary]),
+                        Modifier(target: CraftingCost, group: "crafting_cost", percent: -15),
+                    ],
                 ),
                 (
-                    description: "Move 10% faster.",
-                    requirements: [(attribute: Endurance, minimum: 10)],
-                    effects: [Modifier(target: MovementSpeed, group: "movement_speed", percent: 10)],
-                ),
-            ],
-        ),
-        (
-            id: "batch_work",
-            name: "Batch Work",
-            description: "Noncombat perk. Conserves ingredients when crafting.",
-            position: (x: 3.0, y: -5.1),
-            ranks: [
-                (
-                    description: "Crafting consumes 25% fewer ingredients, minimum 1 of each per batch.",
-                    requirements: [(attribute: Endurance, minimum: 5)],
-                    effects: [Modifier(target: CraftingCost, group: "crafting_cost", percent: -25)],
-                ),
-                (
-                    description: "Crafting consumes 50% fewer ingredients, minimum 1 of each per batch.",
-                    requirements: [(attribute: Endurance, minimum: 10)],
-                    effects: [Modifier(target: CraftingCost, group: "crafting_cost", percent: -50)],
+                    description: "Deal 20% more ranged damage while stationary and crafting consumes 25% fewer ingredients, minimum 1 of each per batch.",
+                    requirements: [
+                        (attribute: Marksmanship, minimum: 24),
+                        (attribute: Endurance, minimum: 24),
+                    ],
+                    effects: [
+                        Modifier(target: RangedDamage, group: "ranged_damage", percent: 20, conditions: [Stationary]),
+                        Modifier(target: CraftingCost, group: "crafting_cost", percent: -25),
+                    ],
                 ),
             ],
         ),
         (
             id: "alchemist",
             name: "Alchemist",
-            description: "Noncombat and powers hybrid perk.",
-            position: (x: -4.2, y: -4.2),
+            description: "Noncombat and powers hybrid perk. Joins frugal crafting with economical Uumma casting.",
+            position: (x: -8.2, y: -8.2),
             ranks: [
                 (
-                    description: "Powers cost 5% less.",
+                    description: "Powers cost 8% less Uumma and crafting consumes 15% fewer ingredients, minimum 1 of each per batch.",
                     requirements: [
-                        (attribute: Endurance, minimum: 8),
-                        (attribute: Focus, minimum: 8),
+                        (attribute: Endurance, minimum: 10),
+                        (attribute: Focus, minimum: 10),
                     ],
-                    effects: [Modifier(target: PowerCost, group: "power_cost", percent: -5)],
-                ),
-            ],
-        ),
-        (
-            id: "concentration",
-            name: "Concentration",
-            description: "Powers entry perk.",
-            position: (x: -6.0, y: 0.0),
-            ranks: [
-                (
-                    description: "Powers cost 10% less.",
-                    requirements: [(attribute: Focus, minimum: 5)],
-                    effects: [Modifier(target: PowerCost, group: "power_cost", percent: -10)],
+                    effects: [
+                        Modifier(target: PowerCost, group: "power_cost", percent: -8),
+                        Modifier(target: CraftingCost, group: "crafting_cost", percent: -15),
+                    ],
                 ),
                 (
-                    description: "Powers cost 15% less.",
-                    requirements: [(attribute: Focus, minimum: 10)],
-                    effects: [Modifier(target: PowerCost, group: "power_cost", percent: -15)],
+                    description: "Powers cost 15% less Uumma and crafting consumes 25% fewer ingredients, minimum 1 of each per batch.",
+                    requirements: [
+                        (attribute: Endurance, minimum: 24),
+                        (attribute: Focus, minimum: 24),
+                    ],
+                    effects: [
+                        Modifier(target: PowerCost, group: "power_cost", percent: -15),
+                        Modifier(target: CraftingCost, group: "crafting_cost", percent: -25),
+                    ],
                 ),
             ],
         ),
         (
             id: "battlemage",
             name: "Battlemage",
-            description: "Powers and melee hybrid perk.",
-            position: (x: -4.2, y: 4.2),
+            description: "Powers and melee hybrid perk. Strengthens staff strikes while trimming Power costs.",
+            position: (x: -8.2, y: 8.2),
             ranks: [
                 (
-                    description: "Powers cost 10% less.",
+                    description: "Staves deal 15% more melee damage and Powers cost 10% less Uumma.",
                     requirements: [
                         (attribute: Focus, minimum: 10),
                         (attribute: Strength, minimum: 10),
                     ],
-                    effects: [Modifier(target: PowerCost, group: "power_cost", percent: -10)],
+                    effects: [
+                        Modifier(target: MeleeDamage, group: "melee_damage", percent: 15, conditions: [WeaponKind(Staff)]),
+                        Modifier(target: PowerCost, group: "power_cost", percent: -10),
+                    ],
+                ),
+                (
+                    description: "Staves deal 30% more melee damage and Powers cost 16% less Uumma.",
+                    requirements: [
+                        (attribute: Focus, minimum: 26),
+                        (attribute: Strength, minimum: 24),
+                    ],
+                    effects: [
+                        Modifier(target: MeleeDamage, group: "melee_damage", percent: 30, conditions: [WeaponKind(Staff)]),
+                        Modifier(target: PowerCost, group: "power_cost", percent: -16),
+                    ],
                 ),
             ],
         ),
     ],
     links: [
-        (from: "footwork", to: "skirmisher"),
-        (from: "skirmisher", to: "take_aim"),
-        (from: "take_aim", to: "steady_aim"),
-        (from: "take_aim", to: "hunter"),
-        (from: "hunter", to: "gatherer"),
-        (from: "gatherer", to: "batch_work"),
-        (from: "gatherer", to: "alchemist"),
-        (from: "alchemist", to: "concentration"),
-        (from: "concentration", to: "battlemage"),
+        // Melee
         (from: "footwork", to: "wide_sweep"),
-        (from: "wide_sweep", to: "battlemage"),
+        (from: "footwork", to: "close_quarters"),
+        (from: "wide_sweep", to: "long_reach"),
+        (from: "close_quarters", to: "heavy_swing"),
+        (from: "long_reach", to: "heavy_swing"),
+        // Melee x Ranged hybrid
+        (from: "close_quarters", to: "skirmisher"),
+        (from: "skirmisher", to: "split_shot"),
+        // Ranged
+        (from: "take_aim", to: "split_shot"),
+        (from: "take_aim", to: "on_the_move"),
+        (from: "split_shot", to: "steady_aim"),
+        (from: "on_the_move", to: "sniper"),
+        (from: "steady_aim", to: "sniper"),
+        // Ranged x Noncombat hybrid
+        (from: "on_the_move", to: "hunter"),
+        (from: "hunter", to: "batch_work"),
+        // Noncombat
+        (from: "gatherer", to: "batch_work"),
+        (from: "gatherer", to: "surveyor"),
+        (from: "batch_work", to: "field_craft"),
+        (from: "surveyor", to: "trail_stride"),
+        (from: "field_craft", to: "trail_stride"),
+        // Noncombat x Powers hybrid
+        (from: "surveyor", to: "alchemist"),
+        (from: "alchemist", to: "composure"),
+        // Powers
+        (from: "concentration", to: "composure"),
+        (from: "concentration", to: "still_focus"),
+        (from: "composure", to: "overchannel"),
+        (from: "still_focus", to: "deep_well"),
+        (from: "overchannel", to: "deep_well"),
+        // Powers x Melee hybrid
+        (from: "still_focus", to: "battlemage"),
+        (from: "battlemage", to: "wide_sweep"),
     ],
 )
