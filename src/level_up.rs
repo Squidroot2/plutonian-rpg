@@ -4,9 +4,12 @@ use bevy::{light::NotShadowCaster, prelude::*};
 
 use crate::{
     GameState,
-    attributes::{AttributeRanks, all_attributes_capped, unspent_points_label},
+    attributes::{
+        AttributeRanks, all_attributes_capped, unspent_points_label, unspent_skill_points_label,
+    },
     experience::{ExperienceUpdates, LevelGained},
     player::{CharacterProgress, PLAYER_GROUND_OFFSET},
+    skills::{SkillRanks, available_skill_points},
     ui::title::TITLE_FONT,
 };
 
@@ -122,7 +125,7 @@ fn show_level_up(
     banners: Query<&ChildOf, With<LevelBanner>>,
     bursts: Query<Entity, With<LevelBurst>>,
     assets: Res<BurstAssets>,
-    players: Query<(&CharacterProgress, &AttributeRanks)>,
+    players: Query<(&CharacterProgress, &AttributeRanks, &SkillRanks)>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut commands: Commands,
 ) {
@@ -134,55 +137,90 @@ fn show_level_up(
     if let Some(mut material) = materials.get_mut(&assets.material) {
         material.base_color = BURST_COLOR;
     }
-    // The gain event carries only the newly earned points; the banked total
-    // at celebration time decides whether a bed direction is still owed.
-    // A sleep that already spent the new points leaves a zero (or partial)
-    // remainder here, so the banner never prompts a second rest for points
-    // that are already gone.
-    let (total_unspent, capped) = players
-        .get(gain.player)
-        .map_or((gain.points, false), |(progress, ranks)| {
-            (progress.unspent, all_attributes_capped(ranks))
-        });
-    spawn_banner(&mut commands, *gain, total_unspent, capped);
+    // The gain event carries only the newly earned points; the banked
+    // totals at celebration time decide whether a bed direction is still
+    // owed. A sleep that already spent the new points leaves a zero (or
+    // partial) remainder here, so the banner never prompts a second rest
+    // for points that are already gone.
+    let (total_unspent, total_skill, capped) = players.get(gain.player).map_or(
+        (gain.points, gain.skill_points, false),
+        |(progress, ranks, skills)| {
+            (
+                progress.unspent,
+                available_skill_points(progress.level, skills),
+                all_attributes_capped(ranks),
+            )
+        },
+    );
+    spawn_banner(&mut commands, *gain, total_unspent, total_skill, capped);
     spawn_burst(&mut commands, gain.player, &assets);
 }
 
-/// Banner text for one gain: the newly earned points, plus a direction line
-/// naming the total banked balance when any points remain to spend. A gain
-/// committed by a rest gets no direction at all — that night already
-/// offered allocation, so any remainder simply stays banked — and neither
-/// does a zero remainder from play.
+fn points_phrase(count: u32, singular: &str, plural: &str) -> String {
+    if count == 1 {
+        format!("+1 {singular}")
+    } else {
+        format!("+{count} {plural}")
+    }
+}
+
+/// Banner text for one gain: the newly earned attribute and skill points,
+/// reported separately, plus a direction line naming the total banked
+/// balances when any points remain to spend. A gain committed by a rest
+/// gets no direction at all — that night already offered allocation, so
+/// any remainder simply stays banked — and neither does a zero remainder
+/// from play.
 fn banner_reward_lines(
     gain: LevelGained,
     total_unspent: u32,
+    total_skill: u32,
     capped: bool,
 ) -> (String, Option<String>) {
-    let reward = if gain.points == 1 {
-        "+1 attribute point".to_string()
-    } else {
-        format!("+{} attribute points", gain.points)
-    };
-    let label = unspent_points_label(total_unspent);
-    let direction = if gain.from_rest || total_unspent == 0 {
+    let mut reward = points_phrase(gain.points, "attribute point", "attribute points");
+    if gain.skill_points > 0 {
+        reward.push_str(", ");
+        reward.push_str(&points_phrase(
+            gain.skill_points,
+            "skill point",
+            "skill points",
+        ));
+    }
+    let direction = if gain.from_rest || (total_unspent == 0 && total_skill == 0) {
         None
-    } else if capped {
+    } else if capped && total_skill == 0 {
+        let label = unspent_points_label(total_unspent);
         Some(format!(
             "{label} banked — all attributes are at maximum rank"
         ))
-    } else if total_unspent == gain.points {
+    } else if total_unspent == gain.points && total_skill == gain.skill_points {
         Some("Rest at a bed to spend these points.".to_string())
     } else {
-        Some(format!("{label} banked — rest at a bed to spend them."))
+        let mut balances = Vec::new();
+        if total_unspent > 0 {
+            balances.push(unspent_points_label(total_unspent));
+        }
+        if total_skill > 0 {
+            balances.push(unspent_skill_points_label(total_skill));
+        }
+        Some(format!(
+            "{} banked — rest at a bed to spend them.",
+            balances.join(", ")
+        ))
     };
     (reward, direction)
 }
 
-fn spawn_banner(commands: &mut Commands, gain: LevelGained, total_unspent: u32, capped: bool) {
+fn spawn_banner(
+    commands: &mut Commands,
+    gain: LevelGained,
+    total_unspent: u32,
+    total_skill: u32,
+    capped: bool,
+) {
     const HEADING_PX: f32 = 34.0;
     const REWARD_PX: f32 = 20.0;
     const DIRECTION_PX: f32 = 16.0;
-    let (reward, direction) = banner_reward_lines(gain, total_unspent, capped);
+    let (reward, direction) = banner_reward_lines(gain, total_unspent, total_skill, capped);
     commands
         .spawn((
             Name::new("Level-up overlay"),
@@ -355,39 +393,66 @@ mod tests {
     use crate::level::Level;
     use bevy::state::app::StatesPlugin;
 
-    fn gain(points: u32, from_rest: bool) -> LevelGained {
+    fn gain(points: u32, skill_points: u32, from_rest: bool) -> LevelGained {
         LevelGained {
             player: Entity::PLACEHOLDER,
             level: Level::new(2).expect("valid test level"),
             points,
+            skill_points,
             from_rest,
         }
     }
 
-    /// The banner names the newly earned points, directs the player to a
-    /// bed only for gains earned in play while a balance remains,
-    /// distinguishes that balance from the new award, and stays silent
-    /// about resting for rest-earned levels (whatever remains banked),
-    /// zero remainders, and capped attributes.
+    /// The banner names the newly earned attribute and skill points
+    /// separately, directs the player to a bed only for gains earned in
+    /// play while a balance remains, distinguishes those balances from
+    /// the new award, and stays silent about resting for rest-earned
+    /// levels (whatever remains banked) and zero remainders.
     #[test]
     fn banner_direction_tracks_the_remaining_banked_balance() {
-        for (points, total, capped, from_rest, expected_bed, expected_total) in [
-            (3, 3, false, false, Some(true), None),
-            (3, 5, false, false, Some(true), Some(5)),
-            (3, 1, false, false, Some(true), Some(1)),
-            (3, 0, false, false, None, None),
-            (1, 1, false, false, Some(true), None),
-            (3, 3, true, false, Some(false), Some(3)),
-            (3, 0, true, false, None, None),
-            (3, 5, false, true, None, None),
-            (3, 0, false, true, None, None),
-            (3, 3, true, true, None, None),
+        // (new attribute, new skill, banked attribute, banked skill,
+        //  capped, from rest, bed direction, banked attribute named,
+        //  banked skill named)
+        for (
+            points,
+            skill,
+            total,
+            total_skill,
+            capped,
+            from_rest,
+            expected_bed,
+            named_attr,
+            named_skill,
+        ) in [
+            (3, 1, 3, 1, false, false, Some(true), None, None),
+            (3, 0, 3, 0, false, false, Some(true), None, None),
+            (6, 2, 11, 4, false, false, Some(true), Some(11), Some(4)),
+            (3, 1, 5, 1, false, false, Some(true), Some(5), None),
+            (3, 1, 3, 4, false, false, Some(true), None, Some(4)),
+            (3, 1, 0, 0, false, false, None, None, None),
+            (3, 1, 3, 1, true, false, Some(true), None, None),
+            (3, 0, 3, 0, true, false, Some(false), Some(3), None),
+            (3, 1, 5, 2, false, true, None, None, None),
+            (3, 1, 0, 0, false, true, None, None, None),
+            (3, 1, 3, 1, true, true, None, None, None),
         ] {
-            let (reward, direction) = banner_reward_lines(gain(points, from_rest), total, capped);
+            let (reward, direction) =
+                banner_reward_lines(gain(points, skill, from_rest), total, total_skill, capped);
             assert!(
-                reward.contains(&points.to_string()),
-                "reward must name the newly earned points, got {reward:?}"
+                reward.contains(&format!("+{points}")),
+                "reward must name the newly earned attribute points, got {reward:?}"
             );
+            if skill > 0 {
+                assert!(
+                    reward.contains(&format!("+{skill} skill")),
+                    "reward must name the newly earned skill points separately, got {reward:?}"
+                );
+            } else {
+                assert!(
+                    !reward.contains("skill"),
+                    "an odd-only gain earns no skill points to report, got {reward:?}"
+                );
+            }
             match expected_bed {
                 None => assert!(
                     direction.is_none(),
@@ -400,13 +465,19 @@ mod tests {
                         directs_to_bed,
                         "unexpected bed direction in {direction:?}"
                     );
-                    if let Some(expected_total) = expected_total {
+                    if let Some(named) = named_attr {
                         assert!(
-                            direction.contains(&expected_total.to_string()),
-                            "direction must name the banked total, got {direction:?}"
+                            direction.contains(&named.to_string()),
+                            "direction must name the banked attribute total, got {direction:?}"
                         );
                     }
-                    if capped {
+                    if let Some(named) = named_skill {
+                        assert!(
+                            direction.contains(&named.to_string()),
+                            "direction must name the banked skill total, got {direction:?}"
+                        );
+                    }
+                    if capped && total_skill == 0 {
                         assert!(
                             direction.contains("maximum rank"),
                             "capped direction must explain the cap, got {direction:?}"
@@ -432,16 +503,20 @@ mod tests {
             .world_mut()
             .spawn((
                 CharacterProgress {
-                    level: Level::new(2).expect("valid test level"),
+                    level: Level::new(6).expect("valid test level"),
                     unspent: 5,
                 },
                 AttributeRanks::default(),
+                // Level 6 earned three skill points; one spent leaves a
+                // banked skill balance of two, distinct from this award.
+                SkillRanks::default().with_rank(crate::content::ContentId::new("footwork"), 1),
             ))
             .id();
         app.world_mut().trigger(LevelGained {
             player,
-            level: Level::new(3).expect("valid test level"),
+            level: Level::new(6).expect("valid test level"),
             points: 3,
+            skill_points: 1,
             from_rest: false,
         });
         app.update();
@@ -458,10 +533,16 @@ mod tests {
             "banner must name the newly earned points, got {shown:?}"
         );
         assert!(
-            shown
-                .iter()
-                .any(|text| text.contains("5 unspent points") && text.contains("bed")),
-            "banner must distinguish the banked total and direct to a bed, got {shown:?}"
+            shown.iter().any(|text| text.contains("+1 skill")),
+            "banner must report the newly earned skill point separately, got {shown:?}"
+        );
+        assert!(
+            shown.iter().any(|text| {
+                text.contains("5 unspent points")
+                    && text.contains("2 unspent skill points")
+                    && text.contains("bed")
+            }),
+            "banner must distinguish both banked totals and direct to a bed, got {shown:?}"
         );
 
         // A level earned by resting celebrates without directing another
@@ -473,8 +554,9 @@ mod tests {
             .unspent = 2;
         app.world_mut().trigger(LevelGained {
             player,
-            level: Level::new(4).expect("valid test level"),
+            level: Level::new(7).expect("valid test level"),
             points: 3,
+            skill_points: 0,
             from_rest: true,
         });
         app.update();

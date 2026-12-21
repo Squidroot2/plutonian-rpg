@@ -342,6 +342,11 @@ and [Respawning](respawning.md) and [Shops](shops.md) for sleep's effects.
   Character inspection navigation runs in `PreUpdate` gated on the Character tab,
   mirroring Powers navigation,
   and its detail text syncs after the character refresh in `Update`.
+  The embedded read-only Orbit syncs from confirmed level, attributes, and ranks
+  after that refresh in `Update`,
+  ordered before `OrbitUiPlugin`'s keyboard navigation in the same schedule,
+  so a Menu Right/Left focus toggle applies its input flags first
+  and the transition key never also navigates the graph.
 - `InventoryUiPlugin` and the item popup follow `AttributeUpdates` when `Items` is available,
   flushing spawn commands before refreshing labels and previews ([`src/ui/inventory_ui/inventory_ui.rs`](../../src/ui/inventory_ui/inventory_ui.rs), [`src/ui/inventory_ui/item_popup/item_popup.rs`](../../src/ui/inventory_ui/item_popup/item_popup.rs)).
   Inventory and equipment observers handle requests;

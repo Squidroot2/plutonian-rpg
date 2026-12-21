@@ -41,6 +41,9 @@ pub(crate) struct ProjectedRest {
     /// Points newly granted by the projected gain, for the one celebration
     /// a rest-earned level gets at commit.
     pub(crate) points_earned: u32,
+    /// Skill points newly granted by the projected gain, reported
+    /// separately from the attribute points in that one celebration.
+    pub(crate) skill_points_earned: u32,
 }
 
 pub(crate) fn project_rest(
@@ -54,9 +57,13 @@ pub(crate) fn project_rest(
     let mut progress = *progress;
     let mut xp_earned = 0;
     let mut points_earned = 0;
+    let mut skill_points_earned = 0;
     if Experience::required(progress.level).is_some() {
+        let previous_level = progress.level;
         xp_earned = journal.pending_completion_xp();
         points_earned = experience.gain(xp_earned, &mut progress);
+        skill_points_earned = crate::skills::earned_skill_points(progress.level)
+            .saturating_sub(crate::skills::earned_skill_points(previous_level));
     }
     ProjectedRest {
         journal,
@@ -64,6 +71,7 @@ pub(crate) fn project_rest(
         progress,
         xp_earned,
         points_earned,
+        skill_points_earned,
     }
 }
 
@@ -127,6 +135,7 @@ fn apply_projected_rest(
             player,
             level: projected.progress.level,
             points: projected.points_earned,
+            skill_points: projected.skill_points_earned,
             from_rest: true,
         });
     }
@@ -795,6 +804,7 @@ pub(crate) fn reset_session(world: &mut World) {
     world.insert_resource(SaveNotice::default());
     world.insert_resource(ExperienceNotice::default());
     world.insert_resource(PlayerMenu::default());
+    world.insert_resource(crate::attributes::CharacterInspection::default());
     world.insert_resource(InventoryUiState::default());
     world.insert_resource(QuestSelection::default());
     world.insert_resource(QuestSubtab::default());

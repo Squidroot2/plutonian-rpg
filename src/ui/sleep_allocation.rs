@@ -1503,7 +1503,7 @@ fn sync_orbit_view_state(
     let handles_keyboard = accepts_pointer
         && session.focus == AllocationFocus::SkillGraph
         && !allocation.focused_skill_graph_this_frame;
-    if view.accepts_input() != accepts_pointer || view.handles_keyboard() != handles_keyboard {
+    if view.input() != (accepts_pointer, handles_keyboard) {
         view.set_input(accepts_pointer, handles_keyboard);
     }
 
@@ -4196,11 +4196,18 @@ mod tests {
 
     fn orbit_node_button(app: &mut App, target: OrbitTarget) -> Entity {
         use crate::ui::orbit_ui::OrbitNodeButton;
+        let view_entity = app
+            .world_mut()
+            .query_filtered::<Entity, With<AllocationOrbitView>>()
+            .single(app.world())
+            .expect("allocation orbit view");
         let world = app.world_mut();
         world
             .query::<(Entity, &OrbitNodeButton)>()
             .iter(world)
-            .find_map(|(entity, button)| (button.target == target).then_some(entity))
+            .find_map(|(entity, button)| {
+                (button.view == view_entity && button.target == target).then_some(entity)
+            })
             .unwrap_or_else(|| panic!("missing OrbitNodeButton for {target:?}"))
     }
 
@@ -4219,8 +4226,9 @@ mod tests {
             .expect("allocation orbit view");
         let canvas_entity = app
             .world_mut()
-            .query_filtered::<Entity, With<OrbitGraphCanvas>>()
-            .single(app.world())
+            .query::<(Entity, &OrbitGraphCanvas)>()
+            .iter(app.world())
+            .find_map(|(entity, canvas)| (canvas.view == view_entity).then_some(entity))
             .expect("allocation orbit canvas");
         app.world_mut()
             .entity_mut(view_entity)

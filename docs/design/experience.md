@@ -56,8 +56,9 @@ they become spendable at the next successful sleep
 The banner therefore reports the points newly earned by that award —
 distinct from the banked balances the Character tab shows —
 and directs the player to rest at a bed to spend them,
-unless every attribute is already at maximum rank,
-where it explains the cap instead.
+unless every attribute is already at maximum rank
+and no skill points remain banked,
+where it instead explains the attribute cap.
 A level earned by resting still celebrates and reports its new points,
 but directs the player nowhere:
 that night already offered the spending,

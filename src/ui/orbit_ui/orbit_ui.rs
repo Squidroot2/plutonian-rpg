@@ -180,10 +180,6 @@ impl OrbitView {
     /// losing its selection or scroll state. Embedding menus flip this as
     /// their page becomes active or inactive (#797, #798); the keyboard and
     /// pointer handlers read the flags on every input.
-    #[allow(
-        dead_code,
-        reason = "toggled at runtime by embedding menus in #797 and #798; exercised by tests ahead of those callers"
-    )]
     pub(crate) fn set_input(&mut self, accepts_input: bool, handles_keyboard: bool) {
         if self.accepts_input != accepts_input || self.handles_keyboard != handles_keyboard {
             self.accepts_input = accepts_input;
@@ -191,16 +187,14 @@ impl OrbitView {
         }
     }
 
-    pub(crate) fn accepts_input(&self) -> bool {
-        self.accepts_input
-    }
-
-    pub(crate) fn handles_keyboard(&self) -> bool {
-        self.handles_keyboard
-    }
-
     pub(crate) fn data(&self) -> &OrbitViewData {
         &self.data
+    }
+
+    /// Current `(accepts_input, handles_keyboard)` routing flags, so an
+    /// embedding menu can skip a redundant [`Self::set_input`] write.
+    pub(crate) fn input(&self) -> (bool, bool) {
+        (self.accepts_input, self.handles_keyboard)
     }
 
     pub(crate) fn selected(&self) -> OrbitTarget {
@@ -212,6 +206,8 @@ impl OrbitView {
         self.revision
     }
 
+    /// Replace the displayed snapshot when it differs, preserving the
+    /// current selection and input routing.
     pub(crate) fn set_data(&mut self, data: OrbitViewData) {
         if self.data != data {
             self.data = data;
@@ -702,7 +698,7 @@ fn read_orbit_direction(
     }
 }
 
-fn navigate_orbit_views(
+pub(crate) fn navigate_orbit_views(
     catalog: Res<Skills>,
     keys: Option<Res<ButtonInput<KeyCode>>>,
     bindings: Option<Res<Keybinds>>,

@@ -157,7 +157,12 @@ impl ExperienceNotice {
 pub(crate) struct LevelGained {
     pub(crate) player: Entity,
     pub(crate) level: Level,
+    /// Attribute points newly earned by this award, distinct from the
+    /// total banked balance the Character tab shows.
     pub(crate) points: u32,
+    /// Skill points newly earned by this award: one per even level newly
+    /// reached, so an award crossing only odd levels earns none.
+    pub(crate) skill_points: u32,
     /// Whether a rest committed this gain. That night already offered
     /// allocation, so the celebration must not direct a second rest.
     pub(crate) from_rest: bool,
@@ -291,10 +296,13 @@ fn award_experience(
         let previous_level = progress.level;
         let points = xp.gain(earned, &mut progress);
         if progress.level > previous_level {
+            let skill_points = crate::skills::earned_skill_points(progress.level)
+                .saturating_sub(crate::skills::earned_skill_points(previous_level));
             commands.trigger(LevelGained {
                 player,
                 level: progress.level,
                 points,
+                skill_points,
                 from_rest: false,
             });
         }
@@ -535,8 +543,46 @@ mod tests {
                 player,
                 level: reached,
                 points,
+                skill_points: crate::skills::earned_skill_points(reached)
+                    .saturating_sub(crate::skills::earned_skill_points(Level::FIRST)),
                 from_rest: false,
             }],
+        );
+
+        // A second award from level 3 to level 6 crosses two even levels
+        // in one award and still celebrates exactly once.
+        let level6 = Level::new(6).expect("valid final level");
+        let award = Experience::required(reached).expect("level three has a threshold")
+            + Experience::required(Level::new(4).expect("valid level"))
+                .expect("level four has a threshold")
+            + Experience::required(Level::new(5).expect("valid level"))
+                .expect("level five has a threshold");
+        let award = u16::try_from(award).expect("three early thresholds fit in a combat reward");
+        let world = app.world_mut();
+        let enemy = world
+            .spawn((Health::new(1.0), ExperienceReward::new(award)))
+            .id();
+        hit(world, player, enemy, 1);
+        app.update();
+        app.update();
+        let mut expected6 = expected;
+        let points6 = expected6.advance_to(level6);
+        assert_eq!(
+            app.world().get::<CharacterProgress>(player),
+            Some(&expected6)
+        );
+        let gains = &app.world().resource::<Gains>().0;
+        assert_eq!(gains.len(), 2, "one celebration per award, got {gains:?}");
+        assert_eq!(
+            gains[1],
+            LevelGained {
+                player,
+                level: level6,
+                points: points6,
+                skill_points: crate::skills::earned_skill_points(level6)
+                    .saturating_sub(crate::skills::earned_skill_points(reached)),
+                from_rest: false,
+            }
         );
     }
 

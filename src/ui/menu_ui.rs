@@ -314,7 +314,9 @@ pub(crate) fn wide_panel() -> impl Bundle {
     )
 }
 
-fn setup(mut commands: Commands) {
+fn setup(mut commands: Commands, bindings: Option<Res<Keybinds>>) {
+    let default_bindings = Keybinds::default();
+    let bindings = bindings.as_deref().unwrap_or(&default_bindings);
     commands
         .spawn((
             PlayerMenuScreen,
@@ -380,7 +382,9 @@ fn setup(mut commands: Commands) {
                                 MenuTab::Quest => quest_ui::spawn(page),
                                 MenuTab::Inventory => inventory_ui::spawn(page),
                                 MenuTab::Equipment => inventory_ui::spawn_equipment(page),
-                                MenuTab::Character => crate::attributes::spawn_character(page),
+                                MenuTab::Character => {
+                                    crate::attributes::spawn_character(page, bindings)
+                                }
                                 MenuTab::Powers => powers_ui::spawn(page),
                                 MenuTab::Map => map_ui::spawn(page),
                             });
