@@ -874,6 +874,34 @@ fn footing_sprint_jump_wide_end(app: &mut App) {
         "sprint first pressed in the air must not credit the wide jump"
     );
     return_to_wide_runup(app, MIN_SHELF_Y_M);
+    // Isolated exhausted takeoff: placed near the lip with the pool
+    // emptied, holding sprint cannot fund a sprint gait or the jump
+    // itself, so the attempt falls short and credits nothing.
+    place_player(
+        app,
+        Vec3::new(
+            -34.5,
+            crate::world::training_ground::shelf_height_at_z(WIDE_CROSSING.centerline_z)
+                + crate::player::PLAYER_GROUND_OFFSET
+                + 0.05,
+            WIDE_CROSSING.centerline_z,
+        ),
+    );
+    app.world_mut()
+        .actor_data_mut::<crate::player::Stamina>()
+        .set_current(0.0);
+    prepare_jump_gait(app, JumpGait::Sprint, false);
+    let exhausted_miss = jump_from_current_position(app, -33.7, east, JumpGait::Sprint);
+    assert_fissure_landing(
+        "sprint held at the takeoff with an empty stamina pool",
+        exhausted_miss,
+        FallsToCatchFloor(WIDE_CROSSING.gap),
+    );
+    assert!(
+        footing_expects(app, QuestAction::SprintJumpedWideFissure),
+        "a takeoff the pool cannot fund must not credit the wide jump"
+    );
+    return_to_wide_runup(app, MIN_SHELF_Y_M);
     prepare_jump_gait(app, JumpGait::Sprint, false);
     let wide_land = jump_from_current_position(app, -33.7, east, JumpGait::Sprint);
     assert_fissure_landing(

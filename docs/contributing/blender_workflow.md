@@ -325,7 +325,9 @@ All positions below are Bevy world coordinates in metres on the Surface `Ice she
   without encroaching on the Barracks, Family home, Workshop, caravan road, North Trail, or Worm Nest south ridge.
   Orren's drill also credits grounded practice zones around the beacon tower and the practice dummy,
   plus arrival in this yard;
-  those zones share the training ground's Rust bounds in [`src/world/training_ground.rs`](../../src/world/training_ground.rs).
+  those are separate named rects in the same Rust module as the crossing bounds,
+  [`src/world/training_ground.rs`](../../src/world/training_ground.rs),
+  not Blender-authored fixtures.
 - **Widening ice fissure** (carved cleanly out of both top and bottom faces of `Ice shelf` in `art/outpost.blend` and `art/outpost_collision.blend`, with vertical two-strata walls `2.55 m` deep and a flat catch floor from `Z = -30.0` to `-15.6`):
   shared Rust crossing bounds live in [`src/world/training_ground.rs`](../../src/world/training_ground.rs).
   - **Narrow crossing (south, westbound, `NARROW_CROSSING`)**:

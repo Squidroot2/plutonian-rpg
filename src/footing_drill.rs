@@ -71,9 +71,9 @@ struct FootingSample {
     dodge_active: bool,
     velocity: Vec3,
     /// The player is on the campaign Surface, alive, and the guards are
-    /// friendly. The shared alarm is read directly, not only through the
-    /// journal mirror, so a landing in the fixed step before the same
-    /// frame's hostility sync still cannot credit a failed drill.
+    /// friendly. The shared alarm is read directly as well as through
+    /// the journal mirror, so an attempt drops on the alarm itself
+    /// rather than only once the mirror has settled.
     context_active: bool,
 }
 
@@ -272,7 +272,7 @@ fn clear_tracker(mut tracker: ResMut<FootingDrillTracker>) {
 /// exercise it completed. Runs after `player::movement` in `FixedUpdate`,
 /// so same-frame `Update` journal reactions (guard hostility, experience,
 /// bed-save capture) already see the credit, while the shared alarm is
-/// also sampled directly so a landing cannot outrun a same-frame failure.
+/// also sampled directly, so an attempt drops on the alarm itself.
 fn credit_footing_drill(
     layout: Res<WorldLayout>,
     security: Option<Res<OutpostSecurity>>,
@@ -363,7 +363,7 @@ mod tests {
         sample
     }
 
-    /// Grounded samples stepping `step_m` along `heading` from `start`.
+    /// Grounded samples stepping 0.2 m along `heading` from `start`.
     fn strides(start: Vec2, heading: Vec2, count: usize, pace: Pace) -> Vec<FootingSample> {
         // Grounded samples stepping 0.2 m along `heading` from `start`.
         let mut samples = Vec::with_capacity(count);
@@ -435,12 +435,13 @@ mod tests {
     }
 
     #[test]
-    fn practice_zones_hold_their_landmarks_without_overlapping_each_other() {
+    fn practice_zones_hold_their_landmarks() {
         let layout = WorldLayout::Campaign;
         // Zone centers and landmark points are relationships, not tuned
         // coordinates: the beacon and dummy anchors must sit inside the
-        // zones named for them, and the run and sprint zones must keep
-        // the wrong gait at the wrong landmark from crediting.
+        // zones named for them and outside each other's zones. The two
+        // zones share one boundary line, which is harmless because the
+        // expected action selects the zone each tick.
         assert!(BEACON_PRACTICE_ZONE.contains_xz(layout.beacon().xz()));
         assert!(DUMMY_PRACTICE_ZONE.contains_xz(layout.dummy().xz()));
         assert!(!BEACON_PRACTICE_ZONE.contains_xz(layout.dummy().xz()));
@@ -571,23 +572,12 @@ mod tests {
         ]
     }
 
-    fn crossing_footing_cases() -> Vec<FootingCase> {
-        use QuestAction::{JumpedNarrowFissure, SprintJumpedWideFissure};
+    fn narrow_crossing_footing_cases() -> Vec<FootingCase> {
+        use QuestAction::JumpedNarrowFissure;
 
-        let beacon_edge = Vec2::new(
-            BEACON_PRACTICE_ZONE.min_x + 0.4,
-            BEACON_PRACTICE_ZONE.center().y,
-        );
-        let dummy_edge = Vec2::new(
-            DUMMY_PRACTICE_ZONE.min_x + 0.4,
-            DUMMY_PRACTICE_ZONE.center().y,
-        );
         let narrow_takeoff = NARROW_CROSSING.takeoff.center();
         let narrow_gap = NARROW_CROSSING.gap.center();
         let narrow_landing = NARROW_CROSSING.landing.center();
-        let wide_takeoff = WIDE_CROSSING.takeoff.center();
-        let wide_gap = WIDE_CROSSING.gap.center();
-        let wide_landing = WIDE_CROSSING.landing.center();
 
         // Each row: label, current step, samples, actions that must credit.
         vec![
@@ -617,6 +607,51 @@ mod tests {
                 jump_sequence(narrow_landing, 2.5, Pace::Walk, narrow_takeoff),
                 vec![],
             ),
+            (
+                "leaping away from the crossing with the takeoff inside its zone earns nothing",
+                Some(JumpedNarrowFissure),
+                [
+                    vec![
+                        grounded(narrow_takeoff, Pace::Walk),
+                        airborne(
+                            narrow_takeoff + Vec2::X * 0.1,
+                            Pace::Walk,
+                            Vec3::new(2.5, 4.5, 0.0),
+                        ),
+                    ],
+                    airborne_path(
+                        narrow_takeoff + Vec2::X * 0.1,
+                        narrow_landing,
+                        Pace::Walk,
+                        -2.5,
+                    ),
+                    vec![grounded(narrow_landing, Pace::Walk)],
+                ]
+                .concat(),
+                vec![],
+            ),
+        ]
+    }
+
+    fn wide_crossing_footing_cases() -> Vec<FootingCase> {
+        use QuestAction::SprintJumpedWideFissure;
+
+        let beacon_edge = Vec2::new(
+            BEACON_PRACTICE_ZONE.min_x + 0.4,
+            BEACON_PRACTICE_ZONE.center().y,
+        );
+        let dummy_edge = Vec2::new(
+            DUMMY_PRACTICE_ZONE.min_x + 0.4,
+            DUMMY_PRACTICE_ZONE.center().y,
+        );
+        let narrow_takeoff = NARROW_CROSSING.takeoff.center();
+        let narrow_landing = NARROW_CROSSING.landing.center();
+        let wide_takeoff = WIDE_CROSSING.takeoff.center();
+        let wide_gap = WIDE_CROSSING.gap.center();
+        let wide_landing = WIDE_CROSSING.landing.center();
+
+        // Each row: label, current step, samples, actions that must credit.
+        vec![
             (
                 "walking around the wide end without jumping earns nothing",
                 Some(SprintJumpedWideFissure),
@@ -662,6 +697,21 @@ mod tests {
                 vec![SprintJumpedWideFissure],
             ),
             (
+                "a mid-jump teleport discards the wide attempt before the landing",
+                Some(SprintJumpedWideFissure),
+                vec![
+                    grounded(wide_takeoff, Pace::Sprint),
+                    airborne(
+                        wide_takeoff + Vec2::X * 0.2,
+                        Pace::Sprint,
+                        Vec3::new(8.4, 4.5, 0.0),
+                    ),
+                    airborne(wide_landing, Pace::Walk, Vec3::new(8.4, -1.0, 0.0)),
+                    grounded(wide_landing, Pace::Walk),
+                ],
+                vec![],
+            ),
+            (
                 "going hostile mid-jump discards the wide attempt",
                 Some(SprintJumpedWideFissure),
                 vec![
@@ -703,6 +753,13 @@ mod tests {
                 vec![],
             ),
         ]
+    }
+
+    fn crossing_footing_cases() -> Vec<FootingCase> {
+        narrow_crossing_footing_cases()
+            .into_iter()
+            .chain(wide_crossing_footing_cases())
+            .collect()
     }
 
     #[test]

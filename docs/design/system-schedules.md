@@ -162,13 +162,13 @@ and advances shared `CorpseDrop` falls after `CombatSystems::Resolve` ([`src/ene
   homeward animation follows shared ground movement and precedes fleeing-actor movement ([`src/crossing/village.rs`](../../src/crossing/village.rs)),
   which also follows player movement ([`src/nemi/nemi.rs`](../../src/nemi/nemi.rs)).
 - `CombatPlugin` schedules protection, health/uumma recovery, recovery-wait timers, and corpse expiration on the fixed clock ([`src/combat.rs`](../../src/combat.rs)).
-  Orren's *Find Your Footing* crediting runs in `FixedUpdate` after player movement ([`src/footing_drill.rs`](../../src/footing_drill.rs)):
+- Orren's *Find Your Footing* crediting runs in `FixedUpdate` after player movement ([`src/footing_drill.rs`](../../src/footing_drill.rs)):
   each tick it reads the gait, grounded state, dodge state, and position movement just published,
   and records the journal action when the tick completes the current exercise.
   A landing therefore credits before the same frame's `Update` journal reactions and bed-save capture see the journal,
   while the attempt state itself is transient and is dropped on a miss, a transfer, a load, death, or guard hostility —
-  the shared `OutpostSecurity` alarm is sampled directly,
-  so a landing in the fixed step cannot outrun a hostility failure the same frame's `Update` sync has not applied yet.
+  the shared `OutpostSecurity` alarm is sampled directly alongside the journal mirror,
+  so an attempt drops on the alarm itself.
   All fixed-step work above is gated on `Playing`.
   Open dialogue pauses enemy planning/movement, guard planning, homeward movement (idling homeward gait), and combat timers.
 
