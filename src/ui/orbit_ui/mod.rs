@@ -1,12 +1,17 @@
 mod layout;
 mod model;
 mod orbit_ui;
-#[cfg(feature = "smoke")]
-pub(crate) use model::{OrbitNodeState, OrbitTarget, OrbitViewData};
+pub(crate) use model::OrbitViewData;
+#[cfg(any(test, feature = "smoke"))]
+pub(crate) use model::{OrbitNodeState, OrbitTarget};
 pub(crate) use orbit_ui::OrbitUiPlugin;
-#[cfg(feature = "smoke")]
+#[cfg(any(test, feature = "smoke"))]
+#[allow(
+    unused_imports,
+    reason = "each marker is consumed by either the smoke drivers or the unit tests, never both"
+)]
 pub(crate) use orbit_ui::{
     OrbitBody, OrbitBranchLabel, OrbitDetailField, OrbitDetailPane, OrbitDrawbackLine,
-    OrbitGraphCanvas, OrbitNodeButton, OrbitNodeVisualState, OrbitRankPip, OrbitView,
-    spawn_orbit_view,
+    OrbitGraphCanvas, OrbitNodeButton, OrbitNodeVisualState, OrbitRankPip,
 };
+pub(crate) use orbit_ui::{OrbitView, navigate_orbit_views, spawn_orbit_view};

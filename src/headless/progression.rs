@@ -771,6 +771,7 @@ fn retry_rest_spending_all_points(
     baseline_ranks: &AttributeRanks,
     expected_xp: Experience,
     expected_progress: CharacterProgress,
+    prior_level: Level,
     reward: u64,
     prior_day: u32,
 ) -> (AttributeRanks, CharacterProgress, u32) {
@@ -847,6 +848,12 @@ fn retry_rest_spending_all_points(
     assert_eq!(gains.len(), 1);
     assert_eq!(gains[0].level, expected_progress.level);
     assert_eq!(gains[0].points, expected_progress.unspent);
+    assert_eq!(
+        gains[0].skill_points,
+        crate::skills::earned_skill_points(expected_progress.level)
+            .saturating_sub(crate::skills::earned_skill_points(prior_level)),
+        "the rest celebration must report skill points newly earned that night"
+    );
     assert!(gains[0].from_rest);
     let rest_banner = banner_texts(app);
     assert!(
@@ -963,6 +970,7 @@ fn leveling_rest_awards_once_handles_failed_save_and_skips_second_allocation_scr
         &baseline_ranks,
         expected_xp,
         expected_progress,
+        staged_progress.level,
         reward,
         prior_day,
     );
