@@ -446,9 +446,11 @@ For Map tab work, capture only the map views:
 cargo run --locked --bin plutonian-shots --features smoke -- --map --out /tmp/plutonian-map-shots
 ```
 
-This writes `map-fresh.png` (Nivalis only),
-`map-partly-explored.png` (Hushcap Caverns and the latest-discovery label),
-and `map-relay-loaded.png` (the interior pin after loading the golden Relay checkpoint).
+This writes `map-fresh.png` (Nivalis only, `Pluna · Day 1`),
+`map-partly-explored.png` (Hushcap Caverns, the latest-discovery label, and `Kerros · Day 10`),
+`map-partly-explored-compact.png` (the same surface view at `640×704`),
+`map-relay-loaded.png` (the interior pin and restored `Pluna · Day 1` after loading the golden Relay checkpoint),
+and `map-relay-loaded-compact.png` (the interior view at `640×704`).
 Use the PNGs to review layout and compare changes.
 
 For Crystal Bolt work, capture a Mystic casting in Nivalis with the normal follow camera:

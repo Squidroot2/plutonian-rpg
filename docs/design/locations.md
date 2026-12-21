@@ -172,9 +172,11 @@ This design makes the landmarks themselves load-bearing: the world needs
 distinctive ones for the scheme to work. The glowing-mushroom landmark
 (issue #25) is worth more than decoration under this design.
 
-The map tab is also the natural home for the day counter from issue
-#232 (six named days, visible somewhere in the player menu) — that is a
-connection to note, not part of this design.
+The map tab also shows the live date from the six-day Plutonian week
+(for example `Pluna · Day 1` or `Kerros · Day 10`),
+alongside all six weekday names in order with the current day highlighted.
+That display is derived from the same shared conversion used for the active clock and saved snapshots,
+without changing the underlying zero-based day counter or save format.
 
 ## Discovery, presentation, and saves
 

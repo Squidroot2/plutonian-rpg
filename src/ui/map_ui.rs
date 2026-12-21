@@ -7,9 +7,11 @@ use crate::{
     content::{LandmarkKind, LocationDefinition, Locations},
     experience::{DiscoveredLocations, LastDiscovery},
     player::Player,
+    save::{PlutonianDate, RespawnClock, Weekday},
     world::Area,
 };
 use bevy::prelude::*;
+use strum::VariantArray;
 
 const CHART: Color = Color::srgb(0.035, 0.078, 0.102);
 const RULE: Color = Color::srgb(0.21, 0.35, 0.41);
@@ -18,10 +20,17 @@ const HATCH: Color = Color::srgb(0.87, 0.64, 0.94);
 const ESCARPMENT: Color = Color::srgb(0.34, 0.53, 0.61);
 const ESCARPMENT_WIDTH_PX: f32 = 2.0;
 const PIN: Color = Color::srgb(0.88, 0.96, 1.0);
+const INACTIVE_WEEKDAY_TEXT: Color = Color::srgb(0.62, 0.72, 0.78);
 const CHART_INSET_PX: Vec2 = Vec2::new(30.0, 22.0);
 const LABEL_WIDTH_PX: f32 = 128.0;
 const LABEL_GAP_PX: f32 = 12.0;
 const LABEL_HEIGHT_PX: f32 = 18.0;
+
+#[derive(Component)]
+pub(crate) struct DateText;
+
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct WeekdayChip(pub(crate) Weekday);
 
 #[derive(Component)]
 pub(super) struct SurfaceSheet;
@@ -57,6 +66,7 @@ pub(super) fn spawn(page: &mut ChildSpawnerCommands) {
                 header.spawn((Text::new("SURFACE SHEET"), text_style(14.0)));
                 header.spawn((Text::new("N"), text_style(14.0)));
             });
+        spawn_calendar(panel);
         panel.spawn((
             SurfaceSheet,
             Node {
@@ -102,16 +112,122 @@ pub(super) fn spawn(page: &mut ChildSpawnerCommands) {
         });
 }
 
+fn styled_text(size: f32, color: Color) -> (TextFont, TextColor) {
+    (text_style(size).0, TextColor(color))
+}
+
+fn spawn_calendar(panel: &mut ChildSpawnerCommands) {
+    panel
+        .spawn((
+            Node {
+                padding: UiRect::axes(px(12), px(6)),
+                column_gap: px(12),
+                row_gap: px(6),
+                justify_content: JustifyContent::SpaceBetween,
+                align_items: AlignItems::Center,
+                flex_wrap: FlexWrap::Wrap,
+                flex_shrink: 0.0,
+                border: UiRect::bottom(px(1)),
+                ..default()
+            },
+            BackgroundColor(menu_ui::PANE),
+            BorderColor::all(RULE),
+        ))
+        .with_children(|calendar| {
+            calendar.spawn((DateText, Text::default(), styled_text(15.0, PIN)));
+            calendar
+                .spawn(Node {
+                    column_gap: px(4),
+                    row_gap: px(4),
+                    flex_wrap: FlexWrap::Wrap,
+                    align_items: AlignItems::Center,
+                    ..default()
+                })
+                .with_children(|strip| {
+                    for &weekday in Weekday::VARIANTS {
+                        strip
+                            .spawn((
+                                WeekdayChip(weekday),
+                                Node {
+                                    padding: UiRect::axes(px(6), px(2)),
+                                    border: UiRect::all(px(1)),
+                                    border_radius: BorderRadius::all(px(3)),
+                                    flex_shrink: 0.0,
+                                    ..default()
+                                },
+                                BackgroundColor(menu_ui::IDLE),
+                                BorderColor::all(menu_ui::MENU_IDLE_BORDER),
+                            ))
+                            .with_child((
+                                Text::new(weekday.name()),
+                                styled_text(12.0, INACTIVE_WEEKDAY_TEXT),
+                                Pickable::IGNORE,
+                            ));
+                    }
+                });
+        });
+}
+
+fn refresh_calendar(
+    day: u32,
+    date_text: &mut Mut<Text>,
+    weekdays: &mut Query<(
+        &WeekdayChip,
+        &mut BackgroundColor,
+        &mut BorderColor,
+        &Children,
+    )>,
+    labels: &mut Query<&mut TextColor>,
+) {
+    let date = PlutonianDate::from_day(day);
+    date_text.set_if_neq(Text::new(date.to_string()));
+    for (chip, mut background, mut border, children) in weekdays {
+        let active = chip.0 == date.weekday;
+        let (fill, outline, ink) = if active {
+            (
+                menu_ui::SELECTED,
+                menu_ui::MENU_SELECTED_BORDER,
+                Color::WHITE,
+            )
+        } else {
+            (
+                menu_ui::IDLE,
+                menu_ui::MENU_IDLE_BORDER,
+                INACTIVE_WEEKDAY_TEXT,
+            )
+        };
+        background.set_if_neq(BackgroundColor(fill));
+        border.set_if_neq(BorderColor::all(outline));
+        for child in children.iter() {
+            if let Ok(mut color) = labels.get_mut(child) {
+                color.set_if_neq(TextColor(ink));
+            }
+        }
+    }
+}
+
 pub(super) fn refresh(
     menu: Res<PlayerMenu>,
+    clock: Res<RespawnClock>,
     locations: Option<Res<Locations>>,
     player: Query<(Ref<DiscoveredLocations>, Ref<LastDiscovery>), With<Player>>,
     sheet: Single<(Entity, &ComputedNode), With<SurfaceSheet>>,
     interior: Single<Entity, With<InteriorPins>>,
-    mut last_text: Single<&mut Text, With<LastDiscoveredText>>,
+    mut date_text: Single<&mut Text, (With<DateText>, Without<LastDiscoveredText>)>,
+    mut weekdays: Query<(
+        &WeekdayChip,
+        &mut BackgroundColor,
+        &mut BorderColor,
+        &Children,
+    )>,
+    mut labels: Query<&mut TextColor>,
+    mut last_text: Single<&mut Text, (With<LastDiscoveredText>, Without<DateText>)>,
     mut last_size: Local<Vec2>,
     mut commands: Commands,
 ) {
+    if menu.is_changed() || clock.is_changed() {
+        refresh_calendar(clock.day(), &mut date_text, &mut weekdays, &mut labels);
+    }
     let Some(locations) = locations else {
         return;
     };
@@ -389,6 +505,7 @@ mod tests {
         let mut app = App::new();
         app.insert_resource(locations)
             .init_resource::<PlayerMenu>()
+            .init_resource::<RespawnClock>()
             .add_systems(Update, refresh);
         let world = app.world_mut();
         world.resource_mut::<PlayerMenu>().show(MenuTab::Map);
@@ -405,10 +522,16 @@ mod tests {
             .id();
         let interior = world.spawn(InteriorPins).id();
         let anchor = world.spawn((LastDiscoveredText, Text::default())).id();
+        let date_entity = spawn_calendar_fixture(world);
         app.update();
         let world = app.world_mut();
         assert_sheet(world, sheet, &[]);
         assert_eq!(text_in(world, interior), ["No discoveries"]);
+        assert_eq!(
+            world.get::<Text>(date_entity).expect("date").0,
+            "Pluna · Day 1"
+        );
+        assert_eq!(highlighted_weekdays(world), vec![Weekday::Pluna]);
 
         let mut discovery = world
             .get_mut::<DiscoveredLocations>(player)
@@ -479,5 +602,71 @@ mod tests {
             .iter_descendants::<Children>(root)
             .filter(|&entity| world.get::<Glyph>(entity) == Some(&glyph))
             .count()
+    }
+
+    fn spawn_calendar_fixture(world: &mut World) -> Entity {
+        let date = world.spawn((DateText, Text::default())).id();
+        for &weekday in Weekday::VARIANTS {
+            world
+                .spawn((
+                    WeekdayChip(weekday),
+                    BackgroundColor(menu_ui::IDLE),
+                    BorderColor::all(menu_ui::MENU_IDLE_BORDER),
+                ))
+                .with_child((Text::new(weekday.name()), TextColor(INACTIVE_WEEKDAY_TEXT)));
+        }
+        date
+    }
+
+    fn highlighted_weekdays(world: &mut World) -> Vec<Weekday> {
+        world
+            .query::<(&WeekdayChip, &BackgroundColor, &BorderColor)>()
+            .iter(world)
+            .filter(|(_, bg, border)| {
+                bg.0 == menu_ui::SELECTED
+                    && **border == BorderColor::all(menu_ui::MENU_SELECTED_BORDER)
+            })
+            .map(|(chip, _, _)| chip.0)
+            .collect()
+    }
+
+    #[test]
+    fn six_day_week_rolls_over_and_widens_max_stored_day() {
+        let expected_names = ["Pluna", "Chara", "Stygia", "Kerros", "Nix", "Hydra"];
+        let actual_names: Vec<_> = Weekday::VARIANTS.iter().map(|day| day.name()).collect();
+        assert_eq!(actual_names, expected_names);
+
+        let mut app = App::new();
+        app.init_resource::<PlayerMenu>()
+            .init_resource::<RespawnClock>()
+            .add_systems(Update, refresh);
+        let world = app.world_mut();
+        world.resource_mut::<PlayerMenu>().show(MenuTab::Map);
+        world.spawn((SurfaceSheet, ComputedNode::default()));
+        world.spawn(InteriorPins);
+        world.spawn((LastDiscoveredText, Text::default()));
+        let date_entity = spawn_calendar_fixture(world);
+
+        for (day, weekday, label) in [
+            (0, Weekday::Pluna, "Pluna · Day 1"),
+            (1, Weekday::Chara, "Chara · Day 2"),
+            (2, Weekday::Stygia, "Stygia · Day 3"),
+            (3, Weekday::Kerros, "Kerros · Day 4"),
+            (4, Weekday::Nix, "Nix · Day 5"),
+            (5, Weekday::Hydra, "Hydra · Day 6"),
+            (6, Weekday::Pluna, "Pluna · Day 7"),
+            (9, Weekday::Kerros, "Kerros · Day 10"),
+            (u32::MAX, Weekday::Kerros, "Kerros · Day 4294967296"),
+        ] {
+            let date = PlutonianDate::from_day(day);
+            assert_eq!(date.weekday, weekday);
+            assert_eq!(date.day_number, u64::from(day) + 1);
+            assert_eq!(date.to_string(), label);
+
+            app.world_mut().resource_mut::<RespawnClock>().set_day(day);
+            app.update();
+            assert_eq!(app.world().get::<Text>(date_entity).expect("date").0, label);
+            assert_eq!(highlighted_weekdays(app.world_mut()), vec![weekday]);
+        }
     }
 }

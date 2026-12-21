@@ -1,5 +1,61 @@
 use super::*;
 
+/// Days in the Plutonian week, in fixed order.
+///
+/// Named after Pluto and its five moons. Every weekday has equal standing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, VariantArray)]
+pub(crate) enum Weekday {
+    Pluna,
+    Chara,
+    Stygia,
+    Kerros,
+    Nix,
+    Hydra,
+}
+
+impl Weekday {
+    pub(crate) const fn name(self) -> &'static str {
+        match self {
+            Self::Pluna => "Pluna",
+            Self::Chara => "Chara",
+            Self::Stygia => "Stygia",
+            Self::Kerros => "Kerros",
+            Self::Nix => "Nix",
+            Self::Hydra => "Hydra",
+        }
+    }
+
+    pub(crate) fn from_day(day: u32) -> Self {
+        let count = u32::try_from(Self::VARIANTS.len()).expect("weekday count fits in u32");
+        let index = usize::try_from(day % count).expect("weekday index fits in usize");
+        Self::VARIANTS[index]
+    }
+}
+
+/// Calendar date derived from a zero-based stored game day
+/// (`RespawnClock::day()` or `SavedWorld.day`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct PlutonianDate {
+    pub(crate) weekday: Weekday,
+    /// One-based day count across weeks, widened so `u32::MAX` never overflows.
+    pub(crate) day_number: u64,
+}
+
+impl PlutonianDate {
+    pub(crate) fn from_day(day: u32) -> Self {
+        Self {
+            weekday: Weekday::from_day(day),
+            day_number: u64::from(day) + 1,
+        }
+    }
+}
+
+impl std::fmt::Display for PlutonianDate {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} · Day {}", self.weekday.name(), self.day_number)
+    }
+}
+
 /// The active run's clock, distinct from the checkpoint until the next save.
 #[derive(Resource, Clone, Default)]
 pub(crate) struct RespawnClock {
@@ -25,6 +81,11 @@ impl RespawnClock {
 
     pub(crate) fn day(&self) -> u32 {
         self.day
+    }
+
+    #[cfg(any(test, feature = "smoke"))]
+    pub(crate) fn set_day(&mut self, day: u32) {
+        self.day = day;
     }
 
     pub(crate) fn auditor_meeting_day(&self) -> Option<u32> {

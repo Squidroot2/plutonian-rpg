@@ -151,7 +151,7 @@ struct Page(MenuTab);
 struct ScrollPane(MenuTab);
 
 pub(crate) const PANEL: Color = Color::srgb(0.025, 0.055, 0.075);
-const PANE: Color = Color::srgb(0.018, 0.038, 0.052);
+pub(crate) const PANE: Color = Color::srgb(0.018, 0.038, 0.052);
 pub(crate) const BUTTON: Color = Color::srgb(0.055, 0.105, 0.14);
 pub(crate) const SELECTED: Color = Color::srgb(0.11, 0.26, 0.31);
 pub(crate) const IDLE: Color = Color::srgb(0.04, 0.08, 0.13);
