@@ -41,6 +41,13 @@ Attach these lights to the imported fixtures so the glow follows the glass when 
 Keep their ranges short and reserve shadow maps for the main directional light.
 
 Favor simple, mostly matte material regions and readable value changes across facets.
+Let polished clasps and blades catch narrow highlights as the player turns,
+while woven fabric and basalt scatter the light.
+Exposed ice picks up the color of nearby lamps,
+but frost breaks up the reflection so the trail stays readable.
+The [Nivalis and trail views](images/surface-roughness.jpg) and [shortsword views](images/shortsword-roughness.jpg)
+compare the original finish on the left with material-specific roughness on the right.
+
 Suggest wear through construction and selective color variation rather than covering every surface with scratches or texture.
 Darkness should create atmosphere while preserving enough separation to read paths, obstacles, characters and gameplay cues.
 Judge colors under the actual in-game lighting, not only in a neutral modeling viewport.

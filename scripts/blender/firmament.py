@@ -165,7 +165,7 @@ def ice_sheet(*names):
     seams = np.exp(-veins * 65) - 0.5 * np.exp(-veins * 11)
     frost = np.maximum(0, drift + 0.5 * warp + 0.22 * grain)
     value = 9 * warp + 7 * grain + 17 * frost + 45 * seams
-    mat = material('Scoured ice', (1, 1, 1), metal=0.19)
+    mat = material('Scoured ice', (1, 1, 1), metal=0.19, roughness=0.38)
     texture(mat, (94, 106, 112) + value[:, :, None] * (1, 1, 1))
     for name in names:
         mesh = bpy.data.objects[name].data

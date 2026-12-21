@@ -636,9 +636,9 @@ def _palette():
         'amber': bpy.data.materials['Amber habitation'],
         'ice': bpy.data.materials['Blue graphite ice'],
         'polished_ice': bpy.data.materials.get('Wind polished ice')
-        or material('Wind polished ice', (0.13, 0.22, 0.28), metal=0.4),
+        or material('Wind polished ice', (0.13, 0.22, 0.28), metal=0.4, roughness=0.35),
         'frost': bpy.data.materials.get('Rim frost seams')
-        or material('Rim frost seams', (0.115, 0.185, 0.237), metal=0.2),
+        or material('Rim frost seams', (0.115, 0.185, 0.237), metal=0.2, roughness=0.78),
         'deck': bpy.data.materials.get('Village deck')
         or material('Village deck', (0.074, 0.086, 0.093), metal=0.16),
         'frame': bpy.data.materials.get('Village frame')

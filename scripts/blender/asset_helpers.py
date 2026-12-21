@@ -7,13 +7,13 @@ import bpy
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def material(name, color, emission=0, metal=0):
+def material(name, color, emission=0, metal=0, *, roughness=0.65):
     m = bpy.data.materials.new(name)
     m.diffuse_color = (*color, 1)
     m.use_nodes = True
     p = m.node_tree.nodes.get('Principled BSDF')
     p.inputs['Base Color'].default_value = (*color, 1)
-    p.inputs['Roughness'].default_value = 0.65
+    p.inputs['Roughness'].default_value = roughness
     p.inputs['Metallic'].default_value = metal
     p.inputs['Emission Color'].default_value = (*color, 1)
     p.inputs['Emission Strength'].default_value = emission

@@ -214,9 +214,9 @@ def clear():
 
 def build():
     clear()
-    rock = material('Rim basalt', (0.045, 0.060, 0.088))
-    ice = material('Rim blue ice', (0.079, 0.137, 0.197), metal=0.25)
-    frost = material('Rim frost seams', (0.115, 0.185, 0.237), metal=0.2)
+    rock = material('Rim basalt', (0.045, 0.060, 0.088), roughness=0.82)
+    ice = material('Rim blue ice', (0.079, 0.137, 0.197), metal=0.25, roughness=0.4)
+    frost = material('Rim frost seams', (0.115, 0.185, 0.237), metal=0.2, roughness=0.78)
     rng = random.Random(137)
 
     # Follow the playable shelf on the inside and build the ridges outward from it.
@@ -282,7 +282,7 @@ def build():
     cave_collar(materials)
     gate(
         (
-            material('Rim ceramic', (0.096, 0.122, 0.153), metal=0.25),
+            material('Rim ceramic', (0.096, 0.122, 0.153), metal=0.25, roughness=0.48),
             material('Rim aged alloy', (0.169, 0.237, 0.268), metal=0.46),
             material('Rim amber signal', (0.95, 0.36, 0.10), emission=3.0),
         )
