@@ -57,8 +57,8 @@ def reset():
 
 def character():
     reset()
-    skin = material('Obsidian blue skin', (0.055, 0.13, 0.18), metal=0.15)
-    cloth = material('Woven basalt cloak', (0.07, 0.065, 0.095))
+    skin = material('Obsidian blue skin', (0.055, 0.13, 0.18), metal=0.15, roughness=0.58)
+    cloth = material('Woven basalt cloak', (0.07, 0.065, 0.095), roughness=0.9)
     glow = material('Living phosphor', (0.18, 0.85, 0.78), 3)
     eye = material('Pale eyes', (0.7, 0.95, 1), 5)
     parts = []
@@ -907,13 +907,13 @@ def starting_tent():
     ceramic = bpy.data.materials['Ceramic shell']
     basalt = bpy.data.materials['Basalt']
     amber = bpy.data.materials['Amber habitation']
-    lining = material('Shelter ceramic lining', (0.19, 0.225, 0.24), metal=0.2)
+    lining = material('Shelter ceramic lining', (0.19, 0.225, 0.24), metal=0.2, roughness=0.53)
     frame = material('Shelter graphite frame', (0.065, 0.092, 0.108), metal=0.5)
     floor = material('Shelter rubber decking', (0.12, 0.14, 0.15))
     stripe = material('Shelter aisle edging', (0.32, 0.23, 0.105))
     mattress = material('Shelter mattress', (0.17, 0.21, 0.23))
-    blanket = material('Shelter rust wool', (0.40, 0.135, 0.065))
-    pillow = material('Shelter wool pillow', (0.38, 0.37, 0.30))
+    blanket = material('Shelter rust wool', (0.40, 0.135, 0.065), roughness=0.9)
+    pillow = material('Shelter wool pillow', (0.38, 0.37, 0.30), roughness=0.9)
     crate = material('Shelter enamel green', (0.13, 0.23, 0.205), metal=0.25)
 
     # Local X follows the aisle. The floor surface is Z = 0 in this frame.
@@ -1095,7 +1095,7 @@ def starting_tent():
 
     # Carry the same pair of pale bands from the departure view across the roof.
     # Each row runs from the hatch side of a band to the edge of its facet.
-    porcelain = material('Shelter pale ceramic', (0.68, 0.78, 0.74), emission=0.09)
+    porcelain = material('Shelter pale ceramic', (0.68, 0.78, 0.74), emission=0.09, roughness=0.48)
 
     def band(name, rows, reverse):
         vertices = [point for row in rows for point in row]
@@ -1219,7 +1219,7 @@ def power_core_cavern(ice, stone, solid):
     (|x| < 2.5), the ground in front of the plinth, and the cavern worm's
     perch at Blender (3.4, 110) stay clear of crystal clusters and aprons.
     """
-    frost = material('Cavern frost', (0.135, 0.225, 0.315), metal=0.18)
+    frost = material('Cavern frost', (0.135, 0.225, 0.315), metal=0.18, roughness=0.78)
     crystal = material('Cavern crystal', (0.02, 0.17, 0.44), 0.6, metal=0.05)
     pale = material('Cavern crystal pale', (0.06, 0.28, 0.52), 0.35)
     rng = random.Random(566)
@@ -1362,12 +1362,12 @@ def power_core_cavern(ice, stone, solid):
 
 def world():
     reset()
-    ice = material('Blue graphite ice', (0.075, 0.13, 0.19), metal=0.25)
-    stone = material('Basalt', (0.035, 0.05, 0.075))
-    wall = material('Ceramic shell', (0.11, 0.13, 0.16), metal=0.35)
+    ice = material('Blue graphite ice', (0.075, 0.13, 0.19), metal=0.25, roughness=0.4)
+    stone = material('Basalt', (0.035, 0.05, 0.075), roughness=0.82)
+    wall = material('Ceramic shell', (0.11, 0.13, 0.16), metal=0.35, roughness=0.48)
     _warm = material('Amber habitation', (0.95, 0.34, 0.065), 5)
     teal = material('Trail phosphor', (0.08, 0.65, 0.7), 4)
-    path = material('Wind polished ice', (0.13, 0.22, 0.28), metal=0.4)
+    path = material('Wind polished ice', (0.13, 0.22, 0.28), metal=0.4, roughness=0.35)
     collision = []
 
     def solid(o):
@@ -1588,7 +1588,7 @@ def build_crossing():
     reset()
     perimeter.gate_leaf(
         (
-            material('Rim ceramic', (0.096, 0.122, 0.153), metal=0.25),
+            material('Rim ceramic', (0.096, 0.122, 0.153), metal=0.25, roughness=0.48),
             material('Rim aged alloy', (0.169, 0.237, 0.268), metal=0.46),
             material('Rim graphite panels', (0.092, 0.139, 0.170), metal=0.32),
         )
@@ -1984,9 +1984,9 @@ def spear_model(frame, name):
 
 def shortsword_model():
     reset()
-    steel = material('Frosted blade alloy', (0.40, 0.57, 0.61), metal=0.7)
-    hilt = material('Basalt hilt', (0.06, 0.10, 0.13), metal=0.55)
-    wrap = material('Insulated grip', (0.04, 0.07, 0.08))
+    steel = material('Frosted blade alloy', (0.40, 0.57, 0.61), metal=0.7, roughness=0.32)
+    hilt = material('Basalt hilt', (0.06, 0.10, 0.13), metal=0.55, roughness=0.82)
+    wrap = material('Insulated grip', (0.04, 0.07, 0.08), roughness=0.86)
     inlay = material('Shortsword identification', (0.16, 0.83, 0.70), emission=2.4)
 
     vertices = []

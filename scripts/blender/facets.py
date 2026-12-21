@@ -50,8 +50,8 @@ def refine(obj, radii):
 
 def character(attach, skin, glow, hide):
     """Add nacre markings and layered cuffs to the shared rig in its rest pose."""
-    trim = material('Burnished clasp', (0.45, 0.26, 0.12), metal=0.58)
-    nacre = material('Nacre ridge', (0.16, 0.35, 0.33), 0.12, metal=0.26)
+    trim = material('Burnished clasp', (0.45, 0.26, 0.12), metal=0.58, roughness=0.32)
+    nacre = material('Nacre ridge', (0.16, 0.35, 0.33), 0.12, metal=0.26, roughness=0.48)
     attach(
         profile(
             'Mantle',
@@ -158,9 +158,9 @@ def bevel_trim(prefixes):
 
 def outpost():
     rng = random.Random(882)
-    alloy = material('Beacon nickel', (0.25, 0.24, 0.23), metal=0.57)
-    copper = material('Beacon brass', (0.47, 0.23, 0.09), metal=0.45)
-    rime = material('Mineral frost', (1, 1, 1), metal=0.12)
+    alloy = material('Beacon nickel', (0.25, 0.24, 0.23), metal=0.57, roughness=0.32)
+    copper = material('Beacon brass', (0.47, 0.23, 0.09), metal=0.45, roughness=0.35)
+    rime = material('Mineral frost', (1, 1, 1), metal=0.12, roughness=0.78)
     tree = rime.node_tree
     attr = tree.nodes.new('ShaderNodeVertexColor')
     attr.layer_name = 'Rime'
