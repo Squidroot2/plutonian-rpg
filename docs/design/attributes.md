@@ -91,7 +91,7 @@ with the meal cleared.
 An undo can only reverse a proposed increase.
 If lowering an attribute would invalidate a perk,
 block the undo and identify the dependent perk.
-**Reset** discards proposals on both tabs together,
+**Reset All** discards proposals on both tabs together,
 restoring the starting ranks and both projected balances.
 **Confirm** applies the draft as it stands,
 whether it spends some, all, or none of either budget,

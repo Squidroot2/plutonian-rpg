@@ -488,7 +488,9 @@ cargo run --locked --bin plutonian-shots --features smoke -- --sleep-allocation 
 ```
 
 This writes `sleep-allocation-desktop.png`, `sleep-allocation-capped.png`,
-`sleep-allocation-compact.png`, and `sleep-allocation-compact-scrolled.png`.
+`sleep-allocation-compact.png`, `sleep-allocation-compact-scrolled.png`,
+`sleep-allocation-joint-attributes.png`, `sleep-allocation-joint-skills.png`,
+and `sleep-allocation-joint-skills-compact.png`.
 
 For the standalone Orbit skill-graph view (keyboard traversal around the hybrid ring,
 real pointer picking across input-method switches,

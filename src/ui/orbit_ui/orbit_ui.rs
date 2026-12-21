@@ -112,6 +112,12 @@ fn absolute_node(top_left: Vec2, size: Vec2) -> Node {
     }
 }
 
+/// System set for Orbit graph navigation, layout, rebuilding, hover styling,
+/// and detail-pane scrolling so embedding menus can flush spawns/despawns and
+/// push draft updates before Orbit refreshes on the same frame.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct OrbitUiSystems;
+
 /// Plugin registering Orbit graph navigation, responsive layout, rebuilding,
 /// hover styling, and detail-pane scrolling.
 pub(crate) struct OrbitUiPlugin;
@@ -128,6 +134,7 @@ impl Plugin for OrbitUiPlugin {
                 scroll_orbit_details,
             )
                 .chain()
+                .in_set(OrbitUiSystems)
                 .run_if(resource_exists::<Skills>),
         );
     }
@@ -164,10 +171,6 @@ impl OrbitView {
         }
     }
 
-    #[expect(
-        dead_code,
-        reason = "configures input routing for the sleep allocation embed (#798); Character toggles the flags at runtime instead"
-    )]
     pub(crate) fn with_input(mut self, accepts_input: bool, handles_keyboard: bool) -> Self {
         self.set_input(accepts_input, handles_keyboard);
         self
@@ -178,8 +181,10 @@ impl OrbitView {
     /// their page becomes active or inactive (#797, #798); the keyboard and
     /// pointer handlers read the flags on every input.
     pub(crate) fn set_input(&mut self, accepts_input: bool, handles_keyboard: bool) {
-        self.accepts_input = accepts_input;
-        self.handles_keyboard = handles_keyboard;
+        if self.accepts_input != accepts_input || self.handles_keyboard != handles_keyboard {
+            self.accepts_input = accepts_input;
+            self.handles_keyboard = handles_keyboard;
+        }
     }
 
     pub(crate) fn data(&self) -> &OrbitViewData {

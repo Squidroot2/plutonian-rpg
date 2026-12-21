@@ -415,8 +415,14 @@ In `Playing`:
 
 In `SleepMenu`:
 
-- `SleepPlugin` scrolls the sleep allocation attribute list and preview panes after `UiSystems::Layout`
-  so focused attribute rows stay in view on compact layouts ([`src/ui/sleep_allocation.rs`](../../src/ui/sleep_allocation.rs)).
+- `SleepMenuStage::SyncUi` runs before `OrbitUiSystems`
+  so the sleep allocation screen flushes spawns/despawns and pushes draft and input flags
+  before Orbit handles graph input or rebuilds its canvas
+  ([`src/ui/sleep_allocation.rs`](../../src/ui/sleep_allocation.rs), [`src/ui/orbit_ui/orbit_ui.rs`](../../src/ui/orbit_ui/orbit_ui.rs)).
+  Selection mirroring, text refresh, and control styling run immediately after `OrbitUiSystems`
+  so the Skills action strip and Buy/Undo states stay in sync on the same frame.
+- `SleepPlugin` scrolls the sleep allocation attribute list, preview, and compact Skills Orbit panes after `UiSystems::Layout`
+  so focused attribute rows and the stacked Orbit view stay reachable on compact layouts ([`src/ui/sleep_allocation.rs`](../../src/ui/sleep_allocation.rs)).
 
 In `Last`:
 
@@ -425,8 +431,8 @@ In `Last`:
   Inventory prompt/warning dismissal and item-popup cleanup follow menu dismissal
   so the view and preview scene are gone when the menu closes
   ([`src/ui/inventory_ui/inventory_ui.rs`](../../src/ui/inventory_ui/inventory_ui.rs), [`src/ui/inventory_ui/item_popup/item_popup.rs`](../../src/ui/inventory_ui/item_popup/item_popup.rs)).
-- `SleepPlugin` clears the sleep allocation screen's opening and closing input latches in `Last`
-  so the input that opens or cancels allocation cannot activate an adjacent step on the same frame
+- `SleepPlugin` clears the sleep allocation screen's opening, closing, and SkillGraph-focus input latches in `Last`
+  so the input that opens, cancels, or focuses a step cannot activate an adjacent step on the same frame
   ([`src/ui/sleep_allocation.rs`](../../src/ui/sleep_allocation.rs)).
 - In `Playing`, casting, drinking, and ranged-aim maintenance cancel active actions when dialogue is open
   ([`src/powers.rs`](../../src/powers.rs), [`src/consumables.rs`](../../src/consumables.rs), [`src/ranged/ranged.rs`](../../src/ranged/ranged.rs)).
