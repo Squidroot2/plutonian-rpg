@@ -1,18 +1,83 @@
 use crate::{
-    GameState, dialogue::Dialogue, interaction::InteractionSystems, player::Player,
-    ui::menu_ui::PlayerMenu,
+    GameState, config::AntiAliasing, dialogue::Dialogue, interaction::InteractionSystems,
+    player::Player, ui::menu_ui::PlayerMenu,
 };
 use avian3d::prelude::*;
 use bevy::{
+    anti_alias::{
+        smaa::{Smaa, SmaaPreset},
+        taa::TemporalAntiAliasing,
+    },
+    core_pipeline::prepass::{DepthPrepass, MotionVectorPrepass},
     input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll},
+    pbr::{ContactShadows, ScreenSpaceAmbientOcclusion, ScreenSpaceReflections},
     post_process::bloom::Bloom,
     prelude::*,
+    render::camera::{MipBias, TemporalJitter},
     window::{CursorGrabMode, CursorOptions, PrimaryWindow},
 };
 
 const MIN_PITCH_RAD: f32 = -0.15;
 const VALLEY_MIN_PITCH_RAD: f32 = -1.5;
 const MAX_PITCH_RAD: f32 = 1.15;
+const CAMERA_CUT_DISTANCE_M: f32 = 2.5;
+const CAMERA_CUT_ANGLE_RAD: f32 = std::f32::consts::FRAC_PI_4;
+
+/// Saved player anti-aliasing preference.
+/// `SettingsPlugin` loads this from `config.toml` and updates it when changed.
+#[derive(Resource, Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct AntiAliasingPreference(pub(crate) AntiAliasing);
+
+/// Effective anti-aliasing state resolved from the player's saved preference
+/// and whether SSAO is currently active on [`FollowCamera`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ResolvedAntiAliasing {
+    pub(crate) effective: AntiAliasing,
+    pub(crate) ssao_fallback: bool,
+}
+
+/// Resolve the effective anti-aliasing mode in one place.
+/// When SSAO is active, a saved MSAA 4× preference temporarily falls back to SMAA High.
+/// Explicit Off, SMAA, and TAA choices are preserved unchanged.
+pub(crate) const fn resolve_anti_aliasing(
+    preference: AntiAliasing,
+    ssao_active: bool,
+) -> ResolvedAntiAliasing {
+    if ssao_active && matches!(preference, AntiAliasing::Msaa4) {
+        ResolvedAntiAliasing {
+            effective: AntiAliasing::Smaa,
+            ssao_fallback: true,
+        }
+    } else {
+        ResolvedAntiAliasing {
+            effective: preference,
+            ssao_fallback: false,
+        }
+    }
+}
+
+const fn depth_prepass_required_by_other_effects(
+    has_ssao: bool,
+    has_contact_shadows: bool,
+    has_ssr: bool,
+) -> bool {
+    has_ssao || has_contact_shadows || has_ssr
+}
+
+fn is_camera_cut(previous: Transform, current: Transform) -> bool {
+    previous.translation.distance_squared(current.translation)
+        > CAMERA_CUT_DISTANCE_M * CAMERA_CUT_DISTANCE_M
+        || previous.rotation.angle_between(current.rotation) > CAMERA_CUT_ANGLE_RAD
+}
+
+/// Mark [`TemporalAntiAliasing::reset`] on [`FollowCamera`] when TAA is active,
+/// discarding stale temporal history across teleports, Area transfers, or respawns.
+pub(crate) fn reset_temporal_history_in_world(world: &mut World) {
+    let mut cameras = world.query_filtered::<&mut TemporalAntiAliasing, With<FollowCamera>>();
+    for mut taa in cameras.iter_mut(world) {
+        taa.reset = true;
+    }
+}
 
 pub struct FollowCameraPlugin;
 #[derive(Resource)]
@@ -45,7 +110,8 @@ impl Plugin for FollowCameraPlugin {
         let cursor = cursor.run_if(not(resource_exists::<crate::smoke::IgnoreDesktopInput>));
 
         app.init_resource::<Orbit>()
-            .add_systems(Startup, setup)
+            .init_resource::<AntiAliasingPreference>()
+            .add_systems(Startup, (setup, apply_anti_aliasing).chain())
             .add_systems(
                 PreUpdate,
                 look.after(crate::ui::pause)
@@ -53,6 +119,15 @@ impl Plugin for FollowCameraPlugin {
                     .run_if(in_state(GameState::Playing)),
             )
             .add_systems(Update, cursor.after(InteractionSystems))
+            .add_systems(
+                PostUpdate,
+                (
+                    apply_anti_aliasing,
+                    reset_temporal_history_on_state_transition,
+                )
+                    .chain()
+                    .before(TransformSystems::Propagate),
+            )
             .add_systems(
                 PostUpdate,
                 follow.before(TransformSystems::Propagate).run_if(
@@ -147,17 +222,123 @@ fn cursor(
         options.visible = !grab;
     }
 }
+pub(crate) fn apply_anti_aliasing(
+    mut commands: Commands,
+    preference: Res<AntiAliasingPreference>,
+    cameras: Query<
+        (
+            Entity,
+            Option<&Msaa>,
+            Option<&Smaa>,
+            Has<TemporalAntiAliasing>,
+            Has<TemporalJitter>,
+            Has<MipBias>,
+            Has<DepthPrepass>,
+            Has<MotionVectorPrepass>,
+            Has<ScreenSpaceAmbientOcclusion>,
+            Has<ContactShadows>,
+            Has<ScreenSpaceReflections>,
+        ),
+        With<FollowCamera>,
+    >,
+) {
+    for (
+        entity,
+        msaa,
+        smaa,
+        has_taa,
+        has_jitter,
+        has_mip_bias,
+        has_depth_prepass,
+        has_motion_vectors,
+        has_ssao,
+        has_contact_shadows,
+        has_ssr,
+    ) in &cameras
+    {
+        let resolved = resolve_anti_aliasing(preference.0, has_ssao);
+        let desired_msaa = match resolved.effective {
+            AntiAliasing::Msaa4 => Msaa::Sample4,
+            AntiAliasing::Off | AntiAliasing::Smaa | AntiAliasing::Taa => Msaa::Off,
+        };
+        let mut camera = commands.entity(entity);
+        if msaa != Some(&desired_msaa) {
+            camera.insert(desired_msaa);
+        }
+
+        if resolved.effective == AntiAliasing::Smaa {
+            let desired_smaa = Smaa {
+                preset: SmaaPreset::High,
+            };
+            if smaa.is_none_or(|current| current.preset != desired_smaa.preset) {
+                camera.insert(desired_smaa);
+            }
+        } else if smaa.is_some() {
+            camera.remove::<Smaa>();
+        }
+
+        if resolved.effective == AntiAliasing::Taa {
+            if !has_taa {
+                camera.insert(TemporalAntiAliasing::default());
+            }
+        } else {
+            if has_taa {
+                camera.remove::<TemporalAntiAliasing>();
+            }
+            if has_jitter {
+                camera.remove::<TemporalJitter>();
+            }
+            if has_mip_bias {
+                camera.remove::<MipBias>();
+            }
+            if has_motion_vectors {
+                camera.remove::<MotionVectorPrepass>();
+            }
+            if has_depth_prepass
+                && !depth_prepass_required_by_other_effects(has_ssao, has_contact_shadows, has_ssr)
+            {
+                camera.remove::<DepthPrepass>();
+            }
+        }
+    }
+}
+
+fn reset_temporal_history_on_state_transition(
+    mut transitions: MessageReader<StateTransitionEvent<GameState>>,
+    mut cameras: Query<&mut TemporalAntiAliasing, With<FollowCamera>>,
+) {
+    let should_reset = transitions.read().any(|transition| {
+        transition.entered == Some(GameState::Transferring)
+            || (transition.entered == Some(GameState::Playing)
+                && transition.exited != Some(GameState::Paused))
+    });
+    if !should_reset {
+        return;
+    }
+    for mut taa in &mut cameras {
+        taa.reset = true;
+    }
+}
+
 pub(crate) fn follow(
     orbit: Res<Orbit>,
     spatial: SpatialQuery,
     player: Query<(Entity, &Transform, Has<crate::ranged::Aiming>), With<Player>>,
-    mut camera: Query<(&mut Transform, &mut Projection), (With<FollowCamera>, Without<Player>)>,
+    mut camera: Query<
+        (
+            &mut Transform,
+            &mut Projection,
+            Option<&mut TemporalAntiAliasing>,
+        ),
+        (With<FollowCamera>, Without<Player>),
+    >,
     mut base_fov: Local<Option<f32>>,
+    mut last_pose: Local<Option<Transform>>,
 ) {
     let Ok((entity, player, aiming)) = player.single() else {
         return;
     };
-    let Ok((mut camera, mut projection)) = camera.single_mut() else {
+    let Ok((mut camera, mut projection, taa)) = camera.single_mut() else {
         return;
     };
     let right = Vec3::new(orbit.yaw.cos(), 0.0, -orbit.yaw.sin());
@@ -185,7 +366,16 @@ pub(crate) fn follow(
         &SpatialQueryFilter::from_excluded_entities([entity]),
     );
     let distance = hit.map_or(distance, |h| (h.distance - 0.1).clamp(0.25, distance));
-    *camera = Transform::from_translation(pivot + offset * distance).looking_at(pivot, Vec3::Y);
+    let next_pose =
+        Transform::from_translation(pivot + offset * distance).looking_at(pivot, Vec3::Y);
+    if let Some(previous) = *last_pose
+        && is_camera_cut(previous, next_pose)
+        && let Some(mut taa) = taa
+    {
+        taa.reset = true;
+    }
+    *camera = next_pose;
+    *last_pose = Some(next_pose);
     if let Projection::Perspective(perspective) = projection.as_mut() {
         if aiming {
             let base = *base_fov.get_or_insert(perspective.fov);
@@ -203,6 +393,7 @@ pub(crate) fn follow(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::{core_pipeline::prepass::NormalPrepass, state::app::StatesPlugin};
 
     #[test]
     fn leaving_the_valley_preserves_the_view_until_the_player_looks_down() {
@@ -216,5 +407,212 @@ mod tests {
         assert_eq!(adjusted_pitch(lower, -0.1, false), lower);
         let level = adjusted_pitch(lower, -lower, false);
         assert_eq!(adjusted_pitch(level, high, false), MIN_PITCH_RAD);
+    }
+
+    #[test]
+    fn resolve_anti_aliasing_and_cycle_table() {
+        for (preference, ssao_active, expected_effective, expected_fallback) in [
+            (AntiAliasing::Off, false, AntiAliasing::Off, false),
+            (AntiAliasing::Msaa4, false, AntiAliasing::Msaa4, false),
+            (AntiAliasing::Smaa, false, AntiAliasing::Smaa, false),
+            (AntiAliasing::Taa, false, AntiAliasing::Taa, false),
+            (AntiAliasing::Off, true, AntiAliasing::Off, false),
+            (AntiAliasing::Msaa4, true, AntiAliasing::Smaa, true),
+            (AntiAliasing::Smaa, true, AntiAliasing::Smaa, false),
+            (AntiAliasing::Taa, true, AntiAliasing::Taa, false),
+        ] {
+            let resolved = resolve_anti_aliasing(preference, ssao_active);
+            assert_eq!(resolved.effective, expected_effective);
+            assert_eq!(resolved.ssao_fallback, expected_fallback);
+        }
+
+        // Normal cycle includes MSAA 4x; SSAO-active cycle skips MSAA 4x.
+        assert_eq!(AntiAliasing::Off.next(true), AntiAliasing::Msaa4);
+        assert_eq!(AntiAliasing::Msaa4.next(true), AntiAliasing::Smaa);
+        assert_eq!(AntiAliasing::Smaa.next(true), AntiAliasing::Taa);
+        assert_eq!(AntiAliasing::Taa.next(true), AntiAliasing::Off);
+
+        assert_eq!(AntiAliasing::Off.next(false), AntiAliasing::Smaa);
+        assert_eq!(AntiAliasing::Msaa4.next(false), AntiAliasing::Smaa);
+        assert_eq!(AntiAliasing::Smaa.next(false), AntiAliasing::Taa);
+        assert_eq!(AntiAliasing::Taa.next(false), AntiAliasing::Off);
+
+        // Camera cut detection triggers on teleports or sharp angle cuts, not normal motion.
+        let origin = Transform::from_xyz(0.0, 2.0, 5.0).looking_at(Vec3::ZERO, Vec3::Y);
+        let small_step = Transform::from_xyz(0.2, 2.0, 5.1).looking_at(Vec3::ZERO, Vec3::Y);
+        let teleport = Transform::from_xyz(12.0, 2.0, 5.0).looking_at(Vec3::ZERO, Vec3::Y);
+        let turned =
+            Transform::from_xyz(0.0, 2.0, 5.0).looking_at(Vec3::new(0.0, 2.0, 10.0), Vec3::Y);
+        assert!(!is_camera_cut(origin, small_step));
+        assert!(is_camera_cut(origin, teleport));
+        assert!(is_camera_cut(origin, turned));
+    }
+
+    #[test]
+    fn apply_anti_aliasing_switches_modes_preserves_shared_prepasses_and_resets_taa() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin))
+            .insert_state(GameState::Playing)
+            .init_resource::<AntiAliasingPreference>()
+            .add_systems(Startup, (setup, apply_anti_aliasing).chain())
+            .add_systems(
+                PostUpdate,
+                (
+                    apply_anti_aliasing,
+                    reset_temporal_history_on_state_transition,
+                )
+                    .chain(),
+            );
+
+        // Spawn a separate preview camera to verify it is never altered.
+        let preview = app
+            .world_mut()
+            .spawn((Camera3d::default(), Msaa::Sample4))
+            .id();
+        app.update();
+
+        let follow = app
+            .world_mut()
+            .query_filtered::<Entity, With<FollowCamera>>()
+            .single(app.world())
+            .expect("FollowCamera is spawned at startup");
+
+        // Default is MSAA 4x with Bloom and DistanceFog intact.
+        assert_eq!(app.world().get::<Msaa>(follow), Some(&Msaa::Sample4));
+        assert!(app.world().get::<Bloom>(follow).is_some());
+        assert!(app.world().get::<DistanceFog>(follow).is_some());
+        assert!(app.world().get::<Smaa>(follow).is_none());
+        assert!(app.world().get::<TemporalAntiAliasing>(follow).is_none());
+
+        // Switch repeatedly: SMAA -> TAA -> Off -> TAA -> MSAA 4x.
+        app.world_mut().resource_mut::<AntiAliasingPreference>().0 = AntiAliasing::Smaa;
+        app.update();
+        assert_eq!(app.world().get::<Msaa>(follow), Some(&Msaa::Off));
+        assert!(matches!(
+            app.world().get::<Smaa>(follow),
+            Some(Smaa {
+                preset: SmaaPreset::High
+            })
+        ));
+        assert!(app.world().get::<TemporalAntiAliasing>(follow).is_none());
+        assert!(app.world().get::<DepthPrepass>(follow).is_none());
+
+        app.world_mut().resource_mut::<AntiAliasingPreference>().0 = AntiAliasing::Taa;
+        app.update();
+        assert_eq!(app.world().get::<Msaa>(follow), Some(&Msaa::Off));
+        assert!(app.world().get::<Smaa>(follow).is_none());
+        assert!(
+            app.world()
+                .get::<TemporalAntiAliasing>(follow)
+                .is_some_and(|taa| taa.reset),
+            "entering TAA starts with a history reset"
+        );
+        assert!(app.world().get::<TemporalJitter>(follow).is_some());
+        assert!(app.world().get::<MipBias>(follow).is_some());
+        assert!(app.world().get::<DepthPrepass>(follow).is_some());
+        assert!(app.world().get::<MotionVectorPrepass>(follow).is_some());
+
+        // State transitions into Transferring or Playing (except unpausing) reset TAA history.
+        app.world_mut()
+            .get_mut::<TemporalAntiAliasing>(follow)
+            .expect("TAA active")
+            .reset = false;
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Paused);
+        app.update();
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        app.update();
+        assert!(
+            !app.world()
+                .get::<TemporalAntiAliasing>(follow)
+                .expect("TAA active")
+                .reset,
+            "resuming from pause does not discard TAA history"
+        );
+
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Transferring);
+        app.update();
+        assert!(
+            app.world()
+                .get::<TemporalAntiAliasing>(follow)
+                .expect("TAA active")
+                .reset,
+            "entering Transferring resets TAA history"
+        );
+
+        app.world_mut()
+            .get_mut::<TemporalAntiAliasing>(follow)
+            .expect("TAA active")
+            .reset = false;
+        reset_temporal_history_in_world(app.world_mut());
+        assert!(
+            app.world()
+                .get::<TemporalAntiAliasing>(follow)
+                .expect("TAA active")
+                .reset,
+            "explicit world helper resets TAA history"
+        );
+
+        // Shared DepthPrepass ownership: ContactShadows keeps DepthPrepass when leaving TAA.
+        app.world_mut()
+            .entity_mut(follow)
+            .insert(ContactShadows::default());
+        app.world_mut().resource_mut::<AntiAliasingPreference>().0 = AntiAliasing::Off;
+        app.update();
+        assert_eq!(app.world().get::<Msaa>(follow), Some(&Msaa::Off));
+        assert!(app.world().get::<TemporalAntiAliasing>(follow).is_none());
+        assert!(app.world().get::<TemporalJitter>(follow).is_none());
+        assert!(app.world().get::<MipBias>(follow).is_none());
+        assert!(app.world().get::<MotionVectorPrepass>(follow).is_none());
+        assert!(
+            app.world().get::<DepthPrepass>(follow).is_some(),
+            "DepthPrepass stays while ContactShadows requires it"
+        );
+
+        // Removing ContactShadows lets DepthPrepass be cleaned up.
+        app.world_mut()
+            .entity_mut(follow)
+            .remove::<ContactShadows>();
+        app.update();
+        assert!(app.world().get::<DepthPrepass>(follow).is_none());
+
+        // SSAO fallback substitutes SMAA High for saved MSAA 4x and restores MSAA 4x when removed.
+        app.world_mut().resource_mut::<AntiAliasingPreference>().0 = AntiAliasing::Msaa4;
+        app.update();
+        assert_eq!(app.world().get::<Msaa>(follow), Some(&Msaa::Sample4));
+
+        app.world_mut()
+            .entity_mut(follow)
+            .insert(ScreenSpaceAmbientOcclusion::default());
+        app.update();
+        assert_eq!(app.world().get::<Msaa>(follow), Some(&Msaa::Off));
+        assert!(matches!(
+            app.world().get::<Smaa>(follow),
+            Some(Smaa {
+                preset: SmaaPreset::High
+            })
+        ));
+        assert!(app.world().get::<DepthPrepass>(follow).is_some());
+        assert!(app.world().get::<NormalPrepass>(follow).is_some());
+
+        app.world_mut()
+            .entity_mut(follow)
+            .remove::<(ScreenSpaceAmbientOcclusion, NormalPrepass)>();
+        app.update();
+        assert_eq!(app.world().get::<Msaa>(follow), Some(&Msaa::Sample4));
+        assert!(app.world().get::<Smaa>(follow).is_none());
+        assert!(app.world().get::<DepthPrepass>(follow).is_none());
+
+        // Bloom, DistanceFog, and the separate preview camera remained intact throughout.
+        assert!(app.world().get::<Bloom>(follow).is_some());
+        assert!(app.world().get::<DistanceFog>(follow).is_some());
+        assert_eq!(app.world().get::<Msaa>(preview), Some(&Msaa::Sample4));
+        assert!(app.world().get::<Smaa>(preview).is_none());
+        assert!(app.world().get::<TemporalAntiAliasing>(preview).is_none());
     }
 }

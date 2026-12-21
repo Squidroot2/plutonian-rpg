@@ -8,6 +8,15 @@ The game opens in borderless fullscreen.
   The **VSync** setting paces frames to the display refresh when on
   and uncaps frame pacing when off;
   the choice applies immediately and is remembered between sessions.
+  The **Anti-aliasing** setting cycles between **Off**, **MSAA 4×**, **SMAA** (High preset), and **TAA**.
+  It defaults to **MSAA 4×**,
+  applies immediately without restarting,
+  and is remembered between sessions.
+  While **SSAO** is active on the gameplay camera,
+  **MSAA 4×** is unavailable and temporarily falls back to **SMAA**;
+  Settings explains the fallback,
+  turning **SSAO** off restores **MSAA 4×** unless you explicitly choose another mode,
+  and explicit **Off**, **SMAA**, or **TAA** selections stay unchanged.
   The **Auto-track new quests** setting checks each quest as it starts when on
   and leaves new quests unchecked when off;
   it applies only to quests that start afterwards,
