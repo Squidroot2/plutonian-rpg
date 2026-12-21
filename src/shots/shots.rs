@@ -50,7 +50,7 @@ use std::{
 };
 
 const USAGE: &str = "Usage: plutonian-shots [--map | --cast | --crafting | --worm-nest | --power-cavern | --quest-hud | --sleep-allocation | --orbit | --view <spec>...] --out <dir>\n\
-    --map   Capture only the Map tab: map-fresh.png, map-partly-explored.png, map-relay-loaded.png.\n\
+    --map   Capture only the Map tab: map-fresh.png, map-partly-explored.png, map-partly-explored-compact.png, map-relay-loaded.png, map-relay-loaded-compact.png.\n\
     --cast  Capture Crystal Bolt: cast-before-release.png, cast-release.png, cast-in-flight.png.\n\
     --crafting  Check and capture the crafting station and cooking pot menus.\n\
     --worm-nest Capture the Worm Nest surface entrance and staged interior rooms.\n\

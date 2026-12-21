@@ -74,6 +74,15 @@ The Map tab shows landmarks from the start and names places as you discover them
 North is up, matching the HUD compass.
 Use the compass and landmarks to orient yourself in the world.
 The map names your latest discovery until you sleep.
+Above the sheet, the Map tab shows the current date in the six-day Plutonian week
+(for example `Kerros · Day 10`)
+and lists all six weekdays in order with today highlighted:
+Pluna, Chara, Stygia, Kerros, Nix, and Hydra.
+After Hydra, the weekday wraps back to Pluna on Day 7
+while the day number keeps counting upward each time you sleep.
+All six weekdays are ordinary days with equal status;
+merchant restocks follow the six-day cycle from your first trade after a restock,
+and area renewal follows the six-day cycle from the last kill in that area.
 While playing, the HUD label above the compass names your current region
 (such as `OUTPOST / NIVALIS`, `SOUTH BASIN`, `HUSHCAP CAVERNS`, `THE LISTENING FLATS`, or `WORM NEST`),
 falling back to the current area name (`SURFACE` on unnamed surface ground, `THE OLD RELAY` inside the Relay, or `THE WORM NEST` inside the nest).

@@ -21,12 +21,13 @@ use crate::{
     player::{CharacterProgress, Player, PlayerName, PlayerWorldExt, Stamina},
     quest::{QuestAction, QuestJournal, QuestStatus, REST_BEFORE_THE_RELAY},
     save::{
-        CROSSING_INN_BED, RespawnClock, RunSave, STARTING_TENT_BED, SaveNotice, SaveSlot,
+        CROSSING_INN_BED, RespawnClock, RunSave, STARTING_TENT_BED, SaveNotice, SaveSlot, Weekday,
         checkpoint_origin,
     },
     ui::{
         death_screen::ContinueAfterDeath,
-        menu_ui::{MenuTab, PlayerMenu},
+        map_ui::{DateText, WeekdayChip},
+        menu_ui::{MENU_SELECTED_BORDER, MenuTab, PlayerMenu, SELECTED},
         sleep_allocation::{AllocationAction, AllocationControl, SleepAllocation, SleepChoice},
         tutorial::TutorialTips,
     },
@@ -1257,4 +1258,92 @@ fn no_spending_challenge_run_accumulates_points_across_levels_and_checkpoints() 
             );
         }
     }
+}
+
+fn read_map_calendar(app: &mut App) -> (String, Vec<Weekday>) {
+    app.world_mut()
+        .resource_mut::<PlayerMenu>()
+        .show(MenuTab::Map);
+    app.update();
+    app.update();
+    let world = app.world_mut();
+    let label = world
+        .query_filtered::<&Text, With<DateText>>()
+        .single(world)
+        .expect("one Map tab date label")
+        .0
+        .clone();
+    let highlighted = world
+        .query::<(&WeekdayChip, &BackgroundColor, &BorderColor)>()
+        .iter(world)
+        .filter(|(_, bg, border)| {
+            bg.0 == SELECTED && **border == BorderColor::all(MENU_SELECTED_BORDER)
+        })
+        .map(|(chip, _, _)| chip.0)
+        .collect();
+    world
+        .resource_mut::<PlayerMenu>()
+        .shortcuts(true, false, false, false, false, false, false, false);
+    app.update();
+    (label, highlighted)
+}
+
+#[test]
+fn map_tab_tracks_six_day_week_across_sleep_reload_and_death_rollback() {
+    let mut app = playing_game();
+    let _dir = TempSaveDir::of(&app);
+    assert_eq!(
+        read_map_calendar(&mut app),
+        ("Pluna · Day 1".into(), vec![Weekday::Pluna])
+    );
+
+    // Save an early checkpoint on Day 2 (Chara), then advance through plain sleeps.
+    let bed = STARTING_TENT_BED.as_str();
+    sleep_through_menu(
+        &mut app,
+        TENT_BED_APPROACH,
+        bed,
+        SleepMenuChoice::SleepAndSave,
+    );
+    assert_eq!(
+        read_map_calendar(&mut app),
+        ("Chara · Day 2".into(), vec![Weekday::Chara])
+    );
+
+    for expected in [
+        ("Stygia · Day 3", Weekday::Stygia),
+        ("Kerros · Day 4", Weekday::Kerros),
+        ("Nix · Day 5", Weekday::Nix),
+        ("Hydra · Day 6", Weekday::Hydra),
+        ("Pluna · Day 7", Weekday::Pluna),
+        ("Chara · Day 8", Weekday::Chara),
+        ("Stygia · Day 9", Weekday::Stygia),
+        ("Kerros · Day 10", Weekday::Kerros),
+    ] {
+        sleep_through_menu(&mut app, TENT_BED_APPROACH, bed, SleepMenuChoice::Sleep);
+        assert_eq!(
+            read_map_calendar(&mut app),
+            (expected.0.into(), vec![expected.1])
+        );
+    }
+
+    // Loading the saved checkpoint restores its date and highlight.
+    reload_latest_save_from_disk(&mut app);
+    assert_eq!(
+        read_map_calendar(&mut app),
+        ("Chara · Day 2".into(), vec![Weekday::Chara])
+    );
+
+    // Sleeping without saving updates the map, and Continue after death rolls back.
+    sleep_through_menu(&mut app, TENT_BED_APPROACH, bed, SleepMenuChoice::Sleep);
+    assert_eq!(
+        read_map_calendar(&mut app),
+        ("Stygia · Day 3".into(), vec![Weekday::Stygia])
+    );
+
+    die_and_continue(&mut app);
+    assert_eq!(
+        read_map_calendar(&mut app),
+        ("Chara · Day 2".into(), vec![Weekday::Chara])
+    );
 }

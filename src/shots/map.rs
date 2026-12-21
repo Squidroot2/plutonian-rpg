@@ -4,9 +4,10 @@ use crate::{
     content::{Items, LocationId, Locations, Placements, Powers},
     experience::{DiscoveredLocations, LastDiscovery},
     player::Player,
-    save::{RunSave, SaveSlot},
+    save::{PlutonianDate, RespawnClock, RunSave, SaveSlot},
     save_inspector,
-    ui::menu_ui::{MenuTab, PlayerMenu},
+    smoke::compact_capture::{CompactCapture, CompactSize},
+    ui::menu_ui::{MenuTab, PlayerMenu, PlayerMenuScreen},
 };
 use bevy::{
     app::AppExit, asset::io::file::FileAssetReader, prelude::*,
@@ -20,6 +21,8 @@ const NIVALIS: LocationId = LocationId::new("nivalis");
 const HUSHCAP_CAVERNS: LocationId = LocationId::new("hushcap_caverns");
 const OLD_RELAY: LocationId = LocationId::new("old_relay");
 const LAST_DISCOVERED_PREFIX: &str = "Last discovered: ";
+const COMPACT_SIZE: CompactSize = CompactSize::new(640.0, Some(704.0));
+const PARTLY_EXPLORED_DAY: u32 = 9;
 
 /// Owns the generated checkpoint in the screenshot run's isolated save slot.
 pub(super) struct CheckpointFile(PathBuf);
@@ -48,7 +51,9 @@ pub(super) fn stage_checkpoint(slot: &SaveSlot) -> Result<CheckpointFile, String
 pub(super) enum View {
     Fresh,
     PartlyExplored,
+    PartlyExploredCompact,
     RelayLoaded,
+    RelayLoadedCompact,
 }
 
 impl View {
@@ -56,22 +61,35 @@ impl View {
         match self {
             Self::Fresh => "map-fresh.png",
             Self::PartlyExplored => "map-partly-explored.png",
+            Self::PartlyExploredCompact => "map-partly-explored-compact.png",
             Self::RelayLoaded => "map-relay-loaded.png",
+            Self::RelayLoadedCompact => "map-relay-loaded-compact.png",
+        }
+    }
+
+    fn is_compact(self) -> bool {
+        matches!(self, Self::PartlyExploredCompact | Self::RelayLoadedCompact)
+    }
+
+    fn expected_day(self) -> u32 {
+        match self {
+            Self::PartlyExplored | Self::PartlyExploredCompact => PARTLY_EXPLORED_DAY,
+            Self::Fresh | Self::RelayLoaded | Self::RelayLoadedCompact => 0,
         }
     }
 
     fn discoveries(self) -> &'static [LocationId] {
         match self {
             Self::Fresh => &[NIVALIS],
-            Self::PartlyExplored => &[NIVALIS, HUSHCAP_CAVERNS],
-            Self::RelayLoaded => &[NIVALIS, OLD_RELAY],
+            Self::PartlyExplored | Self::PartlyExploredCompact => &[NIVALIS, HUSHCAP_CAVERNS],
+            Self::RelayLoaded | Self::RelayLoadedCompact => &[NIVALIS, OLD_RELAY],
         }
     }
 
     fn latest(self) -> Option<LocationId> {
         match self {
-            Self::PartlyExplored => Some(HUSHCAP_CAVERNS),
-            Self::Fresh | Self::RelayLoaded => None,
+            Self::PartlyExplored | Self::PartlyExploredCompact => Some(HUSHCAP_CAVERNS),
+            Self::Fresh | Self::RelayLoaded | Self::RelayLoadedCompact => None,
         }
     }
 
@@ -86,6 +104,10 @@ impl View {
                 .filter(|(_, visibility, node)| visibility.get() && !node.is_empty())
                 .map(|(text, _, _)| text.as_str())
         };
+        let expected_date = PlutonianDate::from_day(self.expected_day()).to_string();
+        if !visible_text().any(|text| text == expected_date) {
+            return false;
+        }
         if !locations.locations.iter().all(|location| {
             visible_text().any(|text| text == location.name)
                 == self.discoveries().contains(&location.id)
@@ -104,8 +126,12 @@ impl View {
 pub(super) fn drive(
     mut step: ResMut<ShotStep>,
     player: Single<(Entity, &DiscoveredLocations, &LastDiscovery), With<Player>>,
-    mut menu: ResMut<PlayerMenu>,
-    mut keys: ResMut<ButtonInput<KeyCode>>,
+    (mut menu, mut menu_screen, mut clock, mut keys): (
+        ResMut<PlayerMenu>,
+        Query<(&mut Node, &ComputedNode), With<PlayerMenuScreen>>,
+        ResMut<RespawnClock>,
+        ResMut<ButtonInput<KeyCode>>,
+    ),
     out_dir: Res<OutputDir>,
     captures: Query<(), With<Screenshot>>,
     texts: Query<(&Text, &InheritedVisibility, &ComputedNode)>,
@@ -120,6 +146,10 @@ pub(super) fn drive(
     mut slot: ResMut<SaveSlot>,
     mut run: ResMut<RunSave>,
     mut next: ResMut<NextState<GameState>>,
+    (mut saved_screen_size, mut compact): (
+        Local<Option<(Val, Val)>>,
+        Local<Option<CompactCapture>>,
+    ),
     mut commands: Commands,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -136,6 +166,7 @@ pub(super) fn drive(
         }
         ShotStep::SettleMap(view, remaining)
             if menu.is_on(MenuTab::Map)
+                && clock.day() == view.expected_day()
                 && last.0 == view.latest()
                 && discovered.0.len() == view.discoveries().len()
                 && view
@@ -144,17 +175,36 @@ pub(super) fn drive(
                     .all(|id| discovered.0.contains(id))
                 && view.ui_is_ready(&locations, &texts) =>
         {
-            *step = if remaining > 0 {
-                ShotStep::SettleMap(view, remaining - 1)
+            if view.is_compact() {
+                let Ok((mut screen, computed)) = menu_screen.single_mut() else {
+                    return;
+                };
+                let gate = compact.get_or_insert_with(|| {
+                    *saved_screen_size = Some((screen.width, screen.height));
+                    let gate = CompactCapture::new(COMPACT_SIZE, SETTLE_FRAMES);
+                    gate.resize_node(&mut screen);
+                    gate
+                });
+                if gate.tick_settle() {
+                    gate.assert_layout(computed, "the map menu screen");
+                    *compact = None;
+                    let capture = capture_to(&mut commands, &out_dir.0, view.filename());
+                    *step = ShotStep::WaitMapCapture(view, capture);
+                }
             } else {
-                let capture = capture_to(&mut commands, &out_dir.0, view.filename());
-                ShotStep::WaitMapCapture(view, capture)
-            };
+                *step = if remaining > 0 {
+                    ShotStep::SettleMap(view, remaining - 1)
+                } else {
+                    let capture = capture_to(&mut commands, &out_dir.0, view.filename());
+                    ShotStep::WaitMapCapture(view, capture)
+                };
+            }
         }
         ShotStep::WaitMapCapture(view, capture) if captures.get(capture).is_err() => match view {
             View::Fresh => {
                 let view = View::PartlyExplored;
-                // Set the actor's discovery state without moving the camera or awaiting a HUD notice.
+                // Stage discovery and day 10 without moving the camera or sleeping.
+                clock.set_day(PARTLY_EXPLORED_DAY);
                 commands.entity(entity).insert((
                     DiscoveredLocations(view.discoveries().iter().copied().collect()),
                     LastDiscovery(view.latest()),
@@ -162,6 +212,10 @@ pub(super) fn drive(
                 *step = ShotStep::SettleMap(view, SETTLE_FRAMES);
             }
             View::PartlyExplored => {
+                *step = ShotStep::SettleMap(View::PartlyExploredCompact, SETTLE_FRAMES);
+            }
+            View::PartlyExploredCompact => {
+                restore_menu_screen(&mut menu_screen, &mut saved_screen_size);
                 slot.refresh();
                 let index = slot
                     .entries
@@ -191,9 +245,23 @@ pub(super) fn drive(
                 }
             }
             View::RelayLoaded => {
+                *step = ShotStep::SettleMap(View::RelayLoadedCompact, SETTLE_FRAMES);
+            }
+            View::RelayLoadedCompact => {
+                restore_menu_screen(&mut menu_screen, &mut saved_screen_size);
                 exit.write(AppExit::Success);
             }
         },
         _ => {}
+    }
+}
+
+fn restore_menu_screen(
+    menu_screen: &mut Query<(&mut Node, &ComputedNode), With<PlayerMenuScreen>>,
+    saved: &mut Option<(Val, Val)>,
+) {
+    if let (Some((width, height)), Ok((mut screen, _))) = (saved.take(), menu_screen.single_mut()) {
+        screen.width = width;
+        screen.height = height;
     }
 }

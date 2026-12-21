@@ -65,6 +65,25 @@ also a war, fought on frontlines
 by soldiers in units, and many
 of them did not come home.
 
+## The six-day week
+
+Time on Pluto is counted in a repeating six-day week
+named after Pluto and its five moons.
+Every weekday has equal standing;
+Hydra is an ordinary day.
+
+| First week | Weekday | Origin |
+| --- | --- | --- |
+| Day 1 | Pluna | Pluto |
+| Day 2 | Chara | Charon |
+| Day 3 | Stygia | Styx |
+| Day 4 | Kerros | Kerberos |
+| Day 5 | Nix | Nix |
+| Day 6 | Hydra | Hydra |
+
+After Hydra, the week wraps back to Pluna on Day 7,
+while the absolute day count continues upward across weeks.
+
 ## Still unknown
 
 The wider history of Pluto and its people,

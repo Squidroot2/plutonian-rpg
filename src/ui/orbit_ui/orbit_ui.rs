@@ -22,7 +22,7 @@ use crate::{
         menu_ui::{
             BUTTON, MENU_IDLE_BORDER, PANEL, binding_label, column, scroll_hovered, scrollable_pane,
         },
-        mono_text_style, text_style,
+        mono_text_style, styled_text, text_style,
     },
 };
 use bevy::{
@@ -89,11 +89,6 @@ fn branch_color(branch: OrbitBranch) -> Color {
         OrbitBranch::Noncombat => Color::srgb(0.52, 0.88, 0.70),
         OrbitBranch::Powers => Color::srgb(0.77, 0.68, 1.0),
     }
-}
-
-fn styled_text(size: f32, color: Color) -> (TextFont, TextColor) {
-    let (font, _) = text_style(size);
-    (font, TextColor(color))
 }
 
 fn mono_styled_text(size: f32, color: Color) -> (TextFont, TextColor) {
