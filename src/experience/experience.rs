@@ -548,6 +548,42 @@ mod tests {
                 from_rest: false,
             }],
         );
+
+        // A second award from level 3 to level 6 crosses two even levels
+        // in one award and still celebrates exactly once.
+        let level6 = Level::new(6).expect("valid final level");
+        let award = Experience::required(reached).expect("level three has a threshold")
+            + Experience::required(Level::new(4).expect("valid level"))
+                .expect("level four has a threshold")
+            + Experience::required(Level::new(5).expect("valid level"))
+                .expect("level five has a threshold");
+        let award = u16::try_from(award).expect("three early thresholds fit in a combat reward");
+        let world = app.world_mut();
+        let enemy = world
+            .spawn((Health::new(1.0), ExperienceReward::new(award)))
+            .id();
+        hit(world, player, enemy, 1);
+        app.update();
+        app.update();
+        let mut expected6 = expected;
+        let points6 = expected6.advance_to(level6);
+        assert_eq!(
+            app.world().get::<CharacterProgress>(player),
+            Some(&expected6)
+        );
+        let gains = &app.world().resource::<Gains>().0;
+        assert_eq!(gains.len(), 2, "one celebration per award, got {gains:?}");
+        assert_eq!(
+            gains[1],
+            LevelGained {
+                player,
+                level: level6,
+                points: points6,
+                skill_points: crate::skills::earned_skill_points(level6)
+                    .saturating_sub(crate::skills::earned_skill_points(reached)),
+                from_rest: false,
+            }
+        );
     }
 
     #[test]

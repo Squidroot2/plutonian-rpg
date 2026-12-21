@@ -16,7 +16,7 @@ use crate::{
     ui::{
         format_weight_kg,
         menu_ui::{MenuTab, PlayerMenu, SELECTED, menu_direction, scroll_row_into_view},
-        orbit_ui::{OrbitView, OrbitViewData, OrbitViewRoot, spawn_orbit_view},
+        orbit_ui::{OrbitView, OrbitViewData, spawn_orbit_view},
     },
 };
 use az::CheckedAs;
@@ -1369,7 +1369,12 @@ impl Plugin for AttributesPlugin {
                         .after(AttributeUpdates)
                         .after(ExperienceUpdates),
                     sync_character_details.after(refresh_character),
-                    sync_character_orbit.after(refresh_character),
+                    // Before Orbit keyboard navigation so a focus-toggle
+                    // frame applies its input flags (and latch) first and
+                    // the transition key never also navigates the graph.
+                    sync_character_orbit
+                        .after(refresh_character)
+                        .before(crate::ui::orbit_ui::navigate_orbit_views),
                 ),
             );
     }
@@ -1531,6 +1536,11 @@ pub(crate) struct AttributeRow(AttributeId);
 #[derive(Component)]
 pub(crate) struct CharacterListPane;
 
+/// Marks the Orbit view root embedded in the Character tab, so the sync
+/// below updates only that view and never a second embed's draft data.
+#[derive(Component)]
+pub(crate) struct CharacterOrbit;
+
 /// Keyboard and pointer inspection state for the read-only Character tab.
 ///
 /// The selected attribute is the one keyboard navigation has chosen; the
@@ -1548,6 +1558,11 @@ pub(crate) struct CharacterInspection {
     /// and the attribute list keeps its selection; Menu Left hands the
     /// arrows back. Pointer inspection works in either focus.
     pub(crate) orbit_focused: bool,
+    /// Latched for the frame a focus toggle lands, so the transition key
+    /// itself never also navigates the graph: the Orbit sync keeps
+    /// keyboard handling off that frame, and the next frame's navigation
+    /// clears the latch before that frame's sync re-enables handling.
+    pub(crate) orbit_focus_changed: bool,
 }
 
 impl Default for CharacterInspection {
@@ -1556,6 +1571,7 @@ impl Default for CharacterInspection {
             selected: AttributeId::Vitality,
             hovered: None,
             orbit_focused: false,
+            orbit_focus_changed: false,
         }
     }
 }
@@ -1661,10 +1677,24 @@ pub(crate) fn navigate_character(
         With<CharacterListPane>,
     >,
     rows: Query<(&AttributeRow, &ComputedNode, &UiGlobalTransform)>,
-    orbit: Query<(&ComputedNode, &UiGlobalTransform), With<OrbitViewRoot>>,
+    orbit: Query<(&ComputedNode, &UiGlobalTransform), With<CharacterOrbit>>,
 ) {
+    // A latch from last frame's toggle has now been applied by the Orbit
+    // sync; clear it here so this frame's sync re-enables keyboard
+    // handling (its change then reopenes the sync gate).
+    if inspection.orbit_focus_changed {
+        inspection.orbit_focus_changed = false;
+    }
+    if inspection.orbit_focused {
+        if bindings.just_pressed(Control::MenuLeft, &keys) {
+            inspection.orbit_focused = false;
+            inspection.orbit_focus_changed = true;
+        }
+        return;
+    }
     if bindings.just_pressed(Control::MenuRight, &keys) {
         inspection.orbit_focused = true;
+        inspection.orbit_focus_changed = true;
         // The graph sits below the attribute table in the scrolling pane;
         // bring it into view so keyboard inspection starts on screen.
         if let (Ok((list, list_transform, mut scroll)), Ok((root, root_transform))) =
@@ -1672,13 +1702,6 @@ pub(crate) fn navigate_character(
         {
             scroll_row_into_view(list, list_transform, &mut scroll, root, root_transform);
         }
-        return;
-    }
-    if bindings.just_pressed(Control::MenuLeft, &keys) {
-        inspection.orbit_focused = false;
-        return;
-    }
-    if inspection.orbit_focused {
         return;
     }
     let direction = menu_direction(&bindings, &keys);
@@ -1818,7 +1841,7 @@ pub(crate) fn spawn_character(page: &mut ChildSpawnerCommands, bindings: &Keybin
             ..default()
         })
         .with_children(|container| {
-            spawn_orbit_view(
+            let root = spawn_orbit_view(
                 container,
                 OrbitView::new(OrbitViewData::read_only(
                     SkillRanks::default(),
@@ -1827,6 +1850,7 @@ pub(crate) fn spawn_character(page: &mut ChildSpawnerCommands, bindings: &Keybin
                 )),
                 bindings,
             );
+            container.commands().entity(root).insert(CharacterOrbit);
         });
     });
 }
@@ -2025,29 +2049,57 @@ fn refresh_character(
 
 /// Feed the Character tab's embedded Orbit view from the player's confirmed
 /// level, permanent attributes, and learned ranks, and route input by page
-/// and focus: pointer selection works only while Character is open, and
-/// arrow keys inspect perks only while Orbit holds keyboard focus. Writes
-/// are skipped when the snapshot or routing is already current, so idle
-/// frames leave node picking identity untouched. Inspection never spends
-/// either balance.
+/// and focus: pointer selection works only while Character accepts input,
+/// and arrow keys inspect perks only while Orbit holds keyboard focus and
+/// the frame is not the focus-toggle frame itself. Runs only when the
+/// menu, the inspection state, or a confirmed player value changed, and
+/// writes only current values, so idle frames clone nothing and leave
+/// node picking identity untouched. Leaving the tab clears Orbit focus
+/// while keeping the inspected perk. Inspection never spends either
+/// balance.
 fn sync_character_orbit(
     menu: Res<PlayerMenu>,
-    inspection: Option<Res<CharacterInspection>>,
+    mut inspection: Option<ResMut<CharacterInspection>>,
     players: Query<
         (Ref<AttributeRanks>, Ref<CharacterProgress>, Ref<SkillRanks>),
         (With<Player>, Without<Dead>),
     >,
-    mut views: Query<&mut OrbitView>,
+    mut views: Query<&mut OrbitView, With<CharacterOrbit>>,
 ) {
+    if !menu.accepts(MenuTab::Character) {
+        if !menu.is_changed() {
+            return;
+        }
+        if let Some(inspection) = inspection.as_deref_mut() {
+            inspection.orbit_focused = false;
+            inspection.orbit_focus_changed = false;
+        }
+        for mut view in &mut views {
+            if view.input() != (false, false) {
+                view.set_input(false, false);
+            }
+        }
+        return;
+    }
     let Ok((ranks, progress, skills)) = players.single() else {
         return;
     };
-    let data = OrbitViewData::read_only((*skills).clone(), (*ranks).clone(), progress.level);
-    let on_character = menu.is_on(MenuTab::Character);
-    let orbit_focused = inspection
+    let inspection_changed = inspection.as_ref().is_some_and(|i| i.is_changed());
+    if !(menu.is_changed()
+        || inspection_changed
+        || ranks.is_changed()
+        || progress.is_changed()
+        || skills.is_changed())
+    {
+        return;
+    }
+    let (orbit_focused, focus_changed) = inspection
         .as_deref()
-        .is_some_and(|inspection| inspection.orbit_focused);
-    let input = (on_character, on_character && orbit_focused);
+        .map_or((false, false), |i| (i.orbit_focused, i.orbit_focus_changed));
+    let data = OrbitViewData::read_only((*skills).clone(), (*ranks).clone(), progress.level);
+    // The latch is cleared by `navigate_character` next frame, which also
+    // reopens this gate; here it only suppresses handling this frame.
+    let input = (true, orbit_focused && !focus_changed);
     for mut view in &mut views {
         if view.data() != &data {
             view.set_data(data.clone());
@@ -2969,14 +3021,19 @@ mod tests {
         app.update();
         assert_eq!(orbit(&app).0, OrbitTarget::Skill(battlemage));
 
-        // Keyboard inspection: Menu Right focuses the graph, pointer
-        // returns to the centre, then Menu Up inspects the entry perk
-        // while the attribute selection stays put.
-        press(&mut app, KeyCode::ArrowRight);
-        app.update();
+        // Keyboard inspection: from the centre, Menu Right must focus
+        // the graph without also navigating it, Menu Up then inspects
+        // the entry perk while the attribute selection stays put, and
+        // Menu Left hands the arrows back without navigating on exit.
         let centre = node_entity(&mut app, OrbitTarget::Centre);
         app.world_mut().trigger(pointer_click(centre));
         app.update();
+        press(&mut app, KeyCode::ArrowRight);
+        assert_eq!(
+            orbit(&app).0,
+            OrbitTarget::Centre,
+            "the focus key must not also navigate the graph"
+        );
         press(&mut app, KeyCode::ArrowUp);
         assert_eq!(orbit(&app).0, OrbitTarget::Skill(footwork));
         assert_eq!(
@@ -2984,8 +3041,24 @@ mod tests {
             AttributeId::Vitality,
             "focused Orbit navigation must not move the attribute selection"
         );
+        press(&mut app, KeyCode::ArrowLeft);
+        assert_eq!(
+            orbit(&app).0,
+            OrbitTarget::Skill(footwork),
+            "the unfocus key must not also navigate the graph"
+        );
+        press(&mut app, KeyCode::ArrowDown);
+        assert_eq!(
+            app.world().resource::<CharacterInspection>().selected,
+            AttributeId::Endurance,
+            "Menu Left returns arrow keys to the attribute list"
+        );
 
-        // Leaving and reopening keeps checkpoint data and selection.
+        // Leaving and reopening keeps checkpoint data and the inspected
+        // perk, and clears Orbit focus so arrows move attributes again.
+        press(&mut app, KeyCode::ArrowRight);
+        press(&mut app, KeyCode::ArrowUp);
+        let inspected_before_leave = orbit(&app).0;
         app.world_mut()
             .resource_mut::<PlayerMenu>()
             .show(MenuTab::Powers);
@@ -2995,11 +3068,17 @@ mod tests {
             .show(MenuTab::Character);
         app.update();
         app.update();
-        assert_eq!(orbit(&app).0, OrbitTarget::Skill(footwork));
+        assert_eq!(orbit(&app).0, inspected_before_leave);
         assert_eq!(orbit(&app).1.confirmed_ranks, confirmed);
         assert_eq!(
             node_state(&mut app, OrbitTarget::Skill(footwork)),
             OrbitNodeState::Learned
+        );
+        press(&mut app, KeyCode::ArrowDown);
+        assert_eq!(
+            app.world().resource::<CharacterInspection>().selected,
+            AttributeId::Agility,
+            "leaving the tab must clear Orbit keyboard focus"
         );
 
         // A checkpoint reload swaps the confirmed ranks; indicators follow.

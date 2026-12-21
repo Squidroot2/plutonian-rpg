@@ -804,6 +804,7 @@ pub(crate) fn reset_session(world: &mut World) {
     world.insert_resource(SaveNotice::default());
     world.insert_resource(ExperienceNotice::default());
     world.insert_resource(PlayerMenu::default());
+    world.insert_resource(crate::attributes::CharacterInspection::default());
     world.insert_resource(InventoryUiState::default());
     world.insert_resource(QuestSelection::default());
     world.insert_resource(QuestSubtab::default());

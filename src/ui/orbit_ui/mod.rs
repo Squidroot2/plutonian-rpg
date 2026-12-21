@@ -14,4 +14,4 @@ pub(crate) use orbit_ui::{
     OrbitBody, OrbitBranchLabel, OrbitDetailField, OrbitDetailPane, OrbitDrawbackLine,
     OrbitGraphCanvas, OrbitNodeButton, OrbitNodeVisualState, OrbitRankPip,
 };
-pub(crate) use orbit_ui::{OrbitView, OrbitViewRoot, spawn_orbit_view};
+pub(crate) use orbit_ui::{OrbitView, navigate_orbit_views, spawn_orbit_view};

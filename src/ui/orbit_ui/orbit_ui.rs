@@ -166,7 +166,7 @@ impl OrbitView {
 
     #[expect(
         dead_code,
-        reason = "configures input routing when embedded in Character (#797) and sleep allocation (#798)"
+        reason = "configures input routing for the sleep allocation embed (#798); Character toggles the flags at runtime instead"
     )]
     pub(crate) fn with_input(mut self, accepts_input: bool, handles_keyboard: bool) -> Self {
         self.set_input(accepts_input, handles_keyboard);
@@ -177,10 +177,6 @@ impl OrbitView {
     /// losing its selection or scroll state. Embedding menus flip this as
     /// their page becomes active or inactive (#797, #798); the keyboard and
     /// pointer handlers read the flags on every input.
-    #[allow(
-        dead_code,
-        reason = "toggled at runtime by embedding menus in #797 and #798; exercised by tests ahead of those callers"
-    )]
     pub(crate) fn set_input(&mut self, accepts_input: bool, handles_keyboard: bool) {
         self.accepts_input = accepts_input;
         self.handles_keyboard = handles_keyboard;
@@ -697,7 +693,7 @@ fn read_orbit_direction(
     }
 }
 
-fn navigate_orbit_views(
+pub(crate) fn navigate_orbit_views(
     catalog: Res<Skills>,
     keys: Option<Res<ButtonInput<KeyCode>>>,
     bindings: Option<Res<Keybinds>>,
