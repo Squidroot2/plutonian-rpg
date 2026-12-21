@@ -185,8 +185,18 @@ impl OrbitView {
         reason = "toggled at runtime by embedding menus in #797 and #798; exercised by tests ahead of those callers"
     )]
     pub(crate) fn set_input(&mut self, accepts_input: bool, handles_keyboard: bool) {
-        self.accepts_input = accepts_input;
-        self.handles_keyboard = handles_keyboard;
+        if self.accepts_input != accepts_input || self.handles_keyboard != handles_keyboard {
+            self.accepts_input = accepts_input;
+            self.handles_keyboard = handles_keyboard;
+        }
+    }
+
+    pub(crate) fn accepts_input(&self) -> bool {
+        self.accepts_input
+    }
+
+    pub(crate) fn handles_keyboard(&self) -> bool {
+        self.handles_keyboard
     }
 
     pub(crate) fn data(&self) -> &OrbitViewData {

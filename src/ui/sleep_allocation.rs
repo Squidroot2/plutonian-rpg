@@ -434,6 +434,9 @@ pub(crate) struct SleepAllocation {
     /// True during the frame the screen closed back to bed choices so Cancel or
     /// Escape cannot also dismiss `SleepMenu` on the same frame.
     closed_this_frame: bool,
+    /// True during the frame focus entered `SkillGraph` via keyboard so the
+    /// same `MenuUp`/`MenuDown` press cannot also move the Orbit selection.
+    focused_skill_graph_this_frame: bool,
     last_decision: Option<SleepAllocationDecision>,
 }
 
@@ -474,6 +477,7 @@ impl SleepAllocation {
         ));
         self.opened_this_frame = true;
         self.closed_this_frame = false;
+        self.focused_skill_graph_this_frame = false;
         self.last_decision = None;
     }
 
@@ -509,6 +513,7 @@ impl SleepAllocation {
         self.session = None;
         self.opened_this_frame = false;
         self.closed_this_frame = false;
+        self.focused_skill_graph_this_frame = false;
     }
 
     pub(crate) fn clear_decision(&mut self) {
@@ -1192,8 +1197,6 @@ pub(super) fn register(app: &mut App) {
                 update_layout,
                 select_hovered,
                 sync_orbit_view_state,
-                refresh_screen,
-                style_controls,
             )
                 .chain()
                 .in_set(SleepMenuStage::SyncUi)
@@ -1201,7 +1204,8 @@ pub(super) fn register(app: &mut App) {
         )
         .add_systems(
             Update,
-            sync_orbit_selection
+            (sync_orbit_selection, refresh_screen, style_controls)
+                .chain()
                 .after(OrbitUiSystems)
                 .run_if(in_state(GameState::SleepMenu)),
         )
@@ -1265,19 +1269,30 @@ fn navigate(
             );
         }
         NavInput::SwitchTab => {
+            let next_tab = tab.other();
             if let Some(session) = allocation.session.as_mut() {
-                session.set_tab(tab.other(), false);
+                session.set_tab(next_tab, false);
+            }
+            if next_tab == AllocationTab::Skills {
+                allocation.focused_skill_graph_this_frame = true;
             }
         }
         NavInput::CycleFocus(direction) => {
+            let mut entered_skill_graph = false;
             if let Some(session) = allocation.session.as_mut() {
                 let target = step_focus_cycle(session, direction);
                 match target {
                     AllocationFocus::Tab(active_tab) => session.focus_tab(active_tab),
                     AllocationFocus::Attribute(id) => session.select_attribute(id, true),
-                    AllocationFocus::SkillGraph => session.focus_skill_graph(),
+                    AllocationFocus::SkillGraph => {
+                        entered_skill_graph = true;
+                        session.focus_skill_graph();
+                    }
                     AllocationFocus::Action(action) => session.focus_action(action),
                 }
+            }
+            if entered_skill_graph {
+                allocation.focused_skill_graph_this_frame = true;
             }
         }
         NavInput::UndoSkill => {
@@ -1287,13 +1302,20 @@ fn navigate(
             }
         }
         NavInput::Vertical(direction) => {
+            let mut entered_skill_graph = false;
             if let Some(session) = allocation.session.as_mut() {
                 match step_vertical(session.focus, session.tab, direction) {
                     AllocationFocus::Tab(active_tab) => session.focus_tab(active_tab),
                     AllocationFocus::Attribute(id) => session.select_attribute(id, true),
-                    AllocationFocus::SkillGraph => session.focus_skill_graph(),
+                    AllocationFocus::SkillGraph => {
+                        entered_skill_graph = true;
+                        session.focus_skill_graph();
+                    }
                     AllocationFocus::Action(action) => session.focus_action(action),
                 }
+            }
+            if entered_skill_graph {
+                allocation.focused_skill_graph_this_frame = true;
             }
         }
         NavInput::Horizontal(direction) => {
@@ -1327,6 +1349,9 @@ fn navigate(
             AllocationFocus::Tab(active_tab) => {
                 if let Some(session) = allocation.session.as_mut() {
                     session.set_tab(active_tab, false);
+                }
+                if active_tab == AllocationTab::Skills {
+                    allocation.focused_skill_graph_this_frame = true;
                 }
             }
             AllocationFocus::Attribute(id) => {
@@ -1475,13 +1500,20 @@ fn sync_orbit_view_state(
     };
     let skills_visible = session.skills_enabled && session.tab == AllocationTab::Skills;
     let accepts_pointer = accepts_input && skills_visible;
-    let handles_keyboard = accepts_pointer && session.focus == AllocationFocus::SkillGraph;
-    view.set_input(accepts_pointer, handles_keyboard);
+    let handles_keyboard = accepts_pointer
+        && session.focus == AllocationFocus::SkillGraph
+        && !allocation.focused_skill_graph_this_frame;
+    if view.accepts_input() != accepts_pointer || view.handles_keyboard() != handles_keyboard {
+        view.set_input(accepts_pointer, handles_keyboard);
+    }
 
     let token = (session.session_id, session.revision);
     if *last_synced != token {
         if session.skills_enabled {
-            view.set_data(OrbitViewData::from_draft(&session.draft));
+            let next_data = OrbitViewData::from_draft(&session.draft);
+            if view.data() != &next_data {
+                view.set_data(next_data);
+            }
         }
         *last_synced = token;
     }
@@ -2879,14 +2911,69 @@ fn refresh_screen(
     }
 }
 
+/// Cached enabled flags for every control on the sleep allocation screen,
+/// recomputed only when `(session_id, revision)` changes so idle and hover-only
+/// frames avoid repeated catalog traversals and reachability rebuilds.
+#[derive(Default)]
+struct ControlEnabledCache {
+    token: (u64, u64),
+    decrease_attr: [bool; AttributeId::VARIANTS.len()],
+    increase_attr: [bool; AttributeId::VARIANTS.len()],
+    buy_skill: bool,
+    undo_skill: bool,
+    reset: bool,
+}
+
+impl ControlEnabledCache {
+    fn sync(&mut self, session: &AllocationSession, catalog: Option<&Skills>) {
+        let token = (session.session_id, session.revision);
+        if self.token == token {
+            return;
+        }
+        self.token = token;
+        let draft = &session.draft;
+        for &id in AttributeId::VARIANTS {
+            let index = usize::from(id);
+            self.decrease_attr[index] = if session.skills_enabled {
+                catalog.is_some_and(|skills| draft.can_decrease_with_skills(skills, id).is_ok())
+            } else {
+                draft.can_decrease(id).is_ok()
+            };
+            self.increase_attr[index] = draft.can_increase(id).is_ok();
+        }
+        self.buy_skill = match (session.selected_skill, catalog) {
+            (OrbitTarget::Skill(id), Some(skills)) => draft.can_buy_skill(skills, id).is_ok(),
+            _ => false,
+        };
+        self.undo_skill = match (session.selected_skill, catalog) {
+            (OrbitTarget::Skill(id), Some(skills)) => draft.can_undo_skill(skills, id).is_ok(),
+            _ => false,
+        };
+        self.reset = draft.has_changes();
+    }
+
+    fn is_enabled(&self, control: AllocationControl) -> bool {
+        match control {
+            AllocationControl::DecreaseAttribute(id) => self.decrease_attr[usize::from(id)],
+            AllocationControl::IncreaseAttribute(id) => self.increase_attr[usize::from(id)],
+            AllocationControl::BuySkill => self.buy_skill,
+            AllocationControl::UndoSkill => self.undo_skill,
+            AllocationControl::Action(AllocationAction::Reset) => self.reset,
+            AllocationControl::SelectTab(_)
+            | AllocationControl::SelectAttribute(_)
+            | AllocationControl::Action(_) => true,
+        }
+    }
+}
+
 fn control_colors(
     control: AllocationControl,
     session: &AllocationSession,
-    catalog: Option<&Skills>,
+    enabled: &ControlEnabledCache,
     hovered: bool,
     pressed: bool,
 ) -> (Color, Color, bool) {
-    let draft = &session.draft;
+    let is_enabled = enabled.is_enabled(control);
     match control {
         AllocationControl::SelectTab(tab) => {
             let active = session.tab == tab;
@@ -2926,40 +3013,16 @@ fn control_colors(
             };
             (bg, border, true)
         }
-        AllocationControl::DecreaseAttribute(id) => {
-            let enabled = if session.skills_enabled {
-                catalog.is_some_and(|skills| draft.can_decrease_with_skills(skills, id).is_ok())
-            } else {
-                draft.can_decrease(id).is_ok()
-            };
-            let (bg, border) = step_button_colors(enabled, hovered, pressed);
-            (bg, border, enabled)
-        }
-        AllocationControl::IncreaseAttribute(id) => {
-            let enabled = draft.can_increase(id).is_ok();
-            let (bg, border) = step_button_colors(enabled, hovered, pressed);
-            (bg, border, enabled)
-        }
-        AllocationControl::BuySkill => {
-            let enabled = match (session.selected_skill, catalog) {
-                (OrbitTarget::Skill(id), Some(skills)) => draft.can_buy_skill(skills, id).is_ok(),
-                _ => false,
-            };
-            let (bg, border) = step_button_colors(enabled, hovered, pressed);
-            (bg, border, enabled)
-        }
-        AllocationControl::UndoSkill => {
-            let enabled = match (session.selected_skill, catalog) {
-                (OrbitTarget::Skill(id), Some(skills)) => draft.can_undo_skill(skills, id).is_ok(),
-                _ => false,
-            };
-            let (bg, border) = step_button_colors(enabled, hovered, pressed);
-            (bg, border, enabled)
+        AllocationControl::DecreaseAttribute(_)
+        | AllocationControl::IncreaseAttribute(_)
+        | AllocationControl::BuySkill
+        | AllocationControl::UndoSkill => {
+            let (bg, border) = step_button_colors(is_enabled, hovered, pressed);
+            (bg, border, is_enabled)
         }
         AllocationControl::Action(action) => {
             let focused = session.focus == AllocationFocus::Action(action);
-            let enabled = action != AllocationAction::Reset || draft.has_changes();
-            let bg = if !enabled {
+            let bg = if !is_enabled {
                 DISABLED
             } else if hovered || pressed {
                 SELECTED
@@ -2972,14 +3035,14 @@ fn control_colors(
             };
             let border = if focused {
                 MENU_SELECTED_BORDER
-            } else if !enabled {
+            } else if !is_enabled {
                 DISABLED_BORDER
             } else if action == AllocationAction::SpendLater {
                 ACTION_SAVE_BORDER
             } else {
                 MENU_IDLE_BORDER
             };
-            (bg, border, enabled)
+            (bg, border, is_enabled)
         }
     }
 }
@@ -2987,6 +3050,7 @@ fn control_colors(
 fn style_controls(
     allocation: Res<SleepAllocation>,
     catalog: Option<Res<Skills>>,
+    mut enabled_cache: Local<ControlEnabledCache>,
     mut controls: Query<(
         &AllocationControl,
         Option<&PickingInteraction>,
@@ -2996,19 +3060,20 @@ fn style_controls(
     mut labels: Query<(&ControlLabel, &mut TextColor)>,
 ) {
     let Some(session) = allocation.session.as_ref() else {
+        enabled_cache.token = (0, 0);
         return;
     };
-    let catalog_ref = catalog.as_deref();
+    enabled_cache.sync(session, catalog.as_deref());
     for (&control, interaction, mut bg, mut border) in &mut controls {
         let hovered = matches!(interaction, Some(PickingInteraction::Hovered));
         let pressed = matches!(interaction, Some(PickingInteraction::Pressed));
         let (target_bg, target_border, _) =
-            control_colors(control, session, catalog_ref, hovered, pressed);
+            control_colors(control, session, &enabled_cache, hovered, pressed);
         bg.set_if_neq(BackgroundColor(target_bg));
         border.set_if_neq(BorderColor::all(target_border));
     }
     for (label, mut color) in &mut labels {
-        let (_, _, enabled) = control_colors(label.0, session, catalog_ref, false, false);
+        let enabled = enabled_cache.is_enabled(label.0);
         color.set_if_neq(TextColor(if enabled {
             TEXT_PRIMARY
         } else {
@@ -3114,14 +3179,22 @@ fn scroll_panes(
 }
 
 fn clear_frame_latches(mut allocation: ResMut<SleepAllocation>) {
-    if allocation.opened_this_frame || allocation.closed_this_frame {
+    if allocation.opened_this_frame
+        || allocation.closed_this_frame
+        || allocation.focused_skill_graph_this_frame
+    {
         allocation.opened_this_frame = false;
         allocation.closed_this_frame = false;
+        allocation.focused_skill_graph_this_frame = false;
     }
 }
 
 fn clear_session(mut allocation: ResMut<SleepAllocation>) {
-    if allocation.is_open() || allocation.opened_this_frame || allocation.closed_this_frame {
+    if allocation.is_open()
+        || allocation.opened_this_frame
+        || allocation.closed_this_frame
+        || allocation.focused_skill_graph_this_frame
+    {
         allocation.clear_session();
     }
 }
@@ -3884,6 +3957,7 @@ mod tests {
             .resource_mut::<TutorialTips>()
             .set_enabled(false);
         let starting_ranks = AttributeRanks::default().with_rank(AttributeId::Vitality, 13);
+        let starting_skills = crate::skills::SkillRanks::default();
         let live_progress = CharacterProgress {
             level: Level::new(4).expect("valid test level"),
             unspent: 6,
@@ -3898,6 +3972,9 @@ mod tests {
             let player = world.player_entity();
             *world.get_mut::<AttributeRanks>(player).expect("ranks") = starting_ranks.clone();
             *world
+                .get_mut::<crate::skills::SkillRanks>(player)
+                .expect("skills") = starting_skills.clone();
+            *world
                 .get_mut::<CharacterProgress>(player)
                 .expect("progress") = live_progress;
             *world.get_mut::<Meal>(player).expect("meal") = active_meal;
@@ -3910,23 +3987,43 @@ mod tests {
             .directory()
             .expect("smoke save dir")
             .to_path_buf();
-        let file_count = || {
-            std::fs::read_dir(&save_dir)
-                .map(|entries| entries.count())
-                .unwrap_or(0)
+        let snapshot_files = || {
+            let mut entries: Vec<_> = std::fs::read_dir(&save_dir)
+                .into_iter()
+                .flatten()
+                .filter_map(Result::ok)
+                .map(|entry| {
+                    let meta = entry.metadata().ok();
+                    (
+                        entry.file_name(),
+                        meta.as_ref().map(std::fs::Metadata::len),
+                        meta.and_then(|m| m.modified().ok()),
+                    )
+                })
+                .collect();
+            entries.sort_by(|a, b| a.0.cmp(&b.0));
+            entries
         };
         let snapshot_live = |world: &World| {
             let player = world.player_entity();
             (
                 world.get::<AttributeRanks>(player).expect("ranks").clone(),
+                world
+                    .get::<crate::skills::SkillRanks>(player)
+                    .expect("skills")
+                    .clone(),
                 *world.get::<CharacterProgress>(player).expect("progress"),
                 *world.get::<Meal>(player).expect("meal"),
                 world.get::<Health>(player).expect("health").maximum(),
                 world.get::<Stamina>(player).expect("stamina").tuning(),
                 world.get::<Uumma>(player).expect("uumma").tuning(),
+                world.resource::<crate::quest::QuestJournal>().revision(),
+                world
+                    .get_resource::<crate::dialogue::Dialogue>()
+                    .map(crate::dialogue::Dialogue::revision),
                 world.resource::<RespawnClock>().day(),
                 world.resource::<RunSave>().checkpoint().is_some(),
-                file_count(),
+                snapshot_files(),
             )
         };
         let before = snapshot_live(app.world());
@@ -3953,7 +4050,7 @@ mod tests {
         tap_key(&mut app, KeyCode::ArrowLeft, "");
         assert_eq!(snapshot_live(app.world()), before);
 
-        // Navigate from Vitality to Reset (ArrowUp -> SpendLater, ArrowRight -> Reset, Enter).
+        // Navigate from Vitality to Reset All (ArrowUp -> SpendLater, ArrowRight -> Reset All, Enter).
         tap_key(&mut app, KeyCode::ArrowUp, "");
         tap_key(&mut app, KeyCode::ArrowRight, "");
         tap_key(&mut app, KeyCode::Enter, "");
@@ -3976,6 +4073,80 @@ mod tests {
             GameState::SleepMenu
         );
         assert_eq!(snapshot_live(app.world()), before);
+
+        exercise_joint_live_isolation_phase(
+            &mut app,
+            starting_ranks,
+            starting_skills,
+            live_progress.unspent,
+            &snapshot_live,
+        );
+    }
+
+    fn exercise_joint_live_isolation_phase<T: std::fmt::Debug + PartialEq>(
+        app: &mut App,
+        starting_ranks: AttributeRanks,
+        starting_skills: crate::skills::SkillRanks,
+        unspent: u32,
+        snapshot_live: &impl Fn(&World) -> T,
+    ) {
+        // Joint Attributes + Skills phase: edits, blocked undos, Reset All, and Cancel never mutate
+        // live attributes, skills, journal, dialogue, clock, checkpoint, or save files.
+        let catalog = app.world().resource::<Skills>().clone();
+        let concentration = ContentId::new("concentration");
+        let battlemage = ContentId::new("battlemage");
+        let str_req = skill_min_attr(&catalog, "battlemage", AttributeId::Strength);
+        let focus_req = skill_min_attr(&catalog, "battlemage", AttributeId::Focus);
+        let joint_ranks = starting_ranks
+            .with_rank(AttributeId::Strength, str_req - 1)
+            .with_rank(AttributeId::Focus, focus_req);
+        {
+            let world = app.world_mut();
+            let player = world.player_entity();
+            *world.get_mut::<AttributeRanks>(player).expect("ranks") = joint_ranks.clone();
+        }
+        app.update();
+        let before_joint = snapshot_live(app.world());
+        let joint_draft = AttributeAllocationDraft::new_with_skills(
+            joint_ranks,
+            unspent,
+            starting_skills,
+            Level::new(8).expect("projected level"),
+            &catalog,
+        )
+        .expect("valid staged joint draft");
+        app.world_mut()
+            .resource_mut::<SleepAllocation>()
+            .open_with_skills(SleepChoice::SleepAndSave, joint_draft);
+        app.update();
+        provide_orbit_layout(app);
+
+        click_control(
+            app,
+            AllocationControl::IncreaseAttribute(AttributeId::Strength),
+        );
+        click_control(app, AllocationControl::SelectTab(AllocationTab::Skills));
+        select_skill_pointer(app, concentration);
+        click_control(app, AllocationControl::BuySkill);
+        select_skill_pointer(app, battlemage);
+        click_control(app, AllocationControl::BuySkill);
+        click_control(app, AllocationControl::SelectTab(AllocationTab::Attributes));
+        click_control(
+            app,
+            AllocationControl::DecreaseAttribute(AttributeId::Strength),
+        );
+        assert_eq!(snapshot_live(app.world()), before_joint);
+
+        click_control(app, AllocationControl::Action(AllocationAction::Reset));
+        assert_eq!(snapshot_live(app.world()), before_joint);
+
+        click_control(app, AllocationControl::Action(AllocationAction::Cancel));
+        assert!(!app.world().resource::<SleepAllocation>().is_open());
+        assert_eq!(
+            *app.world().resource::<State<GameState>>().get(),
+            GameState::SleepMenu
+        );
+        assert_eq!(snapshot_live(app.world()), before_joint);
     }
 
     fn joint_test_app() -> App {
@@ -4146,6 +4317,13 @@ mod tests {
             .with_rank(AttributeId::Strength, str_req)
             .with_rank(AttributeId::Focus, focus_req);
 
+        let empty_skills = crate::skills::SkillRanks::default();
+        let skill_pts_at = |lvl| {
+            crate::skills::available_skill_points(
+                Level::new(lvl).expect("valid test level"),
+                &empty_skills,
+            )
+        };
         // Table over starting budgets: attribute-only, skill-only, and both.
         let cases = [
             (
@@ -4155,7 +4333,7 @@ mod tests {
                 1,
                 AllocationTab::Attributes,
                 3,
-                0,
+                skill_pts_at(1),
             ),
             (
                 "skill points only",
@@ -4164,7 +4342,7 @@ mod tests {
                 4,
                 AllocationTab::Skills,
                 0,
-                2,
+                skill_pts_at(4),
             ),
             (
                 "both budgets",
@@ -4175,7 +4353,7 @@ mod tests {
                 6,
                 AllocationTab::Attributes,
                 2,
-                3,
+                skill_pts_at(6),
             ),
         ];
 
@@ -4258,12 +4436,18 @@ mod tests {
         // Proposed Strength increase immediately enables Battlemage, and each activation buys 1 rank.
         let mut app = joint_test_app();
         let attrs = base_attrs.with_rank(AttributeId::Strength, str_req - 1);
+        let starting_skills = crate::skills::SkillRanks::default();
+        let start_skill_pts = crate::skills::available_skill_points(
+            Level::new(6).expect("valid test level"),
+            &starting_skills,
+        );
+        assert!(start_skill_pts >= 3, "need 3 skill points for this path");
         open_staged_joint(
             &mut app,
             SleepChoice::SleepAndSave,
             attrs,
             2,
-            crate::skills::SkillRanks::default(),
+            starting_skills,
             6,
         );
         provide_orbit_layout(&mut app);
@@ -4283,7 +4467,7 @@ mod tests {
             assert_eq!(draft.proposed_skill_rank(concentration), 1);
             assert_eq!(draft.added_skill_ranks(concentration), 1);
         }
-        assert_joint_balances(&mut app, 2, 2);
+        assert_joint_balances(&mut app, 2, start_skill_pts - 1);
 
         // Battlemage is connected via Concentration but still blocked by Strength < minimum.
         select_skill_pointer(&mut app, battlemage);
@@ -4298,28 +4482,28 @@ mod tests {
             feedback.contains(AttributeId::Strength.name()),
             "expected Strength requirement in feedback, got {feedback:?}"
         );
-        assert_joint_balances(&mut app, 2, 2);
+        assert_joint_balances(&mut app, 2, start_skill_pts - 1);
 
         // Switch to Attributes, increase Strength by 1, and return: edits retained & Battlemage unlocked.
         click_control(
             &mut app,
             AllocationControl::SelectTab(AllocationTab::Attributes),
         );
-        assert_joint_balances(&mut app, 2, 2);
+        assert_joint_balances(&mut app, 2, start_skill_pts - 1);
         click_control(
             &mut app,
             AllocationControl::IncreaseAttribute(AttributeId::Strength),
         );
-        assert_joint_balances(&mut app, 1, 2);
+        assert_joint_balances(&mut app, 1, start_skill_pts - 1);
 
         click_control(
             &mut app,
             AllocationControl::SelectTab(AllocationTab::Skills),
         );
-        assert_joint_balances(&mut app, 1, 2);
+        assert_joint_balances(&mut app, 1, start_skill_pts - 1);
         select_skill_pointer(&mut app, battlemage);
         click_control(&mut app, AllocationControl::BuySkill);
-        assert_joint_balances(&mut app, 1, 1);
+        assert_joint_balances(&mut app, 1, start_skill_pts - 2);
         let draft = app
             .world()
             .resource::<SleepAllocation>()
@@ -4331,7 +4515,7 @@ mod tests {
         // Second activation on Concentration buys rank 2 (exactly one rank per activation).
         select_skill_pointer(&mut app, concentration);
         click_control(&mut app, AllocationControl::BuySkill);
-        assert_joint_balances(&mut app, 1, 0);
+        assert_joint_balances(&mut app, 1, start_skill_pts - 3);
         assert_eq!(
             app.world()
                 .resource::<SleepAllocation>()
@@ -4346,7 +4530,10 @@ mod tests {
             .single(app.world())
             .expect("orbit view");
         assert_eq!(orbit_view.data().effective_rank(battlemage), 1);
-        assert_eq!(orbit_view.data().remaining_skill_points(), 0);
+        assert_eq!(
+            orbit_view.data().remaining_skill_points(),
+            start_skill_pts - 3
+        );
     }
 
     #[test]
@@ -4369,7 +4556,11 @@ mod tests {
         let confirmed = crate::skills::SkillRanks::default().with_rank(gatherer, 1);
 
         let mut app = joint_test_app();
-        // Level 10 gives 5 total skill points; 1 spent on confirmed Gatherer => 4 available.
+        let start_skill_pts = crate::skills::available_skill_points(
+            Level::new(10).expect("valid test level"),
+            &confirmed,
+        );
+        assert!(start_skill_pts >= 3, "need 3 skill points for both routes");
         open_staged_joint(
             &mut app,
             SleepChoice::SleepAndSave,
@@ -4385,7 +4576,7 @@ mod tests {
             &mut app,
             AllocationControl::IncreaseAttribute(AttributeId::Strength),
         );
-        assert_joint_balances(&mut app, 1, 4);
+        assert_joint_balances(&mut app, 1, start_skill_pts);
         click_control(
             &mut app,
             AllocationControl::SelectTab(AllocationTab::Skills),
@@ -4394,7 +4585,7 @@ mod tests {
         click_control(&mut app, AllocationControl::BuySkill);
         select_skill_pointer(&mut app, battlemage);
         click_control(&mut app, AllocationControl::BuySkill);
-        assert_joint_balances(&mut app, 1, 2);
+        assert_joint_balances(&mut app, 1, start_skill_pts - 2);
 
         // Blocked attribute undo must name Battlemage and leave both balances untouched.
         click_control(
@@ -4415,7 +4606,7 @@ mod tests {
             attr_error.contains(&battlemage_name),
             "blocked attribute undo must name {battlemage_name:?}, got {attr_error:?}"
         );
-        assert_joint_balances(&mut app, 1, 2);
+        assert_joint_balances(&mut app, 1, start_skill_pts - 2);
 
         // Blocked path undo must name Battlemage and leave both balances untouched.
         click_control(
@@ -4434,7 +4625,7 @@ mod tests {
             path_error.contains(&battlemage_name),
             "blocked path undo must name {battlemage_name:?}, got {path_error:?}"
         );
-        assert_joint_balances(&mut app, 1, 2);
+        assert_joint_balances(&mut app, 1, start_skill_pts - 2);
 
         // Undoing a previously confirmed perk is refused and names the perk.
         select_skill_pointer(&mut app, gatherer);
@@ -4453,10 +4644,10 @@ mod tests {
         // Add the second route through Wide Sweep, then undo Concentration successfully.
         select_skill_pointer(&mut app, wide_sweep);
         click_control(&mut app, AllocationControl::BuySkill);
-        assert_joint_balances(&mut app, 1, 1);
+        assert_joint_balances(&mut app, 1, start_skill_pts - 3);
         select_skill_pointer(&mut app, concentration);
         click_control(&mut app, AllocationControl::UndoSkill);
-        assert_joint_balances(&mut app, 1, 2);
+        assert_joint_balances(&mut app, 1, start_skill_pts - 2);
         let draft = app
             .world()
             .resource::<SleepAllocation>()
@@ -4482,11 +4673,26 @@ mod tests {
                     app.world().resource::<SleepAllocation>().focus(),
                     Some(AllocationFocus::SkillGraph)
                 );
-                // From Centre, MenuLeft navigates to Concentration in the shipped catalog.
+                // From Centre, MenuLeft navigates to Concentration in the shipped catalog
+                // and updates the Skills action strip on the exact same frame.
                 press_once(app, driver.left);
                 assert_eq!(
                     app.world().resource::<SleepAllocation>().selected_skill(),
                     Some(OrbitTarget::Skill(concentration))
+                );
+                let strip_title = allocation_text_value(app, |m| {
+                    matches!(m, AllocationText::SkillSelectionTitle)
+                });
+                let expected_name = app
+                    .world()
+                    .resource::<Skills>()
+                    .get(concentration)
+                    .expect("concentration exists")
+                    .name
+                    .clone();
+                assert_eq!(
+                    strip_title, expected_name,
+                    "Skills action strip must reflect Orbit selection on the same frame"
                 );
                 press_once(app, driver.action);
             }
@@ -4526,8 +4732,13 @@ mod tests {
             );
         }
 
-        // Verify keyboard Backspace undoes a single draft skill rank on the Skills tab.
+        // Verify keyboard Backspace undoes a single draft skill rank on the Skills tab,
+        // and entering SkillGraph with MenuUp/MenuDown is selection-neutral.
         let mut app = joint_test_app();
+        let start_skill_pts = crate::skills::available_skill_points(
+            Level::new(8).expect("valid test level"),
+            &confirmed_skills,
+        );
         open_staged_joint(
             &mut app,
             SleepChoice::SleepAndSave,
@@ -4540,9 +4751,63 @@ mod tests {
         press_combo(&mut app, KeyCode::ControlLeft, KeyCode::Tab);
         press_once(&mut app, KeyCode::KeyA);
         press_once(&mut app, KeyCode::Enter);
-        assert_joint_balances(&mut app, 2, 2);
+        assert_joint_balances(&mut app, 2, start_skill_pts - 1);
         press_once(&mut app, KeyCode::Backspace);
-        assert_joint_balances(&mut app, 2, 3);
+        assert_joint_balances(&mut app, 2, start_skill_pts);
+
+        // Return focus to footer (Tab), then back to SkillGraph (ArrowUp) -> selection stays on Concentration.
+        let selected_before = app.world().resource::<SleepAllocation>().selected_skill();
+        press_once(&mut app, KeyCode::Tab);
+        assert_eq!(
+            app.world().resource::<SleepAllocation>().focus(),
+            Some(AllocationFocus::Action(AllocationAction::Confirm))
+        );
+        press_once(&mut app, KeyCode::ArrowUp);
+        assert_eq!(
+            app.world().resource::<SleepAllocation>().focus(),
+            Some(AllocationFocus::SkillGraph)
+        );
+        assert_eq!(
+            app.world().resource::<SleepAllocation>().selected_skill(),
+            selected_before,
+            "entering SkillGraph via MenuUp must not move Orbit selection on the same frame"
+        );
+        // Move focus to tab bar (Tab), then back into SkillGraph (ArrowDown) -> still selection-neutral.
+        press_once(&mut app, KeyCode::Tab);
+        press_once(&mut app, KeyCode::Tab);
+        assert_eq!(
+            app.world().resource::<SleepAllocation>().focus(),
+            Some(AllocationFocus::Tab(AllocationTab::Skills))
+        );
+        press_once(&mut app, KeyCode::ArrowDown);
+        assert_eq!(
+            app.world().resource::<SleepAllocation>().focus(),
+            Some(AllocationFocus::SkillGraph)
+        );
+        assert_eq!(
+            app.world().resource::<SleepAllocation>().selected_skill(),
+            selected_before,
+            "entering SkillGraph via MenuDown must not move Orbit selection on the same frame"
+        );
+
+        // Settle the one-frame SkillGraph focus latch, then confirm an idle frame
+        // does not mark OrbitView changed.
+        app.update();
+        let orbit_entity = app
+            .world_mut()
+            .query_filtered::<Entity, With<AllocationOrbitView>>()
+            .single(app.world())
+            .expect("orbit view");
+        let last_tick = app.world().read_change_tick();
+        app.update();
+        let now_tick = app.world().read_change_tick();
+        let changed = app
+            .world()
+            .entity(orbit_entity)
+            .get_change_ticks::<OrbitView>()
+            .expect("orbit view ticks")
+            .is_changed(last_tick, now_tick);
+        assert!(!changed, "idle frame must not mark OrbitView changed");
     }
 
     fn exercise_joint_outcomes(
@@ -4553,6 +4818,11 @@ mod tests {
         str_req: u8,
         concentration: ContentId,
     ) {
+        let start_skill_pts = crate::skills::available_skill_points(
+            Level::new(8).expect("valid test level"),
+            confirmed_skills,
+        );
+        assert!(start_skill_pts >= 1, "need at least 1 skill point");
         // Reset All trial: clears edits on both tabs while keeping confirmed ranks.
         open_staged_joint(
             app,
@@ -4560,11 +4830,11 @@ mod tests {
             starting_attrs.clone(),
             3,
             confirmed_skills.clone(),
-            8, // 4 earned - 1 confirmed = 3 available
+            8,
         );
         provide_orbit_layout(app);
         edit_both_tabs(app, driver);
-        assert_joint_balances(app, 2, 2);
+        assert_joint_balances(app, 2, start_skill_pts - 1);
         driver.trigger_action(app, AllocationAction::Reset);
         {
             let draft = app
@@ -4576,7 +4846,7 @@ mod tests {
             assert_eq!(draft.proposed_skills(), *confirmed_skills);
             assert!(!draft.has_changes());
         }
-        assert_joint_balances(app, 3, 3);
+        assert_joint_balances(app, 3, start_skill_pts);
 
         // Partial confirmation trial: commits edits on both tabs and banks remainders.
         if driver.mode == InputMode::ReboundKeyboard {
@@ -4609,7 +4879,7 @@ mod tests {
                 .expect("validated allocation");
             assert_eq!(validated.skills(), &expected_skills);
             assert_eq!(validated.spent_skill_points(), 1);
-            assert_eq!(validated.remaining_skill_points(), 2);
+            assert_eq!(validated.remaining_skill_points(), start_skill_pts - 1);
         }
 
         // Spend Later trial: discards edits on both tabs and banks both full balances.
@@ -4644,7 +4914,7 @@ mod tests {
                 .expect("validated allocation");
             assert_eq!(validated.skills(), confirmed_skills);
             assert_eq!(validated.spent_skill_points(), 0);
-            assert_eq!(validated.remaining_skill_points(), 3);
+            assert_eq!(validated.remaining_skill_points(), start_skill_pts);
         }
 
         // Cancel trial: returns to bed choices without committing either tab.
@@ -4677,134 +4947,5 @@ mod tests {
             .expect("cancel decision");
         assert_eq!(cancel.outcome, AllocationOutcome::Cancel);
         assert_eq!(cancel.allocation, None);
-    }
-
-    #[test]
-    fn joint_draft_never_mutates_live_player_dialogue_or_files() {
-        let mut app = playing_game();
-        let catalog = app.world().resource::<Skills>().clone();
-        let concentration = ContentId::new("concentration");
-        let battlemage = ContentId::new("battlemage");
-        let str_req = skill_min_attr(&catalog, "battlemage", AttributeId::Strength);
-        let focus_req = skill_min_attr(&catalog, "battlemage", AttributeId::Focus);
-        let starting_ranks = AttributeRanks::default()
-            .with_rank(AttributeId::Strength, str_req - 1)
-            .with_rank(AttributeId::Focus, focus_req);
-        let starting_skills = crate::skills::SkillRanks::default();
-        let live_progress = CharacterProgress {
-            level: Level::new(6).expect("valid test level"),
-            unspent: 4,
-        };
-        {
-            let world = app.world_mut();
-            let player = world.player_entity();
-            *world.get_mut::<AttributeRanks>(player).expect("ranks") = starting_ranks.clone();
-            *world
-                .get_mut::<crate::skills::SkillRanks>(player)
-                .expect("skills") = starting_skills.clone();
-            *world
-                .get_mut::<CharacterProgress>(player)
-                .expect("progress") = live_progress;
-        }
-        app.update();
-
-        let save_dir = app
-            .world()
-            .resource::<SaveSlot>()
-            .directory()
-            .expect("smoke save dir")
-            .to_path_buf();
-        let snapshot_files = || {
-            let mut entries: Vec<_> = std::fs::read_dir(&save_dir)
-                .into_iter()
-                .flatten()
-                .filter_map(Result::ok)
-                .map(|entry| {
-                    let meta = entry.metadata().ok();
-                    (
-                        entry.file_name(),
-                        meta.as_ref().map(std::fs::Metadata::len),
-                        meta.and_then(|m| m.modified().ok()),
-                    )
-                })
-                .collect();
-            entries.sort_by(|a, b| a.0.cmp(&b.0));
-            entries
-        };
-        let snapshot_live = |world: &World| {
-            let player = world.player_entity();
-            (
-                world.get::<AttributeRanks>(player).expect("ranks").clone(),
-                world
-                    .get::<crate::skills::SkillRanks>(player)
-                    .expect("skills")
-                    .clone(),
-                *world.get::<CharacterProgress>(player).expect("progress"),
-                world.get::<Health>(player).expect("health").maximum(),
-                world.get::<Stamina>(player).expect("stamina").tuning(),
-                world.get::<Uumma>(player).expect("uumma").tuning(),
-                world.resource::<crate::quest::QuestJournal>().revision(),
-                world
-                    .get_resource::<crate::dialogue::Dialogue>()
-                    .map(crate::dialogue::Dialogue::revision),
-                world.resource::<RespawnClock>().day(),
-                world.resource::<RunSave>().checkpoint().is_some(),
-                snapshot_files(),
-            )
-        };
-        let before = snapshot_live(app.world());
-
-        let tent_approach = Vec3::new(9.45, 0.08, -3.55);
-        open_sleep_menu(&mut app, tent_approach, "tent cot");
-        let draft = AttributeAllocationDraft::new_with_skills(
-            starting_ranks.clone(),
-            live_progress.unspent,
-            starting_skills,
-            Level::new(8).expect("projected level"),
-            &catalog,
-        )
-        .expect("valid staged joint draft");
-        app.world_mut()
-            .resource_mut::<SleepAllocation>()
-            .open_with_skills(SleepChoice::SleepAndSave, draft);
-        app.update();
-        provide_orbit_layout(&mut app);
-
-        // Exercise both tabs, blocked undos, Reset All, and Cancel.
-        click_control(
-            &mut app,
-            AllocationControl::IncreaseAttribute(AttributeId::Strength),
-        );
-        click_control(
-            &mut app,
-            AllocationControl::SelectTab(AllocationTab::Skills),
-        );
-        select_skill_pointer(&mut app, concentration);
-        click_control(&mut app, AllocationControl::BuySkill);
-        select_skill_pointer(&mut app, battlemage);
-        click_control(&mut app, AllocationControl::BuySkill);
-        click_control(
-            &mut app,
-            AllocationControl::SelectTab(AllocationTab::Attributes),
-        );
-        click_control(
-            &mut app,
-            AllocationControl::DecreaseAttribute(AttributeId::Strength),
-        );
-        assert_eq!(snapshot_live(app.world()), before);
-
-        click_control(&mut app, AllocationControl::Action(AllocationAction::Reset));
-        assert_eq!(snapshot_live(app.world()), before);
-
-        click_control(
-            &mut app,
-            AllocationControl::Action(AllocationAction::Cancel),
-        );
-        assert!(!app.world().resource::<SleepAllocation>().is_open());
-        assert_eq!(
-            *app.world().resource::<State<GameState>>().get(),
-            GameState::SleepMenu
-        );
-        assert_eq!(snapshot_live(app.world()), before);
     }
 }

@@ -98,7 +98,7 @@ use Menu Right / Menu Left (D / A by default) or Menu Action on a focused row,
 or click a row's **+** / **-** buttons,
 to add or undo draft increases before confirmation.
 Draft edits never alter your live character until you confirm.
-Choose **Reset** to discard all draft edits,
+Choose **Reset All** to discard all draft edits,
 **Cancel** or Escape to return to the bed choices without sleeping or saving,
 **Confirm** to apply the draft and bank any remaining points,
 or **Spend Later** to discard draft edits and continue sleeping with every point banked
