@@ -370,8 +370,28 @@ and the directions are complete without tracking or tutorial popups.
 No journal text for this quest names keys or control instructions;
 current bindings appear only in temporary contextual tips,
 as [tutorials](tutorials.md) defines.
-Movement and dialogue systems record the `QuestAction`s when each exercise actually succeeds;
-the journal definition itself carries no hint or partial-jump state,
+Movement crediting records each movement `QuestAction` only while its exercise is current,
+on the campaign Surface,
+and only when the exercise actually succeeds:
+grounded travel at the taught gait over real distance inside the named practice zones around the beacon and the dummy
+(toggling in place or pushing against a wall earns nothing,
+while arriving already moving or retrying locally in the zone both credit),
+one dodge hop that starts beside the dummy and covers real travel,
+arrival on foot in the training yard behind the Barracks,
+and each fissure crossing when a jump launched from the marked takeoff zone —
+at a sprint for the wide return, held before takeoff —
+first lands on the intended opposite bank.
+An unfinished attempt,
+jump or otherwise,
+is dropped on a miss, a fall recovery, death, a transfer, a load,
+or the guards turning hostile mid-jump,
+and walking out and retrying keeps every completed objective.
+The practice zones, crossings, and credit thresholds live as named values in
+[`src/world/training_ground.rs`](../../src/world/training_ground.rs) and
+[`src/footing_drill.rs`](../../src/footing_drill.rs);
+crediting needs neither tutorial tips nor quest tracking,
+so disabling popups or untracking the drill loses hints and nothing else.
+The journal definition itself carries no hint or partial-jump state,
 so nothing transient can become checkpoint progress.
 
 Orren is an ordinary depended-on NPC, not critical:

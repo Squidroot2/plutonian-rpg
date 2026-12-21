@@ -112,6 +112,37 @@ pub(crate) const WIDE_CROSSING: FissureCrossing = FissureCrossing {
     travel_dir_x: 1.0,
 };
 
+/// Generous grounded practice zone around the base of the beacon tower
+/// (`WorldLayout::beacon`) in the courtyard south of the Barracks,
+/// for the run exercise of Orren's drill (#732).
+pub(crate) const BEACON_PRACTICE_ZONE: SurfaceRect = SurfaceRect {
+    min_x: -5.0,
+    max_x: 3.0,
+    min_z: -1.0,
+    max_z: 9.0,
+};
+
+/// Generous grounded practice zone around the bullseye practice dummy
+/// (`WorldLayout::dummy`) southeast of the beacon,
+/// for the sprint and dodge exercises of Orren's drill (#732).
+pub(crate) const DUMMY_PRACTICE_ZONE: SurfaceRect = SurfaceRect {
+    min_x: 3.0,
+    max_x: 11.0,
+    min_z: 7.0,
+    max_z: 15.0,
+};
+
+/// Generous arrival zone over the cleared training yard behind the Barracks,
+/// including the gear bench, approach slabs, both crossings, and the walkable
+/// bypasses, for the reach exercise of Orren's drill (#732). The fissure
+/// crossings have their own narrower zones above.
+pub(crate) const TRAINING_GROUND_ZONE: SurfaceRect = SurfaceRect {
+    min_x: -45.5,
+    max_x: -12.5,
+    min_z: -37.5,
+    max_z: -5.5,
+};
+
 /// Walkable south return slope rising from the catch floor (`Z = -15.6`) to shelf height (`Z = -10.5`).
 pub(crate) const FISSURE_RETURN_SLOPE: SurfaceRect = SurfaceRect {
     min_x: -26.8,
