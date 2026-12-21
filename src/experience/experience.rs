@@ -157,7 +157,12 @@ impl ExperienceNotice {
 pub(crate) struct LevelGained {
     pub(crate) player: Entity,
     pub(crate) level: Level,
+    /// Attribute points newly earned by this award, distinct from the
+    /// total banked balance the Character tab shows.
     pub(crate) points: u32,
+    /// Skill points newly earned by this award: one per even level newly
+    /// reached, so an award crossing only odd levels earns none.
+    pub(crate) skill_points: u32,
     /// Whether a rest committed this gain. That night already offered
     /// allocation, so the celebration must not direct a second rest.
     pub(crate) from_rest: bool,
@@ -291,10 +296,13 @@ fn award_experience(
         let previous_level = progress.level;
         let points = xp.gain(earned, &mut progress);
         if progress.level > previous_level {
+            let skill_points = crate::skills::earned_skill_points(progress.level)
+                .saturating_sub(crate::skills::earned_skill_points(previous_level));
             commands.trigger(LevelGained {
                 player,
                 level: progress.level,
                 points,
+                skill_points,
                 from_rest: false,
             });
         }
@@ -535,6 +543,8 @@ mod tests {
                 player,
                 level: reached,
                 points,
+                skill_points: crate::skills::earned_skill_points(reached)
+                    .saturating_sub(crate::skills::earned_skill_points(Level::FIRST)),
                 from_rest: false,
             }],
         );

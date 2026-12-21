@@ -3,7 +3,7 @@ use crate::{
     GameState,
     combat::{CombatSystems, Dead, Defense, Health, HealthRecovery, Uumma},
     content::{ContentId, Skills},
-    controls::Keybinds,
+    controls::{Control, Keybinds},
     experience::{Experience, ExperienceUpdates},
     food::Meal,
     inventory::HECTOGRAMS_PER_KILOGRAM,
@@ -16,6 +16,7 @@ use crate::{
     ui::{
         format_weight_kg,
         menu_ui::{MenuTab, PlayerMenu, SELECTED, menu_direction, scroll_row_into_view},
+        orbit_ui::{OrbitView, OrbitViewData, OrbitViewRoot, spawn_orbit_view},
     },
 };
 use az::CheckedAs;
@@ -1368,6 +1369,7 @@ impl Plugin for AttributesPlugin {
                         .after(AttributeUpdates)
                         .after(ExperienceUpdates),
                     sync_character_details.after(refresh_character),
+                    sync_character_orbit.after(refresh_character),
                 ),
             );
     }
@@ -1503,6 +1505,9 @@ fn sync_focus(
 
 const ATTRIBUTE_NAME_WIDTH_PX: f32 = 128.0;
 const ATTRIBUTE_RANK_WIDTH_PX: f32 = 40.0;
+/// Height of the read-only Orbit graph embedded below the attribute table
+/// in the scrolling Character pane.
+const CHARACTER_ORBIT_HEIGHT_PX: f32 = 560.0;
 
 const TABLE_BORDER_COLOR: Color = Color::srgba(0.50, 0.65, 0.78, 0.20);
 
@@ -1510,6 +1515,7 @@ const TABLE_BORDER_COLOR: Color = Color::srgba(0.50, 0.65, 0.78, 0.20);
 enum CharacterText {
     Name,
     Progress,
+    SkillBalance,
     RestReminder,
     Background,
     AttributeName(AttributeId),
@@ -1537,6 +1543,11 @@ pub(crate) struct CharacterListPane;
 pub(crate) struct CharacterInspection {
     pub(crate) selected: AttributeId,
     pub(crate) hovered: Option<AttributeId>,
+    /// Whether Menu Right has handed arrow-key navigation to the embedded
+    /// Orbit graph. While focused, Menu Up/Down/Left/Right inspect perks
+    /// and the attribute list keeps its selection; Menu Left hands the
+    /// arrows back. Pointer inspection works in either focus.
+    pub(crate) orbit_focused: bool,
 }
 
 impl Default for CharacterInspection {
@@ -1544,6 +1555,7 @@ impl Default for CharacterInspection {
         Self {
             selected: AttributeId::Vitality,
             hovered: None,
+            orbit_focused: false,
         }
     }
 }
@@ -1572,6 +1584,16 @@ pub(crate) fn unspent_points_label(unspent: u32) -> String {
     }
 }
 
+/// The banked skill-point balance as a label, with singular grammar. The
+/// balance is derived from the confirmed level and ranks, never stored.
+pub(crate) fn unspent_skill_points_label(unspent: u32) -> String {
+    if unspent == 1 {
+        "1 unspent skill point".to_string()
+    } else {
+        format!("{unspent} unspent skill points")
+    }
+}
+
 /// Whether every attribute already sits at the maximum rank, so no banked
 /// point can ever be spent.
 pub(crate) fn all_attributes_capped(ranks: &AttributeRanks) -> bool {
@@ -1581,18 +1603,28 @@ pub(crate) fn all_attributes_capped(ranks: &AttributeRanks) -> bool {
 }
 
 /// Ordinary gameplay feedback (never tutorial-gated) shown on the Character
-/// tab while points are banked: where to spend them, or why they cannot be
-/// spent. Empty when the balance is zero.
-fn rest_reminder(ranks: &AttributeRanks, unspent: u32) -> String {
-    if unspent == 0 {
+/// tab while either balance holds points: where to spend them, or why an
+/// attribute-only balance cannot be spent. Empty when both balances are
+/// zero.
+fn rest_reminder(ranks: &AttributeRanks, unspent: u32, skill_unspent: u32) -> String {
+    if unspent == 0 && skill_unspent == 0 {
         return String::new();
     }
-    let label = unspent_points_label(unspent);
-    if all_attributes_capped(ranks) {
-        format!("{label} banked — all attributes are at maximum rank ({MAX_RANK})")
-    } else {
-        format!("{label} banked — rest at a bed to spend them")
+    if skill_unspent == 0 && all_attributes_capped(ranks) {
+        let label = unspent_points_label(unspent);
+        return format!("{label} banked — all attributes are at maximum rank ({MAX_RANK})");
     }
+    let mut balances = Vec::new();
+    if unspent > 0 {
+        balances.push(unspent_points_label(unspent));
+    }
+    if skill_unspent > 0 {
+        balances.push(unspent_skill_points_label(skill_unspent));
+    }
+    format!(
+        "{} banked — rest at a bed to spend them",
+        balances.join(", ")
+    )
 }
 
 /// Read-only inspection text for one attribute: what it governs, its
@@ -1616,8 +1648,10 @@ fn describe_inspection(ranks: &AttributeRanks, id: AttributeId) -> String {
 }
 
 /// Move the Character tab's keyboard selection with Menu Up / Menu Down
-/// and scroll the selected row into view. Registered by the player menu
-/// plugin alongside the Powers tab navigation.
+/// and scroll the selected row into view. Menu Right focuses the embedded
+/// Orbit graph, handing every arrow to perk inspection; Menu Left returns
+/// focus to the attribute list. Registered by the player menu plugin
+/// alongside the Powers tab navigation.
 pub(crate) fn navigate_character(
     keys: Res<ButtonInput<KeyCode>>,
     bindings: Res<Keybinds>,
@@ -1627,7 +1661,26 @@ pub(crate) fn navigate_character(
         With<CharacterListPane>,
     >,
     rows: Query<(&AttributeRow, &ComputedNode, &UiGlobalTransform)>,
+    orbit: Query<(&ComputedNode, &UiGlobalTransform), With<OrbitViewRoot>>,
 ) {
+    if bindings.just_pressed(Control::MenuRight, &keys) {
+        inspection.orbit_focused = true;
+        // The graph sits below the attribute table in the scrolling pane;
+        // bring it into view so keyboard inspection starts on screen.
+        if let (Ok((list, list_transform, mut scroll)), Ok((root, root_transform))) =
+            (panes.single_mut(), orbit.single())
+        {
+            scroll_row_into_view(list, list_transform, &mut scroll, root, root_transform);
+        }
+        return;
+    }
+    if bindings.just_pressed(Control::MenuLeft, &keys) {
+        inspection.orbit_focused = false;
+        return;
+    }
+    if inspection.orbit_focused {
+        return;
+    }
     let direction = menu_direction(&bindings, &keys);
     if direction == 0 {
         return;
@@ -1642,7 +1695,7 @@ pub(crate) fn navigate_character(
     }
 }
 
-pub(crate) fn spawn_character(page: &mut ChildSpawnerCommands) {
+pub(crate) fn spawn_character(page: &mut ChildSpawnerCommands, bindings: &Keybinds) {
     use crate::{
         ui::menu_ui,
         ui::{mono_text_style, text_style},
@@ -1655,6 +1708,11 @@ pub(crate) fn spawn_character(page: &mut ChildSpawnerCommands) {
     .with_children(|pane| {
         pane.spawn((CharacterText::Name, Text::default(), text_style(18.0)));
         pane.spawn((CharacterText::Progress, Text::default(), text_style(18.0)));
+        pane.spawn((
+            CharacterText::SkillBalance,
+            Text::default(),
+            text_style(18.0),
+        ));
         pane.spawn((
             CharacterText::RestReminder,
             Text::default(),
@@ -1737,6 +1795,38 @@ pub(crate) fn spawn_character(page: &mut ChildSpawnerCommands) {
                         ));
                     });
             }
+        });
+        pane.spawn((
+            Text::new("Orbit"),
+            text_style(18.0),
+            Node {
+                margin: UiRect::top(px(16)),
+                ..default()
+            },
+            Pickable::IGNORE,
+        ));
+        // Read-only inspection fed from confirmed ranks by
+        // `sync_character_orbit`; the placeholder snapshot only covers
+        // frames before the first sync. Selecting nodes spends nothing.
+        pane.spawn(Node {
+            width: percent(100),
+            height: px(CHARACTER_ORBIT_HEIGHT_PX),
+            min_width: px(0),
+            min_height: px(0),
+            flex_shrink: 0.0,
+            margin: UiRect::top(px(8)),
+            ..default()
+        })
+        .with_children(|container| {
+            spawn_orbit_view(
+                container,
+                OrbitView::new(OrbitViewData::read_only(
+                    SkillRanks::default(),
+                    AttributeRanks::default(),
+                    Level::FIRST,
+                )),
+                bindings,
+            );
         });
     });
 }
@@ -1875,6 +1965,7 @@ fn refresh_character(
         (
             Ref<AttributeRanks>,
             Ref<CharacterProgress>,
+            Ref<SkillRanks>,
             Ref<Experience>,
             &crate::player::PlayerName,
             Option<&crate::content::BackgroundId>,
@@ -1884,14 +1975,19 @@ fn refresh_character(
     backgrounds: Option<Res<crate::content::Backgrounds>>,
     mut texts: Query<(&CharacterText, &mut Text)>,
 ) {
-    let Ok((ranks, progress, xp, name, background)) = players.single() else {
+    let Ok((ranks, progress, skills, xp, name, background)) = players.single() else {
         return;
     };
     if !menu.is_on(MenuTab::Character)
-        || !(menu.is_changed() || ranks.is_changed() || progress.is_changed() || xp.is_changed())
+        || !(menu.is_changed()
+            || ranks.is_changed()
+            || progress.is_changed()
+            || skills.is_changed()
+            || xp.is_changed())
     {
         return;
     }
+    let skill_unspent = available_skill_points(progress.level, &skills);
     for (label, mut text) in &mut texts {
         let value = match *label {
             CharacterText::Name => name.0.clone(),
@@ -1906,7 +2002,8 @@ fn refresh_character(
                     unspent_points_label(progress.unspent)
                 )
             }
-            CharacterText::RestReminder => rest_reminder(&ranks, progress.unspent),
+            CharacterText::SkillBalance => unspent_skill_points_label(skill_unspent),
+            CharacterText::RestReminder => rest_reminder(&ranks, progress.unspent, skill_unspent),
             CharacterText::Background => {
                 let profession = background
                     .copied()
@@ -1923,6 +2020,41 @@ fn refresh_character(
             CharacterText::AttributeRank(id) => ranks.rank(id).to_string(),
         };
         text.set_if_neq(Text::new(value));
+    }
+}
+
+/// Feed the Character tab's embedded Orbit view from the player's confirmed
+/// level, permanent attributes, and learned ranks, and route input by page
+/// and focus: pointer selection works only while Character is open, and
+/// arrow keys inspect perks only while Orbit holds keyboard focus. Writes
+/// are skipped when the snapshot or routing is already current, so idle
+/// frames leave node picking identity untouched. Inspection never spends
+/// either balance.
+fn sync_character_orbit(
+    menu: Res<PlayerMenu>,
+    inspection: Option<Res<CharacterInspection>>,
+    players: Query<
+        (Ref<AttributeRanks>, Ref<CharacterProgress>, Ref<SkillRanks>),
+        (With<Player>, Without<Dead>),
+    >,
+    mut views: Query<&mut OrbitView>,
+) {
+    let Ok((ranks, progress, skills)) = players.single() else {
+        return;
+    };
+    let data = OrbitViewData::read_only((*skills).clone(), (*ranks).clone(), progress.level);
+    let on_character = menu.is_on(MenuTab::Character);
+    let orbit_focused = inspection
+        .as_deref()
+        .is_some_and(|inspection| inspection.orbit_focused);
+    let input = (on_character, on_character && orbit_focused);
+    for mut view in &mut views {
+        if view.data() != &data {
+            view.set_data(data.clone());
+        }
+        if view.input() != input {
+            view.set_input(input.0, input.1);
+        }
     }
 }
 
@@ -1961,7 +2093,7 @@ mod tests {
                 .run_system_once(|mut commands: Commands| {
                     commands
                         .spawn(Node::default())
-                        .with_children(spawn_character);
+                        .with_children(|page| spawn_character(page, &Keybinds::default()));
                 })
                 .expect("spawn the Character tab");
             app.update();
@@ -2001,7 +2133,7 @@ mod tests {
             .run_system_once(|mut commands: Commands| {
                 commands
                     .spawn(Node::default())
-                    .with_children(spawn_character);
+                    .with_children(|page| spawn_character(page, &Keybinds::default()));
             })
             .expect("spawn the Character tab");
         app.update();
@@ -2009,11 +2141,11 @@ mod tests {
         let shown: Vec<String> = texts.iter(app.world()).map(|text| text.0.clone()).collect();
         assert!(
             shown.iter().any(|text| text.contains("3 unspent points")),
-            "the Character tab must show the banked balance, got {shown:?}"
+            "the Character tab must show the banked attribute balance, got {shown:?}"
         );
         assert!(
-            !shown.iter().any(|text| text == "+"),
-            "the Character tab must offer no spend control, got {shown:?}"
+            shown.iter().any(|text| text == "1 unspent skill point"),
+            "the Character tab must show the banked skill balance separately, got {shown:?}"
         );
         let world = app.world();
         assert_eq!(
@@ -2305,7 +2437,11 @@ mod tests {
         );
     }
 
-    fn character_ui_test_app(unspent: u32, ranks: AttributeRanks) -> (App, Entity) {
+    fn character_ui_test_app(
+        unspent: u32,
+        ranks: AttributeRanks,
+        skills: SkillRanks,
+    ) -> (App, Entity) {
         use crate::{content::test_backgrounds, player::PlayerName};
         use bevy::ecs::system::RunSystemOnce;
 
@@ -2328,11 +2464,12 @@ mod tests {
                 },
             ))
             .id();
+        world.entity_mut(player).insert(skills);
         world
             .run_system_once(|mut commands: Commands| {
                 commands
                     .spawn(Node::default())
-                    .with_children(spawn_character);
+                    .with_children(|page| spawn_character(page, &Keybinds::default()));
             })
             .expect("spawn the Character tab");
         app.update();
@@ -2342,7 +2479,7 @@ mod tests {
     #[test]
     fn character_tab_renders_attribute_names_and_ranks_in_separate_columns() {
         let ranks = AttributeRanks::default().with_rank(AttributeId::Vitality, 14);
-        let (mut app, _) = character_ui_test_app(1, ranks.clone());
+        let (mut app, _) = character_ui_test_app(1, ranks.clone(), SkillRanks::default());
 
         let mut names = app
             .world_mut()
@@ -2385,29 +2522,51 @@ mod tests {
             .expect("the Character tab has a rest reminder line")
     }
 
-    /// The Character reminder names the full banked balance and the bed
-    /// while points can still be spent, stays empty at zero, and explains
-    /// an unspendable balance instead of prompting a useless rest.
+    /// The Character reminder names each banked balance and the bed while
+    /// any points can still be spent, stays empty at zero, and explains an
+    /// unspendable attribute-only balance instead of prompting a useless
+    /// rest. At the helper's level 2 the skill balance is one minus any
+    /// rank learned in the row.
     #[test]
     fn character_tab_reminder_tracks_the_banked_balance() {
-        use crate::ui::tutorial::TutorialTips;
+        use crate::{content::ContentId, ui::tutorial::TutorialTips};
 
+        let footwork = SkillRanks::default().with_rank(ContentId::new("footwork"), 1);
         let capped = AttributeRanks::from_array([MAX_RANK; AttributeId::VARIANTS.len()]);
-        for (unspent, ranks, expected) in [
-            (0, AttributeRanks::default(), None),
+        for (unspent, ranks, skills, expected) in [
+            (0, AttributeRanks::default(), footwork.clone(), None),
             (
                 1,
                 AttributeRanks::default(),
+                SkillRanks::default(),
                 Some(("1 unspent point", true)),
             ),
             (
                 3,
                 AttributeRanks::default(),
+                footwork.clone(),
                 Some(("3 unspent points", true)),
             ),
-            (3, capped.clone(), Some(("3 unspent points", false))),
+            (
+                0,
+                AttributeRanks::default(),
+                SkillRanks::default(),
+                Some(("1 unspent skill point", true)),
+            ),
+            (
+                3,
+                capped.clone(),
+                footwork.clone(),
+                Some(("3 unspent points", false)),
+            ),
+            (
+                3,
+                capped.clone(),
+                SkillRanks::default(),
+                Some(("3 unspent points", true)),
+            ),
         ] {
-            let (mut app, _) = character_ui_test_app(unspent, ranks);
+            let (mut app, _) = character_ui_test_app(unspent, ranks, skills);
             // The reminder is ordinary feedback: disabling tutorial popups
             // must never hide it.
             app.world_mut().insert_resource(TutorialTips::default());
@@ -2448,7 +2607,7 @@ mod tests {
     #[test]
     fn character_details_preview_next_rank_and_explain_capped_ranks() {
         let adjusted = AttributeRanks::default().with_rank(AttributeId::Vitality, 14);
-        let (mut app, player) = character_ui_test_app(3, adjusted.clone());
+        let (mut app, player) = character_ui_test_app(3, adjusted.clone(), SkillRanks::default());
         let (text, visibility) = inspection_details(&mut app, AttributeId::Vitality);
         assert_eq!(visibility, Visibility::Inherited);
         assert!(
@@ -2501,7 +2660,7 @@ mod tests {
         );
 
         let capped = AttributeRanks::from_array([MAX_RANK; AttributeId::VARIANTS.len()]);
-        let (mut app, _) = character_ui_test_app(3, capped);
+        let (mut app, _) = character_ui_test_app(3, capped, SkillRanks::default());
         let (text, _) = inspection_details(&mut app, AttributeId::Vitality);
         assert!(
             text.contains("Maximum rank"),
@@ -2580,7 +2739,7 @@ mod tests {
                 .run_system_once(|mut commands: Commands| {
                     commands
                         .spawn(Node::default())
-                        .with_children(spawn_character);
+                        .with_children(|page| spawn_character(page, &Keybinds::default()));
                 })
                 .expect("spawn the Character tab");
             player
@@ -2662,6 +2821,215 @@ mod tests {
                 .unspent,
             2,
             "no Character tab input may spend points"
+        );
+    }
+
+    /// Character-tab app with the embedded Orbit laid out at fixed sizes
+    /// so the headless rebuild draws its nodes, opened on Character with
+    /// one confirmed-rank checkpoint loaded.
+    fn character_orbit_test_app(
+        confirmed: SkillRanks,
+        level: Level,
+        unspent: u32,
+    ) -> (App, Entity, Entity) {
+        use crate::{
+            content::test_skills,
+            player::PlayerName,
+            ui::{
+                menu_ui::{PlayerMenu, PlayerMenuPlugin},
+                orbit_ui::{OrbitGraphCanvas, OrbitUiPlugin, OrbitView},
+            },
+        };
+        use bevy::{ecs::system::RunSystemOnce, input::mouse::AccumulatedMouseScroll};
+
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            StatesPlugin,
+            PlayerMenuPlugin,
+            AttributesPlugin,
+            OrbitUiPlugin,
+        ))
+        .insert_state(GameState::Playing)
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<AccumulatedMouseScroll>()
+        .init_resource::<Keybinds>()
+        .insert_resource(test_skills().clone());
+        let world = app.world_mut();
+        world.resource_mut::<PlayerMenu>().show(MenuTab::Character);
+        let player = world
+            .spawn((
+                Player::default(),
+                PlayerName("Smoke".into()),
+                CharacterProgress { level, unspent },
+            ))
+            .id();
+        world.entity_mut(player).insert(confirmed);
+        world
+            .run_system_once(|mut commands: Commands| {
+                commands
+                    .spawn(Node::default())
+                    .with_children(|page| spawn_character(page, &Keybinds::default()));
+            })
+            .expect("spawn the Character tab");
+        let view_entity = app
+            .world_mut()
+            .query::<(Entity, &OrbitView)>()
+            .single(app.world())
+            .expect("one embedded Orbit view")
+            .0;
+        let canvas = app
+            .world_mut()
+            .query::<(Entity, &OrbitGraphCanvas)>()
+            .single(app.world())
+            .expect("one Orbit canvas")
+            .0;
+        for (entity, size) in [
+            (view_entity, Vec2::new(1000.0, 600.0)),
+            (canvas, Vec2::new(560.0, 500.0)),
+        ] {
+            app.world_mut().entity_mut(entity).insert(ComputedNode {
+                size,
+                inverse_scale_factor: 1.0,
+                ..default()
+            });
+        }
+        app.update();
+        app.update();
+        (app, player, view_entity)
+    }
+
+    /// The embedded Orbit inspects perks by pointer and by keyboard
+    /// without spending either balance, and after leaving and reopening
+    /// — and after a checkpoint reload swaps the confirmed ranks — its
+    /// rank indicators again agree with the confirmed build.
+    #[test]
+    fn embedded_orbit_inspection_never_spends_and_restores_checkpoint_indicators() {
+        use crate::{
+            content::ContentId,
+            interaction::pointer_click,
+            ui::{
+                menu_ui::PlayerMenu,
+                orbit_ui::{
+                    OrbitNodeButton, OrbitNodeState, OrbitNodeVisualState, OrbitTarget, OrbitView,
+                    OrbitViewData,
+                },
+            },
+        };
+
+        fn press(app: &mut App, key: KeyCode) {
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .press(key);
+            app.update();
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .reset_all();
+        }
+        fn node_entity(app: &mut App, target: OrbitTarget) -> Entity {
+            app.world_mut()
+                .query::<(Entity, &OrbitNodeButton)>()
+                .iter(app.world())
+                .find(|(_, button)| button.target == target)
+                .map(|(entity, _)| entity)
+                .expect("orbit node is rendered")
+        }
+        fn node_state(app: &mut App, target: OrbitTarget) -> OrbitNodeState {
+            app.world_mut()
+                .query::<(&OrbitNodeButton, &OrbitNodeVisualState)>()
+                .iter(app.world())
+                .find(|(button, _)| button.target == target)
+                .map(|(_, state)| state.0)
+                .expect("orbit node is rendered")
+        }
+
+        let footwork = ContentId::new("footwork");
+        let take_aim = ContentId::new("take_aim");
+        let battlemage = ContentId::new("battlemage");
+        let confirmed = SkillRanks::default().with_rank(footwork, 1);
+        let level6 = Level::new(6).expect("valid test level");
+        let (mut app, player, view_entity) = character_orbit_test_app(confirmed.clone(), level6, 4);
+        let orbit = |app: &App| {
+            let view = app.world().get::<OrbitView>(view_entity).expect("view");
+            (view.selected(), view.data().clone())
+        };
+        assert_eq!(
+            orbit(&app).1,
+            OrbitViewData::read_only(confirmed.clone(), AttributeRanks::default(), level6),
+            "the embedded Orbit must read the confirmed level and ranks"
+        );
+        assert_eq!(
+            node_state(&mut app, OrbitTarget::Skill(footwork)),
+            OrbitNodeState::Learned
+        );
+
+        // Pointer inspection selects a locked perk and spends nothing.
+        let locked = node_entity(&mut app, OrbitTarget::Skill(battlemage));
+        app.world_mut().trigger(pointer_click(locked));
+        app.update();
+        assert_eq!(orbit(&app).0, OrbitTarget::Skill(battlemage));
+
+        // Keyboard inspection: Menu Right focuses the graph, pointer
+        // returns to the centre, then Menu Up inspects the entry perk
+        // while the attribute selection stays put.
+        press(&mut app, KeyCode::ArrowRight);
+        app.update();
+        let centre = node_entity(&mut app, OrbitTarget::Centre);
+        app.world_mut().trigger(pointer_click(centre));
+        app.update();
+        press(&mut app, KeyCode::ArrowUp);
+        assert_eq!(orbit(&app).0, OrbitTarget::Skill(footwork));
+        assert_eq!(
+            app.world().resource::<CharacterInspection>().selected,
+            AttributeId::Vitality,
+            "focused Orbit navigation must not move the attribute selection"
+        );
+
+        // Leaving and reopening keeps checkpoint data and selection.
+        app.world_mut()
+            .resource_mut::<PlayerMenu>()
+            .show(MenuTab::Powers);
+        app.update();
+        app.world_mut()
+            .resource_mut::<PlayerMenu>()
+            .show(MenuTab::Character);
+        app.update();
+        app.update();
+        assert_eq!(orbit(&app).0, OrbitTarget::Skill(footwork));
+        assert_eq!(orbit(&app).1.confirmed_ranks, confirmed);
+        assert_eq!(
+            node_state(&mut app, OrbitTarget::Skill(footwork)),
+            OrbitNodeState::Learned
+        );
+
+        // A checkpoint reload swaps the confirmed ranks; indicators follow.
+        let reloaded = confirmed.clone().with_rank(take_aim, 1);
+        app.world_mut().entity_mut(player).insert(reloaded.clone());
+        app.update();
+        app.update();
+        assert_eq!(orbit(&app).1.confirmed_ranks, reloaded);
+        assert_eq!(
+            node_state(&mut app, OrbitTarget::Skill(take_aim)),
+            OrbitNodeState::Learned
+        );
+
+        let world = app.world();
+        assert_eq!(
+            world.get::<SkillRanks>(player).expect("skills"),
+            &reloaded,
+            "inspection must never spend skill points"
+        );
+        assert_eq!(
+            world
+                .get::<CharacterProgress>(player)
+                .expect("progress")
+                .unspent,
+            4,
+            "inspection must never spend attribute points"
+        );
+        assert_eq!(
+            world.get::<AttributeRanks>(player).expect("ranks"),
+            &AttributeRanks::default()
         );
     }
 

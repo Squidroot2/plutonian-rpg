@@ -190,6 +190,12 @@ impl OrbitView {
         &self.data
     }
 
+    /// Current `(accepts_input, handles_keyboard)` routing flags, so an
+    /// embedding menu can skip a redundant [`Self::set_input`] write.
+    pub(crate) fn input(&self) -> (bool, bool) {
+        (self.accepts_input, self.handles_keyboard)
+    }
+
     pub(crate) fn selected(&self) -> OrbitTarget {
         self.selected
     }
@@ -199,10 +205,8 @@ impl OrbitView {
         self.revision
     }
 
-    #[expect(
-        dead_code,
-        reason = "refreshes live draft projections in sleep allocation (#798)"
-    )]
+    /// Replace the displayed snapshot when it differs, preserving the
+    /// current selection and input routing.
     pub(crate) fn set_data(&mut self, data: OrbitViewData) {
         if self.data != data {
             self.data = data;
