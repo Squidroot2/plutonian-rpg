@@ -18,6 +18,8 @@ use crate::{
     },
     experience::{Experience, ExperiencePlugin},
     food::{EatFood, Meal},
+    footing_drill::{ACCEPT_TOPIC, REPORT_TOPIC},
+    guard::OutpostSecurity,
     headless_harness::{
         SleepMenuChoice, place_player, sleep_through_menu, step_until, tap_key, tent_bed,
     },
@@ -25,17 +27,18 @@ use crate::{
     nemi::{
         self,
         dialogue::{
-            CAVERN_REPORTED, CAVERN_REPORTED_NO_GREETING, CORE_MISSING, CORE_RETURNED,
-            EARLY_CORE_RETURNED, EARLY_CORE_STORED, PROFILE, REPORT_CAVERN_HUSHCAPS,
-            RETURN_BEACON_CORE, register_topics,
+            BEACON_BRIEFING, BEACON_BRIEFING_ORREN, CAVERN_REPORTED, CAVERN_REPORTED_NO_GREETING,
+            CORE_DIRECTIONS, CORE_MISSING, CORE_RETURNED, EARLY_CORE_RETURNED, EARLY_CORE_STORED,
+            PROFILE, REPORT_CAVERN_HUSHCAPS, RETURN_BEACON_CORE, register_topics,
         },
     },
     player::{CharacterProgress, Player, PlayerWorldExt as _},
     quest::{
-        AUDITOR_MEETING, CONTAIN_THE_HUSHCAPS, GREET_THE_CARAVAN, INN_DEBRIEF, LAST_LIGHT,
-        LEARN_TO_COOK, MYCELIUM_GOAL, QuestAction, QuestDefinition, QuestJournal, QuestPlugin,
-        QuestProgress, QuestStatus, REST_BEFORE_THE_RELAY, SECOND_LIGHT, TOVANS_CRAFTING,
-        TOVANS_MYCELIUM, restore_test_journal, test_relay_journal,
+        AUDITOR_MEETING, CONTAIN_THE_HUSHCAPS, FIND_YOUR_FOOTING, FIND_YOUR_FOOTING_HOSTILE_REASON,
+        GREET_THE_CARAVAN, INN_DEBRIEF, LAST_LIGHT, LEARN_TO_COOK, MYCELIUM_GOAL, QuestAction,
+        QuestDefinition, QuestJournal, QuestOutcome, QuestPlugin, QuestProgress, QuestStatus,
+        REST_BEFORE_THE_RELAY, SECOND_LIGHT, TOVANS_CRAFTING, TOVANS_MYCELIUM,
+        restore_test_journal, test_relay_journal,
     },
     save::{ActiveBed, Bed, CheckpointBed, RespawnClock, STARTING_TENT_BED, TEST_WORM_NEST_BED},
     storage::{ChestId, ChestStorage, StoragePlugin},
@@ -113,6 +116,327 @@ fn return_stored_core(app: &mut App, supplies: &mut Inventory) {
     );
 }
 
+const FOOTING_STEPS: [QuestAction; 7] = [
+    QuestAction::AcceptedFindYourFooting,
+    QuestAction::RanToBeacon,
+    QuestAction::SprintedToDummy,
+    QuestAction::DodgedBesideDummy,
+    QuestAction::ReachedTrainingGround,
+    QuestAction::JumpedNarrowFissure,
+    QuestAction::SprintJumpedWideFissure,
+];
+
+fn footing_journal_to_report(journal: &mut QuestJournal) {
+    for action in FOOTING_STEPS {
+        journal.record(action);
+    }
+    assert!(journal.expects(QuestAction::ReportedFindYourFooting));
+}
+
+#[test]
+fn nemi_recommends_orren_only_on_the_first_briefing_while_the_drill_is_available() {
+    let cases: Vec<(&str, dialogue::ReplyId)> = vec![
+        ("available", BEACON_BRIEFING_ORREN),
+        ("orren_first_declined", BEACON_BRIEFING_ORREN),
+        ("orren_dead", BEACON_BRIEFING),
+        ("hostile", BEACON_BRIEFING),
+        ("drill_active", BEACON_BRIEFING),
+        ("drill_complete", BEACON_BRIEFING),
+        ("repeat_visit", CORE_DIRECTIONS),
+        ("early_core_carried", EARLY_CORE_RETURNED),
+        ("early_core_stored", EARLY_CORE_STORED),
+    ];
+    for (case, expected) in cases {
+        let mut app = test_app();
+        if case == "orren_first_declined" {
+            // Meet Orren first and decline by reading only his lore and
+            // leaving: nothing is recorded, so the drill is still
+            // available and Nemi's later briefing still recommends it.
+            let orren = spawn_orren(&mut app);
+            press_interact(&mut app);
+            app.world_mut()
+                .resource_mut::<Dialogue>()
+                .select_topic(Some("the_trail".to_owned()));
+            press_key(&mut app, KeyCode::Enter);
+            assert!(app.world().resource::<Dialogue>().text().is_some());
+            press_key(&mut app, KeyCode::Enter);
+            close_dialogue(&mut app);
+            assert_eq!(
+                app.world()
+                    .resource::<QuestJournal>()
+                    .status(FIND_YOUR_FOOTING),
+                None,
+                "declining Orren's lore must record nothing"
+            );
+            app.world_mut().despawn(orren);
+        }
+        app.world_mut()
+            .spawn((nemi::speaker(), Transform::from_xyz(0.0, 0.0, -2.0)));
+        {
+            let mut journal = app.world_mut().resource_mut::<QuestJournal>();
+            match case {
+                "available" | "orren_first_declined" => {}
+                "orren_dead" => journal.sync_dead_npcs([NpcId::Orren]),
+                "hostile" => journal.sync_guard_hostility(true),
+                "drill_active" => journal.record(QuestAction::AcceptedFindYourFooting),
+                "drill_complete" => {
+                    for action in FOOTING_STEPS {
+                        journal.record(action);
+                    }
+                    journal.record(QuestAction::ReportedFindYourFooting);
+                }
+                "repeat_visit" => journal.record(QuestAction::TalkedToNemi),
+                "early_core_carried" | "early_core_stored" => {
+                    journal.record(QuestAction::RecoveredCore);
+                }
+                _ => panic!("unknown nemi recommendation case {case}"),
+            }
+        }
+        if case == "early_core_carried" {
+            assert!(app.world_mut().actor_data_mut::<Inventory>().add(
+                ItemKind::BeaconCore,
+                1,
+                crate::content::test_items()
+            ));
+        }
+        let footing_before = app
+            .world()
+            .resource::<QuestJournal>()
+            .status(FIND_YOUR_FOOTING);
+        press_interact(&mut app);
+        press_key(&mut app, KeyCode::Enter);
+        assert_nemi_reply(app.world(), expected);
+        assert_eq!(
+            app.world()
+                .resource::<QuestJournal>()
+                .status(FIND_YOUR_FOOTING),
+            footing_before,
+            "{case}: the briefing must neither start nor change the drill"
+        );
+    }
+}
+
+fn orren_profile(world: &World) -> &dialogue::Profile {
+    world
+        .resource::<DialogueCatalog>()
+        .profile(crate::footing_drill::PROFILE)
+        .expect("Orren's profile must be loaded")
+}
+
+fn assert_orren_reply(world: &World, reply: dialogue::ReplyId) {
+    assert_eq!(
+        world.resource::<Dialogue>().text(),
+        Some(orren_profile(world).reply_text(reply))
+    );
+}
+
+fn spawn_orren(app: &mut App) -> Entity {
+    app.world_mut()
+        .spawn((
+            Speaker::new(crate::footing_drill::PROFILE, Area::Surface, 0.35),
+            Transform::from_xyz(0.0, 0.0, -2.0),
+        ))
+        .id()
+}
+
+fn orren_topic_shown(app: &mut App, topic: &str) -> bool {
+    let label = orren_profile(app.world())
+        .topic(topic)
+        .expect("a checked topic ID must exist in Orren's profile")
+        .label
+        .clone();
+    label_is_shown(app, &label)
+}
+
+fn close_dialogue(app: &mut App) {
+    press_key(app, KeyCode::Escape);
+    assert!(!app.world().resource::<Dialogue>().is_open());
+}
+
+fn stale_topic_choice(app: &mut App, topic: &str) {
+    let revision = app.world().resource::<Dialogue>().revision();
+    app.world_mut().resource_mut::<DialogueClick>().0 =
+        Some((revision, dialogue::Choice::Topic(topic.into())));
+    app.update();
+}
+
+#[test]
+fn orren_drill_needs_explicit_acceptance_and_pays_the_report_once() {
+    let mut app = test_app();
+    spawn_orren(&mut app);
+
+    // Reading the trail lore and leaving alone accepts nothing: the
+    // offer stays open for a later visit.
+    press_interact(&mut app);
+    assert_eq!(
+        app.world().resource::<Dialogue>().selected_topic(),
+        Some(ACCEPT_TOPIC)
+    );
+    app.world_mut()
+        .resource_mut::<Dialogue>()
+        .select_topic(Some("the_trail".to_owned()));
+    press_key(&mut app, KeyCode::Enter);
+    assert!(app.world().resource::<Dialogue>().text().is_some());
+    assert_eq!(
+        app.world()
+            .resource::<QuestJournal>()
+            .status(FIND_YOUR_FOOTING),
+        None,
+        "lore alone must not start the drill"
+    );
+    press_key(&mut app, KeyCode::Enter);
+    close_dialogue(&mut app);
+    assert_eq!(
+        app.world()
+            .resource::<QuestJournal>()
+            .status(FIND_YOUR_FOOTING),
+        None,
+        "leaving the conversation alone must not start the drill"
+    );
+
+    // Explicit acceptance starts the drill and explains the route.
+    press_interact(&mut app);
+    press_key(&mut app, KeyCode::Enter);
+    assert_orren_reply(app.world(), crate::footing_drill::DRILL_ACCEPTED);
+    {
+        let journal = app.world().resource::<QuestJournal>();
+        assert_eq!(journal.status(FIND_YOUR_FOOTING), Some(QuestStatus::Active));
+        assert!(journal.expects(QuestAction::RanToBeacon));
+    }
+    press_key(&mut app, KeyCode::Enter);
+
+    // Mid-drill neither topic is offered: the accept topic is spent and
+    // the report is not due, so a stale report choice does nothing.
+    assert!(!orren_topic_shown(&mut app, ACCEPT_TOPIC));
+    assert!(!orren_topic_shown(&mut app, REPORT_TOPIC));
+    stale_topic_choice(&mut app, REPORT_TOPIC);
+    {
+        let mut journal = app.world_mut().resource_mut::<QuestJournal>();
+        assert!(!journal.is_complete(FIND_YOUR_FOOTING));
+        assert_eq!(journal.take_completion_xp(), 0);
+    }
+    close_dialogue(&mut app);
+
+    // The report, once the journal expects it, pays the catalog reward
+    // exactly once; neither topic returns afterwards.
+    let reward = app
+        .world()
+        .resource::<QuestJournal>()
+        .completion_reward(FIND_YOUR_FOOTING)
+        .expect("the drill carries a completion reward");
+    footing_journal_to_report(&mut app.world_mut().resource_mut::<QuestJournal>());
+    press_interact(&mut app);
+    assert_eq!(
+        app.world().resource::<Dialogue>().selected_topic(),
+        Some(REPORT_TOPIC)
+    );
+    press_key(&mut app, KeyCode::Enter);
+    assert_orren_reply(app.world(), crate::footing_drill::DRILL_REPORTED);
+    {
+        let mut journal = app.world_mut().resource_mut::<QuestJournal>();
+        assert!(journal.is_complete(FIND_YOUR_FOOTING));
+        assert_eq!(journal.take_completion_xp(), reward);
+    }
+    press_key(&mut app, KeyCode::Enter);
+    close_dialogue(&mut app);
+
+    press_interact(&mut app);
+    assert!(!orren_topic_shown(&mut app, ACCEPT_TOPIC));
+    assert!(!orren_topic_shown(&mut app, REPORT_TOPIC));
+    stale_topic_choice(&mut app, REPORT_TOPIC);
+    stale_topic_choice(&mut app, ACCEPT_TOPIC);
+    {
+        let mut journal = app.world_mut().resource_mut::<QuestJournal>();
+        assert!(journal.is_complete(FIND_YOUR_FOOTING));
+        assert_eq!(journal.take_completion_xp(), 0, "no duplicate reward");
+    }
+    close_dialogue(&mut app);
+}
+
+#[test]
+fn unavailable_orren_shows_no_drill_topics_and_hostility_fails_a_due_report() {
+    for case in [
+        "dead_before",
+        "hostile_before",
+        "hostile_report_due",
+        "dead_report_due",
+    ] {
+        let mut app = test_app();
+        spawn_orren(&mut app);
+        match case {
+            "dead_before" => app
+                .world_mut()
+                .resource_mut::<QuestJournal>()
+                .sync_dead_npcs([NpcId::Orren]),
+            "hostile_before" => app
+                .world_mut()
+                .resource_mut::<QuestJournal>()
+                .sync_guard_hostility(true),
+            "hostile_report_due" => {
+                footing_journal_to_report(&mut app.world_mut().resource_mut::<QuestJournal>());
+                app.world_mut()
+                    .insert_resource(OutpostSecurity { hostile: true });
+            }
+            "dead_report_due" => {
+                let mut journal = app.world_mut().resource_mut::<QuestJournal>();
+                footing_journal_to_report(&mut journal);
+                journal.record_npc_death(NpcId::Orren);
+            }
+            _ => panic!("unknown unavailable-Orren case {case}"),
+        }
+
+        press_interact(&mut app);
+        assert!(
+            !orren_topic_shown(&mut app, ACCEPT_TOPIC),
+            "{case}: no offer while Orren is unavailable"
+        );
+        assert!(
+            !orren_topic_shown(&mut app, REPORT_TOPIC),
+            "{case}: no report while Orren is unavailable"
+        );
+        assert_eq!(
+            app.world().resource::<Dialogue>().selected_topic(),
+            Some("the_trail"),
+            "{case}: ordinary lore remains the opening choice"
+        );
+        stale_topic_choice(&mut app, REPORT_TOPIC);
+        {
+            let journal = app.world().resource::<QuestJournal>();
+            assert!(!journal.is_complete(FIND_YOUR_FOOTING), "{case}");
+        }
+
+        if case == "hostile_report_due" {
+            // The direct alarm alone suppresses the report while the
+            // journal still expects it; mirroring the alarm then fails
+            // the drill with no reward.
+            {
+                let journal = app.world().resource::<QuestJournal>();
+                assert!(journal.expects(QuestAction::ReportedFindYourFooting));
+                assert_eq!(journal.status(FIND_YOUR_FOOTING), Some(QuestStatus::Active));
+            }
+            let mut journal = app.world_mut().resource_mut::<QuestJournal>();
+            journal.sync_guard_hostility(true);
+            assert_eq!(journal.status(FIND_YOUR_FOOTING), Some(QuestStatus::Failed));
+            assert!(matches!(
+                &journal
+                    .entries()
+                    .find(|(quest, _)| quest.id == FIND_YOUR_FOOTING)
+                    .expect("failed drill")
+                    .1
+                    .outcome,
+                QuestOutcome::Failed(reason) if reason.as_str() == FIND_YOUR_FOOTING_HOSTILE_REASON
+            ));
+            assert_eq!(journal.take_completion_xp(), 0);
+        }
+        if case == "dead_report_due" {
+            let journal = app.world().resource::<QuestJournal>();
+            assert_eq!(journal.status(FIND_YOUR_FOOTING), Some(QuestStatus::Failed));
+            assert!(!journal.expects(QuestAction::ReportedFindYourFooting));
+        }
+        close_dialogue(&mut app);
+    }
+}
+
 #[test]
 fn installing_the_core_consumes_it_once_and_requires_the_solo_objective() {
     let mut journal = crate::quest::test_journal();
@@ -176,6 +500,7 @@ fn interaction_app() -> App {
     let registry = &mut app.world_mut().resource_mut::<DialogueRegistry>();
     register_topics(registry);
     crate::crossing::register_topics(registry);
+    crate::footing_drill::register_topics(registry);
     app.world_mut()
         .resource_mut::<NextState<GameState>>()
         .set(GameState::Playing);

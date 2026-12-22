@@ -38,6 +38,21 @@ grew toward the warm gate channels.
 
 ## Lessons at the outpost
 
+Orren, who guards the Barracks, runs an optional watch drill
+behind it for anyone about to cross the ice.
+Nemi's first briefing sends the player his way for practice,
+but the recommendation is only advice:
+either beacon route works without it,
+and Orren's offer can be taken or declined freely,
+before or after meeting Nemi.
+Running to the beacon, sprinting to the practice dummy,
+dodging beside it, and jumping both ends of the training-ground fissure
+teach the footing the crossing demands,
+and Orren takes the report himself when the course is done.
+If the guards turn hostile, the drill is called off for good —
+unless an earlier checkpoint is restored —
+and a completed drill stands whatever happens after.
+
 Tovan opens his workshop to trade after buying the Mycelium
 and teaches the player to make healing potions.
 Once the player makes the potions and reports back,

@@ -13,6 +13,7 @@ use crate::{
         NoticeId, Speaker,
     },
     dungeon::{DungeonTarget, UseDungeonTarget},
+    guard::OutpostSecurity,
     inventory::{Inventory, ItemKind, Pickup},
     player::{
         Dodge, MovementInput, PET_VELLIK, Petting, Player, PlayerRead, PlayerWrite, Stamina,
@@ -685,7 +686,11 @@ fn interact(
         ResMut<ActiveBed>,
     ),
     spatial: SpatialQuery,
-    (mut next, log): (ResMut<NextState<GameState>>, Option<Res<PlayerMenu>>),
+    (mut next, log, security): (
+        ResMut<NextState<GameState>>,
+        Option<Res<PlayerMenu>>,
+        Option<Res<OutpostSecurity>>,
+    ),
 ) {
     if dialogue.is_open()
         || keys.just_pressed(KeyCode::Escape)
@@ -736,6 +741,8 @@ fn interact(
                         inventory: &inventory,
                         skills: &skills,
                         can_trade,
+                        guards_hostile: quest.guard_hostile()
+                            || security.as_deref().is_some_and(|alarm| alarm.hostile),
                     };
                     let first = profile.first_eligible_topic(
                         &handlers,

@@ -1,4 +1,6 @@
-//! Crediting actual movement for Orren's *Find Your Footing* drill (#732).
+//! Orren's *Find Your Footing* drill: crediting actual movement (#732),
+//! Orren's offer and final report dialogue, and the contextual tutorial
+//! tips for the current exercise (#733).
 //!
 //! The journal actions already exist (#731) and the fissure crossings are
 //! authored and verified (#730); this module records an action only when
@@ -24,14 +26,23 @@
 
 use crate::{
     GameState,
+    attributes::MovementCosts,
+    combat::{CombatSystems, Dead},
+    content::ContentId,
+    controls::Control,
+    dialogue::{Dialogue, DialogueContextMut, DialogueContextRef, DialogueRegistry, ReplyId},
+    experience::ExperienceUpdates,
     guard::OutpostSecurity,
-    player::{Dodge, PLAYER_GROUND_OFFSET, Pace, Player},
-    quest::{QuestAction, QuestJournal},
+    interaction::InteractionSystems,
+    player::{Dodge, PLAYER_GROUND_OFFSET, Pace, Player, Stamina},
+    quest::{FIND_YOUR_FOOTING, QuestAction, QuestJournal},
+    save::BedSaveSet,
+    ui::tutorial::{TipId, TipObjective, TipPriority, TipRequest, TutorialSystems, TutorialTips},
     world::{
         Area, WorldLayout,
         training_ground::{
             BEACON_PRACTICE_ZONE, DUMMY_PRACTICE_ZONE, FissureCrossing, NARROW_CROSSING,
-            TRAINING_GROUND_ZONE, WIDE_CROSSING, is_below_shelf_rim,
+            SurfaceRect, TRAINING_GROUND_ZONE, WIDE_CROSSING, is_below_shelf_rim,
         },
     },
 };
@@ -60,6 +71,187 @@ const FOOTING_MOVEMENT_ACTIONS: [QuestAction; 6] = [
     QuestAction::JumpedNarrowFissure,
     QuestAction::SprintJumpedWideFissure,
 ];
+
+/// Orren's dialogue profile ID in `data/dialogue/catalog.dialogue.ron`.
+pub(crate) const PROFILE: &str = "orren";
+/// Explicit acceptance of the drill. Reading lore or leaving the
+/// conversation never selects this topic, so neither starts the quest.
+pub(crate) const ACCEPT_TOPIC: &str = "accept_footing_drill";
+/// The final report, offered only once the journal expects it.
+pub(crate) const REPORT_TOPIC: &str = "report_footing_drill";
+
+pub(crate) const DRILL_ACCEPTED: ReplyId = ReplyId("footing_drill_accepted");
+pub(crate) const DRILL_REPORTED: ReplyId = ReplyId("footing_drill_reported");
+
+/// Register Orren's offer and report topics. Availability reads the
+/// journal's own gates — `can_start` already refuses a dead Orren and a
+/// hostile watch — alongside the directly sampled guard alarm, so a
+/// hostile watch suppresses both topics on the alarm itself. The reply
+/// handlers rely on that availability recheck in `handle_topics`, like
+/// the other quest accept/report handlers: an unavailable topic is
+/// hidden, and a stale choice naming it is rejected before invoking.
+pub(crate) fn register_topics(handlers: &mut DialogueRegistry) {
+    handlers.register(
+        PROFILE,
+        ACCEPT_TOPIC,
+        can_accept_drill,
+        &[DRILL_ACCEPTED],
+        accept_drill,
+    );
+    handlers.register(
+        PROFILE,
+        REPORT_TOPIC,
+        can_report_drill,
+        &[DRILL_REPORTED],
+        report_drill,
+    );
+}
+
+fn can_accept_drill(context: &DialogueContextRef<'_>) -> bool {
+    !context.guards_hostile
+        && context
+            .journal
+            .can_start(FIND_YOUR_FOOTING, QuestAction::AcceptedFindYourFooting)
+}
+
+fn can_report_drill(context: &DialogueContextRef<'_>) -> bool {
+    !context.guards_hostile
+        && context
+            .journal
+            .expects(QuestAction::ReportedFindYourFooting)
+}
+
+fn accept_drill(context: &mut DialogueContextMut<'_>) -> ReplyId {
+    context.journal.record(QuestAction::AcceptedFindYourFooting);
+    DRILL_ACCEPTED
+}
+
+fn report_drill(context: &mut DialogueContextMut<'_>) -> ReplyId {
+    context.journal.record(QuestAction::ReportedFindYourFooting);
+    DRILL_REPORTED
+}
+
+/// Objective IDs in `data/quests/catalog.quest.ron` for the steps that
+/// teach a movement action. Reaching the training ground and reporting
+/// teach nothing new, so neither carries a tip.
+const RUN_OBJECTIVE: &str = "run_to_beacon";
+const SPRINT_OBJECTIVE: &str = "sprint_to_dummy";
+const DODGE_OBJECTIVE: &str = "dodge_beside_dummy";
+const NARROW_OBJECTIVE: &str = "jump_narrow_end";
+const WIDE_OBJECTIVE: &str = "sprint_jump_wide_end";
+
+const TIP_LESSON: ContentId = ContentId::new(FIND_YOUR_FOOTING);
+/// Toggling run for the beacon run.
+pub(crate) const RUN_TIP_ID: TipId = TipId::new(TIP_LESSON, ContentId::new("toggle_run"));
+/// Holding sprint for the dummy sprint.
+pub(crate) const SPRINT_TIP_ID: TipId = TipId::new(TIP_LESSON, ContentId::new("sprint"));
+/// A dodge beside the dummy.
+pub(crate) const DODGE_TIP_ID: TipId = TipId::new(TIP_LESSON, ContentId::new("dodge"));
+/// A plain jump for the narrow crossing.
+pub(crate) const JUMP_TIP_ID: TipId = TipId::new(TIP_LESSON, ContentId::new("jump"));
+/// Sprinting before takeoff for the wide crossing.
+pub(crate) const SPRINT_JUMP_TIP_ID: TipId = TipId::new(TIP_LESSON, ContentId::new("sprint_jump"));
+/// Walking until stamina recovers, offered while the pool cannot fund
+/// the current exercise. Bound to the current objective like the
+/// movement tip it unblocks, so it retires with that step.
+pub(crate) const RECOVERY_TIP_ID: TipId =
+    TipId::new(TIP_LESSON, ContentId::new("stamina_recovery"));
+
+const ALL_TIP_IDS: [TipId; 6] = [
+    RUN_TIP_ID,
+    SPRINT_TIP_ID,
+    DODGE_TIP_ID,
+    JUMP_TIP_ID,
+    SPRINT_JUMP_TIP_ID,
+    RECOVERY_TIP_ID,
+];
+
+/// One exercise's movement tip: its journal objective, the practice
+/// zone a player must stand in to attempt it, and the controls the
+/// popup names in use order.
+#[derive(Clone, Copy)]
+struct MovementTip {
+    id: TipId,
+    objective: &'static str,
+    zone: SurfaceRect,
+    controls: &'static [Control],
+}
+
+const RUN_TIP: MovementTip = MovementTip {
+    id: RUN_TIP_ID,
+    objective: RUN_OBJECTIVE,
+    zone: BEACON_PRACTICE_ZONE,
+    controls: &[Control::ToggleRun],
+};
+const SPRINT_TIP: MovementTip = MovementTip {
+    id: SPRINT_TIP_ID,
+    objective: SPRINT_OBJECTIVE,
+    zone: DUMMY_PRACTICE_ZONE,
+    controls: &[Control::Sprint],
+};
+const DODGE_TIP: MovementTip = MovementTip {
+    id: DODGE_TIP_ID,
+    objective: DODGE_OBJECTIVE,
+    zone: DUMMY_PRACTICE_ZONE,
+    controls: &[Control::Dodge],
+};
+const JUMP_TIP: MovementTip = MovementTip {
+    id: JUMP_TIP_ID,
+    objective: NARROW_OBJECTIVE,
+    zone: NARROW_CROSSING.takeoff,
+    controls: &[Control::Jump],
+};
+const SPRINT_JUMP_TIP: MovementTip = MovementTip {
+    id: SPRINT_JUMP_TIP_ID,
+    objective: WIDE_OBJECTIVE,
+    zone: WIDE_CROSSING.takeoff,
+    controls: &[Control::Sprint, Control::Jump],
+};
+
+fn movement_tip(objective: &str) -> Option<MovementTip> {
+    match objective {
+        RUN_OBJECTIVE => Some(RUN_TIP),
+        SPRINT_OBJECTIVE => Some(SPRINT_TIP),
+        DODGE_OBJECTIVE => Some(DODGE_TIP),
+        NARROW_OBJECTIVE => Some(JUMP_TIP),
+        WIDE_OBJECTIVE => Some(SPRINT_JUMP_TIP),
+        _ => None,
+    }
+}
+
+impl MovementTip {
+    fn request(self) -> TipRequest {
+        TipRequest {
+            id: self.id,
+            priority: TipPriority::Normal,
+            controls: self.controls,
+            objective: Some(TipObjective::new(FIND_YOUR_FOOTING, self.objective)),
+        }
+    }
+}
+
+/// Whether the pool cannot fund the current exercise under the current
+/// movement rules: sprinting needs a non-empty pool, a dodge or jump
+/// needs its stamina cost. Run toggles cost nothing, so the beacon run
+/// never offers recovery help.
+fn stamina_blocks(
+    objective: &str,
+    stamina: Option<&Stamina>,
+    costs: Option<&MovementCosts>,
+) -> bool {
+    let Some(stamina) = stamina else {
+        return false;
+    };
+    match objective {
+        SPRINT_OBJECTIVE => stamina.is_empty(),
+        DODGE_OBJECTIVE => costs.is_some_and(|costs| !stamina.can_spend(costs.dodge)),
+        NARROW_OBJECTIVE => costs.is_some_and(|costs| !stamina.can_spend(costs.jump)),
+        WIDE_OBJECTIVE => {
+            stamina.is_empty() || costs.is_some_and(|costs| !stamina.can_spend(costs.jump))
+        }
+        _ => false,
+    }
+}
 
 /// One fixed movement tick's facts about the player, as the credit rules
 /// see them after collision has settled for the tick.
@@ -252,6 +444,12 @@ pub(crate) struct FootingDrillPlugin;
 
 impl Plugin for FootingDrillPlugin {
     fn build(&self, app: &mut App) {
+        register_topics(
+            &mut app
+                .init_resource::<DialogueRegistry>()
+                .world_mut()
+                .resource_mut(),
+        );
         app.init_resource::<FootingDrillTracker>()
             .add_systems(
                 FixedUpdate,
@@ -259,8 +457,123 @@ impl Plugin for FootingDrillPlugin {
                     .after(crate::player::movement)
                     .run_if(in_state(GameState::Playing)),
             )
+            .add_systems(
+                Update,
+                sync_footing_tips
+                    .before(TutorialSystems)
+                    .after(InteractionSystems)
+                    .after(CombatSystems::Resolve)
+                    .after(ExperienceUpdates)
+                    .after(BedSaveSet)
+                    .run_if(in_state(GameState::Playing)),
+            )
             .add_systems(OnEnter(GameState::Loading), clear_tracker)
             .add_systems(OnEnter(GameState::Transferring), clear_tracker);
+    }
+}
+
+/// Whether any drill tip currently has an entry, checked through a
+/// shared borrow so idle frames never take mutable access.
+fn any_tip_present(tips: &TutorialTips) -> bool {
+    ALL_TIP_IDS.iter().any(|id| tips.has_entry(*id))
+}
+
+/// Retire every drill tip, movement and recovery alike. Callers guard
+/// on `any_tip_present` first. Hostility, failure, and completion end
+/// the lesson whole: no current or waiting tip lingers for a journal
+/// state that can no longer credit it.
+fn retire_all_tips(tips: &mut TutorialTips) {
+    for id in ALL_TIP_IDS {
+        if tips.has_entry(id) {
+            tips.retire(id);
+        }
+    }
+}
+
+/// Request, withdraw, and retire the current exercise's tip from live
+/// journal state, place, and stamina. Requests happen only once per
+/// entry and withdrawals only from a live state, so idle frames never
+/// mutate `TutorialTips`. While dialogue is open nothing is requested:
+/// the tip connects to the exercise only after the conversation closes
+/// (the tutorial tick also hides and pauses tips behind dialogue).
+/// Hostile and finished drills retire everything on this same frame,
+/// before the tutorial tick arbitrates visibility.
+fn sync_footing_tips(
+    journal: Option<Res<QuestJournal>>,
+    security: Option<Res<OutpostSecurity>>,
+    layout: Option<Res<WorldLayout>>,
+    dialogue: Option<Res<Dialogue>>,
+    players: Query<
+        (
+            &Player,
+            &Transform,
+            Option<&Stamina>,
+            Option<&MovementCosts>,
+        ),
+        Without<Dead>,
+    >,
+    tips: Option<ResMut<TutorialTips>>,
+) {
+    let Some(mut tips) = tips else {
+        return;
+    };
+    let Some(journal) = journal.as_deref() else {
+        return;
+    };
+    let hostile = journal.guard_hostile() || security.as_deref().is_some_and(|alarm| alarm.hostile);
+    let Some(tip) = journal
+        .current_objective(FIND_YOUR_FOOTING)
+        .and_then(movement_tip)
+    else {
+        if (hostile || journal.status(FIND_YOUR_FOOTING).is_some()) && any_tip_present(&tips) {
+            retire_all_tips(&mut tips);
+        }
+        return;
+    };
+    if hostile {
+        if any_tip_present(&tips) {
+            retire_all_tips(&mut tips);
+        }
+        return;
+    }
+    if dialogue.as_deref().is_some_and(Dialogue::is_open) {
+        return;
+    }
+    let Ok((player, transform, stamina, costs)) = players.single() else {
+        return;
+    };
+    let in_context = layout.as_deref() == Some(&WorldLayout::Campaign)
+        && player.area == Area::Surface
+        && player.grounded
+        && tip.zone.contains_xz(transform.translation.xz());
+    if !in_context {
+        if tips.can_withdraw(tip.id) {
+            tips.withdraw(tip.id);
+        }
+        if tips.can_withdraw(RECOVERY_TIP_ID) {
+            tips.withdraw(RECOVERY_TIP_ID);
+        }
+        return;
+    }
+    for id in ALL_TIP_IDS {
+        if id != tip.id && id != RECOVERY_TIP_ID && tips.has_entry(id) {
+            tips.retire(id);
+        }
+    }
+    if tips.is_enabled() && !tips.has_entry(tip.id) {
+        tips.request(tip.request());
+    }
+    if stamina_blocks(tip.objective, stamina, costs) {
+        if tips.is_enabled() && !tips.has_entry(RECOVERY_TIP_ID) {
+            tips.request(TipRequest {
+                id: RECOVERY_TIP_ID,
+                priority: TipPriority::Recovery,
+                controls: &[Control::Forward],
+                objective: Some(TipObjective::new(FIND_YOUR_FOOTING, tip.objective)),
+            });
+        }
+    } else if tips.has_entry(RECOVERY_TIP_ID) {
+        tips.retire(RECOVERY_TIP_ID);
     }
 }
 
@@ -770,5 +1083,341 @@ mod tests {
         {
             assert_eq!(credited(initial, samples), expected, "{label}");
         }
+    }
+
+    const TIP_TEST_STEP_MS: u64 = 20;
+
+    fn tip_app(actions: &[QuestAction], xz: Vec2, stamina_current: f64) -> (App, Entity) {
+        use crate::{
+            attributes::MovementCosts,
+            dialogue::Dialogue,
+            guard::OutpostSecurity,
+            player::{Player, Stamina},
+            quest::test_journal,
+            test_app::{base_app, finish_app},
+            ui::tutorial::TutorialPlugin,
+            world::WorldLayout,
+        };
+        use std::time::Duration;
+
+        let mut journal = test_journal();
+        for &action in actions {
+            journal.record(action);
+        }
+        journal.take_completion_xp();
+        let mut app = base_app(Duration::from_millis(TIP_TEST_STEP_MS));
+        app.insert_resource(journal)
+            .insert_resource(WorldLayout::Campaign)
+            .init_resource::<Dialogue>()
+            .init_resource::<OutpostSecurity>()
+            .add_plugins((super::FootingDrillPlugin, TutorialPlugin));
+        let mut player = Player::default();
+        player.grounded = true;
+        let mut stamina = Stamina::new(100.0, 5.0);
+        stamina.set_current(stamina_current);
+        let entity = app
+            .world_mut()
+            .spawn((
+                player,
+                Transform::from_xyz(xz.x, 0.0, xz.y),
+                stamina,
+                MovementCosts::default(),
+            ))
+            .id();
+        finish_app(&mut app, 0);
+        (app, entity)
+    }
+
+    fn visible_tip(app: &App) -> Option<crate::ui::tutorial::TipId> {
+        app.world()
+            .resource::<crate::ui::tutorial::TutorialTips>()
+            .visible_tip()
+            .map(|tip| tip.id)
+    }
+
+    #[test]
+    fn footing_tips_follow_the_current_exercise_zone_and_stamina() {
+        use crate::quest::QuestAction as Action;
+
+        let to_run = [Action::AcceptedFindYourFooting];
+        let to_sprint = [Action::AcceptedFindYourFooting, Action::RanToBeacon];
+        let to_dodge = [
+            Action::AcceptedFindYourFooting,
+            Action::RanToBeacon,
+            Action::SprintedToDummy,
+        ];
+        let to_reach = [
+            Action::AcceptedFindYourFooting,
+            Action::RanToBeacon,
+            Action::SprintedToDummy,
+            Action::DodgedBesideDummy,
+        ];
+        let to_narrow = [
+            Action::AcceptedFindYourFooting,
+            Action::RanToBeacon,
+            Action::SprintedToDummy,
+            Action::DodgedBesideDummy,
+            Action::ReachedTrainingGround,
+        ];
+        let to_wide = [
+            Action::AcceptedFindYourFooting,
+            Action::RanToBeacon,
+            Action::SprintedToDummy,
+            Action::DodgedBesideDummy,
+            Action::ReachedTrainingGround,
+            Action::JumpedNarrowFissure,
+        ];
+        let to_report = [
+            Action::AcceptedFindYourFooting,
+            Action::RanToBeacon,
+            Action::SprintedToDummy,
+            Action::DodgedBesideDummy,
+            Action::ReachedTrainingGround,
+            Action::JumpedNarrowFissure,
+            Action::SprintJumpedWideFissure,
+        ];
+
+        // Each row: label, journal steps granting the objective, player
+        // position, stamina pool, and the tip that must be visible.
+        let cases: Vec<(&str, &[QuestAction], Vec2, f64, Option<super::TipId>)> = vec![
+            (
+                "run tip inside the beacon zone",
+                &to_run,
+                BEACON_PRACTICE_ZONE.center(),
+                100.0,
+                Some(super::RUN_TIP_ID),
+            ),
+            (
+                "sprint tip inside the dummy zone",
+                &to_sprint,
+                DUMMY_PRACTICE_ZONE.center(),
+                100.0,
+                Some(super::SPRINT_TIP_ID),
+            ),
+            (
+                "empty pool offers recovery instead of sprint",
+                &to_sprint,
+                DUMMY_PRACTICE_ZONE.center(),
+                0.0,
+                Some(super::RECOVERY_TIP_ID),
+            ),
+            (
+                "dodge tip beside the dummy",
+                &to_dodge,
+                DUMMY_PRACTICE_ZONE.center(),
+                100.0,
+                Some(super::DODGE_TIP_ID),
+            ),
+            (
+                "pool below the dodge cost offers recovery",
+                &to_dodge,
+                DUMMY_PRACTICE_ZONE.center(),
+                1.0,
+                Some(super::RECOVERY_TIP_ID),
+            ),
+            (
+                "reaching the training ground teaches nothing new",
+                &to_reach,
+                TRAINING_GROUND_ZONE.center(),
+                100.0,
+                None,
+            ),
+            (
+                "jump tip on the narrow approach",
+                &to_narrow,
+                NARROW_CROSSING.takeoff.center(),
+                100.0,
+                Some(super::JUMP_TIP_ID),
+            ),
+            (
+                "pool below the jump cost offers recovery at the narrow end",
+                &to_narrow,
+                NARROW_CROSSING.takeoff.center(),
+                1.0,
+                Some(super::RECOVERY_TIP_ID),
+            ),
+            (
+                "sprint-jump tip on the wide approach",
+                &to_wide,
+                WIDE_CROSSING.takeoff.center(),
+                100.0,
+                Some(super::SPRINT_JUMP_TIP_ID),
+            ),
+            (
+                "empty pool offers recovery instead of the sprint-jump",
+                &to_wide,
+                WIDE_CROSSING.takeoff.center(),
+                0.0,
+                Some(super::RECOVERY_TIP_ID),
+            ),
+            (
+                "the report step carries no tip",
+                &to_report,
+                BEACON_PRACTICE_ZONE.center(),
+                100.0,
+                None,
+            ),
+        ];
+        for (label, actions, xz, stamina, expected) in cases {
+            let (mut app, _) = tip_app(actions, xz, stamina);
+            app.update();
+            app.update();
+            assert_eq!(visible_tip(&app), expected, "{label}");
+            if expected.is_none() {
+                let tips = app.world().resource::<crate::ui::tutorial::TutorialTips>();
+                assert!(
+                    super::ALL_TIP_IDS.iter().all(|id| !tips.has_entry(*id)),
+                    "{label}: no drill tip may linger"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn footing_recovery_preempts_then_retires_and_hostility_clears_every_tip() {
+        use crate::{
+            guard::OutpostSecurity,
+            player::Stamina,
+            quest::{FIND_YOUR_FOOTING, QuestAction},
+        };
+
+        let to_wide = [
+            QuestAction::AcceptedFindYourFooting,
+            QuestAction::RanToBeacon,
+            QuestAction::SprintedToDummy,
+            QuestAction::DodgedBesideDummy,
+            QuestAction::ReachedTrainingGround,
+            QuestAction::JumpedNarrowFissure,
+        ];
+        let (mut app, player) = tip_app(&to_wide, WIDE_CROSSING.takeoff.center(), 0.0);
+        app.update();
+        app.update();
+        assert_eq!(visible_tip(&app), Some(super::RECOVERY_TIP_ID));
+        assert!(
+            app.world()
+                .resource::<crate::ui::tutorial::TutorialTips>()
+                .has_entry(super::SPRINT_JUMP_TIP_ID),
+            "the movement tip waits behind recovery advice"
+        );
+
+        // Stamina recovers: recovery retires and the movement tip shows.
+        app.world_mut()
+            .get_mut::<Stamina>(player)
+            .expect("player stamina")
+            .set_current(100.0);
+        app.update();
+        app.update();
+        assert_eq!(visible_tip(&app), Some(super::SPRINT_JUMP_TIP_ID));
+
+        // Leaving the approach withdraws the tip; stepping straight
+        // back inside its re-arm cooldown shows nothing, and only a
+        // genuine return after the cooldown re-offers it.
+        let away = Transform::from_xyz(0.0, 0.0, 0.0);
+        *app.world_mut()
+            .get_mut::<Transform>(player)
+            .expect("player pose") = away;
+        app.update();
+        assert_eq!(visible_tip(&app), None, "leaving withdraws the tip");
+        let back = WIDE_CROSSING.takeoff.center();
+        app.world_mut()
+            .get_mut::<Transform>(player)
+            .expect("player pose")
+            .translation = Vec3::new(back.x, 0.0, back.y);
+        app.update();
+        assert_eq!(visible_tip(&app), None, "inside the re-arm cooldown");
+        // Wait out the re-arm cooldown on condition, with the budget
+        // derived from the cooldown itself and this app's fixed step.
+        use crate::ui::tutorial::TIP_REARM_COOLDOWN_SECONDS;
+        use az::CheckedAs;
+        let budget_ms = ((f64::from(TIP_REARM_COOLDOWN_SECONDS) + 0.5) * 1000.0)
+            .ceil()
+            .checked_as::<u64>()
+            .expect("cooldown budget fits in u64");
+        let budget = usize::try_from(budget_ms.div_ceil(TIP_TEST_STEP_MS))
+            .expect("cooldown budget fits in usize");
+        let mut rearmed = false;
+        for _ in 0..budget {
+            app.update();
+            if visible_tip(&app) == Some(super::SPRINT_JUMP_TIP_ID) {
+                rearmed = true;
+                break;
+            }
+        }
+        assert!(rearmed, "returning after the cooldown re-arms the tip");
+
+        // Hostility fails the drill: the alarm and its journal mirror
+        // clear the current tip and every waiting entry with it.
+        app.world_mut().resource_mut::<OutpostSecurity>().hostile = true;
+        app.world_mut()
+            .resource_mut::<crate::quest::QuestJournal>()
+            .sync_guard_hostility(true);
+        app.update();
+        app.update();
+        let tips = app.world().resource::<crate::ui::tutorial::TutorialTips>();
+        assert_eq!(
+            app.world()
+                .resource::<crate::quest::QuestJournal>()
+                .status(FIND_YOUR_FOOTING),
+            Some(crate::quest::QuestStatus::Failed)
+        );
+        assert!(
+            super::ALL_TIP_IDS.iter().all(|id| !tips.has_entry(*id)),
+            "hostility clears current and pending tips, recovery included"
+        );
+        assert_eq!(tips.visible_tip().map(|tip| tip.id), None);
+    }
+
+    #[test]
+    fn footing_tips_wait_for_dialogue_to_close_and_stay_off_when_disabled() {
+        use crate::{dialogue::Dialogue, quest::QuestAction};
+
+        let (mut app, _) = tip_app(
+            &[QuestAction::AcceptedFindYourFooting],
+            BEACON_PRACTICE_ZONE.center(),
+            100.0,
+        );
+        app.world_mut()
+            .resource_mut::<Dialogue>()
+            .show_notice_text("A conversation at the beacon.");
+        app.update();
+        app.update();
+        assert!(
+            !app.world()
+                .resource::<crate::ui::tutorial::TutorialTips>()
+                .has_entry(super::RUN_TIP_ID),
+            "no tip is requested while dialogue is open"
+        );
+
+        *app.world_mut().resource_mut::<Dialogue>() = Dialogue::default();
+        app.update();
+        app.update();
+        assert_eq!(visible_tip(&app), Some(super::RUN_TIP_ID));
+
+        // Disabling tutorials clears live tips and requests none; the
+        // journal objective is untouched either way.
+        app.world_mut()
+            .resource_mut::<crate::ui::tutorial::TutorialTips>()
+            .set_enabled(false);
+        app.update();
+        app.update();
+        assert_eq!(visible_tip(&app), None);
+        assert!(
+            !app.world()
+                .resource::<crate::ui::tutorial::TutorialTips>()
+                .has_entry(super::RUN_TIP_ID)
+        );
+        assert!(
+            app.world()
+                .resource::<crate::quest::QuestJournal>()
+                .expects(QuestAction::RanToBeacon)
+        );
+
+        // Re-enabling considers only the exercise in front of the player.
+        app.world_mut()
+            .resource_mut::<crate::ui::tutorial::TutorialTips>()
+            .set_enabled(true);
+        app.update();
+        app.update();
+        assert_eq!(visible_tip(&app), Some(super::RUN_TIP_ID));
     }
 }

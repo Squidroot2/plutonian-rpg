@@ -39,7 +39,7 @@ pub(crate) const TIP_FADE_OUT_SECONDS: f32 = 0.6;
 /// Seconds after a withdrawal before the same tip may be requested
 /// again, so stepping out and straight back in at a zone boundary
 /// does not flicker the panel or restart it in a loop.
-const TIP_REARM_COOLDOWN_SECONDS: f32 = 2.0;
+pub(crate) const TIP_REARM_COOLDOWN_SECONDS: f32 = 2.0;
 
 /// Ordering set for contextual tutorial tip arbitration and popup rendering in `Update`.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
@@ -84,7 +84,7 @@ pub(crate) struct TipId {
 
 #[allow(
     dead_code,
-    reason = "lesson/exercise accessors serve the #726 rendering lookup; exercised by the lifecycle tests until a live requester lands in #733"
+    reason = "the lesson/exercise accessors have no live caller yet; they name the two halves of a tip identity for future renderers and tests"
 )]
 impl TipId {
     pub(crate) const fn new(lesson: ContentId, exercise: ContentId) -> Self {
@@ -104,10 +104,6 @@ impl TipId {
 /// Recovery advice that makes the taught action possible outranks
 /// the instruction it unblocks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(
-    dead_code,
-    reason = "priority variants are chosen by requesting features; live callers land with the drill in #733"
-)]
 pub(crate) enum TipPriority {
     Normal,
     Recovery,
@@ -132,10 +128,6 @@ pub(crate) struct TipObjective {
     pub(crate) objective: &'static str,
 }
 
-#[allow(
-    dead_code,
-    reason = "requesters in #733 construct objective bindings; the lifecycle tests exercise them until then"
-)]
 impl TipObjective {
     pub(crate) const fn new(quest: &'static str, objective: &'static str) -> Self {
         Self { quest, objective }
@@ -158,10 +150,6 @@ pub(crate) struct TipRequest {
 /// entry is the visible one; `Exhausted` stays retired for the
 /// current visit; `Rearming` counts down after a withdrawal.
 #[derive(Clone, Copy, Debug, PartialEq)]
-#[allow(
-    dead_code,
-    reason = "Active and Rearming are constructed by request/withdraw, whose live callers land with the drill in #733"
-)]
 enum TipState {
     Active { remaining_seconds: f32 },
     Exhausted,
@@ -181,10 +169,6 @@ struct TipEntry {
 /// availability is always re-derived by requesters from the current
 /// journal, place, and player state after loading or resuming.
 #[derive(Resource, Clone, Debug)]
-#[allow(
-    dead_code,
-    reason = "next_order is assigned by request, whose live callers land with the drill in #733"
-)]
 pub(crate) struct TutorialTips {
     entries: Vec<TipEntry>,
     next_order: u64,
@@ -266,14 +250,14 @@ impl TutorialTips {
     }
 }
 
-#[allow(
-    dead_code,
-    reason = "request/withdraw/retire/visible_tip are the shared requester interface for the #733 drill; the lifecycle tests exercise them headlessly until that lands"
-)]
 impl TutorialTips {
     /// The tip the presentation should show now, if any.
     /// Hidden while gameplay is obscured, even though the request
     /// (and its remaining reading time) is retained.
+    #[allow(
+        dead_code,
+        reason = "visible_tip is the test-facing accessor; live rendering reads visible_tip_view"
+    )]
     pub(crate) fn visible_tip(&self) -> Option<TipRequest> {
         self.visible_tip_view().map(|(request, _)| request)
     }
