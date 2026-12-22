@@ -8,7 +8,7 @@ use crate::{
     GameState,
     attributes::{AttributeAllocationDraft, AttributeRanks, ValidatedAllocation},
     combat::CombatSystems,
-    content::{ContentId, Locations, RegionCache},
+    content::{ContentId, Locations, RegionCache, Skills},
     controls::{Control, Keybinds},
     experience::{Experience, ExperienceUpdates},
     interaction::InteractionSystems,
@@ -18,6 +18,7 @@ use crate::{
         ActiveBed, Bed, BedSaveSet, CheckpointBed, SaveAtBed, SleepCommitted, SleepWithoutSaving,
         bed_area, inn_bed_refuses_sleep, project_rest,
     },
+    skills::{SkillRanks, available_skill_points},
     world::{AreaInstance, AreaMember},
 };
 use bevy::{picking::hover::PickingInteraction, prelude::*};
@@ -270,10 +271,17 @@ fn navigate(
     beds: Query<(Option<&CheckpointBed>, Option<&AreaMember>), With<Bed>>,
     instances: Query<&AreaInstance>,
     players: Query<
-        (&Player, &AttributeRanks, &CharacterProgress, &Experience),
+        (
+            &Player,
+            &AttributeRanks,
+            &CharacterProgress,
+            &Experience,
+            &SkillRanks,
+        ),
         Without<crate::combat::Dead>,
     >,
     journal: Res<QuestJournal>,
+    skills: Option<Res<Skills>>,
     mut allocation: ResMut<SleepAllocation>,
     mut selection: ResMut<Selection>,
     mut chosen: ResMut<ChosenAction>,
@@ -295,7 +303,15 @@ fn navigate(
         selection.0 = adjacent(options, selection.0, direction);
     }
     if bindings.just_pressed(Control::MenuAction, &keys) {
-        let draft = allocation_draft(selection.0, bed.0, &players, &journal, &beds, &instances);
+        let draft = allocation_draft(
+            selection.0,
+            bed.0,
+            &players,
+            &journal,
+            &beds,
+            &instances,
+            skills.as_deref(),
+        );
         activate(selection.0, &mut chosen, &mut next, &mut allocation, draft);
     }
 }
@@ -319,10 +335,17 @@ fn click(
     beds: Query<(Option<&CheckpointBed>, Option<&AreaMember>), With<Bed>>,
     instances: Query<&AreaInstance>,
     players: Query<
-        (&Player, &AttributeRanks, &CharacterProgress, &Experience),
+        (
+            &Player,
+            &AttributeRanks,
+            &CharacterProgress,
+            &Experience,
+            &SkillRanks,
+        ),
         Without<crate::combat::Dead>,
     >,
     journal: Res<QuestJournal>,
+    skills: Option<Res<Skills>>,
     mut allocation: ResMut<SleepAllocation>,
     mut chosen: ResMut<ChosenAction>,
     mut next: ResMut<NextState<GameState>>,
@@ -335,30 +358,48 @@ fn click(
         return;
     }
     if let Ok(button) = buttons.get(event.entity) {
-        let draft = allocation_draft(button.0, bed.0, &players, &journal, &beds, &instances);
+        let draft = allocation_draft(
+            button.0,
+            bed.0,
+            &players,
+            &journal,
+            &beds,
+            &instances,
+            skills.as_deref(),
+        );
         activate(button.0, &mut chosen, &mut next, &mut allocation, draft);
     }
 }
 
-/// The allocation draft to offer for this sleep action, if any.
+/// The joint allocation draft to offer for this sleep action, if any.
 ///
 /// Validates the selected bed for the action and projects this rest on
 /// copies of the live journal and progression, without changing them.
-/// Returns a draft only when the projected balance is positive; a refused
-/// or mismatched bed and a zero balance fall through to the direct sleep
-/// flow, where the commit systems revalidate and refuse as before.
+/// Returns a draft only when either projected balance — attribute points
+/// or skill points, including points earned by this rest — is positive;
+/// a refused or mismatched bed and both balances empty fall through to
+/// the direct sleep flow, where the commit systems revalidate and refuse
+/// as before.
 fn allocation_draft(
     action: SleepAction,
     bed: Option<Entity>,
     players: &Query<
-        (&Player, &AttributeRanks, &CharacterProgress, &Experience),
+        (
+            &Player,
+            &AttributeRanks,
+            &CharacterProgress,
+            &Experience,
+            &SkillRanks,
+        ),
         Without<crate::combat::Dead>,
     >,
     journal: &QuestJournal,
     beds: &Query<(Option<&CheckpointBed>, Option<&AreaMember>), With<Bed>>,
     instances: &Query<&AreaInstance>,
+    catalog: Option<&Skills>,
 ) -> Option<AttributeAllocationDraft> {
-    let (player, ranks, progress, experience) = players.single().ok()?;
+    let (player, ranks, progress, experience, starting_skills) = players.single().ok()?;
+    let catalog = catalog?;
     let bed = bed?;
     let choice = action.to_choice()?;
     let (checkpoint, _) = beds.get(bed).ok()?;
@@ -372,10 +413,18 @@ fn allocation_draft(
         return None;
     }
     let projected = project_rest(journal, experience, progress);
-    if projected.progress.unspent == 0 {
+    let projected_skill_balance = available_skill_points(projected.progress.level, starting_skills);
+    if projected.progress.unspent == 0 && projected_skill_balance == 0 {
         return None;
     }
-    AttributeAllocationDraft::new(ranks.clone(), projected.progress.unspent).ok()
+    AttributeAllocationDraft::new_with_skills(
+        ranks.clone(),
+        projected.progress.unspent,
+        starting_skills.clone(),
+        projected.progress.level,
+        catalog,
+    )
+    .ok()
 }
 
 fn activate(
@@ -391,13 +440,13 @@ fn activate(
     }
     chosen.0 = action;
     match draft {
-        // Offer the allocation once for this action, preserving the
+        // Offer the joint allocation once for this action, preserving the
         // selected bed and action; resolving it continues into Sleeping.
         Some(draft) => {
             let choice = action
                 .to_choice()
                 .expect("a non-cancel sleep action maps to a sleep choice");
-            allocation.open(choice, draft);
+            allocation.open_with_skills(choice, draft);
         }
         None => next.set(GameState::Sleeping),
     }
