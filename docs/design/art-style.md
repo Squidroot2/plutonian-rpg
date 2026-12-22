@@ -39,6 +39,13 @@ At ground level, let waystones cast small pools of teal on the ice
 and let amber light reach the thresholds of occupied homes.
 Attach these lights to the imported fixtures so the glow follows the glass when a model moves.
 Keep their ranges short and reserve shadow maps for the main directional light.
+Use short screen-space contact shadows to ground boots and props under the key light.
+Where sky fill washes out the player's footing,
+use the camera depth buffer to darken visible surfaces close to each animated sole.
+This keeps a planted foot readable without extending shadow rays past the boot.
+Where a roof blocks the key,
+choose a single local source such as the cellar hatch light
+so overlapping fill lights do not multiply the shading cost.
 
 Favor simple, mostly matte material regions and readable value changes across facets.
 Let polished clasps and blades catch narrow highlights as the player turns,

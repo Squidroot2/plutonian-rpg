@@ -200,6 +200,7 @@ pub struct SpawnWorld;
 impl Plugin for WorldPlugin {
     fn build(&self, app: &mut App) {
         super::sky::install(app);
+        super::sole_contact::install(app);
         app.init_resource::<WorldLayout>()
             .add_observer(spawn_world)
             .add_observer(spawn_surface)
@@ -505,6 +506,7 @@ fn spawn_player(
                 Transform::from_xyz(0.0, -0.9, 0.0),
             ))
             .observe(scene_ready)
+            .observe(super::sole_contact::bind)
             .observe(bind_actor_animation)
             .observe(bind_equipment_attachments);
     });
@@ -640,6 +642,7 @@ pub(crate) fn spawn_lights(commands: &mut Commands, layout: WorldLayout) {
             illuminance: 560.0,
             color: Color::srgb(0.82, 0.89, 0.95),
             shadow_maps_enabled: true,
+            contact_shadows_enabled: true,
             ..default()
         },
         Transform::from_rotation(Quat::from_euler(EulerRot::XYZ, -0.64, 0.74, 0.0)),
