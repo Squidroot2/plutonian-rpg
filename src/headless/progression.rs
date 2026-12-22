@@ -1,4 +1,4 @@
-//! End-to-end headless checks for sleep-only attribute progression (#742).
+//! End-to-end headless checks for joint sleep progression (#742, #800).
 //!
 //! Exercises the shipped Character tab, starting tent bed, eligible Crossing
 //! Inn bed, *Rest Before the Relay* leveling rest, failed saves, disk reloads,

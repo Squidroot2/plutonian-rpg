@@ -75,7 +75,7 @@ the normal UI sends that request only from `Sleeping`.
 | `Storage` | Chest or weapon-rack interaction. `StorageUiPlugin` opens, refreshes, navigates and scrolls the panel ([`src/interaction/interaction.rs`](../../src/interaction/interaction.rs), [`src/ui/storage_ui.rs`](../../src/ui/storage_ui.rs)). | Close or an invalid target returns to `Playing`; the modal despawns and `ActiveChest` and `ActiveRack` are cleared. | Yes / No |
 | `Trading` | Dialogue selects Trade for an available merchant. `TradeUiPlugin` resets, opens and updates the trade panel ([`src/dialogue.rs`](../../src/dialogue.rs), [`src/ui/trade_ui.rs`](../../src/ui/trade_ui.rs)). | Close or an invalid merchant returns to `Playing`; the modal despawns and `ActiveMerchant` is cleared. | Yes / No |
 | `Crafting` | Cooking-pot or crafting-station interaction. `CraftingUiPlugin` opens the station's known recipe list ([`src/interaction/interaction.rs`](../../src/interaction/interaction.rs), [`src/ui/crafting_ui.rs`](../../src/ui/crafting_ui.rs)). | Closing or losing reach returns to `Playing`; the modal despawns and `ActiveCraftingStation` is cleared. | Yes / No |
-| `SleepMenu` | Bed interaction. `SleepPlugin` resets selection, opens the modal and handles sleep choices ([`src/interaction/interaction.rs`](../../src/interaction/interaction.rs), [`src/ui/sleep.rs`](../../src/ui/sleep.rs)). Choosing a sleep action first validates the bed and projects the rest; a positive projected balance opens the allocation step inside `SleepMenu` instead of requesting `Sleeping`. | Cancel requests `Playing`; cancelling the allocation returns to the bed choices; Confirm and Spend Later request `Sleeping`. The modal despawns on exit. | Yes / No |
+| `SleepMenu` | Bed interaction. `SleepPlugin` resets selection, opens the modal and handles sleep choices ([`src/interaction/interaction.rs`](../../src/interaction/interaction.rs), [`src/ui/sleep.rs`](../../src/ui/sleep.rs)). Choosing a sleep action first validates the bed and projects the rest; a positive balance in either projected budget opens the allocation step inside `SleepMenu` instead of requesting `Sleeping`. | Cancel requests `Playing`; cancelling the allocation returns to the bed choices; Confirm and Spend Later request `Sleeping`. The modal despawns on exit. | Yes / No |
 | `Sleeping` | Either sleep choice from `SleepMenu`, directly or through the allocation step. `SleepPlugin` starts the fade; the fade sends the confirmed allocation (when any) with the sleep or save request, and the commit systems revalidate it against a fresh projection before anything applies ([`src/ui/sleep.rs`](../../src/ui/sleep.rs), [`src/save/systems.rs`](../../src/save/systems.rs)). | Fade completion requests `Playing`; the fade overlay despawns. The `SleepMenu` → `Sleeping` transition resumes on exit from the former and freezes on entry to the latter. | Yes / Yes, for Sleep and Save |
 | `Failed` | Catalog or world-loading failure. Displays the error prompt; normal gameplay stays gated out ([`src/content/content.rs`](../../src/content/content.rs), [`src/loading.rs`](../../src/loading.rs), [`src/ui/ui.rs`](../../src/ui/ui.rs)). | No in-game exit transition or exit hook; the prompt calls for a restart. | No / No |
 
@@ -280,8 +280,8 @@ so a hostile checkpoint never captures an active *Find Your Footing* the alarm h
 The diagram below traces the current sleep requests.
 Choosing a sleep action validates the bed and projects the rest
 on copies of the journal and progression ([`src/save/systems.rs`](../../src/save/systems.rs));
-a positive projected balance opens the allocation step once,
-while a zero balance proceeds directly.
+either projected balance positive opens the allocation step once,
+while both balances at zero proceed directly.
 Cancelling that draft returns to the bed choices.
 Confirm and Spend Later carry the allocation outcome into the selected sleep action,
 which the fade attaches to the sleep or save request.
@@ -292,10 +292,10 @@ flowchart TD
     Bed["Bed interaction in Playing"] --> Menu["SleepMenu"]
     Menu -->|Cancel| Playing["Return to Playing"]
     Menu -->|Sleep or Sleep and Save| Project["Validate & project the rest"]
-    Project -->|Projected balance has points| Allocation["Sleep allocation step"]
+    Project -->|Either projected balance has points| Allocation["Sleep allocation step"]
     Allocation -->|Cancel| Menu
     Allocation -->|Confirm or Spend Later| Sleeping["Sleeping: begin fade"]
-    Project -->|Projected balance is zero| Sleeping
+    Project -->|Both projected balances are zero| Sleeping
     Sleeping --> Fade["SleepFadeSet"]
     Fade -->|Sleep| Effects["SleepEffectsSet: apply sleep effects"]
     Fade -->|Sleep and Save| Save["BedSaveSet: commit snapshot and apply sleep effects"]
@@ -307,12 +307,12 @@ flowchart TD
 1. Bed interaction records the active bed and requests `SleepMenu` ([`src/interaction/interaction.rs`](../../src/interaction/interaction.rs)).
    `SleepPlugin` opens the modal on entry; Cancel returns to `Playing`.
    Choosing **Sleep** or **Sleep and Save** validates the selected bed for that action
-   and projects the rest's quest completion, XP, levels, and point balance
+   and projects the rest's quest completion, XP, levels, and both point balances
    without changing live state ([`src/ui/sleep.rs`](../../src/ui/sleep.rs), [`src/save/systems.rs`](../../src/save/systems.rs)).
-   A positive projected balance opens the allocation step for the chosen action
+   A positive balance in either projected budget opens the allocation step for the chosen action
    inside `SleepMenu`; confirming or spending later continues into `Sleeping`,
    while cancelling returns to the bed choices with nothing changed.
-   A zero balance requests `Sleeping` directly, as before.
+   Both balances at zero request `Sleeping` directly, as before.
 2. Entering `Sleeping` starts the fade; while dark, `SleepFadeSet` sends the selected sleep or save request
    together with the allocation resolved for that action, when one was offered
    ([`src/ui/sleep.rs`](../../src/ui/sleep.rs)).

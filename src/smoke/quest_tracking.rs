@@ -1154,7 +1154,7 @@ pub(super) fn drive_sleep_menu(
     mut keys: ResMut<ButtonInput<KeyCode>>,
 ) {
     keys.reset_all();
-    // A positive projected balance offers the allocation screen for Sleep
+    // A positive balance in either projected budget offers the allocation screen for Sleep
     // and Save instead of entering Sleeping directly. Spend Later is its
     // initial focus, so accepting input there means Enter continues the
     // chosen sleep with every point banked.

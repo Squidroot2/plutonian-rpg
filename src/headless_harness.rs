@@ -369,7 +369,7 @@ pub(crate) fn confirm_sleep_choice(
         _ => {}
     }
     tap_key(app, KeyCode::Enter, "");
-    // A positive projected balance offers the allocation screen once for
+    // A positive balance in either projected budget offers the allocation screen once for
     // the chosen action instead of entering Sleeping directly. Spend
     // Later is its initial focus, so one more Enter continues the chosen
     // sleep with every point banked, exactly as the direct path did.

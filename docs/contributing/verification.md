@@ -141,10 +141,11 @@ banking every point via **Spend Later**,
 checkpoint replacement and completed-quest non-replay,
 and independence of **Tutorials** from quest tracking.
 
-Run the sleep-only attribute progression checks with `cargo test --locked headless::progression`.
+Run the sleep progression checks with `cargo test --locked headless::progression`.
 It exercises the full loop across the read-only Character tab, starting tent bed, eligible Crossing Inn bed,
 and *Rest Before the Relay* leveling rest (dismissal, failed save preserving the prior checkpoint,
-spending every rest-earned point with no second unnecessary allocation screen, and single reward/celebration),
+spending every rest-earned attribute point, banking the rest-earned skill point through a skill-only allocation, and single reward/celebration),
+checks fall recovery preserving the live plain **Sleep** morning,
 compares **Load Game** disk reload against **Continue** after death for both **Sleep** and **Sleep and Save**,
 and runs a multi-level no-spending challenge run with **Tutorials** on and off using the tracked golden-save fixtures.
 
