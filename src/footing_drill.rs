@@ -82,26 +82,27 @@ pub(crate) const REPORT_TOPIC: &str = "report_footing_drill";
 
 pub(crate) const DRILL_ACCEPTED: ReplyId = ReplyId("footing_drill_accepted");
 pub(crate) const DRILL_REPORTED: ReplyId = ReplyId("footing_drill_reported");
-const DRILL_UNAVAILABLE: ReplyId = ReplyId("footing_drill_unavailable");
-const DRILL_REPLIES: &[ReplyId] = &[DRILL_ACCEPTED, DRILL_REPORTED, DRILL_UNAVAILABLE];
 
 /// Register Orren's offer and report topics. Availability reads the
 /// journal's own gates — `can_start` already refuses a dead Orren and a
 /// hostile watch — alongside the directly sampled guard alarm, so a
-/// hostile watch suppresses both topics on the alarm itself.
+/// hostile watch suppresses both topics on the alarm itself. The reply
+/// handlers rely on that availability recheck in `handle_topics`, like
+/// the other quest accept/report handlers: an unavailable topic is
+/// hidden, and a stale choice naming it is rejected before invoking.
 pub(crate) fn register_topics(handlers: &mut DialogueRegistry) {
     handlers.register(
         PROFILE,
         ACCEPT_TOPIC,
         can_accept_drill,
-        DRILL_REPLIES,
+        &[DRILL_ACCEPTED],
         accept_drill,
     );
     handlers.register(
         PROFILE,
         REPORT_TOPIC,
         can_report_drill,
-        DRILL_REPLIES,
+        &[DRILL_REPORTED],
         report_drill,
     );
 }
@@ -121,25 +122,11 @@ fn can_report_drill(context: &DialogueContextRef<'_>) -> bool {
 }
 
 fn accept_drill(context: &mut DialogueContextMut<'_>) -> ReplyId {
-    if context.guards_hostile
-        || !context
-            .journal
-            .can_start(FIND_YOUR_FOOTING, QuestAction::AcceptedFindYourFooting)
-    {
-        return DRILL_UNAVAILABLE;
-    }
     context.journal.record(QuestAction::AcceptedFindYourFooting);
     DRILL_ACCEPTED
 }
 
 fn report_drill(context: &mut DialogueContextMut<'_>) -> ReplyId {
-    if context.guards_hostile
-        || !context
-            .journal
-            .expects(QuestAction::ReportedFindYourFooting)
-    {
-        return DRILL_UNAVAILABLE;
-    }
     context.journal.record(QuestAction::ReportedFindYourFooting);
     DRILL_REPORTED
 }
@@ -485,9 +472,16 @@ impl Plugin for FootingDrillPlugin {
     }
 }
 
-/// Retire every drill tip, movement and recovery alike. Hostility,
-/// failure, and completion end the lesson whole: no current or waiting
-/// tip lingers for a journal state that can no longer credit it.
+/// Whether any drill tip currently has an entry, checked through a
+/// shared borrow so idle frames never take mutable access.
+fn any_tip_present(tips: &TutorialTips) -> bool {
+    ALL_TIP_IDS.iter().any(|id| tips.has_entry(*id))
+}
+
+/// Retire every drill tip, movement and recovery alike. Callers guard
+/// on `any_tip_present` first. Hostility, failure, and completion end
+/// the lesson whole: no current or waiting tip lingers for a journal
+/// state that can no longer credit it.
 fn retire_all_tips(tips: &mut TutorialTips) {
     for id in ALL_TIP_IDS {
         if tips.has_entry(id) {
@@ -531,13 +525,15 @@ fn sync_footing_tips(
         .current_objective(FIND_YOUR_FOOTING)
         .and_then(movement_tip)
     else {
-        if hostile || journal.status(FIND_YOUR_FOOTING).is_some() {
+        if (hostile || journal.status(FIND_YOUR_FOOTING).is_some()) && any_tip_present(&tips) {
             retire_all_tips(&mut tips);
         }
         return;
     };
     if hostile {
-        retire_all_tips(&mut tips);
+        if any_tip_present(&tips) {
+            retire_all_tips(&mut tips);
+        }
         return;
     }
     if dialogue.as_deref().is_some_and(Dialogue::is_open) {
@@ -1089,6 +1085,8 @@ mod tests {
         }
     }
 
+    const TIP_TEST_STEP_MS: u64 = 20;
+
     fn tip_app(actions: &[QuestAction], xz: Vec2, stamina_current: f64) -> (App, Entity) {
         use crate::{
             attributes::MovementCosts,
@@ -1107,7 +1105,7 @@ mod tests {
             journal.record(action);
         }
         journal.take_completion_xp();
-        let mut app = base_app(Duration::from_millis(20));
+        let mut app = base_app(Duration::from_millis(TIP_TEST_STEP_MS));
         app.insert_resource(journal)
             .insert_resource(WorldLayout::Campaign)
             .init_resource::<Dialogue>()
@@ -1327,14 +1325,25 @@ mod tests {
             .translation = Vec3::new(back.x, 0.0, back.y);
         app.update();
         assert_eq!(visible_tip(&app), None, "inside the re-arm cooldown");
-        for _ in 0..120 {
+        // Wait out the re-arm cooldown on condition, with the budget
+        // derived from the cooldown itself and this app's fixed step.
+        use crate::ui::tutorial::TIP_REARM_COOLDOWN_SECONDS;
+        use az::CheckedAs;
+        let budget_ms = ((f64::from(TIP_REARM_COOLDOWN_SECONDS) + 0.5) * 1000.0)
+            .ceil()
+            .checked_as::<u64>()
+            .expect("cooldown budget fits in u64");
+        let budget = usize::try_from(budget_ms.div_ceil(TIP_TEST_STEP_MS))
+            .expect("cooldown budget fits in usize");
+        let mut rearmed = false;
+        for _ in 0..budget {
             app.update();
+            if visible_tip(&app) == Some(super::SPRINT_JUMP_TIP_ID) {
+                rearmed = true;
+                break;
+            }
         }
-        assert_eq!(
-            visible_tip(&app),
-            Some(super::SPRINT_JUMP_TIP_ID),
-            "returning after the cooldown re-arms the tip"
-        );
+        assert!(rearmed, "returning after the cooldown re-arms the tip");
 
         // Hostility fails the drill: the alarm and its journal mirror
         // clear the current tip and every waiting entry with it.

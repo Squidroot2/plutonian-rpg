@@ -31,10 +31,6 @@
                     id: "footing_drill_reported",
                     text: "Beacon run, dummy sprint, a dodge, and both crossings of the fissure behind the Barracks — done and reported proper. Steadier feet already. Cross in that shape and the ice will treat you kindly, and if it ever stops doing so, you know where the training ground lies.\n\nQUEST COMPLETE / FIND YOUR FOOTING",
                 ),
-                (
-                    id: "footing_drill_unavailable",
-                    text: "Not now. While the watch is raised against you, there will be no drills taken and no reports heard — keep clear of the Barracks and let things quieten.",
-                ),
             ],
         ),
         (

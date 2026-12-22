@@ -137,6 +137,7 @@ fn footing_journal_to_report(journal: &mut QuestJournal) {
 fn nemi_recommends_orren_only_on_the_first_briefing_while_the_drill_is_available() {
     let cases: Vec<(&str, dialogue::ReplyId)> = vec![
         ("available", BEACON_BRIEFING_ORREN),
+        ("orren_first_declined", BEACON_BRIEFING_ORREN),
         ("orren_dead", BEACON_BRIEFING),
         ("hostile", BEACON_BRIEFING),
         ("drill_active", BEACON_BRIEFING),
@@ -147,12 +148,34 @@ fn nemi_recommends_orren_only_on_the_first_briefing_while_the_drill_is_available
     ];
     for (case, expected) in cases {
         let mut app = test_app();
+        if case == "orren_first_declined" {
+            // Meet Orren first and decline by reading only his lore and
+            // leaving: nothing is recorded, so the drill is still
+            // available and Nemi's later briefing still recommends it.
+            let orren = spawn_orren(&mut app);
+            press_interact(&mut app);
+            app.world_mut()
+                .resource_mut::<Dialogue>()
+                .select_topic(Some("the_trail".to_owned()));
+            press_key(&mut app, KeyCode::Enter);
+            assert!(app.world().resource::<Dialogue>().text().is_some());
+            press_key(&mut app, KeyCode::Enter);
+            close_dialogue(&mut app);
+            assert_eq!(
+                app.world()
+                    .resource::<QuestJournal>()
+                    .status(FIND_YOUR_FOOTING),
+                None,
+                "declining Orren's lore must record nothing"
+            );
+            app.world_mut().despawn(orren);
+        }
         app.world_mut()
             .spawn((nemi::speaker(), Transform::from_xyz(0.0, 0.0, -2.0)));
         {
             let mut journal = app.world_mut().resource_mut::<QuestJournal>();
             match case {
-                "available" => {}
+                "available" | "orren_first_declined" => {}
                 "orren_dead" => journal.sync_dead_npcs([NpcId::Orren]),
                 "hostile" => journal.sync_guard_hostility(true),
                 "drill_active" => journal.record(QuestAction::AcceptedFindYourFooting),
@@ -207,11 +230,13 @@ fn assert_orren_reply(world: &World, reply: dialogue::ReplyId) {
     );
 }
 
-fn spawn_orren(app: &mut App) {
-    app.world_mut().spawn((
-        Speaker::new(crate::footing_drill::PROFILE, Area::Surface, 0.35),
-        Transform::from_xyz(0.0, 0.0, -2.0),
-    ));
+fn spawn_orren(app: &mut App) -> Entity {
+    app.world_mut()
+        .spawn((
+            Speaker::new(crate::footing_drill::PROFILE, Area::Surface, 0.35),
+            Transform::from_xyz(0.0, 0.0, -2.0),
+        ))
+        .id()
 }
 
 fn orren_topic_shown(app: &mut App, topic: &str) -> bool {

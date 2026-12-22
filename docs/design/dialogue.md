@@ -68,8 +68,11 @@ and the auditor's debrief at the inn proceeds independently of all of it.
   the beacon briefing also recommends speaking to Orren at the Barracks
   for practice before venturing onto the ice,
   but only while his watch drill can still be taken:
-  a player who met Orren first, already took or finished the drill,
-  or faces a dead Orren or hostile guards hears the plain briefing instead.
+  a player who already took the drill,
+  or faces a dead Orren or hostile guards,
+  hears the plain briefing instead.
+  Meeting Orren first and declining changes nothing:
+  the drill is still available, so the recommendation still stands.
   The recommendation starts no quest and gates no beacon route,
   the early-core replies keep their existing outcomes,
   and repeat visits give plain core directions with no recommendation.
