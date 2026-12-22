@@ -269,7 +269,7 @@ a tick highlights amber for jump or coral for dodge when stamina is too low for 
 Unspent points stay banked indefinitely and never expire,
 and spending them is never required to sleep, save, load, or continue after death.
 While any are banked, the Character tab reminds you to rest at a bed to spend them
-(unless every attribute is already at maximum rank, when it explains that instead);
+(unless every attribute is already at maximum rank and no skill points remain banked, when it explains that instead);
 that reminder shows even with tutorials turned off.
 Each level gained awards three points immediately as you earn XP.
 Each even level reached also awards one skill point
@@ -279,7 +279,7 @@ skill points never expire and revisiting a level grants nothing more.
 When you level up during play, a banner shows your new level and the points you earned,
 and — while points remain banked — directs you to a bed to spend them,
 naming your total unspent balances when earlier points are still banked;
-it explains the cap instead when every attribute is at maximum rank.
+it explains the cap instead when every attribute is at maximum rank and no skill points remain banked.
 Attribute points and skill points are separate budgets:
 spending one kind never spends the other.
 Choosing **Sleep** or **Sleep and Save** at any eligible bed

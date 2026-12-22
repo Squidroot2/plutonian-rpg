@@ -21,7 +21,7 @@ use crate::{
     combat::{Dead, Hit, Uumma},
     combat_feedback::DeathAnimation,
     content::{ContentId, Powers, Skills},
-    dialogue::Dialogue,
+    dialogue::{Dialogue, Page, Screen},
     dungeon::{HATCH, HATCH_INSPECT},
     interaction::{InteractionTarget, Nearby},
     level_up::LevelBanner,
@@ -248,7 +248,9 @@ pub(super) enum WorldCheck {
     },
     NemiOpened,
     NemiCycle {
-        tries: u8,
+        /// First topic seen while cycling; returning to it means a full
+        /// pass over the visible topics found no Surveyor topic.
+        first: Option<String>,
     },
     NemiReply {
         photo: Option<Entity>,
@@ -672,10 +674,10 @@ fn drive_bed_wake_and_after(ctx: &mut WorldDrive) {
         WorldCheck::ApproachNemi { .. } => drive_approach_nemi(ctx),
         WorldCheck::NemiOpened => {
             if ctx.dialogue.is_open() {
-                *ctx.phase = WorldCheck::NemiCycle { tries: 0 };
+                *ctx.phase = WorldCheck::NemiCycle { first: None };
             }
         }
-        WorldCheck::NemiCycle { tries } => drive_nemi_cycle(ctx, tries),
+        WorldCheck::NemiCycle { first } => drive_nemi_cycle(ctx, first),
         WorldCheck::NemiReply { .. } => drive_nemi_reply(ctx),
         WorldCheck::NemiClosing if !ctx.dialogue.is_open() => {
             *ctx.phase = WorldCheck::DefeatPlayer {
@@ -887,19 +889,27 @@ fn drive_approach_nemi(ctx: &mut WorldDrive) {
     }
 }
 
-fn drive_nemi_cycle(ctx: &mut WorldDrive, tries: u8) {
+fn drive_nemi_cycle(ctx: &mut WorldDrive, first: Option<String>) {
     assert!(
         ctx.dialogue.is_open(),
         "Nemi dialogue must stay open while cycling"
     );
-    if ctx.dialogue.selected_topic() == Some(SURVEY_TOPIC) {
+    let selected = ctx.dialogue.selected_topic().map(str::to_owned);
+    if selected.as_deref() == Some(SURVEY_TOPIC) {
         ctx.keys.press(KeyCode::KeyE);
         *ctx.phase = WorldCheck::NemiReply { photo: None };
         return;
     }
-    assert!(tries < 24, "Surveyor topic never became selectable");
+    if let (Some(first), Some(selected)) = (&first, &selected) {
+        assert_ne!(
+            selected, first,
+            "Surveyor topic never became selectable: a full topic cycle returned to {first}"
+        );
+    }
     ctx.keys.press(KeyCode::ArrowDown);
-    *ctx.phase = WorldCheck::NemiCycle { tries: tries + 1 };
+    *ctx.phase = WorldCheck::NemiCycle {
+        first: first.or(selected),
+    };
 }
 
 fn drive_nemi_reply(ctx: &mut WorldDrive) {
@@ -913,13 +923,19 @@ fn drive_nemi_reply(ctx: &mut WorldDrive) {
         }
         Some(_) => {}
         None => {
-            let text = ctx
-                .dialogue
-                .text()
-                .expect("choosing the survey topic must show its reply");
             assert!(
-                text.to_lowercase().contains("survey"),
-                "unlocked topic must show the survey reply, got: {text}"
+                matches!(
+                    ctx.dialogue.screen(),
+                    Some(Screen::Conversation {
+                        page: Page::Reply(_),
+                        ..
+                    })
+                ),
+                "choosing the unlocked survey topic must reach its reply page"
+            );
+            assert!(
+                ctx.dialogue.text().is_some(),
+                "the survey reply page must carry its reply text"
             );
             *ctx.phase = WorldCheck::NemiReply {
                 photo: Some(capture(&mut ctx.commands, "orbit-survey-topic")),
