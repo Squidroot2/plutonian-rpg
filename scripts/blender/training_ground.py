@@ -63,7 +63,7 @@ ESCARPMENT_MOVES = {
     # West rim backing (tucked behind the X=-45.5 perimeter cliff for layered skyline relief).
     'Ice escarpment.013': (-51.0, 10.0, 1.20),
     'Ice escarpment.009': (-50.5, 24.0, 1.20),
-    'Ice escarpment.011': (-50.5, 38.0, 1.20),
+    'Ice escarpment.011': (-50.8, 38.0, 1.20),
 }
 
 # Restrained amber watch lamp pylons in Bevy (X, Z) coordinates plus yaw in radians.
