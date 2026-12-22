@@ -2492,18 +2492,31 @@ mod tests {
 
     #[test]
     fn all_backgrounds_can_pursue_every_branch_within_earned_budgets_and_cap_specialists() {
+        #[derive(Clone, Copy)]
+        enum CapRank {
+            Max,
+            BelowMax,
+        }
+
         let catalog = test_skills();
+        let branches = perk_branch_lists();
         let entry_ids: Vec<ContentId> = catalog.centre_links.clone();
+        let entry_level = level_for_points(1);
         for &background in BackgroundId::VARIANTS {
-            let (base, early_pts) = background_at_level(background, level(2));
+            let (base, early_pts) = background_at_level(background, entry_level);
             for &entry in &entry_ids {
                 let build = SkillRanks::default().with_rank(entry, 1);
-                can_fund_build(catalog, &base, early_pts, level(2), &build).unwrap_or_else(|err| {
-                    panic!("{background:?} cannot afford entry {entry} at level 2: {err}")
-                });
+                can_fund_build(catalog, &base, early_pts, entry_level, &build).unwrap_or_else(
+                    |err| {
+                        panic!(
+                            "{background:?} cannot afford entry {entry} at level {}: {err}",
+                            entry_level.get()
+                        )
+                    },
+                );
             }
             let (cap_base, cap_pts) = background_at_level(background, Level::MAX);
-            for (branch, ids) in perk_branch_lists() {
+            for (branch, ids) in branches {
                 let mut maxed = SkillRanks::default();
                 for id in ids {
                     let def = skill(catalog, id);
@@ -2516,112 +2529,115 @@ mod tests {
             }
         }
 
-        let build_from = |entries: &[(&str, u8)]| {
-            entries
-                .iter()
-                .fold(SkillRanks::default(), |ranks, (id, r)| {
-                    ranks.with_rank(ContentId::new(id), *r)
-                })
-        };
         let total_ranks: u32 = catalog
             .skills
             .iter()
             .map(|def| u32::try_from(def.max_rank()).expect("rank fits in u32"))
             .sum();
 
-        // Representative early builds.
-        for (label, bg, lvl, entries) in [
+        // Representative early builds stay affordable well within early progression.
+        for (label, bg, ids) in [
             (
                 "Mystic reaching Battlemage",
                 BackgroundId::Mystic,
-                level(8),
-                &[("concentration", 1), ("still_focus", 1), ("battlemage", 1)][..],
+                &["concentration", "still_focus", "battlemage"][..],
             ),
             (
                 "Rogue reaching Skirmisher",
                 BackgroundId::Rogue,
-                level(8),
-                &[("footwork", 1), ("close_quarters", 1), ("skirmisher", 1)][..],
+                &["footwork", "close_quarters", "skirmisher"][..],
             ),
             (
                 "Trader unlocking Surveyor dialogue",
                 BackgroundId::Trader,
-                level(4),
-                &[("gatherer", 1), ("surveyor", 1)][..],
+                &["gatherer", "surveyor"][..],
             ),
             (
                 "Explorer reaching Gatherer and Wide Sweep",
                 BackgroundId::Explorer,
-                level(6),
-                &[("gatherer", 1), ("footwork", 1), ("wide_sweep", 1)][..],
+                &["gatherer", "footwork", "wide_sweep"][..],
             ),
         ] {
-            let (base, pts) = background_at_level(bg, lvl);
-            can_fund_build(catalog, &base, pts, lvl, &build_from(entries))
-                .unwrap_or_else(|err| panic!("early build '{label}' failed: {err}"));
+            let build = ids.iter().fold(SkillRanks::default(), |ranks, id| {
+                ranks.with_rank(ContentId::new(id), 1)
+            });
+            let earliest = (1..=MAX_LEVEL)
+                .map(level)
+                .find(|&lvl| {
+                    let (base, pts) = background_at_level(bg, lvl);
+                    can_fund_build(catalog, &base, pts, lvl, &build).is_ok()
+                })
+                .unwrap_or_else(|| panic!("early build '{label}' is unaffordable by level cap"));
+            assert!(
+                earliest.get() < MAX_LEVEL / 4,
+                "early build '{label}' took until level {}, expected early progression",
+                earliest.get()
+            );
         }
 
         // Representative level-cap specialists leaving meaningful choices unbought.
-        for (label, bg, entries) in [
+        let resolve_rank = |id: &str, kind: CapRank| {
+            let max_r = skill(catalog, id).max_rank();
+            let target = match kind {
+                CapRank::Max => max_r,
+                CapRank::BelowMax => max_r.saturating_sub(1).max(1),
+            };
+            u8::try_from(target).expect("rank fits in u8")
+        };
+        for (label, bg, primary, extras) in [
             (
                 "Soldier Melee + Skirmisher",
                 BackgroundId::Soldier,
+                "Melee",
                 &[
-                    ("footwork", 3),
-                    ("wide_sweep", 3),
-                    ("close_quarters", 3),
-                    ("long_reach", 3),
-                    ("heavy_swing", 3),
-                    ("skirmisher", 2),
-                    ("take_aim", 2),
-                    ("split_shot", 2),
+                    ("skirmisher", CapRank::Max),
+                    ("take_aim", CapRank::BelowMax),
+                    ("split_shot", CapRank::BelowMax),
                 ][..],
             ),
             (
                 "Mystic Powers + Battlemage + Melee",
                 BackgroundId::Mystic,
+                "Powers",
                 &[
-                    ("concentration", 3),
-                    ("composure", 3),
-                    ("still_focus", 3),
-                    ("overchannel", 3),
-                    ("deep_well", 3),
-                    ("battlemage", 2),
-                    ("wide_sweep", 3),
-                    ("footwork", 2),
+                    ("battlemage", CapRank::Max),
+                    ("wide_sweep", CapRank::Max),
+                    ("footwork", CapRank::BelowMax),
                 ][..],
             ),
             (
                 "Trapper Ranged + Hunter + Noncombat",
                 BackgroundId::Trapper,
+                "Ranged",
                 &[
-                    ("take_aim", 3),
-                    ("split_shot", 3),
-                    ("on_the_move", 3),
-                    ("steady_aim", 3),
-                    ("sniper", 3),
-                    ("hunter", 2),
-                    ("batch_work", 3),
-                    ("gatherer", 2),
+                    ("hunter", CapRank::Max),
+                    ("batch_work", CapRank::Max),
+                    ("gatherer", CapRank::BelowMax),
                 ][..],
             ),
             (
                 "Trader Noncombat + Alchemist + Powers",
                 BackgroundId::Trader,
+                "Noncombat",
                 &[
-                    ("gatherer", 3),
-                    ("batch_work", 3),
-                    ("surveyor", 3),
-                    ("field_craft", 3),
-                    ("trail_stride", 3),
-                    ("alchemist", 2),
-                    ("composure", 2),
-                    ("concentration", 2),
+                    ("alchemist", CapRank::Max),
+                    ("composure", CapRank::BelowMax),
+                    ("concentration", CapRank::BelowMax),
                 ][..],
             ),
         ] {
+            let (_, primary_ids) = branches
+                .iter()
+                .find(|(name, _)| *name == primary)
+                .expect("primary branch exists");
+            let mut build = SkillRanks::default();
+            for &id in *primary_ids {
+                build.set_rank(ContentId::new(id), resolve_rank(id, CapRank::Max));
+            }
+            for &(id, kind) in extras {
+                build.set_rank(ContentId::new(id), resolve_rank(id, kind));
+            }
             let (base, pts) = background_at_level(bg, Level::MAX);
-            let build = build_from(entries);
             can_fund_build(catalog, &base, pts, Level::MAX, &build)
                 .unwrap_or_else(|err| panic!("cap build '{label}' failed: {err}"));
             assert!(

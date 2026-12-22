@@ -316,13 +316,26 @@ while each owning mechanic applies them and keeps its own bounds.
 (
     id: "footwork",
     name: "Footwork",
-    description: "Melee entry perk.",
-    position: (x: 0.0, y: 6.0),
+    description: "Melee entry perk. Steady movement speed for closing or retreating on the ice.",
+    position: (x: 0.0, y: 4.8),
     ranks: [
         (
             description: "Move 5% faster.",
             requirements: [(attribute: Strength, minimum: 5)],
             effects: [Modifier(target: MovementSpeed, group: "movement_speed", percent: 5)],
+        ),
+        (
+            description: "Move 10% faster.",
+            requirements: [(attribute: Strength, minimum: 10)],
+            effects: [Modifier(target: MovementSpeed, group: "movement_speed", percent: 10)],
+        ),
+        (
+            description: "Move 15% faster.",
+            requirements: [
+                (attribute: Strength, minimum: 25),
+                (attribute: Agility, minimum: 15),
+            ],
+            effects: [Modifier(target: MovementSpeed, group: "movement_speed", percent: 15)],
         ),
     ],
 ),

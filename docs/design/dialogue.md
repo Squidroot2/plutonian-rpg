@@ -6,7 +6,9 @@ A conversation starts with the speaker's topic list.
   Each answer returns to that list, so the player can ask another question, reread a reply, or leave.
   Repeatable topics suit short conversations about a person, a place, or a quest without requiring the player to replay an introductory exchange.
 
-Nemi offers two repeatable lore topics and conversational choices for the beacon, the Old Relay, and the Hushcaps.
+Nemi offers two baseline repeatable lore topics,
+an optional repeatable survey topic gated on **Surveyor** rank 1,
+and conversational choices for the beacon, the Old Relay, and the Hushcaps.
   Quest choices reflect the current objective and the contents of the backpack.
   The offer to help gives way to an offer to hand over the core when it is carried.
   The Hushcap report gives way to directions to the caverns or the caravan,
