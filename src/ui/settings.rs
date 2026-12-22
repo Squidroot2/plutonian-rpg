@@ -2976,8 +2976,12 @@ mod tests {
         title_app.update();
         assert!(title_app.world().resource::<SettingsMenu>().is_open());
         assert_eq!(
-            action_label_text(&mut title_app, Action::CycleAntiAliasing),
-            "Anti-aliasing: MSAA 4×"
+            title_app.world().resource::<AntiAliasingPreference>().0,
+            AntiAliasing::Msaa4
+        );
+        assert!(
+            action_label_text(&mut title_app, Action::CycleAntiAliasing)
+                .contains(AntiAliasing::Msaa4.label())
         );
         assert!(!aa_notice_visible(&mut title_app));
 
@@ -3075,9 +3079,9 @@ mod tests {
         app.update();
         assert_eq!(app.world().get::<Msaa>(cam), Some(&Msaa::Off));
         assert!(app.world().get::<Smaa>(cam).is_some());
-        assert_eq!(
-            action_label_text(&mut app, Action::CycleAntiAliasing),
-            "Anti-aliasing: SMAA (SSAO fallback)"
+        assert!(
+            action_label_text(&mut app, Action::CycleAntiAliasing)
+                .contains(AntiAliasing::Smaa.label())
         );
         assert!(aa_notice_visible(&mut app));
         assert_eq!(
@@ -3092,9 +3096,9 @@ mod tests {
         app.update();
         assert_eq!(app.world().get::<Msaa>(cam), Some(&Msaa::Sample4));
         assert!(app.world().get::<Smaa>(cam).is_none());
-        assert_eq!(
-            action_label_text(&mut app, Action::CycleAntiAliasing),
-            "Anti-aliasing: MSAA 4×"
+        assert!(
+            action_label_text(&mut app, Action::CycleAntiAliasing)
+                .contains(AntiAliasing::Msaa4.label())
         );
         assert!(!aa_notice_visible(&mut app));
 

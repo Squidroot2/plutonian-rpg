@@ -310,7 +310,17 @@ fn reset_temporal_history_on_state_transition(
     let should_reset = transitions.read().any(|transition| {
         transition.entered == Some(GameState::Transferring)
             || (transition.entered == Some(GameState::Playing)
-                && transition.exited != Some(GameState::Paused))
+                && matches!(
+                    transition.exited,
+                    Some(
+                        GameState::Title
+                            | GameState::Boot
+                            | GameState::Loading
+                            | GameState::Transferring
+                            | GameState::GameOver
+                            | GameState::Sleeping
+                    )
+                ))
     });
     if !should_reset {
         return;
@@ -512,51 +522,7 @@ mod tests {
         assert!(app.world().get::<DepthPrepass>(follow).is_some());
         assert!(app.world().get::<MotionVectorPrepass>(follow).is_some());
 
-        // State transitions into Transferring or Playing (except unpausing) reset TAA history.
-        app.world_mut()
-            .get_mut::<TemporalAntiAliasing>(follow)
-            .expect("TAA active")
-            .reset = false;
-        app.world_mut()
-            .resource_mut::<NextState<GameState>>()
-            .set(GameState::Paused);
-        app.update();
-        app.world_mut()
-            .resource_mut::<NextState<GameState>>()
-            .set(GameState::Playing);
-        app.update();
-        assert!(
-            !app.world()
-                .get::<TemporalAntiAliasing>(follow)
-                .expect("TAA active")
-                .reset,
-            "resuming from pause does not discard TAA history"
-        );
-
-        app.world_mut()
-            .resource_mut::<NextState<GameState>>()
-            .set(GameState::Transferring);
-        app.update();
-        assert!(
-            app.world()
-                .get::<TemporalAntiAliasing>(follow)
-                .expect("TAA active")
-                .reset,
-            "entering Transferring resets TAA history"
-        );
-
-        app.world_mut()
-            .get_mut::<TemporalAntiAliasing>(follow)
-            .expect("TAA active")
-            .reset = false;
-        reset_temporal_history_in_world(app.world_mut());
-        assert!(
-            app.world()
-                .get::<TemporalAntiAliasing>(follow)
-                .expect("TAA active")
-                .reset,
-            "explicit world helper resets TAA history"
-        );
+        verify_taa_history_resets(&mut app, follow);
 
         // Shared DepthPrepass ownership: ContactShadows keeps DepthPrepass when leaving TAA.
         app.world_mut()
@@ -614,5 +580,76 @@ mod tests {
         assert_eq!(app.world().get::<Msaa>(preview), Some(&Msaa::Sample4));
         assert!(app.world().get::<Smaa>(preview).is_none());
         assert!(app.world().get::<TemporalAntiAliasing>(preview).is_none());
+    }
+
+    fn verify_taa_history_resets(app: &mut App, follow: Entity) {
+        // Returning from pause or a frozen modal preserves TAA history, while
+        // transitions across loading or Area transfers reset it.
+        for modal in [GameState::Paused, GameState::Looting] {
+            app.world_mut()
+                .get_mut::<TemporalAntiAliasing>(follow)
+                .expect("TAA active")
+                .reset = false;
+            app.world_mut()
+                .resource_mut::<NextState<GameState>>()
+                .set(modal);
+            app.update();
+            app.world_mut()
+                .resource_mut::<NextState<GameState>>()
+                .set(GameState::Playing);
+            app.update();
+            assert!(
+                !app.world()
+                    .get::<TemporalAntiAliasing>(follow)
+                    .expect("TAA active")
+                    .reset,
+                "closing {modal:?} preserves valid TAA history"
+            );
+        }
+
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Loading);
+        app.update();
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        app.update();
+        assert!(
+            app.world()
+                .get::<TemporalAntiAliasing>(follow)
+                .expect("TAA active")
+                .reset,
+            "entering Playing from Loading resets TAA history"
+        );
+
+        app.world_mut()
+            .get_mut::<TemporalAntiAliasing>(follow)
+            .expect("TAA active")
+            .reset = false;
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Transferring);
+        app.update();
+        assert!(
+            app.world()
+                .get::<TemporalAntiAliasing>(follow)
+                .expect("TAA active")
+                .reset,
+            "entering Transferring resets TAA history"
+        );
+
+        app.world_mut()
+            .get_mut::<TemporalAntiAliasing>(follow)
+            .expect("TAA active")
+            .reset = false;
+        reset_temporal_history_in_world(app.world_mut());
+        assert!(
+            app.world()
+                .get::<TemporalAntiAliasing>(follow)
+                .expect("TAA active")
+                .reset,
+            "explicit world helper resets TAA history"
+        );
     }
 }
