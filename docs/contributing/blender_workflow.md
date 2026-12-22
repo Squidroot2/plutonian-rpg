@@ -308,6 +308,33 @@ and [light and very light sets](../design/images/background-armor-light-sets.jpg
 reproduced by the recipes in `docs/contributing/previews/`
 (`heavy-armor.ron`, `mining-gear.ron`, `guard-armor.ron`, `common-clothes.ron`, `robes.ron`, and `fine-clothes.ron`).
 
+## Polar environment maps
+
+After exporting a changed sky,
+run these commands from the repository root with the full Git LFS assets present.
+
+```sh
+python -m pip install numpy==2.5.5 pillow==13.0.0
+python scripts/polar_light.py
+```
+
+Commit both files under [assets/lighting](../../assets/lighting) with the updated outpost.
+The [baker](../../scripts/polar_light.py) reads the embedded Polar night PNG from the outpost GLB.
+It averages stars in linear light,
+extends the upper edge above 60° and leaves directions below −12° black.
+Cosine weighting gives diffuse irradiance divided by π.
+GGX filtering broadens the specular reflection with increasing roughness,
+with a minimum width to keep stars from competing with lamps.
+
+Panorama longitude starts at world −Z and turns toward +X with +Y up.
+Bevy reverses Z when sampling,
+so the start lies on the +Z cube face.
+Each mip stores sRGB RGBA8 faces in +X, −X, +Y, −Y, +Z, −Z order.
+The diffuse cube has one 8×8 level and the specular cube runs from 32×32 through 1×1.
+[Surface lighting](../../src/world/sky.rs) embeds both byte streams at compile time,
+creates cube images at startup and retains the handles across transfers.
+Rebuild the game to pick up a new bake.
+
 ## Watch Training Ground
 
 Use `-- --build-training-ground` to update the Barracks training site in `art/outpost.blend` and `art/outpost_collision.blend` from `scripts/blender/training_ground.py`,

@@ -65,10 +65,36 @@ fn worm_nest_interior_collision_route_and_sightline_reveal() {
 fn worm_nest_transfer_cycle_rejections_and_fall_recovery() {
     let mut app = playing_game();
 
+    assert_sky_light(app.world_mut(), false); // Starting tent
     assert_surface_pin_and_rejections(&mut app);
+    assert_sky_light(app.world_mut(), true);
     assert_descend_cycle_and_reset(&mut app);
+    assert_sky_light(app.world_mut(), false);
     assert_interior_rejections_and_return(&mut app);
+    assert_sky_light(app.world_mut(), true);
     assert_reentry_failed_probe_and_fall_recovery(&mut app);
+    load_session(&mut app);
+    assert_sky_light(app.world_mut(), false);
+}
+
+fn assert_sky_light(world: &mut World, outdoors: bool) {
+    let (sky, fill) = world
+        .query_filtered::<
+            (Option<&EnvironmentMapLight>, Option<&AmbientLight>),
+            With<crate::camera::FollowCamera>,
+        >()
+        .single(world)
+        .expect("one gameplay camera");
+    assert_eq!(
+        sky.is_some(),
+        world.actor_data::<Player>().area == Area::Surface
+    );
+    assert_eq!(sky.is_some_and(|light| light.intensity > 0.0), outdoors);
+    assert_eq!(fill.is_some(), outdoors);
+    if let Some(sky) = sky {
+        let images = world.resource::<Assets<Image>>();
+        assert!(images.contains(&sky.diffuse_map) && images.contains(&sky.specular_map));
+    }
 }
 
 #[test]
@@ -548,6 +574,7 @@ fn assert_reentry_failed_probe_and_fall_recovery(app: &mut App) {
         ))
         .id();
     wait_for_transfer(app, Area::Surface);
+    assert_sky_light(app.world_mut(), true);
     assert!(app.world().get_entity(blocker).is_err());
     let world = app.world();
     assert_eq!(world.actor_data::<Player>().area, Area::Surface);
