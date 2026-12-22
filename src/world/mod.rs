@@ -1,5 +1,6 @@
 mod instances;
 mod sky;
+mod sole_contact;
 pub(crate) use instances::*;
 #[cfg(test)]
 pub(crate) mod perimeter;

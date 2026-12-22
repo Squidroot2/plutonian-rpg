@@ -200,6 +200,7 @@ pub struct SpawnWorld;
 impl Plugin for WorldPlugin {
     fn build(&self, app: &mut App) {
         super::sky::install(app);
+        super::sole_contact::install(app);
         app.init_resource::<WorldLayout>()
             .add_observer(spawn_world)
             .add_observer(spawn_surface)
@@ -505,6 +506,7 @@ fn spawn_player(
                 Transform::from_xyz(0.0, -0.9, 0.0),
             ))
             .observe(scene_ready)
+            .observe(super::sole_contact::bind)
             .observe(bind_actor_animation)
             .observe(bind_equipment_attachments);
     });
