@@ -15,6 +15,11 @@ Your profession sets your starting ranks, gear, Powers, recipes and scrip.
 You can develop any attribute as you play.
 Choose **Load Game** to choose a save made at a bed.
 You can also choose **Load Game** from the pause menu to replace the current run with a save.
+Each readable save in the list shows its character name,
+the in-game day it was saved on (for example `Day 10`),
+and the real-world time its file was saved.
+A save the game cannot read shows no day and cannot be loaded,
+but it can still be deleted from the list.
 Use Interact (E by default) near a bed to open the sleep menu.
 The crossing inn bed is the exception:
 until you clear the keeper's stores and cellar and tell the keeper,

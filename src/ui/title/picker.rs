@@ -3,7 +3,7 @@ use crate::{
     GameState,
     content::{Items, Placements},
     controls::{Control, Keybinds},
-    save::{RunSave, SaveSlot},
+    save::{PlutonianDate, RunSave, SaveEntry, SaveSlot},
     ui::menu_ui::{binding_labels, modal_overlay, scroll_hovered},
 };
 use az::CheckedAs;
@@ -245,26 +245,17 @@ fn render(
                         ))
                         .with_children(|list| {
                             for (index, entry) in slot.entries.iter().enumerate() {
+                                // Minimum height: a label that wraps at compact
+                                // widths grows the row instead of clipping.
                                 list.spawn((Node {
-                                    height: px(SAVE_ROW_HEIGHT_PX),
+                                    min_height: px(SAVE_ROW_HEIGHT_PX),
                                     flex_direction: FlexDirection::Row,
                                     column_gap: px(8),
                                     flex_shrink: 0.0,
                                     ..default()
                                 },))
                                     .with_children(|row| {
-                                        let name =
-                                            entry.name.as_deref().unwrap_or("Unreadable save");
-                                        let label = format!(
-                                            "{}{}  —  {}",
-                                            if index == picker.selected {
-                                                "› "
-                                            } else {
-                                                "  "
-                                            },
-                                            name,
-                                            format_time(entry.modified)
-                                        );
+                                        let label = entry_label(index == picker.selected, entry);
                                         row_button(
                                             row,
                                             &label,
@@ -366,6 +357,21 @@ fn scroll(
     }
 }
 
+/// One picker row: the entry's own saved day (when readable) beside its
+/// name and filesystem timestamp. The day comes from the checkpoint file,
+/// never from the active run's clock.
+fn entry_label(selected: bool, entry: &SaveEntry) -> String {
+    let name = entry.name.as_deref().unwrap_or("Unreadable save");
+    let day = entry.day.map_or_else(String::new, |day| {
+        format!(" · Day {}", PlutonianDate::from_day(day).day_number)
+    });
+    format!(
+        "{}{name}{day}  —  {}",
+        if selected { "› " } else { "  " },
+        format_time(entry.modified)
+    )
+}
+
 // Convert filesystem timestamps to a stable UTC date without depending on the local timezone.
 fn format_time(time: Option<SystemTime>) -> String {
     let Some(seconds) = time
@@ -443,6 +449,80 @@ mod tests {
             *app.world().resource::<State<GameState>>().get(),
             GameState::Paused
         );
+    }
+
+    #[test]
+    fn picker_rows_show_each_saves_day_alongside_name_and_timestamp() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin))
+            .insert_state(GameState::Title)
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<Keybinds>()
+            .init_resource::<SaveSlot>()
+            .init_resource::<RunSave>()
+            .add_plugins(SavePickerPlugin);
+        app.update();
+
+        let leap_day = UNIX_EPOCH + Duration::from_secs(1_709_214_120);
+        app.world_mut().resource_mut::<SaveSlot>().entries = vec![
+            SaveEntry {
+                path: "day-ten.save".into(),
+                name: Some("Ada".into()),
+                day: Some(9),
+                modified: Some(leap_day),
+            },
+            SaveEntry {
+                path: "day-two.save".into(),
+                name: Some("Ben".into()),
+                day: Some(1),
+                modified: None,
+            },
+            SaveEntry {
+                path: "latest.save".into(),
+                name: Some("Max".into()),
+                day: Some(u32::MAX),
+                modified: Some(UNIX_EPOCH),
+            },
+            SaveEntry {
+                path: "broken.save".into(),
+                name: None,
+                day: None,
+                modified: Some(UNIX_EPOCH),
+            },
+        ];
+        app.world_mut().resource_mut::<SavePicker>().open();
+        app.update();
+
+        let texts: Vec<String> = {
+            let world = app.world_mut();
+            let mut query = world.query::<&Text>();
+            query
+                .iter(world)
+                .map(|text| text.0.clone())
+                .collect::<Vec<_>>()
+        };
+        let row_for = |needle: &str| {
+            texts
+                .iter()
+                .find(|text| text.contains(needle))
+                .unwrap_or_else(|| panic!("no picker row containing {needle:?} in {texts:?}"))
+                .clone()
+        };
+
+        // Each readable row carries its own saved day, whatever the others
+        // hold, beside the existing name and timestamp (or its fallback).
+        let day_ten = row_for("Ada");
+        assert!(day_ten.contains("Day 10"), "{day_ten}");
+        assert!(day_ten.contains(&format_time(Some(leap_day))), "{day_ten}");
+        let day_two = row_for("Ben");
+        assert!(day_two.contains("Day 2"), "{day_two}");
+        assert!(day_two.contains("Unknown time"), "{day_two}");
+        // The shared conversion stays safe across the whole stored range.
+        let latest = row_for("Max");
+        assert!(latest.contains("Day 4294967296"), "{latest}");
+        // Unreadable saves invent no day.
+        let unreadable = row_for("Unreadable save");
+        assert!(!unreadable.contains("Day"), "{unreadable}");
     }
 
     #[test]

@@ -5,10 +5,6 @@ pub(crate) use plugin::{SaveNotice, SavePlugin};
 pub(crate) use save_io::{
     create_from_json, data_path, inspection_data, inspection_schema, read_save,
 };
-#[expect(
-    unused_imports,
-    reason = "Preserve the crate-level SaveEntry path even though callers infer the type"
-)]
 pub(crate) use slot::SaveEntry;
 pub(crate) use slot::{RunSave, SaveSlot};
 pub(crate) use snapshot::Snapshot;

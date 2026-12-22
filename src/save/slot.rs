@@ -22,6 +22,9 @@ impl RunSave {
 pub(crate) struct SaveEntry {
     pub(crate) path: PathBuf,
     pub(crate) name: Option<String>,
+    /// Zero-based morning stored in the checkpoint (`SavedWorld::day`),
+    /// retained from the same decode as `name`; `None` when unreadable.
+    pub(crate) day: Option<u32>,
     pub(crate) modified: Option<SystemTime>,
 }
 
@@ -71,12 +74,14 @@ impl SaveSlot {
             if path.extension().is_none_or(|ext| ext != "save") || !path.is_file() {
                 continue;
             }
+            let decoded = read_save(&path).ok();
             self.entries.push(SaveEntry {
+                day: decoded.as_ref().map(|save| save.world.day),
                 modified: file
                     .metadata()
                     .ok()
                     .and_then(|metadata| metadata.modified().ok()),
-                name: read_save(&path).ok().map(|save| save.player_name),
+                name: decoded.map(|save| save.player_name),
                 path,
             });
         }
