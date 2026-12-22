@@ -10,6 +10,8 @@ mod outpost;
 mod pickup_reachability;
 mod progression;
 mod relay;
+#[cfg(feature = "schedule-shuffle")]
+mod schedule_shuffle;
 mod transfer;
 mod worm_nest;
 pub(crate) use headless::*;

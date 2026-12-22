@@ -44,6 +44,7 @@ diagnostics = ["bevy/sysinfo_plugin"]
 trace = ["bevy/trace_tracy"]
 trace-memory = ["trace", "bevy/trace_tracy_memory"]
 trace-chrome = ["bevy/trace_chrome"]
+schedule-shuffle = ["bevy/debug"]
 
 [[bin]]
 name = "plutonian-art-preview"

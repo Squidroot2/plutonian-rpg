@@ -200,6 +200,53 @@ and whether cycling wins from the outset or never wins.
 Invalid candidate values are rejected with an error
 instead of panicking.
 
+### System-ordering diagnostics and seeded schedule shuffling
+
+The opt-in `schedule-shuffle` Cargo feature enables `bevy/debug`
+so Bevy's `ScheduleBuildSettings::shuffle_seed` is available in unit tests.
+It keeps the default test path, desktop game, and golden-save captures unchanged,
+and enabling `--all-features` alone does not shuffle ordinary test runs.
+
+Run the selected headless scenarios across the fixed seed set (`[1, 7, 42, 1337, 9001]`)
+with ambiguity diagnostics enabled on `PreUpdate`, `FixedUpdate`, and `Update`:
+
+```sh
+cargo test --locked --features schedule-shuffle headless::schedule_shuffle -- --nocapture
+cargo test --locked --features schedule-shuffle headless_harness::schedule_debug::isolated_schedule_reports_ambiguity_shuffles_and_preserves_dependency -- --nocapture
+```
+
+The first command covers combat and quest progression (`headless::relay`),
+Area transfer failure and recovery (`headless::area_instances`),
+and checkpoint reload and death recovery (`headless::progression`).
+The second command runs the isolated schedule test
+`headless_harness::schedule_debug::isolated_schedule_reports_ambiguity_shuffles_and_preserves_dependency`,
+whose path does not contain `headless::schedule_shuffle`,
+so the first command's filter would otherwise skip it silently.
+That test checks that an unordered conflicting pair is reported,
+different seeds produce both valid orders,
+and an explicit dependency holds across every seed
+without being flagged as ambiguous.
+Each seed prints its `PASS`/`FAIL` status and, on failure, the replay command.
+Ambiguity diagnostics are reported once per schedule label so intentional ambiguities do not fail the suite.
+
+Replay a single scenario with a chosen seed:
+
+```sh
+PLUTONIAN_SHUFFLE_SEED=42 cargo test --locked --features schedule-shuffle headless::relay::old_relay_hatch_gate_and_log_follow_quest_progression -- --exact --nocapture
+```
+
+Under Bevy's default multi-threaded executor,
+replaying a seed reproduces the shuffled topological sort of the schedule graph,
+not necessarily the exact wall-clock interleaving of parallel systems.
+The multi-threaded executor can run systems out of graph order when an earlier system conflicts with a currently running system,
+including orders that are not possible under single-threaded execution.
+To investigate an order-sensitive failure deterministically,
+add `PLUTONIAN_SCHEDULE_SINGLE_THREADED=1`:
+
+```sh
+PLUTONIAN_SHUFFLE_SEED=42 PLUTONIAN_SCHEDULE_SINGLE_THREADED=1 cargo test --locked --features schedule-shuffle headless::relay::old_relay_hatch_gate_and_log_follow_quest_progression -- --exact --nocapture
+```
+
 ### Desktop smoke setups
 
 #### Native desktop

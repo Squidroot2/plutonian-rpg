@@ -284,7 +284,7 @@ fn first_entry_after_checkpoint_load_restores_absent_pickups() {
 }
 
 #[test]
-fn failed_preparation_and_duplicate_requests_keep_the_resident_run_consistent() {
+pub(super) fn failed_preparation_and_duplicate_requests_keep_the_resident_run_consistent() {
     let mut app = playing_campaign();
     let world = app.world_mut();
     power_relay(world);
