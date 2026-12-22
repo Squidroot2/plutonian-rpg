@@ -798,7 +798,7 @@ fn check_inn_bed_dismissal_plain_sleep_and_save(
 }
 
 #[test]
-fn sleep_progression_loop_covers_character_tent_inn_reload_and_death_continue() {
+pub(super) fn sleep_progression_loop_covers_character_tent_inn_reload_and_death_continue() {
     let mut app = playing_game();
     let _temp_dir = TempSaveDir::of(&app);
     record_level_gains(&mut app);

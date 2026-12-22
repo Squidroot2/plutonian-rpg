@@ -156,6 +156,45 @@ and probe for walkable ground and player capsule clearance before pressing Inter
 The Heal and Crystal Bolt manuals must be collectible,
 and the starting tent bed must still open the sleep menu with the Heal manual present.
 
+### System-ordering diagnostics and seeded schedule shuffling
+
+The opt-in `schedule-shuffle` Cargo feature enables `bevy/debug`
+so Bevy's `ScheduleBuildSettings::shuffle_seed` is available in unit tests.
+It keeps the default test path, desktop game, and golden-save captures unchanged,
+and enabling `--all-features` alone does not shuffle ordinary test runs.
+
+Run the selected headless scenarios across the fixed seed set (`[1, 7, 42, 1337, 9001]`)
+with ambiguity diagnostics enabled on `PreUpdate`, `FixedUpdate`, and `Update`:
+
+```sh
+cargo test --locked --features schedule-shuffle headless::schedule_shuffle -- --nocapture
+```
+
+The runner covers combat and quest progression (`headless::relay`),
+Area transfer failure and recovery (`headless::area_instances`),
+and checkpoint reload and death recovery (`headless::progression`),
+plus the isolated schedule test `headless_harness::schedule_debug::isolated_schedule_reports_ambiguity_shuffles_and_preserves_dependency`.
+Each seed prints its `PASS`/`FAIL` status and, on failure, the replay command.
+Ambiguity diagnostics are reported once per schedule label so intentional ambiguities do not fail the suite.
+
+Replay a single scenario with a chosen seed:
+
+```sh
+PLUTONIAN_SHUFFLE_SEED=42 cargo test --locked --features schedule-shuffle headless::relay::old_relay_hatch_gate_and_log_follow_quest_progression -- --exact --nocapture
+```
+
+Under Bevy's default multi-threaded executor,
+replaying a seed reproduces the shuffled topological sort of the schedule graph,
+not necessarily the exact wall-clock interleaving of parallel systems.
+The multi-threaded executor can run systems out of graph order when an earlier system conflicts with a currently running system,
+including orders that are not possible under single-threaded execution.
+To investigate an order-sensitive failure deterministically,
+add `PLUTONIAN_SCHEDULE_SINGLE_THREADED=1`:
+
+```sh
+PLUTONIAN_SHUFFLE_SEED=42 PLUTONIAN_SCHEDULE_SINGLE_THREADED=1 cargo test --locked --features schedule-shuffle headless::relay::old_relay_hatch_gate_and_log_follow_quest_progression -- --exact --nocapture
+```
+
 Run the asset checker from the repository root.
 It validates model references, Blender source coverage, embedded resources, collision companions,
 pickup dimensions, and the animated rigs without starting the game.

@@ -37,7 +37,7 @@ const ROACH: EncounterId = EncounterId::Added(ContentId::new("relay_roach"));
 const HUSHCAP: EncounterId = EncounterId::Added(ContentId::new("relay_archive_hushcap"));
 
 #[test]
-fn old_relay_hatch_gate_and_log_follow_quest_progression() {
+pub(super) fn old_relay_hatch_gate_and_log_follow_quest_progression() {
     let mut app = playing_game();
     place_player(&mut app, HATCH + Vec3::new(0.0, 0.1, 1.35));
     assert!(matches!(

@@ -78,6 +78,10 @@ pub(crate) fn game() -> App {
     );
     app.finish();
     app.cleanup();
+    #[cfg(all(test, feature = "schedule-shuffle"))]
+    if let Some(cfg) = schedule_debug::active_config() {
+        schedule_debug::configure_game_schedules(&mut app, cfg);
+    }
     app
 }
 
@@ -465,4 +469,293 @@ pub(crate) fn click_allocation_control(app: &mut App, control: AllocationControl
     };
     app.world_mut().trigger(pointer_click(entity));
     app.update();
+}
+
+#[cfg(all(test, feature = "schedule-shuffle"))]
+pub(crate) mod schedule_debug {
+    use std::{
+        cell::Cell,
+        collections::HashSet,
+        sync::{Mutex, OnceLock},
+    };
+
+    use bevy::{
+        ecs::schedule::{LogLevel, ScheduleLabel, SingleThreadedExecutor},
+        prelude::*,
+    };
+
+    /// Fixed seed set exercised by the opt-in schedule-shuffle runner tests.
+    pub(crate) const SCHEDULE_SHUFFLE_SEEDS: [u64; 5] = [1, 7, 42, 1337, 9001];
+
+    /// Environment variable enabling ambiguity diagnostics and seeded shuffling for a test run.
+    pub(crate) const SHUFFLE_SEED_ENV: &str = "PLUTONIAN_SHUFFLE_SEED";
+
+    /// Environment variable switching configured schedules to `SingleThreadedExecutor`.
+    pub(crate) const SINGLE_THREADED_ENV: &str = "PLUTONIAN_SCHEDULE_SINGLE_THREADED";
+
+    thread_local! {
+        static CONFIG_OVERRIDE: Cell<Option<ScheduleDebugConfig>> = const { Cell::new(None) };
+    }
+
+    static REPORTED_SCHEDULES: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub(crate) struct ScheduleDebugConfig {
+        pub(crate) seed: u64,
+        pub(crate) single_threaded: bool,
+    }
+
+    impl ScheduleDebugConfig {
+        pub(crate) fn mode_label(self) -> &'static str {
+            if self.single_threaded {
+                "single-threaded"
+            } else {
+                "multi-threaded"
+            }
+        }
+    }
+
+    pub(crate) fn single_threaded_from_env() -> bool {
+        match std::env::var(SINGLE_THREADED_ENV) {
+            Ok(value) => match value.trim().to_ascii_lowercase().as_str() {
+                "1" | "true" | "yes" => true,
+                "0" | "false" | "no" | "" => false,
+                other => panic!("{SINGLE_THREADED_ENV} must be 1/true or 0/false, got {other:?}"),
+            },
+            Err(std::env::VarError::NotPresent) => false,
+            Err(err) => panic!("failed to read {SINGLE_THREADED_ENV}: {err}"),
+        }
+    }
+
+    pub(crate) fn active_config() -> Option<ScheduleDebugConfig> {
+        if let Some(cfg) = CONFIG_OVERRIDE.with(Cell::get) {
+            return Some(cfg);
+        }
+        match std::env::var(SHUFFLE_SEED_ENV) {
+            Ok(raw) => {
+                let seed = raw.trim().parse::<u64>().unwrap_or_else(|err| {
+                    panic!(
+                        "{SHUFFLE_SEED_ENV} must be an unsigned 64-bit integer, got {raw:?}: {err}"
+                    )
+                });
+                Some(ScheduleDebugConfig {
+                    seed,
+                    single_threaded: single_threaded_from_env(),
+                })
+            }
+            Err(std::env::VarError::NotPresent) => None,
+            Err(err) => panic!("failed to read {SHUFFLE_SEED_ENV}: {err}"),
+        }
+    }
+
+    struct ConfigGuard(Option<ScheduleDebugConfig>);
+
+    impl Drop for ConfigGuard {
+        fn drop(&mut self) {
+            CONFIG_OVERRIDE.with(|cell| cell.set(self.0));
+        }
+    }
+
+    /// Run `f` with a thread-local schedule-debug configuration, restoring any prior override.
+    pub(crate) fn with_config<R>(cfg: ScheduleDebugConfig, f: impl FnOnce() -> R) -> R {
+        let previous = CONFIG_OVERRIDE.with(|cell| cell.replace(Some(cfg)));
+        let _guard = ConfigGuard(previous);
+        f()
+    }
+
+    /// Configure gameplay schedules before their first execution, preserving existing settings
+    /// such as `auto_insert_apply_deferred`.
+    pub(crate) fn configure_game_schedules(app: &mut App, cfg: ScheduleDebugConfig) {
+        let world = app.world_mut();
+        for label in [PreUpdate.intern(), FixedUpdate.intern(), Update.intern()] {
+            let summary = configure_and_initialize_schedule(world, label, cfg);
+            report_ambiguities(&summary);
+        }
+    }
+
+    struct ScheduleAmbiguitySummary {
+        label: String,
+        seed: u64,
+        mode: &'static str,
+        warnings: Vec<String>,
+    }
+
+    fn format_ambiguities(schedule: &Schedule, world: &World) -> Vec<String> {
+        let conflicting = &schedule.graph().conflicting_systems().0;
+        if conflicting.is_empty() {
+            return Vec::new();
+        }
+        let names: std::collections::HashMap<_, String> = schedule
+            .systems()
+            .expect("schedule must be initialized before reading system names")
+            .map(|(key, system)| (key, system.name().to_string()))
+            .collect();
+        let components = world.components();
+        conflicting
+            .iter()
+            .map(|(a, b, ids)| {
+                let name_a = names.get(a).map_or("<unknown>", String::as_str);
+                let name_b = names.get(b).map_or("<unknown>", String::as_str);
+                let conflicts = if ids.is_empty() {
+                    "World".to_owned()
+                } else {
+                    ids.iter()
+                        .filter_map(|id| components.get_name(*id))
+                        .map(|name| name.to_string())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                };
+                format!(" -- {name_a} and {name_b}\n    conflict on: [{conflicts}]")
+            })
+            .collect()
+    }
+
+    fn configure_and_initialize_schedule(
+        world: &mut World,
+        label: bevy::ecs::intern::Interned<dyn ScheduleLabel>,
+        cfg: ScheduleDebugConfig,
+    ) -> ScheduleAmbiguitySummary {
+        let label_name = format!("{label:?}");
+        let Some(mut schedule) = world.resource_mut::<Schedules>().remove(label) else {
+            return ScheduleAmbiguitySummary {
+                label: label_name,
+                seed: cfg.seed,
+                mode: cfg.mode_label(),
+                warnings: Vec::new(),
+            };
+        };
+        let mut settings = schedule.get_build_settings();
+        settings.ambiguity_detection = LogLevel::Warn;
+        settings.shuffle_seed = Some(cfg.seed);
+        schedule.set_build_settings(settings);
+        if cfg.single_threaded {
+            schedule.set_executor(SingleThreadedExecutor::new());
+        }
+        schedule.initialize(world).unwrap_or_else(|err| {
+            panic!(
+                "schedule {label_name} failed to build with {SHUFFLE_SEED_ENV}={} ({}): {}",
+                cfg.seed,
+                cfg.mode_label(),
+                err.to_string(schedule.graph(), world)
+            )
+        });
+        let warnings = format_ambiguities(&schedule, world);
+        world.resource_mut::<Schedules>().insert(schedule);
+        ScheduleAmbiguitySummary {
+            label: label_name,
+            seed: cfg.seed,
+            mode: cfg.mode_label(),
+            warnings,
+        }
+    }
+
+    fn report_ambiguities(summary: &ScheduleAmbiguitySummary) {
+        if summary.warnings.is_empty() {
+            return;
+        }
+        let reported = REPORTED_SCHEDULES.get_or_init(|| Mutex::new(HashSet::new()));
+        let first_time = reported
+            .lock()
+            .expect("reported-schedules mutex must not be poisoned")
+            .insert(summary.label.clone());
+        if first_time {
+            eprintln!(
+                "[schedule-shuffle] {} ({} warning(s), seed={}, mode={}):",
+                summary.label,
+                summary.warnings.len(),
+                summary.seed,
+                summary.mode,
+            );
+            for warning in &summary.warnings {
+                eprintln!("{warning}");
+            }
+        }
+    }
+
+    #[test]
+    fn isolated_schedule_reports_ambiguity_shuffles_and_preserves_dependency() {
+        #[derive(Resource, Default)]
+        struct Trace(Vec<&'static str>);
+
+        fn alpha(mut trace: ResMut<Trace>) {
+            trace.0.push("alpha");
+        }
+
+        fn beta(mut trace: ResMut<Trace>) {
+            trace.0.push("beta");
+        }
+
+        fn after_alpha(mut trace: ResMut<Trace>) {
+            trace.0.push("after_alpha");
+        }
+
+        let mut saw_alpha_before_beta = false;
+        let mut saw_beta_before_alpha = false;
+        let mut saw_ambiguity = false;
+
+        for seed in 0..16_u64 {
+            let mut world = World::new();
+            world.init_resource::<Trace>();
+            let mut schedule = Schedule::default();
+            let mut settings = schedule.get_build_settings();
+            settings.ambiguity_detection = LogLevel::Warn;
+            settings.shuffle_seed = Some(seed);
+            schedule.set_build_settings(settings);
+            schedule.set_executor(SingleThreadedExecutor::new());
+            schedule.add_systems((alpha, beta, after_alpha.after(alpha)));
+
+            schedule
+                .initialize(&mut world)
+                .expect("isolated schedule must build without errors")
+                .expect("fresh schedule must return build metadata");
+
+            let rendered = format_ambiguities(&schedule, &world);
+            assert!(
+                !rendered.is_empty(),
+                "unordered conflicting pair must produce an ambiguity diagnostic on seed {seed}"
+            );
+            let combined = rendered.join("\n");
+            assert!(
+                combined.contains("alpha") && combined.contains("beta"),
+                "diagnostic must name conflicting systems alpha and beta, got:\n{combined}"
+            );
+            assert!(
+                !rendered
+                    .iter()
+                    .any(|line| line.contains("::alpha ") && line.contains("::after_alpha")),
+                "ordered pair alpha -> after_alpha must not be reported ambiguous, got:\n{combined}"
+            );
+            assert!(
+                !rendered
+                    .iter()
+                    .any(|line| line.contains("::after_alpha ") && line.contains("::alpha\n")),
+                "ordered pair after_alpha -> alpha must not be reported ambiguous, got:\n{combined}"
+            );
+            saw_ambiguity = true;
+
+            schedule.run(&mut world);
+            let order = &world.resource::<Trace>().0;
+            let pos = |name: &str| {
+                order
+                    .iter()
+                    .position(|entry| *entry == name)
+                    .unwrap_or_else(|| panic!("system {name} must run, order={order:?}"))
+            };
+            assert!(
+                pos("alpha") < pos("after_alpha"),
+                "explicit dependency alpha -> after_alpha must hold on seed {seed}, order={order:?}"
+            );
+            if pos("alpha") < pos("beta") {
+                saw_alpha_before_beta = true;
+            } else {
+                saw_beta_before_alpha = true;
+            }
+        }
+
+        assert!(saw_ambiguity, "ambiguity diagnostic must be emitted");
+        assert!(
+            saw_alpha_before_beta && saw_beta_before_alpha,
+            "different seeds must exercise both valid orders (alpha<beta={saw_alpha_before_beta}, beta<alpha={saw_beta_before_alpha})"
+        );
+    }
 }
