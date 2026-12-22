@@ -25,6 +25,8 @@ and your own tent bed to the south stays open in the meantime.
 and makes that bed your checkpoint,
 whether the bed is in the starting tent
 or at the crossing inn once its guest room is earned.
+After either successful rest,
+[the new weekday and day number](../images/wake-date.png) briefly appear as you wake up.
 Follow the long winding road past the overlook spur.
 Look for [the crossing inn’s amber windows](../images/crossing-inn.png) past the last bend.
 Inside, the keeper shares travelers’ sightings.

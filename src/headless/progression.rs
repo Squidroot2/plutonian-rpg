@@ -28,6 +28,7 @@ use crate::{
         death_screen::ContinueAfterDeath,
         map_ui::{DateText, WeekdayChip},
         menu_ui::{MENU_SELECTED_BORDER, MenuTab, PlayerMenu, SELECTED},
+        sleep::WakeDate,
         sleep_allocation::{AllocationAction, AllocationControl, SleepAllocation, SleepChoice},
         tutorial::TutorialTips,
     },
@@ -704,6 +705,35 @@ fn sleep_progression_loop_covers_character_tent_inn_reload_and_death_continue() 
     );
 }
 
+#[derive(Resource, Default)]
+struct WakeDates(Vec<String>);
+
+fn track_wake_dates(app: &mut App) {
+    app.init_resource::<WakeDates>().add_systems(
+        Last,
+        |dates: Query<&Text, Added<WakeDate>>,
+         clock: Res<RespawnClock>,
+         mut seen: ResMut<WakeDates>| {
+            for date in &dates {
+                assert_eq!(
+                    date.0,
+                    crate::save::PlutonianDate::from_day(clock.day()).to_string()
+                );
+                seen.0.push(date.0.clone());
+            }
+        },
+    );
+}
+
+fn assert_wake_dates(app: &mut App, expected: &[&str]) {
+    let world = app.world_mut();
+    assert!(world.query::<&WakeDate>().iter(world).next().is_none());
+    assert_eq!(
+        std::mem::take(&mut world.resource_mut::<WakeDates>().0),
+        expected
+    );
+}
+
 fn assert_failed_save_preserves_prior_checkpoint(
     app: &mut App,
     baseline_ranks: &AttributeRanks,
@@ -717,6 +747,7 @@ fn assert_failed_save_preserves_prior_checkpoint(
         .directory()
         .expect("smoke save dir")
         .to_owned();
+    track_wake_dates(app);
     app.world_mut().insert_resource(SaveSlot::open(None));
 
     // Re-enter the allocation screen from SleepMenu after the prior Cancel.
@@ -735,6 +766,7 @@ fn assert_failed_save_preserves_prior_checkpoint(
     );
     click_allocation_control(app, AllocationControl::Action(AllocationAction::Confirm));
     wait_for_playing(app);
+    assert_wake_dates(app, &[]);
 
     assert_eq!(
         app.world().resource::<SaveNotice>().text,
@@ -1291,6 +1323,7 @@ fn read_map_calendar(app: &mut App) -> (String, Vec<Weekday>) {
 #[test]
 fn map_tab_tracks_six_day_week_across_sleep_reload_and_death_rollback() {
     let mut app = playing_game();
+    track_wake_dates(&mut app);
     let _dir = TempSaveDir::of(&app);
     assert_eq!(
         read_map_calendar(&mut app),
@@ -1299,12 +1332,18 @@ fn map_tab_tracks_six_day_week_across_sleep_reload_and_death_rollback() {
 
     // Save an early checkpoint on Day 2 (Chara), then advance through plain sleeps.
     let bed = STARTING_TENT_BED.as_str();
+    let before_cancel = open_sleep_menu(&mut app, TENT_BED_APPROACH, bed);
+    tap_key(&mut app, KeyCode::Escape, "");
+    wait_for_playing(&mut app);
+    assert_eq!(app.world().resource::<RespawnClock>().day(), before_cancel);
+    assert_wake_dates(&mut app, &[]);
     sleep_through_menu(
         &mut app,
         TENT_BED_APPROACH,
         bed,
         SleepMenuChoice::SleepAndSave,
     );
+    assert_wake_dates(&mut app, &["Chara · Day 2"]);
     assert_eq!(
         read_map_calendar(&mut app),
         ("Chara · Day 2".into(), vec![Weekday::Chara])
@@ -1321,6 +1360,7 @@ fn map_tab_tracks_six_day_week_across_sleep_reload_and_death_rollback() {
         ("Kerros · Day 10", Weekday::Kerros),
     ] {
         sleep_through_menu(&mut app, TENT_BED_APPROACH, bed, SleepMenuChoice::Sleep);
+        assert_wake_dates(&mut app, &[expected.0]);
         assert_eq!(
             read_map_calendar(&mut app),
             (expected.0.into(), vec![expected.1])
@@ -1329,6 +1369,7 @@ fn map_tab_tracks_six_day_week_across_sleep_reload_and_death_rollback() {
 
     // Loading the saved checkpoint restores its date and highlight.
     reload_latest_save_from_disk(&mut app);
+    assert_wake_dates(&mut app, &[]);
     assert_eq!(
         read_map_calendar(&mut app),
         ("Chara · Day 2".into(), vec![Weekday::Chara])
@@ -1336,12 +1377,14 @@ fn map_tab_tracks_six_day_week_across_sleep_reload_and_death_rollback() {
 
     // Sleeping without saving updates the map, and Continue after death rolls back.
     sleep_through_menu(&mut app, TENT_BED_APPROACH, bed, SleepMenuChoice::Sleep);
+    assert_wake_dates(&mut app, &["Stygia · Day 3"]);
     assert_eq!(
         read_map_calendar(&mut app),
         ("Stygia · Day 3".into(), vec![Weekday::Stygia])
     );
 
     die_and_continue(&mut app);
+    assert_wake_dates(&mut app, &[]);
     assert_eq!(
         read_map_calendar(&mut app),
         ("Chara · Day 2".into(), vec![Weekday::Chara])
