@@ -4,7 +4,11 @@
 //! preference in an isolated config file, manual checkboxes, oldest-first
 //! eviction at capacity, Quest Log and HUD agreement, bed-checkpoint
 //! restoration, and terminal quest removal without backfilling.
-use super::{ClickPhase, SmokeCommands, capture, input::ui_pointer_location, world};
+use super::{
+    ClickPhase, SmokeCommands, capture,
+    input::{send_click_at, send_ui_click},
+    world,
+};
 use crate::{
     GameState,
     camera::Orbit,
@@ -39,12 +43,8 @@ use crate::{
 };
 use avian3d::prelude::*;
 use bevy::{
-    app::AppExit,
-    ecs::system::SystemParam,
-    picking::pointer::{PointerId, PointerInput},
-    prelude::*,
-    render::view::screenshot::Screenshot,
-    window::PrimaryWindow,
+    app::AppExit, ecs::system::SystemParam, picking::pointer::PointerInput, prelude::*,
+    render::view::screenshot::Screenshot, window::PrimaryWindow,
 };
 use std::time::Duration;
 
@@ -509,7 +509,15 @@ fn drive_eviction(ctx: &mut PlayingContext) {
             };
         }
         QuestTrackingCheck::ClickEvictionToggle { quest, click }
-            if send_toggle_click(ctx, quest, click) =>
+            if send_ui_click(
+                ctx.toggles
+                    .iter()
+                    .map(|(_, toggle, layout, transform)| (toggle, layout, transform)),
+                *ctx.window,
+                &mut ctx.pointer,
+                click,
+                |toggle| toggle.id == quest,
+            ) =>
         {
             *ctx.phase = click.next().map_or(
                 QuestTrackingCheck::VerifyEvictionToggle(quest),
@@ -657,7 +665,15 @@ fn drive_bed_and_diverge(ctx: &mut PlayingContext) {
             };
         }
         QuestTrackingCheck::ClickDivergeToggle { quest, click }
-            if send_toggle_click(ctx, quest, click) =>
+            if send_ui_click(
+                ctx.toggles
+                    .iter()
+                    .map(|(_, toggle, layout, transform)| (toggle, layout, transform)),
+                *ctx.window,
+                &mut ctx.pointer,
+                click,
+                |toggle| toggle.id == quest,
+            ) =>
         {
             *ctx.phase = click.next().map_or(
                 QuestTrackingCheck::VerifyDivergeToggle(quest),
@@ -827,7 +843,15 @@ fn drive_post_reload_log(ctx: &mut PlayingContext) {
             *ctx.phase = QuestTrackingCheck::RetrackLastLight(ClickPhase::Move);
         }
         QuestTrackingCheck::RetrackLastLight(click)
-            if send_toggle_click(ctx, LAST_LIGHT, click) =>
+            if send_ui_click(
+                ctx.toggles
+                    .iter()
+                    .map(|(_, toggle, layout, transform)| (toggle, layout, transform)),
+                *ctx.window,
+                &mut ctx.pointer,
+                click,
+                |toggle| toggle.id == LAST_LIGHT,
+            ) =>
         {
             *ctx.phase = click.next().map_or(
                 QuestTrackingCheck::VerifyRetrackLastLight,
@@ -965,6 +989,18 @@ fn drive_completion(ctx: &mut PlayingContext) {
         QuestTrackingCheck::WaitTerminalCapture(shot) if !ctx.captures.contains(shot) => {
             *ctx.phase = QuestTrackingCheck::OpenLogAfterCompletion;
         }
+        QuestTrackingCheck::OpenLogAfterCompletion
+        | QuestTrackingCheck::VerifyActiveLogAfterCompletion
+        | QuestTrackingCheck::ClickCompletedSubtab(_)
+        | QuestTrackingCheck::VerifyCompletedLog
+        | QuestTrackingCheck::CaptureCompletedLog
+        | QuestTrackingCheck::WaitCompletedLogCapture(_) => drive_completed_log(ctx, phase),
+        _ => {}
+    }
+}
+
+fn drive_completed_log(ctx: &mut PlayingContext, phase: QuestTrackingCheck) {
+    match phase {
         QuestTrackingCheck::OpenLogAfterCompletion => {
             ctx.keys.press(KeyCode::KeyL);
             *ctx.phase = QuestTrackingCheck::VerifyActiveLogAfterCompletion;
@@ -986,7 +1022,13 @@ fn drive_completion(ctx: &mut PlayingContext) {
             *ctx.phase = QuestTrackingCheck::ClickCompletedSubtab(ClickPhase::Move);
         }
         QuestTrackingCheck::ClickCompletedSubtab(click)
-            if send_subtab_click(ctx, QuestSubtab::Completed, click) =>
+            if send_ui_click(
+                ctx.subtabs.iter(),
+                *ctx.window,
+                &mut ctx.pointer,
+                click,
+                |button| button.0 == QuestSubtab::Completed,
+            ) =>
         {
             *ctx.phase = click.next().map_or(
                 QuestTrackingCheck::VerifyCompletedLog,
@@ -1044,13 +1086,9 @@ pub(super) fn drive_paused(
         QuestTrackingCheck::ClickPauseSettings(click)
             if !settings_menu.is_open() && **pause_panel == Visibility::Visible =>
         {
-            if send_ui_click(
-                &pause_buttons,
-                *window,
-                &mut pointer,
-                PauseAction::Settings,
-                click,
-            ) {
+            if send_ui_click(pause_buttons, *window, &mut pointer, click, |kind| {
+                **kind == PauseAction::Settings
+            }) {
                 *phase = click.next().map_or(
                     QuestTrackingCheck::WaitSettingsOpen,
                     QuestTrackingCheck::ClickPauseSettings,
@@ -1072,13 +1110,9 @@ pub(super) fn drive_paused(
             *phase = QuestTrackingCheck::ToggleAutoTrackOff(ClickPhase::Move);
         }
         QuestTrackingCheck::ToggleAutoTrackOff(click)
-            if send_ui_click(
-                &settings_buttons,
-                *window,
-                &mut pointer,
-                SettingsAction::ToggleAutoTrack,
-                click,
-            ) =>
+            if send_ui_click(settings_buttons, *window, &mut pointer, click, |kind| {
+                **kind == SettingsAction::ToggleAutoTrack
+            }) =>
         {
             *phase = click.next().map_or(
                 QuestTrackingCheck::VerifyAutoTrackOff,
@@ -1111,13 +1145,9 @@ pub(super) fn drive_paused(
             *phase = QuestTrackingCheck::CloseSettings(ClickPhase::Move);
         }
         QuestTrackingCheck::CloseSettings(click)
-            if send_ui_click(
-                &settings_buttons,
-                *window,
-                &mut pointer,
-                SettingsAction::Back,
-                click,
-            ) =>
+            if send_ui_click(settings_buttons, *window, &mut pointer, click, |kind| {
+                **kind == SettingsAction::Back
+            }) =>
         {
             *phase = click.next().map_or(
                 QuestTrackingCheck::WaitPauseAfterSettings,
@@ -1130,13 +1160,9 @@ pub(super) fn drive_paused(
             *phase = QuestTrackingCheck::ResumeFromPause(ClickPhase::Move);
         }
         QuestTrackingCheck::ResumeFromPause(click)
-            if send_ui_click(
-                &pause_buttons,
-                *window,
-                &mut pointer,
-                PauseAction::Resume,
-                click,
-            ) =>
+            if send_ui_click(pause_buttons, *window, &mut pointer, click, |kind| {
+                **kind == PauseAction::Resume
+            }) =>
         {
             *phase = click.next().map_or(
                 QuestTrackingCheck::PlaceAtHatch,
@@ -1212,15 +1238,10 @@ pub(super) fn drive_game_over(
     }
     if *visibility != Visibility::Inherited
         || !animation.is_finished()
-        || layout.size().min_element() <= 0.0
+        || !send_click_at(*window, &mut pointer, layout, transform, click)
     {
         return;
     }
-    pointer.write(PointerInput::new(
-        PointerId::Mouse,
-        ui_pointer_location(*window, layout, transform),
-        click.action(),
-    ));
     let next_click = click.next();
     *phase = QuestTrackingCheck::GoToGameOver {
         defeated,
@@ -1346,58 +1367,6 @@ fn assert_toggles(
         );
     }
     assert_eq!(actual.len(), expected.len());
-}
-
-fn send_toggle_click(ctx: &mut PlayingContext, quest: &str, click: ClickPhase) -> bool {
-    let Some((_, _, layout, transform)) = ctx.toggles.iter().find(|(_, t, _, _)| t.id == quest)
-    else {
-        return false;
-    };
-    if layout.size().min_element() <= 0.0 {
-        return false;
-    }
-    ctx.pointer.write(PointerInput::new(
-        PointerId::Mouse,
-        ui_pointer_location(*ctx.window, layout, transform),
-        click.action(),
-    ));
-    true
-}
-
-fn send_subtab_click(ctx: &mut PlayingContext, subtab: QuestSubtab, click: ClickPhase) -> bool {
-    let Some((_, layout, transform)) = ctx.subtabs.iter().find(|(b, _, _)| b.0 == subtab) else {
-        return false;
-    };
-    if layout.size().min_element() <= 0.0 {
-        return false;
-    }
-    ctx.pointer.write(PointerInput::new(
-        PointerId::Mouse,
-        ui_pointer_location(*ctx.window, layout, transform),
-        click.action(),
-    ));
-    true
-}
-
-fn send_ui_click<T: Component + PartialEq>(
-    buttons: &Query<(&T, &ComputedNode, &UiGlobalTransform)>,
-    window: (Entity, &Window),
-    pointer: &mut MessageWriter<PointerInput>,
-    target: T,
-    click: ClickPhase,
-) -> bool {
-    let Some((_, layout, transform)) = buttons
-        .iter()
-        .find(|(kind, layout, _)| **kind == target && layout.size().min_element() > 0.0)
-    else {
-        return false;
-    };
-    pointer.write(PointerInput::new(
-        PointerId::Mouse,
-        ui_pointer_location(window, layout, transform),
-        click.action(),
-    ));
-    true
 }
 
 fn auto_track_label(labels: &Query<(&SettingsActionLabel, &Text)>) -> String {

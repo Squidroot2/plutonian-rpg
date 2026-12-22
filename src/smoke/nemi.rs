@@ -1,5 +1,8 @@
 //! Exercise the hostile quest branch with the real spear and interaction input.
-use super::{SmokeCommands, capture, input::ui_pointer_location};
+use super::{
+    ClickPhase, SmokeCommands, capture,
+    input::{send_click_at, send_ui_click},
+};
 use crate::{
     camera::Orbit,
     combat::{Dead, Health},
@@ -22,12 +25,7 @@ use crate::{
     world::Area,
 };
 use avian3d::prelude::*;
-use bevy::{
-    app::AppExit,
-    picking::pointer::{PointerAction, PointerButton, PointerId, PointerInput},
-    prelude::*,
-    window::PrimaryWindow,
-};
+use bevy::{app::AppExit, picking::pointer::PointerInput, prelude::*, window::PrimaryWindow};
 use std::time::{Duration, Instant};
 
 const RELAY_BACKSTOP: Duration = Duration::from_secs(45);
@@ -436,33 +434,23 @@ fn check_nemi_reactions(
             keys.press(KeyCode::Tab);
             *stage = Check::MoveToSubtab(QuestSubtab::Completed);
         }
-        Check::MoveToSubtab(tab) => {
-            assert!(log.is_on(MenuTab::Quest));
-            pointer.write(subtab_input(
-                &subtabs,
-                *window,
-                tab,
-                PointerAction::Move { delta: Vec2::ZERO },
-            ));
-            *stage = Check::PressSubtab(tab);
-        }
-        Check::PressSubtab(tab) => {
-            pointer.write(subtab_input(
-                &subtabs,
-                *window,
-                tab,
-                PointerAction::Press(PointerButton::Primary),
-            ));
-            *stage = Check::ReleaseSubtab(tab);
-        }
-        Check::ReleaseSubtab(tab) => {
-            pointer.write(subtab_input(
-                &subtabs,
-                *window,
-                tab,
-                PointerAction::Release(PointerButton::Primary),
-            ));
-            *stage = Check::VerifySubtab(tab);
+        Check::MoveToSubtab(tab) | Check::PressSubtab(tab) | Check::ReleaseSubtab(tab) => {
+            let (phase, next) = match *stage {
+                Check::MoveToSubtab(_) => {
+                    assert!(log.is_on(MenuTab::Quest));
+                    (ClickPhase::Move, Check::PressSubtab(tab))
+                }
+                Check::PressSubtab(_) => (ClickPhase::Press, Check::ReleaseSubtab(tab)),
+                Check::ReleaseSubtab(_) => (ClickPhase::Release, Check::VerifySubtab(tab)),
+                _ => unreachable!("matched subtab click stage"),
+            };
+            assert!(
+                send_ui_click(subtabs, *window, &mut pointer, phase, |button| {
+                    button.0 == tab
+                }),
+                "the quest log has a laid-out button for every subtab"
+            );
+            *stage = next;
         }
         Check::VerifySubtab(tab) => {
             *stage = check_clicked_subtab(tab, &rows, &selection);
@@ -521,60 +509,20 @@ fn advance_refusal_click(
     window: (Entity, &Window),
     pointer: &mut MessageWriter<PointerInput>,
 ) -> Check {
-    let (action, next) = match stage {
-        Check::ClickRefusalMove => (
-            PointerAction::Move { delta: Vec2::ZERO },
-            Check::ClickRefusalPress,
-        ),
-        Check::ClickRefusalPress => (
-            PointerAction::Press(PointerButton::Primary),
-            Check::ClickRefusalRelease,
-        ),
-        Check::ClickRefusalRelease => (
-            PointerAction::Release(PointerButton::Primary),
-            Check::VerifyRefusalDismissed,
-        ),
+    let (phase, next) = match stage {
+        Check::ClickRefusalMove => (ClickPhase::Move, Check::ClickRefusalPress),
+        Check::ClickRefusalPress => (ClickPhase::Press, Check::ClickRefusalRelease),
+        Check::ClickRefusalRelease => (ClickPhase::Release, Check::VerifyRefusalDismissed),
         other => return other,
     };
-    pointer.write(dialogue_button_input(buttons, window, action));
-    next
-}
-
-fn dialogue_button_input(
-    buttons: &Query<(
-        Entity,
-        &crate::ui::dialogue_ui::ButtonChoice,
-        &ComputedNode,
-        &UiGlobalTransform,
-    )>,
-    window: (Entity, &Window),
-    action: PointerAction,
-) -> PointerInput {
     let (_, _, layout, transform) = buttons
         .single()
         .expect("the showing dialogue must have exactly one button");
-    PointerInput::new(
-        PointerId::Mouse,
-        ui_pointer_location(window, layout, transform),
-        action,
-    )
-}
-
-fn subtab_input(
-    subtabs: &Query<(&QuestSubtabButton, &ComputedNode, &UiGlobalTransform)>,
-    window: (Entity, &Window),
-    tab: QuestSubtab,
-    action: PointerAction,
-) -> PointerInput {
-    let (_, layout, transform) = subtabs
-        .iter()
-        .find(|(button, _, _)| button.0 == tab)
-        .expect("the quest log has a button for every subtab");
-    PointerInput::new(
-        PointerId::Mouse,
-        ui_pointer_location(window, layout, transform),
-        action,
-    )
+    assert!(
+        send_click_at(window, pointer, layout, transform, phase),
+        "the showing dialogue button must have a clickable layout"
+    );
+    next
 }
 
 fn check_solo_route(
