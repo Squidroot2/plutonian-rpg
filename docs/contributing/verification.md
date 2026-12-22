@@ -54,7 +54,8 @@ Run the same pinned checks locally with
 or by installing the pinned version
 (`python3 -m pip install ruff==0.17.7`).
 Pyright 1.1.414 in basic mode type-checks the non-Blender Python
-(`scripts/saves/`, `scripts/ui/`, and `scripts/trace_summary.py`)
+(`scripts/package_game.py`, `scripts/test_package_game.py`,
+`scripts/saves/`, `scripts/ui/`, and `scripts/trace_summary.py`)
 in CI,
 configured in the same `pyproject.toml`
 under target Python 3.12.
@@ -579,3 +580,30 @@ Automated checks cannot establish how comfortable the movement or composition fe
 The on-demand advisory PR reviewer is documented separately:
 see [agent review](agent_review.md).
 For Tracy and Chrome tracing captures and the frame-time baseline, see [profiling](profiling.md).
+
+## Portable game archives
+
+Run these commands from a Git checkout with LFS objects downloaded,
+Python 3.12 or newer and a graphical desktop.
+Use native x86_64 Rust on Windows (MSVC) or Linux (GNU).
+Substitute `python3` if needed.
+
+```sh
+python scripts/test_package_game.py
+python scripts/package_game.py
+python scripts/package_game.py --verify-only
+```
+
+The packaging command builds the release player,
+copies tracked runtime files into a fresh directory,
+and writes a versioned ZIP or tar.gz and matching `.sha256` under Cargo's `target/dist/`.
+It verifies the checksum and extracted files against the checkout and release binary,
+then launches the extracted player from an unrelated temporary directory
+with disposable saves and settings.
+The window closes when the title UI reports readiness.
+A timeout after 90 seconds or any other failure returns a nonzero exit code.
+Use only outputs from a successful run.
+
+Use `--verify-only` to repeat verification without rebuilding.
+Keep the same checkout and compiled release binary for comparison.
+Set the system temporary directory outside the checkout.

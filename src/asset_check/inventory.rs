@@ -65,7 +65,11 @@ pub(super) fn model_paths(
         let relative = file
             .strip_prefix(&assets)
             .expect("asset walk yields paths under the asset directory");
-        if !paths.contains(relative.to_string_lossy().as_ref()) {
+        // Asset references use forward slashes on every platform.
+        let asset_path = relative
+            .to_string_lossy()
+            .replace(std::path::MAIN_SEPARATOR, "/");
+        if !paths.contains(&asset_path) {
             failures.add(
                 relative.display(),
                 "GLB has no code or item catalog reference",
