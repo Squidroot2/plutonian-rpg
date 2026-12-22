@@ -347,7 +347,7 @@ fn strike(
                 }
             }
         } else if let Some(hand) = action.ready.take()
-            && attack.begin(hand, equipment, &items, None)
+            && attack.begin(hand, equipment, &items, None, false)
         {
             action.next_hand = other_hand(hand);
         }

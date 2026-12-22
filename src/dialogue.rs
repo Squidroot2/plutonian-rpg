@@ -1007,4 +1007,196 @@ mod tests {
         catalog.profiles[0].topics[0].min_charm = Some(MAX_RANK + 1);
         assert!(catalog.validate_content().is_err());
     }
+
+    fn shortest_path_from_centre(
+        catalog: &Skills,
+        target: crate::content::ContentId,
+    ) -> Vec<crate::content::ContentId> {
+        let mut queue = VecDeque::new();
+        let mut seen = BTreeSet::new();
+        for &entry in &catalog.centre_links {
+            if seen.insert(entry) {
+                queue.push_back(vec![entry]);
+            }
+        }
+        while let Some(path) = queue.pop_front() {
+            let last = *path.last().expect("path is non-empty");
+            if last == target {
+                return path;
+            }
+            for neighbour in catalog.neighbours(last) {
+                if seen.insert(neighbour) {
+                    let mut next = path.clone();
+                    next.push(neighbour);
+                    queue.push_back(next);
+                }
+            }
+        }
+        panic!("catalog skill {target} must be reachable from centre");
+    }
+
+    fn attributes_for_skills(catalog: &Skills, ranks: &SkillRanks) -> AttributeRanks {
+        let mut attributes = AttributeRanks::default();
+        for (id, rank) in ranks.iter() {
+            let def = catalog.get(id).expect("skill exists in catalog");
+            for rank_def in &def.ranks[..usize::from(rank).min(def.max_rank())] {
+                for requirement in &rank_def.requirements {
+                    let raised = attributes
+                        .rank(requirement.attribute)
+                        .max(requirement.minimum);
+                    attributes = attributes.with_rank(requirement.attribute, raised);
+                }
+            }
+        }
+        attributes
+    }
+
+    fn level_for_skill_points(points: u32) -> crate::level::Level {
+        for value in 1..=crate::level::MAX_LEVEL {
+            let level = crate::level::Level::new(value).expect("valid level in range");
+            if crate::skills::earned_skill_points(level) >= points {
+                return level;
+            }
+        }
+        panic!("cannot earn {points} skill points within MAX_LEVEL");
+    }
+
+    #[test]
+    fn shipped_skill_gated_topics_validate_and_require_confirmed_ranks() {
+        let catalog = test_catalog();
+        let skills_catalog = crate::content::test_skills();
+        catalog
+            .validate_skill_requirements(skills_catalog)
+            .expect("shipped dialogue skill gates match the shipped Orbit catalog");
+
+        let registry = shipped_registry();
+        let journal = QuestJournal::default();
+        let inventory = Inventory::default();
+        let topic_visible = |speaker: &str, topic_id: &str, ranks: &SkillRanks| {
+            let context = DialogueContextRef {
+                journal: &journal,
+                inventory: &inventory,
+                skills: ranks,
+                can_trade: false,
+            };
+            catalog
+                .profile(speaker)
+                .expect("shipped speaker exists")
+                .available_topics(&registry, &context)
+                .any(|topic| topic.id == topic_id)
+        };
+        let gate_for = |speaker: &str, topic_id: &str| {
+            catalog
+                .profile(speaker)
+                .expect("shipped speaker exists")
+                .topic(topic_id)
+                .expect("gated topic exists")
+                .requires_skill
+                .expect("topic is skill-gated")
+        };
+        let nemi_gate = gate_for("nemi", "survey_records");
+        let tovan_gate = gate_for("tovan", "batch_conservation");
+        assert!(nemi_gate.minimum_rank >= 1);
+        assert!(tovan_gate.minimum_rank >= 1);
+
+        let empty = SkillRanks::default();
+        let nemi_below = SkillRanks::default().with_rank(nemi_gate.id, nemi_gate.minimum_rank - 1);
+        let nemi_met = SkillRanks::default().with_rank(nemi_gate.id, nemi_gate.minimum_rank);
+        let tovan_below =
+            SkillRanks::default().with_rank(tovan_gate.id, tovan_gate.minimum_rank - 1);
+        let tovan_met = SkillRanks::default().with_rank(tovan_gate.id, tovan_gate.minimum_rank);
+
+        // Nemi's optional survey topic: hidden below its required rank,
+        // visible at the required rank, and hidden again on rollback while
+        // default topics stay available.
+        assert!(!topic_visible("nemi", "survey_records", &empty));
+        assert!(!topic_visible("nemi", "survey_records", &nemi_below));
+        assert!(topic_visible("nemi", "about_nemi", &empty));
+        assert!(topic_visible("nemi", "survey_records", &nemi_met));
+        assert!(!topic_visible("nemi", "survey_records", &nemi_below));
+
+        // Tovan's optional batch-conservation topic: hidden below its required
+        // rank, visible at the required rank, and hidden again on rollback.
+        assert!(!topic_visible("tovan", "batch_conservation", &empty));
+        assert!(!topic_visible("tovan", "batch_conservation", &tovan_below));
+        assert!(topic_visible("tovan", "craft", &empty));
+        assert!(topic_visible("tovan", "batch_conservation", &tovan_met));
+        assert!(!topic_visible("tovan", "batch_conservation", &tovan_below));
+
+        // Staged draft ranks never satisfy a dialogue check before committing.
+        let mut starting_skills = SkillRanks::default();
+        for gate in [nemi_gate, tovan_gate] {
+            let path = shortest_path_from_centre(skills_catalog, gate.id);
+            for &prereq in &path[..path.len() - 1] {
+                if starting_skills.rank(prereq) == 0 {
+                    starting_skills.set_rank(prereq, 1);
+                }
+            }
+            let below = gate.minimum_rank - 1;
+            if starting_skills.rank(gate.id) < below {
+                starting_skills.set_rank(gate.id, below);
+            }
+        }
+        assert!(!topic_visible("nemi", "survey_records", &starting_skills));
+        assert!(!topic_visible(
+            "tovan",
+            "batch_conservation",
+            &starting_skills
+        ));
+
+        let mut target_skills = starting_skills.clone();
+        for gate in [nemi_gate, tovan_gate] {
+            let needed = target_skills.rank(gate.id).max(gate.minimum_rank);
+            target_skills.set_rank(gate.id, needed);
+        }
+        let attributes = attributes_for_skills(skills_catalog, &target_skills);
+        let draft_level = level_for_skill_points(target_skills.spent_points());
+        let mut draft = crate::attributes::AttributeAllocationDraft::new_with_skills(
+            attributes,
+            0,
+            starting_skills,
+            draft_level,
+            skills_catalog,
+        )
+        .expect("valid draft");
+        draft
+            .buy_skill(skills_catalog, nemi_gate.id)
+            .expect("propose nemi gated skill");
+        draft
+            .buy_skill(skills_catalog, tovan_gate.id)
+            .expect("propose tovan gated skill");
+        assert!(!topic_visible(
+            "nemi",
+            "survey_records",
+            draft.starting_skills()
+        ));
+        assert!(!topic_visible(
+            "tovan",
+            "batch_conservation",
+            draft.starting_skills()
+        ));
+        assert!(topic_visible(
+            "nemi",
+            "survey_records",
+            &draft.proposed_skills()
+        ));
+        assert!(topic_visible(
+            "tovan",
+            "batch_conservation",
+            &draft.proposed_skills()
+        ));
+
+        // Both gated topics author non-empty text replies.
+        for (speaker, id) in [("nemi", "survey_records"), ("tovan", "batch_conservation")] {
+            let topic = catalog
+                .profile(speaker)
+                .expect("speaker exists")
+                .topic(id)
+                .expect("gated topic exists");
+            assert!(
+                matches!(&topic.reply, Reply::Text(text) if !text.trim().is_empty()),
+                "{speaker}/{id} must carry a non-empty authored text reply"
+            );
+        }
+    }
 }

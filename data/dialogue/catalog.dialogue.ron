@@ -44,6 +44,12 @@
                     label: "Tell me about Nivalis",
                     reply: Text("Nivalis is the last warm door for a long way across the ice. In the long dark, the shelf sometimes gives you back your own footsteps from somewhere up ahead. Keep your eyes on the paired blue waystones. They'll bring you home."),
                 ),
+                (
+                    id: "survey_records",
+                    label: "I know the Gelida Survey's ledger marks. What did the first crews leave in the Relay?",
+                    requires_skill: Some((id: "surveyor", minimum_rank: 1)),
+                    reply: Text("Then you already read more in that iron rim than most travelers do. The first survey crews didn't only map safe ice — they kept count of what answered back across the shelf. Nivalis kept the beacon burning because the log told us where shelter ends and the listening ice begins."),
+                ),
             ],
             replies: [
                 // Each ID must exactly match the string in a ReplyId constant in
@@ -139,6 +145,12 @@
                 (id: "learn_crafting", label: "Can you teach me to make healing potions?", reply: Quest),
                 (id: "report_crafting", label: "I made the healing potions.", reply: Quest),
                 (id: "craft", label: "What do you make?", reply: Text("I fit fired stone over old Relay alloy. The panels ring when I tap them. I know by ear which ones will hold through the long dark.")),
+                (
+                    id: "batch_conservation",
+                    label: "Your mixture wastes less mycelium if you chill the alloy tray first.",
+                    requires_skill: Some((id: "batch_work", minimum_rank: 2)),
+                    reply: Text("Ha — someone who actually weighs what goes into the pot instead of guessing. Most folks burn through twice the pale thread and blame the cavern air. Keep a cold tray and measure in batches; out here, the supplies you save are the ones that see you through the next crossing."),
+                ),
             ],
             replies: [
                 (id: "tovan_greeted", text: "Home, and the workshop standing. Thank you for keeping the light — and for clearing the gate our wheels came through."),

@@ -272,15 +272,19 @@ fn drive_joint_phase(drive: &mut Drive, phase: Step) -> Option<Step> {
         Step::SwitchToSkillsTab => {
             drive.keys.press(KeyCode::ControlLeft);
             drive.keys.press(KeyCode::Tab);
-            Step::SelectBattlemage(2)
+            Step::SelectBattlemage(3)
         }
-        Step::SelectBattlemage(2) => {
+        Step::SelectBattlemage(3) => {
             assert_eq!(
                 drive.allocation.tab(),
                 Some(AllocationTab::Skills),
                 "Ctrl+Tab must switch to the Skills tab"
             );
             drive.keys.press(KeyCode::ArrowLeft);
+            Step::SelectBattlemage(2)
+        }
+        Step::SelectBattlemage(2) => {
+            drive.keys.press(KeyCode::ArrowUp);
             Step::SelectBattlemage(1)
         }
         Step::SelectBattlemage(1) => {
@@ -386,22 +390,31 @@ fn stage_joint_draft(allocation: &mut SleepAllocation, catalog: &Skills) {
     let battlemage = catalog
         .get(ContentId::new("battlemage"))
         .expect("battlemage exists in shipped skills catalog");
-    let min_for = |attr| {
-        battlemage.ranks[0]
+    let still_focus = catalog
+        .get(ContentId::new("still_focus"))
+        .expect("still_focus exists in shipped skills catalog");
+    let min_for = |def: &crate::content::SkillDefinition, attr| {
+        def.ranks[0]
             .requirements
             .iter()
             .find(|req| req.attribute == attr)
-            .expect("battlemage attribute requirement")
+            .expect("skill attribute requirement")
             .minimum
     };
     let starting = AttributeRanks::default()
-        .with_rank(AttributeId::Strength, min_for(AttributeId::Strength) - 1)
-        .with_rank(AttributeId::Focus, min_for(AttributeId::Focus));
+        .with_rank(
+            AttributeId::Strength,
+            min_for(battlemage, AttributeId::Strength) - 1,
+        )
+        .with_rank(
+            AttributeId::Focus,
+            min_for(battlemage, AttributeId::Focus).max(min_for(still_focus, AttributeId::Focus)),
+        );
     let mut draft = AttributeAllocationDraft::new_with_skills(
         starting,
         2,
         SkillRanks::default(),
-        Level::new(6).expect("valid joint capture level"),
+        Level::new(8).expect("valid joint capture level"),
         catalog,
     )
     .expect("joint sample draft is valid");
@@ -409,6 +422,9 @@ fn stage_joint_draft(allocation: &mut SleepAllocation, catalog: &Skills) {
     draft
         .buy_skill(catalog, ContentId::new("concentration"))
         .expect("concentration +1");
+    draft
+        .buy_skill(catalog, ContentId::new("still_focus"))
+        .expect("still_focus +1");
     allocation.open_with_skills(SleepChoice::SleepAndSave, draft);
 }
 

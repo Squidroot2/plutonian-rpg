@@ -25,3 +25,6 @@ except `scripts/play_golden_saves.ps1`, which resolves the root when called by p
   and `python3 scripts/ui/consumable_icons.py`
   generate HUD icons in `assets/ui/`.
   All require `rsvg-convert` on `PATH`.
+- `python scripts/package_game.py` builds and verifies a portable game archive,
+  and `python scripts/test_package_game.py` runs its failure tests;
+  see the [portable game archives guide](../docs/contributing/verification.md#portable-game-archives).

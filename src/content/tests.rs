@@ -737,6 +737,17 @@ fn dialogue_skill_requirements_fail_content_validation() {
 #[test]
 fn skill_inspect_references_fail_content_validation_without_their_perk() {
     let temp = TempDataRoot::copy_shipped("skill-inspect-requirement");
+    // Replace dialogue with a skill-gate-free catalog so validation reaches
+    // the code-authored inspection check instead of stopping at dialogue gates.
+    std::fs::write(
+        temp.path().join("dialogue/catalog.dialogue.ron"),
+        r#"(profiles: [(id: "traveller", name: "Traveller", topics: [(
+            id: "route",
+            label: "Ask about the route",
+            reply: Text("Follow the blue lamps."),
+        )])])"#,
+    )
+    .expect("dialogue catalog writes");
     // Authored as RON text because the CLI path reads files, not parsed data.
     std::fs::write(
         temp.path().join("skills/catalog.skill.ron"),

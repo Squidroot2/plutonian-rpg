@@ -61,13 +61,15 @@ pub(super) fn model_paths(
     }
     paths.extend(ENEMY_MODELS.iter().map(|model| model.path.to_owned()));
     let assets = root.join("assets");
-    // Compare path components so Windows separators match Bevy's asset paths.
-    let referenced: BTreeSet<_> = paths.iter().map(Path::new).collect();
     for file in files_with_extension(&assets, "glb", failures) {
         let relative = file
             .strip_prefix(&assets)
             .expect("asset walk yields paths under the asset directory");
-        if !referenced.contains(relative) {
+        // Asset references use forward slashes on every platform.
+        let asset_path = relative
+            .to_string_lossy()
+            .replace(std::path::MAIN_SEPARATOR, "/");
+        if !paths.contains(&asset_path) {
             failures.add(
                 relative.display(),
                 "GLB has no code or item catalog reference",

@@ -2,7 +2,7 @@
 
 This document describes the general configuration file owned by `src/config.rs`,
 its location rule, its TOML format, and its failure contract.
-Keybinds, master volume, VSync, auto-tracking new quests, and tutorials share the same document.
+Keybinds, master volume, VSync, anti-aliasing, auto-tracking new quests, and tutorials share the same document.
 
 ## Location
 
@@ -36,6 +36,16 @@ defaulting to `true` when absent.
 Window creation takes its present mode from this key,
 and toggling it in Settings applies the change to the open window immediately
 and rewrites the file at once, like the other settings.
+The top-level `anti_aliasing` string selects the gameplay camera's anti-aliasing mode:
+`"off"`, `"msaa_4x"`, `"smaa"` (SMAA High preset), or `"taa"`.
+It defaults to `"msaa_4x"` when absent,
+applies immediately to `FollowCamera` without restarting,
+and rewrites the file at once when changed in Settings.
+While SSAO is active on `FollowCamera`,
+a saved `"msaa_4x"` preference temporarily resolves to SMAA High without overwriting the saved key,
+so turning SSAO off restores MSAA 4× unless the player explicitly selects another mode;
+explicit `"off"`, `"smaa"`, and `"taa"` selections are preserved unchanged,
+and an unavailable SSAO effect never forces a fallback.
 The top-level `auto_track_new_quests` boolean checks a quest automatically when it starts
 when `true`,
 and leaves newly started quests unchecked when `false`,
@@ -107,6 +117,7 @@ so the hard-coded Enter conflicts with nothing.
 An out-of-range master volume is clamped to `0.0`–`1.0`.
 An entry that is not a number is a broken config.
 A `vsync` entry that is not a boolean is a broken config too.
+An `anti_aliasing` entry that is not a string or does not name `"off"`, `"msaa_4x"`, `"smaa"`, or `"taa"` is a broken config too.
 An `auto_track_new_quests` entry that is not a boolean is a broken config too.
 A `tutorials` entry that is not a boolean is a broken config too.
 Unknown top-level tables are ignored:

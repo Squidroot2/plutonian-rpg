@@ -252,7 +252,7 @@ The skill catalog is one record with a `centre` position,
 a `centre_links` list naming the entry perks that touch the centre,
 a `modifier_groups` list defining combination rules for passive modifiers,
 a `skills` list, and a `links` list of undirected connections.
-Each link is authored once as `(from: "footwork", to: "skirmisher")`;
+Each link is authored once as `(from: "close_quarters", to: "skirmisher")`;
 both endpoints then count as each other's neighbours,
 regardless of positions or catalog order.
 Every skill must be reachable from the centre through centre links and links,
@@ -316,13 +316,26 @@ while each owning mechanic applies them and keeps its own bounds.
 (
     id: "footwork",
     name: "Footwork",
-    description: "Melee entry perk.",
-    position: (x: 0.0, y: 6.0),
+    description: "Melee entry perk. Steady movement speed for closing or retreating on the ice.",
+    position: (x: 0.0, y: 4.8),
     ranks: [
         (
             description: "Move 5% faster.",
             requirements: [(attribute: Strength, minimum: 5)],
             effects: [Modifier(target: MovementSpeed, group: "movement_speed", percent: 5)],
+        ),
+        (
+            description: "Move 10% faster.",
+            requirements: [(attribute: Strength, minimum: 10)],
+            effects: [Modifier(target: MovementSpeed, group: "movement_speed", percent: 10)],
+        ),
+        (
+            description: "Move 15% faster.",
+            requirements: [
+                (attribute: Strength, minimum: 25),
+                (attribute: Agility, minimum: 15),
+            ],
+            effects: [Modifier(target: MovementSpeed, group: "movement_speed", percent: 15)],
         ),
     ],
 ),

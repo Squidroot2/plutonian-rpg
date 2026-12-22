@@ -339,6 +339,7 @@ impl Transaction {
             player.grounded = true;
         }
         *pose = self.departure.pose;
+        crate::camera::reset_temporal_history_in_world(world);
         world.resource_scope(|world, catalog: Mut<DialogueCatalog>| {
             world
                 .resource_mut::<Dialogue>()
@@ -421,6 +422,7 @@ fn commit(world: &mut World, arrival: Arrival, position: Vec3) {
         orbit.yaw = yaw;
         orbit.pitch = LANDING_CAMERA_PITCH;
     }
+    crate::camera::reset_temporal_history_in_world(world);
     let mut journal = world.resource_mut::<QuestJournal>();
     match arrival.portal {
         Some(DungeonTarget::Hatch) => journal.record(QuestAction::EnteredRelay),

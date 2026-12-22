@@ -231,6 +231,7 @@ fn setup(
             spawn_version_label(screen);
         });
     spawn_name_screen(&mut commands);
+    commands.queue(|_: &mut World| info!("Plutonian title screen ready"));
 }
 
 fn spawn_version_label(screen: &mut ChildSpawnerCommands) {
