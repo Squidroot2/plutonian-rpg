@@ -29,6 +29,8 @@ typeCheckingMode = "basic"
 # the checked scripts run under system python3 in CI.
 pythonVersion = "3.12"
 include = [
+    "scripts/package_game.py",
+    "scripts/test_package_game.py",
     "scripts/saves",
     "scripts/ui",
     "scripts/trace_summary.py",
