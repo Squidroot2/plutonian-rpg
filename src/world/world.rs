@@ -563,6 +563,8 @@ fn spawn_nemi(
             RigidBody::Kinematic,
             CustomPositionIntegration,
             Collider::capsule(0.38, 1.3),
+            StatusProfile::new(ActorKind::Npc, [ActorCapability::Movement]),
+            ActorStatuses::default(),
         ))
         .with_children(|parent| {
             parent

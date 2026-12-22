@@ -142,6 +142,10 @@ impl Swing {
         }
     }
 
+    pub(crate) fn item(self) -> Option<ItemKind> {
+        self.item
+    }
+
     pub(crate) fn is_fist(self) -> bool {
         self.kind == SwingKind::Fist
     }

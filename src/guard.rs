@@ -6,7 +6,9 @@ use crate::{
         ActorDefeated, CombatSystems, ConfirmedHit, Dead, Hit, HitReaction, LootedCorpseFade,
         RemoveColliderOnDeath,
     },
-    content::{ContentId, Enemies, EnemyArchetype, Items, Npcs, Placements},
+    content::{
+        ActorCapability, ActorKind, ContentId, Enemies, EnemyArchetype, Items, Npcs, Placements,
+    },
     dialogue::{Dialogue, Speaker},
     enemy::{self, Enemy, GroundMovement},
     equipment::{Equipment, EquipmentSlot, bind_equipment_attachments},
@@ -20,6 +22,7 @@ use crate::{
         Pace, Player, bind_actor_animation,
     },
     save::EncounterId,
+    statuses::{ActorStatuses, StatusProfile},
     weapon::{self, Hand, WeaponAttack, WeaponStance},
     world::{Area, SessionEntity, SpawnAreaContent, WorldLayout},
 };
@@ -170,6 +173,11 @@ fn spawn_guards(
                     Visibility::default(),
                 ),
                 (
+                    StatusProfile::new(
+                        ActorKind::Enemy,
+                        [ActorCapability::Movement, ActorCapability::MeleeAttack],
+                    ),
+                    ActorStatuses::default(),
                     GroundMovement::new(chase_speed, PLAYER_GROUND_OFFSET),
                     GuardAction {
                         chase_speed,

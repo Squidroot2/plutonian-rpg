@@ -35,7 +35,7 @@ pub(crate) use statuses::{
     ActorCapability, ActorKind, StatusAttackKind, StatusCombinationPolicy, StatusDefinition,
     StatusDirection, StatusEventCondition, StatusGroupDefinition, StatusQuantity,
     StatusReapplicationPolicy, StatusRecipient, StatusStrength, StatusTriggerEvent, StatusUnit,
-    Statuses,
+    Statuses, weapon_attack_kind,
 };
 
 use crate::{GameState, loading::LoadStatus};
