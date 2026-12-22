@@ -67,6 +67,7 @@ mod skills;
 #[cfg(feature = "smoke")]
 mod smoke;
 mod spitter_roach;
+mod statuses;
 mod storage;
 mod terrain;
 #[cfg(test)]
@@ -314,6 +315,7 @@ fn add_game_plugins(
             crossing::CrossingPlugin,
             worm_nest::WormNestPlugin,
         ))
+        .add_plugins(statuses::StatusesPlugin)
         .add_plugins(skills::SkillsPlugin)
         .add_plugins(inn_cellar::InnCellarPlugin);
 }
