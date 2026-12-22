@@ -15,8 +15,8 @@ use crate::{
     player::{CharacterProgress, Player},
     quest::{QuestJournal, REST_BEFORE_THE_RELAY, REST_BEFORE_THE_RELAY_OBJECTIVE},
     save::{
-        ActiveBed, Bed, BedSaveSet, CheckpointBed, SaveAtBed, SleepWithoutSaving, bed_area,
-        inn_bed_refuses_sleep, project_rest,
+        ActiveBed, Bed, BedSaveSet, CheckpointBed, SaveAtBed, SleepCommitted, SleepWithoutSaving,
+        bed_area, inn_bed_refuses_sleep, project_rest,
     },
     world::{AreaInstance, AreaMember},
 };
@@ -164,6 +164,7 @@ impl Plugin for SleepPlugin {
             )
             .add_systems(OnEnter(GameState::Playing), clear_bed)
             .add_systems(OnEnter(GameState::Sleeping), begin_fade)
+            .add_observer(announce_morning)
             .add_systems(
                 Update,
                 sync_rest_tip
@@ -453,6 +454,30 @@ fn confirmed_allocation(
         .and_then(|decision| decision.allocation.clone())
 }
 
+#[derive(Component)]
+pub(crate) struct WakeDate;
+
+fn announce_morning(
+    morning: On<SleepCommitted>,
+    fades: Query<Entity, With<Fade>>,
+    mut commands: Commands,
+) {
+    let Ok(fade) = fades.single() else {
+        return;
+    };
+    commands.entity(fade).with_child((
+        WakeDate,
+        Text::new(morning.event().0.to_string()),
+        text_style(30.0),
+        Node {
+            padding: UiRect::axes(px(20), px(10)),
+            ..default()
+        },
+        BackgroundColor(menu_ui::PANEL),
+        Pickable::IGNORE,
+    ));
+}
+
 fn begin_fade(mut commands: Commands) {
     commands.spawn((
         Fade(
@@ -466,6 +491,8 @@ fn begin_fade(mut commands: Commands) {
             position_type: PositionType::Absolute,
             width: percent(100),
             height: percent(100),
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
             ..default()
         },
         Pickable::IGNORE,

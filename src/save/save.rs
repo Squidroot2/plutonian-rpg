@@ -13,7 +13,7 @@ pub(crate) use slot::SaveEntry;
 pub(crate) use slot::{RunSave, SaveSlot};
 pub(crate) use snapshot::Snapshot;
 pub(crate) use systems::{
-    bed_area, inn_bed_refuses_sleep, project_rest, reset_session, save_at_bed,
+    SleepCommitted, bed_area, inn_bed_refuses_sleep, project_rest, reset_session, save_at_bed,
 };
 #[cfg(test)]
 pub(crate) use types::TEST_WORM_NEST_BED;

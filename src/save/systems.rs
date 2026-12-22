@@ -1,6 +1,9 @@
 use super::capture::EncounterToSave;
 use super::*;
 
+#[derive(Event)]
+pub(crate) struct SleepCommitted(pub(crate) PlutonianDate);
+
 pub(super) fn record_disposable_deaths(
     mut defeats: MessageReader<ActorDefeated>,
     encounters: Query<(&EncounterId, &CorpseLoot, &EncounterClass)>,
@@ -581,6 +584,7 @@ fn commit_sleep_effects(
     collected: &mut CollectedPickups,
 ) {
     *clock = next;
+    commands.trigger(SleepCommitted(PlutonianDate::from_day(clock.day)));
     for &area in &due {
         if !live.is_absent(area) {
             renewals.write(RenewArea(area));
