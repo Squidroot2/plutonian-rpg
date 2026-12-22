@@ -497,6 +497,65 @@ impl ActorStatuses {
     }
 }
 
+fn group_raw_magnitude(group: &StatusGroupDefinition, entries: &[&StatusInstance]) -> f64 {
+    match group.combination {
+        StatusCombinationPolicy::Additive => entries
+            .iter()
+            .map(|inst| f64::from(inst.strength.amount))
+            .sum(),
+        StatusCombinationPolicy::Multiplicative => {
+            let mut product = 1.0_f64;
+            for inst in entries {
+                let fraction = f64::from(inst.strength.amount) / 100.0;
+                let individual = match group.direction {
+                    StatusDirection::Increase => 1.0 + fraction,
+                    StatusDirection::Decrease => (1.0 - fraction).max(0.0),
+                };
+                product *= individual;
+            }
+            match group.direction {
+                StatusDirection::Increase => (product - 1.0) * 100.0,
+                StatusDirection::Decrease => (1.0 - product) * 100.0,
+            }
+        }
+        StatusCombinationPolicy::Strongest => entries
+            .iter()
+            .map(|inst| f64::from(inst.strength.amount))
+            .fold(0.0_f64, f64::max),
+    }
+}
+
+fn select_capped_contributors<'a>(
+    group: &StatusGroupDefinition,
+    ordered_entries: &[&'a StatusInstance],
+    target_clamped: f64,
+) -> Vec<&'a StatusInstance> {
+    const EPSILON: f64 = 1e-12;
+    let max_mag = f64::from(group.max_magnitude);
+    let mut selected = Vec::new();
+    for &inst in ordered_entries {
+        selected.push(inst);
+        if group_raw_magnitude(group, &selected) + EPSILON >= max_mag {
+            break;
+        }
+    }
+    // Prune redundant candidates in reverse grant order, keeping earlier removals in place.
+    let mut index = selected.len();
+    while index > 0 {
+        index -= 1;
+        let removed = selected.remove(index);
+        let without = clamp_magnitude(
+            group_raw_magnitude(group, &selected),
+            group.min_magnitude,
+            group.max_magnitude,
+        );
+        if (without - target_clamped).abs() > EPSILON {
+            selected.insert(index, removed);
+        }
+    }
+    selected
+}
+
 fn evaluate_group(
     group: &StatusGroupDefinition,
     ordered_entries: &[&StatusInstance],
@@ -504,30 +563,14 @@ fn evaluate_group(
     let mut contributors = Vec::new();
     let mut suppressed = Vec::new();
 
-    let raw_magnitude = match group.combination {
-        StatusCombinationPolicy::Additive => {
-            let mut sum = 0.0_f64;
-            for inst in ordered_entries {
-                sum += f64::from(inst.strength.amount);
-                contributors.push(inst.view(false));
-            }
-            sum
-        }
-        StatusCombinationPolicy::Multiplicative => {
-            let mut product = 1.0_f64;
-            for inst in ordered_entries {
-                let fraction = f64::from(inst.strength.amount) / 100.0;
-                let individual = match group.direction {
-                    StatusDirection::Increase => 1.0 + fraction,
-                    StatusDirection::Decrease => (1.0 - fraction).max(0.0),
-                };
-                product *= individual;
-                contributors.push(inst.view(false));
-            }
-            match group.direction {
-                StatusDirection::Increase => (product - 1.0) * 100.0,
-                StatusDirection::Decrease => (1.0 - product) * 100.0,
-            }
+    let raw_magnitude = group_raw_magnitude(group, ordered_entries);
+    let clamped_magnitude =
+        clamp_magnitude(raw_magnitude, group.min_magnitude, group.max_magnitude);
+
+    match group.combination {
+        StatusCombinationPolicy::Additive | StatusCombinationPolicy::Multiplicative => {
+            let selected = select_capped_contributors(group, ordered_entries, clamped_magnitude);
+            contributors.extend(selected.into_iter().map(|inst| inst.view(false)));
         }
         StatusCombinationPolicy::Strongest => {
             let mut winner_index = 0usize;
@@ -544,12 +587,8 @@ fn evaluate_group(
                     suppressed.push(inst.view(true));
                 }
             }
-            f64::from(ordered_entries[winner_index].strength.amount)
         }
-    };
-
-    let clamped_magnitude =
-        clamp_magnitude(raw_magnitude, group.min_magnitude, group.max_magnitude);
+    }
     let (factor, flat_delta) = match group.unit {
         StatusUnit::Percent => {
             let fraction = clamped_magnitude / 100.0;
@@ -746,6 +785,10 @@ fn advance_statuses(time: Res<Time<Fixed>>, mut actors: Query<&mut ActorStatuses
         return;
     }
     for mut statuses in &mut actors {
+        // Avoid DerefMut on idle actors so Changed<ActorStatuses> stays quiet.
+        if statuses.instances().is_empty() && statuses.cooldowns().is_empty() {
+            continue;
+        }
         statuses.advance(delta_s);
     }
 }

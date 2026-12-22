@@ -730,6 +730,9 @@ fn combination_policies_caps_ties_and_suppressed_expiry() {
         state.evaluate_quantity(&catalog, StatusQuantity::MovementSpeed)
     );
 
+    // Adding a third 30% slow in the 50%-capped additive group must not mark it as contributing.
+    assert_capped_additive_contributors(&mut state, &catalog, actor);
+
     // Strongest-only: winner is 30% (2s); runner-up 20% (5s) is suppressed and keeps aging.
     let s_group = catalog.group(ContentId::new("strong_inc")).expect("g");
     state
@@ -757,6 +760,37 @@ fn combination_policies_caps_ties_and_suppressed_expiry() {
     assert_eq!(after.contributors.len(), 1);
     assert!((after.contributors[0].remaining_s.expect("timed") - 3.0).abs() < 1e-9);
     assert!(after.groups[0].suppressed.is_empty());
+}
+
+fn assert_capped_additive_contributors(
+    state: &mut ActorStatuses,
+    catalog: &Statuses,
+    actor: Entity,
+) {
+    state
+        .admit(
+            catalog.get(ContentId::new("add_30")).expect("def"),
+            catalog.group(ContentId::new("add_dec")).expect("g"),
+            key("add_30", "c", actor),
+        )
+        .expect("admit");
+    let capped_eval = state.evaluate_quantity(catalog, StatusQuantity::MovementSpeed);
+    let add_group_eval = capped_eval
+        .groups
+        .iter()
+        .find(|g| g.group_id == ContentId::new("add_dec"))
+        .expect("additive group evaluated");
+    assert_eq!(add_group_eval.raw_magnitude, 90.0);
+    assert_eq!(add_group_eval.clamped_magnitude, 50.0);
+    assert_eq!(add_group_eval.contributors.len(), 2);
+    assert_eq!(
+        add_group_eval.contributors[0].key,
+        key("add_30", "a", actor)
+    );
+    assert_eq!(
+        add_group_eval.contributors[1].key,
+        key("add_30", "b", actor)
+    );
 }
 
 #[test]
@@ -943,6 +977,12 @@ fn death_clears_defeated_actor_without_revoking_grants_and_never_recurses() {
             .count(),
         0
     );
+    let pre_death = app
+        .world()
+        .get::<ActorStatuses>(attacker)
+        .expect("attacker");
+    assert_eq!(pre_death.instances().len(), 1);
+    assert_eq!(pre_death.cooldowns().len(), 1);
 
     // Defeating attacker clears attacker's state without removing the grant on victim.
     app.world_mut().write_message(Hit {
@@ -966,5 +1006,57 @@ fn death_clears_defeated_actor_without_revoking_grants_and_never_recurses() {
             .instances()
             .len(),
         1
+    );
+}
+
+#[test]
+fn advance_statuses_does_not_mark_idle_actors_changed() {
+    let catalog = Statuses {
+        groups: vec![group(
+            "slow",
+            StatusQuantity::MovementSpeed,
+            StatusDirection::Decrease,
+            StatusUnit::Percent,
+            StatusCombinationPolicy::Additive,
+            StatusReapplicationPolicy::Accumulate,
+            2,
+            50.0,
+        )],
+        statuses: vec![status(
+            "chill",
+            "slow",
+            StatusDirection::Decrease,
+            StatusUnit::Percent,
+            20.0,
+            Some(1.0),
+            None,
+            None,
+        )],
+    };
+    let mut app = headless_status_app(catalog);
+    let idle = spawn_actor(
+        &mut app,
+        ActorKind::Npc,
+        &[ActorCapability::Movement],
+        100.0,
+    );
+    app.update();
+    let changed_before = app
+        .world()
+        .entity(idle)
+        .get_ref::<ActorStatuses>()
+        .expect("idle actor has statuses")
+        .last_changed();
+
+    app.update();
+    let changed_after = app
+        .world()
+        .entity(idle)
+        .get_ref::<ActorStatuses>()
+        .expect("idle actor has statuses")
+        .last_changed();
+    assert_eq!(
+        changed_before, changed_after,
+        "idle ActorStatuses must not trigger Changed<ActorStatuses> on empty fixed ticks"
     );
 }
