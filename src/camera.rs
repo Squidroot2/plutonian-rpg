@@ -149,7 +149,14 @@ fn setup(mut commands: Commands) {
     ));
 }
 
-pub(crate) fn world_camera() -> (Camera3d, Bloom, DistanceFog) {
+// Short rays keep contacts near the support surface even at wall silhouettes.
+const GROUND_CONTACTS: ContactShadows = ContactShadows {
+    linear_steps: 8,
+    thickness: 0.04,
+    length: 0.16,
+};
+
+pub(crate) fn world_camera() -> (Camera3d, Bloom, DistanceFog, ContactShadows) {
     (
         Camera3d::default(),
         Bloom {
@@ -164,6 +171,7 @@ pub(crate) fn world_camera() -> (Camera3d, Bloom, DistanceFog) {
             },
             ..default()
         },
+        GROUND_CONTACTS,
     )
 }
 fn look(
@@ -505,7 +513,10 @@ mod tests {
             })
         ));
         assert!(app.world().get::<TemporalAntiAliasing>(follow).is_none());
-        assert!(app.world().get::<DepthPrepass>(follow).is_none());
+        assert!(app.world().get::<ContactShadows>(follow).is_some());
+        assert!(app.world().get::<DepthPrepass>(follow).is_some());
+        assert!(app.world().get::<ContactShadows>(preview).is_none());
+        assert!(app.world().get::<DepthPrepass>(preview).is_none());
 
         app.world_mut().resource_mut::<AntiAliasingPreference>().0 = AntiAliasing::Taa;
         app.update();
@@ -525,9 +536,6 @@ mod tests {
         verify_taa_history_resets(&mut app, follow);
 
         // Shared DepthPrepass ownership: ContactShadows keeps DepthPrepass when leaving TAA.
-        app.world_mut()
-            .entity_mut(follow)
-            .insert(ContactShadows::default());
         app.world_mut().resource_mut::<AntiAliasingPreference>().0 = AntiAliasing::Off;
         app.update();
         assert_eq!(app.world().get::<Msaa>(follow), Some(&Msaa::Off));

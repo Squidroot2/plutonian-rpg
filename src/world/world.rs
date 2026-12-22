@@ -640,6 +640,7 @@ pub(crate) fn spawn_lights(commands: &mut Commands, layout: WorldLayout) {
             illuminance: 560.0,
             color: Color::srgb(0.82, 0.89, 0.95),
             shadow_maps_enabled: true,
+            contact_shadows_enabled: true,
             ..default()
         },
         Transform::from_rotation(Quat::from_euler(EulerRot::XYZ, -0.64, 0.74, 0.0)),

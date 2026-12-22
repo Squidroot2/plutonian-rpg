@@ -136,16 +136,16 @@ fn spawn_interior_lights(commands: &mut Commands) {
     let shaft = Color::srgb(1.0, 0.57, 0.28);
     let cold = Color::srgb(0.36, 0.64, 0.94);
     let deep = Color::srgb(0.30, 0.54, 0.84);
-    for (offset, color, intensity, range) in [
+    for (offset, color, intensity, range, contact_shadows_enabled) in [
         // Hatch shaft spill over the landing and return anchor.
-        (Vec3::new(0.0, 3.2, 1.8), shaft, 52_000.0, 11.0),
+        (Vec3::new(0.0, 3.2, 1.8), shaft, 52_000.0, 11.0, true),
         // Vestibule and descent ramp.
-        (Vec3::new(0.0, 3.0, -3.0), shaft, 44_000.0, 11.0),
-        (Vec3::new(0.0, 1.8, -11.0), cold, 48_000.0, 13.0),
+        (Vec3::new(0.0, 3.0, -3.0), shaft, 44_000.0, 11.0, false),
+        (Vec3::new(0.0, 1.8, -11.0), cold, 48_000.0, 13.0, false),
         // Cold-storage fin gallery.
-        (Vec3::new(0.0, 1.6, -22.0), deep, 52_000.0, 14.0),
+        (Vec3::new(0.0, 1.6, -22.0), deep, 52_000.0, 14.0, false),
         // Infestation vault.
-        (Vec3::new(0.0, 2.0, -32.0), shaft, 64_000.0, 16.0),
+        (Vec3::new(0.0, 2.0, -32.0), shaft, 64_000.0, 16.0, false),
     ] {
         commands.spawn((
             crate::world::SessionEntity,
@@ -154,6 +154,7 @@ fn spawn_interior_lights(commands: &mut Commands) {
                 intensity,
                 range,
                 radius: 0.45,
+                contact_shadows_enabled,
                 ..default()
             },
             Transform::from_translation(ORIGIN + offset),
