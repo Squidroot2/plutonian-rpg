@@ -2,12 +2,31 @@ use super::{Area, SessionEntity, WorldLayout};
 use crate::loading::PendingScene;
 use crate::save::LiveRestoreMode;
 use avian3d::prelude::*;
-use bevy::{ecs::schedule::ScheduleLabel, prelude::*};
+use bevy::{
+    ecs::{entity::EntityHashSet, schedule::ScheduleLabel},
+    prelude::*,
+};
 use std::time::Duration;
 
 /// Identifies a single build, including entities detached from its scene trees.
+///
+/// This is a Bevy relationship to the build's `AreaInstance`, kept separate
+/// from `ChildOf` so transform parenting can change without losing ownership.
+/// Bevy maintains the reverse [`AreaMembers`] collection on the instance,
+/// and despawning the instance despawns every member through it.
 #[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
+#[relationship(relationship_target = AreaMembers)]
 pub(crate) struct AreaMember(pub(crate) Entity);
+
+/// The entities owned by one `AreaInstance` build.
+///
+/// Populated automatically from each member's [`AreaMember`] relationship;
+/// never edited directly. A hash set keeps removal of individual members
+/// (collected pickups, spent effects) constant-time in a large Area,
+/// instead of scanning the collection on every departure.
+#[derive(Component, Default, Debug)]
+#[relationship_target(relationship = AreaMember, linked_spawn)]
+pub(crate) struct AreaMembers(EntityHashSet);
 
 #[derive(Component)]
 pub(crate) struct AreaInstance {
@@ -139,16 +158,16 @@ pub(super) fn find_instance(world: &mut World, area: Area) -> Option<Entity> {
 }
 
 /// Tear down a build, including owned entities no longer attached to its trees.
+///
+/// Despawning the instance cascades through [`AreaMembers`] (`linked_spawn`),
+/// so members also reached through `ChildOf` trees are despawned once by
+/// whichever path runs first and silently skipped by the other. The flushes
+/// apply membership queued by in-flight spawns before teardown and make the
+/// cascade observable before the caller starts the next build.
 pub(crate) fn remove_area(world: &mut World, instance: Entity) {
-    let members: Vec<_> = world
-        .query::<(Entity, &AreaMember)>()
-        .iter(world)
-        .filter_map(|(entity, owner)| (owner.0 == instance).then_some(entity))
-        .collect();
-    for entity in members {
-        let _ = world.try_despawn(entity);
-    }
+    world.flush();
     let _ = world.try_despawn(instance);
+    world.flush();
 }
 
 /// Attach gameplay entities created after the initial build to their Area.
@@ -187,6 +206,11 @@ fn inherit_area(
 }
 
 fn mark_tree(world: &mut World, entity: Entity, owner: AreaMember) {
+    // A mark queued before its instance was torn down has nothing to own;
+    // inserting a relationship to a missing target only warns and is dropped.
+    if world.get_entity(owner.0).is_err() {
+        return;
+    }
     let Ok(mut root) = world.get_entity_mut(entity) else {
         return;
     };

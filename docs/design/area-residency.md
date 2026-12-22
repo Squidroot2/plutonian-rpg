@@ -25,6 +25,13 @@ A spawn or restore never replays a kill, rolls corpse loot again,
 awards XP, or advances the journal just because an entity was rebuilt.
 Use stable encounter, NPC, merchant, and placement IDs wherever the content has them.
 
+Ownership is a Bevy ECS relationship, not hierarchy:
+each owned entity carries `AreaMember` pointing at its `AreaInstance`,
+and the instance holds the reverse `AreaMembers` collection with linked spawning.
+Detaching a child therefore keeps its ownership,
+loot and transient effects join by gaining `AreaMember`,
+and despawning the instance tears down the whole build in one cascade.
+
 The live run and the [bed checkpoint](saves.md) have different lifetimes.
 While an Area is resident, its actors and objects carry live changes.
 Before unloading it, capture the state needed to rebuild it in the current run.
