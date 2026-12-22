@@ -16,7 +16,7 @@ use crate::{
     GameState,
     attributes::CarryLimits,
     camera::Orbit,
-    content::{BackgroundId, Backgrounds, ContentId, Items, Powers},
+    content::{BackgroundId, Backgrounds, ContentId, Items, Powers, Statuses},
     controls::{Control, Keybinds},
     dialogue::{Dialogue, Page, Screen, Speaker},
     equipment::Equipment,
@@ -25,9 +25,10 @@ use crate::{
     loading::LoadStatus,
     player::PlayerRead,
     player::{DODGE_KEY, Dodge, Pace, Player, PlayerWrite},
-    powers::{KnownPowers, effective_power_cost, power_cast_context},
+    powers::{KnownPowers, power_cast_context, quote_power_cost},
     quest::{Beacon, LAST_LIGHT, QuestAction, QuestJournal, QuestStatus},
     skills::{SkillModifiers, SkillRanks},
+    statuses::ActorStatuses,
     ui::consumable_hud::{ConsumableHudCount, ConsumableHudSlot},
     ui::inventory_ui::{InventoryAction, InventoryRow, InventoryUiState},
     ui::menu_ui::{MenuTab, PlayerMenu},
@@ -754,7 +755,18 @@ fn drive(
         PlayerWrite<KnownPowers>,
         PlayerWrite<SkillRanks>,
     ),
-    (menu, selection, rows, tabs, texts, toggles, powers, modifiers): (
+    (
+        menu,
+        selection,
+        rows,
+        tabs,
+        texts,
+        toggles,
+        powers,
+        modifiers,
+        actor_statuses,
+        status_catalog,
+    ): (
         Res<PlayerMenu>,
         Res<QuestSelection>,
         Query<(Entity, &QuestRow)>,
@@ -763,6 +775,8 @@ fn drive(
         Query<(Entity, &QuestTrackToggle)>,
         Option<Res<Powers>>,
         PlayerRead<SkillModifiers>,
+        PlayerRead<ActorStatuses>,
+        Option<Res<Statuses>>,
     ),
     mut player: Query<(&mut Transform, &Player, &Dodge, &CarryLimits, &WeaponStance)>,
     targets: Query<
@@ -853,6 +867,8 @@ fn drive(
             &texts,
             powers.as_deref(),
             &modifiers,
+            &actor_statuses,
+            status_catalog.as_deref(),
             controller,
             &captures,
             keys,
@@ -965,6 +981,8 @@ fn drive_powers_cost(
     texts: &Query<&Text>,
     powers: Option<&Powers>,
     modifiers: &PlayerRead<SkillModifiers>,
+    actor_statuses: &PlayerRead<ActorStatuses>,
+    status_catalog: Option<&Statuses>,
     controller: &Player,
     captures: &Query<(), With<Screenshot>>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
@@ -985,8 +1003,14 @@ fn drive_powers_cost(
             assert!(menu.is_on(MenuTab::Powers), "smoke Powers tab must be open");
             let powers = powers.expect("powers catalog is loaded");
             let definition = powers.get(HEAL_POWER).expect("smoke Heal power");
-            let expected =
-                effective_power_cost(definition, Some(modifiers), &power_cast_context(controller));
+            let expected = quote_power_cost(
+                definition,
+                Some(modifiers),
+                &power_cast_context(controller),
+                Some(actor_statuses),
+                status_catalog,
+            )
+            .cost;
             assert!(
                 expected < f64::from(definition.cost),
                 "granted perk must discount the displayed cost: {expected}"

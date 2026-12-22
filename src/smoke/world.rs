@@ -24,17 +24,18 @@ use crate::{
     camera::Orbit,
     combat::{Dead, Hit, Uumma},
     combat_feedback::DeathAnimation,
-    content::{ContentId, Powers, Skills},
+    content::{ContentId, Powers, Skills, Statuses},
     dialogue::{Dialogue, Page, Screen},
     dungeon::{HATCH, HATCH_INSPECT},
     interaction::{InteractionTarget, Nearby},
     level_up::LevelBanner,
     nemi::Nemi,
     player::{CharacterProgress, Player, PlayerRead},
-    powers::{CastCycle, KnownPowers, effective_power_cost, power_cast_context},
+    powers::{CastCycle, KnownPowers, power_cast_context, quote_power_cost},
     quest::{QuestAction, QuestJournal, REST_BEFORE_THE_RELAY},
     save::{RespawnClock, RunSave, STARTING_TENT_BED, checkpoint_origin},
     skills::{SkillModifiers, SkillRanks, available_skill_points},
+    statuses::ActorStatuses,
     ui::{
         death_screen::ContinueAfterDeath,
         menu_ui::{MenuTab, PlayerMenu},
@@ -286,7 +287,9 @@ pub(super) struct WorldDrive<'w, 's> {
     cast_cycle: Single<'w, 's, &'static CastCycle, (With<Player>, Without<Dead>)>,
     nemi: Single<'w, 's, &'static Transform, With<Nemi>>,
     modifiers: PlayerRead<'w, 's, SkillModifiers>,
+    actor_statuses: PlayerRead<'w, 's, ActorStatuses>,
     powers: Option<Res<'w, Powers>>,
+    status_catalog: Option<Res<'w, Statuses>>,
     allocation: Res<'w, SleepAllocation>,
     captures: Query<'w, 's, (), With<Screenshot>>,
     banners: Query<'w, 's, &'static Children, With<LevelBanner>>,
@@ -812,11 +815,14 @@ fn drive_cast_press(ctx: &mut WorldDrive) {
     let active = known.active().expect("an active Power");
     let powers = ctx.powers.as_deref().expect("shipped Powers catalog");
     let definition = powers.get(active).expect("active Power in catalog");
-    let expected = effective_power_cost(
+    let expected = quote_power_cost(
         definition,
         Some(&ctx.modifiers),
         &power_cast_context(controller),
-    );
+        Some(&ctx.actor_statuses),
+        ctx.status_catalog.as_deref(),
+    )
+    .cost;
     let before = (*ctx.uumma).current();
     assert!(
         expected > 0.0 && before >= expected,

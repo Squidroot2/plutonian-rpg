@@ -1060,3 +1060,305 @@ fn advance_statuses_does_not_mark_idle_actors_changed() {
         "idle ActorStatuses must not trigger Changed<ActorStatuses> on empty fixed ticks"
     );
 }
+
+#[test]
+fn advance_skips_uses_only_actors_without_marking_them_changed() {
+    // Regression for the change-detection hygiene rule: advancing a
+    // uses-only charge changes nothing with time, so the advance system
+    // must not deref-mut it every fixed tick; a timed neighbour still ticks.
+    let catalog = Statuses {
+        groups: vec![group(
+            "slow",
+            StatusQuantity::MovementSpeed,
+            StatusDirection::Decrease,
+            StatusUnit::Percent,
+            StatusCombinationPolicy::Additive,
+            StatusReapplicationPolicy::Accumulate,
+            2,
+            50.0,
+        )],
+        statuses: vec![
+            status(
+                "timed_chill",
+                "slow",
+                StatusDirection::Decrease,
+                StatusUnit::Percent,
+                20.0,
+                Some(4.0),
+                None,
+                None,
+            ),
+            status(
+                "stored_charge",
+                "slow",
+                StatusDirection::Decrease,
+                StatusUnit::Percent,
+                20.0,
+                None,
+                Some(1),
+                None,
+            ),
+        ],
+    };
+    let mut app = headless_status_app(catalog.clone());
+    let timed_actor = spawn_actor(
+        &mut app,
+        ActorKind::Npc,
+        &[ActorCapability::Movement],
+        100.0,
+    );
+    let stored_actor = spawn_actor(
+        &mut app,
+        ActorKind::Npc,
+        &[ActorCapability::Movement],
+        100.0,
+    );
+    for (actor, effect_id) in [
+        (timed_actor, "timed_chill"),
+        (stored_actor, "stored_charge"),
+    ] {
+        let definition = catalog.get(ContentId::new(effect_id)).expect("effect");
+        let group = catalog.group(definition.group).expect("group");
+        app.world_mut()
+            .get_mut::<ActorStatuses>(actor)
+            .expect("actor statuses")
+            .admit(definition, group, key(effect_id, "g", actor))
+            .expect("admitted");
+    }
+    app.update();
+    app.update();
+    let tick = |world: &World, actor: Entity| {
+        world
+            .entity(actor)
+            .get_ref::<ActorStatuses>()
+            .expect("actor statuses")
+            .last_changed()
+    };
+    let (timed_before, stored_before) = (
+        tick(app.world(), timed_actor),
+        tick(app.world(), stored_actor),
+    );
+    app.update();
+    assert_eq!(
+        tick(app.world(), stored_actor),
+        stored_before,
+        "uses-only actor must not be marked changed by time advance"
+    );
+    assert_ne!(
+        tick(app.world(), timed_actor),
+        timed_before,
+        "timed actor still advances"
+    );
+}
+
+#[test]
+fn batch_reservation_is_atomic_and_release_and_commit_only_touch_live_instances() {
+    let discount_group = group(
+        "discount",
+        StatusQuantity::PowerCost,
+        StatusDirection::Decrease,
+        StatusUnit::Percent,
+        StatusCombinationPolicy::Additive,
+        StatusReapplicationPolicy::Accumulate,
+        3,
+        80.0,
+    );
+    let charge = status(
+        "charge",
+        "discount",
+        StatusDirection::Decrease,
+        StatusUnit::Percent,
+        20.0,
+        None,
+        Some(2),
+        Some(6.0),
+    );
+    let single = status(
+        "single_charge",
+        "discount",
+        StatusDirection::Decrease,
+        StatusUnit::Percent,
+        20.0,
+        None,
+        Some(1),
+        Some(6.0),
+    );
+    let actor = Entity::from_bits(1);
+    let a_key = key("charge", "a", actor);
+    let b_key = key("single_charge", "b", actor);
+
+    // Atomicity: a batch that cannot fully reserve leaves nothing behind.
+    let mut state = ActorStatuses::default();
+    let a = state
+        .admit(&charge, &discount_group, a_key)
+        .expect("admit a");
+    let b = state
+        .admit(&single, &discount_group, b_key)
+        .expect("admit b");
+    assert!(state.reserve_uses(&[a, b]));
+    assert!(!state.reserve_uses(&[a, b]), "b has no unreserved use left");
+    assert_eq!(
+        state.instance(a).expect("a live").reserved_uses,
+        1,
+        "failed batch must not add a second reservation to a"
+    );
+    assert_eq!(state.release_reservations(&[a, b]), 2);
+    assert_eq!(state.release_reservations(&[a, b]), 0);
+    assert!(
+        !state.is_cooling_down(&a_key) && !state.is_cooling_down(&b_key),
+        "release starts no cooldown"
+    );
+
+    // Commit spends exactly the reserved uses, together: a keeps its spare
+    // use, b spends its last one and expires into its cooldown.
+    assert!(state.reserve_uses(&[a, b]));
+    let outcomes = state.commit_reserved_uses(&[a, b]);
+    assert_eq!(outcomes.len(), 2);
+    assert!(!outcomes[0].expired);
+    assert!(outcomes[1].expired);
+    assert_eq!(state.instance(a).expect("a live").remaining_uses, Some(1));
+    assert!(state.instance(b).is_none());
+
+    // A replaced predecessor cannot release or debit its successor.
+    let replace_group = group(
+        "stance_discount",
+        StatusQuantity::PowerCost,
+        StatusDirection::Decrease,
+        StatusUnit::Percent,
+        StatusCombinationPolicy::Strongest,
+        StatusReapplicationPolicy::Replace,
+        1,
+        80.0,
+    );
+    let first_def = status(
+        "first_discount",
+        "stance_discount",
+        StatusDirection::Decrease,
+        StatusUnit::Percent,
+        30.0,
+        None,
+        Some(1),
+        Some(6.0),
+    );
+    let second_def = status(
+        "second_discount",
+        "stance_discount",
+        StatusDirection::Decrease,
+        StatusUnit::Percent,
+        10.0,
+        None,
+        Some(1),
+        Some(6.0),
+    );
+    let second_key = key("second_discount", "g", actor);
+    let mut replaced = ActorStatuses::default();
+    let first = replaced
+        .admit(
+            &first_def,
+            &replace_group,
+            key("first_discount", "g", actor),
+        )
+        .expect("admit first");
+    assert!(replaced.reserve_use(first));
+    let second = replaced
+        .admit(&second_def, &replace_group, second_key)
+        .expect("replace with second");
+    assert_ne!(first, second);
+    assert!(replaced.commit_reserved_uses(&[first]).is_empty());
+    assert_eq!(replaced.release_reservations(&[first]), 0);
+    let successor = replaced.instance(second).expect("successor live");
+    assert_eq!(successor.remaining_uses, Some(1));
+    assert_eq!(successor.reserved_uses, 0);
+    assert!(!replaced.is_cooling_down(&second_key));
+
+    // An expired reservation is simply gone: nothing to release or commit,
+    // and no cooldown starts from the unused expiry.
+    let timed = status(
+        "timed_charge",
+        "discount",
+        StatusDirection::Decrease,
+        StatusUnit::Percent,
+        20.0,
+        Some(0.5),
+        Some(1),
+        Some(6.0),
+    );
+    let timed_key = key("timed_charge", "g", actor);
+    let mut expiring = ActorStatuses::default();
+    let timed_id = expiring
+        .admit(&timed, &discount_group, timed_key)
+        .expect("admit timed");
+    assert!(expiring.reserve_use(timed_id));
+    expiring.advance(0.5);
+    assert!(expiring.instances().is_empty());
+    assert_eq!(expiring.release_reservations(&[timed_id]), 0);
+    assert!(expiring.commit_reserved_uses(&[timed_id]).is_empty());
+    assert!(!expiring.is_cooling_down(&timed_key));
+}
+
+#[test]
+fn available_evaluation_never_promotes_a_suppressed_runner_up() {
+    let strong_group = group(
+        "discount",
+        StatusQuantity::PowerCost,
+        StatusDirection::Decrease,
+        StatusUnit::Percent,
+        StatusCombinationPolicy::Strongest,
+        StatusReapplicationPolicy::Accumulate,
+        2,
+        80.0,
+    );
+    let winner = status(
+        "winner_discount",
+        "discount",
+        StatusDirection::Decrease,
+        StatusUnit::Percent,
+        30.0,
+        None,
+        Some(1),
+        Some(6.0),
+    );
+    let runner = status(
+        "runner_discount",
+        "discount",
+        StatusDirection::Decrease,
+        StatusUnit::Percent,
+        20.0,
+        None,
+        Some(1),
+        Some(6.0),
+    );
+    let catalog = Statuses {
+        groups: vec![strong_group],
+        statuses: vec![winner.clone(), runner.clone()],
+    };
+    let actor = Entity::from_bits(1);
+    let mut state = ActorStatuses::default();
+    let winner_id = state
+        .admit(
+            &winner,
+            catalog.group(ContentId::new("discount")).expect("group"),
+            key("winner_discount", "g", actor),
+        )
+        .expect("admit winner");
+    state
+        .admit(
+            &runner,
+            catalog.group(ContentId::new("discount")).expect("group"),
+            key("runner_discount", "g", actor),
+        )
+        .expect("admit runner");
+
+    // With the winner reserved for another action, a new evaluation gets no
+    // discount from this group instead of spending the runner-up instead.
+    assert!(state.reserve_use(winner_id));
+    let reserved = state.evaluate_quantity_available(&catalog, StatusQuantity::PowerCost);
+    assert!(reserved.contributors.is_empty());
+    assert!((reserved.factor - 1.0).abs() < 1e-9);
+
+    assert!(state.release_reservation(winner_id));
+    let free = state.evaluate_quantity_available(&catalog, StatusQuantity::PowerCost);
+    assert_eq!(free.contributors.len(), 1);
+    assert_eq!(free.contributors[0].id, winner_id);
+    assert!((free.factor - 0.7).abs() < 1e-9);
+}

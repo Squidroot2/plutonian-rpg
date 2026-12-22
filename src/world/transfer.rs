@@ -209,10 +209,13 @@ fn clear_transients(world: &mut World, entity: Entity) {
         .get_mut::<crate::ranged::RangedCycle>()
         .expect("player has weapon handling")
         .cancel();
-    player
+    let reserved_status_uses = player
         .get_mut::<crate::powers::CastCycle>()
         .expect("player can cast")
-        .cancel();
+        .take_status_uses();
+    if let Some(mut statuses) = player.get_mut::<crate::statuses::ActorStatuses>() {
+        statuses.release_reservations(&reserved_status_uses);
+    }
     player
         .get_mut::<crate::consumables::DrinkCycle>()
         .expect("player can drink")
@@ -494,5 +497,98 @@ fn sync_overlay(world: &mut World, phase: &Phase) {
         } else {
             Visibility::Hidden
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        consumables::DrinkCycle,
+        content::{ContentId, test_statuses},
+        powers::CastCycle,
+        ranged::RangedCycle,
+        statuses::{ActorStatuses, StatusInstanceId, StatusSourceKey},
+    };
+
+    #[test]
+    fn transfer_cancellation_releases_only_the_live_reserved_status_uses() {
+        let mut app = App::new();
+        app.init_resource::<Dialogue>()
+            .insert_resource(DialogueClick::default())
+            .init_resource::<Nearby>()
+            .init_resource::<ActiveChest>()
+            .init_resource::<ActiveRack>()
+            .init_resource::<crate::crafting::ActiveCraftingStation>()
+            .init_resource::<crate::trading::ActiveMerchant>()
+            .init_resource::<MovementInput>()
+            .add_message::<Hit>()
+            .add_message::<ConfirmedHit>()
+            .add_message::<ActorDefeated>();
+        let player = app
+            .world_mut()
+            .spawn((
+                Player::default(),
+                Dodge::default(),
+                WeaponAttack::default(),
+                RangedCycle::default(),
+                DrinkCycle::default(),
+                ActorStatuses::default(),
+            ))
+            .id();
+
+        let catalog = test_statuses();
+        let discount = catalog
+            .get(ContentId::new("next_cast_discount"))
+            .expect("shipped discount");
+        let group = catalog.group(discount.group).expect("discount group");
+        let instance = app
+            .world_mut()
+            .get_mut::<ActorStatuses>(player)
+            .expect("player statuses")
+            .admit(
+                discount,
+                group,
+                StatusSourceKey {
+                    effect_id: discount.id,
+                    grant_id: ContentId::new("test_grant"),
+                    source_actor: player,
+                },
+            )
+            .expect("test grant admitted");
+        assert!(
+            app.world_mut()
+                .get_mut::<ActorStatuses>(player)
+                .expect("player statuses")
+                .reserve_use(instance)
+        );
+        app.world_mut()
+            .entity_mut(player)
+            .insert(CastCycle::Casting {
+                power: ContentId::new("heal"),
+                elapsed: 0.0,
+                duration: 1.0,
+                cost: 30.0,
+                // A stale ID stands in for a use that expired mid-cast: the
+                // transfer release must leave live state untouched by it.
+                status_uses: vec![StatusInstanceId(999), instance],
+            });
+
+        clear_transients(app.world_mut(), player);
+
+        assert!(matches!(
+            app.world().get::<CastCycle>(player),
+            Some(CastCycle::Idle)
+        ));
+        let statuses = app
+            .world()
+            .get::<ActorStatuses>(player)
+            .expect("player statuses");
+        let live = statuses.instance(instance).expect("discount live");
+        assert_eq!(live.remaining_uses, discount.uses, "nothing was spent");
+        assert_eq!(
+            live.reserved_uses, 0,
+            "transfer cancellation releases the hold"
+        );
     }
 }

@@ -105,13 +105,14 @@ pub(super) fn drive_captures(
         return;
     };
     match phase {
-        Step::Windup => match **cycle {
+        Step::Windup => match &**cycle {
             CastCycle::Casting {
                 power: CRYSTAL_BOLT,
                 elapsed,
                 duration,
                 ..
             } => {
+                let (elapsed, duration) = (*elapsed, *duration);
                 // Capture before the arms return to idle. If the next PreUpdate
                 // will release a short cast before we reach the target fraction,
                 // capture this frame while CastCycle is still Casting.

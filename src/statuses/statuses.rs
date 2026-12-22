@@ -27,10 +27,6 @@ pub(crate) struct StatusProfile {
     pub(crate) capabilities: BTreeSet<ActorCapability>,
 }
 
-#[allow(
-    dead_code,
-    reason = "actor status profile constructor is consumed by callers in #899, #902, and #897"
-)]
 impl StatusProfile {
     pub(crate) fn new(
         kind: ActorKind,
@@ -78,7 +74,7 @@ pub(crate) enum CooldownTrigger {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[allow(
     dead_code,
-    reason = "use commit outcome is consumed by Power cost commits in #902"
+    reason = "outcome fields are asserted by lifecycle tests and read by status presentation in #897"
 )]
 pub(crate) struct UseCommitOutcome {
     /// True when this commit exhausted the instance and removed it.
@@ -188,11 +184,23 @@ impl StatusQuantityEvaluation {
     /// Apply this evaluation to a baseline value derived with permanent modifiers.
     #[allow(
         dead_code,
-        reason = "consumed by movement slow and Power cost evaluation in #899 and #902"
+        reason = "consumed by Power cost evaluation and by movement slow in #899"
     )]
     pub(crate) fn apply_to(&self, baseline: f64) -> f64 {
         baseline * self.factor + self.flat_delta
     }
+}
+
+/// Which live instances a quantity evaluation may consider.
+#[derive(Clone, Copy)]
+enum QuantityFilter<'a> {
+    /// Every live instance.
+    All,
+    /// Contributors selected over every live instance, minus those with no
+    /// unreserved use left; suppressed entries never promote.
+    Available,
+    /// Only the named instances.
+    Among(&'a [StatusInstanceId]),
 }
 
 /// Per-actor component holding active temporary status instances and per-source cooldowns.
@@ -206,7 +214,7 @@ pub(crate) struct ActorStatuses {
 
 #[allow(
     dead_code,
-    reason = "actor status inspection and reservation helpers are consumed in #899, #901, #902, #903, and #897"
+    reason = "remaining actor status inspection helpers are consumed in #899, #901, #903, and #897"
 )]
 impl ActorStatuses {
     /// Remove every active status instance, reservation, and cooldown from this actor.
@@ -420,38 +428,114 @@ impl ActorStatuses {
         })
     }
 
+    /// Reserve one use on each named limited-use instance, together.
+    ///
+    /// All-or-nothing: when any named instance is missing or has too few
+    /// unreserved uses left, nothing is reserved and `false` is returned, so
+    /// an overlapping request can neither reuse a reservation nor leave a
+    /// partial hold behind. Duplicate IDs count as that many uses.
+    pub(crate) fn reserve_uses(&mut self, ids: &[StatusInstanceId]) -> bool {
+        let mut needed: BTreeMap<StatusInstanceId, u32> = BTreeMap::new();
+        for &id in ids {
+            let count = needed.entry(id).or_default();
+            *count = count.saturating_add(1);
+        }
+        for (&id, &count) in &needed {
+            let Some(instance) = self.instance(id) else {
+                return false;
+            };
+            if instance
+                .available_uses()
+                .is_none_or(|available| available < count)
+            {
+                return false;
+            }
+        }
+        for &id in ids {
+            let reserved = self.reserve_use(id);
+            debug_assert!(reserved, "batch reservation was validated above");
+        }
+        true
+    }
+
+    /// Release one reservation on each named instance that is still live.
+    ///
+    /// Expired or replaced instance IDs release nothing: a cancelling
+    /// action can never hand a use back to, or take one from, a successor
+    /// instance under a different ID. Returns how many were released.
+    pub(crate) fn release_reservations(&mut self, ids: &[StatusInstanceId]) -> usize {
+        ids.iter()
+            .filter(|&&id| self.release_reservation(id))
+            .count()
+    }
+
+    /// Commit one reserved use on each named instance that is still live.
+    ///
+    /// Instances that expired or were replaced mid-action are skipped, so a
+    /// successor under a new ID is never debited for an action quoted
+    /// against its predecessor. Returns one outcome per committed use, in
+    /// the order the IDs were given.
+    pub(crate) fn commit_reserved_uses(
+        &mut self,
+        ids: &[StatusInstanceId],
+    ) -> Vec<UseCommitOutcome> {
+        ids.iter()
+            .filter_map(|&id| self.commit_reserved_use(id))
+            .collect()
+    }
+
     /// Read-only evaluation of all active instances affecting `quantity`.
     pub(crate) fn evaluate_quantity(
         &self,
         catalog: &Statuses,
         quantity: StatusQuantity,
     ) -> StatusQuantityEvaluation {
-        self.evaluate_quantity_filtered(catalog, quantity, false)
+        self.evaluate_quantity_filtered(catalog, quantity, QuantityFilter::All)
     }
 
-    /// Read-only evaluation considering only instances with unreserved uses (or unlimited uses).
-    #[allow(
-        dead_code,
-        reason = "consumed by Power cost quoting and reservation in #902"
-    )]
+    /// Read-only evaluation for a new action, considering only uses it could
+    /// still claim.
+    ///
+    /// Selection runs over every live instance first, so suppressed and
+    /// cap-pruned entries stay out of the result; a contributor whose uses
+    /// are all reserved is then dropped without promoting a runner-up to
+    /// pay in its place. Groups left with no available contributor are
+    /// omitted entirely.
     pub(crate) fn evaluate_quantity_available(
         &self,
         catalog: &Statuses,
         quantity: StatusQuantity,
     ) -> StatusQuantityEvaluation {
-        self.evaluate_quantity_filtered(catalog, quantity, true)
+        self.evaluate_quantity_filtered(catalog, quantity, QuantityFilter::Available)
+    }
+
+    /// Read-only evaluation considering only the named instances.
+    ///
+    /// This is the pruning probe behind a mechanic's quote: removing one
+    /// candidate contributor and re-evaluating the rest shows whether the
+    /// final bounded value would change. Suppressed determination runs
+    /// within the named set alone.
+    pub(crate) fn evaluate_quantity_among(
+        &self,
+        catalog: &Statuses,
+        quantity: StatusQuantity,
+        included: &[StatusInstanceId],
+    ) -> StatusQuantityEvaluation {
+        self.evaluate_quantity_filtered(catalog, quantity, QuantityFilter::Among(included))
     }
 
     fn evaluate_quantity_filtered(
         &self,
         catalog: &Statuses,
         quantity: StatusQuantity,
-        require_available_use: bool,
+        filter: QuantityFilter<'_>,
     ) -> StatusQuantityEvaluation {
         let mut grouped: BTreeMap<ContentId, (&StatusGroupDefinition, Vec<&StatusInstance>)> =
             BTreeMap::new();
         for instance in &self.instances {
-            if require_available_use && instance.available_uses() == Some(0) {
+            if let QuantityFilter::Among(included) = filter
+                && !included.contains(&instance.id)
+            {
                 continue;
             }
             let Some(group) = catalog.group(instance.group_id) else {
@@ -473,7 +557,15 @@ impl ActorStatuses {
         let mut contributors = Vec::new();
         for (_, (group, mut entries)) in grouped {
             entries.sort_by_key(|inst| inst.accepted_order);
-            let evaluation = evaluate_group(group, &entries);
+            let evaluation = match filter {
+                QuantityFilter::Available => evaluate_available_group(group, &entries),
+                QuantityFilter::All | QuantityFilter::Among(_) => {
+                    Some(evaluate_group(group, &entries))
+                }
+            };
+            let Some(evaluation) = evaluation else {
+                continue;
+            };
             factor *= evaluation.factor;
             flat_delta += evaluation.flat_delta;
             contributors.extend(evaluation.contributors.iter().cloned());
@@ -619,6 +711,35 @@ fn evaluate_group(
         contributors,
         suppressed,
     }
+}
+
+/// Evaluate one group for a new action: select contributors over the full
+/// live set, drop the ones with no unreserved use, and recompute the group
+/// result from the survivors alone. Suppressed entries from the full
+/// selection are carried over for display but never promoted. `None` when
+/// no contributor remains available.
+fn evaluate_available_group(
+    group: &StatusGroupDefinition,
+    ordered_entries: &[&StatusInstance],
+) -> Option<StatusGroupEvaluation> {
+    let full = evaluate_group(group, ordered_entries);
+    let selected_ids: Vec<StatusInstanceId> = full
+        .contributors
+        .iter()
+        .filter(|view| view.available_uses != Some(0))
+        .map(|view| view.id)
+        .collect();
+    if selected_ids.is_empty() {
+        return None;
+    }
+    let selected: Vec<&StatusInstance> = ordered_entries
+        .iter()
+        .filter(|inst| selected_ids.contains(&inst.id))
+        .copied()
+        .collect();
+    let mut evaluation = evaluate_group(group, &selected);
+    evaluation.suppressed = full.suppressed;
+    Some(evaluation)
 }
 
 fn clamp_magnitude(raw: f64, min: Option<f32>, max: f32) -> f64 {
@@ -785,8 +906,15 @@ fn advance_statuses(time: Res<Time<Fixed>>, mut actors: Query<&mut ActorStatuses
         return;
     }
     for mut statuses in &mut actors {
-        // Avoid DerefMut on idle actors so Changed<ActorStatuses> stays quiet.
-        if statuses.instances().is_empty() && statuses.cooldowns().is_empty() {
+        // Avoid DerefMut on actors with nothing time-driven to advance (no
+        // timed instances and no cooldowns, e.g. a uses-only charge) so
+        // Changed<ActorStatuses> stays quiet between real status changes.
+        if statuses.cooldowns().is_empty()
+            && statuses
+                .instances()
+                .iter()
+                .all(|instance| instance.remaining_s.is_none())
+        {
             continue;
         }
         statuses.advance(delta_s);

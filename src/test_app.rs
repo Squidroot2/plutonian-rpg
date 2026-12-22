@@ -15,9 +15,10 @@ use bevy::{
 
 use crate::{
     GameState,
-    content::{test_items, test_powers},
+    content::{ActorCapability, ActorKind, test_items, test_powers},
     inventory::InventoryNotice,
     player::{PLAYER_COLLIDER_LENGTH, PLAYER_COLLIDER_RADIUS, Player},
+    statuses::{ActorStatuses, StatusProfile},
 };
 
 /// Build the staged headless `App` skeleton shared by `Player` + `PhysicsPlugins` unit tests.
@@ -102,6 +103,16 @@ pub(crate) fn spawn_player(app: &mut App) -> Entity {
             CustomPositionIntegration,
             Collider::capsule(PLAYER_COLLIDER_RADIUS, PLAYER_COLLIDER_LENGTH),
             Transform::from_xyz(0.0, 0.905, 0.0),
+            StatusProfile::new(
+                ActorKind::Player,
+                [
+                    ActorCapability::Movement,
+                    ActorCapability::Casting,
+                    ActorCapability::MeleeAttack,
+                    ActorCapability::RangedAttack,
+                ],
+            ),
+            ActorStatuses::default(),
         ))
         .id()
 }

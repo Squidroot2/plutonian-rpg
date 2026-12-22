@@ -7,13 +7,14 @@ use super::{
 use crate::{
     GameState,
     combat::{CombatSystems, Dead, Uumma},
-    content::{ContentId, Powers},
+    content::{ContentId, Powers, Statuses},
     dialogue::Dialogue,
     interaction::InteractionSystems,
     player::Player,
-    powers::{KnownPowers, effective_power_cost, power_cast_context},
+    powers::{KnownPowers, power_cast_context, quote_power_cost},
     save::BedSaveSet,
     skills::{SkillContext, SkillModifiers},
+    statuses::ActorStatuses,
 };
 use bevy::prelude::*;
 use std::collections::BTreeMap;
@@ -52,26 +53,58 @@ pub(crate) enum PowerHudView {
     Visible { power: ContentId, affordable: bool },
 }
 
+/// Last quoted cost reused across frames until an input that can change it
+/// (active Power, stationary fact, or a changed catalog, modifier set or
+/// status state) moves. Affordability itself is still compared against
+/// current Uumma every frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct HudQuoteCache {
+    power: ContentId,
+    stationary: bool,
+    cost: f64,
+}
+
 /// Resolve what the active Power HUD should display from the player's state.
 ///
-/// Affordability compares current Uumma against the same effective price
-/// a cast would quote under `context`, never the bare catalog cost, so the
-/// icon greys out exactly when starting a cast would refuse for cost.
+/// Affordability compares current Uumma against the same read-only quote
+/// a cast would start from under `context`, never the bare catalog cost,
+/// so the icon greys out exactly when starting a cast would refuse for
+/// cost. Asking repeatedly spends and reserves nothing.
+#[cfg(test)]
 pub(crate) fn resolve_hud_view(
     known: &KnownPowers,
     uumma: &Uumma,
     powers: &Powers,
     modifiers: Option<&SkillModifiers>,
     context: &SkillContext,
+    statuses: Option<&ActorStatuses>,
+    catalog: Option<&Statuses>,
 ) -> PowerHudView {
-    let Some(power) = known.active() else {
-        return PowerHudView::Hidden;
-    };
-    let Ok(definition) = powers.get(power) else {
-        return PowerHudView::Hidden;
-    };
-    let affordable = uumma.current() >= effective_power_cost(definition, modifiers, context);
-    PowerHudView::Visible { power, affordable }
+    quoted_hud_cost(known, powers, modifiers, context, statuses, catalog).map_or(
+        PowerHudView::Hidden,
+        |(power, cost)| PowerHudView::Visible {
+            power,
+            affordable: uumma.current() >= cost,
+        },
+    )
+}
+
+/// The active Power and its quoted cost, or `None` when there is nothing to
+/// show. Shared by the pure view above and the refresh system's cache miss.
+fn quoted_hud_cost(
+    known: &KnownPowers,
+    powers: &Powers,
+    modifiers: Option<&SkillModifiers>,
+    context: &SkillContext,
+    statuses: Option<&ActorStatuses>,
+    catalog: Option<&Statuses>,
+) -> Option<(ContentId, f64)> {
+    let power = known.active()?;
+    let definition = powers.get(power).ok()?;
+    Some((
+        power,
+        quote_power_cost(definition, modifiers, context, statuses, catalog).cost,
+    ))
 }
 
 #[derive(Resource)]
@@ -174,11 +207,18 @@ fn setup(mut commands: Commands, assets: Option<Res<AssetServer>>) {
 fn refresh(
     state: Res<State<GameState>>,
     powers: Option<Res<Powers>>,
+    catalog: Option<Res<Statuses>>,
     menu: Res<PlayerMenu>,
     dialogue: Res<Dialogue>,
     icons: Res<PowerIconAssets>,
     player: Query<
-        (&KnownPowers, &Uumma, &Player, Option<&SkillModifiers>),
+        (
+            Ref<KnownPowers>,
+            &Uumma,
+            &Player,
+            Option<Ref<SkillModifiers>>,
+            Option<Ref<ActorStatuses>>,
+        ),
         (With<Player>, Without<Dead>),
     >,
     slot: Single<
@@ -186,18 +226,64 @@ fn refresh(
         (With<PowerHudSlot>, Without<PowerHudGlyph>),
     >,
     glyph: Single<&mut ImageNode, With<PowerHudGlyph>>,
+    mut quote_cache: Local<Option<HudQuoteCache>>,
 ) {
     let playing = *state.get() == GameState::Playing && !menu.is_open() && !dialogue.is_open();
     let view = powers
         .as_deref()
         .zip(player.single().ok())
         .filter(|_| playing)
-        .map_or(
-            PowerHudView::Hidden,
-            |(powers, (known, uumma, player, modifiers))| {
-                resolve_hud_view(known, uumma, powers, modifiers, &power_cast_context(player))
-            },
-        );
+        .map_or(PowerHudView::Hidden, |(definitions, player)| {
+            let (known, uumma, caster, modifiers, statuses) = player;
+            let context = power_cast_context(caster);
+            // Change ticks are only consulted on frames the HUD is visible,
+            // so a change made while it is hidden still misses the cache.
+            let inputs_changed = known.is_changed()
+                || powers.as_ref().is_some_and(|powers| powers.is_changed())
+                || catalog.as_ref().is_some_and(|catalog| catalog.is_changed())
+                || modifiers
+                    .as_ref()
+                    .is_some_and(|modifiers| modifiers.is_changed())
+                || statuses
+                    .as_ref()
+                    .is_some_and(|statuses| statuses.is_changed());
+            let Some(power) = known.active() else {
+                *quote_cache = None;
+                return PowerHudView::Hidden;
+            };
+            let cache_hit = !inputs_changed
+                && quote_cache.as_ref().is_some_and(|cached| {
+                    cached.power == power && cached.stationary == context.stationary
+                });
+            let cost = if cache_hit {
+                quote_cache
+                    .as_ref()
+                    .expect("cache hit implies a cached quote")
+                    .cost
+            } else {
+                let Some((_, cost)) = quoted_hud_cost(
+                    &known,
+                    definitions,
+                    modifiers.as_deref(),
+                    &context,
+                    statuses.as_deref(),
+                    catalog.as_deref(),
+                ) else {
+                    *quote_cache = None;
+                    return PowerHudView::Hidden;
+                };
+                *quote_cache = Some(HudQuoteCache {
+                    power,
+                    stationary: context.stationary,
+                    cost,
+                });
+                cost
+            };
+            PowerHudView::Visible {
+                power,
+                affordable: uumma.current() >= cost,
+            }
+        });
 
     let (mut slot_node, mut bg, mut border) = slot.into_inner();
     let mut glyph = glyph.into_inner();
@@ -249,9 +335,10 @@ mod tests {
         attributes::AttributeId,
         content::{
             ModifierPolicy, SkillBuilder, SkillCondition, SkillModifierTarget, SkillsBuilder,
-            test_conditional_modifier, test_powers, test_requirement,
+            test_conditional_modifier, test_powers, test_requirement, test_statuses,
         },
         skills::SkillRanks,
+        statuses::{ActorStatuses, StatusSourceKey},
         test_app::{base_app, finish_app},
         ui::menu_ui::MenuTab,
     };
@@ -371,7 +458,15 @@ mod tests {
         let mut uumma = Uumma::new(heal_cost + 20.0, 1.0);
         uumma.spend(20.0);
         assert_eq!(
-            resolve_hud_view(&known, &uumma, powers, None, &SkillContext::default()),
+            resolve_hud_view(
+                &known,
+                &uumma,
+                powers,
+                None,
+                &SkillContext::default(),
+                None,
+                None
+            ),
             PowerHudView::Visible {
                 power: HEAL,
                 affordable: true,
@@ -379,7 +474,15 @@ mod tests {
         );
         uumma.spend(0.01);
         assert_eq!(
-            resolve_hud_view(&known, &uumma, powers, None, &SkillContext::default()),
+            resolve_hud_view(
+                &known,
+                &uumma,
+                powers,
+                None,
+                &SkillContext::default(),
+                None,
+                None
+            ),
             PowerHudView::Visible {
                 power: HEAL,
                 affordable: false,
@@ -429,25 +532,95 @@ mod tests {
         // stationary, unaffordable at catalog cost or once moving.
         let uumma = Uumma::new(effective, 1.0);
         assert_eq!(
-            resolve_hud_view(&known, &uumma, powers, Some(&modifiers), &stationary),
+            resolve_hud_view(
+                &known,
+                &uumma,
+                powers,
+                Some(&modifiers),
+                &stationary,
+                None,
+                None
+            ),
             PowerHudView::Visible {
                 power: HEAL,
                 affordable: true,
             }
         );
         assert_eq!(
-            resolve_hud_view(&known, &uumma, powers, None, &stationary),
+            resolve_hud_view(&known, &uumma, powers, None, &stationary, None, None),
             PowerHudView::Visible {
                 power: HEAL,
                 affordable: false,
             }
         );
         assert_eq!(
-            resolve_hud_view(&known, &uumma, powers, Some(&modifiers), &moving),
+            resolve_hud_view(
+                &known,
+                &uumma,
+                powers,
+                Some(&modifiers),
+                &moving,
+                None,
+                None
+            ),
             PowerHudView::Visible {
                 power: HEAL,
                 affordable: false,
             }
         );
+    }
+
+    #[test]
+    fn affordability_uses_a_status_discount_without_spending_it() {
+        let powers = test_powers();
+        let catalog = test_statuses();
+        let base = f64::from(powers.get(HEAL).expect("heal").cost);
+        let discount = catalog
+            .get(ContentId::new("next_cast_discount"))
+            .expect("shipped discount");
+        let group = catalog.group(discount.group).expect("discount group");
+        let amount = f64::from(discount.strength.amount);
+        let discounted = base * (1.0 - amount / 100.0);
+        assert!(discounted < base, "fixture must discount the price");
+
+        let mut statuses = ActorStatuses::default();
+        let source = Entity::from_bits(1);
+        let instance = statuses
+            .admit(
+                discount,
+                group,
+                StatusSourceKey {
+                    effect_id: discount.id,
+                    grant_id: ContentId::new("test_grant"),
+                    source_actor: source,
+                },
+            )
+            .expect("test grant admitted");
+
+        let mut known = KnownPowers::default();
+        known.learn(HEAL);
+        known.set_active(Some(HEAL)).expect("heal active");
+        let uumma = Uumma::new(discounted, 1.0);
+        for _ in 0..2 {
+            assert_eq!(
+                resolve_hud_view(
+                    &known,
+                    &uumma,
+                    powers,
+                    None,
+                    &SkillContext::default(),
+                    Some(&statuses),
+                    Some(catalog),
+                ),
+                PowerHudView::Visible {
+                    power: HEAL,
+                    affordable: true,
+                },
+                "exactly the discounted price is affordable"
+            );
+        }
+        let live = statuses.instance(instance).expect("discount live");
+        assert_eq!(live.reserved_uses, 0, "HUD previews reserve nothing");
+        assert_eq!(live.remaining_uses, discount.uses);
     }
 }
