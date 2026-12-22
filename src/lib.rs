@@ -193,6 +193,7 @@ pub fn run(options: Options) {
     if smoke {
         app.add_plugins(smoke::SmokePlugin {
             arena,
+            world,
             nemi,
             quest_tracking,
             bench,

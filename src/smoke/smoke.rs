@@ -63,6 +63,9 @@ use std::{
 // Give drivers the same virtual delta per frame on desktop and software renderers.
 const SMOKE_FRAME_STEP: Duration = Duration::from_millis(20);
 const TIMEOUT: Duration = Duration::from_secs(90);
+/// World runs several full sleep nights plus two death recoveries (#801),
+/// so its virtual budget is larger than the single-arena scenarios.
+const WORLD_TIMEOUT: Duration = Duration::from_secs(240);
 const DEFAULT_WALL_BACKSTOP: Duration = Duration::from_mins(15);
 const HEAL_POWER: ContentId = ContentId::new("heal");
 /// Entry Powers perk whose ranks discount every Power cost; granted for
@@ -100,11 +103,18 @@ impl WallBackstop {
 
 pub struct SmokePlugin {
     pub arena: bool,
+    pub world: bool,
     pub nemi: bool,
     pub quest_tracking: bool,
     pub bench: bool,
     pub no_screenshots: bool,
 }
+
+/// Background the title driver picks for a scenario. World starts as a
+/// Mystic so the joint-allocation flow must raise Charm to reach the
+/// Surveyor route (#801); every other scenario keeps the baseline Guard.
+#[derive(Resource, Clone, Copy)]
+struct SmokeBackground(BackgroundId);
 
 #[derive(Resource, Debug, Default)]
 enum ArenaStep {
@@ -178,6 +188,11 @@ impl Plugin for SmokePlugin {
         app.add_plugins(SmokeInputPlugin)
             .insert_resource(SmokeRun(Instant::now()))
             .insert_resource(WallBackstop::from_env())
+            .insert_resource(SmokeBackground(if self.world {
+                BackgroundId::Mystic
+            } else {
+                BackgroundId::Guard
+            }))
             .insert_resource(SmokeScreenshots(!self.no_screenshots))
             .init_resource::<SmokeFrameSamples>()
             .add_systems(Update, watchdog)
@@ -484,6 +499,7 @@ fn start_from_title(
     game_assets: Option<Res<crate::loading::GameAssets>>,
     profession: Res<ProfessionPicker>,
     backgrounds: Res<Backgrounds>,
+    smoke_background: Option<Res<SmokeBackground>>,
     time: Res<Time>,
     mut ready_at: Local<Option<Duration>>,
     mut shots: Local<TitleShots>,
@@ -500,11 +516,15 @@ fn start_from_title(
     );
     if let Some(entity) = shots.title {
         if captures.get(entity).is_err() {
-            // Guard keeps all starting ranks at baseline for gameplay checks.
+            // Guard keeps all starting ranks at baseline for gameplay checks;
+            // the world scenario starts as a Mystic (see SmokeBackground).
+            let wanted = smoke_background
+                .as_deref()
+                .map_or(BackgroundId::Guard, |background| background.0);
             let guard = backgrounds
                 .ordered()
-                .position(|id| id == BackgroundId::Guard)
-                .expect("Guard background");
+                .position(|id| id == wanted)
+                .expect("smoke background");
             let window = pointer.window.0;
             match *phase {
                 0 => {
@@ -650,7 +670,12 @@ fn watchdog(
     );
     let virtual_elapsed = time.elapsed();
     let wall_elapsed = run.0.elapsed();
-    if let Some(budget) = expired_budget(virtual_elapsed, wall_elapsed, backstop.0) {
+    let limit = if world.is_some() {
+        WORLD_TIMEOUT
+    } else {
+        TIMEOUT
+    };
+    if let Some(budget) = expired_budget(virtual_elapsed, wall_elapsed, backstop.0, limit) {
         panic!(
             "smoke test timed out ({budget} budget; virtual {virtual_elapsed:?}, wall {wall_elapsed:?}) in {:?}; inventory {:?}, spears {:?}, shortswords {:?}, armor {:?}, arena {:?}, world {:?}, Nemi {:?}, quest_tracking {:?}",
             state.get(),
@@ -670,8 +695,9 @@ fn expired_budget(
     virtual_elapsed: Duration,
     wall_elapsed: Duration,
     wall_backstop: Duration,
+    limit: Duration,
 ) -> Option<&'static str> {
-    if virtual_elapsed >= TIMEOUT {
+    if virtual_elapsed >= limit {
         Some("virtual")
     } else if wall_elapsed >= wall_backstop {
         Some("wall-clock")
@@ -1745,15 +1771,15 @@ mod tests {
         let before = TIMEOUT - Duration::from_nanos(1);
         let wall_backstop = Duration::from_mins(30);
         assert_eq!(
-            expired_budget(before, DEFAULT_WALL_BACKSTOP, wall_backstop),
+            expired_budget(before, DEFAULT_WALL_BACKSTOP, wall_backstop, TIMEOUT),
             None
         );
         assert_eq!(
-            expired_budget(TIMEOUT, TIMEOUT, wall_backstop),
+            expired_budget(TIMEOUT, TIMEOUT, wall_backstop, TIMEOUT),
             Some("virtual")
         );
         assert_eq!(
-            expired_budget(before, wall_backstop, wall_backstop),
+            expired_budget(before, wall_backstop, wall_backstop, TIMEOUT),
             Some("wall-clock")
         );
     }

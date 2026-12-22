@@ -248,11 +248,19 @@ so stamina food never runs out for good.
 ## Character and experience
 
 The Character tab shows your name, profession, every attribute rank,
-your level, and progress toward the next level.
+your level, progress toward the next level, and your banked skill points.
 It is read-only: nothing there spends points.
 Hovering or clicking an attribute, or using Menu Up and Menu Down,
 shows what it governs, its current effects, and what its next rank would do;
 at rank 100 it says the attribute cannot increase further instead.
+Below the attributes, the Orbit graph shows every perk,
+your confirmed ranks, and what the next rank of the selected perk would do.
+Press Menu Right to move keyboard inspection into the graph,
+then use the menu directions to inspect perks
+(Menu Left returns to the attributes),
+or click a perk node directly.
+Selecting a perk shows its permanent attribute requirements,
+any missing skill points, and the neighbours that could connect it.
 New characters start at rank 10; attribute ranks cap at 100.
 Endurance increases stamina and carrying capacity.
 Agility reduces jump and dodge stamina costs and speeds up weapon attacks.
@@ -261,26 +269,62 @@ a tick highlights amber for jump or coral for dodge when stamina is too low for 
 Unspent points stay banked indefinitely and never expire,
 and spending them is never required to sleep, save, load, or continue after death.
 While any are banked, the Character tab reminds you to rest at a bed to spend them
-(unless every attribute is already at maximum rank, when it explains that instead);
+(unless every attribute is already at maximum rank and no skill points remain banked, when it explains that instead);
 that reminder shows even with tutorials turned off.
 Each level gained awards three points immediately as you earn XP.
+Each even level reached also awards one skill point
+(levels 2, 4, 6, and so on),
+kept in a separate skill balance that unspent points join indefinitely —
+skill points never expire and revisiting a level grants nothing more.
 When you level up during play, a banner shows your new level and the points you earned,
 and — while points remain banked — directs you to a bed to spend them,
-naming your total unspent balance when earlier points are still banked;
-it explains the cap instead when every attribute is at maximum rank.
+naming your total unspent balances when earlier points are still banked;
+it explains the cap instead when every attribute is at maximum rank and no skill points remain banked.
+Attribute points and skill points are separate budgets:
+spending one kind never spends the other.
 Choosing **Sleep** or **Sleep and Save** at any eligible bed
 (your starting tent cot, or the crossing inn guest bed once earned)
-opens the allocation screen whenever points are available,
+opens the allocation screen whenever either balance holds points,
 including points from a level earned by resting that night (*Rest Before the Relay*).
-With zero points available, sleep proceeds directly.
+With both balances empty, sleep proceeds directly.
+The screen has **Attributes** and **Skills** tabs:
+switch with Ctrl+Tab or by clicking a tab,
+and Tab cycles focus between the tab bar, the active tab, and the footer buttons.
 On the allocation screen, draft edits preview before-and-after effects without changing your live character until you confirm.
 You can undo individual increases with Menu Left (A by default)
 or by clicking the focused row's `-` button,
-clear every draft change with **Reset All**,
+clear every draft change on both tabs with **Reset All**,
 or choose **Cancel** / Escape to return to the bed menu without sleeping, saving, or spending points.
-**Confirm** applies the draft as it stands (some, all, or none of the balance) and banks any remainder.
-**Spend Later** discards draft edits and continues the chosen sleep with every point banked,
+**Confirm** applies both tabs' drafts together as they stand (some, all, or none of each balance) and banks any remainder.
+**Spend Later** discards both tabs' draft edits and continues the chosen sleep with every point in both balances banked,
 so you can play a no-spending run across multiple levels and checkpoints with **Tutorials** either on or off.
+
+Spending skill points works the same way, one perk rank at a time.
+On the **Skills** tab, select a perk by clicking its node
+or with the menu directions while the graph has focus,
+then buy its next rank with Menu Action or the **Buy Rank** button,
+or undo a rank proposed tonight with Backspace or **Undo Rank**.
+Proposed attribute increases on the **Attributes** tab count immediately
+toward perk requirements on the **Skills** tab that same night —
+for example, raising Charm can open the Surveyor route
+to the Alchemist hybrid between Noncombat and Powers.
+Every edit must leave a valid draft, so the screen rejects edits that would break it
+and names the perk involved:
+lowering an attribute below a proposed perk's minimum,
+or undoing a perk's first proposed rank when that would strand another perk
+with no route back to the free centre.
+Learning a second route to that perk first makes the same undo succeed,
+and **Reset All** restores both tabs to the ranks you started the night with.
+Only tonight's proposals can be undone:
+ranks confirmed on a previous night are permanent
+and cannot be removed at a later bed.
+
+Confirmed perk ranks grant their benefits in play —
+cheaper Powers, extra reach, steadier footing, and the like —
+and some open content only once confirmed:
+Surveyor rank 1 unlocks Nemi's Gelida Survey conversation topic,
+and Gatherer rank 1 unlocks inspecting the survey markings on the Old Relay hatch.
+A perk proposed in tonight's draft unlocks nothing yet.
 A level earned by resting celebrates the same way
 without directing you to rest again,
 since that night already offered the spending.
@@ -289,11 +333,12 @@ and gold sparks rise around your character.
 You earn experience for completing quests and defeating enemies.
 Worms, roaches, and Hushcaps award less experience as you outlevel them,
 and none once you are four levels higher.
-**Sleep and Save** stores your confirmed ranks, remaining banked points, level, and XP in the new checkpoint,
+**Sleep and Save** stores your confirmed attribute and perk ranks, both remaining banked balances, level, and XP in the new checkpoint,
 so both **Load Game** and **Continue** after defeat keep them.
 Ordinary **Sleep** applies confirmed ranks to your live run only
 and leaves any earlier checkpoint untouched,
-so reloading or clicking **Continue** after defeat rolls back to your last **Sleep and Save** checkpoint
+so reloading or clicking **Continue** after defeat rolls back to your last **Sleep and Save** checkpoint —
+including its perk ranks and both balances —
 (or restarts a fresh run if you have not saved at a bed yet).
 
 ## Inventory and carrying weight
