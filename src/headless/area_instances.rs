@@ -6,7 +6,9 @@ use crate::{
     quest::Beacon,
     save::{LiveRestoreMode, capture_area_records},
     storage::{RackDisplay, WeaponRackStorage},
-    world::{AreaInstance, AreaMember, SessionEntity, build_area, own_in_area, remove_area},
+    world::{
+        AreaInstance, AreaMember, AreaMembers, SessionEntity, build_area, own_in_area, remove_area,
+    },
 };
 use bevy::gltf::Gltf;
 
@@ -79,6 +81,14 @@ fn relay_builds_independently_and_owns_detached_children_and_loose_pickups() {
         .id();
     own_in_area(&mut world.commands(), transient, Area::OldRelay);
     world.flush();
+    // A member that leaves before teardown must leave the reverse
+    // collection too, so teardown neither resurrects nor errors on it.
+    assert!(world.despawn(transient));
+    let members = world
+        .get::<AreaMembers>(relay)
+        .expect("the instance tracks its members");
+    assert!(members.iter().any(|member| member == loose));
+    assert!(!members.iter().any(|member| member == transient));
     capture_area_records(world, Area::OldRelay);
     remove_area(world, relay);
     for removed in [relay, child, light, collider, actor, loose, transient] {
