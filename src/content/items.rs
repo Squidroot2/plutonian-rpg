@@ -79,6 +79,10 @@ impl ItemKind {
         ContentId::parse(value).map(Self)
     }
 
+    pub(crate) fn id(self) -> ContentId {
+        self.0
+    }
+
     pub(crate) fn as_str(&self) -> &str {
         self.0.as_str()
     }

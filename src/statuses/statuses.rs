@@ -8,13 +8,14 @@ use crate::{
     GameState,
     combat::{ActorDefeated, CombatSystems, ConfirmedHit, Dead},
     content::{
-        ActorCapability, ActorKind, ContentId, Items, StatusAttackKind, StatusCombinationPolicy,
+        ActorCapability, ActorKind, ContentId, ItemKind, StatusAttackKind, StatusCombinationPolicy,
         StatusDefinition, StatusDirection, StatusEventCondition, StatusGroupDefinition,
         StatusQuantity, StatusReapplicationPolicy, StatusRecipient, StatusStrength,
         StatusTriggerEvent, StatusUnit, Statuses, weapon_attack_kind,
     },
     dialogue::Dialogue,
-    equipment::{Equipment, EquipmentSlot, Handedness, WeaponKind},
+    equipment::{Handedness, WeaponKind},
+    weapon::{Hand, WeaponAttack},
 };
 use bevy::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -481,15 +482,35 @@ impl ActorStatuses {
             .collect()
     }
 
-    /// Combined movement-speed factor from active instances, or neutral
-    /// when idle. Idle actors skip evaluation so per-tick movement queries
-    /// stay allocation-free.
-    pub(crate) fn movement_factor(&self, catalog: &Statuses) -> f64 {
-        if self.instances.is_empty() {
-            return 1.0;
+    /// Combined movement-speed adjustment `(factor, flat_delta)` from
+    /// active instances, or neutral when idle. Allocation-free so
+    /// per-tick movement queries stay off the allocator; the factor
+    /// depends only on clamped magnitudes, never on contributor views.
+    pub(crate) fn movement_adjustment(&self, catalog: &Statuses) -> (f64, f64) {
+        let mut factor = 1.0_f64;
+        let mut flat_delta = 0.0_f64;
+        for group in &catalog.groups {
+            if group.quantity != StatusQuantity::MovementSpeed
+                || !self
+                    .instances
+                    .iter()
+                    .any(|instance| instance.group_id == group.id)
+            {
+                continue;
+            }
+            let raw = group_raw_magnitude(
+                group,
+                self.instances
+                    .iter()
+                    .filter(|instance| instance.group_id == group.id)
+                    .map(|instance| instance.strength.amount),
+            );
+            let clamped = clamp_magnitude(raw, group.min_magnitude, group.max_magnitude);
+            let (value, flat) = group_factor(group, clamped);
+            factor *= value;
+            flat_delta += flat;
         }
-        self.evaluate_quantity(catalog, StatusQuantity::MovementSpeed)
-            .factor
+        (factor, flat_delta)
     }
 
     /// Read-only evaluation of all active instances affecting `quantity`.
@@ -597,16 +618,13 @@ impl ActorStatuses {
     }
 }
 
-fn group_raw_magnitude(group: &StatusGroupDefinition, entries: &[&StatusInstance]) -> f64 {
+fn group_raw_magnitude(group: &StatusGroupDefinition, amounts: impl Iterator<Item = f32>) -> f64 {
     match group.combination {
-        StatusCombinationPolicy::Additive => entries
-            .iter()
-            .map(|inst| f64::from(inst.strength.amount))
-            .sum(),
+        StatusCombinationPolicy::Additive => amounts.map(f64::from).sum(),
         StatusCombinationPolicy::Multiplicative => {
             let mut product = 1.0_f64;
-            for inst in entries {
-                let fraction = f64::from(inst.strength.amount) / 100.0;
+            for amount in amounts {
+                let fraction = f64::from(amount) / 100.0;
                 let individual = match group.direction {
                     StatusDirection::Increase => 1.0 + fraction,
                     StatusDirection::Decrease => (1.0 - fraction).max(0.0),
@@ -618,10 +636,27 @@ fn group_raw_magnitude(group: &StatusGroupDefinition, entries: &[&StatusInstance
                 StatusDirection::Decrease => (1.0 - product) * 100.0,
             }
         }
-        StatusCombinationPolicy::Strongest => entries
-            .iter()
-            .map(|inst| f64::from(inst.strength.amount))
-            .fold(0.0_f64, f64::max),
+        StatusCombinationPolicy::Strongest => amounts.map(f64::from).fold(0.0_f64, f64::max),
+    }
+}
+
+fn group_factor(group: &StatusGroupDefinition, clamped_magnitude: f64) -> (f64, f64) {
+    match group.unit {
+        StatusUnit::Percent => {
+            let fraction = clamped_magnitude / 100.0;
+            let value = match group.direction {
+                StatusDirection::Increase => 1.0 + fraction,
+                StatusDirection::Decrease => (1.0 - fraction).max(0.0),
+            };
+            (value, 0.0)
+        }
+        StatusUnit::Flat => {
+            let delta = match group.direction {
+                StatusDirection::Increase => clamped_magnitude,
+                StatusDirection::Decrease => -clamped_magnitude,
+            };
+            (1.0, delta)
+        }
     }
 }
 
@@ -635,7 +670,9 @@ fn select_capped_contributors<'a>(
     let mut selected = Vec::new();
     for &inst in ordered_entries {
         selected.push(inst);
-        if group_raw_magnitude(group, &selected) + EPSILON >= max_mag {
+        if group_raw_magnitude(group, selected.iter().map(|inst| inst.strength.amount)) + EPSILON
+            >= max_mag
+        {
             break;
         }
     }
@@ -645,7 +682,7 @@ fn select_capped_contributors<'a>(
         index -= 1;
         let removed = selected.remove(index);
         let without = clamp_magnitude(
-            group_raw_magnitude(group, &selected),
+            group_raw_magnitude(group, selected.iter().map(|inst| inst.strength.amount)),
             group.min_magnitude,
             group.max_magnitude,
         );
@@ -663,7 +700,10 @@ fn evaluate_group(
     let mut contributors = Vec::new();
     let mut suppressed = Vec::new();
 
-    let raw_magnitude = group_raw_magnitude(group, ordered_entries);
+    let raw_magnitude = group_raw_magnitude(
+        group,
+        ordered_entries.iter().map(|inst| inst.strength.amount),
+    );
     let clamped_magnitude =
         clamp_magnitude(raw_magnitude, group.min_magnitude, group.max_magnitude);
 
@@ -689,23 +729,7 @@ fn evaluate_group(
             }
         }
     }
-    let (factor, flat_delta) = match group.unit {
-        StatusUnit::Percent => {
-            let fraction = clamped_magnitude / 100.0;
-            let group_factor = match group.direction {
-                StatusDirection::Increase => 1.0 + fraction,
-                StatusDirection::Decrease => (1.0 - fraction).max(0.0),
-            };
-            (group_factor, 0.0)
-        }
-        StatusUnit::Flat => {
-            let delta = match group.direction {
-                StatusDirection::Increase => clamped_magnitude,
-                StatusDirection::Decrease => -clamped_magnitude,
-            };
-            (1.0, delta)
-        }
-    };
+    let (factor, flat_delta) = group_factor(group, clamped_magnitude);
 
     StatusGroupEvaluation {
         group_id: group.id,
@@ -945,36 +969,23 @@ fn clear_defeated_actor_statuses(
     }
 }
 
-/// Grant identity for a routed hit: the item definition behind the swing
-/// distinguishes grants sharing one actor and effect, per the design's
-/// source identity rule.
-fn grant_id_for(weapon_kind: WeaponKind) -> ContentId {
-    ContentId::new(match weapon_kind {
-        WeaponKind::Spear => "spear",
-        WeaponKind::Staff => "staff",
-        WeaponKind::Shortsword => "shortsword",
-        WeaponKind::Musket => "musket",
-        WeaponKind::Pistol => "pistol",
-    })
-}
-
-/// Facts of the attack behind a confirmed hit, read from the attacker's
-/// equipped weapon. Weaponless sources (bites, fists) carry no facts and
-/// route nothing. Full swing provenance for perk triggers is #804.
-fn confirmed_hit_facts(
-    items: &Items,
-    equipment: Option<&Equipment>,
-) -> Option<(WeaponKind, ConfirmedEventFacts)> {
-    let equipment = equipment?;
-    for slot in EquipmentSlot::HANDS {
-        let Some(item) = equipment.get(slot) else {
+/// Facts of the swing behind a confirmed hit, taken from the attacker's
+/// in-progress swings: the swing that produced the hit, captured when it
+/// began. A hit with no weapon swing (projectile, Power, bite, fist)
+/// carries no facts and routes nothing, so later equipment changes
+/// cannot alter a grant. Full per-hand provenance for perk triggers
+/// is #804.
+fn confirmed_hit_facts(attacks: Option<&WeaponAttack>) -> Option<(ItemKind, ConfirmedEventFacts)> {
+    let attacks = attacks?;
+    for hand in [Hand::Main, Hand::Off] {
+        let Some(swing) = attacks.current(hand) else {
             continue;
         };
-        let Some((weapon_kind, _)) = items[item].attack() else {
+        let (Some(item), Some(weapon_kind)) = (swing.item(), swing.weapon()) else {
             continue;
         };
         return Some((
-            weapon_kind,
+            item,
             ConfirmedEventFacts::Hit {
                 attack_kind: weapon_attack_kind(weapon_kind),
                 weapon_handedness: weapon_kind.handedness(),
@@ -992,19 +1003,16 @@ fn confirmed_hit_facts(
 /// carry their own provenance and later actions see grants immediately.
 fn route_confirmed_hits(
     catalog: Option<Res<Statuses>>,
-    items: Option<Res<Items>>,
-    equipment: Query<&Equipment>,
+    attacks: Query<&WeaponAttack>,
     mut hits: MessageReader<ConfirmedHit>,
     mut events: MessageWriter<ConfirmedStatusEvent>,
 ) {
-    let (Some(catalog), Some(items)) = (catalog, items) else {
+    let Some(catalog) = catalog else {
         hits.read().for_each(drop);
         return;
     };
     for hit in hits.read() {
-        let Some((weapon_kind, facts)) =
-            confirmed_hit_facts(&items, equipment.get(hit.source).ok())
-        else {
+        let Some((item, facts)) = confirmed_hit_facts(attacks.get(hit.source).ok()) else {
             continue;
         };
         let candidates: Vec<StatusGrantCandidate> = catalog
@@ -1018,7 +1026,9 @@ fn route_confirmed_hits(
             })
             .map(|definition| StatusGrantCandidate {
                 effect_id: definition.id,
-                grant_id: grant_id_for(weapon_kind),
+                // The item definition behind the swing, not just its kind,
+                // distinguishes grants sharing one actor and effect.
+                grant_id: item.id(),
             })
             .collect();
         if candidates.is_empty() {

@@ -1248,6 +1248,8 @@ fn spawn_villager(
         WeaponStance::Holstered,
         WeaponAttack::default(),
         NpcGait::default(),
+        StatusProfile::new(ActorKind::Npc, [ActorCapability::Movement]),
+        ActorStatuses::default(),
         Name::new(villager.name),
         Transform::from_xyz(villager.side * 2.38, 0.0, -0.2)
             .with_scale(Vec3::splat(villager.scale)),

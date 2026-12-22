@@ -320,11 +320,11 @@ pub(crate) fn move_fleeing_actors(
             continue;
         };
         let speed = limits.ground_speed(bag.carried_weight_hg(equipment, &items), speed);
-        let factor = match (catalog.as_deref(), statuses) {
-            (Some(catalog), Some(statuses)) => statuses.movement_factor(catalog),
-            _ => 1.0,
+        let (factor, flat_delta) = match (catalog.as_deref(), statuses) {
+            (Some(catalog), Some(statuses)) => statuses.movement_adjustment(catalog),
+            _ => (1.0, 0.0),
         };
-        let speed = crate::enemy::effective_ground_speed(speed, factor);
+        let speed = crate::enemy::effective_ground_speed(speed, factor, flat_delta);
         if speed == 0.0 {
             gait.set_if_neq(next_gait);
             continue;
@@ -381,9 +381,15 @@ pub(crate) fn move_fleeing_actors(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
+
     use crate::{
         combat::{CombatPlugin, Health, Hit},
+        content::{ActorCapability, ActorKind, ContentId, ItemKind, test_items, test_statuses},
         quest::{LAST_LIGHT, QuestStatus, test_journal},
+        statuses::{ActorStatuses, StatusProfile, StatusesPlugin},
+        test_app::{base_app, finish_app, spawn_static_floor},
+        weapon::{Hand, WeaponAttack},
     };
     use bevy::state::app::StatesPlugin;
 
@@ -453,5 +459,142 @@ mod tests {
         app.update();
         assert!(app.world().get::<Dead>(keeper).is_some());
         assert!(app.world().get::<Collider>(keeper).is_none());
+    }
+
+    fn flee_app(armed: bool) -> (App, Entity, Entity) {
+        let mut app = base_app(Duration::from_millis(20));
+        app.add_plugins((CombatPlugin, StatusesPlugin, NemiPlugin))
+            .insert_resource(Time::<Fixed>::from_duration(Duration::from_millis(20)))
+            .insert_resource(test_statuses().clone())
+            .insert_resource(test_journal())
+            .init_resource::<Dialogue>();
+        finish_app(&mut app, 0);
+        spawn_static_floor(&mut app);
+        let mut equipment = Equipment::default();
+        let mut swings = WeaponAttack::default();
+        if armed {
+            let mut bag = Inventory::default();
+            assert!(bag.add(ItemKind::FieldSpear, 1, test_items()));
+            equipment
+                .equip(&mut bag, ItemKind::FieldSpear, 10, 5, test_items())
+                .expect("fixture spear must equip");
+            swings.begin(Hand::Main, &equipment, test_items(), None, false);
+        } else {
+            swings.begin_fist(Hand::Main, &equipment);
+        }
+        let player = app
+            .world_mut()
+            .spawn((
+                Player::default(),
+                Health::new(100.0),
+                StatusProfile::new(
+                    ActorKind::Player,
+                    [ActorCapability::Movement, ActorCapability::MeleeAttack],
+                ),
+                ActorStatuses::default(),
+                Transform::from_xyz(0.0, GROUND_OFFSET, 0.0),
+                equipment,
+                swings,
+            ))
+            .id();
+        let mut keeper = app.world_mut().spawn((
+            Nemi,
+            Health::new(1_000.0),
+            StatusProfile::new(ActorKind::Npc, [ActorCapability::Movement]),
+            ActorStatuses::default(),
+            Transform::from_xyz(0.0, GROUND_OFFSET, 1.5),
+            Collider::capsule(0.38, 1.3),
+            RigidBody::Kinematic,
+            CustomPositionIntegration,
+        ));
+        keeper.insert((
+            NpcGait::default(),
+            CarryLimits::default(),
+            crate::inventory::Inventory::<ItemKind>::default(),
+            Equipment::<ItemKind>::default(),
+        ));
+        let keeper = keeper.id();
+        (app, player, keeper)
+    }
+
+    fn flee_travel(app: &mut App, keeper: Entity, seconds: f64) -> f32 {
+        let start = app
+            .world()
+            .get::<Transform>(keeper)
+            .expect("keeper has a transform")
+            .translation;
+        let ticks = u64::try_from(Duration::from_secs_f64(seconds).as_millis() / u128::from(20u32))
+            .expect("test step count fits in u64");
+        for _ in 0..ticks {
+            app.update();
+        }
+        let end = app
+            .world()
+            .get::<Transform>(keeper)
+            .expect("keeper has a transform")
+            .translation;
+        (end - start).xz().length()
+    }
+
+    #[test]
+    fn fleeing_keeper_is_slowed_by_a_confirmed_spear_hit() {
+        let definition = test_statuses()
+            .get(ContentId::new("timed_movement_slow"))
+            .expect("shipped slow definition");
+        let single = 1.0 - f64::from(definition.strength.amount) / 100.0;
+
+        let (mut slowed_app, player, keeper) = flee_app(true);
+        slowed_app.world_mut().write_message(Hit {
+            source: player,
+            target: keeper,
+            damage: 1,
+            contact: None,
+        });
+        slowed_app.update();
+        assert!(
+            !slowed_app
+                .world()
+                .get::<FleeState>(keeper)
+                .expect("keeper flee state")
+                .can_talk(),
+            "a confirmed player hit must send the keeper fleeing"
+        );
+        assert_eq!(
+            slowed_app
+                .world()
+                .get::<ActorStatuses>(keeper)
+                .expect("keeper statuses")
+                .instances()
+                .len(),
+            1,
+            "the spear hit must admit the slow"
+        );
+        let slowed = flee_travel(&mut slowed_app, keeper, 1.0);
+
+        let (mut plain_app, player, keeper) = flee_app(false);
+        plain_app.world_mut().write_message(Hit {
+            source: player,
+            target: keeper,
+            damage: 1,
+            contact: None,
+        });
+        plain_app.update();
+        assert!(
+            plain_app
+                .world()
+                .get::<ActorStatuses>(keeper)
+                .expect("keeper statuses")
+                .instances()
+                .is_empty(),
+            "an unarmed hit must admit no slow"
+        );
+        let ordinary = flee_travel(&mut plain_app, keeper, 1.0);
+
+        assert!(ordinary > 3.0, "keeper must actually flee: {ordinary}");
+        let ratio = f64::from(slowed / ordinary);
+        assert!(
+            (ratio - single).abs() < 0.1,
+            "flee travel ratio {ratio:.2} must track the slow factor {single:.2}"
+        );
     }
 }

@@ -353,14 +353,19 @@ impl GroundMovement {
 pub(crate) const MIN_GROUND_SPEED_MPS: f32 = 0.5;
 
 /// Effective ground speed for a baseline already carrying permanent
-/// modifiers, scaled by the evaluated temporary-status factor. The
+/// modifiers, scaled by the evaluated temporary-status adjustment. The
 /// movement minimum floors large reductions without lifting a baseline
-/// restriction (including zero) or a naturally slower gait.
-pub(crate) fn effective_ground_speed(baseline_mps: f32, factor: f64) -> f32 {
-    let scaled = baseline_mps
+/// restriction (including zero) or a naturally slower gait; speeds
+/// never go negative.
+pub(crate) fn effective_ground_speed(baseline_mps: f32, factor: f64, flat_delta_mps: f64) -> f32 {
+    let scaled = (baseline_mps
         * factor
             .checked_as::<f32>()
-            .expect("catalog-bounded movement factors fit in f32");
+            .expect("catalog-bounded movement factors fit in f32")
+        + flat_delta_mps
+            .checked_as::<f32>()
+            .expect("catalog-bounded movement adjustments fit in f32"))
+    .max(0.0);
     if baseline_mps <= MIN_GROUND_SPEED_MPS {
         scaled
     } else {
@@ -1073,11 +1078,11 @@ pub(crate) fn move_ground_enemies(
         transform.rotation = transform
             .rotation
             .slerp(ground_heading(toward), (motion.turn_speed * delta).min(1.0));
-        let factor = match (catalog.as_deref(), statuses) {
-            (Some(catalog), Some(statuses)) => statuses.movement_factor(catalog),
-            _ => 1.0,
+        let (factor, flat_delta) = match (catalog.as_deref(), statuses) {
+            (Some(catalog), Some(statuses)) => statuses.movement_adjustment(catalog),
+            _ => (1.0, 0.0),
         };
-        let speed = effective_ground_speed(motion.speed, factor);
+        let speed = effective_ground_speed(motion.speed, factor, flat_delta);
         let velocity = toward.clamp_length_max(speed * delta) / delta;
         let proposed = position + velocity * delta;
         if motion.step_height(&spatial, &support, proposed).is_none() {
@@ -1274,6 +1279,7 @@ pub(crate) mod tests {
         statuses::StatusesPlugin,
         test_app::{base_app, finish_app, spawn_static_floor},
         ui::death_screen::request_game_over,
+        weapon::{Hand, WeaponAttack},
         world::WorldLayout,
         worm::{GROUND_OFFSET, Worm},
     };
@@ -1928,6 +1934,17 @@ pub(crate) mod tests {
 
     fn attacker(app: &mut App, item: Option<ItemKind>) -> Entity {
         let equipment = item.map_or_else(Equipment::default, equipped);
+        // The swing stands in for the strike that produced the test hits:
+        // routing reads facts from the attacker's in-progress swing.
+        let mut swings = WeaponAttack::default();
+        match item {
+            Some(_) => {
+                swings.begin(Hand::Main, &equipment, test_items(), None, false);
+            }
+            None => {
+                swings.begin_fist(Hand::Main, &equipment);
+            }
+        }
         app.world_mut()
             .spawn((
                 Health::new(100.0),
@@ -1942,6 +1959,7 @@ pub(crate) mod tests {
                 ),
                 ActorStatuses::default(),
                 equipment,
+                swings,
             ))
             .id()
     }
@@ -2044,19 +2062,23 @@ pub(crate) mod tests {
     #[test]
     fn effective_ground_speed_floors_slows_without_lifting_restrictions() {
         let min = MIN_GROUND_SPEED_MPS;
+        let flat_min = f64::from(min);
         let cases = [
-            (0.0, 0.5, 0.0),
-            (4.0 * min, 1.0, 4.0 * min),
-            (4.0 * min, 0.05, min),
-            (4.0 * min, 0.5, 2.0 * min),
-            (0.6 * min, 0.5, 0.3 * min),
-            (6.0 * min, 2.0, 12.0 * min),
+            (0.0, 0.5, 0.0, 0.0),
+            (4.0 * min, 1.0, 0.0, 4.0 * min),
+            (4.0 * min, 0.05, 0.0, min),
+            (4.0 * min, 0.5, 0.0, 2.0 * min),
+            (0.6 * min, 0.5, 0.0, 0.3 * min),
+            (6.0 * min, 2.0, 0.0, 12.0 * min),
+            (4.0 * min, 1.0, -3.0 * flat_min, min),
+            (4.0 * min, 1.0, -flat_min, 3.0 * min),
+            (0.6 * min, 1.0, -flat_min, 0.0),
         ];
-        for (baseline, factor, expected) in cases {
-            let got = effective_ground_speed(baseline, factor);
+        for (baseline, factor, flat, expected) in cases {
+            let got = effective_ground_speed(baseline, factor, flat);
             assert!(
                 (got - expected).abs() < 1e-6,
-                "baseline {baseline} factor {factor}: expected {expected}, got {got}"
+                "baseline {baseline} factor {factor} flat {flat}: expected {expected}, got {got}"
             );
         }
     }
@@ -2074,7 +2096,7 @@ pub(crate) mod tests {
 
         strike(&mut app, first, npc, 1);
         assert_eq!(statuses_of(&app, npc).instances().len(), 1);
-        assert!((statuses_of(&app, npc).movement_factor(&catalog) - single).abs() < 1e-9);
+        assert!((statuses_of(&app, npc).movement_adjustment(&catalog).0 - single).abs() < 1e-9);
         let (slowed, ordinary) = travel_both(&mut app, 1.0, npc, control);
         assert_travel_ratio("single slow", slowed, ordinary, single);
 
@@ -2257,5 +2279,43 @@ pub(crate) mod tests {
         assert!(statuses_of(&app, enemy).instances().is_empty());
         let (enemy_delta, npc_delta) = travel_both(&mut app, 1.0, enemy, npc);
         assert_travel_ratio("npc slowed", npc_delta, enemy_delta, single);
+    }
+
+    #[test]
+    fn pistol_hit_with_a_melee_weapon_in_hand_produces_no_slow() {
+        // Regression: hit facts must come from the swing that struck, never
+        // from whatever melee weapon happens to be equipped.
+        let (catalog, ..) = slow_fixture();
+        let mut app = slow_app(catalog.clone());
+        let caps = [ActorCapability::Movement];
+        let victim = walker(&mut app, ActorKind::Npc, &caps, false, 0.0, 1.0);
+        let mut equipment = Equipment::default();
+        let mut bag = Inventory::default();
+        assert!(
+            bag.add(ItemKind::Shortsword, 1, test_items())
+                && bag.add(ItemKind::ScatterPistol, 1, test_items())
+        );
+        equipment
+            .equip(&mut bag, ItemKind::Shortsword, 10, 5, test_items())
+            .expect("main-hand melee must equip");
+        equipment
+            .equip(&mut bag, ItemKind::ScatterPistol, 10, 5, test_items())
+            .expect("off-hand pistol must equip");
+        let shooter = app
+            .world_mut()
+            .spawn((
+                Health::new(100.0),
+                StatusProfile::new(ActorKind::Player, caps),
+                ActorStatuses::default(),
+                equipment,
+                WeaponAttack::default(),
+            ))
+            .id();
+        strike(&mut app, shooter, victim, 1);
+        assert!(
+            statuses_of(&app, victim).instances().is_empty(),
+            "a pistol hit must not borrow the equipped melee weapon's facts"
+        );
+        assert!((statuses_of(&app, victim).movement_adjustment(&catalog).0 - 1.0).abs() < 1e-9);
     }
 }
