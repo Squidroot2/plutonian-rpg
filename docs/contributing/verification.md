@@ -54,7 +54,8 @@ Run the same pinned checks locally with
 or by installing the pinned version
 (`python3 -m pip install ruff==0.17.7`).
 Pyright 1.1.414 in basic mode type-checks the non-Blender Python
-(`scripts/saves/`, `scripts/ui/`, and `scripts/trace_summary.py`)
+(`scripts/package_game.py`, `scripts/test_package_game.py`,
+`scripts/saves/`, `scripts/ui/`, and `scripts/trace_summary.py`)
 in CI,
 configured in the same `pyproject.toml`
 under target Python 3.12.
