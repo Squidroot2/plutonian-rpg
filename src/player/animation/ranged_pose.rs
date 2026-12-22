@@ -187,7 +187,7 @@ impl RangedPose {
         cycle: Option<&RangedCycle>,
         aiming: bool,
         block: Option<crate::blocking::BlockStance>,
-        cast: Option<CastCycle>,
+        cast: Option<&CastCycle>,
     ) -> Option<Self> {
         if let Some((elapsed, duration)) = cast.and_then(|cycle| cycle.progress()) {
             return (hand == Hand::Main).then(|| {

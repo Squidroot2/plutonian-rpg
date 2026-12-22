@@ -8,11 +8,12 @@ use super::{
 use crate::{
     attributes::PowerStrengthMultiplier,
     combat::Dead,
-    content::{ContentId, PowerDefinition, PowerTargeting, Powers},
+    content::{ContentId, PowerDefinition, PowerTargeting, Powers, Statuses},
     controls::Keybinds,
     player::Player,
-    powers::{KnownPowers, SelectPower, effective_power_cost, power_cast_context},
+    powers::{KnownPowers, SelectPower, power_cast_context, quote_power_cost},
     skills::SkillModifiers,
+    statuses::ActorStatuses,
 };
 use bevy::{prelude::*, ui::UiGlobalTransform};
 use std::ops::Bound::{Excluded, Unbounded};
@@ -29,12 +30,14 @@ pub(super) fn spawn(page: &mut ChildSpawnerCommands) {
 
 pub(super) fn refresh(
     powers: Option<Res<Powers>>,
+    catalog: Option<Res<Statuses>>,
     player: Query<
         (
             Ref<KnownPowers>,
             Ref<PowerStrengthMultiplier>,
             &Player,
             Option<Ref<SkillModifiers>>,
+            Option<Ref<ActorStatuses>>,
         ),
         With<Player>,
     >,
@@ -44,13 +47,17 @@ pub(super) fn refresh(
     mut commands: Commands,
     mut last_stationary: Local<Option<bool>>,
 ) {
-    let (Some(powers), Ok((known, multiplier, caster, modifiers))) = (powers, player.single())
+    let (Some(powers), Ok((known, multiplier, caster, modifiers, statuses))) =
+        (powers, player.single())
     else {
         return;
     };
     let modifiers_changed = modifiers
         .as_ref()
         .is_some_and(|modifiers| modifiers.is_changed());
+    let statuses_changed = statuses
+        .as_ref()
+        .is_some_and(|statuses| statuses.is_changed());
     let context = power_cast_context(caster);
     // Key the rebuild on the stationary bit itself, not the `Player`
     // change tick: movement writes `Player` every fixed tick, so that
@@ -58,11 +65,14 @@ pub(super) fn refresh(
     let stationary_changed = last_stationary.is_none_or(|previous| previous != context.stationary);
     *last_stationary = Some(context.stationary);
     let (list, children) = *list;
+    let catalog_changed = catalog.as_ref().is_some_and(|catalog| catalog.is_changed());
     if children.is_some()
         && !(known.is_changed()
             || multiplier.is_changed()
             || powers.is_changed()
+            || catalog_changed
             || stationary_changed
+            || statuses_changed
             || modifiers_changed)
     {
         return;
@@ -79,7 +89,14 @@ pub(super) fn refresh(
         for (row, children, mut background) in &mut rows {
             if let (Ok(power), Ok(mut label)) = (powers.get(row.0), labels.get_mut(children[0])) {
                 let active = known.active() == Some(row.0);
-                let cost = effective_power_cost(power, modifiers.as_deref(), &context);
+                let cost = quote_power_cost(
+                    power,
+                    modifiers.as_deref(),
+                    &context,
+                    statuses.as_deref(),
+                    catalog.as_deref(),
+                )
+                .cost;
                 background.set_if_neq(row_background(active));
                 label.set_if_neq(row_text(power, *multiplier, cost, active));
             }
@@ -101,7 +118,14 @@ pub(super) fn refresh(
         }
         for power in definitions {
             let active = known.active() == Some(power.id);
-            let cost = effective_power_cost(power, modifiers.as_deref(), &context);
+            let cost = quote_power_cost(
+                power,
+                modifiers.as_deref(),
+                &context,
+                statuses.as_deref(),
+                catalog.as_deref(),
+            )
+            .cost;
             list.spawn((PowerRow(power.id), button()))
                 .insert(row_background(active))
                 .observe(select)
@@ -185,13 +209,14 @@ mod tests {
         combat::{CombatPlugin, Uumma},
         content::{
             ModifierPolicy, SkillBuilder, SkillCondition, SkillModifierTarget, SkillsBuilder,
-            test_conditional_modifier, test_requirement,
+            test_conditional_modifier, test_requirement, test_statuses,
         },
         dialogue::Dialogue,
         interaction::pointer_click,
         player::{MovementInput, PlayerWorldExt as _},
         powers::{CastCycle, PowersPlugin},
         skills::{SkillContext, SkillModifiers, SkillRanks},
+        statuses::{ActorStatuses, StatusSourceKey},
         test_app::{base_app, finish_app},
         ui::{
             StatusBar, StatusBarKind,
@@ -440,6 +465,51 @@ mod tests {
             moving.contains(&format!("Uumma cost: {base}    ")),
             "moving row must display the catalog cost: {moving}"
         );
+
+        // A temporary status discount reprices the same row through the
+        // same quote, without the menu preview spending the charge.
+        let catalog = test_statuses().clone();
+        let discount = catalog
+            .get(ContentId::new("next_cast_discount"))
+            .expect("shipped discount");
+        let amount = f64::from(discount.strength.amount);
+        let status_price = base * (1.0 - amount / 100.0);
+        app.insert_resource(catalog.clone());
+        let player = app.world().player_entity();
+        app.world_mut()
+            .entity_mut(player)
+            .insert(ActorStatuses::default());
+        let instance = {
+            let group = catalog.group(discount.group).expect("discount group");
+            app.world_mut()
+                .get_mut::<ActorStatuses>(player)
+                .expect("player statuses")
+                .admit(
+                    discount,
+                    group,
+                    StatusSourceKey {
+                        effect_id: discount.id,
+                        grant_id: ContentId::new("test_grant"),
+                        source_actor: player,
+                    },
+                )
+                .expect("test grant admitted")
+        };
+        app.update();
+        let (_, status_text, _) = row(&mut app, HEAL);
+        assert!(
+            status_text.contains(&format!("Uumma cost: {status_price}")),
+            "row must display the status-discounted cost {status_price}: {status_text}"
+        );
+        app.update();
+        let live = app
+            .world()
+            .get::<ActorStatuses>(player)
+            .expect("player statuses")
+            .instance(instance)
+            .expect("discount live");
+        assert_eq!(live.reserved_uses, 0, "menu previews reserve nothing");
+        assert_eq!(live.remaining_uses, discount.uses);
     }
 
     fn uumma_fill(app: &mut App) -> f32 {

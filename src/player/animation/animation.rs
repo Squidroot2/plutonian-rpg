@@ -814,7 +814,7 @@ pub(crate) fn animate(
                 cycle,
                 aiming_ranged,
                 block.copied(),
-                cast_cycle.copied(),
+                cast_cycle,
             )
         });
         if per_hand_swings

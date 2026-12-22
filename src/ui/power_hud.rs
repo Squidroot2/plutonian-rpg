@@ -7,13 +7,14 @@ use super::{
 use crate::{
     GameState,
     combat::{CombatSystems, Dead, Uumma},
-    content::{ContentId, Powers},
+    content::{ContentId, Powers, Statuses},
     dialogue::Dialogue,
     interaction::InteractionSystems,
     player::Player,
-    powers::{KnownPowers, effective_power_cost, power_cast_context},
+    powers::{KnownPowers, power_cast_context, quote_power_cost},
     save::BedSaveSet,
     skills::{SkillContext, SkillModifiers},
+    statuses::ActorStatuses,
 };
 use bevy::prelude::*;
 use std::collections::BTreeMap;
@@ -54,15 +55,18 @@ pub(crate) enum PowerHudView {
 
 /// Resolve what the active Power HUD should display from the player's state.
 ///
-/// Affordability compares current Uumma against the same effective price
-/// a cast would quote under `context`, never the bare catalog cost, so the
-/// icon greys out exactly when starting a cast would refuse for cost.
+/// Affordability compares current Uumma against the same read-only quote
+/// a cast would start from under `context`, never the bare catalog cost,
+/// so the icon greys out exactly when starting a cast would refuse for
+/// cost. Asking repeatedly spends and reserves nothing.
 pub(crate) fn resolve_hud_view(
     known: &KnownPowers,
     uumma: &Uumma,
     powers: &Powers,
     modifiers: Option<&SkillModifiers>,
     context: &SkillContext,
+    statuses: Option<&ActorStatuses>,
+    catalog: Option<&Statuses>,
 ) -> PowerHudView {
     let Some(power) = known.active() else {
         return PowerHudView::Hidden;
@@ -70,7 +74,8 @@ pub(crate) fn resolve_hud_view(
     let Ok(definition) = powers.get(power) else {
         return PowerHudView::Hidden;
     };
-    let affordable = uumma.current() >= effective_power_cost(definition, modifiers, context);
+    let quote = quote_power_cost(definition, modifiers, context, statuses, catalog);
+    let affordable = uumma.current() >= quote.cost;
     PowerHudView::Visible { power, affordable }
 }
 
@@ -174,11 +179,18 @@ fn setup(mut commands: Commands, assets: Option<Res<AssetServer>>) {
 fn refresh(
     state: Res<State<GameState>>,
     powers: Option<Res<Powers>>,
+    catalog: Option<Res<Statuses>>,
     menu: Res<PlayerMenu>,
     dialogue: Res<Dialogue>,
     icons: Res<PowerIconAssets>,
     player: Query<
-        (&KnownPowers, &Uumma, &Player, Option<&SkillModifiers>),
+        (
+            &KnownPowers,
+            &Uumma,
+            &Player,
+            Option<&SkillModifiers>,
+            Option<&ActorStatuses>,
+        ),
         (With<Player>, Without<Dead>),
     >,
     slot: Single<
@@ -194,8 +206,16 @@ fn refresh(
         .filter(|_| playing)
         .map_or(
             PowerHudView::Hidden,
-            |(powers, (known, uumma, player, modifiers))| {
-                resolve_hud_view(known, uumma, powers, modifiers, &power_cast_context(player))
+            |(powers, (known, uumma, player, modifiers, statuses))| {
+                resolve_hud_view(
+                    known,
+                    uumma,
+                    powers,
+                    modifiers,
+                    &power_cast_context(player),
+                    statuses,
+                    catalog.as_deref(),
+                )
             },
         );
 
@@ -249,9 +269,10 @@ mod tests {
         attributes::AttributeId,
         content::{
             ModifierPolicy, SkillBuilder, SkillCondition, SkillModifierTarget, SkillsBuilder,
-            test_conditional_modifier, test_powers, test_requirement,
+            test_conditional_modifier, test_powers, test_requirement, test_statuses,
         },
         skills::SkillRanks,
+        statuses::{ActorStatuses, StatusSourceKey},
         test_app::{base_app, finish_app},
         ui::menu_ui::MenuTab,
     };
@@ -371,7 +392,15 @@ mod tests {
         let mut uumma = Uumma::new(heal_cost + 20.0, 1.0);
         uumma.spend(20.0);
         assert_eq!(
-            resolve_hud_view(&known, &uumma, powers, None, &SkillContext::default()),
+            resolve_hud_view(
+                &known,
+                &uumma,
+                powers,
+                None,
+                &SkillContext::default(),
+                None,
+                None
+            ),
             PowerHudView::Visible {
                 power: HEAL,
                 affordable: true,
@@ -379,7 +408,15 @@ mod tests {
         );
         uumma.spend(0.01);
         assert_eq!(
-            resolve_hud_view(&known, &uumma, powers, None, &SkillContext::default()),
+            resolve_hud_view(
+                &known,
+                &uumma,
+                powers,
+                None,
+                &SkillContext::default(),
+                None,
+                None
+            ),
             PowerHudView::Visible {
                 power: HEAL,
                 affordable: false,
@@ -429,25 +466,95 @@ mod tests {
         // stationary, unaffordable at catalog cost or once moving.
         let uumma = Uumma::new(effective, 1.0);
         assert_eq!(
-            resolve_hud_view(&known, &uumma, powers, Some(&modifiers), &stationary),
+            resolve_hud_view(
+                &known,
+                &uumma,
+                powers,
+                Some(&modifiers),
+                &stationary,
+                None,
+                None
+            ),
             PowerHudView::Visible {
                 power: HEAL,
                 affordable: true,
             }
         );
         assert_eq!(
-            resolve_hud_view(&known, &uumma, powers, None, &stationary),
+            resolve_hud_view(&known, &uumma, powers, None, &stationary, None, None),
             PowerHudView::Visible {
                 power: HEAL,
                 affordable: false,
             }
         );
         assert_eq!(
-            resolve_hud_view(&known, &uumma, powers, Some(&modifiers), &moving),
+            resolve_hud_view(
+                &known,
+                &uumma,
+                powers,
+                Some(&modifiers),
+                &moving,
+                None,
+                None
+            ),
             PowerHudView::Visible {
                 power: HEAL,
                 affordable: false,
             }
         );
+    }
+
+    #[test]
+    fn affordability_uses_a_status_discount_without_spending_it() {
+        let powers = test_powers();
+        let catalog = test_statuses();
+        let base = f64::from(powers.get(HEAL).expect("heal").cost);
+        let discount = catalog
+            .get(ContentId::new("next_cast_discount"))
+            .expect("shipped discount");
+        let group = catalog.group(discount.group).expect("discount group");
+        let amount = f64::from(discount.strength.amount);
+        let discounted = base * (1.0 - amount / 100.0);
+        assert!(discounted < base, "fixture must discount the price");
+
+        let mut statuses = ActorStatuses::default();
+        let source = Entity::from_bits(1);
+        let instance = statuses
+            .admit(
+                discount,
+                group,
+                StatusSourceKey {
+                    effect_id: discount.id,
+                    grant_id: ContentId::new("test_grant"),
+                    source_actor: source,
+                },
+            )
+            .expect("test grant admitted");
+
+        let mut known = KnownPowers::default();
+        known.learn(HEAL);
+        known.set_active(Some(HEAL)).expect("heal active");
+        let uumma = Uumma::new(discounted, 1.0);
+        for _ in 0..2 {
+            assert_eq!(
+                resolve_hud_view(
+                    &known,
+                    &uumma,
+                    powers,
+                    None,
+                    &SkillContext::default(),
+                    Some(&statuses),
+                    Some(catalog),
+                ),
+                PowerHudView::Visible {
+                    power: HEAL,
+                    affordable: true,
+                },
+                "exactly the discounted price is affordable"
+            );
+        }
+        let live = statuses.instance(instance).expect("discount live");
+        assert_eq!(live.reserved_uses, 0, "HUD previews reserve nothing");
+        assert_eq!(live.remaining_uses, discount.uses);
     }
 }

@@ -1,7 +1,10 @@
 use crate::{
     attributes::{AttributeId, AttributeRanks},
     camera::Orbit,
-    content::{BackgroundId, Backgrounds, Items, NpcId, Npcs, Powers, Recipes, Skills},
+    content::{
+        ActorCapability, ActorKind, BackgroundId, Backgrounds, Items, NpcId, Npcs, Powers, Recipes,
+        Skills,
+    },
     equipment::bind_equipment_attachments,
     experience::Experience,
     interaction::Target,
@@ -15,6 +18,7 @@ use crate::{
     quest::Beacon,
     save::{CheckpointBed, CheckpointOrigin, RunSave, STARTING_TENT_BED, checkpoint_origin},
     skills::SkillRanks,
+    statuses::{ActorStatuses, StatusProfile},
 };
 use avian3d::prelude::*;
 use bevy::{gltf::Gltf, prelude::*};
@@ -490,6 +494,18 @@ fn spawn_player(
         loadout,
         (known_powers, equipped_consumable, known_recipes),
         discovered_locations,
+    ));
+    player.insert((
+        StatusProfile::new(
+            ActorKind::Player,
+            [
+                ActorCapability::Movement,
+                ActorCapability::Casting,
+                ActorCapability::MeleeAttack,
+                ActorCapability::RangedAttack,
+            ],
+        ),
+        ActorStatuses::default(),
     ));
     if start_holstered {
         player.insert(crate::weapon::WeaponStance::Holstered);

@@ -15,13 +15,17 @@ use crate::{
     camera::FollowCamera,
     combat::{Dead, Health, Uumma},
     consumables::DrinkCycle,
-    content::{ContentId, PowerDefinition, PowerTargeting, Powers, SkillModifierTarget},
+    content::{
+        ContentId, PowerDefinition, PowerTargeting, Powers, SkillModifierTarget, StatusQuantity,
+        Statuses,
+    },
     controls::{Control, Keybinds},
     dialogue::Dialogue,
     enemy::no_dialogue,
     player::{Dodge, MovementInput, Player, Stamina},
     ranged::{Aiming, RangedCycle, spawn_power_projectile},
     skills::{SkillContext, SkillModifiers},
+    statuses::{ActorStatuses, StatusInstanceId, StatusQuantityEvaluation},
     ui::menu_ui::PlayerMenu,
     weapon::WeaponAttack,
 };
@@ -86,10 +90,13 @@ impl KnownPowers {
 /// The in-progress Power cast on the player.
 ///
 /// `cost` is the effective price quoted when the cast started (see
-/// [`effective_power_cost`]). It is carried unchanged through the cast, so
+/// [`quote_power_cost`]). It is carried unchanged through the cast, so
 /// a condition or modifier that changes mid-cast cannot change what a
 /// successful completion pays, and a cancelled cast pays nothing.
-#[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
+/// `status_uses` are the limited status uses that quote reserved at cast
+/// start; they are released on cancellation and committed only together
+/// with a successful payment.
+#[derive(Component, Clone, Debug, Default, PartialEq)]
 pub(crate) enum CastCycle {
     #[default]
     Idle,
@@ -98,27 +105,96 @@ pub(crate) enum CastCycle {
         elapsed: f32,
         duration: f32,
         cost: f64,
+        status_uses: Vec<StatusInstanceId>,
     },
 }
 
-/// The one effective Uumma price of `definition` under the caster's
-/// confirmed passive [`SkillModifiers`] and the action facts in `context`.
+/// One read-only quoted Power price and the limited status uses behind it.
+///
+/// `status_uses` holds every limited-use contributor the quote depends on,
+/// in grant order, each at most once. Timed contributors with no use
+/// budget affect `cost` but appear nowhere, because there is nothing to
+/// reserve or spend for them.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct PowerCostQuote {
+    pub(crate) cost: f64,
+    pub(crate) status_uses: Vec<StatusInstanceId>,
+}
+
+/// Final quoted costs closer than this are the same price.
+const POWER_COST_EPSILON: f64 = 1e-12;
+
+/// The one effective Uumma price of `definition` for a caster, as a
+/// read-only [`PowerCostQuote`].
 ///
 /// This is the single calculation behind the Powers menu price, HUD
 /// affordability, the cast-start check, and the amount charged on
-/// completion, so preview and payment can never disagree. Actors without
-/// modifiers pay the catalog cost. The computed price never goes negative.
-/// A later temporary modifier joins here, at the same quote-and-pay
-/// boundary, rather than at each display or payment site.
-pub(crate) fn effective_power_cost(
+/// completion, so preview and payment can never disagree. Permanent
+/// [`SkillModifiers`] price the catalog cost first; temporary status
+/// factors for [`StatusQuantity::PowerCost`] then apply to that baseline,
+/// and the mechanic's floor of zero is enforced once at the end. Actors
+/// without modifiers or statuses pay the catalog cost.
+///
+/// Contributing limited uses are selected in grant order (strongest-only
+/// groups contribute only their winner, never a suppressed runner-up),
+/// then pruned in reverse grant order: a use whose removal leaves the
+/// final bounded price unchanged stays unspent. Quoting mutates nothing;
+/// reserving the returned uses is the caller's separate step at cast
+/// start.
+pub(crate) fn quote_power_cost(
     definition: &PowerDefinition,
     modifiers: Option<&SkillModifiers>,
     context: &SkillContext,
-) -> f64 {
+    statuses: Option<&ActorStatuses>,
+    catalog: Option<&Statuses>,
+) -> PowerCostQuote {
     let factor = modifiers.map_or(1.0, |modifiers| {
         modifiers.multiplier(SkillModifierTarget::PowerCost, context)
     });
-    (f64::from(definition.cost) * factor).max(0.0)
+    let permanent_cost = f64::from(definition.cost) * factor;
+    let (Some(statuses), Some(catalog)) = (statuses, catalog) else {
+        return PowerCostQuote {
+            cost: permanent_cost.max(0.0),
+            status_uses: Vec::new(),
+        };
+    };
+    let finalize =
+        |evaluation: &StatusQuantityEvaluation| evaluation.apply_to(permanent_cost).max(0.0);
+    let evaluation = statuses.evaluate_quantity_available(catalog, StatusQuantity::PowerCost);
+    let mut retained = evaluation.contributors.clone();
+    let mut cost = finalize(&evaluation);
+
+    let mut candidates: Vec<(u64, StatusInstanceId)> = retained
+        .iter()
+        .filter(|view| view.remaining_uses.is_some())
+        .map(|view| (view.accepted_order, view.id))
+        .collect();
+    candidates.sort_by(|left, right| right.cmp(left));
+    for &(_, candidate) in &candidates {
+        let trial: Vec<_> = retained
+            .iter()
+            .filter(|view| view.id != candidate)
+            .cloned()
+            .collect();
+        let trial_ids: Vec<StatusInstanceId> = trial.iter().map(|view| view.id).collect();
+        let trial_evaluation =
+            statuses.evaluate_quantity_among(catalog, StatusQuantity::PowerCost, &trial_ids);
+        let trial_cost = finalize(&trial_evaluation);
+        if (trial_cost - cost).abs() <= POWER_COST_EPSILON {
+            retained = trial;
+            cost = trial_cost;
+        }
+    }
+
+    retained.sort_by_key(|view| view.accepted_order);
+    PowerCostQuote {
+        cost,
+        status_uses: retained
+            .iter()
+            .filter(|view| view.remaining_uses.is_some())
+            .map(|view| view.id)
+            .collect(),
+    }
 }
 
 /// The action facts a Power cost is quoted under: whether the caster is
@@ -140,16 +216,25 @@ impl CastCycle {
     }
 
     pub(crate) fn progress(&self) -> Option<(f32, f32)> {
-        match *self {
+        match self {
             Self::Idle => None,
             Self::Casting {
                 elapsed, duration, ..
-            } => Some((elapsed, duration)),
+            } => Some((*elapsed, *duration)),
         }
     }
 
     pub(crate) fn cancel(&mut self) {
         *self = Self::Idle;
+    }
+
+    /// End any cast and hand back the status uses it reserved, so the
+    /// caller can release or commit exactly those uses. Empty when idle.
+    pub(crate) fn take_status_uses(&mut self) -> Vec<StatusInstanceId> {
+        match std::mem::take(self) {
+            Self::Idle => Vec::new(),
+            Self::Casting { status_uses, .. } => status_uses,
+        }
     }
 }
 
@@ -193,12 +278,14 @@ fn select_power(
 /// `cost` is the price quoted at cast start, retained through the casting
 /// cycle; this observer pays exactly that amount, once, and only here, so
 /// cancellation spends nothing and a mid-cast change cannot reprice the
-/// cast.
+/// cast. A successful payment commits the reserved status uses together
+/// with the spend and the effect; a failed payment releases them unspent.
 #[derive(Event)]
 struct FinishCast {
     caster: Entity,
     power: ContentId,
     cost: f64,
+    status_uses: Vec<StatusInstanceId>,
 }
 
 fn finish_cast(
@@ -214,19 +301,28 @@ fn finish_cast(
             &mut Uumma,
             &mut Health,
             &PowerStrengthMultiplier,
+            Option<&mut ActorStatuses>,
         ),
         Without<Dead>,
     >,
     mut commands: Commands,
 ) {
-    let Ok(definition) = powers.get(trigger.power) else {
-        return;
-    };
-    let Ok((player, transform, mut uumma, mut health, multiplier)) = actors.get_mut(trigger.caster)
+    let Ok((player, transform, mut uumma, mut health, multiplier, mut statuses)) =
+        actors.get_mut(trigger.caster)
     else {
         return;
     };
+    let release = |statuses: &mut Option<Mut<'_, ActorStatuses>>| {
+        if let Some(statuses) = statuses.as_deref_mut() {
+            statuses.release_reservations(&trigger.status_uses);
+        }
+    };
+    let Ok(definition) = powers.get(trigger.power) else {
+        release(&mut statuses);
+        return;
+    };
     if uumma.current() < trigger.cost {
+        release(&mut statuses);
         return;
     }
     uumma.spend(trigger.cost);
@@ -253,20 +349,32 @@ fn finish_cast(
             );
         }
     }
+    if let Some(statuses) = statuses.as_deref_mut() {
+        statuses.commit_reserved_uses(&trigger.status_uses);
+    }
 }
 
-fn maintain(dialogue: Res<Dialogue>, mut players: Query<&mut CastCycle, With<Player>>) {
+fn maintain(
+    dialogue: Res<Dialogue>,
+    mut players: Query<(&mut CastCycle, Option<&mut ActorStatuses>), With<Player>>,
+) {
     if !dialogue.is_open() {
         return;
     }
-    for mut cycle in &mut players {
-        cycle.cancel();
+    for (mut cycle, mut statuses) in &mut players {
+        if cycle.is_casting() {
+            let released = cycle.take_status_uses();
+            if let Some(statuses) = statuses.as_deref_mut() {
+                statuses.release_reservations(&released);
+            }
+        }
     }
 }
 
 fn cast(
     time: Res<Time>,
     powers: Res<Powers>,
+    catalog: Option<Res<Statuses>>,
     buttons: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
     bindings: Res<Keybinds>,
@@ -292,6 +400,7 @@ fn cast(
         ),
         Without<Dead>,
     >,
+    mut statuses_query: Query<&mut ActorStatuses, (With<Player>, Without<Dead>)>,
     mut commands: Commands,
 ) {
     let Ok((
@@ -315,13 +424,18 @@ fn cast(
         return;
     };
     let blocking = block.is_some_and(|b| b.prevents_action());
-    match *cycle {
+    match &*cycle {
         CastCycle::Casting {
             power,
             elapsed,
             duration,
             cost,
+            ..
         } => {
+            let (power, elapsed, duration, cost) = (*power, *elapsed, *duration, *cost);
+            // Take the mutable statuses only on frames an action may settle
+            // them, so idle frames never mark the component changed.
+            let mut statuses = statuses_query.single_mut().ok();
             advance_cast(
                 &powers,
                 &mut cycle,
@@ -331,6 +445,7 @@ fn cast(
                 elapsed,
                 duration,
                 cost,
+                statuses.as_deref_mut(),
                 dodge.active() || blocking,
                 time.delta_secs(),
             );
@@ -351,6 +466,7 @@ fn cast(
             {
                 return;
             }
+            let mut statuses = statuses_query.single_mut().ok();
             try_start_cast(
                 &powers,
                 ranks,
@@ -358,6 +474,8 @@ fn cast(
                 known,
                 modifiers,
                 &power_cast_context(player),
+                catalog.as_deref(),
+                statuses.as_deref_mut(),
                 &mut cycle,
             );
         }
@@ -373,11 +491,15 @@ fn advance_cast(
     elapsed: f32,
     duration: f32,
     cost: f64,
+    statuses: Option<&mut ActorStatuses>,
     cancelled: bool,
     delta: f32,
 ) {
+    let reserved = cycle.take_status_uses();
     if cancelled || powers.get(power).is_err() {
-        cycle.cancel();
+        if let Some(statuses) = statuses {
+            statuses.release_reservations(&reserved);
+        }
         return;
     }
     let next = elapsed + delta;
@@ -387,6 +509,7 @@ fn advance_cast(
             elapsed: next,
             duration,
             cost,
+            status_uses: reserved,
         };
         return;
     }
@@ -394,8 +517,8 @@ fn advance_cast(
         caster: entity,
         power,
         cost,
+        status_uses: reserved,
     });
-    cycle.cancel();
 }
 
 fn try_start_cast(
@@ -405,6 +528,8 @@ fn try_start_cast(
     known: &KnownPowers,
     modifiers: Option<&SkillModifiers>,
     context: &SkillContext,
+    catalog: Option<&Statuses>,
+    statuses: Option<&mut ActorStatuses>,
     cycle: &mut CastCycle,
 ) {
     let Some(power_id) = known.active() else {
@@ -417,15 +542,23 @@ fn try_start_cast(
     if ranks.rank(AttributeId::Focus) < definition.min_focus {
         return;
     }
-    let cost = effective_power_cost(definition, modifiers, context);
-    if uumma.current() < cost {
+    let quote = quote_power_cost(definition, modifiers, context, statuses.as_deref(), catalog);
+    if uumma.current() < quote.cost {
+        return;
+    }
+    // Reserve together or not at all: a failed reservation starts no cast
+    // and spends nothing.
+    if let Some(statuses) = statuses
+        && !statuses.reserve_uses(&quote.status_uses)
+    {
         return;
     }
     *cycle = CastCycle::Casting {
         power: power_id,
         elapsed: 0.0,
         duration: definition.cast_s / ranks.weapon_speed(),
-        cost,
+        cost: quote.cost,
+        status_uses: quote.status_uses,
     };
 }
 
@@ -437,8 +570,11 @@ mod tests {
         blocking::BlockingPlugin,
         combat::{CombatPlugin, CombatSystems, Defense, HealthRecovery, Hit, HitProtection},
         content::{
-            ItemKind, Items, ModifierPolicy, SkillBuilder, SkillCondition, SkillModifierTarget,
-            SkillsBuilder, test_conditional_modifier, test_requirement,
+            ActorCapability, ActorKind, ItemKind, Items, ModifierPolicy, SkillBuilder,
+            SkillCondition, SkillModifierTarget, SkillsBuilder, StatusCombinationPolicy,
+            StatusDefinition, StatusDirection, StatusGroupDefinition, StatusQuantity,
+            StatusReapplicationPolicy, StatusRecipient, StatusStrength, StatusTriggerEvent,
+            StatusUnit, test_conditional_modifier, test_powers, test_requirement, test_statuses,
         },
         equipment::{Equipment, EquipmentSlot},
         headless::step_until,
@@ -446,6 +582,7 @@ mod tests {
         player::{DODGE_KEY, Dodge, Pace, PlayerWorldExt as _, input, movement, sync_defense},
         ranged::{RangedPhase, RangedPlugin, RangedShot},
         skills::{SkillContext, SkillModifiers, SkillRanks},
+        statuses::{StatusRejection, StatusSourceKey, StatusesPlugin},
         test_app::{base_app, finish_app, spawn_player, spawn_primary_window, spawn_static_floor},
         weapon::{Hand, WeaponPlugin, WeaponStance},
     };
@@ -455,10 +592,12 @@ mod tests {
     const STEP: Duration = Duration::from_millis(50);
     const HEAL: ContentId = ContentId::new("heal");
     const CRYSTAL_BOLT: ContentId = ContentId::new("crystal_bolt");
+    const NEXT_CAST_DISCOUNT: ContentId = ContentId::new("next_cast_discount");
 
     fn powers_test_app() -> (App, Entity) {
         let mut app = base_app(STEP);
-        app.insert_resource(crate::world::WorldLayout::SmokeArena)
+        app.insert_resource(test_statuses().clone())
+            .insert_resource(crate::world::WorldLayout::SmokeArena)
             .init_resource::<Dialogue>()
             .init_resource::<PlayerMenu>()
             .init_resource::<crate::camera::Orbit>()
@@ -473,6 +612,7 @@ mod tests {
                 BlockingPlugin,
                 RangedPlugin,
                 PowersPlugin,
+                StatusesPlugin,
             ))
             .add_systems(PreUpdate, input.run_if(in_state(GameState::Playing)))
             .add_systems(FixedUpdate, movement.run_if(in_state(GameState::Playing)))
@@ -547,8 +687,8 @@ mod tests {
     }
 
     fn quoted_cost(app: &App) -> f64 {
-        match *app.world().actor_data::<CastCycle>() {
-            CastCycle::Casting { cost, .. } => cost,
+        match app.world().actor_data::<CastCycle>() {
+            CastCycle::Casting { cost, .. } => *cost,
             CastCycle::Idle => panic!("expected an active cast"),
         }
     }
@@ -563,6 +703,616 @@ mod tests {
 
     fn uumma_current(app: &App, player: Entity) -> f64 {
         app.world().get::<Uumma>(player).expect("uumma").current()
+    }
+
+    fn test_source_key(player: Entity, effect_id: ContentId) -> StatusSourceKey {
+        StatusSourceKey {
+            effect_id,
+            grant_id: ContentId::new("test_grant"),
+            source_actor: player,
+        }
+    }
+
+    /// Admit one test grant directly, independent of any learned perk.
+    fn admit_grant(
+        app: &mut App,
+        player: Entity,
+        catalog: &Statuses,
+        effect_id: ContentId,
+    ) -> StatusInstanceId {
+        let definition = catalog.get(effect_id).expect("test effect exists");
+        let group = catalog.group(definition.group).expect("test group exists");
+        app.world_mut()
+            .get_mut::<ActorStatuses>(player)
+            .expect("player statuses")
+            .admit(definition, group, test_source_key(player, effect_id))
+            .expect("test grant admitted")
+    }
+
+    fn grant_shipped_discount(app: &mut App, player: Entity) -> StatusInstanceId {
+        let catalog = app.world().resource::<Statuses>().clone();
+        admit_grant(app, player, &catalog, NEXT_CAST_DISCOUNT)
+    }
+
+    fn actor_statuses(app: &App, player: Entity) -> &ActorStatuses {
+        app.world()
+            .get::<ActorStatuses>(player)
+            .expect("player statuses")
+    }
+
+    fn use_state(
+        app: &App,
+        player: Entity,
+        instance: StatusInstanceId,
+    ) -> Option<(Option<u32>, u32)> {
+        actor_statuses(app, player)
+            .instance(instance)
+            .map(|live| (live.remaining_uses, live.reserved_uses))
+    }
+
+    /// Catalog base Heal cost and its price under a percent-decrease effect.
+    fn heal_prices(app: &App, catalog: &Statuses, effect_id: ContentId) -> (f64, f64) {
+        let base = f64::from(
+            app.world()
+                .resource::<Powers>()
+                .get(HEAL)
+                .expect("heal definition")
+                .cost,
+        );
+        let amount = f64::from(
+            catalog
+                .get(effect_id)
+                .expect("discount effect")
+                .strength
+                .amount,
+        );
+        (base, base * (1.0 - amount / 100.0))
+    }
+
+    fn player_quote(app: &App) -> PowerCostQuote {
+        let world = app.world();
+        let context = power_cast_context(world.actor_data::<Player>());
+        let definition = world
+            .resource::<Powers>()
+            .get(
+                world
+                    .actor_data::<KnownPowers>()
+                    .active()
+                    .expect("active power"),
+            )
+            .expect("active power definition");
+        quote_power_cost(
+            definition,
+            Some(world.actor_data::<SkillModifiers>()),
+            &context,
+            Some(world.actor_data::<ActorStatuses>()),
+            Some(world.resource::<Statuses>()),
+        )
+    }
+
+    fn preview_quote_repeatedly(
+        app: &App,
+        player: Entity,
+        expected_cost: f64,
+        instance: StatusInstanceId,
+    ) {
+        let before = uumma_current(app, player);
+        let state_before = use_state(app, player, instance);
+        for _ in 0..3 {
+            let quote = player_quote(app);
+            assert_eq!(quote.cost, expected_cost, "preview price");
+            assert_eq!(quote.status_uses, [instance], "preview contributors");
+        }
+        assert_eq!(
+            use_state(app, player, instance),
+            state_before,
+            "previews reserve and spend nothing"
+        );
+        assert_eq!(uumma_current(app, player), before);
+    }
+
+    fn freeze_uumma_pool(app: &mut App, player: Entity, amount: f64) {
+        let mut entity = app.world_mut().entity_mut(player);
+        let mut uumma = entity.get_mut::<Uumma>().expect("uumma");
+        uumma.set_rate(0.0);
+        uumma.set_current(amount);
+    }
+
+    fn set_focus_rank(app: &mut App, rank: u8) {
+        *app.world_mut().actor_data_mut::<AttributeRanks>() =
+            AttributeRanks::default().with_rank(AttributeId::Focus, rank);
+        app.update();
+    }
+
+    fn start_cast_at_quote(app: &mut App, player: Entity, amount: f64, expected_cost: f64) {
+        set_uumma(app, player, amount);
+        press_key(app, KeyCode::KeyQ);
+        assert!(
+            app.world().actor_data::<CastCycle>().is_casting(),
+            "cast starts at the quote"
+        );
+        assert_eq!(quoted_cost(app), expected_cost, "retained quote");
+        assert_eq!(
+            uumma_current(app, player),
+            amount,
+            "no Uumma is spent at cast start"
+        );
+    }
+
+    fn settle_after_dodge(app: &mut App) {
+        step_until(app, 60, |world| {
+            !world.actor_data::<Dodge>().active()
+                && world.actor_data::<Player>().velocity.x == 0.0
+                && world.actor_data::<Player>().velocity.z == 0.0
+        });
+    }
+
+    fn test_discount_group(
+        id: &str,
+        unit: StatusUnit,
+        combination: StatusCombinationPolicy,
+        reapplication: StatusReapplicationPolicy,
+        max_instances: u32,
+        max_magnitude: f32,
+    ) -> StatusGroupDefinition {
+        StatusGroupDefinition {
+            id: ContentId::new(id),
+            quantity: StatusQuantity::PowerCost,
+            direction: StatusDirection::Decrease,
+            unit,
+            combination,
+            reapplication,
+            max_instances,
+            min_magnitude: None,
+            max_magnitude,
+        }
+    }
+
+    fn test_discount_status(
+        id: &str,
+        group_id: &str,
+        unit: StatusUnit,
+        amount: f32,
+        duration_s: Option<f32>,
+        cooldown_s: Option<f32>,
+    ) -> StatusDefinition {
+        StatusDefinition {
+            id: ContentId::new(id),
+            name: id.into(),
+            description: format!("Test discount {id}."),
+            group: ContentId::new(group_id),
+            trigger: StatusTriggerEvent::ConfirmedHit,
+            conditions: Vec::new(),
+            recipient: StatusRecipient::SourceActor,
+            eligible_actors: vec![ActorKind::Player],
+            required_capabilities: vec![ActorCapability::Casting],
+            strength: StatusStrength {
+                direction: StatusDirection::Decrease,
+                amount,
+                unit,
+            },
+            duration_s,
+            uses: Some(1),
+            cooldown_s,
+        }
+    }
+
+    fn admit_local(
+        statuses: &mut ActorStatuses,
+        catalog: &Statuses,
+        effect_id: &str,
+        grant_id: &str,
+        source: u64,
+    ) -> StatusInstanceId {
+        let effect = ContentId::new(effect_id);
+        let definition = catalog.get(effect).expect("test effect exists");
+        let group = catalog.group(definition.group).expect("test group exists");
+        statuses
+            .admit(
+                definition,
+                group,
+                StatusSourceKey {
+                    effect_id: effect,
+                    grant_id: ContentId::new(grant_id),
+                    source_actor: Entity::from_bits(source),
+                },
+            )
+            .expect("test grant admitted")
+    }
+
+    #[test]
+    fn status_discount_survives_refresh_dodge_and_cooldown_into_a_full_price_cast() {
+        let (mut app, player) = powers_test_app();
+        // Heal at a minimum Focus a valid lower rank can fall short of, so
+        // the Focus gate can be exercised around the discount.
+        let gated_heal: Powers = ron::from_str(
+            r#"[
+                (
+                    id: "heal",
+                    name: "Heal",
+                    targeting: SelfHeal(strength: 30),
+                    cost: 40,
+                    cast_s: 1.0,
+                    min_focus: 20,
+                ),
+            ]"#,
+        )
+        .expect("gated Heal catalog");
+        app.insert_resource(gated_heal);
+        set_active_power(&mut app, Some(HEAL));
+        let catalog = app.world().resource::<Statuses>().clone();
+        let (base, discounted) = heal_prices(&app, &catalog, NEXT_CAST_DISCOUNT);
+        let definition = catalog.get(NEXT_CAST_DISCOUNT).expect("discount effect");
+        let uses = definition.uses.expect("limited discount");
+        let cooldown_s = f64::from(definition.cooldown_s.expect("discount cooldown"));
+        let min_focus = app
+            .world()
+            .resource::<Powers>()
+            .get(HEAL)
+            .expect("heal definition")
+            .min_focus;
+        freeze_uumma_pool(&mut app, player, discounted);
+
+        // Grant, then refresh the same charge: still one instance, full budget.
+        let instance = grant_shipped_discount(&mut app, player);
+        assert_eq!(use_state(&app, player, instance), Some((Some(uses), 0)));
+        let refreshed = grant_shipped_discount(&mut app, player);
+        assert_eq!(refreshed, instance, "refresh reuses the live instance");
+        assert_eq!(use_state(&app, player, instance), Some((Some(uses), 0)));
+        preview_quote_repeatedly(&app, player, discounted, instance);
+
+        // A discount never waives minimum Focus, and the failed start is free.
+        // Changing ranks re-derives pool recovery, so re-freeze the pool to
+        // keep later balances exact payments.
+        set_focus_rank(&mut app, min_focus - 1);
+        freeze_uumma_pool(&mut app, player, discounted);
+        press_key(&mut app, KeyCode::KeyQ);
+        assert!(!app.world().actor_data::<CastCycle>().is_casting());
+        assert_eq!(use_state(&app, player, instance), Some((Some(uses), 0)));
+        assert_eq!(uumma_current(&app, player), discounted);
+        set_focus_rank(&mut app, min_focus);
+        freeze_uumma_pool(&mut app, player, discounted);
+
+        // Start reserves without spending; a concurrent quote sees full price.
+        start_cast_at_quote(&mut app, player, discounted, discounted);
+        assert_eq!(use_state(&app, player, instance), Some((Some(uses), 1)));
+        let concurrent = player_quote(&app);
+        assert_eq!(concurrent.cost, base, "reserved discount cannot be reused");
+        assert!(concurrent.status_uses.is_empty());
+
+        // Dodge cancels: reservation released, nothing spent.
+        press_key(&mut app, DODGE_KEY);
+        app.update();
+        assert!(!app.world().actor_data::<CastCycle>().is_casting());
+        assert_eq!(use_state(&app, player, instance), Some((Some(uses), 0)));
+        assert_eq!(uumma_current(&app, player), discounted);
+        settle_after_dodge(&mut app);
+
+        // Retry pays the quoted price and commits the charge into cooldown.
+        start_cast_at_quote(&mut app, player, discounted, discounted);
+        step_until(&mut app, 80, |world| {
+            !world.actor_data::<CastCycle>().is_casting()
+        });
+        assert_eq!(uumma_current(&app, player), 0.0, "exact discounted payment");
+        assert!(actor_statuses(&app, player).instances().is_empty());
+        let key = test_source_key(player, NEXT_CAST_DISCOUNT);
+        let cooling = actor_statuses(&app, player)
+            .cooldown_remaining(&key)
+            .expect("cooldown started on last use");
+        assert!(
+            (cooldown_s - 0.11..=cooldown_s).contains(&cooling),
+            "cooldown {cooling} starts at the catalog {cooldown_s}"
+        );
+        let denied = {
+            let definition = catalog.get(NEXT_CAST_DISCOUNT).expect("discount effect");
+            let group = catalog.group(definition.group).expect("discount group");
+            app.world_mut()
+                .get_mut::<ActorStatuses>(player)
+                .expect("player statuses")
+                .admit(definition, group, key)
+        };
+        assert_eq!(denied, Err(StatusRejection::SourceCoolingDown));
+
+        // Once the cooldown lapses the next cast is ordinary full price.
+        step_until(&mut app, 240, |world| {
+            world
+                .get::<ActorStatuses>(world.player_entity())
+                .expect("player statuses")
+                .cooldown_remaining(&key)
+                .is_none()
+        });
+        start_cast_at_quote(&mut app, player, base, base);
+        assert!(
+            matches!(
+                app.world().actor_data::<CastCycle>(),
+                CastCycle::Casting {
+                    status_uses,
+                    ..
+                } if status_uses.is_empty()
+            ),
+            "full-price cast reserves no status use"
+        );
+        step_until(&mut app, 80, |world| {
+            !world.actor_data::<CastCycle>().is_casting()
+        });
+        assert_eq!(uumma_current(&app, player), 0.0, "exact catalog payment");
+        assert!(actor_statuses(&app, player).instances().is_empty());
+        assert_eq!(actor_statuses(&app, player).cooldown_remaining(&key), None);
+    }
+
+    #[test]
+    fn failed_payment_releases_the_status_reservation_without_spending() {
+        let (mut app, player) = powers_test_app();
+        set_active_power(&mut app, Some(HEAL));
+        let catalog = app.world().resource::<Statuses>().clone();
+        let (_, discounted) = heal_prices(&app, &catalog, NEXT_CAST_DISCOUNT);
+        freeze_uumma_pool(&mut app, player, discounted);
+        let instance = grant_shipped_discount(&mut app, player);
+        start_cast_at_quote(&mut app, player, discounted, discounted);
+        assert_eq!(
+            use_state(&app, player, instance).map(|(_, reserved)| reserved),
+            Some(1)
+        );
+
+        // The pool drops below the quote mid-cast: completion must fail
+        // without spending Uumma or the charge.
+        let short = discounted - 1.0;
+        set_uumma(&mut app, player, short);
+        step_until(&mut app, 80, |world| {
+            !world.actor_data::<CastCycle>().is_casting()
+        });
+        assert_eq!(uumma_current(&app, player), short);
+        assert_eq!(
+            use_state(&app, player, instance).map(|(_, reserved)| reserved),
+            Some(0),
+            "failed payment releases the reservation"
+        );
+        let key = test_source_key(player, NEXT_CAST_DISCOUNT);
+        assert_eq!(actor_statuses(&app, player).cooldown_remaining(&key), None);
+    }
+
+    #[test]
+    fn expiry_during_a_cast_preserves_the_quoted_price_without_a_cooldown() {
+        let (mut app, player) = powers_test_app();
+        set_active_power(&mut app, Some(HEAL));
+        let effect = ContentId::new("timed_discount");
+        let catalog = Statuses {
+            groups: vec![test_discount_group(
+                "timed_discount_group",
+                StatusUnit::Percent,
+                StatusCombinationPolicy::Strongest,
+                StatusReapplicationPolicy::Refresh,
+                1,
+                50.0,
+            )],
+            statuses: vec![test_discount_status(
+                "timed_discount",
+                "timed_discount_group",
+                StatusUnit::Percent,
+                25.0,
+                Some(0.3),
+                Some(6.0),
+            )],
+        };
+        app.insert_resource(catalog.clone());
+        let (_, discounted) = heal_prices(&app, &catalog, effect);
+        freeze_uumma_pool(&mut app, player, discounted);
+        let instance = admit_grant(&mut app, player, &catalog, effect);
+        start_cast_at_quote(&mut app, player, discounted, discounted);
+
+        step_until(&mut app, 60, |world| {
+            world
+                .get::<ActorStatuses>(world.player_entity())
+                .expect("player statuses")
+                .instance(instance)
+                .is_none()
+                && world.actor_data::<CastCycle>().is_casting()
+        });
+        assert_eq!(quoted_cost(&app), discounted, "quote survives expiry");
+        assert_eq!(uumma_current(&app, player), discounted);
+
+        step_until(&mut app, 80, |world| {
+            !world.actor_data::<CastCycle>().is_casting()
+        });
+        assert_eq!(uumma_current(&app, player), 0.0, "quoted price still paid");
+        let key = test_source_key(player, effect);
+        assert_eq!(
+            actor_statuses(&app, player).cooldown_remaining(&key),
+            None,
+            "unused expiry starts no cooldown"
+        );
+    }
+
+    #[test]
+    fn replacement_during_a_cast_preserves_the_quote_and_never_debits_the_successor() {
+        let (mut app, player) = powers_test_app();
+        set_active_power(&mut app, Some(HEAL));
+        let first_effect = ContentId::new("first_discount");
+        let second_effect = ContentId::new("second_discount");
+        let catalog = Statuses {
+            groups: vec![test_discount_group(
+                "replaceable_discount",
+                StatusUnit::Percent,
+                StatusCombinationPolicy::Strongest,
+                StatusReapplicationPolicy::Replace,
+                1,
+                80.0,
+            )],
+            statuses: vec![
+                test_discount_status(
+                    "first_discount",
+                    "replaceable_discount",
+                    StatusUnit::Percent,
+                    25.0,
+                    None,
+                    Some(6.0),
+                ),
+                test_discount_status(
+                    "second_discount",
+                    "replaceable_discount",
+                    StatusUnit::Percent,
+                    10.0,
+                    None,
+                    Some(6.0),
+                ),
+            ],
+        };
+        app.insert_resource(catalog.clone());
+        let (_, first_price) = heal_prices(&app, &catalog, first_effect);
+        let (_, second_price) = heal_prices(&app, &catalog, second_effect);
+        freeze_uumma_pool(&mut app, player, first_price);
+        let first = admit_grant(&mut app, player, &catalog, first_effect);
+        start_cast_at_quote(&mut app, player, first_price, first_price);
+
+        let second = admit_grant(&mut app, player, &catalog, second_effect);
+        assert_ne!(first, second);
+        assert_eq!(use_state(&app, player, first), None, "predecessor retired");
+        assert_eq!(
+            use_state(&app, player, second),
+            Some((Some(1), 0)),
+            "successor live and unreserved"
+        );
+
+        step_until(&mut app, 80, |world| {
+            !world.actor_data::<CastCycle>().is_casting()
+        });
+        assert_eq!(uumma_current(&app, player), 0.0, "first quote still paid");
+        assert_eq!(
+            use_state(&app, player, second),
+            Some((Some(1), 0)),
+            "successor neither debited nor cooled down by the cast"
+        );
+        assert_eq!(
+            actor_statuses(&app, player)
+                .cooldown_remaining(&test_source_key(player, second_effect)),
+            None
+        );
+        let next = player_quote(&app);
+        assert_eq!(next.cost, second_price);
+        assert_eq!(next.status_uses, [second]);
+    }
+
+    #[test]
+    fn quote_reserves_only_the_strongest_winner_not_the_suppressed_runner_up() {
+        let catalog = Statuses {
+            groups: vec![test_discount_group(
+                "strongest_discount",
+                StatusUnit::Percent,
+                StatusCombinationPolicy::Strongest,
+                StatusReapplicationPolicy::Accumulate,
+                2,
+                80.0,
+            )],
+            statuses: vec![
+                test_discount_status(
+                    "strong_discount",
+                    "strongest_discount",
+                    StatusUnit::Percent,
+                    30.0,
+                    None,
+                    Some(6.0),
+                ),
+                test_discount_status(
+                    "weak_discount",
+                    "strongest_discount",
+                    StatusUnit::Percent,
+                    20.0,
+                    None,
+                    Some(6.0),
+                ),
+            ],
+        };
+        let mut statuses = ActorStatuses::default();
+        let winner = admit_local(&mut statuses, &catalog, "strong_discount", "g", 1);
+        let runner_up = admit_local(&mut statuses, &catalog, "weak_discount", "g", 2);
+        let powers = test_powers();
+        let heal = powers.get(HEAL).expect("heal definition");
+        let base = f64::from(heal.cost);
+
+        let quote = quote_power_cost(
+            heal,
+            None,
+            &SkillContext::default(),
+            Some(&statuses),
+            Some(&catalog),
+        );
+        assert!((quote.cost - base * 0.7).abs() < 1e-9);
+        assert_eq!(quote.status_uses, [winner]);
+
+        assert!(statuses.reserve_uses(&quote.status_uses));
+        statuses.commit_reserved_uses(&quote.status_uses);
+        assert!(statuses.instance(winner).is_none());
+        let runner = statuses.instance(runner_up).expect("runner-up live");
+        assert_eq!(runner.remaining_uses, Some(1));
+        assert_eq!(runner.reserved_uses, 0, "suppressed use remains unspent");
+    }
+
+    #[test]
+    fn quote_prunes_a_use_made_redundant_by_the_zero_floor() {
+        let catalog = Statuses {
+            groups: vec![
+                test_discount_group(
+                    "free_cast",
+                    StatusUnit::Percent,
+                    StatusCombinationPolicy::Strongest,
+                    StatusReapplicationPolicy::Accumulate,
+                    1,
+                    100.0,
+                ),
+                test_discount_group(
+                    "flat_cut",
+                    StatusUnit::Flat,
+                    StatusCombinationPolicy::Additive,
+                    StatusReapplicationPolicy::Accumulate,
+                    1,
+                    10.0,
+                ),
+            ],
+            statuses: vec![
+                test_discount_status(
+                    "free_cast_effect",
+                    "free_cast",
+                    StatusUnit::Percent,
+                    100.0,
+                    None,
+                    None,
+                ),
+                test_discount_status(
+                    "flat_cut_effect",
+                    "flat_cut",
+                    StatusUnit::Flat,
+                    5.0,
+                    None,
+                    None,
+                ),
+            ],
+        };
+        let mut statuses = ActorStatuses::default();
+        let free = admit_local(&mut statuses, &catalog, "free_cast_effect", "g", 1);
+        let flat = admit_local(&mut statuses, &catalog, "flat_cut_effect", "g", 2);
+        let powers = test_powers();
+        let heal = powers.get(HEAL).expect("heal definition");
+
+        let quote = quote_power_cost(
+            heal,
+            None,
+            &SkillContext::default(),
+            Some(&statuses),
+            Some(&catalog),
+        );
+        assert_eq!(quote.cost, 0.0);
+        assert_eq!(
+            quote.status_uses,
+            [free],
+            "the flat cut cannot change a floored price, so it stays unspent"
+        );
+
+        assert!(statuses.reserve_uses(&quote.status_uses));
+        statuses.commit_reserved_uses(&quote.status_uses);
+        assert!(statuses.instance(free).is_none());
+        let redundant = statuses.instance(flat).expect("redundant use live");
+        assert_eq!(redundant.remaining_uses, Some(1));
+        assert_eq!(redundant.reserved_uses, 0);
     }
 
     #[test]

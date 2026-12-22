@@ -2917,6 +2917,7 @@ mod tests {
                                 elapsed: 0.0,
                                 duration: 1.0,
                                 cost: 0.0,
+                                status_uses: Vec::new(),
                             },
                         );
                     }
