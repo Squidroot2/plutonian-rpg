@@ -65,6 +65,12 @@ Keep it and Charon clear of terrain fog and shadow casting,
 so haze separates the ridgelines without erasing the sky.
 The sky leaves with the Surface when the player goes underground.
 
+Use [filtered light from the panorama](../contributing/blender_workflow.md#polar-environment-maps)
+to give exposed ice and armour a broad reflection that shifts with the camera.
+Reduce ambient fill outdoors so dark ground stays dark and fixtures remain the brightest accents.
+The gameplay camera loses this contribution under solid roofs and in caves,
+where the player should feel sheltered even within the Surface scene.
+
 ## Characters and creatures
 
 Keep the Plutonians' compact, faceted proportions and prominent silhouettes legible from behind, where players see them most often.

@@ -199,6 +199,7 @@ pub(crate) fn spawn_arena(
 pub struct SpawnWorld;
 impl Plugin for WorldPlugin {
     fn build(&self, app: &mut App) {
+        super::sky::install(app);
         app.init_resource::<WorldLayout>()
             .add_observer(spawn_world)
             .add_observer(spawn_surface)

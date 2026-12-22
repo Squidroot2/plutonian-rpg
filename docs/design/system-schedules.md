@@ -412,6 +412,8 @@ During play, the developer menu refreshes its open overlay after `Update` ([`src
 
 In `Playing`:
 
+- [Surface lighting](../../src/world/sky.rs) updates the gameplay camera after follow,
+  using the current player and resident terrain even during transfer recovery.
 - `FollowCameraPlugin` updates camera follow before `TransformSystems::Propagate`,
   and `CombatFeedbackPlugin` faces feedback toward the camera after follow and before propagation
   ([`src/camera.rs`](../../src/camera.rs), [`src/combat_feedback.rs`](../../src/combat_feedback.rs)).
