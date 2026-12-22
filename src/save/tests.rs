@@ -1316,6 +1316,7 @@ fn save_with_unknown_checkpoint_bed_is_unreadable() {
         slot.entries[0].name.is_none(),
         "unknown checkpoint bed is listed as unreadable"
     );
+    assert_eq!(slot.entries[0].day, None);
     let mut run = RunSave::default();
     assert!(
         !slot.load_into(
@@ -1383,6 +1384,10 @@ fn bed_saves_coexist_and_loading_an_older_save_preserves_its_checkpoint() {
     assert_eq!(slot.entries[0].path, second);
     assert_eq!(slot.entries[0].name.as_deref(), Some("Other Player"));
     assert_eq!(slot.entries[1].name.as_deref(), Some("Test Player"));
+    // Each entry retains its own file's saved morning: the first bed save
+    // woke on the next day, and the second save woke the day after that.
+    assert_eq!(slot.entries[0].day, Some(2));
+    assert_eq!(slot.entries[1].day, Some(1));
     let mut run = RunSave::default();
     assert!(slot.load_into(
         1,
@@ -1398,6 +1403,7 @@ fn bed_saves_coexist_and_loading_an_older_save_preserves_its_checkpoint() {
         run.checkpoint().expect("loaded save").checkpoint_bed,
         STARTING_TENT_BED
     );
+    assert_eq!(run.checkpoint().expect("loaded save").world.day, 1);
     assert_eq!(
         run.checkpoint()
             .expect("loaded save")
@@ -1483,6 +1489,16 @@ fn unreadable_saves_can_be_deleted_without_touching_other_files() {
         .position(|entry| entry.path == garbage)
         .expect("unreadable entry");
     assert!(slot.entries[bad].name.is_none());
+    assert_eq!(
+        slot.entries[bad].day, None,
+        "unreadable saves retain no day"
+    );
+    let good = slot
+        .entries
+        .iter()
+        .position(|entry| entry.path == valid)
+        .expect("readable entry");
+    assert_eq!(slot.entries[good].day, Some(1));
     let mut run = RunSave::default();
     assert!(!slot.load_into(
         bad,
