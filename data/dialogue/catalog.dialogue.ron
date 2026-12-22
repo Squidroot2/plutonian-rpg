@@ -10,14 +10,32 @@
             replies: [],
         ),
         (
+            // Match the speaker's Rust profile ID in src/footing_drill.rs.
             id: "orren",
             name: "Orren",
             refusal: Some("I'm on watch. Keep moving."),
             topics: [
+                // Quest topic IDs must match the registrations in register_topics in
+                // src/footing_drill.rs.
+                (id: "accept_footing_drill", label: "Can you teach me to cross the ice safely?", reply: Quest),
+                (id: "report_footing_drill", label: "I finished the watch drill.", reply: Quest),
                 (id: "the_trail", label: "What lies along the trail?", reply: Text("The blue waystones mark the safe route north. Stay between them. The shelf beyond is full of old cracks hidden under fresh snow.")),
                 (id: "the_beacon", label: "Why guard Nivalis?", reply: Text("The beacon is how people find the outpost through the dark. While it is out, we keep the trail watched and the doors ready.")),
             ],
-            replies: [],
+            replies: [
+                (
+                    id: "footing_drill_accepted",
+                    text: "A watch drill, then. Listen well, because the ice rewards a steady foot and punishes a hurried one. Run south from the Barracks to the beacon tower. Sprint on southeast to the bullseye dummy and dodge beside it. Then make for the training ground behind the Barracks and jump the narrow end of the fissure. Follow the far bank around and sprint-jump the wide end back. Come and report to me when it is done. There is no shame in walking back around for another try — the drill is there so mistakes fall harmlessly.\n\nQUEST STARTED / FIND YOUR FOOTING",
+                ),
+                (
+                    id: "footing_drill_reported",
+                    text: "Beacon run, dummy sprint, a dodge, and both crossings of the fissure behind the Barracks — done and reported proper. Steadier feet already. Cross in that shape and the ice will treat you kindly, and if it ever stops doing so, you know where the training ground lies.\n\nQUEST COMPLETE / FIND YOUR FOOTING",
+                ),
+                (
+                    id: "footing_drill_unavailable",
+                    text: "Not now. While the watch is raised against you, there will be no drills taken and no reports heard — keep clear of the Barracks and let things quieten.",
+                ),
+            ],
         ),
         (
             // Match the speaker's Rust profile ID (PROFILE in src/nemi/dialogue.rs).
@@ -89,6 +107,10 @@
                 (
                     id: "beacon_briefing",
                     text: "We need to prepare before the long dark. Our beacon has gone silent. The families here depend on its signal to cross the ice.\n\nA charged core waits in the blue cavern, beyond the waystones. Follow their lights north, then bring it back.",
+                ),
+                (
+                    id: "beacon_briefing_orren",
+                    text: "We need to prepare before the long dark. Our beacon has gone silent. The families here depend on its signal to cross the ice.\n\nA charged core waits in the blue cavern, beyond the waystones. Follow their lights north, then bring it back.\n\nBefore you venture out onto the ice, speak to Orren at the Barracks. He keeps a watch drill behind it for anyone about to cross — a little practice there will steady your footing. It costs nothing but time, and the beacon will keep until you have tried it.",
                 ),
                 (
                     id: "core_directions",

@@ -650,6 +650,48 @@ fn footing_expects(app: &App, action: QuestAction) -> bool {
     app.world().resource::<QuestJournal>().expects(action)
 }
 
+/// Stand beside Orren at the Barracks and open his conversation,
+/// asserting the highlighted topic is the expected drill topic.
+fn footing_open_orren(app: &mut App, expected_topic: &str) {
+    use crate::dialogue::Dialogue;
+
+    let entry = app
+        .world()
+        .resource::<Placements>()
+        .guard_post(GuardPost::East);
+    place_player(app, entry.home().translation + Vec3::new(1.2, 0.2, 0.0));
+    tap_key(app, KeyCode::KeyE, "e");
+    assert_eq!(
+        app.world().resource::<Dialogue>().selected_topic(),
+        Some(expected_topic)
+    );
+}
+
+fn footing_close_dialogue(app: &mut App) {
+    use crate::dialogue::Dialogue;
+
+    tap_key(app, KeyCode::Escape, "");
+    step_until(app, 100, |world| !world.resource::<Dialogue>().is_open());
+}
+
+/// Lifetime experience across levels, so a level-up mid-award cannot
+/// hide part of a quest reward from the assertion.
+fn footing_lifetime_xp(app: &App) -> u64 {
+    use crate::{
+        experience::Experience,
+        level::Level,
+        player::{CharacterProgress, PlayerWorldExt},
+    };
+
+    let progress = app.world().actor_data::<CharacterProgress>();
+    let mut total = app.world().actor_data::<Experience>().0;
+    for value in 1..progress.level.get() {
+        total += Experience::required(Level::new(value).expect("a passed level exists"))
+            .expect("a passed level is below the maximum");
+    }
+    total
+}
+
 const FOOTING_ROUTE_MIN_Y_M: f32 = -1.2;
 
 use crate::world::training_ground::BEACON_PRACTICE_ZONE;
@@ -676,14 +718,36 @@ fn footing_run_to_beacon(app: &mut App) {
     );
     assert!(!footing_expects(app, QuestAction::RanToBeacon));
 
-    // Acceptance is the journal record Orren's dialogue will write (#733);
-    // untracked and with tutorial tips disabled, the drill must still run.
+    // Acceptance goes through Orren's dialogue itself: opening the
+    // conversation starts nothing, and only selecting the offer records
+    // acceptance. Untracked and with tutorial tips disabled, the drill
+    // must still run.
+    app.world_mut().resource_mut::<TutorialsEnabled>().0 = false;
+    footing_open_orren(app, crate::footing_drill::ACCEPT_TOPIC);
+    assert_eq!(
+        app.world()
+            .resource::<QuestJournal>()
+            .status(FIND_YOUR_FOOTING),
+        None,
+        "opening Orren's conversation alone must not start the drill"
+    );
+    tap_key(app, KeyCode::Enter, "");
+    assert!(footing_expects(app, QuestAction::RanToBeacon));
+    assert_eq!(
+        app.world().resource::<crate::dialogue::Dialogue>().text(),
+        Some(
+            app.world()
+                .resource::<crate::dialogue::DialogueCatalog>()
+                .profile(crate::footing_drill::PROFILE)
+                .expect("Orren's profile is loaded")
+                .reply_text(crate::footing_drill::DRILL_ACCEPTED)
+        )
+    );
+    footing_close_dialogue(app);
     {
         let mut journal = app.world_mut().resource_mut::<QuestJournal>();
-        journal.record(QuestAction::AcceptedFindYourFooting);
         assert!(journal.untrack_quest(FIND_YOUR_FOOTING));
     }
-    app.world_mut().resource_mut::<TutorialsEnabled>().0 = false;
     assert!(footing_expects(app, QuestAction::RanToBeacon));
 
     // Arriving on foot and toggling the run in place earn nothing; the
@@ -916,9 +980,8 @@ fn footing_assert_ready_to_report(app: &mut App) {
         quest::{FIND_YOUR_FOOTING, QuestStatus},
         ui::settings::TutorialsEnabled,
     };
-    // Ready to report: the report itself is Orren's dialogue (#733), so
-    // the drill stands active and unpaid, and repeated ticks change
-    // nothing. Untracked with tips disabled the whole way through.
+    // Ready to report: the drill stands active and unpaid, and repeated
+    // ticks change nothing. Untracked with tips disabled the whole way.
     {
         let journal = app.world().resource::<QuestJournal>();
         assert!(journal.expects(QuestAction::ReportedFindYourFooting));
@@ -939,6 +1002,63 @@ fn footing_assert_ready_to_report(app: &mut App) {
     }
 }
 
+fn footing_report_to_orren(app: &mut App) {
+    use crate::{
+        dialogue::{Dialogue, DialogueCatalog},
+        quest::FIND_YOUR_FOOTING,
+    };
+
+    let reward = app
+        .world()
+        .resource::<QuestJournal>()
+        .completion_reward(FIND_YOUR_FOOTING)
+        .expect("the drill carries a completion reward");
+    let before = footing_lifetime_xp(app);
+    footing_open_orren(app, crate::footing_drill::REPORT_TOPIC);
+    {
+        let journal = app.world().resource::<QuestJournal>();
+        assert!(journal.expects(QuestAction::ReportedFindYourFooting));
+        assert!(!journal.is_complete(FIND_YOUR_FOOTING));
+    }
+    tap_key(app, KeyCode::Enter, "");
+    assert_eq!(
+        app.world().resource::<Dialogue>().text(),
+        Some(
+            app.world()
+                .resource::<DialogueCatalog>()
+                .profile(crate::footing_drill::PROFILE)
+                .expect("Orren's profile is loaded")
+                .reply_text(crate::footing_drill::DRILL_REPORTED)
+        )
+    );
+    assert!(
+        app.world()
+            .resource::<QuestJournal>()
+            .is_complete(FIND_YOUR_FOOTING)
+    );
+    step_until(app, 200, |world| {
+        world.resource::<QuestJournal>().pending_completion_xp() == 0
+    });
+    assert_eq!(
+        footing_lifetime_xp(app),
+        before + reward,
+        "the report awards the catalog reward once"
+    );
+    tap_key(app, KeyCode::Enter, "");
+    footing_close_dialogue(app);
+
+    // Reopening offers neither topic again, and no second reward follows.
+    footing_open_orren(app, "the_trail");
+    footing_close_dialogue(app);
+    assert_eq!(footing_lifetime_xp(app), before + reward);
+    assert_eq!(
+        app.world()
+            .resource::<QuestJournal>()
+            .pending_completion_xp(),
+        0
+    );
+}
+
 #[test]
 fn footing_drill_credits_real_movement_from_acceptance_to_report_readiness() {
     let mut app = playing_game();
@@ -949,6 +1069,7 @@ fn footing_drill_credits_real_movement_from_acceptance_to_report_readiness() {
     footing_walk_around_wide_end(&mut app);
     footing_sprint_jump_wide_end(&mut app);
     footing_assert_ready_to_report(&mut app);
+    footing_report_to_orren(&mut app);
 }
 #[test]
 fn footing_drill_drops_a_wide_jump_in_flight_when_the_guards_turn_hostile() {
@@ -1030,6 +1151,21 @@ fn footing_drill_drops_a_wide_jump_in_flight_when_the_guards_turn_hostile() {
     );
     assert_eq!(journal.pending_completion_xp(), 0);
     assert!(!journal.is_tracked(FIND_YOUR_FOOTING));
+
+    // No drill tip survives the failure: hostility clears current,
+    // waiting, and recovery entries alike.
+    let tips = app.world().resource::<crate::ui::tutorial::TutorialTips>();
+    for id in [
+        crate::footing_drill::RUN_TIP_ID,
+        crate::footing_drill::SPRINT_TIP_ID,
+        crate::footing_drill::DODGE_TIP_ID,
+        crate::footing_drill::JUMP_TIP_ID,
+        crate::footing_drill::SPRINT_JUMP_TIP_ID,
+        crate::footing_drill::RECOVERY_TIP_ID,
+    ] {
+        assert!(!tips.has_entry(id), "no lingering tip after hostility");
+    }
+    assert_eq!(tips.visible_tip().map(|tip| tip.id), None);
 }
 
 #[derive(Clone, Copy)]

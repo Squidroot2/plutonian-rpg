@@ -1619,6 +1619,7 @@ mod tests {
                     charm,
                     shop_unlocks,
                     can_trade: false,
+                    guards_hostile: false,
                 };
 
                 assert!(
@@ -1671,6 +1672,7 @@ mod tests {
                         charm: PriceMultiplier::default(),
                         shop_unlocks,
                         can_trade: false,
+                        guards_hostile: false,
                     };
                     run(&mut context);
                 });
@@ -1810,6 +1812,7 @@ mod tests {
             inventory: &context.inventory,
             skills: context.skills,
             can_trade: false,
+            guards_hostile: context.guards_hostile,
         }
     }
 

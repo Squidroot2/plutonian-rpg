@@ -377,6 +377,12 @@ and [Respawning](respawning.md) and [Shops](shops.md) for sleep's effects.
   `SleepPlugin` syncs the *Rest Before the Relay* tip request before `TutorialSystems`
   and after those same producers ([`src/ui/sleep.rs`](../../src/ui/sleep.rs)),
   so same-frame beacon restorations, sleep completions, and failed saves update eligibility immediately.
+  `FootingDrillPlugin` syncs the current *Find Your Footing* exercise tip
+  in the same position ([`src/footing_drill.rs`](../../src/footing_drill.rs)):
+  requests, withdrawals, and recovery advice derive from the journal objective,
+  the practice or takeoff zone, and the stamina pool,
+  nothing is requested while dialogue is open,
+  and guard hostility or drill completion retires every drill tip that frame.
   `SettingsPlugin` applies `TutorialsEnabled` changes to `TutorialTips`
   before `TutorialSystems` in `Update`
   ([`src/ui/settings.rs`](../../src/ui/settings.rs)),

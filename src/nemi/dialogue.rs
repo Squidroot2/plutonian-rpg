@@ -6,8 +6,8 @@ use crate::{
     dialogue::{DialogueContextMut, DialogueContextRef, DialogueRegistry, ReplyId},
     inventory::ItemKind,
     quest::{
-        CONTAIN_THE_HUSHCAPS, GREET_THE_CARAVAN, LAST_LIGHT, OLD_RELAY, QuestAction, QuestJournal,
-        QuestStatus,
+        CONTAIN_THE_HUSHCAPS, FIND_YOUR_FOOTING, GREET_THE_CARAVAN, LAST_LIGHT, OLD_RELAY,
+        QuestAction, QuestJournal, QuestStatus,
     },
 };
 
@@ -26,6 +26,7 @@ pub(crate) const CORE_RETURNED: ReplyId = ReplyId("core_returned");
 pub(crate) const EARLY_CORE_STORED: ReplyId = ReplyId("early_core_stored");
 pub(crate) const CORE_MISSING: ReplyId = ReplyId("core_missing");
 pub(crate) const BEACON_BRIEFING: ReplyId = ReplyId("beacon_briefing");
+pub(crate) const BEACON_BRIEFING_ORREN: ReplyId = ReplyId("beacon_briefing_orren");
 pub(crate) const CORE_DIRECTIONS: ReplyId = ReplyId("core_directions");
 pub(crate) const CARAVAN_DIRECTIONS: ReplyId = ReplyId("caravan_directions");
 pub(crate) const CAVERN_BRIEFING: ReplyId = ReplyId("cavern_briefing");
@@ -40,6 +41,7 @@ const BEACON_REPLIES: &[ReplyId] = &[
     EARLY_CORE_STORED,
     CORE_MISSING,
     BEACON_BRIEFING,
+    BEACON_BRIEFING_ORREN,
     CORE_DIRECTIONS,
 ];
 const CAVERN_REPLIES: &[ReplyId] = &[CAVERN_BRIEFING, CARAVAN_DIRECTIONS, CAVERN_DIRECTIONS];
@@ -149,7 +151,17 @@ fn speak_about_beacon(context: &mut DialogueContextMut<'_>) -> ReplyId {
         return CORE_MISSING;
     }
     if first_meeting {
-        BEACON_BRIEFING
+        // The recommendation rides only on this first briefing, and only
+        // while Orren's drill can still be taken: a player who met Orren
+        // first, finished or lost the drill, or faces a dead or hostile
+        // watch hears the plain briefing instead. It starts nothing.
+        if !context.guards_hostile
+            && quest.can_start(FIND_YOUR_FOOTING, QuestAction::AcceptedFindYourFooting)
+        {
+            BEACON_BRIEFING_ORREN
+        } else {
+            BEACON_BRIEFING
+        }
     } else {
         CORE_DIRECTIONS
     }

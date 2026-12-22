@@ -260,6 +260,10 @@ pub(crate) struct DialogueContextRef<'a> {
     pub(crate) inventory: &'a Inventory,
     pub(crate) skills: &'a SkillRanks,
     pub(crate) can_trade: bool,
+    /// Whether the shared guard alarm stands, sampled directly from
+    /// `OutpostSecurity` alongside the journal mirror so a topic can
+    /// close on the alarm itself rather than a frame later.
+    pub(crate) guards_hostile: bool,
 }
 
 /// Borrows the live game state used to resolve quest dialogue replies.
@@ -273,6 +277,8 @@ pub(crate) struct DialogueContextMut<'a> {
     pub(crate) charm: PriceMultiplier,
     pub(crate) shop_unlocks: Mut<'a, ShopUnlocks>,
     pub(crate) can_trade: bool,
+    /// Whether the shared guard alarm stands; see `DialogueContextRef`.
+    pub(crate) guards_hostile: bool,
 }
 
 impl DialogueContextMut<'_> {
@@ -282,6 +288,7 @@ impl DialogueContextMut<'_> {
             inventory: &self.inventory,
             skills: self.skills,
             can_trade: self.can_trade,
+            guards_hostile: self.guards_hostile,
         }
     }
 }
@@ -630,6 +637,7 @@ pub(crate) fn handle_input(
         Without<Dead>,
     >,
     spatial: SpatialQuery,
+    security: Option<Res<crate::guard::OutpostSecurity>>,
 ) {
     let clicked = click
         .0
@@ -709,6 +717,8 @@ pub(crate) fn handle_input(
     };
 
     let can_trade = merchant_id.is_some_and(|id| shop_unlocks.is_unlocked(id));
+    let guards_hostile =
+        journal.guard_hostile() || security.as_deref().is_some_and(|alarm| alarm.hostile);
     let mut context = DialogueContextMut {
         journal: journal.into(),
         inventory,
@@ -719,6 +729,7 @@ pub(crate) fn handle_input(
         charm,
         shop_unlocks: shop_unlocks.into(),
         can_trade,
+        guards_hostile,
     };
     match page {
         Page::Refusal(_) if advance || matches!(clicked, Some(Choice::Continue)) => {
@@ -878,6 +889,7 @@ mod tests {
         let mut registry = DialogueRegistry::default();
         crate::nemi::dialogue::register_topics(&mut registry);
         crate::crossing::register_topics(&mut registry);
+        crate::footing_drill::register_topics(&mut registry);
         registry.require_notices(crate::interaction::BEACON_NOTICES);
         registry.require_notices(crate::dungeon::RELAY_NOTICES);
         registry.require_notices(crate::worm_nest::WORM_NEST_NOTICES);
@@ -988,6 +1000,7 @@ mod tests {
             inventory: &inventory,
             skills: &skills,
             can_trade: false,
+            guards_hostile: false,
         };
         assert_eq!(
             profile
@@ -1078,6 +1091,7 @@ mod tests {
                 inventory: &inventory,
                 skills: ranks,
                 can_trade: false,
+                guards_hostile: false,
             };
             catalog
                 .profile(speaker)

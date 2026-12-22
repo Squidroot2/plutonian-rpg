@@ -64,6 +64,38 @@ and the auditor's debrief at the inn proceeds independently of all of it.
   and only then gives the powered hatch's direction and the survey log it may hold.
   Installing the core solo carries the same recommendation in the beacon restoration notice,
   so the guidance never depends on speaking to Nemi.
+  On a first meeting that has not yet returned the core,
+  the beacon briefing also recommends speaking to Orren at the Barracks
+  for practice before venturing onto the ice,
+  but only while his watch drill can still be taken:
+  a player who met Orren first, already took or finished the drill,
+  or faces a dead Orren or hostile guards hears the plain briefing instead.
+  The recommendation starts no quest and gates no beacon route,
+  the early-core replies keep their existing outcomes,
+  and repeat visits give plain core directions with no recommendation.
+  Orren makes the same offer at his own post,
+  so a player who meets him first needs no introduction from Nemi.
+  Only the explicit drill topic accepts *Find Your Footing*:
+  reading his lore topics, asking about the trail,
+  or leaving the conversation alone starts nothing,
+  and the player may decline and return later.
+  Accepting explains the route in character —
+  the beacon run, the dummy sprint and dodge,
+  and both fissure crossings behind the Barracks —
+  with no control instructions in the dialogue.
+  The report topic appears only once the journal expects the report,
+  and Orren takes it then for the quest's one-time reward.
+  His two lore topics stay available throughout,
+  in every phase of the drill.
+  While the guards are hostile,
+  the recommendation, the offer, and the report are all suppressed,
+  and hostility fails an active drill through the journal rules
+  in [quests.md](quests.md),
+  clearing its contextual tips as [tutorials.md](tutorials.md) defines.
+  Orren's death closes the same topics the same way,
+  through the quest's dependency on him.
+  The current exercise's tip connects only after the conversation closes,
+  so accepting or reporting in dialogue never shows a popup mid-talk.
   The recommendation stays in-world advice with no controls or menu instructions,
   and it gates nothing:
   *Rest Before the Relay* remains a non-blocking side quest,

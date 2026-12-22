@@ -1026,6 +1026,7 @@ fn with_keeper_dialogue<R>(app: &mut App, run: impl FnOnce(&mut DialogueContextM
                         charm: PriceMultiplier::default(),
                         shop_unlocks,
                         can_trade: false,
+                        guards_hostile: false,
                     };
                     result = Some(run(&mut context));
                 });

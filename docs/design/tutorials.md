@@ -619,6 +619,10 @@ would tune the lesson, not redesign it.
 - `src/ui/sleep.rs`: requests, withdraws, and retires the *Rest Before the Relay* tip
   while `rest_before_the_relay` is active on `sleep_at_cot` inside the `nivalis` region,
   formatted with the current `Control::Interact` binding in `src/ui/tutorial_popup.rs`.
+- `src/footing_drill.rs`: requests, withdraws, and retires each *Find Your Footing*
+  exercise tip while its objective is current inside the matching practice
+  or takeoff zone, with recovery advice preempting while stamina cannot
+  fund the exercise, and registers Orren's offer and report topics.
 - `src/ui/power_hud.rs`: the existing separation of gameplay
   visibility from rendering that suppression follows.
 - `src/ui/settings.rs` and `src/config.rs`:

@@ -7,6 +7,7 @@ use crate::{
         Choice, Dialogue, DialogueCatalog, DialogueClick, DialogueContextRef, DialogueRegistry,
         Page, Screen,
     },
+    guard::OutpostSecurity,
     interaction::InteractionSystems,
     inventory::Inventory,
     nemi::react_to_player_hit,
@@ -166,6 +167,7 @@ fn desired_panel(
     shop_unlocks: &ShopUnlocks,
     merchants: &Query<&Merchant, Without<Dead>>,
     bindings: &Keybinds,
+    guards_hostile: bool,
 ) -> Desired {
     let name = match dialogue.screen() {
         Some(Screen::Conversation { profile, .. }) => {
@@ -192,6 +194,7 @@ fn desired_panel(
             inventory,
             skills,
             can_trade,
+            guards_hostile,
         };
         let charm = ranks.rank(AttributeId::Charm);
         let mut buttons = Vec::new();
@@ -272,9 +275,14 @@ fn render(
     mut texts: Query<(Entity, &mut Text, &TextKind)>,
     mut panes: Query<(Entity, &mut ScrollPosition, Option<&Children>), With<ScrollPane>>,
     mut continue_buttons: Query<(Entity, &mut ButtonChoice), With<ContinueButton>>,
+    security: Option<Res<OutpostSecurity>>,
     mut cache: Local<RenderCache>,
 ) {
     let journal_changed = cache.seen_journal != Some(journal.revision());
+    // The guard alarm can close a topic before the journal mirror has
+    // settled, so it joins the journal revision in the refresh gate.
+    let guards_hostile =
+        journal.guard_hostile() || security.as_deref().is_some_and(|alarm| alarm.hostile);
     if !(state.is_changed()
         || dialogue.is_changed()
         || journal_changed
@@ -282,7 +290,8 @@ fn render(
         || ranks.is_changed()
         || skills.is_changed()
         || shop_unlocks.is_changed()
-        || bindings.is_changed())
+        || bindings.is_changed()
+        || security.as_ref().is_some_and(|alarm| alarm.is_changed()))
     {
         return;
     }
@@ -308,6 +317,7 @@ fn render(
         &shop_unlocks,
         &merchants,
         &bindings,
+        guards_hostile,
     );
     let has_panel = panels.iter().any(|(_, panel, _)| panel.is_some());
     if !has_panel {
@@ -988,6 +998,7 @@ mod tests {
             inventory: &inventory,
             skills: &skills,
             can_trade: false,
+            guards_hostile: false,
         };
         let topics: Vec<String> = profile
             .available_topics(&registry, &context)
