@@ -357,6 +357,7 @@ impl TempDataRoot {
             "locations/catalog.location.ron",
             "backgrounds/catalog.background.ron",
             "skills/catalog.skill.ron",
+            "statuses/catalog.status.ron",
             "dialogue/catalog.dialogue.ron",
             "quests/catalog.quest.ron",
         ] {
@@ -390,6 +391,7 @@ fn validator_reports_every_catalog_in_order_and_prefixes_errors() {
     )
     .expect("shipped data root validates");
     assert!(catalogs.locations.is_some());
+    assert!(catalogs.statuses.is_some());
     assert!(catalogs.dialogue.is_some());
     assert!(catalogs.quests.is_some());
     assert_eq!(
@@ -404,6 +406,7 @@ fn validator_reports_every_catalog_in_order_and_prefixes_errors() {
             "locations/catalog.location.ron",
             "backgrounds/catalog.background.ron",
             "skills/catalog.skill.ron",
+            "statuses/catalog.status.ron",
             "dialogue/catalog.dialogue.ron",
             "quests/catalog.quest.ron",
         ]
@@ -482,6 +485,7 @@ fn boot_and_tool_validation_identify_invalid_guard_posts() {
             test_recipes(),
             &backgrounds,
             test_skills(),
+            test_statuses(),
         )
         .expect_err("boot rejects an invalid guard post");
         std::fs::write(&placement_path, catalog).expect("test placement catalog writes");
@@ -600,11 +604,14 @@ fn save_and_sim_catalog_subsets_ignore_unrelated_catalogs() {
         .expect("dialogue catalog removes");
     std::fs::remove_file(sim_temp.path().join("skills/catalog.skill.ron"))
         .expect("skill catalog removes");
+    std::fs::remove_file(sim_temp.path().join("statuses/catalog.status.ron"))
+        .expect("status catalog removes");
     let sim_catalogs = load_catalogs(sim_temp.path(), CatalogSelection::SIM)
-        .expect("sim catalog loading ignores missing locations, dialogue, and skills");
+        .expect("sim catalog loading ignores missing locations, dialogue, skills, and statuses");
     assert!(sim_catalogs.locations.is_none());
     assert!(sim_catalogs.dialogue.is_none());
     assert!(sim_catalogs.skills.is_none());
+    assert!(sim_catalogs.statuses.is_none());
     assert!(sim_catalogs.quests.is_some());
 }
 
@@ -627,6 +634,7 @@ fn skill_graph_validation_runs_at_boot_in_save_loading_and_in_the_validator() {
         test_recipes(),
         &test_backgrounds(),
         &invalid,
+        test_statuses(),
     )
     .expect_err("boot rejects a skill graph with an unreachable perk");
     assert!(boot_error.contains(&stranded.to_string()), "{boot_error}");
@@ -931,6 +939,7 @@ fn assert_inn_placement_rejected(catalog: &str, expected: &[&str]) {
         test_recipes(),
         &test_backgrounds(),
         test_skills(),
+        test_statuses(),
     )
     .expect_err("boot validation must reject invalid inn infestation placement");
     for needle in expected {
@@ -1027,4 +1036,76 @@ fn boot_validation_rejects_invalid_inn_infestation_placements() {
         .collect::<Vec<_>>()
         .join("\n");
     assert_inn_placement_rejected(&cellar_only, &["Surface storeroom roach"]);
+}
+
+#[test]
+fn status_catalog_loads_at_boot_and_validates_in_boot_and_tool_paths() {
+    let mut app = crate::headless_harness::game();
+    crate::headless_harness::step_until(&mut app, 20_000, |world| {
+        let state = *world
+            .resource::<bevy::prelude::State<crate::GameState>>()
+            .get();
+        assert_ne!(
+            state,
+            crate::GameState::Failed,
+            "boot failed: {:?}",
+            world.resource::<crate::loading::LoadStatus>().error
+        );
+        state == crate::GameState::Title
+    });
+    let loaded = app.world().resource::<Statuses>();
+    assert!(loaded.get(ContentId::new("next_cast_discount")).is_some());
+    assert!(loaded.get(ContentId::new("timed_movement_slow")).is_some());
+
+    let mut invalid = test_statuses().clone();
+    invalid.statuses[0].group = ContentId::new("missing_group");
+    let boot_error = validate_catalogs(
+        test_items(),
+        test_enemies(),
+        test_placements(),
+        &test_npcs(),
+        test_powers(),
+        test_recipes(),
+        &test_backgrounds(),
+        test_skills(),
+        &invalid,
+    )
+    .expect_err("boot validation rejects a status referencing a missing group");
+    assert!(boot_error.contains("missing_group"), "{boot_error}");
+
+    let temp = TempDataRoot::copy_shipped("status-catalog");
+    std::fs::write(
+        temp.path().join("statuses/catalog.status.ron"),
+        r#"(
+            groups: [(
+                id: "power_cost_discount",
+                quantity: PowerCost,
+                direction: Decrease,
+                unit: Percent,
+                combination: Strongest,
+                reapplication: Refresh,
+                max_instances: 1,
+                max_magnitude: 50.0,
+            )],
+            statuses: [(
+                id: "bad_lifetime",
+                name: "Bad Lifetime",
+                description: "Neither timed nor limited-use.",
+                group: "power_cost_discount",
+                trigger: ConfirmedHit,
+                recipient: SourceActor,
+                eligible_actors: [Player],
+                required_capabilities: [Casting],
+                strength: (direction: Decrease, amount: 25.0, unit: Percent),
+            )],
+        )"#,
+    )
+    .expect("invalid status catalog writes");
+    let tool_error =
+        validate_data_root(temp.path()).expect_err("validator rejects an impossible lifetime");
+    assert!(
+        tool_error.starts_with("statuses/catalog.status.ron: "),
+        "{tool_error}"
+    );
+    assert!(tool_error.contains("bad_lifetime"), "{tool_error}");
 }

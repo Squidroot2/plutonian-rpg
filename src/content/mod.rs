@@ -15,6 +15,7 @@ mod placements;
 mod powers;
 mod recipes;
 mod skills;
+mod statuses;
 #[cfg(test)]
 pub(crate) mod tests;
 pub use content::validate_data_root;

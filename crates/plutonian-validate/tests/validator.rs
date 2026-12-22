@@ -111,6 +111,59 @@ fn rejects_a_skill_graph_with_an_unreachable_perk() {
     let _ = fs::remove_dir_all(&root);
 }
 
+#[test]
+fn rejects_a_status_catalog_with_invalid_group_reference() {
+    let root = std::env::temp_dir().join(format!(
+        "plutonian-validate-statuses-{}-{}",
+        std::process::id(),
+        std::thread::current().name().unwrap_or("test")
+    ));
+    copy_data(&root);
+    fs::write(
+        root.join("statuses/catalog.status.ron"),
+        r#"(
+            groups: [(
+                id: "movement_speed_slow",
+                quantity: MovementSpeed,
+                direction: Decrease,
+                unit: Percent,
+                combination: Additive,
+                reapplication: Accumulate,
+                max_instances: 2,
+                max_magnitude: 50.0,
+            )],
+            statuses: [(
+                id: "broken_slow",
+                name: "Broken Slow",
+                description: "Points at a missing group.",
+                group: "missing_group",
+                trigger: ConfirmedHit,
+                recipient: TargetActor,
+                eligible_actors: [Enemy],
+                required_capabilities: [Movement],
+                strength: (direction: Decrease, amount: 20.0, unit: Percent),
+                duration_s: Some(4.0),
+            )],
+        )"#,
+    )
+    .expect("write broken status fixture");
+    let output = Command::new(env!("CARGO_BIN_EXE_plutonian-validate"))
+        .arg("--data-root")
+        .arg(&root)
+        .output()
+        .expect("run validator");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{stderr}");
+    for expected in [
+        "statuses/catalog.status.ron",
+        "broken_slow",
+        "missing_group",
+    ] {
+        assert!(stderr.contains(expected), "{stderr}");
+    }
+    let _ = fs::remove_dir_all(&root);
+}
+
 fn copy_data(root: &Path) {
     // Every catalog the loader validates up to and including the skill
     // graph, plus dialogue and quests for a fully valid root.
@@ -124,6 +177,7 @@ fn copy_data(root: &Path) {
         "locations",
         "backgrounds",
         "skills",
+        "statuses",
         "dialogue",
         "quests",
     ] {

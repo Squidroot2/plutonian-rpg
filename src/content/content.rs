@@ -1,4 +1,6 @@
-use super::{backgrounds, enemies, items, locations, npcs, placements, powers, recipes, skills};
+use super::{
+    backgrounds, enemies, items, locations, npcs, placements, powers, recipes, skills, statuses,
+};
 
 pub(crate) use backgrounds::{BackgroundId, Backgrounds};
 pub(crate) use enemies::{Enemies, EnemyArchetype, EnemyDefinition};
@@ -24,6 +26,16 @@ pub(crate) use recipes::{Recipe, RecipeStation, Recipes};
 pub(crate) use skills::{
     MIN_MODIFIER_PERCENT, ModifierGroupDefinition, ModifierPolicy, SkillCondition, SkillDefinition,
     SkillEffect, SkillModifierTarget, SkillRank, Skills,
+};
+#[allow(
+    unused_imports,
+    reason = "status catalog types are consumed by runtime status application in #900"
+)]
+pub(crate) use statuses::{
+    ActorCapability, ActorKind, StatusAttackKind, StatusCombinationPolicy, StatusDefinition,
+    StatusDirection, StatusEventCondition, StatusGroupDefinition, StatusQuantity,
+    StatusReapplicationPolicy, StatusRecipient, StatusStrength, StatusTriggerEvent, StatusUnit,
+    Statuses,
 };
 
 use crate::{GameState, loading::LoadStatus};
@@ -148,6 +160,7 @@ struct CatalogHandles {
     locations: Handle<Locations>,
     backgrounds: Handle<Backgrounds>,
     skills: Handle<Skills>,
+    statuses: Handle<Statuses>,
     started: Instant,
 }
 
@@ -164,6 +177,7 @@ impl Plugin for ContentPlugin {
         register::<Locations>(app);
         register::<Backgrounds>(app);
         register::<Skills>(app);
+        register::<Statuses>(app);
         app.add_observer(placements::spawn_encounters)
             .add_systems(OnEnter(GameState::Boot), request_catalogs)
             .add_systems(Update, prepare_catalogs.run_if(in_state(GameState::Boot)));
@@ -181,6 +195,7 @@ pub(crate) struct CatalogSelection {
     pub(crate) dialogue: bool,
     pub(crate) quests: bool,
     pub(crate) skills: bool,
+    pub(crate) statuses: bool,
 }
 
 impl CatalogSelection {
@@ -189,6 +204,7 @@ impl CatalogSelection {
         dialogue: true,
         quests: true,
         skills: true,
+        statuses: true,
     };
 
     pub(crate) const SAVE: Self = Self {
@@ -196,6 +212,7 @@ impl CatalogSelection {
         dialogue: false,
         quests: false,
         skills: true,
+        statuses: false,
     };
 
     pub(crate) const SIM: Self = Self {
@@ -203,6 +220,7 @@ impl CatalogSelection {
         dialogue: false,
         quests: true,
         skills: false,
+        statuses: false,
     };
 }
 
@@ -223,6 +241,14 @@ pub(crate) struct LoadedCatalogs {
     pub(crate) locations: Option<Locations>,
     pub(crate) backgrounds: Backgrounds,
     pub(crate) skills: Option<Skills>,
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "Loaded and validated by the shared loader; read in tests and consumed by runtime status application in #900"
+        )
+    )]
+    pub(crate) statuses: Option<Statuses>,
     #[cfg_attr(
         not(test),
         expect(
@@ -306,6 +332,16 @@ pub(crate) fn load_catalogs_with_report(
         .skills
         .then(|| load_asset_catalog(root, Skills::validate, &mut on_validated))
         .transpose()?;
+    let statuses = selection
+        .statuses
+        .then(|| {
+            load_asset_catalog(
+                root,
+                |catalog: &Statuses| catalog.validate(&powers),
+                &mut on_validated,
+            )
+        })
+        .transpose()?;
     if let Some(skill_catalog) = &skills {
         recipes
             .validate_skill_requirements(skill_catalog)
@@ -352,6 +388,7 @@ pub(crate) fn load_catalogs_with_report(
         locations,
         backgrounds,
         skills,
+        statuses,
         dialogue,
         quests,
     })
@@ -409,6 +446,7 @@ pub(super) fn validate_catalogs(
     recipes: &Recipes,
     backgrounds: &Backgrounds,
     skills: &Skills,
+    statuses: &Statuses,
 ) -> Result<(), String> {
     // Keep this list in sync with `load_catalogs_with_report`, which loads and validates each catalog.
     items.validate()?;
@@ -421,6 +459,7 @@ pub(super) fn validate_catalogs(
     items.validate_powers(powers)?;
     backgrounds.validate(items, powers, recipes)?;
     skills.validate()?;
+    statuses.validate(powers)?;
     crate::dungeon::validate_skill_inspects(skills)
 }
 
@@ -435,6 +474,7 @@ fn request_catalogs(mut commands: Commands, server: Res<AssetServer>) {
         locations: server.load(Locations::PATH),
         backgrounds: server.load(Backgrounds::PATH),
         skills: server.load(Skills::PATH),
+        statuses: server.load(Statuses::PATH),
         started: Instant::now(),
     });
 }
@@ -452,6 +492,7 @@ fn prepare_catalogs(
     locations: Res<Assets<Locations>>,
     backgrounds: Res<Assets<Backgrounds>>,
     skills: Res<Assets<Skills>>,
+    statuses: Res<Assets<Statuses>>,
     mut status: ResMut<LoadStatus>,
     mut next: ResMut<NextState<GameState>>,
 ) {
@@ -465,6 +506,7 @@ fn prepare_catalogs(
         (handles.locations.id().untyped(), Locations::PATH),
         (handles.backgrounds.id().untyped(), Backgrounds::PATH),
         (handles.skills.id().untyped(), Skills::PATH),
+        (handles.statuses.id().untyped(), Statuses::PATH),
     ] {
         if let Some(LoadState::Failed(error)) = server.get_load_state(id) {
             status.error = Some(format!("Could not load {path}: {error}"));
@@ -487,6 +529,7 @@ fn prepare_catalogs(
         Some(locations),
         Some(backgrounds),
         Some(skills),
+        Some(statuses),
     ) = (
         items.get(&handles.items),
         enemies.get(&handles.enemies),
@@ -497,6 +540,7 @@ fn prepare_catalogs(
         locations.get(&handles.locations),
         backgrounds.get(&handles.backgrounds),
         skills.get(&handles.skills),
+        statuses.get(&handles.statuses),
     )
     else {
         return;
@@ -510,6 +554,7 @@ fn prepare_catalogs(
         recipes,
         backgrounds,
         skills,
+        statuses,
     )
     .and_then(|()| locations.validate())
     {
@@ -526,6 +571,7 @@ fn prepare_catalogs(
     commands.insert_resource(locations.clone());
     commands.insert_resource(backgrounds.clone());
     commands.insert_resource(skills.clone());
+    commands.insert_resource(statuses.clone());
     commands.remove_resource::<CatalogHandles>();
     next.set(GameState::Title);
 }
@@ -554,3 +600,5 @@ pub(crate) use skills::{
     SkillBuilder, SkillsBuilder, test_conditional_modifier, test_modifier, test_requirement,
     test_skill_mut, test_skills,
 };
+#[cfg(test)]
+pub(crate) use statuses::test_statuses;
