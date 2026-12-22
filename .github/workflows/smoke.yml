@@ -6,6 +6,19 @@ on:
   release:
     types: [published]
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        description: Exact commit SHA or ref to test
+        required: true
+        type: string
+    outputs:
+      tested_sha:
+        description: Resolved commit SHA that was built and tested
+        value: ${{ jobs.smoke.outputs.tested_sha }}
+      result:
+        description: Combined smoke gate result (success or failure)
+        value: ${{ jobs.smoke.outputs.result }}
 
 permissions:
   contents: read
@@ -19,11 +32,37 @@ jobs:
   smoke:
     runs-on: ubuntu-24.04
     timeout-minutes: 240
+    outputs:
+      tested_sha: ${{ steps.revision.outputs.tested_sha }}
+      result: ${{ steps.report.outputs.result }}
     steps:
+      - name: Validate requested revision
+        if: github.event_name == 'workflow_call'
+        env:
+          REQUESTED_REF: ${{ inputs.ref }}
+        run: |
+          if [[ -z "${REQUESTED_REF//[[:space:]]/}" ]]; then
+            echo 'workflow_call requires a non-empty ref input' >&2
+            exit 1
+          fi
       - uses: actions/checkout@v7
         with:
+          ref: ${{ github.event_name == 'workflow_call' && inputs.ref || '' }}
           lfs: true
           persist-credentials: false
+      - name: Record tested revision
+        id: revision
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REQUESTED_REF: ${{ inputs.ref }}
+        run: |
+          tested_sha="$(git rev-parse HEAD)"
+          echo "tested_sha=${tested_sha}" >> "$GITHUB_OUTPUT"
+          echo "Tested revision: ${tested_sha}"
+          if [[ "$EVENT_NAME" == workflow_call && "$REQUESTED_REF" =~ ^[0-9a-fA-F]{40}$ && "${tested_sha,,}" != "${REQUESTED_REF,,}" ]]; then
+            echo "Checked out revision ${tested_sha} does not match requested ${REQUESTED_REF}" >&2
+            exit 1
+          fi
       - name: Install dependencies
         run: |
           sudo apt-get update
@@ -76,15 +115,61 @@ jobs:
         run: xvfb-run -a -s '-screen 0 1280x800x24' cargo run --locked --features smoke -- --smoke-quest-tracking --windowed --no-screenshots
 
       - name: Report scenario results
+        id: report
         if: always()
+        env:
+          TESTED_SHA: ${{ steps.revision.outputs.tested_sha }}
+          REQUESTED_REF: ${{ github.event_name == 'workflow_call' && inputs.ref || '' }}
+          ARENA: ${{ steps.arena.outcome }}
+          WORLD: ${{ steps.world.outcome }}
+          NEMI: ${{ steps.nemi.outcome }}
+          QUEST_TRACKING: ${{ steps.quest_tracking.outcome }}
         run: |
+          display_sha="${TESTED_SHA:-unknown}"
+          display_value() {
+            local value="$1"
+            if [[ -z "$value" ]]; then
+              echo 'missing'
+            else
+              echo "$value"
+            fi
+          }
           {
             echo '### Desktop smoke results'
+            echo
+            echo "- Tested revision: \`${display_sha}\`"
+            if [[ -n "$REQUESTED_REF" ]]; then
+              echo "- Requested ref: \`${REQUESTED_REF}\`"
+            fi
+            echo
             echo '| Scenario | Result |'
             echo '| --- | --- |'
-            echo '| Arena | ${{ steps.arena.outcome }} |'
-            echo '| World | ${{ steps.world.outcome }} |'
-            echo '| Nemi | ${{ steps.nemi.outcome }} |'
-            echo '| Quest tracking | ${{ steps.quest_tracking.outcome }} |'
+            echo "| Arena | $(display_value "$ARENA") |"
+            echo "| World | $(display_value "$WORLD") |"
+            echo "| Nemi | $(display_value "$NEMI") |"
+            echo "| Quest tracking | $(display_value "$QUEST_TRACKING") |"
           } >> "$GITHUB_STEP_SUMMARY"
-          [[ '${{ steps.arena.outcome }}' == success && '${{ steps.world.outcome }}' == success && '${{ steps.nemi.outcome }}' == success && '${{ steps.quest_tracking.outcome }}' == success ]]
+
+          failed=0
+          for entry in \
+            "Arena:${ARENA}" \
+            "World:${WORLD}" \
+            "Nemi:${NEMI}" \
+            "Quest tracking:${QUEST_TRACKING}"; do
+            name="${entry%%:*}"
+            outcome="${entry#*:}"
+            if [[ "$outcome" != 'success' ]]; then
+              echo "Smoke scenario ${name} did not succeed (result: $(display_value "$outcome"))" >&2
+              failed=1
+            fi
+          done
+          if [[ -z "$TESTED_SHA" ]]; then
+            echo 'Tested revision was not recorded' >&2
+            failed=1
+          fi
+          if [[ "$failed" -eq 0 ]]; then
+            echo 'result=success' >> "$GITHUB_OUTPUT"
+          else
+            echo 'result=failure' >> "$GITHUB_OUTPUT"
+            exit 1
+          fi

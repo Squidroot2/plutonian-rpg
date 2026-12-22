@@ -266,9 +266,12 @@ gh workflow run smoke.yml --ref "$(git branch --show-current)"
 
 You can also choose the branch under **Actions → Smoke → Run workflow**.
 The workflow runs nightly at 07:00 UTC and on release as well.
+Other workflows can call `.github/workflows/smoke.yml` through `workflow_call`
+with a required `ref` input to test an exact commit;
+it exposes `tested_sha` and `result` outputs.
 It builds once and runs Arena, World, Nemi, and Quest Tracking sequentially under Xvfb with lavapipe,
 with `--windowed` and `--no-screenshots`.
-Read the run summary for each scenario's result.
+Read the run summary for the tested revision and each scenario's result.
 
 ### Scenario behavior
 
