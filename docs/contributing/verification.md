@@ -277,7 +277,9 @@ Read the run summary for the tested revision and each scenario's result.
 
 Each scenario uses a temporary save slot.
 Smoke scenarios advance virtual time in 20 ms steps so input and waits use the same pacing on desktop and in CI.
-The virtual time budget counts these steps.
+The virtual time budget counts these steps;
+World uses a 240-second virtual budget for its several sleep nights and death recoveries,
+while the other scenarios keep the 90-second budget.
 The wall clock watchdog defaults to 15 minutes.
 CI sets `PLUTONIAN_SMOKE_WALL_TIMEOUT_SECS` to give Arena 25 minutes,
 World 30 minutes,
@@ -319,7 +321,7 @@ before clicking Guard to enter the game.
   is protected in the bag, is consumed on turn-in, and lights the beacon.
   With screenshots enabled, it captures the level-up banner and sparks after the beacon turn-in as `plutonian-level-up.png`.
   The run prints `SMOKE PASS` and its duration, or reports the current phase if it reaches 90 virtual seconds.
-- `--smoke-world` loads the shipped outpost and walks from the starting tent into the courtyard.
+- `--smoke-world` loads the shipped outpost as a Mystic and walks from the starting tent into the courtyard.
   It then grants the Gatherer rank the hatch inspection requires,
   walks to the Old Relay hatch,
   uses the inspection through the Interact key and captures the markings clue (`plutonian-hatch-markings.png`),
@@ -327,17 +329,38 @@ before clicking Guard to enter the game.
   and checks that the hatch's default interaction is offered again.
   It checks that the player collapse plays through the Game Over fade,
   then sends window-coordinate pointer input through Bevy picking to click **Continue** and return to the starting spawn.
-  After recovery it triggers a gameplay level-up in Nivalis,
-  verifies and captures the bed-directing banner (`plutonian-world-level-up.png`)
-  and the read-only Character tab with banked points and keyboard-selected preview (`plutonian-character-banked.png`),
-  opens the tent bed's **Sleep and Save** allocation screen to verify and capture initial keyboard focus on **Spend Later** (`plutonian-sleep-allocation-focus.png`),
-  a keyboard-driven `+1` Vitality preview (`plutonian-sleep-allocation-preview.png`),
-  and undo back to **Spend Later** (`plutonian-sleep-allocation-no-spend.png`),
-  then completes **Sleep and Save** without spending and confirms every base rank stays unchanged with all points banked in the checkpoint.
+  After recovery it records the shipped quest chain to a level-6 gain in Nivalis,
+  verifies and captures the bed-directing banner (`plutonian-world-level-up.png`),
+  and inspects the read-only Character tab with banked attribute and skill balances,
+  a keyboard-selected attribute preview, and keyboard Orbit inspection of Gatherer
+  (`plutonian-character-banked.png`).
+  From there it turns **Tutorials** off and exercises the tent bed across four nights,
+  separating each input, its assertions, and screenshot capture across frames:
+  a **Sleep and Save** rehearsal that previews and undoes a Vitality increase by keyboard,
+  buys Concentration, Composure, and the Alchemist hybrid by mouse on the shipped graph,
+  sees Composure's undo rejected for stranding Alchemist,
+  then clears both tabs with **Reset All** and banks everything with **Spend Later**
+  (`plutonian-sleep-allocation-focus.png`, `plutonian-sleep-allocation-preview.png`,
+  `plutonian-sleep-allocation-no-spend.png`, `plutonian-sleep-allocation-joint-skills.png`,
+  `plutonian-sleep-allocation-reset.png`);
+  a cancelled plain-**Sleep** draft of the alternate Gatherer, Surveyor, and Alchemist route
+  (`plutonian-sleep-allocation-cancel-draft.png`);
+  the same route confirmed with plain **Sleep** after mouse-spending the Charm increase
+  that enables Surveyor and seeing a Charm undo rejected below its minimum
+  (`plutonian-sleep-allocation-joint-final.png`),
+  a cast at Alchemist's discounted Power cost,
+  and Nemi's Gelida Survey topic unlocked by the confirmed Surveyor rank
+  (`plutonian-orbit-survey-topic.png`);
+  death rolling that plain night back to the **Sleep and Save** checkpoint;
+  and the same build confirmed with **Sleep and Save** and restored through a second death.
+  Both balances are verified in the draft and after every wake, reload point, and recovery.
   With screenshots enabled, it also captures the tent, outpost, and death screen.
-  It prints `WORLD SMOKE PASS` on success.
-  The full tent/inn bed sleep-save flows, shipped collision, chest and rack interactions, Old Relay progression and encounters,
-  no-spending challenge runs, and checkpoint rollback run in `cargo test --locked`.
+  It prints `WORLD SMOKE PASS` on success and uses a 240-second virtual budget
+  for its several nights and recoveries.
+  Invalid draft writes, failed saves, and projected-rest errors stay in the focused
+  headless tests (`cargo test --locked headless::progression`) instead of this driver;
+  the full tent/inn bed sleep-save flows, shipped collision, chest and rack interactions, Old Relay progression and encounters,
+  no-spending challenge runs, and checkpoint rollback also run in `cargo test --locked`.
 - `--smoke-nemi` isolates Nemi from the guards and checks spear damage, fleeing and returning,
   dismisses Nemi's refusal by clicking the dialogue's **Continue** button
   through window-coordinate picking,

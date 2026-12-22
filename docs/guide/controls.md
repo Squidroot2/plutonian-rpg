@@ -97,21 +97,34 @@ The pause menu also has Resume, Load Game, Settings, Quit to Start, and Quit to 
 
 The **Character** tab (H by default) is read-only:
 use Menu Up / Menu Down, hover, or click an attribute to inspect its confirmed effects and next-rank preview.
+Press Menu Right to focus the Orbit graph below the attributes
+(Menu Left returns focus to the attributes),
+then use the menu directions or click a perk node to inspect confirmed ranks,
+next-rank effects, attribute requirements, and missing connections.
 No input there spends points.
 
-When you choose **Sleep** or **Sleep and Save** at an eligible bed with unspent points available
+When you choose **Sleep** or **Sleep and Save** at an eligible bed with unspent points in either balance
 (including points from a level earned by *Rest Before the Relay* that night),
 the sleep allocation screen opens with focus on **Spend Later**.
+Switch between the **Attributes** and **Skills** tabs with Ctrl+Tab or by clicking a tab;
+Tab cycles focus between the tab bar, the active tab, and the footer buttons.
 Use Menu Up / Menu Down or click a row to inspect before-and-after effects;
 use Menu Right / Menu Left (D / A by default) or Menu Action on a focused row,
 or click a row's **+** / **-** buttons,
 to add or undo draft increases before confirmation.
+On the **Skills** tab, click a perk node (or navigate with the menu directions
+while the graph has focus) to select it,
+then Menu Action or **Buy Rank** buys one proposed rank
+and Backspace or **Undo Rank** undoes one rank proposed tonight;
+proposed attributes count toward perk requirements that same night,
+and edits that would invalidate a proposed perk are rejected by name.
 Draft edits never alter your live character until you confirm.
-Choose **Reset All** to discard all draft edits,
+Choose **Reset All** to discard all draft edits on both tabs,
 **Cancel** or Escape to return to the bed choices without sleeping or saving,
-**Confirm** to apply the draft and bank any remaining points,
-or **Spend Later** to discard draft edits and continue sleeping with every point banked
+**Confirm** to apply both tabs' drafts together and bank any remaining points,
+or **Spend Later** to discard draft edits and continue sleeping with every point in both balances banked
 (works the same with **Tutorials** on or off).
+Ranks confirmed on a previous night are permanent and cannot be undone here.
 Only **Sleep and Save** preserves confirmed allocations across **Load Game** and **Continue** after defeat;
 ordinary **Sleep** changes the live run only and rolls back on reload or death.
 
