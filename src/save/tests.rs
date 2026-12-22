@@ -434,19 +434,74 @@ fn projected_after_rest(world: &World, player: Entity) -> (Experience, Character
     (experience, progress)
 }
 
-/// A validated allocation for the staged rest with the given increases.
+/// A validated joint allocation for the staged rest with the given
+/// attribute increases and no skill purchases.
 fn allocation_for(
     world: &World,
     player: Entity,
     increases: [u8; crate::attributes::AttributeId::VARIANTS.len()],
 ) -> crate::attributes::ValidatedAllocation {
+    joint_allocation_for(world, player, increases, &[])
+}
+
+/// A joint draft for the staged rest with the given attribute increases
+/// and skill purchases (skill ID, rank count pairs), built against the
+/// projected balances including rest-earned points.
+fn joint_draft_for(
+    world: &World,
+    player: Entity,
+    increases: [u8; crate::attributes::AttributeId::VARIANTS.len()],
+    skill_buys: &[(&str, u8)],
+) -> crate::attributes::AttributeAllocationDraft {
     let (_, projected) = projected_after_rest(world, player);
     let ranks = world
         .get::<AttributeRanks>(player)
         .expect("player ranks")
         .clone();
-    crate::attributes::validate_increases(&ranks, projected.unspent, increases)
-        .expect("staged increases fit the projected balance")
+    let starting_skills = world
+        .get::<SkillRanks>(player)
+        .expect("player skills")
+        .clone();
+    let catalog = world.resource::<Skills>();
+    let mut draft = crate::attributes::AttributeAllocationDraft::new_with_skills(
+        ranks,
+        projected.unspent,
+        starting_skills,
+        projected.level,
+        catalog,
+    )
+    .expect("staged joint draft is valid");
+    for (&id, &added) in crate::attributes::AttributeId::VARIANTS
+        .iter()
+        .zip(increases.iter())
+    {
+        for _ in 0..added {
+            draft
+                .increase(id)
+                .expect("staged increases fit the projected balance");
+        }
+    }
+    for &(skill, count) in skill_buys {
+        for _ in 0..count {
+            draft
+                .buy_skill(catalog, ContentId::new(skill))
+                .expect("staged skill purchases fit the projected balance");
+        }
+    }
+    draft
+}
+
+/// A validated joint allocation for the staged rest with the given
+/// attribute increases and skill purchases, confirmed together.
+fn joint_allocation_for(
+    world: &World,
+    player: Entity,
+    increases: [u8; crate::attributes::AttributeId::VARIANTS.len()],
+    skill_buys: &[(&str, u8)],
+) -> crate::attributes::ValidatedAllocation {
+    joint_draft_for(world, player, increases, skill_buys)
+        .confirm_with_skills(world.resource::<Skills>())
+        .expect("staged joint allocation is valid")
 }
 
 fn rest_save_at_bed_mode(world: &mut World, bed: Entity, player: Entity, expected_xp: u64) {
@@ -845,6 +900,532 @@ fn rest_before_the_relay_follows_bed_sleep_and_failure_paths() {
                 rest_failed_allocation_mode(&mut world, bed, player, nemi, &dir)
             }
         }
+    }
+}
+
+/// Assert the live morning a joint night installs: both confirmed rank
+/// sets, their derived effects, and the projected XP and banked remains.
+fn assert_joint_morning(
+    world: &World,
+    player: Entity,
+    expected_ranks: &AttributeRanks,
+    expected_skills: &SkillRanks,
+    expected_progress: CharacterProgress,
+    expected_experience: Experience,
+) {
+    assert_eq!(world.get::<AttributeRanks>(player), Some(expected_ranks));
+    assert_eq!(world.get::<SkillRanks>(player), Some(expected_skills));
+    assert_eq!(
+        world.get::<CharacterProgress>(player),
+        Some(&expected_progress)
+    );
+    assert_eq!(world.get::<Experience>(player), Some(&expected_experience));
+    let expected_modifiers =
+        crate::skills::SkillModifiers::derive(world.resource::<Skills>(), expected_skills)
+            .expect("expected skills derive modifiers");
+    assert_eq!(
+        world.get::<crate::skills::SkillModifiers>(player),
+        Some(&expected_modifiers),
+        "live skill modifiers must derive from the confirmed ranks"
+    );
+    let health = world.get::<Health>(player).expect("player health");
+    assert_eq!(
+        (health.current(), health.maximum()),
+        (
+            expected_ranks.effects().health,
+            expected_ranks.effects().health
+        ),
+        "morning health restores at the confirmed Vitality maximum"
+    );
+}
+
+/// Assert a bed checkpoint carries the confirmed morning and that loading
+/// it (the Continue path) installs the same ranks, balances, and effects.
+fn assert_joint_checkpoint(
+    world: &mut World,
+    bed: ContentId,
+    expected_ranks: &AttributeRanks,
+    expected_skills: &SkillRanks,
+    expected_progress: CharacterProgress,
+    expected_experience: Experience,
+) {
+    let checkpoint = world
+        .resource::<RunSave>()
+        .checkpoint()
+        .expect("joint night checkpoint")
+        .clone();
+    assert_eq!(checkpoint.checkpoint_bed, bed);
+    assert_eq!(checkpoint.progression.ranks(), *expected_ranks);
+    assert_eq!(checkpoint.progression.skill_ranks(), *expected_skills);
+    assert_eq!(checkpoint.progression.progress(), expected_progress);
+    assert_eq!(
+        checkpoint.progression.skill_balance(),
+        crate::skills::available_skill_points(expected_progress.level, expected_skills)
+    );
+    assert_eq!(checkpoint.player_experience(), expected_experience);
+    let catalog = world.resource::<Skills>().clone();
+    let loaded = world
+        .spawn(
+            checkpoint
+                .progression
+                .player_components(crate::food::Meal::default(), &catalog),
+        )
+        .id();
+    assert_eq!(world.get::<AttributeRanks>(loaded), Some(expected_ranks));
+    assert_eq!(world.get::<SkillRanks>(loaded), Some(expected_skills));
+    assert_eq!(
+        world.get::<CharacterProgress>(loaded),
+        Some(&expected_progress)
+    );
+    let expected_modifiers =
+        crate::skills::SkillModifiers::derive(&catalog, expected_skills).expect("skills derive");
+    assert_eq!(
+        world.get::<crate::skills::SkillModifiers>(loaded),
+        Some(&expected_modifiers)
+    );
+}
+
+/// Send one bed request for `bed` through the matching commit system.
+fn joint_night(
+    world: &mut World,
+    bed: Entity,
+    save: bool,
+    allocation: Option<crate::attributes::ValidatedAllocation>,
+) {
+    if save {
+        world.write_message(SaveAtBed { bed, allocation });
+        world.run_system_once(save_at_bed).expect("bed save system");
+    } else {
+        world.write_message(SleepWithoutSaving { bed, allocation });
+        world
+            .run_system_once(sleep_without_saving)
+            .expect("plain sleep system");
+    }
+}
+
+/// One row of the joint-allocation matrix: how the night is staged, which
+/// action commits it, and which rejection path it exercises.
+struct JointCase {
+    label: &'static str,
+    save: bool,
+    baseline_checkpoint: bool,
+    increases: [u8; 7],
+    skill_buys: &'static [(&'static str, u8)],
+    spend_later: bool,
+    direct: bool,
+    failed_write_first: bool,
+    invalidate_live_ranks: bool,
+}
+
+/// A staged joint night: its world, the outcome the commit must install,
+/// and the live starting state the commit must validate against.
+struct JointCaseSetup {
+    dir: TestDirectory,
+    world: World,
+    bed: Entity,
+    player: Entity,
+    baseline: Option<Snapshot>,
+    staged: (Experience, CharacterProgress),
+    reward: u64,
+    starting_ranks: AttributeRanks,
+    starting_skills: SkillRanks,
+    allocation: Option<crate::attributes::ValidatedAllocation>,
+    expected_ranks: AttributeRanks,
+    expected_skills: SkillRanks,
+    expected_progress: CharacterProgress,
+    expected_experience: Experience,
+    expected_skill_balance: u32,
+    day_before: u32,
+}
+
+fn staged_joint_case(case: &JointCase) -> JointCaseSetup {
+    let dir = TestDirectory::new();
+    let (mut world, bed, player, _) = bed_world(dir.path());
+    let baseline = case.baseline_checkpoint.then(|| {
+        interact_with(&mut world, bed);
+        world
+            .resource::<RunSave>()
+            .checkpoint()
+            .expect("baseline checkpoint")
+            .clone()
+    });
+    complete_last_light(&mut world);
+    let staged = stage_banked_rest(&mut world, player);
+    let (expected_experience, projected) = projected_after_rest(&world, player);
+    let reward = world
+        .resource::<QuestJournal>()
+        .completion_reward(REST_BEFORE_THE_RELAY)
+        .expect("rest quest reward");
+    let starting_ranks = world
+        .get::<AttributeRanks>(player)
+        .expect("player ranks")
+        .clone();
+    let starting_skills = world
+        .get::<SkillRanks>(player)
+        .expect("player skills")
+        .clone();
+    let allocation = if case.direct {
+        None
+    } else if case.spend_later {
+        Some(joint_draft_for(&world, player, case.increases, case.skill_buys).spend_later())
+    } else {
+        Some(joint_allocation_for(
+            &world,
+            player,
+            case.increases,
+            case.skill_buys,
+        ))
+    };
+    let expected_ranks = allocation
+        .as_ref()
+        .map_or_else(|| starting_ranks.clone(), |a| a.ranks().clone());
+    let expected_skills = allocation
+        .as_ref()
+        .map_or_else(|| starting_skills.clone(), |a| a.skills().clone());
+    let expected_progress = CharacterProgress {
+        level: projected.level,
+        unspent: allocation
+            .as_ref()
+            .map_or(projected.unspent, |a| a.remaining_points()),
+    };
+    let expected_skill_balance = allocation.as_ref().map_or_else(
+        || crate::skills::available_skill_points(projected.level, &starting_skills),
+        |a| a.remaining_skill_points(),
+    );
+    let day_before = world.resource::<RespawnClock>().day;
+    world
+        .get_mut::<Health>(player)
+        .expect("player health")
+        .set_current(1.0);
+    JointCaseSetup {
+        dir,
+        world,
+        bed,
+        player,
+        baseline,
+        staged,
+        reward,
+        starting_ranks,
+        starting_skills,
+        allocation,
+        expected_ranks,
+        expected_skills,
+        expected_progress,
+        expected_experience,
+        expected_skill_balance,
+        day_before,
+    }
+}
+
+/// Assert a rejected night changed neither live progression nor checkpoint.
+/// `live_ranks` is the rank set the player holds at rejection: the starting
+/// ranks, or the mutated ranks for the invalidation row.
+fn assert_joint_night_unchanged(
+    setup: &mut JointCaseSetup,
+    label: &str,
+    live_ranks: &AttributeRanks,
+) {
+    assert_eq!(
+        setup.world.resource::<RespawnClock>().day,
+        setup.day_before,
+        "{label}"
+    );
+    assert_eq!(
+        setup.world.get::<AttributeRanks>(setup.player),
+        Some(live_ranks),
+        "{label}"
+    );
+    assert_eq!(
+        setup.world.get::<SkillRanks>(setup.player),
+        Some(&setup.starting_skills),
+        "{label}"
+    );
+    assert_eq!(
+        setup.world.get::<Experience>(setup.player),
+        Some(&setup.staged.0),
+        "{label}"
+    );
+    assert_eq!(
+        setup.world.get::<CharacterProgress>(setup.player),
+        Some(&setup.staged.1),
+        "{label}"
+    );
+    assert_eq!(
+        setup
+            .world
+            .resource::<QuestJournal>()
+            .status(REST_BEFORE_THE_RELAY),
+        Some(QuestStatus::Active),
+        "{label}"
+    );
+    assert_eq!(
+        setup
+            .world
+            .resource_mut::<QuestJournal>()
+            .take_completion_xp(),
+        0,
+        "{label}"
+    );
+    assert_eq!(
+        setup.world.resource::<ExperienceNotice>().text,
+        None,
+        "{label}"
+    );
+    assert!(
+        setup.world.resource::<RunSave>().checkpoint().is_none(),
+        "{label}"
+    );
+}
+
+fn run_joint_case(setup: &mut JointCaseSetup, case: &JointCase) {
+    let label = case.label;
+    if case.invalidate_live_ranks {
+        let mutated = setup.starting_ranks.clone().with_rank(
+            crate::attributes::AttributeId::Vitality,
+            setup
+                .starting_ranks
+                .rank(crate::attributes::AttributeId::Vitality)
+                + 1,
+        );
+        *setup
+            .world
+            .get_mut::<AttributeRanks>(setup.player)
+            .expect("player ranks") = mutated.clone();
+        joint_night(&mut setup.world, setup.bed, false, setup.allocation.clone());
+        assert_joint_night_unchanged(setup, label, &mutated);
+        return;
+    }
+    if case.failed_write_first {
+        setup.world.insert_resource(SaveSlot::open(None));
+        joint_night(&mut setup.world, setup.bed, true, setup.allocation.clone());
+        assert_eq!(
+            setup.world.resource::<SaveNotice>().text,
+            Some("Could not save."),
+            "{label}"
+        );
+        let starting_ranks = setup.starting_ranks.clone();
+        assert_joint_night_unchanged(setup, label, &starting_ranks);
+        let dir = setup.dir.0.clone();
+        setup.world.insert_resource(SaveSlot::open(Some(dir)));
+    }
+    joint_night(
+        &mut setup.world,
+        setup.bed,
+        case.save,
+        setup.allocation.clone(),
+    );
+    assert_eq!(
+        setup.world.resource::<RespawnClock>().day,
+        setup.day_before + 1,
+        "{label}"
+    );
+    assert!(
+        setup
+            .world
+            .resource::<QuestJournal>()
+            .is_complete(REST_BEFORE_THE_RELAY),
+        "{label}"
+    );
+    assert_eq!(
+        setup
+            .world
+            .resource_mut::<QuestJournal>()
+            .take_completion_xp(),
+        0,
+        "{label}"
+    );
+    assert_eq!(
+        setup.world.resource::<ExperienceNotice>().text,
+        Some(format!("+{} XP", setup.reward)),
+        "{label}"
+    );
+    assert_joint_morning(
+        &setup.world,
+        setup.player,
+        &setup.expected_ranks,
+        &setup.expected_skills,
+        setup.expected_progress,
+        setup.expected_experience,
+    );
+    assert_eq!(
+        crate::skills::available_skill_points(
+            setup.expected_progress.level,
+            &setup.expected_skills,
+        ),
+        setup.expected_skill_balance,
+        "{label}: rest-earned skill points must be available that night"
+    );
+    if case.save {
+        let expected_ranks = setup.expected_ranks.clone();
+        let expected_skills = setup.expected_skills.clone();
+        assert_joint_checkpoint(
+            &mut setup.world,
+            STARTING_TENT_BED,
+            &expected_ranks,
+            &expected_skills,
+            setup.expected_progress,
+            setup.expected_experience,
+        );
+    } else {
+        match &setup.baseline {
+            Some(baseline) => {
+                let checkpoint = setup
+                    .world
+                    .resource::<RunSave>()
+                    .checkpoint()
+                    .expect("baseline checkpoint survives plain sleep");
+                assert_eq!(checkpoint.world.day, baseline.world.day, "{label}");
+                assert_eq!(checkpoint.progression, baseline.progression, "{label}");
+            }
+            None => assert!(
+                setup.world.resource::<RunSave>().checkpoint().is_none(),
+                "{label}"
+            ),
+        }
+    }
+    // Repeating an allocation that spent points is rejected: the same
+    // night cannot grant XP or points a second time.
+    let spent = setup
+        .allocation
+        .as_ref()
+        .map_or(0, |a| a.spent_points() + a.spent_skill_points());
+    if spent > 0 {
+        let allocation = setup.allocation.clone();
+        joint_night(&mut setup.world, setup.bed, case.save, allocation);
+        assert_eq!(
+            setup.world.resource::<RespawnClock>().day,
+            setup.day_before + 1,
+            "{label}"
+        );
+        assert_joint_morning(
+            &setup.world,
+            setup.player,
+            &setup.expected_ranks,
+            &setup.expected_skills,
+            setup.expected_progress,
+            setup.expected_experience,
+        );
+    }
+}
+
+#[test]
+fn joint_allocation_commits_both_balances_for_both_sleep_actions() {
+    let cases = [
+        JointCase {
+            label: "partial both, sleep and save",
+            save: true,
+            baseline_checkpoint: false,
+            increases: [2, 0, 0, 0, 0, 1, 0],
+            skill_buys: &[("footwork", 1)],
+            spend_later: false,
+            direct: false,
+            failed_write_first: false,
+            invalidate_live_ranks: false,
+        },
+        JointCase {
+            label: "skill only, plain sleep",
+            save: false,
+            baseline_checkpoint: true,
+            increases: [0; 7],
+            skill_buys: &[("footwork", 2)],
+            spend_later: false,
+            direct: false,
+            failed_write_first: false,
+            invalidate_live_ranks: false,
+        },
+        JointCase {
+            label: "attribute only, sleep and save",
+            save: true,
+            baseline_checkpoint: false,
+            increases: [0, 0, 3, 0, 0, 0, 0],
+            skill_buys: &[],
+            spend_later: false,
+            direct: false,
+            failed_write_first: false,
+            invalidate_live_ranks: false,
+        },
+        JointCase {
+            label: "spend later banks both, plain sleep",
+            save: false,
+            baseline_checkpoint: true,
+            increases: [1, 0, 0, 0, 0, 0, 1],
+            skill_buys: &[("footwork", 1)],
+            spend_later: true,
+            direct: false,
+            failed_write_first: false,
+            invalidate_live_ranks: false,
+        },
+        JointCase {
+            label: "direct night banks both, sleep and save",
+            save: true,
+            baseline_checkpoint: false,
+            increases: [0; 7],
+            skill_buys: &[],
+            spend_later: false,
+            direct: true,
+            failed_write_first: false,
+            invalidate_live_ranks: false,
+        },
+        JointCase {
+            label: "failed write then retry, sleep and save",
+            save: true,
+            baseline_checkpoint: false,
+            increases: [1, 0, 0, 0, 0, 0, 0],
+            skill_buys: &[("footwork", 1)],
+            spend_later: false,
+            direct: false,
+            failed_write_first: true,
+            invalidate_live_ranks: false,
+        },
+        JointCase {
+            label: "invalidated joint allocation, plain sleep",
+            save: false,
+            baseline_checkpoint: false,
+            increases: [0, 0, 0, 0, 0, 1, 0],
+            skill_buys: &[("footwork", 1)],
+            spend_later: false,
+            direct: false,
+            failed_write_first: false,
+            invalidate_live_ranks: true,
+        },
+    ];
+    for case in cases {
+        let mut setup = staged_joint_case(&case);
+        run_joint_case(&mut setup, &case);
+    }
+}
+
+#[test]
+fn joint_allocation_at_refused_inn_bed_changes_nothing() {
+    let dir = TestDirectory::new();
+    let (mut world, _tent_bed, player, _) = bed_world(dir.path());
+    let inn_bed = world.spawn(CheckpointBed(CROSSING_INN_BED)).id();
+    complete_last_light(&mut world);
+    let staged = stage_banked_rest(&mut world, player);
+    let starting_ranks = world
+        .get::<AttributeRanks>(player)
+        .expect("player ranks")
+        .clone();
+    let starting_skills = world
+        .get::<SkillRanks>(player)
+        .expect("player skills")
+        .clone();
+    let allocation =
+        joint_allocation_for(&world, player, [1, 0, 0, 0, 0, 0, 0], &[("footwork", 1)]);
+    for save in [true, false] {
+        joint_night(&mut world, inn_bed, save, Some(allocation.clone()));
+        assert_eq!(world.resource::<RespawnClock>().day, 0);
+        assert_eq!(world.get::<AttributeRanks>(player), Some(&starting_ranks));
+        assert_eq!(world.get::<SkillRanks>(player), Some(&starting_skills));
+        assert_eq!(world.get::<Experience>(player), Some(&staged.0));
+        assert_eq!(world.get::<CharacterProgress>(player), Some(&staged.1));
+        assert_eq!(
+            world
+                .resource::<QuestJournal>()
+                .status(REST_BEFORE_THE_RELAY),
+            Some(QuestStatus::Active)
+        );
+        assert!(world.resource::<RunSave>().checkpoint().is_none());
     }
 }
 

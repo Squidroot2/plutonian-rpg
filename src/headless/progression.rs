@@ -24,12 +24,15 @@ use crate::{
         CROSSING_INN_BED, RespawnClock, RunSave, STARTING_TENT_BED, SaveNotice, SaveSlot, Weekday,
         checkpoint_origin,
     },
+    skills::{SkillRanks, available_skill_points},
     ui::{
         death_screen::ContinueAfterDeath,
         map_ui::{DateText, WeekdayChip},
         menu_ui::{MENU_SELECTED_BORDER, MenuTab, PlayerMenu, SELECTED},
         sleep::WakeDate,
-        sleep_allocation::{AllocationAction, AllocationControl, SleepAllocation, SleepChoice},
+        sleep_allocation::{
+            AllocationAction, AllocationControl, AllocationTab, SleepAllocation, SleepChoice,
+        },
         tutorial::TutorialTips,
     },
 };
@@ -203,6 +206,16 @@ fn assert_live_progression(
     );
 }
 
+/// Assert the live skill ranks rest at an unspent balance of `expected`
+/// skill points for `level`, derived from the even levels reached.
+fn assert_skill_balance(app: &App, level: Level, expected: u32) {
+    assert_eq!(
+        available_skill_points(level, app.world().actor_data::<SkillRanks>()),
+        expected,
+        "banked skill balance must survive the night"
+    );
+}
+
 fn banner_texts(app: &mut App) -> Vec<String> {
     let world = app.world_mut();
     let mut children_query = world.query_filtered::<&Children, With<LevelBanner>>();
@@ -317,7 +330,14 @@ fn confirm_tent_allocation_and_compare_paths(
     app: &mut App,
     baseline_ranks: &AttributeRanks,
     starting_progress: &CharacterProgress,
-) -> (AttributeRanks, CharacterProgress, Experience, u32) {
+) -> (
+    AttributeRanks,
+    CharacterProgress,
+    SkillRanks,
+    Experience,
+    u32,
+) {
+    let baseline_skills = app.world().actor_data::<SkillRanks>().clone();
     let day_before = open_allocation_at_bed(
         app,
         TENT_BED_APPROACH,
@@ -389,7 +409,9 @@ fn confirm_tent_allocation_and_compare_paths(
         assert_eq!(draft.remaining_points(), draft.available_points());
     }
 
-    // Confirm a partial spend: Vitality +1, Focus +1, remainder banked.
+    // Confirm a partial attribute spend: Vitality +1 and Focus +1 with
+    // the attribute remainder banked. The joint draft banks the skill
+    // balance untouched for the plain nights below to spend.
     click_allocation_control(
         app,
         AllocationControl::IncreaseAttribute(AttributeId::Vitality),
@@ -398,6 +420,7 @@ fn confirm_tent_allocation_and_compare_paths(
         app,
         AllocationControl::IncreaseAttribute(AttributeId::Focus),
     );
+    let tent_skills = baseline_skills;
     click_allocation_control(app, AllocationControl::Action(AllocationAction::Confirm));
     wait_for_playing(app);
 
@@ -418,6 +441,16 @@ fn confirm_tent_allocation_and_compare_paths(
     let tent_xp = *app.world().actor_data::<Experience>();
     let day_tent = day_before + 1;
     assert_live_progression(app, &tent_ranks, &tent_progress, tent_xp, day_tent);
+    assert_eq!(
+        app.world().actor_data::<SkillRanks>(),
+        &tent_skills,
+        "live skill ranks must be the confirmed ranks"
+    );
+    assert_skill_balance(
+        app,
+        tent_progress.level,
+        available_skill_points(tent_progress.level, &tent_skills),
+    );
     assert_checkpoint_bed(app, STARTING_TENT_BED);
     assert!(
         app.world()
@@ -428,6 +461,16 @@ fn confirm_tent_allocation_and_compare_paths(
 
     reload_latest_save_from_disk(app);
     assert_live_progression(app, &tent_ranks, &tent_progress, tent_xp, day_tent);
+    assert_eq!(
+        app.world().actor_data::<SkillRanks>(),
+        &tent_skills,
+        "loaded skill ranks must match the checkpoint"
+    );
+    assert_skill_balance(
+        app,
+        tent_progress.level,
+        available_skill_points(tent_progress.level, &tent_skills),
+    );
     assert_at_checkpoint_bed(app, STARTING_TENT_BED);
     assert_eq!(
         app.world().resource::<LevelGains>().0.len(),
@@ -437,6 +480,11 @@ fn confirm_tent_allocation_and_compare_paths(
 
     die_and_continue(app);
     assert_live_progression(app, &tent_ranks, &tent_progress, tent_xp, day_tent);
+    assert_eq!(
+        app.world().actor_data::<SkillRanks>(),
+        &tent_skills,
+        "Continue after death must restore the checkpoint skill ranks"
+    );
     assert_at_checkpoint_bed(app, STARTING_TENT_BED);
     assert_eq!(
         app.world().resource::<LevelGains>().0.len(),
@@ -444,16 +492,23 @@ fn confirm_tent_allocation_and_compare_paths(
         "Continue after death must not replay a level celebration"
     );
 
-    (tent_ranks, tent_progress, tent_xp, day_tent)
+    (tent_ranks, tent_progress, tent_skills, tent_xp, day_tent)
 }
 
 fn check_tent_plain_sleep_rolls_back(
     app: &mut App,
     tent_ranks: &AttributeRanks,
     tent_progress: &CharacterProgress,
+    tent_skills: &SkillRanks,
     tent_xp: Experience,
     day_tent: u32,
 ) {
+    #[derive(Clone, Copy)]
+    enum Rollback {
+        Reload,
+        DeathContinue,
+        FallRecovery,
+    }
     let plain_ranks = tent_ranks.clone().with_rank(
         AttributeId::Endurance,
         tent_ranks.rank(AttributeId::Endurance) + 1,
@@ -462,7 +517,16 @@ fn check_tent_plain_sleep_rolls_back(
         level: tent_progress.level,
         unspent: tent_progress.unspent - 1,
     };
-    for use_death_continue in [false, true] {
+    for rollback in [
+        Rollback::Reload,
+        Rollback::DeathContinue,
+        Rollback::FallRecovery,
+    ] {
+        assert_eq!(
+            app.world().actor_data::<SkillRanks>(),
+            tent_skills,
+            "each plain night must start from the checkpoint skill ranks"
+        );
         let day_before =
             open_allocation_at_bed(app, TENT_BED_APPROACH, "tent cot", SleepMenuChoice::Sleep);
         assert_eq!(
@@ -473,9 +537,45 @@ fn check_tent_plain_sleep_rolls_back(
             app,
             AllocationControl::IncreaseAttribute(AttributeId::Endurance),
         );
+        assert!(
+            app.world()
+                .resource::<SleepAllocation>()
+                .draft()
+                .expect("plain draft before skill purchase")
+                .available_skill_points()
+                > 0,
+            "the plain scenario must bank a skill point to spend"
+        );
+        click_allocation_control(app, AllocationControl::SelectTab(AllocationTab::Skills));
+        tap_key(app, KeyCode::ArrowUp, "");
+        click_allocation_control(app, AllocationControl::BuySkill);
+        let plain_skills = {
+            let draft = app
+                .world()
+                .resource::<SleepAllocation>()
+                .draft()
+                .expect("plain draft after skill purchase");
+            assert_eq!(
+                draft.spent_skill_points(),
+                1,
+                "one skill rank must be proposed before confirming"
+            );
+            draft.proposed_skills()
+        };
+        assert_ne!(plain_skills, *tent_skills);
         click_allocation_control(app, AllocationControl::Action(AllocationAction::Confirm));
         wait_for_playing(app);
         assert_live_progression(app, &plain_ranks, &plain_progress, tent_xp, day_before + 1);
+        assert_eq!(
+            app.world().actor_data::<SkillRanks>(),
+            &plain_skills,
+            "plain sleep must install the confirmed skill ranks live"
+        );
+        assert_skill_balance(
+            app,
+            plain_progress.level,
+            available_skill_points(plain_progress.level, &plain_skills),
+        );
         assert_eq!(
             app.world()
                 .resource::<RunSave>()
@@ -494,13 +594,64 @@ fn check_tent_plain_sleep_rolls_back(
                 .progress(),
             *tent_progress
         );
+        assert_eq!(
+            app.world()
+                .resource::<RunSave>()
+                .checkpoint()
+                .expect("tent checkpoint survives plain sleep")
+                .progression
+                .skill_ranks(),
+            *tent_skills,
+            "plain sleep must leave the checkpoint skill ranks untouched"
+        );
 
-        if use_death_continue {
-            die_and_continue(app);
-        } else {
-            reload_latest_save_from_disk(app);
+        match rollback {
+            Rollback::Reload => reload_latest_save_from_disk(app),
+            Rollback::DeathContinue => die_and_continue(app),
+            Rollback::FallRecovery => {
+                // Fall recovery preserves the live run: the plain night's
+                // ranks and balances survive it, unlike death rollback.
+                let player = app.world().player_entity();
+                app.world_mut()
+                    .get_mut::<Transform>(player)
+                    .expect("player transform")
+                    .translation = Vec3::new(0.0, -100.0, 0.0);
+                step_until(app, 500, |world| {
+                    world.actor_data::<Player>().grounded
+                        && world.actor_data::<Transform>().translation.y > -50.0
+                });
+                app.update();
+                assert_live_progression(
+                    app,
+                    &plain_ranks,
+                    &plain_progress,
+                    tent_xp,
+                    day_before + 1,
+                );
+                assert_eq!(
+                    app.world().actor_data::<SkillRanks>(),
+                    &plain_skills,
+                    "fall recovery must preserve the live skill ranks"
+                );
+                assert_skill_balance(
+                    app,
+                    plain_progress.level,
+                    available_skill_points(plain_progress.level, &plain_skills),
+                );
+                reload_latest_save_from_disk(app);
+            }
         }
         assert_live_progression(app, tent_ranks, tent_progress, tent_xp, day_tent);
+        assert_eq!(
+            app.world().actor_data::<SkillRanks>(),
+            tent_skills,
+            "rollback must restore the checkpoint skill ranks"
+        );
+        assert_skill_balance(
+            app,
+            tent_progress.level,
+            available_skill_points(tent_progress.level, tent_skills),
+        );
         assert_at_checkpoint_bed(app, STARTING_TENT_BED);
     }
 }
@@ -693,9 +844,16 @@ fn sleep_progression_loop_covers_character_tent_inn_reload_and_death_continue() 
     );
 
     inspect_character_tab_read_only(&mut app, &baseline_ranks, &starting_progress);
-    let (tent_ranks, tent_progress, tent_xp, day_tent) =
+    let (tent_ranks, tent_progress, tent_skills, tent_xp, day_tent) =
         confirm_tent_allocation_and_compare_paths(&mut app, &baseline_ranks, &starting_progress);
-    check_tent_plain_sleep_rolls_back(&mut app, &tent_ranks, &tent_progress, tent_xp, day_tent);
+    check_tent_plain_sleep_rolls_back(
+        &mut app,
+        &tent_ranks,
+        &tent_progress,
+        &tent_skills,
+        tent_xp,
+        day_tent,
+    );
     check_inn_bed_dismissal_plain_sleep_and_save(
         &mut app,
         &tent_ranks,
@@ -900,8 +1058,77 @@ fn retry_rest_spending_all_points(
     (confirmed_ranks, confirmed_progress, day_after_rest)
 }
 
+/// A second sleep with every attribute point spent but a skill point
+/// banked opens the allocation screen for the skill balance alone;
+/// Spend Later continues the night with both balances intact, and the
+/// banked point survives disk reload and death Continue.
+fn check_banked_skill_point_second_night(
+    app: &mut App,
+    confirmed_ranks: &AttributeRanks,
+    confirmed_progress: &CharacterProgress,
+    expected_xp: Experience,
+    day_after_rest: u32,
+) {
+    let banked_skill_balance = available_skill_points(
+        confirmed_progress.level,
+        app.world().actor_data::<SkillRanks>(),
+    );
+    assert!(
+        banked_skill_balance > 0,
+        "the rest must bank a skill point for the skill-only second night"
+    );
+    open_allocation_at_bed(
+        app,
+        TENT_BED_APPROACH,
+        "tent cot",
+        SleepMenuChoice::SleepAndSave,
+    );
+    {
+        let draft = app
+            .world()
+            .resource::<SleepAllocation>()
+            .draft()
+            .expect("skill-only allocation draft");
+        assert_eq!(draft.available_points(), 0);
+        assert_eq!(draft.available_skill_points(), banked_skill_balance);
+    }
+    click_allocation_control(app, AllocationControl::Action(AllocationAction::SpendLater));
+    wait_for_playing(app);
+    assert_live_progression(
+        app,
+        confirmed_ranks,
+        confirmed_progress,
+        expected_xp,
+        day_after_rest + 1,
+    );
+    assert_eq!(app.world().resource::<LevelGains>().0.len(), 1);
+    assert_skill_balance(app, confirmed_progress.level, banked_skill_balance);
+
+    reload_latest_save_from_disk(app);
+    assert_live_progression(
+        app,
+        confirmed_ranks,
+        confirmed_progress,
+        expected_xp,
+        day_after_rest + 1,
+    );
+    assert_eq!(app.world().resource::<LevelGains>().0.len(), 1);
+    assert_skill_balance(app, confirmed_progress.level, banked_skill_balance);
+
+    die_and_continue(app);
+    assert_live_progression(
+        app,
+        confirmed_ranks,
+        confirmed_progress,
+        expected_xp,
+        day_after_rest + 1,
+    );
+    assert_eq!(app.world().resource::<LevelGains>().0.len(), 1);
+    assert_skill_balance(app, confirmed_progress.level, banked_skill_balance);
+}
+
 #[test]
-fn leveling_rest_awards_once_handles_failed_save_and_skips_second_allocation_screen() {
+fn leveling_rest_awards_once_handles_failed_save_and_banks_unspent_skill_points() {
     let mut app = playing_game();
     let _temp_dir = TempSaveDir::of(&app);
     // Establish a Day 1 checkpoint before the rest quest becomes active.
@@ -971,6 +1198,15 @@ fn leveling_rest_awards_once_handles_failed_save_and_skips_second_allocation_scr
             .available_points(),
         expected_progress.unspent
     );
+    assert_eq!(
+        app.world()
+            .resource::<SleepAllocation>()
+            .draft()
+            .expect("rest allocation draft")
+            .available_skill_points(),
+        available_skill_points(expected_progress.level, &SkillRanks::default()),
+        "points earned by resting must be available the same night"
+    );
     tap_key(&mut app, KeyCode::Escape, "");
     assert_eq!(
         *app.world().resource::<State<GameState>>().get(),
@@ -980,6 +1216,11 @@ fn leveling_rest_awards_once_handles_failed_save_and_skips_second_allocation_scr
     assert_eq!(
         app.world().actor_data::<CharacterProgress>(),
         &staged_progress
+    );
+    assert_eq!(
+        app.world().actor_data::<SkillRanks>(),
+        &SkillRanks::default(),
+        "Cancel must change neither balance"
     );
     assert_eq!(*app.world().actor_data::<Experience>(), staged_xp);
     assert_eq!(
@@ -1008,43 +1249,13 @@ fn leveling_rest_awards_once_handles_failed_save_and_skips_second_allocation_scr
         prior_day,
     );
 
-    // A second sleep with zero unspent points skips the allocation screen entirely.
-    open_sleep_menu(&mut app, TENT_BED_APPROACH, "tent cot");
-    tap_key(&mut app, KeyCode::Enter, "");
-    assert!(!app.world().resource::<SleepAllocation>().is_open());
-    assert_eq!(
-        *app.world().resource::<State<GameState>>().get(),
-        GameState::Sleeping
-    );
-    wait_for_playing(&mut app);
-    assert_live_progression(
-        &app,
+    check_banked_skill_point_second_night(
+        &mut app,
         &confirmed_ranks,
         &confirmed_progress,
         expected_xp,
-        day_after_rest + 1,
+        day_after_rest,
     );
-    assert_eq!(app.world().resource::<LevelGains>().0.len(), 1);
-
-    reload_latest_save_from_disk(&mut app);
-    assert_live_progression(
-        &app,
-        &confirmed_ranks,
-        &confirmed_progress,
-        expected_xp,
-        day_after_rest + 1,
-    );
-    assert_eq!(app.world().resource::<LevelGains>().0.len(), 1);
-
-    die_and_continue(&mut app);
-    assert_live_progression(
-        &app,
-        &confirmed_ranks,
-        &confirmed_progress,
-        expected_xp,
-        day_after_rest + 1,
-    );
-    assert_eq!(app.world().resource::<LevelGains>().0.len(), 1);
 }
 
 fn verify_golden_fixtures_keep_all_points_unspent() {

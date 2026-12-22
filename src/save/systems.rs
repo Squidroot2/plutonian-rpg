@@ -78,44 +78,86 @@ pub(crate) fn project_rest(
     }
 }
 
-/// Resolve the morning outcome for a rest: the confirmed ranks and the
-/// saved progression (projected level with the banked remainder). A
-/// confirmed allocation must revalidate against the projected balance;
-/// without one the whole balance banks at the starting ranks.
+/// Morning outcome confirmed for one rest: both confirmed rank sets, the
+/// resulting progression (projected level with the banked attribute
+/// remainder; the skill remainder derives from the level and ranks), and
+/// the skill modifiers derived from the confirmed ranks.
+struct ConfirmedRest {
+    ranks: AttributeRanks,
+    progress: CharacterProgress,
+    skills: SkillRanks,
+    modifiers: SkillModifiers,
+}
+
+/// Resolve the morning outcome for a rest. A confirmed joint allocation
+/// must revalidate budgets, requirements, connectivity, and projected
+/// level against the live confirmed state and this fresh projection;
+/// without one both balances bank in full at the starting ranks, which
+/// must themselves still form a valid learned build at commit.
 fn confirmed_outcome(
     allocation: &Option<ValidatedAllocation>,
     starting_ranks: &AttributeRanks,
+    starting_skills: &SkillRanks,
     projected: &ProjectedRest,
-) -> Option<(AttributeRanks, CharacterProgress)> {
-    let (confirmed_ranks, remaining_points) = match allocation {
+    catalog: &Skills,
+) -> Option<ConfirmedRest> {
+    let (ranks, remaining_points, skills) = match allocation {
         Some(validated) => {
             validated
-                .validate_against(starting_ranks, projected.progress.unspent)
+                .validate_against_with_skills(
+                    catalog,
+                    starting_ranks,
+                    projected.progress.unspent,
+                    starting_skills,
+                    projected.progress.level,
+                )
                 .ok()?;
-            (validated.ranks().clone(), validated.remaining_points())
+            (
+                validated.ranks().clone(),
+                validated.remaining_points(),
+                validated.skills().clone(),
+            )
         }
-        None => (starting_ranks.clone(), projected.progress.unspent),
+        None => {
+            validate_learned_build(
+                catalog,
+                starting_skills,
+                starting_ranks,
+                projected.progress.level,
+            )
+            .ok()?;
+            (
+                starting_ranks.clone(),
+                projected.progress.unspent,
+                starting_skills.clone(),
+            )
+        }
     };
-    Some((
-        confirmed_ranks,
-        CharacterProgress {
+    let modifiers = SkillModifiers::derive(catalog, &skills).ok()?;
+    Some(ConfirmedRest {
+        ranks,
+        progress: CharacterProgress {
             level: projected.progress.level,
             unspent: remaining_points,
         },
-    ))
+        skills,
+        modifiers,
+    })
 }
 
 /// Commit a projected rest live: record it, drain the queued XP so the
 /// experience system never awards it a second time, and install the
-/// projected XP and level with the confirmed ranks and banked remainder.
-/// A level gained this way celebrates exactly once.
+/// projected XP and level with both confirmed rank sets, their derived
+/// effects, and the banked remainders together. A level gained this way
+/// celebrates exactly once.
 fn apply_projected_rest(
     journal: &mut QuestJournal,
     ranks: &mut AttributeRanks,
+    skill_ranks: &mut SkillRanks,
+    modifiers: &mut SkillModifiers,
     experience: &mut Experience,
     progress: &mut CharacterProgress,
-    confirmed_ranks: &AttributeRanks,
-    remaining_points: u32,
+    confirmed: &ConfirmedRest,
     projected: &ProjectedRest,
     experience_notice: &mut ExperienceNotice,
     player: Entity,
@@ -124,12 +166,11 @@ fn apply_projected_rest(
     journal.record(QuestAction::RestedAtBed);
     let _ = journal.take_completion_xp();
     let previous_level = progress.level;
-    *ranks = confirmed_ranks.clone();
+    *ranks = confirmed.ranks.clone();
+    *skill_ranks = confirmed.skills.clone();
+    *modifiers = confirmed.modifiers.clone();
     *experience = projected.experience;
-    *progress = CharacterProgress {
-        level: projected.progress.level,
-        unspent: remaining_points,
-    };
+    *progress = confirmed.progress;
     if projected.xp_earned > 0 {
         experience_notice.show_award(projected.xp_earned);
     }
@@ -163,9 +204,8 @@ fn select_checkpoint_bed(
 
 /// Capture and validate morning progression for a bed snapshot.
 ///
-/// Shared by bed saves and later pending-rest joint skill commits (#800) so
-/// every checkpoint validates confirmed perk ranks against the skill catalog
-/// before touching disk or live state.
+/// Every checkpoint validates confirmed perk ranks against the skill
+/// catalog before touching disk or live state.
 fn capture_bed_progression(
     confirmed_ranks: &AttributeRanks,
     saved_progress: CharacterProgress,
@@ -303,7 +343,8 @@ pub(crate) fn save_at_bed(
                 &mut AttributeRanks,
                 &mut CharacterProgress,
                 &mut Experience,
-                &SkillRanks,
+                &mut SkillRanks,
+                &mut SkillModifiers,
             ),
             &Scrip,
             &Inventory,
@@ -370,7 +411,7 @@ pub(crate) fn save_at_bed(
         name,
         background,
         player_pools,
-        (mut ranks, mut progress, mut experience, skill_ranks),
+        (mut ranks, mut progress, mut experience, mut skill_ranks, mut modifiers),
         scrip,
         inventory,
         equipment,
@@ -396,8 +437,7 @@ pub(crate) fn save_at_bed(
     // still show the night unfinished. Revalidate the confirmed allocation
     // against this fresh projection before anything is captured.
     let projected = project_rest(&journal, &experience, &progress);
-    let Some((confirmed_ranks, saved_progress)) =
-        confirmed_outcome(&allocation, &ranks, &projected)
+    let Some(confirmed) = confirmed_outcome(&allocation, &ranks, &skill_ranks, &projected, &skills)
     else {
         warn!("Confirmed sleep allocation rejected at the bed save");
         *notice = SaveNotice {
@@ -406,8 +446,10 @@ pub(crate) fn save_at_bed(
         };
         return;
     };
+    let saved_progress = confirmed.progress;
     let progression =
-        match capture_bed_progression(&confirmed_ranks, saved_progress, skill_ranks, &skills) {
+        match capture_bed_progression(&confirmed.ranks, saved_progress, &confirmed.skills, &skills)
+        {
             Ok(progression) => progression,
             Err(error) => {
                 warn!("Could not save game: {error}");
@@ -465,7 +507,7 @@ pub(crate) fn save_at_bed(
                 next_clock,
                 due,
                 &mut renewals,
-                (player_pools, &confirmed_ranks, player_meal),
+                (player_pools, &confirmed.ranks, player_meal),
                 &mut last_discovery,
                 &mut merchants,
                 &mut commands,
@@ -476,14 +518,15 @@ pub(crate) fn save_at_bed(
                 &mut collected,
             );
             // The write succeeded, so commit the same projected rest and
-            // confirmed allocation live that the checkpoint captured.
+            // confirmed joint allocation live that the checkpoint captured.
             apply_projected_rest(
                 &mut journal,
                 &mut ranks,
+                &mut skill_ranks,
+                &mut modifiers,
                 &mut experience,
                 &mut progress,
-                &confirmed_ranks,
-                saved_progress.unspent,
+                &confirmed,
                 &projected,
                 &mut experience_notice,
                 player_entity,
@@ -645,11 +688,14 @@ pub(super) fn sleep_without_saving(
             &mut AttributeRanks,
             &mut CharacterProgress,
             &mut Experience,
+            &mut SkillRanks,
+            &mut SkillModifiers,
             &mut Meal,
             &mut LastDiscovery,
         ),
         (Without<Dead>, Without<Nemi>, Without<EncounterId>),
     >,
+    skills: Res<Skills>,
     mut clock: ResMut<RespawnClock>,
     mut renewals: MessageWriter<RenewArea>,
     mut merchants: Query<&mut Merchant>,
@@ -676,6 +722,8 @@ pub(super) fn sleep_without_saving(
         mut ranks,
         mut progress,
         mut experience,
+        mut skill_ranks,
+        mut modifiers,
         meal,
         mut last_discovery,
     )) = player.single_mut()
@@ -697,10 +745,10 @@ pub(super) fn sleep_without_saving(
     if gated {
         return;
     }
-    // Project this rest and revalidate any confirmed allocation against
-    // the fresh projection before committing anything live.
+    // Project this rest and revalidate any confirmed joint allocation
+    // against the fresh projection before committing anything live.
     let projected = project_rest(&journal, &experience, &progress);
-    let Some((confirmed_ranks, saved_progress)) = confirmed_outcome(allocation, &ranks, &projected)
+    let Some(confirmed) = confirmed_outcome(allocation, &ranks, &skill_ranks, &projected, &skills)
     else {
         warn!("Confirmed sleep allocation rejected for plain sleep");
         return;
@@ -711,7 +759,7 @@ pub(super) fn sleep_without_saving(
         next,
         due,
         &mut renewals,
-        (pools, &confirmed_ranks, meal),
+        (pools, &confirmed.ranks, meal),
         &mut last_discovery,
         &mut merchants,
         &mut commands,
@@ -724,10 +772,11 @@ pub(super) fn sleep_without_saving(
     apply_projected_rest(
         &mut journal,
         &mut ranks,
+        &mut skill_ranks,
+        &mut modifiers,
         &mut experience,
         &mut progress,
-        &confirmed_ranks,
-        saved_progress.unspent,
+        &confirmed,
         &projected,
         &mut experience_notice,
         player_entity,
