@@ -360,7 +360,8 @@ fn check_nemi_reactions(
             first,
             baseline,
         } if health.current() < before => {
-            assert_eq!(health.current(), (before - 10.0).max(0.0));
+            // One swing's damage less regeneration while Nemi fled (now slowed).
+            assert!(health.current() < before && health.current() >= (before - 10.0).max(0.0));
             assert_eq!(quest.status(LAST_LIGHT), Some(QuestStatus::Failed));
             assert!(!quest.beacon_powered());
             assert!(!nemi.can_talk());

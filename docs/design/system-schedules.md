@@ -35,8 +35,8 @@ Each owning file defines its internal system chain.
 <| `AttributeUpdates` | `Update`: capability sync, player tuning sync, focus sync, and passive skill modifier derivation in [`src/attributes.rs`](../../src/attributes.rs) and [`src/skills.rs`](../../src/skills.rs). | `CombatSystems::Detect`, character UI, inventory UI, and powers UI. |
 | `CombatSystems::Detect` | `Update`: melee attacks, guard strikes, player shots, and enemy spit in [`src/weapon.rs`](../../src/weapon.rs), [`src/guard.rs`](../../src/guard.rs), [`src/ranged/ranged.rs`](../../src/ranged/ranged.rs), and [`src/enemy/ranged.rs`](../../src/enemy/ranged.rs). | Player defense sync, worn equipment sync, and `CombatSystems::Resolve`; [`src/combat.rs`](../../src/combat.rs) chains the combat sets. |
 | `CombatSystems::Resolve` | `Update`: hit resolution, recovery delay, death marking, collider release, hit reactions, and corpse fade in [`src/combat.rs`](../../src/combat.rs). | Status clearing and application, reactions, animations, audio and visual feedback, defeated-shot cleanup, corpse loot, quest credit, experience, save processing, and HUDs. |
-| `StatusSystems::Advance` | `FixedUpdate`: gameplay-time status duration and cooldown countdowns in [`src/statuses/statuses.rs`](../../src/statuses/statuses.rs). | Advances actor status deadlines on the fixed clock while `Playing` and dialogue is closed. |
-| `StatusSystems::Apply` | `Update`: defeated-actor status clearing and confirmed status event application in [`src/statuses/statuses.rs`](../../src/statuses/statuses.rs). | Ordered after `CombatSystems::Resolve` so consequences settle before grants apply and defeated actors clear without revoking grants already given to others. |
+| `StatusSystems::Advance` | `FixedUpdate`: gameplay-time status duration and cooldown countdowns in [`src/statuses/statuses.rs`](../../src/statuses/statuses.rs). | Runs before shared ground movement and fleeing-actor movement so expired deadlines release before new movement decisions; advances actor status deadlines on the fixed clock while `Playing` and dialogue is closed. |
+| `StatusSystems::Apply` | `Update`: confirmed-hit routing, defeated-actor status clearing, and confirmed status event application in [`src/statuses/statuses.rs`](../../src/statuses/statuses.rs). | Ordered after `CombatSystems::Resolve` so consequences settle before grants apply and defeated actors clear without revoking grants already given to others. |
 | `ExperienceUpdates` | `Update`: experience notice aging and XP awards in [`src/experience/experience.rs`](../../src/experience/experience.rs). | Save processing, experience notice, overlook encounter, and Character, Quest and Map tabs. |
 | `SleepFadeSet` | `Update`: sleep fade progression in [`src/ui/sleep.rs`](../../src/ui/sleep.rs). | `BedSaveSet` and `SleepEffectsSet` read its requests. |
 | `BedSaveSet` | `Update`: checkpoint save and sleep effects in [`src/save/systems.rs`](../../src/save/systems.rs). | Encounter and pickup renewal, HUD, status bars, prompts, and ranged/power/consumable/tracked-quest HUDs. |
@@ -164,7 +164,8 @@ and advances shared `CorpseDrop` falls after `CombatSystems::Resolve` ([`src/ene
   homeward animation follows shared ground movement and precedes fleeing-actor movement ([`src/crossing/village.rs`](../../src/crossing/village.rs)),
   which also follows player movement ([`src/nemi/nemi.rs`](../../src/nemi/nemi.rs)).
 - `CombatPlugin` schedules protection, health/uumma recovery, recovery-wait timers, and corpse expiration on the fixed clock ([`src/combat.rs`](../../src/combat.rs)).
-- `StatusesPlugin` advances active status durations and source cooldowns in `StatusSystems::Advance` on the fixed clock ([`src/statuses/statuses.rs`](../../src/statuses/statuses.rs)).
+- `StatusesPlugin` advances active status durations and source cooldowns in `StatusSystems::Advance` on the fixed clock,
+  before shared ground movement and fleeing-actor movement evaluate movement factors ([`src/statuses/statuses.rs`](../../src/statuses/statuses.rs)).
 - Orren's *Find Your Footing* crediting runs in `FixedUpdate` after player movement ([`src/footing_drill.rs`](../../src/footing_drill.rs)):
   each tick it reads the gait, grounded state, dodge state, and position movement just published,
   and records the journal action when the tick completes the current exercise.
@@ -243,7 +244,7 @@ which produces `ConfirmedHit` and `ActorDefeated` for downstream consumers ([`sr
 
 After `CombatSystems::Resolve`, animation, reactions and presentation use confirmed outcomes from the same frame:
 
-- `StatusesPlugin` clears defeated actors' status state and processes confirmed status events in `StatusSystems::Apply` ([`src/statuses/statuses.rs`](../../src/statuses/statuses.rs)).
+- `StatusesPlugin` routes confirmed hits to movement slows, clears defeated actors' status state, and processes confirmed status events in `StatusSystems::Apply` ([`src/statuses/statuses.rs`](../../src/statuses/statuses.rs)).
 - Player, enemy, and practice-dummy animation and hit reactions ([`src/player/player.rs`](../../src/player/player.rs), [`src/enemy/enemy.rs`](../../src/enemy/enemy.rs), [`src/practice_dummy.rs`](../../src/practice_dummy.rs)).
 - Nemi's hit reaction, guard provocation, the *Find Your Footing* drill's hostility failure, armed loot, and corpse loot before `BedSaveSet` ([`src/nemi/nemi.rs`](../../src/nemi/nemi.rs), [`src/guard.rs`](../../src/guard.rs), [`src/quest.rs`](../../src/quest.rs), [`src/enemy/enemy.rs`](../../src/enemy/enemy.rs)).
 - Defeated-shooter projectile cleanup and enemy charge lighting ([`src/ranged/ranged.rs`](../../src/ranged/ranged.rs), [`src/enemy/ranged.rs`](../../src/enemy/ranged.rs)).

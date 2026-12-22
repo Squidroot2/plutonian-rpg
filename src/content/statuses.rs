@@ -430,7 +430,7 @@ fn validate_magnitude_value(
     Ok(())
 }
 
-fn weapon_attack_kind(kind: WeaponKind) -> StatusAttackKind {
+pub(crate) fn weapon_attack_kind(kind: WeaponKind) -> StatusAttackKind {
     match kind {
         WeaponKind::Spear | WeaponKind::Staff | WeaponKind::Shortsword => StatusAttackKind::Melee,
         WeaponKind::Musket | WeaponKind::Pistol => StatusAttackKind::Ranged,

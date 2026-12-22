@@ -8,13 +8,14 @@ use crate::{
         RemoveColliderOnDeath,
     },
     combat_feedback::DeathAnimation,
-    content::{EnemyArchetype, EnemyDefinition},
+    content::{ActorCapability, ActorKind, EnemyArchetype, EnemyDefinition, Statuses},
     dialogue::Dialogue,
     interaction::CorpseLoot,
     inventory::{ItemKind, Pickup},
     loading::{EnemyVisuals, PendingScene, scene_ready},
     player::Player,
     save::EncounterId,
+    statuses::{ActorStatuses, StatusProfile},
     terrain::{MAX_GROUND_STEP, ground_heading, walkable_height},
     world::{Area, SessionEntity},
 };
@@ -345,6 +346,25 @@ impl GroundMovement {
     const fn with_turn_speed(mut self, turn_speed: f32) -> Self {
         self.turn_speed = turn_speed;
         self
+    }
+}
+
+/// Minimum ground speed a slowed actor keeps creeping at, in metres per second.
+pub(crate) const MIN_GROUND_SPEED_MPS: f32 = 0.5;
+
+/// Effective ground speed for a baseline already carrying permanent
+/// modifiers, scaled by the evaluated temporary-status factor. The
+/// movement minimum floors large reductions without lifting a baseline
+/// restriction (including zero) or a naturally slower gait.
+pub(crate) fn effective_ground_speed(baseline_mps: f32, factor: f64) -> f32 {
+    let scaled = baseline_mps
+        * factor
+            .checked_as::<f32>()
+            .expect("catalog-bounded movement factors fit in f32");
+    if baseline_mps <= MIN_GROUND_SPEED_MPS {
+        scaled
+    } else {
+        scaled.max(MIN_GROUND_SPEED_MPS)
     }
 }
 
@@ -752,7 +772,12 @@ pub(crate) fn spawn_enemy(
             transform,
             capabilities,
         ))
-        .insert((SessionEntity, reward))
+        .insert((
+            SessionEntity,
+            reward,
+            StatusProfile::new(ActorKind::Enemy, [ActorCapability::Movement]),
+            ActorStatuses::default(),
+        ))
         .with_children(|root| {
             root.spawn((
                 PendingScene,
@@ -1010,14 +1035,24 @@ fn plan_actions(
 
 pub(crate) fn move_ground_enemies(
     time: Res<Time<Fixed>>,
+    catalog: Option<Res<Statuses>>,
     spatial: SpatialQuery,
     mover: MoveAndSlide,
     actors: Query<Entity, Or<(With<Player>, With<Enemy>, With<crate::nemi::FleeState>)>>,
-    mut enemies: Query<(Entity, &mut Transform, &Collider, &mut GroundMovement), Without<Dead>>,
+    mut enemies: Query<
+        (
+            Entity,
+            &mut Transform,
+            &Collider,
+            &mut GroundMovement,
+            Option<&ActorStatuses>,
+        ),
+        Without<Dead>,
+    >,
 ) {
     let delta = time.delta_secs();
     let support = SpatialQueryFilter::from_excluded_entities(actors.iter());
-    for (entity, mut transform, collider, mut motion) in &mut enemies {
+    for (entity, mut transform, collider, mut motion, statuses) in &mut enemies {
         motion.moving = false;
         let position = transform.translation;
         let Some(destination) = motion.destination else {
@@ -1038,7 +1073,12 @@ pub(crate) fn move_ground_enemies(
         transform.rotation = transform
             .rotation
             .slerp(ground_heading(toward), (motion.turn_speed * delta).min(1.0));
-        let velocity = toward.clamp_length_max(motion.speed * delta) / delta;
+        let factor = match (catalog.as_deref(), statuses) {
+            (Some(catalog), Some(statuses)) => statuses.movement_factor(catalog),
+            _ => 1.0,
+        };
+        let speed = effective_ground_speed(motion.speed, factor);
+        let velocity = toward.clamp_length_max(speed * delta) / delta;
         let proposed = position + velocity * delta;
         if motion.step_height(&spatial, &support, proposed).is_none() {
             continue;
@@ -1217,16 +1257,22 @@ fn light_hits(
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::content::{test_enemies, test_items};
+    use crate::content::{
+        ActorCapability, ActorKind, ContentId, StatusQuantity, test_enemies, test_items,
+        test_statuses,
+    };
 
     use crate::{
         combat::{CombatPlugin, ConfirmedHit, Defense},
         equipment::Equipment,
         inventory::{Inventory, ItemKind},
-        player::MovementInput,
+        player::{
+            MovementInput, PLAYER_COLLIDER_LENGTH, PLAYER_COLLIDER_RADIUS, PLAYER_GROUND_OFFSET,
+        },
         quest::{QuestAction, QuestJournal, test_journal},
         roach::{self, Roach},
-        test_app::{base_app, finish_app},
+        statuses::StatusesPlugin,
+        test_app::{base_app, finish_app, spawn_static_floor},
         ui::death_screen::request_game_over,
         world::WorldLayout,
         worm::{GROUND_OFFSET, Worm},
@@ -1832,5 +1878,384 @@ pub(crate) mod tests {
             0.0,
             "a dead enemy's hit glow must be dark"
         );
+    }
+
+    const STEP_MS: u64 = 20;
+
+    fn slow_app(catalog: Statuses) -> App {
+        let mut app = test_app_builder();
+        app.add_plugins(StatusesPlugin)
+            .insert_resource(Time::<Fixed>::from_duration(Duration::from_millis(STEP_MS)))
+            .insert_resource(catalog);
+        finish_app(&mut app, 0);
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        spawn_static_floor(&mut app);
+        app
+    }
+
+    fn step_ticks(seconds: f64) -> u64 {
+        let millis = Duration::from_secs_f64(seconds).as_millis();
+        u64::try_from(millis / u128::from(STEP_MS)).expect("test step count fits in u64")
+    }
+
+    fn step_seconds(app: &mut App, seconds: f64) {
+        for _ in 0..step_ticks(seconds) {
+            app.update();
+        }
+    }
+
+    fn step_until(app: &mut App, bound_s: f64, mut done: impl FnMut(&App) -> bool) -> bool {
+        for _ in 0..step_ticks(bound_s) {
+            if done(app) {
+                return true;
+            }
+            app.update();
+        }
+        done(app)
+    }
+
+    fn equipped(item: ItemKind) -> Equipment {
+        let mut equipment = Equipment::default();
+        let mut bag = Inventory::default();
+        assert!(bag.add(item, 1, test_items()), "fixture weapon must fit");
+        equipment
+            .equip(&mut bag, item, 10, 5, test_items())
+            .expect("fixture weapon must equip");
+        equipment
+    }
+
+    fn attacker(app: &mut App, item: Option<ItemKind>) -> Entity {
+        let equipment = item.map_or_else(Equipment::default, equipped);
+        app.world_mut()
+            .spawn((
+                Health::new(100.0),
+                StatusProfile::new(
+                    ActorKind::Player,
+                    [
+                        ActorCapability::Movement,
+                        ActorCapability::Casting,
+                        ActorCapability::MeleeAttack,
+                        ActorCapability::RangedAttack,
+                    ],
+                ),
+                ActorStatuses::default(),
+                equipment,
+            ))
+            .id()
+    }
+
+    fn walker(
+        app: &mut App,
+        kind: ActorKind,
+        capabilities: &[ActorCapability],
+        enemy: bool,
+        lane_z: f32,
+        speed: f32,
+    ) -> Entity {
+        let mut movement = GroundMovement::new(speed, PLAYER_GROUND_OFFSET);
+        movement.destination = Some(Vec3::new(8.0, PLAYER_GROUND_OFFSET, lane_z));
+        let mut actor = app.world_mut().spawn((
+            Health::new(1_000.0),
+            StatusProfile::new(kind, capabilities.iter().copied()),
+            ActorStatuses::default(),
+            Transform::from_xyz(-8.0, PLAYER_GROUND_OFFSET, lane_z),
+            Collider::capsule(PLAYER_COLLIDER_RADIUS, PLAYER_COLLIDER_LENGTH),
+            RigidBody::Kinematic,
+            CustomPositionIntegration,
+            movement,
+        ));
+        if enemy {
+            actor.insert(Enemy);
+        } else {
+            actor.insert(crate::nemi::FleeState::civilian());
+        }
+        actor.id()
+    }
+
+    fn strike(app: &mut App, source: Entity, target: Entity, damage: u16) {
+        app.world_mut().write_message(Hit {
+            source,
+            target,
+            damage,
+            contact: None,
+        });
+        app.update();
+    }
+
+    fn x_of(app: &App, entity: Entity) -> f32 {
+        app.world()
+            .get::<Transform>(entity)
+            .expect("walker has a transform")
+            .translation
+            .x
+    }
+
+    fn travel_both(app: &mut App, seconds: f64, first: Entity, second: Entity) -> (f32, f32) {
+        let first_start = x_of(app, first);
+        let second_start = x_of(app, second);
+        step_seconds(app, seconds);
+        (
+            x_of(app, first) - first_start,
+            x_of(app, second) - second_start,
+        )
+    }
+
+    fn statuses_of(app: &App, entity: Entity) -> &ActorStatuses {
+        app.world()
+            .get::<ActorStatuses>(entity)
+            .expect("walker carries statuses")
+    }
+
+    fn assert_travel_ratio(phase: &str, slowed: f32, ordinary: f32, expected_factor: f64) {
+        assert!(ordinary > 0.0, "{phase}: ordinary walker must move");
+        let ratio = f64::from(slowed / ordinary);
+        assert!(
+            (ratio - expected_factor).abs() < 0.08,
+            "{phase}: travel ratio {ratio:.2} must track factor {expected_factor:.2}"
+        );
+    }
+
+    fn slow_fixture() -> (Statuses, f64, f64, f64) {
+        let catalog = test_statuses().clone();
+        let definition = catalog
+            .get(ContentId::new("timed_movement_slow"))
+            .expect("shipped slow definition");
+        let group = catalog
+            .group(definition.group)
+            .expect("slow references its group");
+        let amount = f64::from(definition.strength.amount);
+        let cap = f64::from(group.max_magnitude);
+        assert!(
+            amount * 2.0 > cap,
+            "fixture needs two grants to exceed the group cap"
+        );
+        let single = 1.0 - amount / 100.0;
+        let capped = 1.0 - cap / 100.0;
+        let duration = f64::from(
+            definition
+                .duration_s
+                .expect("timed slow carries a duration"),
+        );
+        (catalog, single, capped, duration)
+    }
+
+    #[test]
+    fn effective_ground_speed_floors_slows_without_lifting_restrictions() {
+        let min = MIN_GROUND_SPEED_MPS;
+        let cases = [
+            (0.0, 0.5, 0.0),
+            (4.0 * min, 1.0, 4.0 * min),
+            (4.0 * min, 0.05, min),
+            (4.0 * min, 0.5, 2.0 * min),
+            (0.6 * min, 0.5, 0.3 * min),
+            (6.0 * min, 2.0, 12.0 * min),
+        ];
+        for (baseline, factor, expected) in cases {
+            let got = effective_ground_speed(baseline, factor);
+            assert!(
+                (got - expected).abs() < 1e-6,
+                "baseline {baseline} factor {factor}: expected {expected}, got {got}"
+            );
+        }
+    }
+
+    #[test]
+    fn two_attackers_slow_an_npc_to_the_cap_then_recover_at_each_deadline() {
+        let (catalog, single, capped, duration) = slow_fixture();
+        let mut app = slow_app(catalog.clone());
+        let caps = [ActorCapability::Movement];
+        let npc = walker(&mut app, ActorKind::Npc, &caps, false, 0.0, 1.0);
+        let control = walker(&mut app, ActorKind::Npc, &caps, false, 3.0, 1.0);
+        let first = attacker(&mut app, Some(ItemKind::FieldSpear));
+        let second = attacker(&mut app, Some(ItemKind::FieldSpear));
+        let third = attacker(&mut app, Some(ItemKind::FieldSpear));
+
+        strike(&mut app, first, npc, 1);
+        assert_eq!(statuses_of(&app, npc).instances().len(), 1);
+        assert!((statuses_of(&app, npc).movement_factor(&catalog) - single).abs() < 1e-9);
+        let (slowed, ordinary) = travel_both(&mut app, 1.0, npc, control);
+        assert_travel_ratio("single slow", slowed, ordinary, single);
+
+        // The same source again while cooling down neither stacks nor refreshes.
+        strike(&mut app, first, npc, 1);
+        assert_eq!(statuses_of(&app, npc).instances().len(), 1);
+        let remaining = statuses_of(&app, npc).instances()[0]
+            .remaining_s
+            .expect("timed slow deadline");
+        assert!(
+            remaining < duration - 0.5,
+            "repeat during cooldown must not refresh: {remaining}"
+        );
+
+        step_seconds(&mut app, 1.0);
+        strike(&mut app, second, npc, 1);
+        assert_eq!(statuses_of(&app, npc).instances().len(), 2);
+        let evaluation =
+            statuses_of(&app, npc).evaluate_quantity(&catalog, StatusQuantity::MovementSpeed);
+        assert!(
+            (evaluation.factor - capped).abs() < 1e-9,
+            "group cap must bind two grants: {:?}",
+            evaluation.factor
+        );
+
+        // A third source at capacity gains no entry and starts no cooldown.
+        strike(&mut app, third, npc, 1);
+        assert_eq!(statuses_of(&app, npc).instances().len(), 2);
+        assert!(
+            statuses_of(&app, npc)
+                .cooldowns()
+                .keys()
+                .all(|key| key.source_actor != third),
+            "capacity rejection must start no cooldown"
+        );
+
+        let (slowed, ordinary) = travel_both(&mut app, 1.0, npc, control);
+        assert_travel_ratio("capped", slowed, ordinary, capped);
+
+        assert!(
+            step_until(&mut app, duration + 2.0, |app| {
+                statuses_of(app, npc).instances().len() == 1
+            }),
+            "first slow must expire at its deadline"
+        );
+        let (slowed, ordinary) = travel_both(&mut app, 1.0, npc, control);
+        assert_travel_ratio("partial recovery", slowed, ordinary, single);
+
+        assert!(
+            step_until(&mut app, duration + 2.0, |app| {
+                statuses_of(app, npc).instances().is_empty()
+            }),
+            "second slow must expire at its later deadline"
+        );
+        let (slowed, ordinary) = travel_both(&mut app, 1.0, npc, control);
+        assert_travel_ratio("full recovery", slowed, ordinary, 1.0);
+    }
+
+    #[test]
+    fn rejected_ineligible_and_ranged_hits_produce_no_slow() {
+        let cases: Vec<(
+            &str,
+            Option<ItemKind>,
+            u16,
+            Vec<ActorCapability>,
+            bool,
+            usize,
+        )> = vec![
+            (
+                "zero damage",
+                Some(ItemKind::FieldSpear),
+                0,
+                vec![ActorCapability::Movement],
+                false,
+                0,
+            ),
+            (
+                "ranged musket",
+                Some(ItemKind::MethaneMusket),
+                1,
+                vec![ActorCapability::Movement],
+                false,
+                1,
+            ),
+            (
+                "unarmed",
+                None,
+                1,
+                vec![ActorCapability::Movement],
+                false,
+                1,
+            ),
+            (
+                "no movement capability",
+                Some(ItemKind::FieldSpear),
+                1,
+                vec![],
+                false,
+                1,
+            ),
+            (
+                "defeated victim",
+                Some(ItemKind::FieldSpear),
+                1,
+                vec![ActorCapability::Movement],
+                true,
+                0,
+            ),
+        ];
+        for (name, item, damage, capabilities, lethal_first, expected_confirmed) in cases {
+            let (catalog, ..) = slow_fixture();
+            let mut app = slow_app(catalog);
+            let victim = walker(&mut app, ActorKind::Npc, &capabilities, false, 0.0, 1.0);
+            let control = walker(
+                &mut app,
+                ActorKind::Npc,
+                &[ActorCapability::Movement],
+                false,
+                3.0,
+                1.0,
+            );
+            if lethal_first {
+                let bare = attacker(&mut app, None);
+                strike(&mut app, bare, victim, 2_000);
+                assert!(
+                    app.world().get::<Dead>(victim).is_some(),
+                    "{name}: setup must defeat the victim"
+                );
+            }
+            let source = attacker(&mut app, item);
+            let mut cursor = app
+                .world()
+                .resource::<Messages<ConfirmedHit>>()
+                .get_cursor_current();
+            strike(&mut app, source, victim, damage);
+            let confirmed = cursor
+                .read(app.world().resource::<Messages<ConfirmedHit>>())
+                .count();
+            assert_eq!(confirmed, expected_confirmed, "{name}: confirmed hits");
+            assert!(
+                statuses_of(&app, victim).instances().is_empty(),
+                "{name}: no slow must be admitted"
+            );
+            let (victim_delta, control_delta) = travel_both(&mut app, 1.0, victim, control);
+            if lethal_first {
+                assert!(
+                    victim_delta.abs() < 1e-6,
+                    "{name}: defeated victim must stay put"
+                );
+            } else {
+                assert_travel_ratio(name, victim_delta, control_delta, 1.0);
+            }
+        }
+    }
+
+    #[test]
+    fn ground_enemy_slows_independently_of_a_neighbouring_npc() {
+        let (catalog, single, .., duration) = slow_fixture();
+        let mut app = slow_app(catalog.clone());
+        let caps = [ActorCapability::Movement];
+        let enemy = walker(&mut app, ActorKind::Enemy, &caps, true, 0.0, 1.0);
+        let npc = walker(&mut app, ActorKind::Npc, &caps, false, 3.0, 1.0);
+        let first = attacker(&mut app, Some(ItemKind::FieldSpear));
+        let second = attacker(&mut app, Some(ItemKind::FieldSpear));
+
+        strike(&mut app, first, enemy, 1);
+        assert_eq!(statuses_of(&app, enemy).instances().len(), 1);
+        assert!(statuses_of(&app, npc).instances().is_empty());
+        let (enemy_delta, npc_delta) = travel_both(&mut app, 1.0, enemy, npc);
+        assert_travel_ratio("enemy slowed", enemy_delta, npc_delta, single);
+
+        assert!(
+            step_until(&mut app, duration + 2.0, |app| {
+                statuses_of(app, enemy).instances().is_empty()
+            }),
+            "enemy slow must expire on its own clock"
+        );
+        strike(&mut app, second, npc, 1);
+        assert_eq!(statuses_of(&app, npc).instances().len(), 1);
+        assert!(statuses_of(&app, enemy).instances().is_empty());
+        let (enemy_delta, npc_delta) = travel_both(&mut app, 1.0, enemy, npc);
+        assert_travel_ratio("npc slowed", npc_delta, enemy_delta, single);
     }
 }

@@ -4,7 +4,7 @@ use crate::{
     GameState,
     attributes::CarryLimits,
     combat::{CombatSystems, ConfirmedHit, Dead, HitReaction, RemoveColliderOnDeath},
-    content::Items,
+    content::{Items, Statuses},
     crossing::village::{Doorway, Homebound},
     dialogue::{Availability, Dialogue, DialogueRegistry, Speaker},
     equipment::Equipment,
@@ -12,6 +12,7 @@ use crate::{
     inventory::Inventory,
     player::{NpcGait, Pace, Player},
     quest::{QuestAction, QuestJournal},
+    statuses::ActorStatuses,
     terrain::{MAX_GROUND_STEP, ground_heading, walkable_height},
     world::Area,
 };
@@ -268,6 +269,7 @@ pub(crate) fn react_to_player_hit(
 pub(crate) fn move_fleeing_actors(
     time: Res<Time<Fixed>>,
     items: Res<Items>,
+    catalog: Option<Res<Statuses>>,
     players: Query<(Entity, &Transform), (With<Player>, Without<FleeState>)>,
     mut actors: Query<
         (
@@ -280,6 +282,7 @@ pub(crate) fn move_fleeing_actors(
             &CarryLimits,
             &Inventory,
             &Equipment,
+            Option<&ActorStatuses>,
         ),
         (Without<Dead>, Without<Player>),
     >,
@@ -290,8 +293,18 @@ pub(crate) fn move_fleeing_actors(
         return;
     };
     let delta = time.delta_secs();
-    for (entity, mut flee, mut transform, collider, mut gait, homebound, limits, bag, equipment) in
-        &mut actors
+    for (
+        entity,
+        mut flee,
+        mut transform,
+        collider,
+        mut gait,
+        homebound,
+        limits,
+        bag,
+        equipment,
+        statuses,
+    ) in &mut actors
     {
         if homebound && flee.can_talk() {
             continue;
@@ -307,6 +320,11 @@ pub(crate) fn move_fleeing_actors(
             continue;
         };
         let speed = limits.ground_speed(bag.carried_weight_hg(equipment, &items), speed);
+        let factor = match (catalog.as_deref(), statuses) {
+            (Some(catalog), Some(statuses)) => statuses.movement_factor(catalog),
+            _ => 1.0,
+        };
+        let speed = crate::enemy::effective_ground_speed(speed, factor);
         if speed == 0.0 {
             gait.set_if_neq(next_gait);
             continue;

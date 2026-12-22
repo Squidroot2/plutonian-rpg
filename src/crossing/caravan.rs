@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use super::{CrossingGate, GATE_CENTER, village};
 use crate::{
     combat::{ActorDefeated, Dead, Health, HitReaction, LootedCorpseFade, RemoveColliderOnDeath},
-    content::{ContentId, Items, LocationId, NpcId, Npcs, Placements},
+    content::{ActorCapability, ActorKind, ContentId, Items, LocationId, NpcId, Npcs, Placements},
     crafting::{BRAISED_WORM_RECIPE, HEALING_POTION_RECIPE},
     dialogue::{Dialogue, DialogueContextMut, DialogueContextRef, DialogueRegistry, ReplyId},
     enemy::GroundMovement,
@@ -20,6 +20,7 @@ use crate::{
         QuestAction, QuestJournal, QuestStatus, SECOND_LIGHT, TOVANS_CRAFTING, TOVANS_MYCELIUM,
     },
     save::{EncounterId, LiveAreaRecords, RespawnClock, RunSave},
+    statuses::{ActorStatuses, StatusProfile},
     terrain::{ground_heading, walkable_height},
     trading::{Merchant, item_prices},
     weapon::{WeaponAttack, WeaponStance},
@@ -684,6 +685,8 @@ fn spawn_stationed_speaker(
         WeaponStance::Holstered,
         WeaponAttack::default(),
         FleeState::civilian(),
+        StatusProfile::new(ActorKind::Npc, [ActorCapability::Movement]),
+        ActorStatuses::default(),
         village::travel(),
         settled_components(VILLAGER_BODY_SIZE),
         Transform::from_translation(post).with_rotation(ground_heading(facing)),

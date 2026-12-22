@@ -6,15 +6,15 @@
 //! a status never emits another hit, cast, or confirmation.
 use crate::{
     GameState,
-    combat::{ActorDefeated, CombatSystems, Dead},
+    combat::{ActorDefeated, CombatSystems, ConfirmedHit, Dead},
     content::{
-        ActorCapability, ActorKind, ContentId, StatusAttackKind, StatusCombinationPolicy,
+        ActorCapability, ActorKind, ContentId, Items, StatusAttackKind, StatusCombinationPolicy,
         StatusDefinition, StatusDirection, StatusEventCondition, StatusGroupDefinition,
         StatusQuantity, StatusReapplicationPolicy, StatusRecipient, StatusStrength,
-        StatusTriggerEvent, StatusUnit, Statuses,
+        StatusTriggerEvent, StatusUnit, Statuses, weapon_attack_kind,
     },
     dialogue::Dialogue,
-    equipment::{Handedness, WeaponKind},
+    equipment::{Equipment, EquipmentSlot, Handedness, WeaponKind},
 };
 use bevy::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -182,10 +182,7 @@ pub(crate) struct StatusQuantityEvaluation {
 
 impl StatusQuantityEvaluation {
     /// Apply this evaluation to a baseline value derived with permanent modifiers.
-    #[allow(
-        dead_code,
-        reason = "consumed by Power cost evaluation and by movement slow in #899"
-    )]
+    #[allow(dead_code, reason = "consumed by Power cost evaluation in #902")]
     pub(crate) fn apply_to(&self, baseline: f64) -> f64 {
         baseline * self.factor + self.flat_delta
     }
@@ -214,7 +211,7 @@ pub(crate) struct ActorStatuses {
 
 #[allow(
     dead_code,
-    reason = "remaining actor status inspection helpers are consumed in #899, #901, #903, and #897"
+    reason = "remaining actor status inspection helpers are consumed in #901, #903, and #897"
 )]
 impl ActorStatuses {
     /// Remove every active status instance, reservation, and cooldown from this actor.
@@ -482,6 +479,17 @@ impl ActorStatuses {
         ids.iter()
             .filter_map(|&id| self.commit_reserved_use(id))
             .collect()
+    }
+
+    /// Combined movement-speed factor from active instances, or neutral
+    /// when idle. Idle actors skip evaluation so per-tick movement queries
+    /// stay allocation-free.
+    pub(crate) fn movement_factor(&self, catalog: &Statuses) -> f64 {
+        if self.instances.is_empty() {
+            return 1.0;
+        }
+        self.evaluate_quantity(catalog, StatusQuantity::MovementSpeed)
+            .factor
     }
 
     /// Read-only evaluation of all active instances affecting `quantity`.
@@ -753,10 +761,6 @@ fn clamp_magnitude(raw: f64, min: Option<f32>, max: f32) -> f64 {
 /// Facts captured from a confirmed gameplay event when evaluating status triggers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ConfirmedEventFacts {
-    #[allow(
-        dead_code,
-        reason = "consumed by confirmed melee and ranged hit triggers in #899"
-    )]
     Hit {
         attack_kind: StatusAttackKind,
         weapon_handedness: Handedness,
@@ -883,12 +887,15 @@ impl Plugin for StatusesPlugin {
                 FixedUpdate,
                 advance_statuses
                     .in_set(StatusSystems::Advance)
+                    .before(crate::enemy::move_ground_enemies)
+                    .before(crate::nemi::move_fleeing_actors)
                     .run_if(in_state(GameState::Playing))
                     .run_if(|dialogue: Res<Dialogue>| !dialogue.is_open()),
             )
             .add_systems(
                 Update,
                 (
+                    route_confirmed_hits,
                     clear_defeated_actor_statuses,
                     process_confirmed_status_events,
                 )
@@ -935,6 +942,95 @@ fn clear_defeated_actor_statuses(
         if let Ok(mut statuses) = actors.get_mut(entity) {
             statuses.clear();
         }
+    }
+}
+
+/// Grant identity for a routed hit: the item definition behind the swing
+/// distinguishes grants sharing one actor and effect, per the design's
+/// source identity rule.
+fn grant_id_for(weapon_kind: WeaponKind) -> ContentId {
+    ContentId::new(match weapon_kind {
+        WeaponKind::Spear => "spear",
+        WeaponKind::Staff => "staff",
+        WeaponKind::Shortsword => "shortsword",
+        WeaponKind::Musket => "musket",
+        WeaponKind::Pistol => "pistol",
+    })
+}
+
+/// Facts of the attack behind a confirmed hit, read from the attacker's
+/// equipped weapon. Weaponless sources (bites, fists) carry no facts and
+/// route nothing. Full swing provenance for perk triggers is #804.
+fn confirmed_hit_facts(
+    items: &Items,
+    equipment: Option<&Equipment>,
+) -> Option<(WeaponKind, ConfirmedEventFacts)> {
+    let equipment = equipment?;
+    for slot in EquipmentSlot::HANDS {
+        let Some(item) = equipment.get(slot) else {
+            continue;
+        };
+        let Some((weapon_kind, _)) = items[item].attack() else {
+            continue;
+        };
+        return Some((
+            weapon_kind,
+            ConfirmedEventFacts::Hit {
+                attack_kind: weapon_attack_kind(weapon_kind),
+                weapon_handedness: weapon_kind.handedness(),
+                weapon_kind,
+            },
+        ));
+    }
+    None
+}
+
+/// Route confirmed hits into the shared trigger path as movement slows to
+/// the victim, keeping the original attacker as the granting source.
+/// Runs after combat resolution settles consequences. Only
+/// movement-speed statuses route here; perk-specific triggers (#804)
+/// carry their own provenance and later actions see grants immediately.
+fn route_confirmed_hits(
+    catalog: Option<Res<Statuses>>,
+    items: Option<Res<Items>>,
+    equipment: Query<&Equipment>,
+    mut hits: MessageReader<ConfirmedHit>,
+    mut events: MessageWriter<ConfirmedStatusEvent>,
+) {
+    let (Some(catalog), Some(items)) = (catalog, items) else {
+        hits.read().for_each(drop);
+        return;
+    };
+    for hit in hits.read() {
+        let Some((weapon_kind, facts)) =
+            confirmed_hit_facts(&items, equipment.get(hit.source).ok())
+        else {
+            continue;
+        };
+        let candidates: Vec<StatusGrantCandidate> = catalog
+            .statuses
+            .iter()
+            .filter(|definition| definition.trigger == StatusTriggerEvent::ConfirmedHit)
+            .filter(|definition| {
+                catalog
+                    .group(definition.group)
+                    .is_some_and(|group| group.quantity == StatusQuantity::MovementSpeed)
+            })
+            .map(|definition| StatusGrantCandidate {
+                effect_id: definition.id,
+                grant_id: grant_id_for(weapon_kind),
+            })
+            .collect();
+        if candidates.is_empty() {
+            continue;
+        }
+        events.write(ConfirmedStatusEvent {
+            event_id: None,
+            source_actor: hit.source,
+            target_actor: Some(hit.target),
+            facts,
+            candidates,
+        });
     }
 }
 
