@@ -10,7 +10,11 @@
 //! Invalid writes and failed-save projection stay covered by the focused
 //! headless tests in `headless::progression`; this driver keeps only the
 //! real window, picking, keyboard, and rendering behaviour.
-use super::{ClickPhase, SmokeCommands, capture, input::ui_pointer_location, inventory::walk};
+use super::{
+    ClickPhase, SmokeCommands, capture,
+    input::{send_click_at, send_ui_click},
+    inventory::walk,
+};
 use crate::{
     GameState,
     attributes::{
@@ -44,12 +48,8 @@ use crate::{
     world::{SmokeRun, WorldLayout},
 };
 use bevy::{
-    app::AppExit,
-    ecs::system::SystemParam,
-    picking::pointer::{PointerAction, PointerButton, PointerId, PointerInput},
-    prelude::*,
-    render::view::screenshot::Screenshot,
-    window::PrimaryWindow,
+    app::AppExit, ecs::system::SystemParam, picking::pointer::PointerInput, prelude::*,
+    render::view::screenshot::Screenshot, window::PrimaryWindow,
 };
 use std::time::Duration;
 
@@ -1421,7 +1421,13 @@ fn run_alloc_step(phase: &mut ResMut<WorldCheck>, drive: &mut AllocDrive) {
         }
         AllocStep::ClickControl(control) => {
             let phase = click.unwrap_or(ClickPhase::Move);
-            if send_control_click(drive, control, phase) {
+            if send_ui_click(
+                drive.controls.iter(),
+                *drive.window,
+                &mut drive.pointer,
+                phase,
+                |kind| **kind == control,
+            ) {
                 *click = phase.next();
                 if click.is_none() {
                     *index += 1;
@@ -1440,54 +1446,17 @@ fn run_alloc_step(phase: &mut ResMut<WorldCheck>, drive: &mut AllocDrive) {
     }
 }
 
-fn send_pointer(
-    drive: &mut AllocDrive,
-    layout: &ComputedNode,
-    transform: &UiGlobalTransform,
-    phase: ClickPhase,
-) {
-    drive.pointer.write(PointerInput::new(
-        PointerId::Mouse,
-        ui_pointer_location(*drive.window, layout, transform),
-        phase.action(),
-    ));
-}
-
-fn send_control_click(
-    drive: &mut AllocDrive,
-    control: AllocationControl,
-    phase: ClickPhase,
-) -> bool {
-    let found = drive
-        .controls
-        .iter()
-        .find(|(kind, layout, _)| **kind == control && layout.size().min_element() > 0.0)
-        .map(|(_, layout, transform)| (*layout, *transform));
-    let Some((layout, transform)) = found else {
-        return false;
-    };
-    send_pointer(drive, &layout, &transform, phase);
-    true
-}
-
 fn send_skill_click(drive: &mut AllocDrive, skill: ContentId, phase: ClickPhase) -> bool {
     let Ok(view) = drive.draft_views.single() else {
         return false;
     };
-    let found = drive
-        .nodes
-        .iter()
-        .find(|(button, layout, _)| {
-            button.view == view
-                && button.target == OrbitTarget::Skill(skill)
-                && layout.size().min_element() > 0.0
-        })
-        .map(|(_, layout, transform)| (*layout, *transform));
-    let Some((layout, transform)) = found else {
-        return false;
-    };
-    send_pointer(drive, &layout, &transform, phase);
-    true
+    send_ui_click(
+        drive.nodes.iter(),
+        *drive.window,
+        &mut drive.pointer,
+        phase,
+        |button| button.view == view && button.target == OrbitTarget::Skill(skill),
+    )
 }
 
 fn assert_draft(drive: &AllocDrive, expect: &ExpectDraft) {
@@ -1624,7 +1593,6 @@ pub(super) fn check_death_screen(
         .animation(death.clip)
         .expect("the collapse must be the active death clip");
     let (visibility, layout, transform) = *button;
-    let location = || ui_pointer_location(*window, layout, transform);
     match *check {
         DeathScreenCheck::WatchCollapse => {
             assert_eq!(*visibility, Visibility::Hidden);
@@ -1638,28 +1606,26 @@ pub(super) fn check_death_screen(
             assert!(animation.is_finished());
             *check = DeathScreenCheck::WaitForCapture(capture(&mut commands, "fresh-game-over"));
         }
-        DeathScreenCheck::WaitForCapture(screenshot) if !captures.contains(screenshot) => {
-            pointer.write(PointerInput::new(
-                PointerId::Mouse,
-                location(),
-                PointerAction::Move { delta: Vec2::ZERO },
-            ));
+        DeathScreenCheck::WaitForCapture(screenshot)
+            if !captures.contains(screenshot)
+                && send_click_at(*window, &mut pointer, layout, transform, ClickPhase::Move) =>
+        {
             *check = DeathScreenCheck::PressContinue;
         }
-        DeathScreenCheck::PressContinue => {
-            pointer.write(PointerInput::new(
-                PointerId::Mouse,
-                location(),
-                PointerAction::Press(PointerButton::Primary),
-            ));
+        DeathScreenCheck::PressContinue
+            if send_click_at(*window, &mut pointer, layout, transform, ClickPhase::Press) =>
+        {
             *check = DeathScreenCheck::ReleaseContinue;
         }
-        DeathScreenCheck::ReleaseContinue => {
-            pointer.write(PointerInput::new(
-                PointerId::Mouse,
-                location(),
-                PointerAction::Release(PointerButton::Primary),
-            ));
+        DeathScreenCheck::ReleaseContinue
+            if send_click_at(
+                *window,
+                &mut pointer,
+                layout,
+                transform,
+                ClickPhase::Release,
+            ) =>
+        {
             *check = DeathScreenCheck::WaitForReload(time.elapsed());
         }
         DeathScreenCheck::WaitForReload(released_at) => {

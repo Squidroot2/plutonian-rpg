@@ -8,7 +8,7 @@ use bevy::{
     },
     picking::{
         input::PointerInputSettings,
-        pointer::{Location, PointerAction, PointerButton},
+        pointer::{Location, PointerAction, PointerButton, PointerId, PointerInput},
     },
     prelude::*,
     window::{PrimaryWindow, WindowRef},
@@ -59,6 +59,49 @@ pub(crate) fn ui_pointer_location(
         ),
         position: transform.translation / settings.scale_factor(),
     }
+}
+
+/// Send one click phase to a laid-out UI node at its window-coordinate center.
+///
+/// Returns `false` without writing when the node has no laid-out size yet,
+/// so the caller retries on a later frame.
+pub(crate) fn send_click_at(
+    window: (Entity, &Window),
+    pointer: &mut MessageWriter<PointerInput>,
+    layout: &ComputedNode,
+    transform: &UiGlobalTransform,
+    phase: ClickPhase,
+) -> bool {
+    if layout.size().min_element() <= 0.0 {
+        return false;
+    }
+    pointer.write(PointerInput::new(
+        PointerId::Mouse,
+        ui_pointer_location(window, layout, transform),
+        phase.action(),
+    ));
+    true
+}
+
+/// Find the first laid-out UI node matching `predicate` and send `phase` to it.
+///
+/// Copies the matched node's layout and transform before writing pointer input
+/// and returns `false` when no matching node is laid out yet.
+pub(crate) fn send_ui_click<'a, T>(
+    targets: impl IntoIterator<Item = (T, &'a ComputedNode, &'a UiGlobalTransform)>,
+    window: (Entity, &Window),
+    pointer: &mut MessageWriter<PointerInput>,
+    phase: ClickPhase,
+    mut predicate: impl FnMut(&T) -> bool,
+) -> bool {
+    let found = targets
+        .into_iter()
+        .find(|(target, layout, _)| predicate(target) && layout.size().min_element() > 0.0)
+        .map(|(_, layout, transform)| (*layout, *transform));
+    let Some((layout, transform)) = found else {
+        return false;
+    };
+    send_click_at(window, pointer, &layout, &transform, phase)
 }
 
 #[derive(Default, Resource)]
