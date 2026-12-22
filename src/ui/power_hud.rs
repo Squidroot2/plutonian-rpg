@@ -53,12 +53,24 @@ pub(crate) enum PowerHudView {
     Visible { power: ContentId, affordable: bool },
 }
 
+/// Last quoted cost reused across frames until an input that can change it
+/// (active Power, stationary fact, or a changed catalog, modifier set or
+/// status state) moves. Affordability itself is still compared against
+/// current Uumma every frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct HudQuoteCache {
+    power: ContentId,
+    stationary: bool,
+    cost: f64,
+}
+
 /// Resolve what the active Power HUD should display from the player's state.
 ///
 /// Affordability compares current Uumma against the same read-only quote
 /// a cast would start from under `context`, never the bare catalog cost,
 /// so the icon greys out exactly when starting a cast would refuse for
 /// cost. Asking repeatedly spends and reserves nothing.
+#[cfg(test)]
 pub(crate) fn resolve_hud_view(
     known: &KnownPowers,
     uumma: &Uumma,
@@ -68,15 +80,31 @@ pub(crate) fn resolve_hud_view(
     statuses: Option<&ActorStatuses>,
     catalog: Option<&Statuses>,
 ) -> PowerHudView {
-    let Some(power) = known.active() else {
-        return PowerHudView::Hidden;
-    };
-    let Ok(definition) = powers.get(power) else {
-        return PowerHudView::Hidden;
-    };
-    let quote = quote_power_cost(definition, modifiers, context, statuses, catalog);
-    let affordable = uumma.current() >= quote.cost;
-    PowerHudView::Visible { power, affordable }
+    quoted_hud_cost(known, powers, modifiers, context, statuses, catalog).map_or(
+        PowerHudView::Hidden,
+        |(power, cost)| PowerHudView::Visible {
+            power,
+            affordable: uumma.current() >= cost,
+        },
+    )
+}
+
+/// The active Power and its quoted cost, or `None` when there is nothing to
+/// show. Shared by the pure view above and the refresh system's cache miss.
+fn quoted_hud_cost(
+    known: &KnownPowers,
+    powers: &Powers,
+    modifiers: Option<&SkillModifiers>,
+    context: &SkillContext,
+    statuses: Option<&ActorStatuses>,
+    catalog: Option<&Statuses>,
+) -> Option<(ContentId, f64)> {
+    let power = known.active()?;
+    let definition = powers.get(power).ok()?;
+    Some((
+        power,
+        quote_power_cost(definition, modifiers, context, statuses, catalog).cost,
+    ))
 }
 
 #[derive(Resource)]
@@ -185,11 +213,11 @@ fn refresh(
     icons: Res<PowerIconAssets>,
     player: Query<
         (
-            &KnownPowers,
+            Ref<KnownPowers>,
             &Uumma,
             &Player,
-            Option<&SkillModifiers>,
-            Option<&ActorStatuses>,
+            Option<Ref<SkillModifiers>>,
+            Option<Ref<ActorStatuses>>,
         ),
         (With<Player>, Without<Dead>),
     >,
@@ -198,26 +226,64 @@ fn refresh(
         (With<PowerHudSlot>, Without<PowerHudGlyph>),
     >,
     glyph: Single<&mut ImageNode, With<PowerHudGlyph>>,
+    mut quote_cache: Local<Option<HudQuoteCache>>,
 ) {
     let playing = *state.get() == GameState::Playing && !menu.is_open() && !dialogue.is_open();
     let view = powers
         .as_deref()
         .zip(player.single().ok())
         .filter(|_| playing)
-        .map_or(
-            PowerHudView::Hidden,
-            |(powers, (known, uumma, player, modifiers, statuses))| {
-                resolve_hud_view(
-                    known,
-                    uumma,
-                    powers,
-                    modifiers,
-                    &power_cast_context(player),
-                    statuses,
+        .map_or(PowerHudView::Hidden, |(definitions, player)| {
+            let (known, uumma, caster, modifiers, statuses) = player;
+            let context = power_cast_context(caster);
+            // Change ticks are only consulted on frames the HUD is visible,
+            // so a change made while it is hidden still misses the cache.
+            let inputs_changed = known.is_changed()
+                || powers.as_ref().is_some_and(|powers| powers.is_changed())
+                || catalog.as_ref().is_some_and(|catalog| catalog.is_changed())
+                || modifiers
+                    .as_ref()
+                    .is_some_and(|modifiers| modifiers.is_changed())
+                || statuses
+                    .as_ref()
+                    .is_some_and(|statuses| statuses.is_changed());
+            let Some(power) = known.active() else {
+                *quote_cache = None;
+                return PowerHudView::Hidden;
+            };
+            let cache_hit = !inputs_changed
+                && quote_cache.as_ref().is_some_and(|cached| {
+                    cached.power == power && cached.stationary == context.stationary
+                });
+            let cost = if cache_hit {
+                quote_cache
+                    .as_ref()
+                    .expect("cache hit implies a cached quote")
+                    .cost
+            } else {
+                let Some((_, cost)) = quoted_hud_cost(
+                    &known,
+                    definitions,
+                    modifiers.as_deref(),
+                    &context,
+                    statuses.as_deref(),
                     catalog.as_deref(),
-                )
-            },
-        );
+                ) else {
+                    *quote_cache = None;
+                    return PowerHudView::Hidden;
+                };
+                *quote_cache = Some(HudQuoteCache {
+                    power,
+                    stationary: context.stationary,
+                    cost,
+                });
+                cost
+            };
+            PowerHudView::Visible {
+                power,
+                affordable: uumma.current() >= cost,
+            }
+        });
 
     let (mut slot_node, mut bg, mut border) = slot.into_inner();
     let mut glyph = glyph.into_inner();

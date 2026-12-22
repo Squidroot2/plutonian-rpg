@@ -158,6 +158,19 @@ pub(crate) fn quote_power_cost(
             status_uses: Vec::new(),
         };
     };
+    // Per-frame previews (the HUD) must stay allocation-free when no live
+    // instance touches PowerCost: skip the grouped evaluation entirely.
+    let affects_power_cost = statuses.instances().iter().any(|instance| {
+        catalog
+            .group(instance.group_id)
+            .is_some_and(|group| group.quantity == StatusQuantity::PowerCost)
+    });
+    if !affects_power_cost {
+        return PowerCostQuote {
+            cost: permanent_cost.max(0.0),
+            status_uses: Vec::new(),
+        };
+    }
     let finalize =
         |evaluation: &StatusQuantityEvaluation| evaluation.apply_to(permanent_cost).max(0.0);
     let evaluation = statuses.evaluate_quantity_available(catalog, StatusQuantity::PowerCost);
@@ -222,10 +235,6 @@ impl CastCycle {
                 elapsed, duration, ..
             } => Some((*elapsed, *duration)),
         }
-    }
-
-    pub(crate) fn cancel(&mut self) {
-        *self = Self::Idle;
     }
 
     /// End any cast and hand back the status uses it reserved, so the
@@ -433,9 +442,10 @@ fn cast(
             ..
         } => {
             let (power, elapsed, duration, cost) = (*power, *elapsed, *duration, *cost);
-            // Take the mutable statuses only on frames an action may settle
-            // them, so idle frames never mark the component changed.
-            let mut statuses = statuses_query.single_mut().ok();
+            // Hand the wrapper over without dereferencing it here: only a
+            // cancellation inside `advance_cast` derefs mutably, so casting
+            // frames alone never mark the component changed.
+            let statuses = statuses_query.single_mut().ok();
             advance_cast(
                 &powers,
                 &mut cycle,
@@ -445,7 +455,7 @@ fn cast(
                 elapsed,
                 duration,
                 cost,
-                statuses.as_deref_mut(),
+                statuses,
                 dodge.active() || blocking,
                 time.delta_secs(),
             );
@@ -466,7 +476,7 @@ fn cast(
             {
                 return;
             }
-            let mut statuses = statuses_query.single_mut().ok();
+            let statuses = statuses_query.single_mut().ok();
             try_start_cast(
                 &powers,
                 ranks,
@@ -475,7 +485,7 @@ fn cast(
                 modifiers,
                 &power_cast_context(player),
                 catalog.as_deref(),
-                statuses.as_deref_mut(),
+                statuses,
                 &mut cycle,
             );
         }
@@ -491,13 +501,13 @@ fn advance_cast(
     elapsed: f32,
     duration: f32,
     cost: f64,
-    statuses: Option<&mut ActorStatuses>,
+    mut statuses: Option<Mut<'_, ActorStatuses>>,
     cancelled: bool,
     delta: f32,
 ) {
     let reserved = cycle.take_status_uses();
     if cancelled || powers.get(power).is_err() {
-        if let Some(statuses) = statuses {
+        if let Some(statuses) = statuses.as_deref_mut() {
             statuses.release_reservations(&reserved);
         }
         return;
@@ -529,7 +539,7 @@ fn try_start_cast(
     modifiers: Option<&SkillModifiers>,
     context: &SkillContext,
     catalog: Option<&Statuses>,
-    statuses: Option<&mut ActorStatuses>,
+    statuses: Option<Mut<'_, ActorStatuses>>,
     cycle: &mut CastCycle,
 ) {
     let Some(power_id) = known.active() else {
@@ -547,8 +557,9 @@ fn try_start_cast(
         return;
     }
     // Reserve together or not at all: a failed reservation starts no cast
-    // and spends nothing.
-    if let Some(statuses) = statuses
+    // and spends nothing. This is the first mutable touch of the statuses,
+    // after the Focus and affordability refusals above.
+    if let Some(mut statuses) = statuses
         && !statuses.reserve_uses(&quote.status_uses)
     {
         return;
@@ -1313,6 +1324,50 @@ mod tests {
         let redundant = statuses.instance(flat).expect("redundant use live");
         assert_eq!(redundant.remaining_uses, Some(1));
         assert_eq!(redundant.reserved_uses, 0);
+    }
+
+    #[test]
+    fn quote_ignores_statuses_for_other_quantities() {
+        // The per-frame HUD quote takes the no-PowerCost fast path here:
+        // a movement slow must price the Power at its catalog cost and
+        // reserve nothing.
+        let mut slow_group = test_discount_group(
+            "movement_slow",
+            StatusUnit::Percent,
+            StatusCombinationPolicy::Additive,
+            StatusReapplicationPolicy::Accumulate,
+            2,
+            50.0,
+        );
+        slow_group.quantity = StatusQuantity::MovementSpeed;
+        let mut slow = test_discount_status(
+            "movement_slow_effect",
+            "movement_slow",
+            StatusUnit::Percent,
+            30.0,
+            Some(4.0),
+            None,
+        );
+        slow.uses = None;
+        slow.required_capabilities = vec![ActorCapability::Movement];
+        let catalog = Statuses {
+            groups: vec![slow_group],
+            statuses: vec![slow],
+        };
+        let mut statuses = ActorStatuses::default();
+        admit_local(&mut statuses, &catalog, "movement_slow_effect", "g", 1);
+        let powers = test_powers();
+        let heal = powers.get(HEAL).expect("heal definition");
+
+        let quote = quote_power_cost(
+            heal,
+            None,
+            &SkillContext::default(),
+            Some(&statuses),
+            Some(&catalog),
+        );
+        assert_eq!(quote.cost, f64::from(heal.cost));
+        assert!(quote.status_uses.is_empty());
     }
 
     #[test]

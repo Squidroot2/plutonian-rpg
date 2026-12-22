@@ -1062,6 +1062,96 @@ fn advance_statuses_does_not_mark_idle_actors_changed() {
 }
 
 #[test]
+fn advance_skips_uses_only_actors_without_marking_them_changed() {
+    // Regression for the change-detection hygiene rule: advancing a
+    // uses-only charge changes nothing with time, so the advance system
+    // must not deref-mut it every fixed tick; a timed neighbour still ticks.
+    let catalog = Statuses {
+        groups: vec![group(
+            "slow",
+            StatusQuantity::MovementSpeed,
+            StatusDirection::Decrease,
+            StatusUnit::Percent,
+            StatusCombinationPolicy::Additive,
+            StatusReapplicationPolicy::Accumulate,
+            2,
+            50.0,
+        )],
+        statuses: vec![
+            status(
+                "timed_chill",
+                "slow",
+                StatusDirection::Decrease,
+                StatusUnit::Percent,
+                20.0,
+                Some(4.0),
+                None,
+                None,
+            ),
+            status(
+                "stored_charge",
+                "slow",
+                StatusDirection::Decrease,
+                StatusUnit::Percent,
+                20.0,
+                None,
+                Some(1),
+                None,
+            ),
+        ],
+    };
+    let mut app = headless_status_app(catalog.clone());
+    let timed_actor = spawn_actor(
+        &mut app,
+        ActorKind::Npc,
+        &[ActorCapability::Movement],
+        100.0,
+    );
+    let stored_actor = spawn_actor(
+        &mut app,
+        ActorKind::Npc,
+        &[ActorCapability::Movement],
+        100.0,
+    );
+    for (actor, effect_id) in [
+        (timed_actor, "timed_chill"),
+        (stored_actor, "stored_charge"),
+    ] {
+        let definition = catalog.get(ContentId::new(effect_id)).expect("effect");
+        let group = catalog.group(definition.group).expect("group");
+        app.world_mut()
+            .get_mut::<ActorStatuses>(actor)
+            .expect("actor statuses")
+            .admit(definition, group, key(effect_id, "g", actor))
+            .expect("admitted");
+    }
+    app.update();
+    app.update();
+    let tick = |world: &World, actor: Entity| {
+        world
+            .entity(actor)
+            .get_ref::<ActorStatuses>()
+            .expect("actor statuses")
+            .last_changed()
+    };
+    let (timed_before, stored_before) = (
+        tick(app.world(), timed_actor),
+        tick(app.world(), stored_actor),
+    );
+    app.update();
+    assert_eq!(
+        tick(app.world(), stored_actor),
+        stored_before,
+        "uses-only actor must not be marked changed by time advance"
+    );
+    assert_ne!(
+        tick(app.world(), timed_actor),
+        timed_before,
+        "timed actor still advances"
+    );
+}
+
+#[test]
 fn batch_reservation_is_atomic_and_release_and_commit_only_touch_live_instances() {
     let discount_group = group(
         "discount",

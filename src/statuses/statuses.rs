@@ -906,8 +906,15 @@ fn advance_statuses(time: Res<Time<Fixed>>, mut actors: Query<&mut ActorStatuses
         return;
     }
     for mut statuses in &mut actors {
-        // Avoid DerefMut on idle actors so Changed<ActorStatuses> stays quiet.
-        if statuses.instances().is_empty() && statuses.cooldowns().is_empty() {
+        // Avoid DerefMut on actors with nothing time-driven to advance (no
+        // timed instances and no cooldowns, e.g. a uses-only charge) so
+        // Changed<ActorStatuses> stays quiet between real status changes.
+        if statuses.cooldowns().is_empty()
+            && statuses
+                .instances()
+                .iter()
+                .all(|instance| instance.remaining_s.is_none())
+        {
             continue;
         }
         statuses.advance(delta_s);
