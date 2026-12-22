@@ -22,6 +22,10 @@ Use `--data-root <path>` to validate catalogs in another data directory.
 - `data/skills/catalog.skill.ron` contains the Orbit skill graph:
   the free centre, entry perks, perk positions, links, and per-rank requirements and effects.
   See [Add an Orbit perk](#add-an-orbit-perk).
+- `data/statuses/catalog.status.ron` contains shared temporary status groups and effect definitions:
+  quantity, direction, units, combination and reapplication policies, capacity and magnitude bounds,
+  trigger conditions, recipient and actor eligibility, required capabilities, lifetimes, and cooldowns.
+  See [Shared status effects](status-effects.md).
 
 Use stable IDs of up to 48 lowercase ASCII letters, digits, or underscores.
 Start each ID with a letter.
