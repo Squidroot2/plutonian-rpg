@@ -24,10 +24,62 @@ const MASTER_VOLUME: &str = "master_volume";
 pub(crate) const DEFAULT_MASTER_VOLUME: f32 = 1.0;
 const VSYNC: &str = "vsync";
 const DEFAULT_VSYNC: bool = true;
+const ANTI_ALIASING: &str = "anti_aliasing";
 const AUTO_TRACK_NEW_QUESTS: &str = "auto_track_new_quests";
 pub(crate) const DEFAULT_AUTO_TRACK_NEW_QUESTS: bool = true;
 const TUTORIALS: &str = "tutorials";
 pub(crate) const DEFAULT_TUTORIALS: bool = true;
+
+/// Player-selected anti-aliasing preference persisted in `config.toml`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub(crate) enum AntiAliasing {
+    Off,
+    #[default]
+    Msaa4,
+    Smaa,
+    Taa,
+}
+
+impl AntiAliasing {
+    pub(crate) const fn config_value(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Msaa4 => "msaa_4x",
+            Self::Smaa => "smaa",
+            Self::Taa => "taa",
+        }
+    }
+
+    pub(crate) fn from_config_value(value: &str) -> Option<Self> {
+        match value {
+            "off" => Some(Self::Off),
+            "msaa_4x" => Some(Self::Msaa4),
+            "smaa" => Some(Self::Smaa),
+            "taa" => Some(Self::Taa),
+            _ => None,
+        }
+    }
+
+    pub(crate) const fn label(self) -> &'static str {
+        match self {
+            Self::Off => "Off",
+            Self::Msaa4 => "MSAA 4×",
+            Self::Smaa => "SMAA",
+            Self::Taa => "TAA",
+        }
+    }
+
+    /// Next selectable mode in the Settings cycle.
+    /// When `allow_msaa` is false (SSAO is active), MSAA 4× is skipped.
+    pub(crate) const fn next(self, allow_msaa: bool) -> Self {
+        match self {
+            Self::Off if allow_msaa => Self::Msaa4,
+            Self::Off | Self::Msaa4 => Self::Smaa,
+            Self::Smaa => Self::Taa,
+            Self::Taa => Self::Off,
+        }
+    }
+}
 
 const CONFIG_HEADER: &str = "# Plutonian configuration. Safe to edit by hand.\n# Deleting this file resets everything to defaults.\n# An invalid file stops the game at startup with an error naming the problem.\n";
 
@@ -50,6 +102,14 @@ impl ConfigFile {
 
     pub(crate) fn save_vsync(&self, enabled: bool) {
         save_value(self.0.as_deref(), VSYNC, toml::Value::Boolean(enabled));
+    }
+
+    pub(crate) fn save_anti_aliasing(&self, mode: AntiAliasing) {
+        save_value(
+            self.0.as_deref(),
+            ANTI_ALIASING,
+            toml::Value::String(mode.config_value().to_owned()),
+        );
     }
 
     pub(crate) fn save_auto_track_new_quests(&self, enabled: bool) {
@@ -96,6 +156,29 @@ pub(crate) fn load_master_volume(path: Option<&Path>) -> f32 {
 
 pub(crate) fn load_vsync(path: Option<&Path>) -> bool {
     load_boolean(path, VSYNC, DEFAULT_VSYNC)
+}
+
+pub(crate) fn load_anti_aliasing(path: Option<&Path>) -> AntiAliasing {
+    let Some(path) = path.filter(|path| path.exists()) else {
+        return AntiAliasing::default();
+    };
+    let result: Result<AntiAliasing, String> = (|| {
+        let text = fs::read_to_string(path)
+            .map_err(|error| format!("could not read the file: {error}"))?;
+        let document: toml::Table = text
+            .parse()
+            .map_err(|error| format!("TOML parse error: {error}"))?;
+        let Some(value) = document.get(ANTI_ALIASING) else {
+            return Ok(AntiAliasing::default());
+        };
+        let raw = value.as_str().ok_or_else(|| {
+            format!("{ANTI_ALIASING} must be a string ('off', 'msaa_4x', 'smaa', or 'taa')")
+        })?;
+        AntiAliasing::from_config_value(raw).ok_or_else(|| {
+            format!("unknown {ANTI_ALIASING} '{raw}': expected 'off', 'msaa_4x', 'smaa', or 'taa'")
+        })
+    })();
+    result.unwrap_or_else(|problem| broken_config(path, problem))
 }
 
 pub(crate) fn load_auto_track_new_quests(path: Option<&Path>) -> bool {
@@ -611,6 +694,58 @@ mod tests {
     }
 
     #[test]
+    fn anti_aliasing_setting_loads_defaults_round_trips_and_rejects_bad_values() {
+        let dir = TestDirectory::new();
+        assert_eq!(load_anti_aliasing(Some(&dir.file())), AntiAliasing::Msaa4);
+        assert_eq!(load_anti_aliasing(None), AntiAliasing::Msaa4);
+
+        fs::write(dir.file(), "vsync = false\n[other]\nfuture = true\n")
+            .expect("write config without anti_aliasing");
+        assert_eq!(
+            load_anti_aliasing(Some(&dir.file())),
+            AntiAliasing::Msaa4,
+            "an existing config missing anti_aliasing keeps the MSAA 4x default"
+        );
+
+        let config = ConfigFile(Some(dir.file()));
+        for mode in [
+            AntiAliasing::Off,
+            AntiAliasing::Msaa4,
+            AntiAliasing::Smaa,
+            AntiAliasing::Taa,
+        ] {
+            config.save_anti_aliasing(mode);
+            assert_eq!(load_anti_aliasing(Some(&dir.file())), mode);
+            let text = fs::read_to_string(dir.file()).expect("read saved config");
+            assert!(
+                text.contains(&format!("anti_aliasing = \"{}\"", mode.config_value())),
+                "{text}"
+            );
+            assert!(text.contains("vsync = false"), "{text}");
+            assert!(text.contains("[other]"), "other sections survive: {text}");
+            assert!(text.contains("future = true"), "{text}");
+        }
+
+        for (written, expected_problem) in [
+            ("anti_aliasing = \"fxaa\"\n", "unknown anti_aliasing 'fxaa'"),
+            ("anti_aliasing = \"\"\n", "unknown anti_aliasing ''"),
+            ("anti_aliasing = 4\n", "anti_aliasing must be a string"),
+            ("anti_aliasing = true\n", "anti_aliasing must be a string"),
+        ] {
+            fs::write(dir.file(), written).expect("write broken anti_aliasing value");
+            let message = panic_message(&dir.file(), || {
+                load_anti_aliasing(Some(&dir.file()));
+            });
+            assert!(
+                message.contains(&dir.file().display().to_string()),
+                "{message}"
+            );
+            assert!(message.contains(expected_problem), "{message}");
+            assert!(message.contains("delete the file"), "{message}");
+        }
+    }
+
+    #[test]
     fn saving_tutorials_preserves_unknown_sections() {
         let dir = TestDirectory::new();
         fs::write(dir.file(), "tutorials = false\n[other]\nfuture = true\n")
@@ -691,9 +826,19 @@ mod tests {
         config.save_tutorials(true);
         assert!(load_tutorials(config.0.as_deref()));
         assert!(!load_auto_track_new_quests(config.0.as_deref()));
+        config.save_anti_aliasing(AntiAliasing::Taa);
+        assert_eq!(load_anti_aliasing(config.0.as_deref()), AntiAliasing::Taa);
+        assert!(load_tutorials(config.0.as_deref()));
+        assert!(!load_auto_track_new_quests(config.0.as_deref()));
+        assert_eq!(load_master_volume(config.0.as_deref()), 0.2);
+        assert!(!load_vsync(config.0.as_deref()));
+        assert_eq!(load_keybinds(config.0.as_deref()), bindings);
+        config.save_vsync(true);
+        assert_eq!(load_anti_aliasing(config.0.as_deref()), AntiAliasing::Taa);
         let text = fs::read_to_string(dir.file()).expect("read saved config");
         assert!(text.contains("auto_track_new_quests = false"), "{text}");
         assert!(text.contains("tutorials = true"), "{text}");
+        assert!(text.contains("anti_aliasing = \"taa\""), "{text}");
     }
 
     #[test]

@@ -1,4 +1,5 @@
 use crate::{
+    camera::{AntiAliasingPreference, FollowCamera, resolve_anti_aliasing},
     config::{self, ConfigFile},
     controls::{Binding, Control, KeybindCategory, KeybindSlot, Keybinds},
     quest::QuestJournal,
@@ -12,6 +13,7 @@ use bevy::{
     audio::{GlobalVolume, Volume},
     diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin},
     input::{InputSystems, mouse::AccumulatedMouseScroll},
+    pbr::ScreenSpaceAmbientOcclusion,
     picking::hover::PickingInteraction,
     prelude::*,
     ui::{RelativeCursorPosition, UiSystems},
@@ -143,10 +145,14 @@ struct CapturePrompt;
 #[derive(Component)]
 struct CaptureNotice;
 
+#[derive(Component)]
+struct AntiAliasingNotice;
+
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Action {
     ToggleDisplay,
     ToggleVsync,
+    CycleAntiAliasing,
     CycleFps,
     ToggleAutoTrack,
     ToggleTutorials,
@@ -180,10 +186,11 @@ struct SettingsSelection(SelectionTarget);
 #[derive(Resource, Default)]
 struct SettingsHover(Option<SelectionTarget>);
 
-fn general_targets() -> [SelectionTarget; 8] {
+fn general_targets() -> [SelectionTarget; 9] {
     [
         SelectionTarget::Action(Action::ToggleDisplay),
         SelectionTarget::Action(Action::ToggleVsync),
+        SelectionTarget::Action(Action::CycleAntiAliasing),
         SelectionTarget::Action(Action::CycleFps),
         SelectionTarget::Action(Action::ToggleAutoTrack),
         SelectionTarget::Action(Action::ToggleTutorials),
@@ -266,6 +273,7 @@ impl Plugin for SettingsPlugin {
             self.vsync_override
                 .unwrap_or_else(|| config::load_vsync(path.as_deref())),
         );
+        let anti_aliasing = AntiAliasingPreference(config::load_anti_aliasing(path.as_deref()));
         let auto_track_new_quests =
             AutoTrackNewQuests(config::load_auto_track_new_quests(path.as_deref()));
         let tutorials_enabled = TutorialsEnabled(config::load_tutorials(path.as_deref()));
@@ -278,6 +286,7 @@ impl Plugin for SettingsPlugin {
             .insert_resource(ConfigFile(path))
             .insert_resource(master_volume)
             .insert_resource(vsync_enabled)
+            .insert_resource(anti_aliasing)
             .insert_resource(auto_track_new_quests)
             .insert_resource(tutorials_enabled)
             .insert_resource(GlobalVolume::default())
@@ -429,6 +438,27 @@ fn setup(mut commands: Commands) {
                     for action in [
                         Action::ToggleDisplay,
                         Action::ToggleVsync,
+                        Action::CycleAntiAliasing,
+                    ] {
+                        spawn_button(menu, action, percent(100));
+                    }
+                    menu.spawn((
+                        AntiAliasingNotice,
+                        Text::default(),
+                        TextFont {
+                            font_size: 13.0.into(),
+                            ..default()
+                        },
+                        TextColor(Color::srgb(0.95, 0.82, 0.45)),
+                        TextLayout::new(Justify::Center, LineBreak::WordBoundary),
+                        Node {
+                            display: Display::None,
+                            width: percent(100),
+                            ..default()
+                        },
+                        Pickable::IGNORE,
+                    ));
+                    for action in [
                         Action::CycleFps,
                         Action::ToggleAutoTrack,
                         Action::ToggleTutorials,
@@ -828,6 +858,8 @@ fn navigate(
     mut windows: Query<&mut Window, With<PrimaryWindow>>,
     mut volume: ResMut<MasterVolume>,
     mut vsync: ResMut<VsyncEnabled>,
+    mut anti_aliasing: ResMut<AntiAliasingPreference>,
+    ssao_cameras: Query<Has<ScreenSpaceAmbientOcclusion>, With<FollowCamera>>,
     mut auto_track: ResMut<AutoTrackNewQuests>,
     mut tutorials: ResMut<TutorialsEnabled>,
     config: Res<ConfigFile>,
@@ -896,6 +928,7 @@ fn navigate(
         return;
     }
     if keys.just_pressed(KeyCode::Escape) {
+        let ssao_active = ssao_cameras.iter().any(|has_ssao| has_ssao);
         activate(
             Action::Back,
             &mut settings,
@@ -906,6 +939,8 @@ fn navigate(
             &mut windows,
             &config,
             &mut vsync,
+            &mut anti_aliasing,
+            ssao_active,
             &mut auto_track,
             &mut tutorials,
         );
@@ -942,6 +977,7 @@ fn navigate(
     if bindings.just_pressed(Control::MenuAction, &keys)
         && let SelectionTarget::Action(action) = selection.0
     {
+        let ssao_active = ssao_cameras.iter().any(|has_ssao| has_ssao);
         activate(
             action,
             &mut settings,
@@ -952,6 +988,8 @@ fn navigate(
             &mut windows,
             &config,
             &mut vsync,
+            &mut anti_aliasing,
+            ssao_active,
             &mut auto_track,
             &mut tutorials,
         );
@@ -968,6 +1006,8 @@ fn click(
     mut fps: ResMut<FpsPosition>,
     mut windows: Query<&mut Window, With<PrimaryWindow>>,
     mut vsync: ResMut<VsyncEnabled>,
+    mut anti_aliasing: ResMut<AntiAliasingPreference>,
+    ssao_cameras: Query<Has<ScreenSpaceAmbientOcclusion>, With<FollowCamera>>,
     mut auto_track: ResMut<AutoTrackNewQuests>,
     mut tutorials: ResMut<TutorialsEnabled>,
     config: Res<ConfigFile>,
@@ -978,6 +1018,7 @@ fn click(
     {
         selection.0 = SelectionTarget::Action(action);
         hovered.0 = Some(selection.0);
+        let ssao_active = ssao_cameras.iter().any(|has_ssao| has_ssao);
         activate(
             action,
             &mut settings,
@@ -988,6 +1029,8 @@ fn click(
             &mut windows,
             &config,
             &mut vsync,
+            &mut anti_aliasing,
+            ssao_active,
             &mut auto_track,
             &mut tutorials,
         );
@@ -1008,6 +1051,8 @@ fn activate(
     // mutably: only the matching arm below marks its resource changed,
     // and unrelated activations cannot wake `apply_auto_track` or
     // `apply_tutorials`.
+    anti_aliasing: &mut ResMut<AntiAliasingPreference>,
+    ssao_active: bool,
     auto_track: &mut ResMut<AutoTrackNewQuests>,
     tutorials: &mut ResMut<TutorialsEnabled>,
 ) {
@@ -1034,6 +1079,12 @@ fn activate(
         Action::ToggleVsync => {
             vsync.0 = !vsync.0;
             config.save_vsync(vsync.0);
+        }
+        Action::CycleAntiAliasing => {
+            let resolved = resolve_anti_aliasing(anti_aliasing.0, ssao_active);
+            let next = resolved.effective.next(!ssao_active);
+            anti_aliasing.0 = next;
+            config.save_anti_aliasing(next);
         }
         Action::ToggleAutoTrack => {
             auto_track.0 = !auto_track.0;
@@ -1108,21 +1159,31 @@ fn refresh_labels(
     bindings: Res<Keybinds>,
     fps: Res<FpsPosition>,
     vsync: Res<VsyncEnabled>,
+    anti_aliasing: Res<AntiAliasingPreference>,
+    ssao_cameras: Query<Has<ScreenSpaceAmbientOcclusion>, With<FollowCamera>>,
     auto_track: Res<AutoTrackNewQuests>,
     tutorials: Res<TutorialsEnabled>,
     windows: Query<Ref<Window>, With<PrimaryWindow>>,
-    mut labels: Query<(&ActionLabel, &mut Text)>,
+    mut labels: Query<(&ActionLabel, &mut Text), Without<AntiAliasingNotice>>,
+    mut aa_notice: Query<(&mut Node, &mut Text), With<AntiAliasingNotice>>,
+    mut last_ssao_active: Local<Option<bool>>,
 ) {
     let window = windows.single().ok();
+    let ssao_active = ssao_cameras.iter().any(|has_ssao| has_ssao);
+    let ssao_changed = *last_ssao_active != Some(ssao_active);
     if settings.is_open()
         && (settings.is_changed()
             || bindings.is_changed()
             || fps.is_changed()
             || vsync.is_changed()
+            || anti_aliasing.is_changed()
+            || ssao_changed
             || auto_track.is_changed()
             || tutorials.is_changed()
             || window.as_ref().is_some_and(|window| window.is_changed()))
     {
+        *last_ssao_active = Some(ssao_active);
+        let resolved = resolve_anti_aliasing(anti_aliasing.0, ssao_active);
         for (label, mut text) in &mut labels {
             let title = match label.0 {
                 Action::ToggleDisplay
@@ -1135,6 +1196,15 @@ fn refresh_labels(
                 Action::ToggleDisplay => "Display mode: Fullscreen".into(),
                 Action::ToggleVsync => {
                     format!("VSync: {}", if vsync.0 { "On" } else { "Off" })
+                }
+                Action::CycleAntiAliasing if resolved.ssao_fallback => {
+                    format!(
+                        "Anti-aliasing: {} (SSAO fallback)",
+                        resolved.effective.label()
+                    )
+                }
+                Action::CycleAntiAliasing => {
+                    format!("Anti-aliasing: {}", resolved.effective.label())
                 }
                 Action::CycleFps => format!("FPS counter: {}", fps.label()),
                 Action::ToggleAutoTrack => format!(
@@ -1157,6 +1227,14 @@ fn refresh_labels(
                 Action::Back => "Back (Esc)".into(),
             };
             text.set_if_neq(Text::new(title));
+        }
+        for (mut node, mut text) in &mut aa_notice {
+            set_display(&mut node, resolved.ssao_fallback);
+            if resolved.ssao_fallback {
+                text.set_if_neq(Text::new(
+                    "MSAA 4× is unavailable while SSAO is active; using SMAA until SSAO turns off or you select another mode.",
+                ));
+            }
         }
     }
 }
@@ -1522,9 +1600,14 @@ mod tests {
         };
 
         // General navigation follows the default MenuDown binding, passes
-        // the auto-track and tutorials toggles and volume slider, and
-        // enters the separate keybind screen on its first row.
+        // the anti-aliasing, auto-track and tutorials toggles and volume
+        // slider, and enters the separate keybind screen on its first row.
         press(&mut app, KeyCode::KeyS);
+        press(&mut app, KeyCode::KeyS);
+        assert_eq!(
+            app.world().resource::<SettingsSelection>().0,
+            SelectionTarget::Action(Action::CycleAntiAliasing)
+        );
         press(&mut app, KeyCode::KeyS);
         press(&mut app, KeyCode::KeyS);
         assert_eq!(
@@ -1700,7 +1783,8 @@ mod tests {
 
         app.world_mut().resource_mut::<SettingsMenu>().open();
         app.update();
-        // Display mode, VSync, and FPS counter precede the auto-track row.
+        // Display mode, VSync, Anti-aliasing, and FPS counter precede the auto-track row.
+        press_key(&mut app, KeyCode::KeyS);
         press_key(&mut app, KeyCode::KeyS);
         press_key(&mut app, KeyCode::KeyS);
         press_key(&mut app, KeyCode::KeyS);
@@ -1805,6 +1889,7 @@ mod tests {
         assert!(title_app.world().resource::<AutoTrackNewQuests>().0);
         press(&mut title_app, &[KeyCode::KeyS, KeyCode::Enter]);
         assert!(title_app.world().resource::<SettingsMenu>().is_open());
+        press_key(&mut title_app, KeyCode::KeyS);
         press_key(&mut title_app, KeyCode::KeyS);
         press_key(&mut title_app, KeyCode::KeyS);
         press_key(&mut title_app, KeyCode::KeyS);
@@ -2517,7 +2602,7 @@ mod tests {
             "Tutorials: On"
         );
 
-        for _ in 0..4 {
+        for _ in 0..5 {
             press_key(&mut title_app, KeyCode::KeyS);
         }
         assert_eq!(
@@ -2570,7 +2655,7 @@ mod tests {
             action_label_text(&mut pause_app, Action::ToggleTutorials),
             "Tutorials: On"
         );
-        for _ in 0..4 {
+        for _ in 0..5 {
             press_key(&mut pause_app, KeyCode::KeyS);
         }
         press_key(&mut pause_app, KeyCode::Enter);
@@ -2843,5 +2928,204 @@ mod tests {
         assert!(journal.is_tracked("worm_nest"));
         assert!(config::load_tutorials(Some(&dir.file())));
         assert!(config::load_auto_track_new_quests(Some(&dir.file())));
+    }
+
+    fn aa_notice_visible(app: &mut App) -> bool {
+        let mut query = app
+            .world_mut()
+            .query_filtered::<&Node, With<AntiAliasingNotice>>();
+        let node = query
+            .single(app.world())
+            .expect("AntiAliasingNotice is spawned in General settings");
+        node.display != Display::None
+    }
+
+    #[test]
+    fn anti_aliasing_settings_work_from_title_and_pause_and_handle_ssao_fallback() {
+        use crate::config::AntiAliasing;
+
+        let dir = IsolatedConfigDir::new("anti_aliasing");
+        // Title -> Settings: keyboard and pointer cycling, persistence, Escape back.
+        let mut title_app = App::new();
+        title_app
+            .add_plugins((MinimalPlugins, AssetPlugin::default(), StatesPlugin))
+            .init_asset::<Image>()
+            .insert_state(GameState::Title)
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<crate::save::SaveSlot>()
+            .init_resource::<crate::save::RunSave>()
+            .add_plugins((
+                TitlePlugin,
+                SettingsPlugin {
+                    smoke: false,
+                    diagnostics: false,
+                    directory: Some(dir.0.clone()),
+                    vsync_override: None,
+                },
+            ));
+        title_app
+            .world_mut()
+            .spawn((Window::default(), PrimaryWindow));
+        title_app.update();
+        {
+            let mut input = title_app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            input.press(KeyCode::KeyS);
+            input.press(KeyCode::Enter);
+        }
+        title_app.update();
+        assert!(title_app.world().resource::<SettingsMenu>().is_open());
+        assert_eq!(
+            title_app.world().resource::<AntiAliasingPreference>().0,
+            AntiAliasing::Msaa4
+        );
+        assert!(
+            action_label_text(&mut title_app, Action::CycleAntiAliasing)
+                .contains(AntiAliasing::Msaa4.label())
+        );
+        assert!(!aa_notice_visible(&mut title_app));
+
+        for _ in 0..2 {
+            press_key(&mut title_app, KeyCode::KeyS);
+        }
+        assert_eq!(
+            title_app.world().resource::<SettingsSelection>().0,
+            SelectionTarget::Action(Action::CycleAntiAliasing)
+        );
+        press_key(&mut title_app, KeyCode::Enter);
+        assert_eq!(
+            title_app.world().resource::<AntiAliasingPreference>().0,
+            AntiAliasing::Smaa
+        );
+        assert_eq!(
+            config::load_anti_aliasing(Some(&dir.file())),
+            AntiAliasing::Smaa
+        );
+        click_settings_action(
+            &mut title_app,
+            Action::CycleAntiAliasing,
+            PointerButton::Secondary,
+        );
+        assert_eq!(
+            title_app.world().resource::<AntiAliasingPreference>().0,
+            AntiAliasing::Smaa
+        );
+        click_settings_action(
+            &mut title_app,
+            Action::CycleAntiAliasing,
+            PointerButton::Primary,
+        );
+        assert_eq!(
+            title_app.world().resource::<AntiAliasingPreference>().0,
+            AntiAliasing::Taa
+        );
+        assert_eq!(
+            config::load_anti_aliasing(Some(&dir.file())),
+            AntiAliasing::Taa
+        );
+
+        // Pause -> Settings with FollowCamera: relaunch loads TAA, applies live,
+        // and exercises SSAO fallback, restoration, and explicit override.
+        verify_ssao_fallback_in_pause_settings(&dir);
+    }
+
+    fn verify_ssao_fallback_in_pause_settings(dir: &IsolatedConfigDir) {
+        use crate::config::AntiAliasing;
+        use bevy::anti_alias::{smaa::Smaa, taa::TemporalAntiAliasing};
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin))
+            .insert_state(GameState::Paused)
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .add_plugins(SettingsPlugin {
+                smoke: false,
+                diagnostics: false,
+                directory: Some(dir.0.clone()),
+                vsync_override: None,
+            })
+            .add_systems(PostUpdate, crate::camera::apply_anti_aliasing);
+        let cam = app
+            .world_mut()
+            .spawn((FollowCamera, crate::camera::world_camera()))
+            .id();
+        app.world_mut().resource_mut::<SettingsMenu>().open();
+        app.update();
+        assert_eq!(
+            app.world().resource::<AntiAliasingPreference>().0,
+            AntiAliasing::Taa
+        );
+        assert!(app.world().get::<TemporalAntiAliasing>(cam).is_some());
+        assert_eq!(app.world().get::<Msaa>(cam), Some(&Msaa::Off));
+
+        // Cycle TAA -> Off -> MSAA 4x.
+        click_settings_action(&mut app, Action::CycleAntiAliasing, PointerButton::Primary);
+        assert_eq!(
+            app.world().resource::<AntiAliasingPreference>().0,
+            AntiAliasing::Off
+        );
+        assert!(app.world().get::<TemporalAntiAliasing>(cam).is_none());
+        click_settings_action(&mut app, Action::CycleAntiAliasing, PointerButton::Primary);
+        assert_eq!(
+            app.world().resource::<AntiAliasingPreference>().0,
+            AntiAliasing::Msaa4
+        );
+        assert_eq!(app.world().get::<Msaa>(cam), Some(&Msaa::Sample4));
+
+        // Activate SSAO on FollowCamera: MSAA 4x falls back to SMAA without changing saved config.
+        app.world_mut()
+            .entity_mut(cam)
+            .insert(ScreenSpaceAmbientOcclusion::default());
+        app.update();
+        assert_eq!(app.world().get::<Msaa>(cam), Some(&Msaa::Off));
+        assert!(app.world().get::<Smaa>(cam).is_some());
+        assert!(
+            action_label_text(&mut app, Action::CycleAntiAliasing)
+                .contains(AntiAliasing::Smaa.label())
+        );
+        assert!(aa_notice_visible(&mut app));
+        assert_eq!(
+            config::load_anti_aliasing(Some(&dir.file())),
+            AntiAliasing::Msaa4
+        );
+
+        // Removing SSAO restores MSAA 4x automatically.
+        app.world_mut()
+            .entity_mut(cam)
+            .remove::<ScreenSpaceAmbientOcclusion>();
+        app.update();
+        assert_eq!(app.world().get::<Msaa>(cam), Some(&Msaa::Sample4));
+        assert!(app.world().get::<Smaa>(cam).is_none());
+        assert!(
+            action_label_text(&mut app, Action::CycleAntiAliasing)
+                .contains(AntiAliasing::Msaa4.label())
+        );
+        assert!(!aa_notice_visible(&mut app));
+
+        // Re-enable SSAO and explicitly cycle while conflicted: skips MSAA 4x
+        // (SMAA fallback -> TAA -> Off -> SMAA -> TAA) and preserves explicit TAA when SSAO turns off.
+        app.world_mut()
+            .entity_mut(cam)
+            .insert(ScreenSpaceAmbientOcclusion::default());
+        app.update();
+        for expected in [
+            AntiAliasing::Taa,
+            AntiAliasing::Off,
+            AntiAliasing::Smaa,
+            AntiAliasing::Taa,
+        ] {
+            click_settings_action(&mut app, Action::CycleAntiAliasing, PointerButton::Primary);
+            assert_eq!(app.world().resource::<AntiAliasingPreference>().0, expected);
+            assert!(!aa_notice_visible(&mut app));
+        }
+        app.world_mut()
+            .entity_mut(cam)
+            .remove::<ScreenSpaceAmbientOcclusion>();
+        app.update();
+        assert_eq!(
+            app.world().resource::<AntiAliasingPreference>().0,
+            AntiAliasing::Taa
+        );
+        assert!(app.world().get::<TemporalAntiAliasing>(cam).is_some());
     }
 }
