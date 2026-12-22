@@ -1501,7 +1501,15 @@ mod tests {
             ),
             (
                 OrbitDirection::Right,
+                OrbitTarget::Skill(ContentId::new("close_quarters")),
+            ),
+            (
+                OrbitDirection::Right,
                 OrbitTarget::Skill(ContentId::new("skirmisher")),
+            ),
+            (
+                OrbitDirection::Down,
+                OrbitTarget::Skill(ContentId::new("split_shot")),
             ),
             (
                 OrbitDirection::Down,
@@ -1509,7 +1517,15 @@ mod tests {
             ),
             (
                 OrbitDirection::Down,
+                OrbitTarget::Skill(ContentId::new("on_the_move")),
+            ),
+            (
+                OrbitDirection::Down,
                 OrbitTarget::Skill(ContentId::new("hunter")),
+            ),
+            (
+                OrbitDirection::Left,
+                OrbitTarget::Skill(ContentId::new("batch_work")),
             ),
             (
                 OrbitDirection::Left,
@@ -1517,11 +1533,23 @@ mod tests {
             ),
             (
                 OrbitDirection::Left,
+                OrbitTarget::Skill(ContentId::new("surveyor")),
+            ),
+            (
+                OrbitDirection::Left,
                 OrbitTarget::Skill(ContentId::new("alchemist")),
             ),
             (
                 OrbitDirection::Up,
+                OrbitTarget::Skill(ContentId::new("composure")),
+            ),
+            (
+                OrbitDirection::Up,
                 OrbitTarget::Skill(ContentId::new("concentration")),
+            ),
+            (
+                OrbitDirection::Up,
+                OrbitTarget::Skill(ContentId::new("still_focus")),
             ),
             (
                 OrbitDirection::Up,

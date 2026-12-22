@@ -4089,9 +4089,11 @@ mod tests {
         // live attributes, skills, journal, dialogue, clock, checkpoint, or save files.
         let catalog = app.world().resource::<Skills>().clone();
         let concentration = ContentId::new("concentration");
+        let still_focus = ContentId::new("still_focus");
         let battlemage = ContentId::new("battlemage");
         let str_req = skill_min_attr(&catalog, "battlemage", AttributeId::Strength);
-        let focus_req = skill_min_attr(&catalog, "battlemage", AttributeId::Focus);
+        let focus_req = skill_min_attr(&catalog, "battlemage", AttributeId::Focus)
+            .max(skill_min_attr(&catalog, "still_focus", AttributeId::Focus));
         let joint_ranks = starting_ranks
             .with_rank(AttributeId::Strength, str_req - 1)
             .with_rank(AttributeId::Focus, focus_req);
@@ -4122,6 +4124,8 @@ mod tests {
         );
         click_control(app, AllocationControl::SelectTab(AllocationTab::Skills));
         select_skill_pointer(app, concentration);
+        click_control(app, AllocationControl::BuySkill);
+        select_skill_pointer(app, still_focus);
         click_control(app, AllocationControl::BuySkill);
         select_skill_pointer(app, battlemage);
         click_control(app, AllocationControl::BuySkill);
@@ -4313,9 +4317,11 @@ mod tests {
     fn joint_draft_tab_defaults_and_proposed_attribute_enables_skill_purchase() {
         let catalog = crate::content::test_skills().clone();
         let concentration = ContentId::new("concentration");
+        let still_focus = ContentId::new("still_focus");
         let battlemage = ContentId::new("battlemage");
         let str_req = skill_min_attr(&catalog, "battlemage", AttributeId::Strength);
-        let focus_req = skill_min_attr(&catalog, "battlemage", AttributeId::Focus);
+        let focus_req = skill_min_attr(&catalog, "battlemage", AttributeId::Focus)
+            .max(skill_min_attr(&catalog, "still_focus", AttributeId::Focus));
         let base_attrs = AttributeRanks::default()
             .with_rank(AttributeId::Strength, str_req)
             .with_rank(AttributeId::Focus, focus_req);
@@ -4426,6 +4432,7 @@ mod tests {
             base_attrs,
             str_req,
             concentration,
+            still_focus,
             battlemage,
         );
     }
@@ -4434,6 +4441,7 @@ mod tests {
         base_attrs: AttributeRanks,
         str_req: u8,
         concentration: ContentId,
+        still_focus: ContentId,
         battlemage: ContentId,
     ) {
         // Proposed Strength increase immediately enables Battlemage, and each activation buys 1 rank.
@@ -4441,17 +4449,17 @@ mod tests {
         let attrs = base_attrs.with_rank(AttributeId::Strength, str_req - 1);
         let starting_skills = crate::skills::SkillRanks::default();
         let start_skill_pts = crate::skills::available_skill_points(
-            Level::new(6).expect("valid test level"),
+            Level::new(8).expect("valid test level"),
             &starting_skills,
         );
-        assert!(start_skill_pts >= 3, "need 3 skill points for this path");
+        assert!(start_skill_pts >= 4, "need 4 skill points for this path");
         open_staged_joint(
             &mut app,
             SleepChoice::SleepAndSave,
             attrs,
             2,
             starting_skills,
-            6,
+            8,
         );
         provide_orbit_layout(&mut app);
 
@@ -4461,6 +4469,8 @@ mod tests {
         );
         select_skill_pointer(&mut app, concentration);
         click_control(&mut app, AllocationControl::BuySkill);
+        select_skill_pointer(&mut app, still_focus);
+        click_control(&mut app, AllocationControl::BuySkill);
         {
             let draft = app
                 .world()
@@ -4469,10 +4479,11 @@ mod tests {
                 .expect("draft");
             assert_eq!(draft.proposed_skill_rank(concentration), 1);
             assert_eq!(draft.added_skill_ranks(concentration), 1);
+            assert_eq!(draft.proposed_skill_rank(still_focus), 1);
         }
-        assert_joint_balances(&mut app, 2, start_skill_pts - 1);
+        assert_joint_balances(&mut app, 2, start_skill_pts - 2);
 
-        // Battlemage is connected via Concentration but still blocked by Strength < minimum.
+        // Battlemage is connected via Still Focus but still blocked by Strength < minimum.
         select_skill_pointer(&mut app, battlemage);
         click_control(&mut app, AllocationControl::BuySkill);
         let feedback = app
@@ -4485,40 +4496,41 @@ mod tests {
             feedback.contains(AttributeId::Strength.name()),
             "expected Strength requirement in feedback, got {feedback:?}"
         );
-        assert_joint_balances(&mut app, 2, start_skill_pts - 1);
+        assert_joint_balances(&mut app, 2, start_skill_pts - 2);
 
         // Switch to Attributes, increase Strength by 1, and return: edits retained & Battlemage unlocked.
         click_control(
             &mut app,
             AllocationControl::SelectTab(AllocationTab::Attributes),
         );
-        assert_joint_balances(&mut app, 2, start_skill_pts - 1);
+        assert_joint_balances(&mut app, 2, start_skill_pts - 2);
         click_control(
             &mut app,
             AllocationControl::IncreaseAttribute(AttributeId::Strength),
         );
-        assert_joint_balances(&mut app, 1, start_skill_pts - 1);
+        assert_joint_balances(&mut app, 1, start_skill_pts - 2);
 
         click_control(
             &mut app,
             AllocationControl::SelectTab(AllocationTab::Skills),
         );
-        assert_joint_balances(&mut app, 1, start_skill_pts - 1);
+        assert_joint_balances(&mut app, 1, start_skill_pts - 2);
         select_skill_pointer(&mut app, battlemage);
         click_control(&mut app, AllocationControl::BuySkill);
-        assert_joint_balances(&mut app, 1, start_skill_pts - 2);
+        assert_joint_balances(&mut app, 1, start_skill_pts - 3);
         let draft = app
             .world()
             .resource::<SleepAllocation>()
             .draft()
             .expect("draft");
         assert_eq!(draft.proposed_skill_rank(concentration), 1);
+        assert_eq!(draft.proposed_skill_rank(still_focus), 1);
         assert_eq!(draft.proposed_skill_rank(battlemage), 1);
 
         // Second activation on Concentration buys rank 2 (exactly one rank per activation).
         select_skill_pointer(&mut app, concentration);
         click_control(&mut app, AllocationControl::BuySkill);
-        assert_joint_balances(&mut app, 1, start_skill_pts - 3);
+        assert_joint_balances(&mut app, 1, start_skill_pts - 4);
         assert_eq!(
             app.world()
                 .resource::<SleepAllocation>()
@@ -4535,7 +4547,7 @@ mod tests {
         assert_eq!(orbit_view.data().effective_rank(battlemage), 1);
         assert_eq!(
             orbit_view.data().remaining_skill_points(),
-            start_skill_pts - 3
+            start_skill_pts - 4
         );
     }
 
@@ -4543,6 +4555,8 @@ mod tests {
     fn joint_draft_blocks_dependent_and_stranding_undos_until_second_route_exists() {
         let catalog = crate::content::test_skills().clone();
         let concentration = ContentId::new("concentration");
+        let still_focus = ContentId::new("still_focus");
+        let footwork = ContentId::new("footwork");
         let wide_sweep = ContentId::new("wide_sweep");
         let battlemage = ContentId::new("battlemage");
         let gatherer = ContentId::new("gatherer");
@@ -4550,7 +4564,8 @@ mod tests {
         let gatherer_name = skill_display(&catalog, "gatherer");
 
         let str_req = skill_min_attr(&catalog, "battlemage", AttributeId::Strength);
-        let focus_req = skill_min_attr(&catalog, "battlemage", AttributeId::Focus);
+        let focus_req = skill_min_attr(&catalog, "battlemage", AttributeId::Focus)
+            .max(skill_min_attr(&catalog, "still_focus", AttributeId::Focus));
         let end_req = skill_min_attr(&catalog, "gatherer", AttributeId::Endurance);
         let starting_attrs = AttributeRanks::default()
             .with_rank(AttributeId::Strength, str_req - 1)
@@ -4560,21 +4575,21 @@ mod tests {
 
         let mut app = joint_test_app();
         let start_skill_pts = crate::skills::available_skill_points(
-            Level::new(10).expect("valid test level"),
+            Level::new(12).expect("valid test level"),
             &confirmed,
         );
-        assert!(start_skill_pts >= 3, "need 3 skill points for both routes");
+        assert!(start_skill_pts >= 5, "need 5 skill points for both routes");
         open_staged_joint(
             &mut app,
             SleepChoice::SleepAndSave,
             starting_attrs,
             2,
             confirmed,
-            10,
+            12,
         );
         provide_orbit_layout(&mut app);
 
-        // Raise Strength to meet Battlemage, then propose Concentration -> Battlemage.
+        // Raise Strength to meet Battlemage, then propose Concentration -> Still Focus -> Battlemage.
         click_control(
             &mut app,
             AllocationControl::IncreaseAttribute(AttributeId::Strength),
@@ -4586,9 +4601,11 @@ mod tests {
         );
         select_skill_pointer(&mut app, concentration);
         click_control(&mut app, AllocationControl::BuySkill);
+        select_skill_pointer(&mut app, still_focus);
+        click_control(&mut app, AllocationControl::BuySkill);
         select_skill_pointer(&mut app, battlemage);
         click_control(&mut app, AllocationControl::BuySkill);
-        assert_joint_balances(&mut app, 1, start_skill_pts - 2);
+        assert_joint_balances(&mut app, 1, start_skill_pts - 3);
 
         // Blocked attribute undo must name Battlemage and leave both balances untouched.
         click_control(
@@ -4609,14 +4626,14 @@ mod tests {
             attr_error.contains(&battlemage_name),
             "blocked attribute undo must name {battlemage_name:?}, got {attr_error:?}"
         );
-        assert_joint_balances(&mut app, 1, start_skill_pts - 2);
+        assert_joint_balances(&mut app, 1, start_skill_pts - 3);
 
         // Blocked path undo must name Battlemage and leave both balances untouched.
         click_control(
             &mut app,
             AllocationControl::SelectTab(AllocationTab::Skills),
         );
-        select_skill_pointer(&mut app, concentration);
+        select_skill_pointer(&mut app, still_focus);
         click_control(&mut app, AllocationControl::UndoSkill);
         let path_error = app
             .world()
@@ -4628,7 +4645,7 @@ mod tests {
             path_error.contains(&battlemage_name),
             "blocked path undo must name {battlemage_name:?}, got {path_error:?}"
         );
-        assert_joint_balances(&mut app, 1, start_skill_pts - 2);
+        assert_joint_balances(&mut app, 1, start_skill_pts - 3);
 
         // Undoing a previously confirmed perk is refused and names the perk.
         select_skill_pointer(&mut app, gatherer);
@@ -4644,19 +4661,22 @@ mod tests {
             "confirmed undo refusal must name {gatherer_name:?}, got {confirmed_error:?}"
         );
 
-        // Add the second route through Wide Sweep, then undo Concentration successfully.
+        // Add the second route through Footwork -> Wide Sweep, then undo Still Focus successfully.
+        select_skill_pointer(&mut app, footwork);
+        click_control(&mut app, AllocationControl::BuySkill);
         select_skill_pointer(&mut app, wide_sweep);
         click_control(&mut app, AllocationControl::BuySkill);
-        assert_joint_balances(&mut app, 1, start_skill_pts - 3);
-        select_skill_pointer(&mut app, concentration);
+        assert_joint_balances(&mut app, 1, start_skill_pts - 5);
+        select_skill_pointer(&mut app, still_focus);
         click_control(&mut app, AllocationControl::UndoSkill);
-        assert_joint_balances(&mut app, 1, start_skill_pts - 2);
+        assert_joint_balances(&mut app, 1, start_skill_pts - 4);
         let draft = app
             .world()
             .resource::<SleepAllocation>()
             .draft()
             .expect("draft");
-        assert_eq!(draft.proposed_skill_rank(concentration), 0);
+        assert_eq!(draft.proposed_skill_rank(still_focus), 0);
+        assert_eq!(draft.proposed_skill_rank(footwork), 1);
         assert_eq!(draft.proposed_skill_rank(wide_sweep), 1);
         assert_eq!(draft.proposed_skill_rank(battlemage), 1);
         assert_eq!(draft.proposed_skill_rank(gatherer), 1);
@@ -4678,7 +4698,13 @@ mod tests {
                 );
                 // From Centre, MenuLeft navigates to Concentration in the shipped catalog
                 // and updates the Skills action strip on the exact same frame.
-                press_once(app, driver.left);
+                // After Reset All, selection remains on Concentration, so only step left
+                // when starting at Centre (stepping left from Concentration visits Composure).
+                if app.world().resource::<SleepAllocation>().selected_skill()
+                    == Some(OrbitTarget::Centre)
+                {
+                    press_once(app, driver.left);
+                }
                 assert_eq!(
                     app.world().resource::<SleepAllocation>().selected_skill(),
                     Some(OrbitTarget::Skill(concentration))

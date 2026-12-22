@@ -1934,6 +1934,7 @@ mod tests {
     fn rebound_keyboard_and_pointer_switch_seamlessly_without_spending_points() {
         let catalog = test_skills();
         let footwork = ContentId::new("footwork");
+        let close_quarters = ContentId::new("close_quarters");
         let battlemage = ContentId::new("battlemage");
         let skirmisher = ContentId::new("skirmisher");
 
@@ -1987,7 +1988,21 @@ mod tests {
             Some(catalog.get(footwork).expect("footwork").name.as_str())
         );
 
-        // Press rebound MenuRight (KeyO) -> skirmisher (hybrid).
+        // Press rebound MenuRight (KeyO) -> close_quarters -> skirmisher (hybrid).
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyO);
+        app.update();
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset_all();
+        assert_eq!(
+            app.world()
+                .get::<OrbitView>(view_entity)
+                .expect("view")
+                .selected(),
+            OrbitTarget::Skill(close_quarters)
+        );
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
             .press(KeyCode::KeyO);
@@ -2042,7 +2057,7 @@ mod tests {
         // Verify connecting highlights rendered for battlemage's neighbours.
         let mut highlights = app.world_mut().query::<&OrbitConnectingHighlight>();
         let highlighted: BTreeSet<ContentId> = highlights.iter(app.world()).map(|h| h.0).collect();
-        assert!(highlighted.contains(&ContentId::new("concentration")));
+        assert!(highlighted.contains(&ContentId::new("still_focus")));
         assert!(highlighted.contains(&ContentId::new("wide_sweep")));
 
         // Switch back to keyboard (MenuRight -> wide_sweep).
@@ -2071,7 +2086,7 @@ mod tests {
     fn runtime_input_toggle_gates_keyboard_and_pointer_without_despawning_the_view() {
         let footwork = ContentId::new("footwork");
         let battlemage = ContentId::new("battlemage");
-        let skirmisher = ContentId::new("skirmisher");
+        let close_quarters = ContentId::new("close_quarters");
         let data =
             OrbitViewData::read_only(SkillRanks::default(), AttributeRanks::default(), level(4));
         let (mut app, view_entity) = build_test_app(data, Keybinds::default());
@@ -2114,7 +2129,7 @@ mod tests {
         );
 
         // Re-enabled without respawning: navigation resumes from the
-        // preserved selection (MenuRight from footwork reaches skirmisher).
+        // preserved selection (MenuRight from footwork reaches close_quarters).
         app.world_mut()
             .get_mut::<OrbitView>(view_entity)
             .expect("view")
@@ -2122,7 +2137,7 @@ mod tests {
         press_menu_key(&mut app, KeyCode::KeyD);
         assert_eq!(
             selected_target(&app, view_entity),
-            OrbitTarget::Skill(skirmisher)
+            OrbitTarget::Skill(close_quarters)
         );
     }
 

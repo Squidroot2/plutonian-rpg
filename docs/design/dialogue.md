@@ -6,7 +6,9 @@ A conversation starts with the speaker's topic list.
   Each answer returns to that list, so the player can ask another question, reread a reply, or leave.
   Repeatable topics suit short conversations about a person, a place, or a quest without requiring the player to replay an introductory exchange.
 
-Nemi offers two repeatable lore topics and conversational choices for the beacon, the Old Relay, and the Hushcaps.
+Nemi offers two baseline repeatable lore topics,
+an optional repeatable survey topic gated on **Surveyor** rank 1,
+and conversational choices for the beacon, the Old Relay, and the Hushcaps.
   Quest choices reflect the current objective and the contents of the backpack.
   The offer to help gives way to an offer to hand over the core when it is carried.
   The Hushcap report gives way to directions to the caverns or the caravan,
@@ -50,6 +52,9 @@ completing the quest and naming the open guest room as the keeper's standing fre
 Repeated talks issue no second key and pay no second reward,
 and the auditor's debrief at the inn proceeds independently of all of it.
   Isera, Vey, and Orla also have repeatable topics about the crossing, velliks, and home.
+  Nemi also offers an optional Gelida Survey topic once **Surveyor** rank 1 is confirmed,
+  and Tovan offers an optional batch-conservation topic once **Batch Work** rank 2 is confirmed;
+  neither gates any required objective.
   Each quest's choices disappear when that quest is complete.
   Opening the conversation and reading lore leave the journal and backpack as they were.
   Telling Nemi you found the core on a first visit records the meeting and hands over the core in the same exchange.
